@@ -1,6 +1,6 @@
-# Fieldwork Formal Specification (v0.4.0)
+# Tinking — Formal Language, Spatial Layout & Reactive Runtime Specification (v0.5.0)
 
-> **Fieldwork** is a plain-text spatial whiteboard with a deterministic and agentic programming language built in, delivered as a single harness-agnostic Model Context Protocol (MCP) server and SEP-1865 MCP App.
+> **Tinking** is a plain-text spatial thinking canvas with a deterministic and agentic programming language built in, delivered as a single harness-agnostic Model Context Protocol (MCP) server and SEP-1865 MCP App (`https://github.com/bushibuilds/tinking`).
 
 ---
 
@@ -8,21 +8,21 @@
 
 Conventional visual workflow builders and standalone AI desktop environments conflate **spatial program representation** with **LLM runtime infrastructure**. A bespoke desktop agent application typically ships an Electron or native shell, an embedded database daemon, provider API key vaults, model-streaming SDKs, OAuth token refreshers, custom subagent schedulers, and proprietary binary canvas state. Nearly 95% of that surface area is accidental complexity orthogonal to the language on the canvas—and immediately locks the user out of whichever coding harness they already use.
 
-Fieldwork eliminates this complexity by factoring spatial programming along three clean protocol boundaries:
+Tinking eliminates this complexity by factoring spatial programming along three clean protocol boundaries:
 
 ```mermaid
 flowchart LR
   subgraph Harnesses["Host & CLI Harnesses (Antigravity, Claude Code, Codex, Cursor, Web)"]
-    AG["Antigravity LLM + SEP-1865 Canvas<br/>(ui://fieldwork/canvas.html)"]
+    AG["Antigravity LLM + SEP-1865 Canvas<br/>(ui://tinking/canvas.html)"]
     CC["Claude Code / Codex / AGY CLIs<br/>(stdio MCP + spawn adapters)"]
   end
 
-  subgraph Server["Fieldwork MCP / Web Process (Single Node Binary)"]
+  subgraph Server["Tinking MCP / Web Process (Single Node Binary: bin/tinking.mjs)"]
     MCP["Model Tools (15) + App-Only Tools (6)"]
     Engine["Reactive Dirty-Cone & Wave Engine<br/>+ DispatchSupervisor + Harness Registry<br/>+ Zero-Overlap Layout & SSRF Media"]
   end
 
-  subgraph Disk["Shared Live Directory (~/.fieldwork)"]
+  subgraph Disk["Shared Live Directory (~/.tinking)"]
     IR["fields/<name>.field.json (revision++)<br/>+ locks/<name>.lock + undo/"]
     Assets["assets/<sha256_10>-<name><br/>+ presence/<session>.json"]
   end
@@ -35,19 +35,19 @@ flowchart LR
 ```
 
 ### 1.1 The Host Harness Is the LLM Runtime
-Fieldwork contains **zero LLM SDKs, zero API keys, and zero model-provider dependencies**. Any MCP-capable host or installed local coding CLI (`claude`, `agy`, `codex`) already owns model selection, credentials, tool permissions, session persistence, and streaming.
-- **Deterministic work** (`/data`, `/compute`, `?`, `/sh`, `[x]` dependency gates) executes locally inside Fieldwork's reactive engine in milliseconds, consuming **zero LLM tokens** and leaking **zero private records** to external models unless explicitly wired to an agent step.
-- **Agentic work** (`/<roleOrHarness>`) executes in two complementary modes without duplicating credentials:
-  1. **Self-Running Reactive Dispatch (`DispatchSupervisor` + `HarnessAdapter`)**: Human-committed or `watch`-triggered owner/adopted agent cards invoke installed local harness CLIs (`claude -p`, `agy chat`, `codex exec`) as supervised `shell: false` child processes with per-harness model/effort validation and stateful multi-turn session resume.
+Tinking contains **zero LLM SDKs, zero API keys, and zero model-provider dependencies**. Any MCP-capable host or installed local coding CLI (`claude`, `agy`, `codex`) already owns model selection, credentials, tool permissions, session persistence, and streaming.
+- **Deterministic work** (`/data`, `/compute`, `?`, `/sh`, `[x]` dependency gates) executes locally inside Tinking's reactive engine in milliseconds, consuming **zero LLM tokens** and leaking **zero private records** to external models unless explicitly wired to an agent or `/chat` step.
+- **Agentic & conversational work** (`/<roleOrHarness>` and `/chat`) executes in two complementary modes without duplicating credentials:
+  1. **Self-Running Reactive & Live Chat Dispatch (`DispatchSupervisor` + `HarnessAdapter`)**: Human-committed `/chat` messages, human-committed `/<roleOrHarness>` cards, or `watch`-triggered owner/adopted cards invoke installed local harness CLIs (`claude -p`, `agy chat`, `codex exec`) as supervised `shell: false` child processes with per-harness model/effort validation and stateful multi-turn session resume.
   2. **Host-Yielded MCP Collaboration (`compileSubgraph`)**: Any connected MCP host can inspect ready `AgentDispatchStep` envelopes via `field_run` and collaborate across processes via `field_claim_step` and `field_complete_step`.
 
 ### 1.2 MCP Apps (SEP-1865) Is the Native Spatial Canvas
-Instead of maintaining a heavyweight native windowing stack or background ports, Fieldwork serves a single self-contained HTML+CSS+JS bundle (`ui://fieldwork/canvas.html`, MIME `text/html;profile=mcp-app`, `< 500 KB`) under a strict zero-network Content Security Policy (`default-src 'none'`).
+Instead of maintaining a heavyweight native windowing stack or background ports, Tinking serves a single self-contained HTML+CSS+JS bundle (`ui://tinking/canvas.html`, MIME `text/html;profile=mcp-app`, `< 500 KB`) under a strict zero-network Content Security Policy (`default-src 'none'`).
 - Inside SEP-1865 hosts (such as Google Antigravity's side pane, inline tool cards, or global sidebar), the canvas renders natively alongside the conversation and communicates over the host `postMessage` bridge (`@modelcontextprotocol/ext-apps`), bridging binary media assets safely through `blob:` URLs via `app_get_asset`.
-- For terminal-only harnesses (Claude Code, Codex, Gemini CLI), `fieldwork web` serves the exact same `dist/canvas.html` bundle over a loopback-only (`127.0.0.1`) HTTP + Server-Sent Events (`SSE`) server with RFC-9110 `206 Partial Content` media streaming.
+- For terminal-only harnesses (Claude Code, Codex, Gemini CLI), `tinking web` (`node bin/tinking.mjs web`) serves the exact same `dist/canvas.html` bundle over a loopback-only (`127.0.0.1`) HTTP + Server-Sent Events (`SSE`) server with RFC-9110 `206 Partial Content` media streaming, `?field=<name>` deep-linking, and an inline `+ New Field…` switcher.
 
 ### 1.3 Plain-Text `.field.json` Is the Shared Intermediate Representation (IR)
-A Field is persisted as a single versioned UTF-8 JSON document (`FieldDocument`, `version: 1`, monotonically increasing `revision`) under `~/.fieldwork/fields/<name>.field.json` (or `$FIELDWORK_HOME`), paired with a 16-deep ring buffer of atomic undo snapshots and content-addressed media under `assets/`. **A card's plain text determines its behavior**: harness, model, effort, and multi-turn follow-ups live directly in the card text (`/<harness> [model=... effort=...]`), `git diff` shows readable line changes, and cross-process advisory lockfiles plus `.tmp` POSIX `rename` prevent lost updates.
+A canvas document in Tinking is called a **Field** and is persisted as a single versioned UTF-8 JSON document (`FieldDocument`, `version: 1`, monotonically increasing `revision`) under `~/.tinking/fields/<name>.field.json` (or `$TINKING_HOME` / `$TINKING_DATA_DIR`), paired with a 16-deep ring buffer of atomic undo snapshots and content-addressed media under `assets/`. **A card's plain text determines its behavior**: harness, model, effort, and multi-turn follow-ups live directly in the card text (`/<harness> [model=... effort=...]`), `git diff` shows readable line changes, and cross-process advisory lockfiles plus `.tmp` POSIX `rename` prevent lost updates.
 
 ---
 
@@ -55,8 +55,8 @@ A Field is persisted as a single versioned UTF-8 JSON document (`FieldDocument`,
 
 ### 2.1 Spatial Objects
 Every `FieldDocument` consists of four geometric entities plus optional Field-level execution settings (`autoDispatchPaused`, `defaults`):
-1. **`Card`** $(x, y, w, h, \text{text}, \text{color}, \text{boxId}, \text{author}, \text{adoptedHash}, \text{status}, \text{meta}, \dots)$: The universal unit of text, rich media, links, structured data, computation, shell execution, human decision, and multi-turn agent instruction (default $248 \times 98\text{ px}$).
-   - **`CardStatus`**: `"idle" | "ready" | "queued" | "running" | "ran" | "stale" | "canceled" | "skipped" | "waiting_dep" | "waiting_ask" | "blocked_trust" | "error"`.
+1. **`Card`** $(x, y, w, h, \text{text}, \text{color}, \text{boxId}, \text{author}, \text{adoptedHash}, \text{status}, \text{meta}, \dots)$: The universal unit of text, rich media, links, structured data, computation, shell execution, live AI chat, human decision, and multi-turn agent instruction (default $248 \times 98\text{ px}$).
+   - **`CardStatus`**: `"idle" | "ready" | "queued" | "running" | "ran" | "stale" | "canceled" | "skipped" | "waiting_dep" | "waiting_ask" | "blocked_trust" | "error"` (rendered while `"running"` with Tinking's signature **`TINKING....`** live indicator).
 2. **`Box`** $(x, y, w, h, \text{title}, \text{color}, \text{author})$: A titled rectangular region (default $420 \times 280\text{ px}$) that groups cards spatially.
    - **Containment Invariant (`syncBoxMembership`)**: Let a card's center point be $c = (x + w/2,\; y + h/2)$. After geometry mutations that recompute containment, `card.boxId` is assigned deterministically to the containing `Box` ($b.x \le c_x \le b.x + b.w \land b.y \le c_y \le b.y + b.h$) of **minimum area** $b.w \times b.h$, or `null` if $c$ lies outside every box. Dragging a card outside a box clears `boxId` immediately.
    - **Rigid Translation Invariant (`moveBoxWithMembers`)**: Translating box $B$ by $(\Delta x, \Delta y)$ translates $B$ and **only** cards where `card.boxId === B.id` prior to the move (`syncBoxes = false`). Moving a box over unrelated bystander cards never kidnaps them into $B$.
@@ -64,17 +64,17 @@ Every `FieldDocument` consists of four geometric entities plus optional Field-le
 4. **`CameraState`** $(x, y, \text{zoom})$: Viewport transform clamped to $\text{zoom} \in [0.2, 2.2]$.
 
 #### 2.1.1 Zero-Overlap Visual Layout, Topological Box Columns & 4-Side Wire Routing
-Because LLM agents emit cards without knowing rendered font metrics, wrapped line counts, OpenGraph thumbnail heights, or `/data` mini-table dimensions, Fieldwork enforces **zero pairwise bounding-box overlap** automatically while keeping human hand-dragging tactile and direct:
+Because LLM agents emit cards without knowing rendered font metrics, wrapped line counts, OpenGraph thumbnail heights, or `/data` mini-table dimensions, Tinking enforces **zero pairwise bounding-box overlap** automatically while keeping human hand-dragging tactile and direct:
 1. **True Visual Size Estimation (`estimateVisualCardSize`)**: Combines conservative multi-segment heuristic heights (wrapped text lines, multi-turn thread dividers, receipt bars, in-card output previews, unfurl thumbnails, image/video/document attachments, `/data` & `/compute` mini-tables, `/ask` options, action footers) with browser-reported DOM measurements (`report_heights` synced via `app_sync` and validated against `sha256(card.text)` + output presence), taking $\max(\text{measuredH}, \text{heuristicH})$. Fixed-viewport scrollable primitives (`kind === "shell"` at $440 \times 248\text{ px}$ and `kind === "chat"` at $460 \times 500\text{ px}$, $\ge 360 \times 340\text{ px}$) preserve their explicit user-resizable dimensions without auto-shrinking or ballooning on transcript growth.
 2. **Semantic Placement (`nearCardId`, `placement`)**: Agents omit raw `(x, y)` pixel guesses and instead pass `boxId`, `nearCardId` + `placement` (`"right" | "below" | "left" | "above"`), or `field_batch(autoLayout: true)`.
 3. **Topological Sub-Columns Inside Boxes (`packAndFitBoxes`)**:
-   - When member cards inside a `Box` share internal wires, Fieldwork computes Kahn topological depths across internal forward edges and arranges connected pipelines into left-to-right columns (`colGap = 152px`, `rowGap = 28px`) so wires flow cleanly without doubling back through card bodies; unconnected member notes pack into a clean 1- or 2-column grid beneath or beside them, and `box.w`, `box.h` auto-expand with `24px` padding.
+   - When member cards inside a `Box` share internal wires, Tinking computes Kahn topological depths across internal forward edges and arranges connected pipelines into left-to-right columns (`colGap = 152px`, `rowGap = 28px`) so wires flow cleanly without doubling back through card bodies; unconnected member notes pack into a clean 1- or 2-column grid beneath or beside them, and `box.w`, `box.h` auto-expand with `24px` padding.
 4. **4-Side Port Routing, Overhead Loop Arcs & Collision-Free Wire Badges**:
    - Forward horizontal wires attach right-to-left (`source.right -> target.left`), vertical stacks attach bottom-to-top, and `loop` (`↻`) back-edges route as overhead cubic Bezier arcs above the tallest intermediate card/Box roof so feedback cycles are immediately legible. Wire kind badges (`→`, `⋯`, `☐`, `✓`, `✕`, `↻`, `⟳`) offset deterministically to avoid overlapping card bodies or neighboring labels.
 5. **Ripple De-Overlap Solver (`resolveFieldOverlaps` & `field_tidy`)**: Treats each `Box` (rigidly carrying its members) and each unboxed `Card` as top-level obstacles, separating inflated rectangles (`padX = 36px`, `padY = 32px`, box-to-box `52px`; spatial-grid accelerated for `> 2,000` cards so 30,000-card saves remain `< 1,000 ms`). Runs automatically on agent writes, `batch`, media/link growth, and reactive/wave execution, while `moveCard` and `moveBox` remain free of forced global pushes.
 
 ### 2.2 First-Line Card Grammar (`parseCard`)
-Fieldwork classifies every card deterministically by inspecting its trimmed first line (plus fenced `compute` blocks) in strict priority order:
+Tinking classifies every card deterministically by inspecting its trimmed first line (plus fenced `compute` blocks) in strict priority order:
 
 ```ebnf
 CardText       ::= Line1 ("\n" RestLines)?
@@ -168,13 +168,13 @@ A Terminal Card (`kind === "shell"`, default $440 \times 248\text{ px}$) sits di
 
 | `WireKind` | Glyph | Role in Execution |
 | :--- | :---: | :--- |
-| **`flow`** | `→` | **Sequential data & control dependency**: target waits for source to reach `"ran"` and receives `source.lastOutput`. Upstream edits mark downstream agent cards `"stale"` ($0 cost). |
-| **`context`** | `⋯` | **Non-triggering background context**: passes source card(s) or `Box` members into `compileSubgraph`; upstream edits mark downstream agent cards `"stale"`. |
+| **`flow`** | `→` | **Sequential data & control dependency**: target waits for source to reach `"ran"` and receives `source.lastOutput`. Upstream edits mark downstream agent/`/chat` cards `"stale"` ($0 cost). |
+| **`context`** | `⋯` | **Non-triggering background context**: passes source card(s), `/chat` latest output, or `Box` members into `compileSubgraph`; upstream edits mark downstream agent/`/chat` cards `"stale"`. |
 | **`dep`** | `☐` | **Checklist barrier**: blocks target in `"waiting_dep"` until **every** `[ ]` todo item on the upstream card is `[x]`. |
 | **`yes`** | `✓` | **True conditional branch**: enabled iff upstream `?` card evaluates to `true` (forwarding `flowInput`); else target subgraph is `"skipped"`. |
 | **`no`** | `✕` | **False conditional branch**: enabled iff upstream `?` card evaluates to `false` (forwarding `flowInput`); else target subgraph is `"skipped"`. |
 | **`loop`** | `↻` | **Bounded feedback back-edge**: re-runs loop body from target head up to `max:N` (`1..8`, default `3`) until `until:<pred>` holds. |
-| **`watch`** | `⟳` | **Reactive auto-trigger**: when armed and `Auto: LIVE`, upstream output/text changes automatically re-evaluate deterministic targets and enqueue downstream owner/adopted agent cards within epoch rate budgets. |
+| **`watch`** | `⟳` | **Reactive auto-trigger**: when armed and `Auto: LIVE`, upstream output/text changes automatically re-evaluate deterministic targets and enqueue downstream owner/adopted agent/`/chat` cards within epoch rate budgets. |
 
 ### 3.2 Topological Wave Evaluation & Un-Looped Cycle Halting
 1. **Undo Snapshot & Lock**: Full-Field `run()` records an undo snapshot (`MAX_UNDO_SNAPSHOTS = 16`) and evaluates waves up to `MAX_WAVES = 64`.
@@ -217,50 +217,52 @@ $$\text{CardTrust}(c) = \begin{cases}
 
 ---
 
-## 5. Tactile Spatial UI, Rich Media & SSRF-Hardened Unfurling (v0.2.0)
+## 5. Tactile Spatial UI, `"Tinking...."` Live States, Rich Media & SSRF-Hardened Unfurling
 
-### 5.1 Living Design System & Optimistic State
+### 5.1 Living Design System, `"Tinking...."` States & Optimistic State
 1. **Tactile Desk & Content-Hugging Cards**:
    - Light desk `#f6f5f0` / Dark studio charcoal `#181817`, six tuned pastel washes (`paper`, `sky`, `butter`, `sage`, `peach`, `lavender`), `1.5px solid` crisp borders, and physical offset card shadows (`2px 3px 0`).
-   - Non-terminal cards hug their content naturally (`min-height: 56px`, `height: auto`), rendering `/data` and `/compute` outputs as compact mini-tables or row/column summary pills rather than raw JSON dumps.
-2. **Speed First (0ms Optimistic Mutations)**:
-   - Pointer drags, checkbox toggles, color changes, and wire pulls mutate in-memory state and DOM immediately (`0 ms` perceived latency), persist an optimistic recovery snapshot to `localStorage` (wrapped in `try/catch` for opaque iframe origins), and coalesce background RPC writes with `visibilitychange` / `pagehide` flush.
-3. **Fidget-Ability with Precision Escape**:
+   - Non-terminal/non-chat cards hug their content naturally (`min-height: 56px`, `height: auto`), rendering `/data` and `/compute` outputs as compact mini-tables or row/column summary pills rather than raw JSON dumps.
+2. **Signature `"Tinking...."` Live Feedback**:
+   - Active background work surfaces warm, legible `"Tinking...."` states across the canvas: `#boot-loader` hydration pill on uncached boot/field switches (`0 ms` hidden when `tinking:field:<name>` cache hits), `#active-run-badge` (`N tinking....`), `#btn-run` (`Tinking....`), agent card status badges (`TINKING....` + `.card-tinking-banner`), `/chat` thinking indicators (`✦ Tinking....` / `Queued to start tinking....`), and media/link hydration toasts (`Tinking.... unfurling link`, `Tinking.... uploading <file>`).
+3. **Speed First (0ms Optimistic Mutations)**:
+   - Pointer drags, checkbox toggles, color changes, and wire pulls mutate in-memory state and DOM immediately (`0 ms` perceived latency), persist an optimistic recovery snapshot to `localStorage` (`tinking:field:<name>`, wrapped in `try/catch` for opaque iframe origins), and coalesce background RPC writes with `visibilitychange` / `pagehide` flush.
+4. **Fidget-Ability with Precision Escape**:
    - Resting the pointer on an unselected card for `200 ms` engages subtle magnetic cursor attraction (`translate3d(clamp(dx * 0.14, -7, 7)px, clamp(dy * 0.14, -7, 7)px, 0)`) and spring release (`280ms cubic-bezier(0.34, 1.56, 0.64, 1)`).
-   - Hovering any interactive sub-control (`a, button, input, select, textarea, video, .fw-port, .fw-tag, .fw-media, .fw-action-bar`) zeroes the transform immediately so click targets never drift.
-4. **Universal Mobile (`375px`) & Desktop (`1440px+`) Accessibility**:
-   - Selecting/tapping a card opens a touch-friendly quick-action bar (`>= 36px` targets: `Edit`, `Wire`, `Attach`, `Color`, `Adopt`/`Run`, `Delete`)—zero interactions depend on hover alone. Every interactive element (including Harness/Model/Effort `<select>` pickers, `Auto: LIVE` switch, `Stop ■`, `Cancel ✕`, `Re-run ▸`, `↺` reset session, and inline follow-up controls) carries an explicit `aria-label` or visible label.
+   - Hovering any interactive sub-control (`PRECISION_ESCAPE_SELECTOR`) zeroes the transform immediately so click targets and `/chat` reading surfaces never drift.
+5. **Universal Mobile (`375px`) & Desktop (`1440px+`) Accessibility**:
+   - Selecting/tapping a card opens a touch-friendly quick-action bar (`>= 36px` targets: `Edit`, `Wire`, `Attach`, `Color`, `Adopt`/`Run`, `Delete`)—zero interactions depend on hover alone. Every interactive element carries an explicit `aria-label` or visible label.
 
 ### 5.2 Content-Addressed Attachments (`assets/`)
 - `storeAssetBuffer(dataDir, filename, mimeType, buffer)` enforces `buffer.byteLength <= MAX_ASSET_BYTES` (`20 MiB`), sanitizes the filename, and writes atomically to `<dataDir>/assets/<sha256_10>-<safeName>`.
 - `readAssetBuffer(dataDir, assetId)` enforces `path.basename(assetId) === assetId` and `fs.realpathSync` confinement within `<dataDir>/assets/`, preventing directory or symlink traversal.
-- Textual attachments (`text/*`, `.md`, `.csv`, `.json`, `.html`, `.ts`, `.js`, `.py`, `.svg`, `.xml`) extract a UTF-8 `textExcerpt` (up to `4,000` characters) so dropped files flow seamlessly into `/data`, `/compute`, and `/<role>` prompts.
+- Textual attachments (`text/*`, `.md`, `.csv`, `.json`, `.html`, `.ts`, `.js`, `.py`, `.svg`, `.xml`) extract a UTF-8 `textExcerpt` (up to `4,000` characters) so dropped files flow seamlessly into `/data`, `/compute`, `/chat`, and `/<role>` prompts.
 
 ### 5.3 SSRF-Hardened Link Unfurling (`unfurlUrl`)
-Unfurling external URLs from a local developer machine requires strict Server-Side Request Forgery (SSRF) containment:
+Unfurling external URLs (`User-Agent: Tinking/0.5.0 (+https://github.com/bushibuilds/tinking)`) from a local developer machine requires strict Server-Side Request Forgery (SSRF) containment:
 1. **Scheme Allowlist**: Only `http:` and `https:` URLs are permitted (`file:`, `javascript:`, `data:`, `ftp:`, `gopher:` are rejected immediately).
 2. **Hostname & DNS Resolution Guard (`isSafePublicIp`)**:
-   Before every socket fetch, Fieldwork normalizes trailing FQDN dots (`localhost.`), rejects `localhost`, `*.localhost`, `*.local`, and resolves `dns.lookup(hostname, { all: true })`, blocking the request if **any** returned IPv4 or IPv6 address falls in a non-public range:
+   Before every socket fetch, Tinking normalizes trailing FQDN dots (`localhost.`), rejects `localhost`, `*.localhost`, `*.local`, and resolves `dns.lookup(hostname, { all: true })`, blocking the request if **any** returned IPv4 or IPv6 address falls in a non-public range:
    - IPv4: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10` (CGNAT), `127.0.0.0/8` (loopback), `169.254.0.0/16` (cloud metadata / link-local), `172.16.0.0/12`, `192.168.0.0/16`, `224.0.0.0/4` (multicast/reserved).
    - IPv6: `::`, `::1`, `::/96` (IPv4-compatible), `::ffff:0:0/96` & `::ffff:0:0:0/96` (IPv4-mapped / SIIT unwrapped against the IPv4 deny table), `2002::/16` (6to4), `2001:db8::/32`, `100::/64`, `fc00::/7` (ULA), `fe80::/10` (link-local), and `ff00::/8` (multicast).
 3. **Manual Redirect & Media URL Validation**: `fetch` runs with `redirect: "manual"` up to at most `3` hops; every `3xx` `Location` URL and extracted `og:image` / `og:video` URL is re-validated through the full scheme + DNS SSRF guard prior to fetching or surfacing.
 4. **Bounded Streaming**: Response bodies stream with hard byte caps (`512 KB` HTML metadata parse, `5 MB` OpenGraph thumbnail cache, `12 MB` direct image, `20 MB` video).
 
 ### 5.4 Dual-Transport CSP-Safe Media Delivery (`blob:` vs HTTP `206`)
-- **MCP App Sandbox (`ui://` under strict CSP)**: Because `default-src 'none'` forbids external HTTP fetches inside the iframe, `transport.ts` invokes `app_get_asset({ assetId })`, decodes `base64Data` into a `Uint8Array`, creates `URL.createObjectURL(new Blob([bytes], { type: mimeType }))`, and memoizes the `blob:` URI for `<img>` and `<video>` rendering.
-- **Standalone Web Server (`fieldwork web`)**: `GET /assets/:assetId` serves confined assets under a strict `Content-Security-Policy` (`Content-Disposition: attachment` for HTML uploads) with `Accept-Ranges: bytes` and RFC-9110 `206 Partial Content` streaming.
+- **MCP App Sandbox (`ui://tinking/canvas.html` under strict CSP)**: Because `default-src 'none'` forbids external HTTP fetches inside the iframe, `transport.ts` invokes `app_get_asset({ assetId })`, decodes `base64Data` into a `Uint8Array`, creates `URL.createObjectURL(new Blob([bytes], { type: mimeType }))`, and memoizes the `blob:` URI for `<img>` and `<video>` rendering.
+- **Standalone Web Server (`tinking web`)**: `GET /assets/:assetId` serves confined assets under a strict `Content-Security-Policy` (`Content-Disposition: attachment` for HTML uploads) with `Accept-Ranges: bytes` and RFC-9110 `206 Partial Content` streaming.
 
 ---
 
-## 6. Multi-Harness Collaboration, Lockfile Concurrency & Step Claiming (v0.2.0)
+## 6. Multi-Harness Collaboration, Lockfile Concurrency & Step Claiming
 
-### 6.1 Shared Live Directory (`~/.fieldwork`)
-By default, `fieldwork mcp`, `fieldwork web`, `fieldwork run`, and `fieldwork install` resolve `dataDir` to `$FIELDWORK_HOME` or `~/.fieldwork`. Installing Fieldwork into Google Antigravity, Claude Code, Cursor, and Codex connects every harness to the **same live spatial canvas**.
+### 6.1 Shared Live Directory (`~/.tinking`)
+By default, `tinking mcp`, `tinking web`, `tinking run`, and `tinking install` resolve `dataDir` in order from explicit `--data-dir`, `$TINKING_HOME`, `$TINKING_DATA_DIR`, or `~/.tinking`. Installing Tinking into Google Antigravity, Claude Code, Cursor, and Codex connects every harness to the **same live spatial canvas**.
 
-### 6.2 Cross-Process Advisory Lockfile & Monotonic Revisions (`withFieldLock`)
+### 6.2 Cross-Process Advisory Lockfile & Monotonic Revisions (`withFieldLock` / `withFieldLockAsync`)
 To guarantee serializability across concurrent OS processes without an external database server:
-1. **Exclusive Acquisition**: Before any read-modify-write mutation on `<field>`, `withFieldLock` acquires `<dataDir>/locks/<safeField>.lock` via atomic POSIX `fs.openSync(lockPath, "wx")` (`O_CREAT | O_EXCL`), writing `{ pid, createdAt }`.
-2. **Contention & PID-Aware Stale Recovery**: Contending writers spin-wait with jittered backoff up to `3,000 ms`. Locks owned by a dead local PID recover after `400 ms`, while live-PID locks enforce a `30,000 ms` safety ceiling.
+1. **Exclusive Acquisition**: Before any read-modify-write mutation on `<field>`, `withFieldLock` / `withFieldLockAsync` acquires `<dataDir>/locks/<safeField>.lock` via atomic POSIX `fs.openSync(lockPath, "wx")` (`O_CREAT | O_EXCL`), writing `{ pid, createdAt }`.
+2. **Contention & PID-Aware Stale Recovery**: Contending writers back off up to `3,000 ms` (using non-blocking async timers inside `withFieldLockAsync` so single-process concurrent dispatches never starve the Node.js event loop). Locks owned by a dead local PID recover after `400 ms`, while live-PID locks enforce a `30,000 ms` safety ceiling.
 3. **Monotonic Revision**: Every `writeDoc` increments `doc.revision = (doc.revision ?? 0) + 1`, writes a unique `.tmp` file, atomically `rename`s it over `<field>.field.json`, and releases the lock in `finally`.
 
 ### 6.3 Live Multi-Harness Presence (`presence/*.json`) & Atomic Step Claiming (`field_claim_step`)
@@ -269,14 +271,14 @@ To guarantee serializability across concurrent OS processes without an external 
 
 ---
 
-## 7. Self-Running Reactive Evaluation, Per-Harness Capability Registry, Multi-Turn Sessions & Cost Guardrails (v0.3.0)
+## 7. Self-Running Reactive Evaluation, Per-Harness Capability Registry, Multi-Turn Sessions & Cost Guardrails
 
 ### 7.1 Per-Harness Capability Catalogs & Strict `$0` Pre-Spawn Validation (`harnesses.ts`)
-Because harnesses expose distinct model catalogs, effort scales, and session-resume flags—and because a silently ignored typo in `[model=...]` wastes money on the wrong model—Fieldwork maintains an explicit `HarnessAdapter` registry (`getHarnessCatalog()`, surfaced in `EnrichedFieldSnapshot.harnesses`):
+Because harnesses expose distinct model catalogs, effort scales, and session-resume flags—and because a silently ignored typo in `[model=...]` wastes money on the wrong model—Tinking maintains an explicit `HarnessAdapter` registry (`getHarnessCatalog()`, surfaced in `EnrichedFieldSnapshot.harnesses`):
 
 | Canonical `id` (Aliases) | Built-In Models (`HarnessModelInfo`) | Supported Efforts | CLI Invocation (`shell: false`) |
 | :--- | :--- | :--- | :--- |
-| **`claude`** (`claude-code`) | `haiku`, `sonnet` *(default)*, `opus`, `fable` | `low`, `medium` *(default)*, `high`, `xhigh`, `max` | `claude -p --output-format json --model <m> [--effort <e>] --disallowedTools mcp__fieldwork__* [--session-id <id> \| --resume <id>] -- <prompt>` |
+| **`claude`** (`claude-code`) | `haiku`, `sonnet` *(default)*, `opus`, `fable` | `low`, `medium` *(default)*, `high`, `xhigh`, `max` | `claude -p --output-format json --model <m> [--effort <e>] --disallowedTools mcp__tinking__* [--session-id <id> \| --resume <id>] -- <prompt>` |
 | **`agy`** (`antigravity`) | `gemini-4-neon` *(default)*, `gemini-4-carbon`, `gemini-4-hydrogen`, `claude-sonnet-5-5`, `claude-opus-5-5` | Per-model (`low..xhigh` on Neon/Hydrogen; `low..high` on Carbon/Claude) | `agy chat --model <m> [--effort <e>] [--conversation <id>] -- <prompt>` |
 | **`codex`** (`openai-codex`) | `o4-mini` *(default)*, `o3`, `codex-mini` | `low`, `medium` *(default)*, `high` | `codex exec [resume <id>] --model <m> -- <prompt>` |
 
@@ -286,9 +288,9 @@ Because harnesses expose distinct model catalogs, effort scales, and session-res
    - **Effort**: `card.agentSpec.effort` $\to$ `doc.defaults[harnessId].effort` $\to$ `adapter.defaultEffort` (if `allowedEfforts.length > 0`; otherwise `null`, omitting `--effort` cleanly).
 2. **Strict `$0` Fail-Fast Validation**:
    - If `harness` is unregistered, `model` is absent from `adapter.models`, or `effort` is unsupported by `modelInfo.efforts ?? adapter.efforts` (including passing an `effort` to a harness/model with `efforts: []`), `resolveAgentConfig` returns `{ ok: false, error }` **before spawning any process**, setting `card.status = "error"` and `card.lastError` with **0 subprocess spawns** and **never** falling back silently.
-3. **Injection-Proof Subprocess Isolation (`spawnHarnessProcess`)**:
-   - Every CLI adapter invokes `child_process.spawn(binary, argsArray, { shell: false, stdio: ["ignore", "pipe", "pipe"] })` with `--` separating flags from `prompt`, preventing shell metacharacter injection and `stdin` hangs.
-   - For `claude`, `buildCleanEnv(true)` strips `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT` so nested runs succeed inside Claude Code sessions, and passes `--disallowedTools mcp__fieldwork__*` so background card runs cannot recursively mutate the Field behind the user's back.
+3. **Injection-Proof Subprocess Isolation (`spawnHarnessProcess` & `isSafeSessionId`)**:
+   - Every CLI adapter invokes `child_process.spawn(binary, argsArray, { shell: false, stdio: ["ignore", "pipe", "pipe"] })` with `--` separating flags from `prompt`, and validates `sessionId` against `/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/` so tampered session strings cannot inject CLI flags.
+   - For `claude`, `buildCleanEnv(true)` strips `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT` so nested runs succeed inside Claude Code sessions, and passes `--disallowedTools mcp__tinking__*` so background card runs cannot recursively mutate the Field behind the user's back.
 
 ### 7.2 Forward Dirty-Cone Incremental Reactive Engine (`reactToChange`)
 Instead of resetting and re-running the entire Field on every edit, `store.reactToChange(fieldName, { changedCardIds, origin, supervisor, epochId })` computes only the forward reachable cone over armed wires from `changedCardIds`:
@@ -298,34 +300,34 @@ flowchart TD
   Commit["Change Event (TriggerOrigin:<br/>edit | commit | watch | adopt | manual | cron)"] --> Cone["Forward Dirty-Cone Traversal<br/>(Unrelated cards keep status & output)"]
   Cone --> Det["Deterministic Nodes<br/>(/data, /compute, ?, [x] dep)"]
   Cone --> Sh["Shell Nodes (/sh)"]
-  Cone --> Ag["Agent Nodes (/<roleOrHarness>)"]
+  Cone --> Ag["Agent & /chat Nodes"]
 
   Det -->|"Always (<10ms, $0)"| RunDet["Recompute Synchronously in Wave Order"]
   Sh -->|"owner/adopted & Auto:LIVE<br/>& inputSignature changed"| RunSh["Execute /bin/sh (15s cap)"]
   Sh -->|"proposal / disarmed"| BlockSh["status = blocked_trust (0 spawns)"]
 
   Ag -->|"proposal / changed_since_adopted"| BlockAg["status = blocked_trust (0 spawns)"]
-  Ag -->|"Upstream flow/context changed"| StaleAg["status = stale (0 tokens;<br/>amber STALE + Re-run ▸)"]
-  Ag -->|"Direct human commit / adopt / manual / cron<br/>OR armed watch ⟳ (Auto:LIVE & within budget)"| QueueAg["DispatchSupervisor.enqueue()<br/>(queued -> running -> ran | error | canceled)"]
+  Ag -->|"Upstream flow/context changed"| StaleAg["status = stale (0 tokens;<br/>amber STALE / Context updated)"]
+  Ag -->|"Direct human commit / adopt / manual / cron<br/>OR armed watch ⟳ (Auto:LIVE & within budget)"| QueueAg["DispatchSupervisor.enqueue()<br/>(queued -> TINKING.... -> ran | error | canceled)"]
 ```
 
 - **Studio Commit Discipline**: Typing inside the Studio editor never triggers `reactToChange` per keystroke. Committing via `Cmd+Enter`, clicking outside a dirty non-empty Studio draft, changing a Harness/Model/Effort `<select>`, clicking `Adopt & Run`, or submitting an inline follow-up fires `origin: "commit"` (or `"adopt"`).
-- **Upstream `flow`/`context` vs `watch` (`⟳`)**: Editing an upstream note, `/data` table, or `/compute` pipeline recomputes downstream deterministic cards immediately, marks downstream `flow`/`context`-wired agent cards `"stale"` ($0 cost), and auto-dispatches downstream agent cards **only** across armed `watch` (`⟳`) wires when `!doc.autoDispatchPaused`.
+- **Upstream `flow`/`context` vs `watch` (`⟳`)**: Editing an upstream note, `/data` table, or `/compute` pipeline recomputes downstream deterministic cards immediately, marks downstream `flow`/`context`-wired agent and active `/chat` cards `"stale"` ($0 cost), and auto-dispatches downstream cards **only** across armed `watch` (`⟳`) wires when `!doc.autoDispatchPaused`.
 
 ### 7.3 Stateful Multi-Turn Sessions & Context-Delta Injection
 Each agent card maintains an optional conversation lifecycle in `card.meta` (`sessionId`, `sessionHarness`, `sessionTurnCount`, `lastSentContextHash`):
 1. **Turn 1 (Session Creation)**: When `card.meta.sessionId` is absent (or `sessionHarness !== resolved.harnessId`), `DispatchSupervisor` generates a UUID, sends the full provenance-partitioned `compileSubgraph` envelope (`promptEnvelope`), and records `sessionId`, `sessionHarness`, `sessionTurnCount = 1`, and `lastSentContextHash`.
 2. **Turn $k \ge 2$ (Session Resume & Context-Delta Optimization)**:
    - Appending `\n---\n> <follow-up>` (or re-running on the same harness) resumes `card.meta.sessionId` (`claude --resume`, `agy --conversation`, `codex exec resume`) and increments `turn`.
-   - If `ctxHash === card.meta.lastSentContextHash`, only the latest turn instruction (`turns[turns.length - 1]`) is transmitted, avoiding redundant re-transmission of unchanged upstream context.
-   - If upstream wired inputs changed (`ctxHash !== lastSentContextHash`), Fieldwork prepends `[Updated wired inputs on the Field]` (preserving the Trusted vs Untrusted provenance partition) ahead of `[Instruction]`.
+   - If `ctxHash === card.meta.lastSentContextHash`, only the latest turn instruction (`turns[turns.length - 1]`) is transmitted.
+   - If upstream wired inputs changed (`ctxHash !== lastSentContextHash`), Tinking prepends `[Updated wired inputs on the Field]` (preserving the Trusted vs Untrusted provenance partition) ahead of `[Instruction]`.
 3. **Harness Switch & Ephemeral Cron Isolation**:
    - Switching a card's harness (e.g. `/claude` $\to$ `/agy`) or clicking `↺` (`reset_session`) discards the prior harness's `sessionId` and starts a fresh `turn = 1` session cleanly.
-   - Scheduled `origin === "cron"` triggers run with ephemeral one-shot sessions by default (avoiding unbounded context accumulation across recurring runs) unless `[session=resume]` is explicitly specified on Line 1.
+   - Scheduled `origin === "cron"` triggers run with ephemeral one-shot sessions by default unless `[session=resume]` is explicitly specified on Line 1.
 4. **Execution Receipt (`CardReceipt`)**: Every completed turn stamps `card.meta.receipt` with `{ actor, harness, model, canonicalModel?, effort, sessionId, resumed, turn, trigger, costUsd?, wave, durationMs, finishedAt }`.
 
 ### 7.4 `DispatchSupervisor`, Concurrency Caps, Exact-PID Cancellation & Cost Guardrails
-1. **Non-Blocking Lockfile Discipline**: `DispatchSupervisor` acquires `withFieldLock` **only** for sub-millisecond state transitions (`idle -> queued -> running`, and `running -> ran | error | canceled`). Long-running CLI child processes execute completely **outside** the advisory lockfile so canvas edits, SSE snapshots, and cancellations never stall on lock contention.
+1. **Non-Blocking Lockfile Discipline**: `DispatchSupervisor` acquires `withFieldLockAsync` **only** for sub-millisecond state transitions (`idle -> queued -> running`, and `running -> ran | error | canceled`). Long-running CLI child processes execute completely **outside** the advisory lockfile so canvas edits, SSE snapshots, and cancellations never stall on lock contention.
 2. **Bounded Concurrency & Epoch Rate Limits**:
    - At most `MAX_CONCURRENT_DISPATCHES = 2` agent subprocesses execute concurrently per Field; additional dispatches enter FIFO `"queued"` status (and deduplicate per `cardId`).
    - Reactive `watch` cascades cap at `MAX_WATCH_DISPATCHES_PER_EPOCH = 4` dispatches per causal epoch and at most `2` `watch` fires per card per `30,000 ms` rolling window (`MAX_CRON_DISPATCHES_PER_EPOCH = 16` for `cron`). Exceeding a budget leaves the card `"stale"` with an explicit notice (`Auto-dispatch watch limit reached; click Run to continue`).
@@ -337,14 +339,14 @@ Each agent card maintains an optional conversation lifecycle in `card.meta` (`se
 
 ---
 
-## 8. Live Editorial `/chat` Card Primitive, Bidirectional Spatial Wiring & Zero-XSS Markdown (v0.4.0)
+## 8. Live Editorial `/chat` Card Primitive, Bidirectional Spatial Wiring & Zero-XSS Markdown
 
 ### 8.1 Drop-and-Talk Session Lifecycle (`$0` Spend on Creation)
 The `/chat` card (`DEFAULT_CHAT_W = 460`, `DEFAULT_CHAT_H = 500`, minimum resize $360 \times 340\text{ px}$) embeds a live, stateful multi-turn conversation window directly on the spatial Field:
 1. **Zero-Spend Provisioning on Drop (`putCard` & `reactToChange`)**:
    - Dropping a user-authored `/chat` card (`+ Chat` button / `C` shortcut or `/chat [harness=... model=... effort=...] Optional Title`) immediately mints an isolated UUID `card.meta.sessionId`, initializes `chatMessages: []` and `sessionTurnCount: 0`, validates `[harness/model/effort]` at `$0` via `resolveAgentConfig`, and rests in `status = "idle"` with **zero LLM subprocess spawns**. Editing the card's title, framing lines (`parsed.body`), or Harness/Model/Effort pickers never auto-fires an LLM call.
 2. **Stateful Multi-Turn Send & Context-Delta Resume (`sendChatMessage` & `DispatchSupervisor`)**:
-   - Submitting a message in the card composer invokes `store.sendChatMessage(fieldName, cardId, message)`, which verifies `CardTrust ∈ {"owner", "adopted"}` and `$0` `resolveAgentConfig`, appends `{ id, role: "user", text, createdAt }` to `card.meta.chatMessages`, marks `status = "queued"`, and enqueues onto `DispatchSupervisor` (`origin: "manual"`).
+   - Submitting a message in the card composer invokes `store.sendChatMessage(fieldName, cardId, message)`, which verifies `CardTrust ∈ {"owner", "adopted"}` and `$0` `resolveAgentConfig`, appends `{ id, role: "user", text, createdAt }` to `card.meta.chatMessages`, marks `status = "queued"`, and enqueues onto `DispatchSupervisor` (`origin: "manual"`). While running, the transcript displays `✦ Tinking....` (`Queued to start tinking....` when queued).
    - **Turn 1 (`!resumed`)**: Combines optional `[System / Topic Framing]` (`parsed.body`), optional `[Wired Field Inputs]` (`compileSubgraph` Trusted vs Untrusted blocks), and `[User Message]` (or sends the user message bare when neither framing nor wired inputs exist).
    - **Turn $k \ge 2$ (`resumed`)**: Resumes the exact harness session (`claude --resume <id>`, `agy chat --conversation <id>`, `codex exec resume <id>`). If `hasWiredInputs && ctxHash !== lastSentContextHash`, prepends `[Updated Wired Field Inputs]` ahead of the user message; otherwise sends only the user message.
 3. **Harness Switching & Session Reset (`chat_clear` / `resetCardSession`)**:
@@ -354,21 +356,20 @@ The `/chat` card (`DEFAULT_CHAT_W = 460`, `DEFAULT_CHAT_H = 500`, minimum resize
 ```mermaid
 flowchart LR
   Up["Upstream Cards & Boxes<br/>(/data, notes, /compute, ? branches)"] -->|"flow / context / yes / no / watch"| Chat["/chat [harness=... model=...]<br/>(Stateful Session + Transcript)"]
-  Chat -->|"lastOutput + reactToChange"| Down["Downstream Cards<br/>(/compute, ? condition, watch ⟳)"]
-  Chat -->|"Drop as Card ↗ (zero-overlap)"| Sibling["New Owner Card<br/>(placement: right)"]
+  Chat -->|"lastOutput + reactToChange"| Down["Downstream Cards<br/>(/compute, ? condition, context, watch ⟳)"]
+  Chat -->|"Drop as Card ↗ (zero-overlap)"| Sibling["New Spatial Card<br/>(placement: right)"]
 ```
 
 - **Wires IN**: Upstream edits across `flow` or `context` wires mark an active `/chat` card (`sessionTurnCount > 0`) as `"stale"` (`🔗 Context updated`, `$0` spent, preserving `chatMessages`) so the next human turn automatically receives `[Updated Wired Field Inputs]`. Armed `watch` (`⟳`) wires auto-enqueue a reactive turn when `!doc.autoDispatchPaused` and within epoch budget.
-- **Wires OUT**: Every completed assistant reply appends `{ id, role: "assistant", text, createdAt, harness, model, effort, durationMs }` to `card.meta.chatMessages`, writes `card.lastOutput = assistantText`, and triggers `store.reactToChange` so downstream `/compute` pipelines, `?` predicates, and `watch` subscribers update live from the conversation.
-- **`Drop as Card ↗` (`dropChatResponseAsCard` / `chat_drop_card`)**: One click on any assistant turn materializes its raw Markdown as a `"user"`-authored spatial card beside the `/chat` card (`nearCardId: chatCard.id`, `placement: "right"`, `boxId: chatCard.boxId`) and runs `packAndFitBoxes` + `resolveFieldOverlaps` to guarantee zero bounding-box overlap.
+- **Wires OUT**: Every completed assistant reply appends `{ id, role: "assistant", text, createdAt, harness, model, effort, durationMs }` to `card.meta.chatMessages`, writes `card.lastOutput = assistantText`, and triggers `store.reactToChange` so downstream `/compute` pipelines, `?` predicates, `context` consumers, and `watch` subscribers update live from the conversation.
+- **`Drop as Card ↗` (`dropChatResponseAsCard` / `chat_drop_card`)**: One click on any assistant turn materializes its raw Markdown beside the `/chat` card (`nearCardId: chatCard.id`, `placement: "right"`, `boxId: chatCard.boxId`) with zero bounding-box overlap (`packAndFitBoxes` + `resolveFieldOverlaps`). Non-actionable prose/Markdown replies enter as `author: "user"`, whereas replies starting with an actionable slash command (`/sh`, `/<role>`, etc.) are automatically demoted to `author: "agent:<harness>"` Proposals so indirect prompt injection in a chat reply can never bypass human `Adopt`.
 
 ### 8.3 Human-Only Spend Boundary & Zero-XSS Editorial Markdown (`renderChatMarkdown`)
 1. **App-Only Spend Isolation (`visibility: ["app"]`)**:
    - `chat_send`, `chat_drop_card`, and `chat_clear` are actions on `app_sync` (`_meta: { ui: { visibility: ["app"] } }`), hidden from MCP `tools/list` so connected models cannot trigger `/chat` LLM turns programmatically. Agent-authored `/chat` cards (`field_put_card` / `field_batch`) enter as `blocked_trust` Proposals with disabled composers until human `Adopt`.
 2. **Editorial Surface, Scroll/Gesture Isolation & LOD**:
-   - Renders on a warm reading surface (`#fcfbf7` light / `#1e1d1b` dark, `14px/1.65` prose, `64ch` measure), preserves `scrollTop` and in-progress `.chat-composer-input` drafts across background SSE snapshots, isolates trackpad `wheel` scrolling (`!ctrlKey && !metaKey`) and pointer text selection from canvas pan/drag, disables magnetic card lean via `PRECISION_ESCAPE_SELECTOR`, supports Camera Focus Mode (`⤢`), and switches to a compact `.chat-lod-summary` tile when `camera.zoom < 0.48`.
+   - Renders on a warm reading surface (`#fcfbf7` light / `#1e1d1b` dark, `14px/1.65` prose, `64ch` measure), preserves `scrollTop` and in-progress `.chat-composer-input` drafts across background SSE snapshots, isolates trackpad `wheel` scrolling (`!ctrlKey && !metaKey`), double-click word selection, and pointer text selection from canvas pan/drag, disables magnetic card lean via `PRECISION_ESCAPE_SELECTOR`, supports Camera Focus Mode (`⤢`), and switches to a compact `.chat-lod-summary` tile when `camera.zoom < 0.48`.
 3. **Zero-XSS Markdown Pipeline (`renderChatMarkdown`)**:
-   - Fenced code blocks (```` ```lang ... ``` ````) are extracted into placeholders first with strictly HTML-escaped code bodies and `Copy code` controls.
-   - All remaining prose text is strictly HTML-escaped (`&`, `<`, `>`, `"`, `'`) **before** applying headings (`#`–`###`), blockquotes (`>`), lists, GFM pipe tables, inline code, emphasis, or links.
+   - Strips `\u0000` NUL bytes at entry; extracts fenced code blocks (```` ```lang ... ``` ````) into placeholders first with strictly HTML-escaped code bodies and `Copy code` controls.
+   - Strictly HTML-escapes (`&`, `<`, `>`, `"`, `'`) all remaining prose **before** applying headings (`#`–`###`), blockquotes (`>`), lists, GFM pipe tables, tokenized links, inline code, or emphasis.
    - Hyperlinks permit **only** `http://` and `https://` URLs (`rel="noopener noreferrer" target="_blank"`), unconditionally rejecting `javascript:`, `data:`, `vbscript:`, and `file:` schemes.
-

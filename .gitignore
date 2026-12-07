@@ -1,5 +1,8 @@
 node_modules/
-dist/
+dist/test/
+.tinking/
 .fieldwork/
-*.log
+.mcp.json
+.cursor/
 .DS_Store
+*.log

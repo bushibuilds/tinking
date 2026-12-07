@@ -48,6 +48,7 @@ const boxLayer = document.getElementById("box-layer") as HTMLElement;
 const boxDrawPreview = document.getElementById("box-draw-preview") as HTMLElement;
 const wireLayer = document.getElementById("wire-layer") as unknown as SVGSVGElement;
 const cardLayer = document.getElementById("card-layer") as HTMLElement;
+const bootLoader = document.getElementById("boot-loader") as HTMLElement | null;
 const dropOverlay = document.getElementById("drop-overlay") as HTMLElement;
 
 const fieldSelect = document.getElementById("field-select") as HTMLSelectElement;
@@ -298,7 +299,7 @@ function worldToScreen(wx: number, wy: number): { x: number; y: number } {
 
 function saveLocalCache(snap: EnrichedFieldSnapshot): void {
   try {
-    localStorage.setItem(`fw_cache_v2_${snap.doc.name}`, JSON.stringify(snap));
+    localStorage.setItem(`tinking:field:${snap.doc.name}`, JSON.stringify(snap));
   } catch {
     // Opaque iframe origin or storage quota — safe to ignore
   }
@@ -306,7 +307,7 @@ function saveLocalCache(snap: EnrichedFieldSnapshot): void {
 
 function loadLocalCache(field: string): EnrichedFieldSnapshot | null {
   try {
-    const raw = localStorage.getItem(`fw_cache_v2_${field}`);
+    const raw = localStorage.getItem(`tinking:field:${field}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as EnrichedFieldSnapshot;
     if (parsed && parsed.doc && Array.isArray(parsed.doc.cards)) {
@@ -317,6 +318,11 @@ function loadLocalCache(field: string): EnrichedFieldSnapshot | null {
     // Safe fallback
   }
   return null;
+}
+
+function setBootLoading(loading: boolean): void {
+  if (!bootLoader) return;
+  bootLoader.classList.toggle("hidden", !loading);
 }
 
 function scheduleCoalescedSync(key: string, payload: SyncPayload, delayMs = 90): void {
@@ -533,6 +539,7 @@ cardLayer.addEventListener("pointerout", (e) => {
 const transport = new FieldTransport(
   {
     onSnapshot(next, report) {
+      setBootLoading(false);
       const prevZoomBucket = camera.zoom < 0.55;
       snapshot = next;
       currentField = next.doc.name || currentField;
@@ -619,7 +626,7 @@ const renderHandlers: RenderHandlers = {
     const step = lastReport?.pendingAgentSteps.find((s) => s.cardId === card.id);
     const prompt =
       step?.promptEnvelope ||
-      `Execute Fieldwork card \`${card.id}\` on field \`${currentField}\`:\n\n${card.text}\n\nWhen finished, call \`field_complete_step\` with field="${currentField}" and cardId="${card.id}".`;
+      `Execute Tinking card \`${card.id}\` on field \`${currentField}\`:\n\n${card.text}\n\nWhen finished, call \`field_complete_step\` with field="${currentField}" and cardId="${card.id}".`;
     void transport
       .sendMessage(prompt)
       .then(() => showToast("Sent card to Agent"))
@@ -817,7 +824,8 @@ async function runTidy(relayout: boolean): Promise<void> {
 }
 
 function updateFieldSelector(): void {
-  const fields = snapshot.fields.length > 0 ? snapshot.fields : [currentField];
+  const fields = snapshot.fields.length > 0 ? [...snapshot.fields] : [currentField];
+  if (!fields.includes(currentField)) fields.push(currentField);
   fieldSelect.innerHTML = "";
   for (const f of fields) {
     const opt = document.createElement("option");
@@ -826,6 +834,10 @@ function updateFieldSelector(): void {
     if (f === currentField) opt.selected = true;
     fieldSelect.appendChild(opt);
   }
+  const newOpt = document.createElement("option");
+  newOpt.value = "__new__";
+  newOpt.textContent = "+ New Field…";
+  fieldSelect.appendChild(newOpt);
 }
 
 function updateHudActions(): void {
@@ -842,7 +854,7 @@ function updateHudActions(): void {
     const activeCount = snapshot.activeDispatches?.length ?? 0;
     activeRunBadge.classList.toggle("hidden", activeCount === 0);
     if (activeCount > 0) {
-      activeRunBadge.textContent = `${activeCount} running`;
+      activeRunBadge.textContent = `${activeCount} tinking....`;
     }
   }
 
@@ -1287,7 +1299,7 @@ async function uploadFilesToCanvas(
 
   for (let i = 0; i < list.length; i++) {
     const file = list[i];
-    showToast(`Uploading ${file.name}…`);
+    showToast(`Tinking.... uploading ${file.name}`);
     try {
       const base64Data = await fileToBase64(file);
       await transport.uploadAsset({
@@ -1321,7 +1333,7 @@ async function submitUrlToCanvas(
     showToast("Enter a valid http:// or https:// URL");
     return;
   }
-  showToast("Fetching link preview…");
+  showToast("Tinking.... unfurling link");
   try {
     await transport.unfurlUrl({
       field: currentField,
@@ -2196,17 +2208,41 @@ wireDeleteBtn.addEventListener("click", () => {
 
 // ---- HUD Button Events ----
 fieldSelect.addEventListener("change", () => {
-  currentField = fieldSelect.value;
+  let nextField = fieldSelect.value;
+  if (nextField === "__new__") {
+    const raw = window.prompt("New field name:", "");
+    const clean = raw?.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+    if (!clean) {
+      updateFieldSelector();
+      return;
+    }
+    nextField = clean;
+  }
+  currentField = nextField;
   hasAppliedInitialFit = false;
   lastReport = null;
+  try {
+    const u = new URL(window.location.href);
+    u.searchParams.set("field", currentField);
+    window.history.replaceState(null, "", u.toString());
+  } catch {
+    // Ignore history errors in opaque iframe
+  }
   const cached = loadLocalCache(currentField);
   if (cached) {
     snapshot = cached;
+    setBootLoading(false);
+    updateFieldSelector();
     renderAll();
+  } else {
+    setBootLoading(true);
   }
   void transport
     .sync({ action: "get", field: currentField })
-    .catch((e) => showToast(String(e)));
+    .catch((e) => {
+      setBootLoading(false);
+      showToast(String(e));
+    });
 });
 
 async function createChatCard(): Promise<void> {
@@ -2312,7 +2348,7 @@ btnAutoToggle?.addEventListener("click", () => {
 
 btnRun.addEventListener("click", () => {
   btnRun.disabled = true;
-  btnRun.textContent = "Running…";
+  btnRun.textContent = "Tinking....";
   void transport
     .run(currentField)
     .then((res) => {
@@ -2341,7 +2377,7 @@ btnSendAgent.addEventListener("click", () => {
 });
 
 btnAttachCtx.addEventListener("click", () => {
-  const lines: string[] = [`Fieldwork selection on field "${currentField}":`];
+  const lines: string[] = [`Tinking selection on field "${currentField}":`];
   for (const id of selectedCardIds) {
     const c = snapshot.doc.cards.find((x) => x.id === id);
     if (c) lines.push(`- Card ${c.id}: ${c.text.replace(/\n/g, " / ")}`);
@@ -2390,7 +2426,13 @@ btnTheme.addEventListener("click", () => {
   const current = root.getAttribute("data-theme");
   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
   const isDark = current === "dark" || (!current && prefersDark);
-  root.setAttribute("data-theme", isDark ? "light" : "dark");
+  const next = isDark ? "light" : "dark";
+  root.setAttribute("data-theme", next);
+  try {
+    localStorage.setItem("tinking:theme", next);
+  } catch {
+    // Ignore in opaque iframe
+  }
 });
 
 // ---- Lifecycle Flushes (Speed First) ----
@@ -2548,21 +2590,49 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 // ---- Boot ----
 async function boot(): Promise<void> {
+  try {
+    const savedTheme = localStorage.getItem("tinking:theme");
+    if (savedTheme === "light" || savedTheme === "dark") {
+      document.documentElement.setAttribute("data-theme", savedTheme);
+    }
+  } catch {
+    // Ignore in opaque iframe
+  }
+
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qField = params.get("field")?.trim();
+    if (qField) currentField = qField;
+  } catch {
+    // Ignore
+  }
+
   // Instant 0ms local cache hydration before network roundtrip
   const cached = loadLocalCache(currentField);
   if (cached) {
     snapshot = cached;
+    setBootLoading(false);
     updateFieldSelector();
     renderAll();
+  } else {
+    setBootLoading(true);
   }
   applyCameraTransform();
   await transport.init();
   if (transport.mode === "http") {
-    await transport.sync({ action: "get", field: currentField }).catch(() => {});
+    await transport
+      .sync({ action: "get", field: currentField })
+      .catch(() => {})
+      .finally(() => setBootLoading(false));
   } else {
     window.setTimeout(() => {
       if (snapshot.doc.cards.length === 0 && snapshot.doc.boxes.length === 0) {
-        void transport.sync({ action: "get", field: currentField }).catch(() => {});
+        void transport
+          .sync({ action: "get", field: currentField })
+          .catch(() => {})
+          .finally(() => setBootLoading(false));
+      } else {
+        setBootLoading(false);
       }
     }, 350);
   }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Fieldwork — Spatial Field Canvas</title>
+<title>Tinking — Spatial Thinking Canvas</title>
 <style>
   :root {
     --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -1332,14 +1332,70 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    padding: 6px 10px;
-    border-radius: 8px;
+    padding: 7px 11px;
+    border-radius: 9px;
     background: var(--bg-subtle);
+    border: 1px solid var(--border-subtle);
     font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--text-secondary);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-primary);
     animation: fw-pulse 1.3s ease-in-out infinite;
     align-self: flex-start;
+  }
+
+  .chat-thinking-sub {
+    font-weight: 500;
+    color: var(--text-muted);
+    font-size: 10.5px;
+  }
+
+  .card-tinking-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 7px;
+    padding: 6px 9px;
+    border-radius: 7px;
+    background: var(--accent-soft);
+    border: 1px solid rgba(29, 78, 216, 0.28);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+    animation: fw-pulse 1.3s ease-in-out infinite;
+  }
+
+  #boot-loader {
+    position: fixed;
+    inset: 0;
+    z-index: 85;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+
+  #boot-loader.hidden {
+    display: none !important;
+  }
+
+  .boot-loader-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 16px;
+    border-radius: 999px;
+    background: var(--bg-elevated);
+    border: 1.5px solid var(--border-strong);
+    box-shadow: var(--shadow-float);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text-primary);
+    animation: fw-pulse 1.2s ease-in-out infinite;
   }
 
   .chat-composer {
@@ -2351,8 +2407,8 @@
 </head>
 <body>
   <!-- Top-Left Floating Corner Pill: Brand, Field Switcher, Create Actions, Live Presence -->
-  <div id="pill-top-left" class="corner-pill" role="toolbar" aria-label="Fieldwork canvas tools">
-    <span class="brand-mark"><span class="brand-dot" aria-hidden="true"></span><span>Fieldwork</span></span>
+  <div id="pill-top-left" class="corner-pill" role="toolbar" aria-label="Tinking canvas tools">
+    <span class="brand-mark"><span class="brand-dot" aria-hidden="true"></span><span>Tinking</span></span>
     <select id="field-select" class="hud-select" aria-label="Select Field"></select>
     <span class="hud-sep" aria-hidden="true"></span>
     <button id="btn-add-card" class="btn" type="button" aria-label="Add new card" title="New Card (double-click canvas)">+ Card</button>
@@ -2365,7 +2421,7 @@
   </div>
 
   <!-- Top-Right Floating Corner Pill: Execution, Proposals, Agent Bridge, History, Theme -->
-  <div id="pill-top-right" class="corner-pill" role="toolbar" aria-label="Fieldwork execution and actions">
+  <div id="pill-top-right" class="corner-pill" role="toolbar" aria-label="Tinking execution and actions">
     <button id="btn-attach-ctx" class="btn hidden" type="button" aria-label="Attach selection to prompt">Attach</button>
     <button id="btn-adopt-all" class="btn amber hidden" type="button" aria-label="Adopt and arm all proposals">Adopt All</button>
     <button id="btn-send-agent" class="btn agent-btn hidden" type="button" aria-label="Send ready steps to agent">Send Steps ↗</button>
@@ -2411,10 +2467,15 @@
     </div>
   </main>
 
+  <!-- Initial Boot / Field-Switch Loader -->
+  <div id="boot-loader" role="status" aria-live="polite">
+    <div class="boot-loader-pill">✦ Tinking....</div>
+  </div>
+
   <!-- Translucent Drag-and-Drop Overlay -->
   <div id="drop-overlay" aria-hidden="true">
     <div class="drop-overlay-card">
-      Drop images, videos, documents, or files onto Fieldwork
+      Drop images, videos, documents, or files onto Tinking
     </div>
   </div>
 
@@ -2515,6 +2576,6 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module">/*__FIELDWORK_BUNDLE__*/</script>
+  <script type="module">/*__TINKING_BUNDLE__*/</script>
 </body>
 </html>

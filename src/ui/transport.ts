@@ -183,7 +183,7 @@ export class FieldTransport {
 
   private async tryConnectMcp(): Promise<boolean> {
     try {
-      const app = new App({ name: "Fieldwork", version: "0.4.0" }, {});
+      const app = new App({ name: "Tinking", version: "0.5.0" }, {});
 
       // Register handlers BEFORE connect() so no notification is missed
       app.ontoolinput = (params) => {

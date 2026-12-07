@@ -72,7 +72,7 @@ describe("SSRF guard & rich link unfurling (media.ts)", () => {
           `<!doctype html><html><head>
             <meta property="og:title" content="Spatial Systems Guide" />
             <meta property="og:description" content="Plain-text cards with deterministic pipelines." />
-            <meta property="og:site_name" content="Fieldwork Docs" />
+            <meta property="og:site_name" content="Tinking Docs" />
             <meta property="og:image" content="/thumb.svg" />
           </head><body>Hello</body></html>`,
           { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }
@@ -103,7 +103,7 @@ describe("SSRF guard & rich link unfurling (media.ts)", () => {
       const page = await unfurlUrl(tmpDir, "https://93.184.216.34/article", mockFetch);
       assert.equal(page.kind, "webpage");
       assert.equal(page.title, "Spatial Systems Guide");
-      assert.equal(page.siteName, "Fieldwork Docs");
+      assert.equal(page.siteName, "Tinking Docs");
       assert.ok(page.description?.includes("Plain-text cards"));
       assert.ok(page.previewAssetId, "og:image thumbnail should be cached as previewAssetId");
 
@@ -202,7 +202,7 @@ describe("Local attachments, textExcerpt -> /compute & compileSubgraph, and HTTP
 
   it("serves uploaded video assets via /assets/:id with HTTP 206 Partial Content byte ranges", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fw-range-"));
-    process.env.FIELDWORK_APP_HTML = path.join(repoRoot, "dist/canvas.html");
+    process.env.TINKING_APP_HTML = path.join(repoRoot, "dist/canvas.html");
     const srv = await startWebServer({ dataDir: tmpDir, port: 0, cwd: tmpDir });
     try {
       const payload = Buffer.alloc(1024);

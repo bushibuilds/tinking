@@ -1,22 +1,45 @@
 {
-  "name": "fieldwork",
-  "version": "0.1.0",
-  "description": "Spatial Field Programming MCP — a plain-text whiteboard with a deterministic & agentic programming language built in. Harness-agnostic single-command MCP server + MCP App.",
+  "name": "tinking",
+  "version": "0.5.0",
+  "description": "Tinking — a warm, plain-text spatial thinking canvas with a deterministic and agentic workflow runtime built in. Harness-agnostic MCP server + interactive MCP App.",
   "type": "module",
   "bin": {
-    "fieldwork": "./bin/fieldwork.mjs"
+    "tinking": "./bin/tinking.mjs"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "npm run build && node --test dist/test/*.test.mjs"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bushibuilds/tinking.git"
+  },
+  "homepage": "https://github.com/bushibuilds/tinking#readme",
+  "bugs": {
+    "url": "https://github.com/bushibuilds/tinking/issues"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "files": [
+    "bin/",
+    "dist/canvas.html",
+    "assets/",
+    "docs/SPEC.md",
+    "README.md",
+    "LICENSE"
+  ],
   "keywords": [
+    "tinking",
     "mcp",
     "mcp-app",
     "spatial-canvas",
-    "field-coding",
-    "workflow",
-    "whiteboard"
+    "spatial-thinking",
+    "ai-workflow",
+    "whiteboard",
+    "reactive-canvas",
+    "claude-code",
+    "antigravity"
   ],
   "license": "MIT",
   "dependencies": {

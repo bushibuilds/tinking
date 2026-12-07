@@ -28,7 +28,7 @@ export const WIRE_BADGE_MAP: Record<WireKind, { symbol: string; colorVar: string
 const STATUS_LABELS: Partial<Record<CardStatus, string>> = {
   ready: "READY",
   queued: "QUEUED",
-  running: "RUNNING",
+  running: "TINKING....",
   ran: "RAN",
   stale: "STALE",
   canceled: "CANCELED",
@@ -1194,7 +1194,7 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
         });
         wrap.appendChild(img);
       } else {
-        wrap.innerHTML = `<div class="fw-doc-chip"><span style="font-size:11.5px;color:var(--text-muted)">Loading ${escapeHtml(att.name)}…</span></div>`;
+        wrap.innerHTML = `<div class="fw-doc-chip"><span style="font-size:11.5px;color:var(--text-muted)">Tinking.... loading ${escapeHtml(att.name)}</span></div>`;
       }
     } else if (att.kind === "video") {
       if (url) {
@@ -1208,7 +1208,7 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
         video.addEventListener("pointerdown", (e) => e.stopPropagation());
         wrap.appendChild(video);
       } else {
-        wrap.innerHTML = `<div class="fw-doc-chip"><span style="font-size:11.5px;color:var(--text-muted)">Loading video ${escapeHtml(att.name)}…</span></div>`;
+        wrap.innerHTML = `<div class="fw-doc-chip"><span style="font-size:11.5px;color:var(--text-muted)">Tinking.... loading ${escapeHtml(att.name)}</span></div>`;
       }
     } else {
       // Document or generic file
@@ -1578,8 +1578,8 @@ function renderChatCard(
       .join(" · ");
     const hintStr =
       incomingWireCount > 0
-        ? `Reading ${incomingWireCount} wired card${incomingWireCount === 1 ? "" : "s"} — ask anything`
-        : "Wire any /data or note card into this chat, or start talking below";
+        ? `Start tinking with ${resolvedHarnessName} — reading ${incomingWireCount} wired card${incomingWireCount === 1 ? "" : "s"}, ask anything below.`
+        : `Start tinking with ${resolvedHarnessName} — wire any /data or note card in, or ask anything below.`;
     empty.innerHTML = `
       <div class="chat-empty-meta">${escapeHtml(metaStr)}</div>
       <div class="chat-empty-hint">${escapeHtml(hintStr)}</div>
@@ -1697,10 +1697,11 @@ function renderChatCard(
   if (card.status === "queued" || card.status === "running") {
     const think = document.createElement("div");
     think.className = "chat-thinking";
-    think.textContent =
+    const sub = `${resolvedHarnessName} · ${resolvedModel}`;
+    think.innerHTML =
       card.status === "queued"
-        ? `Queued for ${resolvedHarnessName} · ${resolvedModel}…`
-        : `Thinking with ${resolvedHarnessName} · ${resolvedModel}…`;
+        ? `<span>Queued to start tinking....</span><span class="chat-thinking-sub">(${escapeHtml(sub)})</span>`
+        : `<span>✦ Tinking....</span><span class="chat-thinking-sub">(${escapeHtml(sub)})</span>`;
     transcript.appendChild(think);
   }
 
@@ -2055,6 +2056,18 @@ export function renderCards(
           }
           body.appendChild(optsWrap);
         }
+      }
+
+      // Live "Tinking...." banner on running/queued agent cards
+      if (kind === "agent" && (card.status === "running" || card.status === "queued")) {
+        const hdr = parseAgentHeaderLine(card.text, state.snapshot.harnesses);
+        const hEntry = findHarnessEntry(state.snapshot.harnesses, hdr.harness);
+        const hLabel = hEntry?.name || formatHarnessName(hdr.harness || "claude");
+        const mLabel = hdr.model || hEntry?.defaultModel || "";
+        const banner = document.createElement("div");
+        banner.className = "card-tinking-banner";
+        banner.innerHTML = `<span>${card.status === "running" ? "✦ Tinking...." : "Queued to tink...."}</span><span style="opacity:0.8;font-weight:500">${escapeHtml(mLabel ? `${hLabel} · ${mLabel}` : hLabel)}</span>`;
+        body.appendChild(banner);
       }
 
       // Receipt bar above output on agent cards

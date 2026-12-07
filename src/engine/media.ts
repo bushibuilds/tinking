@@ -517,7 +517,7 @@ async function fetchWithSafeRedirects(
       redirect: "manual",
       signal: AbortSignal.timeout(10_000),
       headers: {
-        "User-Agent": "Fieldwork/0.2.0 (+spatial-unfurl)",
+        "User-Agent": "Tinking/0.5.0 (+https://github.com/bushibuilds/tinking)",
         Accept: "text/html,application/xhtml+xml,image/*,video/*,*/*;q=0.8",
       },
     });

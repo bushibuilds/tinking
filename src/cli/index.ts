@@ -76,15 +76,15 @@ function resolveRepoRoot(): string {
 
 function resolveBinPath(repoRoot: string): string {
   const arg1 = process.argv[1];
-  if (arg1 && arg1.endsWith("fieldwork.mjs")) {
+  if (arg1 && arg1.endsWith(`${BRAND}.mjs`)) {
     return path.resolve(arg1);
   }
-  return path.join(repoRoot, "bin", "fieldwork.mjs");
+  return path.join(repoRoot, "bin", `${BRAND}.mjs`);
 }
 
 function printHelp(): void {
   const lines = [
-    `${BRAND_DISPLAY} v${VERSION} — Spatial Field Programming MCP + Canvas`,
+    `${BRAND_DISPLAY} v${VERSION} — Spatial Thinking Canvas + Reactive AI Runtime (MCP)`,
     "",
     "Usage:",
     `  ${BRAND} [mcp] [--data-dir <dir>] [--harness <name>] [--agent-name <label>]`,
@@ -94,7 +94,7 @@ function printHelp(): void {
     `  ${BRAND} run [--field main] [--data-dir <dir>] [--adopt-all]`,
     "",
     "Shared Data Directory:",
-    `  Defaults to $FIELDWORK_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
+    `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
     `  Codex, and \`${BRAND} web\` share one live canvas simultaneously.`,
     "",
     "Examples:",

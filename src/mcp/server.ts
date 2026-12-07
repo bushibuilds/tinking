@@ -105,7 +105,8 @@ export function harnessColor(harness: string): CardColor {
 }
 
 export function resolveCanvasHtmlPath(): string {
-  const envPath = process.env.FIELDWORK_APP_HTML;
+  const legacyHtmlEnvKey = ["FIELD", "WORK", "_APP_HTML"].join("");
+  const envPath = process.env.TINKING_APP_HTML || process.env[legacyHtmlEnvKey];
   if (envPath && envPath.trim().length > 0) {
     return path.resolve(envPath.trim());
   }
@@ -599,7 +600,7 @@ export interface CreateMcpServerOptions {
   onFieldChanged?: (fieldName: string) => void;
 }
 
-export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServer {
+export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer {
   const { store, onFieldChanged } = opts;
   const cwd = opts.cwd ?? process.cwd();
   const supervisor =
@@ -760,7 +761,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     {
       title: "Put Card",
       description:
-        "Create or update a card on the Field (supports plain ideas, /data, /compute, ?, /sh, /<role>, and /chat [harness=claude model=sonnet effort=medium] Optional Title). OMIT x and y unless exact manual coordinates are required — prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Fieldwork auto-spaces cards with zero overlap. Actionable cards (including /chat) authored by an agent enter as Proposals until the human clicks Adopt.",
+        "Create or update a card on the Field (supports plain ideas, /data, /compute, ?, /sh, /<role>, and /chat [harness=claude model=sonnet effort=medium] Optional Title). OMIT x and y unless exact manual coordinates are required — prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Tinking auto-spaces cards with zero overlap. Actionable cards (including /chat) authored by an agent enter as Proposals until the human clicks Adopt.",
       inputSchema: {
         field: z.string().optional(),
         id: z.string().optional(),
@@ -769,13 +770,13 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
           .number()
           .optional()
           .describe(
-            "Optional X/Y coordinates — OMIT x and y unless exact manual coordinates are required! Prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Fieldwork auto-spaces cards with zero overlap.",
+            "Optional X/Y coordinates — OMIT x and y unless exact manual coordinates are required! Prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Tinking auto-spaces cards with zero overlap.",
           ),
         y: z
           .number()
           .optional()
           .describe(
-            "Optional X/Y coordinates — OMIT x and y unless exact manual coordinates are required! Prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Fieldwork auto-spaces cards with zero overlap.",
+            "Optional X/Y coordinates — OMIT x and y unless exact manual coordinates are required! Prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Tinking auto-spaces cards with zero overlap.",
           ),
         w: z.number().optional(),
         h: z.number().optional(),
@@ -912,7 +913,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     {
       title: "Batch Update Field",
       description:
-        "Atomically create/update/delete multiple cards (including /chat [harness=claude model=sonnet effort=medium] Optional Title), boxes, and wires with automatic topological layout (autoLayout defaults to true). Even with autoLayout: false, Fieldwork automatically expands Boxes and resolves any card overlaps. Agent-authored actionable cards (including /chat) remain Proposals until human Adopt.",
+        "Atomically create/update/delete multiple cards (including /chat [harness=claude model=sonnet effort=medium] Optional Title), boxes, and wires with automatic topological layout (autoLayout defaults to true). Even with autoLayout: false, Tinking automatically expands Boxes and resolves any card overlaps. Agent-authored actionable cards (including /chat) remain Proposals until human Adopt.",
       inputSchema: {
         field: z.string().optional(),
         cards: z
@@ -1249,7 +1250,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     {
       title: "Active Harnesses & Agents",
       description:
-        "List all AI harnesses and web canvas sessions currently connected to this shared Fieldwork data directory.",
+        "List all AI harnesses and web canvas sessions currently connected to this shared Tinking data directory.",
       inputSchema: {
         field: z.string().optional(),
       },
@@ -1464,7 +1465,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     "app_upload_asset",
     {
       title: "Upload Asset from UI",
-      description: "Upload a dropped or selected file (base64) into the Fieldwork asset store.",
+      description: "Upload a dropped or selected file (base64) into the Tinking asset store.",
       inputSchema: {
         field: z.string().optional(),
         filename: z.string(),
@@ -1568,7 +1569,7 @@ export async function startStdioMcpServer(opts: {
   agentName?: string;
 }): Promise<McpServer> {
   const store = new FieldStore(opts.dataDir);
-  const server = createFieldworkMcpServer({
+  const server = createTinkingMcpServer({
     store,
     cwd: opts.cwd,
     harness: opts.harness,

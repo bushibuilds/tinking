@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
-const binPath = path.join(repoRoot, "bin/fieldwork.mjs");
+const binPath = path.join(repoRoot, "bin/tinking.mjs");
 const stdioModUrl = pathToFileURL(
   path.join(repoRoot, "node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js")
 ).href;
@@ -32,7 +32,7 @@ describe("Multi-Harness Concurrency — Antigravity + Claude Code sharing one da
       ],
       env: {
         ...process.env,
-        FIELDWORK_APP_HTML: path.join(repoRoot, "dist/canvas.html"),
+        TINKING_APP_HTML: path.join(repoRoot, "dist/canvas.html"),
       },
     });
 
@@ -50,7 +50,7 @@ describe("Multi-Harness Concurrency — Antigravity + Claude Code sharing one da
       ],
       env: {
         ...process.env,
-        FIELDWORK_APP_HTML: path.join(repoRoot, "dist/canvas.html"),
+        TINKING_APP_HTML: path.join(repoRoot, "dist/canvas.html"),
       },
     });
 

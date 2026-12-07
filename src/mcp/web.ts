@@ -138,7 +138,7 @@ export async function startWebServer(opts: {
     }
   };
 
-  // Watch fields & presence directories for external edits (e.g. from `fieldwork mcp`)
+  // Watch fields & presence directories for external edits (e.g. from `tinking mcp`)
   const watchers: fs.FSWatcher[] = [];
   let fieldDebounce: NodeJS.Timeout | null = null;
   let presenceDebounce: NodeJS.Timeout | null = null;

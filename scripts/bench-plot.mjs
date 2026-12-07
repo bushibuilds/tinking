@@ -11,7 +11,7 @@ const outDir = path.join(root, "docs/bench");
 fs.mkdirSync(outDir, { recursive: true });
 
 // Bundle engine on-the-fly so bench-plot.mjs runs directly under Node ESM
-const tmpWork = fs.mkdtempSync(path.join(os.tmpdir(), "fieldwork-bench-"));
+const tmpWork = fs.mkdtempSync(path.join(os.tmpdir(), "tinking-bench-"));
 const engineBundlePath = path.join(tmpWork, "engine.mjs");
 
 await esbuild.build({
@@ -280,7 +280,7 @@ function renderSvg() {
   <rect width="${W}" height="${H}" fill="url(#bgGrad)"/>
 
   <!-- Header -->
-  <text x="48" y="52" class="sans title">Fieldwork Engine — Performance &amp; Scaling Benchmarks</text>
+  <text x="48" y="52" class="sans title">Tinking Engine — Performance &amp; Scaling Benchmarks</text>
   <text x="48" y="76" class="sans subtitle">Clean-sheet spatial containment, atomic persistence, and zero-eval multi-wave /compute + ? DAG execution</text>
 
   <!-- Hero Pill -->
@@ -359,7 +359,7 @@ function renderSvg() {
 
   <!-- Footer -->
   <text x="48" y="${H - 26}" class="mono footer">Node ${process.version} · ${process.platform}/${process.arch} · Generated ${summary.generatedAt}</text>
-  <text x="${W - 48}" y="${H - 26}" text-anchor="end" class="mono footer">docs/bench/performance.svg · Fieldwork v0.2.0</text>
+  <text x="${W - 48}" y="${H - 26}" text-anchor="end" class="mono footer">docs/bench/performance.svg · Tinking v0.5.0</text>
 </svg>`;
 
   return svg;

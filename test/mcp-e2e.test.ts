@@ -8,15 +8,15 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { startWebServer } from "../src/mcp/web.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
-const binPath = path.join(repoRoot, "bin/fieldwork.mjs");
+const binPath = path.join(repoRoot, "bin/tinking.mjs");
 const stdioModUrl = pathToFileURL(
   path.join(repoRoot, "node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js")
 ).href;
 
-describe("MCP E2E — bundled bin/fieldwork.mjs stdio server", () => {
+describe("MCP E2E — bundled bin/tinking.mjs stdio server", () => {
   it("lists tools/resources, serves canvas MCP App (<500KB), and runs field_open -> field_batch -> field_run -> app_adopt_and_arm -> field_complete_step", async () => {
     assert.ok(fs.existsSync(binPath), `Expected bundled CLI at ${binPath}`);
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fw-mcp-e2e-"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tk-mcp-e2e-"));
 
     const { StdioClientTransport } = await import(stdioModUrl);
     const transport = new StdioClientTransport({
@@ -24,12 +24,12 @@ describe("MCP E2E — bundled bin/fieldwork.mjs stdio server", () => {
       args: [binPath, "mcp", "--data-dir", tmpDir],
       env: {
         ...process.env,
-        FIELDWORK_APP_HTML: path.join(repoRoot, "dist/canvas.html"),
+        TINKING_APP_HTML: path.join(repoRoot, "dist/canvas.html"),
       },
     });
 
     const client = new Client(
-      { name: "fieldwork-e2e-test", version: "0.1.0" },
+      { name: "tinking-e2e-test", version: "0.5.0" },
       { capabilities: {} }
     );
 
@@ -60,11 +60,11 @@ describe("MCP E2E — bundled bin/fieldwork.mjs stdio server", () => {
       // 2. listResources & readResource
       const resourcesRes = await client.listResources();
       const canvasResource = resourcesRes.resources.find(
-        (r) => r.uri === "ui://fieldwork/canvas.html"
+        (r) => r.uri === "ui://tinking/canvas.html"
       );
-      assert.ok(canvasResource, "Missing ui://fieldwork/canvas.html resource");
+      assert.ok(canvasResource, "Missing ui://tinking/canvas.html resource");
 
-      const readRes = await client.readResource({ uri: "ui://fieldwork/canvas.html" });
+      const readRes = await client.readResource({ uri: "ui://tinking/canvas.html" });
       assert.equal(readRes.contents.length, 1);
       const htmlContent = readRes.contents[0];
       assert.equal(htmlContent.mimeType, "text/html;profile=mcp-app");
@@ -72,6 +72,14 @@ describe("MCP E2E — bundled bin/fieldwork.mjs stdio server", () => {
       const byteSize = Buffer.byteLength(htmlContent.text, "utf8");
       assert.ok(byteSize > 1000, "canvas.html should be non-trivial");
       assert.ok(byteSize < 500 * 1024, `canvas.html too large: ${byteSize} bytes`);
+      assert.ok(htmlContent.text.includes("<title>Tinking"), "canvas.html must have <title>Tinking");
+      assert.ok(htmlContent.text.includes("Tinking...."), 'canvas.html must contain "Tinking...."');
+      const legacyBrand = "Field" + "work";
+      assert.equal(
+        htmlContent.text.toLowerCase().includes(legacyBrand.toLowerCase()),
+        false,
+        "canvas.html must not contain legacy brand strings"
+      );
 
       // 3. field_open({}) — zero-arg launch for Antigravity Side Pane / Global Sidebar
       const openRes = await client.callTool({ name: "field_open", arguments: {} });
@@ -147,7 +155,7 @@ describe("MCP E2E — bundled bin/fieldwork.mjs stdio server", () => {
 
   it("serves standalone web canvas on ephemeral port: 0 and handles /api/sync + /api/run", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fw-web-e2e-"));
-    process.env.FIELDWORK_APP_HTML = path.join(repoRoot, "dist/canvas.html");
+    process.env.TINKING_APP_HTML = path.join(repoRoot, "dist/canvas.html");
     const srv = await startWebServer({ dataDir: tmpDir, port: 0, cwd: tmpDir });
     try {
       assert.ok(srv.port > 0);

@@ -177,7 +177,7 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       if (params.effort) {
         args.push("--effort", params.effort);
       }
-      args.push("--disallowedTools", "mcp__fieldwork__*");
+      args.push("--disallowedTools", "mcp__tinking__*");
       if (params.sessionId && !isSafeSessionId(params.sessionId)) {
         throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
       }

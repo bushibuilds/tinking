@@ -1,76 +1,76 @@
 {
-  "generatedAt": "2026-12-07T14:17:35.227Z",
+  "generatedAt": "2026-12-07T16:33:03.765Z",
   "nodeVersion": "v24.1.0",
   "platform": "darwin-arm64",
   "spatial": [
     {
       "cards": 100,
-      "syncMs": 0.16,
-      "saveMs": 1.12,
-      "totalMs": 1.28,
+      "syncMs": 0.14,
+      "saveMs": 0.73,
+      "totalMs": 0.87,
       "assignedCount": 86,
-      "cardsPerSec": 78125
+      "cardsPerSec": 114943
     },
     {
       "cards": 1000,
-      "syncMs": 0.54,
-      "saveMs": 3.56,
-      "totalMs": 4.1,
+      "syncMs": 0.24,
+      "saveMs": 2.79,
+      "totalMs": 3.03,
       "assignedCount": 860,
-      "cardsPerSec": 243902
+      "cardsPerSec": 330033
     },
     {
       "cards": 5000,
-      "syncMs": 0.39,
-      "saveMs": 12.71,
-      "totalMs": 13.1,
+      "syncMs": 0.38,
+      "saveMs": 11.25,
+      "totalMs": 11.62,
       "assignedCount": 3784,
-      "cardsPerSec": 381679
+      "cardsPerSec": 430293
     },
     {
       "cards": 15000,
-      "syncMs": 1.16,
-      "saveMs": 38.15,
-      "totalMs": 39.3,
+      "syncMs": 1.15,
+      "saveMs": 35.08,
+      "totalMs": 36.24,
       "assignedCount": 10922,
-      "cardsPerSec": 381679
+      "cardsPerSec": 413907
     },
     {
       "cards": 30000,
-      "syncMs": 1.94,
-      "saveMs": 59.63,
-      "totalMs": 61.57,
+      "syncMs": 3.36,
+      "saveMs": 153.08,
+      "totalMs": 156.45,
       "assignedCount": 21672,
-      "cardsPerSec": 487250
+      "cardsPerSec": 191755
     }
   ],
   "dag": [
     {
       "records": 10,
-      "totalMs": 2.15,
+      "totalMs": 2.44,
       "waves": 4,
-      "recordsPerSec": 4651,
+      "recordsPerSec": 4098,
       "yesBranchOutput": 7
     },
     {
       "records": 100,
-      "totalMs": 3.46,
+      "totalMs": 3.62,
       "waves": 4,
-      "recordsPerSec": 28902,
+      "recordsPerSec": 27624,
       "yesBranchOutput": 8
     },
     {
       "records": 1000,
-      "totalMs": 12.33,
+      "totalMs": 21.81,
       "waves": 4,
-      "recordsPerSec": 81103,
+      "recordsPerSec": 45851,
       "yesBranchOutput": 8
     },
     {
       "records": 10000,
-      "totalMs": 68.07,
+      "totalMs": 133.16,
       "waves": 4,
-      "recordsPerSec": 146908,
+      "recordsPerSec": 75098,
       "yesBranchOutput": 8
     }
   ]

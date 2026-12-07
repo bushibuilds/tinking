@@ -3,6 +3,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { BRAND, BRAND_DISPLAY, VERSION } from "../constants.js";
 
+const LEGACY_BRAND = ["field", "work"].join("");
+
 export interface InstallOptions {
   binPath: string;
   repoRoot: string;
@@ -23,28 +25,28 @@ const PLUGIN_MANIFEST = {
   displayName: BRAND_DISPLAY,
   version: VERSION,
   description:
-    "Spatial Field Programming — map systems and run deterministic + agentic workflows on a plain-text canvas.",
+    "Spatial Thinking Canvas — map systems, chat with any AI, and run deterministic + agentic workflows on a plain-text desk.",
   logo: "assets/logo.svg",
   suggestedPrompts: [
-    "Open Fieldwork and walk me through the starter workflow on the canvas",
-    "Map our service architecture on a Fieldwork canvas with data checks and a reviewer loop",
-    "Run the active Fieldwork graph and complete any ready agent steps",
+    "Open Tinking and walk me through the starter workflow on the canvas",
+    "Map our service architecture on a Tinking canvas with data checks and a reviewer loop",
+    "Run the active Tinking field and complete any ready agent steps",
   ],
 };
 
-const FIELDWORK_SKILL_MD = `---
-name: fieldwork
+const TINKING_SKILL_MD = `---
+name: tinking
 description: >-
-  Build, inspect, and execute spatial programs on a Fieldwork canvas using
-  plain-text cards, Boxes, typed wires, rich media/links, deterministic pipelines,
-  and multi-harness agent collaboration. Use whenever the user asks to open
-  Fieldwork, map a workflow or system visually, run a spatial pipeline, or
-  collaborate across harnesses on a shared canvas.
+  Build, inspect, and execute spatial programs on a Tinking canvas using
+  plain-text cards, Boxes, typed wires, rich media/links, live /chat cards,
+  deterministic pipelines, and multi-harness agent collaboration. Use whenever
+  the user asks to open Tinking, map a workflow or system visually, run a
+  spatial pipeline, or collaborate across harnesses on a shared canvas.
 ---
 
-# Fieldwork — Spatial Field Programming
+# Tinking — Spatial Thinking Canvas
 
-Fieldwork turns a plain-text spatial canvas into a live deterministic + agentic workflow runtime shared across AI harnesses (Google Antigravity, Claude Code, Cursor, Codex, Gemini CLI) and the standalone web canvas.
+Tinking turns a plain-text spatial desk into a live deterministic + agentic workflow runtime shared across AI harnesses (Google Antigravity, Claude Code, Cursor, Codex, Gemini CLI) and the standalone web canvas.
 
 ## Card Primitives (First Line Determines Kind)
 
@@ -56,25 +58,25 @@ Fieldwork turns a plain-text spatial canvas into a live deterministic + agentic 
 | \`? <expr>\` or \`/if <expr>\` | \`condition\` | Evaluates expression; routes to \`yes\` or \`no\` wires and skips the other branch |
 | \`/sh <cmd>\` or \`/term <cmd>\` | \`shell\` | Runs a shell command with upstream output on \`stdin\` and \`FIELD_INPUT\` |
 | \`/chat [harness=claude model=sonnet effort=medium] Optional Title\` | \`chat\` | Live editorial AI chat card with fresh session on drop ($0 spend), bidirectional wiring IN & OUT, and human-only \`chat_send\` (agent-authored \`/chat\` cards remain Proposals until human Adopt) |
-| \`/<role> <instruction>\` (e.g. \`/reviewer\`, \`/coder\`, \`/claude-code\`, \`/antigravity\`) | \`agent\` | Dispatches a structured prompt envelope with trusted Box context, attachments, unfurled links, & flow input |
+| \`/<role> <instruction>\` (e.g. \`/reviewer\`, \`/coder\`, \`/claude\`, \`/agy\`) | \`agent\` | Dispatches a structured prompt envelope with trusted Box context, attachments, unfurled links, & flow input |
 | \`/ask <question>\` | \`ask\` | Places a decision card with clickable options for the human |
 | \`∴ ...\` | \`result\` | Materialized output card produced by terminal steps |
 
 ## Spatial Layout & Zero-Overlap Rule
 
 - **Never guess cramped pixel coordinates**: omit \`x\` and \`y\` when creating cards (use \`boxId\`, \`nearCardId\` + \`placement\` (\`right\` / \`below\` / \`left\` / \`above\`), or \`field_batch\` with \`autoLayout: true\`), and call \`field_tidy\` (\`mode: "deoverlap"\` or \`"relayout"\`) if reorganizing an existing cluttered canvas.
-- Fieldwork automatically expands Boxes and ripples neighbors downward whenever a card grows taller (link unfurl, file attach, \`/data\` table, or \`∴ Result\`).
+- Tinking automatically expands Boxes and ripples neighbors downward whenever a card grows taller (link unfurl, file attach, \`/data\` table, or \`∴ Result\`).
 
 ## Spatial Boxes & Typed Wires
 
-- **Boxes** group cards by geometry (card center inside box). A \`context\` wire from a Box supplies all human/adopted cards inside that Box as **Trusted Context** to an \`/<role>\` card.
+- **Boxes** group cards by geometry (card center inside box). A \`context\` wire from a Box supplies all human/adopted cards inside that Box as **Trusted Context** to an \`/<role>\` or \`/chat\` card.
 - **Wires**:
   - \`flow\` — passes output downstream
   - \`context\` — attaches reference cards/boxes without triggering execution
   - \`dep\` — blocks downstream execution until every \`[ ]\` checkbox upstream is \`[x]\`
   - \`yes\` / \`no\` — conditional branches out of \`?\` cards
   - \`loop\` — repeats a subgraph up to \`max:N\` (default 3, max 8) until \`until: <cond>\` (e.g. \`max:3 until: contains("APPROVED")\`)
-  - \`watch\` — marks reactive dependency
+  - \`watch\` — marks reactive dependency (auto-retriggers downstream cards on change within epoch caps)
 
 ## Rich Media & Links
 
@@ -83,23 +85,23 @@ Fieldwork turns a plain-text spatial canvas into a live deterministic + agentic 
 
 ## Multi-Harness Collaboration
 
-All harnesses installed via \`fieldwork install\` share the same live \`~/.fieldwork\` directory with cross-process advisory lockfiles and monotonic revisions:
+All harnesses installed via \`tinking install\` share the same live \`~/.tinking\` directory with cross-process advisory lockfiles and monotonic revisions:
 
 - Call \`field_agents\` to see which harnesses (e.g. Google Antigravity, Claude Code, Cursor, Web Canvas) are currently active on the canvas.
-- Target a specific harness in a card with \`/claude-code\`, \`/antigravity\`, or \`@claude-code\` / \`@antigravity\`.
+- Target a specific harness in a card with \`/claude\`, \`/agy\`, \`/codex\`, or \`@claude-code\` / \`@antigravity\`.
 - Before working on a ready \`/<role>\` step, call \`field_claim_step({ cardId })\` to atomically claim it so no other connected harness duplicates the work.
 - When finished, call \`field_complete_step({ cardId, output })\` to materialize \`∴ Result\` and hand off downstream waves.
 
 ## Trust Boundary (Proposal -> Adopt)
 
-Actionable cards (\`/data\`, \`/compute\`, \`?\`, \`/sh\`, \`/<role>\`) and executable wires written by an agent enter as **Proposals** (\`blocked_trust\`) until the human clicks **Adopt** / **Arm** on the canvas. Never try to bypass this boundary; instead, call \`field_batch\` / \`field_put_card\`, show the canvas, and let the human click **Adopt**.
+Actionable cards (\`/data\`, \`/compute\`, \`?\`, \`/sh\`, \`/chat\`, \`/<role>\`) and executable wires written by an agent enter as **Proposals** (\`blocked_trust\`) until the human clicks **Adopt** / **Arm** on the canvas. Never try to bypass this boundary; instead, call \`field_batch\` / \`field_put_card\`, show the canvas, and let the human click **Adopt**.
 `;
 
-const FIELDWORK_AGENTS_MD = `# Fieldwork
+const TINKING_AGENTS_MD = `# Tinking
 
-Fieldwork is installed as a spatial programming canvas MCP server (\`field_open\`, \`field_read\`, \`field_batch\`, \`field_tidy\`, \`field_run\`, \`field_claim_step\`, \`field_complete_step\`, \`field_ask\`, \`field_add_link\`, \`field_attach_file\`, \`field_agents\`).
+Tinking is installed as a spatial thinking canvas MCP server (\`field_open\`, \`field_read\`, \`field_batch\`, \`field_tidy\`, \`field_run\`, \`field_claim_step\`, \`field_complete_step\`, \`field_ask\`, \`field_add_link\`, \`field_attach_file\`, \`field_agents\`).
 
-- Use Fieldwork when the user wants to map a system, visualize a multi-step workflow, attach media/links to a spatial desk, run deterministic data transforms alongside agent steps, or collaborate across multiple AI harnesses on one shared canvas.
+- Use Tinking when the user wants to map a system, visualize a multi-step workflow, attach media/links to a spatial desk, chat with wired context on a canvas, run deterministic data transforms alongside agent steps, or collaborate across multiple AI harnesses on one shared desk.
 - **Never guess cramped pixel coordinates**: omit \`x\` and \`y\` when creating cards (use \`boxId\`, \`nearCardId\` + \`placement\`, or \`field_batch\` with \`autoLayout: true\`), and call \`field_tidy\` if reorganizing an existing cluttered canvas.
 - Call \`field_claim_step\` before working on a ready \`/<role>\` step when multiple harnesses may be active.
 - Respect the Proposal -> Adopt trust boundary: agent-authored actionable cards wait for human adoption on the canvas before executing.
@@ -109,11 +111,11 @@ export function resolveSharedDataDir(explicit?: string): string {
   if (explicit && explicit.trim().length > 0) {
     return path.resolve(explicit.trim());
   }
-  if (process.env.FIELDWORK_HOME && process.env.FIELDWORK_HOME.trim().length > 0) {
-    return path.resolve(process.env.FIELDWORK_HOME.trim());
+  if (process.env.TINKING_HOME && process.env.TINKING_HOME.trim().length > 0) {
+    return path.resolve(process.env.TINKING_HOME.trim());
   }
-  if (process.env.FIELDWORK_DATA_DIR && process.env.FIELDWORK_DATA_DIR.trim().length > 0) {
-    return path.resolve(process.env.FIELDWORK_DATA_DIR.trim());
+  if (process.env.TINKING_DATA_DIR && process.env.TINKING_DATA_DIR.trim().length > 0) {
+    return path.resolve(process.env.TINKING_DATA_DIR.trim());
   }
   return path.join(os.homedir(), `.${BRAND}`);
 }
@@ -145,6 +147,9 @@ function mergeMcpJsonFile(
     existing.mcpServers && typeof existing.mcpServers === "object"
       ? { ...(existing.mcpServers as Record<string, unknown>) }
       : {};
+  if (LEGACY_BRAND in mcpServers) {
+    delete mcpServers[LEGACY_BRAND];
+  }
   mcpServers[BRAND] = serverEntry;
   const next = { ...existing, mcpServers };
   const mergedJson = `${JSON.stringify(next, null, 2)}\n`;
@@ -184,13 +189,13 @@ function antigravityMcpConfig(sharedDataDir: string): Record<string, unknown> {
       [BRAND]: {
         command: "node",
         args: [
-          "${PLUGIN_ROOT}/bin/fieldwork.mjs",
+          `\${PLUGIN_ROOT}/bin/${BRAND}.mjs`,
           "mcp",
           "--harness=antigravity",
           `--data-dir=${sharedDataDir}`,
         ],
         env: {
-          FIELDWORK_APP_HTML: "${PLUGIN_ROOT}/dist/canvas.html",
+          TINKING_APP_HTML: "${PLUGIN_ROOT}/dist/canvas.html",
         },
       },
     },
@@ -236,7 +241,13 @@ export async function installHarness(
       };
     }
 
-    const pluginDir = path.join(os.homedir(), ".gemini", "config", "plugins", BRAND);
+    const pluginsRoot = path.join(os.homedir(), ".gemini", "config", "plugins");
+    const legacyDir = path.join(pluginsRoot, LEGACY_BRAND);
+    if (fs.existsSync(legacyDir)) {
+      fs.rmSync(legacyDir, { recursive: true, force: true });
+    }
+
+    const pluginDir = path.join(pluginsRoot, BRAND);
     const filesWritten: string[] = [];
 
     fs.mkdirSync(path.join(pluginDir, "assets"), { recursive: true });
@@ -254,11 +265,11 @@ export async function installHarness(
     filesWritten.push(mcpConfigPath);
 
     const skillPath = path.join(pluginDir, "skills", BRAND, "SKILL.md");
-    fs.writeFileSync(skillPath, FIELDWORK_SKILL_MD, "utf8");
+    fs.writeFileSync(skillPath, TINKING_SKILL_MD, "utf8");
     filesWritten.push(skillPath);
 
     const rulesPath = path.join(pluginDir, "rules", "AGENTS.md");
-    fs.writeFileSync(rulesPath, FIELDWORK_AGENTS_MD, "utf8");
+    fs.writeFileSync(rulesPath, TINKING_AGENTS_MD, "utf8");
     filesWritten.push(rulesPath);
 
     // Copy logo.svg
@@ -277,8 +288,8 @@ export async function installHarness(
       filesWritten.push(canvasDst);
     }
 
-    // Copy bin/fieldwork.mjs so ${PLUGIN_ROOT} is 100% self-contained
-    const binDst = path.join(pluginDir, "bin", "fieldwork.mjs");
+    // Copy bin/tinking.mjs so ${PLUGIN_ROOT} is 100% self-contained
+    const binDst = path.join(pluginDir, "bin", `${BRAND}.mjs`);
     if (fs.existsSync(binPath)) {
       fs.copyFileSync(binPath, binDst);
       fs.chmodSync(binDst, 0o755);
