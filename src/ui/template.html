@@ -1602,9 +1602,11 @@
   #focus-banner.show { display: inline-flex; }
 
   .hidden { display: none !important; }
+  .mobile-only { display: none !important; }
 
   /* ---- Responsive Mobile & Tablet (375px - 768px) ---- */
   @media (max-width: 720px) {
+    .mobile-only { display: inline-flex !important; }
     #pill-top-left {
       top: 8px;
       left: 8px;
@@ -1665,6 +1667,7 @@
     <button id="btn-run" class="btn primary" type="button" aria-label="Run Field workflow">Run ▸</button>
     <span class="hud-sep" aria-hidden="true"></span>
     <button id="btn-undo" class="btn" type="button" aria-label="Undo last change" title="Undo (Cmd+Z)">Undo</button>
+    <button id="btn-tidy-mobile" class="btn mobile-only" type="button" aria-label="Tidy canvas spacing" title="Tidy spacing (Shift+Click for full auto-layout)">Tidy</button>
     <button id="btn-demo" class="btn" type="button" aria-label="Load demo field" title="Load Demo Field">Demo</button>
     <button id="btn-theme" class="btn" type="button" aria-label="Toggle light and dark theme" title="Toggle Theme">◐</button>
   </div>
@@ -1682,6 +1685,7 @@
     <span id="zoom-readout" class="zoom-readout" aria-label="Current zoom">100%</span>
     <button id="btn-zoom-in" class="btn" type="button" aria-label="Zoom in">+</button>
     <button id="btn-fit" class="btn" type="button" aria-label="Fit all items in view">Fit</button>
+    <button id="btn-tidy" class="btn" type="button" aria-label="Tidy canvas spacing" title="Tidy spacing (Shift+Click for full auto-layout)">Tidy</button>
   </div>
 
   <div id="focus-banner" role="region" aria-label="Terminal focus mode">

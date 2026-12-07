@@ -84,7 +84,7 @@ node bin/fieldwork.mjs run [--field main] [--data-dir ~/.fieldwork] [--adopt-all
 
 ## MCP Tools
 
-**Model tools (14):** `field_open`, `field_read`, `field_put_card`, `field_put_box`, `field_wire`, `field_batch`, `field_run`, `field_claim_step`, `field_complete_step`, `field_ask`, `field_undo`, `field_add_link`, `field_attach_file`, `field_agents`.
+**Model tools (15):** `field_open`, `field_read`, `field_put_card`, `field_put_box`, `field_wire`, `field_batch`, `field_tidy`, `field_run`, `field_claim_step`, `field_complete_step`, `field_ask`, `field_undo`, `field_add_link`, `field_attach_file`, `field_agents`.
 
 **App-only UI tools (`visibility: ["app"]`, 6):** `app_sync`, `app_adopt_and_arm`, `app_run_ui`, `app_upload_asset`, `app_get_asset`, `app_unfurl`.
 

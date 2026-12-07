@@ -60,6 +60,8 @@ const btnRun = document.getElementById("btn-run") as HTMLButtonElement;
 const btnZoomOut = document.getElementById("btn-zoom-out") as HTMLButtonElement;
 const btnZoomIn = document.getElementById("btn-zoom-in") as HTMLButtonElement;
 const btnFit = document.getElementById("btn-fit") as HTMLButtonElement;
+const btnTidy = document.getElementById("btn-tidy") as HTMLButtonElement | null;
+const btnTidyMobile = document.getElementById("btn-tidy-mobile") as HTMLButtonElement | null;
 const btnTheme = document.getElementById("btn-theme") as HTMLButtonElement;
 const zoomReadout = document.getElementById("zoom-readout") as HTMLElement;
 
@@ -172,6 +174,8 @@ let lastEscTimestamp = 0;
 
 // Pending coalesced syncs (for visibilitychange/pagehide flush)
 const pendingMoveTimers = new Map<string, { timer: number; payload: SyncPayload }>();
+let heightReportTimer: number | null = null;
+let lastReportedHeightSig = "";
 
 // Drag / Interaction state
 type DragState =
@@ -664,7 +668,71 @@ const renderHandlers: RenderHandlers = {
     }
     docDialog.showModal();
   },
+  onMediaLayoutChange(cardId: string) {
+    const el = cardLayer.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(cardId)}"]`);
+    if (el && el.offsetHeight > 0) {
+      const prev = measuredCardHeights.get(cardId);
+      if (prev !== el.offsetHeight) {
+        measuredCardHeights.set(cardId, el.offsetHeight);
+        renderWires(wireLayer, buildRenderState(), renderHandlers);
+        positionCardActionBar();
+        scheduleHeightReport();
+      }
+    }
+  },
 };
+
+function measureDomCardHeights(): Record<string, number> {
+  const heights: Record<string, number> = {};
+  for (const child of Array.from(cardLayer.children)) {
+    const el = child as HTMLElement;
+    const id = el.dataset.cardId;
+    if (id && el.offsetHeight > 0) {
+      const h = Math.round(el.offsetHeight);
+      measuredCardHeights.set(id, h);
+      heights[id] = h;
+    }
+  }
+  return heights;
+}
+
+function scheduleHeightReport(): void {
+  if (heightReportTimer !== null) window.clearTimeout(heightReportTimer);
+  heightReportTimer = window.setTimeout(() => {
+    heightReportTimer = null;
+    if (snapshot.doc.cards.length === 0) return;
+    const heights = measureDomCardHeights();
+    const entries = Object.entries(heights).sort(([a], [b]) => a.localeCompare(b));
+    if (entries.length === 0) return;
+    const sig = `${currentField}:${entries.map(([k, v]) => `${k}=${v}`).join(",")}`;
+    if (sig === lastReportedHeightSig) return;
+    lastReportedHeightSig = sig;
+    void transport
+      .sync({ action: "report_heights", field: currentField, heights }, { silent: true })
+      .catch(() => {});
+  }, 450);
+}
+
+async function runTidy(relayout: boolean): Promise<void> {
+  const heights = measureDomCardHeights();
+  if (Object.keys(heights).length > 0) {
+    lastReportedHeightSig = `${currentField}:${Object.entries(heights)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${k}=${v}`)
+      .join(",")}`;
+    await transport
+      .sync({ action: "report_heights", field: currentField, heights }, { silent: true })
+      .catch(() => {});
+  }
+  const mode = relayout ? "relayout" : "deoverlap";
+  try {
+    await transport.sync({ action: "tidy", field: currentField, mode });
+    fitAll(true);
+    showToast(relayout ? "Auto-laid out field" : "Tidied spacing");
+  } catch (e) {
+    showToast(String(e));
+  }
+}
 
 function updateFieldSelector(): void {
   const fields = snapshot.fields.length > 0 ? snapshot.fields : [currentField];
@@ -759,13 +827,13 @@ function positionCardActionBar(): void {
   cardActionBar.style.top = `${top}px`;
 }
 
-function renderAll(): void {
+function buildRenderState() {
   const draftWire =
     activeDrag && activeDrag.kind === "wire"
       ? { x1: activeDrag.x1, y1: activeDrag.y1, x2: activeDrag.x2, y2: activeDrag.y2 }
       : null;
 
-  const state = {
+  return {
     snapshot,
     zoom: camera.zoom,
     selectedCardIds,
@@ -780,6 +848,10 @@ function renderAll(): void {
     draftWire,
     measuredCardHeights,
   };
+}
+
+function renderAll(): void {
+  const state = buildRenderState();
 
   renderBoxes(boxLayer, state, renderHandlers);
   // Render cards before wires so content-hugging heights are measured first!
@@ -787,6 +859,7 @@ function renderAll(): void {
   renderWires(wireLayer, state, renderHandlers);
   updateHudActions();
   positionCardActionBar();
+  if (!activeDrag) scheduleHeightReport();
 
   if (focusedCardId) {
     const input = cardLayer.querySelector<HTMLInputElement>(
@@ -2000,6 +2073,8 @@ function zoomAroundCenter(factor: number): void {
 btnZoomIn.addEventListener("click", () => zoomAroundCenter(1.2));
 btnZoomOut.addEventListener("click", () => zoomAroundCenter(1 / 1.2));
 btnFit.addEventListener("click", () => fitAll(true));
+btnTidy?.addEventListener("click", (e) => void runTidy(e.shiftKey || e.altKey));
+btnTidyMobile?.addEventListener("click", (e) => void runTidy(e.shiftKey || e.altKey));
 btnExitFocus.addEventListener("click", () => exitFocusMode());
 
 btnTheme.addEventListener("click", () => {
@@ -2065,6 +2140,13 @@ window.addEventListener("keydown", (e) => {
   }
 
   if (isTypingTarget(e.target)) return;
+
+  // Shift+T: Tidy canvas spacing (Shift+Alt+T for full auto-layout)
+  if (e.shiftKey && !e.metaKey && !e.ctrlKey && e.key.toLowerCase() === "t") {
+    e.preventDefault();
+    void runTidy(e.altKey);
+    return;
+  }
 
   if (e.key === "Enter" && selectedCardIds.size === 1) {
     const id = [...selectedCardIds][0];

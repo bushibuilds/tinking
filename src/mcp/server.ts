@@ -12,7 +12,7 @@ import {
   VERSION,
   WIRE_KINDS,
 } from "../constants.js";
-import { FieldStore } from "../engine/index.js";
+import { FieldStore, sha256 } from "../engine/index.js";
 import type {
   Author,
   CardColor,
@@ -224,7 +224,9 @@ export interface AppSyncRequest {
     | "put_wire"
     | "delete_wire"
     | "undo"
-    | "seed_demo";
+    | "seed_demo"
+    | "tidy"
+    | "report_heights";
   field?: string;
   card?: PutCardInput;
   cardId?: string;
@@ -237,6 +239,8 @@ export interface AppSyncRequest {
   w?: number;
   h?: number;
   lineIndex?: number;
+  mode?: "deoverlap" | "relayout";
+  heights?: Record<string, number>;
   payload?: Record<string, unknown>;
 }
 
@@ -323,6 +327,20 @@ export function handleAppSync(
     case "seed_demo": {
       store.seedDemo(fieldName);
       onFieldChanged?.(fieldName);
+      return store.enrich(store.load(fieldName));
+    }
+    case "tidy": {
+      const mode = input.mode === "relayout" ? "relayout" : "deoverlap";
+      const doc = store.tidyField(fieldName, mode);
+      onFieldChanged?.(fieldName);
+      return store.enrich(doc);
+    }
+    case "report_heights": {
+      const heights = input.heights;
+      if (heights && typeof heights === "object") {
+        const doc = store.reportCardHeights(fieldName, heights);
+        return store.enrich(doc);
+      }
       return store.enrich(store.load(fieldName));
     }
     default:
@@ -556,17 +574,35 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     {
       title: "Put Card",
       description:
-        "Create or update a card on the Field. Actionable cards authored by an agent enter as Proposals until the human clicks Adopt.",
+        "Create or update a card on the Field. OMIT x and y unless exact manual coordinates are required — prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Fieldwork auto-spaces cards with zero overlap. Actionable cards authored by an agent enter as Proposals until the human clicks Adopt.",
       inputSchema: {
         field: z.string().optional(),
         id: z.string().optional(),
         text: z.string(),
-        x: z.number().optional(),
-        y: z.number().optional(),
+        x: z
+          .number()
+          .optional()
+          .describe(
+            "Optional X/Y coordinates — OMIT x and y unless exact manual coordinates are required! Prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Fieldwork auto-spaces cards with zero overlap.",
+          ),
+        y: z
+          .number()
+          .optional()
+          .describe(
+            "Optional X/Y coordinates — OMIT x and y unless exact manual coordinates are required! Prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Fieldwork auto-spaces cards with zero overlap.",
+          ),
         w: z.number().optional(),
         h: z.number().optional(),
         color: z.enum(CARD_COLORS).optional(),
         boxId: z.string().nullable().optional(),
+        nearCardId: z
+          .string()
+          .optional()
+          .describe("Semantic anchor card ID to place this card next to (used when x/y are omitted)."),
+        placement: z
+          .enum(["right", "below", "left", "above"])
+          .optional()
+          .describe("Relative placement direction from nearCardId ('right', 'below', 'left', or 'above')."),
         author: z.string().optional(),
       },
       _meta: INLINE_META,
@@ -582,6 +618,8 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
         h: args.h,
         color: args.color,
         boxId: args.boxId,
+        nearCardId: args.nearCardId,
+        placement: args.placement,
         author: sanitizeAgentAuthor(args.author, harness),
       });
       touch(fieldName, "field_put_card", "active", card.id);
@@ -688,7 +726,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     {
       title: "Batch Update Field",
       description:
-        "Atomically create/update/delete multiple cards, boxes, and wires with automatic topological layout.",
+        "Atomically create/update/delete multiple cards, boxes, and wires with automatic topological layout (autoLayout defaults to true). Even with autoLayout: false, Fieldwork automatically expands Boxes and resolves any card overlaps.",
       inputSchema: {
         field: z.string().optional(),
         cards: z
@@ -702,6 +740,8 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
               h: z.number().optional(),
               color: z.enum(CARD_COLORS).optional(),
               boxId: z.string().nullable().optional(),
+              nearCardId: z.string().optional(),
+              placement: z.enum(["right", "below", "left", "above"]).optional(),
               locked: z.boolean().optional(),
             }),
           )
@@ -1053,6 +1093,41 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     },
   );
 
+  // 15. field_tidy
+  server.registerTool(
+    "field_tidy",
+    {
+      title: "Tidy Field Layout",
+      description:
+        "Organize card and box spacing with zero overlap. 'deoverlap' (default) separates tight or overlapping cards while keeping the current 2D layout; 'relayout' arranges the entire Field into clean left-to-right topological columns and packed Boxes.",
+      inputSchema: {
+        field: z.string().optional(),
+        mode: z
+          .enum(["deoverlap", "relayout"])
+          .optional()
+          .describe("'deoverlap' (default) preserves current 2D arrangement while removing overlaps; 'relayout' performs full topological column layout."),
+      },
+      _meta: INLINE_META,
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const mode = args.mode === "relayout" ? "relayout" : "deoverlap";
+      const doc = store.tidyField(fieldName, mode);
+      touch(fieldName, `field_tidy:${mode}`);
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(doc);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Tidied \`${fieldName}\` using mode \`${mode}\` (${doc.cards.length} cards, ${doc.boxes.length} boxes spaced with zero overlap).`,
+          },
+        ],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
   // =========================================================================
   // 6 APP-ONLY TOOLS (visibility: ["app"] — hidden from the model!)
   // =========================================================================
@@ -1076,6 +1151,8 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
           "delete_wire",
           "undo",
           "seed_demo",
+          "tidy",
+          "report_heights",
         ]),
         field: z.string().optional(),
         card: z.record(z.unknown()).optional(),
@@ -1089,6 +1166,8 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
         w: z.number().optional(),
         h: z.number().optional(),
         lineIndex: z.number().optional(),
+        mode: z.enum(["deoverlap", "relayout"]).optional(),
+        heights: z.record(z.number()).optional(),
         payload: z.record(z.unknown()).optional(),
       },
       _meta: APP_ONLY_META,

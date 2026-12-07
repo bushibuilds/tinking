@@ -18,8 +18,8 @@ flowchart LR
   end
 
   subgraph Server["Fieldwork MCP / Web Process (Single Node Binary)"]
-    MCP["Model Tools (14) + App-Only Tools (6)"]
-    Engine["Wave Engine + SSRF Media Unfurler<br/>+ Presence & Lock Manager"]
+    MCP["Model Tools (15) + App-Only Tools (6)"]
+    Engine["Wave Engine + Zero-Overlap Layout<br/>+ SSRF Media + Presence & Lock Manager"]
   end
 
   subgraph Disk["Shared Live Directory (~/.fieldwork)"]
@@ -59,6 +59,13 @@ Every `FieldDocument` consists of four geometric entities:
    - **Rigid Translation Invariant (`moveBoxWithMembers`)**: Translating box $B$ by $(\Delta x, \Delta y)$ translates $B$ and **only** cards where `card.boxId === B.id` prior to the move (`syncBoxes = false`). Moving a box over unrelated bystander cards never kidnaps them into $B$.
 3. **`Wire`** $(\text{fromId}, \text{toId}, \text{kind}, \text{label}, \text{author}, \text{armedHash})$: A directed edge from a `Card` or `Box` (`fromId`) to a target `Card` (`toId`).
 4. **`CameraState`** $(x, y, \text{zoom})$: Viewport transform clamped to $\text{zoom} \in [0.2, 2.2]$.
+
+#### 2.1.1 Zero-Overlap Visual Layout & Automatic Spacing Invariants
+Because LLM agents emit cards without knowing rendered font metrics, wrapped line counts, OpenGraph thumbnail heights, or `/data` mini-table dimensions, Fieldwork enforces **zero pairwise bounding-box overlap** automatically while keeping human hand-dragging tactile and direct:
+1. **True Visual Size Estimation (`estimateVisualCardSize`)**: Combines conservative multi-segment heuristic heights (wrapped text lines, unfurl thumbnails, image/video/document attachments, `/data` & `/compute` mini-tables, `/ask` options, action footers) with browser-reported DOM measurements (`report_heights` synced via `app_sync` and validated against `sha256(card.text)` + output presence), taking $\max(\text{measuredH}, \text{heuristicH})$.
+2. **Semantic Placement (`nearCardId`, `placement`)**: Agents omit raw `(x, y)` pixel guesses and instead pass `boxId`, `nearCardId` + `placement` (`"right" | "below" | "left" | "above"`), or `field_batch(autoLayout: true)`.
+3. **Interior Box Packing & Auto-Expansion (`packAndFitBoxes`)**: Member cards inside each `Box` are separated in reading order (1- or 2-column grid with `>= 24px` gaps) and `box.w`, `box.h` auto-expand to enclose all members with `24px` padding.
+4. **Ripple De-Overlap Solver (`resolveFieldOverlaps` & `field_tidy`)**: Treats each `Box` (rigidly carrying its members) and each unboxed `Card` as top-level obstacles, separating inflated rectangles (`padX = 36px`, `padY = 32px`, box-to-box `52px`; spatial-grid accelerated for `> 2,000` cards so 30,000-card saves remain `< 1,000 ms`). Runs automatically on agent writes, `batch`, media/link growth (`addLink`, `attachFile`, `uploadAsset`), and wave execution (`run`, `completeStep`), while `moveCard` and `moveBox` remain free of forced global pushes for direct fidget-dragging. `field_tidy` (and the UI `Tidy` action) exposes `"deoverlap"` and `"relayout"` on demand.
 
 ### 2.2 First-Line Card Grammar (`parseCard`)
 Fieldwork classifies every card deterministically by inspecting its trimmed first line (plus fenced `compute` blocks) in strict priority order:
@@ -183,7 +190,7 @@ $$\text{CardTrust}(c) = \begin{cases}
   Hashes `{ fromId, toId, kind, label, sourceTextHash, targetTextHash }`, where Box `fromId` hashes sorted `(id, sha256(text))` of explicitly trusted (`author === "user"` or `adoptedHash === sha256(text)`) members. Editing **either** endpoint (`fromId` or `toId`) after `armWire` transitions the wire to `"disarmed_by_change"`.
 
 ### 4.2 MCP `visibility: ["app"]` Capability Isolation
-- **14 Model-Visible Tools** (`field_open`, `field_read`, `field_put_card`, `field_put_box`, `field_wire`, `field_batch`, `field_run`, `field_claim_step`, `field_complete_step`, `field_ask`, `field_undo`, `field_add_link`, `field_attach_file`, `field_agents`): Force `author: "agent:<harness>"` via `sanitizeAgentAuthor`, cannot pass `author: "user"`, cannot adopt/arm, and reject `completeStep` on unadopted proposals.
+- **15 Model-Visible Tools** (`field_open`, `field_read`, `field_put_card`, `field_put_box`, `field_wire`, `field_batch`, `field_tidy`, `field_run`, `field_claim_step`, `field_complete_step`, `field_ask`, `field_undo`, `field_add_link`, `field_attach_file`, `field_agents`): Force `author: "agent:<harness>"` via `sanitizeAgentAuthor`, cannot pass `author: "user"`, cannot adopt/arm, and reject `completeStep` on unadopted proposals.
 - **6 App-Only UI Tools (`_meta: { ui: { visibility: ["app"] } }`)** (`app_sync`, `app_adopt_and_arm`, `app_run_ui`, `app_upload_asset`, `app_get_asset`, `app_unfurl`): Hidden from model `tools/list` and callable solely by the human's sandboxed UI iframe (plus explicit human CLI `fieldwork run --adopt-all`).
 
 ### 4.3 Subgraph Compilation & Anti-Box-Stuffing Boundary (`compileSubgraph`)

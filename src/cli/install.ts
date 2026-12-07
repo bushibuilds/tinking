@@ -59,6 +59,11 @@ Fieldwork turns a plain-text spatial canvas into a live deterministic + agentic 
 | \`/ask <question>\` | \`ask\` | Places a decision card with clickable options for the human |
 | \`∴ ...\` | \`result\` | Materialized output card produced by terminal steps |
 
+## Spatial Layout & Zero-Overlap Rule
+
+- **Never guess cramped pixel coordinates**: omit \`x\` and \`y\` when creating cards (use \`boxId\`, \`nearCardId\` + \`placement\` (\`right\` / \`below\` / \`left\` / \`above\`), or \`field_batch\` with \`autoLayout: true\`), and call \`field_tidy\` (\`mode: "deoverlap"\` or \`"relayout"\`) if reorganizing an existing cluttered canvas.
+- Fieldwork automatically expands Boxes and ripples neighbors downward whenever a card grows taller (link unfurl, file attach, \`/data\` table, or \`∴ Result\`).
+
 ## Spatial Boxes & Typed Wires
 
 - **Boxes** group cards by geometry (card center inside box). A \`context\` wire from a Box supplies all human/adopted cards inside that Box as **Trusted Context** to an \`/<role>\` card.
@@ -91,10 +96,10 @@ Actionable cards (\`/data\`, \`/compute\`, \`?\`, \`/sh\`, \`/<role>\`) and exec
 
 const FIELDWORK_AGENTS_MD = `# Fieldwork
 
-Fieldwork is installed as a spatial programming canvas MCP server (\`field_open\`, \`field_read\`, \`field_batch\`, \`field_run\`, \`field_claim_step\`, \`field_complete_step\`, \`field_ask\`, \`field_add_link\`, \`field_attach_file\`, \`field_agents\`).
+Fieldwork is installed as a spatial programming canvas MCP server (\`field_open\`, \`field_read\`, \`field_batch\`, \`field_tidy\`, \`field_run\`, \`field_claim_step\`, \`field_complete_step\`, \`field_ask\`, \`field_add_link\`, \`field_attach_file\`, \`field_agents\`).
 
 - Use Fieldwork when the user wants to map a system, visualize a multi-step workflow, attach media/links to a spatial desk, run deterministic data transforms alongside agent steps, or collaborate across multiple AI harnesses on one shared canvas.
-- Prefer \`field_batch\` with \`autoLayout: true\` when creating multi-card graphs.
+- **Never guess cramped pixel coordinates**: omit \`x\` and \`y\` when creating cards (use \`boxId\`, \`nearCardId\` + \`placement\`, or \`field_batch\` with \`autoLayout: true\`), and call \`field_tidy\` if reorganizing an existing cluttered canvas.
 - Call \`field_claim_step\` before working on a ready \`/<role>\` step when multiple harnesses may be active.
 - Respect the Proposal -> Adopt trust boundary: agent-authored actionable cards wait for human adoption on the canvas before executing.
 `;

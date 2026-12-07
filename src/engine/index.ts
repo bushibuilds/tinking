@@ -24,7 +24,10 @@ export {
 export {
   autoLayoutField,
   estimateCardHeight,
+  estimateVisualCardSize,
   findOpenSpot,
   moveBoxWithMembers,
+  packAndFitBoxes,
+  resolveFieldOverlaps,
   syncBoxMembership,
 } from "./spatial.js";

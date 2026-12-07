@@ -113,6 +113,9 @@ export interface CardMeta {
   unfurls?: Record<string, UnfurledLink>;
   claimedBy?: string | null;
   claimedAt?: string | null;
+  measuredH?: number;
+  measuredTextHash?: string;
+  measuredHasOutput?: boolean;
   receipt?: {
     actor: string;
     harness?: string;
@@ -252,6 +255,8 @@ export interface PutCardInput {
   boxId?: string | null;
   locked?: boolean;
   author?: Author;
+  nearCardId?: string;
+  placement?: "right" | "below" | "left" | "above";
   meta?: Partial<CardMeta>;
 }
 

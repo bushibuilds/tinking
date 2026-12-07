@@ -71,6 +71,7 @@ export interface RenderHandlers {
   onOpenLink: (url: string) => void;
   onOpenLightbox: (src: string, caption: string) => void;
   onOpenDocPreview: (att: AttachmentItem, downloadUrl: string | null) => void;
+  onMediaLayoutChange?: (cardId: string) => void;
 }
 
 function escapeHtml(s: string): string {
@@ -521,6 +522,7 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
         img.src = url;
         img.alt = att.name;
         img.loading = "lazy";
+        img.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
         img.addEventListener("pointerdown", (e) => e.stopPropagation());
         img.addEventListener("click", (e) => {
           e.stopPropagation();
@@ -538,6 +540,7 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
         video.controls = true;
         video.playsInline = true;
         video.preload = "metadata";
+        video.addEventListener("loadedmetadata", () => handlers.onMediaLayoutChange?.(card.id));
         video.addEventListener("pointerdown", (e) => e.stopPropagation());
         wrap.appendChild(video);
       } else {
@@ -584,6 +587,7 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
       img.src = assetUrl;
       img.alt = link.title || link.domain;
       img.loading = "lazy";
+      img.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
       img.addEventListener("pointerdown", (e) => e.stopPropagation());
       img.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -609,6 +613,7 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
         thumb.src = assetUrl;
         thumb.alt = link.title || link.domain;
         thumb.loading = "lazy";
+        thumb.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
         thumb.addEventListener("pointerdown", (e) => e.stopPropagation());
         thumb.addEventListener("click", (e) => {
           e.stopPropagation();

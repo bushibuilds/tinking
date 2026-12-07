@@ -26,7 +26,9 @@ export interface SyncPayload {
     | "put_wire"
     | "delete_wire"
     | "undo"
-    | "seed_demo";
+    | "seed_demo"
+    | "tidy"
+    | "report_heights";
   field: string;
   card?: PutCardInput;
   cardId?: string;
@@ -39,6 +41,8 @@ export interface SyncPayload {
   w?: number;
   h?: number;
   lineIndex?: number;
+  mode?: "deoverlap" | "relayout";
+  heights?: Record<string, number>;
 }
 
 export interface AdoptPayload {
@@ -297,7 +301,10 @@ export class FieldTransport {
     window.open(url, "_blank", "noopener,noreferrer");
   }
 
-  public async sync(payload: SyncPayload): Promise<EnrichedFieldSnapshot | null> {
+  public async sync(
+    payload: SyncPayload,
+    opts?: { silent?: boolean },
+  ): Promise<EnrichedFieldSnapshot | null> {
     if (this.mode === "mcp" && this.app) {
       const res = await this.app.callServerTool({
         name: "app_sync",
@@ -305,7 +312,7 @@ export class FieldTransport {
       });
       const extracted = extractSnapshotAndReport(res);
       if (extracted) {
-        this.cb.onSnapshot(extracted.snapshot, extracted.report);
+        if (!opts?.silent) this.cb.onSnapshot(extracted.snapshot, extracted.report);
         return extracted.snapshot;
       }
       return null;
@@ -323,7 +330,7 @@ export class FieldTransport {
     const json = await res.json();
     const extracted = extractSnapshotAndReport(json);
     if (extracted) {
-      this.cb.onSnapshot(extracted.snapshot, extracted.report);
+      if (!opts?.silent) this.cb.onSnapshot(extracted.snapshot, extracted.report);
       return extracted.snapshot;
     }
     return null;

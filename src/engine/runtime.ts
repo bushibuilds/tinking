@@ -53,10 +53,43 @@ import { parseCard, toggleTodoInText } from "./parser.js";
 import { listActivePresence, touchPresence } from "./presence.js";
 import {
   autoLayoutField,
+  estimateVisualCardSize,
   findOpenSpot,
   moveBoxWithMembers,
+  packAndFitBoxes,
+  resolveFieldOverlaps,
   syncBoxMembership,
 } from "./spatial.js";
+
+function seedCardPlacement(
+  doc: FieldDocument,
+  input: Pick<PutCardInput, "x" | "y" | "boxId" | "nearCardId" | "placement">,
+  w: number,
+  h: number,
+): { x: number; y: number } {
+  if (input.x !== undefined && input.y !== undefined) {
+    return { x: input.x, y: input.y };
+  }
+  if (input.nearCardId) {
+    const near = doc.cards.find((c) => c.id === input.nearCardId);
+    if (near) {
+      const nsz = estimateVisualCardSize(near);
+      const gap = 48;
+      const placement = input.placement ?? "right";
+      if (placement === "right") return { x: near.x + nsz.w + gap, y: near.y };
+      if (placement === "below") return { x: near.x, y: near.y + nsz.h + gap };
+      if (placement === "left") return { x: near.x - w - gap, y: near.y };
+      if (placement === "above") return { x: near.x, y: near.y - h - gap };
+    }
+  }
+  if (input.boxId) {
+    const box = doc.boxes.find((b) => b.id === input.boxId);
+    if (box) {
+      return { x: box.x + 24, y: box.y + 48 };
+    }
+  }
+  return findOpenSpot(doc, w, h);
+}
 
 const LOCK_STALE_MS = 10_000;
 const LOCK_LIVE_PID_STALE_MS = 30_000;
@@ -781,6 +814,17 @@ export class FieldStore {
           existing.meta = { ...(existing.meta ?? {}), ...input.meta };
         }
         existing.updatedAt = now;
+        const shouldDeoverlap =
+          (input.author !== undefined && input.author !== "user") ||
+          input.x === undefined ||
+          input.y === undefined ||
+          textChanged;
+        if (shouldDeoverlap) {
+          if (input.boxId !== undefined) {
+            packAndFitBoxes(doc);
+          }
+          resolveFieldOverlaps(doc);
+        }
         this.save(doc, true);
         return existing;
       }
@@ -789,10 +833,7 @@ export class FieldStore {
         input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : DEFAULT_CARD_W);
       const h =
         input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : DEFAULT_CARD_H);
-      const spot =
-        input.x !== undefined && input.y !== undefined
-          ? { x: input.x, y: input.y }
-          : findOpenSpot(doc, w, h);
+      const spot = seedCardPlacement(doc, input, w, h);
 
       const card: Card = {
         id: input.id || makeId("card"),
@@ -816,8 +857,67 @@ export class FieldStore {
       };
 
       doc.cards.push(card);
+      if (card.boxId) {
+        packAndFitBoxes(doc);
+      } else {
+        syncBoxMembership(doc);
+      }
+      if (card.author !== "user" || input.x === undefined || input.y === undefined || card.boxId) {
+        resolveFieldOverlaps(doc);
+      }
       this.save(doc, true);
       return card;
+    });
+  }
+
+  tidyField(
+    fieldName: string,
+    mode: "deoverlap" | "relayout" = "deoverlap",
+  ): FieldDocument {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      if (mode === "relayout") {
+        autoLayoutField(doc);
+      } else {
+        resolveFieldOverlaps(doc);
+      }
+      return this.save(doc, true);
+    });
+  }
+
+  reportCardHeights(
+    fieldName: string,
+    heights: Record<string, number>,
+  ): FieldDocument {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      let changed = false;
+      for (const [cardId, rawH] of Object.entries(heights)) {
+        if (typeof rawH !== "number" || !Number.isFinite(rawH) || rawH <= 20 || rawH >= 4000) {
+          continue;
+        }
+        const card = doc.cards.find((c) => c.id === cardId);
+        if (!card) continue;
+        const measuredH = Math.ceil(rawH);
+        const measuredTextHash = sha256(card.text);
+        const measuredHasOutput =
+          card.lastOutput !== undefined && card.lastOutput !== null;
+        if (
+          card.meta?.measuredH !== measuredH ||
+          card.meta?.measuredTextHash !== measuredTextHash ||
+          card.meta?.measuredHasOutput !== measuredHasOutput
+        ) {
+          card.meta = {
+            ...(card.meta ?? {}),
+            measuredH,
+            measuredTextHash,
+            measuredHasOutput,
+          };
+          changed = true;
+        }
+      }
+      if (!changed) return doc;
+      return this.writeDoc(doc, false, false);
     });
   }
 
@@ -1052,6 +1152,8 @@ export class FieldStore {
       }
 
       // Cards
+      let newCardsCount = 0;
+      let omittedXYCount = 0;
       if (ops.cards?.length) {
         for (const input of ops.cards) {
           const parsed = parseCard(input.text);
@@ -1085,16 +1187,17 @@ export class FieldStore {
             }
             existing.updatedAt = now;
           } else {
+            newCardsCount++;
+            if (input.x === undefined || input.y === undefined) {
+              omittedXYCount++;
+            }
             const w =
               input.w ??
               (parsed.kind === "shell" ? DEFAULT_TERM_W : DEFAULT_CARD_W);
             const h =
               input.h ??
               (parsed.kind === "shell" ? DEFAULT_TERM_H : DEFAULT_CARD_H);
-            const spot =
-              input.x !== undefined && input.y !== undefined
-                ? { x: input.x, y: input.y }
-                : findOpenSpot(doc, w, h);
+            const spot = seedCardPlacement(doc, input, w, h);
             doc.cards.push({
               id: input.id || makeId("card"),
               x: spot.x,
@@ -1156,8 +1259,35 @@ export class FieldStore {
         doc.camera = { ...doc.camera, ...ops.camera };
       }
 
-      if (ops.autoLayout) {
+      // Assign spatial box membership for cards placed inside a box without explicit boxId
+      for (const c of doc.cards) {
+        if (c.boxId) continue;
+        const cx = c.x + c.w / 2;
+        const cy = c.y + c.h / 2;
+        let bestBox: Box | null = null;
+        let bestArea = Infinity;
+        for (const b of doc.boxes) {
+          if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h) {
+            const area = b.w * b.h;
+            if (area < bestArea) {
+              bestArea = area;
+              bestBox = b;
+            }
+          }
+        }
+        if (bestBox) c.boxId = bestBox.id;
+      }
+
+      const shouldAutoLayout =
+        ops.autoLayout === true ||
+        (ops.autoLayout !== false &&
+          newCardsCount > 0 &&
+          omittedXYCount / newCardsCount > 0.5);
+
+      if (shouldAutoLayout) {
         autoLayoutField(doc);
+      } else {
+        resolveFieldOverlaps(doc);
       }
 
       return this.save(doc, true);
@@ -1398,6 +1528,7 @@ export class FieldStore {
           existing.status = "idle";
         }
         existing.updatedAt = now;
+        resolveFieldOverlaps(doc);
         this.save(doc, true);
         return existing;
       }
@@ -1436,6 +1567,7 @@ export class FieldStore {
         },
       };
       doc.cards.push(created);
+      resolveFieldOverlaps(doc);
       this.save(doc, true);
       return created;
     });
@@ -1496,6 +1628,7 @@ export class FieldStore {
           },
         };
         existing.updatedAt = now;
+        resolveFieldOverlaps(doc);
         this.save(doc, true);
         return existing;
       }
@@ -1537,6 +1670,7 @@ export class FieldStore {
       };
 
       doc.cards.push(created);
+      resolveFieldOverlaps(doc);
       this.save(doc, true);
       return created;
     });
@@ -2266,6 +2400,7 @@ export class FieldStore {
       }
     }
 
+    resolveFieldOverlaps(doc);
     this.save(doc, false);
 
     const outputs: Record<string, unknown> = {};
@@ -2657,6 +2792,7 @@ export class FieldStore {
         ],
       };
 
+      resolveFieldOverlaps(doc);
       return this.save(doc, true);
     });
   }

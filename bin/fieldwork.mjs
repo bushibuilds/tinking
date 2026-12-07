@@ -9178,31 +9178,72 @@ import path4 from "node:path";
 function boxContainsPoint(box, cx, cy) {
   return cx >= box.x && cx <= box.x + box.w && cy >= box.y && cy <= box.y + box.h;
 }
-function estimateCardHeight(card) {
-  const parsed = parseCard(card.text);
-  if (parsed.kind === "shell") {
-    return Math.max(card.h, DEFAULT_TERM_H, 250);
+function countAskOptions(card, parsed) {
+  if (card.meta?.askOptions && card.meta.askOptions.length > 0) {
+    return card.meta.askOptions.length;
   }
-  const lines = card.text.split(/\r?\n/);
-  let visualLines = 0;
-  const charsPerLine = Math.max(24, Math.floor((card.w - 32) / 7.5));
-  for (const line of lines) {
-    visualLines += Math.max(1, Math.ceil(line.length / charsPerLine));
+  let count = 0;
+  for (const line of parsed.body.split(/\r?\n/)) {
+    if (/^\s*(?:\d+[.)]|[-*])\s+\S/.test(line)) {
+      count++;
+    }
   }
-  let est = 52 + visualLines * 20;
-  if (parsed.kind === "data") {
-    est = Math.max(est, 120 + Math.min(lines.length, 8) * 18);
+  return count;
+}
+function estimateVisualCardSize(card, parsed) {
+  const p = parsed ?? parseCard(card.text);
+  const w = Math.max(card.w || DEFAULT_CARD_W, 180);
+  const hasOutput = card.lastOutput !== void 0 && card.lastOutput !== null;
+  let heuristicH;
+  if (p.kind === "shell") {
+    heuristicH = Math.max(card.h || DEFAULT_TERM_H, 256);
+  } else {
+    let h = 46;
+    const lines = card.text.split(/\r?\n/);
+    const charsPerLine = Math.max(24, Math.floor((w - 28) / 7.1));
+    let wrappedLines = 0;
+    for (const line of lines) {
+      wrappedLines += Math.max(1, Math.ceil(line.length / charsPerLine));
+    }
+    h += Math.ceil(wrappedLines * 20.5);
+    const unfurls = Object.values(card.meta?.unfurls ?? {});
+    for (const u of unfurls) {
+      if (u.previewAssetId || u.kind === "image" || u.kind === "video") {
+        h += 210;
+      } else {
+        h += 105;
+      }
+    }
+    const attachments = card.meta?.attachments ?? [];
+    for (const att of attachments) {
+      if (att.kind === "image") h += 185;
+      else if (att.kind === "video") h += 195;
+      else h += 125;
+    }
+    if (hasOutput) {
+      if ((p.kind === "data" || p.kind === "compute") && Array.isArray(card.lastOutput)) {
+        h += 165;
+      } else if (p.kind === "result") {
+        h += card.text.length > 260 ? 230 : 140;
+      } else if (p.kind === "agent" || p.kind === "compute" || p.kind === "data") {
+        h += 140;
+      }
+    } else if (p.kind === "result") {
+      h += card.text.length > 260 ? 120 : 48;
+    }
+    if (p.kind === "ask") {
+      h += Math.max(2, countAskOptions(card, p)) * 40 + 18;
+    }
+    const isProposal = card.author !== "user" && p.isActionable && (!card.adoptedHash || card.adoptedHash !== sha256(card.text));
+    if (isProposal || p.kind === "agent") {
+      h += 38;
+    }
+    heuristicH = Math.max(card.h || DEFAULT_CARD_H, Math.ceil(h + 18));
   }
-  if (parsed.kind === "result") {
-    est = Math.max(est, 116);
+  if (typeof card.meta?.measuredH === "number" && Number.isFinite(card.meta.measuredH) && card.meta.measuredH > 0 && card.meta.measuredTextHash === sha256(card.text) && card.meta.measuredHasOutput === hasOutput) {
+    return { w, h: Math.max(Math.ceil(card.meta.measuredH), heuristicH) };
   }
-  if (card.meta?.attachments?.length) {
-    est += card.meta.attachments.length * 96;
-  }
-  if (card.meta?.unfurls && Object.keys(card.meta.unfurls).length > 0) {
-    est += Object.keys(card.meta.unfurls).length * 96;
-  }
-  return Math.max(card.h, Math.min(est, 420));
+  return { w, h: heuristicH };
 }
 function syncBoxMembership(doc) {
   for (const card of doc.cards) {
@@ -9238,15 +9279,200 @@ function moveBoxWithMembers(doc, boxId, newX, newY) {
   }
   return doc;
 }
-function rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh, pad = 28) {
-  return !(ax + aw + pad <= bx || bx + bw + pad <= ax || ay + ah + pad <= by || by + bh + pad <= ay);
+function rectsViolateClearance(ax, ay, aw, ah, bx, by, bw, bh, padX, padY) {
+  return !(ax + aw + padX <= bx || bx + bw + padX <= ax || ay + ah + padY <= by || by + bh + padY <= ay);
+}
+function packAndFitBoxes(doc) {
+  const padX = 24;
+  const padTop = 48;
+  const padBottom = 26;
+  const colGap = 28;
+  const rowGap = 28;
+  const minGapX = 24;
+  const minGapY = 26;
+  for (const box of doc.boxes) {
+    const members = doc.cards.filter((c) => c.boxId === box.id);
+    if (members.length === 0) continue;
+    const sizes = /* @__PURE__ */ new Map();
+    for (const m of members) {
+      sizes.set(m.id, estimateVisualCardSize(m));
+    }
+    let needsPack = false;
+    for (let i = 0; i < members.length && !needsPack; i++) {
+      const a = members[i];
+      const sa = sizes.get(a.id);
+      if (a.x < box.x + padX - 4 || a.y < box.y + padTop - 4 || a.x + sa.w > box.x + box.w - padX + 4 || a.y + sa.h > box.y + box.h - padBottom + 4) {
+        needsPack = true;
+        break;
+      }
+      for (let j = i + 1; j < members.length; j++) {
+        const b = members[j];
+        const sb = sizes.get(b.id);
+        if (rectsViolateClearance(a.x, a.y, sa.w, sa.h, b.x, b.y, sb.w, sb.h, minGapX, minGapY)) {
+          needsPack = true;
+          break;
+        }
+      }
+    }
+    if (needsPack) {
+      const ordered = [...members].sort((a, b) => {
+        const rowDiff = Math.round(a.y / 32) - Math.round(b.y / 32);
+        if (rowDiff !== 0) return rowDiff;
+        if (a.x !== b.x) return a.x - b.x;
+        return a.id.localeCompare(b.id);
+      });
+      const numCols = ordered.length >= 3 || box.w >= 560 ? 2 : 1;
+      if (numCols === 1) {
+        let curY = box.y + padTop;
+        for (const m of ordered) {
+          const sz = sizes.get(m.id);
+          m.x = box.x + padX;
+          m.y = curY;
+          curY += sz.h + rowGap;
+        }
+      } else {
+        let col0MaxW = DEFAULT_CARD_W;
+        for (let i = 0; i < ordered.length; i += 2) {
+          const sz = sizes.get(ordered[i].id);
+          if (sz.w > col0MaxW) col0MaxW = sz.w;
+        }
+        let curY = box.y + padTop;
+        for (let i = 0; i < ordered.length; i += 2) {
+          const left = ordered[i];
+          const right = ordered[i + 1];
+          const sl = sizes.get(left.id);
+          left.x = box.x + padX;
+          left.y = curY;
+          let rowH = sl.h;
+          if (right) {
+            const sr = sizes.get(right.id);
+            right.x = box.x + padX + col0MaxW + colGap;
+            right.y = curY;
+            if (sr.h > rowH) rowH = sr.h;
+          }
+          curY += rowH + rowGap;
+        }
+      }
+    }
+    let maxRight = box.x + box.w - padX;
+    let maxBottom = box.y + box.h - padBottom;
+    for (const m of members) {
+      const sz = sizes.get(m.id);
+      if (m.x + sz.w > maxRight) maxRight = m.x + sz.w;
+      if (m.y + sz.h > maxBottom) maxBottom = m.y + sz.h;
+    }
+    box.w = Math.max(box.w, Math.ceil(maxRight - box.x + padX));
+    box.h = Math.max(box.h, Math.ceil(maxBottom - box.y + padBottom));
+  }
+  return doc;
+}
+function moveObstacle(obs, newX, newY) {
+  const dx = newX - obs.x;
+  const dy = newY - obs.y;
+  if (dx === 0 && dy === 0) return;
+  obs.x = newX;
+  obs.y = newY;
+  if (obs.kind === "box" && obs.box) {
+    obs.box.x = newX;
+    obs.box.y = newY;
+    if (obs.members) {
+      for (const m of obs.members) {
+        m.x += dx;
+        m.y += dy;
+      }
+    }
+  } else if (obs.card) {
+    obs.card.x = newX;
+    obs.card.y = newY;
+  }
+}
+function resolveFieldOverlaps(doc, opts) {
+  if (doc.cards.length > 2e3) {
+    return doc;
+  }
+  packAndFitBoxes(doc);
+  const padX = opts?.padX ?? 36;
+  const padY = opts?.padY ?? 32;
+  const boxPad = opts?.boxPad ?? 52;
+  const boxIds = new Set(doc.boxes.map((b) => b.id));
+  const obstacles = [];
+  for (const box of doc.boxes) {
+    const members = doc.cards.filter((c) => c.boxId === box.id);
+    obstacles.push({
+      kind: "box",
+      id: box.id,
+      x: box.x,
+      y: box.y,
+      w: box.w,
+      h: box.h,
+      box,
+      members
+    });
+  }
+  for (const card of doc.cards) {
+    if (card.boxId && boxIds.has(card.boxId)) continue;
+    const sz = estimateVisualCardSize(card);
+    obstacles.push({
+      kind: "card",
+      id: card.id,
+      x: card.x,
+      y: card.y,
+      w: sz.w,
+      h: sz.h,
+      card
+    });
+  }
+  if (obstacles.length <= 1) return doc;
+  const MAX_PASSES = 12;
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
+    obstacles.sort((a, b) => {
+      if (a.y !== b.y) return a.y - b.y;
+      if (a.x !== b.x) return a.x - b.x;
+      return a.id.localeCompare(b.id);
+    });
+    let movedAny = false;
+    for (let i = 0; i < obstacles.length; i++) {
+      const A = obstacles[i];
+      for (let j = i + 1; j < obstacles.length; j++) {
+        const B = obstacles[j];
+        const reqX = A.kind === "box" && B.kind === "box" ? boxPad : A.kind === "box" || B.kind === "box" ? Math.max(padX, 44) : padX;
+        const reqY = A.kind === "box" && B.kind === "box" ? boxPad : A.kind === "box" || B.kind === "box" ? Math.max(padY, 44) : padY;
+        if (!rectsViolateClearance(A.x, A.y, A.w, A.h, B.x, B.y, B.w, B.h, reqX, reqY)) {
+          continue;
+        }
+        const pushRightX = Math.ceil(A.x + A.w + reqX);
+        const pushDownY = Math.ceil(A.y + A.h + reqY);
+        const dxRight = pushRightX - B.x;
+        const dyDown = pushDownY - B.y;
+        const acx = A.x + A.w / 2;
+        const acy = A.y + A.h / 2;
+        const bcx = B.x + B.w / 2;
+        const bcy = B.y + B.h / 2;
+        if (bcx - acx > Math.abs(bcy - acy) * 1.35 && dxRight > 0 && dxRight <= dyDown) {
+          moveObstacle(B, pushRightX, B.y);
+        } else {
+          moveObstacle(B, B.x, pushDownY);
+        }
+        movedAny = true;
+      }
+    }
+    if (!movedAny) break;
+  }
+  return doc;
 }
 function findOpenSpot(doc, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H, nearCard) {
-  const startX = nearCard ? nearCard.x + nearCard.w + 60 : 80;
+  const nearSz = nearCard ? estimateVisualCardSize(nearCard) : null;
+  const startX = nearCard && nearSz ? nearCard.x + nearSz.w + 48 : 80;
   const startY = nearCard ? nearCard.y : 80;
   const isFree = (x, y) => {
     for (const c of doc.cards) {
-      if (rectsOverlap(x, y, w, h, c.x, c.y, c.w, estimateCardHeight(c))) {
+      const sz = estimateVisualCardSize(c);
+      if (rectsViolateClearance(x, y, w, h, c.x, c.y, sz.w, sz.h, 32, 32)) {
+        return false;
+      }
+    }
+    for (const b of doc.boxes) {
+      if (rectsViolateClearance(x, y, w, h, b.x, b.y, b.w, b.h, 32, 32)) {
         return false;
       }
     }
@@ -9255,15 +9481,15 @@ function findOpenSpot(doc, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H, nearCard) {
   if (isFree(startX, startY)) {
     return { x: startX, y: startY };
   }
-  if (nearCard) {
-    const belowY = nearCard.y + estimateCardHeight(nearCard) + 44;
+  if (nearCard && nearSz) {
+    const belowY = nearCard.y + nearSz.h + 48;
     if (isFree(nearCard.x, belowY)) {
       return { x: nearCard.x, y: belowY };
     }
   }
-  const stepX = Math.max(w + 56, 310);
-  const stepY = Math.max(h + 44, 160);
-  for (let ring = 0; ring < 12; ring++) {
+  const stepX = Math.max(w + 56, 320);
+  const stepY = Math.max(h + 44, 170);
+  for (let ring = 0; ring < 16; ring++) {
     for (let col = 0; col <= ring; col++) {
       for (let row = 0; row <= ring; row++) {
         if (col < ring && row < ring) continue;
@@ -9281,60 +9507,70 @@ function findOpenSpot(doc, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H, nearCard) {
   };
 }
 function autoLayoutField(doc) {
+  packAndFitBoxes(doc);
+  const boxIds = new Set(doc.boxes.map((b) => b.id));
   const cardById = /* @__PURE__ */ new Map();
   for (const c of doc.cards) cardById.set(c.id, c);
-  const inDegree = /* @__PURE__ */ new Map();
-  const outgoing = /* @__PURE__ */ new Map();
-  const wiredCardIds = /* @__PURE__ */ new Set();
-  for (const c of doc.cards) {
-    inDegree.set(c.id, 0);
-    outgoing.set(c.id, []);
-  }
-  for (const w of doc.wires) {
-    if (w.kind === "loop") continue;
-    if (cardById.has(w.fromId) && cardById.has(w.toId) && w.fromId !== w.toId) {
-      outgoing.get(w.fromId).push(w.toId);
-      inDegree.set(w.toId, (inDegree.get(w.toId) ?? 0) + 1);
-      wiredCardIds.add(w.fromId);
-      wiredCardIds.add(w.toId);
-    }
-  }
-  const boxedCardIds = /* @__PURE__ */ new Set();
-  let boxCursorX = 80;
-  const boxTopY = 80;
-  let maxBoxBottom = 80;
+  const nodes = /* @__PURE__ */ new Map();
   for (const box of doc.boxes) {
     const members = doc.cards.filter((c) => c.boxId === box.id);
-    const padX = 24;
-    const padTop = 52;
-    const padBottom = 24;
-    const gapY = 40;
-    box.x = boxCursorX;
-    box.y = boxTopY;
-    let innerY = box.y + padTop;
-    let maxMemberW = Math.max(box.w - padX * 2, DEFAULT_CARD_W);
-    for (const m of members) {
-      boxedCardIds.add(m.id);
-      const mh = estimateCardHeight(m);
-      m.x = box.x + padX;
-      m.y = innerY;
-      innerY += mh + gapY;
-      if (m.w > maxMemberW) maxMemberW = m.w;
-    }
-    box.w = Math.max(box.w, maxMemberW + padX * 2);
-    box.h = Math.max(
-      box.h,
-      members.length > 0 ? innerY - box.y - gapY + padBottom : box.h
-    );
-    boxCursorX += box.w + 60;
-    if (box.y + box.h > maxBoxBottom) {
-      maxBoxBottom = box.y + box.h;
-    }
+    nodes.set(box.id, {
+      kind: "box",
+      id: box.id,
+      x: box.x,
+      y: box.y,
+      w: box.w,
+      h: box.h,
+      box,
+      members
+    });
+  }
+  for (const card of doc.cards) {
+    if (card.boxId && boxIds.has(card.boxId)) continue;
+    const sz = estimateVisualCardSize(card);
+    nodes.set(card.id, {
+      kind: "card",
+      id: card.id,
+      x: card.x,
+      y: card.y,
+      w: sz.w,
+      h: sz.h,
+      card
+    });
+  }
+  const mapToNodeId = (id) => {
+    if (nodes.has(id)) return id;
+    const c = cardById.get(id);
+    if (c?.boxId && nodes.has(c.boxId)) return c.boxId;
+    return null;
+  };
+  const inDegree = /* @__PURE__ */ new Map();
+  const outgoing = /* @__PURE__ */ new Map();
+  const incoming = /* @__PURE__ */ new Map();
+  const wiredNodeIds = /* @__PURE__ */ new Set();
+  for (const id of nodes.keys()) {
+    inDegree.set(id, 0);
+    outgoing.set(id, []);
+    incoming.set(id, []);
+  }
+  const edgeSet = /* @__PURE__ */ new Set();
+  for (const w of doc.wires) {
+    if (w.kind === "loop") continue;
+    const u = mapToNodeId(w.fromId);
+    const v = mapToNodeId(w.toId);
+    if (!u || !v || u === v) continue;
+    const key = `${u}->${v}`;
+    if (edgeSet.has(key)) continue;
+    edgeSet.add(key);
+    outgoing.get(u).push(v);
+    incoming.get(v).push(u);
+    inDegree.set(v, (inDegree.get(v) ?? 0) + 1);
+    wiredNodeIds.add(u);
+    wiredNodeIds.add(v);
   }
   const colOf = /* @__PURE__ */ new Map();
   const queue = [];
-  for (const id of wiredCardIds) {
-    if (boxedCardIds.has(id)) continue;
+  for (const id of wiredNodeIds) {
     if ((inDegree.get(id) ?? 0) === 0) {
       colOf.set(id, 0);
       queue.push(id);
@@ -9345,7 +9581,6 @@ function autoLayoutField(doc) {
     const u = queue.shift();
     const uCol = colOf.get(u) ?? 0;
     for (const v of outgoing.get(u) ?? []) {
-      if (boxedCardIds.has(v)) continue;
       const nextCol = Math.max(colOf.get(v) ?? 0, uCol + 1);
       colOf.set(v, nextCol);
       const deg = (inDegree.get(v) ?? 1) - 1;
@@ -9356,47 +9591,125 @@ function autoLayoutField(doc) {
       }
     }
   }
-  for (const id of wiredCardIds) {
-    if (!boxedCardIds.has(id) && !colOf.has(id)) {
-      colOf.set(id, 0);
+  for (const id of wiredNodeIds) {
+    if (!colOf.has(id)) colOf.set(id, 0);
+  }
+  const colGroups = /* @__PURE__ */ new Map();
+  let maxCol = -1;
+  for (const id of wiredNodeIds) {
+    const c = colOf.get(id) ?? 0;
+    if (c > maxCol) maxCol = c;
+    let list = colGroups.get(c);
+    if (!list) {
+      list = [];
+      colGroups.set(c, list);
+    }
+    list.push(nodes.get(id));
+  }
+  const colGap = 84;
+  const rowGap = 36;
+  const boxRowGap = 56;
+  const colX = /* @__PURE__ */ new Map();
+  let curX = 80;
+  for (let c = 0; c <= maxCol; c++) {
+    colX.set(c, curX);
+    const list = colGroups.get(c) ?? [];
+    const maxW = list.reduce((acc, n) => Math.max(acc, n.w), DEFAULT_CARD_W);
+    curX += maxW + colGap;
+  }
+  const placedCenterY = /* @__PURE__ */ new Map();
+  let maxDagBottom = 80;
+  for (let c = 0; c <= maxCol; c++) {
+    const list = colGroups.get(c) ?? [];
+    const desiredY = /* @__PURE__ */ new Map();
+    for (const node of list) {
+      const parents = (incoming.get(node.id) ?? []).filter(
+        (pid) => placedCenterY.has(pid)
+      );
+      if (parents.length > 0) {
+        const avgY = parents.reduce((s, pid) => s + placedCenterY.get(pid), 0) / parents.length;
+        desiredY.set(node.id, avgY - node.h / 2);
+      } else {
+        desiredY.set(node.id, node.y);
+      }
+    }
+    list.sort((a, b) => {
+      if (c === 0 && a.kind !== b.kind) {
+        return a.kind === "box" ? -1 : 1;
+      }
+      const dy = (desiredY.get(a.id) ?? 0) - (desiredY.get(b.id) ?? 0);
+      if (dy !== 0) return dy;
+      return a.id.localeCompare(b.id);
+    });
+    const x = colX.get(c) ?? 80;
+    let cursorY = 80;
+    let prevKind = null;
+    for (const node of list) {
+      const gap = prevKind === "box" && node.kind === "box" ? boxRowGap : rowGap;
+      const minY = prevKind === null ? 80 : cursorY + gap;
+      const targetY = c > 0 && (incoming.get(node.id)?.length ?? 0) > 0 ? Math.max(minY, Math.round(desiredY.get(node.id) ?? minY)) : minY;
+      moveObstacle(node, x, targetY);
+      placedCenterY.set(node.id, node.y + node.h / 2);
+      cursorY = node.y + node.h;
+      prevKind = node.kind;
+      if (cursorY > maxDagBottom) maxDagBottom = cursorY;
     }
   }
-  const dagStartY = doc.boxes.length > 0 ? maxBoxBottom + 60 : 80;
-  const colCursorY = /* @__PURE__ */ new Map();
-  let maxDagY = dagStartY;
-  const wiredList = doc.cards.filter(
-    (c) => wiredCardIds.has(c.id) && !boxedCardIds.has(c.id)
-  );
-  wiredList.sort((a, b) => (colOf.get(a.id) ?? 0) - (colOf.get(b.id) ?? 0));
-  for (const card of wiredList) {
-    const col = colOf.get(card.id) ?? 0;
-    const y = colCursorY.get(col) ?? dagStartY;
-    const estH = estimateCardHeight(card);
-    card.x = 80 + col * 340;
-    card.y = y;
-    colCursorY.set(col, y + estH + 44);
-    if (card.y + estH > maxDagY) {
-      maxDagY = card.y + estH;
+  const unwired = [...nodes.values()].filter((n) => !wiredNodeIds.has(n.id));
+  if (unwired.length > 0) {
+    unwired.sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === "box" ? -1 : 1;
+      if (a.y !== b.y) return a.y - b.y;
+      return a.x - b.x;
+    });
+    const gridStartY = wiredNodeIds.size > 0 ? maxDagBottom + 64 : 80;
+    const cols = 3;
+    const colWidths = new Array(cols).fill(DEFAULT_CARD_W);
+    unwired.forEach((n, idx) => {
+      const col = idx % cols;
+      if (n.w > colWidths[col]) colWidths[col] = n.w;
+    });
+    const gridColX = new Array(cols).fill(80);
+    for (let c = 1; c < cols; c++) {
+      gridColX[c] = gridColX[c - 1] + colWidths[c - 1] + 48;
     }
+    const gridColY = new Array(cols).fill(gridStartY);
+    unwired.forEach((n, idx) => {
+      const col = idx % cols;
+      moveObstacle(n, gridColX[col], gridColY[col]);
+      gridColY[col] = n.y + n.h + (n.kind === "box" ? boxRowGap : rowGap);
+    });
   }
-  const unwired = doc.cards.filter(
-    (c) => !wiredCardIds.has(c.id) && !boxedCardIds.has(c.id)
-  );
-  const gridStartY = wiredList.length > 0 ? maxDagY + 60 : dagStartY;
-  const cols = 3;
-  const gridColY = new Array(cols).fill(gridStartY);
-  unwired.forEach((card, idx) => {
-    const col = idx % cols;
-    const estH = estimateCardHeight(card);
-    card.x = 80 + col * 340;
-    card.y = gridColY[col];
-    gridColY[col] = card.y + estH + 44;
-  });
+  resolveFieldOverlaps(doc);
   syncBoxMembership(doc);
   return doc;
 }
 
 // src/engine/runtime.ts
+function seedCardPlacement(doc, input, w, h) {
+  if (input.x !== void 0 && input.y !== void 0) {
+    return { x: input.x, y: input.y };
+  }
+  if (input.nearCardId) {
+    const near = doc.cards.find((c) => c.id === input.nearCardId);
+    if (near) {
+      const nsz = estimateVisualCardSize(near);
+      const gap = 48;
+      const placement = input.placement ?? "right";
+      if (placement === "right") return { x: near.x + nsz.w + gap, y: near.y };
+      if (placement === "below") return { x: near.x, y: near.y + nsz.h + gap };
+      if (placement === "left") return { x: near.x - w - gap, y: near.y };
+      if (placement === "above") return { x: near.x, y: near.y - h - gap };
+    }
+  }
+  if (input.boxId) {
+    const box = doc.boxes.find((b) => b.id === input.boxId);
+    if (box) {
+      return { x: box.x + 24, y: box.y + 48 };
+    }
+  }
+  return findOpenSpot(doc, w, h);
+}
 var LOCK_STALE_MS = 1e4;
 var LOCK_LIVE_PID_STALE_MS = 3e4;
 var LOCK_DEAD_PID_GRACE_MS = 400;
@@ -9987,12 +10300,19 @@ var FieldStore = class {
           existing.meta = { ...existing.meta ?? {}, ...input.meta };
         }
         existing.updatedAt = now;
+        const shouldDeoverlap = input.author !== void 0 && input.author !== "user" || input.x === void 0 || input.y === void 0 || textChanged;
+        if (shouldDeoverlap) {
+          if (input.boxId !== void 0) {
+            packAndFitBoxes(doc);
+          }
+          resolveFieldOverlaps(doc);
+        }
         this.save(doc, true);
         return existing;
       }
       const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : DEFAULT_CARD_W);
       const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : DEFAULT_CARD_H);
-      const spot = input.x !== void 0 && input.y !== void 0 ? { x: input.x, y: input.y } : findOpenSpot(doc, w, h);
+      const spot = seedCardPlacement(doc, input, w, h);
       const card = {
         id: input.id || makeId("card"),
         x: spot.x,
@@ -10014,8 +10334,54 @@ var FieldStore = class {
         ...input.meta ? { meta: { ...input.meta } } : {}
       };
       doc.cards.push(card);
+      if (card.boxId) {
+        packAndFitBoxes(doc);
+      } else {
+        syncBoxMembership(doc);
+      }
+      if (card.author !== "user" || input.x === void 0 || input.y === void 0 || card.boxId) {
+        resolveFieldOverlaps(doc);
+      }
       this.save(doc, true);
       return card;
+    });
+  }
+  tidyField(fieldName, mode = "deoverlap") {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      if (mode === "relayout") {
+        autoLayoutField(doc);
+      } else {
+        resolveFieldOverlaps(doc);
+      }
+      return this.save(doc, true);
+    });
+  }
+  reportCardHeights(fieldName, heights) {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      let changed = false;
+      for (const [cardId, rawH] of Object.entries(heights)) {
+        if (typeof rawH !== "number" || !Number.isFinite(rawH) || rawH <= 20 || rawH >= 4e3) {
+          continue;
+        }
+        const card = doc.cards.find((c) => c.id === cardId);
+        if (!card) continue;
+        const measuredH = Math.ceil(rawH);
+        const measuredTextHash = sha256(card.text);
+        const measuredHasOutput = card.lastOutput !== void 0 && card.lastOutput !== null;
+        if (card.meta?.measuredH !== measuredH || card.meta?.measuredTextHash !== measuredTextHash || card.meta?.measuredHasOutput !== measuredHasOutput) {
+          card.meta = {
+            ...card.meta ?? {},
+            measuredH,
+            measuredTextHash,
+            measuredHasOutput
+          };
+          changed = true;
+        }
+      }
+      if (!changed) return doc;
+      return this.writeDoc(doc, false, false);
     });
   }
   moveCard(fieldName, cardId, x, y, w, h) {
@@ -10210,6 +10576,8 @@ var FieldStore = class {
           }
         }
       }
+      let newCardsCount = 0;
+      let omittedXYCount = 0;
       if (ops.cards?.length) {
         for (const input of ops.cards) {
           const parsed = parseCard(input.text);
@@ -10241,9 +10609,13 @@ var FieldStore = class {
             }
             existing.updatedAt = now;
           } else {
+            newCardsCount++;
+            if (input.x === void 0 || input.y === void 0) {
+              omittedXYCount++;
+            }
             const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : DEFAULT_CARD_W);
             const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : DEFAULT_CARD_H);
-            const spot = input.x !== void 0 && input.y !== void 0 ? { x: input.x, y: input.y } : findOpenSpot(doc, w, h);
+            const spot = seedCardPlacement(doc, input, w, h);
             doc.cards.push({
               id: input.id || makeId("card"),
               x: spot.x,
@@ -10299,8 +10671,28 @@ var FieldStore = class {
       if (ops.camera) {
         doc.camera = { ...doc.camera, ...ops.camera };
       }
-      if (ops.autoLayout) {
+      for (const c of doc.cards) {
+        if (c.boxId) continue;
+        const cx = c.x + c.w / 2;
+        const cy = c.y + c.h / 2;
+        let bestBox = null;
+        let bestArea = Infinity;
+        for (const b of doc.boxes) {
+          if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h) {
+            const area = b.w * b.h;
+            if (area < bestArea) {
+              bestArea = area;
+              bestBox = b;
+            }
+          }
+        }
+        if (bestBox) c.boxId = bestBox.id;
+      }
+      const shouldAutoLayout = ops.autoLayout === true || ops.autoLayout !== false && newCardsCount > 0 && omittedXYCount / newCardsCount > 0.5;
+      if (shouldAutoLayout) {
         autoLayoutField(doc);
+      } else {
+        resolveFieldOverlaps(doc);
       }
       return this.save(doc, true);
     });
@@ -10489,6 +10881,7 @@ ${refToken}`.trim();
           existing.status = "idle";
         }
         existing.updatedAt = now;
+        resolveFieldOverlaps(doc);
         this.save(doc, true);
         return existing;
       }
@@ -10521,6 +10914,7 @@ ${refToken}`;
         }
       };
       doc.cards.push(created);
+      resolveFieldOverlaps(doc);
       this.save(doc, true);
       return created;
     });
@@ -10567,6 +10961,7 @@ ${existing.text}`.trim();
           }
         };
         existing.updatedAt = now;
+        resolveFieldOverlaps(doc);
         this.save(doc, true);
         return existing;
       }
@@ -10601,6 +10996,7 @@ ${input.url}`;
         }
       };
       doc.cards.push(created);
+      resolveFieldOverlaps(doc);
       this.save(doc, true);
       return created;
     });
@@ -11153,6 +11549,7 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
         }
       }
     }
+    resolveFieldOverlaps(doc);
     this.save(doc, false);
     const outputs = {};
     for (const c of doc.cards) {
@@ -11513,6 +11910,7 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
           }
         ]
       };
+      resolveFieldOverlaps(doc);
       return this.save(doc, true);
     });
   }
@@ -26121,6 +26519,20 @@ function handleAppSync(store, raw, onFieldChanged) {
       onFieldChanged?.(fieldName);
       return store.enrich(store.load(fieldName));
     }
+    case "tidy": {
+      const mode = input.mode === "relayout" ? "relayout" : "deoverlap";
+      const doc = store.tidyField(fieldName, mode);
+      onFieldChanged?.(fieldName);
+      return store.enrich(doc);
+    }
+    case "report_heights": {
+      const heights = input.heights;
+      if (heights && typeof heights === "object") {
+        const doc = store.reportCardHeights(fieldName, heights);
+        return store.enrich(doc);
+      }
+      return store.enrich(store.load(fieldName));
+    }
     default:
       throw new Error(`Unknown app_sync action: ${String(input.action)}`);
   }
@@ -26297,17 +26709,23 @@ function createFieldworkMcpServer(opts) {
     "field_put_card",
     {
       title: "Put Card",
-      description: "Create or update a card on the Field. Actionable cards authored by an agent enter as Proposals until the human clicks Adopt.",
+      description: "Create or update a card on the Field. OMIT x and y unless exact manual coordinates are required \u2014 prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Fieldwork auto-spaces cards with zero overlap. Actionable cards authored by an agent enter as Proposals until the human clicks Adopt.",
       inputSchema: {
         field: external_exports.string().optional(),
         id: external_exports.string().optional(),
         text: external_exports.string(),
-        x: external_exports.number().optional(),
-        y: external_exports.number().optional(),
+        x: external_exports.number().optional().describe(
+          "Optional X/Y coordinates \u2014 OMIT x and y unless exact manual coordinates are required! Prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Fieldwork auto-spaces cards with zero overlap."
+        ),
+        y: external_exports.number().optional().describe(
+          "Optional X/Y coordinates \u2014 OMIT x and y unless exact manual coordinates are required! Prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Fieldwork auto-spaces cards with zero overlap."
+        ),
         w: external_exports.number().optional(),
         h: external_exports.number().optional(),
         color: external_exports.enum(CARD_COLORS).optional(),
         boxId: external_exports.string().nullable().optional(),
+        nearCardId: external_exports.string().optional().describe("Semantic anchor card ID to place this card next to (used when x/y are omitted)."),
+        placement: external_exports.enum(["right", "below", "left", "above"]).optional().describe("Relative placement direction from nearCardId ('right', 'below', 'left', or 'above')."),
         author: external_exports.string().optional()
       },
       _meta: INLINE_META
@@ -26323,6 +26741,8 @@ function createFieldworkMcpServer(opts) {
         h: args.h,
         color: args.color,
         boxId: args.boxId,
+        nearCardId: args.nearCardId,
+        placement: args.placement,
         author: sanitizeAgentAuthor(args.author, harness)
       });
       touch(fieldName, "field_put_card", "active", card.id);
@@ -26420,7 +26840,7 @@ function createFieldworkMcpServer(opts) {
     "field_batch",
     {
       title: "Batch Update Field",
-      description: "Atomically create/update/delete multiple cards, boxes, and wires with automatic topological layout.",
+      description: "Atomically create/update/delete multiple cards, boxes, and wires with automatic topological layout (autoLayout defaults to true). Even with autoLayout: false, Fieldwork automatically expands Boxes and resolves any card overlaps.",
       inputSchema: {
         field: external_exports.string().optional(),
         cards: external_exports.array(
@@ -26433,6 +26853,8 @@ function createFieldworkMcpServer(opts) {
             h: external_exports.number().optional(),
             color: external_exports.enum(CARD_COLORS).optional(),
             boxId: external_exports.string().nullable().optional(),
+            nearCardId: external_exports.string().optional(),
+            placement: external_exports.enum(["right", "below", "left", "above"]).optional(),
             locked: external_exports.boolean().optional()
           })
         ).optional(),
@@ -26756,6 +27178,35 @@ ${rows.join("\n")}`
     }
   );
   server.registerTool(
+    "field_tidy",
+    {
+      title: "Tidy Field Layout",
+      description: "Organize card and box spacing with zero overlap. 'deoverlap' (default) separates tight or overlapping cards while keeping the current 2D layout; 'relayout' arranges the entire Field into clean left-to-right topological columns and packed Boxes.",
+      inputSchema: {
+        field: external_exports.string().optional(),
+        mode: external_exports.enum(["deoverlap", "relayout"]).optional().describe("'deoverlap' (default) preserves current 2D arrangement while removing overlaps; 'relayout' performs full topological column layout.")
+      },
+      _meta: INLINE_META
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const mode = args.mode === "relayout" ? "relayout" : "deoverlap";
+      const doc = store.tidyField(fieldName, mode);
+      touch(fieldName, `field_tidy:${mode}`);
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(doc);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Tidied \`${fieldName}\` using mode \`${mode}\` (${doc.cards.length} cards, ${doc.boxes.length} boxes spaced with zero overlap).`
+          }
+        ],
+        structuredContent: asRecord(snapshot)
+      };
+    }
+  );
+  server.registerTool(
     "app_sync",
     {
       title: "App Sync",
@@ -26773,7 +27224,9 @@ ${rows.join("\n")}`
           "put_wire",
           "delete_wire",
           "undo",
-          "seed_demo"
+          "seed_demo",
+          "tidy",
+          "report_heights"
         ]),
         field: external_exports.string().optional(),
         card: external_exports.record(external_exports.unknown()).optional(),
@@ -26787,6 +27240,8 @@ ${rows.join("\n")}`
         w: external_exports.number().optional(),
         h: external_exports.number().optional(),
         lineIndex: external_exports.number().optional(),
+        mode: external_exports.enum(["deoverlap", "relayout"]).optional(),
+        heights: external_exports.record(external_exports.number()).optional(),
         payload: external_exports.record(external_exports.unknown()).optional()
       },
       _meta: APP_ONLY_META
@@ -27362,6 +27817,11 @@ Fieldwork turns a plain-text spatial canvas into a live deterministic + agentic 
 | \`/ask <question>\` | \`ask\` | Places a decision card with clickable options for the human |
 | \`\u2234 ...\` | \`result\` | Materialized output card produced by terminal steps |
 
+## Spatial Layout & Zero-Overlap Rule
+
+- **Never guess cramped pixel coordinates**: omit \`x\` and \`y\` when creating cards (use \`boxId\`, \`nearCardId\` + \`placement\` (\`right\` / \`below\` / \`left\` / \`above\`), or \`field_batch\` with \`autoLayout: true\`), and call \`field_tidy\` (\`mode: "deoverlap"\` or \`"relayout"\`) if reorganizing an existing cluttered canvas.
+- Fieldwork automatically expands Boxes and ripples neighbors downward whenever a card grows taller (link unfurl, file attach, \`/data\` table, or \`\u2234 Result\`).
+
 ## Spatial Boxes & Typed Wires
 
 - **Boxes** group cards by geometry (card center inside box). A \`context\` wire from a Box supplies all human/adopted cards inside that Box as **Trusted Context** to an \`/<role>\` card.
@@ -27393,10 +27853,10 @@ Actionable cards (\`/data\`, \`/compute\`, \`?\`, \`/sh\`, \`/<role>\`) and exec
 `;
 var FIELDWORK_AGENTS_MD = `# Fieldwork
 
-Fieldwork is installed as a spatial programming canvas MCP server (\`field_open\`, \`field_read\`, \`field_batch\`, \`field_run\`, \`field_claim_step\`, \`field_complete_step\`, \`field_ask\`, \`field_add_link\`, \`field_attach_file\`, \`field_agents\`).
+Fieldwork is installed as a spatial programming canvas MCP server (\`field_open\`, \`field_read\`, \`field_batch\`, \`field_tidy\`, \`field_run\`, \`field_claim_step\`, \`field_complete_step\`, \`field_ask\`, \`field_add_link\`, \`field_attach_file\`, \`field_agents\`).
 
 - Use Fieldwork when the user wants to map a system, visualize a multi-step workflow, attach media/links to a spatial desk, run deterministic data transforms alongside agent steps, or collaborate across multiple AI harnesses on one shared canvas.
-- Prefer \`field_batch\` with \`autoLayout: true\` when creating multi-card graphs.
+- **Never guess cramped pixel coordinates**: omit \`x\` and \`y\` when creating cards (use \`boxId\`, \`nearCardId\` + \`placement\`, or \`field_batch\` with \`autoLayout: true\`), and call \`field_tidy\` if reorganizing an existing cluttered canvas.
 - Call \`field_claim_step\` before working on a ready \`/<role>\` step when multiple harnesses may be active.
 - Respect the Proposal -> Adopt trust boundary: agent-authored actionable cards wait for human adoption on the canvas before executing.
 `;
