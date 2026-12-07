@@ -108,24 +108,24 @@ function extractAskOptions(card: Card): AskOption[] {
 }
 
 function kindLabel(parsed?: ParsedCard): string {
-  if (!parsed) return "idea";
+  if (!parsed) return "[IDEA]";
   switch (parsed.kind) {
     case "data":
-      return parsed.dataDepth === "shallow" ? "/data (shallow)" : "/data";
+      return parsed.dataDepth === "shallow" ? "[/DATA · SHALLOW]" : "[/DATA]";
     case "compute":
-      return "/compute";
+      return "[/COMPUTE]";
     case "condition":
-      return "? if";
+      return "[? IF]";
     case "shell":
-      return "/sh";
+      return "[/SH]";
     case "agent":
-      return `/${parsed.role || "agent"}`;
+      return `[/${(parsed.role || "agent").toUpperCase()}]`;
     case "ask":
-      return "/ask";
+      return "[/ASK]";
     case "result":
-      return "∴ result";
+      return "[∴ RESULT]";
     default:
-      return "idea";
+      return "[IDEA]";
   }
 }
 
@@ -227,7 +227,8 @@ export function renderPresence(container: HTMLElement, presence: AgentPresence[]
     chip.title = p.currentCardId
       ? `${p.name} (${p.status} on ${p.currentCardId})`
       : `${p.name} (${p.status})`;
-    chip.innerHTML = `<span class="presence-dot" data-color="${escapeHtml(p.color || "sky")}" aria-hidden="true"></span><span>${escapeHtml(p.name || formatHarnessName(p.harness))}${p.status === "working" ? " ⚡" : ""}</span>`;
+    const label = (p.name || formatHarnessName(p.harness)).toUpperCase();
+    chip.innerHTML = `<span class="presence-bracket">[</span><span class="presence-dot" data-color="${escapeHtml(p.color || "sky")}" aria-hidden="true"></span><span>${escapeHtml(label)}${p.status === "working" ? " ⚡" : ""}</span><span class="presence-bracket">]</span>`;
     container.appendChild(chip);
   }
 }
@@ -306,7 +307,7 @@ export function renderWires(
     rect.setAttribute("y", String(-badgeH / 2));
     rect.setAttribute("width", String(badgeW));
     rect.setAttribute("height", String(badgeH));
-    rect.setAttribute("rx", "10.5");
+    rect.setAttribute("rx", "0");
 
     const text = document.createElementNS(ns, "text");
     text.setAttribute("class", "wire-badge-text");
@@ -372,9 +373,9 @@ export function renderBoxes(
 
     el.innerHTML = `
       <div class="box-header" data-box-drag="${escapeHtml(box.id)}">
-        <span class="box-title">${escapeHtml(box.title || "Box")}</span>
+        <span class="box-title"><span class="box-zone-prefix">ZONE //</span> <span class="box-title-serif">${escapeHtml(box.title || "Box")}</span></span>
         <span class="box-meta">
-          <span>${memberCount} card${memberCount === 1 ? "" : "s"}</span>
+          <span>${memberCount} NODE${memberCount === 1 ? "" : "S"}</span>
           <button class="box-delete-btn" type="button" aria-label="Delete box ${escapeHtml(box.title || "Box")}" title="Delete Box" data-box-delete="${escapeHtml(box.id)}">×</button>
         </span>
       </div>
@@ -625,7 +626,7 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
       openBtn.type = "button";
       openBtn.className = "fw-unfurl-open";
       openBtn.setAttribute("aria-label", `Open ${link.title || link.url}`);
-      openBtn.textContent = "↗";
+      openBtn.textContent = "[EXT ↗]";
       openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
       openBtn.addEventListener("click", (e) => {
         e.stopPropagation();
