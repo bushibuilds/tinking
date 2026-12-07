@@ -1716,7 +1716,8 @@ function renderChatCard(
   textarea.rows = 1;
   textarea.disabled = isProposal;
   textarea.setAttribute("aria-label", "Chat message input");
-  textarea.placeholder = `Message ${resolvedHarnessName}… (Enter to send, Shift+Enter for newline)`;
+  textarea.placeholder = `Message ${resolvedHarnessName}… (Enter to send)`;
+  textarea.title = "Enter to send · Shift+Enter for newline";
   textarea.value = state.chatDrafts.get(card.id) || "";
 
   const autoGrow = () => {
