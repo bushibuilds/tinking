@@ -1,0 +1,114 @@
+// The one list of slash commands. Pure TypeScript with no Node imports, so the
+// engine parser and the browser canvas both read it. If a command is not here,
+// it does not exist: an unknown /word is a plain note, never an AI run.
+
+export type CommandKind = "data" | "compute" | "condition" | "ask" | "agent" | "shell" | "chat";
+
+export interface CommandInfo {
+  /** What the person types, without the slash ("?" for the condition shorthand). */
+  name: string;
+  aliases: string[];
+  kind: CommandKind;
+  /** Eight words or fewer: what the card does. Shown in the slash menu. */
+  summary: string;
+  /** One sentence shown in the editor hint line while the command is typed. */
+  hint: string;
+  /** Text placed in the editor when the command is picked from the menu. `|` marks the caret. */
+  skeleton: string;
+  /** Tiny example shown in the slash menu. */
+  example: string;
+  /** True when the card needs something wired into it to do anything. */
+  needsInput?: boolean;
+  /** Shown in the first, short slash menu. The rest appear once the person types a letter. */
+  primary?: boolean;
+}
+
+export const COMMANDS: CommandInfo[] = [
+  { name: "data", aliases: ["records", "types"], kind: "data", primary: true,
+    summary: "Holds a table other cards can use", hint: "Holds a table. Paste rows, or point at a file.",
+    skeleton: "/data\n| item | qty |\n| --- | --- |\n| | |", example: "/data  | item | qty |" },
+  { name: "compute", aliases: [], kind: "compute", primary: true, needsInput: true,
+    summary: "Filters, sorts and adds up a table", hint: "Works on a table. Needs a data card wired in.",
+    skeleton: "/compute |", example: "/compute filter qty > 2 | sum qty" },
+  { name: "?", aliases: ["if"], kind: "condition", primary: true, needsInput: true,
+    summary: "A yes or no that picks a path", hint: "Answers yes or no, then follows the yes or no wire.",
+    skeleton: "? |", example: "? count > 0" },
+  { name: "ask", aliases: [], kind: "ask", primary: true,
+    summary: "Asks you, and waits for the answer", hint: "Stops and asks you. List choices as 1. 2. 3., or leave them out to type an answer.",
+    skeleton: "/ask |", example: "/ask Ship it?  1. Yes  2. No" },
+  { name: "ai", aliases: ["agent"], kind: "agent", primary: true,
+    summary: "Asks an AI; the answer lands here", hint: "Asks your default AI.",
+    skeleton: "/ai |", example: "/ai Summarise this box" },
+  { name: "sh", aliases: ["term"], kind: "shell", primary: true,
+    summary: "Runs a command on your computer", hint: "Runs a shell command on this computer when you press Run.",
+    skeleton: "/sh |", example: "/sh git status" },
+  { name: "chat", aliases: [], kind: "chat",
+    summary: "A back-and-forth with an AI", hint: "A running conversation with an AI.",
+    skeleton: "/chat |", example: "/chat Pricing ideas" },
+  { name: "claude", aliases: ["claude-code"], kind: "agent",
+    summary: "Asks Claude Code", hint: "Asks Claude Code.", skeleton: "/claude |", example: "/claude Review this plan" },
+  { name: "codex", aliases: ["openai-codex"], kind: "agent",
+    summary: "Asks Codex", hint: "Asks Codex.", skeleton: "/codex |", example: "/codex Write the tests" },
+  { name: "agy", aliases: ["antigravity"], kind: "agent",
+    summary: "Asks Antigravity", hint: "Asks Antigravity.", skeleton: "/agy |", example: "/agy Draft the page" },
+];
+
+const BY_WORD = new Map<string, CommandInfo>();
+for (const c of COMMANDS) { BY_WORD.set(c.name, c); for (const a of c.aliases) BY_WORD.set(a, c); }
+
+/** The harness a command word names, or null for /ai (use the default). */
+export function harnessForWord(word: string): "claude" | "codex" | "agy" | null {
+  const c = BY_WORD.get(word.toLowerCase());
+  if (!c || c.kind !== "agent") return null;
+  return c.name === "claude" || c.name === "codex" || c.name === "agy" ? c.name : null;
+}
+
+export interface CommandMatch {
+  /** The slash word as typed, lower-cased, without the slash. Empty when the line has none. */
+  word: string;
+  command: CommandInfo | null;
+  /** Set when the word is not a command: the closest real one, if any is close. */
+  suggestion: string | null;
+}
+
+/** Reads the first line of a card. Returns null when it does not start with a slash word or "?". */
+export function matchCommand(firstLine: string): CommandMatch | null {
+  const line = firstLine.trimStart();
+  if (/^\?(\s|$)/.test(line)) return { word: "?", command: BY_WORD.get("?")!, suggestion: null };
+  const m = line.match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)/);
+  if (!m) return null;
+  const word = m[1].toLowerCase();
+  const command = BY_WORD.get(word) ?? null;
+  return { word, command, suggestion: command ? null : closestCommand(word) };
+}
+
+/** Commands whose name or alias starts with what has been typed after the slash. */
+export function filterCommands(typed: string): CommandInfo[] {
+  const t = typed.toLowerCase();
+  if (!t) return COMMANDS.filter((c) => c.primary);
+  return COMMANDS.filter((c) => c.name !== "?" && (c.name.startsWith(t) || c.aliases.some((a) => a.startsWith(t))));
+}
+
+export function closestCommand(word: string): string | null {
+  let best: string | null = null;
+  let bestD = 3; // only suggest within two edits
+  for (const key of BY_WORD.keys()) {
+    if (key === "?") continue;
+    const d = editDistance(word, key);
+    if (d < bestD) { bestD = d; best = key; }
+  }
+  return best;
+}
+
+function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
