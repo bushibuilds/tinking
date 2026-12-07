@@ -1,5 +1,15 @@
-export { loadDataCard, parseStructuredText, runComputePipeline } from "./compute.js";
-export { evaluateExpr, evaluatePredicate } from "./expr.js";
+export {
+  loadDataCard,
+  parseStructuredText,
+  runComputePipeline,
+  runComputePipelineChecked,
+} from "./compute.js";
+export {
+  evaluateExpr,
+  evaluateExprChecked,
+  evaluatePredicate,
+  newExprDiagnostics,
+} from "./expr.js";
 export {
   getHarnessAdapter,
   getHarnessCatalog,
@@ -35,11 +45,30 @@ export {
 } from "./parser.js";
 export { listActivePresence, touchPresence } from "./presence.js";
 export {
+  annotateCards,
+  assertFieldId,
   compileSubgraph,
+  fieldCostUsd,
   FieldStore,
+  LIVE_JOBS,
+  NO_INPUT_NOTICE,
+  orientationParagraph,
+  resolveScopeMode,
+  ScopeIndex,
+  slugifyFieldName,
   withFieldLock,
   withFieldLockAsync,
+  type FieldSearchResult,
 } from "./runtime.js";
+export {
+  COMMANDS,
+  closestCommand,
+  filterCommands,
+  harnessForWord,
+  matchCommand,
+  type CommandInfo,
+  type CommandMatch,
+} from "./commands.js";
 export {
   autoLayoutField,
   estimateCardHeight,

@@ -82,9 +82,15 @@ tinking install all
 | `? <expr>` or `/if <expr>` | `condition` | Evaluates predicate; routes upstream value to `yes` or `no` wires and skips the other branch |
 | `/sh <cmd>` or `/term <cmd>` | `shell` | Runs a shell command with upstream output on `stdin` and `FIELD_INPUT`; supports zoom-out LOD & Focus Mode |
 | `/chat [harness=claude model=sonnet effort=medium] Optional Title` | `chat` | Live editorial AI chat window on the canvas: fresh session on drop (`$0` spend), full safe Markdown, `Copy` & `Drop as Card ↗`, bidirectional wiring IN & OUT |
-| `/<role> [model=... effort=...] <instruction>` | `agent` | Self-running reactive card (`/claude`, `/agy`, `/codex`, `/reviewer`, etc.) with per-harness model/effort validation, multi-turn `---` / `> follow-up` session resume, and live receipt bar |
+| `/ai [model=... effort=... role=... sees=...] <instruction>` (or `/agent`, `/claude`, `/codex`, `/agy`) | `agent` | Self-running reactive card with per-harness model/effort validation, multi-turn `---` / `> follow-up` session resume, and live receipt bar. A role is an option: `/ai [role=reviewer] Triage these` |
 | `/ask <question>` | `ask` | Structured decision card with clickable options on the canvas |
 | `∴ ...` | `result` | Materialized output card produced by terminal workflow steps |
+
+`src/engine/commands.ts` is the one list of slash commands. Any other `/word` (a typo like `/comput`, or `/reviewer`) is a plain note that never runs; the card shows the closest real command.
+
+**What an AI card sees.** First match wins: `[sees=none|wired|box|field]`; an incoming `context` wire (only what is wired); the box the card sits in; otherwise the whole Field. Box and Field cards go in nearest first, owner cards as trusted context and unadopted agent cards as untrusted data, within the 800 / 32,000 character limits ("N more cards not shown" when cut). Flow input is always included. Reading the box or Field never marks the card stale and never starts a run.
+
+**Compute and conditions** with nothing wired in show "No input. Wire a data card into this one." and stay idle (a `/compute calc ...` needs no input). Unknown steps, unknown columns, bad expressions and division by zero show as plain sentences on the card with status error.
 
 ### Copy-Paste Card Examples
 
@@ -195,7 +201,8 @@ tinking run [--field main] [--data-dir ~/.tinking] [--adopt-all]
 
 ## MCP Tool Surface
 
-- **Model tools (15):** `field_open`, `field_read`, `field_put_card`, `field_put_box`, `field_wire`, `field_batch`, `field_tidy`, `field_run`, `field_claim_step`, `field_complete_step`, `field_ask`, `field_undo`, `field_add_link`, `field_attach_file`, `field_agents`.
+- **Model tools (21):** `field_open`, `field_read`, `field_put_card`, `field_put_box`, `field_wire`, `field_batch`, `field_tidy`, `field_run`, `field_claim_step`, `field_complete_step`, `field_ask`, `field_undo`, `field_redo`, `field_list`, `field_rename`, `field_duplicate`, `field_delete` (moves the file to `<data-dir>/trash/`), `field_search`, `field_add_link`, `field_attach_file`, `field_agents`.
+- **`app_sync` actions** include `redo`, `rename_field`, `duplicate_field`, `delete_field`, `search`, `answer_ask` (with `answer`, or `text` for an `/ask` with no options), `load_demo` (`asNewField: true` creates `demo`, `demo-2`, ...) and `set_box`. Snapshots carry `canRedo`, `fieldTitles` and `costUsd`.
 - **App-only UI tools (`visibility: ["app"]`, 6):** `app_sync`, `app_adopt_and_arm`, `app_run_ui`, `app_upload_asset`, `app_get_asset`, `app_unfurl`.
 - **MCP App resource:** `ui://tinking/canvas.html` (`text/html;profile=mcp-app`, single self-contained HTML bundle).
 

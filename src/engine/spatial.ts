@@ -344,6 +344,88 @@ function rectsViolateClearance(
   );
 }
 
+function isPinned(card: Card | undefined): boolean {
+  return Boolean(card?.meta?.pinned);
+}
+
+/**
+ * Moves `mover` the minimum distance (right or down) so it clears `other` by gapX/gapY.
+ */
+function nudgeClear(
+  mover: { x: number; y: number },
+  msz: { w: number; h: number },
+  other: { x: number; y: number },
+  osz: { w: number; h: number },
+  gapX: number,
+  gapY: number,
+): void {
+  const dxRight = Math.ceil(other.x + osz.w + gapX - mover.x);
+  const dyDown = Math.ceil(other.y + osz.h + gapY - mover.y);
+  if (dxRight > 0 && (dyDown <= 0 || dxRight <= dyDown)) mover.x += dxRight;
+  else mover.y += Math.max(0, dyDown);
+}
+
+/**
+ * A box whose members include author-placed (pinned) cards keeps their positions.
+ * Only true overlaps move a card, and then the later card moves the minimum distance.
+ * Unpinned members still keep the usual clearance. The box grows to fit.
+ */
+function settleBoxRespectingPins(
+  box: Box,
+  members: Card[],
+  sizes: Map<string, { w: number; h: number }>,
+  cardOrder: Map<string, number>,
+  padX: number,
+  padTop: number,
+  minGapX: number,
+  minGapY: number,
+): void {
+  const ordered = [...members].sort(
+    (a, b) => (cardOrder.get(a.id) ?? 0) - (cardOrder.get(b.id) ?? 0),
+  );
+  const moved = new Set<string>();
+  const strict = (c: Card) => isPinned(c) && !moved.has(c.id);
+  for (let pass = 0; pass < 12; pass++) {
+    let any = false;
+    for (let i = 0; i < ordered.length; i++) {
+      for (let j = i + 1; j < ordered.length; j++) {
+        const a = ordered[i]!;
+        const b = ordered[j]!;
+        const sa = sizes.get(a.id)!;
+        const sb = sizes.get(b.id)!;
+        const bothStrict = strict(a) && strict(b);
+        const gx = bothStrict ? 0 : minGapX;
+        const gy = bothStrict ? 0 : minGapY;
+        if (!rectsViolateClearance(a.x, a.y, sa.w, sa.h, b.x, b.y, sb.w, sb.h, gx, gy)) continue;
+        // Move the unpinned one if exactly one is pinned; otherwise the later card.
+        const mover = strict(b) && !strict(a) ? a : b;
+        const other = mover === a ? b : a;
+        nudgeClear(mover, sizes.get(mover.id)!, other, sizes.get(other.id)!, minGapX, minGapY);
+        moved.add(mover.id);
+        any = true;
+      }
+    }
+    if (!any) break;
+  }
+  // Grow the box left/up when a member sits outside its top-left corner.
+  let minX = Infinity;
+  let minY = Infinity;
+  for (const m of members) {
+    if (m.x < minX) minX = m.x;
+    if (m.y < minY) minY = m.y;
+  }
+  if (minX < box.x + padX) {
+    const nx = Math.floor(minX - padX);
+    box.w += box.x - nx;
+    box.x = nx;
+  }
+  if (minY < box.y + padTop) {
+    const ny = Math.floor(minY - padTop);
+    box.h += box.y - ny;
+    box.y = ny;
+  }
+}
+
 export function packAndFitBoxes(
   doc: FieldDocument,
   tightFit = false,
@@ -387,6 +469,20 @@ export function packAndFitBoxes(
         memberIds.has(w.toId),
     );
     const effPadTop = hasInternalLoop ? 106 : padTop;
+
+    if (!tightFit && members.some(isPinned)) {
+      settleBoxRespectingPins(box, members, sizes, cardOrder, padX, padTop, minGapX, minGapY);
+      let maxR = box.x;
+      let maxB = box.y + padTop;
+      for (const m of members) {
+        const sz = sizes.get(m.id)!;
+        if (m.x + sz.w > maxR) maxR = m.x + sz.w;
+        if (m.y + sz.h > maxB) maxB = m.y + sz.h;
+      }
+      box.w = Math.max(box.w, Math.ceil(maxR - box.x + padX));
+      box.h = Math.max(box.h, Math.ceil(maxB - box.y + padBottom));
+      continue;
+    }
 
     // Check if any pair overlaps/violates clearance, overflows box, or has a backwards internal wire
     let needsPack = tightFit;
@@ -767,6 +863,15 @@ export function resolveSingleCardOverlap(
     return null;
   };
 
+  if (isPinned(target)) {
+    // Author-placed: keep it unless it truly overlaps something.
+    const nearby = grid.queryRect(target.x, target.y, target.x + tsz.w, target.y + tsz.h);
+    const trulyOverlaps = nearby.some((o) =>
+      rectsViolateClearance(o.x, o.y, o.w, o.h, target.x, target.y, tsz.w, tsz.h, 0, 0),
+    );
+    if (!trulyOverlaps) return doc;
+  }
+
   let hit: SpatialRectItem | null = null;
   for (let iter = 0; iter < 16; iter++) {
     hit = collidesAt(target.x, target.y);
@@ -854,6 +959,13 @@ export function resolveFieldOverlaps(
 
   if (obstacles.length <= 1) return doc;
 
+  const cardOrder = new Map<string, number>();
+  for (let i = 0; i < doc.cards.length; i++) cardOrder.set(doc.cards[i]!.id, i);
+  // Author-placed cards hold still unless they truly overlap; once moved, normal clearance applies.
+  const movedPinned = new Set<string>();
+  const strictPinned = (o: LayoutObstacle): boolean =>
+    o.kind === "card" && isPinned(o.card) && !movedPinned.has(o.id);
+
   const useGrid = obstacles.length > 48;
   const grid = useGrid ? new SpatialHashGrid<LayoutObstacle>(512) : null;
   if (grid) {
@@ -902,6 +1014,31 @@ export function resolveFieldOverlaps(
             : A.kind === "box" || B.kind === "box"
               ? Math.max(padY, 44)
               : padY;
+
+        const pinA = strictPinned(A);
+        const pinB = strictPinned(B);
+        if (pinA || pinB) {
+          // Who would move: the unpinned one; if both are pinned, the later card.
+          let mover: LayoutObstacle = B;
+          if (pinB && !pinA) mover = A.kind === "card" ? A : B;
+          else if (pinA && pinB) {
+            mover = (cardOrder.get(A.id) ?? 0) > (cardOrder.get(B.id) ?? 0) ? A : B;
+          }
+          const moverPinned = strictPinned(mover);
+          const gx = moverPinned ? 0 : reqX;
+          const gy = moverPinned ? 0 : reqY;
+          if (!rectsViolateClearance(A.x, A.y, A.w, A.h, B.x, B.y, B.w, B.h, gx, gy)) {
+            continue;
+          }
+          const other = mover === A ? B : A;
+          const pos = { x: mover.x, y: mover.y };
+          nudgeClear(pos, mover, other, other, reqX, reqY);
+          moveObstacle(mover, pos.x, pos.y);
+          grid?.update(mover);
+          if (mover.kind === "card") movedPinned.add(mover.id);
+          movedAny = true;
+          continue;
+        }
 
         if (!rectsViolateClearance(A.x, A.y, A.w, A.h, B.x, B.y, B.w, B.h, reqX, reqY)) {
           continue;
@@ -1032,6 +1169,13 @@ export function findOpenSpot(
 }
 
 export function autoLayoutField(doc: FieldDocument): FieldDocument {
+  // An explicit relayout replaces author placement.
+  for (const c of doc.cards) {
+    if (c.meta?.pinned) {
+      const { pinned: _p, ...rest } = c.meta;
+      c.meta = rest;
+    }
+  }
   // 1. Pack every box internally with tight topological fit so box dimensions are exact
   packAndFitBoxes(doc, true);
 

@@ -50,6 +50,12 @@ describe("MCP E2E — bundled bin/tinking.mjs stdio server", () => {
         "field_complete_step",
         "field_ask",
         "field_undo",
+        "field_redo",
+        "field_list",
+        "field_rename",
+        "field_duplicate",
+        "field_delete",
+        "field_search",
         "app_sync",
         "app_adopt_and_arm",
         "app_run_ui",
@@ -94,7 +100,7 @@ describe("MCP E2E — bundled bin/tinking.mjs stdio server", () => {
           cards: [
             { id: "d1", text: "/data\nitem,cost\na,10\nb,25" },
             { id: "c1", text: "/compute sum cost" },
-            { id: "r1", text: "/reviewer Confirm total cost" },
+            { id: "r1", text: "/ai [role=reviewer] Confirm total cost" },
           ],
           wires: [
             { id: "w1", fromId: "d1", toId: "c1", kind: "flow" },

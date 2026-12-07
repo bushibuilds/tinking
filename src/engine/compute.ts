@@ -1,7 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { AttachmentItem, ParsedCard } from "../types.js";
-import { evaluateExpr, evaluatePredicate } from "./expr.js";
+import {
+  closestWord,
+  evaluateExpr,
+  evaluateExprChecked,
+  evaluatePredicate,
+  newExprDiagnostics,
+  type ExprDiagnostics,
+} from "./expr.js";
 import { readAssetBuffer } from "./media.js";
 
 const FORBIDDEN_PROPS = new Set(["__proto__", "constructor", "prototype"]);
@@ -424,13 +431,108 @@ function extractNumbers(arr: unknown[], field?: string): number[] {
   return nums;
 }
 
+export const COMPUTE_STEPS = [
+  "filter",
+  "sort",
+  "pick",
+  "map",
+  "dedupe",
+  "group",
+  "sum",
+  "avg",
+  "min",
+  "max",
+  "count",
+  "limit",
+  "take",
+  "template",
+  "calc",
+] as const;
+
+const ROW_CTX_NAMES = ["row", "value", "index"];
+
+/** Union of keys over the first rows of a table, or null when the value is not a table. */
+function columnsOf(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const cols = new Set<string>();
+  let seenObj = false;
+  const n = Math.min(value.length, 50);
+  for (let i = 0; i < n; i++) {
+    const r = value[i];
+    if (isPlainObject(r)) {
+      seenObj = true;
+      for (const k of Object.keys(r)) cols.add(k);
+    }
+  }
+  return seenObj ? [...cols] : null;
+}
+
+class StageChecker {
+  readonly messages: string[] = [];
+  push(msg: string): void {
+    if (!this.messages.includes(msg)) this.messages.push(msg);
+  }
+  /** Reports a field name that is not a column of the current table. */
+  column(field: string | undefined, current: unknown): void {
+    if (!field) return;
+    const cols = columnsOf(current);
+    if (!cols) return;
+    const head = field.split(".")[0]!;
+    if (!cols.includes(head)) {
+      this.push(`No column "${head}". Columns are: ${cols.join(", ")}.`);
+    }
+  }
+  /** Reports names an expression could not resolve against a table row or a context. */
+  names(diag: ExprDiagnostics, current: unknown, extra: string[]): void {
+    for (const m of diag.messages) this.push(m);
+    if (diag.unresolved.size === 0) return;
+    const cols = columnsOf(current);
+    for (const name of diag.unresolved) {
+      if (extra.includes(name)) continue;
+      if (cols) {
+        if (!cols.includes(name)) {
+          this.push(`No column "${name}". Columns are: ${cols.join(", ")}.`);
+        }
+      } else {
+        this.push(`Unknown name "${name}". Names you can use: ${extra.join(", ")}.`);
+      }
+    }
+  }
+}
+
+export interface ComputeResult {
+  output: unknown;
+  diagnostics: string[];
+}
+
+/** Runs a pipeline and reports, in plain sentences, every step or name it did not understand. */
+export function runComputePipelineChecked(pipeline: string, input: unknown): ComputeResult {
+  const checker = new StageChecker();
+  let output: unknown;
+  try {
+    output = runPipeline(pipeline, input, checker);
+  } catch (err) {
+    checker.push(err instanceof Error ? err.message : String(err));
+    output = null;
+  }
+  if (!pipeline.trim()) checker.push("No steps. Try: filter qty > 2 | sum qty");
+  return { output, diagnostics: checker.messages };
+}
+
 export function runComputePipeline(pipeline: string, input: unknown): unknown {
+  return runPipeline(pipeline, input, null);
+}
+
+function runPipeline(pipeline: string, input: unknown, check: StageChecker | null): unknown {
   const stages = splitPipelineStages(pipeline);
   let current: unknown = input;
 
   for (const stage of stages) {
     const match = stage.match(/^([a-zA-Z_][a-zA-Z0-9_-]*)(?:\s+([\s\S]*))?$/);
-    if (!match) continue;
+    if (!match) {
+      check?.push(`Could not read step "${stage}".`);
+      continue;
+    }
 
     const op = match[1]!.toLowerCase();
     const arg = (match[2] ?? "").trim();
@@ -438,6 +540,9 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
     switch (op) {
       case "filter": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
+        if (check && !arg) check.push("filter needs a condition, like: filter qty > 2");
+        const diag = check ? newExprDiagnostics() : null;
+        const before = current;
         current = arr.filter((item, index) => {
           const ctx: Record<string, unknown> = {
             row: item,
@@ -445,8 +550,9 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
             index,
             ...(isPlainObject(item) ? item : {}),
           };
-          return evaluatePredicate(arg, ctx);
+          return diag ? Boolean(evaluateExprChecked(arg, ctx, diag)) : evaluatePredicate(arg, ctx);
         });
+        if (check && diag) check.names(diag, before, ROW_CTX_NAMES);
         break;
       }
 
@@ -463,6 +569,7 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
         } else if (/\s+asc$/i.test(field)) {
           field = field.replace(/\s+asc$/i, "").trim();
         }
+        check?.column(field || undefined, current);
         arr.sort((a, b) => {
           const va = getField(a, field || undefined);
           const vb = getField(b, field || undefined);
@@ -489,6 +596,7 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
           .map((f) => f.trim())
           .filter(Boolean);
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
+        for (const f of fields) check?.column(f, current);
         current = arr.map((item) => {
           if (!isPlainObject(item)) return item;
           const out: Record<string, unknown> = {};
@@ -504,6 +612,10 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
       case "map": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
         const assignMatch = arg.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\s*=(?!=)\s*([\s\S]+)$/);
+        const diag = check ? newExprDiagnostics() : null;
+        const before = current;
+        const ev = (e: string, ctx: Record<string, unknown>): unknown =>
+          diag ? evaluateExprChecked(e, ctx, diag) : evaluateExpr(e, ctx);
         if (assignMatch && !FORBIDDEN_PROPS.has(assignMatch[1]!)) {
           const fieldName = assignMatch[1]!;
           const expr = assignMatch[2]!.trim();
@@ -514,7 +626,7 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
               index,
               ...(isPlainObject(item) ? item : {}),
             };
-            const val = evaluateExpr(expr, ctx);
+            const val = ev(expr, ctx);
             if (isPlainObject(item)) {
               return { ...item, [fieldName]: val };
             }
@@ -528,14 +640,16 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
               index,
               ...(isPlainObject(item) ? item : {}),
             };
-            return evaluateExpr(arg, ctx);
+            return ev(arg, ctx);
           });
         }
+        if (check && diag) check.names(diag, before, ROW_CTX_NAMES);
         break;
       }
 
       case "dedupe": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
+        check?.column(arg || undefined, current);
         const seen = new Set<string>();
         const out: unknown[] = [];
         for (const item of arr) {
@@ -557,6 +671,11 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
         if (!groupField) break;
         const agg = parts[1]?.toLowerCase();
         const valField = parts[2];
+        check?.column(groupField, current);
+        check?.column(valField, current);
+        if (check && agg && !["count", "sum", "avg", "min", "max"].includes(agg)) {
+          check.push(`Unknown grouping "${agg}". Use count, sum, avg, min or max.`);
+        }
 
         const buckets = new Map<string, { key: unknown; items: unknown[] }>();
         for (const item of arr) {
@@ -597,6 +716,7 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
 
       case "sum": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
+        check?.column(arg || undefined, current);
         const nums = extractNumbers(arr, arg || undefined);
         current = nums.reduce((a, b) => a + b, 0);
         break;
@@ -604,6 +724,7 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
 
       case "avg": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
+        check?.column(arg || undefined, current);
         const nums = extractNumbers(arr, arg || undefined);
         current = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
         break;
@@ -611,6 +732,7 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
 
       case "min": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
+        check?.column(arg || undefined, current);
         const nums = extractNumbers(arr, arg || undefined);
         current = nums.length ? Math.min(...nums) : null;
         break;
@@ -618,6 +740,7 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
 
       case "max": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
+        check?.column(arg || undefined, current);
         const nums = extractNumbers(arr, arg || undefined);
         current = nums.length ? Math.max(...nums) : null;
         break;
@@ -632,6 +755,7 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
 
       case "limit":
       case "take": {
+        if (check && !/^\d+$/.test(arg)) check.push(`${op} needs a whole number, like: ${op} 5`);
         const n = Math.max(0, parseInt(arg, 10) || 0);
         if (Array.isArray(current)) {
           current = current.slice(0, n);
@@ -647,6 +771,17 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
         ) {
           tpl = tpl.slice(1, -1);
         }
+        if (check) {
+          const cols = columnsOf(current) ?? (isPlainObject(current) ? Object.keys(current) : null);
+          if (cols) {
+            for (const m of tpl.matchAll(/\{\{\s*([^}]+?)\s*\}\}/g)) {
+              const key = m[1]!;
+              if (key === "value" || key === ".") continue;
+              const head = key.split(".")[0]!;
+              if (!cols.includes(head)) check.push(`No column "${head}". Columns are: ${cols.join(", ")}.`);
+            }
+          }
+        }
         if (Array.isArray(current)) {
           current = current.map((item) => renderTemplate(tpl, item));
         } else {
@@ -661,12 +796,32 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
           count: Array.isArray(current) ? current.length : current == null ? 0 : 1,
           ...(isPlainObject(current) ? current : {}),
         };
-        current = evaluateExpr(arg, ctx);
+        if (check) {
+          const diag = newExprDiagnostics();
+          const before = current;
+          current = evaluateExprChecked(arg, ctx, diag);
+          for (const m of diag.messages) check.push(m);
+          for (const name of diag.unresolved) {
+            check.push(`Unknown name "${name}". Names you can use: ${Object.keys(ctx).join(", ")}.`);
+          }
+          void before;
+        } else {
+          current = evaluateExpr(arg, ctx);
+        }
         break;
       }
 
-      default:
+      default: {
+        if (check) {
+          const s = closestWord(op, COMPUTE_STEPS);
+          check.push(
+            s
+              ? `Unknown step "${op}". Did you mean "${s}"?`
+              : `Unknown step "${op}". Steps are: ${COMPUTE_STEPS.join(", ")}.`,
+          );
+        }
         break;
+      }
     }
   }
 

@@ -131,6 +131,16 @@ export interface ParsedCard {
   urls: string[];
   foldedNotes: Array<{ label: string; body: string }>;
   isActionable: boolean;
+  /** Set when the first line is `/word` and `word` is not a command (see commands.ts). */
+  unknownCommand?: { word: string; suggestion: string | null };
+}
+
+export type ScopeMode = "none" | "wired" | "box" | "field";
+
+export interface CardScope {
+  mode: ScopeMode;
+  boxId?: string;
+  count: number;
 }
 
 export interface AskOption {
@@ -162,6 +172,10 @@ export interface CardReceipt {
   durationMs: number;
   loopIteration?: number;
   finishedAt?: string;
+  /** How many other cards the prompt included. */
+  sawCount?: number;
+  /** True when the character limit cut cards out of the prompt. */
+  sawTruncated?: boolean;
 }
 
 export interface ChatMessage {
@@ -195,6 +209,18 @@ export interface CardMeta {
   chatMessages?: ChatMessage[];
   receipt?: CardReceipt;
   shell?: ShellMeta;
+  /** Mirror of ParsedCard.unknownCommand, set by the engine. */
+  unknownCommand?: { word: string; suggestion: string | null };
+  /** What an agent or chat card sees (set during enrich). */
+  scope?: CardScope;
+  /** One plain sentence when the card cannot do its job yet. */
+  notice?: string;
+  /** Plain sentences for things the card did not understand. */
+  diagnostics?: string[];
+  /** Process that queued or is running this card (for orphan reconciliation). */
+  runPid?: number | null;
+  /** The author placed this card at an explicit x,y; layout keeps it unless it truly overlaps. */
+  pinned?: boolean;
 }
 
 export interface Card {
@@ -257,6 +283,8 @@ export interface FieldDocument {
   version: 1;
   revision?: number;
   name: string;
+  /** The Field name as the person typed it; `name` is the file-safe id. */
+  title?: string;
   updatedAt: string;
   autoDispatchPaused?: boolean;
   defaults?: Record<string, FieldHarnessDefault>;
@@ -274,6 +302,11 @@ export interface CompiledContextEntry {
   viaBox?: string;
   text: string;
   truncatedChars: number;
+  /** Card kind, for cards included by scope. */
+  kind?: CardKind;
+  /** True when the entry came from implicit scope (box or field), not a context wire. */
+  fromScope?: boolean;
+  outputPreview?: string;
 }
 
 export interface AgentDispatchStep {
@@ -289,6 +322,9 @@ export interface AgentDispatchStep {
   unfurls: UnfurledLink[];
   loopIteration: number;
   promptEnvelope: string;
+  scope?: CardScope;
+  sawCount?: number;
+  sawTruncated?: boolean;
 }
 
 export interface WaveEvent {
@@ -380,6 +416,11 @@ export interface EnrichedFieldSnapshot {
   presence: AgentPresence[];
   harnesses?: HarnessCatalogEntry[];
   activeDispatches?: string[];
+  canRedo?: boolean;
+  /** Field id -> the name as the person typed it. */
+  fieldTitles?: Record<string, string>;
+  /** Sum of receipt costs on this Field. */
+  costUsd?: number;
 }
 
 export interface FieldSyncDelta {
@@ -401,4 +442,5 @@ export interface FieldSyncDelta {
   activeDispatches?: string[];
   presence?: AgentPresence[];
   fields?: string[];
+  costUsd?: number;
 }

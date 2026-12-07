@@ -15,6 +15,9 @@ import {
 import {
   DispatchSupervisor,
   FieldStore,
+  annotateCards,
+  assertFieldId,
+  fieldCostUsd,
   buildDocLookupIndex,
   computeCardTrust,
   computeWireTrust,
@@ -253,8 +256,28 @@ export interface AppSyncRequest {
     | "set_field_defaults"
     | "chat_send"
     | "chat_drop_card"
-    | "chat_clear";
+    | "chat_clear"
+    | "redo"
+    | "rename_field"
+    | "duplicate_field"
+    | "delete_field"
+    | "search"
+    | "answer_ask"
+    | "load_demo"
+    | "set_box";
   field?: string;
+  /** rename_field / duplicate_field: the new name as typed. */
+  to?: string;
+  /** search */
+  query?: string;
+  limit?: number;
+  /** load_demo / seed_demo */
+  asNewField?: boolean;
+  /** set_box */
+  title?: string;
+  color?: string;
+  /** answer_ask: a chosen option (`answer`) or a typed answer (`text`). */
+  answer?: string;
   card?: PutCardInput;
   cardId?: string;
   box?: PutBoxInput;
@@ -511,6 +534,13 @@ function buildFieldSyncDelta(
   if (supervisor) {
     delta.activeDispatches = supervisor.listActive(afterDoc.name);
   }
+  if (updatedCards.length > 0) {
+    // meta.unknownCommand / meta.scope for the changed cards only (one lazy index).
+    annotateCards(afterDoc, updatedCards, (c) => parsedDelta[c.id]!);
+    if (updatedCards.some((c) => c.meta?.receipt?.costUsd != null)) {
+      delta.costUsd = fieldCostUsd(afterDoc);
+    }
+  }
   return delta;
 }
 
@@ -538,7 +568,7 @@ export async function handleAppSync(
   store: FieldStore,
   raw: AppSyncRequest,
   ctx?: ReactiveContext | ((fieldName: string) => void),
-): Promise<EnrichedFieldSnapshot | FieldSyncDelta> {
+): Promise<(EnrichedFieldSnapshot & { field?: string }) | FieldSyncDelta> {
   const reactive: ReactiveContext =
     typeof ctx === "function" ? { onFieldChanged: ctx } : (ctx ?? {});
   const { cwd, supervisor, onFieldChanged } = reactive;
@@ -546,6 +576,16 @@ export async function handleAppSync(
     ? { ...raw, ...(raw.payload as Partial<AppSyncRequest>) }
     : raw;
   const fieldName = input.field || "main";
+
+  // Honest running state: a card left running/queued with no live job (server restart,
+  // crashed process) is shown as stale or ready. Cheap scan; never dispatches.
+  if (input.action === "get") {
+    try {
+      store.reconcileOrphanRuns(fieldName);
+    } catch {
+      // best effort
+    }
+  }
 
   const wantDelta =
     typeof input.clientRevision === "number" &&
@@ -583,13 +623,20 @@ export async function handleAppSync(
     }
     case "put_card": {
       if (!input.card) throw new Error("put_card requires `card` payload");
+      const prevText = input.card.id
+        ? loadDocFast(store, fieldName).cards.find((c) => c.id === input.card!.id)?.text
+        : undefined;
       const card = store.putCard(fieldName, { ...input.card, author: "user" });
-      await store.reactToChange(fieldName, {
-        changedCardIds: [card.id],
-        origin: "commit",
-        cwd,
-        supervisor,
-      });
+      // Only a new card or a change to the text is a commit. A colour, size or position
+      // change on an AI card must never start a run.
+      if (prevText === undefined || prevText !== card.text) {
+        await store.reactToChange(fieldName, {
+          changedCardIds: [card.id],
+          origin: "commit",
+          cwd,
+          supervisor,
+        });
+      }
       onFieldChanged?.(fieldName);
       return finishSync();
     }
@@ -691,8 +738,72 @@ export async function handleAppSync(
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }
-    case "seed_demo": {
+    case "seed_demo":
+    case "load_demo": {
+      if (input.asNewField) {
+        // Never overwrites the current Field: the demo opens as `demo`, `demo-2`, ...
+        const doc = store.loadDemoAsNewField();
+        onFieldChanged?.(doc.name);
+        return { ...enrichWithRuntime(store, doc.name, supervisor, doc), field: doc.name };
+      }
       store.seedDemo(fieldName);
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "redo": {
+      store.redo(fieldName);
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "rename_field": {
+      if (typeof input.to !== "string" || !input.to.trim()) {
+        throw new Error("rename_field requires `to`");
+      }
+      assertFieldId(fieldName);
+      const res = store.renameField(fieldName, input.to);
+      onFieldChanged?.(res.id);
+      return { ...enrichWithRuntime(store, res.id, supervisor, res.doc), field: res.id };
+    }
+    case "duplicate_field": {
+      assertFieldId(fieldName);
+      const res = store.duplicateField(fieldName, input.to);
+      onFieldChanged?.(res.id);
+      return { ...enrichWithRuntime(store, res.id, supervisor, res.doc), field: res.id };
+    }
+    case "delete_field": {
+      assertFieldId(fieldName);
+      if (supervisor) {
+        for (const id of supervisor.listActive(fieldName)) supervisor.cancelCard(fieldName, id);
+      }
+      const res = store.deleteField(fieldName);
+      onFieldChanged?.(res.next);
+      return { ...enrichWithRuntime(store, res.next, supervisor), field: res.next };
+    }
+    case "search": {
+      const results = store.searchFields(
+        typeof input.query === "string" ? input.query : "",
+        typeof input.limit === "number" ? input.limit : 50,
+      );
+      return { results } as unknown as EnrichedFieldSnapshot;
+    }
+    case "answer_ask": {
+      const answer = input.answer ?? input.text;
+      if (!input.cardId || typeof answer !== "string") {
+        throw new Error("answer_ask requires cardId and answer (or text)");
+      }
+      const report = await store.answerAsk(fieldName, input.cardId, answer, cwd);
+      await store.reactToChange(fieldName, {
+        changedCardIds: [input.cardId],
+        origin: "adopt",
+        cwd,
+        supervisor,
+      });
+      onFieldChanged?.(fieldName);
+      return { ...enrichWithRuntime(store, fieldName, supervisor), report } as EnrichedFieldSnapshot;
+    }
+    case "set_box": {
+      if (!input.boxId) throw new Error("set_box requires boxId");
+      store.setBox(fieldName, { boxId: input.boxId, title: input.title, color: input.color });
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }
@@ -804,6 +915,8 @@ export interface AppAdoptRequest {
   expectedText?: string;
   wireId?: string;
   answer?: string;
+  /** A typed answer for an /ask card that lists no options. */
+  text?: string;
 }
 
 export async function handleAppAdopt(
@@ -841,10 +954,11 @@ export async function handleAppAdopt(
       return { snapshot: enrichWithRuntime(store, fieldName, supervisor) };
     }
     case "answer_ask": {
-      if (!input.cardId || input.answer === undefined) {
-        throw new Error("answer_ask requires cardId and answer");
+      const answer = input.answer ?? input.text;
+      if (!input.cardId || answer === undefined) {
+        throw new Error("answer_ask requires cardId and answer (or text)");
       }
-      const report = await store.answerAsk(fieldName, input.cardId, input.answer, cwd);
+      const report = await store.answerAsk(fieldName, input.cardId, answer, cwd);
       await store.reactToChange(fieldName, {
         changedCardIds: [input.cardId],
         origin: "adopt",
@@ -988,6 +1102,11 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     async (args) => {
       const fieldName = args.field || "main";
       touch(fieldName, "field_open");
+      try {
+        store.reconcileOrphanRuns(fieldName);
+      } catch {
+        // best effort
+      }
       let doc = store.load(fieldName);
       if (doc.cards.length === 0 && doc.boxes.length === 0 && args.seedIfEmpty !== false) {
         doc = store.seedDemo(fieldName);
@@ -1015,6 +1134,11 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     async (args) => {
       const fieldName = args.field || "main";
       touch(fieldName, "field_read");
+      try {
+        store.reconcileOrphanRuns(fieldName);
+      } catch {
+        // best effort
+      }
       const doc = store.load(fieldName);
       const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
 
@@ -1060,7 +1184,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     {
       title: "Put Card",
       description:
-        "Create or update a card on the Field (supports plain ideas, /data, /compute, ?, /sh, /<role>, and /chat [harness=claude model=sonnet effort=medium] Optional Title). OMIT x and y unless exact manual coordinates are required — prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Tinking auto-spaces cards with zero overlap. Actionable cards (including /chat) authored by an agent enter as Proposals until the human clicks Adopt.",
+        "Create or update a card on the Field (supports plain ideas, /data, /compute, ?, /sh, /ai (or /claude, /codex, /agy; a role is an option: /ai [role=reviewer] ...), and /chat [harness=claude model=sonnet effort=medium] Optional Title). OMIT x and y unless exact manual coordinates are required — prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Tinking auto-spaces cards with zero overlap. Actionable cards (including /chat) authored by an agent enter as Proposals until the human clicks Adopt.",
       inputSchema: {
         field: z.string().optional(),
         id: z.string().optional(),
@@ -1212,7 +1336,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     {
       title: "Batch Update Field",
       description:
-        "Atomically create/update/delete multiple cards (including /chat [harness=claude model=sonnet effort=medium] Optional Title), boxes, and wires with automatic topological layout (autoLayout defaults to true). Even with autoLayout: false, Tinking automatically expands Boxes and resolves any card overlaps. Agent-authored actionable cards (including /chat) remain Proposals until human Adopt.",
+        "Atomically create/update/delete multiple cards (including /chat [harness=claude model=sonnet effort=medium] Optional Title), boxes, and wires. When most new cards omit x/y (or autoLayout: true) Tinking lays them out topologically. Cards given explicit x and y with autoLayout: false keep their positions; only a true overlap moves the later card the minimum distance, and boxes grow to fit. Agent-authored actionable cards (including /chat) remain Proposals until human Adopt.",
       inputSchema: {
         field: z.string().optional(),
         cards: z
@@ -1275,7 +1399,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         deleteCardIds: args.deleteCardIds,
         deleteBoxIds: args.deleteBoxIds,
         deleteWireIds: args.deleteWireIds,
-        autoLayout: args.autoLayout ?? true,
+        autoLayout: args.autoLayout,
         author,
       });
       touch(fieldName, "field_batch");
@@ -1321,7 +1445,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     {
       title: "Claim Agent Step",
       description:
-        "Atomically claim a ready `/agent` (or `/<role>`) card for this harness so multiple connected harnesses never duplicate work.",
+        "Atomically claim a ready `/ai` (or `/claude`, `/codex`, `/agy`) card for this harness so multiple connected harnesses never duplicate work.",
       inputSchema: {
         field: z.string().optional(),
         cardId: z.string(),
@@ -1356,7 +1480,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     {
       title: "Complete Agent Step",
       description:
-        "Complete a ready or claimed `/agent` (or `/<role>`) card with its output, materialize a `∴ Result` card, and continue downstream waves and loops.",
+        "Complete a ready or claimed `/ai` (or `/claude`, `/codex`, `/agy`) card with its output, materialize a `∴ Result` card, and continue downstream waves and loops.",
       inputSchema: {
         field: z.string().optional(),
         cardId: z.string(),
@@ -1453,6 +1577,157 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
           },
         ],
         structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
+  server.registerTool(
+    "field_redo",
+    {
+      title: "Redo Field Change",
+      description: "Re-apply the last change undone with field_undo. Any new edit clears what can be redone.",
+      inputSchema: {
+        field: z.string().optional(),
+      },
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const restored = store.redo(fieldName);
+      touch(fieldName, "field_redo");
+      onFieldChanged?.(fieldName);
+      const doc = restored ?? store.load(fieldName);
+      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
+      return {
+        content: [
+          {
+            type: "text",
+            text: restored
+              ? `Re-applied the last undone change on \`${fieldName}\`.`
+              : `Nothing to redo on \`${fieldName}\`.`,
+          },
+        ],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
+  server.registerTool(
+    "field_list",
+    {
+      title: "List Fields",
+      description: "List every Field with its id (file-safe) and its name as the person typed it.",
+      inputSchema: {},
+    },
+    async () => {
+      const fields = store.listFieldEntries();
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              fields.length === 0
+                ? "No Fields yet."
+                : fields.map((f) => `- \`${f.id}\`${f.title !== f.id ? ` (${f.title})` : ""}`).join("\n"),
+          },
+        ],
+        structuredContent: { fields },
+      };
+    },
+  );
+
+  server.registerTool(
+    "field_rename",
+    {
+      title: "Rename Field",
+      description: "Rename a Field. Its id becomes a file-safe form of the new name; undo history moves with it.",
+      inputSchema: {
+        field: z.string().optional().describe("Field id to rename (defaults to 'main')"),
+        to: z.string().describe("The new name, as it should read"),
+      },
+    },
+    async (args) => {
+      const fieldName = assertFieldId(args.field || "main");
+      const res = store.renameField(fieldName, args.to);
+      touch(res.id, "field_rename");
+      onFieldChanged?.(res.id);
+      return {
+        content: [{ type: "text", text: `Renamed \`${fieldName}\` to \`${res.id}\` ("${res.title}").` }],
+        structuredContent: { field: res.id, title: res.title },
+      };
+    },
+  );
+
+  server.registerTool(
+    "field_duplicate",
+    {
+      title: "Duplicate Field",
+      description: "Copy a Field into a new one. Running state and AI sessions are not copied.",
+      inputSchema: {
+        field: z.string().optional().describe("Field id to copy (defaults to 'main')"),
+        to: z.string().optional().describe("Name for the copy"),
+      },
+    },
+    async (args) => {
+      const fieldName = assertFieldId(args.field || "main");
+      const res = store.duplicateField(fieldName, args.to);
+      touch(res.id, "field_duplicate");
+      onFieldChanged?.(res.id);
+      return {
+        content: [{ type: "text", text: `Copied \`${fieldName}\` to \`${res.id}\` ("${res.title}").` }],
+        structuredContent: { field: res.id, title: res.title },
+      };
+    },
+  );
+
+  server.registerTool(
+    "field_delete",
+    {
+      title: "Delete Field",
+      description: "Move a Field to the trash folder in the data directory (it is not erased).",
+      inputSchema: {
+        field: z.string().describe("Field id to delete"),
+      },
+    },
+    async (args) => {
+      const fieldName = assertFieldId(args.field);
+      for (const id of supervisor.listActive(fieldName)) supervisor.cancelCard(fieldName, id);
+      const res = store.deleteField(fieldName);
+      touch(res.next, "field_delete");
+      onFieldChanged?.(res.next);
+      return {
+        content: [
+          { type: "text", text: `Moved \`${fieldName}\` to the trash (${res.trashedTo}). Next Field: \`${res.next}\`.` },
+        ],
+        structuredContent: { field: res.next, trashedTo: res.trashedTo },
+      };
+    },
+  );
+
+  server.registerTool(
+    "field_search",
+    {
+      title: "Search Fields",
+      description: "Find cards and box titles containing some text, across every Field (case-insensitive).",
+      inputSchema: {
+        query: z.string(),
+        limit: z.number().int().min(1).max(200).optional(),
+      },
+    },
+    async (args) => {
+      const results = store.searchFields(args.query, args.limit ?? 50);
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              results.length === 0
+                ? `Nothing found for "${args.query}".`
+                : results
+                    .map((r) => `- \`${r.field}\` ${r.kind} \`${r.cardId}\` at (${Math.round(r.x)}, ${Math.round(r.y)}): ${r.snippet}`)
+                    .join("\n"),
+          },
+        ],
+        structuredContent: { results },
       };
     },
   );
@@ -1648,8 +1923,23 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
           "chat_send",
           "chat_drop_card",
           "chat_clear",
+          "redo",
+          "rename_field",
+          "duplicate_field",
+          "delete_field",
+          "search",
+          "answer_ask",
+          "load_demo",
+          "set_box",
         ]),
         field: z.string().optional(),
+        to: z.string().optional(),
+        query: z.string().optional(),
+        limit: z.number().optional(),
+        asNewField: z.boolean().optional(),
+        title: z.string().optional(),
+        color: z.string().optional(),
+        answer: z.string().optional(),
         card: z.record(z.unknown()).optional(),
         cardId: z.string().optional(),
         box: z.record(z.unknown()).optional(),
@@ -1708,6 +1998,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         expectedText: z.string().optional(),
         wireId: z.string().optional(),
         answer: z.string().optional(),
+        text: z.string().optional(),
       },
       _meta: APP_ONLY_META,
     },

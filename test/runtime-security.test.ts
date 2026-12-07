@@ -123,7 +123,7 @@ describe("FieldStore runtime — DAG waves, branching, deps, loops, shell, compl
       store.batch("agent-field", {
         author: "user",
         cards: [
-          { id: "a1", text: "/reviewer Inspect the API response" },
+          { id: "a1", text: "/ai [role=reviewer] Inspect the API response" },
           { id: "c2", text: "/compute calc 7 * 6" },
         ],
         wires: [{ fromId: "a1", toId: "c2", kind: "flow" }],
@@ -153,8 +153,8 @@ describe("FieldStore runtime — DAG waves, branching, deps, loops, shell, compl
       store.batch("loop-field", {
         author: "user",
         cards: [
-          { id: "draft", text: "/writer Draft release notes" },
-          { id: "rev", text: "/reviewer Review draft" },
+          { id: "draft", text: "/ai [role=writer] Draft release notes" },
+          { id: "rev", text: "/ai [role=reviewer] Review draft" },
         ],
         wires: [
           { fromId: "draft", toId: "rev", kind: "flow" },
@@ -292,7 +292,7 @@ describe("Security — Proposal -> Adopt SHA-256 tamper-disarming & compileSubgr
   it("compileSubgraph preserves 8000-char direct text with newlines, cuts neighbors at 800, and separates trusted Box vs untrusted notes", async () => {
     await withTempStore((store) => {
       const multiLineDirect =
-        "/coder Implement spec\n" +
+        "/ai [role=coder] Implement spec\n" +
         Array.from({ length: 120 }, (_, i) => `Line ${i}: keep-newline-intact`).join("\n");
       const longTrusted = "T".repeat(1200);
       const longUntrusted = "U".repeat(1200);

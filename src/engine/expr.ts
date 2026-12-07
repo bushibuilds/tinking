@@ -34,7 +34,67 @@ function unwrapOrBareString(v: unknown): unknown {
 
 const FORBIDDEN_PROPS = new Set(["__proto__", "constructor", "prototype"]);
 
-function tokenize(input: string): Token[] {
+/**
+ * Collects what an expression did not understand instead of throwing.
+ * `unresolved` holds bare names that were read as values (not as bare-word strings).
+ */
+export interface ExprDiagnostics {
+  messages: string[];
+  unresolved: Set<string>;
+  skippedChars: string[];
+}
+
+export function newExprDiagnostics(): ExprDiagnostics {
+  return { messages: [], unresolved: new Set(), skippedChars: [] };
+}
+
+function pushDiag(diag: ExprDiagnostics | null | undefined, msg: string): void {
+  if (diag && !diag.messages.includes(msg)) diag.messages.push(msg);
+}
+
+export const EXPR_FUNCTIONS = [
+  "contains",
+  "startsWith",
+  "endsWith",
+  "matches",
+  "len",
+  "lower",
+  "upper",
+  "abs",
+  "round",
+  "num",
+  "str",
+] as const;
+
+export function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 3) return 99;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+
+/** The closest word within two edits, or null. */
+export function closestWord(word: string, candidates: readonly string[]): string | null {
+  let best: string | null = null;
+  let bestD = 3;
+  const w = word.toLowerCase();
+  for (const c of candidates) {
+    const d = editDistance(w, c.toLowerCase());
+    if (d < bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  return best;
+}
+
+function tokenize(input: string, diag?: ExprDiagnostics | null): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   const n = input.length;
@@ -143,7 +203,8 @@ function tokenize(input: string): Token[] {
       continue;
     }
 
-    // Skip unknown characters gracefully
+    // Skip unknown characters gracefully, but remember them
+    if (diag) diag.skippedChars.push(ch);
     i++;
   }
 
@@ -172,8 +233,22 @@ function callHelper(
   name: string,
   args: unknown[],
   ctx: Record<string, unknown>,
+  diag?: ExprDiagnostics | null,
 ): unknown {
   const fn = name.toLowerCase();
+  if (diag) {
+    // Arguments read as bare-word strings are not unknown names.
+    const bareIdx =
+      fn === "contains" && args.length === 1
+        ? [0]
+        : fn === "contains" || fn === "startswith" || fn === "endswith" || fn === "matches"
+          ? [1]
+          : [];
+    for (const i of bareIdx) {
+      const a = args[i];
+      if (isUnresolved(a)) diag.unresolved.delete(a[UNRESOLVED_IDENT]);
+    }
+  }
   const cleanArgs = args.map(unwrap);
 
   switch (fn) {
@@ -227,8 +302,18 @@ function callHelper(
       return Number(cleanArgs[0] ?? 0);
     case "str":
       return String(cleanArgs[0] ?? "");
-    default:
+    default: {
+      if (diag) {
+        const s = closestWord(name, EXPR_FUNCTIONS);
+        pushDiag(
+          diag,
+          s
+            ? `Unknown function "${name}". Did you mean "${s}"?`
+            : `Unknown function "${name}". Functions are: ${EXPR_FUNCTIONS.join(", ")}.`,
+        );
+      }
       return undefined;
+    }
   }
 }
 
@@ -251,10 +336,32 @@ class ExprParser {
   private tokens: Token[];
   private pos = 0;
   private ctx: Record<string, unknown>;
+  private diag: ExprDiagnostics | null;
+  private source: string;
 
-  constructor(tokens: Token[], ctx: Record<string, unknown>) {
+  constructor(
+    tokens: Token[],
+    ctx: Record<string, unknown>,
+    diag: ExprDiagnostics | null = null,
+    source = "",
+  ) {
     this.tokens = tokens;
     this.ctx = ctx;
+    this.diag = diag;
+    this.source = source;
+  }
+
+  /** True when the whole input was read. */
+  atEnd(): boolean {
+    return this.peek().type === "eof";
+  }
+
+  remainder(): string {
+    return this.tokens
+      .slice(this.pos)
+      .filter((t) => t.type !== "eof")
+      .map((t) => (t.type === "string" ? JSON.stringify(t.value) : t.value))
+      .join(" ");
   }
 
   private peek(): Token {
@@ -308,6 +415,16 @@ class ExprParser {
     ) {
       const op = this.next().value;
       const right = this.parseComparison();
+      if (this.diag) {
+        // `status = unpaid`: the unresolved side is a bare-word string, not an unknown name.
+        if (isUnresolved(right) && !isUnresolved(left)) {
+          this.diag.unresolved.delete(right[UNRESOLVED_IDENT]);
+        } else if (isUnresolved(left) && !isUnresolved(right)) {
+          this.diag.unresolved.delete(left[UNRESOLVED_IDENT]);
+        } else if (isUnresolved(left) && isUnresolved(right)) {
+          this.diag.unresolved.delete(right[UNRESOLVED_IDENT]);
+        }
+      }
       if (op === "!=") {
         left = !isEqual(left, right);
       } else {
@@ -388,6 +505,9 @@ class ExprParser {
       const right = this.parseUnary();
       const l = Number(unwrap(left) ?? 0);
       const r = Number(unwrap(right) ?? 0);
+      if ((op === "/" || op === "%") && r === 0) {
+        pushDiag(this.diag, `Division by zero in "${this.source.trim()}".`);
+      }
       if (op === "*") left = l * r;
       else if (op === "/") left = r === 0 ? 0 : l / r;
       else left = r === 0 ? 0 : l % r;
@@ -429,6 +549,8 @@ class ExprParser {
       const val = this.parseOr();
       if (this.peek().type === "rparen") {
         this.next();
+      } else {
+        pushDiag(this.diag, `Missing ")" in "${this.source.trim()}".`);
       }
       return val;
     }
@@ -453,8 +575,10 @@ class ExprParser {
         }
         if (this.peek().type === "rparen") {
           this.next();
+        } else {
+          pushDiag(this.diag, `Missing ")" in "${this.source.trim()}".`);
         }
-        return callHelper(tok.value, args, this.ctx);
+        return callHelper(tok.value, args, this.ctx, this.diag);
       }
 
       // Dotted property path
@@ -472,6 +596,9 @@ class ExprParser {
       if (FORBIDDEN_PROPS.has(first)) return undefined;
 
       if (!Object.prototype.hasOwnProperty.call(this.ctx, first)) {
+        if (this.diag && first.toLowerCase() !== "and" && first.toLowerCase() !== "or" && first.toLowerCase() !== "not") {
+          this.diag.unresolved.add(first);
+        }
         if (segments.length === 1) {
           return { [UNRESOLVED_IDENT]: first } satisfies UnresolvedIdent;
         }
@@ -492,6 +619,11 @@ class ExprParser {
       return cur;
     }
 
+    if (tok.type === "eof") {
+      pushDiag(this.diag, `"${this.source.trim()}" is incomplete.`);
+    } else {
+      pushDiag(this.diag, `Could not read "${this.source.trim()}": unexpected "${tok.value}".`);
+    }
     return undefined;
   }
 }
@@ -500,6 +632,38 @@ export function evaluateExpr(expr: string, ctx: Record<string, unknown> = {}): u
   const tokens = tokenize(expr);
   const parser = new ExprParser(tokens, ctx);
   return unwrap(parser.parse());
+}
+
+/**
+ * Like evaluateExpr, but never throws and records what it did not understand in `diag`:
+ * unknown functions, unreadable input, missing parentheses, division by zero, and the
+ * bare names it could not resolve (`diag.unresolved`, for the caller to judge).
+ */
+export function evaluateExprChecked(
+  expr: string,
+  ctx: Record<string, unknown>,
+  diag: ExprDiagnostics,
+): unknown {
+  try {
+    const tokens = tokenize(expr, diag);
+    if (diag.skippedChars.length > 0) {
+      pushDiag(diag, `Could not read "${expr.trim()}": unexpected "${diag.skippedChars[0]}".`);
+      diag.skippedChars.length = 0;
+    }
+    const parser = new ExprParser(tokens, ctx, diag, expr);
+    if (parser.atEnd()) {
+      pushDiag(diag, "The expression is empty.");
+      return undefined;
+    }
+    const out = unwrap(parser.parse());
+    if (!parser.atEnd()) {
+      pushDiag(diag, `Could not read "${expr.trim()}" (stopped at "${parser.remainder()}").`);
+    }
+    return out;
+  } catch (err) {
+    pushDiag(diag, `Could not read "${expr.trim()}": ${err instanceof Error ? err.message : String(err)}.`);
+    return undefined;
+  }
 }
 
 export function evaluatePredicate(

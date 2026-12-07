@@ -480,7 +480,7 @@ export function resolveAgentConfig(
   } else if (p.targetHarness && getHarnessAdapter(p.targetHarness)) {
     adapter = getHarnessAdapter(p.targetHarness);
   } else {
-    // Generic role like /reviewer, /coder, /agent -> resolve via Field defaults, else claude/agy
+    // /ai or /agent (any role option) -> resolve via Field defaults, else claude/agy
     if (doc.defaults) {
       for (const hKey of Object.keys(doc.defaults)) {
         const found = getHarnessAdapter(hKey);

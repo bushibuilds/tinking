@@ -58,18 +58,22 @@ Tinking turns a plain-text spatial desk into a live deterministic + agentic work
 | \`? <expr>\` or \`/if <expr>\` | \`condition\` | Evaluates expression; routes to \`yes\` or \`no\` wires and skips the other branch |
 | \`/sh <cmd>\` or \`/term <cmd>\` | \`shell\` | Runs a shell command with upstream output on \`stdin\` and \`FIELD_INPUT\` |
 | \`/chat [harness=claude model=sonnet effort=medium] Optional Title\` | \`chat\` | Live editorial AI chat card with fresh session on drop ($0 spend), bidirectional wiring IN & OUT, and human-only \`chat_send\` (agent-authored \`/chat\` cards remain Proposals until human Adopt) |
-| \`/<role> <instruction>\` (e.g. \`/reviewer\`, \`/coder\`, \`/claude\`, \`/agy\`) | \`agent\` | Dispatches a structured prompt envelope with trusted Box context, attachments, unfurled links, & flow input |
+| \`/ai <instruction>\` (or \`/claude\`, \`/codex\`, \`/agy\`; a role is an option: \`/ai [role=reviewer] ...\`) | \`agent\` | Dispatches a structured prompt envelope with trusted Box context, attachments, unfurled links, & flow input |
 | \`/ask <question>\` | \`ask\` | Places a decision card with clickable options for the human |
 | \`∴ ...\` | \`result\` | Materialized output card produced by terminal steps |
+
+Any other \`/word\` is a plain note and never runs (an AI card is only \`/ai\`, \`/agent\`, \`/claude\`, \`/codex\` or \`/agy\`).
+An AI card sees, in order: \`[sees=none|wired|box|field]\` if set; only what is wired when a \`context\` wire comes in; its box; otherwise the whole Field.
 
 ## Spatial Layout & Zero-Overlap Rule
 
 - **Never guess cramped pixel coordinates**: omit \`x\` and \`y\` when creating cards (use \`boxId\`, \`nearCardId\` + \`placement\` (\`right\` / \`below\` / \`left\` / \`above\`), or \`field_batch\` with \`autoLayout: true\`), and call \`field_tidy\` (\`mode: "deoverlap"\` or \`"relayout"\`) if reorganizing an existing cluttered canvas.
 - Tinking automatically expands Boxes and ripples neighbors downward whenever a card grows taller (link unfurl, file attach, \`/data\` table, or \`∴ Result\`).
+- Cards given explicit \`x\`, \`y\` with \`autoLayout: false\` keep their positions; only a true overlap moves the later card, the minimum distance.
 
 ## Spatial Boxes & Typed Wires
 
-- **Boxes** group cards by geometry (card center inside box). A \`context\` wire from a Box supplies all human/adopted cards inside that Box as **Trusted Context** to an \`/<role>\` or \`/chat\` card.
+- **Boxes** group cards by geometry (card center inside box). A \`context\` wire from a Box supplies all human/adopted cards inside that Box as **Trusted Context** to an \`/ai\` or \`/chat\` card.
 - **Wires**:
   - \`flow\` — passes output downstream
   - \`context\` — attaches reference cards/boxes without triggering execution
@@ -81,7 +85,7 @@ Tinking turns a plain-text spatial desk into a live deterministic + agentic work
 ## Rich Media & Links
 
 - Use \`field_add_link({ url, note?, cardId? })\` to SSRF-safely fetch and unfurl public webpages (OpenGraph title, description, thumbnail), images, or videos onto a card.
-- Use \`field_attach_file({ filePath, text?, cardId? })\` to attach workspace-confined local images, videos, PDFs, or text/data documents (text excerpts automatically flow into downstream \`/compute\` and \`/<role>\` prompts).
+- Use \`field_attach_file({ filePath, text?, cardId? })\` to attach workspace-confined local images, videos, PDFs, or text/data documents (text excerpts automatically flow into downstream \`/compute\` and \`/ai\` prompts).
 
 ## Multi-Harness Collaboration
 
@@ -89,12 +93,12 @@ All harnesses installed via \`tinking install\` share the same live \`~/.tinking
 
 - Call \`field_agents\` to see which harnesses (e.g. Google Antigravity, Claude Code, Cursor, Web Canvas) are currently active on the canvas.
 - Target a specific harness in a card with \`/claude\`, \`/agy\`, \`/codex\`, or \`@claude-code\` / \`@antigravity\`.
-- Before working on a ready \`/<role>\` step, call \`field_claim_step({ cardId })\` to atomically claim it so no other connected harness duplicates the work.
+- Before working on a ready \`/ai\` step, call \`field_claim_step({ cardId })\` to atomically claim it so no other connected harness duplicates the work.
 - When finished, call \`field_complete_step({ cardId, output })\` to materialize \`∴ Result\` and hand off downstream waves.
 
 ## Trust Boundary (Proposal -> Adopt)
 
-Actionable cards (\`/data\`, \`/compute\`, \`?\`, \`/sh\`, \`/chat\`, \`/<role>\`) and executable wires written by an agent enter as **Proposals** (\`blocked_trust\`) until the human clicks **Adopt** / **Arm** on the canvas. Never try to bypass this boundary; instead, call \`field_batch\` / \`field_put_card\`, show the canvas, and let the human click **Adopt**.
+Actionable cards (\`/data\`, \`/compute\`, \`?\`, \`/sh\`, \`/chat\`, \`/ai\`) and executable wires written by an agent enter as **Proposals** (\`blocked_trust\`) until the human clicks **Adopt** / **Arm** on the canvas. Never try to bypass this boundary; instead, call \`field_batch\` / \`field_put_card\`, show the canvas, and let the human click **Adopt**.
 `;
 
 const TINKING_AGENTS_MD = `# Tinking
@@ -103,7 +107,7 @@ Tinking is installed as a spatial thinking canvas MCP server (\`field_open\`, \`
 
 - Use Tinking when the user wants to map a system, visualize a multi-step workflow, attach media/links to a spatial desk, chat with wired context on a canvas, run deterministic data transforms alongside agent steps, or collaborate across multiple AI harnesses on one shared desk.
 - **Never guess cramped pixel coordinates**: omit \`x\` and \`y\` when creating cards (use \`boxId\`, \`nearCardId\` + \`placement\`, or \`field_batch\` with \`autoLayout: true\`), and call \`field_tidy\` if reorganizing an existing cluttered canvas.
-- Call \`field_claim_step\` before working on a ready \`/<role>\` step when multiple harnesses may be active.
+- Call \`field_claim_step\` before working on a ready \`/ai\` step when multiple harnesses may be active.
 - Respect the Proposal -> Adopt trust boundary: agent-authored actionable cards wait for human adoption on the canvas before executing.
 `;
 

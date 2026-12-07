@@ -116,13 +116,13 @@ describe("parseCard — all 8 card kinds & metadata", () => {
   });
 
   it("parses /<role> agent cards with lowercased role", () => {
-    const reviewer = parseCard("/Reviewer Audit the SQL query for injection\nCheck indexes too.");
+    const reviewer = parseCard("/AI [role=Reviewer] Audit the SQL query for injection\nCheck indexes too.");
     assert.equal(reviewer.kind, "agent");
     assert.equal(reviewer.role, "reviewer");
     assert.equal(reviewer.isActionable, true);
     assert.ok(reviewer.body.includes("Audit the SQL query"));
 
-    const coder = parseCard("/coder Implement retry backoff");
+    const coder = parseCard("/ai [role=coder] Implement retry backoff");
     assert.equal(coder.kind, "agent");
     assert.equal(coder.role, "coder");
     assert.equal(coder.isActionable, true);

@@ -180,7 +180,7 @@ describe("Local attachments, textExcerpt -> /compute & compileSubgraph, and HTTP
         author: "user",
       });
       const parsedAgent = parseCard(agentCard.text);
-      assert.equal(parsedAgent.targetHarness, "claude-code");
+      assert.equal(parsedAgent.targetHarness, "claude");
       assert.deepEqual(parsedAgent.urls, ["https://93.184.216.34/spec"]);
 
       store.putWire("media-flow", {
@@ -192,7 +192,7 @@ describe("Local attachments, textExcerpt -> /compute & compileSubgraph, and HTTP
 
       const doc = store.load("media-flow");
       const step = compileSubgraph(doc, agentCard.id, { totalErrors: 15 }, 1);
-      assert.equal(step.targetHarness, "claude-code");
+      assert.equal(step.targetHarness, "claude");
       assert.ok(step.promptEnvelope.includes("Always verify SLO before rollout"));
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

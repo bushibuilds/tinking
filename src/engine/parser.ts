@@ -1,5 +1,8 @@
 import type { AgentCardSpec, CardKind, ParsedCard, TodoItem } from "../types.js";
+import { harnessForWord, matchCommand } from "./commands.js";
 
+// Harnesses that have an adapter. An @mention of one of these picks it inside a real
+// agent or chat card. Anything else (cursor, windsurf, ...) is just a word.
 const KNOWN_HARNESSES = new Set([
   "claude",
   "claude-code",
@@ -7,10 +10,6 @@ const KNOWN_HARNESSES = new Set([
   "antigravity",
   "codex",
   "openai-codex",
-  "cursor",
-  "gemini-cli",
-  "windsurf",
-  "claude-desktop",
 ]);
 
 function normalizeHarness(raw: string | undefined): string | null {
@@ -186,6 +185,8 @@ function parseCardUncached(text: string): ParsedCard {
   let body = trimmed;
   let dataDepth: "shallow" | "deep" | undefined;
   let dataFile: string | undefined;
+  let unknownCommand: ParsedCard["unknownCommand"];
+  let commandHarness: string | null = null;
 
   const computeFenceMatch = trimmed.includes("```")
     ? trimmed.match(/```compute\s*\r?\n([\s\S]*?)```/i)
@@ -265,16 +266,27 @@ function parseCardUncached(text: string): ParsedCard {
     const roleMatch = firstLine.match(
       /^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s*\[([^\]]*)\])?(?:\s+(.*))?$/,
     );
-    if (roleMatch) {
+    const cmd = matchCommand(firstLine);
+    if (roleMatch && cmd?.command?.kind === "agent") {
+      // Only real AI commands dispatch: /ai, /agent, /claude, /codex, /agy and aliases.
       kind = "agent";
-      role = roleMatch[1]!.toLowerCase();
       isActionable = true;
       if (roleMatch[2] !== undefined) {
         agentSpec = parseAgentSpecAttrs(roleMatch[2]);
       }
+      const word = roleMatch[1]!.toLowerCase();
+      commandHarness = harnessForWord(word);
+      // A role is an option: `/ai [role=reviewer] ...`. Otherwise the command word is the role.
+      role = agentSpec?.rawAttrs?.role?.toLowerCase() || word;
       const firstBody = (roleMatch[3] ?? "").trim();
       body = [firstBody, restLines].filter(Boolean).join("\n").trim();
       turns = splitAgentTurns(body);
+    } else if (cmd && cmd.word !== "?" && !cmd.command) {
+      // An unknown `/word` is a plain note. It is never queued, dispatched or marked ready.
+      kind = "idea";
+      isActionable = false;
+      body = trimmed;
+      unknownCommand = { word: cmd.word, suggestion: cmd.suggestion };
     } else {
       kind = "idea";
       isActionable = false;
@@ -282,10 +294,13 @@ function parseCardUncached(text: string): ParsedCard {
     }
   }
 
-  let targetHarness: string | null = agentSpec?.harness
-    ? agentSpec.harness.toLowerCase()
-    : normalizeHarness(role);
-  if (!targetHarness) {
+  const isAiCard = kind === "agent" || kind === "chat";
+  let targetHarness: string | null = !isAiCard
+    ? null
+    : agentSpec?.harness
+      ? agentSpec.harness.toLowerCase()
+      : commandHarness;
+  if (!targetHarness && isAiCard) {
     for (const m of mentions) {
       const norm = normalizeHarness(m);
       if (norm) {
@@ -314,6 +329,7 @@ function parseCardUncached(text: string): ParsedCard {
     urls,
     foldedNotes,
     isActionable,
+    ...(unknownCommand ? { unknownCommand } : {}),
   };
 }
 
@@ -329,9 +345,15 @@ export function rewriteAgentCardHeader(
     /^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s*\[([^\]]*)\])?(?:\s+(.*))?$/,
   );
 
-  let token = patch.harness ? patch.harness.trim().toLowerCase() : "claude";
+  // The first-line token must be a real command; a harness with no command word goes in [harness=].
+  const harnessToken = (h: string): string | null =>
+    harnessForWord(h.trim().toLowerCase()) ? h.trim().toLowerCase() : null;
+  let token = patch.harness ? (harnessToken(patch.harness) ?? "ai") : "claude";
   let attrs: Record<string, string> = {};
   let tail = firstLine;
+  if (!match && patch.harness && token === "ai") {
+    attrs.harness = patch.harness.trim().toLowerCase();
+  }
 
   if (match) {
     const existingToken = match[1]!.toLowerCase();
@@ -344,11 +366,17 @@ export function rewriteAgentCardHeader(
         attrs.harness = patch.harness.trim().toLowerCase();
       }
     } else {
-      token = patch.harness
-        ? patch.harness.trim().toLowerCase()
-        : existingToken;
       if (patch.harness) {
-        delete attrs.harness;
+        const ht = harnessToken(patch.harness);
+        if (ht) {
+          token = ht;
+          delete attrs.harness;
+        } else {
+          token = "ai";
+          attrs.harness = patch.harness.trim().toLowerCase();
+        }
+      } else {
+        token = existingToken;
       }
     }
     tail = (match[3] ?? "").trim();

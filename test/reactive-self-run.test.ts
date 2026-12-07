@@ -161,7 +161,7 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
         });
         store.putCard("prop", {
           id: "p_mock",
-          text: "/mock-prop Do work",
+          text: "/ai [harness=mock-prop] Do work",
           author: "agent:host",
         });
         const res = await store.reactToChange("prop", {
@@ -207,7 +207,7 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
           author: "user",
           cards: [
             { id: "d1", text: "/data\nv\n1" },
-            { id: "ag1", text: "/mock-watch Analyze" },
+            { id: "ag1", text: "/ai [harness=mock-watch] Analyze" },
           ],
           wires: [{ fromId: "d1", toId: "ag1", kind: "flow" }],
         });
@@ -242,7 +242,7 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
           author: "user",
           cards: [
             { id: "d2", text: "/data\nv\n10" },
-            { id: "ag2", text: "/mock-watch Watch changes" },
+            { id: "ag2", text: "/ai [harness=mock-watch] Watch changes" },
           ],
           wires: [{ fromId: "d2", toId: "ag2", kind: "watch" }],
         });
@@ -261,8 +261,8 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
         store.batch("cycle-test", {
           author: "user",
           cards: [
-            { id: "cycA", text: "/mock-watch Ping A" },
-            { id: "cycB", text: "/mock-watch Pong B" },
+            { id: "cycA", text: "/ai [harness=mock-watch] Ping A" },
+            { id: "cycB", text: "/ai [harness=mock-watch] Pong B" },
           ],
           wires: [
             { fromId: "cycA", toId: "cycB", kind: "watch" },
@@ -325,7 +325,7 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
 
       try {
         // Turn 1: fresh session S1
-        store.putCard("sess", { id: "c1", text: "/mock-s1 Initial prompt", author: "user" });
+        store.putCard("sess", { id: "c1", text: "/ai [harness=mock-s1] Initial prompt", author: "user" });
         await store.reactToChange("sess", {
           changedCardIds: ["c1"],
           origin: "commit",
@@ -435,7 +435,7 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
       try {
         const noEffCard = store.putCard("cfg", {
           id: "c_noeff",
-          text: "/mock-noeff [effort=low] Test",
+          text: "/ai [harness=mock-noeff effort=low] Test",
           author: "user",
         });
         const noEffResolved = resolveAgentConfig(store.load("cfg"), noEffCard, parseCard(noEffCard.text));
@@ -443,7 +443,7 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
 
         // Precedence: Harness default -> Field default -> Card override
         // 1) Harness default (small / low)
-        store.putCard("cfg", { id: "p_def", text: "/mock-prec Use harness default", author: "user" });
+        store.putCard("cfg", { id: "p_def", text: "/ai [harness=mock-prec] Use harness default", author: "user" });
         await store.reactToChange("cfg", { changedCardIds: ["p_def"], origin: "commit", cwd: dir, supervisor });
         await supervisor.waitForIdle("cfg");
         let rec = store.load("cfg").cards.find((c) => c.id === "p_def")!.meta?.receipt;
@@ -452,7 +452,7 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
 
         // 2) Field default (medium / medium)
         store.setFieldDefaults("cfg", { "mock-prec": { model: "medium", effort: "medium" } });
-        store.putCard("cfg", { id: "p_fld", text: "/mock-prec Use field default", author: "user" });
+        store.putCard("cfg", { id: "p_fld", text: "/ai [harness=mock-prec] Use field default", author: "user" });
         await store.reactToChange("cfg", { changedCardIds: ["p_fld"], origin: "commit", cwd: dir, supervisor });
         await supervisor.waitForIdle("cfg");
         rec = store.load("cfg").cards.find((c) => c.id === "p_fld")!.meta?.receipt;
@@ -462,7 +462,7 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
         // 3) Card override (large / high)
         store.putCard("cfg", {
           id: "p_crd",
-          text: "/mock-prec [model=large effort=high] Use card override",
+          text: "/ai [harness=mock-prec model=large effort=high] Use card override",
           author: "user",
         });
         await store.reactToChange("cfg", { changedCardIds: ["p_crd"], origin: "commit", cwd: dir, supervisor });
@@ -508,9 +508,9 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
         store.batch("conc", {
           author: "user",
           cards: [
-            { id: "s1", text: "/mock-slow Job 1" },
-            { id: "s2", text: "/mock-slow Job 2" },
-            { id: "s3", text: "/mock-slow Job 3" },
+            { id: "s1", text: "/ai [harness=mock-slow] Job 1" },
+            { id: "s2", text: "/ai [harness=mock-slow] Job 2" },
+            { id: "s3", text: "/ai [harness=mock-slow] Job 3" },
           ],
         });
 
@@ -559,7 +559,7 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
         store.batch("conc", {
           author: "user",
           cards: [
-            { id: "paused_ag", text: "/mock-slow Should hold while paused" },
+            { id: "paused_ag", text: "/ai [harness=mock-slow] Should hold while paused" },
             { id: "live_d", text: "/data\nk,x\na,4\nb,6" },
             { id: "live_c", text: "/compute sum x" },
           ],
@@ -606,7 +606,7 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
         // (a) Tampered flag-like sessionId in meta must NOT resume or pass leading '-'
         store.putCard("sec", {
           id: "tampered_sess",
-          text: "/mock-sec Hello",
+          text: "/ai [harness=mock-sec] Hello",
           author: "user",
           meta: {
             sessionId: "--dangerously-skip-permissions",
@@ -630,8 +630,8 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
         store.batch("manual-scope", {
           author: "user",
           cards: [
-            { id: "up_ag", text: "/mock-sec Step 1" },
-            { id: "down_ag", text: "/mock-sec Step 2" },
+            { id: "up_ag", text: "/ai [harness=mock-sec] Step 1" },
+            { id: "down_ag", text: "/ai [harness=mock-sec] Step 2" },
           ],
           wires: [{ fromId: "up_ag", toId: "down_ag", kind: "flow" }],
         });
@@ -664,7 +664,7 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
         // (c) followUpCard on an unadopted agent proposal must throw rather than backdoor-adopting
         store.putCard("sec", {
           id: "unadopted_ag",
-          text: "/mock-sec Sneaky proposal",
+          text: "/ai [harness=mock-sec] Sneaky proposal",
           author: "agent:host",
         });
         await assert.rejects(

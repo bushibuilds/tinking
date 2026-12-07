@@ -69,11 +69,11 @@ describe("Wave 4 — Zero-Overlap Visual Layout & Automatic Spacing Engine", () 
         "/data\nservice,errors,latency_ms\nauth,2,45\nbilling,14,210\nsearch,7,185\ningest,0,30",
         "/ask Which rollout strategy should we pick?\n1. Canary 5%\n2. Blue/Green\n3. Shadow traffic",
         "/compute filter errors > 5 | sort -latency_ms | pick service,errors,latency_ms",
-        "/reviewer Audit the error budget and propose concrete remediation steps for billing & search.",
+        "/ai [role=reviewer] Audit the error budget and propose concrete remediation steps for billing & search.",
         "∴ Result\nSummary of findings:\n- Billing p99 spiked\n- Search queue backed up\n- Recommend autoscaling",
         "/sh echo 'checking cluster health' && uname -s",
         "**Checklist**\n- [ ] Verify DB pool\n- [ ] Check Redis memory\n- [x] Confirm alerts",
-        "/coder Patch the retry backoff jitter so thundering herd does not saturate the gateway.",
+        "/ai [role=coder] Patch the retry backoff jitter so thundering herd does not saturate the gateway.",
         "Plain idea note with extra commentary to force wrapping over several visual lines on the card face.",
       ];
 
@@ -274,11 +274,11 @@ describe("Wave 4 — Zero-Overlap Visual Layout & Automatic Spacing Engine", () 
           { id: "n1", text: "/data\nservice,errors,ms\nauth,1,40\nbilling,15,320\nsearch,8,210" },
           { id: "n2", text: "/compute filter errors > 5 | sort -ms" },
           { id: "n3", text: "? count > 0" },
-          { id: "n4", text: "/reviewer Triage high-error services" },
+          { id: "n4", text: "/ai [role=reviewer] Triage high-error services" },
           { id: "n5", text: "/compute calc 0" },
-          { id: "n6", text: "/coder Draft remediation patch" },
+          { id: "n6", text: "/ai [role=coder] Draft remediation patch" },
           { id: "n7", text: "/sh echo 'verify patch'" },
-          { id: "n8", text: "/writer Summarize incident report" },
+          { id: "n8", text: "/ai [role=writer] Summarize incident report" },
         ],
         wires: [
           // Context wires from boxes + cards

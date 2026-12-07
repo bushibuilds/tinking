@@ -222,7 +222,7 @@ describe("Wave 7 — Live Editorial /chat Card Primitive", () => {
           author: "user",
           cards: [
             { id: "d1", text: "/data\nmetric,revenue\nq1,420" },
-            { id: "ch1", text: "/chat [harness=mock-chat-wire model=m1 effort=low] CFO Chat" },
+            { id: "ch1", text: "/chat [harness=mock-chat-wire model=m1 effort=low sees=wired] CFO Chat" },
             { id: "q1", text: '? contains("APPROVED_990")' },
             { id: "ok1", text: "/compute calc 990" },
           ],
@@ -417,7 +417,7 @@ describe("Wave 7 — Live Editorial /chat Card Primitive", () => {
 
       store.putCard("chat-sec", {
         id: "rev_downstream",
-        text: "/reviewer Audit chat conclusions",
+        text: "/ai [role=reviewer] Audit chat conclusions",
         author: "user",
       });
       store.putWire("chat-sec", {
