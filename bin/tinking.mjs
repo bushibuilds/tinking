@@ -11185,16 +11185,31 @@ var FieldStore = class {
   putWire(fieldName, input) {
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
+      if (doc.boxes.some((b) => b.id === input.toId)) {
+        throw new Error("Cannot point a wire into a Box (only Cards can be wire targets).");
+      }
+      if (input.fromId === input.toId && (input.kind ?? "flow") !== "loop") {
+        throw new Error("Self-wires are only supported for `loop` wires.");
+      }
       const kind = input.kind ?? "flow";
-      const existing = doc.wires.find(
-        (w) => input.id && w.id === input.id || w.fromId === input.fromId && w.toId === input.toId && w.kind === kind
+      const existingById = input.id ? doc.wires.find((w) => w.id === input.id) : void 0;
+      const existing = existingById ?? doc.wires.find(
+        (w) => w.fromId === input.fromId && w.toId === input.toId && w.kind === kind
       );
       if (existing) {
+        const endpointsChanged = existing.fromId !== input.fromId || existing.toId !== input.toId;
+        const kindChanged = existing.kind !== kind;
         const labelChanged = input.label !== void 0 && input.label !== existing.label;
+        existing.fromId = input.fromId;
+        existing.toId = input.toId;
+        existing.kind = kind;
         if (input.label !== void 0) existing.label = input.label;
+        doc.wires = doc.wires.filter(
+          (w) => w.id === existing.id || !(w.fromId === existing.fromId && w.toId === existing.toId && w.kind === existing.kind)
+        );
         if (input.author === "user") {
           existing.author = "user";
-        } else if (labelChanged && input.author && existing.author === "user") {
+        } else if ((endpointsChanged || kindChanged || labelChanged) && input.author && (existing.author === "user" || existing.armedHash !== null)) {
           existing.author = input.author;
           existing.armedHash = null;
         }
@@ -28478,22 +28493,43 @@ async function handleAppSync(store, raw, ctx) {
     }
     case "put_wire": {
       if (!input.wire) throw new Error("put_wire requires `wire` payload");
+      const beforeDoc = store.load(fieldName);
+      const prevWire = input.wire.id ? beforeDoc.wires.find((w) => w.id === input.wire.id) : void 0;
       const wire = store.putWire(fieldName, { ...input.wire, author: "user" });
       const doc = store.load(fieldName);
-      const fromIsCard = doc.cards.some((c) => c.id === wire.fromId);
-      const changedCardIds = fromIsCard ? [wire.fromId] : [wire.toId];
-      await store.reactToChange(fieldName, {
-        changedCardIds,
-        origin: "edit",
-        cwd,
-        supervisor
-      });
+      const cardIdSet = new Set(doc.cards.map((c) => c.id));
+      const candidateIds = /* @__PURE__ */ new Set();
+      if (prevWire) {
+        if (cardIdSet.has(prevWire.fromId)) candidateIds.add(prevWire.fromId);
+        if (cardIdSet.has(prevWire.toId)) candidateIds.add(prevWire.toId);
+      }
+      if (cardIdSet.has(wire.fromId)) candidateIds.add(wire.fromId);
+      if (cardIdSet.has(wire.toId)) candidateIds.add(wire.toId);
+      const changedCardIds = [...candidateIds];
+      if (changedCardIds.length > 0) {
+        await store.reactToChange(fieldName, {
+          changedCardIds,
+          origin: "edit",
+          cwd,
+          supervisor
+        });
+      }
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "delete_wire": {
       if (!input.wireId) throw new Error("delete_wire requires wireId");
+      const beforeDoc = store.load(fieldName);
+      const prevWire = beforeDoc.wires.find((w) => w.id === input.wireId);
       store.deleteWire(fieldName, input.wireId);
+      if (prevWire && beforeDoc.cards.some((c) => c.id === prevWire.toId)) {
+        await store.reactToChange(fieldName, {
+          changedCardIds: [prevWire.toId],
+          origin: "edit",
+          cwd,
+          supervisor
+        });
+      }
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }

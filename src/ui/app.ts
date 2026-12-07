@@ -18,6 +18,7 @@ import type {
   CardColor,
   EnrichedFieldSnapshot,
   RunReport,
+  Wire,
   WireKind,
 } from "../types.js";
 import {
@@ -102,9 +103,14 @@ const studioSave = document.getElementById("studio-save") as HTMLButtonElement;
 
 // Wire Pill
 const wirePill = document.getElementById("wire-pill") as HTMLElement;
+const wireRouteLabel = document.getElementById("wire-route-label") as HTMLElement;
+const wireMetaInfo = document.getElementById("wire-meta-info") as HTMLElement;
+const wireCloseBtn = document.getElementById("wire-close-btn") as HTMLButtonElement;
 const wireKindRow = document.getElementById("wire-kind-row") as HTMLElement;
+const wireKindDesc = document.getElementById("wire-kind-desc") as HTMLElement;
 const wireLabelInput = document.getElementById("wire-label-input") as HTMLInputElement;
 const wireDeleteBtn = document.getElementById("wire-delete-btn") as HTMLButtonElement;
+const wireReverseBtn = document.getElementById("wire-reverse-btn") as HTMLButtonElement;
 const wireArmBtn = document.getElementById("wire-arm-btn") as HTMLButtonElement;
 const wireSaveBtn = document.getElementById("wire-save-btn") as HTMLButtonElement;
 
@@ -981,6 +987,16 @@ function renderAll(): void {
   renderWires(wireLayer, state, renderHandlers);
   updateHudActions();
   positionCardActionBar();
+  if (selectedWireId) {
+    const activeWire = snapshot.doc.wires.find((w) => w.id === selectedWireId);
+    if (!activeWire) {
+      closeWirePill(false);
+    } else if (document.activeElement !== wireLabelInput) {
+      wirePillKind = activeWire.kind;
+      wireLabelInput.value = activeWire.label || "";
+      refreshWirePillUI(activeWire);
+    }
+  }
   if (!activeDrag) scheduleHeightReport();
 
   // Restore chat scroll positions or auto-scroll ONLY on new message / active thinking transition
@@ -1240,21 +1256,71 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
   }
 }
 
-// ---- Wire Pill Editor ----
+// ---- Wire Pill Settings Inspector ----
+const WIRE_KIND_DESCRIPTIONS: Record<WireKind, string> = {
+  flow: "Passes upstream output to target; marks AI cards STALE on upstream edit.",
+  context: "Attaches reference text or latest chat output without triggering execution.",
+  watch: "Reactive trigger — auto-runs target card whenever upstream output changes.",
+  dep: "Checklist gate — blocks target until all upstream [ ] items are checked [x].",
+  yes: "True branch — runs target only when upstream ? condition evaluates TRUE.",
+  no: "False branch — runs target only when upstream ? condition evaluates FALSE.",
+  loop: 'Feedback loop — repeats subgraph (e.g. max:3 until: contains("APPROVED")).',
+};
+
+function getNodeDisplayName(nodeId: string): string {
+  const box = snapshot.doc.boxes.find((b) => b.id === nodeId);
+  if (box) return `Box: ${box.title || box.id}`;
+  const parsed = snapshot.parsed[nodeId];
+  if (parsed?.title) return parsed.title;
+  const card = snapshot.doc.cards.find((c) => c.id === nodeId);
+  if (card) return card.text.split(/\r?\n/)[0]?.slice(0, 28) || card.id;
+  return nodeId;
+}
+
+function refreshWirePillUI(wire: Wire): void {
+  const fromName = getNodeDisplayName(wire.fromId);
+  const toName = getNodeDisplayName(wire.toId);
+  wireRouteLabel.textContent = `${fromName} → ${toName}`;
+  wireRouteLabel.title = `${fromName} (${wire.fromId}) → ${toName} (${wire.toId})`;
+
+  const trust = snapshot.wireTrust[wire.id];
+  const needsArm = trust === "unarmed" || trust === "disarmed_by_change";
+  const trustLabel =
+    trust === "armed"
+      ? "Armed"
+      : trust === "disarmed_by_change"
+        ? "Disarmed by edit"
+        : trust === "unarmed"
+          ? "Unarmed proposal"
+          : "Trusted";
+  const authorLabel = wire.author === "user" ? "Owner" : wire.author;
+  wireMetaInfo.textContent = `${authorLabel} · ${trustLabel} · ${wire.id}`;
+  wireArmBtn.classList.toggle("hidden", !needsArm);
+
+  const fromIsBox = snapshot.doc.boxes.some((b) => b.id === wire.fromId);
+  wireReverseBtn.disabled = fromIsBox;
+  wireReverseBtn.title = fromIsBox
+    ? "Box context wires always flow from a Box into a Card"
+    : "Reverse wire direction (R)";
+
+  wireKindDesc.textContent = WIRE_KIND_DESCRIPTIONS[wirePillKind] || "";
+  wireLabelInput.placeholder =
+    wirePillKind === "loop"
+      ? 'max:3 until: contains("APPROVED")'
+      : "Optional edge label…";
+  renderWireKindChips();
+}
+
 function openWirePill(wireId: string, clientX: number, clientY: number): void {
   const wire = snapshot.doc.wires.find((w) => w.id === wireId);
   if (!wire) return;
 
   wirePillKind = wire.kind;
   wireLabelInput.value = wire.label || "";
-  renderWireKindChips();
+  refreshWirePillUI(wire);
 
-  const trust = snapshot.wireTrust[wire.id];
-  const needsArm = trust === "unarmed" || trust === "disarmed_by_change";
-  wireArmBtn.classList.toggle("hidden", !needsArm);
-
-  positionPopover(wirePill, clientX + 10, clientY - 20);
   wirePill.classList.add("open");
+  positionPopover(wirePill, clientX + 12, clientY - 24);
 }
 
 function renderWireKindChips(): void {
@@ -1267,13 +1333,96 @@ function renderWireKindChips(): void {
     btn.setAttribute("aria-label", `Wire kind ${kind}`);
     btn.addEventListener("click", () => {
       wirePillKind = kind;
-      renderWireKindChips();
+      const wire = selectedWireId
+        ? snapshot.doc.wires.find((w) => w.id === selectedWireId)
+        : undefined;
+      if (wire) {
+        if (wire.fromId === wire.toId && kind !== "loop") {
+          showToast("Self-wires require loop kind");
+          wirePillKind = wire.kind;
+          refreshWirePillUI(wire);
+          return;
+        }
+        wire.kind = kind;
+        wire.label = wireLabelInput.value.trim();
+        refreshWirePillUI(wire);
+        renderAll();
+        void transport
+          .sync({
+            action: "put_wire",
+            field: currentField,
+            wire: {
+              id: wire.id,
+              fromId: wire.fromId,
+              toId: wire.toId,
+              kind: wire.kind,
+              label: wire.label,
+            },
+          })
+          .catch((e) => showToast(String(e)));
+      } else {
+        renderWireKindChips();
+      }
     });
     wireKindRow.appendChild(btn);
   }
 }
 
-function closeWirePill(): void {
+function reverseSelectedWire(): void {
+  if (!selectedWireId) return;
+  const wire = snapshot.doc.wires.find((w) => w.id === selectedWireId);
+  if (!wire) return;
+  if (snapshot.doc.boxes.some((b) => b.id === wire.fromId)) {
+    showToast("Box wires always flow from a Box into a Card");
+    return;
+  }
+  const nextFromId = wire.toId;
+  const nextToId = wire.fromId;
+  const nextLabel = wireLabelInput.value.trim();
+  wire.fromId = nextFromId;
+  wire.toId = nextToId;
+  wire.kind = wirePillKind;
+  wire.label = nextLabel;
+  refreshWirePillUI(wire);
+  renderAll();
+  showToast("Reversed wire direction");
+  void transport
+    .sync({
+      action: "put_wire",
+      field: currentField,
+      wire: {
+        id: wire.id,
+        fromId: nextFromId,
+        toId: nextToId,
+        kind: wire.kind,
+        label: nextLabel,
+      },
+    })
+    .catch((e) => showToast(String(e)));
+}
+
+function closeWirePill(saveDirtyLabel = false): void {
+  if (saveDirtyLabel && selectedWireId) {
+    const wire = snapshot.doc.wires.find((w) => w.id === selectedWireId);
+    const nextLabel = wireLabelInput.value.trim();
+    if (wire && (wire.label !== nextLabel || wire.kind !== wirePillKind)) {
+      wire.kind = wirePillKind;
+      wire.label = nextLabel;
+      void transport
+        .sync({
+          action: "put_wire",
+          field: currentField,
+          wire: {
+            id: wire.id,
+            fromId: wire.fromId,
+            toId: wire.toId,
+            kind: wire.kind,
+            label: nextLabel,
+          },
+        })
+        .catch((e) => showToast(String(e)));
+    }
+  }
   wirePill.classList.remove("open");
   selectedWireId = null;
 }
@@ -1450,8 +1599,19 @@ viewport.addEventListener("pointerdown", (e) => {
 
   clearMagnetic(false);
 
+  // 0. Direct Wire Selection (handle on pointerdown before pan capture or DOM redraw!)
+  if (!spacePressed && !boxDrawMode && !tapWireFromId) {
+    const wireGroup = (e.target as Element).closest?.("[data-wire-id]");
+    if (wireGroup) {
+      const wireId = wireGroup.getAttribute("data-wire-id")!;
+      e.stopPropagation();
+      renderHandlers.onSelectWire(wireId, e.clientX, e.clientY);
+      return;
+    }
+  }
+
   if (selectedWireId) {
-    closeWirePill();
+    closeWirePill(true);
     renderAll();
   }
 
@@ -2163,6 +2323,28 @@ studioDelete.addEventListener("click", () => {
 });
 
 // ---- Wire Pill Events ----
+wireCloseBtn.addEventListener("click", () => {
+  closeWirePill(true);
+  renderAll();
+});
+
+wireReverseBtn.addEventListener("click", () => {
+  reverseSelectedWire();
+});
+
+wireLabelInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    wireSaveBtn.click();
+    return;
+  }
+  if (e.key === "Escape") {
+    e.preventDefault();
+    closeWirePill(false);
+    renderAll();
+  }
+});
+
 wireSaveBtn.addEventListener("click", () => {
   if (!selectedWireId) return;
   const wire = snapshot.doc.wires.find((w) => w.id === selectedWireId);
@@ -2174,8 +2356,9 @@ wireSaveBtn.addEventListener("click", () => {
   const label = wireLabelInput.value.trim();
   wire.kind = kind;
   wire.label = label;
-  closeWirePill();
+  closeWirePill(false);
   renderAll();
+  showToast("Updated wire");
   void transport
     .sync({
       action: "put_wire",
@@ -2188,7 +2371,7 @@ wireSaveBtn.addEventListener("click", () => {
 wireArmBtn.addEventListener("click", () => {
   if (!selectedWireId) return;
   const wireId = selectedWireId;
-  closeWirePill();
+  closeWirePill(false);
   void transport
     .adopt({ action: "arm_wire", field: currentField, wireId })
     .then(() => showToast("Wire armed"))
@@ -2199,8 +2382,9 @@ wireDeleteBtn.addEventListener("click", () => {
   if (!selectedWireId) return;
   const wireId = selectedWireId;
   snapshot.doc.wires = snapshot.doc.wires.filter((w) => w.id !== wireId);
-  closeWirePill();
+  closeWirePill(false);
   renderAll();
+  showToast("Wire deleted");
   void transport
     .sync({ action: "delete_wire", field: currentField, wireId })
     .catch((e) => showToast(String(e)));
@@ -2490,6 +2674,20 @@ window.addEventListener("keydown", (e) => {
   }
 
   if (isTypingTarget(e.target)) return;
+
+  // R: Reverse selected wire direction (when a wire is selected and not typing)
+  if (
+    selectedWireId &&
+    !e.shiftKey &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    e.key.toLowerCase() === "r"
+  ) {
+    e.preventDefault();
+    reverseSelectedWire();
+    return;
+  }
 
   // Shift+T: Tidy canvas spacing (Shift+Alt+T for full auto-layout)
   if (e.shiftKey && !e.metaKey && !e.ctrlKey && e.key.toLowerCase() === "t") {

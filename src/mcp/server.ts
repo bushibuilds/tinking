@@ -368,22 +368,45 @@ export async function handleAppSync(
     }
     case "put_wire": {
       if (!input.wire) throw new Error("put_wire requires `wire` payload");
+      const beforeDoc = store.load(fieldName);
+      const prevWire = input.wire.id
+        ? beforeDoc.wires.find((w) => w.id === input.wire!.id)
+        : undefined;
       const wire = store.putWire(fieldName, { ...input.wire, author: "user" });
       const doc = store.load(fieldName);
-      const fromIsCard = doc.cards.some((c) => c.id === wire.fromId);
-      const changedCardIds = fromIsCard ? [wire.fromId] : [wire.toId];
-      await store.reactToChange(fieldName, {
-        changedCardIds,
-        origin: "edit",
-        cwd,
-        supervisor,
-      });
+      const cardIdSet = new Set(doc.cards.map((c) => c.id));
+      const candidateIds = new Set<string>();
+      if (prevWire) {
+        if (cardIdSet.has(prevWire.fromId)) candidateIds.add(prevWire.fromId);
+        if (cardIdSet.has(prevWire.toId)) candidateIds.add(prevWire.toId);
+      }
+      if (cardIdSet.has(wire.fromId)) candidateIds.add(wire.fromId);
+      if (cardIdSet.has(wire.toId)) candidateIds.add(wire.toId);
+      const changedCardIds = [...candidateIds];
+      if (changedCardIds.length > 0) {
+        await store.reactToChange(fieldName, {
+          changedCardIds,
+          origin: "edit",
+          cwd,
+          supervisor,
+        });
+      }
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "delete_wire": {
       if (!input.wireId) throw new Error("delete_wire requires wireId");
+      const beforeDoc = store.load(fieldName);
+      const prevWire = beforeDoc.wires.find((w) => w.id === input.wireId);
       store.deleteWire(fieldName, input.wireId);
+      if (prevWire && beforeDoc.cards.some((c) => c.id === prevWire.toId)) {
+        await store.reactToChange(fieldName, {
+          changedCardIds: [prevWire.toId],
+          origin: "edit",
+          cwd,
+          supervisor,
+        });
+      }
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }

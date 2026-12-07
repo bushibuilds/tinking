@@ -446,9 +446,27 @@
   #wire-layer .wire-hit {
     fill: none;
     stroke: transparent;
-    stroke-width: 18;
+    stroke-width: 24;
     cursor: pointer;
     pointer-events: stroke;
+  }
+
+  #wire-layer .wire-halo {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 9;
+    stroke-linecap: round;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s ease;
+  }
+
+  #wire-layer .wire-group:hover .wire-halo {
+    opacity: 0.14;
+  }
+
+  #wire-layer .wire-group.selected .wire-halo {
+    opacity: 0.26;
   }
 
   #wire-layer .wire-path {
@@ -475,9 +493,14 @@
     stroke-width: 1.2;
   }
 
-  #wire-layer .wire-group.selected .wire-badge-bg {
+  #wire-layer .wire-group:hover .wire-badge-bg {
     stroke: var(--accent);
-    stroke-width: 1.8;
+  }
+
+  #wire-layer .wire-group.selected .wire-badge-bg {
+    fill: var(--accent-soft);
+    stroke: var(--accent);
+    stroke-width: 2;
   }
 
   #wire-layer .wire-badge-text {
@@ -2149,16 +2172,57 @@
     z-index: 55;
     background: var(--bg-elevated);
     border: 1.5px solid var(--border-strong);
-    border-radius: 11px;
+    border-radius: 13px;
     box-shadow: var(--shadow-float);
-    padding: 9px;
+    padding: 11px 12px;
     flex-direction: column;
-    gap: 7px;
-    min-width: 260px;
+    gap: 8px;
+    width: 326px;
     max-width: calc(100vw - 24px);
   }
 
   #wire-pill.open { display: flex; }
+
+  .wire-pill-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .wire-route-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .wire-route-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wire-meta-line {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+
+  .wire-section-label {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
 
   .wire-kind-row { display: flex; flex-wrap: wrap; gap: 4px; }
 
@@ -2174,11 +2238,25 @@
     cursor: pointer;
   }
 
+  .wire-kind-chip:hover {
+    border-color: var(--accent);
+    color: var(--text-primary);
+  }
+
   .wire-kind-chip.active {
     border-color: var(--accent);
     background: var(--accent-soft);
     color: var(--accent);
     font-weight: 700;
+  }
+
+  .wire-kind-desc {
+    font-size: 11.5px;
+    line-height: 1.38;
+    color: var(--text-secondary);
+    background: var(--bg-subtle);
+    padding: 5px 8px;
+    border-radius: 7px;
   }
 
   .wire-label-input {
@@ -2194,11 +2272,17 @@
     user-select: text;
   }
 
+  .wire-label-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+
   .wire-pill-actions {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
+    padding-top: 2px;
   }
 
   /* ---- Native <dialog> Modals (Media/Link, Lightbox, Document Preview) ---- */
@@ -2512,12 +2596,25 @@
     </div>
   </div>
 
-  <!-- Wire Pill Editor -->
-  <div id="wire-pill" role="dialog" aria-label="Wire properties">
+  <!-- Wire Pill Settings Inspector -->
+  <div id="wire-pill" role="dialog" aria-label="Wire settings">
+    <div class="wire-pill-head">
+      <div class="wire-route-wrap">
+        <span id="wire-route-label" class="wire-route-title">Card → Card</span>
+        <span id="wire-meta-info" class="wire-meta-line">Wire settings</span>
+      </div>
+      <button id="wire-close-btn" class="mini-btn" type="button" aria-label="Close wire settings" title="Close (Esc)">✕</button>
+    </div>
+    <span class="wire-section-label">Wire Type</span>
     <div class="wire-kind-row" id="wire-kind-row" role="group" aria-label="Wire kind"></div>
-    <input id="wire-label-input" class="wire-label-input" type="text" aria-label="Wire label" placeholder='Label (e.g. max:3 until: contains("APPROVED"))' />
+    <div id="wire-kind-desc" class="wire-kind-desc">Passes upstream output to target card.</div>
+    <label class="wire-section-label" for="wire-label-input">Label / Rule</label>
+    <input id="wire-label-input" class="wire-label-input" type="text" aria-label="Wire label" placeholder="Optional edge label…" />
     <div class="wire-pill-actions">
-      <button id="wire-delete-btn" class="btn danger" type="button" aria-label="Delete wire">Delete</button>
+      <div style="display:flex;gap:5px">
+        <button id="wire-delete-btn" class="btn danger" type="button" aria-label="Delete wire" title="Delete wire (Delete / Backspace)">Delete</button>
+        <button id="wire-reverse-btn" class="btn" type="button" aria-label="Reverse wire direction" title="Reverse direction (R)">⇄ Reverse</button>
+      </div>
       <div style="display:flex;gap:4px">
         <button id="wire-arm-btn" class="btn amber hidden" type="button" aria-label="Arm wire">Arm Wire</button>
         <button id="wire-save-btn" class="btn primary" type="button" aria-label="Apply wire changes">Apply</button>

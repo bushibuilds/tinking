@@ -930,6 +930,10 @@ export function renderWires(
     hit.setAttribute("class", "wire-hit");
     hit.setAttribute("d", curve.d);
 
+    const halo = document.createElementNS(ns, "path");
+    halo.setAttribute("class", "wire-halo");
+    halo.setAttribute("d", curve.d);
+
     const path = document.createElementNS(ns, "path");
     path.setAttribute("class", "wire-path");
     path.setAttribute("d", curve.d);
@@ -940,6 +944,7 @@ export function renderWires(
     path.setAttribute("marker-end", `url(#arrow-${wire.kind})`);
 
     g.appendChild(hit);
+    g.appendChild(halo);
     g.appendChild(path);
 
     const isCompactResultBadge = wire.label === "∴";

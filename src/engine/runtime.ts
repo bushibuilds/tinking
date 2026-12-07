@@ -1109,19 +1109,47 @@ export class FieldStore {
   putWire(fieldName: string, input: PutWireInput): Wire {
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
+      if (doc.boxes.some((b) => b.id === input.toId)) {
+        throw new Error("Cannot point a wire into a Box (only Cards can be wire targets).");
+      }
+      if (input.fromId === input.toId && (input.kind ?? "flow") !== "loop") {
+        throw new Error("Self-wires are only supported for `loop` wires.");
+      }
       const kind = input.kind ?? "flow";
-      const existing = doc.wires.find(
-        (w) =>
-          (input.id && w.id === input.id) ||
-          (w.fromId === input.fromId && w.toId === input.toId && w.kind === kind),
-      );
+      const existingById = input.id
+        ? doc.wires.find((w) => w.id === input.id)
+        : undefined;
+      const existing =
+        existingById ??
+        doc.wires.find(
+          (w) => w.fromId === input.fromId && w.toId === input.toId && w.kind === kind,
+        );
 
       if (existing) {
+        const endpointsChanged =
+          existing.fromId !== input.fromId || existing.toId !== input.toId;
+        const kindChanged = existing.kind !== kind;
         const labelChanged = input.label !== undefined && input.label !== existing.label;
+
+        existing.fromId = input.fromId;
+        existing.toId = input.toId;
+        existing.kind = kind;
         if (input.label !== undefined) existing.label = input.label;
+
+        // Deduplicate if editing/reversing merged onto an already-existing identical wire
+        doc.wires = doc.wires.filter(
+          (w) =>
+            w.id === existing.id ||
+            !(w.fromId === existing.fromId && w.toId === existing.toId && w.kind === existing.kind),
+        );
+
         if (input.author === "user") {
           existing.author = "user";
-        } else if (labelChanged && input.author && existing.author === "user") {
+        } else if (
+          (endpointsChanged || kindChanged || labelChanged) &&
+          input.author &&
+          (existing.author === "user" || existing.armedHash !== null)
+        ) {
           existing.author = input.author;
           existing.armedHash = null;
         }

@@ -365,4 +365,68 @@ describe("Security — Proposal -> Adopt SHA-256 tamper-disarming & compileSubgr
       assert.ok(step.promptEnvelope.includes("Untrusted Notes"));
     });
   });
+
+  it("updates wire settings (kind + label), reverses wire direction, rejects Box targets, and deletes wires", async () => {
+    await withTempStore((store) => {
+      store.putCard("wire-edit", { id: "a", text: "/data\n[1, 2, 3]", author: "user" });
+      store.putCard("wire-edit", { id: "b", text: "/compute count", author: "user" });
+      store.putBox("wire-edit", { id: "bx", title: "Context Box", author: "user" });
+
+      const w = store.putWire("wire-edit", {
+        id: "w_ab",
+        fromId: "a",
+        toId: "b",
+        kind: "flow",
+        label: "initial",
+        author: "user",
+      });
+      assert.equal(w.fromId, "a");
+      assert.equal(w.toId, "b");
+      assert.equal(w.kind, "flow");
+
+      // 1. Update wire kind & label in place by id
+      const updated = store.putWire("wire-edit", {
+        id: "w_ab",
+        fromId: "a",
+        toId: "b",
+        kind: "watch",
+        label: "live-sync",
+        author: "user",
+      });
+      assert.equal(updated.id, "w_ab");
+      assert.equal(updated.kind, "watch");
+      assert.equal(updated.label, "live-sync");
+      assert.equal(store.load("wire-edit").wires.length, 1);
+
+      // 2. Reverse wire direction (a -> b becomes b -> a)
+      const reversed = store.putWire("wire-edit", {
+        id: "w_ab",
+        fromId: "b",
+        toId: "a",
+        kind: "context",
+        label: "reversed",
+        author: "user",
+      });
+      assert.equal(reversed.id, "w_ab");
+      assert.equal(reversed.fromId, "b");
+      assert.equal(reversed.toId, "a");
+      assert.equal(reversed.kind, "context");
+      assert.equal(reversed.label, "reversed");
+      assert.equal(store.load("wire-edit").wires.length, 1);
+
+      // 3. Reject reversing/pointing a wire into a Box
+      assert.throws(() => {
+        store.putWire("wire-edit", {
+          fromId: "a",
+          toId: "bx",
+          kind: "context",
+          author: "user",
+        });
+      }, /Cannot point a wire into a Box/);
+
+      // 4. Delete wire
+      assert.equal(store.deleteWire("wire-edit", "w_ab"), true);
+      assert.equal(store.load("wire-edit").wires.length, 0);
+    });
+  });
 });
