@@ -7258,7 +7258,7 @@ import * as path9 from "node:path";
 // src/constants.ts
 var BRAND = "fieldwork";
 var BRAND_DISPLAY = "Fieldwork";
-var VERSION = "0.3.0";
+var VERSION = "0.4.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -7292,6 +7292,8 @@ var DEFAULT_CARD_W = 248;
 var DEFAULT_CARD_H = 98;
 var DEFAULT_TERM_W = 440;
 var DEFAULT_TERM_H = 248;
+var DEFAULT_CHAT_W = 460;
+var DEFAULT_CHAT_H = 500;
 var DEFAULT_BOX_W = 420;
 var DEFAULT_BOX_H = 280;
 
@@ -8952,7 +8954,7 @@ function parseCard(text) {
       });
     }
   }
-  const title = extractTitle(firstLine || "(empty)");
+  let title = extractTitle(firstLine || "(empty)");
   let kind = "idea";
   let isActionable = false;
   let role;
@@ -9016,6 +9018,19 @@ function parseCard(text) {
     isActionable = false;
     const qFirst = firstLine.replace(/^\/ask\s*/i, "").trim();
     body = [qFirst, restLines].filter(Boolean).join("\n").trim();
+  } else if (/^\/chat(?:\s|$|\[)/i.test(firstLine)) {
+    const chatMatch = firstLine.match(
+      /^\/chat(?:\s*\[([^\]]*)\])?(?:\s+(.*))?$/i
+    );
+    kind = "chat";
+    role = "chat";
+    isActionable = true;
+    if (chatMatch?.[1] !== void 0) {
+      agentSpec = parseAgentSpecAttrs(chatMatch[1]);
+    }
+    const topicTitle = (chatMatch?.[2] ?? "").trim();
+    title = topicTitle ? extractTitle(topicTitle) : "Live Chat";
+    body = restLines;
   } else {
     const roleMatch = firstLine.match(
       /^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s*\[([^\]]*)\])?(?:\s+(.*))?$/
@@ -9045,6 +9060,9 @@ function parseCard(text) {
         break;
       }
     }
+  }
+  if (!targetHarness && kind === "chat") {
+    targetHarness = "claude";
   }
   return {
     kind,
@@ -9654,6 +9672,12 @@ function countAskOptions(card, parsed) {
 }
 function estimateVisualCardSize(card, parsed) {
   const p = parsed ?? parseCard(card.text);
+  if (p.kind === "chat") {
+    return {
+      w: Math.max(card.w || DEFAULT_CHAT_W, 360),
+      h: Math.max(card.h || DEFAULT_CHAT_H, 340)
+    };
+  }
   const w = Math.max(card.w || DEFAULT_CARD_W, 180);
   const hasOutput = card.lastOutput !== void 0 && card.lastOutput !== null;
   let heuristicH;
@@ -10484,6 +10508,7 @@ function defaultColorForKind(kind) {
       return "peach";
     case "result":
       return "sage";
+    case "chat":
     case "idea":
     default:
       return "paper";
@@ -10662,7 +10687,11 @@ function compileSubgraph(doc, cardId, flowInput, loopIteration = 1) {
     const remaining = Math.max(0, MAX_TOTAL_SUBGRAPH_CHARS - usedChars);
     const limit = Math.min(MAX_NEIGHBOR_CARD_CHARS, remaining);
     if (limit <= 0) return;
-    const { text, truncatedChars } = truncateText(source.text, limit);
+    const rawSourceText = p.kind === "chat" && typeof source.lastOutput === "string" && source.lastOutput.trim().length > 0 ? `${source.text}
+
+Latest Chat Output:
+${source.lastOutput}` : source.text;
+    const { text, truncatedChars } = truncateText(rawSourceText, limit);
     usedChars += text.length;
     const entry = {
       sourceId: source.id,
@@ -10965,9 +10994,20 @@ var FieldStore = class {
         this.save(doc, true);
         return existing;
       }
-      const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : DEFAULT_CARD_W);
-      const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : DEFAULT_CARD_H);
+      const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : parsed.kind === "chat" ? DEFAULT_CHAT_W : DEFAULT_CARD_W);
+      const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : parsed.kind === "chat" ? DEFAULT_CHAT_H : DEFAULT_CARD_H);
       const spot = seedCardPlacement(doc, input, w, h);
+      const author = input.author ?? "user";
+      const baseMeta = input.meta ? { ...input.meta } : void 0;
+      let initMeta = baseMeta;
+      if (parsed.kind === "chat" && author === "user") {
+        initMeta = {
+          ...baseMeta ?? {},
+          sessionId: isSafeSessionId(baseMeta?.sessionId) ? baseMeta.sessionId : randomUUID(),
+          chatMessages: baseMeta?.chatMessages ?? [],
+          sessionTurnCount: baseMeta?.sessionTurnCount ?? 0
+        };
+      }
       const card = {
         id: input.id || makeId("card"),
         x: spot.x,
@@ -10978,7 +11018,7 @@ var FieldStore = class {
         color: input.color ?? defaultColorForKind(parsed.kind),
         boxId: input.boxId ?? null,
         locked: input.locked ?? false,
-        author: input.author ?? "user",
+        author,
         adoptedHash: null,
         status: "idle",
         lastOutput: null,
@@ -10986,7 +11026,7 @@ var FieldStore = class {
         lastRunAt: null,
         createdAt: now,
         updatedAt: now,
-        ...input.meta ? { meta: { ...input.meta } } : {}
+        ...initMeta ? { meta: initMeta } : {}
       };
       doc.cards.push(card);
       if (card.boxId) {
@@ -11022,6 +11062,8 @@ var FieldStore = class {
         }
         const card = doc.cards.find((c) => c.id === cardId);
         if (!card) continue;
+        const cardKind = parseCard(card.text).kind;
+        if (cardKind === "chat" || cardKind === "shell") continue;
         const measuredH = Math.ceil(rawH);
         const measuredTextHash = sha256(card.text);
         const measuredHasOutput = card.lastOutput !== void 0 && card.lastOutput !== null;
@@ -11268,9 +11310,17 @@ var FieldStore = class {
             if (input.x === void 0 || input.y === void 0) {
               omittedXYCount++;
             }
-            const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : DEFAULT_CARD_W);
-            const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : DEFAULT_CARD_H);
+            const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : parsed.kind === "chat" ? DEFAULT_CHAT_W : DEFAULT_CARD_W);
+            const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : parsed.kind === "chat" ? DEFAULT_CHAT_H : DEFAULT_CARD_H);
             const spot = seedCardPlacement(doc, input, w, h);
+            const cardAuthor = input.author ?? defaultAuthor;
+            const baseMeta = input.meta ? { ...input.meta } : void 0;
+            const initMeta = parsed.kind === "chat" && cardAuthor === "user" ? {
+              ...baseMeta ?? {},
+              sessionId: isSafeSessionId(baseMeta?.sessionId) ? baseMeta.sessionId : randomUUID(),
+              chatMessages: baseMeta?.chatMessages ?? [],
+              sessionTurnCount: baseMeta?.sessionTurnCount ?? 0
+            } : baseMeta;
             doc.cards.push({
               id: input.id || makeId("card"),
               x: spot.x,
@@ -11281,7 +11331,7 @@ var FieldStore = class {
               color: input.color ?? defaultColorForKind(parsed.kind),
               boxId: input.boxId ?? null,
               locked: input.locked ?? false,
-              author: input.author ?? defaultAuthor,
+              author: cardAuthor,
               adoptedHash: null,
               status: "idle",
               lastOutput: null,
@@ -11289,7 +11339,7 @@ var FieldStore = class {
               lastRunAt: null,
               createdAt: now,
               updatedAt: now,
-              ...input.meta ? { meta: { ...input.meta } } : {}
+              ...initMeta ? { meta: initMeta } : {}
             });
           }
         }
@@ -12624,6 +12674,74 @@ ${excerpts.join("\n\n")}` : {
               }
               break;
             }
+            case "chat": {
+              const resolved = resolveAgentConfig(doc, card, parsed);
+              if (!resolved.ok) {
+                card.status = "error";
+                card.lastError = resolved.error;
+                updatedCardIds.push(card.id);
+                mutated = true;
+                break;
+              }
+              const meta = { ...card.meta ?? {} };
+              if (meta.sessionHarness && meta.sessionHarness !== resolved.harnessId) {
+                meta.sessionId = randomUUID();
+                meta.sessionHarness = resolved.harnessId;
+                meta.sessionTurnCount = 0;
+                meta.lastSentContextHash = null;
+                mutated = true;
+              } else {
+                if (!isSafeSessionId(meta.sessionId)) {
+                  meta.sessionId = randomUUID();
+                  mutated = true;
+                }
+                if (!meta.sessionHarness) {
+                  meta.sessionHarness = resolved.harnessId;
+                }
+                if (!meta.chatMessages) {
+                  meta.chatMessages = [];
+                }
+              }
+              card.meta = meta;
+              if (card.status === "error") {
+                card.lastError = null;
+                card.status = (card.meta.chatMessages?.length ?? 0) > 0 ? "ran" : "idle";
+                updatedCardIds.push(card.id);
+                mutated = true;
+              }
+              if (rootSet.has(id)) {
+                if (mutated) updatedCardIds.push(card.id);
+                break;
+              }
+              const hasWatchTrigger = reachedViaWatch.has(id);
+              if (hasWatchTrigger && !doc.autoDispatchPaused && ((card.meta.chatMessages?.length ?? 0) > 0 || parsed.body.trim().length > 0)) {
+                if (sup) {
+                  const budget = sup.checkAndConsumeBudget(
+                    fieldName,
+                    card.id,
+                    epochId,
+                    "watch"
+                  );
+                  if (!budget.allowed) {
+                    card.status = "stale";
+                    card.lastError = budget.reason ?? "Auto-dispatch watch limit reached; click Run to continue";
+                    updatedCardIds.push(card.id);
+                    mutated = true;
+                  } else {
+                    card.status = "queued";
+                    card.lastError = null;
+                    toDispatch.push({ cardId: card.id, origin: "watch" });
+                    updatedCardIds.push(card.id);
+                    mutated = true;
+                  }
+                }
+              } else if ((card.meta.sessionTurnCount ?? 0) > 0) {
+                card.status = "stale";
+                updatedCardIds.push(card.id);
+                mutated = true;
+              }
+              break;
+            }
             default:
               break;
           }
@@ -12687,6 +12805,142 @@ ${excerpts.join("\n\n")}` : {
     });
     return { card, dispatchedCardIds };
   }
+  async sendChatMessage(fieldName, cardId, message, opts) {
+    const cleanMsg = message.trim();
+    if (!cleanMsg) {
+      throw new Error("Chat message cannot be empty");
+    }
+    const sup = opts?.supervisor ?? this.supervisor;
+    let shouldDispatch = false;
+    const card = withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const existing = doc.cards.find((c) => c.id === cardId);
+      if (!existing) {
+        throw new Error(`Card not found: ${cardId}`);
+      }
+      const parsed = parseCard(existing.text);
+      if (parsed.kind !== "chat") {
+        throw new Error(`Card ${cardId} is not a /chat card`);
+      }
+      const trust = computeCardTrust(existing, parsed);
+      if (trust !== "owner" && trust !== "adopted") {
+        throw new Error(
+          `Adopt proposal card before chatting: ${cardId}`
+        );
+      }
+      const resolved = resolveAgentConfig(doc, existing, parsed);
+      if (!resolved.ok) {
+        existing.status = "error";
+        existing.lastError = resolved.error;
+        existing.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        this.save(doc, false);
+        return existing;
+      }
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const prevMeta = existing.meta ?? {};
+      const switchedHarness = Boolean(prevMeta.sessionHarness) && prevMeta.sessionHarness !== resolved.harnessId;
+      const sessionId = !switchedHarness && isSafeSessionId(prevMeta.sessionId) ? prevMeta.sessionId : randomUUID();
+      const sessionTurnCount = switchedHarness ? 0 : prevMeta.sessionTurnCount ?? 0;
+      const lastSentContextHash = switchedHarness ? null : prevMeta.lastSentContextHash ?? null;
+      const chatMessages = [
+        ...prevMeta.chatMessages ?? [],
+        {
+          id: `msg_${randomUUID().slice(0, 8)}`,
+          role: "user",
+          text: cleanMsg,
+          createdAt: now
+        }
+      ];
+      existing.meta = {
+        ...prevMeta,
+        sessionId,
+        sessionHarness: resolved.harnessId,
+        sessionTurnCount,
+        lastSentContextHash,
+        chatMessages
+      };
+      if (existing.author !== "user") {
+        existing.adoptedHash = sha256(existing.text);
+      }
+      existing.status = sup ? "queued" : "idle";
+      existing.lastError = null;
+      existing.updatedAt = now;
+      this.save(doc, false);
+      shouldDispatch = Boolean(sup);
+      return existing;
+    });
+    if (shouldDispatch && sup) {
+      void sup.enqueue(fieldName, cardId, {
+        origin: "manual",
+        cwd: opts?.cwd
+      });
+    }
+    return card;
+  }
+  dropChatResponseAsCard(fieldName, opts) {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const chatCard = doc.cards.find((c) => c.id === opts.cardId);
+      if (!chatCard) {
+        throw new Error(`Card not found: ${opts.cardId}`);
+      }
+      const matchedMsg = opts.messageId ? chatCard.meta?.chatMessages?.find((m) => m.id === opts.messageId) : void 0;
+      const rawText = (matchedMsg?.text ?? opts.text ?? (typeof chatCard.lastOutput === "string" ? chatCard.lastOutput : chatCard.lastOutput != null ? JSON.stringify(chatCard.lastOutput, null, 2) : "")).trim();
+      if (!rawText) {
+        throw new Error("No response text available to drop as card");
+      }
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const w = DEFAULT_CARD_W + 32;
+      const h = DEFAULT_CARD_H + 24;
+      const spot = seedCardPlacement(
+        doc,
+        { nearCardId: chatCard.id, placement: "right", boxId: chatCard.boxId },
+        w,
+        h
+      );
+      const droppedParsed = parseCard(rawText);
+      const droppedAuthor = droppedParsed.isActionable ? `agent:${chatCard.meta?.sessionHarness || "chat"}` : "user";
+      const newCard = {
+        id: makeId("card"),
+        x: spot.x,
+        y: spot.y,
+        w,
+        h,
+        text: rawText,
+        color: "paper",
+        boxId: chatCard.boxId ?? null,
+        locked: false,
+        author: droppedAuthor,
+        adoptedHash: null,
+        status: "idle",
+        lastOutput: null,
+        lastError: null,
+        lastRunAt: null,
+        createdAt: now,
+        updatedAt: now
+      };
+      doc.cards.push(newCard);
+      if (opts.wireFromChat === true) {
+        doc.wires.push({
+          id: makeId("wire"),
+          fromId: chatCard.id,
+          toId: newCard.id,
+          kind: "context",
+          label: "from chat",
+          author: "user",
+          armedHash: null
+        });
+      }
+      if (newCard.boxId) {
+        packAndFitBoxes(doc);
+      } else {
+        syncBoxMembership(doc);
+      }
+      resolveFieldOverlaps(doc);
+      const saved = this.save(doc, true);
+      return { doc: saved, newCard };
+    });
+  }
   resetCardSession(fieldName, cardId) {
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
@@ -12694,13 +12948,20 @@ ${excerpts.join("\n\n")}` : {
       if (!card) {
         throw new Error(`Card not found: ${cardId}`);
       }
+      const isChat = parseCard(card.text).kind === "chat";
       card.meta = {
         ...card.meta ?? {},
-        sessionId: null,
+        sessionId: isChat ? randomUUID() : null,
         sessionHarness: null,
         sessionTurnCount: 0,
-        lastSentContextHash: null
+        lastSentContextHash: null,
+        ...isChat ? { chatMessages: [] } : {}
       };
+      if (isChat) {
+        card.lastOutput = null;
+        card.lastError = null;
+        card.status = "idle";
+      }
       card.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
       this.save(doc, false);
       return card;
@@ -13446,7 +13707,10 @@ var DispatchSupervisor = class {
         }
         const flowInput = collectFlowInputForCard(doc, card.id);
         const subgraph = compileSubgraph(doc, card.id, flowInput, 1);
-        const ctxHash = sha256(
+        const isChat = parsed.kind === "chat";
+        const wiredContextText = formatWiredContextOnly(subgraph);
+        const hasWiredInputs = wiredContextText !== "(no wired inputs)";
+        const ctxHash = isChat ? sha256(wiredContextText) : sha256(
           JSON.stringify({
             flowInput,
             trusted: subgraph.trustedContext,
@@ -13461,6 +13725,12 @@ var DispatchSupervisor = class {
           sessionId = randomUUID2();
           resumed = false;
           turn = 1;
+        } else if (isChat) {
+          const hasValidSession = isSafeSessionId(card.meta?.sessionId) && (!card.meta?.sessionHarness || card.meta.sessionHarness === resolved.harnessId);
+          sessionId = hasValidSession ? card.meta.sessionId : randomUUID2();
+          const prevTurns = hasValidSession ? card.meta?.sessionTurnCount ?? 0 : 0;
+          resumed = prevTurns > 0;
+          turn = prevTurns + 1;
         } else if (!isSafeSessionId(card.meta?.sessionId) || card.meta?.sessionHarness !== resolved.harnessId) {
           sessionId = randomUUID2();
           resumed = false;
@@ -13470,19 +13740,50 @@ var DispatchSupervisor = class {
           resumed = true;
           turn = (card.meta.sessionTurnCount ?? 1) + 1;
         }
-        const turns = parsed.turns && parsed.turns.length > 0 ? parsed.turns : [parsed.body || card.text];
-        const latestPrompt = turns[turns.length - 1] ?? "";
         let promptText;
-        if (!resumed) {
-          promptText = subgraph.promptEnvelope;
-        } else if (ctxHash !== card.meta?.lastSentContextHash) {
-          promptText = `[Updated wired inputs on the Field]
-${formatWiredContextOnly(subgraph)}
+        if (isChat) {
+          const msgs = card.meta?.chatMessages ?? [];
+          const lastUser = [...msgs].reverse().find((m) => m.role === "user");
+          const userPrompt = lastUser?.text ?? "[Upstream watch input updated \u2014 respond concisely based on updated wired context]";
+          if (!resumed) {
+            const parts = [];
+            if (parsed.body.trim()) {
+              parts.push(`[System / Topic Framing]
+${parsed.body.trim()}`);
+            }
+            if (hasWiredInputs) {
+              parts.push(`[Wired Field Inputs]
+${wiredContextText}`);
+            }
+            if (parts.length > 0) {
+              parts.push(`[User Message]
+${userPrompt}`);
+              promptText = parts.join("\n\n");
+            } else {
+              promptText = userPrompt;
+            }
+          } else if (hasWiredInputs && ctxHash !== card.meta?.lastSentContextHash) {
+            promptText = `[Updated Wired Field Inputs]
+${wiredContextText}
+
+${userPrompt}`;
+          } else {
+            promptText = userPrompt;
+          }
+        } else {
+          const turns = parsed.turns && parsed.turns.length > 0 ? parsed.turns : [parsed.body || card.text];
+          const latestPrompt = turns[turns.length - 1] ?? "";
+          if (!resumed) {
+            promptText = subgraph.promptEnvelope;
+          } else if (ctxHash !== card.meta?.lastSentContextHash) {
+            promptText = `[Updated wired inputs on the Field]
+${wiredContextText}
 
 [Instruction]
 ${latestPrompt}`;
-        } else {
-          promptText = latestPrompt;
+          } else {
+            promptText = latestPrompt;
+          }
         }
         const now = (/* @__PURE__ */ new Date()).toISOString();
         card.status = "running";
@@ -13495,6 +13796,7 @@ ${latestPrompt}`;
         this.store.save(doc, false);
         return {
           abort: false,
+          isChat,
           resolved,
           sessionId,
           resumed,
@@ -13535,6 +13837,20 @@ ${latestPrompt}`;
           const doc = this.store.load(job.fieldName);
           const card = doc.cards.find((c) => c.id === job.cardId);
           if (!card || card.status === "canceled") return;
+          const durationMs = result.durationMs ?? Date.now() - started;
+          const nextChatMessages = prep.isChat ? [
+            ...card.meta?.chatMessages ?? [],
+            {
+              id: `msg_${randomUUID2().slice(0, 8)}`,
+              role: "assistant",
+              text: result.output,
+              createdAt: finishedAt,
+              harness: prep.resolved.harnessId,
+              model: prep.resolved.model,
+              effort: prep.resolved.effort,
+              durationMs
+            }
+          ] : card.meta?.chatMessages;
           card.lastOutput = result.output;
           card.status = "ran";
           card.lastError = null;
@@ -13543,6 +13859,7 @@ ${latestPrompt}`;
           card.meta = {
             ...card.meta ?? {},
             runStartedAt: null,
+            ...nextChatMessages !== void 0 ? { chatMessages: nextChatMessages } : {},
             ...!prep.isEphemeralCron ? {
               sessionId: finalSessionId,
               sessionHarness: prep.resolved.harnessId,
@@ -13561,7 +13878,7 @@ ${latestPrompt}`;
               trigger: job.origin,
               costUsd: result.costUsd ?? null,
               wave: (card.meta?.receipt?.wave ?? 0) + 1,
-              durationMs: result.durationMs ?? Date.now() - started,
+              durationMs,
               finishedAt
             }
           };
@@ -28252,6 +28569,39 @@ async function handleAppSync(store, raw, ctx) {
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }
+    case "chat_send": {
+      if (!input.cardId || !input.message || !input.message.trim()) {
+        throw new Error("chat_send requires cardId and non-empty message");
+      }
+      await store.sendChatMessage(fieldName, input.cardId, input.message, {
+        cwd,
+        supervisor
+      });
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "chat_drop_card": {
+      if (!input.cardId) {
+        throw new Error("chat_drop_card requires cardId");
+      }
+      const { doc } = store.dropChatResponseAsCard(fieldName, {
+        cardId: input.cardId,
+        messageId: input.messageId,
+        text: input.text,
+        wireFromChat: input.wireFromChat
+      });
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor, doc);
+    }
+    case "chat_clear": {
+      if (!input.cardId) {
+        throw new Error("chat_clear requires cardId");
+      }
+      supervisor?.cancelCard(fieldName, input.cardId);
+      store.resetCardSession(fieldName, input.cardId);
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
     default:
       throw new Error(`Unknown app_sync action: ${String(input.action)}`);
   }
@@ -28461,7 +28811,7 @@ function createFieldworkMcpServer(opts) {
     "field_put_card",
     {
       title: "Put Card",
-      description: "Create or update a card on the Field. OMIT x and y unless exact manual coordinates are required \u2014 prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Fieldwork auto-spaces cards with zero overlap. Actionable cards authored by an agent enter as Proposals until the human clicks Adopt.",
+      description: "Create or update a card on the Field (supports plain ideas, /data, /compute, ?, /sh, /<role>, and /chat [harness=claude model=sonnet effort=medium] Optional Title). OMIT x and y unless exact manual coordinates are required \u2014 prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Fieldwork auto-spaces cards with zero overlap. Actionable cards (including /chat) authored by an agent enter as Proposals until the human clicks Adopt.",
       inputSchema: {
         field: external_exports.string().optional(),
         id: external_exports.string().optional(),
@@ -28592,7 +28942,7 @@ function createFieldworkMcpServer(opts) {
     "field_batch",
     {
       title: "Batch Update Field",
-      description: "Atomically create/update/delete multiple cards, boxes, and wires with automatic topological layout (autoLayout defaults to true). Even with autoLayout: false, Fieldwork automatically expands Boxes and resolves any card overlaps.",
+      description: "Atomically create/update/delete multiple cards (including /chat [harness=claude model=sonnet effort=medium] Optional Title), boxes, and wires with automatic topological layout (autoLayout defaults to true). Even with autoLayout: false, Fieldwork automatically expands Boxes and resolves any card overlaps. Agent-authored actionable cards (including /chat) remain Proposals until human Adopt.",
       inputSchema: {
         field: external_exports.string().optional(),
         cards: external_exports.array(
@@ -28984,7 +29334,10 @@ ${rows.join("\n")}`
           "cancel_card",
           "reset_session",
           "set_auto_pause",
-          "set_field_defaults"
+          "set_field_defaults",
+          "chat_send",
+          "chat_drop_card",
+          "chat_clear"
         ]),
         field: external_exports.string().optional(),
         card: external_exports.record(external_exports.unknown()).optional(),
@@ -29001,6 +29354,10 @@ ${rows.join("\n")}`
         mode: external_exports.enum(["deoverlap", "relayout"]).optional(),
         heights: external_exports.record(external_exports.number()).optional(),
         followUp: external_exports.string().optional(),
+        message: external_exports.string().optional(),
+        messageId: external_exports.string().optional(),
+        text: external_exports.string().optional(),
+        wireFromChat: external_exports.boolean().optional(),
         paused: external_exports.boolean().optional(),
         cancelActive: external_exports.boolean().optional(),
         defaults: external_exports.record(
@@ -29608,6 +29965,7 @@ Fieldwork turns a plain-text spatial canvas into a live deterministic + agentic 
 | \`/compute <pipeline>\` or \`\`\`compute\`\`\` block | \`compute\` | Deterministic pipeline: \`filter\`, \`sort\`, \`pick\`, \`map\`, \`dedupe\`, \`group\`, \`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`limit\`, \`template\`, \`calc\` |
 | \`? <expr>\` or \`/if <expr>\` | \`condition\` | Evaluates expression; routes to \`yes\` or \`no\` wires and skips the other branch |
 | \`/sh <cmd>\` or \`/term <cmd>\` | \`shell\` | Runs a shell command with upstream output on \`stdin\` and \`FIELD_INPUT\` |
+| \`/chat [harness=claude model=sonnet effort=medium] Optional Title\` | \`chat\` | Live editorial AI chat card with fresh session on drop ($0 spend), bidirectional wiring IN & OUT, and human-only \`chat_send\` (agent-authored \`/chat\` cards remain Proposals until human Adopt) |
 | \`/<role> <instruction>\` (e.g. \`/reviewer\`, \`/coder\`, \`/claude-code\`, \`/antigravity\`) | \`agent\` | Dispatches a structured prompt envelope with trusted Box context, attachments, unfurled links, & flow input |
 | \`/ask <question>\` | \`ask\` | Places a decision card with clickable options for the human |
 | \`\u2234 ...\` | \`result\` | Materialized output card produced by terminal steps |

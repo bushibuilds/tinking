@@ -436,13 +436,18 @@ export class DispatchSupervisor {
 
         const flowInput = collectFlowInputForCard(doc, card.id);
         const subgraph = compileSubgraph(doc, card.id, flowInput, 1);
-        const ctxHash = sha256(
-          JSON.stringify({
-            flowInput,
-            trusted: subgraph.trustedContext,
-            untrusted: subgraph.untrustedNotes,
-          }),
-        );
+        const isChat = parsed.kind === "chat";
+        const wiredContextText = formatWiredContextOnly(subgraph);
+        const hasWiredInputs = wiredContextText !== "(no wired inputs)";
+        const ctxHash = isChat
+          ? sha256(wiredContextText)
+          : sha256(
+              JSON.stringify({
+                flowInput,
+                trusted: subgraph.trustedContext,
+                untrusted: subgraph.untrustedNotes,
+              }),
+            );
 
         const isEphemeralCron =
           job.origin === "cron" && parsed.agentSpec?.sessionMode !== "resume";
@@ -455,6 +460,15 @@ export class DispatchSupervisor {
           sessionId = randomUUID();
           resumed = false;
           turn = 1;
+        } else if (isChat) {
+          const hasValidSession =
+            isSafeSessionId(card.meta?.sessionId) &&
+            (!card.meta?.sessionHarness ||
+              card.meta.sessionHarness === resolved.harnessId);
+          sessionId = hasValidSession ? card.meta!.sessionId! : randomUUID();
+          const prevTurns = hasValidSession ? card.meta?.sessionTurnCount ?? 0 : 0;
+          resumed = prevTurns > 0;
+          turn = prevTurns + 1;
         } else if (
           !isSafeSessionId(card.meta?.sessionId) ||
           card.meta?.sessionHarness !== resolved.harnessId
@@ -468,19 +482,47 @@ export class DispatchSupervisor {
           turn = (card.meta.sessionTurnCount ?? 1) + 1;
         }
 
-        const turns =
-          parsed.turns && parsed.turns.length > 0
-            ? parsed.turns
-            : [parsed.body || card.text];
-        const latestPrompt = turns[turns.length - 1] ?? "";
-
         let promptText: string;
-        if (!resumed) {
-          promptText = subgraph.promptEnvelope;
-        } else if (ctxHash !== card.meta?.lastSentContextHash) {
-          promptText = `[Updated wired inputs on the Field]\n${formatWiredContextOnly(subgraph)}\n\n[Instruction]\n${latestPrompt}`;
+        if (isChat) {
+          const msgs = card.meta?.chatMessages ?? [];
+          const lastUser = [...msgs].reverse().find((m) => m.role === "user");
+          const userPrompt =
+            lastUser?.text ??
+            "[Upstream watch input updated — respond concisely based on updated wired context]";
+
+          if (!resumed) {
+            const parts: string[] = [];
+            if (parsed.body.trim()) {
+              parts.push(`[System / Topic Framing]\n${parsed.body.trim()}`);
+            }
+            if (hasWiredInputs) {
+              parts.push(`[Wired Field Inputs]\n${wiredContextText}`);
+            }
+            if (parts.length > 0) {
+              parts.push(`[User Message]\n${userPrompt}`);
+              promptText = parts.join("\n\n");
+            } else {
+              promptText = userPrompt;
+            }
+          } else if (hasWiredInputs && ctxHash !== card.meta?.lastSentContextHash) {
+            promptText = `[Updated Wired Field Inputs]\n${wiredContextText}\n\n${userPrompt}`;
+          } else {
+            promptText = userPrompt;
+          }
         } else {
-          promptText = latestPrompt;
+          const turns =
+            parsed.turns && parsed.turns.length > 0
+              ? parsed.turns
+              : [parsed.body || card.text];
+          const latestPrompt = turns[turns.length - 1] ?? "";
+
+          if (!resumed) {
+            promptText = subgraph.promptEnvelope;
+          } else if (ctxHash !== card.meta?.lastSentContextHash) {
+            promptText = `[Updated wired inputs on the Field]\n${wiredContextText}\n\n[Instruction]\n${latestPrompt}`;
+          } else {
+            promptText = latestPrompt;
+          }
         }
 
         const now = new Date().toISOString();
@@ -495,6 +537,7 @@ export class DispatchSupervisor {
 
         return {
           abort: false as const,
+          isChat,
           resolved,
           sessionId,
           resumed,
@@ -544,6 +587,23 @@ export class DispatchSupervisor {
           const card = doc.cards.find((c) => c.id === job.cardId);
           if (!card || card.status === "canceled") return;
 
+          const durationMs = result.durationMs ?? Date.now() - started;
+          const nextChatMessages = prep.isChat
+            ? [
+                ...(card.meta?.chatMessages ?? []),
+                {
+                  id: `msg_${randomUUID().slice(0, 8)}`,
+                  role: "assistant" as const,
+                  text: result.output,
+                  createdAt: finishedAt,
+                  harness: prep.resolved.harnessId,
+                  model: prep.resolved.model,
+                  effort: prep.resolved.effort,
+                  durationMs,
+                },
+              ]
+            : card.meta?.chatMessages;
+
           card.lastOutput = result.output;
           card.status = "ran";
           card.lastError = null;
@@ -552,6 +612,9 @@ export class DispatchSupervisor {
           card.meta = {
             ...(card.meta ?? {}),
             runStartedAt: null,
+            ...(nextChatMessages !== undefined
+              ? { chatMessages: nextChatMessages }
+              : {}),
             ...(!prep.isEphemeralCron
               ? {
                   sessionId: finalSessionId,
@@ -574,7 +637,7 @@ export class DispatchSupervisor {
               trigger: job.origin,
               costUsd: result.costUsd ?? null,
               wave: (card.meta?.receipt?.wave ?? 0) + 1,
-              durationMs: result.durationMs ?? Date.now() - started,
+              durationMs,
               finishedAt,
             },
           };

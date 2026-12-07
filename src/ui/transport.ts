@@ -34,7 +34,10 @@ export interface SyncPayload {
     | "cancel_card"
     | "reset_session"
     | "set_auto_pause"
-    | "set_field_defaults";
+    | "set_field_defaults"
+    | "chat_send"
+    | "chat_drop_card"
+    | "chat_clear";
   field: string;
   card?: PutCardInput;
   cardId?: string;
@@ -53,6 +56,10 @@ export interface SyncPayload {
   paused?: boolean;
   cancelActive?: boolean;
   defaults?: Record<string, { model?: string; effort?: string }>;
+  message?: string;
+  messageId?: string;
+  text?: string;
+  wireFromChat?: boolean;
 }
 
 export interface AdoptPayload {
@@ -176,7 +183,7 @@ export class FieldTransport {
 
   private async tryConnectMcp(): Promise<boolean> {
     try {
-      const app = new App({ name: "Fieldwork", version: "0.3.0" }, {});
+      const app = new App({ name: "Fieldwork", version: "0.4.0" }, {});
 
       // Register handlers BEFORE connect() so no notification is missed
       app.ontoolinput = (params) => {

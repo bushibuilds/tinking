@@ -1,4 +1,4 @@
-# Fieldwork Formal Specification (v0.3.0)
+# Fieldwork Formal Specification (v0.4.0)
 
 > **Fieldwork** is a plain-text spatial whiteboard with a deterministic and agentic programming language built in, delivered as a single harness-agnostic Model Context Protocol (MCP) server and SEP-1865 MCP App.
 
@@ -65,7 +65,7 @@ Every `FieldDocument` consists of four geometric entities plus optional Field-le
 
 #### 2.1.1 Zero-Overlap Visual Layout, Topological Box Columns & 4-Side Wire Routing
 Because LLM agents emit cards without knowing rendered font metrics, wrapped line counts, OpenGraph thumbnail heights, or `/data` mini-table dimensions, Fieldwork enforces **zero pairwise bounding-box overlap** automatically while keeping human hand-dragging tactile and direct:
-1. **True Visual Size Estimation (`estimateVisualCardSize`)**: Combines conservative multi-segment heuristic heights (wrapped text lines, multi-turn thread dividers, receipt bars, in-card output previews, unfurl thumbnails, image/video/document attachments, `/data` & `/compute` mini-tables, `/ask` options, action footers) with browser-reported DOM measurements (`report_heights` synced via `app_sync` and validated against `sha256(card.text)` + output presence), taking $\max(\text{measuredH}, \text{heuristicH})$.
+1. **True Visual Size Estimation (`estimateVisualCardSize`)**: Combines conservative multi-segment heuristic heights (wrapped text lines, multi-turn thread dividers, receipt bars, in-card output previews, unfurl thumbnails, image/video/document attachments, `/data` & `/compute` mini-tables, `/ask` options, action footers) with browser-reported DOM measurements (`report_heights` synced via `app_sync` and validated against `sha256(card.text)` + output presence), taking $\max(\text{measuredH}, \text{heuristicH})$. Fixed-viewport scrollable primitives (`kind === "shell"` at $440 \times 248\text{ px}$ and `kind === "chat"` at $460 \times 500\text{ px}$, $\ge 360 \times 340\text{ px}$) preserve their explicit user-resizable dimensions without auto-shrinking or ballooning on transcript growth.
 2. **Semantic Placement (`nearCardId`, `placement`)**: Agents omit raw `(x, y)` pixel guesses and instead pass `boxId`, `nearCardId` + `placement` (`"right" | "below" | "left" | "above"`), or `field_batch(autoLayout: true)`.
 3. **Topological Sub-Columns Inside Boxes (`packAndFitBoxes`)**:
    - When member cards inside a `Box` share internal wires, Fieldwork computes Kahn topological depths across internal forward edges and arranges connected pipelines into left-to-right columns (`colGap = 152px`, `rowGap = 28px`) so wires flow cleanly without doubling back through card bodies; unconnected member notes pack into a clean 1- or 2-column grid beneath or beside them, and `box.w`, `box.h` auto-expand with `24px` padding.
@@ -88,12 +88,14 @@ ComputeCard    ::= "/compute" Whitespace Pipeline
 ConditionCard  ::= ("?" | "/if") Whitespace Expr              (* kind = "condition", isActionable = true  *)
 ShellCard      ::= ("/sh" | "/term") (Whitespace | "\n") Cmd  (* kind = "shell",     isActionable = true  *)
 AskCard        ::= "/ask" Whitespace Question                 (* kind = "ask",       isActionable = false *)
+ChatCard       ::= "/chat" (Whitespace? "[" AgentAttrs "]")?
+                   (Whitespace TopicTitle)? ("\n" Framing)?   (* kind = "chat",      isActionable = true  *)
 AgentCard      ::= "/" RoleOrHarness (Whitespace? "[" AgentAttrs "]")?
                    (Whitespace | "\n" | EOF)
                    Turn0 ("\n---\n" ">"? Whitespace? TurnN)*  (* kind = "agent",     isActionable = true  *)
 IdeaCard       ::= ArbitraryPlainText                         (* kind = "idea",      isActionable = false *)
 
-RoleOrHarness  ::= [a-zA-Z] [a-zA-Z0-9_-]*                    (* normalized to lowercase; excludes reserved verbs *)
+RoleOrHarness  ::= [a-zA-Z] [a-zA-Z0-9_-]*                    (* normalized to lowercase; excludes reserved verbs & "chat" *)
 AgentAttrs     ::= AgentAttr (Whitespace | ",")* AgentAttrs?
 AgentAttr      ::= ("harness" | "model" | "effort" | "session" | Ident)
                    ("=" | ":") (QuotedString | BareAttrVal)
@@ -102,7 +104,7 @@ DataHeaderOpts ::= ( "file:" RelPath
                    | "(" ("shallow" | "deep") ")" )*
 ```
 
-#### Summary of the Eight Primitives
+#### Summary of the Nine Primitives
 
 | `CardKind` | First-Line Trigger | `isActionable` | Execution Semantics |
 | :--- | :--- | :---: | :--- |
@@ -111,14 +113,15 @@ DataHeaderOpts ::= ( "file:" RelPath
 | **`compute`** | `/compute <ops>` or ```` ```compute ```` | `true` | Runs pure deterministic local data pipeline (`filter`, `sort`, `pick`, `map`, `dedupe`, `group`, `sum`, `avg`, `min`, `max`, `count`, `limit`, `template`, `calc`). |
 | **`condition`** | `? <expr>` or `/if <expr>` | `true` | Evaluates boolean predicate over upstream input; forwards `flowInput` along active `yes` (or `flow` fallback) vs `no` wires and marks the unchosen branch `skipped`. |
 | **`shell`** | `/sh <cmd>` or `/term <cmd>` | `true` | Spatial Terminal Card ($440 \times 248\text{ px}$); runs `/bin/sh -c` in workspace `cwd` (`15s` timeout, `1 MiB` buffer) with upstream payload in `FIELD_INPUT` and `stdin`. |
+| **`chat`** | `/chat [attrs] <optional title>` | `true` | Live Editorial Chat Window ($460 \times 500\text{ px}$); mints an isolated session UUID on drop ($0 spend), ingests wired context/deltas, streams multi-turn replies (`chatMessages[]`), emits `lastOutput` downstream, and drops any reply as a new spatial card (`Drop as Card ↗`). |
 | **`agent`** | `/<roleOrHarness> [attrs] <prompt>` | `true` | Validates `[harness=... model=... effort=... session=...]`, compiles subgraph (or context delta on session resume), and dispatches via `DispatchSupervisor` or yields an `AgentDispatchStep`. |
 | **`ask`** | `/ask <question>` | `false` | Human decision gate (`status = "waiting_ask"`); pauses downstream waves until the human selects an option in the UI. |
 | **`result`** | `∴ <summary>` | `false` | Materialized output artifact placed beside terminal leaf executable steps with full `CardReceipt` provenance. (Intermediate steps also render outputs inline in their card drawer.) |
 
-### 2.3 Agent Card Header Attributes, Multi-Turn Divider Grammar & Inline Micro-Syntax
-1. **Plain-Text Agent Header (`AgentCardSpec` & `rewriteAgentCardHeader`)**:
-   - Optional bracketed key-value pairs on Line 1—e.g. `/claude [model=haiku effort=low] Summarize upstream rows` or `/reviewer [harness=agy model=gemini-4-neon effort=high]`—populate `parsed.agentSpec = { harness?, model?, effort?, sessionMode?, rawAttrs }`.
-   - Changing a UI picker (`Harness`, `Model`, `Effort`) calls `rewriteAgentCardHeader(text, patch)`, updating Line 1 deterministically in plain text while preserving all prompt bodies and follow-up turns.
+### 2.3 Agent & Chat Header Attributes, Multi-Turn Divider Grammar & Inline Micro-Syntax
+1. **Plain-Text Agent & Chat Header (`AgentCardSpec` & `rewriteAgentCardHeader`)**:
+   - Optional bracketed key-value pairs on Line 1—e.g. `/claude [model=haiku effort=low] Summarize upstream rows`, `/reviewer [harness=agy model=gemini-4-neon effort=high]`, or `/chat [harness=claude model=sonnet effort=medium] Product Brainstorm`—populate `parsed.agentSpec = { harness?, model?, effort?, sessionMode?, rawAttrs }`.
+   - Changing a UI picker (`Harness`, `Model`, `Effort`) calls `rewriteAgentCardHeader(text, patch)`, updating Line 1 deterministically in plain text. On `/chat` cards, `rewriteAgentCardHeader` strictly preserves the leading `/chat` primitive token and writes `[harness=<id> ...]` rather than rewriting `/chat` into `/<harness>`.
 2. **Multi-Turn Follow-Up Thread Grammar (`turns[]` & `appendAgentFollowUp`)**:
    - Splitting an agent card body on `\n---\n` yields `parsed.turns: string[]` (stripping leading `> ` markers on follow-up turns $k \ge 1$).
    - Submitting a follow-up in the card's inline thread bar calls `appendAgentFollowUp(text, followUp)`, appending `\n---\n> <followUp>` directly to `card.text` so the entire multi-turn conversation history remains inspectable, editable, and diffable in plain text.
@@ -330,4 +333,42 @@ Each agent card maintains an optional conversation lifecycle in `card.meta` (`se
    - `cancelCard(fieldName, cardId)` (`Stop ■` on `"running"`, `Cancel ✕` on `"queued"`) splices queued jobs immediately or aborts active jobs by signaling **only** the tracked `ChildProcess` handle (`child.kill("SIGTERM")`, escalating after `1,500 ms` to `child.kill("SIGKILL")` if `child.exitCode === null`), stamping `status = "canceled"`.
    - Failed (`"error"`) and `"canceled"` dispatches **never** auto-retry.
 4. **Master Auto-Dispatch Pause (`doc.autoDispatchPaused`)**:
-   - Toggling `Auto: PAUSED` in the top bar (`set_auto_pause`) persists `doc.autoDispatchPaused = true`, drains any pending `"queued"` dispatches to `"canceled"`, suppresses automatic `commit` and `watch` dispatches (marking dirty cards `"stale"` instead), and leaves explicit human `Manual Run ▸` available on demand.
+   - Toggling `Auto: PAUSED` in the top bar (`set_auto_pause`) persists `doc.autoDispatchPaused = true`, drains any pending `"queued"` dispatches to `"canceled"`, suppresses automatic `commit` and `watch` dispatches (marking dirty cards `"stale"` instead), and leaves explicit human `Manual Run ▸` and `/chat` sends available on demand.
+
+---
+
+## 8. Live Editorial `/chat` Card Primitive, Bidirectional Spatial Wiring & Zero-XSS Markdown (v0.4.0)
+
+### 8.1 Drop-and-Talk Session Lifecycle (`$0` Spend on Creation)
+The `/chat` card (`DEFAULT_CHAT_W = 460`, `DEFAULT_CHAT_H = 500`, minimum resize $360 \times 340\text{ px}$) embeds a live, stateful multi-turn conversation window directly on the spatial Field:
+1. **Zero-Spend Provisioning on Drop (`putCard` & `reactToChange`)**:
+   - Dropping a user-authored `/chat` card (`+ Chat` button / `C` shortcut or `/chat [harness=... model=... effort=...] Optional Title`) immediately mints an isolated UUID `card.meta.sessionId`, initializes `chatMessages: []` and `sessionTurnCount: 0`, validates `[harness/model/effort]` at `$0` via `resolveAgentConfig`, and rests in `status = "idle"` with **zero LLM subprocess spawns**. Editing the card's title, framing lines (`parsed.body`), or Harness/Model/Effort pickers never auto-fires an LLM call.
+2. **Stateful Multi-Turn Send & Context-Delta Resume (`sendChatMessage` & `DispatchSupervisor`)**:
+   - Submitting a message in the card composer invokes `store.sendChatMessage(fieldName, cardId, message)`, which verifies `CardTrust ∈ {"owner", "adopted"}` and `$0` `resolveAgentConfig`, appends `{ id, role: "user", text, createdAt }` to `card.meta.chatMessages`, marks `status = "queued"`, and enqueues onto `DispatchSupervisor` (`origin: "manual"`).
+   - **Turn 1 (`!resumed`)**: Combines optional `[System / Topic Framing]` (`parsed.body`), optional `[Wired Field Inputs]` (`compileSubgraph` Trusted vs Untrusted blocks), and `[User Message]` (or sends the user message bare when neither framing nor wired inputs exist).
+   - **Turn $k \ge 2$ (`resumed`)**: Resumes the exact harness session (`claude --resume <id>`, `agy chat --conversation <id>`, `codex exec resume <id>`). If `hasWiredInputs && ctxHash !== lastSentContextHash`, prepends `[Updated Wired Field Inputs]` ahead of the user message; otherwise sends only the user message.
+3. **Harness Switching & Session Reset (`chat_clear` / `resetCardSession`)**:
+   - Changing `harness` on a `/chat` card mints a new `sessionId` and resets `sessionTurnCount = 0` and `lastSentContextHash = null`. Clicking `↺` (`chat_clear`) cancels any active dispatch, clears `chatMessages = []` and `lastOutput = null`, mints a fresh `sessionId`, and returns `status` to `"idle"`.
+
+### 8.2 Bidirectional Spatial Wiring (In & Out) & `Drop as Card ↗`
+```mermaid
+flowchart LR
+  Up["Upstream Cards & Boxes<br/>(/data, notes, /compute, ? branches)"] -->|"flow / context / yes / no / watch"| Chat["/chat [harness=... model=...]<br/>(Stateful Session + Transcript)"]
+  Chat -->|"lastOutput + reactToChange"| Down["Downstream Cards<br/>(/compute, ? condition, watch ⟳)"]
+  Chat -->|"Drop as Card ↗ (zero-overlap)"| Sibling["New Owner Card<br/>(placement: right)"]
+```
+
+- **Wires IN**: Upstream edits across `flow` or `context` wires mark an active `/chat` card (`sessionTurnCount > 0`) as `"stale"` (`🔗 Context updated`, `$0` spent, preserving `chatMessages`) so the next human turn automatically receives `[Updated Wired Field Inputs]`. Armed `watch` (`⟳`) wires auto-enqueue a reactive turn when `!doc.autoDispatchPaused` and within epoch budget.
+- **Wires OUT**: Every completed assistant reply appends `{ id, role: "assistant", text, createdAt, harness, model, effort, durationMs }` to `card.meta.chatMessages`, writes `card.lastOutput = assistantText`, and triggers `store.reactToChange` so downstream `/compute` pipelines, `?` predicates, and `watch` subscribers update live from the conversation.
+- **`Drop as Card ↗` (`dropChatResponseAsCard` / `chat_drop_card`)**: One click on any assistant turn materializes its raw Markdown as a `"user"`-authored spatial card beside the `/chat` card (`nearCardId: chatCard.id`, `placement: "right"`, `boxId: chatCard.boxId`) and runs `packAndFitBoxes` + `resolveFieldOverlaps` to guarantee zero bounding-box overlap.
+
+### 8.3 Human-Only Spend Boundary & Zero-XSS Editorial Markdown (`renderChatMarkdown`)
+1. **App-Only Spend Isolation (`visibility: ["app"]`)**:
+   - `chat_send`, `chat_drop_card`, and `chat_clear` are actions on `app_sync` (`_meta: { ui: { visibility: ["app"] } }`), hidden from MCP `tools/list` so connected models cannot trigger `/chat` LLM turns programmatically. Agent-authored `/chat` cards (`field_put_card` / `field_batch`) enter as `blocked_trust` Proposals with disabled composers until human `Adopt`.
+2. **Editorial Surface, Scroll/Gesture Isolation & LOD**:
+   - Renders on a warm reading surface (`#fcfbf7` light / `#1e1d1b` dark, `14px/1.65` prose, `64ch` measure), preserves `scrollTop` and in-progress `.chat-composer-input` drafts across background SSE snapshots, isolates trackpad `wheel` scrolling (`!ctrlKey && !metaKey`) and pointer text selection from canvas pan/drag, disables magnetic card lean via `PRECISION_ESCAPE_SELECTOR`, supports Camera Focus Mode (`⤢`), and switches to a compact `.chat-lod-summary` tile when `camera.zoom < 0.48`.
+3. **Zero-XSS Markdown Pipeline (`renderChatMarkdown`)**:
+   - Fenced code blocks (```` ```lang ... ``` ````) are extracted into placeholders first with strictly HTML-escaped code bodies and `Copy code` controls.
+   - All remaining prose text is strictly HTML-escaped (`&`, `<`, `>`, `"`, `'`) **before** applying headings (`#`–`###`), blockquotes (`>`), lists, GFM pipe tables, inline code, emphasis, or links.
+   - Hyperlinks permit **only** `http://` and `https://` URLs (`rel="noopener noreferrer" target="_blank"`), unconditionally rejecting `javascript:`, `data:`, `vbscript:`, and `file:` schemes.
+

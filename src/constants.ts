@@ -1,6 +1,6 @@
 export const BRAND = "fieldwork" as const;
 export const BRAND_DISPLAY = "Fieldwork" as const;
-export const VERSION = "0.3.0" as const;
+export const VERSION = "0.4.0" as const;
 
 export const APP_URI = `ui://${BRAND}/canvas.html` as const;
 
@@ -38,5 +38,7 @@ export const DEFAULT_CARD_W = 248;
 export const DEFAULT_CARD_H = 98;
 export const DEFAULT_TERM_W = 440;
 export const DEFAULT_TERM_H = 248;
+export const DEFAULT_CHAT_W = 460;
+export const DEFAULT_CHAT_H = 500;
 export const DEFAULT_BOX_W = 420;
 export const DEFAULT_BOX_H = 280;

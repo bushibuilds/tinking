@@ -4,6 +4,8 @@ import {
   DEFAULT_BOX_W,
   DEFAULT_CARD_H,
   DEFAULT_CARD_W,
+  DEFAULT_CHAT_H,
+  DEFAULT_CHAT_W,
   DEFAULT_TERM_H,
   DEFAULT_TERM_W,
   WIRE_KINDS,
@@ -37,7 +39,7 @@ const MAX_ZOOM = 2.2;
 const FOCUS_ANIM_MS = 240;
 const MAGNETIC_DELAY_MS = 200;
 const PRECISION_ESCAPE_SELECTOR =
-  "a, button, input, select, textarea, video, .fw-port, .fw-tag, .fw-media, .fw-action-bar";
+  "a, button, input, select, textarea, video, .fw-port, .fw-tag, .fw-media, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
 
 // ---- DOM References ----
 const viewport = document.getElementById("canvas-viewport") as HTMLElement;
@@ -51,6 +53,7 @@ const dropOverlay = document.getElementById("drop-overlay") as HTMLElement;
 const fieldSelect = document.getElementById("field-select") as HTMLSelectElement;
 const presenceChips = document.getElementById("presence-chips") as HTMLElement;
 const btnAddCard = document.getElementById("btn-add-card") as HTMLButtonElement;
+const btnAddChat = document.getElementById("btn-add-chat") as HTMLButtonElement | null;
 const btnAddMedia = document.getElementById("btn-add-media") as HTMLButtonElement;
 const btnAddTerm = document.getElementById("btn-add-term") as HTMLButtonElement;
 const btnAddBox = document.getElementById("btn-add-box") as HTMLButtonElement;
@@ -157,6 +160,10 @@ let selectedBoxId: string | null = null;
 let selectedWireId: string | null = null;
 const expandedResultIds = new Set<string>();
 const measuredCardHeights = new Map<string, number>();
+const chatDrafts = new Map<string, string>();
+const chatScrollTops = new Map<string, number>();
+const chatLastMsgCounts = new Map<string, number>();
+const chatLastStatuses = new Map<string, string>();
 
 // Studio state (strictly decoupled from selection so redraws never reopen it!)
 let studioOpen = false;
@@ -726,6 +733,35 @@ const renderHandlers: RenderHandlers = {
       })
       .catch((e) => showToast(String(e)));
   },
+  onChatSend(cardId, message) {
+    void transport
+      .sync({ action: "chat_send", field: currentField, cardId, message })
+      .catch((e) => showToast(String(e)));
+  },
+  onChatDropCard(cardId, messageId) {
+    void transport
+      .sync({ action: "chat_drop_card", field: currentField, cardId, messageId })
+      .then(() => showToast("Dropped response as new card"))
+      .catch((e) => showToast(String(e)));
+  },
+  onChatClear(cardId) {
+    chatDrafts.delete(cardId);
+    chatScrollTops.delete(cardId);
+    void transport
+      .sync({ action: "chat_clear", field: currentField, cardId })
+      .then(() => showToast("Started new chat session"))
+      .catch((e) => showToast(String(e)));
+  },
+  onChatFocus(card) {
+    enterFocusMode(card);
+  },
+  onChatDraftChange(cardId, draft) {
+    if (draft) chatDrafts.set(cardId, draft);
+    else chatDrafts.delete(cardId);
+  },
+  onChatEditTitle(card) {
+    openStudioForExistingCard(card);
+  },
 };
 
 function measureDomCardHeights(): Record<string, number> {
@@ -908,10 +944,23 @@ function buildRenderState() {
     canMessage: transport.canMessage,
     draftWire,
     measuredCardHeights,
+    chatDrafts,
   };
 }
 
 function renderAll(): void {
+  // Snapshot chat transcript scroll positions and focused composer before DOM rebuild
+  cardLayer.querySelectorAll<HTMLElement>("[data-chat-transcript]").forEach((el) => {
+    const cid = el.dataset.chatTranscript;
+    if (cid) chatScrollTops.set(cid, el.scrollTop);
+  });
+
+  const activeEl = document.activeElement as HTMLTextAreaElement | null;
+  const focusedChatComposerId =
+    activeEl?.matches?.("textarea[data-chat-composer]") ? activeEl.dataset.chatComposer || null : null;
+  const composerSelStart = focusedChatComposerId && activeEl ? activeEl.selectionStart : null;
+  const composerSelEnd = focusedChatComposerId && activeEl ? activeEl.selectionEnd : null;
+
   const state = buildRenderState();
 
   renderBoxes(boxLayer, state, renderHandlers);
@@ -921,6 +970,44 @@ function renderAll(): void {
   updateHudActions();
   positionCardActionBar();
   if (!activeDrag) scheduleHeightReport();
+
+  // Restore chat scroll positions or auto-scroll ONLY on new message / active thinking transition
+  for (const card of snapshot.doc.cards) {
+    if (snapshot.parsed[card.id]?.kind !== "chat") continue;
+    const tr = cardLayer.querySelector<HTMLElement>(
+      `[data-chat-transcript="${CSS.escape(card.id)}"]`,
+    );
+    if (!tr) continue;
+    const msgCount = card.meta?.chatMessages?.length ?? 0;
+    const prevCount = chatLastMsgCounts.get(card.id) ?? 0;
+    const prevStatus = chatLastStatuses.get(card.id) ?? "";
+    const enteredBusy =
+      (card.status === "queued" || card.status === "running") &&
+      prevStatus !== "queued" &&
+      prevStatus !== "running";
+
+    if (msgCount > prevCount || enteredBusy) {
+      tr.scrollTop = tr.scrollHeight;
+      chatScrollTops.set(card.id, tr.scrollTop);
+    } else if (chatScrollTops.has(card.id)) {
+      tr.scrollTop = chatScrollTops.get(card.id)!;
+    }
+    chatLastMsgCounts.set(card.id, msgCount);
+    chatLastStatuses.set(card.id, card.status);
+  }
+
+  // Restore active chat composer focus & cursor across SSE re-renders
+  if (focusedChatComposerId) {
+    const ta = cardLayer.querySelector<HTMLTextAreaElement>(
+      `textarea[data-chat-composer="${CSS.escape(focusedChatComposerId)}"]`,
+    );
+    if (ta && !ta.disabled) {
+      ta.focus();
+      if (composerSelStart !== null && composerSelEnd !== null) {
+        ta.setSelectionRange(composerSelStart, composerSelEnd);
+      }
+    }
+  }
 
   if (focusedCardId) {
     const input = cardLayer.querySelector<HTMLInputElement>(
@@ -1268,6 +1355,9 @@ function enterFocusMode(card: Card): void {
   const zoom = clampZoom(Math.min(targetW / Math.max(card.w, 260), targetH / Math.max(card.h, 180)));
   const cx = card.x + card.w / 2;
   const cy = card.y + card.h / 2;
+  const isChat = snapshot.parsed[card.id]?.kind === "chat";
+  const bannerLabel = focusBanner.querySelector("span:first-child");
+  if (bannerLabel) bannerLabel.textContent = isChat ? "Chat Focus Mode" : "Terminal Focus Mode";
 
   animateCameraTo(
     {
@@ -1277,10 +1367,17 @@ function enterFocusMode(card: Card): void {
     },
     FOCUS_ANIM_MS,
     () => {
-      const input = cardLayer.querySelector<HTMLInputElement>(
-        `[data-card-id="${CSS.escape(card.id)}"] .term-focus-input`,
-      );
-      if (input) input.focus();
+      if (isChat) {
+        const ta = cardLayer.querySelector<HTMLTextAreaElement>(
+          `textarea[data-chat-composer="${CSS.escape(card.id)}"]`,
+        );
+        if (ta && !ta.disabled) ta.focus();
+      } else {
+        const input = cardLayer.querySelector<HTMLInputElement>(
+          `[data-card-id="${CSS.escape(card.id)}"] .term-focus-input`,
+        );
+        if (input) input.focus();
+      }
     },
   );
 }
@@ -1332,7 +1429,12 @@ function createOptimisticWire(fromId: string, toId: string): void {
 viewport.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 && e.button !== 1) return;
   const target = e.target as HTMLElement;
-  if (target.closest("button, input, textarea, select, label, a, video")) return;
+  if (target.closest("button, input, textarea, select, label, a, video")) {
+    return;
+  }
+  if (!tapWireFromId && target.closest(".chat-transcript, .chat-composer")) {
+    return;
+  }
 
   clearMagnetic(false);
 
@@ -1554,8 +1656,9 @@ viewport.addEventListener("pointermove", (e) => {
     const dy = (e.clientY - drag.startClientY) / camera.zoom;
     const card = snapshot.doc.cards.find((c) => c.id === drag.cardId);
     if (card) {
-      card.w = Math.max(200, Math.round(drag.origW + dx));
-      card.h = Math.max(120, Math.round(drag.origH + dy));
+      const isChat = snapshot.parsed[card.id]?.kind === "chat";
+      card.w = Math.max(isChat ? 360 : 200, Math.round(drag.origW + dx));
+      card.h = Math.max(isChat ? 340 : 120, Math.round(drag.origH + dy));
       renderAll();
     }
     return;
@@ -1724,7 +1827,13 @@ viewport.addEventListener("pointerup", () => {
 // Double-click canvas -> new card; double-click card -> Studio (or Focus Mode for /sh!)
 viewport.addEventListener("dblclick", (e) => {
   const target = e.target as HTMLElement;
-  if (target.closest("button, input, textarea, select, a, video")) return;
+  if (
+    target.closest(
+      "button, input, textarea, select, a, video, .chat-transcript, .chat-composer",
+    )
+  ) {
+    return;
+  }
 
   const cardEl = target.closest<HTMLElement>(".field-card");
   if (cardEl) {
@@ -1744,10 +1853,19 @@ viewport.addEventListener("dblclick", (e) => {
   openStudioForNewCard(pt.x - DEFAULT_CARD_W / 2, pt.y - 40);
 });
 
-// Wheel pan & zoom
+// Wheel pan & zoom (isolated over chat transcripts & composers so trackpad scrolls chat!)
 viewport.addEventListener(
   "wheel",
   (e) => {
+    const target = e.target as HTMLElement | null;
+    if (
+      !e.ctrlKey &&
+      !e.metaKey &&
+      target?.closest(".chat-transcript, .chat-composer-input")
+    ) {
+      e.stopPropagation();
+      return;
+    }
     e.preventDefault();
     const isPinchOrMouseZoom =
       e.ctrlKey || e.metaKey || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50);
@@ -1763,7 +1881,8 @@ viewport.addEventListener(
       camera.x = sx - (sx - camera.x) * ratio;
       camera.y = sy - (sy - camera.y) * ratio;
       camera.zoom = nextZoom;
-      const crossedStillThreshold = (prevZoom < 0.55) !== (nextZoom < 0.55);
+      const crossedStillThreshold =
+        (prevZoom < 0.55) !== (nextZoom < 0.55) || (prevZoom < 0.48) !== (nextZoom < 0.48);
       applyCameraTransform();
       if (crossedStillThreshold) renderAll();
     } else {
@@ -2090,10 +2209,64 @@ fieldSelect.addEventListener("change", () => {
     .catch((e) => showToast(String(e)));
 });
 
+async function createChatCard(): Promise<void> {
+  closeStudio(false);
+  closeWirePill();
+  const rect = viewport.getBoundingClientRect();
+  const pt = screenToWorld(rect.width / 2, rect.height / 2);
+  const availHarness =
+    snapshot.harnesses?.find((h) => h.id === "claude" && h.available) ||
+    snapshot.harnesses?.find((h) => h.available) ||
+    snapshot.harnesses?.[0];
+  const hId = availHarness?.id || "claude";
+  const fieldDef = snapshot.doc.defaults?.[hId];
+  const model = fieldDef?.model || availHarness?.defaultModel || "sonnet";
+  const effort = fieldDef?.effort || availHarness?.defaultEffort || "medium";
+  const attrs = [`harness=${hId}`, `model=${model}`];
+  if (effort && (!availHarness || availHarness.efforts.length > 0)) {
+    attrs.push(`effort=${effort}`);
+  }
+  const text = `/chat [${attrs.join(" ")}]`;
+  const prevIds = new Set(snapshot.doc.cards.map((c) => c.id));
+
+  try {
+    const nextSnap = await transport.sync({
+      action: "put_card",
+      field: currentField,
+      card: {
+        text,
+        x: Math.round(pt.x - DEFAULT_CHAT_W / 2),
+        y: Math.round(pt.y - DEFAULT_CHAT_H / 2),
+        w: DEFAULT_CHAT_W,
+        h: DEFAULT_CHAT_H,
+        color: "paper",
+      },
+    });
+    const created =
+      nextSnap?.doc.cards.find((c) => !prevIds.has(c.id)) ||
+      nextSnap?.doc.cards[nextSnap.doc.cards.length - 1];
+    if (created) {
+      selectedCardIds.clear();
+      selectedCardIds.add(created.id);
+      renderAll();
+      const ta = cardLayer.querySelector<HTMLTextAreaElement>(
+        `textarea[data-chat-composer="${CSS.escape(created.id)}"]`,
+      );
+      if (ta && !ta.disabled) ta.focus();
+    }
+  } catch (e) {
+    showToast(String(e));
+  }
+}
+
 btnAddCard.addEventListener("click", () => {
   const rect = viewport.getBoundingClientRect();
   const pt = screenToWorld(rect.width / 2, rect.height / 2);
   openStudioForNewCard(pt.x - DEFAULT_CARD_W / 2, pt.y - 50, "", false);
+});
+
+btnAddChat?.addEventListener("click", () => {
+  void createChatCard();
 });
 
 btnAddTerm.addEventListener("click", () => {
@@ -2200,7 +2373,9 @@ function zoomAroundCenter(factor: number): void {
   camera.y = cy - (cy - camera.y) * ratio;
   camera.zoom = nextZoom;
   applyCameraTransform();
-  if ((prevZoom < 0.55) !== (nextZoom < 0.55)) renderAll();
+  if ((prevZoom < 0.55) !== (nextZoom < 0.55) || (prevZoom < 0.48) !== (nextZoom < 0.48)) {
+    renderAll();
+  }
 }
 
 btnZoomIn.addEventListener("click", () => zoomAroundCenter(1.2));
@@ -2281,13 +2456,36 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
+  // C: Drop a live AI Chat card (when no modal/dialog is open)
+  if (
+    !e.shiftKey &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    e.key.toLowerCase() === "c" &&
+    !studioOpen &&
+    !mediaDialog.open &&
+    !lightboxDialog.open &&
+    !docDialog.open
+  ) {
+    e.preventDefault();
+    void createChatCard();
+    return;
+  }
+
   if (e.key === "Enter" && selectedCardIds.size === 1) {
     const id = [...selectedCardIds][0];
     const card = snapshot.doc.cards.find((c) => c.id === id);
     if (card) {
       e.preventDefault();
-      if (snapshot.parsed[card.id]?.kind === "shell") {
+      const selKind = snapshot.parsed[card.id]?.kind;
+      if (selKind === "shell") {
         enterFocusMode(card);
+      } else if (selKind === "chat") {
+        const ta = cardLayer.querySelector<HTMLTextAreaElement>(
+          `textarea[data-chat-composer="${CSS.escape(card.id)}"]`,
+        );
+        if (ta && !ta.disabled) ta.focus();
       } else {
         openStudioForExistingCard(card);
       }
@@ -2305,6 +2503,8 @@ window.addEventListener("keydown", (e) => {
   }
 
   if (e.key === "Backspace" || e.key === "Delete") {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) return;
     if (selectedWireId) {
       const id = selectedWireId;
       snapshot.doc.wires = snapshot.doc.wires.filter((w) => w.id !== id);

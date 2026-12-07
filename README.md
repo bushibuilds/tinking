@@ -17,6 +17,7 @@ A card's first line determines what it is. Everything is plain text stored in `.
 | `/compute <pipeline>` or ```` ```compute ```` | `compute` | Safe, zero-`eval` pipeline: `filter`, `sort`, `pick`, `map`, `dedupe`, `group`, `sum`, `avg`, `min`, `max`, `count`, `limit`, `template`, `calc` |
 | `? <expr>` or `/if <expr>` | `condition` | Evaluates predicate; routes to `yes` or `no` wires and skips the other branch |
 | `/sh <cmd>` or `/term <cmd>` | `shell` | Runs a shell command with upstream output on `stdin` and `FIELD_INPUT` |
+| `/chat [harness=claude model=sonnet effort=medium] Optional Title` | `chat` | Live editorial AI chat window on the canvas: fresh session on drop ($0 spend), full Markdown + per-response Copy & Drop as Card, bidirectional wiring IN (subgraph context + deltas) & OUT (`lastOutput` -> downstream reactive waves); agent-authored `/chat` cards remain Proposals until human Adopt |
 | `/<role> [model=... effort=...] <instruction>` | `agent` | Self-running reactive card with per-harness model/effort validation, multi-turn session resume (`---` / `> follow-up`), and live receipt bar; compiles trusted Box context, attachments, unfurled links, & flow input |
 | `/ask <question>` | `ask` | Decision card with clickable options on the canvas |
 | `∴ ...` | `result` | Materialized output card produced by terminal steps |

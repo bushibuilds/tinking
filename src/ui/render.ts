@@ -6,6 +6,7 @@ import type {
   CardKind,
   CardReceipt,
   CardStatus,
+  ChatMessage,
   EnrichedFieldSnapshot,
   HarnessCatalogEntry,
   ParsedCard,
@@ -165,7 +166,10 @@ export function rewriteAgentHeaderLine(
 
   let nextToken = oldRole;
   if (patch.harness) {
-    if (isRoleHarness || oldRoleLower === "agent") {
+    if (oldRoleLower === "chat") {
+      nextToken = "chat";
+      attrs.set("harness", patch.harness);
+    } else if (isRoleHarness || oldRoleLower === "agent") {
       nextToken = patch.harness;
       attrs.delete("harness");
     } else {
@@ -292,6 +296,7 @@ export interface RenderState {
   canMessage: boolean;
   draftWire: { x1: number; y1: number; x2: number; y2: number } | null;
   measuredCardHeights: Map<string, number>;
+  chatDrafts: Map<string, string>;
 }
 
 export interface RenderHandlers {
@@ -316,6 +321,12 @@ export interface RenderHandlers {
     card: Card,
     patch: { harness?: string; model?: string | null; effort?: string | null },
   ) => void;
+  onChatSend: (cardId: string, message: string) => void;
+  onChatDropCard: (cardId: string, messageId: string) => void;
+  onChatClear: (cardId: string) => void;
+  onChatFocus: (card: Card) => void;
+  onChatDraftChange: (cardId: string, draft: string) => void;
+  onChatEditTitle: (card: Card) => void;
 }
 
 function escapeHtml(s: string): string {
@@ -323,7 +334,242 @@ function escapeHtml(s: string): string {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function copyTextToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+  }
+  return fallbackCopy(text);
+}
+
+function fallbackCopy(text: string): Promise<void> {
+  return new Promise((resolve) => {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+    } catch {
+      // Ignore copy failure in restricted iframe
+    }
+    document.body.removeChild(ta);
+    resolve();
+  });
+}
+
+function formatChatEmojiAndEmphasis(s: string): string {
+  let out = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  out = out.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+  return out;
+}
+
+function formatChatInline(escaped: string): string {
+  // 1. Inline code first so markdown inside backticks isn't transformed
+  const codeTokens: string[] = [];
+  let out = escaped.replace(/`([^`\n]+)`/g, (_, inner) => {
+    const idx = codeTokens.push(`<code>${inner}</code>`) - 1;
+    return `\u0000IC${idx}\u0000`;
+  });
+
+  // 2. Safe Markdown links [label](https?://...) — strictly reject javascript:/data:,
+  //    and tokenize anchors so `*` inside URLs can never corrupt HTML attributes!
+  const linkTokens: string[] = [];
+  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+    const formattedLabel = formatChatEmojiAndEmphasis(label);
+    const idx =
+      linkTokens.push(
+        `<a href="${url}" target="_blank" rel="noopener noreferrer" data-open-url="${url}">${formattedLabel}</a>`,
+      ) - 1;
+    return `\u0000LK${idx}\u0000`;
+  });
+
+  // 3. **bold** and *italic* on non-URL prose
+  out = formatChatEmojiAndEmphasis(out);
+
+  // 4. Restore links and inline code
+  out = out.replace(/\u0000LK(\d+)\u0000/g, (_, i) => linkTokens[Number(i)] || "");
+  out = out.replace(/\u0000IC(\d+)\u0000/g, (_, i) => codeTokens[Number(i)] || "");
+  return out;
+}
+
+/**
+ * Zero-XSS rich Markdown renderer for assistant chat responses.
+ * Extracts fenced code blocks first, HTML-escapes all remaining prose before
+ * block/inline formatting, and allows ONLY http(s) links.
+ */
+export function renderChatMarkdown(raw: string): string {
+  const input = String(raw || "").replace(/\u0000/g, "").replace(/\r\n/g, "\n");
+  const codeBlocks: string[] = [];
+
+  // 1. Extract fenced code blocks (including gracefully closing an unclosed fence at EOF)
+  const linesRaw = input.split("\n");
+  const strippedLines: string[] = [];
+  let inFence = false;
+  let fenceLang = "";
+  let fenceBuf: string[] = [];
+
+  const flushFence = () => {
+    const codeText = fenceBuf.join("\n");
+    const safeLang = escapeHtml(fenceLang || "code");
+    const safeCode = escapeHtml(codeText);
+    const html = `<div class="chat-code-block"><div class="chat-code-bar"><span class="chat-code-lang">${safeLang}</span><button type="button" class="chat-code-copy" data-code="${safeCode}" aria-label="Copy code snippet">Copy code</button></div><pre><code>${safeCode}</code></pre></div>`;
+    const idx = codeBlocks.push(html) - 1;
+    strippedLines.push(`\u0000CB${idx}\u0000`);
+    inFence = false;
+    fenceLang = "";
+    fenceBuf = [];
+  };
+
+  for (const line of linesRaw) {
+    if (!inFence) {
+      const m = line.match(/^\s*```([a-zA-Z0-9_+-]*)\s*$/);
+      if (m) {
+        inFence = true;
+        fenceLang = m[1] || "";
+        fenceBuf = [];
+      } else {
+        strippedLines.push(line);
+      }
+    } else {
+      if (/^\s*```\s*$/.test(line)) {
+        flushFence();
+      } else {
+        fenceBuf.push(line);
+      }
+    }
+  }
+  if (inFence) flushFence();
+
+  // 2. HTML-escape all non-code lines BEFORE applying block/inline Markdown rules
+  const lines = strippedLines.map((l) => (/^\u0000CB\d+\u0000$/.test(l) ? l : escapeHtml(l)));
+
+  // 3. Block parser
+  const blocks: string[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i++;
+      continue;
+    }
+
+    if (/^\u0000CB\d+\u0000$/.test(trimmed)) {
+      blocks.push(trimmed);
+      i++;
+      continue;
+    }
+
+    if (/^---+$/.test(trimmed) || /^\*\*\*+$/.test(trimmed)) {
+      blocks.push("<hr />");
+      i++;
+      continue;
+    }
+
+    const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+    if (headingMatch) {
+      const lvl = headingMatch[1].length;
+      blocks.push(`<h${lvl}>${formatChatInline(headingMatch[2])}</h${lvl}>`);
+      i++;
+      continue;
+    }
+
+    // Blockquote (`&gt; ` after escapeHtml)
+    if (trimmed.startsWith("&gt;")) {
+      const qLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith("&gt;")) {
+        qLines.push(formatChatInline(lines[i].trim().replace(/^&gt;\s?/, "")));
+        i++;
+      }
+      blocks.push(`<blockquote>${qLines.join("<br />")}</blockquote>`);
+      continue;
+    }
+
+    // GFM pipe table
+    const isTableStart = (idx: number): boolean =>
+      idx + 1 < lines.length &&
+      lines[idx].trim().includes("|") &&
+      /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(lines[idx + 1].trim());
+
+    if (isTableStart(i)) {
+      const parseRow = (rowStr: string) =>
+        rowStr
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => formatChatInline(c.trim()));
+
+      const headerCells = parseRow(lines[i]);
+      i += 2; // skip header + separator
+      const bodyRows: string[][] = [];
+      while (i < lines.length && lines[i].trim().includes("|") && lines[i].trim() !== "") {
+        bodyRows.push(parseRow(lines[i]));
+        i++;
+      }
+      const thead = `<thead><tr>${headerCells.map((c) => `<th>${c}</th>`).join("")}</tr></thead>`;
+      const tbody = `<tbody>${bodyRows
+        .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+        .join("")}</tbody>`;
+      blocks.push(`<div class="chat-table-wrap"><table>${thead}${tbody}</table></div>`);
+      continue;
+    }
+
+    // Unordered list
+    if (/^[-*]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+        items.push(`<li>${formatChatInline(lines[i].trim().replace(/^[-*]\s+/, ""))}</li>`);
+        i++;
+      }
+      blocks.push(`<ul>${items.join("")}</ul>`);
+      continue;
+    }
+
+    // Ordered list
+    if (/^\d+[.)]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\d+[.)]\s+/.test(lines[i].trim())) {
+        items.push(`<li>${formatChatInline(lines[i].trim().replace(/^\d+[.)]\s+/, ""))}</li>`);
+        i++;
+      }
+      blocks.push(`<ol>${items.join("")}</ol>`);
+      continue;
+    }
+
+    // Paragraph (coalesce contiguous plain lines)
+    const pLines: string[] = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() !== "" &&
+      !/^\u0000CB\d+\u0000$/.test(lines[i].trim()) &&
+      !/^#{1,3}\s+/.test(lines[i].trim()) &&
+      !/^[-*]\s+/.test(lines[i].trim()) &&
+      !/^\d+[.)]\s+/.test(lines[i].trim()) &&
+      !lines[i].trim().startsWith("&gt;") &&
+      !/^---+$/.test(lines[i].trim()) &&
+      !isTableStart(i)
+    ) {
+      pLines.push(formatChatInline(lines[i].trim()));
+      i++;
+    }
+    if (pLines.length > 0) {
+      blocks.push(`<p>${pLines.join("<br />")}</p>`);
+    }
+  }
+
+  // 4. Restore fenced code blocks
+  return blocks
+    .join("")
+    .replace(/\u0000CB(\d+)\u0000/g, (_, idxStr) => codeBlocks[Number(idxStr)] || "");
 }
 
 function formatBytes(bytes: number): string {
@@ -363,6 +609,8 @@ function kindLabel(parsed?: ParsedCard): string {
       return "? if";
     case "shell":
       return "/sh";
+    case "chat":
+      return "💬 chat";
     case "agent":
       return `/${parsed.role || "agent"}`;
     case "ask":
@@ -1151,6 +1399,382 @@ function renderShellCardContent(
   return wrap;
 }
 
+function renderChatCard(
+  el: HTMLElement,
+  card: Card,
+  parsed: ParsedCard | undefined,
+  trust: TrustState | undefined,
+  isProposal: boolean,
+  isFocused: boolean,
+  state: RenderState,
+  handlers: RenderHandlers,
+): void {
+  const { doc, harnesses } = state.snapshot;
+  const messages: ChatMessage[] = card.meta?.chatMessages ?? [];
+  const headerSpec = parseAgentHeaderLine(card.text, harnesses);
+  const harnessEntry = findHarnessEntry(harnesses, headerSpec.harness);
+  const resolvedHarnessName = harnessEntry?.name || formatHarnessName(headerSpec.harness || "claude");
+  const resolvedModel = headerSpec.model || harnessEntry?.defaultModel || "sonnet";
+  const resolvedEffort = headerSpec.effort || harnessEntry?.defaultEffort || "";
+
+  // Zoomed-out LOD (< 0.48) when not focused
+  if (state.zoom < 0.48 && !isFocused) {
+    const lod = document.createElement("div");
+    lod.className = "chat-lod-summary";
+    const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
+    const preview = lastAssistant
+      ? lastAssistant.text.replace(/\s+/g, " ").slice(0, 140)
+      : "Open or zoom in to chat…";
+    lod.innerHTML = `
+      <div class="chat-lod-title">💬 ${escapeHtml(parsed?.title && !parsed.title.startsWith("/chat") ? parsed.title : "Live Chat")}</div>
+      <div class="chat-lod-meta">${escapeHtml(resolvedHarnessName)} · ${escapeHtml(resolvedModel)} · ${messages.length} message${messages.length === 1 ? "" : "s"}</div>
+      <div class="chat-lod-preview">${escapeHtml(preview)}</div>
+    `;
+    el.appendChild(lod);
+    return;
+  }
+
+  // Incoming wire count
+  const incomingWireCount = doc.wires.filter((w) => w.toId === card.id).length;
+
+  // 1. Header Bar (draggable handle)
+  const head = document.createElement("div");
+  head.className = "chat-card-header";
+  head.dataset.cardDrag = card.id;
+
+  const headLeft = document.createElement("div");
+  headLeft.className = "chat-header-left";
+
+  const rawTitle = parsed?.title || "";
+  const displayTitle =
+    rawTitle && !rawTitle.trim().toLowerCase().startsWith("/chat")
+      ? `💬 ${rawTitle}`
+      : "💬 Chat";
+
+  const titleBtn = document.createElement("button");
+  titleBtn.type = "button";
+  titleBtn.className = "chat-title-btn";
+  titleBtn.textContent = displayTitle;
+  titleBtn.title = "Edit chat title / framing prompt";
+  titleBtn.setAttribute("aria-label", "Edit chat title or framing prompt");
+  titleBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  titleBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    handlers.onChatEditTitle(card);
+  });
+  headLeft.appendChild(titleBtn);
+
+  if (incomingWireCount > 0) {
+    const wirePill = document.createElement("span");
+    wirePill.className = `chat-wired-pill${card.status === "stale" ? " stale" : ""}`;
+    wirePill.textContent =
+      card.status === "stale"
+        ? "🔗 Context updated"
+        : `🔗 ${incomingWireCount} wired`;
+    headLeft.appendChild(wirePill);
+  }
+  head.appendChild(headLeft);
+
+  const controls = document.createElement("div");
+  controls.className = "chat-header-controls";
+  controls.addEventListener("pointerdown", (e) => e.stopPropagation());
+  controls.addEventListener("click", (e) => e.stopPropagation());
+
+  if (harnesses && harnesses.length > 0) {
+    const hSel = document.createElement("select");
+    hSel.className = "agent-picker-select";
+    hSel.setAttribute("aria-label", "Chat harness");
+    const mSel = document.createElement("select");
+    mSel.className = "agent-picker-select";
+    mSel.setAttribute("aria-label", "Chat model");
+    const eSel = document.createElement("select");
+    eSel.className = "agent-picker-select";
+    eSel.setAttribute("aria-label", "Chat effort");
+
+    populateAgentSelects(hSel, mSel, eSel, card.text, harnesses);
+
+    hSel.addEventListener("change", () => {
+      handlers.onAgentSpecChange(card, { harness: hSel.value, model: null, effort: null });
+    });
+    mSel.addEventListener("change", () => {
+      handlers.onAgentSpecChange(card, { model: mSel.value || null });
+    });
+    eSel.addEventListener("change", () => {
+      handlers.onAgentSpecChange(card, { effort: eSel.value || null });
+    });
+
+    controls.appendChild(hSel);
+    controls.appendChild(mSel);
+    controls.appendChild(eSel);
+  }
+
+  const clearBtn = document.createElement("button");
+  clearBtn.type = "button";
+  clearBtn.className = "chat-icon-btn";
+  clearBtn.dataset.action = "chat-clear";
+  clearBtn.setAttribute("aria-label", "Start new chat session");
+  clearBtn.title = "New session (clear transcript)";
+  clearBtn.textContent = "↺";
+  clearBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    handlers.onChatClear(card.id);
+  });
+  controls.appendChild(clearBtn);
+
+  const focusBtn = document.createElement("button");
+  focusBtn.type = "button";
+  focusBtn.className = "chat-icon-btn";
+  focusBtn.dataset.action = "chat-focus";
+  focusBtn.setAttribute("aria-label", "Focus chat card");
+  focusBtn.title = "Focus chat (Esc×2 to exit)";
+  focusBtn.textContent = "⤢";
+  focusBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    handlers.onChatFocus(card);
+  });
+  controls.appendChild(focusBtn);
+
+  head.appendChild(controls);
+  el.appendChild(head);
+
+  // Proposal gate banner
+  if (isProposal) {
+    const pBanner = document.createElement("div");
+    pBanner.className = "chat-proposal-banner";
+    pBanner.innerHTML = `<span>${trust === "changed_since_adopted" ? "Chat changed — re-adopt to continue" : "Proposed chat — adopt to enable"}</span>`;
+    const adoptBtn = document.createElement("button");
+    adoptBtn.type = "button";
+    adoptBtn.className = "proposal-btn";
+    adoptBtn.textContent = "Adopt";
+    adoptBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    adoptBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handlers.onAdoptCard(card);
+    });
+    pBanner.appendChild(adoptBtn);
+    el.appendChild(pBanner);
+  }
+
+  // Error banner
+  if (card.status === "error" && card.lastError) {
+    const errDiv = document.createElement("div");
+    errDiv.className = "card-error-banner";
+    errDiv.style.margin = "8px 12px 0";
+    errDiv.textContent = card.lastError;
+    el.appendChild(errDiv);
+  }
+
+  // 2. Editorial Transcript
+  const transcript = document.createElement("div");
+  transcript.className = "chat-transcript";
+  transcript.dataset.chatTranscript = card.id;
+
+  if (messages.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "chat-empty";
+    const sessShort = card.meta?.sessionId ? `Session #${card.meta.sessionId.slice(0, 6)}` : "Fresh session";
+    const metaStr = [resolvedHarnessName, resolvedModel, resolvedEffort, sessShort]
+      .filter(Boolean)
+      .join(" · ");
+    const hintStr =
+      incomingWireCount > 0
+        ? `Reading ${incomingWireCount} wired card${incomingWireCount === 1 ? "" : "s"} — ask anything`
+        : "Wire any /data or note card into this chat, or start talking below";
+    empty.innerHTML = `
+      <div class="chat-empty-meta">${escapeHtml(metaStr)}</div>
+      <div class="chat-empty-hint">${escapeHtml(hintStr)}</div>
+    `;
+    transcript.appendChild(empty);
+  } else {
+    for (const msg of messages) {
+      if (msg.role === "user") {
+        const uEl = document.createElement("div");
+        uEl.className = "chat-turn-user";
+        uEl.textContent = msg.text;
+        transcript.appendChild(uEl);
+      } else {
+        const aEl = document.createElement("div");
+        aEl.className = "chat-turn-assistant";
+
+        const mdEl = document.createElement("div");
+        mdEl.className = "chat-md";
+        mdEl.innerHTML = renderChatMarkdown(msg.text);
+
+        // Bind safe link clicks & code copy buttons
+        mdEl.querySelectorAll<HTMLAnchorElement>("a[data-open-url]").forEach((a) => {
+          a.addEventListener("pointerdown", (e) => e.stopPropagation());
+          a.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const url = a.dataset.openUrl;
+            if (url) handlers.onOpenLink(url);
+          });
+        });
+
+        mdEl.querySelectorAll<HTMLButtonElement>(".chat-code-copy").forEach((btn) => {
+          btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const code = btn.dataset.code || "";
+            void copyTextToClipboard(code).then(() => {
+              btn.textContent = "Copied ✓";
+              window.setTimeout(() => {
+                btn.textContent = "Copy code";
+              }, 1400);
+            });
+          });
+        });
+
+        aEl.appendChild(mdEl);
+
+        // Response Footer Bar
+        const footer = document.createElement("div");
+        footer.className = "chat-turn-actions";
+
+        const metaParts: string[] = [];
+        if (msg.harness) metaParts.push(msg.harness);
+        if (msg.model) metaParts.push(msg.model);
+        if (msg.effort) metaParts.push(msg.effort);
+        if (typeof msg.durationMs === "number" && msg.durationMs > 0) {
+          metaParts.push(
+            msg.durationMs >= 1000
+              ? `${(msg.durationMs / 1000).toFixed(1)}s`
+              : `${msg.durationMs}ms`,
+          );
+        }
+
+        const metaSpan = document.createElement("span");
+        metaSpan.className = "chat-turn-meta";
+        metaSpan.textContent = metaParts.join(" · ");
+        footer.appendChild(metaSpan);
+
+        const btns = document.createElement("div");
+        btns.className = "chat-turn-btns";
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "chat-action-btn";
+        copyBtn.dataset.action = "chat-copy-msg";
+        copyBtn.dataset.cardId = card.id;
+        copyBtn.dataset.msgId = msg.id;
+        copyBtn.setAttribute("aria-label", "Copy AI response");
+        copyBtn.textContent = "Copy";
+        copyBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+        copyBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          void copyTextToClipboard(msg.text).then(() => {
+            copyBtn.textContent = "Copied ✓";
+            window.setTimeout(() => {
+              copyBtn.textContent = "Copy";
+            }, 1400);
+          });
+        });
+        btns.appendChild(copyBtn);
+
+        const dropBtn = document.createElement("button");
+        dropBtn.type = "button";
+        dropBtn.className = "chat-action-btn chat-action-drop";
+        dropBtn.dataset.action = "chat-drop-msg";
+        dropBtn.dataset.cardId = card.id;
+        dropBtn.dataset.msgId = msg.id;
+        dropBtn.setAttribute("aria-label", "Drop response as new card");
+        dropBtn.textContent = "Drop as Card ↗";
+        dropBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+        dropBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onChatDropCard(card.id, msg.id);
+        });
+        btns.appendChild(dropBtn);
+
+        footer.appendChild(btns);
+        aEl.appendChild(footer);
+        transcript.appendChild(aEl);
+      }
+    }
+  }
+
+  // Live Thinking Indicator
+  if (card.status === "queued" || card.status === "running") {
+    const think = document.createElement("div");
+    think.className = "chat-thinking";
+    think.textContent =
+      card.status === "queued"
+        ? `Queued for ${resolvedHarnessName} · ${resolvedModel}…`
+        : `Thinking with ${resolvedHarnessName} · ${resolvedModel}…`;
+    transcript.appendChild(think);
+  }
+
+  el.appendChild(transcript);
+
+  // 3. Live Bottom Composer
+  const composer = document.createElement("div");
+  composer.className = "chat-composer";
+
+  const textarea = document.createElement("textarea");
+  textarea.className = "chat-composer-input";
+  textarea.dataset.chatComposer = card.id;
+  textarea.rows = 1;
+  textarea.disabled = isProposal;
+  textarea.setAttribute("aria-label", "Chat message input");
+  textarea.placeholder = `Message ${resolvedHarnessName}… (Enter to send, Shift+Enter for newline)`;
+  textarea.value = state.chatDrafts.get(card.id) || "";
+
+  const autoGrow = () => {
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(110, Math.max(34, textarea.scrollHeight))}px`;
+  };
+  textarea.addEventListener("input", () => {
+    autoGrow();
+    handlers.onChatDraftChange(card.id, textarea.value);
+  });
+
+  const isBusy = card.status === "running" || card.status === "queued";
+
+  const triggerSend = () => {
+    if (isProposal || isBusy) return;
+    const text = textarea.value.trim();
+    if (!text) return;
+    textarea.value = "";
+    autoGrow();
+    handlers.onChatDraftChange(card.id, "");
+    handlers.onChatSend(card.id, text);
+  };
+
+  textarea.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      e.stopPropagation();
+      triggerSend();
+    }
+  });
+  composer.appendChild(textarea);
+
+  const actionBtn = document.createElement("button");
+  actionBtn.type = "button";
+  if (isBusy) {
+    actionBtn.className = "chat-send-btn stop";
+    actionBtn.dataset.action = "cancel-card";
+    actionBtn.setAttribute("aria-label", "Stop chat generation");
+    actionBtn.textContent = "Stop ■";
+    actionBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handlers.onCancelCard(card.id);
+    });
+  } else {
+    actionBtn.className = "chat-send-btn";
+    actionBtn.dataset.action = "chat-send";
+    actionBtn.disabled = isProposal;
+    actionBtn.setAttribute("aria-label", "Send chat message");
+    actionBtn.textContent = "Send ↵";
+    actionBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      triggerSend();
+    });
+  }
+  composer.appendChild(actionBtn);
+  el.appendChild(composer);
+}
+
 export function renderCards(
   container: HTMLElement,
   state: RenderState,
@@ -1183,6 +1807,23 @@ export function renderCards(
     el.style.width = `${card.w}px`;
     if (kind === "shell") {
       el.style.height = `${Math.max(card.h || 240, 140)}px`;
+    } else if (kind === "chat") {
+      el.style.height = `${Math.max(card.h || 500, 340)}px`;
+      renderChatCard(el, card, parsed, trust, isProposal, isFocused, state, handlers);
+      const portIn = document.createElement("div");
+      portIn.className = "fw-port port-in";
+      el.appendChild(portIn);
+      const portOut = document.createElement("div");
+      portOut.className = "fw-port port-out";
+      portOut.dataset.portOut = card.id;
+      portOut.title = "Drag to wire";
+      el.appendChild(portOut);
+      const rh = document.createElement("div");
+      rh.className = "resize-handle";
+      rh.dataset.resizeCard = card.id;
+      el.appendChild(rh);
+      container.appendChild(el);
+      continue;
     } else {
       // Non-terminal cards hug their content naturally!
       el.style.height = "auto";

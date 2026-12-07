@@ -1,4 +1,10 @@
-import { DEFAULT_CARD_H, DEFAULT_CARD_W, DEFAULT_TERM_H } from "../constants.js";
+import {
+  DEFAULT_CARD_H,
+  DEFAULT_CARD_W,
+  DEFAULT_CHAT_H,
+  DEFAULT_CHAT_W,
+  DEFAULT_TERM_H,
+} from "../constants.js";
 import type { Box, Card, FieldDocument, ParsedCard } from "../types.js";
 import { sha256 } from "./hash.js";
 import { parseCard } from "./parser.js";
@@ -30,6 +36,12 @@ export function estimateVisualCardSize(
   parsed?: ParsedCard,
 ): { w: number; h: number } {
   const p = parsed ?? parseCard(card.text);
+  if (p.kind === "chat") {
+    return {
+      w: Math.max(card.w || DEFAULT_CHAT_W, 360),
+      h: Math.max(card.h || DEFAULT_CHAT_H, 340),
+    };
+  }
   const w = Math.max(card.w || DEFAULT_CARD_W, 180);
   const hasOutput = card.lastOutput !== undefined && card.lastOutput !== null;
 

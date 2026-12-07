@@ -11,6 +11,7 @@ export type CardKind =
   | "compute"
   | "condition"
   | "shell"
+  | "chat"
   | "agent"
   | "ask"
   | "result";
@@ -163,6 +164,17 @@ export interface CardReceipt {
   finishedAt?: string;
 }
 
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  createdAt: string;
+  harness?: string;
+  model?: string;
+  effort?: string | null;
+  durationMs?: number;
+}
+
 export interface CardMeta {
   askOptions?: AskOption[];
   selectedOption?: string | null;
@@ -180,6 +192,7 @@ export interface CardMeta {
   lastSentContextHash?: string | null;
   lastInputSignature?: string | null;
   runStartedAt?: string | null;
+  chatMessages?: ChatMessage[];
   receipt?: CardReceipt;
   shell?: ShellMeta;
 }

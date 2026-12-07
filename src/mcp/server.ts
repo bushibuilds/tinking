@@ -238,7 +238,10 @@ export interface AppSyncRequest {
     | "cancel_card"
     | "reset_session"
     | "set_auto_pause"
-    | "set_field_defaults";
+    | "set_field_defaults"
+    | "chat_send"
+    | "chat_drop_card"
+    | "chat_clear";
   field?: string;
   card?: PutCardInput;
   cardId?: string;
@@ -254,6 +257,10 @@ export interface AppSyncRequest {
   mode?: "deoverlap" | "relayout";
   heights?: Record<string, number>;
   followUp?: string;
+  message?: string;
+  messageId?: string;
+  text?: string;
+  wireFromChat?: boolean;
   paused?: boolean;
   cancelActive?: boolean;
   defaults?: Record<string, FieldHarnessDefault>;
@@ -449,6 +456,39 @@ export async function handleAppSync(
     }
     case "set_field_defaults": {
       store.setFieldDefaults(fieldName, input.defaults ?? {});
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "chat_send": {
+      if (!input.cardId || !input.message || !input.message.trim()) {
+        throw new Error("chat_send requires cardId and non-empty message");
+      }
+      await store.sendChatMessage(fieldName, input.cardId, input.message, {
+        cwd,
+        supervisor,
+      });
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "chat_drop_card": {
+      if (!input.cardId) {
+        throw new Error("chat_drop_card requires cardId");
+      }
+      const { doc } = store.dropChatResponseAsCard(fieldName, {
+        cardId: input.cardId,
+        messageId: input.messageId,
+        text: input.text,
+        wireFromChat: input.wireFromChat,
+      });
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor, doc);
+    }
+    case "chat_clear": {
+      if (!input.cardId) {
+        throw new Error("chat_clear requires cardId");
+      }
+      supervisor?.cancelCard(fieldName, input.cardId);
+      store.resetCardSession(fieldName, input.cardId);
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }
@@ -720,7 +760,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     {
       title: "Put Card",
       description:
-        "Create or update a card on the Field. OMIT x and y unless exact manual coordinates are required — prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Fieldwork auto-spaces cards with zero overlap. Actionable cards authored by an agent enter as Proposals until the human clicks Adopt.",
+        "Create or update a card on the Field (supports plain ideas, /data, /compute, ?, /sh, /<role>, and /chat [harness=claude model=sonnet effort=medium] Optional Title). OMIT x and y unless exact manual coordinates are required — prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Fieldwork auto-spaces cards with zero overlap. Actionable cards (including /chat) authored by an agent enter as Proposals until the human clicks Adopt.",
       inputSchema: {
         field: z.string().optional(),
         id: z.string().optional(),
@@ -872,7 +912,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     {
       title: "Batch Update Field",
       description:
-        "Atomically create/update/delete multiple cards, boxes, and wires with automatic topological layout (autoLayout defaults to true). Even with autoLayout: false, Fieldwork automatically expands Boxes and resolves any card overlaps.",
+        "Atomically create/update/delete multiple cards (including /chat [harness=claude model=sonnet effort=medium] Optional Title), boxes, and wires with automatic topological layout (autoLayout defaults to true). Even with autoLayout: false, Fieldwork automatically expands Boxes and resolves any card overlaps. Agent-authored actionable cards (including /chat) remain Proposals until human Adopt.",
       inputSchema: {
         field: z.string().optional(),
         cards: z
@@ -1305,6 +1345,9 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
           "reset_session",
           "set_auto_pause",
           "set_field_defaults",
+          "chat_send",
+          "chat_drop_card",
+          "chat_clear",
         ]),
         field: z.string().optional(),
         card: z.record(z.unknown()).optional(),
@@ -1321,6 +1364,10 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
         mode: z.enum(["deoverlap", "relayout"]).optional(),
         heights: z.record(z.number()).optional(),
         followUp: z.string().optional(),
+        message: z.string().optional(),
+        messageId: z.string().optional(),
+        text: z.string().optional(),
+        wireFromChat: z.boolean().optional(),
         paused: z.boolean().optional(),
         cancelActive: z.boolean().optional(),
         defaults: z

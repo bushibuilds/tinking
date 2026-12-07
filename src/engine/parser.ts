@@ -138,7 +138,7 @@ export function parseCard(text: string): ParsedCard {
     }
   }
 
-  const title = extractTitle(firstLine || "(empty)");
+  let title = extractTitle(firstLine || "(empty)");
 
   let kind: CardKind = "idea";
   let isActionable = false;
@@ -208,6 +208,19 @@ export function parseCard(text: string): ParsedCard {
     isActionable = false;
     const qFirst = firstLine.replace(/^\/ask\s*/i, "").trim();
     body = [qFirst, restLines].filter(Boolean).join("\n").trim();
+  } else if (/^\/chat(?:\s|$|\[)/i.test(firstLine)) {
+    const chatMatch = firstLine.match(
+      /^\/chat(?:\s*\[([^\]]*)\])?(?:\s+(.*))?$/i,
+    );
+    kind = "chat";
+    role = "chat";
+    isActionable = true;
+    if (chatMatch?.[1] !== undefined) {
+      agentSpec = parseAgentSpecAttrs(chatMatch[1]);
+    }
+    const topicTitle = (chatMatch?.[2] ?? "").trim();
+    title = topicTitle ? extractTitle(topicTitle) : "Live Chat";
+    body = restLines;
   } else {
     const roleMatch = firstLine.match(
       /^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s*\[([^\]]*)\])?(?:\s+(.*))?$/,
@@ -240,6 +253,9 @@ export function parseCard(text: string): ParsedCard {
         break;
       }
     }
+  }
+  if (!targetHarness && kind === "chat") {
+    targetHarness = "claude";
   }
 
   return {
@@ -279,14 +295,21 @@ export function rewriteAgentCardHeader(
 
   if (match) {
     const existingToken = match[1]!.toLowerCase();
-    token = patch.harness
-      ? patch.harness.trim().toLowerCase()
-      : existingToken;
     if (match[2] !== undefined) {
       attrs = { ...(parseAgentSpecAttrs(match[2]).rawAttrs ?? {}) };
     }
-    if (patch.harness) {
-      delete attrs.harness;
+    if (existingToken === "chat") {
+      token = "chat";
+      if (patch.harness) {
+        attrs.harness = patch.harness.trim().toLowerCase();
+      }
+    } else {
+      token = patch.harness
+        ? patch.harness.trim().toLowerCase()
+        : existingToken;
+      if (patch.harness) {
+        delete attrs.harness;
+      }
     }
     tail = (match[3] ?? "").trim();
   }
