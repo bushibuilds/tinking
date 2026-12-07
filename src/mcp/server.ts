@@ -12,11 +12,17 @@ import {
   VERSION,
   WIRE_KINDS,
 } from "../constants.js";
-import { FieldStore, sha256 } from "../engine/index.js";
+import {
+  DispatchSupervisor,
+  FieldStore,
+  getHarnessCatalog,
+} from "../engine/index.js";
 import type {
   Author,
   CardColor,
   EnrichedFieldSnapshot,
+  FieldDocument,
+  FieldHarnessDefault,
   PutBoxInput,
   PutCardInput,
   PutWireInput,
@@ -226,7 +232,13 @@ export interface AppSyncRequest {
     | "undo"
     | "seed_demo"
     | "tidy"
-    | "report_heights";
+    | "report_heights"
+    | "follow_up"
+    | "run_card"
+    | "cancel_card"
+    | "reset_session"
+    | "set_auto_pause"
+    | "set_field_defaults";
   field?: string;
   card?: PutCardInput;
   cardId?: string;
@@ -241,14 +253,41 @@ export interface AppSyncRequest {
   lineIndex?: number;
   mode?: "deoverlap" | "relayout";
   heights?: Record<string, number>;
+  followUp?: string;
+  paused?: boolean;
+  cancelActive?: boolean;
+  defaults?: Record<string, FieldHarnessDefault>;
   payload?: Record<string, unknown>;
 }
 
-export function handleAppSync(
+export interface ReactiveContext {
+  cwd?: string;
+  supervisor?: DispatchSupervisor;
+  onFieldChanged?: (fieldName: string) => void;
+}
+
+export function enrichWithRuntime(
+  store: FieldStore,
+  fieldName: string,
+  supervisor?: DispatchSupervisor,
+  docOverride?: FieldDocument,
+): EnrichedFieldSnapshot {
+  const snap = store.enrich(docOverride ?? store.load(fieldName));
+  return {
+    ...snap,
+    harnesses: snap.harnesses ?? getHarnessCatalog(),
+    activeDispatches: supervisor ? supervisor.listActive(fieldName) : (snap.activeDispatches ?? []),
+  };
+}
+
+export async function handleAppSync(
   store: FieldStore,
   raw: AppSyncRequest,
-  onFieldChanged?: (fieldName: string) => void,
-): EnrichedFieldSnapshot {
+  ctx?: ReactiveContext | ((fieldName: string) => void),
+): Promise<EnrichedFieldSnapshot> {
+  const reactive: ReactiveContext =
+    typeof ctx === "function" ? { onFieldChanged: ctx } : (ctx ?? {});
+  const { cwd, supervisor, onFieldChanged } = reactive;
   const input: AppSyncRequest = raw.payload
     ? { ...raw, ...(raw.payload as Partial<AppSyncRequest>) }
     : raw;
@@ -256,14 +295,19 @@ export function handleAppSync(
 
   switch (input.action) {
     case "get": {
-      const doc = store.load(fieldName);
-      return store.enrich(doc);
+      return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "put_card": {
       if (!input.card) throw new Error("put_card requires `card` payload");
-      store.putCard(fieldName, { ...input.card, author: "user" });
+      const card = store.putCard(fieldName, { ...input.card, author: "user" });
+      await store.reactToChange(fieldName, {
+        changedCardIds: [card.id],
+        origin: "commit",
+        cwd,
+        supervisor,
+      });
       onFieldChanged?.(fieldName);
-      return store.enrich(store.load(fieldName));
+      return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "move_card": {
       if (!input.cardId || input.x === undefined || input.y === undefined) {
@@ -271,27 +315,34 @@ export function handleAppSync(
       }
       store.moveCard(fieldName, input.cardId, input.x, input.y, input.w, input.h);
       onFieldChanged?.(fieldName);
-      return store.enrich(store.load(fieldName));
+      return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "toggle_todo": {
       if (!input.cardId || input.lineIndex === undefined) {
         throw new Error("toggle_todo requires cardId and lineIndex");
       }
       store.toggleTodo(fieldName, input.cardId, input.lineIndex);
+      await store.reactToChange(fieldName, {
+        changedCardIds: [input.cardId],
+        origin: "commit",
+        cwd,
+        supervisor,
+      });
       onFieldChanged?.(fieldName);
-      return store.enrich(store.load(fieldName));
+      return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "delete_card": {
       if (!input.cardId) throw new Error("delete_card requires cardId");
+      supervisor?.cancelCard(fieldName, input.cardId);
       store.deleteCard(fieldName, input.cardId);
       onFieldChanged?.(fieldName);
-      return store.enrich(store.load(fieldName));
+      return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "put_box": {
       if (!input.box) throw new Error("put_box requires `box` payload");
       store.putBox(fieldName, { ...input.box, author: "user" });
       onFieldChanged?.(fieldName);
-      return store.enrich(store.load(fieldName));
+      return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "move_box": {
       if (!input.boxId || input.x === undefined || input.y === undefined) {
@@ -299,49 +350,107 @@ export function handleAppSync(
       }
       store.moveBox(fieldName, input.boxId, input.x, input.y, input.w, input.h);
       onFieldChanged?.(fieldName);
-      return store.enrich(store.load(fieldName));
+      return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "delete_box": {
       if (!input.boxId) throw new Error("delete_box requires boxId");
       store.deleteBox(fieldName, input.boxId);
       onFieldChanged?.(fieldName);
-      return store.enrich(store.load(fieldName));
+      return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "put_wire": {
       if (!input.wire) throw new Error("put_wire requires `wire` payload");
-      store.putWire(fieldName, { ...input.wire, author: "user" });
+      const wire = store.putWire(fieldName, { ...input.wire, author: "user" });
+      const doc = store.load(fieldName);
+      const fromIsCard = doc.cards.some((c) => c.id === wire.fromId);
+      const changedCardIds = fromIsCard ? [wire.fromId] : [wire.toId];
+      await store.reactToChange(fieldName, {
+        changedCardIds,
+        origin: "edit",
+        cwd,
+        supervisor,
+      });
       onFieldChanged?.(fieldName);
-      return store.enrich(store.load(fieldName));
+      return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "delete_wire": {
       if (!input.wireId) throw new Error("delete_wire requires wireId");
       store.deleteWire(fieldName, input.wireId);
       onFieldChanged?.(fieldName);
-      return store.enrich(store.load(fieldName));
+      return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "undo": {
       store.undo(fieldName);
       onFieldChanged?.(fieldName);
-      return store.enrich(store.load(fieldName));
+      return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "seed_demo": {
       store.seedDemo(fieldName);
       onFieldChanged?.(fieldName);
-      return store.enrich(store.load(fieldName));
+      return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "tidy": {
       const mode = input.mode === "relayout" ? "relayout" : "deoverlap";
       const doc = store.tidyField(fieldName, mode);
       onFieldChanged?.(fieldName);
-      return store.enrich(doc);
+      return enrichWithRuntime(store, fieldName, supervisor, doc);
     }
     case "report_heights": {
       const heights = input.heights;
       if (heights && typeof heights === "object") {
         const doc = store.reportCardHeights(fieldName, heights);
-        return store.enrich(doc);
+        return enrichWithRuntime(store, fieldName, supervisor, doc);
       }
-      return store.enrich(store.load(fieldName));
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "follow_up": {
+      if (!input.cardId || !input.followUp || !input.followUp.trim()) {
+        throw new Error("follow_up requires cardId and non-empty followUp");
+      }
+      await store.followUpCard(fieldName, input.cardId, input.followUp, {
+        cwd,
+        supervisor,
+      });
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "run_card": {
+      if (!input.cardId) throw new Error("run_card requires cardId");
+      await store.reactToChange(fieldName, {
+        changedCardIds: [input.cardId],
+        origin: "manual",
+        cwd,
+        supervisor,
+      });
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "cancel_card": {
+      if (!input.cardId) throw new Error("cancel_card requires cardId");
+      supervisor?.cancelCard(fieldName, input.cardId);
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "reset_session": {
+      if (!input.cardId) throw new Error("reset_session requires cardId");
+      store.resetCardSession(fieldName, input.cardId);
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "set_auto_pause": {
+      const paused = Boolean(input.paused);
+      if (supervisor) {
+        supervisor.setPaused(fieldName, paused, Boolean(input.cancelActive));
+      } else {
+        store.setAutoDispatchPaused(fieldName, paused, Boolean(input.cancelActive));
+      }
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "set_field_defaults": {
+      store.setFieldDefaults(fieldName, input.defaults ?? {});
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
     }
     default:
       throw new Error(`Unknown app_sync action: ${String((input as { action: unknown }).action)}`);
@@ -362,6 +471,7 @@ export async function handleAppAdopt(
   input: AppAdoptRequest,
   cwd?: string,
   onFieldChanged?: (fieldName: string) => void,
+  supervisor?: DispatchSupervisor,
 ): Promise<{ snapshot: EnrichedFieldSnapshot; report?: RunReport }> {
   const fieldName = input.field || "main";
 
@@ -369,29 +479,49 @@ export async function handleAppAdopt(
     case "adopt_card": {
       if (!input.cardId) throw new Error("adopt_card requires cardId");
       store.adoptCard(fieldName, input.cardId, input.expectedText);
+      await store.reactToChange(fieldName, {
+        changedCardIds: [input.cardId],
+        origin: "adopt",
+        cwd,
+        supervisor,
+      });
       onFieldChanged?.(fieldName);
-      return { snapshot: store.enrich(store.load(fieldName)) };
+      return { snapshot: enrichWithRuntime(store, fieldName, supervisor) };
     }
     case "arm_wire": {
       if (!input.wireId) throw new Error("arm_wire requires wireId");
-      store.armWire(fieldName, input.wireId);
+      const wire = store.armWire(fieldName, input.wireId);
+      await store.reactToChange(fieldName, {
+        changedCardIds: [wire.toId],
+        origin: "adopt",
+        cwd,
+        supervisor,
+      });
       onFieldChanged?.(fieldName);
-      return { snapshot: store.enrich(store.load(fieldName)) };
+      return { snapshot: enrichWithRuntime(store, fieldName, supervisor) };
     }
     case "answer_ask": {
       if (!input.cardId || input.answer === undefined) {
         throw new Error("answer_ask requires cardId and answer");
       }
       const report = await store.answerAsk(fieldName, input.cardId, input.answer, cwd);
+      await store.reactToChange(fieldName, {
+        changedCardIds: [input.cardId],
+        origin: "adopt",
+        cwd,
+        supervisor,
+      });
       onFieldChanged?.(fieldName);
-      return { snapshot: store.enrich(store.load(fieldName)), report };
+      return { snapshot: enrichWithRuntime(store, fieldName, supervisor), report };
     }
     case "adopt_all": {
+      const changedIds: string[] = [];
       const snap = store.enrich(store.load(fieldName));
       for (const card of snap.doc.cards) {
         const trust = snap.cardTrust[card.id];
         if (trust === "proposal" || trust === "changed_since_adopted") {
           store.adoptCard(fieldName, card.id);
+          changedIds.push(card.id);
         }
       }
       const snapAfterCards = store.enrich(store.load(fieldName));
@@ -399,10 +529,19 @@ export async function handleAppAdopt(
         const wTrust = snapAfterCards.wireTrust[wire.id];
         if (wTrust === "unarmed" || wTrust === "disarmed_by_change") {
           store.armWire(fieldName, wire.id);
+          changedIds.push(wire.toId);
         }
       }
+      if (changedIds.length > 0 && supervisor) {
+        await store.reactToChange(fieldName, {
+          changedCardIds: Array.from(new Set(changedIds)),
+          origin: "adopt",
+          cwd,
+          supervisor,
+        });
+      }
       onFieldChanged?.(fieldName);
-      return { snapshot: store.enrich(store.load(fieldName)) };
+      return { snapshot: enrichWithRuntime(store, fieldName, supervisor) };
     }
     default:
       throw new Error(
@@ -416,12 +555,19 @@ export interface CreateMcpServerOptions {
   cwd?: string;
   harness?: string;
   agentName?: string;
+  supervisor?: DispatchSupervisor;
   onFieldChanged?: (fieldName: string) => void;
 }
 
 export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServer {
   const { store, onFieldChanged } = opts;
   const cwd = opts.cwd ?? process.cwd();
+  const supervisor =
+    opts.supervisor ??
+    new DispatchSupervisor(store, {
+      defaultCwd: cwd,
+      onUpdate: onFieldChanged,
+    });
   const harness = detectHarness(opts.harness);
   const agentName = defaultAgentDisplayName(harness, opts.agentName);
   const color = harnessColor(harness);
@@ -507,7 +653,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
         doc = store.seedDemo(fieldName);
         onFieldChanged?.(fieldName);
       }
-      const snapshot = store.enrich(doc);
+      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
       return {
         content: [{ type: "text", text: store.renderSummary(doc) }],
         structuredContent: asRecord(snapshot),
@@ -530,7 +676,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
       const fieldName = args.field || "main";
       touch(fieldName, "field_read");
       const doc = store.load(fieldName);
-      const snapshot = store.enrich(doc);
+      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
 
       const extra: string[] = [store.renderSummary(doc)];
       const readyCards = doc.cards.filter((c) => c.status === "ready");
@@ -625,7 +771,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
       touch(fieldName, "field_put_card", "active", card.id);
       onFieldChanged?.(fieldName);
       const doc = store.load(fieldName);
-      const snapshot = store.enrich(doc);
+      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
       const trust = snapshot.cardTrust[card.id];
       return {
         content: [
@@ -794,7 +940,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
       });
       touch(fieldName, "field_batch");
       onFieldChanged?.(fieldName);
-      const snapshot = store.enrich(doc);
+      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
       return {
         content: [{ type: "text", text: store.renderSummary(doc) }],
         structuredContent: asRecord(snapshot),
@@ -956,7 +1102,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
       touch(fieldName, "field_undo");
       onFieldChanged?.(fieldName);
       const doc = restored ?? store.load(fieldName);
-      const snapshot = store.enrich(doc);
+      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
       return {
         content: [
           {
@@ -1072,7 +1218,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
       const fieldName = args.field || "main";
       touch(fieldName, "field_agents");
       const doc = store.load(fieldName);
-      const snapshot = store.enrich(doc);
+      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
       const rows = [
         `| Harness | Name | Status | Field | Card | Last Action |`,
         `| --- | --- | --- | --- | --- | --- |`,
@@ -1115,7 +1261,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
       const doc = store.tidyField(fieldName, mode);
       touch(fieldName, `field_tidy:${mode}`);
       onFieldChanged?.(fieldName);
-      const snapshot = store.enrich(doc);
+      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
       return {
         content: [
           {
@@ -1153,6 +1299,12 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
           "seed_demo",
           "tidy",
           "report_heights",
+          "follow_up",
+          "run_card",
+          "cancel_card",
+          "reset_session",
+          "set_auto_pause",
+          "set_field_defaults",
         ]),
         field: z.string().optional(),
         card: z.record(z.unknown()).optional(),
@@ -1168,12 +1320,27 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
         lineIndex: z.number().optional(),
         mode: z.enum(["deoverlap", "relayout"]).optional(),
         heights: z.record(z.number()).optional(),
+        followUp: z.string().optional(),
+        paused: z.boolean().optional(),
+        cancelActive: z.boolean().optional(),
+        defaults: z
+          .record(
+            z.object({
+              model: z.string().optional(),
+              effort: z.string().optional(),
+            }),
+          )
+          .optional(),
         payload: z.record(z.unknown()).optional(),
       },
       _meta: APP_ONLY_META,
     },
     async (args) => {
-      const snapshot = handleAppSync(store, args as unknown as AppSyncRequest, onFieldChanged);
+      const snapshot = await handleAppSync(store, args as unknown as AppSyncRequest, {
+        cwd,
+        supervisor,
+        onFieldChanged,
+      });
       return {
         content: [{ type: "text", text: "ok" }],
         structuredContent: asRecord(snapshot),
@@ -1202,6 +1369,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
         args as AppAdoptRequest,
         cwd,
         onFieldChanged,
+        args.action === "adopt_all" ? undefined : supervisor,
       );
       return {
         content: [{ type: "text", text: "ok" }],
@@ -1226,8 +1394,18 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     async (args) => {
       const fieldName = args.field || "main";
       const report = await store.run(fieldName, { targetId: args.targetId, cwd });
+      // Also dispatch ready/stale trusted agent cards via supervisor when Run is clicked in UI
+      const readyAgentIds = report.pendingAgentSteps.map((s) => s.cardId);
+      if (readyAgentIds.length > 0) {
+        await store.reactToChange(fieldName, {
+          changedCardIds: readyAgentIds,
+          origin: "manual",
+          cwd,
+          supervisor,
+        });
+      }
       onFieldChanged?.(fieldName);
-      const snapshot = store.enrich(store.load(fieldName));
+      const snapshot = enrichWithRuntime(store, fieldName, supervisor);
       return {
         content: [{ type: "text", text: formatRunReport(report) }],
         structuredContent: asRecord({ ...snapshot, snapshot, report }),

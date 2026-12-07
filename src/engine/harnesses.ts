@@ -1,0 +1,551 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import type {
+  Card,
+  FieldDocument,
+  HarnessCatalogEntry,
+  ParsedCard,
+} from "../types.js";
+import { parseCard } from "./parser.js";
+
+export interface HarnessRunParams {
+  cardId: string;
+  fieldName: string;
+  prompt: string;
+  model: string;
+  effort: string | null;
+  sessionId: string | null;
+  resumed: boolean;
+  turn: number;
+  cwd: string;
+  signal: AbortSignal;
+  onSpawn?: (child: ChildProcess) => void;
+}
+
+export interface HarnessRunResult {
+  output: string;
+  sessionId?: string | null;
+  canonicalModel?: string;
+  costUsd?: number | null;
+  durationMs: number;
+}
+
+export interface HarnessAdapter extends HarnessCatalogEntry {
+  run: (params: HarnessRunParams) => Promise<HarnessRunResult>;
+}
+
+const binaryProbeCache = new Map<string, string | null>();
+
+const SAFE_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
+
+export function isSafeSessionId(value: unknown): value is string {
+  return typeof value === "string" && SAFE_SESSION_ID_RE.test(value);
+}
+
+function probeBinary(cmd: string): string | null {
+  if (binaryProbeCache.has(cmd)) {
+    return binaryProbeCache.get(cmd) ?? null;
+  }
+  const pathEnv = process.env.PATH ?? "";
+  const dirs = pathEnv.split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    const candidate = path.join(dir, cmd);
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      const st = fs.statSync(candidate);
+      if (st.isFile()) {
+        binaryProbeCache.set(cmd, candidate);
+        return candidate;
+      }
+    } catch {
+      // continue searching PATH
+    }
+  }
+  binaryProbeCache.set(cmd, null);
+  return null;
+}
+
+function buildCleanEnv(stripClaudeNesting: boolean): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (stripClaudeNesting) {
+    delete env.CLAUDECODE;
+    delete env.CLAUDE_CODE_ENTRYPOINT;
+  }
+  return env;
+}
+
+function spawnHarnessProcess(
+  binary: string,
+  args: string[],
+  opts: {
+    cwd: string;
+    env: NodeJS.ProcessEnv;
+    signal: AbortSignal;
+    onSpawn?: (child: ChildProcess) => void;
+  },
+): Promise<{ exitCode: number | null; stdout: string; stderr: string; durationMs: number }> {
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    if (opts.signal.aborted) {
+      reject(new Error("Dispatch canceled before spawn"));
+      return;
+    }
+
+    const child = spawn(binary, args, {
+      cwd: opts.cwd,
+      env: opts.env,
+      shell: false,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    opts.onSpawn?.(child);
+
+    let stdout = "";
+    let stderr = "";
+    const MAX_CAPTURE = 4 * 1024 * 1024;
+
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (stdout.length < MAX_CAPTURE) {
+        stdout += chunk.toString("utf8");
+      }
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      if (stderr.length < MAX_CAPTURE) {
+        stderr += chunk.toString("utf8");
+      }
+    });
+
+    const onAbort = () => {
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // ignore
+      }
+    };
+    opts.signal.addEventListener("abort", onAbort, { once: true });
+
+    child.on("error", (err) => {
+      opts.signal.removeEventListener("abort", onAbort);
+      reject(err);
+    });
+
+    child.on("close", (code) => {
+      opts.signal.removeEventListener("abort", onAbort);
+      resolve({
+        exitCode: code,
+        stdout,
+        stderr,
+        durationMs: Date.now() - started,
+      });
+    });
+  });
+}
+
+function createBuiltinAdapters(): HarnessAdapter[] {
+  const claudeBin = probeBinary("claude");
+  const agyBin = probeBinary("agy");
+  const codexBin = probeBinary("codex");
+
+  const claudeAdapter: HarnessAdapter = {
+    id: "claude",
+    aliases: ["claude-code"],
+    name: "Claude Code",
+    available: Boolean(claudeBin),
+    binaryPath: claudeBin,
+    defaultModel: "sonnet",
+    defaultEffort: "medium",
+    models: [
+      { id: "haiku", label: "Claude Haiku (Small / Fast)" },
+      { id: "sonnet", label: "Claude Sonnet (Balanced)" },
+      { id: "opus", label: "Claude Opus (Large / Deep)" },
+      { id: "fable", label: "Claude Fable" },
+    ],
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+    async run(params) {
+      const bin = probeBinary("claude");
+      if (!bin) {
+        throw new Error("Claude CLI binary ('claude') not found on PATH.");
+      }
+      const args: string[] = [
+        "-p",
+        "--output-format",
+        "json",
+        "--model",
+        params.model,
+      ];
+      if (params.effort) {
+        args.push("--effort", params.effort);
+      }
+      args.push("--disallowedTools", "mcp__fieldwork__*");
+      if (params.sessionId && !isSafeSessionId(params.sessionId)) {
+        throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
+      }
+      if (params.resumed && params.sessionId) {
+        args.push("--resume", params.sessionId);
+      } else if (params.sessionId) {
+        args.push("--session-id", params.sessionId);
+      }
+      args.push("--", params.prompt);
+
+      const res = await spawnHarnessProcess(bin, args, {
+        cwd: params.cwd,
+        env: buildCleanEnv(true),
+        signal: params.signal,
+        onSpawn: params.onSpawn,
+      });
+
+      if (params.signal.aborted) {
+        throw new Error("Canceled");
+      }
+
+      const rawOut = res.stdout.trim();
+      let parsedJson: Record<string, unknown> | null = null;
+      if (rawOut) {
+        try {
+          parsedJson = JSON.parse(rawOut) as Record<string, unknown>;
+        } catch {
+          // Try last JSON line if stdout has preamble
+          const lastLine = rawOut.split(/\r?\n/).reverse().find((l) => l.trim().startsWith("{"));
+          if (lastLine) {
+            try {
+              parsedJson = JSON.parse(lastLine) as Record<string, unknown>;
+            } catch {
+              parsedJson = null;
+            }
+          }
+        }
+      }
+
+      if (res.exitCode !== 0 || parsedJson?.is_error === true) {
+        const errMsg =
+          (typeof parsedJson?.result === "string" && parsedJson.result) ||
+          res.stderr.trim() ||
+          rawOut ||
+          `claude exited with code ${res.exitCode}`;
+        throw new Error(errMsg);
+      }
+
+      let canonicalModel: string | undefined;
+      if (parsedJson?.modelUsage && typeof parsedJson.modelUsage === "object") {
+        const vals = Object.values(
+          parsedJson.modelUsage as Record<string, { canonicalModel?: string }>,
+        );
+        if (vals[0]?.canonicalModel) {
+          canonicalModel = vals[0].canonicalModel;
+        }
+      }
+
+      return {
+        output:
+          typeof parsedJson?.result === "string"
+            ? parsedJson.result
+            : rawOut,
+        sessionId:
+          typeof parsedJson?.session_id === "string"
+            ? parsedJson.session_id
+            : params.sessionId,
+        canonicalModel,
+        costUsd:
+          typeof parsedJson?.total_cost_usd === "number"
+            ? parsedJson.total_cost_usd
+            : null,
+        durationMs:
+          typeof parsedJson?.duration_ms === "number"
+            ? parsedJson.duration_ms
+            : res.durationMs,
+      };
+    },
+  };
+
+  const agyAdapter: HarnessAdapter = {
+    id: "agy",
+    aliases: ["antigravity"],
+    name: "Google Antigravity",
+    available: Boolean(agyBin),
+    binaryPath: agyBin,
+    defaultModel: "gemini-4-neon",
+    defaultEffort: "medium",
+    models: [
+      {
+        id: "gemini-4-neon",
+        label: "Gemini 4 Neon",
+        efforts: ["low", "medium", "high", "xhigh"],
+      },
+      {
+        id: "gemini-4-carbon",
+        label: "Gemini 4 Carbon",
+        efforts: ["low", "medium", "high"],
+      },
+      {
+        id: "gemini-4-hydrogen",
+        label: "Gemini 4 Hydrogen",
+        efforts: ["low", "medium", "high", "xhigh"],
+      },
+      {
+        id: "claude-sonnet-5-5",
+        label: "Claude Sonnet 5.5 (AGY)",
+        efforts: ["low", "medium", "high"],
+      },
+      {
+        id: "claude-opus-5-5",
+        label: "Claude Opus 5.5 (AGY)",
+        efforts: ["low", "medium", "high"],
+      },
+    ],
+    efforts: ["low", "medium", "high", "xhigh"],
+    async run(params) {
+      const bin = probeBinary("agy");
+      if (!bin) {
+        throw new Error("Antigravity CLI binary ('agy') not found on PATH.");
+      }
+      const args: string[] = ["chat", "--model", params.model];
+      if (params.effort) {
+        args.push("--effort", params.effort);
+      }
+      if (params.sessionId && !isSafeSessionId(params.sessionId)) {
+        throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
+      }
+      if (params.resumed && params.sessionId) {
+        args.push("--conversation", params.sessionId);
+      }
+      args.push("--", params.prompt);
+
+      const res = await spawnHarnessProcess(bin, args, {
+        cwd: params.cwd,
+        env: buildCleanEnv(false),
+        signal: params.signal,
+        onSpawn: params.onSpawn,
+      });
+
+      if (params.signal.aborted) {
+        throw new Error("Canceled");
+      }
+      if (res.exitCode !== 0) {
+        throw new Error(
+          res.stderr.trim() || res.stdout.trim() || `agy exited with code ${res.exitCode}`,
+        );
+      }
+      return {
+        output: res.stdout.trim(),
+        sessionId: params.sessionId,
+        durationMs: res.durationMs,
+      };
+    },
+  };
+
+  const codexAdapter: HarnessAdapter = {
+    id: "codex",
+    aliases: ["openai-codex"],
+    name: "Codex",
+    available: Boolean(codexBin),
+    binaryPath: codexBin,
+    defaultModel: "o4-mini",
+    defaultEffort: "medium",
+    models: [
+      { id: "o4-mini", label: "o4-mini" },
+      { id: "o3", label: "o3" },
+      { id: "codex-mini", label: "codex-mini" },
+    ],
+    efforts: ["low", "medium", "high"],
+    async run(params) {
+      const bin = probeBinary("codex");
+      if (!bin) {
+        throw new Error("Codex CLI binary ('codex') not found on PATH.");
+      }
+      if (params.sessionId && !isSafeSessionId(params.sessionId)) {
+        throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
+      }
+      const args: string[] =
+        params.resumed && params.sessionId
+          ? ["exec", "resume", params.sessionId, "--model", params.model, "--", params.prompt]
+          : ["exec", "--model", params.model, "--", params.prompt];
+
+      const res = await spawnHarnessProcess(bin, args, {
+        cwd: params.cwd,
+        env: buildCleanEnv(false),
+        signal: params.signal,
+        onSpawn: params.onSpawn,
+      });
+
+      if (params.signal.aborted) {
+        throw new Error("Canceled");
+      }
+      if (res.exitCode !== 0) {
+        throw new Error(
+          res.stderr.trim() || res.stdout.trim() || `codex exited with code ${res.exitCode}`,
+        );
+      }
+      return {
+        output: res.stdout.trim(),
+        sessionId: params.sessionId,
+        durationMs: res.durationMs,
+      };
+    },
+  };
+
+  return [claudeAdapter, agyAdapter, codexAdapter];
+}
+
+const adapterRegistry = new Map<string, HarnessAdapter>();
+for (const a of createBuiltinAdapters()) {
+  adapterRegistry.set(a.id, a);
+}
+
+export function registerHarnessAdapter(adapter: HarnessAdapter): void {
+  adapterRegistry.set(adapter.id.toLowerCase(), {
+    ...adapter,
+    id: adapter.id.toLowerCase(),
+    aliases: adapter.aliases.map((x) => x.toLowerCase()),
+  });
+}
+
+export function unregisterHarnessAdapter(id: string): void {
+  adapterRegistry.delete(id.toLowerCase());
+}
+
+export function getHarnessAdapter(idOrAlias: string): HarnessAdapter | undefined {
+  const key = idOrAlias.toLowerCase().trim();
+  const direct = adapterRegistry.get(key);
+  if (direct) return direct;
+  for (const adapter of adapterRegistry.values()) {
+    if (adapter.aliases.includes(key)) {
+      return adapter;
+    }
+  }
+  return undefined;
+}
+
+export function getHarnessCatalog(): HarnessCatalogEntry[] {
+  return [...adapterRegistry.values()].map((a) => ({
+    id: a.id,
+    aliases: [...a.aliases],
+    name: a.name,
+    available: a.available,
+    binaryPath: a.binaryPath ?? null,
+    defaultModel: a.defaultModel,
+    models: a.models.map((m) => ({
+      ...m,
+      ...(m.efforts ? { efforts: [...m.efforts] } : {}),
+    })),
+    efforts: [...a.efforts],
+    defaultEffort: a.defaultEffort ?? null,
+  }));
+}
+
+export type ResolvedAgentConfig =
+  | {
+      ok: true;
+      harnessId: string;
+      adapter: HarnessAdapter;
+      model: string;
+      effort: string | null;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+export function resolveAgentConfig(
+  doc: FieldDocument,
+  card: Card,
+  parsed?: ParsedCard,
+): ResolvedAgentConfig {
+  const p = parsed ?? parseCard(card.text);
+  const validHarnesses = [...adapterRegistry.keys()].join(", ");
+
+  let adapter: HarnessAdapter | undefined;
+
+  if (p.agentSpec?.harness) {
+    adapter = getHarnessAdapter(p.agentSpec.harness);
+    if (!adapter) {
+      return {
+        ok: false,
+        error: `Unknown harness '${p.agentSpec.harness}'. Valid harnesses: ${validHarnesses}.`,
+      };
+    }
+  } else if (p.role && getHarnessAdapter(p.role)) {
+    adapter = getHarnessAdapter(p.role);
+  } else if (p.targetHarness && getHarnessAdapter(p.targetHarness)) {
+    adapter = getHarnessAdapter(p.targetHarness);
+  } else {
+    // Generic role like /reviewer, /coder, /agent -> resolve via Field defaults, else claude/agy
+    if (doc.defaults) {
+      for (const hKey of Object.keys(doc.defaults)) {
+        const found = getHarnessAdapter(hKey);
+        if (found) {
+          adapter = found;
+          break;
+        }
+      }
+    }
+    if (!adapter) {
+      const claude = getHarnessAdapter("claude");
+      const agy = getHarnessAdapter("agy");
+      adapter = claude?.available ? claude : agy?.available ? agy : claude ?? agy;
+    }
+  }
+
+  if (!adapter) {
+    return {
+      ok: false,
+      error: `No harness adapter available. Valid harnesses: ${validHarnesses}.`,
+    };
+  }
+
+  const fieldDefault = doc.defaults?.[adapter.id];
+  const model =
+    p.agentSpec?.model ?? fieldDefault?.model ?? adapter.defaultModel;
+
+  const modelInfo = adapter.models.find((m) => m.id === model);
+  if (!modelInfo) {
+    const validIds = adapter.models.map((m) => m.id).join(", ");
+    return {
+      ok: false,
+      error: `Unknown model '${model}' for harness '${adapter.id}'. Valid models: ${validIds}.`,
+    };
+  }
+
+  const allowedEfforts = modelInfo.efforts ?? adapter.efforts;
+
+  if (p.agentSpec?.effort !== undefined) {
+    if (
+      allowedEfforts.length === 0 ||
+      !allowedEfforts.includes(p.agentSpec.effort)
+    ) {
+      return {
+        ok: false,
+        error: `Unknown effort '${p.agentSpec.effort}' for ${adapter.id}/${model}. Valid efforts: ${allowedEfforts.join(", ") || "none"}.`,
+      };
+    }
+  }
+
+  let effort: string | null = null;
+  if (p.agentSpec?.effort !== undefined) {
+    effort = p.agentSpec.effort;
+  } else if (fieldDefault?.effort !== undefined) {
+    if (
+      allowedEfforts.length === 0 ||
+      !allowedEfforts.includes(fieldDefault.effort)
+    ) {
+      return {
+        ok: false,
+        error: `Unknown effort '${fieldDefault.effort}' for ${adapter.id}/${model}. Valid efforts: ${allowedEfforts.join(", ") || "none"}.`,
+      };
+    }
+    effort = fieldDefault.effort;
+  } else if (allowedEfforts.length > 0) {
+    effort =
+      adapter.defaultEffort && allowedEfforts.includes(adapter.defaultEffort)
+        ? adapter.defaultEffort
+        : allowedEfforts[0] ?? null;
+  }
+
+  return {
+    ok: true,
+    harnessId: adapter.id,
+    adapter,
+    model,
+    effort,
+  };
+}

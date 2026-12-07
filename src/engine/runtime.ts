@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -30,11 +30,13 @@ import type {
   CompiledContextEntry,
   EnrichedFieldSnapshot,
   FieldDocument,
+  FieldHarnessDefault,
   ParsedCard,
   PutBoxInput,
   PutCardInput,
   PutWireInput,
   RunReport,
+  TriggerOrigin,
   TrustState,
   UnfurledLink,
   WaveEvent,
@@ -42,6 +44,7 @@ import type {
 } from "../types.js";
 import { loadDataCard, parseStructuredText, runComputePipeline } from "./compute.js";
 import { evaluatePredicate } from "./expr.js";
+import { getHarnessCatalog, resolveAgentConfig } from "./harnesses.js";
 import { computeCardTrust, computeWireTrust, fingerprintWire, sha256 } from "./hash.js";
 import {
   inferMimeType,
@@ -49,7 +52,7 @@ import {
   storeAssetBuffer,
   unfurlUrl,
 } from "./media.js";
-import { parseCard, toggleTodoInText } from "./parser.js";
+import { appendAgentFollowUp, parseCard, toggleTodoInText } from "./parser.js";
 import { listActivePresence, touchPresence } from "./presence.js";
 import {
   autoLayoutField,
@@ -60,6 +63,7 @@ import {
   resolveFieldOverlaps,
   syncBoxMembership,
 } from "./spatial.js";
+import type { DispatchSupervisor } from "./supervisor.js";
 
 function seedCardPlacement(
   doc: FieldDocument,
@@ -429,7 +433,11 @@ export function compileSubgraph(
   const parsed = parseCard(card.text);
   const role = parsed.role ?? "agent";
 
-  const directTrunc = truncateText(parsed.body || card.text, MAX_DIRECT_CARD_CHARS);
+  const activeTurn =
+    parsed.turns && parsed.turns.length > 0
+      ? parsed.turns[parsed.turns.length - 1]!
+      : parsed.body || card.text;
+  const directTrunc = truncateText(activeTurn, MAX_DIRECT_CARD_CHARS);
   const instruction = directTrunc.text;
 
   const trustedContext: CompiledContextEntry[] = [];
@@ -604,6 +612,7 @@ export class FieldStore {
   private readonly dataDir: string;
   private readonly fieldsDir: string;
   private readonly undoDir: string;
+  private supervisor?: DispatchSupervisor;
 
   constructor(dataDir: string) {
     this.dataDir = path.resolve(dataDir);
@@ -611,6 +620,18 @@ export class FieldStore {
     this.undoDir = path.join(this.dataDir, "undo");
     fs.mkdirSync(this.fieldsDir, { recursive: true });
     fs.mkdirSync(this.undoDir, { recursive: true });
+  }
+
+  getDataDir(): string {
+    return this.dataDir;
+  }
+
+  attachSupervisor(supervisor: DispatchSupervisor): void {
+    this.supervisor = supervisor;
+  }
+
+  getSupervisor(): DispatchSupervisor | undefined {
+    return this.supervisor;
   }
 
   private fieldPath(fieldName: string): string {
@@ -643,6 +664,8 @@ export class FieldStore {
         revision: typeof parsed.revision === "number" ? parsed.revision : 0,
         name: parsed.name || safe,
         updatedAt: parsed.updatedAt || new Date().toISOString(),
+        ...(parsed.autoDispatchPaused ? { autoDispatchPaused: true } : {}),
+        ...(parsed.defaults ? { defaults: parsed.defaults } : {}),
         camera: parsed.camera || { x: 0, y: 0, zoom: 1 },
         cards: Array.isArray(parsed.cards) ? parsed.cards : [],
         boxes: Array.isArray(parsed.boxes) ? parsed.boxes : [],
@@ -690,6 +713,8 @@ export class FieldStore {
       wireTrust,
       fields,
       presence: listActivePresence(this.dataDir),
+      harnesses: getHarnessCatalog(),
+      activeDispatches: this.supervisor?.listActive(doc.name) ?? [],
     };
   }
 
@@ -2442,6 +2467,646 @@ export class FieldStore {
       targetId: opts?.targetId,
       cwd: opts?.cwd,
       resume: false,
+    });
+  }
+
+  async reactToChange(
+    fieldName: string,
+    opts: {
+      changedCardIds: string[];
+      origin: TriggerOrigin;
+      cwd?: string;
+      supervisor?: DispatchSupervisor;
+      epochId?: string;
+      excludeRootFromReRun?: boolean;
+    },
+  ): Promise<{ updatedCardIds: string[]; dispatchedCardIds: string[] }> {
+    const cwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
+    const sup = opts.supervisor ?? this.supervisor;
+    const epochId = opts.epochId ?? randomUUID();
+
+    const toDispatch: Array<{ cardId: string; origin: TriggerOrigin }> = [];
+    const updatedCardIds: string[] = [];
+
+    await withFieldLockAsync(this.dataDir, fieldName, async () => {
+      const doc = this.load(fieldName);
+      const cardMap = new Map<string, Card>();
+      const parsedMap = new Map<string, ParsedCard>();
+      for (const c of doc.cards) {
+        cardMap.set(c.id, c);
+        parsedMap.set(c.id, parseCard(c.text));
+      }
+
+      // Build armed wire list (including context & watch for dirty-cone propagation)
+      const armedWires = doc.wires.filter((w) => {
+        if (w.kind === "loop") return false;
+        if (w.kind === "context") return true;
+        return computeWireTrust(doc, w) === "armed";
+      });
+
+      // Compute ONLY the forward reachable dirty cone from changedCardIds
+      const rootSet = new Set<string>();
+      const dirtyCone = new Set<string>();
+      const reachedViaWatch = new Set<string>();
+      const bfsQueue: string[] = [];
+
+      for (const rawId of opts.changedCardIds) {
+        if (cardMap.has(rawId)) {
+          rootSet.add(rawId);
+          if (!dirtyCone.has(rawId)) {
+            dirtyCone.add(rawId);
+            bfsQueue.push(rawId);
+          }
+        } else if (doc.boxes.some((b) => b.id === rawId)) {
+          // Box changed: enqueue any cards wired from this box
+          for (const w of armedWires) {
+            if (w.fromId === rawId && cardMap.has(w.toId)) {
+              if (w.kind === "watch") reachedViaWatch.add(w.toId);
+              if (!dirtyCone.has(w.toId)) {
+                dirtyCone.add(w.toId);
+                bfsQueue.push(w.toId);
+              }
+            }
+          }
+        }
+      }
+
+      while (bfsQueue.length > 0) {
+        const curId = bfsQueue.shift()!;
+        const curCard = cardMap.get(curId);
+        const sourceIds = [curId];
+        if (curCard?.boxId) sourceIds.push(curCard.boxId);
+
+        for (const w of armedWires) {
+          if (!sourceIds.includes(w.fromId)) continue;
+          if (!cardMap.has(w.toId)) continue;
+          if (w.kind === "watch") {
+            reachedViaWatch.add(w.toId);
+          }
+          if (!dirtyCone.has(w.toId)) {
+            dirtyCone.add(w.toId);
+            bfsQueue.push(w.toId);
+          }
+        }
+      }
+
+      if (dirtyCone.size === 0) return;
+
+      // Topological sort of ONLY the dirty cone
+      const inDeg = new Map<string, number>();
+      const outMap = new Map<string, string[]>();
+      for (const id of dirtyCone) {
+        inDeg.set(id, 0);
+        outMap.set(id, []);
+      }
+
+      for (const w of armedWires) {
+        if (!dirtyCone.has(w.toId)) continue;
+        // Map box source to its dirty member cards if any, else direct card edge
+        if (dirtyCone.has(w.fromId) && w.fromId !== w.toId) {
+          outMap.get(w.fromId)!.push(w.toId);
+          inDeg.set(w.toId, (inDeg.get(w.toId) ?? 0) + 1);
+        }
+      }
+
+      const topoOrder: string[] = [];
+      const kahnQ: string[] = [];
+      for (const [id, deg] of inDeg.entries()) {
+        if (deg === 0) kahnQ.push(id);
+      }
+      const inTopo = new Set<string>(kahnQ);
+      while (kahnQ.length > 0) {
+        const u = kahnQ.shift()!;
+        topoOrder.push(u);
+        for (const v of outMap.get(u) ?? []) {
+          const nextDeg = (inDeg.get(v) ?? 1) - 1;
+          inDeg.set(v, nextDeg);
+          if (nextDeg <= 0 && !inTopo.has(v)) {
+            inTopo.add(v);
+            kahnQ.push(v);
+          }
+        }
+      }
+      // Include any remaining cone nodes (e.g. watch cycle) in deterministic order
+      for (const id of dirtyCone) {
+        if (!inTopo.has(id)) topoOrder.push(id);
+      }
+
+      const disabledWireIds = new Set<string>();
+      let mutated = false;
+
+      for (const id of topoOrder) {
+        if (opts.excludeRootFromReRun && rootSet.has(id)) continue;
+        const card = cardMap.get(id)!;
+        const parsed = parsedMap.get(id)!;
+        if (parsed.kind === "result") continue;
+
+        // Check if exclusive branch was disabled by an upstream condition
+        const incomingExec = armedWires.filter(
+          (w) =>
+            w.toId === id &&
+            (w.kind === "flow" || w.kind === "yes" || w.kind === "no"),
+        );
+        if (
+          incomingExec.length > 0 &&
+          incomingExec.every((w) => disabledWireIds.has(w.id))
+        ) {
+          card.status = "skipped";
+          for (const ow of armedWires) {
+            if (ow.fromId === id) disabledWireIds.add(ow.id);
+          }
+          updatedCardIds.push(card.id);
+          mutated = true;
+          continue;
+        }
+
+        const trust = computeCardTrust(card, parsed);
+        if (
+          parsed.isActionable &&
+          (trust === "proposal" || trust === "changed_since_adopted")
+        ) {
+          card.status = "blocked_trust";
+          card.lastError = null;
+          updatedCardIds.push(card.id);
+          mutated = true;
+          continue;
+        }
+
+        // Check dep wires
+        const depWires = armedWires.filter(
+          (w) => w.toId === id && w.kind === "dep",
+        );
+        let depBlocked = false;
+        for (const dw of depWires) {
+          const src = cardMap.get(dw.fromId);
+          if (!src) continue;
+          const srcParsed = parsedMap.get(dw.fromId)!;
+          const hasUnchecked = srcParsed.todos.some((t) => !t.checked);
+          if (hasUnchecked || (srcParsed.isActionable && src.status !== "ran")) {
+            depBlocked = true;
+            break;
+          }
+        }
+        if (depBlocked) {
+          card.status = "waiting_dep";
+          updatedCardIds.push(card.id);
+          mutated = true;
+          continue;
+        }
+
+        // Check incoming flow/yes/no wires are satisfied
+        const activeFlowIn = incomingExec.filter(
+          (w) => !disabledWireIds.has(w.id),
+        );
+        const upstreamIncomplete = activeFlowIn.some((w) => {
+          const src = cardMap.get(w.fromId);
+          if (!src) return false;
+          const sp = parsedMap.get(w.fromId)!;
+          if (sp.kind === "ask" && src.status === "waiting_ask") return true;
+          return src.status !== "ran" && dirtyCone.has(w.fromId);
+        });
+        if (upstreamIncomplete && !rootSet.has(id)) {
+          continue;
+        }
+
+        // Gather flowInput from active incoming flow/yes/no/watch wires
+        const inputWires = armedWires.filter(
+          (w) =>
+            w.toId === id &&
+            (w.kind === "flow" ||
+              w.kind === "yes" ||
+              w.kind === "no" ||
+              w.kind === "watch") &&
+            !disabledWireIds.has(w.id),
+        );
+        const inputs: unknown[] = [];
+        for (const w of inputWires) {
+          const src = cardMap.get(w.fromId);
+          if (src && src.lastOutput !== undefined && src.lastOutput !== null) {
+            inputs.push(src.lastOutput);
+          }
+        }
+        const flowInput: unknown =
+          inputs.length === 0
+            ? undefined
+            : inputs.length === 1
+              ? inputs[0]
+              : inputs;
+
+        const now = new Date().toISOString();
+        const stepStart = Date.now();
+
+        try {
+          switch (parsed.kind) {
+            case "idea": {
+              let out: unknown =
+                parsed.todos.length > 0
+                  ? { text: card.text, todos: parsed.todos }
+                  : card.text;
+              const atts = card.meta?.attachments ?? [];
+              if (atts.length > 0) {
+                const structuredAtt = atts.find((a) => {
+                  const ext = path.extname(a.name).toLowerCase();
+                  return (
+                    (ext === ".csv" ||
+                      ext === ".tsv" ||
+                      ext === ".json" ||
+                      a.mimeType === "text/csv" ||
+                      a.mimeType === "application/json") &&
+                    Boolean(a.textExcerpt)
+                  );
+                });
+                if (structuredAtt?.textExcerpt) {
+                  const parsedAtt = parseStructuredText(structuredAtt.textExcerpt);
+                  if (Array.isArray(parsedAtt) || isPlainObject(parsedAtt)) {
+                    out = parsedAtt;
+                  }
+                } else {
+                  const excerpts = atts
+                    .map((a) => a.textExcerpt)
+                    .filter((s): s is string => Boolean(s));
+                  if (excerpts.length > 0) {
+                    out =
+                      typeof out === "string"
+                        ? `${out}\n\n${excerpts.join("\n\n")}`
+                        : {
+                            ...(out as Record<string, unknown>),
+                            textExcerpt: excerpts.join("\n\n"),
+                          };
+                  }
+                }
+              }
+              card.lastOutput = out;
+              card.status = "ran";
+              card.lastError = null;
+              card.lastRunAt = now;
+              updatedCardIds.push(card.id);
+              mutated = true;
+              break;
+            }
+
+            case "data": {
+              const out = loadDataCard(
+                parsed,
+                cwd,
+                card.meta?.attachments,
+                this.dataDir,
+              );
+              card.lastOutput = out;
+              card.status = "ran";
+              card.lastError = null;
+              card.lastRunAt = now;
+              card.meta = {
+                ...(card.meta ?? {}),
+                receipt: {
+                  actor: "engine",
+                  trigger: opts.origin,
+                  wave: (card.meta?.receipt?.wave ?? 0) + 1,
+                  durationMs: Date.now() - stepStart,
+                  finishedAt: now,
+                },
+              };
+              updatedCardIds.push(card.id);
+              mutated = true;
+              break;
+            }
+
+            case "compute": {
+              const out = runComputePipeline(parsed.body, flowInput);
+              card.lastOutput = out;
+              card.status = "ran";
+              card.lastError = null;
+              card.lastRunAt = now;
+              card.meta = {
+                ...(card.meta ?? {}),
+                receipt: {
+                  actor: "engine",
+                  trigger: opts.origin,
+                  wave: (card.meta?.receipt?.wave ?? 0) + 1,
+                  durationMs: Date.now() - stepStart,
+                  finishedAt: now,
+                },
+              };
+              updatedCardIds.push(card.id);
+              mutated = true;
+              break;
+            }
+
+            case "condition": {
+              const condCtx = buildConditionCtx(flowInput, card);
+              const result = evaluatePredicate(parsed.body, condCtx);
+              card.lastOutput = flowInput !== undefined ? flowInput : result;
+              card.status = "ran";
+              card.lastError = null;
+              card.lastRunAt = now;
+              const outWires = armedWires.filter((w) => w.fromId === card.id);
+              const hasYes = outWires.some((w) => w.kind === "yes");
+              for (const w of outWires) {
+                if (w.kind === "yes") {
+                  if (result) disabledWireIds.delete(w.id);
+                  else disabledWireIds.add(w.id);
+                } else if (w.kind === "no") {
+                  if (result) disabledWireIds.add(w.id);
+                  else disabledWireIds.delete(w.id);
+                } else if (w.kind === "flow" && !hasYes) {
+                  if (result) disabledWireIds.delete(w.id);
+                  else disabledWireIds.add(w.id);
+                }
+              }
+              updatedCardIds.push(card.id);
+              mutated = true;
+              break;
+            }
+
+            case "shell": {
+              if (doc.autoDispatchPaused && opts.origin !== "manual") {
+                card.status = card.lastRunAt ? "stale" : "ready";
+                updatedCardIds.push(card.id);
+                mutated = true;
+                break;
+              }
+              const serializedInput =
+                flowInput === undefined
+                  ? ""
+                  : typeof flowInput === "string"
+                    ? flowInput
+                    : JSON.stringify(flowInput);
+              const inputSig = sha256(
+                JSON.stringify({ cmd: parsed.body, input: serializedInput }),
+              );
+              if (
+                !rootSet.has(id) &&
+                card.status === "ran" &&
+                card.meta?.lastInputSignature === inputSig
+              ) {
+                break;
+              }
+              const res = await execShellCommand(
+                parsed.body,
+                cwd,
+                serializedInput,
+              );
+              card.meta = {
+                ...(card.meta ?? {}),
+                lastInputSignature: inputSig,
+                shell: {
+                  command: parsed.body,
+                  exitCode: res.exitCode,
+                  stdout: res.stdout,
+                  stderr: res.stderr,
+                  durationMs: res.durationMs,
+                  cwd,
+                },
+                receipt: {
+                  actor: "engine",
+                  trigger: opts.origin,
+                  wave: (card.meta?.receipt?.wave ?? 0) + 1,
+                  durationMs: res.durationMs,
+                  finishedAt: now,
+                },
+              };
+              card.lastOutput = res.stdout.trim() || res.stderr.trim();
+              card.lastRunAt = now;
+              if (res.exitCode === 0) {
+                card.status = "ran";
+                card.lastError = null;
+              } else {
+                card.status = "error";
+                card.lastError =
+                  res.stderr.trim() || `Command exited with code ${res.exitCode}`;
+              }
+              updatedCardIds.push(card.id);
+              mutated = true;
+              break;
+            }
+
+            case "ask": {
+              if (card.meta?.selectedOption != null) {
+                card.lastOutput = card.meta.selectedOption;
+                card.status = "ran";
+                card.lastRunAt = now;
+              } else {
+                card.status = "waiting_ask";
+              }
+              updatedCardIds.push(card.id);
+              mutated = true;
+              break;
+            }
+
+            case "agent": {
+              // $0 strict config validation BEFORE any dispatch
+              const resolved = resolveAgentConfig(doc, card, parsed);
+              if (!resolved.ok) {
+                card.status = "error";
+                card.lastError = resolved.error;
+                updatedCardIds.push(card.id);
+                mutated = true;
+                break;
+              }
+
+              const isDirectTrigger =
+                rootSet.has(id) &&
+                (opts.origin === "commit" ||
+                  opts.origin === "adopt" ||
+                  opts.origin === "manual" ||
+                  opts.origin === "cron");
+              const isWatchTrigger = reachedViaWatch.has(id);
+
+              if (isDirectTrigger || isWatchTrigger) {
+                const effOrigin: TriggerOrigin = isDirectTrigger
+                  ? opts.origin
+                  : "watch";
+                if (doc.autoDispatchPaused && opts.origin !== "manual") {
+                  card.status =
+                    card.lastRunAt || (card.meta?.sessionTurnCount ?? 0) > 0
+                      ? "stale"
+                      : "ready";
+                  updatedCardIds.push(card.id);
+                  mutated = true;
+                  break;
+                }
+                if (sup) {
+                  const budget = sup.checkAndConsumeBudget(
+                    fieldName,
+                    card.id,
+                    epochId,
+                    effOrigin,
+                  );
+                  if (!budget.allowed) {
+                    card.status = "stale";
+                    card.lastError =
+                      budget.reason ??
+                      "Auto-dispatch watch limit reached; click Run to continue";
+                    updatedCardIds.push(card.id);
+                    mutated = true;
+                  } else {
+                    card.status = "queued";
+                    card.lastError = null;
+                    updatedCardIds.push(card.id);
+                    mutated = true;
+                    toDispatch.push({ cardId: card.id, origin: effOrigin });
+                  }
+                } else {
+                  card.status = "ready";
+                  card.lastError = null;
+                  updatedCardIds.push(card.id);
+                  mutated = true;
+                }
+              } else {
+                // Upstream changed across normal flow/context wire: mark STALE, never auto-spend
+                if (
+                  card.lastRunAt !== null ||
+                  card.status === "ran" ||
+                  (card.meta?.sessionTurnCount ?? 0) > 0
+                ) {
+                  card.status = "stale";
+                  updatedCardIds.push(card.id);
+                  mutated = true;
+                }
+              }
+              break;
+            }
+
+            default:
+              break;
+          }
+        } catch (err) {
+          card.status = "error";
+          card.lastError = err instanceof Error ? err.message : String(err);
+          updatedCardIds.push(card.id);
+          mutated = true;
+        }
+      }
+
+      if (mutated) {
+        resolveFieldOverlaps(doc);
+        this.save(doc, false);
+      }
+    });
+
+    const dispatchedCardIds: string[] = [];
+    if (sup && toDispatch.length > 0) {
+      for (const item of toDispatch) {
+        dispatchedCardIds.push(item.cardId);
+        void sup.enqueue(fieldName, item.cardId, {
+          origin: item.origin,
+          cwd,
+          epochId,
+        });
+      }
+    }
+
+    return { updatedCardIds, dispatchedCardIds };
+  }
+
+  async followUpCard(
+    fieldName: string,
+    cardId: string,
+    followUp: string,
+    opts?: { cwd?: string; supervisor?: DispatchSupervisor },
+  ): Promise<{ card: Card; dispatchedCardIds: string[] }> {
+    const clean = followUp.trim();
+    if (!clean) {
+      throw new Error("Follow-up message cannot be empty");
+    }
+
+    const card = withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const existing = doc.cards.find((c) => c.id === cardId);
+      if (!existing) {
+        throw new Error(`Card not found: ${cardId}`);
+      }
+      const parsed = parseCard(existing.text);
+      const trust = computeCardTrust(existing, parsed);
+      if (
+        parsed.isActionable &&
+        (trust === "proposal" || trust === "changed_since_adopted")
+      ) {
+        throw new Error(
+          `Adopt proposal card before sending follow-ups: ${cardId}`,
+        );
+      }
+      existing.text = appendAgentFollowUp(existing.text, clean);
+      if (existing.author !== "user") {
+        existing.adoptedHash = sha256(existing.text);
+      }
+      existing.updatedAt = new Date().toISOString();
+      resolveFieldOverlaps(doc);
+      this.save(doc, true);
+      return existing;
+    });
+
+    const { dispatchedCardIds } = await this.reactToChange(fieldName, {
+      changedCardIds: [cardId],
+      origin: "commit",
+      cwd: opts?.cwd,
+      supervisor: opts?.supervisor,
+    });
+
+    return { card, dispatchedCardIds };
+  }
+
+  resetCardSession(fieldName: string, cardId: string): Card {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const card = doc.cards.find((c) => c.id === cardId);
+      if (!card) {
+        throw new Error(`Card not found: ${cardId}`);
+      }
+      card.meta = {
+        ...(card.meta ?? {}),
+        sessionId: null,
+        sessionHarness: null,
+        sessionTurnCount: 0,
+        lastSentContextHash: null,
+      };
+      card.updatedAt = new Date().toISOString();
+      this.save(doc, false);
+      return card;
+    });
+  }
+
+  setAutoDispatchPaused(
+    fieldName: string,
+    paused: boolean,
+    cancelActive = false,
+  ): FieldDocument {
+    if (this.supervisor) {
+      return this.supervisor.setPaused(fieldName, paused, cancelActive);
+    }
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      doc.autoDispatchPaused = paused;
+      return this.save(doc, false);
+    });
+  }
+
+  setFieldDefaults(
+    fieldName: string,
+    defaults: Record<string, FieldHarnessDefault>,
+  ): FieldDocument {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      doc.defaults = { ...(doc.defaults ?? {}), ...defaults };
+      return this.save(doc, true);
+    });
+  }
+
+  forkOutputToCard(fieldName: string, cardId: string): Card {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const card = doc.cards.find((c) => c.id === cardId);
+      if (!card) {
+        throw new Error(`Card not found: ${cardId}`);
+      }
+      this.upsertResultCard(doc, card);
+      resolveFieldOverlaps(doc);
+      this.save(doc, true);
+      const res = doc.cards.find((c) => c.meta?.sourceStepId === cardId);
+      if (!res) {
+        throw new Error(`Could not fork output for card: ${cardId}`);
+      }
+      return res;
     });
   }
 

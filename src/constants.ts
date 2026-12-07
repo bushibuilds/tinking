@@ -1,6 +1,6 @@
 export const BRAND = "fieldwork" as const;
 export const BRAND_DISPLAY = "Fieldwork" as const;
-export const VERSION = "0.2.0" as const;
+export const VERSION = "0.3.0" as const;
 
 export const APP_URI = `ui://${BRAND}/canvas.html` as const;
 
@@ -31,6 +31,9 @@ export const HARD_LOOP_MAX = 8;
 export const MAX_UNDO_SNAPSHOTS = 16;
 export const MAX_ASSET_BYTES = 20 * 1024 * 1024;
 export const PRESENCE_TTL_MS = 10 * 60 * 1000;
+export const MAX_CONCURRENT_DISPATCHES = 2;
+export const MAX_WATCH_DISPATCHES_PER_EPOCH = 4;
+export const MAX_CRON_DISPATCHES_PER_EPOCH = 16;
 export const DEFAULT_CARD_W = 248;
 export const DEFAULT_CARD_H = 98;
 export const DEFAULT_TERM_W = 440;

@@ -28,7 +28,13 @@ export interface SyncPayload {
     | "undo"
     | "seed_demo"
     | "tidy"
-    | "report_heights";
+    | "report_heights"
+    | "follow_up"
+    | "run_card"
+    | "cancel_card"
+    | "reset_session"
+    | "set_auto_pause"
+    | "set_field_defaults";
   field: string;
   card?: PutCardInput;
   cardId?: string;
@@ -43,6 +49,10 @@ export interface SyncPayload {
   lineIndex?: number;
   mode?: "deoverlap" | "relayout";
   heights?: Record<string, number>;
+  followUp?: string;
+  paused?: boolean;
+  cancelActive?: boolean;
+  defaults?: Record<string, { model?: string; effort?: string }>;
 }
 
 export interface AdoptPayload {
@@ -166,7 +176,7 @@ export class FieldTransport {
 
   private async tryConnectMcp(): Promise<boolean> {
     try {
-      const app = new App({ name: "Fieldwork", version: "0.2.0" }, {});
+      const app = new App({ name: "Fieldwork", version: "0.3.0" }, {});
 
       // Register handlers BEFORE connect() so no notification is missed
       app.ontoolinput = (params) => {

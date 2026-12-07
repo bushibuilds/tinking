@@ -2,10 +2,11 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
 import { BRAND, VERSION } from "../constants.js";
-import { FieldStore } from "../engine/index.js";
+import { DispatchSupervisor, FieldStore } from "../engine/index.js";
 import {
   type AppAdoptRequest,
   type AppSyncRequest,
+  enrichWithRuntime,
   handleAppAdopt,
   handleAppSync,
   readCanvasHtml,
@@ -114,6 +115,11 @@ export async function startWebServer(opts: {
   const broadcastUpdate = (fieldName: string) => {
     broadcastEvent({ field: fieldName });
   };
+
+  const supervisor = new DispatchSupervisor(store, {
+    defaultCwd: cwd,
+    onUpdate: broadcastUpdate,
+  });
 
   const touchWebPresence = (activeField: string, lastAction: string) => {
     try {
@@ -283,11 +289,11 @@ export async function startWebServer(opts: {
         const fieldName = typeof body.field === "string" && body.field ? body.field : "main";
         const action = typeof body.action === "string" ? body.action : "sync";
         touchWebPresence(fieldName, `web:${action}`);
-        const snapshot = handleAppSync(
-          store,
-          body as unknown as AppSyncRequest,
-          broadcastUpdate,
-        );
+        const snapshot = await handleAppSync(store, body as unknown as AppSyncRequest, {
+          cwd,
+          supervisor,
+          onFieldChanged: broadcastUpdate,
+        });
         sendJson(res, 200, { structuredContent: snapshot, ...snapshot });
         return;
       }
@@ -301,6 +307,7 @@ export async function startWebServer(opts: {
           body as unknown as AppAdoptRequest,
           cwd,
           broadcastUpdate,
+          supervisor,
         );
         const structuredContent = report ? { ...snapshot, snapshot, report } : snapshot;
         sendJson(res, 200, { structuredContent, ...structuredContent });
@@ -313,8 +320,17 @@ export async function startWebServer(opts: {
         const targetId = typeof body.targetId === "string" ? body.targetId : undefined;
         touchWebPresence(fieldName, "web:run");
         const report = await store.run(fieldName, { targetId, cwd });
+        const readyAgentIds = report.pendingAgentSteps.map((s) => s.cardId);
+        if (readyAgentIds.length > 0) {
+          await store.reactToChange(fieldName, {
+            changedCardIds: readyAgentIds,
+            origin: "manual",
+            cwd,
+            supervisor,
+          });
+        }
         broadcastUpdate(fieldName);
-        const snapshot = store.enrich(store.load(fieldName));
+        const snapshot = enrichWithRuntime(store, fieldName, supervisor);
         const structuredContent = { ...snapshot, snapshot, report };
         sendJson(res, 200, { structuredContent, ...structuredContent });
         return;
@@ -343,7 +359,7 @@ export async function startWebServer(opts: {
           author: "user",
         });
         broadcastUpdate(fieldName);
-        const snapshot = store.enrich(store.load(fieldName));
+        const snapshot = enrichWithRuntime(store, fieldName, supervisor);
         const structuredContent = { ...snapshot, card, asset };
         sendJson(res, 200, { structuredContent, ...structuredContent });
         return;
@@ -367,7 +383,7 @@ export async function startWebServer(opts: {
           author: "user",
         });
         broadcastUpdate(fieldName);
-        const snapshot = store.enrich(store.load(fieldName));
+        const snapshot = enrichWithRuntime(store, fieldName, supervisor);
         const structuredContent = { ...snapshot, card, unfurl };
         sendJson(res, 200, { structuredContent, ...structuredContent });
         return;

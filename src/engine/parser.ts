@@ -1,10 +1,13 @@
-import type { CardKind, ParsedCard, TodoItem } from "../types.js";
+import type { AgentCardSpec, CardKind, ParsedCard, TodoItem } from "../types.js";
 
 const KNOWN_HARNESSES = new Set([
-  "antigravity",
+  "claude",
   "claude-code",
-  "cursor",
+  "agy",
+  "antigravity",
   "codex",
+  "openai-codex",
+  "cursor",
   "gemini-cli",
   "windsurf",
   "claude-desktop",
@@ -28,6 +31,40 @@ function extractTitle(firstLine: string): string {
     .trim();
   if (clean.length <= 60) return clean;
   return `${clean.slice(0, 57)}...`;
+}
+
+function parseAgentSpecAttrs(rawBracket: string): AgentCardSpec {
+  const rawAttrs: Record<string, string> = {};
+  const attrRegex =
+    /([a-zA-Z_][a-zA-Z0-9_-]*)\s*[=:]\s*(?:"([^"]*)"|'([^']*)'|([^\s,\]]+))/g;
+  let m: RegExpExecArray | null;
+  while ((m = attrRegex.exec(rawBracket)) !== null) {
+    const key = m[1]!.toLowerCase();
+    const val = (m[2] ?? m[3] ?? m[4] ?? "").trim();
+    if (key && val) {
+      rawAttrs[key] = val;
+    }
+  }
+
+  const spec: AgentCardSpec = { rawAttrs };
+  if (rawAttrs.harness) spec.harness = rawAttrs.harness.toLowerCase();
+  if (rawAttrs.model) spec.model = rawAttrs.model;
+  if (rawAttrs.effort) spec.effort = rawAttrs.effort.toLowerCase();
+  if (rawAttrs.session === "resume" || rawAttrs.session === "fresh") {
+    spec.sessionMode = rawAttrs.session;
+  } else if (rawAttrs.sessionmode === "resume" || rawAttrs.sessionmode === "fresh") {
+    spec.sessionMode = rawAttrs.sessionmode;
+  }
+  return spec;
+}
+
+function splitAgentTurns(body: string): string[] {
+  const segments = body.split(/\r?\n---\r?\n/);
+  return segments.map((seg, idx) => {
+    const trimmed = seg.trim();
+    if (idx === 0) return trimmed;
+    return trimmed.replace(/^>\s*/, "").trim();
+  });
 }
 
 export function parseCard(text: string): ParsedCard {
@@ -106,6 +143,8 @@ export function parseCard(text: string): ParsedCard {
   let kind: CardKind = "idea";
   let isActionable = false;
   let role: string | undefined;
+  let agentSpec: AgentCardSpec | undefined;
+  let turns: string[] | undefined;
   let body = trimmed;
   let dataDepth: "shallow" | "deep" | undefined;
   let dataFile: string | undefined;
@@ -170,13 +209,19 @@ export function parseCard(text: string): ParsedCard {
     const qFirst = firstLine.replace(/^\/ask\s*/i, "").trim();
     body = [qFirst, restLines].filter(Boolean).join("\n").trim();
   } else {
-    const roleMatch = firstLine.match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s+(.*))?$/);
+    const roleMatch = firstLine.match(
+      /^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s*\[([^\]]*)\])?(?:\s+(.*))?$/,
+    );
     if (roleMatch) {
       kind = "agent";
       role = roleMatch[1]!.toLowerCase();
       isActionable = true;
-      const firstBody = (roleMatch[2] ?? "").trim();
+      if (roleMatch[2] !== undefined) {
+        agentSpec = parseAgentSpecAttrs(roleMatch[2]);
+      }
+      const firstBody = (roleMatch[3] ?? "").trim();
       body = [firstBody, restLines].filter(Boolean).join("\n").trim();
+      turns = splitAgentTurns(body);
     } else {
       kind = "idea";
       isActionable = false;
@@ -184,7 +229,9 @@ export function parseCard(text: string): ParsedCard {
     }
   }
 
-  let targetHarness = normalizeHarness(role);
+  let targetHarness: string | null = agentSpec?.harness
+    ? agentSpec.harness.toLowerCase()
+    : normalizeHarness(role);
   if (!targetHarness) {
     for (const m of mentions) {
       const norm = normalizeHarness(m);
@@ -200,6 +247,8 @@ export function parseCard(text: string): ParsedCard {
     title,
     role,
     targetHarness,
+    ...(agentSpec ? { agentSpec } : {}),
+    ...(turns ? { turns } : {}),
     body,
     dataDepth,
     dataFile,
@@ -210,6 +259,75 @@ export function parseCard(text: string): ParsedCard {
     foldedNotes,
     isActionable,
   };
+}
+
+export function rewriteAgentCardHeader(
+  text: string,
+  patch: { harness?: string; model?: string | null; effort?: string | null },
+): string {
+  const lines = text.split(/\r?\n/);
+  const firstLine = (lines[0] ?? "").trim();
+  const restLines = lines.slice(1);
+
+  const match = firstLine.match(
+    /^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s*\[([^\]]*)\])?(?:\s+(.*))?$/,
+  );
+
+  let token = patch.harness ? patch.harness.trim().toLowerCase() : "claude";
+  let attrs: Record<string, string> = {};
+  let tail = firstLine;
+
+  if (match) {
+    const existingToken = match[1]!.toLowerCase();
+    token = patch.harness
+      ? patch.harness.trim().toLowerCase()
+      : existingToken;
+    if (match[2] !== undefined) {
+      attrs = { ...(parseAgentSpecAttrs(match[2]).rawAttrs ?? {}) };
+    }
+    if (patch.harness) {
+      delete attrs.harness;
+    }
+    tail = (match[3] ?? "").trim();
+  }
+
+  if (patch.model !== undefined) {
+    if (patch.model === null || patch.model.trim() === "") {
+      delete attrs.model;
+    } else {
+      attrs.model = patch.model.trim();
+    }
+  }
+
+  if (patch.effort !== undefined) {
+    if (patch.effort === null || patch.effort.trim() === "") {
+      delete attrs.effort;
+    } else {
+      attrs.effort = patch.effort.trim().toLowerCase();
+    }
+  }
+
+  const orderedKeys = [
+    ...["harness", "model", "effort", "session"].filter((k) => k in attrs),
+    ...Object.keys(attrs).filter(
+      (k) => !["harness", "model", "effort", "session"].includes(k),
+    ),
+  ];
+
+  const attrPart =
+    orderedKeys.length > 0
+      ? ` [${orderedKeys.map((k) => `${k}=${attrs[k]}`).join(" ")}]`
+      : "";
+  const newFirstLine = `/${token}${attrPart}${tail ? ` ${tail}` : ""}`;
+
+  return [newFirstLine, ...restLines].join("\n");
+}
+
+export function appendAgentFollowUp(text: string, followUp: string): string {
+  const clean = followUp.trim();
+  if (!clean) return text;
+  const base = text.replace(/\s+$/, "");
+  return `${base}\n---\n> ${clean}`;
 }
 
 export function toggleTodoInText(text: string, lineIndex: number): string {

@@ -717,14 +717,240 @@
     text-transform: uppercase;
   }
 
+  @keyframes fw-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.58; }
+  }
+
   .status-ready { background: var(--accent-soft); color: var(--accent); }
-  .status-running { background: var(--accent); color: #fff; }
+  .status-queued { background: var(--bg-subtle); color: var(--text-secondary); }
+  .status-running { background: var(--accent); color: #fff; animation: fw-pulse 1.3s ease-in-out infinite; }
   .status-ran { background: var(--success-soft); color: var(--success); }
+  .status-stale { background: var(--warning-soft); color: var(--warning); }
+  .status-canceled { background: var(--bg-subtle); color: var(--text-muted); }
   .status-skipped { background: var(--bg-subtle); color: var(--text-muted); }
   .status-waiting_dep { background: var(--warning-soft); color: var(--warning); }
   .status-waiting_ask { background: rgba(219, 39, 119, 0.16); color: #be185d; }
   .status-blocked_trust { background: var(--warning-soft); color: var(--warning); }
   .status-error { background: var(--danger-soft); color: var(--danger); }
+
+  .field-card.has-error {
+    border-color: var(--danger) !important;
+    box-shadow: 0 0 0 2px var(--danger-soft), var(--shadow-card);
+  }
+
+  .auto-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--success);
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  #btn-auto-toggle.paused {
+    background: var(--warning-soft);
+    color: var(--warning);
+    border-color: rgba(217, 119, 6, 0.45);
+  }
+
+  #btn-auto-toggle.paused .auto-dot {
+    background: var(--warning);
+  }
+
+  #active-run-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    animation: fw-pulse 1.4s ease-in-out infinite;
+  }
+
+  .card-head-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .card-inline-action {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    cursor: pointer;
+    line-height: 1.25;
+  }
+
+  .card-inline-action:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .card-inline-action.stop {
+    border-color: var(--danger);
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  .card-inline-action.rerun {
+    border-color: rgba(217, 119, 6, 0.5);
+    background: var(--warning-soft);
+    color: var(--warning);
+  }
+
+  .card-agent-pickers,
+  #studio-agent-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .card-agent-pickers {
+    padding: 4px 10px 6px;
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--bg-subtle);
+  }
+
+  .agent-picker-select {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    padding: 2px 6px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    max-width: 132px;
+    min-height: 26px;
+  }
+
+  .card-followup-turn {
+    margin-top: 6px;
+    padding: 5px 8px;
+    border-left: 2.5px solid var(--accent);
+    background: var(--bg-subtle);
+    border-radius: 0 6px 6px 0;
+    font-size: 12.5px;
+    color: var(--text-primary);
+  }
+
+  .card-turn-label {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    margin-bottom: 2px;
+  }
+
+  .card-receipt-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 7px;
+    padding: 4px 7px;
+    border-radius: 6px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-subtle);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-secondary);
+    flex-wrap: wrap;
+  }
+
+  .receipt-resumed {
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  .receipt-reset-btn {
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    cursor: pointer;
+    line-height: 1.2;
+  }
+
+  .receipt-reset-btn:hover {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+
+  .card-error-banner {
+    margin-top: 7px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--danger);
+    background: var(--danger-soft);
+    color: var(--danger);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .card-followup-bar {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 10px 8px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .card-followup-input {
+    flex: 1;
+    min-width: 0;
+    padding: 5px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+    user-select: text;
+  }
+
+  .card-followup-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+
+  .card-followup-send {
+    min-width: 30px;
+    min-height: 28px;
+    padding: 0 8px;
+    border-radius: 7px;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: #fff;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
 
   .card-body {
     padding: 3px 10px 9px;
@@ -1664,7 +1890,9 @@
     <button id="btn-attach-ctx" class="btn hidden" type="button" aria-label="Attach selection to prompt">Attach</button>
     <button id="btn-adopt-all" class="btn amber hidden" type="button" aria-label="Adopt and arm all proposals">Adopt All</button>
     <button id="btn-send-agent" class="btn agent-btn hidden" type="button" aria-label="Send ready steps to agent">Send Steps ↗</button>
-    <button id="btn-run" class="btn primary" type="button" aria-label="Run Field workflow">Run ▸</button>
+    <span id="active-run-badge" class="hidden" aria-live="polite">0 running</span>
+    <button id="btn-auto-toggle" class="btn" type="button" aria-label="Toggle Field auto-dispatch" title="Auto-dispatch on commit (click to pause/resume)"><span class="auto-dot" aria-hidden="true"></span><span>Auto: LIVE</span></button>
+    <button id="btn-run" class="btn primary" type="button" aria-label="Run Field workflow" title="Run pending / stale cards (optional — cards auto-run on commit)">Run ▸</button>
     <span class="hud-sep" aria-hidden="true"></span>
     <button id="btn-undo" class="btn" type="button" aria-label="Undo last change" title="Undo (Cmd+Z)">Undo</button>
     <button id="btn-tidy-mobile" class="btn mobile-only" type="button" aria-label="Tidy canvas spacing" title="Tidy spacing (Shift+Click for full auto-layout)">Tidy</button>
@@ -1728,7 +1956,12 @@
       <span id="studio-kind-hint" class="studio-hint">idea · plain text</span>
       <div class="studio-swatches" id="studio-swatches" role="group" aria-label="Card colors"></div>
     </div>
-    <textarea id="studio-textarea" aria-label="Card text content" placeholder="Write plain text, paste a URL, or start with /data, /compute, ? expr, /sh cmd, /ask Q, /agent..."></textarea>
+    <div id="studio-agent-bar" class="hidden" role="group" aria-label="Agent harness, model, and effort">
+      <select id="studio-harness-select" class="agent-picker-select" aria-label="Agent harness"></select>
+      <select id="studio-model-select" class="agent-picker-select" aria-label="Agent model"></select>
+      <select id="studio-effort-select" class="agent-picker-select" aria-label="Agent effort"></select>
+    </div>
+    <textarea id="studio-textarea" aria-label="Card text content" placeholder="Write plain text, paste a URL, or start with /data, /compute, ? expr, /sh cmd, /ask Q, /claude..."></textarea>
     <div class="studio-footer">
       <button id="studio-delete" class="btn danger" type="button" aria-label="Delete card">Delete</button>
       <span class="studio-kbd">⌘↵ save · Esc close</span>

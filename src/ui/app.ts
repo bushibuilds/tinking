@@ -21,10 +21,13 @@ import type {
 import {
   WIRE_BADGE_MAP,
   getRectForNode,
+  parseAgentHeaderLine,
+  populateAgentSelects,
   renderBoxes,
   renderCards,
   renderPresence,
   renderWires,
+  rewriteAgentHeaderLine,
   type RenderHandlers,
 } from "./render.js";
 import { FieldTransport, type SyncPayload } from "./transport.js";
@@ -56,6 +59,8 @@ const btnDemo = document.getElementById("btn-demo") as HTMLButtonElement;
 const btnAttachCtx = document.getElementById("btn-attach-ctx") as HTMLButtonElement;
 const btnAdoptAll = document.getElementById("btn-adopt-all") as HTMLButtonElement;
 const btnSendAgent = document.getElementById("btn-send-agent") as HTMLButtonElement;
+const activeRunBadge = document.getElementById("active-run-badge") as HTMLElement | null;
+const btnAutoToggle = document.getElementById("btn-auto-toggle") as HTMLButtonElement | null;
 const btnRun = document.getElementById("btn-run") as HTMLButtonElement;
 const btnZoomOut = document.getElementById("btn-zoom-out") as HTMLButtonElement;
 const btnZoomIn = document.getElementById("btn-zoom-in") as HTMLButtonElement;
@@ -82,6 +87,10 @@ const actDelete = document.getElementById("act-delete") as HTMLButtonElement;
 const studioPopover = document.getElementById("studio-popover") as HTMLElement;
 const studioKindHint = document.getElementById("studio-kind-hint") as HTMLElement;
 const studioSwatches = document.getElementById("studio-swatches") as HTMLElement;
+const studioAgentBar = document.getElementById("studio-agent-bar") as HTMLElement | null;
+const studioHarnessSelect = document.getElementById("studio-harness-select") as HTMLSelectElement | null;
+const studioModelSelect = document.getElementById("studio-model-select") as HTMLSelectElement | null;
+const studioEffortSelect = document.getElementById("studio-effort-select") as HTMLSelectElement | null;
 const studioTextarea = document.getElementById("studio-textarea") as HTMLTextAreaElement;
 const studioDelete = document.getElementById("studio-delete") as HTMLButtonElement;
 const studioCancel = document.getElementById("studio-cancel") as HTMLButtonElement;
@@ -154,6 +163,8 @@ let studioOpen = false;
 let studioCardId: string | null = null;
 let studioIsNewDraft = false;
 let studioPresetText = "";
+let studioOrigText = "";
+let studioOrigColor: CardColor = "paper";
 let studioDraftPos = { x: 0, y: 0, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H };
 let studioColor: CardColor = "paper";
 
@@ -680,6 +691,41 @@ const renderHandlers: RenderHandlers = {
       }
     }
   },
+  onCancelCard(cardId: string) {
+    void transport
+      .sync({ action: "cancel_card", field: currentField, cardId })
+      .then(() => showToast("Canceled run"))
+      .catch((e) => showToast(String(e)));
+  },
+  onRunCard(cardId: string) {
+    void transport
+      .sync({ action: "run_card", field: currentField, cardId })
+      .catch((e) => showToast(String(e)));
+  },
+  onResetSession(cardId: string) {
+    void transport
+      .sync({ action: "reset_session", field: currentField, cardId })
+      .then(() => showToast("Session reset"))
+      .catch((e) => showToast(String(e)));
+  },
+  onFollowUp(cardId: string, followUp: string) {
+    void transport
+      .sync({ action: "follow_up", field: currentField, cardId, followUp })
+      .catch((e) => showToast(String(e)));
+  },
+  onAgentSpecChange(card, patch) {
+    const nextText = rewriteAgentHeaderLine(card.text, patch, snapshot.harnesses);
+    if (nextText === card.text) return;
+    card.text = nextText;
+    renderAll();
+    void transport
+      .sync({
+        action: "put_card",
+        field: currentField,
+        card: { id: card.id, text: nextText, color: card.color },
+      })
+      .catch((e) => showToast(String(e)));
+  },
 };
 
 function measureDomCardHeights(): Record<string, number> {
@@ -748,6 +794,21 @@ function updateFieldSelector(): void {
 
 function updateHudActions(): void {
   renderPresence(presenceChips, snapshot.presence || []);
+
+  if (btnAutoToggle) {
+    const paused = Boolean(snapshot.doc.autoDispatchPaused);
+    btnAutoToggle.classList.toggle("paused", paused);
+    const labelSpan = btnAutoToggle.querySelector("span:last-child");
+    if (labelSpan) labelSpan.textContent = paused ? "Auto: PAUSED" : "Auto: LIVE";
+  }
+
+  if (activeRunBadge) {
+    const activeCount = snapshot.activeDispatches?.length ?? 0;
+    activeRunBadge.classList.toggle("hidden", activeCount === 0);
+    if (activeCount > 0) {
+      activeRunBadge.textContent = `${activeCount} running`;
+    }
+  }
 
   const hasProposals =
     Object.values(snapshot.cardTrust).some(
@@ -907,6 +968,28 @@ function positionPopover(el: HTMLElement, anchorX: number, anchorY: number): voi
   el.style.top = `${top}px`;
 }
 
+function syncStudioAgentBar(): void {
+  if (!studioAgentBar || !studioHarnessSelect || !studioModelSelect || !studioEffortSelect) return;
+  const harnesses = snapshot.harnesses;
+  if (!harnesses || harnesses.length === 0) {
+    studioAgentBar.classList.add("hidden");
+    return;
+  }
+  const parsed = parseAgentHeaderLine(studioTextarea.value, harnesses);
+  if (!parsed.isAgent) {
+    studioAgentBar.classList.add("hidden");
+    return;
+  }
+  studioAgentBar.classList.remove("hidden");
+  populateAgentSelects(
+    studioHarnessSelect,
+    studioModelSelect,
+    studioEffortSelect,
+    studioTextarea.value,
+    harnesses,
+  );
+}
+
 function openStudioForExistingCard(card: Card): void {
   closeWirePill();
   clearMagnetic(false);
@@ -914,11 +997,14 @@ function openStudioForExistingCard(card: Card): void {
   studioCardId = card.id;
   studioIsNewDraft = false;
   studioPresetText = "";
+  studioOrigText = card.text;
+  studioOrigColor = card.color || "paper";
   studioColor = card.color || "paper";
   studioTextarea.value = card.text;
   studioKindHint.textContent = detectQuickKindHint(card.text);
   studioDelete.classList.remove("hidden");
   buildStudioSwatches();
+  syncStudioAgentBar();
 
   const screenPos = worldToScreen(card.x + card.w + 14, card.y);
   positionPopover(studioPopover, screenPos.x, screenPos.y);
@@ -935,6 +1021,8 @@ function openStudioForNewCard(worldX: number, worldY: number, presetText = "", i
   studioCardId = null;
   studioIsNewDraft = true;
   studioPresetText = presetText.trim();
+  studioOrigText = presetText;
+  studioOrigColor = "paper";
   studioDraftPos = {
     x: Math.round(worldX),
     y: Math.round(worldY),
@@ -946,6 +1034,7 @@ function openStudioForNewCard(worldX: number, worldY: number, presetText = "", i
   studioKindHint.textContent = detectQuickKindHint(presetText);
   studioDelete.classList.add("hidden");
   buildStudioSwatches();
+  syncStudioAgentBar();
 
   const screenPos = worldToScreen(worldX, worldY);
   positionPopover(studioPopover, screenPos.x, screenPos.y);
@@ -955,12 +1044,14 @@ function openStudioForNewCard(worldX: number, worldY: number, presetText = "", i
   studioTextarea.setSelectionRange(studioTextarea.value.length, studioTextarea.value.length);
 }
 
-function closeStudio(save: boolean): void {
+function closeStudio(save: boolean, onlyIfDirty = false): void {
   if (!studioOpen) return;
   const text = studioTextarea.value;
   const trimmed = text.trim();
   const isNew = studioIsNewDraft;
   const preset = studioPresetText;
+  const origText = studioOrigText;
+  const origColor = studioOrigColor;
   const editId = studioCardId;
   const color = studioColor;
   const pos = { ...studioDraftPos };
@@ -977,6 +1068,11 @@ function closeStudio(save: boolean): void {
 
   // Discard empty or untouched preset new drafts cleanly
   if (isNew && (!trimmed || (preset && trimmed === preset))) {
+    return;
+  }
+
+  // Click-outside-Studio commits ONLY when dirty so unchanged cards don't re-dispatch!
+  if (onlyIfDirty && !isNew && text === origText && color === origColor) {
     return;
   }
 
@@ -1246,7 +1342,7 @@ viewport.addEventListener("pointerdown", (e) => {
   }
 
   if (studioOpen) {
-    closeStudio(true);
+    closeStudio(true, true);
   }
 
   // Tap-to-wire completion (mobile/touch friendly!)
@@ -1876,6 +1972,35 @@ mediaUrlInput.addEventListener("keydown", (e) => {
 // ---- Studio Events ----
 studioTextarea.addEventListener("input", () => {
   studioKindHint.textContent = detectQuickKindHint(studioTextarea.value);
+  syncStudioAgentBar();
+});
+
+studioHarnessSelect?.addEventListener("change", () => {
+  studioTextarea.value = rewriteAgentHeaderLine(
+    studioTextarea.value,
+    { harness: studioHarnessSelect.value, model: null, effort: null },
+    snapshot.harnesses,
+  );
+  studioKindHint.textContent = detectQuickKindHint(studioTextarea.value);
+  syncStudioAgentBar();
+});
+
+studioModelSelect?.addEventListener("change", () => {
+  studioTextarea.value = rewriteAgentHeaderLine(
+    studioTextarea.value,
+    { model: studioModelSelect.value || null },
+    snapshot.harnesses,
+  );
+  syncStudioAgentBar();
+});
+
+studioEffortSelect?.addEventListener("change", () => {
+  studioTextarea.value = rewriteAgentHeaderLine(
+    studioTextarea.value,
+    { effort: studioEffortSelect.value || null },
+    snapshot.harnesses,
+  );
+  syncStudioAgentBar();
 });
 
 studioTextarea.addEventListener("keydown", (e) => {
@@ -2001,6 +2126,14 @@ btnAdoptAll.addEventListener("click", () => {
   void transport
     .adopt({ action: "adopt_all", field: currentField })
     .then(() => showToast("Adopted & armed all proposals"))
+    .catch((e) => showToast(String(e)));
+});
+
+btnAutoToggle?.addEventListener("click", () => {
+  const nextPaused = !Boolean(snapshot.doc.autoDispatchPaused);
+  void transport
+    .sync({ action: "set_auto_pause", field: currentField, paused: nextPaused })
+    .then(() => showToast(nextPaused ? "Auto-dispatch PAUSED" : "Auto-dispatch LIVE"))
     .catch((e) => showToast(String(e)));
 });
 

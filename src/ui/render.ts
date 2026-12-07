@@ -4,8 +4,10 @@ import type {
   AttachmentItem,
   Card,
   CardKind,
+  CardReceipt,
   CardStatus,
   EnrichedFieldSnapshot,
+  HarnessCatalogEntry,
   ParsedCard,
   TrustState,
   UnfurledLink,
@@ -24,8 +26,11 @@ export const WIRE_BADGE_MAP: Record<WireKind, { symbol: string; colorVar: string
 
 const STATUS_LABELS: Partial<Record<CardStatus, string>> = {
   ready: "READY",
+  queued: "QUEUED",
   running: "RUNNING",
   ran: "RAN",
+  stale: "STALE",
+  canceled: "CANCELED",
   skipped: "SKIPPED",
   waiting_dep: "WAIT ☐",
   waiting_ask: "ASK ?",
@@ -34,13 +39,244 @@ const STATUS_LABELS: Partial<Record<CardStatus, string>> = {
 };
 
 const HARNESS_DISPLAY: Record<string, string> = {
-  antigravity: "Antigravity",
+  claude: "Claude Code",
   "claude-code": "Claude Code",
+  agy: "Antigravity",
+  antigravity: "Antigravity",
   cursor: "Cursor",
   codex: "Codex",
   "gemini-cli": "Gemini CLI",
   "human-web": "Web",
 };
+
+const RESERVED_SLASH_KINDS = new Set([
+  "data",
+  "records",
+  "types",
+  "compute",
+  "if",
+  "sh",
+  "term",
+  "ask",
+]);
+
+export interface ParsedAgentHeader {
+  isAgent: boolean;
+  role: string;
+  harness: string;
+  model: string;
+  effort: string;
+  rawAttrs: Record<string, string>;
+}
+
+export function findHarnessEntry(
+  harnesses: HarnessCatalogEntry[] | undefined,
+  name?: string | null,
+): HarnessCatalogEntry | undefined {
+  if (!harnesses || harnesses.length === 0) return undefined;
+  const q = (name || "").toLowerCase().trim();
+  if (q) {
+    const match = harnesses.find(
+      (h) => h.id.toLowerCase() === q || h.aliases.some((a) => a.toLowerCase() === q),
+    );
+    if (match) return match;
+  }
+  return harnesses.find((h) => h.available) || harnesses[0];
+}
+
+export function parseAgentHeaderLine(
+  text: string,
+  harnesses?: HarnessCatalogEntry[],
+): ParsedAgentHeader {
+  const firstLine = (text || "").trimStart().split("\n")[0] || "";
+  const m = firstLine.match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s+\[([^\]]*)\])?/);
+  if (!m) {
+    return { isAgent: false, role: "", harness: "", model: "", effort: "", rawAttrs: {} };
+  }
+  const role = m[1].toLowerCase();
+  if (RESERVED_SLASH_KINDS.has(role)) {
+    return { isAgent: false, role, harness: "", model: "", effort: "", rawAttrs: {} };
+  }
+  const rawAttrs: Record<string, string> = {};
+  if (m[2]) {
+    const tokens = m[2].split(/[\s,]+/).filter(Boolean);
+    for (const tok of tokens) {
+      const sep = tok.indexOf("=") >= 0 ? "=" : tok.indexOf(":") >= 0 ? ":" : "";
+      if (!sep) continue;
+      const idx = tok.indexOf(sep);
+      const k = tok.slice(0, idx).trim().toLowerCase();
+      const v = tok.slice(idx + 1).trim();
+      if (k && v) rawAttrs[k] = v;
+    }
+  }
+
+  const explicitHarness = rawAttrs.harness;
+  const roleHarness = findHarnessEntry(harnesses, explicitHarness || role);
+  const resolvedHarness =
+    explicitHarness && roleHarness
+      ? roleHarness.id
+      : harnesses?.some(
+            (h) => h.id === role || h.aliases.some((a) => a.toLowerCase() === role),
+          ) && roleHarness
+        ? roleHarness.id
+        : findHarnessEntry(harnesses)?.id || "claude";
+
+  return {
+    isAgent: true,
+    role,
+    harness: resolvedHarness,
+    model: rawAttrs.model || "",
+    effort: rawAttrs.effort || "",
+    rawAttrs,
+  };
+}
+
+export function rewriteAgentHeaderLine(
+  text: string,
+  patch: { harness?: string; model?: string | null; effort?: string | null },
+  harnesses?: HarnessCatalogEntry[],
+): string {
+  const lines = text.split("\n");
+  const first = lines[0] || "";
+  const m = first.match(/^(\s*)\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s+\[([^\]]*)\])?(.*)$/);
+  if (!m) return text;
+
+  const indent = m[1];
+  const oldRole = m[2];
+  const oldAttrsStr = m[3] || "";
+  const rest = m[4] || "";
+
+  const attrs = new Map<string, string>();
+  if (oldAttrsStr) {
+    for (const tok of oldAttrsStr.split(/[\s,]+/).filter(Boolean)) {
+      const idx = tok.indexOf("=") >= 0 ? tok.indexOf("=") : tok.indexOf(":");
+      if (idx > 0) {
+        attrs.set(tok.slice(0, idx).trim().toLowerCase(), tok.slice(idx + 1).trim());
+      }
+    }
+  }
+
+  const oldRoleLower = oldRole.toLowerCase();
+  const isRoleHarness = Boolean(
+    harnesses?.some(
+      (h) => h.id === oldRoleLower || h.aliases.some((a) => a.toLowerCase() === oldRoleLower),
+    ),
+  );
+
+  let nextToken = oldRole;
+  if (patch.harness) {
+    if (isRoleHarness || oldRoleLower === "agent") {
+      nextToken = patch.harness;
+      attrs.delete("harness");
+    } else {
+      attrs.set("harness", patch.harness);
+    }
+  }
+
+  if (patch.model !== undefined) {
+    if (patch.model) attrs.set("model", patch.model);
+    else attrs.delete("model");
+  }
+  if (patch.effort !== undefined) {
+    if (patch.effort) attrs.set("effort", patch.effort);
+    else attrs.delete("effort");
+  }
+
+  const attrParts: string[] = [];
+  for (const [k, v] of attrs.entries()) {
+    attrParts.push(`${k}=${v}`);
+  }
+  const bracket = attrParts.length > 0 ? ` [${attrParts.join(" ")}]` : "";
+  lines[0] = `${indent}/${nextToken}${bracket}${rest}`;
+  return lines.join("\n");
+}
+
+export function populateAgentSelects(
+  harnessSel: HTMLSelectElement,
+  modelSel: HTMLSelectElement,
+  effortSel: HTMLSelectElement,
+  text: string,
+  harnesses: HarnessCatalogEntry[],
+): ParsedAgentHeader {
+  const parsed = parseAgentHeaderLine(text, harnesses);
+  const entry = findHarnessEntry(harnesses, parsed.harness) || harnesses[0];
+
+  harnessSel.innerHTML = "";
+  for (const h of harnesses) {
+    const opt = document.createElement("option");
+    opt.value = h.id;
+    opt.textContent = h.available ? h.name : `${h.name} (offline)`;
+    if (h.id === entry.id) opt.selected = true;
+    harnessSel.appendChild(opt);
+  }
+
+  modelSel.innerHTML = "";
+  const defModelOpt = document.createElement("option");
+  defModelOpt.value = "";
+  defModelOpt.textContent = `model: ${entry.defaultModel} (default)`;
+  if (!parsed.model) defModelOpt.selected = true;
+  modelSel.appendChild(defModelOpt);
+
+  let modelMatched = !parsed.model;
+  for (const m of entry.models) {
+    const opt = document.createElement("option");
+    opt.value = m.id;
+    opt.textContent = m.label || m.id;
+    if (parsed.model && parsed.model.toLowerCase() === m.id.toLowerCase()) {
+      opt.selected = true;
+      modelMatched = true;
+    }
+    modelSel.appendChild(opt);
+  }
+  if (parsed.model && !modelMatched) {
+    const invalidOpt = document.createElement("option");
+    invalidOpt.value = parsed.model;
+    invalidOpt.textContent = `(invalid: ${parsed.model})`;
+    invalidOpt.selected = true;
+    modelSel.appendChild(invalidOpt);
+  }
+
+  const activeModelInfo = entry.models.find(
+    (m) => m.id.toLowerCase() === (parsed.model || entry.defaultModel).toLowerCase(),
+  );
+  const efforts = activeModelInfo?.efforts ?? entry.efforts ?? [];
+
+  if (efforts.length === 0) {
+    effortSel.classList.add("hidden");
+    effortSel.innerHTML = "";
+  } else {
+    effortSel.classList.remove("hidden");
+    effortSel.innerHTML = "";
+    const defEffOpt = document.createElement("option");
+    defEffOpt.value = "";
+    defEffOpt.textContent = entry.defaultEffort
+      ? `effort: ${entry.defaultEffort} (default)`
+      : "effort: default";
+    if (!parsed.effort) defEffOpt.selected = true;
+    effortSel.appendChild(defEffOpt);
+
+    let effortMatched = !parsed.effort;
+    for (const eff of efforts) {
+      const opt = document.createElement("option");
+      opt.value = eff;
+      opt.textContent = `effort: ${eff}`;
+      if (parsed.effort && parsed.effort.toLowerCase() === eff.toLowerCase()) {
+        opt.selected = true;
+        effortMatched = true;
+      }
+      effortSel.appendChild(opt);
+    }
+    if (parsed.effort && !effortMatched) {
+      const invalidOpt = document.createElement("option");
+      invalidOpt.value = parsed.effort;
+      invalidOpt.textContent = `(invalid: ${parsed.effort})`;
+      invalidOpt.selected = true;
+      effortSel.appendChild(invalidOpt);
+    }
+  }
+
+  return parsed;
+}
 
 export interface RenderState {
   snapshot: EnrichedFieldSnapshot;
@@ -72,6 +308,14 @@ export interface RenderHandlers {
   onOpenLightbox: (src: string, caption: string) => void;
   onOpenDocPreview: (att: AttachmentItem, downloadUrl: string | null) => void;
   onMediaLayoutChange?: (cardId: string) => void;
+  onCancelCard: (cardId: string) => void;
+  onRunCard: (cardId: string) => void;
+  onResetSession: (cardId: string) => void;
+  onFollowUp: (cardId: string, followUp: string) => void;
+  onAgentSpecChange: (
+    card: Card,
+    patch: { harness?: string; model?: string | null; effort?: string | null },
+  ) => void;
 }
 
 function escapeHtml(s: string): string {
@@ -930,6 +1174,7 @@ export function renderCards(
     if (state.wireTargetCardId === card.id) el.classList.add("wire-target");
     if (state.fileDropCardId === card.id) el.classList.add("file-drop-target");
     if (isFocused) el.classList.add("focused-card");
+    if (card.status === "error") el.classList.add("has-error");
 
     el.dataset.cardId = card.id;
     el.dataset.color = card.color || "paper";
@@ -972,15 +1217,98 @@ export function renderCards(
 
     head.appendChild(headLeft);
 
+    const headRight = document.createElement("div");
+    headRight.className = "card-head-right";
+
+    if (card.status === "running") {
+      const stopBtn = document.createElement("button");
+      stopBtn.type = "button";
+      stopBtn.className = "card-inline-action stop";
+      stopBtn.setAttribute("aria-label", `Stop running card ${card.id}`);
+      stopBtn.textContent = "Stop ■";
+      stopBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      stopBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handlers.onCancelCard(card.id);
+      });
+      headRight.appendChild(stopBtn);
+    } else if (card.status === "queued") {
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "card-inline-action";
+      cancelBtn.setAttribute("aria-label", `Cancel queued card ${card.id}`);
+      cancelBtn.textContent = "Cancel ✕";
+      cancelBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      cancelBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handlers.onCancelCard(card.id);
+      });
+      headRight.appendChild(cancelBtn);
+    } else if (card.status === "stale" || card.status === "canceled") {
+      const rerunBtn = document.createElement("button");
+      rerunBtn.type = "button";
+      rerunBtn.className = "card-inline-action rerun";
+      rerunBtn.setAttribute("aria-label", `Re-run card ${card.id}`);
+      rerunBtn.textContent = "Re-run ▸";
+      rerunBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      rerunBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handlers.onRunCard(card.id);
+      });
+      headRight.appendChild(rerunBtn);
+    }
+
     const statusKey: CardStatus = isProposal && card.status === "idle" ? "blocked_trust" : card.status;
     const stampLabel = STATUS_LABELS[statusKey];
     if (stampLabel) {
       const stamp = document.createElement("span");
       stamp.className = `status-stamp status-${statusKey}`;
       stamp.textContent = stampLabel;
-      head.appendChild(stamp);
+      headRight.appendChild(stamp);
     }
+    if (headRight.childElementCount > 0) head.appendChild(headRight);
     el.appendChild(head);
+
+    // Inline Harness · Model · Effort pickers on selected agent card
+    const harnesses = state.snapshot.harnesses;
+    if (
+      kind === "agent" &&
+      state.selectedCardIds.has(card.id) &&
+      harnesses &&
+      harnesses.length > 0
+    ) {
+      const pickerBar = document.createElement("div");
+      pickerBar.className = "card-agent-pickers";
+      pickerBar.addEventListener("pointerdown", (e) => e.stopPropagation());
+      pickerBar.addEventListener("click", (e) => e.stopPropagation());
+
+      const hSel = document.createElement("select");
+      hSel.className = "agent-picker-select";
+      hSel.setAttribute("aria-label", "Card agent harness");
+      const mSel = document.createElement("select");
+      mSel.className = "agent-picker-select";
+      mSel.setAttribute("aria-label", "Card agent model");
+      const eSel = document.createElement("select");
+      eSel.className = "agent-picker-select";
+      eSel.setAttribute("aria-label", "Card agent effort");
+
+      populateAgentSelects(hSel, mSel, eSel, card.text, harnesses);
+
+      hSel.addEventListener("change", () => {
+        handlers.onAgentSpecChange(card, { harness: hSel.value, model: null, effort: null });
+      });
+      mSel.addEventListener("change", () => {
+        handlers.onAgentSpecChange(card, { model: mSel.value || null });
+      });
+      eSel.addEventListener("change", () => {
+        handlers.onAgentSpecChange(card, { effort: eSel.value || null });
+      });
+
+      pickerBar.appendChild(hSel);
+      pickerBar.appendChild(mSel);
+      pickerBar.appendChild(eSel);
+      el.appendChild(pickerBar);
+    }
 
     // Body
     if (kind === "shell") {
@@ -997,30 +1325,58 @@ export function renderCards(
         }
       }
 
-      lines.forEach((rawLine, idx) => {
-        const todo = todoByLine.get(idx);
-        if (todo) {
-          const row = document.createElement("label");
-          row.className = `card-todo${todo.checked ? " checked" : ""}`;
-          const cb = document.createElement("input");
-          cb.type = "checkbox";
-          cb.checked = todo.checked;
-          cb.setAttribute("aria-label", todo.text);
-          cb.addEventListener("pointerdown", (e) => e.stopPropagation());
-          cb.addEventListener("click", (e) => e.stopPropagation());
-          cb.addEventListener("change", () => handlers.onToggleTodo(card.id, idx));
-          const span = document.createElement("span");
-          span.innerHTML = formatInlineMarkdown(todo.text);
-          row.appendChild(cb);
-          row.appendChild(span);
-          body.appendChild(row);
-        } else {
-          const div = document.createElement("div");
-          div.className = "card-line";
-          div.innerHTML = rawLine.trim() ? formatInlineMarkdown(rawLine) : "&nbsp;";
-          body.appendChild(div);
-        }
-      });
+      const renderTextLines = (rawLines: string[], lineOffset: number, target: HTMLElement) => {
+        rawLines.forEach((rawLine, idx) => {
+          const absIdx = lineOffset + idx;
+          const todo = todoByLine.get(absIdx);
+          if (todo) {
+            const row = document.createElement("label");
+            row.className = `card-todo${todo.checked ? " checked" : ""}`;
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.checked = todo.checked;
+            cb.setAttribute("aria-label", todo.text);
+            cb.addEventListener("pointerdown", (e) => e.stopPropagation());
+            cb.addEventListener("click", (e) => e.stopPropagation());
+            cb.addEventListener("change", () => handlers.onToggleTodo(card.id, absIdx));
+            const span = document.createElement("span");
+            span.innerHTML = formatInlineMarkdown(todo.text);
+            row.appendChild(cb);
+            row.appendChild(span);
+            target.appendChild(row);
+          } else {
+            const div = document.createElement("div");
+            div.className = "card-line";
+            div.innerHTML = rawLine.trim() ? formatInlineMarkdown(rawLine) : "&nbsp;";
+            target.appendChild(div);
+          }
+        });
+      };
+
+      // Multi-turn thread display on agent cards split by `\n---\n`
+      if (kind === "agent" && card.text.includes("\n---\n")) {
+        const segments = card.text.split(/\n---\n/);
+        let offset = 0;
+        segments.forEach((seg, segIdx) => {
+          const segLines = seg.split("\n");
+          if (segIdx === 0) {
+            renderTextLines(segLines, offset, body);
+          } else {
+            const turnWrap = document.createElement("div");
+            turnWrap.className = "card-followup-turn";
+            const lbl = document.createElement("div");
+            lbl.className = "card-turn-label";
+            lbl.textContent = `Turn ${segIdx + 1} · Follow-up`;
+            turnWrap.appendChild(lbl);
+            const cleaned = segLines.map((l) => l.replace(/^>\s?/, ""));
+            renderTextLines(cleaned, offset, turnWrap);
+            body.appendChild(turnWrap);
+          }
+          offset += segLines.length + 1;
+        });
+      } else {
+        renderTextLines(lines, 0, body);
+      }
 
       // Bind inline link clicks via transport.openExternalLink
       body.querySelectorAll<HTMLAnchorElement>("a[data-open-url]").forEach((a) => {
@@ -1059,9 +1415,66 @@ export function renderCards(
         }
       }
 
+      // Receipt bar above output on agent cards
+      const receipt: CardReceipt | undefined = card.meta?.receipt;
+      if (kind === "agent" && receipt) {
+        const rBar = document.createElement("div");
+        rBar.className = "card-receipt-bar";
+
+        const parts: string[] = [];
+        const hName = receipt.harness || receipt.actor.replace(/^agent:/, "");
+        parts.push(`∴ ${hName}`);
+        if (receipt.model) parts.push(receipt.model);
+        if (receipt.effort) parts.push(`effort:${receipt.effort}`);
+        if (receipt.turn) parts.push(`turn ${receipt.turn}`);
+        if (receipt.sessionId) parts.push(`sess ${receipt.sessionId.slice(0, 6)}`);
+        if (typeof receipt.durationMs === "number" && receipt.durationMs > 0) {
+          parts.push(
+            receipt.durationMs >= 1000
+              ? `${(receipt.durationMs / 1000).toFixed(1)}s`
+              : `${receipt.durationMs}ms`,
+          );
+        }
+
+        const leftSpan = document.createElement("span");
+        leftSpan.textContent = parts.join(" · ");
+        if (receipt.resumed) {
+          const resBadge = document.createElement("span");
+          resBadge.className = "receipt-resumed";
+          resBadge.style.marginLeft = "5px";
+          resBadge.textContent = "(resumed)";
+          leftSpan.appendChild(resBadge);
+        }
+        rBar.appendChild(leftSpan);
+
+        if (card.meta?.sessionId || receipt.sessionId) {
+          const resetBtn = document.createElement("button");
+          resetBtn.type = "button";
+          resetBtn.className = "receipt-reset-btn";
+          resetBtn.title = "Reset session (start fresh next turn)";
+          resetBtn.setAttribute("aria-label", "Reset card session");
+          resetBtn.textContent = "↺";
+          resetBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+          resetBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            handlers.onResetSession(card.id);
+          });
+          rBar.appendChild(resetBtn);
+        }
+
+        body.appendChild(rBar);
+      }
+
       // Structured output preview (mini-table / pills instead of raw JSON dumps!)
       const hasOutput = card.lastOutput !== null && card.lastOutput !== undefined;
-      if (hasOutput && (kind === "compute" || kind === "data" || kind === "result" || kind === "condition")) {
+      if (
+        hasOutput &&
+        (kind === "compute" ||
+          kind === "data" ||
+          kind === "result" ||
+          kind === "condition" ||
+          kind === "agent")
+      ) {
         const outEl = renderStructuredOutputPreview(
           card,
           state.expandedResultIds.has(card.id),
@@ -1072,12 +1485,59 @@ export function renderCards(
 
       if (card.lastError) {
         const errBox = document.createElement("div");
-        errBox.className = "card-error-box";
+        errBox.className = "card-error-banner";
         errBox.textContent = card.lastError;
         body.appendChild(errBox);
       }
 
       el.appendChild(body);
+    }
+
+    // Inline Follow-Up Input on owner/adopted agent cards when ran or stale
+    if (
+      kind === "agent" &&
+      !isProposal &&
+      (card.status === "ran" || card.status === "stale")
+    ) {
+      const fuBar = document.createElement("div");
+      fuBar.className = "card-followup-bar";
+      fuBar.addEventListener("pointerdown", (e) => e.stopPropagation());
+      fuBar.addEventListener("click", (e) => e.stopPropagation());
+
+      const fuInput = document.createElement("input");
+      fuInput.type = "text";
+      fuInput.className = "card-followup-input";
+      fuInput.setAttribute("aria-label", "Ask follow-up");
+      fuInput.placeholder = "Ask follow-up (resumes session)…";
+
+      const fuBtn = document.createElement("button");
+      fuBtn.type = "button";
+      fuBtn.className = "card-followup-send";
+      fuBtn.setAttribute("aria-label", "Send follow-up");
+      fuBtn.textContent = "↵";
+
+      const submitFollowUp = () => {
+        const val = fuInput.value.trim();
+        if (!val) return;
+        fuInput.value = "";
+        handlers.onFollowUp(card.id, val);
+      };
+
+      fuInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.stopPropagation();
+          submitFollowUp();
+        }
+      });
+      fuBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        submitFollowUp();
+      });
+
+      fuBar.appendChild(fuInput);
+      fuBar.appendChild(fuBtn);
+      el.appendChild(fuBar);
     }
 
     // Card Footer Bar (Proposals, /agent Send button)

@@ -18,13 +18,24 @@ export type CardKind =
 export type CardStatus =
   | "idle"
   | "ready"
+  | "queued"
   | "running"
   | "ran"
+  | "stale"
+  | "canceled"
   | "skipped"
   | "waiting_dep"
   | "waiting_ask"
   | "blocked_trust"
   | "error";
+
+export type TriggerOrigin =
+  | "edit"
+  | "commit"
+  | "watch"
+  | "adopt"
+  | "manual"
+  | "cron";
 
 export type MediaKind = "image" | "video" | "document" | "file";
 
@@ -64,6 +75,32 @@ export interface AgentPresence {
   pid?: number;
 }
 
+export interface HarnessModelInfo {
+  id: string;
+  label: string;
+  efforts?: string[];
+}
+
+export interface HarnessCatalogEntry {
+  id: string;
+  aliases: string[];
+  name: string;
+  available: boolean;
+  binaryPath?: string | null;
+  defaultModel: string;
+  models: HarnessModelInfo[];
+  efforts: string[];
+  defaultEffort?: string | null;
+}
+
+export interface AgentCardSpec {
+  harness?: string;
+  model?: string;
+  effort?: string;
+  sessionMode?: "resume" | "fresh";
+  rawAttrs?: Record<string, string>;
+}
+
 export interface TodoItem {
   text: string;
   checked: boolean;
@@ -75,8 +112,12 @@ export interface ParsedCard {
   title: string;
   /** Role name for `/agent` or `/<role>` cards */
   role?: string;
-  /** Optional targeted harness parsed from `@claude-code` / `@antigravity` or `/claude-code` */
+  /** Optional targeted harness parsed from `@claude-code` / `@antigravity` or `/claude` */
   targetHarness?: string | null;
+  /** Plain-text `[model=... effort=... harness=...]` header attributes on agent cards */
+  agentSpec?: AgentCardSpec;
+  /** Conversation turns split by `\n---\n` (`turns[0]` initial, subsequent `> follow-up` turns) */
+  turns?: string[];
   /** Instruction / expression / command / pipeline body */
   body: string;
   /** Shallow vs deep mode for `/data` */
@@ -105,6 +146,23 @@ export interface ShellMeta {
   cwd?: string;
 }
 
+export interface CardReceipt {
+  actor: string;
+  harness?: string;
+  model?: string;
+  canonicalModel?: string;
+  effort?: string | null;
+  sessionId?: string | null;
+  resumed?: boolean;
+  turn?: number;
+  trigger?: TriggerOrigin;
+  costUsd?: number | null;
+  wave: number;
+  durationMs: number;
+  loopIteration?: number;
+  finishedAt?: string;
+}
+
 export interface CardMeta {
   askOptions?: AskOption[];
   selectedOption?: string | null;
@@ -116,13 +174,13 @@ export interface CardMeta {
   measuredH?: number;
   measuredTextHash?: string;
   measuredHasOutput?: boolean;
-  receipt?: {
-    actor: string;
-    harness?: string;
-    wave: number;
-    durationMs: number;
-    loopIteration?: number;
-  };
+  sessionId?: string | null;
+  sessionHarness?: string | null;
+  sessionTurnCount?: number;
+  lastSentContextHash?: string | null;
+  lastInputSignature?: string | null;
+  runStartedAt?: string | null;
+  receipt?: CardReceipt;
   shell?: ShellMeta;
 }
 
@@ -177,11 +235,18 @@ export interface CameraState {
   zoom: number;
 }
 
+export interface FieldHarnessDefault {
+  model?: string;
+  effort?: string;
+}
+
 export interface FieldDocument {
   version: 1;
   revision?: number;
   name: string;
   updatedAt: string;
+  autoDispatchPaused?: boolean;
+  defaults?: Record<string, FieldHarnessDefault>;
   camera: CameraState;
   cards: Card[];
   boxes: Box[];
@@ -300,4 +365,6 @@ export interface EnrichedFieldSnapshot {
   wireTrust: Record<string, TrustState>;
   fields: string[];
   presence: AgentPresence[];
+  harnesses?: HarnessCatalogEntry[];
+  activeDispatches?: string[];
 }
