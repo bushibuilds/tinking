@@ -29681,7 +29681,19 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
     defaultCwd: cwd,
     onUpdate: broadcastUpdate
   });
+  let lastWebPresenceWriteMs = 0;
+  let lastWebPresenceField = "";
+  let suppressFieldWatchUntilMs = 0;
   const touchWebPresence = (activeField, lastAction) => {
+    if (lastAction === "web:get" || lastAction === "web:report_heights") {
+      return;
+    }
+    const now = Date.now();
+    if (activeField === lastWebPresenceField && now - lastWebPresenceWriteMs < 2e4) {
+      return;
+    }
+    lastWebPresenceWriteMs = now;
+    lastWebPresenceField = activeField;
     try {
       store.touchPresence({
         sessionId: "human-web",
@@ -29703,12 +29715,13 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
   try {
     const fw = fs7.watch(fieldsDir, (_eventType, filename) => {
       if (!filename || !filename.endsWith(".field.json")) return;
+      if (Date.now() < suppressFieldWatchUntilMs) return;
       lastChangedField = filename.replace(/\.field\.json$/, "");
       if (fieldDebounce) clearTimeout(fieldDebounce);
       fieldDebounce = setTimeout(() => {
         fieldDebounce = null;
         broadcastUpdate(lastChangedField);
-      }, 60);
+      }, 80);
     });
     watchers.push(fw);
   } catch {
@@ -29716,11 +29729,12 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
   try {
     const pw = fs7.watch(presenceDir, (_eventType, filename) => {
       if (!filename || !filename.endsWith(".json")) return;
+      if (filename === "human-web.json") return;
       if (presenceDebounce) clearTimeout(presenceDebounce);
       presenceDebounce = setTimeout(() => {
         presenceDebounce = null;
         broadcastEvent({ presence: true, field: lastChangedField });
-      }, 80);
+      }, 120);
     });
     watchers.push(pw);
   } catch {
@@ -29828,10 +29842,13 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
         const fieldName = typeof body.field === "string" && body.field ? body.field : "main";
         const action = typeof body.action === "string" ? body.action : "sync";
         touchWebPresence(fieldName, `web:${action}`);
+        if (action !== "get") {
+          suppressFieldWatchUntilMs = Date.now() + 180;
+        }
         const snapshot = await handleAppSync(store, body, {
           cwd,
           supervisor,
-          onFieldChanged: broadcastUpdate
+          onFieldChanged: action === "report_heights" ? void 0 : broadcastUpdate
         });
         sendJson(res, 200, { structuredContent: snapshot, ...snapshot });
         return;

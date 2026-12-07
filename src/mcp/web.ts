@@ -121,7 +121,21 @@ export async function startWebServer(opts: {
     onUpdate: broadcastUpdate,
   });
 
+  let lastWebPresenceWriteMs = 0;
+  let lastWebPresenceField = "";
+  let suppressFieldWatchUntilMs = 0;
+
   const touchWebPresence = (activeField: string, lastAction: string) => {
+    // Never touch disk presence on passive reads or height measurements (prevents fs.watch -> SSE feedback loop!)
+    if (lastAction === "web:get" || lastAction === "web:report_heights") {
+      return;
+    }
+    const now = Date.now();
+    if (activeField === lastWebPresenceField && now - lastWebPresenceWriteMs < 20_000) {
+      return;
+    }
+    lastWebPresenceWriteMs = now;
+    lastWebPresenceField = activeField;
     try {
       store.touchPresence({
         sessionId: "human-web",
@@ -147,12 +161,13 @@ export async function startWebServer(opts: {
   try {
     const fw = fs.watch(fieldsDir, (_eventType, filename) => {
       if (!filename || !filename.endsWith(".field.json")) return;
+      if (Date.now() < suppressFieldWatchUntilMs) return;
       lastChangedField = filename.replace(/\.field\.json$/, "");
       if (fieldDebounce) clearTimeout(fieldDebounce);
       fieldDebounce = setTimeout(() => {
         fieldDebounce = null;
         broadcastUpdate(lastChangedField);
-      }, 60);
+      }, 80);
     });
     watchers.push(fw);
   } catch {
@@ -162,11 +177,13 @@ export async function startWebServer(opts: {
   try {
     const pw = fs.watch(presenceDir, (_eventType, filename) => {
       if (!filename || !filename.endsWith(".json")) return;
+      // Ignore our own web presence heartbeat file so web mutations never self-echo via fs.watch!
+      if (filename === "human-web.json") return;
       if (presenceDebounce) clearTimeout(presenceDebounce);
       presenceDebounce = setTimeout(() => {
         presenceDebounce = null;
         broadcastEvent({ presence: true, field: lastChangedField });
-      }, 80);
+      }, 120);
     });
     watchers.push(pw);
   } catch {
@@ -289,10 +306,13 @@ export async function startWebServer(opts: {
         const fieldName = typeof body.field === "string" && body.field ? body.field : "main";
         const action = typeof body.action === "string" ? body.action : "sync";
         touchWebPresence(fieldName, `web:${action}`);
+        if (action !== "get") {
+          suppressFieldWatchUntilMs = Date.now() + 180;
+        }
         const snapshot = await handleAppSync(store, body as unknown as AppSyncRequest, {
           cwd,
           supervisor,
-          onFieldChanged: broadcastUpdate,
+          onFieldChanged: action === "report_heights" ? undefined : broadcastUpdate,
         });
         sendJson(res, 200, { structuredContent: snapshot, ...snapshot });
         return;

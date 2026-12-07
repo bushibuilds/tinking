@@ -249,12 +249,27 @@ export class FieldTransport {
 
     try {
       const es = new EventSource("/api/events");
-      const refresh = () => {
-        void this.sync({ action: "get", field: this.currentFieldGetter() }).catch(() => {});
+      let refreshTimer: number | null = null;
+      const scheduleRefresh = (ev?: MessageEvent) => {
+        if (ev && typeof ev.data === "string" && ev.data) {
+          try {
+            const parsed = JSON.parse(ev.data) as { field?: string; presence?: boolean };
+            if (!parsed.presence && parsed.field && parsed.field !== this.currentFieldGetter()) {
+              return;
+            }
+          } catch {
+            // proceed with refresh
+          }
+        }
+        if (refreshTimer !== null) return;
+        refreshTimer = window.setTimeout(() => {
+          refreshTimer = null;
+          void this.sync({ action: "get", field: this.currentFieldGetter() }).catch(() => {});
+        }, 60);
       };
-      es.addEventListener("update", refresh);
-      es.addEventListener("presence", refresh);
-      es.onmessage = refresh;
+      es.addEventListener("update", (ev) => scheduleRefresh(ev as MessageEvent));
+      es.addEventListener("presence", (ev) => scheduleRefresh(ev as MessageEvent));
+      es.onmessage = (ev) => scheduleRefresh(ev);
       this.sse = es;
     } catch {
       // Ignore SSE errors when opened directly from filesystem

@@ -264,10 +264,13 @@ let fileDragDepth = 0;
 let spacePressed = false;
 let toastTimer: number | null = null;
 
-// Magnetic fidget state (200ms dwell on unselected card)
+// Magnetic fidget state (calm, hysteresis-latched paper drift on unselected cards)
 let magneticCardEl: HTMLElement | null = null;
+let magneticCardId: string | null = null;
 let magneticArmed = false;
+let magneticYielded = false;
 let magneticTimer: number | null = null;
+let lastRenderedCanvasSig = "";
 
 // ---- Helpers ----
 function showToast(msg: string): void {
@@ -479,22 +482,44 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
-// ---- Magnetic Fidget-Ability (Principle #2) ----
-function clearMagnetic(springBack = true): void {
+// ---- Calm Tactile Fidget-Ability (Hysteresis-Anchored, Zero Strobe) ----
+function getUntransformedCardScreenRect(cardId: string): {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+} | null {
+  const card = snapshot.doc.cards.find((c) => c.id === cardId);
+  if (!card) return null;
+  const h = measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
+  const topLeft = worldToScreen(card.x, card.y);
+  return {
+    left: topLeft.x,
+    top: topLeft.y,
+    width: card.w * camera.zoom,
+    height: h * camera.zoom,
+  };
+}
+
+function clearMagnetic(smooth = true): void {
   if (magneticTimer !== null) {
     window.clearTimeout(magneticTimer);
     magneticTimer = null;
   }
   if (magneticCardEl) {
-    if (springBack) {
-      magneticCardEl.classList.add("magnetic-spring");
-    } else {
-      magneticCardEl.classList.remove("magnetic-spring");
+    if (!smooth) {
+      magneticCardEl.style.transition = "none";
     }
     magneticCardEl.style.transform = "translate3d(0px, 0px, 0px)";
+    if (!smooth) {
+      void magneticCardEl.offsetWidth;
+      magneticCardEl.style.transition = "";
+    }
   }
   magneticCardEl = null;
+  magneticCardId = null;
   magneticArmed = false;
+  magneticYielded = false;
 }
 
 cardLayer.addEventListener("pointerover", (e) => {
@@ -503,35 +528,74 @@ cardLayer.addEventListener("pointerover", (e) => {
   const cardEl = target.closest<HTMLElement>(".field-card");
   if (!cardEl || cardEl === magneticCardEl) return;
   if (cardEl.classList.contains("selected")) return;
+  // Disable whole-card drift on interactive workspace cards (/chat and /sh)
+  if (cardEl.classList.contains("kind-chat") || cardEl.classList.contains("kind-shell")) {
+    return;
+  }
+
+  const cardId = cardEl.dataset.cardId || null;
+  if (!cardId) return;
 
   clearMagnetic(true);
   magneticCardEl = cardEl;
+  magneticCardId = cardId;
   magneticArmed = false;
+  magneticYielded = Boolean(target.closest(PRECISION_ESCAPE_SELECTOR));
   magneticTimer = window.setTimeout(() => {
-    magneticArmed = true;
-    if (magneticCardEl) magneticCardEl.classList.remove("magnetic-spring");
-  }, MAGNETIC_DELAY_MS);
+    magneticTimer = null;
+    if (magneticCardEl && !magneticYielded) {
+      magneticArmed = true;
+    }
+  }, 160);
 });
 
 cardLayer.addEventListener("pointermove", (e) => {
-  if (!magneticCardEl || activeDrag || spacePressed) return;
+  if (!magneticCardEl || !magneticCardId || activeDrag || spacePressed) return;
   const target = e.target as HTMLElement;
 
-  // Precision Escape: immediately disable magnetic offset over interactive elements!
+  const baseRect = getUntransformedCardScreenRect(magneticCardId);
+  if (!baseRect) {
+    clearMagnetic(true);
+    return;
+  }
+
+  // Outer hysteresis bound (6px beyond untransformed rect): prevents edge-border strobe
+  const outerPad = 6;
+  if (
+    e.clientX < baseRect.left - outerPad ||
+    e.clientX > baseRect.left + baseRect.width + outerPad ||
+    e.clientY < baseRect.top - outerPad ||
+    e.clientY > baseRect.top + baseRect.height + outerPad
+  ) {
+    clearMagnetic(true);
+    return;
+  }
+
+  // Latch quiet once pointer touches any interactive control inside the card (prevents button-edge oscillation!)
   if (target.closest(PRECISION_ESCAPE_SELECTOR)) {
-    magneticCardEl.classList.add("magnetic-spring");
+    magneticYielded = true;
     magneticCardEl.style.transform = "translate3d(0px, 0px, 0px)";
     return;
   }
 
-  if (!magneticArmed) return;
-  const rect = magneticCardEl.getBoundingClientRect();
-  const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2;
-  const dx = clamp((e.clientX - cx) * 0.14, -7, 7);
-  const dy = clamp((e.clientY - cy) * 0.14, -7, 7);
-  magneticCardEl.classList.remove("magnetic-spring");
-  magneticCardEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0px)`;
+  if (magneticYielded || !magneticArmed) return;
+
+  // Inner engagement deadzone near borders so entering an edge never jumps
+  const innerInset = 6;
+  if (
+    e.clientX < baseRect.left + innerInset ||
+    e.clientX > baseRect.left + baseRect.width - innerInset ||
+    e.clientY < baseRect.top + innerInset ||
+    e.clientY > baseRect.top + baseRect.height - innerInset
+  ) {
+    return;
+  }
+
+  const cx = baseRect.left + baseRect.width / 2;
+  const cy = baseRect.top + baseRect.height / 2;
+  const dx = clamp((e.clientX - cx) * 0.032, -2.8, 2.8);
+  const dy = clamp((e.clientY - cy) * 0.032, -2.8, 2.8);
+  magneticCardEl.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0px)`;
 });
 
 cardLayer.addEventListener("pointerout", (e) => {
@@ -541,25 +605,56 @@ cardLayer.addEventListener("pointerout", (e) => {
   clearMagnetic(true);
 });
 
+function computeCanvasRenderSig(snap: EnrichedFieldSnapshot): string {
+  return JSON.stringify({
+    field: snap.doc.name,
+    paused: snap.doc.autoDispatchPaused ?? false,
+    defaults: snap.doc.defaults ?? null,
+    cards: snap.doc.cards,
+    boxes: snap.doc.boxes,
+    wires: snap.doc.wires,
+    cardTrust: snap.cardTrust,
+    wireTrust: snap.wireTrust,
+    active: snap.activeDispatches ?? [],
+  });
+}
+
 // ---- Transport Bridge ----
 const transport = new FieldTransport(
   {
     onSnapshot(next, report) {
       setBootLoading(false);
+      const prevField = currentField;
       const prevZoomBucket = camera.zoom < 0.55;
       snapshot = next;
       currentField = next.doc.name || currentField;
       saveLocalCache(next);
       if (report) lastReport = report;
       updateFieldSelector();
+
+      const nextSig = computeCanvasRenderSig(next);
       if (!hasAppliedInitialFit && (next.doc.cards.length > 0 || next.doc.boxes.length > 0)) {
         hasAppliedInitialFit = true;
         renderAll();
         fitAll(false);
-      } else {
-        applyCameraTransform();
-        renderAll();
+        if (prevZoomBucket !== (camera.zoom < 0.55)) renderAll();
+        return;
       }
+
+      // Skip tearing down hovered card/wire DOM when only presence heartbeats or field list refreshed!
+      if (
+        !report &&
+        prevField === currentField &&
+        nextSig === lastRenderedCanvasSig &&
+        cardLayer.childElementCount === next.doc.cards.length
+      ) {
+        renderPresence(presenceChips, next.presence);
+        updateHudActions();
+        return;
+      }
+
+      applyCameraTransform();
+      renderAll();
       if (prevZoomBucket !== (camera.zoom < 0.55)) renderAll();
     },
     onModeChange(mode, caps) {
@@ -829,9 +924,16 @@ async function runTidy(relayout: boolean): Promise<void> {
   }
 }
 
+let lastFieldSelectSig = "";
 function updateFieldSelector(): void {
   const fields = snapshot.fields.length > 0 ? [...snapshot.fields] : [currentField];
   if (!fields.includes(currentField)) fields.push(currentField);
+  const sig = `${currentField}::${fields.join("|")}`;
+  if (sig === lastFieldSelectSig && fieldSelect.options.length > 0) {
+    fieldSelect.value = currentField;
+    return;
+  }
+  lastFieldSelectSig = sig;
   fieldSelect.innerHTML = "";
   for (const f of fields) {
     const opt = document.createElement("option");
@@ -985,6 +1087,11 @@ function renderAll(): void {
   // Render cards before wires so content-hugging heights are measured first!
   renderCards(cardLayer, state, renderHandlers);
   renderWires(wireLayer, state, renderHandlers);
+  lastRenderedCanvasSig = computeCanvasRenderSig(snapshot);
+  magneticCardEl = null;
+  magneticCardId = null;
+  magneticArmed = false;
+  magneticYielded = false;
   updateHudActions();
   positionCardActionBar();
   if (selectedWireId) {
