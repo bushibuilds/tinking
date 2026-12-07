@@ -2102,15 +2102,9 @@ viewport.addEventListener("pointerdown", (e) => {
     }
   }
 
-  // 5b. Macro Mode Canvas Hit-Testing (click wires or cards rendered on <canvas>!)
+  // 5b. Macro Mode Canvas Hit-Testing (match DOM z-order: cards sit above wires, wires hit in gaps!)
   if (isMacroMode && !spacePressed) {
     const pt = screenToWorld(e.clientX, e.clientY);
-    const hitWire = spatialIndex.hitTestWireAt(pt.x, pt.y, 12 / camera.zoom);
-    if (hitWire) {
-      e.stopPropagation();
-      renderHandlers.onSelectWire(hitWire.id, e.clientX, e.clientY);
-      return;
-    }
     const hitCard = spatialIndex.hitTestCardAt(pt.x, pt.y);
     if (hitCard) {
       if (!e.shiftKey) selectedCardIds.clear();
@@ -2127,6 +2121,12 @@ viewport.addEventListener("pointerdown", (e) => {
       };
       viewport.setPointerCapture(e.pointerId);
       renderAll();
+      return;
+    }
+    const hitWire = spatialIndex.hitTestWireAt(pt.x, pt.y, Math.min(12 / camera.zoom, 36));
+    if (hitWire) {
+      e.stopPropagation();
+      renderHandlers.onSelectWire(hitWire.id, e.clientX, e.clientY);
       return;
     }
   }
