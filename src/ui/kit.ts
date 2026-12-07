@@ -1,0 +1,138 @@
+// Small pieces built when opened and removed when closed: one dialog, one popover.
+
+export function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: Record<string, string> | null = null,
+  ...kids: Array<Node | string | null | undefined | false>
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (props) {
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "class") el.className = v;
+      else if (k === "text") el.textContent = v;
+      else el.setAttribute(k, v);
+    }
+  }
+  for (const k of kids) if (k) el.append(k);
+  return el;
+}
+
+export interface AskOptions {
+  title: string;
+  message?: string;
+  /** Present: the dialog has one text field and resolves to its value. */
+  input?: { value?: string; label: string; placeholder?: string };
+  ok: string;
+  cancel?: string;
+  danger?: boolean;
+}
+
+/** One in-page dialog. Resolves to the typed text (input), true (confirm), or null (cancel). */
+export function ask(o: AskOptions): Promise<string | true | null> {
+  return new Promise((resolve) => {
+    const prevFocus = document.activeElement as HTMLElement | null;
+    const dlg = h("dialog", { class: "fw-dialog ask-dialog", "aria-label": o.title });
+    const form = h("form", { method: "dialog" });
+    const input = o.input
+      ? h("input", { class: "dialog-input", type: "text", "aria-label": o.input.label, placeholder: o.input.placeholder || "", autocomplete: "off" })
+      : null;
+    if (input) input.value = o.input?.value || "";
+    const okBtn = h("button", { class: `btn ${o.danger ? "danger-solid" : "primary"}`, type: "submit", value: "ok", text: o.ok });
+    form.append(
+      h("div", { class: "dialog-head" }, h("span", { text: o.title })),
+      h("div", { class: "dialog-body" },
+        o.message ? h("p", { class: "dialog-message", text: o.message }) : null,
+        input ? h("label", { class: "dialog-section" }, h("span", { class: "dialog-label", text: o.input!.label }), input) : null,
+        // OK first in the DOM so Enter submits it; CSS shows it on the right.
+        h("div", { class: "dialog-actions" },
+          okBtn,
+          h("button", { class: "btn", type: "submit", value: "cancel", text: o.cancel || "Cancel" }),
+        ),
+      ),
+    );
+    dlg.append(form);
+    document.body.append(dlg);
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const sub = (e as SubmitEvent).submitter as HTMLButtonElement | null;
+      dlg.close(sub ? sub.value : "ok");
+    });
+    dlg.addEventListener("close", () => {
+      const okd = dlg.returnValue === "ok";
+      const val = input ? input.value.trim() : "";
+      dlg.remove();
+      prevFocus?.focus?.();
+      if (!okd) resolve(null);
+      else resolve(input ? (val || null) : true);
+    });
+    dlg.addEventListener("keydown", (e) => e.stopPropagation());
+    dlg.showModal();
+    if (input) {
+      input.focus();
+      input.select();
+    } else okBtn.focus();
+  });
+}
+
+// ---- One shared popover (stamps, scope chip, receipt detail) ----
+let pop: HTMLElement | null = null;
+let popAnchor: Element | null = null;
+let popCleanup: (() => void) | null = null;
+
+export function popoverAnchor(): Element | null {
+  return pop ? popAnchor : null;
+}
+
+export function closePopover(): void {
+  popCleanup?.();
+  popCleanup = null;
+  pop?.remove();
+  pop = null;
+  popAnchor = null;
+}
+
+/** Opens the popover under `anchor`. `pinned` popovers (from a tap) stay until dismissed. */
+export function openPopover(anchor: Element, fill: (el: HTMLElement) => void, label: string): HTMLElement {
+  closePopover();
+  const el = h("div", { class: "pop", role: "dialog", "aria-label": label });
+  fill(el);
+  document.body.append(el);
+  pop = el;
+  popAnchor = anchor;
+  const r = anchor.getBoundingClientRect();
+  const w = el.offsetWidth;
+  const hgt = el.offsetHeight;
+  const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left));
+  const below = r.bottom + 6;
+  el.style.left = `${left}px`;
+  el.style.top = `${below + hgt > window.innerHeight - 8 ? Math.max(8, r.top - hgt - 6) : below}px`;
+  const onDown = (e: PointerEvent) => {
+    const t = e.target as Node;
+    if (!el.contains(t) && !anchor.contains(t)) closePopover();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      closePopover();
+    }
+  };
+  document.addEventListener("pointerdown", onDown, true);
+  document.addEventListener("keydown", onKey, true);
+  popCleanup = () => {
+    document.removeEventListener("pointerdown", onDown, true);
+    document.removeEventListener("keydown", onKey, true);
+  };
+  return el;
+}
+
+/** Up/Down move focus between rows inside a list; Home/End jump. */
+export function arrowNav(container: HTMLElement, rowSelector: string, e: KeyboardEvent): boolean {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return false;
+  const rows = Array.from(container.querySelectorAll<HTMLElement>(rowSelector)).filter((r) => !(r as HTMLButtonElement).disabled);
+  if (rows.length === 0) return false;
+  const i = rows.indexOf(document.activeElement as HTMLElement);
+  const next = e.key === "ArrowDown" ? (i + 1) % rows.length : (i <= 0 ? rows.length - 1 : i - 1);
+  rows[next].focus();
+  e.preventDefault();
+  return true;
+}

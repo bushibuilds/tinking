@@ -25,6 +25,8 @@ import {
   type Rect2D,
   type WireCurveResult,
 } from "./spatial-index.js";
+import { harnessForWord, matchCommand } from "../engine/commands.js";
+import { findHarness, receiptLine, scopeChip, uxMeta } from "./hints.js";
 
 export const WIRE_BADGE_MAP: Record<WireKind, { symbol: string; colorVar: string; dashed?: boolean }> = {
   flow: { symbol: "flow →", colorVar: "var(--wire-flow)" },
@@ -44,8 +46,8 @@ const STATUS_LABELS: Partial<Record<CardStatus, string>> = {
   stale: "STALE",
   canceled: "CANCELED",
   skipped: "SKIPPED",
-  waiting_dep: "WAIT ☐",
-  waiting_ask: "ASK ?",
+  waiting_dep: "WAIT",
+  waiting_ask: "ASK",
   blocked_trust: "PROPOSAL",
   error: "ERROR",
 };
@@ -61,17 +63,6 @@ const HARNESS_DISPLAY: Record<string, string> = {
   "human-web": "Web",
 };
 
-const RESERVED_SLASH_KINDS = new Set([
-  "data",
-  "records",
-  "types",
-  "compute",
-  "if",
-  "sh",
-  "term",
-  "ask",
-]);
-
 export interface ParsedAgentHeader {
   isAgent: boolean;
   role: string;
@@ -81,34 +72,21 @@ export interface ParsedAgentHeader {
   rawAttrs: Record<string, string>;
 }
 
-export function findHarnessEntry(
-  harnesses: HarnessCatalogEntry[] | undefined,
-  name?: string | null,
-): HarnessCatalogEntry | undefined {
-  if (!harnesses || harnesses.length === 0) return undefined;
-  const q = (name || "").toLowerCase().trim();
-  if (q) {
-    const match = harnesses.find(
-      (h) => h.id.toLowerCase() === q || h.aliases.some((a) => a.toLowerCase() === q),
-    );
-    if (match) return match;
-  }
-  return harnesses.find((h) => h.available) || harnesses[0];
-}
+/** Catalog entry for a harness name or alias; the first available one when none is named. */
+export const findHarnessEntry = findHarness;
 
 export function parseAgentHeaderLine(
   text: string,
   harnesses?: HarnessCatalogEntry[],
 ): ParsedAgentHeader {
   const firstLine = (text || "").trimStart().split("\n")[0] || "";
+  // Agent-ness comes from the shared command list only: an unknown /word is a note.
+  const cmd = matchCommand(firstLine);
   const m = firstLine.match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s+\[([^\]]*)\])?/);
-  if (!m) {
-    return { isAgent: false, role: "", harness: "", model: "", effort: "", rawAttrs: {} };
+  if (!m || !cmd?.command || (cmd.command.kind !== "agent" && cmd.command.kind !== "chat")) {
+    return { isAgent: false, role: cmd?.word || "", harness: "", model: "", effort: "", rawAttrs: {} };
   }
   const role = m[1].toLowerCase();
-  if (RESERVED_SLASH_KINDS.has(role)) {
-    return { isAgent: false, role, harness: "", model: "", effort: "", rawAttrs: {} };
-  }
   const rawAttrs: Record<string, string> = {};
   if (m[2]) {
     const tokens = m[2].split(/[\s,]+/).filter(Boolean);
@@ -122,16 +100,8 @@ export function parseAgentHeaderLine(
     }
   }
 
-  const explicitHarness = rawAttrs.harness;
-  const roleHarness = findHarnessEntry(harnesses, explicitHarness || role);
-  const resolvedHarness =
-    explicitHarness && roleHarness
-      ? roleHarness.id
-      : harnesses?.some(
-            (h) => h.id === role || h.aliases.some((a) => a.toLowerCase() === role),
-          ) && roleHarness
-        ? roleHarness.id
-        : findHarnessEntry(harnesses)?.id || "claude";
+  const named = rawAttrs.harness || harnessForWord(role);
+  const resolvedHarness = findHarnessEntry(harnesses, named)?.id || named || "claude";
 
   return {
     isAgent: true,
@@ -145,7 +115,7 @@ export function parseAgentHeaderLine(
 
 export function rewriteAgentHeaderLine(
   text: string,
-  patch: { harness?: string; model?: string | null; effort?: string | null },
+  patch: { harness?: string; model?: string | null; effort?: string | null; sees?: string | null },
   harnesses?: HarnessCatalogEntry[],
 ): string {
   const lines = text.split("\n");
@@ -180,7 +150,7 @@ export function rewriteAgentHeaderLine(
     if (oldRoleLower === "chat") {
       nextToken = "chat";
       attrs.set("harness", patch.harness);
-    } else if (isRoleHarness || oldRoleLower === "agent") {
+    } else if (isRoleHarness || oldRoleLower === "agent" || oldRoleLower === "ai") {
       nextToken = patch.harness;
       attrs.delete("harness");
     } else {
@@ -195,6 +165,10 @@ export function rewriteAgentHeaderLine(
   if (patch.effort !== undefined) {
     if (patch.effort) attrs.set("effort", patch.effort);
     else attrs.delete("effort");
+  }
+  if (patch.sees !== undefined) {
+    if (patch.sees) attrs.set("sees", patch.sees);
+    else attrs.delete("sees");
   }
 
   const attrParts: string[] = [];
@@ -334,7 +308,7 @@ export interface RenderHandlers {
   onFollowUp: (cardId: string, followUp: string) => void;
   onAgentSpecChange: (
     card: Card,
-    patch: { harness?: string; model?: string | null; effort?: string | null },
+    patch: { harness?: string; model?: string | null; effort?: string | null; sees?: string | null },
   ) => void;
   onChatSend: (cardId: string, message: string) => void;
   onChatDropCard: (cardId: string, messageId: string) => void;
@@ -353,7 +327,7 @@ function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function copyTextToClipboard(text: string): Promise<void> {
+export function copyTextToClipboard(text: string): Promise<void> {
   if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
     return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
   }
@@ -613,8 +587,9 @@ function extractAskOptions(card: Card): AskOption[] {
   return opts;
 }
 
-function kindLabel(parsed?: ParsedCard): string {
-  if (!parsed) return "idea";
+/** Small label for the card head. Plain notes get none: they are quiet. */
+function kindLabel(parsed: ParsedCard | undefined, text: string): string {
+  if (!parsed) return "";
   switch (parsed.kind) {
     case "data":
       return parsed.dataDepth === "shallow" ? "/data (shallow)" : "/data";
@@ -625,15 +600,15 @@ function kindLabel(parsed?: ParsedCard): string {
     case "shell":
       return "/sh";
     case "chat":
-      return "💬 chat";
+      return "/chat";
     case "agent":
-      return `/${parsed.role || "agent"}`;
+      return `/${matchCommand(text.trimStart().split("\n")[0] || "")?.word || parsed.role || "ai"}`;
     case "ask":
       return "/ask";
     case "result":
       return "∴ result";
     default:
-      return "idea";
+      return "";
   }
 }
 
@@ -688,6 +663,13 @@ function rectOverlapArea(a: Rect2D, b: Rect2D): number {
   const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
   if (oy <= 0) return 0;
   return ox * oy;
+}
+
+/** Engine UX fields that change what a card shows; part of the per-card render signature. */
+function uxSig(card: Card): string {
+  const u = uxMeta(card.meta);
+  if (!u.scope && !u.notice && !u.diagnostics && !u.unknownCommand && card.meta?.receipt?.costUsd == null) return "";
+  return `${u.scope ? `${u.scope.mode}${u.scope.count}` : ""}|${u.notice ?? ""}|${u.diagnostics?.join("/") ?? ""}|${u.unknownCommand?.word ?? ""}|${card.meta?.receipt?.costUsd ?? ""}`;
 }
 
 // ---- Retained Incremental DOM Caches ----
@@ -934,7 +916,7 @@ export function renderPresence(container: HTMLElement, presence: AgentPresence[]
     chip.title = p.currentCardId
       ? `${p.name} (${p.status} on ${p.currentCardId})`
       : `${p.name} (${p.status})`;
-    chip.innerHTML = `<span class="presence-dot" data-color="${escapeHtml(p.color || "sky")}" aria-hidden="true"></span><span>${escapeHtml(p.name || formatHarnessName(p.harness))}${p.status === "working" ? " ⚡" : ""}</span>`;
+    chip.innerHTML = `<span class="presence-dot" data-color="${escapeHtml(p.color || "sky")}" aria-hidden="true"></span><span>${escapeHtml(p.name || formatHarnessName(p.harness))}${p.status === "working" ? " · working" : ""}</span>`;
     container.appendChild(chip);
   }
 }
@@ -1167,7 +1149,6 @@ function renderStructuredOutputPreview(
     bar.className = "fw-data-bar";
     bar.setAttribute("aria-label", isExpanded ? "Collapse data table" : "Expand data table");
     bar.innerHTML = `<span>${rows.length} row${rows.length === 1 ? "" : "s"} · ${allCols.length} col${allCols.length === 1 ? "" : "s"}</span><span>${isExpanded ? "▴" : "▾"}</span>`;
-    bar.addEventListener("pointerdown", (e) => e.stopPropagation());
     bar.addEventListener("click", (e) => {
       e.stopPropagation();
       handlers.onToggleResultExpand(card.id);
@@ -1230,7 +1211,6 @@ function renderStructuredOutputPreview(
   bar.className = "fw-data-bar";
   bar.setAttribute("aria-label", isExpanded ? "Collapse output" : "Expand output");
   bar.innerHTML = `<span>${escapeHtml(summaryLabel)}</span><span>${isExpanded ? "▴" : "▾"}</span>`;
-  bar.addEventListener("pointerdown", (e) => e.stopPropagation());
   bar.addEventListener("click", (e) => {
     e.stopPropagation();
     handlers.onToggleResultExpand(card.id);
@@ -1244,6 +1224,32 @@ function renderStructuredOutputPreview(
   return box;
 }
 
+function mediaImg(cls: string, src: string, alt: string, card: Card, handlers: RenderHandlers): HTMLImageElement {
+  const img = document.createElement("img");
+  img.className = cls;
+  img.src = src;
+  img.alt = alt;
+  img.loading = "lazy";
+  img.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
+  img.addEventListener("pointerdown", (e) => e.stopPropagation());
+  img.addEventListener("click", (e) => {
+    e.stopPropagation();
+    handlers.onOpenLightbox(src, alt);
+  });
+  return img;
+}
+
+function mediaVideo(src: string, card: Card, handlers: RenderHandlers): HTMLVideoElement {
+  const video = document.createElement("video");
+  video.className = "fw-media-video";
+  video.src = src;
+  video.controls = true;
+  video.playsInline = true;
+  video.preload = "metadata";
+  video.addEventListener("loadedmetadata", () => handlers.onMediaLayoutChange?.(card.id));
+  return video;
+}
+
 function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement | null {
   const attachments = card.meta?.attachments || [];
   const unfurls = card.meta?.unfurls ? Object.values(card.meta.unfurls) : [];
@@ -1251,6 +1257,8 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
 
   const stack = document.createElement("div");
   stack.className = "fw-media-stack";
+  const loading = (name: string) =>
+    `<div class="fw-doc-chip"><span class="fw-loading">Tinking.... loading ${escapeHtml(name)}</span></div>`;
 
   // 1. Attached local/uploaded assets
   for (const att of attachments) {
@@ -1258,54 +1266,23 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
     const wrap = document.createElement("div");
     wrap.className = "fw-media";
 
-    if (att.kind === "image") {
-      if (url) {
-        const img = document.createElement("img");
-        img.className = "fw-media-img";
-        img.src = url;
-        img.alt = att.name;
-        img.loading = "lazy";
-        img.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
-        img.addEventListener("pointerdown", (e) => e.stopPropagation());
-        img.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onOpenLightbox(url, att.name);
-        });
-        wrap.appendChild(img);
-      } else {
-        wrap.innerHTML = `<div class="fw-doc-chip"><span style="font-size:11.5px;color:var(--text-muted)">Tinking.... loading ${escapeHtml(att.name)}</span></div>`;
-      }
-    } else if (att.kind === "video") {
-      if (url) {
-        const video = document.createElement("video");
-        video.className = "fw-media-video";
-        video.src = url;
-        video.controls = true;
-        video.playsInline = true;
-        video.preload = "metadata";
-        video.addEventListener("loadedmetadata", () => handlers.onMediaLayoutChange?.(card.id));
-        video.addEventListener("pointerdown", (e) => e.stopPropagation());
-        wrap.appendChild(video);
-      } else {
-        wrap.innerHTML = `<div class="fw-doc-chip"><span style="font-size:11.5px;color:var(--text-muted)">Tinking.... loading ${escapeHtml(att.name)}</span></div>`;
-      }
+    if (att.kind === "image" || att.kind === "video") {
+      if (!url) wrap.innerHTML = loading(att.name);
+      else wrap.appendChild(att.kind === "image" ? mediaImg("fw-media-img", url, att.name, card, handlers) : mediaVideo(url, card, handlers));
     } else {
       // Document or generic file
       const chip = document.createElement("div");
       chip.className = "fw-doc-chip";
-
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "fw-doc-btn";
       btn.setAttribute("aria-label", `Preview ${att.name}`);
-      btn.innerHTML = `<span>📄 ${escapeHtml(att.name)}</span><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted)">${formatBytes(att.sizeBytes)}</span>`;
-      btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      btn.innerHTML = `<span>${escapeHtml(att.name)}</span><span class="fw-size">${formatBytes(att.sizeBytes)}</span>`;
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         handlers.onOpenDocPreview(att, url);
       });
       chip.appendChild(btn);
-
       if (att.textExcerpt) {
         const ex = document.createElement("div");
         ex.className = "fw-doc-excerpt";
@@ -1314,7 +1291,6 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
       }
       wrap.appendChild(chip);
     }
-
     stack.appendChild(wrap);
   }
 
@@ -1323,58 +1299,26 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
     const wrap = document.createElement("div");
     wrap.className = "fw-media";
     const assetUrl = link.previewAssetId ? handlers.resolveAssetUrl(link.previewAssetId) : null;
+    const name = link.title || link.domain;
 
     if (link.kind === "image" && assetUrl) {
-      const img = document.createElement("img");
-      img.className = "fw-media-img";
-      img.src = assetUrl;
-      img.alt = link.title || link.domain;
-      img.loading = "lazy";
-      img.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
-      img.addEventListener("pointerdown", (e) => e.stopPropagation());
-      img.addEventListener("click", (e) => {
-        e.stopPropagation();
-        handlers.onOpenLightbox(assetUrl, link.title || link.domain);
-      });
-      wrap.appendChild(img);
+      wrap.appendChild(mediaImg("fw-media-img", assetUrl, name, card, handlers));
     } else if (link.kind === "video" && (assetUrl || link.remoteMediaUrl)) {
-      const video = document.createElement("video");
-      video.className = "fw-media-video";
-      video.src = assetUrl || link.remoteMediaUrl || "";
-      video.controls = true;
-      video.playsInline = true;
-      video.preload = "metadata";
-      video.addEventListener("pointerdown", (e) => e.stopPropagation());
-      wrap.appendChild(video);
+      wrap.appendChild(mediaVideo(assetUrl || link.remoteMediaUrl || "", card, handlers));
     } else {
       const cardEl = document.createElement("div");
       cardEl.className = "fw-unfurl-card";
-
-      if (assetUrl) {
-        const thumb = document.createElement("img");
-        thumb.className = "fw-unfurl-thumb";
-        thumb.src = assetUrl;
-        thumb.alt = link.title || link.domain;
-        thumb.loading = "lazy";
-        thumb.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
-        thumb.addEventListener("pointerdown", (e) => e.stopPropagation());
-        thumb.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onOpenLightbox(assetUrl, link.title || link.domain);
-        });
-        cardEl.appendChild(thumb);
-      }
+      if (assetUrl) cardEl.appendChild(mediaImg("fw-unfurl-thumb", assetUrl, name, card, handlers));
 
       const head = document.createElement("div");
       head.className = "fw-unfurl-head";
       head.innerHTML = `<span class="fw-unfurl-domain">${escapeHtml(link.siteName || link.domain)}</span>`;
-
       const openBtn = document.createElement("button");
       openBtn.type = "button";
       openBtn.className = "fw-unfurl-open";
       openBtn.setAttribute("aria-label", `Open ${link.title || link.url}`);
+      openBtn.title = "Open the link";
       openBtn.textContent = "↗";
-      openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
       openBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         handlers.onOpenLink(link.url);
@@ -1384,19 +1328,16 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
 
       const title = document.createElement("div");
       title.className = "fw-unfurl-title";
-      title.textContent = link.title || link.domain;
+      title.textContent = name;
       cardEl.appendChild(title);
-
       if (link.description) {
         const desc = document.createElement("div");
         desc.className = "fw-unfurl-desc";
         desc.textContent = link.description;
         cardEl.appendChild(desc);
       }
-
       wrap.appendChild(cardEl);
     }
-
     stack.appendChild(wrap);
   }
 
@@ -1463,7 +1404,6 @@ function renderShellCardContent(
     <span class="term-focus-hint">↵ run · Esc×2 exit</span>
   `;
   const input = bar.querySelector<HTMLInputElement>(".term-focus-input")!;
-  input.addEventListener("pointerdown", (e) => e.stopPropagation());
   input.addEventListener("dblclick", (e) => e.stopPropagation());
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
@@ -1505,7 +1445,7 @@ function renderChatCard(
       ? lastAssistant.text.replace(/\s+/g, " ").slice(0, 140)
       : "Open or zoom in to chat…";
     lod.innerHTML = `
-      <div class="chat-lod-title">💬 ${escapeHtml(parsed?.title && !parsed.title.startsWith("/chat") ? parsed.title : "Live Chat")}</div>
+      <div class="chat-lod-title">${escapeHtml(parsed?.title && !parsed.title.startsWith("/chat") ? parsed.title : "Live Chat")}</div>
       <div class="chat-lod-meta">${escapeHtml(resolvedHarnessName)} · ${escapeHtml(resolvedModel)} · ${messages.length} message${messages.length === 1 ? "" : "s"}</div>
       <div class="chat-lod-preview">${escapeHtml(preview)}</div>
     `;
@@ -1537,8 +1477,8 @@ function renderChatCard(
   const rawTitle = parsed?.title || "";
   const displayTitle =
     rawTitle && !rawTitle.trim().toLowerCase().startsWith("/chat")
-      ? `💬 ${rawTitle}`
-      : "💬 Chat";
+      ? rawTitle
+      : "Chat";
 
   const titleBtn = document.createElement("button");
   titleBtn.type = "button";
@@ -1546,20 +1486,28 @@ function renderChatCard(
   titleBtn.textContent = displayTitle;
   titleBtn.title = "Edit chat title / framing prompt";
   titleBtn.setAttribute("aria-label", "Edit chat title or framing prompt");
-  titleBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
   titleBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     handlers.onChatEditTitle(card);
   });
   headLeft.appendChild(titleBtn);
 
-  if (incomingWireCount > 0) {
+  const chatScope = uxMeta(card.meta).scope;
+  if (chatScope) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "scope-chip";
+    chip.dataset.scopeCard = card.id;
+    chip.title = "What this chat reads. Tap to see or change.";
+    chip.textContent = scopeChip(chatScope);
+    headLeft.appendChild(chip);
+  } else if (incomingWireCount > 0) {
     const wirePill = document.createElement("span");
     wirePill.className = `chat-wired-pill${card.status === "stale" ? " stale" : ""}`;
     wirePill.textContent =
       card.status === "stale"
-        ? "🔗 Context updated"
-        : `🔗 ${incomingWireCount} wired`;
+        ? "Context updated"
+        : `${incomingWireCount} wired`;
     headLeft.appendChild(wirePill);
   }
   head.appendChild(headLeft);
@@ -1630,12 +1578,12 @@ function renderChatCard(
   if (isProposal) {
     const pBanner = document.createElement("div");
     pBanner.className = "chat-proposal-banner";
-    pBanner.innerHTML = `<span>${trust === "changed_since_adopted" ? "Chat changed — re-adopt to continue" : "Proposed chat — adopt to enable"}</span>`;
+    const who = card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
+    pBanner.innerHTML = `<span>${escapeHtml(trust === "changed_since_adopted" ? `${who} changed this chat. It will not run until you adopt it again.` : `${who} wrote this. It will not run until you adopt it.`)}</span>`;
     const adoptBtn = document.createElement("button");
     adoptBtn.type = "button";
     adoptBtn.className = "proposal-btn";
     adoptBtn.textContent = "Adopt";
-    adoptBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
     adoptBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       handlers.onAdoptCard(card);
@@ -1689,31 +1637,6 @@ function renderChatCard(
         mdEl.className = "chat-md";
         mdEl.innerHTML = renderChatMarkdown(msg.text);
 
-        // Bind safe link clicks & code copy buttons
-        mdEl.querySelectorAll<HTMLAnchorElement>("a[data-open-url]").forEach((a) => {
-          a.addEventListener("pointerdown", (e) => e.stopPropagation());
-          a.addEventListener("click", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const url = a.dataset.openUrl;
-            if (url) handlers.onOpenLink(url);
-          });
-        });
-
-        mdEl.querySelectorAll<HTMLButtonElement>(".chat-code-copy").forEach((btn) => {
-          btn.addEventListener("pointerdown", (e) => e.stopPropagation());
-          btn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            const code = btn.dataset.code || "";
-            void copyTextToClipboard(code).then(() => {
-              btn.textContent = "Copied ✓";
-              window.setTimeout(() => {
-                btn.textContent = "Copy code";
-              }, 1400);
-            });
-          });
-        });
-
         aEl.appendChild(mdEl);
 
         // Response Footer Bar
@@ -1740,40 +1663,9 @@ function renderChatCard(
         const btns = document.createElement("div");
         btns.className = "chat-turn-btns";
 
-        const copyBtn = document.createElement("button");
-        copyBtn.type = "button";
-        copyBtn.className = "chat-action-btn";
-        copyBtn.dataset.action = "chat-copy-msg";
-        copyBtn.dataset.cardId = card.id;
-        copyBtn.dataset.msgId = msg.id;
-        copyBtn.setAttribute("aria-label", "Copy AI response");
-        copyBtn.textContent = "Copy";
-        copyBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-        copyBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          void copyTextToClipboard(msg.text).then(() => {
-            copyBtn.textContent = "Copied ✓";
-            window.setTimeout(() => {
-              copyBtn.textContent = "Copy";
-            }, 1400);
-          });
-        });
-        btns.appendChild(copyBtn);
-
-        const dropBtn = document.createElement("button");
-        dropBtn.type = "button";
-        dropBtn.className = "chat-action-btn chat-action-drop";
-        dropBtn.dataset.action = "chat-drop-msg";
-        dropBtn.dataset.cardId = card.id;
-        dropBtn.dataset.msgId = msg.id;
-        dropBtn.setAttribute("aria-label", "Drop response as new card");
-        dropBtn.textContent = "Drop as Card ↗";
-        dropBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-        dropBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onChatDropCard(card.id, msg.id);
-        });
-        btns.appendChild(dropBtn);
+        // Copy and drop are handled by one delegated listener in app.ts.
+        const ids = `data-card-id="${escapeHtml(card.id)}" data-msg-id="${escapeHtml(msg.id)}"`;
+        btns.innerHTML = `<button type="button" class="chat-action-btn" data-action="chat-copy-msg" ${ids}>Copy</button><button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" ${ids}>Drop as card</button>`;
 
         footer.appendChild(btns);
         aEl.appendChild(footer);
@@ -1790,7 +1682,7 @@ function renderChatCard(
     think.innerHTML =
       card.status === "queued"
         ? `<span>Queued to start tinking....</span><span class="chat-thinking-sub">(${escapeHtml(sub)})</span>`
-        : `<span>✦ Tinking....</span><span class="chat-thinking-sub">(${escapeHtml(sub)})</span>`;
+        : `<span>Tinking....</span><span class="chat-thinking-sub">(${escapeHtml(sub)})</span>`;
     transcript.appendChild(think);
   }
 
@@ -1906,7 +1798,7 @@ export function renderCards(
     const incCount = state.spatialIndex
       ? (state.spatialIndex.wiresByNodeId.get(card.id)?.size ?? 0)
       : 0;
-    const contentSig = `${kind}|${card.w}|${card.h}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}`;
+    const contentSig = `${kind}|${card.w}|${card.h}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card)}`;
 
     const existing = mountedCards.get(card.id);
     if (existing && existing.sig === contentSig) {
@@ -1966,10 +1858,13 @@ export function renderCards(
     const headLeft = document.createElement("div");
     headLeft.className = "card-head-left";
 
-    const pill = document.createElement("span");
-    pill.className = `kind-pill kind-${kind}`;
-    pill.textContent = kindLabel(parsed);
-    headLeft.appendChild(pill);
+    const label = kindLabel(parsed, card.text);
+    if (label) {
+      const pill = document.createElement("span");
+      pill.className = `kind-pill kind-${kind}`;
+      pill.textContent = label;
+      headLeft.appendChild(pill);
+    }
 
     if (card.author && card.author !== "user") {
       const authorChip = document.createElement("span");
@@ -1981,7 +1876,7 @@ export function renderCards(
     if (card.meta?.claimedBy && card.status === "running") {
       const claimChip = document.createElement("span");
       claimChip.className = "fw-claim-chip";
-      claimChip.textContent = `⚡ ${formatHarnessName(card.meta.claimedBy)} working…`;
+      claimChip.textContent = `${formatHarnessName(card.meta.claimedBy)} working…`;
       headLeft.appendChild(claimChip);
     }
 
@@ -1996,88 +1891,47 @@ export function renderCards(
       stopBtn.className = "card-inline-action stop";
       stopBtn.setAttribute("aria-label", `Stop running card ${card.id}`);
       stopBtn.textContent = "Stop ■";
-      stopBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
       stopBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         handlers.onCancelCard(card.id);
       });
       headRight.appendChild(stopBtn);
-    } else if (card.status === "queued") {
-      const cancelBtn = document.createElement("button");
-      cancelBtn.type = "button";
-      cancelBtn.className = "card-inline-action";
-      cancelBtn.setAttribute("aria-label", `Cancel queued card ${card.id}`);
-      cancelBtn.textContent = "Cancel ✕";
-      cancelBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-      cancelBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        handlers.onCancelCard(card.id);
-      });
-      headRight.appendChild(cancelBtn);
-    } else if (card.status === "stale" || card.status === "canceled") {
-      const rerunBtn = document.createElement("button");
-      rerunBtn.type = "button";
-      rerunBtn.className = "card-inline-action rerun";
-      rerunBtn.setAttribute("aria-label", `Re-run card ${card.id}`);
-      rerunBtn.textContent = "Re-run ▸";
-      rerunBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-      rerunBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        handlers.onRunCard(card.id);
-      });
-      headRight.appendChild(rerunBtn);
     }
 
+    const ux = uxMeta(card.meta);
+    const unknownWord =
+      kind === "idea"
+        ? ux.unknownCommand?.word ?? (matchCommand(card.text.trimStart().split("\n")[0] || "")?.command === null ? "x" : null)
+        : null;
+    if (unknownWord) {
+      // Quiet marker; tapping it opens the editor (delegated in app.ts).
+      const mark = document.createElement("button");
+      mark.type = "button";
+      mark.className = "note-marker";
+      mark.dataset.editCard = card.id;
+      mark.title = "The first word is not a command, so this is a note. Tap to edit.";
+      mark.textContent = "not a command";
+      headRight.appendChild(mark);
+    }
+
+    // Stamps explain themselves through one shared popover (delegated in app.ts).
     const statusKey: CardStatus = isProposal && card.status === "idle" ? "blocked_trust" : card.status;
-    const stampLabel = STATUS_LABELS[statusKey];
+    const stampLabel = kind === "idea" && !isProposal ? undefined : STATUS_LABELS[statusKey];
     if (stampLabel) {
-      const stamp = document.createElement("span");
+      const stamp = document.createElement("button");
+      stamp.type = "button";
       stamp.className = `status-stamp status-${statusKey}`;
+      stamp.dataset.stamp = statusKey;
+      stamp.dataset.stampCard = card.id;
+      stamp.setAttribute("aria-label", `${stampLabel}: what this means`);
       stamp.textContent = stampLabel;
       headRight.appendChild(stamp);
     }
     if (headRight.childElementCount > 0) head.appendChild(headRight);
-    el.appendChild(head);
-
-    // Inline Harness · Model · Effort pickers on selected agent card
-    const harnesses = state.snapshot.harnesses;
-    if (
-      kind === "agent" &&
-      state.selectedCardIds.has(card.id) &&
-      harnesses &&
-      harnesses.length > 0
-    ) {
-      const pickerBar = document.createElement("div");
-      pickerBar.className = "card-agent-pickers";
-      pickerBar.addEventListener("pointerdown", (e) => e.stopPropagation());
-      pickerBar.addEventListener("click", (e) => e.stopPropagation());
-
-      const hSel = document.createElement("select");
-      hSel.className = "agent-picker-select";
-      hSel.setAttribute("aria-label", "Card agent harness");
-      const mSel = document.createElement("select");
-      mSel.className = "agent-picker-select";
-      mSel.setAttribute("aria-label", "Card agent model");
-      const eSel = document.createElement("select");
-      eSel.className = "agent-picker-select";
-      eSel.setAttribute("aria-label", "Card agent effort");
-
-      populateAgentSelects(hSel, mSel, eSel, card.text, harnesses);
-
-      hSel.addEventListener("change", () => {
-        handlers.onAgentSpecChange(card, { harness: hSel.value, model: null, effort: null });
-      });
-      mSel.addEventListener("change", () => {
-        handlers.onAgentSpecChange(card, { model: mSel.value || null });
-      });
-      eSel.addEventListener("change", () => {
-        handlers.onAgentSpecChange(card, { effort: eSel.value || null });
-      });
-
-      pickerBar.appendChild(hSel);
-      pickerBar.appendChild(mSel);
-      pickerBar.appendChild(eSel);
-      el.appendChild(pickerBar);
+    if (headLeft.childElementCount > 0 || headRight.childElementCount > 0) {
+      el.appendChild(head);
+    } else {
+      el.classList.add("no-head");
     }
 
     // Body
@@ -2106,7 +1960,6 @@ export function renderCards(
             cb.type = "checkbox";
             cb.checked = todo.checked;
             cb.setAttribute("aria-label", todo.text);
-            cb.addEventListener("pointerdown", (e) => e.stopPropagation());
             cb.addEventListener("click", (e) => e.stopPropagation());
             cb.addEventListener("change", () => handlers.onToggleTodo(card.id, absIdx));
             const span = document.createElement("span");
@@ -2148,17 +2001,6 @@ export function renderCards(
         renderTextLines(lines, 0, body);
       }
 
-      // Bind inline link clicks via transport.openExternalLink
-      body.querySelectorAll<HTMLAnchorElement>("a[data-open-url]").forEach((a) => {
-        a.addEventListener("pointerdown", (e) => e.stopPropagation());
-        a.addEventListener("click", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          const url = a.dataset.openUrl;
-          if (url) handlers.onOpenLink(url);
-        });
-      });
-
       // Rich media & unfurled links
       const mediaEl = renderMediaSegments(card, handlers);
       if (mediaEl) body.appendChild(mediaEl);
@@ -2174,7 +2016,6 @@ export function renderCards(
             btn.type = "button";
             btn.className = `ask-option-btn${card.meta?.selectedOption === opt.label ? " chosen" : ""}`;
             btn.textContent = `${opt.index}. ${opt.label}`;
-            btn.addEventListener("pointerdown", (e) => e.stopPropagation());
             btn.addEventListener("click", (e) => {
               e.stopPropagation();
               handlers.onAnswerAsk(card.id, opt.label);
@@ -2193,79 +2034,72 @@ export function renderCards(
         const mLabel = hdr.model || hEntry?.defaultModel || "";
         const banner = document.createElement("div");
         banner.className = "card-tinking-banner";
-        banner.innerHTML = `<span>${card.status === "running" ? "✦ Tinking...." : "Queued to tink...."}</span><span style="opacity:0.8;font-weight:500">${escapeHtml(mLabel ? `${hLabel} · ${mLabel}` : hLabel)}</span>`;
+        banner.innerHTML = `<span>${card.status === "running" ? "Tinking...." : "Queued to tink...."}</span><span style="opacity:0.8;font-weight:500">${escapeHtml(mLabel ? `${hLabel} · ${mLabel}` : hLabel)}</span>`;
         body.appendChild(banner);
       }
 
-      // Receipt bar above output on agent cards
-      const receipt: CardReceipt | undefined = card.meta?.receipt;
-      if (kind === "agent" && receipt) {
-        const rBar = document.createElement("div");
-        rBar.className = "card-receipt-bar";
-
-        const parts: string[] = [];
-        const hName = receipt.harness || receipt.actor.replace(/^agent:/, "");
-        parts.push(`∴ ${hName}`);
-        if (receipt.model) parts.push(receipt.model);
-        if (receipt.effort) parts.push(`effort:${receipt.effort}`);
-        if (receipt.turn) parts.push(`turn ${receipt.turn}`);
-        if (receipt.sessionId) parts.push(`sess ${receipt.sessionId.slice(0, 6)}`);
-        if (typeof receipt.durationMs === "number" && receipt.durationMs > 0) {
-          parts.push(
-            receipt.durationMs >= 1000
-              ? `${(receipt.durationMs / 1000).toFixed(1)}s`
-              : `${receipt.durationMs}ms`,
-          );
-        }
-
-        const leftSpan = document.createElement("span");
-        leftSpan.textContent = parts.join(" · ");
-        if (receipt.resumed) {
-          const resBadge = document.createElement("span");
-          resBadge.className = "receipt-resumed";
-          resBadge.style.marginLeft = "5px";
-          resBadge.textContent = "(resumed)";
-          leftSpan.appendChild(resBadge);
-        }
-        rBar.appendChild(leftSpan);
-
-        if (card.meta?.sessionId || receipt.sessionId) {
-          const resetBtn = document.createElement("button");
-          resetBtn.type = "button";
-          resetBtn.className = "receipt-reset-btn";
-          resetBtn.title = "Reset session (start fresh next turn)";
-          resetBtn.setAttribute("aria-label", "Reset card session");
-          resetBtn.textContent = "↺";
-          resetBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-          resetBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            handlers.onResetSession(card.id);
-          });
-          rBar.appendChild(resetBtn);
-        }
-
-        body.appendChild(rBar);
-      }
-
-      // Structured output preview (mini-table / pills instead of raw JSON dumps!)
       const hasOutput = card.lastOutput !== null && card.lastOutput !== undefined;
-      if (
+      if (ux.notice) {
+        const n = document.createElement("div");
+        n.className = "card-notice";
+        n.textContent = ux.notice;
+        body.appendChild(n);
+      }
+      if (kind === "agent") {
+        if (ux.scope) {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "scope-chip";
+          chip.dataset.scopeCard = card.id;
+          chip.title = "What this card reads when it runs. Tap to see or change.";
+          chip.textContent = scopeChip(ux.scope);
+          body.appendChild(chip);
+        }
+        const answer = typeof card.lastOutput === "string" ? card.lastOutput.trim() : "";
+        if (answer) {
+          // The answer is the card's main content: reading font, markdown, grows then scrolls.
+          const md = document.createElement("div");
+          md.className = `card-answer chat-md${isExpanded ? " expanded" : ""}`;
+          md.innerHTML = renderChatMarkdown(answer);
+          body.appendChild(md);
+          if (answer.length > 700 || answer.split("\n").length > 14) {
+            const more = document.createElement("button");
+            more.type = "button";
+            more.className = "show-all";
+            more.dataset.showAll = card.id;
+            more.textContent = isExpanded ? "Show less" : "Show all";
+            body.appendChild(more);
+          }
+        } else if (hasOutput) {
+          const outEl = renderStructuredOutputPreview(card, isExpanded, handlers);
+          if (outEl) body.appendChild(outEl);
+        }
+        const receipt: CardReceipt | undefined = card.meta?.receipt;
+        if (receipt) {
+          const r = document.createElement("button");
+          r.type = "button";
+          r.className = "card-receipt";
+          r.dataset.receiptCard = card.id;
+          r.textContent = receiptLine(receipt, state.snapshot.harnesses);
+          r.setAttribute("aria-label", `Run details: ${r.textContent}`);
+          body.appendChild(r);
+        }
+      } else if (
         hasOutput &&
-        (kind === "compute" ||
-          kind === "data" ||
-          kind === "result" ||
-          kind === "condition" ||
-          kind === "agent")
+        (kind === "compute" || kind === "data" || kind === "result" || kind === "condition")
       ) {
-        const outEl = renderStructuredOutputPreview(
-          card,
-          state.expandedResultIds.has(card.id),
-          handlers,
-        );
+        const outEl = renderStructuredOutputPreview(card, isExpanded, handlers);
         if (outEl) body.appendChild(outEl);
       }
 
-      if (card.lastError) {
+      const diags = ux.diagnostics?.filter(Boolean) ?? [];
+      if (diags.length > 0) {
+        const d = document.createElement("div");
+        d.className = "card-error-banner plain";
+        d.textContent = diags.join("\n");
+        body.appendChild(d);
+      }
+      if (card.lastError && !diags.includes(card.lastError)) {
         const errBox = document.createElement("div");
         errBox.className = "card-error-banner";
         errBox.textContent = card.lastError;
@@ -2329,12 +2163,18 @@ export function renderCards(
       bar.className = "card-actions-bar";
 
       if (isProposal) {
+        const who = card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
+        const note = document.createElement("span");
+        note.className = "proposal-note";
+        note.textContent =
+          trust === "changed_since_adopted"
+            ? `${who} changed this after you adopted it. It will not run until you adopt it again.`
+            : `${who} wrote this. It will not run until you adopt it.`;
+        bar.appendChild(note);
         const adoptBtn = document.createElement("button");
         adoptBtn.type = "button";
         adoptBtn.className = "proposal-btn";
-        adoptBtn.textContent =
-          trust === "changed_since_adopted" ? "changed · Adopt" : "proposes · Adopt";
-        adoptBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+        adoptBtn.textContent = "Adopt";
         adoptBtn.addEventListener("click", (e) => {
           e.stopPropagation();
           handlers.onAdoptCard(card);
@@ -2346,8 +2186,7 @@ export function renderCards(
         const sendBtn = document.createElement("button");
         sendBtn.type = "button";
         sendBtn.className = "mini-btn";
-        sendBtn.textContent = "Send to Agent ↗";
-        sendBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+        sendBtn.textContent = "Send to agent";
         sendBtn.addEventListener("click", (e) => {
           e.stopPropagation();
           handlers.onSendAgentCard(card);

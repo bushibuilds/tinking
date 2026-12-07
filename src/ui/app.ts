@@ -29,6 +29,8 @@ import {
   getRectForNode,
   parseAgentHeaderLine,
   populateAgentSelects,
+  formatHarnessName,
+  copyTextToClipboard,
   renderBoxes,
   renderCards,
   renderPresence,
@@ -38,6 +40,18 @@ import {
   type RenderHandlers,
 } from "./render.js";
 import { MacroCanvasRenderer } from "./macro-canvas.js";
+import { filterCommands, matchCommand, type CommandInfo } from "../engine/commands.js";
+import {
+  editorHint,
+  lineOptions,
+  receiptDetail,
+  scopeChip,
+  stampInfo,
+  uxMeta,
+  type CardScope,
+  type ScopeMode,
+} from "./hints.js";
+import { arrowNav, ask, closePopover, h, openPopover, popoverAnchor } from "./kit.js";
 import { ClientSpatialIndex, type FieldSyncDelta } from "./spatial-index.js";
 import { FieldTransport, type SyncPayload } from "./transport.js";
 
@@ -60,12 +74,13 @@ const cardLayer = document.getElementById("card-layer") as HTMLElement;
 const bootLoader = document.getElementById("boot-loader") as HTMLElement | null;
 const dropOverlay = document.getElementById("drop-overlay") as HTMLElement;
 
-const fieldSelect = document.getElementById("field-select") as HTMLSelectElement;
+const btnField = document.getElementById("btn-field") as HTMLButtonElement;
+const btnSearch = document.getElementById("btn-search") as HTMLButtonElement;
+const btnRedo = document.getElementById("btn-redo") as HTMLButtonElement;
 const presenceChips = document.getElementById("presence-chips") as HTMLElement;
 const btnAddCard = document.getElementById("btn-add-card") as HTMLButtonElement;
 const btnAddChat = document.getElementById("btn-add-chat") as HTMLButtonElement | null;
 const btnAddMedia = document.getElementById("btn-add-media") as HTMLButtonElement;
-const btnAddTerm = document.getElementById("btn-add-term") as HTMLButtonElement;
 const btnAddBox = document.getElementById("btn-add-box") as HTMLButtonElement;
 const btnUndo = document.getElementById("btn-undo") as HTMLButtonElement;
 const btnDemo = document.getElementById("btn-demo") as HTMLButtonElement;
@@ -79,8 +94,6 @@ const btnZoomOut = document.getElementById("btn-zoom-out") as HTMLButtonElement;
 const btnZoomIn = document.getElementById("btn-zoom-in") as HTMLButtonElement;
 const btnFit = document.getElementById("btn-fit") as HTMLButtonElement;
 const btnTidy = document.getElementById("btn-tidy") as HTMLButtonElement | null;
-const btnTidyMobile = document.getElementById("btn-tidy-mobile") as HTMLButtonElement | null;
-const btnTheme = document.getElementById("btn-theme") as HTMLButtonElement;
 const zoomReadout = document.getElementById("zoom-readout") as HTMLElement;
 
 const focusBanner = document.getElementById("focus-banner") as HTMLElement;
@@ -98,7 +111,7 @@ const actDelete = document.getElementById("act-delete") as HTMLButtonElement;
 
 // Studio
 const studioPopover = document.getElementById("studio-popover") as HTMLElement;
-const studioKindHint = document.getElementById("studio-kind-hint") as HTMLElement;
+const studioHint = document.getElementById("studio-hint") as HTMLElement;
 const studioSwatches = document.getElementById("studio-swatches") as HTMLElement;
 const studioAgentBar = document.getElementById("studio-agent-bar") as HTMLElement | null;
 const studioHarnessSelect = document.getElementById("studio-harness-select") as HTMLSelectElement | null;
@@ -376,6 +389,7 @@ function applyCameraTransform(): void {
   viewport.style.backgroundPosition = `${camera.x}px ${camera.y}px`;
   zoomReadout.textContent = `${Math.round(camera.zoom * 100)}%`;
   positionCardActionBar();
+  noteCameraMoved();
 }
 
 function animateCameraTo(target: CameraState, durationMs = FOCUS_ANIM_MS, onDone?: () => void): void {
@@ -460,20 +474,6 @@ function findContainingBox(cx: number, cy: number): Box | null {
     }
   }
   return best;
-}
-
-function detectQuickKindHint(text: string): string {
-  const first = text.trimStart().split("\n")[0] || "";
-  if (!first) return "idea · plain text";
-  if (first.startsWith("∴")) return "∴ result · output card";
-  if (/^\/(data|records|types)\b/.test(first)) return "/data · structured source";
-  if (first.startsWith("/compute") || text.includes("```compute")) return "/compute · deterministic pipeline";
-  if (first.startsWith("? ") || first.startsWith("/if ")) return "? condition · yes/no branch";
-  if (/^\/(sh|term)(\s|$)/.test(first)) return "/sh · shell terminal card";
-  if (first.startsWith("/ask ")) return "/ask · human decision";
-  const roleMatch = first.match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)/);
-  if (roleMatch) return `/${roleMatch[1].toLowerCase()} · agent dispatch card`;
-  return "idea · plain text";
 }
 
 function extractUrls(text: string): string[] {
@@ -712,7 +712,8 @@ const transport = new FieldTransport(
       }
       saveLocalCache(next);
       if (report) lastReport = report;
-      updateFieldSelector();
+      updateFieldButton();
+      if (fieldChanged) syncFieldUrl();
 
       const nextSig = computeCanvasRenderSig(next);
       // Skip tearing down hovered card/wire DOM when only presence heartbeats or field list refreshed!
@@ -731,26 +732,38 @@ const transport = new FieldTransport(
 
       if (!hasAppliedInitialFit && (next.doc.cards.length > 0 || next.doc.boxes.length > 0)) {
         hasAppliedInitialFit = true;
-        fitAll(false);
+        arriveAtField();
         updateHudActions();
         lastRenderedCanvasSig = nextSig;
+        applyPendingCenter();
         return;
+      }
+      if (!hasAppliedInitialFit) {
+        // Empty Field: restore the remembered camera; the first new card must not move the view.
+        restoreSavedCamera();
+        hasAppliedInitialFit = true;
       }
 
       applyCameraTransform();
       renderAll();
+      applyPendingCenter();
     },
     onDelta(delta: FieldSyncDelta) {
       setBootLoading(false);
       if (delta.field !== currentField) return;
       spatialIndex.applyDelta(snapshot, delta, measuredCardHeights);
+      const extra = delta as FieldSyncDelta & { canRedo?: boolean; fieldTitles?: Record<string, string> };
+      const snapX = snapshot as UxSnapshot;
+      if (extra.canRedo !== undefined) snapX.canRedo = extra.canRedo;
+      if (extra.fieldTitles !== undefined) snapX.fieldTitles = extra.fieldTitles;
       saveLocalCache(snapshot);
-      if (delta.fields) updateFieldSelector();
+      if (delta.fields || extra.fieldTitles) updateFieldButton();
       lastRenderedCanvasSig = computeCanvasRenderSig(snapshot);
       renderAll();
     },
-    onModeChange(mode, caps) {
-      transportBadge.textContent = mode === "mcp" ? "MCP App" : "Web · SSE";
+    onModeChange(_mode, caps) {
+      // Only a connection problem is worth showing.
+      transportBadge.classList.add("hidden");
       btnAttachCtx.classList.toggle("hidden", !caps.canUpdateContext);
       updateHudActions();
     },
@@ -768,6 +781,11 @@ const transport = new FieldTransport(
     },
     onError(msg) {
       showToast(`Error: ${msg}`);
+    },
+    onConnection(ok) {
+      transportBadge.textContent = "Offline. Changes may not save.";
+      transportBadge.classList.toggle("hidden", ok);
+      document.getElementById("pill-bottom-left")?.classList.toggle("has-problem", !ok);
     },
   },
   () => currentField,
@@ -1020,28 +1038,27 @@ async function runTidy(relayout: boolean): Promise<void> {
   }
 }
 
-let lastFieldSelectSig = "";
-function updateFieldSelector(): void {
-  const fields = snapshot.fields.length > 0 ? [...snapshot.fields] : [currentField];
-  if (!fields.includes(currentField)) fields.push(currentField);
-  const sig = `${currentField}::${fields.join("|")}`;
-  if (sig === lastFieldSelectSig && fieldSelect.options.length > 0) {
-    fieldSelect.value = currentField;
-    return;
-  }
-  lastFieldSelectSig = sig;
-  fieldSelect.innerHTML = "";
-  for (const f of fields) {
-    const opt = document.createElement("option");
-    opt.value = f;
-    opt.textContent = f;
-    if (f === currentField) opt.selected = true;
-    fieldSelect.appendChild(opt);
-  }
-  const newOpt = document.createElement("option");
-  newOpt.value = "__new__";
-  newOpt.textContent = "+ New Field…";
-  fieldSelect.appendChild(newOpt);
+type UxSnapshot = EnrichedFieldSnapshot & {
+  canRedo?: boolean;
+  fieldTitles?: Record<string, string>;
+  costUsd?: number;
+};
+
+function fieldTitle(id: string): string {
+  return (snapshot as UxSnapshot).fieldTitles?.[id] || id;
+}
+
+/** True once the engine speaks the UX contract (field titles, redo, search...). */
+function engineHasUx(): boolean {
+  const s = snapshot as UxSnapshot;
+  return s.fieldTitles !== undefined || s.canRedo !== undefined;
+}
+
+function updateFieldButton(): void {
+  const t = fieldTitle(currentField);
+  const label = btnField.querySelector("span");
+  if (label && label.textContent !== t) label.textContent = t;
+  btnField.title = `Field: ${t}. Open the Field menu`;
 }
 
 function updateHudActions(): void {
@@ -1051,14 +1068,17 @@ function updateHudActions(): void {
     const paused = Boolean(snapshot.doc.autoDispatchPaused);
     btnAutoToggle.classList.toggle("paused", paused);
     const labelSpan = btnAutoToggle.querySelector("span:last-child");
-    if (labelSpan) labelSpan.textContent = paused ? "Auto: PAUSED" : "Auto: LIVE";
+    if (labelSpan) labelSpan.textContent = paused ? "Auto-run paused" : "Auto-run on";
+    btnAutoToggle.title = paused
+      ? "Auto-run is paused: cards only run when you press Run. Click to turn auto-run back on."
+      : "Auto-run is on: cards run by themselves when you save them. Click to pause.";
   }
 
   if (activeRunBadge) {
     const activeCount = snapshot.activeDispatches?.length ?? 0;
     activeRunBadge.classList.toggle("hidden", activeCount === 0);
     if (activeCount > 0) {
-      activeRunBadge.textContent = `${activeCount} tinking....`;
+      activeRunBadge.textContent = `${activeCount} Tinking....`;
     }
   }
 
@@ -1070,11 +1090,13 @@ function updateHudActions(): void {
       (t) => t === "unarmed" || t === "disarmed_by_change",
     );
   btnAdoptAll.classList.toggle("hidden", !hasProposals);
+  const canRedo = Boolean((snapshot as UxSnapshot).canRedo);
+  if (btnRedo.disabled === canRedo) btnRedo.disabled = !canRedo;
 
   const pendingSteps = lastReport?.pendingAgentSteps || [];
   btnSendAgent.classList.toggle("hidden", !(transport.canMessage && pendingSteps.length > 0));
   if (pendingSteps.length > 0) {
-    btnSendAgent.textContent = `Send ${pendingSteps.length} Step${pendingSteps.length === 1 ? "" : "s"} ↗`;
+    btnSendAgent.textContent = `Send ${pendingSteps.length} step${pendingSteps.length === 1 ? "" : "s"} to agent`;
   }
 
   const hasSelection = selectedCardIds.size > 0 || Boolean(selectedBoxId);
@@ -1348,8 +1370,9 @@ function buildStudioSwatches(): void {
     const btn = document.createElement("button");
     btn.className = `swatch${studioColor === color ? " active" : ""}`;
     btn.dataset.color = color;
-    btn.title = color;
-    btn.setAttribute("aria-label", `Color ${color}`);
+    btn.title = `Colour: ${color}`;
+    btn.setAttribute("aria-label", `Colour ${color}`);
+    btn.setAttribute("aria-pressed", String(studioColor === color));
     btn.type = "button";
     btn.addEventListener("click", () => {
       studioColor = color;
@@ -1399,9 +1422,238 @@ function syncStudioAgentBar(): void {
   );
 }
 
+function clampStudio(): void {
+  if (!studioOpen) return;
+  const r = studioPopover.getBoundingClientRect();
+  if (r.bottom > window.innerHeight - 8) {
+    studioPopover.style.top = `${Math.max(8, window.innerHeight - 8 - r.height)}px`;
+  }
+}
+
+// ---- Drafts: Esc or Cancel never loses what was typed ----
+const DRAFTS_KEY = "tinking:drafts";
+const drafts = new Map<string, string>(
+  (() => {
+    try {
+      return Object.entries(JSON.parse(sessionStorage.getItem(DRAFTS_KEY) || "{}") as Record<string, string>);
+    } catch {
+      return [];
+    }
+  })(),
+);
+function draftKey(cardId: string | null): string {
+  return `${currentField}:${cardId ?? "new"}`;
+}
+function storeDraft(key: string, text: string | null): void {
+  if (text === null) drafts.delete(key);
+  else drafts.set(key, text);
+  try {
+    sessionStorage.setItem(DRAFTS_KEY, JSON.stringify(Object.fromEntries(drafts)));
+  } catch {
+    // Storage unavailable: drafts still live in memory
+  }
+}
+
+let draftStrip: HTMLElement | null = null;
+function showDraftStrip(on: boolean): void {
+  draftStrip?.remove();
+  draftStrip = null;
+  if (!on) return;
+  const discard = h("button", { type: "button", class: "link-btn", text: "Discard" });
+  discard.addEventListener("click", () => {
+    storeDraft(draftKey(studioCardId), null);
+    studioTextarea.value = studioOrigText;
+    showDraftStrip(false);
+    onStudioTextChanged();
+    studioTextarea.focus();
+  });
+  draftStrip = h("div", { class: "draft-strip", role: "status" }, "Draft restored · ", discard);
+  studioTextarea.before(draftStrip);
+}
+
+// ---- Editor hint line: says what will happen, live ----
+function draftScope(text: string): { scope: CardScope; wiredIn: number } {
+  const id = studioCardId;
+  let wiredIn = 0;
+  let contextIn = 0;
+  if (id) {
+    for (const w of spatialIndex.getIncidentWires(id)) {
+      if (w.toId !== id) continue;
+      wiredIn++;
+      if (w.kind === "context") contextIn++;
+    }
+  }
+  const card = id ? spatialIndex.cardById.get(id) : null;
+  const boxId =
+    card?.boxId ??
+    (studioIsNewDraft
+      ? findContainingBox(studioDraftPos.x + studioDraftPos.w / 2, studioDraftPos.y + studioDraftPos.h / 2)?.id
+      : undefined) ??
+    null;
+  const sees = lineOptions(text.trimStart().split("\n")[0] || "").sees as ScopeMode | undefined;
+  const mode: ScopeMode =
+    sees === "none" || sees === "wired" || sees === "box" || sees === "field"
+      ? sees
+      : contextIn > 0
+        ? "wired"
+        : boxId
+          ? "box"
+          : "field";
+  const others = (n: number) => Math.max(0, n - (id ? 1 : 0));
+  const count =
+    mode === "none"
+      ? 0
+      : mode === "wired"
+        ? wiredIn
+        : mode === "box"
+          ? boxId
+            ? others(spatialIndex.membersByBoxId.get(boxId)?.size ?? 0)
+            : 0
+          : others(spatialIndex.cardById.size);
+  return { scope: { mode, count, boxId: boxId ?? undefined }, wiredIn };
+}
+
+function refreshStudioHint(): void {
+  const text = studioTextarea.value;
+  const { scope, wiredIn } = draftScope(text);
+  const hint = editorHint(text, {
+    harnesses: snapshot.harnesses,
+    defaults: snapshot.doc.defaults,
+    scope,
+    wiredIn,
+  });
+  studioHint.textContent = hint.text;
+  if (hint.suggestion) {
+    const word = hint.suggestion;
+    const fix = h("button", { type: "button", class: "link-btn", text: `Did you mean /${word}?` });
+    fix.addEventListener("pointerdown", (e) => e.preventDefault());
+    fix.addEventListener("click", () => {
+      studioTextarea.value = studioTextarea.value.replace(/^(\s*)\/[a-zA-Z][a-zA-Z0-9_-]*/, `$1/${word}`);
+      const end = studioTextarea.value.indexOf(word) + word.length;
+      studioTextarea.setSelectionRange(end, end);
+      onStudioTextChanged();
+    });
+    studioHint.append(" ", fix);
+  }
+  studioHint.classList.toggle("tip", !text.trim());
+  studioHint.classList.toggle("hidden", !hint.text);
+}
+
+function onStudioTextChanged(): void {
+  refreshStudioHint();
+  refreshSlash();
+  syncStudioAgentBar();
+}
+
+// ---- Slash menu: only while the caret is in a first-line /word ----
+let slashEl: HTMLElement | null = null;
+let slashItems: CommandInfo[] = [];
+let slashIndex = 0;
+let slashTyped: string | null = null;
+
+function slashWordAtCaret(): { typed: string; end: number } | null {
+  const v = studioTextarea.value;
+  const caret = studioTextarea.selectionStart;
+  if (studioTextarea.selectionEnd !== caret) return null;
+  const m = v.match(/^\/([a-zA-Z0-9_-]*)/);
+  if (!m || caret < 1 || caret > m[0].length) return null;
+  return { typed: m[1], end: m[0].length };
+}
+
+function closeSlash(): void {
+  slashEl?.remove();
+  slashEl = null;
+  slashItems = [];
+  slashTyped = null;
+}
+
+function refreshSlash(): void {
+  const at = studioOpen ? slashWordAtCaret() : null;
+  const items = at ? filterCommands(at.typed) : [];
+  if (!at || items.length === 0) {
+    closeSlash();
+    return;
+  }
+  if (at.typed !== slashTyped) slashIndex = 0;
+  slashTyped = at.typed;
+  slashItems = items;
+  slashIndex = Math.min(slashIndex, items.length - 1);
+  if (!slashEl) {
+    slashEl = h("div", { class: "slash-menu", role: "listbox", "aria-label": "Commands" });
+    slashEl.addEventListener("pointerdown", (e) => e.preventDefault());
+    slashEl.addEventListener("click", (e) => {
+      const row = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");
+      if (row) insertCommand(slashItems[Number(row.dataset.i)]);
+    });
+    studioTextarea.after(slashEl);
+  }
+  slashEl.replaceChildren(
+    ...items.map((c, i) =>
+      h(
+        "div",
+        {
+          class: `slash-row${i === slashIndex ? " active" : ""}`,
+          role: "option",
+          "aria-selected": String(i === slashIndex),
+          "data-i": String(i),
+        },
+        h("span", { class: "slash-name", text: c.name === "?" ? "?" : `/${c.name}` }),
+        h("span", { class: "slash-sum", text: c.summary }),
+        h("span", { class: "slash-ex", text: c.example }),
+      ),
+    ),
+  );
+  clampStudio();
+}
+
+function insertCommand(c: CommandInfo | undefined): void {
+  if (!c) return;
+  const at = slashWordAtCaret();
+  const v = studioTextarea.value;
+  const rest = at ? v.slice(at.end) : v.replace(/^\/[a-zA-Z0-9_-]*/, "");
+  const sk = c.skeleton;
+  const firstLen = sk.split("\n")[0].length;
+  let text: string;
+  let caret: number;
+  if (!rest.trim()) {
+    if (sk[firstLen - 1] === "|") {
+      text = sk.slice(0, firstLen - 1) + sk.slice(firstLen);
+      caret = firstLen - 1;
+    } else {
+      // Table skeletons: caret in the first empty cell of the last row.
+      text = sk;
+      const ll = sk.lastIndexOf("\n");
+      caret = ll >= 0 ? ll + 3 : sk.length;
+    }
+  } else {
+    const name = c.name === "?" ? "?" : `/${c.name}`;
+    text = name + (/^\s/.test(rest) ? "" : " ") + rest;
+    caret = name.length + 1;
+  }
+  studioTextarea.value = text;
+  studioTextarea.setSelectionRange(caret, caret);
+  closeSlash();
+  onStudioTextChanged();
+  studioTextarea.focus();
+}
+
+function openStudioCommon(text: string, hasDraft: boolean): void {
+  studioTextarea.value = text;
+  showDraftStrip(hasDraft);
+  buildStudioSwatches();
+  closeSlash();
+  onStudioTextChanged();
+  studioPopover.classList.add("open");
+  positionCardActionBar();
+  studioTextarea.focus();
+  studioTextarea.setSelectionRange(text.length, text.length);
+  clampStudio();
+}
+
 function openStudioForExistingCard(card: Card): void {
   closeWirePill();
   clearMagnetic(false);
+  closePopover();
   studioOpen = true;
   studioCardId = card.id;
   studioIsNewDraft = false;
@@ -1409,23 +1661,18 @@ function openStudioForExistingCard(card: Card): void {
   studioOrigText = card.text;
   studioOrigColor = card.color || "paper";
   studioColor = card.color || "paper";
-  studioTextarea.value = card.text;
-  studioKindHint.textContent = detectQuickKindHint(card.text);
   studioDelete.classList.remove("hidden");
-  buildStudioSwatches();
-  syncStudioAgentBar();
-
   const screenPos = worldToScreen(card.x + card.w + 14, card.y);
   positionPopover(studioPopover, screenPos.x, screenPos.y);
-  studioPopover.classList.add("open");
-  positionCardActionBar();
-  studioTextarea.focus();
-  studioTextarea.setSelectionRange(studioTextarea.value.length, studioTextarea.value.length);
+  const draft = drafts.get(draftKey(card.id));
+  const restore = draft !== undefined && draft !== card.text;
+  openStudioCommon(restore ? draft : card.text, restore);
 }
 
 function openStudioForNewCard(worldX: number, worldY: number, presetText = "", isTerm = false): void {
   closeWirePill();
   clearMagnetic(false);
+  closePopover();
   studioOpen = true;
   studioCardId = null;
   studioIsNewDraft = true;
@@ -1439,18 +1686,11 @@ function openStudioForNewCard(worldX: number, worldY: number, presetText = "", i
     h: isTerm ? DEFAULT_TERM_H : DEFAULT_CARD_H,
   };
   studioColor = "paper";
-  studioTextarea.value = presetText;
-  studioKindHint.textContent = detectQuickKindHint(presetText);
   studioDelete.classList.add("hidden");
-  buildStudioSwatches();
-  syncStudioAgentBar();
-
   const screenPos = worldToScreen(worldX, worldY);
   positionPopover(studioPopover, screenPos.x, screenPos.y);
-  studioPopover.classList.add("open");
-  positionCardActionBar();
-  studioTextarea.focus();
-  studioTextarea.setSelectionRange(studioTextarea.value.length, studioTextarea.value.length);
+  const draft = presetText ? undefined : drafts.get(draftKey(null));
+  openStudioCommon(draft ?? presetText, draft !== undefined);
 }
 
 function closeStudio(save: boolean, onlyIfDirty = false): void {
@@ -1464,16 +1704,42 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
   const editId = studioCardId;
   const color = studioColor;
   const pos = { ...studioDraftPos };
+  const key = draftKey(editId);
 
-  // ALWAYS close Studio immediately so redraws never reopen it!
-  studioOpen = false;
-  studioCardId = null;
-  studioIsNewDraft = false;
-  studioPresetText = "";
-  studioPopover.classList.remove("open");
-  positionCardActionBar();
+  // Saving a card emptied of text asks first; the editor stays open meanwhile.
+  if (save && editId && !trimmed && origText.trim()) {
+    void ask({
+      title: "Delete this card?",
+      message: "You emptied it. Saving an empty card deletes it.",
+      ok: "Delete card",
+      cancel: "Keep editing",
+      danger: true,
+    }).then((yes) => {
+      if (!yes) {
+        studioTextarea.focus();
+        return;
+      }
+      storeDraft(key, null);
+      shutStudio();
+      selectedCardIds.delete(editId);
+      optimisticRemoveCards([editId]);
+      renderAll();
+      void transport
+        .sync(withClientRev({ action: "delete_card", field: currentField, cardId: editId }))
+        .catch((e) => showToast(String(e)));
+    });
+    return;
+  }
 
-  if (!save) return;
+  shutStudio();
+
+  if (!save) {
+    // Keep what was typed: reopening the card (or the next new card) restores it.
+    const changed = isNew ? Boolean(trimmed) && trimmed !== preset : text !== origText;
+    storeDraft(key, changed ? text : null);
+    return;
+  }
+  storeDraft(key, null);
 
   // Discard empty or untouched preset new drafts cleanly
   if (isNew && (!trimmed || (preset && trimmed === preset))) {
@@ -1491,7 +1757,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
     const cx = pos.x + pos.w / 2;
     const cy = pos.y + pos.h / 2;
     const box = findContainingBox(cx, cy);
-    const isShell = /^\/(sh|term)(\s|$)/.test(trimmed);
+    const isShell = matchCommand(trimmed.split("\n")[0] || "")?.command?.kind === "shell";
     void transport
       .sync({
         action: "put_card",
@@ -1553,6 +1819,18 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
   }
 }
 
+/** Closes the editor without deciding anything about its text. */
+function shutStudio(): void {
+  studioOpen = false;
+  studioCardId = null;
+  studioIsNewDraft = false;
+  studioPresetText = "";
+  closeSlash();
+  showDraftStrip(false);
+  studioPopover.classList.remove("open");
+  positionCardActionBar();
+}
+
 // ---- Wire Pill Settings Inspector ----
 const WIRE_KIND_DESCRIPTIONS: Record<WireKind, string> = {
   flow: "Passes upstream output to target; marks AI cards STALE on upstream edit.",
@@ -1590,8 +1868,12 @@ function refreshWirePillUI(wire: Wire): void {
         : trust === "unarmed"
           ? "Unarmed proposal"
           : "Trusted";
-  const authorLabel = wire.author === "user" ? "Owner" : wire.author;
-  wireMetaInfo.textContent = `${authorLabel} · ${trustLabel} · ${wire.id}`;
+  void trustLabel;
+  const who = wire.author === "user" ? "you" : formatHarnessName(wire.author);
+  wireMetaInfo.textContent = needsArm
+    ? `${who === "you" ? "You" : who} drew this wire. It carries nothing until you adopt it.`
+    : `Drawn by ${who}.`;
+  wireMetaInfo.title = wire.id;
   wireArmBtn.classList.toggle("hidden", !needsArm);
 
   const fromIsBox = spatialIndex.boxById.has(wire.fromId);
@@ -1752,9 +2034,7 @@ function closeWirePill(saveDirtyLabel = false): void {
 // ---- Media / Link Upload & Unfurl Helpers ----
 function openMediaDialog(targetCardId: string | null): void {
   mediaTargetCardId = targetCardId;
-  mediaDialogTitle.textContent = targetCardId
-    ? `Attach Media or Link to Card`
-    : `Add Media or Link to Canvas`;
+  mediaDialogTitle.textContent = targetCardId ? "Add a file or link to this card" : "Add a file or link to the Field";
   mediaFileInput.value = "";
   mediaUrlInput.value = "";
   mediaDialog.showModal();
@@ -2394,16 +2674,20 @@ viewport.addEventListener("pointerup", () => {
     const w = Math.round(rawW < 18 ? DEFAULT_BOX_W : Math.max(180, rawW));
     const h = Math.round(rawH < 18 ? DEFAULT_BOX_H : Math.max(120, rawH));
 
-    const title = window.prompt("Box title:", `Group ${snapshot.doc.boxes.length + 1}`);
-    if (title !== null) {
+    void ask({
+      title: "New box",
+      input: { label: "Box title", value: `Group ${snapshot.doc.boxes.length + 1}` },
+      ok: "Add box",
+    }).then((title) => {
+      if (title === null) return;
       void transport
         .sync({
           action: "put_box",
           field: currentField,
-          box: { title: title.trim() || "Box", x, y, w, h, color: "sky" },
+          box: { title: String(title) || "Box", x, y, w, h, color: "sky" },
         })
         .catch((e) => showToast(String(e)));
-    }
+    });
     return;
   }
 
@@ -2469,7 +2753,7 @@ viewport.addEventListener(
     if (
       !e.ctrlKey &&
       !e.metaKey &&
-      target?.closest(".chat-transcript, .chat-composer-input")
+      (target?.closest(".chat-transcript, .chat-composer-input") || isScrollableAnswer(target))
     ) {
       e.stopPropagation();
       return;
@@ -2691,9 +2975,10 @@ mediaUrlInput.addEventListener("keydown", (e) => {
 });
 
 // ---- Studio Events ----
-studioTextarea.addEventListener("input", () => {
-  studioKindHint.textContent = detectQuickKindHint(studioTextarea.value);
-  syncStudioAgentBar();
+studioTextarea.addEventListener("input", () => onStudioTextChanged());
+studioTextarea.addEventListener("click", () => refreshSlash());
+studioTextarea.addEventListener("keyup", (e) => {
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") refreshSlash();
 });
 
 studioHarnessSelect?.addEventListener("change", () => {
@@ -2702,8 +2987,7 @@ studioHarnessSelect?.addEventListener("change", () => {
     { harness: studioHarnessSelect.value, model: null, effort: null },
     snapshot.harnesses,
   );
-  studioKindHint.textContent = detectQuickKindHint(studioTextarea.value);
-  syncStudioAgentBar();
+  onStudioTextChanged();
 });
 
 studioModelSelect?.addEventListener("change", () => {
@@ -2712,7 +2996,7 @@ studioModelSelect?.addEventListener("change", () => {
     { model: studioModelSelect.value || null },
     snapshot.harnesses,
   );
-  syncStudioAgentBar();
+  onStudioTextChanged();
 });
 
 studioEffortSelect?.addEventListener("change", () => {
@@ -2725,6 +3009,27 @@ studioEffortSelect?.addEventListener("change", () => {
 });
 
 studioTextarea.addEventListener("keydown", (e) => {
+  if (slashEl && slashItems.length > 0) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = slashItems.length;
+      slashIndex = (slashIndex + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+      slashTyped = slashTyped ?? "";
+      refreshSlash();
+      return;
+    }
+    if ((e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.shiftKey) || e.key === "Tab") {
+      e.preventDefault();
+      insertCommand(slashItems[slashIndex]);
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeSlash();
+      return;
+    }
+  }
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
     e.preventDefault();
     closeStudio(true);
@@ -2732,6 +3037,7 @@ studioTextarea.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape") {
     e.preventDefault();
+    e.stopPropagation();
     closeStudio(false);
   }
 });
@@ -2812,7 +3118,7 @@ wireArmBtn.addEventListener("click", () => {
   closeWirePill(false);
   void transport
     .adopt({ action: "arm_wire", field: currentField, wireId })
-    .then(() => showToast("Wire armed"))
+    .then(() => showToast("Wire adopted"))
     .catch((e) => showToast(String(e)));
 });
 
@@ -2829,17 +3135,22 @@ wireDeleteBtn.addEventListener("click", () => {
 });
 
 // ---- HUD Button Events ----
-fieldSelect.addEventListener("change", () => {
-  let nextField = fieldSelect.value;
-  if (nextField === "__new__") {
-    const raw = window.prompt("New field name:", "");
-    const clean = raw?.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
-    if (!clean) {
-      updateFieldSelector();
-      return;
-    }
-    nextField = clean;
+function syncFieldUrl(): void {
+  try {
+    const u = new URL(window.location.href);
+    if (u.searchParams.get("field") === currentField) return;
+    u.searchParams.set("field", currentField);
+    window.history.replaceState(null, "", u.toString());
+  } catch {
+    // Ignore history errors in opaque iframe
   }
+}
+
+/** Opens another Field: clears per-Field state, shows its cache at once, then asks the engine. */
+function switchField(nextField: string): void {
+  closeStudio(false);
+  closeWirePill();
+  closePopover();
   currentField = nextField;
   clearRetainedDom();
   spatialIndex.clear();
@@ -2852,19 +3163,19 @@ fieldSelect.addEventListener("change", () => {
   selectedWireId = null;
   hasAppliedInitialFit = false;
   lastReport = null;
-  try {
-    const u = new URL(window.location.href);
-    u.searchParams.set("field", currentField);
-    window.history.replaceState(null, "", u.toString());
-  } catch {
-    // Ignore history errors in opaque iframe
-  }
+  camera = { x: 60, y: 80, zoom: 1 };
+  applyCameraTransform();
+  syncFieldUrl();
+  updateFieldButton();
   const cached = loadLocalCache(currentField);
   if (cached) {
     snapshot = cached;
     spatialIndex.rebuild(cached.doc, measuredCardHeights);
     setBootLoading(false);
-    updateFieldSelector();
+    if (cached.doc.cards.length > 0 || cached.doc.boxes.length > 0) {
+      hasAppliedInitialFit = true;
+      arriveAtField();
+    }
     renderAll();
   } else {
     setBootLoading(true);
@@ -2875,13 +3186,12 @@ fieldSelect.addEventListener("change", () => {
       setBootLoading(false);
       showToast(String(e));
     });
-});
+}
 
 async function createChatCard(): Promise<void> {
   closeStudio(false);
   closeWirePill();
-  const rect = viewport.getBoundingClientRect();
-  const pt = screenToWorld(rect.width / 2, rect.height / 2);
+  const spot = freeSpotInView(DEFAULT_CHAT_W, DEFAULT_CHAT_H);
   const availHarness =
     snapshot.harnesses?.find((h) => h.id === "claude" && h.available) ||
     snapshot.harnesses?.find((h) => h.available) ||
@@ -2904,8 +3214,8 @@ async function createChatCard(): Promise<void> {
         field: currentField,
         card: {
           text,
-          x: Math.round(pt.x - DEFAULT_CHAT_W / 2),
-          y: Math.round(pt.y - DEFAULT_CHAT_H / 2),
+          x: spot.x,
+          y: spot.y,
           w: DEFAULT_CHAT_W,
           h: DEFAULT_CHAT_H,
           color: "paper",
@@ -2930,46 +3240,78 @@ async function createChatCard(): Promise<void> {
   }
 }
 
-btnAddCard.addEventListener("click", () => {
-  const rect = viewport.getBoundingClientRect();
-  const pt = screenToWorld(rect.width / 2, rect.height / 2);
-  openStudioForNewCard(pt.x - DEFAULT_CARD_W / 2, pt.y - 50, "", false);
-});
+function newCardInView(): void {
+  const spot = freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
+  openStudioForNewCard(spot.x, spot.y, "", false);
+}
+
+btnAddCard.addEventListener("click", () => newCardInView());
 
 btnAddChat?.addEventListener("click", () => {
   void createChatCard();
 });
 
-btnAddTerm.addEventListener("click", () => {
-  const rect = viewport.getBoundingClientRect();
-  const pt = screenToWorld(rect.width / 2, rect.height / 2);
-  openStudioForNewCard(pt.x - DEFAULT_TERM_W / 2, pt.y - 100, "/sh ", true);
-});
 
 btnAddBox.addEventListener("click", () => {
   setBoxDrawMode(!boxDrawMode);
-  if (boxDrawMode) showToast("Drag on canvas to draw a Box (Esc to cancel)");
+  if (boxDrawMode) showToast("Drag on the Field to draw a box (Esc to cancel)");
 });
 
-btnUndo.addEventListener("click", () => {
+function undo(): void {
   void transport
     .sync({ action: "undo", field: currentField })
     .then(() => showToast("Undid last change"))
     .catch((e) => showToast(String(e)));
-});
+}
 
-btnDemo.addEventListener("click", () => {
-  hasAppliedInitialFit = false;
+function redo(): void {
+  if (!(snapshot as UxSnapshot).canRedo) {
+    showToast("Nothing to redo");
+    return;
+  }
   void transport
-    .sync({ action: "seed_demo", field: currentField })
-    .then(() => showToast("Loaded demo field"))
+    .sync({ action: "redo", field: currentField })
+    .then(() => showToast("Redid last change"))
     .catch((e) => showToast(String(e)));
-});
+}
+
+btnUndo.addEventListener("click", () => undo());
+btnRedo.addEventListener("click", () => redo());
+
+/** The demo always lands in a new Field; it never overwrites the one you are in. */
+async function loadDemo(): Promise<void> {
+  try {
+    if (engineHasUx()) {
+      const reply = await transport.call({ action: "load_demo", field: currentField, asNewField: true });
+      const id = replyFieldId(reply);
+      if (id) switchField(id);
+      showToast("Opened the demo in a new Field");
+      return;
+    }
+    let id = "demo";
+    for (let i = 2; snapshot.fields.includes(id); i++) id = `demo-${i}`;
+    switchField(id);
+    await transport.sync({ action: "seed_demo", field: id });
+    try {
+      localStorage.removeItem(camKey(id));
+    } catch {
+      // Storage unavailable
+    }
+    hasAppliedInitialFit = true;
+    arriveAtField();
+    renderAll();
+    showToast("Opened the demo in a new Field");
+  } catch (e) {
+    showToast(String(e));
+  }
+}
+
+btnDemo.addEventListener("click", () => void loadDemo());
 
 btnAdoptAll.addEventListener("click", () => {
   void transport
     .adopt({ action: "adopt_all", field: currentField })
-    .then(() => showToast("Adopted & armed all proposals"))
+    .then(() => showToast("Adopted everything agents proposed"))
     .catch((e) => showToast(String(e)));
 });
 
@@ -2977,7 +3319,7 @@ btnAutoToggle?.addEventListener("click", () => {
   const nextPaused = !Boolean(snapshot.doc.autoDispatchPaused);
   void transport
     .sync(withClientRev({ action: "set_auto_pause", field: currentField, paused: nextPaused }))
-    .then(() => showToast(nextPaused ? "Auto-dispatch PAUSED" : "Auto-dispatch LIVE"))
+    .then(() => showToast(nextPaused ? "Auto-run paused" : "Auto-run on"))
     .catch((e) => showToast(String(e)));
 });
 
@@ -2997,7 +3339,7 @@ btnRun.addEventListener("click", () => {
     .catch((e) => showToast(String(e)))
     .finally(() => {
       btnRun.disabled = false;
-      btnRun.textContent = "Run ▸";
+      btnRun.textContent = "Run";
     });
 });
 
@@ -3050,23 +3392,7 @@ btnZoomIn.addEventListener("click", () => zoomAroundCenter(1.2));
 btnZoomOut.addEventListener("click", () => zoomAroundCenter(1 / 1.2));
 btnFit.addEventListener("click", () => fitAll(true));
 btnTidy?.addEventListener("click", (e) => void runTidy(e.shiftKey || e.altKey));
-btnTidyMobile?.addEventListener("click", (e) => void runTidy(e.shiftKey || e.altKey));
 btnExitFocus.addEventListener("click", () => exitFocusMode());
-
-btnTheme.addEventListener("click", () => {
-  const root = document.documentElement;
-  const current = root.getAttribute("data-theme");
-  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const isDark = current === "dark" || (!current && prefersDark);
-  const next = isDark ? "light" : "dark";
-  root.setAttribute("data-theme", next);
-  if (isMacroMode) scheduleViewportFrame();
-  try {
-    localStorage.setItem("tinking:theme", next);
-  } catch {
-    // Ignore in opaque iframe
-  }
-});
 
 // ---- Lifecycle Flushes (Speed First) ----
 document.addEventListener("visibilitychange", () => {
@@ -3085,6 +3411,12 @@ window.addEventListener("keydown", (e) => {
     viewport.classList.add("panning");
   }
 
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    openPalette("");
+    return;
+  }
+
   if ((e.metaKey || e.ctrlKey) && e.key === ".") {
     if (focusedCardId) {
       e.preventDefault();
@@ -3094,6 +3426,11 @@ window.addEventListener("keydown", (e) => {
   }
 
   if (e.key === "Escape") {
+    if (fieldMenu) {
+      closeFieldMenu();
+      btnField.focus();
+      return;
+    }
     if (tapWireFromId) {
       tapWireFromId = null;
       viewport.classList.remove("mode-wire");
@@ -3148,6 +3485,32 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
+  const plainKey = !e.metaKey && !e.ctrlKey && !e.altKey;
+  const nothingOpen = !studioOpen && !document.querySelector("dialog[open]");
+  if (plainKey && nothingOpen && e.key === "?") {
+    e.preventDefault();
+    openPalette(SHORTCUTS_QUERY);
+    return;
+  }
+  if (plainKey && !e.shiftKey && nothingOpen) {
+    const k = e.key.toLowerCase();
+    if (k === "n") {
+      e.preventDefault();
+      newCardInView();
+      return;
+    }
+    if (k === "b") {
+      e.preventDefault();
+      btnAddBox.click();
+      return;
+    }
+    if (k === "f") {
+      e.preventDefault();
+      fitAll(true);
+      return;
+    }
+  }
+
   // C: Drop a live AI Chat card (when no modal/dialog is open)
   if (
     !e.shiftKey &&
@@ -3185,12 +3548,15 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
+  if ((e.metaKey || e.ctrlKey) && ((e.shiftKey && e.key.toLowerCase() === "z") || (e.ctrlKey && e.key.toLowerCase() === "y"))) {
+    e.preventDefault();
+    redo();
+    return;
+  }
+
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
-    void transport
-      .sync({ action: "undo", field: currentField })
-      .then(() => showToast("Undid last change"))
-      .catch((err) => showToast(String(err)));
+    undo();
     return;
   }
 
@@ -3244,16 +3610,842 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
+// ---- Arrival: remember where you were in each Field ----
+const camKey = (field: string) => `tinking:cam:${field}`;
+let camSaveTimer: number | null = null;
+let camMovedAt = 0;
+let camField = "";
+let lastCamX = NaN;
+let lastCamY = NaN;
+let lastCamZ = NaN;
+
+/** Called on every camera change: three compares, and one timer per pause (never one per frame). */
+function noteCameraMoved(): void {
+  if (camera.x === lastCamX && camera.y === lastCamY && camera.zoom === lastCamZ) return;
+  lastCamX = camera.x;
+  lastCamY = camera.y;
+  lastCamZ = camera.zoom;
+  if (popoverAnchor()) closePopover();
+  if (!hasAppliedInitialFit) return;
+  camMovedAt = performance.now();
+  camField = currentField;
+  if (camSaveTimer === null) camSaveTimer = window.setTimeout(saveCamera, 400);
+}
+
+function saveCamera(): void {
+  const wait = camMovedAt + 400 - performance.now();
+  if (wait > 0) {
+    camSaveTimer = window.setTimeout(saveCamera, wait);
+    return;
+  }
+  camSaveTimer = null;
+  if (camField !== currentField) return;
+  try {
+    localStorage.setItem(camKey(camField), JSON.stringify({ x: Math.round(camera.x), y: Math.round(camera.y), zoom: camera.zoom }));
+  } catch {
+    // Storage unavailable
+  }
+}
+
+function restoreSavedCamera(): boolean {
+  try {
+    const raw = localStorage.getItem(camKey(currentField));
+    if (!raw) return false;
+    const c = JSON.parse(raw) as CameraState;
+    if (!Number.isFinite(c.x) || !Number.isFinite(c.y) || !Number.isFinite(c.zoom)) return false;
+    camera = { x: c.x, y: c.y, zoom: clampZoom(c.zoom) };
+    applyCameraTransform();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** First visit: fit, unless fitting would shrink cards below 45%; then start at 80% on the top-left content. */
+function arriveAtField(): void {
+  if (restoreSavedCamera()) {
+    syncViewportDomOrMacro();
+    return;
+  }
+  const bounds = spatialIndex.getBounds();
+  const rect = viewport.getBoundingClientRect();
+  if (!bounds || rect.width === 0) {
+    fitAll(false);
+    return;
+  }
+  const availW = Math.max(180, rect.width - 148);
+  const availH = Math.max(180, rect.height - 196);
+  const fitZoom = Math.min(1.05, availW / Math.max(100, bounds.maxX - bounds.minX), availH / Math.max(100, bounds.maxY - bounds.minY));
+  if (fitZoom >= 0.45) {
+    fitAll(false);
+    return;
+  }
+  let best: { x: number; y: number } | null = null;
+  for (const r of spatialIndex.cardRectById.values()) {
+    if (!best || r.x + r.y < best.x + best.y) best = r;
+  }
+  const anchor = best ?? { x: bounds.minX, y: bounds.minY };
+  const top = (document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 28;
+  camera = { x: 28 - anchor.x * 0.8, y: top - anchor.y * 0.8, zoom: 0.8 };
+  applyCameraTransform();
+  syncViewportDomOrMacro();
+}
+
+/** A spot inside the visible area where a w x h card overlaps nothing. */
+function freeSpotInView(w: number, h: number): { x: number; y: number } {
+  const rect = viewport.getBoundingClientRect();
+  const top = (document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 12;
+  const bottomBar = window.innerWidth <= 720 ? 76 : 56;
+  const a = screenToWorld(rect.left + 12, rect.top + top);
+  const b = screenToWorld(rect.right - 12, rect.bottom - bottomBar);
+  const cx = Math.round((a.x + b.x) / 2 - w / 2);
+  const cy = Math.round((a.y + b.y) / 2 - h / 2);
+  const roomy = b.x - a.x >= w && b.y - a.y >= h;
+  const gap = 18;
+  // Cards on screen with their measured heights (the index may still hold the default
+  // height). One pass over the cards already in the DOM, only when a card is added.
+  const shown: Array<{ x: number; y: number; w: number; h: number }> = [];
+  for (const el of cardLayer.querySelectorAll<HTMLElement>(".field-card[data-card-id]")) {
+    const c = spatialIndex.cardById.get(el.dataset.cardId || "");
+    if (c) shown.push({ x: c.x, y: c.y, w: c.w, h: measuredCardHeights.get(c.id) || c.h });
+  }
+  const hits = (r: { x: number; y: number; w: number; h: number }, x: number, y: number) =>
+    r.x < x + w + gap && r.x + r.w > x - gap && r.y < y + h + gap && r.y + r.h > y - gap;
+  const isFree = (x: number, y: number) => {
+    if (roomy && (x < a.x || y < a.y || x + w > b.x || y + h > b.y)) return false;
+    for (const r of shown) if (hits(r, x, y)) return false;
+    for (const r of spatialIndex.queryNearbyRects({ x: x - gap, y: y - gap, w: w + gap * 2, h: h + gap * 2 })) {
+      if (hits(r, x, y)) return false;
+    }
+    return true;
+  };
+  const sx = Math.round(w / 4 + 6);
+  const sy = Math.round(h / 4 + 6);
+  for (let ring = 0; ring <= 14; ring++) {
+    for (let dy = -ring; dy <= ring; dy++) {
+      for (let dx = -ring; dx <= ring; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+        const x = cx + dx * sx;
+        const y = cy + dy * sy;
+        if (isFree(x, y)) return { x, y };
+      }
+    }
+  }
+  return { x: cx, y: cy };
+}
+
+let pendingCenter: { field: string; cardId?: string; x: number; y: number } | null = null;
+
+function centerOn(x: number, y: number, cardId?: string): void {
+  const card = cardId ? spatialIndex.cardById.get(cardId) : undefined;
+  const cw = card?.w ?? DEFAULT_CARD_W;
+  const ch = card ? measuredCardHeights.get(card.id) || card.h : DEFAULT_CARD_H;
+  const rect = viewport.getBoundingClientRect();
+  const zoom = camera.zoom < 0.6 ? 0.9 : camera.zoom;
+  const px = card?.x ?? x;
+  const py = card?.y ?? y;
+  if (card) {
+    selectedCardIds.clear();
+    selectedCardIds.add(card.id);
+  }
+  animateCameraTo({ x: rect.width / 2 - (px + cw / 2) * zoom, y: rect.height / 2 - (py + ch / 2) * zoom, zoom }, 260);
+}
+
+function applyPendingCenter(): void {
+  const p = pendingCenter;
+  if (!p || p.field !== currentField) return;
+  if (p.cardId && !spatialIndex.cardById.has(p.cardId) && snapshot.doc.cards.length === 0) return;
+  pendingCenter = null;
+  centerOn(p.x, p.y, p.cardId);
+}
+
+function replyFieldId(reply: Record<string, unknown>): string | null {
+  for (const k of ["field", "id", "next", "to"]) {
+    if (typeof reply[k] === "string" && reply[k]) return reply[k] as string;
+  }
+  const snap = (reply.snapshot ?? reply) as { doc?: { name?: string } };
+  return typeof snap.doc?.name === "string" ? snap.doc.name : null;
+}
+
+function engineError(what: string, e: unknown): string {
+  const msg = String(e);
+  return /Unknown app_sync action/i.test(msg) ? `Could not ${what}: this needs a newer Tinking engine.` : msg;
+}
+
+// ---- Theme and background, kept in this browser ----
+type ThemePref = "light" | "dark" | "system";
+type BackgroundPref = "dots" | "lines" | "blank";
+
+function readPref(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function writePref(key: string, v: string): void {
+  try {
+    localStorage.setItem(key, v);
+  } catch {
+    // Storage unavailable
+  }
+}
+function themePref(): ThemePref {
+  const t = readPref("tinking:theme");
+  return t === "light" || t === "dark" ? t : "system";
+}
+const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+/** System is resolved here, so the stylesheet needs only one dark rule set. */
+function applyTheme(t: ThemePref, save = true): void {
+  document.documentElement.setAttribute("data-theme", t === "system" ? (darkQuery.matches ? "dark" : "light") : t);
+  if (save) writePref("tinking:theme", t);
+  if (isMacroMode) scheduleViewportFrame();
+}
+darkQuery.addEventListener("change", () => {
+  if (themePref() === "system" && transport.mode !== "mcp") applyTheme("system", false);
+});
+function toggleTheme(): void {
+  applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
+}
+function backgroundPref(): BackgroundPref {
+  const b = readPref("tinking:bg");
+  return b === "lines" || b === "blank" ? b : "dots";
+}
+function applyBackground(b: BackgroundPref): void {
+  document.documentElement.dataset.bg = b;
+  writePref("tinking:bg", b);
+}
+
+// ---- Field menu ----
+let fieldMenu: HTMLElement | null = null;
+
+function closeFieldMenu(): void {
+  fieldMenu?.remove();
+  fieldMenu = null;
+  btnField.setAttribute("aria-expanded", "false");
+  document.removeEventListener("pointerdown", onFieldMenuOutside, true);
+}
+function onFieldMenuOutside(e: PointerEvent): void {
+  const t = e.target as Node;
+  if (fieldMenu && !fieldMenu.contains(t) && !btnField.contains(t)) closeFieldMenu();
+}
+
+function allFields(): string[] {
+  const fields = snapshot.fields.length > 0 ? [...snapshot.fields] : [];
+  if (!fields.includes(currentField)) fields.push(currentField);
+  return fields;
+}
+
+function menuRow(label: string, run: () => void, cls = ""): HTMLButtonElement {
+  const b = h("button", { type: "button", class: `menu-row ${cls}`.trim(), text: label });
+  b.addEventListener("click", () => {
+    closeFieldMenu();
+    run();
+  });
+  return b;
+}
+
+function menuChoice<T extends string>(label: string, options: Array<[T, string]>, current: T, set: (v: T) => void): HTMLElement {
+  const group = h("div", { class: "menu-seg", role: "group", "aria-label": label }, h("span", { class: "menu-seg-label", text: label }));
+  for (const [v, text] of options) {
+    const b = h("button", { type: "button", class: "seg-btn", "aria-pressed": String(v === current), text });
+    b.addEventListener("click", () => {
+      set(v);
+      group.querySelectorAll(".seg-btn").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    });
+    group.append(b);
+  }
+  return group;
+}
+
+function openFieldMenu(): void {
+  if (fieldMenu) {
+    closeFieldMenu();
+    return;
+  }
+  closePopover();
+  const fields = allFields();
+  const menu = h("div", { class: "menu", role: "group", "aria-label": "Field menu" });
+  const list = h("div", { class: "menu-list" });
+  const renderList = (q: string) => {
+    const shown = fields.filter((f) => !q || fieldTitle(f).toLowerCase().includes(q) || f.toLowerCase().includes(q));
+    list.replaceChildren(
+      ...shown.map((f) => {
+        const row = menuRow(fieldTitle(f), () => {
+          if (f !== currentField) switchField(f);
+        }, f === currentField ? "current" : "");
+        if (f === currentField) row.setAttribute("aria-current", "true");
+        return row;
+      }),
+    );
+    if (shown.length === 0) list.append(h("div", { class: "menu-empty", text: "No Field by that name" }));
+  };
+  let filter: HTMLInputElement | null = null;
+  if (fields.length > 8) {
+    filter = h("input", { class: "menu-filter", type: "search", placeholder: "Find a Field", "aria-label": "Find a Field" });
+    filter.addEventListener("input", () => renderList(filter!.value.trim().toLowerCase()));
+    menu.append(filter);
+  }
+  renderList("");
+  const title = fieldTitle(currentField);
+  menu.append(
+    list,
+    menuRow("New Field", () => void newField()),
+    h("div", { class: "menu-sep", role: "separator" }),
+    h("div", { class: "menu-label", text: `This Field: ${title}` }),
+    menuRow("Rename", () => void renameField()),
+    menuRow("Duplicate", () => void duplicateField()),
+    menuRow("Download", () => downloadField()),
+    menuRow("Delete", () => void deleteField(), "danger"),
+    h("div", { class: "menu-sep", role: "separator" }),
+    menuChoice<BackgroundPref>("Background", [["dots", "Dots"], ["lines", "Lines"], ["blank", "Blank"]], backgroundPref(), applyBackground),
+    menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
+  );
+  menu.addEventListener("keydown", (e) => {
+    if (arrowNav(menu, ".menu-row, .seg-btn, .menu-filter", e)) return;
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      closeFieldMenu();
+      btnField.focus();
+    }
+  });
+  document.body.append(menu);
+  const r = btnField.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, r.left))}px`;
+  menu.style.top = `${r.bottom + 6}px`;
+  menu.style.maxHeight = `${window.innerHeight - r.bottom - 18}px`;
+  fieldMenu = menu;
+  btnField.setAttribute("aria-expanded", "true");
+  document.addEventListener("pointerdown", onFieldMenuOutside, true);
+  (filter ?? menu.querySelector<HTMLElement>(".menu-row.current") ?? menu.querySelector<HTMLElement>(".menu-row"))?.focus();
+}
+
+function slugify(name: string): string {
+  return name.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+async function newField(): Promise<void> {
+  const name = await ask({ title: "New Field", input: { label: "Name", placeholder: "Pricing ideas" }, ok: "Create Field" });
+  if (typeof name !== "string") return;
+  const id = slugify(name);
+  if (!id) return;
+  switchField(id);
+}
+
+async function renameField(): Promise<void> {
+  const old = currentField;
+  const cur = fieldTitle(old);
+  const to = await ask({ title: "Rename Field", input: { label: "Name", value: cur }, ok: "Rename" });
+  if (typeof to !== "string" || to === cur) return;
+  try {
+    const reply = await transport.call({ action: "rename_field", field: old, to });
+    const id = replyFieldId(reply) ?? old;
+    if (id !== old) {
+      const cam = readPref(camKey(old));
+      if (cam) writePref(camKey(id), cam);
+      switchField(id);
+    } else updateFieldButton();
+    showToast(`Renamed to ${to}`);
+  } catch (e) {
+    showToast(engineError("rename the Field", e));
+  }
+}
+
+async function duplicateField(): Promise<void> {
+  const old = currentField;
+  try {
+    const reply = await transport.call({ action: "duplicate_field", field: old, to: `${fieldTitle(old)} copy` });
+    const id = replyFieldId(reply);
+    if (id && id !== old) {
+      const cam = readPref(camKey(old));
+      if (cam) writePref(camKey(id), cam);
+      switchField(id);
+    }
+    showToast("Duplicated the Field");
+  } catch (e) {
+    showToast(engineError("duplicate the Field", e));
+  }
+}
+
+function downloadField(): void {
+  const blob = new Blob([JSON.stringify(snapshot.doc, null, 2)], { type: "application/json" });
+  const a = h("a", { href: URL.createObjectURL(blob), download: `${currentField}.field.json` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+async function deleteField(): Promise<void> {
+  const old = currentField;
+  const t = fieldTitle(old);
+  const yes = await ask({
+    title: `Delete “${t}”?`,
+    message: `“${t}” moves to the trash folder inside your Tinking data folder. You can move it back from there.`,
+    ok: "Delete Field",
+    danger: true,
+  });
+  if (!yes) return;
+  try {
+    const reply = await transport.call({ action: "delete_field", field: old });
+    const next = replyFieldId(reply);
+    try {
+      localStorage.removeItem(camKey(old));
+      localStorage.removeItem(`tinking:field:${old}`);
+    } catch {
+      // Storage unavailable
+    }
+    switchField(next && next !== old ? next : allFields().find((f) => f !== old) ?? "main");
+    showToast(`Moved “${t}” to the trash folder`);
+  } catch (e) {
+    showToast(engineError("delete the Field", e));
+  }
+}
+
+btnField.addEventListener("click", () => openFieldMenu());
+
+// ---- Command palette: Cmd-K, Ctrl-K, or the search button ----
+const SHORTCUTS_QUERY = "Keyboard shortcuts";
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
+
+interface PaletteAction {
+  label: string;
+  keys?: string;
+  run: () => void;
+}
+
+function paletteActions(): PaletteAction[] {
+  const paused = Boolean(snapshot.doc.autoDispatchPaused);
+  return [
+    { label: "New card", keys: "N", run: newCardInView },
+    { label: "New chat", keys: "C", run: () => void createChatCard() },
+    { label: "New box", keys: "B", run: () => btnAddBox.click() },
+    { label: "New Field", run: () => void newField() },
+    { label: "Rename Field", run: () => void renameField() },
+    { label: "Fit everything in view", keys: "F", run: () => fitAll(true) },
+    { label: "Tidy spacing", keys: "Shift T", run: () => void runTidy(false) },
+    { label: "Undo", keys: `${MOD} Z`, run: undo },
+    { label: "Redo", keys: `${MOD} Shift Z`, run: redo },
+    { label: "Toggle theme", run: toggleTheme },
+    { label: paused ? "Resume auto-run" : "Pause auto-run", run: () => btnAutoToggle?.click() },
+    { label: "Load demo in a new Field", run: () => void loadDemo() },
+    { label: SHORTCUTS_QUERY, keys: "?", run: () => openPalette(SHORTCUTS_QUERY) },
+  ];
+}
+
+const OTHER_SHORTCUTS: Array<[string, string]> = [
+  ["Search cards and actions", `${MOD} K`],
+  ["New card where you double-click", "Double-click"],
+  ["Commands in a card", "/ on the first line"],
+  ["Save the card you are editing", `${MOD} Enter`],
+  ["Close without losing the draft", "Esc"],
+  ["Edit the selected card", "Enter"],
+  ["Delete the selection", "Delete"],
+  ["Pan the Field", "Space + drag"],
+  ["Reverse the selected wire", "R"],
+];
+
+interface PaletteRow {
+  el: HTMLElement;
+  run?: () => void;
+}
+
+let palette: HTMLDialogElement | null = null;
+
+function openPalette(initial: string): void {
+  if (palette) {
+    const input = palette.querySelector<HTMLInputElement>("input");
+    if (input) {
+      input.value = initial;
+      input.dispatchEvent(new Event("input"));
+      input.focus();
+    }
+    return;
+  }
+  closeFieldMenu();
+  closePopover();
+  const input = h("input", {
+    class: "palette-input",
+    type: "search",
+    placeholder: "Search cards, Fields and actions",
+    "aria-label": "Search cards, Fields and actions",
+    autocomplete: "off",
+    role: "combobox",
+    "aria-controls": "palette-list",
+    "aria-expanded": "true",
+  });
+  input.value = initial;
+  const list = h("div", { class: "palette-list", id: "palette-list", role: "listbox", "aria-label": "Results" });
+  const dlg = h("dialog", { class: "fw-dialog palette", "aria-label": "Command palette" }, input, list);
+  let rows: PaletteRow[] = [];
+  let active = 0;
+  let cardResults: Array<{ field: string; cardId: string; x: number; y: number; snippet: string }> = [];
+  let searchSeq = 0;
+  let searchTimer: number | null = null;
+
+  const setActive = (i: number) => {
+    if (rows.length === 0) return;
+    active = (i + rows.length) % rows.length;
+    rows.forEach((r, j) => r.el.classList.toggle("active", j === active));
+    rows[active].el.scrollIntoView({ block: "nearest" });
+    input.setAttribute("aria-activedescendant", rows[active].el.id);
+  };
+  const section = (title: string) => list.append(h("div", { class: "palette-section", text: title }));
+  const addRow = (label: string, hint: string, run?: () => void, sub?: string) => {
+    const el = h(
+      "div",
+      { class: `palette-row${run ? "" : " static"}`, role: "option", id: `pal-${rows.length}` },
+      h("span", { class: "palette-label", text: label }),
+      sub ? h("span", { class: "palette-sub", text: sub }) : null,
+      hint ? h("kbd", { text: hint }) : null,
+    );
+    const idx = rows.length;
+    if (run) {
+      el.addEventListener("click", () => {
+        closePaletteDialog();
+        run();
+      });
+      el.addEventListener("pointermove", () => {
+        if (active !== idx) setActive(idx);
+      });
+    }
+    rows.push({ el, run });
+    list.append(el);
+  };
+
+  const render = () => {
+    const q = input.value.trim().toLowerCase();
+    list.replaceChildren();
+    rows = [];
+    if (q === SHORTCUTS_QUERY.toLowerCase()) {
+      section(SHORTCUTS_QUERY);
+      for (const a of paletteActions()) if (a.keys && a.label !== SHORTCUTS_QUERY) addRow(a.label, a.keys, a.run);
+      for (const [label, keys] of OTHER_SHORTCUTS) addRow(label, keys);
+      setActive(0);
+      return;
+    }
+    const actions = paletteActions().filter((a) => !q || a.label.toLowerCase().includes(q));
+    if (actions.length) {
+      section("Actions");
+      for (const a of actions) addRow(a.label, a.keys ?? "", a.run);
+    }
+    const fields = allFields().filter((f) => q && (fieldTitle(f).toLowerCase().includes(q) || f.toLowerCase().includes(q))).slice(0, 8);
+    if (fields.length) {
+      section("Fields");
+      for (const f of fields) addRow(fieldTitle(f), f === currentField ? "open" : "", () => f !== currentField && switchField(f));
+    }
+    if (cardResults.length) {
+      section("Cards");
+      for (const r of cardResults) {
+        addRow(r.snippet, "", () => {
+          if (r.field === currentField) centerOn(r.x, r.y, r.cardId);
+          else {
+            pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y };
+            switchField(r.field);
+          }
+        }, r.field === currentField ? undefined : fieldTitle(r.field));
+      }
+    }
+    if (rows.length === 0) list.append(h("div", { class: "menu-empty", text: q ? "Nothing matches yet" : "Type to search" }));
+    setActive(0);
+  };
+
+  const search = () => {
+    const q = input.value.trim();
+    const seq = ++searchSeq;
+    if (q.length < 2 || q.toLowerCase() === SHORTCUTS_QUERY.toLowerCase()) {
+      cardResults = [];
+      render();
+      return;
+    }
+    if (!engineHasUx()) {
+      // Older engine: search the open Field only.
+      const ql = q.toLowerCase();
+      const out: typeof cardResults = [];
+      for (const c of spatialIndex.cardById.values()) {
+        if (c.text.toLowerCase().includes(ql)) {
+          out.push({ field: currentField, cardId: c.id, x: c.x, y: c.y, snippet: snippetOf(c.text, ql) });
+          if (out.length >= 20) break;
+        }
+      }
+      cardResults = out;
+      render();
+      return;
+    }
+    void transport
+      .call({ action: "search", field: currentField, query: q, limit: 20 })
+      .then((reply) => {
+        if (seq !== searchSeq || !palette) return;
+        const res = Array.isArray(reply.results) ? (reply.results as typeof cardResults) : [];
+        cardResults = res.map((r) => ({ ...r, snippet: (r.snippet || "").replace(/\s+/g, " ").slice(0, 90) }));
+        render();
+      })
+      .catch(() => {
+        // Search is optional; the palette still lists actions.
+      });
+  };
+
+  input.addEventListener("input", () => {
+    render();
+    if (searchTimer !== null) window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(search, 160);
+  });
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      // A search input clears itself on Esc and keeps the dialog open; Esc closes here.
+      e.preventDefault();
+      closePaletteDialog();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setActive(active + (e.key === "ArrowDown" ? 1 : -1));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const r = rows[active];
+      if (r?.run) {
+        closePaletteDialog();
+        r.run();
+      }
+    }
+  });
+  dlg.addEventListener("close", () => {
+    if (searchTimer !== null) window.clearTimeout(searchTimer);
+    dlg.remove();
+    if (palette === dlg) palette = null;
+  });
+  dlg.addEventListener("click", (e) => {
+    if (e.target === dlg) closePaletteDialog();
+  });
+  document.body.append(dlg);
+  palette = dlg;
+  render();
+  dlg.showModal();
+  input.focus();
+  if (initial) search();
+}
+
+function closePaletteDialog(): void {
+  palette?.close();
+}
+
+function snippetOf(text: string, q: string): string {
+  const flat = text.replace(/\s+/g, " ");
+  const i = flat.toLowerCase().indexOf(q);
+  const start = Math.max(0, i - 30);
+  return (start > 0 ? "…" : "") + flat.slice(start, start + 90);
+}
+
+btnSearch.addEventListener("click", () => openPalette(""));
+
+// ---- Card details through one shared popover (no listeners per card) ----
+let popPinned = false;
+let stampHoverTimer: number | null = null;
+
+function cardTitle(id: string): string {
+  const box = spatialIndex.boxById.get(id);
+  if (box) return `Box: ${box.title || "Box"}`;
+  const t = snapshot.parsed[id]?.title || spatialIndex.cardById.get(id)?.text.split("\n")[0] || id;
+  return t.length > 60 ? `${t.slice(0, 59)}…` : t;
+}
+
+function showStampPopover(stamp: HTMLElement, pinned: boolean): void {
+  const card = spatialIndex.cardById.get(stamp.dataset.stampCard || "");
+  if (!card) return;
+  const who = card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
+  const info = stampInfo(stamp.dataset.stamp as Card["status"], who, card.lastError);
+  if (!info.sentence) return;
+  openPopover(stamp, (el) => {
+    el.append(h("p", { text: info.sentence }));
+    const act = info.action;
+    if (act) {
+      const b = h("button", { type: "button", class: "btn primary", text: act.label });
+      b.addEventListener("click", () => {
+        closePopover();
+        if (act.id === "run") renderHandlers.onRunCard(card.id);
+        else if (act.id === "adopt") renderHandlers.onAdoptCard(card);
+        else renderHandlers.onCancelCard(card.id);
+      });
+      el.append(b);
+    }
+  }, "What this status means");
+  popPinned = pinned;
+}
+
+function scopeMembers(card: Card, mode: ScopeMode): { ids: string[]; total: number } {
+  const ids: string[] = [];
+  let total = 0;
+  const take = (id: string) => {
+    if (id === card.id) return;
+    total++;
+    if (ids.length < 50) ids.push(id);
+  };
+  if (mode === "wired") {
+    for (const w of spatialIndex.getIncidentWires(card.id)) if (w.toId === card.id) take(w.fromId);
+  } else if (mode === "box" && card.boxId) {
+    for (const id of spatialIndex.membersByBoxId.get(card.boxId) ?? []) take(id);
+  } else if (mode === "field") {
+    for (const id of spatialIndex.cardById.keys()) {
+      if (ids.length >= 50) {
+        total = spatialIndex.cardById.size - (spatialIndex.cardById.has(card.id) ? 1 : 0);
+        break;
+      }
+      take(id);
+    }
+  }
+  return { ids, total };
+}
+
+function showScopePopover(anchor: HTMLElement): void {
+  const card = spatialIndex.cardById.get(anchor.dataset.scopeCard || "");
+  const scope = card ? uxMeta(card.meta).scope : undefined;
+  if (!card || !scope) return;
+  const { ids, total } = scopeMembers(card, scope.mode);
+  openPopover(anchor, (el) => {
+    el.append(h("p", { class: "pop-title", text: scopeChip(scope) }));
+    if (ids.length) {
+      const ul = h("ul", { class: "pop-list" });
+      for (const id of ids) ul.append(h("li", { text: cardTitle(id) }));
+      if (total > ids.length) ul.append(h("li", { class: "pop-more", text: `and ${total - ids.length} more` }));
+      el.append(ul);
+    }
+    const choices = h("div", { class: "pop-choices", role: "group", "aria-label": "What it sees" });
+    const opts: Array<[ScopeMode, string]> = [["none", "Nothing else"], ["wired", "Wired cards"], ["box", "This box"], ["field", "Whole Field"]];
+    for (const [mode, label] of opts) {
+      const b = h("button", { type: "button", class: "seg-btn", "aria-pressed": String(mode === scope.mode), text: label });
+      if (mode === "box" && !card.boxId) {
+        b.disabled = true;
+        b.title = "This card is not in a box";
+      }
+      b.addEventListener("click", () => {
+        closePopover();
+        renderHandlers.onAgentSpecChange(card, { sees: mode });
+      });
+      choices.append(b);
+    }
+    el.append(choices);
+  }, "What this card sees");
+  popPinned = true;
+}
+
+function showReceiptPopover(anchor: HTMLElement): void {
+  const card = spatialIndex.cardById.get(anchor.dataset.receiptCard || "");
+  const r = card?.meta?.receipt;
+  if (!card || !r) return;
+  openPopover(anchor, (el) => {
+    el.append(h("p", { text: receiptDetail(r) }));
+    if (card.meta?.sessionId || r.sessionId) {
+      const b = h("button", { type: "button", class: "btn", text: "Start a new session" });
+      b.title = "The next run starts fresh instead of continuing this conversation";
+      b.addEventListener("click", () => {
+        closePopover();
+        renderHandlers.onResetSession(card.id);
+      });
+      el.append(b);
+    }
+  }, "Run details");
+  popPinned = true;
+}
+
+function isScrollableAnswer(t: HTMLElement | null): boolean {
+  const a = t?.closest<HTMLElement>(".card-answer");
+  return Boolean(a && a.scrollHeight > a.clientHeight + 1);
+}
+
+cardLayer.addEventListener("click", (e) => {
+  const t = e.target as HTMLElement;
+  const stamp = t.closest<HTMLElement>("[data-stamp-card]");
+  if (stamp) {
+    e.stopPropagation();
+    if (popoverAnchor() === stamp && popPinned) closePopover();
+    else showStampPopover(stamp, true);
+    return;
+  }
+  const scope = t.closest<HTMLElement>("[data-scope-card]");
+  if (scope) {
+    e.stopPropagation();
+    if (popoverAnchor() === scope) closePopover();
+    else showScopePopover(scope);
+    return;
+  }
+  const receipt = t.closest<HTMLElement>("[data-receipt-card]");
+  if (receipt) {
+    e.stopPropagation();
+    if (popoverAnchor() === receipt) closePopover();
+    else showReceiptPopover(receipt);
+    return;
+  }
+  const edit = t.closest<HTMLElement>("[data-edit-card]");
+  if (edit) {
+    e.stopPropagation();
+    const card = spatialIndex.cardById.get(edit.dataset.editCard || "");
+    if (card) openStudioForExistingCard(card);
+    return;
+  }
+  const more = t.closest<HTMLElement>("[data-show-all]");
+  if (more) {
+    e.stopPropagation();
+    renderHandlers.onToggleResultExpand(more.dataset.showAll || "");
+    return;
+  }
+  const msgBtn = t.closest<HTMLElement>("[data-msg-id]");
+  if (msgBtn) {
+    e.stopPropagation();
+    const cid = msgBtn.dataset.cardId || "";
+    const mid = msgBtn.dataset.msgId || "";
+    if (msgBtn.dataset.action === "chat-drop-msg") renderHandlers.onChatDropCard(cid, mid);
+    else {
+      const msg = spatialIndex.cardById.get(cid)?.meta?.chatMessages?.find((m) => m.id === mid);
+      void copyTextToClipboard(msg?.text || "").then(() => {
+        msgBtn.textContent = "Copied";
+        window.setTimeout(() => (msgBtn.textContent = "Copy"), 1400);
+      });
+    }
+    return;
+  }
+  // Links and code-copy buttons in any card (notes, answers, chats): one listener for all.
+  const link = t.closest<HTMLAnchorElement>("a[data-open-url]");
+  if (link) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (link.dataset.openUrl) renderHandlers.onOpenLink(link.dataset.openUrl);
+    return;
+  }
+  const copy = t.closest<HTMLButtonElement>(".chat-code-copy");
+  if (copy) {
+    e.stopPropagation();
+    void copyTextToClipboard(copy.dataset.code || "").then(() => {
+      copy.textContent = "Copied";
+      window.setTimeout(() => (copy.textContent = "Copy code"), 1400);
+    });
+  }
+});
+
+cardLayer.addEventListener("pointerover", (e) => {
+  if (e.pointerType !== "mouse") return;
+  const stamp = (e.target as HTMLElement).closest<HTMLElement>("[data-stamp-card]");
+  if (!stamp || popoverAnchor() === stamp) return;
+  if (stampHoverTimer !== null) window.clearTimeout(stampHoverTimer);
+  stampHoverTimer = window.setTimeout(() => {
+    stampHoverTimer = null;
+    if (stamp.isConnected && stamp.matches(":hover") && (!popoverAnchor() || !popPinned)) showStampPopover(stamp, false);
+  }, 260);
+});
+
+cardLayer.addEventListener("pointerout", (e) => {
+  if (e.pointerType !== "mouse") return;
+  const stamp = (e.target as HTMLElement).closest<HTMLElement>("[data-stamp-card]");
+  if (!stamp) return;
+  if (stampHoverTimer !== null) window.clearTimeout(stampHoverTimer);
+  window.setTimeout(() => {
+    if (!popPinned && popoverAnchor() === stamp && !document.querySelector(".pop:hover") && !stamp.matches(":hover")) closePopover();
+  }, 220);
+});
+
 // ---- Boot ----
 async function boot(): Promise<void> {
-  try {
-    const savedTheme = localStorage.getItem("tinking:theme");
-    if (savedTheme === "light" || savedTheme === "dark") {
-      document.documentElement.setAttribute("data-theme", savedTheme);
-    }
-  } catch {
-    // Ignore in opaque iframe
-  }
+  applyTheme(themePref(), false);
+  document.documentElement.dataset.bg = backgroundPref();
+  updateFieldButton();
 
   try {
     const params = new URLSearchParams(window.location.search);
@@ -3269,7 +4461,7 @@ async function boot(): Promise<void> {
     snapshot = cached;
     spatialIndex.rebuild(cached.doc, measuredCardHeights);
     setBootLoading(false);
-    updateFieldSelector();
+    updateFieldButton();
     renderAll();
   } else {
     setBootLoading(true);
