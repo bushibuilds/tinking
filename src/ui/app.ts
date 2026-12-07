@@ -114,7 +114,6 @@ const docPreviewPre = document.getElementById("doc-preview-pre") as HTMLPreEleme
 
 const transportBadge = document.getElementById("transport-badge") as HTMLElement;
 const fieldStats = document.getElementById("field-stats") as HTMLElement;
-const coordReadout = document.getElementById("coord-readout") as HTMLElement | null;
 const runSummary = document.getElementById("run-summary") as HTMLElement;
 const toastEl = document.getElementById("toast") as HTMLElement;
 
@@ -319,9 +318,8 @@ function flushPendingSyncs(): void {
 function applyCameraTransform(): void {
   world.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`;
   const step = 24 * camera.zoom;
-  const major = 120 * camera.zoom;
-  viewport.style.backgroundSize = `${step}px ${step}px, ${major}px ${major}px, ${major}px ${major}px`;
-  viewport.style.backgroundPosition = `${camera.x}px ${camera.y}px, ${camera.x}px ${camera.y}px, ${camera.x}px ${camera.y}px`;
+  viewport.style.backgroundSize = `${step}px ${step}px`;
+  viewport.style.backgroundPosition = `${camera.x}px ${camera.y}px`;
   zoomReadout.textContent = `${Math.round(camera.zoom * 100)}%`;
   positionCardActionBar();
 }
@@ -1336,10 +1334,6 @@ viewport.addEventListener("pointerdown", (e) => {
 });
 
 viewport.addEventListener("pointermove", (e) => {
-  if (coordReadout) {
-    const pt = screenToWorld(e.clientX, e.clientY);
-    coordReadout.textContent = `X:${Math.round(pt.x)} Y:${Math.round(pt.y)}`;
-  }
   const drag = activeDrag;
   if (!drag) return;
 
