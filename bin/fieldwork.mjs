@@ -9221,7 +9221,7 @@ function estimateVisualCardSize(card, parsed) {
       else h += 125;
     }
     if (hasOutput) {
-      if ((p.kind === "data" || p.kind === "compute") && Array.isArray(card.lastOutput)) {
+      if ((p.kind === "data" || p.kind === "compute" || p.kind === "result") && Array.isArray(card.lastOutput)) {
         h += 165;
       } else if (p.kind === "result") {
         h += card.text.length > 260 ? 230 : 140;
@@ -9282,26 +9282,49 @@ function moveBoxWithMembers(doc, boxId, newX, newY) {
 function rectsViolateClearance(ax, ay, aw, ah, bx, by, bw, bh, padX, padY) {
   return !(ax + aw + padX <= bx || bx + bw + padX <= ax || ay + ah + padY <= by || by + bh + padY <= ay);
 }
-function packAndFitBoxes(doc) {
-  const padX = 24;
-  const padTop = 48;
-  const padBottom = 26;
-  const colGap = 28;
-  const rowGap = 28;
+function packAndFitBoxes(doc, tightFit = false) {
+  const padX = 26;
+  const padTop = 50;
+  const padBottom = 28;
+  const colGap = 44;
+  const rowGap = 36;
+  const innerColGap = 158;
+  const innerRowGap = 44;
   const minGapX = 24;
   const minGapY = 26;
+  const cardOrder = /* @__PURE__ */ new Map();
+  doc.cards.forEach((c, idx) => cardOrder.set(c.id, idx));
   for (const box of doc.boxes) {
     const members = doc.cards.filter((c) => c.boxId === box.id);
     if (members.length === 0) continue;
+    const memberIds = new Set(members.map((m) => m.id));
     const sizes = /* @__PURE__ */ new Map();
     for (const m of members) {
       sizes.set(m.id, estimateVisualCardSize(m));
     }
-    let needsPack = false;
+    const internalWires = doc.wires.filter(
+      (w) => w.kind !== "loop" && w.fromId !== w.toId && memberIds.has(w.fromId) && memberIds.has(w.toId)
+    );
+    const hasInternalLoop = doc.wires.some(
+      (w) => w.kind === "loop" && memberIds.has(w.fromId) && memberIds.has(w.toId)
+    );
+    const effPadTop = hasInternalLoop ? 106 : padTop;
+    let needsPack = tightFit;
+    if (!needsPack) {
+      for (const w of internalWires) {
+        const src = members.find((m) => m.id === w.fromId);
+        const dst = members.find((m) => m.id === w.toId);
+        const ssrc = sizes.get(src.id);
+        if (src.x + ssrc.w + 24 > dst.x) {
+          needsPack = true;
+          break;
+        }
+      }
+    }
     for (let i = 0; i < members.length && !needsPack; i++) {
       const a = members[i];
       const sa = sizes.get(a.id);
-      if (a.x < box.x + padX - 4 || a.y < box.y + padTop - 4 || a.x + sa.w > box.x + box.w - padX + 4 || a.y + sa.h > box.y + box.h - padBottom + 4) {
+      if (a.x < box.x + padX - 4 || a.y < box.y + effPadTop - 4 || a.x + sa.w > box.x + box.w - padX + 4 || a.y + sa.h > box.y + box.h - padBottom + 4) {
         needsPack = true;
         break;
       }
@@ -9315,54 +9338,209 @@ function packAndFitBoxes(doc) {
       }
     }
     if (needsPack) {
-      const ordered = [...members].sort((a, b) => {
-        const rowDiff = Math.round(a.y / 32) - Math.round(b.y / 32);
-        if (rowDiff !== 0) return rowDiff;
-        if (a.x !== b.x) return a.x - b.x;
-        return a.id.localeCompare(b.id);
-      });
-      const numCols = ordered.length >= 3 || box.w >= 560 ? 2 : 1;
-      if (numCols === 1) {
-        let curY = box.y + padTop;
-        for (const m of ordered) {
-          const sz = sizes.get(m.id);
-          m.x = box.x + padX;
-          m.y = curY;
-          curY += sz.h + rowGap;
+      if (internalWires.length > 0) {
+        const inDeg = /* @__PURE__ */ new Map();
+        const out = /* @__PURE__ */ new Map();
+        const inc = /* @__PURE__ */ new Map();
+        const wiredSet = /* @__PURE__ */ new Set();
+        for (const m of members) {
+          inDeg.set(m.id, 0);
+          out.set(m.id, []);
+          inc.set(m.id, []);
+        }
+        const seenEdges = /* @__PURE__ */ new Set();
+        for (const w of internalWires) {
+          const key = `${w.fromId}->${w.toId}`;
+          if (seenEdges.has(key)) continue;
+          seenEdges.add(key);
+          out.get(w.fromId).push(w.toId);
+          inc.get(w.toId).push(w.fromId);
+          inDeg.set(w.toId, (inDeg.get(w.toId) ?? 0) + 1);
+          wiredSet.add(w.fromId);
+          wiredSet.add(w.toId);
+        }
+        const subColOf = /* @__PURE__ */ new Map();
+        const q = [];
+        for (const m of members) {
+          if (wiredSet.has(m.id) && (inDeg.get(m.id) ?? 0) === 0) {
+            subColOf.set(m.id, 0);
+            q.push(m.id);
+          }
+        }
+        const vis = new Set(q);
+        while (q.length > 0) {
+          const u = q.shift();
+          const uc = subColOf.get(u) ?? 0;
+          for (const v of out.get(u) ?? []) {
+            subColOf.set(v, Math.max(subColOf.get(v) ?? 0, uc + 1));
+            const deg = (inDeg.get(v) ?? 1) - 1;
+            inDeg.set(v, deg);
+            if (deg <= 0 && !vis.has(v)) {
+              vis.add(v);
+              q.push(v);
+            }
+          }
+        }
+        for (const m of members) {
+          if (!subColOf.has(m.id)) subColOf.set(m.id, 0);
+        }
+        const colGroups = /* @__PURE__ */ new Map();
+        let maxSubCol = 0;
+        for (const m of members) {
+          const sc = subColOf.get(m.id) ?? 0;
+          if (sc > maxSubCol) maxSubCol = sc;
+          let list = colGroups.get(sc);
+          if (!list) {
+            list = [];
+            colGroups.set(sc, list);
+          }
+          list.push(m);
+        }
+        const isLongLinearChain = maxSubCol >= 3 && members.every(
+          (m) => (out.get(m.id)?.length ?? 0) <= 1 && (inc.get(m.id)?.length ?? 0) <= 1
+        );
+        if (isLongLinearChain) {
+          const chainOrdered = [...members].sort((a, b) => {
+            const aw = wiredSet.has(a.id) ? 0 : 1;
+            const bw = wiredSet.has(b.id) ? 0 : 1;
+            if (aw !== bw) return aw - bw;
+            const scDiff = (subColOf.get(a.id) ?? 0) - (subColOf.get(b.id) ?? 0);
+            if (scDiff !== 0) return scDiff;
+            return (cardOrder.get(a.id) ?? 0) - (cardOrder.get(b.id) ?? 0);
+          });
+          let col0MaxW = DEFAULT_CARD_W;
+          for (let i = 0; i < chainOrdered.length; i += 2) {
+            const sz = sizes.get(chainOrdered[i].id);
+            if (sz.w > col0MaxW) col0MaxW = sz.w;
+          }
+          let curY = box.y + effPadTop;
+          for (let i = 0; i < chainOrdered.length; i += 2) {
+            const left = chainOrdered[i];
+            const right = chainOrdered[i + 1];
+            const sl = sizes.get(left.id);
+            left.x = box.x + padX;
+            left.y = curY;
+            let rowH = sl.h;
+            if (right) {
+              const sr = sizes.get(right.id);
+              right.x = box.x + padX + col0MaxW + Math.max(colGap, 84);
+              right.y = curY;
+              if (sr.h > rowH) rowH = sr.h;
+            }
+            curY += rowH + innerRowGap;
+          }
+        } else {
+          const subColX = /* @__PURE__ */ new Map();
+          let curX = box.x + padX;
+          for (let sc = 0; sc <= maxSubCol; sc++) {
+            subColX.set(sc, curX);
+            const list = colGroups.get(sc) ?? [];
+            const maxW = list.reduce(
+              (acc, m) => Math.max(acc, sizes.get(m.id).w),
+              DEFAULT_CARD_W
+            );
+            curX += maxW + innerColGap;
+          }
+          const placedCenterY = /* @__PURE__ */ new Map();
+          for (let sc = 0; sc <= maxSubCol; sc++) {
+            const list = colGroups.get(sc) ?? [];
+            const desiredY = /* @__PURE__ */ new Map();
+            for (const m of list) {
+              const parents = (inc.get(m.id) ?? []).filter(
+                (pid) => placedCenterY.has(pid)
+              );
+              if (parents.length > 0) {
+                const avgY = parents.reduce((s, pid) => s + placedCenterY.get(pid), 0) / parents.length;
+                desiredY.set(m.id, avgY - sizes.get(m.id).h / 2);
+              } else {
+                desiredY.set(m.id, box.y + effPadTop);
+              }
+            }
+            list.sort((a, b) => {
+              if (sc === 0) {
+                const aw = wiredSet.has(a.id) ? 0 : 1;
+                const bw = wiredSet.has(b.id) ? 0 : 1;
+                if (aw !== bw) return aw - bw;
+              }
+              const dy = (desiredY.get(a.id) ?? 0) - (desiredY.get(b.id) ?? 0);
+              if (dy !== 0) return dy;
+              return (cardOrder.get(a.id) ?? 0) - (cardOrder.get(b.id) ?? 0);
+            });
+            const x = subColX.get(sc) ?? box.x + padX;
+            let cursorY = box.y + effPadTop;
+            let first = true;
+            for (const m of list) {
+              const sz = sizes.get(m.id);
+              const minY = first ? box.y + effPadTop : cursorY + innerRowGap;
+              const hasParents = (inc.get(m.id)?.length ?? 0) > 0;
+              const targetY = sc > 0 && hasParents ? Math.max(minY, Math.round(desiredY.get(m.id) ?? minY)) : minY;
+              m.x = x;
+              m.y = targetY;
+              placedCenterY.set(m.id, m.y + sz.h / 2);
+              cursorY = m.y + sz.h;
+              first = false;
+            }
+          }
         }
       } else {
-        let col0MaxW = DEFAULT_CARD_W;
-        for (let i = 0; i < ordered.length; i += 2) {
-          const sz = sizes.get(ordered[i].id);
-          if (sz.w > col0MaxW) col0MaxW = sz.w;
-        }
-        let curY = box.y + padTop;
-        for (let i = 0; i < ordered.length; i += 2) {
-          const left = ordered[i];
-          const right = ordered[i + 1];
-          const sl = sizes.get(left.id);
-          left.x = box.x + padX;
-          left.y = curY;
-          let rowH = sl.h;
-          if (right) {
-            const sr = sizes.get(right.id);
-            right.x = box.x + padX + col0MaxW + colGap;
-            right.y = curY;
-            if (sr.h > rowH) rowH = sr.h;
+        const ordered = [...members].sort((a, b) => {
+          if (!tightFit) {
+            const rowDiff = Math.round(a.y / 32) - Math.round(b.y / 32);
+            if (rowDiff !== 0) return rowDiff;
+            if (a.x !== b.x) return a.x - b.x;
           }
-          curY += rowH + rowGap;
+          return (cardOrder.get(a.id) ?? 0) - (cardOrder.get(b.id) ?? 0);
+        });
+        const numCols = ordered.length >= 3 || box.w >= 560 ? 2 : 1;
+        if (numCols === 1) {
+          let curY = box.y + padTop;
+          for (const m of ordered) {
+            const sz = sizes.get(m.id);
+            m.x = box.x + padX;
+            m.y = curY;
+            curY += sz.h + rowGap;
+          }
+        } else {
+          let col0MaxW = DEFAULT_CARD_W;
+          for (let i = 0; i < ordered.length; i += 2) {
+            const sz = sizes.get(ordered[i].id);
+            if (sz.w > col0MaxW) col0MaxW = sz.w;
+          }
+          let curY = box.y + padTop;
+          for (let i = 0; i < ordered.length; i += 2) {
+            const left = ordered[i];
+            const right = ordered[i + 1];
+            const sl = sizes.get(left.id);
+            left.x = box.x + padX;
+            left.y = curY;
+            let rowH = sl.h;
+            if (right) {
+              const sr = sizes.get(right.id);
+              right.x = box.x + padX + col0MaxW + colGap;
+              right.y = curY;
+              if (sr.h > rowH) rowH = sr.h;
+            }
+            curY += rowH + rowGap;
+          }
         }
       }
     }
-    let maxRight = box.x + box.w - padX;
-    let maxBottom = box.y + box.h - padBottom;
+    let maxRight = box.x;
+    let maxBottom = box.y + padTop;
     for (const m of members) {
       const sz = sizes.get(m.id);
       if (m.x + sz.w > maxRight) maxRight = m.x + sz.w;
       if (m.y + sz.h > maxBottom) maxBottom = m.y + sz.h;
     }
-    box.w = Math.max(box.w, Math.ceil(maxRight - box.x + padX));
-    box.h = Math.max(box.h, Math.ceil(maxBottom - box.y + padBottom));
+    const reqW = Math.ceil(maxRight - box.x + padX);
+    const reqH = Math.ceil(maxBottom - box.y + padBottom);
+    if (tightFit || needsPack) {
+      box.w = Math.max(240, reqW);
+      box.h = Math.max(140, reqH);
+    } else {
+      box.w = Math.max(box.w, reqW);
+      box.h = Math.max(box.h, reqH);
+    }
   }
   return doc;
 }
@@ -9507,7 +9685,7 @@ function findOpenSpot(doc, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H, nearCard) {
   };
 }
 function autoLayoutField(doc) {
-  packAndFitBoxes(doc);
+  packAndFitBoxes(doc, true);
   const boxIds = new Set(doc.boxes.map((b) => b.id));
   const cardById = /* @__PURE__ */ new Map();
   for (const c of doc.cards) cardById.set(c.id, c);
@@ -9606,9 +9784,9 @@ function autoLayoutField(doc) {
     }
     list.push(nodes.get(id));
   }
-  const colGap = 84;
-  const rowGap = 36;
-  const boxRowGap = 56;
+  const colGap = 152;
+  const rowGap = 46;
+  const boxRowGap = 64;
   const colX = /* @__PURE__ */ new Map();
   let curX = 80;
   for (let c = 0; c <= maxCol; c++) {
@@ -11056,19 +11234,24 @@ ${input.url}`;
       return parseCard(target.text).kind !== "result";
     });
     if (hasNonResultDownstream) return;
-    const preview = formatOutputPreview(sourceCard.lastOutput, 800);
+    const isRecordArray = Array.isArray(sourceCard.lastOutput) && (sourceCard.lastOutput.length === 0 || isPlainObject2(sourceCard.lastOutput[0]));
+    const preview = isRecordArray ? `${sourceCard.lastOutput.length} ${sourceCard.lastOutput.length === 1 ? "record" : "records"}` : formatOutputPreview(sourceCard.lastOutput, 800);
     const resultText = `\u2234 Result (${parsed.title})
 ${preview}`;
     const now = (/* @__PURE__ */ new Date()).toISOString();
     if (existingResultCard) {
       existingResultCard.text = resultText;
       existingResultCard.lastOutput = sourceCard.lastOutput;
+      existingResultCard.boxId = sourceCard.boxId ?? existingResultCard.boxId;
       existingResultCard.status = "ran";
       existingResultCard.lastRunAt = now;
       existingResultCard.updatedAt = now;
       return;
     }
-    const spot = findOpenSpot(doc, DEFAULT_CARD_W, DEFAULT_CARD_H + 28, sourceCard);
+    const spot = sourceCard.boxId ? {
+      x: sourceCard.x + estimateVisualCardSize(sourceCard).w + 118,
+      y: sourceCard.y
+    } : findOpenSpot(doc, DEFAULT_CARD_W, DEFAULT_CARD_H + 28, sourceCard);
     const resultCard = {
       id: makeId("res"),
       x: spot.x,
@@ -11077,7 +11260,7 @@ ${preview}`;
       h: DEFAULT_CARD_H + 28,
       text: resultText,
       color: "sage",
-      boxId: null,
+      boxId: sourceCard.boxId ?? null,
       locked: false,
       author: `agent:${BRAND}`,
       adoptedHash: null,

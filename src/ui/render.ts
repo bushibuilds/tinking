@@ -171,51 +171,201 @@ export function getRectForNode(
   return null;
 }
 
+interface Point2D {
+  x: number;
+  y: number;
+}
+
+interface Rect2D {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface WireCurveResult {
+  d: string;
+  p0: Point2D;
+  p1: Point2D;
+  p2: Point2D;
+  p3: Point2D;
+}
+
+function evalCubicBezier(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D, t: number): Point2D {
+  const mt = 1 - t;
+  const mt2 = mt * mt;
+  const mt3 = mt2 * mt;
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return {
+    x: mt3 * p0.x + 3 * mt2 * t * p1.x + 3 * mt * t2 * p2.x + t3 * p3.x,
+    y: mt3 * p0.y + 3 * mt2 * t * p1.y + 3 * mt * t2 * p2.y + t3 * p3.y,
+  };
+}
+
+function evalCubicTangent(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D, t: number): Point2D {
+  const mt = 1 - t;
+  const dx =
+    3 * mt * mt * (p1.x - p0.x) +
+    6 * mt * t * (p2.x - p1.x) +
+    3 * t * t * (p3.x - p2.x);
+  const dy =
+    3 * mt * mt * (p1.y - p0.y) +
+    6 * mt * t * (p2.y - p1.y) +
+    3 * t * t * (p3.y - p2.y);
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: dx / len, y: dy / len };
+}
+
+function rectOverlapArea(a: Rect2D, b: Rect2D): number {
+  const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  if (ox <= 0) return 0;
+  const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  if (oy <= 0) return 0;
+  return ox * oy;
+}
+
 function computeWireCurve(
-  from: { x: number; y: number; w: number; h: number },
-  to: { x: number; y: number; w: number; h: number },
-): { d: string; mx: number; my: number } {
+  from: Rect2D,
+  to: Rect2D,
+  kind: WireKind,
+): WireCurveResult {
   const fromRight = from.x + from.w;
+  const fromCx = from.x + from.w / 2;
   const fromCy = from.y + from.h / 2;
   const toLeft = to.x;
+  const toCx = to.x + to.w / 2;
   const toCy = to.y + to.h / 2;
 
-  if (toLeft >= fromRight - 24) {
-    const x1 = fromRight;
-    const y1 = fromCy;
-    const x2 = toLeft;
-    const y2 = toCy;
-    const dx = Math.max(48, Math.abs(x2 - x1) * 0.45);
-    const c1x = x1 + dx;
-    const c1y = y1;
-    const c2x = x2 - dx;
-    const c2y = y2;
-    const mx = 0.125 * x1 + 0.375 * c1x + 0.375 * c2x + 0.125 * x2;
-    const my = 0.125 * y1 + 0.375 * c1y + 0.375 * c2y + 0.125 * y2;
+  const isBackwardHorizontal =
+    to.x + to.w <= from.x + 20 && Math.abs(from.y - to.y) < 220;
+
+  // Case A — Overhead feedback arc for `loop` wires or backward horizontal edges
+  if (kind === "loop" || isBackwardHorizontal) {
+    const p0: Point2D = { x: fromCx, y: from.y };
+    const p3: Point2D = { x: toCx, y: to.y };
+    const topY = Math.min(from.y, to.y);
+    const p1: Point2D = { x: fromCx, y: topY - 72 };
+    const p2: Point2D = { x: toCx, y: topY - 72 };
     return {
-      d: `M ${x1} ${y1} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${x2} ${y2}`,
-      mx,
-      my,
+      d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`,
+      p0,
+      p1,
+      p2,
+      p3,
     };
   }
 
-  const x1 = fromRight;
-  const y1 = fromCy;
-  const x2 = toLeft;
-  const y2 = toCy;
-  const archOffset = Math.max(80, Math.min(180, Math.abs(x1 - x2) * 0.35));
-  const dir = y1 <= y2 ? -1 : 1;
-  const c1x = x1 + 70;
-  const c1y = y1 + dir * archOffset;
-  const c2x = x2 - 70;
-  const c2y = y2 + dir * archOffset;
-  const mx = 0.125 * x1 + 0.375 * c1x + 0.375 * c2x + 0.125 * x2;
-  const my = 0.125 * y1 + 0.375 * c1y + 0.375 * c2y + 0.125 * y2;
+  // Case B — Same-Column Vertical Wire (Bottom-Center -> Top-Center, or Top-Center -> Bottom-Center)
+  const horizontalOverlap = Math.min(fromRight, to.x + to.w) - Math.max(from.x, toLeft);
+  if (horizontalOverlap > 40) {
+    if (to.y >= from.y + from.h - 12) {
+      const p0: Point2D = { x: fromCx, y: from.y + from.h };
+      const p3: Point2D = { x: toCx, y: to.y };
+      const dy = Math.max(24, (p3.y - p0.y) * 0.45);
+      const p1: Point2D = { x: p0.x, y: p0.y + dy };
+      const p2: Point2D = { x: p3.x, y: p3.y - dy };
+      return {
+        d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`,
+        p0,
+        p1,
+        p2,
+        p3,
+      };
+    }
+    if (from.y >= to.y + to.h - 12) {
+      const p0: Point2D = { x: fromCx, y: from.y };
+      const p3: Point2D = { x: toCx, y: to.y + to.h };
+      const dy = Math.max(24, (p0.y - p3.y) * 0.45);
+      const p1: Point2D = { x: p0.x, y: p0.y - dy };
+      const p2: Point2D = { x: p3.x, y: p3.y + dy };
+      return {
+        d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`,
+        p0,
+        p1,
+        p2,
+        p3,
+      };
+    }
+  }
+
+  // Case C — Standard Left -> Right Forward Wire
+  if (toLeft >= fromRight - 24) {
+    const p0: Point2D = { x: fromRight, y: fromCy };
+    const p3: Point2D = { x: toLeft, y: toCy };
+    const dx = Math.max(48, Math.abs(p3.x - p0.x) * 0.45);
+    const p1: Point2D = { x: p0.x + dx, y: p0.y };
+    const p2: Point2D = { x: p3.x - dx, y: p3.y };
+    return {
+      d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`,
+      p0,
+      p1,
+      p2,
+      p3,
+    };
+  }
+
+  // Fallback — diagonal/wrap-around curve
+  const p0: Point2D = { x: fromRight, y: fromCy };
+  const p3: Point2D = { x: toLeft, y: toCy };
+  const archOffset = Math.max(80, Math.min(180, Math.abs(p0.x - p3.x) * 0.35));
+  const dir = p0.y <= p3.y ? -1 : 1;
+  const p1: Point2D = { x: p0.x + 70, y: p0.y + dir * archOffset };
+  const p2: Point2D = { x: p3.x - 70, y: p3.y + dir * archOffset };
   return {
-    d: `M ${x1} ${y1} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${x2} ${y2}`,
-    mx,
-    my,
+    d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`,
+    p0,
+    p1,
+    p2,
+    p3,
   };
+}
+
+function findNonOverlappingBadgePos(
+  curve: WireCurveResult,
+  badgeW: number,
+  badgeH: number,
+  occupiedRects: Rect2D[],
+): Point2D {
+  const tCandidates = [0.5, 0.38, 0.62, 0.28, 0.72, 0.22, 0.78];
+  const nudgeCandidates = [0, -18, 18, -32, 32];
+
+  let bestPos = evalCubicBezier(curve.p0, curve.p1, curve.p2, curve.p3, 0.5);
+  let bestOverlap = Infinity;
+
+  for (const nudge of nudgeCandidates) {
+    for (const t of tCandidates) {
+      const pt = evalCubicBezier(curve.p0, curve.p1, curve.p2, curve.p3, t);
+      const tan = evalCubicTangent(curve.p0, curve.p1, curve.p2, curve.p3, t);
+      // Perpendicular normal (pointing roughly upward when wire goes left->right)
+      const nx = -tan.y;
+      const ny = tan.x;
+      const bx = pt.x + nx * nudge;
+      const by = pt.y + ny * nudge;
+      const candRect: Rect2D = {
+        x: bx - badgeW / 2,
+        y: by - badgeH / 2,
+        w: badgeW,
+        h: badgeH,
+      };
+
+      let totalOverlap = 0;
+      for (const occ of occupiedRects) {
+        totalOverlap += rectOverlapArea(candRect, occ);
+        if (totalOverlap >= bestOverlap) break;
+      }
+
+      if (totalOverlap === 0) {
+        return { x: bx, y: by };
+      }
+      if (totalOverlap < bestOverlap) {
+        bestOverlap = totalOverlap;
+        bestPos = { x: bx, y: by };
+      }
+    }
+  }
+
+  return bestPos;
 }
 
 export function renderPresence(container: HTMLElement, presence: AgentPresence[]): void {
@@ -261,6 +411,15 @@ export function renderWires(
   });
   svg.appendChild(defs);
 
+  // Seed occupiedRects with all rendered card bounds (inflated by 4px) + Box header title bars
+  const occupiedRects: Rect2D[] = [
+    ...doc.cards.map((c) => {
+      const ch = state.measuredCardHeights.get(c.id) || c.h || 98;
+      return { x: c.x - 4, y: c.y - 4, w: c.w + 8, h: ch + 8 };
+    }),
+    ...doc.boxes.map((b) => ({ x: b.x, y: b.y - 4, w: b.w, h: 42 })),
+  ];
+
   for (const wire of doc.wires) {
     const fromRect = getRectForNode(doc, wire.fromId, state.measuredCardHeights);
     const toRect = getRectForNode(doc, wire.toId, state.measuredCardHeights);
@@ -269,7 +428,7 @@ export function renderWires(
     const meta = WIRE_BADGE_MAP[wire.kind] || WIRE_BADGE_MAP.flow;
     const trust = wireTrust[wire.id];
     const isUnarmed = trust === "unarmed" || trust === "disarmed_by_change";
-    const { d, mx, my } = computeWireCurve(fromRect, toRect);
+    const curve = computeWireCurve(fromRect, toRect, wire.kind);
 
     const g = document.createElementNS(ns, "g");
     g.setAttribute("class", `wire-group${state.selectedWireId === wire.id ? " selected" : ""}`);
@@ -277,11 +436,11 @@ export function renderWires(
 
     const hit = document.createElementNS(ns, "path");
     hit.setAttribute("class", "wire-hit");
-    hit.setAttribute("d", d);
+    hit.setAttribute("d", curve.d);
 
     const path = document.createElementNS(ns, "path");
     path.setAttribute("class", "wire-path");
-    path.setAttribute("d", d);
+    path.setAttribute("d", curve.d);
     path.setAttribute("stroke", isUnarmed ? "var(--warning)" : meta.colorVar);
     if (meta.dashed || isUnarmed) {
       path.setAttribute("stroke-dasharray", isUnarmed ? "5 4" : "6 4");
@@ -291,15 +450,28 @@ export function renderWires(
     g.appendChild(hit);
     g.appendChild(path);
 
-    const badgeTextStr = wire.label
-      ? `${meta.symbol} ${wire.label.slice(0, 26)}${wire.label.length > 26 ? "…" : ""}`
-      : meta.symbol;
-    const badgeW = Math.max(58, badgeTextStr.length * 6.5 + (isUnarmed ? 20 : 14));
+    const isCompactResultBadge = wire.label === "∴";
+    const badgeTextStr = isCompactResultBadge
+      ? "∴"
+      : wire.label
+        ? `${meta.symbol} ${wire.label.slice(0, 26)}${wire.label.length > 26 ? "…" : ""}`
+        : meta.symbol;
+    const badgeW = isCompactResultBadge
+      ? 30
+      : Math.max(58, badgeTextStr.length * 6.5 + (isUnarmed ? 20 : 14));
     const badgeH = 21;
+
+    const badgePos = findNonOverlappingBadgePos(curve, badgeW, badgeH, occupiedRects);
+    occupiedRects.push({
+      x: badgePos.x - badgeW / 2 - 3,
+      y: badgePos.y - badgeH / 2 - 3,
+      w: badgeW + 6,
+      h: badgeH + 6,
+    });
 
     const badgeG = document.createElementNS(ns, "g");
     badgeG.setAttribute("class", "wire-badge-group");
-    badgeG.setAttribute("transform", `translate(${mx}, ${my})`);
+    badgeG.setAttribute("transform", `translate(${badgePos.x}, ${badgePos.y})`);
 
     const rect = document.createElementNS(ns, "rect");
     rect.setAttribute("class", "wire-badge-bg");

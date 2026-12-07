@@ -1758,20 +1758,31 @@ export class FieldStore {
 
     if (hasNonResultDownstream) return;
 
-    const preview = formatOutputPreview(sourceCard.lastOutput, 800);
+    const isRecordArray =
+      Array.isArray(sourceCard.lastOutput) &&
+      (sourceCard.lastOutput.length === 0 || isPlainObject(sourceCard.lastOutput[0]));
+    const preview = isRecordArray
+      ? `${(sourceCard.lastOutput as unknown[]).length} ${(sourceCard.lastOutput as unknown[]).length === 1 ? "record" : "records"}`
+      : formatOutputPreview(sourceCard.lastOutput, 800);
     const resultText = `∴ Result (${parsed.title})\n${preview}`;
     const now = new Date().toISOString();
 
     if (existingResultCard) {
       existingResultCard.text = resultText;
       existingResultCard.lastOutput = sourceCard.lastOutput;
+      existingResultCard.boxId = sourceCard.boxId ?? existingResultCard.boxId;
       existingResultCard.status = "ran";
       existingResultCard.lastRunAt = now;
       existingResultCard.updatedAt = now;
       return;
     }
 
-    const spot = findOpenSpot(doc, DEFAULT_CARD_W, DEFAULT_CARD_H + 28, sourceCard);
+    const spot = sourceCard.boxId
+      ? {
+          x: sourceCard.x + estimateVisualCardSize(sourceCard).w + 118,
+          y: sourceCard.y,
+        }
+      : findOpenSpot(doc, DEFAULT_CARD_W, DEFAULT_CARD_H + 28, sourceCard);
     const resultCard: Card = {
       id: makeId("res"),
       x: spot.x,
@@ -1780,7 +1791,7 @@ export class FieldStore {
       h: DEFAULT_CARD_H + 28,
       text: resultText,
       color: "sage",
-      boxId: null,
+      boxId: sourceCard.boxId ?? null,
       locked: false,
       author: `agent:${BRAND}`,
       adoptedHash: null,
