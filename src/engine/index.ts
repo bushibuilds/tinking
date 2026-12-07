@@ -1,4 +1,4 @@
-export { loadDataCard, runComputePipeline } from "./compute.js";
+export { loadDataCard, parseStructuredText, runComputePipeline } from "./compute.js";
 export { evaluateExpr, evaluatePredicate } from "./expr.js";
 export {
   computeCardTrust,
@@ -6,10 +6,24 @@ export {
   fingerprintWire,
   sha256,
 } from "./hash.js";
+export {
+  inferMimeType,
+  isSafePublicIp,
+  readAssetBuffer,
+  storeAssetBuffer,
+  unfurlUrl,
+} from "./media.js";
 export { parseCard, toggleTodoInText } from "./parser.js";
-export { compileSubgraph, FieldStore } from "./runtime.js";
+export { listActivePresence, touchPresence } from "./presence.js";
+export {
+  compileSubgraph,
+  FieldStore,
+  withFieldLock,
+  withFieldLockAsync,
+} from "./runtime.js";
 export {
   autoLayoutField,
+  estimateCardHeight,
   findOpenSpot,
   moveBoxWithMembers,
   syncBoxMembership,

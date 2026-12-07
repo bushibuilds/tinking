@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { ParsedCard } from "../types.js";
+import type { AttachmentItem, ParsedCard } from "../types.js";
 import { evaluateExpr, evaluatePredicate } from "./expr.js";
+import { readAssetBuffer } from "./media.js";
 
 const FORBIDDEN_PROPS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -110,7 +111,7 @@ function parseCsvOrTsv(
   return rows;
 }
 
-function parseStructuredText(raw: string): unknown {
+export function parseStructuredText(raw: string): unknown {
   const trimmed = raw.trim();
   if (!trimmed) return [];
 
@@ -201,9 +202,16 @@ function extractBracketSpec(body: string): {
   };
 }
 
-export function loadDataCard(parsed: ParsedCard, workspaceDir: string): unknown {
+export function loadDataCard(
+  parsed: ParsedCard,
+  workspaceDir: string,
+  attachments?: AttachmentItem[],
+  dataDir?: string,
+): unknown {
   const { spec, payload } = extractBracketSpec(parsed.body);
   let data: unknown;
+
+  const cleanedPayload = payload.replace(/\[\[file:[^\]]+\]\]/g, "").trim();
 
   if (parsed.dataFile) {
     const rel = parsed.dataFile;
@@ -230,6 +238,43 @@ export function loadDataCard(parsed: ParsedCard, workspaceDir: string): unknown 
       data = parseCsvOrTsv(content.split(/\r?\n/), "\t");
     } else {
       data = parseStructuredText(content);
+    }
+  } else if (cleanedPayload) {
+    data = parseStructuredText(cleanedPayload);
+  } else if (attachments && attachments.length > 0) {
+    const dataAttachment = attachments.find((a) => {
+      const ext = path.extname(a.name).toLowerCase();
+      return (
+        ext === ".json" ||
+        ext === ".csv" ||
+        ext === ".tsv" ||
+        a.mimeType === "application/json" ||
+        a.mimeType === "text/csv" ||
+        Boolean(a.textExcerpt)
+      );
+    });
+    if (dataAttachment) {
+      let content = dataAttachment.textExcerpt ?? "";
+      if (dataDir) {
+        try {
+          const loaded = readAssetBuffer(dataDir, dataAttachment.assetId);
+          content = loaded.buffer.toString("utf8");
+        } catch {
+          // fall back to textExcerpt
+        }
+      }
+      const ext = path.extname(dataAttachment.name).toLowerCase();
+      if (ext === ".json") {
+        data = JSON.parse(content);
+      } else if (ext === ".csv") {
+        data = parseCsvOrTsv(content.split(/\r?\n/), ",");
+      } else if (ext === ".tsv") {
+        data = parseCsvOrTsv(content.split(/\r?\n/), "\t");
+      } else {
+        data = parseStructuredText(content);
+      }
+    } else {
+      data = [];
     }
   } else {
     data = parseStructuredText(payload);

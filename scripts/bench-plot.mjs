@@ -359,7 +359,7 @@ function renderSvg() {
 
   <!-- Footer -->
   <text x="48" y="${H - 26}" class="mono footer">Node ${process.version} · ${process.platform}/${process.arch} · Generated ${summary.generatedAt}</text>
-  <text x="${W - 48}" y="${H - 26}" text-anchor="end" class="mono footer">docs/bench/performance.svg · Fieldwork v0.1.0</text>
+  <text x="${W - 48}" y="${H - 26}" text-anchor="end" class="mono footer">docs/bench/performance.svg · Fieldwork v0.2.0</text>
 </svg>`;
 
   return svg;

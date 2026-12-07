@@ -17,7 +17,7 @@ export interface WebServerHandle {
   close: () => Promise<void>;
 }
 
-const MAX_BODY_BYTES = 5 * 1024 * 1024;
+const MAX_BODY_BYTES = 30 * 1024 * 1024;
 
 function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
@@ -57,6 +57,34 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
   res.end(payload);
 }
 
+function parseByteRange(
+  rangeHeader: string,
+  totalBytes: number,
+): { start: number; end: number } | "invalid" {
+  const m = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+  if (!m) return "invalid";
+  const [, startStr, endStr] = m;
+  if (!startStr && !endStr) return "invalid";
+
+  let start: number;
+  let end: number;
+  if (!startStr) {
+    // Suffix range: bytes=-N
+    const suffix = Number.parseInt(endStr, 10);
+    if (!Number.isFinite(suffix) || suffix <= 0) return "invalid";
+    start = Math.max(0, totalBytes - suffix);
+    end = totalBytes - 1;
+  } else {
+    start = Number.parseInt(startStr, 10);
+    end = endStr ? Number.parseInt(endStr, 10) : totalBytes - 1;
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return "invalid";
+    if (start < 0 || start >= totalBytes) return "invalid";
+    end = Math.min(end, totalBytes - 1);
+    if (end < start) return "invalid";
+  }
+  return { start, end };
+}
+
 export async function startWebServer(opts: {
   dataDir: string;
   port?: number;
@@ -66,12 +94,14 @@ export async function startWebServer(opts: {
   const cwd = opts.cwd ?? process.cwd();
   const store = new FieldStore(opts.dataDir);
   const fieldsDir = path.join(opts.dataDir, "fields");
+  const presenceDir = path.join(opts.dataDir, "presence");
   fs.mkdirSync(fieldsDir, { recursive: true });
+  fs.mkdirSync(presenceDir, { recursive: true });
 
   const sseClients = new Set<http.ServerResponse>();
 
-  const broadcastUpdate = (fieldName: string) => {
-    const frame = `event: update\ndata: ${JSON.stringify({ field: fieldName, ts: Date.now() })}\n\n`;
+  const broadcastEvent = (payload: Record<string, unknown>) => {
+    const frame = `event: update\ndata: ${JSON.stringify({ ...payload, ts: Date.now() })}\n\n`;
     for (const client of sseClients) {
       try {
         client.write(frame);
@@ -81,20 +111,58 @@ export async function startWebServer(opts: {
     }
   };
 
-  // Watch fields directory for external edits (e.g. from `fieldwork mcp`)
-  let watcher: fs.FSWatcher | null = null;
-  let debounceTimer: NodeJS.Timeout | null = null;
+  const broadcastUpdate = (fieldName: string) => {
+    broadcastEvent({ field: fieldName });
+  };
+
+  const touchWebPresence = (activeField: string, lastAction: string) => {
+    try {
+      store.touchPresence({
+        sessionId: "human-web",
+        harness: "human-web",
+        name: "Web Canvas",
+        color: "sage",
+        activeField,
+        status: "active",
+        lastAction,
+        pid: process.pid,
+      });
+    } catch {
+      // Best-effort presence
+    }
+  };
+
+  // Watch fields & presence directories for external edits (e.g. from `fieldwork mcp`)
+  const watchers: fs.FSWatcher[] = [];
+  let fieldDebounce: NodeJS.Timeout | null = null;
+  let presenceDebounce: NodeJS.Timeout | null = null;
   let lastChangedField = "main";
+
   try {
-    watcher = fs.watch(fieldsDir, (_eventType, filename) => {
+    const fw = fs.watch(fieldsDir, (_eventType, filename) => {
       if (!filename || !filename.endsWith(".field.json")) return;
       lastChangedField = filename.replace(/\.field\.json$/, "");
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        debounceTimer = null;
+      if (fieldDebounce) clearTimeout(fieldDebounce);
+      fieldDebounce = setTimeout(() => {
+        fieldDebounce = null;
         broadcastUpdate(lastChangedField);
       }, 60);
     });
+    watchers.push(fw);
+  } catch {
+    // Ignore watcher failures on restricted filesystems
+  }
+
+  try {
+    const pw = fs.watch(presenceDir, (_eventType, filename) => {
+      if (!filename || !filename.endsWith(".json")) return;
+      if (presenceDebounce) clearTimeout(presenceDebounce);
+      presenceDebounce = setTimeout(() => {
+        presenceDebounce = null;
+        broadcastEvent({ presence: true, field: lastChangedField });
+      }, 80);
+    });
+    watchers.push(pw);
   } catch {
     // Ignore watcher failures on restricted filesystems
   }
@@ -145,8 +213,76 @@ export async function startWebServer(opts: {
         return;
       }
 
+      if ((method === "GET" || method === "HEAD") && pathname.startsWith("/assets/")) {
+        const rawId = pathname.slice("/assets/".length);
+        let assetId: string;
+        try {
+          assetId = decodeURIComponent(rawId);
+        } catch {
+          sendJson(res, 400, { error: "Invalid asset ID encoding" });
+          return;
+        }
+        if (!assetId || assetId.includes("/") || assetId.includes("\\") || assetId.includes("..")) {
+          sendJson(res, 400, { error: "Invalid asset ID" });
+          return;
+        }
+
+        let asset: ReturnType<FieldStore["getAsset"]>;
+        try {
+          asset = store.getAsset(assetId);
+        } catch {
+          sendJson(res, 404, { error: "Asset not found" });
+          return;
+        }
+
+        const total = asset.sizeBytes;
+        const rangeHeader = req.headers.range;
+        const commonHeaders: Record<string, string | number> = {
+          "Content-Type": asset.mimeType,
+          "Accept-Ranges": "bytes",
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy":
+            "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
+          ...(asset.mimeType === "text/html"
+            ? { "Content-Disposition": `attachment; filename="${asset.name.replace(/"/g, "")}"` }
+            : {}),
+        };
+
+        if (rangeHeader && total > 0) {
+          const parsed = parseByteRange(rangeHeader, total);
+          if (parsed === "invalid") {
+            res.writeHead(416, {
+              ...commonHeaders,
+              "Content-Range": `bytes */${total}`,
+            });
+            res.end();
+            return;
+          }
+          const { start, end } = parsed;
+          const chunk = asset.buffer.subarray(start, end + 1);
+          res.writeHead(206, {
+            ...commonHeaders,
+            "Content-Range": `bytes ${start}-${end}/${total}`,
+            "Content-Length": chunk.byteLength,
+          });
+          res.end(method === "HEAD" ? undefined : chunk);
+          return;
+        }
+
+        res.writeHead(200, {
+          ...commonHeaders,
+          "Content-Length": total,
+        });
+        res.end(method === "HEAD" ? undefined : asset.buffer);
+        return;
+      }
+
       if (method === "POST" && pathname === "/api/sync") {
         const body = await readJsonBody(req);
+        const fieldName = typeof body.field === "string" && body.field ? body.field : "main";
+        const action = typeof body.action === "string" ? body.action : "sync";
+        touchWebPresence(fieldName, `web:${action}`);
         const snapshot = handleAppSync(
           store,
           body as unknown as AppSyncRequest,
@@ -158,6 +294,8 @@ export async function startWebServer(opts: {
 
       if (method === "POST" && pathname === "/api/adopt") {
         const body = await readJsonBody(req);
+        const fieldName = typeof body.field === "string" && body.field ? body.field : "main";
+        touchWebPresence(fieldName, "web:adopt");
         const { snapshot, report } = await handleAppAdopt(
           store,
           body as unknown as AppAdoptRequest,
@@ -173,10 +311,64 @@ export async function startWebServer(opts: {
         const body = await readJsonBody(req);
         const fieldName = typeof body.field === "string" && body.field ? body.field : "main";
         const targetId = typeof body.targetId === "string" ? body.targetId : undefined;
+        touchWebPresence(fieldName, "web:run");
         const report = await store.run(fieldName, { targetId, cwd });
         broadcastUpdate(fieldName);
         const snapshot = store.enrich(store.load(fieldName));
         const structuredContent = { ...snapshot, snapshot, report };
+        sendJson(res, 200, { structuredContent, ...structuredContent });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/upload") {
+        const body = await readJsonBody(req);
+        const fieldName = typeof body.field === "string" && body.field ? body.field : "main";
+        const filename = typeof body.filename === "string" ? body.filename : "";
+        const mimeType = typeof body.mimeType === "string" ? body.mimeType : "application/octet-stream";
+        const base64Data = typeof body.base64Data === "string" ? body.base64Data : "";
+        if (!filename || !base64Data) {
+          sendJson(res, 400, { error: "upload requires filename and base64Data" });
+          return;
+        }
+        touchWebPresence(fieldName, "web:upload");
+        const buffer = Buffer.from(base64Data, "base64");
+        const { card, asset } = store.uploadAsset(fieldName, {
+          filename,
+          mimeType,
+          buffer,
+          cardId: typeof body.cardId === "string" ? body.cardId : undefined,
+          text: typeof body.text === "string" ? body.text : undefined,
+          x: typeof body.x === "number" ? body.x : undefined,
+          y: typeof body.y === "number" ? body.y : undefined,
+          author: "user",
+        });
+        broadcastUpdate(fieldName);
+        const snapshot = store.enrich(store.load(fieldName));
+        const structuredContent = { ...snapshot, card, asset };
+        sendJson(res, 200, { structuredContent, ...structuredContent });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/unfurl") {
+        const body = await readJsonBody(req);
+        const fieldName = typeof body.field === "string" && body.field ? body.field : "main";
+        const url = typeof body.url === "string" ? body.url.trim() : "";
+        if (!url) {
+          sendJson(res, 400, { error: "unfurl requires url" });
+          return;
+        }
+        touchWebPresence(fieldName, "web:unfurl");
+        const { card, unfurl } = await store.addLink(fieldName, {
+          url,
+          cardId: typeof body.cardId === "string" ? body.cardId : undefined,
+          note: typeof body.note === "string" ? body.note : undefined,
+          x: typeof body.x === "number" ? body.x : undefined,
+          y: typeof body.y === "number" ? body.y : undefined,
+          author: "user",
+        });
+        broadcastUpdate(fieldName);
+        const snapshot = store.enrich(store.load(fieldName));
+        const structuredContent = { ...snapshot, card, unfurl };
         sendJson(res, 200, { structuredContent, ...structuredContent });
         return;
       }
@@ -202,10 +394,11 @@ export async function startWebServer(opts: {
 
   const close = async (): Promise<void> => {
     clearInterval(keepalive);
-    if (debounceTimer) clearTimeout(debounceTimer);
-    if (watcher) {
+    if (fieldDebounce) clearTimeout(fieldDebounce);
+    if (presenceDebounce) clearTimeout(presenceDebounce);
+    for (const w of watchers) {
       try {
-        watcher.close();
+        w.close();
       } catch {
         // ignore
       }

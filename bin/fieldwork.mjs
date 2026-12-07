@@ -3259,8 +3259,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path7) {
-      let input = path7;
+    function removeDotSegments(path9) {
+      let input = path9;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -3334,11 +3334,11 @@ var require_utils = __commonJS({
       }
       return output.join("");
     }
-    function removeDotSegmentsRelative(path7) {
-      if (path7 === "" || path7[0] === "/") {
-        return removeDotSegments(path7);
+    function removeDotSegmentsRelative(path9) {
+      if (path9 === "" || path9[0] === "/") {
+        return removeDotSegments(path9);
       }
-      const segments = path7.split("/");
+      const segments = path9.split("/");
       const last = segments.length - 1;
       const output = [];
       let trailingDirectory = false;
@@ -3701,8 +3701,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path7 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path7 && path7 !== "/" ? path7 : void 0;
+        const path9 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path9 && path9 !== "/" ? path9 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -7239,12 +7239,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs6, exportName) {
+    function addFormats(ajv, list, fs8, exportName) {
       var _a;
       var _b;
       (_a = (_b = ajv.opts.code).formats) !== null && _a !== void 0 ? _a : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs6[f]);
+        ajv.addFormat(f, fs8[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7253,13 +7253,12 @@ var require_dist = __commonJS({
 });
 
 // src/cli/index.ts
-import * as os2 from "node:os";
-import * as path6 from "node:path";
+import * as path8 from "node:path";
 
 // src/constants.ts
 var BRAND = "fieldwork";
 var BRAND_DISPLAY = "Fieldwork";
-var VERSION = "0.1.0";
+var VERSION = "0.2.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -7284,16 +7283,18 @@ var MAX_TOTAL_SUBGRAPH_CHARS = 32e3;
 var DEFAULT_LOOP_MAX = 3;
 var HARD_LOOP_MAX = 8;
 var MAX_UNDO_SNAPSHOTS = 16;
-var DEFAULT_CARD_W = 260;
-var DEFAULT_CARD_H = 112;
-var DEFAULT_TERM_W = 460;
-var DEFAULT_TERM_H = 260;
+var MAX_ASSET_BYTES = 20 * 1024 * 1024;
+var PRESENCE_TTL_MS = 10 * 60 * 1e3;
+var DEFAULT_CARD_W = 248;
+var DEFAULT_CARD_H = 98;
+var DEFAULT_TERM_W = 440;
+var DEFAULT_TERM_H = 248;
 var DEFAULT_BOX_W = 420;
 var DEFAULT_BOX_H = 280;
 
 // src/engine/compute.ts
-import fs from "node:fs";
-import path from "node:path";
+import fs2 from "node:fs";
+import path2 from "node:path";
 
 // src/engine/expr.ts
 var UNRESOLVED_IDENT = Symbol("unresolved_ident");
@@ -7688,6 +7689,586 @@ function evaluatePredicate(expr, ctx = {}) {
   return Boolean(evaluateExpr(expr, ctx));
 }
 
+// src/engine/media.ts
+import { createHash } from "node:crypto";
+import dns from "node:dns";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+var MAX_TEXT_EXCERPT_CHARS = 4e3;
+var MAX_IMAGE_UNFURL_BYTES = 12 * 1024 * 1024;
+var MAX_VIDEO_UNFURL_BYTES = 20 * 1024 * 1024;
+var MAX_HTML_UNFURL_BYTES = 512 * 1024;
+var MAX_THUMB_UNFURL_BYTES = 5 * 1024 * 1024;
+var MAX_REDIRECTS = 3;
+var EXT_TO_MIME = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".bmp": "image/bmp",
+  ".ico": "image/x-icon",
+  ".avif": "image/avif",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+  ".m4v": "video/x-m4v",
+  ".ogv": "video/ogg",
+  ".pdf": "application/pdf",
+  ".md": "text/markdown",
+  ".markdown": "text/markdown",
+  ".txt": "text/plain",
+  ".csv": "text/csv",
+  ".tsv": "text/tab-separated-values",
+  ".json": "application/json",
+  ".html": "text/html",
+  ".htm": "text/html",
+  ".xml": "application/xml",
+  ".ts": "text/typescript",
+  ".tsx": "text/typescript",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".cjs": "text/javascript",
+  ".py": "text/x-python",
+  ".rs": "text/x-rust",
+  ".go": "text/x-go",
+  ".yaml": "text/yaml",
+  ".yml": "text/yaml",
+  ".toml": "text/plain",
+  ".sql": "text/plain",
+  ".sh": "text/x-shellscript",
+  ".css": "text/css"
+};
+var TEXT_EXCERPT_EXTS = /* @__PURE__ */ new Set([
+  ".md",
+  ".markdown",
+  ".txt",
+  ".csv",
+  ".tsv",
+  ".json",
+  ".html",
+  ".htm",
+  ".xml",
+  ".svg",
+  ".ts",
+  ".tsx",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".py",
+  ".rs",
+  ".go",
+  ".yaml",
+  ".yml",
+  ".toml",
+  ".sql",
+  ".sh",
+  ".css"
+]);
+var DOC_EXTS = /* @__PURE__ */ new Set([
+  ".pdf",
+  ".md",
+  ".markdown",
+  ".txt",
+  ".csv",
+  ".tsv",
+  ".json",
+  ".html",
+  ".htm",
+  ".ts",
+  ".tsx",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".py",
+  ".rs",
+  ".go",
+  ".yaml",
+  ".yml",
+  ".toml",
+  ".xml",
+  ".sql",
+  ".sh"
+]);
+var IMAGE_EXTS = /* @__PURE__ */ new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+  ".svg",
+  ".bmp",
+  ".ico",
+  ".avif"
+]);
+var VIDEO_EXTS = /* @__PURE__ */ new Set([".mp4", ".webm", ".mov", ".m4v", ".ogv"]);
+function inferMimeType(filename, fallback = "application/octet-stream") {
+  const ext = path.extname(filename).toLowerCase();
+  return EXT_TO_MIME[ext] ?? fallback;
+}
+function extFromMime(mimeType) {
+  const clean = mimeType.split(";")[0].trim().toLowerCase();
+  for (const [ext, mime] of Object.entries(EXT_TO_MIME)) {
+    if (mime === clean) return ext;
+  }
+  return "";
+}
+function sanitizeFilename(filename) {
+  const base = path.basename(filename || "file");
+  const clean = base.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^\.+/, "").replace(/_+/g, "_").slice(0, 80);
+  return clean || "file";
+}
+function classifyMediaKind(filename, mimeType) {
+  const mime = mimeType.split(";")[0].trim().toLowerCase();
+  const ext = path.extname(filename).toLowerCase();
+  if (mime.startsWith("image/") || IMAGE_EXTS.has(ext)) return "image";
+  if (mime.startsWith("video/") || VIDEO_EXTS.has(ext)) return "video";
+  if (mime === "application/pdf" || mime.startsWith("text/") || mime === "application/json" || mime === "application/xml" || DOC_EXTS.has(ext)) {
+    return "document";
+  }
+  return "file";
+}
+function extractTextExcerpt(filename, mimeType, buffer) {
+  const mime = mimeType.split(";")[0].trim().toLowerCase();
+  const ext = path.extname(filename).toLowerCase();
+  const isTextLike = mime.startsWith("text/") || mime === "application/json" || mime === "application/xml" || mime === "image/svg+xml" || TEXT_EXCERPT_EXTS.has(ext);
+  if (!isTextLike) return void 0;
+  const sample = buffer.subarray(0, Math.min(buffer.byteLength, 16384));
+  if (sample.includes(0)) return void 0;
+  const text = sample.toString("utf8").trim();
+  if (!text) return void 0;
+  return text.length <= MAX_TEXT_EXCERPT_CHARS ? text : text.slice(0, MAX_TEXT_EXCERPT_CHARS);
+}
+function storeAssetBuffer(dataDir, filename, mimeType, buffer) {
+  if (buffer.byteLength > MAX_ASSET_BYTES) {
+    throw new Error(
+      `Asset exceeds maximum size of ${MAX_ASSET_BYTES} bytes (got ${buffer.byteLength})`
+    );
+  }
+  let safeName = sanitizeFilename(filename);
+  const resolvedMime = mimeType && mimeType !== "application/octet-stream" ? mimeType.split(";")[0].trim().toLowerCase() : inferMimeType(safeName);
+  if (!path.extname(safeName)) {
+    const inferredExt = extFromMime(resolvedMime);
+    if (inferredExt) safeName += inferredExt;
+  }
+  const hash10 = createHash("sha256").update(buffer).digest("hex").slice(0, 10);
+  const assetId = `${hash10}-${safeName}`;
+  const assetsDir = path.join(path.resolve(dataDir), "assets");
+  fs.mkdirSync(assetsDir, { recursive: true });
+  const targetPath = path.join(assetsDir, assetId);
+  if (!fs.existsSync(targetPath)) {
+    const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, buffer);
+    fs.renameSync(tmpPath, targetPath);
+  }
+  const kind = classifyMediaKind(safeName, resolvedMime);
+  const textExcerpt = extractTextExcerpt(safeName, resolvedMime, buffer);
+  return {
+    assetId,
+    name: safeName,
+    mimeType: resolvedMime,
+    sizeBytes: buffer.byteLength,
+    kind,
+    ...textExcerpt ? { textExcerpt } : {},
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+function readAssetBuffer(dataDir, assetId) {
+  if (!assetId || assetId.includes("\0") || assetId.includes("/") || assetId.includes("\\") || assetId.includes("..")) {
+    throw new Error(`Invalid assetId: ${assetId}`);
+  }
+  const safeId = path.basename(assetId);
+  if (safeId !== assetId) {
+    throw new Error(`Invalid assetId: ${assetId}`);
+  }
+  const assetsDir = path.join(path.resolve(dataDir), "assets");
+  if (!fs.existsSync(assetsDir)) {
+    throw new Error(`Asset not found: ${assetId}`);
+  }
+  const realAssetsDir = fs.realpathSync(assetsDir);
+  const candidate = path.resolve(realAssetsDir, safeId);
+  if (!fs.existsSync(candidate)) {
+    throw new Error(`Asset not found: ${assetId}`);
+  }
+  const realTarget = fs.realpathSync(candidate);
+  if (!realTarget.startsWith(realAssetsDir + path.sep)) {
+    throw new Error(`Asset path escapes assets directory: ${assetId}`);
+  }
+  const buffer = fs.readFileSync(realTarget);
+  const name = safeId.replace(/^[0-9a-f]{10}-/i, "") || safeId;
+  const mimeType = inferMimeType(name);
+  return {
+    buffer,
+    mimeType,
+    name,
+    sizeBytes: buffer.byteLength,
+    filePath: realTarget
+  };
+}
+function isSafeIpv4(ip) {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return false;
+  const nums = parts.map((p) => {
+    if (!/^\d{1,3}$/.test(p)) return -1;
+    return parseInt(p, 10);
+  });
+  if (nums.some((n) => n < 0 || n > 255)) return false;
+  const [a, b, c] = nums;
+  if (a === 0) return false;
+  if (a === 10) return false;
+  if (a === 100 && b >= 64 && b <= 127) return false;
+  if (a === 127) return false;
+  if (a === 169 && b === 254) return false;
+  if (a === 172 && b >= 16 && b <= 31) return false;
+  if (a === 192 && b === 0 && c === 0) return false;
+  if (a === 192 && b === 168) return false;
+  if (a === 198 && (b === 18 || b === 19)) return false;
+  if (a >= 224) return false;
+  return true;
+}
+function parseIpv6Groups(ip) {
+  let clean = ip.toLowerCase();
+  const zoneIdx = clean.indexOf("%");
+  if (zoneIdx !== -1) clean = clean.slice(0, zoneIdx);
+  const lastColon = clean.lastIndexOf(":");
+  if (lastColon !== -1 && clean.slice(lastColon + 1).includes(".")) {
+    const v4 = clean.slice(lastColon + 1);
+    const v4Parts = v4.split(".").map((p) => parseInt(p, 10));
+    if (v4Parts.length !== 4 || v4Parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
+      return null;
+    }
+    const hi = (v4Parts[0] << 8 | v4Parts[1]).toString(16);
+    const lo = (v4Parts[2] << 8 | v4Parts[3]).toString(16);
+    clean = `${clean.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+  const halves = clean.split("::");
+  if (halves.length > 2) return null;
+  const parsePart = (part) => {
+    if (!part) return [];
+    const segs = part.split(":");
+    const out = [];
+    for (const s of segs) {
+      if (!/^[0-9a-f]{1,4}$/i.test(s)) return null;
+      out.push(parseInt(s, 16));
+    }
+    return out;
+  };
+  const left = parsePart(halves[0]);
+  const right = halves.length === 2 ? parsePart(halves[1]) : [];
+  if (!left || !right) return null;
+  if (halves.length === 1) {
+    return left.length === 8 ? left : null;
+  }
+  const missing = 8 - (left.length + right.length);
+  if (missing < 0) return null;
+  return [...left, ...new Array(missing).fill(0), ...right];
+}
+function isSafePublicIp(ip) {
+  let clean = ip.trim();
+  if (clean.startsWith("[") && clean.endsWith("]")) {
+    clean = clean.slice(1, -1);
+  }
+  const zoneIdx = clean.indexOf("%");
+  if (zoneIdx !== -1) clean = clean.slice(0, zoneIdx);
+  const ver = net.isIP(clean);
+  if (ver === 4) {
+    return isSafeIpv4(clean);
+  }
+  if (ver === 6) {
+    const g = parseIpv6Groups(clean);
+    if (!g) return false;
+    if (g.every((x) => x === 0)) return false;
+    if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return false;
+    if ((g[0] & 65024) === 64512) return false;
+    if ((g[0] & 65472) === 65152) return false;
+    if ((g[0] & 65280) === 65280) return false;
+    if (g[0] === 8193 && g[1] === 3512) return false;
+    if (g[0] === 256 && g[1] === 0 && g[2] === 0 && g[3] === 0) return false;
+    if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+      const v4 = `${g[6] >> 8 & 255}.${g[6] & 255}.${g[7] >> 8 & 255}.${g[7] & 255}`;
+      return isSafeIpv4(v4);
+    }
+    if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && (g[4] === 0 && g[5] === 65535 || g[4] === 65535 && g[5] === 0)) {
+      const v4 = `${g[6] >> 8 & 255}.${g[6] & 255}.${g[7] >> 8 & 255}.${g[7] & 255}`;
+      return isSafeIpv4(v4);
+    }
+    if (g[0] === 8194) {
+      const v4 = `${g[1] >> 8 & 255}.${g[1] & 255}.${g[2] >> 8 & 255}.${g[2] & 255}`;
+      return isSafeIpv4(v4);
+    }
+    if (g[0] === 100 && g[1] === 65435 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+      const v4 = `${g[6] >> 8 & 255}.${g[6] & 255}.${g[7] >> 8 & 255}.${g[7] & 255}`;
+      return isSafeIpv4(v4);
+    }
+    return true;
+  }
+  return false;
+}
+async function assertSafeUrl(rawUrl, opts) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`Invalid URL: ${rawUrl}`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Blocked unsupported URL protocol: ${parsed.protocol}`);
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (!host) {
+    throw new Error("URL hostname is empty");
+  }
+  const isLoopbackHost = host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "::1";
+  if (opts.allowLoopbackForTests && isLoopbackHost) {
+    return parsed;
+  }
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
+    throw new Error(`Blocked private/local hostname (SSRF): ${host}`);
+  }
+  if (net.isIP(host)) {
+    if (!isSafePublicIp(host)) {
+      throw new Error(`Blocked non-public IP address (SSRF): ${host}`);
+    }
+    return parsed;
+  }
+  try {
+    const records = await dns.promises.lookup(host, { all: true });
+    if (records.length === 0 && !opts.isMockFetch) {
+      throw new Error(`DNS lookup returned no addresses for ${host}`);
+    }
+    for (const rec of records) {
+      if (!isSafePublicIp(rec.address)) {
+        throw new Error(
+          `Blocked private IP resolution (SSRF) for ${host} -> ${rec.address}`
+        );
+      }
+    }
+  } catch (err) {
+    const code = err?.code;
+    if (opts.isMockFetch && (code === "ENOTFOUND" || code === "EAI_NONAME" || code === "EAI_AGAIN")) {
+      return parsed;
+    }
+    throw err;
+  }
+  return parsed;
+}
+async function fetchWithSafeRedirects(rawUrl, fetchFn, opts) {
+  let currentUrl = rawUrl;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    await assertSafeUrl(currentUrl, opts);
+    const response = await fetchFn(currentUrl, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(1e4),
+      headers: {
+        "User-Agent": "Fieldwork/0.2.0 (+spatial-unfurl)",
+        Accept: "text/html,application/xhtml+xml,image/*,video/*,*/*;q=0.8"
+      }
+    });
+    if (response.status >= 300 && response.status < 400) {
+      const loc = response.headers.get("location");
+      if (!loc) {
+        return { response, finalUrl: currentUrl };
+      }
+      if (hop === MAX_REDIRECTS) {
+        throw new Error(`Too many redirects while unfurling ${rawUrl}`);
+      }
+      currentUrl = new URL(loc, currentUrl).toString();
+      continue;
+    }
+    return { response, finalUrl: currentUrl };
+  }
+  throw new Error(`Too many redirects while unfurling ${rawUrl}`);
+}
+async function readResponseBufferWithLimit(response, maxBytes) {
+  const contentLen = response.headers.get("content-length");
+  if (contentLen) {
+    const declared = parseInt(contentLen, 10);
+    if (!Number.isNaN(declared) && declared > maxBytes) {
+      throw new Error(
+        `Response exceeds maximum allowed size of ${maxBytes} bytes`
+      );
+    }
+  }
+  if (!response.body) {
+    const ab = await response.arrayBuffer();
+    if (ab.byteLength > maxBytes) {
+      throw new Error(
+        `Response exceeds maximum allowed size of ${maxBytes} bytes`
+      );
+    }
+    return Buffer.from(ab);
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {
+        });
+        throw new Error(
+          `Response exceeds maximum allowed size of ${maxBytes} bytes`
+        );
+      }
+      chunks.push(value);
+    }
+  }
+  return Buffer.concat(chunks.map((c) => Buffer.from(c)));
+}
+function decodeHtmlEntities(str) {
+  return str.replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&#x27;|&apos;/gi, "'").replace(
+    /&#(\d+);/g,
+    (_m, n) => String.fromCharCode(parseInt(n, 10))
+  ).replace(/\s+/g, " ").trim();
+}
+function extractMetaContent(html, keys) {
+  const metaTagRegex = /<meta\b[^>]*>/gi;
+  const keySet = new Set(keys.map((k) => k.toLowerCase()));
+  let m;
+  while ((m = metaTagRegex.exec(html)) !== null) {
+    const tag = m[0];
+    const propMatch = tag.match(
+      /\b(?:property|name)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i
+    );
+    const prop = (propMatch?.[1] ?? propMatch?.[2] ?? propMatch?.[3] ?? "").trim().toLowerCase();
+    if (!keySet.has(prop)) continue;
+    const contentMatch = tag.match(
+      /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
+    );
+    const content = contentMatch?.[1] ?? contentMatch?.[2] ?? contentMatch?.[3];
+    if (content && content.trim()) {
+      return decodeHtmlEntities(content);
+    }
+  }
+  return void 0;
+}
+function extractHtmlTitle(html) {
+  const m = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  if (m?.[1]) {
+    return decodeHtmlEntities(m[1]);
+  }
+  return void 0;
+}
+async function unfurlUrl(dataDir, rawUrl, customFetch, opts) {
+  const fetchFn = customFetch ?? globalThis.fetch;
+  const safeOpts = {
+    allowLoopbackForTests: opts?.allowLoopbackForTests ?? false,
+    isMockFetch: Boolean(customFetch)
+  };
+  const { response, finalUrl } = await fetchWithSafeRedirects(
+    rawUrl,
+    fetchFn,
+    safeOpts
+  );
+  if (!response.ok) {
+    throw new Error(`Failed to fetch URL (${response.status}): ${rawUrl}`);
+  }
+  const parsedFinal = new URL(finalUrl);
+  const domain = parsedFinal.hostname;
+  const urlBaseName = path.basename(parsedFinal.pathname || "") || domain;
+  const urlExt = path.extname(parsedFinal.pathname || "").toLowerCase();
+  const rawCt = (response.headers.get("content-type") ?? "").toLowerCase();
+  const mimeType = rawCt.split(";")[0].trim() || inferMimeType(urlBaseName, "text/html");
+  const fetchedAt = (/* @__PURE__ */ new Date()).toISOString();
+  if (mimeType.startsWith("image/") || IMAGE_EXTS.has(urlExt)) {
+    const buf = await readResponseBufferWithLimit(response, MAX_IMAGE_UNFURL_BYTES);
+    const resolvedMime = mimeType.startsWith("image/") ? mimeType : inferMimeType(urlBaseName, "image/png");
+    const asset = storeAssetBuffer(dataDir, urlBaseName, resolvedMime, buf);
+    return {
+      url: rawUrl,
+      domain,
+      kind: "image",
+      title: asset.name || domain,
+      previewAssetId: asset.assetId,
+      mimeType: resolvedMime,
+      fetchedAt
+    };
+  }
+  if (mimeType.startsWith("video/") || VIDEO_EXTS.has(urlExt)) {
+    const buf = await readResponseBufferWithLimit(response, MAX_VIDEO_UNFURL_BYTES);
+    const resolvedMime = mimeType.startsWith("video/") ? mimeType : inferMimeType(urlBaseName, "video/mp4");
+    const asset = storeAssetBuffer(dataDir, urlBaseName, resolvedMime, buf);
+    return {
+      url: rawUrl,
+      domain,
+      kind: "video",
+      title: asset.name || domain,
+      previewAssetId: asset.assetId,
+      remoteMediaUrl: rawUrl,
+      mimeType: resolvedMime,
+      fetchedAt
+    };
+  }
+  const htmlBuf = await readResponseBufferWithLimit(response, MAX_HTML_UNFURL_BYTES);
+  const html = htmlBuf.toString("utf8");
+  const title = extractMetaContent(html, ["og:title", "twitter:title"]) ?? extractHtmlTitle(html) ?? domain;
+  const description = extractMetaContent(html, [
+    "og:description",
+    "twitter:description",
+    "description"
+  ]);
+  const siteName = extractMetaContent(html, ["og:site_name"]);
+  const ogImage = extractMetaContent(html, ["og:image", "twitter:image"]);
+  const ogVideo = extractMetaContent(html, ["og:video", "og:video:url"]);
+  let previewAssetId = null;
+  if (ogImage) {
+    try {
+      const resolvedThumbUrl = new URL(ogImage, finalUrl).toString();
+      const thumbRes = await fetchWithSafeRedirects(
+        resolvedThumbUrl,
+        fetchFn,
+        safeOpts
+      );
+      if (thumbRes.response.ok) {
+        const thumbCt = (thumbRes.response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+        const thumbPath = new URL(thumbRes.finalUrl).pathname;
+        const thumbName = path.basename(thumbPath) || "preview.png";
+        const thumbMime = thumbCt.startsWith("image/") ? thumbCt : inferMimeType(thumbName, "image/png");
+        const thumbBuf = await readResponseBufferWithLimit(
+          thumbRes.response,
+          MAX_THUMB_UNFURL_BYTES
+        );
+        const thumbAsset = storeAssetBuffer(
+          dataDir,
+          thumbName,
+          thumbMime,
+          thumbBuf
+        );
+        previewAssetId = thumbAsset.assetId;
+      }
+    } catch {
+      previewAssetId = null;
+    }
+  }
+  let safeRemoteVideoUrl;
+  if (ogVideo) {
+    try {
+      const candidateVideo = new URL(ogVideo, finalUrl).toString();
+      await assertSafeUrl(candidateVideo, safeOpts);
+      safeRemoteVideoUrl = candidateVideo;
+    } catch {
+      safeRemoteVideoUrl = void 0;
+    }
+  }
+  return {
+    url: rawUrl,
+    domain,
+    kind: "webpage",
+    title,
+    ...description ? { description } : {},
+    ...siteName ? { siteName } : {},
+    previewAssetId,
+    ...safeRemoteVideoUrl ? { remoteMediaUrl: safeRemoteVideoUrl } : {},
+    mimeType: "text/html",
+    fetchedAt
+  };
+}
+
 // src/engine/compute.ts
 var FORBIDDEN_PROPS2 = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 function isPlainObject(v) {
@@ -7834,26 +8415,27 @@ function extractBracketSpec(body) {
     payload: lines.slice(1).join("\n").trim()
   };
 }
-function loadDataCard(parsed, workspaceDir) {
+function loadDataCard(parsed, workspaceDir, attachments, dataDir) {
   const { spec, payload } = extractBracketSpec(parsed.body);
   let data;
+  const cleanedPayload = payload.replace(/\[\[file:[^\]]+\]\]/g, "").trim();
   if (parsed.dataFile) {
     const rel = parsed.dataFile;
     if (rel.includes("\0") || rel.split(/[\\/]/).includes("..")) {
       throw new Error(`Data file path escapes workspace: ${rel}`);
     }
-    const baseDir = path.resolve(workspaceDir);
-    const resolved = path.resolve(baseDir, rel);
-    if (resolved !== baseDir && !resolved.startsWith(baseDir + path.sep)) {
+    const baseDir = path2.resolve(workspaceDir);
+    const resolved = path2.resolve(baseDir, rel);
+    if (resolved !== baseDir && !resolved.startsWith(baseDir + path2.sep)) {
       throw new Error(`Data file path escapes workspace: ${rel}`);
     }
-    const realBase = fs.realpathSync(baseDir);
-    const realResolved = fs.realpathSync(resolved);
-    if (realResolved !== realBase && !realResolved.startsWith(realBase + path.sep)) {
+    const realBase = fs2.realpathSync(baseDir);
+    const realResolved = fs2.realpathSync(resolved);
+    if (realResolved !== realBase && !realResolved.startsWith(realBase + path2.sep)) {
       throw new Error(`Data file symlink escapes workspace: ${rel}`);
     }
-    const content = fs.readFileSync(realResolved, "utf8");
-    const ext = path.extname(resolved).toLowerCase();
+    const content = fs2.readFileSync(realResolved, "utf8");
+    const ext = path2.extname(resolved).toLowerCase();
     if (ext === ".json") {
       data = JSON.parse(content);
     } else if (ext === ".csv") {
@@ -7862,6 +8444,35 @@ function loadDataCard(parsed, workspaceDir) {
       data = parseCsvOrTsv(content.split(/\r?\n/), "	");
     } else {
       data = parseStructuredText(content);
+    }
+  } else if (cleanedPayload) {
+    data = parseStructuredText(cleanedPayload);
+  } else if (attachments && attachments.length > 0) {
+    const dataAttachment = attachments.find((a) => {
+      const ext = path2.extname(a.name).toLowerCase();
+      return ext === ".json" || ext === ".csv" || ext === ".tsv" || a.mimeType === "application/json" || a.mimeType === "text/csv" || Boolean(a.textExcerpt);
+    });
+    if (dataAttachment) {
+      let content = dataAttachment.textExcerpt ?? "";
+      if (dataDir) {
+        try {
+          const loaded = readAssetBuffer(dataDir, dataAttachment.assetId);
+          content = loaded.buffer.toString("utf8");
+        } catch {
+        }
+      }
+      const ext = path2.extname(dataAttachment.name).toLowerCase();
+      if (ext === ".json") {
+        data = JSON.parse(content);
+      } else if (ext === ".csv") {
+        data = parseCsvOrTsv(content.split(/\r?\n/), ",");
+      } else if (ext === ".tsv") {
+        data = parseCsvOrTsv(content.split(/\r?\n/), "	");
+      } else {
+        data = parseStructuredText(content);
+      }
+    } else {
+      data = [];
     }
   } else {
     data = parseStructuredText(payload);
@@ -8216,9 +8827,24 @@ function runComputePipeline(pipeline, input) {
 }
 
 // src/engine/hash.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 
 // src/engine/parser.ts
+var KNOWN_HARNESSES = /* @__PURE__ */ new Set([
+  "antigravity",
+  "claude-code",
+  "cursor",
+  "codex",
+  "gemini-cli",
+  "windsurf",
+  "claude-desktop"
+]);
+function normalizeHarness(raw) {
+  if (!raw) return null;
+  const lower = raw.toLowerCase().trim();
+  if (KNOWN_HARNESSES.has(lower)) return lower;
+  return null;
+}
 function extractTitle(firstLine) {
   const boldMatch = firstLine.match(/\*\*([^*]+)\*\*/);
   if (boldMatch?.[1]) {
@@ -8265,6 +8891,17 @@ function parseCard(text) {
     if (!mentionSet.has(mention)) {
       mentionSet.add(mention);
       mentions.push(mention);
+    }
+  }
+  const urls = [];
+  const urlSet = /* @__PURE__ */ new Set();
+  const urlRegex = /https?:\/\/[^\s)\]>]+/gi;
+  let um;
+  while ((um = urlRegex.exec(text)) !== null) {
+    const cleaned = um[0].replace(/[.,;:!?]+$/, "");
+    if (cleaned && !urlSet.has(cleaned)) {
+      urlSet.add(cleaned);
+      urls.push(cleaned);
     }
   }
   const foldedNotes = [];
@@ -8353,16 +8990,28 @@ function parseCard(text) {
       body = trimmed;
     }
   }
+  let targetHarness = normalizeHarness(role);
+  if (!targetHarness) {
+    for (const m of mentions) {
+      const norm = normalizeHarness(m);
+      if (norm) {
+        targetHarness = norm;
+        break;
+      }
+    }
+  }
   return {
     kind,
     title,
     role,
+    targetHarness,
     body,
     dataDepth,
     dataFile,
     todos,
     tags,
     mentions,
+    urls,
     foldedNotes,
     isActionable
   };
@@ -8382,7 +9031,7 @@ function toggleTodoInText(text, lineIndex) {
 
 // src/engine/hash.ts
 function sha256(input) {
-  return createHash("sha256").update(input, "utf8").digest("hex");
+  return createHash2("sha256").update(input, "utf8").digest("hex");
 }
 function computeCardTrust(card, parsed) {
   if (card.author === "user") {
@@ -8443,15 +9092,117 @@ function computeWireTrust(doc, wire) {
   return "disarmed_by_change";
 }
 
+// src/engine/presence.ts
+import { randomBytes } from "node:crypto";
+import fs3 from "node:fs";
+import path3 from "node:path";
+var STALE_PID_CHECK_MS = 3e4;
+function sanitizeSessionId(sessionId) {
+  const clean = sessionId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80);
+  return clean || "session";
+}
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    const code = err?.code;
+    return code === "EPERM";
+  }
+}
+function touchPresence(dataDir, input) {
+  const presenceDir = path3.join(path3.resolve(dataDir), "presence");
+  fs3.mkdirSync(presenceDir, { recursive: true });
+  const record2 = {
+    ...input,
+    lastSeenAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const safeId = sanitizeSessionId(input.sessionId);
+  const filePath = path3.join(presenceDir, `${safeId}.json`);
+  const tmpPath = `${filePath}.${process.pid}.${randomBytes(3).toString("hex")}.tmp`;
+  fs3.writeFileSync(tmpPath, JSON.stringify(record2, null, 2), "utf8");
+  fs3.renameSync(tmpPath, filePath);
+  return record2;
+}
+var STATUS_ORDER = {
+  working: 0,
+  active: 1,
+  idle: 2
+};
+function listActivePresence(dataDir) {
+  const presenceDir = path3.join(path3.resolve(dataDir), "presence");
+  if (!fs3.existsSync(presenceDir)) return [];
+  const now = Date.now();
+  const active = [];
+  const byHarness = /* @__PURE__ */ new Map();
+  for (const file of fs3.readdirSync(presenceDir)) {
+    if (!file.endsWith(".json")) continue;
+    const fullPath = path3.join(presenceDir, file);
+    try {
+      const raw = fs3.readFileSync(fullPath, "utf8");
+      const entry = JSON.parse(raw);
+      const seenMs = Date.parse(entry.lastSeenAt);
+      const age = Number.isNaN(seenMs) ? Infinity : now - seenMs;
+      if (age > PRESENCE_TTL_MS) {
+        fs3.unlinkSync(fullPath);
+        continue;
+      }
+      if (age > STALE_PID_CHECK_MS && typeof entry.pid === "number" && !isPidAlive(entry.pid)) {
+        entry.status = "idle";
+      }
+      const key = `${entry.harness}:${entry.name}`;
+      const prev = byHarness.get(key);
+      if (!prev || Date.parse(entry.lastSeenAt) > Date.parse(prev.lastSeenAt)) {
+        byHarness.set(key, entry);
+      }
+    } catch {
+    }
+  }
+  active.push(...byHarness.values());
+  active.sort((a, b) => {
+    const rankDiff = (STATUS_ORDER[a.status] ?? 2) - (STATUS_ORDER[b.status] ?? 2);
+    if (rankDiff !== 0) return rankDiff;
+    return Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt);
+  });
+  return active;
+}
+
 // src/engine/runtime.ts
 import { execFile } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import fs2 from "node:fs";
-import path2 from "node:path";
+import { randomBytes as randomBytes2 } from "node:crypto";
+import fs4 from "node:fs";
+import path4 from "node:path";
 
 // src/engine/spatial.ts
 function boxContainsPoint(box, cx, cy) {
   return cx >= box.x && cx <= box.x + box.w && cy >= box.y && cy <= box.y + box.h;
+}
+function estimateCardHeight(card) {
+  const parsed = parseCard(card.text);
+  if (parsed.kind === "shell") {
+    return Math.max(card.h, DEFAULT_TERM_H, 250);
+  }
+  const lines = card.text.split(/\r?\n/);
+  let visualLines = 0;
+  const charsPerLine = Math.max(24, Math.floor((card.w - 32) / 7.5));
+  for (const line of lines) {
+    visualLines += Math.max(1, Math.ceil(line.length / charsPerLine));
+  }
+  let est = 52 + visualLines * 20;
+  if (parsed.kind === "data") {
+    est = Math.max(est, 120 + Math.min(lines.length, 8) * 18);
+  }
+  if (parsed.kind === "result") {
+    est = Math.max(est, 116);
+  }
+  if (card.meta?.attachments?.length) {
+    est += card.meta.attachments.length * 96;
+  }
+  if (card.meta?.unfurls && Object.keys(card.meta.unfurls).length > 0) {
+    est += Object.keys(card.meta.unfurls).length * 96;
+  }
+  return Math.max(card.h, Math.min(est, 420));
 }
 function syncBoxMembership(doc) {
   for (const card of doc.cards) {
@@ -8487,7 +9238,7 @@ function moveBoxWithMembers(doc, boxId, newX, newY) {
   }
   return doc;
 }
-function rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh, pad = 24) {
+function rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh, pad = 28) {
   return !(ax + aw + pad <= bx || bx + bw + pad <= ax || ay + ah + pad <= by || by + bh + pad <= ay);
 }
 function findOpenSpot(doc, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H, nearCard) {
@@ -8495,7 +9246,7 @@ function findOpenSpot(doc, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H, nearCard) {
   const startY = nearCard ? nearCard.y : 80;
   const isFree = (x, y) => {
     for (const c of doc.cards) {
-      if (rectsOverlap(x, y, w, h, c.x, c.y, c.w, c.h)) {
+      if (rectsOverlap(x, y, w, h, c.x, c.y, c.w, estimateCardHeight(c))) {
         return false;
       }
     }
@@ -8504,11 +9255,14 @@ function findOpenSpot(doc, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H, nearCard) {
   if (isFree(startX, startY)) {
     return { x: startX, y: startY };
   }
-  if (nearCard && isFree(nearCard.x, nearCard.y + nearCard.h + 40)) {
-    return { x: nearCard.x, y: nearCard.y + nearCard.h + 40 };
+  if (nearCard) {
+    const belowY = nearCard.y + estimateCardHeight(nearCard) + 44;
+    if (isFree(nearCard.x, belowY)) {
+      return { x: nearCard.x, y: belowY };
+    }
   }
-  const stepX = Math.max(w + 50, 310);
-  const stepY = Math.max(h + 40, 150);
+  const stepX = Math.max(w + 56, 310);
+  const stepY = Math.max(h + 44, 160);
   for (let ring = 0; ring < 12; ring++) {
     for (let col = 0; col <= ring; col++) {
       for (let row = 0; row <= ring; row++) {
@@ -8554,16 +9308,17 @@ function autoLayoutField(doc) {
     const padX = 24;
     const padTop = 52;
     const padBottom = 24;
-    const gapY = 20;
+    const gapY = 40;
     box.x = boxCursorX;
     box.y = boxTopY;
     let innerY = box.y + padTop;
     let maxMemberW = Math.max(box.w - padX * 2, DEFAULT_CARD_W);
     for (const m of members) {
       boxedCardIds.add(m.id);
+      const mh = estimateCardHeight(m);
       m.x = box.x + padX;
       m.y = innerY;
-      innerY += m.h + gapY;
+      innerY += mh + gapY;
       if (m.w > maxMemberW) maxMemberW = m.w;
     }
     box.w = Math.max(box.w, maxMemberW + padX * 2);
@@ -8607,7 +9362,7 @@ function autoLayoutField(doc) {
     }
   }
   const dagStartY = doc.boxes.length > 0 ? maxBoxBottom + 60 : 80;
-  const colRows = /* @__PURE__ */ new Map();
+  const colCursorY = /* @__PURE__ */ new Map();
   let maxDagY = dagStartY;
   const wiredList = doc.cards.filter(
     (c) => wiredCardIds.has(c.id) && !boxedCardIds.has(c.id)
@@ -8615,35 +9370,148 @@ function autoLayoutField(doc) {
   wiredList.sort((a, b) => (colOf.get(a.id) ?? 0) - (colOf.get(b.id) ?? 0));
   for (const card of wiredList) {
     const col = colOf.get(card.id) ?? 0;
-    const row = colRows.get(col) ?? 0;
-    colRows.set(col, row + 1);
-    card.x = 80 + col * 330;
-    card.y = dagStartY + row * 170;
-    if (card.y + card.h > maxDagY) {
-      maxDagY = card.y + card.h;
+    const y = colCursorY.get(col) ?? dagStartY;
+    const estH = estimateCardHeight(card);
+    card.x = 80 + col * 340;
+    card.y = y;
+    colCursorY.set(col, y + estH + 44);
+    if (card.y + estH > maxDagY) {
+      maxDagY = card.y + estH;
     }
   }
   const unwired = doc.cards.filter(
     (c) => !wiredCardIds.has(c.id) && !boxedCardIds.has(c.id)
   );
-  const gridStartY = wiredList.length > 0 ? maxDagY + 70 : dagStartY;
+  const gridStartY = wiredList.length > 0 ? maxDagY + 60 : dagStartY;
   const cols = 3;
+  const gridColY = new Array(cols).fill(gridStartY);
   unwired.forEach((card, idx) => {
     const col = idx % cols;
-    const row = Math.floor(idx / cols);
-    card.x = 80 + col * 330;
-    card.y = gridStartY + row * 170;
+    const estH = estimateCardHeight(card);
+    card.x = 80 + col * 340;
+    card.y = gridColY[col];
+    gridColY[col] = card.y + estH + 44;
   });
   syncBoxMembership(doc);
   return doc;
 }
 
 // src/engine/runtime.ts
+var LOCK_STALE_MS = 1e4;
+var LOCK_LIVE_PID_STALE_MS = 3e4;
+var LOCK_DEAD_PID_GRACE_MS = 400;
+var LOCK_TIMEOUT_MS = 3e3;
+var SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
+  Atomics.wait(SLEEP_BUF, 0, 0, ms);
+}
+function isLockPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === "EPERM";
+  }
+}
+function shouldBreakStaleLock(lockPath) {
+  try {
+    const st = fs4.statSync(lockPath);
+    const age = Date.now() - st.mtimeMs;
+    if (age < LOCK_DEAD_PID_GRACE_MS) return false;
+    const raw = fs4.readFileSync(lockPath, "utf8").trim();
+    const pid = parseInt(raw.split(":")[0] ?? "", 10);
+    if (!Number.isNaN(pid) && pid > 0) {
+      if (!isLockPidAlive(pid)) return true;
+      return age > LOCK_LIVE_PID_STALE_MS;
+    }
+    return age > LOCK_STALE_MS;
+  } catch {
+    return false;
+  }
+}
+function acquireLockSync(lockPath) {
+  fs4.mkdirSync(path4.dirname(lockPath), { recursive: true });
+  const deadline = Date.now() + LOCK_TIMEOUT_MS;
+  while (true) {
+    try {
+      const fd = fs4.openSync(lockPath, "wx");
+      fs4.writeFileSync(fd, `${process.pid}:${Date.now()}
+`, "utf8");
+      fs4.closeSync(fd);
+      return;
+    } catch (err) {
+      const code = err?.code;
+      if (code !== "EEXIST") throw err;
+      if (shouldBreakStaleLock(lockPath)) {
+        try {
+          fs4.unlinkSync(lockPath);
+        } catch {
+        }
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out waiting for field lock: ${lockPath}`);
+      }
+      sleepSync(12);
+    }
+  }
+}
+function releaseLock(lockPath) {
+  try {
+    fs4.unlinkSync(lockPath);
+  } catch {
+  }
+}
+function withFieldLock(dataDir, fieldName, fn) {
+  const safe = sanitizeFieldName(fieldName);
+  const lockPath = path4.join(path4.resolve(dataDir), "locks", `${safe}.lock`);
+  acquireLockSync(lockPath);
+  try {
+    return fn();
+  } finally {
+    releaseLock(lockPath);
+  }
+}
+async function withFieldLockAsync(dataDir, fieldName, fn) {
+  const safe = sanitizeFieldName(fieldName);
+  const lockPath = path4.join(path4.resolve(dataDir), "locks", `${safe}.lock`);
+  fs4.mkdirSync(path4.dirname(lockPath), { recursive: true });
+  const deadline = Date.now() + LOCK_TIMEOUT_MS;
+  while (true) {
+    try {
+      const fd = fs4.openSync(lockPath, "wx");
+      fs4.writeFileSync(fd, `${process.pid}:${Date.now()}
+`, "utf8");
+      fs4.closeSync(fd);
+      break;
+    } catch (err) {
+      const code = err?.code;
+      if (code !== "EEXIST") throw err;
+      if (shouldBreakStaleLock(lockPath)) {
+        try {
+          fs4.unlinkSync(lockPath);
+        } catch {
+        }
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out waiting for field lock: ${lockPath}`);
+      }
+      await new Promise((r) => setTimeout(r, 15));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    releaseLock(lockPath);
+  }
+}
 function isPlainObject2(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 function makeId(prefix) {
-  return `${prefix}_${randomBytes(4).toString("hex")}`;
+  return `${prefix}_${randomBytes2(4).toString("hex")}`;
 }
 function sanitizeFieldName(name) {
   const clean = name.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/^_+|_+$/g, "");
@@ -8798,6 +9666,29 @@ function compileSubgraph(doc, cardId, flowInput, loopIteration = 1) {
   const instruction = directTrunc.text;
   const trustedContext = [];
   const untrustedNotes = [];
+  const attachments = [];
+  const seenAssetIds = /* @__PURE__ */ new Set();
+  const unfurls = [];
+  const seenUnfurlUrls = /* @__PURE__ */ new Set();
+  const collectMedia = (c) => {
+    if (c.meta?.attachments) {
+      for (const att of c.meta.attachments) {
+        if (!seenAssetIds.has(att.assetId)) {
+          seenAssetIds.add(att.assetId);
+          attachments.push(att);
+        }
+      }
+    }
+    if (c.meta?.unfurls) {
+      for (const u of Object.values(c.meta.unfurls)) {
+        if (!seenUnfurlUrls.has(u.url)) {
+          seenUnfurlUrls.add(u.url);
+          unfurls.push(u);
+        }
+      }
+    }
+  };
+  collectMedia(card);
   const contextWires = doc.wires.filter(
     (w) => w.toId === cardId && w.kind === "context"
   );
@@ -8830,6 +9721,7 @@ function compileSubgraph(doc, cardId, flowInput, loopIteration = 1) {
     };
     if (trusted) {
       trustedContext.push(entry);
+      collectMedia(source);
     } else {
       untrustedNotes.push(entry);
     }
@@ -8851,7 +9743,7 @@ function compileSubgraph(doc, cardId, flowInput, loopIteration = 1) {
   const sections = [];
   sections.push(
     `## Task
-Role: /${role} (card: ${card.id}${loopIteration > 1 ? `, iteration ${loopIteration}` : ""})
+Role: /${role} (card: ${card.id}${parsed.targetHarness ? `, harness: ${parsed.targetHarness}` : ""}${loopIteration > 1 ? `, iteration ${loopIteration}` : ""})
 
 ${instruction}`
   );
@@ -8863,6 +9755,28 @@ ${serializedFlow}
   } else {
     sections.push(`## Flow Input
 (none)`);
+  }
+  if (attachments.length > 0) {
+    const attBlocks = attachments.map((a) => {
+      const header = `- **${a.name}** (${a.kind}, ${a.mimeType}, ${a.sizeBytes} bytes, assetId: \`${a.assetId}\`)`;
+      if (a.textExcerpt) {
+        return `${header}
+\`\`\`text
+${a.textExcerpt}
+\`\`\``;
+      }
+      return header;
+    });
+    sections.push(`## Attachments
+${attBlocks.join("\n\n")}`);
+  }
+  if (unfurls.length > 0) {
+    const linkBlocks = unfurls.map(
+      (u) => `- **${u.title}** (${u.domain}, ${u.kind}): ${u.url}${u.description ? `
+  ${u.description}` : ""}`
+    );
+    sections.push(`## Linked Resources
+${linkBlocks.join("\n")}`);
   }
   if (trustedContext.length > 0) {
     const blocks = trustedContext.map((e) => {
@@ -8890,10 +9804,14 @@ ${blocks.join("\n\n")}`
   return {
     cardId: card.id,
     role,
+    targetHarness: parsed.targetHarness ?? null,
+    claimedBy: card.meta?.claimedBy ?? null,
     instruction,
     flowInput,
     trustedContext,
     untrustedNotes,
+    attachments,
+    unfurls,
     loopIteration,
     promptEnvelope
   };
@@ -8903,32 +9821,33 @@ var FieldStore = class {
   fieldsDir;
   undoDir;
   constructor(dataDir) {
-    this.dataDir = path2.resolve(dataDir);
-    this.fieldsDir = path2.join(this.dataDir, "fields");
-    this.undoDir = path2.join(this.dataDir, "undo");
-    fs2.mkdirSync(this.fieldsDir, { recursive: true });
-    fs2.mkdirSync(this.undoDir, { recursive: true });
+    this.dataDir = path4.resolve(dataDir);
+    this.fieldsDir = path4.join(this.dataDir, "fields");
+    this.undoDir = path4.join(this.dataDir, "undo");
+    fs4.mkdirSync(this.fieldsDir, { recursive: true });
+    fs4.mkdirSync(this.undoDir, { recursive: true });
   }
   fieldPath(fieldName) {
     const safe = sanitizeFieldName(fieldName);
-    return path2.join(this.fieldsDir, `${safe}.field.json`);
+    return path4.join(this.fieldsDir, `${safe}.field.json`);
   }
   fieldUndoDir(fieldName) {
     const safe = sanitizeFieldName(fieldName);
-    return path2.join(this.undoDir, safe);
+    return path4.join(this.undoDir, safe);
   }
   listFields() {
-    if (!fs2.existsSync(this.fieldsDir)) return [];
-    return fs2.readdirSync(this.fieldsDir).filter((f) => f.endsWith(".field.json")).map((f) => f.slice(0, -".field.json".length)).sort();
+    if (!fs4.existsSync(this.fieldsDir)) return [];
+    return fs4.readdirSync(this.fieldsDir).filter((f) => f.endsWith(".field.json")).map((f) => f.slice(0, -".field.json".length)).sort();
   }
   load(fieldName = "main") {
     const safe = sanitizeFieldName(fieldName);
     const filePath = this.fieldPath(safe);
-    if (fs2.existsSync(filePath)) {
-      const raw = fs2.readFileSync(filePath, "utf8");
+    if (fs4.existsSync(filePath)) {
+      const raw = fs4.readFileSync(filePath, "utf8");
       const parsed = JSON.parse(raw);
       return {
         version: 1,
+        revision: typeof parsed.revision === "number" ? parsed.revision : 0,
         name: parsed.name || safe,
         updatedAt: parsed.updatedAt || (/* @__PURE__ */ new Date()).toISOString(),
         camera: parsed.camera || { x: 0, y: 0, zoom: 1 },
@@ -8939,6 +9858,7 @@ var FieldStore = class {
     }
     return {
       version: 1,
+      revision: 0,
       name: safe,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
       camera: { x: 0, y: 0, zoom: 1 },
@@ -8969,31 +9889,41 @@ var FieldStore = class {
       parsed,
       cardTrust,
       wireTrust,
-      fields
+      fields,
+      presence: listActivePresence(this.dataDir)
     };
+  }
+  touchPresence(input) {
+    return touchPresence(this.dataDir, input);
+  }
+  listPresence() {
+    return listActivePresence(this.dataDir);
+  }
+  getAsset(assetId) {
+    return readAssetBuffer(this.dataDir, assetId);
   }
   recordUndoSnapshot(fieldName, content) {
     const dir = this.fieldUndoDir(fieldName);
-    fs2.mkdirSync(dir, { recursive: true });
-    const stamp = `${Date.now()}-${randomBytes(3).toString("hex")}.json`;
-    fs2.writeFileSync(path2.join(dir, stamp), content, "utf8");
-    const files = fs2.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
+    fs4.mkdirSync(dir, { recursive: true });
+    const stamp = `${Date.now()}-${randomBytes2(3).toString("hex")}.json`;
+    fs4.writeFileSync(path4.join(dir, stamp), content, "utf8");
+    const files = fs4.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
     while (files.length > MAX_UNDO_SNAPSHOTS) {
       const oldest = files.shift();
       if (oldest) {
         try {
-          fs2.unlinkSync(path2.join(dir, oldest));
+          fs4.unlinkSync(path4.join(dir, oldest));
         } catch {
         }
       }
     }
   }
   writeDoc(doc, recordUndo = true, syncBoxes = true) {
-    fs2.mkdirSync(this.fieldsDir, { recursive: true });
+    fs4.mkdirSync(this.fieldsDir, { recursive: true });
     const filePath = this.fieldPath(doc.name);
-    if (recordUndo && fs2.existsSync(filePath)) {
+    if (recordUndo && fs4.existsSync(filePath)) {
       try {
-        const prev = fs2.readFileSync(filePath, "utf8");
+        const prev = fs4.readFileSync(filePath, "utf8");
         this.recordUndoSnapshot(doc.name, prev);
       } catch {
       }
@@ -9001,441 +9931,716 @@ var FieldStore = class {
     if (syncBoxes) {
       syncBoxMembership(doc);
     }
+    doc.revision = (doc.revision ?? 0) + 1;
     doc.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    const tmpPath = `${filePath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-    fs2.writeFileSync(tmpPath, JSON.stringify(doc, null, 2), "utf8");
-    fs2.renameSync(tmpPath, filePath);
+    const tmpPath = `${filePath}.${process.pid}.${randomBytes2(4).toString("hex")}.tmp`;
+    fs4.writeFileSync(tmpPath, JSON.stringify(doc, null, 2), "utf8");
+    fs4.renameSync(tmpPath, filePath);
     return doc;
   }
   save(doc, recordUndo = true) {
     return this.writeDoc(doc, recordUndo, true);
   }
   undo(fieldName) {
-    const dir = this.fieldUndoDir(fieldName);
-    if (!fs2.existsSync(dir)) return null;
-    const files = fs2.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
-    if (files.length === 0) return null;
-    const latest = files[files.length - 1];
-    const fullPath = path2.join(dir, latest);
-    const raw = fs2.readFileSync(fullPath, "utf8");
-    fs2.unlinkSync(fullPath);
-    const restored = JSON.parse(raw);
-    return this.writeDoc(restored, false, false);
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const dir = this.fieldUndoDir(fieldName);
+      if (!fs4.existsSync(dir)) return null;
+      const files = fs4.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
+      if (files.length === 0) return null;
+      const latest = files[files.length - 1];
+      const fullPath = path4.join(dir, latest);
+      const raw = fs4.readFileSync(fullPath, "utf8");
+      fs4.unlinkSync(fullPath);
+      const restored = JSON.parse(raw);
+      return this.writeDoc(restored, false, false);
+    });
   }
   putCard(fieldName, input) {
-    const doc = this.load(fieldName);
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const parsed = parseCard(input.text);
-    const existing = input.id ? doc.cards.find((c) => c.id === input.id) : void 0;
-    if (existing) {
-      if (existing.locked && input.author && input.author !== "user") {
-        throw new Error(`Card is locked: ${existing.id}`);
-      }
-      const textChanged = existing.text !== input.text;
-      if (textChanged) {
-        existing.text = input.text;
-        if (input.author === "user") {
-          existing.author = "user";
-        } else if (input.author && existing.author === "user") {
-          existing.author = input.author;
-          existing.adoptedHash = null;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const parsed = parseCard(input.text);
+      const existing = input.id ? doc.cards.find((c) => c.id === input.id) : void 0;
+      if (existing) {
+        if (existing.locked && input.author && input.author !== "user") {
+          throw new Error(`Card is locked: ${existing.id}`);
         }
-        existing.status = "idle";
+        const textChanged = existing.text !== input.text;
+        if (textChanged) {
+          existing.text = input.text;
+          if (input.author === "user") {
+            existing.author = "user";
+          } else if (input.author && existing.author === "user") {
+            existing.author = input.author;
+            existing.adoptedHash = null;
+          }
+          existing.status = "idle";
+        }
+        if (input.x !== void 0) existing.x = input.x;
+        if (input.y !== void 0) existing.y = input.y;
+        if (input.w !== void 0) existing.w = input.w;
+        if (input.h !== void 0) existing.h = input.h;
+        if (input.color !== void 0) existing.color = input.color;
+        if (input.boxId !== void 0) existing.boxId = input.boxId;
+        if (input.locked !== void 0) existing.locked = input.locked;
+        if (input.meta) {
+          existing.meta = { ...existing.meta ?? {}, ...input.meta };
+        }
+        existing.updatedAt = now;
+        this.save(doc, true);
+        return existing;
       }
-      if (input.x !== void 0) existing.x = input.x;
-      if (input.y !== void 0) existing.y = input.y;
-      if (input.w !== void 0) existing.w = input.w;
-      if (input.h !== void 0) existing.h = input.h;
-      if (input.color !== void 0) existing.color = input.color;
-      if (input.boxId !== void 0) existing.boxId = input.boxId;
-      if (input.locked !== void 0) existing.locked = input.locked;
-      existing.updatedAt = now;
+      const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : DEFAULT_CARD_W);
+      const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : DEFAULT_CARD_H);
+      const spot = input.x !== void 0 && input.y !== void 0 ? { x: input.x, y: input.y } : findOpenSpot(doc, w, h);
+      const card = {
+        id: input.id || makeId("card"),
+        x: spot.x,
+        y: spot.y,
+        w,
+        h,
+        text: input.text,
+        color: input.color ?? defaultColorForKind(parsed.kind),
+        boxId: input.boxId ?? null,
+        locked: input.locked ?? false,
+        author: input.author ?? "user",
+        adoptedHash: null,
+        status: "idle",
+        lastOutput: null,
+        lastError: null,
+        lastRunAt: null,
+        createdAt: now,
+        updatedAt: now,
+        ...input.meta ? { meta: { ...input.meta } } : {}
+      };
+      doc.cards.push(card);
       this.save(doc, true);
-      return existing;
-    }
-    const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : DEFAULT_CARD_W);
-    const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : DEFAULT_CARD_H);
-    const spot = input.x !== void 0 && input.y !== void 0 ? { x: input.x, y: input.y } : findOpenSpot(doc, w, h);
-    const card = {
-      id: input.id || makeId("card"),
-      x: spot.x,
-      y: spot.y,
-      w,
-      h,
-      text: input.text,
-      color: input.color ?? defaultColorForKind(parsed.kind),
-      boxId: input.boxId ?? null,
-      locked: input.locked ?? false,
-      author: input.author ?? "user",
-      adoptedHash: null,
-      status: "idle",
-      lastOutput: null,
-      lastError: null,
-      lastRunAt: null,
-      createdAt: now,
-      updatedAt: now
-    };
-    doc.cards.push(card);
-    this.save(doc, true);
-    return card;
+      return card;
+    });
   }
   moveCard(fieldName, cardId, x, y, w, h) {
-    const doc = this.load(fieldName);
-    const card = doc.cards.find((c) => c.id === cardId);
-    if (!card) {
-      throw new Error(`Card not found: ${cardId}`);
-    }
-    card.x = x;
-    card.y = y;
-    if (w !== void 0) card.w = w;
-    if (h !== void 0) card.h = h;
-    card.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    this.save(doc, true);
-    return card;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const card = doc.cards.find((c) => c.id === cardId);
+      if (!card) {
+        throw new Error(`Card not found: ${cardId}`);
+      }
+      card.x = x;
+      card.y = y;
+      if (w !== void 0) card.w = w;
+      if (h !== void 0) card.h = h;
+      card.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      this.save(doc, true);
+      return card;
+    });
   }
   toggleTodo(fieldName, cardId, lineIndex) {
-    const doc = this.load(fieldName);
-    const card = doc.cards.find((c) => c.id === cardId);
-    if (!card) {
-      throw new Error(`Card not found: ${cardId}`);
-    }
-    card.text = toggleTodoInText(card.text, lineIndex);
-    card.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    this.save(doc, true);
-    return card;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const card = doc.cards.find((c) => c.id === cardId);
+      if (!card) {
+        throw new Error(`Card not found: ${cardId}`);
+      }
+      card.text = toggleTodoInText(card.text, lineIndex);
+      card.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      this.save(doc, true);
+      return card;
+    });
   }
   deleteCard(fieldName, cardId) {
-    const doc = this.load(fieldName);
-    const idx = doc.cards.findIndex((c) => c.id === cardId);
-    if (idx === -1) return false;
-    doc.cards.splice(idx, 1);
-    doc.wires = doc.wires.filter((w) => w.fromId !== cardId && w.toId !== cardId);
-    this.save(doc, true);
-    return true;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const idx = doc.cards.findIndex((c) => c.id === cardId);
+      if (idx === -1) return false;
+      doc.cards.splice(idx, 1);
+      doc.wires = doc.wires.filter((w) => w.fromId !== cardId && w.toId !== cardId);
+      this.save(doc, true);
+      return true;
+    });
   }
   putBox(fieldName, input) {
-    const doc = this.load(fieldName);
-    const existing = input.id ? doc.boxes.find((b) => b.id === input.id) : void 0;
-    if (existing) {
-      existing.title = input.title;
-      if (input.x !== void 0) existing.x = input.x;
-      if (input.y !== void 0) existing.y = input.y;
-      if (input.w !== void 0) existing.w = input.w;
-      if (input.h !== void 0) existing.h = input.h;
-      if (input.color !== void 0) existing.color = input.color;
-      if (input.locked !== void 0) existing.locked = input.locked;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const existing = input.id ? doc.boxes.find((b) => b.id === input.id) : void 0;
+      if (existing) {
+        existing.title = input.title;
+        if (input.x !== void 0) existing.x = input.x;
+        if (input.y !== void 0) existing.y = input.y;
+        if (input.w !== void 0) existing.w = input.w;
+        if (input.h !== void 0) existing.h = input.h;
+        if (input.color !== void 0) existing.color = input.color;
+        if (input.locked !== void 0) existing.locked = input.locked;
+        this.save(doc, true);
+        return existing;
+      }
+      const box = {
+        id: input.id || makeId("box"),
+        title: input.title,
+        x: input.x ?? 80,
+        y: input.y ?? 80,
+        w: input.w ?? DEFAULT_BOX_W,
+        h: input.h ?? DEFAULT_BOX_H,
+        color: input.color ?? "paper",
+        locked: input.locked ?? false,
+        author: input.author ?? "user"
+      };
+      doc.boxes.push(box);
       this.save(doc, true);
-      return existing;
-    }
-    const box = {
-      id: input.id || makeId("box"),
-      title: input.title,
-      x: input.x ?? 80,
-      y: input.y ?? 80,
-      w: input.w ?? DEFAULT_BOX_W,
-      h: input.h ?? DEFAULT_BOX_H,
-      color: input.color ?? "paper",
-      locked: input.locked ?? false,
-      author: input.author ?? "user"
-    };
-    doc.boxes.push(box);
-    this.save(doc, true);
-    return box;
+      return box;
+    });
   }
   moveBox(fieldName, boxId, x, y, w, h) {
-    const doc = this.load(fieldName);
-    const box = doc.boxes.find((b) => b.id === boxId);
-    if (!box) {
-      throw new Error(`Box not found: ${boxId}`);
-    }
-    moveBoxWithMembers(doc, boxId, x, y);
-    if (w !== void 0) box.w = w;
-    if (h !== void 0) box.h = h;
-    this.writeDoc(doc, true, false);
-    return box;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const box = doc.boxes.find((b) => b.id === boxId);
+      if (!box) {
+        throw new Error(`Box not found: ${boxId}`);
+      }
+      moveBoxWithMembers(doc, boxId, x, y);
+      if (w !== void 0) box.w = w;
+      if (h !== void 0) box.h = h;
+      this.writeDoc(doc, true, false);
+      return box;
+    });
   }
   deleteBox(fieldName, boxId) {
-    const doc = this.load(fieldName);
-    const idx = doc.boxes.findIndex((b) => b.id === boxId);
-    if (idx === -1) return false;
-    doc.boxes.splice(idx, 1);
-    for (const card of doc.cards) {
-      if (card.boxId === boxId) {
-        card.boxId = null;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const idx = doc.boxes.findIndex((b) => b.id === boxId);
+      if (idx === -1) return false;
+      doc.boxes.splice(idx, 1);
+      for (const card of doc.cards) {
+        if (card.boxId === boxId) {
+          card.boxId = null;
+        }
       }
-    }
-    doc.wires = doc.wires.filter((w) => w.fromId !== boxId && w.toId !== boxId);
-    this.writeDoc(doc, true, false);
-    return true;
+      doc.wires = doc.wires.filter((w) => w.fromId !== boxId && w.toId !== boxId);
+      this.writeDoc(doc, true, false);
+      return true;
+    });
   }
   putWire(fieldName, input) {
-    const doc = this.load(fieldName);
-    const kind = input.kind ?? "flow";
-    const existing = doc.wires.find(
-      (w) => input.id && w.id === input.id || w.fromId === input.fromId && w.toId === input.toId && w.kind === kind
-    );
-    if (existing) {
-      const labelChanged = input.label !== void 0 && input.label !== existing.label;
-      if (input.label !== void 0) existing.label = input.label;
-      if (input.author === "user") {
-        existing.author = "user";
-      } else if (labelChanged && input.author && existing.author === "user") {
-        existing.author = input.author;
-        existing.armedHash = null;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const kind = input.kind ?? "flow";
+      const existing = doc.wires.find(
+        (w) => input.id && w.id === input.id || w.fromId === input.fromId && w.toId === input.toId && w.kind === kind
+      );
+      if (existing) {
+        const labelChanged = input.label !== void 0 && input.label !== existing.label;
+        if (input.label !== void 0) existing.label = input.label;
+        if (input.author === "user") {
+          existing.author = "user";
+        } else if (labelChanged && input.author && existing.author === "user") {
+          existing.author = input.author;
+          existing.armedHash = null;
+        }
+        this.save(doc, true);
+        return existing;
       }
+      const wire = {
+        id: input.id || makeId("wire"),
+        fromId: input.fromId,
+        toId: input.toId,
+        kind,
+        label: input.label ?? "",
+        author: input.author ?? "user",
+        armedHash: null
+      };
+      doc.wires.push(wire);
       this.save(doc, true);
-      return existing;
-    }
-    const wire = {
-      id: input.id || makeId("wire"),
-      fromId: input.fromId,
-      toId: input.toId,
-      kind,
-      label: input.label ?? "",
-      author: input.author ?? "user",
-      armedHash: null
-    };
-    doc.wires.push(wire);
-    this.save(doc, true);
-    return wire;
+      return wire;
+    });
   }
   deleteWire(fieldName, wireId) {
-    const doc = this.load(fieldName);
-    const idx = doc.wires.findIndex((w) => w.id === wireId);
-    if (idx === -1) return false;
-    doc.wires.splice(idx, 1);
-    this.save(doc, true);
-    return true;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const idx = doc.wires.findIndex((w) => w.id === wireId);
+      if (idx === -1) return false;
+      doc.wires.splice(idx, 1);
+      this.save(doc, true);
+      return true;
+    });
   }
   batch(fieldName, ops) {
-    const doc = this.load(fieldName);
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const defaultAuthor = ops.author ?? "user";
-    if (ops.deleteWireIds?.length) {
-      const del = new Set(ops.deleteWireIds);
-      doc.wires = doc.wires.filter((w) => !del.has(w.id));
-    }
-    if (ops.deleteCardIds?.length) {
-      const del = new Set(ops.deleteCardIds);
-      doc.cards = doc.cards.filter((c) => !del.has(c.id));
-      doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
-    }
-    if (ops.deleteBoxIds?.length) {
-      const del = new Set(ops.deleteBoxIds);
-      doc.boxes = doc.boxes.filter((b) => !del.has(b.id));
-      for (const c of doc.cards) {
-        if (c.boxId && del.has(c.boxId)) c.boxId = null;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const defaultAuthor = ops.author ?? "user";
+      if (ops.deleteWireIds?.length) {
+        const del = new Set(ops.deleteWireIds);
+        doc.wires = doc.wires.filter((w) => !del.has(w.id));
       }
-      doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
-    }
-    if (ops.boxes?.length) {
-      for (const input of ops.boxes) {
-        const existing = input.id ? doc.boxes.find((b) => b.id === input.id) : void 0;
-        if (existing) {
-          existing.title = input.title;
-          if (input.x !== void 0) existing.x = input.x;
-          if (input.y !== void 0) existing.y = input.y;
-          if (input.w !== void 0) existing.w = input.w;
-          if (input.h !== void 0) existing.h = input.h;
-          if (input.color !== void 0) existing.color = input.color;
-          if (input.locked !== void 0) existing.locked = input.locked;
-        } else {
-          doc.boxes.push({
-            id: input.id || makeId("box"),
-            title: input.title,
-            x: input.x ?? 80,
-            y: input.y ?? 80,
-            w: input.w ?? DEFAULT_BOX_W,
-            h: input.h ?? DEFAULT_BOX_H,
-            color: input.color ?? "paper",
-            locked: input.locked ?? false,
-            author: input.author ?? defaultAuthor
-          });
+      if (ops.deleteCardIds?.length) {
+        const del = new Set(ops.deleteCardIds);
+        doc.cards = doc.cards.filter((c) => !del.has(c.id));
+        doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
+      }
+      if (ops.deleteBoxIds?.length) {
+        const del = new Set(ops.deleteBoxIds);
+        doc.boxes = doc.boxes.filter((b) => !del.has(b.id));
+        for (const c of doc.cards) {
+          if (c.boxId && del.has(c.boxId)) c.boxId = null;
+        }
+        doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
+      }
+      if (ops.boxes?.length) {
+        for (const input of ops.boxes) {
+          const existing = input.id ? doc.boxes.find((b) => b.id === input.id) : void 0;
+          if (existing) {
+            existing.title = input.title;
+            if (input.x !== void 0) existing.x = input.x;
+            if (input.y !== void 0) existing.y = input.y;
+            if (input.w !== void 0) existing.w = input.w;
+            if (input.h !== void 0) existing.h = input.h;
+            if (input.color !== void 0) existing.color = input.color;
+            if (input.locked !== void 0) existing.locked = input.locked;
+          } else {
+            doc.boxes.push({
+              id: input.id || makeId("box"),
+              title: input.title,
+              x: input.x ?? 80,
+              y: input.y ?? 80,
+              w: input.w ?? DEFAULT_BOX_W,
+              h: input.h ?? DEFAULT_BOX_H,
+              color: input.color ?? "paper",
+              locked: input.locked ?? false,
+              author: input.author ?? defaultAuthor
+            });
+          }
         }
       }
-    }
-    if (ops.cards?.length) {
-      for (const input of ops.cards) {
-        const parsed = parseCard(input.text);
-        const existing = input.id ? doc.cards.find((c) => c.id === input.id) : void 0;
-        if (existing) {
-          const effAuthor = input.author ?? ops.author;
-          if (existing.locked && effAuthor && effAuthor !== "user") {
-            throw new Error(`Card is locked: ${existing.id}`);
-          }
-          if (existing.text !== input.text) {
-            existing.text = input.text;
-            if ((effAuthor ?? defaultAuthor) === "user") {
-              existing.author = "user";
-            } else if (effAuthor && existing.author === "user") {
-              existing.author = effAuthor;
-              existing.adoptedHash = null;
+      if (ops.cards?.length) {
+        for (const input of ops.cards) {
+          const parsed = parseCard(input.text);
+          const existing = input.id ? doc.cards.find((c) => c.id === input.id) : void 0;
+          if (existing) {
+            const effAuthor = input.author ?? ops.author;
+            if (existing.locked && effAuthor && effAuthor !== "user") {
+              throw new Error(`Card is locked: ${existing.id}`);
             }
-            existing.status = "idle";
+            if (existing.text !== input.text) {
+              existing.text = input.text;
+              if ((effAuthor ?? defaultAuthor) === "user") {
+                existing.author = "user";
+              } else if (effAuthor && existing.author === "user") {
+                existing.author = effAuthor;
+                existing.adoptedHash = null;
+              }
+              existing.status = "idle";
+            }
+            if (input.x !== void 0) existing.x = input.x;
+            if (input.y !== void 0) existing.y = input.y;
+            if (input.w !== void 0) existing.w = input.w;
+            if (input.h !== void 0) existing.h = input.h;
+            if (input.color !== void 0) existing.color = input.color;
+            if (input.boxId !== void 0) existing.boxId = input.boxId;
+            if (input.locked !== void 0) existing.locked = input.locked;
+            if (input.meta) {
+              existing.meta = { ...existing.meta ?? {}, ...input.meta };
+            }
+            existing.updatedAt = now;
+          } else {
+            const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : DEFAULT_CARD_W);
+            const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : DEFAULT_CARD_H);
+            const spot = input.x !== void 0 && input.y !== void 0 ? { x: input.x, y: input.y } : findOpenSpot(doc, w, h);
+            doc.cards.push({
+              id: input.id || makeId("card"),
+              x: spot.x,
+              y: spot.y,
+              w,
+              h,
+              text: input.text,
+              color: input.color ?? defaultColorForKind(parsed.kind),
+              boxId: input.boxId ?? null,
+              locked: input.locked ?? false,
+              author: input.author ?? defaultAuthor,
+              adoptedHash: null,
+              status: "idle",
+              lastOutput: null,
+              lastError: null,
+              lastRunAt: null,
+              createdAt: now,
+              updatedAt: now,
+              ...input.meta ? { meta: { ...input.meta } } : {}
+            });
           }
-          if (input.x !== void 0) existing.x = input.x;
-          if (input.y !== void 0) existing.y = input.y;
-          if (input.w !== void 0) existing.w = input.w;
-          if (input.h !== void 0) existing.h = input.h;
-          if (input.color !== void 0) existing.color = input.color;
-          if (input.boxId !== void 0) existing.boxId = input.boxId;
-          if (input.locked !== void 0) existing.locked = input.locked;
-          existing.updatedAt = now;
-        } else {
-          const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : DEFAULT_CARD_W);
-          const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : DEFAULT_CARD_H);
-          const spot = input.x !== void 0 && input.y !== void 0 ? { x: input.x, y: input.y } : findOpenSpot(doc, w, h);
-          doc.cards.push({
-            id: input.id || makeId("card"),
-            x: spot.x,
-            y: spot.y,
-            w,
-            h,
-            text: input.text,
-            color: input.color ?? defaultColorForKind(parsed.kind),
-            boxId: input.boxId ?? null,
-            locked: input.locked ?? false,
-            author: input.author ?? defaultAuthor,
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now
-          });
         }
       }
-    }
-    if (ops.wires?.length) {
-      for (const input of ops.wires) {
-        const kind = input.kind ?? "flow";
-        const existing = doc.wires.find(
-          (w) => input.id && w.id === input.id || w.fromId === input.fromId && w.toId === input.toId && w.kind === kind
-        );
-        if (existing) {
-          const effAuthor = input.author ?? ops.author;
-          const labelChanged = input.label !== void 0 && input.label !== existing.label;
-          if (input.label !== void 0) existing.label = input.label;
-          if (effAuthor === "user") {
-            existing.author = "user";
-          } else if (labelChanged && effAuthor && existing.author === "user") {
-            existing.author = effAuthor;
-            existing.armedHash = null;
+      if (ops.wires?.length) {
+        for (const input of ops.wires) {
+          const kind = input.kind ?? "flow";
+          const existing = doc.wires.find(
+            (w) => input.id && w.id === input.id || w.fromId === input.fromId && w.toId === input.toId && w.kind === kind
+          );
+          if (existing) {
+            const effAuthor = input.author ?? ops.author;
+            const labelChanged = input.label !== void 0 && input.label !== existing.label;
+            if (input.label !== void 0) existing.label = input.label;
+            if (effAuthor === "user") {
+              existing.author = "user";
+            } else if (labelChanged && effAuthor && existing.author === "user") {
+              existing.author = effAuthor;
+              existing.armedHash = null;
+            }
+          } else {
+            doc.wires.push({
+              id: input.id || makeId("wire"),
+              fromId: input.fromId,
+              toId: input.toId,
+              kind,
+              label: input.label ?? "",
+              author: input.author ?? defaultAuthor,
+              armedHash: null
+            });
           }
-        } else {
-          doc.wires.push({
-            id: input.id || makeId("wire"),
-            fromId: input.fromId,
-            toId: input.toId,
-            kind,
-            label: input.label ?? "",
-            author: input.author ?? defaultAuthor,
-            armedHash: null
-          });
         }
       }
-    }
-    if (ops.camera) {
-      doc.camera = { ...doc.camera, ...ops.camera };
-    }
-    if (ops.autoLayout) {
-      autoLayoutField(doc);
-    }
-    return this.save(doc, true);
+      if (ops.camera) {
+        doc.camera = { ...doc.camera, ...ops.camera };
+      }
+      if (ops.autoLayout) {
+        autoLayoutField(doc);
+      }
+      return this.save(doc, true);
+    });
   }
   adoptCard(fieldName, cardId, expectedText) {
-    const doc = this.load(fieldName);
-    const card = doc.cards.find((c) => c.id === cardId);
-    if (!card) {
-      throw new Error(`Card not found: ${cardId}`);
-    }
-    if (expectedText !== void 0 && card.text !== expectedText) {
-      throw new Error(
-        "Card changed while reviewing; refusing to adopt stale text"
-      );
-    }
-    card.adoptedHash = sha256(card.text);
-    if (card.status === "blocked_trust") {
-      card.status = "idle";
-    }
-    card.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    this.save(doc, true);
-    return card;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const card = doc.cards.find((c) => c.id === cardId);
+      if (!card) {
+        throw new Error(`Card not found: ${cardId}`);
+      }
+      if (expectedText !== void 0 && card.text !== expectedText) {
+        throw new Error(
+          "Card changed while reviewing; refusing to adopt stale text"
+        );
+      }
+      card.adoptedHash = sha256(card.text);
+      if (card.status === "blocked_trust") {
+        card.status = "idle";
+      }
+      card.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      this.save(doc, true);
+      return card;
+    });
   }
   armWire(fieldName, wireId) {
-    const doc = this.load(fieldName);
-    const wire = doc.wires.find((w) => w.id === wireId);
-    if (!wire) {
-      throw new Error(`Wire not found: ${wireId}`);
-    }
-    wire.armedHash = fingerprintWire(doc, wire);
-    this.save(doc, true);
-    return wire;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const wire = doc.wires.find((w) => w.id === wireId);
+      if (!wire) {
+        throw new Error(`Wire not found: ${wireId}`);
+      }
+      wire.armedHash = fingerprintWire(doc, wire);
+      this.save(doc, true);
+      return wire;
+    });
   }
   askQuestion(fieldName, input) {
-    const doc = this.load(fieldName);
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const nearCard = input.nearCardId ? doc.cards.find((c) => c.id === input.nearCardId) : void 0;
-    const spot = findOpenSpot(doc, DEFAULT_CARD_W, DEFAULT_CARD_H + 24, nearCard);
-    const card = {
-      id: makeId("ask"),
-      x: spot.x,
-      y: spot.y,
-      w: DEFAULT_CARD_W,
-      h: DEFAULT_CARD_H + 24,
-      text: `/ask ${input.question}`,
-      color: "butter",
-      boxId: null,
-      locked: false,
-      author: input.author ?? `agent:${BRAND}`,
-      adoptedHash: null,
-      status: "waiting_ask",
-      lastOutput: null,
-      lastError: null,
-      lastRunAt: null,
-      createdAt: now,
-      updatedAt: now,
-      meta: {
-        askOptions: input.options.map((label, idx) => ({
-          index: idx + 1,
-          label
-        })),
-        selectedOption: null
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const nearCard = input.nearCardId ? doc.cards.find((c) => c.id === input.nearCardId) : void 0;
+      const spot = findOpenSpot(doc, DEFAULT_CARD_W, DEFAULT_CARD_H + 24, nearCard);
+      const card = {
+        id: makeId("ask"),
+        x: spot.x,
+        y: spot.y,
+        w: DEFAULT_CARD_W,
+        h: DEFAULT_CARD_H + 24,
+        text: `/ask ${input.question}`,
+        color: "butter",
+        boxId: null,
+        locked: false,
+        author: input.author ?? `agent:${BRAND}`,
+        adoptedHash: null,
+        status: "waiting_ask",
+        lastOutput: null,
+        lastError: null,
+        lastRunAt: null,
+        createdAt: now,
+        updatedAt: now,
+        meta: {
+          askOptions: input.options.map((label, idx) => ({
+            index: idx + 1,
+            label
+          })),
+          selectedOption: null
+        }
+      };
+      doc.cards.push(card);
+      if (nearCard) {
+        doc.wires.push({
+          id: makeId("wire"),
+          fromId: nearCard.id,
+          toId: card.id,
+          kind: "flow",
+          label: "ask",
+          author: "user",
+          armedHash: null
+        });
       }
-    };
-    doc.cards.push(card);
-    if (nearCard) {
-      doc.wires.push({
-        id: makeId("wire"),
-        fromId: nearCard.id,
-        toId: card.id,
-        kind: "flow",
-        label: "ask",
-        author: "user",
-        armedHash: null
-      });
-    }
-    this.save(doc, true);
-    return card;
+      this.save(doc, true);
+      return card;
+    });
   }
   async answerAsk(fieldName, cardId, answer, cwd) {
-    const doc = this.load(fieldName);
-    const card = doc.cards.find((c) => c.id === cardId);
-    if (!card) {
-      throw new Error(`Card not found: ${cardId}`);
-    }
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    card.meta = {
-      ...card.meta ?? {},
-      selectedOption: answer
-    };
-    card.lastOutput = answer;
-    card.status = "ran";
-    card.lastRunAt = now;
-    card.updatedAt = now;
-    this.save(doc, true);
+    withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const card = doc.cards.find((c) => c.id === cardId);
+      if (!card) {
+        throw new Error(`Card not found: ${cardId}`);
+      }
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      card.meta = {
+        ...card.meta ?? {},
+        selectedOption: answer
+      };
+      card.lastOutput = answer;
+      card.status = "ran";
+      card.lastRunAt = now;
+      card.updatedAt = now;
+      this.save(doc, true);
+    });
     return this.executeField(fieldName, { cwd, resume: true });
+  }
+  attachFile(fieldName, input) {
+    if (!input.filePath || input.filePath.includes("\0")) {
+      throw new Error(`Invalid filePath: ${input.filePath}`);
+    }
+    let resolvedPath;
+    if (input.workspaceDir) {
+      if (input.filePath.split(/[\\/]/).includes("..")) {
+        throw new Error(`Attached file path escapes workspace: ${input.filePath}`);
+      }
+      const baseDir = path4.resolve(input.workspaceDir);
+      const candidate = path4.resolve(baseDir, input.filePath);
+      if (candidate !== baseDir && !candidate.startsWith(baseDir + path4.sep)) {
+        throw new Error(`Attached file path escapes workspace: ${input.filePath}`);
+      }
+      const realBase = fs4.realpathSync(baseDir);
+      const realTarget = fs4.realpathSync(candidate);
+      if (realTarget !== realBase && !realTarget.startsWith(realBase + path4.sep)) {
+        throw new Error(`Attached file symlink escapes workspace: ${input.filePath}`);
+      }
+      resolvedPath = realTarget;
+    } else {
+      resolvedPath = fs4.realpathSync(path4.resolve(input.filePath));
+    }
+    const buffer = fs4.readFileSync(resolvedPath);
+    const filename = path4.basename(resolvedPath);
+    const mimeType = inferMimeType(filename);
+    const { card } = this.uploadAsset(fieldName, {
+      filename,
+      mimeType,
+      buffer,
+      cardId: input.cardId,
+      text: input.text,
+      x: input.x,
+      y: input.y,
+      author: input.author
+    });
+    return card;
+  }
+  uploadAsset(fieldName, input) {
+    const asset = storeAssetBuffer(
+      this.dataDir,
+      input.filename,
+      input.mimeType,
+      input.buffer
+    );
+    const card = withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const refToken = `[[file:assets/${asset.assetId}]]`;
+      if (input.cardId) {
+        const existing = doc.cards.find((c) => c.id === input.cardId);
+        if (!existing) {
+          throw new Error(`Card not found: ${input.cardId}`);
+        }
+        if (existing.locked && input.author && input.author !== "user") {
+          throw new Error(`Card is locked: ${existing.id}`);
+        }
+        const prevAtts = existing.meta?.attachments ?? [];
+        if (!prevAtts.some((a) => a.assetId === asset.assetId)) {
+          existing.meta = {
+            ...existing.meta ?? {},
+            attachments: [...prevAtts, asset]
+          };
+        }
+        const prevText = existing.text;
+        if (input.text && !existing.text.includes(input.text)) {
+          existing.text = `${existing.text}
+${input.text}`.trim();
+        }
+        if (!existing.text.includes(refToken)) {
+          existing.text = `${existing.text}
+${refToken}`.trim();
+        }
+        if (existing.text !== prevText) {
+          if (input.author === "user") {
+            existing.author = "user";
+          } else if (input.author && existing.author === "user") {
+            existing.author = input.author;
+            existing.adoptedHash = null;
+          }
+          existing.status = "idle";
+        }
+        existing.updatedAt = now;
+        this.save(doc, true);
+        return existing;
+      }
+      const w = DEFAULT_CARD_W + 24;
+      const h = asset.kind === "image" || asset.kind === "video" ? 210 : DEFAULT_CARD_H + 36;
+      const spot = input.x !== void 0 && input.y !== void 0 ? { x: input.x, y: input.y } : findOpenSpot(doc, w, h);
+      const baseText = input.text?.trim() ? `${input.text.trim()}
+${refToken}` : `**${asset.name}**
+${refToken}`;
+      const created = {
+        id: makeId("card"),
+        x: spot.x,
+        y: spot.y,
+        w,
+        h,
+        text: baseText,
+        color: asset.kind === "image" || asset.kind === "video" ? "paper" : "sky",
+        boxId: null,
+        locked: false,
+        author: input.author ?? "user",
+        adoptedHash: null,
+        status: "idle",
+        lastOutput: null,
+        lastError: null,
+        lastRunAt: null,
+        createdAt: now,
+        updatedAt: now,
+        meta: {
+          attachments: [asset]
+        }
+      };
+      doc.cards.push(created);
+      this.save(doc, true);
+      return created;
+    });
+    return { card, asset };
+  }
+  async addLink(fieldName, input) {
+    const unfurl = await unfurlUrl(this.dataDir, input.url, input.customFetch, {
+      allowLoopbackForTests: input.allowLoopbackForTests
+    });
+    const card = withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      if (input.cardId) {
+        const existing = doc.cards.find((c) => c.id === input.cardId);
+        if (!existing) {
+          throw new Error(`Card not found: ${input.cardId}`);
+        }
+        if (existing.locked && input.author && input.author !== "user") {
+          throw new Error(`Card is locked: ${existing.id}`);
+        }
+        const prevText = existing.text;
+        if (!existing.text.includes(input.url)) {
+          existing.text = `${existing.text}
+${input.url}`.trim();
+        }
+        if (input.note && !existing.text.includes(input.note)) {
+          existing.text = `${input.note}
+${existing.text}`.trim();
+        }
+        if (existing.text !== prevText) {
+          if (input.author === "user") {
+            existing.author = "user";
+          } else if (input.author && existing.author === "user") {
+            existing.author = input.author;
+            existing.adoptedHash = null;
+          }
+          existing.status = "idle";
+        }
+        existing.meta = {
+          ...existing.meta ?? {},
+          unfurls: {
+            ...existing.meta?.unfurls ?? {},
+            [input.url]: unfurl
+          }
+        };
+        existing.updatedAt = now;
+        this.save(doc, true);
+        return existing;
+      }
+      const w = DEFAULT_CARD_W + 32;
+      const h = unfurl.previewAssetId ? 220 : DEFAULT_CARD_H + 40;
+      const spot = input.x !== void 0 && input.y !== void 0 ? { x: input.x, y: input.y } : findOpenSpot(doc, w, h);
+      const text = input.note?.trim() ? `${input.note.trim()}
+${input.url}` : `**${unfurl.title}**
+${input.url}`;
+      const created = {
+        id: makeId("card"),
+        x: spot.x,
+        y: spot.y,
+        w,
+        h,
+        text,
+        color: "paper",
+        boxId: null,
+        locked: false,
+        author: input.author ?? "user",
+        adoptedHash: null,
+        status: "idle",
+        lastOutput: null,
+        lastError: null,
+        lastRunAt: null,
+        createdAt: now,
+        updatedAt: now,
+        meta: {
+          unfurls: {
+            [input.url]: unfurl
+          }
+        }
+      };
+      doc.cards.push(created);
+      this.save(doc, true);
+      return created;
+    });
+    return { card, unfurl };
+  }
+  claimStep(fieldName, input) {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const card = doc.cards.find((c) => c.id === input.cardId);
+      if (!card) {
+        throw new Error(`Card not found: ${input.cardId}`);
+      }
+      const parsed = parseCard(card.text);
+      const trust = computeCardTrust(card, parsed);
+      if (parsed.isActionable && (trust === "proposal" || trust === "changed_since_adopted")) {
+        throw new Error(`Cannot claim unadopted proposal card: ${input.cardId}`);
+      }
+      if (card.status === "running" && card.meta?.claimedBy && card.meta.claimedBy !== input.actor) {
+        throw new Error(
+          `Step ${input.cardId} is already claimed by ${card.meta.claimedBy}`
+        );
+      }
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      card.status = "running";
+      card.meta = {
+        ...card.meta ?? {},
+        claimedBy: input.actor,
+        claimedAt: now,
+        receipt: {
+          actor: input.actor,
+          harness: input.harness,
+          wave: card.meta?.receipt?.wave ?? 0,
+          durationMs: 0,
+          ...card.meta?.receipt?.loopIteration ? { loopIteration: card.meta.receipt.loopIteration } : {}
+        }
+      };
+      card.updatedAt = now;
+      this.save(doc, true);
+      return card;
+    });
   }
   upsertResultCard(doc, sourceCard) {
     const parsed = parseCard(sourceCard.text);
@@ -9533,13 +10738,18 @@ ${preview}`;
     return body;
   }
   async executeField(fieldName, opts = {}) {
+    return withFieldLockAsync(this.dataDir, fieldName, async () => {
+      return this.executeFieldLocked(fieldName, opts);
+    });
+  }
+  async executeFieldLocked(fieldName, opts = {}) {
     const startedAt = (/* @__PURE__ */ new Date()).toISOString();
-    const cwd = opts.cwd ? path2.resolve(opts.cwd) : process.cwd();
+    const cwd = opts.cwd ? path4.resolve(opts.cwd) : process.cwd();
     const doc = this.load(fieldName);
     const filePath = this.fieldPath(doc.name);
-    if (fs2.existsSync(filePath)) {
+    if (fs4.existsSync(filePath)) {
       try {
-        this.recordUndoSnapshot(doc.name, fs2.readFileSync(filePath, "utf8"));
+        this.recordUndoSnapshot(doc.name, fs4.readFileSync(filePath, "utf8"));
       } catch {
       }
     }
@@ -9748,14 +10958,34 @@ ${preview}`;
         try {
           switch (parsed.kind) {
             case "idea": {
-              const out = parsed.todos.length > 0 ? { text: card.text, todos: parsed.todos } : card.text;
+              let out = parsed.todos.length > 0 ? { text: card.text, todos: parsed.todos } : card.text;
+              const atts = card.meta?.attachments ?? [];
+              if (atts.length > 0) {
+                const structuredAtt = atts.find((a) => {
+                  const ext = path4.extname(a.name).toLowerCase();
+                  return (ext === ".csv" || ext === ".tsv" || ext === ".json" || a.mimeType === "text/csv" || a.mimeType === "application/json") && Boolean(a.textExcerpt);
+                });
+                if (structuredAtt?.textExcerpt) {
+                  const parsedAtt = parseStructuredText(structuredAtt.textExcerpt);
+                  if (Array.isArray(parsedAtt) || isPlainObject2(parsedAtt)) {
+                    out = parsedAtt;
+                  }
+                } else {
+                  const excerpts = atts.map((a) => a.textExcerpt).filter((s) => Boolean(s));
+                  if (excerpts.length > 0) {
+                    out = typeof out === "string" ? `${out}
+
+${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
+                  }
+                }
+              }
               card.lastOutput = out;
               card.status = "ran";
               card.lastRunAt = now;
               break;
             }
             case "data": {
-              const out = loadDataCard(parsed, cwd);
+              const out = loadDataCard(parsed, cwd, card.meta?.attachments, this.dataDir);
               card.lastOutput = out;
               card.status = "ran";
               card.lastRunAt = now;
@@ -9950,74 +11180,79 @@ ${preview}`;
     });
   }
   async completeStep(fieldName, input) {
-    const doc = this.load(fieldName);
-    const card = doc.cards.find((c) => c.id === input.cardId);
-    if (!card) {
-      throw new Error(`Card not found: ${input.cardId}`);
-    }
-    const cardParsed = parseCard(card.text);
-    const cardTrust = computeCardTrust(card, cardParsed);
-    if (cardTrust === "proposal" || cardTrust === "changed_since_adopted") {
-      throw new Error(`Cannot complete unadopted proposal card: ${input.cardId}`);
-    }
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const prevOutput = card.lastOutput;
-    const prevIter = card.meta?.receipt?.loopIteration ?? 1;
-    card.status = "ran";
-    card.lastOutput = input.output;
-    card.lastError = null;
-    card.lastRunAt = now;
-    card.updatedAt = now;
-    card.meta = {
-      ...card.meta ?? {},
-      receipt: {
-        actor: input.actor ?? `agent:${parseCard(card.text).role ?? "agent"}`,
-        wave: (card.meta?.receipt?.wave ?? 0) + 1,
-        durationMs: 0,
-        loopIteration: prevIter
-      }
-    };
     const initialLoopFeedback = /* @__PURE__ */ new Map();
     const initialLoopCounts = /* @__PURE__ */ new Map();
-    let looped = false;
-    const armedWires = doc.wires.filter((w) => {
-      if (w.kind === "context" || w.kind === "watch") return false;
-      const trust = computeWireTrust(doc, w);
-      return trust === "armed";
-    });
-    const outLoops = armedWires.filter(
-      (w) => w.fromId === card.id && w.kind === "loop"
-    );
-    for (const lw of outLoops) {
-      const spec = parseLoopLabel(lw.label);
-      const untilMet = evaluateLoopUntil(spec.until, input.output, prevOutput, card);
-      if (prevIter < spec.max && !untilMet) {
-        const nextIter = prevIter + 1;
-        initialLoopCounts.set(lw.id, nextIter);
-        initialLoopFeedback.set(lw.toId, input.output);
-        const bodyNodes = this.collectLoopBody(doc, lw.toId, lw.fromId, armedWires);
-        for (const nid of bodyNodes) {
-          const nc = doc.cards.find((c) => c.id === nid);
-          if (nc) {
-            nc.status = "idle";
-            nc.meta = {
-              ...nc.meta ?? {},
-              receipt: {
-                actor: nc.meta?.receipt?.actor ?? "engine",
-                wave: nc.meta?.receipt?.wave ?? 0,
-                durationMs: 0,
-                loopIteration: nextIter
-              }
-            };
-          }
-        }
-        looped = true;
+    withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const card = doc.cards.find((c) => c.id === input.cardId);
+      if (!card) {
+        throw new Error(`Card not found: ${input.cardId}`);
       }
-    }
-    if (!looped) {
-      this.upsertResultCard(doc, card);
-    }
-    this.save(doc, true);
+      const cardParsed = parseCard(card.text);
+      const cardTrust = computeCardTrust(card, cardParsed);
+      if (cardTrust === "proposal" || cardTrust === "changed_since_adopted") {
+        throw new Error(`Cannot complete unadopted proposal card: ${input.cardId}`);
+      }
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const prevOutput = card.lastOutput;
+      const prevIter = card.meta?.receipt?.loopIteration ?? 1;
+      card.status = "ran";
+      card.lastOutput = input.output;
+      card.lastError = null;
+      card.lastRunAt = now;
+      card.updatedAt = now;
+      card.meta = {
+        ...card.meta ?? {},
+        claimedBy: null,
+        claimedAt: null,
+        receipt: {
+          actor: input.actor ?? `agent:${cardParsed.role ?? "agent"}`,
+          ...input.harness ? { harness: input.harness } : {},
+          wave: (card.meta?.receipt?.wave ?? 0) + 1,
+          durationMs: 0,
+          loopIteration: prevIter
+        }
+      };
+      let looped = false;
+      const armedWires = doc.wires.filter((w) => {
+        if (w.kind === "context" || w.kind === "watch") return false;
+        const trust = computeWireTrust(doc, w);
+        return trust === "armed";
+      });
+      const outLoops = armedWires.filter(
+        (w) => w.fromId === card.id && w.kind === "loop"
+      );
+      for (const lw of outLoops) {
+        const spec = parseLoopLabel(lw.label);
+        const untilMet = evaluateLoopUntil(spec.until, input.output, prevOutput, card);
+        if (prevIter < spec.max && !untilMet) {
+          const nextIter = prevIter + 1;
+          initialLoopCounts.set(lw.id, nextIter);
+          initialLoopFeedback.set(lw.toId, input.output);
+          const bodyNodes = this.collectLoopBody(doc, lw.toId, lw.fromId, armedWires);
+          for (const nid of bodyNodes) {
+            const nc = doc.cards.find((c) => c.id === nid);
+            if (nc) {
+              nc.status = "idle";
+              nc.meta = {
+                ...nc.meta ?? {},
+                receipt: {
+                  actor: nc.meta?.receipt?.actor ?? "engine",
+                  wave: nc.meta?.receipt?.wave ?? 0,
+                  durationMs: 0,
+                  loopIteration: nextIter
+                }
+              };
+            }
+          }
+          looped = true;
+        }
+      }
+      if (!looped) {
+        this.upsertResultCard(doc, card);
+      }
+      this.save(doc, true);
+    });
     return this.executeField(fieldName, {
       cwd: input.cwd,
       resume: true,
@@ -10026,257 +11261,260 @@ ${preview}`;
     });
   }
   seedDemo(fieldName = "main") {
-    const safe = sanitizeFieldName(fieldName);
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const doc = {
-      version: 1,
-      name: safe,
-      updatedAt: now,
-      camera: { x: 0, y: 0, zoom: 1 },
-      boxes: [
-        {
-          id: "box_arch",
-          title: "Architecture & Constraints",
-          x: 60,
-          y: 60,
-          w: 320,
-          h: 290,
-          color: "lavender",
-          locked: false,
-          author: "user"
-        }
-      ],
-      cards: [
-        {
-          id: "c_constraints",
-          x: 84,
-          y: 112,
-          w: 272,
-          h: 112,
-          text: "**SLO Policy**\nKeep p99 latency < 250ms and errors <= 5/min.\n[[slo]] [[ops]]",
-          color: "paper",
-          boxId: "box_arch",
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now
-        },
-        {
-          id: "c_checklist",
-          x: 84,
-          y: 238,
-          w: 272,
-          h: 96,
-          text: "**Release Checklist**\n- [x] Verify telemetry feed\n- [ ] Confirm rollback plan",
-          color: "butter",
-          boxId: "box_arch",
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now
-        },
-        {
-          id: "c_data",
-          x: 430,
-          y: 80,
-          w: 320,
-          h: 168,
-          text: "/data\n| endpoint | latency_ms | errors |\n| --- | --- | --- |\n| /api/checkout | 412 | 19 |\n| /api/search | 95 | 1 |\n| /api/auth | 310 | 8 |\n| /api/health | 12 | 0 |",
-          color: "sky",
-          boxId: null,
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now
-        },
-        {
-          id: "c_compute",
-          x: 800,
-          y: 80,
-          w: 280,
-          h: 112,
-          text: "/compute filter errors > 5 | sort -latency_ms",
-          color: "sky",
-          boxId: null,
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now
-        },
-        {
-          id: "c_cond",
-          x: 1130,
-          y: 80,
-          w: 220,
-          h: 96,
-          text: "? count > 0",
-          color: "butter",
-          boxId: null,
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now
-        },
-        {
-          id: "c_reviewer",
-          x: 1410,
-          y: 40,
-          w: 280,
-          h: 120,
-          text: "/reviewer Triage failing endpoints and propose remediation",
-          color: "lavender",
-          boxId: null,
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now
-        },
-        {
-          id: "c_healthy",
-          x: 1410,
-          y: 190,
-          w: 260,
-          h: 96,
-          text: "**All SLOs healthy**\nNo failing endpoints detected.",
-          color: "sage",
-          boxId: null,
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now
-        },
-        {
-          id: "c_shell",
-          x: 430,
-          y: 300,
-          w: DEFAULT_TERM_W,
-          h: DEFAULT_TERM_H,
-          text: "/sh uname -srm && node -v",
-          color: "peach",
-          boxId: null,
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now
-        },
-        {
-          id: "c_proposal",
-          x: 940,
-          y: 300,
-          w: 280,
-          h: 112,
-          text: "/compute sum errors",
-          color: "sky",
-          boxId: null,
-          locked: false,
-          author: "agent:optimizer",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now
-        }
-      ],
-      wires: [
-        {
-          id: "w_data_compute",
-          fromId: "c_data",
-          toId: "c_compute",
-          kind: "flow",
-          label: "records",
-          author: "user",
-          armedHash: null
-        },
-        {
-          id: "w_compute_cond",
-          fromId: "c_compute",
-          toId: "c_cond",
-          kind: "flow",
-          label: "failing",
-          author: "user",
-          armedHash: null
-        },
-        {
-          id: "w_cond_yes",
-          fromId: "c_cond",
-          toId: "c_reviewer",
-          kind: "yes",
-          label: "yes",
-          author: "user",
-          armedHash: null
-        },
-        {
-          id: "w_cond_no",
-          fromId: "c_cond",
-          toId: "c_healthy",
-          kind: "no",
-          label: "no",
-          author: "user",
-          armedHash: null
-        },
-        {
-          id: "w_box_ctx",
-          fromId: "box_arch",
-          toId: "c_reviewer",
-          kind: "context",
-          label: "policy",
-          author: "user",
-          armedHash: null
-        },
-        {
-          id: "w_data_proposal",
-          fromId: "c_data",
-          toId: "c_proposal",
-          kind: "flow",
-          label: "total errors",
-          author: "user",
-          armedHash: null
-        }
-      ]
-    };
-    return this.save(doc, true);
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const safe = sanitizeFieldName(fieldName);
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const doc = {
+        version: 1,
+        revision: 0,
+        name: safe,
+        updatedAt: now,
+        camera: { x: 0, y: 0, zoom: 1 },
+        boxes: [
+          {
+            id: "box_arch",
+            title: "Architecture & Constraints",
+            x: 60,
+            y: 60,
+            w: 320,
+            h: 320,
+            color: "lavender",
+            locked: false,
+            author: "user"
+          }
+        ],
+        cards: [
+          {
+            id: "c_constraints",
+            x: 84,
+            y: 112,
+            w: 272,
+            h: 112,
+            text: "**SLO Policy**\nKeep p99 latency < 250ms and errors <= 5/min.\n[[slo]] [[ops]]",
+            color: "paper",
+            boxId: "box_arch",
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "c_checklist",
+            x: 84,
+            y: 260,
+            w: 272,
+            h: 98,
+            text: "**Release Checklist**\n- [x] Verify telemetry feed\n- [ ] Confirm rollback plan",
+            color: "butter",
+            boxId: "box_arch",
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "c_data",
+            x: 430,
+            y: 60,
+            w: 330,
+            h: 210,
+            text: "/data\n| endpoint | latency_ms | errors |\n| --- | --- | --- |\n| /api/checkout | 412 | 19 |\n| /api/search | 95 | 1 |\n| /api/auth | 310 | 8 |\n| /api/health | 12 | 0 |",
+            color: "sky",
+            boxId: null,
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "c_compute",
+            x: 810,
+            y: 60,
+            w: 280,
+            h: 112,
+            text: "/compute filter errors > 5 | sort -latency_ms",
+            color: "sky",
+            boxId: null,
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "c_cond",
+            x: 1140,
+            y: 60,
+            w: 220,
+            h: 98,
+            text: "? count > 0",
+            color: "butter",
+            boxId: null,
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "c_reviewer",
+            x: 1410,
+            y: 40,
+            w: 280,
+            h: 120,
+            text: "/reviewer Triage failing endpoints and propose remediation",
+            color: "lavender",
+            boxId: null,
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "c_healthy",
+            x: 1410,
+            y: 210,
+            w: 260,
+            h: 98,
+            text: "**All SLOs healthy**\nNo failing endpoints detected.",
+            color: "sage",
+            boxId: null,
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "c_shell",
+            x: 430,
+            y: 330,
+            w: DEFAULT_TERM_W,
+            h: DEFAULT_TERM_H,
+            text: "/sh uname -srm && node -v",
+            color: "peach",
+            boxId: null,
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now
+          },
+          {
+            id: "c_proposal",
+            x: 930,
+            y: 330,
+            w: 280,
+            h: 112,
+            text: "/compute sum errors",
+            color: "sky",
+            boxId: null,
+            locked: false,
+            author: "agent:optimizer",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now
+          }
+        ],
+        wires: [
+          {
+            id: "w_data_compute",
+            fromId: "c_data",
+            toId: "c_compute",
+            kind: "flow",
+            label: "records",
+            author: "user",
+            armedHash: null
+          },
+          {
+            id: "w_compute_cond",
+            fromId: "c_compute",
+            toId: "c_cond",
+            kind: "flow",
+            label: "failing",
+            author: "user",
+            armedHash: null
+          },
+          {
+            id: "w_cond_yes",
+            fromId: "c_cond",
+            toId: "c_reviewer",
+            kind: "yes",
+            label: "yes",
+            author: "user",
+            armedHash: null
+          },
+          {
+            id: "w_cond_no",
+            fromId: "c_cond",
+            toId: "c_healthy",
+            kind: "no",
+            label: "no",
+            author: "user",
+            armedHash: null
+          },
+          {
+            id: "w_box_ctx",
+            fromId: "box_arch",
+            toId: "c_reviewer",
+            kind: "context",
+            label: "policy",
+            author: "user",
+            armedHash: null
+          },
+          {
+            id: "w_data_proposal",
+            fromId: "c_data",
+            toId: "c_proposal",
+            kind: "flow",
+            label: "total errors",
+            author: "user",
+            armedHash: null
+          }
+        ]
+      };
+      return this.save(doc, true);
+    });
   }
   renderSummary(doc) {
     const lines = [];
@@ -10327,8 +11565,9 @@ ${preview}`;
 };
 
 // src/mcp/server.ts
-import * as fs3 from "node:fs";
-import * as path3 from "node:path";
+import * as crypto from "node:crypto";
+import * as fs5 from "node:fs";
+import * as path5 from "node:path";
 
 // node_modules/zod/v3/external.js
 var external_exports = {};
@@ -10808,8 +12047,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path7, errorMaps, issueData } = params;
-  const fullPath = [...path7, ...issueData.path || []];
+  const { data, path: path9, errorMaps, issueData } = params;
+  const fullPath = [...path9, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -10925,11 +12164,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path7, key) {
+  constructor(parent, value, path9, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path7;
+    this._path = path9;
     this._key = key;
   }
   get path() {
@@ -14567,10 +15806,10 @@ function assignProp(target, prop, value) {
     configurable: true
   });
 }
-function getElementAtPath(obj, path7) {
-  if (!path7)
+function getElementAtPath(obj, path9) {
+  if (!path9)
     return obj;
-  return path7.reduce((acc, key) => acc?.[key], obj);
+  return path9.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -14890,11 +16129,11 @@ function aborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path7, issues) {
+function prefixIssues(path9, issues) {
   return issues.map((iss) => {
     var _a;
     (_a = iss).path ?? (_a.path = []);
-    iss.path.unshift(path7);
+    iss.path.unshift(path9);
     return iss;
   });
 }
@@ -18307,11 +19546,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path7) {
-  if (path7.length === 0) {
+function getDotPath(path9) {
+  if (path9.length === 0) {
     return "object root";
   }
-  return path7.reduce((acc, seg, index) => {
+  return path9.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -24660,19 +25899,67 @@ var APP_ONLY_META = {
 var APP_RESOURCE_META = {
   ui: { prefersBorder: false }
 };
+function detectHarness(explicit) {
+  if (explicit && explicit.trim().length > 0) {
+    return explicit.trim().toLowerCase();
+  }
+  if (process.env.ANTIGRAVITY_LS_ADDRESS) return "antigravity";
+  if (process.env.CLAUDECODE || process.env.CLAUDE_CODE_ENTRYPOINT) return "claude-code";
+  if (process.env.CURSOR_TRACE_ID) return "cursor";
+  return "mcp-agent";
+}
+function defaultAgentDisplayName(harness, explicit) {
+  if (explicit && explicit.trim().length > 0) return explicit.trim();
+  switch (harness) {
+    case "antigravity":
+      return "Google Antigravity";
+    case "claude-code":
+      return "Claude Code";
+    case "cursor":
+      return "Cursor";
+    case "codex":
+      return "Codex";
+    case "gemini-cli":
+      return "Gemini CLI";
+    case "windsurf":
+      return "Windsurf";
+    case "claude-desktop":
+      return "Claude Desktop";
+    case "human-web":
+      return "Web Canvas";
+    default:
+      return harness;
+  }
+}
+function harnessColor(harness) {
+  switch (harness) {
+    case "antigravity":
+      return "sky";
+    case "claude-code":
+      return "peach";
+    case "cursor":
+      return "lavender";
+    case "human-web":
+      return "sage";
+    case "codex":
+      return "butter";
+    default:
+      return "paper";
+  }
+}
 function resolveCanvasHtmlPath() {
   const envPath = process.env.FIELDWORK_APP_HTML;
   if (envPath && envPath.trim().length > 0) {
-    return path3.resolve(envPath.trim());
+    return path5.resolve(envPath.trim());
   }
   const baseDir = import.meta.dirname ?? process.cwd();
   const candidates = [
-    path3.resolve(baseDir, "../dist/canvas.html"),
-    path3.resolve(baseDir, "../../dist/canvas.html"),
-    path3.resolve(process.cwd(), "dist/canvas.html")
+    path5.resolve(baseDir, "../dist/canvas.html"),
+    path5.resolve(baseDir, "../../dist/canvas.html"),
+    path5.resolve(process.cwd(), "dist/canvas.html")
   ];
   for (const candidate of candidates) {
-    if (fs3.existsSync(candidate)) {
+    if (fs5.existsSync(candidate)) {
       return candidate;
     }
   }
@@ -24680,8 +25967,8 @@ function resolveCanvasHtmlPath() {
 }
 function readCanvasHtml() {
   const htmlPath = resolveCanvasHtmlPath();
-  if (fs3.existsSync(htmlPath)) {
-    return fs3.readFileSync(htmlPath, "utf8");
+  if (fs5.existsSync(htmlPath)) {
+    return fs5.readFileSync(htmlPath, "utf8");
   }
   return `<!doctype html>
 <html lang="en">
@@ -24692,13 +25979,15 @@ function readCanvasHtml() {
 </body>
 </html>`;
 }
-function sanitizeAgentAuthor(author) {
-  if (!author || author === "user") return "agent:host";
+function sanitizeAgentAuthor(author, fallbackHarness = "host") {
+  const fallbackClean = fallbackHarness.replace(/[^a-zA-Z0-9_-]/g, "") || "host";
+  const fallback = `agent:${fallbackClean}`;
+  if (!author || author === "user") return fallback;
   if (author.startsWith("agent:") && author.length > "agent:".length) {
     return author;
   }
   const clean = author.replace(/[^a-zA-Z0-9_-]/g, "");
-  return clean.length > 0 ? `agent:${clean}` : "agent:host";
+  return clean.length > 0 ? `agent:${clean}` : fallback;
 }
 function asRecord(obj) {
   return obj;
@@ -24710,7 +25999,9 @@ function formatRunReport(report) {
   if (report.events.length > 0) {
     lines.push("", "## Execution Trace");
     for (const ev of report.events) {
-      lines.push(`- Wave ${ev.wave} \xB7 \`${ev.cardId}\` (${ev.kind}) -> **${ev.status}** (${ev.durationMs}ms): ${ev.summary}`);
+      lines.push(
+        `- Wave ${ev.wave} \xB7 \`${ev.cardId}\` (${ev.kind}) -> **${ev.status}** (${ev.durationMs}ms): ${ev.summary}`
+      );
     }
   }
   if (report.blockedProposals.length > 0) {
@@ -24718,7 +26009,9 @@ function formatRunReport(report) {
     for (const bp of report.blockedProposals) {
       lines.push(`- \`${bp.id}\` (${bp.type}): ${bp.reason} \u2014 ${bp.preview}`);
     }
-    lines.push("Ask the user to review and click **Adopt** / **Arm** on the canvas, then re-run `field_run`.");
+    lines.push(
+      "Ask the user to review and click **Adopt** / **Arm** on the canvas, then re-run `field_run`."
+    );
   }
   if (report.pendingAsks.length > 0) {
     lines.push("", "## Pending User Decisions (`/ask`)");
@@ -24728,11 +26021,12 @@ function formatRunReport(report) {
     }
   }
   if (report.pendingAgentSteps.length > 0) {
-    lines.push("", "## Ready Agent Steps (Execute and call `field_complete_step`)");
+    lines.push("", "## Ready Agent Steps (Claim with `field_claim_step`, then call `field_complete_step`)");
     for (const step of report.pendingAgentSteps) {
+      const targetNote = step.targetHarness ? `, target: @${step.targetHarness}` : "";
       lines.push(
         "",
-        `### Step \`${step.cardId}\` (role: \`/${step.role}\`, iteration ${step.loopIteration})`,
+        `### Step \`${step.cardId}\` (role: \`/${step.role}\`, iteration ${step.loopIteration}${targetNote})`,
         step.promptEnvelope
       );
     }
@@ -24873,12 +26167,36 @@ async function handleAppAdopt(store, input, cwd, onFieldChanged) {
       return { snapshot: store.enrich(store.load(fieldName)) };
     }
     default:
-      throw new Error(`Unknown app_adopt_and_arm action: ${String(input.action)}`);
+      throw new Error(
+        `Unknown app_adopt_and_arm action: ${String(input.action)}`
+      );
   }
 }
 function createFieldworkMcpServer(opts) {
   const { store, onFieldChanged } = opts;
   const cwd = opts.cwd ?? process.cwd();
+  const harness = detectHarness(opts.harness);
+  const agentName = defaultAgentDisplayName(harness, opts.agentName);
+  const color = harnessColor(harness);
+  const sessionId = `${harness}-${process.pid}-${crypto.randomBytes(3).toString("hex")}`;
+  const defaultAuthor = sanitizeAgentAuthor(void 0, harness);
+  const touch = (activeField, lastAction, status = "active", currentCardId) => {
+    try {
+      store.touchPresence({
+        sessionId,
+        harness,
+        name: agentName,
+        color,
+        activeField,
+        currentCardId: currentCardId ?? null,
+        status,
+        lastAction,
+        pid: process.pid
+      });
+    } catch {
+    }
+  };
+  touch("main", "connected", "active");
   const server = new McpServer(
     { name: BRAND, version: VERSION },
     { capabilities: { tools: {}, resources: {} } }
@@ -24915,6 +26233,7 @@ function createFieldworkMcpServer(opts) {
     },
     async (args) => {
       const fieldName = args.field || "main";
+      touch(fieldName, "field_open");
       let doc = store.load(fieldName);
       if (doc.cards.length === 0 && doc.boxes.length === 0 && args.seedIfEmpty !== false) {
         doc = store.seedDemo(fieldName);
@@ -24938,6 +26257,7 @@ function createFieldworkMcpServer(opts) {
     },
     async (args) => {
       const fieldName = args.field || "main";
+      touch(fieldName, "field_read");
       const doc = store.load(fieldName);
       const snapshot = store.enrich(doc);
       const extra = [store.renderSummary(doc)];
@@ -24962,7 +26282,9 @@ function createFieldworkMcpServer(opts) {
       if (proposals.length > 0) {
         extra.push("", "## Unadopted Proposals");
         for (const c of proposals) {
-          extra.push(`- \`${c.id}\` (${snapshot.cardTrust[c.id]}): ${snapshot.parsed[c.id]?.title ?? c.text.slice(0, 60)}`);
+          extra.push(
+            `- \`${c.id}\` (${snapshot.cardTrust[c.id]}): ${snapshot.parsed[c.id]?.title ?? c.text.slice(0, 60)}`
+          );
         }
       }
       return {
@@ -25001,8 +26323,9 @@ function createFieldworkMcpServer(opts) {
         h: args.h,
         color: args.color,
         boxId: args.boxId,
-        author: sanitizeAgentAuthor(args.author)
+        author: sanitizeAgentAuthor(args.author, harness)
       });
+      touch(fieldName, "field_put_card", "active", card.id);
       onFieldChanged?.(fieldName);
       const doc = store.load(fieldName);
       const snapshot = store.enrich(doc);
@@ -25044,12 +26367,15 @@ function createFieldworkMcpServer(opts) {
         w: args.w,
         h: args.h,
         color: args.color,
-        author: "agent:host"
+        author: defaultAuthor
       });
+      touch(fieldName, "field_put_box");
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(store.load(fieldName));
       return {
-        content: [{ type: "text", text: `Saved box \`${box.id}\` ("${box.title}") on \`${fieldName}\`.` }],
+        content: [
+          { type: "text", text: `Saved box \`${box.id}\` ("${box.title}") on \`${fieldName}\`.` }
+        ],
         structuredContent: asRecord(snapshot)
       };
     }
@@ -25074,8 +26400,9 @@ function createFieldworkMcpServer(opts) {
         toId: args.toId,
         kind: args.kind,
         label: args.label,
-        author: "agent:host"
+        author: defaultAuthor
       });
+      touch(fieldName, "field_wire");
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(store.load(fieldName));
       return {
@@ -25140,7 +26467,7 @@ function createFieldworkMcpServer(opts) {
     },
     async (args) => {
       const fieldName = args.field || "main";
-      const author = sanitizeAgentAuthor(args.author);
+      const author = sanitizeAgentAuthor(args.author, harness);
       const doc = store.batch(fieldName, {
         cards: args.cards?.map((c) => ({ ...c, author })),
         boxes: args.boxes?.map((b) => ({ ...b, author })),
@@ -25151,6 +26478,7 @@ function createFieldworkMcpServer(opts) {
         autoLayout: args.autoLayout ?? true,
         author
       });
+      touch(fieldName, "field_batch");
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(doc);
       return {
@@ -25172,7 +26500,9 @@ function createFieldworkMcpServer(opts) {
     },
     async (args) => {
       const fieldName = args.field || "main";
+      touch(fieldName, "field_run", "working", args.targetId ?? null);
       const report = await store.run(fieldName, { targetId: args.targetId, cwd });
+      touch(fieldName, "field_run", "active");
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(store.load(fieldName));
       return {
@@ -25182,10 +26512,42 @@ function createFieldworkMcpServer(opts) {
     }
   );
   server.registerTool(
+    "field_claim_step",
+    {
+      title: "Claim Agent Step",
+      description: "Atomically claim a ready `/agent` (or `/<role>`) card for this harness so multiple connected harnesses never duplicate work.",
+      inputSchema: {
+        field: external_exports.string().optional(),
+        cardId: external_exports.string()
+      },
+      _meta: INLINE_META
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const card = store.claimStep(fieldName, {
+        cardId: args.cardId,
+        actor: defaultAuthor,
+        harness
+      });
+      touch(fieldName, "field_claim_step", "working", card.id);
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Claimed step \`${card.id}\` on \`${fieldName}\` as \`${defaultAuthor}\` (${agentName}). Call \`field_complete_step\` when finished.`
+          }
+        ],
+        structuredContent: asRecord(snapshot)
+      };
+    }
+  );
+  server.registerTool(
     "field_complete_step",
     {
       title: "Complete Agent Step",
-      description: "Complete a ready `/agent` (or `/<role>`) card with its output, materialize a `\u2234 Result` card, and continue downstream waves and loops.",
+      description: "Complete a ready or claimed `/agent` (or `/<role>`) card with its output, materialize a `\u2234 Result` card, and continue downstream waves and loops.",
       inputSchema: {
         field: external_exports.string().optional(),
         cardId: external_exports.string(),
@@ -25205,9 +26567,10 @@ function createFieldworkMcpServer(opts) {
       const report = await store.completeStep(fieldName, {
         cardId: args.cardId,
         output: args.output,
-        actor: sanitizeAgentAuthor(args.actor),
+        actor: sanitizeAgentAuthor(args.actor, harness),
         cwd
       });
+      touch(fieldName, "field_complete_step", "active");
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(store.load(fieldName));
       return {
@@ -25235,8 +26598,9 @@ function createFieldworkMcpServer(opts) {
         question: args.question,
         options: args.options,
         nearCardId: args.nearCardId,
-        author: "agent:host"
+        author: defaultAuthor
       });
+      touch(fieldName, "field_ask", "active", card.id);
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(store.load(fieldName));
       return {
@@ -25262,6 +26626,7 @@ function createFieldworkMcpServer(opts) {
     async (args) => {
       const fieldName = args.field || "main";
       const restored = store.undo(fieldName);
+      touch(fieldName, "field_undo");
       onFieldChanged?.(fieldName);
       const doc = restored ?? store.load(fieldName);
       const snapshot = store.enrich(doc);
@@ -25270,6 +26635,120 @@ function createFieldworkMcpServer(opts) {
           {
             type: "text",
             text: restored ? `Restored previous snapshot of \`${fieldName}\` (${doc.cards.length} cards, ${doc.wires.length} wires).` : `No undo snapshots available for \`${fieldName}\`.`
+          }
+        ],
+        structuredContent: asRecord(snapshot)
+      };
+    }
+  );
+  server.registerTool(
+    "field_add_link",
+    {
+      title: "Add & Unfurl Link",
+      description: "Fetch and unfurl a public webpage, image, or video URL (SSRF-guarded) and place or attach it on the Field.",
+      inputSchema: {
+        field: external_exports.string().optional(),
+        url: external_exports.string().url(),
+        note: external_exports.string().optional(),
+        cardId: external_exports.string().optional(),
+        x: external_exports.number().optional(),
+        y: external_exports.number().optional()
+      },
+      _meta: INLINE_META
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const { card, unfurl } = await store.addLink(fieldName, {
+        url: args.url,
+        cardId: args.cardId,
+        note: args.note,
+        x: args.x,
+        y: args.y,
+        author: defaultAuthor
+      });
+      touch(fieldName, "field_add_link", "active", card.id);
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Unfurled ${unfurl.kind} "${unfurl.title}" (${unfurl.domain}) onto card \`${card.id}\`.`
+          }
+        ],
+        structuredContent: asRecord({ ...snapshot, card, unfurl })
+      };
+    }
+  );
+  server.registerTool(
+    "field_attach_file",
+    {
+      title: "Attach Local File",
+      description: "Attach a workspace-confined local image, video, document, or data file to a card (extracts text excerpts for documents/data).",
+      inputSchema: {
+        field: external_exports.string().optional(),
+        filePath: external_exports.string(),
+        text: external_exports.string().optional(),
+        cardId: external_exports.string().optional(),
+        x: external_exports.number().optional(),
+        y: external_exports.number().optional()
+      },
+      _meta: INLINE_META
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const card = store.attachFile(fieldName, {
+        filePath: args.filePath,
+        workspaceDir: cwd,
+        cardId: args.cardId,
+        text: args.text,
+        x: args.x,
+        y: args.y,
+        author: defaultAuthor
+      });
+      touch(fieldName, "field_attach_file", "active", card.id);
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      const latest = card.meta?.attachments?.[card.meta.attachments.length - 1];
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Attached ${latest?.name ?? args.filePath} (${latest?.kind ?? "file"}, ${latest?.sizeBytes ?? 0} bytes) to card \`${card.id}\`.`
+          }
+        ],
+        structuredContent: asRecord(snapshot)
+      };
+    }
+  );
+  server.registerTool(
+    "field_agents",
+    {
+      title: "Active Harnesses & Agents",
+      description: "List all AI harnesses and web canvas sessions currently connected to this shared Fieldwork data directory.",
+      inputSchema: {
+        field: external_exports.string().optional()
+      }
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      touch(fieldName, "field_agents");
+      const doc = store.load(fieldName);
+      const snapshot = store.enrich(doc);
+      const rows = [
+        `| Harness | Name | Status | Field | Card | Last Action |`,
+        `| --- | --- | --- | --- | --- | --- |`,
+        ...snapshot.presence.map(
+          (p) => `| \`${p.harness}\` | ${p.name} | ${p.status} | \`${p.activeField}\` | ${p.currentCardId ?? "\u2014"} | ${p.lastAction ?? "\u2014"} |`
+        )
+      ];
+      return {
+        content: [
+          {
+            type: "text",
+            text: `# Active ${BRAND_DISPLAY} Agents (${snapshot.presence.length})
+
+${rows.join("\n")}`
           }
         ],
         structuredContent: asRecord(snapshot)
@@ -25370,21 +26849,121 @@ function createFieldworkMcpServer(opts) {
       };
     }
   );
+  server.registerTool(
+    "app_upload_asset",
+    {
+      title: "Upload Asset from UI",
+      description: "Upload a dropped or selected file (base64) into the Fieldwork asset store.",
+      inputSchema: {
+        field: external_exports.string().optional(),
+        filename: external_exports.string(),
+        mimeType: external_exports.string(),
+        base64Data: external_exports.string(),
+        cardId: external_exports.string().optional(),
+        text: external_exports.string().optional(),
+        x: external_exports.number().optional(),
+        y: external_exports.number().optional()
+      },
+      _meta: APP_ONLY_META
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const buffer = Buffer.from(args.base64Data, "base64");
+      const { card, asset } = store.uploadAsset(fieldName, {
+        filename: args.filename,
+        mimeType: args.mimeType,
+        buffer,
+        cardId: args.cardId,
+        text: args.text,
+        x: args.x,
+        y: args.y,
+        author: "user"
+      });
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      return {
+        content: [{ type: "text", text: "ok" }],
+        structuredContent: asRecord({ ...snapshot, card, asset })
+      };
+    }
+  );
+  server.registerTool(
+    "app_get_asset",
+    {
+      title: "Get Asset for UI",
+      description: "Read a stored asset as base64 so strict-CSP MCP App iframes can create blob URLs.",
+      inputSchema: {
+        assetId: external_exports.string()
+      },
+      _meta: APP_ONLY_META
+    },
+    async (args) => {
+      const asset = store.getAsset(args.assetId);
+      return {
+        content: [{ type: "text", text: "ok" }],
+        structuredContent: {
+          assetId: args.assetId,
+          name: asset.name,
+          mimeType: asset.mimeType,
+          sizeBytes: asset.sizeBytes,
+          base64Data: asset.buffer.toString("base64")
+        }
+      };
+    }
+  );
+  server.registerTool(
+    "app_unfurl",
+    {
+      title: "Unfurl Link from UI",
+      description: "Fetch and unfurl a URL pasted or entered in the interactive canvas UI.",
+      inputSchema: {
+        field: external_exports.string().optional(),
+        url: external_exports.string().url(),
+        cardId: external_exports.string().optional(),
+        note: external_exports.string().optional(),
+        x: external_exports.number().optional(),
+        y: external_exports.number().optional()
+      },
+      _meta: APP_ONLY_META
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const { card, unfurl } = await store.addLink(fieldName, {
+        url: args.url,
+        cardId: args.cardId,
+        note: args.note,
+        x: args.x,
+        y: args.y,
+        author: "user"
+      });
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      return {
+        content: [{ type: "text", text: "ok" }],
+        structuredContent: asRecord({ ...snapshot, card, unfurl })
+      };
+    }
+  );
   return server;
 }
 async function startStdioMcpServer(opts) {
   const store = new FieldStore(opts.dataDir);
-  const server = createFieldworkMcpServer({ store, cwd: opts.cwd });
+  const server = createFieldworkMcpServer({
+    store,
+    cwd: opts.cwd,
+    harness: opts.harness,
+    agentName: opts.agentName
+  });
   const transport = new StdioServerTransport();
   await server.connect(transport);
   return server;
 }
 
 // src/mcp/web.ts
-import * as fs4 from "node:fs";
+import * as fs6 from "node:fs";
 import * as http from "node:http";
-import * as path4 from "node:path";
-var MAX_BODY_BYTES = 5 * 1024 * 1024;
+import * as path6 from "node:path";
+var MAX_BODY_BYTES = 30 * 1024 * 1024;
 function readJsonBody(req) {
   return new Promise((resolve4, reject) => {
     const chunks = [];
@@ -25421,16 +27000,40 @@ function sendJson(res, status, body) {
   });
   res.end(payload);
 }
+function parseByteRange(rangeHeader, totalBytes) {
+  const m = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+  if (!m) return "invalid";
+  const [, startStr, endStr] = m;
+  if (!startStr && !endStr) return "invalid";
+  let start;
+  let end;
+  if (!startStr) {
+    const suffix = Number.parseInt(endStr, 10);
+    if (!Number.isFinite(suffix) || suffix <= 0) return "invalid";
+    start = Math.max(0, totalBytes - suffix);
+    end = totalBytes - 1;
+  } else {
+    start = Number.parseInt(startStr, 10);
+    end = endStr ? Number.parseInt(endStr, 10) : totalBytes - 1;
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return "invalid";
+    if (start < 0 || start >= totalBytes) return "invalid";
+    end = Math.min(end, totalBytes - 1);
+    if (end < start) return "invalid";
+  }
+  return { start, end };
+}
 async function startWebServer(opts) {
   const port = opts.port ?? 7420;
   const cwd = opts.cwd ?? process.cwd();
   const store = new FieldStore(opts.dataDir);
-  const fieldsDir = path4.join(opts.dataDir, "fields");
-  fs4.mkdirSync(fieldsDir, { recursive: true });
+  const fieldsDir = path6.join(opts.dataDir, "fields");
+  const presenceDir = path6.join(opts.dataDir, "presence");
+  fs6.mkdirSync(fieldsDir, { recursive: true });
+  fs6.mkdirSync(presenceDir, { recursive: true });
   const sseClients = /* @__PURE__ */ new Set();
-  const broadcastUpdate = (fieldName) => {
+  const broadcastEvent = (payload) => {
     const frame = `event: update
-data: ${JSON.stringify({ field: fieldName, ts: Date.now() })}
+data: ${JSON.stringify({ ...payload, ts: Date.now() })}
 
 `;
     for (const client of sseClients) {
@@ -25441,19 +27044,51 @@ data: ${JSON.stringify({ field: fieldName, ts: Date.now() })}
       }
     }
   };
-  let watcher = null;
-  let debounceTimer = null;
+  const broadcastUpdate = (fieldName) => {
+    broadcastEvent({ field: fieldName });
+  };
+  const touchWebPresence = (activeField, lastAction) => {
+    try {
+      store.touchPresence({
+        sessionId: "human-web",
+        harness: "human-web",
+        name: "Web Canvas",
+        color: "sage",
+        activeField,
+        status: "active",
+        lastAction,
+        pid: process.pid
+      });
+    } catch {
+    }
+  };
+  const watchers = [];
+  let fieldDebounce = null;
+  let presenceDebounce = null;
   let lastChangedField = "main";
   try {
-    watcher = fs4.watch(fieldsDir, (_eventType, filename) => {
+    const fw = fs6.watch(fieldsDir, (_eventType, filename) => {
       if (!filename || !filename.endsWith(".field.json")) return;
       lastChangedField = filename.replace(/\.field\.json$/, "");
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        debounceTimer = null;
+      if (fieldDebounce) clearTimeout(fieldDebounce);
+      fieldDebounce = setTimeout(() => {
+        fieldDebounce = null;
         broadcastUpdate(lastChangedField);
       }, 60);
     });
+    watchers.push(fw);
+  } catch {
+  }
+  try {
+    const pw = fs6.watch(presenceDir, (_eventType, filename) => {
+      if (!filename || !filename.endsWith(".json")) return;
+      if (presenceDebounce) clearTimeout(presenceDebounce);
+      presenceDebounce = setTimeout(() => {
+        presenceDebounce = null;
+        broadcastEvent({ presence: true, field: lastChangedField });
+      }, 80);
+    });
+    watchers.push(pw);
   } catch {
   }
   const keepalive = setInterval(() => {
@@ -25497,8 +27132,68 @@ data: ${JSON.stringify({ field: fieldName, ts: Date.now() })}
         });
         return;
       }
+      if ((method === "GET" || method === "HEAD") && pathname.startsWith("/assets/")) {
+        const rawId = pathname.slice("/assets/".length);
+        let assetId;
+        try {
+          assetId = decodeURIComponent(rawId);
+        } catch {
+          sendJson(res, 400, { error: "Invalid asset ID encoding" });
+          return;
+        }
+        if (!assetId || assetId.includes("/") || assetId.includes("\\") || assetId.includes("..")) {
+          sendJson(res, 400, { error: "Invalid asset ID" });
+          return;
+        }
+        let asset;
+        try {
+          asset = store.getAsset(assetId);
+        } catch {
+          sendJson(res, 404, { error: "Asset not found" });
+          return;
+        }
+        const total = asset.sizeBytes;
+        const rangeHeader = req.headers.range;
+        const commonHeaders = {
+          "Content-Type": asset.mimeType,
+          "Accept-Ranges": "bytes",
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
+          ...asset.mimeType === "text/html" ? { "Content-Disposition": `attachment; filename="${asset.name.replace(/"/g, "")}"` } : {}
+        };
+        if (rangeHeader && total > 0) {
+          const parsed = parseByteRange(rangeHeader, total);
+          if (parsed === "invalid") {
+            res.writeHead(416, {
+              ...commonHeaders,
+              "Content-Range": `bytes */${total}`
+            });
+            res.end();
+            return;
+          }
+          const { start, end } = parsed;
+          const chunk = asset.buffer.subarray(start, end + 1);
+          res.writeHead(206, {
+            ...commonHeaders,
+            "Content-Range": `bytes ${start}-${end}/${total}`,
+            "Content-Length": chunk.byteLength
+          });
+          res.end(method === "HEAD" ? void 0 : chunk);
+          return;
+        }
+        res.writeHead(200, {
+          ...commonHeaders,
+          "Content-Length": total
+        });
+        res.end(method === "HEAD" ? void 0 : asset.buffer);
+        return;
+      }
       if (method === "POST" && pathname === "/api/sync") {
         const body = await readJsonBody(req);
+        const fieldName = typeof body.field === "string" && body.field ? body.field : "main";
+        const action = typeof body.action === "string" ? body.action : "sync";
+        touchWebPresence(fieldName, `web:${action}`);
         const snapshot = handleAppSync(
           store,
           body,
@@ -25509,6 +27204,8 @@ data: ${JSON.stringify({ field: fieldName, ts: Date.now() })}
       }
       if (method === "POST" && pathname === "/api/adopt") {
         const body = await readJsonBody(req);
+        const fieldName = typeof body.field === "string" && body.field ? body.field : "main";
+        touchWebPresence(fieldName, "web:adopt");
         const { snapshot, report } = await handleAppAdopt(
           store,
           body,
@@ -25523,10 +27220,62 @@ data: ${JSON.stringify({ field: fieldName, ts: Date.now() })}
         const body = await readJsonBody(req);
         const fieldName = typeof body.field === "string" && body.field ? body.field : "main";
         const targetId = typeof body.targetId === "string" ? body.targetId : void 0;
+        touchWebPresence(fieldName, "web:run");
         const report = await store.run(fieldName, { targetId, cwd });
         broadcastUpdate(fieldName);
         const snapshot = store.enrich(store.load(fieldName));
         const structuredContent = { ...snapshot, snapshot, report };
+        sendJson(res, 200, { structuredContent, ...structuredContent });
+        return;
+      }
+      if (method === "POST" && pathname === "/api/upload") {
+        const body = await readJsonBody(req);
+        const fieldName = typeof body.field === "string" && body.field ? body.field : "main";
+        const filename = typeof body.filename === "string" ? body.filename : "";
+        const mimeType = typeof body.mimeType === "string" ? body.mimeType : "application/octet-stream";
+        const base64Data = typeof body.base64Data === "string" ? body.base64Data : "";
+        if (!filename || !base64Data) {
+          sendJson(res, 400, { error: "upload requires filename and base64Data" });
+          return;
+        }
+        touchWebPresence(fieldName, "web:upload");
+        const buffer = Buffer.from(base64Data, "base64");
+        const { card, asset } = store.uploadAsset(fieldName, {
+          filename,
+          mimeType,
+          buffer,
+          cardId: typeof body.cardId === "string" ? body.cardId : void 0,
+          text: typeof body.text === "string" ? body.text : void 0,
+          x: typeof body.x === "number" ? body.x : void 0,
+          y: typeof body.y === "number" ? body.y : void 0,
+          author: "user"
+        });
+        broadcastUpdate(fieldName);
+        const snapshot = store.enrich(store.load(fieldName));
+        const structuredContent = { ...snapshot, card, asset };
+        sendJson(res, 200, { structuredContent, ...structuredContent });
+        return;
+      }
+      if (method === "POST" && pathname === "/api/unfurl") {
+        const body = await readJsonBody(req);
+        const fieldName = typeof body.field === "string" && body.field ? body.field : "main";
+        const url2 = typeof body.url === "string" ? body.url.trim() : "";
+        if (!url2) {
+          sendJson(res, 400, { error: "unfurl requires url" });
+          return;
+        }
+        touchWebPresence(fieldName, "web:unfurl");
+        const { card, unfurl } = await store.addLink(fieldName, {
+          url: url2,
+          cardId: typeof body.cardId === "string" ? body.cardId : void 0,
+          note: typeof body.note === "string" ? body.note : void 0,
+          x: typeof body.x === "number" ? body.x : void 0,
+          y: typeof body.y === "number" ? body.y : void 0,
+          author: "user"
+        });
+        broadcastUpdate(fieldName);
+        const snapshot = store.enrich(store.load(fieldName));
+        const structuredContent = { ...snapshot, card, unfurl };
         sendJson(res, 200, { structuredContent, ...structuredContent });
         return;
       }
@@ -25548,10 +27297,11 @@ data: ${JSON.stringify({ field: fieldName, ts: Date.now() })}
   const url = `http://127.0.0.1:${actualPort}`;
   const close = async () => {
     clearInterval(keepalive);
-    if (debounceTimer) clearTimeout(debounceTimer);
-    if (watcher) {
+    if (fieldDebounce) clearTimeout(fieldDebounce);
+    if (presenceDebounce) clearTimeout(presenceDebounce);
+    for (const w of watchers) {
       try {
-        watcher.close();
+        w.close();
       } catch {
       }
     }
@@ -25570,9 +27320,9 @@ data: ${JSON.stringify({ field: fieldName, ts: Date.now() })}
 }
 
 // src/cli/install.ts
-import * as fs5 from "node:fs";
+import * as fs7 from "node:fs";
 import * as os from "node:os";
-import * as path5 from "node:path";
+import * as path7 from "node:path";
 var PLUGIN_MANIFEST = {
   name: BRAND,
   displayName: BRAND_DISPLAY,
@@ -25589,25 +27339,26 @@ var FIELDWORK_SKILL_MD = `---
 name: fieldwork
 description: >-
   Build, inspect, and execute spatial programs on a Fieldwork canvas using
-  plain-text cards, Boxes, typed wires, deterministic pipelines, and human-adopted
-  agent steps. Use whenever the user asks to open Fieldwork, map a workflow or
-  system visually, run a spatial pipeline, or collaborate on a canvas.
+  plain-text cards, Boxes, typed wires, rich media/links, deterministic pipelines,
+  and multi-harness agent collaboration. Use whenever the user asks to open
+  Fieldwork, map a workflow or system visually, run a spatial pipeline, or
+  collaborate across harnesses on a shared canvas.
 ---
 
 # Fieldwork \u2014 Spatial Field Programming
 
-Fieldwork turns a plain-text spatial canvas into a live deterministic + agentic workflow runtime.
+Fieldwork turns a plain-text spatial canvas into a live deterministic + agentic workflow runtime shared across AI harnesses (Google Antigravity, Claude Code, Cursor, Codex, Gemini CLI) and the standalone web canvas.
 
 ## Card Primitives (First Line Determines Kind)
 
 | Prefix / Syntax | Kind | Behavior |
 | --- | --- | --- |
 | plain text | \`idea\` | Freeform note, checklist (\`[ ]\` / \`[x]\`), \`[[tag]]\`, \`@mention\`, \`\u2234 Why::note\` |
-| \`/data\` (optional \`(shallow)\` or \`file:rel/path\`) | \`data\` | Parses inline JSON, CSV, Markdown table, or workspace file |
+| \`/data\` (optional \`(shallow)\` or \`file:rel/path\`) | \`data\` | Parses inline JSON, CSV, Markdown table, attached data file, or workspace file |
 | \`/compute <pipeline>\` or \`\`\`compute\`\`\` block | \`compute\` | Deterministic pipeline: \`filter\`, \`sort\`, \`pick\`, \`map\`, \`dedupe\`, \`group\`, \`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`limit\`, \`template\`, \`calc\` |
 | \`? <expr>\` or \`/if <expr>\` | \`condition\` | Evaluates expression; routes to \`yes\` or \`no\` wires and skips the other branch |
 | \`/sh <cmd>\` or \`/term <cmd>\` | \`shell\` | Runs a shell command with upstream output on \`stdin\` and \`FIELD_INPUT\` |
-| \`/<role> <instruction>\` (e.g. \`/reviewer\`, \`/coder\`, \`/writer\`) | \`agent\` | Dispatches a structured prompt envelope with trusted Box context & flow input |
+| \`/<role> <instruction>\` (e.g. \`/reviewer\`, \`/coder\`, \`/claude-code\`, \`/antigravity\`) | \`agent\` | Dispatches a structured prompt envelope with trusted Box context, attachments, unfurled links, & flow input |
 | \`/ask <question>\` | \`ask\` | Places a decision card with clickable options for the human |
 | \`\u2234 ...\` | \`result\` | Materialized output card produced by terminal steps |
 
@@ -25622,41 +27373,56 @@ Fieldwork turns a plain-text spatial canvas into a live deterministic + agentic 
   - \`loop\` \u2014 repeats a subgraph up to \`max:N\` (default 3, max 8) until \`until: <cond>\` (e.g. \`max:3 until: contains("APPROVED")\`)
   - \`watch\` \u2014 marks reactive dependency
 
+## Rich Media & Links
+
+- Use \`field_add_link({ url, note?, cardId? })\` to SSRF-safely fetch and unfurl public webpages (OpenGraph title, description, thumbnail), images, or videos onto a card.
+- Use \`field_attach_file({ filePath, text?, cardId? })\` to attach workspace-confined local images, videos, PDFs, or text/data documents (text excerpts automatically flow into downstream \`/compute\` and \`/<role>\` prompts).
+
+## Multi-Harness Collaboration
+
+All harnesses installed via \`fieldwork install\` share the same live \`~/.fieldwork\` directory with cross-process advisory lockfiles and monotonic revisions:
+
+- Call \`field_agents\` to see which harnesses (e.g. Google Antigravity, Claude Code, Cursor, Web Canvas) are currently active on the canvas.
+- Target a specific harness in a card with \`/claude-code\`, \`/antigravity\`, or \`@claude-code\` / \`@antigravity\`.
+- Before working on a ready \`/<role>\` step, call \`field_claim_step({ cardId })\` to atomically claim it so no other connected harness duplicates the work.
+- When finished, call \`field_complete_step({ cardId, output })\` to materialize \`\u2234 Result\` and hand off downstream waves.
+
 ## Trust Boundary (Proposal -> Adopt)
 
 Actionable cards (\`/data\`, \`/compute\`, \`?\`, \`/sh\`, \`/<role>\`) and executable wires written by an agent enter as **Proposals** (\`blocked_trust\`) until the human clicks **Adopt** / **Arm** on the canvas. Never try to bypass this boundary; instead, call \`field_batch\` / \`field_put_card\`, show the canvas, and let the human click **Adopt**.
-
-## Execution Loop
-
-1. Use \`field_open\` to open the interactive canvas (or \`field_read\` for a text + Mermaid summary).
-2. Build or edit graphs atomically with \`field_batch\` (\`autoLayout: true\`).
-3. Call \`field_run\` to execute deterministic waves (\`/data\`, \`/compute\`, \`?\`, \`/sh\`).
-4. If \`pendingAgentSteps\` is non-empty, fulfill each ready \`/<role>\` step using its \`promptEnvelope\` and call \`field_complete_step({ cardId, output })\` to materialize \`\u2234 Result\` cards and resume downstream waves and loops.
-5. If \`blockedProposals\` is non-empty, ask the user to review and click **Adopt** on the canvas.
 `;
 var FIELDWORK_AGENTS_MD = `# Fieldwork
 
-Fieldwork is installed as a spatial programming canvas MCP server (\`field_open\`, \`field_read\`, \`field_batch\`, \`field_run\`, \`field_complete_step\`, \`field_ask\`).
+Fieldwork is installed as a spatial programming canvas MCP server (\`field_open\`, \`field_read\`, \`field_batch\`, \`field_run\`, \`field_claim_step\`, \`field_complete_step\`, \`field_ask\`, \`field_add_link\`, \`field_attach_file\`, \`field_agents\`).
 
-- Use Fieldwork when the user wants to map a system, visualize a multi-step workflow, run deterministic data transforms alongside agent steps, or collaborate spatially on a whiteboard.
+- Use Fieldwork when the user wants to map a system, visualize a multi-step workflow, attach media/links to a spatial desk, run deterministic data transforms alongside agent steps, or collaborate across multiple AI harnesses on one shared canvas.
 - Prefer \`field_batch\` with \`autoLayout: true\` when creating multi-card graphs.
+- Call \`field_claim_step\` before working on a ready \`/<role>\` step when multiple harnesses may be active.
 - Respect the Proposal -> Adopt trust boundary: agent-authored actionable cards wait for human adoption on the canvas before executing.
 `;
-function standardMcpServerEntry(binPath, dataDir) {
-  const args = [binPath, "mcp"];
-  if (dataDir) {
-    args.push(`--data-dir=${dataDir}`);
+function resolveSharedDataDir(explicit) {
+  if (explicit && explicit.trim().length > 0) {
+    return path7.resolve(explicit.trim());
   }
+  if (process.env.FIELDWORK_HOME && process.env.FIELDWORK_HOME.trim().length > 0) {
+    return path7.resolve(process.env.FIELDWORK_HOME.trim());
+  }
+  if (process.env.FIELDWORK_DATA_DIR && process.env.FIELDWORK_DATA_DIR.trim().length > 0) {
+    return path7.resolve(process.env.FIELDWORK_DATA_DIR.trim());
+  }
+  return path7.join(os.homedir(), `.${BRAND}`);
+}
+function standardMcpServerEntry(binPath, harness, sharedDataDir) {
   return {
     command: "node",
-    args
+    args: [binPath, "mcp", `--harness=${harness}`, `--data-dir=${sharedDataDir}`]
   };
 }
 function mergeMcpJsonFile(filePath, serverEntry) {
   let existing = {};
-  if (fs5.existsSync(filePath)) {
+  if (fs7.existsSync(filePath)) {
     try {
-      existing = JSON.parse(fs5.readFileSync(filePath, "utf8"));
+      existing = JSON.parse(fs7.readFileSync(filePath, "utf8"));
     } catch {
       existing = {};
     }
@@ -25666,8 +27432,8 @@ function mergeMcpJsonFile(filePath, serverEntry) {
   const next = { ...existing, mcpServers };
   const mergedJson = `${JSON.stringify(next, null, 2)}
 `;
-  fs5.mkdirSync(path5.dirname(filePath), { recursive: true });
-  fs5.writeFileSync(filePath, mergedJson, "utf8");
+  fs7.mkdirSync(path7.dirname(filePath), { recursive: true });
+  fs7.writeFileSync(filePath, mergedJson, "utf8");
   return { mergedJson };
 }
 async function tryRefreshAntigravityMcpServer() {
@@ -25694,12 +27460,17 @@ async function tryRefreshAntigravityMcpServer() {
     clearTimeout(timer);
   }
 }
-function antigravityMcpConfig() {
+function antigravityMcpConfig(sharedDataDir) {
   return {
     mcpServers: {
       [BRAND]: {
         command: "node",
-        args: ["${PLUGIN_ROOT}/bin/fieldwork.mjs", "mcp", "--data-dir=${PLUGIN_DATA}"],
+        args: [
+          "${PLUGIN_ROOT}/bin/fieldwork.mjs",
+          "mcp",
+          "--harness=antigravity",
+          `--data-dir=${sharedDataDir}`
+        ],
         env: {
           FIELDWORK_APP_HTML: "${PLUGIN_ROOT}/dist/canvas.html"
         }
@@ -25710,9 +27481,9 @@ function antigravityMcpConfig() {
 async function installHarness(rawTarget, opts) {
   const target = (rawTarget || "antigravity").toLowerCase();
   const cwd = opts.cwd ?? process.cwd();
-  const binPath = path5.resolve(opts.binPath);
-  const repoRoot = path5.resolve(opts.repoRoot);
-  const serverEntry = standardMcpServerEntry(binPath, opts.dataDir);
+  const binPath = path7.resolve(opts.binPath);
+  const repoRoot = path7.resolve(opts.repoRoot);
+  const sharedDataDir = resolveSharedDataDir(opts.dataDir);
   if (target === "all") {
     const ag = await installHarness("antigravity", opts);
     const cc = await installHarness("claude-code", opts);
@@ -25726,7 +27497,7 @@ async function installHarness(rawTarget, opts) {
     };
   }
   if (target === "antigravity") {
-    const mcpConfig = antigravityMcpConfig();
+    const mcpConfig = antigravityMcpConfig(sharedDataDir);
     if (opts.printOnly) {
       return {
         target,
@@ -25740,43 +27511,43 @@ async function installHarness(rawTarget, opts) {
         ].join("\n")
       };
     }
-    const pluginDir = path5.join(os.homedir(), ".gemini", "config", "plugins", BRAND);
+    const pluginDir = path7.join(os.homedir(), ".gemini", "config", "plugins", BRAND);
     const filesWritten = [];
-    fs5.mkdirSync(path5.join(pluginDir, "assets"), { recursive: true });
-    fs5.mkdirSync(path5.join(pluginDir, "bin"), { recursive: true });
-    fs5.mkdirSync(path5.join(pluginDir, "dist"), { recursive: true });
-    fs5.mkdirSync(path5.join(pluginDir, "skills", BRAND), { recursive: true });
-    fs5.mkdirSync(path5.join(pluginDir, "rules"), { recursive: true });
-    const manifestPath = path5.join(pluginDir, "plugin.json");
-    fs5.writeFileSync(manifestPath, `${JSON.stringify(PLUGIN_MANIFEST, null, 2)}
+    fs7.mkdirSync(path7.join(pluginDir, "assets"), { recursive: true });
+    fs7.mkdirSync(path7.join(pluginDir, "bin"), { recursive: true });
+    fs7.mkdirSync(path7.join(pluginDir, "dist"), { recursive: true });
+    fs7.mkdirSync(path7.join(pluginDir, "skills", BRAND), { recursive: true });
+    fs7.mkdirSync(path7.join(pluginDir, "rules"), { recursive: true });
+    const manifestPath = path7.join(pluginDir, "plugin.json");
+    fs7.writeFileSync(manifestPath, `${JSON.stringify(PLUGIN_MANIFEST, null, 2)}
 `, "utf8");
     filesWritten.push(manifestPath);
-    const mcpConfigPath = path5.join(pluginDir, "mcp_config.json");
-    fs5.writeFileSync(mcpConfigPath, `${JSON.stringify(mcpConfig, null, 2)}
+    const mcpConfigPath = path7.join(pluginDir, "mcp_config.json");
+    fs7.writeFileSync(mcpConfigPath, `${JSON.stringify(mcpConfig, null, 2)}
 `, "utf8");
     filesWritten.push(mcpConfigPath);
-    const skillPath = path5.join(pluginDir, "skills", BRAND, "SKILL.md");
-    fs5.writeFileSync(skillPath, FIELDWORK_SKILL_MD, "utf8");
+    const skillPath = path7.join(pluginDir, "skills", BRAND, "SKILL.md");
+    fs7.writeFileSync(skillPath, FIELDWORK_SKILL_MD, "utf8");
     filesWritten.push(skillPath);
-    const rulesPath = path5.join(pluginDir, "rules", "AGENTS.md");
-    fs5.writeFileSync(rulesPath, FIELDWORK_AGENTS_MD, "utf8");
+    const rulesPath = path7.join(pluginDir, "rules", "AGENTS.md");
+    fs7.writeFileSync(rulesPath, FIELDWORK_AGENTS_MD, "utf8");
     filesWritten.push(rulesPath);
-    const logoSrc = path5.join(repoRoot, "assets", "logo.svg");
-    const logoDst = path5.join(pluginDir, "assets", "logo.svg");
-    if (fs5.existsSync(logoSrc)) {
-      fs5.copyFileSync(logoSrc, logoDst);
+    const logoSrc = path7.join(repoRoot, "assets", "logo.svg");
+    const logoDst = path7.join(pluginDir, "assets", "logo.svg");
+    if (fs7.existsSync(logoSrc)) {
+      fs7.copyFileSync(logoSrc, logoDst);
       filesWritten.push(logoDst);
     }
-    const canvasSrc = path5.join(repoRoot, "dist", "canvas.html");
-    const canvasDst = path5.join(pluginDir, "dist", "canvas.html");
-    if (fs5.existsSync(canvasSrc)) {
-      fs5.copyFileSync(canvasSrc, canvasDst);
+    const canvasSrc = path7.join(repoRoot, "dist", "canvas.html");
+    const canvasDst = path7.join(pluginDir, "dist", "canvas.html");
+    if (fs7.existsSync(canvasSrc)) {
+      fs7.copyFileSync(canvasSrc, canvasDst);
       filesWritten.push(canvasDst);
     }
-    const binDst = path5.join(pluginDir, "bin", "fieldwork.mjs");
-    if (fs5.existsSync(binPath)) {
-      fs5.copyFileSync(binPath, binDst);
-      fs5.chmodSync(binDst, 493);
+    const binDst = path7.join(pluginDir, "bin", "fieldwork.mjs");
+    if (fs7.existsSync(binPath)) {
+      fs7.copyFileSync(binPath, binDst);
+      fs7.chmodSync(binDst, 493);
       filesWritten.push(binDst);
     }
     const refreshed = await tryRefreshAntigravityMcpServer();
@@ -25786,13 +27557,15 @@ async function installHarness(rawTarget, opts) {
       refreshedAntigravity: refreshed,
       output: [
         `Installed ${BRAND_DISPLAY} plugin for Antigravity at ${pluginDir}`,
+        `Shared data directory: ${sharedDataDir}`,
         `Files: ${filesWritten.length} written`,
         refreshed ? `Refreshed Antigravity MCP server (${BRAND}_${BRAND}) live.` : `Antigravity will auto-discover ${BRAND_DISPLAY} (open Side Pane "+" or Global Sidebar).`
       ].join("\n")
     };
   }
   if (target === "claude-code") {
-    const snippet = { mcpServers: { [BRAND]: serverEntry } };
+    const entry = standardMcpServerEntry(binPath, "claude-code", sharedDataDir);
+    const snippet = { mcpServers: { [BRAND]: entry } };
     if (opts.printOnly) {
       return {
         target,
@@ -25802,23 +27575,24 @@ async function installHarness(rawTarget, opts) {
           JSON.stringify(snippet, null, 2),
           "",
           "# Or via CLI:",
-          `claude mcp add ${BRAND} -- node ${binPath} mcp`
+          `claude mcp add ${BRAND} -- node ${binPath} mcp --harness=claude-code --data-dir=${sharedDataDir}`
         ].join("\n")
       };
     }
-    const mcpJsonPath = path5.join(cwd, ".mcp.json");
-    mergeMcpJsonFile(mcpJsonPath, serverEntry);
+    const mcpJsonPath = path7.join(cwd, ".mcp.json");
+    mergeMcpJsonFile(mcpJsonPath, entry);
     return {
       target,
       filesWritten: [mcpJsonPath],
       output: [
-        `Updated ${mcpJsonPath} with ${BRAND_DISPLAY} MCP server.`,
-        `You can also run: claude mcp add ${BRAND} -- node ${binPath} mcp`
+        `Updated ${mcpJsonPath} with ${BRAND_DISPLAY} MCP server (shared data: ${sharedDataDir}).`,
+        `You can also run: claude mcp add ${BRAND} -- node ${binPath} mcp --harness=claude-code --data-dir=${sharedDataDir}`
       ].join("\n")
     };
   }
   if (target === "cursor") {
-    const snippet = { mcpServers: { [BRAND]: serverEntry } };
+    const entry = standardMcpServerEntry(binPath, "cursor", sharedDataDir);
+    const snippet = { mcpServers: { [BRAND]: entry } };
     if (opts.printOnly) {
       return {
         target,
@@ -25826,16 +27600,17 @@ async function installHarness(rawTarget, opts) {
         output: ["# Cursor (.cursor/mcp.json)", JSON.stringify(snippet, null, 2)].join("\n")
       };
     }
-    const cursorPath = path5.join(cwd, ".cursor", "mcp.json");
-    mergeMcpJsonFile(cursorPath, serverEntry);
+    const cursorPath = path7.join(cwd, ".cursor", "mcp.json");
+    mergeMcpJsonFile(cursorPath, entry);
     return {
       target,
       filesWritten: [cursorPath],
-      output: `Updated ${cursorPath} with ${BRAND_DISPLAY} MCP server.`
+      output: `Updated ${cursorPath} with ${BRAND_DISPLAY} MCP server (shared data: ${sharedDataDir}).`
     };
   }
   if (target === "codex") {
-    const argsToml = serverEntry.args.map((a) => JSON.stringify(a)).join(", ");
+    const entry = standardMcpServerEntry(binPath, "codex", sharedDataDir);
+    const argsToml = entry.args.map((a) => JSON.stringify(a)).join(", ");
     return {
       target,
       filesWritten: [],
@@ -25848,7 +27623,8 @@ async function installHarness(rawTarget, opts) {
     };
   }
   if (target === "windsurf" || target === "claude-desktop" || target === "gemini-cli") {
-    const snippet = { mcpServers: { [BRAND]: serverEntry } };
+    const entry = standardMcpServerEntry(binPath, target, sharedDataDir);
+    const snippet = { mcpServers: { [BRAND]: entry } };
     const locations = {
       windsurf: "~/.codeium/windsurf/mcp_config.json",
       "claude-desktop": "~/Library/Application Support/Claude/claude_desktop_config.json",
@@ -25914,34 +27690,36 @@ function getStringFlag(flags, ...names) {
 }
 function resolveDataDir(flags) {
   const explicit = getStringFlag(flags, "data-dir", "data_dir");
-  if (explicit) return path6.resolve(explicit);
-  if (process.env.FIELDWORK_DATA_DIR) return path6.resolve(process.env.FIELDWORK_DATA_DIR);
-  return path6.join(os2.homedir(), `.${BRAND}`);
+  return resolveSharedDataDir(explicit);
 }
 function resolveRepoRoot() {
   const dir = import.meta.dirname ?? process.cwd();
-  if (path6.basename(dir) === "bin") {
-    return path6.resolve(dir, "..");
+  if (path8.basename(dir) === "bin") {
+    return path8.resolve(dir, "..");
   }
-  return path6.resolve(dir, "../..");
+  return path8.resolve(dir, "../..");
 }
 function resolveBinPath(repoRoot) {
   const arg1 = process.argv[1];
   if (arg1 && arg1.endsWith("fieldwork.mjs")) {
-    return path6.resolve(arg1);
+    return path8.resolve(arg1);
   }
-  return path6.join(repoRoot, "bin", "fieldwork.mjs");
+  return path8.join(repoRoot, "bin", "fieldwork.mjs");
 }
 function printHelp() {
   const lines = [
     `${BRAND_DISPLAY} v${VERSION} \u2014 Spatial Field Programming MCP + Canvas`,
     "",
     "Usage:",
-    `  ${BRAND} [mcp] [--data-dir <dir>]`,
-    `  ${BRAND} install [antigravity|claude-code|cursor|windsurf|claude-desktop|gemini-cli|codex|all] [--print]`,
+    `  ${BRAND} [mcp] [--data-dir <dir>] [--harness <name>] [--agent-name <label>]`,
+    `  ${BRAND} install [antigravity|claude-code|cursor|windsurf|claude-desktop|gemini-cli|codex|all] [--print] [--data-dir <dir>]`,
     `  ${BRAND} web [--port 7420] [--data-dir <dir>]`,
     `  ${BRAND} demo [--field main] [--data-dir <dir>]`,
     `  ${BRAND} run [--field main] [--data-dir <dir>] [--adopt-all]`,
+    "",
+    "Shared Data Directory:",
+    `  Defaults to $FIELDWORK_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
+    `  Codex, and \`${BRAND} web\` share one live canvas simultaneously.`,
     "",
     "Examples:",
     `  ${BRAND} install antigravity     Install self-contained plugin into Antigravity`,
@@ -25981,8 +27759,10 @@ ${BRAND_DISPLAY} Run \xB7 field="${report.field}" \xB7 waves=${report.wavesExecu
     console.log("(no executable events)");
   }
   if (report.blockedProposals.length > 0) {
-    console.log(`
-Blocked proposals (${report.blockedProposals.length}) \u2014 pass --adopt-all or click Adopt in the UI:`);
+    console.log(
+      `
+Blocked proposals (${report.blockedProposals.length}) \u2014 pass --adopt-all or click Adopt in the UI:`
+    );
     for (const bp of report.blockedProposals) {
       console.log(`  - [${bp.type}] ${bp.id}: ${bp.reason} (${bp.preview})`);
     }
@@ -25998,7 +27778,9 @@ Pending asks (${report.pendingAsks.length}):`);
     console.log(`
 Ready agent steps (${report.pendingAgentSteps.length}):`);
     for (const step of report.pendingAgentSteps) {
-      console.log(`  - ${step.cardId} (/${step.role}, iter ${step.loopIteration}): ${step.instruction.slice(0, 80)}`);
+      console.log(
+        `  - ${step.cardId} (/${step.role}, iter ${step.loopIteration}): ${step.instruction.slice(0, 80)}`
+      );
     }
   }
   console.log("");
@@ -26016,7 +27798,14 @@ async function main() {
   const dataDir = resolveDataDir(parsed.flags);
   switch (parsed.command) {
     case "mcp": {
-      await startStdioMcpServer({ dataDir, cwd: process.cwd() });
+      const harness = getStringFlag(parsed.flags, "harness");
+      const agentName = getStringFlag(parsed.flags, "agent-name", "agent_name");
+      await startStdioMcpServer({
+        dataDir,
+        cwd: process.cwd(),
+        harness,
+        agentName
+      });
       return;
     }
     case "install": {
@@ -26054,7 +27843,9 @@ async function main() {
       const fieldName = getStringFlag(parsed.flags, "field") ?? "main";
       const store = new FieldStore(dataDir);
       const doc = store.seedDemo(fieldName);
-      console.log(`Seeded demo field "${fieldName}" in ${dataDir} (${doc.cards.length} cards, ${doc.boxes.length} boxes, ${doc.wires.length} wires).`);
+      console.log(
+        `Seeded demo field "${fieldName}" in ${dataDir} (${doc.cards.length} cards, ${doc.boxes.length} boxes, ${doc.wires.length} wires).`
+      );
       return;
     }
     case "run": {

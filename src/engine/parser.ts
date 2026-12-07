@@ -1,5 +1,22 @@
 import type { CardKind, ParsedCard, TodoItem } from "../types.js";
 
+const KNOWN_HARNESSES = new Set([
+  "antigravity",
+  "claude-code",
+  "cursor",
+  "codex",
+  "gemini-cli",
+  "windsurf",
+  "claude-desktop",
+]);
+
+function normalizeHarness(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const lower = raw.toLowerCase().trim();
+  if (KNOWN_HARNESSES.has(lower)) return lower;
+  return null;
+}
+
 function extractTitle(firstLine: string): string {
   const boldMatch = firstLine.match(/\*\*([^*]+)\*\*/);
   if (boldMatch?.[1]) {
@@ -56,6 +73,19 @@ export function parseCard(text: string): ParsedCard {
     if (!mentionSet.has(mention)) {
       mentionSet.add(mention);
       mentions.push(mention);
+    }
+  }
+
+  // Extract http/https URLs
+  const urls: string[] = [];
+  const urlSet = new Set<string>();
+  const urlRegex = /https?:\/\/[^\s)\]>]+/gi;
+  let um: RegExpExecArray | null;
+  while ((um = urlRegex.exec(text)) !== null) {
+    const cleaned = um[0]!.replace(/[.,;:!?]+$/, "");
+    if (cleaned && !urlSet.has(cleaned)) {
+      urlSet.add(cleaned);
+      urls.push(cleaned);
     }
   }
 
@@ -154,16 +184,29 @@ export function parseCard(text: string): ParsedCard {
     }
   }
 
+  let targetHarness = normalizeHarness(role);
+  if (!targetHarness) {
+    for (const m of mentions) {
+      const norm = normalizeHarness(m);
+      if (norm) {
+        targetHarness = norm;
+        break;
+      }
+    }
+  }
+
   return {
     kind,
     title,
     role,
+    targetHarness,
     body,
     dataDepth,
     dataFile,
     todos,
     tags,
     mentions,
+    urls,
     foldedNotes,
     isActionable,
   };

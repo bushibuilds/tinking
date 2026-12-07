@@ -1,5 +1,6 @@
-import { DEFAULT_CARD_H, DEFAULT_CARD_W } from "../constants.js";
+import { DEFAULT_CARD_H, DEFAULT_CARD_W, DEFAULT_TERM_H } from "../constants.js";
 import type { Box, Card, FieldDocument } from "../types.js";
+import { parseCard } from "./parser.js";
 
 function boxContainsPoint(box: Box, cx: number, cy: number): boolean {
   return (
@@ -8,6 +9,33 @@ function boxContainsPoint(box: Box, cx: number, cy: number): boolean {
     cy >= box.y &&
     cy <= box.y + box.h
   );
+}
+
+export function estimateCardHeight(card: Card): number {
+  const parsed = parseCard(card.text);
+  if (parsed.kind === "shell") {
+    return Math.max(card.h, DEFAULT_TERM_H, 250);
+  }
+  const lines = card.text.split(/\r?\n/);
+  let visualLines = 0;
+  const charsPerLine = Math.max(24, Math.floor((card.w - 32) / 7.5));
+  for (const line of lines) {
+    visualLines += Math.max(1, Math.ceil(line.length / charsPerLine));
+  }
+  let est = 52 + visualLines * 20;
+  if (parsed.kind === "data") {
+    est = Math.max(est, 120 + Math.min(lines.length, 8) * 18);
+  }
+  if (parsed.kind === "result") {
+    est = Math.max(est, 116);
+  }
+  if (card.meta?.attachments?.length) {
+    est += card.meta.attachments.length * 96;
+  }
+  if (card.meta?.unfurls && Object.keys(card.meta.unfurls).length > 0) {
+    est += Object.keys(card.meta.unfurls).length * 96;
+  }
+  return Math.max(card.h, Math.min(est, 420));
 }
 
 export function syncBoxMembership(doc: FieldDocument): FieldDocument {
@@ -63,7 +91,7 @@ function rectsOverlap(
   by: number,
   bw: number,
   bh: number,
-  pad = 24,
+  pad = 28,
 ): boolean {
   return !(
     ax + aw + pad <= bx ||
@@ -84,7 +112,7 @@ export function findOpenSpot(
 
   const isFree = (x: number, y: number): boolean => {
     for (const c of doc.cards) {
-      if (rectsOverlap(x, y, w, h, c.x, c.y, c.w, c.h)) {
+      if (rectsOverlap(x, y, w, h, c.x, c.y, c.w, estimateCardHeight(c))) {
         return false;
       }
     }
@@ -95,13 +123,15 @@ export function findOpenSpot(
     return { x: startX, y: startY };
   }
 
-  // Try directly below nearCard first, then scan outward in a tidy grid
-  if (nearCard && isFree(nearCard.x, nearCard.y + nearCard.h + 40)) {
-    return { x: nearCard.x, y: nearCard.y + nearCard.h + 40 };
+  if (nearCard) {
+    const belowY = nearCard.y + estimateCardHeight(nearCard) + 44;
+    if (isFree(nearCard.x, belowY)) {
+      return { x: nearCard.x, y: belowY };
+    }
   }
 
-  const stepX = Math.max(w + 50, 310);
-  const stepY = Math.max(h + 40, 150);
+  const stepX = Math.max(w + 56, 310);
+  const stepY = Math.max(h + 44, 160);
 
   for (let ring = 0; ring < 12; ring++) {
     for (let col = 0; col <= ring; col++) {
@@ -126,7 +156,6 @@ export function autoLayoutField(doc: FieldDocument): FieldDocument {
   const cardById = new Map<string, Card>();
   for (const c of doc.cards) cardById.set(c.id, c);
 
-  // Build adjacency for card-to-card wires (excluding loop back-edges for topological depth)
   const inDegree = new Map<string, number>();
   const outgoing = new Map<string, string[]>();
   const wiredCardIds = new Set<string>();
@@ -146,7 +175,6 @@ export function autoLayoutField(doc: FieldDocument): FieldDocument {
     }
   }
 
-  // Group boxes first so their members stay tidily grouped
   const boxedCardIds = new Set<string>();
   let boxCursorX = 80;
   const boxTopY = 80;
@@ -157,7 +185,7 @@ export function autoLayoutField(doc: FieldDocument): FieldDocument {
     const padX = 24;
     const padTop = 52;
     const padBottom = 24;
-    const gapY = 20;
+    const gapY = 40;
 
     box.x = boxCursorX;
     box.y = boxTopY;
@@ -167,9 +195,10 @@ export function autoLayoutField(doc: FieldDocument): FieldDocument {
 
     for (const m of members) {
       boxedCardIds.add(m.id);
+      const mh = estimateCardHeight(m);
       m.x = box.x + padX;
       m.y = innerY;
-      innerY += m.h + gapY;
+      innerY += mh + gapY;
       if (m.w > maxMemberW) maxMemberW = m.w;
     }
 
@@ -185,7 +214,6 @@ export function autoLayoutField(doc: FieldDocument): FieldDocument {
     }
   }
 
-  // Topological column assignment for non-boxed wired cards
   const colOf = new Map<string, number>();
   const queue: string[] = [];
 
@@ -214,7 +242,6 @@ export function autoLayoutField(doc: FieldDocument): FieldDocument {
     }
   }
 
-  // Any remaining wired cards (e.g., in cycles)
   for (const id of wiredCardIds) {
     if (!boxedCardIds.has(id) && !colOf.has(id)) {
       colOf.set(id, 0);
@@ -222,7 +249,7 @@ export function autoLayoutField(doc: FieldDocument): FieldDocument {
   }
 
   const dagStartY = doc.boxes.length > 0 ? maxBoxBottom + 60 : 80;
-  const colRows = new Map<number, number>();
+  const colCursorY = new Map<number, number>();
   let maxDagY = dagStartY;
 
   const wiredList = doc.cards.filter(
@@ -232,26 +259,28 @@ export function autoLayoutField(doc: FieldDocument): FieldDocument {
 
   for (const card of wiredList) {
     const col = colOf.get(card.id) ?? 0;
-    const row = colRows.get(col) ?? 0;
-    colRows.set(col, row + 1);
-    card.x = 80 + col * 330;
-    card.y = dagStartY + row * 170;
-    if (card.y + card.h > maxDagY) {
-      maxDagY = card.y + card.h;
+    const y = colCursorY.get(col) ?? dagStartY;
+    const estH = estimateCardHeight(card);
+    card.x = 80 + col * 340;
+    card.y = y;
+    colCursorY.set(col, y + estH + 44);
+    if (card.y + estH > maxDagY) {
+      maxDagY = card.y + estH;
     }
   }
 
-  // Tidy grid for unwired, non-boxed cards
   const unwired = doc.cards.filter(
     (c) => !wiredCardIds.has(c.id) && !boxedCardIds.has(c.id),
   );
-  const gridStartY = wiredList.length > 0 ? maxDagY + 70 : dagStartY;
+  const gridStartY = wiredList.length > 0 ? maxDagY + 60 : dagStartY;
   const cols = 3;
+  const gridColY = new Array<number>(cols).fill(gridStartY);
   unwired.forEach((card, idx) => {
     const col = idx % cols;
-    const row = Math.floor(idx / cols);
-    card.x = 80 + col * 330;
-    card.y = gridStartY + row * 170;
+    const estH = estimateCardHeight(card);
+    card.x = 80 + col * 340;
+    card.y = gridColY[col]!;
+    gridColY[col] = card.y + estH + 44;
   });
 
   syncBoxMembership(doc);

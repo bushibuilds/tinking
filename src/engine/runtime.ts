@@ -19,6 +19,8 @@ import {
 } from "../constants.js";
 import type {
   AgentDispatchStep,
+  AgentPresence,
+  AttachmentItem,
   Author,
   BatchOps,
   Box,
@@ -34,19 +36,158 @@ import type {
   PutWireInput,
   RunReport,
   TrustState,
+  UnfurledLink,
   WaveEvent,
   Wire,
 } from "../types.js";
-import { loadDataCard, runComputePipeline } from "./compute.js";
+import { loadDataCard, parseStructuredText, runComputePipeline } from "./compute.js";
 import { evaluatePredicate } from "./expr.js";
 import { computeCardTrust, computeWireTrust, fingerprintWire, sha256 } from "./hash.js";
+import {
+  inferMimeType,
+  readAssetBuffer,
+  storeAssetBuffer,
+  unfurlUrl,
+} from "./media.js";
 import { parseCard, toggleTodoInText } from "./parser.js";
+import { listActivePresence, touchPresence } from "./presence.js";
 import {
   autoLayoutField,
   findOpenSpot,
   moveBoxWithMembers,
   syncBoxMembership,
 } from "./spatial.js";
+
+const LOCK_STALE_MS = 10_000;
+const LOCK_LIVE_PID_STALE_MS = 30_000;
+const LOCK_DEAD_PID_GRACE_MS = 400;
+const LOCK_TIMEOUT_MS = 3_000;
+const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepSync(ms: number): void {
+  Atomics.wait(SLEEP_BUF, 0, 0, ms);
+}
+
+function isLockPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === "EPERM";
+  }
+}
+
+function shouldBreakStaleLock(lockPath: string): boolean {
+  try {
+    const st = fs.statSync(lockPath);
+    const age = Date.now() - st.mtimeMs;
+    if (age < LOCK_DEAD_PID_GRACE_MS) return false;
+    const raw = fs.readFileSync(lockPath, "utf8").trim();
+    const pid = parseInt(raw.split(":")[0] ?? "", 10);
+    if (!Number.isNaN(pid) && pid > 0) {
+      if (!isLockPidAlive(pid)) return true;
+      return age > LOCK_LIVE_PID_STALE_MS;
+    }
+    return age > LOCK_STALE_MS;
+  } catch {
+    return false;
+  }
+}
+
+function acquireLockSync(lockPath: string): void {
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+  const deadline = Date.now() + LOCK_TIMEOUT_MS;
+  while (true) {
+    try {
+      const fd = fs.openSync(lockPath, "wx");
+      fs.writeFileSync(fd, `${process.pid}:${Date.now()}\n`, "utf8");
+      fs.closeSync(fd);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code !== "EEXIST") throw err;
+
+      if (shouldBreakStaleLock(lockPath)) {
+        try {
+          fs.unlinkSync(lockPath);
+        } catch {
+          // Ignore concurrent unlink
+        }
+        continue;
+      }
+
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out waiting for field lock: ${lockPath}`);
+      }
+      sleepSync(12);
+    }
+  }
+}
+
+function releaseLock(lockPath: string): void {
+  try {
+    fs.unlinkSync(lockPath);
+  } catch {
+    // Ignore if already removed
+  }
+}
+
+export function withFieldLock<T>(
+  dataDir: string,
+  fieldName: string,
+  fn: () => T,
+): T {
+  const safe = sanitizeFieldName(fieldName);
+  const lockPath = path.join(path.resolve(dataDir), "locks", `${safe}.lock`);
+  acquireLockSync(lockPath);
+  try {
+    return fn();
+  } finally {
+    releaseLock(lockPath);
+  }
+}
+
+export async function withFieldLockAsync<T>(
+  dataDir: string,
+  fieldName: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const safe = sanitizeFieldName(fieldName);
+  const lockPath = path.join(path.resolve(dataDir), "locks", `${safe}.lock`);
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+  const deadline = Date.now() + LOCK_TIMEOUT_MS;
+
+  while (true) {
+    try {
+      const fd = fs.openSync(lockPath, "wx");
+      fs.writeFileSync(fd, `${process.pid}:${Date.now()}\n`, "utf8");
+      fs.closeSync(fd);
+      break;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code !== "EEXIST") throw err;
+      if (shouldBreakStaleLock(lockPath)) {
+        try {
+          fs.unlinkSync(lockPath);
+        } catch {
+          // Ignore concurrent unlink
+        }
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out waiting for field lock: ${lockPath}`);
+      }
+      await new Promise((r) => setTimeout(r, 15));
+    }
+  }
+
+  try {
+    return await fn();
+  } finally {
+    releaseLock(lockPath);
+  }
+}
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -260,6 +401,31 @@ export function compileSubgraph(
 
   const trustedContext: CompiledContextEntry[] = [];
   const untrustedNotes: CompiledContextEntry[] = [];
+  const attachments: AttachmentItem[] = [];
+  const seenAssetIds = new Set<string>();
+  const unfurls: UnfurledLink[] = [];
+  const seenUnfurlUrls = new Set<string>();
+
+  const collectMedia = (c: Card): void => {
+    if (c.meta?.attachments) {
+      for (const att of c.meta.attachments) {
+        if (!seenAssetIds.has(att.assetId)) {
+          seenAssetIds.add(att.assetId);
+          attachments.push(att);
+        }
+      }
+    }
+    if (c.meta?.unfurls) {
+      for (const u of Object.values(c.meta.unfurls)) {
+        if (!seenUnfurlUrls.has(u.url)) {
+          seenUnfurlUrls.add(u.url);
+          unfurls.push(u);
+        }
+      }
+    }
+  };
+
+  collectMedia(card);
 
   const contextWires = doc.wires.filter(
     (w) => w.toId === cardId && w.kind === "context",
@@ -308,6 +474,7 @@ export function compileSubgraph(
 
     if (trusted) {
       trustedContext.push(entry);
+      collectMedia(source);
     } else {
       untrustedNotes.push(entry);
     }
@@ -332,13 +499,32 @@ export function compileSubgraph(
 
   const sections: string[] = [];
   sections.push(
-    `## Task\nRole: /${role} (card: ${card.id}${loopIteration > 1 ? `, iteration ${loopIteration}` : ""})\n\n${instruction}`,
+    `## Task\nRole: /${role} (card: ${card.id}${parsed.targetHarness ? `, harness: ${parsed.targetHarness}` : ""}${loopIteration > 1 ? `, iteration ${loopIteration}` : ""})\n\n${instruction}`,
   );
 
   if (serializedFlow) {
     sections.push(`## Flow Input\n\`\`\`json\n${serializedFlow}\n\`\`\``);
   } else {
     sections.push(`## Flow Input\n(none)`);
+  }
+
+  if (attachments.length > 0) {
+    const attBlocks = attachments.map((a) => {
+      const header = `- **${a.name}** (${a.kind}, ${a.mimeType}, ${a.sizeBytes} bytes, assetId: \`${a.assetId}\`)`;
+      if (a.textExcerpt) {
+        return `${header}\n\`\`\`text\n${a.textExcerpt}\n\`\`\``;
+      }
+      return header;
+    });
+    sections.push(`## Attachments\n${attBlocks.join("\n\n")}`);
+  }
+
+  if (unfurls.length > 0) {
+    const linkBlocks = unfurls.map(
+      (u) =>
+        `- **${u.title}** (${u.domain}, ${u.kind}): ${u.url}${u.description ? `\n  ${u.description}` : ""}`,
+    );
+    sections.push(`## Linked Resources\n${linkBlocks.join("\n")}`);
   }
 
   if (trustedContext.length > 0) {
@@ -368,10 +554,14 @@ export function compileSubgraph(
   return {
     cardId: card.id,
     role,
+    targetHarness: parsed.targetHarness ?? null,
+    claimedBy: card.meta?.claimedBy ?? null,
     instruction,
     flowInput,
     trustedContext,
     untrustedNotes,
+    attachments,
+    unfurls,
     loopIteration,
     promptEnvelope,
   };
@@ -417,6 +607,7 @@ export class FieldStore {
       const parsed = JSON.parse(raw) as FieldDocument;
       return {
         version: 1,
+        revision: typeof parsed.revision === "number" ? parsed.revision : 0,
         name: parsed.name || safe,
         updatedAt: parsed.updatedAt || new Date().toISOString(),
         camera: parsed.camera || { x: 0, y: 0, zoom: 1 },
@@ -428,6 +619,7 @@ export class FieldStore {
 
     return {
       version: 1,
+      revision: 0,
       name: safe,
       updatedAt: new Date().toISOString(),
       camera: { x: 0, y: 0, zoom: 1 },
@@ -464,7 +656,26 @@ export class FieldStore {
       cardTrust,
       wireTrust,
       fields,
+      presence: listActivePresence(this.dataDir),
     };
+  }
+
+  touchPresence(input: Omit<AgentPresence, "lastSeenAt">): AgentPresence {
+    return touchPresence(this.dataDir, input);
+  }
+
+  listPresence(): AgentPresence[] {
+    return listActivePresence(this.dataDir);
+  }
+
+  getAsset(assetId: string): {
+    buffer: Buffer;
+    mimeType: string;
+    name: string;
+    sizeBytes: number;
+    filePath: string;
+  } {
+    return readAssetBuffer(this.dataDir, assetId);
   }
 
   private recordUndoSnapshot(fieldName: string, content: string): void {
@@ -506,6 +717,7 @@ export class FieldStore {
     if (syncBoxes) {
       syncBoxMembership(doc);
     }
+    doc.revision = (doc.revision ?? 0) + 1;
     doc.updatedAt = new Date().toISOString();
 
     const tmpPath = `${filePath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
@@ -519,86 +731,94 @@ export class FieldStore {
   }
 
   undo(fieldName: string): FieldDocument | null {
-    const dir = this.fieldUndoDir(fieldName);
-    if (!fs.existsSync(dir)) return null;
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
-    if (files.length === 0) return null;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const dir = this.fieldUndoDir(fieldName);
+      if (!fs.existsSync(dir)) return null;
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
+      if (files.length === 0) return null;
 
-    const latest = files[files.length - 1]!;
-    const fullPath = path.join(dir, latest);
-    const raw = fs.readFileSync(fullPath, "utf8");
-    fs.unlinkSync(fullPath);
+      const latest = files[files.length - 1]!;
+      const fullPath = path.join(dir, latest);
+      const raw = fs.readFileSync(fullPath, "utf8");
+      fs.unlinkSync(fullPath);
 
-    const restored = JSON.parse(raw) as FieldDocument;
-    return this.writeDoc(restored, false, false);
+      const restored = JSON.parse(raw) as FieldDocument;
+      return this.writeDoc(restored, false, false);
+    });
   }
 
   putCard(fieldName: string, input: PutCardInput): Card {
-    const doc = this.load(fieldName);
-    const now = new Date().toISOString();
-    const parsed = parseCard(input.text);
-    const existing = input.id ? doc.cards.find((c) => c.id === input.id) : undefined;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const now = new Date().toISOString();
+      const parsed = parseCard(input.text);
+      const existing = input.id ? doc.cards.find((c) => c.id === input.id) : undefined;
 
-    if (existing) {
-      if (existing.locked && input.author && input.author !== "user") {
-        throw new Error(`Card is locked: ${existing.id}`);
-      }
-      const textChanged = existing.text !== input.text;
-      if (textChanged) {
-        existing.text = input.text;
-        if (input.author === "user") {
-          existing.author = "user";
-        } else if (input.author && existing.author === "user") {
-          existing.author = input.author;
-          existing.adoptedHash = null;
+      if (existing) {
+        if (existing.locked && input.author && input.author !== "user") {
+          throw new Error(`Card is locked: ${existing.id}`);
         }
-        // If card.author !== "user", leave adoptedHash as-is so trust becomes changed_since_adopted
-        existing.status = "idle";
+        const textChanged = existing.text !== input.text;
+        if (textChanged) {
+          existing.text = input.text;
+          if (input.author === "user") {
+            existing.author = "user";
+          } else if (input.author && existing.author === "user") {
+            existing.author = input.author;
+            existing.adoptedHash = null;
+          }
+          // If card.author !== "user", leave adoptedHash as-is so trust becomes changed_since_adopted
+          existing.status = "idle";
+        }
+        if (input.x !== undefined) existing.x = input.x;
+        if (input.y !== undefined) existing.y = input.y;
+        if (input.w !== undefined) existing.w = input.w;
+        if (input.h !== undefined) existing.h = input.h;
+        if (input.color !== undefined) existing.color = input.color;
+        if (input.boxId !== undefined) existing.boxId = input.boxId;
+        if (input.locked !== undefined) existing.locked = input.locked;
+        if (input.meta) {
+          existing.meta = { ...(existing.meta ?? {}), ...input.meta };
+        }
+        existing.updatedAt = now;
+        this.save(doc, true);
+        return existing;
       }
-      if (input.x !== undefined) existing.x = input.x;
-      if (input.y !== undefined) existing.y = input.y;
-      if (input.w !== undefined) existing.w = input.w;
-      if (input.h !== undefined) existing.h = input.h;
-      if (input.color !== undefined) existing.color = input.color;
-      if (input.boxId !== undefined) existing.boxId = input.boxId;
-      if (input.locked !== undefined) existing.locked = input.locked;
-      existing.updatedAt = now;
+
+      const w =
+        input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : DEFAULT_CARD_W);
+      const h =
+        input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : DEFAULT_CARD_H);
+      const spot =
+        input.x !== undefined && input.y !== undefined
+          ? { x: input.x, y: input.y }
+          : findOpenSpot(doc, w, h);
+
+      const card: Card = {
+        id: input.id || makeId("card"),
+        x: spot.x,
+        y: spot.y,
+        w,
+        h,
+        text: input.text,
+        color: input.color ?? defaultColorForKind(parsed.kind),
+        boxId: input.boxId ?? null,
+        locked: input.locked ?? false,
+        author: input.author ?? "user",
+        adoptedHash: null,
+        status: "idle",
+        lastOutput: null,
+        lastError: null,
+        lastRunAt: null,
+        createdAt: now,
+        updatedAt: now,
+        ...(input.meta ? { meta: { ...input.meta } } : {}),
+      };
+
+      doc.cards.push(card);
       this.save(doc, true);
-      return existing;
-    }
-
-    const w =
-      input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : DEFAULT_CARD_W);
-    const h =
-      input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : DEFAULT_CARD_H);
-    const spot =
-      input.x !== undefined && input.y !== undefined
-        ? { x: input.x, y: input.y }
-        : findOpenSpot(doc, w, h);
-
-    const card: Card = {
-      id: input.id || makeId("card"),
-      x: spot.x,
-      y: spot.y,
-      w,
-      h,
-      text: input.text,
-      color: input.color ?? defaultColorForKind(parsed.kind),
-      boxId: input.boxId ?? null,
-      locked: input.locked ?? false,
-      author: input.author ?? "user",
-      adoptedHash: null,
-      status: "idle",
-      lastOutput: null,
-      lastError: null,
-      lastRunAt: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    doc.cards.push(card);
-    this.save(doc, true);
-    return card;
+      return card;
+    });
   }
 
   moveCard(
@@ -609,73 +829,81 @@ export class FieldStore {
     w?: number,
     h?: number,
   ): Card {
-    const doc = this.load(fieldName);
-    const card = doc.cards.find((c) => c.id === cardId);
-    if (!card) {
-      throw new Error(`Card not found: ${cardId}`);
-    }
-    card.x = x;
-    card.y = y;
-    if (w !== undefined) card.w = w;
-    if (h !== undefined) card.h = h;
-    card.updatedAt = new Date().toISOString();
-    this.save(doc, true);
-    return card;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const card = doc.cards.find((c) => c.id === cardId);
+      if (!card) {
+        throw new Error(`Card not found: ${cardId}`);
+      }
+      card.x = x;
+      card.y = y;
+      if (w !== undefined) card.w = w;
+      if (h !== undefined) card.h = h;
+      card.updatedAt = new Date().toISOString();
+      this.save(doc, true);
+      return card;
+    });
   }
 
   toggleTodo(fieldName: string, cardId: string, lineIndex: number): Card {
-    const doc = this.load(fieldName);
-    const card = doc.cards.find((c) => c.id === cardId);
-    if (!card) {
-      throw new Error(`Card not found: ${cardId}`);
-    }
-    card.text = toggleTodoInText(card.text, lineIndex);
-    card.updatedAt = new Date().toISOString();
-    this.save(doc, true);
-    return card;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const card = doc.cards.find((c) => c.id === cardId);
+      if (!card) {
+        throw new Error(`Card not found: ${cardId}`);
+      }
+      card.text = toggleTodoInText(card.text, lineIndex);
+      card.updatedAt = new Date().toISOString();
+      this.save(doc, true);
+      return card;
+    });
   }
 
   deleteCard(fieldName: string, cardId: string): boolean {
-    const doc = this.load(fieldName);
-    const idx = doc.cards.findIndex((c) => c.id === cardId);
-    if (idx === -1) return false;
-    doc.cards.splice(idx, 1);
-    doc.wires = doc.wires.filter((w) => w.fromId !== cardId && w.toId !== cardId);
-    this.save(doc, true);
-    return true;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const idx = doc.cards.findIndex((c) => c.id === cardId);
+      if (idx === -1) return false;
+      doc.cards.splice(idx, 1);
+      doc.wires = doc.wires.filter((w) => w.fromId !== cardId && w.toId !== cardId);
+      this.save(doc, true);
+      return true;
+    });
   }
 
   putBox(fieldName: string, input: PutBoxInput): Box {
-    const doc = this.load(fieldName);
-    const existing = input.id ? doc.boxes.find((b) => b.id === input.id) : undefined;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const existing = input.id ? doc.boxes.find((b) => b.id === input.id) : undefined;
 
-    if (existing) {
-      existing.title = input.title;
-      if (input.x !== undefined) existing.x = input.x;
-      if (input.y !== undefined) existing.y = input.y;
-      if (input.w !== undefined) existing.w = input.w;
-      if (input.h !== undefined) existing.h = input.h;
-      if (input.color !== undefined) existing.color = input.color;
-      if (input.locked !== undefined) existing.locked = input.locked;
+      if (existing) {
+        existing.title = input.title;
+        if (input.x !== undefined) existing.x = input.x;
+        if (input.y !== undefined) existing.y = input.y;
+        if (input.w !== undefined) existing.w = input.w;
+        if (input.h !== undefined) existing.h = input.h;
+        if (input.color !== undefined) existing.color = input.color;
+        if (input.locked !== undefined) existing.locked = input.locked;
+        this.save(doc, true);
+        return existing;
+      }
+
+      const box: Box = {
+        id: input.id || makeId("box"),
+        title: input.title,
+        x: input.x ?? 80,
+        y: input.y ?? 80,
+        w: input.w ?? DEFAULT_BOX_W,
+        h: input.h ?? DEFAULT_BOX_H,
+        color: input.color ?? "paper",
+        locked: input.locked ?? false,
+        author: input.author ?? "user",
+      };
+
+      doc.boxes.push(box);
       this.save(doc, true);
-      return existing;
-    }
-
-    const box: Box = {
-      id: input.id || makeId("box"),
-      title: input.title,
-      x: input.x ?? 80,
-      y: input.y ?? 80,
-      w: input.w ?? DEFAULT_BOX_W,
-      h: input.h ?? DEFAULT_BOX_H,
-      color: input.color ?? "paper",
-      locked: input.locked ?? false,
-      author: input.author ?? "user",
-    };
-
-    doc.boxes.push(box);
-    this.save(doc, true);
-    return box;
+      return box;
+    });
   }
 
   moveBox(
@@ -686,271 +914,289 @@ export class FieldStore {
     w?: number,
     h?: number,
   ): Box {
-    const doc = this.load(fieldName);
-    const box = doc.boxes.find((b) => b.id === boxId);
-    if (!box) {
-      throw new Error(`Box not found: ${boxId}`);
-    }
-    moveBoxWithMembers(doc, boxId, x, y);
-    if (w !== undefined) box.w = w;
-    if (h !== undefined) box.h = h;
-    // Do NOT run syncBoxMembership here so moving a box does not capture non-member cards it lands over
-    this.writeDoc(doc, true, false);
-    return box;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const box = doc.boxes.find((b) => b.id === boxId);
+      if (!box) {
+        throw new Error(`Box not found: ${boxId}`);
+      }
+      moveBoxWithMembers(doc, boxId, x, y);
+      if (w !== undefined) box.w = w;
+      if (h !== undefined) box.h = h;
+      // Do NOT run syncBoxMembership here so moving a box does not capture non-member cards it lands over
+      this.writeDoc(doc, true, false);
+      return box;
+    });
   }
 
   deleteBox(fieldName: string, boxId: string): boolean {
-    const doc = this.load(fieldName);
-    const idx = doc.boxes.findIndex((b) => b.id === boxId);
-    if (idx === -1) return false;
-    doc.boxes.splice(idx, 1);
-    for (const card of doc.cards) {
-      if (card.boxId === boxId) {
-        card.boxId = null;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const idx = doc.boxes.findIndex((b) => b.id === boxId);
+      if (idx === -1) return false;
+      doc.boxes.splice(idx, 1);
+      for (const card of doc.cards) {
+        if (card.boxId === boxId) {
+          card.boxId = null;
+        }
       }
-    }
-    doc.wires = doc.wires.filter((w) => w.fromId !== boxId && w.toId !== boxId);
-    this.writeDoc(doc, true, false);
-    return true;
+      doc.wires = doc.wires.filter((w) => w.fromId !== boxId && w.toId !== boxId);
+      this.writeDoc(doc, true, false);
+      return true;
+    });
   }
 
   putWire(fieldName: string, input: PutWireInput): Wire {
-    const doc = this.load(fieldName);
-    const kind = input.kind ?? "flow";
-    const existing = doc.wires.find(
-      (w) =>
-        (input.id && w.id === input.id) ||
-        (w.fromId === input.fromId && w.toId === input.toId && w.kind === kind),
-    );
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const kind = input.kind ?? "flow";
+      const existing = doc.wires.find(
+        (w) =>
+          (input.id && w.id === input.id) ||
+          (w.fromId === input.fromId && w.toId === input.toId && w.kind === kind),
+      );
 
-    if (existing) {
-      const labelChanged = input.label !== undefined && input.label !== existing.label;
-      if (input.label !== undefined) existing.label = input.label;
-      if (input.author === "user") {
-        existing.author = "user";
-      } else if (labelChanged && input.author && existing.author === "user") {
-        existing.author = input.author;
-        existing.armedHash = null;
+      if (existing) {
+        const labelChanged = input.label !== undefined && input.label !== existing.label;
+        if (input.label !== undefined) existing.label = input.label;
+        if (input.author === "user") {
+          existing.author = "user";
+        } else if (labelChanged && input.author && existing.author === "user") {
+          existing.author = input.author;
+          existing.armedHash = null;
+        }
+        this.save(doc, true);
+        return existing;
       }
+
+      const wire: Wire = {
+        id: input.id || makeId("wire"),
+        fromId: input.fromId,
+        toId: input.toId,
+        kind,
+        label: input.label ?? "",
+        author: input.author ?? "user",
+        armedHash: null,
+      };
+
+      doc.wires.push(wire);
       this.save(doc, true);
-      return existing;
-    }
-
-    const wire: Wire = {
-      id: input.id || makeId("wire"),
-      fromId: input.fromId,
-      toId: input.toId,
-      kind,
-      label: input.label ?? "",
-      author: input.author ?? "user",
-      armedHash: null,
-    };
-
-    doc.wires.push(wire);
-    this.save(doc, true);
-    return wire;
+      return wire;
+    });
   }
 
   deleteWire(fieldName: string, wireId: string): boolean {
-    const doc = this.load(fieldName);
-    const idx = doc.wires.findIndex((w) => w.id === wireId);
-    if (idx === -1) return false;
-    doc.wires.splice(idx, 1);
-    this.save(doc, true);
-    return true;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const idx = doc.wires.findIndex((w) => w.id === wireId);
+      if (idx === -1) return false;
+      doc.wires.splice(idx, 1);
+      this.save(doc, true);
+      return true;
+    });
   }
 
   batch(fieldName: string, ops: BatchOps): FieldDocument {
-    const doc = this.load(fieldName);
-    const now = new Date().toISOString();
-    const defaultAuthor: Author = ops.author ?? "user";
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const now = new Date().toISOString();
+      const defaultAuthor: Author = ops.author ?? "user";
 
-    // Deletes first
-    if (ops.deleteWireIds?.length) {
-      const del = new Set(ops.deleteWireIds);
-      doc.wires = doc.wires.filter((w) => !del.has(w.id));
-    }
-    if (ops.deleteCardIds?.length) {
-      const del = new Set(ops.deleteCardIds);
-      doc.cards = doc.cards.filter((c) => !del.has(c.id));
-      doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
-    }
-    if (ops.deleteBoxIds?.length) {
-      const del = new Set(ops.deleteBoxIds);
-      doc.boxes = doc.boxes.filter((b) => !del.has(b.id));
-      for (const c of doc.cards) {
-        if (c.boxId && del.has(c.boxId)) c.boxId = null;
+      // Deletes first
+      if (ops.deleteWireIds?.length) {
+        const del = new Set(ops.deleteWireIds);
+        doc.wires = doc.wires.filter((w) => !del.has(w.id));
       }
-      doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
-    }
+      if (ops.deleteCardIds?.length) {
+        const del = new Set(ops.deleteCardIds);
+        doc.cards = doc.cards.filter((c) => !del.has(c.id));
+        doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
+      }
+      if (ops.deleteBoxIds?.length) {
+        const del = new Set(ops.deleteBoxIds);
+        doc.boxes = doc.boxes.filter((b) => !del.has(b.id));
+        for (const c of doc.cards) {
+          if (c.boxId && del.has(c.boxId)) c.boxId = null;
+        }
+        doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
+      }
 
-    // Boxes
-    if (ops.boxes?.length) {
-      for (const input of ops.boxes) {
-        const existing = input.id
-          ? doc.boxes.find((b) => b.id === input.id)
-          : undefined;
-        if (existing) {
-          existing.title = input.title;
-          if (input.x !== undefined) existing.x = input.x;
-          if (input.y !== undefined) existing.y = input.y;
-          if (input.w !== undefined) existing.w = input.w;
-          if (input.h !== undefined) existing.h = input.h;
-          if (input.color !== undefined) existing.color = input.color;
-          if (input.locked !== undefined) existing.locked = input.locked;
-        } else {
-          doc.boxes.push({
-            id: input.id || makeId("box"),
-            title: input.title,
-            x: input.x ?? 80,
-            y: input.y ?? 80,
-            w: input.w ?? DEFAULT_BOX_W,
-            h: input.h ?? DEFAULT_BOX_H,
-            color: input.color ?? "paper",
-            locked: input.locked ?? false,
-            author: input.author ?? defaultAuthor,
-          });
+      // Boxes
+      if (ops.boxes?.length) {
+        for (const input of ops.boxes) {
+          const existing = input.id
+            ? doc.boxes.find((b) => b.id === input.id)
+            : undefined;
+          if (existing) {
+            existing.title = input.title;
+            if (input.x !== undefined) existing.x = input.x;
+            if (input.y !== undefined) existing.y = input.y;
+            if (input.w !== undefined) existing.w = input.w;
+            if (input.h !== undefined) existing.h = input.h;
+            if (input.color !== undefined) existing.color = input.color;
+            if (input.locked !== undefined) existing.locked = input.locked;
+          } else {
+            doc.boxes.push({
+              id: input.id || makeId("box"),
+              title: input.title,
+              x: input.x ?? 80,
+              y: input.y ?? 80,
+              w: input.w ?? DEFAULT_BOX_W,
+              h: input.h ?? DEFAULT_BOX_H,
+              color: input.color ?? "paper",
+              locked: input.locked ?? false,
+              author: input.author ?? defaultAuthor,
+            });
+          }
         }
       }
-    }
 
-    // Cards
-    if (ops.cards?.length) {
-      for (const input of ops.cards) {
-        const parsed = parseCard(input.text);
-        const existing = input.id
-          ? doc.cards.find((c) => c.id === input.id)
-          : undefined;
-        if (existing) {
-          const effAuthor = input.author ?? ops.author;
-          if (existing.locked && effAuthor && effAuthor !== "user") {
-            throw new Error(`Card is locked: ${existing.id}`);
-          }
-          if (existing.text !== input.text) {
-            existing.text = input.text;
-            if ((effAuthor ?? defaultAuthor) === "user") {
-              existing.author = "user";
-            } else if (effAuthor && existing.author === "user") {
-              existing.author = effAuthor;
-              existing.adoptedHash = null;
+      // Cards
+      if (ops.cards?.length) {
+        for (const input of ops.cards) {
+          const parsed = parseCard(input.text);
+          const existing = input.id
+            ? doc.cards.find((c) => c.id === input.id)
+            : undefined;
+          if (existing) {
+            const effAuthor = input.author ?? ops.author;
+            if (existing.locked && effAuthor && effAuthor !== "user") {
+              throw new Error(`Card is locked: ${existing.id}`);
             }
-            existing.status = "idle";
+            if (existing.text !== input.text) {
+              existing.text = input.text;
+              if ((effAuthor ?? defaultAuthor) === "user") {
+                existing.author = "user";
+              } else if (effAuthor && existing.author === "user") {
+                existing.author = effAuthor;
+                existing.adoptedHash = null;
+              }
+              existing.status = "idle";
+            }
+            if (input.x !== undefined) existing.x = input.x;
+            if (input.y !== undefined) existing.y = input.y;
+            if (input.w !== undefined) existing.w = input.w;
+            if (input.h !== undefined) existing.h = input.h;
+            if (input.color !== undefined) existing.color = input.color;
+            if (input.boxId !== undefined) existing.boxId = input.boxId;
+            if (input.locked !== undefined) existing.locked = input.locked;
+            if (input.meta) {
+              existing.meta = { ...(existing.meta ?? {}), ...input.meta };
+            }
+            existing.updatedAt = now;
+          } else {
+            const w =
+              input.w ??
+              (parsed.kind === "shell" ? DEFAULT_TERM_W : DEFAULT_CARD_W);
+            const h =
+              input.h ??
+              (parsed.kind === "shell" ? DEFAULT_TERM_H : DEFAULT_CARD_H);
+            const spot =
+              input.x !== undefined && input.y !== undefined
+                ? { x: input.x, y: input.y }
+                : findOpenSpot(doc, w, h);
+            doc.cards.push({
+              id: input.id || makeId("card"),
+              x: spot.x,
+              y: spot.y,
+              w,
+              h,
+              text: input.text,
+              color: input.color ?? defaultColorForKind(parsed.kind),
+              boxId: input.boxId ?? null,
+              locked: input.locked ?? false,
+              author: input.author ?? defaultAuthor,
+              adoptedHash: null,
+              status: "idle",
+              lastOutput: null,
+              lastError: null,
+              lastRunAt: null,
+              createdAt: now,
+              updatedAt: now,
+              ...(input.meta ? { meta: { ...input.meta } } : {}),
+            });
           }
-          if (input.x !== undefined) existing.x = input.x;
-          if (input.y !== undefined) existing.y = input.y;
-          if (input.w !== undefined) existing.w = input.w;
-          if (input.h !== undefined) existing.h = input.h;
-          if (input.color !== undefined) existing.color = input.color;
-          if (input.boxId !== undefined) existing.boxId = input.boxId;
-          if (input.locked !== undefined) existing.locked = input.locked;
-          existing.updatedAt = now;
-        } else {
-          const w =
-            input.w ??
-            (parsed.kind === "shell" ? DEFAULT_TERM_W : DEFAULT_CARD_W);
-          const h =
-            input.h ??
-            (parsed.kind === "shell" ? DEFAULT_TERM_H : DEFAULT_CARD_H);
-          const spot =
-            input.x !== undefined && input.y !== undefined
-              ? { x: input.x, y: input.y }
-              : findOpenSpot(doc, w, h);
-          doc.cards.push({
-            id: input.id || makeId("card"),
-            x: spot.x,
-            y: spot.y,
-            w,
-            h,
-            text: input.text,
-            color: input.color ?? defaultColorForKind(parsed.kind),
-            boxId: input.boxId ?? null,
-            locked: input.locked ?? false,
-            author: input.author ?? defaultAuthor,
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now,
-          });
         }
       }
-    }
 
-    // Wires
-    if (ops.wires?.length) {
-      for (const input of ops.wires) {
-        const kind = input.kind ?? "flow";
-        const existing = doc.wires.find(
-          (w) =>
-            (input.id && w.id === input.id) ||
-            (w.fromId === input.fromId && w.toId === input.toId && w.kind === kind),
-        );
-        if (existing) {
-          const effAuthor = input.author ?? ops.author;
-          const labelChanged = input.label !== undefined && input.label !== existing.label;
-          if (input.label !== undefined) existing.label = input.label;
-          if (effAuthor === "user") {
-            existing.author = "user";
-          } else if (labelChanged && effAuthor && existing.author === "user") {
-            existing.author = effAuthor;
-            existing.armedHash = null;
+      // Wires
+      if (ops.wires?.length) {
+        for (const input of ops.wires) {
+          const kind = input.kind ?? "flow";
+          const existing = doc.wires.find(
+            (w) =>
+              (input.id && w.id === input.id) ||
+              (w.fromId === input.fromId && w.toId === input.toId && w.kind === kind),
+          );
+          if (existing) {
+            const effAuthor = input.author ?? ops.author;
+            const labelChanged = input.label !== undefined && input.label !== existing.label;
+            if (input.label !== undefined) existing.label = input.label;
+            if (effAuthor === "user") {
+              existing.author = "user";
+            } else if (labelChanged && effAuthor && existing.author === "user") {
+              existing.author = effAuthor;
+              existing.armedHash = null;
+            }
+          } else {
+            doc.wires.push({
+              id: input.id || makeId("wire"),
+              fromId: input.fromId,
+              toId: input.toId,
+              kind,
+              label: input.label ?? "",
+              author: input.author ?? defaultAuthor,
+              armedHash: null,
+            });
           }
-        } else {
-          doc.wires.push({
-            id: input.id || makeId("wire"),
-            fromId: input.fromId,
-            toId: input.toId,
-            kind,
-            label: input.label ?? "",
-            author: input.author ?? defaultAuthor,
-            armedHash: null,
-          });
         }
       }
-    }
 
-    if (ops.camera) {
-      doc.camera = { ...doc.camera, ...ops.camera };
-    }
+      if (ops.camera) {
+        doc.camera = { ...doc.camera, ...ops.camera };
+      }
 
-    if (ops.autoLayout) {
-      autoLayoutField(doc);
-    }
+      if (ops.autoLayout) {
+        autoLayoutField(doc);
+      }
 
-    return this.save(doc, true);
+      return this.save(doc, true);
+    });
   }
 
   adoptCard(fieldName: string, cardId: string, expectedText?: string): Card {
-    const doc = this.load(fieldName);
-    const card = doc.cards.find((c) => c.id === cardId);
-    if (!card) {
-      throw new Error(`Card not found: ${cardId}`);
-    }
-    if (expectedText !== undefined && card.text !== expectedText) {
-      throw new Error(
-        "Card changed while reviewing; refusing to adopt stale text",
-      );
-    }
-    card.adoptedHash = sha256(card.text);
-    if (card.status === "blocked_trust") {
-      card.status = "idle";
-    }
-    card.updatedAt = new Date().toISOString();
-    this.save(doc, true);
-    return card;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const card = doc.cards.find((c) => c.id === cardId);
+      if (!card) {
+        throw new Error(`Card not found: ${cardId}`);
+      }
+      if (expectedText !== undefined && card.text !== expectedText) {
+        throw new Error(
+          "Card changed while reviewing; refusing to adopt stale text",
+        );
+      }
+      card.adoptedHash = sha256(card.text);
+      if (card.status === "blocked_trust") {
+        card.status = "idle";
+      }
+      card.updatedAt = new Date().toISOString();
+      this.save(doc, true);
+      return card;
+    });
   }
 
   armWire(fieldName: string, wireId: string): Wire {
-    const doc = this.load(fieldName);
-    const wire = doc.wires.find((w) => w.id === wireId);
-    if (!wire) {
-      throw new Error(`Wire not found: ${wireId}`);
-    }
-    wire.armedHash = fingerprintWire(doc, wire);
-    this.save(doc, true);
-    return wire;
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const wire = doc.wires.find((w) => w.id === wireId);
+      if (!wire) {
+        throw new Error(`Wire not found: ${wireId}`);
+      }
+      wire.armedHash = fingerprintWire(doc, wire);
+      this.save(doc, true);
+      return wire;
+    });
   }
 
   askQuestion(
@@ -962,56 +1208,58 @@ export class FieldStore {
       author?: Author;
     },
   ): Card {
-    const doc = this.load(fieldName);
-    const now = new Date().toISOString();
-    const nearCard = input.nearCardId
-      ? doc.cards.find((c) => c.id === input.nearCardId)
-      : undefined;
-    const spot = findOpenSpot(doc, DEFAULT_CARD_W, DEFAULT_CARD_H + 24, nearCard);
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const now = new Date().toISOString();
+      const nearCard = input.nearCardId
+        ? doc.cards.find((c) => c.id === input.nearCardId)
+        : undefined;
+      const spot = findOpenSpot(doc, DEFAULT_CARD_W, DEFAULT_CARD_H + 24, nearCard);
 
-    const card: Card = {
-      id: makeId("ask"),
-      x: spot.x,
-      y: spot.y,
-      w: DEFAULT_CARD_W,
-      h: DEFAULT_CARD_H + 24,
-      text: `/ask ${input.question}`,
-      color: "butter",
-      boxId: null,
-      locked: false,
-      author: input.author ?? `agent:${BRAND}`,
-      adoptedHash: null,
-      status: "waiting_ask",
-      lastOutput: null,
-      lastError: null,
-      lastRunAt: null,
-      createdAt: now,
-      updatedAt: now,
-      meta: {
-        askOptions: input.options.map((label, idx) => ({
-          index: idx + 1,
-          label,
-        })),
-        selectedOption: null,
-      },
-    };
+      const card: Card = {
+        id: makeId("ask"),
+        x: spot.x,
+        y: spot.y,
+        w: DEFAULT_CARD_W,
+        h: DEFAULT_CARD_H + 24,
+        text: `/ask ${input.question}`,
+        color: "butter",
+        boxId: null,
+        locked: false,
+        author: input.author ?? `agent:${BRAND}`,
+        adoptedHash: null,
+        status: "waiting_ask",
+        lastOutput: null,
+        lastError: null,
+        lastRunAt: null,
+        createdAt: now,
+        updatedAt: now,
+        meta: {
+          askOptions: input.options.map((label, idx) => ({
+            index: idx + 1,
+            label,
+          })),
+          selectedOption: null,
+        },
+      };
 
-    doc.cards.push(card);
+      doc.cards.push(card);
 
-    if (nearCard) {
-      doc.wires.push({
-        id: makeId("wire"),
-        fromId: nearCard.id,
-        toId: card.id,
-        kind: "flow",
-        label: "ask",
-        author: "user",
-        armedHash: null,
-      });
-    }
+      if (nearCard) {
+        doc.wires.push({
+          id: makeId("wire"),
+          fromId: nearCard.id,
+          toId: card.id,
+          kind: "flow",
+          label: "ask",
+          author: "user",
+          armedHash: null,
+        });
+      }
 
-    this.save(doc, true);
-    return card;
+      this.save(doc, true);
+      return card;
+    });
   }
 
   async answerAsk(
@@ -1020,23 +1268,330 @@ export class FieldStore {
     answer: string,
     cwd?: string,
   ): Promise<RunReport> {
-    const doc = this.load(fieldName);
-    const card = doc.cards.find((c) => c.id === cardId);
-    if (!card) {
-      throw new Error(`Card not found: ${cardId}`);
-    }
-    const now = new Date().toISOString();
-    card.meta = {
-      ...(card.meta ?? {}),
-      selectedOption: answer,
-    };
-    card.lastOutput = answer;
-    card.status = "ran";
-    card.lastRunAt = now;
-    card.updatedAt = now;
-    this.save(doc, true);
+    withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const card = doc.cards.find((c) => c.id === cardId);
+      if (!card) {
+        throw new Error(`Card not found: ${cardId}`);
+      }
+      const now = new Date().toISOString();
+      card.meta = {
+        ...(card.meta ?? {}),
+        selectedOption: answer,
+      };
+      card.lastOutput = answer;
+      card.status = "ran";
+      card.lastRunAt = now;
+      card.updatedAt = now;
+      this.save(doc, true);
+    });
 
     return this.executeField(fieldName, { cwd, resume: true });
+  }
+
+  attachFile(
+    fieldName: string,
+    input: {
+      filePath: string;
+      workspaceDir?: string;
+      cardId?: string;
+      text?: string;
+      x?: number;
+      y?: number;
+      author?: Author;
+    },
+  ): Card {
+    if (!input.filePath || input.filePath.includes("\0")) {
+      throw new Error(`Invalid filePath: ${input.filePath}`);
+    }
+
+    let resolvedPath: string;
+    if (input.workspaceDir) {
+      if (input.filePath.split(/[\\/]/).includes("..")) {
+        throw new Error(`Attached file path escapes workspace: ${input.filePath}`);
+      }
+      const baseDir = path.resolve(input.workspaceDir);
+      const candidate = path.resolve(baseDir, input.filePath);
+      if (candidate !== baseDir && !candidate.startsWith(baseDir + path.sep)) {
+        throw new Error(`Attached file path escapes workspace: ${input.filePath}`);
+      }
+      const realBase = fs.realpathSync(baseDir);
+      const realTarget = fs.realpathSync(candidate);
+      if (realTarget !== realBase && !realTarget.startsWith(realBase + path.sep)) {
+        throw new Error(`Attached file symlink escapes workspace: ${input.filePath}`);
+      }
+      resolvedPath = realTarget;
+    } else {
+      resolvedPath = fs.realpathSync(path.resolve(input.filePath));
+    }
+
+    const buffer = fs.readFileSync(resolvedPath);
+    const filename = path.basename(resolvedPath);
+    const mimeType = inferMimeType(filename);
+    const { card } = this.uploadAsset(fieldName, {
+      filename,
+      mimeType,
+      buffer,
+      cardId: input.cardId,
+      text: input.text,
+      x: input.x,
+      y: input.y,
+      author: input.author,
+    });
+    return card;
+  }
+
+  uploadAsset(
+    fieldName: string,
+    input: {
+      filename: string;
+      mimeType: string;
+      buffer: Buffer;
+      cardId?: string;
+      text?: string;
+      x?: number;
+      y?: number;
+      author?: Author;
+    },
+  ): { card: Card; asset: AttachmentItem } {
+    const asset = storeAssetBuffer(
+      this.dataDir,
+      input.filename,
+      input.mimeType,
+      input.buffer,
+    );
+
+    const card = withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const now = new Date().toISOString();
+      const refToken = `[[file:assets/${asset.assetId}]]`;
+
+      if (input.cardId) {
+        const existing = doc.cards.find((c) => c.id === input.cardId);
+        if (!existing) {
+          throw new Error(`Card not found: ${input.cardId}`);
+        }
+        if (existing.locked && input.author && input.author !== "user") {
+          throw new Error(`Card is locked: ${existing.id}`);
+        }
+        const prevAtts = existing.meta?.attachments ?? [];
+        if (!prevAtts.some((a) => a.assetId === asset.assetId)) {
+          existing.meta = {
+            ...(existing.meta ?? {}),
+            attachments: [...prevAtts, asset],
+          };
+        }
+        const prevText = existing.text;
+        if (input.text && !existing.text.includes(input.text)) {
+          existing.text = `${existing.text}\n${input.text}`.trim();
+        }
+        if (!existing.text.includes(refToken)) {
+          existing.text = `${existing.text}\n${refToken}`.trim();
+        }
+        if (existing.text !== prevText) {
+          if (input.author === "user") {
+            existing.author = "user";
+          } else if (input.author && existing.author === "user") {
+            existing.author = input.author;
+            existing.adoptedHash = null;
+          }
+          existing.status = "idle";
+        }
+        existing.updatedAt = now;
+        this.save(doc, true);
+        return existing;
+      }
+
+      const w = DEFAULT_CARD_W + 24;
+      const h = asset.kind === "image" || asset.kind === "video" ? 210 : DEFAULT_CARD_H + 36;
+      const spot =
+        input.x !== undefined && input.y !== undefined
+          ? { x: input.x, y: input.y }
+          : findOpenSpot(doc, w, h);
+
+      const baseText = input.text?.trim()
+        ? `${input.text.trim()}\n${refToken}`
+        : `**${asset.name}**\n${refToken}`;
+
+      const created: Card = {
+        id: makeId("card"),
+        x: spot.x,
+        y: spot.y,
+        w,
+        h,
+        text: baseText,
+        color: asset.kind === "image" || asset.kind === "video" ? "paper" : "sky",
+        boxId: null,
+        locked: false,
+        author: input.author ?? "user",
+        adoptedHash: null,
+        status: "idle",
+        lastOutput: null,
+        lastError: null,
+        lastRunAt: null,
+        createdAt: now,
+        updatedAt: now,
+        meta: {
+          attachments: [asset],
+        },
+      };
+      doc.cards.push(created);
+      this.save(doc, true);
+      return created;
+    });
+
+    return { card, asset };
+  }
+
+  async addLink(
+    fieldName: string,
+    input: {
+      url: string;
+      cardId?: string;
+      note?: string;
+      x?: number;
+      y?: number;
+      author?: Author;
+      customFetch?: typeof fetch;
+      allowLoopbackForTests?: boolean;
+    },
+  ): Promise<{ card: Card; unfurl: UnfurledLink }> {
+    const unfurl = await unfurlUrl(this.dataDir, input.url, input.customFetch, {
+      allowLoopbackForTests: input.allowLoopbackForTests,
+    });
+
+    const card = withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const now = new Date().toISOString();
+
+      if (input.cardId) {
+        const existing = doc.cards.find((c) => c.id === input.cardId);
+        if (!existing) {
+          throw new Error(`Card not found: ${input.cardId}`);
+        }
+        if (existing.locked && input.author && input.author !== "user") {
+          throw new Error(`Card is locked: ${existing.id}`);
+        }
+        const prevText = existing.text;
+        if (!existing.text.includes(input.url)) {
+          existing.text = `${existing.text}\n${input.url}`.trim();
+        }
+        if (input.note && !existing.text.includes(input.note)) {
+          existing.text = `${input.note}\n${existing.text}`.trim();
+        }
+        if (existing.text !== prevText) {
+          if (input.author === "user") {
+            existing.author = "user";
+          } else if (input.author && existing.author === "user") {
+            existing.author = input.author;
+            existing.adoptedHash = null;
+          }
+          existing.status = "idle";
+        }
+        existing.meta = {
+          ...(existing.meta ?? {}),
+          unfurls: {
+            ...(existing.meta?.unfurls ?? {}),
+            [input.url]: unfurl,
+          },
+        };
+        existing.updatedAt = now;
+        this.save(doc, true);
+        return existing;
+      }
+
+      const w = DEFAULT_CARD_W + 32;
+      const h = unfurl.previewAssetId ? 220 : DEFAULT_CARD_H + 40;
+      const spot =
+        input.x !== undefined && input.y !== undefined
+          ? { x: input.x, y: input.y }
+          : findOpenSpot(doc, w, h);
+
+      const text = input.note?.trim()
+        ? `${input.note.trim()}\n${input.url}`
+        : `**${unfurl.title}**\n${input.url}`;
+
+      const created: Card = {
+        id: makeId("card"),
+        x: spot.x,
+        y: spot.y,
+        w,
+        h,
+        text,
+        color: "paper",
+        boxId: null,
+        locked: false,
+        author: input.author ?? "user",
+        adoptedHash: null,
+        status: "idle",
+        lastOutput: null,
+        lastError: null,
+        lastRunAt: null,
+        createdAt: now,
+        updatedAt: now,
+        meta: {
+          unfurls: {
+            [input.url]: unfurl,
+          },
+        },
+      };
+
+      doc.cards.push(created);
+      this.save(doc, true);
+      return created;
+    });
+
+    return { card, unfurl };
+  }
+
+  claimStep(
+    fieldName: string,
+    input: { cardId: string; actor: string; harness: string },
+  ): Card {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const card = doc.cards.find((c) => c.id === input.cardId);
+      if (!card) {
+        throw new Error(`Card not found: ${input.cardId}`);
+      }
+      const parsed = parseCard(card.text);
+      const trust = computeCardTrust(card, parsed);
+      if (
+        parsed.isActionable &&
+        (trust === "proposal" || trust === "changed_since_adopted")
+      ) {
+        throw new Error(`Cannot claim unadopted proposal card: ${input.cardId}`);
+      }
+      if (
+        card.status === "running" &&
+        card.meta?.claimedBy &&
+        card.meta.claimedBy !== input.actor
+      ) {
+        throw new Error(
+          `Step ${input.cardId} is already claimed by ${card.meta.claimedBy}`,
+        );
+      }
+
+      const now = new Date().toISOString();
+      card.status = "running";
+      card.meta = {
+        ...(card.meta ?? {}),
+        claimedBy: input.actor,
+        claimedAt: now,
+        receipt: {
+          actor: input.actor,
+          harness: input.harness,
+          wave: card.meta?.receipt?.wave ?? 0,
+          durationMs: 0,
+          ...(card.meta?.receipt?.loopIteration
+            ? { loopIteration: card.meta.receipt.loopIteration }
+            : {}),
+        },
+      };
+      card.updatedAt = now;
+      this.save(doc, true);
+      return card;
+    });
   }
 
   private upsertResultCard(doc: FieldDocument, sourceCard: Card): void {
@@ -1170,6 +1725,21 @@ export class FieldStore {
   }
 
   private async executeField(
+    fieldName: string,
+    opts: {
+      targetId?: string;
+      cwd?: string;
+      resume?: boolean;
+      initialLoopFeedback?: Map<string, unknown>;
+      initialLoopCounts?: Map<string, number>;
+    } = {},
+  ): Promise<RunReport> {
+    return withFieldLockAsync(this.dataDir, fieldName, async () => {
+      return this.executeFieldLocked(fieldName, opts);
+    });
+  }
+
+  private async executeFieldLocked(
     fieldName: string,
     opts: {
       targetId?: string;
@@ -1460,10 +2030,42 @@ export class FieldStore {
         try {
           switch (parsed.kind) {
             case "idea": {
-              const out =
+              let out: unknown =
                 parsed.todos.length > 0
                   ? { text: card.text, todos: parsed.todos }
                   : card.text;
+
+              const atts = card.meta?.attachments ?? [];
+              if (atts.length > 0) {
+                const structuredAtt = atts.find((a) => {
+                  const ext = path.extname(a.name).toLowerCase();
+                  return (
+                    (ext === ".csv" ||
+                      ext === ".tsv" ||
+                      ext === ".json" ||
+                      a.mimeType === "text/csv" ||
+                      a.mimeType === "application/json") &&
+                    Boolean(a.textExcerpt)
+                  );
+                });
+                if (structuredAtt?.textExcerpt) {
+                  const parsedAtt = parseStructuredText(structuredAtt.textExcerpt);
+                  if (Array.isArray(parsedAtt) || isPlainObject(parsedAtt)) {
+                    out = parsedAtt;
+                  }
+                } else {
+                  const excerpts = atts
+                    .map((a) => a.textExcerpt)
+                    .filter((s): s is string => Boolean(s));
+                  if (excerpts.length > 0) {
+                    out =
+                      typeof out === "string"
+                        ? `${out}\n\n${excerpts.join("\n\n")}`
+                        : { ...(out as Record<string, unknown>), textExcerpt: excerpts.join("\n\n") };
+                  }
+                }
+              }
+
               card.lastOutput = out;
               card.status = "ran";
               card.lastRunAt = now;
@@ -1471,7 +2073,7 @@ export class FieldStore {
             }
 
             case "data": {
-              const out = loadDataCard(parsed, cwd);
+              const out = loadDataCard(parsed, cwd, card.meta?.attachments, this.dataDir);
               card.lastOutput = out;
               card.status = "ran";
               card.lastRunAt = now;
@@ -1699,85 +2301,91 @@ export class FieldStore {
 
   async completeStep(
     fieldName: string,
-    input: { cardId: string; output: unknown; actor?: string; cwd?: string },
+    input: { cardId: string; output: unknown; actor?: string; harness?: string; cwd?: string },
   ): Promise<RunReport> {
-    const doc = this.load(fieldName);
-    const card = doc.cards.find((c) => c.id === input.cardId);
-    if (!card) {
-      throw new Error(`Card not found: ${input.cardId}`);
-    }
-    const cardParsed = parseCard(card.text);
-    const cardTrust = computeCardTrust(card, cardParsed);
-    if (cardTrust === "proposal" || cardTrust === "changed_since_adopted") {
-      throw new Error(`Cannot complete unadopted proposal card: ${input.cardId}`);
-    }
-
-    const now = new Date().toISOString();
-    const prevOutput = card.lastOutput;
-    const prevIter = card.meta?.receipt?.loopIteration ?? 1;
-
-    card.status = "ran";
-    card.lastOutput = input.output;
-    card.lastError = null;
-    card.lastRunAt = now;
-    card.updatedAt = now;
-    card.meta = {
-      ...(card.meta ?? {}),
-      receipt: {
-        actor: input.actor ?? `agent:${parseCard(card.text).role ?? "agent"}`,
-        wave: (card.meta?.receipt?.wave ?? 0) + 1,
-        durationMs: 0,
-        loopIteration: prevIter,
-      },
-    };
-
     const initialLoopFeedback = new Map<string, unknown>();
     const initialLoopCounts = new Map<string, number>();
-    let looped = false;
 
-    const armedWires = doc.wires.filter((w) => {
-      if (w.kind === "context" || w.kind === "watch") return false;
-      const trust = computeWireTrust(doc, w);
-      return trust === "armed";
-    });
-
-    const outLoops = armedWires.filter(
-      (w) => w.fromId === card.id && w.kind === "loop",
-    );
-
-    for (const lw of outLoops) {
-      const spec = parseLoopLabel(lw.label);
-      const untilMet = evaluateLoopUntil(spec.until, input.output, prevOutput, card);
-      if (prevIter < spec.max && !untilMet) {
-        const nextIter = prevIter + 1;
-        initialLoopCounts.set(lw.id, nextIter);
-        initialLoopFeedback.set(lw.toId, input.output);
-
-        const bodyNodes = this.collectLoopBody(doc, lw.toId, lw.fromId, armedWires);
-        for (const nid of bodyNodes) {
-          const nc = doc.cards.find((c) => c.id === nid);
-          if (nc) {
-            nc.status = "idle";
-            nc.meta = {
-              ...(nc.meta ?? {}),
-              receipt: {
-                actor: nc.meta?.receipt?.actor ?? "engine",
-                wave: nc.meta?.receipt?.wave ?? 0,
-                durationMs: 0,
-                loopIteration: nextIter,
-              },
-            };
-          }
-        }
-        looped = true;
+    withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const card = doc.cards.find((c) => c.id === input.cardId);
+      if (!card) {
+        throw new Error(`Card not found: ${input.cardId}`);
       }
-    }
+      const cardParsed = parseCard(card.text);
+      const cardTrust = computeCardTrust(card, cardParsed);
+      if (cardTrust === "proposal" || cardTrust === "changed_since_adopted") {
+        throw new Error(`Cannot complete unadopted proposal card: ${input.cardId}`);
+      }
 
-    if (!looped) {
-      this.upsertResultCard(doc, card);
-    }
+      const now = new Date().toISOString();
+      const prevOutput = card.lastOutput;
+      const prevIter = card.meta?.receipt?.loopIteration ?? 1;
 
-    this.save(doc, true);
+      card.status = "ran";
+      card.lastOutput = input.output;
+      card.lastError = null;
+      card.lastRunAt = now;
+      card.updatedAt = now;
+      card.meta = {
+        ...(card.meta ?? {}),
+        claimedBy: null,
+        claimedAt: null,
+        receipt: {
+          actor: input.actor ?? `agent:${cardParsed.role ?? "agent"}`,
+          ...(input.harness ? { harness: input.harness } : {}),
+          wave: (card.meta?.receipt?.wave ?? 0) + 1,
+          durationMs: 0,
+          loopIteration: prevIter,
+        },
+      };
+
+      let looped = false;
+
+      const armedWires = doc.wires.filter((w) => {
+        if (w.kind === "context" || w.kind === "watch") return false;
+        const trust = computeWireTrust(doc, w);
+        return trust === "armed";
+      });
+
+      const outLoops = armedWires.filter(
+        (w) => w.fromId === card.id && w.kind === "loop",
+      );
+
+      for (const lw of outLoops) {
+        const spec = parseLoopLabel(lw.label);
+        const untilMet = evaluateLoopUntil(spec.until, input.output, prevOutput, card);
+        if (prevIter < spec.max && !untilMet) {
+          const nextIter = prevIter + 1;
+          initialLoopCounts.set(lw.id, nextIter);
+          initialLoopFeedback.set(lw.toId, input.output);
+
+          const bodyNodes = this.collectLoopBody(doc, lw.toId, lw.fromId, armedWires);
+          for (const nid of bodyNodes) {
+            const nc = doc.cards.find((c) => c.id === nid);
+            if (nc) {
+              nc.status = "idle";
+              nc.meta = {
+                ...(nc.meta ?? {}),
+                receipt: {
+                  actor: nc.meta?.receipt?.actor ?? "engine",
+                  wave: nc.meta?.receipt?.wave ?? 0,
+                  durationMs: 0,
+                  loopIteration: nextIter,
+                },
+              };
+            }
+          }
+          looped = true;
+        }
+      }
+
+      if (!looped) {
+        this.upsertResultCard(doc, card);
+      }
+
+      this.save(doc, true);
+    });
 
     return this.executeField(fieldName, {
       cwd: input.cwd,
@@ -1788,266 +2396,269 @@ export class FieldStore {
   }
 
   seedDemo(fieldName = "main"): FieldDocument {
-    const safe = sanitizeFieldName(fieldName);
-    const now = new Date().toISOString();
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const safe = sanitizeFieldName(fieldName);
+      const now = new Date().toISOString();
 
-    const doc: FieldDocument = {
-      version: 1,
-      name: safe,
-      updatedAt: now,
-      camera: { x: 0, y: 0, zoom: 1 },
-      boxes: [
-        {
-          id: "box_arch",
-          title: "Architecture & Constraints",
-          x: 60,
-          y: 60,
-          w: 320,
-          h: 290,
-          color: "lavender",
-          locked: false,
-          author: "user",
-        },
-      ],
-      cards: [
-        {
-          id: "c_constraints",
-          x: 84,
-          y: 112,
-          w: 272,
-          h: 112,
-          text: "**SLO Policy**\nKeep p99 latency < 250ms and errors <= 5/min.\n[[slo]] [[ops]]",
-          color: "paper",
-          boxId: "box_arch",
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: "c_checklist",
-          x: 84,
-          y: 238,
-          w: 272,
-          h: 96,
-          text: "**Release Checklist**\n- [x] Verify telemetry feed\n- [ ] Confirm rollback plan",
-          color: "butter",
-          boxId: "box_arch",
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: "c_data",
-          x: 430,
-          y: 80,
-          w: 320,
-          h: 168,
-          text:
-            "/data\n" +
-            "| endpoint | latency_ms | errors |\n" +
-            "| --- | --- | --- |\n" +
-            "| /api/checkout | 412 | 19 |\n" +
-            "| /api/search | 95 | 1 |\n" +
-            "| /api/auth | 310 | 8 |\n" +
-            "| /api/health | 12 | 0 |",
-          color: "sky",
-          boxId: null,
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: "c_compute",
-          x: 800,
-          y: 80,
-          w: 280,
-          h: 112,
-          text: "/compute filter errors > 5 | sort -latency_ms",
-          color: "sky",
-          boxId: null,
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: "c_cond",
-          x: 1130,
-          y: 80,
-          w: 220,
-          h: 96,
-          text: "? count > 0",
-          color: "butter",
-          boxId: null,
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: "c_reviewer",
-          x: 1410,
-          y: 40,
-          w: 280,
-          h: 120,
-          text: "/reviewer Triage failing endpoints and propose remediation",
-          color: "lavender",
-          boxId: null,
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: "c_healthy",
-          x: 1410,
-          y: 190,
-          w: 260,
-          h: 96,
-          text: "**All SLOs healthy**\nNo failing endpoints detected.",
-          color: "sage",
-          boxId: null,
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: "c_shell",
-          x: 430,
-          y: 300,
-          w: DEFAULT_TERM_W,
-          h: DEFAULT_TERM_H,
-          text: "/sh uname -srm && node -v",
-          color: "peach",
-          boxId: null,
-          locked: false,
-          author: "user",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: "c_proposal",
-          x: 940,
-          y: 300,
-          w: 280,
-          h: 112,
-          text: "/compute sum errors",
-          color: "sky",
-          boxId: null,
-          locked: false,
-          author: "agent:optimizer",
-          adoptedHash: null,
-          status: "idle",
-          lastOutput: null,
-          lastError: null,
-          lastRunAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-      ],
-      wires: [
-        {
-          id: "w_data_compute",
-          fromId: "c_data",
-          toId: "c_compute",
-          kind: "flow",
-          label: "records",
-          author: "user",
-          armedHash: null,
-        },
-        {
-          id: "w_compute_cond",
-          fromId: "c_compute",
-          toId: "c_cond",
-          kind: "flow",
-          label: "failing",
-          author: "user",
-          armedHash: null,
-        },
-        {
-          id: "w_cond_yes",
-          fromId: "c_cond",
-          toId: "c_reviewer",
-          kind: "yes",
-          label: "yes",
-          author: "user",
-          armedHash: null,
-        },
-        {
-          id: "w_cond_no",
-          fromId: "c_cond",
-          toId: "c_healthy",
-          kind: "no",
-          label: "no",
-          author: "user",
-          armedHash: null,
-        },
-        {
-          id: "w_box_ctx",
-          fromId: "box_arch",
-          toId: "c_reviewer",
-          kind: "context",
-          label: "policy",
-          author: "user",
-          armedHash: null,
-        },
-        {
-          id: "w_data_proposal",
-          fromId: "c_data",
-          toId: "c_proposal",
-          kind: "flow",
-          label: "total errors",
-          author: "user",
-          armedHash: null,
-        },
-      ],
-    };
+      const doc: FieldDocument = {
+        version: 1,
+        revision: 0,
+        name: safe,
+        updatedAt: now,
+        camera: { x: 0, y: 0, zoom: 1 },
+        boxes: [
+          {
+            id: "box_arch",
+            title: "Architecture & Constraints",
+            x: 60,
+            y: 60,
+            w: 320,
+            h: 320,
+            color: "lavender",
+            locked: false,
+            author: "user",
+          },
+        ],
+        cards: [
+          {
+            id: "c_constraints",
+            x: 84,
+            y: 112,
+            w: 272,
+            h: 112,
+            text: "**SLO Policy**\nKeep p99 latency < 250ms and errors <= 5/min.\n[[slo]] [[ops]]",
+            color: "paper",
+            boxId: "box_arch",
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: "c_checklist",
+            x: 84,
+            y: 260,
+            w: 272,
+            h: 98,
+            text: "**Release Checklist**\n- [x] Verify telemetry feed\n- [ ] Confirm rollback plan",
+            color: "butter",
+            boxId: "box_arch",
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: "c_data",
+            x: 430,
+            y: 60,
+            w: 330,
+            h: 210,
+            text:
+              "/data\n" +
+              "| endpoint | latency_ms | errors |\n" +
+              "| --- | --- | --- |\n" +
+              "| /api/checkout | 412 | 19 |\n" +
+              "| /api/search | 95 | 1 |\n" +
+              "| /api/auth | 310 | 8 |\n" +
+              "| /api/health | 12 | 0 |",
+            color: "sky",
+            boxId: null,
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: "c_compute",
+            x: 810,
+            y: 60,
+            w: 280,
+            h: 112,
+            text: "/compute filter errors > 5 | sort -latency_ms",
+            color: "sky",
+            boxId: null,
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: "c_cond",
+            x: 1140,
+            y: 60,
+            w: 220,
+            h: 98,
+            text: "? count > 0",
+            color: "butter",
+            boxId: null,
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: "c_reviewer",
+            x: 1410,
+            y: 40,
+            w: 280,
+            h: 120,
+            text: "/reviewer Triage failing endpoints and propose remediation",
+            color: "lavender",
+            boxId: null,
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: "c_healthy",
+            x: 1410,
+            y: 210,
+            w: 260,
+            h: 98,
+            text: "**All SLOs healthy**\nNo failing endpoints detected.",
+            color: "sage",
+            boxId: null,
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: "c_shell",
+            x: 430,
+            y: 330,
+            w: DEFAULT_TERM_W,
+            h: DEFAULT_TERM_H,
+            text: "/sh uname -srm && node -v",
+            color: "peach",
+            boxId: null,
+            locked: false,
+            author: "user",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: "c_proposal",
+            x: 930,
+            y: 330,
+            w: 280,
+            h: 112,
+            text: "/compute sum errors",
+            color: "sky",
+            boxId: null,
+            locked: false,
+            author: "agent:optimizer",
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        wires: [
+          {
+            id: "w_data_compute",
+            fromId: "c_data",
+            toId: "c_compute",
+            kind: "flow",
+            label: "records",
+            author: "user",
+            armedHash: null,
+          },
+          {
+            id: "w_compute_cond",
+            fromId: "c_compute",
+            toId: "c_cond",
+            kind: "flow",
+            label: "failing",
+            author: "user",
+            armedHash: null,
+          },
+          {
+            id: "w_cond_yes",
+            fromId: "c_cond",
+            toId: "c_reviewer",
+            kind: "yes",
+            label: "yes",
+            author: "user",
+            armedHash: null,
+          },
+          {
+            id: "w_cond_no",
+            fromId: "c_cond",
+            toId: "c_healthy",
+            kind: "no",
+            label: "no",
+            author: "user",
+            armedHash: null,
+          },
+          {
+            id: "w_box_ctx",
+            fromId: "box_arch",
+            toId: "c_reviewer",
+            kind: "context",
+            label: "policy",
+            author: "user",
+            armedHash: null,
+          },
+          {
+            id: "w_data_proposal",
+            fromId: "c_data",
+            toId: "c_proposal",
+            kind: "flow",
+            label: "total errors",
+            author: "user",
+            armedHash: null,
+          },
+        ],
+      };
 
-    return this.save(doc, true);
+      return this.save(doc, true);
+    });
   }
 
   renderSummary(doc: FieldDocument): string {

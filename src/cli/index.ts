@@ -1,10 +1,9 @@
-import * as os from "node:os";
 import * as path from "node:path";
 import { BRAND, BRAND_DISPLAY, VERSION } from "../constants.js";
 import { FieldStore } from "../engine/index.js";
 import { handleAppAdopt, startStdioMcpServer } from "../mcp/server.js";
 import { startWebServer } from "../mcp/web.js";
-import { installHarness } from "./install.js";
+import { installHarness, resolveSharedDataDir } from "./install.js";
 
 interface ParsedArgs {
   command: string;
@@ -51,7 +50,10 @@ function parseArgv(argv: string[]): ParsedArgs {
   return { command, positionals: positionals.slice(1), flags };
 }
 
-function getStringFlag(flags: Record<string, string | boolean>, ...names: string[]): string | undefined {
+function getStringFlag(
+  flags: Record<string, string | boolean>,
+  ...names: string[]
+): string | undefined {
   for (const name of names) {
     const val = flags[name];
     if (typeof val === "string" && val.length > 0) return val;
@@ -61,15 +63,11 @@ function getStringFlag(flags: Record<string, string | boolean>, ...names: string
 
 function resolveDataDir(flags: Record<string, string | boolean>): string {
   const explicit = getStringFlag(flags, "data-dir", "data_dir");
-  if (explicit) return path.resolve(explicit);
-  if (process.env.FIELDWORK_DATA_DIR) return path.resolve(process.env.FIELDWORK_DATA_DIR);
-  return path.join(os.homedir(), `.${BRAND}`);
+  return resolveSharedDataDir(explicit);
 }
 
 function resolveRepoRoot(): string {
   const dir = import.meta.dirname ?? process.cwd();
-  // Bundled at bin/fieldwork.mjs -> parent is repoRoot
-  // Source at src/cli/index.ts -> parent/parent is repoRoot
   if (path.basename(dir) === "bin") {
     return path.resolve(dir, "..");
   }
@@ -89,11 +87,15 @@ function printHelp(): void {
     `${BRAND_DISPLAY} v${VERSION} — Spatial Field Programming MCP + Canvas`,
     "",
     "Usage:",
-    `  ${BRAND} [mcp] [--data-dir <dir>]`,
-    `  ${BRAND} install [antigravity|claude-code|cursor|windsurf|claude-desktop|gemini-cli|codex|all] [--print]`,
+    `  ${BRAND} [mcp] [--data-dir <dir>] [--harness <name>] [--agent-name <label>]`,
+    `  ${BRAND} install [antigravity|claude-code|cursor|windsurf|claude-desktop|gemini-cli|codex|all] [--print] [--data-dir <dir>]`,
     `  ${BRAND} web [--port 7420] [--data-dir <dir>]`,
     `  ${BRAND} demo [--field main] [--data-dir <dir>]`,
     `  ${BRAND} run [--field main] [--data-dir <dir>] [--adopt-all]`,
+    "",
+    "Shared Data Directory:",
+    `  Defaults to $FIELDWORK_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
+    `  Codex, and \`${BRAND} web\` share one live canvas simultaneously.`,
     "",
     "Examples:",
     `  ${BRAND} install antigravity     Install self-contained plugin into Antigravity`,
@@ -133,7 +135,9 @@ function printExecutionTable(report: Awaited<ReturnType<FieldStore["run"]>>): vo
   }
 
   if (report.blockedProposals.length > 0) {
-    console.log(`\nBlocked proposals (${report.blockedProposals.length}) — pass --adopt-all or click Adopt in the UI:`);
+    console.log(
+      `\nBlocked proposals (${report.blockedProposals.length}) — pass --adopt-all or click Adopt in the UI:`,
+    );
     for (const bp of report.blockedProposals) {
       console.log(`  - [${bp.type}] ${bp.id}: ${bp.reason} (${bp.preview})`);
     }
@@ -147,7 +151,9 @@ function printExecutionTable(report: Awaited<ReturnType<FieldStore["run"]>>): vo
   if (report.pendingAgentSteps.length > 0) {
     console.log(`\nReady agent steps (${report.pendingAgentSteps.length}):`);
     for (const step of report.pendingAgentSteps) {
-      console.log(`  - ${step.cardId} (/${step.role}, iter ${step.loopIteration}): ${step.instruction.slice(0, 80)}`);
+      console.log(
+        `  - ${step.cardId} (/${step.role}, iter ${step.loopIteration}): ${step.instruction.slice(0, 80)}`,
+      );
     }
   }
   console.log("");
@@ -169,7 +175,14 @@ async function main(): Promise<void> {
 
   switch (parsed.command) {
     case "mcp": {
-      await startStdioMcpServer({ dataDir, cwd: process.cwd() });
+      const harness = getStringFlag(parsed.flags, "harness");
+      const agentName = getStringFlag(parsed.flags, "agent-name", "agent_name");
+      await startStdioMcpServer({
+        dataDir,
+        cwd: process.cwd(),
+        harness,
+        agentName,
+      });
       return;
     }
 
@@ -210,7 +223,9 @@ async function main(): Promise<void> {
       const fieldName = getStringFlag(parsed.flags, "field") ?? "main";
       const store = new FieldStore(dataDir);
       const doc = store.seedDemo(fieldName);
-      console.log(`Seeded demo field "${fieldName}" in ${dataDir} (${doc.cards.length} cards, ${doc.boxes.length} boxes, ${doc.wires.length} wires).`);
+      console.log(
+        `Seeded demo field "${fieldName}" in ${dataDir} (${doc.cards.length} cards, ${doc.boxes.length} boxes, ${doc.wires.length} wires).`,
+      );
       return;
     }
 

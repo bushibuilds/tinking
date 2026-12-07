@@ -26,6 +26,44 @@ export type CardStatus =
   | "blocked_trust"
   | "error";
 
+export type MediaKind = "image" | "video" | "document" | "file";
+
+export interface AttachmentItem {
+  assetId: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  kind: MediaKind;
+  textExcerpt?: string;
+  createdAt: string;
+}
+
+export interface UnfurledLink {
+  url: string;
+  domain: string;
+  kind: "webpage" | "image" | "video";
+  title: string;
+  description?: string;
+  siteName?: string;
+  previewAssetId?: string | null;
+  remoteMediaUrl?: string | null;
+  mimeType?: string;
+  fetchedAt: string;
+}
+
+export interface AgentPresence {
+  sessionId: string;
+  harness: string;
+  name: string;
+  color: CardColor;
+  activeField: string;
+  currentCardId?: string | null;
+  status: "active" | "working" | "idle";
+  lastAction?: string;
+  lastSeenAt: string;
+  pid?: number;
+}
+
 export interface TodoItem {
   text: string;
   checked: boolean;
@@ -37,6 +75,8 @@ export interface ParsedCard {
   title: string;
   /** Role name for `/agent` or `/<role>` cards */
   role?: string;
+  /** Optional targeted harness parsed from `@claude-code` / `@antigravity` or `/claude-code` */
+  targetHarness?: string | null;
   /** Instruction / expression / command / pipeline body */
   body: string;
   /** Shallow vs deep mode for `/data` */
@@ -46,6 +86,7 @@ export interface ParsedCard {
   todos: TodoItem[];
   tags: string[];
   mentions: string[];
+  urls: string[];
   foldedNotes: Array<{ label: string; body: string }>;
   isActionable: boolean;
 }
@@ -68,8 +109,13 @@ export interface CardMeta {
   askOptions?: AskOption[];
   selectedOption?: string | null;
   sourceStepId?: string;
+  attachments?: AttachmentItem[];
+  unfurls?: Record<string, UnfurledLink>;
+  claimedBy?: string | null;
+  claimedAt?: string | null;
   receipt?: {
     actor: string;
+    harness?: string;
     wave: number;
     durationMs: number;
     loopIteration?: number;
@@ -130,6 +176,7 @@ export interface CameraState {
 
 export interface FieldDocument {
   version: 1;
+  revision?: number;
   name: string;
   updatedAt: string;
   camera: CameraState;
@@ -151,10 +198,14 @@ export interface CompiledContextEntry {
 export interface AgentDispatchStep {
   cardId: string;
   role: string;
+  targetHarness?: string | null;
+  claimedBy?: string | null;
   instruction: string;
   flowInput: unknown;
   trustedContext: CompiledContextEntry[];
   untrustedNotes: CompiledContextEntry[];
+  attachments: AttachmentItem[];
+  unfurls: UnfurledLink[];
   loopIteration: number;
   promptEnvelope: string;
 }
@@ -201,6 +252,7 @@ export interface PutCardInput {
   boxId?: string | null;
   locked?: boolean;
   author?: Author;
+  meta?: Partial<CardMeta>;
 }
 
 export interface PutBoxInput {
@@ -242,5 +294,5 @@ export interface EnrichedFieldSnapshot {
   cardTrust: Record<string, TrustState>;
   wireTrust: Record<string, TrustState>;
   fields: string[];
+  presence: AgentPresence[];
 }
-

@@ -1,13 +1,14 @@
 import type {
+  AgentPresence,
   AskOption,
-  Box,
+  AttachmentItem,
   Card,
   CardKind,
   CardStatus,
   EnrichedFieldSnapshot,
   ParsedCard,
   TrustState,
-  Wire,
+  UnfurledLink,
   WireKind,
 } from "../types.js";
 
@@ -32,6 +33,15 @@ const STATUS_LABELS: Partial<Record<CardStatus, string>> = {
   error: "ERROR",
 };
 
+const HARNESS_DISPLAY: Record<string, string> = {
+  antigravity: "Antigravity",
+  "claude-code": "Claude Code",
+  cursor: "Cursor",
+  codex: "Codex",
+  "gemini-cli": "Gemini CLI",
+  "human-web": "Web",
+};
+
 export interface RenderState {
   snapshot: EnrichedFieldSnapshot;
   zoom: number;
@@ -41,12 +51,15 @@ export interface RenderState {
   focusedCardId: string | null;
   dropTargetBoxId: string | null;
   wireTargetCardId: string | null;
+  fileDropCardId: string | null;
   expandedResultIds: Set<string>;
   canMessage: boolean;
   draftWire: { x1: number; y1: number; x2: number; y2: number } | null;
+  measuredCardHeights: Map<string, number>;
 }
 
 export interface RenderHandlers {
+  resolveAssetUrl: (assetId: string) => string | null;
   onToggleTodo: (cardId: string, lineIndex: number) => void;
   onAdoptCard: (card: Card) => void;
   onAnswerAsk: (cardId: string, answer: string) => void;
@@ -55,6 +68,9 @@ export interface RenderHandlers {
   onFocusTermSubmit: (card: Card, command: string) => void;
   onDeleteBox: (boxId: string) => void;
   onSelectWire: (wireId: string, clientX: number, clientY: number) => void;
+  onOpenLink: (url: string) => void;
+  onOpenLightbox: (src: string, caption: string) => void;
+  onOpenDocPreview: (att: AttachmentItem, downloadUrl: string | null) => void;
 }
 
 function escapeHtml(s: string): string {
@@ -65,21 +81,15 @@ function escapeHtml(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function formatPreviewValue(val: unknown): string {
-  if (val === null || val === undefined) return "";
-  if (typeof val === "string") return val;
-  if (Array.isArray(val)) {
-    const head = val.slice(0, 4).map((item) =>
-      typeof item === "object" && item !== null ? JSON.stringify(item) : String(item),
-    );
-    const more = val.length > 4 ? `\n… +${val.length - 4} more` : "";
-    return `[${val.length} items]\n${head.join("\n")}${more}`;
-  }
-  try {
-    return JSON.stringify(val, null, 2);
-  } catch {
-    return String(val);
-  }
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes || 0} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function formatHarnessName(raw: string): string {
+  const clean = raw.replace(/^agent:/, "").toLowerCase();
+  return HARNESS_DISPLAY[clean] || raw.replace(/^agent:/, "");
 }
 
 function extractAskOptions(card: Card): AskOption[] {
@@ -120,24 +130,41 @@ function kindLabel(parsed?: ParsedCard): string {
 }
 
 function formatInlineMarkdown(line: string): string {
-  let out = escapeHtml(line);
+  const urlTokens: string[] = [];
+  const tokenized = line.replace(/https?:\/\/[^\s<>"')\]]+/g, (match) => {
+    const idx = urlTokens.push(match) - 1;
+    return `\u0000URL${idx}\u0000`;
+  });
+  let out = escapeHtml(tokenized);
   // **bold**
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   // `code`
-  out = out.replace(/`([^`]+)`/g, `<code style="font-family:var(--font-mono);font-size:11px;padding:0 3px;border-radius:3px;background:var(--bg-subtle)">$1</code>`);
+  out = out.replace(
+    /`([^`]+)`/g,
+    `<code style="font-family:var(--font-mono);font-size:11.5px;padding:0 4px;border-radius:4px;background:var(--bg-subtle)">$1</code>`,
+  );
   // [[tag]]
-  out = out.replace(/\[\[([^\]]+)\]\]/g, `<span class="card-tag">[[$1]]</span>`);
+  out = out.replace(/\[\[([^\]]+)\]\]/g, `<span class="fw-tag">[[$1]]</span>`);
   // @mention
   out = out.replace(/(^|\s)@([a-zA-Z][a-zA-Z0-9_-]*)/g, `$1<span class="card-mention">@$2</span>`);
+  // Restore URLs without splitting mid-domain on HTML entities
+  out = out.replace(/\u0000URL(\d+)\u0000/g, (_, idxStr) => {
+    const safeUrl = escapeHtml(urlTokens[Number(idxStr)] || "");
+    return `<a class="card-inline-link" href="${safeUrl}" data-open-url="${safeUrl}">${safeUrl}</a>`;
+  });
   return out;
 }
 
 export function getRectForNode(
   doc: EnrichedFieldSnapshot["doc"],
   id: string,
+  measuredHeights?: Map<string, number>,
 ): { x: number; y: number; w: number; h: number } | null {
   const card = doc.cards.find((c) => c.id === id);
-  if (card) return { x: card.x, y: card.y, w: card.w, h: card.h };
+  if (card) {
+    const h = measuredHeights?.get(card.id) || card.h || 98;
+    return { x: card.x, y: card.y, w: card.w, h };
+  }
   const box = doc.boxes.find((b) => b.id === id);
   if (box) return { x: box.x, y: box.y, w: box.w, h: box.h };
   return null;
@@ -152,7 +179,6 @@ function computeWireCurve(
   const toLeft = to.x;
   const toCy = to.y + to.h / 2;
 
-  // Normal left-to-right flow, or wrap-around loop curve if target is left of source
   if (toLeft >= fromRight - 24) {
     const x1 = fromRight;
     const y1 = fromCy;
@@ -172,7 +198,6 @@ function computeWireCurve(
     };
   }
 
-  // Loop-back arc over the top/bottom
   const x1 = fromRight;
   const y1 = fromCy;
   const x2 = toLeft;
@@ -192,6 +217,21 @@ function computeWireCurve(
   };
 }
 
+export function renderPresence(container: HTMLElement, presence: AgentPresence[]): void {
+  container.innerHTML = "";
+  if (!presence || presence.length === 0) return;
+
+  for (const p of presence.slice(0, 5)) {
+    const chip = document.createElement("span");
+    chip.className = "presence-chip";
+    chip.title = p.currentCardId
+      ? `${p.name} (${p.status} on ${p.currentCardId})`
+      : `${p.name} (${p.status})`;
+    chip.innerHTML = `<span class="presence-dot" data-color="${escapeHtml(p.color || "sky")}" aria-hidden="true"></span><span>${escapeHtml(p.name || formatHarnessName(p.harness))}${p.status === "working" ? " ⚡" : ""}</span>`;
+    container.appendChild(chip);
+  }
+}
+
 export function renderWires(
   svg: SVGSVGElement,
   state: RenderState,
@@ -201,7 +241,6 @@ export function renderWires(
   const ns = "http://www.w3.org/2000/svg";
   svg.innerHTML = "";
 
-  // Arrowhead markers per wire kind
   const defs = document.createElementNS(ns, "defs");
   (Object.keys(WIRE_BADGE_MAP) as WireKind[]).forEach((kind) => {
     const marker = document.createElementNS(ns, "marker");
@@ -222,8 +261,8 @@ export function renderWires(
   svg.appendChild(defs);
 
   for (const wire of doc.wires) {
-    const fromRect = getRectForNode(doc, wire.fromId);
-    const toRect = getRectForNode(doc, wire.toId);
+    const fromRect = getRectForNode(doc, wire.fromId, state.measuredCardHeights);
+    const toRect = getRectForNode(doc, wire.toId, state.measuredCardHeights);
     if (!fromRect || !toRect) continue;
 
     const meta = WIRE_BADGE_MAP[wire.kind] || WIRE_BADGE_MAP.flow;
@@ -251,12 +290,11 @@ export function renderWires(
     g.appendChild(hit);
     g.appendChild(path);
 
-    // Wire kind badge (+ optional label)
     const badgeTextStr = wire.label
       ? `${meta.symbol} ${wire.label.slice(0, 26)}${wire.label.length > 26 ? "…" : ""}`
       : meta.symbol;
     const badgeW = Math.max(58, badgeTextStr.length * 6.5 + (isUnarmed ? 20 : 14));
-    const badgeH = 20;
+    const badgeH = 21;
 
     const badgeG = document.createElementNS(ns, "g");
     badgeG.setAttribute("class", "wire-badge-group");
@@ -268,7 +306,7 @@ export function renderWires(
     rect.setAttribute("y", String(-badgeH / 2));
     rect.setAttribute("width", String(badgeW));
     rect.setAttribute("height", String(badgeH));
-    rect.setAttribute("rx", "10");
+    rect.setAttribute("rx", "10.5");
 
     const text = document.createElementNS(ns, "text");
     text.setAttribute("class", "wire-badge-text");
@@ -298,7 +336,6 @@ export function renderWires(
     svg.appendChild(g);
   }
 
-  // Live draft wire preview
   if (state.draftWire) {
     const { x1, y1, x2, y2 } = state.draftWire;
     const dx = Math.max(40, Math.abs(x2 - x1) * 0.4);
@@ -338,10 +375,10 @@ export function renderBoxes(
         <span class="box-title">${escapeHtml(box.title || "Box")}</span>
         <span class="box-meta">
           <span>${memberCount} card${memberCount === 1 ? "" : "s"}</span>
-          <button class="box-delete-btn" title="Delete Box" data-box-delete="${escapeHtml(box.id)}">×</button>
+          <button class="box-delete-btn" type="button" aria-label="Delete box ${escapeHtml(box.title || "Box")}" title="Delete Box" data-box-delete="${escapeHtml(box.id)}">×</button>
         </span>
       </div>
-      <div class="port-out" data-port-out="${escapeHtml(box.id)}" title="Drag to wire Box context"></div>
+      <div class="fw-port port-out" data-port-out="${escapeHtml(box.id)}" title="Drag to wire Box context"></div>
       <div class="resize-handle" data-resize-box="${escapeHtml(box.id)}"></div>
     `;
 
@@ -355,6 +392,267 @@ export function renderBoxes(
 
     container.appendChild(el);
   }
+}
+
+function renderStructuredOutputPreview(
+  card: Card,
+  isExpanded: boolean,
+  handlers: RenderHandlers,
+): HTMLElement | null {
+  const val = card.lastOutput;
+  if (val === null || val === undefined) return null;
+
+  const box = document.createElement("div");
+  box.className = "fw-data-preview";
+
+  // Array of plain objects -> sleek compact mini-table!
+  if (
+    Array.isArray(val) &&
+    val.length > 0 &&
+    typeof val[0] === "object" &&
+    val[0] !== null &&
+    !Array.isArray(val[0])
+  ) {
+    const rows = val as Array<Record<string, unknown>>;
+    const allCols = Object.keys(rows[0]);
+    const showCols = isExpanded ? allCols.slice(0, 6) : allCols.slice(0, 3);
+    const showRows = isExpanded ? rows.slice(0, 12) : rows.slice(0, 3);
+
+    const bar = document.createElement("button");
+    bar.type = "button";
+    bar.className = "fw-data-bar";
+    bar.setAttribute("aria-label", isExpanded ? "Collapse data table" : "Expand data table");
+    bar.innerHTML = `<span>${rows.length} row${rows.length === 1 ? "" : "s"} · ${allCols.length} col${allCols.length === 1 ? "" : "s"}</span><span>${isExpanded ? "▴" : "▾"}</span>`;
+    bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+    bar.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handlers.onToggleResultExpand(card.id);
+    });
+    box.appendChild(bar);
+
+    const table = document.createElement("table");
+    table.className = "fw-mini-table";
+    const thead = document.createElement("thead");
+    thead.innerHTML = `<tr>${showCols.map((c) => `<th>${escapeHtml(c)}</th>`).join("")}</tr>`;
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    for (const r of showRows) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = showCols
+        .map((c) => {
+          const cell = r[c];
+          const text =
+            cell === null || cell === undefined
+              ? "—"
+              : typeof cell === "object"
+                ? JSON.stringify(cell)
+                : String(cell);
+          return `<td title="${escapeHtml(text)}">${escapeHtml(text)}</td>`;
+        })
+        .join("");
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    box.appendChild(table);
+    return box;
+  }
+
+  // Scalar or plain object or string -> clean compact preview
+  let summaryLabel = "output";
+  let bodyText = "";
+  if (typeof val === "string") {
+    summaryLabel = `${val.length} chars`;
+    bodyText = val;
+  } else if (typeof val === "number" || typeof val === "boolean") {
+    summaryLabel = typeof val;
+    bodyText = String(val);
+  } else if (Array.isArray(val)) {
+    summaryLabel = `${val.length} item${val.length === 1 ? "" : "s"}`;
+    bodyText = val.slice(0, isExpanded ? 20 : 5).map((v) => String(v)).join("\n");
+  } else if (typeof val === "object") {
+    const entries = Object.entries(val as Record<string, unknown>);
+    summaryLabel = `${entries.length} field${entries.length === 1 ? "" : "s"}`;
+    bodyText = entries
+      .slice(0, isExpanded ? 16 : 4)
+      .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
+      .join("\n");
+  }
+
+  if (!bodyText) return null;
+
+  const bar = document.createElement("button");
+  bar.type = "button";
+  bar.className = "fw-data-bar";
+  bar.setAttribute("aria-label", isExpanded ? "Collapse output" : "Expand output");
+  bar.innerHTML = `<span>${escapeHtml(summaryLabel)}</span><span>${isExpanded ? "▴" : "▾"}</span>`;
+  bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+  bar.addEventListener("click", (e) => {
+    e.stopPropagation();
+    handlers.onToggleResultExpand(card.id);
+  });
+  box.appendChild(bar);
+
+  const pre = document.createElement("div");
+  pre.className = `fw-text-preview${isExpanded ? " expanded" : ""}`;
+  pre.textContent = bodyText;
+  box.appendChild(pre);
+  return box;
+}
+
+function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement | null {
+  const attachments = card.meta?.attachments || [];
+  const unfurls = card.meta?.unfurls ? Object.values(card.meta.unfurls) : [];
+  if (attachments.length === 0 && unfurls.length === 0) return null;
+
+  const stack = document.createElement("div");
+  stack.className = "fw-media-stack";
+
+  // 1. Attached local/uploaded assets
+  for (const att of attachments) {
+    const url = handlers.resolveAssetUrl(att.assetId);
+    const wrap = document.createElement("div");
+    wrap.className = "fw-media";
+
+    if (att.kind === "image") {
+      if (url) {
+        const img = document.createElement("img");
+        img.className = "fw-media-img";
+        img.src = url;
+        img.alt = att.name;
+        img.loading = "lazy";
+        img.addEventListener("pointerdown", (e) => e.stopPropagation());
+        img.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onOpenLightbox(url, att.name);
+        });
+        wrap.appendChild(img);
+      } else {
+        wrap.innerHTML = `<div class="fw-doc-chip"><span style="font-size:11.5px;color:var(--text-muted)">Loading ${escapeHtml(att.name)}…</span></div>`;
+      }
+    } else if (att.kind === "video") {
+      if (url) {
+        const video = document.createElement("video");
+        video.className = "fw-media-video";
+        video.src = url;
+        video.controls = true;
+        video.playsInline = true;
+        video.preload = "metadata";
+        video.addEventListener("pointerdown", (e) => e.stopPropagation());
+        wrap.appendChild(video);
+      } else {
+        wrap.innerHTML = `<div class="fw-doc-chip"><span style="font-size:11.5px;color:var(--text-muted)">Loading video ${escapeHtml(att.name)}…</span></div>`;
+      }
+    } else {
+      // Document or generic file
+      const chip = document.createElement("div");
+      chip.className = "fw-doc-chip";
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "fw-doc-btn";
+      btn.setAttribute("aria-label", `Preview ${att.name}`);
+      btn.innerHTML = `<span>📄 ${escapeHtml(att.name)}</span><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted)">${formatBytes(att.sizeBytes)}</span>`;
+      btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handlers.onOpenDocPreview(att, url);
+      });
+      chip.appendChild(btn);
+
+      if (att.textExcerpt) {
+        const ex = document.createElement("div");
+        ex.className = "fw-doc-excerpt";
+        ex.textContent = att.textExcerpt.slice(0, 320);
+        chip.appendChild(ex);
+      }
+      wrap.appendChild(chip);
+    }
+
+    stack.appendChild(wrap);
+  }
+
+  // 2. Unfurled web / image / video links
+  for (const link of unfurls) {
+    const wrap = document.createElement("div");
+    wrap.className = "fw-media";
+    const assetUrl = link.previewAssetId ? handlers.resolveAssetUrl(link.previewAssetId) : null;
+
+    if (link.kind === "image" && assetUrl) {
+      const img = document.createElement("img");
+      img.className = "fw-media-img";
+      img.src = assetUrl;
+      img.alt = link.title || link.domain;
+      img.loading = "lazy";
+      img.addEventListener("pointerdown", (e) => e.stopPropagation());
+      img.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handlers.onOpenLightbox(assetUrl, link.title || link.domain);
+      });
+      wrap.appendChild(img);
+    } else if (link.kind === "video" && (assetUrl || link.remoteMediaUrl)) {
+      const video = document.createElement("video");
+      video.className = "fw-media-video";
+      video.src = assetUrl || link.remoteMediaUrl || "";
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = "metadata";
+      video.addEventListener("pointerdown", (e) => e.stopPropagation());
+      wrap.appendChild(video);
+    } else {
+      const cardEl = document.createElement("div");
+      cardEl.className = "fw-unfurl-card";
+
+      if (assetUrl) {
+        const thumb = document.createElement("img");
+        thumb.className = "fw-unfurl-thumb";
+        thumb.src = assetUrl;
+        thumb.alt = link.title || link.domain;
+        thumb.loading = "lazy";
+        thumb.addEventListener("pointerdown", (e) => e.stopPropagation());
+        thumb.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onOpenLightbox(assetUrl, link.title || link.domain);
+        });
+        cardEl.appendChild(thumb);
+      }
+
+      const head = document.createElement("div");
+      head.className = "fw-unfurl-head";
+      head.innerHTML = `<span class="fw-unfurl-domain">${escapeHtml(link.siteName || link.domain)}</span>`;
+
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "fw-unfurl-open";
+      openBtn.setAttribute("aria-label", `Open ${link.title || link.url}`);
+      openBtn.textContent = "↗";
+      openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      openBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handlers.onOpenLink(link.url);
+      });
+      head.appendChild(openBtn);
+      cardEl.appendChild(head);
+
+      const title = document.createElement("div");
+      title.className = "fw-unfurl-title";
+      title.textContent = link.title || link.domain;
+      cardEl.appendChild(title);
+
+      if (link.description) {
+        const desc = document.createElement("div");
+        desc.className = "fw-unfurl-desc";
+        desc.textContent = link.description;
+        cardEl.appendChild(desc);
+      }
+
+      wrap.appendChild(cardEl);
+    }
+
+    stack.appendChild(wrap);
+  }
+
+  return stack;
 }
 
 function renderShellCardContent(
@@ -375,7 +673,6 @@ function renderShellCardContent(
   const stderr = card.meta?.shell?.stderr ?? "";
   const exitCode = card.meta?.shell?.exitCode;
 
-  // Lightweight still tile when zoomed out < 0.55 (and not focused)
   if (zoom < 0.55 && !isFocused) {
     const tile = document.createElement("div");
     tile.className = "term-still-tile";
@@ -392,14 +689,13 @@ function renderShellCardContent(
     return wrap;
   }
 
-  // Reading zoom or Focus mode: full dark monospace terminal face
   const face = document.createElement("div");
   face.className = "term-face";
 
   const exitBadge =
     exitCode !== undefined && exitCode !== null
       ? `<span style="float:right;font-size:10px;padding:0 5px;border-radius:4px;background:${
-          exitCode === 0 ? "rgba(63,185,80,0.2)" : "rgba(248,81,73,0.2)"
+          exitCode === 0 ? "rgba(74,222,128,0.2)" : "rgba(248,113,113,0.2)"
         };color:${exitCode === 0 ? "var(--term-ok)" : "var(--term-err)"}">exit ${exitCode}</span>`
       : "";
 
@@ -407,16 +703,15 @@ function renderShellCardContent(
     <div class="term-cmd">${exitBadge}$ ${escapeHtml(cmd || "(empty command)")}</div>
     ${stdout ? `<div class="term-stdout">${escapeHtml(stdout)}</div>` : ""}
     ${stderr ? `<div class="term-stderr">${escapeHtml(stderr)}</div>` : ""}
-    ${!stdout && !stderr ? `<div style="color:var(--term-muted);font-style:italic">Double-click to focus & run</div>` : ""}
+    ${!stdout && !stderr ? `<div style="color:var(--term-muted);font-style:italic">Double-click to focus &amp; run</div>` : ""}
   `;
   wrap.appendChild(face);
 
-  // Interactive Focus Mode command input bar
   const bar = document.createElement("div");
   bar.className = "term-focus-bar";
   bar.innerHTML = `
-    <span class="term-focus-prompt">$</span>
-    <input class="term-focus-input" type="text" value="${escapeHtml(cmd.replace(/\n/g, " "))}" placeholder="Type shell command and press Enter…" />
+    <span class="term-focus-prompt" aria-hidden="true">$</span>
+    <input class="term-focus-input" type="text" aria-label="Shell command" value="${escapeHtml(cmd.replace(/\n/g, " "))}" placeholder="Type shell command and press Enter…" />
     <span class="term-focus-hint">↵ run · Esc×2 exit</span>
   `;
   const input = bar.querySelector<HTMLInputElement>(".term-focus-input")!;
@@ -450,11 +745,13 @@ export function renderCards(
     const isProposal = trust === "proposal" || trust === "changed_since_adopted";
     const isFocused = state.focusedCardId === card.id;
 
-    const el = document.createElement("div");
+    const el = document.createElement("article");
     el.className = `field-card kind-${kind}`;
+    el.setAttribute("aria-label", parsed?.title || `Card ${card.id}`);
     if (state.selectedCardIds.has(card.id)) el.classList.add("selected");
     if (isProposal) el.classList.add("is-proposal");
     if (state.wireTargetCardId === card.id) el.classList.add("wire-target");
+    if (state.fileDropCardId === card.id) el.classList.add("file-drop-target");
     if (isFocused) el.classList.add("focused-card");
 
     el.dataset.cardId = card.id;
@@ -462,9 +759,11 @@ export function renderCards(
     el.style.left = `${card.x}px`;
     el.style.top = `${card.y}px`;
     el.style.width = `${card.w}px`;
-    if (kind === "shell" || card.h > 0) {
-      el.style.minHeight = `${card.h}px`;
-      if (kind === "shell") el.style.height = `${card.h}px`;
+    if (kind === "shell") {
+      el.style.height = `${Math.max(card.h || 240, 140)}px`;
+    } else {
+      // Non-terminal cards hug their content naturally!
+      el.style.height = "auto";
     }
 
     // Header
@@ -472,10 +771,29 @@ export function renderCards(
     head.className = "card-head";
     head.dataset.cardDrag = card.id;
 
+    const headLeft = document.createElement("div");
+    headLeft.className = "card-head-left";
+
     const pill = document.createElement("span");
     pill.className = `kind-pill kind-${kind}`;
     pill.textContent = kindLabel(parsed);
-    head.appendChild(pill);
+    headLeft.appendChild(pill);
+
+    if (card.author && card.author !== "user") {
+      const authorChip = document.createElement("span");
+      authorChip.className = "fw-author-chip";
+      authorChip.textContent = formatHarnessName(card.author);
+      headLeft.appendChild(authorChip);
+    }
+
+    if (card.meta?.claimedBy && card.status === "running") {
+      const claimChip = document.createElement("span");
+      claimChip.className = "fw-claim-chip";
+      claimChip.textContent = `⚡ ${formatHarnessName(card.meta.claimedBy)} working…`;
+      headLeft.appendChild(claimChip);
+    }
+
+    head.appendChild(headLeft);
 
     const statusKey: CardStatus = isProposal && card.status === "idle" ? "blocked_trust" : card.status;
     const stampLabel = STATUS_LABELS[statusKey];
@@ -510,6 +828,7 @@ export function renderCards(
           const cb = document.createElement("input");
           cb.type = "checkbox";
           cb.checked = todo.checked;
+          cb.setAttribute("aria-label", todo.text);
           cb.addEventListener("pointerdown", (e) => e.stopPropagation());
           cb.addEventListener("click", (e) => e.stopPropagation());
           cb.addEventListener("change", () => handlers.onToggleTodo(card.id, idx));
@@ -526,7 +845,22 @@ export function renderCards(
         }
       });
 
-      // Ask option buttons
+      // Bind inline link clicks via transport.openExternalLink
+      body.querySelectorAll<HTMLAnchorElement>("a[data-open-url]").forEach((a) => {
+        a.addEventListener("pointerdown", (e) => e.stopPropagation());
+        a.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const url = a.dataset.openUrl;
+          if (url) handlers.onOpenLink(url);
+        });
+      });
+
+      // Rich media & unfurled links
+      const mediaEl = renderMediaSegments(card, handlers);
+      if (mediaEl) body.appendChild(mediaEl);
+
+      // Ask options
       if (kind === "ask") {
         const options = extractAskOptions(card);
         if (options.length > 0) {
@@ -534,6 +868,7 @@ export function renderCards(
           optsWrap.className = "ask-options";
           for (const opt of options) {
             const btn = document.createElement("button");
+            btn.type = "button";
             btn.className = `ask-option-btn${card.meta?.selectedOption === opt.label ? " chosen" : ""}`;
             btn.textContent = `${opt.index}. ${opt.label}`;
             btn.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -547,23 +882,15 @@ export function renderCards(
         }
       }
 
-      // Live output preview for /compute, /data, and ∴ result cards
+      // Structured output preview (mini-table / pills instead of raw JSON dumps!)
       const hasOutput = card.lastOutput !== null && card.lastOutput !== undefined;
       if (hasOutput && (kind === "compute" || kind === "data" || kind === "result" || kind === "condition")) {
-        const previewText = formatPreviewValue(card.lastOutput);
-        if (previewText) {
-          const pre = document.createElement("div");
-          const isExpanded = state.expandedResultIds.has(card.id);
-          pre.className = `card-output-preview${isExpanded ? " expanded" : ""}`;
-          pre.textContent = previewText;
-          pre.title = "Click to expand/collapse output";
-          pre.addEventListener("pointerdown", (e) => e.stopPropagation());
-          pre.addEventListener("click", (e) => {
-            e.stopPropagation();
-            handlers.onToggleResultExpand(card.id);
-          });
-          body.appendChild(pre);
-        }
+        const outEl = renderStructuredOutputPreview(
+          card,
+          state.expandedResultIds.has(card.id),
+          handlers,
+        );
+        if (outEl) body.appendChild(outEl);
       }
 
       if (card.lastError) {
@@ -576,7 +903,7 @@ export function renderCards(
       el.appendChild(body);
     }
 
-    // Card Footer Action Bar (Proposals, /agent Send button)
+    // Card Footer Bar (Proposals, /agent Send button)
     const showAgentSend = kind === "agent" && state.canMessage && !isProposal;
     if (isProposal || showAgentSend) {
       const bar = document.createElement("div");
@@ -584,6 +911,7 @@ export function renderCards(
 
       if (isProposal) {
         const adoptBtn = document.createElement("button");
+        adoptBtn.type = "button";
         adoptBtn.className = "proposal-btn";
         adoptBtn.textContent =
           trust === "changed_since_adopted" ? "changed · Adopt" : "proposes · Adopt";
@@ -597,6 +925,7 @@ export function renderCards(
 
       if (showAgentSend) {
         const sendBtn = document.createElement("button");
+        sendBtn.type = "button";
         sendBtn.className = "mini-btn";
         sendBtn.textContent = "Send to Agent ↗";
         sendBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -610,13 +939,13 @@ export function renderCards(
       el.appendChild(bar);
     }
 
-    // Ports & Resize handle
+    // Ports & Resize Handle
     const portIn = document.createElement("div");
-    portIn.className = "port-in";
+    portIn.className = "fw-port port-in";
     el.appendChild(portIn);
 
     const portOut = document.createElement("div");
-    portOut.className = "port-out";
+    portOut.className = "fw-port port-out";
     portOut.dataset.portOut = card.id;
     portOut.title = "Drag to wire";
     el.appendChild(portOut);
@@ -629,5 +958,14 @@ export function renderCards(
     }
 
     container.appendChild(el);
+  }
+
+  // Measure actual rendered heights so wires align to content-hugging cards
+  for (const child of Array.from(container.children)) {
+    const htmlEl = child as HTMLElement;
+    const id = htmlEl.dataset.cardId;
+    if (id && htmlEl.offsetHeight > 0) {
+      state.measuredCardHeights.set(id, htmlEl.offsetHeight);
+    }
   }
 }

@@ -9,13 +9,13 @@ import {
   WIRE_KINDS,
 } from "../constants.js";
 import type {
+  AttachmentItem,
   Box,
   CameraState,
   Card,
   CardColor,
   EnrichedFieldSnapshot,
   RunReport,
-  Wire,
   WireKind,
 } from "../types.js";
 import {
@@ -23,14 +23,18 @@ import {
   getRectForNode,
   renderBoxes,
   renderCards,
+  renderPresence,
   renderWires,
   type RenderHandlers,
 } from "./render.js";
-import { FieldTransport } from "./transport.js";
+import { FieldTransport, type SyncPayload } from "./transport.js";
 
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 2.2;
 const FOCUS_ANIM_MS = 240;
+const MAGNETIC_DELAY_MS = 200;
+const PRECISION_ESCAPE_SELECTOR =
+  "a, button, input, select, textarea, video, .fw-port, .fw-tag, .fw-media, .fw-action-bar";
 
 // ---- DOM References ----
 const viewport = document.getElementById("canvas-viewport") as HTMLElement;
@@ -39,9 +43,12 @@ const boxLayer = document.getElementById("box-layer") as HTMLElement;
 const boxDrawPreview = document.getElementById("box-draw-preview") as HTMLElement;
 const wireLayer = document.getElementById("wire-layer") as unknown as SVGSVGElement;
 const cardLayer = document.getElementById("card-layer") as HTMLElement;
+const dropOverlay = document.getElementById("drop-overlay") as HTMLElement;
 
 const fieldSelect = document.getElementById("field-select") as HTMLSelectElement;
+const presenceChips = document.getElementById("presence-chips") as HTMLElement;
 const btnAddCard = document.getElementById("btn-add-card") as HTMLButtonElement;
+const btnAddMedia = document.getElementById("btn-add-media") as HTMLButtonElement;
 const btnAddTerm = document.getElementById("btn-add-term") as HTMLButtonElement;
 const btnAddBox = document.getElementById("btn-add-box") as HTMLButtonElement;
 const btnUndo = document.getElementById("btn-undo") as HTMLButtonElement;
@@ -59,6 +66,17 @@ const zoomReadout = document.getElementById("zoom-readout") as HTMLElement;
 const focusBanner = document.getElementById("focus-banner") as HTMLElement;
 const btnExitFocus = document.getElementById("btn-exit-focus") as HTMLButtonElement;
 
+// Floating Touch Quick-Action Bar
+const cardActionBar = document.getElementById("card-action-bar") as HTMLElement;
+const actEdit = document.getElementById("act-edit") as HTMLButtonElement;
+const actWire = document.getElementById("act-wire") as HTMLButtonElement;
+const actAttach = document.getElementById("act-attach") as HTMLButtonElement;
+const actColor = document.getElementById("act-color") as HTMLButtonElement;
+const actAdopt = document.getElementById("act-adopt") as HTMLButtonElement;
+const actRun = document.getElementById("act-run") as HTMLButtonElement;
+const actDelete = document.getElementById("act-delete") as HTMLButtonElement;
+
+// Studio
 const studioPopover = document.getElementById("studio-popover") as HTMLElement;
 const studioKindHint = document.getElementById("studio-kind-hint") as HTMLElement;
 const studioSwatches = document.getElementById("studio-swatches") as HTMLElement;
@@ -67,12 +85,32 @@ const studioDelete = document.getElementById("studio-delete") as HTMLButtonEleme
 const studioCancel = document.getElementById("studio-cancel") as HTMLButtonElement;
 const studioSave = document.getElementById("studio-save") as HTMLButtonElement;
 
+// Wire Pill
 const wirePill = document.getElementById("wire-pill") as HTMLElement;
 const wireKindRow = document.getElementById("wire-kind-row") as HTMLElement;
 const wireLabelInput = document.getElementById("wire-label-input") as HTMLInputElement;
 const wireDeleteBtn = document.getElementById("wire-delete-btn") as HTMLButtonElement;
 const wireArmBtn = document.getElementById("wire-arm-btn") as HTMLButtonElement;
 const wireSaveBtn = document.getElementById("wire-save-btn") as HTMLButtonElement;
+
+// Native <dialog> modals
+const mediaDialog = document.getElementById("media-dialog") as HTMLDialogElement;
+const mediaDialogTitle = document.getElementById("media-dialog-title") as HTMLElement;
+const mediaDialogClose = document.getElementById("media-dialog-close") as HTMLButtonElement;
+const mediaFileInput = document.getElementById("media-file-input") as HTMLInputElement;
+const mediaUrlInput = document.getElementById("media-url-input") as HTMLInputElement;
+const mediaUrlSubmit = document.getElementById("media-url-submit") as HTMLButtonElement;
+
+const lightboxDialog = document.getElementById("lightbox-dialog") as HTMLDialogElement;
+const lightboxCaption = document.getElementById("lightbox-caption") as HTMLElement;
+const lightboxImg = document.getElementById("lightbox-img") as HTMLImageElement;
+const lightboxClose = document.getElementById("lightbox-close") as HTMLButtonElement;
+
+const docDialog = document.getElementById("doc-dialog") as HTMLDialogElement;
+const docDialogTitle = document.getElementById("doc-dialog-title") as HTMLElement;
+const docDownloadLink = document.getElementById("doc-download-link") as HTMLAnchorElement;
+const docDialogClose = document.getElementById("doc-dialog-close") as HTMLButtonElement;
+const docPreviewPre = document.getElementById("doc-preview-pre") as HTMLPreElement;
 
 const transportBadge = document.getElementById("transport-badge") as HTMLElement;
 const fieldStats = document.getElementById("field-stats") as HTMLElement;
@@ -95,6 +133,7 @@ let snapshot: EnrichedFieldSnapshot = {
   cardTrust: {},
   wireTrust: {},
   fields: ["main"],
+  presence: [],
 };
 let lastReport: RunReport | null = null;
 let hasAppliedInitialFit = false;
@@ -106,16 +145,22 @@ const selectedCardIds = new Set<string>();
 let selectedBoxId: string | null = null;
 let selectedWireId: string | null = null;
 const expandedResultIds = new Set<string>();
+const measuredCardHeights = new Map<string, number>();
 
-// Studio state (strictly decoupled from card selection so redraws never reopen it!)
+// Studio state (strictly decoupled from selection so redraws never reopen it!)
 let studioOpen = false;
 let studioCardId: string | null = null;
 let studioIsNewDraft = false;
+let studioPresetText = "";
 let studioDraftPos = { x: 0, y: 0, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H };
 let studioColor: CardColor = "paper";
 
-// Wire pill state
+// Wire pill & tap-to-wire state
 let wirePillKind: WireKind = "flow";
+let tapWireFromId: string | null = null;
+
+// Media dialog target
+let mediaTargetCardId: string | null = null;
 
 // Box draw mode
 let boxDrawMode = false;
@@ -124,6 +169,9 @@ let boxDrawMode = false;
 let focusedCardId: string | null = null;
 let preFocusCamera: CameraState | null = null;
 let lastEscTimestamp = 0;
+
+// Pending coalesced syncs (for visibilitychange/pagehide flush)
+const pendingMoveTimers = new Map<string, { timer: number; payload: SyncPayload }>();
 
 // Drag / Interaction state
 type DragState =
@@ -182,8 +230,15 @@ type DragState =
 let activeDrag: DragState | null = null;
 let dropTargetBoxId: string | null = null;
 let wireTargetCardId: string | null = null;
+let fileDropCardId: string | null = null;
+let fileDragDepth = 0;
 let spacePressed = false;
 let toastTimer: number | null = null;
+
+// Magnetic fidget state (200ms dwell on unselected card)
+let magneticCardEl: HTMLElement | null = null;
+let magneticArmed = false;
+let magneticTimer: number | null = null;
 
 // ---- Helpers ----
 function showToast(msg: string): void {
@@ -195,8 +250,12 @@ function showToast(msg: string): void {
   }, 2400);
 }
 
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
 function clampZoom(z: number): number {
-  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
+  return clamp(z, MIN_ZOOM, MAX_ZOOM);
 }
 
 function screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
@@ -215,12 +274,54 @@ function worldToScreen(wx: number, wy: number): { x: number; y: number } {
   };
 }
 
+function saveLocalCache(snap: EnrichedFieldSnapshot): void {
+  try {
+    localStorage.setItem(`fw_cache_v2_${snap.doc.name}`, JSON.stringify(snap));
+  } catch {
+    // Opaque iframe origin or storage quota — safe to ignore
+  }
+}
+
+function loadLocalCache(field: string): EnrichedFieldSnapshot | null {
+  try {
+    const raw = localStorage.getItem(`fw_cache_v2_${field}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as EnrichedFieldSnapshot;
+    if (parsed && parsed.doc && Array.isArray(parsed.doc.cards)) {
+      if (!Array.isArray(parsed.presence)) parsed.presence = [];
+      return parsed;
+    }
+  } catch {
+    // Safe fallback
+  }
+  return null;
+}
+
+function scheduleCoalescedSync(key: string, payload: SyncPayload, delayMs = 90): void {
+  const existing = pendingMoveTimers.get(key);
+  if (existing) window.clearTimeout(existing.timer);
+  const timer = window.setTimeout(() => {
+    pendingMoveTimers.delete(key);
+    void transport.sync(payload).catch((e) => showToast(String(e)));
+  }, delayMs);
+  pendingMoveTimers.set(key, { timer, payload });
+}
+
+function flushPendingSyncs(): void {
+  for (const [key, entry] of pendingMoveTimers.entries()) {
+    window.clearTimeout(entry.timer);
+    pendingMoveTimers.delete(key);
+    transport.flushSyncBeacon(entry.payload);
+  }
+}
+
 function applyCameraTransform(): void {
   world.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`;
   const step = 24 * camera.zoom;
   viewport.style.backgroundSize = `${step}px ${step}px`;
   viewport.style.backgroundPosition = `${camera.x}px ${camera.y}px`;
   zoomReadout.textContent = `${Math.round(camera.zoom * 100)}%`;
+  positionCardActionBar();
 }
 
 function animateCameraTo(target: CameraState, durationMs = FOCUS_ANIM_MS, onDone?: () => void): void {
@@ -230,7 +331,6 @@ function animateCameraTo(target: CameraState, durationMs = FOCUS_ANIM_MS, onDone
 
   const tick = (now: number) => {
     const rawT = Math.min(1, (now - t0) / durationMs);
-    // Cubic ease-out
     const t = 1 - Math.pow(1 - rawT, 3);
     camera = {
       x: start.x + (target.x - start.x) * t,
@@ -251,7 +351,12 @@ function animateCameraTo(target: CameraState, durationMs = FOCUS_ANIM_MS, onDone
 
 function fitAll(animate = false): void {
   const items = [
-    ...snapshot.doc.cards.map((c) => ({ x: c.x, y: c.y, w: c.w, h: c.h })),
+    ...snapshot.doc.cards.map((c) => ({
+      x: c.x,
+      y: c.y,
+      w: c.w,
+      h: measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H,
+    })),
     ...snapshot.doc.boxes.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h })),
   ];
   const rect = viewport.getBoundingClientRect();
@@ -271,17 +376,17 @@ function fitAll(animate = false): void {
     maxX = Math.max(maxX, it.x + it.w);
     maxY = Math.max(maxY, it.y + it.h);
   }
-  const pad = 72;
+  const pad = 74;
   const contentW = Math.max(100, maxX - minX);
   const contentH = Math.max(100, maxY - minY);
-  const availW = Math.max(200, rect.width - pad * 2);
-  const availH = Math.max(200, rect.height - pad * 2 - 44);
+  const availW = Math.max(180, rect.width - pad * 2);
+  const availH = Math.max(180, rect.height - pad * 2 - 48);
   const zoom = clampZoom(Math.min(1.05, availW / contentW, availH / contentH));
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
   const target: CameraState = {
     x: rect.width / 2 - cx * zoom,
-    y: (rect.height + 24) / 2 - cy * zoom,
+    y: (rect.height + 20) / 2 - cy * zoom,
     zoom,
   };
 
@@ -294,7 +399,6 @@ function fitAll(animate = false): void {
 }
 
 function findContainingBox(cx: number, cy: number): Box | null {
-  // Prefer smallest box containing point if nested
   let best: Box | null = null;
   let bestArea = Infinity;
   for (const box of snapshot.doc.boxes) {
@@ -323,6 +427,86 @@ function detectQuickKindHint(text: string): string {
   return "idea · plain text";
 }
 
+function extractUrls(text: string): string[] {
+  const matches = text.match(/https?:\/\/[^\s)\]>]+/g);
+  return matches ? Array.from(new Set(matches)) : [];
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const idx = result.indexOf(",");
+      resolve(idx >= 0 ? result.slice(idx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
+
+// ---- Magnetic Fidget-Ability (Principle #2) ----
+function clearMagnetic(springBack = true): void {
+  if (magneticTimer !== null) {
+    window.clearTimeout(magneticTimer);
+    magneticTimer = null;
+  }
+  if (magneticCardEl) {
+    if (springBack) {
+      magneticCardEl.classList.add("magnetic-spring");
+    } else {
+      magneticCardEl.classList.remove("magnetic-spring");
+    }
+    magneticCardEl.style.transform = "translate3d(0px, 0px, 0px)";
+  }
+  magneticCardEl = null;
+  magneticArmed = false;
+}
+
+cardLayer.addEventListener("pointerover", (e) => {
+  if (activeDrag || spacePressed || boxDrawMode || focusedCardId) return;
+  const target = e.target as HTMLElement;
+  const cardEl = target.closest<HTMLElement>(".field-card");
+  if (!cardEl || cardEl === magneticCardEl) return;
+  if (cardEl.classList.contains("selected")) return;
+
+  clearMagnetic(true);
+  magneticCardEl = cardEl;
+  magneticArmed = false;
+  magneticTimer = window.setTimeout(() => {
+    magneticArmed = true;
+    if (magneticCardEl) magneticCardEl.classList.remove("magnetic-spring");
+  }, MAGNETIC_DELAY_MS);
+});
+
+cardLayer.addEventListener("pointermove", (e) => {
+  if (!magneticCardEl || activeDrag || spacePressed) return;
+  const target = e.target as HTMLElement;
+
+  // Precision Escape: immediately disable magnetic offset over interactive elements!
+  if (target.closest(PRECISION_ESCAPE_SELECTOR)) {
+    magneticCardEl.classList.add("magnetic-spring");
+    magneticCardEl.style.transform = "translate3d(0px, 0px, 0px)";
+    return;
+  }
+
+  if (!magneticArmed) return;
+  const rect = magneticCardEl.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const dx = clamp((e.clientX - cx) * 0.14, -7, 7);
+  const dy = clamp((e.clientY - cy) * 0.14, -7, 7);
+  magneticCardEl.classList.remove("magnetic-spring");
+  magneticCardEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0px)`;
+});
+
+cardLayer.addEventListener("pointerout", (e) => {
+  if (!magneticCardEl) return;
+  const rel = e.relatedTarget as HTMLElement | null;
+  if (rel && magneticCardEl.contains(rel)) return;
+  clearMagnetic(true);
+});
+
 // ---- Transport Bridge ----
 const transport = new FieldTransport(
   {
@@ -330,21 +514,27 @@ const transport = new FieldTransport(
       const prevZoomBucket = camera.zoom < 0.55;
       snapshot = next;
       currentField = next.doc.name || currentField;
+      saveLocalCache(next);
       if (report) lastReport = report;
       updateFieldSelector();
       if (!hasAppliedInitialFit && (next.doc.cards.length > 0 || next.doc.boxes.length > 0)) {
         hasAppliedInitialFit = true;
+        renderAll();
         fitAll(false);
       } else {
         applyCameraTransform();
+        renderAll();
       }
-      renderAll();
       if (prevZoomBucket !== (camera.zoom < 0.55)) renderAll();
     },
     onModeChange(mode, caps) {
       transportBadge.textContent = mode === "mcp" ? "MCP App" : "Web · SSE";
       btnAttachCtx.classList.toggle("hidden", !caps.canUpdateContext);
       updateHudActions();
+    },
+    onAssetResolved() {
+      // Re-render once CSP-safe blob: URL finishes decoding from app_get_asset
+      renderAll();
     },
     onToolInput(args) {
       if (typeof args.field === "string" && args.field) {
@@ -360,7 +550,28 @@ const transport = new FieldTransport(
 
 // ---- Render Pipeline ----
 const renderHandlers: RenderHandlers = {
+  resolveAssetUrl(assetId) {
+    return transport.getAssetUrl(assetId);
+  },
   onToggleTodo(cardId, lineIndex) {
+    // Optimistic instant toggle (0ms)
+    const card = snapshot.doc.cards.find((c) => c.id === cardId);
+    if (card) {
+      const lines = card.text.split("\n");
+      if (lines[lineIndex] !== undefined) {
+        lines[lineIndex] = lines[lineIndex].replace(
+          /\[([ xX])\]/,
+          (_, ch) => (ch === " " ? "[x]" : "[ ]"),
+        );
+        card.text = lines.join("\n");
+        const parsed = snapshot.parsed[cardId];
+        if (parsed?.todos) {
+          const t = parsed.todos.find((x) => x.lineIndex === lineIndex);
+          if (t) t.checked = !t.checked;
+        }
+        renderAll();
+      }
+    }
     void transport
       .sync({ action: "toggle_todo", field: currentField, cardId, lineIndex })
       .catch((e) => showToast(String(e)));
@@ -400,6 +611,7 @@ const renderHandlers: RenderHandlers = {
   onFocusTermSubmit(card, command) {
     const nextText = `/sh ${command}`;
     card.text = nextText;
+    renderAll();
     void transport
       .sync({
         action: "put_card",
@@ -412,6 +624,11 @@ const renderHandlers: RenderHandlers = {
   },
   onDeleteBox(boxId) {
     if (selectedBoxId === boxId) selectedBoxId = null;
+    snapshot.doc.boxes = snapshot.doc.boxes.filter((b) => b.id !== boxId);
+    for (const c of snapshot.doc.cards) {
+      if (c.boxId === boxId) c.boxId = null;
+    }
+    renderAll();
     void transport
       .sync({ action: "delete_box", field: currentField, boxId })
       .then(() => showToast("Box deleted"))
@@ -424,6 +641,28 @@ const renderHandlers: RenderHandlers = {
     selectedWireId = wireId;
     renderAll();
     openWirePill(wireId, clientX, clientY);
+  },
+  onOpenLink(url) {
+    void transport.openExternalLink(url);
+  },
+  onOpenLightbox(src, caption) {
+    lightboxCaption.textContent = caption || "Image";
+    lightboxImg.src = src;
+    lightboxImg.alt = caption || "Full resolution preview";
+    lightboxDialog.showModal();
+  },
+  onOpenDocPreview(att: AttachmentItem, downloadUrl: string | null) {
+    docDialogTitle.textContent = att.name;
+    docPreviewPre.textContent =
+      att.textExcerpt || `Binary file (${att.mimeType}, ${att.sizeBytes} bytes)`;
+    if (downloadUrl) {
+      docDownloadLink.href = downloadUrl;
+      docDownloadLink.download = att.name;
+      docDownloadLink.classList.remove("hidden");
+    } else {
+      docDownloadLink.classList.add("hidden");
+    }
+    docDialog.showModal();
   },
 };
 
@@ -440,6 +679,8 @@ function updateFieldSelector(): void {
 }
 
 function updateHudActions(): void {
+  renderPresence(presenceChips, snapshot.presence || []);
+
   const hasProposals =
     Object.values(snapshot.cardTrust).some(
       (t) => t === "proposal" || t === "changed_since_adopted",
@@ -452,7 +693,7 @@ function updateHudActions(): void {
   const pendingSteps = lastReport?.pendingAgentSteps || [];
   btnSendAgent.classList.toggle("hidden", !(transport.canMessage && pendingSteps.length > 0));
   if (pendingSteps.length > 0) {
-    btnSendAgent.textContent = `Send ${pendingSteps.length} Ready Step${pendingSteps.length === 1 ? "" : "s"} to Agent ↗`;
+    btnSendAgent.textContent = `Send ${pendingSteps.length} Step${pendingSteps.length === 1 ? "" : "s"} ↗`;
   }
 
   const hasSelection = selectedCardIds.size > 0 || Boolean(selectedBoxId);
@@ -463,19 +704,59 @@ function updateHudActions(): void {
 
   if (lastReport) {
     const parts: string[] = [`${lastReport.wavesExecuted} wave${lastReport.wavesExecuted === 1 ? "" : "s"}`];
-    if (lastReport.pendingAgentSteps.length > 0) {
-      parts.push(`${lastReport.pendingAgentSteps.length} agent ready`);
-    }
-    if (lastReport.pendingAsks.length > 0) {
-      parts.push(`${lastReport.pendingAsks.length} ask`);
-    }
-    if (lastReport.blockedProposals.length > 0) {
-      parts.push(`${lastReport.blockedProposals.length} proposal${lastReport.blockedProposals.length === 1 ? "" : "s"}`);
-    }
+    if (lastReport.pendingAgentSteps.length > 0) parts.push(`${lastReport.pendingAgentSteps.length} agent`);
+    if (lastReport.pendingAsks.length > 0) parts.push(`${lastReport.pendingAsks.length} ask`);
+    if (lastReport.blockedProposals.length > 0) parts.push(`${lastReport.blockedProposals.length} proposal`);
     runSummary.textContent = `· ${parts.join(" · ")}`;
   } else {
     runSummary.textContent = "";
   }
+}
+
+function positionCardActionBar(): void {
+  if (
+    selectedCardIds.size !== 1 ||
+    studioOpen ||
+    focusedCardId ||
+    activeDrag ||
+    selectedWireId
+  ) {
+    cardActionBar.classList.remove("open");
+    return;
+  }
+
+  const id = [...selectedCardIds][0];
+  const card = snapshot.doc.cards.find((c) => c.id === id);
+  if (!card) {
+    cardActionBar.classList.remove("open");
+    return;
+  }
+
+  const trust = snapshot.cardTrust[card.id];
+  const isProposal = trust === "proposal" || trust === "changed_since_adopted";
+  actAdopt.classList.toggle("hidden", !isProposal);
+
+  const cardH = measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
+  const topLeft = worldToScreen(card.x, card.y);
+  const bottomLeft = worldToScreen(card.x, card.y + cardH);
+
+  cardActionBar.classList.add("open");
+  const barW = cardActionBar.offsetWidth || 320;
+  const barH = cardActionBar.offsetHeight || 46;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  const topPillBottom = document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 52;
+  const minTop = Math.max(58, Math.round(topPillBottom + 8));
+  const left = clamp(topLeft.x, 10, Math.max(10, vw - barW - 10));
+  const preferTop = topLeft.y - barH - 10;
+  const top =
+    preferTop >= minTop
+      ? preferTop
+      : clamp(bottomLeft.y + 10, minTop, Math.max(minTop, vh - barH - 64));
+
+  cardActionBar.style.left = `${left}px`;
+  cardActionBar.style.top = `${top}px`;
 }
 
 function renderAll(): void {
@@ -493,17 +774,20 @@ function renderAll(): void {
     focusedCardId,
     dropTargetBoxId,
     wireTargetCardId,
+    fileDropCardId,
     expandedResultIds,
     canMessage: transport.canMessage,
     draftWire,
+    measuredCardHeights,
   };
 
   renderBoxes(boxLayer, state, renderHandlers);
-  renderWires(wireLayer, state, renderHandlers);
+  // Render cards before wires so content-hugging heights are measured first!
   renderCards(cardLayer, state, renderHandlers);
+  renderWires(wireLayer, state, renderHandlers);
   updateHudActions();
+  positionCardActionBar();
 
-  // Keep focus input focused if in terminal focus mode
   if (focusedCardId) {
     const input = cardLayer.querySelector<HTMLInputElement>(
       `[data-card-id="${CSS.escape(focusedCardId)}"] .term-focus-input`,
@@ -522,10 +806,18 @@ function buildStudioSwatches(): void {
     btn.className = `swatch${studioColor === color ? " active" : ""}`;
     btn.dataset.color = color;
     btn.title = color;
+    btn.setAttribute("aria-label", `Color ${color}`);
     btn.type = "button";
     btn.addEventListener("click", () => {
       studioColor = color;
       buildStudioSwatches();
+      if (studioCardId) {
+        const c = snapshot.doc.cards.find((x) => x.id === studioCardId);
+        if (c) {
+          c.color = color;
+          renderAll();
+        }
+      }
     });
     studioSwatches.appendChild(btn);
   }
@@ -534,8 +826,8 @@ function buildStudioSwatches(): void {
 function positionPopover(el: HTMLElement, anchorX: number, anchorY: number): void {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const w = 340;
-  const h = 230;
+  const w = 350;
+  const h = 235;
   const left = Math.max(12, Math.min(vw - w - 12, anchorX));
   const top = Math.max(58, Math.min(vh - h - 12, anchorY));
   el.style.left = `${left}px`;
@@ -544,9 +836,11 @@ function positionPopover(el: HTMLElement, anchorX: number, anchorY: number): voi
 
 function openStudioForExistingCard(card: Card): void {
   closeWirePill();
+  clearMagnetic(false);
   studioOpen = true;
   studioCardId = card.id;
   studioIsNewDraft = false;
+  studioPresetText = "";
   studioColor = card.color || "paper";
   studioTextarea.value = card.text;
   studioKindHint.textContent = detectQuickKindHint(card.text);
@@ -556,22 +850,25 @@ function openStudioForExistingCard(card: Card): void {
   const screenPos = worldToScreen(card.x + card.w + 14, card.y);
   positionPopover(studioPopover, screenPos.x, screenPos.y);
   studioPopover.classList.add("open");
+  positionCardActionBar();
   studioTextarea.focus();
   studioTextarea.setSelectionRange(studioTextarea.value.length, studioTextarea.value.length);
 }
 
 function openStudioForNewCard(worldX: number, worldY: number, presetText = "", isTerm = false): void {
   closeWirePill();
+  clearMagnetic(false);
   studioOpen = true;
   studioCardId = null;
   studioIsNewDraft = true;
+  studioPresetText = presetText.trim();
   studioDraftPos = {
     x: Math.round(worldX),
     y: Math.round(worldY),
     w: isTerm ? DEFAULT_TERM_W : DEFAULT_CARD_W,
     h: isTerm ? DEFAULT_TERM_H : DEFAULT_CARD_H,
   };
-  studioColor = isTerm ? "paper" : "paper";
+  studioColor = "paper";
   studioTextarea.value = presetText;
   studioKindHint.textContent = detectQuickKindHint(presetText);
   studioDelete.classList.add("hidden");
@@ -580,6 +877,7 @@ function openStudioForNewCard(worldX: number, worldY: number, presetText = "", i
   const screenPos = worldToScreen(worldX, worldY);
   positionPopover(studioPopover, screenPos.x, screenPos.y);
   studioPopover.classList.add("open");
+  positionCardActionBar();
   studioTextarea.focus();
   studioTextarea.setSelectionRange(studioTextarea.value.length, studioTextarea.value.length);
 }
@@ -589,6 +887,7 @@ function closeStudio(save: boolean): void {
   const text = studioTextarea.value;
   const trimmed = text.trim();
   const isNew = studioIsNewDraft;
+  const preset = studioPresetText;
   const editId = studioCardId;
   const color = studioColor;
   const pos = { ...studioDraftPos };
@@ -597,14 +896,18 @@ function closeStudio(save: boolean): void {
   studioOpen = false;
   studioCardId = null;
   studioIsNewDraft = false;
+  studioPresetText = "";
   studioPopover.classList.remove("open");
+  positionCardActionBar();
 
   if (!save) return;
 
-  // CRITICAL UX RULE: Esc or Cmd+Enter on a brand-new empty card discards it cleanly
-  if (isNew && (!trimmed || /^\/(sh|term)$/i.test(trimmed))) {
+  // Discard empty or untouched preset new drafts cleanly
+  if (isNew && (!trimmed || (preset && trimmed === preset))) {
     return;
   }
+
+  const urls = extractUrls(text);
 
   if (isNew) {
     const cx = pos.x + pos.w / 2;
@@ -625,18 +928,44 @@ function closeStudio(save: boolean): void {
           boxId: box ? box.id : null,
         },
       })
+      .then((nextSnap) => {
+        if (urls.length > 0 && nextSnap) {
+          const created = nextSnap.doc.cards[nextSnap.doc.cards.length - 1];
+          if (created) {
+            void transport.unfurlUrl({ field: currentField, url: urls[0], cardId: created.id }).catch(() => {});
+          }
+        }
+      })
       .catch((e) => showToast(String(e)));
   } else if (editId) {
     if (!trimmed) {
+      snapshot.doc.cards = snapshot.doc.cards.filter((c) => c.id !== editId);
+      selectedCardIds.delete(editId);
+      renderAll();
       void transport
         .sync({ action: "delete_card", field: currentField, cardId: editId })
         .catch((e) => showToast(String(e)));
     } else {
+      const existing = snapshot.doc.cards.find((c) => c.id === editId);
+      if (existing) {
+        existing.text = text;
+        existing.color = color;
+        renderAll();
+      }
       void transport
         .sync({
           action: "put_card",
           field: currentField,
           card: { id: editId, text, color },
+        })
+        .then(() => {
+          const unfurled = existing?.meta?.unfurls || {};
+          for (const u of urls) {
+            if (!unfurled[u]) {
+              void transport.unfurlUrl({ field: currentField, url: u, cardId: editId }).catch(() => {});
+              break;
+            }
+          }
         })
         .catch((e) => showToast(String(e)));
     }
@@ -667,6 +996,7 @@ function renderWireKindChips(): void {
     btn.type = "button";
     btn.className = `wire-kind-chip${wirePillKind === kind ? " active" : ""}`;
     btn.textContent = WIRE_BADGE_MAP[kind].symbol;
+    btn.setAttribute("aria-label", `Wire kind ${kind}`);
     btn.addEventListener("click", () => {
       wirePillKind = kind;
       renderWireKindChips();
@@ -680,10 +1010,81 @@ function closeWirePill(): void {
   selectedWireId = null;
 }
 
+// ---- Media / Link Upload & Unfurl Helpers ----
+function openMediaDialog(targetCardId: string | null): void {
+  mediaTargetCardId = targetCardId;
+  mediaDialogTitle.textContent = targetCardId
+    ? `Attach Media or Link to Card`
+    : `Add Media or Link to Canvas`;
+  mediaFileInput.value = "";
+  mediaUrlInput.value = "";
+  mediaDialog.showModal();
+  mediaUrlInput.focus();
+}
+
+async function uploadFilesToCanvas(
+  files: FileList | File[],
+  opts: { cardId?: string | null; worldX?: number; worldY?: number },
+): Promise<void> {
+  const list = Array.from(files);
+  if (list.length === 0) return;
+
+  for (let i = 0; i < list.length; i++) {
+    const file = list[i];
+    showToast(`Uploading ${file.name}…`);
+    try {
+      const base64Data = await fileToBase64(file);
+      await transport.uploadAsset({
+        field: currentField,
+        filename: file.name,
+        mimeType: file.type || "application/octet-stream",
+        base64Data,
+        cardId: opts.cardId || undefined,
+        x:
+          opts.cardId || opts.worldX === undefined
+            ? undefined
+            : Math.round(opts.worldX + i * (DEFAULT_CARD_W + 24)),
+        y:
+          opts.cardId || opts.worldY === undefined
+            ? undefined
+            : Math.round(opts.worldY),
+      });
+      showToast(`Added ${file.name}`);
+    } catch (e) {
+      showToast(`Upload failed: ${String(e)}`);
+    }
+  }
+}
+
+async function submitUrlToCanvas(
+  rawUrl: string,
+  opts: { cardId?: string | null; worldX?: number; worldY?: number },
+): Promise<void> {
+  const url = rawUrl.trim();
+  if (!/^https?:\/\//i.test(url)) {
+    showToast("Enter a valid http:// or https:// URL");
+    return;
+  }
+  showToast("Fetching link preview…");
+  try {
+    await transport.unfurlUrl({
+      field: currentField,
+      url,
+      cardId: opts.cardId || undefined,
+      x: opts.cardId ? undefined : Math.round(opts.worldX ?? 120),
+      y: opts.cardId ? undefined : Math.round(opts.worldY ?? 120),
+    });
+    showToast("Added link preview");
+  } catch (e) {
+    showToast(`Link fetch failed: ${String(e)}`);
+  }
+}
+
 // ---- Terminal Focus Mode ----
 function enterFocusMode(card: Card): void {
   closeStudio(false);
   closeWirePill();
+  clearMagnetic(false);
   if (!preFocusCamera) {
     preFocusCamera = { ...camera };
   }
@@ -735,22 +1136,57 @@ function setBoxDrawMode(on: boolean): void {
   viewport.classList.toggle("mode-box", on);
 }
 
+function createOptimisticWire(fromId: string, toId: string): void {
+  const fromIsBox = snapshot.doc.boxes.some((b) => b.id === fromId);
+  const kind: WireKind = fromIsBox ? "context" : "flow";
+  const tempId = `w_opt_${Date.now()}`;
+  snapshot.doc.wires.push({
+    id: tempId,
+    fromId,
+    toId,
+    kind,
+    label: "",
+    author: "user",
+    armedHash: null,
+  });
+  snapshot.wireTrust[tempId] = "armed";
+  renderAll();
+  void transport
+    .sync({
+      action: "put_wire",
+      field: currentField,
+      wire: { fromId, toId, kind, label: "" },
+    })
+    .catch((e) => showToast(String(e)));
+}
+
 viewport.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 && e.button !== 1) return;
   const target = e.target as HTMLElement;
+  if (target.closest("button, input, textarea, select, label, a, video")) return;
 
-  // Ignore clicks inside interactive controls
-  if (target.closest("button, input, textarea, select, label")) return;
+  clearMagnetic(false);
 
-  // Close wire pill when clicking outside
   if (selectedWireId) {
     closeWirePill();
     renderAll();
   }
 
-  // Close Studio on outside canvas click (save if non-empty, discard if empty new)
   if (studioOpen) {
     closeStudio(true);
+  }
+
+  // Tap-to-wire completion (mobile/touch friendly!)
+  if (tapWireFromId) {
+    const cardEl = target.closest<HTMLElement>(".field-card");
+    const fromId = tapWireFromId;
+    tapWireFromId = null;
+    viewport.classList.remove("mode-wire");
+    if (cardEl && cardEl.dataset.cardId && cardEl.dataset.cardId !== fromId) {
+      createOptimisticWire(fromId, cardEl.dataset.cardId);
+      showToast("Wired cards");
+      return;
+    }
   }
 
   // 1. Crosshair Box Draw Mode
@@ -776,7 +1212,7 @@ viewport.addEventListener("pointerdown", (e) => {
   const portOut = target.closest<HTMLElement>("[data-port-out]");
   if (portOut && !spacePressed) {
     const fromId = portOut.dataset.portOut!;
-    const rect = getRectForNode(snapshot.doc, fromId);
+    const rect = getRectForNode(snapshot.doc, fromId, measuredCardHeights);
     if (rect) {
       const pt = screenToWorld(e.clientX, e.clientY);
       activeDrag = {
@@ -794,7 +1230,7 @@ viewport.addEventListener("pointerdown", (e) => {
     }
   }
 
-  // 3. Resize Handle (Card or Box)
+  // 3. Resize Handle
   const resizeCard = target.closest<HTMLElement>("[data-resize-card]");
   if (resizeCard && !spacePressed) {
     const cardId = resizeCard.dataset.resizeCard!;
@@ -855,7 +1291,7 @@ viewport.addEventListener("pointerdown", (e) => {
     }
   }
 
-  // 5. Box Header Drag (moves Box + its member cards together!)
+  // 5. Box Header Drag
   const boxDragEl = target.closest<HTMLElement>("[data-box-drag]");
   if (boxDragEl && !spacePressed) {
     const boxId = boxDragEl.dataset.boxDrag!;
@@ -916,7 +1352,8 @@ viewport.addEventListener("pointermove", (e) => {
     if (card) {
       card.x = Math.round(drag.origX + dx);
       card.y = Math.round(drag.origY + dy);
-      const hitBox = findContainingBox(card.x + card.w / 2, card.y + card.h / 2);
+      const h = measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
+      const hitBox = findContainingBox(card.x + card.w / 2, card.y + h / 2);
       dropTargetBoxId = hitBox ? hitBox.id : null;
       renderAll();
     }
@@ -986,14 +1423,16 @@ viewport.addEventListener("pointermove", (e) => {
     const pt = screenToWorld(e.clientX, e.clientY);
     drag.x2 = pt.x;
     drag.y2 = pt.y;
-    const hovered = snapshot.doc.cards.find(
-      (c) =>
+    const hovered = snapshot.doc.cards.find((c) => {
+      const h = measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H;
+      return (
         c.id !== drag.fromId &&
         pt.x >= c.x - 10 &&
         pt.x <= c.x + c.w + 10 &&
         pt.y >= c.y - 10 &&
-        pt.y <= c.y + c.h + 10,
-    );
+        pt.y <= c.y + h + 10
+      );
+    });
     wireTargetCardId = hovered ? hovered.id : null;
     renderAll();
   }
@@ -1007,21 +1446,21 @@ viewport.addEventListener("pointerup", () => {
 
   if (drag.kind === "card") {
     const card = snapshot.doc.cards.find((c) => c.id === drag.cardId);
-    const hitBox = card ? findContainingBox(card.x + card.w / 2, card.y + card.h / 2) : null;
+    const h = card ? measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H : DEFAULT_CARD_H;
+    const hitBox = card ? findContainingBox(card.x + card.w / 2, card.y + h / 2) : null;
     dropTargetBoxId = null;
     if (card && drag.moved) {
       card.boxId = hitBox ? hitBox.id : null;
-      void transport
-        .sync({
-          action: "move_card",
-          field: currentField,
-          cardId: card.id,
-          x: card.x,
-          y: card.y,
-          w: card.w,
-          h: card.h,
-        })
-        .catch((e) => showToast(String(e)));
+      saveLocalCache(snapshot);
+      scheduleCoalescedSync(`card:${card.id}`, {
+        action: "move_card",
+        field: currentField,
+        cardId: card.id,
+        x: card.x,
+        y: card.y,
+        w: card.w,
+        h: card.h,
+      });
     }
     renderAll();
     return;
@@ -1030,17 +1469,16 @@ viewport.addEventListener("pointerup", () => {
   if (drag.kind === "box") {
     const box = snapshot.doc.boxes.find((b) => b.id === drag.boxId);
     if (box && drag.moved) {
-      void transport
-        .sync({
-          action: "move_box",
-          field: currentField,
-          boxId: box.id,
-          x: box.x,
-          y: box.y,
-          w: box.w,
-          h: box.h,
-        })
-        .catch((e) => showToast(String(e)));
+      saveLocalCache(snapshot);
+      scheduleCoalescedSync(`box:${box.id}`, {
+        action: "move_box",
+        field: currentField,
+        boxId: box.id,
+        x: box.x,
+        y: box.y,
+        w: box.w,
+        h: box.h,
+      });
     }
     renderAll();
     return;
@@ -1049,17 +1487,16 @@ viewport.addEventListener("pointerup", () => {
   if (drag.kind === "resize_card") {
     const card = snapshot.doc.cards.find((c) => c.id === drag.cardId);
     if (card) {
-      void transport
-        .sync({
-          action: "move_card",
-          field: currentField,
-          cardId: card.id,
-          x: card.x,
-          y: card.y,
-          w: card.w,
-          h: card.h,
-        })
-        .catch((e) => showToast(String(e)));
+      saveLocalCache(snapshot);
+      scheduleCoalescedSync(`card:${card.id}`, {
+        action: "move_card",
+        field: currentField,
+        cardId: card.id,
+        x: card.x,
+        y: card.y,
+        w: card.w,
+        h: card.h,
+      });
     }
     return;
   }
@@ -1067,17 +1504,16 @@ viewport.addEventListener("pointerup", () => {
   if (drag.kind === "resize_box") {
     const box = snapshot.doc.boxes.find((b) => b.id === drag.boxId);
     if (box) {
-      void transport
-        .sync({
-          action: "move_box",
-          field: currentField,
-          boxId: box.id,
-          x: box.x,
-          y: box.y,
-          w: box.w,
-          h: box.h,
-        })
-        .catch((e) => showToast(String(e)));
+      saveLocalCache(snapshot);
+      scheduleCoalescedSync(`box:${box.id}`, {
+        action: "move_box",
+        field: currentField,
+        boxId: box.id,
+        x: box.x,
+        y: box.y,
+        w: box.w,
+        h: box.h,
+      });
     }
     return;
   }
@@ -1109,28 +1545,17 @@ viewport.addEventListener("pointerup", () => {
     const toId = wireTargetCardId;
     wireTargetCardId = null;
     if (toId && toId !== drag.fromId) {
-      const fromIsBox = snapshot.doc.boxes.some((b) => b.id === drag.fromId);
-      void transport
-        .sync({
-          action: "put_wire",
-          field: currentField,
-          wire: {
-            fromId: drag.fromId,
-            toId,
-            kind: fromIsBox ? "context" : "flow",
-            label: "",
-          },
-        })
-        .catch((e) => showToast(String(e)));
+      createOptimisticWire(drag.fromId, toId);
+    } else {
+      renderAll();
     }
-    renderAll();
   }
 });
 
 // Double-click canvas -> new card; double-click card -> Studio (or Focus Mode for /sh!)
 viewport.addEventListener("dblclick", (e) => {
   const target = e.target as HTMLElement;
-  if (target.closest("button, input, textarea, select")) return;
+  if (target.closest("button, input, textarea, select, a, video")) return;
 
   const cardEl = target.closest<HTMLElement>(".field-card");
   if (cardEl) {
@@ -1181,6 +1606,200 @@ viewport.addEventListener(
   { passive: false },
 );
 
+// ---- Drag-and-Drop Files onto Canvas or Card ----
+window.addEventListener("dragenter", (e) => {
+  if (!e.dataTransfer?.types?.includes("Files")) return;
+  e.preventDefault();
+  fileDragDepth++;
+  dropOverlay.classList.add("show");
+});
+
+window.addEventListener("dragover", (e) => {
+  if (!e.dataTransfer?.types?.includes("Files")) return;
+  e.preventDefault();
+  const pt = screenToWorld(e.clientX, e.clientY);
+  const hit = snapshot.doc.cards.find((c) => {
+    const h = measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H;
+    return pt.x >= c.x && pt.x <= c.x + c.w && pt.y >= c.y && pt.y <= c.y + h;
+  });
+  const nextId = hit ? hit.id : null;
+  if (nextId !== fileDropCardId) {
+    fileDropCardId = nextId;
+    renderAll();
+  }
+});
+
+window.addEventListener("dragleave", (e) => {
+  if (!e.dataTransfer?.types?.includes("Files")) return;
+  fileDragDepth = Math.max(0, fileDragDepth - 1);
+  if (fileDragDepth === 0) {
+    dropOverlay.classList.remove("show");
+    if (fileDropCardId) {
+      fileDropCardId = null;
+      renderAll();
+    }
+  }
+});
+
+window.addEventListener("drop", (e) => {
+  if (!e.dataTransfer?.files?.length) return;
+  e.preventDefault();
+  fileDragDepth = 0;
+  dropOverlay.classList.remove("show");
+  const targetCardId = fileDropCardId;
+  fileDropCardId = null;
+  renderAll();
+
+  const pt = screenToWorld(e.clientX, e.clientY);
+  void uploadFilesToCanvas(e.dataTransfer.files, {
+    cardId: targetCardId,
+    worldX: pt.x - DEFAULT_CARD_W / 2,
+    worldY: pt.y - 40,
+  });
+});
+
+// ---- Clipboard Paste (Cmd+V for images/files or https:// URLs) ----
+window.addEventListener("paste", (e) => {
+  if (isTypingTarget(e.target)) return;
+  const cd = e.clipboardData;
+  if (!cd) return;
+
+  const rect = viewport.getBoundingClientRect();
+  const pt = screenToWorld(rect.width / 2, rect.height / 2);
+  const selectedId = selectedCardIds.size === 1 ? [...selectedCardIds][0] : null;
+
+  if (cd.files && cd.files.length > 0) {
+    e.preventDefault();
+    void uploadFilesToCanvas(cd.files, {
+      cardId: selectedId,
+      worldX: pt.x - DEFAULT_CARD_W / 2,
+      worldY: pt.y - 40,
+    });
+    return;
+  }
+
+  const text = cd.getData("text/plain")?.trim();
+  if (text && /^https?:\/\/\S+$/i.test(text)) {
+    e.preventDefault();
+    void submitUrlToCanvas(text, {
+      cardId: selectedId,
+      worldX: pt.x - DEFAULT_CARD_W / 2,
+      worldY: pt.y - 40,
+    });
+  }
+});
+
+// ---- Floating Card Quick-Action Bar Events ----
+function getSingleSelectedCard(): Card | null {
+  if (selectedCardIds.size !== 1) return null;
+  const id = [...selectedCardIds][0];
+  return snapshot.doc.cards.find((c) => c.id === id) || null;
+}
+
+actEdit.addEventListener("click", () => {
+  const card = getSingleSelectedCard();
+  if (!card) return;
+  if (snapshot.parsed[card.id]?.kind === "shell") enterFocusMode(card);
+  else openStudioForExistingCard(card);
+});
+
+actWire.addEventListener("click", () => {
+  const card = getSingleSelectedCard();
+  if (!card) return;
+  tapWireFromId = card.id;
+  viewport.classList.add("mode-wire");
+  showToast("Tap or click another card to wire →");
+});
+
+actAttach.addEventListener("click", () => {
+  const card = getSingleSelectedCard();
+  if (card) openMediaDialog(card.id);
+});
+
+actColor.addEventListener("click", () => {
+  const card = getSingleSelectedCard();
+  if (!card) return;
+  const idx = CARD_COLORS.indexOf(card.color || "paper");
+  const nextColor = CARD_COLORS[(idx + 1) % CARD_COLORS.length];
+  card.color = nextColor;
+  saveLocalCache(snapshot);
+  renderAll();
+  void transport
+    .sync({
+      action: "put_card",
+      field: currentField,
+      card: { id: card.id, text: card.text, color: nextColor },
+    })
+    .catch((e) => showToast(String(e)));
+});
+
+actAdopt.addEventListener("click", () => {
+  const card = getSingleSelectedCard();
+  if (card) renderHandlers.onAdoptCard(card);
+});
+
+actRun.addEventListener("click", () => {
+  const card = getSingleSelectedCard();
+  if (!card) return;
+  void transport
+    .run(currentField, card.id)
+    .then(() => showToast(`Ran ${card.id}`))
+    .catch((e) => showToast(String(e)));
+});
+
+actDelete.addEventListener("click", () => {
+  const card = getSingleSelectedCard();
+  if (!card) return;
+  selectedCardIds.delete(card.id);
+  snapshot.doc.cards = snapshot.doc.cards.filter((c) => c.id !== card.id);
+  renderAll();
+  void transport
+    .sync({ action: "delete_card", field: currentField, cardId: card.id })
+    .then(() => showToast("Card deleted"))
+    .catch((e) => showToast(String(e)));
+});
+
+// ---- Media / Lightbox / Doc Dialog Events ----
+btnAddMedia.addEventListener("click", () => {
+  const selectedId = selectedCardIds.size === 1 ? [...selectedCardIds][0] : null;
+  openMediaDialog(selectedId);
+});
+
+mediaDialogClose.addEventListener("click", () => mediaDialog.close());
+lightboxClose.addEventListener("click", () => lightboxDialog.close());
+docDialogClose.addEventListener("click", () => docDialog.close());
+
+mediaFileInput.addEventListener("change", () => {
+  if (!mediaFileInput.files?.length) return;
+  const files = Array.from(mediaFileInput.files);
+  const targetId = mediaTargetCardId;
+  mediaDialog.close();
+  void uploadFilesToCanvas(files, {
+    cardId: targetId,
+  });
+});
+
+mediaUrlSubmit.addEventListener("click", () => {
+  const url = mediaUrlInput.value.trim();
+  if (!url) return;
+  const rect = viewport.getBoundingClientRect();
+  const pt = screenToWorld(rect.width / 2, rect.height / 2);
+  const targetId = mediaTargetCardId;
+  mediaDialog.close();
+  void submitUrlToCanvas(url, {
+    cardId: targetId,
+    worldX: pt.x - DEFAULT_CARD_W / 2,
+    worldY: pt.y - 40,
+  });
+});
+
+mediaUrlInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    mediaUrlSubmit.click();
+  }
+});
+
 // ---- Studio Events ----
 studioTextarea.addEventListener("input", () => {
   studioKindHint.textContent = detectQuickKindHint(studioTextarea.value);
@@ -1205,6 +1824,8 @@ studioDelete.addEventListener("click", () => {
   closeStudio(false);
   if (id) {
     selectedCardIds.delete(id);
+    snapshot.doc.cards = snapshot.doc.cards.filter((c) => c.id !== id);
+    renderAll();
     void transport
       .sync({ action: "delete_card", field: currentField, cardId: id })
       .then(() => showToast("Card deleted"))
@@ -1222,7 +1843,10 @@ wireSaveBtn.addEventListener("click", () => {
   const toId = wire.toId;
   const kind = wirePillKind;
   const label = wireLabelInput.value.trim();
+  wire.kind = kind;
+  wire.label = label;
   closeWirePill();
+  renderAll();
   void transport
     .sync({
       action: "put_wire",
@@ -1245,10 +1869,11 @@ wireArmBtn.addEventListener("click", () => {
 wireDeleteBtn.addEventListener("click", () => {
   if (!selectedWireId) return;
   const wireId = selectedWireId;
+  snapshot.doc.wires = snapshot.doc.wires.filter((w) => w.id !== wireId);
   closeWirePill();
+  renderAll();
   void transport
     .sync({ action: "delete_wire", field: currentField, wireId })
-    .then(() => showToast("Wire deleted"))
     .catch((e) => showToast(String(e)));
 });
 
@@ -1257,6 +1882,11 @@ fieldSelect.addEventListener("change", () => {
   currentField = fieldSelect.value;
   hasAppliedInitialFit = false;
   lastReport = null;
+  const cached = loadLocalCache(currentField);
+  if (cached) {
+    snapshot = cached;
+    renderAll();
+  }
   void transport
     .sync({ action: "get", field: currentField })
     .catch((e) => showToast(String(e)));
@@ -1324,9 +1954,7 @@ btnRun.addEventListener("click", () => {
 btnSendAgent.addEventListener("click", () => {
   const steps = lastReport?.pendingAgentSteps || [];
   if (steps.length === 0) return;
-  const prompt = steps
-    .map((s) => s.promptEnvelope)
-    .join("\n\n---\n\n");
+  const prompt = steps.map((s) => s.promptEnvelope).join("\n\n---\n\n");
   void transport
     .sendMessage(prompt)
     .then(() => showToast(`Sent ${steps.length} step(s) to Agent`))
@@ -1382,6 +2010,13 @@ btnTheme.addEventListener("click", () => {
   root.setAttribute("data-theme", isDark ? "light" : "dark");
 });
 
+// ---- Lifecycle Flushes (Speed First) ----
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") flushPendingSyncs();
+});
+window.addEventListener("pagehide", () => flushPendingSyncs());
+window.addEventListener("resize", () => positionCardActionBar());
+
 // ---- Global Keyboard Shortcuts ----
 window.addEventListener("keydown", (e) => {
   if (e.code === "Space" && !isTypingTarget(e.target)) {
@@ -1389,7 +2024,6 @@ window.addEventListener("keydown", (e) => {
     viewport.classList.add("panning");
   }
 
-  // Cmd+. exits Focus Mode immediately
   if ((e.metaKey || e.ctrlKey) && e.key === ".") {
     if (focusedCardId) {
       e.preventDefault();
@@ -1398,8 +2032,12 @@ window.addEventListener("keydown", (e) => {
     }
   }
 
-  // Esc handling
   if (e.key === "Escape") {
+    if (tapWireFromId) {
+      tapWireFromId = null;
+      viewport.classList.remove("mode-wire");
+      return;
+    }
     if (boxDrawMode) {
       setBoxDrawMode(false);
       return;
@@ -1428,7 +2066,6 @@ window.addEventListener("keydown", (e) => {
 
   if (isTypingTarget(e.target)) return;
 
-  // Enter on selected /sh card enters Focus Mode; on other card opens Studio
   if (e.key === "Enter" && selectedCardIds.size === 1) {
     const id = [...selectedCardIds][0];
     const card = snapshot.doc.cards.find((c) => c.id === id);
@@ -1443,7 +2080,6 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
-  // Cmd+Z undo
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
     void transport
@@ -1453,23 +2089,28 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
-  // Backspace / Delete removes selected card/box/wire
   if (e.key === "Backspace" || e.key === "Delete") {
     if (selectedWireId) {
       const id = selectedWireId;
+      snapshot.doc.wires = snapshot.doc.wires.filter((w) => w.id !== id);
       closeWirePill();
+      renderAll();
       void transport.sync({ action: "delete_wire", field: currentField, wireId: id });
       return;
     }
     if (selectedBoxId) {
       const id = selectedBoxId;
       selectedBoxId = null;
+      snapshot.doc.boxes = snapshot.doc.boxes.filter((b) => b.id !== id);
+      renderAll();
       void transport.sync({ action: "delete_box", field: currentField, boxId: id });
       return;
     }
     if (selectedCardIds.size > 0) {
       const ids = [...selectedCardIds];
       selectedCardIds.clear();
+      snapshot.doc.cards = snapshot.doc.cards.filter((c) => !ids.includes(c.id));
+      renderAll();
       for (const cardId of ids) {
         void transport.sync({ action: "delete_card", field: currentField, cardId });
       }
@@ -1492,10 +2133,15 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 // ---- Boot ----
 async function boot(): Promise<void> {
+  // Instant 0ms local cache hydration before network roundtrip
+  const cached = loadLocalCache(currentField);
+  if (cached) {
+    snapshot = cached;
+    updateFieldSelector();
+    renderAll();
+  }
   applyCameraTransform();
   await transport.init();
-  // In HTTP mode, fetch initial field right away; in MCP mode, host delivers ontoolresult,
-  // and if nothing arrived after a brief moment, fetch via app_sync.
   if (transport.mode === "http") {
     await transport.sync({ action: "get", field: currentField }).catch(() => {});
   } else {

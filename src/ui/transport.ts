@@ -50,6 +50,26 @@ export interface AdoptPayload {
   answer?: string;
 }
 
+export interface UploadAssetPayload {
+  field: string;
+  filename: string;
+  mimeType: string;
+  base64Data: string;
+  cardId?: string;
+  text?: string;
+  x?: number;
+  y?: number;
+}
+
+export interface UnfurlPayload {
+  field: string;
+  url: string;
+  cardId?: string;
+  note?: string;
+  x?: number;
+  y?: number;
+}
+
 export interface RunResultPayload {
   snapshot: EnrichedFieldSnapshot;
   report?: RunReport;
@@ -57,7 +77,11 @@ export interface RunResultPayload {
 
 export interface TransportCallbacks {
   onSnapshot: (snapshot: EnrichedFieldSnapshot, report?: RunReport) => void;
-  onModeChange: (mode: TransportMode, caps: { canMessage: boolean; canUpdateContext: boolean }) => void;
+  onModeChange: (
+    mode: TransportMode,
+    caps: { canMessage: boolean; canUpdateContext: boolean; canOpenLinks: boolean },
+  ) => void;
+  onAssetResolved?: (assetId: string, url: string) => void;
   onToolInput?: (args: Record<string, unknown>) => void;
   onError?: (msg: string) => void;
 }
@@ -80,12 +104,15 @@ function extractSnapshotAndReport(raw: unknown): RunResultPayload | null {
       : obj;
 
   if (isEnrichedSnapshot(sc.snapshot)) {
+    const snap = sc.snapshot;
+    if (!Array.isArray(snap.presence)) snap.presence = [];
     return {
-      snapshot: sc.snapshot,
+      snapshot: snap,
       report: sc.report as RunReport | undefined,
     };
   }
   if (isEnrichedSnapshot(sc)) {
+    if (!Array.isArray(sc.presence)) sc.presence = [];
     return {
       snapshot: sc,
       report: (sc as unknown as Record<string, unknown>).report as RunReport | undefined,
@@ -94,15 +121,30 @@ function extractSnapshotAndReport(raw: unknown): RunResultPayload | null {
   return null;
 }
 
+function base64ToUint8Array(base64: string): Uint8Array {
+  const bin = atob(base64);
+  const len = bin.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
 export class FieldTransport {
   public mode: TransportMode = "http";
   public canMessage = false;
   public canUpdateContext = false;
+  public canOpenLinks = false;
 
   private app: App | null = null;
   private sse: EventSource | null = null;
   private cb: TransportCallbacks;
   private currentFieldGetter: () => string;
+
+  // CSP-safe blob URL cache for MCP App mode
+  private assetBlobCache = new Map<string, string>();
+  private assetPending = new Set<string>();
 
   constructor(cb: TransportCallbacks, currentFieldGetter: () => string) {
     this.cb = cb;
@@ -120,7 +162,7 @@ export class FieldTransport {
 
   private async tryConnectMcp(): Promise<boolean> {
     try {
-      const app = new App({ name: "Fieldwork", version: "0.1.0" }, {});
+      const app = new App({ name: "Fieldwork", version: "0.2.0" }, {});
 
       // Register handlers BEFORE connect() so no notification is missed
       app.ontoolinput = (params) => {
@@ -159,10 +201,12 @@ export class FieldTransport {
       const caps = app.getHostCapabilities() as Record<string, unknown> | undefined;
       this.canMessage = Boolean(caps?.message);
       this.canUpdateContext = Boolean(caps?.updateModelContext);
+      this.canOpenLinks = Boolean(caps?.openLinks);
 
       this.cb.onModeChange("mcp", {
         canMessage: this.canMessage,
         canUpdateContext: this.canUpdateContext,
+        canOpenLinks: this.canOpenLinks,
       });
 
       return true;
@@ -175,20 +219,82 @@ export class FieldTransport {
     this.mode = "http";
     this.canMessage = false;
     this.canUpdateContext = false;
-    this.cb.onModeChange("http", { canMessage: false, canUpdateContext: false });
+    this.canOpenLinks = true;
+    this.cb.onModeChange("http", {
+      canMessage: false,
+      canUpdateContext: false,
+      canOpenLinks: true,
+    });
 
     try {
       const es = new EventSource("/api/events");
-      es.addEventListener("update", () => {
-        void this.sync({ action: "get", field: this.currentFieldGetter() }).catch(() => {});
-      });
-      es.onmessage = () => {
+      const refresh = () => {
         void this.sync({ action: "get", field: this.currentFieldGetter() }).catch(() => {});
       };
+      es.addEventListener("update", refresh);
+      es.addEventListener("presence", refresh);
+      es.onmessage = refresh;
       this.sse = es;
     } catch {
       // Ignore SSE errors when opened directly from filesystem
     }
+  }
+
+  /**
+   * Resolves a stored assetId to a CSP-safe URL.
+   * - HTTP mode: `/assets/<encoded>`
+   * - MCP App mode: returns cached `blob:` URL immediately, or triggers `app_get_asset`
+   *   and notifies `onAssetResolved` once ready.
+   */
+  public getAssetUrl(assetId: string): string | null {
+    if (!assetId) return null;
+    if (this.mode === "http") {
+      return `/assets/${encodeURIComponent(assetId)}`;
+    }
+    const cached = this.assetBlobCache.get(assetId);
+    if (cached) return cached;
+    if (!this.assetPending.has(assetId) && this.app) {
+      this.assetPending.add(assetId);
+      void this.fetchMcpAsset(assetId);
+    }
+    return null;
+  }
+
+  private async fetchMcpAsset(assetId: string): Promise<void> {
+    if (!this.app) return;
+    try {
+      const res = await this.app.callServerTool({
+        name: "app_get_asset",
+        arguments: { assetId },
+      });
+      const sc = (res as unknown as Record<string, unknown>)?.structuredContent as
+        | { base64Data?: string; mimeType?: string }
+        | undefined;
+      if (sc?.base64Data) {
+        const bytes = base64ToUint8Array(sc.base64Data);
+        const copy = new Uint8Array(bytes.byteLength);
+        copy.set(bytes);
+        const blob = new Blob([copy.buffer], { type: sc.mimeType || "application/octet-stream" });
+        const blobUrl = URL.createObjectURL(blob);
+        this.assetBlobCache.set(assetId, blobUrl);
+        if (this.cb.onAssetResolved) {
+          this.cb.onAssetResolved(assetId, blobUrl);
+        }
+      }
+    } catch {
+      // Ignore transient asset fetch errors
+    } finally {
+      this.assetPending.delete(assetId);
+    }
+  }
+
+  public async openExternalLink(url: string): Promise<void> {
+    if (!/^https?:\/\//i.test(url)) return;
+    if (this.mode === "mcp" && this.app && this.canOpenLinks) {
+      await this.app.openLink({ url });
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
   }
 
   public async sync(payload: SyncPayload): Promise<EnrichedFieldSnapshot | null> {
@@ -238,6 +344,70 @@ export class FieldTransport {
     }
 
     const res = await fetch("/api/adopt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      throw new Error(errText || `HTTP ${res.status}`);
+    }
+    const json = await res.json();
+    const extracted = extractSnapshotAndReport(json);
+    if (extracted) {
+      this.cb.onSnapshot(extracted.snapshot, extracted.report);
+      return extracted.snapshot;
+    }
+    return null;
+  }
+
+  public async uploadAsset(payload: UploadAssetPayload): Promise<EnrichedFieldSnapshot | null> {
+    if (this.mode === "mcp" && this.app) {
+      const res = await this.app.callServerTool({
+        name: "app_upload_asset",
+        arguments: payload as unknown as Record<string, unknown>,
+      });
+      const extracted = extractSnapshotAndReport(res);
+      if (extracted) {
+        this.cb.onSnapshot(extracted.snapshot, extracted.report);
+        return extracted.snapshot;
+      }
+      return null;
+    }
+
+    const res = await fetch("/api/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => res.statusText);
+      throw new Error(errText || `HTTP ${res.status}`);
+    }
+    const json = await res.json();
+    const extracted = extractSnapshotAndReport(json);
+    if (extracted) {
+      this.cb.onSnapshot(extracted.snapshot, extracted.report);
+      return extracted.snapshot;
+    }
+    return null;
+  }
+
+  public async unfurlUrl(payload: UnfurlPayload): Promise<EnrichedFieldSnapshot | null> {
+    if (this.mode === "mcp" && this.app) {
+      const res = await this.app.callServerTool({
+        name: "app_unfurl",
+        arguments: payload as unknown as Record<string, unknown>,
+      });
+      const extracted = extractSnapshotAndReport(res);
+      if (extracted) {
+        this.cb.onSnapshot(extracted.snapshot, extracted.report);
+        return extracted.snapshot;
+      }
+      return null;
+    }
+
+    const res = await fetch("/api/unfurl", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -305,10 +475,26 @@ export class FieldTransport {
     });
   }
 
+  public flushSyncBeacon(payload: SyncPayload): void {
+    if (this.mode !== "http") return;
+    try {
+      const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon("/api/sync", blob);
+      }
+    } catch {
+      // Ignore beacon errors on unload
+    }
+  }
+
   public dispose(): void {
     if (this.sse) {
       this.sse.close();
       this.sse = null;
     }
+    for (const url of this.assetBlobCache.values()) {
+      URL.revokeObjectURL(url);
+    }
+    this.assetBlobCache.clear();
   }
 }

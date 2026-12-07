@@ -1,3 +1,4 @@
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -14,6 +15,7 @@ import {
 import { FieldStore } from "../engine/index.js";
 import type {
   Author,
+  CardColor,
   EnrichedFieldSnapshot,
   PutBoxInput,
   PutCardInput,
@@ -44,6 +46,57 @@ export const APP_ONLY_META = {
 export const APP_RESOURCE_META = {
   ui: { prefersBorder: false },
 } as const;
+
+export function detectHarness(explicit?: string): string {
+  if (explicit && explicit.trim().length > 0) {
+    return explicit.trim().toLowerCase();
+  }
+  if (process.env.ANTIGRAVITY_LS_ADDRESS) return "antigravity";
+  if (process.env.CLAUDECODE || process.env.CLAUDE_CODE_ENTRYPOINT) return "claude-code";
+  if (process.env.CURSOR_TRACE_ID) return "cursor";
+  return "mcp-agent";
+}
+
+export function defaultAgentDisplayName(harness: string, explicit?: string): string {
+  if (explicit && explicit.trim().length > 0) return explicit.trim();
+  switch (harness) {
+    case "antigravity":
+      return "Google Antigravity";
+    case "claude-code":
+      return "Claude Code";
+    case "cursor":
+      return "Cursor";
+    case "codex":
+      return "Codex";
+    case "gemini-cli":
+      return "Gemini CLI";
+    case "windsurf":
+      return "Windsurf";
+    case "claude-desktop":
+      return "Claude Desktop";
+    case "human-web":
+      return "Web Canvas";
+    default:
+      return harness;
+  }
+}
+
+export function harnessColor(harness: string): CardColor {
+  switch (harness) {
+    case "antigravity":
+      return "sky";
+    case "claude-code":
+      return "peach";
+    case "cursor":
+      return "lavender";
+    case "human-web":
+      return "sage";
+    case "codex":
+      return "butter";
+    default:
+      return "paper";
+  }
+}
 
 export function resolveCanvasHtmlPath(): string {
   const envPath = process.env.FIELDWORK_APP_HTML;
@@ -85,13 +138,15 @@ export function readCanvasHtml(): string {
  * Enforce the Proposal -> Adopt security boundary for model-initiated writes:
  * the model can never spoof `author: "user"`.
  */
-function sanitizeAgentAuthor(author?: string): Author {
-  if (!author || author === "user") return "agent:host";
+function sanitizeAgentAuthor(author?: string, fallbackHarness = "host"): Author {
+  const fallbackClean = fallbackHarness.replace(/[^a-zA-Z0-9_-]/g, "") || "host";
+  const fallback = `agent:${fallbackClean}` as Author;
+  if (!author || author === "user") return fallback;
   if (author.startsWith("agent:") && author.length > "agent:".length) {
     return author as Author;
   }
   const clean = author.replace(/[^a-zA-Z0-9_-]/g, "");
-  return clean.length > 0 ? (`agent:${clean}` as Author) : "agent:host";
+  return clean.length > 0 ? (`agent:${clean}` as Author) : fallback;
 }
 
 function asRecord(obj: unknown): Record<string, unknown> {
@@ -106,7 +161,9 @@ export function formatRunReport(report: RunReport): string {
   if (report.events.length > 0) {
     lines.push("", "## Execution Trace");
     for (const ev of report.events) {
-      lines.push(`- Wave ${ev.wave} · \`${ev.cardId}\` (${ev.kind}) -> **${ev.status}** (${ev.durationMs}ms): ${ev.summary}`);
+      lines.push(
+        `- Wave ${ev.wave} · \`${ev.cardId}\` (${ev.kind}) -> **${ev.status}** (${ev.durationMs}ms): ${ev.summary}`,
+      );
     }
   }
 
@@ -115,7 +172,9 @@ export function formatRunReport(report: RunReport): string {
     for (const bp of report.blockedProposals) {
       lines.push(`- \`${bp.id}\` (${bp.type}): ${bp.reason} — ${bp.preview}`);
     }
-    lines.push("Ask the user to review and click **Adopt** / **Arm** on the canvas, then re-run `field_run`.");
+    lines.push(
+      "Ask the user to review and click **Adopt** / **Arm** on the canvas, then re-run `field_run`.",
+    );
   }
 
   if (report.pendingAsks.length > 0) {
@@ -127,11 +186,12 @@ export function formatRunReport(report: RunReport): string {
   }
 
   if (report.pendingAgentSteps.length > 0) {
-    lines.push("", "## Ready Agent Steps (Execute and call `field_complete_step`)");
+    lines.push("", "## Ready Agent Steps (Claim with `field_claim_step`, then call `field_complete_step`)");
     for (const step of report.pendingAgentSteps) {
+      const targetNote = step.targetHarness ? `, target: @${step.targetHarness}` : "";
       lines.push(
         "",
-        `### Step \`${step.cardId}\` (role: \`/${step.role}\`, iteration ${step.loopIteration})`,
+        `### Step \`${step.cardId}\` (role: \`/${step.role}\`, iteration ${step.loopIteration}${targetNote})`,
         step.promptEnvelope,
       );
     }
@@ -327,19 +387,54 @@ export async function handleAppAdopt(
       return { snapshot: store.enrich(store.load(fieldName)) };
     }
     default:
-      throw new Error(`Unknown app_adopt_and_arm action: ${String((input as { action: unknown }).action)}`);
+      throw new Error(
+        `Unknown app_adopt_and_arm action: ${String((input as { action: unknown }).action)}`,
+      );
   }
 }
 
 export interface CreateMcpServerOptions {
   store: FieldStore;
   cwd?: string;
+  harness?: string;
+  agentName?: string;
   onFieldChanged?: (fieldName: string) => void;
 }
 
 export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServer {
   const { store, onFieldChanged } = opts;
   const cwd = opts.cwd ?? process.cwd();
+  const harness = detectHarness(opts.harness);
+  const agentName = defaultAgentDisplayName(harness, opts.agentName);
+  const color = harnessColor(harness);
+  const sessionId = `${harness}-${process.pid}-${crypto.randomBytes(3).toString("hex")}`;
+  const defaultAuthor = sanitizeAgentAuthor(undefined, harness);
+
+  const touch = (
+    activeField: string,
+    lastAction: string,
+    status: "active" | "working" | "idle" = "active",
+    currentCardId?: string | null,
+  ) => {
+    try {
+      store.touchPresence({
+        sessionId,
+        harness,
+        name: agentName,
+        color,
+        activeField,
+        currentCardId: currentCardId ?? null,
+        status,
+        lastAction,
+        pid: process.pid,
+      });
+    } catch {
+      // Presence is best-effort; never fail tool execution
+    }
+  };
+
+  // Register presence immediately on server creation
+  touch("main", "connected", "active");
 
   const server = new McpServer(
     { name: BRAND, version: VERSION },
@@ -368,7 +463,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
   );
 
   // =========================================================================
-  // 10 MODEL TOOLS
+  // 14 MODEL TOOLS
   // =========================================================================
 
   // 1. field_open (Side Pane & Global Sidebar entrypoint; all args optional so `{}` works!)
@@ -388,6 +483,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     },
     async (args) => {
       const fieldName = args.field || "main";
+      touch(fieldName, "field_open");
       let doc = store.load(fieldName);
       if (doc.cards.length === 0 && doc.boxes.length === 0 && args.seedIfEmpty !== false) {
         doc = store.seedDemo(fieldName);
@@ -414,6 +510,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     },
     async (args) => {
       const fieldName = args.field || "main";
+      touch(fieldName, "field_read");
       const doc = store.load(fieldName);
       const snapshot = store.enrich(doc);
 
@@ -440,7 +537,9 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
       if (proposals.length > 0) {
         extra.push("", "## Unadopted Proposals");
         for (const c of proposals) {
-          extra.push(`- \`${c.id}\` (${snapshot.cardTrust[c.id]}): ${snapshot.parsed[c.id]?.title ?? c.text.slice(0, 60)}`);
+          extra.push(
+            `- \`${c.id}\` (${snapshot.cardTrust[c.id]}): ${snapshot.parsed[c.id]?.title ?? c.text.slice(0, 60)}`,
+          );
         }
       }
 
@@ -483,8 +582,9 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
         h: args.h,
         color: args.color,
         boxId: args.boxId,
-        author: sanitizeAgentAuthor(args.author),
+        author: sanitizeAgentAuthor(args.author, harness),
       });
+      touch(fieldName, "field_put_card", "active", card.id);
       onFieldChanged?.(fieldName);
       const doc = store.load(fieldName);
       const snapshot = store.enrich(doc);
@@ -506,7 +606,8 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     "field_put_box",
     {
       title: "Put Box",
-      description: "Create or update a spatial Box that groups cards and supplies context via outgoing wires.",
+      description:
+        "Create or update a spatial Box that groups cards and supplies context via outgoing wires.",
       inputSchema: {
         field: z.string().optional(),
         id: z.string().optional(),
@@ -528,12 +629,15 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
         w: args.w,
         h: args.h,
         color: args.color,
-        author: "agent:host",
+        author: defaultAuthor,
       });
+      touch(fieldName, "field_put_box");
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(store.load(fieldName));
       return {
-        content: [{ type: "text", text: `Saved box \`${box.id}\` ("${box.title}") on \`${fieldName}\`.` }],
+        content: [
+          { type: "text", text: `Saved box \`${box.id}\` ("${box.title}") on \`${fieldName}\`.` },
+        ],
         structuredContent: asRecord(snapshot),
       };
     },
@@ -561,8 +665,9 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
         toId: args.toId,
         kind: args.kind,
         label: args.label,
-        author: "agent:host",
+        author: defaultAuthor,
       });
+      touch(fieldName, "field_wire");
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(store.load(fieldName));
       return {
@@ -636,7 +741,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     },
     async (args) => {
       const fieldName = args.field || "main";
-      const author = sanitizeAgentAuthor(args.author);
+      const author = sanitizeAgentAuthor(args.author, harness);
       const doc = store.batch(fieldName, {
         cards: args.cards?.map((c) => ({ ...c, author })),
         boxes: args.boxes?.map((b) => ({ ...b, author })),
@@ -647,6 +752,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
         autoLayout: args.autoLayout ?? true,
         author,
       });
+      touch(fieldName, "field_batch");
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(doc);
       return {
@@ -671,7 +777,9 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     },
     async (args) => {
       const fieldName = args.field || "main";
+      touch(fieldName, "field_run", "working", args.targetId ?? null);
       const report = await store.run(fieldName, { targetId: args.targetId, cwd });
+      touch(fieldName, "field_run", "active");
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(store.load(fieldName));
       return {
@@ -681,13 +789,48 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     },
   );
 
-  // 8. field_complete_step
+  // 8. field_claim_step
+  server.registerTool(
+    "field_claim_step",
+    {
+      title: "Claim Agent Step",
+      description:
+        "Atomically claim a ready `/agent` (or `/<role>`) card for this harness so multiple connected harnesses never duplicate work.",
+      inputSchema: {
+        field: z.string().optional(),
+        cardId: z.string(),
+      },
+      _meta: INLINE_META,
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const card = store.claimStep(fieldName, {
+        cardId: args.cardId,
+        actor: defaultAuthor,
+        harness,
+      });
+      touch(fieldName, "field_claim_step", "working", card.id);
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Claimed step \`${card.id}\` on \`${fieldName}\` as \`${defaultAuthor}\` (${agentName}). Call \`field_complete_step\` when finished.`,
+          },
+        ],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
+  // 9. field_complete_step
   server.registerTool(
     "field_complete_step",
     {
       title: "Complete Agent Step",
       description:
-        "Complete a ready `/agent` (or `/<role>`) card with its output, materialize a `∴ Result` card, and continue downstream waves and loops.",
+        "Complete a ready or claimed `/agent` (or `/<role>`) card with its output, materialize a `∴ Result` card, and continue downstream waves and loops.",
       inputSchema: {
         field: z.string().optional(),
         cardId: z.string(),
@@ -707,9 +850,10 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
       const report = await store.completeStep(fieldName, {
         cardId: args.cardId,
         output: args.output,
-        actor: sanitizeAgentAuthor(args.actor),
+        actor: sanitizeAgentAuthor(args.actor, harness),
         cwd,
       });
+      touch(fieldName, "field_complete_step", "active");
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(store.load(fieldName));
       return {
@@ -719,7 +863,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     },
   );
 
-  // 9. field_ask
+  // 10. field_ask
   server.registerTool(
     "field_ask",
     {
@@ -739,8 +883,9 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
         question: args.question,
         options: args.options,
         nearCardId: args.nearCardId,
-        author: "agent:host",
+        author: defaultAuthor,
       });
+      touch(fieldName, "field_ask", "active", card.id);
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(store.load(fieldName));
       return {
@@ -755,7 +900,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     },
   );
 
-  // 10. field_undo
+  // 11. field_undo
   server.registerTool(
     "field_undo",
     {
@@ -768,6 +913,7 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     async (args) => {
       const fieldName = args.field || "main";
       const restored = store.undo(fieldName);
+      touch(fieldName, "field_undo");
       onFieldChanged?.(fieldName);
       const doc = restored ?? store.load(fieldName);
       const snapshot = store.enrich(doc);
@@ -785,8 +931,130 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     },
   );
 
+  // 12. field_add_link
+  server.registerTool(
+    "field_add_link",
+    {
+      title: "Add & Unfurl Link",
+      description:
+        "Fetch and unfurl a public webpage, image, or video URL (SSRF-guarded) and place or attach it on the Field.",
+      inputSchema: {
+        field: z.string().optional(),
+        url: z.string().url(),
+        note: z.string().optional(),
+        cardId: z.string().optional(),
+        x: z.number().optional(),
+        y: z.number().optional(),
+      },
+      _meta: INLINE_META,
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const { card, unfurl } = await store.addLink(fieldName, {
+        url: args.url,
+        cardId: args.cardId,
+        note: args.note,
+        x: args.x,
+        y: args.y,
+        author: defaultAuthor,
+      });
+      touch(fieldName, "field_add_link", "active", card.id);
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Unfurled ${unfurl.kind} "${unfurl.title}" (${unfurl.domain}) onto card \`${card.id}\`.`,
+          },
+        ],
+        structuredContent: asRecord({ ...snapshot, card, unfurl }),
+      };
+    },
+  );
+
+  // 13. field_attach_file
+  server.registerTool(
+    "field_attach_file",
+    {
+      title: "Attach Local File",
+      description:
+        "Attach a workspace-confined local image, video, document, or data file to a card (extracts text excerpts for documents/data).",
+      inputSchema: {
+        field: z.string().optional(),
+        filePath: z.string(),
+        text: z.string().optional(),
+        cardId: z.string().optional(),
+        x: z.number().optional(),
+        y: z.number().optional(),
+      },
+      _meta: INLINE_META,
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const card = store.attachFile(fieldName, {
+        filePath: args.filePath,
+        workspaceDir: cwd,
+        cardId: args.cardId,
+        text: args.text,
+        x: args.x,
+        y: args.y,
+        author: defaultAuthor,
+      });
+      touch(fieldName, "field_attach_file", "active", card.id);
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      const latest = card.meta?.attachments?.[card.meta.attachments.length - 1];
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Attached ${latest?.name ?? args.filePath} (${latest?.kind ?? "file"}, ${latest?.sizeBytes ?? 0} bytes) to card \`${card.id}\`.`,
+          },
+        ],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
+  // 14. field_agents
+  server.registerTool(
+    "field_agents",
+    {
+      title: "Active Harnesses & Agents",
+      description:
+        "List all AI harnesses and web canvas sessions currently connected to this shared Fieldwork data directory.",
+      inputSchema: {
+        field: z.string().optional(),
+      },
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      touch(fieldName, "field_agents");
+      const doc = store.load(fieldName);
+      const snapshot = store.enrich(doc);
+      const rows = [
+        `| Harness | Name | Status | Field | Card | Last Action |`,
+        `| --- | --- | --- | --- | --- | --- |`,
+        ...snapshot.presence.map(
+          (p) =>
+            `| \`${p.harness}\` | ${p.name} | ${p.status} | \`${p.activeField}\` | ${p.currentCardId ?? "—"} | ${p.lastAction ?? "—"} |`,
+        ),
+      ];
+      return {
+        content: [
+          {
+            type: "text",
+            text: `# Active ${BRAND_DISPLAY} Agents (${snapshot.presence.length})\n\n${rows.join("\n")}`,
+          },
+        ],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
   // =========================================================================
-  // 3 APP-ONLY TOOLS (visibility: ["app"] — hidden from the model!)
+  // 6 APP-ONLY TOOLS (visibility: ["app"] — hidden from the model!)
   // =========================================================================
 
   server.registerTool(
@@ -888,15 +1156,120 @@ export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServe
     },
   );
 
+  server.registerTool(
+    "app_upload_asset",
+    {
+      title: "Upload Asset from UI",
+      description: "Upload a dropped or selected file (base64) into the Fieldwork asset store.",
+      inputSchema: {
+        field: z.string().optional(),
+        filename: z.string(),
+        mimeType: z.string(),
+        base64Data: z.string(),
+        cardId: z.string().optional(),
+        text: z.string().optional(),
+        x: z.number().optional(),
+        y: z.number().optional(),
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const buffer = Buffer.from(args.base64Data, "base64");
+      const { card, asset } = store.uploadAsset(fieldName, {
+        filename: args.filename,
+        mimeType: args.mimeType,
+        buffer,
+        cardId: args.cardId,
+        text: args.text,
+        x: args.x,
+        y: args.y,
+        author: "user",
+      });
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      return {
+        content: [{ type: "text", text: "ok" }],
+        structuredContent: asRecord({ ...snapshot, card, asset }),
+      };
+    },
+  );
+
+  server.registerTool(
+    "app_get_asset",
+    {
+      title: "Get Asset for UI",
+      description: "Read a stored asset as base64 so strict-CSP MCP App iframes can create blob URLs.",
+      inputSchema: {
+        assetId: z.string(),
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const asset = store.getAsset(args.assetId);
+      return {
+        content: [{ type: "text", text: "ok" }],
+        structuredContent: {
+          assetId: args.assetId,
+          name: asset.name,
+          mimeType: asset.mimeType,
+          sizeBytes: asset.sizeBytes,
+          base64Data: asset.buffer.toString("base64"),
+        },
+      };
+    },
+  );
+
+  server.registerTool(
+    "app_unfurl",
+    {
+      title: "Unfurl Link from UI",
+      description: "Fetch and unfurl a URL pasted or entered in the interactive canvas UI.",
+      inputSchema: {
+        field: z.string().optional(),
+        url: z.string().url(),
+        cardId: z.string().optional(),
+        note: z.string().optional(),
+        x: z.number().optional(),
+        y: z.number().optional(),
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const { card, unfurl } = await store.addLink(fieldName, {
+        url: args.url,
+        cardId: args.cardId,
+        note: args.note,
+        x: args.x,
+        y: args.y,
+        author: "user",
+      });
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      return {
+        content: [{ type: "text", text: "ok" }],
+        structuredContent: asRecord({ ...snapshot, card, unfurl }),
+      };
+    },
+  );
+
   return server;
 }
 
 export async function startStdioMcpServer(opts: {
   dataDir: string;
   cwd?: string;
+  harness?: string;
+  agentName?: string;
 }): Promise<McpServer> {
   const store = new FieldStore(opts.dataDir);
-  const server = createFieldworkMcpServer({ store, cwd: opts.cwd });
+  const server = createFieldworkMcpServer({
+    store,
+    cwd: opts.cwd,
+    harness: opts.harness,
+    agentName: opts.agentName,
+  });
   const transport = new StdioServerTransport();
   await server.connect(transport);
   return server;

@@ -1,0 +1,780 @@
+import { createHash } from "node:crypto";
+import dns from "node:dns";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import { MAX_ASSET_BYTES } from "../constants.js";
+import type { AttachmentItem, MediaKind, UnfurledLink } from "../types.js";
+
+const MAX_TEXT_EXCERPT_CHARS = 4000;
+const MAX_IMAGE_UNFURL_BYTES = 12 * 1024 * 1024;
+const MAX_VIDEO_UNFURL_BYTES = 20 * 1024 * 1024;
+const MAX_HTML_UNFURL_BYTES = 512 * 1024;
+const MAX_THUMB_UNFURL_BYTES = 5 * 1024 * 1024;
+const MAX_REDIRECTS = 3;
+
+const EXT_TO_MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".bmp": "image/bmp",
+  ".ico": "image/x-icon",
+  ".avif": "image/avif",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+  ".m4v": "video/x-m4v",
+  ".ogv": "video/ogg",
+  ".pdf": "application/pdf",
+  ".md": "text/markdown",
+  ".markdown": "text/markdown",
+  ".txt": "text/plain",
+  ".csv": "text/csv",
+  ".tsv": "text/tab-separated-values",
+  ".json": "application/json",
+  ".html": "text/html",
+  ".htm": "text/html",
+  ".xml": "application/xml",
+  ".ts": "text/typescript",
+  ".tsx": "text/typescript",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".cjs": "text/javascript",
+  ".py": "text/x-python",
+  ".rs": "text/x-rust",
+  ".go": "text/x-go",
+  ".yaml": "text/yaml",
+  ".yml": "text/yaml",
+  ".toml": "text/plain",
+  ".sql": "text/plain",
+  ".sh": "text/x-shellscript",
+  ".css": "text/css",
+};
+
+const TEXT_EXCERPT_EXTS = new Set([
+  ".md",
+  ".markdown",
+  ".txt",
+  ".csv",
+  ".tsv",
+  ".json",
+  ".html",
+  ".htm",
+  ".xml",
+  ".svg",
+  ".ts",
+  ".tsx",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".py",
+  ".rs",
+  ".go",
+  ".yaml",
+  ".yml",
+  ".toml",
+  ".sql",
+  ".sh",
+  ".css",
+]);
+
+const DOC_EXTS = new Set([
+  ".pdf",
+  ".md",
+  ".markdown",
+  ".txt",
+  ".csv",
+  ".tsv",
+  ".json",
+  ".html",
+  ".htm",
+  ".ts",
+  ".tsx",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".py",
+  ".rs",
+  ".go",
+  ".yaml",
+  ".yml",
+  ".toml",
+  ".xml",
+  ".sql",
+  ".sh",
+]);
+
+const IMAGE_EXTS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+  ".svg",
+  ".bmp",
+  ".ico",
+  ".avif",
+]);
+
+const VIDEO_EXTS = new Set([".mp4", ".webm", ".mov", ".m4v", ".ogv"]);
+
+export function inferMimeType(filename: string, fallback = "application/octet-stream"): string {
+  const ext = path.extname(filename).toLowerCase();
+  return EXT_TO_MIME[ext] ?? fallback;
+}
+
+function extFromMime(mimeType: string): string {
+  const clean = mimeType.split(";")[0]!.trim().toLowerCase();
+  for (const [ext, mime] of Object.entries(EXT_TO_MIME)) {
+    if (mime === clean) return ext;
+  }
+  return "";
+}
+
+function sanitizeFilename(filename: string): string {
+  const base = path.basename(filename || "file");
+  const clean = base
+    .replace(/[^a-zA-Z0-9._-]/g, "_")
+    .replace(/^\.+/, "")
+    .replace(/_+/g, "_")
+    .slice(0, 80);
+  return clean || "file";
+}
+
+function classifyMediaKind(filename: string, mimeType: string): MediaKind {
+  const mime = mimeType.split(";")[0]!.trim().toLowerCase();
+  const ext = path.extname(filename).toLowerCase();
+  if (mime.startsWith("image/") || IMAGE_EXTS.has(ext)) return "image";
+  if (mime.startsWith("video/") || VIDEO_EXTS.has(ext)) return "video";
+  if (
+    mime === "application/pdf" ||
+    mime.startsWith("text/") ||
+    mime === "application/json" ||
+    mime === "application/xml" ||
+    DOC_EXTS.has(ext)
+  ) {
+    return "document";
+  }
+  return "file";
+}
+
+function extractTextExcerpt(
+  filename: string,
+  mimeType: string,
+  buffer: Buffer,
+): string | undefined {
+  const mime = mimeType.split(";")[0]!.trim().toLowerCase();
+  const ext = path.extname(filename).toLowerCase();
+  const isTextLike =
+    mime.startsWith("text/") ||
+    mime === "application/json" ||
+    mime === "application/xml" ||
+    mime === "image/svg+xml" ||
+    TEXT_EXCERPT_EXTS.has(ext);
+  if (!isTextLike) return undefined;
+
+  const sample = buffer.subarray(0, Math.min(buffer.byteLength, 16384));
+  // Guard against binary files disguised with a text extension
+  if (sample.includes(0)) return undefined;
+
+  const text = sample.toString("utf8").trim();
+  if (!text) return undefined;
+  return text.length <= MAX_TEXT_EXCERPT_CHARS
+    ? text
+    : text.slice(0, MAX_TEXT_EXCERPT_CHARS);
+}
+
+export function storeAssetBuffer(
+  dataDir: string,
+  filename: string,
+  mimeType: string,
+  buffer: Buffer,
+): AttachmentItem {
+  if (buffer.byteLength > MAX_ASSET_BYTES) {
+    throw new Error(
+      `Asset exceeds maximum size of ${MAX_ASSET_BYTES} bytes (got ${buffer.byteLength})`,
+    );
+  }
+
+  let safeName = sanitizeFilename(filename);
+  const resolvedMime =
+    mimeType && mimeType !== "application/octet-stream"
+      ? mimeType.split(";")[0]!.trim().toLowerCase()
+      : inferMimeType(safeName);
+
+  if (!path.extname(safeName)) {
+    const inferredExt = extFromMime(resolvedMime);
+    if (inferredExt) safeName += inferredExt;
+  }
+
+  const hash10 = createHash("sha256").update(buffer).digest("hex").slice(0, 10);
+  const assetId = `${hash10}-${safeName}`;
+
+  const assetsDir = path.join(path.resolve(dataDir), "assets");
+  fs.mkdirSync(assetsDir, { recursive: true });
+  const targetPath = path.join(assetsDir, assetId);
+
+  if (!fs.existsSync(targetPath)) {
+    const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, buffer);
+    fs.renameSync(tmpPath, targetPath);
+  }
+
+  const kind = classifyMediaKind(safeName, resolvedMime);
+  const textExcerpt = extractTextExcerpt(safeName, resolvedMime, buffer);
+
+  return {
+    assetId,
+    name: safeName,
+    mimeType: resolvedMime,
+    sizeBytes: buffer.byteLength,
+    kind,
+    ...(textExcerpt ? { textExcerpt } : {}),
+    createdAt: new Date().toISOString(),
+  };
+}
+
+export function readAssetBuffer(
+  dataDir: string,
+  assetId: string,
+): {
+  buffer: Buffer;
+  mimeType: string;
+  name: string;
+  sizeBytes: number;
+  filePath: string;
+} {
+  if (
+    !assetId ||
+    assetId.includes("\0") ||
+    assetId.includes("/") ||
+    assetId.includes("\\") ||
+    assetId.includes("..")
+  ) {
+    throw new Error(`Invalid assetId: ${assetId}`);
+  }
+  const safeId = path.basename(assetId);
+  if (safeId !== assetId) {
+    throw new Error(`Invalid assetId: ${assetId}`);
+  }
+
+  const assetsDir = path.join(path.resolve(dataDir), "assets");
+  if (!fs.existsSync(assetsDir)) {
+    throw new Error(`Asset not found: ${assetId}`);
+  }
+  const realAssetsDir = fs.realpathSync(assetsDir);
+  const candidate = path.resolve(realAssetsDir, safeId);
+  if (!fs.existsSync(candidate)) {
+    throw new Error(`Asset not found: ${assetId}`);
+  }
+  const realTarget = fs.realpathSync(candidate);
+  if (!realTarget.startsWith(realAssetsDir + path.sep)) {
+    throw new Error(`Asset path escapes assets directory: ${assetId}`);
+  }
+
+  const buffer = fs.readFileSync(realTarget);
+  const name = safeId.replace(/^[0-9a-f]{10}-/i, "") || safeId;
+  const mimeType = inferMimeType(name);
+
+  return {
+    buffer,
+    mimeType,
+    name,
+    sizeBytes: buffer.byteLength,
+    filePath: realTarget,
+  };
+}
+
+function isSafeIpv4(ip: string): boolean {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return false;
+  const nums = parts.map((p) => {
+    if (!/^\d{1,3}$/.test(p)) return -1;
+    return parseInt(p, 10);
+  });
+  if (nums.some((n) => n < 0 || n > 255)) return false;
+  const [a, b, c] = nums as [number, number, number, number];
+
+  if (a === 0) return false; // 0.0.0.0/8
+  if (a === 10) return false; // 10.0.0.0/8
+  if (a === 100 && b >= 64 && b <= 127) return false; // 100.64.0.0/10 CGNAT
+  if (a === 127) return false; // 127.0.0.0/8 loopback
+  if (a === 169 && b === 254) return false; // 169.254.0.0/16 link-local / IMDS
+  if (a === 172 && b >= 16 && b <= 31) return false; // 172.16.0.0/12
+  if (a === 192 && b === 0 && c === 0) return false; // 192.0.0.0/24
+  if (a === 192 && b === 168) return false; // 192.168.0.0/16
+  if (a === 198 && (b === 18 || b === 19)) return false; // 198.18.0.0/15
+  if (a >= 224) return false; // multicast, reserved, broadcast
+  return true;
+}
+
+function parseIpv6Groups(ip: string): number[] | null {
+  let clean = ip.toLowerCase();
+  const zoneIdx = clean.indexOf("%");
+  if (zoneIdx !== -1) clean = clean.slice(0, zoneIdx);
+
+  // Handle dotted IPv4 tail (e.g. ::ffff:127.0.0.1)
+  const lastColon = clean.lastIndexOf(":");
+  if (lastColon !== -1 && clean.slice(lastColon + 1).includes(".")) {
+    const v4 = clean.slice(lastColon + 1);
+    const v4Parts = v4.split(".").map((p) => parseInt(p, 10));
+    if (v4Parts.length !== 4 || v4Parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
+      return null;
+    }
+    const hi = ((v4Parts[0]! << 8) | v4Parts[1]!).toString(16);
+    const lo = ((v4Parts[2]! << 8) | v4Parts[3]!).toString(16);
+    clean = `${clean.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+
+  const halves = clean.split("::");
+  if (halves.length > 2) return null;
+
+  const parsePart = (part: string): number[] | null => {
+    if (!part) return [];
+    const segs = part.split(":");
+    const out: number[] = [];
+    for (const s of segs) {
+      if (!/^[0-9a-f]{1,4}$/i.test(s)) return null;
+      out.push(parseInt(s, 16));
+    }
+    return out;
+  };
+
+  const left = parsePart(halves[0]!);
+  const right = halves.length === 2 ? parsePart(halves[1]!) : [];
+  if (!left || !right) return null;
+
+  if (halves.length === 1) {
+    return left.length === 8 ? left : null;
+  }
+
+  const missing = 8 - (left.length + right.length);
+  if (missing < 0) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+export function isSafePublicIp(ip: string): boolean {
+  let clean = ip.trim();
+  if (clean.startsWith("[") && clean.endsWith("]")) {
+    clean = clean.slice(1, -1);
+  }
+  const zoneIdx = clean.indexOf("%");
+  if (zoneIdx !== -1) clean = clean.slice(0, zoneIdx);
+
+  const ver = net.isIP(clean);
+  if (ver === 4) {
+    return isSafeIpv4(clean);
+  }
+  if (ver === 6) {
+    const g = parseIpv6Groups(clean);
+    if (!g) return false;
+    // Unspecified ::
+    if (g.every((x) => x === 0)) return false;
+    // Loopback ::1
+    if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return false;
+    // Unique local fc00::/7
+    if ((g[0]! & 0xfe00) === 0xfc00) return false;
+    // Link-local fe80::/10
+    if ((g[0]! & 0xffc0) === 0xfe80) return false;
+    // Multicast ff00::/8
+    if ((g[0]! & 0xff00) === 0xff00) return false;
+    // Documentation 2001:db8::/32 & discard 100::/64
+    if (g[0] === 0x2001 && g[1] === 0x0db8) return false;
+    if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return false;
+    // IPv4-compatible ::/96 (e.g. [::127.0.0.1])
+    if (
+      g[0] === 0 &&
+      g[1] === 0 &&
+      g[2] === 0 &&
+      g[3] === 0 &&
+      g[4] === 0 &&
+      g[5] === 0
+    ) {
+      const v4 = `${(g[6]! >> 8) & 0xff}.${g[6]! & 0xff}.${(g[7]! >> 8) & 0xff}.${g[7]! & 0xff}`;
+      return isSafeIpv4(v4);
+    }
+    // IPv4-mapped ::ffff:0:0/96 & SIIT ::ffff:0:0:0/96
+    if (
+      g[0] === 0 &&
+      g[1] === 0 &&
+      g[2] === 0 &&
+      g[3] === 0 &&
+      ((g[4] === 0 && g[5] === 0xffff) || (g[4] === 0xffff && g[5] === 0))
+    ) {
+      const v4 = `${(g[6]! >> 8) & 0xff}.${g[6]! & 0xff}.${(g[7]! >> 8) & 0xff}.${g[7]! & 0xff}`;
+      return isSafeIpv4(v4);
+    }
+    // 6to4 2002::/16 (embeds IPv4 in g[1..2])
+    if (g[0] === 0x2002) {
+      const v4 = `${(g[1]! >> 8) & 0xff}.${g[1]! & 0xff}.${(g[2]! >> 8) & 0xff}.${g[2]! & 0xff}`;
+      return isSafeIpv4(v4);
+    }
+    // NAT64 well-known prefix 64:ff9b::/96
+    if (
+      g[0] === 0x0064 &&
+      g[1] === 0xff9b &&
+      g[2] === 0 &&
+      g[3] === 0 &&
+      g[4] === 0 &&
+      g[5] === 0
+    ) {
+      const v4 = `${(g[6]! >> 8) & 0xff}.${g[6]! & 0xff}.${(g[7]! >> 8) & 0xff}.${g[7]! & 0xff}`;
+      return isSafeIpv4(v4);
+    }
+    return true;
+  }
+
+  return false;
+}
+
+async function assertSafeUrl(
+  rawUrl: string,
+  opts: { allowLoopbackForTests?: boolean; isMockFetch?: boolean },
+): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`Invalid URL: ${rawUrl}`);
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Blocked unsupported URL protocol: ${parsed.protocol}`);
+  }
+
+  const host = parsed.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "");
+  if (!host) {
+    throw new Error("URL hostname is empty");
+  }
+
+  const isLoopbackHost =
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "127.0.0.1" ||
+    host === "::1";
+
+  if (opts.allowLoopbackForTests && isLoopbackHost) {
+    return parsed;
+  }
+
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal")
+  ) {
+    throw new Error(`Blocked private/local hostname (SSRF): ${host}`);
+  }
+
+  if (net.isIP(host)) {
+    if (!isSafePublicIp(host)) {
+      throw new Error(`Blocked non-public IP address (SSRF): ${host}`);
+    }
+    return parsed;
+  }
+
+  try {
+    const records = await dns.promises.lookup(host, { all: true });
+    if (records.length === 0 && !opts.isMockFetch) {
+      throw new Error(`DNS lookup returned no addresses for ${host}`);
+    }
+    for (const rec of records) {
+      if (!isSafePublicIp(rec.address)) {
+        throw new Error(
+          `Blocked private IP resolution (SSRF) for ${host} -> ${rec.address}`,
+        );
+      }
+    }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (
+      opts.isMockFetch &&
+      (code === "ENOTFOUND" || code === "EAI_NONAME" || code === "EAI_AGAIN")
+    ) {
+      return parsed;
+    }
+    throw err;
+  }
+
+  return parsed;
+}
+
+async function fetchWithSafeRedirects(
+  rawUrl: string,
+  fetchFn: typeof fetch,
+  opts: { allowLoopbackForTests?: boolean; isMockFetch?: boolean },
+): Promise<{ response: Response; finalUrl: string }> {
+  let currentUrl = rawUrl;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    await assertSafeUrl(currentUrl, opts);
+    const response = await fetchFn(currentUrl, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+      headers: {
+        "User-Agent": "Fieldwork/0.2.0 (+spatial-unfurl)",
+        Accept: "text/html,application/xhtml+xml,image/*,video/*,*/*;q=0.8",
+      },
+    });
+
+    if (response.status >= 300 && response.status < 400) {
+      const loc = response.headers.get("location");
+      if (!loc) {
+        return { response, finalUrl: currentUrl };
+      }
+      if (hop === MAX_REDIRECTS) {
+        throw new Error(`Too many redirects while unfurling ${rawUrl}`);
+      }
+      currentUrl = new URL(loc, currentUrl).toString();
+      continue;
+    }
+
+    return { response, finalUrl: currentUrl };
+  }
+  throw new Error(`Too many redirects while unfurling ${rawUrl}`);
+}
+
+async function readResponseBufferWithLimit(
+  response: Response,
+  maxBytes: number,
+): Promise<Buffer> {
+  const contentLen = response.headers.get("content-length");
+  if (contentLen) {
+    const declared = parseInt(contentLen, 10);
+    if (!Number.isNaN(declared) && declared > maxBytes) {
+      throw new Error(
+        `Response exceeds maximum allowed size of ${maxBytes} bytes`,
+      );
+    }
+  }
+
+  if (!response.body) {
+    const ab = await response.arrayBuffer();
+    if (ab.byteLength > maxBytes) {
+      throw new Error(
+        `Response exceeds maximum allowed size of ${maxBytes} bytes`,
+      );
+    }
+    return Buffer.from(ab);
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(
+          `Response exceeds maximum allowed size of ${maxBytes} bytes`,
+        );
+      }
+      chunks.push(value);
+    }
+  }
+
+  return Buffer.concat(chunks.map((c) => Buffer.from(c)));
+}
+
+function decodeHtmlEntities(str: string): string {
+  return str
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&#x27;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_m, n: string) =>
+      String.fromCharCode(parseInt(n, 10)),
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractMetaContent(html: string, keys: string[]): string | undefined {
+  const metaTagRegex = /<meta\b[^>]*>/gi;
+  const keySet = new Set(keys.map((k) => k.toLowerCase()));
+  let m: RegExpExecArray | null;
+  while ((m = metaTagRegex.exec(html)) !== null) {
+    const tag = m[0]!;
+    const propMatch = tag.match(
+      /\b(?:property|name)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i,
+    );
+    const prop = (propMatch?.[1] ?? propMatch?.[2] ?? propMatch?.[3] ?? "")
+      .trim()
+      .toLowerCase();
+    if (!keySet.has(prop)) continue;
+    const contentMatch = tag.match(
+      /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i,
+    );
+    const content = contentMatch?.[1] ?? contentMatch?.[2] ?? contentMatch?.[3];
+    if (content && content.trim()) {
+      return decodeHtmlEntities(content);
+    }
+  }
+  return undefined;
+}
+
+function extractHtmlTitle(html: string): string | undefined {
+  const m = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  if (m?.[1]) {
+    return decodeHtmlEntities(m[1]);
+  }
+  return undefined;
+}
+
+export async function unfurlUrl(
+  dataDir: string,
+  rawUrl: string,
+  customFetch?: typeof fetch,
+  opts?: { allowLoopbackForTests?: boolean },
+): Promise<UnfurledLink> {
+  const fetchFn = customFetch ?? globalThis.fetch;
+  const safeOpts = {
+    allowLoopbackForTests: opts?.allowLoopbackForTests ?? false,
+    isMockFetch: Boolean(customFetch),
+  };
+
+  const { response, finalUrl } = await fetchWithSafeRedirects(
+    rawUrl,
+    fetchFn,
+    safeOpts,
+  );
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch URL (${response.status}): ${rawUrl}`);
+  }
+
+  const parsedFinal = new URL(finalUrl);
+  const domain = parsedFinal.hostname;
+  const urlBaseName = path.basename(parsedFinal.pathname || "") || domain;
+  const urlExt = path.extname(parsedFinal.pathname || "").toLowerCase();
+  const rawCt = (response.headers.get("content-type") ?? "").toLowerCase();
+  const mimeType = rawCt.split(";")[0]!.trim() || inferMimeType(urlBaseName, "text/html");
+  const fetchedAt = new Date().toISOString();
+
+  // 1. Direct image
+  if (mimeType.startsWith("image/") || IMAGE_EXTS.has(urlExt)) {
+    const buf = await readResponseBufferWithLimit(response, MAX_IMAGE_UNFURL_BYTES);
+    const resolvedMime = mimeType.startsWith("image/")
+      ? mimeType
+      : inferMimeType(urlBaseName, "image/png");
+    const asset = storeAssetBuffer(dataDir, urlBaseName, resolvedMime, buf);
+    return {
+      url: rawUrl,
+      domain,
+      kind: "image",
+      title: asset.name || domain,
+      previewAssetId: asset.assetId,
+      mimeType: resolvedMime,
+      fetchedAt,
+    };
+  }
+
+  // 2. Direct video
+  if (mimeType.startsWith("video/") || VIDEO_EXTS.has(urlExt)) {
+    const buf = await readResponseBufferWithLimit(response, MAX_VIDEO_UNFURL_BYTES);
+    const resolvedMime = mimeType.startsWith("video/")
+      ? mimeType
+      : inferMimeType(urlBaseName, "video/mp4");
+    const asset = storeAssetBuffer(dataDir, urlBaseName, resolvedMime, buf);
+    return {
+      url: rawUrl,
+      domain,
+      kind: "video",
+      title: asset.name || domain,
+      previewAssetId: asset.assetId,
+      remoteMediaUrl: rawUrl,
+      mimeType: resolvedMime,
+      fetchedAt,
+    };
+  }
+
+  // 3. HTML / Webpage
+  const htmlBuf = await readResponseBufferWithLimit(response, MAX_HTML_UNFURL_BYTES);
+  const html = htmlBuf.toString("utf8");
+
+  const title =
+    extractMetaContent(html, ["og:title", "twitter:title"]) ??
+    extractHtmlTitle(html) ??
+    domain;
+  const description = extractMetaContent(html, [
+    "og:description",
+    "twitter:description",
+    "description",
+  ]);
+  const siteName = extractMetaContent(html, ["og:site_name"]);
+  const ogImage = extractMetaContent(html, ["og:image", "twitter:image"]);
+  const ogVideo = extractMetaContent(html, ["og:video", "og:video:url"]);
+
+  let previewAssetId: string | null = null;
+  if (ogImage) {
+    try {
+      const resolvedThumbUrl = new URL(ogImage, finalUrl).toString();
+      const thumbRes = await fetchWithSafeRedirects(
+        resolvedThumbUrl,
+        fetchFn,
+        safeOpts,
+      );
+      if (thumbRes.response.ok) {
+        const thumbCt = (
+          thumbRes.response.headers.get("content-type") ?? ""
+        )
+          .split(";")[0]!
+          .trim()
+          .toLowerCase();
+        const thumbPath = new URL(thumbRes.finalUrl).pathname;
+        const thumbName = path.basename(thumbPath) || "preview.png";
+        const thumbMime = thumbCt.startsWith("image/")
+          ? thumbCt
+          : inferMimeType(thumbName, "image/png");
+        const thumbBuf = await readResponseBufferWithLimit(
+          thumbRes.response,
+          MAX_THUMB_UNFURL_BYTES,
+        );
+        const thumbAsset = storeAssetBuffer(
+          dataDir,
+          thumbName,
+          thumbMime,
+          thumbBuf,
+        );
+        previewAssetId = thumbAsset.assetId;
+      }
+    } catch {
+      // Gracefully ignore thumbnail fetch errors (including SSRF-blocked og:image)
+      previewAssetId = null;
+    }
+  }
+
+  let safeRemoteVideoUrl: string | undefined;
+  if (ogVideo) {
+    try {
+      const candidateVideo = new URL(ogVideo, finalUrl).toString();
+      await assertSafeUrl(candidateVideo, safeOpts);
+      safeRemoteVideoUrl = candidateVideo;
+    } catch {
+      safeRemoteVideoUrl = undefined;
+    }
+  }
+
+  return {
+    url: rawUrl,
+    domain,
+    kind: "webpage",
+    title,
+    ...(description ? { description } : {}),
+    ...(siteName ? { siteName } : {}),
+    previewAssetId,
+    ...(safeRemoteVideoUrl ? { remoteMediaUrl: safeRemoteVideoUrl } : {}),
+    mimeType: "text/html",
+    fetchedAt,
+  };
+}

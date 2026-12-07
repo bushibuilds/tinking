@@ -36,25 +36,26 @@ const FIELDWORK_SKILL_MD = `---
 name: fieldwork
 description: >-
   Build, inspect, and execute spatial programs on a Fieldwork canvas using
-  plain-text cards, Boxes, typed wires, deterministic pipelines, and human-adopted
-  agent steps. Use whenever the user asks to open Fieldwork, map a workflow or
-  system visually, run a spatial pipeline, or collaborate on a canvas.
+  plain-text cards, Boxes, typed wires, rich media/links, deterministic pipelines,
+  and multi-harness agent collaboration. Use whenever the user asks to open
+  Fieldwork, map a workflow or system visually, run a spatial pipeline, or
+  collaborate across harnesses on a shared canvas.
 ---
 
 # Fieldwork — Spatial Field Programming
 
-Fieldwork turns a plain-text spatial canvas into a live deterministic + agentic workflow runtime.
+Fieldwork turns a plain-text spatial canvas into a live deterministic + agentic workflow runtime shared across AI harnesses (Google Antigravity, Claude Code, Cursor, Codex, Gemini CLI) and the standalone web canvas.
 
 ## Card Primitives (First Line Determines Kind)
 
 | Prefix / Syntax | Kind | Behavior |
 | --- | --- | --- |
 | plain text | \`idea\` | Freeform note, checklist (\`[ ]\` / \`[x]\`), \`[[tag]]\`, \`@mention\`, \`∴ Why::note\` |
-| \`/data\` (optional \`(shallow)\` or \`file:rel/path\`) | \`data\` | Parses inline JSON, CSV, Markdown table, or workspace file |
+| \`/data\` (optional \`(shallow)\` or \`file:rel/path\`) | \`data\` | Parses inline JSON, CSV, Markdown table, attached data file, or workspace file |
 | \`/compute <pipeline>\` or \`\`\`compute\`\`\` block | \`compute\` | Deterministic pipeline: \`filter\`, \`sort\`, \`pick\`, \`map\`, \`dedupe\`, \`group\`, \`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`limit\`, \`template\`, \`calc\` |
 | \`? <expr>\` or \`/if <expr>\` | \`condition\` | Evaluates expression; routes to \`yes\` or \`no\` wires and skips the other branch |
 | \`/sh <cmd>\` or \`/term <cmd>\` | \`shell\` | Runs a shell command with upstream output on \`stdin\` and \`FIELD_INPUT\` |
-| \`/<role> <instruction>\` (e.g. \`/reviewer\`, \`/coder\`, \`/writer\`) | \`agent\` | Dispatches a structured prompt envelope with trusted Box context & flow input |
+| \`/<role> <instruction>\` (e.g. \`/reviewer\`, \`/coder\`, \`/claude-code\`, \`/antigravity\`) | \`agent\` | Dispatches a structured prompt envelope with trusted Box context, attachments, unfurled links, & flow input |
 | \`/ask <question>\` | \`ask\` | Places a decision card with clickable options for the human |
 | \`∴ ...\` | \`result\` | Materialized output card produced by terminal steps |
 
@@ -69,36 +70,56 @@ Fieldwork turns a plain-text spatial canvas into a live deterministic + agentic 
   - \`loop\` — repeats a subgraph up to \`max:N\` (default 3, max 8) until \`until: <cond>\` (e.g. \`max:3 until: contains("APPROVED")\`)
   - \`watch\` — marks reactive dependency
 
+## Rich Media & Links
+
+- Use \`field_add_link({ url, note?, cardId? })\` to SSRF-safely fetch and unfurl public webpages (OpenGraph title, description, thumbnail), images, or videos onto a card.
+- Use \`field_attach_file({ filePath, text?, cardId? })\` to attach workspace-confined local images, videos, PDFs, or text/data documents (text excerpts automatically flow into downstream \`/compute\` and \`/<role>\` prompts).
+
+## Multi-Harness Collaboration
+
+All harnesses installed via \`fieldwork install\` share the same live \`~/.fieldwork\` directory with cross-process advisory lockfiles and monotonic revisions:
+
+- Call \`field_agents\` to see which harnesses (e.g. Google Antigravity, Claude Code, Cursor, Web Canvas) are currently active on the canvas.
+- Target a specific harness in a card with \`/claude-code\`, \`/antigravity\`, or \`@claude-code\` / \`@antigravity\`.
+- Before working on a ready \`/<role>\` step, call \`field_claim_step({ cardId })\` to atomically claim it so no other connected harness duplicates the work.
+- When finished, call \`field_complete_step({ cardId, output })\` to materialize \`∴ Result\` and hand off downstream waves.
+
 ## Trust Boundary (Proposal -> Adopt)
 
 Actionable cards (\`/data\`, \`/compute\`, \`?\`, \`/sh\`, \`/<role>\`) and executable wires written by an agent enter as **Proposals** (\`blocked_trust\`) until the human clicks **Adopt** / **Arm** on the canvas. Never try to bypass this boundary; instead, call \`field_batch\` / \`field_put_card\`, show the canvas, and let the human click **Adopt**.
-
-## Execution Loop
-
-1. Use \`field_open\` to open the interactive canvas (or \`field_read\` for a text + Mermaid summary).
-2. Build or edit graphs atomically with \`field_batch\` (\`autoLayout: true\`).
-3. Call \`field_run\` to execute deterministic waves (\`/data\`, \`/compute\`, \`?\`, \`/sh\`).
-4. If \`pendingAgentSteps\` is non-empty, fulfill each ready \`/<role>\` step using its \`promptEnvelope\` and call \`field_complete_step({ cardId, output })\` to materialize \`∴ Result\` cards and resume downstream waves and loops.
-5. If \`blockedProposals\` is non-empty, ask the user to review and click **Adopt** on the canvas.
 `;
 
 const FIELDWORK_AGENTS_MD = `# Fieldwork
 
-Fieldwork is installed as a spatial programming canvas MCP server (\`field_open\`, \`field_read\`, \`field_batch\`, \`field_run\`, \`field_complete_step\`, \`field_ask\`).
+Fieldwork is installed as a spatial programming canvas MCP server (\`field_open\`, \`field_read\`, \`field_batch\`, \`field_run\`, \`field_claim_step\`, \`field_complete_step\`, \`field_ask\`, \`field_add_link\`, \`field_attach_file\`, \`field_agents\`).
 
-- Use Fieldwork when the user wants to map a system, visualize a multi-step workflow, run deterministic data transforms alongside agent steps, or collaborate spatially on a whiteboard.
+- Use Fieldwork when the user wants to map a system, visualize a multi-step workflow, attach media/links to a spatial desk, run deterministic data transforms alongside agent steps, or collaborate across multiple AI harnesses on one shared canvas.
 - Prefer \`field_batch\` with \`autoLayout: true\` when creating multi-card graphs.
+- Call \`field_claim_step\` before working on a ready \`/<role>\` step when multiple harnesses may be active.
 - Respect the Proposal -> Adopt trust boundary: agent-authored actionable cards wait for human adoption on the canvas before executing.
 `;
 
-function standardMcpServerEntry(binPath: string, dataDir?: string): Record<string, unknown> {
-  const args = [binPath, "mcp"];
-  if (dataDir) {
-    args.push(`--data-dir=${dataDir}`);
+export function resolveSharedDataDir(explicit?: string): string {
+  if (explicit && explicit.trim().length > 0) {
+    return path.resolve(explicit.trim());
   }
+  if (process.env.FIELDWORK_HOME && process.env.FIELDWORK_HOME.trim().length > 0) {
+    return path.resolve(process.env.FIELDWORK_HOME.trim());
+  }
+  if (process.env.FIELDWORK_DATA_DIR && process.env.FIELDWORK_DATA_DIR.trim().length > 0) {
+    return path.resolve(process.env.FIELDWORK_DATA_DIR.trim());
+  }
+  return path.join(os.homedir(), `.${BRAND}`);
+}
+
+function standardMcpServerEntry(
+  binPath: string,
+  harness: string,
+  sharedDataDir: string,
+): Record<string, unknown> {
   return {
     command: "node",
-    args,
+    args: [binPath, "mcp", `--harness=${harness}`, `--data-dir=${sharedDataDir}`],
   };
 }
 
@@ -151,12 +172,17 @@ async function tryRefreshAntigravityMcpServer(): Promise<boolean> {
   }
 }
 
-function antigravityMcpConfig(): Record<string, unknown> {
+function antigravityMcpConfig(sharedDataDir: string): Record<string, unknown> {
   return {
     mcpServers: {
       [BRAND]: {
         command: "node",
-        args: ["${PLUGIN_ROOT}/bin/fieldwork.mjs", "mcp", "--data-dir=${PLUGIN_DATA}"],
+        args: [
+          "${PLUGIN_ROOT}/bin/fieldwork.mjs",
+          "mcp",
+          "--harness=antigravity",
+          `--data-dir=${sharedDataDir}`,
+        ],
         env: {
           FIELDWORK_APP_HTML: "${PLUGIN_ROOT}/dist/canvas.html",
         },
@@ -173,7 +199,7 @@ export async function installHarness(
   const cwd = opts.cwd ?? process.cwd();
   const binPath = path.resolve(opts.binPath);
   const repoRoot = path.resolve(opts.repoRoot);
-  const serverEntry = standardMcpServerEntry(binPath, opts.dataDir);
+  const sharedDataDir = resolveSharedDataDir(opts.dataDir);
 
   if (target === "all") {
     const ag = await installHarness("antigravity", opts);
@@ -189,7 +215,7 @@ export async function installHarness(
   }
 
   if (target === "antigravity") {
-    const mcpConfig = antigravityMcpConfig();
+    const mcpConfig = antigravityMcpConfig(sharedDataDir);
     if (opts.printOnly) {
       return {
         target,
@@ -260,6 +286,7 @@ export async function installHarness(
       refreshedAntigravity: refreshed,
       output: [
         `Installed ${BRAND_DISPLAY} plugin for Antigravity at ${pluginDir}`,
+        `Shared data directory: ${sharedDataDir}`,
         `Files: ${filesWritten.length} written`,
         refreshed
           ? `Refreshed Antigravity MCP server (${BRAND}_${BRAND}) live.`
@@ -269,7 +296,8 @@ export async function installHarness(
   }
 
   if (target === "claude-code") {
-    const snippet = { mcpServers: { [BRAND]: serverEntry } };
+    const entry = standardMcpServerEntry(binPath, "claude-code", sharedDataDir);
+    const snippet = { mcpServers: { [BRAND]: entry } };
     if (opts.printOnly) {
       return {
         target,
@@ -279,24 +307,25 @@ export async function installHarness(
           JSON.stringify(snippet, null, 2),
           "",
           "# Or via CLI:",
-          `claude mcp add ${BRAND} -- node ${binPath} mcp`,
+          `claude mcp add ${BRAND} -- node ${binPath} mcp --harness=claude-code --data-dir=${sharedDataDir}`,
         ].join("\n"),
       };
     }
     const mcpJsonPath = path.join(cwd, ".mcp.json");
-    mergeMcpJsonFile(mcpJsonPath, serverEntry);
+    mergeMcpJsonFile(mcpJsonPath, entry);
     return {
       target,
       filesWritten: [mcpJsonPath],
       output: [
-        `Updated ${mcpJsonPath} with ${BRAND_DISPLAY} MCP server.`,
-        `You can also run: claude mcp add ${BRAND} -- node ${binPath} mcp`,
+        `Updated ${mcpJsonPath} with ${BRAND_DISPLAY} MCP server (shared data: ${sharedDataDir}).`,
+        `You can also run: claude mcp add ${BRAND} -- node ${binPath} mcp --harness=claude-code --data-dir=${sharedDataDir}`,
       ].join("\n"),
     };
   }
 
   if (target === "cursor") {
-    const snippet = { mcpServers: { [BRAND]: serverEntry } };
+    const entry = standardMcpServerEntry(binPath, "cursor", sharedDataDir);
+    const snippet = { mcpServers: { [BRAND]: entry } };
     if (opts.printOnly) {
       return {
         target,
@@ -305,16 +334,17 @@ export async function installHarness(
       };
     }
     const cursorPath = path.join(cwd, ".cursor", "mcp.json");
-    mergeMcpJsonFile(cursorPath, serverEntry);
+    mergeMcpJsonFile(cursorPath, entry);
     return {
       target,
       filesWritten: [cursorPath],
-      output: `Updated ${cursorPath} with ${BRAND_DISPLAY} MCP server.`,
+      output: `Updated ${cursorPath} with ${BRAND_DISPLAY} MCP server (shared data: ${sharedDataDir}).`,
     };
   }
 
   if (target === "codex") {
-    const argsToml = (serverEntry.args as string[]).map((a) => JSON.stringify(a)).join(", ");
+    const entry = standardMcpServerEntry(binPath, "codex", sharedDataDir);
+    const argsToml = (entry.args as string[]).map((a) => JSON.stringify(a)).join(", ");
     return {
       target,
       filesWritten: [],
@@ -328,7 +358,8 @@ export async function installHarness(
   }
 
   if (target === "windsurf" || target === "claude-desktop" || target === "gemini-cli") {
-    const snippet = { mcpServers: { [BRAND]: serverEntry } };
+    const entry = standardMcpServerEntry(binPath, target, sharedDataDir);
+    const snippet = { mcpServers: { [BRAND]: entry } };
     const locations: Record<string, string> = {
       windsurf: "~/.codeium/windsurf/mcp_config.json",
       "claude-desktop": "~/Library/Application Support/Claude/claude_desktop_config.json",
