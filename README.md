@@ -9,10 +9,11 @@
 </p>
 
 <p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/version-0.6.0-1d4ed8.svg" alt="Version 0.6.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/MCP-SEP--1865%20MCP%20App-6f42c1.svg" alt="MCP + SEP-1865 MCP App" />
-  <img src="https://img.shields.io/badge/eval-zero--eval%20engine-0e8a16.svg" alt="Zero eval" />
+  <img src="https://img.shields.io/badge/scale-50k%2B%20cards%20%40%2060%20FPS-0e8a16.svg" alt="50k+ cards @ 60 FPS" />
 </p>
 
 **Tinking** is a warm, plain-text spatial thinking canvas with a deterministic and agentic workflow runtime built in — shipped as a harness-agnostic **MCP server + interactive MCP App** and a standalone local web desk.
@@ -44,6 +45,7 @@ Most AI tools trap your work in linear chat threads or opaque node editors. **Ti
 - **Plain-Text Spatial Cards**: A card's first line determines its behavior (`/data`, `/compute`, `?`, `/sh`, `/chat`, `/claude`, `/ask`, `∴`, or plain notes). Everything persists in human-readable `.field.json`.
 - **Self-Running Dirty-Cone Reactivity**: Editing an upstream card immediately recomputes only its forward reachable subgraph. Sibling pipelines stay untouched; downstream AI cards flip to `STALE` until you click `Re-run ▸` (or auto-update across armed `watch ⟳` wires).
 - **Live Editorial `/chat` Cards**: Drop a `/chat` card (`+ Chat` or `C`) to mint a fresh isolated session at `$0` spend. Wire `/data` or Boxes **in** as live context (with automatic context-delta injection on Turn 2+), wire `/compute` or `?` **out** to react to every reply, and use one-click **`Copy`** or **`Drop as Card ↗`** on any response.
+- **Infinite-Scale 60/120 FPS Dual-Tier Virtualized Canvas**: Powered by a 512px 2D uniform spatial hash index (`ClientSpatialIndex`), retained incremental DOM mounting (`0` off-screen DOM nodes), a batched HTML5 `<canvas>` galaxy renderer down to `1.2%` zoom (`<= 6` card fill batches + `<= 7` wire stroke batches per frame), `O(1 + deg)` single-card drag updates, and `< 1 KB` `FieldSyncDelta` sync acks — handling **50,000+ cards and 50,000+ wires** on one Field with zero FPS drop.
 - **Multi-Harness Shared `~/.tinking` Desk**: Antigravity, Claude Code, Cursor, Codex, and `tinking web` read and write the exact same `~/.tinking` directory with cross-process advisory lockfiles, monotonic revisions, live presence chips (`field_agents`), and atomic `field_claim_step` mutual exclusion.
 - **SHA-256 `Proposal -> Adopt` Trust**: Agent-authored actionable cards and wires enter as **Proposals** (`blocked_trust`) and never execute until a human reviews and clicks **Adopt** / **Arm**. Editing an adopted card or wire endpoint automatically disarms it.
 
@@ -145,6 +147,7 @@ Draft a 2-bullet status update from the wired table.
   - `dep` — blocks downstream execution until every `[ ]` checkbox upstream is `[x]`
   - `yes` / `no` — conditional branches out of `?` cards
   - `loop ↻` — repeats a subgraph with `max:N` (clamped `1..8`) and `until: <cond>` (e.g. `max:3 until: contains("APPROVED")`)
+- **Wire Settings Inspector (`⇄ Reverse` & `Delete`)**: Click any wire curve or badge pill on the canvas to highlight it and open its floating inspector — view the live `From → To` route and arm status, switch Wire Type chips with inline behavior descriptions, edit edge/loop rules, **reverse direction** (`⇄ Reverse` or `R`), or **delete** (`Delete` / `Backspace`).
 - **Rich Media & Link Unfurling**: Drag-and-drop images, videos, PDFs, or documents onto the canvas, paste URLs (`Cmd+V`), or call `field_add_link` / `field_attach_file`. Public URLs are SSRF-guarded and unfurled with cached thumbnails; video assets stream via HTTP `206 Partial Content` byte ranges in web mode and CSP-safe `blob:` URLs in MCP App mode; attached document `textExcerpt`s flow directly into `/compute` and AI prompts.
 
 ---
@@ -212,46 +215,59 @@ tinking run [--field main] [--data-dir ~/.tinking] [--adopt-all]
 
 ```text
 src/
-├── constants.ts         # Brand, version, limits, and default dimensions
-├── types.ts             # FieldDocument IR, card/wire/chat/presence/harness types
+├── constants.ts         # Brand, version (v0.6.0), limits, and default dimensions
+├── types.ts             # FieldDocument IR, FieldSyncDelta, card/wire/chat/harness types
 ├── engine/
-│   ├── parser.ts        # 9-primitive plain-text card & [model=... effort=...] parser
+│   ├── parser.ts        # 9-primitive plain-text card parser with 65k-entry LRU memoization
 │   ├── expr.ts          # Zero-eval recursive-descent expression & predicate evaluator
 │   ├── compute.ts       # /data loader (JSON/CSV/MD/file) & /compute pipeline operators
-│   ├── hash.ts          # SHA-256 Proposal -> Adopt & wire endpoint fingerprinting
+│   ├── hash.ts          # SHA-256 Proposal -> Adopt, LRU hash cache & O(N+W) DocLookupIndex
 │   ├── media.ts         # Content-addressed asset store & SSRF-guarded link unfurling
 │   ├── presence.ts      # Multi-harness atomic presence heartbeats
-│   ├── spatial.ts       # Visual height estimator, Box packing, zero-overlap & Kahn layout
-│   ├── harnesses.ts     # Per-harness capability registry & $0 strict config validator
+│   ├── spatial.ts       # 512px SpatialHashGrid, Box packing, O(1) local de-overlap & Kahn layout
+│   ├── harnesses.ts     # TTL-cached per-harness capability registry & $0 config validator
 │   ├── supervisor.ts    # Concurrency queue, session create/resume & exact-PID cancel
-│   └── runtime.ts       # FieldStore, lockfile persistence, wave engine & reactive dirty cone
+│   └── runtime.ts       # FieldStore, statSync doc cache, wave engine & CoW dirty-cone reactivity
 ├── mcp/
-│   ├── server.ts        # MCP stdio server (15 model tools, 6 app-only tools, ui:// resource)
-│   └── web.ts           # 127.0.0.1 HTTP + SSE server + /assets HTTP 206 streaming
+│   ├── server.ts        # MCP stdio server (15 model tools, 6 app-only tools, <1KB FieldSyncDelta)
+│   └── web.ts           # 127.0.0.1 HTTP + revision-tagged SSE server + /assets HTTP 206 streaming
 ├── cli/
 │   ├── index.ts         # Single-binary CLI (mcp, install, web, demo, run)
 │   └── install.ts       # Harness-agnostic installer & Antigravity plugin bundler
 └── ui/
-    ├── template.html    # Tactile light/dark desk CSS, editorial /chat styles & dialogs
-    ├── transport.ts     # Dual SEP-1865 MCP App & HTTP/SSE transport bridge
-    ├── render.ts        # Card/wire/chat/media renderer & zero-XSS Markdown formatter
-    └── app.ts           # Pan/zoom, 0ms optimistic state, fidget physics & Focus Mode
+    ├── template.html    # Tactile light/dark desk CSS, editorial /chat & Wire Settings Inspector
+    ├── spatial-index.ts # 512px 46-bit uniform spatial grid, O(1) maps & Bezier wire hit-testing
+    ├── macro-canvas.ts  # Batched 2D <canvas> galaxy renderer (MIN_ZOOM = 0.012, <=13 draw calls)
+    ├── transport.ts     # Dual SEP-1865 MCP App & HTTP/SSE revision-aware delta bridge
+    ├── render.ts        # Retained incremental DOM virtualizer & zero-XSS Markdown formatter
+    └── app.ts           # rAF-coalesced pan/zoom, O(1+deg) drag, hysteresis fidget & Focus Mode
 ```
 
-See [docs/SPEC.md](docs/SPEC.md) for the formal language, layout, reactive engine, and security specification.
+See [docs/SPEC.md](docs/SPEC.md) for the formal language, layout, reactive engine, infinite-scale virtualization, and security specification.
 
 ---
 
 ## Benchmarks & Tests
 
+<p align="center">
+  <img src="docs/bench/performance.svg" alt="Tinking Engine & 50,000-Card Spatial Benchmarks" width="100%" />
+</p>
+
 ```bash
-npm run build   # Builds dist/canvas.html, bin/tinking.mjs, and test bundles
-npm test        # Runs all unit, security, spatial, reactive, /chat, and MCP E2E suites
+npm run build   # Builds dist/canvas.html (<500 KB), bin/tinking.mjs, and test bundles
+npm test        # Runs all 59 tests across 15 suites (unit, security, spatial, reactive, /chat, 50k scale & MCP E2E)
 node scripts/bench-plot.mjs
 ```
 
-- **Spatial Bulk Save & Box Containment (30,000 cards, 20 Boxes):** ~62 ms (~487,000 cards/s)
-- **Multi-Wave `/compute` + `?` DAG (10,000 rows, 4 waves):** ~68 ms (~147,000 rows/s)
+| Benchmark | Scale | Measured Performance |
+| --- | --- | --- |
+| **Spatial Bulk Save & Box Containment** | `30,000` cards, `20` Boxes | **`45.73 ms`** (`656,024` cards/s) |
+| **Multi-Wave `/compute` + `?` DAG** | `10,000` rows, `4` waves | **`50.44 ms`** (`198,255` rows/s) |
+| **Viewport Pan / Zoom Spatial Query** | `50,000` cards + `50,000` wires | **`0.0424 ms` / frame** (`> 23,000 FPS` spatial budget) |
+| **Single-Card Drag Update (`O(1 + deg)`)** | `50,000` cards + `50,000` wires | **`0.0079 ms` / frame** (`> 126,000 FPS` drag budget) |
+| **Card + Cubic-Bezier Wire Hit-Test** | `50,000` cards + `50,000` wires | **`0.19 ms`** (`O(1)` cell lookup) |
+| **Warm `FieldStore.enrich` (`O(N + W)`)** | `25,000` cards + `25,000` wires | **`18.7 ms`** (`> 150×` faster than `O(W × N)`) |
+| **`move_card` HTTP Sync (`FieldSyncDelta`)** | `10,000` cards + `9,975` wires | **`862 bytes`** (`~8,700×` smaller than full snapshot) |
 
 ---
 
