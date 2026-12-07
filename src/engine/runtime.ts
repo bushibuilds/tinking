@@ -47,7 +47,13 @@ import type {
 import { loadDataCard, parseStructuredText, runComputePipeline } from "./compute.js";
 import { evaluatePredicate } from "./expr.js";
 import { getHarnessCatalog, isSafeSessionId, resolveAgentConfig } from "./harnesses.js";
-import { computeCardTrust, computeWireTrust, fingerprintWire, sha256 } from "./hash.js";
+import {
+  buildDocLookupIndex,
+  computeCardTrust,
+  computeWireTrust,
+  fingerprintWire,
+  sha256,
+} from "./hash.js";
 import {
   inferMimeType,
   readAssetBuffer,
@@ -63,7 +69,9 @@ import {
   moveBoxWithMembers,
   packAndFitBoxes,
   resolveFieldOverlaps,
+  resolveSingleCardOverlap,
   syncBoxMembership,
+  syncSingleCardBoxMembership,
 } from "./spatial.js";
 import type { DispatchSupervisor } from "./supervisor.js";
 
@@ -617,11 +625,33 @@ export function compileSubgraph(
   };
 }
 
+function cloneDocForMutation(doc: FieldDocument): FieldDocument {
+  return {
+    version: 1,
+    revision: doc.revision ?? 0,
+    name: doc.name,
+    updatedAt: doc.updatedAt,
+    ...(doc.autoDispatchPaused ? { autoDispatchPaused: true } : {}),
+    ...(doc.defaults ? { defaults: { ...doc.defaults } } : {}),
+    camera: { ...doc.camera },
+    cards: doc.cards.map((c) => ({
+      ...c,
+      ...(c.meta ? { meta: { ...c.meta } } : {}),
+    })),
+    boxes: doc.boxes.map((b) => ({ ...b })),
+    wires: doc.wires.map((w) => ({ ...w })),
+  };
+}
+
 export class FieldStore {
   private readonly dataDir: string;
   private readonly fieldsDir: string;
   private readonly undoDir: string;
   private supervisor?: DispatchSupervisor;
+  private readonly docCache = new Map<
+    string,
+    { mtimeMs: number; size: number; rawJson: string; doc: FieldDocument }
+  >();
 
   constructor(dataDir: string) {
     this.dataDir = path.resolve(dataDir);
@@ -662,13 +692,18 @@ export class FieldStore {
       .sort();
   }
 
-  load(fieldName = "main"): FieldDocument {
+  loadReadOnly(fieldName = "main"): FieldDocument {
     const safe = sanitizeFieldName(fieldName);
     const filePath = this.fieldPath(safe);
-    if (fs.existsSync(filePath)) {
+    try {
+      const st = fs.statSync(filePath);
+      const cached = this.docCache.get(safe);
+      if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+        return cached.doc;
+      }
       const raw = fs.readFileSync(filePath, "utf8");
       const parsed = JSON.parse(raw) as FieldDocument;
-      return {
+      const normalized: FieldDocument = {
         version: 1,
         revision: typeof parsed.revision === "number" ? parsed.revision : 0,
         name: parsed.name || safe,
@@ -680,24 +715,37 @@ export class FieldStore {
         boxes: Array.isArray(parsed.boxes) ? parsed.boxes : [],
         wires: Array.isArray(parsed.wires) ? parsed.wires : [],
       };
+      this.docCache.set(safe, {
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+        rawJson: raw,
+        doc: normalized,
+      });
+      return normalized;
+    } catch {
+      this.docCache.delete(safe);
+      return {
+        version: 1,
+        revision: 0,
+        name: safe,
+        updatedAt: new Date().toISOString(),
+        camera: { x: 0, y: 0, zoom: 1 },
+        cards: [],
+        boxes: [],
+        wires: [],
+      };
     }
+  }
 
-    return {
-      version: 1,
-      revision: 0,
-      name: safe,
-      updatedAt: new Date().toISOString(),
-      camera: { x: 0, y: 0, zoom: 1 },
-      cards: [],
-      boxes: [],
-      wires: [],
-    };
+  load(fieldName = "main"): FieldDocument {
+    return cloneDocForMutation(this.loadReadOnly(fieldName));
   }
 
   enrich(doc: FieldDocument): EnrichedFieldSnapshot {
     const parsed: Record<string, ParsedCard> = {};
     const cardTrust: Record<string, TrustState> = {};
     const wireTrust: Record<string, TrustState> = {};
+    const index = buildDocLookupIndex(doc);
 
     for (const card of doc.cards) {
       const p = parseCard(card.text);
@@ -706,7 +754,7 @@ export class FieldStore {
     }
 
     for (const wire of doc.wires) {
-      wireTrust[wire.id] = computeWireTrust(doc, wire);
+      wireTrust[wire.id] = computeWireTrust(doc, wire, index);
     }
 
     const fields = this.listFields();
@@ -770,11 +818,22 @@ export class FieldStore {
     syncBoxes = true,
   ): FieldDocument {
     fs.mkdirSync(this.fieldsDir, { recursive: true });
-    const filePath = this.fieldPath(doc.name);
+    const safe = sanitizeFieldName(doc.name);
+    const filePath = this.fieldPath(safe);
 
-    if (recordUndo && fs.existsSync(filePath)) {
+    if (recordUndo && doc.cards.length <= 5000 && fs.existsSync(filePath)) {
       try {
-        const prev = fs.readFileSync(filePath, "utf8");
+        const cached = this.docCache.get(safe);
+        let prev: string | null = null;
+        if (cached) {
+          const st = fs.statSync(filePath);
+          if (st.mtimeMs === cached.mtimeMs && st.size === cached.size) {
+            prev = cached.rawJson;
+          }
+        }
+        if (prev === null) {
+          prev = fs.readFileSync(filePath, "utf8");
+        }
         this.recordUndoSnapshot(doc.name, prev);
       } catch {
         // ignore snapshot read errors
@@ -787,9 +846,26 @@ export class FieldStore {
     doc.revision = (doc.revision ?? 0) + 1;
     doc.updatedAt = new Date().toISOString();
 
+    const rawJson =
+      doc.cards.length > 1000
+        ? JSON.stringify(doc)
+        : JSON.stringify(doc, null, 2);
     const tmpPath = `${filePath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(doc, null, 2), "utf8");
+    fs.writeFileSync(tmpPath, rawJson, "utf8");
     fs.renameSync(tmpPath, filePath);
+
+    try {
+      const st = fs.statSync(filePath);
+      this.docCache.set(safe, {
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+        rawJson,
+        doc,
+      });
+    } catch {
+      this.docCache.delete(safe);
+    }
+
     return doc;
   }
 
@@ -816,14 +892,30 @@ export class FieldStore {
 
   putCard(fieldName: string, input: PutCardInput): Card {
     return withFieldLock(this.dataDir, fieldName, () => {
-      const doc = this.load(fieldName);
+      const ro = this.loadReadOnly(fieldName);
+      const fastCow = ro.cards.length > 400;
+      const doc: FieldDocument = fastCow
+        ? {
+            ...ro,
+            camera: { ...ro.camera },
+            cards: ro.cards.slice(),
+          }
+        : cloneDocForMutation(ro);
       const now = new Date().toISOString();
       const parsed = parseCard(input.text);
-      const existing = input.id ? doc.cards.find((c) => c.id === input.id) : undefined;
+      const existingIdx = input.id ? doc.cards.findIndex((c) => c.id === input.id) : -1;
+      let existing = existingIdx !== -1 ? doc.cards[existingIdx] : undefined;
 
       if (existing) {
         if (existing.locked && input.author && input.author !== "user") {
           throw new Error(`Card is locked: ${existing.id}`);
+        }
+        if (fastCow) {
+          existing = {
+            ...existing,
+            ...(existing.meta ? { meta: { ...existing.meta } } : {}),
+          };
+          doc.cards[existingIdx] = existing;
         }
         const textChanged = existing.text !== input.text;
         if (textChanged) {
@@ -854,12 +946,22 @@ export class FieldStore {
           input.y === undefined ||
           textChanged;
         if (shouldDeoverlap) {
-          if (input.boxId !== undefined) {
-            packAndFitBoxes(doc);
+          if (doc.cards.length > 400) {
+            syncSingleCardBoxMembership(doc, existing);
+            resolveSingleCardOverlap(doc, existing.id);
+          } else {
+            if (input.boxId !== undefined) {
+              packAndFitBoxes(doc);
+            }
+            resolveFieldOverlaps(doc);
           }
-          resolveFieldOverlaps(doc);
         }
-        this.save(doc, true);
+        if (doc.cards.length > 400) {
+          syncSingleCardBoxMembership(doc, existing);
+          this.writeDoc(doc, true, false);
+        } else {
+          this.save(doc, true);
+        }
         return existing;
       }
 
@@ -915,15 +1017,30 @@ export class FieldStore {
       };
 
       doc.cards.push(card);
-      if (card.boxId) {
-        packAndFitBoxes(doc);
+      if (doc.cards.length > 400) {
+        if (!card.boxId) {
+          syncSingleCardBoxMembership(doc, card);
+        }
+        if (
+          card.author !== "user" ||
+          input.x === undefined ||
+          input.y === undefined ||
+          card.boxId
+        ) {
+          resolveSingleCardOverlap(doc, card.id);
+        }
+        this.writeDoc(doc, true, false);
       } else {
-        syncBoxMembership(doc);
+        if (card.boxId) {
+          packAndFitBoxes(doc);
+        } else {
+          syncBoxMembership(doc);
+        }
+        if (card.author !== "user" || input.x === undefined || input.y === undefined || card.boxId) {
+          resolveFieldOverlaps(doc);
+        }
+        this.save(doc, true);
       }
-      if (card.author !== "user" || input.x === undefined || input.y === undefined || card.boxId) {
-        resolveFieldOverlaps(doc);
-      }
-      this.save(doc, true);
       return card;
     });
   }
@@ -990,18 +1107,25 @@ export class FieldStore {
     h?: number,
   ): Card {
     return withFieldLock(this.dataDir, fieldName, () => {
-      const doc = this.load(fieldName);
-      const card = doc.cards.find((c) => c.id === cardId);
-      if (!card) {
+      const ro = this.loadReadOnly(fieldName);
+      const idx = ro.cards.findIndex((c) => c.id === cardId);
+      if (idx === -1) {
         throw new Error(`Card not found: ${cardId}`);
       }
-      card.x = x;
-      card.y = y;
-      if (w !== undefined) card.w = w;
-      if (h !== undefined) card.h = h;
-      card.updatedAt = new Date().toISOString();
-      this.save(doc, true);
-      return card;
+      const nextCard: Card = {
+        ...ro.cards[idx]!,
+        x,
+        y,
+        ...(w !== undefined ? { w } : {}),
+        ...(h !== undefined ? { h } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      const cards = ro.cards.slice();
+      cards[idx] = nextCard;
+      const doc: FieldDocument = { ...ro, cards };
+      syncSingleCardBoxMembership(doc, nextCard);
+      this.writeDoc(doc, true, false);
+      return nextCard;
     });
   }
 
@@ -1021,7 +1145,17 @@ export class FieldStore {
 
   deleteCard(fieldName: string, cardId: string): boolean {
     return withFieldLock(this.dataDir, fieldName, () => {
-      const doc = this.load(fieldName);
+      const ro = this.loadReadOnly(fieldName);
+      if (ro.cards.length > 400) {
+        const idx = ro.cards.findIndex((c) => c.id === cardId);
+        if (idx === -1) return false;
+        const cards = ro.cards.slice();
+        cards.splice(idx, 1);
+        const wires = ro.wires.filter((w) => w.fromId !== cardId && w.toId !== cardId);
+        this.writeDoc({ ...ro, camera: { ...ro.camera }, cards, wires }, true, false);
+        return true;
+      }
+      const doc = cloneDocForMutation(ro);
       const idx = doc.cards.findIndex((c) => c.id === cardId);
       if (idx === -1) return false;
       doc.cards.splice(idx, 1);
@@ -2052,13 +2186,14 @@ export class FieldStore {
 
     const blockedProposals: RunReport["blockedProposals"] = [];
     const armedWires: Wire[] = [];
+    const wireIndex = buildDocLookupIndex(doc);
 
     for (const w of doc.wires) {
       if (w.kind === "context" || w.kind === "watch") {
         continue;
       }
       const touchesActive = activeIds.has(w.fromId) || activeIds.has(w.toId);
-      const trust = computeWireTrust(doc, w);
+      const trust = computeWireTrust(doc, w, wireIndex);
       if (trust === "unarmed" || trust === "disarmed_by_change") {
         if (touchesActive) {
           blockedProposals.push({
@@ -2573,43 +2708,71 @@ export class FieldStore {
     const updatedCardIds: string[] = [];
 
     await withFieldLockAsync(this.dataDir, fieldName, async () => {
-      const doc = this.load(fieldName);
-      const cardMap = new Map<string, Card>();
-      const parsedMap = new Map<string, ParsedCard>();
-      for (const c of doc.cards) {
-        cardMap.set(c.id, c);
-        parsedMap.set(c.id, parseCard(c.text));
+      const ro = this.loadReadOnly(fieldName);
+      const roCardIdx = new Map<string, number>();
+      for (let i = 0; i < ro.cards.length; i++) {
+        roCardIdx.set(ro.cards[i]!.id, i);
+      }
+      const boxIdSet = new Set<string>();
+      for (let i = 0; i < ro.boxes.length; i++) {
+        boxIdSet.add(ro.boxes[i]!.id);
       }
 
-      // Build armed wire list (including context & watch for dirty-cone propagation)
-      const armedWires = doc.wires.filter((w) => {
-        if (w.kind === "loop") return false;
-        if (w.kind === "context") return true;
-        return computeWireTrust(doc, w) === "armed";
-      });
+      // Build lightweight wire adjacency maps without parsing or hashing untouched cards
+      const rawOutByFrom = new Map<string, Wire[]>();
+      const rawInByTo = new Map<string, Wire[]>();
+      for (let i = 0; i < ro.wires.length; i++) {
+        const w = ro.wires[i]!;
+        if (w.kind === "loop") continue;
+        let outArr = rawOutByFrom.get(w.fromId);
+        if (!outArr) {
+          outArr = [];
+          rawOutByFrom.set(w.fromId, outArr);
+        }
+        outArr.push(w);
+        let inArr = rawInByTo.get(w.toId);
+        if (!inArr) {
+          inArr = [];
+          rawInByTo.set(w.toId, inArr);
+        }
+        inArr.push(w);
+      }
 
-      // Compute ONLY the forward reachable dirty cone from changedCardIds
+      let wireIndex: ReturnType<typeof buildDocLookupIndex> | undefined;
+      const wireArmedCache = new Map<string, boolean>();
+      const isWireArmed = (w: Wire): boolean => {
+        if (w.kind === "loop") return false;
+        if (w.kind === "context" || w.author === "user") return true;
+        if (!w.armedHash) return false;
+        const cached = wireArmedCache.get(w.id);
+        if (cached !== undefined) return cached;
+        wireIndex ??= buildDocLookupIndex(ro);
+        const ok = computeWireTrust(ro, w, wireIndex) === "armed";
+        wireArmedCache.set(w.id, ok);
+        return ok;
+      };
+
+      // Compute ONLY the forward reachable dirty cone from changedCardIds in O(|dirtyCone| + deg)
       const rootSet = new Set<string>();
       const dirtyCone = new Set<string>();
       const reachedViaWatch = new Set<string>();
       const bfsQueue: string[] = [];
 
       for (const rawId of opts.changedCardIds) {
-        if (cardMap.has(rawId)) {
+        if (roCardIdx.has(rawId)) {
           rootSet.add(rawId);
           if (!dirtyCone.has(rawId)) {
             dirtyCone.add(rawId);
             bfsQueue.push(rawId);
           }
-        } else if (doc.boxes.some((b) => b.id === rawId)) {
+        } else if (boxIdSet.has(rawId)) {
           // Box changed: enqueue any cards wired from this box
-          for (const w of armedWires) {
-            if (w.fromId === rawId && cardMap.has(w.toId)) {
-              if (w.kind === "watch") reachedViaWatch.add(w.toId);
-              if (!dirtyCone.has(w.toId)) {
-                dirtyCone.add(w.toId);
-                bfsQueue.push(w.toId);
-              }
+          for (const w of rawOutByFrom.get(rawId) ?? []) {
+            if (!roCardIdx.has(w.toId) || !isWireArmed(w)) continue;
+            if (w.kind === "watch") reachedViaWatch.add(w.toId);
+            if (!dirtyCone.has(w.toId)) {
+              dirtyCone.add(w.toId);
+              bfsQueue.push(w.toId);
             }
           }
         }
@@ -2617,24 +2780,83 @@ export class FieldStore {
 
       while (bfsQueue.length > 0) {
         const curId = bfsQueue.shift()!;
-        const curCard = cardMap.get(curId);
-        const sourceIds = [curId];
-        if (curCard?.boxId) sourceIds.push(curCard.boxId);
+        const curIdx = roCardIdx.get(curId);
+        const curCard = curIdx !== undefined ? ro.cards[curIdx] : undefined;
+        const sourceIds = curCard?.boxId ? [curId, curCard.boxId] : [curId];
 
-        for (const w of armedWires) {
-          if (!sourceIds.includes(w.fromId)) continue;
-          if (!cardMap.has(w.toId)) continue;
-          if (w.kind === "watch") {
-            reachedViaWatch.add(w.toId);
-          }
-          if (!dirtyCone.has(w.toId)) {
-            dirtyCone.add(w.toId);
-            bfsQueue.push(w.toId);
+        for (const srcId of sourceIds) {
+          for (const w of rawOutByFrom.get(srcId) ?? []) {
+            if (!roCardIdx.has(w.toId) || !isWireArmed(w)) continue;
+            if (w.kind === "watch") {
+              reachedViaWatch.add(w.toId);
+            }
+            if (!dirtyCone.has(w.toId)) {
+              dirtyCone.add(w.toId);
+              bfsQueue.push(w.toId);
+            }
           }
         }
       }
 
       if (dirtyCone.size === 0) return;
+
+      // Copy-on-write ONLY cards in dirtyCone so 25k untouched cards keep pointer identity!
+      const fastCow = ro.cards.length > 400;
+      const doc: FieldDocument = fastCow
+        ? {
+            ...ro,
+            camera: { ...ro.camera },
+            cards: ro.cards.slice(),
+          }
+        : cloneDocForMutation(ro);
+
+      const cardMap = new Map<string, Card>();
+      for (let i = 0; i < doc.cards.length; i++) {
+        cardMap.set(doc.cards[i]!.id, doc.cards[i]!);
+      }
+      if (fastCow) {
+        for (const id of dirtyCone) {
+          const idx = roCardIdx.get(id);
+          if (idx !== undefined) {
+            const orig = doc.cards[idx]!;
+            const cloned: Card = {
+              ...orig,
+              ...(orig.meta ? { meta: { ...orig.meta } } : {}),
+            };
+            doc.cards[idx] = cloned;
+            cardMap.set(id, cloned);
+          }
+        }
+      }
+
+      // Collect ONLY armed wires incident to dirtyCone & parse ONLY needed cards
+      const coneWireSet = new Set<Wire>();
+      for (const id of dirtyCone) {
+        for (const w of rawInByTo.get(id) ?? []) {
+          if (isWireArmed(w)) coneWireSet.add(w);
+        }
+        for (const w of rawOutByFrom.get(id) ?? []) {
+          if (isWireArmed(w)) coneWireSet.add(w);
+        }
+      }
+      const armedWires = [...coneWireSet];
+
+      const parsedMap = new Map<string, ParsedCard>();
+      const ensureParsed = (cid: string): ParsedCard => {
+        let p = parsedMap.get(cid);
+        if (!p) {
+          const c = cardMap.get(cid);
+          p = parseCard(c ? c.text : "");
+          parsedMap.set(cid, p);
+        }
+        return p;
+      };
+      for (const id of dirtyCone) {
+        ensureParsed(id);
+      }
+      for (const w of armedWires) {
+        if (cardMap.has(w.fromId)) ensureParsed(w.fromId);
+      }
 
       // Topological sort of ONLY the dirty cone
       const inDeg = new Map<string, number>();
@@ -3152,8 +3374,12 @@ export class FieldStore {
       }
 
       if (mutated) {
-        resolveFieldOverlaps(doc);
-        this.save(doc, false);
+        if (doc.cards.length > 400) {
+          this.writeDoc(doc, false, false);
+        } else {
+          resolveFieldOverlaps(doc);
+          this.save(doc, false);
+        }
       }
     });
 
@@ -3396,6 +3622,14 @@ export class FieldStore {
         });
       }
 
+      if (doc.cards.length > 400) {
+        if (!newCard.boxId) {
+          syncSingleCardBoxMembership(doc, newCard);
+        }
+        resolveSingleCardOverlap(doc, newCard.id);
+        const saved = this.writeDoc(doc, true, false);
+        return { doc: saved, newCard };
+      }
       if (newCard.boxId) {
         packAndFitBoxes(doc);
       } else {

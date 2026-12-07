@@ -381,3 +381,24 @@ export interface EnrichedFieldSnapshot {
   harnesses?: HarnessCatalogEntry[];
   activeDispatches?: string[];
 }
+
+export interface FieldSyncDelta {
+  delta: true;
+  field: string;
+  baseRevision: number;
+  revision: number;
+  updatedCards?: Card[];
+  deletedCardIds?: string[];
+  updatedBoxes?: Box[];
+  deletedBoxIds?: string[];
+  updatedWires?: Wire[];
+  deletedWireIds?: string[];
+  parsedDelta?: Record<string, ParsedCard>;
+  cardTrustDelta?: Record<string, TrustState>;
+  wireTrustDelta?: Record<string, TrustState>;
+  autoDispatchPaused?: boolean;
+  defaults?: Record<string, FieldHarnessDefault>;
+  activeDispatches?: string[];
+  presence?: AgentPresence[];
+  fields?: string[];
+}

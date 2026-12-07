@@ -7258,7 +7258,7 @@ import * as path9 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.5.0";
+var VERSION = "0.6.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -8894,64 +8894,100 @@ function splitAgentTurns(body) {
     return trimmed.replace(/^>\s*/, "").trim();
   });
 }
+var MAX_PARSE_CACHE = 65536;
+var MAX_PARSE_CACHE_LEN = 16384;
+var parseCache = /* @__PURE__ */ new Map();
 function parseCard(text) {
-  const rawLines = text.split(/\r?\n/);
+  if (text.length <= MAX_PARSE_CACHE_LEN) {
+    const cached2 = parseCache.get(text);
+    if (cached2 !== void 0) return cached2;
+  }
+  const result = parseCardUncached(text);
+  if (text.length <= MAX_PARSE_CACHE_LEN) {
+    if (parseCache.size >= MAX_PARSE_CACHE) {
+      let drop = MAX_PARSE_CACHE >> 1;
+      for (const k of parseCache.keys()) {
+        parseCache.delete(k);
+        if (--drop <= 0) break;
+      }
+    }
+    parseCache.set(text, result);
+  }
+  return result;
+}
+function parseCardUncached(text) {
   const trimmed = text.trim();
-  const lines = trimmed ? trimmed.split(/\r?\n/) : [""];
-  const firstLine = (lines[0] ?? "").trim();
-  const restLines = lines.slice(1).join("\n").trim();
+  const hasNewline = text.includes("\n");
+  const firstNl = trimmed.indexOf("\n");
+  const firstLine = (firstNl === -1 ? trimmed : trimmed.slice(0, firstNl)).trim();
+  const restLines = firstNl === -1 ? "" : trimmed.slice(firstNl + 1).trim();
   const todos = [];
-  for (let i = 0; i < rawLines.length; i++) {
-    const m = rawLines[i].match(/^\s*[-*]?\s*\[([ xX])\]\s*(.+)$/);
-    if (m) {
-      todos.push({
-        checked: m[1].toLowerCase() === "x",
-        text: m[2].trim(),
-        lineIndex: i
-      });
+  if (text.includes("[")) {
+    const rawLines = hasNewline ? text.split(/\r?\n/) : [text];
+    for (let i = 0; i < rawLines.length; i++) {
+      const line = rawLines[i];
+      if (!line.includes("[")) continue;
+      const m = line.match(/^\s*[-*]?\s*\[([ xX])\]\s*(.+)$/);
+      if (m) {
+        todos.push({
+          checked: m[1].toLowerCase() === "x",
+          text: m[2].trim(),
+          lineIndex: i
+        });
+      }
     }
   }
   const tags = [];
-  const tagSet = /* @__PURE__ */ new Set();
-  const tagRegex = /\[\[([^\]]+)\]\]/g;
-  let tm;
-  while ((tm = tagRegex.exec(text)) !== null) {
-    const tag = tm[1].trim();
-    if (tag && !tagSet.has(tag)) {
-      tagSet.add(tag);
-      tags.push(tag);
+  if (text.includes("[[")) {
+    const tagSet = /* @__PURE__ */ new Set();
+    const tagRegex = /\[\[([^\]]+)\]\]/g;
+    let tm;
+    while ((tm = tagRegex.exec(text)) !== null) {
+      const tag = tm[1].trim();
+      if (tag && !tagSet.has(tag)) {
+        tagSet.add(tag);
+        tags.push(tag);
+      }
     }
   }
   const mentions = [];
-  const mentionSet = /* @__PURE__ */ new Set();
-  const mentionRegex = /(?:^|[\s(])@([a-zA-Z][a-zA-Z0-9_-]*)/g;
-  let mm;
-  while ((mm = mentionRegex.exec(text)) !== null) {
-    const mention = mm[1];
-    if (!mentionSet.has(mention)) {
-      mentionSet.add(mention);
-      mentions.push(mention);
+  if (text.includes("@")) {
+    const mentionSet = /* @__PURE__ */ new Set();
+    const mentionRegex = /(?:^|[\s(])@([a-zA-Z][a-zA-Z0-9_-]*)/g;
+    let mm;
+    while ((mm = mentionRegex.exec(text)) !== null) {
+      const mention = mm[1];
+      if (!mentionSet.has(mention)) {
+        mentionSet.add(mention);
+        mentions.push(mention);
+      }
     }
   }
   const urls = [];
-  const urlSet = /* @__PURE__ */ new Set();
-  const urlRegex = /https?:\/\/[^\s)\]>]+/gi;
-  let um;
-  while ((um = urlRegex.exec(text)) !== null) {
-    const cleaned = um[0].replace(/[.,;:!?]+$/, "");
-    if (cleaned && !urlSet.has(cleaned)) {
-      urlSet.add(cleaned);
-      urls.push(cleaned);
+  if (text.includes("://")) {
+    const urlSet = /* @__PURE__ */ new Set();
+    const urlRegex = /https?:\/\/[^\s)\]>]+/gi;
+    let um;
+    while ((um = urlRegex.exec(text)) !== null) {
+      const cleaned = um[0].replace(/[.,;:!?]+$/, "");
+      if (cleaned && !urlSet.has(cleaned)) {
+        urlSet.add(cleaned);
+        urls.push(cleaned);
+      }
     }
   }
   const foldedNotes = [];
-  for (const line of rawLines) {
-    const fm = line.match(/∴\s*([^:]+)::(.+)/);
-    if (fm) {
-      foldedNotes.push({
-        label: fm[1].trim(),
-        body: fm[2].trim()
-      });
+  if (text.includes("\u2234")) {
+    const rawLines = hasNewline ? text.split(/\r?\n/) : [text];
+    for (const line of rawLines) {
+      if (!line.includes("\u2234")) continue;
+      const fm = line.match(/∴\s*([^:]+)::(.+)/);
+      if (fm) {
+        foldedNotes.push({
+          label: fm[1].trim(),
+          body: fm[2].trim()
+        });
+      }
     }
   }
   let title = extractTitle(firstLine || "(empty)");
@@ -8963,7 +8999,7 @@ function parseCard(text) {
   let body = trimmed;
   let dataDepth;
   let dataFile;
-  const computeFenceMatch = trimmed.match(/```compute\s*\r?\n([\s\S]*?)```/i);
+  const computeFenceMatch = trimmed.includes("```") ? trimmed.match(/```compute\s*\r?\n([\s\S]*?)```/i) : null;
   if (firstLine.startsWith("\u2234")) {
     kind = "result";
     isActionable = false;
@@ -9401,6 +9437,8 @@ var adapterRegistry = /* @__PURE__ */ new Map();
 for (const a of createBuiltinAdapters()) {
   adapterRegistry.set(a.id, a);
 }
+var CATALOG_TTL_MS = 3e4;
+var cachedCatalog = null;
 function getHarnessAdapter(idOrAlias) {
   const key = idOrAlias.toLowerCase().trim();
   const direct = adapterRegistry.get(key);
@@ -9412,8 +9450,12 @@ function getHarnessAdapter(idOrAlias) {
   }
   return void 0;
 }
-function getHarnessCatalog() {
-  return [...adapterRegistry.values()].map((a) => ({
+function getHarnessCatalog(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && cachedCatalog && now < cachedCatalog.expiresAt) {
+    return cachedCatalog.entries;
+  }
+  const entries = [...adapterRegistry.values()].map((a) => ({
     id: a.id,
     aliases: [...a.aliases],
     name: a.name,
@@ -9427,6 +9469,8 @@ function getHarnessCatalog() {
     efforts: [...a.efforts],
     defaultEffort: a.defaultEffort ?? null
   }));
+  cachedCatalog = { expiresAt: now + CATALOG_TTL_MS, entries };
+  return entries;
 }
 function resolveAgentConfig(doc, card, parsed) {
   const p = parsed ?? parseCard(card.text);
@@ -9510,8 +9554,57 @@ function resolveAgentConfig(doc, card, parsed) {
 
 // src/engine/hash.ts
 import { createHash as createHash2 } from "node:crypto";
+var MAX_HASH_CACHE = 65536;
+var MAX_HASH_CACHE_LEN = 16384;
+var hashCache = /* @__PURE__ */ new Map();
 function sha256(input) {
+  if (input.length <= MAX_HASH_CACHE_LEN) {
+    const cached2 = hashCache.get(input);
+    if (cached2 !== void 0) return cached2;
+    const digest = createHash2("sha256").update(input, "utf8").digest("hex");
+    if (hashCache.size >= MAX_HASH_CACHE) {
+      let drop = MAX_HASH_CACHE >> 1;
+      for (const k of hashCache.keys()) {
+        hashCache.delete(k);
+        if (--drop <= 0) break;
+      }
+    }
+    hashCache.set(input, digest);
+    return digest;
+  }
   return createHash2("sha256").update(input, "utf8").digest("hex");
+}
+function buildDocLookupIndex(doc) {
+  const cardById = /* @__PURE__ */ new Map();
+  const boxById = /* @__PURE__ */ new Map();
+  const boxMembers = /* @__PURE__ */ new Map();
+  for (const box of doc.boxes) {
+    boxById.set(box.id, box);
+  }
+  for (const card of doc.cards) {
+    cardById.set(card.id, card);
+    if (card.boxId && boxById.has(card.boxId)) {
+      let arr = boxMembers.get(card.boxId);
+      if (!arr) {
+        arr = [];
+        boxMembers.set(card.boxId, arr);
+      }
+      arr.push(card);
+    }
+  }
+  const boxTrustedHashById = /* @__PURE__ */ new Map();
+  for (const box of doc.boxes) {
+    const members = boxMembers.get(box.id);
+    if (!members || members.length === 0) {
+      boxTrustedHashById.set(box.id, sha256("[]"));
+      continue;
+    }
+    const trusted = members.filter(
+      (c) => c.author === "user" || c.adoptedHash !== null && c.adoptedHash === sha256(c.text)
+    ).sort((a, b) => a.id.localeCompare(b.id)).map((c) => `${c.id}:${sha256(c.text)}`);
+    boxTrustedHashById.set(box.id, sha256(JSON.stringify(trusted)));
+  }
+  return { cardById, boxById, boxTrustedHashById };
 }
 function computeCardTrust(card, parsed) {
   if (card.author === "user") {
@@ -9529,21 +9622,25 @@ function computeCardTrust(card, parsed) {
   }
   return "changed_since_adopted";
 }
-function fingerprintWire(doc, wire) {
+function fingerprintWire(doc, wire, index) {
   let sourceTextHash = "";
-  const sourceCard = doc.cards.find((c) => c.id === wire.fromId);
+  const sourceCard = index ? index.cardById.get(wire.fromId) : doc.cards.find((c) => c.id === wire.fromId);
   if (sourceCard) {
     sourceTextHash = sha256(sourceCard.text);
   } else {
-    const sourceBox = doc.boxes.find((b) => b.id === wire.fromId);
+    const sourceBox = index ? index.boxById.get(wire.fromId) : doc.boxes.find((b) => b.id === wire.fromId);
     if (sourceBox) {
-      const members = doc.cards.filter((c) => c.boxId === sourceBox.id).filter(
-        (c) => c.author === "user" || c.adoptedHash !== null && c.adoptedHash === sha256(c.text)
-      ).sort((a, b) => a.id.localeCompare(b.id)).map((c) => `${c.id}:${sha256(c.text)}`);
-      sourceTextHash = sha256(JSON.stringify(members));
+      if (index) {
+        sourceTextHash = index.boxTrustedHashById.get(sourceBox.id) ?? sha256("[]");
+      } else {
+        const members = doc.cards.filter((c) => c.boxId === sourceBox.id).filter(
+          (c) => c.author === "user" || c.adoptedHash !== null && c.adoptedHash === sha256(c.text)
+        ).sort((a, b) => a.id.localeCompare(b.id)).map((c) => `${c.id}:${sha256(c.text)}`);
+        sourceTextHash = sha256(JSON.stringify(members));
+      }
     }
   }
-  const targetCard = doc.cards.find((c) => c.id === wire.toId);
+  const targetCard = index ? index.cardById.get(wire.toId) : doc.cards.find((c) => c.id === wire.toId);
   const targetTextHash = targetCard ? sha256(targetCard.text) : "";
   return sha256(
     JSON.stringify({
@@ -9556,7 +9653,7 @@ function fingerprintWire(doc, wire) {
     })
   );
 }
-function computeWireTrust(doc, wire) {
+function computeWireTrust(doc, wire, index) {
   if (wire.author === "user") {
     return "armed";
   }
@@ -9566,7 +9663,7 @@ function computeWireTrust(doc, wire) {
   if (!wire.armedHash) {
     return "unarmed";
   }
-  if (wire.armedHash === fingerprintWire(doc, wire)) {
+  if (wire.armedHash === fingerprintWire(doc, wire, index)) {
     return "armed";
   }
   return "disarmed_by_change";
@@ -9731,7 +9828,130 @@ function estimateVisualCardSize(card, parsed) {
   }
   return { w, h: heuristicH };
 }
+var SpatialHashGrid = class {
+  cellSize;
+  cells = /* @__PURE__ */ new Map();
+  itemCells = /* @__PURE__ */ new Map();
+  constructor(cellSize = 512) {
+    this.cellSize = Math.max(64, cellSize);
+  }
+  getCellKeys(x, y, w, h) {
+    const cMinX = Math.floor(x / this.cellSize);
+    const cMaxX = Math.floor((x + Math.max(0, w)) / this.cellSize);
+    const cMinY = Math.floor(y / this.cellSize);
+    const cMaxY = Math.floor((y + Math.max(0, h)) / this.cellSize);
+    const keys = [];
+    for (let cx = cMinX; cx <= cMaxX; cx++) {
+      for (let cy = cMinY; cy <= cMaxY; cy++) {
+        keys.push(`${cx},${cy}`);
+      }
+    }
+    return keys;
+  }
+  insert(item) {
+    const keys = this.getCellKeys(item.x, item.y, item.w, item.h);
+    this.itemCells.set(item.id, keys);
+    for (const key of keys) {
+      let bucket = this.cells.get(key);
+      if (!bucket) {
+        bucket = /* @__PURE__ */ new Set();
+        this.cells.set(key, bucket);
+      }
+      bucket.add(item);
+    }
+  }
+  remove(item) {
+    const keys = this.itemCells.get(item.id);
+    if (!keys) return;
+    for (const key of keys) {
+      const bucket = this.cells.get(key);
+      if (bucket) {
+        bucket.delete(item);
+        if (bucket.size === 0) this.cells.delete(key);
+      }
+    }
+    this.itemCells.delete(item.id);
+  }
+  update(item) {
+    this.remove(item);
+    this.insert(item);
+  }
+  queryRect(minX, minY, maxX, maxY) {
+    const cMinX = Math.floor(minX / this.cellSize);
+    const cMaxX = Math.floor(maxX / this.cellSize);
+    const cMinY = Math.floor(minY / this.cellSize);
+    const cMaxY = Math.floor(maxY / this.cellSize);
+    const seen = /* @__PURE__ */ new Set();
+    const result = [];
+    for (let cx = cMinX; cx <= cMaxX; cx++) {
+      for (let cy = cMinY; cy <= cMaxY; cy++) {
+        const bucket = this.cells.get(`${cx},${cy}`);
+        if (!bucket) continue;
+        for (const item of bucket) {
+          if (seen.has(item)) continue;
+          seen.add(item);
+          if (item.x + item.w >= minX && item.x <= maxX && item.y + item.h >= minY && item.y <= maxY) {
+            result.push(item);
+          }
+        }
+      }
+    }
+    return result;
+  }
+  clear() {
+    this.cells.clear();
+    this.itemCells.clear();
+  }
+};
+function syncSingleCardBoxMembership(doc, card) {
+  if (doc.boxes.length === 0) {
+    card.boxId = null;
+    return;
+  }
+  const cx = card.x + card.w / 2;
+  const cy = card.y + card.h / 2;
+  let bestBox = null;
+  let bestArea = Infinity;
+  for (const box of doc.boxes) {
+    if (boxContainsPoint(box, cx, cy)) {
+      const area = box.w * box.h;
+      if (area < bestArea) {
+        bestArea = area;
+        bestBox = box;
+      }
+    }
+  }
+  card.boxId = bestBox ? bestBox.id : null;
+}
 function syncBoxMembership(doc) {
+  if (doc.boxes.length === 0) {
+    for (const card of doc.cards) {
+      if (card.boxId !== null) card.boxId = null;
+    }
+    return doc;
+  }
+  if (doc.boxes.length > 8) {
+    const boxGrid = new SpatialHashGrid(512);
+    for (const box of doc.boxes) boxGrid.insert(box);
+    for (const card of doc.cards) {
+      const cx = card.x + card.w / 2;
+      const cy = card.y + card.h / 2;
+      const candidates = boxGrid.queryRect(cx, cy, cx, cy);
+      let bestBox = null;
+      let bestArea = Infinity;
+      for (const box of candidates) {
+        if (boxContainsPoint(box, cx, cy)) {
+          const area = box.w * box.h;
+          if (area < bestArea) {
+            bestArea = area;
+            bestBox = box;
+          }
+        }
+      }
+      card.boxId = bestBox ? bestBox.id : null;
+    }
+    return doc;
+  }
   for (const card of doc.cards) {
     const cx = card.x + card.w / 2;
     const cy = card.y + card.h / 2;
@@ -10050,6 +10270,85 @@ function moveObstacle(obs, newX, newY) {
     obs.card.y = newY;
   }
 }
+function resolveSingleCardOverlap(doc, targetCardId, opts) {
+  const target = doc.cards.find((c) => c.id === targetCardId);
+  if (!target) return doc;
+  const padX = opts?.padX ?? 36;
+  const padY = opts?.padY ?? 32;
+  const tsz = estimateVisualCardSize(target);
+  const searchRadius = 4096;
+  const minX = target.x - searchRadius;
+  const minY = target.y - searchRadius;
+  const maxX = target.x + tsz.w + searchRadius;
+  const maxY = target.y + tsz.h + searchRadius;
+  const grid = new SpatialHashGrid(512);
+  for (const card of doc.cards) {
+    if (card.id === target.id) continue;
+    if (target.boxId && card.boxId !== target.boxId) continue;
+    if (!target.boxId && card.boxId) continue;
+    if (card.x + card.w < minX || card.x > maxX || card.y + card.h < minY || card.y > maxY) {
+      continue;
+    }
+    const sz = estimateVisualCardSize(card);
+    grid.insert({ id: card.id, x: card.x, y: card.y, w: sz.w, h: sz.h });
+  }
+  if (!target.boxId) {
+    for (const box of doc.boxes) {
+      if (box.x + box.w < minX || box.x > maxX || box.y + box.h < minY || box.y > maxY) {
+        continue;
+      }
+      grid.insert({ id: box.id, x: box.x, y: box.y, w: box.w, h: box.h });
+    }
+  }
+  const collidesAt = (x, y) => {
+    const nearby = grid.queryRect(
+      x - padX,
+      y - padY,
+      x + tsz.w + padX,
+      y + tsz.h + padY
+    );
+    for (const other of nearby) {
+      if (rectsViolateClearance(
+        other.x,
+        other.y,
+        other.w,
+        other.h,
+        x,
+        y,
+        tsz.w,
+        tsz.h,
+        padX,
+        padY
+      )) {
+        return other;
+      }
+    }
+    return null;
+  };
+  let hit = null;
+  for (let iter = 0; iter < 16; iter++) {
+    hit = collidesAt(target.x, target.y);
+    if (!hit) return doc;
+    const pushRightX = Math.ceil(hit.x + hit.w + padX);
+    const pushDownY = Math.ceil(hit.y + hit.h + padY);
+    const dxRight = pushRightX - target.x;
+    const dyDown = pushDownY - target.y;
+    if (dxRight > 0 && dxRight <= dyDown) {
+      target.x = pushRightX;
+    } else {
+      target.y = pushDownY;
+    }
+  }
+  if (collidesAt(target.x, target.y)) {
+    let maxY2 = target.y;
+    for (const c of doc.cards) {
+      if (c.id === target.id) continue;
+      if (c.y + c.h > maxY2) maxY2 = c.y + c.h;
+    }
+    target.y = Math.ceil(maxY2 + padY + 48);
+  }
+  return doc;
+}
 function resolveFieldOverlaps(doc, opts) {
   if (doc.cards.length > 2e3) {
     return doc;
@@ -10058,10 +10357,21 @@ function resolveFieldOverlaps(doc, opts) {
   const padX = opts?.padX ?? 36;
   const padY = opts?.padY ?? 32;
   const boxPad = opts?.boxPad ?? 52;
+  const maxPad = Math.max(padX, padY, boxPad);
   const boxIds = new Set(doc.boxes.map((b) => b.id));
+  const membersByBox = /* @__PURE__ */ new Map();
+  for (const card of doc.cards) {
+    if (card.boxId && boxIds.has(card.boxId)) {
+      let arr = membersByBox.get(card.boxId);
+      if (!arr) {
+        arr = [];
+        membersByBox.set(card.boxId, arr);
+      }
+      arr.push(card);
+    }
+  }
   const obstacles = [];
   for (const box of doc.boxes) {
-    const members = doc.cards.filter((c) => c.boxId === box.id);
     obstacles.push({
       kind: "box",
       id: box.id,
@@ -10070,7 +10380,7 @@ function resolveFieldOverlaps(doc, opts) {
       w: box.w,
       h: box.h,
       box,
-      members
+      members: membersByBox.get(box.id) ?? []
     });
   }
   for (const card of doc.cards) {
@@ -10087,6 +10397,11 @@ function resolveFieldOverlaps(doc, opts) {
     });
   }
   if (obstacles.length <= 1) return doc;
+  const useGrid = obstacles.length > 48;
+  const grid = useGrid ? new SpatialHashGrid(512) : null;
+  if (grid) {
+    for (const obs of obstacles) grid.insert(obs);
+  }
   const MAX_PASSES = 12;
   for (let pass = 0; pass < MAX_PASSES; pass++) {
     obstacles.sort((a, b) => {
@@ -10094,11 +10409,22 @@ function resolveFieldOverlaps(doc, opts) {
       if (a.x !== b.x) return a.x - b.x;
       return a.id.localeCompare(b.id);
     });
+    const rankOf = /* @__PURE__ */ new Map();
+    if (grid) {
+      obstacles.forEach((o, idx) => rankOf.set(o.id, idx));
+    }
     let movedAny = false;
     for (let i = 0; i < obstacles.length; i++) {
       const A = obstacles[i];
-      for (let j = i + 1; j < obstacles.length; j++) {
-        const B = obstacles[j];
+      const candidates = grid ? grid.queryRect(
+        A.x - maxPad,
+        A.y - maxPad,
+        A.x + A.w + maxPad,
+        A.y + A.h + maxPad
+      ) : obstacles.slice(i + 1);
+      for (const B of candidates) {
+        if (B.id === A.id) continue;
+        if (grid && (rankOf.get(B.id) ?? 0) <= i) continue;
         const reqX = A.kind === "box" && B.kind === "box" ? boxPad : A.kind === "box" || B.kind === "box" ? Math.max(padX, 44) : padX;
         const reqY = A.kind === "box" && B.kind === "box" ? boxPad : A.kind === "box" || B.kind === "box" ? Math.max(padY, 44) : padY;
         if (!rectsViolateClearance(A.x, A.y, A.w, A.h, B.x, B.y, B.w, B.h, reqX, reqY)) {
@@ -10117,6 +10443,7 @@ function resolveFieldOverlaps(doc, opts) {
         } else {
           moveObstacle(B, B.x, pushDownY);
         }
+        grid?.update(B);
         movedAny = true;
       }
     }
@@ -10128,7 +10455,38 @@ function findOpenSpot(doc, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H, nearCard) {
   const nearSz = nearCard ? estimateVisualCardSize(nearCard) : null;
   const startX = nearCard && nearSz ? nearCard.x + nearSz.w + 48 : 80;
   const startY = nearCard ? nearCard.y : 80;
+  const stepX = Math.max(w + 56, 320);
+  const stepY = Math.max(h + 44, 170);
+  const maxScanX = startX + 16 * stepX + w + 128;
+  const maxScanY = startY + 16 * stepY + h + 128;
+  const useGrid = doc.cards.length > 64;
+  let grid = null;
+  if (useGrid) {
+    grid = new SpatialHashGrid(512);
+    for (const c of doc.cards) {
+      if (c.x + c.w < startX - 128 || c.x > maxScanX || c.y + c.h < startY - 128 || c.y > maxScanY) {
+        continue;
+      }
+      const sz = estimateVisualCardSize(c);
+      grid.insert({ id: c.id, x: c.x, y: c.y, w: sz.w, h: sz.h });
+    }
+    for (const b of doc.boxes) {
+      if (b.x + b.w < startX - 128 || b.x > maxScanX || b.y + b.h < startY - 128 || b.y > maxScanY) {
+        continue;
+      }
+      grid.insert({ id: b.id, x: b.x, y: b.y, w: b.w, h: b.h });
+    }
+  }
   const isFree = (x, y) => {
+    if (grid) {
+      const nearby = grid.queryRect(x - 32, y - 32, x + w + 32, y + h + 32);
+      for (const item of nearby) {
+        if (rectsViolateClearance(x, y, w, h, item.x, item.y, item.w, item.h, 32, 32)) {
+          return false;
+        }
+      }
+      return true;
+    }
     for (const c of doc.cards) {
       const sz = estimateVisualCardSize(c);
       if (rectsViolateClearance(x, y, w, h, c.x, c.y, sz.w, sz.h, 32, 32)) {
@@ -10151,8 +10509,6 @@ function findOpenSpot(doc, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H, nearCard) {
       return { x: nearCard.x, y: belowY };
     }
   }
-  const stepX = Math.max(w + 56, 320);
-  const stepY = Math.max(h + 44, 170);
   for (let ring = 0; ring < 16; ring++) {
     for (let col = 0; col <= ring; col++) {
       for (let row = 0; row <= ring; row++) {
@@ -10799,11 +11155,29 @@ ${blocks.join("\n\n")}`
     promptEnvelope
   };
 }
+function cloneDocForMutation(doc) {
+  return {
+    version: 1,
+    revision: doc.revision ?? 0,
+    name: doc.name,
+    updatedAt: doc.updatedAt,
+    ...doc.autoDispatchPaused ? { autoDispatchPaused: true } : {},
+    ...doc.defaults ? { defaults: { ...doc.defaults } } : {},
+    camera: { ...doc.camera },
+    cards: doc.cards.map((c) => ({
+      ...c,
+      ...c.meta ? { meta: { ...c.meta } } : {}
+    })),
+    boxes: doc.boxes.map((b) => ({ ...b })),
+    wires: doc.wires.map((w) => ({ ...w }))
+  };
+}
 var FieldStore = class {
   dataDir;
   fieldsDir;
   undoDir;
   supervisor;
+  docCache = /* @__PURE__ */ new Map();
   constructor(dataDir) {
     this.dataDir = path5.resolve(dataDir);
     this.fieldsDir = path5.join(this.dataDir, "fields");
@@ -10832,13 +11206,18 @@ var FieldStore = class {
     if (!fs5.existsSync(this.fieldsDir)) return [];
     return fs5.readdirSync(this.fieldsDir).filter((f) => f.endsWith(".field.json")).map((f) => f.slice(0, -".field.json".length)).sort();
   }
-  load(fieldName = "main") {
+  loadReadOnly(fieldName = "main") {
     const safe = sanitizeFieldName(fieldName);
     const filePath = this.fieldPath(safe);
-    if (fs5.existsSync(filePath)) {
+    try {
+      const st = fs5.statSync(filePath);
+      const cached2 = this.docCache.get(safe);
+      if (cached2 && cached2.mtimeMs === st.mtimeMs && cached2.size === st.size) {
+        return cached2.doc;
+      }
       const raw = fs5.readFileSync(filePath, "utf8");
       const parsed = JSON.parse(raw);
-      return {
+      const normalized = {
         version: 1,
         revision: typeof parsed.revision === "number" ? parsed.revision : 0,
         name: parsed.name || safe,
@@ -10850,29 +11229,42 @@ var FieldStore = class {
         boxes: Array.isArray(parsed.boxes) ? parsed.boxes : [],
         wires: Array.isArray(parsed.wires) ? parsed.wires : []
       };
+      this.docCache.set(safe, {
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+        rawJson: raw,
+        doc: normalized
+      });
+      return normalized;
+    } catch {
+      this.docCache.delete(safe);
+      return {
+        version: 1,
+        revision: 0,
+        name: safe,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        camera: { x: 0, y: 0, zoom: 1 },
+        cards: [],
+        boxes: [],
+        wires: []
+      };
     }
-    return {
-      version: 1,
-      revision: 0,
-      name: safe,
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      camera: { x: 0, y: 0, zoom: 1 },
-      cards: [],
-      boxes: [],
-      wires: []
-    };
+  }
+  load(fieldName = "main") {
+    return cloneDocForMutation(this.loadReadOnly(fieldName));
   }
   enrich(doc) {
     const parsed = {};
     const cardTrust = {};
     const wireTrust = {};
+    const index = buildDocLookupIndex(doc);
     for (const card of doc.cards) {
       const p = parseCard(card.text);
       parsed[card.id] = p;
       cardTrust[card.id] = computeCardTrust(card, p);
     }
     for (const wire of doc.wires) {
-      wireTrust[wire.id] = computeWireTrust(doc, wire);
+      wireTrust[wire.id] = computeWireTrust(doc, wire, index);
     }
     const fields = this.listFields();
     if (!fields.includes(doc.name)) {
@@ -10917,10 +11309,21 @@ var FieldStore = class {
   }
   writeDoc(doc, recordUndo = true, syncBoxes = true) {
     fs5.mkdirSync(this.fieldsDir, { recursive: true });
-    const filePath = this.fieldPath(doc.name);
-    if (recordUndo && fs5.existsSync(filePath)) {
+    const safe = sanitizeFieldName(doc.name);
+    const filePath = this.fieldPath(safe);
+    if (recordUndo && doc.cards.length <= 5e3 && fs5.existsSync(filePath)) {
       try {
-        const prev = fs5.readFileSync(filePath, "utf8");
+        const cached2 = this.docCache.get(safe);
+        let prev = null;
+        if (cached2) {
+          const st = fs5.statSync(filePath);
+          if (st.mtimeMs === cached2.mtimeMs && st.size === cached2.size) {
+            prev = cached2.rawJson;
+          }
+        }
+        if (prev === null) {
+          prev = fs5.readFileSync(filePath, "utf8");
+        }
         this.recordUndoSnapshot(doc.name, prev);
       } catch {
       }
@@ -10930,9 +11333,21 @@ var FieldStore = class {
     }
     doc.revision = (doc.revision ?? 0) + 1;
     doc.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    const rawJson = doc.cards.length > 1e3 ? JSON.stringify(doc) : JSON.stringify(doc, null, 2);
     const tmpPath = `${filePath}.${process.pid}.${randomBytes2(4).toString("hex")}.tmp`;
-    fs5.writeFileSync(tmpPath, JSON.stringify(doc, null, 2), "utf8");
+    fs5.writeFileSync(tmpPath, rawJson, "utf8");
     fs5.renameSync(tmpPath, filePath);
+    try {
+      const st = fs5.statSync(filePath);
+      this.docCache.set(safe, {
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+        rawJson,
+        doc
+      });
+    } catch {
+      this.docCache.delete(safe);
+    }
     return doc;
   }
   save(doc, recordUndo = true) {
@@ -10954,13 +11369,27 @@ var FieldStore = class {
   }
   putCard(fieldName, input) {
     return withFieldLock(this.dataDir, fieldName, () => {
-      const doc = this.load(fieldName);
+      const ro = this.loadReadOnly(fieldName);
+      const fastCow = ro.cards.length > 400;
+      const doc = fastCow ? {
+        ...ro,
+        camera: { ...ro.camera },
+        cards: ro.cards.slice()
+      } : cloneDocForMutation(ro);
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const parsed = parseCard(input.text);
-      const existing = input.id ? doc.cards.find((c) => c.id === input.id) : void 0;
+      const existingIdx = input.id ? doc.cards.findIndex((c) => c.id === input.id) : -1;
+      let existing = existingIdx !== -1 ? doc.cards[existingIdx] : void 0;
       if (existing) {
         if (existing.locked && input.author && input.author !== "user") {
           throw new Error(`Card is locked: ${existing.id}`);
+        }
+        if (fastCow) {
+          existing = {
+            ...existing,
+            ...existing.meta ? { meta: { ...existing.meta } } : {}
+          };
+          doc.cards[existingIdx] = existing;
         }
         const textChanged = existing.text !== input.text;
         if (textChanged) {
@@ -10986,12 +11415,22 @@ var FieldStore = class {
         existing.updatedAt = now;
         const shouldDeoverlap = input.author !== void 0 && input.author !== "user" || input.x === void 0 || input.y === void 0 || textChanged;
         if (shouldDeoverlap) {
-          if (input.boxId !== void 0) {
-            packAndFitBoxes(doc);
+          if (doc.cards.length > 400) {
+            syncSingleCardBoxMembership(doc, existing);
+            resolveSingleCardOverlap(doc, existing.id);
+          } else {
+            if (input.boxId !== void 0) {
+              packAndFitBoxes(doc);
+            }
+            resolveFieldOverlaps(doc);
           }
-          resolveFieldOverlaps(doc);
         }
-        this.save(doc, true);
+        if (doc.cards.length > 400) {
+          syncSingleCardBoxMembership(doc, existing);
+          this.writeDoc(doc, true, false);
+        } else {
+          this.save(doc, true);
+        }
         return existing;
       }
       const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : parsed.kind === "chat" ? DEFAULT_CHAT_W : DEFAULT_CARD_W);
@@ -11029,15 +11468,25 @@ var FieldStore = class {
         ...initMeta ? { meta: initMeta } : {}
       };
       doc.cards.push(card);
-      if (card.boxId) {
-        packAndFitBoxes(doc);
+      if (doc.cards.length > 400) {
+        if (!card.boxId) {
+          syncSingleCardBoxMembership(doc, card);
+        }
+        if (card.author !== "user" || input.x === void 0 || input.y === void 0 || card.boxId) {
+          resolveSingleCardOverlap(doc, card.id);
+        }
+        this.writeDoc(doc, true, false);
       } else {
-        syncBoxMembership(doc);
+        if (card.boxId) {
+          packAndFitBoxes(doc);
+        } else {
+          syncBoxMembership(doc);
+        }
+        if (card.author !== "user" || input.x === void 0 || input.y === void 0 || card.boxId) {
+          resolveFieldOverlaps(doc);
+        }
+        this.save(doc, true);
       }
-      if (card.author !== "user" || input.x === void 0 || input.y === void 0 || card.boxId) {
-        resolveFieldOverlaps(doc);
-      }
-      this.save(doc, true);
       return card;
     });
   }
@@ -11083,18 +11532,25 @@ var FieldStore = class {
   }
   moveCard(fieldName, cardId, x, y, w, h) {
     return withFieldLock(this.dataDir, fieldName, () => {
-      const doc = this.load(fieldName);
-      const card = doc.cards.find((c) => c.id === cardId);
-      if (!card) {
+      const ro = this.loadReadOnly(fieldName);
+      const idx = ro.cards.findIndex((c) => c.id === cardId);
+      if (idx === -1) {
         throw new Error(`Card not found: ${cardId}`);
       }
-      card.x = x;
-      card.y = y;
-      if (w !== void 0) card.w = w;
-      if (h !== void 0) card.h = h;
-      card.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-      this.save(doc, true);
-      return card;
+      const nextCard = {
+        ...ro.cards[idx],
+        x,
+        y,
+        ...w !== void 0 ? { w } : {},
+        ...h !== void 0 ? { h } : {},
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      const cards = ro.cards.slice();
+      cards[idx] = nextCard;
+      const doc = { ...ro, cards };
+      syncSingleCardBoxMembership(doc, nextCard);
+      this.writeDoc(doc, true, false);
+      return nextCard;
     });
   }
   toggleTodo(fieldName, cardId, lineIndex) {
@@ -11112,7 +11568,17 @@ var FieldStore = class {
   }
   deleteCard(fieldName, cardId) {
     return withFieldLock(this.dataDir, fieldName, () => {
-      const doc = this.load(fieldName);
+      const ro = this.loadReadOnly(fieldName);
+      if (ro.cards.length > 400) {
+        const idx2 = ro.cards.findIndex((c) => c.id === cardId);
+        if (idx2 === -1) return false;
+        const cards = ro.cards.slice();
+        cards.splice(idx2, 1);
+        const wires = ro.wires.filter((w) => w.fromId !== cardId && w.toId !== cardId);
+        this.writeDoc({ ...ro, camera: { ...ro.camera }, cards, wires }, true, false);
+        return true;
+      }
+      const doc = cloneDocForMutation(ro);
       const idx = doc.cards.findIndex((c) => c.id === cardId);
       if (idx === -1) return false;
       doc.cards.splice(idx, 1);
@@ -11900,12 +12366,13 @@ ${preview}`;
     }
     const blockedProposals = [];
     const armedWires = [];
+    const wireIndex = buildDocLookupIndex(doc);
     for (const w of doc.wires) {
       if (w.kind === "context" || w.kind === "watch") {
         continue;
       }
       const touchesActive = activeIds.has(w.fromId) || activeIds.has(w.toId);
-      const trust = computeWireTrust(doc, w);
+      const trust = computeWireTrust(doc, w, wireIndex);
       if (trust === "unarmed" || trust === "disarmed_by_change") {
         if (touchesActive) {
           blockedProposals.push({
@@ -12308,59 +12775,137 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
     const toDispatch = [];
     const updatedCardIds = [];
     await withFieldLockAsync(this.dataDir, fieldName, async () => {
-      const doc = this.load(fieldName);
-      const cardMap = /* @__PURE__ */ new Map();
-      const parsedMap = /* @__PURE__ */ new Map();
-      for (const c of doc.cards) {
-        cardMap.set(c.id, c);
-        parsedMap.set(c.id, parseCard(c.text));
+      const ro = this.loadReadOnly(fieldName);
+      const roCardIdx = /* @__PURE__ */ new Map();
+      for (let i = 0; i < ro.cards.length; i++) {
+        roCardIdx.set(ro.cards[i].id, i);
       }
-      const armedWires = doc.wires.filter((w) => {
+      const boxIdSet = /* @__PURE__ */ new Set();
+      for (let i = 0; i < ro.boxes.length; i++) {
+        boxIdSet.add(ro.boxes[i].id);
+      }
+      const rawOutByFrom = /* @__PURE__ */ new Map();
+      const rawInByTo = /* @__PURE__ */ new Map();
+      for (let i = 0; i < ro.wires.length; i++) {
+        const w = ro.wires[i];
+        if (w.kind === "loop") continue;
+        let outArr = rawOutByFrom.get(w.fromId);
+        if (!outArr) {
+          outArr = [];
+          rawOutByFrom.set(w.fromId, outArr);
+        }
+        outArr.push(w);
+        let inArr = rawInByTo.get(w.toId);
+        if (!inArr) {
+          inArr = [];
+          rawInByTo.set(w.toId, inArr);
+        }
+        inArr.push(w);
+      }
+      let wireIndex;
+      const wireArmedCache = /* @__PURE__ */ new Map();
+      const isWireArmed = (w) => {
         if (w.kind === "loop") return false;
-        if (w.kind === "context") return true;
-        return computeWireTrust(doc, w) === "armed";
-      });
+        if (w.kind === "context" || w.author === "user") return true;
+        if (!w.armedHash) return false;
+        const cached2 = wireArmedCache.get(w.id);
+        if (cached2 !== void 0) return cached2;
+        wireIndex ??= buildDocLookupIndex(ro);
+        const ok = computeWireTrust(ro, w, wireIndex) === "armed";
+        wireArmedCache.set(w.id, ok);
+        return ok;
+      };
       const rootSet = /* @__PURE__ */ new Set();
       const dirtyCone = /* @__PURE__ */ new Set();
       const reachedViaWatch = /* @__PURE__ */ new Set();
       const bfsQueue = [];
       for (const rawId of opts.changedCardIds) {
-        if (cardMap.has(rawId)) {
+        if (roCardIdx.has(rawId)) {
           rootSet.add(rawId);
           if (!dirtyCone.has(rawId)) {
             dirtyCone.add(rawId);
             bfsQueue.push(rawId);
           }
-        } else if (doc.boxes.some((b) => b.id === rawId)) {
-          for (const w of armedWires) {
-            if (w.fromId === rawId && cardMap.has(w.toId)) {
-              if (w.kind === "watch") reachedViaWatch.add(w.toId);
-              if (!dirtyCone.has(w.toId)) {
-                dirtyCone.add(w.toId);
-                bfsQueue.push(w.toId);
-              }
+        } else if (boxIdSet.has(rawId)) {
+          for (const w of rawOutByFrom.get(rawId) ?? []) {
+            if (!roCardIdx.has(w.toId) || !isWireArmed(w)) continue;
+            if (w.kind === "watch") reachedViaWatch.add(w.toId);
+            if (!dirtyCone.has(w.toId)) {
+              dirtyCone.add(w.toId);
+              bfsQueue.push(w.toId);
             }
           }
         }
       }
       while (bfsQueue.length > 0) {
         const curId = bfsQueue.shift();
-        const curCard = cardMap.get(curId);
-        const sourceIds = [curId];
-        if (curCard?.boxId) sourceIds.push(curCard.boxId);
-        for (const w of armedWires) {
-          if (!sourceIds.includes(w.fromId)) continue;
-          if (!cardMap.has(w.toId)) continue;
-          if (w.kind === "watch") {
-            reachedViaWatch.add(w.toId);
-          }
-          if (!dirtyCone.has(w.toId)) {
-            dirtyCone.add(w.toId);
-            bfsQueue.push(w.toId);
+        const curIdx = roCardIdx.get(curId);
+        const curCard = curIdx !== void 0 ? ro.cards[curIdx] : void 0;
+        const sourceIds = curCard?.boxId ? [curId, curCard.boxId] : [curId];
+        for (const srcId of sourceIds) {
+          for (const w of rawOutByFrom.get(srcId) ?? []) {
+            if (!roCardIdx.has(w.toId) || !isWireArmed(w)) continue;
+            if (w.kind === "watch") {
+              reachedViaWatch.add(w.toId);
+            }
+            if (!dirtyCone.has(w.toId)) {
+              dirtyCone.add(w.toId);
+              bfsQueue.push(w.toId);
+            }
           }
         }
       }
       if (dirtyCone.size === 0) return;
+      const fastCow = ro.cards.length > 400;
+      const doc = fastCow ? {
+        ...ro,
+        camera: { ...ro.camera },
+        cards: ro.cards.slice()
+      } : cloneDocForMutation(ro);
+      const cardMap = /* @__PURE__ */ new Map();
+      for (let i = 0; i < doc.cards.length; i++) {
+        cardMap.set(doc.cards[i].id, doc.cards[i]);
+      }
+      if (fastCow) {
+        for (const id of dirtyCone) {
+          const idx = roCardIdx.get(id);
+          if (idx !== void 0) {
+            const orig = doc.cards[idx];
+            const cloned = {
+              ...orig,
+              ...orig.meta ? { meta: { ...orig.meta } } : {}
+            };
+            doc.cards[idx] = cloned;
+            cardMap.set(id, cloned);
+          }
+        }
+      }
+      const coneWireSet = /* @__PURE__ */ new Set();
+      for (const id of dirtyCone) {
+        for (const w of rawInByTo.get(id) ?? []) {
+          if (isWireArmed(w)) coneWireSet.add(w);
+        }
+        for (const w of rawOutByFrom.get(id) ?? []) {
+          if (isWireArmed(w)) coneWireSet.add(w);
+        }
+      }
+      const armedWires = [...coneWireSet];
+      const parsedMap = /* @__PURE__ */ new Map();
+      const ensureParsed = (cid) => {
+        let p = parsedMap.get(cid);
+        if (!p) {
+          const c = cardMap.get(cid);
+          p = parseCard(c ? c.text : "");
+          parsedMap.set(cid, p);
+        }
+        return p;
+      };
+      for (const id of dirtyCone) {
+        ensureParsed(id);
+      }
+      for (const w of armedWires) {
+        if (cardMap.has(w.fromId)) ensureParsed(w.fromId);
+      }
       const inDeg = /* @__PURE__ */ new Map();
       const outMap = /* @__PURE__ */ new Map();
       for (const id of dirtyCone) {
@@ -12768,8 +13313,12 @@ ${excerpts.join("\n\n")}` : {
         }
       }
       if (mutated) {
-        resolveFieldOverlaps(doc);
-        this.save(doc, false);
+        if (doc.cards.length > 400) {
+          this.writeDoc(doc, false, false);
+        } else {
+          resolveFieldOverlaps(doc);
+          this.save(doc, false);
+        }
       }
     });
     const dispatchedCardIds = [];
@@ -12945,6 +13494,14 @@ ${excerpts.join("\n\n")}` : {
           author: "user",
           armedHash: null
         });
+      }
+      if (doc.cards.length > 400) {
+        if (!newCard.boxId) {
+          syncSingleCardBoxMembership(doc, newCard);
+        }
+        resolveSingleCardOverlap(doc, newCard.id);
+        const saved2 = this.writeDoc(doc, true, false);
+        return { doc: saved2, newCard };
       }
       if (newCard.boxId) {
         packAndFitBoxes(doc);
@@ -28413,8 +28970,181 @@ function formatRunReport(report) {
   }
   return lines.join("\n");
 }
+var DELTA_ELIGIBLE_ACTIONS = /* @__PURE__ */ new Set([
+  "move_card",
+  "move_box",
+  "report_heights",
+  "put_card",
+  "delete_card",
+  "put_box",
+  "delete_box",
+  "put_wire",
+  "delete_wire",
+  "toggle_todo",
+  "set_auto_pause",
+  "set_field_defaults"
+]);
+function loadDocFast(store, fieldName) {
+  const maybeReadOnly = store.loadReadOnly;
+  return typeof maybeReadOnly === "function" ? maybeReadOnly.call(store, fieldName) : store.load(fieldName);
+}
+function cardChanged(a, b) {
+  if (a === b) return false;
+  if (a.updatedAt !== b.updatedAt || a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.boxId !== b.boxId || a.status !== b.status || a.text !== b.text || a.color !== b.color || a.locked !== b.locked || a.author !== b.author || a.adoptedHash !== b.adoptedHash || a.lastRunAt !== b.lastRunAt || a.lastError !== b.lastError || a.meta?.measuredH !== b.meta?.measuredH) {
+    return true;
+  }
+  if ((a.lastOutput === null || typeof a.lastOutput !== "object") && a.lastOutput !== b.lastOutput) {
+    return true;
+  }
+  return false;
+}
+function boxChanged(a, b) {
+  if (a === b) return false;
+  return a.title !== b.title || a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.color !== b.color || a.locked !== b.locked || a.author !== b.author;
+}
+function wireChanged(a, b) {
+  if (a === b) return false;
+  return a.fromId !== b.fromId || a.toId !== b.toId || a.kind !== b.kind || a.label !== b.label || a.author !== b.author || a.armedHash !== b.armedHash;
+}
+function buildFieldSyncDelta(beforeDoc, afterDoc, baseRevision, action, supervisor) {
+  const beforeCards = /* @__PURE__ */ new Map();
+  for (let i = 0; i < beforeDoc.cards.length; i++) {
+    const c = beforeDoc.cards[i];
+    beforeCards.set(c.id, c);
+  }
+  const updatedCards = [];
+  let anyCardTextOrBoxChanged = false;
+  const touchedBoxIds = /* @__PURE__ */ new Set();
+  for (let i = 0; i < afterDoc.cards.length; i++) {
+    const c = afterDoc.cards[i];
+    const prev = beforeCards.get(c.id);
+    if (!prev) {
+      updatedCards.push(c);
+      anyCardTextOrBoxChanged = true;
+      if (c.boxId) touchedBoxIds.add(c.boxId);
+    } else {
+      beforeCards.delete(c.id);
+      if (cardChanged(prev, c)) {
+        updatedCards.push(c);
+        if (prev.text !== c.text || prev.boxId !== c.boxId || prev.adoptedHash !== c.adoptedHash) {
+          anyCardTextOrBoxChanged = true;
+          if (prev.boxId) touchedBoxIds.add(prev.boxId);
+          if (c.boxId) touchedBoxIds.add(c.boxId);
+        }
+      }
+    }
+  }
+  if (beforeCards.size > 0) {
+    for (const deletedCard of beforeCards.values()) {
+      if (deletedCard.boxId) {
+        anyCardTextOrBoxChanged = true;
+        touchedBoxIds.add(deletedCard.boxId);
+      }
+    }
+  }
+  const deletedCardIds = beforeCards.size > 0 ? [...beforeCards.keys()] : [];
+  const beforeBoxes = /* @__PURE__ */ new Map();
+  for (let i = 0; i < beforeDoc.boxes.length; i++) {
+    const b = beforeDoc.boxes[i];
+    beforeBoxes.set(b.id, b);
+  }
+  const updatedBoxes = [];
+  for (let i = 0; i < afterDoc.boxes.length; i++) {
+    const b = afterDoc.boxes[i];
+    const prev = beforeBoxes.get(b.id);
+    if (!prev) {
+      updatedBoxes.push(b);
+    } else {
+      beforeBoxes.delete(b.id);
+      if (boxChanged(prev, b)) {
+        updatedBoxes.push(b);
+      }
+    }
+  }
+  const deletedBoxIds = beforeBoxes.size > 0 ? [...beforeBoxes.keys()] : [];
+  const beforeWires = /* @__PURE__ */ new Map();
+  for (let i = 0; i < beforeDoc.wires.length; i++) {
+    const w = beforeDoc.wires[i];
+    beforeWires.set(w.id, w);
+  }
+  const updatedWires = [];
+  for (let i = 0; i < afterDoc.wires.length; i++) {
+    const w = afterDoc.wires[i];
+    const prev = beforeWires.get(w.id);
+    if (!prev) {
+      updatedWires.push(w);
+    } else {
+      beforeWires.delete(w.id);
+      if (wireChanged(prev, w)) {
+        updatedWires.push(w);
+      }
+    }
+  }
+  const deletedWireIds = beforeWires.size > 0 ? [...beforeWires.keys()] : [];
+  const parsedDelta = {};
+  const cardTrustDelta = {};
+  for (let i = 0; i < updatedCards.length; i++) {
+    const c = updatedCards[i];
+    const p = parseCard(c.text);
+    parsedDelta[c.id] = p;
+    cardTrustDelta[c.id] = computeCardTrust(c, p);
+  }
+  let lookupIndex;
+  const evalWireTrust = (w) => {
+    if (w.author !== "user" && w.kind !== "context" && w.armedHash) {
+      lookupIndex ??= buildDocLookupIndex(afterDoc);
+    }
+    return computeWireTrust(afterDoc, w, lookupIndex);
+  };
+  const wireTrustDelta = {};
+  for (let i = 0; i < updatedWires.length; i++) {
+    const w = updatedWires[i];
+    wireTrustDelta[w.id] = evalWireTrust(w);
+  }
+  if (anyCardTextOrBoxChanged && afterDoc.wires.length > 0 && updatedCards.length <= 16) {
+    const changedNodeIds = new Set(touchedBoxIds);
+    for (const c of updatedCards) {
+      changedNodeIds.add(c.id);
+      if (c.boxId) changedNodeIds.add(c.boxId);
+    }
+    for (let i = 0; i < afterDoc.wires.length; i++) {
+      const w = afterDoc.wires[i];
+      if (wireTrustDelta[w.id] !== void 0) continue;
+      if (changedNodeIds.has(w.fromId) || changedNodeIds.has(w.toId)) {
+        wireTrustDelta[w.id] = evalWireTrust(w);
+      }
+    }
+  }
+  const delta = {
+    delta: true,
+    field: afterDoc.name,
+    baseRevision,
+    revision: afterDoc.revision ?? baseRevision + 1
+  };
+  if (updatedCards.length > 0) {
+    delta.updatedCards = updatedCards;
+    delta.parsedDelta = parsedDelta;
+    delta.cardTrustDelta = cardTrustDelta;
+  }
+  if (deletedCardIds.length > 0) delta.deletedCardIds = deletedCardIds;
+  if (updatedBoxes.length > 0) delta.updatedBoxes = updatedBoxes;
+  if (deletedBoxIds.length > 0) delta.deletedBoxIds = deletedBoxIds;
+  if (updatedWires.length > 0) delta.updatedWires = updatedWires;
+  if (deletedWireIds.length > 0) delta.deletedWireIds = deletedWireIds;
+  if (Object.keys(wireTrustDelta).length > 0) delta.wireTrustDelta = wireTrustDelta;
+  if (beforeDoc.autoDispatchPaused !== afterDoc.autoDispatchPaused) {
+    delta.autoDispatchPaused = afterDoc.autoDispatchPaused;
+  }
+  if (action === "set_field_defaults") {
+    delta.defaults = afterDoc.defaults;
+  }
+  if (supervisor) {
+    delta.activeDispatches = supervisor.listActive(afterDoc.name);
+  }
+  return delta;
+}
 function enrichWithRuntime(store, fieldName, supervisor, docOverride) {
-  const snap = store.enrich(docOverride ?? store.load(fieldName));
+  const snap = store.enrich(docOverride ?? loadDocFast(store, fieldName));
   return {
     ...snap,
     harnesses: snap.harnesses ?? getHarnessCatalog(),
@@ -28426,6 +29156,30 @@ async function handleAppSync(store, raw, ctx) {
   const { cwd, supervisor, onFieldChanged } = reactive;
   const input = raw.payload ? { ...raw, ...raw.payload } : raw;
   const fieldName = input.field || "main";
+  const wantDelta = typeof input.clientRevision === "number" && DELTA_ELIGIBLE_ACTIONS.has(input.action);
+  let beforeDocForDelta = null;
+  let baseRevisionForDelta = 0;
+  if (wantDelta) {
+    const pre = loadDocFast(store, fieldName);
+    const preRev = pre.revision ?? 0;
+    if (preRev === input.clientRevision) {
+      beforeDocForDelta = pre;
+      baseRevisionForDelta = preRev;
+    }
+  }
+  const finishSync = (docOverride) => {
+    if (beforeDocForDelta) {
+      const afterDoc = docOverride ?? loadDocFast(store, fieldName);
+      return buildFieldSyncDelta(
+        beforeDocForDelta,
+        afterDoc,
+        baseRevisionForDelta,
+        input.action,
+        supervisor
+      );
+    }
+    return enrichWithRuntime(store, fieldName, supervisor, docOverride);
+  };
   switch (input.action) {
     case "get": {
       return enrichWithRuntime(store, fieldName, supervisor);
@@ -28440,7 +29194,7 @@ async function handleAppSync(store, raw, ctx) {
         supervisor
       });
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "move_card": {
       if (!input.cardId || input.x === void 0 || input.y === void 0) {
@@ -28448,7 +29202,7 @@ async function handleAppSync(store, raw, ctx) {
       }
       store.moveCard(fieldName, input.cardId, input.x, input.y, input.w, input.h);
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "toggle_todo": {
       if (!input.cardId || input.lineIndex === void 0) {
@@ -28462,20 +29216,20 @@ async function handleAppSync(store, raw, ctx) {
         supervisor
       });
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "delete_card": {
       if (!input.cardId) throw new Error("delete_card requires cardId");
       supervisor?.cancelCard(fieldName, input.cardId);
       store.deleteCard(fieldName, input.cardId);
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "put_box": {
       if (!input.box) throw new Error("put_box requires `box` payload");
       store.putBox(fieldName, { ...input.box, author: "user" });
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "move_box": {
       if (!input.boxId || input.x === void 0 || input.y === void 0) {
@@ -28483,20 +29237,20 @@ async function handleAppSync(store, raw, ctx) {
       }
       store.moveBox(fieldName, input.boxId, input.x, input.y, input.w, input.h);
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "delete_box": {
       if (!input.boxId) throw new Error("delete_box requires boxId");
       store.deleteBox(fieldName, input.boxId);
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "put_wire": {
       if (!input.wire) throw new Error("put_wire requires `wire` payload");
-      const beforeDoc = store.load(fieldName);
+      const beforeDoc = beforeDocForDelta ?? loadDocFast(store, fieldName);
       const prevWire = input.wire.id ? beforeDoc.wires.find((w) => w.id === input.wire.id) : void 0;
       const wire = store.putWire(fieldName, { ...input.wire, author: "user" });
-      const doc = store.load(fieldName);
+      const doc = loadDocFast(store, fieldName);
       const cardIdSet = new Set(doc.cards.map((c) => c.id));
       const candidateIds = /* @__PURE__ */ new Set();
       if (prevWire) {
@@ -28515,11 +29269,11 @@ async function handleAppSync(store, raw, ctx) {
         });
       }
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "delete_wire": {
       if (!input.wireId) throw new Error("delete_wire requires wireId");
-      const beforeDoc = store.load(fieldName);
+      const beforeDoc = beforeDocForDelta ?? loadDocFast(store, fieldName);
       const prevWire = beforeDoc.wires.find((w) => w.id === input.wireId);
       store.deleteWire(fieldName, input.wireId);
       if (prevWire && beforeDoc.cards.some((c) => c.id === prevWire.toId)) {
@@ -28531,7 +29285,7 @@ async function handleAppSync(store, raw, ctx) {
         });
       }
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "undo": {
       store.undo(fieldName);
@@ -28553,9 +29307,9 @@ async function handleAppSync(store, raw, ctx) {
       const heights = input.heights;
       if (heights && typeof heights === "object") {
         const doc = store.reportCardHeights(fieldName, heights);
-        return enrichWithRuntime(store, fieldName, supervisor, doc);
+        return finishSync(doc);
       }
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "follow_up": {
       if (!input.cardId || !input.followUp || !input.followUp.trim()) {
@@ -28599,12 +29353,12 @@ async function handleAppSync(store, raw, ctx) {
         store.setAutoDispatchPaused(fieldName, paused, Boolean(input.cancelActive));
       }
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "set_field_defaults": {
       store.setFieldDefaults(fieldName, input.defaults ?? {});
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "chat_send": {
       if (!input.cardId || !input.message || !input.message.trim()) {
@@ -29403,6 +30157,7 @@ ${rows.join("\n")}`
             effort: external_exports.string().optional()
           })
         ).optional(),
+        clientRevision: external_exports.number().optional(),
         payload: external_exports.record(external_exports.unknown()).optional()
       },
       _meta: APP_ONLY_META
@@ -29674,10 +30429,17 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
       }
     }
   };
+  let supervisor;
   const broadcastUpdate = (fieldName) => {
-    broadcastEvent({ field: fieldName });
+    const rev = store.loadReadOnly(fieldName).revision;
+    const activeCount = supervisor ? supervisor.listActive(fieldName).length : 0;
+    broadcastEvent({
+      field: fieldName,
+      ...typeof rev === "number" ? { revision: rev } : {},
+      activeCount
+    });
   };
-  const supervisor = new DispatchSupervisor(store, {
+  supervisor = new DispatchSupervisor(store, {
     defaultCwd: cwd,
     onUpdate: broadcastUpdate
   });
@@ -29845,12 +30607,12 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
         if (action !== "get") {
           suppressFieldWatchUntilMs = Date.now() + 180;
         }
-        const snapshot = await handleAppSync(store, body, {
+        const result = await handleAppSync(store, body, {
           cwd,
           supervisor,
           onFieldChanged: action === "report_heights" ? void 0 : broadcastUpdate
         });
-        sendJson(res, 200, { structuredContent: snapshot, ...snapshot });
+        sendJson(res, 200, { structuredContent: result });
         return;
       }
       if (method === "POST" && pathname === "/api/adopt") {

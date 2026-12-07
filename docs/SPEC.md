@@ -1,4 +1,4 @@
-# Tinking — Formal Language, Spatial Layout & Reactive Runtime Specification (v0.5.0)
+# Tinking — Formal Language, Spatial Layout & Reactive Runtime Specification (v0.6.0)
 
 > **Tinking** is a plain-text spatial thinking canvas with a deterministic and agentic programming language built in, delivered as a single harness-agnostic Model Context Protocol (MCP) server and SEP-1865 MCP App (`https://github.com/bushibuilds/tinking`).
 
@@ -61,7 +61,7 @@ Every `FieldDocument` consists of four geometric entities plus optional Field-le
    - **Containment Invariant (`syncBoxMembership`)**: Let a card's center point be $c = (x + w/2,\; y + h/2)$. After geometry mutations that recompute containment, `card.boxId` is assigned deterministically to the containing `Box` ($b.x \le c_x \le b.x + b.w \land b.y \le c_y \le b.y + b.h$) of **minimum area** $b.w \times b.h$, or `null` if $c$ lies outside every box. Dragging a card outside a box clears `boxId` immediately.
    - **Rigid Translation Invariant (`moveBoxWithMembers`)**: Translating box $B$ by $(\Delta x, \Delta y)$ translates $B$ and **only** cards where `card.boxId === B.id` prior to the move (`syncBoxes = false`). Moving a box over unrelated bystander cards never kidnaps them into $B$.
 3. **`Wire`** $(\text{fromId}, \text{toId}, \text{kind}, \text{label}, \text{author}, \text{armedHash})$: A directed edge from a `Card` or `Box` (`fromId`) to a target `Card` (`toId`).
-4. **`CameraState`** $(x, y, \text{zoom})$: Viewport transform clamped to $\text{zoom} \in [0.2, 2.2]$.
+4. **`CameraState`** $(x, y, \text{zoom})$: Viewport transform clamped to $\text{zoom} \in [0.012, 2.2]$ so galaxy-scale `50,000+` card Fields frame cleanly in a single view.
 
 #### 2.1.1 Zero-Overlap Visual Layout, Topological Box Columns & 4-Side Wire Routing
 Because LLM agents emit cards without knowing rendered font metrics, wrapped line counts, OpenGraph thumbnail heights, or `/data` mini-table dimensions, Tinking enforces **zero pairwise bounding-box overlap** automatically while keeping human hand-dragging tactile and direct:
@@ -239,7 +239,7 @@ $$\text{CardTrust}(c) = \begin{cases}
 - Textual attachments (`text/*`, `.md`, `.csv`, `.json`, `.html`, `.ts`, `.js`, `.py`, `.svg`, `.xml`) extract a UTF-8 `textExcerpt` (up to `4,000` characters) so dropped files flow seamlessly into `/data`, `/compute`, `/chat`, and `/<role>` prompts.
 
 ### 5.3 SSRF-Hardened Link Unfurling (`unfurlUrl`)
-Unfurling external URLs (`User-Agent: Tinking/0.5.0 (+https://github.com/bushibuilds/tinking)`) from a local developer machine requires strict Server-Side Request Forgery (SSRF) containment:
+Unfurling external URLs (`User-Agent: Tinking/0.6.0 (+https://github.com/bushibuilds/tinking)`) from a local developer machine requires strict Server-Side Request Forgery (SSRF) containment:
 1. **Scheme Allowlist**: Only `http:` and `https:` URLs are permitted (`file:`, `javascript:`, `data:`, `ftp:`, `gopher:` are rejected immediately).
 2. **Hostname & DNS Resolution Guard (`isSafePublicIp`)**:
    Before every socket fetch, Tinking normalizes trailing FQDN dots (`localhost.`), rejects `localhost`, `*.localhost`, `*.local`, and resolves `dns.lookup(hostname, { all: true })`, blocking the request if **any** returned IPv4 or IPv6 address falls in a non-public range:
@@ -373,3 +373,59 @@ flowchart LR
    - Strips `\u0000` NUL bytes at entry; extracts fenced code blocks (```` ```lang ... ``` ````) into placeholders first with strictly HTML-escaped code bodies and `Copy code` controls.
    - Strictly HTML-escapes (`&`, `<`, `>`, `"`, `'`) all remaining prose **before** applying headings (`#`–`###`), blockquotes (`>`), lists, GFM pipe tables, tokenized links, inline code, or emphasis.
    - Hyperlinks permit **only** `http://` and `https://` URLs (`rel="noopener noreferrer" target="_blank"`), unconditionally rejecting `javascript:`, `data:`, `vbscript:`, and `file:` schemes.
+
+---
+
+## 9. Infinite-Scale Virtualized Canvas, 512px Spatial Hash Indexing & `O(1)` Delta Sync Protocol (v0.6.0)
+
+To sustain 60–120 FPS panning, zooming, dragging, and live collaboration on Fields containing `10,000`–`50,000+` cards and wires without sacrificing Tinking's tactile DOM cards or cryptographic trust invariants, v0.6.0 eliminates every `O(W * N)` and per-frame `O(N)` bottleneck across the engine, sync protocol, and renderer.
+
+```mermaid
+flowchart LR
+  subgraph Engine["Server Spatial & Hash Engine (O(N + W) / O(1))"]
+    LRU["Bounded LRU Memoization<br/>(sha256 & parseCard: 65,536 entries)"]
+    Idx["DocLookupIndex + 512px SpatialHashGrid<br/>(O(1) single-card de-overlap & wire trust)"]
+    Stat["statSync(mtimeMs, size) Doc Cache<br/>+ Compact JSON (>1,000 cards)"]
+  end
+
+  subgraph Sync["Revision-Conditioned Sync"]
+    Delta["FieldSyncDelta (<1 KB O(|delta|))<br/>or Full Snapshot Fallback"]
+  end
+
+  subgraph Client["Dual-Tier 60/120 FPS Client Canvas"]
+    CSI["ClientSpatialIndex (512px 2D Grid)<br/>queryViewport <0.2ms · drag <0.1ms"]
+    DOM["Tier 1: Retained Incremental DOM<br/>(Visible + 260px overscan; sig diffing)"]
+    Macro["Tier 2: Batched 2D #macro-canvas<br/>(zoom <0.24 or >260 cards; <=13 draw calls)"]
+  end
+
+  Engine --> Sync --> CSI
+  CSI --> DOM
+  CSI --> Macro
+```
+
+### 9.1 Engine Asymptotic Complexity Elimination (`O(W * N) -> O(N + W)` & `O(1)` Local Ops)
+1. **Bounded Pure Memoization (`hash.ts`, `parser.ts`, `harnesses.ts`)**:
+   - `sha256(input)` and `parseCard(text)` maintain bounded `Map` caches (`65,536` entries, inputs $\le 16,384$ characters, evicting oldest entries on overflow) so unchanged cards across `computeCardTrust`, `fingerprintWire`, and `estimateVisualCardSize` evaluate in `O(1)`.
+   - `getHarnessCatalog()` caches `$PATH` binary probes with a `30,000 ms` TTL (`forceRefresh?: boolean`), removing synchronous filesystem scans from `store.enrich(doc)`.
+2. **`O(N + W)` Indexed Wire Provenance (`DocLookupIndex`)**:
+   - `buildDocLookupIndex(doc)` precomputes `cardById`, `boxById`, and `boxTrustedHashById` in a single `O(N + B)` pass. Passing `DocLookupIndex` into `fingerprintWire` and `computeWireTrust` reduces `store.enrich(doc)` and `store.run()` from `O(W * N)` to strict `O(N + W)` (`< 25 ms` on 25,000 cards + 25,000 wires).
+3. **`statSync`-Validated Document Cache & `512px` `SpatialHashGrid` (`runtime.ts`, `spatial.ts`)**:
+   - `FieldStore` caches parsed `FieldDocument`s keyed by `(mtimeMs, size)` from `fs.statSync(filePath)`, invalidating immediately when an external harness writes to disk, reusing cached `rawJson` for undo snapshots, and switching to compact `JSON.stringify(doc)` above `1,000` cards.
+   - `SpatialHashGrid` (`cellSize = 512px`) powers `resolveSingleCardOverlap(doc, targetCardId)` (`< 1 ms` local neighborhood de-overlap on `50,000`-card Fields), `syncSingleCardBoxMembership` (`O(B)`), and grid-accelerated `resolveFieldOverlaps` for `field_tidy`.
+
+### 9.2 Revision-Conditioned `FieldSyncDelta` Protocol (`O(|delta|)` Wire Transfer)
+When a web client mutates a large Field (`move_card`, `move_box`, `put_card`, `delete_card`, `put_box`, `delete_box`, `put_wire`, `delete_wire`, `toggle_todo`, `report_heights`, `set_auto_pause`, `set_field_defaults`), it supplies `clientRevision: snapshot.doc.revision`:
+- **Fast Delta Path (`beforeDoc.revision === clientRevision`)**: The server diffs `beforeDoc` vs `afterDoc`, computes `parsedDelta`, `cardTrustDelta`, and `wireTrustDelta` **solely** for mutated entities, and returns a `FieldSyncDelta` (`delta: true`, `baseRevision`, `revision`, changed/deleted arrays; typically `< 1 KB` vs multi-megabyte full snapshots).
+- **Lossless Full-Snapshot Fallback**: Whenever `clientRevision` is omitted, stale (`beforeDoc.revision !== clientRevision` due to a concurrent agent edit), or the action is full-Field (`get`, `undo`, `seed_demo`, `tidy`) or invoked via MCP `app_sync`, the server returns the complete `EnrichedFieldSnapshot`.
+
+### 9.3 Dual-Tier 60/120 FPS Client Architecture (`ClientSpatialIndex`, Retained DOM & `MacroCanvasRenderer`)
+1. **`ClientSpatialIndex` (`src/ui/spatial-index.ts`)**:
+   - Maintains `O(1)` lookup tables (`cardById`, `boxById`, `wireById`, `wiresByNodeId`, `membersByBoxId`) and a `512px` uniform 2D spatial hash grid (supporting arbitrary negative and positive world coordinates) over card, box, and cubic-Bezier wire AABBs.
+   - Supports `rebuild` (`O(N + B + W)`), `applyDelta` (`O(|delta|)`), `updateCardPosition` (`O(1 + \deg(c))`, `< 0.25 ms`), `queryViewport` (`O(\text{cells} + V)`, `< 1.5 ms` across `50,000` cards), `queryNearbyRects` (`O(1)` wire-badge collision avoidance), and sub-millisecond `hitTestCardAt` / `hitTestWireAt` (16-sample cubic-Bezier segment distance + badge hit-testing).
+2. **Tier 1 — Retained Incremental DOM Virtualization (Detail Mode)**:
+   - Mounts only cards/boxes/wires intersecting the viewport (`+ 260px` screen-space overscan) $\cup$ `selectedCardIds` $\cup$ `focusedCardId` $\cup$ active `running`/`queued` `/chat` cards.
+   - Keyed retained maps (`mountedCards`, `mountedBoxes`, `mountedWires`, plus one-time SVG `<defs>`) skip DOM work completely when a node's render signature is unchanged, mutate only `style.left`/`style.top` and `getIncidentWires(card.id)` during drags, measure `offsetHeight` only on newly mounted/content-changed cards, skip synchronous `localStorage` caching above `1,200` cards, and invoke `clearRetainedDom()` on Field switches to guarantee zero detached-DOM memory leaks.
+3. **Tier 2 — Batched HTML5 2D `#macro-canvas` (`MacroCanvasRenderer`, `MIN_ZOOM = 0.012`)**:
+   - Automatically engages whenever `camera.zoom < 0.24`, `visibleCards.length > 260`, or `visibleWires.length > 320`.
+   - Unmounts non-selected DOM cards and SVG wires (`0..5` live DOM nodes total while viewing `50,000` cards) and renders visible boxes, wires batched by `WireKind` ($\le 7$ `ctx.stroke()` calls), and cards batched by pastel wash ($\le 6$ `ctx.fill()` + `ctx.stroke()` calls, capping title `fillText` at `800` visible cards). Clicking any card or wire on `#macro-canvas` hit-tests via `ClientSpatialIndex` and immediately promotes the target card to interactive DOM or opens the `#wire-pill` inspector.
+

@@ -15,18 +15,29 @@ import {
 import {
   DispatchSupervisor,
   FieldStore,
+  buildDocLookupIndex,
+  computeCardTrust,
+  computeWireTrust,
   getHarnessCatalog,
+  parseCard,
+  type DocLookupIndex,
 } from "../engine/index.js";
 import type {
   Author,
+  Box,
+  Card,
   CardColor,
   EnrichedFieldSnapshot,
   FieldDocument,
   FieldHarnessDefault,
+  FieldSyncDelta,
+  ParsedCard,
   PutBoxInput,
   PutCardInput,
   PutWireInput,
   RunReport,
+  TrustState,
+  Wire,
 } from "../types.js";
 
 export const INLINE_META = {
@@ -265,7 +276,242 @@ export interface AppSyncRequest {
   paused?: boolean;
   cancelActive?: boolean;
   defaults?: Record<string, FieldHarnessDefault>;
+  clientRevision?: number;
   payload?: Record<string, unknown>;
+}
+
+const DELTA_ELIGIBLE_ACTIONS = new Set<AppSyncRequest["action"]>([
+  "move_card",
+  "move_box",
+  "report_heights",
+  "put_card",
+  "delete_card",
+  "put_box",
+  "delete_box",
+  "put_wire",
+  "delete_wire",
+  "toggle_todo",
+  "set_auto_pause",
+  "set_field_defaults",
+]);
+
+function loadDocFast(store: FieldStore, fieldName: string): FieldDocument {
+  const maybeReadOnly = (
+    store as unknown as { loadReadOnly?: (name: string) => FieldDocument }
+  ).loadReadOnly;
+  return typeof maybeReadOnly === "function"
+    ? maybeReadOnly.call(store, fieldName)
+    : store.load(fieldName);
+}
+
+function cardChanged(a: Card, b: Card): boolean {
+  if (a === b) return false;
+  if (
+    a.updatedAt !== b.updatedAt ||
+    a.x !== b.x ||
+    a.y !== b.y ||
+    a.w !== b.w ||
+    a.h !== b.h ||
+    a.boxId !== b.boxId ||
+    a.status !== b.status ||
+    a.text !== b.text ||
+    a.color !== b.color ||
+    a.locked !== b.locked ||
+    a.author !== b.author ||
+    a.adoptedHash !== b.adoptedHash ||
+    a.lastRunAt !== b.lastRunAt ||
+    a.lastError !== b.lastError ||
+    a.meta?.measuredH !== b.meta?.measuredH
+  ) {
+    return true;
+  }
+  if (
+    (a.lastOutput === null || typeof a.lastOutput !== "object") &&
+    a.lastOutput !== b.lastOutput
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function boxChanged(a: Box, b: Box): boolean {
+  if (a === b) return false;
+  return (
+    a.title !== b.title ||
+    a.x !== b.x ||
+    a.y !== b.y ||
+    a.w !== b.w ||
+    a.h !== b.h ||
+    a.color !== b.color ||
+    a.locked !== b.locked ||
+    a.author !== b.author
+  );
+}
+
+function wireChanged(a: Wire, b: Wire): boolean {
+  if (a === b) return false;
+  return (
+    a.fromId !== b.fromId ||
+    a.toId !== b.toId ||
+    a.kind !== b.kind ||
+    a.label !== b.label ||
+    a.author !== b.author ||
+    a.armedHash !== b.armedHash
+  );
+}
+
+function buildFieldSyncDelta(
+  beforeDoc: FieldDocument,
+  afterDoc: FieldDocument,
+  baseRevision: number,
+  action: AppSyncRequest["action"],
+  supervisor?: DispatchSupervisor,
+): FieldSyncDelta {
+  // 1. Cards diff
+  const beforeCards = new Map<string, Card>();
+  for (let i = 0; i < beforeDoc.cards.length; i++) {
+    const c = beforeDoc.cards[i];
+    beforeCards.set(c.id, c);
+  }
+  const updatedCards: Card[] = [];
+  let anyCardTextOrBoxChanged = false;
+  const touchedBoxIds = new Set<string>();
+  for (let i = 0; i < afterDoc.cards.length; i++) {
+    const c = afterDoc.cards[i];
+    const prev = beforeCards.get(c.id);
+    if (!prev) {
+      updatedCards.push(c);
+      anyCardTextOrBoxChanged = true;
+      if (c.boxId) touchedBoxIds.add(c.boxId);
+    } else {
+      beforeCards.delete(c.id);
+      if (cardChanged(prev, c)) {
+        updatedCards.push(c);
+        if (prev.text !== c.text || prev.boxId !== c.boxId || prev.adoptedHash !== c.adoptedHash) {
+          anyCardTextOrBoxChanged = true;
+          if (prev.boxId) touchedBoxIds.add(prev.boxId);
+          if (c.boxId) touchedBoxIds.add(c.boxId);
+        }
+      }
+    }
+  }
+  if (beforeCards.size > 0) {
+    for (const deletedCard of beforeCards.values()) {
+      if (deletedCard.boxId) {
+        anyCardTextOrBoxChanged = true;
+        touchedBoxIds.add(deletedCard.boxId);
+      }
+    }
+  }
+  const deletedCardIds = beforeCards.size > 0 ? [...beforeCards.keys()] : [];
+
+  // 2. Boxes diff
+  const beforeBoxes = new Map<string, Box>();
+  for (let i = 0; i < beforeDoc.boxes.length; i++) {
+    const b = beforeDoc.boxes[i];
+    beforeBoxes.set(b.id, b);
+  }
+  const updatedBoxes: Box[] = [];
+  for (let i = 0; i < afterDoc.boxes.length; i++) {
+    const b = afterDoc.boxes[i];
+    const prev = beforeBoxes.get(b.id);
+    if (!prev) {
+      updatedBoxes.push(b);
+    } else {
+      beforeBoxes.delete(b.id);
+      if (boxChanged(prev, b)) {
+        updatedBoxes.push(b);
+      }
+    }
+  }
+  const deletedBoxIds = beforeBoxes.size > 0 ? [...beforeBoxes.keys()] : [];
+
+  // 3. Wires diff
+  const beforeWires = new Map<string, Wire>();
+  for (let i = 0; i < beforeDoc.wires.length; i++) {
+    const w = beforeDoc.wires[i];
+    beforeWires.set(w.id, w);
+  }
+  const updatedWires: Wire[] = [];
+  for (let i = 0; i < afterDoc.wires.length; i++) {
+    const w = afterDoc.wires[i];
+    const prev = beforeWires.get(w.id);
+    if (!prev) {
+      updatedWires.push(w);
+    } else {
+      beforeWires.delete(w.id);
+      if (wireChanged(prev, w)) {
+        updatedWires.push(w);
+      }
+    }
+  }
+  const deletedWireIds = beforeWires.size > 0 ? [...beforeWires.keys()] : [];
+
+  // 4. Incremental parsed & trust deltas ONLY for changed entities
+  const parsedDelta: Record<string, ParsedCard> = {};
+  const cardTrustDelta: Record<string, TrustState> = {};
+  for (let i = 0; i < updatedCards.length; i++) {
+    const c = updatedCards[i];
+    const p = parseCard(c.text);
+    parsedDelta[c.id] = p;
+    cardTrustDelta[c.id] = computeCardTrust(c, p);
+  }
+
+  let lookupIndex: DocLookupIndex | undefined;
+  const evalWireTrust = (w: Wire): TrustState => {
+    if (w.author !== "user" && w.kind !== "context" && w.armedHash) {
+      lookupIndex ??= buildDocLookupIndex(afterDoc);
+    }
+    return computeWireTrust(afterDoc, w, lookupIndex);
+  };
+
+  const wireTrustDelta: Record<string, TrustState> = {};
+  for (let i = 0; i < updatedWires.length; i++) {
+    const w = updatedWires[i];
+    wireTrustDelta[w.id] = evalWireTrust(w);
+  }
+  if (anyCardTextOrBoxChanged && afterDoc.wires.length > 0 && updatedCards.length <= 16) {
+    const changedNodeIds = new Set<string>(touchedBoxIds);
+    for (const c of updatedCards) {
+      changedNodeIds.add(c.id);
+      if (c.boxId) changedNodeIds.add(c.boxId);
+    }
+    for (let i = 0; i < afterDoc.wires.length; i++) {
+      const w = afterDoc.wires[i];
+      if (wireTrustDelta[w.id] !== undefined) continue;
+      if (changedNodeIds.has(w.fromId) || changedNodeIds.has(w.toId)) {
+        wireTrustDelta[w.id] = evalWireTrust(w);
+      }
+    }
+  }
+
+  const delta: FieldSyncDelta = {
+    delta: true,
+    field: afterDoc.name,
+    baseRevision,
+    revision: afterDoc.revision ?? baseRevision + 1,
+  };
+  if (updatedCards.length > 0) {
+    delta.updatedCards = updatedCards;
+    delta.parsedDelta = parsedDelta;
+    delta.cardTrustDelta = cardTrustDelta;
+  }
+  if (deletedCardIds.length > 0) delta.deletedCardIds = deletedCardIds;
+  if (updatedBoxes.length > 0) delta.updatedBoxes = updatedBoxes;
+  if (deletedBoxIds.length > 0) delta.deletedBoxIds = deletedBoxIds;
+  if (updatedWires.length > 0) delta.updatedWires = updatedWires;
+  if (deletedWireIds.length > 0) delta.deletedWireIds = deletedWireIds;
+  if (Object.keys(wireTrustDelta).length > 0) delta.wireTrustDelta = wireTrustDelta;
+  if (beforeDoc.autoDispatchPaused !== afterDoc.autoDispatchPaused) {
+    delta.autoDispatchPaused = afterDoc.autoDispatchPaused;
+  }
+  if (action === "set_field_defaults") {
+    delta.defaults = afterDoc.defaults;
+  }
+  if (supervisor) {
+    delta.activeDispatches = supervisor.listActive(afterDoc.name);
+  }
+  return delta;
 }
 
 export interface ReactiveContext {
@@ -280,7 +526,7 @@ export function enrichWithRuntime(
   supervisor?: DispatchSupervisor,
   docOverride?: FieldDocument,
 ): EnrichedFieldSnapshot {
-  const snap = store.enrich(docOverride ?? store.load(fieldName));
+  const snap = store.enrich(docOverride ?? loadDocFast(store, fieldName));
   return {
     ...snap,
     harnesses: snap.harnesses ?? getHarnessCatalog(),
@@ -292,7 +538,7 @@ export async function handleAppSync(
   store: FieldStore,
   raw: AppSyncRequest,
   ctx?: ReactiveContext | ((fieldName: string) => void),
-): Promise<EnrichedFieldSnapshot> {
+): Promise<EnrichedFieldSnapshot | FieldSyncDelta> {
   const reactive: ReactiveContext =
     typeof ctx === "function" ? { onFieldChanged: ctx } : (ctx ?? {});
   const { cwd, supervisor, onFieldChanged } = reactive;
@@ -300,6 +546,36 @@ export async function handleAppSync(
     ? { ...raw, ...(raw.payload as Partial<AppSyncRequest>) }
     : raw;
   const fieldName = input.field || "main";
+
+  const wantDelta =
+    typeof input.clientRevision === "number" &&
+    DELTA_ELIGIBLE_ACTIONS.has(input.action);
+  let beforeDocForDelta: FieldDocument | null = null;
+  let baseRevisionForDelta = 0;
+  if (wantDelta) {
+    const pre = loadDocFast(store, fieldName);
+    const preRev = pre.revision ?? 0;
+    if (preRev === input.clientRevision) {
+      beforeDocForDelta = pre;
+      baseRevisionForDelta = preRev;
+    }
+  }
+
+  const finishSync = (
+    docOverride?: FieldDocument,
+  ): EnrichedFieldSnapshot | FieldSyncDelta => {
+    if (beforeDocForDelta) {
+      const afterDoc = docOverride ?? loadDocFast(store, fieldName);
+      return buildFieldSyncDelta(
+        beforeDocForDelta,
+        afterDoc,
+        baseRevisionForDelta,
+        input.action,
+        supervisor,
+      );
+    }
+    return enrichWithRuntime(store, fieldName, supervisor, docOverride);
+  };
 
   switch (input.action) {
     case "get": {
@@ -315,7 +591,7 @@ export async function handleAppSync(
         supervisor,
       });
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "move_card": {
       if (!input.cardId || input.x === undefined || input.y === undefined) {
@@ -323,7 +599,7 @@ export async function handleAppSync(
       }
       store.moveCard(fieldName, input.cardId, input.x, input.y, input.w, input.h);
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "toggle_todo": {
       if (!input.cardId || input.lineIndex === undefined) {
@@ -337,20 +613,20 @@ export async function handleAppSync(
         supervisor,
       });
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "delete_card": {
       if (!input.cardId) throw new Error("delete_card requires cardId");
       supervisor?.cancelCard(fieldName, input.cardId);
       store.deleteCard(fieldName, input.cardId);
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "put_box": {
       if (!input.box) throw new Error("put_box requires `box` payload");
       store.putBox(fieldName, { ...input.box, author: "user" });
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "move_box": {
       if (!input.boxId || input.x === undefined || input.y === undefined) {
@@ -358,22 +634,22 @@ export async function handleAppSync(
       }
       store.moveBox(fieldName, input.boxId, input.x, input.y, input.w, input.h);
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "delete_box": {
       if (!input.boxId) throw new Error("delete_box requires boxId");
       store.deleteBox(fieldName, input.boxId);
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "put_wire": {
       if (!input.wire) throw new Error("put_wire requires `wire` payload");
-      const beforeDoc = store.load(fieldName);
+      const beforeDoc = beforeDocForDelta ?? loadDocFast(store, fieldName);
       const prevWire = input.wire.id
         ? beforeDoc.wires.find((w) => w.id === input.wire!.id)
         : undefined;
       const wire = store.putWire(fieldName, { ...input.wire, author: "user" });
-      const doc = store.load(fieldName);
+      const doc = loadDocFast(store, fieldName);
       const cardIdSet = new Set(doc.cards.map((c) => c.id));
       const candidateIds = new Set<string>();
       if (prevWire) {
@@ -392,11 +668,11 @@ export async function handleAppSync(
         });
       }
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "delete_wire": {
       if (!input.wireId) throw new Error("delete_wire requires wireId");
-      const beforeDoc = store.load(fieldName);
+      const beforeDoc = beforeDocForDelta ?? loadDocFast(store, fieldName);
       const prevWire = beforeDoc.wires.find((w) => w.id === input.wireId);
       store.deleteWire(fieldName, input.wireId);
       if (prevWire && beforeDoc.cards.some((c) => c.id === prevWire.toId)) {
@@ -408,7 +684,7 @@ export async function handleAppSync(
         });
       }
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "undo": {
       store.undo(fieldName);
@@ -430,9 +706,9 @@ export async function handleAppSync(
       const heights = input.heights;
       if (heights && typeof heights === "object") {
         const doc = store.reportCardHeights(fieldName, heights);
-        return enrichWithRuntime(store, fieldName, supervisor, doc);
+        return finishSync(doc);
       }
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "follow_up": {
       if (!input.cardId || !input.followUp || !input.followUp.trim()) {
@@ -476,12 +752,12 @@ export async function handleAppSync(
         store.setAutoDispatchPaused(fieldName, paused, Boolean(input.cancelActive));
       }
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "set_field_defaults": {
       store.setFieldDefaults(fieldName, input.defaults ?? {});
       onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      return finishSync();
     }
     case "chat_send": {
       if (!input.cardId || !input.message || !input.message.trim()) {
@@ -1402,6 +1678,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
             }),
           )
           .optional(),
+        clientRevision: z.number().optional(),
         payload: z.record(z.unknown()).optional(),
       },
       _meta: APP_ONLY_META,

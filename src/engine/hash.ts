@@ -1,9 +1,75 @@
 import { createHash } from "node:crypto";
-import type { Card, FieldDocument, ParsedCard, TrustState, Wire } from "../types.js";
+import type { Box, Card, FieldDocument, ParsedCard, TrustState, Wire } from "../types.js";
 import { parseCard } from "./parser.js";
 
+const MAX_HASH_CACHE = 65_536;
+const MAX_HASH_CACHE_LEN = 16_384;
+const hashCache = new Map<string, string>();
+
 export function sha256(input: string): string {
+  if (input.length <= MAX_HASH_CACHE_LEN) {
+    const cached = hashCache.get(input);
+    if (cached !== undefined) return cached;
+    const digest = createHash("sha256").update(input, "utf8").digest("hex");
+    if (hashCache.size >= MAX_HASH_CACHE) {
+      // Evict oldest half in O(N/2) amortized O(1)
+      let drop = MAX_HASH_CACHE >> 1;
+      for (const k of hashCache.keys()) {
+        hashCache.delete(k);
+        if (--drop <= 0) break;
+      }
+    }
+    hashCache.set(input, digest);
+    return digest;
+  }
   return createHash("sha256").update(input, "utf8").digest("hex");
+}
+
+export interface DocLookupIndex {
+  cardById: Map<string, Card>;
+  boxById: Map<string, Box>;
+  boxTrustedHashById: Map<string, string>;
+}
+
+export function buildDocLookupIndex(doc: FieldDocument): DocLookupIndex {
+  const cardById = new Map<string, Card>();
+  const boxById = new Map<string, Box>();
+  const boxMembers = new Map<string, Card[]>();
+
+  for (const box of doc.boxes) {
+    boxById.set(box.id, box);
+  }
+  for (const card of doc.cards) {
+    cardById.set(card.id, card);
+    if (card.boxId && boxById.has(card.boxId)) {
+      let arr = boxMembers.get(card.boxId);
+      if (!arr) {
+        arr = [];
+        boxMembers.set(card.boxId, arr);
+      }
+      arr.push(card);
+    }
+  }
+
+  const boxTrustedHashById = new Map<string, string>();
+  for (const box of doc.boxes) {
+    const members = boxMembers.get(box.id);
+    if (!members || members.length === 0) {
+      boxTrustedHashById.set(box.id, sha256("[]"));
+      continue;
+    }
+    const trusted = members
+      .filter(
+        (c) =>
+          c.author === "user" ||
+          (c.adoptedHash !== null && c.adoptedHash === sha256(c.text)),
+      )
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((c) => `${c.id}:${sha256(c.text)}`);
+    boxTrustedHashById.set(box.id, sha256(JSON.stringify(trusted)));
+  }
+
+  return { cardById, boxById, boxTrustedHashById };
 }
 
 export function computeCardTrust(card: Card, parsed?: ParsedCard): TrustState {
@@ -23,28 +89,42 @@ export function computeCardTrust(card: Card, parsed?: ParsedCard): TrustState {
   return "changed_since_adopted";
 }
 
-export function fingerprintWire(doc: FieldDocument, wire: Wire): string {
+export function fingerprintWire(
+  doc: FieldDocument,
+  wire: Wire,
+  index?: DocLookupIndex,
+): string {
   let sourceTextHash = "";
-  const sourceCard = doc.cards.find((c) => c.id === wire.fromId);
+  const sourceCard = index
+    ? index.cardById.get(wire.fromId)
+    : doc.cards.find((c) => c.id === wire.fromId);
   if (sourceCard) {
     sourceTextHash = sha256(sourceCard.text);
   } else {
-    const sourceBox = doc.boxes.find((b) => b.id === wire.fromId);
+    const sourceBox = index
+      ? index.boxById.get(wire.fromId)
+      : doc.boxes.find((b) => b.id === wire.fromId);
     if (sourceBox) {
-      const members = doc.cards
-        .filter((c) => c.boxId === sourceBox.id)
-        .filter(
-          (c) =>
-            c.author === "user" ||
-            (c.adoptedHash !== null && c.adoptedHash === sha256(c.text)),
-        )
-        .sort((a, b) => a.id.localeCompare(b.id))
-        .map((c) => `${c.id}:${sha256(c.text)}`);
-      sourceTextHash = sha256(JSON.stringify(members));
+      if (index) {
+        sourceTextHash = index.boxTrustedHashById.get(sourceBox.id) ?? sha256("[]");
+      } else {
+        const members = doc.cards
+          .filter((c) => c.boxId === sourceBox.id)
+          .filter(
+            (c) =>
+              c.author === "user" ||
+              (c.adoptedHash !== null && c.adoptedHash === sha256(c.text)),
+          )
+          .sort((a, b) => a.id.localeCompare(b.id))
+          .map((c) => `${c.id}:${sha256(c.text)}`);
+        sourceTextHash = sha256(JSON.stringify(members));
+      }
     }
   }
 
-  const targetCard = doc.cards.find((c) => c.id === wire.toId);
+  const targetCard = index
+    ? index.cardById.get(wire.toId)
+    : doc.cards.find((c) => c.id === wire.toId);
   const targetTextHash = targetCard ? sha256(targetCard.text) : "";
 
   return sha256(
@@ -59,7 +139,11 @@ export function fingerprintWire(doc: FieldDocument, wire: Wire): string {
   );
 }
 
-export function computeWireTrust(doc: FieldDocument, wire: Wire): TrustState {
+export function computeWireTrust(
+  doc: FieldDocument,
+  wire: Wire,
+  index?: DocLookupIndex,
+): TrustState {
   if (wire.author === "user") {
     return "armed";
   }
@@ -69,7 +153,7 @@ export function computeWireTrust(doc: FieldDocument, wire: Wire): TrustState {
   if (!wire.armedHash) {
     return "unarmed";
   }
-  if (wire.armedHash === fingerprintWire(doc, wire)) {
+  if (wire.armedHash === fingerprintWire(doc, wire, index)) {
     return "armed";
   }
   return "disarmed_by_change";

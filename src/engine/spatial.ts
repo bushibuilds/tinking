@@ -130,7 +130,157 @@ export function estimateCardHeight(card: Card): number {
   return estimateVisualCardSize(card).h;
 }
 
+export interface SpatialRectItem {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export class SpatialHashGrid<T extends SpatialRectItem> {
+  private readonly cellSize: number;
+  private readonly cells = new Map<string, Set<T>>();
+  private readonly itemCells = new Map<string, string[]>();
+
+  constructor(cellSize = 512) {
+    this.cellSize = Math.max(64, cellSize);
+  }
+
+  private getCellKeys(x: number, y: number, w: number, h: number): string[] {
+    const cMinX = Math.floor(x / this.cellSize);
+    const cMaxX = Math.floor((x + Math.max(0, w)) / this.cellSize);
+    const cMinY = Math.floor(y / this.cellSize);
+    const cMaxY = Math.floor((y + Math.max(0, h)) / this.cellSize);
+    const keys: string[] = [];
+    for (let cx = cMinX; cx <= cMaxX; cx++) {
+      for (let cy = cMinY; cy <= cMaxY; cy++) {
+        keys.push(`${cx},${cy}`);
+      }
+    }
+    return keys;
+  }
+
+  insert(item: T): void {
+    const keys = this.getCellKeys(item.x, item.y, item.w, item.h);
+    this.itemCells.set(item.id, keys);
+    for (const key of keys) {
+      let bucket = this.cells.get(key);
+      if (!bucket) {
+        bucket = new Set();
+        this.cells.set(key, bucket);
+      }
+      bucket.add(item);
+    }
+  }
+
+  remove(item: T): void {
+    const keys = this.itemCells.get(item.id);
+    if (!keys) return;
+    for (const key of keys) {
+      const bucket = this.cells.get(key);
+      if (bucket) {
+        bucket.delete(item);
+        if (bucket.size === 0) this.cells.delete(key);
+      }
+    }
+    this.itemCells.delete(item.id);
+  }
+
+  update(item: T): void {
+    this.remove(item);
+    this.insert(item);
+  }
+
+  queryRect(minX: number, minY: number, maxX: number, maxY: number): T[] {
+    const cMinX = Math.floor(minX / this.cellSize);
+    const cMaxX = Math.floor(maxX / this.cellSize);
+    const cMinY = Math.floor(minY / this.cellSize);
+    const cMaxY = Math.floor(maxY / this.cellSize);
+    const seen = new Set<T>();
+    const result: T[] = [];
+    for (let cx = cMinX; cx <= cMaxX; cx++) {
+      for (let cy = cMinY; cy <= cMaxY; cy++) {
+        const bucket = this.cells.get(`${cx},${cy}`);
+        if (!bucket) continue;
+        for (const item of bucket) {
+          if (seen.has(item)) continue;
+          seen.add(item);
+          if (
+            item.x + item.w >= minX &&
+            item.x <= maxX &&
+            item.y + item.h >= minY &&
+            item.y <= maxY
+          ) {
+            result.push(item);
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  clear(): void {
+    this.cells.clear();
+    this.itemCells.clear();
+  }
+}
+
+export function syncSingleCardBoxMembership(
+  doc: FieldDocument,
+  card: Card,
+): void {
+  if (doc.boxes.length === 0) {
+    card.boxId = null;
+    return;
+  }
+  const cx = card.x + card.w / 2;
+  const cy = card.y + card.h / 2;
+  let bestBox: Box | null = null;
+  let bestArea = Infinity;
+  for (const box of doc.boxes) {
+    if (boxContainsPoint(box, cx, cy)) {
+      const area = box.w * box.h;
+      if (area < bestArea) {
+        bestArea = area;
+        bestBox = box;
+      }
+    }
+  }
+  card.boxId = bestBox ? bestBox.id : null;
+}
+
 export function syncBoxMembership(doc: FieldDocument): FieldDocument {
+  if (doc.boxes.length === 0) {
+    for (const card of doc.cards) {
+      if (card.boxId !== null) card.boxId = null;
+    }
+    return doc;
+  }
+
+  if (doc.boxes.length > 8) {
+    const boxGrid = new SpatialHashGrid<Box>(512);
+    for (const box of doc.boxes) boxGrid.insert(box);
+    for (const card of doc.cards) {
+      const cx = card.x + card.w / 2;
+      const cy = card.y + card.h / 2;
+      const candidates = boxGrid.queryRect(cx, cy, cx, cy);
+      let bestBox: Box | null = null;
+      let bestArea = Infinity;
+      for (const box of candidates) {
+        if (boxContainsPoint(box, cx, cy)) {
+          const area = box.w * box.h;
+          if (area < bestArea) {
+            bestArea = area;
+            bestBox = box;
+          }
+        }
+      }
+      card.boxId = bestBox ? bestBox.id : null;
+    }
+    return doc;
+  }
+
   for (const card of doc.cards) {
     const cx = card.x + card.w / 2;
     const cy = card.y + card.h / 2;
@@ -540,6 +690,111 @@ function moveObstacle(obs: LayoutObstacle, newX: number, newY: number): void {
   }
 }
 
+export function resolveSingleCardOverlap(
+  doc: FieldDocument,
+  targetCardId: string,
+  opts?: { padX?: number; padY?: number },
+): FieldDocument {
+  const target = doc.cards.find((c) => c.id === targetCardId);
+  if (!target) return doc;
+
+  const padX = opts?.padX ?? 36;
+  const padY = opts?.padY ?? 32;
+  const tsz = estimateVisualCardSize(target);
+
+  // Build spatial grid of nearby obstacles only (skip cards far from target's neighborhood)
+  const searchRadius = 4096;
+  const minX = target.x - searchRadius;
+  const minY = target.y - searchRadius;
+  const maxX = target.x + tsz.w + searchRadius;
+  const maxY = target.y + tsz.h + searchRadius;
+
+  const grid = new SpatialHashGrid<SpatialRectItem>(512);
+  for (const card of doc.cards) {
+    if (card.id === target.id) continue;
+    if (target.boxId && card.boxId !== target.boxId) continue;
+    if (!target.boxId && card.boxId) continue;
+    if (
+      card.x + card.w < minX ||
+      card.x > maxX ||
+      card.y + card.h < minY ||
+      card.y > maxY
+    ) {
+      continue;
+    }
+    const sz = estimateVisualCardSize(card);
+    grid.insert({ id: card.id, x: card.x, y: card.y, w: sz.w, h: sz.h });
+  }
+  if (!target.boxId) {
+    for (const box of doc.boxes) {
+      if (
+        box.x + box.w < minX ||
+        box.x > maxX ||
+        box.y + box.h < minY ||
+        box.y > maxY
+      ) {
+        continue;
+      }
+      grid.insert({ id: box.id, x: box.x, y: box.y, w: box.w, h: box.h });
+    }
+  }
+
+  const collidesAt = (x: number, y: number): SpatialRectItem | null => {
+    const nearby = grid.queryRect(
+      x - padX,
+      y - padY,
+      x + tsz.w + padX,
+      y + tsz.h + padY,
+    );
+    for (const other of nearby) {
+      if (
+        rectsViolateClearance(
+          other.x,
+          other.y,
+          other.w,
+          other.h,
+          x,
+          y,
+          tsz.w,
+          tsz.h,
+          padX,
+          padY,
+        )
+      ) {
+        return other;
+      }
+    }
+    return null;
+  };
+
+  let hit: SpatialRectItem | null = null;
+  for (let iter = 0; iter < 16; iter++) {
+    hit = collidesAt(target.x, target.y);
+    if (!hit) return doc;
+    const pushRightX = Math.ceil(hit.x + hit.w + padX);
+    const pushDownY = Math.ceil(hit.y + hit.h + padY);
+    const dxRight = pushRightX - target.x;
+    const dyDown = pushDownY - target.y;
+    if (dxRight > 0 && dxRight <= dyDown) {
+      target.x = pushRightX;
+    } else {
+      target.y = pushDownY;
+    }
+  }
+
+  // If still colliding inside a dense grid, place cleanly below the field's lowest card
+  if (collidesAt(target.x, target.y)) {
+    let maxY = target.y;
+    for (const c of doc.cards) {
+      if (c.id === target.id) continue;
+      if (c.y + c.h > maxY) maxY = c.y + c.h;
+    }
+    target.y = Math.ceil(maxY + padY + 48);
+  }
+
+  return doc;
+}
+
 export function resolveFieldOverlaps(
   doc: FieldDocument,
   opts?: { padX?: number; padY?: number; boxPad?: number },
@@ -554,12 +809,23 @@ export function resolveFieldOverlaps(
   const padX = opts?.padX ?? 36;
   const padY = opts?.padY ?? 32;
   const boxPad = opts?.boxPad ?? 52;
+  const maxPad = Math.max(padX, padY, boxPad);
 
   const boxIds = new Set(doc.boxes.map((b) => b.id));
-  const obstacles: LayoutObstacle[] = [];
+  const membersByBox = new Map<string, Card[]>();
+  for (const card of doc.cards) {
+    if (card.boxId && boxIds.has(card.boxId)) {
+      let arr = membersByBox.get(card.boxId);
+      if (!arr) {
+        arr = [];
+        membersByBox.set(card.boxId, arr);
+      }
+      arr.push(card);
+    }
+  }
 
+  const obstacles: LayoutObstacle[] = [];
   for (const box of doc.boxes) {
-    const members = doc.cards.filter((c) => c.boxId === box.id);
     obstacles.push({
       kind: "box",
       id: box.id,
@@ -568,7 +834,7 @@ export function resolveFieldOverlaps(
       w: box.w,
       h: box.h,
       box,
-      members,
+      members: membersByBox.get(box.id) ?? [],
     });
   }
 
@@ -588,6 +854,12 @@ export function resolveFieldOverlaps(
 
   if (obstacles.length <= 1) return doc;
 
+  const useGrid = obstacles.length > 48;
+  const grid = useGrid ? new SpatialHashGrid<LayoutObstacle>(512) : null;
+  if (grid) {
+    for (const obs of obstacles) grid.insert(obs);
+  }
+
   const MAX_PASSES = 12;
   for (let pass = 0; pass < MAX_PASSES; pass++) {
     obstacles.sort((a, b) => {
@@ -596,12 +868,28 @@ export function resolveFieldOverlaps(
       return a.id.localeCompare(b.id);
     });
 
+    const rankOf = new Map<string, number>();
+    if (grid) {
+      obstacles.forEach((o, idx) => rankOf.set(o.id, idx));
+    }
+
     let movedAny = false;
 
     for (let i = 0; i < obstacles.length; i++) {
       const A = obstacles[i]!;
-      for (let j = i + 1; j < obstacles.length; j++) {
-        const B = obstacles[j]!;
+      const candidates = grid
+        ? grid.queryRect(
+            A.x - maxPad,
+            A.y - maxPad,
+            A.x + A.w + maxPad,
+            A.y + A.h + maxPad,
+          )
+        : obstacles.slice(i + 1);
+
+      for (const B of candidates) {
+        if (B.id === A.id) continue;
+        if (grid && (rankOf.get(B.id) ?? 0) <= i) continue;
+
         const reqX =
           A.kind === "box" && B.kind === "box"
             ? boxPad
@@ -634,6 +922,7 @@ export function resolveFieldOverlaps(
         } else {
           moveObstacle(B, B.x, pushDownY);
         }
+        grid?.update(B);
         movedAny = true;
       }
     }
@@ -654,7 +943,50 @@ export function findOpenSpot(
   const startX = nearCard && nearSz ? nearCard.x + nearSz.w + 48 : 80;
   const startY = nearCard ? nearCard.y : 80;
 
+  const stepX = Math.max(w + 56, 320);
+  const stepY = Math.max(h + 44, 170);
+  const maxScanX = startX + 16 * stepX + w + 128;
+  const maxScanY = startY + 16 * stepY + h + 128;
+
+  const useGrid = doc.cards.length > 64;
+  let grid: SpatialHashGrid<SpatialRectItem> | null = null;
+  if (useGrid) {
+    grid = new SpatialHashGrid<SpatialRectItem>(512);
+    for (const c of doc.cards) {
+      if (
+        c.x + c.w < startX - 128 ||
+        c.x > maxScanX ||
+        c.y + c.h < startY - 128 ||
+        c.y > maxScanY
+      ) {
+        continue;
+      }
+      const sz = estimateVisualCardSize(c);
+      grid.insert({ id: c.id, x: c.x, y: c.y, w: sz.w, h: sz.h });
+    }
+    for (const b of doc.boxes) {
+      if (
+        b.x + b.w < startX - 128 ||
+        b.x > maxScanX ||
+        b.y + b.h < startY - 128 ||
+        b.y > maxScanY
+      ) {
+        continue;
+      }
+      grid.insert({ id: b.id, x: b.x, y: b.y, w: b.w, h: b.h });
+    }
+  }
+
   const isFree = (x: number, y: number): boolean => {
+    if (grid) {
+      const nearby = grid.queryRect(x - 32, y - 32, x + w + 32, y + h + 32);
+      for (const item of nearby) {
+        if (rectsViolateClearance(x, y, w, h, item.x, item.y, item.w, item.h, 32, 32)) {
+          return false;
+        }
+      }
+      return true;
+    }
     for (const c of doc.cards) {
       const sz = estimateVisualCardSize(c);
       if (rectsViolateClearance(x, y, w, h, c.x, c.y, sz.w, sz.h, 32, 32)) {
@@ -679,9 +1011,6 @@ export function findOpenSpot(
       return { x: nearCard.x, y: belowY };
     }
   }
-
-  const stepX = Math.max(w + 56, 320);
-  const stepY = Math.max(h + 44, 170);
 
   for (let ring = 0; ring < 16; ring++) {
     for (let col = 0; col <= ring; col++) {

@@ -10,6 +10,7 @@ import type {
   PutWireInput,
   RunReport,
 } from "../types.js";
+import type { FieldSyncDelta } from "./spatial-index.js";
 
 export type TransportMode = "mcp" | "http";
 
@@ -60,6 +61,7 @@ export interface SyncPayload {
   messageId?: string;
   text?: string;
   wireFromChat?: boolean;
+  clientRevision?: number;
 }
 
 export interface AdoptPayload {
@@ -98,13 +100,34 @@ export interface RunResultPayload {
 
 export interface TransportCallbacks {
   onSnapshot: (snapshot: EnrichedFieldSnapshot, report?: RunReport) => void;
+  onDelta?: (delta: FieldSyncDelta) => void;
   onModeChange: (
     mode: TransportMode,
     caps: { canMessage: boolean; canUpdateContext: boolean; canOpenLinks: boolean },
   ) => void;
   onAssetResolved?: (assetId: string, url: string) => void;
   onToolInput?: (args: Record<string, unknown>) => void;
+  onThemeChange?: () => void;
   onError?: (msg: string) => void;
+}
+
+function isFieldSyncDelta(val: unknown): val is FieldSyncDelta {
+  return (
+    Boolean(val) &&
+    typeof val === "object" &&
+    (val as Record<string, unknown>).delta === true &&
+    typeof (val as Record<string, unknown>).revision === "number"
+  );
+}
+
+function extractDelta(raw: unknown): FieldSyncDelta | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const sc =
+    "structuredContent" in obj && obj.structuredContent && typeof obj.structuredContent === "object"
+      ? (obj.structuredContent as Record<string, unknown>)
+      : obj;
+  return isFieldSyncDelta(sc) ? sc : null;
 }
 
 function isEnrichedSnapshot(val: unknown): val is EnrichedFieldSnapshot {
@@ -162,14 +185,20 @@ export class FieldTransport {
   private sse: EventSource | null = null;
   private cb: TransportCallbacks;
   private currentFieldGetter: () => string;
+  private currentStateGetter?: () => { revision?: number; activeCount: number };
 
   // CSP-safe blob URL cache for MCP App mode
   private assetBlobCache = new Map<string, string>();
   private assetPending = new Set<string>();
 
-  constructor(cb: TransportCallbacks, currentFieldGetter: () => string) {
+  constructor(
+    cb: TransportCallbacks,
+    currentFieldGetter: () => string,
+    currentStateGetter?: () => { revision?: number; activeCount: number },
+  ) {
     this.cb = cb;
     this.currentFieldGetter = currentFieldGetter;
+    this.currentStateGetter = currentStateGetter;
   }
 
   public async init(): Promise<void> {
@@ -183,7 +212,7 @@ export class FieldTransport {
 
   private async tryConnectMcp(): Promise<boolean> {
     try {
-      const app = new App({ name: "Tinking", version: "0.5.0" }, {});
+      const app = new App({ name: "Tinking", version: "0.6.0" }, {});
 
       // Register handlers BEFORE connect() so no notification is missed
       app.ontoolinput = (params) => {
@@ -202,6 +231,7 @@ export class FieldTransport {
       app.onhostcontextchanged = (ctx) => {
         if (ctx?.theme) applyDocumentTheme(ctx.theme);
         if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+        this.cb.onThemeChange?.();
       };
 
       const connectPromise = app.connect().then(() => true);
@@ -253,9 +283,25 @@ export class FieldTransport {
       const scheduleRefresh = (ev?: MessageEvent) => {
         if (ev && typeof ev.data === "string" && ev.data) {
           try {
-            const parsed = JSON.parse(ev.data) as { field?: string; presence?: boolean };
-            if (!parsed.presence && parsed.field && parsed.field !== this.currentFieldGetter()) {
-              return;
+            const parsed = JSON.parse(ev.data) as {
+              field?: string;
+              presence?: boolean;
+              revision?: number;
+              activeCount?: number;
+            };
+            if (!parsed.presence && parsed.field) {
+              if (parsed.field !== this.currentFieldGetter()) {
+                return;
+              }
+              const cur = this.currentStateGetter?.();
+              if (
+                cur &&
+                typeof parsed.revision === "number" &&
+                cur.revision === parsed.revision &&
+                (typeof parsed.activeCount !== "number" || cur.activeCount === parsed.activeCount)
+              ) {
+                return;
+              }
             }
           } catch {
             // proceed with refresh
@@ -342,6 +388,11 @@ export class FieldTransport {
         name: "app_sync",
         arguments: payload as unknown as Record<string, unknown>,
       });
+      const delta = extractDelta(res);
+      if (delta) {
+        if (!opts?.silent && this.cb.onDelta) this.cb.onDelta(delta);
+        return null;
+      }
       const extracted = extractSnapshotAndReport(res);
       if (extracted) {
         if (!opts?.silent) this.cb.onSnapshot(extracted.snapshot, extracted.report);
@@ -360,6 +411,11 @@ export class FieldTransport {
       throw new Error(errText || `HTTP ${res.status}`);
     }
     const json = await res.json();
+    const delta = extractDelta(json);
+    if (delta) {
+      if (!opts?.silent && this.cb.onDelta) this.cb.onDelta(delta);
+      return null;
+    }
     const extracted = extractSnapshotAndReport(json);
     if (extracted) {
       if (!opts?.silent) this.cb.onSnapshot(extracted.snapshot, extracted.report);

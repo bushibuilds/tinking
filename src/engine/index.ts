@@ -3,6 +3,7 @@ export { evaluateExpr, evaluatePredicate } from "./expr.js";
 export {
   getHarnessAdapter,
   getHarnessCatalog,
+  isSafeSessionId,
   registerHarnessAdapter,
   resolveAgentConfig,
   unregisterHarnessAdapter,
@@ -12,10 +13,12 @@ export {
   type ResolvedAgentConfig,
 } from "./harnesses.js";
 export {
+  buildDocLookupIndex,
   computeCardTrust,
   computeWireTrust,
   fingerprintWire,
   sha256,
+  type DocLookupIndex,
 } from "./hash.js";
 export {
   inferMimeType,
@@ -45,6 +48,10 @@ export {
   moveBoxWithMembers,
   packAndFitBoxes,
   resolveFieldOverlaps,
+  resolveSingleCardOverlap,
+  SpatialHashGrid,
   syncBoxMembership,
+  syncSingleCardBoxMembership,
+  type SpatialRectItem,
 } from "./spatial.js";
 export { DispatchSupervisor } from "./supervisor.js";

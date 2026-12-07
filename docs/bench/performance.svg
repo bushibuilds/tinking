@@ -43,8 +43,9 @@
   <text x="48" y="76" class="sans subtitle">Clean-sheet spatial containment, atomic persistence, and zero-eval multi-wave /compute + ? DAG execution</text>
 
   <!-- Hero Pill -->
-  <rect x="936" y="32" width="296" height="44" rx="10" fill="#064e3b" fill-opacity="0.45" stroke="#10b981" stroke-opacity="0.6"/>
-  <text x="1084" y="59" text-anchor="middle" class="mono badge-text">30,000 cards: 156.45 ms (&lt; 1,000 ms)</text>
+  <rect x="752" y="30" width="480" height="48" rx="10" fill="#064e3b" fill-opacity="0.45" stroke="#10b981" stroke-opacity="0.6"/>
+  <text x="992" y="51" text-anchor="middle" class="mono badge-text">30k save: 45.73 ms (&lt; 1,000 ms)</text>
+  <text x="992" y="68" text-anchor="middle" class="mono" fill="#a7f3d0" font-size="11">50k canvas: query 0.0424ms · drag 0.0079ms</text>
 
   <!-- Panel A: Spatial Bulk Save & Box Containment -->
   <rect x="48" y="112" width="576" height="436" rx="14" fill="#111827" stroke="#1e293b" stroke-width="1.2"/>
@@ -68,24 +69,24 @@
   <text x="592.0" y="198.0" text-anchor="end" class="mono" fill="#fbbf24" font-size="11">1,000 ms target budget</text>
 
   <!-- Area & Line A -->
-  <polygon points="116,488 116.0,487.7 236.0,487.1 356.0,484.4 476.0,476.9 596.0,440.1 596.0,488" fill="url(#cyanArea)"/>
-  <polyline points="116.0,487.7 236.0,487.1 356.0,484.4 476.0,476.9 596.0,440.1" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+  <polygon points="116,488 116.0,487.8 236.0,487.3 356.0,485.2 476.0,481.1 596.0,474.0 596.0,488" fill="url(#cyanArea)"/>
+  <polyline points="116.0,487.8 236.0,487.3 356.0,485.2 476.0,481.1 596.0,474.0" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
 
   <!-- Data points A -->
-  <circle cx="116.0" cy="487.7" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
-  <text x="112.0" y="473.7" text-anchor="start" class="mono val-label">0.87ms</text>
+  <circle cx="116.0" cy="487.8" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
+  <text x="112.0" y="473.8" text-anchor="start" class="mono val-label">0.57ms</text>
   <text x="116.0" y="510.0" text-anchor="middle" class="mono axis-label">100</text>
-  <circle cx="236.0" cy="487.1" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
-  <text x="236.0" y="473.1" text-anchor="middle" class="mono val-label">3.03ms</text>
+  <circle cx="236.0" cy="487.3" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
+  <text x="236.0" y="473.3" text-anchor="middle" class="mono val-label">2.25ms</text>
   <text x="236.0" y="510.0" text-anchor="middle" class="mono axis-label">1k</text>
-  <circle cx="356.0" cy="484.4" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
-  <text x="356.0" y="470.4" text-anchor="middle" class="mono val-label">11.62ms</text>
+  <circle cx="356.0" cy="485.2" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
+  <text x="356.0" y="471.2" text-anchor="middle" class="mono val-label">9ms</text>
   <text x="356.0" y="510.0" text-anchor="middle" class="mono axis-label">5k</text>
-  <circle cx="476.0" cy="476.9" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
-  <text x="476.0" y="462.9" text-anchor="middle" class="mono val-label">36.24ms</text>
+  <circle cx="476.0" cy="481.1" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
+  <text x="476.0" y="467.1" text-anchor="middle" class="mono val-label">22.56ms</text>
   <text x="476.0" y="510.0" text-anchor="middle" class="mono axis-label">15k</text>
-  <circle cx="596.0" cy="440.1" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
-  <text x="600.0" y="426.1" text-anchor="end" class="mono val-label">156.45ms</text>
+  <circle cx="596.0" cy="474.0" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
+  <text x="600.0" y="460.0" text-anchor="end" class="mono val-label">45.73ms</text>
   <text x="596.0" y="510.0" text-anchor="middle" class="mono axis-label">30k</text>
 
   <text x="356" y="534" text-anchor="middle" class="sans axis-label">Cards on Field (with 20 Spatial Boxes)</text>
@@ -98,36 +99,36 @@
   <!-- Gridlines B -->
   <line x1="724" y1="488.0" x2="1204" y2="488.0" stroke="#1e293b" stroke-width="1"/>
   <text x="714" y="492.0" text-anchor="end" class="mono axis-label">0ms</text>
-  <line x1="724" y1="408.8" x2="1204" y2="408.8" stroke="#1e293b" stroke-width="1"/>
-  <text x="714" y="412.8" text-anchor="end" class="mono axis-label">42ms</text>
-  <line x1="724" y1="331.4" x2="1204" y2="331.4" stroke="#1e293b" stroke-width="1"/>
-  <text x="714" y="335.4" text-anchor="end" class="mono axis-label">83ms</text>
-  <line x1="724" y1="252.2" x2="1204" y2="252.2" stroke="#1e293b" stroke-width="1"/>
-  <text x="714" y="256.2" text-anchor="end" class="mono axis-label">125ms</text>
-  <line x1="724" y1="174.8" x2="1204" y2="174.8" stroke="#1e293b" stroke-width="1"/>
-  <text x="714" y="178.8" text-anchor="end" class="mono axis-label">166ms</text>
+  <line x1="724" y1="408.3" x2="1204" y2="408.3" stroke="#1e293b" stroke-width="1"/>
+  <text x="714" y="412.3" text-anchor="end" class="mono axis-label">16ms</text>
+  <line x1="724" y1="328.6" x2="1204" y2="328.6" stroke="#1e293b" stroke-width="1"/>
+  <text x="714" y="332.6" text-anchor="end" class="mono axis-label">32ms</text>
+  <line x1="724" y1="253.9" x2="1204" y2="253.9" stroke="#1e293b" stroke-width="1"/>
+  <text x="714" y="257.9" text-anchor="end" class="mono axis-label">47ms</text>
+  <line x1="724" y1="174.2" x2="1204" y2="174.2" stroke="#1e293b" stroke-width="1"/>
+  <text x="714" y="178.2" text-anchor="end" class="mono axis-label">63ms</text>
 
   <!-- Bars B -->
-  <rect x="750.4" y="483.4" width="67.2" height="4.6" rx="6" fill="url(#barGrad)"/>
-  <text x="784.0" y="473.4" text-anchor="middle" class="mono val-label">2.44ms</text>
+  <rect x="750.4" y="477.6" width="67.2" height="10.4" rx="6" fill="url(#barGrad)"/>
+  <text x="784.0" y="467.6" text-anchor="middle" class="mono val-label">2.09ms</text>
   <text x="784.0" y="510.0" text-anchor="middle" class="mono axis-label">10</text>
-  <text x="784.0" y="526.0" text-anchor="middle" class="mono" fill="#64748b" font-size="10">4,098/s</text>
-  <rect x="870.4" y="481.2" width="67.2" height="6.8" rx="6" fill="url(#barGrad)"/>
-  <text x="904.0" y="471.2" text-anchor="middle" class="mono val-label">3.62ms</text>
+  <text x="784.0" y="526.0" text-anchor="middle" class="mono" fill="#64748b" font-size="10">4,785/s</text>
+  <rect x="870.4" y="477.7" width="67.2" height="10.3" rx="6" fill="url(#barGrad)"/>
+  <text x="904.0" y="467.7" text-anchor="middle" class="mono val-label">2.06ms</text>
   <text x="904.0" y="510.0" text-anchor="middle" class="mono axis-label">100</text>
-  <text x="904.0" y="526.0" text-anchor="middle" class="mono" fill="#64748b" font-size="10">27,624/s</text>
-  <rect x="990.4" y="446.9" width="67.2" height="41.1" rx="6" fill="url(#barGrad)"/>
-  <text x="1024.0" y="436.9" text-anchor="middle" class="mono val-label">21.81ms</text>
+  <text x="904.0" y="526.0" text-anchor="middle" class="mono" fill="#64748b" font-size="10">48,544/s</text>
+  <rect x="990.4" y="436.4" width="67.2" height="51.6" rx="6" fill="url(#barGrad)"/>
+  <text x="1024.0" y="426.4" text-anchor="middle" class="mono val-label">10.36ms</text>
   <text x="1024.0" y="510.0" text-anchor="middle" class="mono axis-label">1,000</text>
-  <text x="1024.0" y="526.0" text-anchor="middle" class="mono" fill="#64748b" font-size="10">45,851/s</text>
+  <text x="1024.0" y="526.0" text-anchor="middle" class="mono" fill="#64748b" font-size="10">96,525/s</text>
   <rect x="1110.4" y="236.8" width="67.2" height="251.2" rx="6" fill="url(#barGrad)"/>
-  <text x="1144.0" y="226.8" text-anchor="middle" class="mono val-label">133.16ms</text>
+  <text x="1144.0" y="226.8" text-anchor="middle" class="mono val-label">50.44ms</text>
   <text x="1144.0" y="510.0" text-anchor="middle" class="mono axis-label">10,000</text>
-  <text x="1144.0" y="526.0" text-anchor="middle" class="mono" fill="#64748b" font-size="10">75,098/s</text>
+  <text x="1144.0" y="526.0" text-anchor="middle" class="mono" fill="#64748b" font-size="10">198,255/s</text>
 
   <text x="964" y="542" text-anchor="middle" class="sans axis-label">Input Records Processed Across 4 DAG Waves</text>
 
   <!-- Footer -->
-  <text x="48" y="614" class="mono footer">Node v24.1.0 · darwin/arm64 · Generated 2026-12-07T16:33:03.765Z</text>
-  <text x="1232" y="614" text-anchor="end" class="mono footer">docs/bench/performance.svg · Tinking v0.5.0</text>
+  <text x="48" y="614" class="mono footer">Node v24.1.0 · darwin/arm64 · Generated 2026-12-07T18:19:40.495Z</text>
+  <text x="1232" y="614" text-anchor="end" class="mono footer">docs/bench/performance.svg · Tinking v0.6.0</text>
 </svg>

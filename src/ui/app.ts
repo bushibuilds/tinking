@@ -23,6 +23,9 @@ import type {
 } from "../types.js";
 import {
   WIRE_BADGE_MAP,
+  clearRetainedDom,
+  getMountedBoxEl,
+  getMountedCardEl,
   getRectForNode,
   parseAgentHeaderLine,
   populateAgentSelects,
@@ -31,11 +34,14 @@ import {
   renderPresence,
   renderWires,
   rewriteAgentHeaderLine,
+  updateIncidentWireDom,
   type RenderHandlers,
 } from "./render.js";
+import { MacroCanvasRenderer } from "./macro-canvas.js";
+import { ClientSpatialIndex, type FieldSyncDelta } from "./spatial-index.js";
 import { FieldTransport, type SyncPayload } from "./transport.js";
 
-const MIN_ZOOM = 0.2;
+const MIN_ZOOM = 0.012;
 const MAX_ZOOM = 2.2;
 const FOCUS_ANIM_MS = 240;
 const MAGNETIC_DELAY_MS = 200;
@@ -44,6 +50,8 @@ const PRECISION_ESCAPE_SELECTOR =
 
 // ---- DOM References ----
 const viewport = document.getElementById("canvas-viewport") as HTMLElement;
+const macroCanvasEl = document.getElementById("macro-canvas") as HTMLCanvasElement | null;
+const macroRenderer = macroCanvasEl ? new MacroCanvasRenderer(macroCanvasEl) : null;
 const world = document.getElementById("world") as HTMLElement;
 const boxLayer = document.getElementById("box-layer") as HTMLElement;
 const boxDrawPreview = document.getElementById("box-draw-preview") as HTMLElement;
@@ -270,6 +278,10 @@ let magneticCardId: string | null = null;
 let magneticArmed = false;
 let magneticYielded = false;
 let magneticTimer: number | null = null;
+const spatialIndex = new ClientSpatialIndex();
+let isMacroMode = false;
+let lastVisibleCardCount = 0;
+let viewportRaf: number | null = null;
 let lastRenderedCanvasSig = "";
 
 // ---- Helpers ----
@@ -307,6 +319,7 @@ function worldToScreen(wx: number, wy: number): { x: number; y: number } {
 }
 
 function saveLocalCache(snap: EnrichedFieldSnapshot): void {
+  if (snap.doc.cards.length > 1200) return;
   try {
     localStorage.setItem(`tinking:field:${snap.doc.name}`, JSON.stringify(snap));
   } catch {
@@ -339,7 +352,11 @@ function scheduleCoalescedSync(key: string, payload: SyncPayload, delayMs = 90):
   if (existing) window.clearTimeout(existing.timer);
   const timer = window.setTimeout(() => {
     pendingMoveTimers.delete(key);
-    void transport.sync(payload).catch((e) => showToast(String(e)));
+    const withRev: SyncPayload =
+      typeof snapshot.doc.revision === "number" && payload.clientRevision === undefined
+        ? { ...payload, clientRevision: snapshot.doc.revision }
+        : payload;
+    void transport.sync(withRev).catch((e) => showToast(String(e)));
   }, delayMs);
   pendingMoveTimers.set(key, { timer, payload });
 }
@@ -376,6 +393,7 @@ function animateCameraTo(target: CameraState, durationMs = FOCUS_ANIM_MS, onDone
     };
     applyCameraTransform();
     if (rawT < 1) {
+      if (isMacroMode) syncViewportDomOrMacro();
       cameraAnimRaf = requestAnimationFrame(tick);
     } else {
       cameraAnimRaf = null;
@@ -386,33 +404,26 @@ function animateCameraTo(target: CameraState, durationMs = FOCUS_ANIM_MS, onDone
   cameraAnimRaf = requestAnimationFrame(tick);
 }
 
+function scheduleViewportFrame(): void {
+  if (viewportRaf !== null) return;
+  viewportRaf = requestAnimationFrame(() => {
+    viewportRaf = null;
+    applyCameraTransform();
+    syncViewportDomOrMacro();
+  });
+}
+
 function fitAll(animate = false): void {
-  const items = [
-    ...snapshot.doc.cards.map((c) => ({
-      x: c.x,
-      y: c.y,
-      w: c.w,
-      h: measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H,
-    })),
-    ...snapshot.doc.boxes.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h })),
-  ];
+  const bounds = spatialIndex.getBounds();
   const rect = viewport.getBoundingClientRect();
-  if (items.length === 0 || rect.width === 0 || rect.height === 0) {
+  if (!bounds || rect.width === 0 || rect.height === 0) {
     camera = { x: 60, y: 80, zoom: 1 };
     applyCameraTransform();
+    syncViewportDomOrMacro();
     return;
   }
 
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const it of items) {
-    minX = Math.min(minX, it.x);
-    minY = Math.min(minY, it.y);
-    maxX = Math.max(maxX, it.x + it.w);
-    maxY = Math.max(maxY, it.y + it.h);
-  }
+  const { minX, minY, maxX, maxY } = bounds;
   const pad = 74;
   const contentW = Math.max(100, maxX - minX);
   const contentH = Math.max(100, maxY - minY);
@@ -432,6 +443,7 @@ function fitAll(animate = false): void {
   } else {
     camera = target;
     applyCameraTransform();
+    syncViewportDomOrMacro();
   }
 }
 
@@ -489,7 +501,7 @@ function getUntransformedCardScreenRect(cardId: string): {
   width: number;
   height: number;
 } | null {
-  const card = snapshot.doc.cards.find((c) => c.id === cardId);
+  const card = spatialIndex.cardById.get(cardId);
   if (!card) return null;
   const h = measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
   const topLeft = worldToScreen(card.x, card.y);
@@ -606,17 +618,79 @@ cardLayer.addEventListener("pointerout", (e) => {
 });
 
 function computeCanvasRenderSig(snap: EnrichedFieldSnapshot): string {
-  return JSON.stringify({
-    field: snap.doc.name,
-    paused: snap.doc.autoDispatchPaused ?? false,
-    defaults: snap.doc.defaults ?? null,
-    cards: snap.doc.cards,
-    boxes: snap.doc.boxes,
-    wires: snap.doc.wires,
-    cardTrust: snap.cardTrust,
-    wireTrust: snap.wireTrust,
-    active: snap.activeDispatches ?? [],
-  });
+  return `${snap.doc.name}|${snap.doc.revision ?? 0}|${snap.doc.updatedAt}|${snap.doc.cards.length}|${snap.doc.boxes.length}|${snap.doc.wires.length}|${snap.doc.autoDispatchPaused ? 1 : 0}|${(snap.activeDispatches ?? []).join(",")}`;
+}
+
+function withClientRev(payload: SyncPayload): SyncPayload {
+  return typeof snapshot.doc.revision === "number" && payload.clientRevision === undefined
+    ? { ...payload, clientRevision: snapshot.doc.revision }
+    : payload;
+}
+
+function optimisticRemoveCards(cardIds: string[]): void {
+  if (cardIds.length === 0) return;
+  const incidentWires = new Set<string>();
+  for (const id of cardIds) {
+    for (const w of spatialIndex.getIncidentWires(id)) {
+      incidentWires.add(w.id);
+    }
+    chatDrafts.delete(id);
+    chatScrollTops.delete(id);
+    chatLastMsgCounts.delete(id);
+    chatLastStatuses.delete(id);
+  }
+  const rev = snapshot.doc.revision ?? 0;
+  spatialIndex.applyDelta(
+    snapshot,
+    {
+      delta: true,
+      field: currentField,
+      baseRevision: rev,
+      revision: rev,
+      deletedCardIds: cardIds,
+      ...(incidentWires.size > 0 ? { deletedWireIds: [...incidentWires] } : {}),
+    },
+    measuredCardHeights,
+  );
+}
+
+function optimisticRemoveBox(boxId: string): void {
+  const members = spatialIndex.membersByBoxId.get(boxId);
+  if (members) {
+    for (const cid of members) {
+      const c = spatialIndex.cardById.get(cid);
+      if (c) c.boxId = null;
+    }
+  }
+  const incidentWires = spatialIndex.getIncidentWires(boxId).map((w) => w.id);
+  const rev = snapshot.doc.revision ?? 0;
+  spatialIndex.applyDelta(
+    snapshot,
+    {
+      delta: true,
+      field: currentField,
+      baseRevision: rev,
+      revision: rev,
+      deletedBoxIds: [boxId],
+      ...(incidentWires.length > 0 ? { deletedWireIds: incidentWires } : {}),
+    },
+    measuredCardHeights,
+  );
+}
+
+function optimisticRemoveWire(wireId: string): void {
+  const rev = snapshot.doc.revision ?? 0;
+  spatialIndex.applyDelta(
+    snapshot,
+    {
+      delta: true,
+      field: currentField,
+      baseRevision: rev,
+      revision: rev,
+      deletedWireIds: [wireId],
+    },
+    measuredCardHeights,
+  );
 }
 
 // ---- Transport Bridge ----
@@ -625,37 +699,55 @@ const transport = new FieldTransport(
     onSnapshot(next, report) {
       setBootLoading(false);
       const prevField = currentField;
-      const prevZoomBucket = camera.zoom < 0.55;
+      const prevDocField = snapshot.doc.name;
       snapshot = next;
       currentField = next.doc.name || currentField;
+      const fieldChanged = prevField !== currentField || prevDocField !== currentField;
+      if (fieldChanged) {
+        clearRetainedDom();
+        measuredCardHeights.clear();
+        chatScrollTops.clear();
+        chatLastMsgCounts.clear();
+        chatLastStatuses.clear();
+      }
       saveLocalCache(next);
       if (report) lastReport = report;
       updateFieldSelector();
 
       const nextSig = computeCanvasRenderSig(next);
-      if (!hasAppliedInitialFit && (next.doc.cards.length > 0 || next.doc.boxes.length > 0)) {
-        hasAppliedInitialFit = true;
-        renderAll();
-        fitAll(false);
-        if (prevZoomBucket !== (camera.zoom < 0.55)) renderAll();
-        return;
-      }
-
       // Skip tearing down hovered card/wire DOM when only presence heartbeats or field list refreshed!
       if (
         !report &&
-        prevField === currentField &&
+        !fieldChanged &&
         nextSig === lastRenderedCanvasSig &&
-        cardLayer.childElementCount === next.doc.cards.length
+        spatialIndex.cardById.size === next.doc.cards.length
       ) {
         renderPresence(presenceChips, next.presence);
         updateHudActions();
         return;
       }
 
+      spatialIndex.rebuild(next.doc, measuredCardHeights);
+
+      if (!hasAppliedInitialFit && (next.doc.cards.length > 0 || next.doc.boxes.length > 0)) {
+        hasAppliedInitialFit = true;
+        fitAll(false);
+        updateHudActions();
+        lastRenderedCanvasSig = nextSig;
+        return;
+      }
+
       applyCameraTransform();
       renderAll();
-      if (prevZoomBucket !== (camera.zoom < 0.55)) renderAll();
+    },
+    onDelta(delta: FieldSyncDelta) {
+      setBootLoading(false);
+      if (delta.field !== currentField) return;
+      spatialIndex.applyDelta(snapshot, delta, measuredCardHeights);
+      saveLocalCache(snapshot);
+      if (delta.fields) updateFieldSelector();
+      lastRenderedCanvasSig = computeCanvasRenderSig(snapshot);
+      renderAll();
     },
     onModeChange(mode, caps) {
       transportBadge.textContent = mode === "mcp" ? "MCP App" : "Web · SSE";
@@ -671,11 +763,18 @@ const transport = new FieldTransport(
         currentField = args.field;
       }
     },
+    onThemeChange() {
+      if (isMacroMode) scheduleViewportFrame();
+    },
     onError(msg) {
       showToast(`Error: ${msg}`);
     },
   },
   () => currentField,
+  () => ({
+    revision: snapshot.doc.revision,
+    activeCount: snapshot.activeDispatches?.length ?? 0,
+  }),
 );
 
 // ---- Render Pipeline ----
@@ -685,7 +784,7 @@ const renderHandlers: RenderHandlers = {
   },
   onToggleTodo(cardId, lineIndex) {
     // Optimistic instant toggle (0ms)
-    const card = snapshot.doc.cards.find((c) => c.id === cardId);
+    const card = spatialIndex.cardById.get(cardId);
     if (card) {
       const lines = card.text.split("\n");
       if (lines[lineIndex] !== undefined) {
@@ -703,7 +802,7 @@ const renderHandlers: RenderHandlers = {
       }
     }
     void transport
-      .sync({ action: "toggle_todo", field: currentField, cardId, lineIndex })
+      .sync(withClientRev({ action: "toggle_todo", field: currentField, cardId, lineIndex }))
       .catch((e) => showToast(String(e)));
   },
   onAdoptCard(card) {
@@ -754,13 +853,10 @@ const renderHandlers: RenderHandlers = {
   },
   onDeleteBox(boxId) {
     if (selectedBoxId === boxId) selectedBoxId = null;
-    snapshot.doc.boxes = snapshot.doc.boxes.filter((b) => b.id !== boxId);
-    for (const c of snapshot.doc.cards) {
-      if (c.boxId === boxId) c.boxId = null;
-    }
+    optimisticRemoveBox(boxId);
     renderAll();
     void transport
-      .sync({ action: "delete_box", field: currentField, boxId })
+      .sync(withClientRev({ action: "delete_box", field: currentField, boxId }))
       .then(() => showToast("Box deleted"))
       .catch((e) => showToast(String(e)));
   },
@@ -898,7 +994,7 @@ function scheduleHeightReport(): void {
     if (sig === lastReportedHeightSig) return;
     lastReportedHeightSig = sig;
     void transport
-      .sync({ action: "report_heights", field: currentField, heights }, { silent: true })
+      .sync(withClientRev({ action: "report_heights", field: currentField, heights }))
       .catch(() => {});
   }, 450);
 }
@@ -985,7 +1081,11 @@ function updateHudActions(): void {
   btnAttachCtx.classList.toggle("hidden", !(transport.canUpdateContext && hasSelection));
 
   const { cards, boxes, wires } = snapshot.doc;
-  fieldStats.textContent = `${cards.length} card${cards.length === 1 ? "" : "s"} · ${boxes.length} box${boxes.length === 1 ? "" : "es"} · ${wires.length} wire${wires.length === 1 ? "" : "s"}`;
+  const cardsText =
+    cards.length > lastVisibleCardCount && lastVisibleCardCount > 0
+      ? `${cards.length.toLocaleString()} cards (${lastVisibleCardCount.toLocaleString()} in view)`
+      : `${cards.length.toLocaleString()} card${cards.length === 1 ? "" : "s"}`;
+  fieldStats.textContent = `${cardsText} · ${boxes.length.toLocaleString()} box${boxes.length === 1 ? "" : "es"} · ${wires.length.toLocaleString()} wire${wires.length === 1 ? "" : "s"}`;
 
   if (lastReport) {
     const parts: string[] = [`${lastReport.wavesExecuted} wave${lastReport.wavesExecuted === 1 ? "" : "s"}`];
@@ -1011,7 +1111,7 @@ function positionCardActionBar(): void {
   }
 
   const id = [...selectedCardIds][0];
-  const card = snapshot.doc.cards.find((c) => c.id === id);
+  const card = spatialIndex.cardById.get(id);
   if (!card) {
     cardActionBar.classList.remove("open");
     return;
@@ -1044,7 +1144,11 @@ function positionCardActionBar(): void {
   cardActionBar.style.top = `${top}px`;
 }
 
-function buildRenderState() {
+function buildRenderState(
+  visibleCards?: Card[],
+  visibleBoxes?: Box[],
+  visibleWires?: Wire[],
+) {
   const draftWire =
     activeDrag && activeDrag.kind === "wire"
       ? { x1: activeDrag.x1, y1: activeDrag.y1, x2: activeDrag.x2, y2: activeDrag.y2 }
@@ -1065,11 +1169,32 @@ function buildRenderState() {
     draftWire,
     measuredCardHeights,
     chatDrafts,
+    spatialIndex,
+    visibleCards,
+    visibleBoxes,
+    visibleWires,
   };
 }
 
-function renderAll(): void {
-  // Snapshot chat transcript scroll positions and focused composer before DOM rebuild
+function getViewportWorldBounds(overscanPx = 260): {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+} {
+  const rect = viewport.getBoundingClientRect();
+  const w = rect.width || window.innerWidth || 1280;
+  const h = rect.height || window.innerHeight || 800;
+  return {
+    minX: (-overscanPx - camera.x) / camera.zoom,
+    minY: (-overscanPx - camera.y) / camera.zoom,
+    maxX: (w + overscanPx - camera.x) / camera.zoom,
+    maxY: (h + overscanPx - camera.y) / camera.zoom,
+  };
+}
+
+function syncViewportDomOrMacro(): void {
+  // Snapshot chat transcript scroll positions and focused composer before incremental DOM diff
   cardLayer.querySelectorAll<HTMLElement>("[data-chat-transcript]").forEach((el) => {
     const cid = el.dataset.chatTranscript;
     if (cid) chatScrollTops.set(cid, el.scrollTop);
@@ -1081,41 +1206,81 @@ function renderAll(): void {
   const composerSelStart = focusedChatComposerId && activeEl ? activeEl.selectionStart : null;
   const composerSelEnd = focusedChatComposerId && activeEl ? activeEl.selectionEnd : null;
 
-  const state = buildRenderState();
+  const vb = getViewportWorldBounds(260);
+  const q = spatialIndex.queryViewport(vb.minX, vb.minY, vb.maxX, vb.maxY);
+  lastVisibleCardCount = q.cards.length;
 
-  renderBoxes(boxLayer, state, renderHandlers);
-  // Render cards before wires so content-hugging heights are measured first!
-  renderCards(cardLayer, state, renderHandlers);
-  renderWires(wireLayer, state, renderHandlers);
-  lastRenderedCanvasSig = computeCanvasRenderSig(snapshot);
-  magneticCardEl = null;
-  magneticCardId = null;
-  magneticArmed = false;
-  magneticYielded = false;
-  updateHudActions();
-  positionCardActionBar();
-  if (selectedWireId) {
-    const activeWire = snapshot.doc.wires.find((w) => w.id === selectedWireId);
-    if (!activeWire) {
-      closeWirePill(false);
-    } else if (document.activeElement !== wireLabelInput) {
-      wirePillKind = activeWire.kind;
-      wireLabelInput.value = activeWire.label || "";
-      refreshWirePillUI(activeWire);
+  const draftWire =
+    activeDrag && activeDrag.kind === "wire"
+      ? { x1: activeDrag.x1, y1: activeDrag.y1, x2: activeDrag.x2, y2: activeDrag.y2 }
+      : null;
+
+  isMacroMode =
+    Boolean(macroRenderer) &&
+    (camera.zoom < 0.24 || q.cards.length > 260 || q.wires.length > 320);
+
+  if (isMacroMode && macroRenderer) {
+    const promotedIds = new Set<string>(selectedCardIds);
+    if (focusedCardId) promotedIds.add(focusedCardId);
+    const promotedCards: Card[] = [];
+    for (const id of promotedIds) {
+      const c = spatialIndex.cardById.get(id);
+      if (c) promotedCards.push(c);
     }
+
+    macroRenderer.show(true);
+    macroRenderer.draw({
+      snapshot,
+      spatialIndex,
+      camera,
+      visibleBoxes: q.boxes,
+      visibleCards: q.cards,
+      visibleWires: q.wires,
+      promotedCardIds: promotedIds,
+      selectedWireId,
+      draftWire,
+    });
+
+    const macroState = buildRenderState(promotedCards, [], []);
+    renderBoxes(boxLayer, macroState, renderHandlers);
+    renderCards(cardLayer, macroState, renderHandlers);
+    renderWires(wireLayer, macroState, renderHandlers);
+  } else {
+    if (macroRenderer) macroRenderer.show(false);
+
+    const detailCardMap = new Map<string, Card>();
+    for (let i = 0; i < q.cards.length; i++) detailCardMap.set(q.cards[i].id, q.cards[i]);
+    for (const id of selectedCardIds) {
+      const c = spatialIndex.cardById.get(id);
+      if (c) detailCardMap.set(id, c);
+    }
+    if (focusedCardId) {
+      const c = spatialIndex.cardById.get(focusedCardId);
+      if (c) detailCardMap.set(focusedCardId, c);
+    }
+    if (snapshot.activeDispatches && snapshot.activeDispatches.length > 0) {
+      for (const id of snapshot.activeDispatches) {
+        const c = spatialIndex.cardById.get(id);
+        if (c && snapshot.parsed[id]?.kind === "chat") detailCardMap.set(id, c);
+      }
+    }
+
+    const visibleCards = Array.from(detailCardMap.values());
+    const state = buildRenderState(visibleCards, q.boxes, q.wires);
+    renderBoxes(boxLayer, state, renderHandlers);
+    renderCards(cardLayer, state, renderHandlers);
+    renderWires(wireLayer, state, renderHandlers);
   }
-  if (!activeDrag) scheduleHeightReport();
 
   // Restore chat scroll positions or auto-scroll ONLY on new message / active thinking transition
-  for (const card of snapshot.doc.cards) {
-    if (snapshot.parsed[card.id]?.kind !== "chat") continue;
-    const tr = cardLayer.querySelector<HTMLElement>(
-      `[data-chat-transcript="${CSS.escape(card.id)}"]`,
-    );
-    if (!tr) continue;
+  for (const tr of Array.from(cardLayer.querySelectorAll<HTMLElement>("[data-chat-transcript]"))) {
+    const cid = tr.dataset.chatTranscript;
+    if (!cid) continue;
+    const card = spatialIndex.cardById.get(cid);
+    if (!card) continue;
     const msgCount = card.meta?.chatMessages?.length ?? 0;
-    const prevCount = chatLastMsgCounts.get(card.id) ?? 0;
-    const prevStatus = chatLastStatuses.get(card.id) ?? "";
+    const prevCount = chatLastMsgCounts.get(cid) ?? 0;
+    const prevStatus = chatLastStatuses.get(cid) ?? "";
     const enteredBusy =
       (card.status === "queued" || card.status === "running") &&
       prevStatus !== "queued" &&
@@ -1123,12 +1288,12 @@ function renderAll(): void {
 
     if (msgCount > prevCount || enteredBusy) {
       tr.scrollTop = tr.scrollHeight;
-      chatScrollTops.set(card.id, tr.scrollTop);
-    } else if (chatScrollTops.has(card.id)) {
-      tr.scrollTop = chatScrollTops.get(card.id)!;
+      chatScrollTops.set(cid, tr.scrollTop);
+    } else if (chatScrollTops.has(cid)) {
+      tr.scrollTop = chatScrollTops.get(cid)!;
     }
-    chatLastMsgCounts.set(card.id, msgCount);
-    chatLastStatuses.set(card.id, card.status);
+    chatLastMsgCounts.set(cid, msgCount);
+    chatLastStatuses.set(cid, card.status);
   }
 
   // Restore active chat composer focus & cursor across SSE re-renders
@@ -1143,6 +1308,28 @@ function renderAll(): void {
       }
     }
   }
+}
+
+function renderAll(): void {
+  syncViewportDomOrMacro();
+  lastRenderedCanvasSig = computeCanvasRenderSig(snapshot);
+  magneticCardEl = null;
+  magneticCardId = null;
+  magneticArmed = false;
+  magneticYielded = false;
+  updateHudActions();
+  positionCardActionBar();
+  if (selectedWireId) {
+    const activeWire = spatialIndex.wireById.get(selectedWireId);
+    if (!activeWire) {
+      closeWirePill(false);
+    } else if (document.activeElement !== wireLabelInput) {
+      wirePillKind = activeWire.kind;
+      wireLabelInput.value = activeWire.label || "";
+      refreshWirePillUI(activeWire);
+    }
+  }
+  if (!activeDrag) scheduleHeightReport();
 
   if (focusedCardId) {
     const input = cardLayer.querySelector<HTMLInputElement>(
@@ -1320,8 +1507,9 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         },
       })
       .then((nextSnap) => {
-        if (urls.length > 0 && nextSnap) {
-          const created = nextSnap.doc.cards[nextSnap.doc.cards.length - 1];
+        const effSnap = nextSnap ?? snapshot;
+        if (urls.length > 0 && effSnap.doc.cards.length > 0) {
+          const created = effSnap.doc.cards[effSnap.doc.cards.length - 1];
           if (created) {
             void transport.unfurlUrl({ field: currentField, url: urls[0], cardId: created.id }).catch(() => {});
           }
@@ -1330,25 +1518,27 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
       .catch((e) => showToast(String(e)));
   } else if (editId) {
     if (!trimmed) {
-      snapshot.doc.cards = snapshot.doc.cards.filter((c) => c.id !== editId);
       selectedCardIds.delete(editId);
+      optimisticRemoveCards([editId]);
       renderAll();
       void transport
-        .sync({ action: "delete_card", field: currentField, cardId: editId })
+        .sync(withClientRev({ action: "delete_card", field: currentField, cardId: editId }))
         .catch((e) => showToast(String(e)));
     } else {
-      const existing = snapshot.doc.cards.find((c) => c.id === editId);
+      const existing = spatialIndex.cardById.get(editId);
       if (existing) {
         existing.text = text;
         existing.color = color;
         renderAll();
       }
       void transport
-        .sync({
-          action: "put_card",
-          field: currentField,
-          card: { id: editId, text, color },
-        })
+        .sync(
+          withClientRev({
+            action: "put_card",
+            field: currentField,
+            card: { id: editId, text, color },
+          }),
+        )
         .then(() => {
           const unfurled = existing?.meta?.unfurls || {};
           for (const u of urls) {
@@ -1375,11 +1565,11 @@ const WIRE_KIND_DESCRIPTIONS: Record<WireKind, string> = {
 };
 
 function getNodeDisplayName(nodeId: string): string {
-  const box = snapshot.doc.boxes.find((b) => b.id === nodeId);
+  const box = spatialIndex.boxById.get(nodeId);
   if (box) return `Box: ${box.title || box.id}`;
   const parsed = snapshot.parsed[nodeId];
   if (parsed?.title) return parsed.title;
-  const card = snapshot.doc.cards.find((c) => c.id === nodeId);
+  const card = spatialIndex.cardById.get(nodeId);
   if (card) return card.text.split(/\r?\n/)[0]?.slice(0, 28) || card.id;
   return nodeId;
 }
@@ -1404,7 +1594,7 @@ function refreshWirePillUI(wire: Wire): void {
   wireMetaInfo.textContent = `${authorLabel} · ${trustLabel} · ${wire.id}`;
   wireArmBtn.classList.toggle("hidden", !needsArm);
 
-  const fromIsBox = snapshot.doc.boxes.some((b) => b.id === wire.fromId);
+  const fromIsBox = spatialIndex.boxById.has(wire.fromId);
   wireReverseBtn.disabled = fromIsBox;
   wireReverseBtn.title = fromIsBox
     ? "Box context wires always flow from a Box into a Card"
@@ -1419,7 +1609,7 @@ function refreshWirePillUI(wire: Wire): void {
 }
 
 function openWirePill(wireId: string, clientX: number, clientY: number): void {
-  const wire = snapshot.doc.wires.find((w) => w.id === wireId);
+  const wire = spatialIndex.wireById.get(wireId);
   if (!wire) return;
 
   wirePillKind = wire.kind;
@@ -1440,9 +1630,7 @@ function renderWireKindChips(): void {
     btn.setAttribute("aria-label", `Wire kind ${kind}`);
     btn.addEventListener("click", () => {
       wirePillKind = kind;
-      const wire = selectedWireId
-        ? snapshot.doc.wires.find((w) => w.id === selectedWireId)
-        : undefined;
+      const wire = selectedWireId ? spatialIndex.wireById.get(selectedWireId) : undefined;
       if (wire) {
         if (wire.fromId === wire.toId && kind !== "loop") {
           showToast("Self-wires require loop kind");
@@ -1452,20 +1640,28 @@ function renderWireKindChips(): void {
         }
         wire.kind = kind;
         wire.label = wireLabelInput.value.trim();
+        const rev = snapshot.doc.revision ?? 0;
+        spatialIndex.applyDelta(
+          snapshot,
+          { delta: true, field: currentField, baseRevision: rev, revision: rev, updatedWires: [wire] },
+          measuredCardHeights,
+        );
         refreshWirePillUI(wire);
         renderAll();
         void transport
-          .sync({
-            action: "put_wire",
-            field: currentField,
-            wire: {
-              id: wire.id,
-              fromId: wire.fromId,
-              toId: wire.toId,
-              kind: wire.kind,
-              label: wire.label,
-            },
-          })
+          .sync(
+            withClientRev({
+              action: "put_wire",
+              field: currentField,
+              wire: {
+                id: wire.id,
+                fromId: wire.fromId,
+                toId: wire.toId,
+                kind: wire.kind,
+                label: wire.label,
+              },
+            }),
+          )
           .catch((e) => showToast(String(e)));
       } else {
         renderWireKindChips();
@@ -1477,56 +1673,75 @@ function renderWireKindChips(): void {
 
 function reverseSelectedWire(): void {
   if (!selectedWireId) return;
-  const wire = snapshot.doc.wires.find((w) => w.id === selectedWireId);
+  const wire = spatialIndex.wireById.get(selectedWireId);
   if (!wire) return;
-  if (snapshot.doc.boxes.some((b) => b.id === wire.fromId)) {
+  if (spatialIndex.boxById.has(wire.fromId)) {
     showToast("Box wires always flow from a Box into a Card");
     return;
   }
   const nextFromId = wire.toId;
   const nextToId = wire.fromId;
   const nextLabel = wireLabelInput.value.trim();
-  wire.fromId = nextFromId;
-  wire.toId = nextToId;
-  wire.kind = wirePillKind;
-  wire.label = nextLabel;
+  const updatedWire: Wire = {
+    ...wire,
+    fromId: nextFromId,
+    toId: nextToId,
+    kind: wirePillKind,
+    label: nextLabel,
+  };
+  const rev = snapshot.doc.revision ?? 0;
+  spatialIndex.applyDelta(
+    snapshot,
+    { delta: true, field: currentField, baseRevision: rev, revision: rev, updatedWires: [updatedWire] },
+    measuredCardHeights,
+  );
   refreshWirePillUI(wire);
   renderAll();
   showToast("Reversed wire direction");
   void transport
-    .sync({
-      action: "put_wire",
-      field: currentField,
-      wire: {
-        id: wire.id,
-        fromId: nextFromId,
-        toId: nextToId,
-        kind: wire.kind,
-        label: nextLabel,
-      },
-    })
+    .sync(
+      withClientRev({
+        action: "put_wire",
+        field: currentField,
+        wire: {
+          id: wire.id,
+          fromId: nextFromId,
+          toId: nextToId,
+          kind: wire.kind,
+          label: nextLabel,
+        },
+      }),
+    )
     .catch((e) => showToast(String(e)));
 }
 
 function closeWirePill(saveDirtyLabel = false): void {
   if (saveDirtyLabel && selectedWireId) {
-    const wire = snapshot.doc.wires.find((w) => w.id === selectedWireId);
+    const wire = spatialIndex.wireById.get(selectedWireId);
     const nextLabel = wireLabelInput.value.trim();
     if (wire && (wire.label !== nextLabel || wire.kind !== wirePillKind)) {
       wire.kind = wirePillKind;
       wire.label = nextLabel;
+      const rev = snapshot.doc.revision ?? 0;
+      spatialIndex.applyDelta(
+        snapshot,
+        { delta: true, field: currentField, baseRevision: rev, revision: rev, updatedWires: [wire] },
+        measuredCardHeights,
+      );
       void transport
-        .sync({
-          action: "put_wire",
-          field: currentField,
-          wire: {
-            id: wire.id,
-            fromId: wire.fromId,
-            toId: wire.toId,
-            kind: wire.kind,
-            label: nextLabel,
-          },
-        })
+        .sync(
+          withClientRev({
+            action: "put_wire",
+            field: currentField,
+            wire: {
+              id: wire.id,
+              fromId: wire.fromId,
+              toId: wire.toId,
+              kind: wire.kind,
+              label: nextLabel,
+            },
+          }),
+        )
         .catch((e) => showToast(String(e)));
     }
   }
@@ -1671,26 +1886,40 @@ function setBoxDrawMode(on: boolean): void {
 }
 
 function createOptimisticWire(fromId: string, toId: string): void {
-  const fromIsBox = snapshot.doc.boxes.some((b) => b.id === fromId);
+  const fromIsBox = spatialIndex.boxById.has(fromId);
   const kind: WireKind = fromIsBox ? "context" : "flow";
-  const tempId = `w_opt_${Date.now()}`;
-  snapshot.doc.wires.push({
-    id: tempId,
+  const wireId = `wire_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const newWire: Wire = {
+    id: wireId,
     fromId,
     toId,
     kind,
     label: "",
     author: "user",
     armedHash: null,
-  });
-  snapshot.wireTrust[tempId] = "armed";
+  };
+  const rev = snapshot.doc.revision ?? 0;
+  spatialIndex.applyDelta(
+    snapshot,
+    {
+      delta: true,
+      field: currentField,
+      baseRevision: rev,
+      revision: rev,
+      updatedWires: [newWire],
+      wireTrustDelta: { [wireId]: "armed" },
+    },
+    measuredCardHeights,
+  );
   renderAll();
   void transport
-    .sync({
-      action: "put_wire",
-      field: currentField,
-      wire: { fromId, toId, kind, label: "" },
-    })
+    .sync(
+      withClientRev({
+        action: "put_wire",
+        field: currentField,
+        wire: { id: wireId, fromId, toId, kind, label: "" },
+      }),
+    )
     .catch((e) => showToast(String(e)));
 }
 
@@ -1762,7 +1991,7 @@ viewport.addEventListener("pointerdown", (e) => {
   const portOut = target.closest<HTMLElement>("[data-port-out]");
   if (portOut && !spacePressed) {
     const fromId = portOut.dataset.portOut!;
-    const rect = getRectForNode(snapshot.doc, fromId, measuredCardHeights);
+    const rect = getRectForNode(snapshot.doc, fromId, measuredCardHeights, spatialIndex);
     if (rect) {
       const pt = screenToWorld(e.clientX, e.clientY);
       activeDrag = {
@@ -1784,7 +2013,7 @@ viewport.addEventListener("pointerdown", (e) => {
   const resizeCard = target.closest<HTMLElement>("[data-resize-card]");
   if (resizeCard && !spacePressed) {
     const cardId = resizeCard.dataset.resizeCard!;
-    const card = snapshot.doc.cards.find((c) => c.id === cardId);
+    const card = spatialIndex.cardById.get(cardId);
     if (card) {
       activeDrag = {
         kind: "resize_card",
@@ -1802,7 +2031,7 @@ viewport.addEventListener("pointerdown", (e) => {
   const resizeBox = target.closest<HTMLElement>("[data-resize-box]");
   if (resizeBox && !spacePressed) {
     const boxId = resizeBox.dataset.resizeBox!;
-    const box = snapshot.doc.boxes.find((b) => b.id === boxId);
+    const box = spatialIndex.boxById.get(boxId);
     if (box) {
       activeDrag = {
         kind: "resize_box",
@@ -1821,7 +2050,7 @@ viewport.addEventListener("pointerdown", (e) => {
   const cardEl = target.closest<HTMLElement>(".field-card");
   if (cardEl && !spacePressed) {
     const cardId = cardEl.dataset.cardId!;
-    const card = snapshot.doc.cards.find((c) => c.id === cardId);
+    const card = spatialIndex.cardById.get(cardId);
     if (card) {
       if (!e.shiftKey) selectedCardIds.clear();
       selectedCardIds.add(cardId);
@@ -1845,13 +2074,18 @@ viewport.addEventListener("pointerdown", (e) => {
   const boxDragEl = target.closest<HTMLElement>("[data-box-drag]");
   if (boxDragEl && !spacePressed) {
     const boxId = boxDragEl.dataset.boxDrag!;
-    const box = snapshot.doc.boxes.find((b) => b.id === boxId);
+    const box = spatialIndex.boxById.get(boxId);
     if (box) {
       selectedCardIds.clear();
       selectedBoxId = boxId;
-      const memberOrigs = snapshot.doc.cards
-        .filter((c) => c.boxId === boxId)
-        .map((c) => ({ id: c.id, x: c.x, y: c.y }));
+      const memberOrigs: Array<{ id: string; x: number; y: number }> = [];
+      const memberIds = spatialIndex.membersByBoxId.get(boxId);
+      if (memberIds) {
+        for (const cid of memberIds) {
+          const c = spatialIndex.cardById.get(cid);
+          if (c) memberOrigs.push({ id: c.id, x: c.x, y: c.y });
+        }
+      }
       activeDrag = {
         kind: "box",
         boxId,
@@ -1860,6 +2094,35 @@ viewport.addEventListener("pointerdown", (e) => {
         origX: box.x,
         origY: box.y,
         memberOrigs,
+        moved: false,
+      };
+      viewport.setPointerCapture(e.pointerId);
+      renderAll();
+      return;
+    }
+  }
+
+  // 5b. Macro Mode Canvas Hit-Testing (click wires or cards rendered on <canvas>!)
+  if (isMacroMode && !spacePressed) {
+    const pt = screenToWorld(e.clientX, e.clientY);
+    const hitWire = spatialIndex.hitTestWireAt(pt.x, pt.y, 12 / camera.zoom);
+    if (hitWire) {
+      e.stopPropagation();
+      renderHandlers.onSelectWire(hitWire.id, e.clientX, e.clientY);
+      return;
+    }
+    const hitCard = spatialIndex.hitTestCardAt(pt.x, pt.y);
+    if (hitCard) {
+      if (!e.shiftKey) selectedCardIds.clear();
+      selectedCardIds.add(hitCard.id);
+      selectedBoxId = null;
+      activeDrag = {
+        kind: "card",
+        cardId: hitCard.id,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        origX: hitCard.x,
+        origY: hitCard.y,
         moved: false,
       };
       viewport.setPointerCapture(e.pointerId);
@@ -1890,7 +2153,7 @@ viewport.addEventListener("pointermove", (e) => {
   if (drag.kind === "pan") {
     camera.x = drag.camX + (e.clientX - drag.startX);
     camera.y = drag.camY + (e.clientY - drag.startY);
-    applyCameraTransform();
+    scheduleViewportFrame();
     return;
   }
 
@@ -1898,14 +2161,33 @@ viewport.addEventListener("pointermove", (e) => {
     const dx = (e.clientX - drag.startClientX) / camera.zoom;
     const dy = (e.clientY - drag.startClientY) / camera.zoom;
     if (Math.abs(dx) > 2 || Math.abs(dy) > 2) drag.moved = true;
-    const card = snapshot.doc.cards.find((c) => c.id === drag.cardId);
+    const card = spatialIndex.cardById.get(drag.cardId);
     if (card) {
       card.x = Math.round(drag.origX + dx);
       card.y = Math.round(drag.origY + dy);
       const h = measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
+      spatialIndex.updateCardPosition(card, h);
+
+      // O(1) direct DOM position update + O(deg) incident wire update — zero full renderAll() scan!
+      const el = getMountedCardEl(card.id);
+      if (el) {
+        el.style.left = `${card.x}px`;
+        el.style.top = `${card.y}px`;
+      }
       const hitBox = findContainingBox(card.x + card.w / 2, card.y + h / 2);
-      dropTargetBoxId = hitBox ? hitBox.id : null;
-      renderAll();
+      const nextDropId = hitBox ? hitBox.id : null;
+      if (nextDropId !== dropTargetBoxId) {
+        dropTargetBoxId = nextDropId;
+        if (!isMacroMode) {
+          renderBoxes(boxLayer, buildRenderState(undefined, undefined, undefined), renderHandlers);
+        }
+      }
+      if (isMacroMode) {
+        scheduleViewportFrame();
+      } else {
+        const incident = spatialIndex.getIncidentWires(card.id);
+        updateIncidentWireDom(wireLayer, incident, buildRenderState(), renderHandlers);
+      }
     }
     return;
   }
@@ -1914,18 +2196,45 @@ viewport.addEventListener("pointermove", (e) => {
     const dx = (e.clientX - drag.startClientX) / camera.zoom;
     const dy = (e.clientY - drag.startClientY) / camera.zoom;
     if (Math.abs(dx) > 2 || Math.abs(dy) > 2) drag.moved = true;
-    const box = snapshot.doc.boxes.find((b) => b.id === drag.boxId);
+    const box = spatialIndex.boxById.get(drag.boxId);
     if (box) {
       box.x = Math.round(drag.origX + dx);
       box.y = Math.round(drag.origY + dy);
+      const boxEl = getMountedBoxEl(box.id);
+      if (boxEl) {
+        boxEl.style.left = `${box.x}px`;
+        boxEl.style.top = `${box.y}px`;
+      }
+      const movedMembers: Card[] = [];
       for (const m of drag.memberOrigs) {
-        const mc = snapshot.doc.cards.find((c) => c.id === m.id);
+        const mc = spatialIndex.cardById.get(m.id);
         if (mc) {
           mc.x = Math.round(m.x + dx);
           mc.y = Math.round(m.y + dy);
+          movedMembers.push(mc);
+          const mcEl = getMountedCardEl(mc.id);
+          if (mcEl) {
+            mcEl.style.left = `${mc.x}px`;
+            mcEl.style.top = `${mc.y}px`;
+          }
         }
       }
-      renderAll();
+      spatialIndex.updateBoxPosition(box, movedMembers, measuredCardHeights);
+      if (isMacroMode) {
+        scheduleViewportFrame();
+      } else {
+        const touchedWires = new Map<string, Wire>();
+        for (const w of spatialIndex.getIncidentWires(box.id)) touchedWires.set(w.id, w);
+        for (const mc of movedMembers) {
+          for (const w of spatialIndex.getIncidentWires(mc.id)) touchedWires.set(w.id, w);
+        }
+        updateIncidentWireDom(
+          wireLayer,
+          Array.from(touchedWires.values()),
+          buildRenderState(),
+          renderHandlers,
+        );
+      }
     }
     return;
   }
@@ -1933,11 +2242,12 @@ viewport.addEventListener("pointermove", (e) => {
   if (drag.kind === "resize_card") {
     const dx = (e.clientX - drag.startClientX) / camera.zoom;
     const dy = (e.clientY - drag.startClientY) / camera.zoom;
-    const card = snapshot.doc.cards.find((c) => c.id === drag.cardId);
+    const card = spatialIndex.cardById.get(drag.cardId);
     if (card) {
       const isChat = snapshot.parsed[card.id]?.kind === "chat";
       card.w = Math.max(isChat ? 360 : 200, Math.round(drag.origW + dx));
       card.h = Math.max(isChat ? 340 : 120, Math.round(drag.origH + dy));
+      spatialIndex.updateCardPosition(card, card.h);
       renderAll();
     }
     return;
@@ -1946,10 +2256,11 @@ viewport.addEventListener("pointermove", (e) => {
   if (drag.kind === "resize_box") {
     const dx = (e.clientX - drag.startClientX) / camera.zoom;
     const dy = (e.clientY - drag.startClientY) / camera.zoom;
-    const box = snapshot.doc.boxes.find((b) => b.id === drag.boxId);
+    const box = spatialIndex.boxById.get(drag.boxId);
     if (box) {
       box.w = Math.max(200, Math.round(drag.origW + dx));
       box.h = Math.max(140, Math.round(drag.origH + dy));
+      spatialIndex.updateBoxPosition(box, [], measuredCardHeights);
       renderAll();
     }
     return;
@@ -1974,18 +2285,9 @@ viewport.addEventListener("pointermove", (e) => {
     const pt = screenToWorld(e.clientX, e.clientY);
     drag.x2 = pt.x;
     drag.y2 = pt.y;
-    const hovered = snapshot.doc.cards.find((c) => {
-      const h = measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H;
-      return (
-        c.id !== drag.fromId &&
-        pt.x >= c.x - 10 &&
-        pt.x <= c.x + c.w + 10 &&
-        pt.y >= c.y - 10 &&
-        pt.y <= c.y + h + 10
-      );
-    });
-    wireTargetCardId = hovered ? hovered.id : null;
-    renderAll();
+    const hit = spatialIndex.hitTestCardAt(pt.x, pt.y);
+    wireTargetCardId = hit && hit.id !== drag.fromId ? hit.id : null;
+    scheduleViewportFrame();
   }
 });
 
@@ -1996,12 +2298,25 @@ viewport.addEventListener("pointerup", () => {
   viewport.classList.remove("panning", "mode-wire");
 
   if (drag.kind === "card") {
-    const card = snapshot.doc.cards.find((c) => c.id === drag.cardId);
+    const card = spatialIndex.cardById.get(drag.cardId);
     const h = card ? measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H : DEFAULT_CARD_H;
     const hitBox = card ? findContainingBox(card.x + card.w / 2, card.y + h / 2) : null;
     dropTargetBoxId = null;
     if (card && drag.moved) {
-      card.boxId = hitBox ? hitBox.id : null;
+      const prevBoxId = card.boxId;
+      const nextBoxId = hitBox ? hitBox.id : null;
+      card.boxId = nextBoxId;
+      if (prevBoxId !== nextBoxId) {
+        if (prevBoxId) spatialIndex.membersByBoxId.get(prevBoxId)?.delete(card.id);
+        if (nextBoxId) {
+          let set = spatialIndex.membersByBoxId.get(nextBoxId);
+          if (!set) {
+            set = new Set<string>();
+            spatialIndex.membersByBoxId.set(nextBoxId, set);
+          }
+          set.add(card.id);
+        }
+      }
       saveLocalCache(snapshot);
       scheduleCoalescedSync(`card:${card.id}`, {
         action: "move_card",
@@ -2018,7 +2333,7 @@ viewport.addEventListener("pointerup", () => {
   }
 
   if (drag.kind === "box") {
-    const box = snapshot.doc.boxes.find((b) => b.id === drag.boxId);
+    const box = spatialIndex.boxById.get(drag.boxId);
     if (box && drag.moved) {
       saveLocalCache(snapshot);
       scheduleCoalescedSync(`box:${box.id}`, {
@@ -2036,7 +2351,7 @@ viewport.addEventListener("pointerup", () => {
   }
 
   if (drag.kind === "resize_card") {
-    const card = snapshot.doc.cards.find((c) => c.id === drag.cardId);
+    const card = spatialIndex.cardById.get(drag.cardId);
     if (card) {
       saveLocalCache(snapshot);
       scheduleCoalescedSync(`card:${card.id}`, {
@@ -2053,7 +2368,7 @@ viewport.addEventListener("pointerup", () => {
   }
 
   if (drag.kind === "resize_box") {
-    const box = snapshot.doc.boxes.find((b) => b.id === drag.boxId);
+    const box = spatialIndex.boxById.get(drag.boxId);
     if (box) {
       saveLocalCache(snapshot);
       scheduleCoalescedSync(`box:${box.id}`, {
@@ -2117,7 +2432,7 @@ viewport.addEventListener("dblclick", (e) => {
   const cardEl = target.closest<HTMLElement>(".field-card");
   if (cardEl) {
     const cardId = cardEl.dataset.cardId!;
-    const card = snapshot.doc.cards.find((c) => c.id === cardId);
+    const card = spatialIndex.cardById.get(cardId);
     if (!card) return;
     const parsed = snapshot.parsed[card.id];
     if (parsed?.kind === "shell") {
@@ -2129,6 +2444,20 @@ viewport.addEventListener("dblclick", (e) => {
   }
 
   const pt = screenToWorld(e.clientX, e.clientY);
+  if (isMacroMode) {
+    const hitCard = spatialIndex.hitTestCardAt(pt.x, pt.y);
+    if (hitCard) {
+      selectedCardIds.clear();
+      selectedCardIds.add(hitCard.id);
+      renderAll();
+      if (snapshot.parsed[hitCard.id]?.kind === "shell") {
+        enterFocusMode(hitCard);
+      } else {
+        openStudioForExistingCard(hitCard);
+      }
+      return;
+    }
+  }
   openStudioForNewCard(pt.x - DEFAULT_CARD_W / 2, pt.y - 40);
 });
 
@@ -2160,14 +2489,11 @@ viewport.addEventListener(
       camera.x = sx - (sx - camera.x) * ratio;
       camera.y = sy - (sy - camera.y) * ratio;
       camera.zoom = nextZoom;
-      const crossedStillThreshold =
-        (prevZoom < 0.55) !== (nextZoom < 0.55) || (prevZoom < 0.48) !== (nextZoom < 0.48);
-      applyCameraTransform();
-      if (crossedStillThreshold) renderAll();
+      scheduleViewportFrame();
     } else {
       camera.x -= e.deltaX;
       camera.y -= e.deltaY;
-      applyCameraTransform();
+      scheduleViewportFrame();
     }
   },
   { passive: false },
@@ -2185,10 +2511,7 @@ window.addEventListener("dragover", (e) => {
   if (!e.dataTransfer?.types?.includes("Files")) return;
   e.preventDefault();
   const pt = screenToWorld(e.clientX, e.clientY);
-  const hit = snapshot.doc.cards.find((c) => {
-    const h = measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H;
-    return pt.x >= c.x && pt.x <= c.x + c.w && pt.y >= c.y && pt.y <= c.y + h;
-  });
+  const hit = spatialIndex.hitTestCardAt(pt.x, pt.y);
   const nextId = hit ? hit.id : null;
   if (nextId !== fileDropCardId) {
     fileDropCardId = nextId;
@@ -2260,7 +2583,7 @@ window.addEventListener("paste", (e) => {
 function getSingleSelectedCard(): Card | null {
   if (selectedCardIds.size !== 1) return null;
   const id = [...selectedCardIds][0];
-  return snapshot.doc.cards.find((c) => c.id === id) || null;
+  return spatialIndex.cardById.get(id) ?? null;
 }
 
 actEdit.addEventListener("click", () => {
@@ -2318,10 +2641,10 @@ actDelete.addEventListener("click", () => {
   const card = getSingleSelectedCard();
   if (!card) return;
   selectedCardIds.delete(card.id);
-  snapshot.doc.cards = snapshot.doc.cards.filter((c) => c.id !== card.id);
+  optimisticRemoveCards([card.id]);
   renderAll();
   void transport
-    .sync({ action: "delete_card", field: currentField, cardId: card.id })
+    .sync(withClientRev({ action: "delete_card", field: currentField, cardId: card.id }))
     .then(() => showToast("Card deleted"))
     .catch((e) => showToast(String(e)));
 });
@@ -2420,10 +2743,10 @@ studioDelete.addEventListener("click", () => {
   closeStudio(false);
   if (id) {
     selectedCardIds.delete(id);
-    snapshot.doc.cards = snapshot.doc.cards.filter((c) => c.id !== id);
+    optimisticRemoveCards([id]);
     renderAll();
     void transport
-      .sync({ action: "delete_card", field: currentField, cardId: id })
+      .sync(withClientRev({ action: "delete_card", field: currentField, cardId: id }))
       .then(() => showToast("Card deleted"))
       .catch((e) => showToast(String(e)));
   }
@@ -2454,7 +2777,7 @@ wireLabelInput.addEventListener("keydown", (e) => {
 
 wireSaveBtn.addEventListener("click", () => {
   if (!selectedWireId) return;
-  const wire = snapshot.doc.wires.find((w) => w.id === selectedWireId);
+  const wire = spatialIndex.wireById.get(selectedWireId);
   if (!wire) return;
   const id = wire.id;
   const fromId = wire.fromId;
@@ -2463,15 +2786,23 @@ wireSaveBtn.addEventListener("click", () => {
   const label = wireLabelInput.value.trim();
   wire.kind = kind;
   wire.label = label;
+  const rev = snapshot.doc.revision ?? 0;
+  spatialIndex.applyDelta(
+    snapshot,
+    { delta: true, field: currentField, baseRevision: rev, revision: rev, updatedWires: [wire] },
+    measuredCardHeights,
+  );
   closeWirePill(false);
   renderAll();
   showToast("Updated wire");
   void transport
-    .sync({
-      action: "put_wire",
-      field: currentField,
-      wire: { id, fromId, toId, kind, label },
-    })
+    .sync(
+      withClientRev({
+        action: "put_wire",
+        field: currentField,
+        wire: { id, fromId, toId, kind, label },
+      }),
+    )
     .catch((e) => showToast(String(e)));
 });
 
@@ -2488,12 +2819,12 @@ wireArmBtn.addEventListener("click", () => {
 wireDeleteBtn.addEventListener("click", () => {
   if (!selectedWireId) return;
   const wireId = selectedWireId;
-  snapshot.doc.wires = snapshot.doc.wires.filter((w) => w.id !== wireId);
+  optimisticRemoveWire(wireId);
   closeWirePill(false);
   renderAll();
   showToast("Wire deleted");
   void transport
-    .sync({ action: "delete_wire", field: currentField, wireId })
+    .sync(withClientRev({ action: "delete_wire", field: currentField, wireId }))
     .catch((e) => showToast(String(e)));
 });
 
@@ -2510,6 +2841,15 @@ fieldSelect.addEventListener("change", () => {
     nextField = clean;
   }
   currentField = nextField;
+  clearRetainedDom();
+  spatialIndex.clear();
+  measuredCardHeights.clear();
+  chatScrollTops.clear();
+  chatLastMsgCounts.clear();
+  chatLastStatuses.clear();
+  selectedCardIds.clear();
+  selectedBoxId = null;
+  selectedWireId = null;
   hasAppliedInitialFit = false;
   lastReport = null;
   try {
@@ -2522,6 +2862,7 @@ fieldSelect.addEventListener("change", () => {
   const cached = loadLocalCache(currentField);
   if (cached) {
     snapshot = cached;
+    spatialIndex.rebuild(cached.doc, measuredCardHeights);
     setBootLoading(false);
     updateFieldSelector();
     renderAll();
@@ -2557,21 +2898,24 @@ async function createChatCard(): Promise<void> {
   const prevIds = new Set(snapshot.doc.cards.map((c) => c.id));
 
   try {
-    const nextSnap = await transport.sync({
-      action: "put_card",
-      field: currentField,
-      card: {
-        text,
-        x: Math.round(pt.x - DEFAULT_CHAT_W / 2),
-        y: Math.round(pt.y - DEFAULT_CHAT_H / 2),
-        w: DEFAULT_CHAT_W,
-        h: DEFAULT_CHAT_H,
-        color: "paper",
-      },
-    });
+    const nextSnap = await transport.sync(
+      withClientRev({
+        action: "put_card",
+        field: currentField,
+        card: {
+          text,
+          x: Math.round(pt.x - DEFAULT_CHAT_W / 2),
+          y: Math.round(pt.y - DEFAULT_CHAT_H / 2),
+          w: DEFAULT_CHAT_W,
+          h: DEFAULT_CHAT_H,
+          color: "paper",
+        },
+      }),
+    );
+    const effSnap = nextSnap ?? snapshot;
     const created =
-      nextSnap?.doc.cards.find((c) => !prevIds.has(c.id)) ||
-      nextSnap?.doc.cards[nextSnap.doc.cards.length - 1];
+      effSnap.doc.cards.find((c) => !prevIds.has(c.id)) ||
+      effSnap.doc.cards[effSnap.doc.cards.length - 1];
     if (created) {
       selectedCardIds.clear();
       selectedCardIds.add(created.id);
@@ -2632,7 +2976,7 @@ btnAdoptAll.addEventListener("click", () => {
 btnAutoToggle?.addEventListener("click", () => {
   const nextPaused = !Boolean(snapshot.doc.autoDispatchPaused);
   void transport
-    .sync({ action: "set_auto_pause", field: currentField, paused: nextPaused })
+    .sync(withClientRev({ action: "set_auto_pause", field: currentField, paused: nextPaused }))
     .then(() => showToast(nextPaused ? "Auto-dispatch PAUSED" : "Auto-dispatch LIVE"))
     .catch((e) => showToast(String(e)));
 });
@@ -2699,10 +3043,7 @@ function zoomAroundCenter(factor: number): void {
   camera.x = cx - (cx - camera.x) * ratio;
   camera.y = cy - (cy - camera.y) * ratio;
   camera.zoom = nextZoom;
-  applyCameraTransform();
-  if ((prevZoom < 0.55) !== (nextZoom < 0.55) || (prevZoom < 0.48) !== (nextZoom < 0.48)) {
-    renderAll();
-  }
+  scheduleViewportFrame();
 }
 
 btnZoomIn.addEventListener("click", () => zoomAroundCenter(1.2));
@@ -2719,6 +3060,7 @@ btnTheme.addEventListener("click", () => {
   const isDark = current === "dark" || (!current && prefersDark);
   const next = isDark ? "light" : "dark";
   root.setAttribute("data-theme", next);
+  if (isMacroMode) scheduleViewportFrame();
   try {
     localStorage.setItem("tinking:theme", next);
   } catch {
@@ -2731,7 +3073,10 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") flushPendingSyncs();
 });
 window.addEventListener("pagehide", () => flushPendingSyncs());
-window.addEventListener("resize", () => positionCardActionBar());
+window.addEventListener("resize", () => {
+  positionCardActionBar();
+  if (isMacroMode) scheduleViewportFrame();
+});
 
 // ---- Global Keyboard Shortcuts ----
 window.addEventListener("keydown", (e) => {
@@ -2822,7 +3167,7 @@ window.addEventListener("keydown", (e) => {
 
   if (e.key === "Enter" && selectedCardIds.size === 1) {
     const id = [...selectedCardIds][0];
-    const card = snapshot.doc.cards.find((c) => c.id === id);
+    const card = spatialIndex.cardById.get(id);
     if (card) {
       e.preventDefault();
       const selKind = snapshot.parsed[card.id]?.kind;
@@ -2854,27 +3199,33 @@ window.addEventListener("keydown", (e) => {
     if (sel && !sel.isCollapsed) return;
     if (selectedWireId) {
       const id = selectedWireId;
-      snapshot.doc.wires = snapshot.doc.wires.filter((w) => w.id !== id);
+      optimisticRemoveWire(id);
       closeWirePill();
       renderAll();
-      void transport.sync({ action: "delete_wire", field: currentField, wireId: id });
+      void transport
+        .sync(withClientRev({ action: "delete_wire", field: currentField, wireId: id }))
+        .catch((e) => showToast(String(e)));
       return;
     }
     if (selectedBoxId) {
       const id = selectedBoxId;
       selectedBoxId = null;
-      snapshot.doc.boxes = snapshot.doc.boxes.filter((b) => b.id !== id);
+      optimisticRemoveBox(id);
       renderAll();
-      void transport.sync({ action: "delete_box", field: currentField, boxId: id });
+      void transport
+        .sync(withClientRev({ action: "delete_box", field: currentField, boxId: id }))
+        .catch((e) => showToast(String(e)));
       return;
     }
     if (selectedCardIds.size > 0) {
       const ids = [...selectedCardIds];
       selectedCardIds.clear();
-      snapshot.doc.cards = snapshot.doc.cards.filter((c) => !ids.includes(c.id));
+      optimisticRemoveCards(ids);
       renderAll();
       for (const cardId of ids) {
-        void transport.sync({ action: "delete_card", field: currentField, cardId });
+        void transport
+          .sync(withClientRev({ action: "delete_card", field: currentField, cardId }))
+          .catch((e) => showToast(String(e)));
       }
     }
   }
@@ -2916,6 +3267,7 @@ async function boot(): Promise<void> {
   const cached = loadLocalCache(currentField);
   if (cached) {
     snapshot = cached;
+    spatialIndex.rebuild(cached.doc, measuredCardHeights);
     setBootLoading(false);
     updateFieldSelector();
     renderAll();

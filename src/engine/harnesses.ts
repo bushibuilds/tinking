@@ -392,16 +392,21 @@ for (const a of createBuiltinAdapters()) {
   adapterRegistry.set(a.id, a);
 }
 
+const CATALOG_TTL_MS = 30_000;
+let cachedCatalog: { expiresAt: number; entries: HarnessCatalogEntry[] } | null = null;
+
 export function registerHarnessAdapter(adapter: HarnessAdapter): void {
   adapterRegistry.set(adapter.id.toLowerCase(), {
     ...adapter,
     id: adapter.id.toLowerCase(),
     aliases: adapter.aliases.map((x) => x.toLowerCase()),
   });
+  cachedCatalog = null;
 }
 
 export function unregisterHarnessAdapter(id: string): void {
   adapterRegistry.delete(id.toLowerCase());
+  cachedCatalog = null;
 }
 
 export function getHarnessAdapter(idOrAlias: string): HarnessAdapter | undefined {
@@ -416,8 +421,12 @@ export function getHarnessAdapter(idOrAlias: string): HarnessAdapter | undefined
   return undefined;
 }
 
-export function getHarnessCatalog(): HarnessCatalogEntry[] {
-  return [...adapterRegistry.values()].map((a) => ({
+export function getHarnessCatalog(forceRefresh = false): HarnessCatalogEntry[] {
+  const now = Date.now();
+  if (!forceRefresh && cachedCatalog && now < cachedCatalog.expiresAt) {
+    return cachedCatalog.entries;
+  }
+  const entries = [...adapterRegistry.values()].map((a) => ({
     id: a.id,
     aliases: [...a.aliases],
     name: a.name,
@@ -431,6 +440,8 @@ export function getHarnessCatalog(): HarnessCatalogEntry[] {
     efforts: [...a.efforts],
     defaultEffort: a.defaultEffort ?? null,
   }));
+  cachedCatalog = { expiresAt: now + CATALOG_TTL_MS, entries };
+  return entries;
 }
 
 export type ResolvedAgentConfig =

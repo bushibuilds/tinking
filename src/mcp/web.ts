@@ -112,11 +112,19 @@ export async function startWebServer(opts: {
     }
   };
 
+  let supervisor: DispatchSupervisor | undefined;
+
   const broadcastUpdate = (fieldName: string) => {
-    broadcastEvent({ field: fieldName });
+    const rev = store.loadReadOnly(fieldName).revision;
+    const activeCount = supervisor ? supervisor.listActive(fieldName).length : 0;
+    broadcastEvent({
+      field: fieldName,
+      ...(typeof rev === "number" ? { revision: rev } : {}),
+      activeCount,
+    });
   };
 
-  const supervisor = new DispatchSupervisor(store, {
+  supervisor = new DispatchSupervisor(store, {
     defaultCwd: cwd,
     onUpdate: broadcastUpdate,
   });
@@ -309,12 +317,12 @@ export async function startWebServer(opts: {
         if (action !== "get") {
           suppressFieldWatchUntilMs = Date.now() + 180;
         }
-        const snapshot = await handleAppSync(store, body as unknown as AppSyncRequest, {
+        const result = await handleAppSync(store, body as unknown as AppSyncRequest, {
           cwd,
           supervisor,
           onFieldChanged: action === "report_heights" ? undefined : broadcastUpdate,
         });
-        sendJson(res, 200, { structuredContent: snapshot, ...snapshot });
+        sendJson(res, 200, { structuredContent: result });
         return;
       }
 

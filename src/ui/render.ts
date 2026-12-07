@@ -2,6 +2,7 @@ import type {
   AgentPresence,
   AskOption,
   AttachmentItem,
+  Box,
   Card,
   CardKind,
   CardReceipt,
@@ -12,8 +13,18 @@ import type {
   ParsedCard,
   TrustState,
   UnfurledLink,
+  Wire,
   WireKind,
 } from "../types.js";
+import {
+  ClientSpatialIndex,
+  computeWireCurve,
+  evalCubicBezier,
+  evalCubicTangent,
+  type Point2D,
+  type Rect2D,
+  type WireCurveResult,
+} from "./spatial-index.js";
 
 export const WIRE_BADGE_MAP: Record<WireKind, { symbol: string; colorVar: string; dashed?: boolean }> = {
   flow: { symbol: "flow →", colorVar: "var(--wire-flow)" },
@@ -297,6 +308,10 @@ export interface RenderState {
   draftWire: { x1: number; y1: number; x2: number; y2: number } | null;
   measuredCardHeights: Map<string, number>;
   chatDrafts: Map<string, string>;
+  spatialIndex?: ClientSpatialIndex;
+  visibleCards?: Card[];
+  visibleBoxes?: Box[];
+  visibleWires?: Wire[];
 }
 
 export interface RenderHandlers {
@@ -652,7 +667,11 @@ export function getRectForNode(
   doc: EnrichedFieldSnapshot["doc"],
   id: string,
   measuredHeights?: Map<string, number>,
-): { x: number; y: number; w: number; h: number } | null {
+  spatialIndex?: ClientSpatialIndex,
+): Rect2D | null {
+  if (spatialIndex) {
+    return spatialIndex.getNodeRect(id);
+  }
   const card = doc.cards.find((c) => c.id === id);
   if (card) {
     const h = measuredHeights?.get(card.id) || card.h || 98;
@@ -663,52 +682,6 @@ export function getRectForNode(
   return null;
 }
 
-interface Point2D {
-  x: number;
-  y: number;
-}
-
-interface Rect2D {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-interface WireCurveResult {
-  d: string;
-  p0: Point2D;
-  p1: Point2D;
-  p2: Point2D;
-  p3: Point2D;
-}
-
-function evalCubicBezier(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D, t: number): Point2D {
-  const mt = 1 - t;
-  const mt2 = mt * mt;
-  const mt3 = mt2 * mt;
-  const t2 = t * t;
-  const t3 = t2 * t;
-  return {
-    x: mt3 * p0.x + 3 * mt2 * t * p1.x + 3 * mt * t2 * p2.x + t3 * p3.x,
-    y: mt3 * p0.y + 3 * mt2 * t * p1.y + 3 * mt * t2 * p2.y + t3 * p3.y,
-  };
-}
-
-function evalCubicTangent(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D, t: number): Point2D {
-  const mt = 1 - t;
-  const dx =
-    3 * mt * mt * (p1.x - p0.x) +
-    6 * mt * t * (p2.x - p1.x) +
-    3 * t * t * (p3.x - p2.x);
-  const dy =
-    3 * mt * mt * (p1.y - p0.y) +
-    6 * mt * t * (p2.y - p1.y) +
-    3 * t * t * (p3.y - p2.y);
-  const len = Math.hypot(dx, dy) || 1;
-  return { x: dx / len, y: dy / len };
-}
-
 function rectOverlapArea(a: Rect2D, b: Rect2D): number {
   const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
   if (ox <= 0) return 0;
@@ -717,100 +690,191 @@ function rectOverlapArea(a: Rect2D, b: Rect2D): number {
   return ox * oy;
 }
 
-function computeWireCurve(
-  from: Rect2D,
-  to: Rect2D,
-  kind: WireKind,
-): WireCurveResult {
-  const fromRight = from.x + from.w;
-  const fromCx = from.x + from.w / 2;
-  const fromCy = from.y + from.h / 2;
-  const toLeft = to.x;
-  const toCx = to.x + to.w / 2;
-  const toCy = to.y + to.h / 2;
+// ---- Retained Incremental DOM Caches ----
+const mountedCards = new Map<string, { el: HTMLElement; sig: string }>();
+const mountedBoxes = new Map<string, { el: HTMLElement; sig: string }>();
+const mountedWires = new Map<string, { g: SVGGElement; sig: string }>();
+const wireDefsReady = new WeakSet<SVGSVGElement>();
+let draftWirePathEl: SVGPathElement | null = null;
 
-  const isBackwardHorizontal =
-    to.x + to.w <= from.x + 20 && Math.abs(from.y - to.y) < 220;
-
-  // Case A — Overhead feedback arc for `loop` wires or backward horizontal edges
-  if (kind === "loop" || isBackwardHorizontal) {
-    const p0: Point2D = { x: fromCx, y: from.y };
-    const p3: Point2D = { x: toCx, y: to.y };
-    const topY = Math.min(from.y, to.y);
-    const p1: Point2D = { x: fromCx, y: topY - 72 };
-    const p2: Point2D = { x: toCx, y: topY - 72 };
-    return {
-      d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`,
-      p0,
-      p1,
-      p2,
-      p3,
-    };
+export function clearRetainedDom(): void {
+  for (const entry of mountedCards.values()) entry.el.remove();
+  mountedCards.clear();
+  for (const entry of mountedBoxes.values()) entry.el.remove();
+  mountedBoxes.clear();
+  for (const entry of mountedWires.values()) entry.g.remove();
+  mountedWires.clear();
+  if (draftWirePathEl) {
+    draftWirePathEl.remove();
+    draftWirePathEl = null;
   }
+}
 
-  // Case B — Same-Column Vertical Wire (Bottom-Center -> Top-Center, or Top-Center -> Bottom-Center)
-  const horizontalOverlap = Math.min(fromRight, to.x + to.w) - Math.max(from.x, toLeft);
-  if (horizontalOverlap > 40) {
-    if (to.y >= from.y + from.h - 12) {
-      const p0: Point2D = { x: fromCx, y: from.y + from.h };
-      const p3: Point2D = { x: toCx, y: to.y };
-      const dy = Math.max(24, (p3.y - p0.y) * 0.45);
-      const p1: Point2D = { x: p0.x, y: p0.y + dy };
-      const p2: Point2D = { x: p3.x, y: p3.y - dy };
-      return {
-        d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`,
-        p0,
-        p1,
-        p2,
-        p3,
-      };
-    }
-    if (from.y >= to.y + to.h - 12) {
-      const p0: Point2D = { x: fromCx, y: from.y };
-      const p3: Point2D = { x: toCx, y: to.y + to.h };
-      const dy = Math.max(24, (p0.y - p3.y) * 0.45);
-      const p1: Point2D = { x: p0.x, y: p0.y - dy };
-      const p2: Point2D = { x: p3.x, y: p3.y + dy };
-      return {
-        d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`,
-        p0,
-        p1,
-        p2,
-        p3,
-      };
-    }
+export function getMountedCardEl(cardId: string): HTMLElement | null {
+  return mountedCards.get(cardId)?.el ?? null;
+}
+
+export function getMountedBoxEl(boxId: string): HTMLElement | null {
+  return mountedBoxes.get(boxId)?.el ?? null;
+}
+
+function ensureWireDefs(svg: SVGSVGElement): void {
+  if (wireDefsReady.has(svg)) return;
+  const ns = "http://www.w3.org/2000/svg";
+  const defs = document.createElementNS(ns, "defs");
+  (Object.keys(WIRE_BADGE_MAP) as WireKind[]).forEach((kind) => {
+    const marker = document.createElementNS(ns, "marker");
+    marker.setAttribute("id", `arrow-${kind}`);
+    marker.setAttribute("viewBox", "0 0 10 10");
+    marker.setAttribute("refX", "8.5");
+    marker.setAttribute("refY", "5");
+    marker.setAttribute("markerWidth", "6.5");
+    marker.setAttribute("markerHeight", "6.5");
+    marker.setAttribute("orient", "auto-start-reverse");
+
+    const poly = document.createElementNS(ns, "path");
+    poly.setAttribute("d", "M 0 1.2 L 9 5 L 0 8.8 z");
+    poly.setAttribute("fill", WIRE_BADGE_MAP[kind].colorVar);
+    marker.appendChild(poly);
+    defs.appendChild(marker);
+  });
+  svg.appendChild(defs);
+  wireDefsReady.add(svg);
+}
+
+function buildWireGroupElement(
+  wire: Wire,
+  curve: WireCurveResult,
+  badgePos: Point2D,
+  badgeW: number,
+  badgeH: number,
+  badgeTextStr: string,
+  isUnarmed: boolean,
+  isSelected: boolean,
+  handlers: RenderHandlers,
+): SVGGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const meta = WIRE_BADGE_MAP[wire.kind] || WIRE_BADGE_MAP.flow;
+
+  const g = document.createElementNS(ns, "g");
+  g.setAttribute("class", `wire-group${isSelected ? " selected" : ""}`);
+  g.dataset.wireId = wire.id;
+
+  const hit = document.createElementNS(ns, "path");
+  hit.setAttribute("class", "wire-hit");
+  hit.setAttribute("d", curve.d);
+
+  const halo = document.createElementNS(ns, "path");
+  halo.setAttribute("class", "wire-halo");
+  halo.setAttribute("d", curve.d);
+
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("class", "wire-path");
+  path.setAttribute("d", curve.d);
+  path.setAttribute("stroke", isUnarmed ? "var(--warning)" : meta.colorVar);
+  if (meta.dashed || isUnarmed) {
+    path.setAttribute("stroke-dasharray", isUnarmed ? "5 4" : "6 4");
   }
+  path.setAttribute("marker-end", `url(#arrow-${wire.kind})`);
 
-  // Case C — Standard Left -> Right Forward Wire
-  if (toLeft >= fromRight - 24) {
-    const p0: Point2D = { x: fromRight, y: fromCy };
-    const p3: Point2D = { x: toLeft, y: toCy };
-    const dx = Math.max(48, Math.abs(p3.x - p0.x) * 0.45);
-    const p1: Point2D = { x: p0.x + dx, y: p0.y };
-    const p2: Point2D = { x: p3.x - dx, y: p3.y };
-    return {
-      d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`,
-      p0,
-      p1,
-      p2,
-      p3,
-    };
+  g.appendChild(hit);
+  g.appendChild(halo);
+  g.appendChild(path);
+
+  const badgeG = document.createElementNS(ns, "g");
+  badgeG.setAttribute("class", "wire-badge-group");
+  badgeG.setAttribute("transform", `translate(${badgePos.x}, ${badgePos.y})`);
+
+  const rect = document.createElementNS(ns, "rect");
+  rect.setAttribute("class", "wire-badge-bg");
+  rect.setAttribute("x", String(-badgeW / 2));
+  rect.setAttribute("y", String(-badgeH / 2));
+  rect.setAttribute("width", String(badgeW));
+  rect.setAttribute("height", String(badgeH));
+  rect.setAttribute("rx", "10.5");
+
+  const text = document.createElementNS(ns, "text");
+  text.setAttribute("class", "wire-badge-text");
+  text.setAttribute("x", isUnarmed ? "4" : "0");
+  text.setAttribute("y", "0.5");
+  text.textContent = badgeTextStr;
+
+  badgeG.appendChild(rect);
+  if (isUnarmed) {
+    const dot = document.createElementNS(ns, "circle");
+    dot.setAttribute("class", "wire-unarmed-dot");
+    dot.setAttribute("cx", String(-badgeW / 2 + 8));
+    dot.setAttribute("cy", "0");
+    dot.setAttribute("r", "3.2");
+    badgeG.appendChild(dot);
   }
+  badgeG.appendChild(text);
+  g.appendChild(badgeG);
 
-  // Fallback — diagonal/wrap-around curve
-  const p0: Point2D = { x: fromRight, y: fromCy };
-  const p3: Point2D = { x: toLeft, y: toCy };
-  const archOffset = Math.max(80, Math.min(180, Math.abs(p0.x - p3.x) * 0.35));
-  const dir = p0.y <= p3.y ? -1 : 1;
-  const p1: Point2D = { x: p0.x + 70, y: p0.y + dir * archOffset };
-  const p2: Point2D = { x: p3.x - 70, y: p3.y + dir * archOffset };
-  return {
-    d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`,
-    p0,
-    p1,
-    p2,
-    p3,
+  const onClick = (e: MouseEvent) => {
+    e.stopPropagation();
+    handlers.onSelectWire(wire.id, e.clientX, e.clientY);
   };
+  hit.addEventListener("click", onClick);
+  badgeG.addEventListener("click", onClick);
+  return g;
+}
+
+export function updateIncidentWireDom(
+  svg: SVGSVGElement,
+  wires: Wire[],
+  state: RenderState,
+  handlers: RenderHandlers,
+): void {
+  if (wires.length === 0) return;
+  ensureWireDefs(svg);
+  const { doc, wireTrust } = state.snapshot;
+
+  for (const wire of wires) {
+    const existing = mountedWires.get(wire.id);
+    const fromRect = getRectForNode(doc, wire.fromId, state.measuredCardHeights, state.spatialIndex);
+    const toRect = getRectForNode(doc, wire.toId, state.measuredCardHeights, state.spatialIndex);
+    if (!fromRect || !toRect) continue;
+
+    const meta = WIRE_BADGE_MAP[wire.kind] || WIRE_BADGE_MAP.flow;
+    const trust = wireTrust[wire.id];
+    const isUnarmed = trust === "unarmed" || trust === "disarmed_by_change";
+    const curve =
+      state.spatialIndex?.wireCurveById.get(wire.id) ||
+      computeWireCurve(fromRect, toRect, wire.kind);
+
+    if (existing) {
+      const paths = existing.g.querySelectorAll("path");
+      for (let i = 0; i < paths.length; i++) paths[i].setAttribute("d", curve.d);
+      const badgeG = existing.g.querySelector<SVGGElement>(".wire-badge-group");
+      if (badgeG) badgeG.setAttribute("transform", `translate(${curve.mid.x}, ${curve.mid.y})`);
+      existing.sig = `${curve.d}|${wire.kind}|${wire.label}|${isUnarmed}|${state.selectedWireId === wire.id}`;
+    } else {
+      const isCompact = wire.label === "∴";
+      const badgeTextStr = isCompact
+        ? "∴"
+        : wire.label
+          ? `${meta.symbol} ${wire.label.slice(0, 26)}${wire.label.length > 26 ? "…" : ""}`
+          : meta.symbol;
+      const badgeW = isCompact ? 30 : Math.max(58, badgeTextStr.length * 6.5 + (isUnarmed ? 20 : 14));
+      const g = buildWireGroupElement(
+        wire,
+        curve,
+        curve.mid,
+        badgeW,
+        21,
+        badgeTextStr,
+        isUnarmed,
+        state.selectedWireId === wire.id,
+        handlers,
+      );
+      svg.appendChild(g);
+      mountedWires.set(wire.id, {
+        g,
+        sig: `${curve.d}|${wire.kind}|${wire.label}|${isUnarmed}|${state.selectedWireId === wire.id}`,
+      });
+    }
+  }
 }
 
 function findNonOverlappingBadgePos(
@@ -882,70 +946,48 @@ export function renderWires(
 ): void {
   const { doc, wireTrust } = state.snapshot;
   const ns = "http://www.w3.org/2000/svg";
-  svg.innerHTML = "";
+  ensureWireDefs(svg);
 
-  const defs = document.createElementNS(ns, "defs");
-  (Object.keys(WIRE_BADGE_MAP) as WireKind[]).forEach((kind) => {
-    const marker = document.createElementNS(ns, "marker");
-    marker.setAttribute("id", `arrow-${kind}`);
-    marker.setAttribute("viewBox", "0 0 10 10");
-    marker.setAttribute("refX", "8.5");
-    marker.setAttribute("refY", "5");
-    marker.setAttribute("markerWidth", "6.5");
-    marker.setAttribute("markerHeight", "6.5");
-    marker.setAttribute("orient", "auto-start-reverse");
+  const wiresToRender = state.visibleWires ?? doc.wires;
+  const keepWireIds = new Set<string>();
+  for (let i = 0; i < wiresToRender.length; i++) keepWireIds.add(wiresToRender[i].id);
 
-    const poly = document.createElementNS(ns, "path");
-    poly.setAttribute("d", "M 0 1.2 L 9 5 L 0 8.8 z");
-    poly.setAttribute("fill", WIRE_BADGE_MAP[kind].colorVar);
-    marker.appendChild(poly);
-    defs.appendChild(marker);
-  });
-  svg.appendChild(defs);
+  // Unmount off-screen or deleted wires
+  for (const [id, entry] of mountedWires.entries()) {
+    if (!keepWireIds.has(id)) {
+      entry.g.remove();
+      mountedWires.delete(id);
+    }
+  }
 
-  // Seed occupiedRects with all rendered card bounds (inflated by 4px) + Box header title bars
-  const occupiedRects: Rect2D[] = [
-    ...doc.cards.map((c) => {
-      const ch = state.measuredCardHeights.get(c.id) || c.h || 98;
-      return { x: c.x - 4, y: c.y - 4, w: c.w + 8, h: ch + 8 };
-    }),
-    ...doc.boxes.map((b) => ({ x: b.x, y: b.y - 4, w: b.w, h: 42 })),
-  ];
+  const placedBadges: Rect2D[] = [];
 
-  for (const wire of doc.wires) {
-    const fromRect = getRectForNode(doc, wire.fromId, state.measuredCardHeights);
-    const toRect = getRectForNode(doc, wire.toId, state.measuredCardHeights);
-    if (!fromRect || !toRect) continue;
+  for (let i = 0; i < wiresToRender.length; i++) {
+    const wire = wiresToRender[i];
+    const fromRect = getRectForNode(doc, wire.fromId, state.measuredCardHeights, state.spatialIndex);
+    const toRect = getRectForNode(doc, wire.toId, state.measuredCardHeights, state.spatialIndex);
+    if (!fromRect || !toRect) {
+      const stale = mountedWires.get(wire.id);
+      if (stale) {
+        stale.g.remove();
+        mountedWires.delete(wire.id);
+      }
+      continue;
+    }
 
     const meta = WIRE_BADGE_MAP[wire.kind] || WIRE_BADGE_MAP.flow;
     const trust = wireTrust[wire.id];
     const isUnarmed = trust === "unarmed" || trust === "disarmed_by_change";
-    const curve = computeWireCurve(fromRect, toRect, wire.kind);
+    const isSelected = state.selectedWireId === wire.id;
+    const curve =
+      state.spatialIndex?.wireCurveById.get(wire.id) ||
+      computeWireCurve(fromRect, toRect, wire.kind);
 
-    const g = document.createElementNS(ns, "g");
-    g.setAttribute("class", `wire-group${state.selectedWireId === wire.id ? " selected" : ""}`);
-    g.dataset.wireId = wire.id;
-
-    const hit = document.createElementNS(ns, "path");
-    hit.setAttribute("class", "wire-hit");
-    hit.setAttribute("d", curve.d);
-
-    const halo = document.createElementNS(ns, "path");
-    halo.setAttribute("class", "wire-halo");
-    halo.setAttribute("d", curve.d);
-
-    const path = document.createElementNS(ns, "path");
-    path.setAttribute("class", "wire-path");
-    path.setAttribute("d", curve.d);
-    path.setAttribute("stroke", isUnarmed ? "var(--warning)" : meta.colorVar);
-    if (meta.dashed || isUnarmed) {
-      path.setAttribute("stroke-dasharray", isUnarmed ? "5 4" : "6 4");
+    const sig = `${curve.d}|${wire.kind}|${wire.label}|${isUnarmed}|${isSelected}`;
+    const existing = mountedWires.get(wire.id);
+    if (existing && existing.sig === sig) {
+      continue;
     }
-    path.setAttribute("marker-end", `url(#arrow-${wire.kind})`);
-
-    g.appendChild(hit);
-    g.appendChild(halo);
-    g.appendChild(path);
 
     const isCompactResultBadge = wire.label === "∴";
     const badgeTextStr = isCompactResultBadge
@@ -958,64 +1000,66 @@ export function renderWires(
       : Math.max(58, badgeTextStr.length * 6.5 + (isUnarmed ? 20 : 14));
     const badgeH = 21;
 
-    const badgePos = findNonOverlappingBadgePos(curve, badgeW, badgeH, occupiedRects);
-    occupiedRects.push({
+    // O(1) spatial grid query for nearby cards instead of O(N) scan!
+    const wireBounds = state.spatialIndex?.wireBoundsById.get(wire.id) ?? {
+      x: Math.min(curve.p0.x, curve.p3.x) - 60,
+      y: Math.min(curve.p0.y, curve.p3.y) - 60,
+      w: Math.abs(curve.p3.x - curve.p0.x) + 120,
+      h: Math.abs(curve.p3.y - curve.p0.y) + 120,
+    };
+    const nearbyCards = state.spatialIndex
+      ? state.spatialIndex.queryNearbyRects(wireBounds)
+      : (state.visibleCards ?? doc.cards).map((c) => {
+          const ch = state.measuredCardHeights.get(c.id) || c.h || 98;
+          return { x: c.x - 4, y: c.y - 4, w: c.w + 8, h: ch + 8 };
+        });
+
+    const occupied = nearbyCards.concat(placedBadges);
+    const badgePos = findNonOverlappingBadgePos(curve, badgeW, badgeH, occupied);
+    placedBadges.push({
       x: badgePos.x - badgeW / 2 - 3,
       y: badgePos.y - badgeH / 2 - 3,
       w: badgeW + 6,
       h: badgeH + 6,
     });
 
-    const badgeG = document.createElementNS(ns, "g");
-    badgeG.setAttribute("class", "wire-badge-group");
-    badgeG.setAttribute("transform", `translate(${badgePos.x}, ${badgePos.y})`);
+    const g = buildWireGroupElement(
+      wire,
+      curve,
+      badgePos,
+      badgeW,
+      badgeH,
+      badgeTextStr,
+      isUnarmed,
+      isSelected,
+      handlers,
+    );
 
-    const rect = document.createElementNS(ns, "rect");
-    rect.setAttribute("class", "wire-badge-bg");
-    rect.setAttribute("x", String(-badgeW / 2));
-    rect.setAttribute("y", String(-badgeH / 2));
-    rect.setAttribute("width", String(badgeW));
-    rect.setAttribute("height", String(badgeH));
-    rect.setAttribute("rx", "10.5");
-
-    const text = document.createElementNS(ns, "text");
-    text.setAttribute("class", "wire-badge-text");
-    text.setAttribute("x", isUnarmed ? "4" : "0");
-    text.setAttribute("y", "0.5");
-    text.textContent = badgeTextStr;
-
-    badgeG.appendChild(rect);
-    if (isUnarmed) {
-      const dot = document.createElementNS(ns, "circle");
-      dot.setAttribute("class", "wire-unarmed-dot");
-      dot.setAttribute("cx", String(-badgeW / 2 + 8));
-      dot.setAttribute("cy", "0");
-      dot.setAttribute("r", "3.2");
-      badgeG.appendChild(dot);
+    if (existing) {
+      existing.g.replaceWith(g);
+    } else {
+      svg.appendChild(g);
     }
-    badgeG.appendChild(text);
-    g.appendChild(badgeG);
-
-    const onClick = (e: MouseEvent) => {
-      e.stopPropagation();
-      handlers.onSelectWire(wire.id, e.clientX, e.clientY);
-    };
-    hit.addEventListener("click", onClick);
-    badgeG.addEventListener("click", onClick);
-
-    svg.appendChild(g);
+    mountedWires.set(wire.id, { g, sig });
   }
 
+  // Live draft wire preview
   if (state.draftWire) {
     const { x1, y1, x2, y2 } = state.draftWire;
     const dx = Math.max(40, Math.abs(x2 - x1) * 0.4);
-    const p = document.createElementNS(ns, "path");
-    p.setAttribute("d", `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
-    p.setAttribute("fill", "none");
-    p.setAttribute("stroke", "var(--accent)");
-    p.setAttribute("stroke-width", "2.4");
-    p.setAttribute("stroke-dasharray", "6 4");
-    svg.appendChild(p);
+    const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+    if (!draftWirePathEl) {
+      draftWirePathEl = document.createElementNS(ns, "path");
+      draftWirePathEl.setAttribute("fill", "none");
+      draftWirePathEl.setAttribute("stroke", "var(--accent)");
+      draftWirePathEl.setAttribute("stroke-width", "2.4");
+      draftWirePathEl.setAttribute("stroke-dasharray", "6 4");
+      svg.appendChild(draftWirePathEl);
+    }
+    draftWirePathEl.setAttribute("d", d);
+  } else if (draftWirePathEl) {
+    draftWirePathEl.remove();
+    draftWirePathEl = null;
   }
 }
 
@@ -1025,14 +1069,39 @@ export function renderBoxes(
   handlers: RenderHandlers,
 ): void {
   const { doc } = state.snapshot;
-  container.innerHTML = "";
+  const boxesToRender = state.visibleBoxes ?? doc.boxes;
+  const keepBoxIds = new Set<string>();
+  for (let i = 0; i < boxesToRender.length; i++) keepBoxIds.add(boxesToRender[i].id);
 
-  for (const box of doc.boxes) {
-    const memberCount = doc.cards.filter((c) => c.boxId === box.id).length;
+  for (const [id, entry] of mountedBoxes.entries()) {
+    if (!keepBoxIds.has(id)) {
+      entry.el.remove();
+      mountedBoxes.delete(id);
+    }
+  }
+
+  for (let i = 0; i < boxesToRender.length; i++) {
+    const box = boxesToRender[i];
+    const memberCount = state.spatialIndex
+      ? (state.spatialIndex.membersByBoxId.get(box.id)?.size ?? 0)
+      : doc.cards.filter((c) => c.boxId === box.id).length;
+    const isSelected = state.selectedBoxId === box.id;
+    const isDropTarget = state.dropTargetBoxId === box.id;
+    const sig = `${box.title}|${box.color}|${memberCount}|${isSelected}|${isDropTarget}`;
+
+    const existing = mountedBoxes.get(box.id);
+    if (existing && existing.sig === sig) {
+      existing.el.style.left = `${box.x}px`;
+      existing.el.style.top = `${box.y}px`;
+      existing.el.style.width = `${box.w}px`;
+      existing.el.style.height = `${box.h}px`;
+      continue;
+    }
+
     const el = document.createElement("div");
     el.className = "field-box";
-    if (state.selectedBoxId === box.id) el.classList.add("selected");
-    if (state.dropTargetBoxId === box.id) el.classList.add("drop-target");
+    if (isSelected) el.classList.add("selected");
+    if (isDropTarget) el.classList.add("drop-target");
     el.dataset.boxId = box.id;
     el.dataset.color = box.color || "paper";
     el.style.left = `${box.x}px`;
@@ -1060,7 +1129,12 @@ export function renderBoxes(
       });
     }
 
-    container.appendChild(el);
+    if (existing) {
+      existing.el.replaceWith(el);
+    } else {
+      container.appendChild(el);
+    }
+    mountedBoxes.set(box.id, { el, sig });
   }
 }
 
@@ -1439,8 +1513,18 @@ function renderChatCard(
     return;
   }
 
-  // Incoming wire count
-  const incomingWireCount = doc.wires.filter((w) => w.toId === card.id).length;
+  // Incoming wire count — O(deg) via spatialIndex!
+  let incomingWireCount = 0;
+  if (state.spatialIndex) {
+    const incident = state.spatialIndex.getIncidentWires(card.id);
+    for (let i = 0; i < incident.length; i++) {
+      if (incident[i].toId === card.id) incomingWireCount++;
+    }
+  } else {
+    for (let i = 0; i < doc.wires.length; i++) {
+      if (doc.wires[i].toId === card.id) incomingWireCount++;
+    }
+  }
 
   // 1. Header Bar (draggable handle)
   const head = document.createElement("div");
@@ -1788,22 +1872,57 @@ export function renderCards(
   handlers: RenderHandlers,
 ): void {
   const { doc, parsed: parsedMap, cardTrust } = state.snapshot;
-  container.innerHTML = "";
+  const cardsToRender = state.visibleCards ?? doc.cards;
+  const keepCardIds = new Set<string>();
+  for (let i = 0; i < cardsToRender.length; i++) keepCardIds.add(cardsToRender[i].id);
 
-  for (const card of doc.cards) {
+  // Unmount off-screen or deleted cards
+  for (const [id, entry] of mountedCards.entries()) {
+    if (!keepCardIds.has(id)) {
+      entry.el.remove();
+      mountedCards.delete(id);
+    }
+  }
+
+  const zoomLodBucket =
+    state.zoom < 0.48 ? 0 : state.zoom < 0.55 ? 1 : 2;
+  const newlyMounted: Array<{ id: string; el: HTMLElement }> = [];
+
+  for (let i = 0; i < cardsToRender.length; i++) {
+    const card = cardsToRender[i];
     const parsed = parsedMap[card.id];
     const kind: CardKind = parsed?.kind || "idea";
     const trust: TrustState | undefined = cardTrust[card.id];
     const isProposal = trust === "proposal" || trust === "changed_since_adopted";
+    const isSelected = state.selectedCardIds.has(card.id);
     const isFocused = state.focusedCardId === card.id;
+    const isWireTarget = state.wireTargetCardId === card.id;
+    const isFileDrop = state.fileDropCardId === card.id;
+    const isExpanded = state.expandedResultIds.has(card.id);
+
+    const msgCount = card.meta?.chatMessages?.length ?? 0;
+    const attCount = card.meta?.attachments?.length ?? 0;
+    const unfurlCount = card.meta?.unfurls ? Object.keys(card.meta.unfurls).length : 0;
+    const incCount = state.spatialIndex
+      ? (state.spatialIndex.wiresByNodeId.get(card.id)?.size ?? 0)
+      : 0;
+    const contentSig = `${kind}|${card.w}|${card.h}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}`;
+
+    const existing = mountedCards.get(card.id);
+    if (existing && existing.sig === contentSig) {
+      // O(1) position update only — zero inner DOM work!
+      existing.el.style.left = `${card.x}px`;
+      existing.el.style.top = `${card.y}px`;
+      continue;
+    }
 
     const el = document.createElement("article");
     el.className = `field-card kind-${kind}`;
     el.setAttribute("aria-label", parsed?.title || `Card ${card.id}`);
-    if (state.selectedCardIds.has(card.id)) el.classList.add("selected");
+    if (isSelected) el.classList.add("selected");
     if (isProposal) el.classList.add("is-proposal");
-    if (state.wireTargetCardId === card.id) el.classList.add("wire-target");
-    if (state.fileDropCardId === card.id) el.classList.add("file-drop-target");
+    if (isWireTarget) el.classList.add("wire-target");
+    if (isFileDrop) el.classList.add("file-drop-target");
     if (isFocused) el.classList.add("focused-card");
     if (card.status === "error") el.classList.add("has-error");
 
@@ -1829,7 +1948,10 @@ export function renderCards(
       rh.className = "resize-handle";
       rh.dataset.resizeCard = card.id;
       el.appendChild(rh);
-      container.appendChild(el);
+      if (existing) existing.el.replaceWith(el);
+      else container.appendChild(el);
+      mountedCards.set(card.id, { el, sig: contentSig });
+      newlyMounted.push({ id: card.id, el });
       continue;
     } else {
       // Non-terminal cards hug their content naturally!
@@ -2254,15 +2376,22 @@ export function renderCards(
       el.appendChild(rh);
     }
 
-    container.appendChild(el);
+    if (existing) {
+      existing.el.replaceWith(el);
+    } else {
+      container.appendChild(el);
+    }
+    mountedCards.set(card.id, { el, sig: contentSig });
+    newlyMounted.push({ id: card.id, el });
   }
 
-  // Measure actual rendered heights so wires align to content-hugging cards
-  for (const child of Array.from(container.children)) {
-    const htmlEl = child as HTMLElement;
-    const id = htmlEl.dataset.cardId;
-    if (id && htmlEl.offsetHeight > 0) {
-      state.measuredCardHeights.set(id, htmlEl.offsetHeight);
+  // Measure actual rendered heights ONLY on newly mounted / content-updated cards!
+  for (let i = 0; i < newlyMounted.length; i++) {
+    const { id, el } = newlyMounted[i];
+    if (el.offsetHeight > 0) {
+      state.measuredCardHeights.set(id, el.offsetHeight);
+      const c = state.spatialIndex?.cardById.get(id);
+      if (c) state.spatialIndex?.updateCardPosition(c, el.offsetHeight);
     }
   }
 }

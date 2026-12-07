@@ -67,74 +67,112 @@ function splitAgentTurns(body: string): string[] {
   });
 }
 
+const MAX_PARSE_CACHE = 65_536;
+const MAX_PARSE_CACHE_LEN = 16_384;
+const parseCache = new Map<string, ParsedCard>();
+
 export function parseCard(text: string): ParsedCard {
-  const rawLines = text.split(/\r?\n/);
+  if (text.length <= MAX_PARSE_CACHE_LEN) {
+    const cached = parseCache.get(text);
+    if (cached !== undefined) return cached;
+  }
+  const result = parseCardUncached(text);
+  if (text.length <= MAX_PARSE_CACHE_LEN) {
+    if (parseCache.size >= MAX_PARSE_CACHE) {
+      let drop = MAX_PARSE_CACHE >> 1;
+      for (const k of parseCache.keys()) {
+        parseCache.delete(k);
+        if (--drop <= 0) break;
+      }
+    }
+    parseCache.set(text, result);
+  }
+  return result;
+}
+
+function parseCardUncached(text: string): ParsedCard {
   const trimmed = text.trim();
-  const lines = trimmed ? trimmed.split(/\r?\n/) : [""];
-  const firstLine = (lines[0] ?? "").trim();
-  const restLines = lines.slice(1).join("\n").trim();
+  const hasNewline = text.includes("\n");
+  const firstNl = trimmed.indexOf("\n");
+  const firstLine = (firstNl === -1 ? trimmed : trimmed.slice(0, firstNl)).trim();
+  const restLines = firstNl === -1 ? "" : trimmed.slice(firstNl + 1).trim();
 
-  // Extract todos with original line indices
+  // Extract todos with original line indices (fast-path skip when no `[`)
   const todos: TodoItem[] = [];
-  for (let i = 0; i < rawLines.length; i++) {
-    const m = rawLines[i]!.match(/^\s*[-*]?\s*\[([ xX])\]\s*(.+)$/);
-    if (m) {
-      todos.push({
-        checked: m[1]!.toLowerCase() === "x",
-        text: m[2]!.trim(),
-        lineIndex: i,
-      });
+  if (text.includes("[")) {
+    const rawLines = hasNewline ? text.split(/\r?\n/) : [text];
+    for (let i = 0; i < rawLines.length; i++) {
+      const line = rawLines[i]!;
+      if (!line.includes("[")) continue;
+      const m = line.match(/^\s*[-*]?\s*\[([ xX])\]\s*(.+)$/);
+      if (m) {
+        todos.push({
+          checked: m[1]!.toLowerCase() === "x",
+          text: m[2]!.trim(),
+          lineIndex: i,
+        });
+      }
     }
   }
 
-  // Extract [[tags]]
+  // Extract [[tags]] (fast-path skip when no `[[`)
   const tags: string[] = [];
-  const tagSet = new Set<string>();
-  const tagRegex = /\[\[([^\]]+)\]\]/g;
-  let tm: RegExpExecArray | null;
-  while ((tm = tagRegex.exec(text)) !== null) {
-    const tag = tm[1]!.trim();
-    if (tag && !tagSet.has(tag)) {
-      tagSet.add(tag);
-      tags.push(tag);
+  if (text.includes("[[")) {
+    const tagSet = new Set<string>();
+    const tagRegex = /\[\[([^\]]+)\]\]/g;
+    let tm: RegExpExecArray | null;
+    while ((tm = tagRegex.exec(text)) !== null) {
+      const tag = tm[1]!.trim();
+      if (tag && !tagSet.has(tag)) {
+        tagSet.add(tag);
+        tags.push(tag);
+      }
     }
   }
 
-  // Extract @mentions
+  // Extract @mentions (fast-path skip when no `@`)
   const mentions: string[] = [];
-  const mentionSet = new Set<string>();
-  const mentionRegex = /(?:^|[\s(])@([a-zA-Z][a-zA-Z0-9_-]*)/g;
-  let mm: RegExpExecArray | null;
-  while ((mm = mentionRegex.exec(text)) !== null) {
-    const mention = mm[1]!;
-    if (!mentionSet.has(mention)) {
-      mentionSet.add(mention);
-      mentions.push(mention);
+  if (text.includes("@")) {
+    const mentionSet = new Set<string>();
+    const mentionRegex = /(?:^|[\s(])@([a-zA-Z][a-zA-Z0-9_-]*)/g;
+    let mm: RegExpExecArray | null;
+    while ((mm = mentionRegex.exec(text)) !== null) {
+      const mention = mm[1]!;
+      if (!mentionSet.has(mention)) {
+        mentionSet.add(mention);
+        mentions.push(mention);
+      }
     }
   }
 
-  // Extract http/https URLs
+  // Extract http/https URLs (fast-path skip when no `://`)
   const urls: string[] = [];
-  const urlSet = new Set<string>();
-  const urlRegex = /https?:\/\/[^\s)\]>]+/gi;
-  let um: RegExpExecArray | null;
-  while ((um = urlRegex.exec(text)) !== null) {
-    const cleaned = um[0]!.replace(/[.,;:!?]+$/, "");
-    if (cleaned && !urlSet.has(cleaned)) {
-      urlSet.add(cleaned);
-      urls.push(cleaned);
+  if (text.includes("://")) {
+    const urlSet = new Set<string>();
+    const urlRegex = /https?:\/\/[^\s)\]>]+/gi;
+    let um: RegExpExecArray | null;
+    while ((um = urlRegex.exec(text)) !== null) {
+      const cleaned = um[0]!.replace(/[.,;:!?]+$/, "");
+      if (cleaned && !urlSet.has(cleaned)) {
+        urlSet.add(cleaned);
+        urls.push(cleaned);
+      }
     }
   }
 
-  // Extract folded notes: `∴ label::body`
+  // Extract folded notes: `∴ label::body` (fast-path skip when no `∴`)
   const foldedNotes: Array<{ label: string; body: string }> = [];
-  for (const line of rawLines) {
-    const fm = line.match(/∴\s*([^:]+)::(.+)/);
-    if (fm) {
-      foldedNotes.push({
-        label: fm[1]!.trim(),
-        body: fm[2]!.trim(),
-      });
+  if (text.includes("∴")) {
+    const rawLines = hasNewline ? text.split(/\r?\n/) : [text];
+    for (const line of rawLines) {
+      if (!line.includes("∴")) continue;
+      const fm = line.match(/∴\s*([^:]+)::(.+)/);
+      if (fm) {
+        foldedNotes.push({
+          label: fm[1]!.trim(),
+          body: fm[2]!.trim(),
+        });
+      }
     }
   }
 
@@ -149,7 +187,9 @@ export function parseCard(text: string): ParsedCard {
   let dataDepth: "shallow" | "deep" | undefined;
   let dataFile: string | undefined;
 
-  const computeFenceMatch = trimmed.match(/```compute\s*\r?\n([\s\S]*?)```/i);
+  const computeFenceMatch = trimmed.includes("```")
+    ? trimmed.match(/```compute\s*\r?\n([\s\S]*?)```/i)
+    : null;
 
   if (firstLine.startsWith("∴")) {
     kind = "result";

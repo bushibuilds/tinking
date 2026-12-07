@@ -10,20 +10,32 @@ const root = path.resolve(import.meta.dirname, "..");
 const outDir = path.join(root, "docs/bench");
 fs.mkdirSync(outDir, { recursive: true });
 
-// Bundle engine on-the-fly so bench-plot.mjs runs directly under Node ESM
+// Bundle engine + ClientSpatialIndex on-the-fly so bench-plot.mjs runs directly under Node ESM
 const tmpWork = fs.mkdtempSync(path.join(os.tmpdir(), "tinking-bench-"));
 const engineBundlePath = path.join(tmpWork, "engine.mjs");
+const spatialIndexBundlePath = path.join(tmpWork, "spatial-index.mjs");
 
-await esbuild.build({
-  entryPoints: [path.join(root, "src/engine/index.ts")],
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  target: ["node20"],
-  outfile: engineBundlePath,
-});
+await Promise.all([
+  esbuild.build({
+    entryPoints: [path.join(root, "src/engine/index.ts")],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    target: ["node20"],
+    outfile: engineBundlePath,
+  }),
+  esbuild.build({
+    entryPoints: [path.join(root, "src/ui/spatial-index.ts")],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    target: ["node20"],
+    outfile: spatialIndexBundlePath,
+  }),
+]);
 
 const engine = await import(pathToFileURL(engineBundlePath).href);
+const { ClientSpatialIndex } = await import(pathToFileURL(spatialIndexBundlePath).href);
 const { FieldStore, syncBoxMembership } = engine;
 
 // ---------------------------------------------------------------------------
@@ -196,12 +208,93 @@ for (const n of dagSizes) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Benchmark C: 50,000-Card + 50,000-Wire Infinite Canvas Spatial Index
+// ---------------------------------------------------------------------------
+const galaxyCount = 50_000;
+const galaxyCols = Math.ceil(Math.sqrt(galaxyCount));
+const galaxyNow = new Date().toISOString();
+const galaxyCards = new Array(galaxyCount);
+const galaxyWires = new Array(galaxyCount);
+for (let i = 0; i < galaxyCount; i++) {
+  galaxyCards[i] = {
+    id: `g_${i}`,
+    x: (i % galaxyCols) * 340,
+    y: Math.floor(i / galaxyCols) * 190,
+    w: 248,
+    h: 98,
+    text: `Galaxy #${i}`,
+    color: "paper",
+    boxId: null,
+    locked: false,
+    author: "user",
+    adoptedHash: null,
+    status: "idle",
+    lastOutput: null,
+    lastRunAt: null,
+    createdAt: galaxyNow,
+    updatedAt: galaxyNow,
+  };
+  galaxyWires[i] = {
+    id: `gw_${i}`,
+    fromId: `g_${i}`,
+    toId: `g_${(i + 1) % galaxyCount}`,
+    kind: "flow",
+    label: "",
+    author: "user",
+    armedHash: null,
+  };
+}
+const galaxyDoc = {
+  version: 1,
+  revision: 1,
+  name: "galaxy50k",
+  updatedAt: galaxyNow,
+  camera: { x: 0, y: 0, zoom: 1 },
+  boxes: [],
+  cards: galaxyCards,
+  wires: galaxyWires,
+};
+const spatialIndex = new ClientSpatialIndex();
+const tIdx0 = performance.now();
+spatialIndex.rebuild(galaxyDoc, new Map());
+const indexRebuildMs = +(performance.now() - tIdx0).toFixed(2);
+
+const tQ0 = performance.now();
+for (let f = 0; f < 120; f++) {
+  const minX = f * 480;
+  const minY = (f % 20) * 320;
+  spatialIndex.queryViewport(minX, minY, minX + 1440, minY + 900);
+}
+const avgViewportQueryMs = +((performance.now() - tQ0) / 120).toFixed(4);
+
+const dragTarget = spatialIndex.cardById.get("g_25000");
+const tD0 = performance.now();
+for (let f = 0; f < 120; f++) {
+  dragTarget.x += 4;
+  dragTarget.y += 2;
+  spatialIndex.updateCardPosition(dragTarget, dragTarget.h);
+  spatialIndex.wiresByNodeId.get(dragTarget.id);
+}
+const avgDragFrameMs = +((performance.now() - tD0) / 120).toFixed(4);
+
+const infiniteCanvas = {
+  cards: galaxyCount,
+  wires: galaxyCount,
+  rebuildMs: indexRebuildMs,
+  avgViewportQueryMs,
+  viewportQueryFps: Math.round(1000 / Math.max(avgViewportQueryMs, 0.001)),
+  avgDragFrameMs,
+  dragFps: Math.round(1000 / Math.max(avgDragFrameMs, 0.001)),
+};
+
 const summary = {
   generatedAt: new Date().toISOString(),
   nodeVersion: process.version,
   platform: `${process.platform}-${process.arch}`,
   spatial: spatialResults,
   dag: dagResults,
+  infiniteCanvas,
 };
 
 fs.writeFileSync(path.join(outDir, "results.json"), JSON.stringify(summary, null, 2), "utf8");
@@ -284,8 +377,9 @@ function renderSvg() {
   <text x="48" y="76" class="sans subtitle">Clean-sheet spatial containment, atomic persistence, and zero-eval multi-wave /compute + ? DAG execution</text>
 
   <!-- Hero Pill -->
-  <rect x="936" y="32" width="296" height="44" rx="10" fill="#064e3b" fill-opacity="0.45" stroke="#10b981" stroke-opacity="0.6"/>
-  <text x="1084" y="59" text-anchor="middle" class="mono badge-text">30,000 cards: ${res30k.totalMs} ms (&lt; 1,000 ms)</text>
+  <rect x="752" y="30" width="480" height="48" rx="10" fill="#064e3b" fill-opacity="0.45" stroke="#10b981" stroke-opacity="0.6"/>
+  <text x="992" y="51" text-anchor="middle" class="mono badge-text">30k save: ${res30k.totalMs} ms (&lt; 1,000 ms)</text>
+  <text x="992" y="68" text-anchor="middle" class="mono" fill="#a7f3d0" font-size="11">50k canvas: query ${infiniteCanvas.avgViewportQueryMs}ms · drag ${infiniteCanvas.avgDragFrameMs}ms</text>
 
   <!-- Panel A: Spatial Bulk Save & Box Containment -->
   <rect x="${pA.x}" y="${pA.y}" width="${pA.w}" height="${pA.h}" rx="14" fill="#111827" stroke="#1e293b" stroke-width="1.2"/>
@@ -359,7 +453,7 @@ function renderSvg() {
 
   <!-- Footer -->
   <text x="48" y="${H - 26}" class="mono footer">Node ${process.version} · ${process.platform}/${process.arch} · Generated ${summary.generatedAt}</text>
-  <text x="${W - 48}" y="${H - 26}" text-anchor="end" class="mono footer">docs/bench/performance.svg · Tinking v0.5.0</text>
+  <text x="${W - 48}" y="${H - 26}" text-anchor="end" class="mono footer">docs/bench/performance.svg · Tinking v0.6.0</text>
 </svg>`;
 
   return svg;
@@ -414,5 +508,10 @@ for (const r of dagResults) {
     `  ${String(r.records).padStart(6)} rows  | waves: ${r.waves} | total: ${String(r.totalMs).padStart(7)}ms | ${fmtNum(r.recordsPerSec)} rows/s`
   );
 }
+
+console.log("\n=== 50,000-Card + 50,000-Wire Infinite Canvas Spatial Index ===");
+console.log(
+  `  rebuild: ${infiniteCanvas.rebuildMs}ms | avg viewport query: ${infiniteCanvas.avgViewportQueryMs}ms (${fmtNum(infiniteCanvas.viewportQueryFps)} FPS) | avg drag frame: ${infiniteCanvas.avgDragFrameMs}ms (${fmtNum(infiniteCanvas.dragFps)} FPS)`
+);
 
 fs.rmSync(tmpWork, { recursive: true, force: true });
