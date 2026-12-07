@@ -9538,6 +9538,20 @@ function toggleTodoInText(text, lineIndex) {
   );
   return lines.join("\n");
 }
+function splitCommandOptions(text) {
+  const m = text.trim().match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)[ \t]*(?:\[[^\]\n]*\])?([\s\S]*)$/);
+  if (!m) return null;
+  return { word: m[1].toLowerCase(), rest: m[2].trim() };
+}
+function isOptionsOnlyChange(prev, next) {
+  if (prev === next) return false;
+  const a = parseCard(prev);
+  const b = parseCard(next);
+  if (a.kind !== b.kind || a.kind !== "agent" && a.kind !== "chat") return false;
+  const sa = splitCommandOptions(prev);
+  const sb = splitCommandOptions(next);
+  return !!sa && !!sb && sa.word === sb.word && sa.rest === sb.rest;
+}
 
 // src/engine/harnesses.ts
 var binaryProbeCache = /* @__PURE__ */ new Map();
@@ -11367,6 +11381,7 @@ function slugifyFieldName(title) {
   const slug = title.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/-+/g, "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, 64).replace(/[-_]+$/g, "");
   return slug || "field";
 }
+var SEARCH_SLICE_MS = 8;
 function makeSnippet(text, at, len) {
   const flat = text.replace(/\s+/g, " ");
   const lowerFlat = flat.toLowerCase();
@@ -11450,6 +11465,9 @@ function buildConditionCtx(flowInput, card) {
     ...isPlainObject2(flowInput) ? flowInput : {}
   };
 }
+var FieldRefusal = class extends Error {
+};
+var RENAME_WHILE_RUNNING = "This Field has a run in progress. Stop it or wait, then rename.";
 var NO_INPUT_NOTICE = "No input. Wire a data card into this one.";
 function isInputWireKind(kind) {
   return kind === "flow" || kind === "yes" || kind === "no" || kind === "watch" || kind === "loop";
@@ -11747,12 +11765,30 @@ function compileSubgraph(doc, cardId, flowInput, loopIteration = 1, opts = {}) {
     const remaining = Math.max(0, MAX_TOTAL_SUBGRAPH_CHARS - usedChars);
     const limit = Math.min(MAX_NEIGHBOR_CARD_CHARS, remaining);
     if (limit <= 0) return;
-    const rawSourceText = p.kind === "chat" && typeof source.lastOutput === "string" && source.lastOutput.trim().length > 0 ? `${source.text}
+    const chatOutput = p.kind === "chat" && typeof source.lastOutput === "string" && source.lastOutput.trim().length > 0 ? source.lastOutput : null;
+    const rawSourceText = chatOutput !== null && !trusted ? `${source.text}
 
 Latest Chat Output:
-${source.lastOutput}` : source.text;
+${chatOutput}` : source.text;
     const { text, truncatedChars } = truncateText(rawSourceText, limit);
     usedChars += text.length;
+    if (trusted && chatOutput !== null) {
+      const room = Math.min(MAX_NEIGHBOR_CARD_CHARS, Math.max(0, MAX_TOTAL_SUBGRAPH_CHARS - usedChars));
+      if (room > 0) {
+        const out = truncateText(chatOutput, room);
+        usedChars += out.text.length;
+        untrustedNotes.push({
+          sourceId: source.id,
+          title: `Output of ${p.title}`,
+          author: outputAuthor(source, p.kind),
+          trusted: false,
+          ...viaBox ? { viaBox } : {},
+          text: out.text,
+          truncatedChars: out.truncatedChars,
+          outputOnly: true
+        });
+      }
+    }
     const entry = {
       sourceId: source.id,
       title: p.title,
@@ -11772,8 +11808,8 @@ ${source.lastOutput}` : source.text;
   const scopeMode = resolveScopeMode(card, parsed, contextWires.length > 0);
   const scopeEntries = () => {
     let n = 0;
-    for (const e of trustedContext) if (!e.fromScope) n++;
-    for (const e of untrustedNotes) if (!e.fromScope) n++;
+    for (const e of trustedContext) if (!e.fromScope && !e.outputOnly) n++;
+    for (const e of untrustedNotes) if (!e.fromScope && !e.outputOnly) n++;
     return n;
   };
   if (scopeMode !== "none") {
@@ -11840,11 +11876,31 @@ ${source.lastOutput}` : source.text;
         fromScope: true,
         ...outputPreview ? { outputPreview } : {}
       };
-      if (trusted) trustedContext.push(entry);
-      else untrustedNotes.push(entry);
+      if (!trusted) {
+        untrustedNotes.push(entry);
+      } else if (outputPreview && UNTRUSTED_OUTPUT_KINDS.has(p.kind)) {
+        delete entry.outputPreview;
+        trustedContext.push(entry);
+        untrustedNotes.push({
+          sourceId: src.id,
+          title: `Output of ${p.title}`,
+          author: outputAuthor(src, p.kind),
+          trusted: false,
+          ...viaBox ? { viaBox } : {},
+          text: outputPreview,
+          truncatedChars: 0,
+          kind: p.kind,
+          fromScope: true,
+          outputOnly: true
+        });
+      } else {
+        trustedContext.push(entry);
+      }
     }
   }
-  const sawCount = trustedContext.length + untrustedNotes.length;
+  let sawCount = 0;
+  for (const e of trustedContext) if (!e.outputOnly) sawCount++;
+  for (const e of untrustedNotes) if (!e.outputOnly) sawCount++;
   const sawTruncated = omitted > 0;
   const scope = {
     mode: scopeMode,
@@ -11919,6 +11975,12 @@ ${formatUntrustedBlocks(untrustedNotes)}`
     sawTruncated
   };
 }
+var UNTRUSTED_OUTPUT_KINDS = /* @__PURE__ */ new Set(["agent", "chat", "shell"]);
+function outputAuthor(src, kind) {
+  if (kind === "shell") return "agent:shell";
+  const h = src.meta?.receipt?.harness ?? src.meta?.sessionHarness;
+  return `agent:${typeof h === "string" && h ? h.replace(/[^a-zA-Z0-9_-]/g, "") || "model" : "model"}`;
+}
 function entryHeader(e, untrusted) {
   const bits = [];
   if (e.kind && e.fromScope) bits.push(e.kind);
@@ -11962,6 +12024,26 @@ function cloneDocForMutation(doc) {
     boxes: doc.boxes.map((b) => ({ ...b })),
     wires: doc.wires.map((w) => ({ ...w }))
   };
+}
+function applyCardTextChange(existing, nextText) {
+  const prevText = existing.text;
+  existing.text = nextText;
+  if (isOptionsOnlyChange(prevText, nextText)) {
+    const hadRun = existing.lastRunAt !== null || existing.status === "ran" || (existing.meta?.sessionTurnCount ?? 0) > 0;
+    if (hadRun && existing.status !== "running" && existing.status !== "queued") {
+      existing.status = "stale";
+      existing.lastError = null;
+    } else if (existing.status === "error") {
+      existing.status = "idle";
+      existing.lastError = null;
+    }
+    existing.meta = { ...existing.meta ?? {}, optionsEditHash: sha256(nextText) };
+    return;
+  }
+  existing.status = "idle";
+  if (existing.meta?.optionsEditHash) {
+    existing.meta = { ...existing.meta, optionsEditHash: null };
+  }
 }
 var FieldStore = class {
   dataDir;
@@ -12159,6 +12241,7 @@ var FieldStore = class {
   fieldRedoDir(fieldName) {
     return path5.join(this.dataDir, "redo", sanitizeFieldName(fieldName));
   }
+  /** Drops the redo stack. A run that writes its result calls this so Redo can never overwrite it. */
   clearRedo(fieldName) {
     const dir = this.fieldRedoDir(fieldName);
     if (!fs5.existsSync(dir)) return;
@@ -12263,14 +12346,13 @@ var FieldStore = class {
         }
         const textChanged = existing.text !== input.text;
         if (textChanged) {
-          existing.text = input.text;
+          applyCardTextChange(existing, input.text);
           if (input.author === "user") {
             existing.author = "user";
           } else if (input.author && existing.author === "user") {
             existing.author = input.author;
             existing.adoptedHash = null;
           }
-          existing.status = "idle";
         }
         if (input.x !== void 0) existing.x = input.x;
         if (input.y !== void 0) existing.y = input.y;
@@ -12643,14 +12725,13 @@ var FieldStore = class {
               throw new Error(`Card is locked: ${existing.id}`);
             }
             if (existing.text !== input.text) {
-              existing.text = input.text;
+              applyCardTextChange(existing, input.text);
               if ((effAuthor ?? defaultAuthor) === "user") {
                 existing.author = "user";
               } else if (effAuthor && existing.author === "user") {
                 existing.author = effAuthor;
                 existing.adoptedHash = null;
               }
-              existing.status = "idle";
             }
             if (input.x !== void 0) existing.x = input.x;
             if (input.y !== void 0) existing.y = input.y;
@@ -13742,8 +13823,14 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
       const dirtyCone = /* @__PURE__ */ new Set();
       const reachedViaWatch = /* @__PURE__ */ new Set();
       const bfsQueue = [];
+      const isCommitLike = opts.origin === "commit" || opts.origin === "adopt";
       for (const rawId of opts.changedCardIds) {
         if (roCardIdx.has(rawId)) {
+          if (isCommitLike) {
+            const rc = ro.cards[roCardIdx.get(rawId)];
+            const oh = rc.meta?.optionsEditHash;
+            if (oh && oh === sha256(rc.text)) continue;
+          }
           rootSet.add(rawId);
           if (!dirtyCone.has(rawId)) {
             dirtyCone.add(rawId);
@@ -14271,6 +14358,7 @@ ${excerpts.join("\n\n")}` : {
           resolveFieldOverlaps(doc);
           this.save(doc, false);
         }
+        this.clearRedo(fieldName);
       }
     });
     const dispatchedCardIds = [];
@@ -14635,28 +14723,60 @@ ${excerpts.join("\n\n")}` : {
       return {};
     }
   }
+  /**
+   * Read-modify-write of the titles file under its own lock (the same lock files the Field
+   * files use; "_titles" can never be a Field id), written to a temp file and renamed in.
+   * Never called while holding this lock, and it takes no Field lock inside.
+   */
   writeFieldTitle(id, title) {
-    const map = { ...this.readFieldTitles() };
-    if (title && title !== id) map[id] = title;
-    else delete map[id];
-    const p = this.titlesPath();
-    const tmp = `${p}.${process.pid}.${randomBytes2(4).toString("hex")}.tmp`;
-    fs5.writeFileSync(tmp, JSON.stringify(map, null, 2), "utf8");
-    fs5.renameSync(tmp, p);
-    this.titlesCache = null;
+    const lockPath = path5.join(path5.resolve(this.dataDir), "locks", "_titles.lock");
+    acquireLockSync(lockPath);
+    try {
+      this.titlesCache = null;
+      const map = { ...this.readFieldTitles() };
+      if (title && title !== id) map[id] = title;
+      else delete map[id];
+      const p = this.titlesPath();
+      const tmp = `${p}.${process.pid}.${randomBytes2(4).toString("hex")}.tmp`;
+      fs5.writeFileSync(tmp, JSON.stringify(map, null, 2), "utf8");
+      fs5.renameSync(tmp, p);
+      this.titlesCache = null;
+    } finally {
+      releaseLock(lockPath);
+    }
   }
   fieldExists(id) {
     return fs5.existsSync(this.fieldPath(id));
   }
-  /** A free id from a typed name: "demo", "demo-2", "demo-3", ... */
+  /**
+   * A free id from a typed name: "demo", "demo-2", "demo-3", ... Ids are compared without
+   * case, so two names that differ only by case never share one file on any disk.
+   */
   uniqueFieldId(base, except) {
     const root = slugifyFieldName(base);
-    if (root === except || !this.fieldExists(root)) return root;
+    const taken = new Set(this.listFields().map((f) => f.toLowerCase()));
+    const free = (id) => id === except || !taken.has(id.toLowerCase()) && !this.fieldExists(id);
+    if (free(root)) return root;
     for (let i = 2; i < 1e4; i++) {
       const id = `${root}-${i}`;
-      if (id === except || !this.fieldExists(id)) return id;
+      if (free(id)) return id;
     }
     return `${root}-${randomBytes2(3).toString("hex")}`;
+  }
+  /** Creates an empty Field from a name as typed. The id is a free slug; the title is the name. */
+  createField(name) {
+    const title = name.trim().slice(0, 120);
+    if (!title) throw new FieldRefusal("A Field needs a name.");
+    const id = this.uniqueFieldId(title);
+    assertFieldId(id);
+    const doc = withFieldLock(this.dataDir, id, () => {
+      if (this.fieldExists(id)) throw new FieldRefusal(`A Field named "${id}" already exists.`);
+      const d = this.load(id);
+      d.title = title;
+      return this.writeDoc(d, false, false);
+    });
+    this.writeFieldTitle(id, title);
+    return { id, title, doc };
   }
   /** Every Field id with its title (the name as typed; the id when it has none). */
   listFieldEntries() {
@@ -14667,13 +14787,31 @@ ${excerpts.join("\n\n")}` : {
    * Renames a Field. The id becomes the slug of `to`; the title keeps `to` as typed.
    * Undo/redo history moves with it; assets are shared and need nothing.
    */
+  /**
+   * True while a card in this Field is queued or running for real: a live job in this
+   * process (supervisor or LIVE_JOBS) or a live process that marked it. Orphans do not count.
+   */
+  hasRunInProgress(fieldName) {
+    if (this.supervisor && this.supervisor.listActive(fieldName).length > 0) return true;
+    const doc = this.loadReadOnly(fieldName);
+    for (const c of doc.cards) {
+      if (c.status !== "running" && c.status !== "queued") continue;
+      if (LIVE_JOBS.has(liveJobKey(this.dataDir, doc.name, c.id))) return true;
+      const pid = c.meta?.runPid;
+      if (typeof pid === "number" && pid !== process.pid && isPidAlive2(pid)) return true;
+    }
+    return false;
+  }
   renameField(fromId, to) {
     assertFieldId(fromId);
     const title = to.trim().slice(0, 120);
-    if (!title) throw new Error("A Field needs a name.");
+    if (!title) throw new FieldRefusal("A Field needs a name.");
     if (!this.fieldExists(fromId)) throw new Error(`No Field named ${fromId}.`);
     const toId = slugifyFieldName(title);
     assertFieldId(toId);
+    if (this.hasRunInProgress(fromId)) {
+      throw new FieldRefusal(RENAME_WHILE_RUNNING);
+    }
     if (toId === fromId) {
       const doc2 = withFieldLock(this.dataDir, fromId, () => {
         const d = this.load(fromId);
@@ -14684,13 +14822,13 @@ ${excerpts.join("\n\n")}` : {
       return { id: fromId, title, doc: doc2 };
     }
     if (this.fieldExists(toId)) {
-      throw new Error(`A Field named "${toId}" already exists.`);
+      throw new FieldRefusal(`A Field named "${toId}" already exists.`);
     }
     const doc = withFieldLock(
       this.dataDir,
       fromId,
       () => withFieldLock(this.dataDir, toId, () => {
-        if (this.fieldExists(toId)) throw new Error(`A Field named "${toId}" already exists.`);
+        if (this.fieldExists(toId)) throw new FieldRefusal(`A Field named "${toId}" already exists.`);
         const d = this.load(fromId);
         d.name = toId;
         d.title = title;
@@ -14743,7 +14881,7 @@ ${excerpts.join("\n\n")}` : {
     const toId = this.uniqueFieldId(title);
     assertFieldId(toId);
     const doc = withFieldLock(this.dataDir, toId, () => {
-      if (this.fieldExists(toId)) throw new Error(`A Field named "${toId}" already exists.`);
+      if (this.fieldExists(toId)) throw new FieldRefusal(`A Field named "${toId}" already exists.`);
       const copy = cloneDocForMutation(src);
       copy.name = toId;
       copy.title = title;
@@ -14800,42 +14938,68 @@ ${excerpts.join("\n\n")}` : {
     return { trashedTo: dest, next: rest.includes("main") ? "main" : rest[0] ?? "main" };
   }
   /**
-   * Case-insensitive substring search over card text and box titles in every Field.
-   * Reads files one at a time and does not keep them; stops at `limit` results.
+   * Search index: one small entry per Field file, keyed by path and checked by mtime + size,
+   * so a Field is read and parsed again only when its file changed.
    */
-  searchFields(query, limit = 50) {
+  searchIndex = /* @__PURE__ */ new Map();
+  searchEntryFor(id) {
+    const filePath = this.fieldPath(id);
+    let st;
+    try {
+      st = fs5.statSync(filePath);
+    } catch {
+      this.searchIndex.delete(filePath);
+      return null;
+    }
+    const hit = this.searchIndex.get(filePath);
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit;
+    let doc;
+    const cached2 = this.docCache.get(sanitizeFieldName(id));
+    try {
+      doc = cached2 && cached2.mtimeMs === st.mtimeMs && cached2.size === st.size ? cached2.doc : JSON.parse(fs5.readFileSync(filePath, "utf8"));
+    } catch {
+      return null;
+    }
+    const items = [];
+    for (const b of Array.isArray(doc.boxes) ? doc.boxes : []) {
+      const t = typeof b.title === "string" ? b.title : "";
+      if (t) items.push({ id: b.id, kind: "box", x: b.x, y: b.y, text: t, lower: t.toLowerCase() });
+    }
+    for (const c of Array.isArray(doc.cards) ? doc.cards : []) {
+      const t = typeof c.text === "string" ? c.text : "";
+      if (t) items.push({ id: c.id, kind: "card", x: c.x, y: c.y, text: t, lower: t.toLowerCase() });
+    }
+    const entry = { mtimeMs: st.mtimeMs, size: st.size, items };
+    this.searchIndex.set(filePath, entry);
+    return entry;
+  }
+  /**
+   * Case-insensitive substring search over card text and box titles in every Field.
+   * Uses the per-file index; yields to the event loop every few milliseconds so a large
+   * data folder never blocks the server for long. Stops at `limit` results.
+   */
+  async searchFields(query, limit = 50) {
     const q = query.trim().toLowerCase();
     if (!q) return [];
     const cap = Math.max(1, Math.min(200, Math.floor(limit) || 50));
     const results = [];
-    for (const id of this.listFields()) {
+    const ids = this.listFields();
+    const live = new Set(ids.map((id) => this.fieldPath(id)));
+    for (const key of this.searchIndex.keys()) if (!live.has(key)) this.searchIndex.delete(key);
+    let sliceStart = Date.now();
+    for (const id of ids) {
       if (results.length >= cap) break;
-      let doc = null;
-      const cached2 = this.docCache.get(sanitizeFieldName(id));
-      try {
-        const st = fs5.statSync(this.fieldPath(id));
-        if (cached2 && cached2.mtimeMs === st.mtimeMs && cached2.size === st.size) {
-          doc = cached2.doc;
-        } else {
-          doc = JSON.parse(fs5.readFileSync(this.fieldPath(id), "utf8"));
-        }
-      } catch {
-        continue;
+      if (Date.now() - sliceStart > SEARCH_SLICE_MS) {
+        await new Promise((r) => setImmediate(r));
+        sliceStart = Date.now();
       }
-      for (const b of Array.isArray(doc.boxes) ? doc.boxes : []) {
+      const entry = this.searchEntryFor(id);
+      if (!entry) continue;
+      for (const it of entry.items) {
         if (results.length >= cap) break;
-        const t = typeof b.title === "string" ? b.title : "";
-        const at = t.toLowerCase().indexOf(q);
+        const at = it.lower.indexOf(q);
         if (at !== -1) {
-          results.push({ field: id, cardId: b.id, kind: "box", x: b.x, y: b.y, snippet: makeSnippet(t, at, q.length) });
-        }
-      }
-      for (const c of Array.isArray(doc.cards) ? doc.cards : []) {
-        if (results.length >= cap) break;
-        const t = typeof c.text === "string" ? c.text : "";
-        const at = t.toLowerCase().indexOf(q);
-        if (at !== -1) {
-          results.push({ field: id, cardId: c.id, kind: "card", x: c.x, y: c.y, snippet: makeSnippet(t, at, q.length) });
+          results.push({ field: id, cardId: it.id, kind: it.kind, x: it.x, y: it.y, snippet: makeSnippet(it.text, at, q.length) });
         }
       }
     }
@@ -14844,7 +15008,7 @@ ${excerpts.join("\n\n")}` : {
   /** Loads the demo into a new Field (`demo`, `demo-2`, ...). Never overwrites. */
   loadDemoAsNewField() {
     const id = this.uniqueFieldId("demo");
-    const doc = this.seedDemo(id);
+    const doc = this.seedDemo(id, { paused: true });
     if (id !== "demo") {
       this.writeFieldTitle(id, `Demo ${id.slice("demo-".length)}`);
     }
@@ -14901,7 +15065,7 @@ ${excerpts.join("\n\n")}` : {
       return box;
     });
   }
-  seedDemo(fieldName = "main") {
+  seedDemo(fieldName = "main", opts = {}) {
     return withFieldLock(this.dataDir, fieldName, () => {
       const safe = sanitizeFieldName(fieldName);
       const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -15154,6 +15318,7 @@ ${excerpts.join("\n\n")}` : {
           }
         ]
       };
+      if (opts.paused) doc.autoDispatchPaused = true;
       resolveFieldOverlaps(doc);
       return this.save(doc, true);
     });
@@ -15710,6 +15875,7 @@ ${latestPrompt}`;
           };
           resolveFieldOverlaps(doc);
           this.store.save(doc, false);
+          this.store.clearRedo(job.fieldName);
         }
       );
       this.notify(job.fieldName);
@@ -30260,7 +30426,7 @@ function wireChanged(a, b) {
   if (a === b) return false;
   return a.fromId !== b.fromId || a.toId !== b.toId || a.kind !== b.kind || a.label !== b.label || a.author !== b.author || a.armedHash !== b.armedHash;
 }
-function buildFieldSyncDelta(beforeDoc, afterDoc, baseRevision, action, supervisor) {
+function buildFieldSyncDelta(beforeDoc, afterDoc, baseRevision, action, supervisor, canRedo) {
   const beforeCards = /* @__PURE__ */ new Map();
   for (let i = 0; i < beforeDoc.cards.length; i++) {
     const c = beforeDoc.cards[i];
@@ -30395,6 +30561,7 @@ function buildFieldSyncDelta(beforeDoc, afterDoc, baseRevision, action, supervis
   if (supervisor) {
     delta.activeDispatches = supervisor.listActive(afterDoc.name);
   }
+  if (canRedo !== void 0) delta.canRedo = canRedo;
   if (updatedCards.length > 0) {
     annotateCards(afterDoc, updatedCards, (c) => parsedDelta[c.id]);
     if (updatedCards.some((c) => c.meta?.receipt?.costUsd != null)) {
@@ -30441,11 +30608,24 @@ async function handleAppSync(store, raw, ctx) {
         afterDoc,
         baseRevisionForDelta,
         input.action,
-        supervisor
+        supervisor,
+        store.canRedo(fieldName)
       );
     }
     return enrichWithRuntime(store, fieldName, supervisor, docOverride);
   };
+  if (input.action === "rename_field" || input.action === "duplicate_field" || input.action === "create_field") {
+    try {
+      return await handleAppSyncAction(store, input, fieldName, reactive, finishSync, beforeDocForDelta);
+    } catch (e) {
+      if (e instanceof FieldRefusal) return { refused: e.message };
+      throw e;
+    }
+  }
+  return handleAppSyncAction(store, input, fieldName, reactive, finishSync, beforeDocForDelta);
+}
+async function handleAppSyncAction(store, input, fieldName, reactive, finishSync, beforeDocForDelta) {
+  const { cwd, supervisor, onFieldChanged } = reactive;
   switch (input.action) {
     case "get": {
       return enrichWithRuntime(store, fieldName, supervisor);
@@ -30573,9 +30753,9 @@ async function handleAppSync(store, raw, ctx) {
       return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "redo": {
-      store.redo(fieldName);
-      onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      const redone = store.redo(fieldName) !== null;
+      if (redone) onFieldChanged?.(fieldName);
+      return { ...enrichWithRuntime(store, fieldName, supervisor), redone };
     }
     case "rename_field": {
       if (typeof input.to !== "string" || !input.to.trim()) {
@@ -30583,6 +30763,13 @@ async function handleAppSync(store, raw, ctx) {
       }
       assertFieldId(fieldName);
       const res = store.renameField(fieldName, input.to);
+      onFieldChanged?.(res.id);
+      return { ...enrichWithRuntime(store, res.id, supervisor, res.doc), field: res.id };
+    }
+    case "create_field": {
+      const name = typeof input.to === "string" ? input.to : typeof input.title === "string" ? input.title : "";
+      if (!name.trim()) throw new Error("create_field requires `to` (the name as typed)");
+      const res = store.createField(name);
       onFieldChanged?.(res.id);
       return { ...enrichWithRuntime(store, res.id, supervisor, res.doc), field: res.id };
     }
@@ -30602,7 +30789,7 @@ async function handleAppSync(store, raw, ctx) {
       return { ...enrichWithRuntime(store, res.next, supervisor), field: res.next };
     }
     case "search": {
-      const results = store.searchFields(
+      const results = await store.searchFields(
         typeof input.query === "string" ? input.query : "",
         typeof input.limit === "number" ? input.limit : 50
       );
@@ -31345,27 +31532,6 @@ function createTinkingMcpServer(opts) {
     }
   );
   server.registerTool(
-    "field_rename",
-    {
-      title: "Rename Field",
-      description: "Rename a Field. Its id becomes a file-safe form of the new name; undo history moves with it.",
-      inputSchema: {
-        field: external_exports.string().optional().describe("Field id to rename (defaults to 'main')"),
-        to: external_exports.string().describe("The new name, as it should read")
-      }
-    },
-    async (args) => {
-      const fieldName = assertFieldId(args.field || "main");
-      const res = store.renameField(fieldName, args.to);
-      touch(res.id, "field_rename");
-      onFieldChanged?.(res.id);
-      return {
-        content: [{ type: "text", text: `Renamed \`${fieldName}\` to \`${res.id}\` ("${res.title}").` }],
-        structuredContent: { field: res.id, title: res.title }
-      };
-    }
-  );
-  server.registerTool(
     "field_duplicate",
     {
       title: "Duplicate Field",
@@ -31387,29 +31553,6 @@ function createTinkingMcpServer(opts) {
     }
   );
   server.registerTool(
-    "field_delete",
-    {
-      title: "Delete Field",
-      description: "Move a Field to the trash folder in the data directory (it is not erased).",
-      inputSchema: {
-        field: external_exports.string().describe("Field id to delete")
-      }
-    },
-    async (args) => {
-      const fieldName = assertFieldId(args.field);
-      for (const id of supervisor.listActive(fieldName)) supervisor.cancelCard(fieldName, id);
-      const res = store.deleteField(fieldName);
-      touch(res.next, "field_delete");
-      onFieldChanged?.(res.next);
-      return {
-        content: [
-          { type: "text", text: `Moved \`${fieldName}\` to the trash (${res.trashedTo}). Next Field: \`${res.next}\`.` }
-        ],
-        structuredContent: { field: res.next, trashedTo: res.trashedTo }
-      };
-    }
-  );
-  server.registerTool(
     "field_search",
     {
       title: "Search Fields",
@@ -31420,7 +31563,7 @@ function createTinkingMcpServer(opts) {
       }
     },
     async (args) => {
-      const results = store.searchFields(args.query, args.limit ?? 50);
+      const results = await store.searchFields(args.query, args.limit ?? 50);
       return {
         content: [
           {
@@ -31612,7 +31755,8 @@ ${rows.join("\n")}`
           "search",
           "answer_ask",
           "load_demo",
-          "set_box"
+          "set_box",
+          "create_field"
         ]),
         field: external_exports.string().optional(),
         to: external_exports.string().optional(),

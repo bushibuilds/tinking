@@ -434,3 +434,25 @@ export function toggleTodoInText(text: string, lineIndex: number): string {
   );
   return lines.join("\n");
 }
+
+/** `/word [options] rest` -> the command word and the text without the options block. */
+function splitCommandOptions(text: string): { word: string; rest: string } | null {
+  const m = text.trim().match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)[ \t]*(?:\[[^\]\n]*\])?([\s\S]*)$/);
+  if (!m) return null;
+  return { word: m[1]!.toLowerCase(), rest: m[2]!.trim() };
+}
+
+/**
+ * True when `next` differs from `prev` only in the `[...]` options of an agent or chat
+ * card (sees, model, effort, harness, session, role). Such a change is never a commit:
+ * it must not queue or dispatch a run.
+ */
+export function isOptionsOnlyChange(prev: string, next: string): boolean {
+  if (prev === next) return false;
+  const a = parseCard(prev);
+  const b = parseCard(next);
+  if (a.kind !== b.kind || (a.kind !== "agent" && a.kind !== "chat")) return false;
+  const sa = splitCommandOptions(prev);
+  const sb = splitCommandOptions(next);
+  return !!sa && !!sb && sa.word === sb.word && sa.rest === sb.rest;
+}

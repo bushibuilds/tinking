@@ -11,6 +11,19 @@ fs.mkdirSync(binDir, { recursive: true });
 const PRIMARY_BUNDLE_MARKER = "/*__TINKING_BUNDLE__*/";
 const LEGACY_BUNDLE_MARKER = ["/*__FIELD", "WORK_BUNDLE__*/"].join("");
 
+// zod (pulled in by the MCP App SDK) re-exports every locale as a namespace, which the
+// bundler cannot drop: about 150 KB of messages the canvas never shows. zod itself only
+// uses English (classic/external.js imports en.js directly), so the namespace keeps `en`.
+const zodEnglishOnly = {
+  name: "zod-english-only",
+  setup(build) {
+    build.onLoad({ filter: /[\\/]zod[\\/]v4[\\/]locales[\\/]index\.js$/ }, () => ({
+      contents: 'export { default as en } from "./en.js";',
+      loader: "js",
+    }));
+  },
+};
+
 // 1. Bundle UI client JS + CSS into single self-contained dist/canvas.html
 const uiEntry = path.join(root, "src/ui/app.ts");
 const uiTemplate = path.join(root, "src/ui/template.html");
@@ -24,10 +37,18 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
     target: ["es2022"],
     minify: true,
     write: false,
+    plugins: [zodEnglishOnly],
   });
 
   const jsCode = uiBundle.outputFiles[0].text;
-  const htmlRaw = fs.readFileSync(uiTemplate, "utf8");
+  // Minify the one <style> block so the page stays small (the MCP App resource has a size cap).
+  const htmlRaw = await (async () => {
+    const src = fs.readFileSync(uiTemplate, "utf8");
+    const m = src.match(/<style>([\s\S]*?)<\/style>/);
+    if (!m) return src;
+    const css = await esbuild.transform(m[1], { loader: "css", minify: true, target: ["chrome110", "safari16", "firefox110"] });
+    return src.replace(m[0], () => `<style>${css.code.trim()}</style>`);
+  })();
   const marker = htmlRaw.includes(PRIMARY_BUNDLE_MARKER)
     ? PRIMARY_BUNDLE_MARKER
     : LEGACY_BUNDLE_MARKER;

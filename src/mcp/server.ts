@@ -14,6 +14,7 @@ import {
 } from "../constants.js";
 import {
   DispatchSupervisor,
+  FieldRefusal,
   FieldStore,
   annotateCards,
   assertFieldId,
@@ -264,9 +265,10 @@ export interface AppSyncRequest {
     | "search"
     | "answer_ask"
     | "load_demo"
-    | "set_box";
+    | "set_box"
+    | "create_field";
   field?: string;
-  /** rename_field / duplicate_field: the new name as typed. */
+  /** rename_field / duplicate_field / create_field: the name as typed. */
   to?: string;
   /** search */
   query?: string;
@@ -389,6 +391,7 @@ function buildFieldSyncDelta(
   baseRevision: number,
   action: AppSyncRequest["action"],
   supervisor?: DispatchSupervisor,
+  canRedo?: boolean,
 ): FieldSyncDelta {
   // 1. Cards diff
   const beforeCards = new Map<string, Card>();
@@ -534,6 +537,7 @@ function buildFieldSyncDelta(
   if (supervisor) {
     delta.activeDispatches = supervisor.listActive(afterDoc.name);
   }
+  if (canRedo !== undefined) delta.canRedo = canRedo;
   if (updatedCards.length > 0) {
     // meta.unknownCommand / meta.scope for the changed cards only (one lazy index).
     annotateCards(afterDoc, updatedCards, (c) => parsedDelta[c.id]!);
@@ -612,11 +616,33 @@ export async function handleAppSync(
         baseRevisionForDelta,
         input.action,
         supervisor,
+        store.canRedo(fieldName),
       );
     }
     return enrichWithRuntime(store, fieldName, supervisor, docOverride);
   };
 
+  if (input.action === "rename_field" || input.action === "duplicate_field" || input.action === "create_field") {
+    // A name that is taken or a run in progress is an answer for the person, not a failure.
+    try {
+      return await handleAppSyncAction(store, input, fieldName, reactive, finishSync, beforeDocForDelta);
+    } catch (e) {
+      if (e instanceof FieldRefusal) return { refused: e.message } as unknown as EnrichedFieldSnapshot;
+      throw e;
+    }
+  }
+  return handleAppSyncAction(store, input, fieldName, reactive, finishSync, beforeDocForDelta);
+}
+
+async function handleAppSyncAction(
+  store: FieldStore,
+  input: AppSyncRequest,
+  fieldName: string,
+  reactive: ReactiveContext,
+  finishSync: (docOverride?: FieldDocument) => EnrichedFieldSnapshot | FieldSyncDelta,
+  beforeDocForDelta: FieldDocument | null,
+): Promise<(EnrichedFieldSnapshot & { field?: string }) | FieldSyncDelta> {
+  const { cwd, supervisor, onFieldChanged } = reactive;
   switch (input.action) {
     case "get": {
       return enrichWithRuntime(store, fieldName, supervisor);
@@ -751,9 +777,9 @@ export async function handleAppSync(
       return enrichWithRuntime(store, fieldName, supervisor);
     }
     case "redo": {
-      store.redo(fieldName);
-      onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
+      const redone = store.redo(fieldName) !== null;
+      if (redone) onFieldChanged?.(fieldName);
+      return { ...enrichWithRuntime(store, fieldName, supervisor), redone } as EnrichedFieldSnapshot;
     }
     case "rename_field": {
       if (typeof input.to !== "string" || !input.to.trim()) {
@@ -761,6 +787,13 @@ export async function handleAppSync(
       }
       assertFieldId(fieldName);
       const res = store.renameField(fieldName, input.to);
+      onFieldChanged?.(res.id);
+      return { ...enrichWithRuntime(store, res.id, supervisor, res.doc), field: res.id };
+    }
+    case "create_field": {
+      const name = typeof input.to === "string" ? input.to : typeof input.title === "string" ? input.title : "";
+      if (!name.trim()) throw new Error("create_field requires `to` (the name as typed)");
+      const res = store.createField(name);
       onFieldChanged?.(res.id);
       return { ...enrichWithRuntime(store, res.id, supervisor, res.doc), field: res.id };
     }
@@ -780,7 +813,7 @@ export async function handleAppSync(
       return { ...enrichWithRuntime(store, res.next, supervisor), field: res.next };
     }
     case "search": {
-      const results = store.searchFields(
+      const results = await store.searchFields(
         typeof input.query === "string" ? input.query : "",
         typeof input.limit === "number" ? input.limit : 50,
       );
@@ -1636,28 +1669,6 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
   );
 
   server.registerTool(
-    "field_rename",
-    {
-      title: "Rename Field",
-      description: "Rename a Field. Its id becomes a file-safe form of the new name; undo history moves with it.",
-      inputSchema: {
-        field: z.string().optional().describe("Field id to rename (defaults to 'main')"),
-        to: z.string().describe("The new name, as it should read"),
-      },
-    },
-    async (args) => {
-      const fieldName = assertFieldId(args.field || "main");
-      const res = store.renameField(fieldName, args.to);
-      touch(res.id, "field_rename");
-      onFieldChanged?.(res.id);
-      return {
-        content: [{ type: "text", text: `Renamed \`${fieldName}\` to \`${res.id}\` ("${res.title}").` }],
-        structuredContent: { field: res.id, title: res.title },
-      };
-    },
-  );
-
-  server.registerTool(
     "field_duplicate",
     {
       title: "Duplicate Field",
@@ -1679,30 +1690,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     },
   );
 
-  server.registerTool(
-    "field_delete",
-    {
-      title: "Delete Field",
-      description: "Move a Field to the trash folder in the data directory (it is not erased).",
-      inputSchema: {
-        field: z.string().describe("Field id to delete"),
-      },
-    },
-    async (args) => {
-      const fieldName = assertFieldId(args.field);
-      for (const id of supervisor.listActive(fieldName)) supervisor.cancelCard(fieldName, id);
-      const res = store.deleteField(fieldName);
-      touch(res.next, "field_delete");
-      onFieldChanged?.(res.next);
-      return {
-        content: [
-          { type: "text", text: `Moved \`${fieldName}\` to the trash (${res.trashedTo}). Next Field: \`${res.next}\`.` },
-        ],
-        structuredContent: { field: res.next, trashedTo: res.trashedTo },
-      };
-    },
-  );
-
+  // Renaming and deleting a Field are person-only: the canvas does them through app_sync.
   server.registerTool(
     "field_search",
     {
@@ -1714,7 +1702,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       },
     },
     async (args) => {
-      const results = store.searchFields(args.query, args.limit ?? 50);
+      const results = await store.searchFields(args.query, args.limit ?? 50);
       return {
         content: [
           {
@@ -1931,6 +1919,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
           "answer_ask",
           "load_demo",
           "set_box",
+          "create_field",
         ]),
         field: z.string().optional(),
         to: z.string().optional(),

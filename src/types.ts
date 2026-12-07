@@ -221,6 +221,11 @@ export interface CardMeta {
   runPid?: number | null;
   /** The author placed this card at an explicit x,y; layout keeps it unless it truly overlaps. */
   pinned?: boolean;
+  /**
+   * SHA-256 of the text after an edit that changed only the `[...]` options of an agent or
+   * chat card. While it matches the text, a commit or adopt of that edit never starts a run.
+   */
+  optionsEditHash?: string | null;
 }
 
 export interface Card {
@@ -307,6 +312,12 @@ export interface CompiledContextEntry {
   /** True when the entry came from implicit scope (box or field), not a context wire. */
   fromScope?: boolean;
   outputPreview?: string;
+  /**
+   * True for an entry that holds only the output of an agent, chat or shell card. Model and
+   * shell output is never trusted, so it always sits in Untrusted Notes; it is not a card of
+   * its own and is not counted in what the card saw.
+   */
+  outputOnly?: boolean;
 }
 
 export interface AgentDispatchStep {
@@ -443,4 +454,6 @@ export interface FieldSyncDelta {
   presence?: AgentPresence[];
   fields?: string[];
   costUsd?: number;
+  /** Whether the engine holds a change that Redo would re-apply. */
+  canRedo?: boolean;
 }

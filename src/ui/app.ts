@@ -27,6 +27,7 @@ import {
   getMountedBoxEl,
   getMountedCardEl,
   getRectForNode,
+  liveScope,
   parseAgentHeaderLine,
   populateAgentSelects,
   formatHarnessName,
@@ -47,7 +48,6 @@ import {
   receiptDetail,
   scopeChip,
   stampInfo,
-  uxMeta,
   type CardScope,
   type ScopeMode,
 } from "./hints.js";
@@ -300,11 +300,29 @@ let lastRenderedCanvasSig = "";
 // ---- Helpers ----
 function showToast(msg: string): void {
   toastEl.textContent = msg;
+  placeToast();
   toastEl.classList.add("show");
   if (toastTimer !== null) window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     toastEl.classList.remove("show");
   }, 2400);
+}
+
+/** The toast never sits on the open card editor (and the slash menu inside it). */
+function placeToast(): void {
+  toastEl.style.top = "";
+  toastEl.style.bottom = "";
+  const ed = studioPopover.classList.contains("open") ? studioPopover.getBoundingClientRect() : null;
+  if (!ed || ed.width === 0) return;
+  const t = toastEl.getBoundingClientRect();
+  if (t.left > ed.right + 8 || t.right < ed.left - 8) return;
+  const hits = (top: number) => top < ed.bottom + 8 && top + t.height > ed.top - 8;
+  const below = window.innerHeight - (Number.parseFloat(getComputedStyle(toastEl).bottom) || 58) - t.height;
+  if (!hits(below)) return;
+  // Above the editor if there is room, else under it.
+  const above = ed.top - t.height - 12;
+  toastEl.style.bottom = "auto";
+  toastEl.style.top = `${above >= 56 ? above : Math.min(window.innerHeight - t.height - 8, ed.bottom + 12)}px`;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -755,6 +773,7 @@ const transport = new FieldTransport(
       const extra = delta as FieldSyncDelta & { canRedo?: boolean; fieldTitles?: Record<string, string> };
       const snapX = snapshot as UxSnapshot;
       if (extra.canRedo !== undefined) snapX.canRedo = extra.canRedo;
+      if (delta.costUsd !== undefined) snapX.costUsd = delta.costUsd;
       if (extra.fieldTitles !== undefined) snapX.fieldTitles = extra.fieldTitles;
       saveLocalCache(snapshot);
       if (delta.fields || extra.fieldTitles) updateFieldButton();
@@ -834,9 +853,9 @@ const renderHandlers: RenderHandlers = {
       .then(() => showToast("Adopted card"))
       .catch((e) => showToast(String(e)));
   },
-  onAnswerAsk(cardId, answer) {
+  onAnswerAsk(cardId, answer, typed) {
     void transport
-      .adopt({ action: "answer_ask", field: currentField, cardId, answer })
+      .adopt(typed ? { action: "answer_ask", field: currentField, cardId, text: answer } : { action: "answer_ask", field: currentField, cardId, answer })
       .then(() => showToast(`Answered: ${answer}`))
       .catch((e) => showToast(String(e)));
   },
@@ -877,6 +896,18 @@ const renderHandlers: RenderHandlers = {
       .sync(withClientRev({ action: "delete_box", field: currentField, boxId }))
       .then(() => showToast("Box deleted"))
       .catch((e) => showToast(String(e)));
+  },
+  onSetBox(boxId, patch) {
+    const box = spatialIndex.boxById.get(boxId);
+    if (box) {
+      // Optimistic: the box shows the change at once; the engine's reply confirms it.
+      if (patch.title !== undefined) box.title = patch.title;
+      if (patch.color !== undefined) box.color = patch.color as Card["color"];
+      renderAll();
+    }
+    void transport
+      .sync({ action: "set_box", field: currentField, boxId, ...patch })
+      .catch((e) => showToast(engineError("change the box", e)));
   },
   onSelectWire(wireId, clientX, clientY) {
     closeStudio(false);
@@ -1107,7 +1138,10 @@ function updateHudActions(): void {
     cards.length > lastVisibleCardCount && lastVisibleCardCount > 0
       ? `${cards.length.toLocaleString()} cards (${lastVisibleCardCount.toLocaleString()} in view)`
       : `${cards.length.toLocaleString()} card${cards.length === 1 ? "" : "s"}`;
-  fieldStats.textContent = `${cardsText} · ${boxes.length.toLocaleString()} box${boxes.length === 1 ? "" : "es"} · ${wires.length.toLocaleString()} wire${wires.length === 1 ? "" : "s"}`;
+  const cost = (snapshot as UxSnapshot).costUsd ?? 0;
+  const costText = cost > 0 ? ` · ${cost < 0.01 ? "under $0.01" : `$${cost.toFixed(2)}`}` : "";
+  fieldStats.textContent = `${cardsText} · ${boxes.length.toLocaleString()} box${boxes.length === 1 ? "" : "es"} · ${wires.length.toLocaleString()} wire${wires.length === 1 ? "" : "s"}${costText}`;
+  fieldStats.title = cost > 0 ? "Total AI cost on this Field" : "";
 
   if (lastReport) {
     const parts: string[] = [`${lastReport.wavesExecuted} wave${lastReport.wavesExecuted === 1 ? "" : "s"}`];
@@ -2350,11 +2384,21 @@ viewport.addEventListener("pointerdown", (e) => {
     }
   }
 
-  // 5. Box Header Drag
+  // 5. Box Header Drag (a second tap or click on the title edits it in place)
   const boxDragEl = target.closest<HTMLElement>("[data-box-drag]");
   if (boxDragEl && !spacePressed) {
     const boxId = boxDragEl.dataset.boxDrag!;
     const box = spatialIndex.boxById.get(boxId);
+    if (box && target.closest(".box-title")) {
+      const now = performance.now();
+      const again = lastBoxTitleTap.id === boxId && now - lastBoxTitleTap.t < 450;
+      lastBoxTitleTap = { id: boxId, t: again ? 0 : now };
+      if (again) {
+        e.preventDefault();
+        startBoxTitleEdit(boxId);
+        return;
+      }
+    }
     if (box) {
       selectedCardIds.clear();
       selectedBoxId = boxId;
@@ -2702,12 +2746,52 @@ viewport.addEventListener("pointerup", () => {
   }
 });
 
+// ---- Box title: edit in place (double-click or double-tap the title) ----
+let lastBoxTitleTap = { id: "", t: 0 };
+
+function startBoxTitleEdit(boxId: string): void {
+  const el = getMountedBoxEl(boxId);
+  const box = spatialIndex.boxById.get(boxId);
+  const span = el?.querySelector<HTMLElement>(".box-title");
+  if (!el || !box || !span) return;
+  const input = h("input", { class: "box-title-input", type: "text", "aria-label": "Box name", maxlength: "200" });
+  input.value = box.title || "";
+  let done = false;
+  const finish = (save: boolean) => {
+    if (done) return;
+    done = true;
+    const v = input.value.trim();
+    const changed = save && v !== "" && v !== box.title;
+    input.replaceWith(span);
+    if (changed) {
+      span.textContent = v;
+      renderHandlers.onSetBox(boxId, { title: v });
+    }
+  };
+  input.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+  input.addEventListener("dblclick", (ev) => ev.stopPropagation());
+  input.addEventListener("keydown", (ev) => {
+    ev.stopPropagation();
+    if (ev.key === "Enter" && !ev.isComposing) {
+      ev.preventDefault();
+      finish(true);
+    } else if (ev.key === "Escape") {
+      ev.preventDefault();
+      finish(false);
+    }
+  });
+  input.addEventListener("blur", () => finish(true));
+  span.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
 // Double-click canvas -> new card; double-click card -> Studio (or Focus Mode for /sh!)
 viewport.addEventListener("dblclick", (e) => {
   const target = e.target as HTMLElement;
   if (
     target.closest(
-      "button, input, textarea, select, a, video, .chat-transcript, .chat-composer",
+      "button, input, textarea, select, a, video, .chat-transcript, .chat-composer, .box-header",
     )
   ) {
     return;
@@ -3270,8 +3354,17 @@ function redo(): void {
     return;
   }
   void transport
-    .sync({ action: "redo", field: currentField })
-    .then(() => showToast("Redid last change"))
+    .call({ action: "redo", field: currentField })
+    .then((reply) => {
+      // Say what the engine did, not what we asked for.
+      if (reply.redone === false) {
+        (snapshot as UxSnapshot).canRedo = false;
+        btnRedo.disabled = true;
+        showToast("Nothing to redo");
+      } else {
+        showToast("Redid last change");
+      }
+    })
     .catch((e) => showToast(String(e)));
 }
 
@@ -3920,51 +4013,98 @@ function openFieldMenu(): void {
   (filter ?? menu.querySelector<HTMLElement>(".menu-row.current") ?? menu.querySelector<HTMLElement>(".menu-row"))?.focus();
 }
 
-function slugify(name: string): string {
-  return name.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+/** The engine's own sentence, without transport wrapping, for a dialog. */
+function plainError(e: unknown): string {
+  const raw = e instanceof Error ? e.message : String(e);
+  let msg = raw.replace(/^Error:\s*/, "");
+  try {
+    const j = JSON.parse(msg) as { error?: unknown };
+    if (typeof j.error === "string") msg = j.error;
+  } catch {
+    // not JSON
+  }
+  return /Unknown app_sync action/i.test(msg) ? "This needs a newer Tinking engine." : msg;
 }
 
+function moveCamera(from: string, to: string): void {
+  const cam = readPref(camKey(from));
+  if (cam) writePref(camKey(to), cam);
+}
+
+/** The engine makes the id (a free, file-safe slug) and keeps the name as typed. */
 async function newField(): Promise<void> {
-  const name = await ask({ title: "New Field", input: { label: "Name", placeholder: "Pricing ideas" }, ok: "Create Field" });
-  if (typeof name !== "string") return;
-  const id = slugify(name);
-  if (!id) return;
-  switchField(id);
+  let made: string | null = null;
+  const name = await ask({
+    title: "New Field",
+    input: { label: "Name", placeholder: "Pricing ideas" },
+    ok: "Create Field",
+    submit: async (v) => {
+      try {
+        const reply = await transport.call({ action: "create_field", field: currentField, to: v });
+        if (typeof reply.refused === "string") return reply.refused;
+        made = replyFieldId(reply);
+        return null;
+      } catch (e) {
+        return plainError(e);
+      }
+    },
+  });
+  if (typeof name !== "string" || !made) return;
+  switchField(made);
 }
 
 async function renameField(): Promise<void> {
   const old = currentField;
   const cur = fieldTitle(old);
-  const to = await ask({ title: "Rename Field", input: { label: "Name", value: cur }, ok: "Rename" });
-  if (typeof to !== "string" || to === cur) return;
-  try {
-    const reply = await transport.call({ action: "rename_field", field: old, to });
-    const id = replyFieldId(reply) ?? old;
-    if (id !== old) {
-      const cam = readPref(camKey(old));
-      if (cam) writePref(camKey(id), cam);
-      switchField(id);
-    } else updateFieldButton();
-    showToast(`Renamed to ${to}`);
-  } catch (e) {
-    showToast(engineError("rename the Field", e));
-  }
+  let id: string | null = null;
+  const to = await ask({
+    title: "Rename Field",
+    input: { label: "Name", value: cur },
+    ok: "Rename",
+    submit: async (v) => {
+      if (v === cur) return null;
+      try {
+        const reply = await transport.call({ action: "rename_field", field: old, to: v });
+        if (typeof reply.refused === "string") return reply.refused;
+        id = replyFieldId(reply) ?? old;
+        return null;
+      } catch (e) {
+        return plainError(e);
+      }
+    },
+  });
+  if (typeof to !== "string" || to === cur || !id) return;
+  if (id !== old) {
+    moveCamera(old, id);
+    switchField(id);
+  } else updateFieldButton();
+  showToast(`Renamed to ${to}`);
 }
 
 async function duplicateField(): Promise<void> {
   const old = currentField;
-  try {
-    const reply = await transport.call({ action: "duplicate_field", field: old, to: `${fieldTitle(old)} copy` });
-    const id = replyFieldId(reply);
-    if (id && id !== old) {
-      const cam = readPref(camKey(old));
-      if (cam) writePref(camKey(id), cam);
-      switchField(id);
-    }
-    showToast("Duplicated the Field");
-  } catch (e) {
-    showToast(engineError("duplicate the Field", e));
+  let id: string | null = null;
+  const to = await ask({
+    title: "Duplicate Field",
+    input: { label: "Name of the copy", value: `${fieldTitle(old)} copy` },
+    ok: "Duplicate",
+    submit: async (v) => {
+      try {
+        const reply = await transport.call({ action: "duplicate_field", field: old, to: v });
+        if (typeof reply.refused === "string") return reply.refused;
+        id = replyFieldId(reply);
+        return null;
+      } catch (e) {
+        return plainError(e);
+      }
+    },
+  });
+  if (typeof to !== "string") return;
+  if (id && id !== old) {
+    moveCamera(old, id);
+    switchField(id);
   }
+  showToast("Duplicated the Field");
 }
 
 function downloadField(): void {
@@ -4297,7 +4437,7 @@ function scopeMembers(card: Card, mode: ScopeMode): { ids: string[]; total: numb
 
 function showScopePopover(anchor: HTMLElement): void {
   const card = spatialIndex.cardById.get(anchor.dataset.scopeCard || "");
-  const scope = card ? uxMeta(card.meta).scope : undefined;
+  const scope = card ? liveScope(card, spatialIndex) : undefined;
   if (!card || !scope) return;
   const { ids, total } = scopeMembers(card, scope.mode);
   openPopover(anchor, (el) => {

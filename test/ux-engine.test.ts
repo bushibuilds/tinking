@@ -542,14 +542,14 @@ describe("5. Fields are manageable", () => {
         results: Array<{ field: string; cardId: string; x: number; y: number; snippet: string }>;
       };
       assert.equal(res.results.length, 5);
-      const all = store.searchFields("supplier", 100);
+      const all = await store.searchFields("supplier", 100);
       assert.equal(all.length, 10);
       const a = all.find((r) => r.cardId === "a")!;
       assert.equal(a.field, "one");
       assert.ok(a.snippet.toLowerCase().includes("supplier"));
       assert.equal(typeof a.x, "number");
       assert.ok(all.some((r) => r.field === "two" && r.cardId === "bx"));
-      assert.deepEqual(store.searchFields("   "), []);
+      assert.deepEqual(await store.searchFields("   "), []);
     });
   });
 });

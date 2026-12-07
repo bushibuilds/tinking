@@ -352,12 +352,23 @@ describe("Wave 6 — Reactive Self-Running Field, Harnesses, Sessions & Cost Gua
         assert.equal(card.meta?.receipt?.resumed, true);
         assert.equal(card.meta?.receipt?.turn, 2);
 
-        // Turn 3: switch harness -> clears S1 and mints S2 (resumed: false, turn: 1)
+        // Turn 3: switch harness. Changing only the [options] is not a commit: no run, the
+        // card shows STALE. Pressing Run then clears S1 and mints S2 (resumed: false, turn: 1).
+        const runsBefore = seen.length;
         const switchedText = rewriteAgentCardHeader(card.text, { harness: "mock-s2", model: "m2" });
         store.putCard("sess", { id: "c1", text: switchedText, author: "user" });
         await store.reactToChange("sess", {
           changedCardIds: ["c1"],
           origin: "commit",
+          cwd: dir,
+          supervisor,
+        });
+        await supervisor.waitForIdle("sess");
+        assert.equal(seen.length, runsBefore, "an options-only change must not start a run");
+        assert.equal(store.load("sess").cards.find((c) => c.id === "c1")!.status, "stale");
+        await store.reactToChange("sess", {
+          changedCardIds: ["c1"],
+          origin: "manual",
           cwd: dir,
           supervisor,
         });

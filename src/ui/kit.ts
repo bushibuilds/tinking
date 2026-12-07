@@ -25,6 +25,11 @@ export interface AskOptions {
   ok: string;
   cancel?: string;
   danger?: boolean;
+  /**
+   * Called with the typed text when OK is pressed. Resolve to an error sentence to keep the
+   * dialog open and show it there; resolve to null to close.
+   */
+  submit?: (value: string) => Promise<string | null>;
 }
 
 /** One in-page dialog. Resolves to the typed text (input), true (confirm), or null (cancel). */
@@ -50,12 +55,45 @@ export function ask(o: AskOptions): Promise<string | true | null> {
         ),
       ),
     );
+    const errLine = h("p", { class: "dialog-error", role: "alert" });
+    errLine.hidden = true;
+    form.querySelector(".dialog-actions")?.before(errLine);
     dlg.append(form);
     document.body.append(dlg);
+    let busy = false;
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       const sub = (e as SubmitEvent).submitter as HTMLButtonElement | null;
-      dlg.close(sub ? sub.value : "ok");
+      const v = sub ? sub.value : "ok";
+      if (v !== "ok" || !o.submit) {
+        dlg.close(v);
+        return;
+      }
+      const val = input ? input.value.trim() : "";
+      if (input && !val) return;
+      if (busy) return;
+      busy = true;
+      okBtn.disabled = true;
+      void o.submit(val).then(
+        (err) => {
+          busy = false;
+          okBtn.disabled = false;
+          if (err) {
+            errLine.textContent = err;
+            errLine.hidden = false;
+            input?.focus();
+          } else dlg.close("ok");
+        },
+        (e2: unknown) => {
+          busy = false;
+          okBtn.disabled = false;
+          errLine.textContent = e2 instanceof Error ? e2.message : String(e2);
+          errLine.hidden = false;
+        },
+      );
+    });
+    input?.addEventListener("input", () => {
+      if (!errLine.hidden) errLine.hidden = true;
     });
     dlg.addEventListener("close", () => {
       const okd = dlg.returnValue === "ok";

@@ -25,8 +25,9 @@ import {
   type Rect2D,
   type WireCurveResult,
 } from "./spatial-index.js";
+import { CARD_COLORS } from "../constants.js";
 import { harnessForWord, matchCommand } from "../engine/commands.js";
-import { findHarness, receiptLine, scopeChip, uxMeta } from "./hints.js";
+import { findHarness, receiptLine, scopeChip, uxMeta, type CardScope } from "./hints.js";
 
 export const WIRE_BADGE_MAP: Record<WireKind, { symbol: string; colorVar: string; dashed?: boolean }> = {
   flow: { symbol: "flow →", colorVar: "var(--wire-flow)" },
@@ -292,11 +293,14 @@ export interface RenderHandlers {
   resolveAssetUrl: (assetId: string) => string | null;
   onToggleTodo: (cardId: string, lineIndex: number) => void;
   onAdoptCard: (card: Card) => void;
-  onAnswerAsk: (cardId: string, answer: string) => void;
+  /** `typed` is true for a typed answer to an /ask that lists no options. */
+  onAnswerAsk: (cardId: string, answer: string, typed?: boolean) => void;
   onSendAgentCard: (card: Card) => void;
   onToggleResultExpand: (cardId: string) => void;
   onFocusTermSubmit: (card: Card, command: string) => void;
   onDeleteBox: (boxId: string) => void;
+  /** Renames or recolours a box (set_box). */
+  onSetBox: (boxId: string, patch: { title?: string; color?: string }) => void;
   onSelectWire: (wireId: string, clientX: number, clientY: number) => void;
   onOpenLink: (url: string) => void;
   onOpenLightbox: (src: string, caption: string) => void;
@@ -665,11 +669,35 @@ function rectOverlapArea(a: Rect2D, b: Rect2D): number {
   return ox * oy;
 }
 
+/**
+ * The scope chip's count, worked out here from maps the canvas already keeps, so it is right
+ * after a delta sync too. Called only for cards being rendered: O(1), or O(wires in) for wired.
+ */
+export function liveScope(card: Card, idx: ClientSpatialIndex | undefined): CardScope | undefined {
+  const s = uxMeta(card.meta).scope;
+  if (!s || !idx) return s;
+  const others = (m: Set<string> | undefined) => (m ? m.size - (m.has(card.id) ? 1 : 0) : 0);
+  let count = 0;
+  if (s.mode === "field") count = Math.max(0, idx.cardById.size - (idx.cardById.has(card.id) ? 1 : 0));
+  else if (s.mode === "box") {
+    const b = card.boxId ?? s.boxId;
+    count = b ? others(idx.membersByBoxId.get(b)) : 0;
+  } else if (s.mode === "wired") {
+    for (const w of idx.getIncidentWires(card.id)) {
+      if (w.toId !== card.id) continue;
+      const m = idx.membersByBoxId.get(w.fromId);
+      count += m ? others(m) : 1;
+    }
+  }
+  return count === s.count ? s : { ...s, count };
+}
+
 /** Engine UX fields that change what a card shows; part of the per-card render signature. */
-function uxSig(card: Card): string {
+function uxSig(card: Card, state: RenderState): string {
   const u = uxMeta(card.meta);
   if (!u.scope && !u.notice && !u.diagnostics && !u.unknownCommand && card.meta?.receipt?.costUsd == null) return "";
-  return `${u.scope ? `${u.scope.mode}${u.scope.count}` : ""}|${u.notice ?? ""}|${u.diagnostics?.join("/") ?? ""}|${u.unknownCommand?.word ?? ""}|${card.meta?.receipt?.costUsd ?? ""}`;
+  const sc = u.scope ? liveScope(card, state.spatialIndex) : undefined;
+  return `${sc ? `${sc.mode}${sc.count}` : ""}|${u.notice ?? ""}|${u.diagnostics?.join("/") ?? ""}|${u.unknownCommand?.word ?? ""}|${card.meta?.receipt?.costUsd ?? ""}`;
 }
 
 // ---- Retained Incremental DOM Caches ----
@@ -909,8 +937,10 @@ function findNonOverlappingBadgePos(
 export function renderPresence(container: HTMLElement, presence: AgentPresence[]): void {
   container.innerHTML = "";
   if (!presence || presence.length === 0) return;
+  // The web canvas's own entry is this browser: a chip for "you" says nothing.
+  const others = presence.filter((p) => p.harness !== "human-web" && p.sessionId !== "human-web");
 
-  for (const p of presence.slice(0, 5)) {
+  for (const p of others.slice(0, 5)) {
     const chip = document.createElement("span");
     chip.className = "presence-chip";
     chip.title = p.currentCardId
@@ -1072,7 +1102,9 @@ export function renderBoxes(
     const sig = `${box.title}|${box.color}|${memberCount}|${isSelected}|${isDropTarget}`;
 
     const existing = mountedBoxes.get(box.id);
-    if (existing && existing.sig === sig) {
+    // A title being typed is never thrown away by a sync that arrives meanwhile.
+    const editing = existing?.el.querySelector(".box-title-input") ?? null;
+    if (existing && (existing.sig === sig || editing)) {
       existing.el.style.left = `${box.x}px`;
       existing.el.style.top = `${box.y}px`;
       existing.el.style.width = `${box.w}px`;
@@ -1102,6 +1134,29 @@ export function renderBoxes(
       <div class="fw-port port-out" data-port-out="${escapeHtml(box.id)}" title="Drag to wire Box context"></div>
       <div class="resize-handle" data-resize-box="${escapeHtml(box.id)}"></div>
     `;
+
+    if (isSelected) {
+      // The six colours, shown only while the box is selected.
+      const row = document.createElement("div");
+      row.className = "box-colors";
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", "Box colour");
+      row.addEventListener("pointerdown", (e) => e.stopPropagation());
+      for (const c of CARD_COLORS) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `swatch${(box.color || "paper") === c ? " active" : ""}`;
+        b.dataset.color = c;
+        b.setAttribute("aria-label", `Colour: ${c}`);
+        b.setAttribute("aria-pressed", String((box.color || "paper") === c));
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (c !== box.color) handlers.onSetBox(box.id, { color: c });
+        });
+        row.appendChild(b);
+      }
+      el.appendChild(row);
+    }
 
     const delBtn = el.querySelector<HTMLButtonElement>("[data-box-delete]");
     if (delBtn) {
@@ -1492,7 +1547,7 @@ function renderChatCard(
   });
   headLeft.appendChild(titleBtn);
 
-  const chatScope = uxMeta(card.meta).scope;
+  const chatScope = liveScope(card, state.spatialIndex);
   if (chatScope) {
     const chip = document.createElement("button");
     chip.type = "button";
@@ -1798,7 +1853,7 @@ export function renderCards(
     const incCount = state.spatialIndex
       ? (state.spatialIndex.wiresByNodeId.get(card.id)?.size ?? 0)
       : 0;
-    const contentSig = `${kind}|${card.w}|${card.h}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card)}`;
+    const contentSig = `${kind}|${card.w}|${card.h}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
     const existing = mountedCards.get(card.id);
     if (existing && existing.sig === contentSig) {
@@ -2023,6 +2078,51 @@ export function renderCards(
             optsWrap.appendChild(btn);
           }
           body.appendChild(optsWrap);
+        } else {
+          // No options listed: the person types the answer.
+          const chosen = card.meta?.selectedOption;
+          if (chosen) {
+            const done = document.createElement("div");
+            done.className = "ask-options";
+            const a = document.createElement("span");
+            a.className = "ask-option-btn chosen";
+            a.textContent = chosen;
+            done.appendChild(a);
+            body.appendChild(done);
+          }
+          const bar = document.createElement("div");
+          bar.className = "card-followup-bar ask-answer-bar";
+          bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+          bar.addEventListener("click", (e) => e.stopPropagation());
+          const inp = document.createElement("input");
+          inp.type = "text";
+          inp.className = "card-followup-input";
+          inp.setAttribute("aria-label", "Your answer");
+          inp.placeholder = chosen ? "Change your answer…" : "Type your answer…";
+          const send = document.createElement("button");
+          send.type = "button";
+          send.className = "card-followup-send";
+          send.setAttribute("aria-label", "Send answer");
+          send.textContent = "↵";
+          const submit = () => {
+            const v = inp.value.trim();
+            if (!v) return;
+            inp.value = "";
+            handlers.onAnswerAsk(card.id, v, true);
+          };
+          inp.addEventListener("keydown", (e) => {
+            e.stopPropagation();
+            if (e.key === "Enter" && !e.isComposing) {
+              e.preventDefault();
+              submit();
+            }
+          });
+          send.addEventListener("click", (e) => {
+            e.stopPropagation();
+            submit();
+          });
+          bar.append(inp, send);
+          body.appendChild(bar);
         }
       }
 
@@ -2052,7 +2152,7 @@ export function renderCards(
           chip.className = "scope-chip";
           chip.dataset.scopeCard = card.id;
           chip.title = "What this card reads when it runs. Tap to see or change.";
-          chip.textContent = scopeChip(ux.scope);
+          chip.textContent = scopeChip(liveScope(card, state.spatialIndex) ?? ux.scope);
           body.appendChild(chip);
         }
         const answer = typeof card.lastOutput === "string" ? card.lastOutput.trim() : "";

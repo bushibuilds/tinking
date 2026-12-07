@@ -39,6 +39,7 @@ export {
 } from "./media.js";
 export {
   appendAgentFollowUp,
+  isOptionsOnlyChange,
   parseCard,
   rewriteAgentCardHeader,
   toggleTodoInText,
@@ -49,9 +50,11 @@ export {
   assertFieldId,
   compileSubgraph,
   fieldCostUsd,
+  FieldRefusal,
   FieldStore,
   LIVE_JOBS,
   NO_INPUT_NOTICE,
+  RENAME_WHILE_RUNNING,
   orientationParagraph,
   resolveScopeMode,
   ScopeIndex,

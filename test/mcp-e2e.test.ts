@@ -52,15 +52,17 @@ describe("MCP E2E — bundled bin/tinking.mjs stdio server", () => {
         "field_undo",
         "field_redo",
         "field_list",
-        "field_rename",
         "field_duplicate",
-        "field_delete",
         "field_search",
         "app_sync",
         "app_adopt_and_arm",
         "app_run_ui",
       ]) {
         assert.ok(toolNames.includes(expected), `Missing tool: ${expected}`);
+      }
+      // Trashing or renaming a Field needs a person: agents get no tool for it.
+      for (const absent of ["field_delete", "field_rename"]) {
+        assert.ok(!toolNames.includes(absent), `Agents must not have ${absent}`);
       }
 
       // 2. listResources & readResource

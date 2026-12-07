@@ -34,13 +34,21 @@ Implicit scope (box, field) is read when the card runs. It never marks a card st
 | action | payload | result |
 |---|---|---|
 | `redo` | none | re-applies the last undone change; cleared by any new edit |
-| `rename_field` | `{ to: string }` | renames the current Field; reply carries the new id |
+| `create_field` | `{ to: string }` | creates an empty Field: id is a free slug of the name (case never collides), title is the name as typed; reply carries the new id |
+| `rename_field` | `{ to: string }` | renames the current Field; reply carries the new id. Refused while a run is in progress |
 | `duplicate_field` | `{ to?: string }` | copies the current Field; reply carries the new id |
 | `delete_field` | none | moves the current Field's file to `<data-dir>/trash/`; reply carries the id to open next |
 | `search` | `{ query: string, limit?: number }` | `{ results: [{ field, cardId, x, y, snippet }] }` across every Field |
 | `answer_ask` | existing, plus `{ text: string }` | answers an `/ask` card that lists no options |
 | `load_demo` | existing, plus `{ asNewField: true }` | loads the demo into a new Field and replies with its id |
 | `set_box` | `{ boxId, title?, color? }` | renames or recolours a box (if no such action exists yet) |
+
+A refusal of `create_field`, `rename_field` or `duplicate_field` (name taken, run in progress) replies
+`{ refused: string }`, one plain sentence for the person, not an error.
+`redo` replies with `redone: boolean`. Delta replies carry `canRedo` and `costUsd` when known.
+Changing only the `[...]` options of an agent or chat card is never a commit: it never queues or
+dispatches; a card that had run turns `stale`. Model and shell output is never Trusted Context.
+Delete and rename are canvas-only (app_sync): there is no MCP tool for them.
 
 Snapshot additions: `snapshot.canRedo: boolean`, `snapshot.fieldTitles: Record<string, string>`
 (the name as the person typed it; the id stays the file-safe slug).

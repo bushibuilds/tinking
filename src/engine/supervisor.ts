@@ -664,6 +664,8 @@ export class DispatchSupervisor {
           };
           resolveFieldOverlaps(doc);
           this.store.save(doc, false);
+          // The run's result is now on the card: Redo must never restore an older copy over it.
+          this.store.clearRedo(job.fieldName);
         },
       );
 

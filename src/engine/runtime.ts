@@ -63,7 +63,7 @@ import {
   storeAssetBuffer,
   unfurlUrl,
 } from "./media.js";
-import { appendAgentFollowUp, parseCard, toggleTodoInText } from "./parser.js";
+import { appendAgentFollowUp, isOptionsOnlyChange, parseCard, toggleTodoInText } from "./parser.js";
 import { listActivePresence, touchPresence } from "./presence.js";
 import {
   autoLayoutField,
@@ -276,6 +276,24 @@ export function slugifyFieldName(title: string): string {
   return slug || "field";
 }
 
+interface SearchIndexItem {
+  id: string;
+  kind: "card" | "box";
+  x: number;
+  y: number;
+  text: string;
+  lower: string;
+}
+
+interface SearchIndexEntry {
+  mtimeMs: number;
+  size: number;
+  items: SearchIndexItem[];
+}
+
+/** How long one search may run before it lets other requests in. */
+const SEARCH_SLICE_MS = 8;
+
 export interface FieldSearchResult {
   field: string;
   /** Card id, or box id when `kind` is "box". */
@@ -392,6 +410,14 @@ function buildConditionCtx(
     ...(isPlainObject(flowInput) ? flowInput : {}),
   };
 }
+
+/**
+ * A plain refusal of a Field-management request (name taken, run in progress). It is an
+ * answer for the person, not a failure: the sync path replies with `{ refused: message }`.
+ */
+export class FieldRefusal extends Error {}
+
+export const RENAME_WHILE_RUNNING = "This Field has a run in progress. Stop it or wait, then rename.";
 
 export const NO_INPUT_NOTICE = "No input. Wire a data card into this one.";
 
@@ -803,14 +829,37 @@ export function compileSubgraph(
     const limit = Math.min(MAX_NEIGHBOR_CARD_CHARS, remaining);
     if (limit <= 0) return;
 
-    const rawSourceText =
+    const chatOutput =
       p.kind === "chat" &&
       typeof source.lastOutput === "string" &&
       source.lastOutput.trim().length > 0
-        ? `${source.text}\n\nLatest Chat Output:\n${source.lastOutput}`
+        ? source.lastOutput
+        : null;
+    // Model output is never trusted: a trusted chat card's text stays trusted, but its
+    // output goes to Untrusted Notes on its own.
+    const rawSourceText =
+      chatOutput !== null && !trusted
+        ? `${source.text}\n\nLatest Chat Output:\n${chatOutput}`
         : source.text;
     const { text, truncatedChars } = truncateText(rawSourceText, limit);
     usedChars += text.length;
+    if (trusted && chatOutput !== null) {
+      const room = Math.min(MAX_NEIGHBOR_CARD_CHARS, Math.max(0, MAX_TOTAL_SUBGRAPH_CHARS - usedChars));
+      if (room > 0) {
+        const out = truncateText(chatOutput, room);
+        usedChars += out.text.length;
+        untrustedNotes.push({
+          sourceId: source.id,
+          title: `Output of ${p.title}`,
+          author: outputAuthor(source, p.kind),
+          trusted: false,
+          ...(viaBox ? { viaBox } : {}),
+          text: out.text,
+          truncatedChars: out.truncatedChars,
+          outputOnly: true,
+        });
+      }
+    }
 
     const entry: CompiledContextEntry = {
       sourceId: source.id,
@@ -833,8 +882,8 @@ export function compileSubgraph(
   const scopeMode = resolveScopeMode(card, parsed, contextWires.length > 0);
   const scopeEntries = (): number => {
     let n = 0;
-    for (const e of trustedContext) if (!e.fromScope) n++;
-    for (const e of untrustedNotes) if (!e.fromScope) n++;
+    for (const e of trustedContext) if (!e.fromScope && !e.outputOnly) n++;
+    for (const e of untrustedNotes) if (!e.fromScope && !e.outputOnly) n++;
     return n;
   };
 
@@ -909,12 +958,33 @@ export function compileSubgraph(
         fromScope: true,
         ...(outputPreview ? { outputPreview } : {}),
       };
-      if (trusted) trustedContext.push(entry);
-      else untrustedNotes.push(entry);
+      if (!trusted) {
+        untrustedNotes.push(entry);
+      } else if (outputPreview && UNTRUSTED_OUTPUT_KINDS.has(p.kind)) {
+        // The card's own text is the owner's; what the model or shell printed is not.
+        delete entry.outputPreview;
+        trustedContext.push(entry);
+        untrustedNotes.push({
+          sourceId: src.id,
+          title: `Output of ${p.title}`,
+          author: outputAuthor(src, p.kind),
+          trusted: false,
+          ...(viaBox ? { viaBox } : {}),
+          text: outputPreview,
+          truncatedChars: 0,
+          kind: p.kind,
+          fromScope: true,
+          outputOnly: true,
+        });
+      } else {
+        trustedContext.push(entry);
+      }
     }
   }
 
-  const sawCount = trustedContext.length + untrustedNotes.length;
+  let sawCount = 0;
+  for (const e of trustedContext) if (!e.outputOnly) sawCount++;
+  for (const e of untrustedNotes) if (!e.outputOnly) sawCount++;
   const sawTruncated = omitted > 0;
   const scope: CardScope = {
     mode: scopeMode,
@@ -986,6 +1056,15 @@ export function compileSubgraph(
   };
 }
 
+/** Kinds whose output comes from a model or a shell, never from the person. */
+const UNTRUSTED_OUTPUT_KINDS: ReadonlySet<CardKind> = new Set<CardKind>(["agent", "chat", "shell"]);
+
+function outputAuthor(src: Card, kind: CardKind): Author {
+  if (kind === "shell") return "agent:shell";
+  const h = src.meta?.receipt?.harness ?? src.meta?.sessionHarness;
+  return `agent:${typeof h === "string" && h ? h.replace(/[^a-zA-Z0-9_-]/g, "") || "model" : "model"}`;
+}
+
 function entryHeader(e: CompiledContextEntry, untrusted: boolean): string {
   const bits: string[] = [];
   if (e.kind && e.fromScope) bits.push(e.kind);
@@ -1030,6 +1109,36 @@ function cloneDocForMutation(doc: FieldDocument): FieldDocument {
     boxes: doc.boxes.map((b) => ({ ...b })),
     wires: doc.wires.map((w) => ({ ...w })),
   };
+}
+
+/**
+ * Applies a text change to an existing card. A change to only the `[...]` options of an
+ * agent or chat card is not a commit: the card keeps its status (STALE if it had run, so the
+ * person sees "Run again") and is marked so reactToChange never starts a run for it.
+ */
+function applyCardTextChange(existing: Card, nextText: string): void {
+  const prevText = existing.text;
+  existing.text = nextText;
+  if (isOptionsOnlyChange(prevText, nextText)) {
+    const hadRun =
+      existing.lastRunAt !== null ||
+      existing.status === "ran" ||
+      (existing.meta?.sessionTurnCount ?? 0) > 0;
+    if (hadRun && existing.status !== "running" && existing.status !== "queued") {
+      existing.status = "stale";
+      existing.lastError = null;
+    } else if (existing.status === "error") {
+      // The options may have fixed a bad model or harness; it is checked again on Run.
+      existing.status = "idle";
+      existing.lastError = null;
+    }
+    existing.meta = { ...(existing.meta ?? {}), optionsEditHash: sha256(nextText) };
+    return;
+  }
+  existing.status = "idle";
+  if (existing.meta?.optionsEditHash) {
+    existing.meta = { ...existing.meta, optionsEditHash: null };
+  }
 }
 
 export class FieldStore {
@@ -1280,7 +1389,8 @@ export class FieldStore {
     return path.join(this.dataDir, "redo", sanitizeFieldName(fieldName));
   }
 
-  private clearRedo(fieldName: string): void {
+  /** Drops the redo stack. A run that writes its result calls this so Redo can never overwrite it. */
+  clearRedo(fieldName: string): void {
     const dir = this.fieldRedoDir(fieldName);
     if (!fs.existsSync(dir)) return;
     for (const f of fs.readdirSync(dir)) {
@@ -1396,7 +1506,7 @@ export class FieldStore {
         }
         const textChanged = existing.text !== input.text;
         if (textChanged) {
-          existing.text = input.text;
+          applyCardTextChange(existing, input.text);
           if (input.author === "user") {
             existing.author = "user";
           } else if (input.author && existing.author === "user") {
@@ -1404,7 +1514,6 @@ export class FieldStore {
             existing.adoptedHash = null;
           }
           // If card.author !== "user", leave adoptedHash as-is so trust becomes changed_since_adopted
-          existing.status = "idle";
         }
         if (input.x !== undefined) existing.x = input.x;
         if (input.y !== undefined) existing.y = input.y;
@@ -1875,14 +1984,13 @@ export class FieldStore {
               throw new Error(`Card is locked: ${existing.id}`);
             }
             if (existing.text !== input.text) {
-              existing.text = input.text;
+              applyCardTextChange(existing, input.text);
               if ((effAuthor ?? defaultAuthor) === "user") {
                 existing.author = "user";
               } else if (effAuthor && existing.author === "user") {
                 existing.author = effAuthor;
                 existing.adoptedHash = null;
               }
-              existing.status = "idle";
             }
             if (input.x !== undefined) existing.x = input.x;
             if (input.y !== undefined) existing.y = input.y;
@@ -3297,8 +3405,16 @@ export class FieldStore {
       const reachedViaWatch = new Set<string>();
       const bfsQueue: string[] = [];
 
+      const isCommitLike = opts.origin === "commit" || opts.origin === "adopt";
       for (const rawId of opts.changedCardIds) {
         if (roCardIdx.has(rawId)) {
+          if (isCommitLike) {
+            // An edit that changed only an AI card's [options] is never a commit: no run,
+            // and nothing downstream reacts (the card's output did not change).
+            const rc = ro.cards[roCardIdx.get(rawId)!]!;
+            const oh = rc.meta?.optionsEditHash;
+            if (oh && oh === sha256(rc.text)) continue;
+          }
           rootSet.add(rawId);
           if (!dirtyCone.has(rawId)) {
             dirtyCone.add(rawId);
@@ -3951,6 +4067,8 @@ export class FieldStore {
           resolveFieldOverlaps(doc);
           this.save(doc, false);
         }
+        // Results were written: a redo snapshot taken before them must not bring old ones back.
+        this.clearRedo(fieldName);
       }
     });
 
@@ -4412,30 +4530,63 @@ export class FieldStore {
     }
   }
 
+  /**
+   * Read-modify-write of the titles file under its own lock (the same lock files the Field
+   * files use; "_titles" can never be a Field id), written to a temp file and renamed in.
+   * Never called while holding this lock, and it takes no Field lock inside.
+   */
   private writeFieldTitle(id: string, title: string | null): void {
-    const map = { ...this.readFieldTitles() };
-    if (title && title !== id) map[id] = title;
-    else delete map[id];
-    const p = this.titlesPath();
-    const tmp = `${p}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(map, null, 2), "utf8");
-    fs.renameSync(tmp, p);
-    this.titlesCache = null;
+    const lockPath = path.join(path.resolve(this.dataDir), "locks", "_titles.lock");
+    acquireLockSync(lockPath);
+    try {
+      this.titlesCache = null;
+      const map = { ...this.readFieldTitles() };
+      if (title && title !== id) map[id] = title;
+      else delete map[id];
+      const p = this.titlesPath();
+      const tmp = `${p}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(map, null, 2), "utf8");
+      fs.renameSync(tmp, p);
+      this.titlesCache = null;
+    } finally {
+      releaseLock(lockPath);
+    }
   }
 
   fieldExists(id: string): boolean {
     return fs.existsSync(this.fieldPath(id));
   }
 
-  /** A free id from a typed name: "demo", "demo-2", "demo-3", ... */
+  /**
+   * A free id from a typed name: "demo", "demo-2", "demo-3", ... Ids are compared without
+   * case, so two names that differ only by case never share one file on any disk.
+   */
   uniqueFieldId(base: string, except?: string): string {
     const root = slugifyFieldName(base);
-    if (root === except || !this.fieldExists(root)) return root;
+    const taken = new Set(this.listFields().map((f) => f.toLowerCase()));
+    const free = (id: string) => id === except || (!taken.has(id.toLowerCase()) && !this.fieldExists(id));
+    if (free(root)) return root;
     for (let i = 2; i < 10_000; i++) {
       const id = `${root}-${i}`;
-      if (id === except || !this.fieldExists(id)) return id;
+      if (free(id)) return id;
     }
     return `${root}-${randomBytes(3).toString("hex")}`;
+  }
+
+  /** Creates an empty Field from a name as typed. The id is a free slug; the title is the name. */
+  createField(name: string): { id: string; title: string; doc: FieldDocument } {
+    const title = name.trim().slice(0, 120);
+    if (!title) throw new FieldRefusal("A Field needs a name.");
+    const id = this.uniqueFieldId(title);
+    assertFieldId(id);
+    const doc = withFieldLock(this.dataDir, id, () => {
+      if (this.fieldExists(id)) throw new FieldRefusal(`A Field named "${id}" already exists.`);
+      const d = this.load(id);
+      d.title = title;
+      return this.writeDoc(d, false, false);
+    });
+    this.writeFieldTitle(id, title);
+    return { id, title, doc };
   }
 
   /** Every Field id with its title (the name as typed; the id when it has none). */
@@ -4448,13 +4599,32 @@ export class FieldStore {
    * Renames a Field. The id becomes the slug of `to`; the title keeps `to` as typed.
    * Undo/redo history moves with it; assets are shared and need nothing.
    */
+  /**
+   * True while a card in this Field is queued or running for real: a live job in this
+   * process (supervisor or LIVE_JOBS) or a live process that marked it. Orphans do not count.
+   */
+  hasRunInProgress(fieldName: string): boolean {
+    if (this.supervisor && this.supervisor.listActive(fieldName).length > 0) return true;
+    const doc = this.loadReadOnly(fieldName);
+    for (const c of doc.cards) {
+      if (c.status !== "running" && c.status !== "queued") continue;
+      if (LIVE_JOBS.has(liveJobKey(this.dataDir, doc.name, c.id))) return true;
+      const pid = c.meta?.runPid;
+      if (typeof pid === "number" && pid !== process.pid && isPidAlive(pid)) return true;
+    }
+    return false;
+  }
+
   renameField(fromId: string, to: string): { id: string; title: string; doc: FieldDocument } {
     assertFieldId(fromId);
     const title = to.trim().slice(0, 120);
-    if (!title) throw new Error("A Field needs a name.");
+    if (!title) throw new FieldRefusal("A Field needs a name.");
     if (!this.fieldExists(fromId)) throw new Error(`No Field named ${fromId}.`);
     const toId = slugifyFieldName(title);
     assertFieldId(toId);
+    if (this.hasRunInProgress(fromId)) {
+      throw new FieldRefusal(RENAME_WHILE_RUNNING);
+    }
 
     if (toId === fromId) {
       const doc = withFieldLock(this.dataDir, fromId, () => {
@@ -4466,12 +4636,12 @@ export class FieldStore {
       return { id: fromId, title, doc };
     }
     if (this.fieldExists(toId)) {
-      throw new Error(`A Field named "${toId}" already exists.`);
+      throw new FieldRefusal(`A Field named "${toId}" already exists.`);
     }
 
     const doc = withFieldLock(this.dataDir, fromId, () =>
       withFieldLock(this.dataDir, toId, () => {
-        if (this.fieldExists(toId)) throw new Error(`A Field named "${toId}" already exists.`);
+        if (this.fieldExists(toId)) throw new FieldRefusal(`A Field named "${toId}" already exists.`);
         const d = this.load(fromId);
         d.name = toId;
         d.title = title;
@@ -4528,7 +4698,7 @@ export class FieldStore {
     const toId = this.uniqueFieldId(title);
     assertFieldId(toId);
     const doc = withFieldLock(this.dataDir, toId, () => {
-      if (this.fieldExists(toId)) throw new Error(`A Field named "${toId}" already exists.`);
+      if (this.fieldExists(toId)) throw new FieldRefusal(`A Field named "${toId}" already exists.`);
       const copy = cloneDocForMutation(src);
       copy.name = toId;
       copy.title = title;
@@ -4588,42 +4758,73 @@ export class FieldStore {
   }
 
   /**
-   * Case-insensitive substring search over card text and box titles in every Field.
-   * Reads files one at a time and does not keep them; stops at `limit` results.
+   * Search index: one small entry per Field file, keyed by path and checked by mtime + size,
+   * so a Field is read and parsed again only when its file changed.
    */
-  searchFields(query: string, limit = 50): FieldSearchResult[] {
+  private readonly searchIndex = new Map<string, SearchIndexEntry>();
+
+  private searchEntryFor(id: string): SearchIndexEntry | null {
+    const filePath = this.fieldPath(id);
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(filePath);
+    } catch {
+      this.searchIndex.delete(filePath);
+      return null;
+    }
+    const hit = this.searchIndex.get(filePath);
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit;
+    let doc: FieldDocument;
+    const cached = this.docCache.get(sanitizeFieldName(id));
+    try {
+      doc =
+        cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size
+          ? cached.doc
+          : (JSON.parse(fs.readFileSync(filePath, "utf8")) as FieldDocument);
+    } catch {
+      return null;
+    }
+    const items: SearchIndexItem[] = [];
+    for (const b of Array.isArray(doc.boxes) ? doc.boxes : []) {
+      const t = typeof b.title === "string" ? b.title : "";
+      if (t) items.push({ id: b.id, kind: "box", x: b.x, y: b.y, text: t, lower: t.toLowerCase() });
+    }
+    for (const c of Array.isArray(doc.cards) ? doc.cards : []) {
+      const t = typeof c.text === "string" ? c.text : "";
+      if (t) items.push({ id: c.id, kind: "card", x: c.x, y: c.y, text: t, lower: t.toLowerCase() });
+    }
+    const entry: SearchIndexEntry = { mtimeMs: st.mtimeMs, size: st.size, items };
+    this.searchIndex.set(filePath, entry);
+    return entry;
+  }
+
+  /**
+   * Case-insensitive substring search over card text and box titles in every Field.
+   * Uses the per-file index; yields to the event loop every few milliseconds so a large
+   * data folder never blocks the server for long. Stops at `limit` results.
+   */
+  async searchFields(query: string, limit = 50): Promise<FieldSearchResult[]> {
     const q = query.trim().toLowerCase();
     if (!q) return [];
     const cap = Math.max(1, Math.min(200, Math.floor(limit) || 50));
     const results: FieldSearchResult[] = [];
-    for (const id of this.listFields()) {
+    const ids = this.listFields();
+    const live = new Set(ids.map((id) => this.fieldPath(id)));
+    for (const key of this.searchIndex.keys()) if (!live.has(key)) this.searchIndex.delete(key);
+    let sliceStart = Date.now();
+    for (const id of ids) {
       if (results.length >= cap) break;
-      let doc: FieldDocument | null = null;
-      const cached = this.docCache.get(sanitizeFieldName(id));
-      try {
-        const st = fs.statSync(this.fieldPath(id));
-        if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
-          doc = cached.doc;
-        } else {
-          doc = JSON.parse(fs.readFileSync(this.fieldPath(id), "utf8")) as FieldDocument;
-        }
-      } catch {
-        continue;
+      if (Date.now() - sliceStart > SEARCH_SLICE_MS) {
+        await new Promise<void>((r) => setImmediate(r));
+        sliceStart = Date.now();
       }
-      for (const b of Array.isArray(doc.boxes) ? doc.boxes : []) {
+      const entry = this.searchEntryFor(id);
+      if (!entry) continue;
+      for (const it of entry.items) {
         if (results.length >= cap) break;
-        const t = typeof b.title === "string" ? b.title : "";
-        const at = t.toLowerCase().indexOf(q);
+        const at = it.lower.indexOf(q);
         if (at !== -1) {
-          results.push({ field: id, cardId: b.id, kind: "box", x: b.x, y: b.y, snippet: makeSnippet(t, at, q.length) });
-        }
-      }
-      for (const c of Array.isArray(doc.cards) ? doc.cards : []) {
-        if (results.length >= cap) break;
-        const t = typeof c.text === "string" ? c.text : "";
-        const at = t.toLowerCase().indexOf(q);
-        if (at !== -1) {
-          results.push({ field: id, cardId: c.id, kind: "card", x: c.x, y: c.y, snippet: makeSnippet(t, at, q.length) });
+          results.push({ field: id, cardId: it.id, kind: it.kind, x: it.x, y: it.y, snippet: makeSnippet(it.text, at, q.length) });
         }
       }
     }
@@ -4633,7 +4834,8 @@ export class FieldStore {
   /** Loads the demo into a new Field (`demo`, `demo-2`, ...). Never overwrites. */
   loadDemoAsNewField(): FieldDocument {
     const id = this.uniqueFieldId("demo");
-    const doc = this.seedDemo(id);
+    // A new demo Field never starts paid runs by itself: the person presses Run.
+    const doc = this.seedDemo(id, { paused: true });
     if (id !== "demo") {
       this.writeFieldTitle(id, `Demo ${id.slice("demo-".length)}`);
     }
@@ -4694,7 +4896,7 @@ export class FieldStore {
     });
   }
 
-  seedDemo(fieldName = "main"): FieldDocument {
+  seedDemo(fieldName = "main", opts: { paused?: boolean } = {}): FieldDocument {
     return withFieldLock(this.dataDir, fieldName, () => {
       const safe = sanitizeFieldName(fieldName);
       const now = new Date().toISOString();
@@ -4956,6 +5158,7 @@ export class FieldStore {
         ],
       };
 
+      if (opts.paused) doc.autoDispatchPaused = true;
       resolveFieldOverlaps(doc);
       return this.save(doc, true);
     });

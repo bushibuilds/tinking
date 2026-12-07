@@ -45,7 +45,9 @@ export interface SyncPayload {
     | "delete_field"
     | "search"
     | "load_demo"
-    | "set_box";
+    | "set_box"
+    | "create_field"
+    | "answer_ask";
   field: string;
   to?: string;
   query?: string;
@@ -84,6 +86,8 @@ export interface AdoptPayload {
   expectedText?: string;
   wireId?: string;
   answer?: string;
+  /** A typed answer for an /ask card that lists no options. */
+  text?: string;
 }
 
 export interface UploadAssetPayload {
