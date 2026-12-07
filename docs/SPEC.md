@@ -176,7 +176,7 @@ A Terminal Card (`kind === "shell"`, default $440 \times 248\text{ px}$) sits di
 | **`yes`** | `✓` | **True conditional branch**: enabled iff upstream `?` card evaluates to `true` (forwarding `flowInput`); else target subgraph is `"skipped"`. |
 | **`no`** | `✕` | **False conditional branch**: enabled iff upstream `?` card evaluates to `false` (forwarding `flowInput`); else target subgraph is `"skipped"`. |
 | **`loop`** | `↻` | **Bounded feedback back-edge**: re-runs loop body from target head up to `max:N` (`1..8`, default `3`) until `until:<pred>` holds. |
-| **`watch`** | `⟳` | **Reactive auto-trigger**: when armed and `Auto: LIVE`, upstream output/text changes automatically re-evaluate deterministic targets and enqueue downstream owner/adopted agent/`/chat` cards within epoch rate budgets. |
+| **`watch`** | `⟳` | **Reactive auto-trigger**: when armed and auto-run is on, upstream output/text changes automatically re-evaluate deterministic targets and enqueue downstream owner/adopted agent/`/chat` cards within epoch rate budgets. |
 
 ### 3.2 Topological Wave Evaluation & Un-Looped Cycle Halting
 1. **Undo Snapshot & Lock**: Full-Field `run()` records an undo snapshot (`MAX_UNDO_SNAPSHOTS = 16`) and evaluates waves up to `MAX_WAVES = 64`.

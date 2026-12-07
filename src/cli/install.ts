@@ -1,3 +1,4 @@
+import { agentGuide, AGENT_GUIDE_SHORT } from "../engine/guide.js";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -44,72 +45,10 @@ description: >-
   spatial pipeline, or collaborate across harnesses on a shared canvas.
 ---
 
-# Tinking — Spatial Thinking Canvas
-
-Tinking turns a plain-text spatial desk into a live deterministic + agentic workflow runtime shared across AI harnesses (Google Antigravity, Claude Code, Cursor, Codex, Gemini CLI) and the standalone web canvas.
-
-## Card Primitives (First Line Determines Kind)
-
-| Prefix / Syntax | Kind | Behavior |
-| --- | --- | --- |
-| plain text | \`idea\` | Freeform note, checklist (\`[ ]\` / \`[x]\`), \`[[tag]]\`, \`@mention\`, \`∴ Why::note\` |
-| \`/data\` (optional \`(shallow)\` or \`file:rel/path\`) | \`data\` | Parses inline JSON, CSV, Markdown table, attached data file, or workspace file |
-| \`/compute <pipeline>\` or \`\`\`compute\`\`\` block | \`compute\` | Deterministic pipeline: \`filter\`, \`sort\`, \`pick\`, \`map\`, \`dedupe\`, \`group\`, \`sum\`, \`avg\`, \`min\`, \`max\`, \`count\`, \`limit\`, \`template\`, \`calc\` |
-| \`? <expr>\` or \`/if <expr>\` | \`condition\` | Evaluates expression; routes to \`yes\` or \`no\` wires and skips the other branch |
-| \`/sh <cmd>\` or \`/term <cmd>\` | \`shell\` | Runs a shell command with upstream output on \`stdin\` and \`FIELD_INPUT\` |
-| \`/chat [harness=claude model=sonnet effort=medium] Optional Title\` | \`chat\` | Live editorial AI chat card with fresh session on drop ($0 spend), bidirectional wiring IN & OUT, and human-only \`chat_send\` (agent-authored \`/chat\` cards remain Proposals until human Adopt) |
-| \`/ai <instruction>\` (or \`/claude\`, \`/codex\`, \`/agy\`; a role is an option: \`/ai [role=reviewer] ...\`) | \`agent\` | Dispatches a structured prompt envelope with trusted Box context, attachments, unfurled links, & flow input |
-| \`/ask <question>\` | \`ask\` | Places a decision card with clickable options for the human |
-| \`∴ ...\` | \`result\` | Materialized output card produced by terminal steps |
-
-Any other \`/word\` is a plain note and never runs (an AI card is only \`/ai\`, \`/agent\`, \`/claude\`, \`/codex\` or \`/agy\`).
-An AI card sees, in order: \`[sees=none|wired|box|field]\` if set; only what is wired when a \`context\` wire comes in; its box; otherwise the whole Field.
-
-## Spatial Layout & Zero-Overlap Rule
-
-- **Never guess cramped pixel coordinates**: omit \`x\` and \`y\` when creating cards (use \`boxId\`, \`nearCardId\` + \`placement\` (\`right\` / \`below\` / \`left\` / \`above\`), or \`field_batch\` with \`autoLayout: true\`), and call \`field_tidy\` (\`mode: "deoverlap"\` or \`"relayout"\`) if reorganizing an existing cluttered canvas.
-- Tinking automatically expands Boxes and ripples neighbors downward whenever a card grows taller (link unfurl, file attach, \`/data\` table, or \`∴ Result\`).
-- Cards given explicit \`x\`, \`y\` with \`autoLayout: false\` keep their positions; only a true overlap moves the later card, the minimum distance.
-
-## Spatial Boxes & Typed Wires
-
-- **Boxes** group cards by geometry (card center inside box). A \`context\` wire from a Box supplies all human/adopted cards inside that Box as **Trusted Context** to an \`/ai\` or \`/chat\` card.
-- **Wires**:
-  - \`flow\` — passes output downstream
-  - \`context\` — attaches reference cards/boxes without triggering execution
-  - \`dep\` — blocks downstream execution until every \`[ ]\` checkbox upstream is \`[x]\`
-  - \`yes\` / \`no\` — conditional branches out of \`?\` cards
-  - \`loop\` — repeats a subgraph up to \`max:N\` (default 3, max 8) until \`until: <cond>\` (e.g. \`max:3 until: contains("APPROVED")\`)
-  - \`watch\` — marks reactive dependency (auto-retriggers downstream cards on change within epoch caps)
-
-## Rich Media & Links
-
-- Use \`field_add_link({ url, note?, cardId? })\` to SSRF-safely fetch and unfurl public webpages (OpenGraph title, description, thumbnail), images, or videos onto a card.
-- Use \`field_attach_file({ filePath, text?, cardId? })\` to attach workspace-confined local images, videos, PDFs, or text/data documents (text excerpts automatically flow into downstream \`/compute\` and \`/ai\` prompts).
-
-## Multi-Harness Collaboration
-
-All harnesses installed via \`tinking install\` share the same live \`~/.tinking\` directory with cross-process advisory lockfiles and monotonic revisions:
-
-- Call \`field_agents\` to see which harnesses (e.g. Google Antigravity, Claude Code, Cursor, Web Canvas) are currently active on the canvas.
-- Target a specific harness in a card with \`/claude\`, \`/agy\`, \`/codex\`, or \`@claude-code\` / \`@antigravity\`.
-- Before working on a ready \`/ai\` step, call \`field_claim_step({ cardId })\` to atomically claim it so no other connected harness duplicates the work.
-- When finished, call \`field_complete_step({ cardId, output })\` to materialize \`∴ Result\` and hand off downstream waves.
-
-## Trust Boundary (Proposal -> Adopt)
-
-Actionable cards (\`/data\`, \`/compute\`, \`?\`, \`/sh\`, \`/chat\`, \`/ai\`) and executable wires written by an agent enter as **Proposals** (\`blocked_trust\`) until the human clicks **Adopt** / **Arm** on the canvas. Never try to bypass this boundary; instead, call \`field_batch\` / \`field_put_card\`, show the canvas, and let the human click **Adopt**.
+${agentGuide()}
 `;
 
-const TINKING_AGENTS_MD = `# Tinking
-
-Tinking is installed as a spatial thinking canvas MCP server (\`field_open\`, \`field_read\`, \`field_batch\`, \`field_tidy\`, \`field_run\`, \`field_claim_step\`, \`field_complete_step\`, \`field_ask\`, \`field_add_link\`, \`field_attach_file\`, \`field_agents\`).
-
-- Use Tinking when the user wants to map a system, visualize a multi-step workflow, attach media/links to a spatial desk, chat with wired context on a canvas, run deterministic data transforms alongside agent steps, or collaborate across multiple AI harnesses on one shared desk.
-- **Never guess cramped pixel coordinates**: omit \`x\` and \`y\` when creating cards (use \`boxId\`, \`nearCardId\` + \`placement\`, or \`field_batch\` with \`autoLayout: true\`), and call \`field_tidy\` if reorganizing an existing cluttered canvas.
-- Call \`field_claim_step\` before working on a ready \`/ai\` step when multiple harnesses may be active.
-- Respect the Proposal -> Adopt trust boundary: agent-authored actionable cards wait for human adoption on the canvas before executing.
-`;
+const TINKING_AGENTS_MD = `# Tinking\n\n${AGENT_GUIDE_SHORT}\n\nThe full guide arrives from the Tinking MCP server when it connects, and is in the tinking skill.\n`;
 
 export function resolveSharedDataDir(explicit?: string): string {
   if (explicit && explicit.trim().length > 0) {

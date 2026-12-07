@@ -1,3 +1,4 @@
+import { agentGuide } from "../engine/guide.js";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -1089,7 +1090,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
 
   const server = new McpServer(
     { name: BRAND, version: VERSION },
-    { capabilities: { tools: {}, resources: {} } },
+    { capabilities: { tools: {}, resources: {} }, instructions: agentGuide() },
   );
 
   // 1. Register MCP App Resource

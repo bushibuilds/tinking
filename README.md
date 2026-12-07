@@ -25,7 +25,7 @@ Drop notes, tables, safe compute pipelines, shell terminals, rich media/links, l
 
 - [What is Tinking?](#what-is-tinking)
 - [Quickstart](#quickstart)
-- [The 9 Card Primitives](#the-9-card-primitives)
+- [The Card Commands](#the-card-commands)
 - [Boxes, Typed Wires & Rich Media](#boxes-typed-wires--rich-media)
 - [Multi-Harness Installation](#multi-harness-installation)
 - [Security, Trust & Cost Guardrails](#security-trust--cost-guardrails)
@@ -72,7 +72,7 @@ tinking install all
 
 ---
 
-## The 9 Card Primitives
+## The Card Commands
 
 | Syntax (Line 1) | Kind | Behavior |
 | --- | --- | --- |
