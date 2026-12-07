@@ -38,8 +38,21 @@ export interface SyncPayload {
     | "set_field_defaults"
     | "chat_send"
     | "chat_drop_card"
-    | "chat_clear";
+    | "chat_clear"
+    | "redo"
+    | "rename_field"
+    | "duplicate_field"
+    | "delete_field"
+    | "search"
+    | "load_demo"
+    | "set_box";
   field: string;
+  to?: string;
+  query?: string;
+  limit?: number;
+  asNewField?: boolean;
+  title?: string;
+  color?: string;
   card?: PutCardInput;
   cardId?: string;
   box?: PutBoxInput;
@@ -109,6 +122,8 @@ export interface TransportCallbacks {
   onToolInput?: (args: Record<string, unknown>) => void;
   onThemeChange?: () => void;
   onError?: (msg: string) => void;
+  /** Live-update connection lost (false) or back (true). */
+  onConnection?: (ok: boolean) => void;
 }
 
 function isFieldSyncDelta(val: unknown): val is FieldSyncDelta {
@@ -316,6 +331,8 @@ export class FieldTransport {
       es.addEventListener("update", (ev) => scheduleRefresh(ev as MessageEvent));
       es.addEventListener("presence", (ev) => scheduleRefresh(ev as MessageEvent));
       es.onmessage = (ev) => scheduleRefresh(ev);
+      es.onerror = () => this.cb.onConnection?.(false);
+      es.onopen = () => this.cb.onConnection?.(true);
       this.sse = es;
     } catch {
       // Ignore SSE errors when opened directly from filesystem
@@ -379,29 +396,12 @@ export class FieldTransport {
     window.open(url, "_blank", "noopener,noreferrer");
   }
 
-  public async sync(
-    payload: SyncPayload,
-    opts?: { silent?: boolean },
-  ): Promise<EnrichedFieldSnapshot | null> {
+  /** One request path for both modes: an MCP tool call inside a host, or a POST to the web server. */
+  private async request(tool: string, endpoint: string, payload: unknown): Promise<unknown> {
     if (this.mode === "mcp" && this.app) {
-      const res = await this.app.callServerTool({
-        name: "app_sync",
-        arguments: payload as unknown as Record<string, unknown>,
-      });
-      const delta = extractDelta(res);
-      if (delta) {
-        if (!opts?.silent && this.cb.onDelta) this.cb.onDelta(delta);
-        return null;
-      }
-      const extracted = extractSnapshotAndReport(res);
-      if (extracted) {
-        if (!opts?.silent) this.cb.onSnapshot(extracted.snapshot, extracted.report);
-        return extracted.snapshot;
-      }
-      return null;
+      return this.app.callServerTool({ name: tool, arguments: payload as Record<string, unknown> });
     }
-
-    const res = await fetch("/api/sync", {
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -410,13 +410,27 @@ export class FieldTransport {
       const errText = await res.text().catch(() => res.statusText);
       throw new Error(errText || `HTTP ${res.status}`);
     }
-    const json = await res.json();
-    const delta = extractDelta(json);
+    return res.json();
+  }
+
+  /** Sends a request and hands any snapshot in the reply to onSnapshot. */
+  private async requestSnapshot(tool: string, endpoint: string, payload: unknown): Promise<RunResultPayload | null> {
+    const extracted = extractSnapshotAndReport(await this.request(tool, endpoint, payload));
+    if (extracted) this.cb.onSnapshot(extracted.snapshot, extracted.report);
+    return extracted;
+  }
+
+  public async sync(
+    payload: SyncPayload,
+    opts?: { silent?: boolean },
+  ): Promise<EnrichedFieldSnapshot | null> {
+    const raw = await this.request("app_sync", "/api/sync", payload);
+    const delta = extractDelta(raw);
     if (delta) {
       if (!opts?.silent && this.cb.onDelta) this.cb.onDelta(delta);
       return null;
     }
-    const extracted = extractSnapshotAndReport(json);
+    const extracted = extractSnapshotAndReport(raw);
     if (extracted) {
       if (!opts?.silent) this.cb.onSnapshot(extracted.snapshot, extracted.report);
       return extracted.snapshot;
@@ -424,135 +438,36 @@ export class FieldTransport {
     return null;
   }
 
-  public async adopt(payload: AdoptPayload): Promise<EnrichedFieldSnapshot | null> {
-    if (this.mode === "mcp" && this.app) {
-      const res = await this.app.callServerTool({
-        name: "app_adopt_and_arm",
-        arguments: payload as unknown as Record<string, unknown>,
-      });
-      const extracted = extractSnapshotAndReport(res);
-      if (extracted) {
-        this.cb.onSnapshot(extracted.snapshot, extracted.report);
-        return extracted.snapshot;
-      }
-      return null;
+  /** Sends a sync action and returns the raw reply (search results, new ids). Snapshots still flow to callbacks. */
+  public async call(payload: SyncPayload): Promise<Record<string, unknown>> {
+    const raw = await this.request("app_sync", "/api/sync", payload);
+    const obj = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const sc = (obj.structuredContent && typeof obj.structuredContent === "object" ? obj.structuredContent : obj) as Record<string, unknown>;
+    const delta = extractDelta(raw);
+    if (delta) this.cb.onDelta?.(delta);
+    else {
+      const extracted = extractSnapshotAndReport(raw);
+      if (extracted) this.cb.onSnapshot(extracted.snapshot, extracted.report);
     }
+    return sc;
+  }
 
-    const res = await fetch("/api/adopt", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => res.statusText);
-      throw new Error(errText || `HTTP ${res.status}`);
-    }
-    const json = await res.json();
-    const extracted = extractSnapshotAndReport(json);
-    if (extracted) {
-      this.cb.onSnapshot(extracted.snapshot, extracted.report);
-      return extracted.snapshot;
-    }
-    return null;
+  public async adopt(payload: AdoptPayload): Promise<EnrichedFieldSnapshot | null> {
+    return (await this.requestSnapshot("app_adopt_and_arm", "/api/adopt", payload))?.snapshot ?? null;
   }
 
   public async uploadAsset(payload: UploadAssetPayload): Promise<EnrichedFieldSnapshot | null> {
-    if (this.mode === "mcp" && this.app) {
-      const res = await this.app.callServerTool({
-        name: "app_upload_asset",
-        arguments: payload as unknown as Record<string, unknown>,
-      });
-      const extracted = extractSnapshotAndReport(res);
-      if (extracted) {
-        this.cb.onSnapshot(extracted.snapshot, extracted.report);
-        return extracted.snapshot;
-      }
-      return null;
-    }
-
-    const res = await fetch("/api/upload", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => res.statusText);
-      throw new Error(errText || `HTTP ${res.status}`);
-    }
-    const json = await res.json();
-    const extracted = extractSnapshotAndReport(json);
-    if (extracted) {
-      this.cb.onSnapshot(extracted.snapshot, extracted.report);
-      return extracted.snapshot;
-    }
-    return null;
+    return (await this.requestSnapshot("app_upload_asset", "/api/upload", payload))?.snapshot ?? null;
   }
 
   public async unfurlUrl(payload: UnfurlPayload): Promise<EnrichedFieldSnapshot | null> {
-    if (this.mode === "mcp" && this.app) {
-      const res = await this.app.callServerTool({
-        name: "app_unfurl",
-        arguments: payload as unknown as Record<string, unknown>,
-      });
-      const extracted = extractSnapshotAndReport(res);
-      if (extracted) {
-        this.cb.onSnapshot(extracted.snapshot, extracted.report);
-        return extracted.snapshot;
-      }
-      return null;
-    }
-
-    const res = await fetch("/api/unfurl", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => res.statusText);
-      throw new Error(errText || `HTTP ${res.status}`);
-    }
-    const json = await res.json();
-    const extracted = extractSnapshotAndReport(json);
-    if (extracted) {
-      this.cb.onSnapshot(extracted.snapshot, extracted.report);
-      return extracted.snapshot;
-    }
-    return null;
+    return (await this.requestSnapshot("app_unfurl", "/api/unfurl", payload))?.snapshot ?? null;
   }
 
   public async run(field: string, targetId?: string): Promise<RunResultPayload | null> {
     const args: Record<string, unknown> = { field };
     if (targetId) args.targetId = targetId;
-
-    if (this.mode === "mcp" && this.app) {
-      const res = await this.app.callServerTool({
-        name: "app_run_ui",
-        arguments: args,
-      });
-      const extracted = extractSnapshotAndReport(res);
-      if (extracted) {
-        this.cb.onSnapshot(extracted.snapshot, extracted.report);
-        return extracted;
-      }
-      return null;
-    }
-
-    const res = await fetch("/api/run", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(args),
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => res.statusText);
-      throw new Error(errText || `HTTP ${res.status}`);
-    }
-    const json = await res.json();
-    const extracted = extractSnapshotAndReport(json);
-    if (extracted) {
-      this.cb.onSnapshot(extracted.snapshot, extracted.report);
-      return extracted;
-    }
-    return null;
+    return this.requestSnapshot("app_run_ui", "/api/run", args);
   }
 
   public async sendMessage(text: string): Promise<void> {

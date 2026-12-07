@@ -1,0 +1,144 @@
+// Plain sentences the canvas shows: editor hint line, stamp explanations, scope and
+// receipt wording. Pure functions, no DOM, so render.ts and app.ts say the same thing.
+import { harnessForWord, matchCommand } from "../engine/commands.js";
+import type { CardReceipt, CardStatus, HarnessCatalogEntry } from "../types.js";
+
+export type ScopeMode = "none" | "wired" | "box" | "field";
+export interface CardScope { mode: ScopeMode; boxId?: string; count: number }
+/** Engine fields from docs/UX-CONTRACT.md. All optional: older engines omit them. */
+export interface UxMeta {
+  scope?: CardScope;
+  notice?: string;
+  diagnostics?: string[];
+  unknownCommand?: { word: string; suggestion: string | null };
+}
+
+export function uxMeta(meta: unknown): UxMeta {
+  return (meta as UxMeta | undefined) ?? {};
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Chip words: "Sees this box (5 cards)". */
+export function scopeChip(s: CardScope): string {
+  if (s.mode === "none") return "Sees nothing else";
+  if (s.mode === "wired") return `Sees ${plural(s.count, "wired card")}`;
+  if (s.mode === "box") return `Sees this box (${plural(s.count, "card")})`;
+  return `Sees the whole Field (${plural(s.count, "card")})`;
+}
+
+/** Sentence words: "Sees the 5 cards in this box." */
+export function scopeSentence(s: CardScope): string {
+  if (s.mode === "none") return "Sees nothing else.";
+  if (s.mode === "wired") return s.count ? `Sees the ${plural(s.count, "card")} wired into it.` : "Sees nothing yet: no cards are wired in.";
+  if (s.mode === "box") return `Sees the ${plural(s.count, "card")} in this box.`;
+  return `Sees the whole Field (${plural(s.count, "card")}).`;
+}
+
+/** Reads `key=value` options from the first line's `[...]`. */
+export function lineOptions(firstLine: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const m = firstLine.match(/\[([^\]]*)\]/);
+  if (!m) return out;
+  for (const tok of m[1].split(/[\s,]+/)) {
+    const i = tok.search(/[=:]/);
+    if (i > 0) out[tok.slice(0, i).toLowerCase()] = tok.slice(i + 1);
+  }
+  return out;
+}
+
+export function findHarness(list: HarnessCatalogEntry[] | undefined, name?: string | null): HarnessCatalogEntry | undefined {
+  if (!list || list.length === 0) return undefined;
+  const q = (name || "").toLowerCase();
+  return (q && list.find((h) => h.id === q || h.aliases.some((a) => a.toLowerCase() === q))) || list.find((h) => h.available) || list[0];
+}
+
+/** "Claude Sonnet" from the catalog label "Claude Sonnet (Balanced)"; falls back to "Codex o4-mini". */
+export function modelName(h: HarnessCatalogEntry | undefined, model: string | null | undefined, harnessRaw?: string): string {
+  const hName = h?.name || harnessRaw || "AI";
+  if (!model) return hName;
+  const label = h?.models.find((m) => m.id.toLowerCase() === model.toLowerCase())?.label;
+  const clean = (label || "").replace(/\s*\(.*\)\s*$/, "").trim();
+  if (clean && clean.toLowerCase() !== model.toLowerCase()) return clean;
+  return `${hName} ${model}`;
+}
+
+export interface HintContext {
+  harnesses?: HarnessCatalogEntry[];
+  defaults?: Record<string, { model?: string; effort?: string }>;
+  /** Scope the card would have now, worked out by the caller. */
+  scope: CardScope;
+  /** How many cards are wired into it (any wire kind). */
+  wiredIn: number;
+}
+
+export interface EditorHint { text: string; suggestion?: string }
+
+/** What will happen when this text is saved. Empty string: say nothing. */
+export function editorHint(text: string, ctx: HintContext): EditorHint {
+  const first = text.trimStart().split("\n")[0] || "";
+  if (!text.trim()) return { text: "Type / for commands" };
+  const m = matchCommand(first);
+  if (!m) return { text: "" };
+  const c = m.command;
+  if (!c) {
+    return { text: "Not a command. This will be saved as a note.", suggestion: m.suggestion ?? undefined };
+  }
+  if (c.kind === "agent" || c.kind === "chat") {
+    const opts = lineOptions(first);
+    const h = findHarness(ctx.harnesses, opts.harness || harnessForWord(m.word));
+    const model = opts.model || (h && ctx.defaults?.[h.id]?.model) || h?.defaultModel;
+    const who = modelName(h, model);
+    const lead = c.kind === "chat" ? `A conversation with ${who}.` : `Asks ${who}.`;
+    return { text: `${lead} ${scopeSentence(ctx.scope)}` };
+  }
+  if (c.needsInput) {
+    if (ctx.wiredIn === 0) return { text: "Needs a data card wired in." };
+    return { text: c.hint.replace(/\s*Needs a data card wired in\.\s*$/, "") };
+  }
+  return { text: c.hint };
+}
+
+export interface StampInfo { sentence: string; action?: { label: string; id: "run" | "stop" | "cancel" | "adopt" } }
+
+export function stampInfo(status: CardStatus, author: string, lastError?: string | null): StampInfo {
+  switch (status) {
+    case "ready": return { sentence: "Ready: it runs on the next Run.", action: { label: "Run now", id: "run" } };
+    case "queued": return { sentence: "Queued: waiting for its turn to run.", action: { label: "Cancel", id: "cancel" } };
+    case "running": return { sentence: "Tinking: working on it now.", action: { label: "Stop", id: "stop" } };
+    case "ran": return { sentence: "Ran: the result below is up to date.", action: { label: "Run again", id: "run" } };
+    case "stale": return { sentence: "Out of date: something it depends on changed.", action: { label: "Run again", id: "run" } };
+    case "blocked_trust": return { sentence: `${author} wrote this. It will not run until you adopt it.`, action: { label: "Adopt", id: "adopt" } };
+    case "waiting_dep": return { sentence: "Waiting: a checklist wired into it still has open items." };
+    case "waiting_ask": return { sentence: "Waiting for your answer on this card." };
+    case "error": return { sentence: `It stopped with a problem${lastError ? `: ${lastError.split("\n")[0].slice(0, 160)}` : "."}`, action: { label: "Run again", id: "run" } };
+    case "skipped": return { sentence: "Skipped: the condition before it took the other path." };
+    case "canceled": return { sentence: "Canceled before it finished.", action: { label: "Run again", id: "run" } };
+    default: return { sentence: "" };
+  }
+}
+
+function seconds(ms: number): string {
+  if (ms < 1000) return `${(ms / 1000).toFixed(1)} s`;
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+/** "Claude Sonnet · 6 s · $0.09 · turn 2" */
+export function receiptLine(r: CardReceipt, harnesses?: HarnessCatalogEntry[]): string {
+  const raw = r.harness || r.actor.replace(/^agent:/, "");
+  const parts = [modelName(findHarness(harnesses, raw), r.model, raw)];
+  if (r.durationMs > 0) parts.push(seconds(r.durationMs));
+  if (typeof r.costUsd === "number") parts.push(r.costUsd < 0.01 ? "under $0.01" : `$${r.costUsd.toFixed(2)}`);
+  if (r.turn && r.turn > 1) parts.push(`turn ${r.turn}`);
+  return parts.join(" · ");
+}
+
+export function receiptDetail(r: CardReceipt & { sawCount?: number; sawTruncated?: boolean }): string {
+  const parts: string[] = [];
+  if (r.effort) parts.push(`Effort ${r.effort}.`);
+  if (typeof r.sawCount === "number") parts.push(`It saw ${plural(r.sawCount, "card")}${r.sawTruncated ? ", cut short to fit" : ""}.`);
+  if (r.sessionId) parts.push(`Session ${r.sessionId.slice(0, 8)}${r.resumed ? ", continued" : ""}.`);
+  if (r.finishedAt) parts.push(`Finished ${new Date(r.finishedAt).toLocaleString()}.`);
+  return parts.join(" ") || "No more detail recorded.";
+}
