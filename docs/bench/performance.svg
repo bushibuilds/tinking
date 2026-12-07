@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090d16"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="cyanArea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="3" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+    .mono { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; }
+    .title { fill: #f8fafc; font-size: 24px; font-weight: 700; letter-spacing: -0.4px; }
+    .subtitle { fill: #94a3b8; font-size: 13px; font-weight: 400; }
+    .panel-title { fill: #e2e8f0; font-size: 15px; font-weight: 600; }
+    .panel-sub { fill: #64748b; font-size: 11.5px; }
+    .axis-label { fill: #94a3b8; font-size: 11px; }
+    .val-label { fill: #f1f5f9; font-size: 11.5px; font-weight: 600; }
+    .badge-text { fill: #34d399; font-size: 12px; font-weight: 700; }
+    .footer { fill: #64748b; font-size: 11px; }
+  </style>
+
+  <!-- Background -->
+  <rect width="1280" height="640" fill="url(#bgGrad)"/>
+
+  <!-- Header -->
+  <text x="48" y="52" class="sans title">Fieldwork Engine — Performance &amp; Scaling Benchmarks</text>
+  <text x="48" y="76" class="sans subtitle">Clean-sheet spatial containment, atomic persistence, and zero-eval multi-wave /compute + ? DAG execution</text>
+
+  <!-- Hero Pill -->
+  <rect x="936" y="32" width="296" height="44" rx="10" fill="#064e3b" fill-opacity="0.45" stroke="#10b981" stroke-opacity="0.6"/>
+  <text x="1084" y="59" text-anchor="middle" class="mono badge-text">30,000 cards: 58.39 ms (&lt; 1,000 ms)</text>
+
+  <!-- Panel A: Spatial Bulk Save & Box Containment -->
+  <rect x="48" y="112" width="576" height="436" rx="14" fill="#111827" stroke="#1e293b" stroke-width="1.2"/>
+  <text x="70" y="142" class="sans panel-title">A. Spatial Bulk Save &amp; Box Containment Scaling</text>
+  <text x="70" y="160" class="sans panel-sub">syncBoxMembership + atomic JSON write (20 Boxes, 100 → 30,000 Cards)</text>
+
+  <!-- Gridlines A -->
+  <line x1="116" y1="488.0" x2="596" y2="488.0" stroke="#1e293b" stroke-width="1"/>
+  <text x="106" y="492.0" text-anchor="end" class="mono axis-label">0ms</text>
+  <line x1="116" y1="411.5" x2="596" y2="411.5" stroke="#1e293b" stroke-width="1"/>
+  <text x="106" y="415.5" text-anchor="end" class="mono axis-label">250ms</text>
+  <line x1="116" y1="335.0" x2="596" y2="335.0" stroke="#1e293b" stroke-width="1"/>
+  <text x="106" y="339.0" text-anchor="end" class="mono axis-label">500ms</text>
+  <line x1="116" y1="258.5" x2="596" y2="258.5" stroke="#1e293b" stroke-width="1"/>
+  <text x="106" y="262.5" text-anchor="end" class="mono axis-label">750ms</text>
+  <line x1="116" y1="182.0" x2="596" y2="182.0" stroke="#1e293b" stroke-width="1"/>
+  <text x="106" y="186.0" text-anchor="end" class="mono axis-label">1000ms</text>
+
+  <!-- 1,000 ms Budget Line -->
+  <line x1="116" y1="182.0" x2="596" y2="182.0" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="592.0" y="198.0" text-anchor="end" class="mono" fill="#fbbf24" font-size="11">1,000 ms target budget</text>
+
+  <!-- Area & Line A -->
+  <polygon points="116,488 116.0,487.5 236.0,487.0 356.0,483.3 476.0,477.7 596.0,470.1 596.0,488" fill="url(#cyanArea)"/>
+  <polyline points="116.0,487.5 236.0,487.0 356.0,483.3 476.0,477.7 596.0,470.1" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+
+  <!-- Data points A -->
+  <circle cx="116.0" cy="487.5" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
+  <text x="112.0" y="473.5" text-anchor="start" class="mono val-label">1.56ms</text>
+  <text x="116.0" y="510.0" text-anchor="middle" class="mono axis-label">100</text>
+  <circle cx="236.0" cy="487.0" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
+  <text x="236.0" y="473.0" text-anchor="middle" class="mono val-label">3.16ms</text>
+  <text x="236.0" y="510.0" text-anchor="middle" class="mono axis-label">1k</text>
+  <circle cx="356.0" cy="483.3" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
+  <text x="356.0" y="469.3" text-anchor="middle" class="mono val-label">15.3ms</text>
+  <text x="356.0" y="510.0" text-anchor="middle" class="mono axis-label">5k</text>
+  <circle cx="476.0" cy="477.7" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
+  <text x="476.0" y="463.7" text-anchor="middle" class="mono val-label">33.81ms</text>
+  <text x="476.0" y="510.0" text-anchor="middle" class="mono axis-label">15k</text>
+  <circle cx="596.0" cy="470.1" r="5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="2"/>
+  <text x="600.0" y="456.1" text-anchor="end" class="mono val-label">58.39ms</text>
+  <text x="596.0" y="510.0" text-anchor="middle" class="mono axis-label">30k</text>
+
+  <text x="356" y="534" text-anchor="middle" class="sans axis-label">Cards on Field (with 20 Spatial Boxes)</text>
+
+  <!-- Panel B: Multi-Wave DAG Throughput -->
+  <rect x="656" y="112" width="576" height="436" rx="14" fill="#111827" stroke="#1e293b" stroke-width="1.2"/>
+  <text x="678" y="142" class="sans panel-title">B. Multi-Wave /compute + ? DAG Throughput</text>
+  <text x="678" y="160" class="sans panel-sub">End-to-end FieldStore.run(): /data → filter | sort | group → ? → yes/no</text>
+
+  <!-- Gridlines B -->
+  <line x1="724" y1="488.0" x2="1204" y2="488.0" stroke="#1e293b" stroke-width="1"/>
+  <text x="714" y="492.0" text-anchor="end" class="mono axis-label">0ms</text>
+  <line x1="724" y1="408.0" x2="1204" y2="408.0" stroke="#1e293b" stroke-width="1"/>
+  <text x="714" y="412.0" text-anchor="end" class="mono axis-label">21ms</text>
+  <line x1="724" y1="331.9" x2="1204" y2="331.9" stroke="#1e293b" stroke-width="1"/>
+  <text x="714" y="335.9" text-anchor="end" class="mono axis-label">41ms</text>
+  <line x1="724" y1="251.9" x2="1204" y2="251.9" stroke="#1e293b" stroke-width="1"/>
+  <text x="714" y="255.9" text-anchor="end" class="mono axis-label">62ms</text>
+  <line x1="724" y1="175.7" x2="1204" y2="175.7" stroke="#1e293b" stroke-width="1"/>
+  <text x="714" y="179.7" text-anchor="end" class="mono axis-label">82ms</text>
+
+  <!-- Bars B -->
+  <rect x="750.4" y="482.1" width="67.2" height="5.9" rx="6" fill="url(#barGrad)"/>
+  <text x="784.0" y="472.1" text-anchor="middle" class="mono val-label">1.55ms</text>
+  <text x="784.0" y="510.0" text-anchor="middle" class="mono axis-label">10</text>
+  <text x="784.0" y="526.0" text-anchor="middle" class="mono" fill="#64748b" font-size="10">6,452/s</text>
+  <rect x="870.4" y="472.5" width="67.2" height="15.5" rx="6" fill="url(#barGrad)"/>
+  <text x="904.0" y="462.5" text-anchor="middle" class="mono val-label">4.06ms</text>
+  <text x="904.0" y="510.0" text-anchor="middle" class="mono axis-label">100</text>
+  <text x="904.0" y="526.0" text-anchor="middle" class="mono" fill="#64748b" font-size="10">24,631/s</text>
+  <rect x="990.4" y="451.3" width="67.2" height="36.7" rx="6" fill="url(#barGrad)"/>
+  <text x="1024.0" y="441.3" text-anchor="middle" class="mono val-label">9.63ms</text>
+  <text x="1024.0" y="510.0" text-anchor="middle" class="mono axis-label">1,000</text>
+  <text x="1024.0" y="526.0" text-anchor="middle" class="mono" fill="#64748b" font-size="10">103,842/s</text>
+  <rect x="1110.4" y="236.8" width="67.2" height="251.2" rx="6" fill="url(#barGrad)"/>
+  <text x="1144.0" y="226.8" text-anchor="middle" class="mono val-label">65.96ms</text>
+  <text x="1144.0" y="510.0" text-anchor="middle" class="mono axis-label">10,000</text>
+  <text x="1144.0" y="526.0" text-anchor="middle" class="mono" fill="#64748b" font-size="10">151,607/s</text>
+
+  <text x="964" y="542" text-anchor="middle" class="sans axis-label">Input Records Processed Across 4 DAG Waves</text>
+
+  <!-- Footer -->
+  <text x="48" y="614" class="mono footer">Node v24.1.0 · darwin/arm64 · Generated 2026-12-07T00:20:58.259Z</text>
+  <text x="1232" y="614" text-anchor="end" class="mono footer">docs/bench/performance.svg · Fieldwork v0.1.0</text>
+</svg>

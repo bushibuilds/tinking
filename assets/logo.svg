@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Clean rounded square mark with spatial cards + flow wire (10% margin baked in) -->
+  <rect x="14" y="14" width="100" height="100" rx="22" fill="#18181b" stroke="#52525b" stroke-width="4"/>
+  <rect x="28" y="30" width="34" height="24" rx="6" fill="#fef3c7" stroke="#f59e0b" stroke-width="2.5"/>
+  <rect x="66" y="74" width="34" height="24" rx="6" fill="#d1fae5" stroke="#10b981" stroke-width="2.5"/>
+  <rect x="28" y="74" width="26" height="24" rx="6" fill="#dbeafe" stroke="#3b82f6" stroke-width="2.5"/>
+  <path d="M 62 42 C 83 42, 83 56, 83 74" fill="none" stroke="#f4f4f5" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M 78 68 L 83 74 L 88 68" fill="none" stroke="#f4f4f5" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 54 86 L 66 86" fill="none" stroke="#a1a1aa" stroke-width="3" stroke-dasharray="4 4" stroke-linecap="round"/>
+</svg>

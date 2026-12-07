@@ -1,0 +1,240 @@
+import * as os from "node:os";
+import * as path from "node:path";
+import { BRAND, BRAND_DISPLAY, VERSION } from "../constants.js";
+import { FieldStore } from "../engine/index.js";
+import { handleAppAdopt, startStdioMcpServer } from "../mcp/server.js";
+import { startWebServer } from "../mcp/web.js";
+import { installHarness } from "./install.js";
+
+interface ParsedArgs {
+  command: string;
+  positionals: string[];
+  flags: Record<string, string | boolean>;
+}
+
+function parseArgv(argv: string[]): ParsedArgs {
+  const positionals: string[] = [];
+  const flags: Record<string, string | boolean> = {};
+
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (token === "--") {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
+    if (token.startsWith("--")) {
+      const eqIdx = token.indexOf("=");
+      if (eqIdx !== -1) {
+        const key = token.slice(2, eqIdx);
+        const val = token.slice(eqIdx + 1);
+        flags[key] = val;
+      } else {
+        const key = token.slice(2);
+        const next = argv[i + 1];
+        if (next !== undefined && !next.startsWith("-")) {
+          flags[key] = next;
+          i++;
+        } else {
+          flags[key] = true;
+        }
+      }
+    } else if (token === "-h") {
+      flags.help = true;
+    } else if (token === "-v") {
+      flags.version = true;
+    } else {
+      positionals.push(token);
+    }
+  }
+
+  const command = positionals[0] ?? "mcp";
+  return { command, positionals: positionals.slice(1), flags };
+}
+
+function getStringFlag(flags: Record<string, string | boolean>, ...names: string[]): string | undefined {
+  for (const name of names) {
+    const val = flags[name];
+    if (typeof val === "string" && val.length > 0) return val;
+  }
+  return undefined;
+}
+
+function resolveDataDir(flags: Record<string, string | boolean>): string {
+  const explicit = getStringFlag(flags, "data-dir", "data_dir");
+  if (explicit) return path.resolve(explicit);
+  if (process.env.FIELDWORK_DATA_DIR) return path.resolve(process.env.FIELDWORK_DATA_DIR);
+  return path.join(os.homedir(), `.${BRAND}`);
+}
+
+function resolveRepoRoot(): string {
+  const dir = import.meta.dirname ?? process.cwd();
+  // Bundled at bin/fieldwork.mjs -> parent is repoRoot
+  // Source at src/cli/index.ts -> parent/parent is repoRoot
+  if (path.basename(dir) === "bin") {
+    return path.resolve(dir, "..");
+  }
+  return path.resolve(dir, "../..");
+}
+
+function resolveBinPath(repoRoot: string): string {
+  const arg1 = process.argv[1];
+  if (arg1 && arg1.endsWith("fieldwork.mjs")) {
+    return path.resolve(arg1);
+  }
+  return path.join(repoRoot, "bin", "fieldwork.mjs");
+}
+
+function printHelp(): void {
+  const lines = [
+    `${BRAND_DISPLAY} v${VERSION} — Spatial Field Programming MCP + Canvas`,
+    "",
+    "Usage:",
+    `  ${BRAND} [mcp] [--data-dir <dir>]`,
+    `  ${BRAND} install [antigravity|claude-code|cursor|windsurf|claude-desktop|gemini-cli|codex|all] [--print]`,
+    `  ${BRAND} web [--port 7420] [--data-dir <dir>]`,
+    `  ${BRAND} demo [--field main] [--data-dir <dir>]`,
+    `  ${BRAND} run [--field main] [--data-dir <dir>] [--adopt-all]`,
+    "",
+    "Examples:",
+    `  ${BRAND} install antigravity     Install self-contained plugin into Antigravity`,
+    `  ${BRAND} install claude-code     Merge ${BRAND} into .mcp.json`,
+    `  ${BRAND} web --port 7420         Launch local spatial canvas in your browser`,
+    `  ${BRAND} demo && ${BRAND} run      Seed and execute the showcase field`,
+  ];
+  console.log(lines.join("\n"));
+}
+
+function printExecutionTable(report: Awaited<ReturnType<FieldStore["run"]>>): void {
+  console.log(`\n${BRAND_DISPLAY} Run · field="${report.field}" · waves=${report.wavesExecuted}\n`);
+  if (report.events.length > 0) {
+    const header = [
+      "WAVE".padEnd(6),
+      "CARD".padEnd(18),
+      "KIND".padEnd(11),
+      "STATUS".padEnd(14),
+      "TIME".padEnd(8),
+      "SUMMARY",
+    ].join(" ");
+    console.log(header);
+    console.log("-".repeat(Math.min(100, header.length + 20)));
+    for (const ev of report.events) {
+      const row = [
+        String(ev.wave).padEnd(6),
+        ev.cardId.slice(0, 17).padEnd(18),
+        ev.kind.padEnd(11),
+        ev.status.padEnd(14),
+        `${ev.durationMs}ms`.padEnd(8),
+        ev.summary.slice(0, 60),
+      ].join(" ");
+      console.log(row);
+    }
+  } else {
+    console.log("(no executable events)");
+  }
+
+  if (report.blockedProposals.length > 0) {
+    console.log(`\nBlocked proposals (${report.blockedProposals.length}) — pass --adopt-all or click Adopt in the UI:`);
+    for (const bp of report.blockedProposals) {
+      console.log(`  - [${bp.type}] ${bp.id}: ${bp.reason} (${bp.preview})`);
+    }
+  }
+  if (report.pendingAsks.length > 0) {
+    console.log(`\nPending asks (${report.pendingAsks.length}):`);
+    for (const ask of report.pendingAsks) {
+      console.log(`  - ${ask.cardId}: ${ask.question}`);
+    }
+  }
+  if (report.pendingAgentSteps.length > 0) {
+    console.log(`\nReady agent steps (${report.pendingAgentSteps.length}):`);
+    for (const step of report.pendingAgentSteps) {
+      console.log(`  - ${step.cardId} (/${step.role}, iter ${step.loopIteration}): ${step.instruction.slice(0, 80)}`);
+    }
+  }
+  console.log("");
+}
+
+async function main(): Promise<void> {
+  const parsed = parseArgv(process.argv.slice(2));
+
+  if (parsed.flags.version || parsed.command === "version") {
+    console.log(`${BRAND} ${VERSION}`);
+    return;
+  }
+  if (parsed.flags.help || parsed.command === "help") {
+    printHelp();
+    return;
+  }
+
+  const dataDir = resolveDataDir(parsed.flags);
+
+  switch (parsed.command) {
+    case "mcp": {
+      await startStdioMcpServer({ dataDir, cwd: process.cwd() });
+      return;
+    }
+
+    case "install": {
+      const target = parsed.positionals[0] ?? "antigravity";
+      const repoRoot = resolveRepoRoot();
+      const binPath = resolveBinPath(repoRoot);
+      const printOnly = Boolean(parsed.flags.print);
+      const result = await installHarness(target, {
+        binPath,
+        repoRoot,
+        dataDir: getStringFlag(parsed.flags, "data-dir", "data_dir"),
+        printOnly,
+        cwd: process.cwd(),
+      });
+      console.log(result.output);
+      return;
+    }
+
+    case "web": {
+      const portStr = getStringFlag(parsed.flags, "port");
+      const port = portStr !== undefined ? Number(portStr) : 7420;
+      if (Number.isNaN(port) || port < 0 || port > 65535) {
+        throw new Error(`Invalid port: ${portStr}`);
+      }
+      const handle = await startWebServer({ dataDir, port, cwd: process.cwd() });
+      console.log(`${BRAND_DISPLAY} canvas running at ${handle.url} (data: ${dataDir})`);
+      const shutdown = async () => {
+        await handle.close();
+        process.exit(0);
+      };
+      process.once("SIGINT", shutdown);
+      process.once("SIGTERM", shutdown);
+      return;
+    }
+
+    case "demo": {
+      const fieldName = getStringFlag(parsed.flags, "field") ?? "main";
+      const store = new FieldStore(dataDir);
+      const doc = store.seedDemo(fieldName);
+      console.log(`Seeded demo field "${fieldName}" in ${dataDir} (${doc.cards.length} cards, ${doc.boxes.length} boxes, ${doc.wires.length} wires).`);
+      return;
+    }
+
+    case "run": {
+      const fieldName = getStringFlag(parsed.flags, "field") ?? "main";
+      const targetId = getStringFlag(parsed.flags, "target");
+      const store = new FieldStore(dataDir);
+      if (parsed.flags["adopt-all"]) {
+        await handleAppAdopt(store, { action: "adopt_all", field: fieldName }, process.cwd());
+      }
+      const report = await store.run(fieldName, { targetId, cwd: process.cwd() });
+      printExecutionTable(report);
+      return;
+    }
+
+    default: {
+      console.error(`Unknown command: ${parsed.command}\n`);
+      printHelp();
+      process.exitCode = 1;
+    }
+  }
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exitCode = 1;
+});

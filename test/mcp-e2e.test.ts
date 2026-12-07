@@ -1,0 +1,185 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { pathToFileURL } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { startWebServer } from "../src/mcp/web.js";
+
+const repoRoot = path.resolve(import.meta.dirname, "../..");
+const binPath = path.join(repoRoot, "bin/fieldwork.mjs");
+const stdioModUrl = pathToFileURL(
+  path.join(repoRoot, "node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js")
+).href;
+
+describe("MCP E2E — bundled bin/fieldwork.mjs stdio server", () => {
+  it("lists tools/resources, serves canvas MCP App (<500KB), and runs field_open -> field_batch -> field_run -> app_adopt_and_arm -> field_complete_step", async () => {
+    assert.ok(fs.existsSync(binPath), `Expected bundled CLI at ${binPath}`);
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fw-mcp-e2e-"));
+
+    const { StdioClientTransport } = await import(stdioModUrl);
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [binPath, "mcp", "--data-dir", tmpDir],
+      env: {
+        ...process.env,
+        FIELDWORK_APP_HTML: path.join(repoRoot, "dist/canvas.html"),
+      },
+    });
+
+    const client = new Client(
+      { name: "fieldwork-e2e-test", version: "0.1.0" },
+      { capabilities: {} }
+    );
+
+    try {
+      await client.connect(transport);
+
+      // 1. listTools
+      const toolsRes = await client.listTools();
+      const toolNames = toolsRes.tools.map((t) => t.name);
+      for (const expected of [
+        "field_open",
+        "field_read",
+        "field_put_card",
+        "field_put_box",
+        "field_wire",
+        "field_batch",
+        "field_run",
+        "field_complete_step",
+        "field_ask",
+        "field_undo",
+        "app_sync",
+        "app_adopt_and_arm",
+        "app_run_ui",
+      ]) {
+        assert.ok(toolNames.includes(expected), `Missing tool: ${expected}`);
+      }
+
+      // 2. listResources & readResource
+      const resourcesRes = await client.listResources();
+      const canvasResource = resourcesRes.resources.find(
+        (r) => r.uri === "ui://fieldwork/canvas.html"
+      );
+      assert.ok(canvasResource, "Missing ui://fieldwork/canvas.html resource");
+
+      const readRes = await client.readResource({ uri: "ui://fieldwork/canvas.html" });
+      assert.equal(readRes.contents.length, 1);
+      const htmlContent = readRes.contents[0];
+      assert.equal(htmlContent.mimeType, "text/html;profile=mcp-app");
+      assert.ok("text" in htmlContent && typeof htmlContent.text === "string");
+      const byteSize = Buffer.byteLength(htmlContent.text, "utf8");
+      assert.ok(byteSize > 1000, "canvas.html should be non-trivial");
+      assert.ok(byteSize < 500 * 1024, `canvas.html too large: ${byteSize} bytes`);
+
+      // 3. field_open({}) — zero-arg launch for Antigravity Side Pane / Global Sidebar
+      const openRes = await client.callTool({ name: "field_open", arguments: {} });
+      assert.ok(!openRes.isError, "field_open({}) should succeed");
+      assert.ok(openRes.structuredContent, "field_open should return structuredContent");
+
+      // 4. field_batch on a fresh field "e2e"
+      const batchRes = await client.callTool({
+        name: "field_batch",
+        arguments: {
+          field: "e2e",
+          cards: [
+            { id: "d1", text: "/data\nitem,cost\na,10\nb,25" },
+            { id: "c1", text: "/compute sum cost" },
+            { id: "r1", text: "/reviewer Confirm total cost" },
+          ],
+          wires: [
+            { id: "w1", fromId: "d1", toId: "c1", kind: "flow" },
+            { id: "w2", fromId: "c1", toId: "r1", kind: "flow" },
+          ],
+        },
+      });
+      assert.ok(!batchRes.isError, "field_batch should succeed");
+
+      // 5. field_run before adopt -> proposals should be blocked
+      const runBlocked = await client.callTool({
+        name: "field_run",
+        arguments: { field: "e2e" },
+      });
+      assert.ok(!runBlocked.isError);
+      const blockedStruct = runBlocked.structuredContent as Record<string, any>;
+      assert.ok(
+        blockedStruct?.report?.blockedProposals?.length >= 1,
+        "Agent-created actionable cards should be blocked until adopted"
+      );
+
+      // 6. app_adopt_and_arm (adopt_all)
+      const adoptRes = await client.callTool({
+        name: "app_adopt_and_arm",
+        arguments: { action: "adopt_all", field: "e2e" },
+      });
+      assert.ok(!adoptRes.isError, "app_adopt_and_arm adopt_all should succeed");
+
+      // 7. field_run after adopt -> executes d1 -> c1 (35) and pauses at r1
+      const runReady = await client.callTool({
+        name: "field_run",
+        arguments: { field: "e2e" },
+      });
+      assert.ok(!runReady.isError);
+      const readyStruct = runReady.structuredContent as Record<string, any>;
+      assert.equal(readyStruct?.report?.outputs?.["c1"], 35);
+      assert.equal(readyStruct?.report?.pendingAgentSteps?.length, 1);
+      assert.equal(readyStruct?.report?.pendingAgentSteps?.[0]?.cardId, "r1");
+
+      // 8. field_complete_step for r1
+      const completeRes = await client.callTool({
+        name: "field_complete_step",
+        arguments: {
+          field: "e2e",
+          cardId: "r1",
+          output: "Confirmed: total cost is 35",
+          actor: "reviewer",
+        },
+      });
+      assert.ok(!completeRes.isError, "field_complete_step should succeed");
+      const completeStruct = completeRes.structuredContent as Record<string, any>;
+      assert.equal(completeStruct?.report?.pendingAgentSteps?.length ?? 0, 0);
+    } finally {
+      await client.close().catch(() => {});
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("serves standalone web canvas on ephemeral port: 0 and handles /api/sync + /api/run", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fw-web-e2e-"));
+    process.env.FIELDWORK_APP_HTML = path.join(repoRoot, "dist/canvas.html");
+    const srv = await startWebServer({ dataDir: tmpDir, port: 0, cwd: tmpDir });
+    try {
+      assert.ok(srv.port > 0);
+      assert.ok(srv.url.startsWith("http://127.0.0.1:"));
+
+      const htmlRes = await fetch(srv.url);
+      assert.equal(htmlRes.status, 200);
+      const html = await htmlRes.text();
+      assert.ok(html.includes("<!DOCTYPE html>") || html.includes("<html"));
+
+      const syncRes = await fetch(`${srv.url}/api/sync`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "put_card",
+          field: "webtest",
+          card: { id: "w1", text: "/compute calc 21 * 2" },
+        }),
+      });
+      assert.equal(syncRes.status, 200);
+
+      const runRes = await fetch(`${srv.url}/api/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ field: "webtest" }),
+      });
+      assert.equal(runRes.status, 200);
+      const runJson = (await runRes.json()) as Record<string, any>;
+      assert.equal(runJson?.report?.outputs?.["w1"], 42);
+    } finally {
+      await srv.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

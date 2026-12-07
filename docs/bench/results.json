@@ -1,0 +1,77 @@
+{
+  "generatedAt": "2026-12-07T00:20:58.259Z",
+  "nodeVersion": "v24.1.0",
+  "platform": "darwin-arm64",
+  "spatial": [
+    {
+      "cards": 100,
+      "syncMs": 0.07,
+      "saveMs": 1.49,
+      "totalMs": 1.56,
+      "assignedCount": 86,
+      "cardsPerSec": 64103
+    },
+    {
+      "cards": 1000,
+      "syncMs": 0.12,
+      "saveMs": 3.05,
+      "totalMs": 3.16,
+      "assignedCount": 860,
+      "cardsPerSec": 316456
+    },
+    {
+      "cards": 5000,
+      "syncMs": 0.5,
+      "saveMs": 14.8,
+      "totalMs": 15.3,
+      "assignedCount": 3784,
+      "cardsPerSec": 326797
+    },
+    {
+      "cards": 15000,
+      "syncMs": 1.42,
+      "saveMs": 32.39,
+      "totalMs": 33.81,
+      "assignedCount": 10922,
+      "cardsPerSec": 443656
+    },
+    {
+      "cards": 30000,
+      "syncMs": 2.93,
+      "saveMs": 55.45,
+      "totalMs": 58.39,
+      "assignedCount": 21672,
+      "cardsPerSec": 513787
+    }
+  ],
+  "dag": [
+    {
+      "records": 10,
+      "totalMs": 1.55,
+      "waves": 4,
+      "recordsPerSec": 6452,
+      "yesBranchOutput": 7
+    },
+    {
+      "records": 100,
+      "totalMs": 4.06,
+      "waves": 4,
+      "recordsPerSec": 24631,
+      "yesBranchOutput": 8
+    },
+    {
+      "records": 1000,
+      "totalMs": 9.63,
+      "waves": 4,
+      "recordsPerSec": 103842,
+      "yesBranchOutput": 8
+    },
+    {
+      "records": 10000,
+      "totalMs": 65.96,
+      "waves": 4,
+      "recordsPerSec": 151607,
+      "yesBranchOutput": 8
+    }
+  ]
+}

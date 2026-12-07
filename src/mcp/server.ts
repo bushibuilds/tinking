@@ -1,0 +1,903 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+import {
+  APP_URI,
+  BRAND,
+  BRAND_DISPLAY,
+  CARD_COLORS,
+  VERSION,
+  WIRE_KINDS,
+} from "../constants.js";
+import { FieldStore } from "../engine/index.js";
+import type {
+  Author,
+  EnrichedFieldSnapshot,
+  PutBoxInput,
+  PutCardInput,
+  PutWireInput,
+  RunReport,
+} from "../types.js";
+
+export const INLINE_META = {
+  ui: { resourceUri: APP_URI, visibility: ["model", "app"] },
+  "ui/resourceUri": APP_URI,
+} as const;
+
+export const PANE_META = {
+  ui: { resourceUri: APP_URI, visibility: ["model", "app"] },
+  "ui/resourceUri": APP_URI,
+  "com.google.antigravity/ui": {
+    entrypoints: [
+      { type: "aux_pane", title: BRAND_DISPLAY },
+      { type: "global", title: BRAND_DISPLAY },
+    ],
+  },
+} as const;
+
+export const APP_ONLY_META = {
+  ui: { visibility: ["app"] },
+} as const;
+
+export const APP_RESOURCE_META = {
+  ui: { prefersBorder: false },
+} as const;
+
+export function resolveCanvasHtmlPath(): string {
+  const envPath = process.env.FIELDWORK_APP_HTML;
+  if (envPath && envPath.trim().length > 0) {
+    return path.resolve(envPath.trim());
+  }
+
+  const baseDir = import.meta.dirname ?? process.cwd();
+  const candidates = [
+    path.resolve(baseDir, "../dist/canvas.html"),
+    path.resolve(baseDir, "../../dist/canvas.html"),
+    path.resolve(process.cwd(), "dist/canvas.html"),
+  ];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return candidates[0];
+}
+
+export function readCanvasHtml(): string {
+  const htmlPath = resolveCanvasHtmlPath();
+  if (fs.existsSync(htmlPath)) {
+    return fs.readFileSync(htmlPath, "utf8");
+  }
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>${BRAND_DISPLAY}</title></head>
+<body style="font-family:system-ui,sans-serif;padding:24px;">
+  <h2>${BRAND_DISPLAY} canvas bundle not found</h2>
+  <p>Expected <code>${htmlPath}</code>. Run <code>npm run build</code> to generate <code>dist/canvas.html</code>.</p>
+</body>
+</html>`;
+}
+
+/**
+ * Enforce the Proposal -> Adopt security boundary for model-initiated writes:
+ * the model can never spoof `author: "user"`.
+ */
+function sanitizeAgentAuthor(author?: string): Author {
+  if (!author || author === "user") return "agent:host";
+  if (author.startsWith("agent:") && author.length > "agent:".length) {
+    return author as Author;
+  }
+  const clean = author.replace(/[^a-zA-Z0-9_-]/g, "");
+  return clean.length > 0 ? (`agent:${clean}` as Author) : "agent:host";
+}
+
+function asRecord(obj: unknown): Record<string, unknown> {
+  return obj as Record<string, unknown>;
+}
+
+export function formatRunReport(report: RunReport): string {
+  const lines: string[] = [];
+  lines.push(`# ${BRAND_DISPLAY} Run — \`${report.field}\``);
+  lines.push(`Waves executed: **${report.wavesExecuted}** (${report.events.length} events)`);
+
+  if (report.events.length > 0) {
+    lines.push("", "## Execution Trace");
+    for (const ev of report.events) {
+      lines.push(`- Wave ${ev.wave} · \`${ev.cardId}\` (${ev.kind}) -> **${ev.status}** (${ev.durationMs}ms): ${ev.summary}`);
+    }
+  }
+
+  if (report.blockedProposals.length > 0) {
+    lines.push("", "## Blocked Proposals (Require Human Adopt / Arm)");
+    for (const bp of report.blockedProposals) {
+      lines.push(`- \`${bp.id}\` (${bp.type}): ${bp.reason} — ${bp.preview}`);
+    }
+    lines.push("Ask the user to review and click **Adopt** / **Arm** on the canvas, then re-run `field_run`.");
+  }
+
+  if (report.pendingAsks.length > 0) {
+    lines.push("", "## Pending User Decisions (`/ask`)");
+    for (const ask of report.pendingAsks) {
+      const opts = ask.options.map((o) => `${o.index}. ${o.label}`).join(" | ");
+      lines.push(`- \`${ask.cardId}\`: ${ask.question} (${opts})`);
+    }
+  }
+
+  if (report.pendingAgentSteps.length > 0) {
+    lines.push("", "## Ready Agent Steps (Execute and call `field_complete_step`)");
+    for (const step of report.pendingAgentSteps) {
+      lines.push(
+        "",
+        `### Step \`${step.cardId}\` (role: \`/${step.role}\`, iteration ${step.loopIteration})`,
+        step.promptEnvelope,
+      );
+    }
+  }
+
+  const outputKeys = Object.keys(report.outputs);
+  if (outputKeys.length > 0 && report.pendingAgentSteps.length === 0) {
+    lines.push("", "## Outputs");
+    for (const k of outputKeys) {
+      const raw = report.outputs[k];
+      const str = typeof raw === "string" ? raw : JSON.stringify(raw);
+      const preview = str.length > 400 ? `${str.slice(0, 400)}...` : str;
+      lines.push(`- \`${k}\`: ${preview}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+export interface AppSyncRequest {
+  action:
+    | "get"
+    | "put_card"
+    | "move_card"
+    | "toggle_todo"
+    | "delete_card"
+    | "put_box"
+    | "move_box"
+    | "delete_box"
+    | "put_wire"
+    | "delete_wire"
+    | "undo"
+    | "seed_demo";
+  field?: string;
+  card?: PutCardInput;
+  cardId?: string;
+  box?: PutBoxInput;
+  boxId?: string;
+  wire?: PutWireInput;
+  wireId?: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  lineIndex?: number;
+  payload?: Record<string, unknown>;
+}
+
+export function handleAppSync(
+  store: FieldStore,
+  raw: AppSyncRequest,
+  onFieldChanged?: (fieldName: string) => void,
+): EnrichedFieldSnapshot {
+  const input: AppSyncRequest = raw.payload
+    ? { ...raw, ...(raw.payload as Partial<AppSyncRequest>) }
+    : raw;
+  const fieldName = input.field || "main";
+
+  switch (input.action) {
+    case "get": {
+      const doc = store.load(fieldName);
+      return store.enrich(doc);
+    }
+    case "put_card": {
+      if (!input.card) throw new Error("put_card requires `card` payload");
+      store.putCard(fieldName, { ...input.card, author: "user" });
+      onFieldChanged?.(fieldName);
+      return store.enrich(store.load(fieldName));
+    }
+    case "move_card": {
+      if (!input.cardId || input.x === undefined || input.y === undefined) {
+        throw new Error("move_card requires cardId, x, y");
+      }
+      store.moveCard(fieldName, input.cardId, input.x, input.y, input.w, input.h);
+      onFieldChanged?.(fieldName);
+      return store.enrich(store.load(fieldName));
+    }
+    case "toggle_todo": {
+      if (!input.cardId || input.lineIndex === undefined) {
+        throw new Error("toggle_todo requires cardId and lineIndex");
+      }
+      store.toggleTodo(fieldName, input.cardId, input.lineIndex);
+      onFieldChanged?.(fieldName);
+      return store.enrich(store.load(fieldName));
+    }
+    case "delete_card": {
+      if (!input.cardId) throw new Error("delete_card requires cardId");
+      store.deleteCard(fieldName, input.cardId);
+      onFieldChanged?.(fieldName);
+      return store.enrich(store.load(fieldName));
+    }
+    case "put_box": {
+      if (!input.box) throw new Error("put_box requires `box` payload");
+      store.putBox(fieldName, { ...input.box, author: "user" });
+      onFieldChanged?.(fieldName);
+      return store.enrich(store.load(fieldName));
+    }
+    case "move_box": {
+      if (!input.boxId || input.x === undefined || input.y === undefined) {
+        throw new Error("move_box requires boxId, x, y");
+      }
+      store.moveBox(fieldName, input.boxId, input.x, input.y, input.w, input.h);
+      onFieldChanged?.(fieldName);
+      return store.enrich(store.load(fieldName));
+    }
+    case "delete_box": {
+      if (!input.boxId) throw new Error("delete_box requires boxId");
+      store.deleteBox(fieldName, input.boxId);
+      onFieldChanged?.(fieldName);
+      return store.enrich(store.load(fieldName));
+    }
+    case "put_wire": {
+      if (!input.wire) throw new Error("put_wire requires `wire` payload");
+      store.putWire(fieldName, { ...input.wire, author: "user" });
+      onFieldChanged?.(fieldName);
+      return store.enrich(store.load(fieldName));
+    }
+    case "delete_wire": {
+      if (!input.wireId) throw new Error("delete_wire requires wireId");
+      store.deleteWire(fieldName, input.wireId);
+      onFieldChanged?.(fieldName);
+      return store.enrich(store.load(fieldName));
+    }
+    case "undo": {
+      store.undo(fieldName);
+      onFieldChanged?.(fieldName);
+      return store.enrich(store.load(fieldName));
+    }
+    case "seed_demo": {
+      store.seedDemo(fieldName);
+      onFieldChanged?.(fieldName);
+      return store.enrich(store.load(fieldName));
+    }
+    default:
+      throw new Error(`Unknown app_sync action: ${String((input as { action: unknown }).action)}`);
+  }
+}
+
+export interface AppAdoptRequest {
+  action: "adopt_card" | "arm_wire" | "answer_ask" | "adopt_all";
+  field?: string;
+  cardId?: string;
+  expectedText?: string;
+  wireId?: string;
+  answer?: string;
+}
+
+export async function handleAppAdopt(
+  store: FieldStore,
+  input: AppAdoptRequest,
+  cwd?: string,
+  onFieldChanged?: (fieldName: string) => void,
+): Promise<{ snapshot: EnrichedFieldSnapshot; report?: RunReport }> {
+  const fieldName = input.field || "main";
+
+  switch (input.action) {
+    case "adopt_card": {
+      if (!input.cardId) throw new Error("adopt_card requires cardId");
+      store.adoptCard(fieldName, input.cardId, input.expectedText);
+      onFieldChanged?.(fieldName);
+      return { snapshot: store.enrich(store.load(fieldName)) };
+    }
+    case "arm_wire": {
+      if (!input.wireId) throw new Error("arm_wire requires wireId");
+      store.armWire(fieldName, input.wireId);
+      onFieldChanged?.(fieldName);
+      return { snapshot: store.enrich(store.load(fieldName)) };
+    }
+    case "answer_ask": {
+      if (!input.cardId || input.answer === undefined) {
+        throw new Error("answer_ask requires cardId and answer");
+      }
+      const report = await store.answerAsk(fieldName, input.cardId, input.answer, cwd);
+      onFieldChanged?.(fieldName);
+      return { snapshot: store.enrich(store.load(fieldName)), report };
+    }
+    case "adopt_all": {
+      const snap = store.enrich(store.load(fieldName));
+      for (const card of snap.doc.cards) {
+        const trust = snap.cardTrust[card.id];
+        if (trust === "proposal" || trust === "changed_since_adopted") {
+          store.adoptCard(fieldName, card.id);
+        }
+      }
+      const snapAfterCards = store.enrich(store.load(fieldName));
+      for (const wire of snapAfterCards.doc.wires) {
+        const wTrust = snapAfterCards.wireTrust[wire.id];
+        if (wTrust === "unarmed" || wTrust === "disarmed_by_change") {
+          store.armWire(fieldName, wire.id);
+        }
+      }
+      onFieldChanged?.(fieldName);
+      return { snapshot: store.enrich(store.load(fieldName)) };
+    }
+    default:
+      throw new Error(`Unknown app_adopt_and_arm action: ${String((input as { action: unknown }).action)}`);
+  }
+}
+
+export interface CreateMcpServerOptions {
+  store: FieldStore;
+  cwd?: string;
+  onFieldChanged?: (fieldName: string) => void;
+}
+
+export function createFieldworkMcpServer(opts: CreateMcpServerOptions): McpServer {
+  const { store, onFieldChanged } = opts;
+  const cwd = opts.cwd ?? process.cwd();
+
+  const server = new McpServer(
+    { name: BRAND, version: VERSION },
+    { capabilities: { tools: {}, resources: {} } },
+  );
+
+  // 1. Register MCP App Resource
+  server.registerResource(
+    `${BRAND_DISPLAY} Canvas`,
+    APP_URI,
+    {
+      description: `Interactive spatial programming canvas for ${BRAND_DISPLAY}`,
+      mimeType: "text/html;profile=mcp-app",
+      _meta: APP_RESOURCE_META,
+    },
+    async () => ({
+      contents: [
+        {
+          uri: APP_URI,
+          mimeType: "text/html;profile=mcp-app",
+          text: readCanvasHtml(),
+          _meta: APP_RESOURCE_META,
+        },
+      ],
+    }),
+  );
+
+  // =========================================================================
+  // 10 MODEL TOOLS
+  // =========================================================================
+
+  // 1. field_open (Side Pane & Global Sidebar entrypoint; all args optional so `{}` works!)
+  server.registerTool(
+    "field_open",
+    {
+      title: BRAND_DISPLAY,
+      description: `Open the interactive ${BRAND_DISPLAY} spatial canvas. Seeds the showcase field on first launch if empty.`,
+      inputSchema: {
+        field: z.string().optional().describe("Field name (defaults to 'main')"),
+        seedIfEmpty: z
+          .boolean()
+          .optional()
+          .describe("Seed the starter showcase field if empty (defaults to true)"),
+      },
+      _meta: PANE_META,
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      let doc = store.load(fieldName);
+      if (doc.cards.length === 0 && doc.boxes.length === 0 && args.seedIfEmpty !== false) {
+        doc = store.seedDemo(fieldName);
+        onFieldChanged?.(fieldName);
+      }
+      const snapshot = store.enrich(doc);
+      return {
+        content: [{ type: "text", text: store.renderSummary(doc) }],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
+  // 2. field_read
+  server.registerTool(
+    "field_read",
+    {
+      title: "Read Field",
+      description:
+        "Read a Field's Markdown summary, Mermaid graph, pending agent steps, open asks, and blocked proposals.",
+      inputSchema: {
+        field: z.string().optional().describe("Field name (defaults to 'main')"),
+      },
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const doc = store.load(fieldName);
+      const snapshot = store.enrich(doc);
+
+      const extra: string[] = [store.renderSummary(doc)];
+      const readyCards = doc.cards.filter((c) => c.status === "ready");
+      const askCards = doc.cards.filter((c) => c.status === "waiting_ask");
+      const proposals = doc.cards.filter((c) => {
+        const t = snapshot.cardTrust[c.id];
+        return t === "proposal" || t === "changed_since_adopted";
+      });
+
+      if (readyCards.length > 0) {
+        extra.push("", "## Ready Agent Steps");
+        for (const c of readyCards) {
+          extra.push(`- \`${c.id}\`: ${snapshot.parsed[c.id]?.title ?? c.text.slice(0, 60)}`);
+        }
+      }
+      if (askCards.length > 0) {
+        extra.push("", "## Pending Asks");
+        for (const c of askCards) {
+          extra.push(`- \`${c.id}\`: ${snapshot.parsed[c.id]?.body ?? c.text}`);
+        }
+      }
+      if (proposals.length > 0) {
+        extra.push("", "## Unadopted Proposals");
+        for (const c of proposals) {
+          extra.push(`- \`${c.id}\` (${snapshot.cardTrust[c.id]}): ${snapshot.parsed[c.id]?.title ?? c.text.slice(0, 60)}`);
+        }
+      }
+
+      return {
+        content: [{ type: "text", text: extra.join("\n") }],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
+  // 3. field_put_card
+  server.registerTool(
+    "field_put_card",
+    {
+      title: "Put Card",
+      description:
+        "Create or update a card on the Field. Actionable cards authored by an agent enter as Proposals until the human clicks Adopt.",
+      inputSchema: {
+        field: z.string().optional(),
+        id: z.string().optional(),
+        text: z.string(),
+        x: z.number().optional(),
+        y: z.number().optional(),
+        w: z.number().optional(),
+        h: z.number().optional(),
+        color: z.enum(CARD_COLORS).optional(),
+        boxId: z.string().nullable().optional(),
+        author: z.string().optional(),
+      },
+      _meta: INLINE_META,
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const card = store.putCard(fieldName, {
+        id: args.id,
+        text: args.text,
+        x: args.x,
+        y: args.y,
+        w: args.w,
+        h: args.h,
+        color: args.color,
+        boxId: args.boxId,
+        author: sanitizeAgentAuthor(args.author),
+      });
+      onFieldChanged?.(fieldName);
+      const doc = store.load(fieldName);
+      const snapshot = store.enrich(doc);
+      const trust = snapshot.cardTrust[card.id];
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Saved card \`${card.id}\` on \`${fieldName}\` (kind: ${snapshot.parsed[card.id]?.kind ?? "idea"}, trust: ${trust}).`,
+          },
+        ],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
+  // 4. field_put_box
+  server.registerTool(
+    "field_put_box",
+    {
+      title: "Put Box",
+      description: "Create or update a spatial Box that groups cards and supplies context via outgoing wires.",
+      inputSchema: {
+        field: z.string().optional(),
+        id: z.string().optional(),
+        title: z.string(),
+        x: z.number().optional(),
+        y: z.number().optional(),
+        w: z.number().optional(),
+        h: z.number().optional(),
+        color: z.enum(CARD_COLORS).optional(),
+      },
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const box = store.putBox(fieldName, {
+        id: args.id,
+        title: args.title,
+        x: args.x,
+        y: args.y,
+        w: args.w,
+        h: args.h,
+        color: args.color,
+        author: "agent:host",
+      });
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      return {
+        content: [{ type: "text", text: `Saved box \`${box.id}\` ("${box.title}") on \`${fieldName}\`.` }],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
+  // 5. field_wire
+  server.registerTool(
+    "field_wire",
+    {
+      title: "Wire Nodes",
+      description:
+        "Connect two cards (or a box to a card) with a typed wire (`flow`, `context`, `dep`, `yes`, `no`, `loop`, `watch`).",
+      inputSchema: {
+        field: z.string().optional(),
+        fromId: z.string(),
+        toId: z.string(),
+        kind: z.enum(WIRE_KINDS).optional(),
+        label: z.string().optional(),
+      },
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const wire = store.putWire(fieldName, {
+        fromId: args.fromId,
+        toId: args.toId,
+        kind: args.kind,
+        label: args.label,
+        author: "agent:host",
+      });
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Wired \`${wire.fromId}\` -[${wire.kind}${wire.label ? `: ${wire.label}` : ""}]-> \`${wire.toId}\` (trust: ${snapshot.wireTrust[wire.id]}).`,
+          },
+        ],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
+  // 6. field_batch
+  server.registerTool(
+    "field_batch",
+    {
+      title: "Batch Update Field",
+      description:
+        "Atomically create/update/delete multiple cards, boxes, and wires with automatic topological layout.",
+      inputSchema: {
+        field: z.string().optional(),
+        cards: z
+          .array(
+            z.object({
+              id: z.string().optional(),
+              text: z.string(),
+              x: z.number().optional(),
+              y: z.number().optional(),
+              w: z.number().optional(),
+              h: z.number().optional(),
+              color: z.enum(CARD_COLORS).optional(),
+              boxId: z.string().nullable().optional(),
+              locked: z.boolean().optional(),
+            }),
+          )
+          .optional(),
+        boxes: z
+          .array(
+            z.object({
+              id: z.string().optional(),
+              title: z.string(),
+              x: z.number().optional(),
+              y: z.number().optional(),
+              w: z.number().optional(),
+              h: z.number().optional(),
+              color: z.enum(CARD_COLORS).optional(),
+              locked: z.boolean().optional(),
+            }),
+          )
+          .optional(),
+        wires: z
+          .array(
+            z.object({
+              id: z.string().optional(),
+              fromId: z.string(),
+              toId: z.string(),
+              kind: z.enum(WIRE_KINDS).optional(),
+              label: z.string().optional(),
+            }),
+          )
+          .optional(),
+        deleteCardIds: z.array(z.string()).optional(),
+        deleteBoxIds: z.array(z.string()).optional(),
+        deleteWireIds: z.array(z.string()).optional(),
+        autoLayout: z.boolean().optional(),
+        author: z.string().optional(),
+      },
+      _meta: INLINE_META,
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const author = sanitizeAgentAuthor(args.author);
+      const doc = store.batch(fieldName, {
+        cards: args.cards?.map((c) => ({ ...c, author })),
+        boxes: args.boxes?.map((b) => ({ ...b, author })),
+        wires: args.wires?.map((w) => ({ ...w, author })),
+        deleteCardIds: args.deleteCardIds,
+        deleteBoxIds: args.deleteBoxIds,
+        deleteWireIds: args.deleteWireIds,
+        autoLayout: args.autoLayout ?? true,
+        author,
+      });
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(doc);
+      return {
+        content: [{ type: "text", text: store.renderSummary(doc) }],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
+  // 7. field_run
+  server.registerTool(
+    "field_run",
+    {
+      title: "Run Field",
+      description:
+        "Execute all deterministic waves (`/data`, `/compute`, `?`, `/sh`), surface ready `/agent` steps, open `/ask` cards, and report blocked proposals.",
+      inputSchema: {
+        field: z.string().optional(),
+        targetId: z.string().optional().describe("Optional specific card ID to run"),
+      },
+      _meta: INLINE_META,
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const report = await store.run(fieldName, { targetId: args.targetId, cwd });
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      return {
+        content: [{ type: "text", text: formatRunReport(report) }],
+        structuredContent: asRecord({ ...snapshot, snapshot, report }),
+      };
+    },
+  );
+
+  // 8. field_complete_step
+  server.registerTool(
+    "field_complete_step",
+    {
+      title: "Complete Agent Step",
+      description:
+        "Complete a ready `/agent` (or `/<role>`) card with its output, materialize a `∴ Result` card, and continue downstream waves and loops.",
+      inputSchema: {
+        field: z.string().optional(),
+        cardId: z.string(),
+        output: z.union([
+          z.string(),
+          z.number(),
+          z.boolean(),
+          z.record(z.unknown()),
+          z.array(z.unknown()),
+        ]),
+        actor: z.string().optional(),
+      },
+      _meta: INLINE_META,
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const report = await store.completeStep(fieldName, {
+        cardId: args.cardId,
+        output: args.output,
+        actor: sanitizeAgentAuthor(args.actor),
+        cwd,
+      });
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      return {
+        content: [{ type: "text", text: formatRunReport(report) }],
+        structuredContent: asRecord({ ...snapshot, snapshot, report }),
+      };
+    },
+  );
+
+  // 9. field_ask
+  server.registerTool(
+    "field_ask",
+    {
+      title: "Ask User on Canvas",
+      description: "Place a structured `/ask` decision card with clickable options on the Field.",
+      inputSchema: {
+        field: z.string().optional(),
+        question: z.string(),
+        options: z.array(z.string()).min(1),
+        nearCardId: z.string().optional(),
+      },
+      _meta: INLINE_META,
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const card = store.askQuestion(fieldName, {
+        question: args.question,
+        options: args.options,
+        nearCardId: args.nearCardId,
+        author: "agent:host",
+      });
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Placed \`/ask\` card \`${card.id}\` on \`${fieldName}\`: ${args.question} (${args.options.join(" | ")})`,
+          },
+        ],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
+  // 10. field_undo
+  server.registerTool(
+    "field_undo",
+    {
+      title: "Undo Field Change",
+      description: "Restore the previous undo snapshot of a Field.",
+      inputSchema: {
+        field: z.string().optional(),
+      },
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const restored = store.undo(fieldName);
+      onFieldChanged?.(fieldName);
+      const doc = restored ?? store.load(fieldName);
+      const snapshot = store.enrich(doc);
+      return {
+        content: [
+          {
+            type: "text",
+            text: restored
+              ? `Restored previous snapshot of \`${fieldName}\` (${doc.cards.length} cards, ${doc.wires.length} wires).`
+              : `No undo snapshots available for \`${fieldName}\`.`,
+          },
+        ],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
+  // =========================================================================
+  // 3 APP-ONLY TOOLS (visibility: ["app"] — hidden from the model!)
+  // =========================================================================
+
+  server.registerTool(
+    "app_sync",
+    {
+      title: "App Sync",
+      description: "Internal UI synchronization tool for human edits on the canvas.",
+      inputSchema: {
+        action: z.enum([
+          "get",
+          "put_card",
+          "move_card",
+          "toggle_todo",
+          "delete_card",
+          "put_box",
+          "move_box",
+          "delete_box",
+          "put_wire",
+          "delete_wire",
+          "undo",
+          "seed_demo",
+        ]),
+        field: z.string().optional(),
+        card: z.record(z.unknown()).optional(),
+        cardId: z.string().optional(),
+        box: z.record(z.unknown()).optional(),
+        boxId: z.string().optional(),
+        wire: z.record(z.unknown()).optional(),
+        wireId: z.string().optional(),
+        x: z.number().optional(),
+        y: z.number().optional(),
+        w: z.number().optional(),
+        h: z.number().optional(),
+        lineIndex: z.number().optional(),
+        payload: z.record(z.unknown()).optional(),
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const snapshot = handleAppSync(store, args as unknown as AppSyncRequest, onFieldChanged);
+      return {
+        content: [{ type: "text", text: "ok" }],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
+  server.registerTool(
+    "app_adopt_and_arm",
+    {
+      title: "Adopt & Arm",
+      description: "Human-only UI action to adopt proposals, arm wires, or answer /ask cards.",
+      inputSchema: {
+        action: z.enum(["adopt_card", "arm_wire", "answer_ask", "adopt_all"]),
+        field: z.string().optional(),
+        cardId: z.string().optional(),
+        expectedText: z.string().optional(),
+        wireId: z.string().optional(),
+        answer: z.string().optional(),
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const { snapshot, report } = await handleAppAdopt(
+        store,
+        args as AppAdoptRequest,
+        cwd,
+        onFieldChanged,
+      );
+      return {
+        content: [{ type: "text", text: "ok" }],
+        structuredContent: report
+          ? asRecord({ ...snapshot, snapshot, report })
+          : asRecord(snapshot),
+      };
+    },
+  );
+
+  server.registerTool(
+    "app_run_ui",
+    {
+      title: "Run Field from UI",
+      description: "Execute the Field from the interactive canvas UI.",
+      inputSchema: {
+        field: z.string().optional(),
+        targetId: z.string().optional(),
+      },
+      _meta: APP_ONLY_META,
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const report = await store.run(fieldName, { targetId: args.targetId, cwd });
+      onFieldChanged?.(fieldName);
+      const snapshot = store.enrich(store.load(fieldName));
+      return {
+        content: [{ type: "text", text: formatRunReport(report) }],
+        structuredContent: asRecord({ ...snapshot, snapshot, report }),
+      };
+    },
+  );
+
+  return server;
+}
+
+export async function startStdioMcpServer(opts: {
+  dataDir: string;
+  cwd?: string;
+}): Promise<McpServer> {
+  const store = new FieldStore(opts.dataDir);
+  const server = createFieldworkMcpServer({ store, cwd: opts.cwd });
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+  return server;
+}
