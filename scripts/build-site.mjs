@@ -4,7 +4,7 @@
 // origin. Writes through a temporary folder, so a failed build leaves <out> as it was.
 //
 //   node scripts/build-site.mjs [--out <dir>] [--hello <file>] [--install <file>]
-//                               [--allow-origin <url>]... [--head <file>]
+//                               [--allow-origin <url>]... [--head <file>] [--about <url>]
 //
 //   --out <dir>          where the app goes (default site/public/app)
 //   --hello <file>       the Field a first visit opens on (default site/hello.field.json)
@@ -13,10 +13,12 @@
 //                        and its stored preview); repeat for more. Default: none
 //   --head <file>        extra lines for the page's <head> (icons, a manifest); when they link
 //                        an icon, the template's inline icon is dropped. Default: none
+//   --about <url>        where "About Tinking" in the Field menu goes (default /)
 //
 // Each flag can also come from the environment: SITE_OUT, SITE_HELLO, SITE_INSTALL,
-// SITE_ALLOW_ORIGINS (space-separated), SITE_HEAD. Relative paths are read from the current
-// folder. The defaults are small neutral files in this repo, so the build runs on its own.
+// SITE_ALLOW_ORIGINS (space-separated), SITE_HEAD, SITE_ABOUT. Relative paths are read from
+// the current folder. The defaults are small neutral files in this repo (site/), so the
+// build runs on its own.
 //
 // Also writes <out>/.build-stamp.json (keep it off any server: it is a dotfile): when it was
 // built, the sha256 of each file, and the CSP hash of each inline <script>, for a host that
@@ -38,6 +40,7 @@ const { values: flags } = parseArgs({
     install: { type: "string" },
     "allow-origin": { type: "string", multiple: true },
     head: { type: "string" },
+    about: { type: "string" },
   },
   strict: true,
 });
@@ -65,6 +68,11 @@ for (const u of HELLO_ADDRESSES) {
     console.error(`build-site: --allow-origin takes one web address, got: ${u}`);
     process.exit(1);
   }
+}
+const about = flags.about ?? env.SITE_ABOUT ?? "/";
+if (!/^(?:\/|https?:\/\/)[^\s"'<>\\]*$/.test(about)) {
+  console.error(`build-site: --about takes a path on this site or a web address, got: ${about}`);
+  process.exit(1);
 }
 const show = (f) => path.relative(process.cwd(), f) || ".";
 
@@ -96,7 +104,7 @@ const bundle = await esbuild.build({
   write: false,
   metafile: true,
   legalComments: "none",
-  define: { __SITE__: "true" },
+  define: { __SITE__: "true", __SITE_ABOUT__: JSON.stringify(about) },
   plugins: [swap],
 });
 const js = bundle.outputFiles[0].text;

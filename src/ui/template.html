@@ -128,7 +128,40 @@ html, body{width:100%;height:100%;min-height:520px;overflow:hidden;background:va
 #pill-bottom-left{bottom:10px;left:10px;font-size:11.5px;color:var(--text-secondary);padding:4px 9px;gap:7px}
 #pill-bottom-right{bottom:10px;right:10px}
 .brand-mark{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:13px;letter-spacing:-0.015em;padding:0 5px;color:var(--text-primary)}
-.brand-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+/* Tink, at the left of the top-left pill: idle, thinking (dots and small sparks by the antenna), eureka (three gold sparks pop once). */
+.tink-btn{position:relative;display:inline-grid;place-items:center;width:30px;height:32px;margin:0 -2px 0 -4px;padding:0;border:0;border-radius:8px;background:none;cursor:pointer;flex-shrink:0}
+.tink-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media (pointer:coarse){.tink-btn{width:44px;height:44px;margin:-6px -8px -6px -10px}}
+.tink-lean{display:block;width:24px;height:28px;transform-origin:50% 92%;transition:transform 0.22s ease}
+.tink-lean img{display:block;width:24px;height:28px;pointer-events:none}
+:root[data-theme="dark"] .tink-lean img{filter:drop-shadow(0 0 1px rgba(242,241,236,0.75)) drop-shadow(0 0 3px rgba(242,241,236,0.28))}
+.tink-spark,.tink-pops i{position:absolute;pointer-events:none}
+.tink-spark{left:calc(50% + 1.8px);top:calc(50% - 11.5px);width:13px;height:13px;translate:-50% -50%}
+.tink-btn svg{display:block;width:100%;height:100%;fill:#fffdf2;filter:drop-shadow(0 0 2px #F5C147) drop-shadow(0 0 4px rgba(245,193,71,0.85))}
+.tink-spark svg{opacity:0;transform:scale(0.2)}
+.tink-btn:hover .tink-spark svg,.tink-btn.tw .tink-spark svg{animation:tink-twinkle 0.9s cubic-bezier(0.22,1,0.36,1)}
+@keyframes tink-twinkle{0%{opacity:0;transform:scale(0.2) rotate(0deg)}30%{opacity:1;transform:scale(1.3) rotate(25deg)}100%{opacity:0;transform:scale(0.35) rotate(90deg)}}
+.tink-dots{position:absolute;left:calc(50% + 7px);top:calc(50% - 15px);display:none;gap:1.5px;pointer-events:none}
+.tink-dots i{width:3px;height:3px;border-radius:50%;background:var(--warning)}
+.tink-btn[data-state="thinking"] .tink-dots{display:flex}
+.tink-btn[data-state="thinking"] .tink-dots i{animation:tink-dot 1.2s ease-in-out infinite}
+.tink-btn[data-state="thinking"] .tink-dots i:nth-child(2){animation-delay:0.2s}
+.tink-btn[data-state="thinking"] .tink-dots i:nth-child(3){animation-delay:0.4s}
+@keyframes tink-dot{0%,100%{opacity:0.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-1.5px)}}
+.tink-btn[data-state="thinking"] .tink-spark svg{animation:tink-pulse 1.2s ease-in-out infinite}
+@keyframes tink-pulse{0%,100%{opacity:0.35;transform:scale(0.55)}50%{opacity:1;transform:scale(1)}}
+.tink-pops{display:none}
+.tink-pops i{width:8px;height:8px;translate:-50% -50%}
+.tink-pops i:nth-child(1){left:calc(50% - 6px);top:calc(50% - 15px)}
+.tink-pops i:nth-child(2){left:calc(50% + 2px);top:calc(50% - 20px)}
+.tink-pops i:nth-child(3){left:calc(50% + 10px);top:calc(50% - 14px)}
+.tink-pops svg{fill:#F5C147}
+.tink-btn[data-state="eureka"] .tink-pops{display:block}
+.tink-btn[data-state="eureka"] .tink-pops svg{animation:tink-pop 0.8s cubic-bezier(0.22,1,0.36,1) both}
+.tink-btn[data-state="eureka"] .tink-pops i:nth-child(2) svg{animation-delay:0.08s}
+.tink-btn[data-state="eureka"] .tink-pops i:nth-child(3) svg{animation-delay:0.16s}
+@keyframes tink-pop{0%{opacity:0;transform:scale(0.1)}45%{opacity:1;transform:scale(1.35)}100%{opacity:1;transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.tink-lean{transition:none;transform:none!important}.tink-btn *,.tink-btn svg{animation:none!important}.tink-btn[data-state="thinking"] .tink-spark svg{opacity:1;transform:scale(0.8)}.tink-btn[data-state="thinking"] .tink-dots i{opacity:1}}
 .hud-sep{width:1px;height:18px;background:var(--border-subtle);margin:0 2px}
 #presence-chips{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
 .presence-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--border-subtle);background:var(--bg-subtle);color:var(--text-primary);white-space:nowrap}
@@ -569,7 +602,7 @@ button.btn{min-height:44px;min-width:44px;padding:5px 10px;font-size:13px}
 <body>
 <!-- Top bar: Field menu, create, search, presence -->
 <div id="pill-top-left" class="corner-pill" role="toolbar" aria-label="Field tools">
-<span class="brand-mark" title="Tinking"><span class="brand-dot" aria-hidden="true"></span><span class="desktop-only">Tinking</span></span>
+<span class="brand-mark"><button id="tink-btn" class="tink-btn" type="button" aria-label="Tinking menu" title="Tinking menu (Cmd K or Ctrl K)" data-state="idle"><span class="tink-lean"><img src="data:image/webp;base64,UklGRkYFAABXRUJQVlA4WAoAAAAQAAAAMAAANwAAQUxQSIICAAARoHRt2yFJ1v9Gtm3bWtm2bdu2bWNsa2fbtm0UnzcijfdbRGTEF19ETACFWb4ZmT7+gHEPfF7WsEZIDjMqMvUzpQoPNjen6iMsSim+raYxVGbA40q91oGMbqTircnsHupFMny2WmjaDtXCtGvp8qY9+6Nl2tcvkslWs8nL8cmOtUObWEa03fjAtyXwLvnl8TFlQrL63l+IoO/NKRtG3+dLofPFZvpmFkDz9z00WXtKoP2/blqsywjz1XI6FiM4e3pgiYYufwdiAAww2PV99UBV3wfYF7PL9/ZA+xCUkZ+9ngxS6ZdAAANg+PyrXIBlCM5u+O7mr+z7GjSu8TcOJt7hK/KKER9afsYgdDsZQ0FNH9YLoXFOJIahPgZDq2P7iYlIii9UyHdYh5MVSXG+pCuX/qBRnud1ZEVEkvkSIpKWHL9c2aPK3xpsEVGSycfpXCIuYuNWy9UbGllEKUkB4FjcAcBAWmyULnSt1YGkEhEHcHJZEcfDzjjADa4dWhBLpxwAOaWUigHMjNKfUTiSiKybs9moBm9HKZEcw/Or+lM6EhGtdiSTs3Uhq1TGhvcD5Nm1wBZRUV/sC7aN/Ds8an4GZCTHvrR/U98VuQdAVGIwsLAfuWfCXQATN5LnDa7XexeFV7A54rUSwB/t6LA2O5aI2wA+7U55y5388oV+RDTjDz1JEVEq8+Px6uTXIs82T+iIiohkEvaPzUlrZNZnRS47mckknQf3Xnvo8WdT8ajNAI7qIaJ6A5ZM38wOAyhcR0S1vwbAzHxEm/sxsAslA4io9Utwv9MwlCfAzAzGTiKiSO+9N5yZWZ5CnVgKMDNjhsvM5X8BQOnliDlUd/G5G/Z3J+1WUDggngIAANANAJ0BKjEAOAA+XSSORSOiIRn6bqg4BcSgDM7Y+DMbavxM/1A9mb9gNYA9AD9Zusj/b4ja/2jTR9Ai+5vxulMy/mdDSEXvVlO9BkN1AFltFw/EPnQunGBtA5SkMkTnZSF2NUGECdFTZgmEtHrZNC+u4Np74/wAAP7+BuxsP3qCV4jneGD5etqVn/ijDj9NQ4cbOT/lhAVvPRoKlxIt6Eo7TbkKrC//fz9Fs/iAtrtVXGyMb/BhJvlBUl/78Y0035H6bolHAVkUDDS9Nzp3srlXysCBoIlnKLbtDCnged6CaL/AutcSQH4DLVCKGFE6f6Ujky9d9evgaPeeOLehxBT4Pdfc/eKvjgqN3y7uiulpmHg6Yj+N3fJvHVzS8Cof7ev2woXw0KkoSGkFW9ldBN4eqNWlmxTJNUxdJFP9RENb+7dLeiUMvguAHOFqFXDuxG79xu2N2z0JIV6/n+E/38efMpOVZ7HuSehIdWeOIfCY723wP45Hs/9/zTYb0haB/rrZL05nGV8C5uP2Ew8fT0e8svcf9+zDYk/2yd97pMxPALhHeMmJCT3Nac+PRv/C87eKl2LV1/IeA8SUntoLi9vWsPbYw9f8Fn88hrl9/mS6/XOeD5vBuzjhdhrYM5WR2vVDmHDyO8EguhIFNp59ZC4lHhirF3rsiOYYasijUvGEM2KToGx9Fhxn/1miDzb+5WOr7lKZ8xV1aFGUGAYERk3Om/Jv2TOwzRrK776aNacU3bU7RaarORrt49h6/mywNK/8Af3o62leWdWGn+6PyVE7Cz40wKXd/+PFsX6U7lX0UeGv/mlsy6Icp5Mv1KSv0ftDc2tm6eC+JpOQXn2UOxZu6dVOSHJddypgfu5/V/YqaBM7AI1Kv2/i+aUAAAA=" width="24" height="28" alt="" draggable="false"></span><span class="tink-spark" aria-hidden="true"><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></span><span class="tink-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="tink-pops" aria-hidden="true"><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i></span></button><span class="desktop-only">Tinking</span></span>
 <button id="btn-field" class="btn field-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Open the Field menu"><span>main</span><span class="chev" aria-hidden="true">▾</span></button>
 <span class="hud-sep" aria-hidden="true"></span>
 <button id="btn-add-card" class="btn" type="button" title="New card (N, or double-click the Field)">+ Card</button>

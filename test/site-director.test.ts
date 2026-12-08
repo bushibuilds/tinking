@@ -16,6 +16,7 @@ import {
 import { parseFieldFile, parseTrustedAssets } from "../src/engine/runtime.js";
 import { handleAppSync } from "../src/mcp/server.js";
 import { effectiveAgentDefaults, formatInlineMarkdown, isFileTokenLine, isQuietWire } from "../src/ui/render.js";
+import { nextTinkState, tinkStateFor } from "../src/ui/tink.js";
 import type { Card, EnrichedFieldSnapshot, FieldDocument } from "../src/types.js";
 
 function withTemp(fn: (store: FieldStore, supervisor: DispatchSupervisor, dir: string) => void | Promise<void>) {
@@ -248,5 +249,44 @@ describe("The front page hands nothing to the app (PAGE-V4: no text box, no carr
     const app = fs.readFileSync(path.join(import.meta.dirname, "../../src/ui/app.ts"), "utf8");
     assert.ok(!app.includes("tinking:carry") && !/receiveCarry|takeCarry/.test(app));
     assert.equal(fs.existsSync(path.join(import.meta.dirname, "../../src/ui/carry.ts")), false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("Tink in the app's top-left pill", () => {
+  const snap = (statuses: string[], active: string[] = []) =>
+    ({ doc: { cards: statuses.map((status, i) => ({ id: `c${i}`, status })) }, activeDispatches: active }) as never;
+  it("thinks while any card on the Field runs or is queued", () => {
+    assert.equal(tinkStateFor(snap(["ran", "idle"])), false);
+    assert.equal(tinkStateFor(snap(["ran", "queued"])), true);
+    assert.equal(tinkStateFor(snap(["running"])), true);
+    assert.equal(tinkStateFor(snap(["ran"], ["c0"])), true);
+  });
+  it("eureka when the last run finishes, idle otherwise", () => {
+    assert.equal(nextTinkState("idle", false, true), "thinking");
+    assert.equal(nextTinkState("thinking", true, true), "thinking");
+    assert.equal(nextTinkState("thinking", true, false), "eureka");
+    assert.equal(nextTinkState("eureka", false, false), "eureka", "eureka ends on its own timer");
+    assert.equal(nextTinkState("idle", false, false), "idle");
+  });
+  it("is a small embedded button that opens the palette, named Tinking menu", () => {
+    const tpl = fs.readFileSync(path.join(import.meta.dirname, "../../src/ui/template.html"), "utf8");
+    const btn = tpl.match(/<button id="tink-btn"[^>]*>/)?.[0] ?? "";
+    assert.match(btn, /aria-label="Tinking menu"/);
+    const img = tpl.match(/src="data:image\/webp;base64,([A-Za-z0-9+/=]+)"/);
+    assert.ok(img, "the still is embedded");
+    assert.ok(Buffer.from(img[1]!, "base64").byteLength < 2500, "and stays small");
+    assert.ok(!tpl.includes("brand-dot"), "the blue dot is gone");
+    assert.match(tpl, /prefers-reduced-motion:reduce\)\{\.tink-lean/);
+    const app = fs.readFileSync(path.join(import.meta.dirname, "../../src/ui/app.ts"), "utf8");
+    assert.match(app, /tinkBtn\.addEventListener\("click", \(\) => openPalette\(""\)\)/);
+    assert.match(app, /menuRow\("About Tinking", \(\) => window\.location\.assign\(__SITE_ABOUT__\)\)/);
+    // "About Tinking" goes to / unless the site build is given another address (--about).
+    const buildSite = fs.readFileSync(path.join(import.meta.dirname, "../../scripts/build-site.mjs"), "utf8");
+    assert.match(buildSite, /const about = flags\.about \?\? env\.SITE_ABOUT \?\? "\/";/);
+    assert.match(buildSite, /__SITE_ABOUT__: JSON\.stringify\(about\)/);
+    // He leans only while the pointer is over the pill: no pointer listener on window or document.
+    const tinkCode = app.slice(app.indexOf("const tinkBtn ="), app.indexOf("function setupSite"));
+    assert.ok(!/(window|document)\.addEventListener\("pointermove"/.test(tinkCode));
   });
 });

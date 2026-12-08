@@ -37,7 +37,7 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
     target: ["es2022"],
     minify: true,
     write: false,
-    define: { __SITE__: "false" },
+    define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
     plugins: [zodEnglishOnly],
   });
 
@@ -102,7 +102,7 @@ if (fs.existsSync(testDir)) {
       outdir: path.join(distDir, "test"),
       outExtension: { ".js": ".mjs" },
       external: ["node:*"],
-      define: { __SITE__: "false" },
+      define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
     });
     console.log(`Built ${testFiles.length} test suites`);
 
@@ -125,7 +125,7 @@ if (fs.existsSync(testDir)) {
       outdir: path.join(distDir, "test/browser"),
       outExtension: { ".js": ".mjs" },
       external: ["node:*"],
-      define: { __SITE__: "false" },
+      define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
       plugins: [{
         name: "browser-host",
         setup(build) {
@@ -155,7 +155,7 @@ if (fs.existsSync(testDir)) {
       target: ["node20"],
       outfile: path.join(distDir, "test/browser/support/tab-engine.mjs"),
       external: ["node:*"],
-      define: { __SITE__: "true" },
+      define: { __SITE__: "true", __SITE_ABOUT__: '"/"' },
       plugins: [{
         name: "browser-host-tab",
         setup(build) {

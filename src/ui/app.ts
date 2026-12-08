@@ -56,6 +56,7 @@ import { arrowNav, ask, closePopover, h, openPopover, popoverAnchor } from "./ki
 import { ClientSpatialIndex, type FieldSyncDelta } from "./spatial-index.js";
 import { FieldTransport, type SyncPayload } from "./transport.js";
 import { openInstallDialog } from "./install.js";
+import { nextTinkState, tinkStateFor, type TinkMood } from "./tink.js";
 
 const MIN_ZOOM = 0.012;
 const MAX_ZOOM = 2.2;
@@ -1120,6 +1121,8 @@ function updateHudActions(): void {
       ? "Auto-run is paused: cards only run when you press Run. Click to turn auto-run back on."
       : "Auto-run is on: cards run by themselves when you save them. Click to pause.";
   }
+
+  setTinkState(tinkStateFor(snapshot));
 
   if (activeRunBadge) {
     const activeCount = snapshot.activeDispatches?.length ?? 0;
@@ -4034,6 +4037,7 @@ function openFieldMenu(): void {
       class: "menu-foot",
       text: __SITE__ ? "Saved in this browser only. Download to keep a copy." : "Saved on this computer in ~/.tinking.",
     }),
+    ...(__SITE__ ? [menuRow("About Tinking", () => window.location.assign(__SITE_ABOUT__))] : []),
   );
   menu.addEventListener("keydown", (e) => {
     if (arrowNav(menu, ".menu-row, .seg-btn, .menu-filter", e)) return;
@@ -4664,6 +4668,51 @@ cardLayer.addEventListener("pointerout", (e) => {
 
 // ---- Boot ----
 /** Site build: no Auto-run (it only matters for AI runs), an Install button, offline start. */
+// ---- Tink, at the left of the top-left pill: idle, thinking while a card on this Field runs,
+// and a short eureka when the last run finishes. The state changes only when the snapshot does.
+const tinkBtn = document.getElementById("tink-btn");
+let tinkBusy = false;
+let tinkEurekaTimer = 0;
+function setTinkState(busy: boolean): void {
+  if (!tinkBtn) return;
+  const prev = (tinkBtn.dataset.state as TinkMood) || "idle";
+  const next = nextTinkState(prev, tinkBusy, busy);
+  tinkBusy = busy;
+  if (next === prev) return;
+  tinkBtn.dataset.state = next;
+  window.clearTimeout(tinkEurekaTimer);
+  if (next === "eureka") {
+    tinkEurekaTimer = window.setTimeout(() => {
+      if (tinkBtn.dataset.state === "eureka") tinkBtn.dataset.state = "idle";
+    }, 2000);
+  }
+}
+if (tinkBtn) {
+  tinkBtn.addEventListener("click", () => openPalette(""));
+  const lean = tinkBtn.querySelector<HTMLElement>(".tink-lean");
+  const pill = document.getElementById("pill-top-left");
+  // He leans toward the pointer only while it is over this pill: no listener anywhere else.
+  pill?.addEventListener("pointermove", (e) => {
+    if (!lean || e.pointerType !== "mouse") return;
+    const r = tinkBtn.getBoundingClientRect();
+    const dx = e.clientX - (r.left + r.width / 2);
+    lean.style.transform = `rotate(${Math.max(-7, Math.min(7, dx / 40)).toFixed(1)}deg)`;
+  }, { passive: true });
+  pill?.addEventListener("pointerleave", () => {
+    if (lean) lean.style.transform = "";
+  });
+  const twinkle = () => {
+    tinkBtn.classList.remove("tw");
+    void tinkBtn.offsetWidth;
+    tinkBtn.classList.add("tw");
+  };
+  tinkBtn.addEventListener("pointerenter", twinkle);
+  tinkBtn.addEventListener("pointerdown", twinkle);
+  tinkBtn.addEventListener("animationend", (e) => {
+    if ((e.target as Element).classList.contains("tink-spark")) tinkBtn.classList.remove("tw");
+  });
+}
+
 function setupSite(): void {
   btnAutoToggle?.classList.add("hidden");
   // The hello Field (and "Restore the hello Field" in the Field menu) replaces the demo here.
