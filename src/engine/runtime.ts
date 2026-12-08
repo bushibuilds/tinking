@@ -1850,6 +1850,30 @@ export function compileSubgraph(
 
   const promptEnvelope = sections.join("\n\n");
 
+  // What in this prompt the owner did not write. Any of it switches off the tools that could
+  // send content out (docs/UX-CONTRACT.md, "Tools for a run that read others' content").
+  const untrustedReasons: string[] = [];
+  if (untrustedNotes.length > 0) untrustedReasons.push("text or output on Tinks you did not write");
+  if (untrustedAttachments.length > 0) untrustedReasons.push("file text on Tinks you did not write");
+  if (media.some((m) => !m.trusted && m.linkDomain === undefined)) {
+    untrustedReasons.push("pictures, PDFs or videos on Tinks you did not write");
+  }
+  if (media.some((m) => m.linkDomain !== undefined)) untrustedReasons.push("a link's preview picture, PDF or video");
+  if (unfurls.length > 0) untrustedReasons.push("a linked page's title and description");
+  if (serializedFlow) {
+    for (const w of doc.wires) {
+      if (w.toId !== cardId) continue;
+      if (w.kind !== "flow" && w.kind !== "yes" && w.kind !== "no" && w.kind !== "watch") continue;
+      const src = doc.cards.find((c) => c.id === w.fromId);
+      if (!src || src.lastOutput === undefined || src.lastOutput === null) continue;
+      if (computeWireTrust(doc, w) !== "armed") continue;
+      if (!isOwnersCard(src) || UNTRUSTED_OUTPUT_KINDS.has(parseCard(src.text).kind)) {
+        untrustedReasons.push("output written by a model or a shell, wired in");
+        break;
+      }
+    }
+  }
+
   return {
     cardId: card.id,
     role,
@@ -1862,6 +1886,7 @@ export function compileSubgraph(
     attachments,
     unfurls,
     media,
+    untrustedReasons,
     loopIteration,
     promptEnvelope,
     scope,
@@ -5256,8 +5281,10 @@ export class FieldStore {
         throw new Error(`Card not found: ${cardId}`);
       }
       const isChat = parseCard(card.text).kind === "chat";
+      // A new session has read nothing yet.
+      const { sessionReadUntrusted: _read, ...keep } = card.meta ?? {};
       card.meta = {
-        ...(card.meta ?? {}),
+        ...keep,
         sessionId: isChat ? randomUUID() : null,
         sessionHarness: null,
         sessionTurnCount: 0,

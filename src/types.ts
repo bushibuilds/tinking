@@ -217,6 +217,11 @@ export interface CardReceipt {
   sawTruncated?: boolean;
   /** How many pictures the harness was given to look at. */
   sawPictures?: number;
+  /**
+   * Tools the harness was not given for this run (they could send content out), and why:
+   * the prompt held content the owner did not write.
+   */
+  toolsWithheld?: { tools: string[]; reasons: string[] };
 }
 
 export interface ChatMessage {
@@ -264,6 +269,10 @@ export interface CardMeta {
   runPid?: number | null;
   /** The author placed this card at an explicit x,y; layout keeps it unless it truly overlaps. */
   pinned?: boolean;
+  /** The current session has read content the owner did not write (kept for resumed turns). */
+  sessionReadUntrusted?: boolean;
+  /** The "link and file tools were off" notice has been shown on this card once. */
+  toolsNoticeShown?: boolean;
   /** True once the person explicitly resized this Tink's width on the canvas. */
   userResized?: boolean;
   /** True once the person explicitly set a fixed height on this Tink (double-click handle resets). */
@@ -384,6 +393,11 @@ export interface AgentDispatchStep {
   unfurls: UnfurledLink[];
   /** Pictures and files on the cards in scope, in prompt order, each with its card's trust. */
   media?: AiMediaItem[];
+  /**
+   * What in the prompt the owner did not write (plain phrases); empty when all of it is the
+   * owner's. A run with any gets no tools that could send content out.
+   */
+  untrustedReasons?: string[];
   loopIteration: number;
   promptEnvelope: string;
   scope?: CardScope;

@@ -64,6 +64,21 @@ Only those assets are offered, each checked inside `<data-dir>/assets/`; never t
   run STALE ($0), and the picture list is part of the context hash, so a resumed run sends the
   context and the pictures again. Implicit scope still never marks a card stale.
 
+### Tools for a run that read others' content
+Since v0.7.0 a Claude Code run may use the tinking MCP tools. When its prompt holds anything
+the owner did not write (untrusted cards' text, model or shell output, untrusted file excerpts,
+pictures, PDFs or videos on untrusted cards, and any link's preview, stored PDF or video, title
+or description), or when it resumes a session that did, the run gets no tool that could send
+content out: `field_add_link`, `field_attach_file`, `WebFetch` and `WebSearch` are dropped from
+`--allowedTools` and added to `--disallowedTools` for that run. A run with only the owner's
+content keeps v0.7.x's arguments exactly. `card.meta.sessionReadUntrusted` marks the session
+(set before the run, so a failed turn counts; cleared by a new session that read none).
+`card.meta.receipt.toolsWithheld = { tools, reasons }` records each such run, and the card
+says once: "Link and file tools were off for this run because it read content you did not write."
+Codex and Antigravity are given no tinking tools by Tinking.
+A file offered as a PDF must start with `%PDF-`; otherwise it is named with a reason and not
+copied. A video whose file is missing says so.
+
 ## Notices and errors on cards
 `card.meta.notice?: string` — one plain sentence for a card that cannot do its job yet
 (for example "No input. Wire a data card into this one."). Status stays `idle`; it is not RAN.

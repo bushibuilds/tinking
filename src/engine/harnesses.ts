@@ -35,6 +35,11 @@ export interface HarnessRunParams {
   pictures?: HarnessPicture[];
   /** A folder holding only this run's PDF files; only given when `media.documents` is true. */
   fileDir?: string | null;
+  /**
+   * Tools this run must not have (the adapter's `withheldOnUntrusted`), set when the prompt
+   * holds content the owner did not write. Absent: the adapter's usual tools.
+   */
+  withholdTools?: readonly string[];
 }
 
 export interface HarnessRunResult {
@@ -49,6 +54,11 @@ export interface HarnessAdapter extends HarnessCatalogEntry {
   run: (params: HarnessRunParams) => Promise<HarnessRunResult>;
   /** What it can take besides text. Absent: text only (pictures are named, not shown). */
   media?: HarnessMediaCaps;
+  /**
+   * Tools it is given that could send content out, withheld for a run that read content the
+   * owner did not write. Absent: it is given no such tools by Tinking.
+   */
+  withheldOnUntrusted?: readonly string[];
 }
 
 /**
@@ -69,7 +79,7 @@ export function buildClaudeInvocation(params: HarnessRunParams): { args: string[
   if (params.effort) {
     args.push("--effort", params.effort);
   }
-  args.push(...buildClaudeMcpArgs(params.dataDir));
+  args.push(...buildClaudeMcpArgs(params.dataDir, params.withholdTools?.length ? { withhold: params.withholdTools } : undefined));
   if (params.fileDir) {
     // Only this run's own folder of in-scope PDFs, never the assets folder.
     args.push("--add-dir", params.fileDir);
@@ -221,7 +231,7 @@ function probeBinary(cmd: string): string | null {
   return null;
 }
 
-const CLAUDE_FIELD_ALLOWED_TOOLS = [
+const CLAUDE_FIELD_ALLOWED_TOOL_LIST = [
   "mcp__tinking__field_open",
   "mcp__tinking__field_read",
   "mcp__tinking__field_put_card",
@@ -236,13 +246,28 @@ const CLAUDE_FIELD_ALLOWED_TOOLS = [
   "mcp__tinking__field_tidy",
   "WebSearch",
   "WebFetch",
-].join(",");
+] as const;
+const CLAUDE_FIELD_ALLOWED_TOOLS = CLAUDE_FIELD_ALLOWED_TOOL_LIST.join(",");
 
 const CLAUDE_RECURSIVE_DISALLOWED_TOOLS = [
   "mcp__tinking__field_run",
   "mcp__tinking__field_claim_step",
   "mcp__tinking__field_complete_step",
 ].join(",");
+
+/**
+ * Tools that can carry what a run has read off this computer: fetch a URL (the daemon's
+ * `field_add_link`, Claude's WebFetch and WebSearch) or pull a local file in
+ * (`field_attach_file`). A run whose prompt holds anything the owner did not write gets
+ * none of them (see untrustedReasons in compileSubgraph), so an instruction hidden in a
+ * picture, PDF or note cannot send the owner's content out.
+ */
+export const CLAUDE_TOOLS_WITHHELD_ON_UNTRUSTED: readonly string[] = [
+  "mcp__tinking__field_add_link",
+  "mcp__tinking__field_attach_file",
+  "WebFetch",
+  "WebSearch",
+];
 
 export function resolveTinkingCliScript(): string | null {
   if (!LOCAL_MACHINE) return null;
@@ -273,7 +298,10 @@ export function resolveTinkingCliScript(): string | null {
   return probeBinary(BRAND);
 }
 
-export function buildClaudeMcpArgs(dataDir?: string): string[] {
+export function buildClaudeMcpArgs(
+  dataDir?: string,
+  opts?: { withhold?: readonly string[] },
+): string[] {
   const out: string[] = [];
   if (LOCAL_MACHINE) {
     const cliPath = resolveTinkingCliScript();
@@ -299,8 +327,15 @@ export function buildClaudeMcpArgs(dataDir?: string): string[] {
       out.push("--mcp-config", JSON.stringify(mcpConfig));
     }
   }
-  out.push("--allowedTools", CLAUDE_FIELD_ALLOWED_TOOLS);
-  out.push("--disallowedTools", CLAUDE_RECURSIVE_DISALLOWED_TOOLS);
+  const withhold = opts?.withhold?.length ? new Set(opts.withhold) : null;
+  if (!withhold) {
+    // Unchanged from v0.7.0 when nothing is withheld.
+    out.push("--allowedTools", CLAUDE_FIELD_ALLOWED_TOOLS);
+    out.push("--disallowedTools", CLAUDE_RECURSIVE_DISALLOWED_TOOLS);
+    return out;
+  }
+  out.push("--allowedTools", CLAUDE_FIELD_ALLOWED_TOOL_LIST.filter((t) => !withhold.has(t)).join(","));
+  out.push("--disallowedTools", [CLAUDE_RECURSIVE_DISALLOWED_TOOLS, ...withhold].join(","));
   return out;
 }
 
@@ -503,6 +538,7 @@ function createBuiltinAdapters(): HarnessAdapter[] {
     ],
     efforts: ["low", "medium", "high", "xhigh", "max"],
     media: { pictures: true, documents: true },
+    withheldOnUntrusted: CLAUDE_TOOLS_WITHHELD_ON_UNTRUSTED,
     async run(params) {
       const bin = probeBinary("claude");
       if (!bin) {

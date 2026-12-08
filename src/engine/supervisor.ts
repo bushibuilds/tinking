@@ -25,7 +25,7 @@ import {
   withFieldLockAsync,
 } from "./runtime.js";
 import { resolveFieldOverlaps } from "./spatial.js";
-import { mediaLeftOutNotice, prepareAiMedia, sweepAiFiles, type PreparedMedia } from "./ai-media.js";
+import { mediaLeftOutNotice, prepareAiMedia, sweepAiFiles, TOOLS_WITHHELD_NOTICE, type PreparedMedia } from "./ai-media.js";
 
 const WATCH_WINDOW_MS = 30_000;
 const MAX_WATCH_PER_CARD_WINDOW = 2;
@@ -591,6 +591,17 @@ export class DispatchSupervisor {
           }
         }
 
+        // Content the owner did not write in this prompt, or earlier in a resumed session, means
+        // no tools that could send content out (withheld at the harness's argv, not by wording).
+        const untrustedReasons = [...(subgraph.untrustedReasons ?? [])];
+        if (resumed && card.meta?.sessionReadUntrusted) {
+          untrustedReasons.push("an earlier turn of this session");
+        }
+        const withholdTools =
+          untrustedReasons.length > 0 && resolved.adapter.withheldOnUntrusted?.length
+            ? [...resolved.adapter.withheldOnUntrusted]
+            : [];
+
         // Check each listed file inside the data dir, apply the per-run limits, and say in the
         // prompt what is attached, what could not be shown and why. Never a silent drop.
         let prepared: PreparedMedia | null = null;
@@ -612,6 +623,7 @@ export class DispatchSupervisor {
             ...(card.meta ?? {}),
             runStartedAt: now,
             runPid: PID,
+            ...(untrustedReasons.length > 0 && !isEphemeralCron ? { sessionReadUntrusted: true } : {}),
           };
           card.updatedAt = now;
           this.store.save(doc, false);
@@ -632,6 +644,8 @@ export class DispatchSupervisor {
           ctxHash,
           promptText,
           prepared,
+          untrustedReasons,
+          withholdTools,
           sawCount: subgraph.sawCount ?? 0,
           sawTruncated: subgraph.sawTruncated ?? false,
         };
@@ -683,6 +697,7 @@ export class DispatchSupervisor {
             }
           : {}),
         ...(prepared?.fileDir ? { fileDir: prepared.fileDir } : {}),
+        ...(prep.withholdTools.length > 0 ? { withholdTools: prep.withholdTools } : {}),
       });
 
       if (activeJob.canceled) return;
@@ -725,11 +740,29 @@ export class DispatchSupervisor {
           card.updatedAt = finishedAt;
           // meta.notice says what the per-run limits left out. Only a turn that considered
           // pictures may change it: a resumed turn that sent none keeps the earlier notice.
-          const { notice: oldNotice, ...metaRest } = card.meta ?? {};
-          const nextNotice = prepared ? leftOutNotice : oldNotice;
+          // The tools notice is shown once per card, after the first run that withheld them.
+          const {
+            notice: oldNotice,
+            sessionReadUntrusted: _oldSessionUntrusted,
+            ...metaRest
+          } = card.meta ?? {};
+          const oldPictureNotice = oldNotice?.replace(TOOLS_WITHHELD_NOTICE, "").trim() || undefined;
+          const pictureNotice = prepared ? leftOutNotice : oldPictureNotice;
+          const withheld = prep.withholdTools.length > 0;
+          const showToolsNotice = withheld && !card.meta?.toolsNoticeShown;
+          const nextNotice =
+            [pictureNotice, showToolsNotice ? TOOLS_WITHHELD_NOTICE : null].filter(Boolean).join(" ") || null;
+          // Whether this session has read others' content: a resumed turn keeps it.
+          // Set before the run when it read any (so a failed or cancelled turn still counts);
+          // cleared only by a finished new session that read none.
+          const sessionReadUntrusted = prep.isEphemeralCron || prep.resumed
+            ? Boolean(_oldSessionUntrusted)
+            : prep.untrustedReasons.length > 0;
           card.meta = {
             ...metaRest,
             ...(nextNotice ? { notice: nextNotice } : {}),
+            ...(sessionReadUntrusted ? { sessionReadUntrusted: true } : {}),
+            ...(withheld || card.meta?.toolsNoticeShown ? { toolsNoticeShown: true } : {}),
             runStartedAt: null,
             runPid: null,
             ...(nextChatMessages !== undefined
@@ -763,6 +796,9 @@ export class DispatchSupervisor {
               sawTruncated: prep.sawTruncated,
               ...(prepared && prepared.pictures.length > 0
                 ? { sawPictures: prepared.pictures.length }
+                : {}),
+              ...(withheld
+                ? { toolsWithheld: { tools: [...prep.withholdTools], reasons: [...prep.untrustedReasons] } }
                 : {}),
             },
           };
