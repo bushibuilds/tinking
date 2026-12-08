@@ -8351,7 +8351,8 @@ async function unfurlUrl(dataDir, rawUrl, customFetch, opts) {
       fetchedAt
     };
   }
-  const htmlBuf = await readResponseBufferWithLimit(response, MAX_HTML_UNFURL_BYTES, true);
+  const keepHead = mimeType === "text/html" || mimeType === "application/xhtml+xml";
+  const htmlBuf = await readResponseBufferWithLimit(response, MAX_HTML_UNFURL_BYTES, keepHead);
   const html = htmlBuf.toString("utf8");
   const title = extractMetaContent(html, ["og:title", "twitter:title"]) ?? extractHtmlTitle(html) ?? domain;
   const description = extractMetaContent(html, [
@@ -9573,6 +9574,22 @@ function isOptionsOnlyChange(prev, next) {
   return !!sa && !!sb && sa.word === sb.word && sa.rest === sb.rest;
 }
 
+// src/engine/agent-defaults.ts
+function resolveRunModel(entry, fieldDefaults, spec) {
+  return spec?.model ?? fieldDefaults?.[entry.id]?.model ?? entry.defaultModel;
+}
+function allowedEffortsFor(entry, model) {
+  return entry.models.find((m) => m.id === model)?.efforts ?? entry.efforts ?? [];
+}
+function resolveRunEffort(entry, fieldDefaults, spec) {
+  if (spec?.effort !== void 0) return spec.effort;
+  const fieldEffort = fieldDefaults?.[entry.id]?.effort;
+  if (fieldEffort !== void 0) return fieldEffort;
+  const allowed = allowedEffortsFor(entry, resolveRunModel(entry, fieldDefaults, spec));
+  if (allowed.length === 0) return null;
+  return entry.defaultEffort && allowed.includes(entry.defaultEffort) ? entry.defaultEffort : allowed[0] ?? null;
+}
+
 // src/engine/harnesses.ts
 var binaryProbeCache = /* @__PURE__ */ new Map();
 var SAFE_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
@@ -9945,7 +9962,7 @@ function resolveAgentConfig(doc, card, parsed) {
     };
   }
   const fieldDefault = doc.defaults?.[adapter.id];
-  const model = p.agentSpec?.model ?? fieldDefault?.model ?? adapter.defaultModel;
+  const model = resolveRunModel(adapter, doc.defaults, p.agentSpec);
   const modelInfo = adapter.models.find((m) => m.id === model);
   if (!modelInfo) {
     const validIds = adapter.models.map((m) => m.id).join(", ");
@@ -9954,7 +9971,7 @@ function resolveAgentConfig(doc, card, parsed) {
       error: `Unknown model '${model}' for harness '${adapter.id}'. Valid models: ${validIds}.`
     };
   }
-  const allowedEfforts = modelInfo.efforts ?? adapter.efforts;
+  const allowedEfforts = allowedEffortsFor(adapter, model);
   if (p.agentSpec?.effort !== void 0) {
     if (allowedEfforts.length === 0 || !allowedEfforts.includes(p.agentSpec.effort)) {
       return {
@@ -9963,20 +9980,15 @@ function resolveAgentConfig(doc, card, parsed) {
       };
     }
   }
-  let effort = null;
-  if (p.agentSpec?.effort !== void 0) {
-    effort = p.agentSpec.effort;
-  } else if (fieldDefault?.effort !== void 0) {
+  if (p.agentSpec?.effort === void 0 && fieldDefault?.effort !== void 0) {
     if (allowedEfforts.length === 0 || !allowedEfforts.includes(fieldDefault.effort)) {
       return {
         ok: false,
         error: `Unknown effort '${fieldDefault.effort}' for ${adapter.id}/${model}. Valid efforts: ${allowedEfforts.join(", ") || "none"}.`
       };
     }
-    effort = fieldDefault.effort;
-  } else if (allowedEfforts.length > 0) {
-    effort = adapter.defaultEffort && allowedEfforts.includes(adapter.defaultEffort) ? adapter.defaultEffort : allowedEfforts[0] ?? null;
   }
+  const effort = resolveRunEffort(adapter, doc.defaults, p.agentSpec);
   return {
     ok: true,
     harnessId: adapter.id,
@@ -15191,7 +15203,21 @@ ${excerpts.join("\n\n")}` : {
     }
     return this.writeImported(doc, nameHint);
   }
+  /** Is this asset in the store? */
+  hasAsset(assetId) {
+    try {
+      readAssetBuffer(this.dataDir, assetId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   writeImported(src, nameHint) {
+    for (const c of src.cards) {
+      for (const att of c.meta?.attachments ?? []) {
+        if (!this.hasAsset(att.assetId)) att.missing = true;
+      }
+    }
     let title = (src.title || nameHint || src.name || "Imported Field").trim().slice(0, 120) || "Imported Field";
     const id = this.uniqueFieldId(title);
     assertFieldId(id);

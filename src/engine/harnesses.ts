@@ -6,6 +6,7 @@ import type {
   ParsedCard,
 } from "../types.js";
 import { parseCard } from "./parser.js";
+import { allowedEffortsFor, resolveRunEffort, resolveRunModel } from "./agent-defaults.js";
 
 export interface HarnessRunParams {
   cardId: string;
@@ -503,8 +504,7 @@ export function resolveAgentConfig(
   }
 
   const fieldDefault = doc.defaults?.[adapter.id];
-  const model =
-    p.agentSpec?.model ?? fieldDefault?.model ?? adapter.defaultModel;
+  const model = resolveRunModel(adapter, doc.defaults, p.agentSpec);
 
   const modelInfo = adapter.models.find((m) => m.id === model);
   if (!modelInfo) {
@@ -515,7 +515,7 @@ export function resolveAgentConfig(
     };
   }
 
-  const allowedEfforts = modelInfo.efforts ?? adapter.efforts;
+  const allowedEfforts = allowedEffortsFor(adapter, model);
 
   if (p.agentSpec?.effort !== undefined) {
     if (
@@ -529,10 +529,7 @@ export function resolveAgentConfig(
     }
   }
 
-  let effort: string | null = null;
-  if (p.agentSpec?.effort !== undefined) {
-    effort = p.agentSpec.effort;
-  } else if (fieldDefault?.effort !== undefined) {
+  if (p.agentSpec?.effort === undefined && fieldDefault?.effort !== undefined) {
     if (
       allowedEfforts.length === 0 ||
       !allowedEfforts.includes(fieldDefault.effort)
@@ -542,13 +539,9 @@ export function resolveAgentConfig(
         error: `Unknown effort '${fieldDefault.effort}' for ${adapter.id}/${model}. Valid efforts: ${allowedEfforts.join(", ") || "none"}.`,
       };
     }
-    effort = fieldDefault.effort;
-  } else if (allowedEfforts.length > 0) {
-    effort =
-      adapter.defaultEffort && allowedEfforts.includes(adapter.defaultEffort)
-        ? adapter.defaultEffort
-        : allowedEfforts[0] ?? null;
   }
+  // The same rule the card editor shows as "(default)" (agent-defaults.ts).
+  const effort = resolveRunEffort(adapter, doc.defaults, p.agentSpec);
 
   return {
     ok: true,

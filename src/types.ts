@@ -49,6 +49,8 @@ export interface AttachmentItem {
   kind: MediaKind;
   textExcerpt?: string;
   createdAt: string;
+  /** Set when a Field file was opened without this file in it: the card says so instead of waiting. */
+  missing?: boolean;
 }
 
 export interface UnfurledLink {

@@ -5077,7 +5077,24 @@ export class FieldStore {
     return this.writeImported(doc, nameHint);
   }
 
+  /** Is this asset in the store? */
+  hasAsset(assetId: string): boolean {
+    try {
+      readAssetBuffer(this.dataDir, assetId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private writeImported(src: FieldDocument, nameHint?: string): { id: string; title: string; doc: FieldDocument } {
+    // A file that names a picture or file it does not carry: the card says it is not included,
+    // rather than waiting for it forever.
+    for (const c of src.cards) {
+      for (const att of c.meta?.attachments ?? []) {
+        if (!this.hasAsset(att.assetId)) att.missing = true;
+      }
+    }
     let title = (src.title || nameHint || src.name || "Imported Field").trim().slice(0, 120) || "Imported Field";
     const id = this.uniqueFieldId(title);
     assertFieldId(id);

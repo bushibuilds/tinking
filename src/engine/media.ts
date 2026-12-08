@@ -702,8 +702,10 @@ export async function unfurlUrl(
   }
 
   // 3. HTML / Webpage
-  // A long page (a Wikipedia article) still unfurls: its title and preview sit in the first bytes.
-  const htmlBuf = await readResponseBufferWithLimit(response, MAX_HTML_UNFURL_BYTES, true);
+  // A long HTML page (a Wikipedia article) still unfurls: its title and preview sit in the first
+  // bytes. Anything else over the limit (a large PDF, an archive) is refused as before.
+  const keepHead = mimeType === "text/html" || mimeType === "application/xhtml+xml";
+  const htmlBuf = await readResponseBufferWithLimit(response, MAX_HTML_UNFURL_BYTES, keepHead);
   const html = htmlBuf.toString("utf8");
 
   const title =

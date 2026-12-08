@@ -131,6 +131,27 @@ describe("SSRF guard & rich link unfurling (media.ts)", () => {
       assert.equal(page.kind, "webpage");
       assert.equal(page.title, "Lisbon");
       assert.equal(page.description, "Capital of Portugal.");
+      // The same page as application/xhtml+xml unfolds too.
+      const xhtmlFetch: typeof fetch = async () =>
+        new Response(head + body, { status: 200, headers: { "content-type": "application/xhtml+xml" } });
+      assert.equal((await unfurlUrl(tmpDir, "https://93.184.216.34/wiki/Lisbon.xhtml", xhtmlFetch)).title, "Lisbon");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses an over-size response that is not HTML (a 3 MB PDF), with or without a declared length", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fw-unfurl-pdf-"));
+    const pdf = new Uint8Array(3 * 1024 * 1024).fill(0x25);
+    try {
+      for (const headers of [
+        { "content-type": "application/pdf", "content-length": String(pdf.byteLength) },
+        { "content-type": "application/pdf" },
+        {} as Record<string, string>,
+      ]) {
+        const pdfFetch: typeof fetch = async () => new Response(pdf, { status: 200, headers });
+        await assert.rejects(unfurlUrl(tmpDir, "https://93.184.216.34/report.pdf", pdfFetch), /exceeds maximum allowed size/, JSON.stringify(headers));
+      }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

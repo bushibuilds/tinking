@@ -27,6 +27,7 @@ import {
 } from "./spatial-index.js";
 import { CARD_COLORS } from "../constants.js";
 import { harnessForWord, matchCommand } from "../engine/commands.js";
+import { resolveRunDefaults, type AgentDefaultsEntry } from "../engine/agent-defaults.js";
 import { findHarness, proposalSentence, receiptLine, scopeChip, uxMeta, type CardScope } from "./hints.js";
 
 export const WIRE_BADGE_MAP: Record<WireKind, { symbol: string; colorVar: string; dashed?: boolean }> = {
@@ -181,13 +182,16 @@ export function rewriteAgentHeaderLine(
   return lines.join("\n");
 }
 
-/** The model and effort a run uses when the card names none: the Field's default, else the harness's. */
+/**
+ * The model and effort a run really uses, for what the card names (`spec`, a model and/or an
+ * effort; empty means none): the runtime's own rule (engine/agent-defaults.ts).
+ */
 export function effectiveAgentDefaults(
-  entry: Pick<HarnessCatalogEntry, "id" | "defaultModel" | "defaultEffort">,
+  entry: AgentDefaultsEntry,
   fieldDefaults?: Record<string, { model?: string; effort?: string }>,
-): { model: string; effort: string | undefined } {
-  const fd = fieldDefaults?.[entry.id];
-  return { model: fd?.model || entry.defaultModel, effort: fd?.effort || entry.defaultEffort || undefined };
+  spec?: { model?: string | null; effort?: string | null },
+): { model: string; effort: string | null } {
+  return resolveRunDefaults(entry, fieldDefaults, { model: spec?.model || undefined, effort: spec?.effort || undefined });
 }
 
 export function populateAgentSelects(
@@ -200,8 +204,10 @@ export function populateAgentSelects(
 ): ParsedAgentHeader {
   const parsed = parseAgentHeaderLine(text, harnesses);
   const entry = findHarnessEntry(harnesses, parsed.harness) || harnesses[0];
-  // "(default)" names what a run would really use: the Field's default first, then the harness's.
-  const { model: defaultModel, effort: defaultEffort } = effectiveAgentDefaults(entry, fieldDefaults);
+  // "(default)" names what a run would really use: the model when the card names none, and
+  // the effort when the card names none, for the model it does name.
+  const { model: defaultModel } = effectiveAgentDefaults(entry, fieldDefaults);
+  const { effort: defaultEffort } = effectiveAgentDefaults(entry, fieldDefaults, { model: parsed.model });
 
   harnessSel.innerHTML = "";
   for (const h of harnesses) {
@@ -961,7 +967,7 @@ export function updateIncidentWireDom(
         state.selectedWireId === wire.id,
         handlers,
       );
-      if (isQuietWire(wire, doc, state.snapshot.parsed)) g.classList.add("is-quiet");
+      if (isQuietWire(wire, cardIdsOf(doc, state.spatialIndex), state.snapshot.parsed)) g.classList.add("is-quiet");
       svg.appendChild(g);
       mountedWires.set(wire.id, {
         g,
@@ -1060,16 +1066,28 @@ const QUIET_END_KINDS: ReadonlySet<CardKind> = new Set<CardKind>(["idea", "resul
  */
 export function isQuietWire(
   wire: Pick<Wire, "kind" | "label" | "fromId" | "toId">,
-  doc: Pick<EnrichedFieldSnapshot["doc"], "cards">,
+  cards: { has(id: string): boolean },
   parsed: Record<string, Pick<ParsedCard, "kind"> | undefined>,
 ): boolean {
   if (wire.kind !== "flow" || (wire.label && wire.label.trim())) return false;
-  for (const id of [wire.fromId, wire.toId]) {
-    if (!doc.cards.some((c) => c.id === id)) return false;
-    const kind = parsed[id]?.kind ?? "idea";
-    if (!QUIET_END_KINDS.has(kind)) return false;
+  return isQuietEnd(wire.fromId, cards, parsed) && isQuietEnd(wire.toId, cards, parsed);
+}
+
+function isQuietEnd(id: string, cards: { has(id: string): boolean }, parsed: Record<string, Pick<ParsedCard, "kind"> | undefined>): boolean {
+  // O(1): an id lookup, never a scan of the cards (this runs for every visible wire).
+  return cards.has(id) && QUIET_END_KINDS.has(parsed[id]?.kind ?? "idea");
+}
+
+/** The card ids of a document, built once per cards array (used when there is no spatial index). */
+const cardIdSets = new WeakMap<readonly Card[], Set<string>>();
+export function cardIdsOf(doc: Pick<EnrichedFieldSnapshot["doc"], "cards">, index?: ClientSpatialIndex): { has(id: string): boolean } {
+  if (index) return index.cardById;
+  let ids = cardIdSets.get(doc.cards);
+  if (!ids) {
+    ids = new Set(doc.cards.map((c) => c.id));
+    cardIdSets.set(doc.cards, ids);
   }
-  return true;
+  return ids;
 }
 
 export function renderWires(
@@ -1094,6 +1112,7 @@ export function renderWires(
   }
 
   const placedBadges: Rect2D[] = [];
+  const cardIds = cardIdsOf(doc, state.spatialIndex);
 
   for (let i = 0; i < wiresToRender.length; i++) {
     const wire = wiresToRender[i];
@@ -1117,7 +1136,7 @@ export function renderWires(
       computeWireCurve(fromRect, toRect, wire.kind);
 
     const notTaken = isBranchNotTaken(wire, state);
-    const quiet = isQuietWire(wire, doc, state.snapshot.parsed);
+    const quiet = isQuietWire(wire, cardIds, state.snapshot.parsed);
     const sig = `${curve.d}|${wire.kind}|${wire.label}|${isUnarmed}|${isSelected}|${notTaken}|${quiet}`;
     const existing = mountedWires.get(wire.id);
     if (existing && existing.sig === sig) {
@@ -1447,7 +1466,10 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
     const wrap = document.createElement("div");
     wrap.className = "fw-media";
 
-    if (att.kind === "image" || att.kind === "video") {
+    if (att.missing) {
+      // Opened from a file that did not carry it: say so quietly instead of waiting for it forever.
+      wrap.innerHTML = `<div class="fw-missing">${att.kind === "image" ? "picture" : att.kind === "video" ? "video" : "file"} not included</div>`;
+    } else if (att.kind === "image" || att.kind === "video") {
       if (!url) wrap.innerHTML = loading(att.name);
       else wrap.appendChild(att.kind === "image" ? mediaImg("fw-media-img", url, att.name, card, handlers) : mediaVideo(url, card, handlers));
     } else {
@@ -1618,9 +1640,9 @@ function renderChatCard(
   const headerSpec = parseAgentHeaderLine(card.text, harnesses);
   const harnessEntry = findHarnessEntry(harnesses, headerSpec.harness);
   const resolvedHarnessName = harnessEntry?.name || formatHarnessName(headerSpec.harness || "claude");
-  const eff = harnessEntry ? effectiveAgentDefaults(harnessEntry, doc.defaults) : null;
-  const resolvedModel = headerSpec.model || eff?.model || "sonnet";
-  const resolvedEffort = headerSpec.effort || eff?.effort || "";
+  const eff = harnessEntry ? effectiveAgentDefaults(harnessEntry, doc.defaults, headerSpec) : null;
+  const resolvedModel = eff?.model || headerSpec.model || "sonnet";
+  const resolvedEffort = eff ? eff.effort ?? "" : headerSpec.effort || "";
 
   // Zoomed-out LOD (< 0.48) when not focused
   if (state.zoom < 0.48 && !isFocused) {

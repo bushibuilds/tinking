@@ -133,6 +133,31 @@ describe("importing a Field file", () => {
     });
   });
 
+  it("a picture the file does not carry is marked not included, never left loading", async () => {
+    await withStore(async (store) => {
+      // The fixture's own pictures, carried in the file: stored, nothing marked.
+      const seeded = store.seedTrustedField(JSON.stringify(pictures), "pics");
+      const pic = seeded.doc.cards.find((c) => c.id === "picture")!;
+      assert.equal(pic.meta?.attachments?.[0]?.missing, undefined);
+      // A downloaded Field naming a picture it does not carry (and one this store has).
+      const have = pic.meta!.attachments![0]!;
+      const file = {
+        version: 1, name: "trip", title: "Trip", cards: [
+          { id: "p", x: 0, y: 0, w: 220, h: 200, text: "**Rooftops**\n[[file:assets/0123456789-elsewhere.webp]]", color: "paper",
+            meta: { attachments: [{ assetId: "0123456789-elsewhere.webp", name: "elsewhere.webp", mimeType: "image/webp", sizeBytes: 900, kind: "image", createdAt: "2026-12-07T00:00:00.000Z" }] } },
+          { id: "q", x: 300, y: 0, w: 220, h: 200, text: "Same picture", color: "paper", meta: { attachments: [have] } },
+        ], boxes: [], wires: [],
+      };
+      const reply = (await handleAppSync(store, { action: "import_field", field: "pics", text: JSON.stringify(file), to: "trip" })) as EnrichedFieldSnapshot & { field: string };
+      const p = store.load(reply.field).cards.find((c) => c.id === "p")!;
+      assert.equal(p.meta?.attachments?.[0]?.missing, true, "marked not included");
+      assert.equal(p.text, "**Rooftops**\n[[file:assets/0123456789-elsewhere.webp]]", "the card's text is kept");
+      const q = store.load(reply.field).cards.find((c) => c.id === "q")!;
+      assert.equal(q.meta?.attachments?.[0]?.missing, undefined, "a picture the store has shows");
+      // The canvas then shows a quiet "picture not included" line (site-director.test.ts).
+    });
+  });
+
   it("refuses what is not a Field, with one plain sentence", async () => {
     await withStore(async (store) => {
       const bad = [
