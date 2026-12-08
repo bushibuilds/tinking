@@ -24,9 +24,30 @@ from `mode` (wired sources, box members, or all cards), so the engine never ship
 After a run, `card.meta.receipt.sawCount` and `card.meta.receipt.sawTruncated` record what was sent.
 Implicit scope (box, field) is read when the card runs. It never marks a card stale and never starts a run.
 
+### Pictures and files in scope
+The pictures (image attachments, link preview pictures) and PDF files on the cards the prompt
+includes go to the harness too: on the AI card itself, its flow sources, and the cards in its
+scope. A card whose text the prompt leaves out (`sees=none`, cut by the limits) gives none.
+Only those assets are offered, each checked inside `<data-dir>/assets/`; never the folder.
+- Claude Code takes pictures (base64 image blocks in one stream-json message on stdin) and PDFs
+  (read from a folder holding only this run's PDFs, `<data-dir>/ai-files/<run>/`, removed after).
+- Codex takes pictures (`--image <file>`). Antigravity takes neither.
+- A harness that cannot take one gets its name and a plain line saying it could not be shown.
+- Each picture is labelled with its card and trust: an agent-authored, imported or unadopted
+  card's picture is passed as data only, like its text in Untrusted Notes.
+- Limits per run: 8 pictures, 5 MB in all, under 3.75 MB each; 4 PDF files. What is left out
+  is named in the prompt and `card.meta.notice` says so on the card after the run (the card is
+  RAN; the next run that fits everything clears it). `card.meta.receipt.sawPictures` counts what was shown.
+- `card.meta.scope.pictures?: number` is how many pictures are on the cards in scope (absent
+  when none). The chip says "Sees this box (3 cards, 1 picture)".
+- Adding a picture, file or link to a card makes AI cards wired to it (or to its box) that have
+  run STALE ($0), and the picture list is part of the context hash, so a resumed run sends the
+  context and the pictures again. Implicit scope still never marks a card stale.
+
 ## Notices and errors on cards
 `card.meta.notice?: string` — one plain sentence for a card that cannot do its job yet
 (for example "No input. Wire a data card into this one."). Status stays `idle`; it is not RAN.
+On an AI card that ran, `notice` instead says what the picture limits left out of the last run.
 `card.meta.diagnostics?: string[]` — plain sentences for things the card did not understand
 (unknown compute step, bad expression). When present on a compute or condition card, status is `error`.
 

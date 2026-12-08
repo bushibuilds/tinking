@@ -25,6 +25,7 @@ import {
   withFieldLockAsync,
 } from "./runtime.js";
 import { resolveFieldOverlaps } from "./spatial.js";
+import { mediaLeftOutNotice, prepareAiMedia, type PreparedMedia } from "./ai-media.js";
 
 const WATCH_WINDOW_MS = 30_000;
 const MAX_WATCH_PER_CARD_WINDOW = 2;
@@ -456,13 +457,19 @@ export class DispatchSupervisor {
         const orientation = subgraph.scope
           ? orientationParagraph(doc, subgraph.scope, subgraph.sawCount ?? 0, boxTitle)
           : "";
+        // Pictures and files are part of the context: a new or changed one (asset ids are content
+        // hashes) changes the hash, so a resumed run sends the context and the pictures again.
+        const allMedia = subgraph.media ?? [];
+        const wiredMedia = allMedia.filter((m) => !m.fromScope);
+        const mediaKey = (list: typeof allMedia) => list.map((m) => `${m.assetId}:${m.trusted ? "t" : "u"}`);
         const ctxHash = isChat
-          ? sha256(wiredOnlyText)
+          ? sha256(wiredMedia.length ? `${wiredOnlyText}\n${JSON.stringify(mediaKey(wiredMedia))}` : wiredOnlyText)
           : sha256(
               JSON.stringify({
                 flowInput,
                 trusted: subgraph.trustedContext,
                 untrusted: subgraph.untrustedNotes,
+                ...(allMedia.length ? { media: mediaKey(allMedia) } : {}),
               }),
             );
 
@@ -499,6 +506,9 @@ export class DispatchSupervisor {
           turn = (card.meta.sessionTurnCount ?? 1) + 1;
         }
 
+        // Which pictures and files go with this turn: all of them on a first turn, again when the
+        // context changed on a resumed one (chat: only what is wired), none otherwise.
+        let mediaForTurn: typeof allMedia = [];
         let promptText: string;
         if (isChat) {
           const msgs = card.meta?.chatMessages ?? [];
@@ -518,8 +528,10 @@ export class DispatchSupervisor {
             }
             parts.push(`[User Message]\n${userPrompt}`);
             promptText = parts.join("\n\n");
+            mediaForTurn = allMedia;
           } else if (hasWiredInputs && ctxHash !== card.meta?.lastSentContextHash) {
             promptText = `[Updated Wired Field Inputs]\n${wiredContextText}\n\n${userPrompt}`;
+            mediaForTurn = wiredMedia;
           } else {
             promptText = userPrompt;
           }
@@ -532,11 +544,26 @@ export class DispatchSupervisor {
 
           if (!resumed) {
             promptText = subgraph.promptEnvelope;
+            mediaForTurn = allMedia;
           } else if (ctxHash !== card.meta?.lastSentContextHash) {
             promptText = `[Updated wired inputs on the Field]\n${wiredContextText}\n\n[Instruction]\n${latestPrompt}`;
+            mediaForTurn = allMedia;
           } else {
             promptText = latestPrompt;
           }
+        }
+
+        // Check each listed file inside the data dir, apply the per-run limits, and say in the
+        // prompt what is attached, what could not be shown and why. Never a silent drop.
+        let prepared: PreparedMedia | null = null;
+        if (mediaForTurn.length > 0) {
+          prepared = prepareAiMedia(
+            this.store.getDataDir(),
+            mediaForTurn,
+            resolved.adapter.media,
+            resolved.adapter.name,
+          );
+          if (prepared.section) promptText = `${promptText}\n\n${prepared.section}`;
         }
 
         const now = new Date().toISOString();
@@ -560,6 +587,7 @@ export class DispatchSupervisor {
           isEphemeralCron,
           ctxHash,
           promptText,
+          prepared,
           sawCount: subgraph.sawCount ?? 0,
           sawTruncated: subgraph.sawTruncated ?? false,
         };
@@ -567,10 +595,18 @@ export class DispatchSupervisor {
     );
 
     this.notify(job.fieldName);
-    if (prep.abort || activeJob.canceled) return;
+    if (prep.abort) return;
+    if (activeJob.canceled) {
+      prep.prepared?.cleanup();
+      return;
+    }
 
     // Step 2: Execute harness adapter outside the field lock
     const started = Date.now();
+    const prepared = prep.prepared;
+    const leftOutNotice = prepared
+      ? mediaLeftOutNotice(prepared.leftOutPictures, prepared.leftOutDocuments)
+      : null;
     try {
       const result = await prep.resolved.adapter.run({
         cardId: job.cardId,
@@ -586,6 +622,16 @@ export class DispatchSupervisor {
         onSpawn: (child) => {
           activeJob.child = child;
         },
+        ...(prepared && prepared.pictures.length > 0
+          ? {
+              pictures: prepared.pictures.map((p) => ({
+                filePath: p.filePath,
+                mimeType: p.mimeType,
+                label: p.label,
+              })),
+            }
+          : {}),
+        ...(prepared?.fileDir ? { fileDir: prepared.fileDir } : {}),
       });
 
       if (activeJob.canceled) return;
@@ -626,8 +672,11 @@ export class DispatchSupervisor {
           card.lastError = null;
           card.lastRunAt = finishedAt;
           card.updatedAt = finishedAt;
+          // meta.notice says what the per-run limits left out; a run with nothing left out clears it.
+          const { notice: _oldNotice, ...metaRest } = card.meta ?? {};
           card.meta = {
-            ...(card.meta ?? {}),
+            ...metaRest,
+            ...(leftOutNotice ? { notice: leftOutNotice } : {}),
             runStartedAt: null,
             runPid: null,
             ...(nextChatMessages !== undefined
@@ -659,6 +708,9 @@ export class DispatchSupervisor {
               finishedAt,
               sawCount: prep.sawCount,
               sawTruncated: prep.sawTruncated,
+              ...(prepared && prepared.pictures.length > 0
+                ? { sawPictures: prepared.pictures.length }
+                : {}),
             },
           };
           resolveFieldOverlaps(doc);
@@ -698,6 +750,9 @@ export class DispatchSupervisor {
         },
       );
       this.notify(job.fieldName);
+    } finally {
+      // The run's own folder of PDF links goes; the assets themselves stay.
+      prepared?.cleanup();
     }
   }
 }

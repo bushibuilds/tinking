@@ -11,6 +11,20 @@ export {
   newExprDiagnostics,
 } from "./expr.js";
 export {
+  AI_PICTURE_TYPES,
+  listMediaForStep,
+  MAX_AI_DOCUMENTS,
+  MAX_AI_PICTURE_BYTES,
+  MAX_AI_PICTURE_TOTAL_BYTES,
+  MAX_AI_PICTURES,
+  mediaLeftOutNotice,
+  prepareAiMedia,
+  type HarnessMediaCaps,
+} from "./ai-media.js";
+export {
+  buildClaudeInvocation,
+  buildCodexArgs,
+  parseClaudeOutput,
   getHarnessAdapter,
   getHarnessCatalog,
   isSafeSessionId,
@@ -18,6 +32,7 @@ export {
   resolveAgentConfig,
   unregisterHarnessAdapter,
   type HarnessAdapter,
+  type HarnessPicture,
   type HarnessRunParams,
   type HarnessRunResult,
   type ResolvedAgentConfig,
@@ -34,6 +49,7 @@ export {
   inferMimeType,
   isSafePublicIp,
   readAssetBuffer,
+  resolveAssetPath,
   storeAssetBuffer,
   unfurlUrl,
 } from "./media.js";

@@ -7,6 +7,15 @@ import type {
 } from "../types.js";
 import { parseCard } from "./parser.js";
 import { allowedEffortsFor, resolveRunEffort, resolveRunModel } from "./agent-defaults.js";
+import type { HarnessMediaCaps } from "./ai-media.js";
+
+/** A picture for the harness to look at: a checked file inside the data dir's assets folder. */
+export interface HarnessPicture {
+  filePath: string;
+  mimeType: string;
+  /** Said just before the picture: which card, and whether it is the owner's. */
+  label: string;
+}
 
 export interface HarnessRunParams {
   cardId: string;
@@ -20,6 +29,10 @@ export interface HarnessRunParams {
   cwd: string;
   signal: AbortSignal;
   onSpawn?: (child: ChildProcess) => void;
+  /** Pictures to show with the prompt; only given to adapters whose `media.pictures` is true. */
+  pictures?: HarnessPicture[];
+  /** A folder holding only this run's PDF files; only given when `media.documents` is true. */
+  fileDir?: string | null;
 }
 
 export interface HarnessRunResult {
@@ -32,6 +45,93 @@ export interface HarnessRunResult {
 
 export interface HarnessAdapter extends HarnessCatalogEntry {
   run: (params: HarnessRunParams) => Promise<HarnessRunResult>;
+  /** What it can take besides text. Absent: text only (pictures are named, not shown). */
+  media?: HarnessMediaCaps;
+}
+
+/**
+ * Claude Code's argument list. With pictures, the prompt goes on stdin as one stream-json user
+ * message (text, then each label and picture as base64 image blocks), which `claude -p` takes
+ * with `--input-format stream-json --output-format stream-json --verbose` (Agent SDK streaming
+ * input). Without pictures, the prompt stays a positional argument, as before.
+ */
+export function buildClaudeInvocation(params: HarnessRunParams): { args: string[]; stdin: string | null } {
+  if (params.sessionId && !isSafeSessionId(params.sessionId)) {
+    throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
+  }
+  const pictures = params.pictures ?? [];
+  const streaming = pictures.length > 0;
+  const args: string[] = streaming
+    ? ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", params.model]
+    : ["-p", "--output-format", "json", "--model", params.model];
+  if (params.effort) {
+    args.push("--effort", params.effort);
+  }
+  args.push("--disallowedTools", "mcp__tinking__*");
+  if (params.fileDir) {
+    // Only this run's own folder of in-scope PDFs, never the assets folder.
+    args.push("--add-dir", params.fileDir);
+  }
+  if (params.resumed && params.sessionId) {
+    args.push("--resume", params.sessionId);
+  } else if (params.sessionId) {
+    args.push("--session-id", params.sessionId);
+  }
+  if (!streaming) {
+    args.push("--", params.prompt);
+    return { args, stdin: null };
+  }
+  const content: Array<Record<string, unknown>> = [{ type: "text", text: params.prompt }];
+  for (const pic of pictures) {
+    content.push({ type: "text", text: pic.label });
+    content.push({
+      type: "image",
+      source: { type: "base64", media_type: pic.mimeType, data: fs.readFileSync(pic.filePath).toString("base64") },
+    });
+  }
+  const message = {
+    type: "user",
+    message: { role: "user", content },
+    parent_tool_use_id: null,
+  };
+  return { args, stdin: `${JSON.stringify(message)}\n` };
+}
+
+/** Codex's argument list: each picture with `--image <FILE>` (codex exec --help). */
+export function buildCodexArgs(params: HarnessRunParams): string[] {
+  if (params.sessionId && !isSafeSessionId(params.sessionId)) {
+    throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
+  }
+  const images: string[] = [];
+  for (const pic of params.pictures ?? []) images.push("--image", pic.filePath);
+  return params.resumed && params.sessionId
+    ? ["exec", "resume", params.sessionId, "--model", params.model, ...images, "--", params.prompt]
+    : ["exec", "--model", params.model, ...images, "--", params.prompt];
+}
+
+/** The `result` message of a Claude Code JSON or stream-json run (the last one wins). */
+export function parseClaudeOutput(rawOut: string): Record<string, unknown> | null {
+  if (!rawOut) return null;
+  try {
+    const one = JSON.parse(rawOut) as Record<string, unknown>;
+    if (one && typeof one === "object" && !Array.isArray(one)) return one;
+  } catch {
+    // stream-json, or a preamble before the JSON
+  }
+  const lines = rawOut.split(/\r?\n/).reverse();
+  let lastObject: Record<string, unknown> | null = null;
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t.startsWith("{")) continue;
+    try {
+      const obj = JSON.parse(t) as Record<string, unknown>;
+      if (obj.type === "result") return obj;
+      lastObject ??= obj;
+    } catch {
+      // skip
+    }
+  }
+  return lastObject;
 }
 
 const binaryProbeCache = new Map<string, string | null>();
@@ -82,6 +182,7 @@ function spawnHarnessProcess(
     env: NodeJS.ProcessEnv;
     signal: AbortSignal;
     onSpawn?: (child: ChildProcess) => void;
+    stdin?: string | null;
   },
 ): Promise<{ exitCode: number | null; stdout: string; stderr: string; durationMs: number }> {
   return new Promise((resolve, reject) => {
@@ -95,10 +196,16 @@ function spawnHarnessProcess(
       cwd: opts.cwd,
       env: opts.env,
       shell: false,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [opts.stdin != null ? "pipe" : "ignore", "pipe", "pipe"],
     });
 
     opts.onSpawn?.(child);
+    if (opts.stdin != null && child.stdin) {
+      child.stdin.on("error", () => {
+        // the process may exit before reading all of it
+      });
+      child.stdin.end(opts.stdin);
+    }
 
     let stdout = "";
     let stderr = "";
@@ -161,37 +268,20 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       { id: "fable", label: "Claude Fable" },
     ],
     efforts: ["low", "medium", "high", "xhigh", "max"],
+    media: { pictures: true, documents: true },
     async run(params) {
       const bin = probeBinary("claude");
       if (!bin) {
         throw new Error("Claude CLI binary ('claude') not found on PATH.");
       }
-      const args: string[] = [
-        "-p",
-        "--output-format",
-        "json",
-        "--model",
-        params.model,
-      ];
-      if (params.effort) {
-        args.push("--effort", params.effort);
-      }
-      args.push("--disallowedTools", "mcp__tinking__*");
-      if (params.sessionId && !isSafeSessionId(params.sessionId)) {
-        throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
-      }
-      if (params.resumed && params.sessionId) {
-        args.push("--resume", params.sessionId);
-      } else if (params.sessionId) {
-        args.push("--session-id", params.sessionId);
-      }
-      args.push("--", params.prompt);
+      const { args, stdin } = buildClaudeInvocation(params);
 
       const res = await spawnHarnessProcess(bin, args, {
         cwd: params.cwd,
         env: buildCleanEnv(true),
         signal: params.signal,
         onSpawn: params.onSpawn,
+        stdin,
       });
 
       if (params.signal.aborted) {
@@ -199,22 +289,7 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       }
 
       const rawOut = res.stdout.trim();
-      let parsedJson: Record<string, unknown> | null = null;
-      if (rawOut) {
-        try {
-          parsedJson = JSON.parse(rawOut) as Record<string, unknown>;
-        } catch {
-          // Try last JSON line if stdout has preamble
-          const lastLine = rawOut.split(/\r?\n/).reverse().find((l) => l.trim().startsWith("{"));
-          if (lastLine) {
-            try {
-              parsedJson = JSON.parse(lastLine) as Record<string, unknown>;
-            } catch {
-              parsedJson = null;
-            }
-          }
-        }
-      }
+      const parsedJson = parseClaudeOutput(rawOut);
 
       if (res.exitCode !== 0 || parsedJson?.is_error === true) {
         const errMsg =
@@ -347,18 +422,13 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       { id: "codex-mini", label: "codex-mini" },
     ],
     efforts: ["low", "medium", "high"],
+    media: { pictures: true, documents: false },
     async run(params) {
       const bin = probeBinary("codex");
       if (!bin) {
         throw new Error("Codex CLI binary ('codex') not found on PATH.");
       }
-      if (params.sessionId && !isSafeSessionId(params.sessionId)) {
-        throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
-      }
-      const args: string[] =
-        params.resumed && params.sessionId
-          ? ["exec", "resume", params.sessionId, "--model", params.model, "--", params.prompt]
-          : ["exec", "--model", params.model, "--", params.prompt];
+      const args = buildCodexArgs(params);
 
       const res = await spawnHarnessProcess(bin, args, {
         cwd: params.cwd,

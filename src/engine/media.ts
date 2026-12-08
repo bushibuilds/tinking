@@ -233,16 +233,11 @@ export function storeAssetBuffer(
   };
 }
 
-export function readAssetBuffer(
-  dataDir: string,
-  assetId: string,
-): {
-  buffer: Buffer;
-  mimeType: string;
-  name: string;
-  sizeBytes: number;
-  filePath: string;
-} {
+/**
+ * The real path of one stored asset, confined to `<dataDir>/assets/` (no separators, no `..`,
+ * no symlink out). Throws when the id is unsafe or the file is not there.
+ */
+export function resolveAssetPath(dataDir: string, assetId: string): string {
   if (
     !assetId ||
     assetId.includes("\0") ||
@@ -270,9 +265,22 @@ export function readAssetBuffer(
   if (!realTarget.startsWith(realAssetsDir + path.sep)) {
     throw new Error(`Asset path escapes assets directory: ${assetId}`);
   }
+  return realTarget;
+}
 
+export function readAssetBuffer(
+  dataDir: string,
+  assetId: string,
+): {
+  buffer: Buffer;
+  mimeType: string;
+  name: string;
+  sizeBytes: number;
+  filePath: string;
+} {
+  const realTarget = resolveAssetPath(dataDir, assetId);
   const buffer = fs.readFileSync(realTarget);
-  const name = safeId.replace(/^[0-9a-f]{10}-/i, "") || safeId;
+  const name = assetId.replace(/^[0-9a-f]{10}-/i, "") || assetId;
   const mimeType = inferMimeType(name);
 
   return {

@@ -148,7 +148,7 @@ Draft a 2-bullet status update from the wired table.
   - `yes` / `no` — conditional branches out of `?` cards
   - `loop ↻` — repeats a subgraph with `max:N` (clamped `1..8`) and `until: <cond>` (e.g. `max:3 until: contains("APPROVED")`)
 - **Wire Settings Inspector (`⇄ Reverse` & `Delete`)**: Click any wire curve or badge pill on the canvas to highlight it and open its floating inspector — view the live `From → To` route and arm status, switch Wire Type chips with inline behavior descriptions, edit edge/loop rules, **reverse direction** (`⇄ Reverse` or `R`), or **delete** (`Delete` / `Backspace`).
-- **Rich Media & Link Unfurling**: Drag-and-drop images, videos, PDFs, or documents onto the canvas, paste URLs (`Cmd+V`), or call `field_add_link` / `field_attach_file`. Public URLs are SSRF-guarded and unfurled with cached thumbnails; video assets stream via HTTP `206 Partial Content` byte ranges in web mode and CSP-safe `blob:` URLs in MCP App mode; attached document `textExcerpt`s flow directly into `/compute` and AI prompts.
+- **Rich Media & Link Unfurling**: Drag-and-drop images, videos, PDFs, or documents onto the canvas, paste URLs (`Cmd+V`), or call `field_add_link` / `field_attach_file`. Public URLs are SSRF-guarded and unfurled with cached thumbnails; video assets stream via HTTP `206 Partial Content` byte ranges in web mode and CSP-safe `blob:` URLs in MCP App mode; attached document `textExcerpt`s flow directly into `/compute` and AI prompts, and an AI card sees the pictures (and, on Claude Code, reads the PDFs) on the cards in its scope.
 
 ---
 

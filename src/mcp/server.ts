@@ -1,4 +1,5 @@
 import { agentGuide } from "../engine/guide.js";
+import { listMediaForStep } from "../engine/ai-media.js";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -218,7 +219,7 @@ export function formatRunReport(report: RunReport): string {
       lines.push(
         "",
         `### Step \`${step.cardId}\` (role: \`/${step.role}\`, iteration ${step.loopIteration}${targetNote})`,
-        step.promptEnvelope,
+        step.media?.length ? `${step.promptEnvelope}\n\n${listMediaForStep(step.media)}` : step.promptEnvelope,
       );
     }
   }

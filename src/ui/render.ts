@@ -786,7 +786,7 @@ function uxSig(card: Card, state: RenderState): string {
   const u = uxMeta(card.meta);
   if (!u.scope && !u.notice && !u.diagnostics && !u.unknownCommand && card.meta?.receipt?.costUsd == null) return "";
   const sc = u.scope ? liveScope(card, state.spatialIndex) : undefined;
-  return `${sc ? `${sc.mode}${sc.count}` : ""}|${u.notice ?? ""}|${u.diagnostics?.join("/") ?? ""}|${u.unknownCommand?.word ?? ""}|${card.meta?.receipt?.costUsd ?? ""}`;
+  return `${sc ? `${sc.mode}${sc.count}p${sc.pictures ?? 0}` : ""}|${u.notice ?? ""}|${u.diagnostics?.join("/") ?? ""}|${u.unknownCommand?.word ?? ""}|${card.meta?.receipt?.costUsd ?? ""}`;
 }
 
 // ---- Retained Incremental DOM Caches ----
@@ -1899,6 +1899,15 @@ function renderChatCard(
   }
 
   el.appendChild(transcript);
+
+  // What the per-run picture limits left out of the last turn (meta.notice).
+  const chatNotice = uxMeta(card.meta).notice;
+  if (chatNotice) {
+    const n = document.createElement("div");
+    n.className = "card-notice";
+    n.textContent = chatNotice;
+    el.appendChild(n);
+  }
 
   // In the site build a chat cannot run here: one button instead of the composer.
   if (needsComputer) {

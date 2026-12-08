@@ -53,6 +53,29 @@ export interface AttachmentItem {
   missing?: boolean;
 }
 
+/**
+ * A picture or file on a card in an AI card's scope. Built by compileSubgraph from card meta
+ * only (no file reads), so the browser build can build it too; only a local run reads the file.
+ */
+export interface AiMediaItem {
+  assetId: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  /** picture: an image attachment or a link's preview picture; document: a PDF or other file. */
+  kind: "picture" | "document";
+  sourceId: string;
+  sourceTitle: string;
+  author: Author;
+  trusted: boolean;
+  /** True when the card came from implicit scope (box or field), not a wire. */
+  fromScope?: boolean;
+  /** For a link's preview picture: the link. */
+  url?: string;
+  /** The Field file was opened without this file in it. */
+  missing?: boolean;
+}
+
 export interface UnfurledLink {
   url: string;
   domain: string;
@@ -144,6 +167,8 @@ export interface CardScope {
   mode: ScopeMode;
   boxId?: string;
   count: number;
+  /** Pictures on the cards in scope (and on the card itself); absent when there are none. */
+  pictures?: number;
 }
 
 export interface AskOption {
@@ -179,6 +204,8 @@ export interface CardReceipt {
   sawCount?: number;
   /** True when the character limit cut cards out of the prompt. */
   sawTruncated?: boolean;
+  /** How many pictures the harness was given to look at. */
+  sawPictures?: number;
 }
 
 export interface ChatMessage {
@@ -336,6 +363,8 @@ export interface AgentDispatchStep {
   untrustedNotes: CompiledContextEntry[];
   attachments: AttachmentItem[];
   unfurls: UnfurledLink[];
+  /** Pictures and files on the cards in scope, in prompt order, each with its card's trust. */
+  media?: AiMediaItem[];
   loopIteration: number;
   promptEnvelope: string;
   scope?: CardScope;
