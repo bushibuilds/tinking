@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { deflateRawSync } from "node:zlib";
-import { compileSubgraph, FieldStore } from "../src/engine/index.js";
+import { compileSubgraph, FieldStore, filterCommands, matchCommand, parseCard } from "../src/engine/index.js";
 import {
   buildCitationStrings,
   extractReadableArticleText,
@@ -331,5 +331,68 @@ describe("Wave 3: LaTeX MathML, Music/Podcasts, OOXML Slide/Doc Strips, and Maps
     const docPages = await extractOfficePagesFromZip(docxBuf, "notes.docx");
     assert.equal(docPages.length, 1);
     assert.equal(docPages[0]?.lines.length, 2);
+  });
+});
+
+describe("Slash commands for all 14 new v0.8 Tinks", () => {
+  it("registers all 14 new Tink slash commands in the slash menu and parser without dispatching rich cards as AI runs", () => {
+    const primaryNames = filterCommands("").map((c) => c.name);
+    for (const cmd of [
+      "table",
+      "portal",
+      "voice",
+      "sketch",
+      "3d",
+      "cite",
+      "pdf",
+      "code",
+      "math",
+      "map",
+      "social",
+      "music",
+      "slides",
+      "web",
+    ]) {
+      assert.ok(primaryNames.includes(cmd), `/${cmd} should appear in primary slash menu`);
+      const matched = matchCommand(`/${cmd} test`);
+      assert.equal(matched?.command?.name, cmd);
+    }
+
+    // /table and /csv evaluate as first-class runnable data tables
+    const tbl = parseCard("/table\nteam,mrr\nLab,1120");
+    assert.equal(tbl.kind, "data");
+    assert.equal(tbl.isActionable, true);
+    assert.equal(parseCard("/csv\na,b\n1,2").kind, "data");
+
+    // Rich slash commands never flag unknownCommand and never trigger AI dispatch
+    for (const sample of [
+      "/portal tinking-of-ideas",
+      "/voice",
+      "/sketch System flow",
+      "/3d",
+      "/glb",
+      "/cite arxiv:1706.03762",
+      "/arxiv 1706.03762",
+      "/pdf",
+      "/code ts\nconst x = 1;",
+      "/github owner/repo",
+      "/math e^{i\\pi} + 1 = 0",
+      "/map 38.7223, -9.1393 (Lisbon)",
+      "/social bsky.app/profile/tinking.dev/post/1",
+      "/music open.spotify.com/track/123",
+      "/slides",
+      "/web en.wikipedia.org/wiki/Spatial_hypertext",
+    ]) {
+      const p = parseCard(sample);
+      assert.equal(p.kind, "idea", `${sample} should parse as idea`);
+      assert.equal(p.isActionable, false, `${sample} must not dispatch an AI run`);
+      assert.equal(p.unknownCommand, undefined, `${sample} must not be flagged as unknown`);
+    }
+
+    // /portal <field> works directly as a frameless portal target alongside [[field:...]]
+    assert.equal(isPureFieldPortalText("/portal tinking-of-ideas"), true);
+    assert.deepEqual(extractFieldPortalTargets("/portal Tinking Design Principles"), [
+      "tinking-design-principles",
+    ]);
   });
 });

@@ -81,13 +81,26 @@ tinking install all
 | Syntax (Line 1) | Kind | Behavior |
 | --- | --- | --- |
 | plain text | `idea` | Notes, `[ ]` / `[x]` checklists, `[[tags]]`, `@mentions`, `∴ Why::notes`, frameless board images, attached media & unfurled links |
-| `/data` (`(shallow)` or `file:<relPath>`) | `data` | Parses inline JSON, CSV, Markdown tables, attached data files, or workspace-scoped files |
+| `/data` (`(shallow)` or `file:<relPath>`) or `/table` (`/csv`, `/sheet`) | `data` | Parses inline JSON, CSV, Markdown tables, spreadsheet pastes, attached data files, or workspace-scoped files |
 | `/compute <pipeline>` or ```` ```compute ```` | `compute` | Safe, zero-`eval` pipeline: `filter`, `sort`, `pick`, `map`, `dedupe`, `group`, `sum`, `avg`, `min`, `max`, `count`, `limit`, `template`, `calc` |
 | `? <expr>` or `/if <expr>` | `condition` | Evaluates predicate; routes upstream value to `yes` or `no` wires and skips the other branch |
 | `/sh <cmd>` or `/term <cmd>` | `shell` | Runs a shell command with upstream output on `stdin` and `FIELD_INPUT`; supports zoom-out LOD & Focus Mode |
 | `/chat [harness=claude model=sonnet effort=medium] Optional Title` | `chat` | Live editorial AI chat Tink on the canvas (`480px` default width): fresh session on drop (`$0` spend), full safe Markdown, `Copy` & `Drop as Tink`, Field-building MCP tool access, bidirectional wiring IN & OUT |
 | `/ai [model=... effort=... role=... sees=...] <instruction>` (or `/agent`, `/claude`, `/codex`, `/agy`) | `agent` | Editorial reactive AI Tink (`500px` default width) with live Tinking MCP Field-building (`field_batch`, `field_put_box`, `field_put_card`, `field_wire`, `field_add_link` + web search), bounded scrollable Markdown output, `Copy` & `Drop as Tink`, multi-turn `---` / `> follow-up` session resume, and live receipt bar |
 | `/ask <question>` | `ask` | Structured decision Tink with clickable options (or free-form typed answer) on the canvas |
+| `/portal <field>` (`/board`, `/field`, `/doorway`) | `rich` | Swirling Rick & Morty–inspired acid-green vortex doorway to another Field (`[[field:<slug>]]`) with live miniature board preview & parallax |
+| `/voice` (`/audio`, `/mic`, `/record`) | `rich` | Records a live voice note onto the Field (with 44-bar seekable waveform & editable AI transcript) or attaches audio |
+| `/sketch [title]` (`/draw`, `/whiteboard`) | `rich` | Creates an interactive freehand whiteboard sketch Tink with 6 ink swatches, stroke widths, eraser & `AI PNG` |
+| `/3d` (`/glb`, `/model`, `/tink3d`) | `rich` | Drops spinning WebGL2 3D **Tink** (`Tink.glb`) onto the Field, or opens a `.glb` 3D model picker (`/glb`) |
+| `/cite <id\|url>` (`/paper`, `/arxiv`, `/doi`, `/pubmed`) | `rich` | Unfurls arXiv IDs, DOIs, PubMed IDs, or paper links into academic citation Tinks with abstract, APA & BibTeX copy |
+| `/pdf [url]` (`/quote`) | `rich` | Picks a local `.pdf` or unfurls a PDF link into an inline multi-page strip with `❝ Highlight & Quote` |
+| `/code [lang]` (`/snippet`, `/github`, `/gh`) | `rich` | Creates syntax-highlighted code blocks or unfurls `owner/repo` / GitHub PR, issue & blob links into native GitHub Tinks |
+| `/math <latex>` (`/latex`, `/eq`) | `rich` | Renders LaTeX equations natively via zero-dependency `<math>` MathML |
+| `/map <coords\|place\|url>` (`/location`, `/place`, `/geo`) | `rich` | Renders a zero-iframe street map Tink from `lat, lon (Label)`, city/place names, or OpenStreetMap / Google / Apple Maps links |
+| `/social <url>` (`/post`, `/tweet`, `/bsky`, `/reddit`) | `rich` | Unfurls X, Bluesky, Reddit, TikTok & Instagram links into native social post Tinks |
+| `/music <url>` (`/podcast`, `/spotify`, `/soundcloud`) | `rich` | Creates inline playable Spotify, SoundCloud & Apple Podcasts Tinks |
+| `/slides [url]` (`/deck`, `/pptx`, `/docx`) | `rich` | Picks `.pptx`, `.key`, `.docx`, or `.pages` files (or Google Docs/Slides links) and renders inline slide/page strips |
+| `/web <url>` (`/article`, `/link`) | `rich` | Unfurls web articles and extracts clean `<article>` prose so wired AI Tinks can read the full text |
 | `∴ ...` | `result` | Materialized output Tink produced by terminal workflow steps |
 
 `src/engine/commands.ts` is the one list of slash commands. Any other `/word` (a typo like `/comput`, or `/reviewer`) is a plain note that never runs; the card shows the closest real command.
@@ -164,7 +177,7 @@ Draft a 2-bullet status update from the wired table.
   - **3D `.glb` Models, Freehand Sketches, Field Portals, LaTeX Math & Slide/Doc Strips**:
     - **3D `.glb` Turntable**: Drop any binary glTF 2.0 `.glb` model (or click **`✦ 3D Tink (.glb)`** in `+ File` / `Cmd+K`) to spin and orbit-drag it live on a zero-dep WebGL2 studio-lit turntable.
     - **Freehand Sketch (`+ Sketch`)**: Draw directly on whiteboard Sketch Tinks with 6 ink colors, 3 stroke widths, eraser, undo, clear, and one-click **`AI PNG`** visual snapshot attachment.
-    - **Field Portals (`[[field:<name>]]`)**: Link boards inside boards as frameless glowing elliptical dimensional doorways — complete with swirling plasma event-horizon filaments, automatic **Blue (`sky`) & Orange (`peach`)** portal polarity pairing (cycle via `Colour`), a live inner window peering directly into the destination Field's miniature Tinks/Boxes/Wires with 3D cursor parallax, and double-click or **`Step through →`** entry.
+    - **Field Portals (`/portal <name>` or `[[field:<name>]]`)**: Link boards inside boards as frameless swirling Rick & Morty–inspired acid-green interdimensional vortexes — complete with marbled chartreuse/lime/emerald spiral arms, organic bubbling edge droplets, a translucent rift center peering directly into the destination Field's miniature Tinks/Boxes/Wires with 3D cursor parallax (retintable via `Colour`), and double-click or **`Step through →`** entry.
     - **LaTeX Math & Office/Slide Page Strips**: `$...$` and `$$...$$` expressions compile to native browser `<math>` MathML with zero dependencies; `.pptx`, `.docx`, `.key`, `.pages`, and public Google Docs/Slides render as scrollable slide/page strips via built-in `DecompressionStream("deflate-raw")`.
   - **Scalable Markdown (`.md`) & Document Previews**: Dragged-in `.md` files render formatted Markdown (`24 KB` excerpt + full-asset lazy hydration) inside a flex-scaling viewport that grows and reflows across width and height as you resize the Tink.
   - **AI Tinks See Pictures**: An AI Tink is shown the PNG, JPEG, GIF and WebP pictures on the Tinks in its scope (Claude Code and Codex) and, on Claude Code, reads their PDFs from read-only per-run copies; each one is named with who it comes from first, videos are named but not shown, and the scope chip counts them (`Sees this box (3 Tinks, 1 picture)`).

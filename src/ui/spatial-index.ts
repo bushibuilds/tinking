@@ -67,7 +67,7 @@ export function effectiveCardWidth(card: Card, kind?: string): number {
         }
       }
       const t = card.text;
-      if (t && /^\s*\[\[field:[a-zA-Z0-9_-]+\]\]\s*$/.test(t)) {
+      if (t && /^\s*(?:\[\[field:[a-zA-Z0-9_-]+\]\]|\/(?:portal|board|field|doorway)\s+[a-zA-Z0-9_ -]+)\s*$/i.test(t)) {
         return Math.max(rawW, 260);
       }
       if (t && t.indexOf("://") !== -1) {

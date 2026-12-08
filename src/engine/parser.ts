@@ -196,10 +196,10 @@ function parseCardUncached(text: string): ParsedCard {
     kind = "result";
     isActionable = false;
     body = trimmed.slice(1).trim();
-  } else if (/^\/(?:data|records|types)(?:\s|$|\(|\[)/i.test(firstLine)) {
+  } else if (/^\/(?:data|records|types|table|csv|sheet)(?:\s|$|\(|\[)/i.test(firstLine)) {
     kind = "data";
     isActionable = true;
-    const afterCmd = firstLine.replace(/^\/(?:data|records|types)\s*/i, "");
+    const afterCmd = firstLine.replace(/^\/(?:data|records|types|table|csv|sheet)\s*/i, "");
     const depthMatch = afterCmd.match(/\((shallow|deep)\)/i);
     dataDepth =
       depthMatch?.[1]?.toLowerCase() === "shallow" ? "shallow" : "deep";

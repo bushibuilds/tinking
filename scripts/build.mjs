@@ -42,15 +42,65 @@ const zodEnglishOnly = {
         'import { $constructor } from "./core.js"; const init=(i,d)=>{i.name="$ZodError";i.issues=d;Object.defineProperty(i,"message",{get:()=>JSON.stringify(d)});}; export const $ZodError=$constructor("$ZodError",init); export const $ZodRealError=$constructor("$ZodError",init,{Parent:Error}); export const flattenError=()=>({formErrors:[],fieldErrors:{}}),formatError=()=>({_errors:[]}),treeifyError=()=>({errors:[]}),toDotPath=(p)=>p.join("."),prettifyError=(e)=>String(e?.message||"");',
       loader: "js",
     }));
-    // Strip unused JSON-Schema .describe("...") prose from @modelcontextprotocol in the browser bundle (~15 KB saved).
+    // Strip unused JSON-Schema .describe(...) prose (including multi-line template strings) and mark top-level schemas pure.
+    const stripDescribe = (code) => {
+      let out = "";
+      let i = 0;
+      while (i < code.length) {
+        const idx = code.indexOf(".describe(", i);
+        if (idx < 0) {
+          out += code.slice(i);
+          break;
+        }
+        out += code.slice(i, idx);
+        let j = idx + 10;
+        let depth = 1;
+        let q = "";
+        while (j < code.length && depth > 0) {
+          const ch = code[j];
+          if (q) {
+            if (ch === "\\") j++;
+            else if (ch === q) q = "";
+          } else if (ch === '"' || ch === "'" || ch === "`") {
+            q = ch;
+          } else if (ch === "(") {
+            depth++;
+          } else if (ch === ")") {
+            depth--;
+          }
+          j++;
+        }
+        i = j;
+      }
+      return out;
+    };
     build.onLoad({ filter: /[\\/]@modelcontextprotocol[\\/].*\.js$/ }, (args) => {
-      const src = fs.readFileSync(args.path, "utf8");
-      return {
-        contents: src
-          .replace(/\.describe\((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\)/g, "")
-          .replace(/=\s*(z\.[a-zA-Z]+\()/g, "= /*@__PURE__*/ $1"),
-        loader: "js",
-      };
+      let src = stripDescribe(fs.readFileSync(args.path, "utf8"))
+        .replace(/([,=])\s*([zQ]\.[a-zA-Z]+\()/g, "$1 /*@__PURE__*/ $2")
+        // Replace 80-item CSS variable union enum in ext-apps with Q.string() (~3.2 KB saved)
+        .replace(/Q\.union\(\[Q\.literal\("--color-background-primary"\)[\s\S]*?Q\.literal\("--shadow-lg"\)\]\)/g, "Q.string()");
+      if (args.path.endsWith(`${path.sep}types.js`)) {
+        const keep = new Set([
+          "LATEST_PROTOCOL_VERSION", "DEFAULT_NEGOTIATED_PROTOCOL_VERSION", "SUPPORTED_PROTOCOL_VERSIONS",
+          "RELATED_TASK_META_KEY", "JSONRPC_VERSION", "ErrorCode", "McpError",
+          "ProgressTokenSchema", "CursorSchema", "RequestMetaSchema", "RequestSchema", "NotificationSchema", "ResultSchema",
+          "RequestIdSchema", "JSONRPCRequestSchema", "JSONRPCNotificationSchema", "JSONRPCResponseSchema",
+          "JSONRPCErrorResponseSchema", "JSONRPCErrorSchema", "JSONRPCMessageSchema", "EmptyResultSchema",
+          "CancelledNotificationParamsSchema", "CancelledNotificationSchema", "ProgressSchema",
+          "ProgressNotificationParamsSchema", "ProgressNotificationSchema", "ImplementationSchema",
+          "PingRequestSchema", "CallToolRequestSchema", "CallToolResultSchema", "CompatibilityCallToolResultSchema",
+          "ContentBlockSchema", "TextContentSchema", "ImageContentSchema", "AudioContentSchema",
+          "EmbeddedResourceSchema", "ResourceLinkSchema", "ResourceContentsSchema",
+          "TextResourceContentsSchema", "BlobResourceContentsSchema", "ReadResourceResultSchema",
+          "ToolSchema", "ToolAnnotationsSchema", "BaseMetadataSchema", "IconsSchema", "IconSchema",
+          "AnnotationsSchema",
+        ]);
+        src = src.replace(
+          /export const ([A-Za-z0-9_]+Schema)\s*=[\s\S]*?(?=\nexport |\nclass |\nfunction |\nconst |\n\/\*\*|$)/g,
+          (decl, name) => (keep.has(name) ? decl : `export const ${name} = /*@__PURE__*/ z.looseObject({});\n`),
+        );
+      }
+      return { contents: src, loader: "js" };
     });
   },
 };
@@ -67,6 +117,7 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
     platform: "browser",
     target: ["es2022"],
     minify: true,
+    pure: ["console.debug"],
     legalComments: "none",
     write: false,
     define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
@@ -83,6 +134,7 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
     return src
       .replace(m[0], () => `<style>${css.code.trim()}</style>`)
       .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/>\s*\n\s*</g, "><")
       .replace(/\n{2,}/g, "\n");
   })();
   const marker = htmlRaw.includes(PRIMARY_BUNDLE_MARKER)

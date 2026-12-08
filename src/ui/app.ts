@@ -224,6 +224,7 @@ const fieldPreviewCache = new Map<string, FieldPortalPreview>();
 const fieldPreviewPending = new Set<string>();
 const voiceRecorder = new VoiceNoteRecorder();
 let voiceTargetCardId: string | null = null;
+let voiceDraftPos: { x: number; y: number } | null = null;
 const measuredCardHeights = new Map<string, number>();
 const chatDrafts = new Map<string, string>();
 const chatScrollTops = new Map<string, number>();
@@ -1912,7 +1913,7 @@ function refreshStudioHint(): void {
     const fix = h("button", { type: "button", class: "link-btn", text: `Did you mean /${word}?` });
     fix.addEventListener("pointerdown", (e) => e.preventDefault());
     fix.addEventListener("click", () => {
-      studioTextarea.value = studioTextarea.value.replace(/^(\s*)\/[a-zA-Z][a-zA-Z0-9_-]*/, `$1/${word}`);
+      studioTextarea.value = studioTextarea.value.replace(/^(\s*)\/[a-zA-Z0-9_-]+/, `$1/${word}`);
       const end = studioTextarea.value.indexOf(word) + word.length;
       studioTextarea.setSelectionRange(end, end);
       onStudioTextChanged();
@@ -1987,6 +1988,7 @@ function refreshSlash(): void {
       ),
     ),
   );
+  slashEl.querySelector<HTMLElement>(".slash-row.active")?.scrollIntoView({ block: "nearest" });
   clampStudio();
 }
 
@@ -2135,41 +2137,216 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
     return;
   }
 
-  const urls = extractUrls(text);
+  // ---- Interactive Rich Tink Slash Commands (/voice, /3d, /portal, /sketch, /pdf, /slides, /cite, /map, /math, /code, /social, /music, /web) ----
+  const toHttps = (rest: string) => ["https", rest.replace(/^\/+/, "")].join("://");
+  const ensureUrl = (raw: string): string => {
+    const s = raw.trim();
+    if (/^https?:\/\//i.test(s)) return s;
+    if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/\S*$/i.test(s)) return toHttps(s);
+    return s;
+  };
+  const spotOpt = isNew ? { x: pos.x, y: pos.y } : undefined;
+  const pickFileForSpot = (accept: string) => {
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = accept;
+    inp.style.display = "none";
+    document.body.appendChild(inp);
+    inp.addEventListener("change", () => {
+      if (inp.files && inp.files.length > 0) {
+        void uploadFilesToCanvas(inp.files, {
+          cardId: editId,
+          worldX: spotOpt?.x,
+          worldY: spotOpt?.y,
+        });
+      }
+      inp.remove();
+    });
+    inp.click();
+  };
+
+  if (/^\/(?:voice|mic|record)\s*$/i.test(trimmed)) {
+    void toggleVoiceRecording(editId, spotOpt);
+    return;
+  }
+  if (/^\/audio\s*$/i.test(trimmed)) {
+    pickFileForSpot("audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac");
+    return;
+  }
+  if (/^\/(?:3d|tink3d)(?:\s+tink)?\s*$/i.test(trimmed)) {
+    void drop3dTinkMascot(editId, spotOpt);
+    return;
+  }
+  if (/^\/(?:glb|model)\s*$/i.test(trimmed)) {
+    pickFileForSpot(".glb,.gltf,model/gltf-binary");
+    return;
+  }
+  if (/^\/(?:pdf|quote)\s*$/i.test(trimmed)) {
+    pickFileForSpot(".pdf,application/pdf");
+    return;
+  }
+  if (/^\/(?:slides|deck|pptx|docx)\s*$/i.test(trimmed)) {
+    pickFileForSpot(".pptx,.key,.docx,.pages");
+    return;
+  }
+  if (/^\/(?:portal|board|field|doorway)\s*$/i.test(trimmed)) {
+    void createFieldPortalCard(spotOpt, editId);
+    return;
+  }
+
+  let effectiveText = text;
+  let effectiveColor = color;
+  let extraMeta: Card["meta"] | undefined;
+  let overrideW: number | undefined;
+  let overrideH: number | undefined;
+
+  const portalMatch = trimmed.match(/^\/(?:portal|board|field|doorway)\s+([^\r\n]+)(?:[\r\n]+([\s\S]*))?$/i);
+  if (portalMatch) {
+    const slug = portalMatch[1]
+      .trim()
+      .replace(/^\[\[field:|\]\]$/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    if (slug) {
+      const rest = (portalMatch[2] || "").trim();
+      effectiveText = rest ? `[[field:${slug}]]\n${rest}` : `[[field:${slug}]]`;
+      if (isNew && effectiveColor === "paper") effectiveColor = "sage";
+      overrideW = 260;
+      overrideH = 340;
+    }
+  }
+
+  const sketchMatch = trimmed.match(/^\/(?:sketch|draw|whiteboard)(?:[ \t]+([^\r\n]+))?(?:[\r\n]+([\s\S]*))?$/i);
+  if (sketchMatch) {
+    const titleStr = (sketchMatch[1] || "Sketch").trim();
+    const rest = (sketchMatch[2] || "").trim();
+    effectiveText = [`**${titleStr}**`, rest].filter(Boolean).join("\n");
+    const prevSketch = editId ? spatialIndex.cardById.get(editId)?.meta?.sketch : undefined;
+    extraMeta = { sketch: prevSketch || { w: 600, h: 360, strokes: [] } };
+    overrideW = Math.max(pos.w, 340);
+    overrideH = Math.max(pos.h, 270);
+  }
+
+  const mathMatch = trimmed.match(/^\/(?:math|latex|eq)\s+([\s\S]+)$/i);
+  if (mathMatch) {
+    const expr = mathMatch[1].trim();
+    effectiveText = expr.includes("$") ? expr : `$$\n${expr}\n$$`;
+  }
+
+  const codeCmdMatch = trimmed.match(/^\/(code|snippet|github|gh)(?:[ \t]+([^\r\n]*))?(?:[\r\n]+([\s\S]+))?$/i);
+  if (codeCmdMatch) {
+    const cmdWord = codeCmdMatch[1].toLowerCase();
+    const arg1 = (codeCmdMatch[2] || "").trim();
+    const restBody = (codeCmdMatch[3] || "").trimEnd();
+    const ghSlugMatch = arg1.match(/^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:#(\d+))?$/);
+    if ((cmdWord === "github" || cmdWord === "gh" || !restBody) && (ghSlugMatch || /github\.com\//i.test(arg1))) {
+      const ghUrl = ghSlugMatch
+        ? toHttps(
+            ghSlugMatch[2]
+              ? `github.com/${ghSlugMatch[1]}/issues/${ghSlugMatch[2]}`
+              : `github.com/${ghSlugMatch[1]}`,
+          )
+        : ensureUrl(arg1);
+      effectiveText = [ghUrl, restBody.trim()].filter(Boolean).join("\n");
+    } else if (restBody && !restBody.trimStart().startsWith("```")) {
+      const lang = arg1 || "ts";
+      effectiveText = `\`\`\`${lang}\n${restBody}\n\`\`\``;
+    } else if (arg1 && !restBody) {
+      effectiveText = `\`\`\`ts\n${arg1}\n\`\`\``;
+    }
+  }
+
+  const citeMatch = trimmed.match(/^\/(cite|paper|arxiv|doi|pubmed)\s+([^\r\n]+)(?:[\r\n]+([\s\S]*))?$/i);
+  if (citeMatch) {
+    const kindWord = citeMatch[1].toLowerCase();
+    const rawId = citeMatch[2].trim();
+    const rest = (citeMatch[3] || "").trim();
+    let paperUrl = ensureUrl(rawId);
+    const arxivClean = rawId.replace(/^arxiv:/i, "");
+    const doiClean = rawId.replace(/^doi:/i, "");
+    const pmidClean = rawId.replace(/^(?:pmid|pubmed):/i, "");
+    if (/^\d{4}\.\d{4,5}(?:v\d+)?$/i.test(arxivClean) || (kindWord === "arxiv" && !/^https?:\/\//i.test(paperUrl))) {
+      paperUrl = toHttps(`arxiv.org/abs/${arxivClean}`);
+    } else if (/^10\.\d{4,9}\/\S+$/i.test(doiClean) || (kindWord === "doi" && !/^https?:\/\//i.test(paperUrl))) {
+      paperUrl = toHttps(`doi.org/${doiClean}`);
+    } else if (/^\d{5,10}$/.test(pmidClean) && (kindWord === "pubmed" || /^pmid:/i.test(rawId))) {
+      paperUrl = toHttps(`pubmed.ncbi.nlm.nih.gov/${pmidClean}/`);
+    }
+    effectiveText = [paperUrl, rest].filter(Boolean).join("\n");
+  }
+
+  const mapMatch = trimmed.match(/^\/(?:map|location|place|geo)\s+([^\r\n]+)(?:[\r\n]+([\s\S]*))?$/i);
+  const bareAddressMatch =
+    !mapMatch &&
+    !trimmed.startsWith("/") &&
+    trimmed.match(
+      /^(\d{1,6}\s+[A-Za-z0-9.\s]{2,42}\b(?:St|Street|Ave|Avenue|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Way|Ct|Court|Pl|Place|Pkwy|Parkway|Hwy|Highway|Cir|Circle|Ter|Terrace)\b[^\r\n,]*,\s*[A-Za-z0-9.,\s-]{2,60})$/i,
+    );
+  if (mapMatch) {
+    const rawLoc = mapMatch[1].trim();
+    const rest = (mapMatch[2] || "").trim();
+    const maybeUrl = ensureUrl(rawLoc);
+    if (/^https?:\/\//i.test(maybeUrl)) {
+      effectiveText = [maybeUrl, rest].filter(Boolean).join("\n");
+    } else if (/^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?/.test(rawLoc)) {
+      effectiveText = [`📍 ${rawLoc}`, rest].filter(Boolean).join("\n");
+    } else {
+      const osmSearch = toHttps(`www.openstreetmap.org/search?query=${encodeURIComponent(rawLoc)}`);
+      effectiveText = [osmSearch, rest].filter(Boolean).join("\n");
+    }
+  } else if (bareAddressMatch) {
+    const addr = bareAddressMatch[1].trim();
+    effectiveText = `${addr}\n${toHttps(`www.openstreetmap.org/search?query=${encodeURIComponent(addr)}`)}`;
+  }
+
+  const urlSlashMatch = trimmed.match(
+    /^\/(?:social|post|tweet|bsky|reddit|music|podcast|spotify|soundcloud|web|article|link|pdf|quote|slides|deck|pptx|docx|voice|audio)\s+([^\r\n]+)(?:[\r\n]+([\s\S]*))?$/i,
+  );
+  if (urlSlashMatch) {
+    const firstArg = ensureUrl(urlSlashMatch[1]);
+    const rest = (urlSlashMatch[2] || "").trim();
+    effectiveText = [firstArg, rest].filter(Boolean).join("\n");
+  }
+
+  const urls = extractUrls(effectiveText);
 
   if (isNew) {
     const cx = pos.x + pos.w / 2;
     const cy = pos.y + pos.h / 2;
     const box = findContainingBox(cx, cy);
-    const cmdKind = matchCommand(trimmed.split("\n")[0] || "")?.command?.kind;
+    const cmdKind = matchCommand(effectiveText.trim().split("\n")[0] || "")?.command?.kind;
     const initW =
-      cmdKind === "shell"
+      overrideW ??
+      (cmdKind === "shell"
         ? Math.max(pos.w, DEFAULT_TERM_W)
         : cmdKind === "agent"
           ? Math.max(pos.w, DEFAULT_AGENT_W)
           : cmdKind === "chat"
             ? Math.max(pos.w, DEFAULT_CHAT_W)
-            : pos.w;
+            : pos.w);
     const initH =
-      cmdKind === "shell"
+      overrideH ??
+      (cmdKind === "shell"
         ? Math.max(pos.h, DEFAULT_TERM_H)
         : cmdKind === "agent"
           ? Math.max(pos.h, DEFAULT_AGENT_H)
           : cmdKind === "chat"
             ? Math.max(pos.h, DEFAULT_CHAT_H)
-            : pos.h;
+            : pos.h);
     void transport
       .sync({
         action: "put_card",
         field: currentField,
         card: {
-          text,
+          text: effectiveText,
           x: pos.x,
           y: pos.y,
           w: initW,
           h: initH,
-          color,
+          color: effectiveColor,
           boxId: box ? box.id : null,
+          ...(extraMeta ? { meta: extraMeta } : {}),
         },
       })
       .then((nextSnap) => {
@@ -2193,8 +2370,9 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
     } else {
       const existing = spatialIndex.cardById.get(editId);
       if (existing) {
-        existing.text = text;
-        existing.color = color;
+        existing.text = effectiveText;
+        existing.color = effectiveColor;
+        if (extraMeta) existing.meta = { ...existing.meta, ...extraMeta };
         renderAll();
       }
       void transport
@@ -2202,7 +2380,14 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           withClientRev({
             action: "put_card",
             field: currentField,
-            card: { id: editId, text, color },
+            card: {
+              id: editId,
+              text: effectiveText,
+              color: effectiveColor,
+              ...(overrideW ? { w: overrideW } : {}),
+              ...(overrideH ? { h: overrideH } : {}),
+              ...(extraMeta ? { meta: extraMeta } : {}),
+            },
           }),
         )
         .then(() => {
@@ -4174,13 +4359,16 @@ function syncVoiceButtonUi(recording: boolean, label = "+ Voice"): void {
   }
 }
 
-async function toggleVoiceRecording(targetCardId: string | null = null): Promise<void> {
+async function toggleVoiceRecording(
+  targetCardId: string | null = null,
+  draftSpot?: { x: number; y: number },
+): Promise<void> {
   if (voiceRecorder.active) {
     syncVoiceButtonUi(false, "Saving…");
     try {
       const rec = await voiceRecorder.stop();
       const base64Data = await fileToBase64(rec.file);
-      const spot = freeSpotInView(330, 175);
+      const spot = voiceDraftPos ?? freeSpotInView(330, 175);
       await transport.uploadAsset({
         field: currentField,
         filename: rec.file.name,
@@ -4194,6 +4382,7 @@ async function toggleVoiceRecording(targetCardId: string | null = null): Promise
         y: voiceTargetCardId ? undefined : spot.y,
       });
       voiceTargetCardId = null;
+      voiceDraftPos = null;
       showToast(
         rec.transcript
           ? "Added voice note + live transcript"
@@ -4208,6 +4397,7 @@ async function toggleVoiceRecording(targetCardId: string | null = null): Promise
   }
 
   voiceTargetCardId = targetCardId;
+  voiceDraftPos = draftSpot ?? null;
   if (mediaDialog.open) mediaDialog.close();
   try {
     await voiceRecorder.start((elapsedSec) => {
@@ -4217,6 +4407,7 @@ async function toggleVoiceRecording(targetCardId: string | null = null): Promise
     showToast("🎙 Recording voice note… Click Stop when finished (Esc cancels)");
   } catch (e) {
     voiceTargetCardId = null;
+    voiceDraftPos = null;
     syncVoiceButtonUi(false);
     showToast(e instanceof Error ? e.message : String(e));
   }
@@ -4256,14 +4447,17 @@ async function createSketchCard(): Promise<void> {
   }
 }
 
-async function drop3dTinkMascot(targetCardId: string | null = null): Promise<void> {
+async function drop3dTinkMascot(
+  targetCardId: string | null = null,
+  draftSpot?: { x: number; y: number },
+): Promise<void> {
   if (mediaDialog.open) mediaDialog.close();
   showToast("Tinking.... crafting 3D Tink (.glb)");
   try {
     const glbBytes = buildTinkMascotGlb();
     const file = new File([glbBytes as unknown as BlobPart], "Tink.glb", { type: "model/gltf-binary" });
     const base64Data = await fileToBase64(file);
-    const spot = freeSpotInView(320, 260);
+    const spot = draftSpot ?? freeSpotInView(320, 260);
     await transport.uploadAsset({
       field: currentField,
       filename: "Tink.glb",
@@ -4279,16 +4473,19 @@ async function drop3dTinkMascot(targetCardId: string | null = null): Promise<voi
   }
 }
 
-async function createFieldPortalCard(): Promise<void> {
+async function createFieldPortalCard(
+  draftSpot?: { x: number; y: number },
+  targetCardId: string | null = null,
+): Promise<void> {
   const others = allFields().filter((f) => f !== currentField);
   const suggestion = others[0] || "ideas";
   const picked = await ask({
-    title: "Doorway to another Field",
+    title: "Portal to another Field",
     message: others.length > 0
       ? `Existing Fields: ${others.slice(0, 6).map((f) => `${fieldTitle(f)} (${f})`).join(", ")}`
-      : "Enter a Field ID to link as a portal card on this board.",
+      : "Enter a Field ID to open an interdimensional portal on this board.",
     input: { label: "Field ID", value: suggestion, placeholder: "ideas" },
-    ok: "Drop Portal Tink",
+    ok: "Open Portal",
   });
   if (typeof picked !== "string" || !picked.trim()) return;
   const slug = picked
@@ -4297,25 +4494,24 @@ async function createFieldPortalCard(): Promise<void> {
     .replace(/[^a-z0-9_-]+/g, "-")
     .replace(/^-+|-+$/g, "");
   if (!slug) return;
-  const existingPortals = snapshot.doc.cards.filter((c) => /\[\[field:[a-zA-Z0-9_-]+\]\]/.test(c.text));
-  const nextPortalColor: CardColor =
-    existingPortals.length % 2 === 1 ? "peach" : "sky";
-  const spot = freeSpotInView(260, 340);
+  const spot = draftSpot ?? freeSpotInView(260, 340);
   await transport.sync(
     withClientRev({
       action: "put_card",
       field: currentField,
-      card: {
-        text: `[[field:${slug}]]`,
-        x: spot.x,
-        y: spot.y,
-        w: 260,
-        h: 340,
-        color: nextPortalColor,
-      },
+      card: targetCardId
+        ? { id: targetCardId, text: `[[field:${slug}]]`, w: 260, h: 340, color: "sage" }
+        : {
+            text: `[[field:${slug}]]`,
+            x: spot.x,
+            y: spot.y,
+            w: 260,
+            h: 340,
+            color: "sage",
+          },
     }),
   );
-  showToast(`Opened ${nextPortalColor === "peach" ? "orange" : "blue"} portal to "${slug}"`);
+  showToast(`Opened portal to "${slug}"`);
 }
 
 btnAddSketch?.addEventListener("click", () => {

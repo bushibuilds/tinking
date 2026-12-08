@@ -7894,16 +7894,20 @@ function parseMapUrl(rawUrl) {
     const hashMatch = u.hash.match(/map=(\d+)\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)/);
     const mlat = u.searchParams.get("mlat");
     const mlon = u.searchParams.get("mlon");
+    const q = (u.searchParams.get("query") || u.searchParams.get("q") || "").trim();
     const lat = hashMatch ? Number(hashMatch[2]) : mlat ? Number(mlat) : void 0;
     const lon = hashMatch ? Number(hashMatch[3]) : mlon ? Number(mlon) : void 0;
-    const zoom = hashMatch ? Number(hashMatch[1]) : 14;
+    const zoom = hashMatch ? Number(hashMatch[1]) : 13;
     if (lat !== void 0 && lon !== void 0 && Number.isFinite(lat) && Number.isFinite(lon)) {
       return {
-        label: u.searchParams.get("query") || `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+        label: q || `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
         lat,
         lon,
         zoom
       };
+    }
+    if (q) {
+      return { label: q, query: q, zoom };
     }
   }
   if (host.startsWith("google.") && u.pathname.startsWith("/maps") || host.startsWith("maps.google.")) {
@@ -7967,6 +7971,28 @@ async function tryUnfurlSpecialUrl(rawUrl, deps) {
   const parts = u.pathname.split("/").filter(Boolean);
   const mapInfo = parseMapUrl(rawUrl);
   if (mapInfo) {
+    if ((mapInfo.lat === void 0 || mapInfo.lon === void 0) && mapInfo.query) {
+      const geoRaw = await deps.fetchText(
+        `${proto}//nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(mapInfo.query)}`,
+        "application/json"
+      );
+      if (geoRaw) {
+        try {
+          const hits = JSON.parse(geoRaw);
+          const hit = Array.isArray(hits) ? hits[0] : void 0;
+          const glat = hit?.lat ? Number(hit.lat) : NaN;
+          const glon = hit?.lon ? Number(hit.lon) : NaN;
+          if (Number.isFinite(glat) && Number.isFinite(glon)) {
+            mapInfo.lat = glat;
+            mapInfo.lon = glon;
+            if (hit?.name && mapInfo.label === mapInfo.query) {
+              mapInfo.label = hit.display_name ? hit.display_name.split(",").slice(0, 2).join(",").trim() : hit.name;
+            }
+          }
+        } catch {
+        }
+      }
+    }
     return {
       url: rawUrl,
       domain: u.hostname,
@@ -10362,6 +10388,16 @@ var COMMANDS = [
     example: "/data  | item | qty |"
   },
   {
+    name: "table",
+    aliases: ["csv", "sheet"],
+    kind: "data",
+    primary: true,
+    summary: "CSV or spreadsheet rows as a live table",
+    hint: "Holds a CSV or table ready to wire into /compute.",
+    skeleton: "/table\nitem,qty\n|",
+    example: "/table  item,qty"
+  },
+  {
     name: "compute",
     aliases: [],
     kind: "compute",
@@ -10404,6 +10440,16 @@ var COMMANDS = [
     example: "/ai Summarise this box"
   },
   {
+    name: "chat",
+    aliases: [],
+    kind: "chat",
+    primary: true,
+    summary: "A back-and-forth with an AI",
+    hint: "A running conversation with an AI.",
+    skeleton: "/chat |",
+    example: "/chat Pricing ideas"
+  },
+  {
     name: "sh",
     aliases: ["term"],
     kind: "shell",
@@ -10414,13 +10460,134 @@ var COMMANDS = [
     example: "/sh git status"
   },
   {
-    name: "chat",
-    aliases: [],
-    kind: "chat",
-    summary: "A back-and-forth with an AI",
-    hint: "A running conversation with an AI.",
-    skeleton: "/chat |",
-    example: "/chat Pricing ideas"
+    name: "portal",
+    aliases: ["board", "field", "doorway"],
+    kind: "rich",
+    primary: true,
+    summary: "Swirling portal doorway to another Field",
+    hint: "Opens an interdimensional portal to another Field (type a Field name or leave blank to pick).",
+    skeleton: "/portal |",
+    example: "/portal ideas"
+  },
+  {
+    name: "voice",
+    aliases: ["audio", "mic", "record"],
+    kind: "rich",
+    primary: true,
+    summary: "Record a voice note or attach audio",
+    hint: "Save to record a voice note with waveform & AI transcript, or paste an audio link.",
+    skeleton: "/voice |",
+    example: "/voice  (Save to record)"
+  },
+  {
+    name: "sketch",
+    aliases: ["draw", "whiteboard"],
+    kind: "rich",
+    primary: true,
+    summary: "Freehand whiteboard card you can draw on",
+    hint: "Creates a freehand sketch Tink with ink swatches, eraser & AI PNG.",
+    skeleton: "/sketch |",
+    example: "/sketch System flow"
+  },
+  {
+    name: "3d",
+    aliases: ["glb", "model", "tink3d"],
+    kind: "rich",
+    primary: true,
+    summary: "Spinning 3D Tink or .glb model",
+    hint: "Save to drop spinning 3D Tink, or type /glb to pick a .glb 3D model file.",
+    skeleton: "/3d |",
+    example: "/3d  (or /glb to upload)"
+  },
+  {
+    name: "cite",
+    aliases: ["paper", "arxiv", "doi", "pubmed"],
+    kind: "rich",
+    primary: true,
+    summary: "Paper card from DOI, arXiv or PubMed",
+    hint: "Enter an arXiv ID, DOI, PubMed ID or paper link for authors, abstract & BibTeX.",
+    skeleton: "/cite |",
+    example: "/cite arxiv:1706.03762"
+  },
+  {
+    name: "pdf",
+    aliases: ["quote"],
+    kind: "rich",
+    primary: true,
+    summary: "Inline PDF viewer with pull-out quotes",
+    hint: "Save to pick a PDF file (with Highlight & Quote), or paste a PDF link.",
+    skeleton: "/pdf |",
+    example: "/pdf  (pick PDF or paste link)"
+  },
+  {
+    name: "code",
+    aliases: ["snippet", "github", "gh"],
+    kind: "rich",
+    primary: true,
+    summary: "Syntax-highlighted code or GitHub card",
+    hint: "Write syntax-highlighted code, or enter owner/repo or a GitHub PR/issue/file link.",
+    skeleton: "/code ts\n|",
+    example: "/code ts  or  /github owner/repo"
+  },
+  {
+    name: "math",
+    aliases: ["latex", "eq"],
+    kind: "rich",
+    primary: true,
+    summary: "LaTeX math equation rendered inline",
+    hint: "Renders LaTeX math natively (write an equation after /math or inside $$ ... $$).",
+    skeleton: "/math |",
+    example: "/math e^{i\\pi} + 1 = 0"
+  },
+  {
+    name: "map",
+    aliases: ["location", "place", "geo"],
+    kind: "rich",
+    primary: true,
+    summary: "Street map from coordinates or map link",
+    hint: "Enter lat, lon (Label), a city/place, or a Google, Apple or OpenStreetMap link.",
+    skeleton: "/map |",
+    example: "/map 38.7223, -9.1393 (Lisbon)"
+  },
+  {
+    name: "social",
+    aliases: ["post", "tweet", "bsky", "reddit"],
+    kind: "rich",
+    primary: true,
+    summary: "Native X, Bluesky, Reddit, TikTok or IG post",
+    hint: "Paste an X, Bluesky, Reddit, TikTok or Instagram link to render a post Tink.",
+    skeleton: "/social |",
+    example: "/social bsky.app/profile/..."
+  },
+  {
+    name: "music",
+    aliases: ["podcast", "spotify", "soundcloud"],
+    kind: "rich",
+    primary: true,
+    summary: "Inline Spotify, SoundCloud or Podcast player",
+    hint: "Paste a Spotify, SoundCloud or Apple Podcasts link to play inline.",
+    skeleton: "/music |",
+    example: "/music open.spotify.com/track/..."
+  },
+  {
+    name: "slides",
+    aliases: ["deck", "pptx", "docx"],
+    kind: "rich",
+    primary: true,
+    summary: "Slide or doc strip (.pptx, .key, .docx, Docs)",
+    hint: "Save to pick a .pptx, .key, .docx or .pages file, or paste a Google Docs/Slides link.",
+    skeleton: "/slides |",
+    example: "/slides  (pick deck or Docs link)"
+  },
+  {
+    name: "web",
+    aliases: ["article", "link"],
+    kind: "rich",
+    primary: true,
+    summary: "Web link card with AI-readable article text",
+    hint: "Paste a web address to unfurl it and save the article's readable text for AI Tinks.",
+    skeleton: "/web |",
+    example: "/web en.wikipedia.org/wiki/..."
   },
   {
     name: "claude",
@@ -10463,7 +10630,7 @@ function harnessForWord(word) {
 function matchCommand(firstLine) {
   const line = firstLine.trimStart();
   if (/^\?(\s|$)/.test(line)) return { word: "?", command: BY_WORD.get("?"), suggestion: null };
-  const m = line.match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)/);
+  const m = line.match(/^\/([a-zA-Z][a-zA-Z0-9_-]*|3[dD](?=\s|$))/);
   if (!m) return null;
   const word = m[1].toLowerCase();
   const command = BY_WORD.get(word) ?? null;
@@ -10661,10 +10828,10 @@ function parseCardUncached(text) {
     kind = "result";
     isActionable = false;
     body = trimmed.slice(1).trim();
-  } else if (/^\/(?:data|records|types)(?:\s|$|\(|\[)/i.test(firstLine)) {
+  } else if (/^\/(?:data|records|types|table|csv|sheet)(?:\s|$|\(|\[)/i.test(firstLine)) {
     kind = "data";
     isActionable = true;
-    const afterCmd = firstLine.replace(/^\/(?:data|records|types)\s*/i, "");
+    const afterCmd = firstLine.replace(/^\/(?:data|records|types|table|csv|sheet)\s*/i, "");
     const depthMatch = afterCmd.match(/\((shallow|deep)\)/i);
     dataDepth = depthMatch?.[1]?.toLowerCase() === "shallow" ? "shallow" : "deep";
     const fileMatch = afterCmd.match(/\bfile:([^\s\]]+)/i);
@@ -18390,7 +18557,7 @@ ${prepared.section}`;
 
 // src/engine/guide.ts
 function commandRows() {
-  const rows = COMMANDS.map((c) => {
+  const rows = COMMANDS.filter((c) => c.kind !== "rich").map((c) => {
     const names = [c.name === "?" ? "? <expr>" : `/${c.name}`, ...c.aliases.map((a) => `/${a}`)].join(", ");
     return `| \`${names}\` | ${c.summary} | \`${c.example}\` |`;
   });
@@ -18409,7 +18576,8 @@ Cards hold things. Wires pass things. Boxes group things. A slash on a card's fi
 
 ${commandRows()}
 
-- A card with no command is a note. It can hold checklists (\`- [ ]\`), links, and files.
+- A card with no command is a note. It can hold checklists (\`- [ ]\`), links, files, and \`$...$\` / \`$$...$$\` LaTeX math.
+- Rich Tink slash commands (\`/portal <field>\`, \`/sketch\`, \`/voice\`, \`/3d\`, \`/cite <arxiv|doi|pubmed>\`, \`/pdf\`, \`/code <lang>\`, \`/math <latex>\`, \`/map <lat, lon>\`, \`/social <url>\`, \`/music <url>\`, \`/slides\`, \`/web <url>\`) create visual cards without triggering AI runs.
 - Any other \`/word\` is a note and never runs. Do not invent commands. A role is an option: \`/ai [role=reviewer] ...\`.
 - Options go in brackets on the first line: \`[harness= model= effort= role= sees= session=]\`. Changing only options never starts a run.
 - \`/ask\` with numbered lines offers choices; with none, the person types an answer. Either way the answer flows on as the card's output.

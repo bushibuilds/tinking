@@ -1909,7 +1909,7 @@ function extractInlineMapLines(text: string): Array<{ url: string; map: NonNulla
   const out: Array<{ url: string; map: NonNullable<UnfurledLink["map"]> }> = [];
   const proto = (typeof window !== "undefined" ? window.location.protocol : "http:").replace(/^http:$/, "https:");
   for (const line of text.split(/\r?\n/)) {
-    const m = line.trim().match(/^(?:📍|geo:)\s*(.+)$/i);
+    const m = line.trim().match(/^(?:📍|geo:|\/(?:map|location|place|geo)\b)\s*(.+)$/i);
     if (!m) continue;
     const raw = m[1]!.trim();
     const cm = raw.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*\(([^)]+)\))?$/);
@@ -2563,7 +2563,9 @@ function renderMediaSegments(
   const richFallbacks = framelessMediaOnly ? [] : extractClientRichFallbacks(card.text);
   const inlineMaps = framelessMediaOnly ? [] : extractInlineMapLines(card.text);
   const portals = framelessMediaOnly ? [] : extractFieldPortalTargets(card.text);
-  const hasSketch = !framelessMediaOnly && Boolean(card.meta?.sketch);
+  const hasSketch =
+    !framelessMediaOnly &&
+    (Boolean(card.meta?.sketch) || /^\s*\/(?:sketch|draw|whiteboard)(?:\s|$)/i.test(card.text));
   if (
     attachments.length === 0 &&
     unfurls.length === 0 &&
@@ -3648,9 +3650,37 @@ export function renderCards(
       const body = document.createElement("div");
       body.className = "card-body";
 
-      const lines = card.text.split("\n");
+      const faceText = (() => {
+        if (kind !== "idea") return card.text;
+        const trimmedAll = card.text.trim();
+        const mathMatch = trimmedAll.match(/^\/(?:math|latex|eq)(?:\s+([\s\S]+))?$/i);
+        if (mathMatch && mathMatch[1]) {
+          const expr = mathMatch[1].trim();
+          return expr.includes("$") ? expr : `$$\n${expr}\n$$`;
+        }
+        const codeMatch = trimmedAll.match(/^\/(?:code|snippet)(?:[ \t]+([a-zA-Z0-9_+-]+))?\r?\n([\s\S]+)$/i);
+        if (codeMatch && codeMatch[2] && !codeMatch[2].trimStart().startsWith("```")) {
+          const lang = (codeMatch[1] || "ts").trim();
+          return `\`\`\`${lang}\n${codeMatch[2].trimEnd()}\n\`\`\``;
+        }
+        const sketchMatch = trimmedAll.match(/^\/(?:sketch|draw|whiteboard)(?:[ \t]+([^\r\n]+))?([\s\S]*)$/i);
+        if (sketchMatch) {
+          const titlePart = (sketchMatch[1] || "").trim();
+          const restPart = (sketchMatch[2] || "").trim();
+          return [titlePart ? `**${titlePart}**` : "", restPart].filter(Boolean).join("\n");
+        }
+        const linkCmdMatch = trimmedAll.match(
+          /^\/(?:cite|paper|arxiv|doi|pubmed|social|post|tweet|bsky|reddit|music|podcast|spotify|soundcloud|web|article|link|pdf|quote|slides|deck|pptx|docx|github|gh|voice|audio)[ \t]+([\s\S]+)$/i,
+        );
+        if (linkCmdMatch && linkCmdMatch[1]) {
+          return linkCmdMatch[1].trim();
+        }
+        return card.text;
+      })();
+
+      const lines = faceText.split("\n");
       const todoByLine = new Map<number, { checked: boolean; text: string }>();
-      if (parsed?.todos) {
+      if (parsed?.todos && faceText === card.text) {
         for (const t of parsed.todos) {
           todoByLine.set(t.lineIndex, { checked: t.checked, text: t.text });
         }
@@ -3661,7 +3691,8 @@ export function renderCards(
         const trimmed = rawLine.trim();
         if (!trimmed) return false;
         if (/^\[\[field:[a-zA-Z0-9_-]+\]\]$/.test(trimmed)) return true;
-        if (/^(?:📍|geo:)\s*.+$/i.test(trimmed)) return true;
+        if (/^\/(?:portal|board|field|doorway)\s+[a-zA-Z0-9_ -]+$/i.test(trimmed)) return true;
+        if (/^(?:📍|geo:|\/(?:map|location|place|geo)\b)\s*.+$/i.test(trimmed)) return true;
         if (DIRECT_PDF_LINE_RE.test(trimmed) || DIRECT_AUDIO_URL_RE.test(trimmed)) return true;
         if (parseClientRichLinkFallback(trimmed) !== null) return true;
         const clean = stripBoldOrItalicWrapper(trimmed);
@@ -3764,11 +3795,11 @@ export function renderCards(
         body.appendChild(promptWrap);
       } else if (
         kind === "idea" &&
-        (/```[a-zA-Z0-9_+-]*\n[\s\S]*```/.test(card.text) || /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/.test(card.text))
+        (/```[a-zA-Z0-9_+-]*\n[\s\S]*```/.test(faceText) || /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/.test(faceText))
       ) {
         const mdWrap = document.createElement("div");
         mdWrap.className = "chat-md";
-        mdWrap.innerHTML = renderChatMarkdown(card.text);
+        mdWrap.innerHTML = renderChatMarkdown(faceText);
         body.appendChild(mdWrap);
       } else {
         renderTextLines(lines, 0, body);

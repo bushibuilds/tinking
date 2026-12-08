@@ -2,7 +2,7 @@
 // engine parser and the browser canvas both read it. If a command is not here,
 // it does not exist: an unknown /word is a plain note, never an AI run.
 
-export type CommandKind = "data" | "compute" | "condition" | "ask" | "agent" | "shell" | "chat";
+export type CommandKind = "data" | "compute" | "condition" | "ask" | "agent" | "shell" | "chat" | "rich";
 
 export interface CommandInfo {
   /** What the person types, without the slash ("?" for the condition shorthand). */
@@ -27,6 +27,9 @@ export const COMMANDS: CommandInfo[] = [
   { name: "data", aliases: ["records", "types"], kind: "data", primary: true,
     summary: "Holds a table other Tinks can use", hint: "Holds a table. Paste rows, or point at a file.",
     skeleton: "/data\n| item | qty |\n| --- | --- |\n| | |", example: "/data  | item | qty |" },
+  { name: "table", aliases: ["csv", "sheet"], kind: "data", primary: true,
+    summary: "CSV or spreadsheet rows as a live table", hint: "Holds a CSV or table ready to wire into /compute.",
+    skeleton: "/table\nitem,qty\n|", example: "/table  item,qty" },
   { name: "compute", aliases: [], kind: "compute", primary: true, needsInput: true,
     summary: "Filters, sorts and adds up a table", hint: "Works on a table. Needs a data Tink wired in.",
     skeleton: "/compute |", example: "/compute filter qty > 2 | sum qty" },
@@ -39,12 +42,51 @@ export const COMMANDS: CommandInfo[] = [
   { name: "ai", aliases: ["agent"], kind: "agent", primary: true,
     summary: "Asks an AI; can read & build on the Field", hint: "Asks your default AI (can also add Tinks, Boxes, Wires & images to the Field).",
     skeleton: "/ai |", example: "/ai Summarise this box" },
+  { name: "chat", aliases: [], kind: "chat", primary: true,
+    summary: "A back-and-forth with an AI", hint: "A running conversation with an AI.",
+    skeleton: "/chat |", example: "/chat Pricing ideas" },
   { name: "sh", aliases: ["term"], kind: "shell", primary: true,
     summary: "Runs a command on your computer", hint: "Runs a shell command on this computer when you press Run.",
     skeleton: "/sh |", example: "/sh git status" },
-  { name: "chat", aliases: [], kind: "chat",
-    summary: "A back-and-forth with an AI", hint: "A running conversation with an AI.",
-    skeleton: "/chat |", example: "/chat Pricing ideas" },
+  { name: "portal", aliases: ["board", "field", "doorway"], kind: "rich", primary: true,
+    summary: "Swirling portal doorway to another Field", hint: "Opens an interdimensional portal to another Field (type a Field name or leave blank to pick).",
+    skeleton: "/portal |", example: "/portal ideas" },
+  { name: "voice", aliases: ["audio", "mic", "record"], kind: "rich", primary: true,
+    summary: "Record a voice note or attach audio", hint: "Save to record a voice note with waveform & AI transcript, or paste an audio link.",
+    skeleton: "/voice |", example: "/voice  (Save to record)" },
+  { name: "sketch", aliases: ["draw", "whiteboard"], kind: "rich", primary: true,
+    summary: "Freehand whiteboard card you can draw on", hint: "Creates a freehand sketch Tink with ink swatches, eraser & AI PNG.",
+    skeleton: "/sketch |", example: "/sketch System flow" },
+  { name: "3d", aliases: ["glb", "model", "tink3d"], kind: "rich", primary: true,
+    summary: "Spinning 3D Tink or .glb model", hint: "Save to drop spinning 3D Tink, or type /glb to pick a .glb 3D model file.",
+    skeleton: "/3d |", example: "/3d  (or /glb to upload)" },
+  { name: "cite", aliases: ["paper", "arxiv", "doi", "pubmed"], kind: "rich", primary: true,
+    summary: "Paper card from DOI, arXiv or PubMed", hint: "Enter an arXiv ID, DOI, PubMed ID or paper link for authors, abstract & BibTeX.",
+    skeleton: "/cite |", example: "/cite arxiv:1706.03762" },
+  { name: "pdf", aliases: ["quote"], kind: "rich", primary: true,
+    summary: "Inline PDF viewer with pull-out quotes", hint: "Save to pick a PDF file (with Highlight & Quote), or paste a PDF link.",
+    skeleton: "/pdf |", example: "/pdf  (pick PDF or paste link)" },
+  { name: "code", aliases: ["snippet", "github", "gh"], kind: "rich", primary: true,
+    summary: "Syntax-highlighted code or GitHub card", hint: "Write syntax-highlighted code, or enter owner/repo or a GitHub PR/issue/file link.",
+    skeleton: "/code ts\n|", example: "/code ts  or  /github owner/repo" },
+  { name: "math", aliases: ["latex", "eq"], kind: "rich", primary: true,
+    summary: "LaTeX math equation rendered inline", hint: "Renders LaTeX math natively (write an equation after /math or inside $$ ... $$).",
+    skeleton: "/math |", example: "/math e^{i\\pi} + 1 = 0" },
+  { name: "map", aliases: ["location", "place", "geo"], kind: "rich", primary: true,
+    summary: "Street map from coordinates or map link", hint: "Enter lat, lon (Label), a city/place, or a Google, Apple or OpenStreetMap link.",
+    skeleton: "/map |", example: "/map 38.7223, -9.1393 (Lisbon)" },
+  { name: "social", aliases: ["post", "tweet", "bsky", "reddit"], kind: "rich", primary: true,
+    summary: "Native X, Bluesky, Reddit, TikTok or IG post", hint: "Paste an X, Bluesky, Reddit, TikTok or Instagram link to render a post Tink.",
+    skeleton: "/social |", example: "/social bsky.app/profile/..." },
+  { name: "music", aliases: ["podcast", "spotify", "soundcloud"], kind: "rich", primary: true,
+    summary: "Inline Spotify, SoundCloud or Podcast player", hint: "Paste a Spotify, SoundCloud or Apple Podcasts link to play inline.",
+    skeleton: "/music |", example: "/music open.spotify.com/track/..." },
+  { name: "slides", aliases: ["deck", "pptx", "docx"], kind: "rich", primary: true,
+    summary: "Slide or doc strip (.pptx, .key, .docx, Docs)", hint: "Save to pick a .pptx, .key, .docx or .pages file, or paste a Google Docs/Slides link.",
+    skeleton: "/slides |", example: "/slides  (pick deck or Docs link)" },
+  { name: "web", aliases: ["article", "link"], kind: "rich", primary: true,
+    summary: "Web link card with AI-readable article text", hint: "Paste a web address to unfurl it and save the article's readable text for AI Tinks.",
+    skeleton: "/web |", example: "/web en.wikipedia.org/wiki/..." },
   { name: "claude", aliases: ["claude-code"], kind: "agent",
     summary: "Asks Claude Code", hint: "Asks Claude Code.", skeleton: "/claude |", example: "/claude Review this plan" },
   { name: "codex", aliases: ["openai-codex"], kind: "agent",
@@ -75,7 +117,7 @@ export interface CommandMatch {
 export function matchCommand(firstLine: string): CommandMatch | null {
   const line = firstLine.trimStart();
   if (/^\?(\s|$)/.test(line)) return { word: "?", command: BY_WORD.get("?")!, suggestion: null };
-  const m = line.match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)/);
+  const m = line.match(/^\/([a-zA-Z][a-zA-Z0-9_-]*|3[dD](?=\s|$))/);
   if (!m) return null;
   const word = m[1].toLowerCase();
   const command = BY_WORD.get(word) ?? null;

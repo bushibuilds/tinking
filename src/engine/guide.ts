@@ -6,7 +6,7 @@
 import { COMMANDS } from "./commands.js";
 
 function commandRows(): string {
-  const rows = COMMANDS.map((c) => {
+  const rows = COMMANDS.filter((c) => c.kind !== "rich").map((c) => {
     const names = [c.name === "?" ? "? <expr>" : `/${c.name}`, ...c.aliases.map((a) => `/${a}`)].join(", ");
     return `| \`${names}\` | ${c.summary} | \`${c.example}\` |`;
   });
@@ -33,7 +33,8 @@ Cards hold things. Wires pass things. Boxes group things. A slash on a card's fi
 
 ${commandRows()}
 
-- A card with no command is a note. It can hold checklists (\`- [ ]\`), links, and files.
+- A card with no command is a note. It can hold checklists (\`- [ ]\`), links, files, and \`$...$\` / \`$$...$$\` LaTeX math.
+- Rich Tink slash commands (\`/portal <field>\`, \`/sketch\`, \`/voice\`, \`/3d\`, \`/cite <arxiv|doi|pubmed>\`, \`/pdf\`, \`/code <lang>\`, \`/math <latex>\`, \`/map <lat, lon>\`, \`/social <url>\`, \`/music <url>\`, \`/slides\`, \`/web <url>\`) create visual cards without triggering AI runs.
 - Any other \`/word\` is a note and never runs. Do not invent commands. A role is an option: \`/ai [role=reviewer] ...\`.
 - Options go in brackets on the first line: \`[harness= model= effort= role= sees= session=]\`. Changing only options never starts a run.
 - \`/ask\` with numbered lines offers choices; with none, the person types an answer. Either way the answer flows on as the card's output.

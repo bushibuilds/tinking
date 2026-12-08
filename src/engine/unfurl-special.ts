@@ -109,21 +109,25 @@ export function parseMapUrl(rawUrl: string): MapMeta | null {
   }
   const host = u.hostname.toLowerCase().replace(/^www\./, "");
 
-  // 1. OpenStreetMap: openstreetmap.org/#map=15/38.7139/-9.1394 or ?mlat=..&mlon=..
+  // 1. OpenStreetMap: openstreetmap.org/#map=15/38.7139/-9.1394 or ?mlat=..&mlon=.. or /search?query=..
   if (host === "openstreetmap.org" || host === "osm.org") {
     const hashMatch = u.hash.match(/map=(\d+)\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)/);
     const mlat = u.searchParams.get("mlat");
     const mlon = u.searchParams.get("mlon");
+    const q = (u.searchParams.get("query") || u.searchParams.get("q") || "").trim();
     const lat = hashMatch ? Number(hashMatch[2]) : mlat ? Number(mlat) : undefined;
     const lon = hashMatch ? Number(hashMatch[3]) : mlon ? Number(mlon) : undefined;
-    const zoom = hashMatch ? Number(hashMatch[1]) : 14;
+    const zoom = hashMatch ? Number(hashMatch[1]) : 13;
     if (lat !== undefined && lon !== undefined && Number.isFinite(lat) && Number.isFinite(lon)) {
       return {
-        label: u.searchParams.get("query") || `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+        label: q || `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
         lat,
         lon,
         zoom,
       };
+    }
+    if (q) {
+      return { label: q, query: q, zoom };
     }
   }
 
@@ -208,6 +212,29 @@ export async function tryUnfurlSpecialUrl(
   // ---- 1. Map URLs (OpenStreetMap, Google Maps, Apple Maps) ----
   const mapInfo = parseMapUrl(rawUrl);
   if (mapInfo) {
+    if ((mapInfo.lat === undefined || mapInfo.lon === undefined) && mapInfo.query) {
+      const geoRaw = await deps.fetchText(
+        `${proto}//nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(mapInfo.query)}`,
+        "application/json",
+      );
+      if (geoRaw) {
+        try {
+          const hits = JSON.parse(geoRaw) as Array<{ lat?: string; lon?: string; display_name?: string; name?: string }>;
+          const hit = Array.isArray(hits) ? hits[0] : undefined;
+          const glat = hit?.lat ? Number(hit.lat) : NaN;
+          const glon = hit?.lon ? Number(hit.lon) : NaN;
+          if (Number.isFinite(glat) && Number.isFinite(glon)) {
+            mapInfo.lat = glat;
+            mapInfo.lon = glon;
+            if (hit?.name && mapInfo.label === mapInfo.query) {
+              mapInfo.label = hit.display_name ? hit.display_name.split(",").slice(0, 2).join(",").trim() : hit.name;
+            }
+          }
+        } catch {
+          // keep fallback query map card
+        }
+      }
+    }
     return {
       url: rawUrl,
       domain: u.hostname,

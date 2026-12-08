@@ -409,15 +409,33 @@ export interface FieldPortalPreview {
 }
 
 const PORTAL_TOKEN_RE = /\[\[field:([a-zA-Z0-9_-]+)\]\]/g;
-const PURE_PORTAL_RE = /^\s*\[\[field:([a-zA-Z0-9_-]+)\]\]\s*$/;
+const PURE_PORTAL_RE = /^\s*(?:\[\[field:([a-zA-Z0-9_-]+)\]\]|\/(?:portal|board|field|doorway)\s+([a-zA-Z0-9_ -]+?))\s*$/i;
+
+function slugifyPortalTarget(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
 
 export function isPureFieldPortalText(text: string): boolean {
-  return PURE_PORTAL_RE.test(text || "");
+  const m = (text || "").match(PURE_PORTAL_RE);
+  if (!m) return false;
+  return Boolean(slugifyPortalTarget(m[1] || m[2] || ""));
 }
 
 export function extractFieldPortalTargets(text: string): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
+  const slashMatch = (text || "").trim().match(/^\/(?:portal|board|field|doorway)\s+([^\r\n]+)/i);
+  if (slashMatch?.[1]) {
+    const slug = slugifyPortalTarget(slashMatch[1].replace(/^\[\[field:|\]\]$/g, ""));
+    if (slug) {
+      seen.add(slug);
+      out.push(slug);
+    }
+  }
   PORTAL_TOKEN_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = PORTAL_TOKEN_RE.exec(text)) !== null) {
@@ -439,11 +457,11 @@ const MINI_WASH: Record<string, string> = {
   lavender: "#ede9fe",
 };
 
-function portalPolarityForColor(color: Card["color"] | undefined): "blue" | "orange" | "violet" | "emerald" {
-  if (color === "peach" || color === "butter") return "orange";
+function portalPolarityForColor(color: Card["color"] | undefined): "acid" | "gold" | "cyan" | "violet" {
+  if (color === "butter" || color === "peach") return "gold";
+  if (color === "sky") return "cyan";
   if (color === "lavender") return "violet";
-  if (color === "sage") return "emerald";
-  return "blue";
+  return "acid";
 }
 
 export function renderFieldPortalSegment(
@@ -457,13 +475,13 @@ export function renderFieldPortalSegment(
   wrap.className = "fw-media fw-portal-card";
   wrap.dataset.polarity = polarity;
   wrap.dataset.portalTarget = targetField;
-  wrap.title = `Drag to move · Double-click or press Step through to enter "${preview?.title || targetField}" (Colour toggles Blue / Orange portal)`;
+  wrap.title = `Drag to move · Double-click or press Step through to jump into "${preview?.title || targetField}"`;
 
   const title = preview?.title || targetField;
   const stats = preview
     ? preview.exists
       ? `${preview.cardCount} Tink${preview.cardCount === 1 ? "" : "s"}${preview.boxCount ? ` · ${preview.boxCount} box${preview.boxCount === 1 ? "" : "es"}` : ""}${preview.wireCount ? ` · ${preview.wireCount} wire${preview.wireCount === 1 ? "" : "s"}` : ""}`
-      : "New Field · opens on entry"
+      : "New dimension · opens on entry"
     : "Opening rift…";
 
   const shell = document.createElement("div");
@@ -473,23 +491,25 @@ export function renderFieldPortalSegment(
   corona.className = "fw-portal-corona";
   shell.appendChild(corona);
 
-  const plasma = document.createElement("div");
-  plasma.className = "fw-portal-plasma";
-  shell.appendChild(plasma);
-
-  // Swirling plasma filament arcs around the elliptical event horizon
-  const wisps = document.createElement("div");
-  wisps.className = "fw-portal-wisps-wrap";
-  wisps.innerHTML = `<svg class="fw-portal-wisps" viewBox="0 0 220 280" preserveAspectRatio="none" aria-hidden="true">
-    <ellipse class="pw-arc pw-a1" cx="110" cy="140" rx="103" ry="133" pathLength="280"/>
-    <ellipse class="pw-arc pw-a2" cx="110" cy="140" rx="99" ry="129" pathLength="280"/>
-    <ellipse class="pw-arc pw-a3" cx="110" cy="140" rx="95" ry="125" pathLength="280"/>
-  </svg>`;
-  shell.appendChild(wisps);
-
-  // Inner dimensional window looking directly into the destination Field
+  // Inner marbled interdimensional green-and-yellow spiral vortex + live board rift
   const aperture = document.createElement("div");
   aperture.className = "fw-portal-aperture";
+
+  // Full-bleed rotating marbled spiral vortex arms (curling chartreuse, lime, emerald & pale yellow)
+  const vortex = document.createElement("div");
+  vortex.className = "fw-portal-vortex";
+  vortex.innerHTML = `<svg class="fw-portal-swirl" viewBox="-120 -120 240 240" aria-hidden="true">
+    <circle cx="0" cy="0" r="118" class="pv-bg"/>
+    <path class="pv-band pv-b1" d="M0,0 C18,-6 34,12 28,32 C20,58 -18,68 -46,52 C-82,32 -92,-20 -66,-60 C-34,-108 38,-116 86,-78 C116,-54 122,-8 108,36"/>
+    <path class="pv-band pv-b2" d="M0,0 C-16,8 -32,-10 -26,-30 C-18,-56 20,-66 48,-50 C84,-30 94,22 68,62 C36,110 -36,118 -84,80 C-114,56 -120,10 -106,-34"/>
+    <path class="pv-band pv-b3" d="M6,-4 C24,14 14,42 -12,46 C-44,50 -68,18 -62,-18 C-54,-64 -4,-92 46,-78 C96,-64 118,-4 96,52"/>
+    <path class="pv-band pv-b4" d="M-6,4 C-24,-14 -14,-42 12,-46 C44,-50 68,-18 62,18 C54,64 4,92 -46,78 C-96,64 -118,4 -96,-52"/>
+    <circle cx="-54" cy="-38" r="11" class="pv-eddy"/>
+    <circle cx="62" cy="34" r="13" class="pv-eddy pv-eddy-alt"/>
+    <circle cx="-26" cy="68" r="9" class="pv-eddy pv-eddy-core"/>
+    <circle cx="34" cy="-64" r="8" class="pv-eddy pv-eddy-core"/>
+  </svg>`;
+  aperture.appendChild(vortex);
 
   const worldLayer = document.createElement("div");
   worldLayer.className = "fw-portal-world";
@@ -510,20 +530,20 @@ export function renderFieldPortalSegment(
       .map((n) => {
         const fill = MINI_WASH[n.color] || "#ffffff";
         return n.isBox
-          ? `<rect x="${Math.round(n.x)}" y="${Math.round(n.y)}" width="${Math.round(n.w)}" height="${Math.round(n.h)}" rx="16" fill="${fill}" fill-opacity="0.45" stroke="#64748b" stroke-width="5" stroke-dasharray="12 9"/>`
-          : `<rect x="${Math.round(n.x)}" y="${Math.round(n.y)}" width="${Math.round(n.w)}" height="${Math.round(n.h)}" rx="12" fill="${fill}" stroke="#1e293b" stroke-width="4"/>`;
+          ? `<rect x="${Math.round(n.x)}" y="${Math.round(n.y)}" width="${Math.round(n.w)}" height="${Math.round(n.h)}" rx="16" fill="${fill}" fill-opacity="0.58" stroke="#14532d" stroke-width="5" stroke-dasharray="12 9"/>`
+          : `<rect x="${Math.round(n.x)}" y="${Math.round(n.y)}" width="${Math.round(n.w)}" height="${Math.round(n.h)}" rx="12" fill="${fill}" stroke="#14532d" stroke-width="4.5"/>`;
       })
       .join("");
-    const wireColor = polarity === "orange" ? "#ea580c" : polarity === "violet" ? "#9333ea" : polarity === "emerald" ? "#059669" : "#0284c7";
+    const wireColor = polarity === "gold" ? "#ca8a04" : polarity === "cyan" ? "#0284c7" : polarity === "violet" ? "#9333ea" : "#15803d";
     const wiresSvg = preview.miniWires
       .map(
         (w) =>
-          `<line x1="${Math.round(w.x1)}" y1="${Math.round(w.y1)}" x2="${Math.round(w.x2)}" y2="${Math.round(w.y2)}" stroke="${wireColor}" stroke-width="5" stroke-opacity="0.72"/>`,
+          `<line x1="${Math.round(w.x1)}" y1="${Math.round(w.y1)}" x2="${Math.round(w.x2)}" y2="${Math.round(w.y2)}" stroke="${wireColor}" stroke-width="6" stroke-opacity="0.88"/>`,
       )
       .join("");
-    worldLayer.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${wiresSvg}${rectsSvg}</svg>`;
+    worldLayer.innerHTML = `<div class="fw-portal-rift-well"><svg viewBox="${vx} ${vy} ${vw} ${vh}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${wiresSvg}${rectsSvg}</svg></div>`;
   } else {
-    worldLayer.innerHTML = `<div class="fw-portal-empty"><span>✦</span><strong>${esc(title)}</strong></div>`;
+    worldLayer.innerHTML = `<div class="fw-portal-rift-well fw-portal-empty"><span>✦</span><strong>${esc(title)}</strong></div>`;
   }
   aperture.appendChild(worldLayer);
 
@@ -531,6 +551,27 @@ export function renderFieldPortalSegment(
   vignette.className = "fw-portal-vignette";
   aperture.appendChild(vignette);
   shell.appendChild(aperture);
+
+  const plasma = document.createElement("div");
+  plasma.className = "fw-portal-plasma";
+  shell.appendChild(plasma);
+
+  // Bubbly organic outer rim wisps + floating portal-fluid droplets!
+  const wisps = document.createElement("div");
+  wisps.className = "fw-portal-wisps-wrap";
+  wisps.innerHTML = `<svg class="fw-portal-wisps" viewBox="0 0 240 300" preserveAspectRatio="none" aria-hidden="true">
+    <ellipse class="pw-arc pw-a1" cx="120" cy="150" rx="108" ry="138" pathLength="280"/>
+    <ellipse class="pw-arc pw-a2" cx="120" cy="150" rx="103" ry="133" pathLength="280"/>
+    <ellipse class="pw-arc pw-a3" cx="120" cy="150" rx="112" ry="142" pathLength="280"/>
+    <circle class="pw-drop pw-d1" cx="22" cy="76" r="6.5"/>
+    <circle class="pw-drop pw-d2" cx="13" cy="96" r="3.6"/>
+    <circle class="pw-drop pw-d3" cx="221" cy="108" r="7.2"/>
+    <circle class="pw-drop pw-d4" cx="230" cy="128" r="3.8"/>
+    <circle class="pw-drop pw-d5" cx="30" cy="228" r="5.5"/>
+    <circle class="pw-drop pw-d6" cx="212" cy="216" r="6"/>
+    <circle class="pw-drop pw-d7" cx="122" cy="7" r="4.8"/>
+  </svg>`;
+  shell.appendChild(wisps);
 
   // Subtle 3D window parallax as pointer moves across the rift
   shell.addEventListener("pointermove", (e) => {
