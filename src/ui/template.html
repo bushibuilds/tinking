@@ -186,6 +186,7 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .zoom-readout{font-family:var(--font-mono);font-size:11px;color:var(--text-secondary);min-width:38px;text-align:center}
 #canvas-viewport{position:fixed;inset:0;overflow:hidden;cursor:grab;background-color:var(--bg-canvas);background-image:radial-gradient(var(--dot-color) 1.25px, transparent 1.25px);background-size:24px 24px;touch-action:none}
 #canvas-viewport.panning{cursor:grabbing}
+#canvas-viewport.panning iframe, #canvas-viewport.is-dragging iframe{pointer-events:none !important}
 #canvas-viewport.mode-box{cursor:crosshair}
 #canvas-viewport.mode-wire{cursor:crosshair}
 #macro-canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;display:none}
@@ -228,7 +229,39 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .box-delete-btn{border:none;background:transparent;color:var(--text-muted);cursor:pointer;font-size:15px;line-height:1;padding:2px 5px;border-radius:5px}
 .box-delete-btn:hover{background:var(--danger-soft);color:var(--danger)}
 #box-draw-preview{position:absolute;display:none;border:2px dashed var(--accent);background:var(--accent-soft);border-radius:12px;pointer-events:none;z-index:30}
-.field-card{position:absolute;min-width:180px;min-height:56px;height:auto;border-radius:11px;border:1.5px solid var(--wash-paper-border);background:var(--wash-paper);box-shadow:var(--shadow-card);z-index:15;display:flex;flex-direction:column;transition:transform 180ms cubic-bezier(0.22,1,0.36,1), box-shadow 160ms ease, border-color 160ms ease}
+.field-card{position:absolute;min-width:150px;min-height:56px;height:auto;border-radius:11px;border:1.5px solid var(--wash-paper-border);background:var(--wash-paper);box-shadow:var(--shadow-card);z-index:15;display:flex;flex-direction:column;transition:transform 180ms cubic-bezier(0.22,1,0.36,1), box-shadow 160ms ease, border-color 160ms ease}
+.field-card.user-resized-h{overflow:hidden}
+.field-card.user-resized-h > .card-body{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column}
+.field-card.user-resized-h .card-answer{flex:1;min-height:90px;max-height:none}
+.field-card.user-resized-h .fw-media-stack{flex:1;min-height:0;display:flex;flex-direction:column}
+.field-card.user-resized-h .fw-media.is-resizable-doc{flex:1;min-height:0;display:flex;flex-direction:column}
+.field-card.user-resized-h .fw-doc-chip{flex:1;min-height:0;display:flex;flex-direction:column}
+.field-card.user-resized-h .fw-doc-excerpt{flex:1;min-height:80px;max-height:none}
+.field-card.user-resized-h .fw-pdf-viewer{flex:1;min-height:140px}
+.field-card.user-resized-h .fw-pdf-frame{flex:1;min-height:110px;height:100%}
+.field-card.user-resized-h .fw-data-preview{flex:1;min-height:0;display:flex;flex-direction:column}
+.field-card.user-resized-h .fw-text-preview{flex:1;min-height:60px;max-height:none}
+.field-card.is-frameless-image{min-width:88px;min-height:56px;background:transparent !important;border-color:transparent !important;box-shadow:none !important;padding:0}
+.field-card.is-frameless-image:hover{box-shadow:none !important}
+.field-card.is-frameless-image.selected{border-color:transparent !important;box-shadow:none !important;outline:2.5px solid var(--accent);outline-offset:3px}
+.field-card.is-frameless-image > .card-body{padding:0;display:flex;flex-direction:column;flex:1;min-height:0}
+.field-card.is-frameless-image .fw-media-stack{margin-top:0;flex:1;min-height:0}
+.field-card.is-frameless-image .fw-media{border:none;background:transparent;border-radius:10px;overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,0.12);flex:1;display:flex;flex-direction:column}
+:root[data-theme="dark"] .field-card.is-frameless-image .fw-media{box-shadow:0 6px 18px rgba(0,0,0,0.46)}
+.field-card.is-frameless-image .fw-media-img{max-height:none;height:auto;object-fit:contain;background:transparent;cursor:grab}
+.field-card.is-frameless-image .fw-media-img:active{cursor:grabbing}
+.field-card.is-frameless-image.user-resized-h .fw-media-img{height:100%;width:100%;object-fit:contain}
+.field-card.is-frameless-image .fw-media-video{max-height:none;width:100%;height:auto;display:block;border-radius:10px}
+.field-card.is-frameless-image.user-resized-h .fw-media-video{height:100%;width:100%;object-fit:contain}
+.field-card.is-frameless-image .fw-video-facade, .field-card.is-frameless-image .fw-video-embed-wrap{border-radius:10px}
+.field-card.is-frameless-image.user-resized-h .fw-video-facade, .field-card.is-frameless-image.user-resized-h .fw-video-embed-wrap{aspect-ratio:auto;height:100%;flex:1}
+.img-drag-pill{position:absolute;top:7px;left:7px;z-index:28;padding:3px 8px;min-height:24px;border-radius:7px;border:1px solid rgba(255,255,255,0.22);background:rgba(24,24,23,0.76);backdrop-filter:blur(6px);color:#f6f5f0;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:grab;box-shadow:0 2px 6px rgba(0,0,0,0.24);opacity:0;pointer-events:none;transition:opacity 0.14s ease;display:inline-flex;align-items:center;gap:4px;user-select:none}
+.img-drag-pill:active{cursor:grabbing}
+.field-card:hover .img-drag-pill, .field-card.selected .img-drag-pill{opacity:1;pointer-events:auto}
+.img-floating-tools{position:absolute;top:7px;right:7px;z-index:28;display:inline-flex;align-items:center;gap:4px;opacity:0;pointer-events:none;transition:opacity 0.14s ease}
+.field-card:hover .img-floating-tools, .field-card.selected .img-floating-tools{opacity:1;pointer-events:auto}
+.img-tool-btn{padding:3px 7px;min-height:24px;border-radius:7px;border:1px solid rgba(255,255,255,0.22);background:rgba(24,24,23,0.76);backdrop-filter:blur(6px);color:#f6f5f0;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.24)}
+.img-tool-btn:hover{background:rgba(37,99,235,0.92);border-color:rgba(255,255,255,0.45)}
 .field-card:hover{box-shadow:var(--shadow-card-hover)}
 .field-card[data-color="paper"]{background:var(--wash-paper);border-color:var(--wash-paper-border)}
 .field-card[data-color="sky"]{background:var(--wash-sky);border-color:var(--wash-sky-border)}
@@ -304,7 +337,7 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .card-followup-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .card-followup-send{min-width:30px;min-height:28px;padding:0 8px;border-radius:7px;border:1px solid var(--accent);background:var(--accent);color:#fff;font-family:var(--font-mono);font-size:12px;font-weight:700;cursor:pointer}
 .btn-chat-create{background:var(--accent-soft);color:var(--accent-text);border-color:rgba(29,78,216,0.28)}
-.field-card.kind-chat{display:flex;flex-direction:column;overflow:hidden;background:#fcfbf7;border:1.5px solid rgba(29,29,27,0.24);box-shadow:2px 3px 0 rgba(28,28,26,0.13);min-width:360px;min-height:340px}
+.field-card.kind-chat{display:flex;flex-direction:column;overflow:hidden;background:#fcfbf7;border:1.5px solid rgba(29,29,27,0.24);box-shadow:2px 3px 0 rgba(28,28,26,0.13);min-width:280px;min-height:240px}
 :root[data-theme="dark"] .field-card.kind-chat{background:#1e1d1b;border-color:rgba(242,241,236,0.22);box-shadow:2px 3px 0 rgba(0,0,0,0.5)}
 .chat-card-header{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 11px;border-bottom:1px solid var(--border-subtle);background:var(--bg-subtle);cursor:grab;flex-wrap:wrap;flex-shrink:0}
 .chat-card-header:active{cursor:grabbing}
@@ -342,10 +375,10 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .chat-code-copy:hover{background:rgba(255,255,255,0.1)}
 .chat-code-block pre{margin:0;padding:10px 12px;overflow-x:auto;font-family:var(--font-mono);font-size:12px;line-height:1.5}
 .chat-code-block pre code{background:transparent;padding:0;font-size:inherit;color:inherit}
-.chat-table-wrap{margin:9px 0;overflow-x:auto;border:1px solid var(--border-subtle);border-radius:7px}
-.chat-table-wrap table{width:100%;border-collapse:collapse;font-size:12.5px}
-.chat-table-wrap th, .chat-table-wrap td{padding:5px 9px;border-bottom:1px solid var(--border-subtle);text-align:left}
-.chat-table-wrap th{background:var(--bg-subtle);font-weight:700}
+.chat-table-wrap{margin:9px 0;overflow-x:auto;overscroll-behavior-x:contain;border:1px solid var(--border-subtle);border-radius:7px;background:var(--bg-surface)}
+.chat-table-wrap table{width:max-content;min-width:100%;border-collapse:collapse;font-size:12.5px}
+.chat-table-wrap th, .chat-table-wrap td{padding:6px 10px;min-width:92px;max-width:260px;vertical-align:top;border-bottom:1px solid var(--border-subtle);text-align:left;word-break:normal;overflow-wrap:break-word}
+.chat-table-wrap th{background:var(--bg-subtle);font-weight:700;white-space:nowrap}
 .chat-turn-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding-top:6px;border-top:1px solid var(--border-subtle);flex-wrap:wrap}
 .chat-turn-meta{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted)}
 .chat-turn-btns{display:inline-flex;align-items:center;gap:5px}
@@ -384,9 +417,32 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .fw-text-preview{padding:6px 8px;font-family:var(--font-mono);font-size:11px;color:var(--text-secondary);max-height:76px;overflow:auto;white-space:pre-wrap}
 .fw-text-preview.expanded{max-height:260px}
 .fw-media-stack{display:flex;flex-direction:column;gap:6px;margin-top:7px}
+.fw-media-stack:first-child{margin-top:0}
 .fw-media{border-radius:8px;overflow:hidden;border:1px solid var(--border-subtle);background:var(--bg-surface)}
-.fw-media-img{display:block;width:100%;max-height:180px;object-fit:cover;cursor:zoom-in;background:var(--bg-subtle)}
-.fw-media-video{display:block;width:100%;max-height:190px;background:#000}
+.fw-media-img{display:block;width:100%;max-height:240px;object-fit:cover;cursor:grab;background:var(--bg-subtle);-webkit-user-drag:none}
+.fw-media-img:active{cursor:grabbing}
+.fw-media-video{display:block;width:100%;max-height:240px;background:#000}
+.fw-video-facade{position:relative;width:100%;aspect-ratio:16/9;background:#111110;overflow:hidden;cursor:grab;display:flex;align-items:center;justify-content:center}
+.fw-video-facade:active{cursor:grabbing}
+.fw-video-facade.is-short, .fw-video-embed-wrap.is-short{aspect-ratio:9/16}
+.fw-video-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;-webkit-user-drag:none}
+.fw-video-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0.12) 0%,rgba(0,0,0,0.08) 52%,rgba(0,0,0,0.74) 100%);pointer-events:none}
+.fw-video-play-btn{position:relative;z-index:2;width:56px;height:40px;border-radius:11px;border:1.5px solid rgba(255,255,255,0.36);background:rgba(20,20,19,0.82);backdrop-filter:blur(6px);color:#fff;font-size:17px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding-left:2px;box-shadow:0 6px 18px rgba(0,0,0,0.38);transition:transform 0.14s ease, background 0.14s ease}
+.fw-video-play-btn:hover{transform:scale(1.08);background:#2563eb;border-color:rgba(255,255,255,0.6)}
+.fw-video-caption{position:absolute;left:10px;right:10px;bottom:8px;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none;color:#f6f5f0;text-shadow:0 1px 3px rgba(0,0,0,0.68)}
+.fw-video-title{font-size:12px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fw-video-provider{font-family:var(--font-mono);font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;padding:1.5px 6px;border-radius:5px;background:rgba(0,0,0,0.58);border:1px solid rgba(255,255,255,0.2);flex-shrink:0}
+.fw-video-embed-wrap{position:relative;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden;display:flex}
+.fw-media-iframe{width:100%;height:100%;border:0;display:block;background:#000}
+.fw-pdf-viewer{display:flex;flex-direction:column;width:100%;background:var(--bg-surface)}
+.fw-pdf-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;background:var(--bg-subtle);border-bottom:1px solid var(--border-subtle);cursor:grab}
+.fw-pdf-bar:active{cursor:grabbing}
+.fw-pdf-title-wrap{display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1}
+.fw-pdf-badge{font-family:var(--font-mono);font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:4px;background:rgba(220,38,38,0.14);color:#dc2626;letter-spacing:0.03em;flex-shrink:0}
+:root[data-theme="dark"] .fw-pdf-badge{background:rgba(248,113,113,0.18);color:#f87171}
+.fw-pdf-name{font-size:12px;font-weight:650;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fw-pdf-meta{font-family:var(--font-mono);font-size:10px;color:var(--text-muted);flex-shrink:0}
+.fw-pdf-frame{width:100%;height:440px;border:0;display:block;background:#fff}
 .fw-unfurl-card{display:flex;flex-direction:column;gap:4px;padding:7px 8px}
 .fw-unfurl-thumb{width:100%;max-height:120px;object-fit:cover;border-radius:6px;margin-bottom:3px;cursor:zoom-in}
 .fw-unfurl-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
@@ -399,7 +455,8 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .fw-doc-btn{display:flex;align-items:center;justify-content:space-between;gap:6px;border:none;background:transparent;color:var(--text-primary);font:inherit;font-size:12px;font-weight:650;cursor:pointer;text-align:left;padding:0}
 .fw-doc-btn:hover{color:var(--accent-text)}
 .fw-missing{font-size:11.5px;color:var(--text-muted);font-style:italic;padding:2px 0}
-.fw-doc-excerpt{font-family:var(--font-mono);font-size:10.5px;color:var(--text-secondary);background:var(--bg-subtle);padding:5px 7px;border-radius:5px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
+.fw-doc-excerpt{font-family:var(--font-mono);font-size:11.5px;line-height:1.5;color:var(--text-secondary);background:var(--bg-subtle);padding:7px 9px;border-radius:6px;max-height:240px;overflow-y:auto;overscroll-behavior:contain;white-space:pre-wrap;word-break:break-word;user-select:text;cursor:text}
+.fw-doc-excerpt.is-markdown{font-family:var(--font-sans);font-size:13px;line-height:1.58;color:var(--text-primary);white-space:normal;background:var(--bg-surface);border:1px solid var(--border-subtle);padding:9px 11px}
 .card-actions-bar{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:5px 10px 8px;border-top:1px solid var(--border-subtle)}
 .proposal-btn{font-size:11.5px;font-weight:700;padding:4px 9px;min-height:30px;border-radius:7px;border:1.5px solid rgba(217,119,6,0.5);background:var(--warning-soft);color:var(--warning-text);cursor:pointer}
 .ask-options{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
@@ -430,15 +487,32 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .term-focus-prompt{color:var(--term-prompt);font-family:var(--font-mono);font-weight:700}
 .term-focus-input{flex:1;background:transparent;border:none;outline:none;color:var(--term-text);font-family:var(--font-mono);font-size:12px}
 .term-focus-hint{font-family:var(--font-mono);font-size:10px;color:var(--term-muted);white-space:nowrap}
-.fw-port.port-out, .fw-port.port-in{position:absolute;top:50%;width:14px;height:14px;border-radius:50%;transform:translateY(-50%);z-index:25;transition:transform 0.12s ease, opacity 0.12s ease}
-.fw-port.port-out{right:-8px;background:var(--bg-elevated);border:2px solid var(--accent);cursor:crosshair;opacity:0.65}
-.field-card:hover .port-out, .field-card.selected .port-out, .field-box:hover .port-out, .field-box.selected .port-out{opacity:1}
-.fw-port.port-out:hover{transform:translateY(-50%) scale(1.12);background:var(--accent)}
-.fw-port.port-in{left:-7px;width:10px;height:10px;background:var(--bg-subtle);border:1.5px solid var(--border-strong);opacity:0;pointer-events:none}
-#canvas-viewport.mode-wire .port-in{opacity:1;border-color:var(--accent)}
-.resize-handle{position:absolute;right:2px;bottom:2px;width:16px;height:16px;cursor:nwse-resize;opacity:0.5;z-index:26}
+.fw-port{position:absolute;width:13px;height:13px;border-radius:50%;background:var(--bg-elevated);border:2px solid var(--accent);box-shadow:0 1px 4px rgba(0,0,0,0.18);cursor:crosshair;z-index:27;opacity:0;pointer-events:none;transition:transform 0.14s cubic-bezier(0.22,1,0.36,1), opacity 0.13s ease, background 0.12s ease}
+.fw-port::before{content:"";position:absolute;inset:-8px;border-radius:50%}
+.fw-port.port-top{top:0;left:50%;transform:translate(-50%,-50%) scale(0.55)}
+.fw-port.port-right{top:50%;right:0;transform:translate(50%,-50%) scale(0.55)}
+.fw-port.port-bottom{bottom:0;left:50%;transform:translate(-50%,50%) scale(0.55)}
+.fw-port.port-left{top:50%;left:0;transform:translate(-50%,-50%) scale(0.55)}
+.fw-port.is-port-focused,
+.fw-port.is-port-source,
+.fw-port.is-snap-target{opacity:1;pointer-events:auto}
+.fw-port.port-top.is-port-focused, .fw-port.port-top.is-port-source{transform:translate(-50%,-50%) scale(1)}
+.fw-port.port-right.is-port-focused, .fw-port.port-right.is-port-source{transform:translate(50%,-50%) scale(1)}
+.fw-port.port-bottom.is-port-focused, .fw-port.port-bottom.is-port-source{transform:translate(-50%,50%) scale(1)}
+.fw-port.port-left.is-port-focused, .fw-port.port-left.is-port-source{transform:translate(-50%,-50%) scale(1)}
+.fw-port.is-port-source{background:var(--accent)}
+.fw-port.port-top:hover, .fw-port.port-top.is-snap-target{transform:translate(-50%,-50%) scale(1.24) !important;background:var(--accent)}
+.fw-port.port-right:hover, .fw-port.port-right.is-snap-target{transform:translate(50%,-50%) scale(1.24) !important;background:var(--accent)}
+.fw-port.port-bottom:hover, .fw-port.port-bottom.is-snap-target{transform:translate(-50%,50%) scale(1.24) !important;background:var(--accent)}
+.fw-port.port-left:hover, .fw-port.port-left.is-snap-target{transform:translate(-50%,-50%) scale(1.24) !important;background:var(--accent)}
+.resize-edge{position:absolute;z-index:25}
+.resize-edge.resize-e{top:10px;right:-4px;bottom:16px;width:8px;cursor:ew-resize}
+.resize-edge.resize-s{left:10px;right:16px;bottom:-4px;height:8px;cursor:ns-resize}
+.resize-handle{position:absolute;right:1px;bottom:1px;width:16px;height:16px;cursor:nwse-resize;opacity:0;z-index:26;transition:opacity 0.12s ease}
+.field-card:hover > .resize-handle, .field-card.selected > .resize-handle, .field-box:hover > .resize-handle, .field-box.selected > .resize-handle{opacity:0.6}
 .resize-handle::after{content:"";position:absolute;right:3px;bottom:3px;width:8px;height:8px;border-right:2px solid var(--text-muted);border-bottom:2px solid var(--text-muted);border-radius:1px}
-.resize-handle:hover{opacity:1}
+.field-card.is-frameless-image > .resize-handle::after{border-color:rgba(255,255,255,0.92);filter:drop-shadow(0 1px 2px rgba(0,0,0,0.65))}
+.resize-handle:hover{opacity:1 !important}
 #drop-overlay{position:fixed;inset:14px;z-index:80;display:none;align-items:center;justify-content:center;border-radius:18px;border:2.5px dashed var(--accent);background:rgba(37,99,235,0.1);backdrop-filter:blur(4px);pointer-events:none}
 #drop-overlay.show{display:flex}
 .drop-overlay-card{padding:16px 24px;border-radius:12px;background:var(--bg-elevated);border:1.5px solid var(--accent);box-shadow:var(--shadow-float);font-size:14px;font-weight:700;color:var(--text-primary);text-align:center}
@@ -562,8 +636,12 @@ button.btn.danger-solid{background:#b91c1c;border-color:#b91c1c;color:#fff}
 .scope-chip{display:inline-block;margin-top:7px;padding:2px 8px;border-radius:999px;border:1px solid var(--border-subtle);background:var(--bg-subtle);color:var(--text-secondary);font:inherit;font-size:11.5px;cursor:pointer}
 .chat-header-left .scope-chip{margin-top:0}
 .scope-chip:hover, .card-receipt:hover{color:var(--text-primary);border-color:var(--border-strong)}
-.card-answer{margin-top:8px;max-height:320px;overflow:auto;font-family:var(--font-sans);font-size:13.5px;line-height:1.55;color:var(--text-primary)}
-.card-answer.expanded{max-height:none}
+.agent-prompt-block{padding:6px 9px;border-radius:7px;background:rgba(29,29,27,0.04);border:1px solid var(--border-subtle);font-size:13px;line-height:1.45;color:var(--text-secondary)}
+:root[data-theme="dark"] .agent-prompt-block{background:rgba(255,255,255,0.045)}
+.agent-meta-row{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:7px;flex-wrap:wrap}
+.agent-meta-row .scope-chip{margin-top:0}
+.card-answer{margin-top:8px;max-height:360px;overflow:auto;overscroll-behavior:contain;padding:11px 13px;border-radius:9px;background:var(--bg-surface);border:1px solid var(--border-subtle);font-family:var(--font-sans);font-size:13.5px;line-height:1.6;color:var(--text-primary);user-select:text;cursor:text}
+.card-answer.expanded{max-height:640px}
 .show-all{margin-top:4px}
 .show-all, .card-receipt{display:block;border:0;background:none;padding:2px 0;font:inherit;font-size:12px;cursor:pointer;text-align:left}
 .show-all{color:var(--accent-text);font-weight:600}
@@ -606,22 +684,22 @@ button.btn{min-height:44px;min-width:44px;padding:5px 10px;font-size:13px}
 <span class="brand-mark"><button id="tink-btn" class="tink-btn" type="button" aria-label="Search and commands" title="Search and commands" data-state="idle"><span class="tink-lean"><img src="data:image/webp;base64,UklGRkYFAABXRUJQVlA4WAoAAAAQAAAAMAAANwAAQUxQSIICAAARoHRt2yFJ1v9Gtm3bWtm2bdu2bWNsa2fbtm0UnzcijfdbRGTEF19ETACFWb4ZmT7+gHEPfF7WsEZIDjMqMvUzpQoPNjen6iMsSim+raYxVGbA40q91oGMbqTircnsHupFMny2WmjaDtXCtGvp8qY9+6Nl2tcvkslWs8nL8cmOtUObWEa03fjAtyXwLvnl8TFlQrL63l+IoO/NKRtG3+dLofPFZvpmFkDz9z00WXtKoP2/blqsywjz1XI6FiM4e3pgiYYufwdiAAww2PV99UBV3wfYF7PL9/ZA+xCUkZ+9ngxS6ZdAAANg+PyrXIBlCM5u+O7mr+z7GjSu8TcOJt7hK/KKER9afsYgdDsZQ0FNH9YLoXFOJIahPgZDq2P7iYlIii9UyHdYh5MVSXG+pCuX/qBRnud1ZEVEkvkSIpKWHL9c2aPK3xpsEVGSycfpXCIuYuNWy9UbGllEKUkB4FjcAcBAWmyULnSt1YGkEhEHcHJZEcfDzjjADa4dWhBLpxwAOaWUigHMjNKfUTiSiKybs9moBm9HKZEcw/Or+lM6EhGtdiSTs3Uhq1TGhvcD5Nm1wBZRUV/sC7aN/Ds8an4GZCTHvrR/U98VuQdAVGIwsLAfuWfCXQATN5LnDa7XexeFV7A54rUSwB/t6LA2O5aI2wA+7U55y5388oV+RDTjDz1JEVEq8+Px6uTXIs82T+iIiohkEvaPzUlrZNZnRS47mckknQf3Xnvo8WdT8ajNAI7qIaJ6A5ZM38wOAyhcR0S1vwbAzHxEm/sxsAslA4io9Utwv9MwlCfAzAzGTiKiSO+9N5yZWZ5CnVgKMDNjhsvM5X8BQOnliDlUd/G5G/Z3J+1WUDggngIAANANAJ0BKjEAOAA+XSSORSOiIRn6bqg4BcSgDM7Y+DMbavxM/1A9mb9gNYA9AD9Zusj/b4ja/2jTR9Ai+5vxulMy/mdDSEXvVlO9BkN1AFltFw/EPnQunGBtA5SkMkTnZSF2NUGECdFTZgmEtHrZNC+u4Np74/wAAP7+BuxsP3qCV4jneGD5etqVn/ijDj9NQ4cbOT/lhAVvPRoKlxIt6Eo7TbkKrC//fz9Fs/iAtrtVXGyMb/BhJvlBUl/78Y0035H6bolHAVkUDDS9Nzp3srlXysCBoIlnKLbtDCnged6CaL/AutcSQH4DLVCKGFE6f6Ujky9d9evgaPeeOLehxBT4Pdfc/eKvjgqN3y7uiulpmHg6Yj+N3fJvHVzS8Cof7ev2woXw0KkoSGkFW9ldBN4eqNWlmxTJNUxdJFP9RENb+7dLeiUMvguAHOFqFXDuxG79xu2N2z0JIV6/n+E/38efMpOVZ7HuSehIdWeOIfCY723wP45Hs/9/zTYb0haB/rrZL05nGV8C5uP2Ew8fT0e8svcf9+zDYk/2yd97pMxPALhHeMmJCT3Nac+PRv/C87eKl2LV1/IeA8SUntoLi9vWsPbYw9f8Fn88hrl9/mS6/XOeD5vBuzjhdhrYM5WR2vVDmHDyO8EguhIFNp59ZC4lHhirF3rsiOYYasijUvGEM2KToGx9Fhxn/1miDzb+5WOr7lKZ8xV1aFGUGAYERk3Om/Jv2TOwzRrK776aNacU3bU7RaarORrt49h6/mywNK/8Af3o62leWdWGn+6PyVE7Cz40wKXd/+PFsX6U7lX0UeGv/mlsy6Icp5Mv1KSv0ftDc2tm6eC+JpOQXn2UOxZu6dVOSHJddypgfu5/V/YqaBM7AI1Kv2/i+aUAAAA=" width="24" height="28" alt="" draggable="false"></span><span class="tink-spark" aria-hidden="true"><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></span><span class="tink-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="tink-pops" aria-hidden="true"><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i></span></button><span class="desktop-only">Tinking</span></span>
 <button id="btn-field" class="btn field-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Open the Field menu"><span>main</span><span class="chev" aria-hidden="true">▾</span></button>
 <span class="hud-sep" aria-hidden="true"></span>
-<button id="btn-add-card" class="btn" type="button" title="New card (N, or double-click the Field)">+ Card</button>
-<button id="btn-add-chat" class="btn btn-chat-create" type="button" title="New AI chat card (C)">+ Chat</button>
+<button id="btn-add-card" class="btn" type="button" title="New Tink (N, or double-click the Field)">+ Tink</button>
+<button id="btn-add-chat" class="btn btn-chat-create" type="button" title="New AI chat Tink (C)">+ Chat</button>
 <button id="btn-add-media" class="btn" type="button" title="Add a file, or a link that becomes a preview">+ File</button>
-<button id="btn-add-box" class="btn" type="button" title="Draw a box to group cards (B)">+ Box</button>
-<button id="btn-search" class="btn" type="button" title="Search cards, Fields and actions (Cmd K or Ctrl K)">Search</button>
+<button id="btn-add-box" class="btn" type="button" title="Draw a box to group Tinks (B)">+ Box</button>
+<button id="btn-search" class="btn" type="button" title="Search Tinks, Fields and actions (Cmd K or Ctrl K)">Search</button>
 <div id="presence-chips" aria-label="Connected agents"></div>
 </div>
 
 <!-- Run bar: proposals, auto-run, run, history (moves to the bottom on phones) -->
 <div id="pill-top-right" class="corner-pill" role="toolbar" aria-label="Run and history">
 <button id="btn-attach-ctx" class="btn hidden" type="button" title="Attach the selection to your next prompt">Attach</button>
-<button id="btn-adopt-all" class="btn amber hidden" type="button" title="Adopt every card and wire an agent proposed, so they can run">Adopt all</button>
+<button id="btn-adopt-all" class="btn amber hidden" type="button" title="Adopt every Tink and wire an agent proposed, so they can run">Adopt all</button>
 <button id="btn-send-agent" class="btn agent-btn hidden" type="button">Send steps</button>
 <span id="active-run-badge" class="hidden" aria-live="polite"></span>
 <button id="btn-auto-toggle" class="btn" type="button"><span class="auto-dot" aria-hidden="true"></span><span>Auto-run on</span></button>
-<button id="btn-run" class="btn primary" type="button" title="Run every card that is ready or out of date">Run</button>
+<button id="btn-run" class="btn primary" type="button" title="Run every Tink that is ready or out of date">Run</button>
 <span class="hud-sep" aria-hidden="true"></span>
 <button id="btn-undo" class="btn" type="button" title="Undo (Cmd Z)">Undo</button>
 <button id="btn-redo" class="btn" type="button" title="Redo (Cmd Shift Z)" disabled>Redo</button>
@@ -631,7 +709,7 @@ button.btn{min-height:44px;min-width:44px;padding:5px 10px;font-size:13px}
 <!-- Status: counts, and a connection problem when there is one -->
 <div id="pill-bottom-left" class="corner-pill" role="status" aria-live="polite">
 <span id="transport-badge" class="mode-badge problem hidden"></span>
-<span id="field-stats">0 cards · 0 boxes · 0 wires</span>
+<span id="field-stats">0 Tinks · 0 boxes · 0 wires</span>
 <span id="run-summary"></span>
 </div>
 
@@ -656,7 +734,7 @@ button.btn{min-height:44px;min-width:44px;padding:5px 10px;font-size:13px}
 <div id="world">
 <div id="box-layer"></div>
 <div id="box-draw-preview"></div>
-<svg id="wire-layer" xmlns="http://www.w3.org/2000/svg" aria-label="Card connections"></svg>
+<svg id="wire-layer" xmlns="http://www.w3.org/2000/svg" aria-label="Tink connections"></svg>
 <div id="card-layer"></div>
 </div>
 </main>
@@ -673,28 +751,29 @@ button.btn{min-height:44px;min-width:44px;padding:5px 10px;font-size:13px}
 </div>
 </div>
 
-<!-- Selected card actions -->
-<div id="card-action-bar" class="fw-action-bar" role="toolbar" aria-label="Selected card actions">
-<button id="act-edit" class="fw-action-btn" type="button" title="Edit this card (Enter)">Edit</button>
-<button id="act-wire" class="fw-action-btn" type="button" title="Draw a wire from this card to another">Wire</button>
-<button id="act-attach" class="fw-action-btn" type="button" title="Add a file or link to this card">Add file</button>
+<!-- Selected Tink actions -->
+<div id="card-action-bar" class="fw-action-bar" role="toolbar" aria-label="Selected Tink actions">
+<button id="act-edit" class="fw-action-btn" type="button" title="Edit this Tink (Enter)">Edit</button>
+<button id="act-wire" class="fw-action-btn" type="button" title="Connect this Tink to another (W)">Wire</button>
+<button id="act-frame" class="fw-action-btn hidden" type="button" title="Show or hide the Tink frame around this image">Show Tink</button>
+<button id="act-attach" class="fw-action-btn" type="button" title="Add a file or link to this Tink">Add file</button>
 <button id="act-color" class="fw-action-btn" type="button" title="Next colour">Colour</button>
-<button id="act-adopt" class="fw-action-btn amber hidden" type="button" title="Adopt this card so it can run">Adopt</button>
-<button id="act-run" class="fw-action-btn primary" type="button" title="Run this card">Run</button>
-<button id="act-delete" class="fw-action-btn danger" type="button" title="Delete this card (Delete)">Delete</button>
+<button id="act-adopt" class="fw-action-btn amber hidden" type="button" title="Adopt this Tink so it can run">Adopt</button>
+<button id="act-run" class="fw-action-btn primary" type="button" title="Run this Tink">Run</button>
+<button id="act-delete" class="fw-action-btn danger" type="button" title="Delete this Tink (Delete)">Delete</button>
 </div>
 
-<!-- Card editor -->
-<div id="studio-popover" role="dialog" aria-label="Card editor">
+<!-- Tink editor -->
+<div id="studio-popover" role="dialog" aria-label="Tink editor">
 <div class="studio-top">
-<div class="studio-swatches" id="studio-swatches" role="group" aria-label="Card colour"></div>
+<div class="studio-swatches" id="studio-swatches" role="group" aria-label="Tink colour"></div>
 </div>
 <div id="studio-agent-bar" class="hidden" role="group" aria-label="AI, model and effort">
 <select id="studio-harness-select" class="agent-picker-select" aria-label="Which AI"></select>
 <select id="studio-model-select" class="agent-picker-select" aria-label="Model"></select>
 <select id="studio-effort-select" class="agent-picker-select" aria-label="Effort"></select>
 </div>
-<textarea id="studio-textarea" aria-label="Card text" aria-describedby="studio-hint" placeholder="Write a note"></textarea>
+<textarea id="studio-textarea" aria-label="Tink text" aria-describedby="studio-hint" placeholder="Write a Tink (or type / for commands)"></textarea>
 <div id="studio-hint" class="studio-hint" aria-live="polite"></div>
 <div class="studio-footer">
 <button id="studio-delete" class="btn danger" type="button">Delete</button>
@@ -710,14 +789,14 @@ button.btn{min-height:44px;min-width:44px;padding:5px 10px;font-size:13px}
 <div id="wire-pill" role="dialog" aria-label="Wire settings">
 <div class="wire-pill-head">
 <div class="wire-route-wrap">
-<span id="wire-route-label" class="wire-route-title">Card → Card</span>
+<span id="wire-route-label" class="wire-route-title">Tink → Tink</span>
 <span id="wire-meta-info" class="wire-meta-line">Wire settings</span>
 </div>
 <button id="wire-close-btn" class="mini-btn" type="button" aria-label="Close wire settings" title="Close (Esc)">✕</button>
 </div>
 <span class="wire-section-label">Wire type</span>
 <div class="wire-kind-row" id="wire-kind-row" role="group" aria-label="Wire kind"></div>
-<div id="wire-kind-desc" class="wire-kind-desc">Passes upstream output to target card.</div>
+<div id="wire-kind-desc" class="wire-kind-desc">Passes upstream output to target Tink.</div>
 <label class="wire-section-label" for="wire-label-input">Label or rule</label>
 <input id="wire-label-input" class="wire-label-input" type="text" aria-label="Wire label" placeholder="Optional edge label…" />
 <div class="wire-pill-actions">

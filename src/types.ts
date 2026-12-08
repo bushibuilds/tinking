@@ -2,6 +2,7 @@ import { CARD_COLORS, WIRE_KINDS } from "./constants.js";
 
 export type CardColor = (typeof CARD_COLORS)[number];
 export type WireKind = (typeof WIRE_KINDS)[number];
+export type WireSide = "top" | "right" | "bottom" | "left";
 
 /** `"imported"`: came from a Field file someone handed us; a proposal until adopted. */
 export type Author = "user" | "imported" | `agent:${string}`;
@@ -62,17 +63,20 @@ export interface AiMediaItem {
   name: string;
   mimeType: string;
   sizeBytes: number;
-  /** picture: an image attachment or a link's preview picture; document: a PDF or other file. */
-  kind: "picture" | "document";
+  /**
+   * picture: an image attachment or a link's preview picture; document: a PDF (attached or
+   * linked); video: an uploaded or linked video, named for the model but never shown.
+   */
+  kind: "picture" | "document" | "video";
   sourceId: string;
   sourceTitle: string;
   author: Author;
   trusted: boolean;
   /** True when the card came from implicit scope (box or field), not a wire. */
   fromScope?: boolean;
-  /** For a link's preview picture: the link. */
+  /** For a link's preview picture, PDF or video: the link. */
   url?: string;
-  /** For a link's preview picture: the site it came from. Its bytes are third-party: data only. */
+  /** For a link's stored asset: the site it came from. Its bytes are third-party: data only. */
   linkDomain?: string;
   /** The Field file was opened without this file in it. */
   missing?: boolean;
@@ -81,7 +85,7 @@ export interface AiMediaItem {
 export interface UnfurledLink {
   url: string;
   domain: string;
-  kind: "webpage" | "image" | "video";
+  kind: "webpage" | "image" | "video" | "pdf";
   title: string;
   description?: string;
   siteName?: string;
@@ -260,6 +264,12 @@ export interface CardMeta {
   runPid?: number | null;
   /** The author placed this card at an explicit x,y; layout keeps it unless it truly overlaps. */
   pinned?: boolean;
+  /** True once the person explicitly resized this Tink's width on the canvas. */
+  userResized?: boolean;
+  /** True once the person explicitly set a fixed height on this Tink (double-click handle resets). */
+  userResizedH?: boolean;
+  /** Controls whether an image Tink shows only the image ("frameless", default) or the full Tink card ("card"). */
+  imageCardMode?: "frameless" | "card";
   /**
    * SHA-256 of the text after an edit that changed only the `[...]` options of an agent or
    * chat card. While it matches the text, a commit or adopt of that edit never starts a run.
@@ -305,6 +315,8 @@ export interface Wire {
   id: string;
   fromId: string; // Card ID or Box ID
   toId: string;   // Card ID
+  fromSide?: WireSide;
+  toSide?: WireSide;
   kind: WireKind;
   label: string;
   author: Author;
@@ -442,6 +454,8 @@ export interface PutWireInput {
   id?: string;
   fromId: string;
   toId: string;
+  fromSide?: WireSide;
+  toSide?: WireSide;
   kind?: WireKind;
   label?: string;
   author?: Author;

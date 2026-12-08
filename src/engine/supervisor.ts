@@ -538,6 +538,15 @@ export class DispatchSupervisor {
         // context changed on a resumed one (chat: only what is wired), none otherwise.
         let mediaForTurn: typeof allMedia = [];
         let promptText: string;
+        const fieldToolsNote =
+          `[Field Interaction Tools]\n` +
+          `You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools ` +
+          `(\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). ` +
+          `Whenever the person asks you to add, map, build, arrange, wire, or attach items or images on the Field, ` +
+          `actually place them on field "${job.fieldName}" using those tools (use \`field_batch\` with \`autoLayout: true\` or Boxes for clean layouts, ` +
+          `and use \`field_add_link\` with direct image or web URLs to unfurl online images/cards onto the Field). ` +
+          `Never overwrite or delete your own running Tink ("${job.cardId}"); summarize what you added in your reply.`;
+
         if (isChat) {
           const msgs = card.meta?.chatMessages ?? [];
           const lastUser = [...msgs].reverse().find((m) => m.role === "user");
@@ -548,6 +557,7 @@ export class DispatchSupervisor {
           if (!resumed) {
             const parts: string[] = [];
             if (orientation) parts.push(orientation);
+            parts.push(fieldToolsNote);
             if (parsed.body.trim()) {
               parts.push(`[System / Topic Framing]\n${parsed.body.trim()}`);
             }
@@ -571,13 +581,13 @@ export class DispatchSupervisor {
           const latestPrompt = turns[turns.length - 1] ?? "";
 
           if (!resumed) {
-            promptText = subgraph.promptEnvelope;
+            promptText = `${subgraph.promptEnvelope}\n\n${fieldToolsNote}`;
             mediaForTurn = allMedia;
           } else if (ctxHash !== card.meta?.lastSentContextHash) {
-            promptText = `[Updated wired inputs on the Field]\n${wiredContextText}\n\n[Instruction]\n${latestPrompt}`;
+            promptText = `[Updated wired inputs on the Field]\n${wiredContextText}\n\n${fieldToolsNote}\n\n[Instruction]\n${latestPrompt}`;
             mediaForTurn = allMedia;
           } else {
-            promptText = latestPrompt;
+            promptText = `${fieldToolsNote}\n\n[Instruction]\n${latestPrompt}`;
           }
         }
 
@@ -651,6 +661,7 @@ export class DispatchSupervisor {
       const result = await prep.resolved.adapter.run({
         cardId: job.cardId,
         fieldName: job.fieldName,
+        dataDir: this.store.getDataDir(),
         prompt: prep.promptText,
         model: prep.resolved.model,
         effort: prep.resolved.effort,

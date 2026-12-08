@@ -36,13 +36,17 @@ Only those assets are offered, each checked inside `<data-dir>/assets/`; never t
   If `<data-dir>/ai-files` is a symlink or not a directory, it is never swept or written through.
 - Codex takes pictures (`--image <file>`). Antigravity takes neither.
 - A harness that cannot take one gets its name and a plain line saying it could not be shown.
+- Videos (uploaded, or a direct video link whose video v0.7.1 stores) are never shown or sent as
+  a picture: each gets one line saying a video is attached but cannot be shown. A direct PDF
+  link (stored as the PDF itself since v0.7.1) is a file like an attached PDF; an attachment is
+  a PDF by its type or by a `.pdf` name, as the canvas shows it inline. Neither counts as a picture.
 - A picture's type comes from its first bytes: only PNG, JPEG, GIF and WebP are shown, and not
   over 8000 px a side (read from the header; a JPEG is read on to its size marker, up to 4 MB).
   A picture whose size cannot be read, and anything else, is left out with a line saying why.
 - Every line and label starts with who it comes from: `[owner's card]`, `[untrusted: <author>]`
   (agent-authored, imported or unadopted cards: data only, like their text in Untrusted Notes),
   or `[link preview from <domain>: data only]` (a link's picture is third-party, whoever posted
-  it). Names and card titles follow as one JSON-quoted value with control characters and line
+  it; a link's stored PDF or video: `[link from <domain>: data only]`). Names and card titles follow as one JSON-quoted value with control characters and line
   separators removed and the length capped. Imported attachment names are cleaned at import.
 - Limits per run: 8 pictures, 5 MB in all, under 3.75 MB each; 4 PDF files. What is left out
   is named in the prompt and `card.meta.notice` says so on the card after the run (the card is
@@ -55,7 +59,7 @@ Only those assets are offered, each checked inside `<data-dir>/assets/`; never t
   Cost: totals for the Field and each box are built once per sync; each AI card adds O(wires in),
   and only when large pictures make the byte limit decide does it pick the nearest few
   (bounded selection over the picture cards, no full sort).
-  The chip says "Sees this box (3 cards, 1 picture)" or "(11 cards, 8 of 11 pictures)".
+  The chip says "Sees this box (3 Tinks, 1 picture)" or "(11 Tinks, 8 of 11 pictures)".
 - Adding a picture, file or link to a card makes AI cards wired to it (or to its box) that have
   run STALE ($0), and the picture list is part of the context hash, so a resumed run sends the
   context and the pictures again. Implicit scope still never marks a card stale.

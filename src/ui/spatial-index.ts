@@ -1,3 +1,9 @@
+import {
+  DEFAULT_AGENT_W,
+  DEFAULT_CARD_W,
+  DEFAULT_CHAT_W,
+} from "../constants.js";
+import { parseCard } from "../engine/parser.js";
 import type {
   Box,
   Card,
@@ -6,9 +12,63 @@ import type {
   FieldSyncDelta,
   Wire,
   WireKind,
+  WireSide,
 } from "../types.js";
 
 export type { FieldSyncDelta };
+
+export function effectiveCardWidth(card: Card, kind?: string): number {
+  const rawW = card.w || DEFAULT_CARD_W;
+  if (!card.meta?.userResized && rawW < 360) {
+    let k = kind;
+    if (!k) {
+      const t = card.text;
+      // Fast O(1) prefix gate: only slash-command Tinks can be agent or chat!
+      if (t && (t.charCodeAt(0) === 47 || (t.charCodeAt(0) <= 32 && /^\s*\//.test(t)))) {
+        k = parseCard(t).kind;
+      } else {
+        k = "idea";
+      }
+    }
+    if (k === "agent" && rawW <= DEFAULT_CARD_W) {
+      return DEFAULT_AGENT_W;
+    }
+    if (k === "chat" && rawW < 360) {
+      return DEFAULT_CHAT_W;
+    }
+    if (k === "idea" && rawW <= DEFAULT_CARD_W + 32) {
+      const atts = card.meta?.attachments;
+      if (atts && atts.length > 0) {
+        for (let i = 0; i < atts.length; i++) {
+          const a = atts[i];
+          if (a.mimeType === "application/pdf" || /\.pdf$/i.test(a.name)) return Math.max(rawW, 420);
+          if (a.kind === "video") return Math.max(rawW, 384);
+          if (a.kind === "document" && a.textExcerpt) return Math.max(rawW, 340);
+        }
+      }
+      const unfurls = card.meta?.unfurls;
+      if (unfurls) {
+        for (const u of Object.values(unfurls)) {
+          if (u.kind === "pdf" || u.mimeType === "application/pdf" || /\.pdf(?:[?#]|$)/i.test(u.url)) {
+            return Math.max(rawW, 420);
+          }
+          if (u.kind === "video") return Math.max(rawW, 384);
+          if (/(?:youtu\.?be|youtube\.com|vimeo\.com|loom\.com)/i.test(u.url)) {
+            return Math.max(rawW, /\/shorts\//i.test(u.url) ? 260 : 384);
+          }
+        }
+      }
+      const t = card.text;
+      if (t && t.indexOf("://") !== -1) {
+        if (/https?:\/\/\S+\.pdf(?:[?#)\s]|$)/i.test(t)) return Math.max(rawW, 420);
+        if (/(?:youtu\.?be\/|youtube\.com\/(?:watch|shorts|embed|live)|vimeo\.com\/\d|loom\.com\/(?:share|embed)|\.(?:mp4|webm|mov|m4v|ogv)(?:[?#)\s]|$))/i.test(t)) {
+          return Math.max(rawW, /\/shorts\//i.test(t) ? 260 : 384);
+        }
+      }
+    }
+  }
+  return rawW;
+}
 
 export interface Point2D {
   x: number;
@@ -69,60 +129,139 @@ export function evalCubicTangent(
   return { x: dx / len, y: dy / len };
 }
 
+export const WIRE_SIDES: readonly WireSide[] = ["top", "right", "bottom", "left"];
+
+export function getPortAnchor(rect: Rect2D, side: WireSide): Point2D {
+  switch (side) {
+    case "top":
+      return { x: rect.x + rect.w / 2, y: rect.y };
+    case "right":
+      return { x: rect.x + rect.w, y: rect.y + rect.h / 2 };
+    case "bottom":
+      return { x: rect.x + rect.w / 2, y: rect.y + rect.h };
+    case "left":
+      return { x: rect.x, y: rect.y + rect.h / 2 };
+  }
+}
+
+export function sideNormal(side: WireSide): Point2D {
+  switch (side) {
+    case "top":
+      return { x: 0, y: -1 };
+    case "right":
+      return { x: 1, y: 0 };
+    case "bottom":
+      return { x: 0, y: 1 };
+    case "left":
+      return { x: -1, y: 0 };
+  }
+}
+
+export function nearestPortSide(rect: Rect2D, wx: number, wy: number): WireSide {
+  let best: WireSide = "right";
+  let bestDistSq = Infinity;
+  for (const side of WIRE_SIDES) {
+    const pt = getPortAnchor(rect, side);
+    const dx = wx - pt.x;
+    const dy = wy - pt.y;
+    const dSq = dx * dx + dy * dy;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      best = side;
+    }
+  }
+  return best;
+}
+
+function autoPickWireSides(
+  from: Rect2D,
+  to: Rect2D,
+  kind: WireKind,
+): { fromSide: WireSide; toSide: WireSide } {
+  if (kind === "loop") {
+    return { fromSide: "top", toSide: "top" };
+  }
+  const fromRight = from.x + from.w;
+  const toRight = to.x + to.w;
+  const horizontalOverlap = Math.min(fromRight, toRight) - Math.max(from.x, to.x);
+  if (horizontalOverlap > 40 && to.y >= from.y + from.h - 12) {
+    return { fromSide: "bottom", toSide: "top" };
+  }
+  if (horizontalOverlap > 40 && from.y >= to.y + to.h - 12) {
+    return { fromSide: "top", toSide: "bottom" };
+  }
+  if (toRight <= from.x - 16) {
+    return { fromSide: "left", toSide: "right" };
+  }
+  return { fromSide: "right", toSide: "left" };
+}
+
+export function computeDraftWirePath(
+  p0: Point2D,
+  p3: Point2D,
+  fromSide: WireSide = "right",
+  toSide?: WireSide,
+): string {
+  const dist = Math.hypot(p3.x - p0.x, p3.y - p0.y);
+  const lead = Math.max(44, Math.min(180, dist * 0.45));
+  const n0 = sideNormal(fromSide);
+  const n1 = toSide ? sideNormal(toSide) : { x: -n0.x, y: -n0.y };
+  const p1 = { x: p0.x + n0.x * lead, y: p0.y + n0.y * lead };
+  const p2 = { x: p3.x + n1.x * lead, y: p3.y + n1.y * lead };
+  return `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`;
+}
+
 export function computeWireCurve(
   from: Rect2D,
   to: Rect2D,
   kind: WireKind,
+  fromSide?: WireSide,
+  toSide?: WireSide,
 ): WireCurveResult {
-  const fromRight = from.x + from.w;
-  const fromCx = from.x + from.w / 2;
-  const fromCy = from.y + from.h / 2;
-  const toLeft = to.x;
-  const toCx = to.x + to.w / 2;
-  const toCy = to.y + to.h / 2;
+  let sFrom: WireSide;
+  let sTo: WireSide;
+  if (fromSide && toSide) {
+    sFrom = fromSide;
+    sTo = toSide;
+  } else {
+    const auto = autoPickWireSides(from, to, kind);
+    sFrom = fromSide ?? auto.fromSide;
+    sTo = toSide ?? auto.toSide;
+  }
 
-  const isBackwardHorizontal =
-    to.x + to.w <= from.x + 20 && Math.abs(from.y - to.y) < 220;
+  const p0 = getPortAnchor(from, sFrom);
+  const p3 = getPortAnchor(to, sTo);
 
-  let p0: Point2D;
   let p1: Point2D;
   let p2: Point2D;
-  let p3: Point2D;
 
-  if (kind === "loop" || isBackwardHorizontal) {
-    p0 = { x: fromCx, y: from.y };
-    p3 = { x: toCx, y: to.y };
-    const topY = Math.min(from.y, to.y);
-    p1 = { x: fromCx, y: topY - 72 };
-    p2 = { x: toCx, y: topY - 72 };
+  const isSameRect =
+    Math.abs(from.x - to.x) < 1 &&
+    Math.abs(from.y - to.y) < 1 &&
+    Math.abs(from.w - to.w) < 1 &&
+    Math.abs(from.h - to.h) < 1;
+
+  if (isSameRect && sFrom === sTo) {
+    const n = sideNormal(sFrom);
+    const tx = -n.y;
+    const ty = n.x;
+    p1 = { x: p0.x + n.x * 84 - tx * 58, y: p0.y + n.y * 84 - ty * 58 };
+    p2 = { x: p3.x + n.x * 84 + tx * 58, y: p3.y + n.y * 84 + ty * 58 };
+  } else if (!fromSide && !toSide && kind === "loop") {
+    const topY = from.y < to.y ? from.y : to.y;
+    p1 = { x: p0.x, y: topY - 72 };
+    p2 = { x: p3.x, y: topY - 72 };
   } else {
-    const horizontalOverlap = Math.min(fromRight, to.x + to.w) - Math.max(from.x, toLeft);
-    if (horizontalOverlap > 40 && to.y >= from.y + from.h - 12) {
-      p0 = { x: fromCx, y: from.y + from.h };
-      p3 = { x: toCx, y: to.y };
-      const dy = Math.max(24, (p3.y - p0.y) * 0.45);
-      p1 = { x: p0.x, y: p0.y + dy };
-      p2 = { x: p3.x, y: p3.y - dy };
-    } else if (horizontalOverlap > 40 && from.y >= to.y + to.h - 12) {
-      p0 = { x: fromCx, y: from.y };
-      p3 = { x: toCx, y: to.y + to.h };
-      const dy = Math.max(24, (p0.y - p3.y) * 0.45);
-      p1 = { x: p0.x, y: p0.y - dy };
-      p2 = { x: p3.x, y: p3.y + dy };
-    } else if (toLeft >= fromRight - 24) {
-      p0 = { x: fromRight, y: fromCy };
-      p3 = { x: toLeft, y: toCy };
-      const dx = Math.max(48, Math.abs(p3.x - p0.x) * 0.45);
-      p1 = { x: p0.x + dx, y: p0.y };
-      p2 = { x: p3.x - dx, y: p3.y };
-    } else {
-      p0 = { x: fromRight, y: fromCy };
-      p3 = { x: toLeft, y: toCy };
-      const archOffset = Math.max(80, Math.min(180, Math.abs(p0.x - p3.x) * 0.35));
-      const dir = p0.y <= p3.y ? -1 : 1;
-      p1 = { x: p0.x + 70, y: p0.y + dir * archOffset };
-      p2 = { x: p3.x - 70, y: p3.y + dir * archOffset };
-    }
+    const dx = p3.x - p0.x;
+    const dy = p3.y - p0.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const lead = dist * 0.45 < 44 ? 44 : dist * 0.45 > 180 ? 180 : dist * 0.45;
+    const n0x = sFrom === "right" ? 1 : sFrom === "left" ? -1 : 0;
+    const n0y = sFrom === "bottom" ? 1 : sFrom === "top" ? -1 : 0;
+    const n1x = sTo === "right" ? 1 : sTo === "left" ? -1 : 0;
+    const n1y = sTo === "bottom" ? 1 : sTo === "top" ? -1 : 0;
+    p1 = { x: p0.x + n0x * lead, y: p0.y + n0y * lead };
+    p2 = { x: p3.x + n1x * lead, y: p3.y + n1y * lead };
   }
 
   const mid = evalCubicBezier(p0, p1, p2, p3, 0.5);
@@ -232,10 +371,10 @@ export class ClientSpatialIndex {
 
     for (let i = 0; i < doc.cards.length; i++) {
       const card = doc.cards[i];
-      const h = measuredHeights?.get(card.id) || card.h || 98;
+      const h = measuredHeights?.get(card.id) || (card.meta?.userResizedH ? card.h : 0) || card.h || 98;
       this.cardById.set(card.id, card);
       this.cardOrder.set(card.id, this.nextOrder++);
-      const rect: Rect2D = { x: card.x, y: card.y, w: card.w, h };
+      const rect: Rect2D = { x: card.x, y: card.y, w: effectiveCardWidth(card), h };
       this.cardRectById.set(card.id, rect);
       this.insertGridItem(this.cardCells, this.cardCellKeys, card.id, rect.x, rect.y, rect.w, rect.h);
 
@@ -721,7 +860,7 @@ export class ClientSpatialIndex {
   }
 
   private updateCardGridOnly(card: Card, h: number): void {
-    const rect: Rect2D = { x: card.x, y: card.y, w: card.w, h };
+    const rect: Rect2D = { x: card.x, y: card.y, w: effectiveCardWidth(card), h };
     this.cardRectById.set(card.id, rect);
     this.removeGridItem(this.cardCells, this.cardCellKeys, card.id);
     this.insertGridItem(this.cardCells, this.cardCellKeys, card.id, rect.x, rect.y, rect.w, rect.h);
@@ -755,7 +894,7 @@ export class ClientSpatialIndex {
       this.wireBoundsById.delete(wire.id);
       return;
     }
-    const curve = computeWireCurve(fromRect, toRect, wire.kind);
+    const curve = computeWireCurve(fromRect, toRect, wire.kind, wire.fromSide, wire.toSide);
     this.wireCurveById.set(wire.id, curve);
 
     const pad = 28;

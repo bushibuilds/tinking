@@ -85,6 +85,8 @@ export interface AppSyncRequest {
   y?: number;
   w?: number;
   h?: number;
+  userResized?: boolean;
+  userResizedH?: boolean;
   lineIndex?: number;
   mode?: "deoverlap" | "relayout";
   heights?: Record<string, number>;
@@ -141,7 +143,10 @@ function cardChanged(a: Card, b: Card): boolean {
     a.adoptedHash !== b.adoptedHash ||
     a.lastRunAt !== b.lastRunAt ||
     a.lastError !== b.lastError ||
-    a.meta?.measuredH !== b.meta?.measuredH
+    a.meta?.measuredH !== b.meta?.measuredH ||
+    a.meta?.userResized !== b.meta?.userResized ||
+    a.meta?.userResizedH !== b.meta?.userResizedH ||
+    a.meta?.imageCardMode !== b.meta?.imageCardMode
   ) {
     return true;
   }
@@ -175,6 +180,8 @@ function wireChanged(a: Wire, b: Wire): boolean {
     a.toId !== b.toId ||
     a.kind !== b.kind ||
     a.label !== b.label ||
+    a.fromSide !== b.fromSide ||
+    a.toSide !== b.toSide ||
     a.author !== b.author ||
     a.armedHash !== b.armedHash
   );
@@ -470,7 +477,10 @@ async function handleAppSyncAction(
       if (!input.cardId || input.x === undefined || input.y === undefined) {
         throw new Error("move_card requires cardId, x, y");
       }
-      store.moveCard(fieldName, input.cardId, input.x, input.y, input.w, input.h);
+      store.moveCard(fieldName, input.cardId, input.x, input.y, input.w, input.h, {
+        userResized: input.userResized,
+        userResizedH: input.userResizedH,
+      });
       onFieldChanged?.(fieldName);
       return finishSync();
     }

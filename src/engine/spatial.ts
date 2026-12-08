@@ -1,4 +1,6 @@
 import {
+  DEFAULT_AGENT_H,
+  DEFAULT_AGENT_W,
   DEFAULT_CARD_H,
   DEFAULT_CARD_W,
   DEFAULT_CHAT_H,
@@ -37,12 +39,21 @@ export function estimateVisualCardSize(
 ): { w: number; h: number } {
   const p = parsed ?? parseCard(card.text);
   if (p.kind === "chat") {
+    const cw = card.meta?.userResized && card.w ? card.w : Math.max(card.w || DEFAULT_CHAT_W, 360);
+    const ch = card.meta?.userResizedH && card.h ? card.h : Math.max(card.h || DEFAULT_CHAT_H, 340);
     return {
-      w: Math.max(card.w || DEFAULT_CHAT_W, 360),
-      h: Math.max(card.h || DEFAULT_CHAT_H, 340),
+      w: Math.max(cw, 220),
+      h: Math.max(ch, 200),
     };
   }
-  const w = Math.max(card.w || DEFAULT_CARD_W, 180);
+  const rawW = card.w || DEFAULT_CARD_W;
+  const w =
+    !card.meta?.userResized && p.kind === "agent" && rawW <= DEFAULT_CARD_W
+      ? DEFAULT_AGENT_W
+      : Math.max(rawW, 140);
+  if (card.meta?.userResizedH && card.h) {
+    return { w, h: Math.max(64, Math.ceil(card.h)) };
+  }
   const hasOutput = card.lastOutput !== undefined && card.lastOutput !== null;
 
   let heuristicH: number;
@@ -64,7 +75,9 @@ export function estimateVisualCardSize(
     // Unfurled links
     const unfurls = Object.values(card.meta?.unfurls ?? {});
     for (const u of unfurls) {
-      if (u.previewAssetId || u.kind === "image" || u.kind === "video") {
+      if (u.kind === "pdf" || u.mimeType === "application/pdf") {
+        h += 470;
+      } else if (u.previewAssetId || u.kind === "image" || u.kind === "video") {
         h += 210;
       } else {
         h += 105;
@@ -74,8 +87,10 @@ export function estimateVisualCardSize(
     // Attachments
     const attachments = card.meta?.attachments ?? [];
     for (const att of attachments) {
-      if (att.kind === "image") h += 185;
-      else if (att.kind === "video") h += 195;
+      if (att.mimeType === "application/pdf" || /\.pdf$/i.test(att.name)) h += 470;
+      else if (att.kind === "image") h += 185;
+      else if (att.kind === "video") h += 215;
+      else if (att.textExcerpt) h += 235;
       else h += 125;
     }
 
@@ -110,7 +125,8 @@ export function estimateVisualCardSize(
     }
 
     // Generous +18px safety margin so we never under-estimate
-    heuristicH = Math.max(card.h || DEFAULT_CARD_H, Math.ceil(h + 18));
+    const baseMinH = p.kind === "agent" ? DEFAULT_AGENT_H : DEFAULT_CARD_H;
+    heuristicH = Math.max(card.h || baseMinH, Math.ceil(h + 18));
   }
 
   if (
@@ -120,7 +136,11 @@ export function estimateVisualCardSize(
     card.meta.measuredTextHash === sha256(card.text) &&
     card.meta.measuredHasOutput === hasOutput
   ) {
-    return { w, h: Math.max(Math.ceil(card.meta.measuredH), heuristicH) };
+    const cappedMeasuredH =
+      p.kind === "agent" && !card.meta?.userResizedH
+        ? Math.min(Math.ceil(card.meta.measuredH), 560)
+        : Math.ceil(card.meta.measuredH);
+    return { w, h: Math.max(cappedMeasuredH, heuristicH) };
   }
 
   return { w, h: heuristicH };

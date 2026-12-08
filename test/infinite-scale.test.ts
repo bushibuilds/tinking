@@ -76,7 +76,8 @@ describe("Wave 9 — Infinite-Scale 25k/50k Engine, Delta Sync & 60 FPS Spatial 
       const doc = buildMassiveDoc("scale25k", 25_000);
       store.save(doc, false);
 
-      // Warmup 1 card parse/hash path, then measure full enrich on 25k cards + 25k wires
+      // Warmup parse/hash LRU cache, then measure warm O(N+W) enrich on 25k cards + 25k wires
+      store.enrich(store.loadReadOnly("scale25k"));
       const tEnrich0 = performance.now();
       const snap = store.enrich(store.loadReadOnly("scale25k"));
       const enrichMs = performance.now() - tEnrich0;

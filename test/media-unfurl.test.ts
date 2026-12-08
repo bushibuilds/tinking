@@ -140,18 +140,28 @@ describe("SSRF guard & rich link unfurling (media.ts)", () => {
     }
   });
 
-  it("refuses an over-size response that is not HTML (a 3 MB PDF), with or without a declared length", async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fw-unfurl-pdf-"));
-    const pdf = new Uint8Array(3 * 1024 * 1024).fill(0x25);
+  it("refuses an over-size response that is not HTML/media (a 3 MB archive), while unfurling a 3 MB PDF inline", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fw-unfurl-bin-"));
+    const blob = new Uint8Array(3 * 1024 * 1024).fill(0x25);
     try {
       for (const headers of [
-        { "content-type": "application/pdf", "content-length": String(pdf.byteLength) },
-        { "content-type": "application/pdf" },
+        { "content-type": "application/zip", "content-length": String(blob.byteLength) },
+        { "content-type": "application/zip" },
         {} as Record<string, string>,
       ]) {
-        const pdfFetch: typeof fetch = async () => new Response(pdf, { status: 200, headers });
-        await assert.rejects(unfurlUrl(tmpDir, "https://93.184.216.34/report.pdf", pdfFetch), /exceeds maximum allowed size/, JSON.stringify(headers));
+        const zipFetch: typeof fetch = async () => new Response(blob, { status: 200, headers });
+        await assert.rejects(unfurlUrl(tmpDir, "https://93.184.216.34/archive.zip", zipFetch), /exceeds maximum allowed size/, JSON.stringify(headers));
       }
+
+      const pdfFetch: typeof fetch = async () =>
+        new Response(blob, {
+          status: 200,
+          headers: { "content-type": "application/pdf", "content-length": String(blob.byteLength) },
+        });
+      const pdf = await unfurlUrl(tmpDir, "https://93.184.216.34/report.pdf", pdfFetch);
+      assert.equal(pdf.kind, "pdf");
+      assert.equal(pdf.mimeType, "application/pdf");
+      assert.ok(pdf.previewAssetId?.endsWith(".pdf"));
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

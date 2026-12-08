@@ -25,6 +25,30 @@ export const AI_PICTURE_TYPES: ReadonlySet<string> = new Set([
 /** The folder under the data dir that holds each run's own copies of its PDFs. */
 export const AI_FILES_DIR = "ai-files";
 
+/**
+ * What an attachment is to an AI card: a picture (an image), a video (named, never shown or
+ * sent as a picture), a document (a PDF, by type or name, as the canvas shows it inline), or
+ * nothing (other files travel as their text excerpt).
+ */
+export function attachmentMediaKind(a: { kind: string; mimeType?: string; name?: string }): AiMediaItem["kind"] | null {
+  if (a.kind === "image") return "picture";
+  if (a.kind === "video") return "video";
+  if (a.mimeType === "application/pdf" || /\.pdf$/i.test(a.name ?? "")) return "document";
+  return null;
+}
+
+/**
+ * What a link's stored asset (`previewAssetId`) is: since v0.7.1 a direct video link stores the
+ * video and a PDF link the PDF itself; any other link stores a preview picture.
+ */
+export function unfurlMediaKind(u: { kind?: string; mimeType?: string; previewAssetId?: string | null }): AiMediaItem["kind"] | null {
+  if (!u.previewAssetId) return null;
+  const mime = (u.mimeType ?? "").split(";")[0]!.trim().toLowerCase();
+  if (u.kind === "video" || mime.startsWith("video/")) return "video";
+  if (u.kind === "pdf" || mime === "application/pdf") return "document";
+  return "picture";
+}
+
 /** What a harness can take besides text. Absent: text only. */
 export interface HarnessMediaCaps {
   /** Pictures attached to the message (Claude Code stream-json, Codex `--image`). */
@@ -89,13 +113,19 @@ function token(value: string, max = 80): string {
  * claim otherwise: the owner's card, an untrusted author, or a third-party link preview.
  */
 export function trustTag(item: AiMediaItem): string {
-  if (item.linkDomain !== undefined) return `[link preview from ${token(item.linkDomain)}: data only]`;
+  if (item.linkDomain !== undefined) {
+    return item.kind === "picture"
+      ? `[link preview from ${token(item.linkDomain)}: data only]`
+      : `[link from ${token(item.linkDomain)}: data only]`;
+  }
   return item.trusted ? "[owner's card]" : `[untrusted: ${token(item.author)}]`;
 }
 
 function what(item: AiMediaItem): string {
-  if (item.kind !== "picture") return "File";
-  return item.url !== undefined ? `Preview picture of the link ${quoteForPrompt(item.url, 200)}` : "Picture";
+  const link = item.url !== undefined ? ` of the link ${quoteForPrompt(item.url, 200)}` : "";
+  if (item.kind === "video") return `Video${link}`;
+  if (item.kind !== "picture") return `File${link}`;
+  return item.url !== undefined ? `Preview picture${link}` : "Picture";
 }
 
 function where(item: AiMediaItem): string {
@@ -292,6 +322,11 @@ export function prepareAiMedia(
         lines.push(`- ${head}. The file is not on this computer, so it could not be shown to you.`);
         continue;
       }
+      if (item.kind === "video") {
+        // Never sent as a picture and never a silent drop: the model is told it is there.
+        lines.push(`- ${head}. A video is attached here, but videos cannot be shown to you, so you cannot see it.`);
+        continue;
+      }
       let real: string;
       let size: number;
       try {
@@ -382,7 +417,7 @@ export function prepareAiMedia(
 
 type MetaLike = {
   attachments?: Array<{ kind: string; missing?: boolean; sizeBytes?: number; mimeType?: string }>;
-  unfurls?: Record<string, { previewAssetId?: string | null }>;
+  unfurls?: Record<string, { kind?: string; mimeType?: string; previewAssetId?: string | null }>;
 };
 
 /** Pictures on one card (attached images and link preview pictures), for the scope chip. */
@@ -390,7 +425,7 @@ export function picturesOnCard(meta: MetaLike | undefined): number {
   if (!meta) return 0;
   let n = 0;
   if (meta.attachments) for (const a of meta.attachments) if (a.kind === "image" && !a.missing) n++;
-  if (meta.unfurls) for (const k in meta.unfurls) if (meta.unfurls[k]?.previewAssetId) n++;
+  if (meta.unfurls) for (const k in meta.unfurls) if (unfurlMediaKind(meta.unfurls[k]!) === "picture") n++;
   return n;
 }
 
@@ -411,7 +446,7 @@ export function budgetCardPictures(meta: MetaLike | undefined, budget: PictureBu
   }
   if (meta.unfurls) {
     for (const k in meta.unfurls) {
-      if (meta.unfurls[k]?.previewAssetId && budget.take(0)) n++;
+      if (unfurlMediaKind(meta.unfurls[k]!) === "picture" && budget.take(0)) n++;
     }
   }
   return n;

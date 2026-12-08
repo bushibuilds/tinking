@@ -268,16 +268,21 @@ export async function startWebServer(opts: {
 
         const total = asset.sizeBytes;
         const rangeHeader = req.headers.range;
+        const isPdf = asset.mimeType === "application/pdf";
+        const safeFilename = asset.name.replace(/"/g, "");
         const commonHeaders: Record<string, string | number> = {
           "Content-Type": asset.mimeType,
           "Accept-Ranges": "bytes",
           "Cache-Control": "public, max-age=31536000, immutable",
           "X-Content-Type-Options": "nosniff",
-          "Content-Security-Policy":
-            "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
-          ...(asset.mimeType === "text/html"
-            ? { "Content-Disposition": `attachment; filename="${asset.name.replace(/"/g, "")}"` }
-            : {}),
+          "Content-Security-Policy": isPdf
+            ? "frame-ancestors 'self'"
+            : "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
+          ...(isPdf
+            ? { "Content-Disposition": `inline; filename="${safeFilename}"` }
+            : asset.mimeType === "text/html"
+              ? { "Content-Disposition": `attachment; filename="${safeFilename}"` }
+              : {}),
         };
 
         if (rangeHeader && total > 0) {

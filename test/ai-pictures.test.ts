@@ -26,6 +26,7 @@ import {
   type HarnessMediaCaps,
   type HarnessRunParams,
 } from "../src/engine/index.js";
+import { buildClaudeMcpArgs } from "../src/engine/harnesses.js";
 import { scopeChip, scopeSentence } from "../src/ui/hints.js";
 import type { Card, FieldDocument } from "../src/types.js";
 
@@ -468,14 +469,14 @@ describe("The scope chip says when pictures are included", () => {
       const doc = store.enrich(store.loadReadOnly("c")).doc;
       const box = card(doc, "ai").meta?.scope;
       assert.deepEqual(box, { mode: "box", boxId: "bx", count: 3, pictures: 1 });
-      assert.equal(scopeChip(box!), "Sees this box (3 cards, 1 picture)");
-      assert.equal(scopeSentence(box!), "Sees the 3 cards in this box. It also sees 1 picture.");
+      assert.equal(scopeChip(box!), "Sees this box (3 Tinks, 1 picture)");
+      assert.equal(scopeSentence(box!), "Sees the 3 Tinks in this box. It also sees 1 picture.");
       const wired = card(doc, "w").meta?.scope;
       assert.deepEqual(wired, { mode: "wired", count: 1, pictures: 1 });
-      assert.equal(scopeChip(wired!), "Sees 1 wired card (1 picture)");
+      assert.equal(scopeChip(wired!), "Sees 1 wired Tink (1 picture)");
       const field = card(doc, "plain").meta?.scope;
       assert.equal(field?.pictures, 1);
-      assert.equal(scopeChip({ mode: "field", count: 5 }), "Sees the whole Field (5 cards)", "no pictures, no words");
+      assert.equal(scopeChip({ mode: "field", count: 5 }), "Sees the whole Field (5 Tinks)", "no pictures, no words");
     });
   });
 });
@@ -495,11 +496,17 @@ describe("Harness arguments (no process is started)", () => {
   };
 
   it("Claude Code without pictures: the prompt stays a positional argument, as before", () => {
+    // v0.7.x: AI cards get the tinking MCP tools (buildClaudeMcpArgs) in place of the old block.
     const { args, stdin } = buildClaudeInvocation(base);
     assert.equal(stdin, null);
     assert.deepEqual(args, [
       "-p", "--output-format", "json", "--model", "sonnet", "--effort", "low",
-      "--disallowedTools", "mcp__tinking__*", "--session-id", base.sessionId, "--", base.prompt,
+      ...buildClaudeMcpArgs(base.dataDir), "--session-id", base.sessionId, "--", base.prompt,
+    ]);
+    const withDir = buildClaudeInvocation({ ...base, dataDir: "/data/dir" });
+    assert.deepEqual(withDir.args, [
+      "-p", "--output-format", "json", "--model", "sonnet", "--effort", "low",
+      ...buildClaudeMcpArgs("/data/dir"), "--session-id", base.sessionId, "--", base.prompt,
     ]);
   });
 
@@ -852,13 +859,13 @@ describe("Review 7: the chip's picture count is what a run would send", () => {
       const sc = card(store.enrich(store.loadReadOnly("cap")).doc, "ai").meta?.scope;
       assert.equal(sc?.pictures, 8);
       assert.equal(sc?.picturesInScope, 11);
-      assert.equal(scopeChip(sc!), "Sees this box (11 cards, 8 of 11 pictures)");
+      assert.equal(scopeChip(sc!), "Sees this box (11 Tinks, 8 of 11 pictures)");
 
       store.batch("big", { author: "user", cards: [{ id: "x", text: "X" }, { id: "y", text: "Y" }, { id: "ai", text: "/ai Two big ones" }] });
       store.uploadAsset("big", { filename: "x.png", mimeType: "image/png", buffer: png("x", 3_000_000), cardId: "x", author: "user" });
       store.uploadAsset("big", { filename: "y.png", mimeType: "image/png", buffer: png("y", 3_000_000), cardId: "y", author: "user" });
       const big = card(store.enrich(store.loadReadOnly("big")).doc, "ai").meta?.scope;
-      assert.equal(scopeChip(big!), "Sees the whole Field (2 cards, 1 of 2 pictures)");
+      assert.equal(scopeChip(big!), "Sees the whole Field (2 Tinks, 1 of 2 pictures)");
     });
   });
 
@@ -869,7 +876,7 @@ describe("Review 7: the chip's picture count is what a run would send", () => {
         store.batch("ne", { author: "user", cards: [{ id: "a", text: "Shot" }, { id: "ai", text: "/ai [harness=fake-noeyes] Look" }] });
         store.uploadAsset("ne", { filename: "s.png", mimeType: "image/png", buffer: png("s"), cardId: "a", author: "user" });
         const sc = card(store.enrich(store.loadReadOnly("ne")).doc, "ai").meta?.scope;
-        assert.equal(scopeChip(sc!), "Sees the whole Field (1 card, 0 of 1 picture)");
+        assert.equal(scopeChip(sc!), "Sees the whole Field (1 Tink, 0 of 1 picture)");
       });
     } finally {
       h.dispose();
@@ -1032,6 +1039,187 @@ describe("The chip's count equals what a run sends (byte limit deciding)", () =>
       });
     } finally {
       h.dispose();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v0.7.1 storage: uploaded and linked videos, linked PDFs, PDFs told by name.
+
+/** A few bytes that start like an MP4 (ftyp box); never a picture. */
+function mp4(): Buffer {
+  return Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypisom"), Buffer.alloc(48, 1)]);
+}
+
+const PDF_BYTES = Buffer.from("%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n");
+
+describe("v0.7.1: videos are named, never shown; linked PDFs are files", () => {
+  it("an uploaded video is one plain line, never a picture, never counted or left out", async () => {
+    const h = fakeHarness("fake-vid", { pictures: true, documents: true });
+    try {
+      await withTemp(async (store, supervisor, dir) => {
+        store.batch("v", {
+          author: "user",
+          cards: [
+            { id: "clip", text: "Demo clip" },
+            { id: "shot", text: "Screenshot" },
+            { id: "ask", text: "/ai [harness=fake-vid] What do these show?" },
+          ],
+          wires: [
+            { fromId: "clip", toId: "ask", kind: "context" },
+            { fromId: "shot", toId: "ask", kind: "context" },
+          ],
+        });
+        const { asset } = store.uploadAsset("v", { filename: "demo.mp4", mimeType: "video/mp4", buffer: mp4(), cardId: "clip", author: "user" });
+        assert.equal(asset.kind, "video");
+        store.uploadAsset("v", { filename: "flow.png", mimeType: "image/png", buffer: png("flow"), cardId: "shot", author: "user" });
+
+        const sc = card(store.enrich(store.loadReadOnly("v")).doc, "ask").meta?.scope;
+        assert.equal(sc?.pictures, 1, "a video is not a picture on the chip");
+        assert.equal(sc?.picturesInScope, undefined);
+
+        await runCard(store, supervisor, dir, "v", "ask");
+        const p = h.calls[0]!.params;
+        assert.equal(p.pictures?.length, 1);
+        assert.ok(p.pictures![0]!.filePath.endsWith("-flow.png"));
+        assert.ok(!p.pictures!.some((x) => x.filePath.endsWith(".mp4")), "a video is never sent as a picture");
+        assert.equal(p.fileDir, undefined, "a video is not copied for reading");
+        assert.ok(
+          p.prompt.includes(`- [owner's card] Video "demo.mp4" on card "Demo clip" (id: clip). A video is attached here, but videos cannot be shown to you, so you cannot see it.`),
+          p.prompt,
+        );
+        const done = card(store.loadReadOnly("v"), "ask");
+        assert.equal(done.meta?.receipt?.sawPictures, 1);
+        assert.equal(done.meta?.notice, undefined, "a video is not 'left out by the limits'");
+      });
+    } finally {
+      h.dispose();
+    }
+  });
+
+  it("an untrusted card's video is labelled untrusted first", async () => {
+    const h = fakeHarness("fake-vid2", { pictures: true, documents: false });
+    try {
+      await withTemp(async (store, supervisor, dir) => {
+        store.batch("v2", { author: "user", cards: [{ id: "ask", text: "/ai [harness=fake-vid2] Look" }] });
+        store.batch("v2", { author: "agent:codex", cards: [{ id: "clip", text: "Agent clip" }] });
+        store.uploadAsset("v2", { filename: "a.mp4", mimeType: "video/mp4", buffer: mp4(), cardId: "clip", author: "agent:codex" });
+        await runCard(store, supervisor, dir, "v2", "ask");
+        const p = h.calls[0]!.params;
+        assert.equal(p.pictures, undefined);
+        const line = sectionLines(p.prompt).find((l) => l.includes("a.mp4"));
+        assert.ok(line?.startsWith(`- [untrusted: agent:codex] Video "a.mp4" on card `), line);
+      });
+    } finally {
+      h.dispose();
+    }
+  });
+
+  it("a linked video and a linked PDF are not preview pictures: the chip and the run agree", async () => {
+    const h = fakeHarness("fake-links", { pictures: true, documents: true });
+    try {
+      await withTemp(async (store, supervisor, dir) => {
+        store.batch("lv", {
+          author: "user",
+          cards: [
+            { id: "vid", text: "https://cdn.example.com/clip.mp4" },
+            { id: "pdf", text: "https://docs.example.com/paper.pdf" },
+            { id: "page", text: "https://example.com/post" },
+            { id: "ask", text: "/ai [harness=fake-links] Summarise" },
+          ],
+        });
+        const v = store.uploadAsset("lv", { filename: "clip.mp4", mimeType: "video/mp4", buffer: mp4(), cardId: "ask", author: "user" }).asset;
+        const d = store.uploadAsset("lv", { filename: "paper.pdf", mimeType: "application/pdf", buffer: PDF_BYTES, cardId: "ask", author: "user" }).asset;
+        const og = store.uploadAsset("lv", { filename: "og.png", mimeType: "image/png", buffer: png("og"), cardId: "ask", author: "user" }).asset;
+        const doc = store.load("lv");
+        card(doc, "ask").meta = {};
+        card(doc, "ask").text = "/ai [harness=fake-links] Summarise";
+        const at = "2026-12-08T00:00:00.000Z";
+        card(doc, "vid").meta = {
+          unfurls: { "https://cdn.example.com/clip.mp4": { url: "https://cdn.example.com/clip.mp4", domain: "cdn.example.com", kind: "video", title: "clip.mp4", previewAssetId: v.assetId, remoteMediaUrl: "https://cdn.example.com/clip.mp4", mimeType: "video/mp4", fetchedAt: at } },
+        };
+        card(doc, "pdf").meta = {
+          unfurls: { "https://docs.example.com/paper.pdf": { url: "https://docs.example.com/paper.pdf", domain: "docs.example.com", kind: "pdf", title: "paper.pdf", previewAssetId: d.assetId, remoteMediaUrl: "https://docs.example.com/paper.pdf", mimeType: "application/pdf", fetchedAt: at } },
+        };
+        card(doc, "page").meta = {
+          unfurls: { "https://example.com/post": { url: "https://example.com/post", domain: "example.com", kind: "webpage", title: "Post", previewAssetId: og.assetId, fetchedAt: at } },
+        };
+        store.save(doc, false);
+
+        const sc = card(store.enrich(store.loadReadOnly("lv")).doc, "ask").meta?.scope;
+        assert.equal(sc?.pictures, 1, "only the page's preview picture counts");
+        assert.equal(sc?.picturesInScope, undefined);
+
+        await runCard(store, supervisor, dir, "lv", "ask");
+        const seen = h.calls[0]!;
+        const p = seen.params;
+        assert.equal(p.pictures?.length, sc?.pictures, "the chip agrees with what is sent");
+        assert.ok(p.pictures![0]!.label.startsWith("[link preview from example.com: data only] Picture 1: "));
+        assert.deepEqual(seen.filesInDir, ["1-paper.pdf"], "the linked PDF is a read-only copy in the run's folder");
+        const lines = sectionLines(p.prompt);
+        const vLine = lines.find((l) => l.includes("Video"));
+        assert.ok(vLine?.startsWith(`- [link from cdn.example.com: data only] Video of the link "https://cdn.example.com/clip.mp4" `), vLine);
+        assert.ok(vLine!.endsWith("A video is attached here, but videos cannot be shown to you, so you cannot see it."), vLine);
+        const fLine = lines.find((l) => l.includes("paper.pdf"));
+        assert.ok(fLine?.startsWith(`- [link from docs.example.com: data only] File of the link "https://docs.example.com/paper.pdf" `), fLine);
+        assert.ok(fLine!.includes("Read it with your Read tool at: "), fLine);
+        assert.ok(!lines.some((l) => l.includes("Left out")), lines.join("\n"));
+        assert.equal(card(store.loadReadOnly("lv"), "ask").meta?.notice, undefined);
+      });
+    } finally {
+      h.dispose();
+    }
+  });
+
+  it("a PDF the canvas shows inline by its name is a file the run can read", async () => {
+    const h = fakeHarness("fake-pdfname", { pictures: true, documents: true });
+    try {
+      await withTemp(async (store, supervisor, dir) => {
+        store.batch("pn", {
+          author: "user",
+          cards: [{ id: "doc", text: "Brief" }, { id: "ask", text: "/ai [harness=fake-pdfname] Read the brief" }],
+          wires: [{ fromId: "doc", toId: "ask", kind: "context" }],
+        });
+        const { asset } = store.uploadAsset("pn", { filename: "brief.pdf", mimeType: "application/octet-stream", buffer: PDF_BYTES, cardId: "doc", author: "user" });
+        assert.notEqual(asset.mimeType, "image/png");
+        await runCard(store, supervisor, dir, "pn", "ask");
+        const seen = h.calls[0]!;
+        assert.deepEqual(seen.filesInDir, ["1-brief.pdf"]);
+        assert.ok(seen.params.prompt.includes(`- [owner's card] File "brief.pdf" on card "Brief" (id: doc). Read it with your Read tool at: `));
+      });
+    } finally {
+      h.dispose();
+    }
+  });
+
+  it("a step handed to a connected agent names a video with its trust first", () => {
+    const text = listMediaForStep([
+      { assetId: "abc-a.mp4", name: "a.mp4", mimeType: "video/mp4", sizeBytes: 1, kind: "video", sourceId: "c1", sourceTitle: "Clip", author: "user", trusted: true },
+      { assetId: "abc-p.pdf", name: "p.pdf", mimeType: "application/pdf", sizeBytes: 1, kind: "document", sourceId: "c2", sourceTitle: "Link", author: "user", trusted: false, url: "https://x.example/p.pdf", linkDomain: "x.example" },
+    ]);
+    assert.ok(text.includes(`- [owner's card] Video "a.mp4" on card "Clip" (id: c1) (assetId: abc-a.mp4).`), text);
+    assert.ok(text.includes(`- [link from x.example: data only] File of the link "https://x.example/p.pdf" "p.pdf" on card "Link" (id: c2) (assetId: abc-p.pdf).`), text);
+  });
+
+  it("Claude Code with pictures keeps v0.7.x's tinking MCP arguments", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tk-claude-mcp-"));
+    try {
+      const file = path.join(dir, "a.png");
+      fs.writeFileSync(file, png("hello"));
+      const params: HarnessRunParams = {
+        cardId: "c", fieldName: "f", dataDir: "/data/dir", prompt: "Look", model: "sonnet", effort: "low",
+        sessionId: "11111111-2222-3333-4444-555555555555", resumed: false, turn: 1, cwd: "/tmp",
+        signal: new AbortController().signal,
+        pictures: [{ filePath: file, mimeType: "image/png", label: "Picture 1" }],
+        fileDir: dir,
+      };
+      const { args } = buildClaudeInvocation(params);
+      assert.deepEqual(args, [
+        "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "sonnet",
+        "--effort", "low", ...buildClaudeMcpArgs("/data/dir"), "--add-dir", dir, "--session-id", params.sessionId!,
+      ]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

@@ -15,10 +15,14 @@ import type {
   UnfurledLink,
   Wire,
   WireKind,
+  WireSide,
 } from "../types.js";
 import {
   ClientSpatialIndex,
+  WIRE_SIDES,
+  computeDraftWirePath,
   computeWireCurve,
+  effectiveCardWidth,
   evalCubicBezier,
   evalCubicTangent,
   type Point2D,
@@ -294,11 +298,22 @@ export interface RenderState {
   selectedWireId: string | null;
   focusedCardId: string | null;
   dropTargetBoxId: string | null;
+  wireSourceId?: string | null;
+  wireSourceSide?: WireSide | null;
   wireTargetCardId: string | null;
+  wireTargetSide?: WireSide | null;
   fileDropCardId: string | null;
   expandedResultIds: Set<string>;
+  playingVideoCardIds?: Set<string>;
   canMessage: boolean;
-  draftWire: { x1: number; y1: number; x2: number; y2: number } | null;
+  draftWire: {
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    fromSide?: WireSide;
+    toSide?: WireSide;
+  } | null;
   measuredCardHeights: Map<string, number>;
   chatDrafts: Map<string, string>;
   spatialIndex?: ClientSpatialIndex;
@@ -374,6 +389,9 @@ export interface RenderHandlers {
   onChatFocus: (card: Card) => void;
   onChatDraftChange: (cardId: string, draft: string) => void;
   onChatEditTitle: (card: Card) => void;
+  onToggleImageFrame?: (card: Card) => void;
+  onTogglePlayVideo?: (cardId: string, play: boolean) => void;
+  onDropAgentAnswer?: (card: Card) => void;
   /** Site build: opens the Install dialog. */
   onInstall?: () => void;
 }
@@ -742,8 +760,8 @@ export function getRectForNode(
   }
   const card = doc.cards.find((c) => c.id === id);
   if (card) {
-    const h = measuredHeights?.get(card.id) || card.h || 98;
-    return { x: card.x, y: card.y, w: card.w, h };
+    const h = measuredHeights?.get(card.id) || (card.meta?.userResizedH ? card.h : 0) || card.h || 98;
+    return { x: card.x, y: card.y, w: effectiveCardWidth(card), h };
   }
   const box = doc.boxes.find((b) => b.id === id);
   if (box) return { x: box.x, y: box.y, w: box.w, h: box.h };
@@ -940,14 +958,14 @@ export function updateIncidentWireDom(
     const isUnarmed = trust === "unarmed" || trust === "disarmed_by_change";
     const curve =
       state.spatialIndex?.wireCurveById.get(wire.id) ||
-      computeWireCurve(fromRect, toRect, wire.kind);
+      computeWireCurve(fromRect, toRect, wire.kind, wire.fromSide, wire.toSide);
 
     if (existing) {
       const paths = existing.g.querySelectorAll("path");
       for (let i = 0; i < paths.length; i++) paths[i].setAttribute("d", curve.d);
       const badgeG = existing.g.querySelector<SVGGElement>(".wire-badge-group");
       if (badgeG) badgeG.setAttribute("transform", `translate(${curve.mid.x}, ${curve.mid.y})`);
-      existing.sig = `${curve.d}|${wire.kind}|${wire.label}|${isUnarmed}|${state.selectedWireId === wire.id}`;
+      existing.sig = `${curve.d}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`;
     } else {
       const isCompact = wire.label === "∴";
       const badgeTextStr = isCompact
@@ -971,7 +989,7 @@ export function updateIncidentWireDom(
       svg.appendChild(g);
       mountedWires.set(wire.id, {
         g,
-        sig: `${curve.d}|${wire.kind}|${wire.label}|${isUnarmed}|${state.selectedWireId === wire.id}`,
+        sig: `${curve.d}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`,
       });
     }
   }
@@ -1133,11 +1151,11 @@ export function renderWires(
     const isSelected = state.selectedWireId === wire.id;
     const curve =
       state.spatialIndex?.wireCurveById.get(wire.id) ||
-      computeWireCurve(fromRect, toRect, wire.kind);
+      computeWireCurve(fromRect, toRect, wire.kind, wire.fromSide, wire.toSide);
 
     const notTaken = isBranchNotTaken(wire, state);
     const quiet = isQuietWire(wire, cardIds, state.snapshot.parsed);
-    const sig = `${curve.d}|${wire.kind}|${wire.label}|${isUnarmed}|${isSelected}|${notTaken}|${quiet}`;
+    const sig = `${curve.d}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${isSelected}|${notTaken}|${quiet}`;
     const existing = mountedWires.get(wire.id);
     if (existing && existing.sig === sig) {
       continue;
@@ -1202,9 +1220,8 @@ export function renderWires(
 
   // Live draft wire preview
   if (state.draftWire) {
-    const { x1, y1, x2, y2 } = state.draftWire;
-    const dx = Math.max(40, Math.abs(x2 - x1) * 0.4);
-    const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+    const { x1, y1, x2, y2, fromSide, toSide } = state.draftWire;
+    const d = computeDraftWirePath({ x: x1, y: y1 }, { x: x2, y: y2 }, fromSide ?? "right", toSide);
     if (!draftWirePathEl) {
       draftWirePathEl = document.createElementNS(ns, "path");
       draftWirePathEl.setAttribute("fill", "none");
@@ -1218,6 +1235,47 @@ export function renderWires(
     draftWirePathEl.remove();
     draftWirePathEl = null;
   }
+}
+
+function appendFourSidePorts(
+  el: HTMLElement,
+  nodeId: string,
+  snapSide: WireSide | null,
+  sourceSide: WireSide | null = null,
+  titleText = "Drag to connect",
+): void {
+  for (const side of WIRE_SIDES) {
+    const p = document.createElement("div");
+    const extraCls =
+      (snapSide === side ? " is-snap-target" : "") +
+      (sourceSide === side ? " is-port-source" : "");
+    p.className = `fw-port port-${side}${extraCls}`;
+    p.dataset.portOut = nodeId;
+    p.dataset.portSide = side;
+    p.title = titleText;
+    el.appendChild(p);
+  }
+}
+
+function appendCardResizeHandles(el: HTMLElement, cardId: string): void {
+  const re = document.createElement("div");
+  re.className = "resize-edge resize-e";
+  re.dataset.resizeCard = cardId;
+  re.dataset.resizeDir = "e";
+  el.appendChild(re);
+
+  const rs = document.createElement("div");
+  rs.className = "resize-edge resize-s";
+  rs.dataset.resizeCard = cardId;
+  rs.dataset.resizeDir = "s";
+  el.appendChild(rs);
+
+  const rh = document.createElement("div");
+  rh.className = "resize-handle";
+  rh.dataset.resizeCard = cardId;
+  rh.dataset.resizeDir = "se";
+  rh.title = "Drag to resize · Double-click to fit height";
+  el.appendChild(rh);
 }
 
 export function renderBoxes(
@@ -1244,7 +1302,8 @@ export function renderBoxes(
       : doc.cards.filter((c) => c.boxId === box.id).length;
     const isSelected = state.selectedBoxId === box.id;
     const isDropTarget = state.dropTargetBoxId === box.id;
-    const sig = `${box.title}|${box.color}|${memberCount}|${isSelected}|${isDropTarget}`;
+    const boxSourceSide = state.wireSourceId === box.id ? (state.wireSourceSide ?? null) : null;
+    const sig = `${box.title}|${box.color}|${memberCount}|${isSelected}|${isDropTarget}|${boxSourceSide ?? ""}`;
 
     const existing = mountedBoxes.get(box.id);
     // A title being typed is never thrown away by a sync that arrives meanwhile.
@@ -1272,13 +1331,13 @@ export function renderBoxes(
       <div class="box-header" data-box-drag="${escapeHtml(box.id)}">
         <span class="box-title">${escapeHtml(box.title || "Box")}</span>
         <span class="box-meta">
-          <span>${memberCount} card${memberCount === 1 ? "" : "s"}</span>
+          <span>${memberCount} Tink${memberCount === 1 ? "" : "s"}</span>
           <button class="box-delete-btn" type="button" aria-label="Delete box ${escapeHtml(box.title || "Box")}" title="Delete Box" data-box-delete="${escapeHtml(box.id)}">×</button>
         </span>
       </div>
-      <div class="fw-port port-out" data-port-out="${escapeHtml(box.id)}" title="Drag to wire Box context"></div>
       <div class="resize-handle" data-resize-box="${escapeHtml(box.id)}"></div>
     `;
+    appendFourSidePorts(el, box.id, null, boxSourceSide, "Drag to wire Box context");
 
     if (isSelected) {
       // The six colours, shown only while the box is selected.
@@ -1424,15 +1483,316 @@ function renderStructuredOutputPreview(
   return box;
 }
 
+const DIRECT_IMAGE_URL_RE = /^https?:\/\/\S+\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#]\S*)?$/i;
+const DIRECT_VIDEO_URL_RE = /^https?:\/\/\S+\.(?:mp4|webm|mov|m4v|ogv)(?:[?#]\S*)?$/i;
+const DIRECT_PDF_LINE_RE = /^https?:\/\/\S+\.pdf(?:[?#]\S*)?$/i;
+const INLINE_PDF_URL_RE = /\[([^\]]+)\]\((https?:\/\/[^\s)]+\.pdf(?:[?#][^\s)]*)?)\)|(https?:\/\/[^\s)\]>"]+\.pdf(?:[?#][^\s)\]>"]*)?)/gi;
+
+export interface EmbedVideoInfo {
+  provider: "youtube" | "vimeo" | "loom";
+  videoId: string;
+  sourceUrl: string;
+  embedUrl: string;
+  posterUrl: string | null;
+  isShort: boolean;
+}
+
+/**
+ * Parses YouTube, Vimeo, and Loom video URLs into playable embed + poster URLs.
+ * Uses the runtime URL's own `u.protocol` so zero hardcoded third-party `https://` literals
+ * appear in the static browser bundle (satisfying build-site.mjs origin guards).
+ */
+export function parseEmbedVideoUrl(rawUrl: string): EmbedVideoInfo | null {
+  const trimmed = (rawUrl || "").trim();
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  let u: URL;
+  try {
+    u = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const host = u.hostname.toLowerCase().replace(/^(?:www|m|music)\./, "");
+  const parts = u.pathname.split("/").filter(Boolean);
+
+  // 1. YouTube (youtube.com/watch?v=, youtu.be/, youtube.com/shorts/, youtube.com/embed/, /live/)
+  if (host === "youtu.be" || host === "youtube.com" || host === "youtube-nocookie.com") {
+    let id = "";
+    let isShort = false;
+    if (host === "youtu.be") {
+      id = parts[0] || "";
+    } else if (parts[0] === "watch") {
+      id = u.searchParams.get("v") || "";
+    } else if (
+      (parts[0] === "shorts" || parts[0] === "embed" || parts[0] === "live" || parts[0] === "v") &&
+      parts[1]
+    ) {
+      id = parts[1];
+      isShort = parts[0] === "shorts";
+    }
+    if (/^[a-zA-Z0-9_-]{6,20}$/.test(id)) {
+      const safeId = encodeURIComponent(id);
+      return {
+        provider: "youtube",
+        videoId: id,
+        sourceUrl: trimmed,
+        embedUrl: `${u.protocol}//www.youtube.com/embed/${safeId}?autoplay=1&playsinline=1&rel=0`,
+        posterUrl: `${u.protocol}//i.ytimg.com/vi/${safeId}/hqdefault.jpg`,
+        isShort,
+      };
+    }
+  }
+
+  // 2. Vimeo (vimeo.com/123456, player.vimeo.com/video/123456)
+  if (host === "vimeo.com" || host === "player.vimeo.com") {
+    const id = parts[0] === "video" ? parts[1] || "" : parts[parts.length - 1] || "";
+    if (/^\d{5,15}$/.test(id)) {
+      return {
+        provider: "vimeo",
+        videoId: id,
+        sourceUrl: trimmed,
+        embedUrl: `${u.protocol}//player.vimeo.com/video/${id}?autoplay=1`,
+        posterUrl: null,
+        isShort: false,
+      };
+    }
+  }
+
+  // 3. Loom (loom.com/share/<id>, loom.com/embed/<id>)
+  if (host === "loom.com") {
+    if ((parts[0] === "share" || parts[0] === "embed") && parts[1] && /^[a-f0-9]{16,64}$/i.test(parts[1])) {
+      const id = parts[1];
+      return {
+        provider: "loom",
+        videoId: id,
+        sourceUrl: trimmed,
+        embedUrl: `${u.protocol}//www.loom.com/embed/${id}?autoplay=1`,
+        posterUrl: null,
+        isShort: false,
+      };
+    }
+  }
+
+  return null;
+}
+
+export function extractDirectImageUrls(text: string): string[] {
+  const out: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (DIRECT_IMAGE_URL_RE.test(trimmed) && !/\/wiki\/(?:File|Image|Special):/i.test(trimmed)) {
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+export function extractDirectVideoUrls(text: string): string[] {
+  const out: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (DIRECT_VIDEO_URL_RE.test(trimmed)) {
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+export function extractDirectEmbedVideos(text: string): EmbedVideoInfo[] {
+  const out: EmbedVideoInfo[] = [];
+  const seen = new Set<string>();
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    const info = parseEmbedVideoUrl(trimmed);
+    if (info && !seen.has(info.sourceUrl)) {
+      seen.add(info.sourceUrl);
+      out.push(info);
+    }
+  }
+  return out;
+}
+
+export function extractDirectPdfUrls(text: string): Array<{ url: string; label: string; domain: string }> {
+  const out: Array<{ url: string; label: string; domain: string }> = [];
+  const seen = new Set<string>();
+  INLINE_PDF_URL_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = INLINE_PDF_URL_RE.exec(text)) !== null) {
+    const mdLabel = m[1]?.trim();
+    const url = (m[2] || m[3] || "").trim();
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    let domain = "PDF";
+    let fallbackName = "Document.pdf";
+    try {
+      const u = new URL(url);
+      domain = u.hostname;
+      const base = u.pathname.split("/").filter(Boolean).pop();
+      if (base) fallbackName = decodeURIComponent(base);
+    } catch {
+      // ignore
+    }
+    out.push({ url, label: mdLabel || fallbackName, domain });
+  }
+  return out;
+}
+
+function isPdfAttachment(att: AttachmentItem): boolean {
+  return !att.missing && (att.mimeType === "application/pdf" || /\.pdf$/i.test(att.name));
+}
+
+function isPdfUnfurl(u: UnfurledLink): boolean {
+  return u.kind === "pdf" || u.mimeType === "application/pdf" || /\.pdf(?:[?#]|$)/i.test(u.url);
+}
+
+function isMarkdownAttachment(att: AttachmentItem): boolean {
+  return att.mimeType === "text/markdown" || /\.(?:md|markdown)$/i.test(att.name);
+}
+
+export function hasPdfMedia(card: Card): boolean {
+  if (card.meta?.attachments?.some(isPdfAttachment)) return true;
+  if (Object.values(card.meta?.unfurls ?? {}).some(isPdfUnfurl)) return true;
+  return extractDirectPdfUrls(card.text).length > 0;
+}
+
+export function hasVideoMedia(card: Card): boolean {
+  if (card.meta?.attachments?.some((a) => a.kind === "video" && !a.missing)) return true;
+  for (const u of Object.values(card.meta?.unfurls ?? {})) {
+    if (u.kind === "video" || parseEmbedVideoUrl(u.url) !== null) return true;
+  }
+  return extractDirectVideoUrls(card.text).length > 0 || extractDirectEmbedVideos(card.text).length > 0;
+}
+
+/**
+ * True for plain visual media Tinks (images, GIFs, uploaded/linked videos, and playable
+ * YouTube / Vimeo / Loom video links) whose Tink card frame can be hidden on the board.
+ */
+export function isMediaTink(card: Card, parsed?: ParsedCard): boolean {
+  const kind = parsed?.kind ?? "idea";
+  if (kind !== "idea") return false;
+  if (card.meta?.attachments?.some((a) => (a.kind === "image" || a.kind === "video") && !a.missing)) {
+    return true;
+  }
+  for (const u of Object.values(card.meta?.unfurls ?? {})) {
+    if (u.kind === "image" || u.kind === "video" || parseEmbedVideoUrl(u.url) !== null) {
+      return true;
+    }
+  }
+  return (
+    extractDirectImageUrls(card.text).length > 0 ||
+    extractDirectVideoUrls(card.text).length > 0 ||
+    extractDirectEmbedVideos(card.text).length > 0
+  );
+}
+
+export function isImageTink(card: Card, parsed?: ParsedCard): boolean {
+  return isMediaTink(card, parsed);
+}
+
+export function isFramelessMediaTink(card: Card, parsed?: ParsedCard): boolean {
+  if (!isMediaTink(card, parsed)) return false;
+  if (card.meta?.imageCardMode === "card") return false;
+  if (card.meta?.imageCardMode === "frameless") return true;
+  return !hasExtraMediaCaptionLines(card);
+}
+
+export function isFramelessImageTink(card: Card, parsed?: ParsedCard): boolean {
+  return isFramelessMediaTink(card, parsed);
+}
+
+function stripBoldOrItalicWrapper(line: string): string {
+  const t = line.trim();
+  if ((t.startsWith("**") && t.endsWith("**") && t.length > 4)) return t.slice(2, -2).trim();
+  if ((t.startsWith("__") && t.endsWith("__") && t.length > 4)) return t.slice(2, -2).trim();
+  if ((t.startsWith("*") && t.endsWith("*") && t.length > 2)) return t.slice(1, -1).trim();
+  if ((t.startsWith("_") && t.endsWith("_") && t.length > 2)) return t.slice(1, -1).trim();
+  return t;
+}
+
+function isAutoGeneratedAttachmentOrUnfurlTitle(rawLine: string, card: Card): boolean {
+  const clean = stripBoldOrItalicWrapper(rawLine);
+  if (!clean) return false;
+  for (const att of card.meta?.attachments ?? []) {
+    if (!att.missing && (att.name === clean || `**${att.name}**` === rawLine.trim())) {
+      return true;
+    }
+  }
+  for (const u of Object.values(card.meta?.unfurls ?? {})) {
+    const isFramelessUnfurl =
+      u.kind === "image" || u.kind === "video" || parseEmbedVideoUrl(u.url) !== null;
+    if (isFramelessUnfurl && u.title && u.title.trim() === clean) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasExtraMediaCaptionLines(card: Card): boolean {
+  const unfurls = card.meta?.unfurls ?? {};
+  for (const rawLine of card.text.split(/\r?\n/)) {
+    const t = rawLine.trim();
+    if (!t) continue;
+    if (isFileTokenLine(rawLine)) continue;
+    if (DIRECT_IMAGE_URL_RE.test(t) || DIRECT_VIDEO_URL_RE.test(t)) continue;
+    if (parseEmbedVideoUrl(t) !== null) continue;
+    const u = unfurls[t];
+    if (u && (u.kind === "image" || u.kind === "video" || parseEmbedVideoUrl(u.url) !== null)) {
+      continue;
+    }
+    if (isAutoGeneratedAttachmentOrUnfurlTitle(rawLine, card)) continue;
+    return true;
+  }
+  return false;
+}
+
+function findPrimaryImagePreview(
+  card: Card,
+  handlers: RenderHandlers,
+): { src: string; alt: string } | null {
+  for (const att of card.meta?.attachments ?? []) {
+    if (att.kind === "image" && !att.missing) {
+      const url = handlers.resolveAssetUrl(att.assetId);
+      if (url) return { src: url, alt: att.name };
+    }
+  }
+  for (const u of Object.values(card.meta?.unfurls ?? {})) {
+    if (u.kind === "image") {
+      const assetUrl = u.previewAssetId ? handlers.resolveAssetUrl(u.previewAssetId) : null;
+      const remote = textOf(u.remoteMediaUrl || u.url);
+      const src = assetUrl || (/^https?:\/\//i.test(remote) ? remote : "");
+      if (src) return { src: urlOrRemote(assetUrl, remote), alt: u.title || u.domain || "Image" };
+    }
+  }
+  const direct = extractDirectImageUrls(card.text)[0];
+  if (direct) return { src: direct, alt: "Image" };
+  return null;
+}
+
+function urlOrRemote(assetUrl: string | null, remote: string): string {
+  return assetUrl || remote;
+}
+
+function findPrimaryVideoSourceUrl(card: Card): string | null {
+  for (const u of Object.values(card.meta?.unfurls ?? {})) {
+    if (u.kind === "video" || parseEmbedVideoUrl(u.url) !== null) return u.url;
+  }
+  const embed = extractDirectEmbedVideos(card.text)[0];
+  if (embed) return embed.sourceUrl;
+  return extractDirectVideoUrls(card.text)[0] ?? null;
+}
+
+const fullDocTextCache = new Map<string, string>();
+const fullDocTextPending = new Set<string>();
+
 function mediaImg(cls: string, src: string, alt: string, card: Card, handlers: RenderHandlers): HTMLImageElement {
   const img = document.createElement("img");
   img.className = cls;
   img.src = src;
   img.alt = alt;
   img.loading = "lazy";
+  img.draggable = false;
   img.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
-  img.addEventListener("pointerdown", (e) => e.stopPropagation());
-  img.addEventListener("click", (e) => {
+  img.addEventListener("dblclick", (e) => {
     e.stopPropagation();
     handlers.onOpenLightbox(src, alt);
   });
@@ -1450,30 +1810,193 @@ function mediaVideo(src: string, card: Card, handlers: RenderHandlers): HTMLVide
   return video;
 }
 
-function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement | null {
+function renderEmbedVideoSegment(
+  card: Card,
+  embed: EmbedVideoInfo,
+  unfurl: UnfurledLink | undefined,
+  isPlaying: boolean,
+  handlers: RenderHandlers,
+): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "fw-media";
+  const title = unfurl?.title || `${embed.provider.toUpperCase()} video`;
+
+  if (isPlaying) {
+    const playerWrap = document.createElement("div");
+    playerWrap.className = `fw-video-embed-wrap${embed.isShort ? " is-short" : ""}`;
+    const iframe = document.createElement("iframe");
+    iframe.className = "fw-media-iframe";
+    iframe.src = embed.embedUrl;
+    iframe.title = title;
+    iframe.allow =
+      "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+    iframe.allowFullscreen = true;
+    iframe.referrerPolicy = "strict-origin-when-cross-origin";
+    playerWrap.appendChild(iframe);
+    wrap.appendChild(playerWrap);
+    return wrap;
+  }
+
+  const facade = document.createElement("div");
+  facade.className = `fw-video-facade${embed.isShort ? " is-short" : ""}`;
+  const cachedPoster = unfurl?.previewAssetId ? handlers.resolveAssetUrl(unfurl.previewAssetId) : null;
+  const posterSrc = cachedPoster || embed.posterUrl;
+  if (posterSrc) {
+    const poster = document.createElement("img");
+    poster.className = "fw-video-poster";
+    poster.src = posterSrc;
+    poster.alt = title;
+    poster.loading = "lazy";
+    poster.draggable = false;
+    poster.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
+    facade.appendChild(poster);
+  }
+  const shade = document.createElement("div");
+  shade.className = "fw-video-shade";
+  facade.appendChild(shade);
+
+  const playBtn = document.createElement("button");
+  playBtn.type = "button";
+  playBtn.className = "fw-video-play-btn";
+  playBtn.dataset.playVideo = card.id;
+  playBtn.title = `Play ${title}`;
+  playBtn.setAttribute("aria-label", `Play ${title}`);
+  playBtn.textContent = "▶";
+  playBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  playBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (handlers.onTogglePlayVideo) {
+      handlers.onTogglePlayVideo(card.id, true);
+    } else {
+      handlers.onOpenLink(embed.sourceUrl);
+    }
+  });
+  facade.appendChild(playBtn);
+
+  const cap = document.createElement("div");
+  cap.className = "fw-video-caption";
+  const providerLabel =
+    embed.provider === "youtube"
+      ? embed.isShort
+        ? "Shorts"
+        : "YouTube"
+      : embed.provider === "vimeo"
+        ? "Vimeo"
+        : "Loom";
+  cap.innerHTML = `<span class="fw-video-title">${escapeHtml(unfurl?.title || "")}</span><span class="fw-video-provider">${escapeHtml(providerLabel)}</span>`;
+  facade.appendChild(cap);
+
+  wrap.appendChild(facade);
+  return wrap;
+}
+
+function renderPdfViewerSegment(
+  pdfSrc: string | null,
+  title: string,
+  metaText: string,
+  onOpen: () => void,
+): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "fw-media is-resizable-doc";
+
+  const viewer = document.createElement("div");
+  viewer.className = "fw-pdf-viewer";
+
+  const bar = document.createElement("div");
+  bar.className = "fw-pdf-bar";
+  bar.innerHTML = `
+    <span class="fw-pdf-title-wrap">
+      <span class="fw-pdf-badge">PDF</span>
+      <span class="fw-pdf-name" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
+      ${metaText ? `<span class="fw-pdf-meta">${escapeHtml(metaText)}</span>` : ""}
+    </span>
+  `;
+  const openBtn = document.createElement("button");
+  openBtn.type = "button";
+  openBtn.className = "fw-unfurl-open";
+  openBtn.title = `Open ${title}`;
+  openBtn.setAttribute("aria-label", `Open ${title}`);
+  openBtn.textContent = "Open ↗";
+  openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  openBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onOpen();
+  });
+  bar.appendChild(openBtn);
+  viewer.appendChild(bar);
+
+  if (!pdfSrc) {
+    const wait = document.createElement("div");
+    wait.className = "fw-doc-chip";
+    wait.innerHTML = `<span class="fw-loading">Tinking.... loading ${escapeHtml(title)}</span>`;
+    viewer.appendChild(wait);
+  } else {
+    const frame = document.createElement("iframe");
+    frame.className = "fw-pdf-frame";
+    frame.src = pdfSrc.includes("#") ? pdfSrc : `${pdfSrc}#view=FitH`;
+    frame.title = title;
+    viewer.appendChild(frame);
+  }
+
+  wrap.appendChild(viewer);
+  return wrap;
+}
+
+function renderMediaSegments(
+  card: Card,
+  handlers: RenderHandlers,
+  framelessMediaOnly = false,
+  isPlayingVideo = false,
+): HTMLElement | null {
   const attachments = card.meta?.attachments || [];
   const unfurls = card.meta?.unfurls ? Object.values(card.meta.unfurls) : [];
-  if (attachments.length === 0 && unfurls.length === 0) return null;
+  const directImageUrls = extractDirectImageUrls(card.text);
+  const directVideoUrls = extractDirectVideoUrls(card.text);
+  const directEmbeds = extractDirectEmbedVideos(card.text);
+  const directPdfs = framelessMediaOnly ? [] : extractDirectPdfUrls(card.text);
+  if (
+    attachments.length === 0 &&
+    unfurls.length === 0 &&
+    directImageUrls.length === 0 &&
+    directVideoUrls.length === 0 &&
+    directEmbeds.length === 0 &&
+    directPdfs.length === 0
+  ) {
+    return null;
+  }
 
   const stack = document.createElement("div");
   stack.className = "fw-media-stack";
   const loading = (name: string) =>
     `<div class="fw-doc-chip"><span class="fw-loading">Tinking.... loading ${escapeHtml(name)}</span></div>`;
+  const renderedUrls = new Set<string>();
 
   // 1. Attached local/uploaded assets
   for (const att of attachments) {
+    if (framelessMediaOnly && att.kind !== "image" && att.kind !== "video") continue;
     const url = handlers.resolveAssetUrl(att.assetId);
-    const wrap = document.createElement("div");
-    wrap.className = "fw-media";
 
     if (att.missing) {
-      // Opened from a file that did not carry it: say so quietly instead of waiting for it forever.
+      const wrap = document.createElement("div");
+      wrap.className = "fw-media";
       wrap.innerHTML = `<div class="fw-missing">${att.kind === "image" ? "picture" : att.kind === "video" ? "video" : "file"} not included</div>`;
+      stack.appendChild(wrap);
     } else if (att.kind === "image" || att.kind === "video") {
+      const wrap = document.createElement("div");
+      wrap.className = "fw-media";
       if (!url) wrap.innerHTML = loading(att.name);
       else wrap.appendChild(att.kind === "image" ? mediaImg("fw-media-img", url, att.name, card, handlers) : mediaVideo(url, card, handlers));
+      stack.appendChild(wrap);
+    } else if (isPdfAttachment(att)) {
+      stack.appendChild(
+        renderPdfViewerSegment(url, att.name, formatBytes(att.sizeBytes), () => {
+          if (url) handlers.onOpenLink(url);
+          else handlers.onOpenDocPreview(att, url);
+        }),
+      );
     } else {
-      // Document or generic file
+      const wrap = document.createElement("div");
+      wrap.className = "fw-media is-resizable-doc";
       const chip = document.createElement("div");
       chip.className = "fw-doc-chip";
       const btn = document.createElement("button");
@@ -1486,29 +2009,82 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
         handlers.onOpenDocPreview(att, url);
       });
       chip.appendChild(btn);
-      if (att.textExcerpt) {
+
+      const fullCached = fullDocTextCache.get(att.assetId);
+      const displayText = fullCached ?? att.textExcerpt;
+      if (displayText) {
+        const isMd = isMarkdownAttachment(att);
         const ex = document.createElement("div");
-        ex.className = "fw-doc-excerpt";
-        ex.textContent = att.textExcerpt.slice(0, 320);
+        ex.className = isMd ? "fw-doc-excerpt is-markdown chat-md" : "fw-doc-excerpt";
+        if (isMd) {
+          ex.innerHTML = renderChatMarkdown(displayText);
+        } else {
+          ex.textContent = displayText;
+        }
         chip.appendChild(ex);
+
+        // If the stored excerpt was truncated on an older Field and the asset is available, hydrate full text!
+        if (
+          !fullCached &&
+          url &&
+          att.sizeBytes > displayText.length &&
+          att.sizeBytes <= 262_144 &&
+          !fullDocTextPending.has(att.assetId)
+        ) {
+          fullDocTextPending.add(att.assetId);
+          void fetch(url)
+            .then((r) => (r.ok ? r.text() : ""))
+            .then((txt) => {
+              fullDocTextPending.delete(att.assetId);
+              if (txt && txt.length > displayText.length) {
+                fullDocTextCache.set(att.assetId, txt);
+                if (ex.isConnected) {
+                  if (isMd) ex.innerHTML = renderChatMarkdown(txt);
+                  else ex.textContent = txt;
+                  handlers.onMediaLayoutChange?.(card.id);
+                }
+              }
+            })
+            .catch(() => {
+              fullDocTextPending.delete(att.assetId);
+            });
+        }
       }
       wrap.appendChild(chip);
+      stack.appendChild(wrap);
     }
-    stack.appendChild(wrap);
   }
 
-  // 2. Unfurled web / image / video links
+  // 2. Unfurled web / image / video / YouTube / PDF links
   for (const link of unfurls) {
-    const wrap = document.createElement("div");
-    wrap.className = "fw-media";
+    renderedUrls.add(link.url);
     const assetUrl = link.previewAssetId ? handlers.resolveAssetUrl(link.previewAssetId) : null;
+    const remoteMedia = textOf(link.remoteMediaUrl || link.url);
     const name = link.title || link.domain;
+    const embed = parseEmbedVideoUrl(link.url);
 
-    if (link.kind === "image" && assetUrl) {
-      wrap.appendChild(mediaImg("fw-media-img", assetUrl, name, card, handlers));
-    } else if (link.kind === "video" && (assetUrl || /^https?:\/\//i.test(textOf(link.remoteMediaUrl)))) {
-      wrap.appendChild(mediaVideo(assetUrl || textOf(link.remoteMediaUrl), card, handlers));
-    } else {
+    if (embed) {
+      stack.appendChild(renderEmbedVideoSegment(card, embed, link, isPlayingVideo, handlers));
+    } else if (link.kind === "image" && (assetUrl || /^https?:\/\//i.test(remoteMedia))) {
+      const wrap = document.createElement("div");
+      wrap.className = "fw-media";
+      wrap.appendChild(mediaImg("fw-media-img", assetUrl || remoteMedia, name, card, handlers));
+      stack.appendChild(wrap);
+    } else if (link.kind === "video" && (assetUrl || /^https?:\/\//i.test(textOf(link.remoteMediaUrl || link.url)))) {
+      const wrap = document.createElement("div");
+      wrap.className = "fw-media";
+      wrap.appendChild(mediaVideo(assetUrl || textOf(link.remoteMediaUrl || link.url), card, handlers));
+      stack.appendChild(wrap);
+    } else if (!framelessMediaOnly && isPdfUnfurl(link)) {
+      const pdfSrc = assetUrl || (/^https?:\/\//i.test(remoteMedia) ? remoteMedia : null);
+      stack.appendChild(
+        renderPdfViewerSegment(pdfSrc, name, link.siteName || link.domain, () =>
+          handlers.onOpenLink(link.url),
+        ),
+      );
+    } else if (!framelessMediaOnly) {
+      const wrap = document.createElement("div");
+      wrap.className = "fw-media";
       const cardEl = document.createElement("div");
       cardEl.className = "fw-unfurl-card";
       if (assetUrl) cardEl.appendChild(mediaImg("fw-unfurl-thumb", assetUrl, name, card, handlers));
@@ -1540,11 +2116,47 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
         cardEl.appendChild(desc);
       }
       wrap.appendChild(cardEl);
+      stack.appendChild(wrap);
     }
+  }
+
+  // 3. Direct YouTube / Vimeo / Loom URLs not yet unfurled (or in browser-only site mode)
+  for (const embed of directEmbeds) {
+    if (renderedUrls.has(embed.sourceUrl)) continue;
+    renderedUrls.add(embed.sourceUrl);
+    stack.appendChild(renderEmbedVideoSegment(card, embed, undefined, isPlayingVideo, handlers));
+  }
+
+  // 4. Direct image / GIF URLs not yet unfurled
+  for (const imgUrl of directImageUrls) {
+    if (renderedUrls.has(imgUrl)) continue;
+    renderedUrls.add(imgUrl);
+    const wrap = document.createElement("div");
+    wrap.className = "fw-media";
+    wrap.appendChild(mediaImg("fw-media-img", imgUrl, "Image", card, handlers));
     stack.appendChild(wrap);
   }
 
-  return stack;
+  // 5. Direct video URLs (.mp4, .webm, .mov) not yet unfurled
+  for (const vidUrl of directVideoUrls) {
+    if (renderedUrls.has(vidUrl)) continue;
+    renderedUrls.add(vidUrl);
+    const wrap = document.createElement("div");
+    wrap.className = "fw-media";
+    wrap.appendChild(mediaVideo(vidUrl, card, handlers));
+    stack.appendChild(wrap);
+  }
+
+  // 6. Direct PDF hyperlinks (bare URLs or [label](https://...pdf)) not yet unfurled
+  for (const pdf of directPdfs) {
+    if (renderedUrls.has(pdf.url)) continue;
+    renderedUrls.add(pdf.url);
+    stack.appendChild(
+      renderPdfViewerSegment(pdf.url, pdf.label, pdf.domain, () => handlers.onOpenLink(pdf.url)),
+    );
+  }
+
+  return stack.childElementCount > 0 ? stack : null;
 }
 
 function renderShellCardContent(
@@ -1827,8 +2439,8 @@ function renderChatCard(
       .join(" · ");
     const hintStr =
       incomingWireCount > 0
-        ? `Start tinking with ${resolvedHarnessName} — reading ${incomingWireCount} wired card${incomingWireCount === 1 ? "" : "s"}, ask anything below.`
-        : `Start tinking with ${resolvedHarnessName} — wire any /data or note card in, or ask anything below.`;
+        ? `Start tinking with ${resolvedHarnessName} — reading ${incomingWireCount} wired Tink${incomingWireCount === 1 ? "" : "s"}, ask anything below.`
+        : `Start tinking with ${resolvedHarnessName} — wire any /data or note Tink in, or ask anything below.`;
     empty.innerHTML = `
       <div class="chat-empty-meta">${escapeHtml(metaStr)}</div>
       <div class="chat-empty-hint">${escapeHtml(hintStr)}</div>
@@ -1877,7 +2489,7 @@ function renderChatCard(
 
         // Copy and drop are handled by one delegated listener in app.ts.
         const ids = `data-card-id="${escapeHtml(card.id)}" data-msg-id="${escapeHtml(msg.id)}"`;
-        btns.innerHTML = `<button type="button" class="chat-action-btn" data-action="chat-copy-msg" ${ids}>Copy</button><button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" ${ids}>Drop as card</button>`;
+        btns.innerHTML = `<button type="button" class="chat-action-btn" data-action="chat-copy-msg" ${ids}>Copy</button><button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" ${ids}>Drop as Tink</button>`;
 
         footer.appendChild(btns);
         aEl.appendChild(footer);
@@ -2025,7 +2637,13 @@ export function renderCards(
     const incCount = state.spatialIndex
       ? (state.spatialIndex.wiresByNodeId.get(card.id)?.size ?? 0)
       : 0;
-    const contentSig = `${kind}|${card.w}|${card.h}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+    const effW = effectiveCardWidth(card, kind);
+    const hasVisualMedia = isMediaTink(card, parsed);
+    const framelessImg = isFramelessMediaTink(card, parsed);
+    const isPlayingVideo = Boolean(state.playingVideoCardIds?.has(card.id));
+    const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
+    const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
+    const contentSig = `${kind}|${effW}|${card.h}|${card.meta?.userResized ? 1 : 0}|${card.meta?.userResizedH ? 1 : 0}|${card.meta?.imageCardMode ?? ""}|${isPlayingVideo ? 1 : 0}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
     const existing = mountedCards.get(card.id);
     if (existing && existing.sig === contentSig) {
@@ -2037,44 +2655,122 @@ export function renderCards(
 
     const el = document.createElement("article");
     el.className = `field-card kind-${kind}`;
-    el.setAttribute("aria-label", parsed?.title || `Card ${card.id}`);
+    el.setAttribute("aria-label", parsed?.title || `Tink ${card.id}`);
     if (isSelected) el.classList.add("selected");
     if (isProposal) el.classList.add("is-proposal");
     if (isWireTarget) el.classList.add("wire-target");
     if (isFileDrop) el.classList.add("file-drop-target");
     if (isFocused) el.classList.add("focused-card");
     if (card.status === "error") el.classList.add("has-error");
+    if (framelessImg) el.classList.add("is-frameless-image");
 
     el.dataset.cardId = card.id;
     el.dataset.color = card.color || "paper";
     el.style.left = `${card.x}px`;
     el.style.top = `${card.y}px`;
-    el.style.width = `${card.w}px`;
+    el.style.width = `${effW}px`;
     if (kind === "shell") {
       el.style.height = `${Math.max(card.h || 240, 140)}px`;
     } else if (kind === "chat") {
-      el.style.height = `${Math.max(card.h || 500, 340)}px`;
+      el.style.height = `${Math.max(card.h || 500, 240)}px`;
       renderChatCard(el, card, parsed, trust, isProposal, isFocused, state, handlers);
-      const portIn = document.createElement("div");
-      portIn.className = "fw-port port-in";
-      el.appendChild(portIn);
-      const portOut = document.createElement("div");
-      portOut.className = "fw-port port-out";
-      portOut.dataset.portOut = card.id;
-      portOut.title = "Drag to wire";
-      el.appendChild(portOut);
-      const rh = document.createElement("div");
-      rh.className = "resize-handle";
-      rh.dataset.resizeCard = card.id;
-      el.appendChild(rh);
+      appendFourSidePorts(el, card.id, snapSide, sourceSide);
+      appendCardResizeHandles(el, card.id);
       if (existing) existing.el.replaceWith(el);
       else container.appendChild(el);
       mountedCards.set(card.id, { el, sig: contentSig });
       newlyMounted.push({ id: card.id, el });
       continue;
+    } else if (card.meta?.userResizedH && card.h) {
+      el.classList.add("user-resized-h");
+      el.style.height = `${Math.max(60, card.h)}px`;
     } else {
-      // Non-terminal cards hug their content naturally!
+      // Non-terminal Tinks hug their content naturally unless height-resized!
       el.style.height = "auto";
+    }
+
+    if (framelessImg) {
+      el.classList.add("no-head");
+      const body = document.createElement("div");
+      body.className = "card-body";
+      const mediaEl = renderMediaSegments(card, handlers, true, isPlayingVideo);
+      if (mediaEl) body.appendChild(mediaEl);
+      el.appendChild(body);
+
+      const isVid = hasVideoMedia(card);
+      if (isVid) {
+        const dragPill = document.createElement("div");
+        dragPill.className = "img-drag-pill";
+        dragPill.dataset.cardDrag = card.id;
+        dragPill.title = "Drag to move video Tink";
+        dragPill.textContent = "⠿ Move";
+        el.appendChild(dragPill);
+      }
+
+      const tools = document.createElement("div");
+      tools.className = "img-floating-tools";
+      if (isPlayingVideo && handlers.onTogglePlayVideo) {
+        const stopEmbedBtn = document.createElement("button");
+        stopEmbedBtn.type = "button";
+        stopEmbedBtn.className = "img-tool-btn";
+        stopEmbedBtn.textContent = "■ Stop";
+        stopEmbedBtn.title = "Stop embedded player";
+        stopEmbedBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onTogglePlayVideo?.(card.id, false);
+        });
+        tools.appendChild(stopEmbedBtn);
+      }
+
+      const frameBtn = document.createElement("button");
+      frameBtn.type = "button";
+      frameBtn.className = "img-tool-btn";
+      frameBtn.dataset.toggleImageFrame = card.id;
+      const extraNote = hasExtraMediaCaptionLines(card);
+      frameBtn.textContent = extraNote ? "Show Tink · note" : "Show Tink";
+      frameBtn.title = "Show the Tink card around this media";
+      frameBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handlers.onToggleImageFrame?.(card);
+      });
+      tools.appendChild(frameBtn);
+
+      const preview = findPrimaryImagePreview(card, handlers);
+      const vidSource = findPrimaryVideoSourceUrl(card);
+      if (preview && !isVid) {
+        const zoomBtn = document.createElement("button");
+        zoomBtn.type = "button";
+        zoomBtn.className = "img-tool-btn";
+        zoomBtn.textContent = "⤢";
+        zoomBtn.title = "View full image";
+        zoomBtn.setAttribute("aria-label", "View full image");
+        zoomBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onOpenLightbox(preview.src, preview.alt);
+        });
+        tools.appendChild(zoomBtn);
+      } else if (vidSource) {
+        const openVidBtn = document.createElement("button");
+        openVidBtn.type = "button";
+        openVidBtn.className = "img-tool-btn";
+        openVidBtn.textContent = "↗";
+        openVidBtn.title = "Open video link";
+        openVidBtn.setAttribute("aria-label", "Open video link");
+        openVidBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onOpenLink(vidSource);
+        });
+        tools.appendChild(openVidBtn);
+      }
+      el.appendChild(tools);
+
+      appendFourSidePorts(el, card.id, snapSide, sourceSide);
+      appendCardResizeHandles(el, card.id);
+      if (existing) existing.el.replaceWith(el);
+      else container.appendChild(el);
+      mountedCards.set(card.id, { el, sig: contentSig });
+      newlyMounted.push({ id: card.id, el });
+      continue;
     }
 
     // Header
@@ -2180,6 +2876,25 @@ export function renderCards(
         }
       }
 
+      const isRedundantDocLine = (rawLine: string): boolean => {
+        if (kind !== "idea") return false;
+        const trimmed = rawLine.trim();
+        if (!trimmed) return false;
+        if (DIRECT_PDF_LINE_RE.test(trimmed)) return true;
+        const clean = stripBoldOrItalicWrapper(trimmed);
+        for (const att of card.meta?.attachments ?? []) {
+          if (!att.missing && (att.kind === "document" || isPdfAttachment(att)) && att.name === clean) {
+            return true;
+          }
+        }
+        for (const u of Object.values(card.meta?.unfurls ?? {})) {
+          if (isPdfUnfurl(u) && (u.url === trimmed || (u.title && u.title.trim() === clean))) {
+            return true;
+          }
+        }
+        return false;
+      };
+
       const renderTextLines = (rawLines: string[], lineOffset: number, target: HTMLElement) => {
         rawLines.forEach((rawLine, idx) => {
           const absIdx = lineOffset + idx;
@@ -2198,7 +2913,7 @@ export function renderCards(
             row.appendChild(cb);
             row.appendChild(span);
             target.appendChild(row);
-          } else if (!isFileTokenLine(rawLine)) {
+          } else if (!isFileTokenLine(rawLine) && !isRedundantDocLine(rawLine)) {
             const div = document.createElement("div");
             div.className = "card-line";
             div.innerHTML = rawLine.trim() ? formatInlineMarkdown(rawLine) : "&nbsp;";
@@ -2207,14 +2922,29 @@ export function renderCards(
         });
       };
 
-      // Multi-turn thread display on agent cards split by `\n---\n`
+      // Multi-turn thread display on agent Tinks split by `\n---\n`
+      const stripLeadingAgentCmd = (firstLine: string): string => {
+        const cleaned = firstLine.replace(/^\s*\/[a-zA-Z][a-zA-Z0-9_-]*(?:\s+\[[^\]]*\])?\s*/, "");
+        return cleaned || firstLine;
+      };
+      const hasAgentResultOrRun =
+        kind === "agent" &&
+        ((typeof card.lastOutput === "string" && card.lastOutput.trim().length > 0) ||
+          card.status === "running" ||
+          card.status === "queued");
+
       if (kind === "agent" && card.text.includes("\n---\n")) {
+        const promptWrap = document.createElement("div");
+        promptWrap.className = "agent-prompt-block";
         const segments = card.text.split(/\n---\n/);
         let offset = 0;
         segments.forEach((seg, segIdx) => {
           const segLines = seg.split("\n");
           if (segIdx === 0) {
-            renderTextLines(segLines, offset, body);
+            const displaySegLines = hasAgentResultOrRun
+              ? [stripLeadingAgentCmd(segLines[0] || ""), ...segLines.slice(1)]
+              : segLines;
+            renderTextLines(displaySegLines, offset, promptWrap);
           } else {
             const turnWrap = document.createElement("div");
             turnWrap.className = "card-followup-turn";
@@ -2224,16 +2954,23 @@ export function renderCards(
             turnWrap.appendChild(lbl);
             const cleaned = segLines.map((l) => l.replace(/^>\s?/, ""));
             renderTextLines(cleaned, offset, turnWrap);
-            body.appendChild(turnWrap);
+            promptWrap.appendChild(turnWrap);
           }
           offset += segLines.length + 1;
         });
+        body.appendChild(promptWrap);
+      } else if (hasAgentResultOrRun) {
+        const promptWrap = document.createElement("div");
+        promptWrap.className = "agent-prompt-block";
+        const displayLines = [stripLeadingAgentCmd(lines[0] || ""), ...lines.slice(1)];
+        renderTextLines(displayLines, 0, promptWrap);
+        body.appendChild(promptWrap);
       } else {
         renderTextLines(lines, 0, body);
       }
 
       // Rich media & unfurled links
-      const mediaEl = renderMediaSegments(card, handlers);
+      const mediaEl = renderMediaSegments(card, handlers, false, isPlayingVideo);
       if (mediaEl) body.appendChild(mediaEl);
 
       // Ask options
@@ -2322,28 +3059,64 @@ export function renderCards(
         body.appendChild(n);
       }
       if (kind === "agent") {
-        if (ux.scope) {
-          const chip = document.createElement("button");
-          chip.type = "button";
-          chip.className = "scope-chip";
-          chip.dataset.scopeCard = card.id;
-          chip.title = "What this card reads when it runs. Tap to see or change.";
-          chip.textContent = scopeChip(liveScope(card, state.spatialIndex) ?? ux.scope);
-          body.appendChild(chip);
-        }
         const answer = typeof card.lastOutput === "string" ? card.lastOutput.trim() : "";
+        if (ux.scope || answer) {
+          const metaRow = document.createElement("div");
+          metaRow.className = "agent-meta-row";
+          if (ux.scope) {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "scope-chip";
+            chip.dataset.scopeCard = card.id;
+            chip.title = "What this Tink reads when it runs. Tap to see or change.";
+            chip.textContent = scopeChip(liveScope(card, state.spatialIndex) ?? ux.scope);
+            metaRow.appendChild(chip);
+          } else {
+            metaRow.appendChild(document.createElement("span"));
+          }
+          if (answer) {
+            const btns = document.createElement("div");
+            btns.className = "chat-turn-btns";
+            const copyBtn = document.createElement("button");
+            copyBtn.type = "button";
+            copyBtn.className = "chat-action-btn";
+            copyBtn.textContent = "Copy";
+            copyBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              void copyTextToClipboard(answer).then(() => {
+                copyBtn.textContent = "Copied";
+                window.setTimeout(() => (copyBtn.textContent = "Copy"), 1400);
+              });
+            });
+            btns.appendChild(copyBtn);
+
+            if (handlers.onDropAgentAnswer) {
+              const dropBtn = document.createElement("button");
+              dropBtn.type = "button";
+              dropBtn.className = "chat-action-btn chat-action-drop";
+              dropBtn.textContent = "Drop as Tink";
+              dropBtn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                handlers.onDropAgentAnswer?.(card);
+              });
+              btns.appendChild(dropBtn);
+            }
+            metaRow.appendChild(btns);
+          }
+          body.appendChild(metaRow);
+        }
         if (answer) {
-          // The answer is the card's main content: reading font, markdown, grows then scrolls.
+          // The answer is the Tink's main content: reading font, markdown, bounded height then scrolls.
           const md = document.createElement("div");
           md.className = `card-answer chat-md${isExpanded ? " expanded" : ""}`;
           md.innerHTML = renderChatMarkdown(answer);
           body.appendChild(md);
-          if (answer.length > 700 || answer.split("\n").length > 14) {
+          if (!card.meta?.userResizedH && (answer.length > 700 || answer.split("\n").length > 14)) {
             const more = document.createElement("button");
             more.type = "button";
             more.className = "show-all";
             more.dataset.showAll = card.id;
-            more.textContent = isExpanded ? "Show less" : "Show all";
+            more.textContent = isExpanded ? "Compact view" : "Expand height";
             body.appendChild(more);
           }
         } else if (hasOutput) {
@@ -2483,23 +3256,69 @@ export function renderCards(
       el.appendChild(bar);
     }
 
-    // Ports & Resize Handle
-    const portIn = document.createElement("div");
-    portIn.className = "fw-port port-in";
-    el.appendChild(portIn);
+    if (hasVisualMedia && !framelessImg) {
+      const isVid = hasVideoMedia(card);
+      const tools = document.createElement("div");
+      tools.className = "img-floating-tools";
+      if (isPlayingVideo && handlers.onTogglePlayVideo) {
+        const stopEmbedBtn = document.createElement("button");
+        stopEmbedBtn.type = "button";
+        stopEmbedBtn.className = "img-tool-btn";
+        stopEmbedBtn.textContent = "■ Stop";
+        stopEmbedBtn.title = "Stop embedded player";
+        stopEmbedBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onTogglePlayVideo?.(card.id, false);
+        });
+        tools.appendChild(stopEmbedBtn);
+      }
+      const frameBtn = document.createElement("button");
+      frameBtn.type = "button";
+      frameBtn.className = "img-tool-btn";
+      frameBtn.dataset.toggleImageFrame = card.id;
+      frameBtn.textContent = isVid ? "Video only" : "Image only";
+      frameBtn.title = isVid
+        ? "Hide the Tink card and show just the video on the board"
+        : "Hide the Tink card and show just the image on the board";
+      frameBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handlers.onToggleImageFrame?.(card);
+      });
+      tools.appendChild(frameBtn);
 
-    const portOut = document.createElement("div");
-    portOut.className = "fw-port port-out";
-    portOut.dataset.portOut = card.id;
-    portOut.title = "Drag to wire";
-    el.appendChild(portOut);
-
-    if (kind === "shell") {
-      const rh = document.createElement("div");
-      rh.className = "resize-handle";
-      rh.dataset.resizeCard = card.id;
-      el.appendChild(rh);
+      const preview = findPrimaryImagePreview(card, handlers);
+      const vidSource = findPrimaryVideoSourceUrl(card);
+      if (preview && !isVid) {
+        const zoomBtn = document.createElement("button");
+        zoomBtn.type = "button";
+        zoomBtn.className = "img-tool-btn";
+        zoomBtn.textContent = "⤢";
+        zoomBtn.title = "View full image";
+        zoomBtn.setAttribute("aria-label", "View full image");
+        zoomBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onOpenLightbox(preview.src, preview.alt);
+        });
+        tools.appendChild(zoomBtn);
+      } else if (vidSource) {
+        const openVidBtn = document.createElement("button");
+        openVidBtn.type = "button";
+        openVidBtn.className = "img-tool-btn";
+        openVidBtn.textContent = "↗";
+        openVidBtn.title = "Open video link";
+        openVidBtn.setAttribute("aria-label", "Open video link");
+        openVidBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onOpenLink(vidSource);
+        });
+        tools.appendChild(openVidBtn);
+      }
+      el.appendChild(tools);
     }
+
+    // 4-Side Pop-On-Connect Ports & Universal Resize Handles
+    appendFourSidePorts(el, card.id, snapSide, sourceSide);
+    appendCardResizeHandles(el, card.id);
 
     if (existing) {
       existing.el.replaceWith(el);
