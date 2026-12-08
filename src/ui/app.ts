@@ -30,6 +30,7 @@ import {
   getMountedBoxEl,
   getMountedCardEl,
   getRectForNode,
+  hasVideoMedia,
   isFramelessImageTink,
   isImageTink,
   liveScope,
@@ -60,6 +61,7 @@ import {
 import { arrowNav, ask, closePopover, h, openPopover, popoverAnchor } from "./kit.js";
 import {
   ClientSpatialIndex,
+  WIRE_SIDES,
   effectiveCardWidth,
   getPortAnchor,
   nearestPortSide,
@@ -74,7 +76,7 @@ const MAX_ZOOM = 2.2;
 const FOCUS_ANIM_MS = 240;
 const MAGNETIC_DELAY_MS = 200;
 const PRECISION_ESCAPE_SELECTOR =
-  "a, button, input, select, textarea, video, .fw-port, .resize-handle, .resize-edge, .img-floating-tools, .card-answer, .fw-tag, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
+  "a, button, input, select, textarea, video, iframe, .fw-port, .resize-handle, .resize-edge, .img-floating-tools, .img-drag-pill, .fw-doc-excerpt, .fw-pdf-viewer, .card-answer, .fw-tag, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
 
 // ---- DOM References ----
 const viewport = document.getElementById("canvas-viewport") as HTMLElement;
@@ -202,6 +204,7 @@ const selectedCardIds = new Set<string>();
 let selectedBoxId: string | null = null;
 let selectedWireId: string | null = null;
 const expandedResultIds = new Set<string>();
+const playingVideoCardIds = new Set<string>();
 const measuredCardHeights = new Map<string, number>();
 const chatDrafts = new Map<string, string>();
 const chatScrollTops = new Map<string, number>();
@@ -301,7 +304,13 @@ let activeDrag: DragState | null = null;
 let dropTargetBoxId: string | null = null;
 let wireTargetCardId: string | null = null;
 let wireTargetSide: WireSide | null = null;
-let connectReadyEl: HTMLElement | null = null;
+let focusedPortNodeId: string | null = null;
+let focusedPortSide: WireSide | null = null;
+let focusedPortEl: HTMLElement | null = null;
+let pendingPortNodeId: string | null = null;
+let pendingPortSide: WireSide | null = null;
+let pendingPortTimer: number | null = null;
+const PORT_FOCUS_DWELL_MS = 85;
 let fileDropCardId: string | null = null;
 let fileDragDepth = 0;
 let spacePressed = false;
@@ -627,7 +636,11 @@ cardLayer.addEventListener("pointermove", (e) => {
   }
 
   // Latch quiet once pointer touches any interactive control inside the card (prevents button-edge oscillation!)
-  if (target.closest(PRECISION_ESCAPE_SELECTOR) || magneticCardEl.classList.contains("connect-ready")) {
+  if (
+    target.closest(PRECISION_ESCAPE_SELECTOR) ||
+    focusedPortNodeId === magneticCardId ||
+    pendingPortNodeId === magneticCardId
+  ) {
     magneticYielded = true;
     magneticCardEl.style.transform = "translate3d(0px, 0px, 0px)";
     return;
@@ -681,6 +694,7 @@ function optimisticRemoveCards(cardIds: string[]): void {
     chatScrollTops.delete(id);
     chatLastMsgCounts.delete(id);
     chatLastStatuses.delete(id);
+    playingVideoCardIds.delete(id);
   }
   const rev = snapshot.doc.revision ?? 0;
   spatialIndex.applyDelta(
@@ -752,6 +766,7 @@ const transport = new FieldTransport(
         chatScrollTops.clear();
         chatLastMsgCounts.clear();
         chatLastStatuses.clear();
+        playingVideoCardIds.clear();
       }
       saveLocalCache(next);
       if (report) lastReport = report;
@@ -1030,6 +1045,7 @@ const renderHandlers: RenderHandlers = {
     const parsed = snapshot.parsed[card.id];
     const currentlyFrameless = isFramelessImageTink(card, parsed);
     const nextMode: "frameless" | "card" = currentlyFrameless ? "card" : "frameless";
+    const isVid = hasVideoMedia(card);
     card.meta = { ...(card.meta ?? {}), imageCardMode: nextMode };
     saveLocalCache(snapshot);
     renderAll();
@@ -1046,8 +1062,21 @@ const renderHandlers: RenderHandlers = {
           },
         }),
       )
-      .then(() => showToast(nextMode === "frameless" ? "Showing image only" : "Showing Tink card"))
+      .then(() =>
+        showToast(
+          nextMode === "frameless"
+            ? isVid
+              ? "Showing video only"
+              : "Showing image only"
+            : "Showing Tink card",
+        ),
+      )
       .catch((e) => showToast(String(e)));
+  },
+  onTogglePlayVideo(cardId, play) {
+    if (play) playingVideoCardIds.add(cardId);
+    else playingVideoCardIds.delete(cardId);
+    renderAll();
   },
   onDropAgentAnswer(card) {
     const answer = typeof card.lastOutput === "string" ? card.lastOutput.trim() : "";
@@ -1268,15 +1297,16 @@ function positionCardActionBar(): void {
   actAdopt.classList.toggle("hidden", !isProposal);
 
   const parsed = snapshot.parsed[card.id];
-  const hasImg = isImageTink(card, parsed);
+  const hasMedia = isImageTink(card, parsed);
   if (actFrame) {
-    actFrame.classList.toggle("hidden", !hasImg);
-    if (hasImg) {
+    actFrame.classList.toggle("hidden", !hasMedia);
+    if (hasMedia) {
       const showingCard = !isFramelessImageTink(card, parsed);
-      actFrame.textContent = showingCard ? "Image only" : "Show Tink";
+      const isVid = hasVideoMedia(card);
+      actFrame.textContent = showingCard ? (isVid ? "Video only" : "Image only") : "Show Tink";
       actFrame.title = showingCard
-        ? "Hide the Tink card and show just the image on the board"
-        : "Show the Tink card around this image";
+        ? `Hide the Tink card and show just the ${isVid ? "video" : "image"} on the board`
+        : `Show the Tink card around this ${isVid ? "video" : "image"}`;
     }
   }
 
@@ -1328,10 +1358,13 @@ function buildRenderState(
     selectedWireId,
     focusedCardId,
     dropTargetBoxId,
+    wireSourceId: activeDrag?.kind === "wire" ? activeDrag.fromId : tapWireFromId,
+    wireSourceSide: activeDrag?.kind === "wire" ? activeDrag.fromSide : (tapWireFromSide ?? null),
     wireTargetCardId,
     wireTargetSide,
     fileDropCardId,
     expandedResultIds,
+    playingVideoCardIds,
     canMessage: transport.canMessage,
     needsInstall: __SITE__,
     draftWire,
@@ -1480,6 +1513,7 @@ function syncViewportDomOrMacro(): void {
 
 function renderAll(): void {
   syncViewportDomOrMacro();
+  syncFocusedPortDom();
   lastRenderedCanvasSig = computeCanvasRenderSig(snapshot);
   magneticCardEl = null;
   magneticCardId = null;
@@ -2264,9 +2298,28 @@ async function submitUrlToCanvas(
       x: opts.cardId ? undefined : Math.round(opts.worldX ?? 120),
       y: opts.cardId ? undefined : Math.round(opts.worldY ?? 120),
     });
-    showToast("Added link preview");
+    showToast("Added link");
   } catch (e) {
-    showToast(`Link fetch failed: ${String(e)}`);
+    // Fallback if remote server blocked unfurl fetch: still place the link Tink cleanly on the Field!
+    try {
+      const existing = opts.cardId ? spatialIndex.cardById.get(opts.cardId) : undefined;
+      await transport.sync(
+        withClientRev({
+          action: "put_card",
+          field: currentField,
+          card: existing
+            ? { id: existing.id, text: `${existing.text}\n${url}`.trim(), color: existing.color }
+            : {
+                text: url,
+                x: Math.round(opts.worldX ?? 120),
+                y: Math.round(opts.worldY ?? 120),
+              },
+        }),
+      );
+      showToast("Added link");
+    } catch {
+      showToast(`Link fetch failed: ${String(e)}`);
+    }
   }
 }
 
@@ -2336,46 +2389,190 @@ function setBoxDrawMode(on: boolean): void {
   viewport.classList.toggle("mode-box", on);
 }
 
-function setConnectReadyEl(nextEl: HTMLElement | null): void {
-  if (connectReadyEl === nextEl) return;
-  if (connectReadyEl) connectReadyEl.classList.remove("connect-ready");
-  connectReadyEl = nextEl;
-  if (connectReadyEl) connectReadyEl.classList.add("connect-ready");
+function findMountedPortEl(nodeId: string, side: WireSide): HTMLElement | null {
+  const owner = getMountedCardEl(nodeId) ?? getMountedBoxEl(nodeId);
+  if (!owner) return null;
+  return owner.querySelector<HTMLElement>(`.fw-port.port-${side}`);
 }
 
-function updateConnectReadyOnHover(clientX: number, clientY: number, target: HTMLElement): void {
-  if (activeDrag || spacePressed || boxDrawMode) {
-    setConnectReadyEl(null);
+function cancelPendingPortFocus(): void {
+  if (pendingPortTimer !== null) {
+    window.clearTimeout(pendingPortTimer);
+    pendingPortTimer = null;
+  }
+  pendingPortNodeId = null;
+  pendingPortSide = null;
+}
+
+function setFocusedPort(nodeId: string | null, side: WireSide | null): void {
+  if (focusedPortNodeId === nodeId && focusedPortSide === side) {
+    if (nodeId && side && (!focusedPortEl || !focusedPortEl.isConnected)) {
+      syncFocusedPortDom();
+    }
     return;
   }
-  const portEl = target.closest<HTMLElement>(".fw-port");
-  if (portEl) {
-    const owner = portEl.closest<HTMLElement>(".field-card, .field-box");
-    setConnectReadyEl(owner);
+  if (focusedPortEl) {
+    focusedPortEl.classList.remove("is-port-focused");
+    focusedPortEl = null;
+  }
+  focusedPortNodeId = nodeId;
+  focusedPortSide = side;
+  if (nodeId && side) {
+    const el = findMountedPortEl(nodeId, side);
+    if (el) {
+      el.classList.add("is-port-focused");
+      focusedPortEl = el;
+    }
+  }
+}
+
+function clearFocusedPort(): void {
+  cancelPendingPortFocus();
+  setFocusedPort(null, null);
+}
+
+function syncFocusedPortDom(): void {
+  if (!focusedPortNodeId || !focusedPortSide) return;
+  const nextEl = findMountedPortEl(focusedPortNodeId, focusedPortSide);
+  if (focusedPortEl && focusedPortEl !== nextEl) {
+    focusedPortEl.classList.remove("is-port-focused");
+  }
+  focusedPortEl = nextEl;
+  if (focusedPortEl) {
+    focusedPortEl.classList.add("is-port-focused");
+  }
+}
+
+/**
+ * Reveals ONLY the single connection circle (`top`, `right`, `bottom`, or `left`) whose
+ * midpoint hotspot the pointer is actively focusing on — with untransformed screen math,
+ * hysteresis, and an 85ms anti-sweep dwell so moving across Tinks flashes zero dots.
+ */
+function updateFocusedPortOnHover(
+  clientX: number,
+  clientY: number,
+  target: HTMLElement,
+  altKey = false,
+): void {
+  if (activeDrag || spacePressed || boxDrawMode || isMacroMode) {
+    clearFocusedPort();
     return;
   }
-  if (target.closest("button, input, textarea, select, .resize-handle, .img-floating-tools")) {
-    setConnectReadyEl(null);
+
+  // If pointer is directly on the currently focused port circle, hold it steady.
+  const directPort = target.closest<HTMLElement>(".fw-port[data-port-out][data-port-side]");
+  if (directPort && directPort.classList.contains("is-port-focused")) {
+    cancelPendingPortFocus();
+    const nid = directPort.dataset.portOut || null;
+    const nside = (directPort.dataset.portSide as WireSide | undefined) || null;
+    if (nid && nside) setFocusedPort(nid, nside);
     return;
   }
-  const nodeEl = target.closest<HTMLElement>(".field-card, .field-box");
-  if (!nodeEl) {
-    setConnectReadyEl(null);
+
+  if (
+    target.closest(
+      "button, input, textarea, select, a, .resize-handle, .img-floating-tools, .img-drag-pill",
+    )
+  ) {
+    clearFocusedPort();
     return;
   }
-  const r = nodeEl.getBoundingClientRect();
-  // Exclude bottom-right 22x22 resize corner so resizing and connecting never collide
-  if (clientX >= r.right - 22 && clientY >= r.bottom - 22) {
-    setConnectReadyEl(null);
+
+  const instantWireMode = wireConnectMode || Boolean(tapWireFromId) || altKey;
+  const enterRadiusPx = instantWireMode ? 36 : 20;
+  const keepRadiusPx = instantWireMode ? 46 : 28;
+  const worldPad = (keepRadiusPx + 24) / Math.max(camera.zoom, 0.05);
+  const pt = screenToWorld(clientX, clientY);
+  const q = spatialIndex.queryViewport(
+    pt.x - worldPad,
+    pt.y - worldPad,
+    pt.x + worldPad,
+    pt.y + worldPad,
+  );
+
+  let bestNodeId: string | null = null;
+  let bestSide: WireSide | null = null;
+  let bestDist = Infinity;
+
+  const inspectNodeRect = (nodeId: string, wx: number, wy: number, ww: number, wh: number) => {
+    const tl = worldToScreen(wx, wy);
+    const sw = ww * camera.zoom;
+    const sh = wh * camera.zoom;
+    // Exclude bottom-right 20x20 resize handle corner so resize & wire never collide
+    if (clientX >= tl.x + sw - 20 && clientX <= tl.x + sw + 10 && clientY >= tl.y + sh - 20 && clientY <= tl.y + sh + 10) {
+      return;
+    }
+    for (const side of WIRE_SIDES) {
+      const ax =
+        side === "left" ? tl.x : side === "right" ? tl.x + sw : tl.x + sw * 0.5;
+      const ay =
+        side === "top" ? tl.y : side === "bottom" ? tl.y + sh : tl.y + sh * 0.5;
+      const dist = Math.hypot(clientX - ax, clientY - ay);
+      const isCurrent = focusedPortNodeId === nodeId && focusedPortSide === side;
+      const threshold = isCurrent ? keepRadiusPx : enterRadiusPx;
+      if (dist <= threshold && dist < bestDist) {
+        bestDist = dist;
+        bestNodeId = nodeId;
+        bestSide = side;
+      }
+    }
+  };
+
+  // Check Tinks first (higher z-index than Boxes), then Boxes
+  for (let i = q.cards.length - 1; i >= 0; i--) {
+    const c = q.cards[i];
+    const cw = effectiveCardWidth(c, snapshot.parsed[c.id]?.kind);
+    const ch =
+      measuredCardHeights.get(c.id) ||
+      (c.meta?.userResizedH ? c.h : 0) ||
+      c.h ||
+      DEFAULT_CARD_H;
+    inspectNodeRect(c.id, c.x, c.y, cw, ch);
+  }
+  if (!bestNodeId) {
+    for (let i = q.boxes.length - 1; i >= 0; i--) {
+      const b = q.boxes[i];
+      inspectNodeRect(b.id, b.x, b.y, b.w, b.h);
+    }
+  }
+
+  if (!bestNodeId || !bestSide) {
+    clearFocusedPort();
     return;
   }
-  const rimPx = 14;
-  const nearRim =
-    clientX - r.left <= rimPx ||
-    r.right - clientX <= rimPx ||
-    clientY - r.top <= rimPx ||
-    r.bottom - clientY <= rimPx;
-  setConnectReadyEl(nearRim ? nodeEl : null);
+
+  if (focusedPortNodeId === bestNodeId && focusedPortSide === bestSide) {
+    cancelPendingPortFocus();
+    return;
+  }
+
+  if (instantWireMode) {
+    cancelPendingPortFocus();
+    setFocusedPort(bestNodeId, bestSide);
+    return;
+  }
+
+  // Switching away from a previously focused port clears the old dot immediately;
+  // revealing a newly entered port waits PORT_FOCUS_DWELL_MS so sweeping across Tinks flashes 0 dots.
+  if (focusedPortNodeId) {
+    setFocusedPort(null, null);
+  }
+  if (pendingPortNodeId === bestNodeId && pendingPortSide === bestSide && pendingPortTimer !== null) {
+    return;
+  }
+  cancelPendingPortFocus();
+  pendingPortNodeId = bestNodeId;
+  pendingPortSide = bestSide;
+  const targetId = bestNodeId;
+  const targetSide = bestSide;
+  pendingPortTimer = window.setTimeout(() => {
+    pendingPortTimer = null;
+    if (!activeDrag && !spacePressed && !boxDrawMode && pendingPortNodeId === targetId && pendingPortSide === targetSide) {
+      pendingPortNodeId = null;
+      pendingPortSide = null;
+      setFocusedPort(targetId, targetSide);
+    }
+  }, PORT_FOCUS_DWELL_MS);
 }
 
 function setWireConnectMode(on: boolean): void {
@@ -2444,7 +2641,7 @@ function createOptimisticWire(
 viewport.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 && e.button !== 1) return;
   const target = e.target as HTMLElement;
-  if (target.closest("button, input, textarea, select, label, a, video")) {
+  if (!target.closest("[data-card-drag]") && target.closest("button, input, textarea, select, label, a, video")) {
     return;
   }
   if (!tapWireFromId && target.closest(".chat-transcript, .chat-composer")) {
@@ -2522,7 +2719,7 @@ viewport.addEventListener("pointerdown", (e) => {
     if (rect) {
       const anchor = getPortAnchor(rect, fromSide);
       const pt = screenToWorld(e.clientX, e.clientY);
-      setConnectReadyEl(null);
+      clearFocusedPort();
       activeDrag = {
         kind: "wire",
         fromId,
@@ -2532,7 +2729,7 @@ viewport.addEventListener("pointerdown", (e) => {
         x2: pt.x,
         y2: pt.y,
       };
-      viewport.classList.add("mode-wire");
+      viewport.classList.add("mode-wire", "is-dragging");
       viewport.setPointerCapture(e.pointerId);
       renderAll();
       return;
@@ -2554,7 +2751,7 @@ viewport.addEventListener("pointerdown", (e) => {
         mountedEl?.offsetHeight ||
         card.h ||
         DEFAULT_CARD_H;
-      setConnectReadyEl(null);
+      clearFocusedPort();
       activeDrag = {
         kind: "resize_card",
         cardId,
@@ -2565,6 +2762,7 @@ viewport.addEventListener("pointerdown", (e) => {
         origW,
         origH,
       };
+      viewport.classList.add("is-dragging");
       viewport.setPointerCapture(e.pointerId);
       return;
     }
@@ -2606,6 +2804,7 @@ viewport.addEventListener("pointerdown", (e) => {
         origY: card.y,
         moved: false,
       };
+      viewport.classList.add("is-dragging");
       viewport.setPointerCapture(e.pointerId);
       renderAll();
       return;
@@ -2702,7 +2901,7 @@ viewport.addEventListener("pointerdown", (e) => {
 viewport.addEventListener("pointermove", (e) => {
   const drag = activeDrag;
   if (!drag) {
-    updateConnectReadyOnHover(e.clientX, e.clientY, e.target as HTMLElement);
+    updateFocusedPortOnHover(e.clientX, e.clientY, e.target as HTMLElement, e.altKey);
     return;
   }
 
@@ -2895,14 +3094,14 @@ viewport.addEventListener("pointermove", (e) => {
 });
 
 viewport.addEventListener("pointerleave", () => {
-  setConnectReadyEl(null);
+  clearFocusedPort();
 });
 
 viewport.addEventListener("pointerup", () => {
   if (!activeDrag) return;
   const drag = activeDrag;
   activeDrag = null;
-  viewport.classList.remove("panning");
+  viewport.classList.remove("panning", "is-dragging");
   if (!wireConnectMode && !tapWireFromId) {
     viewport.classList.remove("mode-wire");
   }
@@ -4062,7 +4261,7 @@ window.addEventListener("keyup", (e) => {
 
 window.addEventListener("blur", () => {
   viewport.classList.remove("alt-connect");
-  setConnectReadyEl(null);
+  clearFocusedPort();
 });
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -4910,7 +5109,9 @@ function isScrollableAnswer(t: HTMLElement | null, deltaX = 0, deltaY = 0): bool
   if (hScroll && Math.abs(deltaX) > Math.abs(deltaY) && hScroll.scrollWidth > hScroll.clientWidth + 1) {
     return true;
   }
-  const a = t.closest<HTMLElement>(".card-answer, .field-card.user-resized-h > .card-body");
+  const a = t.closest<HTMLElement>(
+    ".fw-doc-excerpt, .fw-text-preview, .card-answer, .field-card.user-resized-h > .card-body",
+  );
   return Boolean(a && a.scrollHeight > a.clientHeight + 1);
 }
 

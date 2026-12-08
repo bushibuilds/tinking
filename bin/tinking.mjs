@@ -7259,7 +7259,7 @@ import * as path5 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.7.0";
+var VERSION = "0.7.1";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -7839,9 +7839,10 @@ function evaluatePredicate(expr, ctx = {}) {
 }
 
 // src/engine/media.ts
-var MAX_TEXT_EXCERPT_CHARS = 4e3;
+var MAX_TEXT_EXCERPT_CHARS = 24e3;
 var MAX_IMAGE_UNFURL_BYTES = 12 * 1024 * 1024;
 var MAX_VIDEO_UNFURL_BYTES = 20 * 1024 * 1024;
+var MAX_PDF_UNFURL_BYTES = MAX_ASSET_BYTES;
 var MAX_HTML_UNFURL_BYTES = 512 * 1024;
 var MAX_THUMB_UNFURL_BYTES = 5 * 1024 * 1024;
 var MAX_REDIRECTS = 3;
@@ -7883,7 +7884,10 @@ var EXT_TO_MIME = {
   ".toml": "text/plain",
   ".sql": "text/plain",
   ".sh": "text/x-shellscript",
-  ".css": "text/css"
+  ".css": "text/css",
+  ".zip": "application/zip",
+  ".gz": "application/gzip",
+  ".tar": "application/x-tar"
 };
 var TEXT_EXCERPT_EXTS = /* @__PURE__ */ new Set([
   ".md",
@@ -7979,7 +7983,7 @@ function extractTextExcerpt(filename, mimeType, buffer) {
   const ext = path.extname(filename).toLowerCase();
   const isTextLike = mime.startsWith("text/") || mime === "application/json" || mime === "application/xml" || mime === "image/svg+xml" || TEXT_EXCERPT_EXTS.has(ext);
   if (!isTextLike) return void 0;
-  const sample = buffer.subarray(0, Math.min(buffer.byteLength, 16384));
+  const sample = buffer.subarray(0, Math.min(buffer.byteLength, 65536));
   if (sample.includes(0)) return void 0;
   const text = sample.toString("utf8").trim();
   if (!text) return void 0;
@@ -8206,8 +8210,8 @@ async function fetchWithSafeRedirects(rawUrl, fetchFn, opts) {
       redirect: "manual",
       signal: AbortSignal.timeout(1e4),
       headers: {
-        "User-Agent": "Tinking/0.5.0 (+https://github.com/bushibuilds/tinking)",
-        Accept: "text/html,application/xhtml+xml,image/*,video/*,*/*;q=0.8"
+        "User-Agent": "Tinking/0.7.1 (+https://github.com/bushibuilds/tinking)",
+        Accept: "text/html,application/xhtml+xml,application/pdf,image/*,video/*,*/*;q=0.8"
       }
     });
     if (response.status >= 300 && response.status < 400) {
@@ -8353,6 +8357,34 @@ async function unfurlUrl(dataDir, rawUrl, customFetch, opts) {
       mimeType: resolvedMime,
       fetchedAt
     };
+  }
+  if (mimeType === "application/pdf" || !isHtmlMime && urlExt === ".pdf") {
+    const pdfName = urlBaseName.toLowerCase().endsWith(".pdf") ? urlBaseName : `${urlBaseName}.pdf`;
+    try {
+      const buf = await readResponseBufferWithLimit(response, MAX_PDF_UNFURL_BYTES);
+      const asset = storeAssetBuffer(dataDir, pdfName, "application/pdf", buf);
+      return {
+        url: rawUrl,
+        domain,
+        kind: "pdf",
+        title: asset.name || domain,
+        previewAssetId: asset.assetId,
+        remoteMediaUrl: finalUrl,
+        mimeType: "application/pdf",
+        fetchedAt
+      };
+    } catch {
+      return {
+        url: rawUrl,
+        domain,
+        kind: "pdf",
+        title: pdfName || domain,
+        previewAssetId: null,
+        remoteMediaUrl: finalUrl,
+        mimeType: "application/pdf",
+        fetchedAt
+      };
+    }
   }
   const keepHead = mimeType === "text/html" || mimeType === "application/xhtml+xml";
   const htmlBuf = await readResponseBufferWithLimit(response, MAX_HTML_UNFURL_BYTES, keepHead);
@@ -10324,7 +10356,9 @@ function estimateVisualCardSize(card, parsed) {
     h += Math.ceil(wrappedLines * 20.5);
     const unfurls = Object.values(card.meta?.unfurls ?? {});
     for (const u of unfurls) {
-      if (u.previewAssetId || u.kind === "image" || u.kind === "video") {
+      if (u.kind === "pdf" || u.mimeType === "application/pdf") {
+        h += 470;
+      } else if (u.previewAssetId || u.kind === "image" || u.kind === "video") {
         h += 210;
       } else {
         h += 105;
@@ -10332,8 +10366,10 @@ function estimateVisualCardSize(card, parsed) {
     }
     const attachments = card.meta?.attachments ?? [];
     for (const att of attachments) {
-      if (att.kind === "image") h += 185;
-      else if (att.kind === "video") h += 195;
+      if (att.mimeType === "application/pdf" || /\.pdf$/i.test(att.name)) h += 470;
+      else if (att.kind === "image") h += 185;
+      else if (att.kind === "video") h += 215;
+      else if (att.textExcerpt) h += 235;
       else h += 125;
     }
     if (hasOutput) {
@@ -32742,13 +32778,15 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
         }
         const total = asset.sizeBytes;
         const rangeHeader = req.headers.range;
+        const isPdf = asset.mimeType === "application/pdf";
+        const safeFilename = asset.name.replace(/"/g, "");
         const commonHeaders = {
           "Content-Type": asset.mimeType,
           "Accept-Ranges": "bytes",
           "Cache-Control": "public, max-age=31536000, immutable",
           "X-Content-Type-Options": "nosniff",
-          "Content-Security-Policy": "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
-          ...asset.mimeType === "text/html" ? { "Content-Disposition": `attachment; filename="${asset.name.replace(/"/g, "")}"` } : {}
+          "Content-Security-Policy": isPdf ? "frame-ancestors 'self'" : "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
+          ...isPdf ? { "Content-Disposition": `inline; filename="${safeFilename}"` } : asset.mimeType === "text/html" ? { "Content-Disposition": `attachment; filename="${safeFilename}"` } : {}
         };
         if (rangeHeader && total > 0) {
           const parsed = parseByteRange(rangeHeader, total);

@@ -24,19 +24,47 @@ export function effectiveCardWidth(card: Card, kind?: string): number {
     if (!k) {
       const t = card.text;
       // Fast O(1) prefix gate: only slash-command Tinks can be agent or chat!
-      if (!t || (t.charCodeAt(0) !== 47 && t.charCodeAt(0) > 32)) {
-        return rawW;
+      if (t && (t.charCodeAt(0) === 47 || (t.charCodeAt(0) <= 32 && /^\s*\//.test(t)))) {
+        k = parseCard(t).kind;
+      } else {
+        k = "idea";
       }
-      if (t.charCodeAt(0) !== 47 && !/^\s*\//.test(t)) {
-        return rawW;
-      }
-      k = parseCard(t).kind;
     }
     if (k === "agent" && rawW <= DEFAULT_CARD_W) {
       return DEFAULT_AGENT_W;
     }
     if (k === "chat" && rawW < 360) {
       return DEFAULT_CHAT_W;
+    }
+    if (k === "idea" && rawW <= DEFAULT_CARD_W + 32) {
+      const atts = card.meta?.attachments;
+      if (atts && atts.length > 0) {
+        for (let i = 0; i < atts.length; i++) {
+          const a = atts[i];
+          if (a.mimeType === "application/pdf" || /\.pdf$/i.test(a.name)) return Math.max(rawW, 420);
+          if (a.kind === "video") return Math.max(rawW, 384);
+          if (a.kind === "document" && a.textExcerpt) return Math.max(rawW, 340);
+        }
+      }
+      const unfurls = card.meta?.unfurls;
+      if (unfurls) {
+        for (const u of Object.values(unfurls)) {
+          if (u.kind === "pdf" || u.mimeType === "application/pdf" || /\.pdf(?:[?#]|$)/i.test(u.url)) {
+            return Math.max(rawW, 420);
+          }
+          if (u.kind === "video") return Math.max(rawW, 384);
+          if (/(?:youtu\.?be|youtube\.com|vimeo\.com|loom\.com)/i.test(u.url)) {
+            return Math.max(rawW, /\/shorts\//i.test(u.url) ? 260 : 384);
+          }
+        }
+      }
+      const t = card.text;
+      if (t && t.indexOf("://") !== -1) {
+        if (/https?:\/\/\S+\.pdf(?:[?#)\s]|$)/i.test(t)) return Math.max(rawW, 420);
+        if (/(?:youtu\.?be\/|youtube\.com\/(?:watch|shorts|embed|live)|vimeo\.com\/\d|loom\.com\/(?:share|embed)|\.(?:mp4|webm|mov|m4v|ogv)(?:[?#)\s]|$))/i.test(t)) {
+          return Math.max(rawW, /\/shorts\//i.test(t) ? 260 : 384);
+        }
+      }
     }
   }
   return rawW;

@@ -2,9 +2,10 @@ import { PID, createHash, dns, fs, net, path } from "./host.js";
 import { MAX_ASSET_BYTES } from "../constants.js";
 import type { AttachmentItem, MediaKind, UnfurledLink } from "../types.js";
 
-const MAX_TEXT_EXCERPT_CHARS = 4000;
+const MAX_TEXT_EXCERPT_CHARS = 24000;
 const MAX_IMAGE_UNFURL_BYTES = 12 * 1024 * 1024;
 const MAX_VIDEO_UNFURL_BYTES = 20 * 1024 * 1024;
+const MAX_PDF_UNFURL_BYTES = MAX_ASSET_BYTES;
 const MAX_HTML_UNFURL_BYTES = 512 * 1024;
 const MAX_THUMB_UNFURL_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
@@ -48,6 +49,9 @@ const EXT_TO_MIME: Record<string, string> = {
   ".sql": "text/plain",
   ".sh": "text/x-shellscript",
   ".css": "text/css",
+  ".zip": "application/zip",
+  ".gz": "application/gzip",
+  ".tar": "application/x-tar",
 };
 
 const TEXT_EXCERPT_EXTS = new Set([
@@ -172,7 +176,7 @@ function extractTextExcerpt(
     TEXT_EXCERPT_EXTS.has(ext);
   if (!isTextLike) return undefined;
 
-  const sample = buffer.subarray(0, Math.min(buffer.byteLength, 16384));
+  const sample = buffer.subarray(0, Math.min(buffer.byteLength, 65536));
   // Guard against binary files disguised with a text extension
   if (sample.includes(0)) return undefined;
 
@@ -513,8 +517,8 @@ async function fetchWithSafeRedirects(
       redirect: "manual",
       signal: AbortSignal.timeout(10_000),
       headers: {
-        "User-Agent": "Tinking/0.5.0 (+https://github.com/bushibuilds/tinking)",
-        Accept: "text/html,application/xhtml+xml,image/*,video/*,*/*;q=0.8",
+        "User-Agent": "Tinking/0.7.1 (+https://github.com/bushibuilds/tinking)",
+        Accept: "text/html,application/xhtml+xml,application/pdf,image/*,video/*,*/*;q=0.8",
       },
     });
 
@@ -701,6 +705,36 @@ export async function unfurlUrl(
       mimeType: resolvedMime,
       fetchedAt,
     };
+  }
+
+  // 2b. Direct PDF document
+  if (mimeType === "application/pdf" || (!isHtmlMime && urlExt === ".pdf")) {
+    const pdfName = urlBaseName.toLowerCase().endsWith(".pdf") ? urlBaseName : `${urlBaseName}.pdf`;
+    try {
+      const buf = await readResponseBufferWithLimit(response, MAX_PDF_UNFURL_BYTES);
+      const asset = storeAssetBuffer(dataDir, pdfName, "application/pdf", buf);
+      return {
+        url: rawUrl,
+        domain,
+        kind: "pdf",
+        title: asset.name || domain,
+        previewAssetId: asset.assetId,
+        remoteMediaUrl: finalUrl,
+        mimeType: "application/pdf",
+        fetchedAt,
+      };
+    } catch {
+      return {
+        url: rawUrl,
+        domain,
+        kind: "pdf",
+        title: pdfName || domain,
+        previewAssetId: null,
+        remoteMediaUrl: finalUrl,
+        mimeType: "application/pdf",
+        fetchedAt,
+      };
+    }
   }
 
   // 3. HTML / Webpage

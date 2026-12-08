@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/version-0.7.0-1d4ed8.svg" alt="Version 0.7.0" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/version-0.7.1-1d4ed8.svg" alt="Version 0.7.1" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/MCP-SEP--1865%20MCP%20App-6f42c1.svg" alt="MCP + SEP-1865 MCP App" />
@@ -18,7 +18,7 @@
 
 **Tinking** is a warm, plain-text spatial thinking canvas with a deterministic and agentic workflow runtime built in — shipped as a harness-agnostic **MCP server + interactive MCP App** and a standalone local web desk.
 
-Drop plain-text **Tinks**, tables, safe compute pipelines, shell terminals, frameless board images, unfurled links, live editorial `/chat` windows, and Field-building AI Tinks onto one shared **Field** (`~/.tinking`) that stays live across **Google Antigravity**, **Claude Code**, **Cursor**, **Codex**, **Gemini CLI**, **Windsurf**, **Claude Desktop**, and your browser.
+Drop plain-text **Tinks**, tables, safe compute pipelines, shell terminals, frameless board images/GIFs/videos, playable YouTube/Vimeo/Loom embeds, inline viewable PDFs, scalable Markdown documents, live editorial `/chat` windows, and Field-building AI Tinks onto one shared **Field** (`~/.tinking`) that stays live across **Google Antigravity**, **Claude Code**, **Cursor**, **Codex**, **Gemini CLI**, **Windsurf**, **Claude Desktop**, and your browser.
 
 ---
 
@@ -44,7 +44,8 @@ Most AI tools trap your work in linear chat threads or opaque node editors. **Ti
 
 - **Plain-Text Spatial Tinks**: A Tink's first line determines its behavior (`/data`, `/compute`, `?`, `/sh`, `/chat`, `/ai`, `/claude`, `/codex`, `/agy`, `/ask`, `∴`, or plain notes). Every Tink is freely resizable from its right edge, bottom edge, or corner (double-click the corner handle to re-fit height), and persists in human-readable `.field.json`.
 - **Editorial & Field-Building AI Tinks (`/ai` & `/chat`)**: AI Tinks default to wide editorial proportions (`500px` for `/ai`, `480px` for `/chat`) with clean prompt headers, bounded scrollable Markdown answers, horizontal-scrolling multi-column tables, and one-click **`Copy`** or **`Drop as Tink`**. Better yet, AI Tinks don't just read your Field — they connect directly to the live Tinking MCP tools (`field_batch`, `field_put_box`, `field_put_card`, `field_wire`, `field_add_link`, plus web search) so they can actively create Tinks, arrange Boxes, wire workflows, and unfurl supporting online images onto the Field in real time.
-- **Frameless Board Images & Pop-On-Connect 4-Side Ports**: Pure image Tinks float frameless on the board by default (with a one-click **`Show Tink` / `Image only`** toggle and proportional corner scaling). Connector circles stay hidden at rest for zero visual clutter, popping up on **all four sides** (`top`, `right`, `bottom`, `left`) only when hovering a Tink's outer rim, pressing `W` / `Alt`, or clicking `Wire`.
+- **Frameless Images, GIFs & Playable Videos + Inline PDFs & Scalable Docs**: Dragged-in or linked images, animated GIFs, `.mp4`/`.webm` videos, and YouTube / Vimeo / Loom video links hide their Tink card chrome by default so clean media floats directly on the board — with in-place video playback, a one-click **`Show Tink` / `Image only` / `Video only`** toggle, and corner scaling. Dragged-in or hyperlinked **PDFs** render inside a live inline PDF viewer right on the Field, and **Markdown (`.md`)** / text / code file areas flex-scale smoothly across both width and height as you resize their Tink.
+- **Single Focused Connection Circle (Zero Hover Flash)**: Connector circles stay hidden at rest and never flash all four sides when moving across Tinks. Focusing on a specific side midpoint (`top`, `right`, `bottom`, or `left` with an `85ms` anti-sweep dwell, or immediately via `W` / `Alt` / `Wire`) reveals **only that one connection circle**.
 - **Self-Running Dirty-Cone Reactivity**: Editing an upstream Tink immediately recomputes only its forward reachable subgraph. Sibling pipelines stay untouched; downstream AI Tinks flip to `STALE` until you run them again (or auto-update across armed `watch ⟳` wires).
 - **Infinite-Scale 60/120 FPS Dual-Tier Virtualized Canvas**: Powered by a 512px 2D uniform spatial hash index (`ClientSpatialIndex`), retained incremental DOM mounting (`0` off-screen DOM nodes), a batched HTML5 `<canvas>` galaxy renderer down to `1.2%` zoom (`<= 6` Tink fill batches + `<= 7` wire stroke batches per frame), `O(1 + deg)` single-Tink drag updates, and `< 1 KB` `FieldSyncDelta` sync acks — handling **50,000+ Tinks and 50,000+ wires** on one Field with zero FPS drop.
 - **Multi-Harness Shared `~/.tinking` Desk**: Antigravity, Claude Code, Cursor, Codex, and `tinking web` read and write the exact same `~/.tinking` directory with cross-process advisory lockfiles, monotonic revisions, live presence chips (`field_agents`), and atomic `field_claim_step` mutual exclusion.
@@ -141,7 +142,7 @@ Draft a 2-bullet status update from the wired table.
 ## Boxes, 4-Side Wires & Frameless Media
 
 - **Spatial Boxes**: Draw a Box (`+ Box` or `B`) around Tinks to group them by geometry. Dragging a Box header moves its members together without kidnapping bystanders. Boxes auto-pack and auto-expand to keep **zero pairwise overlap**. A `context` wire from a Box supplies only human-authored or adopted Tinks inside that Box as **Trusted Context**.
-- **4-Side Pop-On-Connect Ports & Typed Wires**: Connector circles stay hidden at rest and appear on **all four sides** (`top`, `right`, `bottom`, `left`) when hovering near a Tink/Box border rim, pressing `W` (or holding `Alt`), or clicking `Wire`:
+- **4-Side Single-Port Focus & Typed Wires**: Connector circles stay hidden at rest and reveal **only the single side circle** (`top`, `right`, `bottom`, or `left`) whose midpoint area you focus on (`85ms` anti-sweep dwell for zero hover flash, or instant in `W` / `Alt` / `Wire` mode):
   - `flow` — passes output downstream (marks already-ran downstream AI Tinks `STALE` on upstream change)
   - `context` — attaches reference Tinks or Boxes without triggering execution
   - `watch ⟳` — reactive trigger that auto-dispatches downstream Tinks when upstream changes (bounded by epoch budgets)
@@ -149,7 +150,11 @@ Draft a 2-bullet status update from the wired table.
   - `yes` / `no` — conditional branches out of `?` Tinks
   - `loop ↻` — repeats a subgraph with `max:N` (clamped `1..8`) and `until: <cond>` (e.g. `max:3 until: contains("APPROVED")`)
 - **Wire Settings Inspector (`⇄ Reverse` & `Delete`)**: Click any wire curve or badge pill on the canvas to highlight it and open its floating inspector — view the live `From → To` route and arm status, switch Wire Type chips with inline behavior descriptions, edit edge/loop rules, **reverse direction** (`⇄ Reverse` or `R`, swapping port sides automatically), or **delete** (`Delete` / `Backspace`).
-- **Frameless Board Images & Rich Link Unfurling**: Drag-and-drop images, videos, PDFs, or documents onto the canvas, paste URLs (`Cmd+V`), or call `field_add_link` / `field_attach_file`. Pure image Tinks render **frameless on the board by default** (just the image, proportionally resizable from the corner, double-click or `⤢` for full-res Lightbox, and one-click **`Show Tink` / `Image only`** to toggle the Tink frame). Public URLs (including HTML file pages like Wikipedia `/wiki/File:*.jpg`) are SSRF-guarded and unfurled with cached OpenGraph thumbnails; video assets stream via HTTP `206 Partial Content` byte ranges in web mode and CSP-safe `blob:` URLs in MCP App mode.
+- **Frameless Media, Playable Videos, Inline PDFs & Scalable Markdown Docs**: Drag-and-drop images, animated GIFs, videos, PDFs, or `.md` / code / data documents onto the canvas, paste URLs (`Cmd+V`), or call `field_add_link` / `field_attach_file`:
+  - **Images, GIFs & Videos (Dragged or Linked)**: Render **frameless on the board by default** — including playable YouTube (`watch`, `youtu.be`, `shorts`), Vimeo, Loom, and native `.mp4`/`.webm` videos directly on the canvas, with a hover `⠿ Move` handle, Lightbox (`⤢`), and one-click **`Show Tink` / `Image only` / `Video only`** frame toggle.
+  - **Inline Viewable PDFs**: Both dragged-in `.pdf` files and `.pdf` hyperlinks render directly on the Field in an interactive, resizable PDF viewer with `Open ↗` pop-out.
+  - **Scalable Markdown (`.md`) & Document Previews**: Dragged-in `.md` files render formatted Markdown (`24 KB` excerpt + full-asset lazy hydration) inside a flex-scaling viewport that grows and reflows across width and height as you resize the Tink.
+  - **SSRF-Hardened Unfurling & Streaming**: Public URLs (including HTML file pages like Wikipedia `/wiki/File:*.jpg`) are SSRF-guarded with cached OpenGraph thumbnails; video and PDF assets stream via HTTP `206 Partial Content` byte ranges in web mode and CSP-safe `blob:` URLs in MCP App mode.
 
 ---
 
@@ -216,7 +221,7 @@ tinking run [--field main] [--data-dir ~/.tinking] [--adopt-all]
 
 ```text
 src/
-├── constants.ts         # Brand, version (v0.7.0), limits, and default dimensions
+├── constants.ts         # Brand, version (v0.7.1), limits, and default dimensions
 ├── types.ts             # FieldDocument IR, FieldSyncDelta, card/wire/chat/harness types
 ├── engine/
 │   ├── parser.ts        # 9-primitive plain-text card parser with 65k-entry LRU memoization
@@ -256,7 +261,7 @@ See [docs/SPEC.md](docs/SPEC.md) for the formal language, layout, reactive engin
 
 ```bash
 npm run build   # Builds dist/canvas.html (<500 KB), bin/tinking.mjs, and test bundles
-npm test        # Runs 145 Node tests across 16 suites + 102 browser-host tests
+npm test        # Runs 146 Node tests across 16 suites + 102 browser-host tests
 node scripts/bench-plot.mjs
 ```
 

@@ -16,7 +16,16 @@ import { LOCAL_MACHINE } from "../src/engine/host.js";
 import { unfurlUrl } from "../src/engine/media.js";
 import { handleAppSync } from "../src/mcp/server.js";
 import { scopeChip, scopeSentence } from "../src/ui/hints.js";
-import { isFramelessImageTink, isImageTink } from "../src/ui/render.js";
+import {
+  extractDirectPdfUrls,
+  hasPdfMedia,
+  hasVideoMedia,
+  isFramelessImageTink,
+  isFramelessMediaTink,
+  isImageTink,
+  isMediaTink,
+  parseEmbedVideoUrl,
+} from "../src/ui/render.js";
 import {
   computeWireCurve,
   effectiveCardWidth,
@@ -289,5 +298,133 @@ describe("Tinks UX, 4-side ports, frameless images, resizing, and AI Field mutat
     for (const side of ["top", "right", "bottom", "left"]) {
       assert.ok(html.includes(`.fw-port.port-${side}`), `missing .port-${side}`);
     }
+    // Single-port focus only: never flash all 4 ports on .connect-ready or .mode-wire!
+    assert.ok(!html.includes(".connect-ready > .fw-port"), "must not flash all 4 ports on hover");
+    assert.ok(!html.includes(".mode-wire .field-card > .fw-port"), "must not show all 4 ports globally");
+    assert.ok(html.includes(".fw-port.is-port-focused"), "must support single focused port");
+    assert.ok(html.includes(".fw-port.is-port-source"), "must highlight active source port");
+    assert.ok(html.includes(".fw-port.is-snap-target"), "must highlight active snap target port");
+  });
+
+  it("hides Tink cards by default for dragged/uploaded images, GIFs, videos, and playable YouTube/Vimeo/Loom links", async () => {
+    // 1. Embed URL parser for YouTube (watch, youtu.be, shorts), Vimeo, and Loom
+    const ytWatch = parseEmbedVideoUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    assert.ok(ytWatch);
+    assert.equal(ytWatch.provider, "youtube");
+    assert.equal(ytWatch.videoId, "dQw4w9WgXcQ");
+    assert.equal(ytWatch.isShort, false);
+    assert.match(ytWatch.embedUrl, /youtube\.com\/embed\/dQw4w9WgXcQ/);
+    assert.match(ytWatch.posterUrl ?? "", /ytimg\.com\/vi\/dQw4w9WgXcQ\/hqdefault\.jpg/);
+
+    const ytShort = parseEmbedVideoUrl("https://www.youtube.com/shorts/abc123XYZ_-");
+    assert.ok(ytShort);
+    assert.equal(ytShort.isShort, true);
+
+    const ytBe = parseEmbedVideoUrl("https://youtu.be/dQw4w9WgXcQ?t=12");
+    assert.ok(ytBe);
+    assert.equal(ytBe.videoId, "dQw4w9WgXcQ");
+
+    const vimeo = parseEmbedVideoUrl("https://vimeo.com/76979871");
+    assert.ok(vimeo);
+    assert.equal(vimeo.provider, "vimeo");
+    assert.match(vimeo.embedUrl, /player\.vimeo\.com\/video\/76979871/);
+
+    const loom = parseEmbedVideoUrl("https://www.loom.com/share/1234567890abcdef1234567890abcdef");
+    assert.ok(loom);
+    assert.equal(loom.provider, "loom");
+
+    // 2. Dragged/uploaded image, GIF, and video via store.uploadAsset default to frameless!
+    await withTemp(async (store, _sup, dir) => {
+      const pngBuf = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      );
+      const gifBuf = Buffer.from("GIF89a\x01\x00\x01\x00\x00\x00\x00;", "binary");
+      const mp4Buf = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]);
+
+      const { card: draggedImg } = store.uploadAsset("media-defaults", {
+        filename: "dragged-photo.png",
+        mimeType: "image/png",
+        buffer: pngBuf,
+      });
+      const { card: draggedGif } = store.uploadAsset("media-defaults", {
+        filename: "party-loop.gif",
+        mimeType: "image/gif",
+        buffer: gifBuf,
+      });
+      const { card: draggedVid } = store.uploadAsset("media-defaults", {
+        filename: "demo-clip.mp4",
+        mimeType: "video/mp4",
+        buffer: mp4Buf,
+      });
+
+      assert.equal(isMediaTink(draggedImg, { kind: "idea" } as never), true);
+      assert.equal(isFramelessMediaTink(draggedImg, { kind: "idea" } as never), true);
+      assert.equal(isMediaTink(draggedGif, { kind: "idea" } as never), true);
+      assert.equal(isFramelessMediaTink(draggedGif, { kind: "idea" } as never), true);
+      assert.equal(isMediaTink(draggedVid, { kind: "idea" } as never), true);
+      assert.equal(hasVideoMedia(draggedVid), true);
+      assert.equal(isFramelessMediaTink(draggedVid, { kind: "idea" } as never), true);
+      assert.equal(effectiveCardWidth(draggedVid, "idea"), 384);
+
+      // 3. YouTube link unfurled via store.addLink defaults to frameless playable video!
+      const mockYtFetch = (async () =>
+        new Response(
+          `<!doctype html><html><head><meta property="og:title" content="Spatial Demo"></head><body></body></html>`,
+          { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
+        )) as typeof fetch;
+
+      const { card: ytCard } = await store.addLink("media-defaults", {
+        url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        customFetch: mockYtFetch,
+      });
+      assert.equal(isMediaTink(ytCard, { kind: "idea" } as never), true);
+      assert.equal(hasVideoMedia(ytCard), true);
+      assert.equal(isFramelessMediaTink(ytCard, { kind: "idea" } as never), true);
+      assert.equal(effectiveCardWidth(ytCard, "idea"), 384);
+
+      // 4. PDFs (dragged in OR linked via hyperlink) unfurl as inline viewable PDFs
+      const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n", "utf8");
+      const { card: draggedPdf } = store.uploadAsset("media-defaults", {
+        filename: "architecture.pdf",
+        mimeType: "application/pdf",
+        buffer: pdfBytes,
+      });
+      assert.equal(hasPdfMedia(draggedPdf), true);
+      assert.equal(isFramelessMediaTink(draggedPdf, { kind: "idea" } as never), false);
+      assert.equal(effectiveCardWidth(draggedPdf, "idea"), 420);
+
+      const mockPdfFetch = (async () =>
+        new Response(pdfBytes, {
+          status: 200,
+          headers: { "content-type": "application/pdf" },
+        })) as typeof fetch;
+      const pdfUnfurl = await unfurlUrl(dir, "https://example.org/papers/whiteboard-history.pdf", mockPdfFetch);
+      assert.equal(pdfUnfurl.kind, "pdf");
+      assert.equal(pdfUnfurl.mimeType, "application/pdf");
+      assert.ok(pdfUnfurl.previewAssetId?.endsWith(".pdf"), String(pdfUnfurl.previewAssetId));
+
+      const inlinePdfs = extractDirectPdfUrls("Read [Spec](https://example.org/spec.pdf) and https://example.org/guide.pdf?v=2");
+      assert.equal(inlinePdfs.length, 2);
+      assert.equal(inlinePdfs[0]!.label, "Spec");
+      assert.equal(inlinePdfs[1]!.url, "https://example.org/guide.pdf?v=2");
+
+      // 5. Markdown (.md) files retain full multi-KB text excerpts and scale via flex CSS when resized
+      const longMd = `# Architecture Spec\n\n` + Array.from({ length: 120 }, (_, i) => `- Section ${i + 1}: Spatial Tink scaling behavior`).join("\n");
+      const { card: mdCard, asset: mdAsset } = store.uploadAsset("media-defaults", {
+        filename: "SPEC.md",
+        mimeType: "text/markdown",
+        buffer: Buffer.from(longMd, "utf8"),
+      });
+      assert.ok((mdAsset.textExcerpt?.length ?? 0) > 4500, "expected full >4.5KB markdown excerpt preserved");
+      assert.equal(effectiveCardWidth(mdCard, "idea"), 340);
+
+      const html = fs.readFileSync(
+        path.join(import.meta.dirname, "../../src/ui/template.html"),
+        "utf8",
+      );
+      assert.ok(html.includes(".field-card.user-resized-h .fw-doc-excerpt{flex:1"), "MD excerpt must flex-grow on card resize");
+      assert.ok(html.includes(".field-card.user-resized-h .fw-pdf-frame{flex:1"), "PDF viewer must flex-grow on card resize");
+    });
   });
 });

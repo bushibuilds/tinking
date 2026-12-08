@@ -75,7 +75,9 @@ export function estimateVisualCardSize(
     // Unfurled links
     const unfurls = Object.values(card.meta?.unfurls ?? {});
     for (const u of unfurls) {
-      if (u.previewAssetId || u.kind === "image" || u.kind === "video") {
+      if (u.kind === "pdf" || u.mimeType === "application/pdf") {
+        h += 470;
+      } else if (u.previewAssetId || u.kind === "image" || u.kind === "video") {
         h += 210;
       } else {
         h += 105;
@@ -85,8 +87,10 @@ export function estimateVisualCardSize(
     // Attachments
     const attachments = card.meta?.attachments ?? [];
     for (const att of attachments) {
-      if (att.kind === "image") h += 185;
-      else if (att.kind === "video") h += 195;
+      if (att.mimeType === "application/pdf" || /\.pdf$/i.test(att.name)) h += 470;
+      else if (att.kind === "image") h += 185;
+      else if (att.kind === "video") h += 215;
+      else if (att.textExcerpt) h += 235;
       else h += 125;
     }
 

@@ -57,7 +57,7 @@ export interface AttachmentItem {
 export interface UnfurledLink {
   url: string;
   domain: string;
-  kind: "webpage" | "image" | "video";
+  kind: "webpage" | "image" | "video" | "pdf";
   title: string;
   description?: string;
   siteName?: string;
