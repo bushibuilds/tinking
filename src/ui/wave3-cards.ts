@@ -1,0 +1,989 @@
+import type { AttachmentItem, MapMeta, UnfurledLink } from "../types.js";
+
+function esc(v: unknown): string {
+  const s = typeof v === "string" ? v : v === null || v === undefined ? "" : String(v);
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// ============================================================================
+// 1. Zero-Dependency LaTeX -> Browser-Native <math> MathML Renderer
+// ============================================================================
+
+const LATEX_SYMBOLS: Record<string, string> = {
+  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ϵ", varepsilon: "ε",
+  zeta: "ζ", eta: "η", theta: "θ", vartheta: "ϑ", iota: "ι", kappa: "κ",
+  lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", rho: "ρ", sigma: "σ",
+  tau: "τ", upsilon: "υ", phi: "ϕ", varphi: "φ", chi: "χ", psi: "ψ", omega: "ω",
+  Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π",
+  Sigma: "Σ", Upsilon: "Υ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
+  infty: "∞", partial: "∂", nabla: "∇", forall: "∀", exists: "∃", empty: "∅", varnothing: "∅",
+  hbar: "ℏ", ell: "ℓ", Re: "ℜ", Im: "ℑ", wp: "℘",
+  pm: "±", mp: "∓", times: "×", cdot: "·", div: "÷", ast: "∗", star: "⋆", circ: "∘", bullet: "•",
+  leq: "≤", le: "≤", geq: "≥", ge: "≥", neq: "≠", ne: "≠", approx: "≈", equiv: "≡", sim: "∼",
+  simeq: "≃", cong: "≅", propto: "∝", ll: "≪", gg: "≫",
+  in: "∈", notin: "∉", ni: "∋", subset: "⊂", supset: "⊃", subseteq: "⊆", supseteq: "⊇",
+  cup: "∪", cap: "∩", setminus: "∖", oplus: "⊕", otimes: "⊗", perp: "⊥", parallel: "∥",
+  to: "→", rightarrow: "→", leftarrow: "←", leftrightarrow: "↔",
+  Rightarrow: "⇒", Leftarrow: "⇐", Leftrightarrow: "⇔", mapsto: "↦",
+  uparrow: "↑", downarrow: "↓", nearrow: "↗", searrow: "↘",
+  dots: "…", ldots: "…", cdots: "⋯", vdots: "⋮", ddots: "⋱",
+  sum: "∑", prod: "∏", coprod: "∐", int: "∫", iint: "∬", iiint: "∭", oint: "∮",
+  sin: "sin", cos: "cos", tan: "tan", cot: "cot", sec: "sec", csc: "csc",
+  ln: "ln", log: "log", exp: "exp", lim: "lim", max: "max", min: "min",
+  sup: "sup", inf: "inf", arg: "arg", det: "det", dim: "dim", gcd: "gcd",
+  quad: "\u2003", qquad: "\u2003\u2003", ",": "\u2009", ";": "\u2004", "!": "", " ": "\u00a0",
+  "{": "{", "}": "}", "%": "%", "$": "$", "&": "&", "_": "_",
+};
+
+const BIG_OPS = new Set(["∑", "∏", "∐", "lim", "max", "min", "sup", "inf"]);
+const FUNC_WORDS = new Set([
+  "sin", "cos", "tan", "cot", "sec", "csc", "ln", "log", "exp", "lim", "max", "min", "sup", "inf", "arg", "det", "dim", "gcd",
+]);
+const ACCENTS: Record<string, string> = {
+  hat: "^", widehat: "^", bar: "¯", overline: "¯", vec: "→", overrightarrow: "→",
+  tilde: "~", widetilde: "~", dot: "˙", ddot: "¨",
+};
+const BB_MAP: Record<string, string> = {
+  C: "ℂ", H: "ℍ", N: "ℕ", P: "ℙ", Q: "ℚ", R: "ℝ", Z: "ℤ", E: "𝔼",
+};
+
+export function latexToMathMl(rawTex: string, display = false): string {
+  const s = String(rawTex || "").trim();
+  if (!s) return "";
+  let pos = 0;
+
+  const skipWs = () => {
+    while (pos < s.length && /\s/.test(s[pos]!)) pos++;
+  };
+
+  const readGroupRaw = (): string => {
+    skipWs();
+    if (s[pos] !== "{") return pos < s.length ? s[pos++]! : "";
+    pos++;
+    let depth = 1;
+    let start = pos;
+    while (pos < s.length && depth > 0) {
+      if (s[pos] === "\\" && pos + 1 < s.length) {
+        pos += 2;
+        continue;
+      }
+      if (s[pos] === "{") depth++;
+      else if (s[pos] === "}") depth--;
+      pos++;
+    }
+    return s.slice(start, Math.max(start, pos - 1));
+  };
+
+  const parseAtom = (): { html: string; bigOp?: boolean } | null => {
+    skipWs();
+    if (pos >= s.length) return null;
+    const ch = s[pos]!;
+    if (ch === "}" || ch === "&") return null;
+
+    if (ch === "{") {
+      pos++;
+      const inner = parseExpr("}");
+      if (s[pos] === "}") pos++;
+      return { html: `<mrow>${inner}</mrow>` };
+    }
+
+    if (ch === "\\") {
+      pos++;
+      if (pos >= s.length) return { html: "" };
+      if (!/[a-zA-Z]/.test(s[pos]!)) {
+        const sym = s[pos++]!;
+        const mapped = LATEX_SYMBOLS[sym] ?? sym;
+        return { html: mapped ? `<mo>${esc(mapped)}</mo>` : "" };
+      }
+      let cmd = "";
+      while (pos < s.length && /[a-zA-Z]/.test(s[pos]!)) cmd += s[pos++]!;
+
+      if (cmd === "left" || cmd === "right") {
+        skipWs();
+        let d = "";
+        if (s[pos] === "\\") {
+          pos++;
+          if (s[pos] === "{" || s[pos] === "}") d = s[pos++]!;
+          else {
+            let sub = "";
+            while (pos < s.length && /[a-zA-Z]/.test(s[pos]!)) sub += s[pos++]!;
+            d = sub === "langle" ? "⟨" : sub === "rangle" ? "⟩" : sub === "lvert" || sub === "vert" ? "|" : "|";
+          }
+        } else if (pos < s.length) {
+          d = s[pos++]!;
+        }
+        return { html: d === "." ? "" : `<mo stretchy="true">${esc(d)}</mo>` };
+      }
+
+      if (cmd === "frac" || cmd === "dfrac" || cmd === "tfrac") {
+        const num = latexInner(readGroupRaw());
+        const den = latexInner(readGroupRaw());
+        return { html: `<mfrac><mrow>${num}</mrow><mrow>${den}</mrow></mfrac>` };
+      }
+
+      if (cmd === "sqrt") {
+        skipWs();
+        if (s[pos] === "[") {
+          pos++;
+          const degStart = pos;
+          while (pos < s.length && s[pos] !== "]") pos++;
+          const deg = s.slice(degStart, pos);
+          if (s[pos] === "]") pos++;
+          const body = latexInner(readGroupRaw());
+          return { html: `<mroot><mrow>${body}</mrow><mrow>${latexInner(deg)}</mrow></mroot>` };
+        }
+        return { html: `<msqrt><mrow>${latexInner(readGroupRaw())}</mrow></msqrt>` };
+      }
+
+      if (ACCENTS[cmd]) {
+        const base = latexInner(readGroupRaw());
+        return { html: `<mover accent="true"><mrow>${base}</mrow><mo>${esc(ACCENTS[cmd]!)}</mo></mover>` };
+      }
+
+      if (cmd === "text" || cmd === "textrm" || cmd === "mathrm" || cmd === "operatorname") {
+        const txt = readGroupRaw();
+        return { html: `<mtext>${esc(txt)}</mtext>` };
+      }
+
+      if (cmd === "mathbf" || cmd === "boldsymbol" || cmd === "bm") {
+        const txt = readGroupRaw();
+        return { html: `<mstyle mathvariant="bold">${latexInner(txt)}</mstyle>` };
+      }
+
+      if (cmd === "mathbb") {
+        const txt = readGroupRaw().trim();
+        const mapped = [...txt].map((c) => BB_MAP[c] || c).join("");
+        return { html: `<mi>${esc(mapped)}</mi>` };
+      }
+
+      if (cmd === "mathcal") {
+        return { html: `<mi mathvariant="script">${esc(readGroupRaw())}</mi>` };
+      }
+
+      if (cmd === "begin") {
+        const env = readGroupRaw().trim();
+        const endTag = `\\end{${env}}`;
+        const endIdx = s.indexOf(endTag, pos);
+        const bodyRaw = endIdx >= 0 ? s.slice(pos, endIdx) : s.slice(pos);
+        pos = endIdx >= 0 ? endIdx + endTag.length : s.length;
+        const rows = bodyRaw
+          .split(/\\\\/)
+          .map((r) => r.trim())
+          .filter(Boolean)
+          .map((r) => `<mtr>${r.split("&").map((c) => `<mtd>${latexInner(c.trim())}</mtd>`).join("")}</mtr>`)
+          .join("");
+        const table = `<mtable>${rows}</mtable>`;
+        if (env === "pmatrix") return { html: `<mrow><mo>(</mo>${table}<mo>)</mo></mrow>` };
+        if (env === "bmatrix") return { html: `<mrow><mo>[</mo>${table}<mo>]</mo></mrow>` };
+        if (env === "vmatrix") return { html: `<mrow><mo>|</mo>${table}<mo>|</mo></mrow>` };
+        return { html: table };
+      }
+
+      const sym = LATEX_SYMBOLS[cmd];
+      if (sym !== undefined) {
+        const isBig = BIG_OPS.has(sym);
+        if (FUNC_WORDS.has(sym)) return { html: `<mi>${esc(sym)}</mi>`, bigOp: isBig };
+        if (/^[α-ωΑ-Ωℏℓℜℑ℘∞∂∇∀∃∅]$/.test(sym)) return { html: `<mi>${esc(sym)}</mi>` };
+        return { html: `<mo>${esc(sym)}</mo>`, bigOp: isBig };
+      }
+      return { html: `<mi>${esc(cmd)}</mi>` };
+    }
+
+    // Number literal
+    if (/\d/.test(ch)) {
+      let num = "";
+      while (pos < s.length && /[\d.]/.test(s[pos]!)) num += s[pos++]!;
+      return { html: `<mn>${esc(num)}</mn>` };
+    }
+
+    // Single variable letter
+    if (/[a-zA-Z]/.test(ch)) {
+      pos++;
+      return { html: `<mi>${esc(ch)}</mi>` };
+    }
+
+    // Operator / delimiter
+    pos++;
+    const op = ch === "-" ? "−" : ch === "*" ? "∗" : ch;
+    return { html: `<mo>${esc(op)}</mo>` };
+  };
+
+  const parseScripted = (): string | null => {
+    const base = parseAtom();
+    if (!base) return null;
+    let sub: string | null = null;
+    let sup: string | null = null;
+    for (let k = 0; k < 2; k++) {
+      skipWs();
+      if (s[pos] === "_" && sub === null) {
+        pos++;
+        const a = parseAtom();
+        sub = a ? a.html : "<mi></mi>";
+      } else if (s[pos] === "^" && sup === null) {
+        pos++;
+        const a = parseAtom();
+        sup = a ? a.html : "<mi></mi>";
+      } else if (s[pos] === "'" && sup === null) {
+        let primes = "";
+        while (s[pos] === "'") {
+          primes += "′";
+          pos++;
+        }
+        sup = `<mo>${primes}</mo>`;
+      }
+    }
+    const useUnderOver = display && Boolean(base.bigOp);
+    if (sub !== null && sup !== null) {
+      const tag = useUnderOver ? "munderover" : "msubsup";
+      return `<${tag}>${base.html}${sub}${sup}</${tag}>`;
+    }
+    if (sub !== null) {
+      const tag = useUnderOver ? "munder" : "msub";
+      return `<${tag}>${base.html}${sub}</${tag}>`;
+    }
+    if (sup !== null) {
+      const tag = useUnderOver ? "mover" : "msup";
+      return `<${tag}>${base.html}${sup}</${tag}>`;
+    }
+    return base.html;
+  };
+
+  const parseExpr = (stopChar?: string): string => {
+    let acc = "";
+    while (pos < s.length) {
+      skipWs();
+      if (pos >= s.length || (stopChar && s[pos] === stopChar)) break;
+      const item = parseScripted();
+      if (item === null) {
+        if (stopChar && s[pos] === stopChar) break;
+        pos++;
+      } else {
+        acc += item;
+      }
+    }
+    return acc;
+  };
+
+  const inner = parseExpr();
+  return `<math xmlns="http://www.w3.org/1998/Math/MathML"${display ? ' display="block"' : ""} class="fw-math">${inner}</math>`;
+}
+
+function latexInner(subTex: string): string {
+  const full = latexToMathMl(subTex, false);
+  return full.replace(/^<math[^>]*>/, "").replace(/<\/math>$/, "");
+}
+
+/**
+ * Safeguarded inline math detector: converts `$$...$$`, `\[...\]`, `\(...\)`, and `$...$`
+ * without turning currency prose (`$12 and $25`) into accidental math!
+ */
+export function tokenizeMathExpressions(
+  rawText: string,
+  tokens: string[],
+  placeholderPrefix = "\u0000MT",
+): string {
+  let out = rawText;
+  // 1. Display math $$...$$ or \[...\]
+  out = out.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_m, a, b) => {
+    const tex = (a ?? b ?? "").trim();
+    if (!tex) return _m;
+    const idx = tokens.push(`<div class="fw-math-block">${latexToMathMl(tex, true)}</div>`) - 1;
+    return `${placeholderPrefix}${idx}\u0000`;
+  });
+
+  // 2. Explicit inline \(...\)
+  out = out.replace(/\\\(([^\n]+?)\\\)/g, (_m, tex) => {
+    const idx = tokens.push(latexToMathMl(tex, false)) - 1;
+    return `${placeholderPrefix}${idx}\u0000`;
+  });
+
+  // 3. Inline $...$ — require non-space adjacent to `$`, not preceded by `\` or alphanumeric,
+  //    not followed by digit after closing `$`, and reject pure numbers like `$100`!
+  out = out.replace(/(^|[^\\$A-Za-z0-9])\$(?!\s)([^$\n]{1,240}?)(?<!\s)\$(?![0-9A-Za-z])/g, (full, pre, inner) => {
+    // Skip currency ranges like "$10 - $20" or pure numbers "$49.99"
+    if (/^\d[\d,.]*$/.test(inner)) return full;
+    if (/^\d/.test(inner) && !/[\\^_=+*/<>]/.test(inner)) return full;
+    const idx = tokens.push(latexToMathMl(inner, false)) - 1;
+    return `${pre}${placeholderPrefix}${idx}\u0000`;
+  });
+  return out;
+}
+
+// ============================================================================
+// 2. Music & Podcasts Inline Embeds (Spotify, SoundCloud, Apple Podcasts)
+// ============================================================================
+
+export function buildAudioEmbedSrc(rawUrl: string): { provider: string; embedSrc: string; height: number } | null {
+  let u: URL;
+  try {
+    u = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const proto = u.protocol;
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  const parts = u.pathname.split("/").filter(Boolean);
+
+  if (host === "open.spotify.com") {
+    const filtered = parts[0]?.startsWith("intl-") ? parts.slice(1) : parts;
+    const kind = filtered[0] || "";
+    const id = filtered[1] || "";
+    if (["track", "album", "playlist", "episode", "show"].includes(kind) && /^[A-Za-z0-9]+$/.test(id)) {
+      const h = kind === "track" || kind === "episode" ? 152 : 232;
+      return {
+        provider: "Spotify",
+        embedSrc: `${proto}//open.spotify.com/embed/${kind}/${id}?utm_source=generator`,
+        height: h,
+      };
+    }
+  }
+
+  if (host === "soundcloud.com" && parts.length >= 2) {
+    return {
+      provider: "SoundCloud",
+      embedSrc: `${proto}//w.soundcloud.com/player/?url=${encodeURIComponent(rawUrl)}&auto_play=false&visual=false&show_teaser=false`,
+      height: 166,
+    };
+  }
+
+  if (host === "podcasts.apple.com" && parts.length >= 2) {
+    return {
+      provider: "Apple Podcasts",
+      embedSrc: `${proto}//embed.podcasts.apple.com${u.pathname}${u.search}`,
+      height: u.searchParams.has("i") ? 175 : 260,
+    };
+  }
+
+  return null;
+}
+
+export function renderEmbedAudioSegment(
+  cardId: string,
+  rawUrl: string,
+  title: string,
+  thumbUrl: string | null,
+  onOpenLink: (url: string) => void,
+): HTMLElement | null {
+  const info = buildAudioEmbedSrc(rawUrl);
+  if (!info) return null;
+
+  const wrap = document.createElement("div");
+  wrap.className = "fw-media fw-music-card";
+
+  const grip = document.createElement("div");
+  grip.className = "fw-music-bar";
+  grip.dataset.cardDrag = cardId;
+  grip.innerHTML = `<span class="fw-music-badge">♫ ${esc(info.provider)}</span><span class="fw-music-title">${esc(title || info.provider)}</span>`;
+
+  const rightBtns = document.createElement("div");
+  rightBtns.style.display = "flex";
+  rightBtns.style.gap = "4px";
+  rightBtns.addEventListener("pointerdown", (e) => e.stopPropagation());
+
+  const stopBtn = document.createElement("button");
+  stopBtn.type = "button";
+  stopBtn.className = "fw-unfurl-open hidden";
+  stopBtn.textContent = "■ Close";
+  rightBtns.appendChild(stopBtn);
+
+  const openBtn = document.createElement("button");
+  openBtn.type = "button";
+  openBtn.className = "fw-unfurl-open";
+  openBtn.textContent = "↗";
+  openBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onOpenLink(rawUrl);
+  });
+  rightBtns.appendChild(openBtn);
+  grip.appendChild(rightBtns);
+  wrap.appendChild(grip);
+
+  const stage = document.createElement("div");
+  stage.className = "fw-music-facade";
+  stage.addEventListener("pointerdown", (e) => e.stopPropagation());
+
+  const renderFacade = () => {
+    stopBtn.classList.add("hidden");
+    stage.innerHTML = "";
+    if (thumbUrl) {
+      const img = document.createElement("img");
+      img.className = "fw-music-thumb";
+      img.src = thumbUrl;
+      img.alt = title || info.provider;
+      img.draggable = false;
+      stage.appendChild(img);
+    }
+    const playBtn = document.createElement("button");
+    playBtn.type = "button";
+    playBtn.className = "btn primary fw-music-play";
+    playBtn.textContent = `▶ Load ${info.provider} Player`;
+    playBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      stage.innerHTML = "";
+      const iframe = document.createElement("iframe");
+      iframe.className = "fw-music-iframe";
+      iframe.src = info.embedSrc;
+      iframe.style.height = `${info.height}px`;
+      iframe.allow = "autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture";
+      iframe.referrerPolicy = "strict-origin-when-cross-origin";
+      stage.appendChild(iframe);
+      stopBtn.classList.remove("hidden");
+    });
+    stage.appendChild(playBtn);
+  };
+
+  stopBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    renderFacade();
+  });
+
+  renderFacade();
+  wrap.appendChild(stage);
+  return wrap;
+}
+
+// ============================================================================
+// 3. Maps Cards (Addresses & Google Maps / Apple Maps / OpenStreetMap Links)
+// ============================================================================
+
+export function parseClientMapUrl(rawUrl: string): MapMeta | null {
+  let u: URL;
+  try {
+    u = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  if (host === "openstreetmap.org") {
+    const hm = u.hash.match(/map=(\d+)\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)/);
+    const mlat = Number(u.searchParams.get("mlat"));
+    const mlon = Number(u.searchParams.get("mlon"));
+    if (hm) {
+      const lat = Number(hm[2]), lon = Number(hm[3]);
+      return { label: `${lat.toFixed(4)}, ${lon.toFixed(4)}`, lat, lon, zoom: Number(hm[1]) };
+    }
+    if (Number.isFinite(mlat) && Number.isFinite(mlon) && u.searchParams.has("mlat")) {
+      return { label: `${mlat.toFixed(4)}, ${mlon.toFixed(4)}`, lat: mlat, lon: mlon, zoom: 14 };
+    }
+  }
+  if (host === "maps.google.com" || (host.startsWith("google.") && u.pathname.startsWith("/maps"))) {
+    const at = u.pathname.match(/@(-?\d+\.\d+),(-?\d+\.\d+)(?:,(\d+(?:\.\d+)?)z)?/);
+    const q = u.searchParams.get("q") || u.searchParams.get("query") || "";
+    const placePart = u.pathname.match(/\/maps\/place\/([^/]+)/)?.[1];
+    const placeLabel = placePart ? decodeURIComponent(placePart.replace(/\+/g, " ")) : q;
+    const qCoord = q.match(/^(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)$/);
+    if (at) {
+      const lat = Number(at[1]), lon = Number(at[2]);
+      return { label: placeLabel || `${lat.toFixed(4)}, ${lon.toFixed(4)}`, lat, lon, zoom: at[3] ? Math.round(Number(at[3])) : 14 };
+    }
+    if (qCoord) {
+      const lat = Number(qCoord[1]), lon = Number(qCoord[2]);
+      return { label: `${lat.toFixed(4)}, ${lon.toFixed(4)}`, lat, lon, zoom: 14 };
+    }
+    if (placeLabel) return { label: placeLabel, query: placeLabel };
+  }
+  if (host === "maps.apple.com") {
+    const ll = (u.searchParams.get("ll") || u.searchParams.get("sll") || "").match(/^(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)$/);
+    const q = u.searchParams.get("q") || u.searchParams.get("address") || "";
+    if (ll) {
+      const lat = Number(ll[1]), lon = Number(ll[2]);
+      return { label: q || `${lat.toFixed(4)}, ${lon.toFixed(4)}`, lat, lon, zoom: 14, query: q || undefined };
+    }
+    if (q) return { label: q, query: q };
+  }
+  return null;
+}
+
+export function renderMapSegment(
+  cardId: string,
+  rawUrl: string,
+  map: MapMeta,
+  onOpenLink: (url: string) => void,
+  onCopyText: (txt: string) => Promise<void>,
+): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "fw-media fw-map-card";
+
+  const bar = document.createElement("div");
+  bar.className = "fw-music-bar";
+  bar.dataset.cardDrag = cardId;
+  bar.innerHTML = `<span class="fw-map-badge">📍 MAP</span><span class="fw-music-title" title="${esc(map.label)}">${esc(map.label)}</span>`;
+  const openBtn = document.createElement("button");
+  openBtn.type = "button";
+  openBtn.className = "fw-unfurl-open";
+  openBtn.textContent = "Open ↗";
+  openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  openBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onOpenLink(rawUrl);
+  });
+  bar.appendChild(openBtn);
+  wrap.appendChild(bar);
+
+  if (typeof map.lat === "number" && typeof map.lon === "number") {
+    const proto = (typeof window !== "undefined" ? window.location.protocol : rawUrl).replace(/^http:?$/, "https:");
+    let zoom = Math.max(2, Math.min(18, Math.round(map.zoom || 13)));
+    const lat = Math.max(-85, Math.min(85, map.lat));
+    const lon = Math.max(-180, Math.min(180, map.lon));
+
+    // Zero-iframe Web Mercator <img> tile mosaic — immune to Chromium OOPIF CSS-zoom bleed!
+    const stage = document.createElement("div");
+    stage.className = "fw-map-stage";
+    stage.addEventListener("pointerdown", (e) => e.stopPropagation());
+
+    const renderTiles = () => {
+      stage.innerHTML = "";
+      const n = Math.pow(2, zoom);
+      const exactX = ((lon + 180) / 360) * n;
+      const latRad = (lat * Math.PI) / 180;
+      const exactY = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+      const cxTile = Math.floor(exactX);
+      const cyTile = Math.floor(exactY);
+      const fracX = (exactX - cxTile) * 256;
+      const fracY = (exactY - cyTile) * 256;
+
+      const mosaic = document.createElement("div");
+      mosaic.className = "fw-map-mosaic";
+      const offsetLeft = Math.round(160 - (256 + fracX));
+      const baseRow = fracY < 128 ? cyTile - 1 : cyTile;
+      mosaic.style.transform = `translate(${offsetLeft}px, ${Math.round(95 - ((cyTile - baseRow) * 256 + fracY))}px)`;
+
+      for (let dy = 0; dy < 2; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const tx = ((cxTile + dx) % n + n) % n;
+          const ty = Math.max(0, Math.min(n - 1, baseRow + dy));
+          const tileImg = document.createElement("img");
+          tileImg.className = "fw-map-tile";
+          tileImg.src = `${proto}//tile.openstreetmap.org/${zoom}/${tx}/${ty}.png`;
+          tileImg.alt = "";
+          tileImg.draggable = false;
+          mosaic.appendChild(tileImg);
+        }
+      }
+      stage.appendChild(mosaic);
+
+      const pin = document.createElement("div");
+      pin.className = "fw-map-pin";
+      pin.innerHTML = `<svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true"><path d="M13 1C6.4 1 1 6.4 1 13c0 8.8 12 20 12 20s12-11.2 12-20C25 6.4 19.6 1 13 1z" fill="#dc2626" stroke="#fff" stroke-width="2"/><circle cx="13" cy="13" r="4.5" fill="#fff"/></svg>`;
+      stage.appendChild(pin);
+
+      const zCtrls = document.createElement("div");
+      zCtrls.className = "fw-map-zoom";
+      const zIn = document.createElement("button");
+      zIn.type = "button";
+      zIn.textContent = "+";
+      zIn.title = "Zoom map in";
+      zIn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (zoom < 18) { zoom++; renderTiles(); }
+      });
+      const zOut = document.createElement("button");
+      zOut.type = "button";
+      zOut.textContent = "−";
+      zOut.title = "Zoom map out";
+      zOut.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (zoom > 2) { zoom--; renderTiles(); }
+      });
+      zCtrls.append(zIn, zOut);
+      stage.appendChild(zCtrls);
+
+      const attr = document.createElement("span");
+      attr.className = "fw-map-attr";
+      attr.textContent = "© OpenStreetMap";
+      stage.appendChild(attr);
+    };
+
+    renderTiles();
+    wrap.appendChild(stage);
+
+    const foot = document.createElement("div");
+    foot.className = "fw-map-foot";
+    const coords = `${map.lat.toFixed(5)}, ${map.lon.toFixed(5)}`;
+    foot.innerHTML = `<span class="fw-map-coords">${esc(coords)}</span>`;
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "chat-action-btn";
+    copyBtn.textContent = "Copy coords";
+    copyBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    copyBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      void onCopyText(coords).then(() => {
+        copyBtn.textContent = "Copied!";
+        window.setTimeout(() => (copyBtn.textContent = "Copy coords"), 1200);
+      });
+    });
+    foot.appendChild(copyBtn);
+    wrap.appendChild(foot);
+  } else {
+    const addrBox = document.createElement("div");
+    addrBox.className = "fw-map-address";
+    addrBox.innerHTML = `<div class="fw-map-pin-art" aria-hidden="true">🗺️</div><div><div style="font-weight:700;font-size:13px">${esc(map.label)}</div><div style="font-size:11px;color:var(--text-muted)">Click Open ↗ to view interactive directions</div></div>`;
+    wrap.appendChild(addrBox);
+  }
+
+  return wrap;
+}
+
+// ============================================================================
+// 4. Slides & Office Documents Page Strip (.pptx, .docx, .key, .pages, GDocs)
+// ============================================================================
+
+export interface OfficeStripPage {
+  index: number;
+  title: string;
+  lines: string[];
+  imageBlobUrl?: string;
+}
+
+export function isOfficeAttachment(att: AttachmentItem): boolean {
+  return /\.(?:pptx|docx|key|pages)$/i.test(att.name);
+}
+
+async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
+  const DS = (globalThis as any).DecompressionStream;
+  if (!DS) throw new Error("DecompressionStream unavailable");
+  const ds = new DS("deflate-raw");
+  const writer = ds.writable.getWriter();
+  void writer.write(compressed);
+  void writer.close();
+  const ab = await new Response(ds.readable).arrayBuffer();
+  return new Uint8Array(ab);
+}
+
+/**
+ * Zero-dependency ZIP reader using built-in Web Compression Streams (`deflate-raw`)
+ * to extract slide/page strips from `.pptx`, `.docx`, `.key`, and `.pages` bundles!
+ */
+export async function extractOfficePagesFromZip(
+  buf: ArrayBuffer,
+  filename: string,
+): Promise<OfficeStripPage[]> {
+  const bytes = new Uint8Array(buf);
+  const dv = new DataView(buf);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65558); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return [];
+  const totalEntries = dv.getUint16(eocd + 10, true);
+  const cdOffset = dv.getUint32(eocd + 16, true);
+
+  const entries = new Map<string, { method: number; compSize: number; localOffset: number }>();
+  let ptr = cdOffset;
+  const dec = new TextDecoder();
+  for (let i = 0; i < totalEntries && ptr + 46 <= bytes.length; i++) {
+    if (dv.getUint32(ptr, true) !== 0x02014b50) break;
+    const method = dv.getUint16(ptr + 10, true);
+    const compSize = dv.getUint32(ptr + 20, true);
+    const nameLen = dv.getUint16(ptr + 28, true);
+    const extraLen = dv.getUint16(ptr + 30, true);
+    const commentLen = dv.getUint16(ptr + 32, true);
+    const localOffset = dv.getUint32(ptr + 42, true);
+    const name = dec.decode(bytes.subarray(ptr + 46, ptr + 46 + nameLen));
+    entries.set(name, { method, compSize, localOffset });
+    ptr += 46 + nameLen + extraLen + commentLen;
+  }
+
+  const readEntryBytes = async (name: string): Promise<Uint8Array | null> => {
+    const e = entries.get(name);
+    if (!e || e.localOffset + 30 > bytes.length) return null;
+    if (dv.getUint32(e.localOffset, true) !== 0x04034b50) return null;
+    const nLen = dv.getUint16(e.localOffset + 26, true);
+    const xLen = dv.getUint16(e.localOffset + 28, true);
+    const start = e.localOffset + 30 + nLen + xLen;
+    if (start + e.compSize > bytes.length) return null;
+    const raw = bytes.subarray(start, start + e.compSize);
+    if (e.method === 0) return raw;
+    if (e.method === 8) return inflateRawBytes(raw);
+    return null;
+  };
+
+  const decodeXmlEntities = (s: string) =>
+    s
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&amp;/g, "&");
+
+  const lower = filename.toLowerCase();
+
+  // 1. PowerPoint (.pptx): ppt/slides/slide1.xml ... slideN.xml
+  if (lower.endsWith(".pptx")) {
+    const slideNames = [...entries.keys()]
+      .filter((k) => /^ppt\/slides\/slide\d+\.xml$/i.test(k))
+      .sort((a, b) => Number(a.match(/\d+/)![0]) - Number(b.match(/\d+/)![0]));
+    const pages: OfficeStripPage[] = [];
+    for (let i = 0; i < Math.min(slideNames.length, 40); i++) {
+      const xmlBytes = await readEntryBytes(slideNames[i]!);
+      if (!xmlBytes) continue;
+      const xml = dec.decode(xmlBytes);
+      const paras: string[] = [];
+      for (const pm of xml.matchAll(/<a:p\b[\s\S]*?<\/a:p>/g)) {
+        const runs = [...pm[0].matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g)]
+          .map((rm) => decodeXmlEntities(rm[1] || ""))
+          .join("")
+          .trim();
+        if (runs) paras.push(runs);
+      }
+      pages.push({
+        index: i + 1,
+        title: paras[0] || `Slide ${i + 1}`,
+        lines: paras.slice(1, 10),
+      });
+    }
+    return pages;
+  }
+
+  // 2. Word (.docx): word/document.xml -> split into readable page cards (~900 chars/page)
+  if (lower.endsWith(".docx")) {
+    const xmlBytes = await readEntryBytes("word/document.xml");
+    if (!xmlBytes) return [];
+    const xml = dec.decode(xmlBytes);
+    const paras: string[] = [];
+    for (const pm of xml.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)) {
+      const runs = [...pm[0].matchAll(/<w:t[^>]*>([\s\S]*?)<\/w:t>/g)]
+        .map((rm) => decodeXmlEntities(rm[1] || ""))
+        .join("")
+        .trim();
+      if (runs) paras.push(runs);
+    }
+    const pages: OfficeStripPage[] = [];
+    let curLines: string[] = [];
+    let curChars = 0;
+    for (const p of paras) {
+      curLines.push(p);
+      curChars += p.length;
+      if (curChars >= 750 && pages.length < 30) {
+        pages.push({ index: pages.length + 1, title: curLines[0]!.slice(0, 72), lines: curLines });
+        curLines = [];
+        curChars = 0;
+      }
+    }
+    if (curLines.length > 0) {
+      pages.push({ index: pages.length + 1, title: curLines[0]!.slice(0, 72), lines: curLines });
+    }
+    return pages;
+  }
+
+  // 3. Apple Keynote (.key) / Pages (.pages): embedded QuickLook JPEG thumbnails inside bundle
+  const previewCandidates = [...entries.keys()].filter((k) =>
+    /(?:preview|thumbnail).*\.(?:jpe?g|png)$/i.test(k),
+  );
+  const pages: OfficeStripPage[] = [];
+  for (let i = 0; i < Math.min(previewCandidates.length, 12); i++) {
+    const imgBytes = await readEntryBytes(previewCandidates[i]!);
+    if (!imgBytes) continue;
+    const mime = /\.png$/i.test(previewCandidates[i]!) ? "image/png" : "image/jpeg";
+    const blobUrl =
+      typeof URL.createObjectURL === "function"
+        ? URL.createObjectURL(new Blob([imgBytes as unknown as BlobPart], { type: mime }))
+        : undefined;
+    pages.push({
+      index: i + 1,
+      title: `${lower.endsWith(".key") ? "Slide" : "Page"} ${i + 1}`,
+      lines: [],
+      imageBlobUrl: blobUrl,
+    });
+  }
+  return pages;
+}
+
+const officeStripCache = new Map<string, OfficeStripPage[]>();
+const officeStripPending = new Set<string>();
+
+export function renderOfficeStripSegment(
+  att: AttachmentItem,
+  assetUrl: string | null,
+  onOpen: () => void,
+  onLayoutChange?: () => void,
+): HTMLElement {
+  const isSlides = /\.(?:pptx|key)$/i.test(att.name);
+  const badge = isSlides ? "SLIDES" : "DOC";
+
+  const wrap = document.createElement("div");
+  wrap.className = "fw-media is-resizable-doc";
+  const viewer = document.createElement("div");
+  viewer.className = "fw-pdf-viewer";
+
+  const bar = document.createElement("div");
+  bar.className = "fw-pdf-bar";
+  const countSpan = document.createElement("span");
+  countSpan.className = "fw-pdf-meta";
+  bar.innerHTML = `
+    <span class="fw-pdf-title-wrap">
+      <span class="fw-pdf-badge" style="background:rgba(37,99,235,0.14);color:var(--accent-text)">${badge}</span>
+      <span class="fw-pdf-name" title="${esc(att.name)}">${esc(att.name)}</span>
+    </span>
+  `;
+  bar.querySelector(".fw-pdf-title-wrap")!.appendChild(countSpan);
+
+  const openBtn = document.createElement("button");
+  openBtn.type = "button";
+  openBtn.className = "fw-unfurl-open";
+  openBtn.textContent = "Download ↗";
+  openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  openBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onOpen();
+  });
+  bar.appendChild(openBtn);
+  viewer.appendChild(bar);
+
+  const strip = document.createElement("div");
+  strip.className = "fw-pdf-pages";
+  strip.addEventListener("pointerdown", (e) => e.stopPropagation());
+
+  const paintPages = (pages: OfficeStripPage[]) => {
+    strip.innerHTML = "";
+    countSpan.textContent = pages.length > 0 ? `${pages.length} ${isSlides ? "slides" : "pages"}` : "";
+    if (pages.length === 0) {
+      strip.innerHTML = `<div class="fw-pdf-fallback"><span>${esc(att.name)}</span></div>`;
+      return;
+    }
+    for (const p of pages) {
+      const card = document.createElement("div");
+      card.className = `fw-pdf-page-card fw-office-page${isSlides ? " is-slide" : ""}`;
+      if (p.imageBlobUrl) {
+        const img = document.createElement("img");
+        img.className = "fw-pdf-page-img";
+        img.src = p.imageBlobUrl;
+        img.alt = p.title;
+        card.appendChild(img);
+      } else if (isSlides) {
+        card.innerHTML = `
+          <div class="fw-slide-title">${esc(p.title)}</div>
+          <ul class="fw-slide-bullets">${p.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+        `;
+      } else {
+        card.innerHTML = `<div class="fw-docx-body">${p.lines.map((l) => `<p>${esc(l)}</p>`).join("")}</div>`;
+      }
+      const num = document.createElement("span");
+      num.className = "fw-pdf-page-num";
+      num.textContent = `${p.index} / ${pages.length}`;
+      card.appendChild(num);
+      strip.appendChild(card);
+    }
+    onLayoutChange?.();
+  };
+
+  const cached = officeStripCache.get(att.assetId);
+  if (cached) {
+    paintPages(cached);
+  } else if (assetUrl && !officeStripPending.has(att.assetId)) {
+    strip.innerHTML = `<div class="fw-pdf-fallback"><span>Tinking.... reading ${esc(att.name)}</span></div>`;
+    officeStripPending.add(att.assetId);
+    void fetch(assetUrl)
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((ab) => (ab ? extractOfficePagesFromZip(ab, att.name) : []))
+      .then((pages) => {
+        officeStripPending.delete(att.assetId);
+        officeStripCache.set(att.assetId, pages);
+        if (strip.isConnected) paintPages(pages);
+      })
+      .catch(() => {
+        officeStripPending.delete(att.assetId);
+        if (strip.isConnected) paintPages([]);
+      });
+  } else {
+    strip.innerHTML = `<div class="fw-pdf-fallback"><span>Tinking.... loading ${esc(att.name)}</span></div>`;
+  }
+
+  viewer.appendChild(strip);
+  wrap.appendChild(viewer);
+  return wrap;
+}
+
+export function parseGoogleWorkspaceDocUrl(
+  rawUrl: string,
+): { kind: "doc" | "slides" | "sheets"; id: string; proto: string } | null {
+  let u: URL;
+  try {
+    u = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  if (u.hostname.toLowerCase() !== "docs.google.com") return null;
+  const m = u.pathname.match(/^\/(document|presentation|spreadsheets)\/d\/([a-zA-Z0-9_-]+)/);
+  if (!m) return null;
+  const kind = m[1] === "presentation" ? "slides" : m[1] === "spreadsheets" ? "sheets" : "doc";
+  return { kind, id: m[2]!, proto: u.protocol };
+}
+
+export function renderGoogleDocStripSegment(
+  link: UnfurledLink,
+  gdoc: { kind: "doc" | "slides" | "sheets"; id: string; proto: string },
+  assetUrl: string | null,
+  onOpenLink: (url: string) => void,
+): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "fw-media is-resizable-doc";
+  const viewer = document.createElement("div");
+  viewer.className = "fw-pdf-viewer";
+
+  const label = gdoc.kind === "slides" ? "G·SLIDES" : gdoc.kind === "sheets" ? "G·SHEETS" : "G·DOCS";
+  const bar = document.createElement("div");
+  bar.className = "fw-pdf-bar";
+  bar.innerHTML = `
+    <span class="fw-pdf-title-wrap">
+      <span class="fw-pdf-badge" style="background:rgba(37,99,235,0.14);color:var(--accent-text)">${label}</span>
+      <span class="fw-pdf-name" title="${esc(link.title)}">${esc(link.title || "Google Workspace")}</span>
+    </span>
+  `;
+  const openBtn = document.createElement("button");
+  openBtn.type = "button";
+  openBtn.className = "fw-unfurl-open";
+  openBtn.textContent = "Open ↗";
+  openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  openBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onOpenLink(link.url);
+  });
+  bar.appendChild(openBtn);
+  viewer.appendChild(bar);
+
+  const strip = document.createElement("div");
+  strip.className = "fw-pdf-pages";
+  strip.addEventListener("pointerdown", (e) => e.stopPropagation());
+
+  if (assetUrl) {
+    const card = document.createElement("div");
+    card.className = "fw-pdf-page-card";
+    const img = document.createElement("img");
+    img.className = "fw-pdf-page-img";
+    img.src = assetUrl;
+    img.alt = link.title;
+    card.appendChild(img);
+    strip.appendChild(card);
+  }
+
+  const text = (link.readableText || link.description || "").trim();
+  if (text) {
+    const chunks = text.split(/\n{2,}/).filter(Boolean);
+    const pageSize = gdoc.kind === "slides" ? 3 : 6;
+    const pageTotal = Math.max(1, Math.min(12, Math.ceil(chunks.length / pageSize)));
+    for (let p = 0; p < pageTotal; p++) {
+      const slice = chunks.slice(p * pageSize, (p + 1) * pageSize);
+      const card = document.createElement("div");
+      card.className = `fw-pdf-page-card fw-office-page${gdoc.kind === "slides" ? " is-slide" : ""}`;
+      card.innerHTML = `<div class="fw-docx-body">${slice.map((s) => `<p>${esc(s)}</p>`).join("")}</div><span class="fw-pdf-page-num">${p + 1} / ${pageTotal}</span>`;
+      strip.appendChild(card);
+    }
+  } else if (!assetUrl) {
+    strip.innerHTML = `<div class="fw-pdf-fallback"><span>${esc(link.title || "Google Document")}</span></div>`;
+  }
+
+  viewer.appendChild(strip);
+  wrap.appendChild(viewer);
+  return wrap;
+}

@@ -70,13 +70,22 @@ import {
 import { FieldTransport, type SyncPayload } from "./transport.js";
 import { openInstallDialog } from "./install.js";
 import { nextTinkState, tinkStateFor, type TinkMood } from "./tink.js";
+import {
+  VoiceNoteRecorder,
+  computeAudioWaveform,
+  convertSpreadsheetPasteToDataText,
+  formatDurationClock,
+} from "./rich-cards.js";
+import { buildTinkMascotGlb } from "./glb-viewer.js";
+import type { FieldPortalPreview } from "./wave2-cards.js";
+import { extractOfficePagesFromZip } from "./wave3-cards.js";
 
 const MIN_ZOOM = 0.012;
 const MAX_ZOOM = 2.2;
 const FOCUS_ANIM_MS = 240;
 const MAGNETIC_DELAY_MS = 200;
 const PRECISION_ESCAPE_SELECTOR =
-  "a, button, input, select, textarea, video, iframe, .fw-port, .resize-handle, .resize-edge, .img-floating-tools, .fw-video-grip-bar, .fw-doc-excerpt, .fw-pdf-viewer, .card-answer, .fw-tag, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
+  "a, button, input, select, textarea, audio, video, canvas, iframe, .fw-port, .resize-handle, .resize-edge, .img-floating-tools, .fw-video-grip-bar, .fw-audio-card, .fw-social-card, .fw-citation-card, .fw-github-card, .fw-glb-card, .fw-sketch-card, .fw-portal-card, .fw-music-card, .fw-map-card, .fw-pdf-page-text-box, .fw-doc-excerpt, .fw-pdf-viewer, .card-answer, .fw-tag, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
 
 // ---- DOM References ----
 const viewport = document.getElementById("canvas-viewport") as HTMLElement;
@@ -97,6 +106,8 @@ const presenceChips = document.getElementById("presence-chips") as HTMLElement;
 const btnAddCard = document.getElementById("btn-add-card") as HTMLButtonElement;
 const btnAddChat = document.getElementById("btn-add-chat") as HTMLButtonElement | null;
 const btnAddMedia = document.getElementById("btn-add-media") as HTMLButtonElement;
+const btnAddVoice = document.getElementById("btn-add-voice") as HTMLButtonElement | null;
+const btnAddSketch = document.getElementById("btn-add-sketch") as HTMLButtonElement | null;
 const btnAddBox = document.getElementById("btn-add-box") as HTMLButtonElement;
 const btnUndo = document.getElementById("btn-undo") as HTMLButtonElement;
 const btnDemo = document.getElementById("btn-demo") as HTMLButtonElement;
@@ -157,6 +168,8 @@ const mediaDialog = document.getElementById("media-dialog") as HTMLDialogElement
 const mediaDialogTitle = document.getElementById("media-dialog-title") as HTMLElement;
 const mediaDialogClose = document.getElementById("media-dialog-close") as HTMLButtonElement;
 const mediaFileInput = document.getElementById("media-file-input") as HTMLInputElement;
+const mediaVoiceBtn = document.getElementById("media-voice-btn") as HTMLButtonElement | null;
+const media3dTinkBtn = document.getElementById("media-3d-tink-btn") as HTMLButtonElement | null;
 const mediaUrlInput = document.getElementById("media-url-input") as HTMLInputElement;
 const mediaUrlSubmit = document.getElementById("media-url-submit") as HTMLButtonElement;
 
@@ -206,6 +219,11 @@ let selectedWireId: string | null = null;
 const expandedResultIds = new Set<string>();
 const playingVideoCardIds = new Set<string>();
 const embedRestrictedVideoIds = new Set<string>();
+const pdfQuoteOpenCardIds = new Set<string>();
+const fieldPreviewCache = new Map<string, FieldPortalPreview>();
+const fieldPreviewPending = new Set<string>();
+const voiceRecorder = new VoiceNoteRecorder();
+let voiceTargetCardId: string | null = null;
 const measuredCardHeights = new Map<string, number>();
 const chatDrafts = new Map<string, string>();
 const chatScrollTops = new Map<string, number>();
@@ -698,6 +716,7 @@ function optimisticRemoveCards(cardIds: string[]): void {
     chatLastStatuses.delete(id);
     playingVideoCardIds.delete(id);
     embedRestrictedVideoIds.delete(id);
+    pdfQuoteOpenCardIds.delete(id);
   }
   const rev = snapshot.doc.revision ?? 0;
   spatialIndex.applyDelta(
@@ -771,6 +790,8 @@ const transport = new FieldTransport(
         chatLastStatuses.clear();
         playingVideoCardIds.clear();
         embedRestrictedVideoIds.clear();
+        pdfQuoteOpenCardIds.clear();
+        fieldPreviewCache.clear();
       }
       saveLocalCache(next);
       if (report) lastReport = report;
@@ -865,6 +886,75 @@ const renderHandlers: RenderHandlers = {
   },
   resolvePdfPreview(assetId) {
     return transport.getPdfPreview(assetId);
+  },
+  resolveFieldPreview(targetField) {
+    const hit = fieldPreviewCache.get(targetField);
+    if (hit) return hit;
+    if (!fieldPreviewPending.has(targetField)) {
+      fieldPreviewPending.add(targetField);
+      void transport
+        .call({ action: "peek_field", field: currentField, to: targetField })
+        .then((reply) => {
+          fieldPreviewPending.delete(targetField);
+          if (reply && typeof reply.field === "string") {
+            fieldPreviewCache.set(targetField, reply as unknown as FieldPortalPreview);
+            renderAll();
+          }
+        })
+        .catch(() => {
+          fieldPreviewPending.delete(targetField);
+        });
+    }
+    return null;
+  },
+  onEnterField(targetField) {
+    if (targetField === currentField) {
+      showToast(`Already in "${fieldTitle(targetField)}"`);
+      return;
+    }
+    if (allFields().includes(targetField)) {
+      switchField(targetField);
+    } else {
+      void transport
+        .call({ action: "create_field", field: currentField, to: targetField })
+        .then((reply) => {
+          const id = replyFieldId(reply) || targetField;
+          switchField(id);
+        })
+        .catch((e) => showToast(plainError(e)));
+    }
+  },
+  onSaveSketch(card, sketch) {
+    card.meta = { ...(card.meta ?? {}), sketch };
+    saveLocalCache(snapshot);
+    void transport
+      .sync(
+        withClientRev({
+          action: "put_card",
+          field: currentField,
+          card: {
+            id: card.id,
+            text: card.text,
+            color: card.color,
+            meta: { sketch },
+          },
+        }),
+      )
+      .catch((e) => showToast(String(e)));
+  },
+  onAttachSketchPng(card, pngDataUrl) {
+    const comma = pngDataUrl.indexOf(",");
+    const base64Data = comma >= 0 ? pngDataUrl.slice(comma + 1) : pngDataUrl;
+    void transport
+      .uploadAsset({
+        field: currentField,
+        filename: `sketch-${card.id.slice(-6)}.png`,
+        mimeType: "image/png",
+        base64Data,
+        cardId: card.id,
+      })
+      .then(() => showToast("Attached PNG snapshot for AI"))
+      .catch((e) => showToast(String(e)));
   },
   onOpenVideoPopout(url) {
     transport.openVideoPopout(url);
@@ -1115,6 +1205,107 @@ const renderHandlers: RenderHandlers = {
         showToast("Dropped answer as new Tink");
       })
       .catch((e) => showToast(String(e)));
+  },
+  onSaveAudioTranscript(card, nextTranscript) {
+    const nextAtts = (card.meta?.attachments ?? []).map((a) =>
+      a.kind === "audio" ? { ...a, textExcerpt: nextTranscript || undefined } : a,
+    );
+    card.meta = {
+      ...(card.meta ?? {}),
+      audioTranscript: nextTranscript,
+      ...(nextAtts.length > 0 ? { attachments: nextAtts } : {}),
+    };
+    saveLocalCache(snapshot);
+    renderAll();
+    void transport
+      .sync(
+        withClientRev({
+          action: "put_card",
+          field: currentField,
+          card: {
+            id: card.id,
+            text: card.text,
+            color: card.color,
+            meta: { audioTranscript: nextTranscript },
+          },
+        }),
+      )
+      .then(() => showToast(nextTranscript ? "Saved transcript" : "Cleared transcript"))
+      .catch((e) => showToast(String(e)));
+  },
+  onTogglePdfQuoteMode(cardId) {
+    if (pdfQuoteOpenCardIds.has(cardId)) pdfQuoteOpenCardIds.delete(cardId);
+    else pdfQuoteOpenCardIds.add(cardId);
+    renderAll();
+  },
+  onCreatePdfQuoteCard(sourceCard, assetId, pdfTitle, page, quoteText) {
+    const cleaned = quoteText.replace(/\s+/g, " ").trim();
+    if (!cleaned) return;
+    const prevIds = new Set(snapshot.doc.cards.map((c) => c.id));
+    const cardText = `> "${cleaned}"`;
+    void transport
+      .sync(
+        withClientRev({
+          action: "put_card",
+          field: currentField,
+          card: {
+            text: cardText,
+            nearCardId: sourceCard.id,
+            placement: "right",
+            boxId: sourceCard.boxId ?? null,
+            color: "butter",
+            meta: {
+              pdfQuote: {
+                sourceCardId: sourceCard.id,
+                ...(assetId ? { assetId } : {}),
+                pdfTitle,
+                page,
+              },
+            },
+          },
+        }),
+      )
+      .then((nextSnap) => {
+        const eff = nextSnap ?? snapshot;
+        const created = eff.doc.cards.find((c) => !prevIds.has(c.id));
+        if (created) {
+          createOptimisticWire(sourceCard.id, created.id, "right", "left");
+        }
+        showToast(`Pulled quote from p. ${page}`);
+      })
+      .catch((e) => showToast(String(e)));
+  },
+  onJumpToPdfQuoteSource(quote) {
+    let source = quote.sourceCardId ? spatialIndex.cardById.get(quote.sourceCardId) : undefined;
+    if (!source && quote.assetId) {
+      source = snapshot.doc.cards.find(
+        (c) =>
+          c.meta?.attachments?.some((a) => a.assetId === quote.assetId) ||
+          Object.values(c.meta?.unfurls ?? {}).some((u) => u.previewAssetId === quote.assetId),
+      );
+    }
+    if (!source) {
+      showToast(`Source PDF "${quote.pdfTitle}" is no longer on this Field`);
+      return;
+    }
+    const targetId = source.id;
+    centerOn(source.x, source.y, targetId);
+    window.setTimeout(() => {
+      renderAll();
+      const pageEl = cardLayer.querySelector<HTMLElement>(
+        `[data-card-id="${CSS.escape(targetId)}"] .fw-pdf-page-card[data-pdf-page="${quote.page}"]`,
+      );
+      if (pageEl) {
+        pageEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        pageEl.classList.add("quote-flash");
+        window.setTimeout(() => pageEl.classList.remove("quote-flash"), 1500);
+      }
+      showToast(`${quote.pdfTitle} · Page ${quote.page}`);
+    }, 280);
+  },
+  onAddLinkedPdf(pdfUrl) {
+    const spot = freeSpotInView(420, 320);
+    void submitUrlToCanvas(pdfUrl, { worldX: spot.x, worldY: spot.y });
   },
   onChatClear(cardId) {
     chatDrafts.delete(cardId);
@@ -1376,6 +1567,7 @@ function buildRenderState(
     expandedResultIds,
     playingVideoCardIds,
     embedRestrictedVideoIds,
+    pdfQuoteOpenCardIds,
     canMessage: transport.canMessage,
     needsInstall: __SITE__,
     draftWire,
@@ -2268,12 +2460,43 @@ async function uploadFilesToCanvas(
     const file = list[i];
     showToast(`Tinking.... uploading ${file.name}`);
     try {
+      const isAudioFile =
+        file.type.startsWith("audio/") ||
+        /\.(?:mp3|wav|m4a|aac|ogg|oga|opus|flac)$/i.test(file.name);
+      const isOoxmlFile = /\.(?:pptx|docx)$/i.test(file.name);
+      let waveform: number[] | undefined;
+      let durationSec: number | undefined;
+      let extractedDocText: string | undefined;
+      if (isAudioFile) {
+        try {
+          const decoded = await computeAudioWaveform(await file.arrayBuffer(), 44);
+          waveform = decoded.waveform;
+          if (decoded.durationSec > 0) durationSec = decoded.durationSec;
+        } catch {
+          // fallback handled by lazy waveform decoder
+        }
+      } else if (isOoxmlFile) {
+        try {
+          const pages = await extractOfficePagesFromZip(await file.arrayBuffer(), file.name);
+          if (pages.length > 0) {
+            extractedDocText = pages
+              .map((p) => `[Page ${p.index}] ${p.title}\n${p.lines.join("\n")}`.trim())
+              .join("\n\n")
+              .slice(0, 24_000);
+          }
+        } catch {
+          // best-effort OOXML text extraction
+        }
+      }
       const base64Data = await fileToBase64(file);
       await transport.uploadAsset({
         field: currentField,
         filename: file.name,
         mimeType: file.type || "application/octet-stream",
         base64Data,
+        transcript: extractedDocText,
+        waveform,
+        durationSec,
         cardId: opts.cardId || undefined,
         x:
           opts.cardId || opts.worldX === undefined
@@ -3483,6 +3706,34 @@ window.addEventListener("paste", (e) => {
   const pt = screenToWorld(rect.width / 2, rect.height / 2);
   const selectedId = selectedCardIds.size === 1 ? [...selectedCardIds][0] : null;
 
+  // 1. Spreadsheet / CSV paste (Excel, Google Sheets, Numbers, TSV, multi-row CSV) -> reactive /data Tink!
+  // Checked before cd.files because spreadsheet apps copy both TSV cells and a PNG bitmap to the clipboard.
+  const tsvText = cd.getData("text/tab-separated-values") || "";
+  const plainText = cd.getData("text/plain") || "";
+  const dataCardText = convertSpreadsheetPasteToDataText(tsvText, plainText);
+  if (dataCardText) {
+    e.preventDefault();
+    const spot = freeSpotInView(340, 180);
+    void transport
+      .sync(
+        withClientRev({
+          action: "put_card",
+          field: currentField,
+          card: {
+            text: dataCardText,
+            x: spot.x,
+            y: spot.y,
+            w: 340,
+            h: 180,
+            color: "sky",
+          },
+        }),
+      )
+      .then(() => showToast("Created /data table from spreadsheet paste"))
+      .catch((err) => showToast(String(err)));
+    return;
+  }
+
   if (cd.files && cd.files.length > 0) {
     e.preventDefault();
     void uploadFilesToCanvas(cd.files, {
@@ -3811,6 +4062,9 @@ function switchField(nextField: string): void {
   chatScrollTops.clear();
   chatLastMsgCounts.clear();
   chatLastStatuses.clear();
+  playingVideoCardIds.clear();
+  embedRestrictedVideoIds.clear();
+  pdfQuoteOpenCardIds.clear();
   selectedCardIds.clear();
   selectedBoxId = null;
   selectedWireId = null;
@@ -3904,6 +4158,165 @@ btnAddChat?.addEventListener("click", () => {
   void createChatCard();
 });
 
+
+function syncVoiceButtonUi(recording: boolean, label = "+ Voice"): void {
+  if (btnAddVoice) {
+    btnAddVoice.classList.toggle("recording", recording);
+    btnAddVoice.textContent = recording ? label : "+ Voice";
+    btnAddVoice.title = recording
+      ? "Click to stop recording and drop voice note onto the Field"
+      : "Record a voice note directly onto the Field";
+  }
+}
+
+async function toggleVoiceRecording(targetCardId: string | null = null): Promise<void> {
+  if (voiceRecorder.active) {
+    syncVoiceButtonUi(false, "Saving…");
+    try {
+      const rec = await voiceRecorder.stop();
+      const base64Data = await fileToBase64(rec.file);
+      const spot = freeSpotInView(330, 175);
+      await transport.uploadAsset({
+        field: currentField,
+        filename: rec.file.name,
+        mimeType: rec.file.type || "audio/webm",
+        base64Data,
+        transcript: rec.transcript || undefined,
+        waveform: rec.waveform,
+        durationSec: rec.durationSec,
+        cardId: voiceTargetCardId || undefined,
+        x: voiceTargetCardId ? undefined : spot.x,
+        y: voiceTargetCardId ? undefined : spot.y,
+      });
+      voiceTargetCardId = null;
+      showToast(
+        rec.transcript
+          ? "Added voice note + live transcript"
+          : "Added voice note (click + Add transcript to annotate)",
+      );
+    } catch (e) {
+      showToast(`Voice note error: ${String(e)}`);
+    } finally {
+      syncVoiceButtonUi(false);
+    }
+    return;
+  }
+
+  voiceTargetCardId = targetCardId;
+  if (mediaDialog.open) mediaDialog.close();
+  try {
+    await voiceRecorder.start((elapsedSec) => {
+      syncVoiceButtonUi(true, `● ${formatDurationClock(elapsedSec)} Stop`);
+    });
+    syncVoiceButtonUi(true, "● 0:00 Stop");
+    showToast("🎙 Recording voice note… Click Stop when finished (Esc cancels)");
+  } catch (e) {
+    voiceTargetCardId = null;
+    syncVoiceButtonUi(false);
+    showToast(e instanceof Error ? e.message : String(e));
+  }
+}
+
+btnAddVoice?.addEventListener("click", () => {
+  void toggleVoiceRecording(null);
+});
+
+mediaVoiceBtn?.addEventListener("click", () => {
+  void toggleVoiceRecording(mediaTargetCardId);
+});
+
+async function createSketchCard(): Promise<void> {
+  closeStudio(false);
+  closeWirePill();
+  const spot = freeSpotInView(340, 270);
+  try {
+    await transport.sync(
+      withClientRev({
+        action: "put_card",
+        field: currentField,
+        card: {
+          text: "**Sketch**",
+          x: spot.x,
+          y: spot.y,
+          w: 340,
+          h: 270,
+          color: "paper",
+          meta: { sketch: { w: 320, h: 220, strokes: [] } },
+        },
+      }),
+    );
+    showToast("Added freehand sketch Tink");
+  } catch (e) {
+    showToast(String(e));
+  }
+}
+
+async function drop3dTinkMascot(targetCardId: string | null = null): Promise<void> {
+  if (mediaDialog.open) mediaDialog.close();
+  showToast("Tinking.... crafting 3D Tink (.glb)");
+  try {
+    const glbBytes = buildTinkMascotGlb();
+    const file = new File([glbBytes as unknown as BlobPart], "Tink.glb", { type: "model/gltf-binary" });
+    const base64Data = await fileToBase64(file);
+    const spot = freeSpotInView(320, 260);
+    await transport.uploadAsset({
+      field: currentField,
+      filename: "Tink.glb",
+      mimeType: "model/gltf-binary",
+      base64Data,
+      cardId: targetCardId || undefined,
+      x: targetCardId ? undefined : spot.x,
+      y: targetCardId ? undefined : spot.y,
+    });
+    showToast("Dropped spinning 3D Tink!");
+  } catch (e) {
+    showToast(`3D Tink error: ${String(e)}`);
+  }
+}
+
+async function createFieldPortalCard(): Promise<void> {
+  const others = allFields().filter((f) => f !== currentField);
+  const suggestion = others[0] || "ideas";
+  const picked = await ask({
+    title: "Doorway to another Field",
+    message: others.length > 0
+      ? `Existing Fields: ${others.slice(0, 6).map((f) => `${fieldTitle(f)} (${f})`).join(", ")}`
+      : "Enter a Field ID to link as a portal card on this board.",
+    input: { label: "Field ID", value: suggestion, placeholder: "ideas" },
+    ok: "Drop Portal Tink",
+  });
+  if (typeof picked !== "string" || !picked.trim()) return;
+  const slug = picked
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (!slug) return;
+  const spot = freeSpotInView(320, 210);
+  await transport.sync(
+    withClientRev({
+      action: "put_card",
+      field: currentField,
+      card: {
+        text: `[[field:${slug}]]`,
+        x: spot.x,
+        y: spot.y,
+        w: 320,
+        h: 210,
+        color: "lavender",
+      },
+    }),
+  );
+  showToast(`Added doorway to "${slug}"`);
+}
+
+btnAddSketch?.addEventListener("click", () => {
+  void createSketchCard();
+});
+
+media3dTinkBtn?.addEventListener("click", () => {
+  void drop3dTinkMascot(mediaTargetCardId);
+});
 
 btnAddBox.addEventListener("click", () => {
   setBoxDrawMode(!boxDrawMode);
@@ -4091,6 +4504,13 @@ window.addEventListener("keydown", (e) => {
   }
 
   if (e.key === "Escape") {
+    if (voiceRecorder.active) {
+      voiceRecorder.cancel();
+      voiceTargetCardId = null;
+      syncVoiceButtonUi(false);
+      showToast("Canceled voice recording");
+      return;
+    }
     if (fieldMenu) {
       closeFieldMenu();
       btnField.focus();
@@ -4579,6 +4999,7 @@ function openFieldMenu(): void {
   menu.append(
     list,
     menuRow("New Field", () => void newField()),
+    menuRow("Drop doorway to another Field…", () => void createFieldPortalCard()),
     h("div", { class: "menu-sep", role: "separator" }),
     h("div", { class: "menu-label", text: `This Field: ${title}` }),
     menuRow("Rename", () => void renameField()),
@@ -4800,6 +5221,10 @@ function paletteActions(): PaletteAction[] {
   return [
     { label: "New Tink", keys: "N", run: newCardInView },
     { label: "New chat", keys: "C", run: () => void createChatCard() },
+    { label: voiceRecorder.active ? "Stop voice note recording" : "Record voice note", run: () => void toggleVoiceRecording(null) },
+    { label: "New freehand sketch Tink", run: () => void createSketchCard() },
+    { label: "Drop 3D spinning Tink (.glb)", run: () => void drop3dTinkMascot(null) },
+    { label: "Drop doorway to another Field", run: () => void createFieldPortalCard() },
     { label: "New box", keys: "B", run: () => btnAddBox.click() },
     { label: "Connect Tinks (show 4-side ports)", keys: "W", run: () => setWireConnectMode(!wireConnectMode) },
     { label: "New Field", run: () => void newField() },
@@ -5138,7 +5563,7 @@ function isScrollableAnswer(t: HTMLElement | null, deltaX = 0, deltaY = 0): bool
     return true;
   }
   const a = t.closest<HTMLElement>(
-    ".fw-pdf-pages, .fw-doc-excerpt, .fw-text-preview, .card-answer, .field-card.user-resized-h > .card-body",
+    ".fw-pdf-pages, .fw-pdf-page-text, .fw-audio-tr-text, .fw-doc-excerpt, .fw-text-preview, .card-answer, .field-card.user-resized-h > .card-body",
   );
   return Boolean(a && a.scrollHeight > a.clientHeight + 1);
 }

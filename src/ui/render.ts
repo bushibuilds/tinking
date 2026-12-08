@@ -5,6 +5,7 @@ import type {
   Box,
   Card,
   CardKind,
+  CardMeta,
   CardReceipt,
   CardStatus,
   ChatMessage,
@@ -17,6 +18,32 @@ import type {
   WireKind,
   WireSide,
 } from "../types.js";
+import {
+  renderAudioWaveformSegment,
+  renderCitationSegment,
+  renderSocialPostSegment,
+} from "./rich-cards.js";
+import { renderGlbModelSegment } from "./glb-viewer.js";
+import {
+  extractFieldPortalTargets,
+  highlightCodeHtml,
+  isCodeFilename,
+  renderFieldPortalSegment,
+  renderGitHubSegment,
+  renderSketchSegment,
+  type FieldPortalPreview,
+} from "./wave2-cards.js";
+import {
+  buildAudioEmbedSrc,
+  isOfficeAttachment,
+  parseClientMapUrl,
+  parseGoogleWorkspaceDocUrl,
+  renderEmbedAudioSegment,
+  renderGoogleDocStripSegment,
+  renderMapSegment,
+  renderOfficeStripSegment,
+  tokenizeMathExpressions,
+} from "./wave3-cards.js";
 import {
   ClientSpatialIndex,
   WIRE_SIDES,
@@ -307,6 +334,7 @@ export interface RenderState {
   expandedResultIds: Set<string>;
   playingVideoCardIds?: Set<string>;
   embedRestrictedVideoIds?: Set<string>;
+  pdfQuoteOpenCardIds?: Set<string>;
   canMessage: boolean;
   draftWire: {
     x1: number;
@@ -363,6 +391,10 @@ function installRow(handlers: RenderHandlers): HTMLElement {
 export interface RenderHandlers {
   resolveAssetUrl: (assetId: string) => string | null;
   resolvePdfPreview?: (assetId: string) => PdfPreviewClientData | "unavailable" | null;
+  resolveFieldPreview?: (fieldName: string) => FieldPortalPreview | null;
+  onEnterField?: (fieldName: string) => void;
+  onSaveSketch?: (card: Card, sketch: NonNullable<CardMeta["sketch"]>) => void;
+  onAttachSketchPng?: (card: Card, pngDataUrl: string) => void;
   onOpenVideoPopout?: (url: string) => void;
   onToggleTodo: (cardId: string, lineIndex: number) => void;
   onAdoptCard: (card: Card) => void;
@@ -396,6 +428,17 @@ export interface RenderHandlers {
   onToggleImageFrame?: (card: Card) => void;
   onTogglePlayVideo?: (cardId: string, play: boolean) => void;
   onDropAgentAnswer?: (card: Card) => void;
+  onSaveAudioTranscript?: (card: Card, nextTranscript: string) => void;
+  onTogglePdfQuoteMode?: (cardId: string) => void;
+  onCreatePdfQuoteCard?: (
+    sourceCard: Card,
+    assetId: string | null,
+    pdfTitle: string,
+    page: number,
+    quoteText: string,
+  ) => void;
+  onJumpToPdfQuoteSource?: (quote: NonNullable<CardMeta["pdfQuote"]>) => void;
+  onAddLinkedPdf?: (pdfUrl: string, title: string) => void;
   /** Site build: opens the Install dialog. */
   onInstall?: () => void;
 }
@@ -442,13 +485,17 @@ function formatChatEmojiAndEmphasis(s: string): string {
   return out;
 }
 
-function formatChatInline(escaped: string): string {
-  // 1. Inline code first so markdown inside backticks isn't transformed
+function formatChatInline(escaped: string, mathTokens?: string[]): string {
+  // 1. Inline code first so markdown/math inside backticks isn't transformed
   const codeTokens: string[] = [];
   let out = escaped.replace(/`([^`\n]+)`/g, (_, inner) => {
     const idx = codeTokens.push(`<code>${inner}</code>`) - 1;
     return `\u0000IC${idx}\u0000`;
   });
+
+  // 1b. Inline LaTeX math ($...$ and \(...\)) -> native <math> MathML
+  const localMath = mathTokens ?? [];
+  out = tokenizeMathExpressions(out, localMath, "\u0000MT");
 
   // 2. Safe Markdown links [label](https?://...) — strictly reject javascript:/data:,
   //    and tokenize anchors so `*` inside URLs can never corrupt HTML attributes!
@@ -465,8 +512,9 @@ function formatChatInline(escaped: string): string {
   // 3. **bold** and *italic* on non-URL prose
   out = formatChatEmojiAndEmphasis(out);
 
-  // 4. Restore links and inline code
+  // 4. Restore links, math, and inline code
   out = out.replace(/\u0000LK(\d+)\u0000/g, (_, i) => linkTokens[Number(i)] || "");
+  out = out.replace(/\u0000MT(\d+)\u0000/g, (_, i) => localMath[Number(i)] || "");
   out = out.replace(/\u0000IC(\d+)\u0000/g, (_, i) => codeTokens[Number(i)] || "");
   return out;
 }
@@ -491,7 +539,8 @@ export function renderChatMarkdown(raw: string): string {
     const codeText = fenceBuf.join("\n");
     const safeLang = escapeHtml(fenceLang || "code");
     const safeCode = escapeHtml(codeText);
-    const html = `<div class="chat-code-block"><div class="chat-code-bar"><span class="chat-code-lang">${safeLang}</span><button type="button" class="chat-code-copy" data-code="${safeCode}" aria-label="Copy code snippet">Copy code</button></div><pre><code>${safeCode}</code></pre></div>`;
+    const highlighted = highlightCodeHtml(codeText, fenceLang);
+    const html = `<div class="chat-code-block"><div class="chat-code-bar"><span class="chat-code-lang">${safeLang}</span><button type="button" class="chat-code-copy" data-code="${safeCode}" aria-label="Copy code snippet">Copy code</button></div><pre><code>${highlighted}</code></pre></div>`;
     const idx = codeBlocks.push(html) - 1;
     strippedLines.push(`\u0000CB${idx}\u0000`);
     inFence = false;
@@ -519,8 +568,22 @@ export function renderChatMarkdown(raw: string): string {
   }
   if (inFence) flushFence();
 
-  // 2. HTML-escape all non-code lines BEFORE applying block/inline Markdown rules
-  const lines = strippedLines.map((l) => (/^\u0000CB\d+\u0000$/.test(l) ? l : escapeHtml(l)));
+  // 1b. Extract display LaTeX math blocks ($$...$$ and \[...\]) before HTML-escaping lines
+  const mathBlocks: string[] = [];
+  const mathTokenizedText = strippedLines
+    .join("\n")
+    .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_m, a, b) => {
+      const tex = (a ?? b ?? "").trim();
+      if (!tex) return _m;
+      const html = tokenizeMathExpressions(`$$${tex}$$`, mathBlocks, "\u0000MB");
+      return `\n${html}\n`;
+    });
+  const postMathLines = mathTokenizedText.split("\n");
+
+  // 2. HTML-escape all non-code/math lines BEFORE applying block/inline Markdown rules
+  const lines = postMathLines.map((l) =>
+    /^\u0000(?:CB|MB)\d+\u0000$/.test(l.trim()) ? l.trim() : escapeHtml(l),
+  );
 
   // 3. Block parser
   const blocks: string[] = [];
@@ -535,7 +598,7 @@ export function renderChatMarkdown(raw: string): string {
       continue;
     }
 
-    if (/^\u0000CB\d+\u0000$/.test(trimmed)) {
+    if (/^\u0000(?:CB|MB)\d+\u0000$/.test(trimmed)) {
       blocks.push(trimmed);
       i++;
       continue;
@@ -623,7 +686,7 @@ export function renderChatMarkdown(raw: string): string {
     while (
       i < lines.length &&
       lines[i].trim() !== "" &&
-      !/^\u0000CB\d+\u0000$/.test(lines[i].trim()) &&
+      !/^\u0000(?:CB|MB)\d+\u0000$/.test(lines[i].trim()) &&
       !/^#{1,3}\s+/.test(lines[i].trim()) &&
       !/^[-*]\s+/.test(lines[i].trim()) &&
       !/^\d+[.)]\s+/.test(lines[i].trim()) &&
@@ -639,9 +702,10 @@ export function renderChatMarkdown(raw: string): string {
     }
   }
 
-  // 4. Restore fenced code blocks
+  // 4. Restore fenced code blocks & display math blocks
   return blocks
     .join("")
+    .replace(/\u0000MB(\d+)\u0000/g, (_, idxStr) => mathBlocks[Number(idxStr)] || "")
     .replace(/\u0000CB(\d+)\u0000/g, (_, idxStr) => codeBlocks[Number(idxStr)] || "");
 }
 
@@ -726,30 +790,40 @@ export function isFileTokenLine(line: string): boolean {
 }
 
 export function formatInlineMarkdown(line: string): string {
+  const codeSpans: string[] = [];
+  let prepped = line.replace(/`([^`]+)`/g, (_, inner) => {
+    const idx =
+      codeSpans.push(
+        `<code style="font-family:var(--font-mono);font-size:11.5px;padding:0 4px;border-radius:4px;background:var(--bg-subtle)">${escapeHtml(inner)}</code>`,
+      ) - 1;
+    return `\u0000CS${idx}\u0000`;
+  });
   const urlTokens: string[] = [];
-  const tokenized = line.replace(/https?:\/\/[^\s<>"')\]]+/g, (match) => {
+  prepped = prepped.replace(/https?:\/\/[^\s<>"')\]]+/g, (match) => {
     const idx = urlTokens.push(match) - 1;
     return `\u0000URL${idx}\u0000`;
   });
-  let out = escapeHtml(tokenized);
+  const mathSpans: string[] = [];
+  prepped = tokenizeMathExpressions(prepped, mathSpans, "\u0000MS");
+
+  let out = escapeHtml(prepped);
+  // Unescape literal \$ in prose when escaped by user
+  out = out.replace(/\\\$/g, "$");
   // **bold**
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  // `code`
-  out = out.replace(
-    /`([^`]+)`/g,
-    `<code style="font-family:var(--font-mono);font-size:11.5px;padding:0 4px;border-radius:4px;background:var(--bg-subtle)">$1</code>`,
-  );
   // [[file:…]] tokens point at an attachment, which the card shows as the picture or file
   // itself: never as text on the face. Other [[tag]]s show as tags.
   out = out.replace(FILE_TOKEN_RE, "");
   out = out.replace(/\[\[([^\]]+)\]\]/g, `<span class="fw-tag">[[$1]]</span>`);
   // @mention
   out = out.replace(/(^|\s)@([a-zA-Z][a-zA-Z0-9_-]*)/g, `$1<span class="card-mention">@$2</span>`);
-  // Restore URLs without splitting mid-domain on HTML entities
+  // Restore URLs, math, and code spans
   out = out.replace(/\u0000URL(\d+)\u0000/g, (_, idxStr) => {
     const safeUrl = escapeHtml(urlTokens[Number(idxStr)] || "");
     return `<a class="card-inline-link" href="${safeUrl}" data-open-url="${safeUrl}">${safeUrl}</a>`;
   });
+  out = out.replace(/\u0000MS(\d+)\u0000/g, (_, idxStr) => mathSpans[Number(idxStr)] || "");
+  out = out.replace(/\u0000CS(\d+)\u0000/g, (_, idxStr) => codeSpans[Number(idxStr)] || "");
   return out;
 }
 
@@ -1489,6 +1563,7 @@ function renderStructuredOutputPreview(
 
 const DIRECT_IMAGE_URL_RE = /^https?:\/\/\S+\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#]\S*)?$/i;
 const DIRECT_VIDEO_URL_RE = /^https?:\/\/\S+\.(?:mp4|webm|mov|m4v|ogv)(?:[?#]\S*)?$/i;
+const DIRECT_AUDIO_URL_RE = /^https?:\/\/\S+\.(?:mp3|wav|m4a|aac|ogg|oga|opus|flac)(?:[?#]\S*)?$/i;
 const DIRECT_PDF_LINE_RE = /^https?:\/\/\S+\.pdf(?:[?#]\S*)?$/i;
 const INLINE_PDF_URL_RE = /\[([^\]]+)\]\((https?:\/\/[^\s)]+\.pdf(?:[?#][^\s)]*)?)\)|(https?:\/\/[^\s)\]>"]+\.pdf(?:[?#][^\s)\]>"]*)?)/gi;
 
@@ -1603,6 +1678,268 @@ export function extractDirectVideoUrls(text: string): string[] {
     const trimmed = line.trim();
     if (DIRECT_VIDEO_URL_RE.test(trimmed)) {
       out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+export function extractDirectAudioUrls(text: string): string[] {
+  const out: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (DIRECT_AUDIO_URL_RE.test(trimmed)) {
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+function parseClientRichLinkFallback(rawLine: string): UnfurledLink | null {
+  const trimmed = (rawLine || "").trim();
+  if (!/^https?:\/\/\S+$/i.test(trimmed)) return null;
+  let u: URL;
+  try {
+    u = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase().replace(/^(?:www|m|mobile|old)\./, "");
+  const parts = u.pathname.split("/").filter(Boolean);
+  if ((host === "x.com" || host === "twitter.com") && parts[1] === "status" && parts[2]) {
+    return {
+      url: trimmed,
+      domain: host,
+      title: `Post by @${parts[0]}`,
+      description: trimmed,
+      kind: "social",
+      social: { platform: "x", authorName: parts[0]!, authorHandle: `@${parts[0]}`, text: "" },
+      fetchedAt: "",
+    };
+  }
+  if (host === "bsky.app" && parts[0] === "profile" && parts[2] === "post" && parts[3]) {
+    return {
+      url: trimmed,
+      domain: host,
+      title: `Post by @${parts[1]}`,
+      description: trimmed,
+      kind: "social",
+      social: { platform: "bluesky", authorName: parts[1]!, authorHandle: `@${parts[1]}`, text: "" },
+      fetchedAt: "",
+    };
+  }
+  if ((host === "reddit.com" || host === "redd.it") && (parts.includes("comments") || host === "redd.it")) {
+    const sub = parts[0] === "r" && parts[1] ? `r/${parts[1]}` : "Reddit";
+    return {
+      url: trimmed,
+      domain: host,
+      title: `${sub} discussion`,
+      description: trimmed,
+      kind: "social",
+      social: { platform: "reddit", authorName: sub, text: parts[4]?.replace(/_/g, " ") || "" },
+      fetchedAt: "",
+    };
+  }
+  if (host.endsWith("tiktok.com") && (parts.includes("video") || parts[0]?.startsWith("@"))) {
+    const handle = parts[0]?.startsWith("@") ? parts[0] : "@tiktok";
+    return {
+      url: trimmed,
+      domain: host,
+      title: `TikTok by ${handle}`,
+      description: trimmed,
+      kind: "social",
+      social: { platform: "tiktok", authorName: handle.replace(/^@/, ""), authorHandle: handle, text: "" },
+      fetchedAt: "",
+    };
+  }
+  if (host === "instagram.com" && (parts[0] === "p" || parts[0] === "reel" || parts[0] === "reels") && parts[1]) {
+    return {
+      url: trimmed,
+      domain: host,
+      title: `Instagram ${parts[0] === "p" ? "p" : "Reel"}`,
+      description: trimmed,
+      kind: "social",
+      social: { platform: "instagram", authorName: "Instagram", text: "" },
+      fetchedAt: "",
+    };
+  }
+  if (host === "arxiv.org" && (parts[0] === "abs" || parts[0] === "html") && parts[1]) {
+    const id = parts.slice(1).join("/").replace(/\.pdf$/i, "");
+    return {
+      url: trimmed,
+      domain: host,
+      title: `arXiv:${id}`,
+      description: "",
+      kind: "citation",
+      citation: {
+        source: "arxiv",
+        identifier: `arXiv:${id}`,
+        title: `arXiv:${id}`,
+        authors: [],
+        venue: "arXiv",
+        pdfUrl: `${u.protocol}//arxiv.org/pdf/${id}.pdf`,
+        apa: `arXiv:${id}. ${trimmed}`,
+        bibtex: `@misc{arxiv_${id.replace(/[^a-zA-Z0-9]/g, "_")},\n  eprint = {${id}},\n  archivePrefix = {arXiv},\n  url = {${trimmed}}\n}`,
+      },
+      fetchedAt: "",
+    };
+  }
+  if ((host === "doi.org" || host === "dx.doi.org") && /^10\.\d{4,9}\/\S+/i.test(decodeURIComponent(u.pathname.slice(1)))) {
+    const doi = decodeURIComponent(u.pathname.slice(1));
+    return {
+      url: trimmed,
+      domain: host,
+      title: `DOI ${doi}`,
+      description: "",
+      kind: "citation",
+      citation: {
+        source: "doi",
+        identifier: doi,
+        title: `DOI: ${doi}`,
+        authors: [],
+        apa: `${trimmed}`,
+        bibtex: `@article{doi_${doi.replace(/[^a-zA-Z0-9]/g, "_")},\n  doi = {${doi}},\n  url = {${trimmed}}\n}`,
+      },
+      fetchedAt: "",
+    };
+  }
+  if (host === "pubmed.ncbi.nlm.nih.gov" && /^\d+$/.test(parts[0] || "")) {
+    const pmid = parts[0]!;
+    return {
+      url: trimmed,
+      domain: host,
+      title: `PubMed PMID:${pmid}`,
+      description: "",
+      kind: "citation",
+      citation: {
+        source: "pubmed",
+        identifier: `PMID:${pmid}`,
+        title: `PubMed Paper (PMID: ${pmid})`,
+        authors: [],
+        venue: "PubMed",
+        apa: `PMID: ${pmid}. ${trimmed}`,
+        bibtex: `@article{pmid_${pmid},\n  note = {PMID: ${pmid}},\n  url = {${trimmed}}\n}`,
+      },
+      fetchedAt: "",
+    };
+  }
+  if (host === "github.com" && parts.length >= 2) {
+    const owner = parts[0]!;
+    const repo = parts[1]!.replace(/\.git$/i, "");
+    const repoFull = `${owner}/${repo}`;
+    if ((parts[2] === "pull" || parts[2] === "issues") && /^\d+$/.test(parts[3] || "")) {
+      const num = Number(parts[3]);
+      return {
+        url: trimmed,
+        domain: host,
+        title: `${repoFull}#${num}`,
+        description: "",
+        kind: "github",
+        github: {
+          kind: parts[2] === "pull" ? "pr" : "issue",
+          repo: repoFull,
+          title: `${repoFull} #${num}`,
+          number: num,
+        },
+        fetchedAt: "",
+      };
+    }
+    if (parts[2] === "blob" && parts.length >= 5) {
+      const fp = parts.slice(4).join("/");
+      const lm = u.hash.match(/^#L(\d+)(?:-L?(\d+))?$/i);
+      const lineStart = lm ? Number(lm[1]) : undefined;
+      const lineEnd = lm && lm[2] ? Number(lm[2]) : lineStart;
+      return {
+        url: trimmed,
+        domain: host,
+        title: fp,
+        description: repoFull,
+        kind: "github",
+        github: { kind: "blob", repo: repoFull, title: fp, filePath: fp, lineStart, lineEnd },
+        fetchedAt: "",
+      };
+    }
+    if (parts.length === 2) {
+      return {
+        url: trimmed,
+        domain: host,
+        title: repoFull,
+        description: "",
+        kind: "github",
+        github: { kind: "repo", repo: repoFull, title: repoFull },
+        fetchedAt: "",
+      };
+    }
+  }
+  const audEmbed = buildAudioEmbedSrc(trimmed);
+  if (audEmbed) {
+    return {
+      url: trimmed,
+      domain: host,
+      title: audEmbed.provider,
+      kind: "embed_audio",
+      fetchedAt: "",
+    };
+  }
+  const mapInfo = parseClientMapUrl(trimmed);
+  if (mapInfo) {
+    return {
+      url: trimmed,
+      domain: host,
+      title: mapInfo.label,
+      kind: "map",
+      map: mapInfo,
+      fetchedAt: "",
+    };
+  }
+  const gdoc = parseGoogleWorkspaceDocUrl(trimmed);
+  if (gdoc) {
+    return {
+      url: trimmed,
+      domain: host,
+      title: gdoc.kind === "slides" ? "Google Slides" : gdoc.kind === "sheets" ? "Google Sheets" : "Google Doc",
+      kind: "webpage",
+      fetchedAt: "",
+    };
+  }
+  return null;
+}
+
+function extractInlineMapLines(text: string): Array<{ url: string; map: NonNullable<UnfurledLink["map"]> }> {
+  const out: Array<{ url: string; map: NonNullable<UnfurledLink["map"]> }> = [];
+  const proto = (typeof window !== "undefined" ? window.location.protocol : "http:").replace(/^http:$/, "https:");
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.trim().match(/^(?:📍|geo:)\s*(.+)$/i);
+    if (!m) continue;
+    const raw = m[1]!.trim();
+    const cm = raw.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*\(([^)]+)\))?$/);
+    if (cm) {
+      const lat = Number(cm[1]), lon = Number(cm[2]);
+      if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+        out.push({
+          url: `${proto}//www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=14/${lat}/${lon}`,
+          map: { label: cm[3]?.trim() || `${lat.toFixed(4)}, ${lon.toFixed(4)}`, lat, lon, zoom: 14 },
+        });
+        continue;
+      }
+    }
+    if (raw.length >= 3) {
+      out.push({
+        url: `${proto}//www.openstreetmap.org/search?query=${encodeURIComponent(raw)}`,
+        map: { label: raw, query: raw },
+      });
+    }
+  }
+  return out;
+}
+
+function extractClientRichFallbacks(text: string): UnfurledLink[] {
+  const out: UnfurledLink[] = [];
+  const seen = new Set<string>();
+  for (const line of text.split(/\r?\n/)) {
+    const fb = parseClientRichLinkFallback(line);
+    if (fb && !seen.has(fb.url)) {
+      seen.add(fb.url);
+      out.push(fb);
     }
   }
   return out;
@@ -2024,6 +2361,7 @@ function renderPdfViewerSegment(
   pdfSrc: string | null,
   title: string,
   metaText: string,
+  quotesOpen: boolean,
   handlers: RenderHandlers,
   onOpen: () => void,
 ): HTMLElement {
@@ -2034,6 +2372,10 @@ function renderPdfViewerSegment(
   viewer.className = "fw-pdf-viewer";
 
   const preview = assetId && handlers.resolvePdfPreview ? handlers.resolvePdfPreview(assetId) : "unavailable";
+  const hasExtractableText =
+    preview !== null &&
+    preview !== "unavailable" &&
+    preview.pages.some((p) => Boolean(p.text && p.text.trim().length > 0));
   const pageLabel =
     preview && preview !== "unavailable"
       ? `${preview.pageCount} page${preview.pageCount === 1 ? "" : "s"}${metaText ? ` · ${metaText}` : ""}`
@@ -2048,18 +2390,37 @@ function renderPdfViewerSegment(
       ${pageLabel ? `<span class="fw-pdf-meta">${escapeHtml(pageLabel)}</span>` : ""}
     </span>
   `;
+
+  const barActions = document.createElement("div");
+  barActions.className = "fw-pdf-bar-actions";
+  barActions.addEventListener("pointerdown", (e) => e.stopPropagation());
+
+  if (hasExtractableText && handlers.onTogglePdfQuoteMode) {
+    const quoteToggle = document.createElement("button");
+    quoteToggle.type = "button";
+    quoteToggle.className = `fw-pdf-quote-toggle${quotesOpen ? " active" : ""}`;
+    quoteToggle.dataset.pdfQuoteToggle = card.id;
+    quoteToggle.title = "Select any passage from a PDF page and pull it out as a linked Quote Tink";
+    quoteToggle.textContent = quotesOpen ? "❝ Hide text" : "❝ Highlight & Quote";
+    quoteToggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handlers.onTogglePdfQuoteMode?.(card.id);
+    });
+    barActions.appendChild(quoteToggle);
+  }
+
   const openBtn = document.createElement("button");
   openBtn.type = "button";
   openBtn.className = "fw-unfurl-open";
   openBtn.title = `Open ${title}`;
   openBtn.setAttribute("aria-label", `Open ${title}`);
   openBtn.textContent = "Open ↗";
-  openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
   openBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     onOpen();
   });
-  bar.appendChild(openBtn);
+  barActions.appendChild(openBtn);
+  bar.appendChild(barActions);
   viewer.appendChild(bar);
 
   const pagesBox = document.createElement("div");
@@ -2071,6 +2432,10 @@ function renderPdfViewerSegment(
     for (const p of preview.pages) {
       const pageCard = document.createElement("div");
       pageCard.className = "fw-pdf-page-card";
+      pageCard.dataset.pdfPage = String(p.page);
+
+      const imgWrap = document.createElement("div");
+      imgWrap.style.position = "relative";
       const img = document.createElement("img");
       img.className = "fw-pdf-page-img";
       img.src = p.url;
@@ -2080,12 +2445,77 @@ function renderPdfViewerSegment(
       if (p.page === 1) {
         img.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
       }
-      pageCard.appendChild(img);
+      imgWrap.appendChild(img);
 
       const badge = document.createElement("span");
       badge.className = "fw-pdf-page-num";
       badge.textContent = `${p.page} / ${preview.pageCount}`;
-      pageCard.appendChild(badge);
+      imgWrap.appendChild(badge);
+      pageCard.appendChild(imgWrap);
+
+      const pageText = (p.text || "").trim();
+      if (quotesOpen && pageText && handlers.onCreatePdfQuoteCard) {
+        const textBox = document.createElement("div");
+        textBox.className = "fw-pdf-page-text-box";
+        textBox.addEventListener("pointerdown", (e) => e.stopPropagation());
+
+        const textEl = document.createElement("div");
+        textEl.className = "fw-pdf-page-text";
+        textEl.textContent = pageText;
+
+        const qBar = document.createElement("div");
+        qBar.className = "fw-pdf-page-quote-bar";
+        const hint = document.createElement("span");
+        hint.style.fontSize = "10.5px";
+        hint.style.color = "var(--text-muted)";
+        hint.textContent = "Highlight a passage above";
+
+        const pullBtn = document.createElement("button");
+        pullBtn.type = "button";
+        pullBtn.className = "chat-action-btn chat-action-drop";
+        pullBtn.dataset.pullPdfQuote = card.id;
+        pullBtn.dataset.pdfPage = String(p.page);
+        pullBtn.textContent = `+ Pull Quote as Tink (p. ${p.page})`;
+
+        let rememberedSelection = "";
+        const syncSelection = () => {
+          const sel = window.getSelection();
+          if (!sel || sel.rangeCount === 0) return;
+          const range = sel.getRangeAt(0);
+          if (textEl.contains(range.commonAncestorContainer)) {
+            const picked = sel.toString().replace(/\s+/g, " ").trim();
+            if (picked) {
+              rememberedSelection = picked;
+              hint.textContent = `${picked.length} chars selected`;
+              pullBtn.textContent = `+ Pull Selection as Tink (p. ${p.page})`;
+            }
+          }
+        };
+        textEl.addEventListener("mouseup", syncSelection);
+        textEl.addEventListener("keyup", syncSelection);
+
+        pullBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          syncSelection();
+          const fallbackExcerpt =
+            pageText
+              .split(/\n{2,}|\n/)
+              .map((s) => s.replace(/\s+/g, " ").trim())
+              .find((s) => s.length >= 16) || pageText.replace(/\s+/g, " ").trim();
+          const chosen = (rememberedSelection || fallbackExcerpt).slice(0, 700).trim();
+          if (chosen) {
+            handlers.onCreatePdfQuoteCard?.(card, assetId, title, p.page, chosen);
+            rememberedSelection = "";
+            hint.textContent = "Pulled to Field!";
+            pullBtn.textContent = `+ Pull Quote as Tink (p. ${p.page})`;
+          }
+        });
+
+        qBar.append(hint, pullBtn);
+        textBox.append(textEl, qBar);
+        pageCard.appendChild(textBox);
+      }
+
       pagesBox.appendChild(pageCard);
     }
   } else {
@@ -2115,24 +2545,36 @@ function renderPdfViewerSegment(
 
 function renderMediaSegments(
   card: Card,
+  cardKind: CardKind,
   handlers: RenderHandlers,
   framelessMediaOnly = false,
   isPlayingVideo = false,
   isEmbedRestricted = false,
+  isPdfQuotesOpen = false,
 ): HTMLElement | null {
   const attachments = card.meta?.attachments || [];
   const unfurls = card.meta?.unfurls ? Object.values(card.meta.unfurls) : [];
   const directImageUrls = extractDirectImageUrls(card.text);
   const directVideoUrls = extractDirectVideoUrls(card.text);
+  const directAudioUrls = framelessMediaOnly ? [] : extractDirectAudioUrls(card.text);
   const directEmbeds = extractDirectEmbedVideos(card.text);
   const directPdfs = framelessMediaOnly ? [] : extractDirectPdfUrls(card.text);
+  const richFallbacks = framelessMediaOnly ? [] : extractClientRichFallbacks(card.text);
+  const inlineMaps = framelessMediaOnly ? [] : extractInlineMapLines(card.text);
+  const portals = framelessMediaOnly ? [] : extractFieldPortalTargets(card.text);
+  const hasSketch = !framelessMediaOnly && Boolean(card.meta?.sketch);
   if (
     attachments.length === 0 &&
     unfurls.length === 0 &&
     directImageUrls.length === 0 &&
     directVideoUrls.length === 0 &&
+    directAudioUrls.length === 0 &&
     directEmbeds.length === 0 &&
-    directPdfs.length === 0
+    directPdfs.length === 0 &&
+    richFallbacks.length === 0 &&
+    inlineMaps.length === 0 &&
+    portals.length === 0 &&
+    !hasSketch
   ) {
     return null;
   }
@@ -2142,6 +2584,17 @@ function renderMediaSegments(
   const loading = (name: string) =>
     `<div class="fw-doc-chip"><span class="fw-loading">Tinking.... loading ${escapeHtml(name)}</span></div>`;
   const renderedUrls = new Set<string>();
+
+  if (hasSketch && handlers.onSaveSketch) {
+    stack.appendChild(renderSketchSegment(card, handlers.onSaveSketch, handlers.onAttachSketchPng));
+  }
+
+  if (portals.length > 0 && handlers.onEnterField) {
+    for (const targetField of portals) {
+      const pv = handlers.resolveFieldPreview ? handlers.resolveFieldPreview(targetField) : null;
+      stack.appendChild(renderFieldPortalSegment(targetField, pv, handlers.onEnterField));
+    }
+  }
 
   // 1. Attached local/uploaded assets
   for (const att of attachments) {
@@ -2167,12 +2620,28 @@ function renderMediaSegments(
       } else {
         stack.appendChild(renderNativeVideoSegment(url, att.name, card, framelessMediaOnly, url, handlers));
       }
+    } else if (att.kind === "audio") {
+      stack.appendChild(renderAudioWaveformSegment(card, att, url, handlers.onSaveAudioTranscript));
+    } else if (att.kind === "model3d" || /\.(?:glb|gltf)$/i.test(att.name)) {
+      stack.appendChild(renderGlbModelSegment(att, url));
     } else if (isPdfAttachment(att)) {
       stack.appendChild(
-        renderPdfViewerSegment(card, att.assetId, url, att.name, formatBytes(att.sizeBytes), handlers, () => {
+        renderPdfViewerSegment(card, att.assetId, url, att.name, formatBytes(att.sizeBytes), isPdfQuotesOpen, handlers, () => {
           if (url) handlers.onOpenLink(url);
           else handlers.onOpenDocPreview(att, url);
         }),
+      );
+    } else if (isOfficeAttachment(att)) {
+      stack.appendChild(
+        renderOfficeStripSegment(
+          att,
+          url,
+          () => {
+            if (url) handlers.onOpenLink(url);
+            else handlers.onOpenDocPreview(att, url);
+          },
+          () => handlers.onMediaLayoutChange?.(card.id),
+        ),
       );
     } else {
       const wrap = document.createElement("div");
@@ -2190,14 +2659,26 @@ function renderMediaSegments(
       });
       chip.appendChild(btn);
 
+      const suppressTabularRaw =
+        cardKind === "data" &&
+        card.lastOutput !== null &&
+        card.lastOutput !== undefined &&
+        /\.(?:csv|tsv)$/i.test(att.name);
       const fullCached = fullDocTextCache.get(att.assetId);
-      const displayText = fullCached ?? att.textExcerpt;
+      const displayText = suppressTabularRaw ? undefined : (fullCached ?? att.textExcerpt);
       if (displayText) {
         const isMd = isMarkdownAttachment(att);
-        const ex = document.createElement("div");
-        ex.className = isMd ? "fw-doc-excerpt is-markdown chat-md" : "fw-doc-excerpt";
+        const isCode = !isMd && isCodeFilename(att.name);
+        const ex = document.createElement(isCode ? "pre" : "div");
+        ex.className = isMd
+          ? "fw-doc-excerpt is-markdown chat-md"
+          : isCode
+            ? "fw-doc-excerpt fw-code-pre"
+            : "fw-doc-excerpt";
         if (isMd) {
           ex.innerHTML = renderChatMarkdown(displayText);
+        } else if (isCode) {
+          ex.innerHTML = highlightCodeHtml(displayText, att.name.split(".").pop() || "");
         } else {
           ex.textContent = displayText;
         }
@@ -2220,6 +2701,7 @@ function renderMediaSegments(
                 fullDocTextCache.set(att.assetId, txt);
                 if (ex.isConnected) {
                   if (isMd) ex.innerHTML = renderChatMarkdown(txt);
+                  else if (isCode) ex.innerHTML = highlightCodeHtml(txt, att.name.split(".").pop() || "");
                   else ex.textContent = txt;
                   handlers.onMediaLayoutChange?.(card.id);
                 }
@@ -2255,6 +2737,42 @@ function renderMediaSegments(
     } else if (link.kind === "video" && (assetUrl || /^https?:\/\//i.test(textOf(link.remoteMediaUrl || link.url)))) {
       const vSrc = assetUrl || textOf(link.remoteMediaUrl || link.url);
       stack.appendChild(renderNativeVideoSegment(vSrc, name, card, framelessMediaOnly, link.url, handlers));
+    } else if (!framelessMediaOnly && link.kind === "audio") {
+      const audioSrc = assetUrl || (/^https?:\/\//i.test(remoteMedia) ? remoteMedia : null);
+      stack.appendChild(
+        renderAudioWaveformSegment(
+          card,
+          {
+            assetId: link.previewAssetId || link.url,
+            name: name || "Audio",
+            mimeType: link.mimeType || "audio/mpeg",
+            sizeBytes: 0,
+            kind: "audio",
+            createdAt: "",
+          },
+          audioSrc,
+          handlers.onSaveAudioTranscript,
+        ),
+      );
+    } else if (!framelessMediaOnly && link.kind === "social" && link.social) {
+      stack.appendChild(
+        renderSocialPostSegment(link, assetUrl, handlers.onOpenLink, handlers.onOpenLightbox),
+      );
+    } else if (!framelessMediaOnly && link.kind === "citation" && link.citation) {
+      stack.appendChild(
+        renderCitationSegment(link, handlers.onOpenLink, copyTextToClipboard, handlers.onAddLinkedPdf),
+      );
+    } else if (!framelessMediaOnly && link.kind === "github" && link.github) {
+      stack.appendChild(renderGitHubSegment(link, handlers.onOpenLink, copyTextToClipboard));
+    } else if (!framelessMediaOnly && link.kind === "embed_audio") {
+      const el = renderEmbedAudioSegment(card.id, link.url, name, assetUrl, handlers.onOpenLink);
+      if (el) stack.appendChild(el);
+    } else if (!framelessMediaOnly && link.kind === "map" && link.map) {
+      stack.appendChild(renderMapSegment(card.id, link.url, link.map, handlers.onOpenLink, copyTextToClipboard));
+    } else if (!framelessMediaOnly && parseGoogleWorkspaceDocUrl(link.url)) {
+      stack.appendChild(
+        renderGoogleDocStripSegment(link, parseGoogleWorkspaceDocUrl(link.url)!, assetUrl, handlers.onOpenLink),
+      );
     } else if (!framelessMediaOnly && isPdfUnfurl(link)) {
       const pdfSrc = assetUrl || (/^https?:\/\//i.test(remoteMedia) ? remoteMedia : null);
       stack.appendChild(
@@ -2264,6 +2782,7 @@ function renderMediaSegments(
           pdfSrc,
           name,
           link.siteName || link.domain,
+          isPdfQuotesOpen,
           handlers,
           () => handlers.onOpenLink(assetUrl || link.url),
         ),
@@ -2301,6 +2820,26 @@ function renderMediaSegments(
         desc.textContent = link.description;
         cardEl.appendChild(desc);
       }
+      if (link.readableText && link.readableText.length > 60) {
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "fw-readable-toggle";
+        const wordCount = link.readableText.trim().split(/\s+/).length;
+        toggle.textContent = `📖 Article text saved for AI (${wordCount.toLocaleString()} words) · Read ▾`;
+        const drawer = document.createElement("div");
+        drawer.className = "fw-doc-excerpt fw-readable-drawer hidden";
+        drawer.textContent = link.readableText;
+        toggle.addEventListener("pointerdown", (e) => e.stopPropagation());
+        toggle.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const open = drawer.classList.toggle("hidden") === false;
+          toggle.textContent = open
+            ? `📖 Hide article text (${wordCount.toLocaleString()} words) ▴`
+            : `📖 Article text saved for AI (${wordCount.toLocaleString()} words) · Read ▾`;
+          handlers.onMediaLayoutChange?.(card.id);
+        });
+        cardEl.append(toggle, drawer);
+      }
       wrap.appendChild(cardEl);
       stack.appendChild(wrap);
     }
@@ -2337,10 +2876,54 @@ function renderMediaSegments(
     if (renderedUrls.has(pdf.url)) continue;
     renderedUrls.add(pdf.url);
     stack.appendChild(
-      renderPdfViewerSegment(card, null, pdf.url, pdf.label, pdf.domain, handlers, () =>
+      renderPdfViewerSegment(card, null, pdf.url, pdf.label, pdf.domain, isPdfQuotesOpen, handlers, () =>
         handlers.onOpenLink(pdf.url),
       ),
     );
+  }
+
+  // 7. Direct audio URLs (.mp3, .wav, .m4a, .ogg) not yet unfurled
+  for (const audUrl of directAudioUrls) {
+    if (renderedUrls.has(audUrl)) continue;
+    renderedUrls.add(audUrl);
+    const fname = audUrl.split("/").pop()?.split(/[?#]/)[0] || "Audio";
+    stack.appendChild(
+      renderAudioWaveformSegment(
+        card,
+        { assetId: audUrl, name: fname, mimeType: "audio/mpeg", sizeBytes: 0, kind: "audio", createdAt: "" },
+        audUrl,
+        handlers.onSaveAudioTranscript,
+      ),
+    );
+  }
+
+  // 8. Client-side social & academic citation fallbacks when URL has not been server-unfurled
+  for (const fb of richFallbacks) {
+    if (renderedUrls.has(fb.url)) continue;
+    renderedUrls.add(fb.url);
+    if (fb.kind === "social" && fb.social) {
+      stack.appendChild(renderSocialPostSegment(fb, null, handlers.onOpenLink, handlers.onOpenLightbox));
+    } else if (fb.kind === "citation" && fb.citation) {
+      stack.appendChild(
+        renderCitationSegment(fb, handlers.onOpenLink, copyTextToClipboard, handlers.onAddLinkedPdf),
+      );
+    } else if (fb.kind === "github" && fb.github) {
+      stack.appendChild(renderGitHubSegment(fb, handlers.onOpenLink, copyTextToClipboard));
+    } else if (fb.kind === "embed_audio") {
+      const el = renderEmbedAudioSegment(card.id, fb.url, fb.title, null, handlers.onOpenLink);
+      if (el) stack.appendChild(el);
+    } else if (fb.kind === "map" && fb.map) {
+      stack.appendChild(renderMapSegment(card.id, fb.url, fb.map, handlers.onOpenLink, copyTextToClipboard));
+    } else if (parseGoogleWorkspaceDocUrl(fb.url)) {
+      stack.appendChild(
+        renderGoogleDocStripSegment(fb, parseGoogleWorkspaceDocUrl(fb.url)!, null, handlers.onOpenLink),
+      );
+    }
+  }
+
+  // 9. Inline coordinate / address map lines (`📍 38.7223, -9.1393` or `geo:...`)
+  for (const im of inlineMaps) {
+    stack.appendChild(renderMapSegment(card.id, im.url, im.map, handlers.onOpenLink, copyTextToClipboard));
   }
 
   return stack.childElementCount > 0 ? stack : null;
@@ -2829,6 +3412,7 @@ export function renderCards(
     const framelessImg = isFramelessMediaTink(card, parsed);
     const isPlayingVideo = Boolean(state.playingVideoCardIds?.has(card.id));
     const isEmbedRestricted = Boolean(state.embedRestrictedVideoIds?.has(card.id));
+    const isPdfQuotesOpen = Boolean(state.pdfQuoteOpenCardIds?.has(card.id));
     let pdfSig = "";
     if (handlers.resolvePdfPreview) {
       for (const att of card.meta?.attachments ?? []) {
@@ -2844,9 +3428,17 @@ export function renderCards(
         }
       }
     }
+    let portalSig = "";
+    if (handlers.resolveFieldPreview && card.text.includes("[[field:")) {
+      for (const tf of extractFieldPortalTargets(card.text)) {
+        const fp = handlers.resolveFieldPreview(tf);
+        portalSig += fp ? `${fp.title}:${fp.cardCount}:${fp.boxCount}:${fp.wireCount}` : "0";
+      }
+    }
+    const sketchSig = card.meta?.sketch ? `sk:${card.meta.sketch.strokes.length}` : "";
     const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
     const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
-    const contentSig = `${kind}|${effW}|${card.h}|${card.meta?.userResized ? 1 : 0}|${card.meta?.userResizedH ? 1 : 0}|${card.meta?.imageCardMode ?? ""}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+    const contentSig = `${kind}|${effW}|${card.h}|${card.meta?.userResized ? 1 : 0}|${card.meta?.userResizedH ? 1 : 0}|${card.meta?.imageCardMode ?? ""}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
     const existing = mountedCards.get(card.id);
     if (existing && existing.sig === contentSig) {
@@ -2896,7 +3488,7 @@ export function renderCards(
       el.classList.add("no-head");
       const body = document.createElement("div");
       body.className = "card-body";
-      const mediaEl = renderMediaSegments(card, handlers, true, isPlayingVideo, isEmbedRestricted);
+      const mediaEl = renderMediaSegments(card, kind, handlers, true, isPlayingVideo, isEmbedRestricted, isPdfQuotesOpen);
       if (mediaEl) body.appendChild(mediaEl);
       el.appendChild(body);
 
@@ -3065,15 +3657,32 @@ export function renderCards(
         if (kind !== "idea") return false;
         const trimmed = rawLine.trim();
         if (!trimmed) return false;
-        if (DIRECT_PDF_LINE_RE.test(trimmed)) return true;
+        if (/^\[\[field:[a-zA-Z0-9_-]+\]\]$/.test(trimmed)) return true;
+        if (/^(?:📍|geo:)\s*.+$/i.test(trimmed)) return true;
+        if (DIRECT_PDF_LINE_RE.test(trimmed) || DIRECT_AUDIO_URL_RE.test(trimmed)) return true;
+        if (parseClientRichLinkFallback(trimmed) !== null) return true;
         const clean = stripBoldOrItalicWrapper(trimmed);
+        if (card.meta?.sketch && clean.toLowerCase() === "sketch") return true;
         for (const att of card.meta?.attachments ?? []) {
-          if (!att.missing && (att.kind === "document" || isPdfAttachment(att)) && att.name === clean) {
+          if (
+            !att.missing &&
+            (att.kind === "document" || att.kind === "audio" || att.kind === "model3d" || isPdfAttachment(att)) &&
+            att.name === clean
+          ) {
             return true;
           }
         }
         for (const u of Object.values(card.meta?.unfurls ?? {})) {
-          if (isPdfUnfurl(u) && (u.url === trimmed || (u.title && u.title.trim() === clean))) {
+          const isNativeRich =
+            isPdfUnfurl(u) ||
+            u.kind === "social" ||
+            u.kind === "citation" ||
+            u.kind === "github" ||
+            u.kind === "audio" ||
+            u.kind === "embed_audio" ||
+            u.kind === "map" ||
+            parseGoogleWorkspaceDocUrl(u.url) !== null;
+          if (isNativeRich && (u.url === trimmed || (u.title && u.title.trim() === clean))) {
             return true;
           }
         }
@@ -3150,13 +3759,39 @@ export function renderCards(
         const displayLines = [stripLeadingAgentCmd(lines[0] || ""), ...lines.slice(1)];
         renderTextLines(displayLines, 0, promptWrap);
         body.appendChild(promptWrap);
+      } else if (
+        kind === "idea" &&
+        (/```[a-zA-Z0-9_+-]*\n[\s\S]*```/.test(card.text) || /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/.test(card.text))
+      ) {
+        const mdWrap = document.createElement("div");
+        mdWrap.className = "chat-md";
+        mdWrap.innerHTML = renderChatMarkdown(card.text);
+        body.appendChild(mdWrap);
       } else {
         renderTextLines(lines, 0, body);
       }
 
       // Rich media & unfurled links
-      const mediaEl = renderMediaSegments(card, handlers, false, isPlayingVideo, isEmbedRestricted);
+      const mediaEl = renderMediaSegments(card, kind, handlers, false, isPlayingVideo, isEmbedRestricted, isPdfQuotesOpen);
       if (mediaEl) body.appendChild(mediaEl);
+
+      // PDF highlight quote back-link chip (jumps & scrolls straight to Page N of source PDF)
+      if (card.meta?.pdfQuote) {
+        const q = card.meta.pdfQuote;
+        const backBtn = document.createElement("button");
+        backBtn.type = "button";
+        backBtn.className = "fw-pdf-quote-backlink";
+        backBtn.dataset.pdfQuoteJump = q.sourceCardId;
+        backBtn.dataset.pdfQuotePage = String(q.page);
+        backBtn.title = `Jump back to ${q.pdfTitle} (page ${q.page})`;
+        backBtn.textContent = `📄 ${q.pdfTitle} · p. ${q.page} ↩`;
+        backBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+        backBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onJumpToPdfQuoteSource?.(q);
+        });
+        body.appendChild(backBtn);
+      }
 
       // Ask options
       if (kind === "ask") {

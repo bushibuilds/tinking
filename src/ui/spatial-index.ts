@@ -36,6 +36,9 @@ export function effectiveCardWidth(card: Card, kind?: string): number {
     if (k === "chat" && rawW < 360) {
       return DEFAULT_CHAT_W;
     }
+    if (k === "data" && rawW < 320) {
+      return 320;
+    }
     if (k === "idea" && rawW <= DEFAULT_CARD_W + 32) {
       const atts = card.meta?.attachments;
       if (atts && atts.length > 0) {
@@ -43,6 +46,8 @@ export function effectiveCardWidth(card: Card, kind?: string): number {
           const a = atts[i];
           if (a.mimeType === "application/pdf" || /\.pdf$/i.test(a.name)) return Math.max(rawW, 420);
           if (a.kind === "video") return Math.max(rawW, 384);
+          if (a.kind === "audio") return Math.max(rawW, 330);
+          if (a.kind === "model3d") return Math.max(rawW, 320);
           if (a.kind === "document" && a.textExcerpt) return Math.max(rawW, 340);
         }
       }
@@ -52,6 +57,9 @@ export function effectiveCardWidth(card: Card, kind?: string): number {
           if (u.kind === "pdf" || u.mimeType === "application/pdf" || /\.pdf(?:[?#]|$)/i.test(u.url)) {
             return Math.max(rawW, 420);
           }
+          if (u.kind === "citation" || u.kind === "github") return Math.max(rawW, 396);
+          if (u.kind === "social") return Math.max(rawW, 360);
+          if (u.kind === "embed_audio" || u.kind === "map") return Math.max(rawW, 340);
           if (u.kind === "video") return Math.max(rawW, 384);
           if (/(?:youtu\.?be|youtube\.com|vimeo\.com|loom\.com)/i.test(u.url)) {
             return Math.max(rawW, /\/shorts\//i.test(u.url) ? 260 : 384);
@@ -63,6 +71,12 @@ export function effectiveCardWidth(card: Card, kind?: string): number {
         if (/https?:\/\/\S+\.pdf(?:[?#)\s]|$)/i.test(t)) return Math.max(rawW, 420);
         if (/(?:youtu\.?be\/|youtube\.com\/(?:watch|shorts|embed|live)|vimeo\.com\/\d|loom\.com\/(?:share|embed)|\.(?:mp4|webm|mov|m4v|ogv)(?:[?#)\s]|$))/i.test(t)) {
           return Math.max(rawW, /\/shorts\//i.test(t) ? 260 : 384);
+        }
+        if (/(?:arxiv\.org\/abs\/|doi\.org\/10\.|pubmed\.ncbi\.nlm\.nih\.gov\/|github\.com\/)/i.test(t)) {
+          return Math.max(rawW, 396);
+        }
+        if (/(?:x\.com\/|twitter\.com\/|bsky\.app\/|reddit\.com\/|tiktok\.com\/|instagram\.com\/)/i.test(t)) {
+          return Math.max(rawW, 360);
         }
       }
     }

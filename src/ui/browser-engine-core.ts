@@ -18,9 +18,9 @@ import {
 } from "../mcp/sync.js";
 import type { LocalEngine, StorageStatus } from "./transport.js";
 
-const PASSIVE = new Set(["get", "report_heights", "search"]);
+const PASSIVE = new Set(["get", "report_heights", "search", "peek_field"]);
 /** app_sync actions that only read. */
-const READ_ONLY = new Set(["get", "search"]);
+const READ_ONLY = new Set(["get", "search", "peek_field"]);
 /** How many times a request is run again after another tab wrote first. */
 const MAX_RETRIES = 4;
 
@@ -163,6 +163,11 @@ export function createBrowserEngine(opts: BrowserEngineOptions = {}): BrowserEng
           buffer: b64(str(body.base64Data) || "") as unknown as Buffer,
           cardId: str(body.cardId),
           text: str(body.text),
+          transcript: str(body.transcript),
+          waveform: Array.isArray(body.waveform)
+            ? body.waveform.filter((n): n is number => typeof n === "number")
+            : undefined,
+          durationSec: num(body.durationSec),
           x: num(body.x),
           y: num(body.y),
           author: "user",

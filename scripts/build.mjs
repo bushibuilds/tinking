@@ -21,6 +21,21 @@ const zodEnglishOnly = {
       contents: 'export { default as en } from "./en.js";',
       loader: "js",
     }));
+    build.onLoad({ filter: /[\\/]zod[\\/]v4[\\/]locales[\\/]en\.js$/ }, () => ({
+      contents: 'export const parsedType = (d) => typeof d; export default () => ({ localeError: (i) => i?.code || "Invalid input" });',
+      loader: "js",
+    }));
+    // The browser canvas never converts Zod schemas into JSON Schema documents (~12 KB saved).
+    build.onLoad({ filter: /[\\/]zod[\\/]v4[\\/]core[\\/]to-json-schema\.js$/ }, () => ({
+      contents: "export class JSONSchemaGenerator {} export function toJSONSchema() { return {}; }",
+      loader: "js",
+    }));
+    // Compact regex stubs for unused string format validators in the browser MCP App (~3.6 KB saved).
+    build.onLoad({ filter: /[\\/]zod[\\/]v4[\\/]core[\\/]regexes\.js$/ }, () => ({
+      contents:
+        "const r=/^.+$/,f=()=>r;export const cuid=r,cuid2=r,ulid=r,xid=r,ksuid=r,nanoid=r,duration=r,extendedDuration=r,guid=r,uuid=f,uuid4=r,uuid6=r,uuid7=r,email=r,html5Email=r,rfc5322Email=r,unicodeEmail=r,browserEmail=r,_emoji='.',emoji=f,ipv4=r,ipv6=r,cidrv4=r,cidrv6=r,base64=r,base64url=r,hostname=r,domain=r,e164=r,date=r,time=f,datetime=f,string=f,bigint=r,integer=/^\\d+$/,number=/^-?\\d+(?:\\.\\d+)?/i,boolean=/true|false/i,lowercase=r,uppercase=r;const _n=/null/i,_u=/undefined/i;export{_n as null,_u as undefined};",
+      loader: "js",
+    }));
   },
 };
 
@@ -36,6 +51,7 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
     platform: "browser",
     target: ["es2022"],
     minify: true,
+    legalComments: "none",
     write: false,
     define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
     plugins: [zodEnglishOnly],
@@ -48,7 +64,10 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
     const m = src.match(/<style>([\s\S]*?)<\/style>/);
     if (!m) return src;
     const css = await esbuild.transform(m[1], { loader: "css", minify: true, target: ["chrome110", "safari16", "firefox110"] });
-    return src.replace(m[0], () => `<style>${css.code.trim()}</style>`);
+    return src
+      .replace(m[0], () => `<style>${css.code.trim()}</style>`)
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/\n{2,}/g, "\n");
   })();
   const marker = htmlRaw.includes(PRIMARY_BUNDLE_MARKER)
     ? PRIMARY_BUNDLE_MARKER

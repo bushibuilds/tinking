@@ -1,10 +1,24 @@
 import { PID, createHash, dns, fs, net, path } from "./host.js";
 import { MAX_ASSET_BYTES } from "../constants.js";
-import type { AttachmentItem, MediaKind, UnfurledLink } from "../types.js";
+import type {
+  AttachmentItem,
+  CitationMeta,
+  GitHubMeta,
+  MediaKind,
+  SocialPostMeta,
+  UnfurledLink,
+} from "../types.js";
 
+import {
+  buildCitationStrings,
+  extractReadableArticleText,
+  tryUnfurlSpecialUrl,
+} from "./unfurl-special.js";
 const MAX_TEXT_EXCERPT_CHARS = 24000;
+const MAX_READABLE_ARTICLE_CHARS = 10000;
 const MAX_IMAGE_UNFURL_BYTES = 12 * 1024 * 1024;
 const MAX_VIDEO_UNFURL_BYTES = 20 * 1024 * 1024;
+const MAX_AUDIO_UNFURL_BYTES = 20 * 1024 * 1024;
 const MAX_PDF_UNFURL_BYTES = MAX_ASSET_BYTES;
 const MAX_HTML_UNFURL_BYTES = 512 * 1024;
 const MAX_THUMB_UNFURL_BYTES = 5 * 1024 * 1024;
@@ -25,6 +39,20 @@ const EXT_TO_MIME: Record<string, string> = {
   ".mov": "video/quicktime",
   ".m4v": "video/x-m4v",
   ".ogv": "video/ogg",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
+  ".ogg": "audio/ogg",
+  ".oga": "audio/ogg",
+  ".opus": "audio/opus",
+  ".flac": "audio/flac",
+  ".glb": "model/gltf-binary",
+  ".gltf": "model/gltf+json",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".key": "application/x-iwork-keynote-sffkey",
+  ".pages": "application/x-iwork-pages-sffpages",
   ".pdf": "application/pdf",
   ".md": "text/markdown",
   ".markdown": "text/markdown",
@@ -120,6 +148,8 @@ const IMAGE_EXTS = new Set([
 ]);
 
 const VIDEO_EXTS = new Set([".mp4", ".webm", ".mov", ".m4v", ".ogv"]);
+const AUDIO_EXTS = new Set([".mp3", ".wav", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac"]);
+const MODEL3D_EXTS = new Set([".glb", ".gltf"]);
 
 export function inferMimeType(filename: string, fallback = "application/octet-stream"): string {
   const ext = path.extname(filename).toLowerCase();
@@ -148,6 +178,8 @@ function classifyMediaKind(filename: string, mimeType: string): MediaKind {
   const mime = mimeType.split(";")[0]!.trim().toLowerCase();
   const ext = path.extname(filename).toLowerCase();
   if (mime.startsWith("image/") || IMAGE_EXTS.has(ext)) return "image";
+  if (mime.startsWith("audio/") || AUDIO_EXTS.has(ext)) return "audio";
+  if (mime.startsWith("model/gltf") || MODEL3D_EXTS.has(ext)) return "model3d";
   if (mime.startsWith("video/") || VIDEO_EXTS.has(ext)) return "video";
   if (
     mime === "application/pdf" ||
@@ -192,6 +224,11 @@ export function storeAssetBuffer(
   filename: string,
   mimeType: string,
   buffer: Buffer,
+  extra?: {
+    textExcerpt?: string;
+    waveform?: number[];
+    durationSec?: number;
+  },
 ): AttachmentItem {
   if (buffer.byteLength > MAX_ASSET_BYTES) {
     throw new Error(
@@ -224,7 +261,20 @@ export function storeAssetBuffer(
   }
 
   const kind = classifyMediaKind(safeName, resolvedMime);
-  const textExcerpt = extractTextExcerpt(safeName, resolvedMime, buffer);
+  const explicitExcerpt = extra?.textExcerpt?.trim()
+    ? extra.textExcerpt.trim().slice(0, MAX_TEXT_EXCERPT_CHARS)
+    : undefined;
+  const textExcerpt = explicitExcerpt ?? extractTextExcerpt(safeName, resolvedMime, buffer);
+  const waveform =
+    Array.isArray(extra?.waveform) && extra.waveform.length > 0
+      ? extra.waveform
+          .slice(0, 96)
+          .map((n) => (typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(1, Math.round(n * 1000) / 1000)) : 0))
+      : undefined;
+  const durationSec =
+    typeof extra?.durationSec === "number" && Number.isFinite(extra.durationSec) && extra.durationSec >= 0
+      ? Math.round(extra.durationSec * 100) / 100
+      : undefined;
 
   return {
     assetId,
@@ -233,6 +283,8 @@ export function storeAssetBuffer(
     sizeBytes: buffer.byteLength,
     kind,
     ...(textExcerpt ? { textExcerpt } : {}),
+    ...(waveform ? { waveform } : {}),
+    ...(durationSec !== undefined ? { durationSec } : {}),
     createdAt: new Date().toISOString(),
   };
 }
@@ -646,6 +698,31 @@ function extractHtmlTitle(html: string): string | undefined {
   return undefined;
 }
 
+function extractAllMetaContents(html: string, keys: string[]): string[] {
+  const metaTagRegex = /<meta\b[^>]*>/gi;
+  const keySet = new Set(keys.map((k) => k.toLowerCase()));
+  const out: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = metaTagRegex.exec(html)) !== null) {
+    const tag = m[0]!;
+    const propMatch = tag.match(
+      /\b(?:property|name)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i,
+    );
+    const prop = (propMatch?.[1] ?? propMatch?.[2] ?? propMatch?.[3] ?? "")
+      .trim()
+      .toLowerCase();
+    if (!keySet.has(prop)) continue;
+    const contentMatch = tag.match(
+      /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i,
+    );
+    const content = contentMatch?.[1] ?? contentMatch?.[2] ?? contentMatch?.[3];
+    if (content && content.trim()) {
+      out.push(decodeHtmlEntities(content));
+    }
+  }
+  return out;
+}
+
 export async function unfurlUrl(
   dataDir: string,
   rawUrl: string,
@@ -657,6 +734,59 @@ export async function unfurlUrl(
     allowLoopbackForTests: opts?.allowLoopbackForTests ?? false,
     isMockFetch: Boolean(customFetch),
   };
+  const fetchedAt = new Date().toISOString();
+
+  await assertSafeUrl(rawUrl, safeOpts);
+
+  const cacheRemoteImage = async (imgUrl: string, baseUrl: string): Promise<string | null> => {
+    try {
+      const resolvedThumbUrl = new URL(imgUrl, baseUrl).toString();
+      const thumbRes = await fetchWithSafeRedirects(resolvedThumbUrl, fetchFn, safeOpts);
+      if (!thumbRes.response.ok) return null;
+      const thumbCt = (thumbRes.response.headers.get("content-type") ?? "")
+        .split(";")[0]!
+        .trim()
+        .toLowerCase();
+      const thumbPath = new URL(thumbRes.finalUrl).pathname;
+      const thumbName = path.basename(thumbPath) || "preview.png";
+      const thumbMime = thumbCt.startsWith("image/")
+        ? thumbCt
+        : inferMimeType(thumbName, "image/png");
+      const thumbBuf = await readResponseBufferWithLimit(thumbRes.response, MAX_THUMB_UNFURL_BYTES);
+      const thumbAsset = storeAssetBuffer(dataDir, thumbName, thumbMime, thumbBuf);
+      return thumbAsset.assetId;
+    } catch {
+      return null;
+    }
+  };
+
+  const special = await tryUnfurlSpecialUrl(rawUrl, {
+    dataDir,
+    fetchedAt,
+    decodeEntities: decodeHtmlEntities,
+    cacheImage: cacheRemoteImage,
+    fetchText: async (targetUrl: string, accept?: string) => {
+      try {
+        await assertSafeUrl(targetUrl, safeOpts);
+        const res = await fetchFn(targetUrl, {
+          redirect: "follow",
+          signal: AbortSignal.timeout(9_000),
+          headers: {
+            "User-Agent": "Tinking/0.8.0 (+https://github.com/bushibuilds/tinking)",
+            Accept: accept || "application/json,text/xml,text/plain,*/*;q=0.8",
+          },
+        });
+        if (!res.ok) return null;
+        const buf = await readResponseBufferWithLimit(res, MAX_HTML_UNFURL_BYTES, true);
+        return buf.toString("utf8");
+      } catch {
+        return null;
+      }
+    },
+  });
+  if (special) {
+    return special;
+  }
 
   const { response, finalUrl } = await fetchWithSafeRedirects(
     rawUrl,
@@ -674,7 +804,6 @@ export async function unfurlUrl(
   const urlExt = path.extname(parsedFinal.pathname || "").toLowerCase();
   const rawCt = (response.headers.get("content-type") ?? "").toLowerCase();
   const mimeType = rawCt.split(";")[0]!.trim() || inferMimeType(urlBaseName, "text/html");
-  const fetchedAt = new Date().toISOString();
 
   const isHtmlMime = mimeType === "text/html" || mimeType === "application/xhtml+xml";
 
@@ -745,6 +874,25 @@ export async function unfurlUrl(
     }
   }
 
+  // 2c. Direct audio file link
+  if (mimeType.startsWith("audio/") || (!isHtmlMime && AUDIO_EXTS.has(urlExt))) {
+    const buf = await readResponseBufferWithLimit(response, MAX_AUDIO_UNFURL_BYTES);
+    const resolvedMime = mimeType.startsWith("audio/")
+      ? mimeType
+      : inferMimeType(urlBaseName, "audio/mpeg");
+    const asset = storeAssetBuffer(dataDir, urlBaseName, resolvedMime, buf);
+    return {
+      url: rawUrl,
+      domain,
+      kind: "embed_audio",
+      title: asset.name || domain,
+      previewAssetId: asset.assetId,
+      remoteMediaUrl: finalUrl,
+      mimeType: resolvedMime,
+      fetchedAt,
+    };
+  }
+
   // 3. HTML / Webpage
   // A long HTML page (a Wikipedia article) still unfurls: its title and preview sit in the first
   // bytes. Anything else over the limit (a large PDF, an archive) is refused as before.
@@ -765,44 +913,7 @@ export async function unfurlUrl(
   const ogImage = extractMetaContent(html, ["og:image", "twitter:image"]);
   const ogVideo = extractMetaContent(html, ["og:video", "og:video:url"]);
 
-  let previewAssetId: string | null = null;
-  if (ogImage) {
-    try {
-      const resolvedThumbUrl = new URL(ogImage, finalUrl).toString();
-      const thumbRes = await fetchWithSafeRedirects(
-        resolvedThumbUrl,
-        fetchFn,
-        safeOpts,
-      );
-      if (thumbRes.response.ok) {
-        const thumbCt = (
-          thumbRes.response.headers.get("content-type") ?? ""
-        )
-          .split(";")[0]!
-          .trim()
-          .toLowerCase();
-        const thumbPath = new URL(thumbRes.finalUrl).pathname;
-        const thumbName = path.basename(thumbPath) || "preview.png";
-        const thumbMime = thumbCt.startsWith("image/")
-          ? thumbCt
-          : inferMimeType(thumbName, "image/png");
-        const thumbBuf = await readResponseBufferWithLimit(
-          thumbRes.response,
-          MAX_THUMB_UNFURL_BYTES,
-        );
-        const thumbAsset = storeAssetBuffer(
-          dataDir,
-          thumbName,
-          thumbMime,
-          thumbBuf,
-        );
-        previewAssetId = thumbAsset.assetId;
-      }
-    } catch {
-      // Gracefully ignore thumbnail fetch errors (including SSRF-blocked og:image)
-      previewAssetId = null;
-    }
-  }
+  const previewAssetId = ogImage ? await cacheRemoteImage(ogImage, finalUrl) : null;
 
   let safeRemoteVideoUrl: string | undefined;
   if (ogVideo) {
@@ -815,6 +926,80 @@ export async function unfurlUrl(
     }
   }
 
+  // 3a. Instagram post/reel HTML OpenGraph promotion -> native social post card
+  const cleanDomain = domain.toLowerCase().replace(/^www\./, "");
+  if (cleanDomain === "instagram.com" && /^\/(?:p|reel|tv)\//.test(parsedFinal.pathname)) {
+    const handleMatch = title.match(/\(@([A-Za-z0-9._]+)\)/);
+    const authorName = title.split("(@")[0]?.replace(/on Instagram:?.*$/i, "").trim() || "Instagram";
+    const quoteMatch = (description || title).match(/["""]([\s\S]+)["""]$/);
+    const postText = quoteMatch?.[1]?.trim() || description || title;
+    const social: SocialPostMeta = {
+      platform: "instagram",
+      authorName,
+      ...(handleMatch?.[1] ? { authorHandle: `@${handleMatch[1]}` } : {}),
+      text: postText,
+    };
+    return {
+      url: rawUrl,
+      domain,
+      kind: "social",
+      title,
+      description: postText,
+      siteName: "Instagram",
+      previewAssetId,
+      social,
+      mimeType: "text/html",
+      fetchedAt,
+    };
+  }
+
+  // 3b. Highwire Press academic meta tags (Nature, Science, IEEE, ACM, bioRxiv, medRxiv) -> citation card
+  const citeTitle = extractMetaContent(html, ["citation_title", "dc.title"]);
+  const citeAuthors = extractAllMetaContents(html, ["citation_author", "dc.creator"]);
+  const citeDoi = extractMetaContent(html, ["citation_doi", "prism.doi"]);
+  if (citeTitle && citeAuthors.length > 0 && citeDoi) {
+    const citeDate = extractMetaContent(html, ["citation_publication_date", "citation_date", "citation_year"]) || "";
+    const year = citeDate.match(/\b(19|20)\d{2}\b/)?.[0];
+    const venue = extractMetaContent(html, ["citation_journal_title", "citation_conference_title"]) || siteName;
+    const pdfUrl = extractMetaContent(html, ["citation_pdf_url"]);
+    const abstract = extractMetaContent(html, ["citation_abstract", "dc.description"]) || description;
+    const { apa, bibtex } = buildCitationStrings({
+      source: "doi",
+      identifier: citeDoi,
+      title: citeTitle,
+      authors: citeAuthors,
+      year,
+      venue,
+      url: rawUrl,
+    });
+    const citation: CitationMeta = {
+      source: "doi",
+      identifier: citeDoi,
+      title: citeTitle,
+      authors: citeAuthors,
+      ...(year ? { year } : {}),
+      ...(venue ? { venue } : {}),
+      ...(abstract ? { abstract } : {}),
+      ...(pdfUrl ? { pdfUrl } : {}),
+      apa,
+      bibtex,
+    };
+    return {
+      url: rawUrl,
+      domain,
+      kind: "citation",
+      title: citeTitle,
+      ...(abstract ? { description: abstract.slice(0, 360) } : {}),
+      ...(venue ? { siteName: venue } : {}),
+      previewAssetId,
+      citation,
+      mimeType: "text/html",
+      fetchedAt,
+    };
+  }
+
+  const readableText = extractReadableArticleText(html, decodeHtmlEntities, MAX_READABLE_ARTICLE_CHARS);
+
   return {
     url: rawUrl,
     domain,
@@ -824,6 +1009,7 @@ export async function unfurlUrl(
     ...(siteName ? { siteName } : {}),
     previewAssetId,
     ...(safeRemoteVideoUrl ? { remoteMediaUrl: safeRemoteVideoUrl } : {}),
+    ...(readableText ? { readableText } : {}),
     mimeType: "text/html",
     fetchedAt,
   };

@@ -449,6 +449,11 @@ export async function startWebServer(opts: {
           buffer,
           cardId: typeof body.cardId === "string" ? body.cardId : undefined,
           text: typeof body.text === "string" ? body.text : undefined,
+          transcript: typeof body.transcript === "string" ? body.transcript : undefined,
+          waveform: Array.isArray(body.waveform)
+            ? body.waveform.filter((n): n is number => typeof n === "number")
+            : undefined,
+          durationSec: typeof body.durationSec === "number" ? body.durationSec : undefined,
           x: typeof body.x === "number" ? body.x : undefined,
           y: typeof body.y === "number" ? body.y : undefined,
           author: "user",

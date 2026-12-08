@@ -61,7 +61,8 @@ export interface AppSyncRequest {
     | "load_demo"
     | "set_box"
     | "create_field"
-    | "import_field";
+    | "import_field"
+    | "peek_field";
   field?: string;
   /** rename_field / duplicate_field / create_field: the name as typed. */
   to?: string;
@@ -635,6 +636,49 @@ async function handleAppSyncAction(
         typeof input.limit === "number" ? input.limit : 50,
       );
       return { results } as unknown as EnrichedFieldSnapshot;
+    }
+    case "peek_field": {
+      const target = typeof input.to === "string" && input.to.trim() ? input.to.trim() : fieldName;
+      const fields = store.listFields();
+      if (!fields.includes(target)) {
+        return {
+          exists: false,
+          field: target,
+          title: target,
+          cardCount: 0,
+          boxCount: 0,
+          wireCount: 0,
+          miniNodes: [],
+          miniWires: [],
+        } as unknown as EnrichedFieldSnapshot;
+      }
+      const doc = loadDocFast(store, target);
+      const miniNodes: Array<{ x: number; y: number; w: number; h: number; color: string; isBox?: boolean }> = [];
+      for (const b of doc.boxes.slice(0, 16)) {
+        miniNodes.push({ x: b.x, y: b.y, w: b.w, h: b.h, color: b.color || "paper", isBox: true });
+      }
+      const centerById = new Map<string, { x: number; y: number }>();
+      for (const b of doc.boxes) centerById.set(b.id, { x: b.x + b.w / 2, y: b.y + b.h / 2 });
+      for (const c of doc.cards) centerById.set(c.id, { x: c.x + (c.w || 260) / 2, y: c.y + (c.h || 100) / 2 });
+      for (const c of doc.cards.slice(0, 56)) {
+        miniNodes.push({ x: c.x, y: c.y, w: c.w || 260, h: c.h || 100, color: c.color || "paper" });
+      }
+      const miniWires: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+      for (const w of doc.wires.slice(0, 44)) {
+        const a = centerById.get(w.fromId);
+        const b = centerById.get(w.toId);
+        if (a && b) miniWires.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+      }
+      return {
+        exists: true,
+        field: target,
+        title: doc.title || target,
+        cardCount: doc.cards.length,
+        boxCount: doc.boxes.length,
+        wireCount: doc.wires.length,
+        miniNodes,
+        miniWires,
+      } as unknown as EnrichedFieldSnapshot;
     }
     case "answer_ask": {
       const answer = input.answer ?? input.text;

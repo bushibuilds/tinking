@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/version-0.7.2-1d4ed8.svg" alt="Version 0.7.2" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/version-0.8.0-1d4ed8.svg" alt="Version 0.8.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/MCP-SEP--1865%20MCP%20App-6f42c1.svg" alt="MCP + SEP-1865 MCP App" />
@@ -18,7 +18,7 @@
 
 **Tinking** is a warm, plain-text spatial thinking canvas with a deterministic and agentic workflow runtime built in — shipped as a harness-agnostic **MCP server + interactive MCP App** and a standalone local web desk.
 
-Drop plain-text **Tinks**, tables, safe compute pipelines, shell terminals, frameless board images/GIFs/videos, playable YouTube/Vimeo/Loom embeds, inline viewable PDFs, scalable Markdown documents, live editorial `/chat` windows, and Field-building AI Tinks onto one shared **Field** (`~/.tinking`) that stays live across **Google Antigravity**, **Claude Code**, **Cursor**, **Codex**, **Gemini CLI**, **Windsurf**, **Claude Desktop**, and your browser.
+Drop plain-text **Tinks**, spreadsheet/CSV `/data` tables, voice notes with waveforms & AI-readable transcripts, native social post & academic citation cards, inline PDFs with pull-out page quotes, spinning 3D `.glb` models, freehand sketches, `[[field:...]]` board portals, LaTeX math, syntax-highlighted code & GitHub cards, slide/document page strips, native maps, shell terminals, live editorial `/chat` windows, and Field-building AI Tinks onto one shared **Field** (`~/.tinking`) that stays live across **Google Antigravity**, **Claude Code**, **Cursor**, **Codex**, **Gemini CLI**, **Windsurf**, **Claude Desktop**, and your browser.
 
 ---
 
@@ -44,7 +44,7 @@ Most AI tools trap your work in linear chat threads or opaque node editors. **Ti
 
 - **Plain-Text Spatial Tinks**: A Tink's first line determines its behavior (`/data`, `/compute`, `?`, `/sh`, `/chat`, `/ai`, `/claude`, `/codex`, `/agy`, `/ask`, `∴`, or plain notes). Every Tink is freely resizable from its right edge, bottom edge, or corner (double-click the corner handle to re-fit height), and persists in human-readable `.field.json`.
 - **Editorial & Field-Building AI Tinks (`/ai` & `/chat`)**: AI Tinks default to wide editorial proportions (`500px` for `/ai`, `480px` for `/chat`) with clean prompt headers, bounded scrollable Markdown answers, horizontal-scrolling multi-column tables, and one-click **`Copy`** or **`Drop as Tink`**. Better yet, AI Tinks don't just read your Field — they connect directly to the live Tinking MCP tools (`field_batch`, `field_put_box`, `field_put_card`, `field_wire`, `field_add_link`, plus web search) so they can actively create Tinks, arrange Boxes, wire workflows, and unfurl supporting online images onto the Field in real time.
-- **Frameless Images, GIFs & Playable Videos + Inline PDFs & Scalable Docs**: Dragged-in or linked images, animated GIFs, `.mp4`/`.webm` videos, and YouTube / Vimeo / Loom video links hide their Tink card chrome by default so clean media floats directly on the board — with in-place video playback, a one-click **`Show Tink` / `Image only` / `Video only`** toggle, and corner scaling. Dragged-in or hyperlinked **PDFs** render inside a live inline PDF viewer right on the Field, and **Markdown (`.md`)** / text / code file areas flex-scale smoothly across both width and height as you resize their Tink.
+- **Frameless Media, PDF Quote Cards, Voice Notes, 3D `.glb`, Citations, Social & Zero-Dep Rich Tinks**: Dragged-in or linked images, GIFs, `.mp4`/`.webm` videos, and YouTube / Vimeo / Loom links float frameless on the board. Record **voice notes** straight onto the Field (`+ Voice`) or drop audio files for an inline seekable waveform + AI-readable transcript; drop `.csv`/`.tsv` files or paste Excel/Sheets cells to create evaluated `/data` tables automatically; highlight passages inside inline **PDFs** (`❝ Highlight & Quote`) to pull out linked Quote Tinks (`p. N ↩`); drop **`.glb` 3D models** (or built-in spinning **3D Tink**) on a zero-dep WebGL2 turntable; draw on **freehand sketch** Tinks (`+ Sketch`); link boards inside boards with **`[[field:name]]` portals**; render **LaTeX math** via native MathML, **X / Bluesky / Reddit / TikTok / Instagram** social cards, **DOI / arXiv / PubMed** paper citations (`Copy Citation` & `Copy BibTeX`), **GitHub** repo/PR/issue/line-range cards, **Spotify / SoundCloud / Apple Podcasts** players, **`.pptx` / `.docx` / `.key` / `.pages` & Google Docs/Slides** page strips, readable web article excerpts for AI, and zero-iframe **Map** cards — all with **zero extra npm dependencies**.
 - **Single Focused Connection Circle (Zero Hover Flash)**: Connector circles stay hidden at rest and never flash all four sides when moving across Tinks. Focusing on a specific side midpoint (`top`, `right`, `bottom`, or `left` with an `85ms` anti-sweep dwell, or immediately via `W` / `Alt` / `Wire`) reveals **only that one connection circle**.
 - **Self-Running Dirty-Cone Reactivity**: Editing an upstream Tink immediately recomputes only its forward reachable subgraph. Sibling pipelines stay untouched; downstream AI Tinks flip to `STALE` until you run them again (or auto-update across armed `watch ⟳` wires).
 - **Infinite-Scale 60/120 FPS Dual-Tier Virtualized Canvas**: Powered by a 512px 2D uniform spatial hash index (`ClientSpatialIndex`), retained incremental DOM mounting (`0` off-screen DOM nodes), a batched HTML5 `<canvas>` galaxy renderer down to `1.2%` zoom (`<= 6` Tink fill batches + `<= 7` wire stroke batches per frame), `O(1 + deg)` single-Tink drag updates, and `< 1 KB` `FieldSyncDelta` sync acks — handling **50,000+ Tinks and 50,000+ wires** on one Field with zero FPS drop.
@@ -152,7 +152,20 @@ Draft a 2-bullet status update from the wired table.
 - **Wire Settings Inspector (`⇄ Reverse` & `Delete`)**: Click any wire curve or badge pill on the canvas to highlight it and open its floating inspector — view the live `From → To` route and arm status, switch Wire Type chips with inline behavior descriptions, edit edge/loop rules, **reverse direction** (`⇄ Reverse` or `R`, swapping port sides automatically), or **delete** (`Delete` / `Backspace`).
 - **Frameless Media, Playable Videos, Inline PDFs & Scalable Markdown Docs**: Drag-and-drop images, animated GIFs, videos, PDFs, or `.md` / code / data documents onto the canvas, paste URLs (`Cmd+V`), or call `field_add_link` / `field_attach_file`:
   - **Images, GIFs & Videos (Dragged or Linked)**: Render **frameless on the board by default** — including playable YouTube (`watch`, `youtu.be`, `shorts`), Vimeo, Loom, and native `.mp4`/`.webm` videos directly on the canvas. Playing videos feature a full-width top cinema drag bar (`.fw-video-grip-bar`) so moving an active video never fights iframe pointer capture, plus automatic YouTube `onError` detection that replaces embed-restricted tracks with a one-click **`▶ Pop-out Player ↗`** mini-window instead of a broken black frame.
-  - **Zero-Bleed Inline PDF Page Strips**: Both dragged-in `.pdf` files and `.pdf` hyperlinks render directly on the Field as crisp scrollable multi-page strips (`src/mcp/pdf-preview.ts` via native `PDFKit` / `pdftoppm` with per-page text caching and `Open ↗` pop-out), eliminating Chromium `<iframe src="*.pdf">` GuestView compositor bleed inside zoomed CSS transforms.
+  - **Zero-Bleed Inline PDF Page Strips & Pull-Out Quote Tinks**: Both dragged-in `.pdf` files and `.pdf` hyperlinks render directly on the Field as crisp scrollable multi-page strips (`src/mcp/pdf-preview.ts` via native `PDFKit` / `pdftoppm` with per-page text caching and `Open ↗` pop-out). Toggle **`❝ Highlight & Quote`** on any PDF with text to select a passage and pull it out as a wired Quote Tink (`📄 title · p. N ↩`) that jumps and scrolls straight back to that exact PDF page when clicked.
+  - **Voice Notes & Audio Waveforms**: Click **`+ Voice`** to record straight onto the board (`MediaRecorder` + live browser `SpeechRecognition`) or drop `.mp3`/`.wav`/`.m4a`/`.ogg`/`.flac` files — rendered as an inline 44-bar seekable Web Audio waveform with an editable transcript that wired AI Tinks read automatically.
+  - **Spreadsheet & CSV Front Door**: Drop any `.csv` or `.tsv` file onto empty canvas or press `Cmd+V` with cells copied from Excel, Google Sheets, Numbers, or CSV — Tinking automatically creates an evaluated `/data` Tink ready to wire straight into `/compute sum ...`.
+  - **Social Posts, Academic Citations, GitHub, Readable Web, Music & Maps**:
+    - **Social Posts**: X/Twitter, Bluesky, Reddit, TikTok, and Instagram links unfurl into native post Tinks (author, `@handle`, platform pill, post text, media preview).
+    - **Citations**: DOI (`doi.org/10.*` + Highwire meta pages), arXiv, and PubMed links render as academic paper Tinks with title, authors, year, venue, scrollable abstract, one-click **`Copy Citation`** (APA) & **`Copy BibTeX`**, and **`Drop PDF on Field`**.
+    - **Code & GitHub**: Zero-dependency syntax highlighting across fenced code blocks and code attachments, plus native GitHub cards for repos (`★` stars & language), issues, pull requests (`OPEN`/`MERGED`), and `blob/...#L10-L25` line-range snippets.
+    - **Readable Web Articles**: Webpage links extract clean `<article>`/`<main>` prose (`readableText`) so wired AI Tinks read the article text (not only the title), with an inline `📖 Read` drawer on the card.
+    - **Music, Podcasts & Zero-Iframe Maps**: Spotify, SoundCloud, and Apple Podcasts links render on-demand inline audio players; OpenStreetMap, Google Maps, Apple Maps, and `📍 lat, lon (Label)` lines render native Web Mercator `<img>` tile mosaic Map Tinks with zoom controls and coordinate copy.
+  - **3D `.glb` Models, Freehand Sketches, Field Portals, LaTeX Math & Slide/Doc Strips**:
+    - **3D `.glb` Turntable**: Drop any binary glTF 2.0 `.glb` model (or click **`✦ 3D Tink (.glb)`** in `+ File` / `Cmd+K`) to spin and orbit-drag it live on a zero-dep WebGL2 studio-lit turntable.
+    - **Freehand Sketch (`+ Sketch`)**: Draw directly on whiteboard Sketch Tinks with 6 ink colors, 3 stroke widths, eraser, undo, clear, and one-click **`AI PNG`** visual snapshot attachment.
+    - **Field Portals (`[[field:<name>]]`)**: Link boards inside boards — renders a miniature SVG map preview of the target Field with live Tink/Box/Wire counts and **`Enter →`**.
+    - **LaTeX Math & Office/Slide Page Strips**: `$...$` and `$$...$$` expressions compile to native browser `<math>` MathML with zero dependencies; `.pptx`, `.docx`, `.key`, `.pages`, and public Google Docs/Slides render as scrollable slide/page strips via built-in `DecompressionStream("deflate-raw")`.
   - **Scalable Markdown (`.md`) & Document Previews**: Dragged-in `.md` files render formatted Markdown (`24 KB` excerpt + full-asset lazy hydration) inside a flex-scaling viewport that grows and reflows across width and height as you resize the Tink.
   - **AI Tinks See Pictures**: An AI Tink is shown the PNG, JPEG, GIF and WebP pictures on the Tinks in its scope (Claude Code and Codex) and, on Claude Code, reads their PDFs from read-only per-run copies; each one is named with who it comes from first, videos are named but not shown, and the scope chip counts them (`Sees this box (3 Tinks, 1 picture)`).
   - **SSRF-Hardened Unfurling & Streaming**: Public URLs (including HTML file pages like Wikipedia `/wiki/File:*.jpg`) are SSRF-guarded with cached OpenGraph thumbnails; video and PDF assets stream via HTTP `206 Partial Content` byte ranges in web mode and CSP-safe `blob:` URLs in MCP App mode.
@@ -222,14 +235,15 @@ tinking run [--field main] [--data-dir ~/.tinking] [--adopt-all]
 
 ```text
 src/
-├── constants.ts         # Brand, version (v0.7.2), limits, and default dimensions
-├── types.ts             # FieldDocument IR, FieldSyncDelta, card/wire/chat/harness types
+├── constants.ts         # Brand, version (v0.8.0), limits, and default dimensions
+├── types.ts             # FieldDocument IR, FieldSyncDelta, card/wire/chat/rich-media types
 ├── engine/
 │   ├── parser.ts        # 9-primitive plain-text card parser with 65k-entry LRU memoization
 │   ├── expr.ts          # Zero-eval recursive-descent expression & predicate evaluator
 │   ├── compute.ts       # /data loader (JSON/CSV/MD/file) & /compute pipeline operators
 │   ├── hash.ts          # SHA-256 Proposal -> Adopt, LRU hash cache & O(N+W) DocLookupIndex
 │   ├── media.ts         # Content-addressed asset store & SSRF-guarded link unfurling
+│   ├── unfurl-special.ts# Zero-dep unfurlers: Citations, Social, GitHub, Audio, Maps, Readable Web
 │   ├── presence.ts      # Multi-harness atomic presence heartbeats
 │   ├── spatial.ts       # 512px SpatialHashGrid, Box packing, O(1) local de-overlap & Kahn layout
 │   ├── harnesses.ts     # TTL-cached per-harness capability registry & $0 config validator
@@ -237,16 +251,21 @@ src/
 │   └── runtime.ts       # FieldStore, statSync doc cache, wave engine & CoW dirty-cone reactivity
 ├── mcp/
 │   ├── server.ts        # MCP stdio server (19 model tools, 6 app-only tools, <1KB FieldSyncDelta)
+│   ├── sync.ts          # Shared app_sync / peek_field / adopt handlers across MCP, web & browser
 │   ├── pdf-preview.ts   # Zero-dep cached PDF page rasterizer & per-page text extractor
 │   └── web.ts           # 127.0.0.1 HTTP + revision-tagged SSE server + /assets HTTP 206 streaming
 ├── cli/
 │   ├── index.ts         # Single-binary CLI (mcp, install, web, demo, run)
 │   └── install.ts       # Harness-agnostic installer & Antigravity plugin bundler
 └── ui/
-    ├── template.html    # Tactile light/dark desk CSS, editorial /chat & Wire Settings Inspector
+    ├── template.html    # Tactile light/dark desk CSS, editorial /chat & rich Tink cards
     ├── spatial-index.ts # 512px 46-bit uniform spatial grid, O(1) maps & Bezier wire hit-testing
     ├── macro-canvas.ts  # Batched 2D <canvas> galaxy renderer (MIN_ZOOM = 0.012, <=13 draw calls)
     ├── transport.ts     # Dual SEP-1865 MCP App & HTTP/SSE revision-aware delta bridge
+    ├── rich-cards.ts    # Voice recorder, Web Audio 44-bar waveform, Social, Citation & CSV paste
+    ├── glb-viewer.ts    # Zero-dep WebGL2 .glb turntable renderer & procedural 3D Tink builder
+    ├── wave2-cards.ts   # Code syntax highlighter, GitHub cards, Freehand Sketch & Field Portals
+    ├── wave3-cards.ts   # LaTeX -> MathML, Music/Podcast players, OOXML slide strips & Map tiles
     ├── render.ts        # Retained incremental DOM virtualizer & zero-XSS Markdown formatter
     └── app.ts           # rAF-coalesced pan/zoom, O(1+deg) drag, hysteresis fidget & Focus Mode
 ```
@@ -263,7 +282,7 @@ See [docs/SPEC.md](docs/SPEC.md) for the formal language, layout, reactive engin
 
 ```bash
 npm run build   # Builds dist/canvas.html (<500 KB), bin/tinking.mjs, and test bundles
-npm test        # Runs 146 Node tests across 16 suites + 102 browser-host tests
+npm test        # Runs 19 Node test suites + 50k Infinite-Scale suite + 10 browser-host suites
 node scripts/bench-plot.mjs
 ```
 

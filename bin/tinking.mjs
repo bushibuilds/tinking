@@ -7259,7 +7259,7 @@ import * as path6 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.7.2";
+var VERSION = "0.8.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -7838,10 +7838,735 @@ function evaluatePredicate(expr, ctx = {}) {
   return Boolean(evaluateExpr(expr, ctx));
 }
 
+// src/engine/unfurl-special.ts
+function stripTagsToText(html, decode) {
+  const withBreaks = html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(?:p|div|li|h[1-6]|blockquote|tr)>/gi, "\n").replace(/<[^>]+>/g, " ");
+  return withBreaks.split("\n").map((l) => decode(l).trim()).filter(Boolean).join("\n").trim();
+}
+function xmlTag(xml, tag) {
+  const re = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i");
+  const m = xml.match(re);
+  return m?.[1]?.trim();
+}
+function xmlAllTags(xml, tag) {
+  const re = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, "gi");
+  const out = [];
+  let m;
+  while ((m = re.exec(xml)) !== null) {
+    if (m[1]?.trim()) out.push(m[1].trim());
+  }
+  return out;
+}
+function buildCitationStrings(meta) {
+  const cleanTitle = meta.title.replace(/\s+/g, " ").trim();
+  const yr = meta.year || "n.d.";
+  const authorStr = meta.authors.length === 0 ? "Unknown Author" : meta.authors.length <= 6 ? meta.authors.join(", ") : `${meta.authors.slice(0, 6).join(", ")}, et al.`;
+  const venuePart = meta.venue ? ` ${meta.venue}.` : "";
+  const idPart = meta.source === "doi" ? ` ${meta.url}` : meta.source === "arxiv" ? ` arXiv:${meta.identifier}. ${meta.url}` : ` PMID: ${meta.identifier}. ${meta.url}`;
+  const apa = `${authorStr} (${yr}). ${cleanTitle}.${venuePart}${idPart}`.replace(/\.\./g, ".");
+  const firstSurname = (meta.authors[0] || "paper").split(/\s+/).pop().toLowerCase().replace(/[^a-z0-9]/g, "") || "paper";
+  const firstWord = cleanTitle.toLowerCase().replace(/[^a-z0-9\s]/g, "").split(/\s+/).find((w) => w.length > 3) || "work";
+  const citeKey = `${firstSurname}${yr.replace(/\D/g, "") || "nd"}${firstWord}`;
+  const bibAuthors = meta.authors.join(" and ") || "Unknown";
+  const entryType = meta.source === "arxiv" && !meta.venue ? "misc" : "article";
+  const bibLines = [
+    `@${entryType}{${citeKey},`,
+    `  title = {${cleanTitle}},`,
+    `  author = {${bibAuthors}},`,
+    ...meta.year ? [`  year = {${meta.year}},`] : [],
+    ...meta.venue ? [`  journal = {${meta.venue}},`] : [],
+    ...meta.source === "doi" ? [`  doi = {${meta.identifier}},`] : [],
+    ...meta.source === "arxiv" ? [`  eprint = {${meta.identifier}},`, `  archivePrefix = {arXiv},`] : [],
+    `  url = {${meta.url}}`,
+    `}`
+  ];
+  return { apa, bibtex: bibLines.join("\n") };
+}
+function parseMapUrl(rawUrl) {
+  let u;
+  try {
+    u = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  if (host === "openstreetmap.org" || host === "osm.org") {
+    const hashMatch = u.hash.match(/map=(\d+)\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)/);
+    const mlat = u.searchParams.get("mlat");
+    const mlon = u.searchParams.get("mlon");
+    const lat = hashMatch ? Number(hashMatch[2]) : mlat ? Number(mlat) : void 0;
+    const lon = hashMatch ? Number(hashMatch[3]) : mlon ? Number(mlon) : void 0;
+    const zoom = hashMatch ? Number(hashMatch[1]) : 14;
+    if (lat !== void 0 && lon !== void 0 && Number.isFinite(lat) && Number.isFinite(lon)) {
+      return {
+        label: u.searchParams.get("query") || `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+        lat,
+        lon,
+        zoom
+      };
+    }
+  }
+  if (host.startsWith("google.") && u.pathname.startsWith("/maps") || host.startsWith("maps.google.")) {
+    const atMatch = (u.pathname + u.hash).match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,(\d+(?:\.\d+)?)z)?/);
+    const placeMatch = u.pathname.match(/\/maps\/place\/([^/@]+)/);
+    const q = u.searchParams.get("q") || u.searchParams.get("query") || "";
+    const qCoord = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+    const lat = atMatch ? Number(atMatch[1]) : qCoord ? Number(qCoord[1]) : void 0;
+    const lon = atMatch ? Number(atMatch[2]) : qCoord ? Number(qCoord[2]) : void 0;
+    const zoom = atMatch?.[3] ? Math.round(Number(atMatch[3])) : 14;
+    const placeName = placeMatch?.[1] ? decodeURIComponent(placeMatch[1].replace(/\+/g, " ")) : q || (lat !== void 0 && lon !== void 0 ? `${lat.toFixed(4)}, ${lon.toFixed(4)}` : "Google Maps");
+    return {
+      label: placeName,
+      ...lat !== void 0 && Number.isFinite(lat) ? { lat } : {},
+      ...lon !== void 0 && Number.isFinite(lon) ? { lon } : {},
+      zoom,
+      ...q ? { query: q } : {}
+    };
+  }
+  if (host === "maps.apple.com") {
+    const ll = (u.searchParams.get("ll") || u.searchParams.get("sll") || "").split(",");
+    const q = u.searchParams.get("q") || u.searchParams.get("address") || "";
+    const lat = ll.length === 2 ? Number(ll[0]) : void 0;
+    const lon = ll.length === 2 ? Number(ll[1]) : void 0;
+    return {
+      label: q || (lat !== void 0 && lon !== void 0 ? `${lat.toFixed(4)}, ${lon.toFixed(4)}` : "Apple Maps"),
+      ...lat !== void 0 && Number.isFinite(lat) ? { lat } : {},
+      ...lon !== void 0 && Number.isFinite(lon) ? { lon } : {},
+      zoom: Number(u.searchParams.get("z") || 14) || 14,
+      ...q ? { query: q } : {}
+    };
+  }
+  return null;
+}
+function isEmbedAudioUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl.trim());
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (host === "open.spotify.com" && /^\/(?:intl-[a-z-]+\/)?(?:track|album|playlist|episode|show)\/[A-Za-z0-9]+/.test(u.pathname)) {
+      return true;
+    }
+    if (host === "soundcloud.com" && u.pathname.split("/").filter(Boolean).length >= 2) {
+      return true;
+    }
+    if (host === "podcasts.apple.com" && u.pathname.includes("/podcast/")) {
+      return true;
+    }
+  } catch {
+  }
+  return false;
+}
+async function tryUnfurlSpecialUrl(rawUrl, deps) {
+  let u;
+  try {
+    u = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  const proto = u.protocol;
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  const parts = u.pathname.split("/").filter(Boolean);
+  const mapInfo = parseMapUrl(rawUrl);
+  if (mapInfo) {
+    return {
+      url: rawUrl,
+      domain: u.hostname,
+      kind: "map",
+      title: mapInfo.label,
+      description: mapInfo.lat !== void 0 && mapInfo.lon !== void 0 ? `${mapInfo.lat.toFixed(5)}, ${mapInfo.lon.toFixed(5)}` : mapInfo.query,
+      map: mapInfo,
+      fetchedAt: deps.fetchedAt
+    };
+  }
+  if ((host === "arxiv.org" || host === "export.arxiv.org") && parts[0] === "abs" && parts[1]) {
+    const arxivId = parts.slice(1).join("/").replace(/\.pdf$/i, "");
+    const xml = await deps.fetchText(
+      `${proto}//export.arxiv.org/api/query?id_list=${encodeURIComponent(arxivId)}`,
+      "application/atom+xml,text/xml"
+    );
+    if (xml) {
+      const entry = xmlTag(xml, "entry") || "";
+      const rawTitle = xmlTag(entry, "title");
+      if (rawTitle) {
+        const title = deps.decodeEntities(rawTitle.replace(/\s+/g, " "));
+        const authorBlocks = xmlAllTags(entry, "author");
+        const authors = authorBlocks.map((b) => xmlTag(b, "name")).filter((n) => Boolean(n)).map((n) => deps.decodeEntities(n));
+        const published = xmlTag(entry, "published") || "";
+        const year = published.slice(0, 4) || void 0;
+        const abstract = deps.decodeEntities((xmlTag(entry, "summary") || "").replace(/\s+/g, " "));
+        const pdfUrl = `${proto}//arxiv.org/pdf/${arxivId}.pdf`;
+        const { apa, bibtex } = buildCitationStrings({
+          source: "arxiv",
+          identifier: arxivId,
+          title,
+          authors,
+          year,
+          venue: `arXiv:${arxivId}`,
+          url: rawUrl
+        });
+        const citation = {
+          source: "arxiv",
+          identifier: arxivId,
+          title,
+          authors,
+          ...year ? { year } : {},
+          venue: "arXiv",
+          ...abstract ? { abstract } : {},
+          pdfUrl,
+          apa,
+          bibtex
+        };
+        return {
+          url: rawUrl,
+          domain: u.hostname,
+          kind: "citation",
+          title,
+          description: abstract ? abstract.slice(0, 360) : apa,
+          siteName: "arXiv",
+          citation,
+          fetchedAt: deps.fetchedAt
+        };
+      }
+    }
+  }
+  if ((host === "doi.org" || host === "dx.doi.org") && /^\/10\.\d{4,9}\//.test(u.pathname)) {
+    const doi = decodeURIComponent(u.pathname.slice(1));
+    const jsonRaw = await deps.fetchText(
+      `${proto}//api.crossref.org/works/${encodeURIComponent(doi)}`,
+      "application/json"
+    );
+    if (jsonRaw) {
+      try {
+        const parsed = JSON.parse(jsonRaw);
+        const msg = parsed.message;
+        if (msg) {
+          const titleArr = Array.isArray(msg.title) ? msg.title : [];
+          const title = deps.decodeEntities(String(titleArr[0] || doi));
+          const rawAuthors = Array.isArray(msg.author) ? msg.author : [];
+          const authors = rawAuthors.map((a) => [a.given, a.family].filter(Boolean).join(" ").trim() || String(a.name || "")).filter(Boolean);
+          const issued = msg.issued?.["date-parts"]?.[0]?.[0];
+          const year = issued ? String(issued) : void 0;
+          const venueArr = Array.isArray(msg["container-title"]) ? msg["container-title"] : [];
+          const venue = venueArr[0] ? deps.decodeEntities(String(venueArr[0])) : void 0;
+          const rawAbs = typeof msg.abstract === "string" ? stripTagsToText(msg.abstract, deps.decodeEntities) : void 0;
+          const { apa, bibtex } = buildCitationStrings({
+            source: "doi",
+            identifier: doi,
+            title,
+            authors,
+            year,
+            venue,
+            url: rawUrl
+          });
+          const citation = {
+            source: "doi",
+            identifier: doi,
+            title,
+            authors,
+            ...year ? { year } : {},
+            ...venue ? { venue } : {},
+            ...rawAbs ? { abstract: rawAbs } : {},
+            apa,
+            bibtex
+          };
+          return {
+            url: rawUrl,
+            domain: u.hostname,
+            kind: "citation",
+            title,
+            description: rawAbs ? rawAbs.slice(0, 360) : apa,
+            siteName: venue || "DOI",
+            citation,
+            fetchedAt: deps.fetchedAt
+          };
+        }
+      } catch {
+      }
+    }
+  }
+  const pmidMatch = host === "pubmed.ncbi.nlm.nih.gov" && /^\d+$/.test(parts[0] || "") ? parts[0] : host.endsWith("ncbi.nlm.nih.gov") && parts[0] === "pubmed" && /^\d+$/.test(parts[1] || "") ? parts[1] : null;
+  if (pmidMatch) {
+    const sumRaw = await deps.fetchText(
+      `${proto}//eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id=${pmidMatch}&retmode=json`,
+      "application/json"
+    );
+    if (sumRaw) {
+      try {
+        const sumJson = JSON.parse(sumRaw);
+        const rec = sumJson.result?.[pmidMatch];
+        if (rec && rec.title) {
+          const title = deps.decodeEntities(String(rec.title).replace(/\.$/, ""));
+          const rawAuthors = Array.isArray(rec.authors) ? rec.authors : [];
+          const authors = rawAuthors.map((a) => String(a.name || "").trim()).filter(Boolean);
+          const pubdate = String(rec.pubdate || "");
+          const year = pubdate.match(/\b(19|20)\d{2}\b/)?.[0];
+          const venue = String(rec.fulljournalname || rec.source || "").trim() || void 0;
+          let abstract;
+          const xmlRaw = await deps.fetchText(
+            `${proto}//eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&id=${pmidMatch}&retmode=xml`,
+            "text/xml"
+          );
+          if (xmlRaw) {
+            const absParts = xmlAllTags(xmlRaw, "AbstractText").map((p) => stripTagsToText(p, deps.decodeEntities));
+            if (absParts.length > 0) abstract = absParts.join("\n");
+          }
+          const { apa, bibtex } = buildCitationStrings({
+            source: "pubmed",
+            identifier: pmidMatch,
+            title,
+            authors,
+            year,
+            venue,
+            url: rawUrl
+          });
+          const citation = {
+            source: "pubmed",
+            identifier: pmidMatch,
+            title,
+            authors,
+            ...year ? { year } : {},
+            ...venue ? { venue } : {},
+            ...abstract ? { abstract } : {},
+            apa,
+            bibtex
+          };
+          return {
+            url: rawUrl,
+            domain: u.hostname,
+            kind: "citation",
+            title,
+            description: abstract ? abstract.slice(0, 360) : apa,
+            siteName: venue || "PubMed",
+            citation,
+            fetchedAt: deps.fetchedAt
+          };
+        }
+      } catch {
+      }
+    }
+  }
+  if ((host === "x.com" || host === "twitter.com" || host === "mobile.twitter.com") && parts[1] === "status" && /^\d+$/.test(parts[2] || "")) {
+    const handle = parts[0];
+    const tweetId = parts[2];
+    const synRaw = await deps.fetchText(
+      `${proto}//cdn.syndication.twimg.com/tweet-result?id=${tweetId}&token=a`,
+      "application/json"
+    );
+    if (synRaw) {
+      try {
+        const syn = JSON.parse(synRaw);
+        if (syn && typeof syn.text === "string") {
+          const authorName = String(syn.user?.name || handle);
+          const authorHandle = `@${syn.user?.screen_name || handle}`;
+          const text = deps.decodeEntities(syn.text);
+          const mediaUrl = syn.mediaDetails?.[0]?.media_url_https || syn.photos?.[0]?.url || syn.video?.poster || null;
+          const previewAssetId = mediaUrl ? await deps.cacheImage(String(mediaUrl), rawUrl) : null;
+          const likes = typeof syn.favorite_count === "number" ? `\u2665 ${syn.favorite_count.toLocaleString()}` : "";
+          const replies = typeof syn.conversation_count === "number" ? `\u{1F4AC} ${syn.conversation_count.toLocaleString()}` : "";
+          const stats = [likes, replies].filter(Boolean).join(" \xB7 ") || void 0;
+          const publishedAt = typeof syn.created_at === "string" ? syn.created_at.slice(0, 10) : void 0;
+          const social = {
+            platform: "x",
+            authorName,
+            authorHandle,
+            text,
+            ...publishedAt ? { publishedAt } : {},
+            ...stats ? { stats } : {}
+          };
+          return {
+            url: rawUrl,
+            domain: "x.com",
+            kind: "social",
+            title: `${authorName} (${authorHandle}) on X`,
+            description: text,
+            siteName: "X",
+            previewAssetId,
+            social,
+            fetchedAt: deps.fetchedAt
+          };
+        }
+      } catch {
+      }
+    }
+    const oemRaw = await deps.fetchText(
+      `${proto}//publish.twitter.com/oembed?url=${encodeURIComponent(`${proto}//twitter.com/${handle}/status/${tweetId}`)}&omit_script=true`,
+      "application/json"
+    );
+    if (oemRaw) {
+      try {
+        const oem = JSON.parse(oemRaw);
+        const pInner = oem.html?.match(/<p[^>]*>([\s\S]*?)<\/p>/i)?.[1] || oem.html || "";
+        const text = stripTagsToText(pInner, deps.decodeEntities);
+        const authorName = String(oem.author_name || handle);
+        const social = {
+          platform: "x",
+          authorName,
+          authorHandle: `@${handle}`,
+          text
+        };
+        return {
+          url: rawUrl,
+          domain: "x.com",
+          kind: "social",
+          title: `${authorName} (@${handle}) on X`,
+          description: text,
+          siteName: "X",
+          previewAssetId: null,
+          social,
+          fetchedAt: deps.fetchedAt
+        };
+      } catch {
+      }
+    }
+  }
+  if (host === "bsky.app" && parts[0] === "profile" && parts[1] && parts[2] === "post" && parts[3]) {
+    const actor = parts[1];
+    const rkey = parts[3];
+    const atUri = `at://${actor}/app.bsky.feed.post/${rkey}`;
+    const bskyRaw = await deps.fetchText(
+      `${proto}//public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?uri=${encodeURIComponent(atUri)}&depth=0`,
+      "application/json"
+    );
+    if (bskyRaw) {
+      try {
+        const parsed = JSON.parse(bskyRaw);
+        const post = parsed?.thread?.post;
+        if (post) {
+          const authorName = String(post.author?.displayName || post.author?.handle || actor);
+          const authorHandle = `@${post.author?.handle || actor}`;
+          const text = String(post.record?.text || "");
+          const imgUrl = post.embed?.images?.[0]?.fullsize || post.embed?.images?.[0]?.thumb || post.embed?.media?.images?.[0]?.fullsize || null;
+          const previewAssetId = imgUrl ? await deps.cacheImage(String(imgUrl), rawUrl) : null;
+          const stats = [
+            typeof post.likeCount === "number" ? `\u2665 ${post.likeCount.toLocaleString()}` : "",
+            typeof post.repostCount === "number" ? `\u21BB ${post.repostCount.toLocaleString()}` : ""
+          ].filter(Boolean).join(" \xB7 ") || void 0;
+          const publishedAt = typeof post.record?.createdAt === "string" ? post.record.createdAt.slice(0, 10) : void 0;
+          const social = {
+            platform: "bluesky",
+            authorName,
+            authorHandle,
+            text,
+            ...publishedAt ? { publishedAt } : {},
+            ...stats ? { stats } : {}
+          };
+          return {
+            url: rawUrl,
+            domain: "bsky.app",
+            kind: "social",
+            title: `${authorName} (${authorHandle}) on Bluesky`,
+            description: text,
+            siteName: "Bluesky",
+            previewAssetId,
+            social,
+            fetchedAt: deps.fetchedAt
+          };
+        }
+      } catch {
+      }
+    }
+  }
+  if ((host === "reddit.com" || host === "old.reddit.com") && parts[0] === "r" && parts[1] && parts[2] === "comments" && parts[3]) {
+    const sub = parts[1];
+    const postId = parts[3];
+    const redRaw = await deps.fetchText(
+      `${proto}//www.reddit.com/r/${encodeURIComponent(sub)}/comments/${encodeURIComponent(postId)}.json?raw_json=1`,
+      "application/json"
+    );
+    if (redRaw) {
+      try {
+        const listing = JSON.parse(redRaw);
+        const d = listing?.[0]?.data?.children?.[0]?.data;
+        if (d && d.title) {
+          const title = String(d.title);
+          const selftext = typeof d.selftext === "string" ? d.selftext.trim().slice(0, 1200) : "";
+          const text = selftext ? `${title}
+
+${selftext}` : title;
+          const imgCandidate = (typeof d.url_overridden_by_dest === "string" && /\.(?:png|jpe?g|gif|webp)$/i.test(d.url_overridden_by_dest) ? d.url_overridden_by_dest : d.preview?.images?.[0]?.source?.url) || null;
+          const previewAssetId = imgCandidate ? await deps.cacheImage(String(imgCandidate), rawUrl) : null;
+          const stats = [
+            typeof d.score === "number" ? `\u25B2 ${d.score.toLocaleString()}` : "",
+            typeof d.num_comments === "number" ? `\u{1F4AC} ${d.num_comments.toLocaleString()}` : ""
+          ].filter(Boolean).join(" \xB7 ") || void 0;
+          const social = {
+            platform: "reddit",
+            authorName: `r/${sub}`,
+            authorHandle: d.author ? `u/${d.author}` : void 0,
+            text,
+            ...stats ? { stats } : {}
+          };
+          return {
+            url: rawUrl,
+            domain: "reddit.com",
+            kind: "social",
+            title,
+            description: text.slice(0, 360),
+            siteName: `r/${sub}`,
+            previewAssetId,
+            social,
+            fetchedAt: deps.fetchedAt
+          };
+        }
+      } catch {
+      }
+    }
+    const oemRaw = await deps.fetchText(
+      `${proto}//www.reddit.com/oembed?url=${encodeURIComponent(rawUrl)}`,
+      "application/json"
+    );
+    if (oemRaw) {
+      try {
+        const oem = JSON.parse(oemRaw);
+        if (oem.title) {
+          const social = {
+            platform: "reddit",
+            authorName: `r/${sub}`,
+            authorHandle: oem.author_name ? `u/${oem.author_name}` : void 0,
+            text: oem.title
+          };
+          return {
+            url: rawUrl,
+            domain: "reddit.com",
+            kind: "social",
+            title: oem.title,
+            description: oem.title,
+            siteName: `r/${sub}`,
+            previewAssetId: null,
+            social,
+            fetchedAt: deps.fetchedAt
+          };
+        }
+      } catch {
+      }
+    }
+  }
+  if (host === "tiktok.com" && (parts[1] === "video" || parts[0] === "t")) {
+    const oemRaw = await deps.fetchText(
+      `${proto}//www.tiktok.com/oembed?url=${encodeURIComponent(rawUrl)}`,
+      "application/json"
+    );
+    if (oemRaw) {
+      try {
+        const oem = JSON.parse(oemRaw);
+        const authorName = String(oem.author_name || parts[0]?.replace(/^@/, "") || "TikTok");
+        const handle = oem.author_unique_id ? `@${oem.author_unique_id}` : parts[0]?.startsWith("@") ? parts[0] : void 0;
+        const text = String(oem.title || "");
+        const previewAssetId = oem.thumbnail_url ? await deps.cacheImage(oem.thumbnail_url, rawUrl) : null;
+        const social = {
+          platform: "tiktok",
+          authorName,
+          ...handle ? { authorHandle: handle } : {},
+          text
+        };
+        return {
+          url: rawUrl,
+          domain: "tiktok.com",
+          kind: "social",
+          title: `${authorName} on TikTok`,
+          description: text,
+          siteName: "TikTok",
+          previewAssetId,
+          social,
+          fetchedAt: deps.fetchedAt
+        };
+      } catch {
+      }
+    }
+  }
+  if (host === "github.com" && parts.length >= 2) {
+    const owner = parts[0];
+    const repo = parts[1];
+    const fullRepo = `${owner}/${repo}`;
+    if (parts[2] === "blob" && parts.length >= 5) {
+      const ref = parts[3];
+      const filePath = parts.slice(4).join("/");
+      const hashMatch = u.hash.match(/^#L(\d+)(?:-L?(\d+))?$/i);
+      const lineStart = hashMatch ? Math.max(1, Number(hashMatch[1])) : 1;
+      const lineEnd = hashMatch ? Math.max(lineStart, Number(hashMatch[2] || hashMatch[1])) : lineStart + 27;
+      const rawCode = await deps.fetchText(
+        `${proto}//raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(ref)}/${filePath.split("/").map(encodeURIComponent).join("/")}`,
+        "text/plain"
+      );
+      if (rawCode !== null) {
+        const codeLines = rawCode.replace(/\r\n/g, "\n").split("\n");
+        const sliced = codeLines.slice(lineStart - 1, Math.min(codeLines.length, Math.min(lineEnd, lineStart + 45)));
+        const ext = (filePath.split(".").pop() || "").toLowerCase();
+        const github = {
+          kind: "blob",
+          repo: fullRepo,
+          title: `${filePath}${hashMatch ? ` (L${lineStart}${lineEnd > lineStart ? `\u2013L${lineEnd}` : ""})` : ""}`,
+          filePath,
+          lineStart,
+          lineEnd: lineStart + sliced.length - 1,
+          language: ext,
+          codeSnippet: sliced.join("\n")
+        };
+        return {
+          url: rawUrl,
+          domain: "github.com",
+          kind: "github",
+          title: `${fullRepo} \xB7 ${github.title}`,
+          description: sliced.slice(0, 6).join("\n"),
+          siteName: "GitHub",
+          github,
+          fetchedAt: deps.fetchedAt
+        };
+      }
+    }
+    if ((parts[2] === "issues" || parts[2] === "pull") && /^\d+$/.test(parts[3] || "")) {
+      const num = Number(parts[3]);
+      const isPr = parts[2] === "pull";
+      const apiRaw = await deps.fetchText(
+        `${proto}//api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${num}`,
+        "application/vnd.github+json"
+      );
+      if (apiRaw) {
+        try {
+          const item = JSON.parse(apiRaw);
+          if (item && item.title) {
+            const state = item.pull_request?.merged_at ? "merged" : String(item.state || "open");
+            const body = typeof item.body === "string" ? item.body.trim().slice(0, 900) : void 0;
+            const github = {
+              kind: isPr ? "pr" : "issue",
+              repo: fullRepo,
+              number: num,
+              title: String(item.title),
+              state,
+              author: item.user?.login ? `@${item.user.login}` : void 0,
+              ...body ? { body } : {}
+            };
+            return {
+              url: rawUrl,
+              domain: "github.com",
+              kind: "github",
+              title: `${item.title} \xB7 ${fullRepo}#${num}`,
+              description: body ? body.slice(0, 320) : `${isPr ? "Pull Request" : "Issue"} #${num} (${state})`,
+              siteName: "GitHub",
+              github,
+              fetchedAt: deps.fetchedAt
+            };
+          }
+        } catch {
+        }
+      }
+    }
+    if (parts.length === 2) {
+      const apiRaw = await deps.fetchText(
+        `${proto}//api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+        "application/vnd.github+json"
+      );
+      if (apiRaw) {
+        try {
+          const r = JSON.parse(apiRaw);
+          if (r && r.full_name) {
+            const desc = typeof r.description === "string" ? r.description.trim() : "";
+            const github = {
+              kind: "repo",
+              repo: String(r.full_name),
+              title: String(r.full_name),
+              ...typeof r.stargazers_count === "number" ? { stars: r.stargazers_count } : {},
+              ...typeof r.language === "string" ? { language: r.language } : {},
+              ...desc ? { body: desc } : {}
+            };
+            return {
+              url: rawUrl,
+              domain: "github.com",
+              kind: "github",
+              title: String(r.full_name),
+              ...desc ? { description: desc } : {},
+              siteName: "GitHub",
+              github,
+              fetchedAt: deps.fetchedAt
+            };
+          }
+        } catch {
+        }
+      }
+    }
+  }
+  if (isEmbedAudioUrl(rawUrl)) {
+    let title = u.hostname;
+    let previewAssetId = null;
+    if (host === "open.spotify.com" || host === "soundcloud.com") {
+      const oemEndpoint = host === "open.spotify.com" ? `${proto}//open.spotify.com/oembed?url=${encodeURIComponent(rawUrl)}` : `${proto}//soundcloud.com/oembed?format=json&url=${encodeURIComponent(rawUrl)}`;
+      const oemRaw = await deps.fetchText(oemEndpoint, "application/json");
+      if (oemRaw) {
+        try {
+          const oem = JSON.parse(oemRaw);
+          if (oem.title) title = oem.title;
+          if (oem.thumbnail_url) previewAssetId = await deps.cacheImage(oem.thumbnail_url, rawUrl);
+        } catch {
+        }
+      }
+    } else if (host === "podcasts.apple.com") {
+      const slug = parts.find((p) => p !== "podcast" && !/^[a-z]{2}$/i.test(p) && !/^id\d+$/.test(p));
+      if (slug) title = decodeURIComponent(slug.replace(/-/g, " "));
+    }
+    return {
+      url: rawUrl,
+      domain: u.hostname,
+      kind: "embed_audio",
+      title,
+      siteName: host === "open.spotify.com" ? "Spotify" : host === "soundcloud.com" ? "SoundCloud" : "Apple Podcasts",
+      previewAssetId,
+      fetchedAt: deps.fetchedAt
+    };
+  }
+  if (host === "docs.google.com" && (parts[0] === "document" || parts[0] === "presentation") && parts[1] === "d" && parts[2]) {
+    const gKind = parts[0];
+    const gId = parts[2];
+    const txtExport = await deps.fetchText(
+      `${proto}//docs.google.com/${gKind}/d/${encodeURIComponent(gId)}/export?format=txt`,
+      "text/plain"
+    );
+    if (txtExport && !txtExport.trimStart().startsWith("<!DOCTYPE") && !txtExport.trimStart().startsWith("<html")) {
+      const cleanTxt = txtExport.replace(/\r\n/g, "\n").trim();
+      const firstHeading = cleanTxt.split("\n").map((l) => l.trim()).find(Boolean) || (gKind === "presentation" ? "Google Slides" : "Google Doc");
+      return {
+        url: rawUrl,
+        domain: "docs.google.com",
+        kind: "webpage",
+        title: firstHeading.slice(0, 120),
+        description: cleanTxt.slice(0, 260),
+        siteName: gKind === "presentation" ? "Google Slides" : "Google Docs",
+        readableText: cleanTxt.slice(0, 14e3),
+        previewAssetId: null,
+        fetchedAt: deps.fetchedAt
+      };
+    }
+  }
+  return null;
+}
+function extractReadableArticleText(html, decodeEntities, maxChars = 1e4) {
+  let cleaned = html.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(?:script|style|noscript|svg|canvas|iframe|form|nav|footer|aside|header)\b[^>]*>[\s\S]*?<\/(?:script|style|noscript|svg|canvas|iframe|form|nav|footer|aside|header)>/gi, " ");
+  const mainMatch = cleaned.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i)?.[1] ?? cleaned.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1] ?? cleaned.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1] ?? cleaned;
+  cleaned = mainMatch;
+  const blockRe = /<(h[1-4]|p|li|blockquote)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  const paragraphs = [];
+  let total = 0;
+  let m;
+  while ((m = blockRe.exec(cleaned)) !== null) {
+    const tag = m[1].toLowerCase();
+    const inner = decodeEntities(m[2].replace(/<[^>]+>/g, " ")).trim();
+    if (!inner) continue;
+    if (!tag.startsWith("h") && inner.length < 28) continue;
+    const formatted = tag.startsWith("h") ? `## ${inner}` : tag === "li" ? `- ${inner}` : inner;
+    if (paragraphs[paragraphs.length - 1] === formatted) continue;
+    paragraphs.push(formatted);
+    total += formatted.length + 2;
+    if (total >= maxChars) break;
+  }
+  if (paragraphs.length === 0) return void 0;
+  const joined = paragraphs.join("\n\n").trim();
+  return joined.length >= 40 ? joined.slice(0, maxChars) : void 0;
+}
+
 // src/engine/media.ts
 var MAX_TEXT_EXCERPT_CHARS = 24e3;
+var MAX_READABLE_ARTICLE_CHARS = 1e4;
 var MAX_IMAGE_UNFURL_BYTES = 12 * 1024 * 1024;
 var MAX_VIDEO_UNFURL_BYTES = 20 * 1024 * 1024;
+var MAX_AUDIO_UNFURL_BYTES = 20 * 1024 * 1024;
 var MAX_PDF_UNFURL_BYTES = MAX_ASSET_BYTES;
 var MAX_HTML_UNFURL_BYTES = 512 * 1024;
 var MAX_THUMB_UNFURL_BYTES = 5 * 1024 * 1024;
@@ -7861,6 +8586,20 @@ var EXT_TO_MIME = {
   ".mov": "video/quicktime",
   ".m4v": "video/x-m4v",
   ".ogv": "video/ogg",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
+  ".ogg": "audio/ogg",
+  ".oga": "audio/ogg",
+  ".opus": "audio/opus",
+  ".flac": "audio/flac",
+  ".glb": "model/gltf-binary",
+  ".gltf": "model/gltf+json",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".key": "application/x-iwork-keynote-sffkey",
+  ".pages": "application/x-iwork-pages-sffpages",
   ".pdf": "application/pdf",
   ".md": "text/markdown",
   ".markdown": "text/markdown",
@@ -7952,6 +8691,8 @@ var IMAGE_EXTS = /* @__PURE__ */ new Set([
   ".avif"
 ]);
 var VIDEO_EXTS = /* @__PURE__ */ new Set([".mp4", ".webm", ".mov", ".m4v", ".ogv"]);
+var AUDIO_EXTS = /* @__PURE__ */ new Set([".mp3", ".wav", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac"]);
+var MODEL3D_EXTS = /* @__PURE__ */ new Set([".glb", ".gltf"]);
 function inferMimeType(filename, fallback = "application/octet-stream") {
   const ext = path.extname(filename).toLowerCase();
   return EXT_TO_MIME[ext] ?? fallback;
@@ -7972,6 +8713,8 @@ function classifyMediaKind(filename, mimeType) {
   const mime = mimeType.split(";")[0].trim().toLowerCase();
   const ext = path.extname(filename).toLowerCase();
   if (mime.startsWith("image/") || IMAGE_EXTS.has(ext)) return "image";
+  if (mime.startsWith("audio/") || AUDIO_EXTS.has(ext)) return "audio";
+  if (mime.startsWith("model/gltf") || MODEL3D_EXTS.has(ext)) return "model3d";
   if (mime.startsWith("video/") || VIDEO_EXTS.has(ext)) return "video";
   if (mime === "application/pdf" || mime.startsWith("text/") || mime === "application/json" || mime === "application/xml" || DOC_EXTS.has(ext)) {
     return "document";
@@ -7989,7 +8732,7 @@ function extractTextExcerpt(filename, mimeType, buffer) {
   if (!text) return void 0;
   return text.length <= MAX_TEXT_EXCERPT_CHARS ? text : text.slice(0, MAX_TEXT_EXCERPT_CHARS);
 }
-function storeAssetBuffer(dataDir, filename, mimeType, buffer) {
+function storeAssetBuffer(dataDir, filename, mimeType, buffer, extra) {
   if (buffer.byteLength > MAX_ASSET_BYTES) {
     throw new Error(
       `Asset exceeds maximum size of ${MAX_ASSET_BYTES} bytes (got ${buffer.byteLength})`
@@ -8012,7 +8755,10 @@ function storeAssetBuffer(dataDir, filename, mimeType, buffer) {
     fs.renameSync(tmpPath, targetPath);
   }
   const kind = classifyMediaKind(safeName, resolvedMime);
-  const textExcerpt = extractTextExcerpt(safeName, resolvedMime, buffer);
+  const explicitExcerpt = extra?.textExcerpt?.trim() ? extra.textExcerpt.trim().slice(0, MAX_TEXT_EXCERPT_CHARS) : void 0;
+  const textExcerpt = explicitExcerpt ?? extractTextExcerpt(safeName, resolvedMime, buffer);
+  const waveform = Array.isArray(extra?.waveform) && extra.waveform.length > 0 ? extra.waveform.slice(0, 96).map((n) => typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(1, Math.round(n * 1e3) / 1e3)) : 0) : void 0;
+  const durationSec = typeof extra?.durationSec === "number" && Number.isFinite(extra.durationSec) && extra.durationSec >= 0 ? Math.round(extra.durationSec * 100) / 100 : void 0;
   return {
     assetId,
     name: safeName,
@@ -8020,6 +8766,8 @@ function storeAssetBuffer(dataDir, filename, mimeType, buffer) {
     sizeBytes: buffer.byteLength,
     kind,
     ...textExcerpt ? { textExcerpt } : {},
+    ...waveform ? { waveform } : {},
+    ...durationSec !== void 0 ? { durationSec } : {},
     createdAt: (/* @__PURE__ */ new Date()).toISOString()
   };
 }
@@ -8311,12 +9059,79 @@ function extractHtmlTitle(html) {
   }
   return void 0;
 }
+function extractAllMetaContents(html, keys) {
+  const metaTagRegex = /<meta\b[^>]*>/gi;
+  const keySet = new Set(keys.map((k) => k.toLowerCase()));
+  const out = [];
+  let m;
+  while ((m = metaTagRegex.exec(html)) !== null) {
+    const tag = m[0];
+    const propMatch = tag.match(
+      /\b(?:property|name)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i
+    );
+    const prop = (propMatch?.[1] ?? propMatch?.[2] ?? propMatch?.[3] ?? "").trim().toLowerCase();
+    if (!keySet.has(prop)) continue;
+    const contentMatch = tag.match(
+      /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
+    );
+    const content = contentMatch?.[1] ?? contentMatch?.[2] ?? contentMatch?.[3];
+    if (content && content.trim()) {
+      out.push(decodeHtmlEntities(content));
+    }
+  }
+  return out;
+}
 async function unfurlUrl(dataDir, rawUrl, customFetch, opts) {
   const fetchFn = customFetch ?? globalThis.fetch;
   const safeOpts = {
     allowLoopbackForTests: opts?.allowLoopbackForTests ?? false,
     isMockFetch: Boolean(customFetch)
   };
+  const fetchedAt = (/* @__PURE__ */ new Date()).toISOString();
+  await assertSafeUrl(rawUrl, safeOpts);
+  const cacheRemoteImage = async (imgUrl, baseUrl) => {
+    try {
+      const resolvedThumbUrl = new URL(imgUrl, baseUrl).toString();
+      const thumbRes = await fetchWithSafeRedirects(resolvedThumbUrl, fetchFn, safeOpts);
+      if (!thumbRes.response.ok) return null;
+      const thumbCt = (thumbRes.response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+      const thumbPath = new URL(thumbRes.finalUrl).pathname;
+      const thumbName = path.basename(thumbPath) || "preview.png";
+      const thumbMime = thumbCt.startsWith("image/") ? thumbCt : inferMimeType(thumbName, "image/png");
+      const thumbBuf = await readResponseBufferWithLimit(thumbRes.response, MAX_THUMB_UNFURL_BYTES);
+      const thumbAsset = storeAssetBuffer(dataDir, thumbName, thumbMime, thumbBuf);
+      return thumbAsset.assetId;
+    } catch {
+      return null;
+    }
+  };
+  const special = await tryUnfurlSpecialUrl(rawUrl, {
+    dataDir,
+    fetchedAt,
+    decodeEntities: decodeHtmlEntities,
+    cacheImage: cacheRemoteImage,
+    fetchText: async (targetUrl, accept) => {
+      try {
+        await assertSafeUrl(targetUrl, safeOpts);
+        const res = await fetchFn(targetUrl, {
+          redirect: "follow",
+          signal: AbortSignal.timeout(9e3),
+          headers: {
+            "User-Agent": "Tinking/0.8.0 (+https://github.com/bushibuilds/tinking)",
+            Accept: accept || "application/json,text/xml,text/plain,*/*;q=0.8"
+          }
+        });
+        if (!res.ok) return null;
+        const buf = await readResponseBufferWithLimit(res, MAX_HTML_UNFURL_BYTES, true);
+        return buf.toString("utf8");
+      } catch {
+        return null;
+      }
+    }
+  });
+  if (special) {
+    return special;
+  }
   const { response, finalUrl } = await fetchWithSafeRedirects(
     rawUrl,
     fetchFn,
@@ -8331,7 +9146,6 @@ async function unfurlUrl(dataDir, rawUrl, customFetch, opts) {
   const urlExt = path.extname(parsedFinal.pathname || "").toLowerCase();
   const rawCt = (response.headers.get("content-type") ?? "").toLowerCase();
   const mimeType = rawCt.split(";")[0].trim() || inferMimeType(urlBaseName, "text/html");
-  const fetchedAt = (/* @__PURE__ */ new Date()).toISOString();
   const isHtmlMime = mimeType === "text/html" || mimeType === "application/xhtml+xml";
   if (mimeType.startsWith("image/") || !isHtmlMime && IMAGE_EXTS.has(urlExt)) {
     const buf = await readResponseBufferWithLimit(response, MAX_IMAGE_UNFURL_BYTES);
@@ -8390,6 +9204,21 @@ async function unfurlUrl(dataDir, rawUrl, customFetch, opts) {
       };
     }
   }
+  if (mimeType.startsWith("audio/") || !isHtmlMime && AUDIO_EXTS.has(urlExt)) {
+    const buf = await readResponseBufferWithLimit(response, MAX_AUDIO_UNFURL_BYTES);
+    const resolvedMime = mimeType.startsWith("audio/") ? mimeType : inferMimeType(urlBaseName, "audio/mpeg");
+    const asset = storeAssetBuffer(dataDir, urlBaseName, resolvedMime, buf);
+    return {
+      url: rawUrl,
+      domain,
+      kind: "embed_audio",
+      title: asset.name || domain,
+      previewAssetId: asset.assetId,
+      remoteMediaUrl: finalUrl,
+      mimeType: resolvedMime,
+      fetchedAt
+    };
+  }
   const keepHead = mimeType === "text/html" || mimeType === "application/xhtml+xml";
   const htmlBuf = await readResponseBufferWithLimit(response, MAX_HTML_UNFURL_BYTES, keepHead);
   const html = htmlBuf.toString("utf8");
@@ -8402,36 +9231,7 @@ async function unfurlUrl(dataDir, rawUrl, customFetch, opts) {
   const siteName = extractMetaContent(html, ["og:site_name"]);
   const ogImage = extractMetaContent(html, ["og:image", "twitter:image"]);
   const ogVideo = extractMetaContent(html, ["og:video", "og:video:url"]);
-  let previewAssetId = null;
-  if (ogImage) {
-    try {
-      const resolvedThumbUrl = new URL(ogImage, finalUrl).toString();
-      const thumbRes = await fetchWithSafeRedirects(
-        resolvedThumbUrl,
-        fetchFn,
-        safeOpts
-      );
-      if (thumbRes.response.ok) {
-        const thumbCt = (thumbRes.response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-        const thumbPath = new URL(thumbRes.finalUrl).pathname;
-        const thumbName = path.basename(thumbPath) || "preview.png";
-        const thumbMime = thumbCt.startsWith("image/") ? thumbCt : inferMimeType(thumbName, "image/png");
-        const thumbBuf = await readResponseBufferWithLimit(
-          thumbRes.response,
-          MAX_THUMB_UNFURL_BYTES
-        );
-        const thumbAsset = storeAssetBuffer(
-          dataDir,
-          thumbName,
-          thumbMime,
-          thumbBuf
-        );
-        previewAssetId = thumbAsset.assetId;
-      }
-    } catch {
-      previewAssetId = null;
-    }
-  }
+  const previewAssetId = ogImage ? await cacheRemoteImage(ogImage, finalUrl) : null;
   let safeRemoteVideoUrl;
   if (ogVideo) {
     try {
@@ -8442,6 +9242,75 @@ async function unfurlUrl(dataDir, rawUrl, customFetch, opts) {
       safeRemoteVideoUrl = void 0;
     }
   }
+  const cleanDomain = domain.toLowerCase().replace(/^www\./, "");
+  if (cleanDomain === "instagram.com" && /^\/(?:p|reel|tv)\//.test(parsedFinal.pathname)) {
+    const handleMatch = title.match(/\(@([A-Za-z0-9._]+)\)/);
+    const authorName = title.split("(@")[0]?.replace(/on Instagram:?.*$/i, "").trim() || "Instagram";
+    const quoteMatch = (description || title).match(/["""]([\s\S]+)["""]$/);
+    const postText = quoteMatch?.[1]?.trim() || description || title;
+    const social = {
+      platform: "instagram",
+      authorName,
+      ...handleMatch?.[1] ? { authorHandle: `@${handleMatch[1]}` } : {},
+      text: postText
+    };
+    return {
+      url: rawUrl,
+      domain,
+      kind: "social",
+      title,
+      description: postText,
+      siteName: "Instagram",
+      previewAssetId,
+      social,
+      mimeType: "text/html",
+      fetchedAt
+    };
+  }
+  const citeTitle = extractMetaContent(html, ["citation_title", "dc.title"]);
+  const citeAuthors = extractAllMetaContents(html, ["citation_author", "dc.creator"]);
+  const citeDoi = extractMetaContent(html, ["citation_doi", "prism.doi"]);
+  if (citeTitle && citeAuthors.length > 0 && citeDoi) {
+    const citeDate = extractMetaContent(html, ["citation_publication_date", "citation_date", "citation_year"]) || "";
+    const year = citeDate.match(/\b(19|20)\d{2}\b/)?.[0];
+    const venue = extractMetaContent(html, ["citation_journal_title", "citation_conference_title"]) || siteName;
+    const pdfUrl = extractMetaContent(html, ["citation_pdf_url"]);
+    const abstract = extractMetaContent(html, ["citation_abstract", "dc.description"]) || description;
+    const { apa, bibtex } = buildCitationStrings({
+      source: "doi",
+      identifier: citeDoi,
+      title: citeTitle,
+      authors: citeAuthors,
+      year,
+      venue,
+      url: rawUrl
+    });
+    const citation = {
+      source: "doi",
+      identifier: citeDoi,
+      title: citeTitle,
+      authors: citeAuthors,
+      ...year ? { year } : {},
+      ...venue ? { venue } : {},
+      ...abstract ? { abstract } : {},
+      ...pdfUrl ? { pdfUrl } : {},
+      apa,
+      bibtex
+    };
+    return {
+      url: rawUrl,
+      domain,
+      kind: "citation",
+      title: citeTitle,
+      ...abstract ? { description: abstract.slice(0, 360) } : {},
+      ...venue ? { siteName: venue } : {},
+      previewAssetId,
+      citation,
+      mimeType: "text/html",
+      fetchedAt
+    };
+  }
+  const readableText = extractReadableArticleText(html, decodeHtmlEntities, MAX_READABLE_ARTICLE_CHARS);
   return {
     url: rawUrl,
     domain,
@@ -8451,6 +9320,7 @@ async function unfurlUrl(dataDir, rawUrl, customFetch, opts) {
     ...siteName ? { siteName } : {},
     previewAssetId,
     ...safeRemoteVideoUrl ? { remoteMediaUrl: safeRemoteVideoUrl } : {},
+    ...readableText ? { readableText } : {},
     mimeType: "text/html",
     fetchedAt
   };
@@ -13207,10 +14077,46 @@ ${a.textExcerpt}
 ${attBlocks.join("\n\n")}`);
   }
   if (unfurls.length > 0) {
-    const linkBlocks = unfurls.map(
-      (u) => `- **${u.title}** (${u.domain}, ${u.kind}): ${u.url}${u.description ? `
-  ${u.description}` : ""}`
-    );
+    const linkBlocks = unfurls.map((u) => {
+      let line = `- **${u.title}** (${u.domain}, ${u.kind}): ${u.url}`;
+      if (u.citation) {
+        const c = u.citation;
+        line += `
+  Citation (${c.source.toUpperCase()} ${c.identifier}): ${c.authors.join(", ")}${c.year ? ` (${c.year})` : ""}${c.venue ? ` \xB7 ${c.venue}` : ""}`;
+        if (c.abstract && excerptFits(c.abstract, true)) {
+          line += `
+  Abstract: ${c.abstract}`;
+        }
+      } else if (u.social) {
+        const s = u.social;
+        line += `
+  Social Post (${s.platform} \xB7 ${s.authorName}${s.authorHandle ? ` ${s.authorHandle}` : ""}): ${s.text}`;
+      } else if (u.github) {
+        const g = u.github;
+        line += `
+  GitHub (${g.kind} \xB7 ${g.repo}${g.state ? ` \xB7 ${g.state}` : ""}): ${g.title}`;
+        if (g.codeSnippet && excerptFits(g.codeSnippet, true)) {
+          line += `
+  \`\`\`${g.language || ""}
+${g.codeSnippet}
+  \`\`\``;
+        } else if (g.body && excerptFits(g.body, true)) {
+          line += `
+  ${g.body}`;
+        }
+      } else {
+        if (u.description) line += `
+  ${u.description}`;
+        if (u.readableText && excerptFits(u.readableText, true)) {
+          line += `
+  Article Text:
+\`\`\`text
+${u.readableText}
+\`\`\``;
+        }
+      }
+      return line;
+    });
     sections.push(`## Linked Resources
 ${linkBlocks.join("\n")}`);
   }
@@ -13700,6 +14606,13 @@ var FieldStore = class {
         if (input.locked !== void 0) existing.locked = input.locked;
         if (input.meta) {
           existing.meta = { ...existing.meta ?? {}, ...input.meta };
+          if (typeof input.meta.audioTranscript === "string" && existing.meta.attachments) {
+            const tr = input.meta.audioTranscript.trim();
+            existing.meta.attachments = existing.meta.attachments.map(
+              (att) => att.kind === "audio" ? { ...att, textExcerpt: tr || void 0 } : att
+            );
+            markWiredAiCardsStale(doc, existing);
+          }
         }
         if (input.x !== void 0 && input.y !== void 0 && !existing.meta?.pinned) {
           existing.meta = { ...existing.meta ?? {}, pinned: true };
@@ -14352,7 +15265,12 @@ var FieldStore = class {
       this.dataDir,
       input.filename,
       input.mimeType,
-      input.buffer
+      input.buffer,
+      {
+        textExcerpt: input.transcript,
+        waveform: input.waveform,
+        durationSec: input.durationSec
+      }
     );
     const card = withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
@@ -14370,7 +15288,8 @@ var FieldStore = class {
         if (!prevAtts.some((a) => a.assetId === asset.assetId)) {
           existing.meta = {
             ...existing.meta ?? {},
-            attachments: [...prevAtts, asset]
+            attachments: [...prevAtts, asset],
+            ...input.transcript?.trim() ? { audioTranscript: input.transcript.trim() } : {}
           };
         }
         const prevText = existing.text;
@@ -14397,12 +15316,26 @@ ${refToken}`.trim();
         this.save(doc, true);
         return existing;
       }
-      const w = DEFAULT_CARD_W + 24;
+      const isTabularFile = !input.text?.trim() && (/\.(?:csv|tsv)$/i.test(asset.name) || asset.mimeType === "text/csv" || asset.mimeType === "text/tab-separated-values");
+      const w = isTabularFile ? Math.max(DEFAULT_CARD_W + 64, 320) : DEFAULT_CARD_W + 24;
       const h = asset.kind === "image" || asset.kind === "video" ? 210 : DEFAULT_CARD_H + 36;
       const spot = input.x !== void 0 && input.y !== void 0 ? { x: input.x, y: input.y } : findOpenSpot(doc, w, h);
       const baseText = input.text?.trim() ? `${input.text.trim()}
+${refToken}` : isTabularFile ? `/data
 ${refToken}` : `**${asset.name}**
 ${refToken}`;
+      let initStatus = "idle";
+      let initOutput = null;
+      let initRunAt = null;
+      if (isTabularFile && (input.author ?? "user") === "user") {
+        try {
+          initOutput = loadDataCard(parseCard(baseText), this.dataDir, [asset], this.dataDir);
+          initStatus = "ran";
+          initRunAt = now;
+        } catch {
+          initStatus = "idle";
+        }
+      }
       const created = {
         id: makeId("card"),
         x: spot.x,
@@ -14410,19 +15343,20 @@ ${refToken}`;
         w,
         h,
         text: baseText,
-        color: asset.kind === "image" || asset.kind === "video" ? "paper" : "sky",
+        color: asset.kind === "image" || asset.kind === "video" ? "paper" : asset.kind === "audio" ? "butter" : "sky",
         boxId: null,
         locked: false,
         author: input.author ?? "user",
         adoptedHash: null,
-        status: "idle",
-        lastOutput: null,
+        status: initStatus,
+        lastOutput: initOutput,
         lastError: null,
-        lastRunAt: null,
+        lastRunAt: initRunAt,
         createdAt: now,
         updatedAt: now,
         meta: {
-          attachments: [asset]
+          attachments: [asset],
+          ...input.transcript?.trim() ? { audioTranscript: input.transcript.trim() } : {}
         }
       };
       doc.cards.push(created);
@@ -32448,6 +33382,49 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
       );
       return { results };
     }
+    case "peek_field": {
+      const target = typeof input.to === "string" && input.to.trim() ? input.to.trim() : fieldName;
+      const fields = store.listFields();
+      if (!fields.includes(target)) {
+        return {
+          exists: false,
+          field: target,
+          title: target,
+          cardCount: 0,
+          boxCount: 0,
+          wireCount: 0,
+          miniNodes: [],
+          miniWires: []
+        };
+      }
+      const doc = loadDocFast(store, target);
+      const miniNodes = [];
+      for (const b of doc.boxes.slice(0, 16)) {
+        miniNodes.push({ x: b.x, y: b.y, w: b.w, h: b.h, color: b.color || "paper", isBox: true });
+      }
+      const centerById = /* @__PURE__ */ new Map();
+      for (const b of doc.boxes) centerById.set(b.id, { x: b.x + b.w / 2, y: b.y + b.h / 2 });
+      for (const c of doc.cards) centerById.set(c.id, { x: c.x + (c.w || 260) / 2, y: c.y + (c.h || 100) / 2 });
+      for (const c of doc.cards.slice(0, 56)) {
+        miniNodes.push({ x: c.x, y: c.y, w: c.w || 260, h: c.h || 100, color: c.color || "paper" });
+      }
+      const miniWires = [];
+      for (const w of doc.wires.slice(0, 44)) {
+        const a = centerById.get(w.fromId);
+        const b = centerById.get(w.toId);
+        if (a && b) miniWires.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+      }
+      return {
+        exists: true,
+        field: target,
+        title: doc.title || target,
+        cardCount: doc.cards.length,
+        boxCount: doc.boxes.length,
+        wireCount: doc.wires.length,
+        miniNodes,
+        miniWires
+      };
+    }
     case "answer_ask": {
       const answer = input.answer ?? input.text;
       if (!input.cardId || typeof answer !== "string") {
@@ -33578,7 +34555,9 @@ ${rows.join("\n")}`
           "answer_ask",
           "load_demo",
           "set_box",
-          "create_field"
+          "create_field",
+          "import_field",
+          "peek_field"
         ]),
         field: external_exports.string().optional(),
         to: external_exports.string().optional(),
@@ -33704,6 +34683,9 @@ ${rows.join("\n")}`
         base64Data: external_exports.string(),
         cardId: external_exports.string().optional(),
         text: external_exports.string().optional(),
+        transcript: external_exports.string().optional(),
+        waveform: external_exports.array(external_exports.number()).optional(),
+        durationSec: external_exports.number().optional(),
         x: external_exports.number().optional(),
         y: external_exports.number().optional()
       },
@@ -33718,6 +34700,9 @@ ${rows.join("\n")}`
         buffer,
         cardId: args.cardId,
         text: args.text,
+        transcript: args.transcript,
+        waveform: args.waveform,
+        durationSec: args.durationSec,
         x: args.x,
         y: args.y,
         author: "user"
@@ -34220,6 +35205,9 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
           buffer,
           cardId: typeof body.cardId === "string" ? body.cardId : void 0,
           text: typeof body.text === "string" ? body.text : void 0,
+          transcript: typeof body.transcript === "string" ? body.transcript : void 0,
+          waveform: Array.isArray(body.waveform) ? body.waveform.filter((n) => typeof n === "number") : void 0,
+          durationSec: typeof body.durationSec === "number" ? body.durationSec : void 0,
           x: typeof body.x === "number" ? body.x : void 0,
           y: typeof body.y === "number" ? body.y : void 0,
           author: "user"

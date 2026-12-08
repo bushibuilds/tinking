@@ -40,7 +40,7 @@ export type TriggerOrigin =
   | "manual"
   | "cron";
 
-export type MediaKind = "image" | "video" | "document" | "file";
+export type MediaKind = "image" | "video" | "audio" | "model3d" | "document" | "file";
 
 export interface AttachmentItem {
   assetId: string;
@@ -49,6 +49,10 @@ export interface AttachmentItem {
   sizeBytes: number;
   kind: MediaKind;
   textExcerpt?: string;
+  /** Normalized 0..1 peak amplitudes (e.g. 44 bars) for inline audio waveform display. */
+  waveform?: number[];
+  /** Audio/media duration in seconds. */
+  durationSec?: number;
   createdAt: string;
   /** Set when a Field file was opened without this file in it: the card says so instead of waiting. */
   missing?: boolean;
@@ -82,16 +86,78 @@ export interface AiMediaItem {
   missing?: boolean;
 }
 
+export interface SocialPostMeta {
+  platform: "x" | "bluesky" | "reddit" | "tiktok" | "instagram";
+  authorName: string;
+  authorHandle?: string;
+  text: string;
+  publishedAt?: string;
+  stats?: string;
+}
+
+export interface CitationMeta {
+  source: "arxiv" | "doi" | "pubmed";
+  identifier: string;
+  title: string;
+  authors: string[];
+  year?: string;
+  venue?: string;
+  abstract?: string;
+  pdfUrl?: string;
+  apa: string;
+  bibtex: string;
+}
+
+export interface GitHubMeta {
+  kind: "repo" | "issue" | "pr" | "blob";
+  repo: string;
+  title: string;
+  state?: string;
+  number?: number;
+  author?: string;
+  stars?: number;
+  language?: string;
+  filePath?: string;
+  lineStart?: number;
+  lineEnd?: number;
+  codeSnippet?: string;
+  body?: string;
+}
+
+export interface MapMeta {
+  label: string;
+  lat?: number;
+  lon?: number;
+  zoom?: number;
+  query?: string;
+}
+
 export interface UnfurledLink {
   url: string;
   domain: string;
-  kind: "webpage" | "image" | "video" | "pdf";
+  kind:
+    | "webpage"
+    | "image"
+    | "video"
+    | "audio"
+    | "pdf"
+    | "social"
+    | "citation"
+    | "github"
+    | "embed_audio"
+    | "map";
   title: string;
   description?: string;
   siteName?: string;
   previewAssetId?: string | null;
   remoteMediaUrl?: string | null;
   mimeType?: string;
+  /** Extracted clean article text so AI Tinks can read the linked page, not only its title. */
+  readableText?: string;
+  social?: SocialPostMeta;
+  citation?: CitationMeta;
+  github?: GitHubMeta;
+  map?: MapMeta;
   fetchedAt: string;
 }
 
@@ -279,6 +345,21 @@ export interface CardMeta {
   userResizedH?: boolean;
   /** Controls whether an image Tink shows only the image ("frameless", default) or the full Tink card ("card"). */
   imageCardMode?: "frameless" | "card";
+  /** Transcript text for voice notes & audio Tinks (readable by AI Tinks and searchable). */
+  audioTranscript?: string;
+  /** Back-link metadata for a quote Tink pulled from a PDF page. */
+  pdfQuote?: {
+    sourceCardId?: string;
+    assetId?: string;
+    pdfTitle: string;
+    page: number;
+  };
+  /** Quantized freehand ink strokes on a sketch Tink. */
+  sketch?: {
+    w: number;
+    h: number;
+    strokes: Array<{ c: string; w: number; pts: number[] }>;
+  };
   /**
    * SHA-256 of the text after an edit that changed only the `[...]` options of an agent or
    * chat card. While it matches the text, a commit or adopt of that edit never starts a run.

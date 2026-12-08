@@ -86,6 +86,7 @@ export interface SyncPayload {
     | "set_box"
     | "create_field"
     | "import_field"
+    | "peek_field"
     | "restore_hello"
     | "answer_ask";
   field: string;
@@ -139,6 +140,9 @@ export interface UploadAssetPayload {
   base64Data: string;
   cardId?: string;
   text?: string;
+  transcript?: string;
+  waveform?: number[];
+  durationSec?: number;
   x?: number;
   y?: number;
 }

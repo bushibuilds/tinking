@@ -1813,10 +1813,33 @@ export function compileSubgraph(
   }
 
   if (unfurls.length > 0) {
-    const linkBlocks = unfurls.map(
-      (u) =>
-        `- **${u.title}** (${u.domain}, ${u.kind}): ${u.url}${u.description ? `\n  ${u.description}` : ""}`,
-    );
+    const linkBlocks = unfurls.map((u) => {
+      let line = `- **${u.title}** (${u.domain}, ${u.kind}): ${u.url}`;
+      if (u.citation) {
+        const c = u.citation;
+        line += `\n  Citation (${c.source.toUpperCase()} ${c.identifier}): ${c.authors.join(", ")}${c.year ? ` (${c.year})` : ""}${c.venue ? ` · ${c.venue}` : ""}`;
+        if (c.abstract && excerptFits(c.abstract, true)) {
+          line += `\n  Abstract: ${c.abstract}`;
+        }
+      } else if (u.social) {
+        const s = u.social;
+        line += `\n  Social Post (${s.platform} · ${s.authorName}${s.authorHandle ? ` ${s.authorHandle}` : ""}): ${s.text}`;
+      } else if (u.github) {
+        const g = u.github;
+        line += `\n  GitHub (${g.kind} · ${g.repo}${g.state ? ` · ${g.state}` : ""}): ${g.title}`;
+        if (g.codeSnippet && excerptFits(g.codeSnippet, true)) {
+          line += `\n  \`\`\`${g.language || ""}\n${g.codeSnippet}\n  \`\`\``;
+        } else if (g.body && excerptFits(g.body, true)) {
+          line += `\n  ${g.body}`;
+        }
+      } else {
+        if (u.description) line += `\n  ${u.description}`;
+        if (u.readableText && excerptFits(u.readableText, true)) {
+          line += `\n  Article Text:\n\`\`\`text\n${u.readableText}\n\`\`\``;
+        }
+      }
+      return line;
+    });
     sections.push(`## Linked Resources\n${linkBlocks.join("\n")}`);
   }
 
@@ -2400,6 +2423,13 @@ export class FieldStore {
         if (input.locked !== undefined) existing.locked = input.locked;
         if (input.meta) {
           existing.meta = { ...(existing.meta ?? {}), ...input.meta };
+          if (typeof input.meta.audioTranscript === "string" && existing.meta.attachments) {
+            const tr = input.meta.audioTranscript.trim();
+            existing.meta.attachments = existing.meta.attachments.map((att) =>
+              att.kind === "audio" ? { ...att, textExcerpt: tr || undefined } : att,
+            );
+            markWiredAiCardsStale(doc, existing);
+          }
         }
         if (input.x !== undefined && input.y !== undefined && !existing.meta?.pinned) {
           existing.meta = { ...(existing.meta ?? {}), pinned: true };
@@ -3245,6 +3275,9 @@ export class FieldStore {
       buffer: Buffer;
       cardId?: string;
       text?: string;
+      transcript?: string;
+      waveform?: number[];
+      durationSec?: number;
       x?: number;
       y?: number;
       author?: Author;
@@ -3255,6 +3288,11 @@ export class FieldStore {
       input.filename,
       input.mimeType,
       input.buffer,
+      {
+        textExcerpt: input.transcript,
+        waveform: input.waveform,
+        durationSec: input.durationSec,
+      },
     );
 
     const card = withFieldLock(this.dataDir, fieldName, () => {
@@ -3275,6 +3313,7 @@ export class FieldStore {
           existing.meta = {
             ...(existing.meta ?? {}),
             attachments: [...prevAtts, asset],
+            ...(input.transcript?.trim() ? { audioTranscript: input.transcript.trim() } : {}),
           };
         }
         const prevText = existing.text;
@@ -3300,7 +3339,13 @@ export class FieldStore {
         return existing;
       }
 
-      const w = DEFAULT_CARD_W + 24;
+      const isTabularFile =
+        !input.text?.trim() &&
+        (/\.(?:csv|tsv)$/i.test(asset.name) ||
+          asset.mimeType === "text/csv" ||
+          asset.mimeType === "text/tab-separated-values");
+
+      const w = isTabularFile ? Math.max(DEFAULT_CARD_W + 64, 320) : DEFAULT_CARD_W + 24;
       const h = asset.kind === "image" || asset.kind === "video" ? 210 : DEFAULT_CARD_H + 36;
       const spot =
         input.x !== undefined && input.y !== undefined
@@ -3309,7 +3354,22 @@ export class FieldStore {
 
       const baseText = input.text?.trim()
         ? `${input.text.trim()}\n${refToken}`
-        : `**${asset.name}**\n${refToken}`;
+        : isTabularFile
+          ? `/data\n${refToken}`
+          : `**${asset.name}**\n${refToken}`;
+
+      let initStatus: CardStatus = "idle";
+      let initOutput: unknown = null;
+      let initRunAt: string | null = null;
+      if (isTabularFile && (input.author ?? "user") === "user") {
+        try {
+          initOutput = loadDataCard(parseCard(baseText), this.dataDir, [asset], this.dataDir);
+          initStatus = "ran";
+          initRunAt = now;
+        } catch {
+          initStatus = "idle";
+        }
+      }
 
       const created: Card = {
         id: makeId("card"),
@@ -3318,19 +3378,25 @@ export class FieldStore {
         w,
         h,
         text: baseText,
-        color: asset.kind === "image" || asset.kind === "video" ? "paper" : "sky",
+        color:
+          asset.kind === "image" || asset.kind === "video"
+            ? "paper"
+            : asset.kind === "audio"
+              ? "butter"
+              : "sky",
         boxId: null,
         locked: false,
         author: input.author ?? "user",
         adoptedHash: null,
-        status: "idle",
-        lastOutput: null,
+        status: initStatus,
+        lastOutput: initOutput,
         lastError: null,
-        lastRunAt: null,
+        lastRunAt: initRunAt,
         createdAt: now,
         updatedAt: now,
         meta: {
           attachments: [asset],
+          ...(input.transcript?.trim() ? { audioTranscript: input.transcript.trim() } : {}),
         },
       };
       doc.cards.push(created);
