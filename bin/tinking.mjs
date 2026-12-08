@@ -7259,7 +7259,7 @@ import * as path5 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.6.0";
+var VERSION = "0.7.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -7291,9 +7291,11 @@ var MAX_WATCH_DISPATCHES_PER_EPOCH = 4;
 var MAX_CRON_DISPATCHES_PER_EPOCH = 16;
 var DEFAULT_CARD_W = 248;
 var DEFAULT_CARD_H = 98;
+var DEFAULT_AGENT_W = 500;
+var DEFAULT_AGENT_H = 180;
 var DEFAULT_TERM_W = 440;
 var DEFAULT_TERM_H = 248;
-var DEFAULT_CHAT_W = 460;
+var DEFAULT_CHAT_W = 480;
 var DEFAULT_CHAT_H = 500;
 var DEFAULT_BOX_W = 420;
 var DEFAULT_BOX_H = 280;
@@ -8322,7 +8324,8 @@ async function unfurlUrl(dataDir, rawUrl, customFetch, opts) {
   const rawCt = (response.headers.get("content-type") ?? "").toLowerCase();
   const mimeType = rawCt.split(";")[0].trim() || inferMimeType(urlBaseName, "text/html");
   const fetchedAt = (/* @__PURE__ */ new Date()).toISOString();
-  if (mimeType.startsWith("image/") || IMAGE_EXTS.has(urlExt)) {
+  const isHtmlMime = mimeType === "text/html" || mimeType === "application/xhtml+xml";
+  if (mimeType.startsWith("image/") || !isHtmlMime && IMAGE_EXTS.has(urlExt)) {
     const buf = await readResponseBufferWithLimit(response, MAX_IMAGE_UNFURL_BYTES);
     const resolvedMime = mimeType.startsWith("image/") ? mimeType : inferMimeType(urlBaseName, "image/png");
     const asset = storeAssetBuffer(dataDir, urlBaseName, resolvedMime, buf);
@@ -8336,7 +8339,7 @@ async function unfurlUrl(dataDir, rawUrl, customFetch, opts) {
       fetchedAt
     };
   }
-  if (mimeType.startsWith("video/") || VIDEO_EXTS.has(urlExt)) {
+  if (mimeType.startsWith("video/") || !isHtmlMime && VIDEO_EXTS.has(urlExt)) {
     const buf = await readResponseBufferWithLimit(response, MAX_VIDEO_UNFURL_BYTES);
     const resolvedMime = mimeType.startsWith("video/") ? mimeType : inferMimeType(urlBaseName, "video/mp4");
     const asset = storeAssetBuffer(dataDir, urlBaseName, resolvedMime, buf);
@@ -9110,7 +9113,7 @@ var COMMANDS = [
     aliases: ["records", "types"],
     kind: "data",
     primary: true,
-    summary: "Holds a table other cards can use",
+    summary: "Holds a table other Tinks can use",
     hint: "Holds a table. Paste rows, or point at a file.",
     skeleton: "/data\n| item | qty |\n| --- | --- |\n| | |",
     example: "/data  | item | qty |"
@@ -9122,7 +9125,7 @@ var COMMANDS = [
     primary: true,
     needsInput: true,
     summary: "Filters, sorts and adds up a table",
-    hint: "Works on a table. Needs a data card wired in.",
+    hint: "Works on a table. Needs a data Tink wired in.",
     skeleton: "/compute |",
     example: "/compute filter qty > 2 | sum qty"
   },
@@ -9152,8 +9155,8 @@ var COMMANDS = [
     aliases: ["agent"],
     kind: "agent",
     primary: true,
-    summary: "Asks an AI; the answer lands here",
-    hint: "Asks your default AI.",
+    summary: "Asks an AI; can read & build on the Field",
+    hint: "Asks your default AI (can also add Tinks, Boxes, Wires & images to the Field).",
     skeleton: "/ai |",
     example: "/ai Summarise this box"
   },
@@ -9617,11 +9620,108 @@ function probeBinary(cmd) {
   binaryProbeCache.set(cmd, null);
   return null;
 }
+var CLAUDE_FIELD_ALLOWED_TOOLS = [
+  "mcp__tinking__field_open",
+  "mcp__tinking__field_read",
+  "mcp__tinking__field_put_card",
+  "mcp__tinking__field_put_box",
+  "mcp__tinking__field_wire",
+  "mcp__tinking__field_batch",
+  "mcp__tinking__field_ask",
+  "mcp__tinking__field_undo",
+  "mcp__tinking__field_add_link",
+  "mcp__tinking__field_attach_file",
+  "mcp__tinking__field_agents",
+  "mcp__tinking__field_tidy",
+  "WebSearch",
+  "WebFetch"
+].join(",");
+var CLAUDE_RECURSIVE_DISALLOWED_TOOLS = [
+  "mcp__tinking__field_run",
+  "mcp__tinking__field_claim_step",
+  "mcp__tinking__field_complete_step"
+].join(",");
+function resolveTinkingCliScript() {
+  if (!LOCAL_MACHINE) return null;
+  const proc = globalThis.process;
+  const candidates = [];
+  const arg1 = proc?.argv?.[1];
+  if (arg1 && arg1.endsWith(`${BRAND}.mjs`)) {
+    candidates.push(path.resolve(arg1));
+  }
+  const metaDir = import.meta.dirname;
+  if (metaDir) {
+    candidates.push(
+      path.resolve(metaDir, `${BRAND}.mjs`),
+      path.resolve(metaDir, "..", "bin", `${BRAND}.mjs`),
+      path.resolve(metaDir, "../..", "bin", `${BRAND}.mjs`),
+      path.resolve(metaDir, "../../..", "bin", `${BRAND}.mjs`)
+    );
+  }
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        return candidate;
+      }
+    } catch {
+    }
+  }
+  return probeBinary(BRAND);
+}
+function buildClaudeMcpArgs(dataDir) {
+  const out = [];
+  if (LOCAL_MACHINE) {
+    const cliPath = resolveTinkingCliScript();
+    if (cliPath) {
+      const proc = globalThis.process;
+      const isJs = cliPath.endsWith(".mjs") || cliPath.endsWith(".js");
+      const command = isJs && proc?.execPath ? proc.execPath : cliPath;
+      const mcpArgs = [
+        ...isJs && proc?.execPath ? [cliPath] : [],
+        "mcp",
+        "--harness=claude-code",
+        ...dataDir ? [`--data-dir=${dataDir}`] : []
+      ];
+      const mcpConfig = {
+        mcpServers: {
+          [BRAND]: {
+            type: "stdio",
+            command,
+            args: mcpArgs
+          }
+        }
+      };
+      out.push("--mcp-config", JSON.stringify(mcpConfig));
+    }
+  }
+  out.push("--allowedTools", CLAUDE_FIELD_ALLOWED_TOOLS);
+  out.push("--disallowedTools", CLAUDE_RECURSIVE_DISALLOWED_TOOLS);
+  return out;
+}
 function buildCleanEnv(stripClaudeNesting) {
   const env2 = { ...env };
   if (stripClaudeNesting) {
     delete env2.CLAUDECODE;
     delete env2.CLAUDE_CODE_ENTRYPOINT;
+  }
+  if (LOCAL_MACHINE) {
+    const proc = globalThis.process;
+    const extraDirs = [];
+    if (proc?.execPath) {
+      extraDirs.push(path.dirname(proc.execPath));
+    }
+    if (env2.HOME) {
+      extraDirs.push(path.join(env2.HOME, ".local", "bin"));
+    }
+    if (extraDirs.length > 0) {
+      const existing = (env2.PATH ?? "").split(path.delimiter).filter(Boolean);
+      for (const dir of extraDirs.reverse()) {
+        if (!existing.includes(dir)) {
+          existing.unshift(dir);
+        }
+      }
+      env2.PATH = existing.join(path.delimiter);
+    }
   }
   return env2;
 }
@@ -9708,7 +9808,7 @@ function createBuiltinAdapters() {
       if (params.effort) {
         args.push("--effort", params.effort);
       }
-      args.push("--disallowedTools", "mcp__tinking__*");
+      args.push(...buildClaudeMcpArgs(params.dataDir));
       if (params.sessionId && !isSafeSessionId(params.sessionId)) {
         throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
       }
@@ -10197,12 +10297,18 @@ function countAskOptions(card, parsed) {
 function estimateVisualCardSize(card, parsed) {
   const p = parsed ?? parseCard(card.text);
   if (p.kind === "chat") {
+    const cw = card.meta?.userResized && card.w ? card.w : Math.max(card.w || DEFAULT_CHAT_W, 360);
+    const ch = card.meta?.userResizedH && card.h ? card.h : Math.max(card.h || DEFAULT_CHAT_H, 340);
     return {
-      w: Math.max(card.w || DEFAULT_CHAT_W, 360),
-      h: Math.max(card.h || DEFAULT_CHAT_H, 340)
+      w: Math.max(cw, 220),
+      h: Math.max(ch, 200)
     };
   }
-  const w = Math.max(card.w || DEFAULT_CARD_W, 180);
+  const rawW = card.w || DEFAULT_CARD_W;
+  const w = !card.meta?.userResized && p.kind === "agent" && rawW <= DEFAULT_CARD_W ? DEFAULT_AGENT_W : Math.max(rawW, 140);
+  if (card.meta?.userResizedH && card.h) {
+    return { w, h: Math.max(64, Math.ceil(card.h)) };
+  }
   const hasOutput = card.lastOutput !== void 0 && card.lastOutput !== null;
   let heuristicH;
   if (p.kind === "shell") {
@@ -10248,10 +10354,12 @@ function estimateVisualCardSize(card, parsed) {
     if (isProposal || p.kind === "agent") {
       h += 38;
     }
-    heuristicH = Math.max(card.h || DEFAULT_CARD_H, Math.ceil(h + 18));
+    const baseMinH = p.kind === "agent" ? DEFAULT_AGENT_H : DEFAULT_CARD_H;
+    heuristicH = Math.max(card.h || baseMinH, Math.ceil(h + 18));
   }
   if (typeof card.meta?.measuredH === "number" && Number.isFinite(card.meta.measuredH) && card.meta.measuredH > 0 && card.meta.measuredTextHash === sha256(card.text) && card.meta.measuredHasOutput === hasOutput) {
-    return { w, h: Math.max(Math.ceil(card.meta.measuredH), heuristicH) };
+    const cappedMeasuredH = p.kind === "agent" && !card.meta?.userResizedH ? Math.min(Math.ceil(card.meta.measuredH), 560) : Math.ceil(card.meta.measuredH);
+    return { w, h: Math.max(cappedMeasuredH, heuristicH) };
   }
   return { w, h: heuristicH };
 }
@@ -12603,7 +12711,17 @@ var FieldStore = class {
         }
         if (input.x !== void 0) existing.x = input.x;
         if (input.y !== void 0) existing.y = input.y;
-        if (input.w !== void 0) existing.w = input.w;
+        if (input.w !== void 0) {
+          existing.w = input.w;
+        } else if (textChanged && !existing.meta?.userResized) {
+          if (parsed.kind === "agent" && existing.w <= DEFAULT_CARD_W) {
+            existing.w = DEFAULT_AGENT_W;
+          } else if (parsed.kind === "chat" && existing.w < 360) {
+            existing.w = DEFAULT_CHAT_W;
+          } else if (parsed.kind === "shell" && existing.w <= DEFAULT_CARD_W) {
+            existing.w = DEFAULT_TERM_W;
+          }
+        }
         if (input.h !== void 0) existing.h = input.h;
         if (input.color !== void 0) existing.color = input.color;
         if (input.boxId !== void 0) existing.boxId = input.boxId;
@@ -12635,8 +12753,8 @@ var FieldStore = class {
         }
         return existing;
       }
-      const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : parsed.kind === "chat" ? DEFAULT_CHAT_W : DEFAULT_CARD_W);
-      const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : parsed.kind === "chat" ? DEFAULT_CHAT_H : DEFAULT_CARD_H);
+      const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : parsed.kind === "chat" ? DEFAULT_CHAT_W : parsed.kind === "agent" ? DEFAULT_AGENT_W : DEFAULT_CARD_W);
+      const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : parsed.kind === "chat" ? DEFAULT_CHAT_H : parsed.kind === "agent" ? DEFAULT_AGENT_H : DEFAULT_CARD_H);
       const spot = seedCardPlacement(doc, input, w, h);
       const author = input.author ?? "user";
       const explicitXY = input.x !== void 0 && input.y !== void 0;
@@ -12714,6 +12832,7 @@ var FieldStore = class {
         }
         const card = doc.cards.find((c) => c.id === cardId);
         if (!card) continue;
+        if (card.meta?.userResizedH) continue;
         const cardKind = parseCard(card.text).kind;
         if (cardKind === "chat" || cardKind === "shell") continue;
         const measuredH = Math.ceil(rawH);
@@ -12733,7 +12852,7 @@ var FieldStore = class {
       return this.writeDoc(doc, false, false);
     });
   }
-  moveCard(fieldName, cardId, x, y, w, h) {
+  moveCard(fieldName, cardId, x, y, w, h, resizeOpts) {
     return withFieldLock(this.dataDir, fieldName, () => {
       const ro = this.loadReadOnly(fieldName);
       const idx = ro.cards.findIndex((c) => c.id === cardId);
@@ -12741,10 +12860,18 @@ var FieldStore = class {
         throw new Error(`Card not found: ${cardId}`);
       }
       const prev = ro.cards[idx];
+      const nextUserResized = resizeOpts?.userResized !== void 0 ? resizeOpts.userResized : w !== void 0 && w !== prev.w ? true : prev.meta?.userResized;
+      const nextUserResizedH = resizeOpts?.userResizedH !== void 0 ? resizeOpts.userResizedH : prev.meta?.userResizedH;
+      const nextMeta = {
+        ...prev.meta ?? {},
+        pinned: true,
+        ...nextUserResized !== void 0 ? { userResized: nextUserResized } : {},
+        ...nextUserResizedH !== void 0 ? { userResizedH: nextUserResizedH } : {},
+        ...nextUserResizedH && h !== void 0 ? { measuredH: Math.ceil(h) } : {}
+      };
       const nextCard = {
         ...prev,
-        // A human drag is an explicit position; layout keeps it unless it truly overlaps.
-        ...prev.meta?.pinned ? {} : { meta: { ...prev.meta ?? {}, pinned: true } },
+        meta: nextMeta,
         x,
         y,
         ...w !== void 0 ? { w } : {},
@@ -12876,6 +13003,16 @@ var FieldStore = class {
         existing.toId = input.toId;
         existing.kind = kind;
         if (input.label !== void 0) existing.label = input.label;
+        if (input.fromSide !== void 0) {
+          existing.fromSide = input.fromSide;
+        } else if (endpointsChanged) {
+          delete existing.fromSide;
+        }
+        if (input.toSide !== void 0) {
+          existing.toSide = input.toSide;
+        } else if (endpointsChanged) {
+          delete existing.toSide;
+        }
         doc.wires = doc.wires.filter(
           (w) => w.id === existing.id || !(w.fromId === existing.fromId && w.toId === existing.toId && w.kind === existing.kind)
         );
@@ -12894,6 +13031,8 @@ var FieldStore = class {
         toId: input.toId,
         kind,
         label: input.label ?? "",
+        ...input.fromSide ? { fromSide: input.fromSide } : {},
+        ...input.toSide ? { toSide: input.toSide } : {},
         author: input.author ?? "user",
         armedHash: null
       };
@@ -12999,8 +13138,8 @@ var FieldStore = class {
             if (input.x === void 0 || input.y === void 0) {
               omittedXYCount++;
             }
-            const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : parsed.kind === "chat" ? DEFAULT_CHAT_W : DEFAULT_CARD_W);
-            const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : parsed.kind === "chat" ? DEFAULT_CHAT_H : DEFAULT_CARD_H);
+            const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : parsed.kind === "chat" ? DEFAULT_CHAT_W : parsed.kind === "agent" ? DEFAULT_AGENT_W : DEFAULT_CARD_W);
+            const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : parsed.kind === "chat" ? DEFAULT_CHAT_H : parsed.kind === "agent" ? DEFAULT_AGENT_H : DEFAULT_CARD_H);
             const spot = seedCardPlacement(doc, input, w, h);
             const cardAuthor = input.author ?? defaultAuthor;
             const explicitXY = input.x !== void 0 && input.y !== void 0;
@@ -13057,6 +13196,8 @@ var FieldStore = class {
               toId: input.toId,
               kind,
               label: input.label ?? "",
+              ...input.fromSide ? { fromSide: input.fromSide } : {},
+              ...input.toSide ? { toSide: input.toSide } : {},
               author: input.author ?? defaultAuthor,
               armedHash: null
             });
@@ -16051,6 +16192,8 @@ var DispatchSupervisor = class {
           turn = (card.meta.sessionTurnCount ?? 1) + 1;
         }
         let promptText;
+        const fieldToolsNote = `[Field Interaction Tools]
+You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools (\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). Whenever the person asks you to add, map, build, arrange, wire, or attach items or images on the Field, actually place them on field "${job.fieldName}" using those tools (use \`field_batch\` with \`autoLayout: true\` or Boxes for clean layouts, and use \`field_add_link\` with direct image or web URLs to unfurl online images/cards onto the Field). Never overwrite or delete your own running Tink ("${job.cardId}"); summarize what you added in your reply.`;
         if (isChat) {
           const msgs = card.meta?.chatMessages ?? [];
           const lastUser = [...msgs].reverse().find((m) => m.role === "user");
@@ -16058,6 +16201,7 @@ var DispatchSupervisor = class {
           if (!resumed) {
             const parts = [];
             if (orientation) parts.push(orientation);
+            parts.push(fieldToolsNote);
             if (parsed.body.trim()) {
               parts.push(`[System / Topic Framing]
 ${parsed.body.trim()}`);
@@ -16081,15 +16225,22 @@ ${userPrompt}`;
           const turns = parsed.turns && parsed.turns.length > 0 ? parsed.turns : [parsed.body || card.text];
           const latestPrompt = turns[turns.length - 1] ?? "";
           if (!resumed) {
-            promptText = subgraph.promptEnvelope;
+            promptText = `${subgraph.promptEnvelope}
+
+${fieldToolsNote}`;
           } else if (ctxHash !== card.meta?.lastSentContextHash) {
             promptText = `[Updated wired inputs on the Field]
 ${wiredContextText}
 
+${fieldToolsNote}
+
 [Instruction]
 ${latestPrompt}`;
           } else {
-            promptText = latestPrompt;
+            promptText = `${fieldToolsNote}
+
+[Instruction]
+${latestPrompt}`;
           }
         }
         const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -16124,6 +16275,7 @@ ${latestPrompt}`;
       const result = await prep.resolved.adapter.run({
         cardId: job.cardId,
         fieldName: job.fieldName,
+        dataDir: this.store.getDataDir(),
         prompt: prep.promptText,
         model: prep.resolved.model,
         effort: prep.resolved.effort,
@@ -30624,7 +30776,7 @@ function loadDocFast(store, fieldName) {
 }
 function cardChanged(a, b) {
   if (a === b) return false;
-  if (a.updatedAt !== b.updatedAt || a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.boxId !== b.boxId || a.status !== b.status || a.text !== b.text || a.color !== b.color || a.locked !== b.locked || a.author !== b.author || a.adoptedHash !== b.adoptedHash || a.lastRunAt !== b.lastRunAt || a.lastError !== b.lastError || a.meta?.measuredH !== b.meta?.measuredH) {
+  if (a.updatedAt !== b.updatedAt || a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.boxId !== b.boxId || a.status !== b.status || a.text !== b.text || a.color !== b.color || a.locked !== b.locked || a.author !== b.author || a.adoptedHash !== b.adoptedHash || a.lastRunAt !== b.lastRunAt || a.lastError !== b.lastError || a.meta?.measuredH !== b.meta?.measuredH || a.meta?.userResized !== b.meta?.userResized || a.meta?.userResizedH !== b.meta?.userResizedH || a.meta?.imageCardMode !== b.meta?.imageCardMode) {
     return true;
   }
   if ((a.lastOutput === null || typeof a.lastOutput !== "object") && a.lastOutput !== b.lastOutput) {
@@ -30638,7 +30790,7 @@ function boxChanged(a, b) {
 }
 function wireChanged(a, b) {
   if (a === b) return false;
-  return a.fromId !== b.fromId || a.toId !== b.toId || a.kind !== b.kind || a.label !== b.label || a.author !== b.author || a.armedHash !== b.armedHash;
+  return a.fromId !== b.fromId || a.toId !== b.toId || a.kind !== b.kind || a.label !== b.label || a.fromSide !== b.fromSide || a.toSide !== b.toSide || a.author !== b.author || a.armedHash !== b.armedHash;
 }
 function buildFieldSyncDelta(beforeDoc, afterDoc, baseRevision, action, supervisor, canRedo) {
   const beforeCards = /* @__PURE__ */ new Map();
@@ -30863,7 +31015,10 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
       if (!input.cardId || input.x === void 0 || input.y === void 0) {
         throw new Error("move_card requires cardId, x, y");
       }
-      store.moveCard(fieldName, input.cardId, input.x, input.y, input.w, input.h);
+      store.moveCard(fieldName, input.cardId, input.x, input.y, input.w, input.h, {
+        userResized: input.userResized,
+        userResizedH: input.userResizedH
+      });
       onFieldChanged?.(fieldName);
       return finishSync();
     }

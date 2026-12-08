@@ -19,7 +19,7 @@ function line(command: string): HTMLElement {
 export function openInstallDialog(): void {
   if (document.querySelector("dialog.install-dialog")) return;
   const prevFocus = document.activeElement as HTMLElement | null;
-  const title = "Run AI cards on your computer";
+  const title = "Run AI Tinks on your computer";
   const dlg = h("dialog", { class: "fw-dialog install-dialog", "aria-label": title });
   const close = h("button", { type: "button", class: "btn", text: "Close" });
   close.addEventListener("click", () => dlg.close());

@@ -2,6 +2,7 @@ import { CARD_COLORS, WIRE_KINDS } from "./constants.js";
 
 export type CardColor = (typeof CARD_COLORS)[number];
 export type WireKind = (typeof WIRE_KINDS)[number];
+export type WireSide = "top" | "right" | "bottom" | "left";
 
 /** `"imported"`: came from a Field file someone handed us; a proposal until adopted. */
 export type Author = "user" | "imported" | `agent:${string}`;
@@ -226,6 +227,12 @@ export interface CardMeta {
   runPid?: number | null;
   /** The author placed this card at an explicit x,y; layout keeps it unless it truly overlaps. */
   pinned?: boolean;
+  /** True once the person explicitly resized this Tink's width on the canvas. */
+  userResized?: boolean;
+  /** True once the person explicitly set a fixed height on this Tink (double-click handle resets). */
+  userResizedH?: boolean;
+  /** Controls whether an image Tink shows only the image ("frameless", default) or the full Tink card ("card"). */
+  imageCardMode?: "frameless" | "card";
   /**
    * SHA-256 of the text after an edit that changed only the `[...]` options of an agent or
    * chat card. While it matches the text, a commit or adopt of that edit never starts a run.
@@ -271,6 +278,8 @@ export interface Wire {
   id: string;
   fromId: string; // Card ID or Box ID
   toId: string;   // Card ID
+  fromSide?: WireSide;
+  toSide?: WireSide;
   kind: WireKind;
   label: string;
   author: Author;
@@ -406,6 +415,8 @@ export interface PutWireInput {
   id?: string;
   fromId: string;
   toId: string;
+  fromSide?: WireSide;
+  toSide?: WireSide;
   kind?: WireKind;
   label?: string;
   author?: Author;

@@ -1,6 +1,6 @@
 export const BRAND = "tinking" as const;
 export const BRAND_DISPLAY = "Tinking" as const;
-export const VERSION = "0.6.0" as const;
+export const VERSION = "0.7.0" as const;
 
 export const APP_URI = `ui://${BRAND}/canvas.html` as const;
 
@@ -36,9 +36,11 @@ export const MAX_WATCH_DISPATCHES_PER_EPOCH = 4;
 export const MAX_CRON_DISPATCHES_PER_EPOCH = 16;
 export const DEFAULT_CARD_W = 248;
 export const DEFAULT_CARD_H = 98;
+export const DEFAULT_AGENT_W = 500;
+export const DEFAULT_AGENT_H = 180;
 export const DEFAULT_TERM_W = 440;
 export const DEFAULT_TERM_H = 248;
-export const DEFAULT_CHAT_W = 460;
+export const DEFAULT_CHAT_W = 480;
 export const DEFAULT_CHAT_H = 500;
 export const DEFAULT_BOX_W = 420;
 export const DEFAULT_BOX_H = 280;

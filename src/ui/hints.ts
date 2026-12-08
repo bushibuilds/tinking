@@ -19,20 +19,20 @@ export function uxMeta(meta: unknown): UxMeta {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** Chip words: "Sees this box (5 cards)". */
+/** Chip words: "Sees this box (5 Tinks)". */
 export function scopeChip(s: CardScope): string {
   if (s.mode === "none") return "Sees nothing else";
-  if (s.mode === "wired") return `Sees ${plural(s.count, "wired card")}`;
-  if (s.mode === "box") return `Sees this box (${plural(s.count, "card")})`;
-  return `Sees the whole Field (${plural(s.count, "card")})`;
+  if (s.mode === "wired") return `Sees ${plural(s.count, "wired Tink")}`;
+  if (s.mode === "box") return `Sees this box (${plural(s.count, "Tink")})`;
+  return `Sees the whole Field (${plural(s.count, "Tink")})`;
 }
 
-/** Sentence words: "Sees the 5 cards in this box." */
+/** Sentence words: "Sees the 5 Tinks in this box." */
 export function scopeSentence(s: CardScope): string {
   if (s.mode === "none") return "Sees nothing else.";
-  if (s.mode === "wired") return s.count ? `Sees the ${plural(s.count, "card")} wired into it.` : "Sees nothing yet: no cards are wired in.";
-  if (s.mode === "box") return `Sees the ${plural(s.count, "card")} in this box.`;
-  return `Sees the whole Field (${plural(s.count, "card")}).`;
+  if (s.mode === "wired") return s.count ? `Sees the ${plural(s.count, "Tink")} wired into it.` : "Sees nothing yet: no Tinks are wired in.";
+  if (s.mode === "box") return `Sees the ${plural(s.count, "Tink")} in this box.`;
+  return `Sees the whole Field (${plural(s.count, "Tink")}).`;
 }
 
 /** Reads `key=value` options from the first line's `[...]`. */
@@ -93,15 +93,15 @@ export function editorHint(text: string, ctx: HintContext): EditorHint {
     return { text: `${lead} ${scopeSentence(ctx.scope)}` };
   }
   if (c.needsInput) {
-    if (ctx.wiredIn === 0) return { text: "Needs a data card wired in." };
-    return { text: c.hint.replace(/\s*Needs a data card wired in\.\s*$/, "") };
+    if (ctx.wiredIn === 0) return { text: "Needs a data Tink wired in." };
+    return { text: c.hint.replace(/\s*Needs a data (?:Tink|card) wired in\.\s*$/, "") };
   }
   return { text: c.hint };
 }
 
 export interface StampInfo { sentence: string; action?: { label: string; id: "run" | "stop" | "cancel" | "adopt" | "install" } }
 
-export const NEEDS_INSTALL_SENTENCE = "This card runs on your computer. Install Tinking to run it.";
+export const NEEDS_INSTALL_SENTENCE = "This Tink runs on your computer. Install Tinking to run it.";
 
 /** The proposal sentence for cards and wires that came from a Field file someone handed us. */
 export const IMPORTED_SENTENCE = "This came from a file. It will not run until you adopt it.";
@@ -122,7 +122,7 @@ export function stampInfo(status: CardStatus | "needs_install", author: string, 
     case "stale": return { sentence: "Out of date: something it depends on changed.", action: { label: "Run again", id: "run" } };
     case "blocked_trust": return { sentence: author === "imported" ? IMPORTED_SENTENCE : `${author} wrote this. It will not run until you adopt it.`, action: { label: "Adopt", id: "adopt" } };
     case "waiting_dep": return { sentence: "Waiting: a checklist wired into it still has open items." };
-    case "waiting_ask": return { sentence: "Waiting for your answer on this card." };
+    case "waiting_ask": return { sentence: "Waiting for your answer on this Tink." };
     case "error": return { sentence: `It stopped with a problem${lastError ? `: ${lastError.split("\n")[0].slice(0, 160)}` : "."}`, action: { label: "Run again", id: "run" } };
     case "skipped": return { sentence: "Skipped: the condition before it took the other path." };
     case "canceled": return { sentence: "Canceled before it finished.", action: { label: "Run again", id: "run" } };
@@ -149,7 +149,7 @@ export function receiptLine(r: CardReceipt, harnesses?: HarnessCatalogEntry[]): 
 export function receiptDetail(r: CardReceipt & { sawCount?: number; sawTruncated?: boolean }): string {
   const parts: string[] = [];
   if (r.effort) parts.push(`Effort ${r.effort}.`);
-  if (typeof r.sawCount === "number") parts.push(`It saw ${plural(r.sawCount, "card")}${r.sawTruncated ? ", cut short to fit" : ""}.`);
+  if (typeof r.sawCount === "number") parts.push(`It saw ${plural(r.sawCount, "Tink")}${r.sawTruncated ? ", cut short to fit" : ""}.`);
   if (r.sessionId) parts.push(`Session ${r.sessionId.slice(0, 8)}${r.resumed ? ", continued" : ""}.`);
   if (r.finishedAt) parts.push(`Finished ${new Date(r.finishedAt).toLocaleString()}.`);
   return parts.join(" ") || "No more detail recorded.";

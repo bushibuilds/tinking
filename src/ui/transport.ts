@@ -91,6 +91,8 @@ export interface SyncPayload {
   y?: number;
   w?: number;
   h?: number;
+  userResized?: boolean;
+  userResizedH?: boolean;
   lineIndex?: number;
   mode?: "deoverlap" | "relayout";
   heights?: Record<string, number>;

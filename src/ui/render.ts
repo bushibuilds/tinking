@@ -15,10 +15,14 @@ import type {
   UnfurledLink,
   Wire,
   WireKind,
+  WireSide,
 } from "../types.js";
 import {
   ClientSpatialIndex,
+  WIRE_SIDES,
+  computeDraftWirePath,
   computeWireCurve,
+  effectiveCardWidth,
   evalCubicBezier,
   evalCubicTangent,
   type Point2D,
@@ -295,10 +299,18 @@ export interface RenderState {
   focusedCardId: string | null;
   dropTargetBoxId: string | null;
   wireTargetCardId: string | null;
+  wireTargetSide?: WireSide | null;
   fileDropCardId: string | null;
   expandedResultIds: Set<string>;
   canMessage: boolean;
-  draftWire: { x1: number; y1: number; x2: number; y2: number } | null;
+  draftWire: {
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    fromSide?: WireSide;
+    toSide?: WireSide;
+  } | null;
   measuredCardHeights: Map<string, number>;
   chatDrafts: Map<string, string>;
   spatialIndex?: ClientSpatialIndex;
@@ -374,6 +386,8 @@ export interface RenderHandlers {
   onChatFocus: (card: Card) => void;
   onChatDraftChange: (cardId: string, draft: string) => void;
   onChatEditTitle: (card: Card) => void;
+  onToggleImageFrame?: (card: Card) => void;
+  onDropAgentAnswer?: (card: Card) => void;
   /** Site build: opens the Install dialog. */
   onInstall?: () => void;
 }
@@ -742,8 +756,8 @@ export function getRectForNode(
   }
   const card = doc.cards.find((c) => c.id === id);
   if (card) {
-    const h = measuredHeights?.get(card.id) || card.h || 98;
-    return { x: card.x, y: card.y, w: card.w, h };
+    const h = measuredHeights?.get(card.id) || (card.meta?.userResizedH ? card.h : 0) || card.h || 98;
+    return { x: card.x, y: card.y, w: effectiveCardWidth(card), h };
   }
   const box = doc.boxes.find((b) => b.id === id);
   if (box) return { x: box.x, y: box.y, w: box.w, h: box.h };
@@ -940,14 +954,14 @@ export function updateIncidentWireDom(
     const isUnarmed = trust === "unarmed" || trust === "disarmed_by_change";
     const curve =
       state.spatialIndex?.wireCurveById.get(wire.id) ||
-      computeWireCurve(fromRect, toRect, wire.kind);
+      computeWireCurve(fromRect, toRect, wire.kind, wire.fromSide, wire.toSide);
 
     if (existing) {
       const paths = existing.g.querySelectorAll("path");
       for (let i = 0; i < paths.length; i++) paths[i].setAttribute("d", curve.d);
       const badgeG = existing.g.querySelector<SVGGElement>(".wire-badge-group");
       if (badgeG) badgeG.setAttribute("transform", `translate(${curve.mid.x}, ${curve.mid.y})`);
-      existing.sig = `${curve.d}|${wire.kind}|${wire.label}|${isUnarmed}|${state.selectedWireId === wire.id}`;
+      existing.sig = `${curve.d}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`;
     } else {
       const isCompact = wire.label === "∴";
       const badgeTextStr = isCompact
@@ -971,7 +985,7 @@ export function updateIncidentWireDom(
       svg.appendChild(g);
       mountedWires.set(wire.id, {
         g,
-        sig: `${curve.d}|${wire.kind}|${wire.label}|${isUnarmed}|${state.selectedWireId === wire.id}`,
+        sig: `${curve.d}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`,
       });
     }
   }
@@ -1133,11 +1147,11 @@ export function renderWires(
     const isSelected = state.selectedWireId === wire.id;
     const curve =
       state.spatialIndex?.wireCurveById.get(wire.id) ||
-      computeWireCurve(fromRect, toRect, wire.kind);
+      computeWireCurve(fromRect, toRect, wire.kind, wire.fromSide, wire.toSide);
 
     const notTaken = isBranchNotTaken(wire, state);
     const quiet = isQuietWire(wire, cardIds, state.snapshot.parsed);
-    const sig = `${curve.d}|${wire.kind}|${wire.label}|${isUnarmed}|${isSelected}|${notTaken}|${quiet}`;
+    const sig = `${curve.d}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${isSelected}|${notTaken}|${quiet}`;
     const existing = mountedWires.get(wire.id);
     if (existing && existing.sig === sig) {
       continue;
@@ -1202,9 +1216,8 @@ export function renderWires(
 
   // Live draft wire preview
   if (state.draftWire) {
-    const { x1, y1, x2, y2 } = state.draftWire;
-    const dx = Math.max(40, Math.abs(x2 - x1) * 0.4);
-    const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+    const { x1, y1, x2, y2, fromSide, toSide } = state.draftWire;
+    const d = computeDraftWirePath({ x: x1, y: y1 }, { x: x2, y: y2 }, fromSide ?? "right", toSide);
     if (!draftWirePathEl) {
       draftWirePathEl = document.createElementNS(ns, "path");
       draftWirePathEl.setAttribute("fill", "none");
@@ -1218,6 +1231,43 @@ export function renderWires(
     draftWirePathEl.remove();
     draftWirePathEl = null;
   }
+}
+
+function appendFourSidePorts(
+  el: HTMLElement,
+  nodeId: string,
+  snapSide: WireSide | null,
+  titleText = "Drag to connect",
+): void {
+  for (const side of WIRE_SIDES) {
+    const p = document.createElement("div");
+    p.className = `fw-port port-${side}${snapSide === side ? " is-snap-target" : ""}`;
+    p.dataset.portOut = nodeId;
+    p.dataset.portSide = side;
+    p.title = titleText;
+    el.appendChild(p);
+  }
+}
+
+function appendCardResizeHandles(el: HTMLElement, cardId: string): void {
+  const re = document.createElement("div");
+  re.className = "resize-edge resize-e";
+  re.dataset.resizeCard = cardId;
+  re.dataset.resizeDir = "e";
+  el.appendChild(re);
+
+  const rs = document.createElement("div");
+  rs.className = "resize-edge resize-s";
+  rs.dataset.resizeCard = cardId;
+  rs.dataset.resizeDir = "s";
+  el.appendChild(rs);
+
+  const rh = document.createElement("div");
+  rh.className = "resize-handle";
+  rh.dataset.resizeCard = cardId;
+  rh.dataset.resizeDir = "se";
+  rh.title = "Drag to resize · Double-click to fit height";
+  el.appendChild(rh);
 }
 
 export function renderBoxes(
@@ -1272,13 +1322,13 @@ export function renderBoxes(
       <div class="box-header" data-box-drag="${escapeHtml(box.id)}">
         <span class="box-title">${escapeHtml(box.title || "Box")}</span>
         <span class="box-meta">
-          <span>${memberCount} card${memberCount === 1 ? "" : "s"}</span>
+          <span>${memberCount} Tink${memberCount === 1 ? "" : "s"}</span>
           <button class="box-delete-btn" type="button" aria-label="Delete box ${escapeHtml(box.title || "Box")}" title="Delete Box" data-box-delete="${escapeHtml(box.id)}">×</button>
         </span>
       </div>
-      <div class="fw-port port-out" data-port-out="${escapeHtml(box.id)}" title="Drag to wire Box context"></div>
       <div class="resize-handle" data-resize-box="${escapeHtml(box.id)}"></div>
     `;
+    appendFourSidePorts(el, box.id, null, "Drag to wire Box context");
 
     if (isSelected) {
       // The six colours, shown only while the box is selected.
@@ -1424,15 +1474,79 @@ function renderStructuredOutputPreview(
   return box;
 }
 
+const DIRECT_IMAGE_URL_RE = /^https?:\/\/\S+\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#]\S*)?$/i;
+
+export function extractDirectImageUrls(text: string): string[] {
+  const out: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (DIRECT_IMAGE_URL_RE.test(trimmed) && !/\/wiki\/(?:File|Image|Special):/i.test(trimmed)) {
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+export function isImageTink(card: Card, parsed?: ParsedCard): boolean {
+  const kind = parsed?.kind ?? "idea";
+  if (kind !== "idea") return false;
+  if (card.meta?.attachments?.some((a) => a.kind === "image" && !a.missing)) return true;
+  if (Object.values(card.meta?.unfurls ?? {}).some((u) => u.kind === "image")) return true;
+  return extractDirectImageUrls(card.text).length > 0;
+}
+
+export function isFramelessImageTink(card: Card, parsed?: ParsedCard): boolean {
+  if (!isImageTink(card, parsed)) return false;
+  if (card.meta?.imageCardMode === "card") return false;
+  if (card.meta?.imageCardMode === "frameless") return true;
+  return !hasExtraImageCaptionLines(card);
+}
+
+function hasExtraImageCaptionLines(card: Card): boolean {
+  const unfurlUrls = new Set(Object.keys(card.meta?.unfurls ?? {}));
+  for (const rawLine of card.text.split(/\r?\n/)) {
+    const t = rawLine.trim();
+    if (!t) continue;
+    if (isFileTokenLine(rawLine)) continue;
+    if (DIRECT_IMAGE_URL_RE.test(t)) continue;
+    if (unfurlUrls.has(t) && card.meta?.unfurls?.[t]?.kind === "image") continue;
+    return true;
+  }
+  return false;
+}
+
+function findPrimaryImagePreview(
+  card: Card,
+  handlers: RenderHandlers,
+): { src: string; alt: string } | null {
+  for (const att of card.meta?.attachments ?? []) {
+    if (att.kind === "image" && !att.missing) {
+      const url = handlers.resolveAssetUrl(att.assetId);
+      if (url) return { src: url, alt: att.name };
+    }
+  }
+  for (const u of Object.values(card.meta?.unfurls ?? {})) {
+    if (u.kind === "image") {
+      const assetUrl = u.previewAssetId ? handlers.resolveAssetUrl(u.previewAssetId) : null;
+      const remote = textOf(u.remoteMediaUrl || u.url);
+      const src = assetUrl || (/^https?:\/\//i.test(remote) ? remote : "");
+      if (src) return { src, alt: u.title || u.domain || "Image" };
+    }
+  }
+  const direct = extractDirectImageUrls(card.text)[0];
+  if (direct) return { src: direct, alt: "Image" };
+  return null;
+}
+
 function mediaImg(cls: string, src: string, alt: string, card: Card, handlers: RenderHandlers): HTMLImageElement {
   const img = document.createElement("img");
   img.className = cls;
   img.src = src;
   img.alt = alt;
   img.loading = "lazy";
+  img.draggable = false;
   img.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
-  img.addEventListener("pointerdown", (e) => e.stopPropagation());
-  img.addEventListener("click", (e) => {
+  img.addEventListener("dblclick", (e) => {
     e.stopPropagation();
     handlers.onOpenLightbox(src, alt);
   });
@@ -1450,30 +1564,35 @@ function mediaVideo(src: string, card: Card, handlers: RenderHandlers): HTMLVide
   return video;
 }
 
-function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement | null {
+function renderMediaSegments(
+  card: Card,
+  handlers: RenderHandlers,
+  framelessImagesOnly = false,
+): HTMLElement | null {
   const attachments = card.meta?.attachments || [];
   const unfurls = card.meta?.unfurls ? Object.values(card.meta.unfurls) : [];
-  if (attachments.length === 0 && unfurls.length === 0) return null;
+  const directImageUrls = extractDirectImageUrls(card.text);
+  if (attachments.length === 0 && unfurls.length === 0 && directImageUrls.length === 0) return null;
 
   const stack = document.createElement("div");
   stack.className = "fw-media-stack";
   const loading = (name: string) =>
     `<div class="fw-doc-chip"><span class="fw-loading">Tinking.... loading ${escapeHtml(name)}</span></div>`;
+  const renderedUrls = new Set<string>();
 
   // 1. Attached local/uploaded assets
   for (const att of attachments) {
+    if (framelessImagesOnly && att.kind !== "image") continue;
     const url = handlers.resolveAssetUrl(att.assetId);
     const wrap = document.createElement("div");
     wrap.className = "fw-media";
 
     if (att.missing) {
-      // Opened from a file that did not carry it: say so quietly instead of waiting for it forever.
       wrap.innerHTML = `<div class="fw-missing">${att.kind === "image" ? "picture" : att.kind === "video" ? "video" : "file"} not included</div>`;
     } else if (att.kind === "image" || att.kind === "video") {
       if (!url) wrap.innerHTML = loading(att.name);
       else wrap.appendChild(att.kind === "image" ? mediaImg("fw-media-img", url, att.name, card, handlers) : mediaVideo(url, card, handlers));
     } else {
-      // Document or generic file
       const chip = document.createElement("div");
       chip.className = "fw-doc-chip";
       const btn = document.createElement("button");
@@ -1499,16 +1618,25 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
 
   // 2. Unfurled web / image / video links
   for (const link of unfurls) {
-    const wrap = document.createElement("div");
-    wrap.className = "fw-media";
+    renderedUrls.add(link.url);
     const assetUrl = link.previewAssetId ? handlers.resolveAssetUrl(link.previewAssetId) : null;
+    const remoteImg = textOf(link.remoteMediaUrl || link.url);
     const name = link.title || link.domain;
 
-    if (link.kind === "image" && assetUrl) {
-      wrap.appendChild(mediaImg("fw-media-img", assetUrl, name, card, handlers));
-    } else if (link.kind === "video" && (assetUrl || /^https?:\/\//i.test(textOf(link.remoteMediaUrl)))) {
+    if (link.kind === "image" && (assetUrl || /^https?:\/\//i.test(remoteImg))) {
+      const wrap = document.createElement("div");
+      wrap.className = "fw-media";
+      renderedUrls.add(link.url);
+      wrap.appendChild(mediaImg("fw-media-img", assetUrl || remoteImg, name, card, handlers));
+      stack.appendChild(wrap);
+    } else if (!framelessImagesOnly && link.kind === "video" && (assetUrl || /^https?:\/\//i.test(textOf(link.remoteMediaUrl)))) {
+      const wrap = document.createElement("div");
+      wrap.className = "fw-media";
       wrap.appendChild(mediaVideo(assetUrl || textOf(link.remoteMediaUrl), card, handlers));
-    } else {
+      stack.appendChild(wrap);
+    } else if (!framelessImagesOnly) {
+      const wrap = document.createElement("div");
+      wrap.className = "fw-media";
       const cardEl = document.createElement("div");
       cardEl.className = "fw-unfurl-card";
       if (assetUrl) cardEl.appendChild(mediaImg("fw-unfurl-thumb", assetUrl, name, card, handlers));
@@ -1540,11 +1668,20 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
         cardEl.appendChild(desc);
       }
       wrap.appendChild(cardEl);
+      stack.appendChild(wrap);
     }
+  }
+
+  // 3. Direct image URLs not yet unfurled
+  for (const imgUrl of directImageUrls) {
+    if (renderedUrls.has(imgUrl)) continue;
+    const wrap = document.createElement("div");
+    wrap.className = "fw-media";
+    wrap.appendChild(mediaImg("fw-media-img", imgUrl, "Image", card, handlers));
     stack.appendChild(wrap);
   }
 
-  return stack;
+  return stack.childElementCount > 0 ? stack : null;
 }
 
 function renderShellCardContent(
@@ -1827,8 +1964,8 @@ function renderChatCard(
       .join(" · ");
     const hintStr =
       incomingWireCount > 0
-        ? `Start tinking with ${resolvedHarnessName} — reading ${incomingWireCount} wired card${incomingWireCount === 1 ? "" : "s"}, ask anything below.`
-        : `Start tinking with ${resolvedHarnessName} — wire any /data or note card in, or ask anything below.`;
+        ? `Start tinking with ${resolvedHarnessName} — reading ${incomingWireCount} wired Tink${incomingWireCount === 1 ? "" : "s"}, ask anything below.`
+        : `Start tinking with ${resolvedHarnessName} — wire any /data or note Tink in, or ask anything below.`;
     empty.innerHTML = `
       <div class="chat-empty-meta">${escapeHtml(metaStr)}</div>
       <div class="chat-empty-hint">${escapeHtml(hintStr)}</div>
@@ -1877,7 +2014,7 @@ function renderChatCard(
 
         // Copy and drop are handled by one delegated listener in app.ts.
         const ids = `data-card-id="${escapeHtml(card.id)}" data-msg-id="${escapeHtml(msg.id)}"`;
-        btns.innerHTML = `<button type="button" class="chat-action-btn" data-action="chat-copy-msg" ${ids}>Copy</button><button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" ${ids}>Drop as card</button>`;
+        btns.innerHTML = `<button type="button" class="chat-action-btn" data-action="chat-copy-msg" ${ids}>Copy</button><button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" ${ids}>Drop as Tink</button>`;
 
         footer.appendChild(btns);
         aEl.appendChild(footer);
@@ -2016,7 +2153,11 @@ export function renderCards(
     const incCount = state.spatialIndex
       ? (state.spatialIndex.wiresByNodeId.get(card.id)?.size ?? 0)
       : 0;
-    const contentSig = `${kind}|${card.w}|${card.h}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+    const effW = effectiveCardWidth(card, kind);
+    const hasImgMedia = isImageTink(card, parsed);
+    const framelessImg = isFramelessImageTink(card, parsed);
+    const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
+    const contentSig = `${kind}|${effW}|${card.h}|${card.meta?.userResized ? 1 : 0}|${card.meta?.userResizedH ? 1 : 0}|${card.meta?.imageCardMode ?? ""}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
     const existing = mountedCards.get(card.id);
     if (existing && existing.sig === contentSig) {
@@ -2028,44 +2169,86 @@ export function renderCards(
 
     const el = document.createElement("article");
     el.className = `field-card kind-${kind}`;
-    el.setAttribute("aria-label", parsed?.title || `Card ${card.id}`);
+    el.setAttribute("aria-label", parsed?.title || `Tink ${card.id}`);
     if (isSelected) el.classList.add("selected");
     if (isProposal) el.classList.add("is-proposal");
     if (isWireTarget) el.classList.add("wire-target");
     if (isFileDrop) el.classList.add("file-drop-target");
     if (isFocused) el.classList.add("focused-card");
     if (card.status === "error") el.classList.add("has-error");
+    if (framelessImg) el.classList.add("is-frameless-image");
 
     el.dataset.cardId = card.id;
     el.dataset.color = card.color || "paper";
     el.style.left = `${card.x}px`;
     el.style.top = `${card.y}px`;
-    el.style.width = `${card.w}px`;
+    el.style.width = `${effW}px`;
     if (kind === "shell") {
       el.style.height = `${Math.max(card.h || 240, 140)}px`;
     } else if (kind === "chat") {
-      el.style.height = `${Math.max(card.h || 500, 340)}px`;
+      el.style.height = `${Math.max(card.h || 500, 240)}px`;
       renderChatCard(el, card, parsed, trust, isProposal, isFocused, state, handlers);
-      const portIn = document.createElement("div");
-      portIn.className = "fw-port port-in";
-      el.appendChild(portIn);
-      const portOut = document.createElement("div");
-      portOut.className = "fw-port port-out";
-      portOut.dataset.portOut = card.id;
-      portOut.title = "Drag to wire";
-      el.appendChild(portOut);
-      const rh = document.createElement("div");
-      rh.className = "resize-handle";
-      rh.dataset.resizeCard = card.id;
-      el.appendChild(rh);
+      appendFourSidePorts(el, card.id, snapSide);
+      appendCardResizeHandles(el, card.id);
       if (existing) existing.el.replaceWith(el);
       else container.appendChild(el);
       mountedCards.set(card.id, { el, sig: contentSig });
       newlyMounted.push({ id: card.id, el });
       continue;
+    } else if (card.meta?.userResizedH && card.h) {
+      el.classList.add("user-resized-h");
+      el.style.height = `${Math.max(60, card.h)}px`;
     } else {
-      // Non-terminal cards hug their content naturally!
+      // Non-terminal Tinks hug their content naturally unless height-resized!
       el.style.height = "auto";
+    }
+
+    if (framelessImg) {
+      el.classList.add("no-head");
+      const body = document.createElement("div");
+      body.className = "card-body";
+      const mediaEl = renderMediaSegments(card, handlers, true);
+      if (mediaEl) body.appendChild(mediaEl);
+      el.appendChild(body);
+
+      const tools = document.createElement("div");
+      tools.className = "img-floating-tools";
+      const frameBtn = document.createElement("button");
+      frameBtn.type = "button";
+      frameBtn.className = "img-tool-btn";
+      frameBtn.dataset.toggleImageFrame = card.id;
+      const extraNote = hasExtraImageCaptionLines(card);
+      frameBtn.textContent = extraNote ? "Show Tink · note" : "Show Tink";
+      frameBtn.title = "Show the Tink card around this image";
+      frameBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handlers.onToggleImageFrame?.(card);
+      });
+      tools.appendChild(frameBtn);
+
+      const preview = findPrimaryImagePreview(card, handlers);
+      if (preview) {
+        const zoomBtn = document.createElement("button");
+        zoomBtn.type = "button";
+        zoomBtn.className = "img-tool-btn";
+        zoomBtn.textContent = "⤢";
+        zoomBtn.title = "View full image";
+        zoomBtn.setAttribute("aria-label", "View full image");
+        zoomBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onOpenLightbox(preview.src, preview.alt);
+        });
+        tools.appendChild(zoomBtn);
+      }
+      el.appendChild(tools);
+
+      appendFourSidePorts(el, card.id, snapSide);
+      appendCardResizeHandles(el, card.id);
+      if (existing) existing.el.replaceWith(el);
+      else container.appendChild(el);
+      mountedCards.set(card.id, { el, sig: contentSig });
+      newlyMounted.push({ id: card.id, el });
+      continue;
     }
 
     // Header
@@ -2198,14 +2381,29 @@ export function renderCards(
         });
       };
 
-      // Multi-turn thread display on agent cards split by `\n---\n`
+      // Multi-turn thread display on agent Tinks split by `\n---\n`
+      const stripLeadingAgentCmd = (firstLine: string): string => {
+        const cleaned = firstLine.replace(/^\s*\/[a-zA-Z][a-zA-Z0-9_-]*(?:\s+\[[^\]]*\])?\s*/, "");
+        return cleaned || firstLine;
+      };
+      const hasAgentResultOrRun =
+        kind === "agent" &&
+        ((typeof card.lastOutput === "string" && card.lastOutput.trim().length > 0) ||
+          card.status === "running" ||
+          card.status === "queued");
+
       if (kind === "agent" && card.text.includes("\n---\n")) {
+        const promptWrap = document.createElement("div");
+        promptWrap.className = "agent-prompt-block";
         const segments = card.text.split(/\n---\n/);
         let offset = 0;
         segments.forEach((seg, segIdx) => {
           const segLines = seg.split("\n");
           if (segIdx === 0) {
-            renderTextLines(segLines, offset, body);
+            const displaySegLines = hasAgentResultOrRun
+              ? [stripLeadingAgentCmd(segLines[0] || ""), ...segLines.slice(1)]
+              : segLines;
+            renderTextLines(displaySegLines, offset, promptWrap);
           } else {
             const turnWrap = document.createElement("div");
             turnWrap.className = "card-followup-turn";
@@ -2215,10 +2413,17 @@ export function renderCards(
             turnWrap.appendChild(lbl);
             const cleaned = segLines.map((l) => l.replace(/^>\s?/, ""));
             renderTextLines(cleaned, offset, turnWrap);
-            body.appendChild(turnWrap);
+            promptWrap.appendChild(turnWrap);
           }
           offset += segLines.length + 1;
         });
+        body.appendChild(promptWrap);
+      } else if (hasAgentResultOrRun) {
+        const promptWrap = document.createElement("div");
+        promptWrap.className = "agent-prompt-block";
+        const displayLines = [stripLeadingAgentCmd(lines[0] || ""), ...lines.slice(1)];
+        renderTextLines(displayLines, 0, promptWrap);
+        body.appendChild(promptWrap);
       } else {
         renderTextLines(lines, 0, body);
       }
@@ -2313,28 +2518,64 @@ export function renderCards(
         body.appendChild(n);
       }
       if (kind === "agent") {
-        if (ux.scope) {
-          const chip = document.createElement("button");
-          chip.type = "button";
-          chip.className = "scope-chip";
-          chip.dataset.scopeCard = card.id;
-          chip.title = "What this card reads when it runs. Tap to see or change.";
-          chip.textContent = scopeChip(liveScope(card, state.spatialIndex) ?? ux.scope);
-          body.appendChild(chip);
-        }
         const answer = typeof card.lastOutput === "string" ? card.lastOutput.trim() : "";
+        if (ux.scope || answer) {
+          const metaRow = document.createElement("div");
+          metaRow.className = "agent-meta-row";
+          if (ux.scope) {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "scope-chip";
+            chip.dataset.scopeCard = card.id;
+            chip.title = "What this Tink reads when it runs. Tap to see or change.";
+            chip.textContent = scopeChip(liveScope(card, state.spatialIndex) ?? ux.scope);
+            metaRow.appendChild(chip);
+          } else {
+            metaRow.appendChild(document.createElement("span"));
+          }
+          if (answer) {
+            const btns = document.createElement("div");
+            btns.className = "chat-turn-btns";
+            const copyBtn = document.createElement("button");
+            copyBtn.type = "button";
+            copyBtn.className = "chat-action-btn";
+            copyBtn.textContent = "Copy";
+            copyBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              void copyTextToClipboard(answer).then(() => {
+                copyBtn.textContent = "Copied";
+                window.setTimeout(() => (copyBtn.textContent = "Copy"), 1400);
+              });
+            });
+            btns.appendChild(copyBtn);
+
+            if (handlers.onDropAgentAnswer) {
+              const dropBtn = document.createElement("button");
+              dropBtn.type = "button";
+              dropBtn.className = "chat-action-btn chat-action-drop";
+              dropBtn.textContent = "Drop as Tink";
+              dropBtn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                handlers.onDropAgentAnswer?.(card);
+              });
+              btns.appendChild(dropBtn);
+            }
+            metaRow.appendChild(btns);
+          }
+          body.appendChild(metaRow);
+        }
         if (answer) {
-          // The answer is the card's main content: reading font, markdown, grows then scrolls.
+          // The answer is the Tink's main content: reading font, markdown, bounded height then scrolls.
           const md = document.createElement("div");
           md.className = `card-answer chat-md${isExpanded ? " expanded" : ""}`;
           md.innerHTML = renderChatMarkdown(answer);
           body.appendChild(md);
-          if (answer.length > 700 || answer.split("\n").length > 14) {
+          if (!card.meta?.userResizedH && (answer.length > 700 || answer.split("\n").length > 14)) {
             const more = document.createElement("button");
             more.type = "button";
             more.className = "show-all";
             more.dataset.showAll = card.id;
-            more.textContent = isExpanded ? "Show less" : "Show all";
+            more.textContent = isExpanded ? "Compact view" : "Expand height";
             body.appendChild(more);
           }
         } else if (hasOutput) {
@@ -2474,23 +2715,41 @@ export function renderCards(
       el.appendChild(bar);
     }
 
-    // Ports & Resize Handle
-    const portIn = document.createElement("div");
-    portIn.className = "fw-port port-in";
-    el.appendChild(portIn);
+    if (hasImgMedia && !framelessImg) {
+      const tools = document.createElement("div");
+      tools.className = "img-floating-tools";
+      const frameBtn = document.createElement("button");
+      frameBtn.type = "button";
+      frameBtn.className = "img-tool-btn";
+      frameBtn.dataset.toggleImageFrame = card.id;
+      frameBtn.textContent = "Image only";
+      frameBtn.title = "Hide the Tink card and show just the image on the board";
+      frameBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handlers.onToggleImageFrame?.(card);
+      });
+      tools.appendChild(frameBtn);
 
-    const portOut = document.createElement("div");
-    portOut.className = "fw-port port-out";
-    portOut.dataset.portOut = card.id;
-    portOut.title = "Drag to wire";
-    el.appendChild(portOut);
-
-    if (kind === "shell") {
-      const rh = document.createElement("div");
-      rh.className = "resize-handle";
-      rh.dataset.resizeCard = card.id;
-      el.appendChild(rh);
+      const preview = findPrimaryImagePreview(card, handlers);
+      if (preview) {
+        const zoomBtn = document.createElement("button");
+        zoomBtn.type = "button";
+        zoomBtn.className = "img-tool-btn";
+        zoomBtn.textContent = "⤢";
+        zoomBtn.title = "View full image";
+        zoomBtn.setAttribute("aria-label", "View full image");
+        zoomBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onOpenLightbox(preview.src, preview.alt);
+        });
+        tools.appendChild(zoomBtn);
+      }
+      el.appendChild(tools);
     }
+
+    // 4-Side Pop-On-Connect Ports & Universal Resize Handles
+    appendFourSidePorts(el, card.id, snapSide);
+    appendCardResizeHandles(el, card.id);
 
     if (existing) {
       existing.el.replaceWith(el);

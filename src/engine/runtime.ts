@@ -15,6 +15,8 @@ import {
   BRAND,
   CARD_COLORS,
   WIRE_KINDS,
+  DEFAULT_AGENT_H,
+  DEFAULT_AGENT_W,
   DEFAULT_BOX_H,
   DEFAULT_BOX_W,
   DEFAULT_CARD_H,
@@ -1814,7 +1816,17 @@ export class FieldStore {
         }
         if (input.x !== undefined) existing.x = input.x;
         if (input.y !== undefined) existing.y = input.y;
-        if (input.w !== undefined) existing.w = input.w;
+        if (input.w !== undefined) {
+          existing.w = input.w;
+        } else if (textChanged && !existing.meta?.userResized) {
+          if (parsed.kind === "agent" && existing.w <= DEFAULT_CARD_W) {
+            existing.w = DEFAULT_AGENT_W;
+          } else if (parsed.kind === "chat" && existing.w < 360) {
+            existing.w = DEFAULT_CHAT_W;
+          } else if (parsed.kind === "shell" && existing.w <= DEFAULT_CARD_W) {
+            existing.w = DEFAULT_TERM_W;
+          }
+        }
         if (input.h !== undefined) existing.h = input.h;
         if (input.color !== undefined) existing.color = input.color;
         if (input.boxId !== undefined) existing.boxId = input.boxId;
@@ -1857,14 +1869,18 @@ export class FieldStore {
           ? DEFAULT_TERM_W
           : parsed.kind === "chat"
             ? DEFAULT_CHAT_W
-            : DEFAULT_CARD_W);
+            : parsed.kind === "agent"
+              ? DEFAULT_AGENT_W
+              : DEFAULT_CARD_W);
       const h =
         input.h ??
         (parsed.kind === "shell"
           ? DEFAULT_TERM_H
           : parsed.kind === "chat"
             ? DEFAULT_CHAT_H
-            : DEFAULT_CARD_H);
+            : parsed.kind === "agent"
+              ? DEFAULT_AGENT_H
+              : DEFAULT_CARD_H);
       const spot = seedCardPlacement(doc, input, w, h);
 
       const author = input.author ?? "user";
@@ -1963,6 +1979,7 @@ export class FieldStore {
         }
         const card = doc.cards.find((c) => c.id === cardId);
         if (!card) continue;
+        if (card.meta?.userResizedH) continue;
         const cardKind = parseCard(card.text).kind;
         if (cardKind === "chat" || cardKind === "shell") continue;
         const measuredH = Math.ceil(rawH);
@@ -1995,6 +2012,7 @@ export class FieldStore {
     y: number,
     w?: number,
     h?: number,
+    resizeOpts?: { userResized?: boolean; userResizedH?: boolean },
   ): Card {
     return withFieldLock(this.dataDir, fieldName, () => {
       const ro = this.loadReadOnly(fieldName);
@@ -2003,10 +2021,26 @@ export class FieldStore {
         throw new Error(`Card not found: ${cardId}`);
       }
       const prev = ro.cards[idx]!;
+      const nextUserResized =
+        resizeOpts?.userResized !== undefined
+          ? resizeOpts.userResized
+          : w !== undefined && w !== prev.w
+            ? true
+            : prev.meta?.userResized;
+      const nextUserResizedH =
+        resizeOpts?.userResizedH !== undefined
+          ? resizeOpts.userResizedH
+          : prev.meta?.userResizedH;
+      const nextMeta: CardMeta = {
+        ...(prev.meta ?? {}),
+        pinned: true,
+        ...(nextUserResized !== undefined ? { userResized: nextUserResized } : {}),
+        ...(nextUserResizedH !== undefined ? { userResizedH: nextUserResizedH } : {}),
+        ...(nextUserResizedH && h !== undefined ? { measuredH: Math.ceil(h) } : {}),
+      };
       const nextCard: Card = {
         ...prev,
-        // A human drag is an explicit position; layout keeps it unless it truly overlaps.
-        ...(prev.meta?.pinned ? {} : { meta: { ...(prev.meta ?? {}), pinned: true } }),
+        meta: nextMeta,
         x,
         y,
         ...(w !== undefined ? { w } : {}),
@@ -2162,6 +2196,16 @@ export class FieldStore {
         existing.toId = input.toId;
         existing.kind = kind;
         if (input.label !== undefined) existing.label = input.label;
+        if (input.fromSide !== undefined) {
+          existing.fromSide = input.fromSide;
+        } else if (endpointsChanged) {
+          delete existing.fromSide;
+        }
+        if (input.toSide !== undefined) {
+          existing.toSide = input.toSide;
+        } else if (endpointsChanged) {
+          delete existing.toSide;
+        }
 
         // Deduplicate if editing/reversing merged onto an already-existing identical wire
         doc.wires = doc.wires.filter(
@@ -2190,6 +2234,8 @@ export class FieldStore {
         toId: input.toId,
         kind,
         label: input.label ?? "",
+        ...(input.fromSide ? { fromSide: input.fromSide } : {}),
+        ...(input.toSide ? { toSide: input.toSide } : {}),
         author: input.author ?? "user",
         armedHash: null,
       };
@@ -2314,14 +2360,18 @@ export class FieldStore {
                 ? DEFAULT_TERM_W
                 : parsed.kind === "chat"
                   ? DEFAULT_CHAT_W
-                  : DEFAULT_CARD_W);
+                  : parsed.kind === "agent"
+                    ? DEFAULT_AGENT_W
+                    : DEFAULT_CARD_W);
             const h =
               input.h ??
               (parsed.kind === "shell"
                 ? DEFAULT_TERM_H
                 : parsed.kind === "chat"
                   ? DEFAULT_CHAT_H
-                  : DEFAULT_CARD_H);
+                  : parsed.kind === "agent"
+                    ? DEFAULT_AGENT_H
+                    : DEFAULT_CARD_H);
             const spot = seedCardPlacement(doc, input, w, h);
             const cardAuthor = input.author ?? defaultAuthor;
             const explicitXY = input.x !== undefined && input.y !== undefined;
@@ -2390,6 +2440,8 @@ export class FieldStore {
               toId: input.toId,
               kind,
               label: input.label ?? "",
+              ...(input.fromSide ? { fromSide: input.fromSide } : {}),
+              ...(input.toSide ? { toSide: input.toSide } : {}),
               author: input.author ?? defaultAuthor,
               armedHash: null,
             });

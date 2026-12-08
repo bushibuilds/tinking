@@ -25,10 +25,10 @@ export interface CommandInfo {
 
 export const COMMANDS: CommandInfo[] = [
   { name: "data", aliases: ["records", "types"], kind: "data", primary: true,
-    summary: "Holds a table other cards can use", hint: "Holds a table. Paste rows, or point at a file.",
+    summary: "Holds a table other Tinks can use", hint: "Holds a table. Paste rows, or point at a file.",
     skeleton: "/data\n| item | qty |\n| --- | --- |\n| | |", example: "/data  | item | qty |" },
   { name: "compute", aliases: [], kind: "compute", primary: true, needsInput: true,
-    summary: "Filters, sorts and adds up a table", hint: "Works on a table. Needs a data card wired in.",
+    summary: "Filters, sorts and adds up a table", hint: "Works on a table. Needs a data Tink wired in.",
     skeleton: "/compute |", example: "/compute filter qty > 2 | sum qty" },
   { name: "?", aliases: ["if"], kind: "condition", primary: true, needsInput: true,
     summary: "A yes or no that picks a path", hint: "Answers yes or no, then follows the yes or no wire.",
@@ -37,7 +37,7 @@ export const COMMANDS: CommandInfo[] = [
     summary: "Asks you, and waits for the answer", hint: "Stops and asks you. List choices as 1. 2. 3., or leave them out to type an answer.",
     skeleton: "/ask |", example: "/ask Ship it?  1. Yes  2. No" },
   { name: "ai", aliases: ["agent"], kind: "agent", primary: true,
-    summary: "Asks an AI; the answer lands here", hint: "Asks your default AI.",
+    summary: "Asks an AI; can read & build on the Field", hint: "Asks your default AI (can also add Tinks, Boxes, Wires & images to the Field).",
     skeleton: "/ai |", example: "/ai Summarise this box" },
   { name: "sh", aliases: ["term"], kind: "shell", primary: true,
     summary: "Runs a command on your computer", hint: "Runs a shell command on this computer when you press Run.",

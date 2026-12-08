@@ -1,5 +1,7 @@
 import {
   CARD_COLORS,
+  DEFAULT_AGENT_H,
+  DEFAULT_AGENT_W,
   DEFAULT_BOX_H,
   DEFAULT_BOX_W,
   DEFAULT_CARD_H,
@@ -20,6 +22,7 @@ import type {
   RunReport,
   Wire,
   WireKind,
+  WireSide,
 } from "../types.js";
 import {
   WIRE_BADGE_MAP,
@@ -27,6 +30,8 @@ import {
   getMountedBoxEl,
   getMountedCardEl,
   getRectForNode,
+  isFramelessImageTink,
+  isImageTink,
   liveScope,
   parseAgentHeaderLine,
   populateAgentSelects,
@@ -53,7 +58,13 @@ import {
   type ScopeMode,
 } from "./hints.js";
 import { arrowNav, ask, closePopover, h, openPopover, popoverAnchor } from "./kit.js";
-import { ClientSpatialIndex, type FieldSyncDelta } from "./spatial-index.js";
+import {
+  ClientSpatialIndex,
+  effectiveCardWidth,
+  getPortAnchor,
+  nearestPortSide,
+  type FieldSyncDelta,
+} from "./spatial-index.js";
 import { FieldTransport, type SyncPayload } from "./transport.js";
 import { openInstallDialog } from "./install.js";
 import { nextTinkState, tinkStateFor, type TinkMood } from "./tink.js";
@@ -63,7 +74,7 @@ const MAX_ZOOM = 2.2;
 const FOCUS_ANIM_MS = 240;
 const MAGNETIC_DELAY_MS = 200;
 const PRECISION_ESCAPE_SELECTOR =
-  "a, button, input, select, textarea, video, .fw-port, .fw-tag, .fw-media, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
+  "a, button, input, select, textarea, video, .fw-port, .resize-handle, .resize-edge, .img-floating-tools, .card-answer, .fw-tag, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
 
 // ---- DOM References ----
 const viewport = document.getElementById("canvas-viewport") as HTMLElement;
@@ -106,6 +117,7 @@ const btnExitFocus = document.getElementById("btn-exit-focus") as HTMLButtonElem
 const cardActionBar = document.getElementById("card-action-bar") as HTMLElement;
 const actEdit = document.getElementById("act-edit") as HTMLButtonElement;
 const actWire = document.getElementById("act-wire") as HTMLButtonElement;
+const actFrame = document.getElementById("act-frame") as HTMLButtonElement | null;
 const actAttach = document.getElementById("act-attach") as HTMLButtonElement;
 const actColor = document.getElementById("act-color") as HTMLButtonElement;
 const actAdopt = document.getElementById("act-adopt") as HTMLButtonElement;
@@ -209,6 +221,8 @@ let studioColor: CardColor = "paper";
 // Wire pill & tap-to-wire state
 let wirePillKind: WireKind = "flow";
 let tapWireFromId: string | null = null;
+let tapWireFromSide: WireSide | undefined = undefined;
+let wireConnectMode = false;
 
 // Media dialog target
 let mediaTargetCardId: string | null = null;
@@ -251,6 +265,8 @@ type DragState =
   | {
       kind: "resize_card";
       cardId: string;
+      dir: "e" | "s" | "se";
+      isFramelessImg: boolean;
       startClientX: number;
       startClientY: number;
       origW: number;
@@ -274,6 +290,7 @@ type DragState =
   | {
       kind: "wire";
       fromId: string;
+      fromSide: WireSide;
       x1: number;
       y1: number;
       x2: number;
@@ -283,6 +300,8 @@ type DragState =
 let activeDrag: DragState | null = null;
 let dropTargetBoxId: string | null = null;
 let wireTargetCardId: string | null = null;
+let wireTargetSide: WireSide | null = null;
+let connectReadyEl: HTMLElement | null = null;
 let fileDropCardId: string | null = null;
 let fileDragDepth = 0;
 let spacePressed = false;
@@ -526,12 +545,13 @@ function getUntransformedCardScreenRect(cardId: string): {
 } | null {
   const card = spatialIndex.cardById.get(cardId);
   if (!card) return null;
-  const h = measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
+  const effW = effectiveCardWidth(card, snapshot.parsed[card.id]?.kind);
+  const h = measuredCardHeights.get(card.id) || (card.meta?.userResizedH ? card.h : 0) || card.h || DEFAULT_CARD_H;
   const topLeft = worldToScreen(card.x, card.y);
   return {
     left: topLeft.x,
     top: topLeft.y,
-    width: card.w * camera.zoom,
+    width: effW * camera.zoom,
     height: h * camera.zoom,
   };
 }
@@ -607,7 +627,7 @@ cardLayer.addEventListener("pointermove", (e) => {
   }
 
   // Latch quiet once pointer touches any interactive control inside the card (prevents button-edge oscillation!)
-  if (target.closest(PRECISION_ESCAPE_SELECTOR)) {
+  if (target.closest(PRECISION_ESCAPE_SELECTOR) || magneticCardEl.classList.contains("connect-ready")) {
     magneticYielded = true;
     magneticCardEl.style.transform = "translate3d(0px, 0px, 0px)";
     return;
@@ -855,7 +875,7 @@ const renderHandlers: RenderHandlers = {
         cardId: card.id,
         expectedText: card.text,
       })
-      .then(() => showToast("Adopted card"))
+      .then(() => showToast("Adopted Tink"))
       .catch((e) => showToast(String(e)));
   },
   onAnswerAsk(cardId, answer, typed) {
@@ -871,7 +891,7 @@ const renderHandlers: RenderHandlers = {
       `Execute Tinking card \`${card.id}\` on field \`${currentField}\`:\n\n${card.text}\n\nWhen finished, call \`field_complete_step\` with field="${currentField}" and cardId="${card.id}".`;
     void transport
       .sendMessage(prompt)
-      .then(() => showToast("Sent card to Agent"))
+      .then(() => showToast("Sent Tink to Agent"))
       .catch((e) => showToast(String(e)));
   },
   onToggleResultExpand(cardId) {
@@ -1003,7 +1023,58 @@ const renderHandlers: RenderHandlers = {
   onChatDropCard(cardId, messageId) {
     void transport
       .sync({ action: "chat_drop_card", field: currentField, cardId, messageId })
-      .then(() => showToast("Dropped response as new card"))
+      .then(() => showToast("Dropped response as new Tink"))
+      .catch((e) => showToast(String(e)));
+  },
+  onToggleImageFrame(card) {
+    const parsed = snapshot.parsed[card.id];
+    const currentlyFrameless = isFramelessImageTink(card, parsed);
+    const nextMode: "frameless" | "card" = currentlyFrameless ? "card" : "frameless";
+    card.meta = { ...(card.meta ?? {}), imageCardMode: nextMode };
+    saveLocalCache(snapshot);
+    renderAll();
+    void transport
+      .sync(
+        withClientRev({
+          action: "put_card",
+          field: currentField,
+          card: {
+            id: card.id,
+            text: card.text,
+            color: card.color,
+            meta: { imageCardMode: nextMode },
+          },
+        }),
+      )
+      .then(() => showToast(nextMode === "frameless" ? "Showing image only" : "Showing Tink card"))
+      .catch((e) => showToast(String(e)));
+  },
+  onDropAgentAnswer(card) {
+    const answer = typeof card.lastOutput === "string" ? card.lastOutput.trim() : "";
+    if (!answer) return;
+    const prevIds = new Set(snapshot.doc.cards.map((c) => c.id));
+    void transport
+      .sync(
+        withClientRev({
+          action: "put_card",
+          field: currentField,
+          card: {
+            text: answer,
+            nearCardId: card.id,
+            placement: "right",
+            boxId: card.boxId ?? null,
+            color: "paper",
+          },
+        }),
+      )
+      .then((nextSnap) => {
+        const eff = nextSnap ?? snapshot;
+        const created = eff.doc.cards.find((c) => !prevIds.has(c.id));
+        if (created) {
+          createOptimisticWire(card.id, created.id, "right", "left");
+        }
+        showToast("Dropped answer as new Tink");
+      })
       .catch((e) => showToast(String(e)));
   },
   onChatClear(cardId) {
@@ -1118,8 +1189,8 @@ function updateHudActions(): void {
     const labelSpan = btnAutoToggle.querySelector("span:last-child");
     if (labelSpan) labelSpan.textContent = paused ? "Auto-run paused" : "Auto-run on";
     btnAutoToggle.title = paused
-      ? "Auto-run is paused: cards only run when you press Run. Click to turn auto-run back on."
-      : "Auto-run is on: cards run by themselves when you save them. Click to pause.";
+      ? "Auto-run is paused: Tinks only run when you press Run. Click to turn auto-run back on."
+      : "Auto-run is on: Tinks run by themselves when you save them. Click to pause.";
   }
 
   setTinkState(tinkStateFor(snapshot));
@@ -1155,8 +1226,8 @@ function updateHudActions(): void {
   const { cards, boxes, wires } = snapshot.doc;
   const cardsText =
     cards.length > lastVisibleCardCount && lastVisibleCardCount > 0
-      ? `${cards.length.toLocaleString()} cards (${lastVisibleCardCount.toLocaleString()} in view)`
-      : `${cards.length.toLocaleString()} card${cards.length === 1 ? "" : "s"}`;
+      ? `${cards.length.toLocaleString()} Tinks (${lastVisibleCardCount.toLocaleString()} in view)`
+      : `${cards.length.toLocaleString()} Tink${cards.length === 1 ? "" : "s"}`;
   const cost = (snapshot as UxSnapshot).costUsd ?? 0;
   const costText = cost > 0 ? ` · ${cost < 0.01 ? "under $0.01" : `$${cost.toFixed(2)}`}` : "";
   fieldStats.textContent = `${cardsText} · ${boxes.length.toLocaleString()} box${boxes.length === 1 ? "" : "es"} · ${wires.length.toLocaleString()} wire${wires.length === 1 ? "" : "s"}${costText}`;
@@ -1196,6 +1267,19 @@ function positionCardActionBar(): void {
   const isProposal = trust === "proposal" || trust === "changed_since_adopted";
   actAdopt.classList.toggle("hidden", !isProposal);
 
+  const parsed = snapshot.parsed[card.id];
+  const hasImg = isImageTink(card, parsed);
+  if (actFrame) {
+    actFrame.classList.toggle("hidden", !hasImg);
+    if (hasImg) {
+      const showingCard = !isFramelessImageTink(card, parsed);
+      actFrame.textContent = showingCard ? "Image only" : "Show Tink";
+      actFrame.title = showingCard
+        ? "Hide the Tink card and show just the image on the board"
+        : "Show the Tink card around this image";
+    }
+  }
+
   const cardH = measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
   const topLeft = worldToScreen(card.x, card.y);
   const bottomLeft = worldToScreen(card.x, card.y + cardH);
@@ -1226,7 +1310,14 @@ function buildRenderState(
 ) {
   const draftWire =
     activeDrag && activeDrag.kind === "wire"
-      ? { x1: activeDrag.x1, y1: activeDrag.y1, x2: activeDrag.x2, y2: activeDrag.y2 }
+      ? {
+          x1: activeDrag.x1,
+          y1: activeDrag.y1,
+          x2: activeDrag.x2,
+          y2: activeDrag.y2,
+          fromSide: activeDrag.fromSide,
+          toSide: wireTargetSide ?? undefined,
+        }
       : null;
 
   return {
@@ -1238,6 +1329,7 @@ function buildRenderState(
     focusedCardId,
     dropTargetBoxId,
     wireTargetCardId,
+    wireTargetSide,
     fileDropCardId,
     expandedResultIds,
     canMessage: transport.canMessage,
@@ -1812,7 +1904,23 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
     const cx = pos.x + pos.w / 2;
     const cy = pos.y + pos.h / 2;
     const box = findContainingBox(cx, cy);
-    const isShell = matchCommand(trimmed.split("\n")[0] || "")?.command?.kind === "shell";
+    const cmdKind = matchCommand(trimmed.split("\n")[0] || "")?.command?.kind;
+    const initW =
+      cmdKind === "shell"
+        ? Math.max(pos.w, DEFAULT_TERM_W)
+        : cmdKind === "agent"
+          ? Math.max(pos.w, DEFAULT_AGENT_W)
+          : cmdKind === "chat"
+            ? Math.max(pos.w, DEFAULT_CHAT_W)
+            : pos.w;
+    const initH =
+      cmdKind === "shell"
+        ? Math.max(pos.h, DEFAULT_TERM_H)
+        : cmdKind === "agent"
+          ? Math.max(pos.h, DEFAULT_AGENT_H)
+          : cmdKind === "chat"
+            ? Math.max(pos.h, DEFAULT_CHAT_H)
+            : pos.h;
     void transport
       .sync({
         action: "put_card",
@@ -1821,8 +1929,8 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           text,
           x: pos.x,
           y: pos.y,
-          w: isShell ? Math.max(pos.w, DEFAULT_TERM_W) : pos.w,
-          h: isShell ? Math.max(pos.h, DEFAULT_TERM_H) : pos.h,
+          w: initW,
+          h: initH,
           color,
           boxId: box ? box.id : null,
         },
@@ -1888,9 +1996,9 @@ function shutStudio(): void {
 
 // ---- Wire Pill Settings Inspector ----
 const WIRE_KIND_DESCRIPTIONS: Record<WireKind, string> = {
-  flow: "Passes upstream output to target; marks AI cards STALE on upstream edit.",
+  flow: "Passes upstream output to target; marks AI Tinks STALE on upstream edit.",
   context: "Attaches reference text or latest chat output without triggering execution.",
-  watch: "Reactive trigger — auto-runs target card whenever upstream output changes.",
+  watch: "Reactive trigger — auto-runs target Tink whenever upstream output changes.",
   dep: "Checklist gate — blocks target until all upstream [ ] items are checked [x].",
   yes: "True branch — runs target only when upstream ? condition evaluates TRUE.",
   no: "False branch — runs target only when upstream ? condition evaluates FALSE.",
@@ -2015,16 +2123,20 @@ function reverseSelectedWire(): void {
   const wire = spatialIndex.wireById.get(selectedWireId);
   if (!wire) return;
   if (spatialIndex.boxById.has(wire.fromId)) {
-    showToast("Box wires always flow from a Box into a Card");
+    showToast("Box wires always flow from a Box into a Tink");
     return;
   }
   const nextFromId = wire.toId;
   const nextToId = wire.fromId;
+  const nextFromSide = wire.toSide;
+  const nextToSide = wire.fromSide;
   const nextLabel = wireLabelInput.value.trim();
   const updatedWire: Wire = {
     ...wire,
     fromId: nextFromId,
     toId: nextToId,
+    fromSide: nextFromSide,
+    toSide: nextToSide,
     kind: wirePillKind,
     label: nextLabel,
   };
@@ -2046,6 +2158,8 @@ function reverseSelectedWire(): void {
           id: wire.id,
           fromId: nextFromId,
           toId: nextToId,
+          fromSide: nextFromSide,
+          toSide: nextToSide,
           kind: wire.kind,
           label: nextLabel,
         },
@@ -2222,7 +2336,64 @@ function setBoxDrawMode(on: boolean): void {
   viewport.classList.toggle("mode-box", on);
 }
 
-function createOptimisticWire(fromId: string, toId: string): void {
+function setConnectReadyEl(nextEl: HTMLElement | null): void {
+  if (connectReadyEl === nextEl) return;
+  if (connectReadyEl) connectReadyEl.classList.remove("connect-ready");
+  connectReadyEl = nextEl;
+  if (connectReadyEl) connectReadyEl.classList.add("connect-ready");
+}
+
+function updateConnectReadyOnHover(clientX: number, clientY: number, target: HTMLElement): void {
+  if (activeDrag || spacePressed || boxDrawMode) {
+    setConnectReadyEl(null);
+    return;
+  }
+  const portEl = target.closest<HTMLElement>(".fw-port");
+  if (portEl) {
+    const owner = portEl.closest<HTMLElement>(".field-card, .field-box");
+    setConnectReadyEl(owner);
+    return;
+  }
+  if (target.closest("button, input, textarea, select, .resize-handle, .img-floating-tools")) {
+    setConnectReadyEl(null);
+    return;
+  }
+  const nodeEl = target.closest<HTMLElement>(".field-card, .field-box");
+  if (!nodeEl) {
+    setConnectReadyEl(null);
+    return;
+  }
+  const r = nodeEl.getBoundingClientRect();
+  // Exclude bottom-right 22x22 resize corner so resizing and connecting never collide
+  if (clientX >= r.right - 22 && clientY >= r.bottom - 22) {
+    setConnectReadyEl(null);
+    return;
+  }
+  const rimPx = 14;
+  const nearRim =
+    clientX - r.left <= rimPx ||
+    r.right - clientX <= rimPx ||
+    clientY - r.top <= rimPx ||
+    r.bottom - clientY <= rimPx;
+  setConnectReadyEl(nearRim ? nodeEl : null);
+}
+
+function setWireConnectMode(on: boolean): void {
+  wireConnectMode = on;
+  if (!on) {
+    tapWireFromId = null;
+    tapWireFromSide = undefined;
+  }
+  viewport.classList.toggle("mode-wire", on || Boolean(tapWireFromId));
+  actWire.classList.toggle("primary", on || Boolean(tapWireFromId));
+}
+
+function createOptimisticWire(
+  fromId: string,
+  toId: string,
+  fromSide?: WireSide,
+  toSide?: WireSide,
+): void {
   const fromIsBox = spatialIndex.boxById.has(fromId);
   const kind: WireKind = fromIsBox ? "context" : "flow";
   const wireId = `wire_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -2232,6 +2403,8 @@ function createOptimisticWire(fromId: string, toId: string): void {
     toId,
     kind,
     label: "",
+    ...(fromSide ? { fromSide } : {}),
+    ...(toSide ? { toSide } : {}),
     author: "user",
     armedHash: null,
   };
@@ -2254,7 +2427,15 @@ function createOptimisticWire(fromId: string, toId: string): void {
       withClientRev({
         action: "put_wire",
         field: currentField,
-        wire: { id: wireId, fromId, toId, kind, label: "" },
+        wire: {
+          id: wireId,
+          fromId,
+          toId,
+          kind,
+          label: "",
+          ...(fromSide ? { fromSide } : {}),
+          ...(toSide ? { toSide } : {}),
+        },
       }),
     )
     .catch((e) => showToast(String(e)));
@@ -2292,15 +2473,23 @@ viewport.addEventListener("pointerdown", (e) => {
     closeStudio(true, true);
   }
 
-  // Tap-to-wire completion (mobile/touch friendly!)
+  // Tap-to-wire completion (mobile/touch & W-mode friendly!)
   if (tapWireFromId) {
+    const portTarget = target.closest<HTMLElement>("[data-port-out][data-port-side]");
     const cardEl = target.closest<HTMLElement>(".field-card");
     const fromId = tapWireFromId;
+    const fromSide = tapWireFromSide;
     tapWireFromId = null;
-    viewport.classList.remove("mode-wire");
+    tapWireFromSide = undefined;
+    setWireConnectMode(false);
     if (cardEl && cardEl.dataset.cardId && cardEl.dataset.cardId !== fromId) {
-      createOptimisticWire(fromId, cardEl.dataset.cardId);
-      showToast("Wired cards");
+      const toId = cardEl.dataset.cardId;
+      const pt = screenToWorld(e.clientX, e.clientY);
+      const toRect = getRectForNode(snapshot.doc, toId, measuredCardHeights, spatialIndex);
+      const explicitSide = portTarget?.dataset.portSide as WireSide | undefined;
+      const toSide = explicitSide || (toRect ? nearestPortSide(toRect, pt.x, pt.y) : undefined);
+      createOptimisticWire(fromId, toId, fromSide, toSide);
+      showToast("Wired Tinks");
       return;
     }
   }
@@ -2324,18 +2513,22 @@ viewport.addEventListener("pointerdown", (e) => {
     return;
   }
 
-  // 2. Output Connector Port -> Start Wire Pull
+  // 2. Output Connector Port -> Start Wire Pull (4 sides!)
   const portOut = target.closest<HTMLElement>("[data-port-out]");
   if (portOut && !spacePressed) {
     const fromId = portOut.dataset.portOut!;
+    const fromSide = (portOut.dataset.portSide as WireSide | undefined) || "right";
     const rect = getRectForNode(snapshot.doc, fromId, measuredCardHeights, spatialIndex);
     if (rect) {
+      const anchor = getPortAnchor(rect, fromSide);
       const pt = screenToWorld(e.clientX, e.clientY);
+      setConnectReadyEl(null);
       activeDrag = {
         kind: "wire",
         fromId,
-        x1: rect.x + rect.w,
-        y1: rect.y + rect.h / 2,
+        fromSide,
+        x1: anchor.x,
+        y1: anchor.y,
         x2: pt.x,
         y2: pt.y,
       };
@@ -2346,19 +2539,31 @@ viewport.addEventListener("pointerdown", (e) => {
     }
   }
 
-  // 3. Resize Handle
+  // 3. Universal Tink Resize Handle (e / s / se)
   const resizeCard = target.closest<HTMLElement>("[data-resize-card]");
   if (resizeCard && !spacePressed) {
     const cardId = resizeCard.dataset.resizeCard!;
+    const dir = (resizeCard.dataset.resizeDir as "e" | "s" | "se" | undefined) || "se";
     const card = spatialIndex.cardById.get(cardId);
     if (card) {
+      const parsed = snapshot.parsed[card.id];
+      const mountedEl = getMountedCardEl(card.id);
+      const origW = effectiveCardWidth(card, parsed?.kind);
+      const origH =
+        measuredCardHeights.get(card.id) ||
+        mountedEl?.offsetHeight ||
+        card.h ||
+        DEFAULT_CARD_H;
+      setConnectReadyEl(null);
       activeDrag = {
         kind: "resize_card",
         cardId,
+        dir,
+        isFramelessImg: isFramelessImageTink(card, parsed),
         startClientX: e.clientX,
         startClientY: e.clientY,
-        origW: card.w,
-        origH: card.h,
+        origW,
+        origH,
       };
       viewport.setPointerCapture(e.pointerId);
       return;
@@ -2479,6 +2684,7 @@ viewport.addEventListener("pointerdown", (e) => {
   }
 
   // 6. Pan Canvas
+  if (wireConnectMode) setWireConnectMode(false);
   selectedCardIds.clear();
   selectedBoxId = null;
   activeDrag = {
@@ -2495,7 +2701,10 @@ viewport.addEventListener("pointerdown", (e) => {
 
 viewport.addEventListener("pointermove", (e) => {
   const drag = activeDrag;
-  if (!drag) return;
+  if (!drag) {
+    updateConnectReadyOnHover(e.clientX, e.clientY, e.target as HTMLElement);
+    return;
+  }
 
   if (drag.kind === "pan") {
     camera.x = drag.camX + (e.clientX - drag.startX);
@@ -2591,11 +2800,33 @@ viewport.addEventListener("pointermove", (e) => {
     const dy = (e.clientY - drag.startClientY) / camera.zoom;
     const card = spatialIndex.cardById.get(drag.cardId);
     if (card) {
-      const isChat = snapshot.parsed[card.id]?.kind === "chat";
-      card.w = Math.max(isChat ? 360 : 200, Math.round(drag.origW + dx));
-      card.h = Math.max(isChat ? 340 : 120, Math.round(drag.origH + dy));
-      spatialIndex.updateCardPosition(card, card.h);
+      const kind = snapshot.parsed[card.id]?.kind || "idea";
+      const minW = kind === "chat" ? 280 : drag.isFramelessImg ? 88 : 150;
+      const minH = kind === "chat" ? 240 : kind === "shell" ? 140 : 60;
+      if (drag.dir === "e") {
+        card.w = Math.max(minW, Math.round(drag.origW + dx));
+        card.meta = { ...(card.meta ?? {}), userResized: true };
+      } else if (drag.dir === "s") {
+        card.w = drag.origW;
+        card.h = Math.max(minH, Math.round(drag.origH + dy));
+        card.meta = { ...(card.meta ?? {}), userResizedH: true };
+      } else if (drag.isFramelessImg && !e.altKey && drag.origW > 0 && drag.origH > 0) {
+        const scale = Math.max(minW / drag.origW, (drag.origW + dx) / drag.origW);
+        card.w = Math.max(minW, Math.round(drag.origW * scale));
+        card.h = Math.max(minH, Math.round(drag.origH * scale));
+        card.meta = { ...(card.meta ?? {}), userResized: true, userResizedH: true };
+      } else {
+        card.w = Math.max(minW, Math.round(drag.origW + dx));
+        card.h = Math.max(minH, Math.round(drag.origH + dy));
+        card.meta = { ...(card.meta ?? {}), userResized: true, userResizedH: true };
+      }
       renderAll();
+      const mountedEl = getMountedCardEl(card.id);
+      const effH = mountedEl?.offsetHeight || card.h || drag.origH;
+      measuredCardHeights.set(card.id, effH);
+      spatialIndex.updateCardPosition(card, effH);
+      const incident = spatialIndex.getIncidentWires(card.id);
+      updateIncidentWireDom(wireLayer, incident, buildRenderState(), renderHandlers);
     }
     return;
   }
@@ -2630,19 +2861,51 @@ viewport.addEventListener("pointermove", (e) => {
 
   if (drag.kind === "wire") {
     const pt = screenToWorld(e.clientX, e.clientY);
-    drag.x2 = pt.x;
-    drag.y2 = pt.y;
-    const hit = spatialIndex.hitTestCardAt(pt.x, pt.y);
-    wireTargetCardId = hit && hit.id !== drag.fromId ? hit.id : null;
+    const hoveredEl = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+    const hoveredPort = hoveredEl?.closest<HTMLElement>("[data-port-out][data-port-side]");
+    const hit =
+      (hoveredPort &&
+        hoveredPort.dataset.portOut &&
+        spatialIndex.cardById.get(hoveredPort.dataset.portOut)) ||
+      spatialIndex.hitTestCardAt(pt.x, pt.y);
+    if (hit && hit.id !== drag.fromId) {
+      wireTargetCardId = hit.id;
+      const hitRect = getRectForNode(snapshot.doc, hit.id, measuredCardHeights, spatialIndex);
+      const portSide =
+        hoveredPort && hoveredPort.dataset.portOut === hit.id
+          ? (hoveredPort.dataset.portSide as WireSide | undefined)
+          : undefined;
+      wireTargetSide = portSide || (hitRect ? nearestPortSide(hitRect, pt.x, pt.y) : "left");
+      if (hitRect && wireTargetSide) {
+        const snapPt = getPortAnchor(hitRect, wireTargetSide);
+        drag.x2 = snapPt.x;
+        drag.y2 = snapPt.y;
+      } else {
+        drag.x2 = pt.x;
+        drag.y2 = pt.y;
+      }
+    } else {
+      wireTargetCardId = null;
+      wireTargetSide = null;
+      drag.x2 = pt.x;
+      drag.y2 = pt.y;
+    }
     scheduleViewportFrame();
   }
+});
+
+viewport.addEventListener("pointerleave", () => {
+  setConnectReadyEl(null);
 });
 
 viewport.addEventListener("pointerup", () => {
   if (!activeDrag) return;
   const drag = activeDrag;
   activeDrag = null;
-  viewport.classList.remove("panning", "mode-wire");
+  viewport.classList.remove("panning");
+  if (!wireConnectMode && !tapWireFromId) {
+    viewport.classList.remove("mode-wire");
+  }
 
   if (drag.kind === "card") {
     const card = spatialIndex.cardById.get(drag.cardId);
@@ -2709,6 +2972,8 @@ viewport.addEventListener("pointerup", () => {
         y: card.y,
         w: card.w,
         h: card.h,
+        userResized: card.meta?.userResized,
+        userResizedH: card.meta?.userResizedH,
       });
     }
     return;
@@ -2760,9 +3025,12 @@ viewport.addEventListener("pointerup", () => {
 
   if (drag.kind === "wire") {
     const toId = wireTargetCardId;
+    const toSide = wireTargetSide ?? undefined;
     wireTargetCardId = null;
+    wireTargetSide = null;
+    if (wireConnectMode) setWireConnectMode(false);
     if (toId && toId !== drag.fromId) {
-      createOptimisticWire(drag.fromId, toId);
+      createOptimisticWire(drag.fromId, toId, drag.fromSide, toSide);
     } else {
       renderAll();
     }
@@ -2816,9 +3084,36 @@ viewport.addEventListener("dblclick", (e) => {
   const target = (
     e.target === viewport ? (document.elementFromPoint(e.clientX, e.clientY) ?? viewport) : e.target
   ) as HTMLElement;
+  const resizeHandle = target.closest<HTMLElement>("[data-resize-card]");
+  if (resizeHandle) {
+    const card = spatialIndex.cardById.get(resizeHandle.dataset.resizeCard || "");
+    if (card && card.meta?.userResizedH) {
+      card.meta = { ...card.meta, userResizedH: false };
+      renderAll();
+      const mountedEl = getMountedCardEl(card.id);
+      if (mountedEl && mountedEl.offsetHeight > 0) {
+        measuredCardHeights.set(card.id, mountedEl.offsetHeight);
+        spatialIndex.updateCardPosition(card, mountedEl.offsetHeight);
+      }
+      saveLocalCache(snapshot);
+      scheduleCoalescedSync(`card:${card.id}`, {
+        action: "move_card",
+        field: currentField,
+        cardId: card.id,
+        x: card.x,
+        y: card.y,
+        w: card.w,
+        h: card.h,
+        userResized: card.meta?.userResized,
+        userResizedH: false,
+      });
+      showToast("Fit Tink height to content");
+    }
+    return;
+  }
   if (
     target.closest(
-      "button, input, textarea, select, a, video, .chat-transcript, .chat-composer, .box-header",
+      "button, input, textarea, select, a, video, .fw-media-img, .chat-transcript, .chat-composer, .box-header",
     )
   ) {
     return;
@@ -2864,7 +3159,8 @@ viewport.addEventListener(
     if (
       !e.ctrlKey &&
       !e.metaKey &&
-      (target?.closest(".chat-transcript, .chat-composer-input") || isScrollableAnswer(target))
+      (target?.closest(".chat-transcript, .chat-composer-input") ||
+        isScrollableAnswer(target, e.deltaX, e.deltaY))
     ) {
       e.stopPropagation();
       return;
@@ -2998,9 +3294,19 @@ actEdit.addEventListener("click", () => {
 actWire.addEventListener("click", () => {
   const card = getSingleSelectedCard();
   if (!card) return;
+  if (tapWireFromId === card.id) {
+    setWireConnectMode(false);
+    return;
+  }
   tapWireFromId = card.id;
-  viewport.classList.add("mode-wire");
-  showToast("Tap or click another card to wire →");
+  tapWireFromSide = undefined;
+  setWireConnectMode(true);
+  showToast("Click or drag any side circle on a target Tink to connect →");
+});
+
+actFrame?.addEventListener("click", () => {
+  const card = getSingleSelectedCard();
+  if (card) renderHandlers.onToggleImageFrame?.(card);
 });
 
 actAttach.addEventListener("click", () => {
@@ -3048,7 +3354,7 @@ actDelete.addEventListener("click", () => {
   renderAll();
   void transport
     .sync(withClientRev({ action: "delete_card", field: currentField, cardId: card.id }))
-    .then(() => showToast("Card deleted"))
+    .then(() => showToast("Tink deleted"))
     .catch((e) => showToast(String(e)));
 });
 
@@ -3172,7 +3478,7 @@ studioDelete.addEventListener("click", () => {
     renderAll();
     void transport
       .sync(withClientRev({ action: "delete_card", field: currentField, cardId: id }))
-      .then(() => showToast("Card deleted"))
+      .then(() => showToast("Tink deleted"))
       .catch((e) => showToast(String(e)));
   }
 });
@@ -3539,6 +3845,9 @@ window.addEventListener("keydown", (e) => {
     spacePressed = true;
     viewport.classList.add("panning");
   }
+  if (e.altKey && !isTypingTarget(e.target)) {
+    viewport.classList.add("alt-connect");
+  }
 
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
     e.preventDefault();
@@ -3560,9 +3869,8 @@ window.addEventListener("keydown", (e) => {
       btnField.focus();
       return;
     }
-    if (tapWireFromId) {
-      tapWireFromId = null;
-      viewport.classList.remove("mode-wire");
+    if (tapWireFromId || wireConnectMode) {
+      setWireConnectMode(false);
       return;
     }
     if (boxDrawMode) {
@@ -3636,6 +3944,22 @@ window.addEventListener("keydown", (e) => {
     if (k === "f") {
       e.preventDefault();
       fitAll(true);
+      return;
+    }
+    if (k === "w") {
+      e.preventDefault();
+      const single = getSingleSelectedCard();
+      if (wireConnectMode || tapWireFromId) {
+        setWireConnectMode(false);
+      } else if (single) {
+        tapWireFromId = single.id;
+        tapWireFromSide = undefined;
+        setWireConnectMode(true);
+        showToast("Connect mode — click or drag any side circle (Esc to exit)");
+      } else {
+        setWireConnectMode(true);
+        showToast("Connect mode — drag from any side circle (Esc to exit)");
+      }
       return;
     }
   }
@@ -3731,6 +4055,14 @@ window.addEventListener("keyup", (e) => {
     spacePressed = false;
     if (!activeDrag) viewport.classList.remove("panning");
   }
+  if (!e.altKey) {
+    viewport.classList.remove("alt-connect");
+  }
+});
+
+window.addEventListener("blur", () => {
+  viewport.classList.remove("alt-connect");
+  setConnectReadyEl(null);
 });
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -4239,9 +4571,10 @@ interface PaletteAction {
 function paletteActions(): PaletteAction[] {
   const paused = Boolean(snapshot.doc.autoDispatchPaused);
   return [
-    { label: "New card", keys: "N", run: newCardInView },
+    { label: "New Tink", keys: "N", run: newCardInView },
     { label: "New chat", keys: "C", run: () => void createChatCard() },
     { label: "New box", keys: "B", run: () => btnAddBox.click() },
+    { label: "Connect Tinks (show 4-side ports)", keys: "W", run: () => setWireConnectMode(!wireConnectMode) },
     { label: "New Field", run: () => void newField() },
     { label: "Rename Field", run: () => void renameField() },
     { label: "Fit everything in view", keys: "F", run: () => fitAll(true) },
@@ -4258,12 +4591,12 @@ function paletteActions(): PaletteAction[] {
 }
 
 const OTHER_SHORTCUTS: Array<[string, string]> = [
-  ["Search cards and actions", `${MOD} K`],
-  ["New card where you double-click", "Double-click"],
-  ["Commands in a card", "/ on the first line"],
-  ["Save the card you are editing", `${MOD} Enter`],
+  ["Search Tinks and actions", `${MOD} K`],
+  ["New Tink where you double-click", "Double-click"],
+  ["Commands in a Tink", "/ on the first line"],
+  ["Save the Tink you are editing", `${MOD} Enter`],
   ["Close without losing the draft", "Esc"],
-  ["Edit the selected card", "Enter"],
+  ["Edit the selected Tink", "Enter"],
   ["Delete the selection", "Delete"],
   ["Pan the Field", "Space + drag"],
   ["Reverse the selected wire", "R"],
@@ -4291,8 +4624,8 @@ function openPalette(initial: string): void {
   const input = h("input", {
     class: "palette-input",
     type: "search",
-    placeholder: "Search cards, Fields and actions",
-    "aria-label": "Search cards, Fields and actions",
+    placeholder: "Search Tinks, Fields and actions",
+    "aria-label": "Search Tinks, Fields and actions",
     autocomplete: "off",
     role: "combobox",
     "aria-controls": "palette-list",
@@ -4359,7 +4692,7 @@ function openPalette(initial: string): void {
       for (const f of fields) addRow(fieldTitle(f), f === currentField ? "open" : "", () => f !== currentField && switchField(f));
     }
     if (cardResults.length) {
-      section("Cards");
+      section("Tinks");
       for (const r of cardResults) {
         addRow(r.snippet, "", () => {
           if (r.field === currentField) centerOn(r.x, r.y, r.cardId);
@@ -4534,12 +4867,12 @@ function showScopePopover(anchor: HTMLElement): void {
       el.append(ul);
     }
     const choices = h("div", { class: "pop-choices", role: "group", "aria-label": "What it sees" });
-    const opts: Array<[ScopeMode, string]> = [["none", "Nothing else"], ["wired", "Wired cards"], ["box", "This box"], ["field", "Whole Field"]];
+    const opts: Array<[ScopeMode, string]> = [["none", "Nothing else"], ["wired", "Wired Tinks"], ["box", "This box"], ["field", "Whole Field"]];
     for (const [mode, label] of opts) {
       const b = h("button", { type: "button", class: "seg-btn", "aria-pressed": String(mode === scope.mode), text: label });
       if (mode === "box" && !card.boxId) {
         b.disabled = true;
-        b.title = "This card is not in a box";
+        b.title = "This Tink is not in a box";
       }
       b.addEventListener("click", () => {
         closePopover();
@@ -4548,7 +4881,7 @@ function showScopePopover(anchor: HTMLElement): void {
       choices.append(b);
     }
     el.append(choices);
-  }, "What this card sees");
+  }, "What this Tink sees");
   popPinned = true;
 }
 
@@ -4571,8 +4904,13 @@ function showReceiptPopover(anchor: HTMLElement): void {
   popPinned = true;
 }
 
-function isScrollableAnswer(t: HTMLElement | null): boolean {
-  const a = t?.closest<HTMLElement>(".card-answer");
+function isScrollableAnswer(t: HTMLElement | null, deltaX = 0, deltaY = 0): boolean {
+  if (!t) return false;
+  const hScroll = t.closest<HTMLElement>(".chat-table-wrap, .chat-code-block pre");
+  if (hScroll && Math.abs(deltaX) > Math.abs(deltaY) && hScroll.scrollWidth > hScroll.clientWidth + 1) {
+    return true;
+  }
+  const a = t.closest<HTMLElement>(".card-answer, .field-card.user-resized-h > .card-body");
   return Boolean(a && a.scrollHeight > a.clientHeight + 1);
 }
 

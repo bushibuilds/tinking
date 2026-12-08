@@ -664,8 +664,10 @@ export async function unfurlUrl(
   const mimeType = rawCt.split(";")[0]!.trim() || inferMimeType(urlBaseName, "text/html");
   const fetchedAt = new Date().toISOString();
 
-  // 1. Direct image
-  if (mimeType.startsWith("image/") || IMAGE_EXTS.has(urlExt)) {
+  const isHtmlMime = mimeType === "text/html" || mimeType === "application/xhtml+xml";
+
+  // 1. Direct image (never treat text/html pages like Wikipedia /wiki/File:foo.jpg as raw image bytes!)
+  if (mimeType.startsWith("image/") || (!isHtmlMime && IMAGE_EXTS.has(urlExt))) {
     const buf = await readResponseBufferWithLimit(response, MAX_IMAGE_UNFURL_BYTES);
     const resolvedMime = mimeType.startsWith("image/")
       ? mimeType
@@ -683,7 +685,7 @@ export async function unfurlUrl(
   }
 
   // 2. Direct video
-  if (mimeType.startsWith("video/") || VIDEO_EXTS.has(urlExt)) {
+  if (mimeType.startsWith("video/") || (!isHtmlMime && VIDEO_EXTS.has(urlExt))) {
     const buf = await readResponseBufferWithLimit(response, MAX_VIDEO_UNFURL_BYTES);
     const resolvedMime = mimeType.startsWith("video/")
       ? mimeType

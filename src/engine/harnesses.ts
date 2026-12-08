@@ -1,4 +1,5 @@
-import { env as hostEnv, fs, path, spawn, type ChildProcess } from "./host.js";
+import { env as hostEnv, fs, LOCAL_MACHINE, path, spawn, type ChildProcess } from "./host.js";
+import { BRAND } from "../constants.js";
 import type {
   Card,
   FieldDocument,
@@ -11,6 +12,7 @@ import { allowedEffortsFor, resolveRunEffort, resolveRunModel } from "./agent-de
 export interface HarnessRunParams {
   cardId: string;
   fieldName: string;
+  dataDir?: string;
   prompt: string;
   model: string;
   effort: string | null;
@@ -65,11 +67,113 @@ function probeBinary(cmd: string): string | null {
   return null;
 }
 
+const CLAUDE_FIELD_ALLOWED_TOOLS = [
+  "mcp__tinking__field_open",
+  "mcp__tinking__field_read",
+  "mcp__tinking__field_put_card",
+  "mcp__tinking__field_put_box",
+  "mcp__tinking__field_wire",
+  "mcp__tinking__field_batch",
+  "mcp__tinking__field_ask",
+  "mcp__tinking__field_undo",
+  "mcp__tinking__field_add_link",
+  "mcp__tinking__field_attach_file",
+  "mcp__tinking__field_agents",
+  "mcp__tinking__field_tidy",
+  "WebSearch",
+  "WebFetch",
+].join(",");
+
+const CLAUDE_RECURSIVE_DISALLOWED_TOOLS = [
+  "mcp__tinking__field_run",
+  "mcp__tinking__field_claim_step",
+  "mcp__tinking__field_complete_step",
+].join(",");
+
+export function resolveTinkingCliScript(): string | null {
+  if (!LOCAL_MACHINE) return null;
+  const proc = (globalThis as { process?: NodeJS.Process }).process;
+  const candidates: string[] = [];
+  const arg1 = proc?.argv?.[1];
+  if (arg1 && arg1.endsWith(`${BRAND}.mjs`)) {
+    candidates.push(path.resolve(arg1));
+  }
+  const metaDir = (import.meta as { dirname?: string }).dirname;
+  if (metaDir) {
+    candidates.push(
+      path.resolve(metaDir, `${BRAND}.mjs`),
+      path.resolve(metaDir, "..", "bin", `${BRAND}.mjs`),
+      path.resolve(metaDir, "../..", "bin", `${BRAND}.mjs`),
+      path.resolve(metaDir, "../../..", "bin", `${BRAND}.mjs`),
+    );
+  }
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        return candidate;
+      }
+    } catch {
+      // continue
+    }
+  }
+  return probeBinary(BRAND);
+}
+
+export function buildClaudeMcpArgs(dataDir?: string): string[] {
+  const out: string[] = [];
+  if (LOCAL_MACHINE) {
+    const cliPath = resolveTinkingCliScript();
+    if (cliPath) {
+      const proc = (globalThis as { process?: NodeJS.Process }).process;
+      const isJs = cliPath.endsWith(".mjs") || cliPath.endsWith(".js");
+      const command = isJs && proc?.execPath ? proc.execPath : cliPath;
+      const mcpArgs = [
+        ...(isJs && proc?.execPath ? [cliPath] : []),
+        "mcp",
+        "--harness=claude-code",
+        ...(dataDir ? [`--data-dir=${dataDir}`] : []),
+      ];
+      const mcpConfig = {
+        mcpServers: {
+          [BRAND]: {
+            type: "stdio",
+            command,
+            args: mcpArgs,
+          },
+        },
+      };
+      out.push("--mcp-config", JSON.stringify(mcpConfig));
+    }
+  }
+  out.push("--allowedTools", CLAUDE_FIELD_ALLOWED_TOOLS);
+  out.push("--disallowedTools", CLAUDE_RECURSIVE_DISALLOWED_TOOLS);
+  return out;
+}
+
 function buildCleanEnv(stripClaudeNesting: boolean): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...hostEnv };
   if (stripClaudeNesting) {
     delete env.CLAUDECODE;
     delete env.CLAUDE_CODE_ENTRYPOINT;
+  }
+  if (LOCAL_MACHINE) {
+    const proc = (globalThis as { process?: NodeJS.Process }).process;
+    const extraDirs: string[] = [];
+    if (proc?.execPath) {
+      extraDirs.push(path.dirname(proc.execPath));
+    }
+    if (env.HOME) {
+      extraDirs.push(path.join(env.HOME, ".local", "bin"));
+    }
+    if (extraDirs.length > 0) {
+      const existing = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
+      for (const dir of extraDirs.reverse()) {
+        if (!existing.includes(dir)) {
+          existing.unshift(dir);
+        }
+      }
+      env.PATH = existing.join(path.delimiter);
+    }
   }
   return env;
 }
@@ -176,7 +280,7 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       if (params.effort) {
         args.push("--effort", params.effort);
       }
-      args.push("--disallowedTools", "mcp__tinking__*");
+      args.push(...buildClaudeMcpArgs(params.dataDir));
       if (params.sessionId && !isSafeSessionId(params.sessionId)) {
         throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
       }

@@ -9,16 +9,16 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/version-0.6.0-1d4ed8.svg" alt="Version 0.6.0" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/version-0.7.0-1d4ed8.svg" alt="Version 0.7.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/MCP-SEP--1865%20MCP%20App-6f42c1.svg" alt="MCP + SEP-1865 MCP App" />
-  <img src="https://img.shields.io/badge/scale-50k%2B%20cards%20%40%2060%20FPS-0e8a16.svg" alt="50k+ cards @ 60 FPS" />
+  <img src="https://img.shields.io/badge/scale-50k%2B%20Tinks%20%40%2060%20FPS-0e8a16.svg" alt="50k+ Tinks @ 60 FPS" />
 </p>
 
 **Tinking** is a warm, plain-text spatial thinking canvas with a deterministic and agentic workflow runtime built in — shipped as a harness-agnostic **MCP server + interactive MCP App** and a standalone local web desk.
 
-Drop notes, tables, safe compute pipelines, shell terminals, rich media/links, live editorial `/chat` windows, and self-running AI cards onto one shared **Field** (`~/.tinking`) that stays live across **Google Antigravity**, **Claude Code**, **Cursor**, **Codex**, **Gemini CLI**, **Windsurf**, **Claude Desktop**, and your browser.
+Drop plain-text **Tinks**, tables, safe compute pipelines, shell terminals, frameless board images, unfurled links, live editorial `/chat` windows, and Field-building AI Tinks onto one shared **Field** (`~/.tinking`) that stays live across **Google Antigravity**, **Claude Code**, **Cursor**, **Codex**, **Gemini CLI**, **Windsurf**, **Claude Desktop**, and your browser.
 
 ---
 
@@ -26,8 +26,8 @@ Drop notes, tables, safe compute pipelines, shell terminals, rich media/links, l
 
 - [What is Tinking?](#what-is-tinking)
 - [Quickstart](#quickstart)
-- [The Card Commands](#the-card-commands)
-- [Boxes, Typed Wires & Rich Media](#boxes-typed-wires--rich-media)
+- [The Tink Commands](#the-tink-commands)
+- [Boxes, 4-Side Wires & Frameless Media](#boxes-4-side-wires--frameless-media)
 - [Multi-Harness Installation](#multi-harness-installation)
 - [Security, Trust & Cost Guardrails](#security-trust--cost-guardrails)
 - [CLI Reference](#cli-reference)
@@ -40,14 +40,15 @@ Drop notes, tables, safe compute pipelines, shell terminals, rich media/links, l
 
 ## What is Tinking?
 
-Most AI tools trap your work in linear chat threads or opaque node editors. **Tinking** keeps every artifact as readable plain text on a tactile 2D desk while giving every card real execution semantics:
+Most AI tools trap your work in linear chat threads or opaque node editors. **Tinking** keeps every artifact as readable plain text on a tactile 2D desk while giving every **Tink** real execution semantics:
 
-- **Plain-Text Spatial Cards**: A card's first line determines its behavior (`/data`, `/compute`, `?`, `/sh`, `/chat`, `/claude`, `/ask`, `∴`, or plain notes). Everything persists in human-readable `.field.json`.
-- **Self-Running Dirty-Cone Reactivity**: Editing an upstream card immediately recomputes only its forward reachable subgraph. Sibling pipelines stay untouched; downstream AI cards flip to `STALE` until you click `Re-run ▸` (or auto-update across armed `watch ⟳` wires).
-- **Live Editorial `/chat` Cards**: Drop a `/chat` card (`+ Chat` or `C`) to mint a fresh isolated session at `$0` spend. Wire `/data` or Boxes **in** as live context (with automatic context-delta injection on Turn 2+), wire `/compute` or `?` **out** to react to every reply, and use one-click **`Copy`** or **`Drop as Card ↗`** on any response.
-- **Infinite-Scale 60/120 FPS Dual-Tier Virtualized Canvas**: Powered by a 512px 2D uniform spatial hash index (`ClientSpatialIndex`), retained incremental DOM mounting (`0` off-screen DOM nodes), a batched HTML5 `<canvas>` galaxy renderer down to `1.2%` zoom (`<= 6` card fill batches + `<= 7` wire stroke batches per frame), `O(1 + deg)` single-card drag updates, and `< 1 KB` `FieldSyncDelta` sync acks — handling **50,000+ cards and 50,000+ wires** on one Field with zero FPS drop.
+- **Plain-Text Spatial Tinks**: A Tink's first line determines its behavior (`/data`, `/compute`, `?`, `/sh`, `/chat`, `/ai`, `/claude`, `/codex`, `/agy`, `/ask`, `∴`, or plain notes). Every Tink is freely resizable from its right edge, bottom edge, or corner (double-click the corner handle to re-fit height), and persists in human-readable `.field.json`.
+- **Editorial & Field-Building AI Tinks (`/ai` & `/chat`)**: AI Tinks default to wide editorial proportions (`500px` for `/ai`, `480px` for `/chat`) with clean prompt headers, bounded scrollable Markdown answers, horizontal-scrolling multi-column tables, and one-click **`Copy`** or **`Drop as Tink`**. Better yet, AI Tinks don't just read your Field — they connect directly to the live Tinking MCP tools (`field_batch`, `field_put_box`, `field_put_card`, `field_wire`, `field_add_link`, plus web search) so they can actively create Tinks, arrange Boxes, wire workflows, and unfurl supporting online images onto the Field in real time.
+- **Frameless Board Images & Pop-On-Connect 4-Side Ports**: Pure image Tinks float frameless on the board by default (with a one-click **`Show Tink` / `Image only`** toggle and proportional corner scaling). Connector circles stay hidden at rest for zero visual clutter, popping up on **all four sides** (`top`, `right`, `bottom`, `left`) only when hovering a Tink's outer rim, pressing `W` / `Alt`, or clicking `Wire`.
+- **Self-Running Dirty-Cone Reactivity**: Editing an upstream Tink immediately recomputes only its forward reachable subgraph. Sibling pipelines stay untouched; downstream AI Tinks flip to `STALE` until you run them again (or auto-update across armed `watch ⟳` wires).
+- **Infinite-Scale 60/120 FPS Dual-Tier Virtualized Canvas**: Powered by a 512px 2D uniform spatial hash index (`ClientSpatialIndex`), retained incremental DOM mounting (`0` off-screen DOM nodes), a batched HTML5 `<canvas>` galaxy renderer down to `1.2%` zoom (`<= 6` Tink fill batches + `<= 7` wire stroke batches per frame), `O(1 + deg)` single-Tink drag updates, and `< 1 KB` `FieldSyncDelta` sync acks — handling **50,000+ Tinks and 50,000+ wires** on one Field with zero FPS drop.
 - **Multi-Harness Shared `~/.tinking` Desk**: Antigravity, Claude Code, Cursor, Codex, and `tinking web` read and write the exact same `~/.tinking` directory with cross-process advisory lockfiles, monotonic revisions, live presence chips (`field_agents`), and atomic `field_claim_step` mutual exclusion.
-- **SHA-256 `Proposal -> Adopt` Trust**: Agent-authored actionable cards and wires enter as **Proposals** (`blocked_trust`) and never execute until a human reviews and clicks **Adopt** / **Arm**. Editing an adopted card or wire endpoint automatically disarms it.
+- **SHA-256 `Proposal -> Adopt` Trust**: Agent-authored executable Tinks and wires enter as **Proposals** (`blocked_trust`) and never execute until a human reviews and clicks **Adopt**. Plain notes, Boxes, and unfurled links/images added by AI Tinks appear immediately on the canvas.
 
 ---
 
@@ -74,19 +75,19 @@ tinking install all
 
 ---
 
-## The Card Commands
+## The Tink Commands
 
 | Syntax (Line 1) | Kind | Behavior |
 | --- | --- | --- |
-| plain text | `idea` | Notes, `[ ]` / `[x]` checklists, `[[tags]]`, `@mentions`, `∴ Why::notes`, attached media & unfurled links |
+| plain text | `idea` | Notes, `[ ]` / `[x]` checklists, `[[tags]]`, `@mentions`, `∴ Why::notes`, frameless board images, attached media & unfurled links |
 | `/data` (`(shallow)` or `file:<relPath>`) | `data` | Parses inline JSON, CSV, Markdown tables, attached data files, or workspace-scoped files |
 | `/compute <pipeline>` or ```` ```compute ```` | `compute` | Safe, zero-`eval` pipeline: `filter`, `sort`, `pick`, `map`, `dedupe`, `group`, `sum`, `avg`, `min`, `max`, `count`, `limit`, `template`, `calc` |
 | `? <expr>` or `/if <expr>` | `condition` | Evaluates predicate; routes upstream value to `yes` or `no` wires and skips the other branch |
 | `/sh <cmd>` or `/term <cmd>` | `shell` | Runs a shell command with upstream output on `stdin` and `FIELD_INPUT`; supports zoom-out LOD & Focus Mode |
-| `/chat [harness=claude model=sonnet effort=medium] Optional Title` | `chat` | Live editorial AI chat window on the canvas: fresh session on drop (`$0` spend), full safe Markdown, `Copy` & `Drop as Card ↗`, bidirectional wiring IN & OUT |
-| `/ai [model=... effort=... role=... sees=...] <instruction>` (or `/agent`, `/claude`, `/codex`, `/agy`) | `agent` | Self-running reactive card with per-harness model/effort validation, multi-turn `---` / `> follow-up` session resume, and live receipt bar. A role is an option: `/ai [role=reviewer] Triage these` |
-| `/ask <question>` | `ask` | Structured decision card with clickable options on the canvas |
-| `∴ ...` | `result` | Materialized output card produced by terminal workflow steps |
+| `/chat [harness=claude model=sonnet effort=medium] Optional Title` | `chat` | Live editorial AI chat Tink on the canvas (`480px` default width): fresh session on drop (`$0` spend), full safe Markdown, `Copy` & `Drop as Tink`, Field-building MCP tool access, bidirectional wiring IN & OUT |
+| `/ai [model=... effort=... role=... sees=...] <instruction>` (or `/agent`, `/claude`, `/codex`, `/agy`) | `agent` | Editorial reactive AI Tink (`500px` default width) with live Tinking MCP Field-building (`field_batch`, `field_put_box`, `field_put_card`, `field_wire`, `field_add_link` + web search), bounded scrollable Markdown output, `Copy` & `Drop as Tink`, multi-turn `---` / `> follow-up` session resume, and live receipt bar |
+| `/ask <question>` | `ask` | Structured decision Tink with clickable options (or free-form typed answer) on the canvas |
+| `∴ ...` | `result` | Materialized output Tink produced by terminal workflow steps |
 
 `src/engine/commands.ts` is the one list of slash commands. Any other `/word` (a typo like `/comput`, or `/reviewer`) is a plain note that never runs; the card shows the closest real command.
 
@@ -137,18 +138,18 @@ Draft a 2-bullet status update from the wired table.
 
 ---
 
-## Boxes, Typed Wires & Rich Media
+## Boxes, 4-Side Wires & Frameless Media
 
-- **Spatial Boxes**: Draw a Box (`+ Box`) around cards to group them by geometry. Dragging a Box header moves its members together without kidnapping bystanders. Boxes auto-pack and auto-expand to keep **zero pairwise overlap**. A `context` wire from a Box supplies only human-authored or adopted cards inside that Box as **Trusted Context**.
-- **Typed Wires**:
-  - `flow` — passes output downstream (marks already-ran downstream AI cards `STALE` on upstream change)
-  - `context` — attaches reference cards or Boxes without triggering execution
-  - `watch ⟳` — reactive trigger that auto-dispatches downstream cards when upstream changes (bounded by epoch budgets)
+- **Spatial Boxes**: Draw a Box (`+ Box` or `B`) around Tinks to group them by geometry. Dragging a Box header moves its members together without kidnapping bystanders. Boxes auto-pack and auto-expand to keep **zero pairwise overlap**. A `context` wire from a Box supplies only human-authored or adopted Tinks inside that Box as **Trusted Context**.
+- **4-Side Pop-On-Connect Ports & Typed Wires**: Connector circles stay hidden at rest and appear on **all four sides** (`top`, `right`, `bottom`, `left`) when hovering near a Tink/Box border rim, pressing `W` (or holding `Alt`), or clicking `Wire`:
+  - `flow` — passes output downstream (marks already-ran downstream AI Tinks `STALE` on upstream change)
+  - `context` — attaches reference Tinks or Boxes without triggering execution
+  - `watch ⟳` — reactive trigger that auto-dispatches downstream Tinks when upstream changes (bounded by epoch budgets)
   - `dep` — blocks downstream execution until every `[ ]` checkbox upstream is `[x]`
-  - `yes` / `no` — conditional branches out of `?` cards
+  - `yes` / `no` — conditional branches out of `?` Tinks
   - `loop ↻` — repeats a subgraph with `max:N` (clamped `1..8`) and `until: <cond>` (e.g. `max:3 until: contains("APPROVED")`)
-- **Wire Settings Inspector (`⇄ Reverse` & `Delete`)**: Click any wire curve or badge pill on the canvas to highlight it and open its floating inspector — view the live `From → To` route and arm status, switch Wire Type chips with inline behavior descriptions, edit edge/loop rules, **reverse direction** (`⇄ Reverse` or `R`), or **delete** (`Delete` / `Backspace`).
-- **Rich Media & Link Unfurling**: Drag-and-drop images, videos, PDFs, or documents onto the canvas, paste URLs (`Cmd+V`), or call `field_add_link` / `field_attach_file`. Public URLs are SSRF-guarded and unfurled with cached thumbnails; video assets stream via HTTP `206 Partial Content` byte ranges in web mode and CSP-safe `blob:` URLs in MCP App mode; attached document `textExcerpt`s flow directly into `/compute` and AI prompts.
+- **Wire Settings Inspector (`⇄ Reverse` & `Delete`)**: Click any wire curve or badge pill on the canvas to highlight it and open its floating inspector — view the live `From → To` route and arm status, switch Wire Type chips with inline behavior descriptions, edit edge/loop rules, **reverse direction** (`⇄ Reverse` or `R`, swapping port sides automatically), or **delete** (`Delete` / `Backspace`).
+- **Frameless Board Images & Rich Link Unfurling**: Drag-and-drop images, videos, PDFs, or documents onto the canvas, paste URLs (`Cmd+V`), or call `field_add_link` / `field_attach_file`. Pure image Tinks render **frameless on the board by default** (just the image, proportionally resizable from the corner, double-click or `⤢` for full-res Lightbox, and one-click **`Show Tink` / `Image only`** to toggle the Tink frame). Public URLs (including HTML file pages like Wikipedia `/wiki/File:*.jpg`) are SSRF-guarded and unfurled with cached OpenGraph thumbnails; video assets stream via HTTP `206 Partial Content` byte ranges in web mode and CSP-safe `blob:` URLs in MCP App mode.
 
 ---
 
@@ -215,7 +216,7 @@ tinking run [--field main] [--data-dir ~/.tinking] [--adopt-all]
 
 ```text
 src/
-├── constants.ts         # Brand, version (v0.6.0), limits, and default dimensions
+├── constants.ts         # Brand, version (v0.7.0), limits, and default dimensions
 ├── types.ts             # FieldDocument IR, FieldSyncDelta, card/wire/chat/harness types
 ├── engine/
 │   ├── parser.ts        # 9-primitive plain-text card parser with 65k-entry LRU memoization
@@ -255,7 +256,7 @@ See [docs/SPEC.md](docs/SPEC.md) for the formal language, layout, reactive engin
 
 ```bash
 npm run build   # Builds dist/canvas.html (<500 KB), bin/tinking.mjs, and test bundles
-npm test        # Runs all 59 tests across 15 suites (unit, security, spatial, reactive, /chat, 50k scale & MCP E2E)
+npm test        # Runs 145 Node tests across 16 suites + 102 browser-host tests
 node scripts/bench-plot.mjs
 ```
 
