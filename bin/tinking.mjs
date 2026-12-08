@@ -8223,9 +8223,9 @@ async function fetchWithSafeRedirects(rawUrl, fetchFn, opts) {
   }
   throw new Error(`Too many redirects while unfurling ${rawUrl}`);
 }
-async function readResponseBufferWithLimit(response, maxBytes) {
+async function readResponseBufferWithLimit(response, maxBytes, keepHead = false) {
   const contentLen = response.headers.get("content-length");
-  if (contentLen) {
+  if (contentLen && !keepHead) {
     const declared = parseInt(contentLen, 10);
     if (!Number.isNaN(declared) && declared > maxBytes) {
       throw new Error(
@@ -8235,6 +8235,7 @@ async function readResponseBufferWithLimit(response, maxBytes) {
   }
   if (!response.body) {
     const ab = await response.arrayBuffer();
+    if (keepHead) return Buffer.from(ab.slice(0, maxBytes));
     if (ab.byteLength > maxBytes) {
       throw new Error(
         `Response exceeds maximum allowed size of ${maxBytes} bytes`
@@ -8253,6 +8254,10 @@ async function readResponseBufferWithLimit(response, maxBytes) {
       if (total > maxBytes) {
         await reader.cancel().catch(() => {
         });
+        if (keepHead) {
+          chunks.push(value.subarray(0, value.byteLength - (total - maxBytes)));
+          break;
+        }
         throw new Error(
           `Response exceeds maximum allowed size of ${maxBytes} bytes`
         );
@@ -8346,7 +8351,7 @@ async function unfurlUrl(dataDir, rawUrl, customFetch, opts) {
       fetchedAt
     };
   }
-  const htmlBuf = await readResponseBufferWithLimit(response, MAX_HTML_UNFURL_BYTES);
+  const htmlBuf = await readResponseBufferWithLimit(response, MAX_HTML_UNFURL_BYTES, true);
   const html = htmlBuf.toString("utf8");
   const title = extractMetaContent(html, ["og:title", "twitter:title"]) ?? extractHtmlTitle(html) ?? domain;
   const description = extractMetaContent(html, [
@@ -11445,6 +11450,61 @@ function importedAttachments(v) {
   }
   return out;
 }
+function trustedUnfurls(v) {
+  if (!isPlainObject2(v)) return null;
+  const out = {};
+  for (const u of Object.values(v).slice(0, 8)) {
+    if (!isPlainObject2(u) || typeof u.url !== "string" || !/^https:\/\/[a-z0-9.-]+\//i.test(u.url) || u.url.length > 500) continue;
+    const id = u.previewAssetId;
+    out[u.url] = {
+      url: u.url,
+      domain: capStr(u.domain, 120) || new URL(u.url).hostname,
+      kind: "webpage",
+      title: capStr(u.title, 200) || u.url,
+      ...typeof u.description === "string" ? { description: capStr(u.description, 400) } : {},
+      ...typeof u.siteName === "string" ? { siteName: capStr(u.siteName, 120) } : {},
+      previewAssetId: typeof id === "string" && id.length <= IMPORT_LIMITS.maxIdChars && /^[A-Za-z0-9_.-]+$/.test(id) && !id.includes("..") ? id : null,
+      remoteMediaUrl: null,
+      fetchedAt: isoOr(u.fetchedAt, (/* @__PURE__ */ new Date(0)).toISOString())
+    };
+  }
+  return Object.keys(out).length ? out : null;
+}
+var TRUSTED_EMBED_LIMITS = { maxAssets: 4, maxAssetBytes: 60 * 1024 };
+function decodeBase64(b64) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const clean = b64.replace(/[\s=]/g, "");
+  if (/[^A-Za-z0-9+/]/.test(clean)) throw new FieldRefusal(`${NOT_A_FIELD} An embedded file is not base64.`);
+  const out = new Uint8Array(Math.floor(clean.length * 3 / 4));
+  let bits = 0, acc = 0, o = 0;
+  for (let i = 0; i < clean.length; i++) {
+    acc = acc << 6 | alphabet.indexOf(clean[i]);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[o++] = acc >> bits & 255;
+    }
+  }
+  return out.subarray(0, o);
+}
+function parseTrustedAssets(raw) {
+  const j = JSON.parse(String(raw).replace(/^\uFEFF/, ""));
+  if (!isPlainObject2(j) || !Array.isArray(j.assets)) return [];
+  if (j.assets.length > TRUSTED_EMBED_LIMITS.maxAssets) throw new FieldRefusal(`${NOT_A_FIELD} It embeds too many files.`);
+  const out = [];
+  for (const a of j.assets) {
+    if (!isPlainObject2(a) || typeof a.assetId !== "string" || typeof a.name !== "string" || typeof a.base64 !== "string") {
+      throw new FieldRefusal(`${NOT_A_FIELD} An embedded file has no id, name or bytes.`);
+    }
+    if (a.mimeType !== "image/jpeg" && a.mimeType !== "image/png" && a.mimeType !== "image/webp") {
+      throw new FieldRefusal(`${NOT_A_FIELD} An embedded file is not a picture.`);
+    }
+    const bytes = decodeBase64(a.base64);
+    if (bytes.byteLength > TRUSTED_EMBED_LIMITS.maxAssetBytes) throw new FieldRefusal(`${NOT_A_FIELD} An embedded picture is too large.`);
+    out.push({ assetId: a.assetId, name: a.name, mimeType: a.mimeType, bytes });
+  }
+  return out;
+}
 function parseFieldFile(raw, opts = {}) {
   const trusted = opts.trusted === true;
   let j;
@@ -11505,6 +11565,8 @@ function parseFieldFile(raw, opts = {}) {
     if (m?.pinned === true) meta.pinned = true;
     const attachments = importedAttachments(m?.attachments);
     if (attachments.length) meta.attachments = attachments;
+    const unfurls = trusted ? trustedUnfurls(m?.unfurls) : null;
+    if (unfurls) meta.unfurls = unfurls;
     cards.push({
       id: fresh(c.id, "card"),
       x: coord(c.x),
@@ -14598,7 +14660,7 @@ ${excerpts.join("\n\n")}` : {
     });
     const { dispatchedCardIds } = await this.reactToChange(fieldName, {
       changedCardIds: [cardId],
-      origin: "commit",
+      origin: "manual",
       cwd: opts?.cwd,
       supervisor: opts?.supervisor
     });
@@ -15120,7 +15182,14 @@ ${excerpts.join("\n\n")}` : {
    * reachable from a request or a file someone hands us.
    */
   seedTrustedField(raw, nameHint) {
-    return this.writeImported(parseFieldFile(raw, { trusted: true }), nameHint);
+    const doc = parseFieldFile(raw, { trusted: true });
+    for (const a of parseTrustedAssets(raw)) {
+      const stored = storeAssetBuffer(this.dataDir, a.name, a.mimeType, a.bytes);
+      if (stored.assetId !== a.assetId) {
+        throw new FieldRefusal(`${NOT_A_FIELD} An embedded picture is not the file its id names (${a.assetId}).`);
+      }
+    }
+    return this.writeImported(doc, nameHint);
   }
   writeImported(src, nameHint) {
     let title = (src.title || nameHint || src.name || "Imported Field").trim().slice(0, 120) || "Imported Field";

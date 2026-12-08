@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "revision": 0,
+  "name": "hello",
+  "title": "Hello",
+  "updatedAt": "2026-12-07T00:00:00.000Z",
+  "camera": {
+    "x": 0,
+    "y": 0,
+    "zoom": 1
+  },
+  "cards": [
+    {
+      "id": "note",
+      "x": 40,
+      "y": 40,
+      "w": 260,
+      "h": 110,
+      "text": "**A board with pictures**\nA test Field: one embedded picture and one link card with a stored preview.",
+      "color": "paper",
+      "boxId": null,
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true
+      }
+    },
+    {
+      "id": "picture",
+      "x": 340,
+      "y": 40,
+      "w": 230,
+      "h": 230,
+      "text": "**A picture**\n[[file:assets/2f44902a5d-shapes.webp]]",
+      "color": "paper",
+      "boxId": null,
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true,
+        "attachments": [
+          {
+            "assetId": "2f44902a5d-shapes.webp",
+            "name": "shapes.webp",
+            "mimeType": "image/webp",
+            "sizeBytes": 692,
+            "kind": "image",
+            "createdAt": "2026-12-07T00:00:00.000Z"
+          }
+        ]
+      }
+    },
+    {
+      "id": "link",
+      "x": 610,
+      "y": 40,
+      "w": 230,
+      "h": 300,
+      "text": "**A link**\nhttps://example.com/",
+      "color": "sky",
+      "boxId": null,
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true,
+        "unfurls": {
+          "https://example.com/": {
+            "url": "https://example.com/",
+            "domain": "example.com",
+            "kind": "webpage",
+            "title": "Example Domain",
+            "description": "This domain is for use in documentation examples.",
+            "siteName": "example.com",
+            "previewAssetId": "f9bb2de41b-example-preview.webp",
+            "remoteMediaUrl": null,
+            "fetchedAt": "2026-12-07T00:00:00.000Z"
+          }
+        }
+      }
+    }
+  ],
+  "boxes": [],
+  "wires": [],
+  "assets": [
+    {
+      "assetId": "2f44902a5d-shapes.webp",
+      "name": "shapes.webp",
+      "mimeType": "image/webp",
+      "base64": "UklGRqwCAABXRUJQVlA4IKACAACQGgCdASrwALQAPm02mkkkIyKhI/F4UIANiWdu4XFbZqWCeA0Me9E9t8PX/VdIDxL+kj5gP2Q9YD0J+gB0hnoAeWV+1Xwf/uD6T2rPBOsI4K6ulolR5UaKkqOh0mRMwz2YR3b9B1uAl7d9nDxdY0zW8j0lGSbkSE+pcCo9k7DJ5Up2yBDOxaw7jPZhHrvWE4OT6D2AFoOIbA13bxzGn+m64c+ujSXQ2H7aeGgbXCgotKxmfVW4oZNaZaD8kFD1Iz4B86hnRhEzSpUFEKIUQohRCiFEKIUQohRCiFEJkAD+/Pdq0p80acw2P/h0yJ25XlXVwUV1cIVC+pjUe/5FP3KluzondgW15Pml7/z0HGh7xmx/CeOwMgOFVeg1TkZUegoDgnIItSW28QpKBHG/IP3gSXlKpAkqBZuH2A+r7leh+PgZuldJzbhYzykxckw6wp9TI3B66pZoks/Aau/JmRkdYHEc9to4/woRacHx/rKKasYeBIA5TbrZjwnrcvwfK6zKsQeK2blb4AsK254/z80TCdw/Zpkhe+p9SKZGkHXrW7ymLWzybWBU4APNE1oVbIfO14OxOA+5IY+/Qq3oVRF3I4f5rk76OcuHl+WbhU6kUmBiIv3btj6RDkhkhGQo/eygRU/9mp6FhpI0S+TVY2/kHfNeFqYgXKSt5oGUU/Uf8i8eYl+oP5rkzhDe9f1CxcjXOn5X/vxHRLIfcqjzmRb19/m1Iv7A5xVmVilpx2AAhQniM0v65tWtzBV1bwa6jnbp6lWNGnuMv6uIE+3i4W9WlWm1nwY0+AJDi8Lzrh/aN/ZTgz4T/9qp1GG8oEtd4SK987i8LoP788tsolPFN9a4NAAACADBe/1Qoxy16dGOWvToxy16bIAAAAAAAAAAAAA="
+    },
+    {
+      "assetId": "f9bb2de41b-example-preview.webp",
+      "name": "example-preview.webp",
+      "mimeType": "image/webp",
+      "base64": "UklGRhoBAABXRUJQVlA4IA4BAADQDQCdASrIAGkAPm0wk0YkIyGhLagAgA2JaW7hb6H9+QEGSLrSMAMukGFZw52t2vtRCMgurQv/Mw65Kelm2j2RcAIHvUUab1RN82Lb9jDO7FR6/T/I4N3Fe3X1g2gqI1PabZOg9HRLaHDna5zbzm3nNvObec27gAD+/mxDAvk1eAmBjf172w3NL1RWNGOB/EBLIWZej9BcQF+fooqHUSh0uWmr/Zta5W2jnRsx0SkvBE2eEzFx4NsTiZ38xRt9E70fmLHbAZaGAZUdN3BV4MAMU9V4WOlTssDWxYtzBBvuTmCO98phbq2/4P8mX853vgf2HPkV6FzUIU3PoLq1YIsSpwSZuMCIRKUmQgAAAAA="
+    }
+  ]
+}

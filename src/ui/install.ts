@@ -37,6 +37,7 @@ export function openInstallDialog(): void {
         ),
       ),
       h("p", { class: "install-note", text: `Requires ${requires}.` }),
+      h("p", { class: "install-note", text: "Installed, links unfold into previews." }),
       h("div", { class: "install-choice" },
         h("span", { class: "install-name", text: "Just the app, no AI:" }),
         line(local.command),

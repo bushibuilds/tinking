@@ -538,9 +538,11 @@ async function fetchWithSafeRedirects(
 async function readResponseBufferWithLimit(
   response: Response,
   maxBytes: number,
+  /** Keep the first maxBytes and stop reading, instead of refusing (a web page's <head>). */
+  keepHead = false,
 ): Promise<Buffer> {
   const contentLen = response.headers.get("content-length");
-  if (contentLen) {
+  if (contentLen && !keepHead) {
     const declared = parseInt(contentLen, 10);
     if (!Number.isNaN(declared) && declared > maxBytes) {
       throw new Error(
@@ -551,6 +553,7 @@ async function readResponseBufferWithLimit(
 
   if (!response.body) {
     const ab = await response.arrayBuffer();
+    if (keepHead) return Buffer.from(ab.slice(0, maxBytes));
     if (ab.byteLength > maxBytes) {
       throw new Error(
         `Response exceeds maximum allowed size of ${maxBytes} bytes`,
@@ -570,6 +573,10 @@ async function readResponseBufferWithLimit(
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel().catch(() => {});
+        if (keepHead) {
+          chunks.push(value.subarray(0, value.byteLength - (total - maxBytes)));
+          break;
+        }
         throw new Error(
           `Response exceeds maximum allowed size of ${maxBytes} bytes`,
         );
@@ -695,7 +702,8 @@ export async function unfurlUrl(
   }
 
   // 3. HTML / Webpage
-  const htmlBuf = await readResponseBufferWithLimit(response, MAX_HTML_UNFURL_BYTES);
+  // A long page (a Wikipedia article) still unfurls: its title and preview sit in the first bytes.
+  const htmlBuf = await readResponseBufferWithLimit(response, MAX_HTML_UNFURL_BYTES, true);
   const html = htmlBuf.toString("utf8");
 
   const title =

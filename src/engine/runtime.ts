@@ -401,6 +401,73 @@ function importedAttachments(v: unknown): AttachmentItem[] {
   return out;
 }
 
+/** A stored link preview from the project's own bundled Field: plain data, checked field by field. */
+function trustedUnfurls(v: unknown): Record<string, UnfurledLink> | null {
+  if (!isPlainObject(v)) return null;
+  const out: Record<string, UnfurledLink> = {};
+  for (const u of Object.values(v).slice(0, 8)) {
+    if (!isPlainObject(u) || typeof u.url !== "string" || !/^https:\/\/[a-z0-9.-]+\//i.test(u.url) || u.url.length > 500) continue;
+    const id = u.previewAssetId;
+    out[u.url] = {
+      url: u.url,
+      domain: capStr(u.domain, 120) || new URL(u.url).hostname,
+      kind: "webpage",
+      title: capStr(u.title, 200) || u.url,
+      ...(typeof u.description === "string" ? { description: capStr(u.description, 400) } : {}),
+      ...(typeof u.siteName === "string" ? { siteName: capStr(u.siteName, 120) } : {}),
+      previewAssetId: typeof id === "string" && id.length <= IMPORT_LIMITS.maxIdChars && /^[A-Za-z0-9_.-]+$/.test(id) && !id.includes("..") ? id : null,
+      remoteMediaUrl: null,
+      fetchedAt: isoOr(u.fetchedAt, new Date(0).toISOString()),
+    };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** The most a bundled Field may embed: a picture or two, not a photo library. */
+export const TRUSTED_EMBED_LIMITS = { maxAssets: 4, maxAssetBytes: 60 * 1024 } as const;
+
+function decodeBase64(b64: string): Uint8Array {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const clean = b64.replace(/[\s=]/g, "");
+  if (/[^A-Za-z0-9+/]/.test(clean)) throw new FieldRefusal(`${NOT_A_FIELD} An embedded file is not base64.`);
+  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
+  let bits = 0, acc = 0, o = 0;
+  for (let i = 0; i < clean.length; i++) {
+    acc = (acc << 6) | alphabet.indexOf(clean[i]!);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[o++] = (acc >> bits) & 0xff;
+    }
+  }
+  return out.subarray(0, o);
+}
+
+/**
+ * The files the project's own bundled Field carries inside it (`assets: [{ assetId, name,
+ * mimeType, base64 }]`): pictures only, small, and each id must be the one the asset store
+ * gives those exact bytes. Only `seedTrustedField` reads this; a Field file someone hands us
+ * never brings files with it.
+ */
+export function parseTrustedAssets(raw: string): Array<{ assetId: string; name: string; mimeType: string; bytes: Uint8Array }> {
+  const j = JSON.parse(String(raw).replace(/^\uFEFF/, "")) as unknown;
+  if (!isPlainObject(j) || !Array.isArray(j.assets)) return [];
+  if (j.assets.length > TRUSTED_EMBED_LIMITS.maxAssets) throw new FieldRefusal(`${NOT_A_FIELD} It embeds too many files.`);
+  const out: Array<{ assetId: string; name: string; mimeType: string; bytes: Uint8Array }> = [];
+  for (const a of j.assets as unknown[]) {
+    if (!isPlainObject(a) || typeof a.assetId !== "string" || typeof a.name !== "string" || typeof a.base64 !== "string") {
+      throw new FieldRefusal(`${NOT_A_FIELD} An embedded file has no id, name or bytes.`);
+    }
+    if (a.mimeType !== "image/jpeg" && a.mimeType !== "image/png" && a.mimeType !== "image/webp") {
+      throw new FieldRefusal(`${NOT_A_FIELD} An embedded file is not a picture.`);
+    }
+    const bytes = decodeBase64(a.base64);
+    if (bytes.byteLength > TRUSTED_EMBED_LIMITS.maxAssetBytes) throw new FieldRefusal(`${NOT_A_FIELD} An embedded picture is too large.`);
+    out.push({ assetId: a.assetId, name: a.name, mimeType: a.mimeType, bytes });
+  }
+  return out;
+}
+
 /**
  * Reads a `.field.json` someone hands us. A Field file from anyone else is untrusted input:
  * the document is rebuilt from validated fields only (ids, text, position and size, colour,
@@ -473,6 +540,9 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
     if (m?.pinned === true) meta.pinned = true;
     const attachments = importedAttachments(m?.attachments);
     if (attachments.length) meta.attachments = attachments;
+    // A stored link preview only from the project's own file; a stranger's file drops it.
+    const unfurls = trusted ? trustedUnfurls(m?.unfurls) : null;
+    if (unfurls) meta.unfurls = unfurls;
     cards.push({
       id: fresh(c.id, "card"),
       x: coord(c.x),
@@ -4373,9 +4443,11 @@ export class FieldStore {
       return existing;
     });
 
+    // Sending a follow-up is a request to run that turn, the way pressing Run is: it goes
+    // straight to queued and running, even while auto-run is paused, and never shows STALE.
     const { dispatchedCardIds } = await this.reactToChange(fieldName, {
       changedCardIds: [cardId],
-      origin: "commit",
+      origin: "manual",
       cwd: opts?.cwd,
       supervisor: opts?.supervisor,
     });
@@ -4993,7 +5065,16 @@ export class FieldStore {
    * reachable from a request or a file someone hands us.
    */
   seedTrustedField(raw: string, nameHint?: string): { id: string; title: string; doc: FieldDocument } {
-    return this.writeImported(parseFieldFile(raw, { trusted: true }), nameHint);
+    const doc = parseFieldFile(raw, { trusted: true });
+    // Its embedded pictures go into the asset store first; each must land under the id the
+    // file names (the store derives ids from the bytes), so the cards point at what was written.
+    for (const a of parseTrustedAssets(raw)) {
+      const stored = storeAssetBuffer(this.dataDir, a.name, a.mimeType, a.bytes as unknown as Buffer);
+      if (stored.assetId !== a.assetId) {
+        throw new FieldRefusal(`${NOT_A_FIELD} An embedded picture is not the file its id names (${a.assetId}).`);
+      }
+    }
+    return this.writeImported(doc, nameHint);
   }
 
   private writeImported(src: FieldDocument, nameHint?: string): { id: string; title: string; doc: FieldDocument } {

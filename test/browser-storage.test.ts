@@ -8,6 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import hello from "../site/hello.field.json";
+import pictures from "./fixtures/pictures.field.json";
 import { LOCAL_MACHINE } from "../src/engine/host.js";
 import { sha256Hex } from "../src/engine/host-browser.js";
 import { computeCardTrust } from "../src/engine/hash.js";
@@ -52,6 +53,9 @@ describe("hello Field", () => {
       assert.equal(byId(store, id, "few").status, "skipped");
       assert.notEqual(byId(store, id, "ask").status, "ran");
       assert.equal(byId(store, id, "ask").lastOutput, null);
+      // It leads with the welcome card, and its boxes are as written.
+      assert.match(hello.cards[0].text, /^\*\*Hello\. This is a Field\.\*\*/);
+      assert.deepEqual(hello.boxes.map((b) => b.title), ["Try it: nothing here uses AI", "Add your AI"]);
       // Every card is the person's: nothing waits to be adopted.
       for (const c of store.load(id).cards) assert.equal(computeCardTrust(c, parseCard(c.text)), "owner");
       // Author-placed: nothing moved when the cards ran.
@@ -66,6 +70,7 @@ describe("hello Field", () => {
     await withStore(async (store) => {
       const id = await seedHello(store);
       const text = byId(store, id, "fruit").text.replace("| pears | 5 |", "| pears | 1 |");
+      assert.notEqual(text, byId(store, id, "fruit").text);
       await handleAppSync(store, { action: "put_card", field: id, card: { id: "fruit", text } });
       assert.equal(byId(store, id, "total").lastOutput, 12);
       const again = await seedHello(store);
@@ -330,7 +335,8 @@ describe("browser host", () => {
       dbs: Map<string, { stores: Map<string, Map<string, unknown>> }>;
     };
     await withStore(async (store, dir) => {
-      await seedHello(store);
+      // A hello Field with embedded pictures (test/fixtures/pictures.field.json).
+      store.seedTrustedField(JSON.stringify(pictures), "hello");
       await handleAppSync(store, { action: "create_field", field: "hello", to: "Plans" });
       await handleAppSync(store, { action: "put_card", field: "plans", card: { id: "p", text: "One" } });
       await handleAppSync(store, { action: "put_card", field: "plans", card: { id: "p", text: "Two" } });
@@ -345,7 +351,13 @@ describe("browser host", () => {
       const kept = walk(dir).filter((p) => !/\/(locks|presence|trash)\//.test(p) && !p.endsWith(".tmp"));
       assert.ok(kept.some((p) => p.endsWith("fields/hello.field.json")));
       assert.ok(kept.some((p) => p.includes("/undo/plans/")), "undo snapshots are kept");
-      for (const p of kept) assert.equal(idb.get(p), fs.readFileSync(p, "utf8"), p);
+      // Text files are kept as text; the hello Field's embedded pictures as their exact bytes.
+      assert.ok(kept.some((p) => p.includes("/assets/") && p.endsWith(".webp")), "the hello pictures are kept");
+      for (const p of kept) {
+        const v = idb.get(p);
+        if (v instanceof Uint8Array) assert.deepEqual(new Uint8Array(v), new Uint8Array(fs.readFileSync(p) as unknown as Uint8Array), p);
+        else assert.equal(v, fs.readFileSync(p, "utf8"), p);
+      }
       assert.equal(byId(store, "plans", "p").text, "One");
 
       // Another tab writes the Field: this tab reads it back from IndexedDB and shows it.

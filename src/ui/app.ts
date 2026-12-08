@@ -1470,6 +1470,7 @@ function syncStudioAgentBar(): void {
     studioEffortSelect,
     studioTextarea.value,
     harnesses,
+    snapshot.doc.defaults,
   );
 }
 

@@ -119,6 +119,22 @@ describe("SSRF guard & rich link unfurling (media.ts)", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("unfurls a long page from its first bytes instead of refusing it", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fw-unfurl-long-"));
+    const head = `<!doctype html><html><head><meta property="og:title" content="Lisbon" /><meta property="og:description" content="Capital of Portugal." /></head><body>`;
+    const body = "<p>" + "x".repeat(1400 * 1024) + "</p></body></html>";
+    const longFetch: typeof fetch = async () =>
+      new Response(head + body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "content-length": String(head.length + body.length) } });
+    try {
+      const page = await unfurlUrl(tmpDir, "https://93.184.216.34/wiki/Lisbon", longFetch);
+      assert.equal(page.kind, "webpage");
+      assert.equal(page.title, "Lisbon");
+      assert.equal(page.description, "Capital of Portugal.");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("Local attachments, textExcerpt -> /compute & compileSubgraph, and HTTP 206 byte ranges", () => {

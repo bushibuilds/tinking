@@ -181,15 +181,27 @@ export function rewriteAgentHeaderLine(
   return lines.join("\n");
 }
 
+/** The model and effort a run uses when the card names none: the Field's default, else the harness's. */
+export function effectiveAgentDefaults(
+  entry: Pick<HarnessCatalogEntry, "id" | "defaultModel" | "defaultEffort">,
+  fieldDefaults?: Record<string, { model?: string; effort?: string }>,
+): { model: string; effort: string | undefined } {
+  const fd = fieldDefaults?.[entry.id];
+  return { model: fd?.model || entry.defaultModel, effort: fd?.effort || entry.defaultEffort || undefined };
+}
+
 export function populateAgentSelects(
   harnessSel: HTMLSelectElement,
   modelSel: HTMLSelectElement,
   effortSel: HTMLSelectElement,
   text: string,
   harnesses: HarnessCatalogEntry[],
+  fieldDefaults?: Record<string, { model?: string; effort?: string }>,
 ): ParsedAgentHeader {
   const parsed = parseAgentHeaderLine(text, harnesses);
   const entry = findHarnessEntry(harnesses, parsed.harness) || harnesses[0];
+  // "(default)" names what a run would really use: the Field's default first, then the harness's.
+  const { model: defaultModel, effort: defaultEffort } = effectiveAgentDefaults(entry, fieldDefaults);
 
   harnessSel.innerHTML = "";
   for (const h of harnesses) {
@@ -203,7 +215,7 @@ export function populateAgentSelects(
   modelSel.innerHTML = "";
   const defModelOpt = document.createElement("option");
   defModelOpt.value = "";
-  defModelOpt.textContent = `model: ${entry.defaultModel} (default)`;
+  defModelOpt.textContent = `model: ${defaultModel} (default)`;
   if (!parsed.model) defModelOpt.selected = true;
   modelSel.appendChild(defModelOpt);
 
@@ -227,7 +239,7 @@ export function populateAgentSelects(
   }
 
   const activeModelInfo = entry.models.find(
-    (m) => m.id.toLowerCase() === (parsed.model || entry.defaultModel).toLowerCase(),
+    (m) => m.id.toLowerCase() === (parsed.model || defaultModel).toLowerCase(),
   );
   const efforts = activeModelInfo?.efforts ?? entry.efforts ?? [];
 
@@ -239,8 +251,8 @@ export function populateAgentSelects(
     effortSel.innerHTML = "";
     const defEffOpt = document.createElement("option");
     defEffOpt.value = "";
-    defEffOpt.textContent = entry.defaultEffort
-      ? `effort: ${entry.defaultEffort} (default)`
+    defEffOpt.textContent = defaultEffort
+      ? `effort: ${defaultEffort} (default)`
       : "effort: default";
     if (!parsed.effort) defEffOpt.selected = true;
     effortSel.appendChild(defEffOpt);
@@ -678,7 +690,14 @@ function kindLabel(parsed: ParsedCard | undefined, text: string): string {
   }
 }
 
-function formatInlineMarkdown(line: string): string {
+const FILE_TOKEN_RE = /\[\[file:[^\]]*\]\]/g;
+
+/** True when a line holds nothing but attachment tokens (the face skips it). */
+export function isFileTokenLine(line: string): boolean {
+  return /\[\[file:/.test(line) && line.replace(FILE_TOKEN_RE, "").trim() === "";
+}
+
+export function formatInlineMarkdown(line: string): string {
   const urlTokens: string[] = [];
   const tokenized = line.replace(/https?:\/\/[^\s<>"')\]]+/g, (match) => {
     const idx = urlTokens.push(match) - 1;
@@ -692,7 +711,9 @@ function formatInlineMarkdown(line: string): string {
     /`([^`]+)`/g,
     `<code style="font-family:var(--font-mono);font-size:11.5px;padding:0 4px;border-radius:4px;background:var(--bg-subtle)">$1</code>`,
   );
-  // [[tag]]
+  // [[file:…]] tokens point at an attachment, which the card shows as the picture or file
+  // itself: never as text on the face. Other [[tag]]s show as tags.
+  out = out.replace(FILE_TOKEN_RE, "");
   out = out.replace(/\[\[([^\]]+)\]\]/g, `<span class="fw-tag">[[$1]]</span>`);
   // @mention
   out = out.replace(/(^|\s)@([a-zA-Z][a-zA-Z0-9_-]*)/g, `$1<span class="card-mention">@$2</span>`);
@@ -940,6 +961,7 @@ export function updateIncidentWireDom(
         state.selectedWireId === wire.id,
         handlers,
       );
+      if (isQuietWire(wire, doc, state.snapshot.parsed)) g.classList.add("is-quiet");
       svg.appendChild(g);
       mountedWires.set(wire.id, {
         g,
@@ -1028,6 +1050,28 @@ function isBranchNotTaken(wire: Wire, state: RenderState): boolean {
   return !decided.result;
 }
 
+const QUIET_END_KINDS: ReadonlySet<CardKind> = new Set<CardKind>(["idea", "result"]);
+
+/**
+ * A line between two plain cards (notes, pictures, links, results) is just a line: an unlabelled
+ * flow wire whose ends are both cards that do nothing draws without its badge, which comes back
+ * on hover or selection. Any other kind, any label, a box end, or an end that runs: badge shown.
+ * Decided once when the wire is drawn.
+ */
+export function isQuietWire(
+  wire: Pick<Wire, "kind" | "label" | "fromId" | "toId">,
+  doc: Pick<EnrichedFieldSnapshot["doc"], "cards">,
+  parsed: Record<string, Pick<ParsedCard, "kind"> | undefined>,
+): boolean {
+  if (wire.kind !== "flow" || (wire.label && wire.label.trim())) return false;
+  for (const id of [wire.fromId, wire.toId]) {
+    if (!doc.cards.some((c) => c.id === id)) return false;
+    const kind = parsed[id]?.kind ?? "idea";
+    if (!QUIET_END_KINDS.has(kind)) return false;
+  }
+  return true;
+}
+
 export function renderWires(
   svg: SVGSVGElement,
   state: RenderState,
@@ -1073,7 +1117,8 @@ export function renderWires(
       computeWireCurve(fromRect, toRect, wire.kind);
 
     const notTaken = isBranchNotTaken(wire, state);
-    const sig = `${curve.d}|${wire.kind}|${wire.label}|${isUnarmed}|${isSelected}|${notTaken}`;
+    const quiet = isQuietWire(wire, doc, state.snapshot.parsed);
+    const sig = `${curve.d}|${wire.kind}|${wire.label}|${isUnarmed}|${isSelected}|${notTaken}|${quiet}`;
     const existing = mountedWires.get(wire.id);
     if (existing && existing.sig === sig) {
       continue;
@@ -1126,6 +1171,7 @@ export function renderWires(
     );
     // The branch a `?` card did not take is drawn faint; the one it took stays full strength.
     if (notTaken) g.classList.add("is-not-taken");
+    if (quiet) g.classList.add("is-quiet");
 
     if (existing) {
       existing.g.replaceWith(g);
@@ -1572,8 +1618,9 @@ function renderChatCard(
   const headerSpec = parseAgentHeaderLine(card.text, harnesses);
   const harnessEntry = findHarnessEntry(harnesses, headerSpec.harness);
   const resolvedHarnessName = harnessEntry?.name || formatHarnessName(headerSpec.harness || "claude");
-  const resolvedModel = headerSpec.model || harnessEntry?.defaultModel || "sonnet";
-  const resolvedEffort = headerSpec.effort || harnessEntry?.defaultEffort || "";
+  const eff = harnessEntry ? effectiveAgentDefaults(harnessEntry, doc.defaults) : null;
+  const resolvedModel = headerSpec.model || eff?.model || "sonnet";
+  const resolvedEffort = headerSpec.effort || eff?.effort || "";
 
   // Zoomed-out LOD (< 0.48) when not focused
   if (state.zoom < 0.48 && !isFocused) {
@@ -1667,7 +1714,7 @@ function renderChatCard(
     eSel.className = "agent-picker-select";
     eSel.setAttribute("aria-label", "Chat effort");
 
-    populateAgentSelects(hSel, mSel, eSel, card.text, harnesses);
+    populateAgentSelects(hSel, mSel, eSel, card.text, harnesses, doc.defaults);
 
     hSel.addEventListener("change", () => {
       handlers.onAgentSpecChange(card, { harness: hSel.value, model: null, effort: null });
@@ -2120,7 +2167,7 @@ export function renderCards(
             row.appendChild(cb);
             row.appendChild(span);
             target.appendChild(row);
-          } else {
+          } else if (!isFileTokenLine(rawLine)) {
             const div = document.createElement("div");
             div.className = "card-line";
             div.innerHTML = rawLine.trim() ? formatInlineMarkdown(rawLine) : "&nbsp;";
