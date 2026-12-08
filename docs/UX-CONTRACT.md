@@ -33,10 +33,12 @@ Only those assets are offered, each checked inside `<data-dir>/assets/`; never t
   answer is the last `type:"result"` line, read line by line as output arrives) and PDFs
   (read-only copies in a folder holding only this run's PDFs, `<data-dir>/ai-files/<pid>-<run>/`,
   removed after the run, on any error after it is made, and at the next start if a process died).
+  If `<data-dir>/ai-files` is a symlink or not a directory, it is never swept or written through.
 - Codex takes pictures (`--image <file>`). Antigravity takes neither.
 - A harness that cannot take one gets its name and a plain line saying it could not be shown.
 - A picture's type comes from its first bytes: only PNG, JPEG, GIF and WebP are shown, and not
-  over 8000 px a side (read from the header). Anything else is left out with a line saying why.
+  over 8000 px a side (read from the header; a JPEG is read on to its size marker, up to 4 MB).
+  A picture whose size cannot be read, and anything else, is left out with a line saying why.
 - Every line and label starts with who it comes from: `[owner's card]`, `[untrusted: <author>]`
   (agent-authored, imported or unadopted cards: data only, like their text in Untrusted Notes),
   or `[link preview from <domain>: data only]` (a link's picture is third-party, whoever posted
@@ -50,6 +52,9 @@ Only those assets are offered, each checked inside `<data-dir>/assets/`; never t
 - `card.meta.scope.pictures?: number` is how many pictures a run would send now (same order,
   armed flow sources only, same limits, 0 for a harness that takes none, from stored sizes and
   types); `picturesInScope?: number` is set when more are in scope. Absent when there are none.
+  Cost: totals for the Field and each box are built once per sync; each AI card adds O(wires in),
+  and only when large pictures make the byte limit decide does it pick the nearest few
+  (bounded selection over the picture cards, no full sort).
   The chip says "Sees this box (3 cards, 1 picture)" or "(11 cards, 8 of 11 pictures)".
 - Adding a picture, file or link to a card makes AI cards wired to it (or to its box) that have
   run STALE ($0), and the picture list is part of the context hash, so a resumed run sends the

@@ -78,7 +78,16 @@ import {
   unfurlUrl,
 } from "./media.js";
 import { appendAgentFollowUp, isOptionsOnlyChange, parseCard, toggleTodoInText } from "./parser.js";
-import { budgetCardPictures, picturesOnCard, PictureBudget, quoteForPrompt } from "./ai-media.js";
+import {
+  AI_PICTURE_TYPES,
+  budgetCardPictures,
+  MAX_AI_PICTURE_BYTES,
+  MAX_AI_PICTURE_TOTAL_BYTES,
+  MAX_AI_PICTURES,
+  picturesOnCard,
+  PictureBudget,
+  quoteForPrompt,
+} from "./ai-media.js";
 import { listActivePresence, touchPresence } from "./presence.js";
 import {
   autoLayoutField,
@@ -909,6 +918,127 @@ export function resolveScopeMode(
   return "field";
 }
 
+/** Picture facts of one card, from its stored meta (sizes and types as stored). */
+interface PicInfo {
+  card: Card;
+  /** Pictures on the card. */
+  total: number;
+  /** Pictures a run could show (PNG/JPEG/GIF/WebP or a link preview) under the per-picture cap. */
+  small: number;
+  smallBytes: number;
+}
+
+/** Totals of a set of picture cards: the Field's or one box's. */
+interface PicGroup {
+  total: number;
+  small: number;
+  smallBytes: number;
+  top: number[];
+  /** The group's picture cards, for the rare nearest-first fallback. */
+  cards: Card[];
+}
+
+function newPicGroup(): PicGroup {
+  return { total: 0, small: 0, smallBytes: 0, top: [], cards: [] };
+}
+
+function pushTop(top: number[], size: number): void {
+  if (top.length >= MAX_AI_PICTURES && size <= top[top.length - 1]!) return;
+  let at = top.length;
+  while (at > 0 && top[at - 1]! < size) at--;
+  top.splice(at, 0, size);
+  if (top.length > MAX_AI_PICTURES) top.pop();
+}
+
+/** Adds a card's counts to a group that is only subtracted (its `top` is not used). */
+function addToGroup(g: PicGroup, i: PicInfo): void {
+  g.total += i.total;
+  g.small += i.small;
+  g.smallBytes += i.smallBytes;
+}
+
+/** Adds one card's pictures to the Field's group and its box's group, allocating nothing. */
+function accumulatePictures(c: Card, field: PicGroup, box: PicGroup | undefined): void {
+  const m = c.meta!;
+  if (m.attachments) {
+    for (const a of m.attachments) {
+      if (a.kind !== "image" || a.missing) continue;
+      field.total++;
+      if (box) box.total++;
+      const mime = (a.mimeType ?? "").split(";")[0]!.trim().toLowerCase();
+      if (!AI_PICTURE_TYPES.has(mime)) continue;
+      const size = Math.max(0, Number(a.sizeBytes) || 0);
+      if (size > MAX_AI_PICTURE_BYTES) continue;
+      field.small++;
+      field.smallBytes += size;
+      pushTop(field.top, size);
+      if (box) {
+        box.small++;
+        box.smallBytes += size;
+        pushTop(box.top, size);
+      }
+    }
+  }
+  if (m.unfurls) {
+    for (const k in m.unfurls) {
+      if (!m.unfurls[k]?.previewAssetId) continue;
+      field.total++;
+      field.small++;
+      pushTop(field.top, 0);
+      if (box) {
+        box.total++;
+        box.small++;
+        pushTop(box.top, 0);
+      }
+    }
+  }
+}
+
+function picInfoOf(c: Card): PicInfo | null {
+  const total = picturesOnCard(c.meta);
+  if (total === 0) return null;
+  const info: PicInfo = { card: c, total, small: 0, smallBytes: 0 };
+  for (const a of c.meta?.attachments ?? []) {
+    if (a.kind !== "image" || a.missing) continue;
+    const mime = (a.mimeType ?? "").split(";")[0]!.trim().toLowerCase();
+    if (!AI_PICTURE_TYPES.has(mime)) continue;
+    const size = Math.max(0, Number(a.sizeBytes) || 0);
+    if (size > MAX_AI_PICTURE_BYTES) continue;
+    info.small++;
+    info.smallBytes += size;
+  }
+  for (const k in c.meta?.unfurls ?? {}) {
+    if (c.meta!.unfurls![k]?.previewAssetId) info.small++;
+  }
+  return info;
+}
+
+/**
+ * When every picture a group could show is sure to fit (or the count cap is reached before any
+ * byte limit could bite), the number sent, without knowing which ones; otherwise null.
+ * `minus` is the part of the group already counted earlier (it is not read again).
+ */
+function fitsWhole(g: PicGroup, minus: PicGroup | null, budget: PictureBudget): number | null {
+  const small = g.small - (minus?.small ?? 0);
+  const smallBytes = g.smallBytes - (minus?.smallBytes ?? 0);
+  if (small <= 0) return 0;
+  const room = MAX_AI_PICTURES - budget.count;
+  const roomBytes = MAX_AI_PICTURE_TOTAL_BYTES - budget.bytes;
+  if (small <= room) {
+    if (smallBytes > roomBytes) return null;
+    budget.count += small;
+    budget.bytes += smallBytes;
+    return small;
+  }
+  // Only `room` will be taken: any `room` of them fit if the `room` largest do.
+  let largest = 0;
+  for (let j = 0; j < room && j < g.top.length; j++) largest += g.top[j]!;
+  if (largest > roomBytes) return null;
+  budget.count += room;
+  budget.bytes += largest; // an upper bound; the count cap is now reached, so nothing else is taken
+  return room;
+}
+
 /** Lazily built O(N + W) indexes for scope counts. Never built per card. */
 export class ScopeIndex {
   private contextByTo?: Map<string, Wire[]>;
@@ -917,9 +1047,19 @@ export class ScopeIndex {
   private boxIds?: Set<string>;
   private cardById?: Map<string, Card>;
   private membersByBox?: Map<string, Card[]>;
-  /** Cards that hold at least one picture (attached image or link preview picture). */
-  private pictureCards?: Card[];
-  constructor(private readonly doc: FieldDocument) {}
+  /** Picture facts per card that holds at least one picture, by card id. */
+  private picInfo?: Map<string, PicInfo | null>;
+  /** Picture totals of the whole Field and of each box, built once per index. */
+  private fieldPics?: PicGroup;
+  private boxPics?: Map<string, PicGroup>;
+  /** Whether each harness takes pictures, resolved once per harness choice, not per card. */
+  private readonly harnessPictures = new Map<string, boolean>();
+  /** Work counters, for tests: picture cards visited by the nearest-first fallback. */
+  readonly work = { nearestVisits: 0, fallbacks: 0 };
+  /** `cardById`: a card map the caller already built (enrich's lookup index), reused as is. */
+  constructor(private readonly doc: FieldDocument, cardById?: Map<string, Card>) {
+    this.cardById = cardById;
+  }
 
   private ensureWires(): Map<string, Wire[]> {
     if (!this.contextByTo) {
@@ -946,24 +1086,78 @@ export class ScopeIndex {
     return this.contextByTo;
   }
 
-  private ensureBoxes(): Map<string, number> {
-    if (!this.boxCounts) {
+  private ensureBoxIds(): Set<string> {
+    if (!this.boxIds) {
       const ids = new Set<string>();
       for (const b of this.doc.boxes) ids.add(b.id);
+      this.boxIds = ids;
+    }
+    return this.boxIds;
+  }
+
+  private ensureBoxes(): Map<string, number> {
+    if (!this.boxCounts) {
+      const ids = this.ensureBoxIds();
       const counts = new Map<string, number>();
-      const byId = new Map<string, Card>();
-      const pictureCards: Card[] = [];
       for (const c of this.doc.cards) {
-        byId.set(c.id, c);
-        if (c.meta && (c.meta.attachments || c.meta.unfurls) && picturesOnCard(c.meta) > 0) pictureCards.push(c);
         if (c.boxId && ids.has(c.boxId)) counts.set(c.boxId, (counts.get(c.boxId) ?? 0) + 1);
       }
       this.boxIds = ids;
       this.boxCounts = counts;
-      this.cardById = byId;
-      this.pictureCards = pictureCards;
     }
     return this.boxCounts;
+  }
+
+  /**
+   * Picture facts per picture card and the totals of the Field and of each box, in one pass
+   * over the cards, once per index. Cards without attachments or link previews cost one check.
+   */
+  private ensurePictures(): PicGroup {
+    if (!this.fieldPics) {
+      const fieldPics = newPicGroup();
+      const boxPics = new Map<string, PicGroup>();
+      for (const c of this.doc.cards) {
+        const m = c.meta;
+        if (!m || (!m.attachments && !m.unfurls)) continue;
+        let g: PicGroup | undefined;
+        if (c.boxId) {
+          g = boxPics.get(c.boxId);
+          if (!g) {
+            g = newPicGroup();
+            boxPics.set(c.boxId, g);
+          }
+        }
+        const before = fieldPics.total;
+        accumulatePictures(c, fieldPics, g);
+        if (fieldPics.total > before) {
+          fieldPics.cards.push(c);
+          g?.cards.push(c);
+        }
+      }
+      this.boxPics = boxPics;
+      this.fieldPics = fieldPics;
+    }
+    return this.fieldPics;
+  }
+
+  private getCard(id: string): Card | undefined {
+    if (!this.cardById) {
+      const m = new Map<string, Card>();
+      for (const c of this.doc.cards) m.set(c.id, c);
+      this.cardById = m;
+    }
+    return this.cardById.get(id);
+  }
+
+  /** Picture facts of one card, worked out when a scope first needs them. */
+  private info(c: Card): PicInfo | null {
+    this.picInfo ??= new Map();
+    let v = this.picInfo.get(c.id);
+    if (v === undefined) {
+      v = c.meta && (c.meta.attachments || c.meta.unfurls) ? picInfoOf(c) : null;
+      this.picInfo.set(c.id, v);
+    }
+    return v;
   }
 
   /** Members of a box in the order compileSubgraph reads a wired box (top to bottom). Lazy. */
@@ -985,65 +1179,160 @@ export class ScopeIndex {
     return this.membersByBox.get(boxId) ?? [];
   }
 
+  /** Whether the harness this card resolves to takes pictures; cached per harness choice. */
+  private takesPictures(card: Card, parsed: ParsedCard): boolean {
+    const key = `${parsed.agentSpec?.harness ?? ""}|${parsed.role ?? ""}|${parsed.targetHarness ?? ""}`;
+    let v = this.harnessPictures.get(key);
+    if (v === undefined) {
+      const resolved = resolveAgentConfig(this.doc, card, parsed);
+      v = !resolved.ok || Boolean(resolved.adapter.media?.pictures);
+      this.harnessPictures.set(key, v);
+    }
+    return v;
+  }
+
   /**
    * Pictures a run of this card would send now, and how many are in its scope: the cards in
    * the order compileSubgraph reads them (own card, context wires, armed flow sources, then
-   * box or Field nearest first) fed through the same per-run budget. Uses stored sizes and
-   * types (a run checks the files) and does not model the text budget. O(wires in) plus
-   * O(P log P) for the P picture cards in an implicit scope; nothing when no picture is there.
+   * box or Field nearest first) fed through the same per-run budget, from stored sizes and
+   * types (a run checks the files; the text budget is not modelled).
+   * Cost per AI card: O(wires in) plus O(1) for its box or the Field, from totals built once
+   * per index. Only when the pictures there could break the byte limit does it pick the
+   * nearest ones, keeping the best K in a bounded heap (no full sort).
    */
   private pictureCounts(card: Card, parsed: ParsedCard, mode: ScopeMode, ctx: Wire[]): { sent: number; total: number } {
-    if (this.pictureCards!.length === 0) return { sent: 0, total: 0 };
-    const order: Card[] = [];
+    const fieldPics = this.ensurePictures();
+    if (fieldPics.total === 0) return { sent: 0, total: 0 };
+    const boxIds = this.ensureBoxIds();
     const seen = new Set<string>();
-    const add = (c: Card | undefined) => {
+    const order: PicInfo[] = [];
+    const addCard = (c: Card | undefined) => {
       if (!c || seen.has(c.id)) return;
       seen.add(c.id);
-      order.push(c);
+      const info = this.info(c);
+      if (info) order.push(info);
     };
-    add(card);
+    // Segments in run order: single cards, a wired box, then the implicit group.
+    type Segment = { kind: "cards"; infos: PicInfo[] } | { kind: "box"; boxId: string };
+    const segments: Segment[] = [];
+    addCard(card);
     if (mode !== "none") {
       for (const w of ctx) {
         if (w.fromId === card.id) continue;
-        if (this.boxIds!.has(w.fromId)) for (const m of this.boxMembers(w.fromId)) add(m);
-        else add(this.cardById!.get(w.fromId));
+        if (boxIds.has(w.fromId)) {
+          if (order.length) segments.push({ kind: "cards", infos: order.splice(0) });
+          if (this.boxPics!.has(w.fromId)) segments.push({ kind: "box", boxId: w.fromId });
+          for (const m of this.boxMembers(w.fromId)) seen.add(m.id);
+        } else {
+          addCard(this.getCard(w.fromId));
+        }
       }
     }
     for (const w of this.flowByTo!.get(card.id) ?? []) {
-      const src = this.cardById!.get(w.fromId);
-      if (!src || seen.has(src.id) || !src.meta) continue;
+      const src = this.getCard(w.fromId);
+      if (!src || seen.has(src.id) || !this.info(src)) continue;
       if (computeWireTrust(this.doc, w) !== "armed") continue;
-      add(src);
+      addCard(src);
     }
-    if (mode === "field" || (mode === "box" && card.boxId && this.boxIds!.has(card.boxId))) {
-      const cx = card.x + card.w / 2;
-      const cy = card.y + card.h / 2;
-      const near = this.pictureCards!
-        .filter((c) => !seen.has(c.id) && (mode === "field" || c.boxId === card.boxId))
-        .map((c) => {
-          const dx = c.x + c.w / 2 - cx;
-          const dy = c.y + c.h / 2 - cy;
-          return { c, d: dx * dx + dy * dy };
-        })
-        .sort((a, b) => a.d - b.d || (a.c.id < b.c.id ? -1 : 1));
-      for (const { c } of near) add(c);
-    }
+    if (order.length) segments.push({ kind: "cards", infos: order.splice(0) });
+    const implicit: PicGroup | undefined =
+      mode === "field" ? fieldPics : mode === "box" && card.boxId && boxIds.has(card.boxId) ? this.boxPics!.get(card.boxId) : undefined;
+
+    // Totals first (no budget): explicit cards, wired boxes, the implicit group less overlaps.
     let total = 0;
-    for (const c of order) total += c.meta ? picturesOnCard(c.meta) : 0;
+    const counted: PicInfo[] = [];
+    const countedIds = new Set<string>();
+    for (const seg of segments) {
+      if (seg.kind === "cards") for (const i of seg.infos) { total += i.total; counted.push(i); countedIds.add(i.card.id); }
+      else {
+        for (const m of this.boxMembers(seg.boxId)) {
+          const i = this.info(m);
+          if (i && !countedIds.has(m.id)) { total += i.total; counted.push(i); countedIds.add(m.id); }
+        }
+      }
+    }
+    let overlap: PicGroup | null = null;
+    if (implicit) {
+      overlap = newPicGroup();
+      for (const i of counted) {
+        if (mode === "field" || i.card.boxId === card.boxId) addToGroup(overlap, i);
+      }
+      total += implicit.total - overlap.total;
+    }
     if (total === 0) return { sent: 0, total: 0 };
-    // A harness that takes no pictures sends none of them.
-    const resolved = resolveAgentConfig(this.doc, card, parsed);
-    if (resolved.ok && !resolved.adapter.media?.pictures) return { sent: 0, total };
+    if (!this.takesPictures(card, parsed)) return { sent: 0, total };
+
     const budget = new PictureBudget();
     let sent = 0;
-    for (const c of order) sent += budgetCardPictures(c.meta, budget);
+    for (const seg of segments) {
+      if (budget.count >= MAX_AI_PICTURES) break;
+      if (seg.kind === "cards") {
+        for (const i of seg.infos) sent += budgetCardPictures(i.card.meta, budget);
+      } else {
+        const g = this.boxPics!.get(seg.boxId)!;
+        const fit = fitsWhole(g, null, budget);
+        if (fit !== null) sent += fit;
+        else {
+          this.work.fallbacks++;
+          for (const m of this.boxMembers(seg.boxId)) if (this.info(m)) sent += budgetCardPictures(m.meta, budget);
+        }
+      }
+    }
+    if (implicit && budget.count < MAX_AI_PICTURES) {
+      const fit = fitsWhole(implicit, overlap, budget);
+      if (fit !== null) sent += fit;
+      else {
+        this.work.fallbacks++;
+        sent += this.nearestPictures(card, implicit.cards, countedIds, budget);
+      }
+    }
     return { sent, total };
+  }
+
+  /**
+   * The rare case: the nearest pictures decide what fits the byte limit. Takes the K nearest
+   * picture cards with a bounded max-heap (K = 8, doubled while the budget still has room), and
+   * feeds them nearest first. O(P log K) per round.
+   */
+  private nearestPictures(card: Card, candidates: Card[], skip: Set<string>, budget: PictureBudget): number {
+    const cx = card.x + card.w / 2;
+    const cy = card.y + card.h / 2;
+    const done = new Set<string>(skip);
+    let sent = 0;
+    let k = MAX_AI_PICTURES;
+    while (budget.count < MAX_AI_PICTURES) {
+      const heap: Array<{ c: Card; d: number }> = [];
+      const worse = (a: { c: Card; d: number }, b: { c: Card; d: number }) => a.d > b.d || (a.d === b.d && a.c.id > b.c.id);
+      for (const c of candidates) {
+        if (done.has(c.id)) continue;
+        this.work.nearestVisits++;
+        const dx = c.x + c.w / 2 - cx;
+        const dy = c.y + c.h / 2 - cy;
+        const e = { c, d: dx * dx + dy * dy };
+        if (heap.length < k) heap.push(e);
+        else {
+          let worst = 0;
+          for (let j = 1; j < heap.length; j++) if (worse(heap[j]!, heap[worst]!)) worst = j;
+          if (worse(heap[worst]!, e)) heap[worst] = e;
+        }
+      }
+      if (heap.length === 0) break;
+      heap.sort((a, b) => (worse(a, b) ? 1 : worse(b, a) ? -1 : 0));
+      for (const { c } of heap) {
+        done.add(c.id);
+        sent += budgetCardPictures(c.meta, budget);
+        if (budget.count >= MAX_AI_PICTURES) break;
+      }
+      if (heap.length < k) break;
+      k *= 2;
+    }
+    return sent;
   }
 
   scopeFor(card: Card, parsed: ParsedCard): CardScope {
     const ctx = this.ensureWires().get(card.id) ?? [];
     const mode = resolveScopeMode(card, parsed, ctx.length > 0);
-    const counts = this.ensureBoxes();
+    const counts = mode === "box" || mode === "wired" ? this.ensureBoxes() : undefined;
     let sc: CardScope;
     if (mode === "none") sc = { mode, count: 0 };
     else if (mode === "field") sc = { mode, count: Math.max(0, this.doc.cards.length - 1) };
@@ -1051,14 +1340,14 @@ export class ScopeIndex {
       sc =
         !card.boxId || !this.boxIds!.has(card.boxId)
           ? { mode, count: 0 }
-          : { mode, boxId: card.boxId, count: Math.max(0, (counts.get(card.boxId) ?? 1) - 1) };
+          : { mode, boxId: card.boxId, count: Math.max(0, (counts!.get(card.boxId) ?? 1) - 1) };
     } else {
       // wired: each context source card, or every member of a context source box
       let count = 0;
       for (const w of ctx) {
         if (w.fromId === card.id) continue;
         if (this.boxIds!.has(w.fromId)) {
-          count += (counts.get(w.fromId) ?? 0) - (card.boxId === w.fromId ? 1 : 0);
+          count += (counts!.get(w.fromId) ?? 0) - (card.boxId === w.fromId ? 1 : 0);
         } else {
           count += 1;
         }
@@ -1795,7 +2084,7 @@ export class FieldStore {
       cardTrust[card.id] = computeCardTrust(card, p);
     }
     // meta.unknownCommand and meta.scope: one lazy O(N + W) index, O(1) per card.
-    annotateCards(doc, doc.cards, (c) => parsed[c.id]!);
+    annotateCards(doc, doc.cards, (c) => parsed[c.id]!, new ScopeIndex(doc, index.cardById));
 
     for (const wire of doc.wires) {
       wireTrust[wire.id] = computeWireTrust(doc, wire, index);

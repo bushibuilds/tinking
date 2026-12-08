@@ -71,7 +71,11 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export function quoteForPrompt(value: string, max = 120): string {
   // eslint-disable-next-line no-control-regex
   let s = String(value).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim();
-  if (s.length > max) s = `${s.slice(0, max)}…`;
+  if (s.length > max) {
+    // Never cut between the two halves of a surrogate pair.
+    const end = /[\uD800-\uDBFF]/.test(s[max - 1] ?? "") ? max - 1 : max;
+    s = `${s.slice(0, end)}…`;
+  }
   return JSON.stringify(s);
 }
 
@@ -170,18 +174,45 @@ export function sniffPicture(head: Uint8Array): { mimeType: string | null; width
   return { mimeType: null };
 }
 
-/** How many bytes of a picture are read to tell its type and size. */
+/** How many bytes of a picture are read first to tell its type and size. */
 const SNIFF_BYTES = 256 * 1024;
+/** A JPEG's size marker can sit after large metadata: read on up to this many bytes. */
+export const MAX_SNIFF_BYTES = 4 * 1024 * 1024;
 
-function readHead(filePath: string): Uint8Array {
+function readHead(filePath: string, bytes: number): Uint8Array {
   const fd = fs.openSync(filePath, "r");
   try {
-    const buf = new Uint8Array(SNIFF_BYTES);
-    const n = fs.readSync(fd, buf, 0, SNIFF_BYTES, 0);
+    const buf = new Uint8Array(bytes);
+    const n = fs.readSync(fd, buf, 0, bytes, 0);
     return buf.subarray(0, n);
   } finally {
     fs.closeSync(fd);
   }
+}
+
+/** Type and size from the first bytes; a JPEG without its size marker there is read further. */
+export function sniffPictureFile(filePath: string, size: number): ReturnType<typeof sniffPicture> {
+  let sniffed = sniffPicture(readHead(filePath, Math.min(size, SNIFF_BYTES)));
+  if (sniffed.mimeType === "image/jpeg" && sniffed.width === undefined && size > SNIFF_BYTES) {
+    sniffed = sniffPicture(readHead(filePath, Math.min(size, MAX_SNIFF_BYTES)));
+  }
+  return sniffed;
+}
+
+/**
+ * The run folders' parent, `<dataDir>/ai-files`, when it is safe to use: absent (it will be
+ * made) or a real directory. A symlink or anything else is refused, so nothing is written
+ * through it and nothing is swept through it.
+ */
+function aiFilesRoot(dataDir: string): string | null {
+  const root = path.join(path.resolve(dataDir), AI_FILES_DIR);
+  try {
+    const st = fs.lstatSync(root);
+    if (st.isSymbolicLink() || !st.isDirectory()) return null;
+  } catch (err) {
+    if ((err as { code?: string }).code !== "ENOENT") return null;
+  }
+  return root;
 }
 
 /** Running picture budget, the same rule for a run and for the scope chip. */
@@ -204,7 +235,8 @@ export class PictureBudget {
  * mid-run). Folders are named `<pid>-<uuid>`; a live process's folders are kept.
  */
 export function sweepAiFiles(dataDir: string): void {
-  const root = path.join(path.resolve(dataDir), AI_FILES_DIR);
+  const root = aiFilesRoot(dataDir);
+  if (!root) return;
   let names: string[];
   try {
     names = fs.readdirSync(root);
@@ -276,10 +308,15 @@ export function prepareAiMedia(
           continue;
         }
         // The type comes from the file's first bytes, never from its name or stored type.
-        const sniffed = sniffPicture(readHead(real));
+        const sniffed = sniffPictureFile(real, size);
         if (!sniffed.mimeType) {
           leftOutPictures++;
           lines.push(`- ${head}. Left out: it is not a PNG, JPEG, GIF or WebP picture, so it cannot be shown to you.`);
+          continue;
+        }
+        if (sniffed.width === undefined || sniffed.height === undefined) {
+          leftOutPictures++;
+          lines.push(`- ${head}. Left out: its size in pixels could not be read from the file, so it cannot be shown to you.`);
           continue;
         }
         if ((sniffed.width ?? 0) > MAX_AI_PICTURE_SIDE || (sniffed.height ?? 0) > MAX_AI_PICTURE_SIDE) {
@@ -310,8 +347,20 @@ export function prepareAiMedia(
         continue;
       }
       if (!fileDir) {
-        fileDir = path.join(path.resolve(dataDir), AI_FILES_DIR, `${PID}-${randomUUID()}`);
-        fs.mkdirSync(fileDir, { recursive: true });
+        const root = aiFilesRoot(dataDir);
+        if (!root) {
+          lines.push(`- ${head}. The file could not be prepared, so it could not be shown to you.`);
+          continue;
+        }
+        fs.mkdirSync(root, { recursive: true });
+        // Made by us just now, so a real directory: never followed through a link.
+        const st = fs.lstatSync(root);
+        if (st.isSymbolicLink() || !st.isDirectory()) {
+          lines.push(`- ${head}. The file could not be prepared, so it could not be shown to you.`);
+          continue;
+        }
+        fileDir = path.join(root, `${PID}-${randomUUID()}`);
+        fs.mkdirSync(fileDir);
       }
       const safe = path.basename(item.name).replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) || "file";
       const target = path.join(fileDir, `${documents.length + 1}-${safe}`);

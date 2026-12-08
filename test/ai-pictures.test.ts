@@ -919,3 +919,119 @@ describe("Review 9: untrusted excerpts from wired cards share the prompt limit",
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// Second review (each test fails on a05386c)
+
+describe("Review 2.2: a symlinked ai-files folder is never swept or written through", () => {
+  it("skips the sweep and makes no run folder when <data-dir>/ai-files is a symlink", async () => {
+    const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "tk-elsewhere-"));
+    const h = fakeHarness("fake-symlink", { pictures: true, documents: true });
+    try {
+      await withTemp(async (store, supervisor, dir) => {
+        fs.mkdirSync(path.join(elsewhere, "999999999-dead"));
+        fs.symlinkSync(elsewhere, path.join(dir, AI_FILES_DIR));
+        new DispatchSupervisor(store, { defaultCwd: dir });
+        assert.ok(fs.existsSync(path.join(elsewhere, "999999999-dead")), "nothing swept through the link");
+
+        store.batch("sl", { author: "user", cards: [{ id: "ask", text: "/ai [harness=fake-symlink] Read it" }] });
+        store.uploadAsset("sl", { filename: "brief.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4"), cardId: "ask", author: "user" });
+        await runCard(store, supervisor, dir, "sl", "ask");
+        const p = h.calls[0]!.params;
+        assert.equal(p.fileDir, undefined);
+        assert.ok(p.prompt.includes(`"brief.pdf" on card "/ai [harness=fake-symlink] Read it" (id: ask). The file could not be prepared`), p.prompt);
+        assert.deepEqual(fs.readdirSync(elsewhere), ["999999999-dead"], "nothing written through the link");
+      });
+    } finally {
+      h.dispose();
+      fs.rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it("also refuses an ai-files that is a plain file", async () => {
+    await withTemp((_store, _sup, dir) => {
+      fs.writeFileSync(path.join(dir, AI_FILES_DIR), "not a folder");
+      assert.doesNotThrow(() => new DispatchSupervisor(_store, { defaultCwd: dir }));
+      assert.equal(fs.readFileSync(path.join(dir, AI_FILES_DIR), "utf8"), "not a folder");
+    });
+  });
+});
+
+/** A JPEG with `metaBytes` of APP1 metadata before its SOF0 size marker (or none). */
+function jpeg(metaBytes: number, withSize = true): Buffer {
+  const parts: Buffer[] = [Buffer.from([0xff, 0xd8])];
+  let left = metaBytes;
+  while (left > 0) {
+    const n = Math.min(left, 65533);
+    const seg = Buffer.alloc(n + 4, 0x41);
+    seg[0] = 0xff;
+    seg[1] = 0xe1;
+    seg.writeUInt16BE(n + 2, 2);
+    parts.push(seg);
+    left -= n;
+  }
+  if (withSize) parts.push(Buffer.from([0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x20, 0x00, 0x30, 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+  parts.push(Buffer.from([0xff, 0xd9]));
+  return Buffer.concat(parts);
+}
+
+describe("Review 2.3: a JPEG's size is found past large metadata, or it is left out", () => {
+  it("reads on to the size marker after 600 KB of metadata; a JPEG with no size marker is left out with a reason", async () => {
+    const h = fakeHarness("fake-jpeg", { pictures: true, documents: false });
+    try {
+      await withTemp(async (store, supervisor, dir) => {
+        store.batch("jp", {
+          author: "user",
+          cards: [{ id: "a", text: "A" }, { id: "ask", text: "/ai [harness=fake-jpeg] Look" }],
+          wires: [{ fromId: "a", toId: "ask", kind: "context" }],
+        });
+        store.uploadAsset("jp", { filename: "meta.jpg", mimeType: "image/jpeg", buffer: jpeg(600_000), cardId: "a", author: "user" });
+        store.uploadAsset("jp", { filename: "nosize.jpg", mimeType: "image/jpeg", buffer: jpeg(1000, false), cardId: "a", author: "user" });
+        await runCard(store, supervisor, dir, "jp", "ask");
+        const p = h.calls[0]!.params;
+        assert.equal(p.pictures?.length, 1);
+        assert.ok(p.pictures![0]!.filePath.endsWith("-meta.jpg"));
+        assert.equal(p.pictures![0]!.mimeType, "image/jpeg");
+        assert.ok(p.prompt.includes(`"nosize.jpg" on card "A" (id: a). Left out: its size in pixels could not be read from the file`), p.prompt);
+        assert.match(card(store.loadReadOnly("jp"), "ask").meta?.notice ?? "", /^1 picture was left out/);
+      });
+    } finally {
+      h.dispose();
+    }
+  });
+});
+
+describe("Review 2.4: a capped name never splits a surrogate pair", () => {
+  it("cuts before an emoji that straddles the cap", () => {
+    const name = `${"a".repeat(119)}😀${"b".repeat(20)}`;
+    const q = JSON.parse(quoteForPrompt(name)) as string;
+    assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(q), "no lone surrogate");
+    assert.equal(q, `${"a".repeat(119)}…`);
+    assert.equal(JSON.parse(quoteForPrompt(`${"a".repeat(118)}😀b`)), `${"a".repeat(118)}😀…`);
+  });
+});
+
+describe("The chip's count equals what a run sends (byte limit deciding)", () => {
+  it("near large pictures and far small ones: chip and run agree", async () => {
+    const h = fakeHarness("fake-agree", { pictures: true, documents: false });
+    try {
+      await withTemp(async (store, supervisor, dir) => {
+        const cards = [{ id: "ask", text: "/ai [harness=fake-agree] Rank", x: 0, y: 0, boxId: "bx" }];
+        for (let i = 0; i < 6; i++) cards.push({ id: `c${i}`, text: `S${i}`, x: 300, y: 200 + i * 300, boxId: "bx" });
+        store.batch("ag", { author: "user", autoLayout: false, boxes: [{ id: "bx", title: "B", x: 0, y: 0, w: 2000, h: 3000 }], cards });
+        // Nearest three are 2 MB each (two fit in 5 MB), the far three are small.
+        for (let i = 0; i < 6; i++) {
+          store.uploadAsset("ag", { filename: `s${i}.png`, mimeType: "image/png", buffer: png(`s${i}`, i < 3 ? 2_000_000 : 64), cardId: `c${i}`, author: "user" });
+        }
+        const sc = card(store.enrich(store.loadReadOnly("ag")).doc, "ask").meta?.scope;
+        await runCard(store, supervisor, dir, "ag", "ask");
+        const sent = h.calls[0]!.params.pictures?.length;
+        assert.equal(sent, 5);
+        assert.equal(sc?.pictures, sent);
+        assert.equal(sc?.picturesInScope, 6);
+      });
+    } finally {
+      h.dispose();
+    }
+  });
+});
