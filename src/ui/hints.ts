@@ -4,7 +4,7 @@ import { harnessForWord, matchCommand } from "../engine/commands.js";
 import type { CardReceipt, CardStatus, HarnessCatalogEntry } from "../types.js";
 
 export type ScopeMode = "none" | "wired" | "box" | "field";
-export interface CardScope { mode: ScopeMode; boxId?: string; count: number; pictures?: number }
+export interface CardScope { mode: ScopeMode; boxId?: string; count: number; pictures?: number; picturesInScope?: number }
 /** Engine fields from docs/UX-CONTRACT.md. All optional: older engines omit them. */
 export interface UxMeta {
   scope?: CardScope;
@@ -19,25 +19,30 @@ export function uxMeta(meta: unknown): UxMeta {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** ", 1 picture" when pictures are in scope (from meta.scope, set by the engine). */
-const picturesWords = (s: CardScope) => (s.pictures ? `, ${plural(s.pictures, "picture")}` : "");
+/** "1 picture", or "8 of 11 pictures" when the per-run limits cut some (meta.scope, set by the engine). */
+function picturesText(s: CardScope): string {
+  if (s.pictures === undefined) return "";
+  if (s.picturesInScope && s.picturesInScope > s.pictures) return `${s.pictures} of ${plural(s.picturesInScope, "picture")}`;
+  return plural(s.pictures, "picture");
+}
 
 /** Chip words: "Sees this box (5 cards)", "Sees this box (3 cards, 1 picture)". */
 export function scopeChip(s: CardScope): string {
-  const pics = s.pictures ? plural(s.pictures, "picture") : "";
+  const pics = picturesText(s);
   if (s.mode === "none") return pics ? `Sees nothing else (${pics})` : "Sees nothing else";
   if (s.mode === "wired") return `Sees ${plural(s.count, "wired card")}${pics ? ` (${pics})` : ""}`;
-  if (s.mode === "box") return `Sees this box (${plural(s.count, "card")}${picturesWords(s)})`;
-  return `Sees the whole Field (${plural(s.count, "card")}${picturesWords(s)})`;
+  if (s.mode === "box") return `Sees this box (${plural(s.count, "card")}${pics ? `, ${pics}` : ""})`;
+  return `Sees the whole Field (${plural(s.count, "card")}${pics ? `, ${pics}` : ""})`;
 }
 
 /** Sentence words: "Sees the 5 cards in this box." */
 export function scopeSentence(s: CardScope): string {
-  const pics = s.pictures ? ` It can see ${s.pictures === 1 ? "the picture" : `the ${plural(s.pictures, "picture")}`} on them too.` : "";
-  if (s.mode === "none") return `Sees nothing else.${s.pictures ? ` It can see ${s.pictures === 1 ? "its own picture" : `its own ${plural(s.pictures, "picture")}`}.` : ""}`;
-  if (s.mode === "wired") return s.count ? `Sees the ${plural(s.count, "card")} wired into it.${pics}` : `Sees nothing yet: no cards are wired in.`;
-  if (s.mode === "box") return `Sees the ${plural(s.count, "card")} in this box.${pics}`;
-  return `Sees the whole Field (${plural(s.count, "card")}).${pics}`;
+  const pics = picturesText(s);
+  const also = pics ? ` It also sees ${pics}.` : "";
+  if (s.mode === "none") return `Sees nothing else.${also}`;
+  if (s.mode === "wired") return s.count ? `Sees the ${plural(s.count, "card")} wired into it.${also}` : `Sees nothing yet: no cards are wired in.${also}`;
+  if (s.mode === "box") return `Sees the ${plural(s.count, "card")} in this box.${also}`;
+  return `Sees the whole Field (${plural(s.count, "card")}).${also}`;
 }
 
 /** Reads `key=value` options from the first line's `[...]`. */

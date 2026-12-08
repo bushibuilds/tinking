@@ -130,7 +130,7 @@ function extFromMime(mimeType: string): string {
   return "";
 }
 
-function sanitizeFilename(filename: string): string {
+export function sanitizeFilename(filename: string): string {
   const base = path.basename(filename || "file");
   const clean = base
     .replace(/[^a-zA-Z0-9._-]/g, "_")

@@ -109,6 +109,60 @@ export function buildCodexArgs(params: HarnessRunParams): string[] {
     : ["exec", "--model", params.model, ...images, "--", params.prompt];
 }
 
+/**
+ * A Claude Code run's answer from its process result. In stream-json mode the answer is the
+ * kept `result` line; a run that printed none is an error that shows stderr.
+ */
+export function readClaudeRun(
+  res: HarnessProcessResult,
+  streaming: boolean,
+  sessionId: string | null,
+): HarnessRunResult {
+  const rawOut = res.stdout.trim();
+  let parsedJson: Record<string, unknown> | null;
+  if (streaming) {
+    parsedJson = null;
+    if (res.resultLine) {
+      try {
+        parsedJson = JSON.parse(res.resultLine) as Record<string, unknown>;
+      } catch {
+        parsedJson = null;
+      }
+    }
+    if (!parsedJson) {
+      const why = res.stderr.trim() || rawOut.slice(-2000) || `exit code ${res.exitCode}`;
+      throw new Error(`Claude Code ended without a result: ${why}`);
+    }
+  } else {
+    parsedJson = parseClaudeOutput(rawOut);
+  }
+
+  if (res.exitCode !== 0 || parsedJson?.is_error === true) {
+    const errMsg =
+      (typeof parsedJson?.result === "string" && parsedJson.result) ||
+      res.stderr.trim() ||
+      rawOut ||
+      `claude exited with code ${res.exitCode}`;
+    throw new Error(errMsg);
+  }
+
+  let canonicalModel: string | undefined;
+  if (parsedJson?.modelUsage && typeof parsedJson.modelUsage === "object") {
+    const vals = Object.values(parsedJson.modelUsage as Record<string, { canonicalModel?: string }>);
+    if (vals[0]?.canonicalModel) {
+      canonicalModel = vals[0].canonicalModel;
+    }
+  }
+
+  return {
+    output: typeof parsedJson?.result === "string" ? parsedJson.result : rawOut,
+    sessionId: typeof parsedJson?.session_id === "string" ? parsedJson.session_id : sessionId,
+    canonicalModel,
+    costUsd: typeof parsedJson?.total_cost_usd === "number" ? parsedJson.total_cost_usd : null,
+    durationMs: typeof parsedJson?.duration_ms === "number" ? parsedJson.duration_ms : res.durationMs,
+  };
+}
+
 /** The `result` message of a Claude Code JSON or stream-json run (the last one wins). */
 export function parseClaudeOutput(rawOut: string): Record<string, unknown> | null {
   if (!rawOut) return null;
@@ -174,7 +228,76 @@ function buildCleanEnv(stripClaudeNesting: boolean): NodeJS.ProcessEnv {
   return env;
 }
 
-function spawnHarnessProcess(
+/** Bytes of stdout kept as the tail of a stream-json run (for errors). */
+const STREAM_TAIL_CHARS = 64 * 1024;
+/** One stream-json line longer than this is dropped rather than held. */
+const STREAM_MAX_LINE_CHARS = 16 * 1024 * 1024;
+
+/**
+ * Reads a stream-json stdout line by line as it arrives and keeps only the last line whose
+ * `type` is `"result"`, plus a bounded tail. However long the run's output, the result is kept.
+ */
+export class StreamResultKeeper {
+  private partial = "";
+  private dropping = false;
+  private readonly decoder = new TextDecoder();
+  resultLine: string | null = null;
+  tail = "";
+
+  push(chunk: Uint8Array | string): void {
+    const text = typeof chunk === "string" ? chunk : this.decoder.decode(chunk, { stream: true });
+    this.tail = (this.tail + text).slice(-STREAM_TAIL_CHARS);
+    let start = 0;
+    for (let nl = text.indexOf("\n"); nl !== -1; nl = text.indexOf("\n", start)) {
+      const piece = text.slice(start, nl);
+      start = nl + 1;
+      if (this.dropping) {
+        this.dropping = false;
+        this.partial = "";
+        continue;
+      }
+      this.line(this.partial + piece);
+      this.partial = "";
+    }
+    if (start < text.length && !this.dropping) {
+      this.partial += text.slice(start);
+      if (this.partial.length > STREAM_MAX_LINE_CHARS) {
+        this.partial = "";
+        this.dropping = true;
+      }
+    }
+  }
+
+  end(): void {
+    const rest = this.decoder.decode();
+    if (rest) this.push(rest);
+    if (!this.dropping && this.partial) this.line(this.partial);
+    this.partial = "";
+  }
+
+  private line(raw: string): void {
+    const t = raw.trim();
+    if (!t.startsWith("{") || !t.includes('"result"')) return;
+    try {
+      const obj = JSON.parse(t) as { type?: unknown };
+      if (obj && obj.type === "result") this.resultLine = t;
+    } catch {
+      // not a JSON line
+    }
+  }
+}
+
+export interface HarnessProcessResult {
+  exitCode: number | null;
+  /** The first 4 MB of stdout; in stream-json mode, the bounded tail instead. */
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+  /** stream-json mode: the last `type:"result"` line, or null when the run printed none. */
+  resultLine?: string | null;
+}
+
+export function spawnHarnessProcess(
   binary: string,
   args: string[],
   opts: {
@@ -183,8 +306,10 @@ function spawnHarnessProcess(
     signal: AbortSignal;
     onSpawn?: (child: ChildProcess) => void;
     stdin?: string | null;
+    /** Parse stdout as stream-json lines as they arrive (see StreamResultKeeper). */
+    streamJson?: boolean;
   },
-): Promise<{ exitCode: number | null; stdout: string; stderr: string; durationMs: number }> {
+): Promise<HarnessProcessResult> {
   return new Promise((resolve, reject) => {
     const started = Date.now();
     if (opts.signal.aborted) {
@@ -210,9 +335,12 @@ function spawnHarnessProcess(
     let stdout = "";
     let stderr = "";
     const MAX_CAPTURE = 4 * 1024 * 1024;
+    const keeper = opts.streamJson ? new StreamResultKeeper() : null;
 
     child.stdout?.on("data", (chunk: Buffer) => {
-      if (stdout.length < MAX_CAPTURE) {
+      if (keeper) {
+        keeper.push(chunk);
+      } else if (stdout.length < MAX_CAPTURE) {
         stdout += chunk.toString("utf8");
       }
     });
@@ -238,11 +366,13 @@ function spawnHarnessProcess(
 
     child.on("close", (code) => {
       opts.signal.removeEventListener("abort", onAbort);
+      keeper?.end();
       resolve({
         exitCode: code,
-        stdout,
+        stdout: keeper ? keeper.tail : stdout,
         stderr,
         durationMs: Date.now() - started,
+        ...(keeper ? { resultLine: keeper.resultLine } : {}),
       });
     });
   });
@@ -282,53 +412,13 @@ function createBuiltinAdapters(): HarnessAdapter[] {
         signal: params.signal,
         onSpawn: params.onSpawn,
         stdin,
+        streamJson: stdin !== null,
       });
 
       if (params.signal.aborted) {
         throw new Error("Canceled");
       }
-
-      const rawOut = res.stdout.trim();
-      const parsedJson = parseClaudeOutput(rawOut);
-
-      if (res.exitCode !== 0 || parsedJson?.is_error === true) {
-        const errMsg =
-          (typeof parsedJson?.result === "string" && parsedJson.result) ||
-          res.stderr.trim() ||
-          rawOut ||
-          `claude exited with code ${res.exitCode}`;
-        throw new Error(errMsg);
-      }
-
-      let canonicalModel: string | undefined;
-      if (parsedJson?.modelUsage && typeof parsedJson.modelUsage === "object") {
-        const vals = Object.values(
-          parsedJson.modelUsage as Record<string, { canonicalModel?: string }>,
-        );
-        if (vals[0]?.canonicalModel) {
-          canonicalModel = vals[0].canonicalModel;
-        }
-      }
-
-      return {
-        output:
-          typeof parsedJson?.result === "string"
-            ? parsedJson.result
-            : rawOut,
-        sessionId:
-          typeof parsedJson?.session_id === "string"
-            ? parsedJson.session_id
-            : params.sessionId,
-        canonicalModel,
-        costUsd:
-          typeof parsedJson?.total_cost_usd === "number"
-            ? parsedJson.total_cost_usd
-            : null,
-        durationMs:
-          typeof parsedJson?.duration_ms === "number"
-            ? parsedJson.duration_ms
-            : res.durationMs,
-      };
+      return readClaudeRun(res, stdin !== null, params.sessionId);
     },
   };
 

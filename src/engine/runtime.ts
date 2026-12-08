@@ -73,11 +73,12 @@ import {
 import {
   inferMimeType,
   readAssetBuffer,
+  sanitizeFilename,
   storeAssetBuffer,
   unfurlUrl,
 } from "./media.js";
 import { appendAgentFollowUp, isOptionsOnlyChange, parseCard, toggleTodoInText } from "./parser.js";
-import { picturesOnCard } from "./ai-media.js";
+import { budgetCardPictures, picturesOnCard, PictureBudget, quoteForPrompt } from "./ai-media.js";
 import { listActivePresence, touchPresence } from "./presence.js";
 import {
   autoLayoutField,
@@ -392,7 +393,8 @@ function importedAttachments(v: unknown): AttachmentItem[] {
     const kind = typeof a.kind === "string" && MEDIA_KINDS.has(a.kind) ? (a.kind as AttachmentItem["kind"]) : "file";
     out.push({
       assetId,
-      name: capStr(a.name, 255) || "file",
+      // A name from someone else's file reaches prompts: plain file-name characters only.
+      name: sanitizeFilename(capStr(a.name, 255) || "file"),
       mimeType,
       sizeBytes: Math.round(Math.min(size, Number.MAX_SAFE_INTEGER)),
       kind,
@@ -912,10 +914,11 @@ export class ScopeIndex {
   private contextByTo?: Map<string, Wire[]>;
   private flowByTo?: Map<string, Wire[]>;
   private boxCounts?: Map<string, number>;
-  private boxPictures?: Map<string, number>;
   private boxIds?: Set<string>;
   private cardById?: Map<string, Card>;
-  private fieldPictures = 0;
+  private membersByBox?: Map<string, Card[]>;
+  /** Cards that hold at least one picture (attached image or link preview picture). */
+  private pictureCards?: Card[];
   constructor(private readonly doc: FieldDocument) {}
 
   private ensureWires(): Map<string, Wire[]> {
@@ -948,78 +951,126 @@ export class ScopeIndex {
       const ids = new Set<string>();
       for (const b of this.doc.boxes) ids.add(b.id);
       const counts = new Map<string, number>();
-      const pictures = new Map<string, number>();
       const byId = new Map<string, Card>();
-      let total = 0;
+      const pictureCards: Card[] = [];
       for (const c of this.doc.cards) {
         byId.set(c.id, c);
-        const pics = c.meta ? picturesOnCard(c.meta) : 0;
-        total += pics;
-        if (c.boxId && ids.has(c.boxId)) {
-          counts.set(c.boxId, (counts.get(c.boxId) ?? 0) + 1);
-          if (pics) pictures.set(c.boxId, (pictures.get(c.boxId) ?? 0) + pics);
-        }
+        if (c.meta && (c.meta.attachments || c.meta.unfurls) && picturesOnCard(c.meta) > 0) pictureCards.push(c);
+        if (c.boxId && ids.has(c.boxId)) counts.set(c.boxId, (counts.get(c.boxId) ?? 0) + 1);
       }
       this.boxIds = ids;
       this.boxCounts = counts;
-      this.boxPictures = pictures;
       this.cardById = byId;
-      this.fieldPictures = total;
+      this.pictureCards = pictureCards;
     }
     return this.boxCounts;
   }
 
-  /** Pictures on cards that send this card flow input and are not counted in `seen` already. */
-  private flowPictures(card: Card, seen: (src: Card) => boolean): number {
-    let n = 0;
+  /** Members of a box in the order compileSubgraph reads a wired box (top to bottom). Lazy. */
+  private boxMembers(boxId: string): Card[] {
+    if (!this.membersByBox) {
+      const m = new Map<string, Card[]>();
+      for (const c of this.doc.cards) {
+        if (!c.boxId) continue;
+        let arr = m.get(c.boxId);
+        if (!arr) {
+          arr = [];
+          m.set(c.boxId, arr);
+        }
+        arr.push(c);
+      }
+      for (const arr of m.values()) arr.sort((a, b) => a.y - b.y || a.x - b.x);
+      this.membersByBox = m;
+    }
+    return this.membersByBox.get(boxId) ?? [];
+  }
+
+  /**
+   * Pictures a run of this card would send now, and how many are in its scope: the cards in
+   * the order compileSubgraph reads them (own card, context wires, armed flow sources, then
+   * box or Field nearest first) fed through the same per-run budget. Uses stored sizes and
+   * types (a run checks the files) and does not model the text budget. O(wires in) plus
+   * O(P log P) for the P picture cards in an implicit scope; nothing when no picture is there.
+   */
+  private pictureCounts(card: Card, parsed: ParsedCard, mode: ScopeMode, ctx: Wire[]): { sent: number; total: number } {
+    if (this.pictureCards!.length === 0) return { sent: 0, total: 0 };
+    const order: Card[] = [];
+    const seen = new Set<string>();
+    const add = (c: Card | undefined) => {
+      if (!c || seen.has(c.id)) return;
+      seen.add(c.id);
+      order.push(c);
+    };
+    add(card);
+    if (mode !== "none") {
+      for (const w of ctx) {
+        if (w.fromId === card.id) continue;
+        if (this.boxIds!.has(w.fromId)) for (const m of this.boxMembers(w.fromId)) add(m);
+        else add(this.cardById!.get(w.fromId));
+      }
+    }
     for (const w of this.flowByTo!.get(card.id) ?? []) {
       const src = this.cardById!.get(w.fromId);
-      if (!src || src.id === card.id || seen(src)) continue;
-      n += src.meta ? picturesOnCard(src.meta) : 0;
+      if (!src || seen.has(src.id) || !src.meta) continue;
+      if (computeWireTrust(this.doc, w) !== "armed") continue;
+      add(src);
     }
-    return n;
+    if (mode === "field" || (mode === "box" && card.boxId && this.boxIds!.has(card.boxId))) {
+      const cx = card.x + card.w / 2;
+      const cy = card.y + card.h / 2;
+      const near = this.pictureCards!
+        .filter((c) => !seen.has(c.id) && (mode === "field" || c.boxId === card.boxId))
+        .map((c) => {
+          const dx = c.x + c.w / 2 - cx;
+          const dy = c.y + c.h / 2 - cy;
+          return { c, d: dx * dx + dy * dy };
+        })
+        .sort((a, b) => a.d - b.d || (a.c.id < b.c.id ? -1 : 1));
+      for (const { c } of near) add(c);
+    }
+    let total = 0;
+    for (const c of order) total += c.meta ? picturesOnCard(c.meta) : 0;
+    if (total === 0) return { sent: 0, total: 0 };
+    // A harness that takes no pictures sends none of them.
+    const resolved = resolveAgentConfig(this.doc, card, parsed);
+    if (resolved.ok && !resolved.adapter.media?.pictures) return { sent: 0, total };
+    const budget = new PictureBudget();
+    let sent = 0;
+    for (const c of order) sent += budgetCardPictures(c.meta, budget);
+    return { sent, total };
   }
 
   scopeFor(card: Card, parsed: ParsedCard): CardScope {
     const ctx = this.ensureWires().get(card.id) ?? [];
     const mode = resolveScopeMode(card, parsed, ctx.length > 0);
     const counts = this.ensureBoxes();
-    const own = card.meta ? picturesOnCard(card.meta) : 0;
-    const withPictures = (sc: CardScope, pictures: number): CardScope =>
-      pictures > 0 ? { ...sc, pictures } : sc;
-    if (mode === "none") return withPictures({ mode, count: 0 }, own + this.flowPictures(card, () => false));
-    if (mode === "field") {
-      return withPictures({ mode, count: Math.max(0, this.doc.cards.length - 1) }, this.fieldPictures);
-    }
-    if (mode === "box") {
-      if (!card.boxId || !this.boxIds!.has(card.boxId)) {
-        return withPictures({ mode, count: 0 }, own + this.flowPictures(card, () => false));
+    let sc: CardScope;
+    if (mode === "none") sc = { mode, count: 0 };
+    else if (mode === "field") sc = { mode, count: Math.max(0, this.doc.cards.length - 1) };
+    else if (mode === "box") {
+      sc =
+        !card.boxId || !this.boxIds!.has(card.boxId)
+          ? { mode, count: 0 }
+          : { mode, boxId: card.boxId, count: Math.max(0, (counts.get(card.boxId) ?? 1) - 1) };
+    } else {
+      // wired: each context source card, or every member of a context source box
+      let count = 0;
+      for (const w of ctx) {
+        if (w.fromId === card.id) continue;
+        if (this.boxIds!.has(w.fromId)) {
+          count += (counts.get(w.fromId) ?? 0) - (card.boxId === w.fromId ? 1 : 0);
+        } else {
+          count += 1;
+        }
       }
-      const boxId = card.boxId;
-      return withPictures(
-        { mode, boxId, count: Math.max(0, (counts.get(boxId) ?? 1) - 1) },
-        (this.boxPictures!.get(boxId) ?? 0) + this.flowPictures(card, (src) => src.boxId === boxId),
-      );
+      sc = { mode, count };
     }
-    // wired: each context source card, or every member of a context source box
-    let count = 0;
-    let pictures = own;
-    const wiredIds = new Set<string>();
-    for (const w of ctx) {
-      if (w.fromId === card.id) continue;
-      if (this.boxIds!.has(w.fromId)) {
-        count += (counts.get(w.fromId) ?? 0) - (card.boxId === w.fromId ? 1 : 0);
-        pictures += (this.boxPictures!.get(w.fromId) ?? 0) - (card.boxId === w.fromId ? own : 0);
-        wiredIds.add(w.fromId);
-      } else {
-        count += 1;
-        const src = this.cardById!.get(w.fromId);
-        if (src?.meta) pictures += picturesOnCard(src.meta);
-        wiredIds.add(w.fromId);
-      }
+    const { sent, total } = this.pictureCounts(card, parsed, mode, ctx);
+    if (total > 0) {
+      sc.pictures = sent;
+      if (total > sent) sc.picturesInScope = total;
     }
-    pictures += this.flowPictures(card, (src) => wiredIds.has(src.id) || (src.boxId !== null && wiredIds.has(src.boxId)));
-    return withPictures({ mode, count }, pictures);
+    return sc;
   }
 }
 
@@ -1029,7 +1080,8 @@ function sameScope(a: CardScope | undefined, b: CardScope): boolean {
     a!.mode === b.mode &&
     a!.count === b.count &&
     a!.boxId === b.boxId &&
-    a!.pictures === b.pictures
+    a!.pictures === b.pictures &&
+    a!.picturesInScope === b.picturesInScope
   );
 }
 
@@ -1198,8 +1250,10 @@ export function compileSubgraph(
             sourceId: c.id,
             sourceTitle: title,
             author: c.author,
-            trusted,
+            // The picture's bytes come from the linked site, whoever posted the link: data only.
+            trusted: false,
             url: u.url,
+            linkDomain: typeof u.domain === "string" ? u.domain : "",
             ...(fromScope ? { fromScope: true } : {}),
           });
         }
@@ -1435,8 +1489,8 @@ export function compileSubgraph(
 
   // Text excerpts that come only from implicit scope share the card-text budget.
   let excerptRoom = Math.max(0, MAX_TOTAL_SUBGRAPH_CHARS - usedChars);
-  const excerptFits = (assetId: string, text: string, fromScope: boolean): boolean => {
-    if (!fromScope) return true;
+  const excerptFits = (text: string, budgeted: boolean): boolean => {
+    if (!budgeted) return true;
     if (text.length > excerptRoom) return false;
     excerptRoom -= text.length;
     return true;
@@ -1448,9 +1502,9 @@ export function compileSubgraph(
   );
   if (listed.length > 0) {
     const attBlocks = listed.map((a) => {
-      const header = `- **${a.name}** (${a.kind}, ${a.mimeType}, ${a.sizeBytes} bytes, assetId: \`${a.assetId}\`)`;
+      const header = `- ${quoteForPrompt(a.name)} (${a.kind}, ${a.mimeType}, ${a.sizeBytes} bytes, assetId: \`${a.assetId}\`)`;
       if (a.textExcerpt) {
-        if (!excerptFits(a.assetId, a.textExcerpt, scopeOnlyAssetIds.has(a.assetId))) {
+        if (!excerptFits(a.textExcerpt, scopeOnlyAssetIds.has(a.assetId))) {
           return `${header}\n(text not shown: the prompt is full)`;
         }
         return `${header}\n\`\`\`text\n${a.textExcerpt}\n\`\`\``;
@@ -1479,9 +1533,10 @@ export function compileSubgraph(
   }
 
   if (untrustedAttachments.length > 0) {
-    const blocks = untrustedAttachments.map(({ att, sourceId, author, fromScope }) => {
-      const header = `### ${att.name} (${att.mimeType}, author: ${author}, card: ${sourceId})`;
-      if (!excerptFits(att.assetId, att.textExcerpt!, fromScope)) {
+    // Untrusted excerpts always share the prompt's size limit, wired or not.
+    const blocks = untrustedAttachments.map(({ att, sourceId, author }) => {
+      const header = `### ${quoteForPrompt(att.name)} (${att.mimeType}, author: ${author}, card: ${sourceId})`;
+      if (!excerptFits(att.textExcerpt!, true)) {
         return `${header}\n(text not shown: the prompt is full)`;
       }
       return `${header}\n\`\`\`text\n${att.textExcerpt}\n\`\`\``;

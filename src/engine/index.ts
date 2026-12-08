@@ -11,7 +11,12 @@ export {
   newExprDiagnostics,
 } from "./expr.js";
 export {
+  AI_FILES_DIR,
   AI_PICTURE_TYPES,
+  MAX_AI_PICTURE_SIDE,
+  quoteForPrompt,
+  sniffPicture,
+  sweepAiFiles,
   listMediaForStep,
   MAX_AI_DOCUMENTS,
   MAX_AI_PICTURE_BYTES,
@@ -25,6 +30,10 @@ export {
   buildClaudeInvocation,
   buildCodexArgs,
   parseClaudeOutput,
+  readClaudeRun,
+  spawnHarnessProcess,
+  StreamResultKeeper,
+  type HarnessProcessResult,
   getHarnessAdapter,
   getHarnessCatalog,
   isSafeSessionId,

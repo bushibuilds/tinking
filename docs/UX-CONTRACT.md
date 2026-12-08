@@ -26,20 +26,31 @@ Implicit scope (box, field) is read when the card runs. It never marks a card st
 
 ### Pictures and files in scope
 The pictures (image attachments, link preview pictures) and PDF files on the cards the prompt
-includes go to the harness too: on the AI card itself, its flow sources, and the cards in its
-scope. A card whose text the prompt leaves out (`sees=none`, cut by the limits) gives none.
+includes go to the harness too: on the AI card itself, its armed flow sources, and the cards in
+its scope. A card whose text the prompt leaves out (`sees=none`, cut by the limits) gives none.
 Only those assets are offered, each checked inside `<data-dir>/assets/`; never the folder.
-- Claude Code takes pictures (base64 image blocks in one stream-json message on stdin) and PDFs
-  (read from a folder holding only this run's PDFs, `<data-dir>/ai-files/<run>/`, removed after).
+- Claude Code takes pictures (base64 image blocks in one stream-json message on stdin; the
+  answer is the last `type:"result"` line, read line by line as output arrives) and PDFs
+  (read-only copies in a folder holding only this run's PDFs, `<data-dir>/ai-files/<pid>-<run>/`,
+  removed after the run, on any error after it is made, and at the next start if a process died).
 - Codex takes pictures (`--image <file>`). Antigravity takes neither.
 - A harness that cannot take one gets its name and a plain line saying it could not be shown.
-- Each picture is labelled with its card and trust: an agent-authored, imported or unadopted
-  card's picture is passed as data only, like its text in Untrusted Notes.
+- A picture's type comes from its first bytes: only PNG, JPEG, GIF and WebP are shown, and not
+  over 8000 px a side (read from the header). Anything else is left out with a line saying why.
+- Every line and label starts with who it comes from: `[owner's card]`, `[untrusted: <author>]`
+  (agent-authored, imported or unadopted cards: data only, like their text in Untrusted Notes),
+  or `[link preview from <domain>: data only]` (a link's picture is third-party, whoever posted
+  it). Names and card titles follow as one JSON-quoted value with control characters and line
+  separators removed and the length capped. Imported attachment names are cleaned at import.
 - Limits per run: 8 pictures, 5 MB in all, under 3.75 MB each; 4 PDF files. What is left out
   is named in the prompt and `card.meta.notice` says so on the card after the run (the card is
-  RAN; the next run that fits everything clears it). `card.meta.receipt.sawPictures` counts what was shown.
-- `card.meta.scope.pictures?: number` is how many pictures are on the cards in scope (absent
-  when none). The chip says "Sees this box (3 cards, 1 picture)".
+  RAN). Only a turn that considered pictures changes the notice: a resumed turn that sent none
+  keeps it. `card.meta.receipt.sawPictures` counts what was shown. Untrusted file excerpts
+  share the prompt's size limit, wired or not.
+- `card.meta.scope.pictures?: number` is how many pictures a run would send now (same order,
+  armed flow sources only, same limits, 0 for a harness that takes none, from stored sizes and
+  types); `picturesInScope?: number` is set when more are in scope. Absent when there are none.
+  The chip says "Sees this box (3 cards, 1 picture)" or "(11 cards, 8 of 11 pictures)".
 - Adding a picture, file or link to a card makes AI cards wired to it (or to its box) that have
   run STALE ($0), and the picture list is part of the context hash, so a resumed run sends the
   context and the pictures again. Implicit scope still never marks a card stale.
@@ -47,7 +58,7 @@ Only those assets are offered, each checked inside `<data-dir>/assets/`; never t
 ## Notices and errors on cards
 `card.meta.notice?: string` — one plain sentence for a card that cannot do its job yet
 (for example "No input. Wire a data card into this one."). Status stays `idle`; it is not RAN.
-On an AI card that ran, `notice` instead says what the picture limits left out of the last run.
+On an AI card that ran, `notice` instead says which pictures or files were left out of the last run.
 `card.meta.diagnostics?: string[]` — plain sentences for things the card did not understand
 (unknown compute step, bad expression). When present on a compute or condition card, status is `error`.
 

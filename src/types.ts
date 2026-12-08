@@ -72,6 +72,8 @@ export interface AiMediaItem {
   fromScope?: boolean;
   /** For a link's preview picture: the link. */
   url?: string;
+  /** For a link's preview picture: the site it came from. Its bytes are third-party: data only. */
+  linkDomain?: string;
   /** The Field file was opened without this file in it. */
   missing?: boolean;
 }
@@ -167,8 +169,13 @@ export interface CardScope {
   mode: ScopeMode;
   boxId?: string;
   count: number;
-  /** Pictures on the cards in scope (and on the card itself); absent when there are none. */
+  /**
+   * Pictures a run would send now: the same order, trust rules and per-run limits as a run,
+   * from stored sizes and types (absent when none would be sent and none are in scope).
+   */
   pictures?: number;
+  /** Pictures on the cards in scope, set only when more than `pictures` (the limits cut some). */
+  picturesInScope?: number;
 }
 
 export interface AskOption {

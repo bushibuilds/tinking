@@ -1,4 +1,4 @@
-import { PID, cwd as hostCwd, randomUUID, type ChildProcess } from "./host.js";
+import { LOCAL_MACHINE, PID, cwd as hostCwd, randomUUID, type ChildProcess } from "./host.js";
 import {
   MAX_CONCURRENT_DISPATCHES,
   MAX_CRON_DISPATCHES_PER_EPOCH,
@@ -25,7 +25,7 @@ import {
   withFieldLockAsync,
 } from "./runtime.js";
 import { resolveFieldOverlaps } from "./spatial.js";
-import { mediaLeftOutNotice, prepareAiMedia, type PreparedMedia } from "./ai-media.js";
+import { mediaLeftOutNotice, prepareAiMedia, sweepAiFiles, type PreparedMedia } from "./ai-media.js";
 
 const WATCH_WINDOW_MS = 30_000;
 const MAX_WATCH_PER_CARD_WINDOW = 2;
@@ -133,6 +133,8 @@ export class DispatchSupervisor {
     this.store = store;
     this.onUpdate = opts?.onUpdate;
     this.defaultCwd = opts?.defaultCwd ?? hostCwd();
+    // Run folders of PDF copies left by a process that died mid-run.
+    if (LOCAL_MACHINE) sweepAiFiles(store.getDataDir());
   }
 
   private notify(fieldName: string): void {
@@ -410,7 +412,33 @@ export class DispatchSupervisor {
     if (activeJob.canceled) return;
 
     // Step 1: Load card, validate trust & config ($0 pre-spawn check), compute prompt & session
-    const prep = await withFieldLockAsync(
+    let prep: Awaited<ReturnType<typeof this.prepareJob>>;
+    try {
+      prep = await this.prepareJob(job, activeJob);
+    } catch (err) {
+      // Nothing was spawned (prepareJob removed any run folder it made). Say so on the card.
+      const msg = err instanceof Error ? err.message : String(err);
+      try {
+        await withFieldLockAsync(this.store.getDataDir(), job.fieldName, async () => {
+          const doc = this.store.load(job.fieldName);
+          const card = doc.cards.find((c) => c.id === job.cardId);
+          if (!card) return;
+          card.status = "error";
+          card.lastError = msg;
+          card.meta = { ...(card.meta ?? {}), runStartedAt: null, runPid: null };
+          this.store.save(doc, false);
+        });
+      } catch {
+        // the store itself is failing; leave the card for the orphan check on next load
+      }
+      this.notify(job.fieldName);
+      return;
+    }
+    await this.runPrepared(job, activeJob, prep);
+  }
+
+  private prepareJob(job: QueuedJob, activeJob: ActiveJob) {
+    return withFieldLockAsync(
       this.store.getDataDir(),
       job.fieldName,
       async () => {
@@ -566,16 +594,22 @@ export class DispatchSupervisor {
           if (prepared.section) promptText = `${promptText}\n\n${prepared.section}`;
         }
 
-        const now = new Date().toISOString();
-        card.status = "running";
-        card.lastError = null;
-        card.meta = {
-          ...(card.meta ?? {}),
-          runStartedAt: now,
-          runPid: PID,
-        };
-        card.updatedAt = now;
-        this.store.save(doc, false);
+        try {
+          const now = new Date().toISOString();
+          card.status = "running";
+          card.lastError = null;
+          card.meta = {
+            ...(card.meta ?? {}),
+            runStartedAt: now,
+            runPid: PID,
+          };
+          card.updatedAt = now;
+          this.store.save(doc, false);
+        } catch (err) {
+          // Nothing runs: the run's folder of PDF copies goes too.
+          prepared?.cleanup();
+          throw err;
+        }
 
         return {
           abort: false as const,
@@ -593,7 +627,13 @@ export class DispatchSupervisor {
         };
       },
     );
+  }
 
+  private async runPrepared(
+    job: QueuedJob,
+    activeJob: ActiveJob,
+    prep: Awaited<ReturnType<DispatchSupervisor["prepareJob"]>>,
+  ): Promise<void> {
     this.notify(job.fieldName);
     if (prep.abort) return;
     if (activeJob.canceled) {
@@ -672,11 +712,13 @@ export class DispatchSupervisor {
           card.lastError = null;
           card.lastRunAt = finishedAt;
           card.updatedAt = finishedAt;
-          // meta.notice says what the per-run limits left out; a run with nothing left out clears it.
-          const { notice: _oldNotice, ...metaRest } = card.meta ?? {};
+          // meta.notice says what the per-run limits left out. Only a turn that considered
+          // pictures may change it: a resumed turn that sent none keeps the earlier notice.
+          const { notice: oldNotice, ...metaRest } = card.meta ?? {};
+          const nextNotice = prepared ? leftOutNotice : oldNotice;
           card.meta = {
             ...metaRest,
-            ...(leftOutNotice ? { notice: leftOutNotice } : {}),
+            ...(nextNotice ? { notice: nextNotice } : {}),
             runStartedAt: null,
             runPid: null,
             ...(nextChatMessages !== undefined
