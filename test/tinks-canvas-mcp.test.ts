@@ -424,7 +424,9 @@ describe("Tinks UX, 4-side ports, frameless images, resizing, and AI Field mutat
         "utf8",
       );
       assert.ok(html.includes(".field-card.user-resized-h .fw-doc-excerpt{flex:1"), "MD excerpt must flex-grow on card resize");
-      assert.ok(html.includes(".field-card.user-resized-h .fw-pdf-frame{flex:1"), "PDF viewer must flex-grow on card resize");
+      assert.ok(html.includes(".field-card.user-resized-h .fw-pdf-pages{flex:1"), "PDF page strip must flex-grow on card resize");
+      assert.ok(!html.includes(".fw-pdf-frame"), "must not mount native PDF iframe inside CSS-scaled #world");
+      assert.ok(html.includes(".fw-video-grip-bar{"), "playing videos must include full-width top drag grip bar");
     });
   });
 });

@@ -76,7 +76,7 @@ const MAX_ZOOM = 2.2;
 const FOCUS_ANIM_MS = 240;
 const MAGNETIC_DELAY_MS = 200;
 const PRECISION_ESCAPE_SELECTOR =
-  "a, button, input, select, textarea, video, iframe, .fw-port, .resize-handle, .resize-edge, .img-floating-tools, .img-drag-pill, .fw-doc-excerpt, .fw-pdf-viewer, .card-answer, .fw-tag, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
+  "a, button, input, select, textarea, video, iframe, .fw-port, .resize-handle, .resize-edge, .img-floating-tools, .fw-video-grip-bar, .fw-doc-excerpt, .fw-pdf-viewer, .card-answer, .fw-tag, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
 
 // ---- DOM References ----
 const viewport = document.getElementById("canvas-viewport") as HTMLElement;
@@ -205,6 +205,7 @@ let selectedBoxId: string | null = null;
 let selectedWireId: string | null = null;
 const expandedResultIds = new Set<string>();
 const playingVideoCardIds = new Set<string>();
+const embedRestrictedVideoIds = new Set<string>();
 const measuredCardHeights = new Map<string, number>();
 const chatDrafts = new Map<string, string>();
 const chatScrollTops = new Map<string, number>();
@@ -254,6 +255,7 @@ type DragState =
       origX: number;
       origY: number;
       moved: boolean;
+      clickedVideoEl?: HTMLVideoElement | null;
     }
   | {
       kind: "box";
@@ -695,6 +697,7 @@ function optimisticRemoveCards(cardIds: string[]): void {
     chatLastMsgCounts.delete(id);
     chatLastStatuses.delete(id);
     playingVideoCardIds.delete(id);
+    embedRestrictedVideoIds.delete(id);
   }
   const rev = snapshot.doc.revision ?? 0;
   spatialIndex.applyDelta(
@@ -767,6 +770,7 @@ const transport = new FieldTransport(
         chatLastMsgCounts.clear();
         chatLastStatuses.clear();
         playingVideoCardIds.clear();
+        embedRestrictedVideoIds.clear();
       }
       saveLocalCache(next);
       if (report) lastReport = report;
@@ -858,6 +862,12 @@ const transport = new FieldTransport(
 const renderHandlers: RenderHandlers = {
   resolveAssetUrl(assetId) {
     return transport.getAssetUrl(assetId);
+  },
+  resolvePdfPreview(assetId) {
+    return transport.getPdfPreview(assetId);
+  },
+  onOpenVideoPopout(url) {
+    transport.openVideoPopout(url);
   },
   onToggleTodo(cardId, lineIndex) {
     // Optimistic instant toggle (0ms)
@@ -1365,6 +1375,7 @@ function buildRenderState(
     fileDropCardId,
     expandedResultIds,
     playingVideoCardIds,
+    embedRestrictedVideoIds,
     canMessage: transport.canMessage,
     needsInstall: __SITE__,
     draftWire,
@@ -2471,7 +2482,7 @@ function updateFocusedPortOnHover(
 
   if (
     target.closest(
-      "button, input, textarea, select, a, .resize-handle, .img-floating-tools, .img-drag-pill",
+      "button, input, textarea, select, a, .resize-handle, .img-floating-tools, .fw-video-grip-bar",
     )
   ) {
     clearFocusedPort();
@@ -2641,7 +2652,14 @@ function createOptimisticWire(
 viewport.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 && e.button !== 1) return;
   const target = e.target as HTMLElement;
-  if (!target.closest("[data-card-drag]") && target.closest("button, input, textarea, select, label, a, video")) {
+  const hitVideoEl = target.closest<HTMLVideoElement>("video");
+  if (hitVideoEl) {
+    const vr = hitVideoEl.getBoundingClientRect();
+    // Leave the bottom 44px native playback/scrub controls interactive; upper video body drags cleanly!
+    if (e.clientY >= vr.bottom - 44) {
+      return;
+    }
+  } else if (!target.closest("[data-card-drag]") && target.closest("button, input, textarea, select, label, a")) {
     return;
   }
   if (!tapWireFromId && target.closest(".chat-transcript, .chat-composer")) {
@@ -2803,7 +2821,9 @@ viewport.addEventListener("pointerdown", (e) => {
         origX: card.x,
         origY: card.y,
         moved: false,
+        clickedVideoEl: hitVideoEl,
       };
+      if (hitVideoEl) e.preventDefault();
       viewport.classList.add("is-dragging");
       viewport.setPointerCapture(e.pointerId);
       renderAll();
@@ -3107,6 +3127,14 @@ viewport.addEventListener("pointerup", () => {
   }
 
   if (drag.kind === "card") {
+    if (!drag.moved && drag.clickedVideoEl) {
+      if (drag.clickedVideoEl.paused) {
+        void drag.clickedVideoEl.play().catch(() => {});
+      } else {
+        drag.clickedVideoEl.pause();
+      }
+      return;
+    }
     const card = spatialIndex.cardById.get(drag.cardId);
     const h = card ? measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H : DEFAULT_CARD_H;
     const hitBox = card ? findContainingBox(card.x + card.w / 2, card.y + h / 2) : null;
@@ -5110,10 +5138,44 @@ function isScrollableAnswer(t: HTMLElement | null, deltaX = 0, deltaY = 0): bool
     return true;
   }
   const a = t.closest<HTMLElement>(
-    ".fw-doc-excerpt, .fw-text-preview, .card-answer, .field-card.user-resized-h > .card-body",
+    ".fw-pdf-pages, .fw-doc-excerpt, .fw-text-preview, .card-answer, .field-card.user-resized-h > .card-body",
   );
   return Boolean(a && a.scrollHeight > a.clientHeight + 1);
 }
+
+// Listen for YouTube IFrame API onError events (e.g. Error 101/150/152/153 when an uploader or
+// music label disables third-party iframe embedding) and swap away the broken black player immediately!
+window.addEventListener("message", (ev) => {
+  if (
+    typeof ev.origin !== "string" ||
+    !/^https?:\/\/(?:[a-z0-9-]+\.)*youtube(?:-nocookie)?\.com(?::\d+)?$/i.test(ev.origin)
+  ) {
+    return;
+  }
+  if (typeof ev.data !== "string" || !ev.data.includes("onError")) return;
+  let payload: { event?: string; info?: number; id?: string } | null = null;
+  try {
+    payload = JSON.parse(ev.data) as { event?: string; info?: number; id?: string };
+  } catch {
+    return;
+  }
+  if (payload?.event !== "onError") return;
+
+  let matchedCardId = typeof payload.id === "string" ? payload.id : "";
+  if (!matchedCardId) {
+    cardLayer.querySelectorAll<HTMLIFrameElement>("iframe[data-yt-card-id]").forEach((frame) => {
+      if (frame.contentWindow === ev.source && frame.dataset.ytCardId) {
+        matchedCardId = frame.dataset.ytCardId;
+      }
+    });
+  }
+  if (!matchedCardId) return;
+
+  playingVideoCardIds.delete(matchedCardId);
+  embedRestrictedVideoIds.add(matchedCardId);
+  renderAll();
+  showToast("YouTube restricts embedding this track — click ▶ Pop-out Player to watch");
+});
 
 cardLayer.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;

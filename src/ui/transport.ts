@@ -12,6 +12,20 @@ import type {
 } from "../types.js";
 import type { FieldSyncDelta } from "./spatial-index.js";
 
+export interface PdfPageClientItem {
+  page: number;
+  width: number;
+  height: number;
+  url: string;
+  text: string;
+}
+
+export interface PdfPreviewClientData {
+  pageCount: number;
+  renderedCount: number;
+  pages: PdfPageClientItem[];
+}
+
 export type TransportMode = "mcp" | "http" | "browser";
 
 /** The engine running inside this page (site build). Same requests, same replies as the web server. */
@@ -237,6 +251,8 @@ export class FieldTransport {
   // CSP-safe blob URL cache for MCP App mode
   private assetBlobCache = new Map<string, string>();
   private assetPending = new Set<string>();
+  private pdfPreviewCache = new Map<string, PdfPreviewClientData | "unavailable">();
+  private pdfPreviewPending = new Set<string>();
 
   constructor(
     cb: TransportCallbacks,
@@ -444,13 +460,117 @@ export class FieldTransport {
     }
   }
 
+  public getPdfPreview(assetId: string): PdfPreviewClientData | "unavailable" | null {
+    if (!assetId) return "unavailable";
+    if (this.mode === "browser") return "unavailable";
+    const cached = this.pdfPreviewCache.get(assetId);
+    if (cached) return cached;
+    if (!this.pdfPreviewPending.has(assetId)) {
+      this.pdfPreviewPending.add(assetId);
+      void this.fetchPdfPreview(assetId);
+    }
+    return null;
+  }
+
+  private async fetchPdfPreview(assetId: string): Promise<void> {
+    try {
+      if (this.mode === "http") {
+        const res = await fetch(`/api/pdf/${encodeURIComponent(assetId)}`);
+        if (!res.ok) {
+          this.pdfPreviewCache.set(assetId, "unavailable");
+        } else {
+          const data = (await res.json()) as PdfPreviewClientData;
+          if (data && Array.isArray(data.pages) && data.pages.length > 0) {
+            this.pdfPreviewCache.set(assetId, data);
+          } else {
+            this.pdfPreviewCache.set(assetId, "unavailable");
+          }
+        }
+      } else if (this.mode === "mcp" && this.app) {
+        const res = await this.app.callServerTool({
+          name: "app_get_asset",
+          arguments: { assetId, pdfPages: true },
+        });
+        const sc = (res as unknown as Record<string, unknown>)?.structuredContent as
+          | {
+              pdfPreview?: {
+                pageCount: number;
+                renderedCount: number;
+                pages: Array<{ page: number; width: number; height: number; base64Png: string; text: string }>;
+              } | null;
+            }
+          | undefined;
+        if (sc?.pdfPreview && Array.isArray(sc.pdfPreview.pages) && sc.pdfPreview.pages.length > 0) {
+          const pages: PdfPageClientItem[] = sc.pdfPreview.pages
+            .filter((p) => Boolean(p.base64Png))
+            .map((p) => {
+              const bytes = base64ToUint8Array(p.base64Png);
+              const copy = new Uint8Array(bytes.byteLength);
+              copy.set(bytes);
+              const blobUrl = URL.createObjectURL(new Blob([copy.buffer], { type: "image/png" }));
+              return {
+                page: p.page,
+                width: p.width,
+                height: p.height,
+                url: blobUrl,
+                text: p.text || "",
+              };
+            });
+          this.pdfPreviewCache.set(
+            assetId,
+            pages.length > 0
+              ? {
+                  pageCount: sc.pdfPreview.pageCount,
+                  renderedCount: sc.pdfPreview.renderedCount,
+                  pages,
+                }
+              : "unavailable",
+          );
+        } else {
+          this.pdfPreviewCache.set(assetId, "unavailable");
+        }
+      } else {
+        this.pdfPreviewCache.set(assetId, "unavailable");
+      }
+      this.cb.onAssetResolved?.(assetId, "");
+    } catch {
+      this.pdfPreviewCache.set(assetId, "unavailable");
+      this.cb.onAssetResolved?.(assetId, "");
+    } finally {
+      this.pdfPreviewPending.delete(assetId);
+    }
+  }
+
   public async openExternalLink(url: string): Promise<void> {
-    if (!/^https?:\/\//i.test(url)) return;
-    if (this.mode === "mcp" && this.app && this.canOpenLinks) {
+    if (!url) return;
+    const isLocalPath = url.startsWith("/assets/") || url.startsWith("blob:");
+    if (!isLocalPath && !/^https?:\/\//i.test(url)) return;
+    if (!isLocalPath && this.mode === "mcp" && this.app && this.canOpenLinks) {
       await this.app.openLink({ url });
       return;
     }
-    window.open(url, "_blank", "noopener,noreferrer");
+    const resolved = url.startsWith("/") ? new URL(url, window.location.href).toString() : url;
+    window.open(resolved, "_blank", "noopener,noreferrer");
+  }
+
+  public openVideoPopout(url: string): void {
+    if (!/^https?:\/\//i.test(url)) return;
+    if (this.mode === "mcp" && this.app && this.canOpenLinks) {
+      void this.app.openLink({ url });
+      return;
+    }
+    const w = 880;
+    const h = 520;
+    const left = Math.max(40, Math.round((window.screen.availWidth - w) / 2));
+    const top = Math.max(40, Math.round((window.screen.availHeight - h) / 2));
+    const win = window.open(
+      url,
+      "tinking_video_popout",
+      `popup=yes,width=${w},height=${h},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no`,
+    );
+    if (!win) {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
   }
 
   /** One request path for both modes: an MCP tool call inside a host, or a POST to the web server. */
@@ -567,5 +687,13 @@ export class FieldTransport {
       URL.revokeObjectURL(url);
     }
     this.assetBlobCache.clear();
+    for (const entry of this.pdfPreviewCache.values()) {
+      if (entry && entry !== "unavailable") {
+        for (const p of entry.pages) {
+          if (p.url.startsWith("blob:")) URL.revokeObjectURL(p.url);
+        }
+      }
+    }
+    this.pdfPreviewCache.clear();
   }
 }

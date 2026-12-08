@@ -2981,7 +2981,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve4.call(this, root, ref);
+      let _sch = resolve5.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a = root.localRefs) === null || _a === void 0 ? void 0 : _a[ref];
         const { schemaId } = this.opts;
@@ -3008,7 +3008,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve4(root, ref) {
+    function resolve5(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -3259,8 +3259,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path6) {
-      let input = path6;
+    function removeDotSegments(path7) {
+      let input = path7;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -3334,11 +3334,11 @@ var require_utils = __commonJS({
       }
       return output.join("");
     }
-    function removeDotSegmentsRelative(path6) {
-      if (path6 === "" || path6[0] === "/") {
-        return removeDotSegments(path6);
+    function removeDotSegmentsRelative(path7) {
+      if (path7 === "" || path7[0] === "/") {
+        return removeDotSegments(path7);
       }
-      const segments = path6.split("/");
+      const segments = path7.split("/");
       const last = segments.length - 1;
       const output = [];
       let trailingDirectory = false;
@@ -3701,8 +3701,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path6 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path6 && path6 !== "/" ? path6 : void 0;
+        const path7 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path7 && path7 !== "/" ? path7 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -3872,7 +3872,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve4(baseURI, relativeURI, options) {
+    function resolve5(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -4263,7 +4263,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize,
-      resolve: resolve4,
+      resolve: resolve5,
       resolveComponent,
       equal,
       serialize,
@@ -7239,12 +7239,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs6, exportName) {
+    function addFormats(ajv, list, fs7, exportName) {
       var _a;
       var _b;
       (_a = (_b = ajv.opts.code).formats) !== null && _a !== void 0 ? _a : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs6[f]);
+        ajv.addFormat(f, fs7[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7253,13 +7253,13 @@ var require_dist = __commonJS({
 });
 
 // src/cli/index.ts
-import * as fs5 from "node:fs";
-import * as path5 from "node:path";
+import * as fs6 from "node:fs";
+import * as path6 from "node:path";
 
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.7.1";
+var VERSION = "0.7.2";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -10265,7 +10265,7 @@ var StreamResultKeeper = class {
   }
 };
 function spawnHarnessProcess(binary, args, opts) {
-  return new Promise((resolve4, reject) => {
+  return new Promise((resolve5, reject) => {
     const started = Date.now();
     if (opts.signal.aborted) {
       reject(new Error("Dispatch canceled before spawn"));
@@ -10313,7 +10313,7 @@ function spawnHarnessProcess(binary, args, opts) {
     child.on("close", (code) => {
       opts.signal.removeEventListener("abort", onAbort);
       keeper?.end();
-      resolve4({
+      resolve5({
         exitCode: code,
         stdout: keeper ? keeper.tail : stdout,
         stderr,
@@ -12400,7 +12400,7 @@ function evaluateLoopUntil(until, output, prevOutput, sourceCard) {
   return evaluatePredicate(until, ctx);
 }
 function execShellCommand(command, cwd2, stdinData) {
-  return new Promise((resolve4) => {
+  return new Promise((resolve5) => {
     const started = Date.now();
     const child = execFile(
       "/bin/sh",
@@ -12421,7 +12421,7 @@ function execShellCommand(command, cwd2, stdinData) {
           const code = error2.code;
           exitCode = typeof code === "number" ? code : 1;
         }
-        resolve4({
+        resolve5({
           exitCode,
           stdout: stdout ?? "",
           stderr: stderr ?? "",
@@ -17021,8 +17021,8 @@ var DispatchSupervisor = class {
   waitForIdle(fieldName) {
     const busy = fieldName ? this.listActive(fieldName).length > 0 : [...this.active.values()].some((m) => m.size > 0) || [...this.queues.values()].some((q) => q.length > 0);
     if (!busy) return Promise.resolve();
-    return new Promise((resolve4) => {
-      this.idleWaiters.push({ fieldName, resolve: resolve4 });
+    return new Promise((resolve5) => {
+      this.idleWaiters.push({ fieldName, resolve: resolve5 });
     });
   }
   cancelCard(fieldName, cardId) {
@@ -17515,8 +17515,8 @@ Answer directly and briefly. Do not describe tools, folders or prompt sections.
 
 // src/mcp/server.ts
 import * as crypto from "node:crypto";
-import * as fs2 from "node:fs";
-import * as path2 from "node:path";
+import * as fs3 from "node:fs";
+import * as path3 from "node:path";
 
 // node_modules/zod/v3/external.js
 var external_exports = {};
@@ -17996,8 +17996,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path6, errorMaps, issueData } = params;
-  const fullPath = [...path6, ...issueData.path || []];
+  const { data, path: path7, errorMaps, issueData } = params;
+  const fullPath = [...path7, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -18113,11 +18113,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path6, key) {
+  constructor(parent, value, path7, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path6;
+    this._path = path7;
     this._key = key;
   }
   get path() {
@@ -21755,10 +21755,10 @@ function assignProp(target, prop, value) {
     configurable: true
   });
 }
-function getElementAtPath(obj, path6) {
-  if (!path6)
+function getElementAtPath(obj, path7) {
+  if (!path7)
     return obj;
-  return path6.reduce((acc, key) => acc?.[key], obj);
+  return path7.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -22078,11 +22078,11 @@ function aborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path6, issues) {
+function prefixIssues(path7, issues) {
   return issues.map((iss) => {
     var _a;
     (_a = iss).path ?? (_a.path = []);
-    iss.path.unshift(path6);
+    iss.path.unshift(path7);
     return iss;
   });
 }
@@ -25495,11 +25495,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path6) {
-  if (path6.length === 0) {
+function getDotPath(path7) {
+  if (path7.length === 0) {
     return "object root";
   }
-  return path6.reduce((acc, seg, index) => {
+  return path7.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -29650,7 +29650,7 @@ var Protocol = class {
           return;
         }
         const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-        await new Promise((resolve4) => setTimeout(resolve4, pollInterval));
+        await new Promise((resolve5) => setTimeout(resolve5, pollInterval));
         options?.signal?.throwIfAborted();
       }
     } catch (error2) {
@@ -29667,7 +29667,7 @@ var Protocol = class {
    */
   request(request, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-    return new Promise((resolve4, reject) => {
+    return new Promise((resolve5, reject) => {
       const earlyReject = (error2) => {
         reject(error2);
       };
@@ -29745,7 +29745,7 @@ var Protocol = class {
           if (!parseResult.success) {
             reject(parseResult.error);
           } else {
-            resolve4(parseResult.data);
+            resolve5(parseResult.data);
           }
         } catch (error2) {
           reject(error2);
@@ -30007,12 +30007,12 @@ var Protocol = class {
       }
     } catch {
     }
-    return new Promise((resolve4, reject) => {
+    return new Promise((resolve5, reject) => {
       if (signal.aborted) {
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
         return;
       }
-      const timeoutId = setTimeout(resolve4, interval);
+      const timeoutId = setTimeout(resolve5, interval);
       signal.addEventListener("abort", () => {
         clearTimeout(timeoutId);
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -31152,7 +31152,7 @@ var McpServer = class {
     let task = createTaskResult.task;
     const pollInterval = task.pollInterval ?? 5e3;
     while (task.status !== "completed" && task.status !== "failed" && task.status !== "cancelled") {
-      await new Promise((resolve4) => setTimeout(resolve4, pollInterval));
+      await new Promise((resolve5) => setTimeout(resolve5, pollInterval));
       const updatedTask = await extra.taskStore.getTask(taskId);
       if (!updatedTask) {
         throw new McpError(ErrorCode.InternalError, `Task ${taskId} not found during polling`);
@@ -31816,16 +31816,222 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve4) => {
+    return new Promise((resolve5) => {
       const json = serializeMessage(message);
       if (this._stdout.write(json)) {
-        resolve4();
+        resolve5();
       } else {
-        this._stdout.once("drain", resolve4);
+        this._stdout.once("drain", resolve5);
       }
     });
   }
 };
+
+// src/mcp/pdf-preview.ts
+import { execFile as execFile2 } from "node:child_process";
+import * as fs2 from "node:fs";
+import * as path2 from "node:path";
+import { promisify } from "node:util";
+var execFileAsync = promisify(execFile2);
+var MAX_RENDER_PAGES = 36;
+var SWIFT_PDF_RENDER_SOURCE = `import Foundation
+import PDFKit
+import AppKit
+
+guard CommandLine.arguments.count >= 3 else {
+  fputs("Usage: tk-pdf-preview <pdfPath> <outDir>\\n", stderr)
+  exit(1)
+}
+let pdfPath = CommandLine.arguments[1]
+let outDir = CommandLine.arguments[2]
+guard let doc = PDFDocument(url: URL(fileURLWithPath: pdfPath)) else {
+  fputs("Failed to open PDF\\n", stderr)
+  exit(2)
+}
+try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+var pages: [[String: Any]] = []
+let limit = min(doc.pageCount, ${MAX_RENDER_PAGES})
+for i in 0..<limit {
+  guard let page = doc.page(at: i) else { continue }
+  let bounds = page.bounds(for: .mediaBox)
+  let targetW: CGFloat = 960
+  let scale = targetW / max(bounds.width, 1)
+  let targetH = max(round(bounds.height * scale), 1)
+  let img = page.thumbnail(of: NSSize(width: targetW, height: targetH), for: .mediaBox)
+  let file = "page-\\(i + 1).png"
+  if let tiff = img.tiffRepresentation,
+     let rep = NSBitmapImageRep(data: tiff),
+     let png = rep.representation(using: .png, properties: [:]) {
+    try png.write(to: URL(fileURLWithPath: (outDir as NSString).appendingPathComponent(file)))
+  }
+  pages.append([
+    "page": i + 1,
+    "width": Int(round(bounds.width)),
+    "height": Int(round(bounds.height)),
+    "file": file,
+    "text": page.string ?? ""
+  ])
+}
+let out: [String: Any] = [
+  "pageCount": doc.pageCount,
+  "renderedCount": pages.count,
+  "pages": pages
+]
+let jsonData = try JSONSerialization.data(withJSONObject: out)
+let manifestPath = (outDir as NSString).appendingPathComponent("manifest.json")
+try jsonData.write(to: URL(fileURLWithPath: manifestPath), options: .atomic)
+`;
+var inFlight = /* @__PURE__ */ new Map();
+var helperBinaryPromise = null;
+function sanitizeCacheKey(assetId) {
+  const base = path2.basename(assetId).replace(/[^a-zA-Z0-9._-]/g, "_");
+  if (!base || base.includes("..")) {
+    throw new Error(`Invalid PDF assetId: ${assetId}`);
+  }
+  return base;
+}
+async function ensureMacPdfHelperBinary(dataDir) {
+  if (process.platform !== "darwin") return null;
+  if (helperBinaryPromise) return helperBinaryPromise;
+  helperBinaryPromise = (async () => {
+    try {
+      const binDir = path2.join(path2.resolve(dataDir), ".bin");
+      fs2.mkdirSync(binDir, { recursive: true });
+      const srcPath = path2.join(binDir, "tk-pdf-preview-v1.swift");
+      const binPath = path2.join(binDir, "tk-pdf-preview-v1");
+      if (fs2.existsSync(binPath)) {
+        return binPath;
+      }
+      fs2.writeFileSync(srcPath, SWIFT_PDF_RENDER_SOURCE, "utf8");
+      const tmpBin = `${binPath}.${process.pid}.tmp`;
+      await execFileAsync("/usr/bin/swiftc", ["-O", srcPath, "-o", tmpBin], {
+        timeout: 25e3
+      });
+      fs2.renameSync(tmpBin, binPath);
+      return binPath;
+    } catch {
+      helperBinaryPromise = null;
+      return null;
+    }
+  })();
+  return helperBinaryPromise;
+}
+async function renderViaPdftoppm(pdfPath, outDir) {
+  try {
+    fs2.mkdirSync(outDir, { recursive: true });
+    const prefix = path2.join(outDir, "page");
+    await execFileAsync("pdftoppm", ["-png", "-r", "130", "-l", String(MAX_RENDER_PAGES), pdfPath, prefix], {
+      timeout: 2e4
+    });
+    const pngs = fs2.readdirSync(outDir).filter((f) => /^page-\d+\.png$/i.test(f)).sort((a, b) => {
+      const na = parseInt(a.replace(/\D+/g, ""), 10) || 0;
+      const nb = parseInt(b.replace(/\D+/g, ""), 10) || 0;
+      return na - nb;
+    });
+    if (pngs.length === 0) return false;
+    const pages = pngs.map((f, idx) => {
+      const canonical = `page-${idx + 1}.png`;
+      if (f !== canonical) {
+        try {
+          fs2.renameSync(path2.join(outDir, f), path2.join(outDir, canonical));
+        } catch {
+        }
+      }
+      return {
+        page: idx + 1,
+        width: 612,
+        height: 792,
+        file: fs2.existsSync(path2.join(outDir, canonical)) ? canonical : f,
+        text: ""
+      };
+    });
+    const manifest = {
+      pageCount: pages.length,
+      renderedCount: pages.length,
+      pages
+    };
+    fs2.writeFileSync(path2.join(outDir, "manifest.json"), JSON.stringify(manifest), "utf8");
+    return true;
+  } catch {
+    return false;
+  }
+}
+function getPdfCacheDir(dataDir, assetId) {
+  return path2.join(path2.resolve(dataDir), "pdf-cache", sanitizeCacheKey(assetId));
+}
+async function ensurePdfPreview(store, assetId) {
+  const safeKey = sanitizeCacheKey(assetId);
+  const existingJob = inFlight.get(safeKey);
+  if (existingJob) return existingJob;
+  const job = (async () => {
+    let asset;
+    try {
+      asset = store.getAsset(assetId);
+    } catch {
+      return null;
+    }
+    if (asset.mimeType !== "application/pdf" && !/\.pdf$/i.test(asset.name)) {
+      return null;
+    }
+    const dataDir = path2.dirname(path2.dirname(asset.filePath));
+    const outDir = getPdfCacheDir(dataDir, assetId);
+    const manifestPath = path2.join(outDir, "manifest.json");
+    if (fs2.existsSync(manifestPath)) {
+      try {
+        const parsed = JSON.parse(fs2.readFileSync(manifestPath, "utf8"));
+        if (Array.isArray(parsed.pages) && parsed.pages.length > 0) {
+          return { assetId, ...parsed };
+        }
+      } catch {
+      }
+    }
+    if (process.platform === "darwin") {
+      const helperBin = await ensureMacPdfHelperBinary(dataDir);
+      if (helperBin) {
+        try {
+          await execFileAsync(helperBin, [asset.filePath, outDir], { timeout: 2e4 });
+        } catch {
+        }
+      } else {
+        try {
+          await execFileAsync("/usr/bin/swift", ["-e", SWIFT_PDF_RENDER_SOURCE, asset.filePath, outDir], {
+            timeout: 25e3
+          });
+        } catch {
+        }
+      }
+    }
+    if (!fs2.existsSync(manifestPath)) {
+      await renderViaPdftoppm(asset.filePath, outDir);
+    }
+    if (!fs2.existsSync(manifestPath)) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(fs2.readFileSync(manifestPath, "utf8"));
+      return { assetId, ...parsed };
+    } catch {
+      return null;
+    }
+  })().finally(() => {
+    inFlight.delete(safeKey);
+  });
+  inFlight.set(safeKey, job);
+  return job;
+}
+function readPdfPageImage(store, assetId, pageFile) {
+  if (!/^page-\d+\.png$/.test(pageFile)) return null;
+  let dataDir;
+  try {
+    dataDir = path2.dirname(path2.dirname(store.getAsset(assetId).filePath));
+  } catch {
+    return null;
+  }
+  const dir = getPdfCacheDir(dataDir, assetId);
+  const target = path2.join(dir, pageFile);
+  if (!fs2.existsSync(target)) return null;
+  return fs2.readFileSync(target);
+}
 
 // src/mcp/sync.ts
 var DELTA_ELIGIBLE_ACTIONS = /* @__PURE__ */ new Set([
@@ -32514,16 +32720,16 @@ function resolveCanvasHtmlPath() {
   const legacyHtmlEnvKey = ["FIELD", "WORK", "_APP_HTML"].join("");
   const envPath = process.env.TINKING_APP_HTML || process.env[legacyHtmlEnvKey];
   if (envPath && envPath.trim().length > 0) {
-    return path2.resolve(envPath.trim());
+    return path3.resolve(envPath.trim());
   }
   const baseDir = import.meta.dirname ?? process.cwd();
   const candidates = [
-    path2.resolve(baseDir, "../dist/canvas.html"),
-    path2.resolve(baseDir, "../../dist/canvas.html"),
-    path2.resolve(process.cwd(), "dist/canvas.html")
+    path3.resolve(baseDir, "../dist/canvas.html"),
+    path3.resolve(baseDir, "../../dist/canvas.html"),
+    path3.resolve(process.cwd(), "dist/canvas.html")
   ];
   for (const candidate of candidates) {
-    if (fs2.existsSync(candidate)) {
+    if (fs3.existsSync(candidate)) {
       return candidate;
     }
   }
@@ -32531,8 +32737,8 @@ function resolveCanvasHtmlPath() {
 }
 function readCanvasHtml() {
   const htmlPath = resolveCanvasHtmlPath();
-  if (fs2.existsSync(htmlPath)) {
-    return fs2.readFileSync(htmlPath, "utf8");
+  if (fs3.existsSync(htmlPath)) {
+    return fs3.readFileSync(htmlPath, "utf8");
   }
   return `<!doctype html>
 <html lang="en">
@@ -33530,11 +33736,42 @@ ${rows.join("\n")}`
       title: "Get Asset for UI",
       description: "Read a stored asset as base64 so strict-CSP MCP App iframes can create blob URLs.",
       inputSchema: {
-        assetId: external_exports.string()
+        assetId: external_exports.string(),
+        pdfPages: external_exports.boolean().optional()
       },
       _meta: APP_ONLY_META
     },
     async (args) => {
+      if (args.pdfPages) {
+        const manifest = await ensurePdfPreview(store, args.assetId);
+        if (!manifest) {
+          return {
+            content: [{ type: "text", text: "unavailable" }],
+            structuredContent: { assetId: args.assetId, pdfPreview: null }
+          };
+        }
+        const pages = manifest.pages.map((p) => {
+          const buf = readPdfPageImage(store, args.assetId, p.file);
+          return {
+            page: p.page,
+            width: p.width,
+            height: p.height,
+            base64Png: buf ? buf.toString("base64") : "",
+            text: p.text
+          };
+        });
+        return {
+          content: [{ type: "text", text: "ok" }],
+          structuredContent: {
+            assetId: args.assetId,
+            pdfPreview: {
+              pageCount: manifest.pageCount,
+              renderedCount: manifest.renderedCount,
+              pages
+            }
+          }
+        };
+      }
       const asset = store.getAsset(args.assetId);
       return {
         content: [{ type: "text", text: "ok" }],
@@ -33597,12 +33834,12 @@ async function startStdioMcpServer(opts) {
 }
 
 // src/mcp/web.ts
-import * as fs3 from "node:fs";
+import * as fs4 from "node:fs";
 import * as http from "node:http";
-import * as path3 from "node:path";
+import * as path4 from "node:path";
 var MAX_BODY_BYTES = 30 * 1024 * 1024;
 function readJsonBody(req) {
-  return new Promise((resolve4, reject) => {
+  return new Promise((resolve5, reject) => {
     const chunks = [];
     let total = 0;
     req.on("data", (chunk) => {
@@ -33617,11 +33854,11 @@ function readJsonBody(req) {
     req.on("end", () => {
       const raw = Buffer.concat(chunks).toString("utf8").trim();
       if (!raw) {
-        resolve4({});
+        resolve5({});
         return;
       }
       try {
-        resolve4(JSON.parse(raw));
+        resolve5(JSON.parse(raw));
       } catch (err) {
         reject(new Error(`Invalid JSON body: ${err instanceof Error ? err.message : String(err)}`));
       }
@@ -33663,10 +33900,10 @@ async function startWebServer(opts) {
   const port = opts.port ?? 7420;
   const cwd2 = opts.cwd ?? process.cwd();
   const store = new FieldStore(opts.dataDir);
-  const fieldsDir = path3.join(opts.dataDir, "fields");
-  const presenceDir = path3.join(opts.dataDir, "presence");
-  fs3.mkdirSync(fieldsDir, { recursive: true });
-  fs3.mkdirSync(presenceDir, { recursive: true });
+  const fieldsDir = path4.join(opts.dataDir, "fields");
+  const presenceDir = path4.join(opts.dataDir, "presence");
+  fs4.mkdirSync(fieldsDir, { recursive: true });
+  fs4.mkdirSync(presenceDir, { recursive: true });
   const sseClients = /* @__PURE__ */ new Set();
   const broadcastEvent = (payload) => {
     const frame = `event: update
@@ -33727,7 +33964,7 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
   let presenceDebounce = null;
   let lastChangedField = "main";
   try {
-    const fw = fs3.watch(fieldsDir, (_eventType, filename) => {
+    const fw = fs4.watch(fieldsDir, (_eventType, filename) => {
       if (!filename || !filename.endsWith(".field.json")) return;
       if (Date.now() < suppressFieldWatchUntilMs) return;
       lastChangedField = filename.replace(/\.field\.json$/, "");
@@ -33741,7 +33978,7 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
   } catch {
   }
   try {
-    const pw = fs3.watch(presenceDir, (_eventType, filename) => {
+    const pw = fs4.watch(presenceDir, (_eventType, filename) => {
       if (!filename || !filename.endsWith(".json")) return;
       if (filename === "human-web.json") return;
       if (presenceDebounce) clearTimeout(presenceDebounce);
@@ -33793,6 +34030,66 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
           sseClients.delete(res);
         });
         return;
+      }
+      if ((method === "GET" || method === "HEAD") && pathname.startsWith("/api/pdf/")) {
+        const rest = pathname.slice("/api/pdf/".length);
+        const parts = rest.split("/").filter(Boolean);
+        if (parts.length === 1) {
+          let assetId;
+          try {
+            assetId = decodeURIComponent(parts[0]);
+          } catch {
+            sendJson(res, 400, { error: "Invalid asset ID encoding" });
+            return;
+          }
+          if (!assetId || assetId.includes("/") || assetId.includes("\\") || assetId.includes("..")) {
+            sendJson(res, 400, { error: "Invalid asset ID" });
+            return;
+          }
+          const manifest = await ensurePdfPreview(store, assetId);
+          if (!manifest) {
+            sendJson(res, 404, { error: "PDF preview unavailable" });
+            return;
+          }
+          sendJson(res, 200, {
+            assetId: manifest.assetId,
+            pageCount: manifest.pageCount,
+            renderedCount: manifest.renderedCount,
+            pages: manifest.pages.map((p) => ({
+              page: p.page,
+              width: p.width,
+              height: p.height,
+              url: `/api/pdf/${encodeURIComponent(assetId)}/${encodeURIComponent(p.file)}`,
+              text: p.text
+            }))
+          });
+          return;
+        }
+        if (parts.length === 2) {
+          let assetId;
+          let pageFile;
+          try {
+            assetId = decodeURIComponent(parts[0]);
+            pageFile = decodeURIComponent(parts[1]);
+          } catch {
+            sendJson(res, 400, { error: "Invalid PDF page path" });
+            return;
+          }
+          const png = readPdfPageImage(store, assetId, pageFile);
+          if (!png) {
+            sendJson(res, 404, { error: "PDF page not found" });
+            return;
+          }
+          res.writeHead(200, {
+            "Content-Type": "image/png",
+            "Content-Length": png.byteLength,
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; img-src 'self'"
+          });
+          res.end(method === "HEAD" ? void 0 : png);
+          return;
+        }
       }
       if ((method === "GET" || method === "HEAD") && pathname.startsWith("/assets/")) {
         const rawId = pathname.slice("/assets/".length);
@@ -33962,11 +34259,11 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
       sendJson(res, 400, { error: message });
     }
   });
-  await new Promise((resolve4, reject) => {
+  await new Promise((resolve5, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => {
       server.removeListener("error", reject);
-      resolve4();
+      resolve5();
     });
   });
   const addr = server.address();
@@ -33989,17 +34286,17 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
       }
     }
     sseClients.clear();
-    await new Promise((resolve4) => {
-      server.close(() => resolve4());
+    await new Promise((resolve5) => {
+      server.close(() => resolve5());
     });
   };
   return { port: actualPort, url, close };
 }
 
 // src/cli/install.ts
-import * as fs4 from "node:fs";
+import * as fs5 from "node:fs";
 import * as os from "node:os";
-import * as path4 from "node:path";
+import * as path5 from "node:path";
 var LEGACY_BRAND = ["field", "work"].join("");
 var PLUGIN_MANIFEST = {
   name: BRAND,
@@ -34033,15 +34330,15 @@ The full guide arrives from the Tinking MCP server when it connects, and is in t
 `;
 function resolveSharedDataDir(explicit) {
   if (explicit && explicit.trim().length > 0) {
-    return path4.resolve(explicit.trim());
+    return path5.resolve(explicit.trim());
   }
   if (process.env.TINKING_HOME && process.env.TINKING_HOME.trim().length > 0) {
-    return path4.resolve(process.env.TINKING_HOME.trim());
+    return path5.resolve(process.env.TINKING_HOME.trim());
   }
   if (process.env.TINKING_DATA_DIR && process.env.TINKING_DATA_DIR.trim().length > 0) {
-    return path4.resolve(process.env.TINKING_DATA_DIR.trim());
+    return path5.resolve(process.env.TINKING_DATA_DIR.trim());
   }
-  return path4.join(os.homedir(), `.${BRAND}`);
+  return path5.join(os.homedir(), `.${BRAND}`);
 }
 function standardMcpServerEntry(binPath, harness, sharedDataDir) {
   return {
@@ -34051,9 +34348,9 @@ function standardMcpServerEntry(binPath, harness, sharedDataDir) {
 }
 function mergeMcpJsonFile(filePath, serverEntry) {
   let existing = {};
-  if (fs4.existsSync(filePath)) {
+  if (fs5.existsSync(filePath)) {
     try {
-      existing = JSON.parse(fs4.readFileSync(filePath, "utf8"));
+      existing = JSON.parse(fs5.readFileSync(filePath, "utf8"));
     } catch {
       existing = {};
     }
@@ -34066,8 +34363,8 @@ function mergeMcpJsonFile(filePath, serverEntry) {
   const next = { ...existing, mcpServers };
   const mergedJson = `${JSON.stringify(next, null, 2)}
 `;
-  fs4.mkdirSync(path4.dirname(filePath), { recursive: true });
-  fs4.writeFileSync(filePath, mergedJson, "utf8");
+  fs5.mkdirSync(path5.dirname(filePath), { recursive: true });
+  fs5.writeFileSync(filePath, mergedJson, "utf8");
   return { mergedJson };
 }
 async function tryRefreshAntigravityMcpServer() {
@@ -34115,8 +34412,8 @@ function antigravityMcpConfig(sharedDataDir) {
 async function installHarness(rawTarget, opts) {
   const target = (rawTarget || "antigravity").toLowerCase();
   const cwd2 = opts.cwd ?? process.cwd();
-  const binPath = path4.resolve(opts.binPath);
-  const repoRoot = path4.resolve(opts.repoRoot);
+  const binPath = path5.resolve(opts.binPath);
+  const repoRoot = path5.resolve(opts.repoRoot);
   const sharedDataDir = resolveSharedDataDir(opts.dataDir);
   if (target === "all") {
     const ag = await installHarness("antigravity", opts);
@@ -34145,48 +34442,48 @@ async function installHarness(rawTarget, opts) {
         ].join("\n")
       };
     }
-    const pluginsRoot = path4.join(os.homedir(), ".gemini", "config", "plugins");
-    const legacyDir = path4.join(pluginsRoot, LEGACY_BRAND);
-    if (fs4.existsSync(legacyDir)) {
-      fs4.rmSync(legacyDir, { recursive: true, force: true });
+    const pluginsRoot = path5.join(os.homedir(), ".gemini", "config", "plugins");
+    const legacyDir = path5.join(pluginsRoot, LEGACY_BRAND);
+    if (fs5.existsSync(legacyDir)) {
+      fs5.rmSync(legacyDir, { recursive: true, force: true });
     }
-    const pluginDir = path4.join(pluginsRoot, BRAND);
+    const pluginDir = path5.join(pluginsRoot, BRAND);
     const filesWritten = [];
-    fs4.mkdirSync(path4.join(pluginDir, "assets"), { recursive: true });
-    fs4.mkdirSync(path4.join(pluginDir, "bin"), { recursive: true });
-    fs4.mkdirSync(path4.join(pluginDir, "dist"), { recursive: true });
-    fs4.mkdirSync(path4.join(pluginDir, "skills", BRAND), { recursive: true });
-    fs4.mkdirSync(path4.join(pluginDir, "rules"), { recursive: true });
-    const manifestPath = path4.join(pluginDir, "plugin.json");
-    fs4.writeFileSync(manifestPath, `${JSON.stringify(PLUGIN_MANIFEST, null, 2)}
+    fs5.mkdirSync(path5.join(pluginDir, "assets"), { recursive: true });
+    fs5.mkdirSync(path5.join(pluginDir, "bin"), { recursive: true });
+    fs5.mkdirSync(path5.join(pluginDir, "dist"), { recursive: true });
+    fs5.mkdirSync(path5.join(pluginDir, "skills", BRAND), { recursive: true });
+    fs5.mkdirSync(path5.join(pluginDir, "rules"), { recursive: true });
+    const manifestPath = path5.join(pluginDir, "plugin.json");
+    fs5.writeFileSync(manifestPath, `${JSON.stringify(PLUGIN_MANIFEST, null, 2)}
 `, "utf8");
     filesWritten.push(manifestPath);
-    const mcpConfigPath = path4.join(pluginDir, "mcp_config.json");
-    fs4.writeFileSync(mcpConfigPath, `${JSON.stringify(mcpConfig, null, 2)}
+    const mcpConfigPath = path5.join(pluginDir, "mcp_config.json");
+    fs5.writeFileSync(mcpConfigPath, `${JSON.stringify(mcpConfig, null, 2)}
 `, "utf8");
     filesWritten.push(mcpConfigPath);
-    const skillPath = path4.join(pluginDir, "skills", BRAND, "SKILL.md");
-    fs4.writeFileSync(skillPath, TINKING_SKILL_MD, "utf8");
+    const skillPath = path5.join(pluginDir, "skills", BRAND, "SKILL.md");
+    fs5.writeFileSync(skillPath, TINKING_SKILL_MD, "utf8");
     filesWritten.push(skillPath);
-    const rulesPath = path4.join(pluginDir, "rules", "AGENTS.md");
-    fs4.writeFileSync(rulesPath, TINKING_AGENTS_MD, "utf8");
+    const rulesPath = path5.join(pluginDir, "rules", "AGENTS.md");
+    fs5.writeFileSync(rulesPath, TINKING_AGENTS_MD, "utf8");
     filesWritten.push(rulesPath);
-    const logoSrc = path4.join(repoRoot, "assets", "logo.svg");
-    const logoDst = path4.join(pluginDir, "assets", "logo.svg");
-    if (fs4.existsSync(logoSrc)) {
-      fs4.copyFileSync(logoSrc, logoDst);
+    const logoSrc = path5.join(repoRoot, "assets", "logo.svg");
+    const logoDst = path5.join(pluginDir, "assets", "logo.svg");
+    if (fs5.existsSync(logoSrc)) {
+      fs5.copyFileSync(logoSrc, logoDst);
       filesWritten.push(logoDst);
     }
-    const canvasSrc = path4.join(repoRoot, "dist", "canvas.html");
-    const canvasDst = path4.join(pluginDir, "dist", "canvas.html");
-    if (fs4.existsSync(canvasSrc)) {
-      fs4.copyFileSync(canvasSrc, canvasDst);
+    const canvasSrc = path5.join(repoRoot, "dist", "canvas.html");
+    const canvasDst = path5.join(pluginDir, "dist", "canvas.html");
+    if (fs5.existsSync(canvasSrc)) {
+      fs5.copyFileSync(canvasSrc, canvasDst);
       filesWritten.push(canvasDst);
     }
-    const binDst = path4.join(pluginDir, "bin", `${BRAND}.mjs`);
-    if (fs4.existsSync(binPath)) {
-      fs4.copyFileSync(binPath, binDst);
-      fs4.chmodSync(binDst, 493);
+    const binDst = path5.join(pluginDir, "bin", `${BRAND}.mjs`);
+    if (fs5.existsSync(binPath)) {
+      fs5.copyFileSync(binPath, binDst);
+      fs5.chmodSync(binDst, 493);
       filesWritten.push(binDst);
     }
     const refreshed = await tryRefreshAntigravityMcpServer();
@@ -34218,7 +34515,7 @@ async function installHarness(rawTarget, opts) {
         ].join("\n")
       };
     }
-    const mcpJsonPath = path4.join(cwd2, ".mcp.json");
+    const mcpJsonPath = path5.join(cwd2, ".mcp.json");
     mergeMcpJsonFile(mcpJsonPath, entry);
     return {
       target,
@@ -34239,7 +34536,7 @@ async function installHarness(rawTarget, opts) {
         output: ["# Cursor (.cursor/mcp.json)", JSON.stringify(snippet, null, 2)].join("\n")
       };
     }
-    const cursorPath = path4.join(cwd2, ".cursor", "mcp.json");
+    const cursorPath = path5.join(cwd2, ".cursor", "mcp.json");
     mergeMcpJsonFile(cursorPath, entry);
     return {
       target,
@@ -34333,17 +34630,17 @@ function resolveDataDir(flags) {
 }
 function resolveRepoRoot() {
   const dir = import.meta.dirname ?? process.cwd();
-  if (path5.basename(dir) === "bin") {
-    return path5.resolve(dir, "..");
+  if (path6.basename(dir) === "bin") {
+    return path6.resolve(dir, "..");
   }
-  return path5.resolve(dir, "../..");
+  return path6.resolve(dir, "../..");
 }
 function resolveBinPath(repoRoot) {
   const arg1 = process.argv[1];
   if (arg1 && arg1.endsWith(`${BRAND}.mjs`)) {
-    return path5.resolve(arg1);
+    return path6.resolve(arg1);
   }
-  return path5.join(repoRoot, "bin", `${BRAND}.mjs`);
+  return path6.join(repoRoot, "bin", `${BRAND}.mjs`);
 }
 function printHelp() {
   const lines = [
@@ -34502,9 +34799,9 @@ async function main() {
     case "open": {
       const file = parsed.positionals[0];
       if (!file) throw new Error(`Usage: ${BRAND} open <file.field.json>`);
-      const raw = fs5.readFileSync(path5.resolve(file), "utf8");
+      const raw = fs6.readFileSync(path6.resolve(file), "utf8");
       const store = new FieldStore(dataDir);
-      const hint = path5.basename(file).replace(/\.field\.json$|\.json$/i, "");
+      const hint = path6.basename(file).replace(/\.field\.json$|\.json$/i, "");
       const res = store.importField(raw, hint);
       const port = getStringFlag(parsed.flags, "port") ?? "7420";
       console.log(`Imported "${res.title}" as Field ${res.id} (${res.doc.cards.length} cards) in ${dataDir}.`);

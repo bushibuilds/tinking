@@ -14,6 +14,7 @@ import {
   VERSION,
   WIRE_KINDS,
 } from "../constants.js";
+import { ensurePdfPreview, readPdfPageImage } from "./pdf-preview.js";
 import {
   DispatchSupervisor,
   FieldRefusal,
@@ -1289,10 +1290,41 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       description: "Read a stored asset as base64 so strict-CSP MCP App iframes can create blob URLs.",
       inputSchema: {
         assetId: z.string(),
+        pdfPages: z.boolean().optional(),
       },
       _meta: APP_ONLY_META,
     },
     async (args) => {
+      if (args.pdfPages) {
+        const manifest = await ensurePdfPreview(store, args.assetId);
+        if (!manifest) {
+          return {
+            content: [{ type: "text", text: "unavailable" }],
+            structuredContent: { assetId: args.assetId, pdfPreview: null },
+          };
+        }
+        const pages = manifest.pages.map((p) => {
+          const buf = readPdfPageImage(store, args.assetId, p.file);
+          return {
+            page: p.page,
+            width: p.width,
+            height: p.height,
+            base64Png: buf ? buf.toString("base64") : "",
+            text: p.text,
+          };
+        });
+        return {
+          content: [{ type: "text", text: "ok" }],
+          structuredContent: {
+            assetId: args.assetId,
+            pdfPreview: {
+              pageCount: manifest.pageCount,
+              renderedCount: manifest.renderedCount,
+              pages,
+            },
+          },
+        };
+      }
       const asset = store.getAsset(args.assetId);
       return {
         content: [{ type: "text", text: "ok" }],

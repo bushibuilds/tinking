@@ -30,6 +30,7 @@ import {
   type WireCurveResult,
 } from "./spatial-index.js";
 import { CARD_COLORS } from "../constants.js";
+import type { PdfPreviewClientData } from "./transport.js";
 import { harnessForWord, matchCommand } from "../engine/commands.js";
 import { resolveRunDefaults, type AgentDefaultsEntry } from "../engine/agent-defaults.js";
 import { findHarness, proposalSentence, receiptLine, scopeChip, uxMeta, type CardScope } from "./hints.js";
@@ -305,6 +306,7 @@ export interface RenderState {
   fileDropCardId: string | null;
   expandedResultIds: Set<string>;
   playingVideoCardIds?: Set<string>;
+  embedRestrictedVideoIds?: Set<string>;
   canMessage: boolean;
   draftWire: {
     x1: number;
@@ -360,6 +362,8 @@ function installRow(handlers: RenderHandlers): HTMLElement {
 
 export interface RenderHandlers {
   resolveAssetUrl: (assetId: string) => string | null;
+  resolvePdfPreview?: (assetId: string) => PdfPreviewClientData | "unavailable" | null;
+  onOpenVideoPopout?: (url: string) => void;
   onToggleTodo: (cardId: string, lineIndex: number) => void;
   onAdoptCard: (card: Card) => void;
   /** `typed` is true for a typed answer to an /ask that lists no options. */
@@ -1532,11 +1536,17 @@ export function parseEmbedVideoUrl(rawUrl: string): EmbedVideoInfo | null {
     }
     if (/^[a-zA-Z0-9_-]{6,20}$/.test(id)) {
       const safeId = encodeURIComponent(id);
+      const locOrigin =
+        typeof window !== "undefined" &&
+        window.location &&
+        /^https?:\/\/(?!127\.0\.0\.1\b)[a-z0-9.-]+(?::\d+)?$/i.test(window.location.origin)
+          ? `&origin=${encodeURIComponent(window.location.origin)}`
+          : "";
       return {
         provider: "youtube",
         videoId: id,
         sourceUrl: trimmed,
-        embedUrl: `${u.protocol}//www.youtube.com/embed/${safeId}?autoplay=1&playsinline=1&rel=0`,
+        embedUrl: `${u.protocol}//www.youtube.com/embed/${safeId}?autoplay=1&playsinline=1&rel=0&enablejsapi=1${locOrigin}`,
         posterUrl: `${u.protocol}//i.ytimg.com/vi/${safeId}/hqdefault.jpg`,
         isShort,
       };
@@ -1810,28 +1820,134 @@ function mediaVideo(src: string, card: Card, handlers: RenderHandlers): HTMLVide
   return video;
 }
 
+function buildVideoGripBar(
+  card: Card,
+  title: string,
+  isFrameless: boolean,
+  isPlayingEmbed: boolean,
+  vidSource: string | null,
+  handlers: RenderHandlers,
+): HTMLElement {
+  const bar = document.createElement("div");
+  bar.className = "fw-video-grip-bar";
+  bar.dataset.cardDrag = card.id;
+  bar.title = "Drag anywhere on this bar to move video";
+
+  const left = document.createElement("div");
+  left.className = "fw-video-grip-left";
+  left.innerHTML = `<span class="fw-video-grip-dots" aria-hidden="true">⠿</span><span class="fw-video-grip-title">${escapeHtml(title || "Drag video")}</span>`;
+  bar.appendChild(left);
+
+  const actions = document.createElement("div");
+  actions.className = "fw-video-grip-actions";
+  actions.addEventListener("pointerdown", (e) => e.stopPropagation());
+
+  if (isPlayingEmbed && handlers.onTogglePlayVideo) {
+    const stopBtn = document.createElement("button");
+    stopBtn.type = "button";
+    stopBtn.className = "fw-video-grip-btn";
+    stopBtn.textContent = "■ Stop";
+    stopBtn.title = "Stop embedded player";
+    stopBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handlers.onTogglePlayVideo?.(card.id, false);
+    });
+    actions.appendChild(stopBtn);
+  }
+
+  if (handlers.onToggleImageFrame) {
+    const frameBtn = document.createElement("button");
+    frameBtn.type = "button";
+    frameBtn.className = "fw-video-grip-btn";
+    frameBtn.dataset.toggleImageFrame = card.id;
+    frameBtn.textContent = isFrameless ? "Show Tink" : "Video only";
+    frameBtn.title = isFrameless
+      ? "Show the Tink card around this video"
+      : "Hide the Tink card and show just the video";
+    frameBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handlers.onToggleImageFrame?.(card);
+    });
+    actions.appendChild(frameBtn);
+  }
+
+  if (vidSource) {
+    const popBtn = document.createElement("button");
+    popBtn.type = "button";
+    popBtn.className = "fw-video-grip-btn";
+    popBtn.textContent = "↗";
+    popBtn.title = "Pop out video player";
+    popBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (handlers.onOpenVideoPopout) handlers.onOpenVideoPopout(vidSource);
+      else handlers.onOpenLink(vidSource);
+    });
+    actions.appendChild(popBtn);
+  }
+
+  bar.appendChild(actions);
+  return bar;
+}
+
+function renderNativeVideoSegment(
+  src: string,
+  title: string,
+  card: Card,
+  isFrameless: boolean,
+  vidSource: string | null,
+  handlers: RenderHandlers,
+): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "fw-media";
+  if (isFrameless) {
+    wrap.appendChild(buildVideoGripBar(card, title, true, false, vidSource, handlers));
+  }
+  wrap.appendChild(mediaVideo(src, card, handlers));
+  return wrap;
+}
+
 function renderEmbedVideoSegment(
   card: Card,
   embed: EmbedVideoInfo,
   unfurl: UnfurledLink | undefined,
   isPlaying: boolean,
+  isEmbedRestricted: boolean,
+  isFrameless: boolean,
   handlers: RenderHandlers,
 ): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "fw-media";
   const title = unfurl?.title || `${embed.provider.toUpperCase()} video`;
 
-  if (isPlaying) {
+  if (isPlaying && !isEmbedRestricted) {
+    wrap.appendChild(buildVideoGripBar(card, title, isFrameless, true, embed.sourceUrl, handlers));
     const playerWrap = document.createElement("div");
     playerWrap.className = `fw-video-embed-wrap${embed.isShort ? " is-short" : ""}`;
     const iframe = document.createElement("iframe");
     iframe.className = "fw-media-iframe";
+    iframe.dataset.ytCardId = card.id;
+    iframe.dataset.ytSourceUrl = embed.sourceUrl;
     iframe.src = embed.embedUrl;
     iframe.title = title;
     iframe.allow =
       "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
     iframe.allowFullscreen = true;
     iframe.referrerPolicy = "strict-origin-when-cross-origin";
+    if (embed.provider === "youtube") {
+      const subscribeYtEvents = () => {
+        try {
+          const msg = JSON.stringify({ event: "listening", id: card.id, channel: "widget" });
+          iframe.contentWindow?.postMessage(msg, "*");
+        } catch {
+          // ignore cross-origin postMessage errors
+        }
+      };
+      iframe.addEventListener("load", () => {
+        subscribeYtEvents();
+        window.setTimeout(subscribeYtEvents, 350);
+        window.setTimeout(subscribeYtEvents, 950);
+      });
+    }
     playerWrap.appendChild(iframe);
     wrap.appendChild(playerWrap);
     return wrap;
@@ -1855,16 +1971,28 @@ function renderEmbedVideoSegment(
   shade.className = "fw-video-shade";
   facade.appendChild(shade);
 
+  if (isEmbedRestricted) {
+    const note = document.createElement("div");
+    note.className = "fw-video-note-pill";
+    note.textContent = "Embed restricted by YouTube · Plays in mini-window";
+    facade.appendChild(note);
+  }
+
   const playBtn = document.createElement("button");
   playBtn.type = "button";
-  playBtn.className = "fw-video-play-btn";
+  playBtn.className = isEmbedRestricted ? "fw-video-play-btn" : "fw-video-play-btn is-icon-only";
   playBtn.dataset.playVideo = card.id;
-  playBtn.title = `Play ${title}`;
-  playBtn.setAttribute("aria-label", `Play ${title}`);
-  playBtn.textContent = "▶";
+  playBtn.title = isEmbedRestricted ? `Open ${title} in mini-player` : `Play ${title}`;
+  playBtn.setAttribute("aria-label", playBtn.title);
+  playBtn.textContent = isEmbedRestricted ? "▶ Pop-out Player ↗" : "▶";
   playBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
   playBtn.addEventListener("click", (e) => {
     e.stopPropagation();
+    if (isEmbedRestricted) {
+      if (handlers.onOpenVideoPopout) handlers.onOpenVideoPopout(embed.sourceUrl);
+      else handlers.onOpenLink(embed.sourceUrl);
+      return;
+    }
     if (handlers.onTogglePlayVideo) {
       handlers.onTogglePlayVideo(card.id, true);
     } else {
@@ -1891,9 +2019,12 @@ function renderEmbedVideoSegment(
 }
 
 function renderPdfViewerSegment(
+  card: Card,
+  assetId: string | null,
   pdfSrc: string | null,
   title: string,
   metaText: string,
+  handlers: RenderHandlers,
   onOpen: () => void,
 ): HTMLElement {
   const wrap = document.createElement("div");
@@ -1902,13 +2033,19 @@ function renderPdfViewerSegment(
   const viewer = document.createElement("div");
   viewer.className = "fw-pdf-viewer";
 
+  const preview = assetId && handlers.resolvePdfPreview ? handlers.resolvePdfPreview(assetId) : "unavailable";
+  const pageLabel =
+    preview && preview !== "unavailable"
+      ? `${preview.pageCount} page${preview.pageCount === 1 ? "" : "s"}${metaText ? ` · ${metaText}` : ""}`
+      : metaText;
+
   const bar = document.createElement("div");
   bar.className = "fw-pdf-bar";
   bar.innerHTML = `
     <span class="fw-pdf-title-wrap">
       <span class="fw-pdf-badge">PDF</span>
       <span class="fw-pdf-name" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
-      ${metaText ? `<span class="fw-pdf-meta">${escapeHtml(metaText)}</span>` : ""}
+      ${pageLabel ? `<span class="fw-pdf-meta">${escapeHtml(pageLabel)}</span>` : ""}
     </span>
   `;
   const openBtn = document.createElement("button");
@@ -1925,19 +2062,53 @@ function renderPdfViewerSegment(
   bar.appendChild(openBtn);
   viewer.appendChild(bar);
 
-  if (!pdfSrc) {
-    const wait = document.createElement("div");
-    wait.className = "fw-doc-chip";
-    wait.innerHTML = `<span class="fw-loading">Tinking.... loading ${escapeHtml(title)}</span>`;
-    viewer.appendChild(wait);
+  const pagesBox = document.createElement("div");
+  pagesBox.className = "fw-pdf-pages";
+
+  if (preview === null) {
+    pagesBox.innerHTML = `<div class="fw-pdf-fallback"><span>Tinking.... rendering ${escapeHtml(title)}</span></div>`;
+  } else if (preview !== "unavailable" && preview.pages.length > 0) {
+    for (const p of preview.pages) {
+      const pageCard = document.createElement("div");
+      pageCard.className = "fw-pdf-page-card";
+      const img = document.createElement("img");
+      img.className = "fw-pdf-page-img";
+      img.src = p.url;
+      img.alt = `${title} — page ${p.page}`;
+      img.loading = "lazy";
+      img.draggable = false;
+      if (p.page === 1) {
+        img.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
+      }
+      pageCard.appendChild(img);
+
+      const badge = document.createElement("span");
+      badge.className = "fw-pdf-page-num";
+      badge.textContent = `${p.page} / ${preview.pageCount}`;
+      pageCard.appendChild(badge);
+      pagesBox.appendChild(pageCard);
+    }
   } else {
-    const frame = document.createElement("iframe");
-    frame.className = "fw-pdf-frame";
-    frame.src = pdfSrc.includes("#") ? pdfSrc : `${pdfSrc}#view=FitH`;
-    frame.title = title;
-    viewer.appendChild(frame);
+    // Fallback when running in standalone browser-only site mode (never mount <iframe src="*.pdf"> inside CSS-scaled #world!)
+    const fb = document.createElement("div");
+    fb.className = "fw-pdf-fallback";
+    fb.innerHTML = `<span>${escapeHtml(title)}</span>`;
+    if (pdfSrc) {
+      const openFull = document.createElement("button");
+      openFull.type = "button";
+      openFull.className = "btn primary";
+      openFull.textContent = "Open PDF ↗";
+      openFull.addEventListener("pointerdown", (e) => e.stopPropagation());
+      openFull.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onOpen();
+      });
+      fb.appendChild(openFull);
+    }
+    pagesBox.appendChild(fb);
   }
 
+  viewer.appendChild(pagesBox);
   wrap.appendChild(viewer);
   return wrap;
 }
@@ -1947,6 +2118,7 @@ function renderMediaSegments(
   handlers: RenderHandlers,
   framelessMediaOnly = false,
   isPlayingVideo = false,
+  isEmbedRestricted = false,
 ): HTMLElement | null {
   const attachments = card.meta?.attachments || [];
   const unfurls = card.meta?.unfurls ? Object.values(card.meta.unfurls) : [];
@@ -1982,14 +2154,22 @@ function renderMediaSegments(
       wrap.innerHTML = `<div class="fw-missing">${att.kind === "image" ? "picture" : att.kind === "video" ? "video" : "file"} not included</div>`;
       stack.appendChild(wrap);
     } else if (att.kind === "image" || att.kind === "video") {
-      const wrap = document.createElement("div");
-      wrap.className = "fw-media";
-      if (!url) wrap.innerHTML = loading(att.name);
-      else wrap.appendChild(att.kind === "image" ? mediaImg("fw-media-img", url, att.name, card, handlers) : mediaVideo(url, card, handlers));
-      stack.appendChild(wrap);
+      if (!url) {
+        const wrap = document.createElement("div");
+        wrap.className = "fw-media";
+        wrap.innerHTML = loading(att.name);
+        stack.appendChild(wrap);
+      } else if (att.kind === "image") {
+        const wrap = document.createElement("div");
+        wrap.className = "fw-media";
+        wrap.appendChild(mediaImg("fw-media-img", url, att.name, card, handlers));
+        stack.appendChild(wrap);
+      } else {
+        stack.appendChild(renderNativeVideoSegment(url, att.name, card, framelessMediaOnly, url, handlers));
+      }
     } else if (isPdfAttachment(att)) {
       stack.appendChild(
-        renderPdfViewerSegment(url, att.name, formatBytes(att.sizeBytes), () => {
+        renderPdfViewerSegment(card, att.assetId, url, att.name, formatBytes(att.sizeBytes), handlers, () => {
           if (url) handlers.onOpenLink(url);
           else handlers.onOpenDocPreview(att, url);
         }),
@@ -2064,22 +2244,28 @@ function renderMediaSegments(
     const embed = parseEmbedVideoUrl(link.url);
 
     if (embed) {
-      stack.appendChild(renderEmbedVideoSegment(card, embed, link, isPlayingVideo, handlers));
+      stack.appendChild(
+        renderEmbedVideoSegment(card, embed, link, isPlayingVideo, isEmbedRestricted, framelessMediaOnly, handlers),
+      );
     } else if (link.kind === "image" && (assetUrl || /^https?:\/\//i.test(remoteMedia))) {
       const wrap = document.createElement("div");
       wrap.className = "fw-media";
       wrap.appendChild(mediaImg("fw-media-img", assetUrl || remoteMedia, name, card, handlers));
       stack.appendChild(wrap);
     } else if (link.kind === "video" && (assetUrl || /^https?:\/\//i.test(textOf(link.remoteMediaUrl || link.url)))) {
-      const wrap = document.createElement("div");
-      wrap.className = "fw-media";
-      wrap.appendChild(mediaVideo(assetUrl || textOf(link.remoteMediaUrl || link.url), card, handlers));
-      stack.appendChild(wrap);
+      const vSrc = assetUrl || textOf(link.remoteMediaUrl || link.url);
+      stack.appendChild(renderNativeVideoSegment(vSrc, name, card, framelessMediaOnly, link.url, handlers));
     } else if (!framelessMediaOnly && isPdfUnfurl(link)) {
       const pdfSrc = assetUrl || (/^https?:\/\//i.test(remoteMedia) ? remoteMedia : null);
       stack.appendChild(
-        renderPdfViewerSegment(pdfSrc, name, link.siteName || link.domain, () =>
-          handlers.onOpenLink(link.url),
+        renderPdfViewerSegment(
+          card,
+          link.previewAssetId ?? null,
+          pdfSrc,
+          name,
+          link.siteName || link.domain,
+          handlers,
+          () => handlers.onOpenLink(assetUrl || link.url),
         ),
       );
     } else if (!framelessMediaOnly) {
@@ -2124,7 +2310,9 @@ function renderMediaSegments(
   for (const embed of directEmbeds) {
     if (renderedUrls.has(embed.sourceUrl)) continue;
     renderedUrls.add(embed.sourceUrl);
-    stack.appendChild(renderEmbedVideoSegment(card, embed, undefined, isPlayingVideo, handlers));
+    stack.appendChild(
+      renderEmbedVideoSegment(card, embed, undefined, isPlayingVideo, isEmbedRestricted, framelessMediaOnly, handlers),
+    );
   }
 
   // 4. Direct image / GIF URLs not yet unfurled
@@ -2141,10 +2329,7 @@ function renderMediaSegments(
   for (const vidUrl of directVideoUrls) {
     if (renderedUrls.has(vidUrl)) continue;
     renderedUrls.add(vidUrl);
-    const wrap = document.createElement("div");
-    wrap.className = "fw-media";
-    wrap.appendChild(mediaVideo(vidUrl, card, handlers));
-    stack.appendChild(wrap);
+    stack.appendChild(renderNativeVideoSegment(vidUrl, "Video", card, framelessMediaOnly, vidUrl, handlers));
   }
 
   // 6. Direct PDF hyperlinks (bare URLs or [label](https://...pdf)) not yet unfurled
@@ -2152,7 +2337,9 @@ function renderMediaSegments(
     if (renderedUrls.has(pdf.url)) continue;
     renderedUrls.add(pdf.url);
     stack.appendChild(
-      renderPdfViewerSegment(pdf.url, pdf.label, pdf.domain, () => handlers.onOpenLink(pdf.url)),
+      renderPdfViewerSegment(card, null, pdf.url, pdf.label, pdf.domain, handlers, () =>
+        handlers.onOpenLink(pdf.url),
+      ),
     );
   }
 
@@ -2641,9 +2828,25 @@ export function renderCards(
     const hasVisualMedia = isMediaTink(card, parsed);
     const framelessImg = isFramelessMediaTink(card, parsed);
     const isPlayingVideo = Boolean(state.playingVideoCardIds?.has(card.id));
+    const isEmbedRestricted = Boolean(state.embedRestrictedVideoIds?.has(card.id));
+    let pdfSig = "";
+    if (handlers.resolvePdfPreview) {
+      for (const att of card.meta?.attachments ?? []) {
+        if (isPdfAttachment(att)) {
+          const pv = handlers.resolvePdfPreview(att.assetId);
+          pdfSig += pv === null ? "0" : pv === "unavailable" ? "u" : String(pv.pages.length);
+        }
+      }
+      for (const u of Object.values(card.meta?.unfurls ?? {})) {
+        if (isPdfUnfurl(u) && u.previewAssetId) {
+          const pv = handlers.resolvePdfPreview(u.previewAssetId);
+          pdfSig += pv === null ? "0" : pv === "unavailable" ? "u" : String(pv.pages.length);
+        }
+      }
+    }
     const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
     const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
-    const contentSig = `${kind}|${effW}|${card.h}|${card.meta?.userResized ? 1 : 0}|${card.meta?.userResizedH ? 1 : 0}|${card.meta?.imageCardMode ?? ""}|${isPlayingVideo ? 1 : 0}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+    const contentSig = `${kind}|${effW}|${card.h}|${card.meta?.userResized ? 1 : 0}|${card.meta?.userResizedH ? 1 : 0}|${card.meta?.imageCardMode ?? ""}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
     const existing = mountedCards.get(card.id);
     if (existing && existing.sig === contentSig) {
@@ -2693,76 +2896,58 @@ export function renderCards(
       el.classList.add("no-head");
       const body = document.createElement("div");
       body.className = "card-body";
-      const mediaEl = renderMediaSegments(card, handlers, true, isPlayingVideo);
+      const mediaEl = renderMediaSegments(card, handlers, true, isPlayingVideo, isEmbedRestricted);
       if (mediaEl) body.appendChild(mediaEl);
       el.appendChild(body);
 
       const isVid = hasVideoMedia(card);
-      if (isVid) {
-        const dragPill = document.createElement("div");
-        dragPill.className = "img-drag-pill";
-        dragPill.dataset.cardDrag = card.id;
-        dragPill.title = "Drag to move video Tink";
-        dragPill.textContent = "⠿ Move";
-        el.appendChild(dragPill);
-      }
-
-      const tools = document.createElement("div");
-      tools.className = "img-floating-tools";
-      if (isPlayingVideo && handlers.onTogglePlayVideo) {
-        const stopEmbedBtn = document.createElement("button");
-        stopEmbedBtn.type = "button";
-        stopEmbedBtn.className = "img-tool-btn";
-        stopEmbedBtn.textContent = "■ Stop";
-        stopEmbedBtn.title = "Stop embedded player";
-        stopEmbedBtn.addEventListener("click", (e) => {
+      const hasDedicatedGripBar = Boolean(el.querySelector(".fw-video-grip-bar"));
+      if (!hasDedicatedGripBar) {
+        const tools = document.createElement("div");
+        tools.className = "img-floating-tools";
+        const frameBtn = document.createElement("button");
+        frameBtn.type = "button";
+        frameBtn.className = "img-tool-btn";
+        frameBtn.dataset.toggleImageFrame = card.id;
+        const extraNote = hasExtraMediaCaptionLines(card);
+        frameBtn.textContent = extraNote ? "Show Tink · note" : "Show Tink";
+        frameBtn.title = "Show the Tink card around this media";
+        frameBtn.addEventListener("click", (e) => {
           e.stopPropagation();
-          handlers.onTogglePlayVideo?.(card.id, false);
+          handlers.onToggleImageFrame?.(card);
         });
-        tools.appendChild(stopEmbedBtn);
-      }
+        tools.appendChild(frameBtn);
 
-      const frameBtn = document.createElement("button");
-      frameBtn.type = "button";
-      frameBtn.className = "img-tool-btn";
-      frameBtn.dataset.toggleImageFrame = card.id;
-      const extraNote = hasExtraMediaCaptionLines(card);
-      frameBtn.textContent = extraNote ? "Show Tink · note" : "Show Tink";
-      frameBtn.title = "Show the Tink card around this media";
-      frameBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        handlers.onToggleImageFrame?.(card);
-      });
-      tools.appendChild(frameBtn);
-
-      const preview = findPrimaryImagePreview(card, handlers);
-      const vidSource = findPrimaryVideoSourceUrl(card);
-      if (preview && !isVid) {
-        const zoomBtn = document.createElement("button");
-        zoomBtn.type = "button";
-        zoomBtn.className = "img-tool-btn";
-        zoomBtn.textContent = "⤢";
-        zoomBtn.title = "View full image";
-        zoomBtn.setAttribute("aria-label", "View full image");
-        zoomBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onOpenLightbox(preview.src, preview.alt);
-        });
-        tools.appendChild(zoomBtn);
-      } else if (vidSource) {
-        const openVidBtn = document.createElement("button");
-        openVidBtn.type = "button";
-        openVidBtn.className = "img-tool-btn";
-        openVidBtn.textContent = "↗";
-        openVidBtn.title = "Open video link";
-        openVidBtn.setAttribute("aria-label", "Open video link");
-        openVidBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onOpenLink(vidSource);
-        });
-        tools.appendChild(openVidBtn);
+        const preview = findPrimaryImagePreview(card, handlers);
+        const vidSource = findPrimaryVideoSourceUrl(card);
+        if (preview && !isVid) {
+          const zoomBtn = document.createElement("button");
+          zoomBtn.type = "button";
+          zoomBtn.className = "img-tool-btn";
+          zoomBtn.textContent = "⤢";
+          zoomBtn.title = "View full image";
+          zoomBtn.setAttribute("aria-label", "View full image");
+          zoomBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            handlers.onOpenLightbox(preview.src, preview.alt);
+          });
+          tools.appendChild(zoomBtn);
+        } else if (vidSource) {
+          const openVidBtn = document.createElement("button");
+          openVidBtn.type = "button";
+          openVidBtn.className = "img-tool-btn";
+          openVidBtn.textContent = "↗";
+          openVidBtn.title = "Open video link";
+          openVidBtn.setAttribute("aria-label", "Open video link");
+          openVidBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (handlers.onOpenVideoPopout) handlers.onOpenVideoPopout(vidSource);
+            else handlers.onOpenLink(vidSource);
+          });
+          tools.appendChild(openVidBtn);
+        }
+        el.appendChild(tools);
       }
-      el.appendChild(tools);
 
       appendFourSidePorts(el, card.id, snapSide, sourceSide);
       appendCardResizeHandles(el, card.id);
@@ -2970,7 +3155,7 @@ export function renderCards(
       }
 
       // Rich media & unfurled links
-      const mediaEl = renderMediaSegments(card, handlers, false, isPlayingVideo);
+      const mediaEl = renderMediaSegments(card, handlers, false, isPlayingVideo, isEmbedRestricted);
       if (mediaEl) body.appendChild(mediaEl);
 
       // Ask options

@@ -3,6 +3,7 @@ import * as http from "node:http";
 import * as path from "node:path";
 import { BRAND, VERSION } from "../constants.js";
 import { DispatchSupervisor, FieldStore } from "../engine/index.js";
+import { ensurePdfPreview, readPdfPageImage } from "./pdf-preview.js";
 import {
   type AppAdoptRequest,
   type AppSyncRequest,
@@ -242,6 +243,67 @@ export async function startWebServer(opts: {
           sseClients.delete(res);
         });
         return;
+      }
+
+      if ((method === "GET" || method === "HEAD") && pathname.startsWith("/api/pdf/")) {
+        const rest = pathname.slice("/api/pdf/".length);
+        const parts = rest.split("/").filter(Boolean);
+        if (parts.length === 1) {
+          let assetId: string;
+          try {
+            assetId = decodeURIComponent(parts[0]!);
+          } catch {
+            sendJson(res, 400, { error: "Invalid asset ID encoding" });
+            return;
+          }
+          if (!assetId || assetId.includes("/") || assetId.includes("\\") || assetId.includes("..")) {
+            sendJson(res, 400, { error: "Invalid asset ID" });
+            return;
+          }
+          const manifest = await ensurePdfPreview(store, assetId);
+          if (!manifest) {
+            sendJson(res, 404, { error: "PDF preview unavailable" });
+            return;
+          }
+          sendJson(res, 200, {
+            assetId: manifest.assetId,
+            pageCount: manifest.pageCount,
+            renderedCount: manifest.renderedCount,
+            pages: manifest.pages.map((p) => ({
+              page: p.page,
+              width: p.width,
+              height: p.height,
+              url: `/api/pdf/${encodeURIComponent(assetId)}/${encodeURIComponent(p.file)}`,
+              text: p.text,
+            })),
+          });
+          return;
+        }
+        if (parts.length === 2) {
+          let assetId: string;
+          let pageFile: string;
+          try {
+            assetId = decodeURIComponent(parts[0]!);
+            pageFile = decodeURIComponent(parts[1]!);
+          } catch {
+            sendJson(res, 400, { error: "Invalid PDF page path" });
+            return;
+          }
+          const png = readPdfPageImage(store, assetId, pageFile);
+          if (!png) {
+            sendJson(res, 404, { error: "PDF page not found" });
+            return;
+          }
+          res.writeHead(200, {
+            "Content-Type": "image/png",
+            "Content-Length": png.byteLength,
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; img-src 'self'",
+          });
+          res.end(method === "HEAD" ? undefined : png);
+          return;
+        }
       }
 
       if ((method === "GET" || method === "HEAD") && pathname.startsWith("/assets/")) {

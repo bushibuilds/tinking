@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/version-0.7.1-1d4ed8.svg" alt="Version 0.7.1" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/version-0.7.2-1d4ed8.svg" alt="Version 0.7.2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/MCP-SEP--1865%20MCP%20App-6f42c1.svg" alt="MCP + SEP-1865 MCP App" />
@@ -151,8 +151,8 @@ Draft a 2-bullet status update from the wired table.
   - `loop ↻` — repeats a subgraph with `max:N` (clamped `1..8`) and `until: <cond>` (e.g. `max:3 until: contains("APPROVED")`)
 - **Wire Settings Inspector (`⇄ Reverse` & `Delete`)**: Click any wire curve or badge pill on the canvas to highlight it and open its floating inspector — view the live `From → To` route and arm status, switch Wire Type chips with inline behavior descriptions, edit edge/loop rules, **reverse direction** (`⇄ Reverse` or `R`, swapping port sides automatically), or **delete** (`Delete` / `Backspace`).
 - **Frameless Media, Playable Videos, Inline PDFs & Scalable Markdown Docs**: Drag-and-drop images, animated GIFs, videos, PDFs, or `.md` / code / data documents onto the canvas, paste URLs (`Cmd+V`), or call `field_add_link` / `field_attach_file`:
-  - **Images, GIFs & Videos (Dragged or Linked)**: Render **frameless on the board by default** — including playable YouTube (`watch`, `youtu.be`, `shorts`), Vimeo, Loom, and native `.mp4`/`.webm` videos directly on the canvas, with a hover `⠿ Move` handle, Lightbox (`⤢`), and one-click **`Show Tink` / `Image only` / `Video only`** frame toggle.
-  - **Inline Viewable PDFs**: Both dragged-in `.pdf` files and `.pdf` hyperlinks render directly on the Field in an interactive, resizable PDF viewer with `Open ↗` pop-out.
+  - **Images, GIFs & Videos (Dragged or Linked)**: Render **frameless on the board by default** — including playable YouTube (`watch`, `youtu.be`, `shorts`), Vimeo, Loom, and native `.mp4`/`.webm` videos directly on the canvas. Playing videos feature a full-width top cinema drag bar (`.fw-video-grip-bar`) so moving an active video never fights iframe pointer capture, plus automatic YouTube `onError` detection that replaces embed-restricted tracks with a one-click **`▶ Pop-out Player ↗`** mini-window instead of a broken black frame.
+  - **Zero-Bleed Inline PDF Page Strips**: Both dragged-in `.pdf` files and `.pdf` hyperlinks render directly on the Field as crisp scrollable multi-page strips (`src/mcp/pdf-preview.ts` via native `PDFKit` / `pdftoppm` with per-page text caching and `Open ↗` pop-out), eliminating Chromium `<iframe src="*.pdf">` GuestView compositor bleed inside zoomed CSS transforms.
   - **Scalable Markdown (`.md`) & Document Previews**: Dragged-in `.md` files render formatted Markdown (`24 KB` excerpt + full-asset lazy hydration) inside a flex-scaling viewport that grows and reflows across width and height as you resize the Tink.
   - **AI Tinks See Pictures**: An AI Tink is shown the PNG, JPEG, GIF and WebP pictures on the Tinks in its scope (Claude Code and Codex) and, on Claude Code, reads their PDFs from read-only per-run copies; each one is named with who it comes from first, videos are named but not shown, and the scope chip counts them (`Sees this box (3 Tinks, 1 picture)`).
   - **SSRF-Hardened Unfurling & Streaming**: Public URLs (including HTML file pages like Wikipedia `/wiki/File:*.jpg`) are SSRF-guarded with cached OpenGraph thumbnails; video and PDF assets stream via HTTP `206 Partial Content` byte ranges in web mode and CSP-safe `blob:` URLs in MCP App mode.
@@ -222,7 +222,7 @@ tinking run [--field main] [--data-dir ~/.tinking] [--adopt-all]
 
 ```text
 src/
-├── constants.ts         # Brand, version (v0.7.1), limits, and default dimensions
+├── constants.ts         # Brand, version (v0.7.2), limits, and default dimensions
 ├── types.ts             # FieldDocument IR, FieldSyncDelta, card/wire/chat/harness types
 ├── engine/
 │   ├── parser.ts        # 9-primitive plain-text card parser with 65k-entry LRU memoization
@@ -236,7 +236,8 @@ src/
 │   ├── supervisor.ts    # Concurrency queue, session create/resume & exact-PID cancel
 │   └── runtime.ts       # FieldStore, statSync doc cache, wave engine & CoW dirty-cone reactivity
 ├── mcp/
-│   ├── server.ts        # MCP stdio server (15 model tools, 6 app-only tools, <1KB FieldSyncDelta)
+│   ├── server.ts        # MCP stdio server (19 model tools, 6 app-only tools, <1KB FieldSyncDelta)
+│   ├── pdf-preview.ts   # Zero-dep cached PDF page rasterizer & per-page text extractor
 │   └── web.ts           # 127.0.0.1 HTTP + revision-tagged SSE server + /assets HTTP 206 streaming
 ├── cli/
 │   ├── index.ts         # Single-binary CLI (mcp, install, web, demo, run)
