@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash } from "./host.js";
 import type { Box, Card, FieldDocument, ParsedCard, TrustState, Wire } from "../types.js";
 import { parseCard } from "./parser.js";
 

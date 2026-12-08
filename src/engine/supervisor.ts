@@ -1,5 +1,4 @@
-import { type ChildProcess } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { PID, cwd as hostCwd, randomUUID, type ChildProcess } from "./host.js";
 import {
   MAX_CONCURRENT_DISPATCHES,
   MAX_CRON_DISPATCHES_PER_EPOCH,
@@ -132,7 +131,7 @@ export class DispatchSupervisor {
   ) {
     this.store = store;
     this.onUpdate = opts?.onUpdate;
-    this.defaultCwd = opts?.defaultCwd ?? process.cwd();
+    this.defaultCwd = opts?.defaultCwd ?? hostCwd();
   }
 
   private notify(fieldName: string): void {
@@ -256,7 +255,7 @@ export class DispatchSupervisor {
           if (card && card.status !== "running" && card.status !== "canceled") {
             card.status = "queued";
             card.lastError = null;
-            card.meta = { ...(card.meta ?? {}), runPid: process.pid };
+            card.meta = { ...(card.meta ?? {}), runPid: PID };
             card.updatedAt = new Date().toISOString();
             this.store.save(doc, false);
           }
@@ -546,7 +545,7 @@ export class DispatchSupervisor {
         card.meta = {
           ...(card.meta ?? {}),
           runStartedAt: now,
-          runPid: process.pid,
+          runPid: PID,
         };
         card.updatedAt = now;
         this.store.save(doc, false);

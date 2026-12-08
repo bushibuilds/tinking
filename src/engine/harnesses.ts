@@ -1,6 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
+import { env as hostEnv, fs, path, spawn, type ChildProcess } from "./host.js";
 import type {
   Card,
   FieldDocument,
@@ -47,7 +45,7 @@ function probeBinary(cmd: string): string | null {
   if (binaryProbeCache.has(cmd)) {
     return binaryProbeCache.get(cmd) ?? null;
   }
-  const pathEnv = process.env.PATH ?? "";
+  const pathEnv = hostEnv.PATH ?? "";
   const dirs = pathEnv.split(path.delimiter).filter(Boolean);
   for (const dir of dirs) {
     const candidate = path.join(dir, cmd);
@@ -67,7 +65,7 @@ function probeBinary(cmd: string): string | null {
 }
 
 function buildCleanEnv(stripClaudeNesting: boolean): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env };
+  const env: NodeJS.ProcessEnv = { ...hostEnv };
   if (stripClaudeNesting) {
     delete env.CLAUDECODE;
     delete env.CLAUDE_CODE_ENTRYPOINT;

@@ -30,6 +30,18 @@ Implicit scope (box, field) is read when the card runs. It never marks a card st
 `card.meta.diagnostics?: string[]` — plain sentences for things the card did not understand
 (unknown compute step, bad expression). When present on a compute or condition card, status is `error`.
 
+`card.meta.decision?: { result: boolean, detail?: string }` — what a `?` card decided on its last
+run. The card shows "Yes" or "No" (plus `detail`, e.g. "count is 3"); its `lastOutput` stays the
+input it passes on. The canvas draws the branch not taken faint; the card there shows SKIPPED.
+
+## Imported Fields
+A Field file someone hands us (`tinking open`, drop on empty Field space, "Open a file…") is
+rebuilt from validated fields only. Every card, box and wire is authored `"imported"`, never
+adopted or armed; statuses are idle, outputs and meta (other than `pinned` and plain file
+attachments) are dropped, `defaults` are dropped and `autoDispatchPaused` is true. Cards that can
+act show the proposal sentence "This came from a file. It will not run until you adopt it."
+Only the site's bundled hello Field is seeded through the trusted path (`seedTrustedField`).
+
 ## Actions (canvas to engine, through the existing sync path)
 | action | payload | result |
 |---|---|---|

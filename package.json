@@ -8,7 +8,9 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "npm run build && node --test dist/test/*.test.mjs"
+    "build:site": "node scripts/build.mjs && node scripts/build-site.mjs",
+    "test": "npm run build && node --test dist/test/*.test.mjs && npm run test:browser",
+    "test:browser": "node --test --test-skip-pattern=\"executes /sh cards|[/]sh Trust Gate|[/]sh inputSignature|turns orphaned running\" dist/test/browser/*.test.mjs"
   },
   "repository": {
     "type": "git",

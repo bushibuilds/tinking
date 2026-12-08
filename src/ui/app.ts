@@ -37,6 +37,7 @@ import {
   renderPresence,
   renderWires,
   rewriteAgentHeaderLine,
+  runsOnComputer,
   updateIncidentWireDom,
   type RenderHandlers,
 } from "./render.js";
@@ -54,6 +55,7 @@ import {
 import { arrowNav, ask, closePopover, h, openPopover, popoverAnchor } from "./kit.js";
 import { ClientSpatialIndex, type FieldSyncDelta } from "./spatial-index.js";
 import { FieldTransport, type SyncPayload } from "./transport.js";
+import { openInstallDialog } from "./install.js";
 
 const MIN_ZOOM = 0.012;
 const MAX_ZOOM = 2.2;
@@ -350,7 +352,8 @@ function worldToScreen(wx: number, wy: number): { x: number; y: number } {
 }
 
 function saveLocalCache(snap: EnrichedFieldSnapshot): void {
-  if (snap.doc.cards.length > 1200) return;
+  // The site build keeps its Fields in this browser already: no second copy.
+  if (__SITE__ || snap.doc.cards.length > 1200) return;
   try {
     localStorage.setItem(`tinking:field:${snap.doc.name}`, JSON.stringify(snap));
   } catch {
@@ -359,6 +362,7 @@ function saveLocalCache(snap: EnrichedFieldSnapshot): void {
 }
 
 function loadLocalCache(field: string): EnrichedFieldSnapshot | null {
+  if (__SITE__) return null;
   try {
     const raw = localStorage.getItem(`tinking:field:${field}`);
     if (!raw) return null;
@@ -875,6 +879,7 @@ const renderHandlers: RenderHandlers = {
     renderAll();
   },
   onFocusTermSubmit(card, command) {
+    if (__SITE__) return openInstallDialog();
     const nextText = `/sh ${command}`;
     card.text = nextText;
     renderAll();
@@ -958,6 +963,7 @@ const renderHandlers: RenderHandlers = {
       .catch((e) => showToast(String(e)));
   },
   onRunCard(cardId: string) {
+    if (__SITE__ && needsComputer(cardId)) return openInstallDialog();
     void transport
       .sync({ action: "run_card", field: currentField, cardId })
       .catch((e) => showToast(String(e)));
@@ -969,6 +975,7 @@ const renderHandlers: RenderHandlers = {
       .catch((e) => showToast(String(e)));
   },
   onFollowUp(cardId: string, followUp: string) {
+    if (__SITE__) return openInstallDialog();
     void transport
       .sync({ action: "follow_up", field: currentField, cardId, followUp })
       .catch((e) => showToast(String(e)));
@@ -987,6 +994,7 @@ const renderHandlers: RenderHandlers = {
       .catch((e) => showToast(String(e)));
   },
   onChatSend(cardId, message) {
+    if (__SITE__) return openInstallDialog();
     void transport
       .sync({ action: "chat_send", field: currentField, cardId, message })
       .catch((e) => showToast(String(e)));
@@ -1015,7 +1023,15 @@ const renderHandlers: RenderHandlers = {
   onChatEditTitle(card) {
     openStudioForExistingCard(card);
   },
+  onInstall: __SITE__ ? openInstallDialog : undefined,
 };
+
+/** Site build: this card would need the person's computer to run. */
+function needsComputer(cardId: string): boolean {
+  const card = spatialIndex.cardById.get(cardId);
+  const parsed = snapshot.parsed[cardId];
+  return Boolean(card && parsed && runsOnComputer(parsed.kind, parsed));
+}
 
 function measureDomCardHeights(): Record<string, number> {
   const heights: Record<string, number> = {};
@@ -1222,6 +1238,7 @@ function buildRenderState(
     fileDropCardId,
     expandedResultIds,
     canMessage: transport.canMessage,
+    needsInstall: __SITE__,
     draftWire,
     measuredCardHeights,
     chatDrafts,
@@ -1904,9 +1921,11 @@ function refreshWirePillUI(wire: Wire): void {
           : "Trusted";
   void trustLabel;
   const who = wire.author === "user" ? "you" : formatHarnessName(wire.author);
-  wireMetaInfo.textContent = needsArm
-    ? `${who === "you" ? "You" : who} drew this wire. It carries nothing until you adopt it.`
-    : `Drawn by ${who}.`;
+  wireMetaInfo.textContent = wire.author === "imported"
+    ? needsArm ? "This wire came from a file. It carries nothing until you adopt it." : "This wire came from a file."
+    : needsArm
+      ? `${who === "you" ? "You" : who} drew this wire. It carries nothing until you adopt it.`
+      : `Drawn by ${who}.`;
   wireMetaInfo.title = wire.id;
   wireArmBtn.classList.toggle("hidden", !needsArm);
 
@@ -2788,7 +2807,11 @@ function startBoxTitleEdit(boxId: string): void {
 
 // Double-click canvas -> new card; double-click card -> Studio (or Focus Mode for /sh!)
 viewport.addEventListener("dblclick", (e) => {
-  const target = e.target as HTMLElement;
+  // Pointer capture (taken on pointerdown) retargets the event to the viewport itself;
+  // what was double-clicked is whatever sits under the pointer.
+  const target = (
+    e.target === viewport ? (document.elementFromPoint(e.clientX, e.clientY) ?? viewport) : e.target
+  ) as HTMLElement;
   if (
     target.closest(
       "button, input, textarea, select, a, video, .chat-transcript, .chat-composer, .box-header",
@@ -2908,8 +2931,15 @@ window.addEventListener("drop", (e) => {
   fileDropCardId = null;
   renderAll();
 
+  // A Field file dropped on empty Field space opens as a new Field; dropped on a card it is
+  // attached to that card like any other file. Any other file becomes a card.
+  const all = Array.from(e.dataTransfer.files);
+  const fieldFiles = targetCardId ? [] : all.filter((f) => /\.field\.json$/i.test(f.name));
+  for (const f of fieldFiles) void importFieldFile(f);
+  if (fieldFiles.length === all.length) return;
+
   const pt = screenToWorld(e.clientX, e.clientY);
-  void uploadFilesToCanvas(e.dataTransfer.files, {
+  void uploadFilesToCanvas(all.filter((f) => !fieldFiles.includes(f)), {
     cardId: targetCardId,
     worldX: pt.x - DEFAULT_CARD_W / 2,
     worldY: pt.y - 40,
@@ -2999,6 +3029,7 @@ actAdopt.addEventListener("click", () => {
 actRun.addEventListener("click", () => {
   const card = getSingleSelectedCard();
   if (!card) return;
+  if (__SITE__ && needsComputer(card.id)) return openInstallDialog();
   void transport
     .run(currentField, card.id)
     .then(() => showToast(`Ran ${card.id}`))
@@ -3220,6 +3251,7 @@ wireDeleteBtn.addEventListener("click", () => {
 
 // ---- HUD Button Events ----
 function syncFieldUrl(): void {
+  if (__SITE__) writePref("tinking:last-field", currentField);
   try {
     const u = new URL(window.location.href);
     if (u.searchParams.get("field") === currentField) return;
@@ -3991,8 +4023,16 @@ function openFieldMenu(): void {
     menuRow("Download", () => downloadField()),
     menuRow("Delete", () => void deleteField(), "danger"),
     h("div", { class: "menu-sep", role: "separator" }),
+    menuRow("Open a file…", openFieldFile),
+    ...(__SITE__ ? [menuRow("Restore the hello Field", () => void restoreHello())] : []),
+    h("div", { class: "menu-sep", role: "separator" }),
     menuChoice<BackgroundPref>("Background", [["dots", "Dots"], ["lines", "Lines"], ["blank", "Blank"]], backgroundPref(), applyBackground),
     menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
+    h("div", { class: "menu-sep", role: "separator" }),
+    h("p", {
+      class: "menu-foot",
+      text: __SITE__ ? "Saved in this browser only. Download to keep a copy." : "Saved on this computer in ~/.tinking.",
+    }),
   );
   menu.addEventListener("keydown", (e) => {
     if (arrowNav(menu, ".menu-row, .seg-btn, .menu-filter", e)) return;
@@ -4116,12 +4156,49 @@ function downloadField(): void {
   window.setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+/** Imports a .field.json as a new Field (never over one) and opens it. */
+async function importFieldFile(file: File): Promise<void> {
+  try {
+    const text = await file.text();
+    const reply = await transport.call({ action: "import_field", field: currentField, text, to: file.name.replace(/\.field\.json$|\.json$/i, "") });
+    if (typeof reply.refused === "string") {
+      showToast(reply.refused);
+      return;
+    }
+    const id = replyFieldId(reply);
+    if (id) switchField(id);
+    showToast(`Opened ${file.name} as a new Field`);
+  } catch (e) {
+    showToast(engineError("open the file", e));
+  }
+}
+
+function openFieldFile(): void {
+  const input = h("input", { type: "file", accept: ".json,application/json" });
+  input.addEventListener("change", () => {
+    const f = input.files?.[0];
+    if (f) void importFieldFile(f);
+  });
+  input.click();
+}
+
+async function restoreHello(): Promise<void> {
+  try {
+    const id = replyFieldId(await transport.call({ action: "restore_hello", field: currentField }));
+    if (id) switchField(id);
+  } catch (e) {
+    showToast(engineError("restore the hello Field", e));
+  }
+}
+
 async function deleteField(): Promise<void> {
   const old = currentField;
   const t = fieldTitle(old);
   const yes = await ask({
     title: `Delete “${t}”?`,
-    message: `“${t}” moves to the trash folder inside your Tinking data folder. You can move it back from there.`,
+    message: __SITE__
+      ? `“${t}” is removed from this browser. Download it first if you want to keep a copy.`
+      : `“${t}” moves to the trash folder inside your Tinking data folder. You can move it back from there.`,
     ok: "Delete Field",
     danger: true,
   });
@@ -4136,7 +4213,7 @@ async function deleteField(): Promise<void> {
       // Storage unavailable
     }
     switchField(next && next !== old ? next : allFields().find((f) => f !== old) ?? "main");
-    showToast(`Moved “${t}” to the trash folder`);
+    showToast(__SITE__ ? `Deleted “${t}”` : `Moved “${t}” to the trash folder`);
   } catch (e) {
     showToast(engineError("delete the Field", e));
   }
@@ -4167,8 +4244,10 @@ function paletteActions(): PaletteAction[] {
     { label: "Undo", keys: `${MOD} Z`, run: undo },
     { label: "Redo", keys: `${MOD} Shift Z`, run: redo },
     { label: "Toggle theme", run: toggleTheme },
-    { label: paused ? "Resume auto-run" : "Pause auto-run", run: () => btnAutoToggle?.click() },
-    { label: "Load demo in a new Field", run: () => void loadDemo() },
+    ...(__SITE__ ? [] : [{ label: paused ? "Resume auto-run" : "Pause auto-run", run: () => btnAutoToggle?.click() }]),
+    ...(__SITE__ ? [{ label: "Install Tinking on your computer", run: openInstallDialog }] : []),
+    { label: "Open a Field file", run: openFieldFile },
+    ...(__SITE__ ? [] : [{ label: "Load demo in a new Field", run: () => void loadDemo() }]),
     { label: SHORTCUTS_QUERY, keys: "?", run: () => openPalette(SHORTCUTS_QUERY) },
   ];
 }
@@ -4391,8 +4470,8 @@ function cardTitle(id: string): string {
 function showStampPopover(stamp: HTMLElement, pinned: boolean): void {
   const card = spatialIndex.cardById.get(stamp.dataset.stampCard || "");
   if (!card) return;
-  const who = card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
-  const info = stampInfo(stamp.dataset.stamp as Card["status"], who, card.lastError);
+  const who = card.author === "imported" ? "imported" : card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
+  const info = stampInfo(stamp.dataset.stamp as Card["status"] | "needs_install", who, card.lastError);
   if (!info.sentence) return;
   openPopover(stamp, (el) => {
     el.append(h("p", { text: info.sentence }));
@@ -4401,7 +4480,8 @@ function showStampPopover(stamp: HTMLElement, pinned: boolean): void {
       const b = h("button", { type: "button", class: "btn primary", text: act.label });
       b.addEventListener("click", () => {
         closePopover();
-        if (act.id === "run") renderHandlers.onRunCard(card.id);
+        if (__SITE__ && act.id === "install") openInstallDialog();
+        else if (act.id === "run") renderHandlers.onRunCard(card.id);
         else if (act.id === "adopt") renderHandlers.onAdoptCard(card);
         else renderHandlers.onCancelCard(card.id);
       });
@@ -4582,14 +4662,107 @@ cardLayer.addEventListener("pointerout", (e) => {
 });
 
 // ---- Boot ----
+/** Site build: no Auto-run (it only matters for AI runs), an Install button, offline start. */
+function setupSite(): void {
+  btnAutoToggle?.classList.add("hidden");
+  // The hello Field (and "Restore the hello Field" in the Field menu) replaces the demo here.
+  btnDemo.remove();
+  // Install is the one solid button in the site build; Run is an ordinary one.
+  btnRun.classList.remove("primary");
+  const install = h("button", { id: "btn-install", class: "btn primary", type: "button", title: "Run AI cards on your computer", text: "Install" });
+  install.addEventListener("click", openInstallDialog);
+  btnRun.before(install);
+  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    void navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+}
+
+/** Tells the person when this browser is not keeping their work (site build). */
+function watchStorage(): void {
+  const engine = transport.engine;
+  if (!engine?.onStorageStatus) return;
+  let alertEl: HTMLElement | null = null;
+  let dismissed = false;
+  const hideAlert = () => {
+    alertEl?.remove();
+    alertEl = null;
+  };
+  engine.onStorageStatus((s) => {
+    if (s === "memory-only") {
+      if (document.getElementById("storage-banner")) return;
+      const dl = h("button", { type: "button", class: "storage-banner-btn", text: "Download" });
+      dl.addEventListener("click", () => downloadField());
+      const banner = h(
+        "div",
+        { id: "storage-banner", role: "alert" },
+        h("span", { text: "This browser is not letting Tinking save. Your work will be lost when you close this tab. Download to keep it." }),
+        dl,
+      );
+      document.body.prepend(banner);
+      document.documentElement.classList.add("has-storage-banner");
+      // The top toolbars sit under the banner, however many lines it wraps to.
+      const fit = () => document.documentElement.style.setProperty("--banner-h", `${banner.offsetHeight}px`);
+      fit();
+      window.addEventListener("resize", fit);
+      return;
+    }
+    if (s === "ok") {
+      hideAlert();
+      dismissed = false;
+      return;
+    }
+    // save-failed: stays until dismissed or until a save goes through.
+    if (alertEl || dismissed) return;
+    const dl = h("button", { type: "button", class: "btn primary", text: "Download" });
+    dl.addEventListener("click", () => downloadField());
+    const close = h("button", { type: "button", class: "btn", "aria-label": "Dismiss", text: "Dismiss" });
+    close.addEventListener("click", () => {
+      dismissed = true;
+      hideAlert();
+    });
+    alertEl = h(
+      "div",
+      { id: "save-alert", role: "alert" },
+      h("span", { text: "Could not save in this browser. Download this Field to keep your work." }),
+      dl,
+      close,
+    );
+    document.body.append(alertEl);
+  });
+}
+
+/** Boot failed in a way nothing else caught: a plain message and a way out, never a blank page. */
+function showBootError(e: unknown): void {
+  console.error("Tinking could not start:", e);
+  if (document.getElementById("boot-error")) return;
+  try {
+    setBootLoading(false);
+  } catch {
+    // the page may be too broken for this
+  }
+  const reload = document.createElement("button");
+  reload.type = "button";
+  reload.textContent = "Reload";
+  reload.addEventListener("click", () => location.reload());
+  const box = document.createElement("div");
+  box.id = "boot-error";
+  box.setAttribute("role", "alert");
+  const p = document.createElement("p");
+  p.textContent = "Tinking could not start in this page. Reload to try again.";
+  box.append(p, reload);
+  document.body.append(box);
+}
+
 async function boot(): Promise<void> {
   applyTheme(themePref(), false);
   document.documentElement.dataset.bg = backgroundPref();
   updateFieldButton();
+  if (__SITE__) setupSite();
 
+  let qField: string | undefined;
   try {
     const params = new URLSearchParams(window.location.search);
-    const qField = params.get("field")?.trim();
+    qField = params.get("field")?.trim();
     if (qField) currentField = qField;
   } catch {
     // Ignore
@@ -4608,7 +4781,12 @@ async function boot(): Promise<void> {
   }
   applyCameraTransform();
   await transport.init();
-  if (transport.mode === "http") {
+  if (__SITE__) watchStorage();
+  if (transport.engine && !qField) {
+    currentField = transport.engine.defaultField(readPref("tinking:last-field"));
+    updateFieldButton();
+  }
+  if (transport.mode === "http" || transport.mode === "browser") {
     await transport
       .sync({ action: "get", field: currentField })
       .catch(() => {})
@@ -4627,4 +4805,4 @@ async function boot(): Promise<void> {
   }
 }
 
-void boot();
+void boot().catch(showBootError);

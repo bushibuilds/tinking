@@ -1,8 +1,4 @@
-import { createHash } from "node:crypto";
-import dns from "node:dns";
-import fs from "node:fs";
-import net from "node:net";
-import path from "node:path";
+import { PID, createHash, dns, fs, net, path } from "./host.js";
 import { MAX_ASSET_BYTES } from "../constants.js";
 import type { AttachmentItem, MediaKind, UnfurledLink } from "../types.js";
 
@@ -218,7 +214,7 @@ export function storeAssetBuffer(
   const targetPath = path.join(assetsDir, assetId);
 
   if (!fs.existsSync(targetPath)) {
-    const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+    const tmpPath = `${targetPath}.${PID}.${Date.now()}.tmp`;
     fs.writeFileSync(tmpPath, buffer);
     fs.renameSync(tmpPath, targetPath);
   }

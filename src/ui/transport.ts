@@ -12,7 +12,31 @@ import type {
 } from "../types.js";
 import type { FieldSyncDelta } from "./spatial-index.js";
 
-export type TransportMode = "mcp" | "http";
+export type TransportMode = "mcp" | "http" | "browser";
+
+/** The engine running inside this page (site build). Same requests, same replies as the web server. */
+export interface LocalEngine {
+  /** Resolves once stored Fields are loaded. */
+  ready: Promise<void>;
+  request(tool: string, body: Record<string, unknown>): Promise<unknown>;
+  /** The Field to open when the address names none. */
+  defaultField(preferred?: string | null): string;
+  assetUrl(assetId: string): string | null;
+  /** Another tab of this browser changed these stored paths. */
+  onRemoteChange(cb: (paths: string[]) => void): void;
+  /** Whether this browser is keeping the Fields; called now with the current state, then on each change. */
+  onStorageStatus?(cb: (s: StorageStatus) => void): () => void;
+}
+
+/** `ok`: saved; `save-failed`: the last save did not go through (tried again on the next change); `memory-only`: this browser does not let the page save at all. */
+export type StorageStatus = "ok" | "save-failed" | "memory-only";
+
+let localEngine: LocalEngine | null = null;
+
+/** Called by the site build's engine module before the canvas boots. */
+export function useLocalEngine(engine: LocalEngine): void {
+  localEngine = engine;
+}
 
 export interface SyncPayload {
   action:
@@ -47,6 +71,8 @@ export interface SyncPayload {
     | "load_demo"
     | "set_box"
     | "create_field"
+    | "import_field"
+    | "restore_hello"
     | "answer_ask";
   field: string;
   to?: string;
@@ -221,6 +247,10 @@ export class FieldTransport {
   }
 
   public async init(): Promise<void> {
+    if (localEngine) {
+      await this.startBrowserMode(localEngine);
+      return;
+    }
     const inIframe = window.parent !== window;
     if (inIframe) {
       const connected = await this.tryConnectMcp();
@@ -283,6 +313,26 @@ export class FieldTransport {
     } catch {
       return false;
     }
+  }
+
+  public get engine(): LocalEngine | null {
+    return this.mode === "browser" ? localEngine : null;
+  }
+
+  private async startBrowserMode(engine: LocalEngine): Promise<void> {
+    await engine.ready;
+    this.mode = "browser";
+    this.canOpenLinks = true;
+    this.cb.onModeChange("browser", { canMessage: false, canUpdateContext: false, canOpenLinks: true });
+    // Another tab wrote: reload what this tab shows (never write over it).
+    let timer: number | null = null;
+    engine.onRemoteChange(() => {
+      if (timer !== null) return;
+      timer = window.setTimeout(() => {
+        timer = null;
+        void this.sync({ action: "get", field: this.currentFieldGetter() }).catch(() => {});
+      }, 60);
+    });
   }
 
   private startHttpMode(): void {
@@ -351,6 +401,7 @@ export class FieldTransport {
    */
   public getAssetUrl(assetId: string): string | null {
     if (!assetId) return null;
+    if (this.mode === "browser") return localEngine?.assetUrl(assetId) ?? null;
     if (this.mode === "http") {
       return `/assets/${encodeURIComponent(assetId)}`;
     }
@@ -404,6 +455,10 @@ export class FieldTransport {
   private async request(tool: string, endpoint: string, payload: unknown): Promise<unknown> {
     if (this.mode === "mcp" && this.app) {
       return this.app.callServerTool({ name: tool, arguments: payload as Record<string, unknown> });
+    }
+    if (this.mode === "browser" && localEngine) {
+      // A copy, as a network hop would make: the engine never shares objects with the canvas.
+      return JSON.parse(JSON.stringify(await localEngine.request(tool, JSON.parse(JSON.stringify(payload)))));
     }
     const res = await fetch(endpoint, {
       method: "POST",

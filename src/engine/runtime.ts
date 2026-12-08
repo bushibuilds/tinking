@@ -1,10 +1,20 @@
-import { execFile } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
+import {
+  LOCAL_MACHINE,
+  PID,
+  cwd as hostCwd,
+  env as hostEnv,
+  execFile,
+  fs,
+  isPidAlive as hostPidAlive,
+  path,
+  randomBytes,
+  randomUUID,
+  sleepSync,
+} from "./host.js";
 import {
   BRAND,
   CARD_COLORS,
+  WIRE_KINDS,
   DEFAULT_BOX_H,
   DEFAULT_BOX_W,
   DEFAULT_CARD_H,
@@ -30,7 +40,9 @@ import type {
   Card,
   CardColor,
   CardKind,
+  CardMeta,
   CardScope,
+  CardStatus,
   ScopeMode,
   CompiledContextEntry,
   EnrichedFieldSnapshot,
@@ -112,21 +124,7 @@ const LOCK_STALE_MS = 10_000;
 const LOCK_LIVE_PID_STALE_MS = 30_000;
 const LOCK_DEAD_PID_GRACE_MS = 400;
 const LOCK_TIMEOUT_MS = 3_000;
-const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
-
-function sleepSync(ms: number): void {
-  Atomics.wait(SLEEP_BUF, 0, 0, ms);
-}
-
-function isLockPidAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException)?.code === "EPERM";
-  }
-}
+const isLockPidAlive = hostPidAlive;
 
 function shouldBreakStaleLock(lockPath: string): boolean {
   try {
@@ -151,7 +149,7 @@ function acquireLockSync(lockPath: string): void {
   while (true) {
     try {
       const fd = fs.openSync(lockPath, "wx");
-      fs.writeFileSync(fd, `${process.pid}:${Date.now()}\n`, "utf8");
+      fs.writeFileSync(fd, `${PID}:${Date.now()}\n`, "utf8");
       fs.closeSync(fd);
       return;
     } catch (err) {
@@ -211,7 +209,7 @@ export async function withFieldLockAsync<T>(
   while (true) {
     try {
       const fd = fs.openSync(lockPath, "wx");
-      fs.writeFileSync(fd, `${process.pid}:${Date.now()}\n`, "utf8");
+      fs.writeFileSync(fd, `${PID}:${Date.now()}\n`, "utf8");
       fs.closeSync(fd);
       break;
     } catch (err) {
@@ -338,6 +336,215 @@ export function liveJobKey(dataDir: string, fieldName: string, cardId: string): 
   return `${path.resolve(dataDir)}|${sanitizeFieldName(fieldName)}|${cardId}`;
 }
 
+/**
+ * Undo and redo snapshots are named by time and replayed newest first, by name. Two edits in
+ * the same millisecond would otherwise sort by their random suffix, so undo could skip one.
+ */
+let lastSnapshotMs = 0;
+function snapshotName(): string {
+  lastSnapshotMs = Math.max(Date.now(), lastSnapshotMs + 1);
+  return `${lastSnapshotMs}-${randomBytes(3).toString("hex")}.json`;
+}
+
+const NOT_A_FIELD = "This file is not a Tinking Field.";
+
+/** Limits for a Field file someone hands us. Over them a value is clamped or cut, never kept. */
+export const IMPORT_LIMITS = {
+  maxCards: 50_000,
+  maxBoxes: 10_000,
+  maxWires: 100_000,
+  maxTextChars: 100_000,
+  maxTitleChars: 200,
+  maxLabelChars: 200,
+  maxIdChars: 128,
+  maxCoord: 10_000_000,
+  minCardSize: 24,
+  maxCardSize: 5_000,
+  minBoxSize: 40,
+  maxBoxSize: 200_000,
+  maxAttachments: 50,
+} as const;
+
+const SAFE_ID = /^[A-Za-z0-9_.:-]+$/;
+const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype", "hasOwnProperty", "toString", "valueOf"]);
+const HASH_HEX = /^[0-9a-f]{64}$/;
+const AGENT_AUTHOR = /^agent:[A-Za-z0-9_.-]{1,64}$/;
+const MEDIA_KINDS = new Set(["image", "video", "document", "file"]);
+const MIME = /^[A-Za-z0-9.+-]{1,60}\/[A-Za-z0-9.+-]{1,60}$/;
+
+const clampNum = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const capStr = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
+const isoOr = (v: unknown, fallback: string): string =>
+  typeof v === "string" && v.length <= 40 && Number.isFinite(Date.parse(v)) ? v : fallback;
+
+function importedAttachments(v: unknown): AttachmentItem[] {
+  if (!Array.isArray(v)) return [];
+  const out: AttachmentItem[] = [];
+  for (const a of v.slice(0, IMPORT_LIMITS.maxAttachments)) {
+    if (!isPlainObject(a)) continue;
+    const assetId = a.assetId;
+    if (typeof assetId !== "string" || assetId.length > IMPORT_LIMITS.maxIdChars || !/^[A-Za-z0-9_.-]+$/.test(assetId) || assetId.includes("..")) continue;
+    const size = a.sizeBytes;
+    if (typeof size !== "number" || !Number.isFinite(size) || size < 0) continue;
+    const mimeType = typeof a.mimeType === "string" && MIME.test(a.mimeType) ? a.mimeType : "application/octet-stream";
+    const kind = typeof a.kind === "string" && MEDIA_KINDS.has(a.kind) ? (a.kind as AttachmentItem["kind"]) : "file";
+    out.push({
+      assetId,
+      name: capStr(a.name, 255) || "file",
+      mimeType,
+      sizeBytes: Math.round(Math.min(size, Number.MAX_SAFE_INTEGER)),
+      kind,
+      ...(typeof a.textExcerpt === "string" ? { textExcerpt: a.textExcerpt.slice(0, 4000) } : {}),
+      createdAt: isoOr(a.createdAt, new Date(0).toISOString()),
+    });
+  }
+  return out;
+}
+
+/**
+ * Reads a `.field.json` someone hands us. A Field file from anyone else is untrusted input:
+ * the document is rebuilt from validated fields only (ids, text, position and size, colour,
+ * boxes, wires, file attachments); everything else (card meta, outputs, receipts, sessions,
+ * statuses, Field defaults) is dropped. Every card and wire arrives authored `"imported"`,
+ * never adopted or armed, and the Field arrives with automatic AI runs paused, so nothing in
+ * it can run until the person adopts it. Refuses anything that is not a Field's shape.
+ *
+ * `trusted` is for the project's own bundled files only (the site's hello Field): authors
+ * and adopted/armed hashes are kept. It never comes from a request.
+ */
+export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): FieldDocument {
+  const trusted = opts.trusted === true;
+  let j: unknown;
+  try {
+    j = JSON.parse(String(raw).replace(/^\uFEFF/, ""));
+  } catch {
+    throw new FieldRefusal(`${NOT_A_FIELD} It is not JSON.`);
+  }
+  if (!isPlainObject(j) || !Array.isArray(j.cards)) throw new FieldRefusal(`${NOT_A_FIELD} It has no cards list.`);
+  const L = IMPORT_LIMITS;
+  const jBoxes: unknown[] = Array.isArray(j.boxes) ? j.boxes : [];
+  const jWires: unknown[] = Array.isArray(j.wires) ? j.wires : [];
+  if (j.cards.length > L.maxCards || jBoxes.length > L.maxBoxes || jWires.length > L.maxWires) {
+    throw new FieldRefusal(`${NOT_A_FIELD} It has more cards, boxes or wires than a Field can hold.`);
+  }
+  const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  const str = (v: unknown): v is string => typeof v === "string";
+  const ids = new Set<string>();
+  const fresh = (id: unknown, what: string): string => {
+    if (!str(id) || !id || id.length > L.maxIdChars || !SAFE_ID.test(id) || RESERVED_KEYS.has(id) || ids.has(id)) {
+      throw new FieldRefusal(`${NOT_A_FIELD} A ${what} has a missing, repeated or unusable id.`);
+    }
+    ids.add(id);
+    return id;
+  };
+  const coord = (v: number) => clampNum(v, -L.maxCoord, L.maxCoord);
+  const now = new Date().toISOString();
+  const colors = CARD_COLORS as readonly string[];
+  const colorOf = (v: unknown): CardColor => (str(v) && colors.includes(v) ? (v as CardColor) : "paper");
+  const authorOf = (v: unknown): Author => {
+    if (!trusted) return "imported";
+    return str(v) && AGENT_AUTHOR.test(v) ? (v as Author) : "user";
+  };
+  const hashOf = (v: unknown): string | null => (trusted && str(v) && HASH_HEX.test(v) ? v : null);
+
+  const boxes: Box[] = [];
+  const boxIds = new Set<string>();
+  for (const b of jBoxes) {
+    if (!isPlainObject(b) || !num(b.x) || !num(b.y) || !num(b.w) || !num(b.h)) throw new FieldRefusal(`${NOT_A_FIELD} A box has no position or size.`);
+    const id = fresh(b.id, "box");
+    boxIds.add(id);
+    boxes.push({
+      id,
+      title: capStr(b.title, L.maxTitleChars),
+      x: coord(b.x),
+      y: coord(b.y),
+      w: clampNum(b.w, L.minBoxSize, L.maxBoxSize),
+      h: clampNum(b.h, L.minBoxSize, L.maxBoxSize),
+      color: colorOf(b.color),
+      locked: b.locked === true,
+      author: authorOf(b.author),
+    });
+  }
+  const cards: Card[] = [];
+  for (const c of j.cards as unknown[]) {
+    if (!isPlainObject(c) || !str(c.text) || !num(c.x) || !num(c.y)) throw new FieldRefusal(`${NOT_A_FIELD} A card has no text or position.`);
+    const meta: CardMeta = {};
+    const m = isPlainObject(c.meta) ? c.meta : null;
+    if (m?.pinned === true) meta.pinned = true;
+    const attachments = importedAttachments(m?.attachments);
+    if (attachments.length) meta.attachments = attachments;
+    cards.push({
+      id: fresh(c.id, "card"),
+      x: coord(c.x),
+      y: coord(c.y),
+      w: clampNum(num(c.w) ? c.w : DEFAULT_CARD_W, L.minCardSize, L.maxCardSize),
+      h: clampNum(num(c.h) ? c.h : DEFAULT_CARD_H, L.minCardSize, L.maxCardSize),
+      text: c.text.slice(0, L.maxTextChars),
+      color: colorOf(c.color),
+      boxId: str(c.boxId) && boxIds.has(c.boxId) ? c.boxId : null,
+      locked: c.locked === true,
+      author: authorOf(c.author),
+      adoptedHash: hashOf(c.adoptedHash),
+      // Nothing from the file has run here: statuses, outputs and errors start empty.
+      status: "idle",
+      lastOutput: null,
+      lastError: null,
+      lastRunAt: null,
+      createdAt: isoOr(c.createdAt, now),
+      updatedAt: isoOr(c.updatedAt, now),
+      ...(Object.keys(meta).length ? { meta } : {}),
+    });
+  }
+  const kinds = WIRE_KINDS as readonly string[];
+  const endpoints = new Set([...cards.map((c) => c.id), ...boxIds]);
+  const cardIds = new Set(cards.map((c) => c.id));
+  const wires: Wire[] = [];
+  for (const w of jWires) {
+    if (
+      !isPlainObject(w) ||
+      !str(w.fromId) || !endpoints.has(w.fromId) ||
+      !str(w.toId) || !cardIds.has(w.toId) ||
+      !str(w.kind) || !kinds.includes(w.kind)
+    ) {
+      throw new FieldRefusal(`${NOT_A_FIELD} A wire does not join two of its cards.`);
+    }
+    wires.push({
+      id: fresh(w.id, "wire"),
+      fromId: w.fromId,
+      toId: w.toId,
+      kind: w.kind as Wire["kind"],
+      label: capStr(w.label, L.maxLabelChars),
+      author: authorOf(w.author),
+      armedHash: hashOf(w.armedHash),
+    });
+  }
+  const jc = isPlainObject(j.camera) ? j.camera : null;
+  const camera =
+    jc && num(jc.x) && num(jc.y) && num(jc.zoom) && jc.zoom > 0
+      ? { x: coord(jc.x), y: coord(jc.y), zoom: clampNum(jc.zoom, 0.01, 4) }
+      : { x: 0, y: 0, zoom: 1 };
+  const name = capStr(j.name, 120) || "imported";
+  const title = capStr(j.title, 120);
+  return {
+    version: 1,
+    revision: 0,
+    name,
+    ...(title ? { title } : {}),
+    updatedAt: isoOr(j.updatedAt, now),
+    // A stranger's Field never starts AI runs on its own; the person turns them back on.
+    ...(trusted ? (j.autoDispatchPaused === true ? { autoDispatchPaused: true } : {}) : { autoDispatchPaused: true }),
+    camera,
+    cards,
+    boxes,
+    wires,
+  };
+}
+
+/** In the browser a shell card or a `/data file:` card never runs: it waits for the computer. */
+function waitsForComputer(card: Card): CardStatus {
+  return card.lastRunAt ? "stale" : "ready";
+}
+
 function isPidAlive(pid: unknown): boolean {
   return typeof pid === "number" && isLockPidAlive(pid);
 }
@@ -460,6 +667,26 @@ function setCardDiagnostics(card: Card, diagnostics: string[], now: string): voi
   card.meta = { ...rest, diagnostics };
 }
 
+/**
+ * What a `?` card decided, in words for the card: `detail` is the tested side's value when it
+ * is short (`count is 3`), so the person sees why without reading the input table.
+ */
+function conditionDecision(body: string, ctx: Record<string, unknown>, result: boolean): { result: boolean; detail?: string } {
+  const m = body.trim().match(/^(.{1,40}?)\s*(?:===|!==|==|!=|>=|<=|>|<)\s*\S/);
+  if (!m) return { result };
+  const left = m[1]!.trim();
+  if (!left || left.length > 24) return { result };
+  const diag = newExprDiagnostics();
+  const v = evaluateExprChecked(left, ctx, diag);
+  if (diag.messages.length > 0 || diag.unresolved.size > 0) return { result };
+  let shown: string | null = null;
+  if (typeof v === "number" && Number.isFinite(v)) shown = String(Math.round(v * 1000) / 1000);
+  else if (typeof v === "boolean") shown = v ? "true" : "false";
+  else if (typeof v === "string" && v.length <= 24 && !v.includes("\n")) shown = JSON.stringify(v);
+  if (shown === null || shown === left) return { result };
+  return { result, detail: `${left} is ${shown}` };
+}
+
 /** Evaluates a `?` card and reports what it did not understand instead of guessing. */
 function evaluateConditionChecked(
   body: string,
@@ -547,7 +774,7 @@ function execShellCommand(
         timeout: 15000,
         maxBuffer: 1024 * 1024,
         env: {
-          ...process.env,
+          ...hostEnv,
           FIELD_INPUT: stdinData,
         },
       },
@@ -1304,7 +1531,7 @@ export class FieldStore {
   private recordUndoSnapshot(fieldName: string, content: string): void {
     const dir = this.fieldUndoDir(fieldName);
     fs.mkdirSync(dir, { recursive: true });
-    const stamp = `${Date.now()}-${randomBytes(3).toString("hex")}.json`;
+    const stamp = snapshotName();
     fs.writeFileSync(path.join(dir, stamp), content, "utf8");
 
     const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
@@ -1362,7 +1589,7 @@ export class FieldStore {
       doc.cards.length > 1000
         ? JSON.stringify(doc)
         : JSON.stringify(doc, null, 2);
-    const tmpPath = `${filePath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+    const tmpPath = `${filePath}.${PID}.${randomBytes(4).toString("hex")}.tmp`;
     fs.writeFileSync(tmpPath, rawJson, "utf8");
     fs.renameSync(tmpPath, filePath);
 
@@ -1457,7 +1684,7 @@ export class FieldStore {
         const dir = this.fieldRedoDir(fieldName);
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(
-          path.join(dir, `${Date.now()}-${randomBytes(3).toString("hex")}.json`),
+          path.join(dir, snapshotName()),
           cur,
           "utf8",
         );
@@ -2562,7 +2789,7 @@ export class FieldStore {
         ...(card.meta ?? {}),
         claimedBy: input.actor,
         claimedAt: now,
-        runPid: process.pid,
+        runPid: PID,
         receipt: {
           actor: input.actor,
           harness: input.harness,
@@ -2746,7 +2973,7 @@ export class FieldStore {
     } = {},
   ): Promise<RunReport> {
     const startedAt = new Date().toISOString();
-    const cwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
+    const cwd = opts.cwd ? path.resolve(opts.cwd) : hostCwd();
     const doc = this.load(fieldName);
 
     // Save undo snapshot before running
@@ -3077,6 +3304,10 @@ export class FieldStore {
             }
 
             case "data": {
+              if (parsed.dataFile && !LOCAL_MACHINE) {
+                card.status = waitsForComputer(card);
+                break;
+              }
               const out = loadDataCard(parsed, cwd, card.meta?.attachments, this.dataDir);
               card.lastOutput = out;
               card.status = "ran";
@@ -3117,6 +3348,7 @@ export class FieldStore {
               clearCardNotes(card);
               const result = checked.result;
               card.lastOutput = flowInput !== undefined ? flowInput : result;
+              card.meta = { ...(card.meta ?? {}), decision: conditionDecision(parsed.body, condCtx, result) };
               card.status = "ran";
               card.lastRunAt = now;
 
@@ -3138,6 +3370,10 @@ export class FieldStore {
             }
 
             case "shell": {
+              if (!LOCAL_MACHINE) {
+                card.status = waitsForComputer(card);
+                break;
+              }
               const serializedInput =
                 flowInput === undefined
                   ? ""
@@ -3347,7 +3583,7 @@ export class FieldStore {
       excludeRootFromReRun?: boolean;
     },
   ): Promise<{ updatedCardIds: string[]; dispatchedCardIds: string[] }> {
-    const cwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
+    const cwd = opts.cwd ? path.resolve(opts.cwd) : hostCwd();
     const sup = opts.supervisor ?? this.supervisor;
     const epochId = opts.epochId ?? randomUUID();
 
@@ -3707,6 +3943,12 @@ export class FieldStore {
             }
 
             case "data": {
+              if (parsed.dataFile && !LOCAL_MACHINE) {
+                card.status = waitsForComputer(card);
+                updatedCardIds.push(card.id);
+                mutated = true;
+                break;
+              }
               const out = loadDataCard(
                 parsed,
                 cwd,
@@ -3787,6 +4029,7 @@ export class FieldStore {
               clearCardNotes(card);
               const result = checked.result;
               card.lastOutput = flowInput !== undefined ? flowInput : result;
+              card.meta = { ...(card.meta ?? {}), decision: conditionDecision(parsed.body, condCtx, result) };
               card.status = "ran";
               card.lastError = null;
               card.lastRunAt = now;
@@ -3810,6 +4053,12 @@ export class FieldStore {
             }
 
             case "shell": {
+              if (!LOCAL_MACHINE) {
+                card.status = waitsForComputer(card);
+                updatedCardIds.push(card.id);
+                mutated = true;
+                break;
+              }
               if (doc.autoDispatchPaused && opts.origin !== "manual") {
                 card.status = card.lastRunAt ? "stale" : "ready";
                 updatedCardIds.push(card.id);
@@ -3933,7 +4182,7 @@ export class FieldStore {
                   } else {
                     card.status = "queued";
                     card.lastError = null;
-                    card.meta = { ...(card.meta ?? {}), runPid: process.pid };
+                    card.meta = { ...(card.meta ?? {}), runPid: PID };
                     updatedCardIds.push(card.id);
                     mutated = true;
                     toDispatch.push({ cardId: card.id, origin: effOrigin });
@@ -4035,7 +4284,7 @@ export class FieldStore {
                   } else {
                     card.status = "queued";
                     card.lastError = null;
-                    card.meta = { ...(card.meta ?? {}), runPid: process.pid };
+                    card.meta = { ...(card.meta ?? {}), runPid: PID };
                     toDispatch.push({ cardId: card.id, origin: "watch" });
                     updatedCardIds.push(card.id);
                     mutated = true;
@@ -4207,7 +4456,7 @@ export class FieldStore {
         sessionTurnCount,
         lastSentContextHash,
         chatMessages,
-        runPid: sup ? process.pid : null,
+        runPid: sup ? PID : null,
       };
       if (existing.author !== "user") {
         existing.adoptedHash = sha256(existing.text);
@@ -4544,7 +4793,7 @@ export class FieldStore {
       if (title && title !== id) map[id] = title;
       else delete map[id];
       const p = this.titlesPath();
-      const tmp = `${p}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+      const tmp = `${p}.${PID}.${randomBytes(4).toString("hex")}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(map, null, 2), "utf8");
       fs.renameSync(tmp, p);
       this.titlesCache = null;
@@ -4610,7 +4859,7 @@ export class FieldStore {
       if (c.status !== "running" && c.status !== "queued") continue;
       if (LIVE_JOBS.has(liveJobKey(this.dataDir, doc.name, c.id))) return true;
       const pid = c.meta?.runPid;
-      if (typeof pid === "number" && pid !== process.pid && isPidAlive(pid)) return true;
+      if (typeof pid === "number" && pid !== PID && isPidAlive(pid)) return true;
     }
     return false;
   }
@@ -4680,7 +4929,7 @@ export class FieldStore {
         const entry = JSON.parse(fs.readFileSync(p, "utf8")) as AgentPresence;
         if (entry.activeField !== fromId) continue;
         entry.activeField = toId;
-        const tmp = `${p}.${process.pid}.tmp`;
+        const tmp = `${p}.${PID}.tmp`;
         fs.writeFileSync(tmp, JSON.stringify(entry), "utf8");
         fs.renameSync(tmp, p);
       } catch {
@@ -4726,6 +4975,42 @@ export class FieldStore {
     });
     this.writeFieldTitle(toId, title);
     return { id: toId, title, doc };
+  }
+
+  /**
+   * Imports a `.field.json` as a new Field under a free id; never overwrites one. The file is
+   * untrusted input (see parseFieldFile): every card and wire arrives as a proposal authored
+   * `"imported"`, automatic AI runs are paused, and nothing runs. A file that is not a Field is
+   * refused with one plain sentence.
+   */
+  importField(raw: string, nameHint?: string): { id: string; title: string; doc: FieldDocument } {
+    return this.writeImported(parseFieldFile(raw), nameHint);
+  }
+
+  /**
+   * The project's own bundled Field (the site's hello Field): same validation as importField,
+   * but its cards keep their authors, so its data, compute and condition cards can run. Never
+   * reachable from a request or a file someone hands us.
+   */
+  seedTrustedField(raw: string, nameHint?: string): { id: string; title: string; doc: FieldDocument } {
+    return this.writeImported(parseFieldFile(raw, { trusted: true }), nameHint);
+  }
+
+  private writeImported(src: FieldDocument, nameHint?: string): { id: string; title: string; doc: FieldDocument } {
+    let title = (src.title || nameHint || src.name || "Imported Field").trim().slice(0, 120) || "Imported Field";
+    const id = this.uniqueFieldId(title);
+    assertFieldId(id);
+    const n = id.match(/-(\d+)$/);
+    if (n && id !== slugifyFieldName(title)) title = `${title} ${n[1]}`;
+    const doc = withFieldLock(this.dataDir, id, () => {
+      if (this.fieldExists(id)) throw new FieldRefusal(`A Field named "${id}" already exists.`);
+      src.name = id;
+      src.title = title;
+      src.revision = 0;
+      return this.writeDoc(src, false, false);
+    });
+    this.writeFieldTitle(id, title);
+    return { id, title, doc };
   }
 
   /**
@@ -4868,7 +5153,7 @@ export class FieldStore {
         if (c.status !== "running" && c.status !== "queued") continue;
         if (LIVE_JOBS.has(liveJobKey(this.dataDir, doc.name, c.id))) continue;
         const pid = c.meta?.runPid;
-        if (typeof pid === "number" && pid !== process.pid && isPidAlive(pid)) continue;
+        if (typeof pid === "number" && pid !== PID && isPidAlive(pid)) continue;
         c.status = c.lastRunAt || (c.meta?.sessionTurnCount ?? 0) > 0 ? "stale" : "ready";
         c.meta = { ...(c.meta ?? {}), runPid: null, runStartedAt: null };
         changed.push(c.id);

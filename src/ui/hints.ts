@@ -99,16 +99,28 @@ export function editorHint(text: string, ctx: HintContext): EditorHint {
   return { text: c.hint };
 }
 
-export interface StampInfo { sentence: string; action?: { label: string; id: "run" | "stop" | "cancel" | "adopt" } }
+export interface StampInfo { sentence: string; action?: { label: string; id: "run" | "stop" | "cancel" | "adopt" | "install" } }
 
-export function stampInfo(status: CardStatus, author: string, lastError?: string | null): StampInfo {
+export const NEEDS_INSTALL_SENTENCE = "This card runs on your computer. Install Tinking to run it.";
+
+/** The proposal sentence for cards and wires that came from a Field file someone handed us. */
+export const IMPORTED_SENTENCE = "This came from a file. It will not run until you adopt it.";
+
+/** Who wrote a proposal, in the words the card shows. `"imported"` means a file. */
+export function proposalSentence(author: string | undefined, who: string, changed: boolean, what = "this"): string {
+  if (author === "imported") return changed ? `This came from a file and changed after you adopted it. It will not run until you adopt it again.` : IMPORTED_SENTENCE;
+  return changed ? `${who} changed ${what} after you adopted it. It will not run until you adopt it again.` : `${who} wrote ${what}. It will not run until you adopt it.`;
+}
+
+export function stampInfo(status: CardStatus | "needs_install", author: string, lastError?: string | null): StampInfo {
   switch (status) {
+    case "needs_install": return { sentence: NEEDS_INSTALL_SENTENCE, action: { label: "Install to run", id: "install" } };
     case "ready": return { sentence: "Ready: it runs on the next Run.", action: { label: "Run now", id: "run" } };
     case "queued": return { sentence: "Queued: waiting for its turn to run.", action: { label: "Cancel", id: "cancel" } };
     case "running": return { sentence: "Tinking: working on it now.", action: { label: "Stop", id: "stop" } };
     case "ran": return { sentence: "Ran: the result below is up to date.", action: { label: "Run again", id: "run" } };
     case "stale": return { sentence: "Out of date: something it depends on changed.", action: { label: "Run again", id: "run" } };
-    case "blocked_trust": return { sentence: `${author} wrote this. It will not run until you adopt it.`, action: { label: "Adopt", id: "adopt" } };
+    case "blocked_trust": return { sentence: author === "imported" ? IMPORTED_SENTENCE : `${author} wrote this. It will not run until you adopt it.`, action: { label: "Adopt", id: "adopt" } };
     case "waiting_dep": return { sentence: "Waiting: a checklist wired into it still has open items." };
     case "waiting_ask": return { sentence: "Waiting for your answer on this card." };
     case "error": return { sentence: `It stopped with a problem${lastError ? `: ${lastError.split("\n")[0].slice(0, 160)}` : "."}`, action: { label: "Run again", id: "run" } };

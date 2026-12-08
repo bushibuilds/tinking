@@ -6,3 +6,6 @@ dist/test/
 .cursor/
 .DS_Store
 *.log
+
+# the browser-only build (output of npm run build:site)
+site/public/

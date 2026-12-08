@@ -1,6 +1,4 @@
-import { randomBytes } from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
+import { PID, fs, isPidAlive as hostPidAlive, path, randomBytes } from "./host.js";
 import { PRESENCE_TTL_MS } from "../constants.js";
 import type { AgentPresence } from "../types.js";
 
@@ -11,17 +9,7 @@ function sanitizeSessionId(sessionId: string): string {
   return clean || "session";
 }
 
-function isPidAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException)?.code;
-    // EPERM means process exists but we don't have permission to signal it
-    return code === "EPERM";
-  }
-}
+const isPidAlive = hostPidAlive;
 
 export function touchPresence(
   dataDir: string,
@@ -37,7 +25,7 @@ export function touchPresence(
 
   const safeId = sanitizeSessionId(input.sessionId);
   const filePath = path.join(presenceDir, `${safeId}.json`);
-  const tmpPath = `${filePath}.${process.pid}.${randomBytes(3).toString("hex")}.tmp`;
+  const tmpPath = `${filePath}.${PID}.${randomBytes(3).toString("hex")}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(record, null, 2), "utf8");
   fs.renameSync(tmpPath, filePath);
 

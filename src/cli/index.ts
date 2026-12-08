@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { BRAND, BRAND_DISPLAY, VERSION } from "../constants.js";
 import { FieldStore } from "../engine/index.js";
@@ -92,6 +93,7 @@ function printHelp(): void {
     `  ${BRAND} web [--port 7420] [--data-dir <dir>]`,
     `  ${BRAND} demo [--field main] [--data-dir <dir>]`,
     `  ${BRAND} run [--field main] [--data-dir <dir>] [--adopt-all]`,
+    `  ${BRAND} open <file.field.json> [--port 7420] [--data-dir <dir>]   Import a Field file as a new Field`,
     "",
     "Shared Data Directory:",
     `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
@@ -238,6 +240,20 @@ async function main(): Promise<void> {
       }
       const report = await store.run(fieldName, { targetId, cwd: process.cwd() });
       printExecutionTable(report);
+      return;
+    }
+
+    case "open": {
+      const file = parsed.positionals[0];
+      if (!file) throw new Error(`Usage: ${BRAND} open <file.field.json>`);
+      const raw = fs.readFileSync(path.resolve(file), "utf8");
+      const store = new FieldStore(dataDir);
+      const hint = path.basename(file).replace(/\.field\.json$|\.json$/i, "");
+      const res = store.importField(raw, hint);
+      const port = getStringFlag(parsed.flags, "port") ?? "7420";
+      console.log(`Imported "${res.title}" as Field ${res.id} (${res.doc.cards.length} cards) in ${dataDir}.`);
+      console.log(`Open it: http://127.0.0.1:${port}/?field=${encodeURIComponent(res.id)}`);
+      console.log(`(Start the app first if it is not running: ${BRAND} web)`);
       return;
     }
 

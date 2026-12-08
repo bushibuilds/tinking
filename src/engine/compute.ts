@@ -1,5 +1,4 @@
-import fs from "node:fs";
-import path from "node:path";
+import { fs, path } from "./host.js";
 import type { AttachmentItem, ParsedCard } from "../types.js";
 import {
   closestWord,

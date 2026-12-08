@@ -27,7 +27,7 @@ import {
 } from "./spatial-index.js";
 import { CARD_COLORS } from "../constants.js";
 import { harnessForWord, matchCommand } from "../engine/commands.js";
-import { findHarness, receiptLine, scopeChip, uxMeta, type CardScope } from "./hints.js";
+import { findHarness, proposalSentence, receiptLine, scopeChip, uxMeta, type CardScope } from "./hints.js";
 
 export const WIRE_BADGE_MAP: Record<WireKind, { symbol: string; colorVar: string; dashed?: boolean }> = {
   flow: { symbol: "flow →", colorVar: "var(--wire-flow)" },
@@ -287,6 +287,42 @@ export interface RenderState {
   visibleCards?: Card[];
   visibleBoxes?: Box[];
   visibleWires?: Wire[];
+  /** Site build: cards that need a computer show NEEDS INSTALL and an Install button. */
+  needsInstall?: boolean;
+}
+
+/** AI, chat and shell cards, and `/data file:`, run on the person's computer, never in a page. */
+export function runsOnComputer(kind: CardKind, parsed: ParsedCard | undefined): boolean {
+  return kind === "agent" || kind === "chat" || kind === "shell" || (kind === "data" && Boolean(parsed?.dataFile));
+}
+
+export const NEEDS_INSTALL_LABEL = "NEEDS INSTALL";
+
+function needsInstallStamp(cardId: string): HTMLButtonElement {
+  const stamp = document.createElement("button");
+  stamp.type = "button";
+  stamp.className = "status-stamp status-needs_install";
+  stamp.dataset.stamp = "needs_install";
+  stamp.dataset.stampCard = cardId;
+  stamp.setAttribute("aria-label", `${NEEDS_INSTALL_LABEL}: what this means`);
+  stamp.textContent = NEEDS_INSTALL_LABEL;
+  return stamp;
+}
+
+function installRow(handlers: RenderHandlers): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "card-install";
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "btn primary";
+  b.textContent = "Install to run";
+  b.addEventListener("pointerdown", (e) => e.stopPropagation());
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    handlers.onInstall?.();
+  });
+  row.appendChild(b);
+  return row;
 }
 
 export interface RenderHandlers {
@@ -320,9 +356,13 @@ export interface RenderHandlers {
   onChatFocus: (card: Card) => void;
   onChatDraftChange: (cardId: string, draft: string) => void;
   onChatEditTitle: (card: Card) => void;
+  /** Site build: opens the Install dialog. */
+  onInstall?: () => void;
 }
 
-function escapeHtml(s: string): string {
+/** Escapes any value for HTML text or a quoted attribute. Engine data is never trusted to be a string. */
+function escapeHtml(v: unknown): string {
+  const s = typeof v === "string" ? v : v === null || v === undefined ? "" : String(v);
   return s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -565,13 +605,22 @@ export function renderChatMarkdown(raw: string): string {
     .replace(/\u0000CB(\d+)\u0000/g, (_, idxStr) => codeBlocks[Number(idxStr)] || "");
 }
 
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes || 0} B`;
+/** Always a number and a unit: a size from a document may be anything. */
+function formatBytes(raw: unknown): string {
+  const bytes = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** A string from engine-shaped data, or "" (numbers and the like become their text). */
+function textOf(v: unknown): string {
+  return typeof v === "string" ? v : v === null || v === undefined || typeof v === "object" ? "" : String(v);
+}
+
 export function formatHarnessName(raw: string): string {
+  if (raw === "imported") return "From a file";
   const clean = raw.replace(/^agent:/, "").toLowerCase();
   return HARNESS_DISPLAY[clean] || raw.replace(/^agent:/, "");
 }
@@ -589,6 +638,19 @@ function extractAskOptions(card: Card): AskOption[] {
     }
   }
   return opts;
+}
+
+/**
+ * What a `?` card decided on its last run, or null when it has not run. `meta.decision` is set
+ * by the engine; a boolean output (older data) is read the same way.
+ */
+export function conditionAnswer(card: Card): { result: boolean; detail?: string } | null {
+  if (card.status !== "ran") return null;
+  const d = card.meta?.decision;
+  if (d && typeof d === "object" && typeof d.result === "boolean") {
+    return typeof d.detail === "string" && d.detail.length <= 60 ? { result: d.result, detail: d.detail } : { result: d.result };
+  }
+  return typeof card.lastOutput === "boolean" ? { result: card.lastOutput } : null;
 }
 
 /** Small label for the card head. Plain notes get none: they are quiet. */
@@ -951,6 +1013,21 @@ export function renderPresence(container: HTMLElement, presence: AgentPresence[]
   }
 }
 
+/** True for a yes/no (or plain flow) wire out of a `?` card whose last run went the other way. O(1). */
+function isBranchNotTaken(wire: Wire, state: RenderState): boolean {
+  if (wire.kind !== "yes" && wire.kind !== "no" && wire.kind !== "flow") return false;
+  if (state.snapshot.parsed[wire.fromId]?.kind !== "condition") return false;
+  const from = state.spatialIndex?.cardById.get(wire.fromId) ?? state.snapshot.doc.cards.find((c) => c.id === wire.fromId);
+  const decided = from ? conditionAnswer(from) : null;
+  if (!decided) return false;
+  if (wire.kind === "yes") return !decided.result;
+  if (wire.kind === "no") return decided.result;
+  // A plain flow wire is a branch only when the card has no yes wire (the engine's rule).
+  const out = state.spatialIndex ? state.spatialIndex.getIncidentWires(wire.fromId) : state.snapshot.doc.wires;
+  if (out.some((w) => w.fromId === wire.fromId && w.kind === "yes")) return false;
+  return !decided.result;
+}
+
 export function renderWires(
   svg: SVGSVGElement,
   state: RenderState,
@@ -995,7 +1072,8 @@ export function renderWires(
       state.spatialIndex?.wireCurveById.get(wire.id) ||
       computeWireCurve(fromRect, toRect, wire.kind);
 
-    const sig = `${curve.d}|${wire.kind}|${wire.label}|${isUnarmed}|${isSelected}`;
+    const notTaken = isBranchNotTaken(wire, state);
+    const sig = `${curve.d}|${wire.kind}|${wire.label}|${isUnarmed}|${isSelected}|${notTaken}`;
     const existing = mountedWires.get(wire.id);
     if (existing && existing.sig === sig) {
       continue;
@@ -1046,6 +1124,8 @@ export function renderWires(
       isSelected,
       handlers,
     );
+    // The branch a `?` card did not take is drawn faint; the one it took stays full strength.
+    if (notTaken) g.classList.add("is-not-taken");
 
     if (existing) {
       existing.g.replaceWith(g);
@@ -1332,7 +1412,7 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
       btn.type = "button";
       btn.className = "fw-doc-btn";
       btn.setAttribute("aria-label", `Preview ${att.name}`);
-      btn.innerHTML = `<span>${escapeHtml(att.name)}</span><span class="fw-size">${formatBytes(att.sizeBytes)}</span>`;
+      btn.innerHTML = `<span>${escapeHtml(att.name)}</span><span class="fw-size">${escapeHtml(formatBytes(att.sizeBytes))}</span>`;
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         handlers.onOpenDocPreview(att, url);
@@ -1358,8 +1438,8 @@ function renderMediaSegments(card: Card, handlers: RenderHandlers): HTMLElement 
 
     if (link.kind === "image" && assetUrl) {
       wrap.appendChild(mediaImg("fw-media-img", assetUrl, name, card, handlers));
-    } else if (link.kind === "video" && (assetUrl || link.remoteMediaUrl)) {
-      wrap.appendChild(mediaVideo(assetUrl || link.remoteMediaUrl || "", card, handlers));
+    } else if (link.kind === "video" && (assetUrl || /^https?:\/\//i.test(textOf(link.remoteMediaUrl)))) {
+      wrap.appendChild(mediaVideo(assetUrl || textOf(link.remoteMediaUrl), card, handlers));
     } else {
       const cardEl = document.createElement("div");
       cardEl.className = "fw-unfurl-card";
@@ -1413,9 +1493,11 @@ function renderShellCardContent(
   wrap.style.minHeight = "0";
 
   const cmd = card.meta?.shell?.command || parsed?.body || card.text.replace(/^\/(sh|term)\s*/, "");
-  const stdout = card.meta?.shell?.stdout ?? (typeof card.lastOutput === "string" ? card.lastOutput : "");
-  const stderr = card.meta?.shell?.stderr ?? "";
-  const exitCode = card.meta?.shell?.exitCode;
+  const stdout = textOf(card.meta?.shell?.stdout ?? (typeof card.lastOutput === "string" ? card.lastOutput : ""));
+  const stderr = textOf(card.meta?.shell?.stderr);
+  // A number or nothing: the exit code goes into markup.
+  const rawExit = card.meta?.shell?.exitCode;
+  const exitCode = typeof rawExit === "number" && Number.isFinite(rawExit) ? Math.trunc(rawExit) : null;
 
   if (zoom < 0.55 && !isFocused) {
     const tile = document.createElement("div");
@@ -1437,7 +1519,7 @@ function renderShellCardContent(
   face.className = "term-face";
 
   const exitBadge =
-    exitCode !== undefined && exitCode !== null
+    exitCode !== null
       ? `<span style="float:right;font-size:10px;padding:0 5px;border-radius:4px;background:${
           exitCode === 0 ? "rgba(74,222,128,0.2)" : "rgba(248,113,113,0.2)"
         };color:${exitCode === 0 ? "var(--term-ok)" : "var(--term-err)"}">exit ${exitCode}</span>`
@@ -1484,7 +1566,9 @@ function renderChatCard(
   handlers: RenderHandlers,
 ): void {
   const { doc, harnesses } = state.snapshot;
-  const messages: ChatMessage[] = card.meta?.chatMessages ?? [];
+  const messages: ChatMessage[] = Array.isArray(card.meta?.chatMessages)
+    ? card.meta.chatMessages.filter((m): m is ChatMessage => typeof m === "object" && m !== null)
+    : [];
   const headerSpec = parseAgentHeaderLine(card.text, harnesses);
   const harnessEntry = findHarnessEntry(harnesses, headerSpec.harness);
   const resolvedHarnessName = harnessEntry?.name || formatHarnessName(headerSpec.harness || "claude");
@@ -1497,7 +1581,7 @@ function renderChatCard(
     lod.className = "chat-lod-summary";
     const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
     const preview = lastAssistant
-      ? lastAssistant.text.replace(/\s+/g, " ").slice(0, 140)
+      ? textOf(lastAssistant.text).replace(/\s+/g, " ").slice(0, 140)
       : "Open or zoom in to chat…";
     lod.innerHTML = `
       <div class="chat-lod-title">${escapeHtml(parsed?.title && !parsed.title.startsWith("/chat") ? parsed.title : "Live Chat")}</div>
@@ -1626,6 +1710,8 @@ function renderChatCard(
   });
   controls.appendChild(focusBtn);
 
+  const needsComputer = Boolean(state.needsInstall) && !isProposal;
+  if (needsComputer) head.appendChild(needsInstallStamp(card.id));
   head.appendChild(controls);
   el.appendChild(head);
 
@@ -1634,7 +1720,9 @@ function renderChatCard(
     const pBanner = document.createElement("div");
     pBanner.className = "chat-proposal-banner";
     const who = card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
-    pBanner.innerHTML = `<span>${escapeHtml(trust === "changed_since_adopted" ? `${who} changed this chat. It will not run until you adopt it again.` : `${who} wrote this. It will not run until you adopt it.`)}</span>`;
+    const pText = document.createElement("span");
+    pText.textContent = proposalSentence(card.author, who, trust === "changed_since_adopted", "this chat");
+    pBanner.appendChild(pText);
     const adoptBtn = document.createElement("button");
     adoptBtn.type = "button";
     adoptBtn.className = "proposal-btn";
@@ -1664,7 +1752,7 @@ function renderChatCard(
   if (messages.length === 0) {
     const empty = document.createElement("div");
     empty.className = "chat-empty";
-    const sessShort = card.meta?.sessionId ? `Session #${card.meta.sessionId.slice(0, 6)}` : "Fresh session";
+    const sessShort = typeof card.meta?.sessionId === "string" && card.meta.sessionId ? `Session #${card.meta.sessionId.slice(0, 6)}` : "Fresh session";
     const metaStr = [resolvedHarnessName, resolvedModel, resolvedEffort, sessShort]
       .filter(Boolean)
       .join(" · ");
@@ -1742,6 +1830,12 @@ function renderChatCard(
   }
 
   el.appendChild(transcript);
+
+  // In the site build a chat cannot run here: one button instead of the composer.
+  if (needsComputer) {
+    el.appendChild(installRow(handlers));
+    return;
+  }
 
   // 3. Live Bottom Composer
   const composer = document.createElement("div");
@@ -1971,7 +2065,10 @@ export function renderCards(
 
     // Stamps explain themselves through one shared popover (delegated in app.ts).
     const statusKey: CardStatus = isProposal && card.status === "idle" ? "blocked_trust" : card.status;
-    const stampLabel = kind === "idea" && !isProposal ? undefined : STATUS_LABELS[statusKey];
+    const needsComputer = Boolean(state.needsInstall) && !isProposal && runsOnComputer(kind, parsed);
+    // Notes are quiet, except a note on the branch a `?` card did not take: it says SKIPPED.
+    const stampLabel = needsComputer || (kind === "idea" && !isProposal && statusKey !== "skipped") ? undefined : STATUS_LABELS[statusKey];
+    if (needsComputer) headRight.appendChild(needsInstallStamp(card.id));
     if (stampLabel) {
       const stamp = document.createElement("button");
       stamp.type = "button";
@@ -1992,6 +2089,7 @@ export function renderCards(
     // Body
     if (kind === "shell") {
       el.appendChild(renderShellCardContent(card, parsed, state.zoom, isFocused, handlers));
+      if (needsComputer) el.appendChild(installRow(handlers));
     } else {
       const body = document.createElement("div");
       body.className = "card-body";
@@ -2184,9 +2282,21 @@ export function renderCards(
           r.setAttribute("aria-label", `Run details: ${r.textContent}`);
           body.appendChild(r);
         }
+      } else if (kind === "condition") {
+        // A `?` card says what it decided, in words; its input table is the card before it.
+        const decided = conditionAnswer(card);
+        if (decided) {
+          const d = document.createElement("div");
+          d.className = `cond-decision ${decided.result ? "is-yes" : "is-no"}`;
+          const word = document.createElement("strong");
+          word.textContent = decided.result ? "Yes" : "No";
+          d.appendChild(word);
+          if (decided.detail) d.appendChild(document.createTextNode(` · ${decided.detail}`));
+          body.appendChild(d);
+        }
       } else if (
         hasOutput &&
-        (kind === "compute" || kind === "data" || kind === "result" || kind === "condition")
+        (kind === "compute" || kind === "data" || kind === "result")
       ) {
         const outEl = renderStructuredOutputPreview(card, isExpanded, handlers);
         if (outEl) body.appendChild(outEl);
@@ -2207,6 +2317,7 @@ export function renderCards(
       }
 
       el.appendChild(body);
+      if (needsComputer) el.appendChild(installRow(handlers));
     }
 
     // Inline Follow-Up Input on owner/adopted agent cards when ran or stale
@@ -2266,10 +2377,7 @@ export function renderCards(
         const who = card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
         const note = document.createElement("span");
         note.className = "proposal-note";
-        note.textContent =
-          trust === "changed_since_adopted"
-            ? `${who} changed this after you adopted it. It will not run until you adopt it again.`
-            : `${who} wrote this. It will not run until you adopt it.`;
+        note.textContent = proposalSentence(card.author, who, trust === "changed_since_adopted");
         bar.appendChild(note);
         const adoptBtn = document.createElement("button");
         adoptBtn.type = "button";

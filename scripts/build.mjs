@@ -37,6 +37,7 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
     target: ["es2022"],
     minify: true,
     write: false,
+    define: { __SITE__: "false" },
     plugins: [zodEnglishOnly],
   });
 
@@ -101,7 +102,69 @@ if (fs.existsSync(testDir)) {
       outdir: path.join(distDir, "test"),
       outExtension: { ".js": ".mjs" },
       external: ["node:*"],
+      define: { __SITE__: "false" },
     });
     console.log(`Built ${testFiles.length} test suites`);
+
+    // The storage-level suites again, with the engine on the browser host (in-memory files
+    // kept in a stand-in IndexedDB), the way the site build runs it: dist/test/browser/.
+    const browserSuites = [
+      "parser-expr", "compute-spatial", "spatial-zero-overlap", "ux-engine", "ux-fixes",
+      "runtime-security", "chat-card", "reactive-self-run", "browser-storage", "two-tabs",
+    ].map((n) => path.join(testDir, `${n}.test.ts`)).filter((f) => fs.existsSync(f));
+    const hostBrowser = path.join(root, "src/engine/host-browser.ts");
+    const vfsNodeFs = path.join(testDir, "support/vfs-node-fs.ts");
+    const setup = path.join(testDir, "support/browser-host-setup.ts");
+    await esbuild.build({
+      // Each suite behind a two-line entry: the browser store first, then the suite.
+      entryPoints: browserSuites.map((f) => ({ in: `browser-suite:${f}`, out: path.basename(f, ".ts") })),
+      bundle: true,
+      format: "esm",
+      platform: "node",
+      target: ["node20"],
+      outdir: path.join(distDir, "test/browser"),
+      outExtension: { ".js": ".mjs" },
+      external: ["node:*"],
+      define: { __SITE__: "false" },
+      plugins: [{
+        name: "browser-host",
+        setup(build) {
+          build.onResolve({ filter: /^browser-suite:/ }, (a) => ({ path: a.path.slice("browser-suite:".length), namespace: "browser-suite" }));
+          build.onLoad({ filter: /.*/, namespace: "browser-suite" }, (a) => ({
+            contents: `import ${JSON.stringify(setup)};\nimport ${JSON.stringify(a.path)};\n`,
+            loader: "js",
+            resolveDir: testDir,
+          }));
+          const hostJs = path.join(root, "src/engine/host.js");
+          build.onResolve({ filter: /[\\/]host\.js$/ }, (a) =>
+            path.resolve(a.resolveDir, a.path) === hostJs ? { path: hostBrowser } : undefined);
+          // The tests' own file reads and writes see the same in-memory files the engine does.
+          build.onResolve({ filter: /^node:fs$/ }, () => ({ path: vfsNodeFs }));
+        },
+      }],
+    });
+    console.log(`Built ${browserSuites.length} test suites on the browser host`);
+
+    // One browser tab's engine, bundled alone: each import of it under its own URL is a tab
+    // with its own in-memory files, over the stand-in IndexedDB the suite installed.
+    await esbuild.build({
+      entryPoints: [path.join(testDir, "support/tab-engine.ts")],
+      bundle: true,
+      format: "esm",
+      platform: "node",
+      target: ["node20"],
+      outfile: path.join(distDir, "test/browser/support/tab-engine.mjs"),
+      external: ["node:*"],
+      define: { __SITE__: "true" },
+      plugins: [{
+        name: "browser-host-tab",
+        setup(build) {
+          const hostJs = path.join(root, "src/engine/host.js");
+          build.onResolve({ filter: /[\\/]host\.js$/ }, (a) =>
+            path.resolve(a.resolveDir, a.path) === hostJs ? { path: hostBrowser } : undefined);
+          build.onResolve({ filter: /^@modelcontextprotocol\/ext-apps$/ }, () => ({ path: path.join(root, "src/ui/mcp-app-none.ts") }));
+        },
+      }],
+    });
   }
 }

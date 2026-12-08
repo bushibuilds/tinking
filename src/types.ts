@@ -3,7 +3,8 @@ import { CARD_COLORS, WIRE_KINDS } from "./constants.js";
 export type CardColor = (typeof CARD_COLORS)[number];
 export type WireKind = (typeof WIRE_KINDS)[number];
 
-export type Author = "user" | `agent:${string}`;
+/** `"imported"`: came from a Field file someone handed us; a proposal until adopted. */
+export type Author = "user" | "imported" | `agent:${string}`;
 
 export type CardKind =
   | "idea"
@@ -217,6 +218,8 @@ export interface CardMeta {
   notice?: string;
   /** Plain sentences for things the card did not understand. */
   diagnostics?: string[];
+  /** What a `?` card decided on its last run; `detail` is short, e.g. "count is 3". */
+  decision?: { result: boolean; detail?: string };
   /** Process that queued or is running this card (for orphan reconciliation). */
   runPid?: number | null;
   /** The author placed this card at an explicit x,y; layout keeps it unless it truly overlaps. */
