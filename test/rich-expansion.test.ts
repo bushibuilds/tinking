@@ -14,7 +14,7 @@ import {
 import { handleAppSync } from "../src/mcp/sync.js";
 import { computeAudioWaveform, convertSpreadsheetPasteToDataText } from "../src/ui/rich-cards.js";
 import { buildTinkMascotGlb, parseGlbMeshes } from "../src/ui/glb-viewer.js";
-import { extractFieldPortalTargets, highlightCodeHtml } from "../src/ui/wave2-cards.js";
+import { extractFieldPortalTargets, highlightCodeHtml, isPureFieldPortalText } from "../src/ui/wave2-cards.js";
 import {
   buildAudioEmbedSrc,
   extractOfficePagesFromZip,
@@ -245,6 +245,8 @@ describe("Wave 2: 3D .glb Models, Freehand Sketch, Field Portals, and Code Synta
       "roadmap",
       "design-2",
     ]);
+    assert.equal(isPureFieldPortalText("  [[field:tinking-of-ideas]]  "), true);
+    assert.equal(isPureFieldPortalText("Note above\n[[field:tinking-of-ideas]]"), false);
 
     await withTempStore(async (store, dir) => {
       store.putBox("roadmap", { title: "Q4", x: 20, y: 20, w: 400, h: 280 });

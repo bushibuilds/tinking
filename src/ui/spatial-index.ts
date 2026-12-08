@@ -67,6 +67,9 @@ export function effectiveCardWidth(card: Card, kind?: string): number {
         }
       }
       const t = card.text;
+      if (t && /^\s*\[\[field:[a-zA-Z0-9_-]+\]\]\s*$/.test(t)) {
+        return Math.max(rawW, 260);
+      }
       if (t && t.indexOf("://") !== -1) {
         if (/https?:\/\/\S+\.pdf(?:[?#)\s]|$)/i.test(t)) return Math.max(rawW, 420);
         if (/(?:youtu\.?be\/|youtube\.com\/(?:watch|shorts|embed|live)|vimeo\.com\/\d|loom\.com\/(?:share|embed)|\.(?:mp4|webm|mov|m4v|ogv)(?:[?#)\s]|$))/i.test(t)) {

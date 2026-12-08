@@ -85,7 +85,7 @@ const MAX_ZOOM = 2.2;
 const FOCUS_ANIM_MS = 240;
 const MAGNETIC_DELAY_MS = 200;
 const PRECISION_ESCAPE_SELECTOR =
-  "a, button, input, select, textarea, audio, video, canvas, iframe, .fw-port, .resize-handle, .resize-edge, .img-floating-tools, .fw-video-grip-bar, .fw-audio-card, .fw-social-card, .fw-citation-card, .fw-github-card, .fw-glb-card, .fw-sketch-card, .fw-portal-card, .fw-music-card, .fw-map-card, .fw-pdf-page-text-box, .fw-doc-excerpt, .fw-pdf-viewer, .card-answer, .fw-tag, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
+  "a, button, input, select, textarea, audio, video, canvas, iframe, .fw-port, .resize-handle, .resize-edge, .img-floating-tools, .fw-video-grip-bar, .fw-audio-card, .fw-social-card, .fw-citation-card, .fw-github-card, .fw-glb-card, .fw-sketch-card, .fw-music-card, .fw-map-card, .fw-pdf-page-text-box, .fw-doc-excerpt, .fw-pdf-viewer, .card-answer, .fw-tag, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
 
 // ---- DOM References ----
 const viewport = document.getElementById("canvas-viewport") as HTMLElement;
@@ -3571,6 +3571,11 @@ viewport.addEventListener("dblclick", (e) => {
 
   const cardEl = target.closest<HTMLElement>(".field-card");
   if (cardEl) {
+    const portalTarget = target.closest<HTMLElement>("[data-portal-target]")?.dataset.portalTarget;
+    if (portalTarget) {
+      renderHandlers.onEnterField?.(portalTarget);
+      return;
+    }
     const cardId = cardEl.dataset.cardId!;
     const card = spatialIndex.cardById.get(cardId);
     if (!card) return;
@@ -4292,7 +4297,10 @@ async function createFieldPortalCard(): Promise<void> {
     .replace(/[^a-z0-9_-]+/g, "-")
     .replace(/^-+|-+$/g, "");
   if (!slug) return;
-  const spot = freeSpotInView(320, 210);
+  const existingPortals = snapshot.doc.cards.filter((c) => /\[\[field:[a-zA-Z0-9_-]+\]\]/.test(c.text));
+  const nextPortalColor: CardColor =
+    existingPortals.length % 2 === 1 ? "peach" : "sky";
+  const spot = freeSpotInView(260, 340);
   await transport.sync(
     withClientRev({
       action: "put_card",
@@ -4301,13 +4309,13 @@ async function createFieldPortalCard(): Promise<void> {
         text: `[[field:${slug}]]`,
         x: spot.x,
         y: spot.y,
-        w: 320,
-        h: 210,
-        color: "lavender",
+        w: 260,
+        h: 340,
+        color: nextPortalColor,
       },
     }),
   );
-  showToast(`Added doorway to "${slug}"`);
+  showToast(`Opened ${nextPortalColor === "peach" ? "orange" : "blue"} portal to "${slug}"`);
 }
 
 btnAddSketch?.addEventListener("click", () => {

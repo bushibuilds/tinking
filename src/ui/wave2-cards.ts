@@ -409,6 +409,11 @@ export interface FieldPortalPreview {
 }
 
 const PORTAL_TOKEN_RE = /\[\[field:([a-zA-Z0-9_-]+)\]\]/g;
+const PURE_PORTAL_RE = /^\s*\[\[field:([a-zA-Z0-9_-]+)\]\]\s*$/;
+
+export function isPureFieldPortalText(text: string): boolean {
+  return PURE_PORTAL_RE.test(text || "");
+}
 
 export function extractFieldPortalTargets(text: string): string[] {
   const out: string[] = [];
@@ -434,24 +439,60 @@ const MINI_WASH: Record<string, string> = {
   lavender: "#ede9fe",
 };
 
+function portalPolarityForColor(color: Card["color"] | undefined): "blue" | "orange" | "violet" | "emerald" {
+  if (color === "peach" || color === "butter") return "orange";
+  if (color === "lavender") return "violet";
+  if (color === "sage") return "emerald";
+  return "blue";
+}
+
 export function renderFieldPortalSegment(
+  card: Card,
   targetField: string,
   preview: FieldPortalPreview | null,
   onEnterField: (fieldName: string) => void,
 ): HTMLElement {
+  const polarity = portalPolarityForColor(card.color);
   const wrap = document.createElement("div");
   wrap.className = "fw-media fw-portal-card";
-  wrap.addEventListener("pointerdown", (e) => e.stopPropagation());
+  wrap.dataset.polarity = polarity;
+  wrap.dataset.portalTarget = targetField;
+  wrap.title = `Drag to move · Double-click or press Step through to enter "${preview?.title || targetField}" (Colour toggles Blue / Orange portal)`;
 
   const title = preview?.title || targetField;
   const stats = preview
     ? preview.exists
-      ? `${preview.cardCount} Tink${preview.cardCount === 1 ? "" : "s"} · ${preview.boxCount} box${preview.boxCount === 1 ? "" : "es"} · ${preview.wireCount} wire${preview.wireCount === 1 ? "" : "s"}`
-      : "New Field (created when entered)"
-    : "Loading Field preview…";
+      ? `${preview.cardCount} Tink${preview.cardCount === 1 ? "" : "s"}${preview.boxCount ? ` · ${preview.boxCount} box${preview.boxCount === 1 ? "" : "es"}` : ""}${preview.wireCount ? ` · ${preview.wireCount} wire${preview.wireCount === 1 ? "" : "s"}` : ""}`
+      : "New Field · opens on entry"
+    : "Opening rift…";
 
-  const mapBox = document.createElement("div");
-  mapBox.className = "fw-portal-map";
+  const shell = document.createElement("div");
+  shell.className = "fw-portal-shell";
+
+  const corona = document.createElement("div");
+  corona.className = "fw-portal-corona";
+  shell.appendChild(corona);
+
+  const plasma = document.createElement("div");
+  plasma.className = "fw-portal-plasma";
+  shell.appendChild(plasma);
+
+  // Swirling plasma filament arcs around the elliptical event horizon
+  const wisps = document.createElement("div");
+  wisps.className = "fw-portal-wisps-wrap";
+  wisps.innerHTML = `<svg class="fw-portal-wisps" viewBox="0 0 220 280" preserveAspectRatio="none" aria-hidden="true">
+    <ellipse class="pw-arc pw-a1" cx="110" cy="140" rx="103" ry="133" pathLength="280"/>
+    <ellipse class="pw-arc pw-a2" cx="110" cy="140" rx="99" ry="129" pathLength="280"/>
+    <ellipse class="pw-arc pw-a3" cx="110" cy="140" rx="95" ry="125" pathLength="280"/>
+  </svg>`;
+  shell.appendChild(wisps);
+
+  // Inner dimensional window looking directly into the destination Field
+  const aperture = document.createElement("div");
+  aperture.className = "fw-portal-aperture";
+
+  const worldLayer = document.createElement("div");
+  worldLayer.className = "fw-portal-world";
   if (preview && preview.miniNodes.length > 0) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const n of preview.miniNodes) {
@@ -460,54 +501,74 @@ export function renderFieldPortalSegment(
       if (n.x + n.w > maxX) maxX = n.x + n.w;
       if (n.y + n.h > maxY) maxY = n.y + n.h;
     }
-    const pad = 60;
+    const pad = 90;
     const vx = Math.round(minX - pad);
     const vy = Math.round(minY - pad);
-    const vw = Math.max(200, Math.round(maxX - minX + pad * 2));
-    const vh = Math.max(120, Math.round(maxY - minY + pad * 2));
+    const vw = Math.max(240, Math.round(maxX - minX + pad * 2));
+    const vh = Math.max(240, Math.round(maxY - minY + pad * 2));
     const rectsSvg = preview.miniNodes
       .map((n) => {
         const fill = MINI_WASH[n.color] || "#ffffff";
         return n.isBox
-          ? `<rect x="${Math.round(n.x)}" y="${Math.round(n.y)}" width="${Math.round(n.w)}" height="${Math.round(n.h)}" rx="14" fill="${fill}" fill-opacity="0.38" stroke="#94a3b8" stroke-width="4" stroke-dasharray="10 8"/>`
-          : `<rect x="${Math.round(n.x)}" y="${Math.round(n.y)}" width="${Math.round(n.w)}" height="${Math.round(n.h)}" rx="10" fill="${fill}" stroke="#334155" stroke-width="3.5"/>`;
+          ? `<rect x="${Math.round(n.x)}" y="${Math.round(n.y)}" width="${Math.round(n.w)}" height="${Math.round(n.h)}" rx="16" fill="${fill}" fill-opacity="0.45" stroke="#64748b" stroke-width="5" stroke-dasharray="12 9"/>`
+          : `<rect x="${Math.round(n.x)}" y="${Math.round(n.y)}" width="${Math.round(n.w)}" height="${Math.round(n.h)}" rx="12" fill="${fill}" stroke="#1e293b" stroke-width="4"/>`;
       })
       .join("");
+    const wireColor = polarity === "orange" ? "#ea580c" : polarity === "violet" ? "#9333ea" : polarity === "emerald" ? "#059669" : "#0284c7";
     const wiresSvg = preview.miniWires
       .map(
         (w) =>
-          `<line x1="${Math.round(w.x1)}" y1="${Math.round(w.y1)}" x2="${Math.round(w.x2)}" y2="${Math.round(w.y2)}" stroke="#2563eb" stroke-width="4" stroke-opacity="0.65"/>`,
+          `<line x1="${Math.round(w.x1)}" y1="${Math.round(w.y1)}" x2="${Math.round(w.x2)}" y2="${Math.round(w.y2)}" stroke="${wireColor}" stroke-width="5" stroke-opacity="0.72"/>`,
       )
       .join("");
-    mapBox.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${wiresSvg}${rectsSvg}</svg>`;
+    worldLayer.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${wiresSvg}${rectsSvg}</svg>`;
   } else {
-    mapBox.innerHTML = `<div class="fw-portal-empty">✦ ${esc(title)}</div>`;
+    worldLayer.innerHTML = `<div class="fw-portal-empty"><span>✦</span><strong>${esc(title)}</strong></div>`;
   }
-  mapBox.addEventListener("click", (e) => {
-    e.stopPropagation();
-    onEnterField(targetField);
-  });
-  wrap.appendChild(mapBox);
+  aperture.appendChild(worldLayer);
 
-  const foot = document.createElement("div");
-  foot.className = "fw-portal-foot";
-  foot.innerHTML = `
-    <div class="fw-portal-meta">
-      <span class="fw-portal-badge">FIELD PORTAL</span>
-      <span class="fw-portal-title">${esc(title)}</span>
-      <span class="fw-portal-stats">${esc(stats)}</span>
-    </div>
+  const vignette = document.createElement("div");
+  vignette.className = "fw-portal-vignette";
+  aperture.appendChild(vignette);
+  shell.appendChild(aperture);
+
+  // Subtle 3D window parallax as pointer moves across the rift
+  shell.addEventListener("pointermove", (e) => {
+    const r = shell.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return;
+    const nx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+    const ny = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    const dx = Math.max(-9, Math.min(9, -nx * 7.5));
+    const dy = Math.max(-9, Math.min(9, -ny * 7.5));
+    worldLayer.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(1.05)`;
+  });
+  shell.addEventListener("pointerleave", () => {
+    worldLayer.style.transform = "";
+  });
+
+  wrap.appendChild(shell);
+
+  // Floating base destination HUD + Step through pill
+  const hud = document.createElement("div");
+  hud.className = "fw-portal-hud";
+  const meta = document.createElement("div");
+  meta.className = "fw-portal-meta";
+  meta.innerHTML = `
+    <span class="fw-portal-title"><i class="fw-portal-orb" aria-hidden="true"></i>${esc(title)}</span>
+    <span class="fw-portal-stats">${esc(stats)}</span>
   `;
   const enterBtn = document.createElement("button");
   enterBtn.type = "button";
-  enterBtn.className = "btn primary fw-portal-btn";
-  enterBtn.textContent = "Enter →";
+  enterBtn.className = "fw-portal-enter";
+  enterBtn.dataset.portalEnter = targetField;
+  enterBtn.textContent = "Step through →";
+  enterBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
   enterBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     onEnterField(targetField);
   });
-  foot.appendChild(enterBtn);
-  wrap.appendChild(foot);
+  hud.append(meta, enterBtn);
+  wrap.appendChild(hud);
 
   return wrap;
 }

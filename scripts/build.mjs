@@ -36,6 +36,22 @@ const zodEnglishOnly = {
         "const r=/^.+$/,f=()=>r;export const cuid=r,cuid2=r,ulid=r,xid=r,ksuid=r,nanoid=r,duration=r,extendedDuration=r,guid=r,uuid=f,uuid4=r,uuid6=r,uuid7=r,email=r,html5Email=r,rfc5322Email=r,unicodeEmail=r,browserEmail=r,_emoji='.',emoji=f,ipv4=r,ipv6=r,cidrv4=r,cidrv6=r,base64=r,base64url=r,hostname=r,domain=r,e164=r,date=r,time=f,datetime=f,string=f,bigint=r,integer=/^\\d+$/,number=/^-?\\d+(?:\\.\\d+)?/i,boolean=/true|false/i,lowercase=r,uppercase=r;const _n=/null/i,_u=/undefined/i;export{_n as null,_u as undefined};",
       loader: "js",
     }));
+    // Omit unused CLI error pretty-printers (flattenError/formatError/treeifyError/prettifyError).
+    build.onLoad({ filter: /[\\/]zod[\\/]v4[\\/]core[\\/]errors\.js$/ }, () => ({
+      contents:
+        'import { $constructor } from "./core.js"; const init=(i,d)=>{i.name="$ZodError";i.issues=d;Object.defineProperty(i,"message",{get:()=>JSON.stringify(d)});}; export const $ZodError=$constructor("$ZodError",init); export const $ZodRealError=$constructor("$ZodError",init,{Parent:Error}); export const flattenError=()=>({formErrors:[],fieldErrors:{}}),formatError=()=>({_errors:[]}),treeifyError=()=>({errors:[]}),toDotPath=(p)=>p.join("."),prettifyError=(e)=>String(e?.message||"");',
+      loader: "js",
+    }));
+    // Strip unused JSON-Schema .describe("...") prose from @modelcontextprotocol in the browser bundle (~15 KB saved).
+    build.onLoad({ filter: /[\\/]@modelcontextprotocol[\\/].*\.js$/ }, (args) => {
+      const src = fs.readFileSync(args.path, "utf8");
+      return {
+        contents: src
+          .replace(/\.describe\((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\)/g, "")
+          .replace(/=\s*(z\.[a-zA-Z]+\()/g, "= /*@__PURE__*/ $1"),
+        loader: "js",
+      };
+    });
   },
 };
 

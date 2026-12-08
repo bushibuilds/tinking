@@ -28,6 +28,7 @@ import {
   extractFieldPortalTargets,
   highlightCodeHtml,
   isCodeFilename,
+  isPureFieldPortalText,
   renderFieldPortalSegment,
   renderGitHubSegment,
   renderSketchSegment,
@@ -2592,7 +2593,7 @@ function renderMediaSegments(
   if (portals.length > 0 && handlers.onEnterField) {
     for (const targetField of portals) {
       const pv = handlers.resolveFieldPreview ? handlers.resolveFieldPreview(targetField) : null;
-      stack.appendChild(renderFieldPortalSegment(targetField, pv, handlers.onEnterField));
+      stack.appendChild(renderFieldPortalSegment(card, targetField, pv, handlers.onEnterField));
     }
   }
 
@@ -3457,7 +3458,9 @@ export function renderCards(
     if (isFileDrop) el.classList.add("file-drop-target");
     if (isFocused) el.classList.add("focused-card");
     if (card.status === "error") el.classList.add("has-error");
+    const isPurePortal = kind === "idea" && isPureFieldPortalText(card.text);
     if (framelessImg) el.classList.add("is-frameless-image");
+    if (isPurePortal) el.classList.add("is-portal-card", "no-head");
 
     el.dataset.cardId = card.id;
     el.dataset.color = card.color || "paper";
@@ -3631,7 +3634,7 @@ export function renderCards(
       headRight.appendChild(stamp);
     }
     if (headRight.childElementCount > 0) head.appendChild(headRight);
-    if (headLeft.childElementCount > 0 || headRight.childElementCount > 0) {
+    if (!isPurePortal && (headLeft.childElementCount > 0 || headRight.childElementCount > 0)) {
       el.appendChild(head);
     } else {
       el.classList.add("no-head");

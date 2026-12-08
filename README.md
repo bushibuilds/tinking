@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/version-0.8.0-1d4ed8.svg" alt="Version 0.8.0" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/version-0.8.1-1d4ed8.svg" alt="Version 0.8.1" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/MCP-SEP--1865%20MCP%20App-6f42c1.svg" alt="MCP + SEP-1865 MCP App" />
@@ -164,7 +164,7 @@ Draft a 2-bullet status update from the wired table.
   - **3D `.glb` Models, Freehand Sketches, Field Portals, LaTeX Math & Slide/Doc Strips**:
     - **3D `.glb` Turntable**: Drop any binary glTF 2.0 `.glb` model (or click **`✦ 3D Tink (.glb)`** in `+ File` / `Cmd+K`) to spin and orbit-drag it live on a zero-dep WebGL2 studio-lit turntable.
     - **Freehand Sketch (`+ Sketch`)**: Draw directly on whiteboard Sketch Tinks with 6 ink colors, 3 stroke widths, eraser, undo, clear, and one-click **`AI PNG`** visual snapshot attachment.
-    - **Field Portals (`[[field:<name>]]`)**: Link boards inside boards — renders a miniature SVG map preview of the target Field with live Tink/Box/Wire counts and **`Enter →`**.
+    - **Field Portals (`[[field:<name>]]`)**: Link boards inside boards as frameless glowing elliptical dimensional doorways — complete with swirling plasma event-horizon filaments, automatic **Blue (`sky`) & Orange (`peach`)** portal polarity pairing (cycle via `Colour`), a live inner window peering directly into the destination Field's miniature Tinks/Boxes/Wires with 3D cursor parallax, and double-click or **`Step through →`** entry.
     - **LaTeX Math & Office/Slide Page Strips**: `$...$` and `$$...$$` expressions compile to native browser `<math>` MathML with zero dependencies; `.pptx`, `.docx`, `.key`, `.pages`, and public Google Docs/Slides render as scrollable slide/page strips via built-in `DecompressionStream("deflate-raw")`.
   - **Scalable Markdown (`.md`) & Document Previews**: Dragged-in `.md` files render formatted Markdown (`24 KB` excerpt + full-asset lazy hydration) inside a flex-scaling viewport that grows and reflows across width and height as you resize the Tink.
   - **AI Tinks See Pictures**: An AI Tink is shown the PNG, JPEG, GIF and WebP pictures on the Tinks in its scope (Claude Code and Codex) and, on Claude Code, reads their PDFs from read-only per-run copies; each one is named with who it comes from first, videos are named but not shown, and the scope chip counts them (`Sees this box (3 Tinks, 1 picture)`).
@@ -235,7 +235,7 @@ tinking run [--field main] [--data-dir ~/.tinking] [--adopt-all]
 
 ```text
 src/
-├── constants.ts         # Brand, version (v0.8.0), limits, and default dimensions
+├── constants.ts         # Brand, version (v0.8.1), limits, and default dimensions
 ├── types.ts             # FieldDocument IR, FieldSyncDelta, card/wire/chat/rich-media types
 ├── engine/
 │   ├── parser.ts        # 9-primitive plain-text card parser with 65k-entry LRU memoization
