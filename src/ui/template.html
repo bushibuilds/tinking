@@ -212,16 +212,18 @@ button.btn:disabled{opacity:0.48;cursor:default}
 /* Far out, a label is a speck: the lines alone are drawn. */
 #wire-layer.far .wire-badge-group{visibility:hidden}
 /* Lines are solid and round, told apart by colour alone. */
-#wire-layer .wire-path{fill:none;stroke-width:4.5;stroke-linecap:round;pointer-events:none}
-#wire-layer .wire-group:hover .wire-path{stroke-width:5.5}
-#wire-layer .wire-group.selected .wire-path{stroke-width:6.5}
+#wire-layer .wire-path{fill:none;stroke-width:5;stroke-linecap:round;pointer-events:none}
+#wire-layer .wire-group:hover .wire-path,#wire-layer .wire-group.selected .wire-path{stroke-width:7}
+/* The colour of a line, worn by the things it joins. */
+#wire-ends{position:absolute;top:0;left:0;z-index:21;pointer-events:none}
+.wire-end{position:absolute;width:10px;height:10px;margin:-6px 0 0 -6px;border-radius:50%;border:1px solid var(--border-strong)}
 #wire-layer .wire-badge-group{cursor:pointer;pointer-events:all}
 #wire-layer .wire-group.is-quiet:not(:hover):not(.selected) .wire-badge-group{visibility:hidden}
-#wire-layer .wire-badge-bg{fill:var(--bg-elevated);stroke:var(--border-strong);stroke-width:1.2}
-#wire-layer .wire-group:hover .wire-badge-bg{stroke:var(--accent)}
-#wire-layer .wire-group.selected .wire-badge-bg{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
-#wire-layer .wire-badge-text{font-family:var(--font-mono);font-size:10.5px;font-weight:600;fill:var(--text-primary);dominant-baseline:central;text-anchor:middle}
-#wire-layer .wire-unarmed-dot{fill:var(--warning)}
+/* A label is a pill of the line's own colour. */
+#wire-layer .wire-badge-bg{fill:var(--wc);stroke:var(--border-strong);stroke-width:1}
+#wire-layer .wire-group:hover .wire-badge-bg,#wire-layer .wire-group.selected .wire-badge-bg{stroke:var(--text-primary);stroke-width:2}
+#wire-layer .wire-badge-text{font-family:var(--font-mono);font-size:10.5px;font-weight:600;fill:var(--bg-elevated);dominant-baseline:central;text-anchor:middle}
+#wire-layer .wire-unarmed-dot{fill:var(--bg-elevated)}
 #wire-layer .wire-group.is-not-taken{opacity:0.28}
 #wire-layer .wire-group.is-not-taken .wire-path{stroke-dasharray:4 5}
 .field-box{position:absolute;border-radius:14px;border:1.5px solid var(--border-strong);background:var(--box-paper);z-index:2;transition:box-shadow 0.15s ease, border-color 0.15s ease}

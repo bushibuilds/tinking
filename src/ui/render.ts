@@ -887,7 +887,67 @@ function uxSig(card: Card, state: RenderState): string {
 // ---- Retained Incremental DOM Caches ----
 const mountedCards = new Map<string, { el: HTMLElement; sig: string }>();
 const mountedBoxes = new Map<string, { el: HTMLElement; sig: string }>();
-const mountedWires = new Map<string, { g: SVGGElement; sig: string }>();
+const mountedWires = new Map<string, { g: SVGGElement; sig: string; ends?: WireEnds }>();
+
+// A line shows on the things it joins: a dot of its colour sits just inside the edge it leaves and
+// the edge it reaches, so a Tink wears the colours of its connections. Lines that share a spot share the dot.
+interface WireEnds { a: { x: number; y: number }; b: { x: number; y: number }; color: string }
+const INSET = 8;
+function endsOf(curve: WireCurveResult, color: string): WireEnds {
+  return {
+    a: { x: Math.round(curve.p0.x - curve.n0.x * INSET), y: Math.round(curve.p0.y - curve.n0.y * INSET) },
+    b: { x: Math.round(curve.p3.x - curve.n1.x * INSET), y: Math.round(curve.p3.y - curve.n1.y * INSET) },
+    color,
+  };
+}
+const mountedEnds = new Map<string, { el: HTMLElement; paint: string }>();
+function syncWireEnds(svg: SVGSVGElement): void {
+  const world = svg.parentElement;
+  if (!world) return;
+  let layer = world.querySelector<HTMLElement>("#wire-ends");
+  if (!layer) {
+    layer = document.createElement("div");
+    layer.id = "wire-ends";
+    world.appendChild(layer);
+  }
+  const want = new Map<string, string[]>();
+  for (const { ends } of mountedWires.values()) {
+    if (!ends) continue;
+    for (const pt of [ends.a, ends.b]) {
+      const key = `${pt.x},${pt.y}`;
+      const colors = want.get(key);
+      if (!colors) want.set(key, [ends.color]);
+      else if (!colors.includes(ends.color)) colors.push(ends.color);
+    }
+  }
+  for (const [key, entry] of mountedEnds) {
+    if (!want.has(key)) {
+      entry.el.remove();
+      mountedEnds.delete(key);
+    }
+  }
+  for (const [key, colors] of want) {
+    const paint =
+      colors.length === 1
+        ? colors[0]
+        : `linear-gradient(90deg, ${colors.map((c, i) => `${c} ${(i / colors.length) * 100}% ${((i + 1) / colors.length) * 100}%`).join(", ")})`;
+    let entry = mountedEnds.get(key);
+    if (!entry) {
+      const el = document.createElement("div");
+      el.className = "wire-end";
+      const [x, y] = key.split(",");
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+      layer.appendChild(el);
+      entry = { el, paint: "" };
+      mountedEnds.set(key, entry);
+    }
+    if (entry.paint !== paint) {
+      entry.paint = paint;
+      entry.el.style.background = paint;
+    }
+  }
+}
 let draftWirePathEl: SVGPathElement | null = null;
 
 export function clearRetainedDom(): void {
@@ -897,6 +957,8 @@ export function clearRetainedDom(): void {
   mountedBoxes.clear();
   for (const entry of mountedWires.values()) entry.g.remove();
   mountedWires.clear();
+  for (const entry of mountedEnds.values()) entry.el.remove();
+  mountedEnds.clear();
   if (draftWirePathEl) {
     draftWirePathEl.remove();
     draftWirePathEl = null;
@@ -909,6 +971,14 @@ export function getMountedCardEl(cardId: string): HTMLElement | null {
 
 export function getMountedBoxEl(boxId: string): HTMLElement | null {
   return mountedBoxes.get(boxId)?.el ?? null;
+}
+
+function arrowPath(curve: WireCurveResult): string {
+  const from = curve.p2.x === curve.p3.x && curve.p2.y === curve.p3.y ? curve.p0 : curve.p2;
+  const len = Math.hypot(curve.p3.x - from.x, curve.p3.y - from.y) || 1;
+  const ux = (curve.p3.x - from.x) / len, uy = (curve.p3.y - from.y) / len;
+  const tx = curve.p3.x + ux * 2, ty = curve.p3.y + uy * 2, bx = tx - ux * 17, by = ty - uy * 17;
+  return `M${tx.toFixed(1)} ${ty.toFixed(1)}L${(bx - uy * 8).toFixed(1)} ${(by + ux * 8).toFixed(1)}L${(bx + uy * 8).toFixed(1)} ${(by - ux * 8).toFixed(1)}Z`;
 }
 
 function buildWireGroupElement(
@@ -928,6 +998,7 @@ function buildWireGroupElement(
   const g = document.createElementNS(ns, "g");
   g.setAttribute("class", `wire-group${isSelected ? " selected" : ""}`);
   g.dataset.wireId = wire.id;
+  g.style.setProperty("--wc", isUnarmed ? "var(--warning)" : meta.colorVar);
 
   const hit = document.createElementNS(ns, "path");
   hit.setAttribute("class", "wire-hit");
@@ -946,11 +1017,7 @@ function buildWireGroupElement(
   // at every step of a zoom at several times the cost of the line it sits on.)
   const arrow = document.createElementNS(ns, "path");
   arrow.setAttribute("class", "wire-arrow");
-  const from = curve.p2.x === curve.p3.x && curve.p2.y === curve.p3.y ? curve.p0 : curve.p2;
-  const len = Math.hypot(curve.p3.x - from.x, curve.p3.y - from.y) || 1;
-  const ux = (curve.p3.x - from.x) / len, uy = (curve.p3.y - from.y) / len;
-  const tx = curve.p3.x + ux * 2, ty = curve.p3.y + uy * 2, bx = tx - ux * 17, by = ty - uy * 17;
-  arrow.setAttribute("d", `M${tx.toFixed(1)} ${ty.toFixed(1)}L${(bx - uy * 8).toFixed(1)} ${(by + ux * 8).toFixed(1)}L${(bx + uy * 8).toFixed(1)} ${(by - ux * 8).toFixed(1)}Z`);
+  arrow.setAttribute("d", arrowPath(curve));
   arrow.setAttribute("fill", isUnarmed ? "var(--warning)" : meta.colorVar);
 
   g.appendChild(hit);
@@ -1020,10 +1087,13 @@ export function updateIncidentWireDom(
       computeWireCurve(fromRect, toRect, wire.kind, wire.fromSide, wire.toSide);
 
     if (existing) {
-      const paths = existing.g.querySelectorAll("path");
+      const paths = existing.g.querySelectorAll("path:not(.wire-arrow)");
       for (let i = 0; i < paths.length; i++) paths[i].setAttribute("d", curve.d);
       const badgeG = existing.g.querySelector<SVGGElement>(".wire-badge-group");
       if (badgeG) badgeG.setAttribute("transform", `translate(${curve.mid.x}, ${curve.mid.y})`);
+      const arrow = existing.g.querySelector(".wire-arrow");
+      if (arrow) arrow.setAttribute("d", arrowPath(curve));
+      existing.ends = endsOf(curve, isUnarmed ? "var(--warning)" : meta.colorVar);
       existing.sig = `${curve.d}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`;
     } else {
       const isCompact = wire.label === "∴";
@@ -1048,10 +1118,12 @@ export function updateIncidentWireDom(
       svg.appendChild(g);
       mountedWires.set(wire.id, {
         g,
+        ends: endsOf(curve, isUnarmed ? "var(--warning)" : meta.colorVar),
         sig: `${curve.d}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`,
       });
     }
   }
+  syncWireEnds(svg);
 }
 
 function findNonOverlappingBadgePos(
@@ -1273,8 +1345,9 @@ export function renderWires(
     } else {
       svg.appendChild(g);
     }
-    mountedWires.set(wire.id, { g, sig });
+    mountedWires.set(wire.id, { g, sig, ends: endsOf(curve, isUnarmed ? "var(--warning)" : meta.colorVar) });
   }
+  syncWireEnds(svg);
 
   // Live draft wire preview
   if (state.draftWire) {

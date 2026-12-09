@@ -118,6 +118,9 @@ export interface WireCurveResult {
   p2: Point2D;
   p3: Point2D;
   mid: Point2D;
+  /** Which way each end faces, out of the thing it is on. */
+  n0: Point2D;
+  n1: Point2D;
 }
 
 export function evalCubicBezier(
@@ -281,16 +284,19 @@ export function computeWireCurve(
     p1 = { x: p0.x, y: topY - 72 };
     p2 = { x: p3.x, y: topY - 72 };
   } else {
+    // One easy arc: the line sets off out of the Tink it starts on, leaning toward where it is
+    // going, and then simply goes there. (One bend, written as the cubic the rest of the app reads.)
     const dx = p3.x - p0.x;
     const dy = p3.y - p0.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
-    const lead = dist * 0.45 < 44 ? 44 : dist * 0.45 > 180 ? 180 : dist * 0.45;
-    const n0x = sFrom === "right" ? 1 : sFrom === "left" ? -1 : 0;
-    const n0y = sFrom === "bottom" ? 1 : sFrom === "top" ? -1 : 0;
-    const n1x = sTo === "right" ? 1 : sTo === "left" ? -1 : 0;
-    const n1y = sTo === "bottom" ? 1 : sTo === "top" ? -1 : 0;
-    p1 = { x: p0.x + n0x * lead, y: p0.y + n0y * lead };
-    p2 = { x: p3.x + n1x * lead, y: p3.y + n1y * lead };
+    const lead = Math.max(24, Math.min(90, dist * 0.35));
+    const n = sideNormal(sFrom);
+    const across = -n.y * dx + n.x * dy;
+    const lean = (across < 0 ? -1 : 1) * lead * 0.45;
+    const cx = p0.x + n.x * lead - n.y * lean;
+    const cy = p0.y + n.y * lead + n.x * lean;
+    p1 = { x: p0.x + ((cx - p0.x) * 2) / 3, y: p0.y + ((cy - p0.y) * 2) / 3 };
+    p2 = { x: p3.x + ((cx - p3.x) * 2) / 3, y: p3.y + ((cy - p3.y) * 2) / 3 };
   }
 
   const mid = evalCubicBezier(p0, p1, p2, p3, 0.5);
@@ -301,6 +307,8 @@ export function computeWireCurve(
     p2,
     p3,
     mid,
+    n0: sideNormal(sFrom),
+    n1: sideNormal(sTo),
   };
 }
 
