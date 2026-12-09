@@ -609,6 +609,21 @@ function animateCameraTo(target: CameraState, durationMs = FOCUS_ANIM_MS, onDone
 let lastCulledCam = { x: Number.NaN, y: Number.NaN, zoom: 1, lod: -1 };
 let viewportSettleTimer: number | null = null;
 
+// What the hand is carrying is lifted onto a sheet of its own, so moving it moves a finished picture
+// and nothing is drawn again: not the thing, and not the board under it. It is set down on release.
+const lifted = new Set<HTMLElement>();
+function lift(el: HTMLElement): void {
+  if (lifted.has(el)) return;
+  lifted.add(el);
+  el.style.willChange = "transform";
+}
+function setDown(): void {
+  for (const el of lifted) el.style.willChange = "";
+  lifted.clear();
+}
+window.addEventListener("pointerup", setDown, true);
+window.addEventListener("pointercancel", setDown, true);
+
 function scheduleViewportFrame(): void {
   if (viewportRaf !== null) return;
   viewportRaf = requestAnimationFrame(() => {
@@ -3720,6 +3735,7 @@ viewport.addEventListener("pointermove", (e) => {
       if (el) {
         el.style.left = `${card.x}px`;
         el.style.top = `${card.y}px`;
+        lift(el);
       }
       const hitBox = findContainingBox(card.x + card.w / 2, card.y + h / 2);
       const nextDropId = hitBox ? hitBox.id : null;
@@ -3751,6 +3767,7 @@ viewport.addEventListener("pointermove", (e) => {
       if (boxEl) {
         boxEl.style.left = `${box.x}px`;
         boxEl.style.top = `${box.y}px`;
+        lift(boxEl);
       }
       const movedMembers: Card[] = [];
       for (const m of drag.memberOrigs) {
@@ -3763,6 +3780,7 @@ viewport.addEventListener("pointermove", (e) => {
           if (mcEl) {
             mcEl.style.left = `${mc.x}px`;
             mcEl.style.top = `${mc.y}px`;
+            lift(mcEl);
           }
         }
       }
