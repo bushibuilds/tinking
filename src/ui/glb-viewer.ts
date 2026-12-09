@@ -676,8 +676,14 @@ export function renderGlbModelSegment(
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
     let prevT = performance.now();
+    // A model that is off screen, or still and already drawn, costs nothing.
+    let onScreen = true;
+    let drawn = "";
+    const watcher = new IntersectionObserver((es) => { onScreen = es[es.length - 1]!.isIntersecting; });
+    watcher.observe(canvas);
     const tick = (now: number) => {
       if (!canvas.isConnected) {
+        watcher.disconnect();
         disposed = true;
         for (const gp of gpuPrims) {
           gl.deleteVertexArray(gp.vao);
@@ -690,7 +696,17 @@ export function renderGlbModelSegment(
       }
       const dt = Math.min(0.08, (now - prevT) / 1000);
       prevT = now;
+      if (!onScreen || document.hidden) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
       if (autoSpin && !dragging) yaw += dt * 0.72;
+      const state = `${yaw},${pitch},${dist},${canvas.clientWidth},${canvas.clientHeight},${gpuPrims.filter((g) => g.getTex()).length}`;
+      if (state === drawn) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+      drawn = state;
 
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const cw = Math.max(180, Math.round((canvas.clientWidth || 280) * dpr));

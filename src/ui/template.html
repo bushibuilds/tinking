@@ -635,6 +635,9 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .pw-drop{fill:var(--p-bright);stroke:var(--p-rim);stroke-width:1.6;animation:portal-bob 2.8s ease-in-out infinite}
 .pw-d2,.pw-d4,.pw-d7{fill:var(--p-core);animation-delay:-1.2s}
 .pw-d3,.pw-d5{fill:var(--p-lime);animation-delay:-0.6s}
+/* The vortex always turns (a transform: free). What repaints every frame runs only under the hand. */
+.fw-portal-card .fw-portal-shell,.fw-portal-card .pw-arc,.fw-portal-card .pw-drop{animation-play-state:paused}
+.fw-portal-card:hover .fw-portal-shell,.fw-portal-card:hover .pw-arc,.fw-portal-card:hover .pw-drop,.field-card.selected .fw-portal-shell,.field-card.selected .pw-arc,.field-card.selected .pw-drop{animation-play-state:running}
 @keyframes portal-spin{to{transform:rotate(360deg)}}
 @keyframes portal-flow{to{stroke-dashoffset:-280}}
 @keyframes portal-bob{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-3px) scale(1.12)}}
