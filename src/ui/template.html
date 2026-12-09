@@ -600,65 +600,19 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .fw-sketch-btn{border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);border-radius:999px;padding:3px 9px;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer}
 .fw-sketch-btn.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
 .fw-sketch-btn.done{background:var(--accent);border-color:var(--accent);color:#fff}
-.field-card.is-portal-card{background:transparent!important;border-color:transparent!important;box-shadow:none!important;overflow:visible}
-.field-card.is-portal-card > .card-body{padding:0;overflow:visible}
+/* A portal is a plain frame holding a small still picture of the Field it opens. Nothing moves. */
 .field-card.is-portal-card > .card-body > .fw-media-stack{margin:0;flex:1;display:flex;flex-direction:column}
-.field-card.user-resized-h .fw-portal-card,.field-card.user-resized-h .fw-portal-shell{flex:1;aspect-ratio:auto;min-height:140px}
-.fw-portal-card{--p-core:#fef9c3;--p-lime:#d9f99d;--p-bright:#a3e635;--p-main:#22c55e;--p-deep:#15803d;--p-rim:#052e16;--p-glow:rgba(132,204,22,0.62);position:relative;display:flex;flex-direction:column;align-items:center;padding:10px 10px 4px;background:transparent!important;border:0!important;overflow:visible;cursor:grab}
+.fw-portal-card{flex:1;display:flex;flex-direction:column;gap:7px;cursor:grab}
 .fw-portal-card:active{cursor:grabbing}
-.fw-portal-card[data-polarity="gold"]{--p-core:#fefce8;--p-lime:#fef08a;--p-bright:#facc15;--p-main:#eab308;--p-deep:#a16207;--p-rim:#422006;--p-glow:rgba(250,204,21,0.58)}
-.fw-portal-card[data-polarity="cyan"]{--p-core:#ecfeff;--p-lime:#a5f3fc;--p-bright:#22d3ee;--p-main:#06b6d4;--p-deep:#0e7490;--p-rim:#083344;--p-glow:rgba(34,211,238,0.55)}
-.fw-portal-card[data-polarity="violet"]{--p-core:#faf5ff;--p-lime:#e9d5ff;--p-bright:#c084fc;--p-main:#9333ea;--p-deep:#6b21a8;--p-rim:#3b0764;--p-glow:rgba(168,85,247,0.55)}
-.fw-portal-shell{position:relative;width:100%;aspect-ratio:0.78;min-height:150px;border-radius:48% 52% 50% 50%/51% 49% 52% 48%;display:flex;align-items:center;justify-content:center;animation:portal-wobble 6.4s ease-in-out infinite}
-.fw-portal-corona{position:absolute;inset:-12px;border-radius:50%;background:radial-gradient(closest-side,var(--p-glow) 35%,var(--p-glow) 76%,transparent 100%);filter:blur(10px);opacity:0.86;pointer-events:none;transition:opacity 0.2s ease,transform 0.2s ease}
-.field-card.selected .fw-portal-corona,.fw-portal-card:hover .fw-portal-corona{opacity:1;transform:scale(1.06);filter:blur(12px)}
-.fw-portal-aperture{position:absolute;inset:7px;border-radius:inherit;overflow:hidden;background:radial-gradient(circle at 50% 50%,var(--p-core) 0%,var(--p-bright) 34%,var(--p-main) 68%,var(--p-deep) 100%);box-shadow:0 0 0 3px var(--p-rim),0 0 18px var(--p-glow),inset 0 0 18px var(--p-rim)}
-.fw-portal-vortex{position:absolute;inset:-32%;display:flex;align-items:center;justify-content:center;pointer-events:none;animation:portal-spin 11s linear infinite}
-.fw-portal-swirl{width:100%;height:100%;display:block}
-.pv-bg{fill:var(--p-main)}
-.pv-band{fill:none;stroke-linecap:round}
-.pv-b1{stroke:var(--p-deep);stroke-width:22;opacity:0.86}
-.pv-b2{stroke:var(--p-bright);stroke-width:20;opacity:0.95}
-.pv-b3{stroke:var(--p-core);stroke-width:11;opacity:0.92}
-.pv-b4{stroke:var(--p-lime);stroke-width:14;opacity:0.88}
-.pv-eddy{fill:var(--p-bright);stroke:var(--p-deep);stroke-width:3;opacity:0.9}
-.pv-eddy-alt{fill:var(--p-lime)}
-.pv-eddy-core{fill:var(--p-core);stroke:var(--p-main);stroke-width:2.5}
-.fw-portal-plasma{position:absolute;inset:1px;border-radius:inherit;padding:10px;background:conic-gradient(from 0deg,var(--p-deep),var(--p-bright),var(--p-core),var(--p-main),var(--p-lime),var(--p-deep),var(--p-bright),var(--p-core),var(--p-deep));-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 13px),#000 calc(100% - 10px),#000 calc(100% - 1px),transparent 100%);mask:radial-gradient(closest-side,transparent calc(100% - 13px),#000 calc(100% - 10px),#000 calc(100% - 1px),transparent 100%);pointer-events:none;overflow:hidden}
-.fw-portal-plasma::before{content:"";position:absolute;inset:-35%;background:conic-gradient(from 25deg,transparent 0deg,var(--p-core) 40deg,var(--p-bright) 95deg,transparent 150deg,var(--p-lime) 215deg,var(--p-core) 265deg,transparent 330deg);animation:portal-spin 4.8s linear infinite}
-.fw-portal-wisps-wrap{position:absolute;inset:-7px;pointer-events:none;filter:drop-shadow(0 0 4px var(--p-main))}
-.fw-portal-wisps{width:100%;height:100%;display:block;overflow:visible}
-.pw-arc{fill:none;stroke-linecap:round}
-.pw-a1{stroke:var(--p-bright);stroke-width:4.4;stroke-dasharray:46 22 18 54;opacity:0.96;animation:portal-flow 3.4s linear infinite}
-.pw-a2{stroke:var(--p-core);stroke-width:2.6;stroke-dasharray:20 46 14 60;opacity:0.95;animation:portal-flow 2.5s linear infinite reverse}
-.pw-a3{stroke:var(--p-deep);stroke-width:3.2;stroke-dasharray:34 36 22 48;opacity:0.85;animation:portal-flow 4.9s linear infinite}
-.pw-drop{fill:var(--p-bright);stroke:var(--p-rim);stroke-width:1.6;animation:portal-bob 2.8s ease-in-out infinite}
-.pw-d2,.pw-d4,.pw-d7{fill:var(--p-core);animation-delay:-1.2s}
-.pw-d3,.pw-d5{fill:var(--p-lime);animation-delay:-0.6s}
-/* The vortex always turns (a transform: free). What repaints every frame runs only under the hand. */
-.fw-portal-card .fw-portal-shell,.fw-portal-card .pw-arc,.fw-portal-card .pw-drop{animation-play-state:paused}
-.fw-portal-card:hover .fw-portal-shell,.fw-portal-card:hover .pw-arc,.fw-portal-card:hover .pw-drop,.field-card.selected .fw-portal-shell,.field-card.selected .pw-arc,.field-card.selected .pw-drop{animation-play-state:running}
-@keyframes portal-spin{to{transform:rotate(360deg)}}
-@keyframes portal-flow{to{stroke-dashoffset:-280}}
-@keyframes portal-bob{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-3px) scale(1.12)}}
-@keyframes portal-wobble{0%,100%{border-radius:48% 52% 50% 50%/51% 49% 52% 48%}33%{border-radius:52% 48% 47% 53%/48% 53% 49% 51%}66%{border-radius:46% 54% 52% 48%/53% 47% 51% 49%}}
-@media (prefers-reduced-motion:reduce){.fw-portal-shell,.fw-portal-vortex,.fw-portal-plasma::before,.pw-arc,.pw-drop{animation:none!important}}
-.fw-portal-world{position:absolute;inset:0;padding:19% 15% 23%;display:flex;align-items:center;justify-content:center;transition:transform 0.14s ease-out;pointer-events:none}
-.fw-portal-rift-well{width:100%;height:100%;border-radius:50%;padding:12%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 48%,rgba(254,252,232,0.93) 0%,rgba(236,252,203,0.84) 64%,rgba(163,230,53,0.28) 92%,transparent 100%);box-shadow:0 0 18px var(--p-core);backdrop-filter:blur(0.5px)}
-:root[data-theme="dark"] .fw-portal-rift-well{background:radial-gradient(circle at 50% 48%,rgba(10,36,20,0.9) 0%,rgba(20,83,45,0.82) 66%,rgba(34,197,94,0.25) 92%,transparent 100%)}
-.fw-portal-world svg{width:100%;height:100%;display:block;filter:drop-shadow(0 2px 4px rgba(5,46,22,0.22))}
-.fw-portal-empty{flex-direction:column;gap:4px;text-align:center;color:#14532d;font-size:13px}
-:root[data-theme="dark"] .fw-portal-empty{color:#dcfce7}
-.fw-portal-empty span{font-size:20px;color:var(--p-deep);filter:drop-shadow(0 0 6px var(--p-core))}
-.fw-portal-vignette{position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 18px var(--p-deep),inset 0 0 6px var(--p-rim);pointer-events:none}
-.fw-portal-hud{position:relative;z-index:3;margin-top:-20px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 8px;padding:5px 6px 5px 11px;border-radius:999px;background:var(--bg-elevated);border:2px solid var(--p-deep);box-shadow:0 4px 14px rgba(0,0,0,0.22),0 0 14px var(--p-glow);width:max-content;max-width:min(380px,calc(100% - 8px))}
-.fw-portal-meta{display:flex;flex-direction:column;min-width:0;line-height:1.18}
-.fw-portal-title{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:750;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fw-portal-orb{width:8px;height:8px;border-radius:50%;background:radial-gradient(circle at 35% 35%,var(--p-core),var(--p-main));border:1px solid var(--p-deep);box-shadow:0 0 7px var(--p-bright);flex-shrink:0}
+.fw-portal-frame{flex:1;aspect-ratio:4/3;min-height:110px;display:flex;align-items:center;justify-content:center;padding:8px;border:1.5px solid var(--border-strong);border-radius:8px;background:var(--bg-elevated);overflow:hidden;font-size:13px;text-align:center}
+.field-card.user-resized-h .fw-portal-frame{aspect-ratio:auto}
+.fw-portal-frame svg{width:100%;height:100%;display:block}
+.fw-portal-hud{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 8px}
+.fw-portal-meta{flex:1 1 90px;display:flex;flex-direction:column;min-width:0;line-height:1.2}
+.fw-portal-title{font-size:12px;font-weight:750;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fw-portal-stats{font-family:var(--font-mono);font-size:9.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fw-portal-enter{flex-shrink:0;border:1px solid var(--p-rim);border-radius:999px;padding:5px 10px;background:linear-gradient(135deg,var(--p-bright),var(--p-main) 55%,var(--p-deep));color:#052e16;text-shadow:0 1px 0 rgba(255,255,255,0.45);font-family:var(--font-sans);font-size:11px;font-weight:800;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,0.55);transition:filter 0.14s ease,transform 0.12s ease}
-.fw-portal-card[data-polarity="violet"] .fw-portal-enter,.fw-portal-card[data-polarity="cyan"] .fw-portal-enter{color:#fff;text-shadow:none}
-.fw-portal-enter:hover{filter:brightness(1.08);transform:translateY(-0.5px)}
+.fw-portal-enter{flex-shrink:0;border:1.5px solid var(--border-strong);border-radius:6px;padding:5px 9px;background:var(--bg-elevated);color:var(--text-primary);font-family:var(--font-sans);font-size:11px;font-weight:700;cursor:pointer}
+.fw-portal-enter:hover{background:var(--bg-subtle)}
 .fw-readable-toggle{margin-top:3px;border:0;background:none;padding:0;color:var(--accent-text);font-family:var(--font-mono);font-size:10.5px;font-weight:650;cursor:pointer;text-align:left}
 .fw-readable-drawer{margin-top:5px;font-family:var(--font-sans);font-size:12px;line-height:1.54;max-height:180px}
 .fw-math{font-size:1.06em}
