@@ -1392,7 +1392,7 @@ export function autoLayoutField(doc: FieldDocument, order: string[] = []): Field
     // (one title wired to every box) never becomes a strip.
     const stackH = list.reduce((sum, n) => sum + n.h + boxRowGap, 0);
     const area = list.reduce((sum, n) => sum + (n.w + boxRowGap) * (n.h + boxRowGap), 0);
-    const maxColH = stackH > 2400 ? Math.max(...list.map((n) => n.h), Math.sqrt(area / 1.6)) : Infinity;
+    const maxColH = stackH > 2400 ? Math.max(...list.map((n) => n.h), Math.sqrt(area)) : Infinity; // columns are as wide as their widest, so aim squarer than a screen
     let x = curX;
     let colW = DEFAULT_CARD_W;
     let cursorY = 80;
