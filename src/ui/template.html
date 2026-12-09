@@ -208,6 +208,11 @@ button.btn:disabled{opacity:0.48;cursor:default}
 #wire-layer .wire-halo{fill:none;stroke:var(--accent);stroke-width:8;stroke-linecap:round;visibility:hidden;pointer-events:none}
 #wire-layer .wire-group:hover .wire-halo{visibility:visible;opacity:0.1}
 #wire-layer .wire-group.selected .wire-halo{visibility:visible;opacity:0.24}
+#wire-layer[data-dash="2"] path[stroke-dasharray]{stroke-dasharray:12 8}
+#wire-layer[data-dash="4"] path[stroke-dasharray]{stroke-dasharray:24 16}
+#wire-layer[data-dash="8"] path[stroke-dasharray]{stroke-dasharray:48 32}
+#wire-layer[data-dash="16"] path[stroke-dasharray]{stroke-dasharray:96 64}
+#card-layer.zooming>*{will-change:transform}
 /* Far out, a label is a speck: the lines alone are drawn. */
 #wire-layer.far .wire-badge-group{visibility:hidden}
 #wire-layer .wire-path{fill:none;stroke-width:2.25;stroke-linecap:round;pointer-events:none;transition:stroke-width 0.16s ease}

@@ -535,11 +535,33 @@ function frameVectorLayers(): void {
     svg.style.height = `${h}px`;
   }
   wireLayer.classList.toggle("far", z < 0.3);
+  // Dashes keep roughly their size on the screen. Left at their size on the Field, a far view of a
+  // long line is thousands of specks, and drawing them was most of the cost of a zoom.
+  const dash = z >= 0.75 ? "" : String(Math.min(16, 2 ** Math.ceil(Math.log2(0.75 / z))));
+  if (wireLayer.dataset.dash !== dash) wireLayer.dataset.dash = dash;
+}
+
+// While the zoom is changing, each Tink is a finished picture that is only resized; when it stops,
+// they are drawn sharp again. Otherwise every Tink in view is drawn again at every step.
+let zoomingTimer: number | null = null;
+let lastLayeredZoom = NaN;
+function noteZoomChanging(): void {
+  if (camera.zoom === lastLayeredZoom) return;
+  const first = Number.isNaN(lastLayeredZoom);
+  lastLayeredZoom = camera.zoom;
+  if (first) return;
+  cardLayer.classList.add("zooming");
+  if (zoomingTimer !== null) window.clearTimeout(zoomingTimer);
+  zoomingTimer = window.setTimeout(() => {
+    zoomingTimer = null;
+    cardLayer.classList.remove("zooming");
+  }, 180);
 }
 
 function applyCameraTransform(): void {
   world.style.transform = `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})`;
   frameVectorLayers();
+  noteZoomChanging();
   const step = 24 * camera.zoom;
   const hideDots = step < 7.5;
   if (hideDots !== lastAppliedBgHidden) {
