@@ -284,7 +284,6 @@ export class MacroCanvasRenderer {
       const dx = Math.max(40, Math.abs(draftWire.x2 - draftWire.x1) * 0.4);
       ctx.save();
       ctx.beginPath();
-      ctx.setLineDash([6 / zoom, 4 / zoom]);
       ctx.strokeStyle = pal.accent;
       ctx.lineWidth = 2.2 / zoom;
       ctx.moveTo(draftWire.x1, draftWire.y1);

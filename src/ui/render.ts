@@ -63,14 +63,14 @@ import { harnessForWord, matchCommand } from "../engine/commands.js";
 import { resolveRunDefaults, type AgentDefaultsEntry } from "../engine/agent-defaults.js";
 import { findHarness, proposalSentence, receiptLine, scopeChip, uxMeta, type CardScope } from "./hints.js";
 
-export const WIRE_BADGE_MAP: Record<WireKind, { symbol: string; colorVar: string; dashed?: boolean }> = {
+export const WIRE_BADGE_MAP: Record<WireKind, { symbol: string; colorVar: string }> = {
   flow: { symbol: "flow →", colorVar: "var(--wire-flow)" },
-  context: { symbol: "context ⋯", colorVar: "var(--wire-context)", dashed: true },
-  dep: { symbol: "dep ☐", colorVar: "var(--wire-dep)", dashed: true },
+  context: { symbol: "context ⋯", colorVar: "var(--wire-context)" },
+  dep: { symbol: "dep ☐", colorVar: "var(--wire-dep)" },
   yes: { symbol: "yes ✓", colorVar: "var(--wire-yes)" },
   no: { symbol: "no ✕", colorVar: "var(--wire-no)" },
   loop: { symbol: "loop ↻", colorVar: "var(--wire-loop)" },
-  watch: { symbol: "watch ⟳", colorVar: "var(--wire-watch)", dashed: true },
+  watch: { symbol: "watch ⟳", colorVar: "var(--wire-watch)" },
 };
 
 const STATUS_LABELS: Partial<Record<CardStatus, string>> = {
@@ -941,9 +941,6 @@ function buildWireGroupElement(
   path.setAttribute("class", "wire-path");
   path.setAttribute("d", curve.d);
   path.setAttribute("stroke", isUnarmed ? "var(--warning)" : meta.colorVar);
-  if (meta.dashed || isUnarmed) {
-    path.setAttribute("stroke-dasharray", isUnarmed ? "5 4" : "6 4");
-  }
 
   // The arrowhead is a plain triangle on the end of the line. (An SVG marker is redrawn by Safari
   // at every step of a zoom at several times the cost of the line it sits on.)
@@ -952,8 +949,8 @@ function buildWireGroupElement(
   const from = curve.p2.x === curve.p3.x && curve.p2.y === curve.p3.y ? curve.p0 : curve.p2;
   const len = Math.hypot(curve.p3.x - from.x, curve.p3.y - from.y) || 1;
   const ux = (curve.p3.x - from.x) / len, uy = (curve.p3.y - from.y) / len;
-  const tx = curve.p3.x + ux * 1.5, ty = curve.p3.y + uy * 1.5, bx = tx - ux * 13, by = ty - uy * 13;
-  arrow.setAttribute("d", `M${tx.toFixed(1)} ${ty.toFixed(1)}L${(bx - uy * 5.5).toFixed(1)} ${(by + ux * 5.5).toFixed(1)}L${(bx + uy * 5.5).toFixed(1)} ${(by - ux * 5.5).toFixed(1)}Z`);
+  const tx = curve.p3.x + ux * 2, ty = curve.p3.y + uy * 2, bx = tx - ux * 17, by = ty - uy * 17;
+  arrow.setAttribute("d", `M${tx.toFixed(1)} ${ty.toFixed(1)}L${(bx - uy * 8).toFixed(1)} ${(by + ux * 8).toFixed(1)}L${(bx + uy * 8).toFixed(1)} ${(by - ux * 8).toFixed(1)}Z`);
   arrow.setAttribute("fill", isUnarmed ? "var(--warning)" : meta.colorVar);
 
   g.appendChild(hit);
@@ -1287,8 +1284,9 @@ export function renderWires(
       draftWirePathEl = document.createElementNS(ns, "path");
       draftWirePathEl.setAttribute("fill", "none");
       draftWirePathEl.setAttribute("stroke", "var(--accent)");
-      draftWirePathEl.setAttribute("stroke-width", "2.4");
-      draftWirePathEl.setAttribute("stroke-dasharray", "6 4");
+      draftWirePathEl.setAttribute("stroke-width", "4.5");
+      draftWirePathEl.setAttribute("stroke-linecap", "round");
+      draftWirePathEl.setAttribute("opacity", "0.6");
       svg.appendChild(draftWirePathEl);
     }
     draftWirePathEl.setAttribute("d", d);

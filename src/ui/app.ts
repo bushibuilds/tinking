@@ -535,10 +535,6 @@ function frameVectorLayers(): void {
     svg.style.height = `${h}px`;
   }
   wireLayer.classList.toggle("far", z < 0.3);
-  // Dashes keep roughly their size on the screen. Left at their size on the Field, a far view of a
-  // long line is thousands of specks, and drawing them was most of the cost of a zoom.
-  const dash = z >= 0.75 ? "" : String(Math.min(16, 2 ** Math.ceil(Math.log2(0.75 / z))));
-  if (wireLayer.dataset.dash !== dash) wireLayer.dataset.dash = dash;
 }
 
 // While the zoom is changing, each Tink is a finished picture that is only resized; when it stops,
