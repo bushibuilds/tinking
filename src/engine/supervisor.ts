@@ -11,7 +11,6 @@ import type {
   TriggerOrigin,
 } from "../types.js";
 import { isSafeSessionId, resolveAgentConfig } from "./harnesses.js";
-import { LAYOUT_PLAYBOOK_SHORT } from "./guide.js";
 import { computeCardTrust, computeWireTrust, sha256 } from "./hash.js";
 import { parseCard } from "./parser.js";
 import {
@@ -542,9 +541,9 @@ export class DispatchSupervisor {
         const fieldToolsNote =
           `[Field Interaction Tools]\n` +
           `You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools ` +
-          `(\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`, \`field_layout_review\`, \`field_layout\`). ` +
+          `(\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). ` +
           `Whenever the person asks you to add, map, build, arrange, wire, or attach items or images on the Field, ` +
-          `actually place them on field "${job.fieldName}" using those tools (group related cards in Boxes. ${LAYOUT_PLAYBOOK_SHORT} ` +
+          `actually place them on field "${job.fieldName}" using those tools (group related cards in Boxes; to arrange a whole Field use \`field_tidy\` with mode relayout and an \`order\`, ` +
           `and use \`field_add_link\` with direct image or web URLs to unfurl online images/cards onto the Field). ` +
           `Never overwrite or delete your own running Tink ("${job.cardId}"); summarize what you added in your reply.`;
 

@@ -1188,7 +1188,47 @@ export function findOpenSpot(
   };
 }
 
-export function autoLayoutField(doc: FieldDocument): FieldDocument {
+/**
+ * Deals a box's cards into columns, each card under the shortest column, with as few columns as
+ * make the box wider than tall. A box whose cards are wired to each other keeps its own order.
+ */
+function reflowBox(doc: FieldDocument, box: Box): void {
+  const members = doc.cards.filter((c) => c.boxId === box.id).sort((a, b) => a.y - b.y || a.x - b.x);
+  const ids = new Set(members.map((m) => m.id));
+  if (members.length < 2 || doc.wires.some((w) => ids.has(w.fromId) && ids.has(w.toId))) return;
+  const padX = 26, padTop = 50, padBottom = 28, gapX = 44, gapY = 36;
+  const sizes = members.map((m) => estimateVisualCardSize(m));
+  for (let k = 1; k <= members.length; k++) {
+    const colW = new Array<number>(k).fill(0), colH = new Array<number>(k).fill(0);
+    const at = sizes.map((sz) => {
+      const c = colH.indexOf(Math.min(...colH));
+      const y = colH[c]!;
+      colW[c] = Math.max(colW[c]!, sz.w);
+      colH[c] = y + sz.h + gapY;
+      return [c, y] as const;
+    });
+    const w = padX * 2 + colW.reduce((a, b) => a + b, 0) + gapX * (k - 1);
+    const h = padTop + padBottom + Math.max(...colH) - gapY;
+    if (w < h && k < members.length) continue;
+    members.forEach((m, i) => {
+      const [c, y] = at[i]!;
+      m.x = Math.round(box.x + padX + colW.slice(0, c).reduce((a, b) => a + b + gapX, 0));
+      m.y = Math.round(box.y + padTop + y);
+    });
+    box.w = Math.round(w);
+    box.h = Math.round(h);
+    return;
+  }
+}
+
+/**
+ * Arranges a whole Field. Wired things run left to right in columns; the rest read like lines of
+ * text, wrapping to a block about as wide as a screen. `order` (ids of boxes and loose cards) says
+ * what is read first; without it, things keep the order they were in.
+ */
+export function autoLayoutField(doc: FieldDocument, order: string[] = []): FieldDocument {
+  const rank = new Map(order.map((id, i) => [id, i]));
+  const byOrder = (a: LayoutObstacle, b: LayoutObstacle) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9);
   // An explicit relayout replaces author placement.
   for (const c of doc.cards) {
     if (c.meta?.pinned) {
@@ -1198,6 +1238,7 @@ export function autoLayoutField(doc: FieldDocument): FieldDocument {
   }
   // 1. Pack every box internally with tight topological fit so box dimensions are exact
   packAndFitBoxes(doc, true);
+  for (const box of doc.boxes) reflowBox(doc, box);
 
   const boxIds = new Set(doc.boxes.map((b) => b.id));
   const cardById = new Map<string, Card>();
@@ -1314,14 +1355,7 @@ export function autoLayoutField(doc: FieldDocument): FieldDocument {
   const colGap = 152;
   const rowGap = 46;
   const boxRowGap = 64;
-  const colX = new Map<number, number>();
   let curX = 80;
-  for (let c = 0; c <= maxCol; c++) {
-    colX.set(c, curX);
-    const list = colGroups.get(c) ?? [];
-    const maxW = list.reduce((acc, n) => Math.max(acc, n.w), DEFAULT_CARD_W);
-    curX += maxW + colGap;
-  }
 
   // Place each column vertically, aligning downstream nodes to parent centroids
   const placedCenterY = new Map<string, number>();
@@ -1351,16 +1385,28 @@ export function autoLayoutField(doc: FieldDocument): FieldDocument {
       }
       const dy = (desiredY.get(a.id) ?? 0) - (desiredY.get(b.id) ?? 0);
       if (dy !== 0) return dy;
-      return a.id.localeCompare(b.id);
+      return byOrder(a, b) || a.id.localeCompare(b.id);
     });
 
-    const x = colX.get(c) ?? 80;
+    // A column taller than a couple of screens wraps into a block beside itself, so a fan-out
+    // (one title wired to every box) never becomes a strip.
+    const stackH = list.reduce((sum, n) => sum + n.h + boxRowGap, 0);
+    const area = list.reduce((sum, n) => sum + (n.w + boxRowGap) * (n.h + boxRowGap), 0);
+    const maxColH = stackH > 2400 ? Math.max(...list.map((n) => n.h), Math.sqrt(area / 1.6)) : Infinity;
+    let x = curX;
+    let colW = DEFAULT_CARD_W;
     let cursorY = 80;
     let prevKind: "box" | "card" | null = null;
 
     for (const node of list) {
       const gap =
         prevKind === "box" && node.kind === "box" ? boxRowGap : rowGap;
+      if (prevKind !== null && cursorY + gap + node.h > 80 + maxColH) {
+        x += colW + boxRowGap;
+        colW = DEFAULT_CARD_W;
+        cursorY = 80;
+        prevKind = null;
+      }
       const minY = prevKind === null ? 80 : cursorY + gap;
       const targetY =
         c > 0 && (incoming.get(node.id)?.length ?? 0) > 0
@@ -1369,36 +1415,32 @@ export function autoLayoutField(doc: FieldDocument): FieldDocument {
       moveObstacle(node, x, targetY);
       placedCenterY.set(node.id, node.y + node.h / 2);
       cursorY = node.y + node.h;
+      colW = Math.max(colW, node.w);
       prevKind = node.kind;
       if (cursorY > maxDagBottom) maxDagBottom = cursorY;
     }
+    curX = x + colW + colGap;
   }
 
   // Place unwired nodes (boxes & standalone cards) neatly below the DAG
   const unwired = [...nodes.values()].filter((n) => !wiredNodeIds.has(n.id));
   if (unwired.length > 0) {
-    unwired.sort((a, b) => {
-      if (a.kind !== b.kind) return a.kind === "box" ? -1 : 1;
-      if (a.y !== b.y) return a.y - b.y;
-      return a.x - b.x;
-    });
-    const gridStartY = wiredNodeIds.size > 0 ? maxDagBottom + 64 : 80;
-    const cols = 3;
-    const colWidths = new Array<number>(cols).fill(DEFAULT_CARD_W);
-    unwired.forEach((n, idx) => {
-      const col = idx % cols;
-      if (n.w > colWidths[col]!) colWidths[col] = n.w;
-    });
-    const gridColX = new Array<number>(cols).fill(80);
-    for (let c = 1; c < cols; c++) {
-      gridColX[c] = gridColX[c - 1]! + colWidths[c - 1]! + 48;
+    unwired.sort((a, b) => byOrder(a, b) || a.y - b.y || a.x - b.x);
+    const area = unwired.reduce((sum, n) => sum + (n.w + boxRowGap) * (n.h + boxRowGap), 0);
+    const maxW = Math.max(...unwired.map((n) => n.w), Math.sqrt(area * 1.6));
+    let x = 0;
+    let y = wiredNodeIds.size > 0 ? maxDagBottom + boxRowGap : 80;
+    let rowH = 0;
+    for (const n of unwired) {
+      if (x > 0 && x + n.w > maxW) {
+        x = 0;
+        y += rowH + boxRowGap;
+        rowH = 0;
+      }
+      moveObstacle(n, 80 + x, y);
+      x += n.w + boxRowGap;
+      rowH = Math.max(rowH, n.h);
     }
-    const gridColY = new Array<number>(cols).fill(gridStartY);
-    unwired.forEach((n, idx) => {
-      const col = idx % cols;
-      moveObstacle(n, gridColX[col]!, gridColY[col]!);
-      gridColY[col] = n.y + n.h + (n.kind === "box" ? boxRowGap : rowGap);
-    });
   }
 
   resolveFieldOverlaps(doc);

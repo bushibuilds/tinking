@@ -244,8 +244,6 @@ const CLAUDE_FIELD_ALLOWED_TOOL_LIST = [
   "mcp__tinking__field_attach_file",
   "mcp__tinking__field_agents",
   "mcp__tinking__field_tidy",
-  "mcp__tinking__field_layout",
-  "mcp__tinking__field_layout_review",
   "WebSearch",
   "WebFetch",
 ] as const;

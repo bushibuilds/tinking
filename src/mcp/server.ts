@@ -1,5 +1,4 @@
 import { agentGuide } from "../engine/guide.js";
-import { LAYOUT_FORMS, reviewLayout } from "../engine/layout.js";
 import { listMediaForStep } from "../engine/ai-media.js";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -1052,20 +1051,21 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     {
       title: "Tidy Field Layout",
       description:
-        "Organize card and box spacing with zero overlap. 'deoverlap' (default) separates tight or overlapping cards while keeping the current 2D layout; 'relayout' arranges the entire Field into clean left-to-right topological columns and packed Boxes.",
+        "Organize card and box spacing with zero overlap. 'deoverlap' (default) separates tight or overlapping cards while keeping the current 2D layout; 'relayout' arranges the whole Field: wired Tinks run left to right, everything else reads like lines of text in a block about as wide as a screen, and every Box is made wider than tall. With 'relayout', pass 'order' to say what is read first.",
       inputSchema: {
         field: z.string().optional(),
         mode: z
           .enum(["deoverlap", "relayout"])
           .optional()
-          .describe("'deoverlap' (default) preserves current 2D arrangement while removing overlaps; 'relayout' performs full topological column layout."),
+          .describe("'deoverlap' (default) preserves current 2D arrangement while removing overlaps; 'relayout' arranges the whole Field."),
+        order: z.array(z.string()).optional().describe("relayout only: ids of Boxes and loose cards in the order a newcomer should read them."),
       },
       _meta: INLINE_META,
     },
     async (args) => {
       const fieldName = args.field || "main";
       const mode = args.mode === "relayout" ? "relayout" : "deoverlap";
-      const doc = store.tidyField(fieldName, mode);
+      const doc = store.tidyField(fieldName, mode, args.order);
       touch(fieldName, `field_tidy:${mode}`);
       onFieldChanged?.(fieldName);
       const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
@@ -1076,58 +1076,6 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
             text: `Tidied \`${fieldName}\` using mode \`${mode}\` (${doc.cards.length} cards, ${doc.boxes.length} boxes spaced with zero overlap).`,
           },
         ],
-        structuredContent: asRecord(snapshot),
-      };
-    },
-  );
-
-  // 15b. field_layout_review and field_layout: deciding a layout, then doing it
-  server.registerTool(
-    "field_layout_review",
-    {
-      title: "Review Field Layout",
-      description:
-        "Read-only. Measures the Field's layout (size and shape, overlaps, empty space, box sizes, loose cards, AI cards far from what they read) and returns problems plus a ranked list of layout forms with reasons. Call this before field_layout to decide which form suits the Field.",
-      inputSchema: { field: z.string().optional() },
-      _meta: INLINE_META,
-    },
-    async (args) => {
-      const fieldName = args.field || "main";
-      const review = reviewLayout(store.load(fieldName));
-      const lines = [
-        `Layout of \`${fieldName}\`: ${review.metrics.cards} cards, ${review.metrics.boxes} boxes, ${review.metrics.wires} wires, ${review.metrics.width}x${review.metrics.height}px.`,
-        review.problems.length ? `Problems:\n${review.problems.map((p) => `- ${p}`).join("\n")}` : "No layout problems found.",
-        `Forms (best first):\n${(review.recommend.length ? review.recommend : [{ form: "grid", score: 1, why: "A neutral default." }]).map((r) => `- ${r.form}: ${r.why}`).join("\n")}`,
-      ];
-      return { content: [{ type: "text", text: lines.join("\n\n") }], structuredContent: asRecord({ review }) };
-    },
-  );
-
-  server.registerTool(
-    "field_layout",
-    {
-      title: "Lay Out Field",
-      description:
-        "Arranges the Field's boxes and loose cards in a chosen form, with no overlaps: 'grid' (reading order, wrapping; the default), 'columns' (kanban: one box per column), 'row' (a sequence or timeline), 'radial' (a mind map: first item in the middle), 'flow' (wired Tinks as columns left to right). Pass 'order' (box and card ids in the order they should be read: overview first, then the story) so the result reads right; anything left out follows top to bottom. Every box is also reflowed into a landscape block, so no box stays a tall narrow column. 'radial' only suits 4 to 12 compact boxes; otherwise it falls back to grid. Pinned cards stay put. You decide the form and order; this does the geometry. Undo with field_undo.",
-      inputSchema: {
-        field: z.string().optional(),
-        form: z.enum(LAYOUT_FORMS),
-        order: z.array(z.string()).optional().describe("Ids of boxes and loose cards, in reading order."),
-        center: z.string().optional().describe("radial only: id of the box or card to put in the middle."),
-        includePinned: z.boolean().optional().describe("Also move cards a person pinned by hand. Default false."),
-        boxColumns: z.number().int().min(1).max(8).optional().describe("Columns of cards inside each box. Default: chosen per box so every box comes out wider than tall."),
-      },
-      _meta: INLINE_META,
-    },
-    async (args) => {
-      const fieldName = args.field || "main";
-      const { doc, moved, form: used, note } = store.layoutField(fieldName, args.form, { order: args.order, center: args.center, includePinned: args.includePinned, boxColumns: args.boxColumns });
-      touch(fieldName, `field_layout:${args.form}`);
-      onFieldChanged?.(fieldName);
-      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
-      const after = reviewLayout(doc);
-      return {
-        content: [{ type: "text", text: `Laid out \`${fieldName}\` as ${used} (${moved} boxes and loose cards placed, now ${after.metrics.width}x${after.metrics.height}px).${note ? `\n${note}` : ""}${after.problems.length ? `\nStill to fix:\n${after.problems.map((p) => `- ${p}`).join("\n")}` : ""}` }],
         structuredContent: asRecord(snapshot),
       };
     },

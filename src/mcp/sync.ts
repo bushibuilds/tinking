@@ -99,6 +99,7 @@ export interface AppSyncRequest {
   userResizedH?: boolean;
   lineIndex?: number;
   mode?: "deoverlap" | "relayout";
+  order?: string[];
   heights?: Record<string, number>;
   followUp?: string;
   message?: string;
@@ -743,7 +744,7 @@ async function handleAppSyncAction(
     }
     case "tidy": {
       const mode = input.mode === "relayout" ? "relayout" : "deoverlap";
-      const doc = store.tidyField(fieldName, mode);
+      const doc = store.tidyField(fieldName, mode, Array.isArray(input.order) ? input.order : undefined);
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor, doc);
     }

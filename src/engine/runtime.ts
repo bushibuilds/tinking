@@ -105,7 +105,6 @@ import {
   syncBoxMembership,
   syncSingleCardBoxMembership,
 } from "./spatial.js";
-import { applyLayout, type LayoutForm, type LayoutOptions } from "./layout.js";
 import type { DispatchSupervisor } from "./supervisor.js";
 
 function seedCardPlacement(
@@ -2578,24 +2577,16 @@ export class FieldStore {
   tidyField(
     fieldName: string,
     mode: "deoverlap" | "relayout" = "deoverlap",
+    order?: string[],
   ): FieldDocument {
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
       if (mode === "relayout") {
-        autoLayoutField(doc);
+        autoLayoutField(doc, order);
       } else {
         resolveFieldOverlaps(doc);
       }
       return this.save(doc, true);
-    });
-  }
-
-  /** Arranges the Field in one of the named forms (see layout.ts). The caller picks the form and the order. */
-  layoutField(fieldName: string, form: LayoutForm, opts: LayoutOptions = {}): { doc: FieldDocument; moved: number; form: LayoutForm; note?: string } {
-    return withFieldLock(this.dataDir, fieldName, () => {
-      const doc = this.load(fieldName);
-      const { moved, form: used, note } = applyLayout(doc, form, opts);
-      return { doc: this.save(doc, true), moved, form: used, note };
     });
   }
 
