@@ -888,7 +888,6 @@ function uxSig(card: Card, state: RenderState): string {
 const mountedCards = new Map<string, { el: HTMLElement; sig: string }>();
 const mountedBoxes = new Map<string, { el: HTMLElement; sig: string }>();
 const mountedWires = new Map<string, { g: SVGGElement; sig: string }>();
-const wireDefsReady = new WeakSet<SVGSVGElement>();
 let draftWirePathEl: SVGPathElement | null = null;
 
 export function clearRetainedDom(): void {
@@ -910,30 +909,6 @@ export function getMountedCardEl(cardId: string): HTMLElement | null {
 
 export function getMountedBoxEl(boxId: string): HTMLElement | null {
   return mountedBoxes.get(boxId)?.el ?? null;
-}
-
-function ensureWireDefs(svg: SVGSVGElement): void {
-  if (wireDefsReady.has(svg)) return;
-  const ns = "http://www.w3.org/2000/svg";
-  const defs = document.createElementNS(ns, "defs");
-  (Object.keys(WIRE_BADGE_MAP) as WireKind[]).forEach((kind) => {
-    const marker = document.createElementNS(ns, "marker");
-    marker.setAttribute("id", `arrow-${kind}`);
-    marker.setAttribute("viewBox", "0 0 10 10");
-    marker.setAttribute("refX", "8.5");
-    marker.setAttribute("refY", "5");
-    marker.setAttribute("markerWidth", "6.5");
-    marker.setAttribute("markerHeight", "6.5");
-    marker.setAttribute("orient", "auto-start-reverse");
-
-    const poly = document.createElementNS(ns, "path");
-    poly.setAttribute("d", "M 0 1.2 L 9 5 L 0 8.8 z");
-    poly.setAttribute("fill", WIRE_BADGE_MAP[kind].colorVar);
-    marker.appendChild(poly);
-    defs.appendChild(marker);
-  });
-  svg.appendChild(defs);
-  wireDefsReady.add(svg);
 }
 
 function buildWireGroupElement(
@@ -969,11 +944,22 @@ function buildWireGroupElement(
   if (meta.dashed || isUnarmed) {
     path.setAttribute("stroke-dasharray", isUnarmed ? "5 4" : "6 4");
   }
-  path.setAttribute("marker-end", `url(#arrow-${wire.kind})`);
+
+  // The arrowhead is a plain triangle on the end of the line. (An SVG marker is redrawn by Safari
+  // at every step of a zoom at several times the cost of the line it sits on.)
+  const arrow = document.createElementNS(ns, "path");
+  arrow.setAttribute("class", "wire-arrow");
+  const from = curve.p2.x === curve.p3.x && curve.p2.y === curve.p3.y ? curve.p0 : curve.p2;
+  const len = Math.hypot(curve.p3.x - from.x, curve.p3.y - from.y) || 1;
+  const ux = (curve.p3.x - from.x) / len, uy = (curve.p3.y - from.y) / len;
+  const tx = curve.p3.x + ux * 1.5, ty = curve.p3.y + uy * 1.5, bx = tx - ux * 13, by = ty - uy * 13;
+  arrow.setAttribute("d", `M${tx.toFixed(1)} ${ty.toFixed(1)}L${(bx - uy * 5.5).toFixed(1)} ${(by + ux * 5.5).toFixed(1)}L${(bx + uy * 5.5).toFixed(1)} ${(by - ux * 5.5).toFixed(1)}Z`);
+  arrow.setAttribute("fill", isUnarmed ? "var(--warning)" : meta.colorVar);
 
   g.appendChild(hit);
   g.appendChild(halo);
   g.appendChild(path);
+  g.appendChild(arrow);
 
   const badgeG = document.createElementNS(ns, "g");
   badgeG.setAttribute("class", "wire-badge-group");
@@ -1021,7 +1007,6 @@ export function updateIncidentWireDom(
   handlers: RenderHandlers,
 ): void {
   if (wires.length === 0) return;
-  ensureWireDefs(svg);
   const { doc, wireTrust } = state.snapshot;
 
   for (const wire of wires) {
@@ -1192,7 +1177,6 @@ export function renderWires(
 ): void {
   const { doc, wireTrust } = state.snapshot;
   const ns = "http://www.w3.org/2000/svg";
-  ensureWireDefs(svg);
 
   const wiresToRender = state.visibleWires ?? doc.wires;
   const keepWireIds = new Set<string>();
@@ -2191,6 +2175,7 @@ function mediaImg(cls: string, src: string, alt: string, card: Card, handlers: R
   img.src = src;
   img.alt = alt;
   img.loading = "lazy";
+  img.decoding = "async";
   img.draggable = false;
   img.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
   img.addEventListener("dblclick", (e) => {
@@ -2404,6 +2389,7 @@ function renderEmbedVideoSegment(
     poster.src = posterSrc;
     poster.alt = title;
     poster.loading = "lazy";
+    poster.decoding = "async";
     poster.draggable = false;
     poster.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
     poster.addEventListener("error", () => {
@@ -2550,6 +2536,7 @@ function renderPdfViewerSegment(
       img.src = p.url;
       img.alt = `${title} — page ${p.page}`;
       img.loading = "lazy";
+      img.decoding = "async";
       img.draggable = false;
       if (p.page === 1) {
         img.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
@@ -3504,6 +3491,8 @@ export function renderCards(
     }
   }
 
+  // Only chat and shell Tinks draw less when small. Every other Tink is the same at any zoom, so
+  // crossing these lines must not rebuild it (it used to rebuild every Tink in view, pictures and all).
   const zoomLodBucket =
     state.zoom < 0.48 ? 0 : state.zoom < 0.55 ? 1 : 2;
   const newlyMounted: Array<{ id: string; el: HTMLElement }> = [];
@@ -3573,7 +3562,7 @@ export function renderCards(
     const sketchSig = card.meta?.sketch ? `sk:${card.meta.sketch.strokes.length}` : "";
     const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
     const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
-    const contentSig = `${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+    const contentSig = `${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
     const existing = mountedCards.get(card.id);
     if (existing && existing.sig === contentSig) {

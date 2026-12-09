@@ -514,8 +514,31 @@ function zoomLodFor(z: number): number {
   return z < 0.48 ? 0 : z < 0.55 ? 1 : 2;
 }
 
+/**
+ * The lines and the ink are drawn at the size of the screen, never the size of the Field. Each layer
+ * sits in the board (so Tinks still cover lines) but undoes the board's zoom and reads the Field
+ * through a viewBox instead. The picture the browser keeps of them is one screen, at one scale, for
+ * good: a zoom redraws a few curves, where it used to redraw the whole Field under them.
+ */
+function frameVectorLayers(): void {
+  const w = viewport.clientWidth || viewportWidth || window.innerWidth || 1280;
+  const h = viewport.clientHeight || viewportHeight || window.innerHeight || 800;
+  const z = camera.zoom, x = -camera.x / z, y = -camera.y / z;
+  const box = `${x} ${y} ${w / z} ${h / z}`;
+  const css = `translate(${x}px, ${y}px) scale(${1 / z})`;
+  for (const svg of [wireLayer, inkLayer]) {
+    if (!svg) continue;
+    svg.setAttribute("viewBox", box);
+    svg.style.transform = css;
+    svg.style.width = `${w}px`;
+    svg.style.height = `${h}px`;
+  }
+  wireLayer.classList.toggle("far", z < 0.3);
+}
+
 function applyCameraTransform(): void {
   world.style.transform = `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})`;
+  frameVectorLayers();
   const step = 24 * camera.zoom;
   const hideDots = step < 7.5;
   if (hideDots !== lastAppliedBgHidden) {
@@ -577,7 +600,6 @@ function scheduleViewportFrame(): void {
     const lod = zoomLodFor(camera.zoom);
     const needsImmediateCull =
       isMacroMode ||
-      camera.zoom < 0.24 ||
       Number.isNaN(lastCulledCam.x) ||
       lod !== lastCulledCam.lod ||
       activeDrag?.kind === "wire" ||
@@ -1683,6 +1705,9 @@ function getViewportWorldBounds(overscanPx = 420): {
 
 let lastRenderedInkSig = "";
 
+/** Fields up to this many Tinks are kept whole on the board (see syncViewportDomOrMacro). */
+const WHOLE_FIELD_MAX = 120;
+
 function syncViewportDomOrMacro(): void {
   lastCulledCam = { x: camera.x, y: camera.y, zoom: camera.zoom, lod: zoomLodFor(camera.zoom) };
   // Snapshot chat transcript scroll positions and focused composer before incremental DOM diff
@@ -1698,7 +1723,10 @@ function syncViewportDomOrMacro(): void {
   const composerSelStart = focusedChatComposerId && activeEl ? activeEl.selectionStart : null;
   const composerSelEnd = focusedChatComposerId && activeEl ? activeEl.selectionEnd : null;
 
-  const vb = getViewportWorldBounds(420);
+  // A Field of ordinary size is simply all there: nothing is built or thrown away as you move, so
+  // moving costs nothing. Only a crowd is drawn by what is in view.
+  const far = 1e9;
+  const vb = spatialIndex.cardById.size <= WHOLE_FIELD_MAX ? { minX: -far, minY: -far, maxX: far, maxY: far } : getViewportWorldBounds(420);
   const q = spatialIndex.queryViewport(vb.minX, vb.minY, vb.maxX, vb.maxY);
   lastVisibleCardCount = q.cards.length;
 
@@ -1707,9 +1735,12 @@ function syncViewportDomOrMacro(): void {
       ? { x1: activeDrag.x1, y1: activeDrag.y1, x2: activeDrag.x2, y2: activeDrag.y2 }
       : null;
 
+  // The small pictures are for crowds. How far out you are does not matter: a Field of thirty Tinks
+  // stays real at any zoom, so looking at the whole board never swaps it for a drawing of itself.
+  // Leaving takes fewer than entering, so the edge of a crowd does not flicker between the two.
   isMacroMode =
     Boolean(macroRenderer) &&
-    (camera.zoom < 0.24 || q.cards.length > 260 || q.wires.length > 320);
+    (q.cards.length > (isMacroMode ? 200 : 260) || q.wires.length > (isMacroMode ? 260 : 320));
 
   if (isMacroMode && macroRenderer) {
     const promotedIds = new Set<string>(selectedCardIds);

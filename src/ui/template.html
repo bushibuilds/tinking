@@ -192,7 +192,7 @@ button.btn:disabled{opacity:0.48;cursor:default}
 #canvas-viewport.mode-wire{cursor:crosshair}
 #canvas-viewport.mode-sketch{cursor:crosshair}
 #canvas-viewport.mode-sketch #box-layer,#canvas-viewport.mode-sketch #wire-layer,#canvas-viewport.mode-sketch #card-layer{pointer-events:none!important}
-#ink-layer{position:absolute;top:0;left:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:22}
+#ink-layer{position:absolute;top:0;left:0;transform-origin:0 0;overflow:hidden;pointer-events:none;z-index:22;will-change:transform}
 .fw-field-stroke{pointer-events:none}
 .fw-field-stroke.is-default-ink{stroke:#1d1d1b}
 :root[data-theme="dark"] .fw-field-stroke.is-default-ink{stroke:#f2f1ec}
@@ -200,11 +200,16 @@ button.btn:disabled{opacity:0.48;cursor:default}
 #macro-canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;display:none}
 #world{position:absolute;top:0;left:0;width:0;height:0;transform-origin:0 0;will-change:transform}
 #box-layer, #card-layer{position:absolute;top:0;left:0}
-#wire-layer{position:absolute;top:0;left:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:12}
-#wire-layer .wire-hit{fill:none;stroke:transparent;stroke-width:24;cursor:pointer;pointer-events:stroke}
-#wire-layer .wire-halo{fill:none;stroke:var(--accent);stroke-width:8;stroke-linecap:round;opacity:0;pointer-events:none;transition:opacity 0.16s ease}
-#wire-layer .wire-group:hover .wire-halo{opacity:0.1}
-#wire-layer .wire-group.selected .wire-halo{opacity:0.24}
+/* The lines and the ink are each one screen-sized picture at a fixed scale (frameVectorLayers in app.ts). */
+#wire-layer{position:absolute;top:0;left:0;transform-origin:0 0;overflow:hidden;pointer-events:none;z-index:12;will-change:transform}
+/* The wide strip that catches the hand, and the glow, are not drawn until needed: hidden things cost nothing. */
+#wire-layer .wire-hit{fill:none;stroke:transparent;stroke-width:24;cursor:pointer;pointer-events:stroke;visibility:hidden}
+#wire-layer .wire-arrow{pointer-events:none}
+#wire-layer .wire-halo{fill:none;stroke:var(--accent);stroke-width:8;stroke-linecap:round;visibility:hidden;pointer-events:none}
+#wire-layer .wire-group:hover .wire-halo{visibility:visible;opacity:0.1}
+#wire-layer .wire-group.selected .wire-halo{visibility:visible;opacity:0.24}
+/* Far out, a label is a speck: the lines alone are drawn. */
+#wire-layer.far .wire-badge-group{visibility:hidden}
 #wire-layer .wire-path{fill:none;stroke-width:2.25;stroke-linecap:round;pointer-events:none;transition:stroke-width 0.16s ease}
 #wire-layer .wire-group:hover .wire-path{stroke-width:2.8}
 #wire-layer .wire-group.selected .wire-path{stroke-width:3.4}

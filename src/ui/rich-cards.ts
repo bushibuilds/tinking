@@ -558,6 +558,7 @@ export function renderSocialPostSegment(
     img.src = assetUrl;
     img.alt = s.authorName;
     img.loading = "lazy";
+    img.decoding = "async";
     img.draggable = false;
     img.addEventListener("dblclick", (e) => {
       e.stopPropagation();
