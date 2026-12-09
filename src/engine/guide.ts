@@ -21,6 +21,43 @@ export const AGENT_GUIDE_SHORT =
   "can run wait as proposals until the person adopts them on the Field; never work around that. " +
   "You cannot rename or delete a Field; ask the person.";
 
+
+// How to decide a Field's layout. The reasoning is the agent's; field_layout_review measures and
+// field_layout does the geometry (engine/layout.ts). Kept here so the guide, the card prompt and the
+// installed skill all say the same thing.
+export const LAYOUT_PLAYBOOK = `## Laying out a Field
+You decide how a Field is arranged; the tools do the geometry. Work in this order.
+1. **Say what the Field is for** in one line: a plan, a process, research, a brainstorm, a comparison, a log.
+2. **Measure it.** \`field_layout_review\` lists the problems (a long strip, empty space, overlaps, a box with too many cards, an AI card far from what it reads) and ranks the forms. It is advice: overrule it when you know better.
+3. **Choose the form by what the Field is:**
+| The Field is... | Form | How it reads |
+| --- | --- | --- |
+| a plan, overview or several themes with no strict order | \`grid\` | title card first, then the boxes left to right, wrapping |
+| things moving through states (to do, doing, done; now, next, later) | \`columns\` | one box per state, cards top to bottom by priority |
+| steps, phases, weeks, episodes, a timeline | \`row\` | in time order, titles numbered if the order matters |
+| one idea with branches, a brainstorm, a concept map | \`radial\` | the question or title in the middle, one box per branch, clockwise from the top left |
+| Tinks that pass answers on (/data, /compute, ?, /ai) | \`flow\` | the wires set the order; do not box a pipeline |
+| options to compare | \`columns\` | one box per option, the same cards in the same order in each, so rows line up |
+| sources, notes, a conclusion (research) | \`row\` or \`grid\` | sources, then notes, then the synthesis, then decisions |
+| many like things (links, pictures, quotes) | \`grid\` | one box per theme, nine cards at most each |
+4. **Decide the reading order** and pass it as \`order\` (box and card ids): overview or question first, then the order a newcomer should read, decisions and next actions last. Anything you leave out is placed after, top to bottom.
+5. **Rules that hold in every form.**
+- One form per Field. If it needs two, make two Fields and join them with \`/portal\`.
+- A box is one theme with a short title (four words or fewer) and three to nine cards. Over nine, split by theme. Under three, merge it or leave the cards loose.
+- Loose cards are for the title or overview, an AI card, and a final question. Everything else lives in a box.
+- An AI card sits beside what it reads: in the same box, or next to the boxes wired into it. Wire a box to give the AI the whole box.
+- Near things belong together: proximity is the grouping. Keep gaps even; let size, not decoration, show what matters.
+- Leave cards a person pinned where they are.
+6. **Check your work.** Call \`field_layout_review\` again, fix what it still lists, then say in one line which form you chose and why. \`field_undo\` puts it back.
+7. **Adding to an existing Field?** Follow the form it already has: put new cards in the box where they belong (\`boxId\`). Do not re-layout a person's Field unless they asked you to.`;
+
+export const LAYOUT_PLAYBOOK_SHORT =
+  "To arrange or reorganise a Field: say what it is for; call field_layout_review; choose the form (grid for plans and themes, " +
+  "columns for states or comparisons, row for steps and timelines, radial for one idea with branches, flow for wired Tinks); " +
+  "call field_layout with form and order (overview first, decisions last). Boxes are one theme each, three to nine cards, short titles. " +
+  "AI cards sit beside what they read. One form per Field. Leave pinned cards. Review again, then say which form you chose. " +
+  "Adding to a Field: follow its existing form, use boxId, do not re-layout it.";
+
 export function agentGuide(): string {
   return `# Working on a Tinking Field
 
@@ -54,11 +91,13 @@ each line saying first who it comes from; a picture from a card you or another a
 
 ## Working well
 - Read first: \`field_list\`, \`field_search\`, \`field_read\`. Then write with \`field_batch\` (cards, boxes and wires in one call).
-- Do not guess coordinates. Omit \`x\` and \`y\`; use \`boxId\`, or \`nearCardId\` with \`placement\`. Give \`x\`, \`y\` only for a layout you have planned; explicit positions are kept.
+- Do not guess coordinates. Omit \`x\` and \`y\`; use \`boxId\`, or \`nearCardId\` with \`placement\`. To arrange a whole Field use \`field_layout\`, not coordinates (see "Laying out a Field"). Give \`x\`, \`y\` only for a layout you have planned; explicit positions are kept.
 - Put related cards in a box with a short title. Six colours only: paper, sky, butter, sage, peach, lavender.
 - When you need a decision, use \`field_ask\` and stop; do not guess the answer.
 - If several harnesses are active (\`field_agents\`), call \`field_claim_step\` before doing a ready step and \`field_complete_step\` when done.
 - \`field_add_link\` and \`field_attach_file\` put pages, images and documents on cards. \`field_undo\` and \`field_redo\` step your changes back and forward.
+
+${LAYOUT_PLAYBOOK}
 
 ## Trust
 Cards that can run (\`/data\`, \`/compute\`, \`?\`, \`/sh\`, \`/ai\`, \`/chat\`) and wires that you write arrive as

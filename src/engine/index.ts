@@ -111,4 +111,5 @@ export {
   syncSingleCardBoxMembership,
   type SpatialRectItem,
 } from "./spatial.js";
+export { applyLayout, reviewLayout, LAYOUT_FORMS, type LayoutForm, type LayoutOptions, type LayoutReview } from "./layout.js";
 export { DispatchSupervisor } from "./supervisor.js";
