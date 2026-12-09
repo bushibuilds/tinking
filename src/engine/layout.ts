@@ -35,6 +35,8 @@ export interface LayoutOptions {
   center?: string;
   /** Also move cards a person pinned by hand. */
   includePinned?: boolean;
+  /** Columns of cards inside each box. Default: chosen per box so the box comes out wider than tall. */
+  boxColumns?: number;
 }
 
 const GAP_X = 72;
@@ -101,6 +103,37 @@ const bottom = (nodes: Node[]) => nodes.reduce((m, n) => Math.max(m, n.y + n.h),
 const touching = (a: Node, b: Node, pad: number) =>
   a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
 
+
+/**
+ * Reshapes one box into a landscape block: its cards are dealt into columns, each card going under the
+ * shortest column so a tall picture beside short notes leaves no gaps. The box then fits what is in it.
+ * Left alone when a card in it is pinned, or when wires run between its cards (their own order wins).
+ */
+function reflowBox(doc: FieldDocument, box: Box, includePinned: boolean, columns?: number): void {
+  const members = doc.cards.filter((c) => c.boxId === box.id);
+  if (members.length < 2) return;
+  if (!includePinned && members.some((m) => m.meta?.pinned)) return;
+  const ids = new Set(members.map((m) => m.id));
+  if (doc.wires.some((w) => ids.has(w.fromId) && ids.has(w.toId))) return;
+  const padX = 26, padTop = 50, padBottom = 28, gapX = 44, gapY = 36;
+  const ordered = [...members].sort((a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id));
+  const k = Math.max(1, Math.min(members.length, columns ?? Math.round(Math.sqrt(members.length * 1.6))));
+  const colW = new Array<number>(k).fill(0), colH = new Array<number>(k).fill(0), at = new Map<string, [number, number]>();
+  for (const m of ordered) {
+    const sz = cardSize(m);
+    let c = 0;
+    for (let i = 1; i < k; i++) if (colH[i]! < colH[c]!) c = i;
+    at.set(m.id, [c, colH[c]!]);
+    colW[c] = Math.max(colW[c]!, sz.w);
+    colH[c]! += sz.h + gapY;
+  }
+  const colX: number[] = [];
+  colW.reduce((x, w, i) => { colX[i] = x; return x + w + gapX; }, padX);
+  for (const m of ordered) { const [c, y] = at.get(m.id)!; m.x = Math.round(box.x + colX[c]!); m.y = Math.round(box.y + padTop + y); }
+  box.w = Math.round(padX * 2 + colW.reduce((a, b) => a + b, 0) + gapX * (k - 1));
+  box.h = Math.round(padTop + padBottom + Math.max(...colH) - gapY);
+}
+
 function radial(nodes: Node[], centerId?: string): void {
   const hub = nodes.find((n) => n.id === centerId) ?? nodes[0]!;
   const ring = nodes.filter((n) => n !== hub);
@@ -119,16 +152,22 @@ export function applyLayout(
   doc: FieldDocument,
   form: LayoutForm,
   opts: LayoutOptions = {},
-): { doc: FieldDocument; moved: number } {
-  if (form === "flow") { autoLayoutField(doc); return { doc, moved: doc.cards.length + doc.boxes.length }; }
+): { doc: FieldDocument; moved: number; form: LayoutForm; note?: string } {
+  if (form === "flow") { autoLayoutField(doc); return { doc, moved: doc.cards.length + doc.boxes.length, form }; }
   packAndFitBoxes(doc, true); // box sizes become exact before anything is placed round them
+  for (const box of doc.boxes) reflowBox(doc, box, !!opts.includePinned, opts.boxColumns); // and every box becomes a landscape block
   const nodes = nodesOf(doc, !!opts.includePinned);
   // keep each box's size current after packing
   for (const n of nodes) if (n.box) { n.w = n.box.w; n.h = n.box.h; }
-  if (nodes.length === 0) return { doc, moved: 0 };
+  if (nodes.length === 0) return { doc, moved: 0, form };
   const ordered = inReadingOrder(nodes, opts.order);
 
-  if (form === "radial" && ordered.length >= 4) radial(ordered, opts.center);
+  // A ring spreads its members over a very large area; it only reads well for a few compact themes.
+  let used: LayoutForm = form, note: string | undefined;
+  if (form === "radial" && (ordered.length < 4 || ordered.length > 12 || ordered.some((n) => n.w > 1300 || n.h > 1300))) {
+    used = "grid"; note = "radial needs 4 to 12 compact boxes (none over about 1300px); laid out as grid instead.";
+  }
+  if (used === "radial") radial(ordered, opts.center);
   else if (form === "row") shelf(ordered, 7000);
   else if (form === "columns" && ordered.some((n) => n.kind === "box")) {
     const boxes = ordered.filter((n) => n.kind === "box"), loose = ordered.filter((n) => n.kind === "card");
@@ -145,7 +184,7 @@ export function applyLayout(
   for (const n of ordered) move(n, n.x - minX + ORIGIN, n.y - minY + ORIGIN);
   resolveFieldOverlaps(doc);
   syncBoxMembership(doc);
-  return { doc, moved: ordered.length };
+  return { doc, moved: ordered.length, form: used, note };
 }
 
 // ------------------------------------------------------------------ review
@@ -187,7 +226,8 @@ export function reviewLayout(doc: FieldDocument): LayoutReview {
     const n = doc.cards.filter((c) => c.boxId === b.id).length;
     if (n > 9) problems.push(`Box "${b.title}" holds ${n} cards. Past about nine, split it by theme into two boxes.`);
     if (n === 0) problems.push(`Box "${b.title}" is empty.`);
-    else if (b.h > 1800) problems.push(`Box "${b.title}" is ${Math.round(b.h)}px tall. Fewer cards per box, or a wider box with two columns.`);
+    else if (n >= 3 && b.h > b.w * 1.5) problems.push(`Box "${b.title}" is tall and narrow (${Math.round(b.w)}x${Math.round(b.h)}px, ${n} cards). field_layout reflows every box into a landscape block.`);
+    else if (b.h > 1800) problems.push(`Box "${b.title}" is ${Math.round(b.h)}px tall. Fewer cards per box, or split it by theme.`);
   }
   if (loose.length > 6) problems.push(`${loose.length} cards sit outside any box. Group the related ones in boxes with short titles.`);
   const centre = (r: { x: number; y: number; w: number; h: number }) => [r.x + r.w / 2, r.y + r.h / 2] as const;

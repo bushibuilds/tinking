@@ -35,14 +35,14 @@ You decide how a Field is arranged; the tools do the geometry. Work in this orde
 | a plan, overview or several themes with no strict order | \`grid\` | title card first, then the boxes left to right, wrapping |
 | things moving through states (to do, doing, done; now, next, later) | \`columns\` | one box per state, cards top to bottom by priority |
 | steps, phases, weeks, episodes, a timeline | \`row\` | in time order, titles numbered if the order matters |
-| one idea with branches, a brainstorm, a concept map | \`radial\` | the question or title in the middle, one box per branch, clockwise from the top left |
+| one idea with a few short branches (4 to 12 small boxes), a brainstorm | \`radial\` | the question or title in the middle, one box per branch, clockwise from the top left. Boards full of pictures, PDFs or long notes are not mind maps: use \`grid\` |
 | Tinks that pass answers on (/data, /compute, ?, /ai) | \`flow\` | the wires set the order; do not box a pipeline |
 | options to compare | \`columns\` | one box per option, the same cards in the same order in each, so rows line up |
 | sources, notes, a conclusion (research) | \`row\` or \`grid\` | sources, then notes, then the synthesis, then decisions |
 | many like things (links, pictures, quotes) | \`grid\` | one box per theme, nine cards at most each |
 4. **Decide the reading order** and pass it as \`order\` (box and card ids): overview or question first, then the order a newcomer should read, decisions and next actions last. Anything you leave out is placed after, top to bottom.
 5. **Rules that hold in every form.**
-- One form per Field. If it needs two, make two Fields and join them with \`/portal\`.
+- Shape matters as much as order: a box should be wider than tall and the whole Field roughly landscape. Tall narrow columns and wide empty gaps are the failure to avoid. \`field_layout\` reflows every box for you.\n- One form per Field. If it needs two, make two Fields and join them with \`/portal\`.
 - A box is one theme with a short title (four words or fewer) and three to nine cards. Over nine, split by theme. Under three, merge it or leave the cards loose.
 - Loose cards are for the title or overview, an AI card, and a final question. Everything else lives in a box.
 - An AI card sits beside what it reads: in the same box, or next to the boxes wired into it. Wire a box to give the AI the whole box.
@@ -53,7 +53,7 @@ You decide how a Field is arranged; the tools do the geometry. Work in this orde
 
 export const LAYOUT_PLAYBOOK_SHORT =
   "To arrange or reorganise a Field: say what it is for; call field_layout_review; choose the form (grid for plans and themes, " +
-  "columns for states or comparisons, row for steps and timelines, radial for one idea with branches, flow for wired Tinks); " +
+  "columns for states or comparisons, row for steps and timelines, radial only for a few small branches, flow for wired Tinks); " +
   "call field_layout with form and order (overview first, decisions last). Boxes are one theme each, three to nine cards, short titles. " +
   "AI cards sit beside what they read. One form per Field. Leave pinned cards. Review again, then say which form you chose. " +
   "Adding to a Field: follow its existing form, use boxId, do not re-layout it.";

@@ -123,6 +123,28 @@ describe("Layout: review and apply", () => {
     });
   });
 
+  it("a tall narrow box is reflowed into a landscape block, and radial refuses to sprawl", async () => {
+    await withStore((store) => {
+      const f = "t";
+      store.putCard(f, { id: "hub", text: "**Title**\nx", x: 80, y: 80, author: "agent:claude-code" });
+      for (let i = 0; i < 7; i++) {
+        store.putBox(f, { id: `b${i}`, title: `Theme ${i}`, x: 500 + i * 5, y: 200 + i * 2000, w: 300, h: 1900 });
+        for (let k = 0; k < 8; k++) store.putCard(f, { id: `c${i}_${k}`, text: `**Note ${k}**\nsome words about it`, x: 520, y: 260 + i * 2000 + k * 230, boxId: `b${i}`, author: "agent:claude-code" });
+      }
+      unpin(store, f);
+      assert.ok(reviewLayout(store.load(f)).problems.some((p) => /tall and narrow/.test(p)));
+      const res = store.layoutField(f, "radial", { center: "hub" }); // eight cards a box, boxes over 1300 tall once reflowed? they must not
+      for (const b of res.doc.boxes) assert.ok(b.w >= b.h * 0.7, `box ${b.id} ${b.w}x${b.h} is still a tall column`);
+      const r = reviewLayout(res.doc);
+      assert.ok(r.metrics.aspect < 1.6 && r.metrics.aspect > 0.4, `shape ${r.metrics.width}x${r.metrics.height}`);
+      assert.equal(r.metrics.overlaps, 0);
+      assert.ok(!r.problems.some((p) => /tall and narrow/.test(p)));
+      assert.ok(r.metrics.width < 7000 && r.metrics.height < 7000, `sprawl ${r.metrics.width}x${r.metrics.height}`);
+      const g = store.layoutField(f, "grid", { boxColumns: 2 }).doc;
+      assert.ok(g.boxes.every((b) => b.w > 400));
+    });
+  });
+
   it("the playbook reaches the agent: in the guide and in the card prompt", () => {
     assert.match(agentGuide(), /Laying out a Field/);
     assert.match(agentGuide(), /field_layout_review/);

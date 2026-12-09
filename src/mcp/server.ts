@@ -1108,25 +1108,26 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     {
       title: "Lay Out Field",
       description:
-        "Arranges the Field's boxes and loose cards in a chosen form, with no overlaps: 'grid' (reading order, wrapping; the default), 'columns' (kanban: one box per column), 'row' (a sequence or timeline), 'radial' (a mind map: first item in the middle), 'flow' (wired Tinks as columns left to right). Pass 'order' (box and card ids in the order they should be read: overview first, then the story) so the result reads right; anything left out follows top to bottom. Pinned cards stay put. You decide the form and order; this does the geometry. Undo with field_undo.",
+        "Arranges the Field's boxes and loose cards in a chosen form, with no overlaps: 'grid' (reading order, wrapping; the default), 'columns' (kanban: one box per column), 'row' (a sequence or timeline), 'radial' (a mind map: first item in the middle), 'flow' (wired Tinks as columns left to right). Pass 'order' (box and card ids in the order they should be read: overview first, then the story) so the result reads right; anything left out follows top to bottom. Every box is also reflowed into a landscape block, so no box stays a tall narrow column. 'radial' only suits 4 to 12 compact boxes; otherwise it falls back to grid. Pinned cards stay put. You decide the form and order; this does the geometry. Undo with field_undo.",
       inputSchema: {
         field: z.string().optional(),
         form: z.enum(LAYOUT_FORMS),
         order: z.array(z.string()).optional().describe("Ids of boxes and loose cards, in reading order."),
         center: z.string().optional().describe("radial only: id of the box or card to put in the middle."),
         includePinned: z.boolean().optional().describe("Also move cards a person pinned by hand. Default false."),
+        boxColumns: z.number().int().min(1).max(8).optional().describe("Columns of cards inside each box. Default: chosen per box so every box comes out wider than tall."),
       },
       _meta: INLINE_META,
     },
     async (args) => {
       const fieldName = args.field || "main";
-      const { doc, moved } = store.layoutField(fieldName, args.form, { order: args.order, center: args.center, includePinned: args.includePinned });
+      const { doc, moved, form: used, note } = store.layoutField(fieldName, args.form, { order: args.order, center: args.center, includePinned: args.includePinned, boxColumns: args.boxColumns });
       touch(fieldName, `field_layout:${args.form}`);
       onFieldChanged?.(fieldName);
       const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
       const after = reviewLayout(doc);
       return {
-        content: [{ type: "text", text: `Laid out \`${fieldName}\` as ${args.form} (${moved} boxes and loose cards placed, now ${after.metrics.width}x${after.metrics.height}px).${after.problems.length ? `\nStill to fix:\n${after.problems.map((p) => `- ${p}`).join("\n")}` : ""}` }],
+        content: [{ type: "text", text: `Laid out \`${fieldName}\` as ${used} (${moved} boxes and loose cards placed, now ${after.metrics.width}x${after.metrics.height}px).${note ? `\n${note}` : ""}${after.problems.length ? `\nStill to fix:\n${after.problems.map((p) => `- ${p}`).join("\n")}` : ""}` }],
         structuredContent: asRecord(snapshot),
       };
     },

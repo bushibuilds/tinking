@@ -2591,11 +2591,11 @@ export class FieldStore {
   }
 
   /** Arranges the Field in one of the named forms (see layout.ts). The caller picks the form and the order. */
-  layoutField(fieldName: string, form: LayoutForm, opts: LayoutOptions = {}): { doc: FieldDocument; moved: number } {
+  layoutField(fieldName: string, form: LayoutForm, opts: LayoutOptions = {}): { doc: FieldDocument; moved: number; form: LayoutForm; note?: string } {
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
-      const { moved } = applyLayout(doc, form, opts);
-      return { doc: this.save(doc, true), moved };
+      const { moved, form: used, note } = applyLayout(doc, form, opts);
+      return { doc: this.save(doc, true), moved, form: used, note };
     });
   }
 
