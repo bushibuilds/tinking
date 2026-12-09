@@ -18,9 +18,9 @@ import {
 } from "../mcp/sync.js";
 import type { LocalEngine, StorageStatus } from "./transport.js";
 
-const PASSIVE = new Set(["get", "report_heights", "search", "peek_field"]);
+const PASSIVE = new Set(["get", "report_heights", "search", "peek_field", "list_apple_notes", "get_apple_note"]);
 /** app_sync actions that only read. */
-const READ_ONLY = new Set(["get", "search", "peek_field"]);
+const READ_ONLY = new Set(["get", "search", "peek_field", "list_apple_notes", "get_apple_note"]);
 /** How many times a request is run again after another tab wrote first. */
 const MAX_RETRIES = 4;
 

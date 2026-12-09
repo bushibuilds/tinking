@@ -162,7 +162,6 @@ export function renderGitHubSegment(
     if (descText) {
       const desc = document.createElement("div");
       desc.className = "fw-unfurl-desc";
-      desc.style.webkitLineClamp = "3";
       desc.textContent = descText;
       wrap.appendChild(desc);
     }

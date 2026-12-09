@@ -38,6 +38,7 @@ import {
   isOfficeAttachment,
   parseClientMapUrl,
   parseGoogleWorkspaceDocUrl,
+  renderAppleNoteUnfurlSegment,
   renderEmbedAudioSegment,
   renderGoogleDocStripSegment,
   renderMapSegment,
@@ -1455,8 +1456,28 @@ export function renderBoxes(
   }
 }
 
+function computeTableBudgets(
+  card: Card,
+  effW: number,
+  isExpanded: boolean,
+): { cols: number; rows: number } {
+  const cols = isExpanded
+    ? Math.max(6, Math.min(20, Math.floor((effW - 16) / 76)))
+    : card.meta?.userResized
+      ? Math.max(3, Math.min(18, Math.floor((effW - 16) / 86)))
+      : 3;
+  const rows =
+    card.meta?.userResizedH && card.h
+      ? Math.max(3, Math.min(100, Math.floor((card.h - 74) / 23)))
+      : isExpanded
+        ? 14
+        : 3;
+  return { cols, rows };
+}
+
 function renderStructuredOutputPreview(
   card: Card,
+  effW: number,
   isExpanded: boolean,
   handlers: RenderHandlers,
 ): HTMLElement | null {
@@ -1465,8 +1486,9 @@ function renderStructuredOutputPreview(
 
   const box = document.createElement("div");
   box.className = "fw-data-preview";
+  const budgets = computeTableBudgets(card, effW, isExpanded);
 
-  // Array of plain objects -> sleek compact mini-table!
+  // Array of plain objects -> sleek scalable mini-table!
   if (
     Array.isArray(val) &&
     val.length > 0 &&
@@ -1476,19 +1498,26 @@ function renderStructuredOutputPreview(
   ) {
     const rows = val as Array<Record<string, unknown>>;
     const allCols = Object.keys(rows[0]);
-    const showCols = isExpanded ? allCols.slice(0, 6) : allCols.slice(0, 3);
-    const showRows = isExpanded ? rows.slice(0, 12) : rows.slice(0, 3);
+    const showCols = allCols.slice(0, budgets.cols);
+    const showRows = rows.slice(0, budgets.rows);
+    const clipped = showRows.length < rows.length || showCols.length < allCols.length;
+    const countLabel = clipped
+      ? `${showRows.length}/${rows.length} rows · ${showCols.length}/${allCols.length} cols`
+      : `${rows.length} row${rows.length === 1 ? "" : "s"} · ${allCols.length} col${allCols.length === 1 ? "" : "s"}`;
 
     const bar = document.createElement("button");
     bar.type = "button";
     bar.className = "fw-data-bar";
     bar.setAttribute("aria-label", isExpanded ? "Collapse data table" : "Expand data table");
-    bar.innerHTML = `<span>${rows.length} row${rows.length === 1 ? "" : "s"} · ${allCols.length} col${allCols.length === 1 ? "" : "s"}</span><span>${isExpanded ? "▴" : "▾"}</span>`;
+    bar.innerHTML = `<span>${countLabel}</span><span>${isExpanded ? "▴" : "▾"}</span>`;
     bar.addEventListener("click", (e) => {
       e.stopPropagation();
       handlers.onToggleResultExpand(card.id);
     });
     box.appendChild(bar);
+
+    const scrollWrap = document.createElement("div");
+    scrollWrap.className = "fw-table-scroll";
 
     const table = document.createElement("table");
     table.className = "fw-mini-table";
@@ -1514,13 +1543,15 @@ function renderStructuredOutputPreview(
       tbody.appendChild(tr);
     }
     table.appendChild(tbody);
-    box.appendChild(table);
+    scrollWrap.appendChild(table);
+    box.appendChild(scrollWrap);
     return box;
   }
 
   // Scalar or plain object or string -> clean compact preview
   let summaryLabel = "output";
   let bodyText = "";
+  const itemLimit = card.meta?.userResizedH ? Math.max(8, budgets.rows * 2) : isExpanded ? 20 : 5;
   if (typeof val === "string") {
     summaryLabel = `${val.length} chars`;
     bodyText = val;
@@ -1529,12 +1560,12 @@ function renderStructuredOutputPreview(
     bodyText = String(val);
   } else if (Array.isArray(val)) {
     summaryLabel = `${val.length} item${val.length === 1 ? "" : "s"}`;
-    bodyText = val.slice(0, isExpanded ? 20 : 5).map((v) => String(v)).join("\n");
+    bodyText = val.slice(0, itemLimit).map((v) => String(v)).join("\n");
   } else if (typeof val === "object") {
     const entries = Object.entries(val as Record<string, unknown>);
     summaryLabel = `${entries.length} field${entries.length === 1 ? "" : "s"}`;
     bodyText = entries
-      .slice(0, isExpanded ? 16 : 4)
+      .slice(0, itemLimit)
       .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
       .join("\n");
   }
@@ -1886,6 +1917,17 @@ function parseClientRichLinkFallback(rawLine: string): UnfurledLink | null {
       title: mapInfo.label,
       kind: "map",
       map: mapInfo,
+      fetchedAt: "",
+    };
+  }
+  if (host === "icloud.com" && parts[0] === "notes" && parts[1]) {
+    return {
+      url: trimmed,
+      domain: "icloud.com",
+      title: "Shared Apple Note",
+      description: "Shared iCloud Apple Note — click Open in Notes ↗ to view.",
+      kind: "apple_note",
+      appleNote: { title: "Shared Apple Note", folder: "iCloud Shared", sharedUrl: trimmed },
       fetchedAt: "",
     };
   }
@@ -2618,6 +2660,7 @@ function renderMediaSegments(
   isPlayingVideo = false,
   isEmbedRestricted = false,
   isPdfQuotesOpen = false,
+  isExpanded = false,
 ): HTMLElement | null {
   const attachments = card.meta?.attachments || [];
   const unfurls = card.meta?.unfurls ? Object.values(card.meta.unfurls) : [];
@@ -2732,11 +2775,12 @@ function renderMediaSegments(
         const isMd = isMarkdownAttachment(att);
         const isCode = !isMd && isCodeFilename(att.name);
         const ex = document.createElement(isCode ? "pre" : "div");
+        const expCls = isExpanded ? " expanded" : "";
         ex.className = isMd
-          ? "fw-doc-excerpt is-markdown chat-md"
+          ? `fw-doc-excerpt is-markdown chat-md${expCls}`
           : isCode
-            ? "fw-doc-excerpt fw-code-pre"
-            : "fw-doc-excerpt";
+            ? `fw-doc-excerpt fw-code-pre${expCls}`
+            : `fw-doc-excerpt${expCls}`;
         if (isMd) {
           ex.innerHTML = renderChatMarkdown(displayText);
         } else if (isCode) {
@@ -2745,6 +2789,17 @@ function renderMediaSegments(
           ex.textContent = displayText;
         }
         chip.appendChild(ex);
+        const docLineCount = displayText.split("\n").length;
+        if (!card.meta?.userResizedH && (docLineCount > 12 || displayText.length > 640)) {
+          const more = document.createElement("button");
+          more.type = "button";
+          more.className = "show-all";
+          more.dataset.showAll = card.id;
+          more.textContent = isExpanded
+            ? "▴ Compact scrollable view"
+            : `↕ Scrollable (${docLineCount} lines) · Expand`;
+          chip.appendChild(more);
+        }
 
         // If the stored excerpt was truncated on an older Field and the asset is available, hydrate full text!
         if (
@@ -2831,6 +2886,8 @@ function renderMediaSegments(
       if (el) stack.appendChild(el);
     } else if (!framelessMediaOnly && link.kind === "map" && link.map) {
       stack.appendChild(renderMapSegment(card.id, link.url, link.map, handlers.onOpenLink, copyTextToClipboard));
+    } else if (!framelessMediaOnly && link.kind === "apple_note") {
+      stack.appendChild(renderAppleNoteUnfurlSegment(card.id, link, handlers.onOpenLink));
     } else if (!framelessMediaOnly && parseGoogleWorkspaceDocUrl(link.url)) {
       stack.appendChild(
         renderGoogleDocStripSegment(link, parseGoogleWorkspaceDocUrl(link.url)!, assetUrl, handlers.onOpenLink),
@@ -3491,27 +3548,57 @@ export function renderCards(
       }
     }
     let portalSig = "";
-    if (handlers.resolveFieldPreview && card.text.includes("[[field:")) {
+    if (
+      handlers.resolveFieldPreview &&
+      (card.text.includes("[[field:") || /^\s*\/(?:portal|board|field|doorway)\s/i.test(card.text))
+    ) {
       for (const tf of extractFieldPortalTargets(card.text)) {
         const fp = handlers.resolveFieldPreview(tf);
         portalSig += fp ? `${fp.title}:${fp.cardCount}:${fp.boxCount}:${fp.wireCount}` : "0";
       }
     }
+    let tableSig = "";
+    if (
+      card.lastOutput !== null &&
+      card.lastOutput !== undefined &&
+      typeof card.lastOutput === "object" &&
+      (kind === "data" || kind === "compute" || kind === "result" || kind === "agent")
+    ) {
+      const tb = computeTableBudgets(card, effW, isExpanded);
+      tableSig = `${tb.cols}x${tb.rows}`;
+    }
+    const appleNoteSig = card.meta?.appleNote
+      ? `${card.meta.appleNote.title}|${card.meta.appleNote.folder ?? ""}|${card.meta.appleNote.sharedUrl ?? ""}`
+      : "";
     const sketchSig = card.meta?.sketch ? `sk:${card.meta.sketch.strokes.length}` : "";
     const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
     const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
-    const contentSig = `${kind}|${effW}|${card.h}|${card.meta?.userResized ? 1 : 0}|${card.meta?.userResizedH ? 1 : 0}|${card.meta?.imageCardMode ?? ""}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+    const contentSig = `${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${zoomLodBucket}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
     const existing = mountedCards.get(card.id);
     if (existing && existing.sig === contentSig) {
-      // O(1) position update only — zero inner DOM work!
+      // O(1) in-place position + resize update — preserves WebGL2 3D contexts, playing videos/audio, maps & scroll!
       existing.el.style.left = `${card.x}px`;
       existing.el.style.top = `${card.y}px`;
+      existing.el.style.width = `${effW}px`;
+      existing.el.classList.toggle("user-resized", Boolean(card.meta?.userResized));
+      if (kind === "shell") {
+        existing.el.style.height = `${Math.max(card.h || 240, 140)}px`;
+      } else if (kind === "chat") {
+        existing.el.style.height = `${Math.max(card.h || 500, 240)}px`;
+      } else if (card.meta?.userResizedH && card.h) {
+        existing.el.classList.add("user-resized-h");
+        existing.el.style.height = `${Math.max(60, card.h)}px`;
+      } else {
+        existing.el.classList.remove("user-resized-h");
+        existing.el.style.height = "auto";
+      }
       continue;
     }
 
     const el = document.createElement("article");
     el.className = `field-card kind-${kind}`;
+    if (card.meta?.userResized) el.classList.add("user-resized");
     el.setAttribute("aria-label", parsed?.title || `Tink ${card.id}`);
     if (isSelected) el.classList.add("selected");
     if (isProposal) el.classList.add("is-proposal");
@@ -3520,12 +3607,31 @@ export function renderCards(
     if (isFocused) el.classList.add("focused-card");
     if (card.status === "error") el.classList.add("has-error");
     const isPurePortal = kind === "idea" && isPureFieldPortalText(card.text);
+    const hasAppleNoteUnfurl = Object.values(card.meta?.unfurls ?? {}).some((u) => u.kind === "apple_note");
+    const isAppleNoteTink =
+      kind === "idea" &&
+      !isPurePortal &&
+      !hasAppleNoteUnfurl &&
+      !/^\s*(?:\/(?:notes|applenotes|applenote|anote)\s+)?https?:\/\/(?:www\.)?icloud\.com\/notes\//i.test(card.text) &&
+      (Boolean(card.meta?.appleNote) || /^\s*\/(?:notes|applenotes|applenote|anote)(?:\s|$)/i.test(card.text));
     const is3dModel = has3dModelMedia(card);
     if (framelessImg) {
       el.classList.add("is-frameless-image");
       if (is3dModel) el.classList.add("is-frameless-3d");
     }
     if (isPurePortal) el.classList.add("is-portal-card", "no-head");
+    if (isAppleNoteTink) el.classList.add("is-apple-note-card");
+    if (kind === "data" && card.lastOutput !== null && card.lastOutput !== undefined) {
+      el.classList.add("has-table-output");
+    }
+    const rawNonTokenLines = card.text.split("\n").filter((l) => !isFileTokenLine(l));
+    const rawVisibleChars = rawNonTokenLines.join("\n").trim().length;
+    const isLongRawText =
+      kind !== "shell" &&
+      kind !== "chat" &&
+      !framelessImg &&
+      !isPurePortal &&
+      (rawNonTokenLines.length > 12 || rawVisibleChars > 640);
 
     el.dataset.cardId = card.id;
     el.dataset.color = card.color || "paper";
@@ -3632,6 +3738,11 @@ export function renderCards(
       pill.className = `kind-pill kind-${kind}`;
       pill.textContent = label;
       headLeft.appendChild(pill);
+    } else if (isLongRawText && kind === "idea" && !isAppleNoteTink) {
+      const pill = document.createElement("span");
+      pill.className = "kind-pill";
+      pill.textContent = `⠿ ${rawNonTokenLines.length} lines`;
+      headLeft.appendChild(pill);
     }
 
     if (card.author && card.author !== "user") {
@@ -3698,8 +3809,52 @@ export function renderCards(
       stamp.textContent = stampLabel;
       headRight.appendChild(stamp);
     }
+    if (isLongRawText && (kind === "idea" || kind === "data")) {
+      const copyRawBtn = document.createElement("button");
+      copyRawBtn.type = "button";
+      copyRawBtn.className = "card-inline-action";
+      copyRawBtn.textContent = "Copy";
+      copyRawBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      copyRawBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const cleanCopy = rawNonTokenLines.join("\n").trim();
+        void copyTextToClipboard(cleanCopy).then(() => {
+          copyRawBtn.textContent = "Copied";
+          window.setTimeout(() => (copyRawBtn.textContent = "Copy"), 1300);
+        });
+      });
+      headRight.appendChild(copyRawBtn);
+    }
     if (headRight.childElementCount > 0) head.appendChild(headRight);
-    if (!isPurePortal && (headLeft.childElementCount > 0 || headRight.childElementCount > 0)) {
+    if (isAppleNoteTink) {
+      const anBar = document.createElement("div");
+      anBar.className = "fw-anote-head is-card-banner";
+      anBar.dataset.cardDrag = card.id;
+      const folder = card.meta?.appleNote?.folder || "Notes";
+      const modRaw = card.meta?.appleNote?.modifiedAt;
+      const modLabel = modRaw ? new Date(modRaw).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+      const subText = [folder, modLabel].filter(Boolean).join(" · ");
+      anBar.innerHTML = `<span class="fw-anote-head-left"><span class="fw-anote-badge">📝 APPLE NOTE</span><span class="fw-anote-folder">${escapeHtml(subText)}</span></span>`;
+      const rightSlot = document.createElement("span");
+      rightSlot.style.display = "inline-flex";
+      rightSlot.style.alignItems = "center";
+      rightSlot.style.gap = "5px";
+      if (card.meta?.appleNote?.sharedUrl) {
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "fw-unfurl-open";
+        openBtn.textContent = "Open ↗";
+        openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+        openBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onOpenLink(card.meta!.appleNote!.sharedUrl!);
+        });
+        rightSlot.appendChild(openBtn);
+      }
+      while (headRight.firstChild) rightSlot.appendChild(headRight.firstChild);
+      if (rightSlot.childElementCount > 0) anBar.appendChild(rightSlot);
+      el.appendChild(anBar);
+    } else if (!isPurePortal && (headLeft.childElementCount > 0 || headRight.childElementCount > 0)) {
       el.appendChild(head);
     } else {
       el.classList.add("no-head");
@@ -3732,6 +3887,16 @@ export function renderCards(
           const restPart = (sketchMatch[2] || "").trim();
           return [titlePart ? `**${titlePart}**` : "", restPart].filter(Boolean).join("\n");
         }
+        const appleNoteLines = card.text.split("\n");
+        const anFirstMatch = (appleNoteLines[0] || "").match(/^\s*\/(?:notes|applenotes|applenote|anote)(?:[ \t]+(.*))?$/i);
+        if (anFirstMatch) {
+          const titleLine = (anFirstMatch[1] || card.meta?.appleNote?.title || "").trim();
+          if (/^https?:\/\//i.test(titleLine)) {
+            return [titleLine, ...appleNoteLines.slice(1)].join("\n");
+          }
+          const styledFirst = titleLine ? `**${titleLine.replace(/^\*\*|\*\*$/g, "")}**` : "";
+          return [styledFirst, ...appleNoteLines.slice(1)].join("\n");
+        }
         const linkCmdMatch = trimmedAll.match(
           /^\/(?:cite|paper|arxiv|doi|pubmed|social|post|tweet|bsky|reddit|music|podcast|spotify|soundcloud|web|article|link|pdf|quote|slides|deck|pptx|docx|github|gh|voice|audio)[ \t]+([\s\S]+)$/i,
         );
@@ -3742,8 +3907,9 @@ export function renderCards(
       })();
 
       const lines = faceText.split("\n");
+      const rawLineCount = card.text.split("\n").length;
       const todoByLine = new Map<number, { checked: boolean; text: string }>();
-      if (parsed?.todos && faceText === card.text) {
+      if (parsed?.todos && (faceText === card.text || lines.length === rawLineCount)) {
         for (const t of parsed.todos) {
           todoByLine.set(t.lineIndex, { checked: t.checked, text: t.text });
         }
@@ -3778,6 +3944,7 @@ export function renderCards(
             u.kind === "audio" ||
             u.kind === "embed_audio" ||
             u.kind === "map" ||
+            u.kind === "apple_note" ||
             parseGoogleWorkspaceDocUrl(u.url) !== null;
           if (isNativeRich && (u.url === trimmed || (u.title && u.title.trim() === clean))) {
             return true;
@@ -3861,15 +4028,40 @@ export function renderCards(
         (/```[a-zA-Z0-9_+-]*\n[\s\S]*```/.test(faceText) || /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/.test(faceText))
       ) {
         const mdWrap = document.createElement("div");
-        mdWrap.className = "chat-md";
+        mdWrap.className = `chat-md${isLongRawText ? ` card-text-scroll is-scrollable-text${isExpanded ? " expanded" : ""}` : ""}`;
         mdWrap.innerHTML = renderChatMarkdown(faceText);
         body.appendChild(mdWrap);
+        if (isLongRawText && !card.meta?.userResizedH) {
+          const more = document.createElement("button");
+          more.type = "button";
+          more.className = "show-all";
+          more.dataset.showAll = card.id;
+          more.textContent = isExpanded
+            ? "▴ Compact scrollable view"
+            : `↕ Scrollable (${rawNonTokenLines.length} lines) · Expand`;
+          body.appendChild(more);
+        }
       } else {
-        renderTextLines(lines, 0, body);
+        const textScroll = document.createElement("div");
+        textScroll.className = `card-text-scroll${isLongRawText ? " is-scrollable-text" : ""}${isExpanded ? " expanded" : ""}`;
+        renderTextLines(lines, 0, textScroll);
+        if (textScroll.childElementCount > 0) {
+          body.appendChild(textScroll);
+          if (isLongRawText && !card.meta?.userResizedH && !(kind === "data" && card.lastOutput !== null && card.lastOutput !== undefined)) {
+            const more = document.createElement("button");
+            more.type = "button";
+            more.className = "show-all";
+            more.dataset.showAll = card.id;
+            more.textContent = isExpanded
+              ? "▴ Compact scrollable view"
+              : `↕ Scrollable (${rawNonTokenLines.length} lines) · Expand`;
+            body.appendChild(more);
+          }
+        }
       }
 
       // Rich media & unfurled links
-      const mediaEl = renderMediaSegments(card, kind, handlers, false, isPlayingVideo, isEmbedRestricted, isPdfQuotesOpen);
+      const mediaEl = renderMediaSegments(card, kind, handlers, false, isPlayingVideo, isEmbedRestricted, isPdfQuotesOpen, isExpanded);
       if (mediaEl) body.appendChild(mediaEl);
 
       // PDF highlight quote back-link chip (jumps & scrolls straight to Page N of source PDF)
@@ -4037,7 +4229,7 @@ export function renderCards(
             body.appendChild(more);
           }
         } else if (hasOutput) {
-          const outEl = renderStructuredOutputPreview(card, isExpanded, handlers);
+          const outEl = renderStructuredOutputPreview(card, effW, isExpanded, handlers);
           if (outEl) body.appendChild(outEl);
         }
         const receipt: CardReceipt | undefined = card.meta?.receipt;
@@ -4066,7 +4258,7 @@ export function renderCards(
         hasOutput &&
         (kind === "compute" || kind === "data" || kind === "result")
       ) {
-        const outEl = renderStructuredOutputPreview(card, isExpanded, handlers);
+        const outEl = renderStructuredOutputPreview(card, effW, isExpanded, handlers);
         if (outEl) body.appendChild(outEl);
       }
 

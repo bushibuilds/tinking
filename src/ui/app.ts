@@ -52,6 +52,13 @@ import {
 import { MacroCanvasRenderer } from "./macro-canvas.js";
 import { filterCommands, matchCommand, type CommandInfo } from "../engine/commands.js";
 import {
+  buildAppleNoteCardText,
+  htmlToAppleNoteMarkdown,
+  parseIcloudNoteUrl,
+  type AppleNoteFull,
+  type AppleNoteSummary,
+} from "../engine/apple-notes-format.js";
+import {
   editorHint,
   lineOptions,
   receiptDetail,
@@ -94,7 +101,7 @@ const MAX_ZOOM = 2.2;
 const FOCUS_ANIM_MS = 240;
 const MAGNETIC_DELAY_MS = 200;
 const PRECISION_ESCAPE_SELECTOR =
-  "a, button, input, select, textarea, audio, video, canvas, iframe, .fw-port, .resize-handle, .resize-edge, .img-floating-tools, .fw-video-grip-bar, .fw-audio-card, .fw-social-card, .fw-citation-card, .fw-github-card, .fw-glb-card, .fw-sketch-card, .fw-music-card, .fw-map-card, .fw-pdf-page-text-box, .fw-doc-excerpt, .fw-pdf-viewer, .card-answer, .fw-tag, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
+  "a, button, input, select, textarea, audio, video, canvas, iframe, .fw-port, .resize-handle, .resize-edge, .img-floating-tools, .fw-video-grip-bar, .fw-audio-card, .fw-social-card, .fw-citation-card, .fw-github-card, .fw-glb-card, .fw-sketch-card, .fw-music-card, .fw-map-card, .fw-apple-note-card, .fw-pdf-page-text-box, .fw-doc-excerpt, .fw-pdf-viewer, .card-answer, .is-scrollable-text, .agent-prompt-block, .fw-table-scroll, .fw-tag, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
 
 // ---- DOM References ----
 const viewport = document.getElementById("canvas-viewport") as HTMLElement;
@@ -181,6 +188,7 @@ const mediaDialogClose = document.getElementById("media-dialog-close") as HTMLBu
 const mediaFileInput = document.getElementById("media-file-input") as HTMLInputElement;
 const mediaVoiceBtn = document.getElementById("media-voice-btn") as HTMLButtonElement | null;
 const media3dTinkBtn = document.getElementById("media-3d-tink-btn") as HTMLButtonElement | null;
+const mediaAppleNotesBtn = document.getElementById("media-apple-notes-btn") as HTMLButtonElement | null;
 const mediaUrlInput = document.getElementById("media-url-input") as HTMLInputElement;
 const mediaUrlSubmit = document.getElementById("media-url-submit") as HTMLButtonElement;
 
@@ -487,13 +495,48 @@ function flushPendingSyncs(): void {
   }
 }
 
+let lastAppliedBgZoom = -1;
+let lastAppliedBgHidden = false;
+let lastReadoutPct = -1;
+let viewportWidth = window.innerWidth || 1280;
+let viewportHeight = window.innerHeight || 800;
+window.addEventListener(
+  "resize",
+  () => {
+    const r = viewport.getBoundingClientRect();
+    viewportWidth = r.width || window.innerWidth || 1280;
+    viewportHeight = r.height || window.innerHeight || 800;
+  },
+  { passive: true },
+);
+
+function zoomLodFor(z: number): number {
+  return z < 0.48 ? 0 : z < 0.55 ? 1 : 2;
+}
+
 function applyCameraTransform(): void {
-  world.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`;
+  world.style.transform = `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})`;
   const step = 24 * camera.zoom;
-  viewport.style.backgroundSize = `${step}px ${step}px`;
-  viewport.style.backgroundPosition = `${camera.x}px ${camera.y}px`;
-  zoomReadout.textContent = `${Math.round(camera.zoom * 100)}%`;
-  positionCardActionBar();
+  const hideDots = step < 7.5;
+  if (hideDots !== lastAppliedBgHidden) {
+    lastAppliedBgHidden = hideDots;
+    viewport.style.backgroundImage = hideDots ? "none" : "";
+  }
+  if (!hideDots) {
+    if (Math.abs(camera.zoom - lastAppliedBgZoom) > 1e-5) {
+      lastAppliedBgZoom = camera.zoom;
+      viewport.style.backgroundSize = `${step}px ${step}px`;
+    }
+    const bx = ((camera.x % step) + step) % step;
+    const by = ((camera.y % step) + step) % step;
+    viewport.style.backgroundPosition = `${bx}px ${by}px`;
+  }
+  const pct = Math.round(camera.zoom * 100);
+  if (pct !== lastReadoutPct) {
+    lastReadoutPct = pct;
+    zoomReadout.textContent = `${pct}%`;
+  }
+  if (selectedCardIds.size === 1) positionCardActionBar();
   noteCameraMoved();
 }
 
@@ -523,12 +566,37 @@ function animateCameraTo(target: CameraState, durationMs = FOCUS_ANIM_MS, onDone
   cameraAnimRaf = requestAnimationFrame(tick);
 }
 
+let lastCulledCam = { x: Number.NaN, y: Number.NaN, zoom: 1, lod: -1 };
+let viewportSettleTimer: number | null = null;
+
 function scheduleViewportFrame(): void {
   if (viewportRaf !== null) return;
   viewportRaf = requestAnimationFrame(() => {
     viewportRaf = null;
     applyCameraTransform();
-    syncViewportDomOrMacro();
+    const lod = zoomLodFor(camera.zoom);
+    const needsImmediateCull =
+      isMacroMode ||
+      camera.zoom < 0.24 ||
+      Number.isNaN(lastCulledCam.x) ||
+      lod !== lastCulledCam.lod ||
+      activeDrag?.kind === "wire" ||
+      Math.abs(camera.x - lastCulledCam.x) > 190 ||
+      Math.abs(camera.y - lastCulledCam.y) > 190 ||
+      Math.abs(Math.log(camera.zoom / Math.max(0.001, lastCulledCam.zoom))) > 0.14;
+    if (needsImmediateCull) {
+      if (viewportSettleTimer !== null) {
+        window.clearTimeout(viewportSettleTimer);
+        viewportSettleTimer = null;
+      }
+      syncViewportDomOrMacro();
+    } else {
+      if (viewportSettleTimer !== null) window.clearTimeout(viewportSettleTimer);
+      viewportSettleTimer = window.setTimeout(() => {
+        viewportSettleTimer = null;
+        syncViewportDomOrMacro();
+      }, 110);
+    }
   });
 }
 
@@ -1595,15 +1663,16 @@ function buildRenderState(
   };
 }
 
-function getViewportWorldBounds(overscanPx = 260): {
+function getViewportWorldBounds(overscanPx = 420): {
   minX: number;
   minY: number;
   maxX: number;
   maxY: number;
 } {
-  const rect = viewport.getBoundingClientRect();
-  const w = rect.width || window.innerWidth || 1280;
-  const h = rect.height || window.innerHeight || 800;
+  const w = viewport.clientWidth || viewportWidth || window.innerWidth || 1280;
+  const h = viewport.clientHeight || viewportHeight || window.innerHeight || 800;
+  viewportWidth = w;
+  viewportHeight = h;
   return {
     minX: (-overscanPx - camera.x) / camera.zoom,
     minY: (-overscanPx - camera.y) / camera.zoom,
@@ -1612,9 +1681,13 @@ function getViewportWorldBounds(overscanPx = 260): {
   };
 }
 
+let lastRenderedInkSig = "";
+
 function syncViewportDomOrMacro(): void {
+  lastCulledCam = { x: camera.x, y: camera.y, zoom: camera.zoom, lod: zoomLodFor(camera.zoom) };
   // Snapshot chat transcript scroll positions and focused composer before incremental DOM diff
-  cardLayer.querySelectorAll<HTMLElement>("[data-chat-transcript]").forEach((el) => {
+  const mountedTranscripts = cardLayer.querySelectorAll<HTMLElement>("[data-chat-transcript]");
+  mountedTranscripts.forEach((el) => {
     const cid = el.dataset.chatTranscript;
     if (cid) chatScrollTops.set(cid, el.scrollTop);
   });
@@ -1625,7 +1698,7 @@ function syncViewportDomOrMacro(): void {
   const composerSelStart = focusedChatComposerId && activeEl ? activeEl.selectionStart : null;
   const composerSelEnd = focusedChatComposerId && activeEl ? activeEl.selectionEnd : null;
 
-  const vb = getViewportWorldBounds(260);
+  const vb = getViewportWorldBounds(420);
   const q = spatialIndex.queryViewport(vb.minX, vb.minY, vb.maxX, vb.maxY);
   lastVisibleCardCount = q.cards.length;
 
@@ -1664,7 +1737,10 @@ function syncViewportDomOrMacro(): void {
     renderBoxes(boxLayer, macroState, renderHandlers);
     renderCards(cardLayer, macroState, renderHandlers);
     renderWires(wireLayer, macroState, renderHandlers);
-    if (inkLayer) inkLayer.innerHTML = "";
+    if (inkLayer && lastRenderedInkSig !== "macro") {
+      inkLayer.innerHTML = "";
+      lastRenderedInkSig = "macro";
+    }
   } else {
     if (macroRenderer) macroRenderer.show(false);
 
@@ -1691,9 +1767,14 @@ function syncViewportDomOrMacro(): void {
     renderCards(cardLayer, state, renderHandlers);
     renderWires(wireLayer, state, renderHandlers);
     if (inkLayer) {
+      const strokes = snapshot.doc.strokes;
       const draftStroke = activeDrag?.kind === "draw_ink" ? activeDrag.stroke : null;
       const erasingIds = activeDrag?.kind === "erase_ink" ? activeDrag.erasedIds : undefined;
-      renderFieldInkLayer(inkLayer, snapshot.doc.strokes, draftStroke, erasingIds);
+      const inkSig = `${strokes?.length ?? 0}:${strokes?.[0]?.id ?? ""}:${strokes?.[strokes.length - 1]?.id ?? ""}:${draftStroke ? draftStroke.pts.length : 0}:${erasingIds ? erasingIds.size : 0}`;
+      if (inkSig !== lastRenderedInkSig) {
+        lastRenderedInkSig = inkSig;
+        renderFieldInkLayer(inkLayer, strokes, draftStroke, erasingIds);
+      }
     }
   }
 
@@ -2213,6 +2294,10 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
     void createFieldPortalCard(spotOpt, editId);
     return;
   }
+  if (/^\/(?:notes|applenotes|applenote|anote)\s*$/i.test(trimmed)) {
+    openAppleNotesDialog(editId, spotOpt);
+    return;
+  }
 
   let effectiveText = text;
   let effectiveColor = color;
@@ -2324,6 +2409,22 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
     effectiveText = [firstArg, rest].filter(Boolean).join("\n");
   }
 
+  const appleNoteSlashMatch = trimmed.match(
+    /^\/(?:notes|applenotes|applenote|anote)[ \t]+([^\r\n]+)(?:[\r\n]+([\s\S]*))?$/i,
+  );
+  let autoLookupAppleNoteQuery: string | null = null;
+  if (appleNoteSlashMatch) {
+    const firstArg = appleNoteSlashMatch[1]!.trim();
+    const rest = (appleNoteSlashMatch[2] || "").trim();
+    const maybeUrl = ensureUrl(firstArg);
+    if (parseIcloudNoteUrl(maybeUrl)) {
+      effectiveText = [maybeUrl, rest].filter(Boolean).join("\n");
+    } else {
+      extraMeta = { ...(extraMeta ?? {}), appleNote: { title: firstArg } };
+      if (isNew && !rest) autoLookupAppleNoteQuery = firstArg;
+    }
+  }
+
   const urls = extractUrls(effectiveText);
 
   if (isNew) {
@@ -2366,11 +2467,12 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
       })
       .then((nextSnap) => {
         const effSnap = nextSnap ?? snapshot;
-        if (urls.length > 0 && effSnap.doc.cards.length > 0) {
-          const created = effSnap.doc.cards[effSnap.doc.cards.length - 1];
-          if (created) {
-            void transport.unfurlUrl({ field: currentField, url: urls[0], cardId: created.id }).catch(() => {});
-          }
+        const created = effSnap.doc.cards[effSnap.doc.cards.length - 1];
+        if (urls.length > 0 && created) {
+          void transport.unfurlUrl({ field: currentField, url: urls[0], cardId: created.id }).catch(() => {});
+        }
+        if (autoLookupAppleNoteQuery && created && transport.mode !== "browser") {
+          void hydrateCardFromMacAppleNote(created.id, autoLookupAppleNoteQuery);
         }
       })
       .catch((e) => showToast(String(e)));
@@ -2919,6 +3021,7 @@ function syncSketchToolbarUI(): void {
 }
 
 function renderFieldInkNow(): void {
+  lastRenderedInkSig = "";
   if (isMacroMode) {
     scheduleViewportFrame();
     return;
@@ -3211,7 +3314,20 @@ viewport.addEventListener("pointerdown", (e) => {
   } else if (!target.closest("[data-card-drag]") && target.closest("button, input, textarea, select, label, a")) {
     return;
   }
-  if (!tapWireFromId && target.closest(".chat-transcript, .chat-composer")) {
+  if (
+    !tapWireFromId &&
+    !sketchDrawMode &&
+    !boxDrawMode &&
+    !spacePressed &&
+    target.closest(".chat-transcript, .chat-composer, .is-scrollable-text, .fw-doc-excerpt, .card-answer, .fw-table-scroll")
+  ) {
+    const hostCard = target.closest<HTMLElement>(".field-card");
+    if (hostCard?.dataset.cardId && !selectedCardIds.has(hostCard.dataset.cardId)) {
+      if (!e.shiftKey) selectedCardIds.clear();
+      selectedCardIds.add(hostCard.dataset.cardId);
+      selectedBoxId = null;
+      positionCardActionBar();
+    }
     return;
   }
 
@@ -3978,27 +4094,39 @@ viewport.addEventListener("dblclick", (e) => {
   const resizeHandle = target.closest<HTMLElement>("[data-resize-card]");
   if (resizeHandle) {
     const card = spatialIndex.cardById.get(resizeHandle.dataset.resizeCard || "");
-    if (card && card.meta?.userResizedH) {
-      card.meta = { ...card.meta, userResizedH: false };
-      renderAll();
-      const mountedEl = getMountedCardEl(card.id);
-      if (mountedEl && mountedEl.offsetHeight > 0) {
-        measuredCardHeights.set(card.id, mountedEl.offsetHeight);
-        spatialIndex.updateCardPosition(card, mountedEl.offsetHeight);
+    const dir = (resizeHandle.dataset.resizeDir as "e" | "s" | "se" | undefined) || "se";
+    if (card && (card.meta?.userResizedH || card.meta?.userResized)) {
+      const resetW = (dir === "e" || dir === "se") && Boolean(card.meta?.userResized);
+      const resetH = (dir === "s" || dir === "se") && Boolean(card.meta?.userResizedH);
+      if (resetW || resetH) {
+        if (resetW) card.w = DEFAULT_CARD_W;
+        card.meta = {
+          ...card.meta,
+          ...(resetW ? { userResized: false } : {}),
+          ...(resetH ? { userResizedH: false } : {}),
+        };
+        renderAll();
+        const mountedEl = getMountedCardEl(card.id);
+        const parsedKind = snapshot.parsed[card.id]?.kind;
+        const nextW = effectiveCardWidth(card, parsedKind);
+        if (mountedEl && mountedEl.offsetHeight > 0) {
+          measuredCardHeights.set(card.id, mountedEl.offsetHeight);
+          spatialIndex.updateCardPosition(card, mountedEl.offsetHeight);
+        }
+        saveLocalCache(snapshot);
+        scheduleCoalescedSync(`card:${card.id}`, {
+          action: "move_card",
+          field: currentField,
+          cardId: card.id,
+          x: card.x,
+          y: card.y,
+          w: resetW ? nextW : card.w,
+          h: card.h,
+          userResized: card.meta?.userResized,
+          userResizedH: card.meta?.userResizedH,
+        });
+        showToast(resetW && resetH ? "Reset Tink size" : resetW ? "Reset Tink width" : "Fit Tink height to content");
       }
-      saveLocalCache(snapshot);
-      scheduleCoalescedSync(`card:${card.id}`, {
-        action: "move_card",
-        field: currentField,
-        cardId: card.id,
-        x: card.x,
-        y: card.y,
-        w: card.w,
-        h: card.h,
-        userResized: card.meta?.userResized,
-        userResizedH: false,
-      });
-      showToast("Fit Tink height to content");
     }
     return;
   }
@@ -4048,11 +4176,15 @@ viewport.addEventListener("dblclick", (e) => {
   openStudioForNewCard(pt.x - DEFAULT_CARD_W / 2, pt.y - 40);
 });
 
-// Wheel pan & intentional zoom (Mac touchpad two-finger scroll NEVER zooms; pinch or Cmd/Ctrl+scroll zooms reliably!)
-let lastTrackpadPanAt = 0;
-let lastPinchZoomAt = 0;
+// Crispy 120fps Mac trackpad & mouse wheel engine:
+// - Two-finger trackpad scroll ALWAYS pans 1:1 (never zooms; active swipe/momentum stays locked to canvas).
+// - Trackpad pinch (`ctrlKey` / WebKit `GestureEvent`) or Cmd/Ctrl + scroll zooms 1:1 around cursor with zero lockout!
 let safariGestureActive = false;
-let safariGestureBaseZoom = 1;
+let safariLastScale = 1;
+let safariGestureEndedAt = 0;
+let lastCanvasPanWheelAt = 0;
+let lastInnerScrollWheelAt = 0;
+let lastPanPointer = { x: 0, y: 0 };
 let lastPointerClient = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
 
 viewport.addEventListener(
@@ -4083,8 +4215,8 @@ viewport.addEventListener("gesturestart", (ev) => {
   const e = ev as unknown as MouseEvent & { scale: number };
   e.preventDefault();
   safariGestureActive = true;
-  safariGestureBaseZoom = camera.zoom;
-  lastPinchZoomAt = performance.now();
+  safariLastScale = Number.isFinite(e.scale) && e.scale > 0 ? e.scale : 1;
+  lastCanvasPanWheelAt = 0;
 });
 
 viewport.addEventListener("gesturechange", (ev) => {
@@ -4092,61 +4224,73 @@ viewport.addEventListener("gesturechange", (ev) => {
   e.preventDefault();
   if (!Number.isFinite(e.scale) || e.scale <= 0) return;
   safariGestureActive = true;
-  lastPinchZoomAt = performance.now();
-  const rect = viewport.getBoundingClientRect();
-  const sx = (Number.isFinite(e.clientX) ? e.clientX : lastPointerClient.x) - rect.left;
-  const sy = (Number.isFinite(e.clientY) ? e.clientY : lastPointerClient.y) - rect.top;
-  zoomAtViewportPoint(sx, sy, safariGestureBaseZoom * e.scale);
+  const stepFactor = e.scale / (safariLastScale || 1);
+  safariLastScale = e.scale;
+  const sx = Number.isFinite(e.clientX) ? e.clientX : lastPointerClient.x;
+  const sy = Number.isFinite(e.clientY) ? e.clientY : lastPointerClient.y;
+  zoomAtViewportPoint(sx, sy, camera.zoom * stepFactor);
 });
 
 viewport.addEventListener("gestureend", (ev) => {
   ev.preventDefault();
   safariGestureActive = false;
-  lastPinchZoomAt = performance.now();
+  safariGestureEndedAt = performance.now();
 });
 
 viewport.addEventListener(
   "wheel",
   (e) => {
-    const target = e.target as HTMLElement | null;
-    if (
-      !e.ctrlKey &&
-      !e.metaKey &&
-      (target?.closest(".chat-transcript, .chat-composer-input") ||
-        isScrollableAnswer(target, e.deltaX, e.deltaY))
-    ) {
-      e.stopPropagation();
-      return;
-    }
-    e.preventDefault();
-    if (safariGestureActive) return;
-
     const now = performance.now();
-    // Only intentional gestures zoom: trackpad pinch (ctrlKey) or Cmd/Ctrl + scroll.
-    // Guard against mid-pan finger-drift emitting a stray ctrlKey frame during active two-finger scrolling.
-    const activelyPanning = now - lastTrackpadPanAt < 140 && now - lastPinchZoomAt >= 140;
-    const isIntentionalZoom = (e.metaKey || (e.ctrlKey && !activelyPanning));
+    const isZoomGesture = e.ctrlKey || e.metaKey;
 
-    if (isIntentionalZoom) {
-      lastPinchZoomAt = now;
-      const rect = viewport.getBoundingClientRect();
-      const sx = e.clientX - rect.left;
-      const sy = e.clientY - rect.top;
-      // Normalize delta across trackpad pinch (ctrlKey pixel deltas ~1..5), Cmd+scroll (~10..60), and line-mode wheels
-      const rawDy =
-        e.deltaMode === 1
-          ? e.deltaY * 18
-          : e.metaKey && !e.ctrlKey
-            ? e.deltaY * 0.32
-            : e.deltaY;
-      const clampedDy = clamp(rawDy, -36, 36);
-      const factor = Math.exp(-clampedDy * 0.0115);
+    if (!isZoomGesture) {
+      // Keep an active canvas pan/momentum stream locked to the canvas even if a scrollable card glides under the stationary cursor!
+      const pointerMoved = Math.hypot(e.clientX - lastPanPointer.x, e.clientY - lastPanPointer.y);
+      const canvasPanLocked = now - lastCanvasPanWheelAt < 160 && pointerMoved < 8;
+      if (!canvasPanLocked) {
+        const target = e.target as HTMLElement | null;
+        if (canScrollInnerTarget(target, e.deltaX, e.deltaY, now - lastInnerScrollWheelAt < 180)) {
+          lastInnerScrollWheelAt = now;
+          e.stopPropagation();
+          return;
+        }
+      }
+    }
+
+    e.preventDefault();
+    if (safariGestureActive || (isZoomGesture && now - safariGestureEndedAt < 45)) return;
+
+    if (isZoomGesture) {
+      // Interrupt any pan lock immediately so pinch-to-zoom engages on frame 1 even mid-momentum!
+      lastCanvasPanWheelAt = 0;
+      const sx = e.clientX;
+      const sy = e.clientY;
+      // Chromium Mac trackpad pinch emits ctrlKey=true, deltaMode=0, deltaY = -magnification * 100 (true 1:1 = 0.01 gain).
+      const isTrackpadPinch = e.ctrlKey && !e.metaKey && e.deltaMode === 0 && Math.abs(e.deltaY) < 40;
+      let factor: number;
+      if (isTrackpadPinch) {
+        factor = Math.exp(-clamp(e.deltaY, -50, 50) * 0.01);
+      } else {
+        const step = e.deltaMode === 1 ? e.deltaY * 18 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
+        factor = Math.exp(-clamp(step, -100, 100) * 0.0046);
+      }
       zoomAtViewportPoint(sx, sy, camera.zoom * factor);
     } else {
-      lastTrackpadPanAt = now;
-      const mult = e.deltaMode === 1 ? 18 : 1;
-      camera.x -= e.deltaX * mult;
-      camera.y -= e.deltaY * mult;
+      lastCanvasPanWheelAt = now;
+      lastPanPointer = { x: e.clientX, y: e.clientY };
+      const mult = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? 120 : 1;
+      let dx = e.deltaX * mult;
+      let dy = e.deltaY * mult;
+      if (e.shiftKey && dx === 0 && dy !== 0) {
+        dx = dy;
+        dy = 0;
+      }
+      if (cameraAnimRaf !== null) {
+        cancelAnimationFrame(cameraAnimRaf);
+        cameraAnimRaf = null;
+      }
+      camera.x -= dx;
+      camera.y -= dy;
       scheduleViewportFrame();
     }
   },
@@ -4265,6 +4409,30 @@ window.addEventListener("paste", (e) => {
       worldX: pt.x - DEFAULT_CARD_W / 2,
       worldY: pt.y - 40,
     });
+    return;
+  }
+  if (text) {
+    e.preventDefault();
+    const isLongPaste = text.length > 640 || text.split(/\r?\n/).length > 12;
+    const pasteW = isLongPaste ? 360 : DEFAULT_CARD_W;
+    const spot = freeSpotInView(pasteW, isLongPaste ? 300 : DEFAULT_CARD_H);
+    void transport
+      .sync(
+        withClientRev({
+          action: "put_card",
+          field: currentField,
+          card: {
+            text,
+            x: spot.x,
+            y: spot.y,
+            w: pasteW,
+            h: isLongPaste ? 300 : DEFAULT_CARD_H,
+            color: "paper",
+          },
+        }),
+      )
+      .then(() => showToast(isLongPaste ? "Added scrollable text Tink" : "Pasted Tink"))
+      .catch((err) => showToast(String(err)));
   }
 });
 
@@ -4819,6 +4987,361 @@ media3dTinkBtn?.addEventListener("click", () => {
   void drop3dTinkMascot(mediaTargetCardId);
 });
 
+let appleNotesDialogEl: HTMLDialogElement | null = null;
+
+async function hydrateCardFromMacAppleNote(cardId: string, query: string): Promise<void> {
+  try {
+    const reply = await transport.call({ action: "get_apple_note", field: currentField, query });
+    const note = (reply?.note as AppleNoteFull | null | undefined) ?? null;
+    if (!note) return;
+    const meta = {
+      title: note.title,
+      folder: note.folder,
+      modifiedAt: note.modifiedAt,
+      noteId: note.id,
+    };
+    const nextText = buildAppleNoteCardText(meta, note.markdown);
+    await transport.sync(
+      withClientRev({
+        action: "put_card",
+        field: currentField,
+        card: {
+          id: cardId,
+          text: nextText,
+          meta: { appleNote: meta },
+        },
+      }),
+    );
+    showToast(`Imported Apple Note "${note.title}"`);
+  } catch {
+    // keep typed note title as-is if macOS Notes is unavailable
+  }
+}
+
+async function placeImportedAppleNote(
+  note: { title: string; markdown: string; folder?: string; modifiedAt?: string; id?: string },
+  editCardId?: string | null,
+  spot?: { x: number; y: number },
+): Promise<void> {
+  const meta = {
+    title: note.title || "Apple Note",
+    ...(note.folder ? { folder: note.folder } : {}),
+    ...(note.modifiedAt ? { modifiedAt: note.modifiedAt } : {}),
+    ...(note.id ? { noteId: note.id } : {}),
+  };
+  const cardText = buildAppleNoteCardText(meta, note.markdown);
+  const pos = spot ?? freeSpotInView(340, 220);
+  await transport.sync(
+    withClientRev({
+      action: "put_card",
+      field: currentField,
+      card: editCardId
+        ? { id: editCardId, text: cardText, meta: { appleNote: meta } }
+        : {
+            text: cardText,
+            x: pos.x,
+            y: pos.y,
+            w: 340,
+            h: 200,
+            color: "paper",
+            meta: { appleNote: meta },
+          },
+    }),
+  );
+}
+
+function openAppleNotesDialog(
+  editCardId: string | null = null,
+  spotOpt?: { x: number; y: number },
+): void {
+  if (mediaDialog.open) mediaDialog.close();
+  if (appleNotesDialogEl) {
+    appleNotesDialogEl.remove();
+    appleNotesDialogEl = null;
+  }
+
+  const dlg = document.createElement("dialog");
+  dlg.id = "apple-notes-dialog";
+  dlg.className = "fw-dialog";
+  dlg.setAttribute("aria-label", "Add Apple Notes");
+
+  const selectedIds = new Set<string>();
+  let searchTimer: number | null = null;
+
+  const head = h(
+    "div",
+    { class: "dialog-head" },
+    h("span", { text: "📝 Add Apple Notes" }),
+    h("button", {
+      type: "button",
+      class: "btn",
+      "aria-label": "Close Apple Notes dialog",
+      text: "✕",
+      onClick: () => dlg.close(),
+    }),
+  );
+
+  const searchInput = h("input", {
+    type: "search",
+    class: "dialog-input",
+    placeholder: "Search your macOS Apple Notes by title…",
+    "aria-label": "Search Apple Notes",
+  }) as HTMLInputElement;
+
+  const statusLine = h("div", {
+    class: "fw-anote-picker-status",
+    text: "Loading your Apple Notes…",
+  });
+  const listWrap = h("div", { class: "fw-anote-picker-list" });
+  const importSelBtn = h("button", {
+    type: "button",
+    class: "btn primary hidden",
+    text: "Import selected",
+  }) as HTMLButtonElement;
+
+  const updateSelBtn = () => {
+    if (selectedIds.size > 0) {
+      importSelBtn.classList.remove("hidden");
+      importSelBtn.textContent = `Import ${selectedIds.size} selected note${selectedIds.size === 1 ? "" : "s"}`;
+    } else {
+      importSelBtn.classList.add("hidden");
+    }
+  };
+
+  const importOneById = async (noteId: string, targetEditId?: string | null, offsetIdx = 0) => {
+    const reply = await transport.call({ action: "get_apple_note", field: currentField, query: noteId });
+    const full = (reply?.note as AppleNoteFull | null | undefined) ?? null;
+    if (!full) {
+      showToast("Could not read that Apple Note");
+      return false;
+    }
+    const baseSpot = spotOpt ?? freeSpotInView(340, 220);
+    const spot = offsetIdx === 0 ? baseSpot : { x: baseSpot.x + (offsetIdx % 3) * 364, y: baseSpot.y + Math.floor(offsetIdx / 3) * 250 };
+    await placeImportedAppleNote(full, offsetIdx === 0 ? targetEditId : null, spot);
+    return true;
+  };
+
+  importSelBtn.addEventListener("click", () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    importSelBtn.disabled = true;
+    importSelBtn.textContent = "Importing…";
+    void (async () => {
+      let okCount = 0;
+      for (let i = 0; i < ids.length; i++) {
+        if (await importOneById(ids[i]!, i === 0 ? editCardId : null, i)) okCount++;
+      }
+      dlg.close();
+      if (okCount > 0) showToast(`Added ${okCount} Apple Note${okCount === 1 ? "" : "s"} to Field`);
+    })();
+  });
+
+  const loadList = async (q: string) => {
+    if (transport.mode === "browser") {
+      statusLine.textContent =
+        "Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx tinking` on Mac to browse Apple Notes directly).";
+      listWrap.classList.add("hidden");
+      searchInput.classList.add("hidden");
+      return;
+    }
+    statusLine.textContent = q ? `Searching Apple Notes for "${q}"…` : "Reading Apple Notes…";
+    try {
+      const reply = await transport.call({
+        action: "list_apple_notes",
+        field: currentField,
+        query: q,
+        limit: 40,
+      });
+      const supported = Boolean(reply?.supported);
+      const notes = Array.isArray(reply?.notes) ? (reply.notes as AppleNoteSummary[]) : [];
+      const errMsg = typeof reply?.error === "string" ? reply.error : "";
+      listWrap.replaceChildren();
+      if (!supported) {
+        statusLine.textContent = errMsg || "Paste copied Apple Notes text or an iCloud Note link below.";
+        listWrap.classList.add("hidden");
+        searchInput.classList.add("hidden");
+        return;
+      }
+      if (errMsg) {
+        statusLine.textContent = errMsg;
+        listWrap.classList.add("hidden");
+        return;
+      }
+      listWrap.classList.remove("hidden");
+      statusLine.textContent =
+        notes.length === 0
+          ? q
+            ? `No Apple Notes matched "${q}".`
+            : "No notes found in Apple Notes."
+          : `${notes.length} recent Apple Note${notes.length === 1 ? "" : "s"} — click + Add or select several`;
+      for (const n of notes) {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = selectedIds.has(n.id);
+        cb.addEventListener("change", () => {
+          if (cb.checked) selectedIds.add(n.id);
+          else selectedIds.delete(n.id);
+          updateSelBtn();
+        });
+        const dateLabel = n.modifiedAt
+          ? new Date(n.modifiedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+          : "";
+        const addBtn = h("button", {
+          type: "button",
+          class: "mini-btn",
+          text: "+ Add",
+        }) as HTMLButtonElement;
+        addBtn.addEventListener("click", () => {
+          addBtn.disabled = true;
+          addBtn.textContent = "Adding…";
+          void importOneById(n.id, editCardId, 0).then((ok) => {
+            if (ok) {
+              dlg.close();
+              showToast(`Added "${n.title}" from Apple Notes`);
+            } else {
+              addBtn.disabled = false;
+              addBtn.textContent = "+ Add";
+            }
+          });
+        });
+        const row = h(
+          "div",
+          { class: "fw-anote-picker-row" },
+          cb,
+          h("span", { class: "fw-anote-picker-title", title: n.title, text: n.title }),
+          h("span", { class: "fw-anote-picker-date", text: dateLabel }),
+          addBtn,
+        );
+        listWrap.appendChild(row);
+      }
+    } catch (err) {
+      statusLine.textContent = `Could not query Apple Notes (${plainError(err)}). Paste below instead.`;
+      listWrap.classList.add("hidden");
+    }
+  };
+
+  searchInput.addEventListener("input", () => {
+    if (searchTimer !== null) window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => void loadList(searchInput.value.trim()), 160);
+  });
+
+  const pasteTitle = h("input", {
+    type: "text",
+    class: "dialog-input",
+    placeholder: "Note title (optional — auto-detected from first line or iCloud link)",
+    "aria-label": "Apple Note title",
+  }) as HTMLInputElement;
+
+  const pasteArea = h("textarea", {
+    class: "dialog-input fw-anote-paste-area",
+    rows: "5",
+    placeholder: "Paste directly from Apple Notes (preserves headings, checklists & tables) or paste an icloud.com/notes/... link",
+    "aria-label": "Paste Apple Note content or iCloud Note link",
+  }) as HTMLTextAreaElement;
+
+  pasteArea.addEventListener("paste", (ev) => {
+    const html = ev.clipboardData?.getData("text/html") || "";
+    const plain = (ev.clipboardData?.getData("text/plain") || "").trim();
+    if (!html || parseIcloudNoteUrl(plain)) return;
+    if (/<(?:h[1-6]|ul|ol|li|table|b|strong|i|em|input)\b/i.test(html) || /[☑☐✓]/.test(plain)) {
+      ev.preventDefault();
+      const converted = htmlToAppleNoteMarkdown(html, pasteTitle.value.trim() || "");
+      if (!pasteTitle.value.trim() && converted.title && converted.title !== "Apple Note") {
+        pasteTitle.value = converted.title;
+      }
+      pasteArea.value = converted.markdown || plain;
+    }
+  });
+
+  const submitPasteBtn = h("button", {
+    type: "button",
+    class: "btn primary",
+    text: "Add Apple Note Tink",
+  }) as HTMLButtonElement;
+
+  submitPasteBtn.addEventListener("click", () => {
+    const rawBody = pasteArea.value.trim();
+    const rawTitle = pasteTitle.value.trim();
+    if (!rawBody && !rawTitle) {
+      pasteArea.focus();
+      return;
+    }
+    const maybeUrl = ensureUrl(rawBody.split(/\s+/)[0] || "");
+    const icloud = rawBody.split(/\r?\n/).length === 1 ? parseIcloudNoteUrl(maybeUrl) : null;
+    if (icloud) {
+      const pos = spotOpt ?? freeSpotInView(340, 200);
+      void transport
+        .sync(
+          withClientRev({
+            action: "put_card",
+            field: currentField,
+            card: editCardId
+              ? { id: editCardId, text: icloud.url }
+              : { text: icloud.url, x: pos.x, y: pos.y, w: 340, h: 180, color: "paper" },
+          }),
+        )
+        .then((nextSnap) => {
+          const eff = nextSnap ?? snapshot;
+          const targetId = editCardId || eff.doc.cards[eff.doc.cards.length - 1]?.id;
+          if (targetId) {
+            void transport.unfurlUrl({ field: currentField, url: icloud.url, cardId: targetId }).catch(() => {});
+          }
+        });
+      dlg.close();
+      showToast("Added shared iCloud Apple Note");
+      return;
+    }
+    let title = rawTitle;
+    let body = rawBody;
+    if (!title) {
+      const lines = rawBody.split(/\r?\n/);
+      title = (lines[0] || "Apple Note").replace(/^#+\s*/, "").replace(/^\*\*|\*\*$/g, "").trim().slice(0, 90) || "Apple Note";
+      body = lines.slice(1).join("\n").trim();
+    }
+    void placeImportedAppleNote({ title, markdown: body, folder: "Notes" }, editCardId, spotOpt).then(() => {
+      dlg.close();
+      showToast(`Added Apple Note "${title}"`);
+    });
+  });
+
+  const body = h(
+    "div",
+    { class: "dialog-body" },
+    h(
+      "div",
+      { class: "dialog-section" },
+      h("div", {
+        style: "display:flex;align-items:center;justify-content:space-between;gap:8px",
+      }, h("span", { class: "dialog-label", text: "From macOS Apple Notes" }), importSelBtn),
+      searchInput,
+      statusLine,
+      listWrap,
+    ),
+    h(
+      "div",
+      { class: "dialog-section" },
+      h("span", { class: "dialog-label", text: "Or paste from Apple Notes / iCloud Note link" }),
+      pasteTitle,
+      pasteArea,
+      h("div", { style: "display:flex;justify-content:flex-end;gap:8px" }, submitPasteBtn),
+    ),
+  );
+
+  dlg.append(head, body);
+  dlg.addEventListener("close", () => {
+    dlg.remove();
+    if (appleNotesDialogEl === dlg) appleNotesDialogEl = null;
+  });
+  document.body.appendChild(dlg);
+  appleNotesDialogEl = dlg;
+  dlg.showModal();
+  void loadList("");
+}
+
+mediaAppleNotesBtn?.addEventListener("click", () => {
+  openAppleNotesDialog(mediaTargetCardId);
+});
+
 btnAddBox.addEventListener("click", () => {
   setBoxDrawMode(!boxDrawMode);
   if (boxDrawMode) showToast("Drag on the Field to draw a box (Esc to cancel)");
@@ -5193,7 +5716,8 @@ window.addEventListener("keydown", (e) => {
     !studioOpen &&
     !mediaDialog.open &&
     !lightboxDialog.open &&
-    !docDialog.open
+    !docDialog.open &&
+    !appleNotesDialogEl?.open
   ) {
     e.preventDefault();
     void createChatCard();
@@ -5793,6 +6317,7 @@ function paletteActions(): PaletteAction[] {
   return [
     { label: "New Tink", keys: "N", run: newCardInView },
     { label: "New chat", keys: "C", run: () => void createChatCard() },
+    { label: "Import from Apple Notes", run: () => openAppleNotesDialog(null) },
     { label: voiceRecorder.active ? "Stop voice note recording" : "Record voice note", run: () => void toggleVoiceRecording(null) },
     { label: sketchDrawMode ? "Exit freehand drawing mode" : "Draw freehand on the Field", keys: "D", run: () => setSketchDrawMode(!sketchDrawMode) },
     { label: "Drop 3D spinning Tink (.glb)", run: () => void drop3dTinkMascot(null) },
@@ -6128,16 +6653,43 @@ function showReceiptPopover(anchor: HTMLElement): void {
   popPinned = true;
 }
 
-function isScrollableAnswer(t: HTMLElement | null, deltaX = 0, deltaY = 0): boolean {
+function canScrollInnerTarget(
+  t: HTMLElement | null,
+  deltaX = 0,
+  deltaY = 0,
+  midInnerGesture = false,
+): boolean {
   if (!t) return false;
-  const hScroll = t.closest<HTMLElement>(".chat-table-wrap, .chat-code-block pre");
-  if (hScroll && Math.abs(deltaX) > Math.abs(deltaY) && hScroll.scrollWidth > hScroll.clientWidth + 1) {
-    return true;
+  if (t.closest(".chat-composer-input, textarea, input")) {
+    const inp = t.closest<HTMLElement>(".chat-composer-input, textarea");
+    return Boolean(inp && inp.scrollHeight > inp.clientHeight + 1);
   }
-  const a = t.closest<HTMLElement>(
-    ".fw-pdf-pages, .fw-pdf-page-text, .fw-audio-tr-text, .fw-doc-excerpt, .fw-text-preview, .card-answer, .field-card.user-resized-h > .card-body",
+  const hScroll = t.closest<HTMLElement>(
+    ".chat-table-wrap, .chat-code-block pre, .fw-table-scroll, .fw-code-pre, .fw-math-block",
   );
-  return Boolean(a && a.scrollHeight > a.clientHeight + 1);
+  if (hScroll && Math.abs(deltaX) > Math.abs(deltaY) && hScroll.scrollWidth > hScroll.clientWidth + 1) {
+    if (midInnerGesture) return true;
+    if (deltaX < 0 && hScroll.scrollLeft > 0) return true;
+    if (deltaX > 0 && hScroll.scrollLeft + hScroll.clientWidth < hScroll.scrollWidth - 1) return true;
+  }
+  let el = t.closest<HTMLElement>(
+    ".chat-transcript, .fw-pdf-pages, .fw-pdf-page-text, .fw-audio-tr-text, .fw-doc-excerpt, .fw-text-preview, .fw-table-scroll, .fw-unfurl-desc, .fw-social-text, .agent-prompt-block, .card-text-scroll, .term-face, .chat-code-block pre, .card-answer, .field-card.user-resized-h > .card-body",
+  );
+  // If primarily horizontal swipe over a vertical-only scroller, let the canvas pan horizontally!
+  if (el && Math.abs(deltaX) > Math.abs(deltaY) * 1.35 && el.scrollWidth <= el.clientWidth + 1) {
+    return false;
+  }
+  while (el) {
+    if (el.scrollHeight > el.clientHeight + 1) {
+      if (midInnerGesture) return true;
+      if (deltaY < 0 && el.scrollTop > 0) return true;
+      if (deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;
+    }
+    el = el.parentElement?.closest<HTMLElement>(
+      ".chat-transcript, .fw-pdf-pages, .fw-doc-excerpt, .card-text-scroll, .card-answer, .field-card.user-resized-h > .card-body",
+    ) ?? null;
+  }
+  return false;
 }
 
 // Listen for YouTube IFrame API onError events (e.g. Error 101/150/152/153 when an uploader or

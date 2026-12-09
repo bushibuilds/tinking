@@ -723,12 +723,21 @@ function extractAllMetaContents(html: string, keys: string[]): string[] {
   return out;
 }
 
-export async function unfurlUrl(
+export const unfurlUrl: (
   dataDir: string,
   rawUrl: string,
   customFetch?: typeof fetch,
   opts?: { allowLoopbackForTests?: boolean },
-): Promise<UnfurledLink> {
+) => Promise<UnfurledLink> = __SITE__
+  ? async () => {
+      throw new Error("URL unfurling requires the local Tinking server");
+    }
+  : async function unfurlUrlImpl(
+      dataDir: string,
+      rawUrl: string,
+      customFetch?: typeof fetch,
+      opts?: { allowLoopbackForTests?: boolean },
+    ): Promise<UnfurledLink> {
   const fetchFn = customFetch ?? globalThis.fetch;
   const safeOpts = {
     allowLoopbackForTests: opts?.allowLoopbackForTests ?? false,

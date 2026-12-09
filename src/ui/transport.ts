@@ -91,6 +91,8 @@ export interface SyncPayload {
     | "put_stroke"
     | "delete_strokes"
     | "clear_strokes"
+    | "list_apple_notes"
+    | "get_apple_note"
     | "restore_hello"
     | "answer_ask";
   field: string;

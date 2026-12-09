@@ -532,13 +532,50 @@ export function renderMapSegment(
     const lat = Math.max(-85, Math.min(85, map.lat));
     const lon = Math.max(-180, Math.min(180, map.lon));
 
-    // Zero-iframe Web Mercator <img> tile mosaic — immune to Chromium OOPIF CSS-zoom bleed!
+    // Zero-iframe Web Mercator <img> tile mosaic — immune to Chromium OOPIF CSS-zoom bleed
+    // and dynamically expands tile coverage & pin centering across any resized card width/height!
     const stage = document.createElement("div");
     stage.className = "fw-map-stage";
     stage.addEventListener("pointerdown", (e) => e.stopPropagation());
 
+    const mosaic = document.createElement("div");
+    mosaic.className = "fw-map-mosaic";
+    stage.appendChild(mosaic);
+
+    const pin = document.createElement("div");
+    pin.className = "fw-map-pin";
+    pin.innerHTML = `<svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true"><path d="M13 1C6.4 1 1 6.4 1 13c0 8.8 12 20 12 20s12-11.2 12-20C25 6.4 19.6 1 13 1z" fill="#dc2626" stroke="#fff" stroke-width="2"/><circle cx="13" cy="13" r="4.5" fill="#fff"/></svg>`;
+    stage.appendChild(pin);
+
+    const zCtrls = document.createElement("div");
+    zCtrls.className = "fw-map-zoom";
+    const zIn = document.createElement("button");
+    zIn.type = "button";
+    zIn.textContent = "+";
+    zIn.title = "Zoom map in";
+    const zOut = document.createElement("button");
+    zOut.type = "button";
+    zOut.textContent = "−";
+    zOut.title = "Zoom map out";
+    zCtrls.append(zIn, zOut);
+    stage.appendChild(zCtrls);
+
+    const attr = document.createElement("span");
+    attr.className = "fw-map-attr";
+    attr.textContent = "© OpenStreetMap";
+    stage.appendChild(attr);
+
+    const tileCache = new Map<string, HTMLImageElement>();
+    let lastGridKey = "";
+
     const renderTiles = () => {
-      stage.innerHTML = "";
+      const stageW = stage.clientWidth || 320;
+      const stageH = stage.clientHeight || 190;
+      const halfCols = Math.max(1, Math.min(4, Math.ceil(stageW / 512) + 1));
+      const halfRows = Math.max(1, Math.min(4, Math.ceil(stageH / 512) + 1));
+      const cols = halfCols * 2 + 1;
+      const rows = halfRows * 2 + 1;
+
       const n = Math.pow(2, zoom);
       const exactX = ((lon + 180) / 360) * n;
       const latRad = (lat * Math.PI) / 180;
@@ -548,59 +585,58 @@ export function renderMapSegment(
       const fracX = (exactX - cxTile) * 256;
       const fracY = (exactY - cyTile) * 256;
 
-      const mosaic = document.createElement("div");
-      mosaic.className = "fw-map-mosaic";
-      const offsetLeft = Math.round(160 - (256 + fracX));
-      const baseRow = fracY < 128 ? cyTile - 1 : cyTile;
-      mosaic.style.transform = `translate(${offsetLeft}px, ${Math.round(95 - ((cyTile - baseRow) * 256 + fracY))}px)`;
-
-      for (let dy = 0; dy < 2; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const tx = ((cxTile + dx) % n + n) % n;
-          const ty = Math.max(0, Math.min(n - 1, baseRow + dy));
-          const tileImg = document.createElement("img");
-          tileImg.className = "fw-map-tile";
-          tileImg.src = `${proto}//tile.openstreetmap.org/${zoom}/${tx}/${ty}.png`;
-          tileImg.alt = "";
-          tileImg.draggable = false;
-          mosaic.appendChild(tileImg);
+      const gridKey = `${zoom}:${cxTile}:${cyTile}:${halfCols}:${halfRows}`;
+      if (gridKey !== lastGridKey) {
+        lastGridKey = gridKey;
+        mosaic.style.width = `${cols * 256}px`;
+        mosaic.style.height = `${rows * 256}px`;
+        mosaic.style.gridTemplateColumns = `repeat(${cols}, 256px)`;
+        mosaic.style.gridTemplateRows = `repeat(${rows}, 256px)`;
+        mosaic.replaceChildren();
+        for (let dy = -halfRows; dy <= halfRows; dy++) {
+          for (let dx = -halfCols; dx <= halfCols; dx++) {
+            const tx = ((cxTile + dx) % n + n) % n;
+            const ty = Math.max(0, Math.min(n - 1, cyTile + dy));
+            const key = `${zoom}/${tx}/${ty}`;
+            let tileImg = tileCache.get(key);
+            if (!tileImg) {
+              tileImg = document.createElement("img");
+              tileImg.className = "fw-map-tile";
+              tileImg.src = `${proto}//tile.openstreetmap.org/${key}.png`;
+              tileImg.alt = "";
+              tileImg.draggable = false;
+              tileCache.set(key, tileImg);
+            }
+            mosaic.appendChild(tileImg);
+          }
         }
       }
-      stage.appendChild(mosaic);
 
-      const pin = document.createElement("div");
-      pin.className = "fw-map-pin";
-      pin.innerHTML = `<svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true"><path d="M13 1C6.4 1 1 6.4 1 13c0 8.8 12 20 12 20s12-11.2 12-20C25 6.4 19.6 1 13 1z" fill="#dc2626" stroke="#fff" stroke-width="2"/><circle cx="13" cy="13" r="4.5" fill="#fff"/></svg>`;
-      stage.appendChild(pin);
-
-      const zCtrls = document.createElement("div");
-      zCtrls.className = "fw-map-zoom";
-      const zIn = document.createElement("button");
-      zIn.type = "button";
-      zIn.textContent = "+";
-      zIn.title = "Zoom map in";
-      zIn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (zoom < 18) { zoom++; renderTiles(); }
-      });
-      const zOut = document.createElement("button");
-      zOut.type = "button";
-      zOut.textContent = "−";
-      zOut.title = "Zoom map out";
-      zOut.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (zoom > 2) { zoom--; renderTiles(); }
-      });
-      zCtrls.append(zIn, zOut);
-      stage.appendChild(zCtrls);
-
-      const attr = document.createElement("span");
-      attr.className = "fw-map-attr";
-      attr.textContent = "© OpenStreetMap";
-      stage.appendChild(attr);
+      const offsetLeft = Math.round(stageW / 2 - (halfCols * 256 + fracX));
+      const offsetTop = Math.round(stageH / 2 - (halfRows * 256 + fracY));
+      mosaic.style.transform = `translate(${offsetLeft}px, ${offsetTop}px)`;
     };
 
+    zIn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (zoom < 18) { zoom++; lastGridKey = ""; renderTiles(); }
+    });
+    zOut.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (zoom > 2) { zoom--; lastGridKey = ""; renderTiles(); }
+    });
+
     renderTiles();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(() => {
+        if (!stage.isConnected) {
+          ro.disconnect();
+          return;
+        }
+        renderTiles();
+      });
+      ro.observe(stage);
+    }
     wrap.appendChild(stage);
 
     const foot = document.createElement("div");
@@ -985,5 +1021,48 @@ export function renderGoogleDocStripSegment(
 
   viewer.appendChild(strip);
   wrap.appendChild(viewer);
+  return wrap;
+}
+
+// ============================================================================
+// 5. Shared iCloud Apple Notes Unfurl Segment (icloud.com/notes/<token>)
+// ============================================================================
+
+export function renderAppleNoteUnfurlSegment(
+  cardId: string,
+  link: UnfurledLink,
+  onOpenLink: (url: string) => void,
+): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "fw-media is-resizable-doc fw-apple-note-card";
+
+  const bar = document.createElement("div");
+  bar.className = "fw-anote-head";
+  bar.dataset.cardDrag = cardId;
+  const folder = link.appleNote?.folder || "iCloud Shared";
+  bar.innerHTML = `<span class="fw-anote-head-left"><span class="fw-anote-badge">📝 APPLE NOTE</span><span class="fw-anote-folder">${esc(folder)}</span></span>`;
+
+  const openBtn = document.createElement("button");
+  openBtn.type = "button";
+  openBtn.className = "fw-unfurl-open";
+  openBtn.textContent = "Open in Notes ↗";
+  openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  openBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onOpenLink(link.url);
+  });
+  bar.appendChild(openBtn);
+  wrap.appendChild(bar);
+
+  const body = document.createElement("div");
+  body.className = "fw-doc-excerpt is-markdown fw-anote-body";
+  const titleText = link.appleNote?.title || link.title || "Shared Apple Note";
+  const prose = (link.readableText || link.description || "").trim();
+  body.innerHTML = `<div class="fw-anote-title">${esc(titleText)}</div>${
+    prose
+      ? `<div class="fw-anote-prose">${esc(prose)}</div>`
+      : ""
+  }`;
+  wrap.appendChild(body);
   return wrap;
 }

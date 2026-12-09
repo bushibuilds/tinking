@@ -884,6 +884,45 @@ export async function tryUnfurlSpecialUrl(
     }
   }
 
+  // ---- 7. Shared iCloud Apple Notes Links (icloud.com/notes/<token>) ----
+  if (host === "icloud.com" && parts[0] === "notes" && parts[1]) {
+    let title = "Shared Apple Note";
+    let desc = "Shared iCloud Apple Note — click Open in Notes ↗ to view or edit.";
+    let readableText: string | undefined;
+    const html = await deps.fetchText(rawUrl, "text/html");
+    if (html) {
+      const ogTitle =
+        html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1] ??
+        html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+      const ogDesc = html.match(/<meta[^>]+(?:property=["']og:description["']|name=["']description["'])[^>]+content=["']([^"']+)["']/i)?.[1];
+      if (ogTitle) {
+        const cleaned = deps.decodeEntities(ogTitle).replace(/\s*[-–|]\s*iCloud.*$/i, "").trim();
+        if (cleaned && !/^icloud(?:\s+notes)?$/i.test(cleaned)) title = cleaned;
+      }
+      if (ogDesc) {
+        const cleanedD = deps.decodeEntities(ogDesc).trim();
+        if (cleanedD) desc = cleanedD;
+      }
+      readableText = extractReadableArticleText(html, deps.decodeEntities, 8000);
+    }
+    return {
+      url: rawUrl,
+      domain: "icloud.com",
+      kind: "apple_note",
+      title,
+      description: desc,
+      siteName: "Apple Notes",
+      readableText,
+      appleNote: {
+        title,
+        folder: "iCloud Shared",
+        sharedUrl: rawUrl,
+      },
+      previewAssetId: null,
+      fetchedAt: deps.fetchedAt,
+    };
+  }
+
   return null;
 }
 

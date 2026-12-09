@@ -8561,6 +8561,41 @@ ${selftext}` : title;
       };
     }
   }
+  if (host === "icloud.com" && parts[0] === "notes" && parts[1]) {
+    let title = "Shared Apple Note";
+    let desc = "Shared iCloud Apple Note \u2014 click Open in Notes \u2197 to view or edit.";
+    let readableText;
+    const html = await deps.fetchText(rawUrl, "text/html");
+    if (html) {
+      const ogTitle = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1] ?? html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+      const ogDesc = html.match(/<meta[^>]+(?:property=["']og:description["']|name=["']description["'])[^>]+content=["']([^"']+)["']/i)?.[1];
+      if (ogTitle) {
+        const cleaned = deps.decodeEntities(ogTitle).replace(/\s*[-–|]\s*iCloud.*$/i, "").trim();
+        if (cleaned && !/^icloud(?:\s+notes)?$/i.test(cleaned)) title = cleaned;
+      }
+      if (ogDesc) {
+        const cleanedD = deps.decodeEntities(ogDesc).trim();
+        if (cleanedD) desc = cleanedD;
+      }
+      readableText = extractReadableArticleText(html, deps.decodeEntities, 8e3);
+    }
+    return {
+      url: rawUrl,
+      domain: "icloud.com",
+      kind: "apple_note",
+      title,
+      description: desc,
+      siteName: "Apple Notes",
+      readableText,
+      appleNote: {
+        title,
+        folder: "iCloud Shared",
+        sharedUrl: rawUrl
+      },
+      previewAssetId: null,
+      fetchedAt: deps.fetchedAt
+    };
+  }
   return null;
 }
 function extractReadableArticleText(html, decodeEntities, maxChars = 1e4) {
@@ -9107,7 +9142,9 @@ function extractAllMetaContents(html, keys) {
   }
   return out;
 }
-async function unfurlUrl(dataDir, rawUrl, customFetch, opts) {
+var unfurlUrl = false ? async () => {
+  throw new Error("URL unfurling requires the local Tinking server");
+} : async function unfurlUrlImpl(dataDir, rawUrl, customFetch, opts) {
   const fetchFn = customFetch ?? globalThis.fetch;
   const safeOpts = {
     allowLoopbackForTests: opts?.allowLoopbackForTests ?? false,
@@ -9350,7 +9387,7 @@ async function unfurlUrl(dataDir, rawUrl, customFetch, opts) {
     mimeType: "text/html",
     fetchedAt
   };
-}
+};
 
 // src/engine/compute.ts
 var FORBIDDEN_PROPS2 = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
@@ -10468,6 +10505,16 @@ var COMMANDS = [
     hint: "Opens an interdimensional portal to another Field (type a Field name or leave blank to pick).",
     skeleton: "/portal |",
     example: "/portal ideas"
+  },
+  {
+    name: "notes",
+    aliases: ["applenotes", "applenote", "anote"],
+    kind: "rich",
+    primary: true,
+    summary: "Apple Note \u2014 sync from Notes, paste iCloud link, or write",
+    hint: "Save blank to pick from macOS Apple Notes, paste an icloud.com/notes link, or write a note.",
+    skeleton: "/notes |",
+    example: "/notes  (Save to browse Apple Notes)"
   },
   {
     name: "voice",
@@ -18653,7 +18700,7 @@ Cards hold things. Wires pass things. Boxes group things. A slash on a card's fi
 ${commandRows()}
 
 - A card with no command is a note. It can hold checklists (\`- [ ]\`), links, files, and \`$...$\` / \`$$...$$\` LaTeX math.
-- Rich Tink slash commands (\`/portal <field>\`, \`/sketch\`, \`/voice\`, \`/3d\`, \`/cite <arxiv|doi|pubmed>\`, \`/pdf\`, \`/code <lang>\`, \`/math <latex>\`, \`/map <lat, lon>\`, \`/social <url>\`, \`/music <url>\`, \`/slides\`, \`/web <url>\`) create visual cards without triggering AI runs.
+- Rich Tink slash commands (\`/portal <field>\`, \`/notes\`, \`/sketch\`, \`/voice\`, \`/3d\`, \`/cite <arxiv|doi|pubmed>\`, \`/pdf\`, \`/code <lang>\`, \`/math <latex>\`, \`/map <lat, lon>\`, \`/social <url>\`, \`/music <url>\`, \`/slides\`, \`/web <url>\`) create visual cards without triggering AI runs.
 - Any other \`/word\` is a note and never runs. Do not invent commands. A role is an option: \`/ai [role=reviewer] ...\`.
 - Options go in brackets on the first line: \`[harness= model= effort= role= sees= session=]\`. Changing only options never starts a run.
 - \`/ask\` with numbered lines offers choices; with none, the person types an answer. Either way the answer flows on as the card's output.
@@ -33211,6 +33258,254 @@ function readPdfPageImage(store, assetId, pageFile) {
   return fs2.readFileSync(target);
 }
 
+// src/engine/apple-notes-format.ts
+function decodeHtmlEntities2(raw) {
+  return raw.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+    const cp = parseInt(hex, 16);
+    return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : "";
+  }).replace(/&#(\d+);/g, (_m, dec) => {
+    const cp = parseInt(dec, 10);
+    return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : "";
+  });
+}
+function htmlToAppleNoteMarkdown(rawHtml, fallbackTitle = "Apple Note") {
+  if (!rawHtml || !rawHtml.trim()) {
+    return { title: fallbackTitle, markdown: "" };
+  }
+  let s = rawHtml.replace(/\r\n/g, "\n").replace(/<(?:head|style|script|noscript)\b[^>]*>[\s\S]*?<\/(?:head|style|script|noscript)>/gi, "").replace(/<img\b[^>]*alt=["']([^"']+)["'][^>]*>/gi, (_m, alt) => `[Image: ${alt}]`).replace(/<img\b[^>]*>/gi, "").replace(/<object\b[^>]*>[\s\S]*?<\/object>/gi, "");
+  s = s.replace(/<(?:b|strong)\b[^>]*>([\s\S]*?)<\/(?:b|strong)>/gi, (_m, t) => {
+    const inner = t.trim();
+    return inner ? `**${inner}**` : "";
+  }).replace(/<(?:i|em)\b[^>]*>([\s\S]*?)<\/(?:i|em)>/gi, (_m, t) => {
+    const inner = t.trim();
+    return inner ? `*${inner}*` : "";
+  }).replace(/<(?:s|strike|del)\b[^>]*>([\s\S]*?)<\/(?:s|strike|del)>/gi, (_m, t) => {
+    const inner = t.trim();
+    return inner ? `~~${inner}~~` : "";
+  }).replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_m, t) => `\`${t.trim()}\``).replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href, label) => {
+    const cleanLabel = decodeHtmlEntities2(label.replace(/<[^>]+>/g, "")).trim();
+    const cleanHref = decodeHtmlEntities2(href).trim();
+    if (!cleanHref || cleanHref.startsWith("javascript:")) return cleanLabel;
+    return cleanLabel && cleanLabel !== cleanHref ? `[${cleanLabel}](${cleanHref})` : cleanHref;
+  });
+  s = s.replace(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi, "\n# $1\n").replace(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi, "\n## $1\n").replace(/<h3\b[^>]*>([\s\S]*?)<\/h3>/gi, "\n### $1\n").replace(/<h[4-6]\b[^>]*>([\s\S]*?)<\/h[4-6]>/gi, "\n#### $1\n");
+  s = s.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_m, code) => {
+    const clean = decodeHtmlEntities2(code.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")).trimEnd();
+    return `
+\`\`\`
+${clean}
+\`\`\`
+`;
+  });
+  s = s.replace(/<table\b[^>]*>([\s\S]*?)<\/table>/gi, (_m, tbl) => {
+    const rows = [];
+    for (const tr of tbl.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
+      const cells = [...tr[1].matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/gi)].map(
+        (c) => decodeHtmlEntities2(c[1].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim()
+      );
+      if (cells.length > 0) rows.push(cells);
+    }
+    if (rows.length === 0) return "";
+    const cols = Math.max(...rows.map((r) => r.length));
+    const pad = (r) => Array.from({ length: cols }, (_, i) => (r[i] || "").replace(/\|/g, "\\|"));
+    const header = `| ${pad(rows[0]).join(" | ")} |`;
+    const sep = `| ${Array.from({ length: cols }, () => "---").join(" | ")} |`;
+    const body = rows.slice(1).map((r) => `| ${pad(r).join(" | ")} |`);
+    return `
+${[header, sep, ...body].join("\n")}
+`;
+  });
+  s = s.replace(/<li\b([^>]*)>([\s\S]*?)<\/li>/gi, (_m, attrs, inner) => {
+    const hasCheckedInput = /<input\b[^>]*type=["']checkbox["'][^>]*checked/i.test(inner) || /checked/i.test(attrs);
+    const hasUncheckedInput = /<input\b[^>]*type=["']checkbox["']/i.test(inner);
+    const stripped = inner.replace(/<input\b[^>]*>/gi, "").trim();
+    if (hasCheckedInput || /^[☑✓✔]/.test(stripped)) {
+      return `
+- [x] ${stripped.replace(/^[☑✓✔]\s*/, "")}
+`;
+    }
+    if (hasUncheckedInput || /^[☐□○]/.test(stripped)) {
+      return `
+- [ ] ${stripped.replace(/^[☐□○]\s*/, "")}
+`;
+    }
+    return `
+- ${stripped.replace(/^[•◦▪-]\s+/, "")}
+`;
+  });
+  s = s.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(?:div|p|ul|ol|blockquote|section|article|tr)>/gi, "\n").replace(/<[^>]+>/g, "");
+  s = decodeHtmlEntities2(s);
+  const rawLines = s.split("\n").map(
+    (line) => line.replace(/\u00a0/g, " ").replace(/[ \t]+$/g, "").replace(/^\s*[☑✓✔]\s+/, "- [x] ").replace(/^\s*[☐□]\s+/, "- [ ] ").replace(/^\s*[•◦▪]\s+/, "- ")
+  );
+  const cleanedLines = [];
+  let blankRun = 0;
+  for (const ln of rawLines) {
+    if (!ln.trim()) {
+      blankRun++;
+      if (blankRun <= 1 && cleanedLines.length > 0) cleanedLines.push("");
+    } else {
+      blankRun = 0;
+      cleanedLines.push(ln);
+    }
+  }
+  while (cleanedLines.length > 0 && !cleanedLines[cleanedLines.length - 1].trim()) {
+    cleanedLines.pop();
+  }
+  let title = (fallbackTitle || "").trim();
+  if (cleanedLines.length > 0) {
+    const firstPlain = cleanedLines[0].replace(/^#+\s*/, "").replace(/^\*\*|\*\*$/g, "").trim();
+    if (!title || title === "Apple Note") {
+      title = firstPlain.slice(0, 90) || "Apple Note";
+    }
+    if (firstPlain && firstPlain.toLowerCase() === title.toLowerCase()) {
+      cleanedLines.shift();
+      while (cleanedLines.length > 0 && !cleanedLines[0].trim()) cleanedLines.shift();
+    }
+  }
+  return {
+    title: title || "Apple Note",
+    markdown: cleanedLines.join("\n").trim()
+  };
+}
+
+// src/engine/apple-notes.ts
+function runJxa(script, args, timeoutMs = 9e3) {
+  return new Promise((resolve5, reject) => {
+    execFile(
+      "/usr/bin/osascript",
+      ["-l", "JavaScript", "-e", script, "--", ...args],
+      { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          const msg = (stderr || err.message || "osascript failed").toString().trim();
+          reject(new Error(msg));
+          return;
+        }
+        resolve5((stdout || "").toString().trim());
+      }
+    );
+  });
+}
+var JXA_LIST_NOTES = `
+function run(argv) {
+  var q = (argv[0] || "").toLowerCase().trim();
+  var lim = Math.max(1, Math.min(120, parseInt(argv[1] || "40", 10) || 40));
+  var app = Application("Notes");
+  var ids = [], names = [], dates = [];
+  try {
+    ids = app.notes.id();
+    names = app.notes.name();
+    dates = app.notes.modificationDate();
+  } catch (e) {
+    return JSON.stringify({ notes: [] });
+  }
+  var items = [];
+  for (var i = 0; i < ids.length; i++) {
+    var nm = String(names[i] || "Untitled Note");
+    if (q && nm.toLowerCase().indexOf(q) === -1) continue;
+    var dt = dates[i];
+    var ts = dt && dt.getTime ? dt.getTime() : 0;
+    items.push({ id: String(ids[i]), title: nm, ts: ts, modifiedAt: ts ? new Date(ts).toISOString() : "" });
+  }
+  items.sort(function(a, b) { return b.ts - a.ts; });
+  var sliced = items.slice(0, lim).map(function(x) {
+    return { id: x.id, title: x.title, modifiedAt: x.modifiedAt };
+  });
+  return JSON.stringify({ notes: sliced });
+}
+`;
+var JXA_GET_NOTE = `
+function run(argv) {
+  var target = String(argv[0] || "").trim();
+  if (!target) return JSON.stringify({ note: null });
+  var app = Application("Notes");
+  var note = null;
+  if (target.indexOf("x-coredata://") === 0) {
+    try { note = app.notes.byId(target); note.name(); } catch (e) { note = null; }
+  }
+  if (!note) {
+    var q = target.toLowerCase();
+    var ids = [], names = [];
+    try { ids = app.notes.id(); names = app.notes.name(); } catch (e) {}
+    var exactIdx = -1, partIdx = -1;
+    for (var i = 0; i < names.length; i++) {
+      var nm = String(names[i] || "").toLowerCase();
+      if (nm === q) { exactIdx = i; break; }
+      if (partIdx === -1 && nm.indexOf(q) !== -1) partIdx = i;
+    }
+    var pick = exactIdx !== -1 ? exactIdx : partIdx;
+    if (pick !== -1 && ids[pick]) {
+      try { note = app.notes.byId(ids[pick]); } catch (e) { note = null; }
+    }
+  }
+  if (!note) return JSON.stringify({ note: null });
+  var folder = "";
+  try { folder = String(note.container().name() || ""); } catch (e) {}
+  var dt = null;
+  try { dt = note.modificationDate(); } catch (e) {}
+  var iso = dt && dt.getTime ? new Date(dt.getTime()).toISOString() : "";
+  return JSON.stringify({
+    note: {
+      id: String(note.id() || ""),
+      title: String(note.name() || "Apple Note"),
+      folder: folder,
+      modifiedAt: iso,
+      bodyHtml: String(note.body() || "")
+    }
+  });
+}
+`;
+async function listMacAppleNotes(query = "", limit = 40) {
+  if (false) {
+    return { supported: false, notes: [] };
+  }
+  if (!LOCAL_MACHINE || typeof process === "undefined" || process.platform !== "darwin") {
+    return {
+      supported: false,
+      notes: [],
+      error: "Direct Apple Notes sync runs on macOS. You can still paste any Apple Note or iCloud Note link below."
+    };
+  }
+  try {
+    const raw = await runJxa(JXA_LIST_NOTES, [query, String(limit)]);
+    const parsed = JSON.parse(raw || "{}");
+    return {
+      supported: true,
+      notes: Array.isArray(parsed.notes) ? parsed.notes : []
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const isPerm = /-1743|not authorized|permission|assistive|automation/i.test(msg);
+    return {
+      supported: true,
+      notes: [],
+      error: isPerm ? "macOS blocked Notes access. Allow your terminal/app under System Settings \u2192 Privacy & Security \u2192 Automation \u2192 Notes, or paste your note below." : `Could not read Apple Notes (${msg.slice(0, 140)}). You can also paste directly from Apple Notes below.`
+    };
+  }
+}
+async function getMacAppleNote(idOrQuery) {
+  if (false) {
+    return null;
+  }
+  if (!LOCAL_MACHINE || typeof process === "undefined" || process.platform !== "darwin") {
+    return null;
+  }
+  const clean = (idOrQuery || "").trim();
+  if (!clean) return null;
+  const raw = await runJxa(JXA_GET_NOTE, [clean], 1e4);
+  const parsed = JSON.parse(raw || "{}");
+  if (!parsed.note) return null;
+  const converted = htmlToAppleNoteMarkdown(parsed.note.bodyHtml, parsed.note.title);
+  return {
+    id: parsed.note.id,
+    title: converted.title || parsed.note.title,
+    folder: parsed.note.folder || void 0,
+    modifiedAt: parsed.note.modifiedAt || void 0,
+    markdown: converted.markdown
+  };
+}
+
 // src/mcp/sync.ts
 var DELTA_ELIGIBLE_ACTIONS = /* @__PURE__ */ new Set([
   "move_card",
@@ -33709,6 +34004,17 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
       store.clearStrokes(fieldName);
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "list_apple_notes": {
+      const res = await listMacAppleNotes(
+        typeof input.query === "string" ? input.query : "",
+        typeof input.limit === "number" ? input.limit : 40
+      );
+      return res;
+    }
+    case "get_apple_note": {
+      const note = await getMacAppleNote(typeof input.query === "string" ? input.query : "");
+      return { note };
     }
     case "tidy": {
       const mode = input.mode === "relayout" ? "relayout" : "deoverlap";
@@ -34821,7 +35127,12 @@ ${rows.join("\n")}`
           "set_box",
           "create_field",
           "import_field",
-          "peek_field"
+          "peek_field",
+          "put_stroke",
+          "delete_strokes",
+          "clear_strokes",
+          "list_apple_notes",
+          "get_apple_note"
         ]),
         field: external_exports.string().optional(),
         to: external_exports.string().optional(),
@@ -34837,10 +35148,14 @@ ${rows.join("\n")}`
         boxId: external_exports.string().optional(),
         wire: external_exports.record(external_exports.unknown()).optional(),
         wireId: external_exports.string().optional(),
+        stroke: external_exports.record(external_exports.unknown()).optional(),
+        strokeIds: external_exports.array(external_exports.string()).optional(),
         x: external_exports.number().optional(),
         y: external_exports.number().optional(),
         w: external_exports.number().optional(),
         h: external_exports.number().optional(),
+        userResized: external_exports.boolean().optional(),
+        userResizedH: external_exports.boolean().optional(),
         lineIndex: external_exports.number().optional(),
         mode: external_exports.enum(["deoverlap", "relayout"]).optional(),
         heights: external_exports.record(external_exports.number()).optional(),

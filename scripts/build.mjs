@@ -42,6 +42,16 @@ const zodEnglishOnly = {
         'import { $constructor } from "./core.js"; const init=(i,d)=>{i.name="$ZodError";i.issues=d;Object.defineProperty(i,"message",{get:()=>JSON.stringify(d)});}; export const $ZodError=$constructor("$ZodError",init); export const $ZodRealError=$constructor("$ZodError",init,{Parent:Error}); export const flattenError=()=>({formErrors:[],fieldErrors:{}}),formatError=()=>({_errors:[]}),treeifyError=()=>({errors:[]}),toDotPath=(p)=>p.join("."),prettifyError=(e)=>String(e?.message||"");',
       loader: "js",
     }));
+    // Detach unused ID/network string-format methods on ZodString so esbuild tree-shakes those 18 classes (~14 KB saved).
+    build.onLoad({ filter: /[\\/]zod[\\/]v4[\\/]classic[\\/]schemas\.js$/ }, (args) => ({
+      contents: fs
+        .readFileSync(args.path, "utf8")
+        .replace(
+          /^\s*inst\.(?:jwt|emoji|guid|uuid|uuidv4|uuidv6|uuidv7|nanoid|cuid|cuid2|ulid|base64|base64url|xid|ksuid|ipv4|ipv6|cidrv4|cidrv6|e164)\s*=.*$/gm,
+          "",
+        ),
+      loader: "js",
+    }));
     // Strip unused JSON-Schema .describe(...) prose (including multi-line template strings) and mark top-level schemas pure.
     const stripDescribe = (code) => {
       let out = "";
@@ -74,11 +84,17 @@ const zodEnglishOnly = {
       }
       return out;
     };
+    // Flatten zod/v4 barrel so `import * as z from "zod/v4"` never reifies a runtime namespace object (~30+ KB saved).
+    build.onLoad({ filter: /[\\/]zod[\\/]v4[\\/]index\.js$/ }, () => ({
+      contents: 'export * from "./classic/external.js";',
+      loader: "js",
+    }));
     build.onLoad({ filter: /[\\/]@modelcontextprotocol[\\/].*\.js$/ }, (args) => {
       let src = stripDescribe(fs.readFileSync(args.path, "utf8"))
+        .replace(/import\s*\{\s*z(?:\s+as\s+([A-Za-z0-9_$]+))?\s*\}\s*from\s*["']zod\/v4["']/g, (_m, alias) => `import * as ${alias || "z"} from "zod/v4"`)
         .replace(/([,=])\s*([zQ]\.[a-zA-Z]+\()/g, "$1 /*@__PURE__*/ $2")
-        // Replace dynamic import("zod/v4") in unused registerTool JSON-schema helper so esbuild tree-shakes unused zod validators!
-        .replace(/await import\(["']zod\/v4["']\)/g, "({z:Q})")
+        // Replace dynamic import("zod/v4") in unused registerTool JSON-schema helper so esbuild tree-shakes unused zod exports!
+        .replace(/await import\(["']zod\/v4["']\)/g, "({z:{toJSONSchema:()=>({})}})")
         // Replace 80-item CSS variable union enum in ext-apps with Q.string() (~3.2 KB saved)
         .replace(/Q\.union\(\[Q\.literal\("--color-background-primary"\)[\s\S]*?Q\.literal\("--shadow-lg"\)\]\)/g, "Q.string()");
       if (args.path.endsWith(`${path.sep}types.js`)) {
@@ -159,6 +175,7 @@ if (fs.existsSync(cliEntry)) {
     platform: "node",
     target: ["node20"],
     outfile: outBin,
+    define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
     banner: {
       js: "#!/usr/bin/env node\nimport { createRequire as __tkCreateRequire } from 'node:module'; const require = __tkCreateRequire(import.meta.url);",
     },

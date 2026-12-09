@@ -45,12 +45,14 @@ export function effectiveCardWidth(card: Card, kind?: string): number {
         for (let i = 0; i < atts.length; i++) {
           const a = atts[i];
           if (a.mimeType === "application/pdf" || /\.pdf$/i.test(a.name)) return Math.max(rawW, 420);
+          if (/\.(?:pptx|docx|key|pages)$/i.test(a.name)) return Math.max(rawW, 384);
           if (a.kind === "video") return Math.max(rawW, 384);
           if (a.kind === "audio") return Math.max(rawW, 330);
           if (a.kind === "model3d") return Math.max(rawW, 320);
           if (a.kind === "document" && a.textExcerpt) return Math.max(rawW, 340);
         }
       }
+      if (card.meta?.appleNote) return Math.max(rawW, 340);
       const unfurls = card.meta?.unfurls;
       if (unfurls) {
         for (const u of Object.values(unfurls)) {
@@ -59,7 +61,7 @@ export function effectiveCardWidth(card: Card, kind?: string): number {
           }
           if (u.kind === "citation" || u.kind === "github") return Math.max(rawW, 396);
           if (u.kind === "social") return Math.max(rawW, 360);
-          if (u.kind === "embed_audio" || u.kind === "map") return Math.max(rawW, 340);
+          if (u.kind === "embed_audio" || u.kind === "map" || u.kind === "apple_note") return Math.max(rawW, 340);
           if (u.kind === "video") return Math.max(rawW, 384);
           if (/(?:youtu\.?be|youtube\.com|vimeo\.com|loom\.com)/i.test(u.url)) {
             return Math.max(rawW, /\/shorts\//i.test(u.url) ? 260 : 384);
@@ -70,8 +72,18 @@ export function effectiveCardWidth(card: Card, kind?: string): number {
       if (t && /^\s*(?:\[\[field:[a-zA-Z0-9_-]+\]\]|\/(?:portal|board|field|doorway)\s+[a-zA-Z0-9_ -]+)\s*$/i.test(t)) {
         return Math.max(rawW, 260);
       }
+      if (t && /^\s*\/(?:notes|applenotes|applenote|anote)(?:\s|$)/i.test(t)) {
+        return Math.max(rawW, 340);
+      }
+      if (t && /^\s*(?:📍|geo:|\/(?:map|location|place|geo)\b)/im.test(t)) {
+        return Math.max(rawW, 340);
+      }
+      if (t && (t.length > 640 || t.split("\n").length > 12)) {
+        return Math.max(rawW, 360);
+      }
       if (t && t.indexOf("://") !== -1) {
         if (/https?:\/\/\S+\.pdf(?:[?#)\s]|$)/i.test(t)) return Math.max(rawW, 420);
+        if (/icloud\.com\/notes\//i.test(t)) return Math.max(rawW, 340);
         if (/(?:youtu\.?be\/|youtube\.com\/(?:watch|shorts|embed|live)|vimeo\.com\/\d|loom\.com\/(?:share|embed)|\.(?:mp4|webm|mov|m4v|ogv)(?:[?#)\s]|$))/i.test(t)) {
           return Math.max(rawW, /\/shorts\//i.test(t) ? 260 : 384);
         }

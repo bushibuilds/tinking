@@ -10,7 +10,14 @@ import {
   extractReadableArticleText,
   isEmbedAudioUrl,
   parseMapUrl,
+  tryUnfurlSpecialUrl,
 } from "../src/engine/unfurl-special.js";
+import {
+  buildAppleNoteCardText,
+  htmlToAppleNoteMarkdown,
+  parseIcloudNoteUrl,
+} from "../src/engine/apple-notes-format.js";
+import { effectiveCardWidth } from "../src/ui/spatial-index.js";
 import { handleAppSync } from "../src/mcp/sync.js";
 import { computeAudioWaveform, convertSpreadsheetPasteToDataText } from "../src/ui/rich-cards.js";
 import { buildTinkMascotGlb, parseGlbMeshes } from "../src/ui/glb-viewer.js";
@@ -359,6 +366,7 @@ describe("Slash commands for all 14 new v0.8 Tinks", () => {
     for (const cmd of [
       "table",
       "portal",
+      "notes",
       "voice",
       "sketch",
       "3d",
@@ -386,6 +394,8 @@ describe("Slash commands for all 14 new v0.8 Tinks", () => {
     // Rich slash commands never flag unknownCommand and never trigger AI dispatch
     for (const sample of [
       "/portal tinking-of-ideas",
+      "/notes Lisbon Packing List",
+      "/applenotes",
       "/voice",
       "/sketch System flow",
       "/3d",
@@ -449,5 +459,86 @@ describe("Slash commands for all 14 new v0.8 Tinks", () => {
     assert.equal(has3dModelMedia(glbCard), true);
     assert.equal(isFramelessMediaTink(glbCard), true);
     assert.equal(isFramelessMediaTink({ ...glbCard, meta: { ...glbCard.meta, imageCardMode: "card" } }), false);
+  });
+
+  it("converts Apple Notes HTML (headings, checklists, tables, formatting) and unfurls shared icloud.com/notes links", async () => {
+    const sampleHtml = `
+      <div><h1>Lisbon Launch Notes</h1></div>
+      <div><b> Priority </b> items for <i>Friday</i>:</div>
+      <ul>
+        <li><input type="checkbox" checked> Ship universal card scaling</li>
+        <li>☐ Add Apple Notes sync &amp; paste</li>
+        <li>• Verify zero dependencies</li>
+      </ul>
+      <table><tr><th>Item</th><th>Status</th></tr><tr><td>Bundle</td><td>&lt; 500 KB</td></tr></table>
+    `;
+    const converted = htmlToAppleNoteMarkdown(sampleHtml, "Lisbon Launch Notes");
+    assert.equal(converted.title, "Lisbon Launch Notes");
+    assert.ok(converted.markdown.includes("**Priority** items for *Friday*:"));
+    assert.ok(converted.markdown.includes("- [x] Ship universal card scaling"));
+    assert.ok(converted.markdown.includes("- [ ] Add Apple Notes sync & paste"));
+    assert.ok(converted.markdown.includes("- Verify zero dependencies"));
+    assert.ok(converted.markdown.includes("| Item | Status |"));
+    assert.ok(converted.markdown.includes("| Bundle | < 500 KB |"));
+
+    const cardText = buildAppleNoteCardText({ title: converted.title, folder: "Work" }, converted.markdown);
+    assert.ok(cardText.startsWith("/notes Lisbon Launch Notes\n"));
+    const parsedNote = parseCard(cardText);
+    assert.equal(parsedNote.kind, "idea");
+    assert.equal(parsedNote.todos.length, 2);
+    assert.equal(parsedNote.todos[0]?.checked, true);
+    assert.equal(parsedNote.todos[1]?.checked, false);
+
+    assert.deepEqual(parseIcloudNoteUrl("https://www.icloud.com/notes/0a1b2c3d4e5f"), {
+      url: "https://www.icloud.com/notes/0a1b2c3d4e5f",
+      token: "0a1b2c3d4e5f",
+    });
+    assert.equal(parseIcloudNoteUrl("https://www.icloud.com/mail/"), null);
+
+    const unfurled = await tryUnfurlSpecialUrl("https://www.icloud.com/notes/0a1b2c3d4e5f", {
+      dataDir: os.tmpdir(),
+      fetchedAt: "2026-12-09T14:00:00Z",
+      fetchText: async () =>
+        `<html><head><meta property="og:title" content="Roadmap Ideas - iCloud Notes" /><meta property="og:description" content="Spatial canvas notes &amp; sketches" /></head><body></body></html>`,
+      cacheImage: async () => null,
+      decodeEntities: (s) => s.replace(/&amp;/g, "&"),
+    });
+    assert.equal(unfurled?.kind, "apple_note");
+    assert.equal(unfurled?.title, "Roadmap Ideas");
+    assert.equal(unfurled?.appleNote?.folder, "iCloud Shared");
+
+    // Verify natural default card widths for Apple Notes, Maps, and long scrollable raw text
+    const baseCard = {
+      id: "c_w",
+      x: 0,
+      y: 0,
+      w: 240,
+      h: 120,
+      text: "",
+      color: "paper" as const,
+      boxId: null,
+      locked: false,
+      author: "user" as const,
+      adoptedHash: null,
+      status: "idle" as const,
+      lastOutput: null,
+      lastError: null,
+      lastRunAt: null,
+      createdAt: "",
+      updatedAt: "",
+    };
+    assert.equal(
+      effectiveCardWidth({ ...baseCard, text: "/notes My Note", meta: { appleNote: { title: "My Note" } } }, "idea"),
+      340,
+    );
+    assert.equal(
+      effectiveCardWidth({ ...baseCard, text: "📍 38.7223, -9.1393 (Lisbon)", meta: {} }, "idea"),
+      340,
+    );
+    // Long raw text cards widen comfortably to 360px by default for easy scrolling
+    assert.equal(
+      effectiveCardWidth({ ...baseCard, text: Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of raw text`).join("\n"), meta: {} }, "idea"),
+      360,
+    );
   });
 });

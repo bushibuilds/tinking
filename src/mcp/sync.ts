@@ -9,6 +9,7 @@ import {
 } from "../engine/runtime.js";
 import { buildDocLookupIndex, computeCardTrust, computeWireTrust, type DocLookupIndex } from "../engine/hash.js";
 import { getHarnessCatalog } from "../engine/harnesses.js";
+import { getMacAppleNote, listMacAppleNotes } from "../engine/apple-notes.js";
 import { parseCard } from "../engine/parser.js";
 import type { DispatchSupervisor } from "../engine/supervisor.js";
 import type {
@@ -66,7 +67,9 @@ export interface AppSyncRequest {
     | "peek_field"
     | "put_stroke"
     | "delete_strokes"
-    | "clear_strokes";
+    | "clear_strokes"
+    | "list_apple_notes"
+    | "get_apple_note";
   field?: string;
   /** rename_field / duplicate_field / create_field: the name as typed. */
   to?: string;
@@ -726,6 +729,17 @@ async function handleAppSyncAction(
       store.clearStrokes(fieldName);
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "list_apple_notes": {
+      const res = await listMacAppleNotes(
+        typeof input.query === "string" ? input.query : "",
+        typeof input.limit === "number" ? input.limit : 40,
+      );
+      return res as unknown as EnrichedFieldSnapshot;
+    }
+    case "get_apple_note": {
+      const note = await getMacAppleNote(typeof input.query === "string" ? input.query : "");
+      return { note } as unknown as EnrichedFieldSnapshot;
     }
     case "tidy": {
       const mode = input.mode === "relayout" ? "relayout" : "deoverlap";

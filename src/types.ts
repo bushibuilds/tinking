@@ -132,6 +132,14 @@ export interface MapMeta {
   query?: string;
 }
 
+export interface AppleNoteMeta {
+  title: string;
+  folder?: string;
+  modifiedAt?: string;
+  noteId?: string;
+  sharedUrl?: string;
+}
+
 export interface UnfurledLink {
   url: string;
   domain: string;
@@ -145,7 +153,8 @@ export interface UnfurledLink {
     | "citation"
     | "github"
     | "embed_audio"
-    | "map";
+    | "map"
+    | "apple_note";
   title: string;
   description?: string;
   siteName?: string;
@@ -158,6 +167,7 @@ export interface UnfurledLink {
   citation?: CitationMeta;
   github?: GitHubMeta;
   map?: MapMeta;
+  appleNote?: AppleNoteMeta;
   fetchedAt: string;
 }
 
@@ -354,6 +364,8 @@ export interface CardMeta {
     pdfTitle: string;
     page: number;
   };
+  /** Metadata for an imported or linked Apple Note Tink. */
+  appleNote?: AppleNoteMeta;
   /** Quantized freehand ink strokes on a sketch Tink. */
   sketch?: {
     w: number;

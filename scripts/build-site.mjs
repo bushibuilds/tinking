@@ -163,7 +163,7 @@ for (const u of HELLO_ADDRESSES) {
 }
 const origins = new Set((scanned.match(/\bhttps?:\/\/[a-z0-9.-]+(?::\d+)?/gi) ?? []).map((o) => o.toLowerCase()));
 const foreign = [...origins].filter((o) => !allowed.has(o));
-if (html.match(/https:\/\/github\.com/g)?.length !== (html.match(/Tinking\/[\d.]+ \(\+https:\/\/github\.com\//g)?.length ?? 0)) {
+if ((html.match(/https:\/\/github\.com/g)?.length ?? 0) !== (html.match(/Tinking\/[\d.]+ \(\+https:\/\/github\.com\//g)?.length ?? 0)) {
   problems.push("github.com appears outside the unfurler's User-Agent");
 }
 if (foreign.length) problems.push(`Third-party origins in the page: ${foreign.join(", ")}`);
