@@ -31,7 +31,6 @@ import {
   isPureFieldPortalText,
   renderFieldPortalSegment,
   renderGitHubSegment,
-  renderSketchSegment,
   type FieldPortalPreview,
 } from "./wave2-cards.js";
 import {
@@ -394,8 +393,6 @@ export interface RenderHandlers {
   resolvePdfPreview?: (assetId: string) => PdfPreviewClientData | "unavailable" | null;
   resolveFieldPreview?: (fieldName: string) => FieldPortalPreview | null;
   onEnterField?: (fieldName: string) => void;
-  onSaveSketch?: (card: Card, sketch: NonNullable<CardMeta["sketch"]>) => void;
-  onAttachSketchPng?: (card: Card, pngDataUrl: string) => void;
   onOpenVideoPopout?: (url: string) => void;
   onToggleTodo: (cardId: string, lineIndex: number) => void;
   onAdoptCard: (card: Card) => void;
@@ -2632,9 +2629,6 @@ function renderMediaSegments(
   const richFallbacks = framelessMediaOnly ? [] : extractClientRichFallbacks(card.text);
   const inlineMaps = framelessMediaOnly ? [] : extractInlineMapLines(card.text);
   const portals = framelessMediaOnly ? [] : extractFieldPortalTargets(card.text);
-  const hasSketch =
-    !framelessMediaOnly &&
-    (Boolean(card.meta?.sketch) || /^\s*\/(?:sketch|draw|whiteboard)(?:\s|$)/i.test(card.text));
   if (
     attachments.length === 0 &&
     unfurls.length === 0 &&
@@ -2645,8 +2639,7 @@ function renderMediaSegments(
     directPdfs.length === 0 &&
     richFallbacks.length === 0 &&
     inlineMaps.length === 0 &&
-    portals.length === 0 &&
-    !hasSketch
+    portals.length === 0
   ) {
     return null;
   }
@@ -2656,10 +2649,6 @@ function renderMediaSegments(
   const loading = (name: string) =>
     `<div class="fw-doc-chip"><span class="fw-loading">Tinking.... loading ${escapeHtml(name)}</span></div>`;
   const renderedUrls = new Set<string>();
-
-  if (hasSketch && handlers.onSaveSketch) {
-    stack.appendChild(renderSketchSegment(card, handlers.onSaveSketch, handlers.onAttachSketchPng));
-  }
 
   if (portals.length > 0 && handlers.onEnterField) {
     for (const targetField of portals) {

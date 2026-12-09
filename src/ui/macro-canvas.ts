@@ -382,5 +382,27 @@ export class MacroCanvasRenderer {
         titlesDrawn++;
       }
     }
+
+    // Freehand Field ink strokes
+    const strokes = snapshot.doc.strokes;
+    if (strokes && strokes.length > 0) {
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (let i = 0; i < strokes.length; i++) {
+        const s = strokes[i];
+        if (!s.pts || s.pts.length < 2) continue;
+        const isDef = s.c === "#1e1e1c" || s.c === "#1d1d1b";
+        ctx.strokeStyle = isDef ? pal.text : s.c;
+        ctx.lineWidth = Math.max(1 / zoom, s.w || 4);
+        ctx.beginPath();
+        ctx.moveTo(s.pts[0], s.pts[1]);
+        for (let j = 2; j + 1 < s.pts.length; j += 2) {
+          ctx.lineTo(s.pts[j], s.pts[j + 1]);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 }

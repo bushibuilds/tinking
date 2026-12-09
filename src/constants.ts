@@ -1,6 +1,6 @@
 export const BRAND = "tinking" as const;
 export const BRAND_DISPLAY = "Tinking" as const;
-export const VERSION = "0.8.3" as const;
+export const VERSION = "0.8.4" as const;
 
 export const APP_URI = `ui://${BRAND}/canvas.html` as const;
 

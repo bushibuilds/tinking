@@ -17,6 +17,7 @@ import type {
   EnrichedFieldSnapshot,
   FieldDocument,
   FieldHarnessDefault,
+  FieldStroke,
   FieldSyncDelta,
   ParsedCard,
   PutBoxInput,
@@ -62,7 +63,10 @@ export interface AppSyncRequest {
     | "set_box"
     | "create_field"
     | "import_field"
-    | "peek_field";
+    | "peek_field"
+    | "put_stroke"
+    | "delete_strokes"
+    | "clear_strokes";
   field?: string;
   /** rename_field / duplicate_field / create_field: the name as typed. */
   to?: string;
@@ -82,6 +86,8 @@ export interface AppSyncRequest {
   boxId?: string;
   wire?: PutWireInput;
   wireId?: string;
+  stroke?: Partial<FieldStroke> & { pts: number[] };
+  strokeIds?: string[];
   x?: number;
   y?: number;
   w?: number;
@@ -698,6 +704,26 @@ async function handleAppSyncAction(
     case "set_box": {
       if (!input.boxId) throw new Error("set_box requires boxId");
       store.setBox(fieldName, { boxId: input.boxId, title: input.title, color: input.color });
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "put_stroke": {
+      if (!input.stroke || !Array.isArray(input.stroke.pts)) {
+        throw new Error("put_stroke requires stroke.pts");
+      }
+      store.putStroke(fieldName, input.stroke);
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "delete_strokes": {
+      if (Array.isArray(input.strokeIds) && input.strokeIds.length > 0) {
+        store.deleteStrokes(fieldName, input.strokeIds);
+        onFieldChanged?.(fieldName);
+      }
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "clear_strokes": {
+      store.clearStrokes(fieldName);
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }

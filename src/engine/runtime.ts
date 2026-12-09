@@ -43,6 +43,7 @@ import type {
   Card,
   CardColor,
   CardKind,
+  FieldStroke,
   CardMeta,
   CardScope,
   CardStatus,
@@ -612,6 +613,26 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
       : { x: 0, y: 0, zoom: 1 };
   const name = capStr(j.name, 120) || "imported";
   const title = capStr(j.title, 120);
+  const rawStrokes = Array.isArray((j as { strokes?: unknown }).strokes)
+    ? ((j as { strokes: unknown[] }).strokes)
+    : [];
+  const strokes: FieldStroke[] = [];
+  for (const s of rawStrokes.slice(0, 4000)) {
+    if (!isPlainObject(s) || !str(s.c) || !num(s.w) || !Array.isArray(s.pts) || s.pts.length < 2) continue;
+    const pts: number[] = [];
+    for (let i = 0; i + 1 < Math.min(s.pts.length, 4000); i += 2) {
+      const px = s.pts[i], py = s.pts[i + 1];
+      if (num(px) && num(py)) pts.push(coord(px), coord(py));
+    }
+    if (pts.length >= 2) {
+      strokes.push({
+        id: fresh(s.id, "ink"),
+        c: capStr(s.c, 24) || "#1e1e1c",
+        w: clampNum(s.w, 1, 32),
+        pts,
+      });
+    }
+  }
   return {
     version: 1,
     revision: 0,
@@ -624,6 +645,7 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
     cards,
     boxes,
     wires,
+    ...(strokes.length > 0 ? { strokes } : {}),
   };
 }
 
@@ -1997,6 +2019,9 @@ function cloneDocForMutation(doc: FieldDocument): FieldDocument {
     })),
     boxes: doc.boxes.map((b) => ({ ...b })),
     wires: doc.wires.map((w) => ({ ...w })),
+    ...(doc.strokes && doc.strokes.length > 0
+      ? { strokes: doc.strokes.map((s) => ({ ...s, pts: [...s.pts] })) }
+      : {}),
   };
 }
 
@@ -2102,6 +2127,7 @@ export class FieldStore {
         cards: Array.isArray(parsed.cards) ? parsed.cards : [],
         boxes: Array.isArray(parsed.boxes) ? parsed.boxes : [],
         wires: Array.isArray(parsed.wires) ? parsed.wires : [],
+        ...(Array.isArray(parsed.strokes) && parsed.strokes.length > 0 ? { strokes: parsed.strokes } : {}),
       };
       this.docCache.set(safe, {
         mtimeMs: st.mtimeMs,
@@ -2761,6 +2787,67 @@ export class FieldStore {
       doc.wires = doc.wires.filter((w) => w.fromId !== boxId && w.toId !== boxId);
       this.writeDoc(doc, true, false);
       return true;
+    });
+  }
+
+  putStroke(fieldName: string, input: Partial<FieldStroke> & { pts: number[] }): FieldStroke {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const pts: number[] = [];
+      const rawPts = Array.isArray(input.pts) ? input.pts : [];
+      for (let i = 0; i + 1 < Math.min(rawPts.length, 4000); i += 2) {
+        const px = Number(rawPts[i]);
+        const py = Number(rawPts[i + 1]);
+        if (Number.isFinite(px) && Number.isFinite(py)) {
+          pts.push(Math.round(px * 2) / 2, Math.round(py * 2) / 2);
+        }
+      }
+      if (pts.length < 2) throw new Error("put_stroke requires at least one point");
+      const id =
+        typeof input.id === "string" && /^[a-zA-Z0-9_-]{2,48}$/.test(input.id)
+          ? input.id
+          : `ink_${Math.random().toString(36).slice(2, 10)}`;
+      const stroke: FieldStroke = {
+        id,
+        c: typeof input.c === "string" && input.c.trim() ? input.c.trim().slice(0, 24) : "#1e1e1c",
+        w: Math.max(1, Math.min(32, Number(input.w) || 4.5)),
+        pts,
+      };
+      const list = doc.strokes ? [...doc.strokes] : [];
+      const existingIdx = list.findIndex((s) => s.id === id);
+      if (existingIdx >= 0) list[existingIdx] = stroke;
+      else list.push(stroke);
+      doc.strokes = list;
+      this.writeDoc(doc, true, false);
+      return stroke;
+    });
+  }
+
+  deleteStrokes(fieldName: string, strokeIds: string[]): number {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      if (!doc.strokes || doc.strokes.length === 0 || !Array.isArray(strokeIds) || strokeIds.length === 0) {
+        return 0;
+      }
+      const del = new Set(strokeIds);
+      const before = doc.strokes.length;
+      const next = doc.strokes.filter((s) => !del.has(s.id));
+      if (next.length === before) return 0;
+      if (next.length > 0) doc.strokes = next;
+      else delete doc.strokes;
+      this.writeDoc(doc, true, false);
+      return before - next.length;
+    });
+  }
+
+  clearStrokes(fieldName: string): number {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const count = doc.strokes?.length ?? 0;
+      if (count === 0) return 0;
+      delete doc.strokes;
+      this.writeDoc(doc, true, false);
+      return count;
     });
   }
 

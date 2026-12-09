@@ -425,6 +425,16 @@ export interface FieldHarnessDefault {
   effort?: string;
 }
 
+export interface FieldStroke {
+  id: string;
+  /** Hex ink color (e.g. "#1e1e1c", "#2563eb", "#dc2626", "#16a34a", "#d97706", "#7c3aed"). */
+  c: string;
+  /** Stroke width in world units. */
+  w: number;
+  /** Interleaved world coordinates [x0, y0, x1, y1, ...]. */
+  pts: number[];
+}
+
 export interface FieldDocument {
   version: 1;
   revision?: number;
@@ -438,6 +448,8 @@ export interface FieldDocument {
   cards: Card[];
   boxes: Box[];
   wires: Wire[];
+  /** Freehand whiteboard ink strokes drawn directly on the infinite Field. */
+  strokes?: FieldStroke[];
 }
 
 export interface CompiledContextEntry {

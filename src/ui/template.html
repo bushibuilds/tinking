@@ -190,6 +190,13 @@ button.btn:disabled{opacity:0.48;cursor:default}
 #canvas-viewport.panning iframe, #canvas-viewport.is-dragging iframe{pointer-events:none !important}
 #canvas-viewport.mode-box{cursor:crosshair}
 #canvas-viewport.mode-wire{cursor:crosshair}
+#canvas-viewport.mode-sketch{cursor:crosshair}
+#canvas-viewport.mode-sketch #box-layer,#canvas-viewport.mode-sketch #wire-layer,#canvas-viewport.mode-sketch #card-layer{pointer-events:none!important}
+#ink-layer{position:absolute;top:0;left:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:22}
+.fw-field-stroke{pointer-events:none}
+.fw-field-stroke.is-default-ink{stroke:#1d1d1b}
+:root[data-theme="dark"] .fw-field-stroke.is-default-ink{stroke:#f2f1ec}
+.fw-field-stroke.is-erasing{opacity:0.24}
 #macro-canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;display:none}
 #world{position:absolute;top:0;left:0;width:0;height:0;transform-origin:0 0}
 #box-layer, #card-layer{position:absolute;top:0;left:0}
@@ -552,14 +559,17 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .fw-glb-spin-btn{pointer-events:auto;border:1px solid rgba(255,255,255,0.22);background:rgba(24,24,22,0.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}
 .fw-glb-spin-btn.active{background:var(--accent);border-color:var(--accent)}
 .fw-glb-status{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--text-muted);pointer-events:none;padding:12px;text-align:center}
-.fw-sketch-card{display:flex;flex-direction:column;background:#faf9f5}
-.fw-sketch-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;background:var(--bg-elevated);border-bottom:1px solid var(--border-subtle);flex-wrap:wrap}
+#sketch-toolbar{position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:56;display:none;align-items:center;gap:7px;padding:6px 10px;border-radius:999px;background:var(--bg-elevated);border:1.5px solid var(--border-strong);box-shadow:var(--shadow-float);max-width:calc(100vw - 24px);flex-wrap:wrap;justify-content:center}
+#sketch-toolbar.open{display:flex}
 .fw-sketch-colors,.fw-sketch-tools{display:flex;align-items:center;gap:4px}
-.fw-sketch-swatch{width:17px;height:17px;border-radius:50%;border:2px solid rgba(0,0,0,0.18);cursor:pointer;padding:0}
-.fw-sketch-swatch.active{outline:2px solid var(--accent);outline-offset:1px;transform:scale(1.1)}
-.fw-sketch-btn{border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);border-radius:5px;padding:1.5px 6px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}
+.fw-sketch-swatch{width:19px;height:19px;border-radius:50%;border:2px solid rgba(0,0,0,0.2);cursor:pointer;padding:0;transition:transform 0.1s ease}
+:root[data-theme="dark"] .fw-sketch-swatch{border-color:rgba(255,255,255,0.28)}
+.fw-sketch-swatch[data-ink="#1e1e1c"]{background:#1e1e1c}
+:root[data-theme="dark"] .fw-sketch-swatch[data-ink="#1e1e1c"]{background:#f2f1ec}
+.fw-sketch-swatch.active{outline:2px solid var(--accent);outline-offset:1.5px;transform:scale(1.12)}
+.fw-sketch-btn{border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);border-radius:999px;padding:3px 9px;font-family:var(--font-mono);font-size:11px;font-weight:700;cursor:pointer}
 .fw-sketch-btn.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
-.fw-sketch-canvas{display:block;width:100%;height:auto;cursor:crosshair;touch-action:none}
+.fw-sketch-btn.done{background:var(--accent);border-color:var(--accent);color:#fff}
 .field-card.is-portal-card{background:transparent!important;border-color:transparent!important;box-shadow:none!important;overflow:visible}
 .field-card.is-portal-card > .card-body{padding:0;overflow:visible}
 .field-card.is-portal-card > .card-body > .fw-media-stack{margin:0;flex:1;display:flex;flex-direction:column}
@@ -892,7 +902,7 @@ button.btn{min-height:44px;min-width:44px;padding:5px 10px;font-size:13px}
 <button id="btn-add-chat" class="btn btn-chat-create" type="button" title="New AI chat Tink (C)">+ Chat</button>
 <button id="btn-add-media" class="btn" type="button" title="Add a file, or a link that becomes a preview">+ File</button>
 <button id="btn-add-voice" class="btn" type="button" title="Record a voice note directly onto the Field">+ Voice</button>
-<button id="btn-add-sketch" class="btn" type="button" title="Add a freehand whiteboard sketch Tink">+ Sketch</button>
+<button id="btn-add-sketch" class="btn" type="button" title="Draw freehand directly on the Field (D)">+ Sketch</button>
 <button id="btn-add-box" class="btn" type="button" title="Draw a box to group Tinks (B)">+ Box</button>
 <button id="btn-search" class="btn" type="button" title="Search Tinks, Fields and actions (Cmd K or Ctrl K)">Search</button>
 <div id="presence-chips" aria-label="Connected agents"></div>
@@ -934,6 +944,8 @@ button.btn{min-height:44px;min-width:44px;padding:5px 10px;font-size:13px}
 <button id="btn-exit-focus" class="mini-btn" type="button" title="Back to the Field" style="background:#2a2f3a;color:#eef1f6;border-color:rgba(255,255,255,0.22)">Exit</button>
 </div>
 
+<div id="sketch-toolbar" role="toolbar" aria-label="Freehand Field drawing tools"></div>
+
 <!-- Infinite Spatial Canvas -->
 <main id="canvas-viewport" aria-label="Field">
 <canvas id="macro-canvas" aria-hidden="true"></canvas>
@@ -942,6 +954,7 @@ button.btn{min-height:44px;min-width:44px;padding:5px 10px;font-size:13px}
 <div id="box-draw-preview"></div>
 <svg id="wire-layer" xmlns="http://www.w3.org/2000/svg" aria-label="Tink connections"></svg>
 <div id="card-layer"></div>
+<svg id="ink-layer" xmlns="http://www.w3.org/2000/svg" aria-label="Freehand Field ink"></svg>
 </div>
 </main>
 

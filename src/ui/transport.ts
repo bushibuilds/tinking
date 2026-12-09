@@ -5,6 +5,7 @@ import {
 } from "@modelcontextprotocol/ext-apps";
 import type {
   EnrichedFieldSnapshot,
+  FieldStroke,
   PutBoxInput,
   PutCardInput,
   PutWireInput,
@@ -87,6 +88,9 @@ export interface SyncPayload {
     | "create_field"
     | "import_field"
     | "peek_field"
+    | "put_stroke"
+    | "delete_strokes"
+    | "clear_strokes"
     | "restore_hello"
     | "answer_ask";
   field: string;
@@ -102,6 +106,8 @@ export interface SyncPayload {
   boxId?: string;
   wire?: PutWireInput;
   wireId?: string;
+  stroke?: Partial<FieldStroke> & { pts: number[] };
+  strokeIds?: string[];
   x?: number;
   y?: number;
   w?: number;

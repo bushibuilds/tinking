@@ -19,6 +19,7 @@ import type {
   Card,
   CardColor,
   EnrichedFieldSnapshot,
+  FieldStroke,
   RunReport,
   Wire,
   WireKind,
@@ -78,7 +79,14 @@ import {
   formatDurationClock,
 } from "./rich-cards.js";
 import { buildTinkMascotGlb } from "./glb-viewer.js";
-import type { FieldPortalPreview } from "./wave2-cards.js";
+import {
+  FIELD_INK_COLORS,
+  FIELD_INK_WIDTHS,
+  getFieldStrokesBounds,
+  renderFieldInkLayer,
+  strokeHitsPoint,
+  type FieldPortalPreview,
+} from "./wave2-cards.js";
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
 
 const MIN_ZOOM = 0.012;
@@ -97,6 +105,8 @@ const boxLayer = document.getElementById("box-layer") as HTMLElement;
 const boxDrawPreview = document.getElementById("box-draw-preview") as HTMLElement;
 const wireLayer = document.getElementById("wire-layer") as unknown as SVGSVGElement;
 const cardLayer = document.getElementById("card-layer") as HTMLElement;
+const inkLayer = document.getElementById("ink-layer") as unknown as SVGSVGElement | null;
+const sketchToolbar = document.getElementById("sketch-toolbar") as HTMLElement | null;
 const bootLoader = document.getElementById("boot-loader") as HTMLElement | null;
 const dropOverlay = document.getElementById("drop-overlay") as HTMLElement;
 
@@ -253,6 +263,10 @@ let mediaTargetCardId: string | null = null;
 
 // Box draw mode
 let boxDrawMode = false;
+let sketchDrawMode = false;
+let sketchInkColor: string = FIELD_INK_COLORS[0];
+let sketchInkWidth: number = FIELD_INK_WIDTHS[1]!.w;
+let sketchEraser = false;
 
 // Focus mode state
 let focusedCardId: string | null = null;
@@ -320,6 +334,14 @@ type DragState =
       y1: number;
       x2: number;
       y2: number;
+    }
+  | {
+      kind: "draw_ink";
+      stroke: FieldStroke;
+    }
+  | {
+      kind: "erase_ink";
+      erasedIds: Set<string>;
     };
 
 let activeDrag: DragState | null = null;
@@ -511,7 +533,17 @@ function scheduleViewportFrame(): void {
 }
 
 function fitAll(animate = false): void {
-  const bounds = spatialIndex.getBounds();
+  const cardBounds = spatialIndex.getBounds();
+  const inkBounds = getFieldStrokesBounds(snapshot.doc.strokes);
+  const bounds =
+    cardBounds && inkBounds
+      ? {
+          minX: Math.min(cardBounds.minX, inkBounds.minX),
+          minY: Math.min(cardBounds.minY, inkBounds.minY),
+          maxX: Math.max(cardBounds.maxX, inkBounds.maxX),
+          maxY: Math.max(cardBounds.maxY, inkBounds.maxY),
+        }
+      : cardBounds ?? inkBounds;
   const rect = viewport.getBoundingClientRect();
   if (!bounds || rect.width === 0 || rect.height === 0) {
     camera = { x: 60, y: 80, zoom: 1 };
@@ -619,8 +651,9 @@ function clearMagnetic(smooth = true): void {
 }
 
 cardLayer.addEventListener("pointerover", (e) => {
-  if (activeDrag || spacePressed || boxDrawMode || focusedCardId) return;
+  if (activeDrag || spacePressed || boxDrawMode || sketchDrawMode || focusedCardId) return;
   const target = e.target as HTMLElement;
+  if (sketchDrawMode) return;
   const cardEl = target.closest<HTMLElement>(".field-card");
   if (!cardEl || cardEl === magneticCardEl) return;
   if (cardEl.classList.contains("selected")) return;
@@ -706,7 +739,7 @@ cardLayer.addEventListener("pointerout", (e) => {
 });
 
 function computeCanvasRenderSig(snap: EnrichedFieldSnapshot): string {
-  return `${snap.doc.name}|${snap.doc.revision ?? 0}|${snap.doc.updatedAt}|${snap.doc.cards.length}|${snap.doc.boxes.length}|${snap.doc.wires.length}|${snap.doc.autoDispatchPaused ? 1 : 0}|${(snap.activeDispatches ?? []).join(",")}`;
+  return `${snap.doc.name}|${snap.doc.revision ?? 0}|${snap.doc.updatedAt}|${snap.doc.cards.length}|${snap.doc.boxes.length}|${snap.doc.wires.length}|${snap.doc.strokes?.length ?? 0}|${snap.doc.autoDispatchPaused ? 1 : 0}|${(snap.activeDispatches ?? []).join(",")}`;
 }
 
 function withClientRev(payload: SyncPayload): SyncPayload {
@@ -935,38 +968,6 @@ const renderHandlers: RenderHandlers = {
         })
         .catch((e) => showToast(plainError(e)));
     }
-  },
-  onSaveSketch(card, sketch) {
-    card.meta = { ...(card.meta ?? {}), sketch };
-    saveLocalCache(snapshot);
-    void transport
-      .sync(
-        withClientRev({
-          action: "put_card",
-          field: currentField,
-          card: {
-            id: card.id,
-            text: card.text,
-            color: card.color,
-            meta: { sketch },
-          },
-        }),
-      )
-      .catch((e) => showToast(String(e)));
-  },
-  onAttachSketchPng(card, pngDataUrl) {
-    const comma = pngDataUrl.indexOf(",");
-    const base64Data = comma >= 0 ? pngDataUrl.slice(comma + 1) : pngDataUrl;
-    void transport
-      .uploadAsset({
-        field: currentField,
-        filename: `sketch-${card.id.slice(-6)}.png`,
-        mimeType: "image/png",
-        base64Data,
-        cardId: card.id,
-      })
-      .then(() => showToast("Attached PNG snapshot for AI"))
-      .catch((e) => showToast(String(e)));
   },
   onOpenVideoPopout(url) {
     transport.openVideoPopout(url);
@@ -1663,6 +1664,7 @@ function syncViewportDomOrMacro(): void {
     renderBoxes(boxLayer, macroState, renderHandlers);
     renderCards(cardLayer, macroState, renderHandlers);
     renderWires(wireLayer, macroState, renderHandlers);
+    if (inkLayer) inkLayer.innerHTML = "";
   } else {
     if (macroRenderer) macroRenderer.show(false);
 
@@ -1688,6 +1690,11 @@ function syncViewportDomOrMacro(): void {
     renderBoxes(boxLayer, state, renderHandlers);
     renderCards(cardLayer, state, renderHandlers);
     renderWires(wireLayer, state, renderHandlers);
+    if (inkLayer) {
+      const draftStroke = activeDrag?.kind === "draw_ink" ? activeDrag.stroke : null;
+      const erasingIds = activeDrag?.kind === "erase_ink" ? activeDrag.erasedIds : undefined;
+      renderFieldInkLayer(inkLayer, snapshot.doc.strokes, draftStroke, erasingIds);
+    }
   }
 
   // Restore chat scroll positions or auto-scroll ONLY on new message / active thinking transition
@@ -2230,15 +2237,10 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
     }
   }
 
-  const sketchMatch = trimmed.match(/^\/(?:sketch|draw|whiteboard)(?:[ \t]+([^\r\n]+))?(?:[\r\n]+([\s\S]*))?$/i);
-  if (sketchMatch) {
-    const titleStr = (sketchMatch[1] || "Sketch").trim();
-    const rest = (sketchMatch[2] || "").trim();
-    effectiveText = [`**${titleStr}**`, rest].filter(Boolean).join("\n");
-    const prevSketch = editId ? spatialIndex.cardById.get(editId)?.meta?.sketch : undefined;
-    extraMeta = { sketch: prevSketch || { w: 600, h: 360, strokes: [] } };
-    overrideW = Math.max(pos.w, 340);
-    overrideH = Math.max(pos.h, 270);
+  if (/^\/(?:sketch|draw|whiteboard)(?:\s.*)?$/i.test(trimmed)) {
+    setSketchDrawMode(true);
+    showToast("Draw freehand anywhere on the Field (Esc or Done when finished)");
+    return;
   }
 
   const mathMatch = trimmed.match(/^\/(?:math|latex|eq)\s+([\s\S]+)$/i);
@@ -2816,9 +2818,135 @@ function exitFocusMode(): void {
 
 // ---- Pointer & Canvas Interactions ----
 function setBoxDrawMode(on: boolean): void {
+  if (on && sketchDrawMode) setSketchDrawMode(false);
   boxDrawMode = on;
   btnAddBox.classList.toggle("active", on);
   viewport.classList.toggle("mode-box", on);
+}
+
+function syncSketchToolbarUI(): void {
+  if (!sketchToolbar) return;
+  if (!sketchToolbar.hasChildNodes()) {
+    const colorsWrap = h("div", { class: "fw-sketch-colors" });
+    for (const hex of FIELD_INK_COLORS) {
+      const sw = h("button", {
+        type: "button",
+        class: "fw-sketch-swatch",
+        "data-ink": hex,
+        "aria-label": `Ink ${hex}`,
+        title: `Ink colour ${hex}`,
+      });
+      if (hex !== "#1e1e1c") sw.style.background = hex;
+      sw.addEventListener("click", () => {
+        sketchEraser = false;
+        sketchInkColor = hex;
+        syncSketchToolbarUI();
+      });
+      colorsWrap.appendChild(sw);
+    }
+
+    const toolsWrap = h("div", { class: "fw-sketch-tools" });
+    for (const sz of FIELD_INK_WIDTHS) {
+      const wb = h("button", {
+        type: "button",
+        class: "fw-sketch-btn",
+        "data-w": String(sz.w),
+        title: `Pen size ${sz.label}`,
+        text: sz.label,
+      });
+      wb.addEventListener("click", () => {
+        sketchInkWidth = sz.w;
+        syncSketchToolbarUI();
+      });
+      toolsWrap.appendChild(wb);
+    }
+
+    const eraseBtn = h("button", {
+      type: "button",
+      class: "fw-sketch-btn",
+      "data-sketch-erase": "1",
+      title: "Drag across strokes to erase them",
+      text: "Erase",
+    });
+    eraseBtn.addEventListener("click", () => {
+      sketchEraser = !sketchEraser;
+      syncSketchToolbarUI();
+    });
+
+    const undoInkBtn = h("button", {
+      type: "button",
+      class: "fw-sketch-btn",
+      title: "Undo last stroke (⌘Z)",
+      text: "↶ Undo",
+    });
+    undoInkBtn.addEventListener("click", () => undo());
+
+    const clearInkBtn = h("button", {
+      type: "button",
+      class: "fw-sketch-btn",
+      title: "Clear all freehand ink on this Field",
+      text: "Clear",
+    });
+    clearInkBtn.addEventListener("click", () => {
+      if (!snapshot.doc.strokes || snapshot.doc.strokes.length === 0) return;
+      snapshot.doc.strokes = [];
+      renderFieldInkNow();
+      void transport
+        .sync(withClientRev({ action: "clear_strokes", field: currentField }))
+        .then(() => showToast("Cleared Field ink (Undo restores)"))
+        .catch((e) => showToast(String(e)));
+    });
+
+    const doneBtn = h("button", {
+      type: "button",
+      class: "fw-sketch-btn done",
+      title: "Finish drawing (Esc)",
+      text: "Done",
+    });
+    doneBtn.addEventListener("click", () => setSketchDrawMode(false));
+
+    toolsWrap.append(eraseBtn, undoInkBtn, clearInkBtn, doneBtn);
+    sketchToolbar.append(colorsWrap, toolsWrap);
+  }
+
+  sketchToolbar.querySelectorAll<HTMLElement>(".fw-sketch-swatch").forEach((el) => {
+    el.classList.toggle("active", !sketchEraser && el.dataset.ink === sketchInkColor);
+  });
+  sketchToolbar.querySelectorAll<HTMLElement>("[data-w]").forEach((el) => {
+    el.classList.toggle("active", Number(el.dataset.w) === sketchInkWidth);
+  });
+  sketchToolbar.querySelector<HTMLElement>("[data-sketch-erase]")?.classList.toggle("active", sketchEraser);
+}
+
+function renderFieldInkNow(): void {
+  if (isMacroMode) {
+    scheduleViewportFrame();
+    return;
+  }
+  if (!inkLayer) return;
+  const draftStroke = activeDrag?.kind === "draw_ink" ? activeDrag.stroke : null;
+  const erasingIds = activeDrag?.kind === "erase_ink" ? activeDrag.erasedIds : undefined;
+  renderFieldInkLayer(inkLayer, snapshot.doc.strokes, draftStroke, erasingIds);
+}
+
+function setSketchDrawMode(on: boolean): void {
+  if (on) {
+    if (boxDrawMode) setBoxDrawMode(false);
+    if (wireConnectMode || tapWireFromId) setWireConnectMode(false);
+    if (studioOpen) closeStudio(false);
+    closeWirePill(false);
+    selectedCardIds.clear();
+    selectedBoxId = null;
+  }
+  sketchDrawMode = on;
+  if (!on) sketchEraser = false;
+  btnAddSketch?.classList.toggle("active", on);
+  viewport.classList.toggle("mode-sketch", on);
+  if (sketchToolbar) {
+    sketchToolbar.classList.toggle("open", on);
+    if (on) syncSketchToolbarUI();
+  }
+  renderAll();
 }
 
 function findMountedPortEl(nodeId: string, side: WireSide): HTMLElement | null {
@@ -3112,7 +3240,8 @@ viewport.addEventListener("pointerdown", (e) => {
   // Tap-to-wire completion (mobile/touch & W-mode friendly!)
   if (tapWireFromId) {
     const portTarget = target.closest<HTMLElement>("[data-port-out][data-port-side]");
-    const cardEl = target.closest<HTMLElement>(".field-card");
+    if (sketchDrawMode) return;
+  const cardEl = target.closest<HTMLElement>(".field-card");
     const fromId = tapWireFromId;
     const fromSide = tapWireFromSide;
     tapWireFromId = null;
@@ -3128,6 +3257,34 @@ viewport.addEventListener("pointerdown", (e) => {
       showToast("Wired Tinks");
       return;
     }
+  }
+
+  // 1a. Direct-on-Field Freehand Whiteboard Ink Mode
+  if (sketchDrawMode && !spacePressed) {
+    const pt = screenToWorld(e.clientX, e.clientY);
+    const rx = Math.round(pt.x * 2) / 2;
+    const ry = Math.round(pt.y * 2) / 2;
+    if (sketchEraser) {
+      const erasedIds = new Set<string>();
+      const eraseRadius = Math.max(8, 12 / camera.zoom);
+      for (const s of snapshot.doc.strokes ?? []) {
+        if (strokeHitsPoint(s, rx, ry, eraseRadius)) erasedIds.add(s.id);
+      }
+      activeDrag = { kind: "erase_ink", erasedIds };
+    } else {
+      activeDrag = {
+        kind: "draw_ink",
+        stroke: {
+          id: `ink_${Math.random().toString(36).slice(2, 10)}`,
+          c: sketchInkColor,
+          w: sketchInkWidth,
+          pts: [rx, ry],
+        },
+      };
+    }
+    viewport.setPointerCapture(e.pointerId);
+    renderFieldInkNow();
+    return;
   }
 
   // 1. Crosshair Box Draw Mode
@@ -3226,6 +3383,7 @@ viewport.addEventListener("pointerdown", (e) => {
   }
 
   // 4. Card Selection & Drag
+  if (sketchDrawMode && !spacePressed) return;
   const cardEl = target.closest<HTMLElement>(".field-card");
   if (cardEl && !spacePressed) {
     const cardId = cardEl.dataset.cardId!;
@@ -3350,6 +3508,35 @@ viewport.addEventListener("pointermove", (e) => {
     camera.x = drag.camX + (e.clientX - drag.startX);
     camera.y = drag.camY + (e.clientY - drag.startY);
     scheduleViewportFrame();
+    return;
+  }
+
+  if (drag.kind === "draw_ink") {
+    const pt = screenToWorld(e.clientX, e.clientY);
+    const rx = Math.round(pt.x * 2) / 2;
+    const ry = Math.round(pt.y * 2) / 2;
+    const pts = drag.stroke.pts;
+    const lx = pts[pts.length - 2]!;
+    const ly = pts[pts.length - 1]!;
+    const minStep = Math.max(0.8, 1.8 / camera.zoom);
+    if (Math.hypot(rx - lx, ry - ly) >= minStep) {
+      pts.push(rx, ry);
+      renderFieldInkNow();
+    }
+    return;
+  }
+
+  if (drag.kind === "erase_ink") {
+    const pt = screenToWorld(e.clientX, e.clientY);
+    const eraseRadius = Math.max(8, 12 / camera.zoom);
+    let added = false;
+    for (const s of snapshot.doc.strokes ?? []) {
+      if (!drag.erasedIds.has(s.id) && strokeHitsPoint(s, pt.x, pt.y, eraseRadius)) {
+        drag.erasedIds.add(s.id);
+        added = true;
+      }
+    }
+    if (added) renderFieldInkNow();
     return;
   }
 
@@ -3480,6 +3667,34 @@ viewport.addEventListener("pointermove", (e) => {
       box.h = Math.max(140, Math.round(drag.origH + dy));
       spatialIndex.updateBoxPosition(box, [], measuredCardHeights);
       renderAll();
+    }
+    return;
+  }
+
+  if (drag.kind === "draw_ink") {
+    const stroke = drag.stroke;
+    if (stroke.pts.length >= 2) {
+      snapshot.doc.strokes = [...(snapshot.doc.strokes ?? []), stroke];
+      saveLocalCache(snapshot);
+      renderFieldInkNow();
+      void transport
+        .sync(withClientRev({ action: "put_stroke", field: currentField, stroke }))
+        .catch((e) => showToast(String(e)));
+    }
+    return;
+  }
+
+  if (drag.kind === "erase_ink") {
+    const ids = Array.from(drag.erasedIds);
+    if (ids.length > 0 && snapshot.doc.strokes) {
+      snapshot.doc.strokes = snapshot.doc.strokes.filter((s) => !drag.erasedIds.has(s.id));
+      saveLocalCache(snapshot);
+      renderFieldInkNow();
+      void transport
+        .sync(withClientRev({ action: "delete_strokes", field: currentField, strokeIds: ids }))
+        .catch((e) => showToast(String(e)));
+    } else {
+      renderFieldInkNow();
     }
     return;
   }
@@ -3644,6 +3859,34 @@ viewport.addEventListener("pointerup", () => {
     return;
   }
 
+  if (drag.kind === "draw_ink") {
+    const stroke = drag.stroke;
+    if (stroke.pts.length >= 2) {
+      snapshot.doc.strokes = [...(snapshot.doc.strokes ?? []), stroke];
+      saveLocalCache(snapshot);
+      renderFieldInkNow();
+      void transport
+        .sync(withClientRev({ action: "put_stroke", field: currentField, stroke }))
+        .catch((e) => showToast(String(e)));
+    }
+    return;
+  }
+
+  if (drag.kind === "erase_ink") {
+    const ids = Array.from(drag.erasedIds);
+    if (ids.length > 0 && snapshot.doc.strokes) {
+      snapshot.doc.strokes = snapshot.doc.strokes.filter((s) => !drag.erasedIds.has(s.id));
+      saveLocalCache(snapshot);
+      renderFieldInkNow();
+      void transport
+        .sync(withClientRev({ action: "delete_strokes", field: currentField, strokeIds: ids }))
+        .catch((e) => showToast(String(e)));
+    } else {
+      renderFieldInkNow();
+    }
+    return;
+  }
+
   if (drag.kind === "draw_box") {
     boxDrawPreview.style.display = "none";
     setBoxDrawMode(false);
@@ -3767,6 +4010,7 @@ viewport.addEventListener("dblclick", (e) => {
     return;
   }
 
+  if (sketchDrawMode) return;
   const cardEl = target.closest<HTMLElement>(".field-card");
   if (cardEl) {
     const portalTarget = target.closest<HTMLElement>("[data-portal-target]")?.dataset.portalTarget;
@@ -4500,31 +4744,9 @@ mediaVoiceBtn?.addEventListener("click", () => {
   void toggleVoiceRecording(mediaTargetCardId);
 });
 
-async function createSketchCard(): Promise<void> {
-  closeStudio(false);
-  closeWirePill();
-  const spot = freeSpotInView(340, 270);
-  try {
-    await transport.sync(
-      withClientRev({
-        action: "put_card",
-        field: currentField,
-        card: {
-          text: "**Sketch**",
-          x: spot.x,
-          y: spot.y,
-          w: 340,
-          h: 270,
-          color: "paper",
-          meta: { sketch: { w: 320, h: 220, strokes: [] } },
-        },
-      }),
-    );
-    showToast("Added freehand sketch Tink");
-  } catch (e) {
-    showToast(String(e));
-  }
-}
+btnAddSketch?.addEventListener("click", () => {
+  setSketchDrawMode(!sketchDrawMode);
+});
 
 async function drop3dTinkMascot(
   targetCardId: string | null = null,
@@ -4592,10 +4814,6 @@ async function createFieldPortalCard(
   );
   showToast(`Opened portal to "${slug}"`);
 }
-
-btnAddSketch?.addEventListener("click", () => {
-  void createSketchCard();
-});
 
 media3dTinkBtn?.addEventListener("click", () => {
   void drop3dTinkMascot(mediaTargetCardId);
@@ -4850,6 +5068,10 @@ window.addEventListener("keydown", (e) => {
       setWireConnectMode(false);
       return;
     }
+    if (sketchDrawMode) {
+      setSketchDrawMode(false);
+      return;
+    }
     if (boxDrawMode) {
       setBoxDrawMode(false);
       return;
@@ -4916,6 +5138,11 @@ window.addEventListener("keydown", (e) => {
     if (k === "b") {
       e.preventDefault();
       btnAddBox.click();
+      return;
+    }
+    if (k === "d") {
+      e.preventDefault();
+      setSketchDrawMode(!sketchDrawMode);
       return;
     }
     if (k === "f") {
@@ -5567,7 +5794,7 @@ function paletteActions(): PaletteAction[] {
     { label: "New Tink", keys: "N", run: newCardInView },
     { label: "New chat", keys: "C", run: () => void createChatCard() },
     { label: voiceRecorder.active ? "Stop voice note recording" : "Record voice note", run: () => void toggleVoiceRecording(null) },
-    { label: "New freehand sketch Tink", run: () => void createSketchCard() },
+    { label: sketchDrawMode ? "Exit freehand drawing mode" : "Draw freehand on the Field", keys: "D", run: () => setSketchDrawMode(!sketchDrawMode) },
     { label: "Drop 3D spinning Tink (.glb)", run: () => void drop3dTinkMascot(null) },
     { label: "Drop doorway to another Field", run: () => void createFieldPortalCard() },
     { label: "New box", keys: "B", run: () => btnAddBox.click() },

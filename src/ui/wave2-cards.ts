@@ -1,4 +1,4 @@
-import type { Card, CardMeta, GitHubMeta, UnfurledLink } from "../types.js";
+import type { Card, FieldStroke, GitHubMeta, UnfurledLink } from "../types.js";
 
 function esc(v: unknown): string {
   const s = typeof v === "string" ? v : v === null || v === undefined ? "" : String(v);
@@ -183,214 +183,122 @@ export function renderGitHubSegment(
 }
 
 // ============================================================================
-// 2. Freehand Sketch Whiteboard Tink
+// 2. Direct-on-Field Freehand Whiteboard Ink (World-Coordinate SVG Layer)
 // ============================================================================
 
-const SKETCH_COLORS = ["#1d1d1b", "#2563eb", "#dc2626", "#16a34a", "#d97706", "#9333ea"];
-const SKETCH_WIDTHS: Array<{ w: number; label: string }> = [
-  { w: 2.2, label: "S" },
+export const FIELD_INK_COLORS = ["#1e1e1c", "#2563eb", "#dc2626", "#16a34a", "#d97706", "#7c3aed"] as const;
+export const FIELD_INK_WIDTHS: ReadonlyArray<{ w: number; label: string }> = [
+  { w: 2.5, label: "S" },
   { w: 4.5, label: "M" },
   { w: 8.5, label: "L" },
 ];
 
-export function renderSketchSegment(
-  card: Card,
-  onSaveSketch: (card: Card, sketch: NonNullable<CardMeta["sketch"]>) => void,
-  onAttachSketchPng?: (card: Card, pngDataUrl: string) => void,
-): HTMLElement {
-  const sketchData = card.meta?.sketch ?? { w: 320, h: 220, strokes: [] };
-  const logicalW = sketchData.w || 320;
-  const logicalH = sketchData.h || 220;
-  let strokes = sketchData.strokes.map((s) => ({ c: s.c, w: s.w, pts: [...s.pts] }));
-
-  let activeColor = SKETCH_COLORS[0]!;
-  let activeWidth = SKETCH_WIDTHS[1]!.w;
-  let eraser = false;
-
-  const wrap = document.createElement("div");
-  wrap.className = "fw-media fw-sketch-card";
-  wrap.addEventListener("pointerdown", (e) => e.stopPropagation());
-
-  const toolbar = document.createElement("div");
-  toolbar.className = "fw-sketch-bar";
-
-  const colorGroup = document.createElement("div");
-  colorGroup.className = "fw-sketch-colors";
-  const colorBtns: HTMLButtonElement[] = [];
-
-  const syncToolButtons = () => {
-    colorBtns.forEach((b) => {
-      b.classList.toggle("active", !eraser && b.dataset.ink === activeColor);
-    });
-    eraserBtn.classList.toggle("active", eraser);
-    widthBtns.forEach((b) => {
-      b.classList.toggle("active", Number(b.dataset.w) === activeWidth);
-    });
-  };
-
-  for (const hex of SKETCH_COLORS) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "fw-sketch-swatch";
-    b.dataset.ink = hex;
-    b.style.background = hex;
-    b.setAttribute("aria-label", `Ink ${hex}`);
-    b.addEventListener("click", (e) => {
-      e.stopPropagation();
-      eraser = false;
-      activeColor = hex;
-      syncToolButtons();
-    });
-    colorBtns.push(b);
-    colorGroup.appendChild(b);
+export function fieldStrokeToSvgPath(pts: number[]): string {
+  if (pts.length < 2) return "";
+  const x0 = pts[0]!;
+  const y0 = pts[1]!;
+  if (pts.length === 2) {
+    return `M${x0} ${y0}L${(x0 + 0.1).toFixed(1)} ${(y0 + 0.1).toFixed(1)}`;
   }
-
-  const widthGroup = document.createElement("div");
-  widthGroup.className = "fw-sketch-tools";
-  const widthBtns: HTMLButtonElement[] = [];
-  for (const sw of SKETCH_WIDTHS) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "fw-sketch-btn";
-    b.dataset.w = String(sw.w);
-    b.textContent = sw.label;
-    b.title = `Pen size ${sw.label}`;
-    b.addEventListener("click", (e) => {
-      e.stopPropagation();
-      activeWidth = sw.w;
-      syncToolButtons();
-    });
-    widthBtns.push(b);
-    widthGroup.appendChild(b);
+  let d = `M${x0} ${y0}`;
+  for (let i = 2; i + 1 < pts.length; i += 2) {
+    const px = pts[i - 2]!;
+    const py = pts[i - 1]!;
+    const cx = pts[i]!;
+    const cy = pts[i + 1]!;
+    const mx = ((px + cx) / 2).toFixed(1);
+    const my = ((py + cy) / 2).toFixed(1);
+    d += `Q${px} ${py} ${mx} ${my}`;
   }
+  d += `L${pts[pts.length - 2]!} ${pts[pts.length - 1]!}`;
+  return d;
+}
 
-  const eraserBtn = document.createElement("button");
-  eraserBtn.type = "button";
-  eraserBtn.className = "fw-sketch-btn";
-  eraserBtn.textContent = "Erase";
-  eraserBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    eraser = !eraser;
-    syncToolButtons();
-  });
+function pointToSegDistSq(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 0.0001) return (px - x1) * (px - x1) + (py - y1) * (py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  const qx = x1 + t * dx;
+  const qy = y1 + t * dy;
+  return (px - qx) * (px - qx) + (py - qy) * (py - qy);
+}
 
-  const undoBtn = document.createElement("button");
-  undoBtn.type = "button";
-  undoBtn.className = "fw-sketch-btn";
-  undoBtn.textContent = "↶";
-  undoBtn.title = "Undo last stroke";
-  undoBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (strokes.length === 0) return;
-    strokes = strokes.slice(0, -1);
-    redraw();
-    onSaveSketch(card, { w: logicalW, h: logicalH, strokes });
-  });
-
-  const clearBtn = document.createElement("button");
-  clearBtn.type = "button";
-  clearBtn.className = "fw-sketch-btn";
-  clearBtn.textContent = "Clear";
-  clearBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (strokes.length === 0) return;
-    strokes = [];
-    redraw();
-    onSaveSketch(card, { w: logicalW, h: logicalH, strokes });
-  });
-
-  widthGroup.append(eraserBtn, undoBtn, clearBtn);
-  if (onAttachSketchPng) {
-    const snapBtn = document.createElement("button");
-    snapBtn.type = "button";
-    snapBtn.className = "fw-sketch-btn";
-    snapBtn.textContent = "AI PNG";
-    snapBtn.title = "Attach PNG snapshot so wired AI Tinks can view this drawing";
-    snapBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      onAttachSketchPng(card, canvas.toDataURL("image/png"));
-    });
-    widthGroup.appendChild(snapBtn);
+export function strokeHitsPoint(stroke: FieldStroke, wx: number, wy: number, radius: number): boolean {
+  const pts = stroke.pts;
+  if (pts.length < 2) return false;
+  const r = radius + (stroke.w || 4) * 0.5;
+  const rSq = r * r;
+  if (pts.length === 2) {
+    const dx = wx - pts[0]!;
+    const dy = wy - pts[1]!;
+    return dx * dx + dy * dy <= rSq;
   }
-
-  toolbar.append(colorGroup, widthGroup);
-  wrap.appendChild(toolbar);
-
-  const canvas = document.createElement("canvas");
-  canvas.className = "fw-sketch-canvas";
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  canvas.width = Math.round(logicalW * dpr);
-  canvas.height = Math.round(logicalH * dpr);
-  canvas.style.aspectRatio = `${logicalW} / ${logicalH}`;
-  wrap.appendChild(canvas);
-
-  const ctx = canvas.getContext("2d");
-  const redraw = () => {
-    if (!ctx) return;
-    ctx.save();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#faf9f5";
-    ctx.fillRect(0, 0, logicalW, logicalH);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    for (const s of strokes) {
-      if (s.pts.length < 2) continue;
-      ctx.strokeStyle = s.c === "erase" ? "#faf9f5" : s.c;
-      ctx.lineWidth = s.c === "erase" ? s.w * 2.6 : s.w;
-      ctx.beginPath();
-      ctx.moveTo(s.pts[0]!, s.pts[1]!);
-      if (s.pts.length === 2) {
-        ctx.lineTo(s.pts[0]! + 0.1, s.pts[1]! + 0.1);
-      } else {
-        for (let i = 2; i < s.pts.length; i += 2) {
-          const prevX = s.pts[i - 2]!, prevY = s.pts[i - 1]!;
-          const curX = s.pts[i]!, curY = s.pts[i + 1]!;
-          ctx.quadraticCurveTo(prevX, prevY, (prevX + curX) / 2, (prevY + curY) / 2);
-        }
-        ctx.lineTo(s.pts[s.pts.length - 2]!, s.pts[s.pts.length - 1]!);
-      }
-      ctx.stroke();
+  for (let i = 2; i + 1 < pts.length; i += 2) {
+    if (pointToSegDistSq(wx, wy, pts[i - 2]!, pts[i - 1]!, pts[i]!, pts[i + 1]!) <= rSq) {
+      return true;
     }
-    ctx.restore();
-  };
+  }
+  return false;
+}
 
-  let activeStroke: { c: string; w: number; pts: number[] } | null = null;
-  const toLocal = (clientX: number, clientY: number): [number, number] => {
-    const r = canvas.getBoundingClientRect();
-    const x = Math.round(((clientX - r.left) / Math.max(1, r.width)) * logicalW * 2) / 2;
-    const y = Math.round(((clientY - r.top) / Math.max(1, r.height)) * logicalH * 2) / 2;
-    return [Math.max(0, Math.min(logicalW, x)), Math.max(0, Math.min(logicalH, y))];
-  };
-
-  canvas.addEventListener("pointerdown", (e) => {
-    e.stopPropagation();
-    const [x, y] = toLocal(e.clientX, e.clientY);
-    activeStroke = { c: eraser ? "erase" : activeColor, w: activeWidth, pts: [x, y] };
-    strokes.push(activeStroke);
-    canvas.setPointerCapture(e.pointerId);
-    redraw();
-  });
-  canvas.addEventListener("pointermove", (e) => {
-    if (!activeStroke) return;
-    const [x, y] = toLocal(e.clientX, e.clientY);
-    const pts = activeStroke.pts;
-    const lx = pts[pts.length - 2]!, ly = pts[pts.length - 1]!;
-    if (Math.hypot(x - lx, y - ly) >= 1.5) {
-      pts.push(x, y);
-      redraw();
+export function getFieldStrokesBounds(
+  strokes: FieldStroke[] | undefined,
+): { minX: number; minY: number; maxX: number; maxY: number } | null {
+  if (!strokes || strokes.length === 0) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let any = false;
+  for (const s of strokes) {
+    const pad = (s.w || 4) * 0.5;
+    for (let i = 0; i + 1 < s.pts.length; i += 2) {
+      const x = s.pts[i]!, y = s.pts[i + 1]!;
+      if (x - pad < minX) minX = x - pad;
+      if (y - pad < minY) minY = y - pad;
+      if (x + pad > maxX) maxX = x + pad;
+      if (y + pad > maxY) maxY = y + pad;
+      any = true;
     }
-  });
-  const finishStroke = () => {
-    if (!activeStroke) return;
-    activeStroke = null;
-    onSaveSketch(card, { w: logicalW, h: logicalH, strokes });
-  };
-  canvas.addEventListener("pointerup", finishStroke);
-  canvas.addEventListener("pointercancel", finishStroke);
+  }
+  return any ? { minX, minY, maxX, maxY } : null;
+}
 
-  syncToolButtons();
-  redraw();
-  return wrap;
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+export function renderFieldInkLayer(
+  svgEl: SVGSVGElement,
+  strokes: FieldStroke[] | undefined,
+  draftStroke?: FieldStroke | null,
+  erasingIds?: Set<string>,
+): void {
+  svgEl.innerHTML = "";
+  const list = strokes ?? [];
+  const appendStroke = (s: FieldStroke, isDraft = false) => {
+    const d = fieldStrokeToSvgPath(s.pts);
+    if (!d) return;
+    const p = document.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", d);
+    p.setAttribute("fill", "none");
+    p.setAttribute("stroke-linecap", "round");
+    p.setAttribute("stroke-linejoin", "round");
+    p.setAttribute("stroke-width", String(s.w || 4.5));
+    const isDefaultInk = s.c === "#1e1e1c" || s.c === "#1d1d1b";
+    p.setAttribute("class", `fw-field-stroke${isDefaultInk ? " is-default-ink" : ""}${erasingIds?.has(s.id) ? " is-erasing" : ""}${isDraft ? " is-draft" : ""}`);
+    if (!isDefaultInk) {
+      p.setAttribute("stroke", s.c);
+    }
+    p.dataset.strokeId = s.id;
+    svgEl.appendChild(p);
+  };
+  for (const s of list) appendStroke(s, false);
+  if (draftStroke) appendStroke(draftStroke, true);
 }
 
 // ============================================================================

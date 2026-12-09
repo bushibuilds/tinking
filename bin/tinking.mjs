@@ -7259,7 +7259,7 @@ import * as path6 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.8.3";
+var VERSION = "0.8.4";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -10484,10 +10484,10 @@ var COMMANDS = [
     aliases: ["draw", "whiteboard"],
     kind: "rich",
     primary: true,
-    summary: "Freehand whiteboard card you can draw on",
-    hint: "Creates a freehand sketch Tink with ink swatches, eraser & AI PNG.",
-    skeleton: "/sketch |",
-    example: "/sketch System flow"
+    summary: "Draw freehand ink directly on the Field",
+    hint: "Save to start drawing freehand ink directly on the Field (or press D / + Sketch).",
+    skeleton: "/sketch|",
+    example: "/sketch  (or press D to draw)"
   },
   {
     name: "3d",
@@ -13270,6 +13270,24 @@ function parseFieldFile(raw, opts = {}) {
   const camera = jc && num(jc.x) && num(jc.y) && num(jc.zoom) && jc.zoom > 0 ? { x: coord(jc.x), y: coord(jc.y), zoom: clampNum(jc.zoom, 0.01, 4) } : { x: 0, y: 0, zoom: 1 };
   const name = capStr(j.name, 120) || "imported";
   const title = capStr(j.title, 120);
+  const rawStrokes = Array.isArray(j.strokes) ? j.strokes : [];
+  const strokes = [];
+  for (const s of rawStrokes.slice(0, 4e3)) {
+    if (!isPlainObject2(s) || !str(s.c) || !num(s.w) || !Array.isArray(s.pts) || s.pts.length < 2) continue;
+    const pts = [];
+    for (let i = 0; i + 1 < Math.min(s.pts.length, 4e3); i += 2) {
+      const px = s.pts[i], py = s.pts[i + 1];
+      if (num(px) && num(py)) pts.push(coord(px), coord(py));
+    }
+    if (pts.length >= 2) {
+      strokes.push({
+        id: fresh(s.id, "ink"),
+        c: capStr(s.c, 24) || "#1e1e1c",
+        w: clampNum(s.w, 1, 32),
+        pts
+      });
+    }
+  }
   return {
     version: 1,
     revision: 0,
@@ -13281,7 +13299,8 @@ function parseFieldFile(raw, opts = {}) {
     camera,
     cards,
     boxes,
-    wires
+    wires,
+    ...strokes.length > 0 ? { strokes } : {}
   };
 }
 function waitsForComputer(card) {
@@ -14422,7 +14441,8 @@ function cloneDocForMutation(doc) {
       ...c.meta ? { meta: { ...c.meta } } : {}
     })),
     boxes: doc.boxes.map((b) => ({ ...b })),
-    wires: doc.wires.map((w) => ({ ...w }))
+    wires: doc.wires.map((w) => ({ ...w })),
+    ...doc.strokes && doc.strokes.length > 0 ? { strokes: doc.strokes.map((s) => ({ ...s, pts: [...s.pts] })) } : {}
   };
 }
 function applyCardTextChange(existing, nextText) {
@@ -14501,7 +14521,8 @@ var FieldStore = class {
         camera: parsed.camera || { x: 0, y: 0, zoom: 1 },
         cards: Array.isArray(parsed.cards) ? parsed.cards : [],
         boxes: Array.isArray(parsed.boxes) ? parsed.boxes : [],
-        wires: Array.isArray(parsed.wires) ? parsed.wires : []
+        wires: Array.isArray(parsed.wires) ? parsed.wires : [],
+        ...Array.isArray(parsed.strokes) && parsed.strokes.length > 0 ? { strokes: parsed.strokes } : {}
       };
       this.docCache.set(safe, {
         mtimeMs: st.mtimeMs,
@@ -15031,6 +15052,61 @@ var FieldStore = class {
       doc.wires = doc.wires.filter((w) => w.fromId !== boxId && w.toId !== boxId);
       this.writeDoc(doc, true, false);
       return true;
+    });
+  }
+  putStroke(fieldName, input) {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const pts = [];
+      const rawPts = Array.isArray(input.pts) ? input.pts : [];
+      for (let i = 0; i + 1 < Math.min(rawPts.length, 4e3); i += 2) {
+        const px = Number(rawPts[i]);
+        const py = Number(rawPts[i + 1]);
+        if (Number.isFinite(px) && Number.isFinite(py)) {
+          pts.push(Math.round(px * 2) / 2, Math.round(py * 2) / 2);
+        }
+      }
+      if (pts.length < 2) throw new Error("put_stroke requires at least one point");
+      const id = typeof input.id === "string" && /^[a-zA-Z0-9_-]{2,48}$/.test(input.id) ? input.id : `ink_${Math.random().toString(36).slice(2, 10)}`;
+      const stroke = {
+        id,
+        c: typeof input.c === "string" && input.c.trim() ? input.c.trim().slice(0, 24) : "#1e1e1c",
+        w: Math.max(1, Math.min(32, Number(input.w) || 4.5)),
+        pts
+      };
+      const list = doc.strokes ? [...doc.strokes] : [];
+      const existingIdx = list.findIndex((s) => s.id === id);
+      if (existingIdx >= 0) list[existingIdx] = stroke;
+      else list.push(stroke);
+      doc.strokes = list;
+      this.writeDoc(doc, true, false);
+      return stroke;
+    });
+  }
+  deleteStrokes(fieldName, strokeIds) {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      if (!doc.strokes || doc.strokes.length === 0 || !Array.isArray(strokeIds) || strokeIds.length === 0) {
+        return 0;
+      }
+      const del = new Set(strokeIds);
+      const before = doc.strokes.length;
+      const next = doc.strokes.filter((s) => !del.has(s.id));
+      if (next.length === before) return 0;
+      if (next.length > 0) doc.strokes = next;
+      else delete doc.strokes;
+      this.writeDoc(doc, true, false);
+      return before - next.length;
+    });
+  }
+  clearStrokes(fieldName) {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const count = doc.strokes?.length ?? 0;
+      if (count === 0) return 0;
+      delete doc.strokes;
+      this.writeDoc(doc, true, false);
+      return count;
     });
   }
   putWire(fieldName, input) {
@@ -33611,6 +33687,26 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
     case "set_box": {
       if (!input.boxId) throw new Error("set_box requires boxId");
       store.setBox(fieldName, { boxId: input.boxId, title: input.title, color: input.color });
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "put_stroke": {
+      if (!input.stroke || !Array.isArray(input.stroke.pts)) {
+        throw new Error("put_stroke requires stroke.pts");
+      }
+      store.putStroke(fieldName, input.stroke);
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "delete_strokes": {
+      if (Array.isArray(input.strokeIds) && input.strokeIds.length > 0) {
+        store.deleteStrokes(fieldName, input.strokeIds);
+        onFieldChanged?.(fieldName);
+      }
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "clear_strokes": {
+      store.clearStrokes(fieldName);
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }

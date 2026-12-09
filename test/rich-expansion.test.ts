@@ -14,7 +14,13 @@ import {
 import { handleAppSync } from "../src/mcp/sync.js";
 import { computeAudioWaveform, convertSpreadsheetPasteToDataText } from "../src/ui/rich-cards.js";
 import { buildTinkMascotGlb, parseGlbMeshes } from "../src/ui/glb-viewer.js";
-import { extractFieldPortalTargets, highlightCodeHtml, isPureFieldPortalText } from "../src/ui/wave2-cards.js";
+import {
+  extractFieldPortalTargets,
+  fieldStrokeToSvgPath,
+  highlightCodeHtml,
+  isPureFieldPortalText,
+  strokeHitsPoint,
+} from "../src/ui/wave2-cards.js";
 import {
   buildAudioEmbedSrc,
   extractOfficePagesFromZip,
@@ -265,11 +271,24 @@ describe("Wave 2: 3D .glb Models, Freehand Sketch, Field Portals, and Code Synta
       assert.equal(peek.wireCount, 1);
       assert.equal(peek.miniNodes.length, 3);
 
-      const sk = store.putCard("main", {
-        text: "**Sketch**",
-        meta: { sketch: { w: 320, h: 220, strokes: [{ c: "#2563eb", w: 4.5, pts: [10, 12, 40, 55, 90, 60] }] } },
-      });
-      assert.equal(store.loadReadOnly("main").cards.find((c) => c.id === sk.id)?.meta?.sketch?.strokes.length, 1);
+      const s1 = store.putStroke("main", { id: "ink_1", c: "#2563eb", w: 4.5, pts: [10, 12, 40, 55, 90, 60] });
+      const s2 = store.putStroke("main", { id: "ink_2", c: "#d97706", w: 2.5, pts: [120, 100, 180, 140] });
+      assert.equal(store.loadReadOnly("main").strokes?.length, 2);
+      assert.match(fieldStrokeToSvgPath(s1.pts), /^M10 12Q/);
+      assert.equal(strokeHitsPoint(s1, 41, 54, 6), true);
+      assert.equal(strokeHitsPoint(s2, 10, 12, 6), false);
+
+      // Erase one stroke and verify Undo restores it!
+      store.deleteStrokes("main", ["ink_1"]);
+      assert.equal(store.loadReadOnly("main").strokes?.length, 1);
+      store.undo("main");
+      assert.equal(store.loadReadOnly("main").strokes?.length, 2);
+
+      // Clear all strokes and verify Undo restores them!
+      store.clearStrokes("main");
+      assert.equal(store.loadReadOnly("main").strokes, undefined);
+      store.undo("main");
+      assert.equal(store.loadReadOnly("main").strokes?.length, 2);
     });
   });
 
