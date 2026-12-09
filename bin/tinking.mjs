@@ -12913,7 +12913,7 @@ function autoLayoutField(doc, order = []) {
     });
     const stackH = list.reduce((sum, n) => sum + n.h + boxRowGap, 0);
     const area = list.reduce((sum, n) => sum + (n.w + boxRowGap) * (n.h + boxRowGap), 0);
-    const maxColH = stackH > 2400 ? Math.max(...list.map((n) => n.h), Math.sqrt(area / 1.6)) : Infinity;
+    const maxColH = stackH > 2400 ? Math.max(...list.map((n) => n.h), Math.sqrt(area)) : Infinity;
     let x = curX;
     let colW = DEFAULT_CARD_W;
     let cursorY = 80;
