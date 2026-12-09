@@ -30,6 +30,7 @@ import {
   getMountedBoxEl,
   getMountedCardEl,
   getRectForNode,
+  has3dModelMedia,
   hasVideoMedia,
   isFramelessImageTink,
   isImageTink,
@@ -381,8 +382,18 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+function effectiveMinZoom(): number {
+  const bounds = spatialIndex.getBounds();
+  const rect = viewport.getBoundingClientRect();
+  if (!bounds || rect.width <= 0 || rect.height <= 0) return 0.1;
+  const contentW = Math.max(100, bounds.maxX - bounds.minX);
+  const contentH = Math.max(100, bounds.maxY - bounds.minY);
+  const fitScale = Math.min(1, (rect.width - 120) / contentW, (rect.height - 140) / contentH);
+  return clamp(Math.min(0.1, fitScale * 0.55), MIN_ZOOM, 0.1);
+}
+
 function clampZoom(z: number): number {
-  return clamp(z, MIN_ZOOM, MAX_ZOOM);
+  return clamp(z, effectiveMinZoom(), MAX_ZOOM);
 }
 
 function screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
@@ -1505,10 +1516,12 @@ function positionCardActionBar(): void {
     if (hasMedia) {
       const showingCard = !isFramelessImageTink(card, parsed);
       const isVid = hasVideoMedia(card);
-      actFrame.textContent = showingCard ? (isVid ? "Video only" : "Image only") : "Show Tink";
+      const is3d = has3dModelMedia(card);
+      const noun = isVid ? "video" : is3d ? "3D model" : "image";
+      actFrame.textContent = showingCard ? (isVid ? "Video only" : is3d ? "3D only" : "Image only") : "Show Tink";
       actFrame.title = showingCard
-        ? `Hide the Tink card and show just the ${isVid ? "video" : "image"} on the board`
-        : `Show the Tink card around this ${isVid ? "video" : "image"}`;
+        ? `Hide the Tink card and show just the ${noun} on the board`
+        : `Show the Tink card around this ${noun}`;
     }
   }
 
@@ -3791,7 +3804,63 @@ viewport.addEventListener("dblclick", (e) => {
   openStudioForNewCard(pt.x - DEFAULT_CARD_W / 2, pt.y - 40);
 });
 
-// Wheel pan & zoom (isolated over chat transcripts & composers so trackpad scrolls chat!)
+// Wheel pan & intentional zoom (Mac touchpad two-finger scroll NEVER zooms; pinch or Cmd/Ctrl+scroll zooms reliably!)
+let lastTrackpadPanAt = 0;
+let lastPinchZoomAt = 0;
+let safariGestureActive = false;
+let safariGestureBaseZoom = 1;
+let lastPointerClient = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+
+viewport.addEventListener(
+  "pointermove",
+  (e) => {
+    lastPointerClient = { x: e.clientX, y: e.clientY };
+  },
+  { passive: true },
+);
+
+function zoomAtViewportPoint(sx: number, sy: number, nextZoomRaw: number): void {
+  if (cameraAnimRaf !== null) {
+    cancelAnimationFrame(cameraAnimRaf);
+    cameraAnimRaf = null;
+  }
+  const prevZoom = camera.zoom;
+  const nextZoom = clampZoom(nextZoomRaw);
+  if (Math.abs(nextZoom - prevZoom) < 1e-6) return;
+  const ratio = nextZoom / prevZoom;
+  camera.x = sx - (sx - camera.x) * ratio;
+  camera.y = sy - (sy - camera.y) * ratio;
+  camera.zoom = nextZoom;
+  scheduleViewportFrame();
+}
+
+// Native Safari / WebKit Mac trackpad 1:1 pinch-to-zoom GestureEvents
+viewport.addEventListener("gesturestart", (ev) => {
+  const e = ev as unknown as MouseEvent & { scale: number };
+  e.preventDefault();
+  safariGestureActive = true;
+  safariGestureBaseZoom = camera.zoom;
+  lastPinchZoomAt = performance.now();
+});
+
+viewport.addEventListener("gesturechange", (ev) => {
+  const e = ev as unknown as MouseEvent & { scale: number };
+  e.preventDefault();
+  if (!Number.isFinite(e.scale) || e.scale <= 0) return;
+  safariGestureActive = true;
+  lastPinchZoomAt = performance.now();
+  const rect = viewport.getBoundingClientRect();
+  const sx = (Number.isFinite(e.clientX) ? e.clientX : lastPointerClient.x) - rect.left;
+  const sy = (Number.isFinite(e.clientY) ? e.clientY : lastPointerClient.y) - rect.top;
+  zoomAtViewportPoint(sx, sy, safariGestureBaseZoom * e.scale);
+});
+
+viewport.addEventListener("gestureend", (ev) => {
+  ev.preventDefault();
+  safariGestureActive = false;
+  lastPinchZoomAt = performance.now();
+});
+
 viewport.addEventListener(
   "wheel",
   (e) => {
@@ -3806,24 +3875,34 @@ viewport.addEventListener(
       return;
     }
     e.preventDefault();
-    const isPinchOrMouseZoom =
-      e.ctrlKey || e.metaKey || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50);
+    if (safariGestureActive) return;
 
-    if (isPinchOrMouseZoom) {
+    const now = performance.now();
+    // Only intentional gestures zoom: trackpad pinch (ctrlKey) or Cmd/Ctrl + scroll.
+    // Guard against mid-pan finger-drift emitting a stray ctrlKey frame during active two-finger scrolling.
+    const activelyPanning = now - lastTrackpadPanAt < 140 && now - lastPinchZoomAt >= 140;
+    const isIntentionalZoom = (e.metaKey || (e.ctrlKey && !activelyPanning));
+
+    if (isIntentionalZoom) {
+      lastPinchZoomAt = now;
       const rect = viewport.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
-      const prevZoom = camera.zoom;
-      const factor = Math.exp(-e.deltaY * 0.0022);
-      const nextZoom = clampZoom(prevZoom * factor);
-      const ratio = nextZoom / prevZoom;
-      camera.x = sx - (sx - camera.x) * ratio;
-      camera.y = sy - (sy - camera.y) * ratio;
-      camera.zoom = nextZoom;
-      scheduleViewportFrame();
+      // Normalize delta across trackpad pinch (ctrlKey pixel deltas ~1..5), Cmd+scroll (~10..60), and line-mode wheels
+      const rawDy =
+        e.deltaMode === 1
+          ? e.deltaY * 18
+          : e.metaKey && !e.ctrlKey
+            ? e.deltaY * 0.32
+            : e.deltaY;
+      const clampedDy = clamp(rawDy, -36, 36);
+      const factor = Math.exp(-clampedDy * 0.0115);
+      zoomAtViewportPoint(sx, sy, camera.zoom * factor);
     } else {
-      camera.x -= e.deltaX;
-      camera.y -= e.deltaY;
+      lastTrackpadPanAt = now;
+      const mult = e.deltaMode === 1 ? 18 : 1;
+      camera.x -= e.deltaX * mult;
+      camera.y -= e.deltaY * mult;
       scheduleViewportFrame();
     }
   },
@@ -4654,21 +4733,49 @@ btnAttachCtx.addEventListener("click", () => {
     .catch((e) => showToast(String(e)));
 });
 
-function zoomAroundCenter(factor: number): void {
+function zoomAroundCenter(factor: number, animate = false): void {
   const rect = viewport.getBoundingClientRect();
   const cx = rect.width / 2;
   const cy = rect.height / 2;
   const prevZoom = camera.zoom;
-  const nextZoom = clampZoom(prevZoom * factor);
+  let nextZoom = clampZoom(prevZoom * factor);
+  // Snap cleanly to 100% when stepping across 1.0 so returning to 100% feels crisp and exact!
+  if ((prevZoom < 0.995 && nextZoom > 1.005) || (prevZoom > 1.005 && nextZoom < 0.995)) {
+    nextZoom = 1;
+  }
   const ratio = nextZoom / prevZoom;
-  camera.x = cx - (cx - camera.x) * ratio;
-  camera.y = cy - (cy - camera.y) * ratio;
-  camera.zoom = nextZoom;
-  scheduleViewportFrame();
+  const target: CameraState = {
+    x: cx - (cx - camera.x) * ratio,
+    y: cy - (cy - camera.y) * ratio,
+    zoom: nextZoom,
+  };
+  if (animate) animateCameraTo(target, 150);
+  else {
+    camera = target;
+    scheduleViewportFrame();
+  }
 }
 
-btnZoomIn.addEventListener("click", () => zoomAroundCenter(1.2));
-btnZoomOut.addEventListener("click", () => zoomAroundCenter(1 / 1.2));
+function resetZoomTo100(animate = true): void {
+  const rect = viewport.getBoundingClientRect();
+  const cx = rect.width / 2;
+  const cy = rect.height / 2;
+  const ratio = 1 / camera.zoom;
+  const target: CameraState = {
+    x: cx - (cx - camera.x) * ratio,
+    y: cy - (cy - camera.y) * ratio,
+    zoom: 1,
+  };
+  if (animate) animateCameraTo(target, 180);
+  else {
+    camera = target;
+    scheduleViewportFrame();
+  }
+}
+
+btnZoomIn.addEventListener("click", () => zoomAroundCenter(1.35, true));
+btnZoomOut.addEventListener("click", () => zoomAroundCenter(1 / 1.35, true));
+zoomReadout.addEventListener("click", () => resetZoomTo100(true));
 btnFit.addEventListener("click", () => fitAll(true));
 btnTidy?.addEventListener("click", (e) => void runTidy(e.shiftKey || e.altKey));
 btnExitFocus.addEventListener("click", () => exitFocusMode());
@@ -4697,6 +4804,25 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     openPalette("");
     return;
+  }
+
+  // Cmd/Ctrl + = / + / - / 0: Intentional canvas zoom in, zoom out, and 100% reset
+  if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+    if (e.key === "=" || e.key === "+") {
+      e.preventDefault();
+      zoomAroundCenter(1.35, true);
+      return;
+    }
+    if (e.key === "-" || e.key === "_") {
+      e.preventDefault();
+      zoomAroundCenter(1 / 1.35, true);
+      return;
+    }
+    if (e.key === "0") {
+      e.preventDefault();
+      resetZoomTo100(true);
+      return;
+    }
   }
 
   if ((e.metaKey || e.ctrlKey) && e.key === ".") {
@@ -4795,6 +4921,21 @@ window.addEventListener("keydown", (e) => {
     if (k === "f") {
       e.preventDefault();
       fitAll(true);
+      return;
+    }
+    if (k === "0") {
+      e.preventDefault();
+      resetZoomTo100(true);
+      return;
+    }
+    if (e.key === "=" || e.key === "+") {
+      e.preventDefault();
+      zoomAroundCenter(1.35, true);
+      return;
+    }
+    if (e.key === "-") {
+      e.preventDefault();
+      zoomAroundCenter(1 / 1.35, true);
       return;
     }
     if (k === "w") {

@@ -2011,14 +2011,26 @@ export function hasVideoMedia(card: Card): boolean {
   return extractDirectVideoUrls(card.text).length > 0 || extractDirectEmbedVideos(card.text).length > 0;
 }
 
+export function has3dModelMedia(card: Card): boolean {
+  return Boolean(
+    card.meta?.attachments?.some(
+      (a) => !a.missing && (a.kind === "model3d" || /\.(?:glb|gltf)$/i.test(a.name)),
+    ),
+  );
+}
+
 /**
- * True for plain visual media Tinks (images, GIFs, uploaded/linked videos, and playable
- * YouTube / Vimeo / Loom video links) whose Tink card frame can be hidden on the board.
+ * True for plain visual media Tinks (images, GIFs, 3D .glb models, uploaded/linked videos, and
+ * playable YouTube / Vimeo / Loom video links) whose Tink card frame is hidden on the board by default.
  */
 export function isMediaTink(card: Card, parsed?: ParsedCard): boolean {
   const kind = parsed?.kind ?? "idea";
   if (kind !== "idea") return false;
-  if (card.meta?.attachments?.some((a) => (a.kind === "image" || a.kind === "video") && !a.missing)) {
+  if (
+    card.meta?.attachments?.some(
+      (a) => (a.kind === "image" || a.kind === "video" || a.kind === "model3d" || /\.(?:glb|gltf)$/i.test(a.name)) && !a.missing,
+    )
+  ) {
     return true;
   }
   for (const u of Object.values(card.meta?.unfurls ?? {})) {
@@ -2041,6 +2053,7 @@ export function isFramelessMediaTink(card: Card, parsed?: ParsedCard): boolean {
   if (!isMediaTink(card, parsed)) return false;
   if (card.meta?.imageCardMode === "card") return false;
   if (card.meta?.imageCardMode === "frameless") return true;
+  if (has3dModelMedia(card)) return true;
   return !hasExtraMediaCaptionLines(card);
 }
 
@@ -2131,6 +2144,7 @@ function findPrimaryVideoSourceUrl(card: Card): string | null {
 
 const fullDocTextCache = new Map<string, string>();
 const fullDocTextPending = new Set<string>();
+const videoPosterCache = new Map<string, string>();
 
 function mediaImg(cls: string, src: string, alt: string, card: Card, handlers: RenderHandlers): HTMLImageElement {
   const img = document.createElement("img");
@@ -2150,11 +2164,59 @@ function mediaImg(cls: string, src: string, alt: string, card: Card, handlers: R
 function mediaVideo(src: string, card: Card, handlers: RenderHandlers): HTMLVideoElement {
   const video = document.createElement("video");
   video.className = "fw-media-video";
-  video.src = src;
+  const cachedThumb = videoPosterCache.get(src);
+  if (cachedThumb) video.poster = cachedThumb;
+  // Append #t=0.001 media fragment on HTTP(S) URLs so Safari/WebKit & Chromium decode frame 1 instead of painting black.
+  const hasFrag = src.includes("#");
+  const isBlobOrData = src.startsWith("blob:") || src.startsWith("data:");
+  video.src = !hasFrag && !isBlobOrData ? `${src}#t=0.001` : src;
   video.controls = true;
   video.playsInline = true;
-  video.preload = "metadata";
-  video.addEventListener("loadedmetadata", () => handlers.onMediaLayoutChange?.(card.id));
+  video.preload = "auto";
+
+  let primedFirstFrame = false;
+  let capturedPoster = Boolean(cachedThumb);
+
+  const captureFirstFramePoster = () => {
+    if (capturedPoster || video.videoWidth <= 0 || video.videoHeight <= 0) return;
+    capturedPoster = true;
+    try {
+      const scale = Math.min(1, 480 / video.videoWidth);
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(video.videoWidth * scale));
+      c.height = Math.max(1, Math.round(video.videoHeight * scale));
+      const ctx = c.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(video, 0, 0, c.width, c.height);
+        const dataUrl = c.toDataURL("image/jpeg", 0.8);
+        if (dataUrl.startsWith("data:image/")) {
+          videoPosterCache.set(src, dataUrl);
+          video.poster = dataUrl;
+        }
+      }
+    } catch {
+      // cross-origin video streams still show decoded frame via preload="auto" + currentTime prime
+    }
+  };
+
+  video.addEventListener("loadedmetadata", () => {
+    handlers.onMediaLayoutChange?.(card.id);
+    if (!primedFirstFrame && video.paused && video.currentTime === 0) {
+      primedFirstFrame = true;
+      const t = Number.isFinite(video.duration) && video.duration > 0.25 ? 0.08 : 0.001;
+      try {
+        video.currentTime = t;
+      } catch {
+        // ignore seek restriction before data arrives
+      }
+    }
+  });
+  video.addEventListener("loadeddata", () => {
+    if (video.paused) captureFirstFramePoster();
+  });
+  video.addEventListener("seeked", () => {
+    if (video.paused) captureFirstFramePoster();
+  });
   return video;
 }
 
@@ -2294,7 +2356,9 @@ function renderEmbedVideoSegment(
   const facade = document.createElement("div");
   facade.className = `fw-video-facade${embed.isShort ? " is-short" : ""}`;
   const cachedPoster = unfurl?.previewAssetId ? handlers.resolveAssetUrl(unfurl.previewAssetId) : null;
-  const posterSrc = cachedPoster || embed.posterUrl;
+  const remotePoster =
+    unfurl?.remoteMediaUrl && /^https?:\/\//i.test(unfurl.remoteMediaUrl) ? unfurl.remoteMediaUrl : null;
+  const posterSrc = cachedPoster || remotePoster || embed.posterUrl;
   if (posterSrc) {
     const poster = document.createElement("img");
     poster.className = "fw-video-poster";
@@ -2303,6 +2367,11 @@ function renderEmbedVideoSegment(
     poster.loading = "lazy";
     poster.draggable = false;
     poster.addEventListener("load", () => handlers.onMediaLayoutChange?.(card.id));
+    poster.addEventListener("error", () => {
+      if (poster.src.includes("/hqdefault.jpg")) {
+        poster.src = poster.src.replace("/hqdefault.jpg", "/mqdefault.jpg");
+      }
+    });
     facade.appendChild(poster);
   }
   const shade = document.createElement("div");
@@ -2601,7 +2670,8 @@ function renderMediaSegments(
 
   // 1. Attached local/uploaded assets
   for (const att of attachments) {
-    if (framelessMediaOnly && att.kind !== "image" && att.kind !== "video") continue;
+    const is3dAtt = att.kind === "model3d" || /\.(?:glb|gltf)$/i.test(att.name);
+    if (framelessMediaOnly && att.kind !== "image" && att.kind !== "video" && !is3dAtt) continue;
     const url = handlers.resolveAssetUrl(att.assetId);
 
     if (att.missing) {
@@ -2625,8 +2695,8 @@ function renderMediaSegments(
       }
     } else if (att.kind === "audio") {
       stack.appendChild(renderAudioWaveformSegment(card, att, url, handlers.onSaveAudioTranscript));
-    } else if (att.kind === "model3d" || /\.(?:glb|gltf)$/i.test(att.name)) {
-      stack.appendChild(renderGlbModelSegment(att, url));
+    } else if (is3dAtt) {
+      stack.appendChild(renderGlbModelSegment(att, url, card.id));
     } else if (isPdfAttachment(att)) {
       stack.appendChild(
         renderPdfViewerSegment(card, att.assetId, url, att.name, formatBytes(att.sizeBytes), isPdfQuotesOpen, handlers, () => {
@@ -3461,7 +3531,11 @@ export function renderCards(
     if (isFocused) el.classList.add("focused-card");
     if (card.status === "error") el.classList.add("has-error");
     const isPurePortal = kind === "idea" && isPureFieldPortalText(card.text);
-    if (framelessImg) el.classList.add("is-frameless-image");
+    const is3dModel = has3dModelMedia(card);
+    if (framelessImg) {
+      el.classList.add("is-frameless-image");
+      if (is3dModel) el.classList.add("is-frameless-3d");
+    }
     if (isPurePortal) el.classList.add("is-portal-card", "no-head");
 
     el.dataset.cardId = card.id;
@@ -4130,10 +4204,9 @@ export function renderCards(
       frameBtn.type = "button";
       frameBtn.className = "img-tool-btn";
       frameBtn.dataset.toggleImageFrame = card.id;
-      frameBtn.textContent = isVid ? "Video only" : "Image only";
-      frameBtn.title = isVid
-        ? "Hide the Tink card and show just the video on the board"
-        : "Hide the Tink card and show just the image on the board";
+      const mediaNoun = isVid ? "video" : is3dModel ? "3D model" : "image";
+      frameBtn.textContent = isVid ? "Video only" : is3dModel ? "3D only" : "Image only";
+      frameBtn.title = `Hide the Tink card and show just the ${mediaNoun} on the board`;
       frameBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         handlers.onToggleImageFrame?.(card);

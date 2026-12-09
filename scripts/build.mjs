@@ -77,6 +77,8 @@ const zodEnglishOnly = {
     build.onLoad({ filter: /[\\/]@modelcontextprotocol[\\/].*\.js$/ }, (args) => {
       let src = stripDescribe(fs.readFileSync(args.path, "utf8"))
         .replace(/([,=])\s*([zQ]\.[a-zA-Z]+\()/g, "$1 /*@__PURE__*/ $2")
+        // Replace dynamic import("zod/v4") in unused registerTool JSON-schema helper so esbuild tree-shakes unused zod validators!
+        .replace(/await import\(["']zod\/v4["']\)/g, "({z:Q})")
         // Replace 80-item CSS variable union enum in ext-apps with Q.string() (~3.2 KB saved)
         .replace(/Q\.union\(\[Q\.literal\("--color-background-primary"\)[\s\S]*?Q\.literal\("--shadow-lg"\)\]\)/g, "Q.string()");
       if (args.path.endsWith(`${path.sep}types.js`)) {

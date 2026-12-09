@@ -504,18 +504,26 @@ void main() {
   vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);
   vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;
   vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);
-  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)), uBaseColor.a * texC.a);
+  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);
+  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);
 }`;
 
 const parsedGlbCache = new Map<string, GlbDrawPrim[]>();
 
-export function renderGlbModelSegment(att: AttachmentItem, assetUrl: string | null): HTMLElement {
+export function renderGlbModelSegment(
+  att: AttachmentItem,
+  assetUrl: string | null,
+  cardId?: string,
+): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "fw-media fw-glb-card";
 
   const stage = document.createElement("div");
   stage.className = "fw-glb-stage";
-  stage.addEventListener("pointerdown", (e) => e.stopPropagation());
+  stage.addEventListener("pointerdown", (e) => {
+    if ((e.target as HTMLElement | null)?.closest("[data-card-drag]")) return;
+    e.stopPropagation();
+  });
 
   const canvas = document.createElement("canvas");
   canvas.className = "fw-glb-canvas";
@@ -527,7 +535,14 @@ export function renderGlbModelSegment(att: AttachmentItem, assetUrl: string | nu
   hud.className = "fw-glb-hud";
   const badge = document.createElement("span");
   badge.className = "fw-glb-badge";
-  badge.textContent = `3D · ${att.name.replace(/\.(?:glb|gltf)$/i, "")}`;
+  const cleanName = att.name.replace(/\.(?:glb|gltf)$/i, "");
+  if (cardId) {
+    badge.dataset.cardDrag = cardId;
+    badge.textContent = `⠿ 3D · ${cleanName}`;
+    badge.title = "Drag to move 3D model across the Field";
+  } else {
+    badge.textContent = `3D · ${cleanName}`;
+  }
   const spinBtn = document.createElement("button");
   spinBtn.type = "button";
   spinBtn.className = "fw-glb-spin-btn active";
@@ -658,7 +673,7 @@ export function renderGlbModelSegment(att: AttachmentItem, assetUrl: string | nu
 
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
     let prevT = performance.now();
     const tick = (now: number) => {

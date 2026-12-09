@@ -21,7 +21,7 @@ import {
   latexToMathMl,
   parseClientMapUrl,
 } from "../src/ui/wave3-cards.js";
-import { formatInlineMarkdown, renderChatMarkdown } from "../src/ui/render.js";
+import { formatInlineMarkdown, has3dModelMedia, isFramelessMediaTink, renderChatMarkdown } from "../src/ui/render.js";
 
 function withTempStore(fn: (store: FieldStore, dir: string) => void | Promise<void>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tk-rich-v08-"));
@@ -394,5 +394,41 @@ describe("Slash commands for all 14 new v0.8 Tinks", () => {
     assert.deepEqual(extractFieldPortalTargets("/portal Tinking Design Principles"), [
       "tinking-design-principles",
     ]);
+
+    // 3D .glb Tinks hide their card chrome and render transparent over the Field by default
+    const glbCard = {
+      id: "c_3d",
+      x: 0,
+      y: 0,
+      w: 320,
+      h: 260,
+      text: "**Tink.glb**\nSpinning 3D model",
+      color: "paper" as const,
+      boxId: null,
+      locked: false,
+      author: "user" as const,
+      adoptedHash: null,
+      status: "idle" as const,
+      lastOutput: null,
+      lastError: null,
+      lastRunAt: null,
+      createdAt: "",
+      updatedAt: "",
+      meta: {
+        attachments: [
+          {
+            assetId: "a_glb",
+            name: "Tink.glb",
+            mimeType: "model/gltf-binary",
+            sizeBytes: 1024,
+            kind: "model3d" as const,
+            createdAt: "",
+          },
+        ],
+      },
+    };
+    assert.equal(has3dModelMedia(glbCard), true);
+    assert.equal(isFramelessMediaTink(glbCard), true);
+    assert.equal(isFramelessMediaTink({ ...glbCard, meta: { ...glbCard.meta, imageCardMode: "card" } }), false);
   });
 });
