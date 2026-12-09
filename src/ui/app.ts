@@ -521,8 +521,9 @@ function zoomLodFor(z: number): number {
  * good: a zoom redraws a few curves, where it used to redraw the whole Field under them.
  */
 function frameVectorLayers(): void {
-  const w = viewport.clientWidth || viewportWidth || window.innerWidth || 1280;
-  const h = viewport.clientHeight || viewportHeight || window.innerHeight || 800;
+  // the remembered size: asking the page here would make it lay itself out in the middle of every frame
+  const w = viewportWidth || viewport.clientWidth || window.innerWidth || 1280;
+  const h = viewportHeight || viewport.clientHeight || window.innerHeight || 800;
   const z = camera.zoom, x = -camera.x / z, y = -camera.y / z;
   const box = `${x} ${y} ${w / z} ${h / z}`;
   const css = `translate(${x}px, ${y}px) scale(${1 / z})`;
@@ -562,6 +563,22 @@ function applyCameraTransform(): void {
   if (selectedCardIds.size === 1) positionCardActionBar();
   noteCameraMoved();
 }
+
+// A page that hosts the board (a tour, a walkthrough) puts the camera exactly where it wants it:
+//   window.dispatchEvent(new CustomEvent("tinking:camera", { detail: { x, y, zoom } }))
+// x and y are where the Field's origin sits on the screen, in pixels. It is applied at once, whole,
+// so zoom and position never disagree for a frame.
+window.addEventListener("tinking:camera", (e) => {
+  const d = (e as CustomEvent<Partial<CameraState>>).detail;
+  if (!d || !Number.isFinite(d.x) || !Number.isFinite(d.y) || !Number.isFinite(d.zoom)) return;
+  if (cameraAnimRaf !== null) {
+    cancelAnimationFrame(cameraAnimRaf);
+    cameraAnimRaf = null;
+  }
+  camera = { x: d.x as number, y: d.y as number, zoom: clampZoom(d.zoom as number) };
+  applyCameraTransform();
+  scheduleViewportFrame();
+});
 
 function animateCameraTo(target: CameraState, durationMs = FOCUS_ANIM_MS, onDone?: () => void): void {
   if (cameraAnimRaf !== null) cancelAnimationFrame(cameraAnimRaf);
