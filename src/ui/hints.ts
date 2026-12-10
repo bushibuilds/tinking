@@ -45,15 +45,18 @@ export function scopeSentence(s: CardScope): string {
   return `Sees the whole Field (${plural(s.count, "Tink")}).${also}`;
 }
 
-/** Reads `key=value` options from the first line's `[...]`. */
+/** Reads the options at the start of the first line: `[key=value ...]`, one word for what it reads (`[all]`), in one pair of brackets or several. */
 export function lineOptions(firstLine: string): Record<string, string> {
   const out: Record<string, string> = {};
-  const m = firstLine.match(/\[([^\]]*)\]/);
+  const m = firstLine.match(/^\s*\/?[\w?-]*((?:\s*\[[^\]]*\])+)/);
   if (!m) return out;
-  for (const tok of m[1].split(/[\s,]+/)) {
+  let word = "";
+  for (const tok of m[1].split(/[\s,\[\]]+/)) {
     const i = tok.search(/[=:]/);
     if (i > 0) out[tok.slice(0, i).toLowerCase()] = tok.slice(i + 1);
+    else if (!word && /^(all|field|box|wired|none)$/i.test(tok)) word = tok.toLowerCase() === "all" ? "field" : tok.toLowerCase();
   }
+  if (word && !out.sees) out.sees = word;
   return out;
 }
 

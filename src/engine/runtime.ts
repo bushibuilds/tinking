@@ -106,7 +106,7 @@ import {
   syncSingleCardBoxMembership,
 } from "./spatial.js";
 import type { DispatchSupervisor } from "./supervisor.js";
-import { answerOps } from "./answer.js";
+import { answerOps, drawingRatio, takeDrawings } from "./answer.js";
 
 function seedCardPlacement(
   doc: FieldDocument,
@@ -1479,6 +1479,14 @@ export const ANSWER_IN_TINKS =
   "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n" +
   "- One idea per card, in this Field's own voice and length. Put a line of --- between cards. " +
   "A short answer, or a piece of writing the person asked for, is one card.\n" +
+  "- Show what is better seen than read. A card can be more than words:\n" +
+  "  a drawing you make yourself: write the card as one <svg viewBox=...>...</svg> and it becomes a picture " +
+  "(plain shapes and a few words, no links, scripts or outside files; a caption may follow it). Draw the idea: " +
+  "the diagram, the scene, the chart, the before and after;\n" +
+  "  a checklist (- [ ] lines), an equation (/math), code (/code lang), a place (/map lat, lon (Label));\n" +
+  "  a picture, video, page, post, song or paper from the web: its address alone on a line. Only an address " +
+  "shown to you here or one you found by searching in this run, never one from memory.\n" +
+  "  Where this Field speaks in pictures, answer in pictures. Words stay for what words say best.\n" +
   "- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /ai) " +
   "belongs only where the Field has them or the person asks; otherwise write notes.\n" +
   "- Write only what the Field does not already say. Where a card shown here already says it, point to that card " +
@@ -3236,7 +3244,20 @@ export class FieldStore {
     } catch {
       // without it, a line may reach any Tink
     }
-    const ops = answerOps(doc, asker, asker.lastOutput, author, shown);
+    // A drawing in the reply becomes a picture file, and its Tink shows it.
+    const pictures: AttachmentItem[] = [];
+    const ratios: Record<string, number> = {};
+    const reply = takeDrawings(asker.lastOutput, (svg) => {
+      try {
+        const pic = storeAssetBuffer(this.dataDir, "drawing.svg", "image/svg+xml", new TextEncoder().encode(svg) as unknown as Buffer);
+        pictures.push(pic);
+        ratios[pic.assetId] = drawingRatio(svg);
+        return `[[file:assets/${pic.assetId}]]`;
+      } catch {
+        return null;
+      }
+    });
+    const ops = answerOps(doc, asker, reply, author, shown, pictures, ratios);
     if (!ops) return;
     this.applyBatch(doc, ops);
     asker.meta = { ...(asker.meta ?? {}), answerOnField: true };

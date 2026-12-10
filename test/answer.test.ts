@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { resolveScopeMode } from "../src/engine/index.js";
 import { farLineOf, farLineCount } from "../src/ui/render.js";
+import { lineOptions } from "../src/ui/hints.js";
 
 const withStore = async (fn: (s: FieldStore) => Promise<void>) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "fw-answer-")); try { await fn(new FieldStore(d)); } finally { fs.rmSync(d, { recursive: true, force: true }); } };
 const answers = (s: FieldStore, f: string) => s.load(f).cards.filter((c) => c.meta?.sourceStepId === "q");
@@ -157,6 +158,33 @@ describe("An AI Tink's answer is Tinks on the Field", () => {
     assert.equal(kept.author, "agent:claude", "still the agent's Tink, so a run again may replace it");
     assert.equal(kept.meta?.sourceStepId, "q");
   }));
+
+  it("a drawing in the reply becomes a picture Tink; one that does more than draw is not kept", () => withStore(async (s) => {
+    s.putCard("f", { id: "q", text: "/ai draw it", x: 80, y: 80 });
+    const good = '<svg viewBox="0 0 100 60"><!-- a box --><defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient></defs><rect width="100" height="60" fill="url(#g)"/><text x="10" y="30">chat</text></svg>';
+    const bad = '<svg viewBox="0 0 10 10"><script>alert(1)</script><rect width="10" height="10"/></svg>';
+    await s.completeStep("f", { cardId: "q", output: `a note\n---\n\`\`\`svg\n${good}\n\`\`\`\nchat scrolls away\n<- 1\n---\n${bad}\nthe caption stays\n---\n<svg viewBox="0 0 1 1"><image href="https://example.com/x.png"/></svg>`, actor: "agent:claude" });
+    const made = answers(s, "f");
+    assert.equal(made.length, 3, "the Tink that was only a refused drawing is not made");
+    const pic = made[1], att = pic.meta?.attachments?.[0];
+    assert.ok(att && att.mimeType === "image/svg+xml" && pic.text.includes(`[[file:assets/${att.assetId}]]`), "a picture on the Tink");
+    assert.ok(pic.text.includes("chat scrolls away") && !pic.text.includes("<svg") && !pic.text.includes("```"), "the caption beside it, no code left");
+    const file = fs.readFileSync(path.join((s as unknown as { dataDir: string }).dataDir, "assets", att.assetId), "utf8");
+    assert.ok(file.startsWith('<svg xmlns="http://www.w3.org/2000/svg"') && !file.includes("<!--") && file.includes("url(#g)"));
+    assert.ok(made[1].y > made[0].y && made[2].y >= made[1].y + 320 * 0.6, "room is left for the picture, by its own shape");
+    assert.equal(made[2].text, "the caption stays");
+    assert.ok(!made[2].meta?.attachments, "a drawing with a script in it is not kept");
+    assert.ok(s.load("f").wires.some((w) => w.fromId === made[0].id && w.toId === pic.id), "lines still work on a picture Tink");
+  }));
+
+  it("options may sit in more than one pair of brackets", () => {
+    const p = parseCard("/ai [model=opus] [all] look at this");
+    assert.equal(p.agentSpec?.model, "opus");
+    assert.equal(resolveScopeMode({ boxId: "b" } as never, p, false), "field");
+    assert.equal(p.body, "look at this");
+    assert.equal(lineOptions("/ai [model=opus] [all] look").sees, "field");
+    assert.equal(lineOptions("/ai look at [all] of it").sees, undefined, "only at the start of the line");
+  });
 
   it("inside a box the answer joins the box", () => withStore(async (s) => {
     s.putBox("f", { id: "b", title: "plan", x: 60, y: 40, w: 700, h: 400 });

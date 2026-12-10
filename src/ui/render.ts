@@ -117,14 +117,14 @@ export function parseAgentHeaderLine(
   const firstLine = (text || "").trimStart().split("\n")[0] || "";
   // Agent-ness comes from the shared command list only: an unknown /word is a note.
   const cmd = matchCommand(firstLine);
-  const m = firstLine.match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s+\[([^\]]*)\])?/);
+  const m = firstLine.match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)((?:\s*\[[^\]]*\])*)/);
   if (!m || !cmd?.command || (cmd.command.kind !== "agent" && cmd.command.kind !== "chat")) {
     return { isAgent: false, role: cmd?.word || "", harness: "", model: "", effort: "", rawAttrs: {} };
   }
   const role = m[1].toLowerCase();
   const rawAttrs: Record<string, string> = {};
   if (m[2]) {
-    const tokens = m[2].split(/[\s,]+/).filter(Boolean);
+    const tokens = m[2].split(/[\s,\[\]]+/).filter(Boolean);
     for (const tok of tokens) {
       const sep = tok.indexOf("=") >= 0 ? "=" : tok.indexOf(":") >= 0 ? ":" : "";
       if (!sep) continue;
@@ -155,7 +155,7 @@ export function rewriteAgentHeaderLine(
 ): string {
   const lines = text.split("\n");
   const first = lines[0] || "";
-  const m = first.match(/^(\s*)\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s+\[([^\]]*)\])?(.*)$/);
+  const m = first.match(/^(\s*)\/([a-zA-Z][a-zA-Z0-9_-]*)((?:\s*\[[^\]]*\])*)(.*)$/);
   if (!m) return text;
 
   const indent = m[1];
@@ -164,9 +164,12 @@ export function rewriteAgentHeaderLine(
   const rest = m[4] || "";
 
   const attrs = new Map<string, string>();
+  // One word in the brackets says what it reads ([all], [box], ...): kept as written unless that is what changes.
+  const words: string[] = [];
   if (oldAttrsStr) {
-    for (const tok of oldAttrsStr.split(/[\s,]+/).filter(Boolean)) {
+    for (const tok of oldAttrsStr.split(/[\s,\[\]]+/).filter(Boolean)) {
       const idx = tok.indexOf("=") >= 0 ? tok.indexOf("=") : tok.indexOf(":");
+      if (idx <= 0 && patch.sees === undefined && /^(all|field|box|wired|none)$/i.test(tok)) words.push(tok);
       if (idx > 0) {
         attrs.set(tok.slice(0, idx).trim().toLowerCase(), tok.slice(idx + 1).trim());
       }
@@ -210,6 +213,7 @@ export function rewriteAgentHeaderLine(
   for (const [k, v] of attrs.entries()) {
     attrParts.push(`${k}=${v}`);
   }
+  attrParts.push(...words);
   const bracket = attrParts.length > 0 ? ` [${attrParts.join(" ")}]` : "";
   lines[0] = `${indent}/${nextToken}${bracket}${rest}`;
   return lines.join("\n");
@@ -4111,7 +4115,7 @@ export function renderCards(
 
       // Multi-turn thread display on agent Tinks split by `\n---\n`
       const stripLeadingAgentCmd = (firstLine: string): string => {
-        const cleaned = firstLine.replace(/^\s*\/[a-zA-Z][a-zA-Z0-9_-]*(?:\s+\[[^\]]*\])?\s*/, "");
+        const cleaned = firstLine.replace(/^\s*\/[a-zA-Z][a-zA-Z0-9_-]*(?:\s*\[[^\]]*\])*\s*/, "");
         return cleaned || firstLine;
       };
       const hasAgentResultOrRun =

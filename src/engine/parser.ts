@@ -259,12 +259,12 @@ function parseCardUncached(text: string): ParsedCard {
     body = [qFirst, restLines].filter(Boolean).join("\n").trim();
   } else if (/^\/chat(?:\s|$|\[)/i.test(firstLine)) {
     const chatMatch = firstLine.match(
-      /^\/chat(?:\s*\[([^\]]*)\])?(?:\s+(.*))?$/i,
+      /^\/chat((?:\s*\[[^\]]*\])*)(?:\s+(.*))?$/i,
     );
     kind = "chat";
     role = "chat";
     isActionable = true;
-    if (chatMatch?.[1] !== undefined) {
+    if (chatMatch?.[1]) {
       agentSpec = parseAgentSpecAttrs(chatMatch[1]);
     }
     const topicTitle = (chatMatch?.[2] ?? "").trim();
@@ -272,14 +272,14 @@ function parseCardUncached(text: string): ParsedCard {
     body = restLines;
   } else {
     const roleMatch = firstLine.match(
-      /^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s*\[([^\]]*)\])?(?:\s+(.*))?$/,
+      /^\/([a-zA-Z][a-zA-Z0-9_-]*)((?:\s*\[[^\]]*\])*)(?:\s+(.*))?$/,
     );
     const cmd = matchCommand(firstLine);
     if (roleMatch && cmd?.command?.kind === "agent") {
       // Only real AI commands dispatch: /ai, /agent, /claude, /codex, /agy and aliases.
       kind = "agent";
       isActionable = true;
-      if (roleMatch[2] !== undefined) {
+      if (roleMatch[2]) {
         agentSpec = parseAgentSpecAttrs(roleMatch[2]);
       }
       const word = roleMatch[1]!.toLowerCase();
@@ -350,7 +350,7 @@ export function rewriteAgentCardHeader(
   const restLines = lines.slice(1);
 
   const match = firstLine.match(
-    /^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s*\[([^\]]*)\])?(?:\s+(.*))?$/,
+    /^\/([a-zA-Z][a-zA-Z0-9_-]*)((?:\s*\[[^\]]*\])*)(?:\s+(.*))?$/,
   );
 
   // The first-line token must be a real command; a harness with no command word goes in [harness=].
@@ -365,7 +365,7 @@ export function rewriteAgentCardHeader(
 
   if (match) {
     const existingToken = match[1]!.toLowerCase();
-    if (match[2] !== undefined) {
+    if (match[2]) {
       attrs = { ...(parseAgentSpecAttrs(match[2]).rawAttrs ?? {}) };
     }
     if (existingToken === "chat") {
@@ -445,7 +445,7 @@ export function toggleTodoInText(text: string, lineIndex: number): string {
 
 /** `/word [options] rest` -> the command word and the text without the options block. */
 function splitCommandOptions(text: string): { word: string; rest: string } | null {
-  const m = text.trim().match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)[ \t]*(?:\[[^\]\n]*\])?([\s\S]*)$/);
+  const m = text.trim().match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:[ \t]*\[[^\]\n]*\])*([\s\S]*)$/);
   if (!m) return null;
   return { word: m[1]!.toLowerCase(), rest: m[2]!.trim() };
 }

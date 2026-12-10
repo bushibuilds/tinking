@@ -71,6 +71,9 @@ question, let the thinking choose the shape, not a guess about who the person is
 - a decision: a \`?\` with what follows each way, or an \`/ask\` when it is the person's to make
 - numbers that change: a \`/data\` table wired to a \`/compute\`
 - a piece of writing: one card of prose, with notes wired to the parts they are about
+- something better seen than read: show it. Draw it yourself (write an .svg file and put it on a card with
+  \`field_attach_file\`), or use the card that shows it: \`/map\` for a place, \`/math\` for an equation, \`/code\` for
+  code, a link for a picture, video, page or paper you have found. Where the Field speaks in pictures, answer in pictures.
 Use a card that runs only where the Field already has them or the person asks. Otherwise write notes.
 
 ## Trust

@@ -9,6 +9,10 @@
 // the answer may lean on the person's Tinks, and never changes what one of them reads.
 // A reply with none of these is one note. Nothing here can fail: what is not a mark is text.
 //
+// A Tink can be a picture the AI draws: an <svg>...</svg> in the reply is kept as a picture file and the
+// Tink shows it, with any words beside it as the caption. A drawing that could do anything but draw
+// (a script, a link out, another file) is not kept.
+//
 // Everything the reply makes is written as the agent, so what can run waits as a proposal,
 // like anything else an agent writes. Run the same question again and what it made is replaced,
 // except a Tink the person has edited or drawn a line to: that one is theirs. A follow-up is a new
@@ -16,7 +20,7 @@
 
 import { randomUUID } from "./host.js"; // the host gives ids: Node here, the browser on the site
 import { DEFAULT_AGENT_W, DEFAULT_CARD_W, DEFAULT_TERM_W, WIRE_KINDS } from "../constants.js";
-import type { Author, BatchOps, Card, FieldDocument, PutCardInput, WireKind } from "../types.js";
+import type { AttachmentItem, Author, BatchOps, Card, FieldDocument, PutCardInput, WireKind } from "../types.js";
 import { parseCard } from "./parser.js";
 import { estimateVisualCardSize } from "./spatial.js";
 
@@ -55,6 +59,33 @@ export function parseAnswer(reply: string, known: (id: string) => boolean = () =
   return tinks.map((t) => ({ ...t, lines: t.lines.filter((l) => !/^\d+$/.test(l.ref) || (+l.ref >= 1 && +l.ref <= tinks.length)) }));
 }
 
+const MAX_DRAWINGS = 8;
+const MAX_DRAWING_CHARS = 200_000;
+const SVG = /(?:^[ \t]*```[\w-]*[ \t]*\n)?[ \t]*(<svg\b[\s\S]*?<\/svg>)[ \t]*(?:\n[ \t]*```[ \t]*$)?/gim;
+// Anything in a drawing that is more than shapes: code, a way out to another address or file, an embedded page.
+const NOT_A_DRAWING = /<\s*(script|foreignObject|iframe|embed|object|audio|video|image|a|set|link|meta)\b|<!|<\?|\bon[a-z]+\s*=|javascript:|data:|@import|(?:xlink:)?href\s*=\s*["']?(?!#)|url\(\s*["']?(?!#)/i;
+
+/** The drawing as a file's text, or null when it is not only a drawing. */
+export function safeDrawing(svg: string): string | null {
+  svg = svg.replace(/<!--[\s\S]*?-->/g, "");
+  if (svg.length > MAX_DRAWING_CHARS || NOT_A_DRAWING.test(svg)) return null;
+  return /^<svg\b[^>]*\bxmlns=/.test(svg) ? svg : svg.replace(/^<svg\b/, '<svg xmlns="http://www.w3.org/2000/svg"');
+}
+
+/**
+ * Takes the drawings out of a reply. Each is replaced by what `keep` returns for it (the words that show
+ * the picture on a Tink), or by nothing when it is not kept.
+ */
+export function takeDrawings(reply: string, keep: (svg: string) => string | null): string {
+  let n = 0;
+  return reply.replace(SVG, (_all, svg: string) => {
+    const safe = n < MAX_DRAWINGS ? safeDrawing(svg) : null;
+    const words = safe ? keep(safe) : null;
+    if (words) n++;
+    return words ?? "";
+  });
+}
+
 const widthOf = (text: string): number => {
   const kind = parseCard(text).kind;
   return kind === "agent" ? DEFAULT_AGENT_W : kind === "shell" ? DEFAULT_TERM_W : text.length > 320 ? 380 : DEFAULT_CARD_W;
@@ -72,7 +103,15 @@ const kindOf = (label: string): { kind: WireKind; label: string } => {
  * bottom (a long one starts a second column), and a Tink that replaces an earlier answer takes that one's
  * place, so an answer you have arranged stays arranged.
  */
-export function answerOps(doc: FieldDocument, asker: Card, reply: string, author: Author, shown?: ReadonlySet<string>): BatchOps | null {
+/** Height over width of a drawing, from its viewBox (or its width and height); 0.75 when it does not say. */
+export function drawingRatio(svg: string): number {
+  const head = /^<svg\b[^>]*>/.exec(svg)?.[0] ?? "";
+  const box = /\bviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(head);
+  const w = box ? +box[1] : +(/\bwidth\s*=\s*["']([\d.]+)/.exec(head)?.[1] ?? 0), h = box ? +box[2] : +(/\bheight\s*=\s*["']([\d.]+)/.exec(head)?.[1] ?? 0);
+  return w > 0 && h > 0 ? Math.min(3, Math.max(0.2, h / w)) : 0.75;
+}
+
+export function answerOps(doc: FieldDocument, asker: Card, reply: string, author: Author, shown?: ReadonlySet<string>, pictures: readonly AttachmentItem[] = [], ratios: Readonly<Record<string, number>> = {}): BatchOps | null {
   // Lines reach only the Tinks it was shown (all of them when the caller does not say), so they stay within what it reads.
   const ids = new Set(doc.cards.map((c) => c.id));
   const tinks = parseAnswer(reply, (id) => ids.has(id) && id !== asker.id && (!shown || shown.has(id)));
@@ -96,17 +135,26 @@ export function answerOps(doc: FieldDocument, asker: Card, reply: string, author
   const column = () => { if (y > top || colW) { x += colW + 56; y = top; colW = 0; } };
 
   const cards: PutCardInput[] = [], boxes: NonNullable<BatchOps["boxes"]> = [], newIds: string[] = [];
+  // An answer of the same shape takes the places of the one it replaces. A different one is laid out afresh.
+  const sameShape = gone.length === tinks.length && !pictures.length && gone.every((c) => !c.meta?.attachments?.length);
   tinks.forEach((t, k) => {
-    const id = `card_${randomUUID().slice(0, 8)}`, w = widthOf(t.text), was = gone[k];
+    const id = `card_${randomUUID().slice(0, 8)}`, was = sameShape ? gone[k] : undefined;
+    const pics = pictures.filter((p) => t.text.includes(`[[file:assets/${p.assetId}]]`));
+    const w = pics.length ? 320 : widthOf(t.text);
     newIds.push(id);
-    const base = { id, text: t.text, w, author, meta: { sourceStepId: asker.id, sourceTurn: turn } };
+    const meta = { sourceStepId: asker.id, sourceTurn: turn, ...(pics.length ? { attachments: pics } : {}) };
+    const base = { id, text: t.text, w, author, meta };
     const wantBox = inBox ? null : t.box;
     if (was && !wantBox && (was.boxId ?? null) === inBox) { cards.push({ ...base, x: was.x, y: was.y, boxId: inBox }); return; }
     if (wantBox !== openBox) { // a box is a column of its own
       column(); openBox = wantBox; openBoxId = null;
       if (wantBox) { openBoxId = `box_${randomUUID().slice(0, 8)}`; boxes.push({ id: openBoxId, title: wantBox, x, y: top, author }); x += 26; y = top + 50; }
     }
-    const h = estimateVisualCardSize({ ...asker, id, text: t.text, w, h: 0, lastOutput: null, meta: undefined }).h;
+    // A picture Tink is as tall as its pictures at the Tink's width, plus its caption.
+    const words = t.text.replace(/\[\[file:[^\]]*\]\]/g, "").trim();
+    const h = pics.length
+      ? pics.reduce((sum, p) => sum + Math.round(w * (ratios[p.assetId] ?? 0.75)), 0) + (words ? 70 + Math.ceil(words.length / 40) * 20 : 8)
+      : estimateVisualCardSize({ ...asker, id, text: t.text, w, h: 0, lastOutput: null, meta: undefined }).h;
     if (y > top + (openBoxId ? 50 : 0) && y + h > top + tall) { const bx = openBoxId; column(); if (bx) y = top + 50; }
     cards.push({ ...base, x, y, boxId: openBoxId ?? inBox });
     y += h + 30; colW = Math.max(colW, w);
