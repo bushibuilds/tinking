@@ -30,9 +30,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// node_modules/ajv/dist/compile/codegen/code.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/codegen/code.js
 var require_code = __commonJS({
-  "node_modules/ajv/dist/compile/codegen/code.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/codegen/code.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.regexpCode = exports.getEsmExportName = exports.getProperty = exports.safeStringify = exports.stringify = exports.strConcat = exports.addCodeArg = exports.str = exports._ = exports.nil = exports._Code = exports.Name = exports.IDENTIFIER = exports._CodeOrName = void 0;
@@ -184,9 +184,9 @@ var require_code = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/codegen/scope.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/codegen/scope.js
 var require_scope = __commonJS({
-  "node_modules/ajv/dist/compile/codegen/scope.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/codegen/scope.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ValueScope = exports.ValueScopeName = exports.Scope = exports.varKinds = exports.UsedValueState = void 0;
@@ -329,9 +329,9 @@ var require_scope = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/codegen/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/codegen/index.js
 var require_codegen = __commonJS({
-  "node_modules/ajv/dist/compile/codegen/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/codegen/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.or = exports.and = exports.not = exports.CodeGen = exports.operators = exports.varKinds = exports.ValueScopeName = exports.ValueScope = exports.Scope = exports.Name = exports.regexpCode = exports.stringify = exports.getProperty = exports.nil = exports.strConcat = exports.str = exports._ = void 0;
@@ -1049,9 +1049,9 @@ var require_codegen = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/util.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/util.js
 var require_util = __commonJS({
-  "node_modules/ajv/dist/compile/util.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/util.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.checkStrictMode = exports.getErrorPath = exports.Type = exports.useFunc = exports.setEvaluated = exports.evaluatedPropsToName = exports.mergeEvaluated = exports.eachItem = exports.unescapeJsonPointer = exports.escapeJsonPointer = exports.escapeFragment = exports.unescapeFragment = exports.schemaRefOrVal = exports.schemaHasRulesButRef = exports.schemaHasRules = exports.checkUnknownRules = exports.alwaysValidSchema = exports.toHash = void 0;
@@ -1216,9 +1216,9 @@ var require_util = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/names.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/names.js
 var require_names = __commonJS({
-  "node_modules/ajv/dist/compile/names.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/names.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -1255,9 +1255,9 @@ var require_names = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/errors.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/errors.js
 var require_errors = __commonJS({
-  "node_modules/ajv/dist/compile/errors.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/errors.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.extendErrors = exports.resetErrorsCount = exports.reportExtraError = exports.reportError = exports.keyword$DataError = exports.keywordError = void 0;
@@ -1377,9 +1377,9 @@ var require_errors = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/boolSchema.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/boolSchema.js
 var require_boolSchema = __commonJS({
-  "node_modules/ajv/dist/compile/validate/boolSchema.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/boolSchema.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.boolOrEmptySchema = exports.topBoolOrEmptySchema = void 0;
@@ -1428,9 +1428,9 @@ var require_boolSchema = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/rules.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/rules.js
 var require_rules = __commonJS({
-  "node_modules/ajv/dist/compile/rules.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/rules.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getRules = exports.isJSONType = void 0;
@@ -1459,9 +1459,9 @@ var require_rules = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/applicability.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/applicability.js
 var require_applicability = __commonJS({
-  "node_modules/ajv/dist/compile/validate/applicability.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/applicability.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.shouldUseRule = exports.shouldUseGroup = exports.schemaHasRulesForType = void 0;
@@ -1482,9 +1482,9 @@ var require_applicability = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/dataType.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/dataType.js
 var require_dataType = __commonJS({
-  "node_modules/ajv/dist/compile/validate/dataType.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/dataType.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.reportTypeError = exports.checkDataTypes = exports.checkDataType = exports.coerceAndCheckDataType = exports.getJSONTypes = exports.getSchemaTypes = exports.DataType = void 0;
@@ -1666,9 +1666,9 @@ var require_dataType = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/defaults.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/defaults.js
 var require_defaults = __commonJS({
-  "node_modules/ajv/dist/compile/validate/defaults.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/defaults.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.assignDefaults = void 0;
@@ -1703,9 +1703,9 @@ var require_defaults = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/code.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/code.js
 var require_code2 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/code.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/code.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateUnion = exports.validateArray = exports.usePattern = exports.callValidateCode = exports.schemaProperties = exports.allSchemaProperties = exports.noPropertyInData = exports.propertyInData = exports.isOwnProperty = exports.hasPropFunc = exports.reportMissingProp = exports.checkMissingProp = exports.checkReportMissingProp = void 0;
@@ -1836,9 +1836,9 @@ var require_code2 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/keyword.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/keyword.js
 var require_keyword = __commonJS({
-  "node_modules/ajv/dist/compile/validate/keyword.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/keyword.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateKeywordUsage = exports.validSchemaType = exports.funcKeywordCode = exports.macroKeywordCode = void 0;
@@ -1954,9 +1954,9 @@ var require_keyword = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/subschema.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/subschema.js
 var require_subschema = __commonJS({
-  "node_modules/ajv/dist/compile/validate/subschema.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/subschema.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.extendSubschemaMode = exports.extendSubschemaData = exports.getSubschema = void 0;
@@ -2037,9 +2037,9 @@ var require_subschema = __commonJS({
   }
 });
 
-// node_modules/fast-deep-equal/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-deep-equal/index.js
 var require_fast_deep_equal = __commonJS({
-  "node_modules/fast-deep-equal/index.js"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-deep-equal/index.js"(exports, module) {
     "use strict";
     module.exports = function equal(a, b) {
       if (a === b) return true;
@@ -2072,9 +2072,9 @@ var require_fast_deep_equal = __commonJS({
   }
 });
 
-// node_modules/json-schema-traverse/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/json-schema-traverse/index.js
 var require_json_schema_traverse = __commonJS({
-  "node_modules/json-schema-traverse/index.js"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/json-schema-traverse/index.js"(exports, module) {
     "use strict";
     var traverse = module.exports = function(schema, opts, cb) {
       if (typeof opts == "function") {
@@ -2160,9 +2160,9 @@ var require_json_schema_traverse = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/resolve.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/resolve.js
 var require_resolve = __commonJS({
-  "node_modules/ajv/dist/compile/resolve.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/resolve.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getSchemaRefs = exports.resolveUrl = exports.normalizeId = exports._getFullPath = exports.getFullPath = exports.inlineRef = void 0;
@@ -2316,9 +2316,9 @@ var require_resolve = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/index.js
 var require_validate = __commonJS({
-  "node_modules/ajv/dist/compile/validate/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getData = exports.KeywordCxt = exports.validateFunctionCode = void 0;
@@ -2824,9 +2824,9 @@ var require_validate = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/runtime/validation_error.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/validation_error.js
 var require_validation_error = __commonJS({
-  "node_modules/ajv/dist/runtime/validation_error.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/validation_error.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var ValidationError = class extends Error {
@@ -2840,9 +2840,9 @@ var require_validation_error = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/ref_error.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/ref_error.js
 var require_ref_error = __commonJS({
-  "node_modules/ajv/dist/compile/ref_error.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/ref_error.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var resolve_1 = require_resolve();
@@ -2857,9 +2857,9 @@ var require_ref_error = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/index.js
 var require_compile = __commonJS({
-  "node_modules/ajv/dist/compile/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.resolveSchema = exports.getCompilingSchema = exports.resolveRef = exports.compileSchema = exports.SchemaEnv = void 0;
@@ -3081,9 +3081,9 @@ var require_compile = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/refs/data.json
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/refs/data.json
 var require_data = __commonJS({
-  "node_modules/ajv/dist/refs/data.json"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/refs/data.json"(exports, module) {
     module.exports = {
       $id: "https://raw.githubusercontent.com/ajv-validator/ajv/master/lib/refs/data.json#",
       description: "Meta-schema for $data reference (JSON AnySchema extension proposal)",
@@ -3100,9 +3100,9 @@ var require_data = __commonJS({
   }
 });
 
-// node_modules/fast-uri/lib/utils.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-uri/lib/utils.js
 var require_utils = __commonJS({
-  "node_modules/fast-uri/lib/utils.js"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-uri/lib/utils.js"(exports, module) {
     "use strict";
     var isUUID = RegExp.prototype.test.bind(/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/iu);
     var isIPv4 = RegExp.prototype.test.bind(/^(?:(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)$/u);
@@ -3634,9 +3634,9 @@ var require_utils = __commonJS({
   }
 });
 
-// node_modules/fast-uri/lib/schemes.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-uri/lib/schemes.js
 var require_schemes = __commonJS({
-  "node_modules/fast-uri/lib/schemes.js"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-uri/lib/schemes.js"(exports, module) {
     "use strict";
     var { isUUID } = require_utils();
     var URN_REG = /^([\da-z][\d\-a-z]{0,31}):((?:[\w!$'()*+,\-./:;=@]|%[\da-f]{2})+)$/iu;
@@ -3845,9 +3845,9 @@ var require_schemes = __commonJS({
   }
 });
 
-// node_modules/fast-uri/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-uri/index.js
 var require_fast_uri = __commonJS({
-  "node_modules/fast-uri/index.js"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-uri/index.js"(exports, module) {
     "use strict";
     var { normalizeIPv6, removeDotSegments, removeDotSegmentsRelative, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, serializePathEncoding, normalizeQueryFragmentEncoding, encodeQuery, encodeFragment, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils();
     var { SCHEMES, getSchemeHandler } = require_schemes();
@@ -4275,9 +4275,9 @@ var require_fast_uri = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/runtime/uri.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/uri.js
 var require_uri = __commonJS({
-  "node_modules/ajv/dist/runtime/uri.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/uri.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var uri = require_fast_uri();
@@ -4286,9 +4286,9 @@ var require_uri = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/core.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/core.js
 var require_core = __commonJS({
-  "node_modules/ajv/dist/core.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/core.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = void 0;
@@ -4897,9 +4897,9 @@ var require_core = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/core/id.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/core/id.js
 var require_id = __commonJS({
-  "node_modules/ajv/dist/vocabularies/core/id.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/core/id.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var def = {
@@ -4912,9 +4912,9 @@ var require_id = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/core/ref.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/core/ref.js
 var require_ref = __commonJS({
-  "node_modules/ajv/dist/vocabularies/core/ref.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/core/ref.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.callRef = exports.getValidate = void 0;
@@ -5034,9 +5034,9 @@ var require_ref = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/core/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/core/index.js
 var require_core2 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/core/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/core/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var id_1 = require_id();
@@ -5055,9 +5055,9 @@ var require_core2 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/limitNumber.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitNumber.js
 var require_limitNumber = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/limitNumber.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitNumber.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5087,9 +5087,9 @@ var require_limitNumber = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/multipleOf.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/multipleOf.js
 var require_multipleOf = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/multipleOf.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/multipleOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5115,9 +5115,9 @@ var require_multipleOf = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/runtime/ucs2length.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/ucs2length.js
 var require_ucs2length = __commonJS({
-  "node_modules/ajv/dist/runtime/ucs2length.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/ucs2length.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     function ucs2length(str) {
@@ -5141,9 +5141,9 @@ var require_ucs2length = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/limitLength.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitLength.js
 var require_limitLength = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/limitLength.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitLength.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5173,9 +5173,9 @@ var require_limitLength = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/pattern.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/pattern.js
 var require_pattern = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/pattern.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/pattern.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -5210,9 +5210,9 @@ var require_pattern = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/limitProperties.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitProperties.js
 var require_limitProperties = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/limitProperties.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5239,9 +5239,9 @@ var require_limitProperties = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/required.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/required.js
 var require_required = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/required.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/required.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -5321,9 +5321,9 @@ var require_required = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/limitItems.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitItems.js
 var require_limitItems = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/limitItems.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5350,9 +5350,9 @@ var require_limitItems = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/runtime/equal.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/equal.js
 var require_equal = __commonJS({
-  "node_modules/ajv/dist/runtime/equal.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/equal.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var equal = require_fast_deep_equal();
@@ -5361,9 +5361,9 @@ var require_equal = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/uniqueItems.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/uniqueItems.js
 var require_uniqueItems = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/uniqueItems.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/uniqueItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var dataType_1 = require_dataType();
@@ -5428,9 +5428,9 @@ var require_uniqueItems = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/const.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/const.js
 var require_const = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/const.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/const.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5457,9 +5457,9 @@ var require_const = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/enum.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/enum.js
 var require_enum = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/enum.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/enum.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5506,9 +5506,9 @@ var require_enum = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/index.js
 var require_validation = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var limitNumber_1 = require_limitNumber();
@@ -5544,9 +5544,9 @@ var require_validation = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/additionalItems.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/additionalItems.js
 var require_additionalItems = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/additionalItems.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/additionalItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateAdditionalItems = void 0;
@@ -5597,9 +5597,9 @@ var require_additionalItems = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/items.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/items.js
 var require_items = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/items.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/items.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateTuple = void 0;
@@ -5654,9 +5654,9 @@ var require_items = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/prefixItems.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/prefixItems.js
 var require_prefixItems = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/prefixItems.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/prefixItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var items_1 = require_items();
@@ -5671,9 +5671,9 @@ var require_prefixItems = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/items2020.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/items2020.js
 var require_items2020 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/items2020.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/items2020.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5706,9 +5706,9 @@ var require_items2020 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/contains.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/contains.js
 var require_contains = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/contains.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/contains.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5800,9 +5800,9 @@ var require_contains = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/dependencies.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/dependencies.js
 var require_dependencies = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/dependencies.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/dependencies.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateSchemaDeps = exports.validatePropertyDeps = exports.error = void 0;
@@ -5894,9 +5894,9 @@ var require_dependencies = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/propertyNames.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/propertyNames.js
 var require_propertyNames = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/propertyNames.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/propertyNames.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5937,9 +5937,9 @@ var require_propertyNames = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js
 var require_additionalProperties = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -6043,9 +6043,9 @@ var require_additionalProperties = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/properties.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/properties.js
 var require_properties = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/properties.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/properties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var validate_1 = require_validate();
@@ -6101,9 +6101,9 @@ var require_properties = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/patternProperties.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/patternProperties.js
 var require_patternProperties = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/patternProperties.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/patternProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -6175,9 +6175,9 @@ var require_patternProperties = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/not.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/not.js
 var require_not = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/not.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/not.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -6206,9 +6206,9 @@ var require_not = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/anyOf.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/anyOf.js
 var require_anyOf = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/anyOf.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/anyOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -6223,9 +6223,9 @@ var require_anyOf = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/oneOf.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/oneOf.js
 var require_oneOf = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/oneOf.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/oneOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6281,9 +6281,9 @@ var require_oneOf = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/allOf.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/allOf.js
 var require_allOf = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/allOf.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/allOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -6308,9 +6308,9 @@ var require_allOf = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/if.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/if.js
 var require_if = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/if.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/if.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6377,9 +6377,9 @@ var require_if = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/thenElse.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/thenElse.js
 var require_thenElse = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/thenElse.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/thenElse.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -6395,9 +6395,9 @@ var require_thenElse = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/index.js
 var require_applicator = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var additionalItems_1 = require_additionalItems();
@@ -6443,9 +6443,9 @@ var require_applicator = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/format/format.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/format/format.js
 var require_format = __commonJS({
-  "node_modules/ajv/dist/vocabularies/format/format.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/format/format.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6533,9 +6533,9 @@ var require_format = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/format/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/format/index.js
 var require_format2 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/format/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/format/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var format_1 = require_format();
@@ -6544,9 +6544,9 @@ var require_format2 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/metadata.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/metadata.js
 var require_metadata = __commonJS({
-  "node_modules/ajv/dist/vocabularies/metadata.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/metadata.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.contentVocabulary = exports.metadataVocabulary = void 0;
@@ -6567,9 +6567,9 @@ var require_metadata = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/draft7.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/draft7.js
 var require_draft7 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/draft7.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/draft7.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var core_1 = require_core2();
@@ -6589,9 +6589,9 @@ var require_draft7 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/discriminator/types.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/discriminator/types.js
 var require_types = __commonJS({
-  "node_modules/ajv/dist/vocabularies/discriminator/types.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/discriminator/types.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.DiscrError = void 0;
@@ -6603,9 +6603,9 @@ var require_types = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/discriminator/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/discriminator/index.js
 var require_discriminator = __commonJS({
-  "node_modules/ajv/dist/vocabularies/discriminator/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/discriminator/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6708,9 +6708,9 @@ var require_discriminator = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/refs/json-schema-draft-07.json
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/refs/json-schema-draft-07.json
 var require_json_schema_draft_07 = __commonJS({
-  "node_modules/ajv/dist/refs/json-schema-draft-07.json"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/refs/json-schema-draft-07.json"(exports, module) {
     module.exports = {
       $schema: "http://json-schema.org/draft-07/schema#",
       $id: "http://json-schema.org/draft-07/schema#",
@@ -6865,9 +6865,9 @@ var require_json_schema_draft_07 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/ajv.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/ajv.js
 var require_ajv = __commonJS({
-  "node_modules/ajv/dist/ajv.js"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/ajv.js"(exports, module) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.MissingRefError = exports.ValidationError = exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = exports.Ajv = void 0;
@@ -6935,9 +6935,9 @@ var require_ajv = __commonJS({
   }
 });
 
-// node_modules/ajv-formats/dist/formats.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv-formats/dist/formats.js
 var require_formats = __commonJS({
-  "node_modules/ajv-formats/dist/formats.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv-formats/dist/formats.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.formatNames = exports.fastFormats = exports.fullFormats = void 0;
@@ -7138,9 +7138,9 @@ var require_formats = __commonJS({
   }
 });
 
-// node_modules/ajv-formats/dist/limit.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv-formats/dist/limit.js
 var require_limit = __commonJS({
-  "node_modules/ajv-formats/dist/limit.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv-formats/dist/limit.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.formatLimitDefinition = void 0;
@@ -7210,9 +7210,9 @@ var require_limit = __commonJS({
   }
 });
 
-// node_modules/ajv-formats/dist/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv-formats/dist/index.js
 var require_dist = __commonJS({
-  "node_modules/ajv-formats/dist/index.js"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv-formats/dist/index.js"(exports, module) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var formats_1 = require_formats();
@@ -11890,7 +11890,7 @@ function estimateVisualCardSize(card, parsed) {
   if (card.meta?.userResizedH && card.h) {
     return { w, h: Math.max(64, Math.ceil(card.h)) };
   }
-  const hasOutput = card.lastOutput !== void 0 && card.lastOutput !== null;
+  const hasOutput = card.lastOutput !== void 0 && card.lastOutput !== null && !card.meta?.answerOnField;
   let heuristicH;
   if (p.kind === "shell") {
     heuristicH = Math.max(card.h || DEFAULT_TERM_H, 256);
@@ -12961,6 +12961,125 @@ function autoLayoutField(doc, order = []) {
   return doc;
 }
 
+// src/engine/answer.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
+var MAX_TINKS = 24;
+var NEXT = /^\s*-{3,}\s*$/;
+var BOX = /^={3,}\s*(.*?)\s*=*\s*$/;
+var LINE = /^(<-|->)\s*([A-Za-z0-9_-]+)\s*(?::\s*(.*?))?\s*$/;
+function parseAnswer(reply, known = () => false) {
+  const tinks = [];
+  let box = null;
+  let text = [];
+  let lines = [];
+  const close = () => {
+    const body = text.join("\n").trim();
+    if (body) tinks.push({ text: body, box, lines });
+    text = [];
+    lines = [];
+  };
+  for (const raw of reply.replace(/\r\n?/g, "\n").split("\n")) {
+    if (tinks.length < MAX_TINKS - 1) {
+      if (NEXT.test(raw)) {
+        close();
+        continue;
+      }
+      const b = BOX.exec(raw);
+      if (b) {
+        close();
+        box = b[1] || null;
+        continue;
+      }
+    }
+    const l = LINE.exec(raw);
+    if (l && (/^\d+$/.test(l[2]) || known(l[2]))) {
+      lines.push({ into: l[1] === "<-", ref: l[2], label: l[3] ?? "" });
+      continue;
+    }
+    text.push(raw);
+  }
+  close();
+  return tinks.map((t) => ({ ...t, lines: t.lines.filter((l) => !/^\d+$/.test(l.ref) || +l.ref >= 1 && +l.ref <= tinks.length) }));
+}
+var widthOf = (text) => {
+  const kind = parseCard(text).kind;
+  return kind === "agent" ? DEFAULT_AGENT_W : kind === "shell" ? DEFAULT_TERM_W : text.length > 320 ? 380 : DEFAULT_CARD_W;
+};
+var kindOf = (label) => {
+  const word = label.trim().toLowerCase();
+  return WIRE_KINDS.includes(word) ? { kind: word, label: "" } : { kind: "context", label: label.trim() };
+};
+function answerOps(doc, asker, reply, author) {
+  const ids = new Set(doc.cards.map((c) => c.id));
+  const tinks = parseAnswer(reply, (id) => ids.has(id) && id !== asker.id);
+  if (tinks.length === 0) return null;
+  const turn = parseCard(asker.text).turns?.length || 1;
+  const all = doc.cards.filter((c) => c.meta?.sourceStepId === asker.id);
+  const made = all.filter((c) => (c.meta?.sourceTurn ?? turn) === turn);
+  const theirs = (c) => c.author === "user" || doc.wires.some((w) => w.author === "user" && w.fromId !== asker.id && (w.fromId === c.id || w.toId === c.id));
+  const gone = made.filter((c) => !theirs(c));
+  const goneIds = new Set(gone.map((c) => c.id));
+  const emptied = doc.boxes.filter((b) => b.author !== "user" && b.id !== asker.boxId && doc.cards.some((c) => c.boxId === b.id) && doc.cards.every((c) => c.boxId !== b.id || goneIds.has(c.id)));
+  const inBox = asker.boxId ?? null;
+  const size = estimateVisualCardSize(asker);
+  const top = asker.y, tall = Math.max(560, size.h);
+  const beside = all.filter((c) => !goneIds.has(c.id) && c.x > asker.x && Math.abs(c.y - top) < 1200).map((c) => c.x + estimateVisualCardSize(c).w + 56);
+  let x = Math.max(asker.x + size.w + 96, ...beside), y = top, colW = 0, openBox = null, openBoxId = null;
+  const column = () => {
+    if (y > top || colW) {
+      x += colW + 56;
+      y = top;
+      colW = 0;
+    }
+  };
+  const cards = [], boxes = [], newIds = [];
+  tinks.forEach((t, k) => {
+    const id = `card_${randomUUID2().slice(0, 8)}`, w = widthOf(t.text), was = gone[k];
+    newIds.push(id);
+    const base = { id, text: t.text, w, author, meta: { sourceStepId: asker.id, sourceTurn: turn } };
+    const wantBox = inBox ? null : t.box;
+    if (was && !wantBox && (was.boxId ?? null) === inBox) {
+      cards.push({ ...base, x: was.x, y: was.y, boxId: inBox });
+      return;
+    }
+    if (wantBox !== openBox) {
+      column();
+      openBox = wantBox;
+      openBoxId = null;
+      if (wantBox) {
+        openBoxId = `box_${randomUUID2().slice(0, 8)}`;
+        boxes.push({ id: openBoxId, title: wantBox, x, y: top, author });
+        x += 26;
+        y = top + 50;
+      }
+    }
+    const h = estimateVisualCardSize({ ...asker, id, text: t.text, w, h: 0, lastOutput: null, meta: void 0 }).h;
+    if (y > top + (openBoxId ? 50 : 0) && y + h > top + tall) {
+      const bx = openBoxId;
+      column();
+      if (bx) y = top + 50;
+    }
+    cards.push({ ...base, x, y, boxId: openBoxId ?? inBox });
+    y += h + 30;
+    colW = Math.max(colW, w);
+  });
+  const at = (ref) => /^\d+$/.test(ref) ? newIds[+ref - 1] : ref;
+  const first = tinks.findIndex((t) => parseCard(t.text).kind !== "agent" && parseCard(t.text).kind !== "chat");
+  const wires = first < 0 ? [] : [{ fromId: asker.id, toId: newIds[first], kind: "context", author }];
+  const seen = /* @__PURE__ */ new Set();
+  tinks.forEach((t, k) => {
+    for (const l of t.lines) {
+      const other = at(l.ref), me = newIds[k];
+      if (!other || other === me || goneIds.has(other)) continue;
+      const [fromId, toId] = l.into ? [other, me] : [me, other], key = `${fromId}>${toId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      wires.push({ fromId, toId, ...kindOf(l.label), author });
+    }
+  });
+  return { deleteCardIds: [...goneIds], deleteBoxIds: emptied.map((b) => b.id), boxes, cards, wires, autoLayout: false, author };
+}
+
 // src/engine/runtime.ts
 function seedCardPlacement(doc, input, w, h) {
   if (input.x !== void 0 && input.y !== void 0) {
@@ -14024,9 +14143,10 @@ function scopeWords(scope, n, boxTitle) {
       return `${n} other ${cards} on the Field`;
   }
 }
-function orientationParagraph(doc, scope, sawCount, boxTitle) {
+var ANSWER_IN_TINKS = "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n- One idea per card, in this Field's own voice and length. Put a line of --- between cards. A short answer, or a piece of writing the person asked for, is one card.\n- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /ai) belongs only where the Field has them or the person asks; otherwise write notes.\n- To join a card to another, put a line under it: `<- id: why` draws a wire from that card into yours, `-> id: why` from yours to it. id is a card id shown here, or a number for the nth card of your reply.\n- `=== title` starts a box for the cards that follow.\nSay nothing about tools, folders, this format, or what you are about to do.";
+function orientationParagraph(doc, scope, sawCount, boxTitle, inChat = false) {
   const name = doc.title || doc.name;
-  return `You are answering on a card on a Tinking Field named "${name}". You can see ${scopeWords(scope, sawCount, boxTitle)}. Your reply is shown on the card to a person, so answer directly. Do not talk about working directories, tools you lack, or "flow input".`;
+  return `You are answering on a card on a Tinking Field named "${name}". You can see ${scopeWords(scope, sawCount, boxTitle)}. ` + (inChat ? 'Your reply is shown on the card to a person, so answer directly. Do not talk about working directories, tools you lack, or "flow input".' : ANSWER_IN_TINKS);
 }
 function stripAssetTokens(text) {
   return text.includes("[[file:") ? text.replace(/\[\[file:assets\/[^\]]+\]\]/g, "[attached file]") : text;
@@ -14136,9 +14256,11 @@ function compileSubgraph(doc, cardId, flowInput, loopIteration = 1, opts = {}) {
   })();
   usedChars += serializedFlow.length;
   const includedIds = /* @__PURE__ */ new Set();
+  const ownAnswer = (c) => c.meta?.sourceStepId === card.id && c.author !== "user";
   const pushEntry = (source, viaBox) => {
     if (usedChars >= MAX_TOTAL_SUBGRAPH_CHARS) return;
     if (source.id === card.id) return;
+    if (ownAnswer(source)) return;
     includedIds.add(source.id);
     const p = parseCard(source.text);
     const trusted = source.author === "user" || source.adoptedHash !== null && source.adoptedHash === sha256(source.text);
@@ -14227,7 +14349,7 @@ ${chatOutput}` : source.text;
     const candidates = [];
     if (scopeMode === "field" || scopeBox) {
       for (const c of doc.cards) {
-        if (c.id === card.id || includedIds.has(c.id)) continue;
+        if (c.id === card.id || includedIds.has(c.id) || ownAnswer(c)) continue;
         if (scopeMode === "box" && c.boxId !== card.boxId) continue;
         const dx = c.x + c.w / 2 - cx;
         const dy = c.y + c.h / 2 - cy;
@@ -15259,184 +15381,200 @@ var FieldStore = class {
   batch(fieldName, ops) {
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
-      const now = (/* @__PURE__ */ new Date()).toISOString();
-      const defaultAuthor = ops.author ?? "user";
-      if (ops.deleteWireIds?.length) {
-        const del = new Set(ops.deleteWireIds);
-        doc.wires = doc.wires.filter((w) => !del.has(w.id));
-      }
-      if (ops.deleteCardIds?.length) {
-        const del = new Set(ops.deleteCardIds);
-        doc.cards = doc.cards.filter((c) => !del.has(c.id));
-        doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
-      }
-      if (ops.deleteBoxIds?.length) {
-        const del = new Set(ops.deleteBoxIds);
-        doc.boxes = doc.boxes.filter((b) => !del.has(b.id));
-        for (const c of doc.cards) {
-          if (c.boxId && del.has(c.boxId)) c.boxId = null;
-        }
-        doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
-      }
-      if (ops.boxes?.length) {
-        for (const input of ops.boxes) {
-          const existing = input.id ? doc.boxes.find((b) => b.id === input.id) : void 0;
-          if (existing) {
-            existing.title = input.title;
-            if (input.x !== void 0) existing.x = input.x;
-            if (input.y !== void 0) existing.y = input.y;
-            if (input.w !== void 0) existing.w = input.w;
-            if (input.h !== void 0) existing.h = input.h;
-            if (input.color !== void 0) existing.color = input.color;
-            if (input.locked !== void 0) existing.locked = input.locked;
-          } else {
-            doc.boxes.push({
-              id: input.id || makeId("box"),
-              title: input.title,
-              x: input.x ?? 80,
-              y: input.y ?? 80,
-              w: input.w ?? DEFAULT_BOX_W,
-              h: input.h ?? DEFAULT_BOX_H,
-              color: input.color ?? "paper",
-              locked: input.locked ?? false,
-              author: input.author ?? defaultAuthor
-            });
-          }
-        }
-      }
-      let newCardsCount = 0;
-      let omittedXYCount = 0;
-      if (ops.cards?.length) {
-        for (const input of ops.cards) {
-          const parsed = parseCard(input.text);
-          const existing = input.id ? doc.cards.find((c) => c.id === input.id) : void 0;
-          if (existing) {
-            const effAuthor = input.author ?? ops.author;
-            if (existing.locked && effAuthor && effAuthor !== "user") {
-              throw new Error(`Card is locked: ${existing.id}`);
-            }
-            if (existing.text !== input.text) {
-              applyCardTextChange(existing, input.text);
-              if ((effAuthor ?? defaultAuthor) === "user") {
-                existing.author = "user";
-              } else if (effAuthor && existing.author === "user") {
-                existing.author = effAuthor;
-                existing.adoptedHash = null;
-              }
-            }
-            if (input.x !== void 0) existing.x = input.x;
-            if (input.y !== void 0) existing.y = input.y;
-            if (input.w !== void 0) existing.w = input.w;
-            if (input.h !== void 0) existing.h = input.h;
-            if (input.color !== void 0) existing.color = input.color;
-            if (input.boxId !== void 0) existing.boxId = input.boxId;
-            if (input.locked !== void 0) existing.locked = input.locked;
-            if (input.meta) {
-              existing.meta = { ...existing.meta ?? {}, ...input.meta };
-            }
-            if (input.x !== void 0 && input.y !== void 0) {
-              existing.meta = { ...existing.meta ?? {}, pinned: true };
-            }
-            existing.updatedAt = now;
-          } else {
-            newCardsCount++;
-            if (input.x === void 0 || input.y === void 0) {
-              omittedXYCount++;
-            }
-            const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : parsed.kind === "chat" ? DEFAULT_CHAT_W : parsed.kind === "agent" ? DEFAULT_AGENT_W : DEFAULT_CARD_W);
-            const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : parsed.kind === "chat" ? DEFAULT_CHAT_H : parsed.kind === "agent" ? DEFAULT_AGENT_H : DEFAULT_CARD_H);
-            const spot = seedCardPlacement(doc, input, w, h);
-            const cardAuthor = input.author ?? defaultAuthor;
-            const explicitXY = input.x !== void 0 && input.y !== void 0;
-            const baseMeta = input.meta || explicitXY ? { ...input.meta ?? {}, ...explicitXY ? { pinned: true } : {} } : void 0;
-            const initMeta = parsed.kind === "chat" && cardAuthor === "user" ? {
-              ...baseMeta ?? {},
-              sessionId: isSafeSessionId(baseMeta?.sessionId) ? baseMeta.sessionId : randomUUID(),
-              chatMessages: baseMeta?.chatMessages ?? [],
-              sessionTurnCount: baseMeta?.sessionTurnCount ?? 0
-            } : baseMeta;
-            doc.cards.push({
-              id: input.id || makeId("card"),
-              x: spot.x,
-              y: spot.y,
-              w,
-              h,
-              text: input.text,
-              color: input.color ?? defaultColorForKind(parsed.kind),
-              boxId: input.boxId ?? null,
-              locked: input.locked ?? false,
-              author: cardAuthor,
-              adoptedHash: null,
-              status: "idle",
-              lastOutput: null,
-              lastError: null,
-              lastRunAt: null,
-              createdAt: now,
-              updatedAt: now,
-              ...initMeta ? { meta: initMeta } : {}
-            });
-          }
-        }
-      }
-      if (ops.wires?.length) {
-        for (const input of ops.wires) {
-          const kind = input.kind ?? "flow";
-          const existing = doc.wires.find(
-            (w) => input.id && w.id === input.id || w.fromId === input.fromId && w.toId === input.toId && w.kind === kind
-          );
-          if (existing) {
-            const effAuthor = input.author ?? ops.author;
-            const labelChanged = input.label !== void 0 && input.label !== existing.label;
-            if (input.label !== void 0) existing.label = input.label;
-            if (effAuthor === "user") {
-              existing.author = "user";
-            } else if (labelChanged && effAuthor && existing.author === "user") {
-              existing.author = effAuthor;
-              existing.armedHash = null;
-            }
-          } else {
-            doc.wires.push({
-              id: input.id || makeId("wire"),
-              fromId: input.fromId,
-              toId: input.toId,
-              kind,
-              label: input.label ?? "",
-              ...input.fromSide ? { fromSide: input.fromSide } : {},
-              ...input.toSide ? { toSide: input.toSide } : {},
-              author: input.author ?? defaultAuthor,
-              armedHash: null
-            });
-          }
-        }
-      }
-      if (ops.camera) {
-        doc.camera = { ...doc.camera, ...ops.camera };
-      }
-      for (const c of doc.cards) {
-        if (c.boxId) continue;
-        const cx = c.x + c.w / 2;
-        const cy = c.y + c.h / 2;
-        let bestBox = null;
-        let bestArea = Infinity;
-        for (const b of doc.boxes) {
-          if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h) {
-            const area = b.w * b.h;
-            if (area < bestArea) {
-              bestArea = area;
-              bestBox = b;
-            }
-          }
-        }
-        if (bestBox) c.boxId = bestBox.id;
-      }
-      const shouldAutoLayout = ops.autoLayout === true || ops.autoLayout !== false && newCardsCount > 0 && omittedXYCount / newCardsCount > 0.5;
-      if (shouldAutoLayout) {
-        autoLayoutField(doc);
-      } else {
-        resolveFieldOverlaps(doc);
-      }
+      this.applyBatch(doc, ops);
       return this.save(doc, true);
     });
+  }
+  /** The changes of a batch, made to a Field that is already loaded and locked. The caller saves. */
+  applyBatch(doc, ops) {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const defaultAuthor = ops.author ?? "user";
+    if (ops.deleteWireIds?.length) {
+      const del = new Set(ops.deleteWireIds);
+      doc.wires = doc.wires.filter((w) => !del.has(w.id));
+    }
+    if (ops.deleteCardIds?.length) {
+      const del = new Set(ops.deleteCardIds);
+      doc.cards = doc.cards.filter((c) => !del.has(c.id));
+      doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
+    }
+    if (ops.deleteBoxIds?.length) {
+      const del = new Set(ops.deleteBoxIds);
+      doc.boxes = doc.boxes.filter((b) => !del.has(b.id));
+      for (const c of doc.cards) {
+        if (c.boxId && del.has(c.boxId)) c.boxId = null;
+      }
+      doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
+    }
+    if (ops.boxes?.length) {
+      for (const input of ops.boxes) {
+        const existing = input.id ? doc.boxes.find((b) => b.id === input.id) : void 0;
+        if (existing) {
+          existing.title = input.title;
+          if (input.x !== void 0) existing.x = input.x;
+          if (input.y !== void 0) existing.y = input.y;
+          if (input.w !== void 0) existing.w = input.w;
+          if (input.h !== void 0) existing.h = input.h;
+          if (input.color !== void 0) existing.color = input.color;
+          if (input.locked !== void 0) existing.locked = input.locked;
+        } else {
+          doc.boxes.push({
+            id: input.id || makeId("box"),
+            title: input.title,
+            x: input.x ?? 80,
+            y: input.y ?? 80,
+            w: input.w ?? DEFAULT_BOX_W,
+            h: input.h ?? DEFAULT_BOX_H,
+            color: input.color ?? "paper",
+            locked: input.locked ?? false,
+            author: input.author ?? defaultAuthor
+          });
+        }
+      }
+    }
+    let newCardsCount = 0;
+    let omittedXYCount = 0;
+    if (ops.cards?.length) {
+      for (const input of ops.cards) {
+        const parsed = parseCard(input.text);
+        const existing = input.id ? doc.cards.find((c) => c.id === input.id) : void 0;
+        if (existing) {
+          const effAuthor = input.author ?? ops.author;
+          if (existing.locked && effAuthor && effAuthor !== "user") {
+            throw new Error(`Card is locked: ${existing.id}`);
+          }
+          if (existing.text !== input.text) {
+            applyCardTextChange(existing, input.text);
+            if ((effAuthor ?? defaultAuthor) === "user") {
+              existing.author = "user";
+            } else if (effAuthor && existing.author === "user") {
+              existing.author = effAuthor;
+              existing.adoptedHash = null;
+            }
+          }
+          if (input.x !== void 0) existing.x = input.x;
+          if (input.y !== void 0) existing.y = input.y;
+          if (input.w !== void 0) existing.w = input.w;
+          if (input.h !== void 0) existing.h = input.h;
+          if (input.color !== void 0) existing.color = input.color;
+          if (input.boxId !== void 0) existing.boxId = input.boxId;
+          if (input.locked !== void 0) existing.locked = input.locked;
+          if (input.meta) {
+            existing.meta = { ...existing.meta ?? {}, ...input.meta };
+          }
+          if (input.x !== void 0 && input.y !== void 0) {
+            existing.meta = { ...existing.meta ?? {}, pinned: true };
+          }
+          existing.updatedAt = now;
+        } else {
+          newCardsCount++;
+          if (input.x === void 0 || input.y === void 0) {
+            omittedXYCount++;
+          }
+          const w = input.w ?? (parsed.kind === "shell" ? DEFAULT_TERM_W : parsed.kind === "chat" ? DEFAULT_CHAT_W : parsed.kind === "agent" ? DEFAULT_AGENT_W : DEFAULT_CARD_W);
+          const h = input.h ?? (parsed.kind === "shell" ? DEFAULT_TERM_H : parsed.kind === "chat" ? DEFAULT_CHAT_H : parsed.kind === "agent" ? DEFAULT_AGENT_H : DEFAULT_CARD_H);
+          const spot = seedCardPlacement(doc, input, w, h);
+          const cardAuthor = input.author ?? defaultAuthor;
+          const explicitXY = input.x !== void 0 && input.y !== void 0;
+          const baseMeta = input.meta || explicitXY ? { ...input.meta ?? {}, ...explicitXY ? { pinned: true } : {} } : void 0;
+          const initMeta = parsed.kind === "chat" && cardAuthor === "user" ? {
+            ...baseMeta ?? {},
+            sessionId: isSafeSessionId(baseMeta?.sessionId) ? baseMeta.sessionId : randomUUID(),
+            chatMessages: baseMeta?.chatMessages ?? [],
+            sessionTurnCount: baseMeta?.sessionTurnCount ?? 0
+          } : baseMeta;
+          doc.cards.push({
+            id: input.id || makeId("card"),
+            x: spot.x,
+            y: spot.y,
+            w,
+            h,
+            text: input.text,
+            color: input.color ?? defaultColorForKind(parsed.kind),
+            boxId: input.boxId ?? null,
+            locked: input.locked ?? false,
+            author: cardAuthor,
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now,
+            ...initMeta ? { meta: initMeta } : {}
+          });
+        }
+      }
+    }
+    if (ops.wires?.length) {
+      for (const input of ops.wires) {
+        const kind = input.kind ?? "flow";
+        const existing = doc.wires.find(
+          (w) => input.id && w.id === input.id || w.fromId === input.fromId && w.toId === input.toId && w.kind === kind
+        );
+        if (existing) {
+          const effAuthor = input.author ?? ops.author;
+          const labelChanged = input.label !== void 0 && input.label !== existing.label;
+          if (input.label !== void 0) existing.label = input.label;
+          if (effAuthor === "user") {
+            existing.author = "user";
+          } else if (labelChanged && effAuthor && existing.author === "user") {
+            existing.author = effAuthor;
+            existing.armedHash = null;
+          }
+        } else {
+          doc.wires.push({
+            id: input.id || makeId("wire"),
+            fromId: input.fromId,
+            toId: input.toId,
+            kind,
+            label: input.label ?? "",
+            ...input.fromSide ? { fromSide: input.fromSide } : {},
+            ...input.toSide ? { toSide: input.toSide } : {},
+            author: input.author ?? defaultAuthor,
+            armedHash: null
+          });
+        }
+      }
+    }
+    if (ops.camera) {
+      doc.camera = { ...doc.camera, ...ops.camera };
+    }
+    for (const c of doc.cards) {
+      if (c.boxId) continue;
+      const cx = c.x + c.w / 2;
+      const cy = c.y + c.h / 2;
+      let bestBox = null;
+      let bestArea = Infinity;
+      for (const b of doc.boxes) {
+        if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h) {
+          const area = b.w * b.h;
+          if (area < bestArea) {
+            bestArea = area;
+            bestBox = b;
+          }
+        }
+      }
+      if (bestBox) c.boxId = bestBox.id;
+    }
+    const shouldAutoLayout = ops.autoLayout === true || ops.autoLayout !== false && newCardsCount > 0 && omittedXYCount / newCardsCount > 0.5;
+    if (shouldAutoLayout) {
+      autoLayoutField(doc);
+    } else {
+      resolveFieldOverlaps(doc);
+    }
+  }
+  /**
+   * An AI Tink's reply goes on the Field as Tinks (answer.ts); the Tink itself keeps only the question.
+   * The Field is already loaded and locked; the caller saves.
+   */
+  layAnswer(doc, asker, by) {
+    if (typeof asker.lastOutput !== "string") return;
+    const author = /^agent:[\w.-]+$/.test(by) ? by : "agent:ai";
+    const ops = answerOps(doc, asker, asker.lastOutput, author);
+    if (!ops) return;
+    this.applyBatch(doc, ops);
+    asker.meta = { ...asker.meta ?? {}, answerOnField: true };
   }
   adoptCard(fieldName, cardId, expectedText) {
     return withFieldLock(this.dataDir, fieldName, () => {
@@ -15809,6 +15947,10 @@ ${input.url}`;
   upsertResultCard(doc, sourceCard) {
     const parsed = parseCard(sourceCard.text);
     if (parsed.kind !== "compute" && parsed.kind !== "shell" && parsed.kind !== "agent") {
+      return;
+    }
+    if (parsed.kind === "agent" && typeof sourceCard.lastOutput === "string") {
+      this.layAnswer(doc, sourceCard, sourceCard.meta?.receipt?.actor ?? "");
       return;
     }
     const outgoingExec = doc.wires.filter(
@@ -18413,7 +18555,7 @@ var DispatchSupervisor = class {
         const firstTurnContextText = formatWiredContextOnly(subgraph);
         const hasFirstTurnContext = firstTurnContextText !== "(no wired inputs)";
         const boxTitle = subgraph.scope?.boxId ? doc.boxes.find((b) => b.id === subgraph.scope.boxId)?.title : void 0;
-        const orientation = subgraph.scope ? orientationParagraph(doc, subgraph.scope, subgraph.sawCount ?? 0, boxTitle) : "";
+        const orientation = subgraph.scope ? orientationParagraph(doc, subgraph.scope, subgraph.sawCount ?? 0, boxTitle, true) : "";
         const allMedia = subgraph.media ?? [];
         const wiredMedia = allMedia.filter((m) => !m.fromScope);
         const mediaKey = (list) => list.map((m) => `${m.assetId}:${m.trusted ? "t" : "u"}`);
@@ -18452,7 +18594,7 @@ ${JSON.stringify(mediaKey(wiredMedia))}` : wiredOnlyText) : sha256(
         let mediaForTurn = [];
         let promptText;
         const fieldToolsNote = `[Field Interaction Tools]
-You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools (\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). Whenever the person asks you to add, map, build, arrange, wire, or attach items or images on the Field, actually place them on field "${job.fieldName}" using those tools (group related cards in Boxes; to arrange a whole Field use \`field_tidy\` with mode relayout and an \`order\`, and use \`field_add_link\` with direct image or web URLs to unfurl online images/cards onto the Field). Never overwrite or delete your own running Tink ("${job.cardId}"); summarize what you added in your reply.`;
+You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools (\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). Whenever the person asks you to add, map, build, arrange, wire, or attach items or images on the Field, actually place them on field "${job.fieldName}" using those tools (group related cards in Boxes; to arrange a whole Field use \`field_tidy\` with mode relayout and an \`order\`, and use \`field_add_link\` with direct image or web URLs to unfurl online images/cards onto the Field). Never overwrite or delete your own running Tink ("${job.cardId}"). What you place with these tools is already on the Field: do not repeat or describe it in your reply.`;
         if (isChat) {
           const msgs = card.meta?.chatMessages ?? [];
           const lastUser = [...msgs].reverse().find((m) => m.role === "user");
@@ -18485,6 +18627,9 @@ ${userPrompt}`;
         } else {
           const turns = parsed.turns && parsed.turns.length > 0 ? parsed.turns : [parsed.body || card.text];
           const latestPrompt = turns[turns.length - 1] ?? "";
+          const howToAnswer = card.meta?.answerOnField ? "" : `${ANSWER_IN_TINKS}
+
+`;
           if (!resumed) {
             promptText = `${subgraph.promptEnvelope}
 
@@ -18494,13 +18639,13 @@ ${fieldToolsNote}`;
             promptText = `[Updated wired inputs on the Field]
 ${wiredContextText}
 
-${fieldToolsNote}
+${howToAnswer}${fieldToolsNote}
 
 [Instruction]
 ${latestPrompt}`;
             mediaForTurn = allMedia;
           } else {
-            promptText = `${fieldToolsNote}
+            promptText = `${howToAnswer}${fieldToolsNote}
 
 [Instruction]
 ${latestPrompt}`;
@@ -18669,6 +18814,7 @@ ${prepared.section}`;
               ...withheld ? { toolsWithheld: { tools: [...prep.withholdTools], reasons: [...prep.untrustedReasons] } } : {}
             }
           };
+          if (!prep.isChat) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`);
           resolveFieldOverlaps(doc);
           this.store.save(doc, false);
           this.store.clearRedo(job.fieldName);
@@ -18757,6 +18903,18 @@ each line saying first who it comes from; a picture from a card you or another a
 - If several harnesses are active (\`field_agents\`), call \`field_claim_step\` before doing a ready step and \`field_complete_step\` when done.
 - \`field_add_link\` and \`field_attach_file\` put pages, images and documents on cards. \`field_undo\` and \`field_redo\` step your changes back and forward.
 
+## Shape
+Read the Field first and continue in the form it already has. On an empty Field, or for a new kind of
+question, let the thinking choose the shape, not a guess about who the person is:
+- loose material: notes in a box, no wires
+- a sequence: a chain, left to right
+- options to compare: a \`/data\` table, or one box per option
+- an argument: the claim, with wires into it labelled for and against
+- a decision: a \`?\` with what follows each way, or an \`/ask\` when it is the person's to make
+- numbers that change: a \`/data\` table wired to a \`/compute\`
+- a piece of writing: one card of prose, with notes wired to the parts they are about
+Use a card that runs only where the Field already has them or the person asks. Otherwise write notes.
+
 ## Trust
 Cards that can run (\`/data\`, \`/compute\`, \`?\`, \`/sh\`, \`/ai\`, \`/chat\`) and wires that you write arrive as
 proposals. They do nothing until the person presses Adopt on the Field. Never try to get around this:
@@ -18764,8 +18922,9 @@ write the cards, say what you proposed, and let the person adopt. You cannot ren
 ask the person to do it from the Field menu. A new Field made from the demo starts with auto-run paused.
 
 ## When you are the one answering a card
-If your prompt says you are answering on a card, your reply is shown on that card to a person.
-Answer directly and briefly. Do not describe tools, folders or prompt sections.
+If your prompt says you are answering on a card, your reply is not shown on that card: it is laid on
+the Field as cards beside the question, in the format the prompt gives. A \`/chat\` card is the one
+exception; there the reply is shown in the chat. Do not describe tools, folders or prompt sections.
 `;
 }
 
@@ -18774,7 +18933,7 @@ import * as crypto from "node:crypto";
 import * as fs3 from "node:fs";
 import * as path3 from "node:path";
 
-// node_modules/zod/v3/external.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/external.js
 var external_exports = {};
 __export(external_exports, {
   BRAND: () => BRAND2,
@@ -18886,7 +19045,7 @@ __export(external_exports, {
   void: () => voidType
 });
 
-// node_modules/zod/v3/helpers/util.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/helpers/util.js
 var util;
 (function(util2) {
   util2.assertEqual = (_) => {
@@ -19020,7 +19179,7 @@ var getParsedType = (data) => {
   }
 };
 
-// node_modules/zod/v3/ZodError.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/ZodError.js
 var ZodIssueCode = util.arrayToEnum([
   "invalid_type",
   "invalid_literal",
@@ -19138,7 +19297,7 @@ ZodError.create = (issues) => {
   return error2;
 };
 
-// node_modules/zod/v3/locales/en.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/locales/en.js
 var errorMap = (issue2, _ctx) => {
   let message;
   switch (issue2.code) {
@@ -19241,7 +19400,7 @@ var errorMap = (issue2, _ctx) => {
 };
 var en_default = errorMap;
 
-// node_modules/zod/v3/errors.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/errors.js
 var overrideErrorMap = en_default;
 function setErrorMap(map) {
   overrideErrorMap = map;
@@ -19250,7 +19409,7 @@ function getErrorMap() {
   return overrideErrorMap;
 }
 
-// node_modules/zod/v3/helpers/parseUtil.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
   const { data, path: path7, errorMaps, issueData } = params;
   const fullPath = [...path7, ...issueData.path || []];
@@ -19360,14 +19519,14 @@ var isDirty = (x) => x.status === "dirty";
 var isValid = (x) => x.status === "valid";
 var isAsync = (x) => typeof Promise !== "undefined" && x instanceof Promise;
 
-// node_modules/zod/v3/helpers/errorUtil.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/helpers/errorUtil.js
 var errorUtil;
 (function(errorUtil2) {
   errorUtil2.errToObj = (message) => typeof message === "string" ? { message } : message || {};
   errorUtil2.toString = (message) => typeof message === "string" ? message : message?.message;
 })(errorUtil || (errorUtil = {}));
 
-// node_modules/zod/v3/types.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
   constructor(parent, value, path7, key) {
     this._cachedPath = [];
@@ -22815,7 +22974,7 @@ var coerce = {
 };
 var NEVER = INVALID;
 
-// node_modules/zod/v4/core/core.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/core.js
 var NEVER2 = Object.freeze({
   status: "aborted"
 });
@@ -22875,7 +23034,7 @@ function config(newConfig) {
   return globalConfig;
 }
 
-// node_modules/zod/v4/core/util.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/util.js
 var util_exports = {};
 __export(util_exports, {
   BIGINT_FORMAT_RANGES: () => BIGINT_FORMAT_RANGES,
@@ -23396,7 +23555,7 @@ var Class = class {
   }
 };
 
-// node_modules/zod/v4/core/errors.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/errors.js
 var initializer = (inst, def) => {
   inst.name = "$ZodError";
   Object.defineProperty(inst, "_zod", {
@@ -23471,7 +23630,7 @@ function formatError(error2, _mapper) {
   return fieldErrors;
 }
 
-// node_modules/zod/v4/core/parse.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/parse.js
 var _parse = (_Err) => (schema, value, _ctx, _params) => {
   const ctx = _ctx ? Object.assign(_ctx, { async: false }) : { async: false };
   const result = schema._zod.run({ value, issues: [] }, ctx);
@@ -23523,7 +23682,7 @@ var _safeParseAsync = (_Err) => async (schema, value, _ctx) => {
 };
 var safeParseAsync = /* @__PURE__ */ _safeParseAsync($ZodRealError);
 
-// node_modules/zod/v4/core/regexes.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/regexes.js
 var cuid = /^[cC][^\s-]{8,}$/;
 var cuid2 = /^[0-9a-z]+$/;
 var ulid = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
@@ -23581,7 +23740,7 @@ var _null = /null/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
-// node_modules/zod/v4/core/checks.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a;
   inst._zod ?? (inst._zod = {});
@@ -23966,7 +24125,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// node_modules/zod/v4/core/doc.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/doc.js
 var Doc = class {
   constructor(args = []) {
     this.content = [];
@@ -24002,14 +24161,14 @@ var Doc = class {
   }
 };
 
-// node_modules/zod/v4/core/versions.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 0,
   patch: 0
 };
 
-// node_modules/zod/v4/core/schemas.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a;
   inst ?? (inst = {});
@@ -25247,7 +25406,7 @@ function handleRefineResult(result, payload, input, inst) {
   }
 }
 
-// node_modules/zod/v4/locales/en.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/en.js
 var parsedType = (data) => {
   const t = typeof data;
   switch (t) {
@@ -25365,7 +25524,7 @@ function en_default2() {
   };
 }
 
-// node_modules/zod/v4/core/registries.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/registries.js
 var $output = Symbol("ZodOutput");
 var $input = Symbol("ZodInput");
 var $ZodRegistry = class {
@@ -25415,7 +25574,7 @@ function registry() {
 }
 var globalRegistry = /* @__PURE__ */ registry();
 
-// node_modules/zod/v4/core/api.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/api.js
 function _string(Class2, params) {
   return new Class2({
     type: "string",
@@ -25854,7 +26013,7 @@ function _refine(Class2, fn, _params) {
   return schema;
 }
 
-// node_modules/zod/v4/core/to-json-schema.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/to-json-schema.js
 var JSONSchemaGenerator = class {
   constructor(params) {
     this.counter = 0;
@@ -26621,7 +26780,7 @@ function isTransforming(_schema, _ctx) {
   throw new Error(`Unknown schema type: ${def.type}`);
 }
 
-// node_modules/zod/v4/mini/schemas.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/mini/schemas.js
 var ZodMiniType = /* @__PURE__ */ $constructor("ZodMiniType", (inst, def) => {
   if (!inst._zod)
     throw new Error("Uninitialized schema in ZodMiniType.");
@@ -26667,7 +26826,7 @@ function object(shape, params) {
   return new ZodMiniObject(def);
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
 function isZ4Schema(s) {
   const schema = s;
   return !!schema._zod;
@@ -26827,7 +26986,7 @@ function getLiteralValue(schema) {
   return void 0;
 }
 
-// node_modules/zod/v4/classic/iso.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/iso.js
 var iso_exports2 = {};
 __export(iso_exports2, {
   ZodISODate: () => ZodISODate,
@@ -26868,7 +27027,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// node_modules/zod/v4/classic/errors.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/errors.js
 var initializer2 = (inst, issues) => {
   $ZodError.init(inst, issues);
   inst.name = "ZodError";
@@ -26902,13 +27061,13 @@ var ZodRealError = $constructor("ZodError", initializer2, {
   Parent: Error
 });
 
-// node_modules/zod/v4/classic/parse.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/parse.js
 var parse2 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse3 = /* @__PURE__ */ _safeParse(ZodRealError);
 var safeParseAsync3 = /* @__PURE__ */ _safeParseAsync(ZodRealError);
 
-// node_modules/zod/v4/classic/schemas.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/schemas.js
 var ZodType2 = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
   $ZodType.init(inst, def);
   inst.def = def;
@@ -27519,10 +27678,10 @@ function preprocess(fn, schema) {
   return pipe(transform(fn), schema);
 }
 
-// node_modules/zod/v4/classic/external.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/external.js
 config(en_default2());
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/types.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/types.js
 var LATEST_PROTOCOL_VERSION = "2025-11-25";
 var SUPPORTED_PROTOCOL_VERSIONS = [LATEST_PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
 var RELATED_TASK_META_KEY = "io.modelcontextprotocol/related-task";
@@ -29053,12 +29212,12 @@ var UrlElicitationRequiredError = class extends McpError {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/interfaces.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/interfaces.js
 function isTerminal(status) {
   return status === "completed" || status === "failed" || status === "cancelled";
 }
 
-// node_modules/zod-to-json-schema/dist/esm/Options.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/Options.js
 var ignoreOverride = Symbol("Let zodToJsonSchema decide on which parser to use");
 var defaultOptions = {
   name: void 0,
@@ -29092,7 +29251,7 @@ var getDefaultOptions = (options) => typeof options === "string" ? {
   ...options
 };
 
-// node_modules/zod-to-json-schema/dist/esm/Refs.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/Refs.js
 var getRefs = (options) => {
   const _options = getDefaultOptions(options);
   const currentPath = _options.name !== void 0 ? [..._options.basePath, _options.definitionPath, _options.name] : _options.basePath;
@@ -29113,7 +29272,7 @@ var getRefs = (options) => {
   };
 };
 
-// node_modules/zod-to-json-schema/dist/esm/errorMessages.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/errorMessages.js
 function addErrorMessage(res, key, errorMessage, refs) {
   if (!refs?.errorMessages)
     return;
@@ -29129,7 +29288,7 @@ function setResponseValueAndErrors(res, key, value, errorMessage, refs) {
   addErrorMessage(res, key, errorMessage, refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/getRelativePath.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/getRelativePath.js
 var getRelativePath = (pathA, pathB) => {
   let i = 0;
   for (; i < pathA.length && i < pathB.length; i++) {
@@ -29139,7 +29298,7 @@ var getRelativePath = (pathA, pathB) => {
   return [(pathA.length - i).toString(), ...pathB.slice(i)].join("/");
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/any.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/any.js
 function parseAnyDef(refs) {
   if (refs.target !== "openAi") {
     return {};
@@ -29155,7 +29314,7 @@ function parseAnyDef(refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/array.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/array.js
 function parseArrayDef(def, refs) {
   const res = {
     type: "array"
@@ -29179,7 +29338,7 @@ function parseArrayDef(def, refs) {
   return res;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/bigint.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/bigint.js
 function parseBigintDef(def, refs) {
   const res = {
     type: "integer",
@@ -29225,24 +29384,24 @@ function parseBigintDef(def, refs) {
   return res;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/boolean.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/boolean.js
 function parseBooleanDef() {
   return {
     type: "boolean"
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/branded.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/branded.js
 function parseBrandedDef(_def, refs) {
   return parseDef(_def.type._def, refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/catch.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/catch.js
 var parseCatchDef = (def, refs) => {
   return parseDef(def.innerType._def, refs);
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/date.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/date.js
 function parseDateDef(def, refs, overrideDateStrategy) {
   const strategy = overrideDateStrategy ?? refs.dateStrategy;
   if (Array.isArray(strategy)) {
@@ -29301,7 +29460,7 @@ var integerDateParser = (def, refs) => {
   return res;
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/default.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/default.js
 function parseDefaultDef(_def, refs) {
   return {
     ...parseDef(_def.innerType._def, refs),
@@ -29309,12 +29468,12 @@ function parseDefaultDef(_def, refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/effects.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/effects.js
 function parseEffectsDef(_def, refs) {
   return refs.effectStrategy === "input" ? parseDef(_def.schema._def, refs) : parseAnyDef(refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/enum.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/enum.js
 function parseEnumDef(def) {
   return {
     type: "string",
@@ -29322,7 +29481,7 @@ function parseEnumDef(def) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/intersection.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/intersection.js
 var isJsonSchema7AllOfType = (type) => {
   if ("type" in type && type.type === "string")
     return false;
@@ -29364,7 +29523,7 @@ function parseIntersectionDef(def, refs) {
   } : void 0;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/literal.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/literal.js
 function parseLiteralDef(def, refs) {
   const parsedType2 = typeof def.value;
   if (parsedType2 !== "bigint" && parsedType2 !== "number" && parsedType2 !== "boolean" && parsedType2 !== "string") {
@@ -29384,7 +29543,7 @@ function parseLiteralDef(def, refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/string.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/string.js
 var emojiRegex2 = void 0;
 var zodPatterns = {
   /**
@@ -29709,7 +29868,7 @@ function stringifyRegExpWithFlags(regex, refs) {
   return pattern;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/record.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/record.js
 function parseRecordDef(def, refs) {
   if (refs.target === "openAi") {
     console.warn("Warning: OpenAI may not support records in schemas! Try an array of key-value pairs instead.");
@@ -29761,7 +29920,7 @@ function parseRecordDef(def, refs) {
   return schema;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/map.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/map.js
 function parseMapDef(def, refs) {
   if (refs.mapStrategy === "record") {
     return parseRecordDef(def, refs);
@@ -29786,7 +29945,7 @@ function parseMapDef(def, refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/nativeEnum.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/nativeEnum.js
 function parseNativeEnumDef(def) {
   const object3 = def.values;
   const actualKeys = Object.keys(def.values).filter((key) => {
@@ -29800,7 +29959,7 @@ function parseNativeEnumDef(def) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/never.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/never.js
 function parseNeverDef(refs) {
   return refs.target === "openAi" ? void 0 : {
     not: parseAnyDef({
@@ -29810,7 +29969,7 @@ function parseNeverDef(refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/null.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/null.js
 function parseNullDef(refs) {
   return refs.target === "openApi3" ? {
     enum: ["null"],
@@ -29820,7 +29979,7 @@ function parseNullDef(refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/union.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/union.js
 var primitiveMappings = {
   ZodString: "string",
   ZodNumber: "number",
@@ -29888,7 +30047,7 @@ var asAnyOf = (def, refs) => {
   return anyOf.length ? { anyOf } : void 0;
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/nullable.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/nullable.js
 function parseNullableDef(def, refs) {
   if (["ZodString", "ZodNumber", "ZodBigInt", "ZodBoolean", "ZodNull"].includes(def.innerType._def.typeName) && (!def.innerType._def.checks || !def.innerType._def.checks.length)) {
     if (refs.target === "openApi3") {
@@ -29920,7 +30079,7 @@ function parseNullableDef(def, refs) {
   return base && { anyOf: [base, { type: "null" }] };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/number.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/number.js
 function parseNumberDef(def, refs) {
   const res = {
     type: "number"
@@ -29969,7 +30128,7 @@ function parseNumberDef(def, refs) {
   return res;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/object.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/object.js
 function parseObjectDef(def, refs) {
   const forceOptionalIntoNullable = refs.target === "openAi";
   const result = {
@@ -30039,7 +30198,7 @@ function safeIsOptional(schema) {
   }
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/optional.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/optional.js
 var parseOptionalDef = (def, refs) => {
   if (refs.currentPath.toString() === refs.propertyPath?.toString()) {
     return parseDef(def.innerType._def, refs);
@@ -30058,7 +30217,7 @@ var parseOptionalDef = (def, refs) => {
   } : parseAnyDef(refs);
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/pipeline.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/pipeline.js
 var parsePipelineDef = (def, refs) => {
   if (refs.pipeStrategy === "input") {
     return parseDef(def.in._def, refs);
@@ -30078,12 +30237,12 @@ var parsePipelineDef = (def, refs) => {
   };
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/promise.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/promise.js
 function parsePromiseDef(def, refs) {
   return parseDef(def.type._def, refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/set.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/set.js
 function parseSetDef(def, refs) {
   const items = parseDef(def.valueType._def, {
     ...refs,
@@ -30103,7 +30262,7 @@ function parseSetDef(def, refs) {
   return schema;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/tuple.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/tuple.js
 function parseTupleDef(def, refs) {
   if (def.rest) {
     return {
@@ -30131,24 +30290,24 @@ function parseTupleDef(def, refs) {
   }
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/undefined.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/undefined.js
 function parseUndefinedDef(refs) {
   return {
     not: parseAnyDef(refs)
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/unknown.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/unknown.js
 function parseUnknownDef(refs) {
   return parseAnyDef(refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/readonly.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/readonly.js
 var parseReadonlyDef = (def, refs) => {
   return parseDef(def.innerType._def, refs);
 };
 
-// node_modules/zod-to-json-schema/dist/esm/selectParser.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/selectParser.js
 var selectParser = (def, typeName, refs) => {
   switch (typeName) {
     case ZodFirstPartyTypeKind.ZodString:
@@ -30224,7 +30383,7 @@ var selectParser = (def, typeName, refs) => {
   }
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parseDef.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parseDef.js
 function parseDef(def, refs, forceResolution = false) {
   const seenItem = refs.seen.get(def);
   if (refs.override) {
@@ -30280,7 +30439,7 @@ var addMeta = (def, refs, jsonSchema) => {
   return jsonSchema;
 };
 
-// node_modules/zod-to-json-schema/dist/esm/zodToJsonSchema.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/zodToJsonSchema.js
 var zodToJsonSchema = (schema, options) => {
   const refs = getRefs(options);
   let definitions = typeof options === "object" && options.definitions ? Object.entries(options.definitions).reduce((acc, [name2, schema2]) => ({
@@ -30342,7 +30501,7 @@ var zodToJsonSchema = (schema, options) => {
   return combined;
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-json-schema-compat.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-json-schema-compat.js
 function mapMiniTarget(t) {
   if (!t)
     return "draft-7";
@@ -30384,7 +30543,7 @@ function parseWithCompat(schema, data) {
   return result.data;
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/shared/protocol.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/protocol.js
 var DEFAULT_REQUEST_TIMEOUT_MSEC = 6e4;
 var Protocol = class {
   constructor(_options) {
@@ -31361,7 +31520,7 @@ function mergeCapabilities(base, additional) {
   return result;
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/validation/ajv-provider.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/validation/ajv-provider.js
 var import_ajv = __toESM(require_ajv(), 1);
 var import_ajv_formats = __toESM(require_dist(), 1);
 function createDefaultAjvInstance() {
@@ -31429,7 +31588,7 @@ var AjvJsonSchemaValidator = class {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
 var ExperimentalServerTasks = class {
   constructor(_server) {
     this._server = _server;
@@ -31642,7 +31801,7 @@ var ExperimentalServerTasks = class {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/helpers.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/helpers.js
 function assertToolsCallTaskCapability(requests, method, entityName) {
   if (!requests) {
     throw new Error(`${entityName} does not support task creation (required for ${method})`);
@@ -31677,7 +31836,7 @@ function assertClientRequestTaskCapability(requests, method, entityName) {
   }
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
 var Server = class extends Protocol {
   /**
    * Initializes this server with the given name and version information.
@@ -32048,7 +32207,7 @@ var Server = class extends Protocol {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/completable.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/server/completable.js
 var COMPLETABLE_SYMBOL = Symbol.for("mcp.completable");
 function isCompletable(schema) {
   return !!schema && typeof schema === "object" && COMPLETABLE_SYMBOL in schema;
@@ -32062,7 +32221,7 @@ var McpZodTypeKind;
   McpZodTypeKind2["Completable"] = "McpCompletable";
 })(McpZodTypeKind || (McpZodTypeKind = {}));
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/shared/toolNameValidation.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/toolNameValidation.js
 var TOOL_NAME_REGEX = /^[A-Za-z0-9._-]{1,128}$/;
 function validateToolName(name) {
   const warnings = [];
@@ -32120,7 +32279,7 @@ function validateAndWarnToolName(name) {
   return result.isValid;
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/mcp-server.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/mcp-server.js
 var ExperimentalMcpServerTasks = class {
   constructor(_mcpServer) {
     this._mcpServer = _mcpServer;
@@ -32135,7 +32294,7 @@ var ExperimentalMcpServerTasks = class {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js
 function toolInputElementCount(value, max) {
   let count = 0;
   const stack = [value];
@@ -32976,10 +33135,10 @@ var EMPTY_COMPLETION_RESULT = {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
 import process2 from "node:process";
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/shared/stdio.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/stdio.js
 var STDIO_DEFAULT_MAX_BUFFER_SIZE = 10 * 1024 * 1024;
 var ReadBuffer = class {
   constructor(options) {
@@ -33016,7 +33175,7 @@ function serializeMessage(message) {
   return JSON.stringify(message) + "\n";
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
 var StdioServerTransport = class {
   constructor(_stdin = process2.stdin, _stdout = process2.stdout, options) {
     this._stdin = _stdin;
