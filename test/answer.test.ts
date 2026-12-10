@@ -8,6 +8,7 @@ import { parseAnswer } from "../src/engine/answer.js";
 import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { resolveScopeMode } from "../src/engine/index.js";
+import { farLineOf, farLineCount } from "../src/ui/render.js";
 
 const withStore = async (fn: (s: FieldStore) => Promise<void>) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "fw-answer-")); try { await fn(new FieldStore(d)); } finally { fs.rmSync(d, { recursive: true, force: true }); } };
 const answers = (s: FieldStore, f: string) => s.load(f).cards.filter((c) => c.meta?.sourceStepId === "q");
@@ -130,6 +131,32 @@ describe("An AI Tink's answer is Tinks on the Field", () => {
       assert.ok(new FieldStore(dir).load("f").cards.some((c) => c.text === "a Tink it made"), "and what it wrote is on its own Field");
     } finally { await client.close().catch(() => {}); fs.rmSync(dir, { recursive: true, force: true }); }
   });
+
+  it("a line from a Tink elsewhere is a far line; from its box, or from a Tink wired in, it is not", () => withStore(async (s) => {
+    s.putBox("f", { id: "b", title: "mine", x: 60, y: 40, w: 900, h: 500 });
+    s.putCard("f", { id: "near", text: "in its box", x: 90, y: 100, boxId: "b" });
+    s.putCard("f", { id: "q", text: "/ai [all] go", x: 90, y: 260, boxId: "b" });
+    s.putCard("f", { id: "far", text: "elsewhere", x: 3000, y: 3000 });
+    s.putCard("f", { id: "wired", text: "elsewhere, wired in", x: 3000, y: 3400 });
+    s.batch("f", { author: "user", wires: [{ fromId: "wired", toId: "q", kind: "context" }] });
+    await s.completeStep("f", { cardId: "q", output: "one\n<- near\n<- far\n<- wired\n---\ntwo\n<- 1", actor: "agent:claude" });
+    const doc = s.load("f"), [one, two] = answers(s, "f");
+    const idx = { cardById: new Map(doc.cards.map((c) => [c.id, c])), getIncidentWires: (id: string) => doc.wires.filter((w) => w.fromId === id || w.toId === id) } as never;
+    const far = (from: string, to: string) => farLineOf(doc.wires.find((w) => w.fromId === from && w.toId === to)!, idx);
+    assert.equal(far("far", one.id), one.id, "from elsewhere: far");
+    assert.equal(far("near", one.id), null, "from the question's box: near");
+    assert.equal(far("wired", one.id), null, "from a Tink wired into the question: near");
+    assert.equal(far("q", one.id), null, "the line from the question");
+    assert.equal(far(one.id, two.id), null, "between its own Tinks");
+    assert.equal(farLineCount(one, idx), 1);
+    assert.equal(farLineCount(two, idx), 0);
+    // Pressing the mark saves the choice on the Tink and leaves it the agent's.
+    s.putCard("f", { id: one.id, text: one.text, author: "user", meta: { farLines: true } });
+    const kept = s.load("f").cards.find((c) => c.id === one.id)!;
+    assert.equal(kept.meta?.farLines, true);
+    assert.equal(kept.author, "agent:claude", "still the agent's Tink, so a run again may replace it");
+    assert.equal(kept.meta?.sourceStepId, "q");
+  }));
 
   it("inside a box the answer joins the box", () => withStore(async (s) => {
     s.putBox("f", { id: "b", title: "plan", x: 60, y: 40, w: 700, h: 400 });

@@ -880,6 +880,11 @@ export function liveScope(card: Card, idx: ClientSpatialIndex | undefined): Card
 
 /** Engine UX fields that change what a card shows; part of the per-card render signature. */
 function uxSig(card: Card, state: RenderState): string {
+  // An answer Tink's mark: how many far lines come into it, and whether they are kept shown.
+  if (card.meta?.sourceStepId) return `far${farLineCount(card, state.spatialIndex)}${card.meta.farLines ? "p" : ""}|${uxSigOf(card, state)}`;
+  return uxSigOf(card, state);
+}
+function uxSigOf(card: Card, state: RenderState): string {
   const u = uxMeta(card.meta);
   if (!u.scope && !u.notice && !u.diagnostics && !u.unknownCommand && card.meta?.receipt?.costUsd == null) return "";
   const sc = u.scope ? liveScope(card, state.spatialIndex) : undefined;
@@ -1124,10 +1129,12 @@ export function updateIncidentWireDom(
         handlers,
       );
       if (isQuietWire(wire, cardIdsOf(doc, state.spatialIndex), state.snapshot.parsed)) g.classList.add("is-quiet");
+      const far = farState(wire, state);
+      if (far === "h") g.classList.add("is-far");
       svg.appendChild(g);
       mountedWires.set(wire.id, {
         g,
-        ends: endsOf(curve, isUnarmed ? "var(--warning)" : meta.colorVar),
+        ends: far === "h" ? undefined : endsOf(curve, isUnarmed ? "var(--warning)" : meta.colorVar),
         sig: `${curve.d}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`,
       });
     }
@@ -1214,6 +1221,56 @@ function isBranchNotTaken(wire: Wire, state: RenderState): boolean {
   return !decided.result;
 }
 
+/**
+ * A far line: one an AI drew into its answer from a Tink that is neither in the question's box nor wired
+ * into the question. An answer that read the whole Field may lean on a note at the other end of the board;
+ * the line is kept, and rests hidden so it does not cross everything in between. It shows while either end
+ * is selected or under the pointer, or for good once the answer's mark is pressed. Returns the answer Tink's
+ * id, or null for every other line. O(the question's wires).
+ */
+export function farLineOf(wire: Pick<Wire, "fromId" | "toId" | "author">, idx: ClientSpatialIndex | undefined): string | null {
+  if (!idx || wire.author === "user") return null;
+  const to = idx.cardById.get(wire.toId), q = to?.meta?.sourceStepId;
+  if (!to || !q) return null;
+  const from = idx.cardById.get(wire.fromId), asker = idx.cardById.get(q);
+  if (!from || !asker || from.id === q || from.meta?.sourceStepId === q) return null;
+  if (from.boxId && from.boxId === asker.boxId) return null;
+  for (const w of idx.getIncidentWires(q)) if (w.toId === q && (w.fromId === from.id || w.fromId === from.boxId)) return null;
+  return to.id;
+}
+
+/** How many far lines come into this answer Tink (0 for any other Tink). */
+export function farLineCount(card: Card, idx: ClientSpatialIndex | undefined): number {
+  if (!idx || !card.meta?.sourceStepId) return 0;
+  let n = 0;
+  for (const w of idx.getIncidentWires(card.id)) if (w.toId === card.id && farLineOf(w, idx)) n++;
+  return n;
+}
+
+/** The Tink under the pointer, when it is an end of a far line (set by the app). */
+let farPeek = "";
+const farEnds = new Set<string>();
+/** True when the lines must be drawn again: the pointer came onto, or left, an end of a far line. */
+export function peekFarLines(cardId: string): boolean {
+  const next = farEnds.has(cardId) ? cardId : "";
+  if (next === farPeek) return false;
+  farPeek = next;
+  return true;
+}
+
+/** "" for an ordinary line; "h" a far line at rest (hidden); "s" a far line being shown. */
+function farState(wire: Wire, state: RenderState): "" | "h" | "s" {
+  const answer = farLineOf(wire, state.spatialIndex);
+  if (!answer) return "";
+  farEnds.add(wire.fromId);
+  farEnds.add(wire.toId);
+  const shown =
+    state.selectedWireId === wire.id || farPeek === wire.fromId || farPeek === wire.toId ||
+    state.selectedCardIds.has(wire.fromId) || state.selectedCardIds.has(wire.toId) ||
+    Boolean(state.spatialIndex?.cardById.get(answer)?.meta?.farLines);
+  return shown ? "s" : "h";
+}
+
 const QUIET_END_KINDS: ReadonlySet<CardKind> = new Set<CardKind>(["idea", "result"]);
 
 /**
@@ -1270,6 +1327,7 @@ export function renderWires(
 
   const placedBadges: Rect2D[] = [];
   const cardIds = cardIdsOf(doc, state.spatialIndex);
+  farEnds.clear();
 
   for (let i = 0; i < wiresToRender.length; i++) {
     const wire = wiresToRender[i];
@@ -1294,7 +1352,8 @@ export function renderWires(
 
     const notTaken = isBranchNotTaken(wire, state);
     const quiet = isQuietWire(wire, cardIds, state.snapshot.parsed);
-    const sig = `${curve.d}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${isSelected}|${notTaken}|${quiet}`;
+    const far = farState(wire, state);
+    const sig = `${curve.d}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${isSelected}|${notTaken}|${quiet}|${far}`;
     const existing = mountedWires.get(wire.id);
     if (existing && existing.sig === sig) {
       continue;
@@ -1348,13 +1407,14 @@ export function renderWires(
     // The branch a `?` card did not take is drawn faint; the one it took stays full strength.
     if (notTaken) g.classList.add("is-not-taken");
     if (quiet) g.classList.add("is-quiet");
+    if (far === "h") g.classList.add("is-far");
 
     if (existing) {
       existing.g.replaceWith(g);
     } else {
       svg.appendChild(g);
     }
-    mountedWires.set(wire.id, { g, sig, ends: endsOf(curve, isUnarmed ? "var(--warning)" : meta.colorVar) });
+    mountedWires.set(wire.id, { g, sig, ends: far === "h" ? undefined : endsOf(curve, isUnarmed ? "var(--warning)" : meta.colorVar) });
   }
   syncWireEnds(svg);
 
@@ -4492,6 +4552,19 @@ export function renderCards(
         tools.appendChild(openVidBtn);
       }
       el.appendChild(tools);
+    }
+
+    // An answer that leans on Tinks elsewhere says so with a small mark; its far lines rest hidden.
+    const farN = farLineCount(card, state.spatialIndex);
+    if (farN > 0) {
+      const mark = document.createElement("button");
+      mark.type = "button";
+      mark.className = "far-mark";
+      mark.dataset.farCard = card.id;
+      mark.setAttribute("aria-pressed", String(Boolean(card.meta?.farLines)));
+      mark.textContent = `← ${farN}`;
+      mark.title = `Leans on ${farN} ${farN === 1 ? "Tink" : "Tinks"} elsewhere on the Field. Point here or select to see the ${farN === 1 ? "line" : "lines"}; press to keep ${farN === 1 ? "it" : "them"} shown.`;
+      el.appendChild(mark);
     }
 
     // 4-Side Pop-On-Connect Ports & Universal Resize Handles

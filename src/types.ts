@@ -320,6 +320,8 @@ export interface CardMeta {
   sourceTurn?: number;
   /** This AI Tink's answer was laid on the Field as Tinks, so the Tink does not show it. */
   answerOnField?: boolean;
+  /** On an answer Tink: keep its lines from Tinks elsewhere on the Field shown (they rest hidden otherwise). */
+  farLines?: boolean;
   attachments?: AttachmentItem[];
   unfurls?: Record<string, UnfurledLink>;
   claimedBy?: string | null;

@@ -36,6 +36,7 @@ import {
   isFramelessImageTink,
   isImageTink,
   liveScope,
+  peekFarLines,
   parseAgentHeaderLine,
   populateAgentSelects,
   formatHarnessName,
@@ -801,6 +802,15 @@ function clearMagnetic(smooth = true): void {
   magneticArmed = false;
   magneticYielded = false;
 }
+
+// A far line shows while the pointer is on either of its ends.
+cardLayer.addEventListener("pointerover", (e) => {
+  if (activeDrag) return;
+  if (peekFarLines((e.target as HTMLElement).closest<HTMLElement>(".field-card")?.dataset.cardId ?? "")) renderAll();
+});
+cardLayer.addEventListener("pointerleave", () => {
+  if (peekFarLines("")) renderAll();
+});
 
 cardLayer.addEventListener("pointerover", (e) => {
   if (activeDrag || spacePressed || boxDrawMode || sketchDrawMode || focusedCardId) return;
@@ -6948,6 +6958,19 @@ cardLayer.addEventListener("click", (e) => {
     e.stopPropagation();
     if (popoverAnchor() === stamp && popPinned) closePopover();
     else showStampPopover(stamp, true);
+    return;
+  }
+  const far = t.closest<HTMLElement>("[data-far-card]");
+  if (far) {
+    e.stopPropagation();
+    const card = spatialIndex.cardById.get(far.dataset.farCard || "");
+    if (!card) return;
+    // Kept on the Tink, so the choice is there next time and for whoever else opens the Field.
+    const farLines = !card.meta?.farLines;
+    card.meta = { ...(card.meta ?? {}), farLines };
+    saveLocalCache(snapshot);
+    renderAll();
+    void transport.sync(withClientRev({ action: "put_card", field: currentField, card: { id: card.id, text: card.text, color: card.color, meta: { farLines } } })).catch((err) => showToast(String(err)));
     return;
   }
   const scope = t.closest<HTMLElement>("[data-scope-card]");

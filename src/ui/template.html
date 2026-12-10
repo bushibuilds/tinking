@@ -218,6 +218,9 @@ button.btn:disabled{opacity:0.48;cursor:default}
 #wire-ends{position:absolute;top:0;left:0;z-index:21;pointer-events:none}
 .wire-end{position:absolute;width:10px;height:10px;margin:-6px 0 0 -6px;border-radius:50%;border:1px solid var(--border-strong)}
 #wire-layer .wire-badge-group{cursor:pointer;pointer-events:all}
+#wire-layer .wire-group.is-far{display:none}
+.far-mark{display:block;width:fit-content;margin:0 10px 8px auto;padding:1px 7px;border-radius:999px;border:1px solid var(--border-subtle);background:var(--bg-subtle);color:var(--text-secondary);font:inherit;font-size:11px;line-height:16px;cursor:pointer}
+.far-mark:hover,.far-mark[aria-pressed="true"]{color:var(--text-primary);border-color:var(--border-strong)}
 #wire-layer .wire-group.is-quiet:not(:hover):not(.selected) .wire-badge-group{visibility:hidden}
 /* A label is a pill of the line's own colour. */
 #wire-layer .wire-badge-bg{fill:var(--wc);stroke:var(--border-strong);stroke-width:1}
