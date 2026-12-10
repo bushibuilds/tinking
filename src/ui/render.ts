@@ -911,13 +911,17 @@ function syncWireEnds(svg: SVGSVGElement): void {
     world.appendChild(layer);
   }
   const want = new Map<string, string[]>();
-  for (const { ends } of mountedWires.values()) {
+  const whose = new Map<string, string[]>();
+  for (const [wireId, { ends }] of mountedWires) {
     if (!ends) continue;
     for (const pt of [ends.a, ends.b]) {
       const key = `${pt.x},${pt.y}`;
       const colors = want.get(key);
       if (!colors) want.set(key, [ends.color]);
       else if (!colors.includes(ends.color)) colors.push(ends.color);
+      const ids = whose.get(key);
+      if (!ids) whose.set(key, [wireId]);
+      else ids.push(wireId);
     }
   }
   for (const [key, entry] of mountedEnds) {
@@ -946,6 +950,9 @@ function syncWireEnds(svg: SVGSVGElement): void {
       entry.paint = paint;
       entry.el.style.background = paint;
     }
+    // which lines this dot belongs to, so a page that hides a line can hide its dots with it
+    const ids = (whose.get(key) ?? []).join(" ");
+    if (entry.el.dataset.wires !== ids) entry.el.dataset.wires = ids;
   }
 }
 let draftWirePathEl: SVGPathElement | null = null;
