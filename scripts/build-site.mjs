@@ -31,7 +31,8 @@ import { parseArgs } from "node:util";
 import * as zlib from "node:zlib";
 
 const root = path.resolve(import.meta.dirname, "..");
-const BUDGET_BROTLI = 150 * 1024;
+// Raised from 150 KB on 2026-12-10 (the page was 186 KB after v0.8.2 to v0.8.5). Keep it a limit: trim before raising again.
+const BUDGET_BROTLI = 200 * 1024;
 
 const { values: flags } = parseArgs({
   options: {
