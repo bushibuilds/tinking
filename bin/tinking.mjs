@@ -10934,12 +10934,12 @@ function parseCardUncached(text) {
     body = [qFirst, restLines].filter(Boolean).join("\n").trim();
   } else if (/^\/chat(?:\s|$|\[)/i.test(firstLine)) {
     const chatMatch = firstLine.match(
-      /^\/chat(?:\s*\[([^\]]*)\])?(?:\s+(.*))?$/i
+      /^\/chat((?:\s*\[[^\]]*\])*)(?:\s+(.*))?$/i
     );
     kind = "chat";
     role = "chat";
     isActionable = true;
-    if (chatMatch?.[1] !== void 0) {
+    if (chatMatch?.[1]) {
       agentSpec = parseAgentSpecAttrs(chatMatch[1]);
     }
     const topicTitle = (chatMatch?.[2] ?? "").trim();
@@ -10947,13 +10947,13 @@ function parseCardUncached(text) {
     body = restLines;
   } else {
     const roleMatch = firstLine.match(
-      /^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s*\[([^\]]*)\])?(?:\s+(.*))?$/
+      /^\/([a-zA-Z][a-zA-Z0-9_-]*)((?:\s*\[[^\]]*\])*)(?:\s+(.*))?$/
     );
     const cmd = matchCommand(firstLine);
     if (roleMatch && cmd?.command?.kind === "agent") {
       kind = "agent";
       isActionable = true;
-      if (roleMatch[2] !== void 0) {
+      if (roleMatch[2]) {
         agentSpec = parseAgentSpecAttrs(roleMatch[2]);
       }
       const word = roleMatch[1].toLowerCase();
@@ -11027,7 +11027,7 @@ function toggleTodoInText(text, lineIndex) {
   return lines.join("\n");
 }
 function splitCommandOptions(text) {
-  const m = text.trim().match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)[ \t]*(?:\[[^\]\n]*\])?([\s\S]*)$/);
+  const m = text.trim().match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:[ \t]*\[[^\]\n]*\])*([\s\S]*)$/);
   if (!m) return null;
   return { word: m[1].toLowerCase(), rest: m[2].trim() };
 }
@@ -13011,6 +13011,24 @@ function parseAnswer(reply, known = () => false) {
   close();
   return tinks.map((t) => ({ ...t, lines: t.lines.filter((l) => !/^\d+$/.test(l.ref) || +l.ref >= 1 && +l.ref <= tinks.length) }));
 }
+var MAX_DRAWINGS = 8;
+var MAX_DRAWING_CHARS = 2e5;
+var SVG = /(?:^[ \t]*```[\w-]*[ \t]*\n)?[ \t]*(<svg\b[\s\S]*?<\/svg>)[ \t]*(?:\n[ \t]*```[ \t]*$)?/gim;
+var NOT_A_DRAWING = /<\s*(script|foreignObject|iframe|embed|object|audio|video|image|a|set|link|meta)\b|<!|<\?|\bon[a-z]+\s*=|javascript:|data:|@import|(?:xlink:)?href\s*=\s*["']?(?!#)|url\(\s*["']?(?!#)/i;
+function safeDrawing(svg) {
+  svg = svg.replace(/<!--[\s\S]*?-->/g, "");
+  if (svg.length > MAX_DRAWING_CHARS || NOT_A_DRAWING.test(svg)) return null;
+  return /^<svg\b[^>]*\bxmlns=/.test(svg) ? svg : svg.replace(/^<svg\b/, '<svg xmlns="http://www.w3.org/2000/svg"');
+}
+function takeDrawings(reply, keep) {
+  let n = 0;
+  return reply.replace(SVG, (_all, svg) => {
+    const safe = n < MAX_DRAWINGS ? safeDrawing(svg) : null;
+    const words = safe ? keep(safe) : null;
+    if (words) n++;
+    return words ?? "";
+  });
+}
 var widthOf = (text) => {
   const kind = parseCard(text).kind;
   return kind === "agent" ? DEFAULT_AGENT_W : kind === "shell" ? DEFAULT_TERM_W : text.length > 320 ? 380 : DEFAULT_CARD_W;
@@ -13019,7 +13037,13 @@ var kindOf = (label) => {
   const word = label.trim().toLowerCase();
   return WIRE_KINDS.includes(word) ? { kind: word, label: "" } : { kind: "context", label: label.trim() };
 };
-function answerOps(doc, asker, reply, author, shown) {
+function drawingRatio(svg) {
+  const head = /^<svg\b[^>]*>/.exec(svg)?.[0] ?? "";
+  const box = /\bviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(head);
+  const w = box ? +box[1] : +(/\bwidth\s*=\s*["']([\d.]+)/.exec(head)?.[1] ?? 0), h = box ? +box[2] : +(/\bheight\s*=\s*["']([\d.]+)/.exec(head)?.[1] ?? 0);
+  return w > 0 && h > 0 ? Math.min(3, Math.max(0.2, h / w)) : 0.75;
+}
+function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {}) {
   const ids = new Set(doc.cards.map((c) => c.id));
   const tinks = parseAnswer(reply, (id) => ids.has(id) && id !== asker.id && (!shown || shown.has(id)));
   if (tinks.length === 0) return null;
@@ -13043,10 +13067,14 @@ function answerOps(doc, asker, reply, author, shown) {
     }
   };
   const cards = [], boxes = [], newIds = [];
+  const sameShape = gone.length === tinks.length && !pictures.length && gone.every((c) => !c.meta?.attachments?.length);
   tinks.forEach((t, k) => {
-    const id = `card_${randomUUID().slice(0, 8)}`, w = widthOf(t.text), was = gone[k];
+    const id = `card_${randomUUID().slice(0, 8)}`, was = sameShape ? gone[k] : void 0;
+    const pics = pictures.filter((p) => t.text.includes(`[[file:assets/${p.assetId}]]`));
+    const w = pics.length ? 320 : widthOf(t.text);
     newIds.push(id);
-    const base = { id, text: t.text, w, author, meta: { sourceStepId: asker.id, sourceTurn: turn } };
+    const meta = { sourceStepId: asker.id, sourceTurn: turn, ...pics.length ? { attachments: pics } : {} };
+    const base = { id, text: t.text, w, author, meta };
     const wantBox = inBox ? null : t.box;
     if (was && !wantBox && (was.boxId ?? null) === inBox) {
       cards.push({ ...base, x: was.x, y: was.y, boxId: inBox });
@@ -13063,7 +13091,8 @@ function answerOps(doc, asker, reply, author, shown) {
         y = top + 50;
       }
     }
-    const h = estimateVisualCardSize({ ...asker, id, text: t.text, w, h: 0, lastOutput: null, meta: void 0 }).h;
+    const words = t.text.replace(/\[\[file:[^\]]*\]\]/g, "").trim();
+    const h = pics.length ? pics.reduce((sum, p) => sum + Math.round(w * (ratios[p.assetId] ?? 0.75)), 0) + (words ? 70 + Math.ceil(words.length / 40) * 20 : 8) : estimateVisualCardSize({ ...asker, id, text: t.text, w, h: 0, lastOutput: null, meta: void 0 }).h;
     if (y > top + (openBoxId ? 50 : 0) && y + h > top + tall) {
       const bx = openBoxId;
       column();
@@ -14171,7 +14200,7 @@ function scopeWords(scope, n, boxTitle) {
       return `${n} other ${cards} on the Field`;
   }
 }
-var ANSWER_IN_TINKS = "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n- One idea per card, in this Field's own voice and length. Put a line of --- between cards. A short answer, or a piece of writing the person asked for, is one card.\n- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /ai) belongs only where the Field has them or the person asks; otherwise write notes.\n- Write only what the Field does not already say. Where a card shown here already says it, point to that card with a wire instead of saying it again.\n- To join a card to another, put a line under it: `<- id: why` draws a wire from that card into yours, `-> id: why` from yours to it. id is the id of a card shown here, or a number for the nth card of your reply.\n- `=== title` starts a box for the cards that follow.\nSay nothing about tools, folders, this format, or what you are about to do.";
+var ANSWER_IN_TINKS = "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n- One idea per card, in this Field's own voice and length. Put a line of --- between cards. A short answer, or a piece of writing the person asked for, is one card.\n- Show what is better seen than read. A card can be more than words:\n  a drawing you make yourself: write the card as one <svg viewBox=...>...</svg> and it becomes a picture (plain shapes and a few words, no links, scripts or outside files; a caption may follow it). Draw the idea: the diagram, the scene, the chart, the before and after;\n  a checklist (- [ ] lines), an equation (/math), code (/code lang), a place (/map lat, lon (Label));\n  a picture, video, page, post, song or paper from the web: its address alone on a line. Only an address shown to you here or one you found by searching in this run, never one from memory.\n  Where this Field speaks in pictures, answer in pictures. Words stay for what words say best.\n- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /ai) belongs only where the Field has them or the person asks; otherwise write notes.\n- Write only what the Field does not already say. Where a card shown here already says it, point to that card with a wire instead of saying it again.\n- To join a card to another, put a line under it: `<- id: why` draws a wire from that card into yours, `-> id: why` from yours to it. id is the id of a card shown here, or a number for the nth card of your reply.\n- `=== title` starts a box for the cards that follow.\nSay nothing about tools, folders, this format, or what you are about to do.";
 function orientationParagraph(doc, scope, sawCount, boxTitle, inChat = false) {
   const name = doc.title || doc.name;
   return `You are answering on a card on a Tinking Field named "${name}". You can see ${scopeWords(scope, sawCount, boxTitle)}. ` + (inChat ? 'Your reply is shown on the card to a person, so answer directly. Do not talk about working directories, tools you lack, or "flow input".' : ANSWER_IN_TINKS);
@@ -15605,7 +15634,19 @@ var FieldStore = class {
       shown = new Set([...saw.trustedContext, ...saw.untrustedNotes].map((e) => e.sourceId));
     } catch {
     }
-    const ops = answerOps(doc, asker, asker.lastOutput, author, shown);
+    const pictures = [];
+    const ratios = {};
+    const reply = takeDrawings(asker.lastOutput, (svg) => {
+      try {
+        const pic = storeAssetBuffer(this.dataDir, "drawing.svg", "image/svg+xml", new TextEncoder().encode(svg));
+        pictures.push(pic);
+        ratios[pic.assetId] = drawingRatio(svg);
+        return `[[file:assets/${pic.assetId}]]`;
+      } catch {
+        return null;
+      }
+    });
+    const ops = answerOps(doc, asker, reply, author, shown, pictures, ratios);
     if (!ops) return;
     this.applyBatch(doc, ops);
     asker.meta = { ...asker.meta ?? {}, answerOnField: true };
@@ -18949,6 +18990,9 @@ question, let the thinking choose the shape, not a guess about who the person is
 - a decision: a \`?\` with what follows each way, or an \`/ask\` when it is the person's to make
 - numbers that change: a \`/data\` table wired to a \`/compute\`
 - a piece of writing: one card of prose, with notes wired to the parts they are about
+- something better seen than read: show it. Draw it yourself (write an .svg file and put it on a card with
+  \`field_attach_file\`), or use the card that shows it: \`/map\` for a place, \`/math\` for an equation, \`/code\` for
+  code, a link for a picture, video, page or paper you have found. Where the Field speaks in pictures, answer in pictures.
 Use a card that runs only where the Field already has them or the person asks. Otherwise write notes.
 
 ## Trust
