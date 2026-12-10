@@ -352,7 +352,19 @@ type DragState =
       erasedIds: Set<string>;
     };
 
+interface PendingStudioWire {
+  fromId: string;
+  fromSide: WireSide;
+  toSide: WireSide;
+  anchorX: number;
+  anchorY: number;
+  dropX: number;
+  dropY: number;
+}
+
 let activeDrag: DragState | null = null;
+let pendingStudioWire: PendingStudioWire | null = null;
+let awaitingAutoWire: { beforeIds: Set<string>; wire: PendingStudioWire; expiresAt: number } | null = null;
 let dropTargetBoxId: string | null = null;
 let wireTargetCardId: string | null = null;
 let wireTargetSide: WireSide | null = null;
@@ -1014,6 +1026,7 @@ const transport = new FieldTransport(
 
       applyCameraTransform();
       renderAll();
+      consumeAwaitingAutoWire(next.doc.cards);
       applyPendingCenter();
     },
     onDelta(delta: FieldSyncDelta) {
@@ -1029,6 +1042,7 @@ const transport = new FieldTransport(
       if (delta.fields || extra.fieldTitles) updateFieldButton();
       lastRenderedCanvasSig = computeCanvasRenderSig(snapshot);
       renderAll();
+      consumeAwaitingAutoWire(snapshot.doc.cards);
     },
     onModeChange(_mode, caps) {
       // Only a connection problem is worth showing.
@@ -1704,7 +1718,16 @@ function buildRenderState(
           fromSide: activeDrag.fromSide,
           toSide: wireTargetSide ?? undefined,
         }
-      : null;
+      : pendingStudioWire && studioOpen && studioIsNewDraft
+        ? {
+            x1: pendingStudioWire.anchorX,
+            y1: pendingStudioWire.anchorY,
+            x2: pendingStudioWire.dropX,
+            y2: pendingStudioWire.dropY,
+            fromSide: pendingStudioWire.fromSide,
+            toSide: pendingStudioWire.toSide,
+          }
+        : null;
 
   return {
     snapshot,
@@ -1714,8 +1737,18 @@ function buildRenderState(
     selectedWireId,
     focusedCardId,
     dropTargetBoxId,
-    wireSourceId: activeDrag?.kind === "wire" ? activeDrag.fromId : tapWireFromId,
-    wireSourceSide: activeDrag?.kind === "wire" ? activeDrag.fromSide : (tapWireFromSide ?? null),
+    wireSourceId:
+      activeDrag?.kind === "wire"
+        ? activeDrag.fromId
+        : pendingStudioWire && studioOpen && studioIsNewDraft
+          ? pendingStudioWire.fromId
+          : tapWireFromId,
+    wireSourceSide:
+      activeDrag?.kind === "wire"
+        ? activeDrag.fromSide
+        : pendingStudioWire && studioOpen && studioIsNewDraft
+          ? pendingStudioWire.fromSide
+          : (tapWireFromSide ?? null),
     wireTargetCardId,
     wireTargetSide,
     fileDropCardId,
@@ -2049,6 +2082,9 @@ function draftScope(text: string): { scope: CardScope; wiredIn: number } {
       wiredIn++;
       if (w.kind === "context") contextIn++;
     }
+  } else if (studioIsNewDraft && pendingStudioWire) {
+    wiredIn = 1;
+    if (spatialIndex.boxById.has(pendingStudioWire.fromId)) contextIn = 1;
   }
   const card = id ? spatialIndex.cardById.get(id) : null;
   const boxId =
@@ -2229,6 +2265,8 @@ function openStudioForExistingCard(card: Card): void {
   studioOrigText = card.text;
   studioOrigColor = card.color || "paper";
   studioColor = card.color || "paper";
+  pendingStudioWire = null;
+  studioTextarea.placeholder = "Write a Tink (or type / for commands)";
   studioDelete.classList.remove("hidden");
   const screenPos = worldToScreen(card.x + card.w + 14, card.y);
   positionPopover(studioPopover, screenPos.x, screenPos.y);
@@ -2237,7 +2275,13 @@ function openStudioForExistingCard(card: Card): void {
   openStudioCommon(restore ? draft : card.text, restore);
 }
 
-function openStudioForNewCard(worldX: number, worldY: number, presetText = "", isTerm = false): void {
+function openStudioForNewCard(
+  worldX: number,
+  worldY: number,
+  presetText = "",
+  isTerm = false,
+  pendingWire: PendingStudioWire | null = null,
+): void {
   closeWirePill();
   clearMagnetic(false);
   closePopover();
@@ -2247,6 +2291,10 @@ function openStudioForNewCard(worldX: number, worldY: number, presetText = "", i
   studioPresetText = presetText.trim();
   studioOrigText = presetText;
   studioOrigColor = "paper";
+  pendingStudioWire = pendingWire;
+  studioTextarea.placeholder = pendingWire
+    ? "Write connected Tink (or type / for commands)"
+    : "Write a Tink (or type / for commands)";
   studioDraftPos = {
     x: Math.round(worldX),
     y: Math.round(worldY),
@@ -2255,10 +2303,26 @@ function openStudioForNewCard(worldX: number, worldY: number, presetText = "", i
   };
   studioColor = "paper";
   studioDelete.classList.add("hidden");
-  const screenPos = worldToScreen(worldX, worldY);
+  const anchorWorldX = pendingWire ? pendingWire.dropX : worldX;
+  const anchorWorldY = pendingWire ? pendingWire.dropY : worldY;
+  const screenPos = worldToScreen(anchorWorldX, anchorWorldY);
   positionPopover(studioPopover, screenPos.x, screenPos.y);
-  const draft = presetText ? undefined : drafts.get(draftKey(null));
+  const draft = presetText || pendingWire ? undefined : drafts.get(draftKey(null));
   openStudioCommon(draft ?? presetText, draft !== undefined);
+  if (pendingWire) renderAll();
+}
+
+function consumeAwaitingAutoWire(cards: Card[]): void {
+  if (!awaitingAutoWire) return;
+  if (Date.now() > awaitingAutoWire.expiresAt) {
+    awaitingAutoWire = null;
+    return;
+  }
+  const created = cards.find((c) => !awaitingAutoWire!.beforeIds.has(c.id) && c.id !== awaitingAutoWire!.wire.fromId);
+  if (!created) return;
+  const w = awaitingAutoWire.wire;
+  awaitingAutoWire = null;
+  createOptimisticWire(w.fromId, created.id, w.fromSide, w.toSide);
 }
 
 function closeStudio(save: boolean, onlyIfDirty = false): void {
@@ -2272,6 +2336,8 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
   const editId = studioCardId;
   const color = studioColor;
   const pos = { ...studioDraftPos };
+  const wireToConnect = isNew ? pendingStudioWire : null;
+  const beforeCardIds = wireToConnect ? new Set(snapshot.doc.cards.map((c) => c.id)) : null;
   const key = draftKey(editId);
 
   // Saving a card emptied of text asks first; the editor stays open meanwhile.
@@ -2317,6 +2383,14 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
   // Click-outside-Studio commits ONLY when dirty so unchanged cards don't re-dispatch!
   if (onlyIfDirty && !isNew && text === origText && color === origColor) {
     return;
+  }
+
+  if (wireToConnect && beforeCardIds && !/^\/(?:sketch|draw|whiteboard)(?:\s.*)?$/i.test(trimmed)) {
+    awaitingAutoWire = {
+      beforeIds: beforeCardIds,
+      wire: wireToConnect,
+      expiresAt: Date.now() + 20_000,
+    };
   }
 
   // ---- Interactive Rich Tink Slash Commands (/voice, /3d, /portal, /sketch, /pdf, /slides, /cite, /map, /math, /code, /social, /music, /web) ----
@@ -2531,14 +2605,26 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           : cmdKind === "chat"
             ? Math.max(pos.h, DEFAULT_CHAT_H)
             : pos.h);
+    const placeX =
+      wireToConnect?.toSide === "right"
+        ? Math.round(wireToConnect.dropX - initW)
+        : wireToConnect?.toSide === "top" || wireToConnect?.toSide === "bottom"
+          ? Math.round(wireToConnect.dropX - initW / 2)
+          : pos.x;
+    const placeY =
+      wireToConnect?.toSide === "bottom"
+        ? Math.round(wireToConnect.dropY - initH)
+        : wireToConnect?.toSide === "left" || wireToConnect?.toSide === "right"
+          ? Math.round(wireToConnect.dropY - initH / 2)
+          : pos.y;
     void transport
       .sync({
         action: "put_card",
         field: currentField,
         card: {
           text: effectiveText,
-          x: pos.x,
-          y: pos.y,
+          x: placeX,
+          y: placeY,
           w: initW,
           h: initH,
           color: effectiveColor,
@@ -2548,6 +2634,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
       })
       .then((nextSnap) => {
         const effSnap = nextSnap ?? snapshot;
+        consumeAwaitingAutoWire(effSnap.doc.cards);
         const created = effSnap.doc.cards[effSnap.doc.cards.length - 1];
         if (urls.length > 0 && created) {
           void transport.unfurlUrl({ field: currentField, url: urls[0], cardId: created.id }).catch(() => {});
@@ -2604,14 +2691,17 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
 
 /** Closes the editor without deciding anything about its text. */
 function shutStudio(): void {
+  const hadPendingWire = Boolean(pendingStudioWire);
   studioOpen = false;
   studioCardId = null;
   studioIsNewDraft = false;
   studioPresetText = "";
+  pendingStudioWire = null;
   closeSlash();
   showDraftStrip(false);
   studioPopover.classList.remove("open");
   positionCardActionBar();
+  if (hadPendingWire) renderAll();
 }
 
 // ---- Wire Pill Settings Inspector ----
@@ -3336,7 +3426,14 @@ function createOptimisticWire(
   toSide?: WireSide,
 ): void {
   const fromIsBox = spatialIndex.boxById.has(fromId);
-  const kind: WireKind = fromIsBox ? "context" : "flow";
+  const fromKind = !fromIsBox ? snapshot.parsed[fromId]?.kind : undefined;
+  let kind: WireKind = fromIsBox ? "context" : "flow";
+  if (fromKind === "condition") {
+    const outWires = spatialIndex.getIncidentWires(fromId).filter((w) => w.fromId === fromId);
+    const hasYes = outWires.some((w) => w.kind === "yes");
+    const hasNo = outWires.some((w) => w.kind === "no");
+    kind = !hasYes ? "yes" : !hasNo ? "no" : "yes";
+  }
   const wireId = `wire_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const newWire: Wire = {
     id: wireId,
@@ -4122,6 +4219,40 @@ viewport.addEventListener("pointerup", () => {
     if (wireConnectMode) setWireConnectMode(false);
     if (toId && toId !== drag.fromId) {
       createOptimisticWire(drag.fromId, toId, drag.fromSide, toSide);
+    } else if (!toId && Math.hypot(drag.x2 - drag.x1, drag.y2 - drag.y1) >= 24) {
+      const vx = drag.x2 - drag.x1;
+      const vy = drag.y2 - drag.y1;
+      let inferredToSide: WireSide;
+      let cardX: number;
+      let cardY: number;
+      if (Math.abs(vx) >= Math.abs(vy)) {
+        if (vx >= 0) {
+          inferredToSide = "left";
+          cardX = drag.x2;
+          cardY = drag.y2 - DEFAULT_CARD_H / 2;
+        } else {
+          inferredToSide = "right";
+          cardX = drag.x2 - DEFAULT_CARD_W;
+          cardY = drag.y2 - DEFAULT_CARD_H / 2;
+        }
+      } else if (vy >= 0) {
+        inferredToSide = "top";
+        cardX = drag.x2 - DEFAULT_CARD_W / 2;
+        cardY = drag.y2;
+      } else {
+        inferredToSide = "bottom";
+        cardX = drag.x2 - DEFAULT_CARD_W / 2;
+        cardY = drag.y2 - DEFAULT_CARD_H;
+      }
+      openStudioForNewCard(cardX, cardY, "", false, {
+        fromId: drag.fromId,
+        fromSide: drag.fromSide,
+        toSide: inferredToSide,
+        anchorX: drag.x1,
+        anchorY: drag.y1,
+        dropX: drag.x2,
+        dropY: drag.y2,
+      });
     } else {
       renderAll();
     }

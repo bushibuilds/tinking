@@ -156,7 +156,7 @@ Draft a 2-bullet status update from the wired table.
 ## Boxes, 4-Side Wires & Frameless Media
 
 - **Spatial Boxes**: Draw a Box (`+ Box` or `B`) around Tinks to group them by geometry. Dragging a Box header moves its members together without kidnapping bystanders. Boxes auto-pack and auto-expand to keep **zero pairwise overlap**. A `context` wire from a Box supplies only human-authored or adopted Tinks inside that Box as **Trusted Context**.
-- **4-Side Single-Port Focus & Typed Wires**: Connector circles stay hidden at rest and reveal **only the single side circle** (`top`, `right`, `bottom`, or `left`) whose midpoint area you focus on (`85ms` anti-sweep dwell for zero hover flash, or instant in `W` / `Alt` / `Wire` mode):
+- **4-Side Single-Port Focus, Drag-to-Create & Typed Wires**: Connector circles stay hidden at rest and reveal **only the single side circle** (`top`, `right`, `bottom`, or `left`) whose midpoint area you focus on (`85ms` anti-sweep dwell for zero hover flash, or instant in `W` / `Alt` / `Wire` mode). Dragging a connection onto an existing Tink wires them; **dragging a connection out onto empty Field space** opens the Tink editor right at the drop point (keeping the live preview wire attached, with `/` slash commands ready) and automatically wires the new Tink on save (`flow` from Tinks, `context` from Boxes, and `yes` / `no` branches from `?` conditions):
   - `flow` — passes output downstream (marks already-ran downstream AI Tinks `STALE` on upstream change)
   - `context` — attaches reference Tinks or Boxes without triggering execution
   - `watch ⟳` — reactive trigger that auto-dispatches downstream Tinks when upstream changes (bounded by epoch budgets)
