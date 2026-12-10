@@ -7839,6 +7839,25 @@ function evaluatePredicate(expr, ctx = {}) {
 }
 
 // src/engine/unfurl-special.ts
+function pickBestMp4Variant(variants) {
+  if (!Array.isArray(variants)) return null;
+  const mp4s = [];
+  for (const item of variants) {
+    if (!item || typeof item !== "object") continue;
+    const u = typeof item.url === "string" ? item.url : typeof item.src === "string" ? item.src : "";
+    if (!u) continue;
+    const ct = String(item.content_type || item.type || "").toLowerCase();
+    const isMp4 = ct === "video/mp4" || !ct && /\.mp4(?:[?#]|$)/i.test(u);
+    if (!isMp4) continue;
+    const bitrate = typeof item.bitrate === "number" && Number.isFinite(item.bitrate) ? item.bitrate : 1e6;
+    mp4s.push({ url: u, bitrate });
+  }
+  if (mp4s.length === 0) return null;
+  const underCap = mp4s.filter((v) => v.bitrate <= 26e5).sort((a, b) => b.bitrate - a.bitrate);
+  if (underCap.length > 0) return underCap[0].url;
+  mp4s.sort((a, b) => a.bitrate - b.bitrate);
+  return mp4s[0].url;
+}
 function stripTagsToText(html, decode) {
   const withBreaks = html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(?:p|div|li|h[1-6]|blockquote|tr)>/gi, "\n").replace(/<[^>]+>/g, " ");
   return withBreaks.split("\n").map((l) => decode(l).trim()).filter(Boolean).join("\n").trim();
@@ -8173,6 +8192,17 @@ async function tryUnfurlSpecialUrl(rawUrl, deps) {
   if ((host === "x.com" || host === "twitter.com" || host === "mobile.twitter.com") && parts[1] === "status" && /^\d+$/.test(parts[2] || "")) {
     const handle = parts[0];
     const tweetId = parts[2];
+    const stripTrailingMediaShortlinks = (rawText, mediaDetails) => {
+      let cleaned = rawText;
+      if (Array.isArray(mediaDetails)) {
+        for (const m of mediaDetails) {
+          if (typeof m?.url === "string" && m.url) {
+            cleaned = cleaned.split(m.url).join("");
+          }
+        }
+      }
+      return cleaned.replace(/\s+$/, "").trim();
+    };
     const synRaw = await deps.fetchText(
       `${proto}//cdn.syndication.twimg.com/tweet-result?id=${tweetId}&token=a`,
       "application/json"
@@ -8183,9 +8213,44 @@ async function tryUnfurlSpecialUrl(rawUrl, deps) {
         if (syn && typeof syn.text === "string") {
           const authorName = String(syn.user?.name || handle);
           const authorHandle = `@${syn.user?.screen_name || handle}`;
-          const text = deps.decodeEntities(syn.text);
-          const mediaUrl = syn.mediaDetails?.[0]?.media_url_https || syn.photos?.[0]?.url || syn.video?.poster || null;
+          const firstMedia = Array.isArray(syn.mediaDetails) ? syn.mediaDetails[0] : void 0;
+          const text = stripTrailingMediaShortlinks(
+            deps.decodeEntities(syn.text),
+            syn.mediaDetails
+          );
+          const mediaUrl = firstMedia?.media_url_https || syn.photos?.[0]?.url || syn.video?.poster || null;
+          const mediaType = String(firstMedia?.type || (syn.video ? "video" : ""));
+          const isGif = mediaType === "animated_gif";
+          let mp4Url = null;
+          if (Array.isArray(syn.mediaDetails)) {
+            for (const m of syn.mediaDetails) {
+              if (m?.type === "video" || m?.type === "animated_gif") {
+                mp4Url = pickBestMp4Variant(m?.video_info?.variants);
+                if (mp4Url) break;
+              }
+            }
+          }
+          if (!mp4Url && syn.video?.variants) {
+            mp4Url = pickBestMp4Variant(syn.video.variants);
+          }
+          if (!mp4Url && (mediaType === "video" || mediaType === "animated_gif")) {
+            const fxRaw2 = await deps.fetchText(
+              `${proto}//api.fxtwitter.com/${encodeURIComponent(handle)}/status/${encodeURIComponent(tweetId)}`,
+              "application/json"
+            );
+            if (fxRaw2) {
+              try {
+                const fx = JSON.parse(fxRaw2);
+                const fxVid = fx?.tweet?.media?.videos?.[0];
+                if (fxVid) {
+                  mp4Url = pickBestMp4Variant(fxVid.variants) || (typeof fxVid.url === "string" ? fxVid.url : null);
+                }
+              } catch {
+              }
+            }
+          }
           const previewAssetId = mediaUrl ? await deps.cacheImage(String(mediaUrl), rawUrl) : null;
+          const videoAssetId = mp4Url && deps.cacheVideo ? await deps.cacheVideo(mp4Url, `x-${tweetId}.mp4`) : null;
           const likes = typeof syn.favorite_count === "number" ? `\u2665 ${syn.favorite_count.toLocaleString()}` : "";
           const replies = typeof syn.conversation_count === "number" ? `\u{1F4AC} ${syn.conversation_count.toLocaleString()}` : "";
           const stats = [likes, replies].filter(Boolean).join(" \xB7 ") || void 0;
@@ -8196,7 +8261,57 @@ async function tryUnfurlSpecialUrl(rawUrl, deps) {
             authorHandle,
             text,
             ...publishedAt ? { publishedAt } : {},
-            ...stats ? { stats } : {}
+            ...stats ? { stats } : {},
+            ...videoAssetId ? { videoAssetId } : {},
+            ...!videoAssetId && mp4Url ? { videoUrl: mp4Url } : {},
+            ...isGif ? { isGif: true } : {}
+          };
+          return {
+            url: rawUrl,
+            domain: "x.com",
+            kind: "social",
+            title: `${authorName} (${authorHandle}) on X`,
+            description: text,
+            siteName: "X",
+            previewAssetId,
+            social,
+            fetchedAt: deps.fetchedAt
+          };
+        }
+      } catch {
+      }
+    }
+    const fxRaw = await deps.fetchText(
+      `${proto}//api.fxtwitter.com/${encodeURIComponent(handle)}/status/${encodeURIComponent(tweetId)}`,
+      "application/json"
+    );
+    if (fxRaw) {
+      try {
+        const fx = JSON.parse(fxRaw);
+        const tw = fx?.tweet;
+        if (tw && typeof tw.text === "string") {
+          const authorName = String(tw.author?.name || handle);
+          const authorHandle = `@${tw.author?.screen_name || handle}`;
+          const text = deps.decodeEntities(tw.text).trim();
+          const fxVid = tw.media?.videos?.[0];
+          const fxPhoto = tw.media?.photos?.[0];
+          const mediaUrl = fxVid?.thumbnail_url || fxPhoto?.url || null;
+          const mp4Url = fxVid ? pickBestMp4Variant(fxVid.variants) || (typeof fxVid.url === "string" ? fxVid.url : null) : null;
+          const isGif = fxVid?.type === "gif";
+          const previewAssetId = mediaUrl ? await deps.cacheImage(String(mediaUrl), rawUrl) : null;
+          const videoAssetId = mp4Url && deps.cacheVideo ? await deps.cacheVideo(mp4Url, `x-${tweetId}.mp4`) : null;
+          const likes = typeof tw.likes === "number" ? `\u2665 ${tw.likes.toLocaleString()}` : "";
+          const replies = typeof tw.replies === "number" ? `\u{1F4AC} ${tw.replies.toLocaleString()}` : "";
+          const stats = [likes, replies].filter(Boolean).join(" \xB7 ") || void 0;
+          const social = {
+            platform: "x",
+            authorName,
+            authorHandle,
+            text,
+            ...stats ? { stats } : {},
+            ...videoAssetId ? { videoAssetId } : {},
+            ...!videoAssetId && mp4Url ? { videoUrl: mp4Url } : {},
+            ...isGif ? { isGif: true } : {}
           };
           return {
             url: rawUrl,
@@ -8309,7 +8424,9 @@ async function tryUnfurlSpecialUrl(rawUrl, deps) {
 
 ${selftext}` : title;
           const imgCandidate = (typeof d.url_overridden_by_dest === "string" && /\.(?:png|jpe?g|gif|webp)$/i.test(d.url_overridden_by_dest) ? d.url_overridden_by_dest : d.preview?.images?.[0]?.source?.url) || null;
+          const redditMp4 = typeof d.secure_media?.reddit_video?.fallback_url === "string" ? d.secure_media.reddit_video.fallback_url : typeof d.media?.reddit_video?.fallback_url === "string" ? d.media.reddit_video.fallback_url : null;
           const previewAssetId = imgCandidate ? await deps.cacheImage(String(imgCandidate), rawUrl) : null;
+          const videoAssetId = redditMp4 && deps.cacheVideo ? await deps.cacheVideo(redditMp4, `reddit-${postId}.mp4`) : null;
           const stats = [
             typeof d.score === "number" ? `\u25B2 ${d.score.toLocaleString()}` : "",
             typeof d.num_comments === "number" ? `\u{1F4AC} ${d.num_comments.toLocaleString()}` : ""
@@ -8319,7 +8436,10 @@ ${selftext}` : title;
             authorName: `r/${sub}`,
             authorHandle: d.author ? `u/${d.author}` : void 0,
             text,
-            ...stats ? { stats } : {}
+            ...stats ? { stats } : {},
+            ...videoAssetId ? { videoAssetId } : {},
+            ...!videoAssetId && redditMp4 ? { videoUrl: redditMp4 } : {},
+            ...Boolean(d.secure_media?.reddit_video?.is_gif) ? { isGif: true } : {}
           };
           return {
             url: rawUrl,
@@ -8626,7 +8746,7 @@ function extractReadableArticleText(html, decodeEntities, maxChars = 1e4) {
 var MAX_TEXT_EXCERPT_CHARS = 24e3;
 var MAX_READABLE_ARTICLE_CHARS = 1e4;
 var MAX_IMAGE_UNFURL_BYTES = 12 * 1024 * 1024;
-var MAX_VIDEO_UNFURL_BYTES = 20 * 1024 * 1024;
+var MAX_VIDEO_UNFURL_BYTES = 25 * 1024 * 1024;
 var MAX_AUDIO_UNFURL_BYTES = 20 * 1024 * 1024;
 var MAX_PDF_UNFURL_BYTES = MAX_ASSET_BYTES;
 var MAX_HTML_UNFURL_BYTES = 512 * 1024;
@@ -9021,7 +9141,7 @@ async function fetchWithSafeRedirects(rawUrl, fetchFn, opts) {
     await assertSafeUrl(currentUrl, opts);
     const response = await fetchFn(currentUrl, {
       redirect: "manual",
-      signal: AbortSignal.timeout(1e4),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 1e4),
       headers: {
         "User-Agent": "Tinking/0.7.1 (+https://github.com/bushibuilds/tinking)",
         Accept: "text/html,application/xhtml+xml,application/pdf,image/*,video/*,*/*;q=0.8"
@@ -9168,11 +9288,31 @@ var unfurlUrl = false ? async () => {
       return null;
     }
   };
+  const cacheRemoteVideo = async (vidUrl, filenameHint) => {
+    try {
+      const resolvedVidUrl = new URL(vidUrl, rawUrl).toString();
+      const vidRes = await fetchWithSafeRedirects(resolvedVidUrl, fetchFn, {
+        ...safeOpts,
+        timeoutMs: 2e4
+      });
+      if (!vidRes.response.ok) return null;
+      const vidCt = (vidRes.response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+      const safeHint = path.basename(filenameHint) || "video.mp4";
+      const vidMime = vidCt.startsWith("video/") ? vidCt : inferMimeType(safeHint, "video/mp4");
+      const vidBuf = await readResponseBufferWithLimit(vidRes.response, MAX_VIDEO_UNFURL_BYTES);
+      if (vidBuf.byteLength === 0) return null;
+      const vidAsset = storeAssetBuffer(dataDir, safeHint, vidMime, vidBuf);
+      return vidAsset.assetId;
+    } catch {
+      return null;
+    }
+  };
   const special = await tryUnfurlSpecialUrl(rawUrl, {
     dataDir,
     fetchedAt,
     decodeEntities: decodeHtmlEntities,
     cacheImage: cacheRemoteImage,
+    cacheVideo: cacheRemoteVideo,
     fetchText: async (targetUrl, accept) => {
       try {
         await assertSafeUrl(targetUrl, safeOpts);
@@ -33558,7 +33698,7 @@ function loadDocFast(store, fieldName) {
 }
 function cardChanged(a, b) {
   if (a === b) return false;
-  if (a.updatedAt !== b.updatedAt || a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.boxId !== b.boxId || a.status !== b.status || a.text !== b.text || a.color !== b.color || a.locked !== b.locked || a.author !== b.author || a.adoptedHash !== b.adoptedHash || a.lastRunAt !== b.lastRunAt || a.lastError !== b.lastError || a.meta?.measuredH !== b.meta?.measuredH || a.meta?.userResized !== b.meta?.userResized || a.meta?.userResizedH !== b.meta?.userResizedH || a.meta?.imageCardMode !== b.meta?.imageCardMode) {
+  if (a.updatedAt !== b.updatedAt || a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.boxId !== b.boxId || a.status !== b.status || a.text !== b.text || a.color !== b.color || a.locked !== b.locked || a.author !== b.author || a.adoptedHash !== b.adoptedHash || a.lastRunAt !== b.lastRunAt || a.lastError !== b.lastError || a.meta?.measuredH !== b.meta?.measuredH || a.meta?.userResized !== b.meta?.userResized || a.meta?.userResizedH !== b.meta?.userResizedH || a.meta?.imageCardMode !== b.meta?.imageCardMode || a.meta?.videoAutoplay !== b.meta?.videoAutoplay) {
     return true;
   }
   if ((a.lastOutput === null || typeof a.lastOutput !== "object") && a.lastOutput !== b.lastOutput) {
