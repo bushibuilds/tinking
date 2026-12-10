@@ -546,7 +546,8 @@ export class DispatchSupervisor {
           `Whenever the person asks you to add, map, build, arrange, wire, or attach items or images on the Field, ` +
           `actually place them on field "${job.fieldName}" using those tools (group related cards in Boxes; to arrange a whole Field use \`field_tidy\` with mode relayout and an \`order\`, ` +
           `and use \`field_add_link\` with direct image or web URLs to unfurl online images/cards onto the Field). ` +
-          `Never overwrite or delete your own running Tink ("${job.cardId}"). What you place with these tools is already on the Field: do not repeat or describe it in your reply.`;
+          `Never overwrite or delete your own running Tink ("${job.cardId}"). What you place with these tools is already on the Field: do not repeat or describe it in your reply.` +
+          (subgraph.scope && subgraph.scope.mode !== "field" ? ` You read only what is shown to you here; \`field_read\` shows the same.` : "");
 
         if (isChat) {
           const msgs = card.meta?.chatMessages ?? [];
@@ -649,6 +650,7 @@ export class DispatchSupervisor {
           prepared,
           untrustedReasons,
           withholdTools,
+          scoped: subgraph.scope ? subgraph.scope.mode !== "field" : false,
           sawCount: subgraph.sawCount ?? 0,
           sawTruncated: subgraph.sawTruncated ?? false,
         };
@@ -701,6 +703,7 @@ export class DispatchSupervisor {
           : {}),
         ...(prepared?.fileDir ? { fileDir: prepared.fileDir } : {}),
         ...(prep.withholdTools.length > 0 ? { withholdTools: prep.withholdTools } : {}),
+        ...(prep.scoped ? { scoped: true } : {}),
       });
 
       if (activeJob.canceled) return;

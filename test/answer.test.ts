@@ -5,6 +5,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { FieldStore, computeCardTrust, parseCard } from "../src/engine/index.js";
 import { parseAnswer } from "../src/engine/answer.js";
+import { pathToFileURL } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { resolveScopeMode } from "../src/engine/index.js";
 
 const withStore = async (fn: (s: FieldStore) => Promise<void>) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "fw-answer-")); try { await fn(new FieldStore(d)); } finally { fs.rmSync(d, { recursive: true, force: true }); } };
 const answers = (s: FieldStore, f: string) => s.load(f).cards.filter((c) => c.meta?.sourceStepId === "q");
@@ -32,8 +35,9 @@ describe("An AI Tink's answer is Tinks on the Field", () => {
     assert.equal(q.meta?.answerOnField, true);
     assert.ok(!doc.cards.some((c) => c.text.startsWith("∴")), "no result card for an AI Tink");
     for (const c of made) { assert.equal(c.author, "agent:claude"); assert.ok(c.x > q.x, "to the right of the question"); }
+    assert.ok(made[0].y < made[1].y && made[1].y < made[2].y && made[0].x === made[2].x, "one column, read top to bottom");
     for (const a of doc.cards) for (const b of doc.cards) if (a.id < b.id) assert.ok(!overlap(a, b), `${a.id} overlaps ${b.id}`);
-    assert.ok(doc.wires.some((w) => w.fromId === "q" && w.toId === made[0].id && w.kind === "context"), "one line from the question");
+    assert.ok(doc.wires.some((w) => w.fromId === "q" && w.toId === made[0].id && w.kind === "context" && w.label === "∴"), "one line from the question");
     assert.ok(!doc.wires.some((w) => w.kind === "flow"), "and nothing that could start a run");
     const why = doc.wires.find((w) => w.fromId === "note" && w.toId === made[0].id)!;
     assert.equal(why.label, "blocks"); assert.equal(why.kind, "context");
@@ -76,6 +80,54 @@ describe("An AI Tink's answer is Tinks on the Field", () => {
     await s.completeStep("f", { cardId: "q", output: "  ", actor: "agent:claude" });
     assert.equal(answers(s, "f").length, 1);
   }));
+
+  it("lines stay within what it reads, and never run into the person's Tinks", () => withStore(async (s) => {
+    s.putBox("f", { id: "b", title: "mine", x: 60, y: 40, w: 900, h: 500 });
+    s.putCard("f", { id: "near", text: "a note in the box", x: 90, y: 100, boxId: "b" });
+    s.putCard("f", { id: "q", text: "/ai go", x: 90, y: 260, boxId: "b" });
+    s.putCard("f", { id: "far", text: "a note it was not shown", x: 3000, y: 3000 });
+    await s.completeStep("f", { cardId: "q", output: "one\n-> near: leans on\n-> far: reaches\n---\ntwo\n<- 1", actor: "agent:claude" });
+    const doc = s.load("f"), [one, two] = answers(s, "f");
+    assert.ok(doc.wires.some((w) => w.fromId === "near" && w.toId === one.id && w.label === "leans on"), "written as an outgoing line, drawn from the person's Tink");
+    assert.ok(!doc.wires.some((w) => w.toId === "near" || w.fromId === "far" || w.toId === "far"), "nothing into the person's Tink, nothing to a Tink out of scope");
+    assert.ok(one.text.includes("-> far: reaches"), "a line that points nowhere it may is left as words");
+    assert.ok(doc.wires.some((w) => w.fromId === one.id && w.toId === two.id), "its own Tinks join either way");
+  }));
+
+  it("what it reads is one word: [all], [box], [wired], [none]", () => {
+    const mode = (text: string, boxed = true, wired = false) => resolveScopeMode({ boxId: boxed ? "b" : null } as never, parseCard(text), wired);
+    assert.equal(mode("/ai [all] what is this board?"), "field");
+    assert.equal(mode("/ai [model=opus, all] hi"), "field");
+    assert.equal(mode("/claude [none] hi"), "none");
+    assert.equal(mode("/ai [box] hi", true, true), "box");
+    assert.equal(mode("/ai [sees=wired all] hi"), "wired", "the long form wins");
+    assert.equal(mode("/ai all of these are wrong. why?"), "box", "a word outside the brackets is the question");
+    assert.equal(mode("/ai hi", true, true), "wired");
+    assert.equal(mode("/ai hi", false), "field");
+  });
+
+  it("a run that does not see the whole Field: its tools show what it was shown and hand back nothing else", async () => {
+    const root = path.resolve(import.meta.dirname, "../.."), dir = fs.mkdtempSync(path.join(os.tmpdir(), "fw-scope-"));
+    const s = new FieldStore(dir);
+    s.putBox("f", { id: "b", title: "mine", x: 60, y: 40, w: 900, h: 500 });
+    s.putCard("f", { id: "near", text: "the note in its box", x: 90, y: 100, boxId: "b" });
+    s.putCard("f", { id: "q", text: "/ai go", x: 90, y: 260, boxId: "b" });
+    s.putCard("f", { id: "far", text: "SECRET elsewhere on the Field", x: 3000, y: 3000 });
+    s.putCard("other", { id: "o", text: "SECRET on another Field", x: 80, y: 80 });
+    const { StdioClientTransport } = await import(pathToFileURL(path.join(root, "node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js")).href);
+    const client = new Client({ name: "scope-test", version: "1" }, { capabilities: {} });
+    try {
+      await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(root, "bin/tinking.mjs"), "mcp", "--data-dir", dir, "--run-card=f:q"], env: { ...process.env } }));
+      const call = async (name: string, args: Record<string, unknown>) => JSON.stringify(await client.callTool({ name, arguments: args }));
+      const read = await call("field_read", {});
+      assert.ok(read.includes("the note in its box") && !read.includes("SECRET"), "reading shows its scope only");
+      assert.ok(!(await call("field_read", { field: "other" })).includes("SECRET on another"), "another Field is closed to it");
+      for (const t of ["field_list", "field_search"]) assert.ok(!(await call(t, { query: "SECRET" })).includes("SECRET"), `${t} is closed to it`);
+      const put = await call("field_put_card", { text: "a Tink it made" });
+      assert.ok(!put.includes("SECRET") && put.includes("Done"), "a tool that writes hands back a word, not the Field");
+      assert.ok(new FieldStore(dir).load("f").cards.some((c) => c.text === "a Tink it made"), "and what it wrote is on its own Field");
+    } finally { await client.close().catch(() => {}); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
 
   it("inside a box the answer joins the box", () => withStore(async (s) => {
     s.putBox("f", { id: "b", title: "plan", x: 60, y: 40, w: 700, h: 400 });

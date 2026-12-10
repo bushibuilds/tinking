@@ -45,6 +45,14 @@ function parseAgentSpecAttrs(rawBracket: string): AgentCardSpec {
     }
   }
 
+  // What the Tink reads can be said in one word: [all] (the whole Field), [box], [wired], [none].
+  if (!rawAttrs.sees) {
+    for (const word of rawBracket.replace(attrRegex, " ").toLowerCase().split(/[\s,\[\]]+/)) {
+      if (word === "all" || word === "field") rawAttrs.sees = "field";
+      else if (word === "box" || word === "wired" || word === "none") rawAttrs.sees = word;
+      if (rawAttrs.sees) break;
+    }
+  }
   const spec: AgentCardSpec = { rawAttrs };
   if (rawAttrs.harness) spec.harness = rawAttrs.harness.toLowerCase();
   if (rawAttrs.model) spec.model = rawAttrs.model;

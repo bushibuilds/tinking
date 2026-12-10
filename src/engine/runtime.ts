@@ -1122,6 +1122,25 @@ export class ScopeIndex {
     return this.boxIds;
   }
 
+  /** An AI Tink does not read its own answer: per asker, how many answer Tinks it has, and in which box. */
+  private answers?: Map<string, { all: number; byBox: Map<string, number> }>;
+  private ownAnswers(card: Card, boxId?: string): number {
+    if (!card.meta?.answerOnField) return 0;
+    if (!this.answers) {
+      this.answers = new Map();
+      for (const c of this.doc.cards) {
+        const of = c.meta?.sourceStepId;
+        if (!of || c.author === "user") continue;
+        let a = this.answers.get(of);
+        if (!a) this.answers.set(of, (a = { all: 0, byBox: new Map() }));
+        a.all++;
+        if (c.boxId) a.byBox.set(c.boxId, (a.byBox.get(c.boxId) ?? 0) + 1);
+      }
+    }
+    const a = this.answers.get(card.id);
+    return !a ? 0 : boxId ? a.byBox.get(boxId) ?? 0 : a.all;
+  }
+
   private ensureBoxes(): Map<string, number> {
     if (!this.boxCounts) {
       const ids = this.ensureBoxIds();
@@ -1362,12 +1381,12 @@ export class ScopeIndex {
     const counts = mode === "box" || mode === "wired" ? this.ensureBoxes() : undefined;
     let sc: CardScope;
     if (mode === "none") sc = { mode, count: 0 };
-    else if (mode === "field") sc = { mode, count: Math.max(0, this.doc.cards.length - 1) };
+    else if (mode === "field") sc = { mode, count: Math.max(0, this.doc.cards.length - 1 - this.ownAnswers(card)) };
     else if (mode === "box") {
       sc =
         !card.boxId || !this.boxIds!.has(card.boxId)
           ? { mode, count: 0 }
-          : { mode, boxId: card.boxId, count: Math.max(0, (counts!.get(card.boxId) ?? 1) - 1) };
+          : { mode, boxId: card.boxId, count: Math.max(0, (counts!.get(card.boxId) ?? 1) - 1 - this.ownAnswers(card, card.boxId)) };
     } else {
       // wired: each context source card, or every member of a context source box
       let count = 0;
@@ -1462,8 +1481,10 @@ export const ANSWER_IN_TINKS =
   "A short answer, or a piece of writing the person asked for, is one card.\n" +
   "- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /ai) " +
   "belongs only where the Field has them or the person asks; otherwise write notes.\n" +
+  "- Write only what the Field does not already say. Where a card shown here already says it, point to that card " +
+  "with a wire instead of saying it again.\n" +
   "- To join a card to another, put a line under it: `<- id: why` draws a wire from that card into yours, " +
-  "`-> id: why` from yours to it. id is a card id shown here, or a number for the nth card of your reply.\n" +
+  "`-> id: why` from yours to it. id is the id of a card shown here, or a number for the nth card of your reply.\n" +
   "- `=== title` starts a box for the cards that follow.\n" +
   "Say nothing about tools, folders, this format, or what you are about to do.";
 
@@ -3208,7 +3229,14 @@ export class FieldStore {
     if (typeof asker.lastOutput !== "string") return;
     // Always an agent's: nothing a model wrote may arrive as the person's own, already trusted.
     const author: Author = /^agent:[\w.-]+$/.test(by) ? (by as Author) : "agent:ai";
-    const ops = answerOps(doc, asker, asker.lastOutput, author);
+    let shown: Set<string> | undefined;
+    try {
+      const saw = compileSubgraph(doc, asker.id, undefined);
+      shown = new Set([...saw.trustedContext, ...saw.untrustedNotes].map((e) => e.sourceId));
+    } catch {
+      // without it, a line may reach any Tink
+    }
+    const ops = answerOps(doc, asker, asker.lastOutput, author, shown);
     if (!ops) return;
     this.applyBatch(doc, ops);
     asker.meta = { ...(asker.meta ?? {}), answerOnField: true };

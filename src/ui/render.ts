@@ -862,10 +862,12 @@ export function liveScope(card: Card, idx: ClientSpatialIndex | undefined): Card
   if (!s || !idx) return s;
   const others = (m: Set<string> | undefined) => (m ? m.size - (m.has(card.id) ? 1 : 0) : 0);
   let count = 0;
-  if (s.mode === "field") count = Math.max(0, idx.cardById.size - (idx.cardById.has(card.id) ? 1 : 0));
+  if (s.mode === "field") { if (card.meta?.answerOnField) return s; count = Math.max(0, idx.cardById.size - (idx.cardById.has(card.id) ? 1 : 0)); } // with an answer on the Field, the engine's count already leaves it out
   else if (s.mode === "box") {
     const b = card.boxId ?? s.boxId;
     count = b ? others(idx.membersByBoxId.get(b)) : 0;
+    // Its own answer sits in the box with it and is not something it reads.
+    if (b && card.meta?.answerOnField) for (const id of idx.membersByBoxId.get(b) ?? []) { const c = idx.cardById.get(id); if (c && c.meta?.sourceStepId === card.id && c.author !== "user") count--; }
   } else if (s.mode === "wired") {
     for (const w of idx.getIncidentWires(card.id)) {
       if (w.toId !== card.id) continue;

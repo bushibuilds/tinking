@@ -179,11 +179,14 @@ async function main(): Promise<void> {
     case "mcp": {
       const harness = getStringFlag(parsed.flags, "harness");
       const agentName = getStringFlag(parsed.flags, "agent-name", "agent_name");
+      const runCard = getStringFlag(parsed.flags, "run-card", "run_card");
+      const cut = runCard ? runCard.lastIndexOf(":") : -1;
       await startStdioMcpServer({
         dataDir,
         cwd: process.cwd(),
         harness,
         agentName,
+        ...(runCard && cut > 0 ? { runCard: { field: runCard.slice(0, cut), cardId: runCard.slice(cut + 1) } } : {}),
       });
       return;
     }

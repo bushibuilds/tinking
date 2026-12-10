@@ -23,6 +23,7 @@ import {
   assertFieldId,
   fieldCostUsd,
   buildDocLookupIndex,
+  compileSubgraph,
   computeCardTrust,
   computeWireTrust,
   getHarnessCatalog,
@@ -247,6 +248,8 @@ export interface CreateMcpServerOptions {
   agentName?: string;
   supervisor?: DispatchSupervisor;
   onFieldChanged?: (fieldName: string) => void;
+  /** This server serves one run of an AI Tink that does not see the whole Field. */
+  runCard?: { field: string; cardId: string };
 }
 
 export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer {
@@ -294,6 +297,28 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     { name: BRAND, version: VERSION },
     { capabilities: { tools: {}, resources: {} }, instructions: agentGuide() },
   );
+
+  // You pick what an AI Tink reads, and its tools keep to that. A run of a Tink that does not see the whole
+  // Field works on its own Field only; reading shows what the Tink was shown; and what a tool hands back
+  // is a word that it is done, never the Field.
+  const run = opts.runCard;
+  if (run) {
+    type Result = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
+    const say = (text: string, isError = false): Result => ({ content: [{ type: "text", text }], ...(isError ? { isError } : {}) });
+    const widen = "To let it read the whole Field, the person adds [all] to the Tink's first line.";
+    const register = server.registerTool.bind(server) as unknown as (name: string, config: unknown, handler: (args: Record<string, unknown>, extra: unknown) => Promise<Result>) => unknown;
+    (server as unknown as { registerTool: typeof register }).registerTool = (name, config, handler) =>
+      register(name, config, async (args, extra) => {
+        if (args && typeof args === "object" && "field" in args && args.field !== undefined && args.field !== run.field) return say(`This Tink works on the Field "${run.field}" only. ${widen}`, true);
+        if (name === "field_list" || name === "field_search" || name === "field_duplicate" || name === "field_open") return say(`Not for this Tink: it reads only what it was given. ${widen}`, true);
+        if (name === "field_read") {
+          try { return say(`What this Tink can read:\n\n${compileSubgraph(store.load(run.field), run.cardId, undefined).promptEnvelope}\n\n${widen}`); }
+          catch (e) { return say(e instanceof Error ? e.message : String(e), true); }
+        }
+        const res = await handler({ ...(args ?? {}), field: run.field }, extra);
+        return res?.isError ? say(res.content?.[0]?.text ?? "It did not work.", true) : say("Done. It is on the Field.");
+      });
+  }
 
   // 1. Register MCP App Resource
   server.registerResource(
@@ -1399,6 +1424,7 @@ export async function startStdioMcpServer(opts: {
   cwd?: string;
   harness?: string;
   agentName?: string;
+  runCard?: { field: string; cardId: string };
 }): Promise<McpServer> {
   const store = new FieldStore(opts.dataDir);
   const server = createTinkingMcpServer({
@@ -1406,6 +1432,7 @@ export async function startStdioMcpServer(opts: {
     cwd: opts.cwd,
     harness: opts.harness,
     agentName: opts.agentName,
+    ...(opts.runCard ? { runCard: opts.runCard } : {}),
   });
   const transport = new StdioServerTransport();
   await server.connect(transport);

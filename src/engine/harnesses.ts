@@ -40,6 +40,8 @@ export interface HarnessRunParams {
    * holds content the owner did not write. Absent: the adapter's usual tools.
    */
   withholdTools?: readonly string[];
+  /** The Tink does not see the whole Field: its Field tools then reach no further than it does. */
+  scoped?: boolean;
 }
 
 export interface HarnessRunResult {
@@ -79,7 +81,10 @@ export function buildClaudeInvocation(params: HarnessRunParams): { args: string[
   if (params.effort) {
     args.push("--effort", params.effort);
   }
-  args.push(...buildClaudeMcpArgs(params.dataDir, params.withholdTools?.length ? { withhold: params.withholdTools } : undefined));
+  args.push(...buildClaudeMcpArgs(params.dataDir, {
+    ...(params.withholdTools?.length ? { withhold: params.withholdTools } : {}),
+    ...(params.scoped ? { runCard: `${params.fieldName}:${params.cardId}` } : {}),
+  }));
   if (params.fileDir) {
     // Only this run's own folder of in-scope PDFs, never the assets folder.
     args.push("--add-dir", params.fileDir);
@@ -300,7 +305,7 @@ export function resolveTinkingCliScript(): string | null {
 
 export function buildClaudeMcpArgs(
   dataDir?: string,
-  opts?: { withhold?: readonly string[] },
+  opts?: { withhold?: readonly string[]; runCard?: string },
 ): string[] {
   const out: string[] = [];
   if (LOCAL_MACHINE) {
@@ -314,6 +319,7 @@ export function buildClaudeMcpArgs(
         "mcp",
         "--harness=claude-code",
         ...(dataDir ? [`--data-dir=${dataDir}`] : []),
+        ...(opts?.runCard ? [`--run-card=${opts.runCard}`] : []),
       ];
       const mcpConfig = {
         mcpServers: {

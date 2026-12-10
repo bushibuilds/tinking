@@ -3,8 +3,10 @@
 // The reply is Tink text: the plain text a Tink already is, with three marks between Tinks.
 //   ---            the next Tink starts
 //   === title      a box starts; the Tinks after it go inside (=== alone ends it)
-//   <- ref: why    a line from that Tink into this one   } ref is the id of a Tink on the Field,
+//   <- ref: why    a line from that Tink into this one   } ref is the id of a Tink the AI was shown,
 //   -> ref: why    a line from this Tink to that one     } or a number: the nth Tink of this reply
+// A line to a Tink that was already on the Field always starts at that Tink, whichever way it was written:
+// the answer may lean on the person's Tinks, and never changes what one of them reads.
 // A reply with none of these is one note. Nothing here can fail: what is not a mark is text.
 //
 // Everything the reply makes is written as the agent, so what can run waits as a proposal,
@@ -66,12 +68,14 @@ const kindOf = (label: string): { kind: WireKind; label: string } => {
 
 /**
  * The changes that lay `reply` on the Field as the answer of `asker`, or null when there is nothing to lay.
- * Positions are planned here: the answer stands in columns to the right of its question, and a Tink that
- * replaces an earlier answer takes that one's place, so an answer you have arranged stays arranged.
+ * Positions are planned here: the answer stands in a column to the right of its question, read top to
+ * bottom (a long one starts a second column), and a Tink that replaces an earlier answer takes that one's
+ * place, so an answer you have arranged stays arranged.
  */
-export function answerOps(doc: FieldDocument, asker: Card, reply: string, author: Author): BatchOps | null {
+export function answerOps(doc: FieldDocument, asker: Card, reply: string, author: Author, shown?: ReadonlySet<string>): BatchOps | null {
+  // Lines reach only the Tinks it was shown (all of them when the caller does not say), so they stay within what it reads.
   const ids = new Set(doc.cards.map((c) => c.id));
-  const tinks = parseAnswer(reply, (id) => ids.has(id) && id !== asker.id);
+  const tinks = parseAnswer(reply, (id) => ids.has(id) && id !== asker.id && (!shown || shown.has(id)));
   if (tinks.length === 0) return null;
 
   // What this Tink made for this same question last time. The person's own are kept: edited, or with a line of theirs.
@@ -85,7 +89,7 @@ export function answerOps(doc: FieldDocument, asker: Card, reply: string, author
 
   const inBox = asker.boxId ?? null; // inside a box the answer joins it; boxes do not nest
   const size = estimateVisualCardSize(asker);
-  const top = asker.y, tall = Math.max(560, size.h);
+  const top = asker.y, tall = Math.max(1100, size.h);
   // To the right of the question, and of any earlier answer still standing beside it.
   const beside = all.filter((c) => !goneIds.has(c.id) && c.x > asker.x && Math.abs(c.y - top) < 1200).map((c) => c.x + estimateVisualCardSize(c).w + 56);
   let x = Math.max(asker.x + size.w + 96, ...beside), y = top, colW = 0, openBox: string | null = null, openBoxId: string | null = null;
@@ -113,13 +117,13 @@ export function answerOps(doc: FieldDocument, asker: Card, reply: string, author
   // (the question is the answer's background), so it starts nothing and there is nothing to adopt. An AI Tink
   // is passed over: a line into it would narrow what it reads to the question alone.
   const first = tinks.findIndex((t) => parseCard(t.text).kind !== "agent" && parseCard(t.text).kind !== "chat");
-  const wires: NonNullable<BatchOps["wires"]> = first < 0 ? [] : [{ fromId: asker.id, toId: newIds[first], kind: "context", author }];
+  const wires: NonNullable<BatchOps["wires"]> = first < 0 ? [] : [{ fromId: asker.id, toId: newIds[first], kind: "context", label: "∴", author }];
   const seen = new Set<string>();
   tinks.forEach((t, k) => {
     for (const l of t.lines) {
       const other = at(l.ref), me = newIds[k];
       if (!other || other === me || goneIds.has(other)) continue;
-      const [fromId, toId] = l.into ? [other, me] : [me, other], key = `${fromId}>${toId}`;
+      const [fromId, toId] = l.into || !newIds.includes(other) ? [other, me] : [me, other], key = `${fromId}>${toId}`;
       if (seen.has(key)) continue;
       seen.add(key);
       wires.push({ fromId, toId, ...kindOf(l.label), author });
