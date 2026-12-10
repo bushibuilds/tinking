@@ -12962,7 +12962,6 @@ function autoLayoutField(doc, order = []) {
 }
 
 // src/engine/answer.ts
-import { randomUUID as randomUUID2 } from "node:crypto";
 var MAX_TINKS = 24;
 var NEXT = /^\s*-{3,}\s*$/;
 var BOX = /^={3,}\s*(.*?)\s*=*\s*$/;
@@ -13034,7 +13033,7 @@ function answerOps(doc, asker, reply, author) {
   };
   const cards = [], boxes = [], newIds = [];
   tinks.forEach((t, k) => {
-    const id = `card_${randomUUID2().slice(0, 8)}`, w = widthOf(t.text), was = gone[k];
+    const id = `card_${randomUUID().slice(0, 8)}`, w = widthOf(t.text), was = gone[k];
     newIds.push(id);
     const base = { id, text: t.text, w, author, meta: { sourceStepId: asker.id, sourceTurn: turn } };
     const wantBox = inBox ? null : t.box;
@@ -13047,7 +13046,7 @@ function answerOps(doc, asker, reply, author) {
       openBox = wantBox;
       openBoxId = null;
       if (wantBox) {
-        openBoxId = `box_${randomUUID2().slice(0, 8)}`;
+        openBoxId = `box_${randomUUID().slice(0, 8)}`;
         boxes.push({ id: openBoxId, title: wantBox, x, y: top, author });
         x += 26;
         y = top + 50;

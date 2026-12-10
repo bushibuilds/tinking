@@ -12,7 +12,7 @@
 // except a Tink the person has edited or drawn a line to: that one is theirs. A follow-up is a new
 // question: its answer is added, and the earlier answer stays.
 
-import { randomUUID } from "node:crypto";
+import { randomUUID } from "./host.js"; // the host gives ids: Node here, the browser on the site
 import { DEFAULT_AGENT_W, DEFAULT_CARD_W, DEFAULT_TERM_W, WIRE_KINDS } from "../constants.js";
 import type { Author, BatchOps, Card, FieldDocument, PutCardInput, WireKind } from "../types.js";
 import { parseCard } from "./parser.js";
