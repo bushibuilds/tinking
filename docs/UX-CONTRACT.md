@@ -12,10 +12,10 @@ A role is an option, not a command: `/ai [role=reviewer] Triage these`.
 
 ## What an AI card sees (scope)
 Applies to `agent` and `chat` cards. Rule, first match wins:
-1. `[sees=none|wired|box|field]` in the card's options.
+1. One word in the card's options: `[all]` (the whole Field), `[box]`, `[wired]`, `[none]`; `[sees=none|wired|box|field]` also works.
 2. The card has an incoming `context` wire: `wired` (only what is wired, as today).
 3. The card sits in a box: `box` (every other card in that box).
-4. Otherwise: `field` (every other card in the Field).
+4. Otherwise: `none`. A loose card with nothing wired in reads only its own words; it reads the whole Field only with `[all]`.
 Flow input (flow, yes, no, watch wires) is always included as today, whatever the scope.
 The engine sets on each agent and chat card:
 `card.meta.scope = { mode: "none"|"wired"|"box"|"field", boxId?: string, count: number }`

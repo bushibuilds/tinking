@@ -39,7 +39,7 @@ export function scopeChip(s: CardScope): string {
 export function scopeSentence(s: CardScope): string {
   const pics = picturesText(s);
   const also = pics ? ` It also sees ${pics}.` : "";
-  if (s.mode === "none") return `Sees nothing else.${also}`;
+  if (s.mode === "none") return `Sees nothing else.${also} Wire Tinks in, put it in a box, or add [all] to its first line.`;
   if (s.mode === "wired") return s.count ? `Sees the ${plural(s.count, "Tink")} wired into it.${also}` : `Sees nothing yet: no Tinks are wired in.${also}`;
   if (s.mode === "box") return `Sees the ${plural(s.count, "Tink")} in this box.${also}`;
   return `Sees the whole Field (${plural(s.count, "Tink")}).${also}`;

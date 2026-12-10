@@ -930,8 +930,8 @@ function truncateText(text: string, limit: number): { text: string; truncatedCha
 const SCOPE_MODES = new Set<ScopeMode>(["none", "wired", "box", "field"]);
 
 /**
- * What an AI card sees. First match wins: `[sees=...]`, an incoming context wire (wired),
- * the box it sits in (box), otherwise the whole Field (field).
+ * What an AI card sees. First match wins: a word in brackets (`[all]`, `[sees=...]`), an incoming context
+ * wire (wired), the box it sits in (box), otherwise nothing. It reads the whole Field only when told to.
  */
 export function resolveScopeMode(
   card: Card,
@@ -942,7 +942,7 @@ export function resolveScopeMode(
   if (opt && SCOPE_MODES.has(opt as ScopeMode)) return opt as ScopeMode;
   if (hasContextWire) return "wired";
   if (card.boxId) return "box";
-  return "field";
+  return "none";
 }
 
 /** Picture facts of one card, from its stored meta (sizes and types as stored). */
@@ -1460,7 +1460,7 @@ function scopeWords(scope: CardScope, n: number, boxTitle?: string): string {
   const cards = n === 1 ? "card" : "cards";
   switch (scope.mode) {
     case "none":
-      return "no other cards (this card is set to see nothing)";
+      return "no other cards";
     case "wired":
       return `${n} ${cards} wired into it`;
     case "box":

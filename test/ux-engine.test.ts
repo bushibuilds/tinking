@@ -149,7 +149,7 @@ describe("2. Scope: what an AI card sees", () => {
         { id: "inbox_near", text: "Competitor charges $9", x: 320, y: 60 },
         { id: "inbox_far", text: "Our costs are $3 per seat", x: 620, y: 260 },
         { id: "out_note", text: "Unrelated: office party Friday", x: 1400, y: 60 },
-        { id: "field_ai", text: "/ai [harness=mock-scope] Summarise the Field", x: 1400, y: 400 },
+        { id: "field_ai", text: "/ai [harness=mock-scope all] Summarise the Field", x: 1400, y: 400 },
         { id: "none_ai", text: "/ai [harness=mock-scope sees=none] Just answer", x: 1400, y: 700 },
         { id: "wired_ai", text: "/ai [harness=mock-scope] Use the wired note", x: 1800, y: 60 },
       ],
@@ -230,7 +230,7 @@ describe("2. Scope: what an AI card sees", () => {
         cards: [
           { id: "d", text: "/data\nitem,amount\napple,3\npear,4" },
           { id: "s", text: "/compute sum amount" },
-          { id: "q", text: "/ai [harness=mock-scope] What is the total?" },
+          { id: "q", text: "/ai [harness=mock-scope all] What is the total?" },
         ],
         wires: [{ fromId: "d", toId: "s", kind: "flow" }],
       });
@@ -248,7 +248,7 @@ describe("2. Scope: what an AI card sees", () => {
         for (let i = 0; i < 60; i++) {
           cards.push({ id: `n${i}`, text: `Note ${i} ${"x".repeat(780)}`, x: (i % 10) * 300, y: 400 + Math.floor(i / 10) * 200 });
         }
-        cards.push({ id: "ask_ai", text: "/ai [harness=mock-scope-trunc] Summarise everything", x: 0, y: 0 });
+        cards.push({ id: "ask_ai", text: "/ai [harness=mock-scope-trunc all] Summarise everything", x: 0, y: 0 });
         store.batch("big", { author: "user", autoLayout: false, cards });
         const step = compileSubgraph(store.loadReadOnly("big"), "ask_ai", undefined);
         assert.equal(step.sawTruncated, true);
@@ -303,7 +303,7 @@ describe("2. Scope: what an AI card sees", () => {
           author: "user",
           cards: [
             { id: "note", text: "Budget is 40k" },
-            { id: "ch", text: "/chat [harness=mock-scope-chat model=m1] Planning" },
+            { id: "ch", text: "/chat [harness=mock-scope-chat model=m1 all] Planning" },
           ],
         });
         await store.sendChatMessage("chat", "ch", "What is the budget?", { cwd: dir, supervisor });

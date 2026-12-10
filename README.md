@@ -106,7 +106,7 @@ tinking install all
 
 `src/engine/commands.ts` is the one list of slash commands. Any other `/word` (a typo like `/comput`, or `/reviewer`) is a plain note that never runs; the card shows the closest real command.
 
-**What an AI card sees.** First match wins: `[sees=none|wired|box|field]`; an incoming `context` wire (only what is wired); the box the card sits in; otherwise the whole Field. Box and Field cards go in nearest first, owner cards as trusted context and unadopted agent cards as untrusted data, within the 800 / 32,000 character limits ("N more cards not shown" when cut). Flow input is always included. Reading the box or Field never marks the card stale and never starts a run.
+**What an AI card sees.** First match wins: `[sees=none|wired|box|field]`; an incoming `context` wire (only what is wired); the box the card sits in; otherwise nothing but its own words. `[all]` on the first line gives it the whole Field. Box and Field cards go in nearest first, owner cards as trusted context and unadopted agent cards as untrusted data, within the 800 / 32,000 character limits ("N more cards not shown" when cut). Flow input is always included. Reading the box or Field never marks the card stale and never starts a run.
 
 **Compute and conditions** with nothing wired in show "No input. Wire a data card into this one." and stay idle (a `/compute calc ...` needs no input). Unknown steps, unknown columns, bad expressions and division by zero show as plain sentences on the card with status error.
 

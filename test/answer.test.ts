@@ -28,7 +28,7 @@ describe("An AI Tink's answer is Tinks on the Field", () => {
 
   it("lays the reply beside the question, as the agent's, and the question keeps no answer of its own", () => withStore(async (s) => {
     s.putCard("f", { id: "note", text: "no pricing yet", x: 80, y: 80 });
-    s.putCard("f", { id: "q", text: "/ai what is missing?", x: 80, y: 300 });
+    s.putCard("f", { id: "q", text: "/ai [all] what is missing?", x: 80, y: 300 });
     await s.completeStep("f", { cardId: "q", output: "pricing is the blocker.\n<- note: blocks\n---\n/data\n| item | days |\n| pricing | 1 |\n---\n- [ ] decide pricing", actor: "agent:claude" });
     const doc = s.load("f"), q = doc.cards.find((c) => c.id === "q")!, made = answers(s, "f");
     assert.equal(made.length, 3);
@@ -103,7 +103,9 @@ describe("An AI Tink's answer is Tinks on the Field", () => {
     assert.equal(mode("/ai [sees=wired all] hi"), "wired", "the long form wins");
     assert.equal(mode("/ai all of these are wrong. why?"), "box", "a word outside the brackets is the question");
     assert.equal(mode("/ai hi", true, true), "wired");
-    assert.equal(mode("/ai hi", false), "field");
+    assert.equal(mode("/ai hi", false), "none", "loose and unwired, it reads nothing");
+    assert.equal(mode("/ai [all] hi", false), "field");
+    assert.equal(mode("/ai [all] hi", true, true), "field", "[all] wins anywhere");
   });
 
   it("a run that does not see the whole Field: its tools show what it was shown and hand back nothing else", async () => {

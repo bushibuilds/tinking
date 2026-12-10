@@ -2101,7 +2101,7 @@ function draftScope(text: string): { scope: CardScope; wiredIn: number } {
         ? "wired"
         : boxId
           ? "box"
-          : "field";
+          : "none";
   const others = (n: number) => Math.max(0, n - (id ? 1 : 0));
   const count =
     mode === "none"
