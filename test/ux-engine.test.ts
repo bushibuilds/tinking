@@ -185,7 +185,7 @@ describe("2. Scope: what an AI card sees", () => {
       const step = compileSubgraph(doc, "inbox_ai", undefined);
       const p = step.promptEnvelope;
       assert.match(p, /^You are answering on a card on a Tinking Field named "scope"\. You can see 3 other cards in its box "Pricing"\./);
-      assert.ok(p.includes("Do not talk about working directories"));
+      assert.ok(p.includes("laid on the Field as cards"), "an AI Tink is told its answer goes on the Field");
       assert.ok(p.includes("Competitor charges $9"));
       assert.ok(p.includes("Our costs are $3 per seat"));
       assert.ok(!p.includes("office party"), "box scope must not include cards outside the box");

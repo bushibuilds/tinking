@@ -106,6 +106,7 @@ import {
   syncSingleCardBoxMembership,
 } from "./spatial.js";
 import type { DispatchSupervisor } from "./supervisor.js";
+import { answerOps } from "./answer.js";
 
 function seedCardPlacement(
   doc: FieldDocument,
@@ -1451,18 +1452,36 @@ function scopeWords(scope: CardScope, n: number, boxTitle?: string): string {
 }
 
 /** The short opening paragraph every agent and chat prompt starts with. */
+/**
+ * How an AI Tink answers: in Tinks (answer.ts reads this format). It asks for the Field's own forms,
+ * whatever the Field is for, and names no kind of work or person.
+ */
+export const ANSWER_IN_TINKS =
+  "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n" +
+  "- One idea per card, in this Field's own voice and length. Put a line of --- between cards. " +
+  "A short answer, or a piece of writing the person asked for, is one card.\n" +
+  "- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /ai) " +
+  "belongs only where the Field has them or the person asks; otherwise write notes.\n" +
+  "- To join a card to another, put a line under it: `<- id: why` draws a wire from that card into yours, " +
+  "`-> id: why` from yours to it. id is a card id shown here, or a number for the nth card of your reply.\n" +
+  "- `=== title` starts a box for the cards that follow.\n" +
+  "Say nothing about tools, folders, this format, or what you are about to do.";
+
 export function orientationParagraph(
   doc: FieldDocument,
   scope: CardScope,
   sawCount: number,
   boxTitle?: string,
+  inChat = false,
 ): string {
   const name = doc.title || doc.name;
   return (
     `You are answering on a card on a Tinking Field named "${name}". ` +
     `You can see ${scopeWords(scope, sawCount, boxTitle)}. ` +
-    "Your reply is shown on the card to a person, so answer directly. " +
-    'Do not talk about working directories, tools you lack, or "flow input".'
+    (inChat
+      ? "Your reply is shown on the card to a person, so answer directly. " +
+        'Do not talk about working directories, tools you lack, or "flow input".'
+      : ANSWER_IN_TINKS)
   );
 }
 
@@ -1607,12 +1626,15 @@ export function compileSubgraph(
   usedChars += serializedFlow.length;
 
   const includedIds = new Set<string>();
+  // Its own answer is not context for it: it wrote those words, and it replaces them when it answers again.
+  const ownAnswer = (c: Card): boolean => c.meta?.sourceStepId === card.id && c.author !== "user";
   const pushEntry = (
     source: Card,
     viaBox?: string,
   ): void => {
     if (usedChars >= MAX_TOTAL_SUBGRAPH_CHARS) return;
     if (source.id === card.id) return;
+    if (ownAnswer(source)) return;
     includedIds.add(source.id);
     const p = parseCard(source.text);
     const trusted =
@@ -1722,7 +1744,7 @@ export function compileSubgraph(
     const candidates: Array<{ c: Card; d: number }> = [];
     if (scopeMode === "field" || scopeBox) {
       for (const c of doc.cards) {
-        if (c.id === card.id || includedIds.has(c.id)) continue;
+        if (c.id === card.id || includedIds.has(c.id) || ownAnswer(c)) continue;
         if (scopeMode === "box" && c.boxId !== card.boxId) continue;
         const dx = c.x + c.w / 2 - cx;
         const dy = c.y + c.h / 2 - cy;
@@ -2945,232 +2967,251 @@ export class FieldStore {
   batch(fieldName: string, ops: BatchOps): FieldDocument {
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
-      const now = new Date().toISOString();
-      const defaultAuthor: Author = ops.author ?? "user";
-
-      // Deletes first
-      if (ops.deleteWireIds?.length) {
-        const del = new Set(ops.deleteWireIds);
-        doc.wires = doc.wires.filter((w) => !del.has(w.id));
-      }
-      if (ops.deleteCardIds?.length) {
-        const del = new Set(ops.deleteCardIds);
-        doc.cards = doc.cards.filter((c) => !del.has(c.id));
-        doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
-      }
-      if (ops.deleteBoxIds?.length) {
-        const del = new Set(ops.deleteBoxIds);
-        doc.boxes = doc.boxes.filter((b) => !del.has(b.id));
-        for (const c of doc.cards) {
-          if (c.boxId && del.has(c.boxId)) c.boxId = null;
-        }
-        doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
-      }
-
-      // Boxes
-      if (ops.boxes?.length) {
-        for (const input of ops.boxes) {
-          const existing = input.id
-            ? doc.boxes.find((b) => b.id === input.id)
-            : undefined;
-          if (existing) {
-            existing.title = input.title;
-            if (input.x !== undefined) existing.x = input.x;
-            if (input.y !== undefined) existing.y = input.y;
-            if (input.w !== undefined) existing.w = input.w;
-            if (input.h !== undefined) existing.h = input.h;
-            if (input.color !== undefined) existing.color = input.color;
-            if (input.locked !== undefined) existing.locked = input.locked;
-          } else {
-            doc.boxes.push({
-              id: input.id || makeId("box"),
-              title: input.title,
-              x: input.x ?? 80,
-              y: input.y ?? 80,
-              w: input.w ?? DEFAULT_BOX_W,
-              h: input.h ?? DEFAULT_BOX_H,
-              color: input.color ?? "paper",
-              locked: input.locked ?? false,
-              author: input.author ?? defaultAuthor,
-            });
-          }
-        }
-      }
-
-      // Cards
-      let newCardsCount = 0;
-      let omittedXYCount = 0;
-      if (ops.cards?.length) {
-        for (const input of ops.cards) {
-          const parsed = parseCard(input.text);
-          const existing = input.id
-            ? doc.cards.find((c) => c.id === input.id)
-            : undefined;
-          if (existing) {
-            const effAuthor = input.author ?? ops.author;
-            if (existing.locked && effAuthor && effAuthor !== "user") {
-              throw new Error(`Card is locked: ${existing.id}`);
-            }
-            if (existing.text !== input.text) {
-              applyCardTextChange(existing, input.text);
-              if ((effAuthor ?? defaultAuthor) === "user") {
-                existing.author = "user";
-              } else if (effAuthor && existing.author === "user") {
-                existing.author = effAuthor;
-                existing.adoptedHash = null;
-              }
-            }
-            if (input.x !== undefined) existing.x = input.x;
-            if (input.y !== undefined) existing.y = input.y;
-            if (input.w !== undefined) existing.w = input.w;
-            if (input.h !== undefined) existing.h = input.h;
-            if (input.color !== undefined) existing.color = input.color;
-            if (input.boxId !== undefined) existing.boxId = input.boxId;
-            if (input.locked !== undefined) existing.locked = input.locked;
-            if (input.meta) {
-              existing.meta = { ...(existing.meta ?? {}), ...input.meta };
-            }
-            if (input.x !== undefined && input.y !== undefined) {
-              existing.meta = { ...(existing.meta ?? {}), pinned: true };
-            }
-            existing.updatedAt = now;
-          } else {
-            newCardsCount++;
-            if (input.x === undefined || input.y === undefined) {
-              omittedXYCount++;
-            }
-            const w =
-              input.w ??
-              (parsed.kind === "shell"
-                ? DEFAULT_TERM_W
-                : parsed.kind === "chat"
-                  ? DEFAULT_CHAT_W
-                  : parsed.kind === "agent"
-                    ? DEFAULT_AGENT_W
-                    : DEFAULT_CARD_W);
-            const h =
-              input.h ??
-              (parsed.kind === "shell"
-                ? DEFAULT_TERM_H
-                : parsed.kind === "chat"
-                  ? DEFAULT_CHAT_H
-                  : parsed.kind === "agent"
-                    ? DEFAULT_AGENT_H
-                    : DEFAULT_CARD_H);
-            const spot = seedCardPlacement(doc, input, w, h);
-            const cardAuthor = input.author ?? defaultAuthor;
-            const explicitXY = input.x !== undefined && input.y !== undefined;
-            const baseMeta =
-              input.meta || explicitXY
-                ? { ...(input.meta ?? {}), ...(explicitXY ? { pinned: true } : {}) }
-                : undefined;
-            const initMeta =
-              parsed.kind === "chat" && cardAuthor === "user"
-                ? {
-                    ...(baseMeta ?? {}),
-                    sessionId: isSafeSessionId(baseMeta?.sessionId)
-                      ? baseMeta.sessionId
-                      : randomUUID(),
-                    chatMessages: baseMeta?.chatMessages ?? [],
-                    sessionTurnCount: baseMeta?.sessionTurnCount ?? 0,
-                  }
-                : baseMeta;
-            doc.cards.push({
-              id: input.id || makeId("card"),
-              x: spot.x,
-              y: spot.y,
-              w,
-              h,
-              text: input.text,
-              color: input.color ?? defaultColorForKind(parsed.kind),
-              boxId: input.boxId ?? null,
-              locked: input.locked ?? false,
-              author: cardAuthor,
-              adoptedHash: null,
-              status: "idle",
-              lastOutput: null,
-              lastError: null,
-              lastRunAt: null,
-              createdAt: now,
-              updatedAt: now,
-              ...(initMeta ? { meta: initMeta } : {}),
-            });
-          }
-        }
-      }
-
-      // Wires
-      if (ops.wires?.length) {
-        for (const input of ops.wires) {
-          const kind = input.kind ?? "flow";
-          const existing = doc.wires.find(
-            (w) =>
-              (input.id && w.id === input.id) ||
-              (w.fromId === input.fromId && w.toId === input.toId && w.kind === kind),
-          );
-          if (existing) {
-            const effAuthor = input.author ?? ops.author;
-            const labelChanged = input.label !== undefined && input.label !== existing.label;
-            if (input.label !== undefined) existing.label = input.label;
-            if (effAuthor === "user") {
-              existing.author = "user";
-            } else if (labelChanged && effAuthor && existing.author === "user") {
-              existing.author = effAuthor;
-              existing.armedHash = null;
-            }
-          } else {
-            doc.wires.push({
-              id: input.id || makeId("wire"),
-              fromId: input.fromId,
-              toId: input.toId,
-              kind,
-              label: input.label ?? "",
-              ...(input.fromSide ? { fromSide: input.fromSide } : {}),
-              ...(input.toSide ? { toSide: input.toSide } : {}),
-              author: input.author ?? defaultAuthor,
-              armedHash: null,
-            });
-          }
-        }
-      }
-
-      if (ops.camera) {
-        doc.camera = { ...doc.camera, ...ops.camera };
-      }
-
-      // Assign spatial box membership for cards placed inside a box without explicit boxId
-      for (const c of doc.cards) {
-        if (c.boxId) continue;
-        const cx = c.x + c.w / 2;
-        const cy = c.y + c.h / 2;
-        let bestBox: Box | null = null;
-        let bestArea = Infinity;
-        for (const b of doc.boxes) {
-          if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h) {
-            const area = b.w * b.h;
-            if (area < bestArea) {
-              bestArea = area;
-              bestBox = b;
-            }
-          }
-        }
-        if (bestBox) c.boxId = bestBox.id;
-      }
-
-      const shouldAutoLayout =
-        ops.autoLayout === true ||
-        (ops.autoLayout !== false &&
-          newCardsCount > 0 &&
-          omittedXYCount / newCardsCount > 0.5);
-
-      if (shouldAutoLayout) {
-        autoLayoutField(doc);
-      } else {
-        resolveFieldOverlaps(doc);
-      }
-
+      this.applyBatch(doc, ops);
       return this.save(doc, true);
     });
+  }
+
+  /** The changes of a batch, made to a Field that is already loaded and locked. The caller saves. */
+  private applyBatch(doc: FieldDocument, ops: BatchOps): void {
+    const now = new Date().toISOString();
+    const defaultAuthor: Author = ops.author ?? "user";
+
+    // Deletes first
+    if (ops.deleteWireIds?.length) {
+      const del = new Set(ops.deleteWireIds);
+      doc.wires = doc.wires.filter((w) => !del.has(w.id));
+    }
+    if (ops.deleteCardIds?.length) {
+      const del = new Set(ops.deleteCardIds);
+      doc.cards = doc.cards.filter((c) => !del.has(c.id));
+      doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
+    }
+    if (ops.deleteBoxIds?.length) {
+      const del = new Set(ops.deleteBoxIds);
+      doc.boxes = doc.boxes.filter((b) => !del.has(b.id));
+      for (const c of doc.cards) {
+        if (c.boxId && del.has(c.boxId)) c.boxId = null;
+      }
+      doc.wires = doc.wires.filter((w) => !del.has(w.fromId) && !del.has(w.toId));
+    }
+
+    // Boxes
+    if (ops.boxes?.length) {
+      for (const input of ops.boxes) {
+        const existing = input.id
+          ? doc.boxes.find((b) => b.id === input.id)
+          : undefined;
+        if (existing) {
+          existing.title = input.title;
+          if (input.x !== undefined) existing.x = input.x;
+          if (input.y !== undefined) existing.y = input.y;
+          if (input.w !== undefined) existing.w = input.w;
+          if (input.h !== undefined) existing.h = input.h;
+          if (input.color !== undefined) existing.color = input.color;
+          if (input.locked !== undefined) existing.locked = input.locked;
+        } else {
+          doc.boxes.push({
+            id: input.id || makeId("box"),
+            title: input.title,
+            x: input.x ?? 80,
+            y: input.y ?? 80,
+            w: input.w ?? DEFAULT_BOX_W,
+            h: input.h ?? DEFAULT_BOX_H,
+            color: input.color ?? "paper",
+            locked: input.locked ?? false,
+            author: input.author ?? defaultAuthor,
+          });
+        }
+      }
+    }
+
+    // Cards
+    let newCardsCount = 0;
+    let omittedXYCount = 0;
+    if (ops.cards?.length) {
+      for (const input of ops.cards) {
+        const parsed = parseCard(input.text);
+        const existing = input.id
+          ? doc.cards.find((c) => c.id === input.id)
+          : undefined;
+        if (existing) {
+          const effAuthor = input.author ?? ops.author;
+          if (existing.locked && effAuthor && effAuthor !== "user") {
+            throw new Error(`Card is locked: ${existing.id}`);
+          }
+          if (existing.text !== input.text) {
+            applyCardTextChange(existing, input.text);
+            if ((effAuthor ?? defaultAuthor) === "user") {
+              existing.author = "user";
+            } else if (effAuthor && existing.author === "user") {
+              existing.author = effAuthor;
+              existing.adoptedHash = null;
+            }
+          }
+          if (input.x !== undefined) existing.x = input.x;
+          if (input.y !== undefined) existing.y = input.y;
+          if (input.w !== undefined) existing.w = input.w;
+          if (input.h !== undefined) existing.h = input.h;
+          if (input.color !== undefined) existing.color = input.color;
+          if (input.boxId !== undefined) existing.boxId = input.boxId;
+          if (input.locked !== undefined) existing.locked = input.locked;
+          if (input.meta) {
+            existing.meta = { ...(existing.meta ?? {}), ...input.meta };
+          }
+          if (input.x !== undefined && input.y !== undefined) {
+            existing.meta = { ...(existing.meta ?? {}), pinned: true };
+          }
+          existing.updatedAt = now;
+        } else {
+          newCardsCount++;
+          if (input.x === undefined || input.y === undefined) {
+            omittedXYCount++;
+          }
+          const w =
+            input.w ??
+            (parsed.kind === "shell"
+              ? DEFAULT_TERM_W
+              : parsed.kind === "chat"
+                ? DEFAULT_CHAT_W
+                : parsed.kind === "agent"
+                  ? DEFAULT_AGENT_W
+                  : DEFAULT_CARD_W);
+          const h =
+            input.h ??
+            (parsed.kind === "shell"
+              ? DEFAULT_TERM_H
+              : parsed.kind === "chat"
+                ? DEFAULT_CHAT_H
+                : parsed.kind === "agent"
+                  ? DEFAULT_AGENT_H
+                  : DEFAULT_CARD_H);
+          const spot = seedCardPlacement(doc, input, w, h);
+          const cardAuthor = input.author ?? defaultAuthor;
+          const explicitXY = input.x !== undefined && input.y !== undefined;
+          const baseMeta =
+            input.meta || explicitXY
+              ? { ...(input.meta ?? {}), ...(explicitXY ? { pinned: true } : {}) }
+              : undefined;
+          const initMeta =
+            parsed.kind === "chat" && cardAuthor === "user"
+              ? {
+                  ...(baseMeta ?? {}),
+                  sessionId: isSafeSessionId(baseMeta?.sessionId)
+                    ? baseMeta.sessionId
+                    : randomUUID(),
+                  chatMessages: baseMeta?.chatMessages ?? [],
+                  sessionTurnCount: baseMeta?.sessionTurnCount ?? 0,
+                }
+              : baseMeta;
+          doc.cards.push({
+            id: input.id || makeId("card"),
+            x: spot.x,
+            y: spot.y,
+            w,
+            h,
+            text: input.text,
+            color: input.color ?? defaultColorForKind(parsed.kind),
+            boxId: input.boxId ?? null,
+            locked: input.locked ?? false,
+            author: cardAuthor,
+            adoptedHash: null,
+            status: "idle",
+            lastOutput: null,
+            lastError: null,
+            lastRunAt: null,
+            createdAt: now,
+            updatedAt: now,
+            ...(initMeta ? { meta: initMeta } : {}),
+          });
+        }
+      }
+    }
+
+    // Wires
+    if (ops.wires?.length) {
+      for (const input of ops.wires) {
+        const kind = input.kind ?? "flow";
+        const existing = doc.wires.find(
+          (w) =>
+            (input.id && w.id === input.id) ||
+            (w.fromId === input.fromId && w.toId === input.toId && w.kind === kind),
+        );
+        if (existing) {
+          const effAuthor = input.author ?? ops.author;
+          const labelChanged = input.label !== undefined && input.label !== existing.label;
+          if (input.label !== undefined) existing.label = input.label;
+          if (effAuthor === "user") {
+            existing.author = "user";
+          } else if (labelChanged && effAuthor && existing.author === "user") {
+            existing.author = effAuthor;
+            existing.armedHash = null;
+          }
+        } else {
+          doc.wires.push({
+            id: input.id || makeId("wire"),
+            fromId: input.fromId,
+            toId: input.toId,
+            kind,
+            label: input.label ?? "",
+            ...(input.fromSide ? { fromSide: input.fromSide } : {}),
+            ...(input.toSide ? { toSide: input.toSide } : {}),
+            author: input.author ?? defaultAuthor,
+            armedHash: null,
+          });
+        }
+      }
+    }
+
+    if (ops.camera) {
+      doc.camera = { ...doc.camera, ...ops.camera };
+    }
+
+    // Assign spatial box membership for cards placed inside a box without explicit boxId
+    for (const c of doc.cards) {
+      if (c.boxId) continue;
+      const cx = c.x + c.w / 2;
+      const cy = c.y + c.h / 2;
+      let bestBox: Box | null = null;
+      let bestArea = Infinity;
+      for (const b of doc.boxes) {
+        if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h) {
+          const area = b.w * b.h;
+          if (area < bestArea) {
+            bestArea = area;
+            bestBox = b;
+          }
+        }
+      }
+      if (bestBox) c.boxId = bestBox.id;
+    }
+
+    const shouldAutoLayout =
+      ops.autoLayout === true ||
+      (ops.autoLayout !== false &&
+        newCardsCount > 0 &&
+        omittedXYCount / newCardsCount > 0.5);
+
+    if (shouldAutoLayout) {
+      autoLayoutField(doc);
+    } else {
+      resolveFieldOverlaps(doc);
+    }
+
+  }
+
+  /**
+   * An AI Tink's reply goes on the Field as Tinks (answer.ts); the Tink itself keeps only the question.
+   * The Field is already loaded and locked; the caller saves.
+   */
+  layAnswer(doc: FieldDocument, asker: Card, by: string): void {
+    if (typeof asker.lastOutput !== "string") return;
+    // Always an agent's: nothing a model wrote may arrive as the person's own, already trusted.
+    const author: Author = /^agent:[\w.-]+$/.test(by) ? (by as Author) : "agent:ai";
+    const ops = answerOps(doc, asker, asker.lastOutput, author);
+    if (!ops) return;
+    this.applyBatch(doc, ops);
+    asker.meta = { ...(asker.meta ?? {}), answerOnField: true };
   }
 
   adoptCard(fieldName: string, cardId: string, expectedText?: string): Card {
@@ -3658,6 +3699,11 @@ export class FieldStore {
       parsed.kind !== "shell" &&
       parsed.kind !== "agent"
     ) {
+      return;
+    }
+    // An AI Tink's words are not a result to show: they are laid on the Field as Tinks.
+    if (parsed.kind === "agent" && typeof sourceCard.lastOutput === "string") {
+      this.layAnswer(doc, sourceCard, sourceCard.meta?.receipt?.actor ?? "");
       return;
     }
 

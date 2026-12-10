@@ -314,7 +314,12 @@ export interface ChatMessage {
 export interface CardMeta {
   askOptions?: AskOption[];
   selectedOption?: string | null;
+  /** The Tink this one came from: a step's result, or one Tink of an AI Tink's answer. */
   sourceStepId?: string;
+  /** On a Tink of an answer: which turn of its AI Tink it answers (1 is the first question). */
+  sourceTurn?: number;
+  /** This AI Tink's answer was laid on the Field as Tinks, so the Tink does not show it. */
+  answerOnField?: boolean;
   attachments?: AttachmentItem[];
   unfurls?: Record<string, UnfurledLink>;
   claimedBy?: string | null;

@@ -20,6 +20,7 @@ import {
   formatUntrustedBlocks,
   LIVE_JOBS,
   liveJobKey,
+  ANSWER_IN_TINKS,
   orientationParagraph,
   withFieldLock,
   withFieldLockAsync,
@@ -483,7 +484,7 @@ export class DispatchSupervisor {
           ? doc.boxes.find((b) => b.id === subgraph.scope!.boxId)?.title
           : undefined;
         const orientation = subgraph.scope
-          ? orientationParagraph(doc, subgraph.scope, subgraph.sawCount ?? 0, boxTitle)
+          ? orientationParagraph(doc, subgraph.scope, subgraph.sawCount ?? 0, boxTitle, true) // used by /chat only
           : "";
         // Pictures and files are part of the context: a new or changed one (asset ids are content
         // hashes) changes the hash, so a resumed run sends the context and the pictures again.
@@ -545,7 +546,7 @@ export class DispatchSupervisor {
           `Whenever the person asks you to add, map, build, arrange, wire, or attach items or images on the Field, ` +
           `actually place them on field "${job.fieldName}" using those tools (group related cards in Boxes; to arrange a whole Field use \`field_tidy\` with mode relayout and an \`order\`, ` +
           `and use \`field_add_link\` with direct image or web URLs to unfurl online images/cards onto the Field). ` +
-          `Never overwrite or delete your own running Tink ("${job.cardId}"); summarize what you added in your reply.`;
+          `Never overwrite or delete your own running Tink ("${job.cardId}"). What you place with these tools is already on the Field: do not repeat or describe it in your reply.`;
 
         if (isChat) {
           const msgs = card.meta?.chatMessages ?? [];
@@ -579,15 +580,17 @@ export class DispatchSupervisor {
               ? parsed.turns
               : [parsed.body || card.text];
           const latestPrompt = turns[turns.length - 1] ?? "";
+          // A session begun before answers went on the Field is told once how to answer now.
+          const howToAnswer = card.meta?.answerOnField ? "" : `${ANSWER_IN_TINKS}\n\n`;
 
           if (!resumed) {
             promptText = `${subgraph.promptEnvelope}\n\n${fieldToolsNote}`;
             mediaForTurn = allMedia;
           } else if (ctxHash !== card.meta?.lastSentContextHash) {
-            promptText = `[Updated wired inputs on the Field]\n${wiredContextText}\n\n${fieldToolsNote}\n\n[Instruction]\n${latestPrompt}`;
+            promptText = `[Updated wired inputs on the Field]\n${wiredContextText}\n\n${howToAnswer}${fieldToolsNote}\n\n[Instruction]\n${latestPrompt}`;
             mediaForTurn = allMedia;
           } else {
-            promptText = `${fieldToolsNote}\n\n[Instruction]\n${latestPrompt}`;
+            promptText = `${howToAnswer}${fieldToolsNote}\n\n[Instruction]\n${latestPrompt}`;
           }
         }
 
@@ -802,6 +805,7 @@ export class DispatchSupervisor {
                 : {}),
             },
           };
+          if (!prep.isChat) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`);
           resolveFieldOverlaps(doc);
           this.store.save(doc, false);
           // The run's result is now on the card: Redo must never restore an older copy over it.

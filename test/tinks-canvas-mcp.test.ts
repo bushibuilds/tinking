@@ -136,8 +136,10 @@ describe("Tinks UX, 4-side ports, frameless images, resizing, and AI Field mutat
 
         const doc = store.loadReadOnly("history-of-a-whiteboard");
         assert.equal(doc.boxes.length, 1);
-        assert.equal(doc.cards.length, 3);
-        assert.equal(doc.wires.length, 1);
+        // What it built with tools, plus its reply laid beside it as one Tink with a line from the question.
+        assert.equal(doc.cards.length, 4);
+        assert.equal(doc.wires.length, 2);
+        assert.equal(doc.cards.filter((c) => c.meta?.sourceStepId === "ai_builder").length, 1);
         const aiCard = doc.cards.find((c) => c.id === "ai_builder")!;
         assert.equal(aiCard.status, "ran");
         assert.equal(aiCard.w, DEFAULT_AGENT_W);

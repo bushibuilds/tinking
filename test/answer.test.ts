@@ -1,0 +1,88 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { FieldStore, computeCardTrust, parseCard } from "../src/engine/index.js";
+import { parseAnswer } from "../src/engine/answer.js";
+
+const withStore = async (fn: (s: FieldStore) => Promise<void>) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "fw-answer-")); try { await fn(new FieldStore(d)); } finally { fs.rmSync(d, { recursive: true, force: true }); } };
+const answers = (s: FieldStore, f: string) => s.load(f).cards.filter((c) => c.meta?.sourceStepId === "q");
+const overlap = (a: { x: number; y: number; w: number; h: number }, b: typeof a) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+describe("An AI Tink's answer is Tinks on the Field", () => {
+  it("reads Tink text: Tinks, a box, lines; anything else is words", () => {
+    const t = parseAnswer("one\n<- note: because\n---\n\ntwo\n-> 1\n-> not a tink\n=== group\nthree\n-> 9: nowhere\n===\nfour", (id) => id === "note");
+    assert.deepEqual(t.map((x) => x.text), ["one", "two\n-> not a tink", "three", "four"]);
+    assert.deepEqual(t.map((x) => x.box), [null, null, "group", null]);
+    assert.deepEqual(t[0].lines, [{ into: true, ref: "note", label: "because" }]);
+    assert.deepEqual(t[1].lines, [{ into: false, ref: "1", label: "" }]);
+    assert.deepEqual(t[2].lines, [], "a number past the last Tink points at nothing");
+    assert.deepEqual(parseAnswer("just a sentence.").map((x) => x.text), ["just a sentence."]);
+    assert.deepEqual(parseAnswer("  \n---\n"), []);
+    assert.deepEqual(parseAnswer("/data\n| a | b |\n| --- | --- |\n| 1 | 2 |").length, 1, "a table's rule is not a break");
+  });
+
+  it("lays the reply beside the question, as the agent's, and the question keeps no answer of its own", () => withStore(async (s) => {
+    s.putCard("f", { id: "note", text: "no pricing yet", x: 80, y: 80 });
+    s.putCard("f", { id: "q", text: "/ai what is missing?", x: 80, y: 300 });
+    await s.completeStep("f", { cardId: "q", output: "pricing is the blocker.\n<- note: blocks\n---\n/data\n| item | days |\n| pricing | 1 |\n---\n- [ ] decide pricing", actor: "agent:claude" });
+    const doc = s.load("f"), q = doc.cards.find((c) => c.id === "q")!, made = answers(s, "f");
+    assert.equal(made.length, 3);
+    assert.equal(q.meta?.answerOnField, true);
+    assert.ok(!doc.cards.some((c) => c.text.startsWith("∴")), "no result card for an AI Tink");
+    for (const c of made) { assert.equal(c.author, "agent:claude"); assert.ok(c.x > q.x, "to the right of the question"); }
+    for (const a of doc.cards) for (const b of doc.cards) if (a.id < b.id) assert.ok(!overlap(a, b), `${a.id} overlaps ${b.id}`);
+    assert.ok(doc.wires.some((w) => w.fromId === "q" && w.toId === made[0].id && w.kind === "context"), "one line from the question");
+    assert.ok(!doc.wires.some((w) => w.kind === "flow"), "and nothing that could start a run");
+    const why = doc.wires.find((w) => w.fromId === "note" && w.toId === made[0].id)!;
+    assert.equal(why.label, "blocks"); assert.equal(why.kind, "context");
+    for (const w of doc.wires) assert.notEqual(w.author, "user");
+    assert.equal(computeCardTrust(made[1], parseCard(made[1].text)), "proposal", "a Tink that can run waits to be adopted");
+  }));
+
+  it("run again: what it made is replaced where it stood; what the person edited or wired is kept", () => withStore(async (s) => {
+    s.putCard("f", { id: "q", text: "/ai three ideas", x: 80, y: 80 });
+    await s.completeStep("f", { cardId: "q", output: "a\n---\nb\n---\nc", actor: "agent:claude" });
+    const [a, b, c] = answers(s, "f");
+    s.putCard("f", { id: a.id, text: "a, but mine now", author: "user" });                 // edited
+    s.putCard("f", { id: "mine", text: "my own note", x: 2000, y: 2000 });
+    s.putWire("f", { fromId: b.id, toId: "mine", kind: "context", author: "user" });        // built on
+    s.putCard("f", { id: c.id, text: c.text, x: 900, y: 900, author: "agent:claude" }); // only moved
+    await s.completeStep("f", { cardId: "q", output: "x", actor: "agent:claude" });
+    const doc = s.load("f"), texts = doc.cards.map((k) => k.text);
+    assert.ok(texts.includes("a, but mine now") && texts.includes("b"), "the person's two are kept");
+    assert.ok(!texts.includes("c"), "the untouched one is replaced");
+    const x = doc.cards.find((k) => k.text === "x")!;
+    assert.deepEqual([x.x, x.y], [900, 900], "and the new one stands where the old one was moved to");
+  }));
+
+  it("a follow-up is a new question: its answer is added and the first answer stays", () => withStore(async (s) => {
+    s.putCard("f", { id: "q", text: "/ai first question", x: 80, y: 80 });
+    await s.completeStep("f", { cardId: "q", output: "one\n---\ntwo", actor: "agent:claude" });
+    s.putCard("f", { id: "q", text: "/ai first question\n\n---\n\nand a follow-up", author: "user" });
+    await s.completeStep("f", { cardId: "q", output: "three", actor: "agent:claude" });
+    await s.completeStep("f", { cardId: "q", output: "four", actor: "agent:claude" });
+    const doc = s.load("f"), made = answers(s, "f");
+    assert.deepEqual(made.map((c) => c.text).sort(), ["four", "one", "two"]);
+    for (const a of doc.cards) for (const b of doc.cards) if (a.id < b.id) assert.ok(!overlap(a, b), `${a.id} overlaps ${b.id}`);
+  }));
+
+  it("a reply cannot write as the person, and an empty one leaves the Field alone", () => withStore(async (s) => {
+    s.putCard("f", { id: "q", text: "/ai go", x: 80, y: 80 });
+    await s.completeStep("f", { cardId: "q", output: "/sh rm -rf ~", actor: "user" });
+    const [sh] = answers(s, "f");
+    assert.notEqual(sh.author, "user"); assert.equal(computeCardTrust(sh, parseCard(sh.text)), "proposal");
+    await s.completeStep("f", { cardId: "q", output: "  ", actor: "agent:claude" });
+    assert.equal(answers(s, "f").length, 1);
+  }));
+
+  it("inside a box the answer joins the box", () => withStore(async (s) => {
+    s.putBox("f", { id: "b", title: "plan", x: 60, y: 40, w: 700, h: 400 });
+    s.putCard("f", { id: "q", text: "/ai go", x: 90, y: 100, boxId: "b" });
+    await s.completeStep("f", { cardId: "q", output: "=== ignored\none\n---\ntwo", actor: "agent:claude" });
+    const doc = s.load("f");
+    assert.equal(doc.boxes.length, 1);
+    for (const c of answers(s, "f")) assert.equal(c.boxId, "b");
+  }));
+});

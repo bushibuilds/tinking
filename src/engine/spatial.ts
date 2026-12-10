@@ -54,7 +54,7 @@ export function estimateVisualCardSize(
   if (card.meta?.userResizedH && card.h) {
     return { w, h: Math.max(64, Math.ceil(card.h)) };
   }
-  const hasOutput = card.lastOutput !== undefined && card.lastOutput !== null;
+  const hasOutput = card.lastOutput !== undefined && card.lastOutput !== null && !card.meta?.answerOnField;
 
   let heuristicH: number;
   if (p.kind === "shell") {

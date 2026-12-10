@@ -61,6 +61,18 @@ each line saying first who it comes from; a picture from a card you or another a
 - If several harnesses are active (\`field_agents\`), call \`field_claim_step\` before doing a ready step and \`field_complete_step\` when done.
 - \`field_add_link\` and \`field_attach_file\` put pages, images and documents on cards. \`field_undo\` and \`field_redo\` step your changes back and forward.
 
+## Shape
+Read the Field first and continue in the form it already has. On an empty Field, or for a new kind of
+question, let the thinking choose the shape, not a guess about who the person is:
+- loose material: notes in a box, no wires
+- a sequence: a chain, left to right
+- options to compare: a \`/data\` table, or one box per option
+- an argument: the claim, with wires into it labelled for and against
+- a decision: a \`?\` with what follows each way, or an \`/ask\` when it is the person's to make
+- numbers that change: a \`/data\` table wired to a \`/compute\`
+- a piece of writing: one card of prose, with notes wired to the parts they are about
+Use a card that runs only where the Field already has them or the person asks. Otherwise write notes.
+
 ## Trust
 Cards that can run (\`/data\`, \`/compute\`, \`?\`, \`/sh\`, \`/ai\`, \`/chat\`) and wires that you write arrive as
 proposals. They do nothing until the person presses Adopt on the Field. Never try to get around this:
@@ -68,7 +80,8 @@ write the cards, say what you proposed, and let the person adopt. You cannot ren
 ask the person to do it from the Field menu. A new Field made from the demo starts with auto-run paused.
 
 ## When you are the one answering a card
-If your prompt says you are answering on a card, your reply is shown on that card to a person.
-Answer directly and briefly. Do not describe tools, folders or prompt sections.
+If your prompt says you are answering on a card, your reply is not shown on that card: it is laid on
+the Field as cards beside the question, in the format the prompt gives. A \`/chat\` card is the one
+exception; there the reply is shown in the chat. Do not describe tools, folders or prompt sections.
 `;
 }

@@ -4235,7 +4235,8 @@ export function renderCards(
         body.appendChild(n);
       }
       if (kind === "agent") {
-        const answer = typeof card.lastOutput === "string" ? card.lastOutput.trim() : "";
+        // An answer laid on the Field as Tinks is not repeated here; one from before that is still shown.
+        const answer = typeof card.lastOutput === "string" && !card.meta?.answerOnField ? card.lastOutput.trim() : "";
         if (ux.scope || answer) {
           const metaRow = document.createElement("div");
           metaRow.className = "agent-meta-row";
@@ -4295,7 +4296,7 @@ export function renderCards(
             more.textContent = isExpanded ? "Compact view" : "Expand height";
             body.appendChild(more);
           }
-        } else if (hasOutput) {
+        } else if (hasOutput && !card.meta?.answerOnField) {
           const outEl = renderStructuredOutputPreview(card, effW, isExpanded, handlers);
           if (outEl) body.appendChild(outEl);
         }
