@@ -5,7 +5,7 @@
 // A published Field is untrusted wherever it is read. It is a whitelist: every value is rebuilt
 // from the fields listed here, checked one by one; anything else is dropped. Shapes that cannot
 // be a published Field are refused with one plain sentence (PublishRefusal).
-import { CARD_COLORS, WIRE_KINDS } from "../constants.js";
+import { BRAND, CARD_COLORS, WIRE_KINDS } from "../constants.js";
 import { parseCard } from "./parser.js";
 import { fieldHeadline } from "./headline.js";
 import { parseFieldBackdrop } from "../types.js";
@@ -681,6 +681,12 @@ const SIZE_KEYS = ["pinned", "measuredH", "measuredTextHash", "userResized", "us
 
 const SCOPES = new Set(["none", "wired", "box", "field"]);
 
+/**
+ * The author the runtime gives a step's `∴ Result` Tink. runtime.ts exports no constant for it:
+ * upsertResultCard writes `author: \`agent:${BRAND}\`` (src/engine/runtime.ts, line 3870).
+ */
+const RUNTIME_AUTHOR = `agent:${BRAND}`;
+
 interface ReachCard {
   id: string;
   text: string;
@@ -697,7 +703,9 @@ interface ReachCard {
  * answer whose `sourceStepId` names one (or a chat reply dropped as a Tink, `droppedFrom`); and for an AI or chat Tink, first match wins:
  * `[sees=none|wired|box|field]` (or `[all]`), then only what is wired when a context wire comes in,
  * then the box it sits in, otherwise nothing. Its own answers are never what it reads.
- * `results`: the derived Tinks that are a run's written output (kind `result`, or a `sourceStepId`).
+ * `results`: the derived Tinks that are a run's written output (kind `result`, or a `sourceStepId`),
+ * and every Tink of any kind, command Tinks included, whose `sourceStepId` or `droppedFrom` names a
+ * command or a derived Tink.
  *
  * Decided, and left as they are: a `/data file:` table is content the person put on the Field
  * (the dialog counts tables as going up); a harness Tink's own answer when nothing it was given
@@ -748,7 +756,19 @@ export function commandReach(p: { cards: ReachCard[]; wires: Array<{ fromId: str
       changed = true;
     }
   }
-  const results = new Set(p.cards.filter((c) => derived.has(c.id) && (parsed.get(c.id)!.kind === "result" || !!c.meta?.sourceStepId || !!c.meta?.droppedFrom)).map((c) => c.id));
+  // A Tink a run or a chat wrote from a command or a derived Tink is a written output, whatever it
+  // looks like: a model's answer shaped as `/sh …` or `∴ …` is its words, not the person's. Command
+  // kinds among them are already tainted for `reads` (they are in `commands`); every other kind is
+  // in `derived` by the sourceStepId/droppedFrom rule of `reads`.
+  const writtenFrom = (c: ReachCard) => {
+    const src = c.meta?.sourceStepId, from = c.meta?.droppedFrom;
+    return (!!src && tainted(src)) || (!!from && tainted(from));
+  };
+  const results = new Set(
+    p.cards
+      .filter((c) => writtenFrom(c) || (derived.has(c.id) && (parsed.get(c.id)!.kind === "result" || !!c.meta?.sourceStepId || !!c.meta?.droppedFrom)))
+      .map((c) => c.id),
+  );
   return { commands, derived, results };
 }
 
@@ -818,19 +838,29 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
   // What a command printed never leaves the computer, in any clothes (commandReach says where it went).
   const { commands, derived, results } = commandReach(doc);
   // A box an AI made, or a line it drew, from such a Tink or an answer of one: its words stay home too.
-  const S = new Set(doc.cards.filter((c) => derived.has(c.id) || derived.has(c.meta?.sourceStepId ?? "") || derived.has(c.meta?.droppedFrom ?? "")).map((c) => c.id));
+  const S = new Set(doc.cards.filter((c) => results.has(c.id) || derived.has(c.id) || derived.has(c.meta?.sourceStepId ?? "") || derived.has(c.meta?.droppedFrom ?? "")).map((c) => c.id));
   for (const c of doc.cards) if (c.boxId && S.has(c.id)) S.add(c.boxId);
   const madeFromOutput = (x: { id: string; author: string }, id = x.id) => `${x.author}`.startsWith("agent:") && S.has(id);
+  const byCardId = new Map(doc.cards.map((c) => [c.id, c]));
+  // What a run wrote from a command's output goes up without it. Only a `∴ Result (…)` Tink the
+  // runtime itself wrote keeps its first line, and only when that line is exactly the runtime's own
+  // words around the title of a source whose text goes up; anything else (a model's answer, however
+  // it is shaped, or a result of a model-written step) goes up with no text at all.
+  const resultText = (c: Card): string => {
+    if (parseCard(c.text).kind !== "result" || c.author !== RUNTIME_AUTHOR) return "";
+    const src = byCardId.get(c.meta?.sourceStepId ?? "");
+    if (!src || results.has(src.id)) return "";
+    const first = c.text.replace(/^\s+/, "").split(/\r?\n/, 1)[0]!.slice(0, 300);
+    return first === `∴ Result (${parseCard(src.text).title})` ? first : "";
+  };
   const cards = doc.cards.map((c: Card) => {
-    const isCommand = commands.has(c.id);
-    // What a run wrote from a command's output goes up without it: a `∴ Result (…)` Tink as its first
-    // line (the runtime's own words and the source's title); an answer Tink, whose every line is
-    // the output, with no text at all.
-    const text = !results.has(c.id) ? c.text : parseCard(c.text).kind === "result" ? c.text.replace(/^\s+/, "").split(/\r?\n/, 1)[0]!.slice(0, 300) : "";
+    // A command Tink a model wrote from a command's output is one of its results, not a command of the person's.
+    const isCommand = commands.has(c.id) && !results.has(c.id);
+    const text = results.has(c.id) ? resultText(c) : c.text;
     const out: Obj = { id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, text, color: c.color, boxId: c.boxId };
     if (isCommand) {
       if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.shell) commandOutputsLeftOut++;
-    } else if (derived.has(c.id)) {
+    } else if (derived.has(c.id) || results.has(c.id)) {
       if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.decision || c.meta?.chatMessages?.length || results.has(c.id)) {
         derivedOutputsLeftOut++;
       }
