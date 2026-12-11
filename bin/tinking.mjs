@@ -12977,16 +12977,21 @@ var MAX_TINKS = 24;
 var NEXT = /^\s*-{3,}\s*$/;
 var BOX = /^={3,}\s*(.*?)\s*=*\s*$/;
 var LINE = /^(<-|->)\s*([A-Za-z0-9_-]+)\s*(?::\s*(.*?))?\s*$/;
+var PLACE = /^@\s*(?:(right of|left of|below|under|above|over)\s+([A-Za-z0-9_-]+)|(-?\d{1,6})\s*,\s*(-?\d{1,6}))?\s*,?\s*(?:w\s*=?\s*(\d{2,4}))?\s*$/i;
+var SIDES = { "right of": "right", "left of": "left", below: "below", under: "below", above: "above", over: "above" };
+var QUESTION = "question";
 function parseAnswer(reply, known = () => false) {
   const tinks = [];
   let box = null;
   let text = [];
   let lines = [];
+  let place;
   const close = () => {
     const body = text.join("\n").trim();
-    if (body) tinks.push({ text: body, box, lines });
+    if (body) tinks.push({ text: body, box, lines, ...place ? { place } : {} });
     text = [];
     lines = [];
+    place = void 0;
   };
   for (const raw of reply.replace(/\r\n?/g, "\n").split("\n")) {
     if (tinks.length < MAX_TINKS - 1) {
@@ -13004,6 +13009,21 @@ function parseAnswer(reply, known = () => false) {
     const l = LINE.exec(raw);
     if (l && (/^\d+$/.test(l[2]) || known(l[2]))) {
       lines.push({ into: l[1] === "<-", ref: l[2], label: l[3] ?? "" });
+      continue;
+    }
+    const p = PLACE.exec(raw);
+    if (p && (p[1] || p[3] || p[5]) && (!p[1] || /^\d+$/.test(p[2]) || p[2].toLowerCase() === QUESTION || known(p[2]))) {
+      place = {
+        ...place ?? {},
+        ...p[1] ? { side: SIDES[p[1].toLowerCase()], ref: p[2].toLowerCase() === QUESTION ? QUESTION : p[2] } : {},
+        ...p[3] ? { at: [+p[3], +p[4]] } : {},
+        ...p[5] ? { w: Math.min(900, Math.max(160, +p[5])) } : {}
+      };
+      continue;
+    }
+    const wide = place ? /^w\s*=?\s*(\d{2,4})\s*$/i.exec(raw.trim()) : null;
+    if (wide) {
+      place = { ...place, w: Math.min(900, Math.max(160, +wide[1])) };
       continue;
     }
     text.push(raw);
@@ -13068,10 +13088,34 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {})
   };
   const cards = [], boxes = [], newIds = [];
   const sameShape = gone.length === tinks.length && !pictures.length && gone.every((c) => !c.meta?.attachments?.length);
+  const there = doc.cards.filter((c) => !goneIds.has(c.id)).map((c) => {
+    const s = estimateVisualCardSize(c);
+    return { x: c.x, y: c.y, w: s.w, h: s.h, boxId: c.boxId ?? null };
+  });
+  const rectOf = new Map(doc.cards.filter((c) => !goneIds.has(c.id)).map((c, i) => [c.id, there[i]]));
+  const GAP = 40, hits = (r) => there.some((o) => r.x < o.x + o.w + 8 && o.x < r.x + r.w + 8 && r.y < o.y + o.h + 8 && o.y < r.y + r.h + 8);
+  const placed = (t, w, h) => {
+    const p = t.place;
+    if (!p || !p.side && !p.at) return null;
+    if (p.at) {
+      const r2 = { x: asker.x + p.at[0], y: asker.y + p.at[1], w, h, boxId: inBox };
+      for (let i = 0; i < 40 && hits(r2); i++) r2.y += 30;
+      return r2;
+    }
+    const ref = p.ref === QUESTION ? asker.id : /^\d+$/.test(p.ref) ? newIds[+p.ref - 1] : p.ref, o = ref ? rectOf.get(ref) : void 0;
+    if (!o) return null;
+    const dx = p.side === "right" ? 1 : p.side === "left" ? -1 : 0, dy = p.side === "below" ? 1 : p.side === "above" ? -1 : 0;
+    const r = { x: dx > 0 ? o.x + o.w + GAP : dx < 0 ? o.x - w - GAP : o.x, y: dy > 0 ? o.y + o.h + GAP : dy < 0 ? o.y - h - GAP : o.y, w, h, boxId: inBox ?? o.boxId };
+    for (let i = 0; i < 60 && hits(r); i++) {
+      r.x += dx * 40;
+      r.y += dy * 40;
+    }
+    return r;
+  };
   tinks.forEach((t, k) => {
-    const id = `card_${randomUUID().slice(0, 8)}`, was = sameShape ? gone[k] : void 0;
+    const id = `card_${randomUUID().slice(0, 8)}`, was = sameShape && !t.place ? gone[k] : void 0;
     const pics = pictures.filter((p) => t.text.includes(`[[file:assets/${p.assetId}]]`));
-    const w = pics.length ? 320 : widthOf(t.text);
+    const w = t.place?.w ?? (pics.length ? 320 : widthOf(t.text));
     newIds.push(id);
     const meta = { sourceStepId: asker.id, sourceTurn: turn, ...pics.length ? { attachments: pics } : {} };
     const base = { id, text: t.text, w, author, meta };
@@ -13093,12 +13137,24 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {})
     }
     const words = t.text.replace(/\[\[file:[^\]]*\]\]/g, "").trim();
     const h = pics.length ? pics.reduce((sum, p) => sum + Math.round(w * (ratios[p.assetId] ?? 0.75)), 0) + (words ? 70 + Math.ceil(words.length / 40) * 20 : 8) : estimateVisualCardSize({ ...asker, id, text: t.text, w, h: 0, lastOutput: null, meta: void 0 }).h;
+    const spot = wantBox ? null : placed(t, w, h);
+    if (spot) {
+      cards.push({ ...base, x: spot.x, y: spot.y, boxId: spot.boxId });
+      there.push(spot);
+      rectOf.set(id, spot);
+      return;
+    }
     if (y > top + (openBoxId ? 50 : 0) && y + h > top + tall) {
       const bx = openBoxId;
       column();
       if (bx) y = top + 50;
     }
     cards.push({ ...base, x, y, boxId: openBoxId ?? inBox });
+    {
+      const r = { x, y, w, h, boxId: openBoxId ?? inBox };
+      there.push(r);
+      rectOf.set(id, r);
+    }
     y += h + 30;
     colW = Math.max(colW, w);
   });
@@ -14200,10 +14256,34 @@ function scopeWords(scope, n, boxTitle) {
       return `${n} other ${cards} on the Field`;
   }
 }
-var ANSWER_IN_TINKS = "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n- One idea per card, in this Field's own voice and length. Put a line of --- between cards. A short answer, or a piece of writing the person asked for, is one card.\n- Show what is better seen than read. A card can be more than words:\n  a drawing you make yourself: write the card as one <svg viewBox=...>...</svg> and it becomes a picture (plain shapes and a few words, no links, scripts or outside files; a caption may follow it). Draw the idea: the diagram, the scene, the chart, the before and after;\n  a checklist (- [ ] lines), an equation (/math), code (/code lang), a place (/map lat, lon (Label));\n  a picture, video, page, post, song or paper from the web: its address alone on a line. Only an address shown to you here or one you found by searching in this run, never one from memory.\n  Where this Field speaks in pictures, answer in pictures. Words stay for what words say best.\n- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /ai) belongs only where the Field has them or the person asks; otherwise write notes.\n- Write only what the Field does not already say. Where a card shown here already says it, point to that card with a wire instead of saying it again.\n- To join a card to another, put a line under it: `<- id: why` draws a wire from that card into yours, `-> id: why` from yours to it. id is the id of a card shown here, or a number for the nth card of your reply.\n- `=== title` starts a box for the cards that follow.\nSay nothing about tools, folders, this format, or what you are about to do.";
+var ANSWER_IN_TINKS = "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n- One idea per card, in this Field's own voice and length. Put a line of --- between cards. A short answer, or a piece of writing the person asked for, is one card.\n- Show what is better seen than read. A card can be more than words:\n  a drawing you make yourself: write the card as one <svg viewBox=...>...</svg> and it becomes a picture (plain shapes and a few words, no links, scripts or outside files; a caption may follow it). Draw the idea: the diagram, the scene, the chart, the before and after;\n  a checklist (- [ ] lines), an equation (/math), code (/code lang), a place (/map lat, lon (Label));\n  a picture, video, page, post, song or paper from the web: its address alone on a line. Only an address shown to you here or one you found by searching in this run, never one from memory.\n  Where this Field speaks in pictures, answer in pictures. Words stay for what words say best.\n- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /ai) belongs only where the Field has them or the person asks; otherwise write notes.\n- Write only what the Field does not already say. Where a card shown here already says it, point to that card with a wire instead of saying it again.\n- To join a card to another, put a line under it: `<- id: why` draws a wire from that card into yours, `-> id: why` from yours to it. id is the id of a card shown here, or a number for the nth card of your reply.\n- `=== title` starts a box for the cards that follow.\n- Where a card stands says something, and so does its size. Left alone, your cards stand in a column to the right of the question. To place one, put a line under it: `@ right of id`, `@ below id`, `@ left of id` or `@ above id` (id as for wires, or `question` for the card that asked), or `@ x,y` for a spot in the numbers of the Layout below. Add `w 480` on the same line to set its width (`@ below id, w 480`; 160 to 900; a card is 248 wide unless you say). Cards in a row share one y, and leave 40 between cards. Use it the way a person arranging a board would: steps in a row left to right, a remark beside the card it is about, what belongs together close together, the main thing wider, a comparison side by side. Read the Layout first: follow the arrangement that is there, use the empty space, and never put a card on top of another.\nSay nothing about tools, folders, this format, or what you are about to do.";
 function orientationParagraph(doc, scope, sawCount, boxTitle, inChat = false) {
   const name = doc.title || doc.name;
   return `You are answering on a card on a Tinking Field named "${name}". You can see ${scopeWords(scope, sawCount, boxTitle)}. ` + (inChat ? 'Your reply is shown on the card to a person, so answer directly. Do not talk about working directories, tools you lack, or "flow input".' : ANSWER_IN_TINKS);
+}
+function layoutSection(doc, asker, shownIds) {
+  const r = (n) => Math.round(n / 10) * 10, at = (x, y, w, h) => `${r(x - asker.x)},${r(y - asker.y)} ${r(w)}x${r(h)}`;
+  const me = estimateVisualCardSize(asker), lines = [`question (your card): 0,0 ${r(me.w)}x${r(me.h)}`];
+  const box = asker.boxId ? doc.boxes.find((b) => b.id === asker.boxId) : void 0;
+  if (box) lines.push(`the box your card is in: ${at(box.x, box.y, box.w, box.h)} (it grows to hold what you add)`);
+  const seen = /* @__PURE__ */ new Set();
+  for (const id of shownIds) {
+    if (seen.has(id) || id === asker.id || seen.size >= 60) continue;
+    const c = doc.cards.find((k) => k.id === id);
+    if (!c) continue;
+    seen.add(id);
+    const s = estimateVisualCardSize(c);
+    lines.push(`${id}: ${at(c.x, c.y, s.w, s.h)}`);
+  }
+  const near = doc.cards.filter((c) => c.id !== asker.id && !seen.has(c.id) && c.meta?.sourceStepId !== asker.id && Math.abs(c.x - asker.x) < 2400 && Math.abs(c.y - asker.y) < 1800).slice(0, 40);
+  for (const c of near) {
+    const s = estimateVisualCardSize(c);
+    lines.push(`taken: ${at(c.x, c.y, s.w, s.h)}`);
+  }
+  if (lines.length === 1 && !box) return "";
+  return `## Layout (places and sizes: x,y WIDTHxHEIGHT, in pixels from the top-left corner of your card; x grows to the right, y down)
+${lines.join("\n")}
+Unplaced, your cards start at ${r(me.w + 96)},0 and go down.`;
 }
 function stripAssetTokens(text) {
   return text.includes("[[file:") ? text.replace(/\[\[file:assets\/[^\]]+\]\]/g, "[attached file]") : text;
@@ -14592,6 +14672,8 @@ ${blocks.join("\n\n")}`
   if (omitted > 0) {
     sections.push(`${omitted} more ${omitted === 1 ? "card" : "cards"} not shown.`);
   }
+  const layout = layoutSection(doc, card, [...trustedContext, ...untrustedNotes].filter((e) => !e.outputOnly).map((e) => e.sourceId));
+  if (layout) sections.push(layout);
   const promptEnvelope = sections.join("\n\n");
   const untrustedReasons = [];
   if (untrustedNotes.length > 0) untrustedReasons.push("text or output on Tinks you did not write");
@@ -18973,7 +19055,7 @@ each line saying first who it comes from; a picture from a card you or another a
 
 ## Working well
 - Read first: \`field_list\`, \`field_search\`, \`field_read\`. Then write with \`field_batch\` (cards, boxes and wires in one call).
-- Do not guess coordinates. Omit \`x\` and \`y\`; use \`boxId\`, or \`nearCardId\` with \`placement\`. Give \`x\`, \`y\` only for a layout you have planned; explicit positions are kept.
+- Where a card stands and how big it is are part of what it says. \`field_read\` ends with a Layout: every card's place and size. Read it, then arrange what you add the way a person would: a remark beside the card it is about (\`nearCardId\` with \`placement\`), steps in a row, options side by side, what belongs together close together or in a box (\`boxId\`), the main thing wider (\`w\`). Give \`x\`, \`y\` for a layout you have planned from those numbers; explicit positions are kept. Never guess a position blind, and never put a card on top of another.
 - Put related cards in a box with a short title: one theme, three to nine cards. Six colours only: paper, sky, butter, sage, peach, lavender.
 - To arrange a whole Field, call \`field_tidy\` with \`mode: "relayout"\` and \`order\`: the ids of boxes and loose cards as a newcomer should read them, overview first, next actions last. A process is ordered by its wires. Do not rearrange a Field a person laid out unless they ask.
 - When you need a decision, use \`field_ask\` and stop; do not guess the answer.
@@ -34756,6 +34838,16 @@ ${widen}`);
       const doc = store.load(fieldName);
       const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
       const extra = [store.renderSummary(doc)];
+      if (doc.cards.length > 0) {
+        const r = (n) => Math.round(n / 10) * 10;
+        extra.push("", "## Layout (x,y WIDTHxHEIGHT in the Field's own pixels; x grows to the right, y down)");
+        for (const b of doc.boxes.slice(0, 60)) extra.push(`- box \`${b.id}\` "${b.title}": ${r(b.x)},${r(b.y)} ${r(b.w)}x${r(b.h)}`);
+        for (const c of doc.cards.slice(0, 300)) {
+          const z = estimateVisualCardSize(c);
+          extra.push(`- \`${c.id}\`: ${r(c.x)},${r(c.y)} ${r(z.w)}x${r(z.h)}${c.boxId ? ` in ${c.boxId}` : ""}`);
+        }
+        if (doc.cards.length > 300) extra.push(`- (${doc.cards.length - 300} more not listed)`);
+      }
       const readyCards = doc.cards.filter((c) => c.status === "ready");
       const askCards = doc.cards.filter((c) => c.status === "waiting_ask");
       const proposals = doc.cards.filter((c) => {
