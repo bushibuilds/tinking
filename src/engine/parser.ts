@@ -34,8 +34,11 @@ function extractTitle(firstLine: string): string {
 
 function parseAgentSpecAttrs(rawBracket: string): AgentCardSpec {
   const rawAttrs: Record<string, string> = {};
+  // A key starts only after a space, a comma or `[`, and the pattern takes that one character too:
+  // otherwise `[aaaa…]` was retried from every letter to the end, which is quadratic. (No lookbehind:
+  // older Safari cannot parse one.) `rawBracket` always begins with a space or `[`.
   const attrRegex =
-    /([a-zA-Z_][a-zA-Z0-9_-]*)\s*[=:]\s*(?:"([^"]*)"|'([^']*)'|([^\s,\]]+))/g;
+    /[\s,[]([a-zA-Z_][a-zA-Z0-9_-]*)\s*[=:]\s*(?:"([^"]*)"|'([^']*)'|([^\s,\]]+))/g;
   let m: RegExpExecArray | null;
   while ((m = attrRegex.exec(rawBracket)) !== null) {
     const key = m[1]!.toLowerCase();
@@ -77,23 +80,26 @@ function splitAgentTurns(body: string): string[] {
 const MAX_PARSE_CACHE = 65_536;
 const MAX_PARSE_CACHE_LEN = 16_384;
 const parseCache = new Map<string, ParsedCard>();
+/** Longer texts: only the last 64, so an unchanged long Tink is not parsed on every read. */
+const MAX_LONG_CACHE = 64;
+const longCache = new Map<string, ParsedCard>();
 
 export function parseCard(text: string): ParsedCard {
-  if (text.length <= MAX_PARSE_CACHE_LEN) {
-    const cached = parseCache.get(text);
-    if (cached !== undefined) return cached;
-  }
+  const long = text.length > MAX_PARSE_CACHE_LEN;
+  const cache = long ? longCache : parseCache;
+  const cached = cache.get(text);
+  if (cached !== undefined) return cached;
   const result = parseCardUncached(text);
-  if (text.length <= MAX_PARSE_CACHE_LEN) {
-    if (parseCache.size >= MAX_PARSE_CACHE) {
-      let drop = MAX_PARSE_CACHE >> 1;
-      for (const k of parseCache.keys()) {
-        parseCache.delete(k);
-        if (--drop <= 0) break;
-      }
+  if (long) {
+    if (cache.size >= MAX_LONG_CACHE) cache.delete(cache.keys().next().value!);
+  } else if (cache.size >= MAX_PARSE_CACHE) {
+    let drop = MAX_PARSE_CACHE >> 1;
+    for (const k of cache.keys()) {
+      cache.delete(k);
+      if (--drop <= 0) break;
     }
-    parseCache.set(text, result);
   }
+  cache.set(text, result);
   return result;
 }
 
@@ -165,13 +171,22 @@ function parseCardUncached(text: string): ParsedCard {
     for (let i = 0; i < rawLines.length; i++) {
       const line = rawLines[i]!;
       if (!line.includes("[")) continue;
-      const m = line.match(/^\s*[-*]?\s*\[([ xX])\]\s*(.+)$/);
+      // What /^\s*[-*]?\s*\[([ xX])\]\s*(.+)$/ found, in linear time: that pattern was quadratic
+      // on a long run of spaces. The rest after `]` needs something that is not a line end after
+      // its last line end, and only space before it.
+      const t = line.trimStart();
+      const m = t.match(/^[-*]?\s*\[([ xX])\]/);
       if (m) {
-        todos.push({
-          checked: m[1]!.toLowerCase() === "x",
-          text: m[2]!.trim(),
-          lineIndex: i,
-        });
+        const rest = t.slice(m[0].length);
+        let j = rest.length;
+        while (j-- && !isLineEnd(rest.charCodeAt(j)));
+        if (j < rest.length - 1 && !rest.slice(0, j + 1).trim()) {
+          todos.push({
+            checked: m[1]!.toLowerCase() === "x",
+            text: rest.trim(),
+            lineIndex: i,
+          });
+        }
       }
     }
   }
@@ -211,7 +226,11 @@ function parseCardUncached(text: string): ParsedCard {
     const urlRegex = /https?:\/\/[^\s)\]>]+/gi;
     let um: RegExpExecArray | null;
     while ((um = urlRegex.exec(text)) !== null) {
-      const cleaned = um[0]!.replace(/[.,;:!?]+$/, "");
+      // Trailing punctuation goes, by a loop from the end: /[.,;:!?]+$/ was quadratic on a run of dots.
+      const u = um[0]!;
+      let e = u.length;
+      while (e && ".,;:!?".includes(u[e - 1]!)) e--;
+      const cleaned = u.slice(0, e);
       if (cleaned && !urlSet.has(cleaned)) {
         urlSet.add(cleaned);
         urls.push(cleaned);
