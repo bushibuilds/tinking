@@ -1655,5 +1655,8 @@ export async function startStdioMcpServer(opts: {
   });
   const transport = new StdioServerTransport();
   await server.connect(transport);
+  // When the harness closes it, the videos still queued are dropped so the process can end.
+  server.server.onclose = () => store.close();
+  process.stdin.once("end", () => store.close());
   return server;
 }

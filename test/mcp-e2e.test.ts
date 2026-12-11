@@ -206,3 +206,100 @@ describe("MCP E2E — bundled bin/tinking.mjs stdio server", () => {
     }
   });
 });
+
+describe("the stdio server ends when its harness closes it", () => {
+  it("drops the queued videos, stops the running one, writes nothing more and exits within 2 seconds", { timeout: 30_000 }, async () => {
+    assert.ok(fs.existsSync(binPath), `Expected bundled CLI at ${binPath}`);
+    const { spawn } = await import("node:child_process");
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "tk-mcp-stdio-close-"));
+    const home = path.join(tmpDir, "home");
+    fs.mkdirSync(home);
+    // No outside request: the server's name lookup and fetch are replaced; every video takes 20 s,
+    // and gives up as a real fetch does when its request is given up on.
+    const stub = path.join(tmpDir, "stub-net.mjs");
+    fs.writeFileSync(
+      stub,
+      `import dns from "node:dns";
+dns.promises.lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+globalThis.fetch = async (input, init) => {
+  const u = new URL(String(input instanceof Request ? input.url : input));
+  if (u.hostname === "cdn.syndication.twimg.com") {
+    const id = u.searchParams.get("id");
+    return new Response(JSON.stringify({ text: "post " + id, user: { name: "A", screen_name: "a" }, mediaDetails: [{ type: "video", media_url_https: "https://pbs.twimg.com/media/" + id + ".jpg", video_info: { variants: [{ bitrate: 800000, content_type: "video/mp4", url: "https://video.twimg.com/v/" + id + ".mp4" }] } }] }), { headers: { "content-type": "application/json" } });
+  }
+  if (u.hostname === "pbs.twimg.com") return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 1]), { headers: { "content-type": "image/jpeg" } });
+  if (u.hostname === "video.twimg.com") {
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => resolve(new Response(new Uint8Array(64), { headers: { "content-type": "video/mp4" } })), 20000);
+      init?.signal?.addEventListener("abort", () => { clearTimeout(t); reject(init.signal.reason); });
+    });
+  }
+  return new Response("", { status: 599 });
+};
+`,
+    );
+    const child = spawn(process.execPath, ["--import", pathToFileURL(stub).href, binPath, "mcp", "--data-dir", tmpDir], {
+      cwd: tmpDir,
+      env: { ...process.env, HOME: home, TINKING_HOME: tmpDir },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    try {
+      let out = "";
+      let err = "";
+      const replies = new Map<number, { result?: { isError?: boolean }; error?: unknown }>();
+      child.stdout.on("data", (d) => {
+        out += d;
+        let i;
+        while ((i = out.indexOf("\n")) >= 0) {
+          const line = out.slice(0, i);
+          out = out.slice(i + 1);
+          try {
+            const m = JSON.parse(line);
+            if (m.id) replies.set(m.id, m);
+          } catch {
+            // not a message
+          }
+        }
+      });
+      child.stderr.on("data", (d) => (err += d));
+      const exited = new Promise<{ code: number | null; at: number }>((r) => child.on("exit", (code) => r({ code, at: Date.now() })));
+      const send = (m: unknown) => child.stdin.write(JSON.stringify(m) + "\n");
+      const reply = async (id: number) => {
+        const t0 = Date.now();
+        while (!replies.has(id)) {
+          if (Date.now() - t0 > 15_000) throw new Error(`no reply to ${id}: ${err.slice(0, 300)}`);
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        return replies.get(id)!;
+      };
+      send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
+      await reply(1);
+      send({ jsonrpc: "2.0", method: "notifications/initialized" });
+      for (let i = 0; i < 6; i++) {
+        send({ jsonrpc: "2.0", id: 10 + i, method: "tools/call", params: { name: "field_add_link", arguments: { field: "main", url: `https://x.com/a/status/${7000 + i}` } } });
+        const r = await reply(10 + i);
+        assert.ok(!r.error && !r.result?.isError, JSON.stringify(r).slice(0, 300));
+      }
+      const closedAt = Date.now();
+      child.stdin.end();
+      const { code, at } = await Promise.race([
+        exited,
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("still running 10 s after its input ended")), 10_000)),
+      ]);
+      const seconds = (at - closedAt) / 1000;
+      console.log(`# the stdio server ended ${seconds.toFixed(2)} s after its input ended (code ${code})`);
+      assert.equal(code, 0, err.slice(0, 300));
+      assert.ok(seconds < 2, `ended after ${seconds} s`);
+      const assets = fs.existsSync(path.join(tmpDir, "assets")) ? fs.readdirSync(path.join(tmpDir, "assets")) : [];
+      assert.deepEqual(assets.filter((n) => n.endsWith(".mp4") || n.endsWith(".tmp")), []);
+      const fields = fs.readdirSync(path.join(tmpDir, "fields"));
+      assert.deepEqual(fields.filter((n) => n.endsWith(".tmp")), []);
+      const doc = JSON.parse(fs.readFileSync(path.join(tmpDir, "fields", fields.find((n) => n.endsWith(".field.json"))!), "utf8"));
+      const posts = doc.cards.filter((c: { meta?: { unfurls?: Record<string, { previewAssetId?: string }> } }) => Object.values(c.meta?.unfurls ?? {})[0]?.previewAssetId);
+      assert.equal(posts.length, 6, "every post keeps its picture");
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

@@ -25,14 +25,14 @@ const handlers = new Proxy({ resolveAssetUrl: () => null } as Record<string, unk
 }) as unknown as RenderHandlers;
 
 /** Draws the document as the page does, and gives back the layers. */
-function draw(doc: FieldDocument, h: RenderHandlers = handlers) {
+function draw(doc: FieldDocument, h: RenderHandlers = handlers, selectedCardIds = new Set<string>()) {
   const parsed: Record<string, ParsedCard> = {};
   for (const c of doc.cards) parsed[c.id] = parseCard(c.text);
   const spatialIndex = new ClientSpatialIndex();
   spatialIndex.rebuild(doc);
   const state: RenderState = {
     snapshot: { doc, parsed, cardTrust: {}, wireTrust: {}, fields: [doc.name], presence: [] },
-    zoom: 1, selectedCardIds: new Set(), selectedBoxId: null, selectedWireId: null, focusedCardId: null,
+    zoom: 1, selectedCardIds, selectedBoxId: null, selectedWireId: null, focusedCardId: null,
     dropTargetBoxId: null, wireTargetCardId: null, fileDropCardId: null, expandedResultIds: new Set(),
     canMessage: false, draftWire: null, measuredCardHeights: new Map(), chatDrafts: new Map(),
     spatialIndex, needsInstall: true,
@@ -222,6 +222,54 @@ describe("a Tink that cannot be drawn costs one try", () => {
       console.warn = warn;
     }
     assert.deepEqual(warned, []);
+  });
+});
+
+describe("a redrawn Tink keeps its video", () => {
+  it("the very same <video> after a redraw that changes nothing about it, a new one when Autoplay is switched", () => {
+    const withAssets = new Proxy({ resolveAssetUrl: (id: string) => `/assets/${id}` } as Record<string, unknown>, {
+      get: (t, k: string) => (k in t ? t[k] : () => null),
+    }) as unknown as RenderHandlers;
+    const field = parsePublished(JSON.stringify({
+      published: 1, name: "video", title: "Video",
+      cards: [
+        { id: "clip", x: 0, y: 0, w: 240, h: 120, text: "a clip", color: "paper", boxId: null },
+        { id: "post", x: 300, y: 0, w: 240, h: 120, text: "a post", color: "paper", boxId: null },
+      ],
+      boxes: [], wires: [],
+    }));
+    const doc = publishedToDocument(field);
+    const [clip, post] = doc.cards as [FieldDocument["cards"][number], FieldDocument["cards"][number]];
+    clip.text = "a clip\n[[file:assets/0123456789-clip.mp4]]";
+    clip.meta = { attachments: [{ assetId: "0123456789-clip.mp4", name: "clip.mp4", mimeType: "video/mp4", sizeBytes: 10, kind: "video", createdAt: "2026-01-01T00:00:00.000Z" }] };
+    post.meta = {
+      unfurls: {
+        "https://x.com/a/status/1": {
+          url: "https://x.com/a/status/1", domain: "x.com", kind: "social", title: "A on X", previewAssetId: "0123456789-p.jpg",
+          social: { platform: "x", authorName: "A", authorHandle: "@a", text: "post", videoAssetId: "abcdef0123-x-1.mp4" },
+          fetchedAt: "2026-12-11T10:00:00Z",
+        },
+      },
+    } as never;
+    const videoIn = (layer: FakeElement, id: string) => {
+      const v = drawn(layer).get(id)!.all().filter((e) => e.localName === "video");
+      assert.equal(v.length, 1, `Tink ${id} holds one video`);
+      return v[0]!;
+    };
+    const first = draw(doc, withAssets).cards;
+    const before = { clip: videoIn(first, "clip"), post: videoIn(first, "post") };
+    // Selecting each Tink redraws it; neither change touches its video.
+    for (const id of ["clip", "post"]) {
+      const old = drawn(first).get(id);
+      draw(doc, withAssets, new Set([id]));
+      assert.notEqual(drawn(first).get(id), old, `Tink ${id} was redrawn`);
+      assert.equal(videoIn(first, id), before[id as "clip" | "post"], `Tink ${id} kept its video`);
+    }
+    clip.meta = { ...clip.meta, videoAutoplay: true };
+    clip.updatedAt = "2026-12-11T12:00:00.000Z";
+    draw(doc, withAssets);
+    assert.notEqual(videoIn(first, "clip"), before.clip);
+    assert.equal(videoIn(first, "post"), before.post);
   });
 });
 

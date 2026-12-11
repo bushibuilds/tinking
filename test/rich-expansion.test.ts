@@ -1,11 +1,12 @@
-import { describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import dns from "node:dns";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { deflateRawSync } from "node:zlib";
-import { compileSubgraph, FieldStore, filterCommands, matchCommand, parseCard, unfurlUrl } from "../src/engine/index.js";
+import { compileSubgraph, FieldStore, filterCommands, matchCommand, parseCard, readAssetBuffer, unfurlUrl } from "../src/engine/index.js";
+import { videoNet } from "../src/engine/media.js";
 import {
   buildCitationStrings,
   extractReadableArticleText,
@@ -569,9 +570,9 @@ describe("An X post's video is saved as a file of the Field", () => {
   });
 
   /** Runs the X unfurl against mocks, recording every address any of them is given. */
-  async function run(synJson: string | null, cacheVideo?: (u: string, hint: string) => Promise<string | null>) {
+  async function run(synJson: string | null, cacheVideo?: (list: string[], hint: string) => Promise<string | null>) {
     const asked: string[] = [];
-    const videoCalls: Array<[string, string]> = [];
+    const videoCalls: Array<[string[], string]> = [];
     const result = await tryUnfurlSpecialUrl(POST, {
       dataDir: os.tmpdir(),
       fetchedAt: "2026-12-11T10:00:00Z",
@@ -586,10 +587,10 @@ describe("An X post's video is saved as a file of the Field", () => {
       },
       ...(cacheVideo
         ? {
-            cacheVideo: async (u: string, hint: string) => {
-              asked.push(u);
-              videoCalls.push([u, hint]);
-              return cacheVideo(u, hint);
+            cacheVideo: async (list: string[], hint: string) => {
+              asked.push(...list);
+              videoCalls.push([list, hint]);
+              return cacheVideo(list, hint);
             },
           }
         : {}),
@@ -624,12 +625,13 @@ describe("An X post's video is saved as a file of the Field", () => {
     assert.deepEqual(mp4Variants([{ content_type: "video/mp4" }, { bitrate: 5 }]), []);
   });
 
-  it("saves the video once, from the best address, takes the short link out and keeps the picture", async () => {
+  it("saves the video once, best address first, takes the short link out and keeps the picture", async () => {
     const { result, videoCalls } = await run(
       syndication([videoItem("video", [vid(832_000, "low.mp4"), vid(2_176_000, "hd.mp4"), vid(10_368_000, "big.mp4")])]),
       async () => "abcdef0123-x-1234567890.mp4",
     );
-    assert.deepEqual(videoCalls, [["https://video.twimg.com/ext_tw_video/1/pu/vid/hd.mp4", "x-1234567890.mp4"]]);
+    const at = (n: string) => `https://video.twimg.com/ext_tw_video/1/pu/vid/${n}`;
+    assert.deepEqual(videoCalls, [[[at("hd.mp4"), at("low.mp4"), at("big.mp4")], "x-1234567890.mp4"]]);
     assert.equal(result?.kind, "social");
     assert.equal(result?.social?.text, "Look at this");
     assert.equal(result?.previewAssetId, "0123456789-thumb.jpg");
@@ -637,16 +639,10 @@ describe("An X post's video is saved as a file of the Field", () => {
     assert.equal(result?.social?.isGif, undefined);
   });
 
-  it("tries the next address when one is refused, and no more than three", async () => {
+  it("offers no more than three addresses", async () => {
     const variants = [vid(2_176_000, "1.mp4"), vid(1_000_000, "2.mp4"), vid(800_000, "3.mp4"), vid(500_000, "4.mp4")];
-    const second = await run(syndication([videoItem("video", variants)]), async (u) =>
-      u.endsWith("/2.mp4") ? "abcdef0123-x-1234567890.mp4" : null,
-    );
-    assert.deepEqual(second.videoCalls.map(([u]) => u.split("/").pop()), ["1.mp4", "2.mp4"]);
-    assert.equal(second.result?.social?.videoAssetId, "abcdef0123-x-1234567890.mp4");
-
     const none = await run(syndication([videoItem("video", variants)]), async () => null);
-    assert.deepEqual(none.videoCalls.map(([u]) => u.split("/").pop()), ["1.mp4", "2.mp4", "3.mp4"]);
+    assert.deepEqual(none.videoCalls.map(([list]) => list.map((u) => u.split("/").pop())), [["1.mp4", "2.mp4", "3.mp4"]]);
     assert.equal(none.result?.kind, "social");
     assert.equal(none.result?.previewAssetId, "0123456789-thumb.jpg");
     assert.equal("videoAssetId" in (none.result?.social ?? {}), false);
@@ -678,6 +674,8 @@ describe("An X post's video is saved as a file of the Field", () => {
       "http://video.twimg.com/v.mp4",
       "https://video.twimg.com.evil.example/v.mp4",
       "https://pbs.twimg.com/v.mp4",
+      "https://user:pw@video.twimg.com/v.mp4",
+      "https://video.twimg.com:8443/v.mp4",
     ]) {
       const asked: string[] = [];
       const result = await tryUnfurlSpecialUrl(POST, {
@@ -693,8 +691,8 @@ describe("An X post's video is saved as a file of the Field", () => {
           asked.push(u);
           return "0123456789-thumb.jpg";
         },
-        cacheVideo: async (u) => {
-          asked.push(u);
+        cacheVideo: async (list) => {
+          asked.push(...list);
           return "abcdef0123-x-1234567890.mp4";
         },
         decodeEntities: (s) => s,
@@ -844,5 +842,633 @@ describe("An X post's video is saved as a file of the Field", () => {
       stats: `▲ ${(10).toLocaleString()} · 💬 ${(2).toLocaleString()}`,
     });
     assert.equal(result?.previewAssetId, "0123456789-p.jpg");
+  });
+});
+
+describe("A post's video comes from X's video host only, within one time limit, two at a time", () => {
+  const V = (p: string) => `https://video.twimg.com${p}`;
+  const MP4 = (tag: string) => Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypmp42"), Buffer.from(tag)]);
+  const mp4 = (tag: string) => new Response(MP4(tag), { headers: { "content-type": "video/mp4" } });
+  const redirect = (to: string) => new Response(null, { status: 302, headers: { location: to } });
+  /** What each test leaves running is ended when it ends, so a test that breaks fails and the file ends. */
+  const ends = new Set<() => void>();
+  /** Answers only when the request is given up on (as a real fetch does then), or when the test ends. */
+  const never = (init: RequestInit) =>
+    new Promise<Response>((_, reject) => {
+      init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      ends.add(() => reject(new Error("the test ended")));
+    });
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  let dir = "";
+  let realLookup: typeof dns.promises.lookup;
+
+  /**
+   * An X post with these video addresses, through unfurlUrl. Every request that is not the post's
+   * text or picture is recorded in `asked`; video.twimg.com by https is answered by `video`, any
+   * other address by a file that must never be saved.
+   */
+  async function unfurlWith(
+    addresses: string[],
+    video: (url: string, init: RequestInit) => Response | Promise<Response>,
+    post = "https://x.com/a/status/1234567890",
+    seen = { pictures: 0 },
+  ) {
+    const asked: string[] = [];
+    const syn = JSON.stringify({
+      text: "A clip https://t.co/abc",
+      user: { name: "A", screen_name: "a" },
+      mediaDetails: [{
+        type: "video",
+        url: "https://t.co/abc",
+        media_url_https: "https://pbs.twimg.com/media/p.jpg",
+        video_info: { variants: addresses.map((url, i) => ({ bitrate: 900_000 - i, content_type: "video/mp4", url })) },
+      }],
+    });
+    const f: typeof fetch = async (input, init) => {
+      const u = new URL(String(input instanceof Request ? input.url : input));
+      if (u.hostname === "cdn.syndication.twimg.com") return new Response(syn, { headers: { "content-type": "application/json" } });
+      if (u.hostname === "pbs.twimg.com") {
+        seen.pictures++;
+        return new Response(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0]), { headers: { "content-type": "image/jpeg" } });
+      }
+      asked.push(u.href);
+      if (u.protocol === "https:" && u.host === "video.twimg.com" && !u.username) return video(u.href, init ?? {});
+      return mp4("elsewhere");
+    };
+    const t0 = Date.now();
+    const r = await unfurlUrl(dir, post, f);
+    return { r, asked, ms: Date.now() - t0 };
+  }
+  const saved = (id: unknown) => fs.readFileSync(path.join(dir, "assets", String(id))).subarray(12).toString();
+  const nothingElsewhere = () => {
+    for (const n of fs.existsSync(path.join(dir, "assets")) ? fs.readdirSync(path.join(dir, "assets")) : []) {
+      assert.ok(!fs.readFileSync(path.join(dir, "assets", n)).includes("elsewhere"), `saved a file from elsewhere: ${n}`);
+    }
+  };
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "tk-x-video-net-"));
+    realLookup = dns.promises.lookup;
+    // No name is looked up for real: every host answers a public address.
+    (dns.promises as { lookup: unknown }).lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+  });
+  afterEach(() => {
+    for (const end of ends) end();
+    ends.clear();
+    (dns.promises as { lookup: unknown }).lookup = realLookup;
+    videoNet.limitMs = 30_000;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("follows no redirect off https://video.twimg.com, saves nothing from it and tries the next address", { timeout: 10_000 }, async () => {
+    for (const away of [
+      "https://evil.example/stolen.mp4",
+      "https://video.twimg.com.evil.example/a.mp4",
+      "http://video.twimg.com/a.mp4",
+      "https://video.twimg.com:8443/a.mp4",
+      "https://u:p@video.twimg.com/a.mp4",
+    ]) {
+      const { r, asked } = await unfurlWith([V("/first.mp4"), V("/second.mp4")], (u) =>
+        u === V("/first.mp4") ? redirect(away) : u === V("/second.mp4") ? mp4("second") : new Response("no", { status: 404 }),
+      );
+      assert.deepEqual(asked, [V("/first.mp4"), V("/second.mp4")], `redirect to ${away}`);
+      assert.equal(saved(r.social?.videoAssetId), "second", `redirect to ${away}`);
+      nothingElsewhere();
+    }
+    // A chain that leaves on its second hop.
+    const chain = await unfurlWith([V("/first.mp4"), V("/second.mp4")], (u) =>
+      u === V("/first.mp4") ? redirect(V("/hop2.mp4")) : u === V("/hop2.mp4") ? redirect("https://evil.example/2.mp4") : mp4("second"),
+    );
+    assert.deepEqual(chain.asked, [V("/first.mp4"), V("/hop2.mp4"), V("/second.mp4")]);
+    assert.equal(saved(chain.r.social?.videoAssetId), "second");
+    nothingElsewhere();
+  });
+
+  it("asks no first address with a user name or a port, and follows a redirect that stays on https://video.twimg.com", { timeout: 10_000 }, async () => {
+    const first = await unfurlWith(
+      ["https://u:p@video.twimg.com/a.mp4", "https://video.twimg.com:8443/b.mp4", V("/good.mp4")],
+      (u) => (u === V("/good.mp4") ? mp4("good") : mp4("elsewhere")),
+    );
+    assert.deepEqual(first.asked, [V("/good.mp4")]);
+    assert.equal(saved(first.r.social?.videoAssetId), "good");
+
+    const moved = await unfurlWith([V("/a.mp4")], (u) => (u === V("/a.mp4") ? redirect("/moved.mp4") : mp4("moved")));
+    assert.deepEqual(moved.asked, [V("/a.mp4"), V("/moved.mp4")]);
+    assert.equal(saved(moved.r.social?.videoAssetId), "moved");
+  });
+
+  it("tries the next address when one is refused, stops at the first saved, and stores an .mp4 of type video/mp4", { timeout: 10_000 }, async () => {
+    const { r, asked } = await unfurlWith([V("/1.mp4"), V("/2.mp4"), V("/3.mp4")], (u) =>
+      u === V("/1.mp4") ? new Response("<html></html>", { headers: { "content-type": "text/html" } }) : mp4(u.slice(-5)),
+    );
+    assert.deepEqual(asked, [V("/1.mp4"), V("/2.mp4")]);
+    const id = String(r.social?.videoAssetId);
+    assert.equal(saved(id), "2.mp4");
+    assert.match(id, /^[0-9a-f]{10}-x-1234567890\.mp4$/);
+    assert.equal(readAssetBuffer(dir, id).mimeType, "video/mp4");
+    assert.ok(r.previewAssetId);
+  });
+
+  /** A 302 with a 60 MiB body, counting what is read of it. */
+  const bigRedirect = (to: string, log: { read: number; cancelled: number }) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        pull(c) {
+          if (log.read >= 60 * 1024 * 1024) return c.close();
+          log.read += 64 * 1024;
+          c.enqueue(new Uint8Array(64 * 1024));
+        },
+        cancel: () => void log.cancelled++,
+      }),
+      { status: 302, headers: { location: to } },
+    );
+
+  it("cancels the body of every redirect, followed or refused, for the video and for the other callers", { timeout: 10_000 }, async () => {
+    const log = { read: 0, cancelled: 0 };
+    const { r } = await unfurlWith([V("/away.mp4"), V("/moved.mp4")], (u) =>
+      u === V("/away.mp4")
+        ? bigRedirect("https://evil.example/a.mp4", log)
+        : u === V("/moved.mp4")
+          ? bigRedirect(V("/ok.mp4"), log)
+          : mp4("ok"),
+    );
+    assert.equal(saved(r.social?.videoAssetId), "ok");
+    assert.equal(log.cancelled, 2, "both redirects' bodies are cancelled");
+    assert.ok(log.read < 300 * 1024, `read ${log.read} bytes of the redirects' bodies`);
+
+    // A web page and its preview picture, each behind a redirect.
+    const page = { read: 0, cancelled: 0 };
+    const f: typeof fetch = async (input) => {
+      const u = String(input instanceof Request ? input.url : input);
+      if (u === "https://site.example/a") return bigRedirect("https://site.example/page", page);
+      if (u === "https://site.example/page") {
+        return new Response('<html><head><title>T</title><meta property="og:image" content="https://site.example/i"></head></html>', {
+          headers: { "content-type": "text/html" },
+        });
+      }
+      if (u === "https://site.example/i") return bigRedirect("https://site.example/i.png", page);
+      if (u === "https://site.example/i.png") return new Response(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0]), { headers: { "content-type": "image/png" } });
+      return new Response("no", { status: 404 });
+    };
+    const link = await unfurlUrl(dir, "https://site.example/a", f);
+    assert.equal(link.title, "T");
+    assert.ok(link.previewAssetId);
+    assert.equal(page.cancelled, 2);
+    assert.ok(page.read < 300 * 1024, `read ${page.read} bytes`);
+  });
+
+  it("cancels the body of a response it gives up on", { timeout: 10_000 }, async () => {
+    const cancelled: string[] = [];
+    const body = (name: string) =>
+      new ReadableStream<Uint8Array>({
+        pull: () => sleep(5),
+        cancel: () => void cancelled.push(name),
+      });
+    const { r } = await unfurlWith([V("/404.mp4"), V("/html.mp4"), V("/ok.mp4")], (u) =>
+      u === V("/404.mp4")
+        ? new Response(body("404"), { status: 404, headers: { "content-type": "video/mp4" } })
+        : u === V("/html.mp4")
+          ? new Response(body("html"), { headers: { "content-type": "text/html" } })
+          : mp4("ok"),
+    );
+    assert.deepEqual(cancelled, ["404", "html"]);
+    assert.equal(saved(r.social?.videoAssetId), "ok");
+  });
+
+  it("three addresses that never finish end at one limit, with the picture and no video", { timeout: 3_000 }, async () => {
+    videoNet.limitMs = 100;
+    const { r, asked, ms } = await unfurlWith([V("/1.mp4"), V("/2.mp4"), V("/3.mp4")], (_u, init) => never(init));
+    assert.deepEqual(asked, [V("/1.mp4")], "no address is tried after the limit");
+    assert.ok(ms >= 90 && ms < 2_000, `took ${ms} ms`);
+    assert.ok(r.previewAssetId);
+    assert.equal("videoAssetId" in (r.social ?? {}), false);
+    assert.equal("isGif" in (r.social ?? {}), false);
+  });
+
+  it("a slow first address leaves the second only what is left of the limit", { timeout: 3_000 }, async () => {
+    videoNet.limitMs = 400;
+    let secondHad = -1;
+    const { r, asked } = await unfurlWith([V("/slow.mp4"), V("/second.mp4")], async (u, init) => {
+      if (u === V("/slow.mp4")) {
+        await sleep(250);
+        return new Response("no", { status: 404 });
+      }
+      const t = Date.now();
+      return never(init).finally(() => (secondHad = Date.now() - t));
+    });
+    assert.deepEqual(asked, [V("/slow.mp4"), V("/second.mp4")]);
+    assert.ok(secondHad >= 0 && secondHad < 300, `the second address had ${secondHad} ms of a 400 ms limit after 250 ms were spent`);
+    assert.equal("videoAssetId" in (r.social ?? {}), false);
+  });
+
+  it("after the limit no bytes arrive", { timeout: 3_000 }, async () => {
+    videoNet.limitMs = 100;
+    let sent = 0;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const { r, ms } = await unfurlWith([V("/dribble.mp4")], (_u, init) => {
+      // Like a real fetch: giving up on the request also ends its body.
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          timer = setInterval(() => {
+            c.enqueue(new Uint8Array(512));
+            sent += 512;
+          }, 10);
+          ends.add(() => {
+            clearInterval(timer);
+            c.error(new Error("the test ended"));
+          });
+          init.signal?.addEventListener("abort", () => {
+            clearInterval(timer);
+            c.error(init.signal?.reason);
+          });
+        },
+        cancel: () => clearInterval(timer),
+      });
+      return new Response(body, { headers: { "content-type": "video/mp4" } });
+    });
+    const atEnd = sent;
+    await sleep(60);
+    clearInterval(timer);
+    assert.equal(sent, atEnd, "bytes kept arriving after the limit");
+    assert.ok(ms < 2_000, `took ${ms} ms`);
+    assert.ok(r.previewAssetId);
+    assert.equal("videoAssetId" in (r.social ?? {}), false);
+  });
+
+  it("eight posts at once: two downloads at a time, all eight end, in the order they came; pictures do not wait", { timeout: 10_000 }, async () => {
+    let inFlight = 0;
+    let most = 0;
+    const started: string[] = [];
+    const seen = { pictures: 0 };
+    let picturesWhenThirdStarted = -1;
+    const video = (u: string) => {
+      started.push(u.split("/").pop()!);
+      if (started.length === 3) picturesWhenThirdStarted = seen.pictures;
+      most = Math.max(most, ++inFlight);
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          setTimeout(() => {
+            c.enqueue(MP4(u));
+            c.close();
+            inFlight--;
+          }, 10);
+        },
+      });
+      return new Response(body, { headers: { "content-type": "video/mp4" } });
+    };
+    const rs = await Promise.all(
+      Array.from({ length: 8 }, (_, i) => unfurlWith([V(`/v${i}.mp4`)], video, `https://x.com/a/status/${1000 + i}`, seen)),
+    );
+    assert.equal(most, 2);
+    assert.deepEqual(started, Array.from({ length: 8 }, (_, i) => `v${i}.mp4`));
+    assert.equal(rs.filter(({ r }) => r.social?.videoAssetId).length, 8);
+    assert.equal(picturesWhenThirdStarted, 8);
+  });
+});
+
+describe("An X post's picture and video", () => {
+  it("are saved at the same time, not one after the other", async () => {
+    const events: string[] = [];
+    const slow = async (name: string, id: string) => {
+      events.push(`${name} starts`);
+      await new Promise((r) => setTimeout(r, 10));
+      events.push(`${name} ends`);
+      return id;
+    };
+    const result = await tryUnfurlSpecialUrl("https://x.com/a/status/42", {
+      dataDir: os.tmpdir(),
+      fetchedAt: "2026-12-11T10:00:00Z",
+      fetchText: async (u) =>
+        u.includes("cdn.syndication.twimg.com")
+          ? JSON.stringify({
+              text: "t",
+              user: { name: "A", screen_name: "a" },
+              mediaDetails: [{
+                type: "video",
+                media_url_https: "https://pbs.twimg.com/media/p.jpg",
+                video_info: { variants: [{ bitrate: 800_000, content_type: "video/mp4", url: "https://video.twimg.com/v.mp4" }] },
+              }],
+            })
+          : null,
+      cacheImage: () => slow("picture", "0123456789-p.jpg"),
+      cacheVideo: () => slow("video", "abcdef0123-x-42.mp4"),
+      decodeEntities: (s) => s,
+    });
+    assert.deepEqual(events.slice(0, 2).sort(), ["picture starts", "video starts"]);
+    assert.equal(result?.previewAssetId, "0123456789-p.jpg");
+    assert.equal(result?.social?.videoAssetId, "abcdef0123-x-42.mp4");
+  });
+});
+
+describe("The sync delta", () => {
+  it("counts a change of the Autoplay switch alone as a change", async () => {
+    await withTempStore(async (store, dir) => {
+      const c = store.putCard("main", { text: "a video", author: "user" });
+      // The clock stands still, so the switch is the only thing that differs between the two saves.
+      mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-11T12:00:00Z") });
+      try {
+        const put = (videoAutoplay: boolean) =>
+          handleAppSync(
+            store,
+            {
+              action: "put_card",
+              field: "main",
+              clientRevision: store.load("main").revision,
+              card: { id: c.id, text: c.text, color: c.color, meta: { videoAutoplay } },
+            },
+            { cwd: dir },
+          ) as Promise<{ delta?: true; updatedCards?: Array<{ id: string; updatedAt: string; meta?: { videoAutoplay?: unknown } }> }>;
+        const on = await put(true);
+        const off = await put(false);
+        assert.equal(off.delta, true);
+        const card = off.updatedCards?.find((x) => x.id === c.id);
+        assert.ok(card, "the switched Tink is in the delta");
+        assert.equal(card.meta?.videoAutoplay, false);
+        assert.equal(card.updatedAt, on.updatedCards?.find((x) => x.id === c.id)?.updatedAt);
+      } finally {
+        mock.timers.reset();
+      }
+    });
+  });
+});
+
+describe("A post shows its text and picture at once; its video lands later", () => {
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  const POST = (id: number) => `https://x.com/a/status/${id}`;
+  const V = (id: number) => `https://video.twimg.com/v${id}.mp4`;
+  const MP4 = (tag: string) => Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypmp42"), Buffer.from(tag)]);
+  const ends = new Set<() => void>();
+  let realLookup: typeof dns.promises.lookup;
+
+  /**
+   * Video answers the test lets go: each waits for `go()`, gives up as a real fetch does when its
+   * request is given up on, and ends when the test ends. `asked` and `stopped` record the addresses.
+   */
+  function gate() {
+    let open = false;
+    const waiting = new Set<() => void>();
+    const asked: string[] = [];
+    const stopped: string[] = [];
+    let inFlight = 0;
+    let most = 0;
+    const answer = (u: string, init: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        asked.push(u);
+        most = Math.max(most, ++inFlight);
+        const send = () => {
+          inFlight--;
+          resolve(new Response(MP4(u), { headers: { "content-type": "video/mp4" } }));
+        };
+        init.signal?.addEventListener("abort", () => {
+          stopped.push(u);
+          inFlight--;
+          reject(init.signal?.reason);
+        });
+        ends.add(() => reject(new Error("the test ended")));
+        if (open) send();
+        else waiting.add(send);
+      });
+    return {
+      answer,
+      asked,
+      stopped,
+      most: () => most,
+      go() {
+        open = true;
+        for (const send of waiting) send();
+        waiting.clear();
+      },
+    };
+  }
+  type Gate = ReturnType<typeof gate>;
+
+  const xFetch =
+    (id: number, video: Gate, type = "video"): typeof fetch =>
+    async (input, init) => {
+      const u = new URL(String(input instanceof Request ? input.url : input));
+      if (u.hostname === "cdn.syndication.twimg.com") {
+        return new Response(
+          JSON.stringify({
+            text: `post ${id} https://t.co/x`,
+            user: { name: "A", screen_name: "a" },
+            mediaDetails: [{
+              type,
+              url: "https://t.co/x",
+              media_url_https: `https://pbs.twimg.com/media/${id}.jpg`,
+              video_info: { variants: [{ bitrate: 800_000, content_type: "video/mp4", url: V(id) }] },
+            }],
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+      }
+      if (u.hostname === "pbs.twimg.com") return new Response(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, id % 256]), { headers: { "content-type": "image/jpeg" } });
+      if (u.hostname === "video.twimg.com") return video.answer(u.href, init ?? {});
+      return new Response("no", { status: 404 });
+    };
+  const addPost = (store: FieldStore, id: number, video: Gate, cardId?: string, type?: string) =>
+    store.addLink("main", { url: POST(id), cardId, customFetch: xFetch(id, video, type), author: "user" });
+  const cardOf = (store: FieldStore, cardId: string) => store.load("main").cards.find((c) => c.id === cardId);
+  const linkOf = (store: FieldStore, cardId: string, id: number) => cardOf(store, cardId)?.meta?.unfurls?.[POST(id)];
+  const videoOf = (store: FieldStore, cardId: string, id: number) => linkOf(store, cardId, id)?.social?.videoAssetId;
+  const mp4s = (dir: string) => (fs.existsSync(path.join(dir, "assets")) ? fs.readdirSync(path.join(dir, "assets")).filter((n) => n.endsWith(".mp4")) : []);
+  const until = async (ok: () => boolean, what: string) => {
+    const t0 = Date.now();
+    while (!ok()) {
+      if (Date.now() - t0 > 4_000) throw new Error(`waited 4 s for ${what}`);
+      await sleep(5);
+    }
+  };
+  /** A store whose first write is done, so each later write is one undo step. */
+  const withStore = (fn: (store: FieldStore, dir: string) => Promise<void>) =>
+    withTempStore(async (store, dir) => {
+      store.putCard("main", { text: "first", author: "user" });
+      try {
+        await fn(store, dir);
+      } finally {
+        store.close();
+      }
+    });
+
+  beforeEach(() => {
+    realLookup = dns.promises.lookup;
+    (dns.promises as { lookup: unknown }).lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+  });
+  afterEach(() => {
+    for (const end of ends) end();
+    ends.clear();
+    (dns.promises as { lookup: unknown }).lookup = realLookup;
+    videoNet.atOnce = 2;
+  });
+
+  it("20 posts at once: every Tink has its text and picture before any video is done, then every video lands", { timeout: 8_000 }, async () => {
+    await withStore(async (store) => {
+      const video = gate();
+      const added = await Promise.all(Array.from({ length: 20 }, (_, i) => addPost(store, 100 + i, video)));
+      for (const [i, { card }] of added.entries()) {
+        const c = cardOf(store, card.id)!;
+        assert.ok(c.text.includes(POST(100 + i)));
+        assert.ok(linkOf(store, card.id, 100 + i)?.previewAssetId, "the picture is on the Tink");
+        assert.equal(linkOf(store, card.id, 100 + i)?.social?.text, `post ${100 + i}`);
+        assert.equal(videoOf(store, card.id, 100 + i), undefined, "no video is done yet");
+      }
+      video.go();
+      await until(() => added.every(({ card }, i) => videoOf(store, card.id, 100 + i)), "every video");
+      assert.equal(video.most(), 2);
+      for (const [i, { card }] of added.entries()) assert.match(String(videoOf(store, card.id, 100 + i)), new RegExp(`-x-${100 + i}\\.mp4$`));
+    });
+  });
+
+  it("a slow pair at the head of the line does not delay the others' pictures", { timeout: 8_000 }, async () => {
+    await withStore(async (store) => {
+      const slow = gate();
+      const quick = gate();
+      const head = await Promise.all([addPost(store, 1, slow), addPost(store, 2, slow)]);
+      await until(() => slow.asked.length === 2, "the slow pair to start");
+      const rest = await Promise.all([3, 4, 5].map((id) => addPost(store, id, quick)));
+      for (const [i, { card }] of rest.entries()) assert.ok(linkOf(store, card.id, 3 + i)?.previewAssetId);
+      assert.equal(quick.asked.length, 0, "the others wait for a place in the line");
+      quick.go();
+      slow.go();
+      await until(() => [...head, ...rest].every(({ card }, i) => videoOf(store, card.id, 1 + i)), "every video");
+    });
+  });
+
+  it("writes nothing and keeps no file when the Tink or its link is gone; a download not yet begun is not started", { timeout: 8_000 }, async () => {
+    videoNet.atOnce = 1; // one at a time, so the order of the line is the order things end
+    for (const change of ["delete the Tink", "remove the link", "replace the link"] as const) {
+      await withStore(async (store, dir) => {
+        const ahead = gate();
+        const target = gate();
+        const after = gate();
+        await addPost(store, 1, ahead);
+        const { card } = await addPost(store, 2, target);
+        const last = await addPost(store, 3, after);
+        if (change === "delete the Tink") store.deleteCard("main", card.id);
+        else store.putCard("main", { id: card.id, text: change === "remove the link" ? "just words" : `see ${POST(9)}`, author: "user" });
+        ahead.go();
+        target.go();
+        after.go();
+        await until(() => !!videoOf(store, last.card.id, 3), "the post after it");
+        assert.deepEqual(target.asked, [], `${change}: not started`);
+        assert.equal(mp4s(dir).some((n) => n.includes("x-2.mp4")), false, `${change}: no file`);
+        if (change !== "delete the Tink") assert.equal(videoOf(store, card.id, 2), undefined);
+      });
+    }
+    // Deleted while its download runs: it finishes, nothing is written, no file is kept.
+    await withStore(async (store, dir) => {
+      const target = gate();
+      const after = gate();
+      const { card } = await addPost(store, 2, target);
+      const last = await addPost(store, 3, after);
+      await until(() => target.asked.length === 1, "the download to begin");
+      store.deleteCard("main", card.id);
+      target.go();
+      after.go();
+      await until(() => !!videoOf(store, last.card.id, 3), "the post after it");
+      assert.equal(mp4s(dir).some((n) => n.includes("x-2.mp4")), false);
+    });
+  });
+
+  it("an edit of the Tink's text during the download is kept, and the video arrives", { timeout: 8_000 }, async () => {
+    await withStore(async (store) => {
+      const video = gate();
+      const { card } = await addPost(store, 7, video);
+      await until(() => video.asked.length === 1, "the download to begin");
+      store.putCard("main", { id: card.id, text: `my words\n${POST(7)}`, author: "user" });
+      video.go();
+      await until(() => !!videoOf(store, card.id, 7), "the video");
+      assert.equal(cardOf(store, card.id)?.text, `my words\n${POST(7)}`);
+      assert.equal(cardOf(store, card.id)?.author, "user");
+      assert.equal(linkOf(store, card.id, 7)?.social?.text, "post 7");
+    });
+  });
+
+  it("the late write sets isGif for a GIF post and a new updatedAt, so the open page redraws the Tink", { timeout: 8_000 }, async () => {
+    await withStore(async (store) => {
+      const video = gate();
+      const { card } = await addPost(store, 11, video, undefined, "animated_gif");
+      const first = cardOf(store, card.id)!.updatedAt;
+      assert.equal(linkOf(store, card.id, 11)?.social?.isGif, undefined);
+      await sleep(5);
+      video.go();
+      await until(() => !!videoOf(store, card.id, 11), "the video");
+      assert.equal(linkOf(store, card.id, 11)?.social?.isGif, true);
+      assert.notEqual(cardOf(store, card.id)!.updatedAt, first);
+    });
+  });
+
+  it("writes nothing when the link already has a video by the time its download ends", { timeout: 8_000 }, async () => {
+    videoNet.atOnce = 1; // so the post after it ends after it
+    await withStore(async (store, dir) => {
+      const video = gate();
+      const { card } = await addPost(store, 12, video);
+      await until(() => video.asked.length === 1, "the download to begin");
+      const link = linkOf(store, card.id, 12)!;
+      store.putCard("main", {
+        id: card.id,
+        text: cardOf(store, card.id)!.text,
+        author: "user",
+        meta: { unfurls: { [POST(12)]: { ...link, social: { ...link.social!, videoAssetId: "0123456789-mine.mp4" } } } },
+      });
+      const after = gate();
+      after.go();
+      const last = await addPost(store, 13, after);
+      video.go();
+      await until(() => !!videoOf(store, last.card.id, 13), "the post after it");
+      assert.equal(videoOf(store, card.id, 12), "0123456789-mine.mp4");
+      assert.equal(mp4s(dir).some((n) => n.includes("x-12.mp4")), false);
+    });
+  });
+
+  it("the late write is one undo step, as the first write is", { timeout: 8_000 }, async () => {
+    await withStore(async (store) => {
+      const video = gate();
+      video.go();
+      const { card } = await addPost(store, 8, video);
+      await until(() => !!videoOf(store, card.id, 8), "the video");
+      store.undo("main");
+      assert.ok(linkOf(store, card.id, 8)?.previewAssetId, "undo takes the video away and keeps the post");
+      assert.equal(videoOf(store, card.id, 8), undefined);
+      store.undo("main");
+      assert.equal(cardOf(store, card.id), undefined, "a second undo takes the post away");
+      store.redo("main");
+      assert.equal(videoOf(store, card.id, 8), undefined);
+      store.redo("main");
+      assert.ok(videoOf(store, card.id, 8), "redo brings the video back");
+    });
+  });
+
+  it("closing the store while a video waits or downloads: nothing written after, nothing printed", { timeout: 8_000 }, async () => {
+    videoNet.atOnce = 1;
+    const printed: unknown[] = [];
+    const [warn, error] = [console.warn, console.error];
+    console.warn = console.error = (...a: unknown[]) => void printed.push(a);
+    try {
+      await withStore(async (store, dir) => {
+        const running = gate();
+        const waiting = gate();
+        const a = await addPost(store, 1, running);
+        const b = await addPost(store, 2, waiting);
+        await until(() => running.asked.length === 1, "the first download to begin");
+        const other = new FieldStore(dir);
+        const after = gate();
+        after.go();
+        const c = await addPost(other, 3, after);
+        store.close();
+        assert.deepEqual(running.stopped, [V(1)], "the running download is stopped");
+        running.go();
+        waiting.go();
+        await until(() => !!videoOf(other, c.card.id, 3), "a later post of another store");
+        assert.deepEqual(waiting.asked, [], "the waiting one is not started");
+        assert.equal(videoOf(store, a.card.id, 1), undefined);
+        assert.equal(videoOf(store, b.card.id, 2), undefined);
+        assert.deepEqual(mp4s(dir).filter((n) => !n.includes("x-3.mp4")), []);
+        other.close();
+      });
+    } finally {
+      console.warn = warn;
+      console.error = error;
+    }
+    assert.deepEqual(printed, []);
   });
 });

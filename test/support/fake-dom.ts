@@ -100,7 +100,8 @@ export class FakeElement extends FakeNode {
   insertAdjacentHTML(_p: string, h: string) { this.html += h; }
   insertAdjacentElement(_p: string, e: FakeNode) { this.appendChild(e); return e; }
   querySelector() { return this.html ? new FakeElement("div") : null; }
-  querySelectorAll() { return []; }
+  /** A bare tag name finds the elements under this one (a redrawn Tink looks for its videos so). */
+  querySelectorAll(sel?: string) { return /^[a-z]+$/.test(sel ?? "") ? this.all().slice(1).filter((e) => e.localName === sel) : []; }
   getElementsByClassName() { return []; }
   closest() { return null; }
   matches() { return false; }
