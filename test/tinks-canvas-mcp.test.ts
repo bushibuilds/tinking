@@ -51,28 +51,32 @@ describe("Tinks UX, 4-side ports, frameless images, resizing, and AI Field mutat
     const allowedIdx = args.indexOf("--allowedTools");
     assert.ok(allowedIdx >= 0, "expected --allowedTools flag");
     const allowed = args[allowedIdx + 1] ?? "";
-    assert.ok(allowed.includes("mcp__tinking__field_batch"), allowed);
-    assert.ok(allowed.includes("mcp__tinking__field_put_card"), allowed);
-    assert.ok(allowed.includes("mcp__tinking__field_put_box"), allowed);
-    assert.ok(allowed.includes("mcp__tinking__field_wire"), allowed);
-    assert.ok(allowed.includes("mcp__tinking__field_add_link"), allowed);
+    assert.ok(allowed.includes("mcp__tinking-run__field_batch"), allowed);
+    assert.ok(allowed.includes("mcp__tinking-run__field_put_card"), allowed);
+    assert.ok(allowed.includes("mcp__tinking-run__field_put_box"), allowed);
+    assert.ok(allowed.includes("mcp__tinking-run__field_wire"), allowed);
+    assert.ok(allowed.includes("mcp__tinking-run__field_add_link"), allowed);
     assert.ok(allowed.includes("WebSearch"), allowed);
 
     const disallowedIdx = args.indexOf("--disallowedTools");
     assert.ok(disallowedIdx >= 0, "expected --disallowedTools flag");
     const disallowed = args[disallowedIdx + 1] ?? "";
     assert.ok(!disallowed.includes("mcp__tinking__*"), "must not wildcard-block tinking MCP");
-    assert.ok(disallowed.includes("mcp__tinking__field_run"), disallowed);
+    // The run's own server (round 6: named so it cannot collide with an owner's "tinking"), and the owner's.
+    assert.ok(disallowed.includes("mcp__tinking-run__field_run") && disallowed.includes("mcp__tinking__field_run"), disallowed);
+    assert.ok(!allowed.includes("mcp__tinking__"), "an owner's own tinking server is not the run's");
 
     if (LOCAL_MACHINE) {
       const mcpIdx = args.indexOf("--mcp-config");
       assert.ok(mcpIdx >= 0, "expected --mcp-config on local machine");
       const parsed = JSON.parse(args[mcpIdx + 1]!) as {
-        mcpServers: { tinking: { command: string; args: string[] } };
+        mcpServers: Record<string, { command: string; args: string[] }>;
       };
-      assert.ok(parsed.mcpServers.tinking, "expected tinking server in --mcp-config");
+      const server = parsed.mcpServers["tinking-run"]!;
+      assert.ok(server, "expected the run's tinking server in --mcp-config");
+      assert.deepEqual(Object.keys(parsed.mcpServers), ["tinking-run"]);
       assert.ok(
-        parsed.mcpServers.tinking.args.includes("--data-dir=/tmp/tinking-test-dir"),
+        server.args.includes("--data-dir=/tmp/tinking-test-dir"),
         JSON.stringify(parsed),
       );
     }

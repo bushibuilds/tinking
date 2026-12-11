@@ -31,6 +31,7 @@ import {
   withFieldLockAsync,
 } from "./runtime.js";
 import { resolveFieldOverlaps } from "./spatial.js";
+import { runEnds, runSaw, runStarts, sessionHarnessOf } from "./run-sight.js";
 import { mediaLeftOutNotice, prepareAiMedia, sweepAiFiles, TOOLS_WITHHELD_NOTICE, type PreparedMedia } from "./ai-media.js";
 
 /**
@@ -601,6 +602,8 @@ export class DispatchSupervisor {
               ? parsed.turns
               : [parsed.body || card.text];
           const latestPrompt = turns[turns.length - 1] ?? "";
+          // The follow-up the person typed for this turn is theirs: the task, as their words.
+          const instruction = card.meta?.ownFollowUp && card.meta.ownFollowUp === sha256(latestPrompt.trim()) ? latestPrompt : ownText(latestPrompt);
           // A session begun before answers went on the Field is told once how to answer now.
           const howToAnswer = card.meta?.answerOnField ? "" : `${ANSWER_IN_TINKS}\n\n`;
 
@@ -608,10 +611,10 @@ export class DispatchSupervisor {
             promptText = `${subgraph.promptEnvelope}\n\n${fieldToolsNote}`;
             mediaForTurn = allMedia;
           } else if (ctxHash !== card.meta?.lastSentContextHash) {
-            promptText = `[Updated wired inputs on the Field]\n${wiredContextText}\n\n${howToAnswer}${fieldToolsNote}\n\n[Instruction]\n${ownText(latestPrompt)}`;
+            promptText = `[Updated wired inputs on the Field]\n${wiredContextText}\n\n${howToAnswer}${fieldToolsNote}\n\n[Instruction]\n${instruction}`;
             mediaForTurn = allMedia;
           } else {
-            promptText = `${howToAnswer}${fieldToolsNote}\n\n[Instruction]\n${ownText(latestPrompt)}`;
+            promptText = `${howToAnswer}${fieldToolsNote}\n\n[Instruction]\n${instruction}`;
           }
         }
 
@@ -677,6 +680,7 @@ export class DispatchSupervisor {
             strongestOrigin(
               subgraph.inputOrigin,
               isChat || (resumed && !isEphemeralCron) ? originOf(card.meta?.outputOrigin) : undefined,
+              isChat || (resumed && !isEphemeralCron) ? (card.meta?.sessionSawCommand ? "command" : undefined) : undefined,
             ) === "command",
           scoped: subgraph.scope ? subgraph.scope.mode !== "field" : false,
           sawCount: subgraph.sawCount ?? 0,
@@ -704,6 +708,17 @@ export class DispatchSupervisor {
     const leftOutNotice = prepared
       ? mediaLeftOutNotice(prepared.leftOutPictures, prepared.leftOutDocuments)
       : null;
+    // What this run is shown through its own Field tools, as well as in its prompt (run-sight.ts).
+    const dataDir = this.store.getDataDir();
+    if (LOCAL_MACHINE) {
+      runStarts(dataDir, {
+        field: job.fieldName,
+        cardId: job.cardId,
+        harness: sessionHarnessOf(prep.resolved.harnessId),
+        saw: prep.sawCommandOutput ? "command" : "model",
+      }, PID);
+    }
+    const sawCommand = () => LOCAL_MACHINE && runSaw(dataDir, job.fieldName, job.cardId) === "command";
     try {
       const result = await prep.resolved.adapter.run({
         cardId: job.cardId,
@@ -768,6 +783,8 @@ export class DispatchSupervisor {
               ]
             : card.meta?.chatMessages;
 
+          // Read under the lock, after the harness is done: its tools' answers all came before.
+          const toolsSawCommand = sawCommand();
           card.lastOutput = result.output;
           card.status = "ran";
           card.lastError = null;
@@ -775,11 +792,17 @@ export class DispatchSupervisor {
           card.updatedAt = finishedAt;
           // A model wrote it from this prompt, and from the earlier turns a chat or a resumed
           // session still holds: "command" once any of that came from a command.
+          const carried = prep.isChat || (prep.resumed && !prep.isEphemeralCron);
           const outputOrigin = strongestOrigin(
             "model",
             prep.inputOrigin,
-            prep.isChat || (prep.resumed && !prep.isEphemeralCron) ? originOf(card.meta?.outputOrigin) : undefined,
+            carried ? originOf(card.meta?.outputOrigin) : undefined,
+            carried && card.meta?.sessionSawCommand ? "command" : undefined,
+            toolsSawCommand ? "command" : undefined,
           )!;
+          // The session saw a command's output, here or in an earlier turn it still holds: its
+          // next turn starts raised. A new session starts from what this turn saw.
+          const sessionSawCommand = toolsSawCommand || prep.sawCommandOutput || (carried && !!card.meta?.sessionSawCommand);
           // meta.notice says what the per-run limits left out. Only a turn that considered
           // pictures may change it: a resumed turn that sent none keeps the earlier notice.
           // The tools notice is shown once per card, after the first run that withheld them.
@@ -787,6 +810,7 @@ export class DispatchSupervisor {
           const {
             notice: oldNotice,
             sessionReadUntrusted: _oldSessionUntrusted,
+            sessionSawCommand: _oldSessionSaw,
             decision: _oldDecision,
             ...metaRest
           } = card.meta ?? {};
@@ -807,6 +831,7 @@ export class DispatchSupervisor {
             outputOrigin,
             ...(nextNotice ? { notice: nextNotice } : {}),
             ...(sessionReadUntrusted ? { sessionReadUntrusted: true } : {}),
+            ...(sessionSawCommand && !prep.isEphemeralCron ? { sessionSawCommand: true } : {}),
             ...(withheld || card.meta?.toolsNoticeShown ? { toolsNoticeShown: true } : {}),
             runStartedAt: null,
             runPid: null,
@@ -888,6 +913,22 @@ export class DispatchSupervisor {
     } finally {
       // The run's own folder of PDF links goes; the assets themselves stay.
       prepared?.cleanup();
+      // A run that failed or was stopped after its tools showed it a command's output: the
+      // session it leaves still holds it, so the Tink's next turn starts raised.
+      if (sawCommand() && !prep.isEphemeralCron) {
+        try {
+          await withFieldLockAsync(dataDir, job.fieldName, async () => {
+            const doc = this.store.load(job.fieldName);
+            const card = doc.cards.find((c) => c.id === job.cardId);
+            if (!card || card.meta?.sessionSawCommand) return;
+            card.meta = { ...(card.meta ?? {}), sessionSawCommand: true };
+            this.store.save(doc, false);
+          });
+        } catch {
+          // The Field is gone: nothing to carry.
+        }
+      }
+      if (LOCAL_MACHINE) runEnds(dataDir, job.fieldName, job.cardId);
     }
   }
 }

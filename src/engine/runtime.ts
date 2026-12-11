@@ -2349,10 +2349,11 @@ function settleTitleMarks(doc: FieldDocument, prev: FieldDocument | null): void 
  * it wrote. A mark is only ever raised here. `theirsOnly`: a person's batch that carries some
  * items under an agent's name; only those items are the agent's.
  */
-function markAgentWrites(doc: FieldDocument, prev: FieldDocument | null, origin: Origin, theirsOnly: boolean): void {
+function markAgentWrites(doc: FieldDocument, prev: FieldDocument | null, origin: Origin, theirsOnly: boolean): Map<string, string> {
   const cardWas = new Map((prev?.cards ?? []).map((c) => [c.id, c]));
   const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const skip = (x: { author?: string }) => theirsOnly && (x.author ?? "user") === "user";
+  const personHad = new Map<string, string>();
   for (const c of doc.cards) {
     if (skip(c)) continue;
     const was = cardWas.get(c.id);
@@ -2360,6 +2361,8 @@ function markAgentWrites(doc: FieldDocument, prev: FieldDocument | null, origin:
       !was || was.text !== c.text ||
       !same(was.meta?.attachments, c.meta?.attachments) || !same(was.meta?.unfurls, c.meta?.unfurls) ||
       !same(was.meta?.askOptions, c.meta?.askOptions);
+    // The first mark on a person's own Tink: what they had, so their putting it back clears it.
+    if (wroteText && was && was.author === "user" && !originOf(was.meta?.textOrigin)) personHad.set(c.id, wordsOf(was));
     if (wroteText) markWrittenText(c, origin);
     if (hasOutput(c) && !(was && sameRunOutput(was, c))) {
       setOutputOrigin(c, strongestOrigin(originOf(c.meta?.outputOrigin), origin));
@@ -2374,6 +2377,47 @@ function markAgentWrites(doc: FieldDocument, prev: FieldDocument | null, origin:
   for (const w of doc.wires) {
     if (skip(w)) continue;
     if (w.label && wireWas.get(w.id) !== w.label) w.labelOrigin = strongestOrigin(originOf(w.labelOrigin), origin);
+  }
+  return personHad;
+}
+
+/** A Tink's words: its text and the files and links on it (a short hash). */
+function wordsOf(c: Card): string {
+  const files = (c.meta?.attachments ?? []).map((a) => a.assetId);
+  const links = Object.values(c.meta?.unfurls ?? {}).map((u) => u.url);
+  return sha256([c.text, ...files, "", ...links].join("\u0000")).slice(0, 16);
+}
+
+/**
+ * Two notes on a Tink only the store writes; whatever a write, a page or a file carries for
+ * them is ignored (each is taken from the Field as stored, or from this write's own work):
+ * - personHad: the words a person had when an agent first marked their Tink. When a person's
+ *   own write puts exactly those words back, the mark goes (an agent cannot hold a person's
+ *   note back for good). Only a person's write clears, and only back to that exact state.
+ * - ownFollowUp: the follow-up a person appended to a Tink (a hash of that last turn). A
+ *   resumed turn gives it as the task, the owner's words, though the Tink's text is marked.
+ */
+function settleOwnWords(doc: FieldDocument, prev: FieldDocument | null, remembered: Map<string, string>, by: "person" | "agent" | "engine"): void {
+  const cardWas = new Map((prev?.cards ?? []).map((c) => [c.id, c]));
+  for (const c of doc.cards) {
+    const was = cardWas.get(c.id);
+    const incoming = c.meta && ("personHad" in c.meta || "ownFollowUp" in c.meta);
+    if (!was && !incoming && !remembered.has(c.id)) continue;
+    let had = remembered.get(c.id) ?? (originOf(was?.meta?.textOrigin) ? was?.meta?.personHad : undefined);
+    let follow = was?.meta?.ownFollowUp;
+    if (by !== "agent" && was && c.text !== was.text && c.text.startsWith(was.text)) {
+      const last = parseCard(c.text).turns?.at(-1)?.trim();
+      if (last && c.text.lastIndexOf(last) >= was.text.length) follow = sha256(last);
+    }
+    if (by === "person" && c.author === "user" && had && originOf(c.meta?.textOrigin) && wordsOf(c) === had) {
+      const { textOrigin: _t, ...rest } = c.meta ?? {};
+      c.meta = rest;
+      had = undefined;
+    }
+    if (!originOf(c.meta?.textOrigin)) had = undefined;
+    if (c.meta?.personHad === had && c.meta?.ownFollowUp === follow && (had !== undefined || !c.meta || !("personHad" in c.meta)) && (follow !== undefined || !c.meta || !("ownFollowUp" in c.meta))) continue;
+    const { personHad: _h, ownFollowUp: _f, ...rest } = c.meta ?? {};
+    c.meta = { ...rest, ...(had ? { personHad: had } : {}), ...(follow ? { ownFollowUp: follow } : {}) };
   }
 }
 
@@ -2563,6 +2607,8 @@ export class FieldStore {
   /** Set while an agent's write through a tool is saved: what it writes is marked this (asAgent). */
   private agentOrigin: Origin | null = null;
   private agentTheirsOnly = false;
+  /** Set while a person's own write is saved (putCard, batch): only it can clear a mark (settleOwnWords). */
+  private personWriting = false;
   private readonly docCache = new Map<
     string,
     { mtimeMs: number; size: number; rawJson: string; doc: FieldDocument }
@@ -2594,7 +2640,16 @@ export class FieldStore {
    * the mark is held for its synchronous saves only.
    */
   private asAgent<T>(origin: Origin | undefined, write: () => T, theirsOnly = false): T {
-    if (!origin) return write();
+    if (!origin) {
+      // No agent's name on it: a person's own write.
+      const before = this.personWriting;
+      this.personWriting = true;
+      try {
+        return write();
+      } finally {
+        this.personWriting = before;
+      }
+    }
     const before = this.agentOrigin;
     const beforeTheirs = this.agentTheirsOnly;
     this.agentOrigin = strongestOrigin(origin, before ?? undefined)!;
@@ -2797,9 +2852,10 @@ export class FieldStore {
       syncBoxMembership(doc);
     }
     const prev = fs.existsSync(filePath) ? this.loadReadOnly(safe) : null;
-    if (this.agentOrigin) markAgentWrites(doc, prev, this.agentOrigin, this.agentTheirsOnly);
+    const remembered = this.agentOrigin ? markAgentWrites(doc, prev, this.agentOrigin, this.agentTheirsOnly) : new Map<string, string>();
     settleOriginMarks(doc, prev);
     settleTitleMarks(doc, prev);
+    settleOwnWords(doc, prev, remembered, this.agentOrigin ? "agent" : this.personWriting ? "person" : "engine");
     // Everything this build writes keeps its marks: the Field is never settled from its shape again.
     doc.marks = 1;
     doc.revision = (doc.revision ?? 0) + 1;
@@ -6064,7 +6120,7 @@ export class FieldStore {
       }
       const isChat = parseCard(card.text).kind === "chat";
       // A new session has read nothing yet.
-      const { sessionReadUntrusted: _read, ...keep } = card.meta ?? {};
+      const { sessionReadUntrusted: _read, sessionSawCommand: _saw, ...keep } = card.meta ?? {};
       card.meta = {
         ...keep,
         sessionId: isChat ? randomUUID() : null,

@@ -889,6 +889,34 @@ export function showsCommandOutput(doc: FieldDocument, only?: (id: string) => bo
   return !only && doc.wires.some((w) => labels.has(w.id) && !!w.label?.trim());
 }
 
+/**
+ * The Field without what showsCommandOutput looks for: what a tool that is not for reading
+ * answers with, so it shows the agent nothing publishing keeps home. `heldText`: the Tinks
+ * whose text was left out; `left`: how many values were left out.
+ */
+export function withoutHeld(doc: FieldDocument): { doc: FieldDocument; heldText: Set<string>; left: number } {
+  const { commands, derived, results, titles, labels } = keptHome(doc);
+  const heldText = new Set<string>();
+  let left = 0;
+  const cards = doc.cards.map((c) => {
+    let out = c;
+    if (results.has(c.id) && c.text.trim()) {
+      out = { ...out, text: "" };
+      heldText.add(c.id);
+      left++;
+    }
+    if ((commands.has(c.id) || derived.has(c.id)) && (hasValue(c.lastOutput) || c.meta?.shell || c.meta?.decision || c.meta?.chatMessages?.length)) {
+      const { shell: _s, decision: _d, chatMessages: _m, ...meta } = c.meta ?? {};
+      out = { ...out, lastOutput: null, meta };
+      left++;
+    }
+    return out;
+  });
+  const boxes = doc.boxes.map((b) => (titles.has(b.id) && b.title.trim() ? (left++, { ...b, title: "" }) : b));
+  const wires = doc.wires.map((w) => (labels.has(w.id) && w.label?.trim() ? (left++, { ...w, label: "" }) : w));
+  return left ? { doc: { ...doc, cards, boxes, wires }, heldText, left } : { doc, heldText, left };
+}
+
 /** The height a Tink goes up at when what it printed stays home: its kind's own, not the output's. */
 function heightWithoutOutput(text: string): number {
   const k = parseCard(text).kind;
