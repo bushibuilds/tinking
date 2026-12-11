@@ -642,7 +642,7 @@ export function parsePublished(raw: string | unknown): PublishedField {
   return {
     published: 1,
     name: j.name,
-    title: cap(j.title, L.title) ?? "",
+    title: oneLine(j.title, L.title),
     ...(backdrop ? { backdrop } : {}),
     cards,
     boxes,
@@ -686,7 +686,7 @@ interface ReachCard {
   text: string;
   boxId: string | null;
   author?: string;
-  meta?: { sourceStepId?: string } | null;
+  meta?: { sourceStepId?: string; droppedFrom?: string } | null;
 }
 
 /**
@@ -694,7 +694,7 @@ interface ReachCard {
  * `derived`: every Tink given something a command printed or something made from it, to a fixed
  * point, by the app's own rule of what a Tink is given (runtime.ts, resolveScopeMode and
  * compileSubgraph): any wire into it from such a Tink (or from a box holding one); a result or
- * answer whose `sourceStepId` names one; and for an AI or chat Tink, first match wins:
+ * answer whose `sourceStepId` names one (or a chat reply dropped as a Tink, `droppedFrom`); and for an AI or chat Tink, first match wins:
  * `[sees=none|wired|box|field]` (or `[all]`), then only what is wired when a context wire comes in,
  * then the box it sits in, otherwise nothing. Its own answers are never what it reads.
  * `results`: the derived Tinks that are a run's written output (kind `result`, or a `sourceStepId`).
@@ -730,8 +730,8 @@ export function commandReach(p: { cards: ReachCard[]; wires: Array<{ fromId: str
   const reads = (c: ReachCard): boolean => {
     const wires = into.get(c.id) ?? [];
     if (wires.some((w) => fromTainted(w.fromId))) return true;
-    const src = c.meta?.sourceStepId;
-    if (src && tainted(src)) return true;
+    const src = c.meta?.sourceStepId, from = c.meta?.droppedFrom;
+    if ((src && tainted(src)) || (from && tainted(from))) return true;
     const pc = parsed.get(c.id)!;
     if (pc.kind !== "agent" && pc.kind !== "chat") return false;
     const opt = pc.agentSpec?.rawAttrs?.sees?.toLowerCase();
@@ -748,7 +748,7 @@ export function commandReach(p: { cards: ReachCard[]; wires: Array<{ fromId: str
       changed = true;
     }
   }
-  const results = new Set(p.cards.filter((c) => derived.has(c.id) && (parsed.get(c.id)!.kind === "result" || !!c.meta?.sourceStepId)).map((c) => c.id));
+  const results = new Set(p.cards.filter((c) => derived.has(c.id) && (parsed.get(c.id)!.kind === "result" || !!c.meta?.sourceStepId || !!c.meta?.droppedFrom)).map((c) => c.id));
   return { commands, derived, results };
 }
 
@@ -817,6 +817,10 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
   let derivedOutputsLeftOut = 0;
   // What a command printed never leaves the computer, in any clothes (commandReach says where it went).
   const { commands, derived, results } = commandReach(doc);
+  // A box an AI made, or a line it drew, from such a Tink or an answer of one: its words stay home too.
+  const S = new Set(doc.cards.filter((c) => derived.has(c.id) || derived.has(c.meta?.sourceStepId ?? "") || derived.has(c.meta?.droppedFrom ?? "")).map((c) => c.id));
+  for (const c of doc.cards) if (c.boxId && S.has(c.id)) S.add(c.boxId);
+  const madeFromOutput = (x: { id: string; author: string }, id = x.id) => x.author.startsWith("agent:") && S.has(id);
   const cards = doc.cards.map((c: Card) => {
     const isCommand = commands.has(c.id);
     // What a run wrote from a command's output goes up without it: a `∴ Result (…)` Tink as its first
@@ -866,12 +870,13 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
     published: 1,
     name: slugOf(doc.name),
     // The title is read from what goes up, never from a result left at home.
-    title: fieldHeadline({ name: doc.name, title: doc.title, cards: cards as unknown as Card[], wires: doc.wires }).title.slice(0, L.title),
+    title: oneLine(fieldHeadline({ name: doc.name, title: doc.title, cards: cards as unknown as Card[], wires: doc.wires }).title, L.title),
     ...(doc.backdrop ? { backdrop: doc.backdrop } : {}),
     cards,
-    boxes: doc.boxes.map((b: Box) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color })),
+    boxes: doc.boxes.map((b: Box) => ({ id: b.id, title: madeFromOutput(b) ? "" : b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color })),
     wires: doc.wires.map((w: Wire) => ({
-      id: w.id, fromId: w.fromId, toId: w.toId, fromSide: w.fromSide, toSide: w.toSide, kind: w.kind, label: w.label,
+      id: w.id, fromId: w.fromId, toId: w.toId, fromSide: w.fromSide, toSide: w.toSide, kind: w.kind,
+      label: w.label !== "∴" && (madeFromOutput(w, w.fromId) || madeFromOutput(w, w.toId)) ? "" : w.label,
     })),
     strokes: (doc.strokes ?? []).map((s: FieldStroke) => ({ id: s.id, c: s.c, w: s.w, pts: thin(s.pts) })),
   };

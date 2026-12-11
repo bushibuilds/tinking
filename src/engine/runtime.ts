@@ -1529,7 +1529,7 @@ export function orientationParagraph(
   boxTitle?: string,
   inChat = false,
 ): string {
-  const name = doc.title || doc.name;
+  const name = oneLineText(doc.title || doc.name);
   return (
     `You are answering on a card on a Tinking Field named "${name}". ` +
     `You can see ${scopeWords(scope, sawCount, boxTitle)}. ` +
@@ -5544,6 +5544,8 @@ export class FieldStore {
         lastRunAt: null,
         createdAt: now,
         updatedAt: now,
+        // Where it came from: a reply of a chat that read a command's output never goes up (published.ts).
+        meta: { droppedFrom: chatCard.id },
       };
 
       doc.cards.push(newCard);
