@@ -408,8 +408,26 @@ export function renderEmbedAudioSegment(
   stage.className = "fw-music-facade";
   stage.addEventListener("pointerdown", (e) => e.stopPropagation());
 
+  // The player itself, at the height its provider draws it. It loads with the Tink (lazily, when it nears the
+  // screen); Close puts the button back for anyone who would rather not have it running.
+  const loadPlayer = () => {
+    stage.innerHTML = "";
+    stage.classList.add("is-loaded");
+    const iframe = document.createElement("iframe");
+    iframe.className = "fw-music-iframe";
+    iframe.loading = "lazy";
+    iframe.title = `${info.provider} player`;
+    iframe.src = info.embedSrc;
+    iframe.style.height = `${info.height}px`;
+    iframe.allow = "autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture";
+    iframe.referrerPolicy = "strict-origin-when-cross-origin";
+    stage.appendChild(iframe);
+    stopBtn.classList.remove("hidden");
+  };
+
   const renderFacade = () => {
     stopBtn.classList.add("hidden");
+    stage.classList.remove("is-loaded");
     stage.innerHTML = "";
     if (thumbUrl) {
       const img = document.createElement("img");
@@ -425,15 +443,7 @@ export function renderEmbedAudioSegment(
     playBtn.textContent = `▶ Load ${info.provider} Player`;
     playBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      stage.innerHTML = "";
-      const iframe = document.createElement("iframe");
-      iframe.className = "fw-music-iframe";
-      iframe.src = info.embedSrc;
-      iframe.style.height = `${info.height}px`;
-      iframe.allow = "autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture";
-      iframe.referrerPolicy = "strict-origin-when-cross-origin";
-      stage.appendChild(iframe);
-      stopBtn.classList.remove("hidden");
+      loadPlayer();
     });
     stage.appendChild(playBtn);
   };
@@ -443,7 +453,7 @@ export function renderEmbedAudioSegment(
     renderFacade();
   });
 
-  renderFacade();
+  loadPlayer();
   wrap.appendChild(stage);
   return wrap;
 }
