@@ -1,0 +1,891 @@
+// What goes up when a Field is published, and how a published Field is read back.
+// Pure TypeScript: no Node built-ins and no DOM, so the local app, the browser view and the
+// cloud service all read a published Field with this one file.
+//
+// A published Field is untrusted wherever it is read. It is a whitelist: every value is rebuilt
+// from the fields listed here, checked one by one; anything else is dropped. Shapes that cannot
+// be a published Field are refused with one plain sentence (PublishRefusal).
+import { CARD_COLORS, WIRE_KINDS } from "../constants.js";
+import { matchCommand } from "./commands.js";
+import { parseFieldBackdrop } from "../types.js";
+import type {
+  AskOption,
+  AttachmentItem,
+  Box,
+  Card,
+  CardColor,
+  CardMeta,
+  CardStatus,
+  ChatMessage,
+  FieldBackdrop,
+  FieldDocument,
+  FieldStroke,
+  MediaKind,
+  UnfurledLink,
+  Wire,
+  WireKind,
+  WireSide,
+} from "../types.js";
+
+export const PUBLISH_LIMITS = {
+  docBytes: 2_000_000,
+  cards: 2000,
+  fileBytes: 25_000_000,
+  files: 200,
+  totalBytes: 150_000_000,
+  outputBytes: 64_000,
+  pictureBytes: 600_000,
+} as const;
+
+/** The other limits of the shape (section 2 of the contract). */
+const L = {
+  boxes: 400,
+  wires: 6000,
+  strokes: 2000,
+  strokePts: 20_000,
+  text: 60_000,
+  title: 120,
+  label: 80,
+  coord: 10_000_000,
+  minSize: 1,
+  maxSize: 20_000,
+  excerpt: 2000,
+  transcript: 20_000,
+  chatMessages: 200,
+  chatChars: 20_000,
+  attachments: 50,
+  unfurls: 20,
+  askOptions: 50,
+  depth: 64,
+} as const;
+
+export class PublishRefusal extends Error {}
+
+export interface PublishedFileRef {
+  assetId: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface PublishedAttachment {
+  assetId: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  kind: MediaKind;
+  textExcerpt?: string;
+  waveform?: number[];
+  durationSec?: number;
+  width?: number;
+  height?: number;
+}
+
+export interface PublishedSocial {
+  platform: "x" | "bluesky" | "reddit" | "tiktok" | "instagram";
+  authorName: string;
+  authorHandle?: string;
+  text: string;
+  publishedAt?: string;
+  stats?: string;
+  videoAssetId?: string;
+}
+
+/** An UnfurledLink with only what the renderer shows: no fetch time, no article text for AI. */
+export interface PublishedUnfurl {
+  url: string;
+  domain: string;
+  kind: UnfurledLink["kind"];
+  title: string;
+  description?: string;
+  siteName?: string;
+  previewAssetId?: string | null;
+  /** Only when there is no previewAssetId and the renderer has nothing else to show. */
+  remoteMediaUrl?: string;
+  mimeType?: string;
+  /** Only on an Apple Note link, whose body it is. */
+  readableText?: string;
+  social?: PublishedSocial;
+  citation?: UnfurledLink["citation"];
+  github?: UnfurledLink["github"];
+  map?: UnfurledLink["map"];
+  appleNote?: { title: string; folder?: string };
+}
+
+export interface PublishedCardMeta {
+  askOptions?: AskOption[];
+  selectedOption?: string | null;
+  sourceStepId?: string;
+  sourceTurn?: number;
+  answerOnField?: boolean;
+  farLines?: boolean;
+  attachments?: PublishedAttachment[];
+  unfurls?: Record<string, PublishedUnfurl>;
+  measuredH?: number;
+  measuredTextHash?: string;
+  measuredHasOutput?: boolean;
+  decision?: { result: boolean; detail?: string };
+  pinned?: boolean;
+  userResized?: boolean;
+  userResizedH?: boolean;
+  imageCardMode?: "frameless" | "card";
+  audioTranscript?: string;
+  pdfQuote?: { sourceCardId?: string; assetId?: string; pdfTitle: string; page: number };
+  chatMessages?: Array<{ role: "user" | "assistant"; text: string }>;
+}
+
+export interface PublishedCard {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text: string;
+  color: CardColor;
+  boxId: string | null;
+  status?: CardStatus;
+  output?: unknown;
+  meta?: PublishedCardMeta;
+}
+
+export interface PublishedBox {
+  id: string;
+  title: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  color: CardColor;
+}
+
+export interface PublishedWire {
+  id: string;
+  fromId: string;
+  toId: string;
+  fromSide?: WireSide;
+  toSide?: WireSide;
+  kind: WireKind;
+  label?: string;
+}
+
+export interface PublishedStroke {
+  id: string;
+  c: string;
+  w: number;
+  pts: number[];
+}
+
+export interface PublishedField {
+  published: 1;
+  name: string;
+  title: string;
+  backdrop?: FieldBackdrop;
+  cards: PublishedCard[];
+  boxes: PublishedBox[];
+  wires: PublishedWire[];
+  strokes?: PublishedStroke[];
+}
+
+export interface PublishReport {
+  tinks: number;
+  wires: number;
+  boxes: number;
+  docBytes: number;
+  files: PublishedFileRef[];
+  fileBytes: number;
+  /** data/table/compute Tinks that go with their last results */
+  tables: number;
+  /** chat Tinks that go with their messages */
+  chats: number;
+  commandOutputsLeftOut: number;
+  warnings: { cardId: string; first: string; kind: "path" | "key" }[];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Small checks
+
+const NOT_PUBLISHED = "This is not a published Field.";
+const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
+const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
+/** The asset store's ids: ten hex of the bytes' SHA-256, a dash, a plain file name. */
+const ASSET_RE = /^[0-9a-f]{10}-[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$/;
+const MIME_RE = /^[A-Za-z0-9.+-]{1,60}\/[A-Za-z0-9.+-]{1,60}$/;
+const URL_RE = /^https?:\/\/[^\s"'<>\\]{1,2000}$/i;
+const HASH_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const HEX_COLOR = /^#[0-9a-f]{6}$/;
+const STATUSES = new Set<string>([
+  "idle", "ready", "queued", "running", "ran", "stale", "canceled",
+  "skipped", "waiting_dep", "waiting_ask", "blocked_trust", "error",
+]);
+const MEDIA_KINDS = new Set<string>(["image", "video", "audio", "model3d", "document", "file"]);
+const UNFURL_KINDS = new Set<string>([
+  "webpage", "image", "video", "audio", "pdf", "social", "citation", "github", "embed_audio", "map", "apple_note",
+]);
+const SIDES = new Set<string>(["top", "right", "bottom", "left"]);
+const PLATFORMS = new Set<string>(["x", "bluesky", "reddit", "tiktok", "instagram"]);
+const COLORS = CARD_COLORS as readonly string[];
+const KINDS = WIRE_KINDS as readonly string[];
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const str = (v: unknown): v is string => typeof v === "string";
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const cap = (v: unknown, max: number): string | undefined => (str(v) ? v.slice(0, max) : undefined);
+const int = (v: unknown, lo: number, hi: number): number | undefined =>
+  num(v) ? Math.round(clamp(v, lo, hi)) : undefined;
+const isId = (v: unknown): v is string => str(v) && ID_RE.test(v) && !RESERVED.has(v);
+const isAsset = (v: unknown): v is string => str(v) && ASSET_RE.test(v) && !v.includes("..");
+const coord = (v: number) => clamp(v, -L.coord, L.coord);
+const size = (v: number) => clamp(v, L.minSize, L.maxSize);
+const colorOf = (v: unknown): CardColor => (str(v) && COLORS.includes(v) ? (v as CardColor) : "paper");
+
+/** UTF-8 length of a string, without TextEncoder. */
+export function utf8Bytes(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      n += 4;
+      i++;
+    } else n += 3;
+  }
+  return n;
+}
+
+/**
+ * A plain JSON copy of anything handed to us: refuses the reserved keys anywhere and nesting
+ * deeper than a Field has; numbers that are not finite become null; anything that is not JSON
+ * (functions, undefined) is left out.
+ */
+function plainJson(v: unknown, depth: number): unknown {
+  if (v === null || typeof v === "boolean" || typeof v === "string") return v;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (depth > L.depth) throw new PublishRefusal(`${NOT_PUBLISHED} It is nested too deeply.`);
+  if (Array.isArray(v)) {
+    const out: unknown[] = [];
+    for (const x of v) {
+      const c = plainJson(x, depth + 1);
+      out.push(c === undefined ? null : c);
+    }
+    return out;
+  }
+  if (typeof v === "object") {
+    const out: Obj = {};
+    for (const k of Object.keys(v as Obj)) {
+      if (RESERVED.has(k)) throw new PublishRefusal(`${NOT_PUBLISHED} It holds a key that is not allowed (${k}).`);
+      const c = plainJson((v as Obj)[k], depth + 1);
+      if (c !== undefined) out[k] = c;
+    }
+    return out;
+  }
+  return undefined;
+}
+
+/** The JSON text of an output, when it is small enough to go up. */
+function outputSize(v: unknown): number {
+  try {
+    const s = JSON.stringify(v);
+    return s === undefined ? Infinity : utf8Bytes(s);
+  } catch {
+    return Infinity;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Meta, field by field
+
+function cleanAttachments(v: unknown): PublishedAttachment[] {
+  if (!Array.isArray(v)) return [];
+  const out: PublishedAttachment[] = [];
+  for (const a of v.slice(0, L.attachments)) {
+    if (!isObj(a) || !isAsset(a.assetId) || !num(a.sizeBytes) || a.sizeBytes < 0) continue;
+    const name = (cap(a.name, 255) ?? "")
+      .replace(/[^a-zA-Z0-9._-]/g, "_")
+      .replace(/^\.+/, "")
+      .replace(/_+/g, "_")
+      .slice(0, 80);
+    const item: PublishedAttachment = {
+      assetId: a.assetId,
+      name: name || "file",
+      mimeType: str(a.mimeType) && MIME_RE.test(a.mimeType) ? a.mimeType.toLowerCase() : "application/octet-stream",
+      sizeBytes: Math.round(Math.min(a.sizeBytes, Number.MAX_SAFE_INTEGER)),
+      kind: str(a.kind) && MEDIA_KINDS.has(a.kind) ? (a.kind as MediaKind) : "file",
+    };
+    const ex = cap(a.textExcerpt, L.excerpt);
+    if (ex) item.textExcerpt = ex;
+    if (Array.isArray(a.waveform)) {
+      const wf = a.waveform.slice(0, 96).map((n) => (num(n) ? Math.round(clamp(n, 0, 1) * 1000) / 1000 : 0));
+      if (wf.length) item.waveform = wf;
+    }
+    if (num(a.durationSec) && a.durationSec >= 0) item.durationSec = Math.round(Math.min(a.durationSec, 1e7) * 100) / 100;
+    const w = int(a.width, 1, 100_000);
+    const h = int(a.height, 1, 100_000);
+    if (w !== undefined && h !== undefined) {
+      item.width = w;
+      item.height = h;
+    }
+    out.push(item);
+  }
+  return out;
+}
+
+function cleanSocial(v: unknown): PublishedSocial | undefined {
+  if (!isObj(v) || !str(v.platform) || !PLATFORMS.has(v.platform)) return undefined;
+  const s: PublishedSocial = {
+    platform: v.platform as PublishedSocial["platform"],
+    authorName: cap(v.authorName, 120) ?? "",
+    text: cap(v.text, 5000) ?? "",
+  };
+  const handle = cap(v.authorHandle, 120);
+  if (handle) s.authorHandle = handle;
+  const at = cap(v.publishedAt, 40);
+  if (at) s.publishedAt = at;
+  const stats = cap(v.stats, 120);
+  if (stats) s.stats = stats;
+  if (isAsset(v.videoAssetId)) s.videoAssetId = v.videoAssetId;
+  return s;
+}
+
+function cleanCitation(v: unknown): UnfurledLink["citation"] {
+  if (!isObj(v) || (v.source !== "arxiv" && v.source !== "doi" && v.source !== "pubmed")) return undefined;
+  const c: NonNullable<UnfurledLink["citation"]> = {
+    source: v.source,
+    identifier: cap(v.identifier, 200) ?? "",
+    title: cap(v.title, 500) ?? "",
+    authors: Array.isArray(v.authors) ? v.authors.filter(str).slice(0, 100).map((a) => a.slice(0, 200)) : [],
+    apa: cap(v.apa, 2000) ?? "",
+    bibtex: cap(v.bibtex, 5000) ?? "",
+  };
+  const year = cap(v.year, 10);
+  if (year) c.year = year;
+  const venue = cap(v.venue, 200);
+  if (venue) c.venue = venue;
+  const abs = cap(v.abstract, 5000);
+  if (abs) c.abstract = abs;
+  if (str(v.pdfUrl) && URL_RE.test(v.pdfUrl)) c.pdfUrl = v.pdfUrl;
+  return c;
+}
+
+function cleanGitHub(v: unknown): UnfurledLink["github"] {
+  if (!isObj(v) || (v.kind !== "repo" && v.kind !== "issue" && v.kind !== "pr" && v.kind !== "blob")) return undefined;
+  const g: NonNullable<UnfurledLink["github"]> = {
+    kind: v.kind,
+    repo: cap(v.repo, 200) ?? "",
+    title: cap(v.title, 500) ?? "",
+  };
+  const s = (k: "state" | "author" | "language" | "filePath" | "codeSnippet" | "body", max: number) => {
+    const x = cap(v[k], max);
+    if (x) g[k] = x;
+  };
+  const n = (k: "number" | "stars" | "lineStart" | "lineEnd") => {
+    const x = int(v[k], 0, 1e9);
+    if (x !== undefined) g[k] = x;
+  };
+  s("state", 40);
+  s("author", 120);
+  s("language", 60);
+  s("filePath", 500);
+  s("codeSnippet", 20_000);
+  s("body", 20_000);
+  n("number");
+  n("stars");
+  n("lineStart");
+  n("lineEnd");
+  return g;
+}
+
+function cleanMap(v: unknown): UnfurledLink["map"] {
+  if (!isObj(v)) return undefined;
+  const m: NonNullable<UnfurledLink["map"]> = { label: cap(v.label, 200) ?? "" };
+  if (num(v.lat)) m.lat = clamp(v.lat, -90, 90);
+  if (num(v.lon)) m.lon = clamp(v.lon, -180, 180);
+  if (num(v.zoom)) m.zoom = clamp(v.zoom, 0, 22);
+  const q = cap(v.query, 200);
+  if (q) m.query = q;
+  return m;
+}
+
+function cleanUnfurls(v: unknown): Record<string, PublishedUnfurl> {
+  const out: Record<string, PublishedUnfurl> = {};
+  if (!isObj(v)) return out;
+  for (const u of Object.values(v).slice(0, L.unfurls)) {
+    if (!isObj(u) || !str(u.url) || !URL_RE.test(u.url)) continue;
+    const kind = str(u.kind) && UNFURL_KINDS.has(u.kind) ? (u.kind as PublishedUnfurl["kind"]) : "webpage";
+    const link: PublishedUnfurl = {
+      url: u.url,
+      domain: cap(u.domain, 255) ?? "",
+      kind,
+      title: cap(u.title, 300) ?? "",
+    };
+    const desc = cap(u.description, 1000);
+    if (desc) link.description = desc;
+    const site = cap(u.siteName, 120);
+    if (site) link.siteName = site;
+    link.previewAssetId = isAsset(u.previewAssetId) ? u.previewAssetId : null;
+    // A remote address only when the renderer has no stored copy to show instead.
+    if (!link.previewAssetId && str(u.remoteMediaUrl) && /^https:\/\//i.test(u.remoteMediaUrl) && URL_RE.test(u.remoteMediaUrl)) {
+      link.remoteMediaUrl = u.remoteMediaUrl;
+    }
+    if (str(u.mimeType) && MIME_RE.test(u.mimeType)) link.mimeType = u.mimeType.toLowerCase();
+    if (kind === "apple_note") {
+      const rt = cap(u.readableText, 20_000);
+      if (rt) link.readableText = rt;
+      if (isObj(u.appleNote)) {
+        link.appleNote = { title: cap(u.appleNote.title, 300) ?? "" };
+        const folder = cap(u.appleNote.folder, 120);
+        if (folder) link.appleNote.folder = folder;
+      }
+    }
+    const social = cleanSocial(u.social);
+    if (social) link.social = social;
+    const citation = cleanCitation(u.citation);
+    if (citation) link.citation = citation;
+    const github = cleanGitHub(u.github);
+    if (github) link.github = github;
+    const map = cleanMap(u.map);
+    if (map) link.map = map;
+    out[link.url] = link;
+  }
+  return out;
+}
+
+function cleanMeta(m: unknown): PublishedCardMeta | undefined {
+  if (!isObj(m)) return undefined;
+  const out: PublishedCardMeta = {};
+  if (Array.isArray(m.askOptions)) {
+    const opts: AskOption[] = [];
+    for (const o of m.askOptions.slice(0, L.askOptions)) {
+      if (!isObj(o) || !num(o.index) || !str(o.label)) continue;
+      opts.push({ index: Math.round(clamp(o.index, 0, 1000)), label: o.label.slice(0, 500) });
+    }
+    if (opts.length) out.askOptions = opts;
+  }
+  if (m.selectedOption === null) out.selectedOption = null;
+  else if (str(m.selectedOption)) out.selectedOption = m.selectedOption.slice(0, 500);
+  if (isId(m.sourceStepId)) out.sourceStepId = m.sourceStepId;
+  const turn = int(m.sourceTurn, 1, 10_000);
+  if (turn !== undefined) out.sourceTurn = turn;
+  for (const k of ["answerOnField", "farLines", "measuredHasOutput", "pinned", "userResized", "userResizedH"] as const) {
+    if (typeof m[k] === "boolean") out[k] = m[k] as boolean;
+  }
+  const atts = cleanAttachments(m.attachments);
+  if (atts.length) out.attachments = atts;
+  const unfurls = cleanUnfurls(m.unfurls);
+  if (Object.keys(unfurls).length) out.unfurls = unfurls;
+  if (num(m.measuredH)) out.measuredH = size(m.measuredH);
+  if (str(m.measuredTextHash) && HASH_RE.test(m.measuredTextHash)) out.measuredTextHash = m.measuredTextHash;
+  if (isObj(m.decision) && typeof m.decision.result === "boolean") {
+    out.decision = { result: m.decision.result };
+    const d = cap(m.decision.detail, 200);
+    if (d) out.decision.detail = d;
+  }
+  if (m.imageCardMode === "frameless" || m.imageCardMode === "card") out.imageCardMode = m.imageCardMode;
+  const tr = cap(m.audioTranscript, L.transcript);
+  if (tr) out.audioTranscript = tr;
+  if (isObj(m.pdfQuote) && str(m.pdfQuote.pdfTitle) && num(m.pdfQuote.page)) {
+    const q: NonNullable<PublishedCardMeta["pdfQuote"]> = {
+      pdfTitle: m.pdfQuote.pdfTitle.slice(0, 300),
+      page: Math.round(clamp(m.pdfQuote.page, 1, 100_000)),
+    };
+    if (isId(m.pdfQuote.sourceCardId)) q.sourceCardId = m.pdfQuote.sourceCardId;
+    if (isAsset(m.pdfQuote.assetId)) q.assetId = m.pdfQuote.assetId;
+    out.pdfQuote = q;
+  }
+  if (Array.isArray(m.chatMessages)) {
+    const msgs: Array<{ role: "user" | "assistant"; text: string }> = [];
+    for (const x of m.chatMessages.slice(-L.chatMessages)) {
+      if (!isObj(x) || (x.role !== "user" && x.role !== "assistant") || !str(x.text)) continue;
+      msgs.push({ role: x.role, text: x.text.slice(0, L.chatChars) });
+    }
+    if (msgs.length) out.chatMessages = msgs;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading
+
+/**
+ * Reads a published Field from its JSON text or from a value. Anything that is not one is
+ * refused with a plain sentence; anything not in the whitelist is dropped.
+ */
+export function parsePublished(raw: string | unknown): PublishedField {
+  let j: unknown;
+  if (typeof raw === "string") {
+    if (utf8Bytes(raw) > PUBLISH_LIMITS.docBytes) throw new PublishRefusal(`${NOT_PUBLISHED} It is larger than a published Field can be.`);
+    try {
+      j = JSON.parse(raw.replace(/^﻿/, ""));
+    } catch {
+      throw new PublishRefusal(`${NOT_PUBLISHED} It is not JSON.`);
+    }
+    j = plainJson(j, 0);
+  } else {
+    j = plainJson(raw, 0);
+    let text: string | undefined;
+    try {
+      text = JSON.stringify(j);
+    } catch {
+      text = undefined;
+    }
+    if (text === undefined) throw new PublishRefusal(`${NOT_PUBLISHED} It is not JSON.`);
+    if (utf8Bytes(text) > PUBLISH_LIMITS.docBytes) throw new PublishRefusal(`${NOT_PUBLISHED} It is larger than a published Field can be.`);
+  }
+  if (!isObj(j)) throw new PublishRefusal(`${NOT_PUBLISHED} It is not an object.`);
+  if (j.published !== 1) throw new PublishRefusal(`${NOT_PUBLISHED} It is not version 1.`);
+  if (!str(j.name) || !SLUG_RE.test(j.name)) throw new PublishRefusal(`${NOT_PUBLISHED} Its name is not a plain slug.`);
+  if (!Array.isArray(j.cards)) throw new PublishRefusal(`${NOT_PUBLISHED} It has no Tinks list.`);
+  const jBoxes = j.boxes === undefined ? [] : j.boxes;
+  const jWires = j.wires === undefined ? [] : j.wires;
+  const jStrokes = j.strokes === undefined ? [] : j.strokes;
+  if (!Array.isArray(jBoxes) || !Array.isArray(jWires) || !Array.isArray(jStrokes)) {
+    throw new PublishRefusal(`${NOT_PUBLISHED} Its boxes, wires or ink are not lists.`);
+  }
+  if (j.cards.length > PUBLISH_LIMITS.cards) throw new PublishRefusal(`${NOT_PUBLISHED} It has more than ${PUBLISH_LIMITS.cards} Tinks.`);
+  if (jBoxes.length > L.boxes) throw new PublishRefusal(`${NOT_PUBLISHED} It has more than ${L.boxes} boxes.`);
+  if (jWires.length > L.wires) throw new PublishRefusal(`${NOT_PUBLISHED} It has more than ${L.wires} wires.`);
+  if (jStrokes.length > L.strokes) throw new PublishRefusal(`${NOT_PUBLISHED} It has more than ${L.strokes} ink strokes.`);
+
+  const ids = new Set<string>();
+  const fresh = (id: unknown, what: string): string => {
+    if (!isId(id) || ids.has(id)) throw new PublishRefusal(`${NOT_PUBLISHED} A ${what} has a missing, repeated or unusable id.`);
+    ids.add(id);
+    return id;
+  };
+
+  const boxes: PublishedBox[] = [];
+  for (const b of jBoxes) {
+    if (!isObj(b) || !num(b.x) || !num(b.y) || !num(b.w) || !num(b.h)) throw new PublishRefusal(`${NOT_PUBLISHED} A box has no position or size.`);
+    boxes.push({
+      id: fresh(b.id, "box"),
+      title: cap(b.title, L.title) ?? "",
+      x: coord(b.x),
+      y: coord(b.y),
+      w: size(b.w),
+      h: size(b.h),
+      color: colorOf(b.color),
+    });
+  }
+  const boxIds = new Set(boxes.map((b) => b.id));
+
+  const cards: PublishedCard[] = [];
+  for (const c of j.cards as unknown[]) {
+    if (!isObj(c) || !str(c.text) || !num(c.x) || !num(c.y) || !num(c.w) || !num(c.h)) {
+      throw new PublishRefusal(`${NOT_PUBLISHED} A Tink has no text, position or size.`);
+    }
+    const card: PublishedCard = {
+      id: fresh(c.id, "Tink"),
+      x: coord(c.x),
+      y: coord(c.y),
+      w: size(c.w),
+      h: size(c.h),
+      text: c.text.slice(0, L.text),
+      color: colorOf(c.color),
+      boxId: str(c.boxId) && boxIds.has(c.boxId) ? c.boxId : null,
+    };
+    if (str(c.status) && STATUSES.has(c.status) && c.status !== "idle") card.status = c.status as CardStatus;
+    if (c.output !== undefined && c.output !== null && outputSize(c.output) <= PUBLISH_LIMITS.outputBytes) card.output = c.output;
+    const meta = cleanMeta(c.meta);
+    if (meta) card.meta = meta;
+    cards.push(card);
+  }
+
+  // A quote's PDF is kept only when the Field carries that file anyway.
+  const files = new Set(publishedFiles({ cards } as PublishedField));
+  for (const c of cards) {
+    const q = c.meta?.pdfQuote;
+    if (q?.assetId && !files.has(q.assetId)) delete q.assetId;
+  }
+
+  const cardIds = new Set(cards.map((c) => c.id));
+  const wires: PublishedWire[] = [];
+  for (const w of jWires) {
+    if (!isObj(w)) throw new PublishRefusal(`${NOT_PUBLISHED} A wire is not an object.`);
+    // A wire that does not join two of its Tinks (or a box to a Tink) is dropped.
+    if (!str(w.fromId) || !(cardIds.has(w.fromId) || boxIds.has(w.fromId))) continue;
+    if (!str(w.toId) || !cardIds.has(w.toId)) continue;
+    if (!str(w.kind) || !KINDS.includes(w.kind)) continue;
+    const wire: PublishedWire = { id: fresh(w.id, "wire"), fromId: w.fromId, toId: w.toId, kind: w.kind as WireKind };
+    if (str(w.fromSide) && SIDES.has(w.fromSide)) wire.fromSide = w.fromSide as WireSide;
+    if (str(w.toSide) && SIDES.has(w.toSide)) wire.toSide = w.toSide as WireSide;
+    const label = cap(w.label, L.label);
+    if (label) wire.label = label;
+    wires.push(wire);
+  }
+
+  const strokes: PublishedStroke[] = [];
+  for (const s of jStrokes) {
+    if (!isObj(s) || !num(s.w) || !Array.isArray(s.pts)) continue;
+    if (s.pts.length > L.strokePts) throw new PublishRefusal(`${NOT_PUBLISHED} An ink stroke has more than ${L.strokePts} numbers.`);
+    const pts: number[] = [];
+    for (let i = 0; i + 1 < s.pts.length; i += 2) {
+      const px = s.pts[i], py = s.pts[i + 1];
+      if (num(px) && num(py)) pts.push(coord(px), coord(py));
+    }
+    if (pts.length < 2) continue;
+    const c = parseFieldBackdrop(str(s.c) ? s.c : "");
+    strokes.push({ id: fresh(s.id, "ink stroke"), c: c && HEX_COLOR.test(c.color) ? c.color : "#1e1e1c", w: clamp(s.w, 0.5, 64), pts });
+  }
+
+  const backdrop = j.backdrop === undefined ? null : parseFieldBackdrop(j.backdrop);
+  return {
+    published: 1,
+    name: j.name,
+    title: cap(j.title, L.title) ?? "",
+    ...(backdrop ? { backdrop } : {}),
+    cards,
+    boxes,
+    wires,
+    ...(strokes.length ? { strokes } : {}),
+  };
+}
+
+/** Every file the Field points at: attachments, link previews, social videos. In first-seen order. */
+export function publishedFiles(p: PublishedField): string[] {
+  const seen = new Set<string>();
+  const add = (id: unknown) => {
+    if (isAsset(id)) seen.add(id);
+  };
+  for (const c of p.cards ?? []) {
+    for (const a of c.meta?.attachments ?? []) add(a.assetId);
+    for (const u of Object.values(c.meta?.unfurls ?? {})) {
+      add(u.previewAssetId);
+      add(u.social?.videoAssetId);
+    }
+  }
+  return [...seen];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Writing
+
+const META_KEYS = [
+  "askOptions", "selectedOption", "sourceStepId", "sourceTurn", "answerOnField", "farLines", "attachments",
+  "unfurls", "measuredH", "measuredTextHash", "measuredHasOutput", "decision", "pinned", "userResized",
+  "userResizedH", "imageCardMode", "audioTranscript", "pdfQuote", "chatMessages",
+] as const;
+
+type CardRole = "command" | "table" | "chat" | null;
+
+function roleOf(text: string): CardRole {
+  const m = matchCommand(text.split("\n", 1)[0] ?? "");
+  const k = m?.command?.kind;
+  if (k === "shell") return "command";
+  if (k === "data" || k === "compute") return "table";
+  if (k === "chat") return "chat";
+  return null;
+}
+
+const PATH_RE = [
+  /(?<![\w.~/-])\/Users\/[^/\s]+\//,
+  /(?<![\w.~/-])\/home\/[^/\s]+\//,
+  /(?<![\w~])~\//,
+  /(?<![\w])[A-Za-z]:\\Users\\[^\\\s]+\\/i,
+];
+const KEY_RE = [
+  /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}/,
+  /(?<![A-Za-z0-9])ghp_[A-Za-z0-9]{20,}/,
+  /(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{20,}/,
+  /(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}/,
+  /(?<![A-Za-z0-9])xox[bp]-[A-Za-z0-9-]{10,}/,
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,
+  /(?<![A-Za-z])(?:key|token|secret|password)\s*[=:]\s*\S{16,}/i,
+];
+
+/** What the leak scan finds in one piece of text: a home folder, something shaped like a secret. */
+export function leakKinds(text: string): Array<"path" | "key"> {
+  const out: Array<"path" | "key"> = [];
+  if (PATH_RE.some((r) => r.test(text))) out.push("path");
+  if (KEY_RE.some((r) => r.test(text))) out.push("key");
+  return out;
+}
+
+/** A local file's extension to a likely type, for files the document names without one. */
+function mimeFromName(name: string): string {
+  const ext = (name.match(/\.([a-z0-9]+)$/i)?.[1] ?? "").toLowerCase();
+  const t: Record<string, string> = {
+    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif",
+    avif: "image/avif", svg: "image/svg+xml", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
+    mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4", pdf: "application/pdf",
+    glb: "model/gltf-binary", csv: "text/csv", txt: "text/plain", md: "text/markdown", json: "application/json",
+  };
+  return t[ext] ?? "application/octet-stream";
+}
+
+/** A slug for the document's file-safe id. */
+function slugOf(name: string): string {
+  const s = name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80).replace(/-+$/, "");
+  return SLUG_RE.test(s) ? s : "field";
+}
+
+/**
+ * What goes up for a local Field, what the Publish dialog says about it, and the files to send.
+ * Never: authors, hashes, receipts, sessions, run state, times, defaults, the camera, `scope`,
+ * `shell` meta, or what a command Tink printed.
+ */
+export function toPublished(doc: FieldDocument): { field: PublishedField; files: PublishedFileRef[]; report: PublishReport } {
+  let commandOutputsLeftOut = 0;
+  const cards = doc.cards.map((c: Card) => {
+    const role = roleOf(c.text);
+    const out: Obj = { id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, text: c.text, color: c.color, boxId: c.boxId };
+    if (role === "command") {
+      if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.shell) commandOutputsLeftOut++;
+    } else {
+      // A run in progress goes up as it rests.
+      if (c.status !== "running" && c.status !== "queued") out.status = c.status;
+      if (c.lastOutput !== null && c.lastOutput !== undefined) {
+        // An output that cannot go up (a key that is never allowed, nested too deeply) stays here.
+        try {
+          out.output = plainJson(c.lastOutput, 0);
+        } catch {
+          // left out
+        }
+      }
+    }
+    if (c.meta) {
+      const m: Obj = {};
+      for (const k of META_KEYS) if ((c.meta as Obj)[k] !== undefined) m[k] = (c.meta as Obj)[k];
+      out.meta = m;
+    }
+    return out;
+  });
+  const thin = (pts: number[]): number[] => {
+    if (pts.length <= L.strokePts) return pts;
+    const step = Math.ceil(pts.length / 2 / (L.strokePts / 2));
+    const out: number[] = [];
+    for (let i = 0; i + 1 < pts.length; i += 2 * step) out.push(pts[i]!, pts[i + 1]!);
+    return out;
+  };
+  const candidate = {
+    published: 1,
+    name: slugOf(doc.name),
+    title: (doc.title || doc.name || "").slice(0, L.title),
+    ...(doc.backdrop ? { backdrop: doc.backdrop } : {}),
+    cards,
+    boxes: doc.boxes.map((b: Box) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color })),
+    wires: doc.wires.map((w: Wire) => ({
+      id: w.id, fromId: w.fromId, toId: w.toId, fromSide: w.fromSide, toSide: w.toSide, kind: w.kind, label: w.label,
+    })),
+    strokes: (doc.strokes ?? []).map((s: FieldStroke) => ({ id: s.id, c: s.c, w: s.w, pts: thin(s.pts) })),
+  };
+  // The same reader every visitor uses: what goes up is exactly what comes back.
+  const field = parsePublished(candidate);
+
+  const byId = new Map<string, PublishedFileRef>();
+  for (const c of field.cards) {
+    for (const a of c.meta?.attachments ?? []) {
+      if (!byId.has(a.assetId)) byId.set(a.assetId, { assetId: a.assetId, name: a.name, mimeType: a.mimeType, sizeBytes: a.sizeBytes });
+    }
+  }
+  const files: PublishedFileRef[] = publishedFiles(field).map((id) => {
+    const known = byId.get(id);
+    if (known) return known;
+    // A link's stored preview or video: the document holds no size for it (the caller reads the file).
+    const name = id.slice(11);
+    return { assetId: id, name, mimeType: mimeFromName(name), sizeBytes: 0 };
+  });
+
+  let tables = 0;
+  let chats = 0;
+  const warnings: PublishReport["warnings"] = [];
+  for (const c of field.cards) {
+    const role = roleOf(c.text);
+    if (role === "table" && c.output !== undefined) tables++;
+    if (role === "chat" && c.meta?.chatMessages?.length) chats++;
+    let scan = c.text;
+    if (c.output !== undefined) scan += `\n${typeof c.output === "string" ? c.output : JSON.stringify(c.output)}`;
+    for (const m of c.meta?.chatMessages ?? []) scan += `\n${m.text}`;
+    for (const kind of leakKinds(scan)) warnings.push({ cardId: c.id, first: c.text.trim().slice(0, 60), kind });
+  }
+
+  const report: PublishReport = {
+    tinks: field.cards.length,
+    wires: field.wires.length,
+    boxes: field.boxes.length,
+    docBytes: utf8Bytes(JSON.stringify(field)),
+    files,
+    fileBytes: files.reduce((n, f) => n + f.sizeBytes, 0),
+    tables,
+    chats,
+    commandOutputsLeftOut,
+    warnings,
+  };
+  return { field, files, report };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Into a document
+
+const EPOCH = "1970-01-01T00:00:00.000Z";
+
+/**
+ * A document to show or import: every Tink, box and wire authored "imported", nothing adopted
+ * or armed, automatic runs paused. Status, output and display meta are kept to be shown.
+ */
+export function publishedToDocument(p: PublishedField): FieldDocument {
+  const cards: Card[] = p.cards.map((c) => {
+    let meta: CardMeta | undefined;
+    if (c.meta) {
+      const { attachments, unfurls, chatMessages, ...rest } = c.meta;
+      meta = { ...rest };
+      if (attachments) {
+        meta.attachments = attachments.map((a): AttachmentItem => ({ ...a, createdAt: EPOCH }));
+      }
+      if (unfurls) {
+        const u: Record<string, UnfurledLink> = {};
+        for (const [k, v] of Object.entries(unfurls)) u[k] = { ...(v as UnfurledLink), fetchedAt: EPOCH };
+        meta.unfurls = u;
+      }
+      if (chatMessages) {
+        meta.chatMessages = chatMessages.map((m, i): ChatMessage => ({ id: `m${i + 1}`, role: m.role, text: m.text, createdAt: EPOCH }));
+      }
+    }
+    return {
+      id: c.id,
+      x: c.x,
+      y: c.y,
+      w: c.w,
+      h: c.h,
+      text: c.text,
+      color: c.color,
+      boxId: c.boxId,
+      locked: false,
+      author: "imported",
+      adoptedHash: null,
+      status: c.status ?? "idle",
+      lastOutput: c.output === undefined ? null : c.output,
+      lastError: null,
+      lastRunAt: null,
+      createdAt: EPOCH,
+      updatedAt: EPOCH,
+      ...(meta ? { meta } : {}),
+    };
+  });
+  return {
+    version: 1,
+    revision: 0,
+    name: p.name,
+    ...(p.title ? { title: p.title } : {}),
+    updatedAt: EPOCH,
+    autoDispatchPaused: true,
+    ...(p.backdrop ? { backdrop: { color: p.backdrop.color } } : {}),
+    camera: { x: 0, y: 0, zoom: 1 },
+    cards,
+    boxes: p.boxes.map((b): Box => ({ ...b, locked: false, author: "imported" })),
+    wires: p.wires.map((w): Wire => ({
+      id: w.id,
+      fromId: w.fromId,
+      toId: w.toId,
+      ...(w.fromSide ? { fromSide: w.fromSide } : {}),
+      ...(w.toSide ? { toSide: w.toSide } : {}),
+      kind: w.kind,
+      label: w.label ?? "",
+      author: "imported",
+      armedHash: null,
+    })),
+    ...(p.strokes?.length ? { strokes: p.strokes.map((s) => ({ id: s.id, c: s.c, w: s.w, pts: [...s.pts] })) } : {}),
+  };
+}

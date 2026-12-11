@@ -1192,6 +1192,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
           "set_box",
           "create_field",
           "import_field",
+          "import_published",
           "peek_field",
           "put_stroke",
           "delete_strokes",

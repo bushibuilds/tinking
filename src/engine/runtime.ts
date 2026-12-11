@@ -109,6 +109,7 @@ import {
 } from "./spatial.js";
 import type { DispatchSupervisor } from "./supervisor.js";
 import { answerOps, drawingRatio, takeDrawings } from "./answer.js";
+import { publishedToDocument, type PublishedField } from "./published.js";
 
 function seedCardPlacement(
   doc: FieldDocument,
@@ -5978,6 +5979,16 @@ export class FieldStore {
    */
   importField(raw: string, nameHint?: string): { id: string; title: string; doc: FieldDocument } {
     return this.writeImported(parseFieldFile(raw), nameHint);
+  }
+
+  /**
+   * Imports a published Field (already read with parsePublished) as a new Field, the way
+   * importField does: every card and wire a proposal authored `"imported"`, nothing adopted or
+   * armed, automatic runs paused. Unlike a Field file, its display meta, statuses and outputs
+   * are kept, so it looks as it was published. A file it names that is not here is marked missing.
+   */
+  importPublished(p: PublishedField, nameHint?: string): { id: string; title: string; doc: FieldDocument } {
+    return this.writeImported(publishedToDocument(p), nameHint);
   }
 
   /**

@@ -12,6 +12,7 @@ import { buildDocLookupIndex, computeCardTrust, computeWireTrust, type DocLookup
 import { getHarnessCatalog } from "../engine/harnesses.js";
 import { getMacAppleNote, listMacAppleNotes } from "../engine/apple-notes.js";
 import { parseCard } from "../engine/parser.js";
+import { PublishRefusal, parsePublished } from "../engine/published.js";
 import type { DispatchSupervisor } from "../engine/supervisor.js";
 import type {
   Box,
@@ -66,6 +67,7 @@ export interface AppSyncRequest {
     | "set_box"
     | "create_field"
     | "import_field"
+    | "import_published"
     | "peek_field"
     | "put_stroke"
     | "delete_strokes"
@@ -447,7 +449,8 @@ export async function handleAppSync(
     input.action === "rename_field" ||
     input.action === "duplicate_field" ||
     input.action === "create_field" ||
-    input.action === "import_field"
+    input.action === "import_field" ||
+    input.action === "import_published"
   ) {
     // A name that is taken or a run in progress is an answer for the person, not a failure.
     try {
@@ -630,6 +633,20 @@ async function handleAppSyncAction(
       // `text` is the file's contents; `to` the file name, used when the file has no title.
       if (typeof input.text !== "string") throw new Error("import_field requires `text` (the file's contents)");
       const res = store.importField(input.text, input.to);
+      onFieldChanged?.(res.id);
+      return { ...enrichWithRuntime(store, res.id, supervisor, res.doc), field: res.id };
+    }
+    case "import_published": {
+      // `text` is the JSON of a published Field; `to` a name to use when it has no title.
+      if (typeof input.text !== "string") throw new Error("import_published requires `text` (the published Field's JSON)");
+      let published;
+      try {
+        published = parsePublished(input.text);
+      } catch (e) {
+        if (e instanceof PublishRefusal) throw new FieldRefusal(e.message);
+        throw e;
+      }
+      const res = store.importPublished(published, input.to);
       onFieldChanged?.(res.id);
       return { ...enrichWithRuntime(store, res.id, supervisor, res.doc), field: res.id };
     }
