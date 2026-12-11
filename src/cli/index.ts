@@ -4,7 +4,7 @@ import { BRAND, BRAND_DISPLAY, VERSION } from "../constants.js";
 import { FieldStore } from "../engine/index.js";
 import { handleAppAdopt, startStdioMcpServer } from "../mcp/server.js";
 import { startWebServer } from "../mcp/web.js";
-import { login, openLink, previewPublish, publish, publishReportLines, unpublish } from "./cloud.js";
+import { login, openLink, planCommand, previewPublish, publish, publishReportLines, unpublish } from "./cloud.js";
 import { installHarness, resolveSharedDataDir } from "./install.js";
 
 interface ParsedArgs {
@@ -98,6 +98,7 @@ function printHelp(): void {
     `  ${BRAND} login --key <key> [--api <origin>] [--data-dir <dir>]   Sign in to publish (or set TINKING_KEY)`,
     `  ${BRAND} publish <field> [--shelf] [--data-dir <dir>]   Put a Field up at a link (--shelf: also on the shelf)`,
     `  ${BRAND} unpublish <field> [--data-dir <dir>]   Take a published Field down`,
+    `  ${BRAND} plan [monthly|yearly|lifetime|manage] [--print]   Tinking Cloud: the plans and yours; pay or manage on Stripe's page`,
     "",
     "Shared Data Directory:",
     `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
@@ -284,6 +285,15 @@ async function main(): Promise<void> {
       if (!field) throw new Error(`Usage: ${BRAND} unpublish <field>`);
       await unpublish(new FieldStore(dataDir), dataDir, field);
       console.log("Taken down.");
+      return;
+    }
+
+    case "plan": {
+      // `--print monthly` reads "monthly" as the flag's value: it is the plan word.
+      const print = parsed.flags.print;
+      const words = typeof print === "string" ? [...parsed.positionals, print] : parsed.positionals;
+      const lines = await planCommand(dataDir, words, { print: print !== undefined, api: getStringFlag(parsed.flags, "api") });
+      for (const line of lines) console.log(line);
       return;
     }
 
