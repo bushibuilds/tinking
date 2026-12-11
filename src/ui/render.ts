@@ -824,7 +824,7 @@ export function formatInlineMarkdown(line: string): string {
   // Restore URLs, math, and code spans
   out = out.replace(/\u0000URL(\d+)\u0000/g, (_, idxStr) => {
     const safeUrl = escapeHtml(urlTokens[Number(idxStr)] || "");
-    return `<a class="card-inline-link" href="${safeUrl}" data-open-url="${safeUrl}">${safeUrl}</a>`;
+    return `<a class="card-inline-link" href="${safeUrl}" target="_blank" rel="noopener noreferrer" data-open-url="${safeUrl}">${safeUrl}</a>`;
   });
   out = out.replace(/\u0000MS(\d+)\u0000/g, (_, idxStr) => mathSpans[Number(idxStr)] || "");
   out = out.replace(/\u0000CS(\d+)\u0000/g, (_, idxStr) => codeSpans[Number(idxStr)] || "");

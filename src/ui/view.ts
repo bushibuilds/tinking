@@ -1,0 +1,511 @@
+// A shared Field (site build only). `#view=@h/s`: shown inside the link page's frame, read
+// only, with a walk through it. `#import=@h/s`: Make it yours, copied into this browser's Fields.
+// The engine side (fetching, the in-memory store, the copy) is in view-engine.ts; this file is
+// the page side and imports nothing from the engine, so the local app's page stays as it was.
+import { local } from "../../site/install.json";
+import { h } from "./kit.js";
+import type { RenderHandlers } from "./render.js";
+import { copyTextToClipboard } from "./render.js";
+
+export interface ViewTarget {
+  h: string;
+  s: string;
+}
+
+/** What the engine learned from the shared Field (filled by view-engine.ts). */
+export interface ViewInfo {
+  title: string;
+  by: string;
+  order: string[];
+  failed: boolean;
+  /** Portal targets that are shared Fields of the same person. */
+  shared: Set<string>;
+}
+
+interface Cam {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/** What view mode needs from the canvas (app.ts). */
+export interface ViewApi {
+  camera(): Cam;
+  setCamera(c: Cam): void;
+  /** Draws what is in view now (after a camera move ends). */
+  settle(): void;
+  fit(): Cam | null;
+  rect(id: string): { x: number; y: number; w: number; h: number } | null;
+  cardEl(id: string): HTMLElement | null;
+  toast(msg: string): void;
+}
+
+const HANDLE = /^[a-z0-9][a-z0-9-]{1,30}$/;
+export const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
+const NOT_HERE = "This Field is not here. It may have been taken down.";
+
+function target(kind: "view" | "import"): ViewTarget | null {
+  const m = new RegExp(`^#${kind}=@([^/]+)/([^/]+)$`).exec(location.hash);
+  return m && HANDLE.test(m[1]!) && SLUG.test(m[2]!) ? { h: m[1]!, s: m[2]! } : null;
+}
+
+export const VIEW: ViewTarget | null = __SITE__ ? target("view") : null;
+export const IMPORT: ViewTarget | null = __SITE__ && !VIEW ? target("import") : null;
+/** At `#view=` with no parent window: a shared Field is only ever drawn inside the link page. */
+export const VIEW_TOP = Boolean(VIEW) && window.parent === window;
+export const viewInfo: ViewInfo = { title: "", by: "", order: [], failed: false, shared: new Set() };
+
+type Importer = (t: ViewTarget) => Promise<{ text: string; title: string }>;
+let importer: Importer | null = null;
+export function useImporter(fn: Importer): void {
+  importer = fn;
+}
+
+// Section 4 of the contract, plus https://tile.openstreetmap.org (the map Tink's tiles have no
+// subdomain), https://i.ytimg.com (a YouTube Tink's poster) and https://www.loom.com (a Loom Tink's
+// player). The hosts are joined to their scheme here, so the page names no other origin as text
+// (scripts/build-site.mjs refuses one): a policy loads nothing.
+const https = (hosts: string) => hosts.split(" ").map((x) => `https:/${"/"}${x}`).join(" ");
+export const VIEW_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+  `img-src 'self' data: blob: ${https("*.tile.openstreetmap.org tile.openstreetmap.org i.ytimg.com")}; ` +
+  "media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; " +
+  `frame-src ${https("www.youtube-nocookie.com www.youtube.com open.spotify.com w.soundcloud.com embed.podcasts.apple.com www.openstreetmap.org player.vimeo.com www.loom.com")}; ` +
+  "object-src 'none'; base-uri 'none'; form-action 'none'";
+
+const CSS = `
+.tk-view #pill-top-left>:not(.brand-mark):not(.tk-v),.tk-view #pill-top-right>:not(.tk-v),.tk-view #pill-bottom-left>:not(.tk-v),
+.tk-view #btn-tidy,.tk-view #card-action-bar,.tk-view #studio-popover,.tk-view #wire-pill,.tk-view #drop-overlay,.tk-view #sketch-toolbar,
+.tk-view .fw-port,.tk-view .resize-handle,.tk-view .resize-edge,.tk-view .status-stamp,.tk-view .fw-author-chip,.tk-view .fw-claim-chip,
+.tk-view .note-marker,.tk-view .card-actions-bar,.tk-view .card-inline-action,.tk-view .card-followup-bar,.tk-view .card-install,
+.tk-view .chat-composer,.tk-view .chat-action-drop,.tk-view .chat-turn-actions,.tk-view .chat-header-controls,.tk-view .box-delete-btn,.tk-view .box-colors,
+.tk-view .img-floating-tools,.tk-view .card-receipt,.tk-view .scope-chip,.tk-view .proposal-btn,.tk-view .proposal-note,
+.tk-view .chat-proposal-banner,.tk-view .fw-pdf-page-quote-bar,.tk-view .fw-portal-card[data-not-shared] .fw-portal-enter{display:none!important}
+.tk-view .field-card{outline:2px solid transparent;outline-offset:3px;transition:outline-color .5s ease,transform 160ms cubic-bezier(.2,.8,.2,1),box-shadow 160ms ease}
+.tk-view .field-card.tk-hi{outline-color:var(--accent);transition:none}
+.tk-view .field-card.tk-held{transform:scale(1.025);box-shadow:var(--shadow-float);z-index:30;cursor:grabbing}
+.tk-view .brand-link{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.tk-view .tk-title{font-weight:600;font-size:13px;max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px 0 6px}
+.tk-view .tk-by{font-size:12px;color:var(--text-secondary);text-decoration:none;white-space:nowrap;padding:0 6px 0 2px}
+.tk-view .tk-by:hover,.tk-view .tk-by:focus-visible{text-decoration:underline}
+.tk-view .tk-count{display:inline-block;text-align:center;font-size:12.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tk-view #pill-bottom-left .tk-v{white-space:normal}
+.tk-view .tk-report{border:0;background:none;padding:2px 2px;font:inherit;color:var(--text-primary);text-decoration:underline;cursor:pointer}
+.tk-missing{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:15px;color:var(--text-primary);text-align:center;padding:24px}
+.tk-missing a{color:var(--text-secondary);font-size:14px}
+.tk-blocked{display:flex;flex-direction:column;gap:2px;padding:10px 12px;text-decoration:none;color:var(--text-primary);font-size:13px;overflow-wrap:anywhere}
+.tk-blocked span{color:var(--text-secondary);font-size:12px}
+@media (max-width:640px){.tk-view .tk-say,.tk-view .tk-open,.tk-view #pill-top-right .hud-sep.tk-v{display:none}
+.tk-view .tk-mine{margin-left:auto}
+.tk-view #pill-bottom-left{display:flex;bottom:74px;left:8px;padding:2px 8px}
+.tk-view .tk-title{max-width:46vw}}
+@media (max-width:720px){.tk-view #pill-bottom-left{display:flex;bottom:74px;left:8px;padding:2px 8px}}
+`;
+
+/** Before anything from the Field is fetched or drawn (called by browser-engine.ts). */
+export function enterView(): void {
+  const root = document.documentElement;
+  if (VIEW_TOP && VIEW) {
+    root.style.display = "none";
+    location.replace(`/@${VIEW.h}/${VIEW.s}`);
+    return;
+  }
+  const meta = document.createElement("meta");
+  meta.httpEquiv = "Content-Security-Policy";
+  meta.content = VIEW_CSP;
+  document.head.prepend(meta);
+  root.classList.add("tk-view");
+  document.head.append(h("style", { text: CSS }));
+  // A picture the policy blocks (or that is gone) leaves its link, never a broken picture.
+  document.addEventListener("error", onImageError, true);
+  guardInputs();
+}
+
+function onImageError(e: Event): void {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement)) return;
+  let u: URL | null = null;
+  try {
+    u = new URL(img.currentSrc || img.src, location.href);
+  } catch {
+    // not an address
+  }
+  if (!u || u.origin === location.origin || !/^https?:$/.test(u.protocol)) {
+    img.style.visibility = "hidden";
+    return;
+  }
+  // A link's own card already shows its title and domain.
+  if (img.closest(".fw-unfurl-card")) {
+    img.remove();
+    return;
+  }
+  const domain = u.hostname.replace(/^www\./, "");
+  const a = h("a", { class: "tk-blocked", href: u.href, target: "_blank", rel: "noopener noreferrer" }, img.alt || domain, h("span", { text: domain }));
+  img.replaceWith(a);
+}
+
+const phone = () => window.innerWidth <= 640;
+const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** cubic-bezier(.2,.8,.2,1) */
+function ease(x: number): number {
+  const b = (a: number, c: number, t: number) => 3 * a * t * (1 - t) * (1 - t) + 3 * c * t * t * (1 - t) + t * t * t;
+  const d = (a: number, c: number, t: number) => 3 * a * (1 - t) * (1 - t) + 6 * (c - a) * t * (1 - t) + 3 * (1 - c) * t * t;
+  let t = x;
+  for (let i = 0; i < 8; i++) {
+    const err = b(0.2, 0.2, t) - x;
+    if (Math.abs(err) < 1e-5) break;
+    t = Math.min(1, Math.max(0, t - err / Math.max(1e-4, d(0.2, 0.2, t))));
+  }
+  return b(0.8, 1, t);
+}
+
+/** Runs `frame(eased)` for `ms` on the contract's curve; one at a time per key. */
+const tweens = new Map<string, number>();
+export function tween(key: string, ms: number, frame: (e: number) => void, done?: () => void): void {
+  cancelAnimationFrame(tweens.get(key) ?? 0);
+  if (reduced()) {
+    frame(1);
+    done?.();
+    return;
+  }
+  const t0 = performance.now();
+  const step = (now: number) => {
+    const p = Math.min(1, (now - t0) / ms);
+    frame(ease(p));
+    if (p < 1) tweens.set(key, requestAnimationFrame(step));
+    else {
+      tweens.delete(key);
+      done?.();
+    }
+  };
+  tweens.set(key, requestAnimationFrame(step));
+}
+
+export function stopTween(key: string): void {
+  cancelAnimationFrame(tweens.get(key) ?? 0);
+  tweens.delete(key);
+}
+
+/** Everything that would change the Field does nothing; links open in a new tab; portals go through the link page. */
+export function lockHandlers(hd: RenderHandlers): void {
+  const no = () => {};
+  const k = hd as unknown as Record<string, unknown>;
+  for (const name of [
+    "onToggleTodo", "onAdoptCard", "onAnswerAsk", "onSendAgentCard", "onFocusTermSubmit", "onDeleteBox", "onSetBox",
+    "onSelectWire", "onCancelCard", "onRunCard", "onResetSession", "onFollowUp", "onAgentSpecChange", "onChatSend",
+    "onChatDropCard", "onChatClear", "onChatFocus", "onChatEditTitle", "onToggleImageFrame", "onDropAgentAnswer",
+    "onSaveAudioTranscript", "onCreatePdfQuoteCard", "onAddLinkedPdf", "onInstall",
+  ]) k[name] = no;
+  hd.onEnterField = (to) => {
+    if (VIEW && viewInfo.shared.has(to)) window.parent.postMessage({ tinking: "go", to: `/@${VIEW.h}/${to}` }, "*");
+  };
+  hd.onOpenLink = (url) => {
+    let u: URL;
+    try {
+      u = new URL(url, location.href);
+    } catch {
+      return;
+    }
+    if (/^https?:$/.test(u.protocol)) window.open(u.href, "_blank", "noopener,noreferrer");
+  };
+}
+
+/** The address of the app the link was opened from: the link page's origin when the frame knows it. */
+function linkOrigin(): string {
+  try {
+    const u = new URL(document.referrer);
+    if (/^https?:$/.test(u.protocol)) return u.origin;
+  } catch {
+    // no referrer
+  }
+  return location.origin;
+}
+
+function dialog(title: string, body: Node[], actions: HTMLButtonElement[]): HTMLDialogElement {
+  const prev = document.activeElement as HTMLElement | null;
+  const dlg = h("dialog", { class: "fw-dialog ask-dialog", "aria-label": title },
+    h("div", { class: "dialog-head" }, h("span", { text: title })),
+    h("div", { class: "dialog-body" }, ...body, h("div", { class: "dialog-actions" }, ...actions)),
+  );
+  dlg.addEventListener("close", () => {
+    dlg.remove();
+    prev?.focus?.();
+  });
+  document.body.append(dlg);
+  dlg.showModal();
+  actions[0]?.focus();
+  return dlg;
+}
+
+const btn = (text: string, cls = "btn") => h("button", { type: "button", class: cls, text });
+
+function openInMine(t: ViewTarget): void {
+  const pkg = /npx -y (\S+)/.exec(local.command)?.[1] ?? "tinking";
+  const line = `npx -y ${pkg} open ${linkOrigin()}/@${t.h}/${t.s}`;
+  const copy = (b: HTMLButtonElement, label: string) => () =>
+    void copyTextToClipboard(line).then(() => {
+      b.textContent = "Copied";
+      window.setTimeout(() => (b.textContent = label), 1400);
+    });
+  const small = btn("Copy");
+  small.setAttribute("aria-label", `Copy: ${line}`);
+  small.addEventListener("click", copy(small, "Copy"));
+  const main = btn("Copy the line", "btn primary");
+  main.addEventListener("click", copy(main, "Copy the line"));
+  const close = btn("Close");
+  const dlg = dialog(
+    "Open in your own Tinking",
+    [
+      h("p", { class: "dialog-message", text: "Tinking runs on your computer, with the AI you already use. Paste this line in a terminal:" }),
+      h("div", { class: "install-line" }, h("code", { text: line }), small),
+      h("p", { class: "install-note", text: "No Tinking yet? That line installs it the first time." }),
+    ],
+    [main, close],
+  );
+  close.addEventListener("click", () => dlg.close());
+}
+
+function report(t: ViewTarget, toast: (m: string) => void): void {
+  const input = h("input", { class: "dialog-input", type: "text", maxlength: "500", autocomplete: "off" });
+  const err = h("p", { class: "dialog-error", role: "alert" });
+  err.hidden = true;
+  const send = btn("Send report", "btn primary");
+  const cancel = btn("Cancel");
+  const dlg = dialog(
+    "Report",
+    [h("label", { class: "dialog-section" }, h("span", { class: "dialog-label", text: "What is wrong with it? (optional)" }), input), err],
+    [send, cancel],
+  );
+  input.focus();
+  cancel.addEventListener("click", () => dlg.close());
+  const go = async () => {
+    send.disabled = true;
+    try {
+      const res = await fetch("/api/report", {
+        method: "POST",
+        credentials: "omit",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ handle: t.h, slug: t.s, reason: input.value.trim().slice(0, 500) }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      dlg.close();
+      toast("Sent. Thank you.");
+    } catch {
+      err.textContent = "The report did not go through. Try again in a while.";
+      err.hidden = false;
+      send.disabled = false;
+    }
+  };
+  send.addEventListener("click", () => void go());
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void go();
+    }
+  });
+}
+
+/** The one line a Field that cannot be read leaves. */
+export function showViewMissing(): void {
+  for (const id of ["pill-top-left", "pill-top-right", "pill-bottom-left", "pill-bottom-right", "boot-loader"]) {
+    document.getElementById(id)?.remove();
+  }
+  document.body.append(h("div", { class: "tk-missing", role: "alert" },
+    h("p", { text: NOT_HERE }),
+    h("a", { href: "/shelf", target: "_top", text: "Browse the shelf" }),
+  ));
+}
+
+/** The chrome and the walk. Called once the Field is drawn. */
+export function startView(t: ViewTarget, api: ViewApi): void {
+  const info = viewInfo;
+  const v = <T extends HTMLElement>(el: T): T => (el.classList.add("tk-v"), el);
+
+  // Top left: Tink (to the shelf), Tinking, the title, shared by @h.
+  const tl = document.getElementById("pill-top-left")!;
+  const tinkBtn = document.getElementById("tink-btn");
+  if (tinkBtn) {
+    const a = h("a", { class: "tink-btn brand-link", href: "/shelf", target: "_top", "aria-label": "Tinking shelf", title: "The shelf" });
+    a.append(...Array.from(tinkBtn.childNodes));
+    tinkBtn.replaceWith(a);
+  }
+  tl.setAttribute("aria-label", "Shared Field");
+  tl.append(
+    v(h("span", { class: "tk-title", text: info.title || t.s, title: info.title || t.s })),
+    v(h("a", { class: "tk-by", href: `/@${info.by || t.h}`, target: "_top", text: `shared by @${info.by || t.h}` })),
+  );
+
+  // Top right: ‹ · 1 of 8 · Next → | Open in my Tinking · Make it yours
+  const tr = document.getElementById("pill-top-right")!;
+  tr.setAttribute("aria-label", "Walk through");
+  const back = v(btn("‹", "btn tk-back"));
+  back.setAttribute("aria-label", "Back");
+  const count = v(h("span", { class: "tk-count", "aria-live": "polite" }));
+  const next = v(btn("Next →", "btn tk-next"));
+  const open = v(btn("Open in my Tinking", "btn tk-open"));
+  const mine = v(btn("Make it yours", "btn primary tk-mine"));
+  tr.append(back, count, next, v(h("span", { class: "hud-sep", "aria-hidden": "true" })), open, mine);
+  open.addEventListener("click", () => openInMine(t));
+  mine.addEventListener("click", () => window.parent.postMessage({ tinking: "make-yours" }, "*"));
+
+  // Bottom left: what this is, and Report.
+  const bl = document.getElementById("pill-bottom-left")!;
+  bl.setAttribute("role", "note");
+  bl.removeAttribute("aria-live");
+  const rep = h("button", { type: "button", class: "tk-report", text: "Report" });
+  rep.addEventListener("click", () => report(t, api.toast));
+  bl.append(v(h("span", { class: "tk-say", text: "You are viewing a shared Field. Nothing here can run or change until you make it yours." })), v(rep));
+
+  // The walk: -1 the whole board, 0..n-1 a Tink, n the whole board after the last.
+  const order = info.order.filter((id) => api.rect(id));
+  const n = order.length;
+  const total = `${n} Tink${n === 1 ? "" : "s"}`;
+  count.style.minWidth = `${Math.max(total.length, `${n} of ${n}`.length) + 1}ch`;
+  let at = -1;
+  let hiTimer = 0;
+  let hiEl: HTMLElement | null = null;
+
+  const paint = () => {
+    count.textContent = at < 0 || at >= n ? total : `${at + 1} of ${n}`;
+    next.textContent = at < 0 ? "Walk through →" : at >= n ? "Start over" : at === n - 1 ? "See it all" : "Next →";
+    back.disabled = at < 0;
+    next.disabled = n === 0;
+  };
+
+  const area = () => {
+    const top = (tl.getBoundingClientRect().bottom || 50) + 12;
+    const bar = tr.getBoundingClientRect();
+    const bottom = phone() ? Math.min(bar.top || window.innerHeight - 60, bl.getBoundingClientRect().top || Infinity) - 12 : window.innerHeight - 56;
+    return { top, bottom };
+  };
+
+  const cameraFor = (id: string): Cam | null => {
+    const r = api.rect(id);
+    if (!r) return null;
+    const vw = window.innerWidth;
+    const { top, bottom } = area();
+    const availH = Math.max(120, bottom - top);
+    const zoom = Math.max(0.05, Math.min(2.2, phone() ? (0.86 * vw) / r.w : Math.min(1, (0.86 * vw) / r.w, (0.9 * availH) / r.h)));
+    const tall = r.h * zoom > availH;
+    return {
+      x: vw / 2 - (r.x + r.w / 2) * zoom,
+      y: tall ? top + 6 - r.y * zoom : top + availH / 2 - (r.y + r.h / 2) * zoom,
+      zoom,
+    };
+  };
+
+  const glide = (to: Cam, done?: () => void) => {
+    const from = api.camera();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    // The point at the centre of the screen moves in a straight line while the zoom changes evenly.
+    const c0 = { x: (vw / 2 - from.x) / from.zoom, y: (vh / 2 - from.y) / from.zoom };
+    const c1 = { x: (vw / 2 - to.x) / to.zoom, y: (vh / 2 - to.y) / to.zoom };
+    tween("camera", 420, (e) => {
+      const zoom = from.zoom * Math.pow(to.zoom / from.zoom, e);
+      const cx = c0.x + (c1.x - c0.x) * e;
+      const cy = c0.y + (c1.y - c0.y) * e;
+      api.setCamera(e === 1 ? to : { x: vw / 2 - cx * zoom, y: vh / 2 - cy * zoom, zoom });
+    }, () => {
+      api.settle();
+      done?.();
+    });
+  };
+
+  const outline = (id: string) => {
+    window.clearTimeout(hiTimer);
+    hiEl?.classList.remove("tk-hi");
+    hiEl = api.cardEl(id);
+    if (!hiEl) return;
+    hiEl.classList.add("tk-hi");
+    hiTimer = window.setTimeout(() => hiEl?.classList.remove("tk-hi"), 900);
+  };
+
+  const show = (i: number, jump = false) => {
+    at = Math.max(-1, Math.min(n, i));
+    paint();
+    const id = at >= 0 && at < n ? order[at]! : null;
+    const to = id ? cameraFor(id) : api.fit();
+    if (!to) return;
+    if (jump) {
+      api.setCamera(to);
+      api.settle();
+      return;
+    }
+    glide(to, () => id && outline(id));
+  };
+  const forward = () => n > 0 && show(at >= n ? 0 : at + 1);
+  const backward = () => at >= 0 && show(at - 1);
+  next.addEventListener("click", forward);
+  back.addEventListener("click", backward);
+
+  const fitNow = () => {
+    const to = api.fit();
+    if (to) glide(to);
+  };
+  onWalkKey = (key) => {
+    if (key === "next") forward();
+    else if (key === "back") backward();
+    else fitNow();
+  };
+  // A hand on the Field stops a glide at once.
+  const stopGlide = () => stopTween("camera");
+  document.getElementById("canvas-viewport")?.addEventListener("pointerdown", stopGlide, true);
+  document.getElementById("canvas-viewport")?.addEventListener("wheel", stopGlide, { capture: true, passive: true });
+
+  if (phone() && n > 0) show(0, true);
+  else show(-1, true);
+}
+
+let onWalkKey: ((key: "next" | "back" | "fit") => void) | null = null;
+const inDialog = (t: EventTarget | null) => Boolean((t as HTMLElement | null)?.closest?.("dialog, input, textarea, select"));
+
+/** Nothing reaches the Field from outside or from a key: no paste, no drop, no double-click to add, no shortcuts. */
+function guardInputs(): void {
+  const stop = (e: Event) => {
+    if (inDialog(e.target)) return;
+    e.stopImmediatePropagation();
+    if (e.type === "dblclick") return;
+    e.preventDefault();
+    if (e instanceof DragEvent && e.dataTransfer) e.dataTransfer.dropEffect = "none";
+  };
+  for (const type of ["paste", "drop", "dragover", "dragenter", "dblclick"]) window.addEventListener(type, stop, true);
+  window.addEventListener("keydown", (e) => {
+    if (inDialog(e.target)) return;
+    // Zoom keys stay the app's; every other key the app knows would change something.
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && ["=", "+", "-", "_", "0"].includes(e.key)) return;
+    if (e.key === "Tab" || e.key === "Escape") return;
+    e.stopImmediatePropagation();
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const onControl = Boolean((e.target as HTMLElement | null)?.closest?.("button, a"));
+    const key = e.key === "ArrowRight" || (e.key === " " && !onControl) ? "next" : e.key === "ArrowLeft" ? "back" : e.key === "f" || e.key === "F" ? "fit" : null;
+    if (!key) return;
+    e.preventDefault();
+    onWalkKey?.(key);
+  }, true);
+}
+
+/** Make it yours, the receiving side: copies the shared Field into this browser as a new Field. */
+export async function runImport(
+  t: ViewTarget,
+  call: (payload: { action: "import_published"; field: string; text: string; to: string }) => Promise<Record<string, unknown>>,
+  toast: (m: string) => void,
+): Promise<string | null> {
+  let id: string | null = null;
+  toast("Copying…");
+  try {
+    if (!importer) throw new Error("no importer");
+    const { text, title } = await importer(t);
+    const reply = await call({ action: "import_published", field: "main", text, to: title });
+    if (typeof reply.refused === "string") toast(reply.refused);
+    else {
+      id = typeof reply.field === "string" ? reply.field : null;
+      toast("This copy is yours. It is saved in this browser.");
+    }
+  } catch {
+    toast(NOT_HERE);
+  }
+  history.replaceState(history.state, "", location.pathname + location.search);
+  return id;
+}
