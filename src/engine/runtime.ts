@@ -77,6 +77,7 @@ import {
 } from "./hash.js";
 import {
   inferMimeType,
+  deriveAssetId,
   readAssetBuffer,
   sanitizeFilename,
   storeAssetBuffer,
@@ -6017,6 +6018,20 @@ export class FieldStore {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Stores bytes under `assetId` only when the store derives that same id from them (the hash of
+   * the bytes and the name). Anything else is not kept, and an error says so.
+   */
+  storeAssetExact(assetId: string, mimeType: string, bytes: Uint8Array): void {
+    const buf = bytes as unknown as Buffer;
+    const name = assetId.slice(11);
+    if (deriveAssetId(name, mimeType, buf).assetId !== assetId) {
+      throw new Error(`Those bytes are not the file ${assetId}.`);
+    }
+    if (this.hasAsset(assetId)) return;
+    storeAssetBuffer(this.dataDir, name, mimeType, buf);
   }
 
   private writeImported(src: FieldDocument, nameHint?: string): { id: string; title: string; doc: FieldDocument } {
