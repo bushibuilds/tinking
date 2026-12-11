@@ -213,7 +213,12 @@ function serve(siteDir: string) {
     m = /^\/api\/f\/([a-z0-9-]+)\/([a-z0-9-]+)$/.exec(p);
     if (m) {
       asks.push(`${m[1]}/${m[2]}`);
-      const field = m[1] === "tink" ? FIELDS[m[2]!] : undefined;
+      // "flaky" is the demo Field behind a line that drops the first ask for it.
+      if (m[2] === "flaky" && asks.filter((a) => a === "tink/flaky").length === 1) {
+        res.destroy();
+        return;
+      }
+      const field = m[1] === "tink" ? FIELDS[m[2] === "flaky" ? "demo" : m[2]!] : undefined;
       if (!field) return json(404, { error: "This Field is not here." });
       return json(200, { field, by: "tink", listed: true, publishedAt: "2026-12-10T00:00:00Z", updatedAt: "2026-12-10T00:00:00Z" });
     }
@@ -461,13 +466,30 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     await openLink();
     await waitFor(() => frame, `document.querySelectorAll("#card-layer [data-card-id]").length === 8`, 15000);
     assert.equal(asks.filter((a) => a === "tink/demo").length, 1, `one ask for the Field, not two (asked: ${asks.join(", ")})`);
-    assert.equal(await evalIn(frame, `"__early" in window && window.__early === undefined`), true, "the early ask was the one used");
+    // The one ask left the page while the page was still being read: the app itself starts only after
+    // the whole page is in (it is a module), so an ask from the app could not start this early.
+    const when = (await evalIn(frame, `(() => {
+      const ask = performance.getEntriesByType("resource").find((e) => new URL(e.name).pathname === "/api/f/tink/demo");
+      const page = performance.getEntriesByType("navigation")[0];
+      return ask && page ? [ask.startTime, page.domInteractive] : null;
+    })()`)) as [number, number] | null;
+    assert.ok(when, "the ask is in the page's own record of what it fetched");
+    assert.ok(when[0] < when[1], `asked at ${when[0].toFixed(1)} ms, before the page was read through at ${when[1].toFixed(1)} ms`);
     // The first lines ask only inside the link page's frame, for a well-formed address, and never throw.
     const first = fs.readFileSync(path.join(siteDir, "index.html"), "utf8");
     const at = first.indexOf("window.__early=");
     assert.ok(at > 0 && at < first.indexOf("</style>"), "it is in the head, before the styles and the app");
     assert.match(first.slice(at - 400, at + 60), /#view=@\(\[a-z0-9\]\[a-z0-9-\]\{1,30\}\)\\\/\(\[a-z0-9\]\[a-z0-9-\]\{0,79\}\)\$/);
     assert.match(first.slice(at - 400, at + 60), /window\.parent!==window/);
+  });
+
+  it("asks again by itself when the early ask is lost on the way", async () => {
+    asks.length = 0;
+    await openLink("flaky");
+    await waitFor(() => frame, `document.querySelectorAll("#card-layer [data-card-id]").length === 8`, 15000);
+    assert.equal(asks.filter((a) => a === "tink/flaky").length, 2, `the lost ask, then one more (asked: ${asks.join(", ")})`);
+    await openLink();
+    await waitFor(() => frame, `document.querySelectorAll("#card-layer [data-card-id]").length === 8`, 15000);
   });
 
   it("shows the chrome in the contract's words, and nothing that edits or runs", async () => {

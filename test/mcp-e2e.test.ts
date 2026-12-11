@@ -84,6 +84,9 @@ describe("MCP E2E — bundled bin/tinking.mjs stdio server", () => {
       // What a phone downloads: the page compressed with brotli at its best.
       const brotli = zlib.brotliCompressSync(Buffer.from(htmlContent.text, "utf8"), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }).length;
       assert.ok(brotli < 132_000, `canvas.html is ${brotli} bytes with brotli, over 132,000`);
+      // What a phone has to read through before the app starts: the page as it is.
+      const raw = Buffer.byteLength(htmlContent.text, "utf8");
+      assert.ok(raw < 524_288, `canvas.html is ${raw} bytes, over 512 KiB`);
       assert.ok(htmlContent.text.includes("<title>Tinking"), "canvas.html must have <title>Tinking");
       assert.ok(htmlContent.text.includes("Tinking...."), 'canvas.html must contain "Tinking...."');
       const legacyBrand = "Field" + "work";
