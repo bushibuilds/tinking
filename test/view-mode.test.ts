@@ -143,6 +143,8 @@ const FILES: Record<string, [Buffer, string]> = {
 
 // ---- The server ----
 const reports: unknown[] = [];
+/** Every time a Field's data was asked for, as "handle/name". */
+const asks: string[] = [];
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 function linkPage(h: string, s: string): string {
   const nonce = "n0nce";
@@ -210,6 +212,7 @@ function serve(siteDir: string) {
     }
     m = /^\/api\/f\/([a-z0-9-]+)\/([a-z0-9-]+)$/.exec(p);
     if (m) {
+      asks.push(`${m[1]}/${m[2]}`);
       const field = m[1] === "tink" ? FIELDS[m[2]!] : undefined;
       if (!field) return json(404, { error: "This Field is not here." });
       return json(200, { field, by: "tink", listed: true, publishedAt: "2026-12-10T00:00:00Z", updatedAt: "2026-12-10T00:00:00Z" });
@@ -429,7 +432,8 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     assert.equal(await evalIn(frame, `[...document.scripts].some((s) => s.textContent.includes("__pwned"))`), false);
     // The picture comes from the service.
     const pic = (await waitFor(() => frame, `(() => { const i = [...document.querySelectorAll("#card-layer img")].find((i) => i.src.includes("/api/f/tink/demo/files/")); return i && i.complete && i.naturalWidth > 0 ? i.getAttribute("src") || i.src : null; })()`)) as string;
-    assert.match(pic, new RegExp(`/api/f/tink/demo/files/${PIC_ID}$`));
+    // A published picture is asked for at about the size its Tink shows it, never larger than twice its width.
+    assert.match(pic, new RegExp(`/api/f/tink/demo/files/${PIC_ID}\\?w=(240|480)$`));
     // A link off the list is a plain link to a new tab.
     const link = (await evalIn(frame, `(() => { const a = document.querySelector('[data-card-id="n1"] a[href^="https://example.com"]'); return a && [a.target, a.rel]; })()`)) as [string, string];
     assert.deepEqual(link, ["_blank", "noopener noreferrer"]);
@@ -450,6 +454,20 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     // An AI Tink says what it reads, from the published wires alone; never cost, time or model.
     const chips = (await evalIn(frame, `[...document.querySelectorAll(".scope-chip")].filter((e) => e.offsetParent).map((e) => [e.closest(".field-card").dataset.cardId, e.textContent])`)) as string[][];
     assert.deepEqual(chips, [["ai1", "Sees 1 wired Tink"]]);
+  });
+
+  it("asks for the Field once, from the page's first lines, before the rest of the page has run", async () => {
+    asks.length = 0;
+    await openLink();
+    await waitFor(() => frame, `document.querySelectorAll("#card-layer [data-card-id]").length === 8`, 15000);
+    assert.equal(asks.filter((a) => a === "tink/demo").length, 1, `one ask for the Field, not two (asked: ${asks.join(", ")})`);
+    assert.equal(await evalIn(frame, `"__early" in window && window.__early === undefined`), true, "the early ask was the one used");
+    // The first lines ask only inside the link page's frame, for a well-formed address, and never throw.
+    const first = fs.readFileSync(path.join(siteDir, "index.html"), "utf8");
+    const at = first.indexOf("window.__early=");
+    assert.ok(at > 0 && at < first.indexOf("</style>"), "it is in the head, before the styles and the app");
+    assert.match(first.slice(at - 400, at + 60), /#view=@\(\[a-z0-9\]\[a-z0-9-\]\{1,30\}\)\\\/\(\[a-z0-9\]\[a-z0-9-\]\{0,79\}\)\$/);
+    assert.match(first.slice(at - 400, at + 60), /window\.parent!==window/);
   });
 
   it("shows the chrome in the contract's words, and nothing that edits or runs", async () => {

@@ -392,7 +392,10 @@ export function renderAudioWaveformSegment(
     !lazyWaveformPending.has(att.assetId)
   ) {
     lazyWaveformPending.add(att.assetId);
-    void fetch(audioUrl)
+    // The whole file is fetched only to draw its bars. It waits until the page is at rest and goes at
+    // low priority, so it never holds up what a visitor came to see (a Field's pictures were queuing behind it).
+    void atRest()
+      .then(() => fetch(audioUrl, { priority: "low" } as RequestInit))
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .then((ab) => (ab ? computeAudioWaveform(ab, barEls.length) : null))
       .then((res) => {
@@ -511,6 +514,23 @@ const SOCIAL_PLATFORM_LABELS: Record<SocialPostMeta["platform"], { badge: string
   instagram: { badge: "Instagram", cls: "plat-instagram" },
 };
 
+/** Resolves when the page has nothing more pressing to do (or after four seconds). */
+function atRest(): Promise<void> {
+  return new Promise((done) => {
+    const idle = (window as { requestIdleCallback?: (cb: () => void, o: { timeout: number }) => void }).requestIdleCallback;
+    if (idle) idle(() => done(), { timeout: 4000 });
+    else setTimeout(done, 1200);
+  });
+}
+
+/** A published Field's picture is asked for at about the size its Tink shows it; the service makes
+ *  that smaller picture once and keeps it. The lightbox still opens the whole file. Any other
+ *  address (this computer's own files, another site's pictures) is left as it is. */
+export function sizedSrc(src: string, width: number): string {
+  if (!/^\/api\/f\/[^/?#]+\/[^/?#]+\/files\/[^/?#]+$/.test(src)) return src;
+  return `${src}?w=${Math.ceil(width * Math.min(window.devicePixelRatio || 1, 2))}`;
+}
+
 export function renderSocialPostSegment(
   link: UnfurledLink,
   assetUrl: string | null,
@@ -572,7 +592,7 @@ export function renderSocialPostSegment(
   } else if (assetUrl) {
     const img = document.createElement("img");
     img.className = "fw-social-media";
-    img.src = assetUrl;
+    img.src = sizedSrc(assetUrl, 360);
     img.alt = s.authorName;
     img.loading = "lazy";
     img.decoding = "async";
