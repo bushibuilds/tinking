@@ -44697,7 +44697,7 @@ function publishReportLines(r2) {
   const tinks = plural2(r2.tinks, "Tink", "Tinks");
   rows.push([r2.wires ? `${tinks} and ${plural2(r2.wires, "wire", "wires")}, as they look now` : `${tinks}, as they look now`, sizeText(r2.docBytes)]);
   rows.push(r2.files.length ? [plural2(r2.files.length, "picture or file", "pictures and files"), sizeText(r2.fileBytes)] : ["No pictures or files", ""]);
-  if (r2.tables) rows.push([`${plural2(r2.tables, "table", "tables")}, with their last results`, ""]);
+  if (r2.tables) rows.push([r2.tables === 1 ? "1 table, with its last results" : `${r2.tables} tables, with their last results`, ""]);
   if (r2.chats) rows.push([`${plural2(r2.chats, "chat", "chats")}, with ${r2.chats === 1 ? "its" : "their"} messages`, ""]);
   const width = Math.max(...rows.map(([a]) => a.length)) + 3;
   const lines = ["What goes up", ...rows.map(([a, b]) => `  ${b ? a.padEnd(width) + b : a}`)];
@@ -45817,7 +45817,7 @@ async function main() {
         res = store.importField(raw, hint);
       }
       const port = getStringFlag(parsed.flags, "port") ?? "7420";
-      console.log(`Imported "${res.title}" as Field ${res.id} (${res.doc.cards.length} cards) in ${dataDir}.`);
+      console.log(`Imported "${res.title}" as Field ${res.id} (${res.doc.cards.length === 1 ? "1 Tink" : `${res.doc.cards.length} Tinks`}) in ${dataDir}.`);
       console.log(`Open it: http://127.0.0.1:${port}/?field=${encodeURIComponent(res.id)}`);
       console.log(`(Start the app first if it is not running: ${BRAND} web)`);
       return;
