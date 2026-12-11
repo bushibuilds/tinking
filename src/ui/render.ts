@@ -43,6 +43,7 @@ import {
   renderGoogleDocStripSegment,
   renderMapSegment,
   renderOfficeStripSegment,
+  replaceDisplayMath,
   tokenizeMathExpressions,
 } from "./wave3-cards.js";
 import {
@@ -156,7 +157,9 @@ export function rewriteAgentHeaderLine(
 ): string {
   const lines = text.split("\n");
   const first = lines[0] || "";
-  const m = first.match(/^(\s*)\/([a-zA-Z][a-zA-Z0-9_-]*)((?:\s*\[[^\]]*\])*)(.*)$/);
+  // The name and the options are read once each (a look-ahead, then the same text again): letting
+  // them give back a character at a time read the rest of the line again from each.
+  const m = first.match(/^(\s*)\/(?=([a-zA-Z][a-zA-Z0-9_-]*))\2(?=((?:\s*\[[^\]]*\])*))\3(.*)$/);
   if (!m) return text;
 
   const indent = m[1];
@@ -504,7 +507,7 @@ function formatChatInline(escaped: string, mathTokens?: string[]): string {
   // 2. Safe Markdown links [label](https?://...) — strictly reject javascript:/data:,
   //    and tokenize anchors so `*` inside URLs can never corrupt HTML attributes!
   const linkTokens: string[] = [];
-  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+  out = out.replace(/\[([^\][]+)\]\((https?:\/\/[^\s()]+)\)/g, (_, label, url) => {
     const formattedLabel = formatChatEmojiAndEmphasis(label);
     const idx =
       linkTokens.push(
@@ -574,14 +577,12 @@ export function renderChatMarkdown(raw: string): string {
 
   // 1b. Extract display LaTeX math blocks ($$...$$ and \[...\]) before HTML-escaping lines
   const mathBlocks: string[] = [];
-  const mathTokenizedText = strippedLines
-    .join("\n")
-    .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_m, a, b) => {
-      const tex = (a ?? b ?? "").trim();
-      if (!tex) return _m;
-      const html = tokenizeMathExpressions(`$$${tex}$$`, mathBlocks, "\u0000MB");
-      return `\n${html}\n`;
-    });
+  const mathTokenizedText = replaceDisplayMath(strippedLines.join("\n"), (_m, body) => {
+    const tex = body.trim();
+    if (!tex) return _m;
+    const html = tokenizeMathExpressions(`$$${tex}$$`, mathBlocks, "\u0000MB");
+    return `\n${html}\n`;
+  });
   const postMathLines = mathTokenizedText.split("\n");
 
   // 2. HTML-escape all non-code/math lines BEFORE applying block/inline Markdown rules
@@ -614,7 +615,9 @@ export function renderChatMarkdown(raw: string): string {
       continue;
     }
 
-    const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+    // `\S[\s\S]*`, not `.+`: a heading holding "\r" or "\u2028" matched no rule below, and the
+    // paragraph loop then never moved on (the tab hung).
+    const headingMatch = trimmed.match(/^(#{1,3})\s+(\S[\s\S]*)$/);
     if (headingMatch) {
       const lvl = headingMatch[1].length;
       blocks.push(`<h${lvl}>${formatChatInline(headingMatch[2])}</h${lvl}>`);
@@ -637,7 +640,7 @@ export function renderChatMarkdown(raw: string): string {
     const isTableStart = (idx: number): boolean =>
       idx + 1 < lines.length &&
       lines[idx].trim().includes("|") &&
-      /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(lines[idx + 1].trim());
+      isTableRule(lines[idx + 1]);
 
     if (isTableStart(i)) {
       const parseRow = (rowStr: string) =>
@@ -713,6 +716,13 @@ export function renderChatMarkdown(raw: string): string {
     .replace(/\u0000CB(\d+)\u0000/g, (_, idxStr) => codeBlocks[Number(idxStr)] || "");
 }
 
+/** A table's rule line ("|---|:--:|"), as /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/ read it, in linear
+ *  time: that pattern read a run of spaces again from every one of them. */
+export function isTableRule(line: string): boolean {
+  const cells = line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|");
+  return cells.length > 1 && cells.every((c) => /^:?-{2,}:?$/.test(c.trim()));
+}
+
 /** Always a number and a unit: a size from a document may be anything. */
 function formatBytes(raw: unknown): string {
   const bytes = typeof raw === "number" ? raw : Number(raw);
@@ -733,14 +743,18 @@ export function formatHarnessName(raw: string): string {
   return HARNESS_DISPLAY[clean] || raw.replace(/^agent:/, "");
 }
 
-function extractAskOptions(card: Card): AskOption[] {
+/** The first line of an Apple Note Tink; the title is group 2. The blanks are read once (a look-ahead,
+ *  then the same text again): /(?:[ \t]+(.*))?$/ read the line again from each of them. */
+export const APPLE_NOTE_FIRST_RE = /^\s*\/(?:notes|applenotes|applenote|anote)(?:(?=([ \t]+))\1(.*))?$/i;
+
+export function extractAskOptions(card: Card): AskOption[] {
   if (card.meta?.askOptions && card.meta.askOptions.length > 0) {
     return card.meta.askOptions;
   }
   const opts: AskOption[] = [];
   const lines = card.text.split("\n");
   for (const line of lines) {
-    const m = line.trim().match(/^(\d+)[.)]\s+(.+)$/);
+    const m = line.trim().match(/^(\d+)[.)]\s+(\S.*)$/);
     if (m) {
       opts.push({ index: Number(m[1]), label: m[2].trim() });
     }
@@ -787,7 +801,7 @@ function kindLabel(parsed: ParsedCard | undefined, text: string): string {
   }
 }
 
-const FILE_TOKEN_RE = /\[\[file:[^\]]*\]\]/g;
+const FILE_TOKEN_RE = /\[\[file:[^\][]*\]\]/g;
 
 /** True when a line holds nothing but attachment tokens (the face skips it). */
 export function isFileTokenLine(line: string): boolean {
@@ -819,7 +833,7 @@ export function formatInlineMarkdown(line: string): string {
   // [[file:…]] tokens point at an attachment, which the card shows as the picture or file
   // itself: never as text on the face. Other [[tag]]s show as tags.
   out = out.replace(FILE_TOKEN_RE, "");
-  out = out.replace(/\[\[([^\]]+)\]\]/g, `<span class="fw-tag">[[$1]]</span>`);
+  out = out.replace(/\[\[([^\][]+)\]\]/g, `<span class="fw-tag">[[$1]]</span>`);
   // @mention
   out = out.replace(/(^|\s)@([a-zA-Z][a-zA-Z0-9_-]*)/g, `$1<span class="card-mention">@$2</span>`);
   // Restore URLs, math, and code spans
@@ -1737,7 +1751,15 @@ const DIRECT_IMAGE_URL_RE = /^https?:\/\/\S+\.(?:png|jpe?g|gif|webp|svg|avif)(?:
 const DIRECT_VIDEO_URL_RE = /^https?:\/\/\S+\.(?:mp4|webm|mov|m4v|ogv)(?:[?#]\S*)?$/i;
 const DIRECT_AUDIO_URL_RE = /^https?:\/\/\S+\.(?:mp3|wav|m4a|aac|ogg|oga|opus|flac)(?:[?#]\S*)?$/i;
 const DIRECT_PDF_LINE_RE = /^https?:\/\/\S+\.pdf(?:[?#]\S*)?$/i;
-const INLINE_PDF_URL_RE = /\[([^\]]+)\]\((https?:\/\/[^\s)]+\.pdf(?:[?#][^\s)]*)?)\)|(https?:\/\/[^\s)\]>"]+\.pdf(?:[?#][^\s)\]>"]*)?)/gi;
+// The anchored patterns above hold no whitespace, and on text without any they are linear: on a
+// line with a space they could only fail, after reading the rest again from each ".png?".
+const direct = (re: RegExp, t: string): boolean => !/\s/.test(t) && re.test(t);
+// A markdown link, or where a bare web address starts. extractDirectPdfUrls decides ".pdf" by
+// hand: the old /\[([^\]]+)\]\((https?:\/\/[^\s)]+\.pdf(?:[?#][^\s)]*)?)\)|(https?:\/\/[^\s)\]>"]+\.pdf(?:[?#][^\s)\]>"]*)?)/gi
+// read the rest of the text again from every "[" and every "http://" in a run of them.
+const PDF_SCAN_RE = /\[([^\][]+)\]\((https?:\/\/[^\s()]+)\)|https?:\/\//gi;
+const ADDRESS_RUN_RE = /[^\s)\]>"]*/y;
+const PDF_END_RE = /\.pdf(?:[?#]|$)/i;
 
 export interface EmbedVideoInfo {
   provider: "youtube" | "vimeo" | "loom";
@@ -1837,7 +1859,7 @@ export function extractDirectImageUrls(text: string): string[] {
   const out: string[] = [];
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
-    if (DIRECT_IMAGE_URL_RE.test(trimmed) && !/\/wiki\/(?:File|Image|Special):/i.test(trimmed)) {
+    if (direct(DIRECT_IMAGE_URL_RE, trimmed) && !/\/wiki\/(?:File|Image|Special):/i.test(trimmed)) {
       out.push(trimmed);
     }
   }
@@ -1848,7 +1870,7 @@ export function extractDirectVideoUrls(text: string): string[] {
   const out: string[] = [];
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
-    if (DIRECT_VIDEO_URL_RE.test(trimmed)) {
+    if (direct(DIRECT_VIDEO_URL_RE, trimmed)) {
       out.push(trimmed);
     }
   }
@@ -1859,7 +1881,7 @@ export function extractDirectAudioUrls(text: string): string[] {
   const out: string[] = [];
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
-    if (DIRECT_AUDIO_URL_RE.test(trimmed)) {
+    if (direct(DIRECT_AUDIO_URL_RE, trimmed)) {
       out.push(trimmed);
     }
   }
@@ -2106,11 +2128,16 @@ function parseClientRichLinkFallback(rawLine: string): UnfurledLink | null {
   return null;
 }
 
-function extractInlineMapLines(text: string): Array<{ url: string; map: NonNullable<UnfurledLink["map"]> }> {
+/** A trimmed `/portal name` or map line. Linear forms of `\s+[a-zA-Z0-9_ -]+$` and `\s*.+$`, which
+ *  read the same on a trimmed line. */
+export const isPortalOrMapLine = (t: string): boolean =>
+  /^\/(?:portal|board|field|doorway)(?=(\s+))\1[a-zA-Z0-9_ -]+$/i.test(t) || /^(?:📍|geo:|\/(?:map|location|place|geo)\b)\s*\S.*$/i.test(t);
+
+export function extractInlineMapLines(text: string): Array<{ url: string; map: NonNullable<UnfurledLink["map"]> }> {
   const out: Array<{ url: string; map: NonNullable<UnfurledLink["map"]> }> = [];
   const proto = (typeof window !== "undefined" ? window.location.protocol : "http:").replace(/^http:$/, "https:");
   for (const line of text.split(/\r?\n/)) {
-    const m = line.trim().match(/^(?:📍|geo:|\/(?:map|location|place|geo)\b)\s*(.+)$/i);
+    const m = line.trim().match(/^(?:📍|geo:|\/(?:map|location|place|geo)\b)\s*(\S.*)$/i);
     if (!m) continue;
     const raw = m[1]!.trim();
     const cm = raw.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*\(([^)]+)\))?$/);
@@ -2164,12 +2191,34 @@ export function extractDirectEmbedVideos(text: string): EmbedVideoInfo[] {
 export function extractDirectPdfUrls(text: string): Array<{ url: string; label: string; domain: string }> {
   const out: Array<{ url: string; label: string; domain: string }> = [];
   const seen = new Set<string>();
-  INLINE_PDF_URL_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = INLINE_PDF_URL_RE.exec(text)) !== null) {
-    const mdLabel = m[1]?.trim();
-    const url = (m[2] || m[3] || "").trim();
-    if (!url || seen.has(url)) continue;
+  // The address run the last bare address was in: where it ends and where its last ".pdf" is.
+  let runEnd = -1, runPdf = -1, m: RegExpExecArray | null;
+  PDF_SCAN_RE.lastIndex = 0;
+  while ((m = PDF_SCAN_RE.exec(text)) !== null) {
+    let url = m[2], mdLabel: string | undefined;
+    if (url) {
+      // [label](address): the address ends in ".pdf", or has ".pdf?" or ".pdf#", after its host starts.
+      if (!PDF_END_RE.test(url.slice(url.indexOf("/") + 3))) {
+        PDF_SCAN_RE.lastIndex = m.index + 1;
+        continue;
+      }
+      mdLabel = m[1]!.trim();
+    } else {
+      const k = PDF_SCAN_RE.lastIndex;
+      if (m.index >= runEnd) {
+        ADDRESS_RUN_RE.lastIndex = k;
+        runEnd = k + ADDRESS_RUN_RE.exec(text)![0].length;
+        runPdf = -1;
+        for (const p of text.slice(k, runEnd).matchAll(/\.pdf/gi)) runPdf = k + p.index!;
+      }
+      // The last ".pdf" of the run, with one character of address before it; and the rest of the
+      // run when "?" or "#" follows it.
+      if (runPdf <= k) continue;
+      const end = /[?#]/.test(text[runPdf + 4] || "") ? runEnd : runPdf + 4;
+      url = text.slice(m.index, end);
+      PDF_SCAN_RE.lastIndex = end;
+    }
+    if (seen.has(url)) continue;
     seen.add(url);
     let domain = "PDF";
     let fallbackName = "Document.pdf";
@@ -2295,7 +2344,7 @@ function hasExtraMediaCaptionLines(card: Card): boolean {
     const t = rawLine.trim();
     if (!t) continue;
     if (isFileTokenLine(rawLine)) continue;
-    if (DIRECT_IMAGE_URL_RE.test(t) || DIRECT_VIDEO_URL_RE.test(t)) continue;
+    if (direct(DIRECT_IMAGE_URL_RE, t) || direct(DIRECT_VIDEO_URL_RE, t)) continue;
     if (parseEmbedVideoUrl(t) !== null) continue;
     const u = unfurls[t];
     if (u && (u.kind === "image" || u.kind === "video" || parseEmbedVideoUrl(u.url) !== null)) {
@@ -4073,9 +4122,9 @@ export function renderCards(
           return [titlePart ? `**${titlePart}**` : "", restPart].filter(Boolean).join("\n");
         }
         const appleNoteLines = card.text.split("\n");
-        const anFirstMatch = (appleNoteLines[0] || "").match(/^\s*\/(?:notes|applenotes|applenote|anote)(?:[ \t]+(.*))?$/i);
+        const anFirstMatch = (appleNoteLines[0] || "").match(APPLE_NOTE_FIRST_RE);
         if (anFirstMatch) {
-          const titleLine = (anFirstMatch[1] || card.meta?.appleNote?.title || "").trim();
+          const titleLine = (anFirstMatch[2] || card.meta?.appleNote?.title || "").trim();
           if (/^https?:\/\//i.test(titleLine)) {
             return [titleLine, ...appleNoteLines.slice(1)].join("\n");
           }
@@ -4105,9 +4154,8 @@ export function renderCards(
         const trimmed = rawLine.trim();
         if (!trimmed) return false;
         if (/^\[\[field:[a-zA-Z0-9_-]+\]\]$/.test(trimmed)) return true;
-        if (/^\/(?:portal|board|field|doorway)\s+[a-zA-Z0-9_ -]+$/i.test(trimmed)) return true;
-        if (/^(?:📍|geo:|\/(?:map|location|place|geo)\b)\s*.+$/i.test(trimmed)) return true;
-        if (DIRECT_PDF_LINE_RE.test(trimmed) || DIRECT_AUDIO_URL_RE.test(trimmed)) return true;
+        if (isPortalOrMapLine(trimmed)) return true;
+        if (direct(DIRECT_PDF_LINE_RE, trimmed) || direct(DIRECT_AUDIO_URL_RE, trimmed)) return true;
         if (parseClientRichLinkFallback(trimmed) !== null) return true;
         const clean = stripBoldOrItalicWrapper(trimmed);
         if (card.meta?.sketch && clean.toLowerCase() === "sketch") return true;
@@ -4214,7 +4262,7 @@ export function renderCards(
         body.appendChild(promptWrap);
       } else if (
         kind === "idea" &&
-        (/```[a-zA-Z0-9_+-]*\n[\s\S]*```/.test(faceText) || /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/.test(faceText))
+        (/```[a-zA-Z0-9_+-]*\n[\s\S]*```/.test(faceText) || replaceDisplayMath(faceText, () => "") != faceText)
       ) {
         const mdWrap = document.createElement("div");
         mdWrap.className = `chat-md${isLongRawText ? ` card-text-scroll is-scrollable-text${isExpanded ? " expanded" : ""}` : ""}`;

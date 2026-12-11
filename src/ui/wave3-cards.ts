@@ -279,6 +279,28 @@ function latexInner(subTex: string): string {
 }
 
 /**
+ * What `s.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (m, a, b) => fn(m, a ?? b))` gives, in
+ * linear time: the pattern read to the end again from every opener that has no closer.
+ */
+export function replaceDisplayMath(s: string, fn: (m: string, body: string) => string): string {
+  let out = "", from = 0, d = s.indexOf("$$"), b = s.indexOf("\\[");
+  for (;;) {
+    if (d >= 0 && d < from) d = s.indexOf("$$", from);
+    if (b >= 0 && b < from) b = s.indexOf("\\[", from);
+    const o = d < 0 || (b >= 0 && b < d) ? b : d;
+    if (o < 0) return out + s.slice(from);
+    const end = s.indexOf(o == d ? "$$" : "\\]", o + 3);
+    if (end < 0) {
+      o == d ? (d = -1) : (b = -1);
+      continue;
+    }
+    const m = s.slice(o, end + 2);
+    out += s.slice(from, o) + fn(m, m.slice(2, -2));
+    from = end + 2;
+  }
+}
+
+/**
  * Safeguarded inline math detector: converts `$$...$$`, `\[...\]`, `\(...\)`, and `$...$`
  * without turning currency prose (`$12 and $25`) into accidental math!
  */
@@ -287,20 +309,30 @@ export function tokenizeMathExpressions(
   tokens: string[],
   placeholderPrefix = "\u0000MT",
 ): string {
-  let out = rawText;
   // 1. Display math $$...$$ or \[...\]
-  out = out.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_m, a, b) => {
-    const tex = (a ?? b ?? "").trim();
-    if (!tex) return _m;
+  let out = replaceDisplayMath(rawText, (m, body) => {
+    const tex = body.trim();
+    if (!tex) return m;
     const idx = tokens.push(`<div class="fw-math-block">${latexToMathMl(tex, true)}</div>`) - 1;
     return `${placeholderPrefix}${idx}\u0000`;
   });
 
-  // 2. Explicit inline \(...\)
-  out = out.replace(/\\\(([^\n]+?)\\\)/g, (_m, tex) => {
-    const idx = tokens.push(latexToMathMl(tex, false)) - 1;
-    return `${placeholderPrefix}${idx}\u0000`;
-  });
+  // 2. Explicit inline \(...\), closed on its own line. By hand, as /\\\(([^\n]+?)\\\)/g
+  //    read a line of openers again from every one of them.
+  let s = out, from = 0, at = 0, eol = -1, close = -2, q: number;
+  out = "";
+  while ((q = s.indexOf("\\(", at)) >= 0) {
+    if (eol < q) eol = (eol = s.indexOf("\n", q)) < 0 ? s.length : eol;
+    if (close != -1 && close < q + 3) close = s.indexOf("\\)", q + 3);
+    if (close < 0) break;
+    if (close > eol) {
+      at = eol;
+      continue;
+    }
+    out += s.slice(from, q) + `${placeholderPrefix}${tokens.push(latexToMathMl(s.slice(q + 2, close), false)) - 1}\u0000`;
+    at = from = close + 2;
+  }
+  out += s.slice(from);
 
   // 3. Inline $...$ — require non-space adjacent to `$`, not preceded by `\` or alphanumeric,
   //    not followed by digit after closing `$`, and reject pure numbers like `$100`!
