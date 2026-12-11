@@ -610,9 +610,8 @@ describe("Only the two marks are ever stored", () => {
         // Only the meta: the page sends no new text, so nothing runs.
         await handleAppSync(store, { action: "put_card", field: "f", card: { id: "sh", text: SH, meta } });
         store.putCard("f", { id: "sh", text: "printf env", author: "user", meta });
-        // Words of the marked text stay in each (a rewrite leaving none clears: round 6d).
-        await handleAppSync(store, { action: "put_card", field: "f", card: { id: res.id, text: `${OUT} mine now`, meta } });
-        store.batch("f", { author: "user", cards: [{ id: res.id, text: `${OUT} mine again`, meta }] });
+        await handleAppSync(store, { action: "put_card", field: "f", card: { id: res.id, text: "mine now", meta } });
+        store.batch("f", { author: "user", cards: [{ id: res.id, text: "mine again", meta }] });
       }
       const doc = store.load("f");
       assert.equal(card(doc, "sh").lastOutput, OUT);
@@ -1258,12 +1257,11 @@ describe("Round 6b: a person's own words stay a person's", () => {
       // A file carrying a mark and the words "had": the import drops the note, so typing them back does nothing.
       const raw = JSON.stringify({
         version: 1, name: "x", updatedAt: new Date().toISOString(), camera: { x: 0, y: 0, zoom: 1 }, boxes: [], wires: [], marks: 1,
-        cards: [{ id: "q", text: "agent words", x: 0, y: 0, w: 248, h: 98, color: "paper", boxId: null, locked: false, author: "user", adoptedHash: null, status: "idle", lastOutput: null, lastError: null, lastRunAt: null, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", meta: { textOrigin: "command", personHad: createHash("sha256").update("agent words, mine\u0000").digest("hex").slice(0, 16) } }],
+        cards: [{ id: "q", text: "agent words", x: 0, y: 0, w: 248, h: 98, color: "paper", boxId: null, locked: false, author: "user", adoptedHash: null, status: "idle", lastOutput: null, lastError: null, lastRunAt: null, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", meta: { textOrigin: "command", personHad: createHash("sha256").update("mine\u0000").digest("hex").slice(0, 16) } }],
       });
       const imp = store.importField(raw, "forged");
       assert.equal(card(store.load(imp.id), "q").meta?.personHad, undefined);
-      // Keeps the marked words, so only the forged personHad could clear it.
-      store.putCard(imp.id, { id: "q", text: "agent words, mine", author: "user" });
+      store.putCard(imp.id, { id: "q", text: "mine", author: "user" });
       assert.equal(card(store.load(imp.id), "q").meta?.textOrigin, "command");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -1920,7 +1918,7 @@ describe("Round 6d: runs of a harness with no server of its own", () => {
   });
 });
 
-describe("Round 6d: a person's write that leaves nothing of the marked words clears the mark", () => {
+describe("Round 6e: a mark is never lifted by guessing from an edit", () => {
   async function marked(text: string) {
     const dir = temp("rw");
     const store = new FieldStore(dir);
@@ -1933,18 +1931,18 @@ describe("Round 6d: a person's write that leaves nothing of the marked words cle
     return { dir, store };
   }
 
-  it("RW: replaced entirely, through the store and through the page: the person's sentence goes up", async () => {
-    for (const via of ["store", "page"]) {
-      const { dir, store } = await marked(`summary: ${OUT}`);
-      try {
-        if (via === "store") store.putCard("f", { id: "a", text: "Dinner with Sam on Friday", author: "user" });
-        else await handleAppSync(store, { action: "put_card", field: "f", card: { id: "a", text: "Dinner with Sam on Friday" } });
-        await handleAppSync(store, { action: "put_card", field: "f", card: { id: "a", text: "Dinner with Sam on Friday at 8" } });
-        assert.equal(card(store.load("f"), "a").meta?.textOrigin, undefined, via);
-        assert.ok(up(store.load("f")).includes("Dinner with Sam on Friday at 8"));
-      } finally {
-        fs.rmSync(dir, { recursive: true, force: true });
-      }
+  it("a person's full rewrite of an agent's marked note keeps the mark and stays home; the same words in a new Tink go up", async () => {
+    const { dir, store } = await marked(`summary: ${OUT}`);
+    try {
+      store.putCard("f", { id: "a", text: "Dinner with Sam on Friday", author: "user" });
+      await handleAppSync(store, { action: "put_card", field: "f", card: { id: "a", text: "Dinner with Sam on Friday at 8" } });
+      assert.equal(card(store.load("f"), "a").meta?.textOrigin, "command");
+      assert.ok(!up(store.load("f")).includes("Dinner with Sam"), up(store.load("f")));
+      store.putCard("f", { id: "fresh", text: "Dinner with Sam on Friday at 8", author: "user" });
+      assert.equal(card(store.load("f"), "fresh").meta?.textOrigin, undefined);
+      assert.ok(up(store.load("f")).includes("Dinner with Sam on Friday at 8"));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -1970,24 +1968,4 @@ describe("Round 6d: a person's write that leaves nothing of the marked words cle
       }
     });
   }
-
-  it("an agent's rewrite never clears; a box title and a wire label renamed by the person clear the same way", async () => {
-    const { dir, store } = await marked(`summary: ${OUT}`);
-    try {
-      const agent = await agentSession(store, dir, { sawCommandOutput: true });
-      await agent.call("field_put_card", { field: "f", id: "a", text: "Something else entirely" });
-      assert.equal(card(store.load("f"), "a").meta?.textOrigin, "command");
-      await agent.call("field_batch", { field: "f", boxes: [{ id: "bx", title: `box ${OUT}` }], cards: [{ id: "z", text: "z" }], wires: [{ id: "w1", fromId: "a", toId: "z", kind: "context", label: `label ${OUT}` }] });
-      await agent.close();
-      let doc = store.load("f");
-      assert.equal(doc.boxes.find((b) => b.id === "bx")?.titleOrigin, "command");
-      assert.equal(doc.wires.find((w) => w.id === "w1")?.labelOrigin, "command");
-      store.batch("f", { author: "user", boxes: [{ id: "bx", title: "Weekend plans" }], wires: [{ id: "w1", fromId: "a", toId: "z", kind: "context", label: "see also" }] });
-      doc = store.load("f");
-      assert.equal(doc.boxes.find((b) => b.id === "bx")?.titleOrigin, undefined);
-      assert.equal(doc.wires.find((w) => w.id === "w1")?.labelOrigin, undefined);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
 });

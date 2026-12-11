@@ -2281,6 +2281,9 @@ function sameRunOutput(a: Card, b: Card): boolean {
  *   "command", an AI's at least "model", a worked-out one as strong as what flows into it.
  * `prev` is the Field as stored before this write, or null for a new file (an import or a
  * copy keeps the marks it carries and gets no others).
+ * A mark is never lifted by guessing from an edit. A note an agent wrote after reading command
+ * output stays home whatever is typed into it later; to publish the words, the person makes a
+ * new Tink (the one exception, settleStoreOnly: putting back exactly what the person had).
  */
 function settleOriginMarks(doc: FieldDocument, prev: FieldDocument | null): void {
   if (doc.cards.length === 0) return;
@@ -2394,27 +2397,6 @@ function wordsOf(c: Card): string {
  */
 export type SaveKind = "person" | "agent" | "restore" | "engine";
 
-/** Over this many characters, a text is not judged and keeps its mark (nothingLeftOf). */
-const MAX_JUDGED_TEXT = 200_000;
-
-/**
- * Is nothing of `marked` left in `now`? Both lower-cased with all white space out: `now` holds
- * no 8 characters in a row of `marked` (when `marked` is shorter, not the whole of it). One pass
- * over each. So a re-typed sentence of the person's own clears a mark, and a copy that was
- * re-cased, re-wrapped, re-ordered, fenced, cut down or pasted into their paragraph does not.
- */
-function nothingLeftOf(marked: string, now: string): boolean {
-  if (marked.length > MAX_JUDGED_TEXT || now.length > MAX_JUDGED_TEXT) return false;
-  const squash = (t: string) => t.toLowerCase().replace(/\s+/g, "");
-  const a = squash(marked);
-  const b = squash(now);
-  if (a.length < 8) return !b.includes(a);
-  const runs = new Set<string>();
-  for (let i = 0; i + 8 <= a.length; i++) runs.add(a.slice(i, i + 8));
-  for (let i = 0; i + 8 <= b.length; i++) if (runs.has(b.slice(i, i + 8))) return false;
-  return true;
-}
-
 /**
  * Two notes on a Tink only the store writes. Whatever a write, a page or a file carries for
  * them is ignored: each is the Field's stored value unless this kind of save may set it, and a
@@ -2424,9 +2406,10 @@ function nothingLeftOf(marked: string, now: string): boolean {
  *   own write puts exactly those words back, the mark goes. Only a person's write sets or uses it.
  * - ownFollowUp: the turn a person's own write appended (a hash). A resumed turn gives it as the
  *   task, the owner's words, though the Tink's text is marked. Only a person's write sets it.
- * A person's own write also clears the text's mark when nothing of the marked text is left
- * (nothingLeftOf); the same for a box title or a wire label they rename. A restore takes both
- * notes, and the marks, as the restored state had them (FieldStore.writeDoc).
+ * A mark is never lifted by guessing from an edit: a note an agent wrote after reading command
+ * output stays home whatever is typed into it later (only putting back exactly what the person
+ * had lifts it); to publish the words, the person makes a new Tink. A restore takes both notes,
+ * and the marks, as the restored state had them (FieldStore.writeDoc).
  * What a harness session has been shown is not on the Tink: it is kept by the session
  * (run-sight.ts), so an old Field's `sessionSawCommand` is moved there on load and dropped.
  */
@@ -2450,11 +2433,10 @@ function settleStoreOnly(doc: FieldDocument, prev: FieldDocument | null, kind: S
       if (wrote) {
         const words = wordsOf(c);
         if (originOf(m?.textOrigin)) {
-          // Exactly the words the person had, or none of the marked words left: the mark goes.
-          if ((had && words === had) || (was && was.text !== c.text && nothingLeftOf(was.text, c.text))) {
+          // Exactly the words the person had: the agent's mark goes.
+          if (had && words === had) {
             const { textOrigin: _t, ...rest } = c.meta ?? {};
             c.meta = rest;
-            had = words;
           }
         } else {
           had = words;
@@ -2466,18 +2448,6 @@ function settleStoreOnly(doc: FieldDocument, prev: FieldDocument | null, kind: S
       (had !== undefined || !("personHad" in cur)) && (follow !== undefined || !("ownFollowUp" in cur))) continue;
     const { personHad: _h, ownFollowUp: _f, sessionSawCommand: _s, ...rest } = cur as CardMeta & { sessionSawCommand?: unknown };
     c.meta = { ...rest, ...(had ? { personHad: had } : {}), ...(follow ? { ownFollowUp: follow } : {}) };
-  }
-  if (kind !== "person" || !prev) return;
-  // A person's rename that leaves nothing of a marked title or label.
-  const boxWas = new Map(prev.boxes.map((b) => [b.id, b.title]));
-  for (const b of doc.boxes) {
-    const t = boxWas.get(b.id);
-    if (b.titleOrigin && t !== undefined && t !== b.title && nothingLeftOf(t, b.title)) delete b.titleOrigin;
-  }
-  const wireWas = new Map(prev.wires.map((w) => [w.id, w.label ?? ""]));
-  for (const w of doc.wires) {
-    const t = wireWas.get(w.id);
-    if (w.labelOrigin && t !== undefined && t !== (w.label ?? "") && nothingLeftOf(t, w.label ?? "")) delete w.labelOrigin;
   }
 }
 
