@@ -117,11 +117,11 @@ export interface StampInfo { sentence: string; action?: { label: string; id: "ru
 export const NEEDS_INSTALL_SENTENCE = "This Tink runs on your computer. Install Tinking to run it.";
 
 /** The proposal sentence for cards and wires that came from a Field file someone handed us. */
-export const IMPORTED_SENTENCE = "This came from a file. It will not run until you adopt it.";
+export const IMPORTED_SENTENCE = "This came from someone else. It will not run until you adopt it.";
 
 /** Who wrote a proposal, in the words the card shows. `"imported"` means a file. */
 export function proposalSentence(author: string | undefined, who: string, changed: boolean, what = "this"): string {
-  if (author === "imported") return changed ? `This came from a file and changed after you adopted it. It will not run until you adopt it again.` : IMPORTED_SENTENCE;
+  if (author === "imported") return changed ? `This came from someone else and changed after you adopted it. It will not run until you adopt it again.` : IMPORTED_SENTENCE;
   return changed ? `${who} changed ${what} after you adopted it. It will not run until you adopt it again.` : `${who} wrote ${what}. It will not run until you adopt it.`;
 }
 

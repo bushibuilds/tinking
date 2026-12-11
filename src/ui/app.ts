@@ -2772,7 +2772,7 @@ function refreshWirePillUI(wire: Wire): void {
   void trustLabel;
   const who = wire.author === "user" ? "you" : formatHarnessName(wire.author);
   wireMetaInfo.textContent = wire.author === "imported"
-    ? needsArm ? "This wire came from a file. It carries nothing until you adopt it." : "This wire came from a file."
+    ? needsArm ? "This wire came from someone else. It carries nothing until you adopt it." : "This wire came from someone else."
     : needsArm
       ? `${who === "you" ? "You" : who} drew this wire. It carries nothing until you adopt it.`
       : `Drawn by ${who}.`;

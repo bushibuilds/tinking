@@ -112,7 +112,16 @@ const PORTALS = {
   title: "Doors",
   cards: [{ id: "d1", x: 0, y: 0, w: 300, h: 200, text: "/portal demo", color: "sage", boxId: null }],
 };
-const FIELDS: Record<string, unknown> = { demo: DEMO, mixed: MIXED, portals: PORTALS };
+const CONTROLS = {
+  published: 1,
+  name: "controls",
+  title: "Things to press",
+  cards: [
+    { id: "k1", x: 0, y: 0, w: 300, h: 150, text: "Packing\n- [x] Tent\n- [ ] Stove\n- [ ] Map", color: "paper", boxId: null },
+    { id: "q1", x: 360, y: 0, w: 320, h: 200, text: "/ask Which way?\n1. North\n2. South", color: "butter", boxId: null, status: "waiting" },
+  ],
+};
+const FIELDS: Record<string, unknown> = { demo: DEMO, mixed: MIXED, portals: PORTALS, controls: CONTROLS };
 const FILES: Record<string, [Buffer, string]> = {
   [PIC_ID]: [PIC, "image/png"],
   [HTML_ID]: [HTML, "text/plain; charset=utf-8"],
@@ -306,6 +315,20 @@ async function key(k: string): Promise<void> {
 const walk = () => evalIn(frame, `[document.querySelector("#pill-top-right .tk-count").textContent, document.querySelector("#pill-top-right .tk-next").textContent]`) as Promise<[string, string]>;
 
 /** Opens the link page and waits for the view frame to draw the Field. */
+const OUTLINED = `[...document.querySelectorAll(".field-card")].filter((e) => getComputedStyle(e).outlineColor !== "rgba(0, 0, 0, 0)" && getComputedStyle(e).outlineStyle !== "none").map((e) => e.dataset.cardId)`;
+
+/** The view engine object, found in the frame's heap (no global points at it), as window.__engine. */
+async function findEngine(): Promise<boolean> {
+  const proto = (await cdp.send("Runtime.evaluate", { expression: "Object.prototype" }, frame)) as { result: { objectId: string } };
+  const objs = (await cdp.send("Runtime.queryObjects", { prototypeObjectId: proto.result.objectId }, frame)) as { objects: { objectId: string } };
+  const found = (await cdp.send("Runtime.callFunctionOn", {
+    objectId: objs.objects.objectId,
+    functionDeclaration: `function () { const e = this.find((o) => o && typeof o.request === "function" && typeof o.assetUrl === "function" && typeof o.defaultField === "function"); window.__engine = e; return !!e; }`,
+    returnByValue: true,
+  }, frame)) as { result: { value: boolean } };
+  return found.result.value;
+}
+
 async function openLink(slug = "demo"): Promise<void> {
   await navigate(`${ORIGIN}/@tink/${slug}`);
   await waitFor(() => frame, `document.readyState === "complete" && location.origin === ${JSON.stringify(VIEW_ORIGIN)}`, 15000);
@@ -411,6 +434,9 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
       assert.ok(body.includes(s), `the Field shows "${s}"`);
     }
     assert.equal(await evalIn(frame, `document.querySelectorAll("#ink-layer path, #ink-layer polyline").length > 0`), true);
+    // An AI Tink says what it reads, from the published wires alone; never cost, time or model.
+    const chips = (await evalIn(frame, `[...document.querySelectorAll(".scope-chip")].filter((e) => e.offsetParent).map((e) => [e.closest(".field-card").dataset.cardId, e.textContent])`)) as string[][];
+    assert.deepEqual(chips, [["ai1", "Sees 1 wired Tink"]]);
   });
 
   it("shows the chrome in the contract's words, and nothing that edits or runs", async () => {
@@ -431,7 +457,10 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
         kindPills: texts(".kind-pill"),
       };
     })()`)) as Record<string, unknown>;
-    assert.deepEqual(chrome.topLeft, ["Tinking", XSS_TITLE, "shared by @tink"]);
+    assert.deepEqual(chrome.topLeft, ["Tinking", `${XSS_TITLE}shared by @tink· Report`]);
+    assert.equal(await evalIn(frame, `[...document.querySelectorAll("#pill-top-left .tk-report")].some((e) => e.offsetParent)`), false, "on a wide screen Report stays bottom left");
+    assert.equal(await evalIn(frame, `document.querySelector("#pill-top-left .tk-title").title`), XSS_TITLE);
+    assert.equal(await evalIn(frame, `getComputedStyle(document.querySelector("#pill-top-left .tk-title")).textOverflow`), "ellipsis");
     assert.deepEqual(chrome.brand, ["/shelf", "_top"]);
     assert.deepEqual(chrome.by, ["shared by @tink", "/@tink", "_top"]);
     assert.deepEqual(chrome.topRight, ["‹", "8 Tinks", "Walk through →", "Open in my Tinking", "Make it yours"]);
@@ -444,15 +473,7 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
   });
 
   it("refuses every changing action in the engine", async () => {
-    // The engine object itself, found in the frame's heap (no global points at it).
-    const proto = (await cdp.send("Runtime.evaluate", { expression: "Object.prototype" }, frame)) as { result: { objectId: string } };
-    const objs = (await cdp.send("Runtime.queryObjects", { prototypeObjectId: proto.result.objectId }, frame)) as { objects: { objectId: string } };
-    const found = (await cdp.send("Runtime.callFunctionOn", {
-      objectId: objs.objects.objectId,
-      functionDeclaration: `function () { const e = this.find((o) => o && typeof o.request === "function" && typeof o.assetUrl === "function" && typeof o.defaultField === "function"); window.__engine = e; return !!e; }`,
-      returnByValue: true,
-    }, frame)) as { result: { value: boolean } };
-    assert.equal(found.result.value, true);
+    assert.equal(await findEngine(), true);
     const before = await evalIn(frame, `window.__engine.request("app_sync", { action: "get", field: "demo" }).then((r) => JSON.stringify(r.structuredContent.doc.cards.map((c) => [c.id, c.x, c.y, c.text])))`);
     const tries = (await evalIn(frame, `Promise.all([
       ["app_sync", { action: "put_card", field: "demo", card: { text: "mine" } }],
@@ -486,25 +507,24 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
       await click(frame, "#pill-top-right .tk-next");
       seen.push(await walk());
       assert.equal(await countWidth(), w0, "the counter keeps its width");
-      if (i < 8 && i !== 1) {
-        await sleep(470);
-        visited.push(String(await evalIn(frame, `document.querySelector(".field-card.tk-hi")?.dataset.cardId`)));
-      }
+      await sleep(470);
+      // The current Tink, and only it, keeps the outline; none when the whole board shows.
+      const lit = (await evalIn(frame, OUTLINED)) as string[];
+      if (i < 8) visited.push(lit.join(","));
+      else if (i === 8) assert.deepEqual(lit, [], "no outline on the whole board");
       if (i === 1) {
-        await sleep(560);
         await shot("02-wide-next-2.png");
-        // The Tink it moved to is outlined, then the outline fades.
-        assert.equal(await evalIn(frame, `document.querySelectorAll(".field-card.tk-hi").length`), 1);
-        await sleep(1000);
-        assert.equal(await evalIn(frame, `document.querySelectorAll(".field-card.tk-hi").length`), 0);
+        await sleep(1500);
+        assert.deepEqual(await evalIn(frame, OUTLINED), lit, "the outline stays while the Tink is current");
       }
+      if (i === 2) await shot("06-current-outline.png");
     }
     assert.deepEqual(seen, [
       ["1 of 8", "Next →"], ["2 of 8", "Next →"], ["3 of 8", "Next →"], ["4 of 8", "Next →"], ["5 of 8", "Next →"],
       ["6 of 8", "Next →"], ["7 of 8", "Next →"], ["8 of 8", "See it all"], ["8 Tinks", "Start over"], ["1 of 8", "Next →"],
     ]);
     // The reading order: the heading, along the wires, each answer right after its AI Tink, then the rest by rows.
-    assert.deepEqual(visited, ["h1", "ai1", "a1", "a2", "n1", "img1", "p1"]);
+    assert.deepEqual(visited, ["h1", "t1", "ai1", "a1", "a2", "n1", "img1", "p1"]);
     await sleep(500);
     // Keys: ← back, → and Space forward, F fits.
     await mouse("mousePressed", 700, 860);
@@ -520,6 +540,7 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     await key("f");
     await sleep(600);
     assert.notEqual(await evalIn(frame, `document.getElementById("zoom-readout").textContent`), zoomBefore);
+    assert.deepEqual(await evalIn(frame, OUTLINED), []);
     assert.deepEqual(await walk(), ["2 of 8", "Next →"]);
   });
 
@@ -549,6 +570,13 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
       "No Tinking yet? That line installs it the first time.",
       [["Copy the line", "btn primary"], ["Close", "btn"]],
     ]);
+    assert.equal(await evalIn(frame, `document.querySelectorAll("dialog[open] button").length`), 2, "one copy button");
+    await shot("07-open-in-mine.png");
+    await evalIn(frame, `navigator.clipboard.writeText = () => Promise.resolve()`);
+    await click(frame, "dialog[open] .btn.primary");
+    await waitFor(() => frame, `document.querySelector("dialog[open] .btn.primary").textContent === "Copied"`);
+    await sleep(1300);
+    assert.equal(await evalIn(frame, `document.querySelector("dialog[open] .btn.primary").textContent`), "Copy the line");
     await click(frame, "dialog[open] .dialog-actions .btn:not(.primary)");
     await waitFor(() => frame, `!document.querySelector("dialog[open]")`);
 
@@ -570,16 +598,44 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
       const vis = (el) => !!el && el.offsetParent !== null;
       const bar = document.getElementById("pill-top-right").getBoundingClientRect();
       const card = document.querySelector('[data-card-id="h1"]').getBoundingClientRect();
-      return { open: vis(document.querySelector(".tk-open")), say: vis(document.querySelector(".tk-say")), report: vis(document.querySelector(".tk-report")), barAtBottom: bar.bottom > innerHeight - 20, cardAboveBar: card.bottom <= bar.top, widthShare: Math.round((card.width / innerWidth) * 100) };
+      const rep = document.querySelector("#pill-top-left .tk-report:not(.tk-dot)");
+      return { open: vis(document.querySelector(".tk-open")), bottomLeft: vis(document.getElementById("pill-bottom-left")), report: vis(rep), byline: rep.parentElement.textContent, barAtBottom: bar.bottom > innerHeight - 20, cardTop: Math.round(card.top), widthShare: Math.round((card.width / innerWidth) * 100) };
     })()`)) as Record<string, unknown>;
-    assert.deepEqual(phone, { open: false, say: false, report: true, barAtBottom: true, cardAboveBar: true, widthShare: 86 });
+    assert.deepEqual(phone, { open: false, bottomLeft: false, report: true, byline: "shared by @tink· Report", barAtBottom: true, cardTop: 84, widthShare: 86 });
+    await shot("05-phone-top.png");
     assert.deepEqual(await walk(), ["1 of 8", "Next →"]);
     await shot("03-phone-open.png");
     await click(frame, "#pill-top-right .tk-next");
     await sleep(600);
     assert.deepEqual(await walk(), ["2 of 8", "Next →"]);
     await shot("04-phone-next-1.png");
+    // A Tink taller than the free height also starts 84 px down.
+    await sleep(200);
+    assert.equal(await evalIn(frame, `Math.round(document.querySelector('[data-card-id="t1"]').getBoundingClientRect().top)`), 84);
+    await click(frame, "#pill-top-left .tk-report:not(.tk-dot)");
+    await waitFor(() => frame, `document.querySelector("dialog[open] .dialog-head")?.textContent === "Report"`);
+    await click(frame, "dialog[open] .dialog-actions .btn:not(.primary)");
     await size(1440, 900);
+  });
+
+  it("a control that would change a Tink changes nothing, and says so once", async () => {
+    await openLink("controls");
+    await waitFor(() => frame, `document.querySelectorAll('[data-card-id="q1"] .ask-option-btn').length === 2`, 15000);
+    await sleep(500);
+    const state = `JSON.stringify({ boxes: [...document.querySelectorAll('[data-card-id="k1"] input[type=checkbox]')].map((b) => b.checked), chosen: document.querySelectorAll('[data-card-id="q1"] .ask-option-btn.chosen').length, k1: document.querySelector('[data-card-id="k1"]').innerHTML.length })`;
+    const before = await evalIn(frame, state);
+    assert.equal(JSON.parse(String(before)).boxes.join(), "true,false,false");
+    await evalIn(frame, `window.__vt = []; new MutationObserver(() => { const t = document.getElementById("toast"); if (t && t.textContent && window.__vt.at(-1) !== t.textContent) window.__vt.push(t.textContent); }).observe(document.getElementById("toast"), { subtree: true, childList: true, characterData: true, attributes: true })`);
+    await click(frame, '[data-card-id="k1"] input[type=checkbox]:not(:checked)');
+    await click(frame, '[data-card-id="k1"] .card-todo span');
+    await click(frame, '[data-card-id="q1"] .ask-option-btn');
+    await sleep(400);
+    assert.equal(await evalIn(frame, state), before);
+    assert.deepEqual(await evalIn(frame, `window.__vt`), ["Make it yours to change it."]);
+    // The engine was never asked to change anything.
+    assert.equal(await findEngine(), true);
+    const card = await evalIn(frame, `window.__engine.request("app_sync", { action: "get", field: "controls" }).then((r) => JSON.stringify(r.structuredContent.doc.cards.map((c) => [c.text, c.meta?.selectedOption ?? null])))`);
+    assert.equal(card, JSON.stringify([[CONTROLS.cards[0]!.text, null], [CONTROLS.cards[1]!.text, null]]));
   });
 
   it("a portal to a shared Field steps through the link page", async () => {
