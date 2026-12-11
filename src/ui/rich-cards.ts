@@ -278,7 +278,7 @@ export class VoiceNoteRecorder {
 }
 
 const lazyWaveformCache = new Map<string, { waveform: number[]; durationSec: number }>();
-const lazyWaveformPending = new Set<string>();
+const lazyWaveformPending = new Map<string, Promise<{ waveform: number[]; durationSec: number } | null>>();
 
 export function renderAudioWaveformSegment(
   card: Card,
@@ -384,35 +384,36 @@ export function renderAudioWaveformSegment(
   wrap.appendChild(playerRow);
 
   // Lazy-decode real waveform for dropped audio files that didn't arrive with precomputed peaks
-  if (
-    (!att.waveform || att.waveform.length === 0) &&
-    !cached &&
-    audioUrl &&
-    att.sizeBytes <= 18 * 1024 * 1024 &&
-    !lazyWaveformPending.has(att.assetId)
-  ) {
-    lazyWaveformPending.add(att.assetId);
+  if ((!att.waveform || att.waveform.length === 0) && !cached && audioUrl && att.sizeBytes <= 18 * 1024 * 1024) {
     // The whole file is fetched only to draw its bars. It waits until the page is at rest and goes at
     // low priority, so it never holds up what a visitor came to see (a Field's pictures were queuing behind it).
-    void atRest()
-      .then(() => fetch(audioUrl, { priority: "low" } as RequestInit))
-      .then((r) => (r.ok ? r.arrayBuffer() : null))
-      .then((ab) => (ab ? computeAudioWaveform(ab, barEls.length) : null))
-      .then((res) => {
-        lazyWaveformPending.delete(att.assetId);
-        if (!res) return;
-        lazyWaveformCache.set(att.assetId, res);
-        for (let i = 0; i < barEls.length && i < res.waveform.length; i++) {
-          barEls[i]!.style.height = `${Math.round(Math.max(12, Math.min(100, res.waveform[i]! * 100)))}%`;
-        }
-        if (res.durationSec > 0 && totalDur === 0) {
-          totalDur = res.durationSec;
-          syncProgress();
-        }
-      })
-      .catch(() => {
-        lazyWaveformPending.delete(att.assetId);
-      });
+    // One fetch per file, however often its Tink is drawn while it is on its way: each drawing paints its own bars.
+    let pending = lazyWaveformPending.get(att.assetId);
+    if (!pending) {
+      pending = atRest()
+        .then(() => fetch(audioUrl, { priority: "low" } as RequestInit))
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((ab) => (ab ? computeAudioWaveform(ab, barEls.length) : null))
+        .then((res) => {
+          if (res) lazyWaveformCache.set(att.assetId, res);
+          return res;
+        })
+        .catch(() => null)
+        .finally(() => {
+          lazyWaveformPending.delete(att.assetId);
+        });
+      lazyWaveformPending.set(att.assetId, pending);
+    }
+    void pending.then((res) => {
+      if (!res) return;
+      for (let i = 0; i < barEls.length && i < res.waveform.length; i++) {
+        barEls[i]!.style.height = `${Math.round(Math.max(12, Math.min(100, res.waveform[i]! * 100)))}%`;
+      }
+      if (res.durationSec > 0 && totalDur === 0) {
+        totalDur = res.durationSec;
+        syncProgress();
+      }
+    });
   }
 
   // AI-Readable Transcript block
