@@ -2394,7 +2394,19 @@ function findPrimaryVideoSourceUrl(card: Card): string | null {
 
 const fullDocTextCache = new Map<string, string>();
 const fullDocTextPending = new Set<string>();
-const videoPosterCache = new Map<string, string>();
+
+/** A redrawn Tink keeps its video as it was: playing, at the same moment, with the same sound. */
+function keepVideos(old: HTMLElement, el: HTMLElement): void {
+  const live = old.querySelectorAll("video");
+  for (const v of el.querySelectorAll("video")) {
+    for (const o of live) {
+      if (o.src === v.src && o.loop === v.loop && old.contains(o)) {
+        v.replaceWith(o);
+        break;
+      }
+    }
+  }
+}
 
 function mediaImg(cls: string, src: string, alt: string, card: Card, handlers: RenderHandlers): HTMLImageElement {
   const img = document.createElement("img");
@@ -2415,41 +2427,17 @@ function mediaImg(cls: string, src: string, alt: string, card: Card, handlers: R
 function mediaVideo(src: string, card: Card, handlers: RenderHandlers): HTMLVideoElement {
   const video = document.createElement("video");
   video.className = "fw-media-video";
-  const cachedThumb = videoPosterCache.get(src);
-  if (cachedThumb) video.poster = cachedThumb;
+  const auto = Boolean(card.meta?.videoAutoplay);
+  video.muted = video.loop = video.autoplay = auto;
   // Append #t=0.001 media fragment on HTTP(S) URLs so Safari/WebKit & Chromium decode frame 1 instead of painting black.
   const hasFrag = src.includes("#");
   const isBlobOrData = src.startsWith("blob:") || src.startsWith("data:");
-  video.src = !hasFrag && !isBlobOrData ? `${src}#t=0.001` : src;
+  video.src = !auto && !hasFrag && !isBlobOrData ? `${src}#t=0.001` : src;
   video.controls = true;
   video.playsInline = true;
   video.preload = "auto";
 
-  let primedFirstFrame = false;
-  let capturedPoster = Boolean(cachedThumb);
-
-  const captureFirstFramePoster = () => {
-    if (capturedPoster || video.videoWidth <= 0 || video.videoHeight <= 0) return;
-    capturedPoster = true;
-    try {
-      const scale = Math.min(1, 480 / video.videoWidth);
-      const c = document.createElement("canvas");
-      c.width = Math.max(1, Math.round(video.videoWidth * scale));
-      c.height = Math.max(1, Math.round(video.videoHeight * scale));
-      const ctx = c.getContext("2d");
-      if (ctx) {
-        ctx.drawImage(video, 0, 0, c.width, c.height);
-        const dataUrl = c.toDataURL("image/jpeg", 0.8);
-        if (dataUrl.startsWith("data:image/")) {
-          videoPosterCache.set(src, dataUrl);
-          video.poster = dataUrl;
-        }
-      }
-    } catch {
-      // cross-origin video streams still show decoded frame via preload="auto" + currentTime prime
-    }
-  };
-
+  let primedFirstFrame = auto;
   video.addEventListener("loadedmetadata", () => {
     handlers.onMediaLayoutChange?.(card.id);
     if (!primedFirstFrame && video.paused && video.currentTime === 0) {
@@ -2461,12 +2449,6 @@ function mediaVideo(src: string, card: Card, handlers: RenderHandlers): HTMLVide
         // ignore seek restriction before data arrives
       }
     }
-  });
-  video.addEventListener("loadeddata", () => {
-    if (video.paused) captureFirstFramePoster();
-  });
-  video.addEventListener("seeked", () => {
-    if (video.paused) captureFirstFramePoster();
   });
   return video;
 }
@@ -3089,7 +3071,15 @@ function renderMediaSegments(
       );
     } else if (!framelessMediaOnly && link.kind === "social" && link.social) {
       stack.appendChild(
-        renderSocialPostSegment(link, assetUrl, handlers.onOpenLink, handlers.onOpenLightbox),
+        renderSocialPostSegment(
+          link,
+          assetUrl,
+          handlers.onOpenLink,
+          handlers.onOpenLightbox,
+          link.social.videoAssetId ? handlers.resolveAssetUrl(link.social.videoAssetId) || null : null,
+          Boolean(card.meta?.videoAutoplay),
+          () => handlers.onMediaLayoutChange?.(card.id),
+        ),
       );
     } else if (!framelessMediaOnly && link.kind === "citation" && link.citation) {
       stack.appendChild(
@@ -3799,7 +3789,7 @@ export function renderCards(
     const sketchSig = card.meta?.sketch ? `sk:${card.meta.sketch.strokes.length}` : "";
     const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
     const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
-    const contentSig = `${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+    const contentSig = `${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
     const existing = mountedCards.get(card.id);
     if (existing && existing.sig === contentSig) {
@@ -3871,8 +3861,10 @@ export function renderCards(
       renderChatCard(el, card, parsed, trust, isProposal, isFocused, state, handlers);
       appendFourSidePorts(el, card.id, snapSide, sourceSide);
       appendCardResizeHandles(el, card.id);
-      if (existing) existing.el.replaceWith(el);
-      else container.appendChild(el);
+      if (existing) {
+        keepVideos(existing.el, el);
+        existing.el.replaceWith(el);
+      } else container.appendChild(el);
       mountedCards.set(card.id, { el, sig: contentSig });
       newlyMounted.push({ id: card.id, el });
       continue;
@@ -3943,8 +3935,10 @@ export function renderCards(
 
       appendFourSidePorts(el, card.id, snapSide, sourceSide);
       appendCardResizeHandles(el, card.id);
-      if (existing) existing.el.replaceWith(el);
-      else container.appendChild(el);
+      if (existing) {
+        keepVideos(existing.el, el);
+        existing.el.replaceWith(el);
+      } else container.appendChild(el);
       mountedCards.set(card.id, { el, sig: contentSig });
       newlyMounted.push({ id: card.id, el });
       continue;
@@ -4680,6 +4674,7 @@ export function renderCards(
     appendCardResizeHandles(el, card.id);
 
     if (existing) {
+      keepVideos(existing.el, el);
       existing.el.replaceWith(el);
     } else {
       container.appendChild(el);

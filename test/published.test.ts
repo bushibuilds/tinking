@@ -414,3 +414,50 @@ describe("toPublished stays within the shape", () => {
     assert.deepEqual(again, field as PublishedField);
   });
 });
+
+describe("published Field: a post's video and the Autoplay switch", () => {
+  const post = (id: string, meta: Record<string, unknown>, social: Record<string, unknown>) =>
+    card(id, `https://x.com/a/status/${id}`, 0, 0, {
+      meta: {
+        ...meta,
+        unfurls: {
+          [`https://x.com/a/status/${id}`]: {
+            url: `https://x.com/a/status/${id}`, domain: "x.com", kind: "social", title: "A post on X", previewAssetId: PREVIEW,
+            social: { platform: "x", authorName: "A", text: "hello", ...social } as never,
+            fetchedAt: T,
+          },
+        },
+      } as never,
+    });
+  const doc = (cards: Card[]): FieldDocument => ({
+    version: 1, revision: 1, name: "posts", title: "Posts", updatedAt: T, autoDispatchPaused: false,
+    camera: { x: 0, y: 0, zoom: 1 }, boxes: [], wires: [], cards,
+  });
+  const social = (c: { meta?: { unfurls?: Record<string, { social?: unknown }> } } | undefined) =>
+    Object.values(c?.meta?.unfurls ?? {})[0]?.social as Record<string, unknown> | undefined;
+
+  it("keeps videoAutoplay true, the video file and isGif true, and nothing else under those names", () => {
+    const { field, files } = toPublished(doc([
+      post("1", { videoAutoplay: true }, { videoAssetId: VIDEO, isGif: true, videoUrl: "https://video.twimg.com/a.mp4" }),
+      post("2", { videoAutoplay: "yes" }, { videoAssetId: VIDEO, isGif: 1 }),
+      post("3", { videoAutoplay: false }, {}),
+    ]));
+    const back = parsePublished(JSON.stringify(field));
+    const [a, b, c] = ["1", "2", "3"].map((id) => back.cards.find((x) => x.id === id));
+    assert.equal(a?.meta?.videoAutoplay, true);
+    assert.equal(social(a)?.videoAssetId, VIDEO);
+    assert.equal(social(a)?.isGif, true);
+    assert.equal("videoAutoplay" in (b?.meta ?? {}), false);
+    assert.equal("isGif" in (social(b) ?? {}), false);
+    assert.equal("videoAutoplay" in (c?.meta ?? {}), false);
+    assert.equal(allKeys(field).has("videoUrl"), false);
+    assert.ok(!JSON.stringify(field).includes("video.twimg.com"));
+    assert.ok(publishedFiles(back).includes(VIDEO));
+    assert.ok(files.some((f) => f.assetId === VIDEO));
+  });
+
+  it("a command Tink gains nothing by it", () => {
+    const { field } = toPublished(doc([card("cmd", "/sh echo hi", 0, 0, { meta: { videoAutoplay: true } })]));
+    assert.equal("videoAutoplay" in (field.cards[0]?.meta ?? {}), false);
+  });
+});

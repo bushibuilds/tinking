@@ -577,14 +577,14 @@ async function assertSafeUrl(
 async function fetchWithSafeRedirects(
   rawUrl: string,
   fetchFn: typeof fetch,
-  opts: { allowLoopbackForTests?: boolean; isMockFetch?: boolean },
+  opts: { allowLoopbackForTests?: boolean; isMockFetch?: boolean; timeoutMs?: number },
 ): Promise<{ response: Response; finalUrl: string }> {
   let currentUrl = rawUrl;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     await assertSafeUrl(currentUrl, opts);
     const response = await fetchFn(currentUrl, {
       redirect: "manual",
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
       headers: {
         "User-Agent": "Tinking/0.7.1 (+https://github.com/bushibuilds/tinking)",
         Accept: "text/html,application/xhtml+xml,application/pdf,image/*,video/*,*/*;q=0.8",
@@ -778,11 +778,31 @@ export const unfurlUrl: (
     }
   };
 
+  const cacheRemoteVideo = async (vidUrl: string, filenameHint: string): Promise<string | null> => {
+    let res: Response | undefined;
+    try {
+      res = (await fetchWithSafeRedirects(vidUrl, fetchFn, { ...safeOpts, timeoutMs: 30_000 })).response;
+      const ct = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+      if (res.ok && ct === "video/mp4") {
+        const buf = await readResponseBufferWithLimit(res, MAX_VIDEO_UNFURL_BYTES);
+        if (buf.byteLength > 0) {
+          return storeAssetBuffer(dataDir, path.basename(filenameHint) || "video.mp4", "video/mp4", buf).assetId;
+        }
+      }
+    } catch {
+      // refused below
+    }
+    // Given up: stop the body so no more bytes arrive.
+    await res?.body?.cancel().catch(() => {});
+    return null;
+  };
+
   const special = await tryUnfurlSpecialUrl(rawUrl, {
     dataDir,
     fetchedAt,
     decodeEntities: decodeHtmlEntities,
     cacheImage: cacheRemoteImage,
+    cacheVideo: cacheRemoteVideo,
     fetchText: async (targetUrl: string, accept?: string) => {
       try {
         await assertSafeUrl(targetUrl, safeOpts);

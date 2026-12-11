@@ -690,23 +690,4 @@ export class FieldTransport {
       // Ignore beacon errors on unload
     }
   }
-
-  public dispose(): void {
-    if (this.sse) {
-      this.sse.close();
-      this.sse = null;
-    }
-    for (const url of this.assetBlobCache.values()) {
-      URL.revokeObjectURL(url);
-    }
-    this.assetBlobCache.clear();
-    for (const entry of this.pdfPreviewCache.values()) {
-      if (entry && entry !== "unavailable") {
-        for (const p of entry.pages) {
-          if (p.url.startsWith("blob:")) URL.revokeObjectURL(p.url);
-        }
-      }
-    }
-    this.pdfPreviewCache.clear();
-  }
 }

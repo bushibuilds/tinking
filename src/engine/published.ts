@@ -90,6 +90,7 @@ export interface PublishedSocial {
   publishedAt?: string;
   stats?: string;
   videoAssetId?: string;
+  isGif?: true;
 }
 
 /** An UnfurledLink with only what the renderer shows: no fetch time, no article text for AI. */
@@ -128,6 +129,7 @@ export interface PublishedCardMeta {
   userResized?: boolean;
   userResizedH?: boolean;
   imageCardMode?: "frameless" | "card";
+  videoAutoplay?: true;
   audioTranscript?: string;
   pdfQuote?: { sourceCardId?: string; assetId?: string; pdfTitle: string; page: number };
   chatMessages?: Array<{ role: "user" | "assistant"; text: string }>;
@@ -354,6 +356,7 @@ function cleanSocial(v: unknown): PublishedSocial | undefined {
   const stats = cap(v.stats, 120);
   if (stats) s.stats = stats;
   if (isAsset(v.videoAssetId)) s.videoAssetId = v.videoAssetId;
+  if (v.isGif === true) s.isGif = true;
   return s;
 }
 
@@ -491,6 +494,7 @@ function cleanMeta(m: unknown): PublishedCardMeta | undefined {
     if (d) out.decision.detail = d;
   }
   if (m.imageCardMode === "frameless" || m.imageCardMode === "card") out.imageCardMode = m.imageCardMode;
+  if (m.videoAutoplay === true) out.videoAutoplay = true;
   const tr = cap(m.audioTranscript, L.transcript);
   if (tr) out.audioTranscript = tr;
   if (isObj(m.pdfQuote) && str(m.pdfQuote.pdfTitle) && num(m.pdfQuote.page)) {
@@ -673,7 +677,7 @@ export function publishedFiles(p: PublishedField): string[] {
 const META_KEYS = [
   "askOptions", "selectedOption", "sourceStepId", "sourceTurn", "answerOnField", "farLines", "attachments",
   "unfurls", "measuredH", "measuredTextHash", "measuredHasOutput", "decision", "pinned", "userResized",
-  "userResizedH", "imageCardMode", "audioTranscript", "pdfQuote", "chatMessages",
+  "userResizedH", "imageCardMode", "videoAutoplay", "audioTranscript", "pdfQuote", "chatMessages",
 ] as const;
 
 /** What a command Tink, or a result made from one, keeps of its meta: only how it sits on the Field. */

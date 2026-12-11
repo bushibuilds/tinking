@@ -93,6 +93,10 @@ export interface SocialPostMeta {
   text: string;
   publishedAt?: string;
   stats?: string;
+  /** The post's video, saved as a file of the Field. */
+  videoAssetId?: string | null;
+  /** That video is a GIF: loops, muted, no controls. */
+  isGif?: boolean;
 }
 
 export interface CitationMeta {
@@ -366,6 +370,8 @@ export interface CardMeta {
   userResizedH?: boolean;
   /** Controls whether an image Tink shows only the image ("frameless", default) or the full Tink card ("card"). */
   imageCardMode?: "frameless" | "card";
+  /** The Tink's video starts by itself, muted, and loops. */
+  videoAutoplay?: boolean;
   /** Transcript text for voice notes & audio Tinks (readable by AI Tinks and searchable). */
   audioTranscript?: string;
   /** Back-link metadata for a quote Tink pulled from a PDF page. */

@@ -1,14 +1,16 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import dns from "node:dns";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { deflateRawSync } from "node:zlib";
-import { compileSubgraph, FieldStore, filterCommands, matchCommand, parseCard } from "../src/engine/index.js";
+import { compileSubgraph, FieldStore, filterCommands, matchCommand, parseCard, unfurlUrl } from "../src/engine/index.js";
 import {
   buildCitationStrings,
   extractReadableArticleText,
   isEmbedAudioUrl,
+  mp4Variants,
   parseMapUrl,
   tryUnfurlSpecialUrl,
 } from "../src/engine/unfurl-special.js";
@@ -540,5 +542,307 @@ describe("Slash commands for all 14 new v0.8 Tinks", () => {
       effectiveCardWidth({ ...baseCard, text: Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of raw text`).join("\n"), meta: {} }, "idea"),
       360,
     );
+  });
+});
+
+describe("An X post's video is saved as a file of the Field", () => {
+  const ALLOWED_HOSTS = new Set(["cdn.syndication.twimg.com", "publish.twitter.com", "pbs.twimg.com", "video.twimg.com"]);
+  const POST = "https://x.com/someone/status/1234567890";
+  const PIC = "https://pbs.twimg.com/media/thumb.jpg";
+  const vid = (bitrate: number | undefined, name: string, contentType = "video/mp4") => ({
+    ...(bitrate === undefined ? {} : { bitrate }),
+    content_type: contentType,
+    url: `https://video.twimg.com/ext_tw_video/1/pu/vid/${name}`,
+  });
+  const syndication = (media: unknown[], text = "Look at this https://t.co/abc123") =>
+    JSON.stringify({
+      text,
+      user: { name: "Some One", screen_name: "someone" },
+      favorite_count: 5,
+      mediaDetails: media,
+    });
+  const videoItem = (type: "video" | "animated_gif", variants: unknown[]) => ({
+    type,
+    url: "https://t.co/abc123",
+    media_url_https: PIC,
+    video_info: { duration_millis: 60_000, variants },
+  });
+
+  /** Runs the X unfurl against mocks, recording every address any of them is given. */
+  async function run(synJson: string | null, cacheVideo?: (u: string, hint: string) => Promise<string | null>) {
+    const asked: string[] = [];
+    const videoCalls: Array<[string, string]> = [];
+    const result = await tryUnfurlSpecialUrl(POST, {
+      dataDir: os.tmpdir(),
+      fetchedAt: "2026-12-11T10:00:00Z",
+      fetchText: async (u) => {
+        asked.push(u);
+        if (u.includes("cdn.syndication.twimg.com")) return synJson;
+        return null;
+      },
+      cacheImage: async (u) => {
+        asked.push(u);
+        return "0123456789-thumb.jpg";
+      },
+      ...(cacheVideo
+        ? {
+            cacheVideo: async (u: string, hint: string) => {
+              asked.push(u);
+              videoCalls.push([u, hint]);
+              return cacheVideo(u, hint);
+            },
+          }
+        : {}),
+      decodeEntities: (s) => s,
+    });
+    for (const u of asked) assert.ok(ALLOWED_HOSTS.has(new URL(u).hostname), `asked a host it must not: ${u}`);
+    return { result, asked, videoCalls };
+  }
+
+  it("orders the mp4 addresses to try and leaves out everything else", () => {
+    const list = [
+      vid(832_000, "a.mp4"),
+      vid(2_176_000, "b.mp4"),
+      vid(10_368_000, "c.mp4"),
+      vid(5_000_000, "d.mp4"),
+      { content_type: "application/x-mpegURL", url: "https://video.twimg.com/pl/list.m3u8" },
+      { url: "https://video.twimg.com/plain/e.mp4?tag=1" },
+      { url: "https://video.twimg.com/plain/f.m3u8" },
+      { bitrate: 9, content_type: "video/mp4" },
+      null,
+      "junk",
+    ];
+    assert.deepEqual(mp4Variants(list), [
+      "https://video.twimg.com/ext_tw_video/1/pu/vid/b.mp4",
+      "https://video.twimg.com/plain/e.mp4?tag=1",
+      "https://video.twimg.com/ext_tw_video/1/pu/vid/a.mp4",
+      "https://video.twimg.com/ext_tw_video/1/pu/vid/d.mp4",
+      "https://video.twimg.com/ext_tw_video/1/pu/vid/c.mp4",
+    ]);
+    assert.deepEqual(mp4Variants(null), []);
+    assert.deepEqual(mp4Variants("a string"), []);
+    assert.deepEqual(mp4Variants([{ content_type: "video/mp4" }, { bitrate: 5 }]), []);
+  });
+
+  it("saves the video once, from the best address, takes the short link out and keeps the picture", async () => {
+    const { result, videoCalls } = await run(
+      syndication([videoItem("video", [vid(832_000, "low.mp4"), vid(2_176_000, "hd.mp4"), vid(10_368_000, "big.mp4")])]),
+      async () => "abcdef0123-x-1234567890.mp4",
+    );
+    assert.deepEqual(videoCalls, [["https://video.twimg.com/ext_tw_video/1/pu/vid/hd.mp4", "x-1234567890.mp4"]]);
+    assert.equal(result?.kind, "social");
+    assert.equal(result?.social?.text, "Look at this");
+    assert.equal(result?.previewAssetId, "0123456789-thumb.jpg");
+    assert.equal(result?.social?.videoAssetId, "abcdef0123-x-1234567890.mp4");
+    assert.equal(result?.social?.isGif, undefined);
+  });
+
+  it("tries the next address when one is refused, and no more than three", async () => {
+    const variants = [vid(2_176_000, "1.mp4"), vid(1_000_000, "2.mp4"), vid(800_000, "3.mp4"), vid(500_000, "4.mp4")];
+    const second = await run(syndication([videoItem("video", variants)]), async (u) =>
+      u.endsWith("/2.mp4") ? "abcdef0123-x-1234567890.mp4" : null,
+    );
+    assert.deepEqual(second.videoCalls.map(([u]) => u.split("/").pop()), ["1.mp4", "2.mp4"]);
+    assert.equal(second.result?.social?.videoAssetId, "abcdef0123-x-1234567890.mp4");
+
+    const none = await run(syndication([videoItem("video", variants)]), async () => null);
+    assert.deepEqual(none.videoCalls.map(([u]) => u.split("/").pop()), ["1.mp4", "2.mp4", "3.mp4"]);
+    assert.equal(none.result?.kind, "social");
+    assert.equal(none.result?.previewAssetId, "0123456789-thumb.jpg");
+    assert.equal("videoAssetId" in (none.result?.social ?? {}), false);
+    assert.equal("isGif" in (none.result?.social ?? {}), false);
+  });
+
+  it("marks a GIF, and sets neither key on a post with pictures only", async () => {
+    const gif = await run(
+      syndication([videoItem("animated_gif", [vid(0, "tweet_video.mp4")])]),
+      async () => "abcdef0123-x-1234567890.mp4",
+    );
+    assert.equal(gif.result?.social?.videoAssetId, "abcdef0123-x-1234567890.mp4");
+    assert.equal(gif.result?.social?.isGif, true);
+
+    const pics = await run(
+      syndication([{ type: "photo", url: "https://t.co/abc123", media_url_https: PIC }]),
+      async () => "never",
+    );
+    assert.equal(pics.videoCalls.length, 0);
+    assert.equal(pics.result?.social?.text, "Look at this");
+    assert.equal(pics.result?.previewAssetId, "0123456789-thumb.jpg");
+    assert.equal("videoAssetId" in (pics.result?.social ?? {}), false);
+    assert.equal("isGif" in (pics.result?.social ?? {}), false);
+  });
+
+  it("fetches nothing from an address that is not https://video.twimg.com/", async () => {
+    for (const bad of [
+      "https://evil.example/v.mp4",
+      "http://video.twimg.com/v.mp4",
+      "https://video.twimg.com.evil.example/v.mp4",
+      "https://pbs.twimg.com/v.mp4",
+    ]) {
+      const asked: string[] = [];
+      const result = await tryUnfurlSpecialUrl(POST, {
+        dataDir: os.tmpdir(),
+        fetchedAt: "2026-12-11T10:00:00Z",
+        fetchText: async (u) => {
+          asked.push(u);
+          return u.includes("cdn.syndication.twimg.com")
+            ? syndication([videoItem("video", [{ bitrate: 800_000, content_type: "video/mp4", url: bad }])])
+            : null;
+        },
+        cacheImage: async (u) => {
+          asked.push(u);
+          return "0123456789-thumb.jpg";
+        },
+        cacheVideo: async (u) => {
+          asked.push(u);
+          return "abcdef0123-x-1234567890.mp4";
+        },
+        decodeEntities: (s) => s,
+      });
+      assert.ok(!asked.includes(bad), `fetched ${bad}`);
+      assert.equal(result?.previewAssetId, "0123456789-thumb.jpg");
+      assert.equal("videoAssetId" in (result?.social ?? {}), false);
+    }
+  });
+
+  it("comes back with its picture and no video keys when the video cannot be saved", async () => {
+    const synJson = syndication([videoItem("video", [vid(800_000, "a.mp4")])]);
+    for (const r of [await run(synJson, async () => null), await run(synJson)]) {
+      assert.equal(r.result?.kind, "social");
+      assert.equal(r.result?.previewAssetId, "0123456789-thumb.jpg");
+      assert.equal("videoAssetId" in (r.result?.social ?? {}), false);
+      assert.equal("isGif" in (r.result?.social ?? {}), false);
+    }
+    // The oEmbed fallback asks only X's own host.
+    const fallback = await run(null, async () => "never");
+    assert.ok(fallback.asked.some((u) => new URL(u).hostname === "publish.twitter.com"));
+  });
+
+  it("through unfurlUrl: stores only a real mp4 under the cap, named after the post", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tk-x-video-"));
+    const realLookup = dns.promises.lookup;
+    // No name is looked up for real: every host answers a public address.
+    (dns.promises as { lookup: unknown }).lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+    try {
+      const synJson = syndication([videoItem("video", [vid(800_000, "a.mp4")])]);
+      const fakeMp4 = Buffer.alloc(2048, 0x42);
+      const fakeJpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0]);
+      const make = (video: () => Response) => {
+        const asked: string[] = [];
+        const f: typeof fetch = async (input) => {
+          const u = String(input instanceof Request ? input.url : input);
+          asked.push(u);
+          const host = new URL(u).hostname;
+          if (host === "cdn.syndication.twimg.com") return new Response(synJson, { headers: { "content-type": "application/json" } });
+          if (host === "pbs.twimg.com") return new Response(fakeJpg, { headers: { "content-type": "image/jpeg" } });
+          if (host === "video.twimg.com") return video();
+          return new Response("no", { status: 404 });
+        };
+        return { f, asked };
+      };
+      const assets = () => (fs.existsSync(path.join(dir, "assets")) ? fs.readdirSync(path.join(dir, "assets")) : []);
+
+      const html = make(() => new Response("<html></html>", { headers: { "content-type": "text/html" } }));
+      const a = await unfurlUrl(dir, POST, html.f);
+      assert.equal("videoAssetId" in (a.social ?? {}), false);
+      assert.ok(a.previewAssetId);
+      assert.equal(assets().filter((n) => n.endsWith(".mp4")).length, 0);
+
+      const big = make(() => new Response(fakeMp4, { headers: { "content-type": "video/mp4", "content-length": String(21 * 1024 * 1024) } }));
+      const b = await unfurlUrl(dir, POST, big.f);
+      assert.equal("videoAssetId" in (b.social ?? {}), false);
+      assert.equal(assets().filter((n) => n.endsWith(".mp4")).length, 0);
+
+      const good = make(() => new Response(fakeMp4, { headers: { "content-type": "video/mp4; codecs=avc1" } }));
+      const c = await unfurlUrl(dir, POST, good.f);
+      assert.match(String(c.social?.videoAssetId), /^[0-9a-f]{10}-x-1234567890\.mp4$/);
+      assert.ok(assets().includes(String(c.social?.videoAssetId)));
+      assert.equal(fs.statSync(path.join(dir, "assets", String(c.social?.videoAssetId))).size, fakeMp4.length);
+
+      for (const u of [...html.asked, ...big.asked, ...good.asked]) {
+        assert.ok(ALLOWED_HOSTS.has(new URL(u).hostname) || new URL(u).hostname === "x.com", `asked ${u}`);
+      }
+    } finally {
+      (dns.promises as { lookup: unknown }).lookup = realLookup;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("put_card stores the Autoplay switch only as a boolean", async () => {
+    await withTempStore(async (store, dir) => {
+      const c = store.putCard("main", { text: "a video", author: "user" });
+      const on = (await handleAppSync(
+        store,
+        {
+          action: "put_card",
+          field: "main",
+          clientRevision: store.load("main").revision,
+          card: { id: c.id, text: c.text, color: c.color, meta: { videoAutoplay: true } },
+        },
+        { cwd: dir },
+      )) as { delta?: true; updatedCards?: Array<{ id: string; meta?: { videoAutoplay?: unknown } }> };
+      assert.equal(on.delta, true);
+      assert.equal(on.updatedCards?.find((x) => x.id === c.id)?.meta?.videoAutoplay, true);
+      assert.equal(store.load("main").cards.find((x) => x.id === c.id)?.meta?.videoAutoplay, true);
+
+      await handleAppSync(
+        store,
+        { action: "put_card", field: "main", card: { id: c.id, text: c.text, color: c.color, meta: { videoAutoplay: "yes" } } } as never,
+        { cwd: dir },
+      );
+      assert.equal(store.load("main").cards.find((x) => x.id === c.id)?.meta?.videoAutoplay, true);
+      const fresh = store.putCard("main", { text: "another", author: "user", meta: { videoAutoplay: 1 } as never });
+      assert.equal("videoAutoplay" in (store.load("main").cards.find((x) => x.id === fresh.id)?.meta ?? {}), false);
+
+      await handleAppSync(
+        store,
+        { action: "put_card", field: "main", card: { id: c.id, text: c.text, color: c.color, meta: { videoAutoplay: false } } },
+        { cwd: dir },
+      );
+      assert.equal(store.load("main").cards.find((x) => x.id === c.id)?.meta?.videoAutoplay, false);
+    });
+  });
+
+  it("leaves a Reddit video post as it was: no video keys, nothing saved", async () => {
+    let videoAsked = 0;
+    const result = await tryUnfurlSpecialUrl("https://reddit.com/r/videos/comments/abc123/a_clip", {
+      dataDir: os.tmpdir(),
+      fetchedAt: "2026-12-11T10:00:00Z",
+      fetchText: async () =>
+        JSON.stringify([
+          {
+            data: {
+              children: [
+                {
+                  data: {
+                    title: "A clip",
+                    author: "someone",
+                    score: 10,
+                    num_comments: 2,
+                    preview: { images: [{ source: { url: "https://preview.redd.it/p.jpg" } }] },
+                    secure_media: { reddit_video: { fallback_url: "https://v.redd.it/x/DASH_720.mp4", is_gif: false } },
+                    media: { reddit_video: { fallback_url: "https://v.redd.it/x/DASH_720.mp4" } },
+                  },
+                },
+              ],
+            },
+          },
+        ]),
+      cacheImage: async () => "0123456789-p.jpg",
+      cacheVideo: async () => {
+        videoAsked++;
+        return "never";
+      },
+      decodeEntities: (s) => s,
+    });
+    assert.equal(videoAsked, 0);
+    assert.deepEqual(result?.social, {
+      platform: "reddit",
+      authorName: "r/videos",
+      authorHandle: "u/someone",
+      text: "A clip",
+      stats: `▲ ${(10).toLocaleString()} · 💬 ${(2).toLocaleString()}`,
+    });
+    assert.equal(result?.previewAssetId, "0123456789-p.jpg");
   });
 });

@@ -2528,6 +2528,11 @@ export class FieldStore {
   }
 
   putCard(fieldName: string, input: PutCardInput): Card {
+    // Only a boolean is ever stored as a Tink's video autoplay switch.
+    if (input.meta && "videoAutoplay" in input.meta && typeof input.meta.videoAutoplay !== "boolean") {
+      const { videoAutoplay: _drop, ...meta } = input.meta;
+      input = { ...input, meta };
+    }
     return withFieldLock(this.dataDir, fieldName, () => {
       const ro = this.loadReadOnly(fieldName);
       const fastCow = ro.cards.length > 400;
