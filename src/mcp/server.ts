@@ -31,6 +31,7 @@ import {
   computeWireTrust,
   estimateVisualCardSize,
   getHarnessCatalog,
+  oneLineText,
   parseCard,
   type DocLookupIndex,
 } from "../engine/index.js";
@@ -458,7 +459,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       if (doc.cards.length > 0) {
         const r = (n: number) => Math.round(n / 10) * 10;
         extra.push("", "## Layout (x,y WIDTHxHEIGHT in the Field's own pixels; x grows to the right, y down)");
-        for (const b of doc.boxes.slice(0, 60)) extra.push(`- box \`${b.id}\` "${b.title}": ${r(b.x)},${r(b.y)} ${r(b.w)}x${r(b.h)}`);
+        for (const b of doc.boxes.slice(0, 60)) extra.push(`- box \`${b.id}\` "${oneLineText(b.title)}": ${r(b.x)},${r(b.y)} ${r(b.w)}x${r(b.h)}`);
         for (const c of doc.cards.slice(0, 300)) { const z = estimateVisualCardSize(c); extra.push(`- \`${c.id}\`: ${r(c.x)},${r(c.y)} ${r(z.w)}x${r(z.h)}${c.boxId ? ` in ${c.boxId}` : ""}`); }
         if (doc.cards.length > 300) extra.push(`- (${doc.cards.length - 300} more not listed)`);
       }
@@ -605,7 +606,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       const snapshot = store.enrich(store.load(fieldName));
       return {
         content: [
-          { type: "text", text: `Saved box \`${box.id}\` ("${box.title}") on \`${fieldName}\`.` },
+          { type: "text", text: `Saved box \`${box.id}\` ("${oneLineText(box.title)}") on \`${fieldName}\`.` },
         ],
         structuredContent: asRecord(snapshot),
       };
@@ -643,7 +644,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         content: [
           {
             type: "text",
-            text: `Wired \`${wire.fromId}\` -[${wire.kind}${wire.label ? `: ${wire.label}` : ""}]-> \`${wire.toId}\` (trust: ${snapshot.wireTrust[wire.id]}).`,
+            text: `Wired \`${wire.fromId}\` -[${wire.kind}${wire.label ? `: ${oneLineText(wire.label)}` : ""}]-> \`${wire.toId}\` (trust: ${snapshot.wireTrust[wire.id]}).`,
           },
         ],
         structuredContent: asRecord(snapshot),
@@ -999,7 +1000,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
               results.length === 0
                 ? `Nothing found for "${args.query}".`
                 : results
-                    .map((r) => `- \`${r.field}\` ${r.kind} \`${r.cardId}\` at (${Math.round(r.x)}, ${Math.round(r.y)}): ${r.snippet}`)
+                    .map((r) => `- \`${r.field}\` ${r.kind} \`${r.cardId}\` at (${Math.round(r.x)}, ${Math.round(r.y)}): ${oneLineText(r.snippet)}`)
                     .join("\n"),
           },
         ],
