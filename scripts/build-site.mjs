@@ -150,6 +150,14 @@ if (nodeInputs.length || nodeRefs.length) problems.push(`Node imports in the pag
 // app's address in the install lines, and the User-Agent of the Node-only link unfurler
 // (media.ts), which this page never calls.
 const allowed = new Set(["http://www.w3.org", "http://127.0.0.1:7420", "https://github.com"]);
+// A package may be served from a web address, and an install line then names it: as text only
+// (the check below still refuses anything the page would load).
+try {
+  const lines = JSON.parse(fs.readFileSync(installFile, "utf8"));
+  for (const c of [...(lines.harnesses ?? []), lines.local ?? {}].map((x) => String(x.command ?? ""))) {
+    for (const o of c.match(/\bhttps?:\/\/[a-z0-9.-]+(?::\d+)?/gi) ?? []) allowed.add(o.toLowerCase());
+  }
+} catch { /* an install file that cannot be read is reported where it is used */ }
 const loadable = html.match(/(?:src|href|action)\s*=\s*["']?https?:|url\(\s*["']?https?:|(?:fetch|import|EventSource|WebSocket)\s*\(\s*["'`]https?:/gi) ?? [];
 if (loadable.length) problems.push(`The page would load from another origin: ${loadable.join(", ")}`);
 // The hello Field's link cards may carry web addresses as data (their text and stored
