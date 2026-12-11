@@ -46,7 +46,13 @@ async function readCapped(res: Response, cap: number): Promise<Uint8Array> {
 
 /** The published Field at `/api/f/h/s`, read with the kernel. Throws on anything else. */
 async function fetchPublished(h: string, s: string): Promise<{ field: PublishedField; by: string }> {
-  const res = await fetch(`/api/f/${enc(h)}/${enc(s)}`, { credentials: "omit" });
+  const at = `/api/f/${enc(h)}/${enc(s)}`;
+  // The page's first lines already asked for the Field it opens on (template.html), while the rest of the page was still arriving.
+  const w = window as { __early?: { at: string; res: Promise<Response> } };
+  const early = w.__early && w.__early.at === at ? w.__early.res : null;
+  w.__early = undefined;
+  const ask = () => fetch(at, { credentials: "omit" });
+  const res = await (early ? early.catch(ask) : ask());
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   // The reply wraps the Field with a few short keys.
   const text = new TextDecoder().decode(await readCapped(res, PUBLISH_LIMITS.docBytes + 4096));

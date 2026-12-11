@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
+import * as zlib from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { startWebServer } from "../src/mcp/web.js";
 
@@ -80,7 +81,9 @@ describe("MCP E2E — bundled bin/tinking.mjs stdio server", () => {
       assert.ok("text" in htmlContent && typeof htmlContent.text === "string");
       const byteSize = Buffer.byteLength(htmlContent.text, "utf8");
       assert.ok(byteSize > 1000, "canvas.html should be non-trivial");
-      assert.ok(byteSize < 500 * 1024, `canvas.html too large: ${byteSize} bytes`);
+      // What a phone downloads: the page compressed with brotli at its best.
+      const brotli = zlib.brotliCompressSync(Buffer.from(htmlContent.text, "utf8"), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }).length;
+      assert.ok(brotli < 132_000, `canvas.html is ${brotli} bytes with brotli, over 132,000`);
       assert.ok(htmlContent.text.includes("<title>Tinking"), "canvas.html must have <title>Tinking");
       assert.ok(htmlContent.text.includes("Tinking...."), 'canvas.html must contain "Tinking...."');
       const legacyBrand = "Field" + "work";
