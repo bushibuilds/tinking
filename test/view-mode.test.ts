@@ -17,8 +17,8 @@ import * as zlib from "node:zlib";
 import { parsePublished } from "../src/engine/published.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const PORT = 7451;
-const CDP_PORT = 7452;
+const PORT = Number(process.env.VIEW_PORT) || 7451;
+const CDP_PORT = PORT + 1;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const VIEW_ORIGIN = `http://localhost:${PORT}`;
 const BROWSERS = [

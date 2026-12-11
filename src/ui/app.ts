@@ -412,7 +412,11 @@ let kbPx = 0;
 function syncVisualViewport(): void {
   const vv = window.visualViewport;
   if (!vv) return;
+  // A zoomed page (an old browser, a setting) shrinks the visual viewport too: that is no keyboard.
+  if (Math.abs(vv.scale - 1) > 0.01) return;
   kbPx = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  // The keyboard closed: a window the browser scrolled to show the caret goes back to the top.
+  if (kbPx === 0 && (window.scrollY || window.scrollX)) window.scrollTo(0, 0);
   const st = document.documentElement.style;
   st.setProperty("--kb", `${kbPx}px`);
   st.setProperty("--vvh", `${Math.round(vv.height)}px`);
@@ -2086,8 +2090,30 @@ function syncStudioAgentBar(): void {
 
 /** Where the editor sat before a keyboard lifted it. */
 let studioRestTop: string | null = null;
+/** With a keyboard open, the editor fits what is seen: the text box gives way first (to one line), then
+ *  the slash menu (to two rows); past that the editor scrolls, Save held at its foot. Held sideways, the
+ *  menu goes beside the text. */
+function fitStudio(): void {
+  const pop = studioPopover;
+  const ta = studioTextarea;
+  pop.classList.remove("tight", "tight-wide");
+  ta.style.height = "";
+  const room = (window.visualViewport?.height ?? window.innerHeight) - 16;
+  if (kbHidden() === 0 || pop.scrollHeight <= room) return;
+  // Tight (template.html): the text box shrinks first, to one line, then the menu, to two rows.
+  pop.classList.add("tight");
+  pop.classList.toggle("tight-wide", Boolean(slashEl) && window.innerWidth >= 600);
+  const over = pop.scrollHeight - room;
+  if (over > 0) ta.style.height = `${ta.offsetHeight - over}px`;
+  if (pop.scrollHeight > room) {
+    pop.scrollTop = ta.offsetTop - 6;
+    slashEl?.querySelector<HTMLElement>(".slash-row.active")?.scrollIntoView({ block: "nearest" });
+  }
+}
+
 function clampStudio(): void {
   if (!studioOpen) return;
+  fitStudio();
   const kb = kbHidden();
   if (kb > 0) studioRestTop ??= studioPopover.style.top;
   else if (studioRestTop !== null) {
@@ -2237,10 +2263,12 @@ function slashWordAtCaret(): { typed: string; end: number } | null {
 }
 
 function closeSlash(): void {
-  slashEl?.remove();
+  if (!slashEl) return;
+  slashEl.remove();
   slashEl = null;
   slashItems = [];
   slashTyped = null;
+  clampStudio();
 }
 
 function refreshSlash(): void {
@@ -3577,8 +3605,28 @@ function glideHome(cardId: string): void {
   });
 }
 
-/** The scrollers in a Tink that keep a finger's scroll. Same list as the touch-action rule in template.html. */
-const SCROLLERS = ".chat-transcript, .chat-composer, .is-scrollable-text, .fw-doc-excerpt, .card-answer, .fw-table-scroll";
+/** Every scroller in a Tink: each element the stylesheet gives overflow auto or scroll, by the way it
+ *  can scroll. The one list: the touch-action rule is made from it here, and the touch code reads it. */
+const SCROLL_Y =
+  ".chat-transcript, .chat-composer-input, .card-text-scroll, .fw-pdf-pages, .fw-pdf-page-text, .fw-audio-tr-text, .fw-social-text, .fw-doc-excerpt, .agent-prompt-block, .user-resized-h > .card-body, .user-resized-h .fw-social-card, .user-resized-h .fw-unfurl-desc";
+const SCROLL_X = ".chat-table-wrap, .fw-code-pre, .fw-math-block";
+const SCROLL_XY = ".chat-code-block pre, .fw-table-scroll, .fw-text-preview, .card-answer, .term-face";
+const SCROLLERS = `${SCROLL_Y}, ${SCROLL_X}, ${SCROLL_XY}`;
+{
+  // A scroller that goes one way lets the browser pan only that way; one inside another, both ways.
+  const sheet = document.styleSheets[0];
+  const v = "#canvas-viewport";
+  for (const [sel, ta] of [
+    [`:is(${SCROLL_Y})`, "pan-y"],
+    [`:is(${SCROLL_X})`, "pan-x"],
+    [`:is(${SCROLL_XY})`, "pan-x pan-y"],
+    [`:is(${SCROLLERS}) :is(${SCROLLERS})`, "pan-x pan-y"],
+  ]) {
+    sheet?.insertRule(`${v} ${sel},${v} ${sel} *{touch-action:${ta};overscroll-behavior:contain}`, sheet.cssRules.length);
+  }
+}
+/** What a mouse on a Tink leaves to the browser (selecting text, scrolling): as it was before touch. */
+const MOUSE_KEEPS = ".chat-transcript, .chat-composer, .is-scrollable-text, .fw-doc-excerpt, .card-answer, .fw-table-scroll";
 
 // Fingers on the Field. One finger moves what it lands on; two zoom and pan.
 const touchPts = new Map<number, { x: number; y: number }>();
@@ -3649,10 +3697,75 @@ function abandonDrag(): void {
   renderAll();
 }
 
-/** A scroller under the finger has more in it than it shows: the finger scrolls it. */
-function overflowsUnder(t: HTMLElement): boolean {
-  for (let el = t.closest<HTMLElement>(SCROLLERS); el; el = el.parentElement?.closest<HTMLElement>(SCROLLERS) ?? null) {
-    if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) return true;
+/** The ways the scrollers under the finger (up to its Tink) hold more than they show. */
+function overflowsUnder(t: HTMLElement, only = false): { x: boolean; y: boolean } {
+  const way = { x: false, y: false };
+  for (let el = t.closest<HTMLElement>(SCROLLERS); el; el = only ? null : el.parentElement?.closest<HTMLElement>(SCROLLERS) ?? null) {
+    const s = getComputedStyle(el);
+    if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(s.overflowX)) way.x = true;
+    if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(s.overflowY)) way.y = true;
+  }
+  return way;
+}
+
+// A scroller that overflows takes keyboard focus; one that does not is no tab stop. Looked at when a
+// Tink is drawn (a resize draws it again), a moment after, never per frame.
+const drawnTinks: Node[] = [];
+let drawnTimer = 0;
+new MutationObserver((changes) => {
+  for (const m of changes) drawnTinks.push(...m.addedNodes);
+  drawnTimer ||= window.setTimeout(() => {
+    drawnTimer = 0;
+    for (const t of drawnTinks.splice(0)) {
+      if (!(t instanceof HTMLElement)) continue;
+      for (const el of [t.closest<HTMLElement>(SCROLLERS), ...t.querySelectorAll<HTMLElement>(SCROLLERS)]) {
+        const way = el && overflowsUnder(el, true);
+        if (way?.x || way?.y) el!.tabIndex = 0;
+        else el?.removeAttribute("tabindex");
+      }
+    }
+  }, 150);
+}).observe(cardLayer, { childList: true, subtree: true });
+
+/** A finger came down on a scroller that overflows: its first 8 px say whether it scrolls or moves the Tink. */
+let scrollTouch: { e: PointerEvent; x: number; y: number; way: { x: boolean; y: boolean } } | null = null;
+/** What the last finger came down on (pointer capture hides it from pointerup). */
+let fingerDownOn: HTMLElement | null = null;
+/** One finger came down in wire mode: a Tink is chosen when it comes up alone. */
+let wireTouch: PointerEvent | null = null;
+
+/** In the shared view, a finger's tap on a picture opens it large. */
+function openPictureTapped(): void {
+  const img = fingerDownOn?.closest("img");
+  if (img) renderHandlers.onOpenLightbox((img.getAttribute("src") || "").replace(/\?w=\d+$/, ""), img.alt);
+}
+
+function selectOnly(cardId: string): void {
+  selectedCardIds.clear();
+  selectedCardIds.add(cardId);
+  selectedBoxId = null;
+}
+
+/** In wire mode, a click or a lone finger's tap: wire to the Tink under it, else leave wire mode. True when wired. */
+function finishTapWire(e: PointerEvent): boolean {
+  if (sketchDrawMode) return true;
+  const target = e.target as HTMLElement;
+  const portTarget = target.closest<HTMLElement>("[data-port-out][data-port-side]");
+  const cardEl = target.closest<HTMLElement>(".field-card");
+  const fromId = tapWireFromId;
+  const fromSide = tapWireFromSide;
+  tapWireFromId = null;
+  tapWireFromSide = undefined;
+  setWireConnectMode(false);
+  if (fromId && cardEl?.dataset.cardId && cardEl.dataset.cardId !== fromId) {
+    const toId = cardEl.dataset.cardId;
+    const pt = screenToWorld(e.clientX, e.clientY);
+    const toRect = getRectForNode(snapshot.doc, toId, measuredCardHeights, spatialIndex);
+    const explicitSide = portTarget?.dataset.portSide as WireSide | undefined;
+    const toSide = explicitSide || (toRect ? nearestPortSide(toRect, pt.x, pt.y) : undefined);
+    createOptimisticWire(fromId, toId, fromSide, toSide);
+    showToast("Wired Tinks");
+    return true;
   }
   return false;
 }
@@ -3696,15 +3809,29 @@ function movePinch(p: NonNullable<typeof pinch>): void {
 function liftTouch(e: PointerEvent): boolean {
   if (e.pointerType !== "touch" || !touchPts.delete(e.pointerId)) return false;
   if (pinch) {
-    if (touchPts.size < 2) {
+    const left = [...touchPts.values()];
+    if (left.length >= 2) {
+      // A third finger lifted: the pinch goes on from the two still down, with no jump.
+      const [a, b] = left as [{ x: number; y: number }, { x: number; y: number }];
+      pinch = { d: Math.hypot(b.x - a.x, b.y - a.y) || 1, z: camera.zoom, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    } else {
       pinch = null;
       pinchEndedAt = performance.now();
-      touchSpent = touchPts.size > 0;
+      touchSpent = left.length > 0;
+      // The finger left down pans the Field from where it is now.
+      if (left[0]) {
+        activeDrag = { kind: "pan", startX: left[0].x, startY: left[0].y, camX: camera.x, camY: camera.y };
+        viewport.classList.add("panning");
+      }
     }
     return true;
   }
   if (touchSpent) {
-    if (touchPts.size === 0) touchSpent = false;
+    if (touchPts.size === 0) {
+      touchSpent = false;
+      if (activeDrag?.kind === "pan") activeDrag = null;
+      viewport.classList.remove("panning");
+    }
     pinchEndedAt = performance.now();
     return true;
   }
@@ -3712,8 +3839,24 @@ function liftTouch(e: PointerEvent): boolean {
 }
 
 // The browser may not claim a gesture the page has started, whatever the styles say.
+// On a scroller that overflows, the first 8 px decide, once: along a way it scrolls, the browser
+// scrolls it (with its own momentum); across, the page cancels the browser's scroll and moves the Tink.
 const holdTouch = (e: TouchEvent) => {
-  if (activeDrag || pinch || touchSpent) e.preventDefault();
+  const st = scrollTouch;
+  if (st && e.touches.length === 1) {
+    const t = e.touches[0]!;
+    const dx = t.clientX - st.x;
+    const dy = t.clientY - st.y;
+    if (Math.hypot(dx, dy) >= 8) {
+      scrollTouch = null;
+      const along = Math.abs(dx) > Math.abs(dy) ? st.way.x : st.way.y;
+      if (!along && e.cancelable) {
+        e.preventDefault();
+        onFieldPointerDown(st.e, true);
+      }
+    }
+  }
+  if ((activeDrag || pinch || touchSpent) && e.cancelable) e.preventDefault();
 };
 viewport.addEventListener("touchmove", holdTouch, { passive: false });
 
@@ -3731,16 +3874,26 @@ for (const type of ["click", "dblclick"]) {
   );
 }
 
-viewport.addEventListener("pointerdown", (e) => {
-  if (e.pointerType === "touch") {
+viewport.addEventListener("pointerdown", (e) => onFieldPointerDown(e));
+/** A pointer came down on the Field. moveTink: a finger on a scroller went across it, so it moves the Tink. */
+function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
+  const finger = e.pointerType === "touch";
+  if (finger && !moveTink) {
     // Drawing the Tink again can take the touched node out of the page; its touch events then stop there.
     e.target?.addEventListener("touchmove", holdTouch as EventListener, { passive: false });
     touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    fingerDownOn = e.target as HTMLElement;
+    scrollTouch = null;
     if (touchPts.size === 1) {
       touchSpent = false;
       selBeforeTouch = { cards: [...selectedCardIds], box: selectedBoxId };
     } else {
-      if (touchPts.size === 2 && !pinch && !touchSpent) startPinch();
+      if (wireTouch) wireTouch = null;
+      if (touchPts.size === 2 && !pinch) startPinch();
+      return;
+    }
+    if (tapWireFromId) {
+      wireTouch = e;
       return;
     }
   }
@@ -3756,14 +3909,14 @@ viewport.addEventListener("pointerdown", (e) => {
   } else if (!target.closest("[data-card-drag]") && target.closest("button, input, textarea, select, label, a")) {
     return;
   }
-  if (
-    !tapWireFromId &&
-    !sketchDrawMode &&
-    !boxDrawMode &&
-    !spacePressed &&
-    target.closest(SCROLLERS) &&
-    (e.pointerType !== "touch" || overflowsUnder(target))
-  ) {
+  if (finger && !moveTink && !sketchDrawMode && !boxDrawMode && target.closest(SCROLLERS)) {
+    const way = overflowsUnder(target);
+    if (way.x || way.y) {
+      scrollTouch = { e, x: e.clientX, y: e.clientY, way };
+      return;
+    }
+  }
+  if (!finger && !tapWireFromId && !sketchDrawMode && !boxDrawMode && !spacePressed && target.closest(MOUSE_KEEPS)) {
     const hostCard = target.closest<HTMLElement>(".field-card");
     if (!viewing && hostCard?.dataset.cardId && !selectedCardIds.has(hostCard.dataset.cardId)) {
       if (!e.shiftKey) selectedCardIds.clear();
@@ -3798,24 +3951,8 @@ viewport.addEventListener("pointerdown", (e) => {
 
   // Tap-to-wire completion (mobile/touch & W-mode friendly!)
   if (tapWireFromId) {
-    const portTarget = target.closest<HTMLElement>("[data-port-out][data-port-side]");
     if (sketchDrawMode) return;
-  const cardEl = target.closest<HTMLElement>(".field-card");
-    const fromId = tapWireFromId;
-    const fromSide = tapWireFromSide;
-    tapWireFromId = null;
-    tapWireFromSide = undefined;
-    setWireConnectMode(false);
-    if (cardEl && cardEl.dataset.cardId && cardEl.dataset.cardId !== fromId) {
-      const toId = cardEl.dataset.cardId;
-      const pt = screenToWorld(e.clientX, e.clientY);
-      const toRect = getRectForNode(snapshot.doc, toId, measuredCardHeights, spatialIndex);
-      const explicitSide = portTarget?.dataset.portSide as WireSide | undefined;
-      const toSide = explicitSide || (toRect ? nearestPortSide(toRect, pt.x, pt.y) : undefined);
-      createOptimisticWire(fromId, toId, fromSide, toSide);
-      showToast("Wired Tinks");
-      return;
-    }
+    if (finishTapWire(e)) return;
   }
 
   // 1a. Direct-on-Field Freehand Whiteboard Ink Mode
@@ -3949,7 +4086,8 @@ viewport.addEventListener("pointerdown", (e) => {
     const cardId = cardEl.dataset.cardId!;
     const card = spatialIndex.cardById.get(cardId);
     if (card) {
-      if (!viewing) {
+      // A finger selects on its tap (pointerup), so a drag by finger leaves the selection as it was.
+      if (!viewing && !finger) {
         if (!e.shiftKey) selectedCardIds.clear();
         selectedCardIds.add(cardId);
         selectedBoxId = null;
@@ -4062,13 +4200,14 @@ viewport.addEventListener("pointerdown", (e) => {
   viewport.classList.add("panning");
   viewport.setPointerCapture(e.pointerId);
   renderAll();
-});
+}
 
 viewport.addEventListener("pointermove", (e) => {
   if (e.pointerType === "touch" && touchPts.has(e.pointerId)) {
     touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch) return movePinch(pinch);
-    if (touchSpent || touchPts.size > 1) return;
+    // After a pinch, the finger left down pans the Field (liftTouch set that up), and nothing else.
+    if (touchPts.size > 1 || (touchSpent && activeDrag?.kind !== "pan")) return;
   }
   const drag = activeDrag;
   if (!drag) {
@@ -4301,11 +4440,34 @@ viewport.addEventListener("pointerleave", () => {
 });
 
 viewport.addEventListener("pointercancel", (e) => {
+  if (scrollTouch?.e.pointerId === e.pointerId) scrollTouch = null;
+  if (wireTouch?.pointerId === e.pointerId) wireTouch = null;
   if (!liftTouch(e)) abandonDrag();
 });
 
 viewport.addEventListener("pointerup", (e) => {
-  if (liftTouch(e) || !activeDrag) return;
+  // A lone finger that neither scrolled nor moved: a tap. It selects its Tink, or finishes a wire.
+  const tapped = scrollTouch?.e.pointerId === e.pointerId ? scrollTouch.e : null;
+  const wired = wireTouch?.pointerId === e.pointerId ? wireTouch : null;
+  scrollTouch = null;
+  wireTouch = null;
+  if (liftTouch(e)) return;
+  if (wired && tapWireFromId) {
+    finishTapWire(wired);
+    renderAll();
+    return;
+  }
+  if (tapped) {
+    const id = (tapped.target as HTMLElement).closest<HTMLElement>(".field-card")?.dataset.cardId;
+    if (viewing) openPictureTapped();
+    else if (id) {
+      selectOnly(id);
+      renderAll();
+      fingerTapped(id, e);
+    }
+    return;
+  }
+  if (!activeDrag) return;
   const drag = activeDrag;
   activeDrag = null;
   viewport.classList.remove("panning", "is-dragging");
@@ -4325,7 +4487,12 @@ viewport.addEventListener("pointerup", (e) => {
     if (__SITE__ && viewing) {
       dropTargetBoxId = null;
       glideHome(drag.cardId);
+      if (!drag.moved && e.pointerType === "touch") openPictureTapped();
       return;
+    }
+    if (!drag.moved && e.pointerType === "touch") {
+      selectOnly(drag.cardId);
+      fingerTapped(drag.cardId, e);
     }
     const card = spatialIndex.cardById.get(drag.cardId);
     const h = card ? measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H : DEFAULT_CARD_H;
@@ -4560,11 +4727,31 @@ function startBoxTitleEdit(boxId: string): void {
 
 // Double-click canvas -> new card; double-click card -> Studio (or Focus Mode for /sh!)
 viewport.addEventListener("dblclick", (e) => {
+  // A finger's double tap was already handled on its second tap (pointerup).
+  if (performance.now() - fingerDoubleAt < 800) return;
   // Pointer capture (taken on pointerdown) retargets the event to the viewport itself;
   // what was double-clicked is whatever sits under the pointer.
   const target = (
     e.target === viewport ? (document.elementFromPoint(e.clientX, e.clientY) ?? viewport) : e.target
   ) as HTMLElement;
+  onFieldDouble(target, e.clientX, e.clientY);
+});
+
+/** Two taps of one finger on the same Tink within 300 ms and 24 px: a double tap, whether or not the browser sends dblclick. */
+let fingerTap = { id: "", t: 0, x: 0, y: 0 };
+let fingerDoubleAt = -1e9;
+function fingerTapped(cardId: string, e: PointerEvent): void {
+  const now = performance.now();
+  const again = fingerTap.id === cardId && now - fingerTap.t < 300 && Math.hypot(e.clientX - fingerTap.x, e.clientY - fingerTap.y) < 24;
+  fingerTap = again ? { id: "", t: 0, x: 0, y: 0 } : { id: cardId, t: now, x: e.clientX, y: e.clientY };
+  if (!again) return;
+  fingerDoubleAt = now;
+  if (viewing) return;
+  const target = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+  if (target) onFieldDouble(target, e.clientX, e.clientY);
+}
+
+function onFieldDouble(target: HTMLElement, clientX: number, clientY: number): void {
   const resizeHandle = target.closest<HTMLElement>("[data-resize-card]");
   if (resizeHandle) {
     const card = spatialIndex.cardById.get(resizeHandle.dataset.resizeCard || "");
@@ -4632,7 +4819,7 @@ viewport.addEventListener("dblclick", (e) => {
     return;
   }
 
-  const pt = screenToWorld(e.clientX, e.clientY);
+  const pt = screenToWorld(clientX, clientY);
   if (isMacroMode) {
     const hitCard = spatialIndex.hitTestCardAt(pt.x, pt.y);
     if (hitCard) {
@@ -4648,7 +4835,7 @@ viewport.addEventListener("dblclick", (e) => {
     }
   }
   openStudioForNewCard(pt.x - DEFAULT_CARD_W / 2, pt.y - 40);
-});
+}
 
 // Crispy 120fps Mac trackpad & mouse wheel engine:
 // - Two-finger trackpad scroll ALWAYS pans 1:1 (never zooms; active swipe/momentum stays locked to canvas).
@@ -4685,6 +4872,10 @@ function zoomAtViewportPoint(sx: number, sy: number, nextZoomRaw: number): void 
 }
 
 // Native Safari / WebKit Mac trackpad 1:1 pinch-to-zoom GestureEvents
+// The page itself never zooms: Safari pinches the page through gesture events, whatever touch-action says.
+document.addEventListener("gesturestart", (ev) => {
+  if (ev.cancelable) ev.preventDefault();
+});
 viewport.addEventListener("gesturestart", (ev) => {
   const e = ev as unknown as MouseEvent & { scale: number };
   e.preventDefault();
@@ -5019,6 +5210,10 @@ btnAddMedia.addEventListener("click", () => {
 
 mediaDialogClose.addEventListener("click", () => mediaDialog.close());
 lightboxClose.addEventListener("click", () => lightboxDialog.close());
+// A finger's tap on the picture closes it too.
+lightboxDialog.addEventListener("pointerup", (e) => {
+  if (e.pointerType === "touch" && !(e.target as Element).closest("button")) lightboxDialog.close();
+});
 docDialogClose.addEventListener("click", () => docDialog.close());
 
 mediaFileInput.addEventListener("change", () => {

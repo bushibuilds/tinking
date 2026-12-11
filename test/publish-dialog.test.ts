@@ -17,9 +17,9 @@ import { FieldStore, storeAssetBuffer } from "../src/engine/index.js";
 import type { PublishReport } from "../src/engine/published.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
-const PROXY_PORT = 7461;
-const APP_PORT = 7462;
-const CDP_PORT = 7463;
+const PROXY_PORT = Number(process.env.PUBLISH_PORT) || 7461;
+const APP_PORT = PROXY_PORT + 1;
+const CDP_PORT = PROXY_PORT + 2;
 const proofDir = process.env.PUB_PROOF_DIR || "";
 
 const browserPath = [

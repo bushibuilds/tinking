@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Tinking — Spatial Thinking Canvas</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 12C17 12 8 26 8 40c0 11 9 16 24 16s24-5 24-16C56 26 47 12 32 12z' fill='%23141412'/%3E%3Ccircle cx='24' cy='36' r='5' fill='%23F6F5F0'/%3E%3Ccircle cx='40' cy='36' r='5' fill='%23F6F5F0'/%3E%3Cpath d='M44 2l2 6 6 2-6 2-2 6-2-6-6-2 6-2z' fill='%23D97706'/%3E%3C/svg%3E" />
 <script>/* Theme before first paint, so a dark system never flashes light. */try{var t=localStorage.getItem("tinking:theme"),b=localStorage.getItem("tinking:bg"),d=document.documentElement;d.setAttribute("data-theme",t==="light"||t==="dark"?t:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");if(b==="lines"||b==="blank")d.dataset.bg=b}catch(e){}</script>
@@ -124,16 +124,23 @@
     --wire-watch:#f472b6;
 }
 *{box-sizing:border-box;margin:0;padding:0}
-html, body{width:100%;height:100%;min-height:520px;overflow:hidden;background:var(--bg-canvas);color:var(--text-primary);font-family:var(--font-sans);font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased;user-select:none}
+/* Notches and the home bar (0 where there are none). */
+:root{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+html, body{width:100%;height:100%;overflow:hidden;background:var(--bg-canvas);color:var(--text-primary);font-family:var(--font-sans);font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased;user-select:none}
+/* A host frame that takes its height from the page (the MCP App) would get 0 px: everything here is fixed. A finger's screen is exactly as tall as the window. */
+@media (pointer: fine){html, body{min-height:520px}}
 .corner-pill{position:fixed;z-index:40;display:flex;align-items:center;gap:4px;padding:4px 6px;background:var(--bg-elevated);border:1.5px solid var(--border-strong);border-radius:11px;box-shadow:var(--shadow-pill);max-width:calc(100vw - 20px);flex-wrap:wrap}
 #pill-top-left{top:10px;left:10px}
 #pill-top-right{top:10px;right:10px}
 #pill-bottom-left{bottom:10px;left:10px;font-size:11.5px;color:var(--text-secondary);padding:4px 9px;gap:7px}
 #pill-bottom-right{bottom:10px;right:10px}
+/* Notches and the home bar (0 where there are none): each corner pill keeps clear of them. */
+#pill-top-left,#pill-top-right,#pill-bottom-left,#pill-bottom-right{margin:var(--st) var(--sr) var(--sb) var(--sl)}
 .brand-mark{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:13px;letter-spacing:-0.015em;padding:0 5px;color:var(--text-primary)}
 /* Tink, at the left of the top-left pill: idle, thinking (dots and small sparks by the antenna), eureka (three gold sparks pop once). */
 .tink-btn{position:relative;display:inline-grid;place-items:center;width:30px;height:32px;margin:0 -2px 0 -4px;padding:0;border:0;border-radius:8px;background:none;cursor:pointer;flex-shrink:0}
 .tink-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.field-card [tabindex="0"]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 @media (pointer:coarse){.tink-btn{width:44px;height:44px;margin:-6px -8px -6px -10px}}
 .tink-lean{display:block;width:24px;height:28px;transform-origin:50% 92%;transition:transform 0.22s ease}
 .tink-lean img{display:block;width:24px;height:28px;pointer-events:none}
@@ -191,10 +198,9 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .zoom-readout{font-family:var(--font-mono);font-size:11px;color:var(--text-secondary);min-width:42px;text-align:center;border:0;background:transparent;padding:4px 5px;border-radius:6px;cursor:pointer}
 .zoom-readout:hover{background:var(--bg-subtle);color:var(--text-primary)}
 #canvas-viewport{position:fixed;inset:0;overflow:hidden;cursor:grab;background-color:var(--bg-canvas);background-image:radial-gradient(var(--dot-color) 1.25px, transparent 1.25px);background-size:24px 24px}
-/* The page owns every touch in the Field. The scrollers below keep a finger's scroll. Same list as SCROLLERS in app.ts. */
-*{touch-action:manipulation}
-#canvas-viewport,#canvas-viewport *{touch-action:none}
-#canvas-viewport :is(.chat-transcript,.chat-composer,.is-scrollable-text,.fw-doc-excerpt,.card-answer,.fw-table-scroll),#canvas-viewport :is(.chat-transcript,.chat-composer,.is-scrollable-text,.fw-doc-excerpt,.card-answer,.fw-table-scroll) *{touch-action:pan-x pan-y}
+/* The page owns every touch in the Field. Its scrollers keep a finger's scroll: that rule is made from SCROLLERS in app.ts. */
+*{touch-action:pan-x pan-y}
+#canvas-viewport,#canvas-viewport *{touch-action:none;-webkit-touch-callout:none}
 #canvas-viewport.panning{cursor:grabbing}
 #canvas-viewport.panning iframe, #canvas-viewport.is-dragging iframe{pointer-events:none !important}
 #canvas-viewport.mode-box{cursor:crosshair}
@@ -411,7 +417,7 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .chat-icon-btn:hover{border-color:var(--accent);color:var(--accent-text)}
 .chat-proposal-banner{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;background:var(--warning-soft);border-bottom:1px solid rgba(217,119,6,0.35);font-size:12px;font-weight:600;color:var(--warning);flex-shrink:0}
 .chat-transcript{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:14px 18px;user-select:text;cursor:text;display:flex;flex-direction:column;gap:14px}
-.chat-empty{margin:auto 0;padding:18px 10px;text-align:center;color:var(--text-secondary);display:flex;flex-direction:column;align-items:center;gap:6px}
+.chat-empty{margin:auto 0;padding:8px 10px;min-height:0;overflow:hidden;text-align:center;color:var(--text-secondary);display:flex;flex-direction:column;align-items:center;gap:6px}
 .chat-empty-meta{font-family:var(--font-mono);font-size:11px;color:var(--text-muted)}
 .chat-empty-hint{font-size:13px;max-width:34ch;line-height:1.5}
 .chat-turn-user{align-self:flex-end;max-width:88%;background:rgba(26,25,23,0.055);border:1px solid var(--border-subtle);border-radius:10px;padding:8px 12px;font-size:13.5px;line-height:1.52;white-space:pre-wrap;word-break:break-word;color:var(--text-primary)}
@@ -838,9 +844,9 @@ dialog.fw-dialog > form{background:inherit}
 #lightbox-img{display:block;max-width:88vw;max-height:78vh;object-fit:contain;margin:auto}
 #doc-preview-pre{font-family:var(--font-mono);font-size:12px;line-height:1.5;max-height:55vh;overflow:auto;padding:10px;border-radius:8px;background:var(--bg-subtle);white-space:pre-wrap;word-break:break-word;user-select:text}
 .mode-badge{font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;background:var(--bg-subtle);color:var(--text-secondary)}
-#toast{position:fixed;bottom:58px;left:50%;transform:translateX(-50%) translateY(8px);z-index:90;padding:8px 14px;border-radius:9px;background:var(--text-primary);color:var(--bg-surface);font-size:12.5px;font-weight:600;box-shadow:var(--shadow-float);opacity:0;pointer-events:none;transition:opacity 0.18s ease, transform 0.18s ease}
+#toast{position:fixed;bottom:calc(58px + var(--sb));left:50%;transform:translateX(-50%) translateY(8px);z-index:90;padding:8px 14px;border-radius:9px;background:var(--text-primary);color:var(--bg-surface);font-size:12.5px;font-weight:600;box-shadow:var(--shadow-float);opacity:0;pointer-events:none;transition:opacity 0.18s ease, transform 0.18s ease}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-#save-alert{position:fixed;bottom:58px;left:50%;transform:translateX(-50%);z-index:95;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:9px 10px 9px 14px;border-radius:10px;background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--border-strong,var(--border));box-shadow:var(--shadow-float);font-size:13px;line-height:1.35}
+#save-alert{position:fixed;bottom:calc(58px + var(--sb));left:50%;transform:translateX(-50%);z-index:95;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:9px 10px 9px 14px;border-radius:10px;background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--border-strong,var(--border));box-shadow:var(--shadow-float);font-size:13px;line-height:1.35}
 #save-alert span{flex:1;min-width:0}
 #storage-banner{position:fixed;top:0;left:0;right:0;z-index:96;display:flex;align-items:center;justify-content:center;gap:10px;padding:6px 12px;background:var(--warning-soft,#fbe7b5);color:var(--text-primary);font-size:12.5px;line-height:1.3;text-align:center}
 #storage-banner span{min-width:0}
@@ -948,6 +954,15 @@ button.btn{min-height:44px;min-width:44px}
 #studio-popover{max-height:calc(var(--vvh,100vh) - 16px)}
 #studio-popover > *{flex-shrink:0}
 #studio-popover > .slash-menu{flex-shrink:1;min-height:0}
+#studio-popover.tight{overflow-y:auto;overscroll-behavior:contain;padding:6px;gap:4px}
+#studio-popover.tight > .slash-menu{flex-shrink:1;min-height:150px}
+#studio-popover.tight #studio-textarea{flex-shrink:999;min-height:calc(1lh + 19px)}
+#studio-popover.tight > *{flex-shrink:0}
+#studio-popover.tight button.btn{min-height:32px}
+#studio-popover.tight .studio-footer{position:sticky;bottom:-6px;z-index:1;padding-bottom:6px;background:var(--bg-elevated)}
+#studio-popover.open.tight-wide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 8px;align-content:start;left:calc(8px + var(--sl)) !important;width:calc(100vw - 16px - var(--sl) - var(--sr));max-width:720px}
+#studio-popover.tight-wide > *{grid-column:1;margin-bottom:4px}
+#studio-popover.tight-wide > .slash-menu{grid-column:2;grid-row:1 / span 8;margin:0;min-height:0;max-height:calc(var(--vvh) - 31px)}
 dialog.fw-dialog{top:max(0px,calc(100% - var(--kb,0px) - var(--vvh,100%)));bottom:var(--kb,0px);max-height:calc(var(--vvh,100vh) - 24px)}
 #toast{margin-bottom:var(--kb,0px)}
 }
@@ -961,8 +976,13 @@ dialog.fw-dialog{top:max(0px,calc(100% - var(--kb,0px) - var(--vvh,100%)));botto
 .fw-sketch-btn, dialog.fw-dialog :is(button, .btn){min-height:40px;min-width:40px}
 .card-todo{position:relative}
 .card-todo input[type="checkbox"]{width:18px;height:18px}
-.card-todo::before{content:"";position:absolute;left:-7px;top:-4px;width:32px;height:32px}
-.field-card.selected > .resize-handle, .field-box.selected > .resize-handle{width:32px;height:32px}
+.card-todo::before{content:"";position:absolute;left:-7px;top:-1px;width:32px;height:calc(100% + 2px)}
+.box-colors{gap:0;padding:0 2px}
+.field-card > .resize-handle, .field-box.selected > .resize-handle{width:32px;height:32px}
+.chat-title-btn{min-height:32px}
+.box-colors .swatch{width:32px;height:32px;border-width:7px}
+:is(.zoom-readout,.chat-icon-btn,.img-tool-btn,.proposal-btn,.status-stamp,.scope-chip,.chat-send-btn,.tk-report:not(.tk-dot)){position:relative}
+:is(.zoom-readout,.chat-icon-btn,.img-tool-btn,.proposal-btn,.status-stamp,.scope-chip,.chat-send-btn,.tk-report:not(.tk-dot))::after{content:"";position:absolute;z-index:1;left:50%;top:50%;width:max(100%,32px);height:max(100%,32px);transform:translate(-50%,-50%)}
 .box-delete-btn{position:relative}
 .box-delete-btn::after{content:"";position:absolute;left:50%;top:50%;width:32px;height:32px;transform:translate(-50%,-50%)}
 .img-tool-btn{min-height:32px}
@@ -979,8 +999,8 @@ dialog.fw-dialog{top:max(0px,calc(100% - var(--kb,0px) - var(--vvh,100%)));botto
 #pill-bottom-right{display:none}
 .corner-pill > *{flex-shrink:0}
 button.btn{padding:5px 10px;font-size:13px}
-#studio-popover{left:8px !important;width:calc(100vw - 16px)}
-#toast{bottom:76px}
+#studio-popover{left:calc(8px + var(--sl)) !important;width:calc(100vw - 16px - var(--sl) - var(--sr))}
+#toast{bottom:calc(76px + var(--sb))}
 #focus-banner{top:66px}
 }
 .fw-loading{font-size:11.5px;color:var(--text-muted)}

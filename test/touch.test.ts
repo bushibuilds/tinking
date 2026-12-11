@@ -14,10 +14,13 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
+import * as zlib from "node:zlib";
+import { createHash } from "node:crypto";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const PORT = 7970;
-const CDP_PORT = 7971;
+// TOUCH_PORT moves the server (and the browser's debugging port, one above it) where other work is not.
+const PORT = Number(process.env.TOUCH_PORT) || 7970;
+const CDP_PORT = PORT + 1;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const VIEW_ORIGIN = `http://localhost:${PORT}`;
 const BROWSER = [
@@ -29,6 +32,8 @@ const BROWSER = [
   "/usr/bin/google-chrome",
 ].find((p) => p && fs.existsSync(p));
 
+// AXE_PATH=<axe.min.js> runs the accessibility check (test 22); axe-core is not a dependency here.
+const AXE = process.env.AXE_PATH || "";
 const LONG = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of a long note.`).join("\n");
 const TOUCH = {
   published: 1,
@@ -43,7 +48,67 @@ const TOUCH = {
   boxes: [],
   wires: [],
 };
-const FIELDS: Record<string, unknown> = { touch: TOUCH };
+
+// The judge's Field: one of each Tink a phone meets, and a few that hold more than they show.
+function crc32(buf: Buffer): number {
+  let c = ~0;
+  for (const b of buf) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return ~c >>> 0;
+}
+function png(w: number, h: number, rgb: number[]): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw.set(rgb, y * (w * 3 + 1) + 1 + x * 3);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+const PIC = png(160, 100, [233, 120, 80]);
+const PIC_ID = `${createHash("sha256").update(PIC).digest("hex").slice(0, 10)}-sunset.png`;
+const WIDE_CODE = "```js\nconst aVeryLongVariableNameThatGoesOnAndOn = someFunctionCall(argumentOne, argumentTwo, argumentThree, argumentFour);\n```";
+const WIDE_TABLE = "/table\n" + Array.from({ length: 12 }, (_, i) => `column${i}`).join(",") + "\n" + Array.from({ length: 12 }, (_, i) => `value${i}xx`).join(",");
+const MED = "Medium note\n" + Array.from({ length: 11 }, (_, i) => `Line ${i} has a few words so it wraps on a narrow one`).join("\n");
+const TERM_OUT = Array.from({ length: 40 }, (_, i) => `output line ${i + 1}`).join("\n");
+const J9 = {
+  published: 1,
+  name: "j9",
+  title: "Judge nine",
+  cards: [
+    { id: "note", x: 0, y: 0, w: 260, h: 90, text: "A short note\nwith two lines", color: "paper", boxId: null },
+    { id: "head", x: 320, y: 0, w: 260, h: 90, text: "# A big heading\nunder it", color: "sky", boxId: null },
+    { id: "code", x: 0, y: 140, w: 260, h: 120, text: "Code here\n```js\nconst a = 1;\n```", color: "paper", boxId: null },
+    { id: "wcode", x: 320, y: 140, w: 260, h: 120, text: "Wide code\n" + WIDE_CODE, color: "paper", boxId: null },
+    { id: "tbl", x: 0, y: 320, w: 260, h: 160, text: "/table\nitem,qty\napples,3\npears,5", color: "paper", boxId: null, status: "done", output: [{ item: "apples", qty: 3 }, { item: "pears", qty: 5 }] },
+    { id: "wtbl", x: 320, y: 320, w: 260, h: 160, text: WIDE_TABLE, color: "paper", boxId: null, status: "done", output: [Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`column${i}`, `value${i}xx`]))] },
+    { id: "chk", x: 0, y: 540, w: 260, h: 120, text: "Packing\n- [ ] Tent\n- [ ] Stove\n- [ ] Lamp", color: "paper", boxId: null },
+    { id: "link", x: 320, y: 540, w: 260, h: 90, text: "A link\nhttps://example.com/page", color: "butter", boxId: null },
+    { id: "pic", x: 0, y: 720, w: 240, h: 170, text: `A picture\n[[file:assets/${PIC_ID}]]`, color: "paper", boxId: null, meta: { attachments: [{ assetId: PIC_ID, name: "sunset.png", mimeType: "image/png", sizeBytes: PIC.length, kind: "image" }] } },
+    { id: "math", x: 320, y: 720, w: 260, h: 90, text: "Math\n$$x^2 + y^2 = z^2$$", color: "lavender", boxId: null },
+    { id: "long", x: 0, y: 940, w: 260, h: 300, text: LONG, color: "paper", boxId: null },
+    { id: "chat", x: 320, y: 940, w: 300, h: 320, text: "/chat Pricing ideas", color: "paper", boxId: null },
+    { id: "inbox", x: 40, y: 1360, w: 220, h: 90, text: "In a box", color: "sage", boxId: "b1" },
+    { id: "far", x: 900, y: 0, w: 220, h: 90, text: "Far away", color: "peach", boxId: null },
+    // Off to the right: a note whose wrapped lines overflow, and a shell Tink's output (it never runs here).
+    { id: "med", x: 1300, y: 0, w: 260, h: 260, text: MED, color: "paper", boxId: null },
+    { id: "term", x: 1300, y: 400, w: 300, h: 220, text: "/sh echo hi", color: "paper", boxId: null, status: "done", output: TERM_OUT },
+  ],
+  boxes: [{ id: "b1", title: "A box", x: 0, y: 1300, w: 320, h: 200, color: "sage", locked: false, author: "user" }],
+  wires: [{ id: "w1", from: "note", to: "head", kind: "flow" }],
+};
+const FIELDS: Record<string, unknown> = { touch: TOUCH, j9: J9 };
 
 // What a fine pointer measured on the page before this work (1280x800, mouse): nothing may change.
 const FINE_BEFORE = {
@@ -70,6 +135,11 @@ function serve(siteDir: string) {
     if (p === "/app/" || p === "/app/sw.js") {
       res.writeHead(200, { "content-type": p.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8", "cache-control": "no-store" });
       res.end(fs.readFileSync(path.join(siteDir, p.endsWith(".js") ? "sw.js" : "index.html")));
+      return;
+    }
+    if (p === `/api/f/tink/j9/files/${PIC_ID}`) {
+      res.writeHead(200, { "content-type": "image/png", "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin" });
+      res.end(PIC);
       return;
     }
     let m = /^\/api\/f\/tink\/([a-z0-9-]+)$/.exec(p);
@@ -110,6 +180,8 @@ let pageTarget = "";
 /** The session of the shared view's frame (another origin, so another target). */
 let frame = "";
 const errors: string[] = [];
+/** Errors and warnings from the browser and the page's console. */
+const said: string[] = [];
 
 async function js<T = unknown>(expression: string, session = page): Promise<T> {
   const r = (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, session)) as {
@@ -138,9 +210,11 @@ async function until<T>(expression: string, what: string, session = () => page, 
 }
 
 type Pt = [number, number];
-const point = ([x, y]: Pt, id: number) => ({ x: Math.round(x), y: Math.round(y), id, radiusX: 8, radiusY: 8, force: 0.5 });
+/** A finger: its place, and its id (by default its place in the list). */
+const point = ([x, y, id]: Pt | [number, number, number], i: number) => ({ x: Math.round(x), y: Math.round(y), id: id ?? i, radiusX: 8, radiusY: 8, force: 0.5 });
 /** The fingers down now, in order; a finger left out of a touchEnd has lifted. */
-const fingers = (type: string, pts: Pt[]) => send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(point) });
+// A touchEnd names the fingers that lift; an empty one lifts them all.
+const fingers = (type: string, pts: Array<Pt | [number, number, number]>) => send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(point) });
 async function drag(from: Pt, to: Pt, { lift = true, steps = 16 } = {}): Promise<void> {
   await fingers("touchStart", [from]);
   for (let i = 1; i <= steps; i++) {
@@ -221,6 +295,7 @@ async function newTab(): Promise<void> {
   frame = "";
   await send("Page.enable");
   await send("Runtime.enable");
+  await send("Log.enable");
   await send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
   if (old) await send("Target.closeTarget", { targetId: old }, "");
 }
@@ -283,7 +358,17 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
         const info = m.params!.targetInfo as { type: string };
         const sid = m.params!.sessionId as string;
         if (info.type === "iframe") frame = sid;
+        void send("Log.enable", {}, sid).catch(() => {});
         void send("Runtime.runIfWaitingForDebugger", {}, sid).catch(() => {});
+      }
+      // What the browser itself says (an ignored preventDefault, a blocked call) and console errors.
+      if (m.method === "Log.entryAdded") {
+        const e = (m.params as { entry: { level: string; text: string } }).entry;
+        if (e.level === "error" || e.level === "warning") said.push(e.text);
+      }
+      if (m.method === "Runtime.consoleAPICalled") {
+        const c = m.params as { type: string; args: Array<{ value?: unknown; description?: string }> };
+        if (c.type === "error" || c.type === "warning") said.push(c.args.map((a) => String(a.value ?? a.description ?? "")).join(" "));
       }
       if (m.method === "Runtime.exceptionThrown") {
         const d = (m.params as { exceptionDetails?: { exception?: { description?: string }; text?: string } }).exceptionDetails;
@@ -432,12 +517,12 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.equal(c1.k, c0.k, "the zoom is the same");
   });
 
-  it("7. after a pinch the finger still down does nothing, and lifting it is not a tap", async () => {
+  it("7. after a pinch the finger still down pans the Field, and lifting it is not a tap", async () => {
     await openApp(390, 844);
     await setCamera(40, 120, 0.5);
     const cards = await js<number>(`document.querySelectorAll(".field-card").length`);
     await two([150, 650], [230, 650], [110, 650], [270, 650], { lift: false });
-    await fingers("touchEnd", [[110, 650]]);
+    await fingers("touchEnd", [[270, 650, 1]]);
     await sleep(100);
     const c0 = await camera();
     for (let i = 1; i <= 10; i++) {
@@ -445,7 +530,9 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       await sleep(16);
     }
     const c1 = await camera();
-    assert.deepEqual(c1, c0, "the finger left down moved nothing");
+    near(c1.x - c0.x, 100, 1, "the finger left down pans the Field (x)");
+    near(c1.y - c0.y, -80, 1, "the finger left down pans the Field (y)");
+    assert.equal(c1.k, c0.k, "and does not zoom");
     await fingers("touchEnd", []);
     await sleep(80);
     // A quick second tap where the finger lifted would make a double tap if the lift counted as a tap.
@@ -573,5 +660,417 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       save: await js(`Math.round(document.getElementById("studio-save").getBoundingClientRect().height)`),
     };
     assert.deepEqual({ ...m1, ...m2 }, FINE_BEFORE);
+  });
+  // ---- Round 2, on the judge's Field ----
+  const CARD = (id: string) => `document.querySelector('.field-card[data-card-id="${id}"]')`;
+  const rectOf = (id: string, session = page) =>
+    js<Rect>(`(() => { const c = ${CARD(id)}; if (!c) return null; const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, id: c.dataset.cardId }; })()`, session);
+  /** A point inside the first element matching sel in a Tink: fx, fy of its width and height. */
+  const inside = (id: string, sel: string | null, fx = 0.5, fy = 0.5, session = page) =>
+    js<Pt>(`(() => { const c = ${CARD(id)}; const e = ${sel ? `c.querySelector(${JSON.stringify(sel)})` : "c"}; const r = e.getBoundingClientRect(); return [r.left + r.width * ${fx}, r.top + r.height * ${fy}]; })()`, session);
+  const STILL = `({ held: document.querySelectorAll(".tk-held").length, drag: document.querySelectorAll("#canvas-viewport.is-dragging, #canvas-viewport.panning").length, page: [scrollX, scrollY, visualViewport.scale] })`;
+  /** The judge's Field, in the app (through Make it yours) or in the shared view. */
+  async function openJ9(width: number, height: number, view = false): Promise<void> {
+    await size(width, height, true);
+    if (view) {
+      frame = "";
+      await send("Page.navigate", { url: `${ORIGIN}/@tink/j9` });
+      await until(`document.querySelectorAll(".field-card").length >= ${J9.cards.length} && !!document.querySelector("#pill-top-right .tk-count")`, "the judge's shared Field", () => frame);
+      await sleep(900);
+      await js(CANCELS, frame);
+      return;
+    }
+    await send("Storage.clearDataForOrigin", { origin: ORIGIN, storageTypes: "all" });
+    await send("Page.navigate", { url: `${ORIGIN}/app/#import=@tink/j9` });
+    await until(`document.querySelectorAll(".field-card").length >= ${J9.cards.length}`, "the judge's Field");
+    await sleep(700);
+    await js(CANCELS);
+  }
+
+  it("14. a finger scrolls a Tink's content along the way it overflows and moves the Tink across it, in the app and the shared view", async () => {
+    for (const view of [false, true]) {
+      await openJ9(390, 844, view);
+      const S = () => (view ? frame : page);
+      const where = view ? "shared view" : "app";
+      const scrolled = (id: string, sel: string) => js<number[]>(`(() => { const e = ${CARD(id)}.querySelector(${JSON.stringify(sel)}); return [e.scrollLeft, e.scrollTop, e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight]; })()`, S());
+      /** A finger across a scroller, held: the Tink follows it, then (app) stays or (shared view) goes home. */
+      const across = async (id: string, sel: string, d: Pt) => {
+        const r0 = await rectOf(id, S());
+        const c0 = await js<number>(CANCELS, S());
+        const at = await inside(id, sel, 0.5, 0.5, S());
+        await drag(at, [at[0] + d[0], at[1] + d[1]], { lift: false });
+        const held = await rectOf(id, S());
+        await fingers("touchEnd", []);
+        await sleep(view ? 700 : 300);
+        const after = await rectOf(id, S());
+        near(held.x - r0.x, d[0], 2, `${id} followed the finger across (x, ${where})`);
+        near(held.y - r0.y, d[1], 2, `${id} followed the finger across (y, ${where})`);
+        near(after.x - r0.x, view ? 0 : d[0], 2, `${id} after the finger lifted (${where})`);
+        assert.equal(await js(CANCELS, S()), c0, `the browser took ${id}'s move (${where})`);
+        if (!view) await setCamera(30 - J9.cards.find((c) => c.id === id)!.x - d[0], 140 - J9.cards.find((c) => c.id === id)!.y - d[1], 1, S());
+      };
+
+      // The medium note: up and down reaches its last line and the Tink stays; at the end nothing else moves.
+      await setCamera(30 - 1300, 140, 1, S());
+      const med0 = await rectOf("med", S());
+      const [, , , medOver] = await scrolled("med", ".card-text-scroll");
+      assert.ok(medOver! > 100, `the medium note overflows (${medOver}, ${where})`);
+      for (let i = 0; i < 4; i++) {
+        const at = await inside("med", ".card-text-scroll", 0.5, 0.8, S());
+        await drag(at, [at[0], at[1] - 160], { steps: 14 });
+        await sleep(500);
+      }
+      near((await scrolled("med", ".card-text-scroll"))[1]!, medOver!, 2, `the medium note reached its last line (${where})`);
+      const cam1 = await camera(S());
+      const atEnd = await inside("med", ".card-text-scroll", 0.5, 0.8, S());
+      await drag(atEnd, [atEnd[0], atEnd[1] - 160], { steps: 14 });
+      await sleep(500);
+      near((await scrolled("med", ".card-text-scroll"))[1]!, medOver!, 2, `the text stayed at its end (${where})`);
+      const med1 = await rectOf("med", S());
+      near(med1.y, med0.y, 1, `the medium note did not move (${where})`);
+      near(med1.x, med0.x, 1, `the medium note did not move sideways (${where})`);
+      assert.deepEqual(await camera(S()), cam1, `the Field did not pan at the end (${where})`);
+      assert.deepEqual(await js(STILL, S()), { held: 0, drag: 0, page: [0, 0, 1] }, `the page is clean after a scroll (${where})`);
+      assert.equal(await js(SELECTED, S()), 0, `a scroll selects nothing (${where})`);
+      // Sideways it moves the Tink by the finger's distance.
+      await across("med", ".card-text-scroll", [-90, 0]);
+
+      // The wide code: sideways reaches its end, up and down moves the Tink.
+      await setCamera(30 - 320, 140 - 140, 1, S());
+      const code0 = await rectOf("wcode", S());
+      for (let i = 0; i < 6; i++) {
+        const at = await inside("wcode", ".chat-code-block pre", 0.8, 0.5, S());
+        await drag(at, [at[0] - 200, at[1]], { steps: 14 });
+        await sleep(400);
+      }
+      const sc = await scrolled("wcode", ".chat-code-block pre");
+      assert.ok(sc[2]! > 300, `the wide code overflows (${sc[2]})`);
+      near(sc[0]!, sc[2]!, 2, `the wide code reached its end (${where})`);
+      near((await rectOf("wcode", S())).x, code0.x, 1, `the wide code's Tink stayed (${where})`);
+      await across("wcode", ".chat-code-block pre", [0, 90]);
+
+      // The wide table shows three of its twelve columns: it does not overflow, so a finger moves it.
+      await setCamera(30 - 320, 140 - 320, 1, S());
+      assert.deepEqual((await scrolled("wtbl", ".fw-table-scroll")).slice(2), [0, 0], `the wide table does not overflow (${where})`);
+      await across("wtbl", ".fw-table-scroll", [-60, 0]);
+
+      // A shell Tink's output, up and down.
+      await setCamera(30 - 1300, 140 - 400, 1, S());
+      const term0 = await rectOf("term", S());
+      const at = await inside("term", ".term-face", 0.5, 0.8, S());
+      await drag(at, [at[0], at[1] - 120], { steps: 14 });
+      await sleep(400);
+      assert.ok((await scrolled("term", ".term-face"))[1]! > 60, `the shell output scrolled (${where})`);
+      near((await rectOf("term", S())).y, term0.y, 1, `the shell Tink stayed (${where})`);
+
+      // A short note does not overflow: it moves both ways. And the touch after the scrolls acts normally.
+      await setCamera(30, 140, 1, S());
+      await across("note", ".card-line", [70, 0]);
+      await across("note", ".card-line", [0, 70]);
+      if (!view) {
+        await tap(await inside("note", ".card-line", 0.3, 0.5));
+        assert.equal(await js(SELECTED), 1, "a tap after it all selects the Tink");
+      }
+    }
+  });
+
+  it("15. every rule that scrolls inside the Field is on the one list of scrollers", async () => {
+    await openApp(390, 844);
+    const found = await js<{ list: string[]; scrolling: string[] }>(`(() => {
+      const list = [], scrolling = [];
+      const parts = (t) => { const out = []; let depth = 0, cur = ""; for (const ch of t) { if (ch === "(") depth++; if (ch === ")") depth--; if (ch === "," && depth === 0) { out.push(cur.trim()); cur = ""; } else cur += ch; } if (cur.trim()) out.push(cur.trim()); return out; };
+      const walk = (rules) => { for (const r of rules) {
+        if (!r.selectorText) { if (r.cssRules) walk(r.cssRules); continue; }
+        const t = r.selectorText;
+        if (/^#canvas-viewport :is\\(/.test(t) && /^pan/.test(r.style.touchAction)) {
+          const first = parts(t)[0]; const m = /^#canvas-viewport :is\\((.*)\\)$/.exec(first);
+          if (m) for (const s of parts(m[1])) list.push(s);
+        }
+        if (/auto|scroll/.test(r.style.overflow + r.style.overflowX + r.style.overflowY)) for (const s of parts(t)) scrolling.push(s);
+      } };
+      for (const sh of document.styleSheets) walk(sh.cssRules);
+      return { list, scrolling };
+    })()`);
+    // Rules for what is not in the Field: menus, dialogs, the editor, the bars.
+    const OUTSIDE = [".fw-anote-picker-list", "#doc-preview-pre", ".menu", ".menu-list", ".pop-list", ".palette-list", ".slash-menu", "#pill-top-left", "#pill-top-right", "dialog.publish-dialog", "#studio-popover.tight", "#card-action-bar", "dialog.fw-dialog", ".install-dialog .dialog-body", "dialog.install-dialog"];
+    const covered = (s: string) =>
+      found.list.includes(s) ||
+      found.list.some((l) => {
+        const last = l.split(/\s+/).pop()!;
+        return s.endsWith(last) && (l.match(/\.[\w-]+/g) ?? []).every((c) => s.includes(c));
+      });
+    assert.ok(found.list.length > 15, `the scroller list was read from the page's styles (${found.list.length})`);
+    const missing = found.scrolling.filter((s) => !covered(s) && !OUTSIDE.includes(s));
+    assert.deepEqual(missing, [], "a rule scrolls in the Field and is not on the list of scrollers");
+  });
+
+  it("16. with the keyboard open on a short screen, the line typed and Save are seen, and the slash menu shows two rows and reaches its last", async () => {
+    for (const [w, h, kb] of [[844, 390, 250], [320, 568, 336]] as const) {
+      await openApp(w, h);
+      await js(`(() => { const vv = window.visualViewport; Object.defineProperty(vv, "height", { configurable: true, get: () => innerHeight - ${kb} }); Object.defineProperty(vv, "offsetTop", { configurable: true, get: () => 0 }); vv.dispatchEvent(new Event("resize")); })()`);
+      await tap(await spot("#btn-add-card"));
+      await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
+      await send("Input.insertText", { text: "/" });
+      await until(`!!document.querySelector("#studio-popover .slash-menu")`, "the slash menu");
+      await sleep(250);
+      const SEEN = `(() => { const band = visualViewport.height; const ta = document.getElementById("studio-textarea"); const t = ta.getBoundingClientRect(); const cs = getComputedStyle(ta); const line = t.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop) - ta.scrollTop; const s = document.getElementById("studio-save").getBoundingClientRect(); const m = document.querySelector("#studio-popover .slash-menu"); const mr = m.getBoundingClientRect(); const rows = [...m.children].map((k) => k.getBoundingClientRect()).filter((q) => q.top >= Math.max(mr.top, 0) - 1 && q.bottom <= Math.min(mr.bottom, band) + 1).length; const last = m.lastElementChild.getBoundingClientRect(); return { band, line: [line, line + parseFloat(cs.lineHeight)], save: [s.top, s.bottom], rows, menu: [mr.left + mr.width / 2, Math.max(mr.top, 0) + (Math.min(mr.bottom, band) - Math.max(mr.top, 0)) * 0.7], last: [last.top, last.bottom], menuBox: [mr.top, mr.bottom] }; })()`;
+      const g = await js<{ band: number; line: number[]; save: number[]; rows: number; menu: Pt; last: number[]; menuBox: number[] }>(SEEN);
+      const inBand = (what: string, [a, b]: number[]) => assert.ok(a! >= -1 && b! <= g.band + 1, `${what} at ${a!.toFixed(0)}..${b!.toFixed(0)}, the seen part ends at ${g.band} (${w}x${h})`);
+      inBand("the line being typed", g.line);
+      inBand("Save", g.save);
+      assert.ok(g.rows >= 2, `the slash menu shows ${g.rows} rows (${w}x${h})`);
+      for (let i = 0; i < 12; i++) await drag(g.menu, [g.menu[0], g.menu[1] - 150], { steps: 10 });
+      await sleep(400);
+      const e = await js<{ band: number; line: number[]; save: number[]; last: number[]; menuBox: number[] }>(SEEN);
+      assert.ok(e.last[0]! >= e.menuBox[0]! - 1 && e.last[1]! <= Math.min(e.menuBox[1]!, e.band) + 1, `the menu's last row is reached (${w}x${h}): ${JSON.stringify(e)}`);
+      inBand("Save after scrolling the menu", e.save);
+    }
+  });
+
+  it("17. a pinch or a double tap outside the Field never zooms the page, nothing is said in the console, and a zoomed page is no keyboard", async () => {
+    await openApp(390, 844);
+    await setCamera(40, 160, 1);
+    const before = said.length;
+    const pinchOn = async (sel: string) => {
+      const c = await spot(sel);
+      await two([c[0] - 15, c[1]], [c[0] + 15, c[1]], [c[0] - 90, c[1]], [c[0] + 90, c[1]]);
+      await sleep(300);
+      assert.equal(await js(`visualViewport.scale`), 1, `a pinch on ${sel} zoomed the page`);
+    };
+    await pinchOn("#pill-top-left");
+    await tap(await spot("#btn-add-card"));
+    await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
+    await pinchOn("#studio-popover");
+    await tap(await spot("#studio-cancel"));
+    await tap(await textSpot("A short note"));
+    await until(`getComputedStyle(document.getElementById("card-action-bar")).display !== "none"`, "the action bar");
+    await pinchOn("#card-action-bar");
+    await tap(await spot("#btn-field"));
+    await until(`!!document.querySelector(".menu")`, "the Field menu");
+    await pinchOn(".menu");
+    const bar = await spot("#pill-top-left .brand-mark");
+    for (let i = 0; i < 2; i++) {
+      await fingers("touchStart", [bar]);
+      await sleep(40);
+      await fingers("touchEnd", []);
+      await sleep(90);
+    }
+    await sleep(400);
+    assert.equal(await js(`visualViewport.scale`), 1, "a double tap on the bar zoomed the page");
+    assert.deepEqual(said.slice(before), [], "the console stays quiet");
+    // A page zoomed anyway (an old browser, a setting): the keyboard height is not read from it.
+    const kb0 = await js<string>(`getComputedStyle(document.documentElement).getPropertyValue("--kb")`);
+    await js(`(() => { const vv = window.visualViewport; Object.defineProperty(vv, "scale", { configurable: true, get: () => 2 }); Object.defineProperty(vv, "height", { configurable: true, get: () => innerHeight / 2 }); vv.dispatchEvent(new Event("resize")); })()`);
+    await sleep(100);
+    assert.equal(await js(`getComputedStyle(document.documentElement).getPropertyValue("--kb")`), kb0, "a zoomed page read as a keyboard");
+  });
+
+  it("18. a finger takes a chat Tink by its whole head, title included, and by its empty body; a tap on the title still opens it", async () => {
+    await openJ9(390, 844);
+    await setCamera(30 - 320, 200 - 940, 1);
+    const spots: Array<[string, () => Promise<Pt>]> = [
+      ["the middle of the head", () => js<Pt>(`(() => { const h = ${CARD("chat")}.querySelector(".chat-header-left").getBoundingClientRect(); const c = ${CARD("chat")}.getBoundingClientRect(); return [c.left + c.width / 2, h.top + h.height / 2]; })()`)],
+      ["the title's text", () => inside("chat", ".chat-title-btn")],
+      ["the empty body", () => inside("chat", ".chat-transcript")],
+    ];
+    assert.equal(await js(`(() => { const t = ${CARD("chat")}.querySelector(".chat-transcript"); return t.scrollHeight - t.clientHeight; })()`), 0, "an empty transcript does not overflow");
+    for (const [label, where] of spots) {
+      const r0 = await rectOf("chat");
+      const at = await where();
+      await drag(at, [at[0] + 30, at[1] + 80], { lift: false });
+      const r1 = await rectOf("chat");
+      await fingers("touchEnd", []);
+      await sleep(300);
+      near(r1.x - r0.x, 30, 2, `from ${label} (x)`);
+      near(r1.y - r0.y, 80, 2, `from ${label} (y)`);
+      const cam = await camera();
+      await setCamera(cam.x - 30, cam.y - 80, 1);
+    }
+    assert.equal(await js(CANCELS), 0, "no pointercancel");
+    await tap(await inside("chat", ".chat-title-btn"));
+    await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor from a tap on the title", () => page, 3000);
+  });
+
+  it("19. a tap anywhere in a checklist box ticks that box", async () => {
+    await openJ9(390, 844);
+    await setCamera(30, 140 - 540, 1);
+    const STATE = `[...${CARD("chk")}.querySelectorAll(".card-todo input")].map((i) => (i.checked ? 1 : 0)).join("")`;
+    const BOXES = `[...${CARD("chk")}.querySelectorAll(".card-todo input")].map((i) => { const r = i.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })`;
+    for (let row = 0; row < 3; row++) {
+      for (const dy of [-8, -4, 0, 4, 8]) {
+        const boxes = await js<Pt[]>(BOXES);
+        const s0 = await js<string>(STATE);
+        await tap([boxes[row]![0], boxes[row]![1] + dy]);
+        await sleep(500);
+        const s1 = await js<string>(STATE);
+        const changed = [...s1].map((c, i) => (c !== s0[i] ? i : -1)).filter((i) => i >= 0);
+        assert.deepEqual(changed, [row], `a tap ${dy} px from row ${row}'s box ticked rows ${changed}`);
+      }
+    }
+  });
+
+  it("20. after a finger drops a Tink, nothing is selected, no bar shows, and the Tink below answers", async () => {
+    for (const [w, h] of [[390, 844], [320, 568]] as const) {
+      for (const dy of [40, 90, 140, 190, 240]) {
+        await openJ9(w, h);
+        await setCamera(30, 120, 1);
+        const n = await inside("note", ".card-line", 0.3, 0.5);
+        await drag(n, [n[0], n[1] + dy], { steps: 12 });
+        await sleep(300);
+        assert.equal(await js(SELECTED), 0, `a drop selected the Tink (${w}x${h}, ${dy})`);
+        assert.equal(await js(`getComputedStyle(document.getElementById("card-action-bar")).display`), "none", `a drop brought up the bar (${w}x${h}, ${dy})`);
+        const hit = await js<{ mine: boolean; under: boolean }>(`(() => { const c = ${CARD("code")}.getBoundingClientRect(); const x = c.left + c.width / 2, y = c.top + c.height / 2; const n = ${CARD("note")}.getBoundingClientRect(); const e = document.elementFromPoint(x, y); return { mine: !!e && ${CARD("code")}.contains(e), under: x >= n.left && x <= n.right && y >= n.top && y <= n.bottom }; })()`);
+        assert.ok(hit.mine || hit.under, `the middle of the Tink below is covered (${w}x${h}, ${dy})`);
+      }
+    }
+  });
+
+  it("21. in wire mode a pinch makes no wire, zooms, and leaves wire mode on; a lone tap then wires", async () => {
+    await openJ9(390, 844);
+    await setCamera(30, 140, 1);
+    const WIRES = `document.querySelectorAll("[data-wire-id]").length`;
+    const w0 = await js<number>(WIRES);
+    await tap(await inside("note", ".card-line", 0.3, 0.5));
+    await tap(await spot("#act-wire"));
+    assert.ok(await js(`document.getElementById("canvas-viewport").classList.contains("mode-wire")`), "wire mode is on");
+    const k0 = (await camera()).k;
+    const t = await inside("code", null, 0.5, 0.6);
+    await two(t, [t[0] + 80, t[1] + 40], [t[0] - 30, t[1]], [t[0] + 150, t[1] + 40]);
+    assert.equal(await js(WIRES), w0, "a pinch made a wire");
+    assert.ok((await camera()).k > k0 * 1.2, "the pinch zoomed");
+    assert.ok(await js(`document.getElementById("canvas-viewport").classList.contains("mode-wire")`), "wire mode stayed on");
+    await tap(await inside("code", null, 0.5, 0.6));
+    await until(`${WIRES} === ${w0 + 1}`, "a wire from a lone tap", () => page, 3000);
+  });
+
+  it("22. no serious or critical axe finding on the judge's Field, in the app and the shared view", { skip: AXE && fs.existsSync(AXE) ? false : "axe not found (set AXE_PATH)" }, async () => {
+    const src = fs.readFileSync(AXE, "utf8");
+    const run = async (session: string) => {
+      await js(src, session);
+      return js<Array<{ id: string; impact: string; n: number }>>(`axe.run(document, { resultTypes: ["violations"] }).then((r) => r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => ({ id: v.id, impact: v.impact, n: v.nodes.length })))`, session);
+    };
+    await openJ9(390, 844);
+    await setCamera(30, 140, 1);
+    await sleep(400);
+    assert.deepEqual(await run(page), [], "the app");
+    await openJ9(390, 844, true);
+    await sleep(400);
+    assert.deepEqual(await run(frame), [], "the shared view");
+  });
+
+  it("23. when one of two fingers lifts the other pans, a finger landing again goes on with the pinch, and all up ends it", async () => {
+    await openJ9(390, 844);
+    await setCamera(30, 140, 1);
+    const cards = await js<number>(`document.querySelectorAll(".field-card").length`);
+    const c: Pt = [195, 600];
+    await fingers("touchStart", [[c[0] - 40, c[1]]]);
+    await sleep(30);
+    await fingers("touchStart", [[c[0] - 40, c[1]], [c[0] + 40, c[1]]]);
+    for (let i = 1; i <= 8; i++) {
+      await sleep(20);
+      await fingers("touchMove", [[c[0] - 40 - 5 * i, c[1]], [c[0] + 40 + 5 * i, c[1]]]);
+    }
+    const z1 = await camera();
+    await fingers("touchEnd", [[c[0] + 80, c[1], 1]]);
+    await sleep(100);
+    for (let i = 1; i <= 5; i++) {
+      await sleep(20);
+      await fingers("touchMove", [[c[0] - 80 + 10 * i, c[1] + 8 * i]]);
+    }
+    const z2 = await camera();
+    near(z2.x - z1.x, 50, 1, "the finger left down pans the Field (x)");
+    near(z2.y - z1.y, 40, 1, "the finger left down pans the Field (y)");
+    assert.equal(z2.k, z1.k, "and does not zoom");
+    const a: Pt = [c[0] - 30, c[1] + 40];
+    await fingers("touchStart", [a, [c[0] + 70, c[1] + 40]]);
+    await sleep(30);
+    await fingers("touchMove", [a, [c[0] + 70, c[1] + 40]]);
+    const z3 = await camera();
+    near(z3.k, z2.k, 0.001, "no jump in zoom when the finger lands again");
+    near(z3.x, z2.x, 1, "no jump in place");
+    for (let i = 1; i <= 8; i++) {
+      await sleep(20);
+      await fingers("touchMove", [[a[0] + 3 * i, a[1]], [c[0] + 70 - 3 * i, c[1] + 40]]);
+    }
+    const z4 = await camera();
+    near(z4.k / z3.k, 52 / 100, 0.03, "the pinch went on");
+    await fingers("touchEnd", [[a[0] + 24, a[1]]]);
+    await sleep(30);
+    await fingers("touchEnd", []);
+    await sleep(400);
+    assert.equal(await js(SELECTED), 0, "nothing selected");
+    assert.equal(await js(`document.querySelectorAll(".field-card").length`), cards, "no new Tink");
+    assert.equal(await js(`document.getElementById("studio-popover").classList.contains("open")`), false, "no editor");
+    await setCamera(30, 140, 1);
+    await tap(await inside("note", ".card-line", 0.3, 0.5));
+    assert.equal(await js(SELECTED), 1, "the next tap selects");
+  });
+
+  it("24. in the shared view a tap on a picture opens it large, a tap closes it, and the walk goes on", async () => {
+    await openJ9(390, 844, true);
+    await setCamera(30, 140 - 720, 1, frame);
+    await tap(await inside("pic", "img", 0.5, 0.5, frame));
+    await until(`document.getElementById("lightbox-dialog").open`, "the picture, large", () => frame, 3000);
+    await tap([195, 300]);
+    await until(`!document.getElementById("lightbox-dialog").open`, "the picture to close", () => frame, 3000);
+    const count = () => js<string>(`document.querySelector(".tk-count").textContent`, frame);
+    const c0 = await count();
+    const next = await js<Pt>(`(() => { const b = [...document.querySelectorAll("button")].find((b) => /next|walk/i.test(b.textContent) && b.getBoundingClientRect().height); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`, frame);
+    await tap(next);
+    await sleep(600);
+    assert.notEqual(await count(), c0, "Next still walks");
+  });
+
+  it("25. on a coarse pointer the small controls answer a finger over 32 by 32", async () => {
+    /** Four points 15 px from the middle, each way: all on the control. */
+    const answers = (sel: string, session = page, ways = "[[-15, 0], [15, 0], [0, -15], [0, 15]]") =>
+      js<string | null>(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.getBoundingClientRect().width > 0); if (!el) return "missing"; const r = el.getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2; for (const [dx, dy] of ${ways}) { const h = document.elementFromPoint(cx + dx, cy + dy); if (!h || !(h === el || el.contains(h))) return (h ? (h.className || h.tagName) : "nothing") + " at " + dx + "," + dy; } return null; })()`, session);
+    await openJ9(390, 844);
+    await setCamera(30, 140, 1);
+    assert.equal(await answers(`.field-card[data-card-id="code"] > .resize-handle`), null, "an unselected Tink's resize corner");
+    await setCamera(30 - 320, 200 - 940, 1);
+    for (const sel of ['.kind-chat [data-action="chat-focus"]', ".kind-chat .chat-title-btn", ".kind-chat .scope-chip"]) assert.equal(await answers(sel), null, sel);
+    await setCamera(30, 140, 1);
+    assert.equal(await answers(".status-stamp"), null, "a status stamp");
+    await setCamera(30, 140 - 1300 + 60, 1);
+    await tap(await js<Pt>(`(() => { const r = document.querySelector(".field-box .box-header").getBoundingClientRect(); return [r.left + 100, r.top + r.height / 2]; })()`));
+    await until(`!!document.querySelector(".box-colors .swatch")`, "the box colours");
+    // Side by side, each dot answers 32 px; above the row here is the long note's edge, which is that Tink's.
+    assert.equal(await answers(".box-colors .swatch:nth-child(3)", page, "[[-15, 0], [15, 0], [0, 15]]"), null, "a box colour dot");
+    await setCamera(30, 140 - 720, 1);
+    await tap(await inside("pic", "img", 0.5, 0.5));
+    await until(`!!document.querySelector('.img-tool-btn[aria-label="View full image"]')`, "the picture's tools");
+    assert.equal(await answers(`.img-tool-btn[aria-label="View full image"]`), null, "View full image");
+    await openApp(844, 390);
+    assert.equal(await answers("#zoom-readout"), null, "the zoom readout held sideways");
+  });
+
+  it("26. the page is as tall as the window, and two taps of one finger edit a Tink without the browser's dblclick", async () => {
+    for (const [w, h] of [[844, 390], [320, 568]] as const) {
+      await openApp(w, h);
+      assert.deepEqual(await js(`[document.documentElement.scrollHeight, innerHeight]`), [h, h], `the page's height at ${w}x${h}`);
+    }
+    await openApp(390, 844);
+    await setCamera(40, 160, 1);
+    await js(`window.addEventListener("dblclick", (e) => e.stopImmediatePropagation(), true)`);
+    const at = await textSpot("A short note");
+    for (let i = 0; i < 2; i++) {
+      await fingers("touchStart", [at]);
+      await sleep(40);
+      await fingers("touchEnd", []);
+      await sleep(90);
+    }
+    await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor from a double tap", () => page, 3000);
+    await openJ9(390, 844, true);
+    await setCamera(30, 140, 1, frame);
+    const v = await inside("note", ".card-line", 0.3, 0.5, frame);
+    for (let i = 0; i < 2; i++) {
+      await fingers("touchStart", [v]);
+      await sleep(40);
+      await fingers("touchEnd", []);
+      await sleep(90);
+    }
+    await sleep(500);
+    assert.equal(await js(`document.getElementById("studio-popover").classList.contains("open")`, frame), false, "the shared view edits nothing");
   });
 });

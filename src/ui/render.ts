@@ -1660,7 +1660,7 @@ function renderStructuredOutputPreview(
     const bar = document.createElement("button");
     bar.type = "button";
     bar.className = "fw-data-bar";
-    bar.setAttribute("aria-label", isExpanded ? "Collapse data table" : "Expand data table");
+    bar.setAttribute("aria-expanded", String(isExpanded));
     bar.innerHTML = `<span>${countLabel}</span><span>${isExpanded ? "▴" : "▾"}</span>`;
     bar.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -3451,7 +3451,10 @@ function renderChatCard(
 
   const controls = document.createElement("div");
   controls.className = "chat-header-controls";
-  controls.addEventListener("pointerdown", (e) => e.stopPropagation());
+  // Between its controls, the head still moves the Tink.
+  controls.addEventListener("pointerdown", (e) => {
+    if ((e.target as HTMLElement).closest("button, select")) e.stopPropagation();
+  });
   controls.addEventListener("click", (e) => e.stopPropagation());
 
   if (harnesses && harnesses.length > 0) {
