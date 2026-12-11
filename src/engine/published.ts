@@ -820,7 +820,7 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
   // A box an AI made, or a line it drew, from such a Tink or an answer of one: its words stay home too.
   const S = new Set(doc.cards.filter((c) => derived.has(c.id) || derived.has(c.meta?.sourceStepId ?? "") || derived.has(c.meta?.droppedFrom ?? "")).map((c) => c.id));
   for (const c of doc.cards) if (c.boxId && S.has(c.id)) S.add(c.boxId);
-  const madeFromOutput = (x: { id: string; author: string }, id = x.id) => x.author.startsWith("agent:") && S.has(id);
+  const madeFromOutput = (x: { id: string; author: string }, id = x.id) => `${x.author}`.startsWith("agent:") && S.has(id);
   const cards = doc.cards.map((c: Card) => {
     const isCommand = commands.has(c.id);
     // What a run wrote from a command's output goes up without it: a `∴ Result (…)` Tink as its first
