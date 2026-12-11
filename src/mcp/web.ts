@@ -92,14 +92,26 @@ function parseByteRange(
 const CLOUD_BODY_CAP = 64 * 1024;
 const CLOUD_PUBLISH_BODY_CAP = 1024 * 1024;
 
+/** The names this server answers to. Any other name pointing at this computer is someone else's. */
+function ownHosts(port: number): Set<string> {
+  return new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
+}
+
+/** True when the request was sent to this server by its own name (not a name another site points here). */
+function hostIsOwn(req: http.IncomingMessage, port: number): boolean {
+  return ownHosts(port).has(String(req.headers.host ?? "").toLowerCase());
+}
+
 /**
- * The guard of the doors that reach the cloud: only the app's own page on this computer.
- * The Host must be this server's own address (no other name pointing here), an Origin, when
- * sent, must be the same, a browser's cross-site request is refused, and a POST must be JSON
- * (a plain form from another page cannot send that without asking first).
+ * The guard of every /api/ door: only the app's own page on this computer, and programs on it.
+ * Any site open in the same browser can send a request to this server. Without this guard such
+ * a page could add a command Tink and run it. So: the Host must be this server's own address
+ * (no other name pointing here), an Origin, when sent, must be the same, a browser's cross-site
+ * request is refused, and a POST must be JSON (another site's page cannot send that without
+ * asking first, and this server never grants the ask).
  */
 function localRequestAllowed(req: http.IncomingMessage, port: number): boolean {
-  const own = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  const own = ownHosts(port);
   const host = String(req.headers.host ?? "").toLowerCase();
   if (!own.has(host)) return false;
   const origin = req.headers.origin;
@@ -299,6 +311,14 @@ export async function startWebServer(opts: {
       const urlObj = new URL(req.url ?? "/", "http://127.0.0.1");
       const pathname = urlObj.pathname;
 
+      // Every door, old and new: see localRequestAllowed. The page itself and its files answer
+      // any link that names this server (a link in a document may open the app); the doors that
+      // read or change Fields, run Tinks or reach the cloud answer only the app's own page.
+      if (!hostIsOwn(req, boundPort) || ((pathname.startsWith("/api/") || method === "POST") && !localRequestAllowed(req, boundPort))) {
+        sendJson(res, 403, { error: "This door only answers the app on this computer." });
+        return;
+      }
+
       if (method === "GET" && (pathname === "/" || pathname === "/index.html")) {
         const html = readCanvasHtml();
         res.writeHead(200, {
@@ -460,10 +480,6 @@ export async function startWebServer(opts: {
       }
 
       if (pathname === "/api/cloud" || pathname.startsWith("/api/cloud/")) {
-        if (!localRequestAllowed(req, boundPort)) {
-          sendJson(res, 403, { error: "This door only answers the app on this computer." });
-          return;
-        }
         await handleCloudDoor(req, res, pathname, urlObj, store, opts.dataDir);
         return;
       }
