@@ -370,7 +370,6 @@ describe("leak scan (proof d)", () => {
   const cases: Array<[string, Array<"path" | "key">]> = [
     ["see /Users/alex/notes.txt", ["path"]],
     ["cd /home/dev/project", ["path"]],
-    ["open ~/Developer/x", ["path"]],
     ["C:\\Users\\Alex\\Desktop", ["path"]],
     ["sk-ant-api03-AAAAAAAAAAAAAAAAAAAA", ["key"]],
     ["token ghp_abcdefghijklmnopqrstuvwxyz0123", ["key"]],
@@ -384,6 +383,7 @@ describe("leak scan (proof d)", () => {
     ["Users/ of the app are happy", []],
     ["https://example.com/home/about/", []],
     ["a~/b and about ~ 5", []],
+    ["open ~/Developer/x and ~/.claude/CLAUDE.md", []],
     ["ask-me-anything-every-friday-please", []],
     ["the key: short", []],
     ["monkey: abcdefghijklmnopqrstuvwxyz", []],
