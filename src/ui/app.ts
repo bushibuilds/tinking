@@ -80,6 +80,7 @@ import {
 } from "./spatial-index.js";
 import { FieldTransport, type SyncPayload } from "./transport.js";
 import { openInstallDialog } from "./install.js";
+import { noteFieldOpen, publishRows, setupPublish } from "./publish.js";
 import { nextTinkState, tinkStateFor, type TinkMood } from "./tink.js";
 import {
   VoiceNoteRecorder,
@@ -1006,6 +1007,7 @@ const transport = new FieldTransport(
       if (report) lastReport = report;
       updateFieldButton();
       if (fieldChanged) syncFieldUrl();
+      if (!__SITE__) noteFieldOpen(currentField, fieldChanged);
 
       const nextSig = computeCanvasRenderSig(next);
       // Skip tearing down hovered card/wire DOM when only presence heartbeats or field list refreshed!
@@ -6373,6 +6375,7 @@ function openFieldMenu(): void {
     menuRow("Rename", () => void renameField()),
     menuRow("Duplicate", () => void duplicateField()),
     menuRow("Download", () => downloadField()),
+    ...(__SITE__ ? [] : [publishRows(currentField)]),
     menuRow("Delete", () => void deleteField(), "danger"),
     backdropRow(),
     h("div", { class: "menu-sep", role: "separator" }),
@@ -6574,6 +6577,15 @@ async function deleteField(): Promise<void> {
 }
 
 btnField.addEventListener("click", () => openFieldMenu());
+if (!__SITE__) {
+  setupPublish({
+    mode: () => transport.mode,
+    title: (f) => fieldTitle(f),
+    backdrop: () => snapshot.doc.backdrop?.color ?? null,
+    toast: showToast,
+    row: menuRow,
+  });
+}
 
 // ---- Command palette: Cmd-K, Ctrl-K, or the search button ----
 const SHORTCUTS_QUERY = "Keyboard shortcuts";

@@ -865,6 +865,21 @@ html.has-storage-banner #pill-top-left{top:calc(var(--banner-h,32px) + 8px)}
 .dialog-actions{display:flex;flex-direction:row-reverse;gap:8px}
 .ask-dialog{max-width:min(420px, calc(100vw - 24px))}
 .ask-dialog .btn{min-height:38px;padding:6px 14px;font-size:13px}
+dialog.publish-dialog{max-width:min(460px, calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow-y:auto}
+.publish-dialog .btn{min-height:38px;padding:6px 14px;font-size:13px}
+.publish-dialog .dialog-actions{flex-wrap:wrap}
+.publish-rows{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.publish-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.publish-size{color:var(--text-secondary);font-variant-numeric:tabular-nums;white-space:nowrap}
+.publish-warn,.publish-error{margin:0;padding:9px 11px;border-radius:9px;background:var(--wash-peach);border:1px solid var(--wash-peach-border);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.publish-warn{display:flex;flex-direction:column;gap:2px}
+.publish-warn-head{font-weight:650}
+.publish-warn-line{color:var(--text-secondary);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.publish-check{display:flex;align-items:flex-start;gap:9px;font-size:13px;cursor:pointer;padding:2px 0}
+.publish-check input{width:16px;height:16px;margin:1px 0 0;flex-shrink:0;accent-color:var(--accent);cursor:pointer}
+.publish-small{margin:0;font-size:12px;color:var(--text-muted)}
+.publish-done{margin:0;font-size:15px;font-weight:700}
+.publish-dot{display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:var(--accent);vertical-align:1px}
 button.btn.danger-solid{background:#b91c1c;border-color:#b91c1c;color:#fff}
 .pop{position:fixed;z-index:95;max-width:min(300px, calc(100vw - 16px));padding:10px 11px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;background:var(--bg-elevated);color:var(--text-primary);border:1.5px solid var(--border-strong);border-radius:11px;box-shadow:var(--shadow-float);font-size:12.5px;line-height:1.45}
 .pop p{margin:0}
