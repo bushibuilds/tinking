@@ -313,6 +313,8 @@ export interface FieldPortalPreview {
   wireCount: number;
   miniNodes: Array<{ x: number; y: number; w: number; h: number; color: string; isBox?: boolean }>;
   miniWires: Array<{ x1: number; y1: number; x2: number; y2: number }>;
+  /** A shared Field's portal to a Field that is not shared: no way through. */
+  notShared?: boolean;
 }
 
 const PORTAL_TOKEN_RE = /\[\[field:([a-zA-Z0-9_-]+)\]\]/g;
@@ -376,7 +378,9 @@ export function renderFieldPortalSegment(
   wrap.title = `Double-click or press Step through to open "${preview?.title || targetField}"`;
 
   const title = preview?.title || targetField;
-  const stats = preview
+  const stats = preview?.notShared
+    ? "not shared"
+    : preview
     ? preview.exists
       ? `${preview.cardCount} Tink${preview.cardCount === 1 ? "" : "s"}${preview.boxCount ? ` · ${preview.boxCount} box${preview.boxCount === 1 ? "" : "es"}` : ""}${preview.wireCount ? ` · ${preview.wireCount} wire${preview.wireCount === 1 ? "" : "s"}` : ""}`
       : "New Field · made when you step through"
@@ -439,7 +443,11 @@ export function renderFieldPortalSegment(
     e.stopPropagation();
     onEnterField(targetField);
   });
-  hud.append(meta, enterBtn);
+  if (preview?.notShared) {
+    wrap.dataset.notShared = "";
+    wrap.title = title;
+    hud.append(meta);
+  } else hud.append(meta, enterBtn);
   wrap.appendChild(hud);
 
   return wrap;

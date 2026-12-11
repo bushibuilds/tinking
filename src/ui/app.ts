@@ -97,6 +97,10 @@ import {
   type FieldPortalPreview,
 } from "./wave2-cards.js";
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
+import { IMPORT, VIEW, VIEW_TOP, lockHandlers, runImport, showViewMissing, startView, stopTween, tween } from "./view.js";
+
+/** A shared Field, read only, inside the link page's frame (site build): nothing is saved anywhere. */
+const viewing = __SITE__ ? Boolean(VIEW) : false;
 
 const MIN_ZOOM = 0.012;
 const MAX_ZOOM = 2.2;
@@ -457,6 +461,7 @@ function worldToScreen(wx: number, wy: number): { x: number; y: number } {
 }
 
 function saveLocalCache(snap: EnrichedFieldSnapshot): void {
+  if (viewing) return;
   // The site build keeps its Fields in this browser already: no second copy.
   if (__SITE__ || snap.doc.cards.length > 1200) return;
   try {
@@ -686,7 +691,8 @@ function scheduleViewportFrame(): void {
   });
 }
 
-function fitAll(animate = false): void {
+/** The camera that shows the whole Field, or null when there is nothing (or no room) to show. */
+function fitTarget(): CameraState | null {
   const cardBounds = spatialIndex.getBounds();
   const inkBounds = getFieldStrokesBounds(snapshot.doc.strokes);
   const bounds =
@@ -699,12 +705,7 @@ function fitAll(animate = false): void {
         }
       : cardBounds ?? inkBounds;
   const rect = viewport.getBoundingClientRect();
-  if (!bounds || rect.width === 0 || rect.height === 0) {
-    camera = { x: 60, y: 80, zoom: 1 };
-    applyCameraTransform();
-    syncViewportDomOrMacro();
-    return;
-  }
+  if (!bounds || rect.width === 0 || rect.height === 0) return null;
 
   const { minX, minY, maxX, maxY } = bounds;
   const pad = 74;
@@ -715,12 +716,21 @@ function fitAll(animate = false): void {
   const zoom = clampZoom(Math.min(1.05, availW / contentW, availH / contentH));
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
-  const target: CameraState = {
+  return {
     x: rect.width / 2 - cx * zoom,
     y: (rect.height + 20) / 2 - cy * zoom,
     zoom,
   };
+}
 
+function fitAll(animate = false): void {
+  const target = fitTarget();
+  if (!target) {
+    camera = { x: 60, y: 80, zoom: 1 };
+    applyCameraTransform();
+    syncViewportDomOrMacro();
+    return;
+  }
   if (animate) {
     animateCameraTo(target, 200);
   } else {
@@ -1507,6 +1517,7 @@ const renderHandlers: RenderHandlers = {
   },
   onInstall: __SITE__ ? openInstallDialog : undefined,
 };
+if (__SITE__ && viewing) lockHandlers(renderHandlers);
 
 /** Site build: this card would need the person's computer to run. */
 function needsComputer(cardId: string): boolean {
@@ -1770,7 +1781,7 @@ function buildRenderState(
     embedRestrictedVideoIds,
     pdfQuoteOpenCardIds,
     canMessage: transport.canMessage,
-    needsInstall: __SITE__,
+    needsInstall: __SITE__ && !viewing,
     draftWire,
     measuredCardHeights,
     chatDrafts,
@@ -2059,6 +2070,7 @@ function draftKey(cardId: string | null): string {
   return `${currentField}:${cardId ?? "new"}`;
 }
 function storeDraft(key: string, text: string | null): void {
+  if (viewing) return;
   if (text === null) drafts.delete(key);
   else drafts.set(key, text);
   try {
@@ -3493,6 +3505,42 @@ function createOptimisticWire(
     .catch((e) => showToast(String(e)));
 }
 
+/** Puts a Tink at (x, y) on screen only: its element and its wires, nothing sent. */
+function placeCard(card: Card, x: number, y: number): void {
+  card.x = x;
+  card.y = y;
+  spatialIndex.updateCardPosition(card, measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H);
+  const el = getMountedCardEl(card.id);
+  if (el) {
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+  }
+  if (isMacroMode) scheduleViewportFrame();
+  else updateIncidentWireDom(wireLayer, spatialIndex.getIncidentWires(card.id), buildRenderState(), renderHandlers);
+}
+
+/** Where each Tink of a shared Field belongs while it is in the hand or on its way back. */
+const viewHomes = new Map<string, { x: number; y: number }>();
+
+/** A shared Field's Tink, let go: it glides back to its place (260 ms) and is set down. */
+function glideHome(cardId: string): void {
+  const card = spatialIndex.cardById.get(cardId);
+  const home = viewHomes.get(cardId);
+  const el = getMountedCardEl(cardId);
+  if (!card || !home) {
+    el?.classList.remove("tk-held");
+    return;
+  }
+  const fx = card.x;
+  const fy = card.y;
+  if (el) lift(el);
+  tween(`card:${cardId}`, 260, (e) => placeCard(card, fx + (home.x - fx) * e, fy + (home.y - fy) * e), () => {
+    viewHomes.delete(cardId);
+    el?.classList.remove("tk-held");
+    setDown();
+  });
+}
+
 viewport.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 && e.button !== 1) return;
   const target = e.target as HTMLElement;
@@ -3514,7 +3562,7 @@ viewport.addEventListener("pointerdown", (e) => {
     target.closest(".chat-transcript, .chat-composer, .is-scrollable-text, .fw-doc-excerpt, .card-answer, .fw-table-scroll")
   ) {
     const hostCard = target.closest<HTMLElement>(".field-card");
-    if (hostCard?.dataset.cardId && !selectedCardIds.has(hostCard.dataset.cardId)) {
+    if (!viewing && hostCard?.dataset.cardId && !selectedCardIds.has(hostCard.dataset.cardId)) {
       if (!e.shiftKey) selectedCardIds.clear();
       selectedCardIds.add(hostCard.dataset.cardId);
       selectedBoxId = null;
@@ -3526,7 +3574,7 @@ viewport.addEventListener("pointerdown", (e) => {
   clearMagnetic(false);
 
   // 0. Direct Wire Selection (handle on pointerdown before pan capture or DOM redraw!)
-  if (!spacePressed && !boxDrawMode && !tapWireFromId) {
+  if (!spacePressed && !boxDrawMode && !tapWireFromId && !viewing) {
     const wireGroup = (e.target as Element).closest?.("[data-wire-id]");
     if (wireGroup) {
       const wireId = wireGroup.getAttribute("data-wire-id")!;
@@ -3697,9 +3745,11 @@ viewport.addEventListener("pointerdown", (e) => {
     const cardId = cardEl.dataset.cardId!;
     const card = spatialIndex.cardById.get(cardId);
     if (card) {
-      if (!e.shiftKey) selectedCardIds.clear();
-      selectedCardIds.add(cardId);
-      selectedBoxId = null;
+      if (!viewing) {
+        if (!e.shiftKey) selectedCardIds.clear();
+        selectedCardIds.add(cardId);
+        selectedBoxId = null;
+      }
       activeDrag = {
         kind: "card",
         cardId,
@@ -3713,14 +3763,19 @@ viewport.addEventListener("pointerdown", (e) => {
       if (hitVideoEl) e.preventDefault();
       viewport.classList.add("is-dragging");
       viewport.setPointerCapture(e.pointerId);
-      renderAll();
+      // A shared Field's Tink is only picked up: nothing to select, nothing to draw again.
+      if (__SITE__ && viewing) {
+        stopTween(`card:${cardId}`);
+        if (!viewHomes.has(cardId)) viewHomes.set(cardId, { x: card.x, y: card.y });
+        cardEl.classList.add("tk-held");
+      } else renderAll();
       return;
     }
   }
 
   // 5. Box Header Drag (a second tap or click on the title edits it in place)
   const boxDragEl = target.closest<HTMLElement>("[data-box-drag]");
-  if (boxDragEl && !spacePressed) {
+  if (boxDragEl && !spacePressed && !viewing) {
     const boxId = boxDragEl.dataset.boxDrag!;
     const box = spatialIndex.boxById.get(boxId);
     if (box && target.closest(".box-title")) {
@@ -3764,7 +3819,7 @@ viewport.addEventListener("pointerdown", (e) => {
   if (isMacroMode && !spacePressed) {
     const pt = screenToWorld(e.clientX, e.clientY);
     const hitCard = spatialIndex.hitTestCardAt(pt.x, pt.y);
-    if (hitCard) {
+    if (hitCard && !viewing) {
       if (!e.shiftKey) selectedCardIds.clear();
       selectedCardIds.add(hitCard.id);
       selectedBoxId = null;
@@ -3782,7 +3837,7 @@ viewport.addEventListener("pointerdown", (e) => {
       return;
     }
     const hitWire = spatialIndex.hitTestWireAt(pt.x, pt.y, Math.min(12 / camera.zoom, 36));
-    if (hitWire) {
+    if (hitWire && !viewing) {
       e.stopPropagation();
       renderHandlers.onSelectWire(hitWire.id, e.clientX, e.clientY);
       return;
@@ -4080,6 +4135,11 @@ viewport.addEventListener("pointerup", () => {
       } else {
         drag.clickedVideoEl.pause();
       }
+      return;
+    }
+    if (__SITE__ && viewing) {
+      dropTargetBoxId = null;
+      glideHome(drag.cardId);
       return;
     }
     const card = spatialIndex.cardById.get(drag.cardId);
@@ -4949,6 +5009,7 @@ wireDeleteBtn.addEventListener("click", () => {
 
 // ---- HUD Button Events ----
 function syncFieldUrl(): void {
+  if (viewing) return;
   if (__SITE__) writePref("tinking:last-field", currentField);
   try {
     const u = new URL(window.location.href);
@@ -6066,6 +6127,7 @@ function noteCameraMoved(): void {
 }
 
 function saveCamera(): void {
+  if (viewing) return;
   const wait = camMovedAt + 400 - performance.now();
   if (wait > 0) {
     camSaveTimer = window.setTimeout(saveCamera, wait);
@@ -6217,6 +6279,7 @@ function readPref(key: string): string | null {
   }
 }
 function writePref(key: string, v: string): void {
+  if (viewing) return;
   try {
     localStorage.setItem(key, v);
   } catch {
@@ -7239,9 +7302,39 @@ function showBootError(e: unknown): void {
   document.body.append(box);
 }
 
+/** A shared Field (site build, inside the link page's frame): its picture, then the walk. */
+async function bootView(): Promise<void> {
+  if (VIEW_TOP || !VIEW) return;
+  await transport.init();
+  const engine = transport.engine;
+  currentField = engine ? engine.defaultField(null) : VIEW.s;
+  const got = engine ? await transport.sync({ action: "get", field: currentField }).catch(() => null) : null;
+  setBootLoading(false);
+  if (!got) {
+    showViewMissing();
+    return;
+  }
+  // Heights measured, every Tink in place: then the opening view.
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  startView(VIEW, {
+    camera: () => ({ ...camera }),
+    setCamera(c) {
+      camera = { x: c.x, y: c.y, zoom: clampZoom(c.zoom) };
+      applyCameraTransform();
+      scheduleViewportFrame();
+    },
+    settle: () => syncViewportDomOrMacro(),
+    fit: fitTarget,
+    rect: (id) => getRectForNode(snapshot.doc, id, measuredCardHeights, spatialIndex),
+    cardEl: (id) => getMountedCardEl(id),
+    toast: showToast,
+  });
+}
+
 async function boot(): Promise<void> {
   applyTheme(themePref(), false);
   document.documentElement.dataset.bg = backgroundPref();
+  if (__SITE__ && viewing) return bootView();
   updateFieldButton();
   if (__SITE__) setupSite();
 
@@ -7270,6 +7363,12 @@ async function boot(): Promise<void> {
   if (__SITE__) watchStorage();
   if (transport.engine && !qField) {
     currentField = transport.engine.defaultField(readPref("tinking:last-field"));
+    updateFieldButton();
+  }
+  if (__SITE__ && IMPORT && transport.engine) {
+    // Make it yours: the shared Field arrives as a new Field of this browser and opens.
+    const id = await runImport(IMPORT, (payload) => transport.call(payload), showToast);
+    if (id) currentField = id;
     updateFieldButton();
   }
   if (transport.mode === "http" || transport.mode === "browser") {

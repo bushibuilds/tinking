@@ -1,0 +1,157 @@
+// The engine side of a shared Field (site build only). View mode: the Field lives in memory,
+// read from `/api/f/h/s`, and the engine answers reads only. Make it yours: the Field and its
+// files are fetched for the browser engine to keep.
+import { readingOrder } from "../engine/order.js";
+import { PUBLISH_LIMITS, parsePublished, publishedFiles, publishedToDocument, type PublishedField } from "../engine/published.js";
+import { FieldStore } from "../engine/runtime.js";
+import { handleAppSync, type AppSyncRequest } from "../mcp/sync.js";
+import type { LocalEngine } from "./transport.js";
+import { SLUG, viewInfo, type ViewTarget } from "./view.js";
+
+const REFUSED = "This is a shared Field: nothing in it can change. Make it yours to change it.";
+/** app_sync actions the view answers, in memory. */
+const READS = new Set(["get", "search", "report_heights"]);
+
+const enc = encodeURIComponent;
+
+async function readCapped(res: Response, cap: number): Promise<Uint8Array> {
+  const declared = Number(res.headers.get("content-length") || 0);
+  if (declared > cap) throw new Error("too big");
+  const reader = res.body?.getReader();
+  if (!reader) {
+    const b = new Uint8Array(await res.arrayBuffer());
+    if (b.byteLength > cap) throw new Error("too big");
+    return b;
+  }
+  const parts: Uint8Array[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > cap) {
+      void reader.cancel();
+      throw new Error("too big");
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n);
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.byteLength;
+  }
+  return out;
+}
+
+/** The published Field at `/api/f/h/s`, read with the kernel. Throws on anything else. */
+async function fetchPublished(h: string, s: string): Promise<{ field: PublishedField; by: string }> {
+  const res = await fetch(`/api/f/${enc(h)}/${enc(s)}`, { credentials: "omit" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  // The reply wraps the Field with a few short keys.
+  const text = new TextDecoder().decode(await readCapped(res, PUBLISH_LIMITS.docBytes + 4096));
+  const body = JSON.parse(text) as { field?: unknown; by?: unknown };
+  if (!body || typeof body !== "object") throw new Error("not a shared Field");
+  return { field: parsePublished(body.field), by: typeof body.by === "string" && /^[a-z0-9][a-z0-9-]{1,30}$/.test(body.by) ? body.by : h };
+}
+
+const notShared = (to: string) => ({
+  exists: false,
+  notShared: true,
+  field: to,
+  title: to,
+  cardCount: 0,
+  boxCount: 0,
+  wireCount: 0,
+  miniNodes: [],
+  miniWires: [],
+});
+
+/** The engine of view mode: an in-memory store holding the shared Field; reads only. */
+export function createViewEngine(t: ViewTarget): LocalEngine {
+  const store = new FieldStore("/view");
+  let files = new Set<string>();
+  const peeks = new Map<string, Promise<unknown>>();
+
+  const ready = fetchPublished(t.h, t.s).then(
+    ({ field, by }) => {
+      const doc = publishedToDocument(field);
+      doc.name = t.s;
+      store.save(doc, false);
+      files = new Set(publishedFiles(field));
+      viewInfo.title = field.title || t.s;
+      viewInfo.by = by;
+      viewInfo.order = readingOrder(field);
+    },
+    (e) => {
+      console.warn("Tinking could not read this shared Field:", e);
+      viewInfo.failed = true;
+    },
+  );
+
+  /** A portal's target: another shared Field of the same person, or "not shared". */
+  const peek = (to: string): Promise<unknown> => {
+    let hit = peeks.get(to);
+    if (hit) return hit;
+    hit = (async () => {
+      if (!SLUG.test(to)) return notShared(to);
+      try {
+        if (to !== t.s) {
+          const { field } = await fetchPublished(t.h, to);
+          const doc = publishedToDocument(field);
+          doc.name = to;
+          store.save(doc, false);
+        }
+        viewInfo.shared.add(to);
+        return await handleAppSync(store, { action: "peek_field", field: t.s, to } as AppSyncRequest, { cwd: "/" });
+      } catch {
+        return notShared(to);
+      }
+    })();
+    peeks.set(to, hit);
+    return hit;
+  };
+
+  return {
+    ready,
+    async request(tool, body) {
+      await ready;
+      if (viewInfo.failed || tool !== "app_sync") throw new Error(REFUSED);
+      const action = String(body.action);
+      if (action === "peek_field") return { structuredContent: await peek(String(body.to ?? "")) };
+      if (!READS.has(action)) throw new Error(REFUSED);
+      const result = (await handleAppSync(store, { ...body, field: t.s } as unknown as AppSyncRequest, { cwd: "/" })) as unknown as Record<string, unknown>;
+      // Nothing here waits to be adopted: the Tinks look as they did for their owner.
+      for (const k of ["cardTrust", "wireTrust", "cardTrustDelta", "wireTrustDelta"]) {
+        const m = result[k] as Record<string, string> | undefined;
+        if (m) for (const id of Object.keys(m)) m[id] = "owner";
+      }
+      return { structuredContent: result };
+    },
+    defaultField: () => t.s,
+    assetUrl: (id) => (files.has(id) ? `/api/f/${enc(t.h)}/${enc(t.s)}/files/${enc(id)}` : null),
+    onRemoteChange() {},
+  };
+}
+
+/**
+ * Make it yours: the shared Field and its files. Each file goes into the browser engine's store
+ * under the id the Field names (the engine checks the bytes give that id); one that cannot be
+ * fetched, is too big, or is not what its id says is left out, and the Tink shows it missing.
+ */
+export async function fetchForImport(engine: LocalEngine, t: ViewTarget): Promise<{ text: string; title: string }> {
+  const { field } = await fetchPublished(t.h, t.s);
+  let total = 0;
+  for (const id of publishedFiles(field).slice(0, PUBLISH_LIMITS.files)) {
+    try {
+      const res = await fetch(`/api/f/${enc(t.h)}/${enc(t.s)}/files/${enc(id)}`, { credentials: "omit" });
+      if (!res.ok) continue;
+      const bytes = await readCapped(res, Math.min(PUBLISH_LIMITS.fileBytes, PUBLISH_LIMITS.totalBytes - total));
+      await engine.request("app_put_asset", { assetId: id, bytes });
+      total += bytes.byteLength;
+    } catch {
+      // left missing
+    }
+  }
+  return { text: JSON.stringify(field), title: field.title || t.s };
+}
