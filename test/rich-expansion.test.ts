@@ -1243,7 +1243,7 @@ describe("A post shows its text and picture at once; its video lands later", () 
   type Gate = ReturnType<typeof gate>;
 
   const xFetch =
-    (id: number, video: Gate): typeof fetch =>
+    (id: number, video: Gate, type = "video"): typeof fetch =>
     async (input, init) => {
       const u = new URL(String(input instanceof Request ? input.url : input));
       if (u.hostname === "cdn.syndication.twimg.com") {
@@ -1252,7 +1252,7 @@ describe("A post shows its text and picture at once; its video lands later", () 
             text: `post ${id} https://t.co/x`,
             user: { name: "A", screen_name: "a" },
             mediaDetails: [{
-              type: "video",
+              type,
               url: "https://t.co/x",
               media_url_https: `https://pbs.twimg.com/media/${id}.jpg`,
               video_info: { variants: [{ bitrate: 800_000, content_type: "video/mp4", url: V(id) }] },
@@ -1265,8 +1265,8 @@ describe("A post shows its text and picture at once; its video lands later", () 
       if (u.hostname === "video.twimg.com") return video.answer(u.href, init ?? {});
       return new Response("no", { status: 404 });
     };
-  const addPost = (store: FieldStore, id: number, video: Gate, cardId?: string) =>
-    store.addLink("main", { url: POST(id), cardId, customFetch: xFetch(id, video), author: "user" });
+  const addPost = (store: FieldStore, id: number, video: Gate, cardId?: string, type?: string) =>
+    store.addLink("main", { url: POST(id), cardId, customFetch: xFetch(id, video, type), author: "user" });
   const cardOf = (store: FieldStore, cardId: string) => store.load("main").cards.find((c) => c.id === cardId);
   const linkOf = (store: FieldStore, cardId: string, id: number) => cardOf(store, cardId)?.meta?.unfurls?.[POST(id)];
   const videoOf = (store: FieldStore, cardId: string, id: number) => linkOf(store, cardId, id)?.social?.videoAssetId;
@@ -1380,6 +1380,43 @@ describe("A post shows its text and picture at once; its video lands later", () 
       assert.equal(cardOf(store, card.id)?.text, `my words\n${POST(7)}`);
       assert.equal(cardOf(store, card.id)?.author, "user");
       assert.equal(linkOf(store, card.id, 7)?.social?.text, "post 7");
+    });
+  });
+
+  it("the late write sets isGif for a GIF post and a new updatedAt, so the open page redraws the Tink", { timeout: 8_000 }, async () => {
+    await withStore(async (store) => {
+      const video = gate();
+      const { card } = await addPost(store, 11, video, undefined, "animated_gif");
+      const first = cardOf(store, card.id)!.updatedAt;
+      assert.equal(linkOf(store, card.id, 11)?.social?.isGif, undefined);
+      await sleep(5);
+      video.go();
+      await until(() => !!videoOf(store, card.id, 11), "the video");
+      assert.equal(linkOf(store, card.id, 11)?.social?.isGif, true);
+      assert.notEqual(cardOf(store, card.id)!.updatedAt, first);
+    });
+  });
+
+  it("writes nothing when the link already has a video by the time its download ends", { timeout: 8_000 }, async () => {
+    videoNet.atOnce = 1; // so the post after it ends after it
+    await withStore(async (store, dir) => {
+      const video = gate();
+      const { card } = await addPost(store, 12, video);
+      await until(() => video.asked.length === 1, "the download to begin");
+      const link = linkOf(store, card.id, 12)!;
+      store.putCard("main", {
+        id: card.id,
+        text: cardOf(store, card.id)!.text,
+        author: "user",
+        meta: { unfurls: { [POST(12)]: { ...link, social: { ...link.social!, videoAssetId: "0123456789-mine.mp4" } } } },
+      });
+      const after = gate();
+      after.go();
+      const last = await addPost(store, 13, after);
+      video.go();
+      await until(() => !!videoOf(store, last.card.id, 13), "the post after it");
+      assert.equal(videoOf(store, card.id, 12), "0123456789-mine.mp4");
+      assert.equal(mp4s(dir).some((n) => n.includes("x-12.mp4")), false);
     });
   });
 

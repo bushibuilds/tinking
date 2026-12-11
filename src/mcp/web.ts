@@ -631,6 +631,7 @@ export async function startWebServer(opts: {
   const url = `http://127.0.0.1:${actualPort}`;
 
   const close = async (): Promise<void> => {
+    store.close();
     clearInterval(keepalive);
     if (fieldDebounce) clearTimeout(fieldDebounce);
     if (presenceDebounce) clearTimeout(presenceDebounce);
