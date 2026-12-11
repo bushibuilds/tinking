@@ -82,6 +82,7 @@ import {
   sanitizeFilename,
   storeAssetBuffer,
   unfurlUrl,
+  type LaterVideo,
 } from "./media.js";
 import { appendAgentFollowUp, isOptionsOnlyChange, parseCard, lastBreak, toggleTodoInText, trimEnds } from "./parser.js";
 import {
@@ -2391,6 +2392,9 @@ export class FieldStore {
     { mtimeMs: number; size: number; rawJson: string; doc: FieldDocument }
   >();
 
+  /** Ends the video downloads this store is waiting on; no write follows. */
+  private readonly closing = new AbortController();
+
   constructor(dataDir: string) {
     this.dataDir = path.resolve(dataDir);
     this.fieldsDir = path.join(this.dataDir, "fields");
@@ -2401,6 +2405,11 @@ export class FieldStore {
 
   getDataDir(): string {
     return this.dataDir;
+  }
+
+  /** Stops what this store still has in flight (a post's video waiting or downloading): nothing is written after. */
+  close(): void {
+    this.closing.abort();
   }
 
   attachSupervisor(supervisor: DispatchSupervisor): void {
@@ -3886,8 +3895,10 @@ export class FieldStore {
       allowLoopbackForTests?: boolean;
     },
   ): Promise<{ card: Card; unfurl: UnfurledLink }> {
+    let video: LaterVideo | undefined;
     const unfurl = await unfurlUrl(this.dataDir, input.url, input.customFetch, {
       allowLoopbackForTests: input.allowLoopbackForTests,
+      later: (v) => (video = v),
     });
 
     const card = withFieldLock(this.dataDir, fieldName, () => {
@@ -3974,7 +3985,45 @@ export class FieldStore {
       return created;
     });
 
+    if (video) void this.addLateVideo(fieldName, card.id, input.url, video);
     return { card, unfurl };
+  }
+
+  /**
+   * A post's video, written when its download ends, the way addLink's first write is: by the
+   * engine, one undo step, the Tink's updatedAt. Only the video is added to that link, and only
+   * while the Tink still holds the link with no video; otherwise nothing is written or kept.
+   */
+  private async addLateVideo(fieldName: string, cardId: string, url: string, video: LaterVideo): Promise<void> {
+    const linkOf = (doc: FieldDocument) => {
+      const card = doc.cards.find((c) => c.id === cardId);
+      const link = card?.text.includes(url) ? card.meta?.unfurls?.[url] : undefined;
+      return card && link?.social && !link.social.videoAssetId ? { card, link, social: link.social } : null;
+    };
+    const stop = this.closing.signal;
+    try {
+      const buf = await video.download(() => !stop.aborted && !!linkOf(this.loadReadOnly(fieldName)), stop);
+      if (!buf || stop.aborted) return;
+      withFieldLock(this.dataDir, fieldName, () => {
+        const doc = this.load(fieldName);
+        const found = linkOf(doc);
+        if (!found) return;
+        const { card, link, social } = found;
+        const videoAssetId = storeAssetBuffer(this.dataDir, video.filename, "video/mp4", buf).assetId;
+        card.meta = {
+          ...card.meta,
+          unfurls: {
+            ...card.meta?.unfurls,
+            [url]: { ...link, social: { ...social, videoAssetId, ...(video.isGif ? { isGif: true } : {}) } },
+          },
+        };
+        card.updatedAt = new Date().toISOString();
+        markWiredAiCardsStale(doc, card);
+        this.save(doc, true);
+      });
+    } catch {
+      // The post keeps its picture.
+    }
   }
 
   claimStep(

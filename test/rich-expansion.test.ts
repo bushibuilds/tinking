@@ -850,9 +850,14 @@ describe("A post's video comes from X's video host only, within one time limit, 
   const MP4 = (tag: string) => Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypmp42"), Buffer.from(tag)]);
   const mp4 = (tag: string) => new Response(MP4(tag), { headers: { "content-type": "video/mp4" } });
   const redirect = (to: string) => new Response(null, { status: 302, headers: { location: to } });
-  /** Answers only when the request is given up on, as a real fetch does then. */
+  /** What each test leaves running is ended when it ends, so a test that breaks fails and the file ends. */
+  const ends = new Set<() => void>();
+  /** Answers only when the request is given up on (as a real fetch does then), or when the test ends. */
   const never = (init: RequestInit) =>
-    new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
+    new Promise<Response>((_, reject) => {
+      init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      ends.add(() => reject(new Error("the test ended")));
+    });
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
   let dir = "";
   let realLookup: typeof dns.promises.lookup;
@@ -908,12 +913,14 @@ describe("A post's video comes from X's video host only, within one time limit, 
     (dns.promises as { lookup: unknown }).lookup = async () => [{ address: "93.184.216.34", family: 4 }];
   });
   afterEach(() => {
+    for (const end of ends) end();
+    ends.clear();
     (dns.promises as { lookup: unknown }).lookup = realLookup;
     videoNet.limitMs = 30_000;
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("follows no redirect off https://video.twimg.com, saves nothing from it and tries the next address", async () => {
+  it("follows no redirect off https://video.twimg.com, saves nothing from it and tries the next address", { timeout: 10_000 }, async () => {
     for (const away of [
       "https://evil.example/stolen.mp4",
       "https://video.twimg.com.evil.example/a.mp4",
@@ -937,7 +944,7 @@ describe("A post's video comes from X's video host only, within one time limit, 
     nothingElsewhere();
   });
 
-  it("asks no first address with a user name or a port, and follows a redirect that stays on https://video.twimg.com", async () => {
+  it("asks no first address with a user name or a port, and follows a redirect that stays on https://video.twimg.com", { timeout: 10_000 }, async () => {
     const first = await unfurlWith(
       ["https://u:p@video.twimg.com/a.mp4", "https://video.twimg.com:8443/b.mp4", V("/good.mp4")],
       (u) => (u === V("/good.mp4") ? mp4("good") : mp4("elsewhere")),
@@ -950,7 +957,7 @@ describe("A post's video comes from X's video host only, within one time limit, 
     assert.equal(saved(moved.r.social?.videoAssetId), "moved");
   });
 
-  it("tries the next address when one is refused, stops at the first saved, and stores an .mp4 of type video/mp4", async () => {
+  it("tries the next address when one is refused, stops at the first saved, and stores an .mp4 of type video/mp4", { timeout: 10_000 }, async () => {
     const { r, asked } = await unfurlWith([V("/1.mp4"), V("/2.mp4"), V("/3.mp4")], (u) =>
       u === V("/1.mp4") ? new Response("<html></html>", { headers: { "content-type": "text/html" } }) : mp4(u.slice(-5)),
     );
@@ -962,7 +969,55 @@ describe("A post's video comes from X's video host only, within one time limit, 
     assert.ok(r.previewAssetId);
   });
 
-  it("cancels the body of a response it gives up on", async () => {
+  /** A 302 with a 60 MiB body, counting what is read of it. */
+  const bigRedirect = (to: string, log: { read: number; cancelled: number }) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        pull(c) {
+          if (log.read >= 60 * 1024 * 1024) return c.close();
+          log.read += 64 * 1024;
+          c.enqueue(new Uint8Array(64 * 1024));
+        },
+        cancel: () => void log.cancelled++,
+      }),
+      { status: 302, headers: { location: to } },
+    );
+
+  it("cancels the body of every redirect, followed or refused, for the video and for the other callers", { timeout: 10_000 }, async () => {
+    const log = { read: 0, cancelled: 0 };
+    const { r } = await unfurlWith([V("/away.mp4"), V("/moved.mp4")], (u) =>
+      u === V("/away.mp4")
+        ? bigRedirect("https://evil.example/a.mp4", log)
+        : u === V("/moved.mp4")
+          ? bigRedirect(V("/ok.mp4"), log)
+          : mp4("ok"),
+    );
+    assert.equal(saved(r.social?.videoAssetId), "ok");
+    assert.equal(log.cancelled, 2, "both redirects' bodies are cancelled");
+    assert.ok(log.read < 300 * 1024, `read ${log.read} bytes of the redirects' bodies`);
+
+    // A web page and its preview picture, each behind a redirect.
+    const page = { read: 0, cancelled: 0 };
+    const f: typeof fetch = async (input) => {
+      const u = String(input instanceof Request ? input.url : input);
+      if (u === "https://site.example/a") return bigRedirect("https://site.example/page", page);
+      if (u === "https://site.example/page") {
+        return new Response('<html><head><title>T</title><meta property="og:image" content="https://site.example/i"></head></html>', {
+          headers: { "content-type": "text/html" },
+        });
+      }
+      if (u === "https://site.example/i") return bigRedirect("https://site.example/i.png", page);
+      if (u === "https://site.example/i.png") return new Response(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0]), { headers: { "content-type": "image/png" } });
+      return new Response("no", { status: 404 });
+    };
+    const link = await unfurlUrl(dir, "https://site.example/a", f);
+    assert.equal(link.title, "T");
+    assert.ok(link.previewAssetId);
+    assert.equal(page.cancelled, 2);
+    assert.ok(page.read < 300 * 1024, `read ${page.read} bytes`);
+  });
+
+  it("cancels the body of a response it gives up on", { timeout: 10_000 }, async () => {
     const cancelled: string[] = [];
     const body = (name: string) =>
       new ReadableStream<Uint8Array>({
@@ -980,7 +1035,7 @@ describe("A post's video comes from X's video host only, within one time limit, 
     assert.equal(saved(r.social?.videoAssetId), "ok");
   });
 
-  it("three addresses that never finish end at one limit, with the picture and no video", { timeout: 10_000 }, async () => {
+  it("three addresses that never finish end at one limit, with the picture and no video", { timeout: 3_000 }, async () => {
     videoNet.limitMs = 100;
     const { r, asked, ms } = await unfurlWith([V("/1.mp4"), V("/2.mp4"), V("/3.mp4")], (_u, init) => never(init));
     assert.deepEqual(asked, [V("/1.mp4")], "no address is tried after the limit");
@@ -990,7 +1045,7 @@ describe("A post's video comes from X's video host only, within one time limit, 
     assert.equal("isGif" in (r.social ?? {}), false);
   });
 
-  it("a slow first address leaves the second only what is left of the limit", { timeout: 10_000 }, async () => {
+  it("a slow first address leaves the second only what is left of the limit", { timeout: 3_000 }, async () => {
     videoNet.limitMs = 400;
     let secondHad = -1;
     const { r, asked } = await unfurlWith([V("/slow.mp4"), V("/second.mp4")], async (u, init) => {
@@ -1006,7 +1061,7 @@ describe("A post's video comes from X's video host only, within one time limit, 
     assert.equal("videoAssetId" in (r.social ?? {}), false);
   });
 
-  it("after the limit no bytes arrive", { timeout: 10_000 }, async () => {
+  it("after the limit no bytes arrive", { timeout: 3_000 }, async () => {
     videoNet.limitMs = 100;
     let sent = 0;
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -1018,6 +1073,10 @@ describe("A post's video comes from X's video host only, within one time limit, 
             c.enqueue(new Uint8Array(512));
             sent += 512;
           }, 10);
+          ends.add(() => {
+            clearInterval(timer);
+            c.error(new Error("the test ended"));
+          });
           init.signal?.addEventListener("abort", () => {
             clearInterval(timer);
             c.error(init.signal?.reason);
@@ -1036,7 +1095,7 @@ describe("A post's video comes from X's video host only, within one time limit, 
     assert.equal("videoAssetId" in (r.social ?? {}), false);
   });
 
-  it("eight posts at once: two downloads at a time, all eight end, in the order they came; pictures do not wait", async () => {
+  it("eight posts at once: two downloads at a time, all eight end, in the order they came; pictures do not wait", { timeout: 10_000 }, async () => {
     let inFlight = 0;
     let most = 0;
     const started: string[] = [];
@@ -1130,5 +1189,249 @@ describe("The sync delta", () => {
         mock.timers.reset();
       }
     });
+  });
+});
+
+describe("A post shows its text and picture at once; its video lands later", () => {
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  const POST = (id: number) => `https://x.com/a/status/${id}`;
+  const V = (id: number) => `https://video.twimg.com/v${id}.mp4`;
+  const MP4 = (tag: string) => Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypmp42"), Buffer.from(tag)]);
+  const ends = new Set<() => void>();
+  let realLookup: typeof dns.promises.lookup;
+
+  /**
+   * Video answers the test lets go: each waits for `go()`, gives up as a real fetch does when its
+   * request is given up on, and ends when the test ends. `asked` and `stopped` record the addresses.
+   */
+  function gate() {
+    let open = false;
+    const waiting = new Set<() => void>();
+    const asked: string[] = [];
+    const stopped: string[] = [];
+    let inFlight = 0;
+    let most = 0;
+    const answer = (u: string, init: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        asked.push(u);
+        most = Math.max(most, ++inFlight);
+        const send = () => {
+          inFlight--;
+          resolve(new Response(MP4(u), { headers: { "content-type": "video/mp4" } }));
+        };
+        init.signal?.addEventListener("abort", () => {
+          stopped.push(u);
+          inFlight--;
+          reject(init.signal?.reason);
+        });
+        ends.add(() => reject(new Error("the test ended")));
+        if (open) send();
+        else waiting.add(send);
+      });
+    return {
+      answer,
+      asked,
+      stopped,
+      most: () => most,
+      go() {
+        open = true;
+        for (const send of waiting) send();
+        waiting.clear();
+      },
+    };
+  }
+  type Gate = ReturnType<typeof gate>;
+
+  const xFetch =
+    (id: number, video: Gate): typeof fetch =>
+    async (input, init) => {
+      const u = new URL(String(input instanceof Request ? input.url : input));
+      if (u.hostname === "cdn.syndication.twimg.com") {
+        return new Response(
+          JSON.stringify({
+            text: `post ${id} https://t.co/x`,
+            user: { name: "A", screen_name: "a" },
+            mediaDetails: [{
+              type: "video",
+              url: "https://t.co/x",
+              media_url_https: `https://pbs.twimg.com/media/${id}.jpg`,
+              video_info: { variants: [{ bitrate: 800_000, content_type: "video/mp4", url: V(id) }] },
+            }],
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+      }
+      if (u.hostname === "pbs.twimg.com") return new Response(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, id % 256]), { headers: { "content-type": "image/jpeg" } });
+      if (u.hostname === "video.twimg.com") return video.answer(u.href, init ?? {});
+      return new Response("no", { status: 404 });
+    };
+  const addPost = (store: FieldStore, id: number, video: Gate, cardId?: string) =>
+    store.addLink("main", { url: POST(id), cardId, customFetch: xFetch(id, video), author: "user" });
+  const cardOf = (store: FieldStore, cardId: string) => store.load("main").cards.find((c) => c.id === cardId);
+  const linkOf = (store: FieldStore, cardId: string, id: number) => cardOf(store, cardId)?.meta?.unfurls?.[POST(id)];
+  const videoOf = (store: FieldStore, cardId: string, id: number) => linkOf(store, cardId, id)?.social?.videoAssetId;
+  const mp4s = (dir: string) => (fs.existsSync(path.join(dir, "assets")) ? fs.readdirSync(path.join(dir, "assets")).filter((n) => n.endsWith(".mp4")) : []);
+  const until = async (ok: () => boolean, what: string) => {
+    const t0 = Date.now();
+    while (!ok()) {
+      if (Date.now() - t0 > 4_000) throw new Error(`waited 4 s for ${what}`);
+      await sleep(5);
+    }
+  };
+  /** A store whose first write is done, so each later write is one undo step. */
+  const withStore = (fn: (store: FieldStore, dir: string) => Promise<void>) =>
+    withTempStore(async (store, dir) => {
+      store.putCard("main", { text: "first", author: "user" });
+      try {
+        await fn(store, dir);
+      } finally {
+        store.close();
+      }
+    });
+
+  beforeEach(() => {
+    realLookup = dns.promises.lookup;
+    (dns.promises as { lookup: unknown }).lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+  });
+  afterEach(() => {
+    for (const end of ends) end();
+    ends.clear();
+    (dns.promises as { lookup: unknown }).lookup = realLookup;
+    videoNet.atOnce = 2;
+  });
+
+  it("20 posts at once: every Tink has its text and picture before any video is done, then every video lands", { timeout: 8_000 }, async () => {
+    await withStore(async (store) => {
+      const video = gate();
+      const added = await Promise.all(Array.from({ length: 20 }, (_, i) => addPost(store, 100 + i, video)));
+      for (const [i, { card }] of added.entries()) {
+        const c = cardOf(store, card.id)!;
+        assert.ok(c.text.includes(POST(100 + i)));
+        assert.ok(linkOf(store, card.id, 100 + i)?.previewAssetId, "the picture is on the Tink");
+        assert.equal(linkOf(store, card.id, 100 + i)?.social?.text, `post ${100 + i}`);
+        assert.equal(videoOf(store, card.id, 100 + i), undefined, "no video is done yet");
+      }
+      video.go();
+      await until(() => added.every(({ card }, i) => videoOf(store, card.id, 100 + i)), "every video");
+      assert.equal(video.most(), 2);
+      for (const [i, { card }] of added.entries()) assert.match(String(videoOf(store, card.id, 100 + i)), new RegExp(`-x-${100 + i}\\.mp4$`));
+    });
+  });
+
+  it("a slow pair at the head of the line does not delay the others' pictures", { timeout: 8_000 }, async () => {
+    await withStore(async (store) => {
+      const slow = gate();
+      const quick = gate();
+      const head = await Promise.all([addPost(store, 1, slow), addPost(store, 2, slow)]);
+      await until(() => slow.asked.length === 2, "the slow pair to start");
+      const rest = await Promise.all([3, 4, 5].map((id) => addPost(store, id, quick)));
+      for (const [i, { card }] of rest.entries()) assert.ok(linkOf(store, card.id, 3 + i)?.previewAssetId);
+      assert.equal(quick.asked.length, 0, "the others wait for a place in the line");
+      quick.go();
+      slow.go();
+      await until(() => [...head, ...rest].every(({ card }, i) => videoOf(store, card.id, 1 + i)), "every video");
+    });
+  });
+
+  it("writes nothing and keeps no file when the Tink or its link is gone; a download not yet begun is not started", { timeout: 8_000 }, async () => {
+    videoNet.atOnce = 1; // one at a time, so the order of the line is the order things end
+    for (const change of ["delete the Tink", "remove the link", "replace the link"] as const) {
+      await withStore(async (store, dir) => {
+        const ahead = gate();
+        const target = gate();
+        const after = gate();
+        await addPost(store, 1, ahead);
+        const { card } = await addPost(store, 2, target);
+        const last = await addPost(store, 3, after);
+        if (change === "delete the Tink") store.deleteCard("main", card.id);
+        else store.putCard("main", { id: card.id, text: change === "remove the link" ? "just words" : `see ${POST(9)}`, author: "user" });
+        ahead.go();
+        target.go();
+        after.go();
+        await until(() => !!videoOf(store, last.card.id, 3), "the post after it");
+        assert.deepEqual(target.asked, [], `${change}: not started`);
+        assert.equal(mp4s(dir).some((n) => n.includes("x-2.mp4")), false, `${change}: no file`);
+        if (change !== "delete the Tink") assert.equal(videoOf(store, card.id, 2), undefined);
+      });
+    }
+    // Deleted while its download runs: it finishes, nothing is written, no file is kept.
+    await withStore(async (store, dir) => {
+      const target = gate();
+      const after = gate();
+      const { card } = await addPost(store, 2, target);
+      const last = await addPost(store, 3, after);
+      await until(() => target.asked.length === 1, "the download to begin");
+      store.deleteCard("main", card.id);
+      target.go();
+      after.go();
+      await until(() => !!videoOf(store, last.card.id, 3), "the post after it");
+      assert.equal(mp4s(dir).some((n) => n.includes("x-2.mp4")), false);
+    });
+  });
+
+  it("an edit of the Tink's text during the download is kept, and the video arrives", { timeout: 8_000 }, async () => {
+    await withStore(async (store) => {
+      const video = gate();
+      const { card } = await addPost(store, 7, video);
+      await until(() => video.asked.length === 1, "the download to begin");
+      store.putCard("main", { id: card.id, text: `my words\n${POST(7)}`, author: "user" });
+      video.go();
+      await until(() => !!videoOf(store, card.id, 7), "the video");
+      assert.equal(cardOf(store, card.id)?.text, `my words\n${POST(7)}`);
+      assert.equal(cardOf(store, card.id)?.author, "user");
+      assert.equal(linkOf(store, card.id, 7)?.social?.text, "post 7");
+    });
+  });
+
+  it("the late write is one undo step, as the first write is", { timeout: 8_000 }, async () => {
+    await withStore(async (store) => {
+      const video = gate();
+      video.go();
+      const { card } = await addPost(store, 8, video);
+      await until(() => !!videoOf(store, card.id, 8), "the video");
+      store.undo("main");
+      assert.ok(linkOf(store, card.id, 8)?.previewAssetId, "undo takes the video away and keeps the post");
+      assert.equal(videoOf(store, card.id, 8), undefined);
+      store.undo("main");
+      assert.equal(cardOf(store, card.id), undefined, "a second undo takes the post away");
+      store.redo("main");
+      assert.equal(videoOf(store, card.id, 8), undefined);
+      store.redo("main");
+      assert.ok(videoOf(store, card.id, 8), "redo brings the video back");
+    });
+  });
+
+  it("closing the store while a video waits or downloads: nothing written after, nothing printed", { timeout: 8_000 }, async () => {
+    videoNet.atOnce = 1;
+    const printed: unknown[] = [];
+    const [warn, error] = [console.warn, console.error];
+    console.warn = console.error = (...a: unknown[]) => void printed.push(a);
+    try {
+      await withStore(async (store, dir) => {
+        const running = gate();
+        const waiting = gate();
+        const a = await addPost(store, 1, running);
+        const b = await addPost(store, 2, waiting);
+        await until(() => running.asked.length === 1, "the first download to begin");
+        const other = new FieldStore(dir);
+        const after = gate();
+        after.go();
+        const c = await addPost(other, 3, after);
+        store.close();
+        assert.deepEqual(running.stopped, [V(1)], "the running download is stopped");
+        running.go();
+        waiting.go();
+        await until(() => !!videoOf(other, c.card.id, 3), "a later post of another store");
+        assert.deepEqual(waiting.asked, [], "the waiting one is not started");
+        assert.equal(videoOf(store, a.card.id, 1), undefined);
+        assert.equal(videoOf(store, b.card.id, 2), undefined);
+        assert.deepEqual(mp4s(dir).filter((n) => !n.includes("x-3.mp4")), []);
+        other.close();
+      });
+    } finally {
+      console.warn = warn;
+      console.error = error;
+    }
+    assert.deepEqual(printed, []);
   });
 });

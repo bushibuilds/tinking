@@ -624,6 +624,8 @@ async function fetchWithSafeRedirects(
       if (!loc) {
         return { response, finalUrl: currentUrl };
       }
+      // A redirect's own body is never read.
+      await response.body?.cancel().catch(() => {});
       if (hop === MAX_REDIRECTS) {
         throw new Error(`Too many redirects while unfurling ${rawUrl}`);
       }
@@ -760,11 +762,25 @@ function extractAllMetaContents(html: string, keys: string[]): string[] {
   return out;
 }
 
+/** A post's video, fetched after the post is written: in the line of two, within the one limit. */
+export interface LaterVideo {
+  filename: string;
+  isGif: boolean;
+  /** The file's bytes, or null. `wanted` is asked when its turn comes and before each address; `stop` ends it. */
+  download: (wanted: () => boolean, stop?: AbortSignal) => Promise<Buffer | null>;
+}
+
+interface UnfurlOpts {
+  allowLoopbackForTests?: boolean;
+  /** Given: a post's video is handed here and the post comes back without waiting for it. */
+  later?: (video: LaterVideo) => void;
+}
+
 export const unfurlUrl: (
   dataDir: string,
   rawUrl: string,
   customFetch?: typeof fetch,
-  opts?: { allowLoopbackForTests?: boolean },
+  opts?: UnfurlOpts,
 ) => Promise<UnfurledLink> = __SITE__
   ? async () => {
       throw new Error("URL unfurling requires the local Tinking server");
@@ -773,7 +789,7 @@ export const unfurlUrl: (
       dataDir: string,
       rawUrl: string,
       customFetch?: typeof fetch,
-      opts?: { allowLoopbackForTests?: boolean },
+      opts?: UnfurlOpts,
     ): Promise<UnfurledLink> {
   const fetchFn = customFetch ?? globalThis.fetch;
   const safeOpts = {
@@ -806,21 +822,20 @@ export const unfurlUrl: (
     }
   };
 
-  /** Tries the addresses in order and keeps the first video; all of them within one time limit. */
-  const cacheRemoteVideo = (addresses: string[], filenameHint: string): Promise<string | null> =>
+  /** Tries the addresses in order and gives the first video's bytes; all of them within one time limit. */
+  const downloadVideo = (addresses: string[], wanted: () => boolean = () => true, stop?: AbortSignal): Promise<Buffer | null> =>
     inVideoLine(async () => {
-      const signal = AbortSignal.timeout(videoNet.limitMs);
+      const limit = AbortSignal.timeout(videoNet.limitMs);
+      const signal = stop ? AbortSignal.any([limit, stop]) : limit;
       for (const a of addresses) {
-        if (signal.aborted) break;
+        if (signal.aborted || !wanted()) break;
         let res: Response | undefined;
         try {
           res = (await fetchWithSafeRedirects(a, fetchFn, { ...safeOpts, signal, only: isXVideoAddress })).response;
           const ct = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
           if (res.ok && ct === "video/mp4") {
             const buf = await readResponseBufferWithLimit(res, MAX_VIDEO_UNFURL_BYTES);
-            if (buf.byteLength > 0) {
-              return storeAssetBuffer(dataDir, path.basename(filenameHint) || "video.mp4", "video/mp4", buf).assetId;
-            }
+            if (buf.byteLength > 0) return buf;
           }
         } catch {
           // refused below
@@ -830,6 +845,20 @@ export const unfurlUrl: (
       }
       return null;
     });
+
+  const cacheRemoteVideo = async (addresses: string[], filenameHint: string, isGif = false): Promise<string | null> => {
+    const filename = path.basename(filenameHint) || "video.mp4";
+    if (opts?.later) {
+      opts.later({ filename, isGif, download: (wanted, stop) => downloadVideo(addresses, wanted, stop) });
+      return null;
+    }
+    const buf = await downloadVideo(addresses);
+    try {
+      return buf ? storeAssetBuffer(dataDir, filename, "video/mp4", buf).assetId : null;
+    } catch {
+      return null;
+    }
+  };
 
   const special = await tryUnfurlSpecialUrl(rawUrl, {
     dataDir,

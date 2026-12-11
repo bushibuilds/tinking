@@ -11,8 +11,8 @@ export interface SpecialUnfurlDeps {
   fetchedAt: string;
   fetchText: (url: string, accept?: string) => Promise<string | null>;
   cacheImage: (imgUrl: string, baseUrl: string) => Promise<string | null>;
-  /** Saves the first of these addresses that gives a video; null when none does. */
-  cacheVideo?: (addresses: string[], filenameHint: string) => Promise<string | null>;
+  /** Saves the first of these addresses that gives a video; null when none does (or when it comes later). */
+  cacheVideo?: (addresses: string[], filenameHint: string, isGif: boolean) => Promise<string | null>;
   decodeEntities: (s: string) => string;
 }
 
@@ -505,7 +505,7 @@ export async function tryUnfurlSpecialUrl(
           if (!tries.length) tries = mp4Variants(syn.video?.variants);
           tries = tries.filter(isXVideoAddress).slice(0, 3);
           const saveVideo = async (): Promise<string | null> =>
-            deps.cacheVideo && tries.length ? deps.cacheVideo(tries, `x-${tweetId}.mp4`) : null;
+            deps.cacheVideo && tries.length ? deps.cacheVideo(tries, `x-${tweetId}.mp4`, vid?.type === "animated_gif") : null;
           const [previewAssetId, videoAssetId] = await Promise.all([
             mediaUrl ? deps.cacheImage(String(mediaUrl), rawUrl) : null,
             saveVideo(),
