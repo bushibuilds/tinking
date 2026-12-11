@@ -11,6 +11,7 @@ import {
   randomUUID,
   sleepSync,
 } from "./host.js";
+import { sessionSaw } from "./run-sight.js";
 import { parseFieldBackdrop } from "../types.js";
 import {
   BRAND,
@@ -2389,13 +2390,33 @@ function wordsOf(c: Card): string {
  * - person: a person's own write (the page's sync, the CLI, the store as "user");
  * - agent: an agent's write through a tool (FieldStore.asAgent);
  * - restore: undo or redo, which puts back exactly what the restored state had;
- * - runEnd: the supervisor writing a run's end; reset: a Tink's session started over;
- * - engine: every other save (runs of commands and worked-out Tinks, layout, presence…).
+ * - engine: every other save (runs, a session started over, layout, presence…).
  */
-export type SaveKind = "person" | "agent" | "restore" | "runEnd" | "reset" | "engine";
+export type SaveKind = "person" | "agent" | "restore" | "engine";
+
+/** Over this many characters, a text is not judged and keeps its mark (nothingLeftOf). */
+const MAX_JUDGED_TEXT = 200_000;
 
 /**
- * Three notes on a Tink only the store writes. Whatever a write, a page or a file carries for
+ * Is nothing of `marked` left in `now`? Both lower-cased with all white space out: `now` holds
+ * no 8 characters in a row of `marked` (when `marked` is shorter, not the whole of it). One pass
+ * over each. So a re-typed sentence of the person's own clears a mark, and a copy that was
+ * re-cased, re-wrapped, re-ordered, fenced, cut down or pasted into their paragraph does not.
+ */
+function nothingLeftOf(marked: string, now: string): boolean {
+  if (marked.length > MAX_JUDGED_TEXT || now.length > MAX_JUDGED_TEXT) return false;
+  const squash = (t: string) => t.toLowerCase().replace(/\s+/g, "");
+  const a = squash(marked);
+  const b = squash(now);
+  if (a.length < 8) return !b.includes(a);
+  const runs = new Set<string>();
+  for (let i = 0; i + 8 <= a.length; i++) runs.add(a.slice(i, i + 8));
+  for (let i = 0; i + 8 <= b.length; i++) if (runs.has(b.slice(i, i + 8))) return false;
+  return true;
+}
+
+/**
+ * Two notes on a Tink only the store writes. Whatever a write, a page or a file carries for
  * them is ignored: each is the Field's stored value unless this kind of save may set it, and a
  * Tink new to this file (an import, a copy) starts with none.
  * - personHad: a person's own words on a Tink (a hash of its text, files and links), set by the
@@ -2403,23 +2424,14 @@ export type SaveKind = "person" | "agent" | "restore" | "runEnd" | "reset" | "en
  *   own write puts exactly those words back, the mark goes. Only a person's write sets or uses it.
  * - ownFollowUp: the turn a person's own write appended (a hash). A resumed turn gives it as the
  *   task, the owner's words, though the Tink's text is marked. Only a person's write sets it.
- * - sessionSawCommand: the Tink's session was shown a command's output. Only a run's end sets
- *   it, only starting the session over clears it.
- * A restore takes all three, and the marks, as the restored state had them (FieldStore.writeDoc).
+ * A person's own write also clears the text's mark when nothing of the marked text is left
+ * (nothingLeftOf); the same for a box title or a wire label they rename. A restore takes both
+ * notes, and the marks, as the restored state had them (FieldStore.writeDoc).
+ * What a harness session has been shown is not on the Tink: it is kept by the session
+ * (run-sight.ts), so an old Field's `sessionSawCommand` is moved there on load and dropped.
  */
 function settleStoreOnly(doc: FieldDocument, prev: FieldDocument | null, kind: SaveKind): void {
-  if (kind === "restore") {
-    // The one thing a restore does not take back: a session that has seen a command's output and
-    // goes on (the restored state names the same session) still has. Only a reset clears it.
-    const sessionWas = new Map((prev?.cards ?? []).map((c) => [c.id, c.meta]));
-    for (const c of doc.cards) {
-      const was = sessionWas.get(c.id);
-      if (was?.sessionSawCommand && !c.meta?.sessionSawCommand && was.sessionId && c.meta?.sessionId === was.sessionId) {
-        c.meta = { ...c.meta, sessionSawCommand: true };
-      }
-    }
-    return;
-  }
+  if (kind === "restore") return;
   const cardWas = new Map((prev?.cards ?? []).map((c) => [c.id, c]));
   const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   for (const c of doc.cards) {
@@ -2429,7 +2441,6 @@ function settleStoreOnly(doc: FieldDocument, prev: FieldDocument | null, kind: S
     if (!was && !carries && !(kind === "person" && c.author === "user")) continue;
     let had = was?.meta?.personHad;
     let follow = was?.meta?.ownFollowUp;
-    const saw = kind === "runEnd" || kind === "reset" ? m?.sessionSawCommand : was?.meta?.sessionSawCommand;
     if (kind === "person" && was && c.text !== was.text && c.text.startsWith(was.text)) {
       const last = parseCard(c.text).turns?.at(-1)?.trim();
       if (last && c.text.lastIndexOf(last) >= was.text.length) follow = sha256(last);
@@ -2439,10 +2450,11 @@ function settleStoreOnly(doc: FieldDocument, prev: FieldDocument | null, kind: S
       if (wrote) {
         const words = wordsOf(c);
         if (originOf(m?.textOrigin)) {
-          // Exactly the words the person had: the agent's mark goes.
-          if (had && words === had) {
+          // Exactly the words the person had, or none of the marked words left: the mark goes.
+          if ((had && words === had) || (was && was.text !== c.text && nothingLeftOf(was.text, c.text))) {
             const { textOrigin: _t, ...rest } = c.meta ?? {};
             c.meta = rest;
+            had = words;
           }
         } else {
           had = words;
@@ -2450,10 +2462,42 @@ function settleStoreOnly(doc: FieldDocument, prev: FieldDocument | null, kind: S
       }
     }
     const cur = c.meta ?? {};
-    if (cur.personHad === had && cur.ownFollowUp === follow && cur.sessionSawCommand === saw &&
-      (had !== undefined || !("personHad" in cur)) && (follow !== undefined || !("ownFollowUp" in cur)) && (saw !== undefined || !("sessionSawCommand" in cur))) continue;
-    const { personHad: _h, ownFollowUp: _f, sessionSawCommand: _s, ...rest } = cur;
-    c.meta = { ...rest, ...(had ? { personHad: had } : {}), ...(follow ? { ownFollowUp: follow } : {}), ...(saw ? { sessionSawCommand: true } : {}) };
+    if (cur.personHad === had && cur.ownFollowUp === follow && !("sessionSawCommand" in cur) &&
+      (had !== undefined || !("personHad" in cur)) && (follow !== undefined || !("ownFollowUp" in cur))) continue;
+    const { personHad: _h, ownFollowUp: _f, sessionSawCommand: _s, ...rest } = cur as CardMeta & { sessionSawCommand?: unknown };
+    c.meta = { ...rest, ...(had ? { personHad: had } : {}), ...(follow ? { ownFollowUp: follow } : {}) };
+  }
+  if (kind !== "person" || !prev) return;
+  // A person's rename that leaves nothing of a marked title or label.
+  const boxWas = new Map(prev.boxes.map((b) => [b.id, b.title]));
+  for (const b of doc.boxes) {
+    const t = boxWas.get(b.id);
+    if (b.titleOrigin && t !== undefined && t !== b.title && nothingLeftOf(t, b.title)) delete b.titleOrigin;
+  }
+  const wireWas = new Map(prev.wires.map((w) => [w.id, w.label ?? ""]));
+  for (const w of doc.wires) {
+    const t = wireWas.get(w.id);
+    if (w.labelOrigin && t !== undefined && t !== (w.label ?? "") && nothingLeftOf(t, w.label ?? "")) delete w.labelOrigin;
+  }
+}
+
+/**
+ * A Field saved when a Tink still carried `sessionSawCommand`: that session gets its record
+ * (run-sight.ts), then the flag goes. A record that cannot be written: the Tink stops naming the
+ * session, so it is not resumed unraised.
+ */
+function carryOldSessionFlags(dataDir: string, doc: FieldDocument): void {
+  for (const c of doc.cards) {
+    const m = c.meta as (CardMeta & { sessionSawCommand?: unknown }) | undefined;
+    if (!m || !("sessionSawCommand" in m)) continue;
+    const { sessionSawCommand: flag, ...rest } = m;
+    c.meta = rest;
+    if (flag !== true || !rest.sessionId) continue;
+    try {
+      if (LOCAL_MACHINE) sessionSaw(dataDir, rest.sessionId);
+    } catch {
+      c.meta = { ...rest, sessionId: null, sessionTurnCount: 0 };
+    }
   }
 }
 
@@ -2700,11 +2744,6 @@ export class FieldStore {
     }
   }
 
-  /** The supervisor writes a run's end: only this save sets a Tink's sessionSawCommand. */
-  saveRunEnd(doc: FieldDocument): FieldDocument {
-    return this.asKind("runEnd", () => this.save(doc, false));
-  }
-
   private fieldPath(fieldName: string): string {
     const safe = sanitizeFieldName(fieldName);
     return path.join(this.fieldsDir, `${safe}.field.json`);
@@ -2753,6 +2792,7 @@ export class FieldStore {
       };
       // Saved before the marks: its shape's marks are written on now, and kept from the next save.
       settleOldField(normalized);
+      carryOldSessionFlags(this.dataDir, normalized);
       this.docCache.set(safe, {
         mtimeMs: st.mtimeMs,
         size: st.size,
@@ -2899,10 +2939,9 @@ export class FieldStore {
     if (kind === "restore") {
       // Undo and redo put back what was there and decide nothing: the marks and the notes only
       // the store writes are the restored state's own, compared with nothing now stored (as a
-      // copy's are), save a going session's sight of a command's output (settleStoreOnly).
+      // copy's are). What a session was shown is kept by the session, so undo cannot lose it.
       settleOriginMarks(doc, null);
       settleTitleMarks(doc, null);
-      settleStoreOnly(doc, prev, kind);
     } else {
       if (this.agentOrigin) markAgentWrites(doc, prev, this.agentOrigin, this.agentTheirsOnly);
       settleOriginMarks(doc, prev);
@@ -2997,6 +3036,7 @@ export class FieldStore {
     const restored = JSON.parse(raw) as FieldDocument;
     // A snapshot saved before the marks gets them as a Field of that age does on load.
     settleOldField(restored);
+    carryOldSessionFlags(this.dataDir, restored);
     const current = this.loadReadOnly(fieldName);
     // The file name is the identity: a snapshot taken before a rename still restores here.
     restored.name = sanitizeFieldName(fieldName);
@@ -6174,7 +6214,7 @@ export class FieldStore {
       }
       const isChat = parseCard(card.text).kind === "chat";
       // A new session has read nothing yet.
-      const { sessionReadUntrusted: _read, sessionSawCommand: _saw, ...keep } = card.meta ?? {};
+      const { sessionReadUntrusted: _read, ...keep } = card.meta ?? {};
       card.meta = {
         ...keep,
         sessionId: isChat ? randomUUID() : null,
@@ -6191,7 +6231,7 @@ export class FieldStore {
         setOutputOrigin(card, undefined);
       }
       card.updatedAt = new Date().toISOString();
-      this.asKind("reset", () => this.save(doc, false));
+      this.save(doc, false);
       return card;
     });
   }

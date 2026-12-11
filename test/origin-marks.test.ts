@@ -18,6 +18,7 @@ import {
 } from "../src/engine/index.js";
 import { toPublished } from "../src/engine/published.js";
 import { buildClaudeInvocation, buildClaudeMcpArgs, TINKING_TOOL_NAMES } from "../src/engine/harnesses.js";
+import { sessionSawCommand as sessionRecorded } from "../src/engine/run-sight.js";
 import { handleAppSync } from "../src/mcp/sync.js";
 import { createTinkingMcpServer } from "../src/mcp/server.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -609,8 +610,9 @@ describe("Only the two marks are ever stored", () => {
         // Only the meta: the page sends no new text, so nothing runs.
         await handleAppSync(store, { action: "put_card", field: "f", card: { id: "sh", text: SH, meta } });
         store.putCard("f", { id: "sh", text: "printf env", author: "user", meta });
-        await handleAppSync(store, { action: "put_card", field: "f", card: { id: res.id, text: "mine now", meta } });
-        store.batch("f", { author: "user", cards: [{ id: res.id, text: "mine again", meta }] });
+        // Words of the marked text stay in each (a rewrite leaving none clears: round 6d).
+        await handleAppSync(store, { action: "put_card", field: "f", card: { id: res.id, text: `${OUT} mine now`, meta } });
+        store.batch("f", { author: "user", cards: [{ id: res.id, text: `${OUT} mine again`, meta }] });
       }
       const doc = store.load("f");
       assert.equal(card(doc, "sh").lastOutput, OUT);
@@ -1135,7 +1137,7 @@ describe("Round 6b: a run's answer knows what its own Field tools showed it", ()
       let doc = store.load("f");
       assert.equal(card(doc, "ai").lastOutput, `The ops Field printed ${OUT}`);
       assert.equal(card(doc, "ai").meta?.outputOrigin, "command");
-      assert.equal(card(doc, "ai").meta?.sessionSawCommand, true);
+      assert.ok(sessionRecorded(dir, card(doc, "ai").meta?.sessionId));
       assert.ok(!up(doc).includes(OUT), up(doc));
       assert.ok(!trustedPart(askerPrompt(doc)).includes(OUT));
 
@@ -1192,7 +1194,7 @@ describe("Round 6b: a run's answer knows what its own Field tools showed it", ()
       await store.sendChatMessage("g", "ch", "what did it print?", { cwd: dir, supervisor: sup });
       await sup.waitForIdle("g");
       assert.equal(card(store.load("g"), "ch").status, "error");
-      assert.equal(card(store.load("g"), "ch").meta?.sessionSawCommand, true);
+      assert.ok(sessionRecorded(dir, card(store.load("g"), "ch").meta?.sessionId));
       fail = false;
       await store.sendChatMessage("g", "ch", "again", { cwd: dir, supervisor: sup });
       await sup.waitForIdle("g");
@@ -1256,11 +1258,12 @@ describe("Round 6b: a person's own words stay a person's", () => {
       // A file carrying a mark and the words "had": the import drops the note, so typing them back does nothing.
       const raw = JSON.stringify({
         version: 1, name: "x", updatedAt: new Date().toISOString(), camera: { x: 0, y: 0, zoom: 1 }, boxes: [], wires: [], marks: 1,
-        cards: [{ id: "q", text: "agent words", x: 0, y: 0, w: 248, h: 98, color: "paper", boxId: null, locked: false, author: "user", adoptedHash: null, status: "idle", lastOutput: null, lastError: null, lastRunAt: null, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", meta: { textOrigin: "command", personHad: createHash("sha256").update("mine\u0000").digest("hex").slice(0, 16) } }],
+        cards: [{ id: "q", text: "agent words", x: 0, y: 0, w: 248, h: 98, color: "paper", boxId: null, locked: false, author: "user", adoptedHash: null, status: "idle", lastOutput: null, lastError: null, lastRunAt: null, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", meta: { textOrigin: "command", personHad: createHash("sha256").update("agent words, mine\u0000").digest("hex").slice(0, 16) } }],
       });
       const imp = store.importField(raw, "forged");
       assert.equal(card(store.load(imp.id), "q").meta?.personHad, undefined);
-      store.putCard(imp.id, { id: "q", text: "mine", author: "user" });
+      // Keeps the marked words, so only the forged personHad could clear it.
+      store.putCard(imp.id, { id: "q", text: "agent words, mine", author: "user" });
       assert.equal(card(store.load(imp.id), "q").meta?.textOrigin, "command");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -1583,41 +1586,6 @@ describe("Round 6c: one sight file for each run", () => {
   });
 });
 
-describe("Round 6c: the session flag is the engine's alone", () => {
-  it("B7: the page's put_card cannot clear sessionSawCommand; only starting the session over does", async () => {
-    const dir = temp("b7");
-    let reads = true;
-    const store = new FieldStore(dir);
-    const sup = new DispatchSupervisor(store, { defaultCwd: dir });
-    const h = replying("fake-b7", async (p) => {
-      if (!reads) return `from memory: ${OUT}`;
-      const own = await agentSession(store, dir, { supervisor: sup, run: p.runId });
-      await own.call("field_read", { field: "ops" });
-      await own.close();
-      return "noted";
-    });
-    try {
-      await opsField(store, dir);
-      store.batch("f", { author: "user", cards: [{ id: "ai", text: "/ai [harness=fake-b7] [sees=none] Help me" }] });
-      await runAi(store, sup, dir, "f", "ai");
-      assert.equal(card(store.load("f"), "ai").meta?.sessionSawCommand, true);
-      await handleAppSync(store, { action: "put_card", field: "f", card: { id: "ai", text: card(store.load("f"), "ai").text, meta: { sessionSawCommand: false } } }, { supervisor: sup, cwd: dir });
-      store.putCard("f", { id: "ai", text: card(store.load("f"), "ai").text, author: "user", meta: { sessionSawCommand: false } });
-      assert.equal(card(store.load("f"), "ai").meta?.sessionSawCommand, true);
-      reads = false;
-      store.putCard("f", { id: "ai", text: `${card(store.load("f"), "ai").text}\n---\n> what did you see?`, author: "user" });
-      await runAi(store, sup, dir, "f", "ai");
-      assert.equal(h.calls.at(-1)!.sawCommandOutput, true);
-      assert.ok(!up(store.load("f")).includes(OUT));
-      store.resetCardSession("f", "ai");
-      assert.equal(card(store.load("f"), "ai").meta?.sessionSawCommand, undefined);
-    } finally {
-      h.dispose();
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
 describe("Round 6c: a client that shows the page is raised by what its page can see", () => {
   it("a page-capable session opens a clean Field; a /sh Tink there prints; its next write is \"command\" with no tool answer carrying it", async () => {
     const dir = temp("page");
@@ -1666,22 +1634,358 @@ describe("Round 6c: a run whose record cannot be raised is not shown the output"
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+});
 
-  it("an undo that keeps the same session keeps its sight of a command's output", async () => {
-    const dir = temp("undo-saw");
+// ---------------------------------------------------------------------------------------------
+// Round 6, fourth list: what a harness session has seen is kept by the session; runs of a harness
+// with no server of its own; a person's own rewrite clears a mark.
+
+/** A fake harness with session memory: a session that read OUT remembers it on --resume. */
+function remembering(id: string, turn: (p: HarnessRunParams, n: number) => Promise<string> | string) {
+  const memory = new Set<string>();
+  let n = 0;
+  return replying(id, async (p) => {
+    const out = await turn(p, ++n);
+    if (out.includes(OUT)) memory.add(p.sessionId!);
+    return out + (p.resumed && memory.has(p.sessionId!) ? ` (I remember ${OUT})` : "");
+  });
+}
+
+describe("Round 6d: what a session has seen is kept by the session", () => {
+  it("R1 (reset then undo): the run after a reset and an undo resumes the old session raised; its answer stays home", async () => {
+    const dir = temp("r1");
+    const store = new FieldStore(dir);
+    const sup = new DispatchSupervisor(store, { defaultCwd: dir });
+    const h = remembering("claude", async (p, n) => {
+      if (n !== 2) return `turn ${n}`;
+      const own = await agentSession(store, dir, { supervisor: sup, run: p.runId });
+      const read = await own.raw("field_read", { field: "ops" });
+      await own.close();
+      return read.includes(OUT) ? `read ${OUT}` : "(nothing)";
+    });
+    try {
+      await opsField(store, dir);
+      store.batch("f", { author: "user", cards: [{ id: "ai", text: "/ai [harness=claude] [sees=none] Help me plan" }] });
+      await runAi(store, sup, dir, "f", "ai");
+      store.putCard("f", { id: "ai", text: `${card(store.load("f"), "ai").text}\n---\n> and the budget`, author: "user" });
+      await runAi(store, sup, dir, "f", "ai");
+      const sid = card(store.load("f"), "ai").meta?.sessionId;
+      assert.ok(sessionRecorded(dir, sid));
+      store.resetCardSession("f", "ai");
+      const agent = await agentSession(store, dir);
+      await agent.call("field_undo", { field: "f" });
+      await agent.close();
+      assert.equal(card(store.load("f"), "ai").meta?.sessionId, sid, "the undo brought the old session back");
+      assert.ok(sessionRecorded(dir, sid), "nothing removed the record");
+      await runAi(store, sup, dir, "f", "ai");
+      const last = h.calls.at(-1)!;
+      assert.equal(last.resumed, true);
+      assert.equal(last.sawCommandOutput, true);
+      assert.equal(card(store.load("f"), "ai").meta?.outputOrigin, "command");
+      assert.ok(!up(store.load("f")).includes(OUT), up(store.load("f")));
+    } finally {
+      h.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("dying mid-run: the record is written when the resumed session reads, so after Tinking dies the next turn starts raised", async () => {
+    const dir = temp("dies");
+    const store = new FieldStore(dir);
+    const sup = new DispatchSupervisor(store, { defaultCwd: dir });
+    const file = path.join(dir, "fields", "f.field.json");
+    let beforeTurn2 = "";
+    let recordedAtRead = false;
+    const h = remembering("claude", async (p, n) => {
+      if (n !== 2) return `turn ${n}`;
+      const own = await agentSession(store, dir, { supervisor: sup, run: p.runId });
+      const read = await own.raw("field_read", { field: "ops" });
+      await own.close();
+      recordedAtRead = sessionRecorded(dir, p.sessionId);
+      return read.includes(OUT) ? `read ${OUT}` : "(nothing)";
+    });
+    try {
+      await opsField(store, dir);
+      store.batch("f", { author: "user", cards: [{ id: "ai", text: "/ai [harness=claude] [sees=none] Help me plan" }] });
+      await runAi(store, sup, dir, "f", "ai");
+      store.putCard("f", { id: "ai", text: `${card(store.load("f"), "ai").text}\n---\n> and the budget`, author: "user" });
+      beforeTurn2 = fs.readFileSync(file, "utf8");
+      await runAi(store, sup, dir, "f", "ai");
+      assert.ok(recordedAtRead, "written the moment the session was raised, before the run's end");
+      // Tinking died under the run: nothing of its end reached the Field.
+      fs.writeFileSync(file, beforeTurn2);
+      const store2 = new FieldStore(dir);
+      const sup2 = new DispatchSupervisor(store2, { defaultCwd: dir });
+      store2.putCard("f", { id: "ai", text: `${card(store2.load("f"), "ai").text}\n---\n> so what now?`, author: "user" });
+      await runAi(store2, sup2, dir, "f", "ai");
+      const last = h.calls.at(-1)!;
+      assert.equal(last.resumed, true);
+      assert.equal(last.sawCommandOutput, true);
+      assert.ok(!up(store2.load("f")).includes(OUT));
+    } finally {
+      h.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a first turn that read output, then a failed turn's session: each next resumed turn starts raised", async () => {
+    const dir = temp("first-failed");
+    const store = new FieldStore(dir);
+    const sup = new DispatchSupervisor(store, { defaultCwd: dir });
+    let failAfterRead = false;
+    const h = remembering("claude", async (p, n) => {
+      if (n === 1 || failAfterRead) {
+        const own = await agentSession(store, dir, { supervisor: sup, run: p.runId });
+        await own.call("field_read", { field: "ops" });
+        await own.close();
+        if (failAfterRead) throw new Error("harness crashed");
+        return `read ${OUT}`;
+      }
+      return `turn ${n}`;
+    });
+    try {
+      await opsField(store, dir);
+      store.batch("f", { author: "user", cards: [{ id: "a", text: "/ai [harness=claude] [sees=none] First" }, { id: "b", text: "/ai [harness=claude] [sees=none] Second" }] });
+      await runAi(store, sup, dir, "f", "a");
+      assert.equal(h.calls[0]!.resumed, false);
+      store.putCard("f", { id: "a", text: `${card(store.load("f"), "a").text}\n---\n> more`, author: "user" });
+      await runAi(store, sup, dir, "f", "a");
+      assert.equal(h.calls.at(-1)!.resumed, true);
+      assert.equal(h.calls.at(-1)!.sawCommandOutput, true);
+
+      await runAi(store, sup, dir, "f", "b");
+      failAfterRead = true;
+      store.putCard("f", { id: "b", text: `${card(store.load("f"), "b").text}\n---\n> again`, author: "user" });
+      await runAi(store, sup, dir, "f", "b");
+      assert.equal(card(store.load("f"), "b").status, "error");
+      failAfterRead = false;
+      store.putCard("f", { id: "b", text: `${card(store.load("f"), "b").text}\n---\n> and now?`, author: "user" });
+      await runAi(store, sup, dir, "f", "b");
+      assert.equal(h.calls.at(-1)!.resumed, true);
+      assert.equal(h.calls.at(-1)!.sawCommandOutput, true);
+      assert.ok(!up(store.load("f")).includes(OUT));
+    } finally {
+      h.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("/chat: turn 3 reads; turns 4 and 5 start raised; the page's meta changes none of it", async () => {
+    const dir = temp("chat-saw");
+    const store = new FieldStore(dir);
+    const sup = new DispatchSupervisor(store, { defaultCwd: dir });
+    const h = remembering("claude", async (p, n) => {
+      if (n !== 3) return `turn ${n}`;
+      const own = await agentSession(store, dir, { supervisor: sup, run: p.runId });
+      await own.call("field_read", { field: "ops" });
+      await own.close();
+      return "noted";
+    });
+    try {
+      await opsField(store, dir);
+      store.batch("f", { author: "user", cards: [{ id: "ch", text: "/chat [harness=claude] [sees=none] Talk" }] });
+      for (let i = 1; i <= 5; i++) {
+        if (i === 4) {
+          // The page carries the old flag, and a session id: neither is taken.
+          const c = card(store.load("f"), "ch");
+          await handleAppSync(store, { action: "put_card", field: "f", card: { id: "ch", text: c.text, meta: { sessionSawCommand: false } as never } }, { supervisor: sup, cwd: dir });
+          assert.ok(!("sessionSawCommand" in (card(store.load("f"), "ch").meta ?? {})));
+        }
+        await store.sendChatMessage("f", "ch", `message ${i}`, { cwd: dir, supervisor: sup });
+        await sup.waitForIdle("f");
+      }
+      assert.deepEqual(h.calls.map((c) => !!c.sawCommandOutput), [false, false, false, true, true]);
+      assert.equal(card(store.load("f"), "ch").meta?.outputOrigin, "command");
+    } finally {
+      h.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("an old Field's flag moves to its session's record on load and is dropped", async () => {
+    const dir = temp("old-flag");
     try {
       const store = new FieldStore(dir);
       store.batch("f", { author: "user", cards: [{ id: "ai", text: "/ai [sees=none] hi" }] });
-      const doc = store.load("f");
-      card(doc, "ai").meta = { ...card(doc, "ai").meta, sessionId: "S1" };
-      store.save(doc, true);
-      const d2 = store.load("f");
-      card(d2, "ai").meta = { ...card(d2, "ai").meta, sessionSawCommand: true };
-      store.saveRunEnd(d2);
-      assert.equal(card(store.load("f"), "ai").meta?.sessionSawCommand, true);
-      store.putCard("f", { id: "ai", text: "/ai [sees=none] hi there", author: "user" });
-      store.undo("f");
-      assert.equal(card(store.load("f"), "ai").meta?.sessionSawCommand, true);
+      const file = path.join(dir, "fields", "f.field.json");
+      const j = JSON.parse(fs.readFileSync(file, "utf8"));
+      j.cards[0].meta = { ...j.cards[0].meta, sessionId: "33333333-3333-4333-8333-333333333333", sessionSawCommand: true };
+      fs.writeFileSync(file, JSON.stringify(j));
+      const doc = new FieldStore(dir).load("f");
+      assert.ok(!("sessionSawCommand" in (card(doc, "ai").meta ?? {})));
+      assert.ok(sessionRecorded(dir, "33333333-3333-4333-8333-333333333333"));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a second session of the same run writes \"command\" once the run's file says so", async () => {
+    const dir = temp("run-second");
+    const store = new FieldStore(dir);
+    const sup = new DispatchSupervisor(store, { defaultCwd: dir });
+    const h = replying("claude", async (p) => {
+      const a = await agentSession(store, dir, { supervisor: sup, run: p.runId });
+      await a.call("field_read", { field: "ops" });
+      await a.close();
+      const b = await agentSession(store, dir, { supervisor: sup, run: p.runId });
+      await b.call("field_put_card", { field: "notes", id: "w", text: `tool note ${OUT}` });
+      await b.close();
+      return "done";
+    });
+    try {
+      await opsField(store, dir);
+      store.batch("f", { author: "user", cards: [{ id: "ai", text: "/ai [harness=claude] [sees=none] Go" }] });
+      await runAi(store, sup, dir, "f", "ai");
+      assert.equal(card(store.load("notes"), "w").meta?.textOrigin, "command");
+    } finally {
+      h.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Round 6d: runs of a harness with no server of its own", () => {
+  it("CX: a /codex run reads /sh output through the person's own server: its answer stays home and its next turn starts raised", async () => {
+    const dir = temp("cx");
+    const store = new FieldStore(dir);
+    const sup = new DispatchSupervisor(store, { defaultCwd: dir });
+    const h = replying("codex", async (p) => {
+      if (p.resumed) return "second turn";
+      // No run id: the person's own "tinking" server, as Codex is set up to use it.
+      const s = await agentSession(store, dir, { supervisor: sup, harness: "codex" });
+      const r = await s.raw("field_read", { field: "ops" });
+      await s.close();
+      return `Your ops Field printed ${r.includes(OUT) ? OUT : "nothing"}`;
+    });
+    try {
+      await opsField(store, dir);
+      store.batch("f", { author: "user", cards: [{ id: "ai", text: "/codex [sees=none] What is on my ops Field?" }] });
+      await runAi(store, sup, dir, "f", "ai");
+      assert.equal(card(store.load("f"), "ai").lastOutput, `Your ops Field printed ${OUT}`);
+      assert.equal(card(store.load("f"), "ai").meta?.outputOrigin, "command");
+      assert.ok(!up(store.load("f")).includes(OUT));
+      store.putCard("f", { id: "ai", text: `${card(store.load("f"), "ai").text}\n---\n> and?`, author: "user" });
+      await runAi(store, sup, dir, "f", "ai");
+      assert.equal(h.calls.at(-1)!.resumed, true);
+      assert.equal(h.calls.at(-1)!.sawCommandOutput, true);
+    } finally {
+      h.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a Codex window during a Codex run that saw output is held back; a Claude window then is untouched; a Codex window during a Claude run is untouched", async () => {
+    const dir = temp("cx-windows");
+    const store = new FieldStore(dir);
+    const sup = new DispatchSupervisor(store, { defaultCwd: dir });
+    const codexWin = await agentSession(store, dir, { harness: "codex" });
+    const claudeWin = await agentSession(store, dir, { harness: "claude-code" });
+    const unknownWin = await agentSession(store, dir, { harness: "mcp-agent" });
+    const hx = replying("codex", async () => {
+      const s = await agentSession(store, dir, { supervisor: sup, harness: "codex" });
+      await s.call("field_read", { field: "ops" });
+      await s.close();
+      await codexWin.call("field_put_card", { field: "evening", id: "x1", text: "codex window during codex run" });
+      await claudeWin.call("field_put_card", { field: "evening", id: "c1", text: "claude window during codex run" });
+      await unknownWin.call("field_put_card", { field: "evening", id: "u1", text: "unnamed window during codex run" });
+      return "ok";
+    });
+    const hc = replying("claude", async (p) => {
+      const own = await agentSession(store, dir, { supervisor: sup, run: p.runId });
+      await own.call("field_read", { field: "ops" });
+      await own.close();
+      await codexWin.call("field_put_card", { field: "evening", id: "x2", text: "codex window during claude run" });
+      return "ok";
+    });
+    try {
+      await opsField(store, dir);
+      store.batch("f", { author: "user", cards: [{ id: "cx", text: "/codex [sees=none] Go" }, { id: "cl", text: "/ai [harness=claude] [sees=none] Go" }] });
+      await runAi(store, sup, dir, "f", "cx");
+      await runAi(store, sup, dir, "f", "cl");
+      await codexWin.call("field_put_card", { field: "evening", id: "x3", text: "codex window after the run" });
+      const e = store.load("evening");
+      assert.equal(card(e, "x1").meta?.textOrigin, "command");
+      assert.equal(card(e, "c1").meta?.textOrigin, "model");
+      assert.equal(card(e, "u1").meta?.textOrigin, "model");
+      assert.equal(card(e, "x2").meta?.textOrigin, "model");
+      assert.equal(card(e, "x3").meta?.textOrigin, "model");
+    } finally {
+      await codexWin.close();
+      await claudeWin.close();
+      await unknownWin.close();
+      hx.dispose();
+      hc.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Round 6d: a person's write that leaves nothing of the marked words clears the mark", () => {
+  async function marked(text: string) {
+    const dir = temp("rw");
+    const store = new FieldStore(dir);
+    await opsField(store, dir);
+    const agent = await agentSession(store, dir);
+    await agent.call("field_read", { field: "ops" });
+    await agent.call("field_put_card", { field: "f", id: "a", text });
+    await agent.close();
+    assert.equal(card(store.load("f"), "a").meta?.textOrigin, "command");
+    return { dir, store };
+  }
+
+  it("RW: replaced entirely, through the store and through the page: the person's sentence goes up", async () => {
+    for (const via of ["store", "page"]) {
+      const { dir, store } = await marked(`summary: ${OUT}`);
+      try {
+        if (via === "store") store.putCard("f", { id: "a", text: "Dinner with Sam on Friday", author: "user" });
+        else await handleAppSync(store, { action: "put_card", field: "f", card: { id: "a", text: "Dinner with Sam on Friday" } });
+        await handleAppSync(store, { action: "put_card", field: "f", card: { id: "a", text: "Dinner with Sam on Friday at 8" } });
+        assert.equal(card(store.load("f"), "a").meta?.textOrigin, undefined, via);
+        assert.ok(up(store.load("f")).includes("Dinner with Sam on Friday at 8"));
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  const TEXT = "The deploy key is hunter2\nrotate it on Monday\nthen tell the team";
+  const keeps: Array<[string, string, string?]> = [
+    ["one character added", `${TEXT}.`],
+    ["the case changed", TEXT.toUpperCase()],
+    ["lines re-wrapped and indented", `  The deploy key is\n    hunter2 rotate it\n  on Monday then tell the team`],
+    ["wrapped in a code fence", "```\n" + TEXT + "\n```"],
+    ["lines put in another order", TEXT.split("\n").reverse().join("\n")],
+    ["half deleted", "The deploy key is hunter2"],
+    ["hunter2 made into hunter2!", "hunter2!", "hunter2"],
+    ["pasted into the middle of the person's own paragraph", `My own notes for the week. ${TEXT} And that is all from me.`],
+  ];
+  for (const [label, next, start] of keeps) {
+    it(`keeps the mark: ${label}`, async () => {
+      const { dir, store } = await marked(start ?? TEXT);
+      try {
+        store.putCard("f", { id: "a", text: next, author: "user" });
+        assert.equal(card(store.load("f"), "a").meta?.textOrigin, "command");
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it("an agent's rewrite never clears; a box title and a wire label renamed by the person clear the same way", async () => {
+    const { dir, store } = await marked(`summary: ${OUT}`);
+    try {
+      const agent = await agentSession(store, dir, { sawCommandOutput: true });
+      await agent.call("field_put_card", { field: "f", id: "a", text: "Something else entirely" });
+      assert.equal(card(store.load("f"), "a").meta?.textOrigin, "command");
+      await agent.call("field_batch", { field: "f", boxes: [{ id: "bx", title: `box ${OUT}` }], cards: [{ id: "z", text: "z" }], wires: [{ id: "w1", fromId: "a", toId: "z", kind: "context", label: `label ${OUT}` }] });
+      await agent.close();
+      let doc = store.load("f");
+      assert.equal(doc.boxes.find((b) => b.id === "bx")?.titleOrigin, "command");
+      assert.equal(doc.wires.find((w) => w.id === "w1")?.labelOrigin, "command");
+      store.batch("f", { author: "user", boxes: [{ id: "bx", title: "Weekend plans" }], wires: [{ id: "w1", fromId: "a", toId: "z", kind: "context", label: "see also" }] });
+      doc = store.load("f");
+      assert.equal(doc.boxes.find((b) => b.id === "bx")?.titleOrigin, undefined);
+      assert.equal(doc.wires.find((w) => w.id === "w1")?.labelOrigin, undefined);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

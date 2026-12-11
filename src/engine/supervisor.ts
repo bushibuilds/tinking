@@ -31,7 +31,7 @@ import {
   withFieldLockAsync,
 } from "./runtime.js";
 import { resolveFieldOverlaps } from "./spatial.js";
-import { newRunId, runEnds, runSaw, runStarts, sweepOldRuns } from "./run-sight.js";
+import { newRunId, runEnds, runSaw, runStarts, sessionSaw, sessionSawCommand, sharedHarnessOf, sweepOldRuns } from "./run-sight.js";
 import { mediaLeftOutNotice, prepareAiMedia, sweepAiFiles, TOOLS_WITHHELD_NOTICE, type PreparedMedia } from "./ai-media.js";
 
 /**
@@ -679,12 +679,12 @@ export class DispatchSupervisor {
           inputOrigin: subgraph.inputOrigin,
           // The Field tools this run is given write "command" from the start when anything it was
           // shown, in this prompt or earlier in a chat or a resumed session, came from a command.
+          // The session's own record counts whatever the Tink says (undo, reset, a restored file).
           sawCommandOutput:
             strongestOrigin(
               subgraph.inputOrigin,
               isChat || (resumed && !isEphemeralCron) ? originOf(card.meta?.outputOrigin) : undefined,
-              isChat || (resumed && !isEphemeralCron) ? (card.meta?.sessionSawCommand ? "command" : undefined) : undefined,
-            ) === "command",
+            ) === "command" || (LOCAL_MACHINE && sessionSawCommand(this.store.getDataDir(), sessionId)),
           scoped: subgraph.scope ? subgraph.scope.mode !== "field" : false,
           sawCount: subgraph.sawCount ?? 0,
           sawTruncated: subgraph.sawTruncated ?? false,
@@ -716,12 +716,20 @@ export class DispatchSupervisor {
     const dataDir = this.store.getDataDir();
     const runId = LOCAL_MACHINE ? newRunId() : undefined;
     let recorded = false;
+    let reportedSession: string | undefined;
     // A run's file gone before its end (removed by hand, unreadable) counts as having seen it.
     const sawCommand = () => recorded && runSaw(dataDir, runId!) !== "model";
     try {
       if (runId) {
         try {
-          runStarts(dataDir, runId, { field: job.fieldName, cardId: job.cardId, saw: prep.sawCommandOutput ? "command" : "model" });
+          const shared = sharedHarnessOf(prep.resolved.harnessId);
+          runStarts(dataDir, runId, {
+            field: job.fieldName,
+            cardId: job.cardId,
+            saw: prep.sawCommandOutput ? "command" : "model",
+            ...(prep.resumed ? { session: prep.sessionId } : {}),
+            ...(shared ? { harness: shared, pid: PID } : {}),
+          });
           recorded = true;
         } catch (err) {
           // Without it, what the run's tools show it could not reach its answer: it does not start.
@@ -765,6 +773,7 @@ export class DispatchSupervisor {
       const finalSessionId = isSafeSessionId(result.sessionId)
         ? result.sessionId
         : prep.sessionId;
+      reportedSession = finalSessionId;
 
       await withFieldLockAsync(
         this.store.getDataDir(),
@@ -806,12 +815,9 @@ export class DispatchSupervisor {
             "model",
             prep.inputOrigin,
             carried ? originOf(card.meta?.outputOrigin) : undefined,
-            carried && card.meta?.sessionSawCommand ? "command" : undefined,
+            prep.sawCommandOutput ? "command" : undefined,
             toolsSawCommand ? "command" : undefined,
           )!;
-          // The session saw a command's output, here or in an earlier turn it still holds: its
-          // next turn starts raised. A new session starts from what this turn saw.
-          const sessionSawCommand = toolsSawCommand || prep.sawCommandOutput || (carried && !!card.meta?.sessionSawCommand);
           // meta.notice says what the per-run limits left out. Only a turn that considered
           // pictures may change it: a resumed turn that sent none keeps the earlier notice.
           // The tools notice is shown once per card, after the first run that withheld them.
@@ -819,7 +825,6 @@ export class DispatchSupervisor {
           const {
             notice: oldNotice,
             sessionReadUntrusted: _oldSessionUntrusted,
-            sessionSawCommand: _oldSessionSaw,
             decision: _oldDecision,
             ...metaRest
           } = card.meta ?? {};
@@ -840,7 +845,6 @@ export class DispatchSupervisor {
             outputOrigin,
             ...(nextNotice ? { notice: nextNotice } : {}),
             ...(sessionReadUntrusted ? { sessionReadUntrusted: true } : {}),
-            ...(sessionSawCommand && !prep.isEphemeralCron ? { sessionSawCommand: true } : {}),
             ...(withheld || card.meta?.toolsNoticeShown ? { toolsNoticeShown: true } : {}),
             runStartedAt: null,
             runPid: null,
@@ -883,7 +887,7 @@ export class DispatchSupervisor {
           };
           if (!prep.isChat) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`);
           resolveFieldOverlaps(doc);
-          this.store.saveRunEnd(doc);
+          this.store.save(doc, false);
           // The run's result is now on the card: Redo must never restore an older copy over it.
           this.store.clearRedo(job.fieldName);
         },
@@ -922,22 +926,36 @@ export class DispatchSupervisor {
     } finally {
       // The run's own folder of PDF links goes; the assets themselves stay.
       prepared?.cleanup();
-      // A run that failed or was stopped after its tools showed it a command's output: the
-      // session it leaves still holds it, so the Tink's next turn starts raised.
-      if (sawCommand() && !prep.isEphemeralCron) {
-        try {
-          await withFieldLockAsync(dataDir, job.fieldName, async () => {
-            const doc = this.store.load(job.fieldName);
-            const card = doc.cards.find((c) => c.id === job.cardId);
-            if (!card || card.meta?.sessionSawCommand) return;
-            card.meta = { ...(card.meta ?? {}), sessionSawCommand: true };
-            this.store.saveRunEnd(doc);
-          });
-        } catch {
-          // The Field is gone: nothing to carry.
+      // The session this run leaves (answered, failed or stopped) holds what it was shown: if that
+      // was a command's output, its record makes any turn that resumes it start raised.
+      if (recorded && (prep.sawCommandOutput || sawCommand())) {
+        for (const id of new Set([prep.sessionId, reportedSession].filter((x): x is string => !!x))) {
+          try {
+            sessionSaw(dataDir, id);
+          } catch {
+            await this.forgetSession(job.fieldName, job.cardId, id);
+          }
         }
       }
       if (runId) runEnds(dataDir, runId);
+    }
+  }
+
+  /**
+   * A session's record could not be written: the Tink stops naming that session, so its next
+   * turn starts a new one rather than resume what it was shown unraised.
+   */
+  private async forgetSession(fieldName: string, cardId: string, sessionId: string): Promise<void> {
+    try {
+      await withFieldLockAsync(this.store.getDataDir(), fieldName, async () => {
+        const doc = this.store.load(fieldName);
+        const card = doc.cards.find((c) => c.id === cardId);
+        if (!card || card.meta?.sessionId !== sessionId) return;
+        card.meta = { ...card.meta, sessionId: null, sessionTurnCount: 0 };
+        this.store.save(doc, false);
+      });
+    } catch {
+      // The Field is gone: nothing names the session.
     }
   }
 }

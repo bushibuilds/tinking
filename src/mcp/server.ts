@@ -19,7 +19,7 @@ import {
 } from "../constants.js";
 import { ensurePdfPreview, readPdfPageImage } from "./pdf-preview.js";
 import { showsCommandOutput, withoutHeld } from "../engine/published.js";
-import { runRecorded, runSawCommand } from "../engine/run-sight.js";
+import { harnessRunSawCommand, harnessRunsSawCommand, runSaw, runSawCommand } from "../engine/run-sight.js";
 import { TINKING_TOOL_NAMES } from "../engine/harnesses.js";
 import {
   DispatchSupervisor,
@@ -294,13 +294,20 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
   // Everything the agent writes through it is marked "model", and "command" from the moment a
   // tool answered it with anything publishing keeps home (showsCommandOutput, the same rule), or
   // from the start when the run that started it was shown some. It never goes back down.
-  // A run's own session is given the run's id (--run): what it is shown, the run's answer knows
-  // (run-sight.ts), and if it cannot find its run's file it writes "command". A run reaches
-  // Tinking only through its own server: every tool of a server named "tinking" is refused to it
-  // (harnesses.ts). Declared limits: outside a run, each connection is its own session (a model
-  // cannot be followed from one connection to another, and an agent that can open its own
-  // connection has a shell and is outside any mark); and an owner who gave their own Tinking
-  // server another name is outside that door.
+  // A run's own session is given the run's id (--run): what it is shown, the run's answer (and
+  // the harness session it resumes) knows (run-sight.ts); it writes "command" once the run's file
+  // says so or cannot be found. A Claude Code run reaches Tinking only through its own server:
+  // every tool of a server named "tinking" is refused to it (harnesses.ts).
+  // Codex and Antigravity runs are given no server of their own and reach the Field through the
+  // person's, as a session that cannot know the run. So for those harnesses: a session of the
+  // harness (its --harness) tied to no run that is shown a command's output raises every run of
+  // that harness in flight; and while one that has seen command output is in flight, what any
+  // session of that harness writes is "command" - with Codex or Antigravity, what the person's
+  // other window of the same tool writes during such a run is held back.
+  // Declared limits: otherwise each connection is its own session (a model cannot be followed
+  // from one connection to another, and an agent that can open its own connection has a shell
+  // and is outside any mark); a session that cannot tell its harness counts for none; and an
+  // owner who gave their own Tinking server another name is outside Claude Code's door.
   const dataDir = store.getDataDir();
   const runId = opts.run;
   let saw: "command" | "model" = opts.sawCommandOutput ? "command" : "model";
@@ -309,16 +316,17 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       saw = "command";
       // Before this answer goes back, so the run's answer, which comes after it, knows. If the
       // run cannot be told, the answer does not go back.
-      if (runId && !runSawCommand(dataDir, runId)) {
-        throw new Error("This run's record could not be updated, so this answer was not given.");
-      }
+      const told = runId ? runSawCommand(dataDir, runId) : harnessRunsSawCommand(dataDir, harness);
+      if (!told) throw new Error("This run's record could not be updated, so this answer was not given.");
     }
   };
   // The Field this session has open (field_open, or the page's sync): what a page shows.
   let openField: string | null = null;
   /** The word for a write to `fieldName`. */
   const word = (fieldName: string): "command" | "model" => {
-    if (saw === "model" && runId && !runRecorded(dataDir, runId)) saw = "command";
+    // Another session of this run may have been shown it, or the run's file is gone.
+    if (saw === "model" && runId && runSaw(dataDir, runId) !== "model") saw = "command";
+    if (saw === "model" && !runId && harnessRunSawCommand(dataDir, harness)) return "command";
     // A client that shows the page puts what the page shows into the model's context without a
     // tool answer ("attach selection", "send to agent"): the Field it has open counts as shown.
     // One pass over that Field (keptHome) for each write while the session is still "model".

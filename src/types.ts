@@ -374,8 +374,6 @@ export interface CardMeta {
   pinned?: boolean;
   /** The current session has read content the owner did not write (kept for resumed turns). */
   sessionReadUntrusted?: boolean;
-  /** The current session was shown a command's output, in a prompt or through its Field tools (kept for resumed turns). */
-  sessionSawCommand?: boolean;
   /** Only the store writes it: the words a person had when an agent first marked their Tink (settleOwnWords). */
   personHad?: string;
   /** Only the store writes it: the follow-up turn a person appended, as a hash (settleOwnWords). */
