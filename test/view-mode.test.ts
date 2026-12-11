@@ -121,7 +121,20 @@ const CONTROLS = {
     { id: "q1", x: 360, y: 0, w: 320, h: 200, text: "/ask Which way?\n1. North\n2. South", color: "butter", boxId: null, status: "waiting" },
   ],
 };
-const FIELDS: Record<string, unknown> = { demo: DEMO, mixed: MIXED, portals: PORTALS, controls: CONTROLS };
+// A stranger's web picture, clip, sound and page: none of them may be fetched before the person adopts the Tink.
+const FAR_URLS = { p: "https://far.example.com/pix.png", v: "https://far.example.com/clip.mp4", a: "https://far.example.com/sound.mp3" };
+const FAR = {
+  published: 1,
+  name: "far",
+  title: "Far",
+  cards: [
+    { id: "sp", x: 0, y: 0, w: 260, h: 160, text: FAR_URLS.p, color: "paper", boxId: null },
+    { id: "sv", x: 300, y: 0, w: 320, h: 220, text: FAR_URLS.v, color: "paper", boxId: null },
+    { id: "sa", x: 660, y: 0, w: 300, h: 160, text: FAR_URLS.a, color: "paper", boxId: null },
+    { id: "sw", x: 0, y: 260, w: 300, h: 160, text: "/web https://far.example.com/page", color: "paper", boxId: null },
+  ],
+};
+const FIELDS: Record<string, unknown> = { demo: DEMO, mixed: MIXED, portals: PORTALS, controls: CONTROLS, far: FAR };
 const FILES: Record<string, [Buffer, string]> = {
   [PIC_ID]: [PIC, "image/png"],
   [HTML_ID]: [HTML, "text/plain; charset=utf-8"],
@@ -318,14 +331,14 @@ const walk = () => evalIn(frame, `[document.querySelector("#pill-top-right .tk-c
 const OUTLINED = `[...document.querySelectorAll(".field-card")].filter((e) => getComputedStyle(e).outlineColor !== "rgba(0, 0, 0, 0)" && getComputedStyle(e).outlineStyle !== "none").map((e) => e.dataset.cardId)`;
 
 /** The view engine object, found in the frame's heap (no global points at it), as window.__engine. */
-async function findEngine(): Promise<boolean> {
-  const proto = (await cdp.send("Runtime.evaluate", { expression: "Object.prototype" }, frame)) as { result: { objectId: string } };
-  const objs = (await cdp.send("Runtime.queryObjects", { prototypeObjectId: proto.result.objectId }, frame)) as { objects: { objectId: string } };
+async function findEngine(session = frame): Promise<boolean> {
+  const proto = (await cdp.send("Runtime.evaluate", { expression: "Object.prototype" }, session)) as { result: { objectId: string } };
+  const objs = (await cdp.send("Runtime.queryObjects", { prototypeObjectId: proto.result.objectId }, session)) as { objects: { objectId: string } };
   const found = (await cdp.send("Runtime.callFunctionOn", {
     objectId: objs.objects.objectId,
     functionDeclaration: `function () { const e = this.find((o) => o && typeof o.request === "function" && typeof o.assetUrl === "function" && typeof o.defaultField === "function"); window.__engine = e; return !!e; }`,
     returnByValue: true,
-  }, frame)) as { result: { value: boolean } };
+  }, session)) as { result: { value: boolean } };
   return found.result.value;
 }
 
@@ -706,5 +719,67 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     assert.equal(await evalIn(page, `window.__pwned`), undefined);
     // The wrong file's Tink says it is not included.
     assert.equal(await evalIn(page, `!!document.querySelector('[data-card-id="c2"] .fw-missing')`), true);
+  });
+  it("a stranger's web picture, clip and sound stay links until adopted, and a pop-out never gets hold of the tab", async () => {
+    // The shared view keeps its own rules; its pop-out arrow is a plain link in a new tab.
+    await openLink("far");
+    const pop = `document.querySelector('[data-card-id="sv"] button[title="Pop out video player"]')`;
+    await waitFor(() => frame, `!!${pop}`, 15000);
+    const opened = await evalIn(frame, `(() => { const got = []; window.open = (...a) => { got.push(a); return null; }; ${pop}.click(); return got; })()`);
+    assert.deepEqual(opened, [[FAR_URLS.v, "_blank", "noopener,noreferrer"]]);
+
+    // Made yours: every Tink is a stranger's, so nothing of theirs is fetched.
+    await navigate(`${ORIGIN}/app/#import=@tink/far`);
+    await waitFor(() => page, `location.hash === "" && window.__toasts.includes("This copy is yours. It is saved in this browser.")`, 20000);
+    const field = (await evalIn(page, `new URLSearchParams(location.search).get("field")`)) as string;
+    assert.ok(field);
+    // The person's own Tinks with the same addresses, for comparison.
+    assert.equal(await findEngine(page), true);
+    for (const [id, text, x] of [["op", FAR_URLS.p, 0], ["ov", FAR_URLS.v, 400], ["oa", FAR_URLS.a, 800]] as const) {
+      await evalIn(page, `window.__engine.request("app_sync", { action: "put_card", field: ${JSON.stringify(field)}, card: { id: "${id}", text: ${JSON.stringify(text)}, x: ${x}, y: 600 } })`);
+    }
+    await evalIn(page, `location.reload()`).catch(() => {});
+    await waitFor(() => page, `["sp", "sv", "sa", "sw", "op", "ov", "oa"].every((id) => document.querySelector('[data-card-id="' + id + '"]'))`, 15000);
+    await sleep(300);
+    const seen = (id: string) => evalIn(page, `(() => {
+      const c = document.querySelector('[data-card-id="${id}"]');
+      return JSON.stringify({
+        media: c.querySelectorAll("img[src^=http], video, audio, source, iframe").length,
+        links: [...c.querySelectorAll('a[href^="https://far.example.com"]')].map((a) => [a.textContent, a.target, a.rel]),
+        adopt: !!c.querySelector(".proposal-btn"),
+      });
+    })()`).then((s) => JSON.parse(String(s)) as { media: number; links: string[][]; adopt: boolean });
+    for (const [id, url] of [["sp", FAR_URLS.p], ["sv", FAR_URLS.v], ["sa", FAR_URLS.a]]) {
+      const s = await seen(id!);
+      assert.equal(s.media, 0, `${id}: ${JSON.stringify(s)}`);
+      assert.ok(s.links.some((l) => l.join() === [url, "_blank", "noopener noreferrer"].join()), `${id}: ${JSON.stringify(s)}`);
+      assert.equal(s.adopt, true, `${id} offers Adopt`);
+    }
+    const web = await seen("sw");
+    assert.equal(web.media, 0, JSON.stringify(web));
+    assert.ok(web.links.some((l) => l.join() === ["https://far.example.com/page", "_blank", "noopener noreferrer"].join()), JSON.stringify(web));
+    // The person's own Tinks are drawn as ever.
+    const own = { p: await seen("op"), v: await seen("ov"), a: await seen("oa") };
+    assert.ok(own.p.media > 0 && own.v.media > 0 && own.a.media > 0, JSON.stringify(own));
+    assert.equal(own.p.adopt || own.v.adopt || own.a.adopt, false);
+
+    // Adopted, each is drawn as the person's own.
+    for (const id of ["sp", "sv", "sa"]) await evalIn(page, `document.querySelector('[data-card-id="${id}"] .proposal-btn').click()`);
+    await waitFor(() => page, `!document.querySelector('[data-card-id="sp"] .proposal-btn, [data-card-id="sv"] .proposal-btn, [data-card-id="sa"] .proposal-btn')`, 10000);
+    await sleep(300);
+    for (const [id, mine] of [["sp", own.p], ["sv", own.v], ["sa", own.a]] as const) {
+      const s = await seen(id);
+      assert.equal(s.media, mine.media, `${id}: ${JSON.stringify(s)} against ${JSON.stringify(mine)}`);
+      assert.equal(s.adopt, false);
+    }
+
+    // In the person's own app the pop-out opens with no hold on this tab.
+    const ownPop = `document.querySelector('[data-card-id="ov"] button[title="Pop out video player"]')`;
+    await waitFor(() => page, `!!${ownPop}`, 10000);
+    const popped = (await evalIn(page, `(() => { const got = []; window.open = (...a) => { got.push(a); return null; }; ${ownPop}.click(); return got; })()`)) as string[][];
+    assert.equal(popped.length, 1, JSON.stringify(popped));
+    assert.deepEqual(popped[0]!.slice(0, 2), [FAR_URLS.v, "tinking_video_popout"]);
+    assert.match(popped[0]![2]!, /(^|,)noopener(,|$)/);
+    assert.match(popped[0]![2]!, /(^|,)noreferrer(,|$)/);
   });
 });

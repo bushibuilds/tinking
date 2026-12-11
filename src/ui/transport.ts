@@ -578,14 +578,12 @@ export class FieldTransport {
     const h = 520;
     const left = Math.max(40, Math.round((window.screen.availWidth - w) / 2));
     const top = Math.max(40, Math.round((window.screen.availHeight - h) / 2));
-    const win = window.open(
+    // noopener: the page opened gets no hold on this tab (the call then returns null, so nothing reads it).
+    window.open(
       url,
       "tinking_video_popout",
-      `popup=yes,width=${w},height=${h},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no`,
+      `popup=yes,width=${w},height=${h},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no,noopener,noreferrer`,
     );
-    if (!win) {
-      window.open(url, "_blank", "noopener,noreferrer");
-    }
   }
 
   /** One request path for both modes: an MCP tool call inside a host, or a POST to the web server. */
