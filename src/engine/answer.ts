@@ -5,6 +5,10 @@
 //   === title      a box starts; the Tinks after it go inside (=== alone ends it)
 //   <- ref: why    a line from that Tink into this one   } ref is the id of a Tink the AI was shown,
 //   -> ref: why    a line from this Tink to that one     } or a number: the nth Tink of this reply
+//   @ right of ref a place for this Tink: right of, left of, below or above another (ref as above, or
+//   @ x,y          `question` for the Tink that asked), or a spot in the numbers of the Layout it was shown
+//   @ ... w 480    (measured from the question's top-left corner). `w` makes it wider or narrower.
+// A Tink with no place stands in the answer's column. Where a Tink stands is part of what the answer says.
 // A line to a Tink that was already on the Field always starts at that Tink, whichever way it was written:
 // the answer may lean on the person's Tinks, and never changes what one of them reads.
 // A reply with none of these is one note. Nothing here can fail: what is not a mark is text.
@@ -25,12 +29,17 @@ import { parseCard } from "./parser.js";
 import { estimateVisualCardSize } from "./spatial.js";
 
 export interface AnswerLine { into: boolean; ref: string; label: string }
-export interface AnswerTink { text: string; box: string | null; lines: AnswerLine[] }
+export type Side = "right" | "left" | "below" | "above";
+export interface AnswerPlace { side?: Side; ref?: string; at?: [number, number]; w?: number }
+export interface AnswerTink { text: string; box: string | null; lines: AnswerLine[]; place?: AnswerPlace }
 
 const MAX_TINKS = 24; // past this the rest stays together in the last Tink
 const NEXT = /^\s*-{3,}\s*$/;
 const BOX = /^={3,}\s*(.*?)\s*=*\s*$/;
 const LINE = /^(<-|->)\s*([A-Za-z0-9_-]+)\s*(?::\s*(.*?))?\s*$/;
+const PLACE = /^@\s*(?:(right of|left of|below|under|above|over)\s+([A-Za-z0-9_-]+)|(-?\d{1,6})\s*,\s*(-?\d{1,6}))?\s*,?\s*(?:w\s*=?\s*(\d{2,4}))?\s*$/i;
+const SIDES: Record<string, Side> = { "right of": "right", "left of": "left", below: "below", under: "below", above: "above", over: "above" };
+export const QUESTION = "question"; // how a reply names the Tink that asked
 
 /** The reply as Tinks. `known` says whether a word is the id of a Tink already on the Field. */
 export function parseAnswer(reply: string, known: (id: string) => boolean = () => false): AnswerTink[] {
@@ -38,11 +47,13 @@ export function parseAnswer(reply: string, known: (id: string) => boolean = () =
   let box: string | null = null;
   let text: string[] = [];
   let lines: AnswerLine[] = [];
+  let place: AnswerPlace | undefined;
   const close = () => {
     const body = text.join("\n").trim();
-    if (body) tinks.push({ text: body, box, lines });
+    if (body) tinks.push({ text: body, box, lines, ...(place ? { place } : {}) });
     text = [];
     lines = [];
+    place = undefined;
   };
   for (const raw of reply.replace(/\r\n?/g, "\n").split("\n")) {
     if (tinks.length < MAX_TINKS - 1) {
@@ -53,6 +64,20 @@ export function parseAnswer(reply: string, known: (id: string) => boolean = () =
     const l = LINE.exec(raw);
     // Only a line that points at something real is a line; anything else is the Tink's own words.
     if (l && (/^\d+$/.test(l[2]) || known(l[2]))) { lines.push({ into: l[1] === "<-", ref: l[2], label: l[3] ?? "" }); continue; }
+    const p = PLACE.exec(raw);
+    // A place is a place only when it says something: a side of something real, a spot, or a width.
+    if (p && (p[1] || p[3] || p[5]) && (!p[1] || /^\d+$/.test(p[2]) || p[2].toLowerCase() === QUESTION || known(p[2]))) {
+      place = {
+        ...(place ?? {}),
+        ...(p[1] ? { side: SIDES[p[1].toLowerCase()], ref: p[2].toLowerCase() === QUESTION ? QUESTION : p[2] } : {}),
+        ...(p[3] ? { at: [+p[3], +p[4]] as [number, number] } : {}),
+        ...(p[5] ? { w: Math.min(900, Math.max(160, +p[5])) } : {}),
+      };
+      continue;
+    }
+    // a width on a line of its own, under a place
+    const wide = place ? /^w\s*=?\s*(\d{2,4})\s*$/i.exec(raw.trim()) : null;
+    if (wide) { place = { ...place, w: Math.min(900, Math.max(160, +wide[1])) }; continue; }
     text.push(raw);
   }
   close();
@@ -137,10 +162,29 @@ export function answerOps(doc: FieldDocument, asker: Card, reply: string, author
   const cards: PutCardInput[] = [], boxes: NonNullable<BatchOps["boxes"]> = [], newIds: string[] = [];
   // An answer of the same shape takes the places of the one it replaces. A different one is laid out afresh.
   const sameShape = gone.length === tinks.length && !pictures.length && gone.every((c) => !c.meta?.attachments?.length);
+  // Where things are, for a Tink that asks to stand somewhere: what was already there, and what this answer has put down.
+  type Rect = { x: number; y: number; w: number; h: number; boxId: string | null };
+  const there: Rect[] = doc.cards.filter((c) => !goneIds.has(c.id)).map((c) => { const s = estimateVisualCardSize(c); return { x: c.x, y: c.y, w: s.w, h: s.h, boxId: c.boxId ?? null }; });
+  const rectOf = new Map<string, Rect>(doc.cards.filter((c) => !goneIds.has(c.id)).map((c, i) => [c.id, there[i]]));
+  const GAP = 40, hits = (r: Rect) => there.some((o) => r.x < o.x + o.w + 8 && o.x < r.x + r.w + 8 && r.y < o.y + o.h + 8 && o.y < r.y + r.h + 8);
+  const placed = (t: AnswerTink, w: number, h: number): Rect | null => {
+    const p = t.place; if (!p || (!p.side && !p.at)) return null;
+    if (p.at) { // a spot, measured from the question's corner; moved down past anything it would cover
+      const r: Rect = { x: asker.x + p.at[0], y: asker.y + p.at[1], w, h, boxId: inBox };
+      for (let i = 0; i < 40 && hits(r); i++) r.y += 30;
+      return r;
+    }
+    const ref = p.ref === QUESTION ? asker.id : /^\d+$/.test(p.ref!) ? newIds[+p.ref! - 1] : p.ref!, o = ref ? rectOf.get(ref) : undefined;
+    if (!o) return null; // beside a Tink of this reply that is not down yet: it stands in the column
+    const dx = p.side === "right" ? 1 : p.side === "left" ? -1 : 0, dy = p.side === "below" ? 1 : p.side === "above" ? -1 : 0;
+    const r: Rect = { x: dx > 0 ? o.x + o.w + GAP : dx < 0 ? o.x - w - GAP : o.x, y: dy > 0 ? o.y + o.h + GAP : dy < 0 ? o.y - h - GAP : o.y, w, h, boxId: inBox ?? o.boxId };
+    for (let i = 0; i < 60 && hits(r); i++) { r.x += dx * 40; r.y += dy * 40; } // further the same way, until it covers nothing
+    return r;
+  };
   tinks.forEach((t, k) => {
-    const id = `card_${randomUUID().slice(0, 8)}`, was = sameShape ? gone[k] : undefined;
+    const id = `card_${randomUUID().slice(0, 8)}`, was = sameShape && !t.place ? gone[k] : undefined;
     const pics = pictures.filter((p) => t.text.includes(`[[file:assets/${p.assetId}]]`));
-    const w = pics.length ? 320 : widthOf(t.text);
+    const w = t.place?.w ?? (pics.length ? 320 : widthOf(t.text));
     newIds.push(id);
     const meta = { sourceStepId: asker.id, sourceTurn: turn, ...(pics.length ? { attachments: pics } : {}) };
     const base = { id, text: t.text, w, author, meta };
@@ -155,8 +199,11 @@ export function answerOps(doc: FieldDocument, asker: Card, reply: string, author
     const h = pics.length
       ? pics.reduce((sum, p) => sum + Math.round(w * (ratios[p.assetId] ?? 0.75)), 0) + (words ? 70 + Math.ceil(words.length / 40) * 20 : 8)
       : estimateVisualCardSize({ ...asker, id, text: t.text, w, h: 0, lastOutput: null, meta: undefined }).h;
+    const spot = wantBox ? null : placed(t, w, h);
+    if (spot) { cards.push({ ...base, x: spot.x, y: spot.y, boxId: spot.boxId }); there.push(spot); rectOf.set(id, spot); return; }
     if (y > top + (openBoxId ? 50 : 0) && y + h > top + tall) { const bx = openBoxId; column(); if (bx) y = top + 50; }
     cards.push({ ...base, x, y, boxId: openBoxId ?? inBox });
+    { const r = { x, y, w, h, boxId: openBoxId ?? inBox }; there.push(r); rectOf.set(id, r); }
     y += h + 30; colW = Math.max(colW, w);
   });
 

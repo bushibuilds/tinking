@@ -26,6 +26,7 @@ import {
   compileSubgraph,
   computeCardTrust,
   computeWireTrust,
+  estimateVisualCardSize,
   getHarnessCatalog,
   parseCard,
   type DocLookupIndex,
@@ -404,6 +405,14 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
 
       const extra: string[] = [store.renderSummary(doc)];
+      // Where everything is: an agent that writes here arranges what it adds among what is there.
+      if (doc.cards.length > 0) {
+        const r = (n: number) => Math.round(n / 10) * 10;
+        extra.push("", "## Layout (x,y WIDTHxHEIGHT in the Field's own pixels; x grows to the right, y down)");
+        for (const b of doc.boxes.slice(0, 60)) extra.push(`- box \`${b.id}\` "${b.title}": ${r(b.x)},${r(b.y)} ${r(b.w)}x${r(b.h)}`);
+        for (const c of doc.cards.slice(0, 300)) { const z = estimateVisualCardSize(c); extra.push(`- \`${c.id}\`: ${r(c.x)},${r(c.y)} ${r(z.w)}x${r(z.h)}${c.boxId ? ` in ${c.boxId}` : ""}`); }
+        if (doc.cards.length > 300) extra.push(`- (${doc.cards.length - 300} more not listed)`);
+      }
       const readyCards = doc.cards.filter((c) => c.status === "ready");
       const askCards = doc.cards.filter((c) => c.status === "waiting_ask");
       const proposals = doc.cards.filter((c) => {

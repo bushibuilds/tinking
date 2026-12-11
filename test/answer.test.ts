@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { FieldStore, computeCardTrust, parseCard } from "../src/engine/index.js";
+import { FieldStore, computeCardTrust, parseCard, compileSubgraph } from "../src/engine/index.js";
 import { parseAnswer } from "../src/engine/answer.js";
 import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -193,5 +193,52 @@ describe("An AI Tink's answer is Tinks on the Field", () => {
     const doc = s.load("f");
     assert.equal(doc.boxes.length, 1);
     for (const c of answers(s, "f")) assert.equal(c.boxId, "b");
+  }));
+
+  it("reads a place: a side of a Tink, a spot, a width; anything else is words", () => {
+    const t = parseAnswer("one\n@ right of note\n---\ntwo\n@ below 1, w 480\n---\nthree\n@ 400,-120\n---\nfour\n@ left of question\n---\nfive\n@ w=300\n---\n@someone said hi\n@ right of nothing", (id) => id === "note");
+    assert.deepEqual(t.map((x) => x.place), [{ side: "right", ref: "note" }, { side: "below", ref: "1", w: 480 }, { at: [400, -120] }, { side: "left", ref: "question" }, { w: 300 }, undefined]);
+    assert.equal(t[5].text, "@someone said hi\n@ right of nothing");
+    assert.equal(parseAnswer("x\n@ w 5000")[0].place?.w, 900, "a width stays within what a Tink can be");
+    assert.deepEqual(parseAnswer("x\n@ 0,460\nw 840")[0].place, { at: [0, 460], w: 840 }, "a width on the next line");
+    assert.equal(parseAnswer("w 840")[0].text, "w 840", "with no place before it, it is words");
+  });
+
+  it("stands a Tink where the reply places it, and covers nothing", () => withStore(async (s) => {
+    s.putCard("f", { id: "note", text: "no pricing yet", x: 80, y: 80, w: 248 });
+    s.putCard("f", { id: "q", text: "/ai [all] what is missing?", x: 80, y: 400 });
+    await s.completeStep("f", { cardId: "q", output: "a remark on the note\n@ right of note\n---\nstep one\n@ below question\n---\nstep two\n@ right of 2, w 400\n---\nat a spot\n@ 900,0\n---\nno place", actor: "agent:claude" });
+    const doc = s.load("f"), note = doc.cards.find((c) => c.id === "note")!, q = doc.cards.find((c) => c.id === "q")!, m = answers(s, "f");
+    const by = (t: string) => m.find((c) => c.text.startsWith(t))!;
+    assert.ok(by("a remark").x >= note.x + 248 && Math.abs(by("a remark").y - note.y) < 5, "beside the Tink it is about");
+    assert.ok(by("step one").y > q.y && by("step one").x === q.x, "below the question");
+    assert.ok(by("step two").x > by("step one").x && by("step two").y === by("step one").y, "a row, left to right");
+    assert.equal(by("step two").w, 400);
+    assert.equal(by("at a spot").x, q.x + 900);
+    assert.ok(by("no place").x > q.x, "the rest stands in the column");
+    const all = doc.cards.map((c) => ({ x: c.x, y: c.y, w: c.w, h: 40 }));
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) assert.ok(!overlap(all[i], all[j]), "nothing on top of anything");
+  }));
+
+  it("a place that is taken moves on the same way", () => withStore(async (s) => {
+    s.putCard("f", { id: "q", text: "/ai [all] go", x: 80, y: 80 });
+    s.putCard("f", { id: "taken", text: "already here", x: 80, y: 420, w: 248 });
+    await s.completeStep("f", { cardId: "q", output: "under it\n@ below question", actor: "agent:claude" });
+    const doc = s.load("f"), t = doc.cards.find((c) => c.id === "taken")!, a = answers(s, "f")[0];
+    assert.equal(t.y, 420, "what was there is not moved");
+    assert.ok(a.x === 80 && a.y > t.y + 40, `past the Tink that was there: taken ${t.x},${t.y} answer ${a.x},${a.y}`);
+  }));
+
+  it("an AI Tink is shown where the Tinks it reads are", () => withStore(async (s) => {
+    s.putBox("f", { id: "b", title: "plan", x: 0, y: 0, w: 900, h: 500 });
+    s.putCard("f", { id: "note", text: "secret words", x: 40, y: 60, w: 248, boxId: "b" });
+    s.putCard("f", { id: "q", text: "/ai go", x: 400, y: 60, boxId: "b" });
+    const p = compileSubgraph(s.load("f"), "q", undefined).promptEnvelope;
+    const layout = p.slice(p.indexOf("## Layout"));
+    assert.match(layout, /question \(your card\): 0,0 /);
+    assert.match(layout, /note: -360,0 250x/);
+    assert.match(layout, /the box your card is in: -400,-60 9\d0x500/);
+    assert.ok(!layout.includes("secret words"), "places only, never a card's words");
+    assert.match(p, /@ right of id/);
   }));
 });

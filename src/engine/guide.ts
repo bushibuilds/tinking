@@ -54,7 +54,7 @@ each line saying first who it comes from; a picture from a card you or another a
 
 ## Working well
 - Read first: \`field_list\`, \`field_search\`, \`field_read\`. Then write with \`field_batch\` (cards, boxes and wires in one call).
-- Do not guess coordinates. Omit \`x\` and \`y\`; use \`boxId\`, or \`nearCardId\` with \`placement\`. Give \`x\`, \`y\` only for a layout you have planned; explicit positions are kept.
+- Where a card stands and how big it is are part of what it says. \`field_read\` ends with a Layout: every card's place and size. Read it, then arrange what you add the way a person would: a remark beside the card it is about (\`nearCardId\` with \`placement\`), steps in a row, options side by side, what belongs together close together or in a box (\`boxId\`), the main thing wider (\`w\`). Give \`x\`, \`y\` for a layout you have planned from those numbers; explicit positions are kept. Never guess a position blind, and never put a card on top of another.
 - Put related cards in a box with a short title: one theme, three to nine cards. Six colours only: paper, sky, butter, sage, peach, lavender.
 - To arrange a whole Field, call \`field_tidy\` with \`mode: "relayout"\` and \`order\`: the ids of boxes and loose cards as a newcomer should read them, overview first, next actions last. A process is ordered by its wires. Do not rearrange a Field a person laid out unless they ask.
 - When you need a decision, use \`field_ask\` and stop; do not guess the answer.

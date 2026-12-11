@@ -1494,6 +1494,13 @@ export const ANSWER_IN_TINKS =
   "- To join a card to another, put a line under it: `<- id: why` draws a wire from that card into yours, " +
   "`-> id: why` from yours to it. id is the id of a card shown here, or a number for the nth card of your reply.\n" +
   "- `=== title` starts a box for the cards that follow.\n" +
+  "- Where a card stands says something, and so does its size. Left alone, your cards stand in a column to the right " +
+  "of the question. To place one, put a line under it: `@ right of id`, `@ below id`, `@ left of id` or `@ above id` " +
+  "(id as for wires, or `question` for the card that asked), or `@ x,y` for a spot in the numbers of the Layout below. " +
+  "Add `w 480` on the same line to set its width (`@ below id, w 480`; 160 to 900; a card is 248 wide unless you say). Cards in a row share one y, and leave 40 between cards. Use it the way a person arranging " +
+  "a board would: steps in a row left to right, a remark beside the card it is about, what belongs together close " +
+  "together, the main thing wider, a comparison side by side. Read the Layout first: follow the arrangement that " +
+  "is there, use the empty space, and never put a card on top of another.\n" +
   "Say nothing about tools, folders, this format, or what you are about to do.";
 
 export function orientationParagraph(
@@ -1512,6 +1519,30 @@ export function orientationParagraph(
         'Do not talk about working directories, tools you lack, or "flow input".'
       : ANSWER_IN_TINKS)
   );
+}
+
+/**
+ * The Layout an AI Tink is shown: its own card, the box it is in, and each card it reads, as a place and a size.
+ * Numbers are pixels from the top-left corner of its own card (x to the right, y down), rounded to tens.
+ * Only places: no words from any card are repeated here.
+ */
+export function layoutSection(doc: FieldDocument, asker: Card, shownIds: readonly string[]): string {
+  const r = (n: number) => Math.round(n / 10) * 10, at = (x: number, y: number, w: number, h: number) => `${r(x - asker.x)},${r(y - asker.y)} ${r(w)}x${r(h)}`;
+  const me = estimateVisualCardSize(asker), lines = [`question (your card): 0,0 ${r(me.w)}x${r(me.h)}`];
+  const box = asker.boxId ? doc.boxes.find((b) => b.id === asker.boxId) : undefined;
+  if (box) lines.push(`the box your card is in: ${at(box.x, box.y, box.w, box.h)} (it grows to hold what you add)`);
+  const seen = new Set<string>();
+  for (const id of shownIds) {
+    if (seen.has(id) || id === asker.id || seen.size >= 60) continue;
+    const c = doc.cards.find((k) => k.id === id); if (!c) continue;
+    seen.add(id); const s = estimateVisualCardSize(c);
+    lines.push(`${id}: ${at(c.x, c.y, s.w, s.h)}`);
+  }
+  // Others near it that it does not read still take up room: places only, no ids, so it can keep clear of them.
+  const near = doc.cards.filter((c) => c.id !== asker.id && !seen.has(c.id) && c.meta?.sourceStepId !== asker.id && Math.abs(c.x - asker.x) < 2400 && Math.abs(c.y - asker.y) < 1800).slice(0, 40);
+  for (const c of near) { const s = estimateVisualCardSize(c); lines.push(`taken: ${at(c.x, c.y, s.w, s.h)}`); }
+  if (lines.length === 1 && !box) return "";
+  return `## Layout (places and sizes: x,y WIDTHxHEIGHT, in pixels from the top-left corner of your card; x grows to the right, y down)\n${lines.join("\n")}\nUnplaced, your cards start at ${r(me.w + 96)},0 and go down.`;
 }
 
 function stripAssetTokens(text: string): string {
@@ -1943,6 +1974,10 @@ export function compileSubgraph(
   if (omitted > 0) {
     sections.push(`${omitted} more ${omitted === 1 ? "card" : "cards"} not shown.`);
   }
+
+  // Where the cards it reads are, so its answer can be arranged among them (answer.ts, the @ mark).
+  const layout = layoutSection(doc, card, [...trustedContext, ...untrustedNotes].filter((e) => !e.outputOnly).map((e) => e.sourceId));
+  if (layout) sections.push(layout);
 
   const promptEnvelope = sections.join("\n\n");
 
