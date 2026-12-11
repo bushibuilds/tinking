@@ -765,7 +765,8 @@ function kindLabel(parsed: ParsedCard | undefined, text: string): string {
   if (!parsed) return "";
   switch (parsed.kind) {
     case "data":
-      return parsed.dataDepth === "shallow" ? "/data (shallow)" : "/data";
+      // The word that was written: a /table is not labelled /data.
+      return `/${matchCommand(text.trimStart().split("\n")[0] || "")?.word || "data"}${parsed.dataDepth === "shallow" ? " (shallow)" : ""}`;
     case "compute":
       return "/compute";
     case "condition":
@@ -1596,10 +1597,10 @@ function computeTableBudgets(
       : 3;
   const rows =
     card.meta?.userResizedH && card.h
-      ? Math.max(3, Math.min(100, Math.floor((card.h - 74) / 23)))
+      ? Math.max(3, Math.min(100, Math.floor((card.h - 78) / 30)))
       : isExpanded
         ? 14
-        : 3;
+        : 6;
   return { cols, rows };
 }
 
@@ -1650,7 +1651,10 @@ function renderStructuredOutputPreview(
     const table = document.createElement("table");
     table.className = "fw-mini-table";
     const thead = document.createElement("thead");
-    thead.innerHTML = `<tr>${showCols.map((c) => `<th>${escapeHtml(c)}</th>`).join("")}</tr>`;
+    // A column of numbers reads as numbers: set to the right, in figures of one width.
+    const isNum = (v: unknown): boolean => typeof v === "number" || (typeof v === "string" && /^\s*[-+]?[$€£]?\d[\d,]*(?:\.\d+)?%?\s*$/.test(v));
+    const numCol = new Set(showCols.filter((c) => rows.every((r) => r[c] === null || r[c] === undefined || r[c] === "" || isNum(r[c])) && rows.some((r) => isNum(r[c]))));
+    thead.innerHTML = `<tr>${showCols.map((c) => `<th${numCol.has(c) ? ' class="num"' : ""}>${escapeHtml(c)}</th>`).join("")}</tr>`;
     table.appendChild(thead);
 
     const tbody = document.createElement("tbody");
@@ -1665,7 +1669,7 @@ function renderStructuredOutputPreview(
               : typeof cell === "object"
                 ? JSON.stringify(cell)
                 : String(cell);
-          return `<td title="${escapeHtml(text)}">${escapeHtml(text)}</td>`;
+          return `<td${numCol.has(c) ? ' class="num"' : ""} title="${escapeHtml(text)}">${escapeHtml(text)}</td>`;
         })
         .join("");
       tbody.appendChild(tr);
@@ -1699,6 +1703,16 @@ function renderStructuredOutputPreview(
   }
 
   if (!bodyText) return null;
+
+  // One number (a sum, a count, an average) is the answer: it is shown as one, large, with nothing to unfold.
+  if (typeof val === "number" || typeof val === "boolean") {
+    box.classList.add("is-scalar");
+    const big = document.createElement("div");
+    big.className = "fw-scalar";
+    big.textContent = typeof val === "number" ? (Number.isInteger(val) ? val.toLocaleString("en-US") : val.toLocaleString("en-US", { maximumFractionDigits: 4 })) : val ? "yes" : "no";
+    box.appendChild(big);
+    return box;
+  }
 
   const bar = document.createElement("button");
   bar.type = "button";
@@ -4002,6 +4016,14 @@ export function renderCards(
       body.className = "card-body";
 
       const faceText = (() => {
+        if (kind === "compute" || kind === "condition" || kind === "ask") {
+          // The label already says what the Tink is: its words start after the command.
+          const [first = "", ...rest] = card.text.split("\n");
+          const bare = first.replace(/^\s*(?:\?|\/[a-zA-Z][a-zA-Z0-9_-]*)\s*/, "");
+          // An /ask shows its choices as buttons, so the numbered lines are not said twice.
+          const more = kind === "ask" && rest.some((l) => /^\s*\d+[.)]\s+\S/.test(l)) ? rest.filter((l) => !/^\s*\d+[.)]\s+\S/.test(l)) : rest;
+          return bare.trim() ? [bare, ...more].join("\n") : card.text;
+        }
         if (kind !== "idea") return card.text;
         const trimmedAll = card.text.trim();
         const mathMatch = trimmedAll.match(/^\/(?:math|latex|eq)(?:\s+([\s\S]+))?$/i);
@@ -4106,8 +4128,12 @@ export function renderCards(
             target.appendChild(row);
           } else if (!isFileTokenLine(rawLine) && !isRedundantDocLine(rawLine)) {
             const div = document.createElement("div");
-            div.className = "card-line";
-            div.innerHTML = rawLine.trim() ? formatInlineMarkdown(rawLine) : "&nbsp;";
+            // A note is plain text, with two marks a person already writes: "> " is a quote, "# " a heading.
+            const quote = kind === "idea" ? rawLine.match(/^\s*>\s?(.*)$/) : null;
+            const heading = kind === "idea" && !quote ? rawLine.match(/^\s*(#{1,3})\s+(\S.*)$/) : null;
+            div.className = quote ? "card-line is-quote" : heading ? `card-line is-heading h${heading[1]!.length}` : "card-line";
+            const shown = quote ? quote[1]! : heading ? heading[2]! : rawLine;
+            div.innerHTML = shown.trim() ? formatInlineMarkdown(shown) : "&nbsp;";
             target.appendChild(div);
           }
         });

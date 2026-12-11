@@ -453,7 +453,9 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .card-text-scroll{max-height:260px;overflow-y:auto;overscroll-behavior:contain}
 .card-text-scroll.is-scrollable-text{user-select:text;cursor:text;padding-right:3px}
 .card-text-scroll.expanded{max-height:600px}
-.field-card.kind-data.has-table-output .card-text-scroll:not(.expanded){max-height:64px}
+/* A table that has been read is shown as the table: its source is what you edit (double-click), not what you look at. */
+.field-card.kind-data.has-table-output .card-text-scroll:not(.expanded){display:none}
+.field-card.kind-data.has-table-output .card-text-scroll:not(.expanded) + .fw-data-preview{margin-top:0}
 .card-line{min-height:1.2em}
 .card-todo{display:flex;align-items:flex-start;gap:7px;margin:2px 0;cursor:pointer}
 .card-todo input[type="checkbox"]{margin-top:3px;width:15px;height:15px;cursor:pointer;accent-color:var(--accent);flex-shrink:0}
@@ -461,13 +463,23 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .fw-tag{display:inline-block;font-family:var(--font-mono);font-size:10.5px;padding:0 5px;border-radius:4px;background:var(--bg-subtle);color:var(--text-secondary);margin:1px 2px 1px 0}
 .card-mention{color:var(--accent-text);font-weight:650}
 .card-inline-link{color:var(--accent-text);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
-.fw-data-preview{margin-top:7px;border-radius:7px;border:1px solid var(--border-subtle);background:var(--bg-surface);overflow:hidden}
-.fw-data-bar{display:flex;align-items:center;justify-content:space-between;padding:4px 8px;background:var(--bg-subtle);font-family:var(--font-mono);font-size:10.5px;font-weight:600;color:var(--text-secondary);cursor:pointer;border:none;width:100%;text-align:left;flex-shrink:0}
+.fw-data-preview{margin-top:7px;border-radius:9px;border:1px solid var(--border-subtle);background:var(--bg-surface);overflow:hidden;display:flex;flex-direction:column}
+.fw-data-bar{order:2;display:flex;align-items:center;justify-content:space-between;padding:4px 9px;background:transparent;border:none;border-top:1px solid var(--border-subtle);font-family:var(--font-mono);font-size:10px;font-weight:500;letter-spacing:0.02em;color:var(--text-muted);cursor:pointer;width:100%;text-align:left}
+.fw-data-bar:hover{color:var(--text-secondary);background:var(--bg-subtle)}
 .fw-table-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
-.fw-mini-table{width:100%;border-collapse:collapse;font-family:var(--font-mono);font-size:10.5px}
-.fw-mini-table th, .fw-mini-table td{padding:3px 6px;border-top:1px solid var(--border-subtle);text-align:left;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fw-mini-table{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.35;font-variant-numeric:tabular-nums}
+.fw-mini-table th, .fw-mini-table td{padding:6px 10px;text-align:left;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fw-mini-table td{border-top:1px solid var(--border-subtle);color:var(--text-primary)}
+.fw-mini-table td:first-child{font-weight:600}
+.fw-mini-table th.num, .fw-mini-table td.num{text-align:right}
+.fw-mini-table tbody tr:hover td{background:var(--bg-subtle)}
 .field-card.user-resized .fw-mini-table th, .field-card.user-resized .fw-mini-table td{max-width:240px}
-.fw-mini-table th{color:var(--text-muted);font-weight:700;background:var(--bg-elevated);position:sticky;top:0}
+.fw-mini-table th{padding-top:7px;padding-bottom:6px;font-size:10px;font-weight:700;letter-spacing:0.07em;text-transform:uppercase;color:var(--text-muted);background:var(--bg-surface);position:sticky;top:0}
+.fw-data-preview.is-scalar{border:none;background:transparent;margin-top:2px}
+.fw-scalar{font-size:34px;line-height:1.1;font-weight:750;letter-spacing:-0.03em;font-variant-numeric:tabular-nums;color:var(--text-primary);padding:2px 0 2px}
+.card-line.is-quote{border-left:3px solid var(--border-strong);padding-left:10px;font-style:italic;color:var(--text-secondary)}
+.card-line.is-heading{font-weight:750;letter-spacing:-0.02em;line-height:1.2}
+.card-line.is-heading.h1{font-size:1.55em}.card-line.is-heading.h2{font-size:1.3em}.card-line.is-heading.h3{font-size:1.12em}
 .fw-text-preview{padding:6px 8px;font-family:var(--font-mono);font-size:11px;color:var(--text-secondary);max-height:76px;overflow:auto;white-space:pre-wrap}
 .fw-text-preview.expanded{max-height:260px}
 .fw-media-stack{display:flex;flex-direction:column;gap:6px;margin-top:7px}
@@ -536,7 +548,8 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .fw-social-card{padding:9px 11px;display:flex;flex-direction:column;gap:7px}
 .fw-social-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
 /* A post in a Tink that was resized fills it: the Tink's own text (only the link, which is not shown) takes no share of the height. */
-.field-card.user-resized-h .card-body:has(> .fw-media-stack .fw-social-card) > .card-text-scroll{flex:0 0 auto}
+/* A Tink given a height gives it to what it holds (a map, a page, a picture, a post), not to a gap under its words. */
+.field-card.user-resized-h .card-body:has(> .fw-media-stack) > .card-text-scroll{flex:0 0 auto;min-height:0}
 .fw-social-author{display:flex;flex-direction:column;min-width:0}
 .fw-social-author-name{font-size:13px;font-weight:700;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fw-social-handle{font-family:var(--font-mono);font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
