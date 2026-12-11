@@ -8,6 +8,8 @@
 <script>/* Theme before first paint, so a dark system never flashes light. */try{var t=localStorage.getItem("tinking:theme"),b=localStorage.getItem("tinking:bg"),d=document.documentElement;d.setAttribute("data-theme",t==="light"||t==="dark"?t:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");if(b==="lines"||b==="blank")d.dataset.bg=b}catch(e){}</script>
 <script>/* A shared Field is asked for at once, while the rest of this page is still arriving. */try{var v=/^#view=@([a-z0-9][a-z0-9-]{1,30})\/([a-z0-9][a-z0-9-]{0,79})$/.exec(location.hash);if(v&&window.parent!==window){var a="/api/f/"+v[1]+"/"+v[2],f=fetch(a,{credentials:"omit"});f.catch(function(){});window.__early={at:a,res:f}}}catch(e){}</script>
 <style>
+/* Rules between "local app only" and "end local app only" style what only the local app draws
+   (PDF pages, the Mac's Apple Notes list, auto-run): the site build leaves them out. */
 :root {
     --font-sans:system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     --font-mono:ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -180,7 +182,9 @@ button.btn.active{background:var(--accent-soft);color:var(--accent-text);border-
 button.btn.primary{background:#2563eb;color:#ffffff;border-color:#2563eb}
 button.btn.primary:hover{filter:brightness(1.08)}
 button.btn.amber{background:var(--warning-soft);color:var(--warning-text);border-color:rgba(217,119,6,0.45)}
+/* local app only */
 button.btn.agent-btn{background:var(--success-soft);color:var(--success);border-color:rgba(21,128,61,0.42)}
+/* end local app only */
 button.btn.danger{color:var(--danger)}
 button.btn.danger:hover{background:var(--danger-soft)}
 button.btn:disabled{opacity:0.48;cursor:default}
@@ -268,7 +272,9 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .field-card.user-resized-h .fw-doc-excerpt{flex:1;min-height:64px;max-height:none}
 .field-card.user-resized-h .fw-pdf-viewer{flex:1;min-height:130px}
 .field-card.user-resized-h .fw-pdf-pages{flex:1;min-height:100px;max-height:none;height:100%}
+/* local app only */
 .field-card.user-resized-h .fw-pdf-page-text{max-height:260px}
+/* end local app only */
 .field-card.user-resized-h .fw-data-preview{flex:1;min-height:0;display:flex;flex-direction:column}
 .field-card.user-resized-h .fw-text-preview{flex:1;min-height:60px;max-height:none}
 .field-card.user-resized .fw-media-img, .field-card.user-resized .fw-media-video{max-height:none}
@@ -371,9 +377,11 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .install-line code{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font-mono);font-size:12.5px;padding:6px 8px;border-radius:6px;background:var(--bg-subtle)}
 .install-then,.install-note{margin:0;color:var(--text-secondary);font-size:12.5px;line-height:1.45}
 .field-card.has-error{border-color:var(--danger) !important;box-shadow:0 0 0 2px var(--danger-soft), var(--shadow-card)}
+/* local app only */
 .auto-dot{width:7px;height:7px;border-radius:50%;background:var(--success);display:inline-block;flex-shrink:0}
 #btn-auto-toggle.paused{background:var(--warning-soft);color:var(--warning-text);border-color:rgba(217,119,6,0.45)}
 #btn-auto-toggle.paused .auto-dot{background:var(--warning)}
+/* end local app only */
 #active-run-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent-text);font-family:var(--font-mono);font-size:11px;font-weight:700;animation:fw-pulse 1.4s ease-in-out infinite}
 .card-head-right{display:inline-flex;align-items:center;gap:4px}
 .card-inline-action{font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);cursor:pointer;line-height:1.25}
@@ -517,17 +525,21 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .fw-pdf-meta{font-family:var(--font-mono);font-size:10px;color:var(--text-muted);flex-shrink:0}
 .fw-pdf-pages{width:100%;max-height:440px;overflow-y:auto;overscroll-behavior:contain;background:#525659;padding:10px;display:flex;flex-direction:column;gap:10px;container-type:inline-size}
 :root[data-theme="dark"] .fw-pdf-pages{background:#2a2c2e}
+/* local app only */
 .fw-pdf-page-card{position:relative;background:#fff;border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,0.28);overflow:hidden;flex-shrink:0}
 .fw-pdf-page-img{display:block;width:100%;height:auto;-webkit-user-drag:none;pointer-events:none}
 .fw-pdf-page-num{position:absolute;right:7px;bottom:6px;padding:1.5px 6px;border-radius:5px;background:rgba(20,20,19,0.72);color:#f6f5f0;font-family:var(--font-mono);font-size:9.5px;font-weight:700;pointer-events:none}
+/* end local app only */
 .fw-pdf-fallback{padding:26px 16px;text-align:center;color:#f6f5f0;display:flex;flex-direction:column;align-items:center;gap:10px;font-size:12.5px}
 .fw-pdf-bar-actions{display:flex;align-items:center;gap:5px;flex-shrink:0}
+/* local app only */
 .fw-pdf-quote-toggle{border:1px solid var(--border-strong);background:var(--bg-subtle);color:var(--text-primary);border-radius:5px;padding:1.5px 7px;font-size:11px;font-weight:700;cursor:pointer}
 .fw-pdf-quote-toggle.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
 .fw-pdf-page-text-box{padding:8px 10px;background:var(--bg-surface);border-top:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:6px}
 .fw-pdf-page-text{font-size:11.5px;line-height:1.5;color:var(--text-primary);max-height:140px;overflow-y:auto;overscroll-behavior:contain;white-space:pre-wrap;word-break:break-word;user-select:text;cursor:text;padding:5px 7px;border-radius:5px;background:var(--bg-subtle)}
 .fw-pdf-page-quote-bar{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .fw-pdf-page-card.quote-flash{outline:2.5px solid var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+/* end local app only */
 .fw-pdf-quote-backlink{margin-top:6px;display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-secondary);font-family:var(--font-mono);font-size:11px;font-weight:650;cursor:pointer;align-self:flex-start}
 .fw-pdf-quote-backlink:hover{border-color:var(--accent);color:var(--accent-text);background:var(--accent-soft)}
 button.btn.recording{background:var(--danger-soft);border-color:var(--danger);color:var(--danger);font-weight:700;animation:rec-pulse 1.2s ease-in-out infinite}
@@ -696,11 +708,13 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .fw-anote-title{font-size:14.5px;font-weight:750;line-height:1.3;color:var(--text-primary);margin-bottom:5px}
 .fw-anote-prose{font-size:12.5px;line-height:1.55;color:var(--text-secondary);white-space:pre-wrap}
 .fw-anote-picker-status{font-size:11.5px;color:var(--text-muted)}
+/* local app only */
 .fw-anote-picker-list{max-height:190px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);display:flex;flex-direction:column}
 .fw-anote-picker-row{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--border-subtle)}
 .fw-anote-picker-row:last-child{border-bottom:0}
 .fw-anote-picker-title{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fw-anote-picker-date{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);flex-shrink:0}
+/* end local app only */
 .fw-anote-paste-area{font-family:var(--font-mono);font-size:12px;line-height:1.45;resize:vertical}
 .fw-unfurl-card{display:flex;flex-direction:column;gap:4px;padding:7px 8px}
 .fw-unfurl-thumb{width:100%;max-height:120px;object-fit:cover;border-radius:6px;margin-bottom:3px;cursor:zoom-in}

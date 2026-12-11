@@ -1407,6 +1407,7 @@ export function renderWires(
           return { x: c.x - 4, y: c.y - 4, w: c.w + 8, h: ch + 8 };
         });
 
+    // Each badge is checked against every one before it; capped as the page draws on the canvas above 260 Tinks or 320 wires (~13 ms at 320).
     const occupied = nearbyCards.concat(placedBadges);
     const badgePos = findNonOverlappingBadgePos(curve, badgeW, badgeH, occupied);
     placedBadges.push({
@@ -1643,8 +1644,12 @@ function renderStructuredOutputPreview(
     val[0] !== null &&
     !Array.isArray(val[0])
   ) {
-    const rows = val as Array<Record<string, unknown>>;
-    const allCols = Object.keys(rows[0]);
+    // Rows are written by anyone: one that is not an object (null, a number, a string) has no
+    // columns, reads as empty in each, and is shown whole as text across the row.
+    const rows = val as unknown[];
+    const isRow = (r: unknown): r is Record<string, unknown> => typeof r === "object" && r !== null && !Array.isArray(r);
+    const cellOf = (r: unknown, c: string): unknown => (isRow(r) ? r[c] : undefined);
+    const allCols = Object.keys(rows[0] as Record<string, unknown>);
     const showCols = allCols.slice(0, budgets.cols);
     const showRows = rows.slice(0, budgets.rows);
     const clipped = showRows.length < rows.length || showCols.length < allCols.length;
@@ -1671,13 +1676,19 @@ function renderStructuredOutputPreview(
     const thead = document.createElement("thead");
     // A column of numbers reads as numbers: set to the right, in figures of one width.
     const isNum = (v: unknown): boolean => typeof v === "number" || (typeof v === "string" && /^\s*[-+]?[$€£]?\d[\d,]*(?:\.\d+)?%?\s*$/.test(v));
-    const numCol = new Set(showCols.filter((c) => rows.every((r) => r[c] === null || r[c] === undefined || r[c] === "" || isNum(r[c])) && rows.some((r) => isNum(r[c]))));
+    const numCol = new Set(showCols.filter((c) => rows.every((r) => { const v = cellOf(r, c); return v === null || v === undefined || v === "" || isNum(v); }) && rows.some((r) => isNum(cellOf(r, c)))));
     thead.innerHTML = `<tr>${showCols.map((c) => `<th${numCol.has(c) ? ' class="num"' : ""}>${escapeHtml(c)}</th>`).join("")}</tr>`;
     table.appendChild(thead);
 
     const tbody = document.createElement("tbody");
     for (const r of showRows) {
       const tr = document.createElement("tr");
+      if (!isRow(r)) {
+        const text = typeof r === "string" ? r : JSON.stringify(r) ?? String(r);
+        tr.innerHTML = `<td colspan="${showCols.length}" title="${escapeHtml(text)}">${escapeHtml(text)}</td>`;
+        tbody.appendChild(tr);
+        continue;
+      }
       tr.innerHTML = showCols
         .map((c) => {
           const cell = r[c];
@@ -2678,7 +2689,9 @@ function renderPdfViewerSegment(
   const viewer = document.createElement("div");
   viewer.className = "fw-pdf-viewer";
 
-  const preview = assetId && handlers.resolvePdfPreview ? handlers.resolvePdfPreview(assetId) : "unavailable";
+  // The pages of a PDF are drawn by the local server; the site build has none, so there it is
+  // always the fallback below and the page and quote code is left out.
+  const preview = !__SITE__ && assetId && handlers.resolvePdfPreview ? handlers.resolvePdfPreview(assetId) : "unavailable";
   const hasExtractableText =
     preview !== null &&
     preview !== "unavailable" &&
@@ -2702,7 +2715,7 @@ function renderPdfViewerSegment(
   barActions.className = "fw-pdf-bar-actions";
   barActions.addEventListener("pointerdown", (e) => e.stopPropagation());
 
-  if (hasExtractableText && handlers.onTogglePdfQuoteMode) {
+  if (!__SITE__ && hasExtractableText && handlers.onTogglePdfQuoteMode) {
     const quoteToggle = document.createElement("button");
     quoteToggle.type = "button";
     quoteToggle.className = `fw-pdf-quote-toggle${quotesOpen ? " active" : ""}`;
@@ -2733,9 +2746,9 @@ function renderPdfViewerSegment(
   const pagesBox = document.createElement("div");
   pagesBox.className = "fw-pdf-pages";
 
-  if (preview === null) {
+  if (!__SITE__ && preview === null) {
     pagesBox.innerHTML = `<div class="fw-pdf-fallback"><span>Tinking.... rendering ${escapeHtml(title)}</span></div>`;
-  } else if (preview !== "unavailable" && preview.pages.length > 0) {
+  } else if (!__SITE__ && preview !== null && preview !== "unavailable" && preview.pages.length > 0) {
     for (const p of preview.pages) {
       const pageCard = document.createElement("div");
       pageCard.className = "fw-pdf-page-card";
@@ -3727,6 +3740,7 @@ export function renderCards(
 
   for (let i = 0; i < cardsToRender.length; i++) {
     const card = cardsToRender[i];
+    let contentSig = "";
     try {
       const parsed = parsedMap[card.id];
       const kind: CardKind = parsed?.kind || "idea";
@@ -3753,7 +3767,8 @@ export function renderCards(
       const isEmbedRestricted = Boolean(state.embedRestrictedVideoIds?.has(card.id));
       const isPdfQuotesOpen = Boolean(state.pdfQuoteOpenCardIds?.has(card.id));
       let pdfSig = "";
-      if (handlers.resolvePdfPreview) {
+      // No PDF pages in the site build (see renderPdfViewerSegment).
+      if (!__SITE__ && handlers.resolvePdfPreview) {
         for (const att of card.meta?.attachments ?? []) {
           if (isPdfAttachment(att)) {
             const pv = handlers.resolvePdfPreview(att.assetId);
@@ -3793,7 +3808,7 @@ export function renderCards(
       const sketchSig = card.meta?.sketch ? `sk:${card.meta.sketch.strokes.length}` : "";
       const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
       const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
-      const contentSig = `${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+      contentSig = `${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
       const existing = mountedCards.get(card.id);
       if (existing && existing.sig === contentSig) {
@@ -4588,7 +4603,8 @@ export function renderCards(
           bar.appendChild(adoptBtn);
         }
 
-        if (showAgentSend) {
+        // Only an MCP host takes a message, and the site build never has one.
+        if (!__SITE__ && showAgentSend) {
           const sendBtn = document.createElement("button");
           sendBtn.type = "button";
           sendBtn.className = "mini-btn";
@@ -4689,18 +4705,26 @@ export function renderCards(
       newlyMounted.push({ id: card.id, el });
     } catch (err) {
       // One Tink that cannot be drawn must not stop the rest of the Field. It shows its text as plain
-      // text, and the next draw tries it again.
+      // text, kept under the mark a good Tink would have, so it is not built again (and thrown
+      // again) on every draw, only once the Tink changes. A Tink that throws before its mark is made
+      // is marked by its own text.
       if (!warnedTinks.has(card.id)) console.warn(`Tink ${card.id} could not be drawn.`, err);
       warnedTinks.add(card.id);
+      const sig = contentSig || `!${card.updatedAt}|${card.text}`;
+      const kept = mountedCards.get(card.id);
+      if (kept && kept.sig === sig) {
+        kept.el.style.left = `${card.x}px`;
+        kept.el.style.top = `${card.y}px`;
+        continue;
+      }
       const el = document.createElement("article");
       el.className = "field-card kind-idea card-body";
       el.dataset.cardId = card.id;
       el.style.cssText = `left:${card.x}px;top:${card.y}px;width:${card.w}px;white-space:pre-wrap`;
       el.textContent = card.text;
-      const old = mountedCards.get(card.id)?.el;
-      if (old) old.replaceWith(el);
+      if (kept) kept.el.replaceWith(el);
       else container.appendChild(el);
-      mountedCards.set(card.id, { el, sig: "" });
+      mountedCards.set(card.id, { el, sig });
       newlyMounted.push({ id: card.id, el });
     }
   }

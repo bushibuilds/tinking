@@ -355,6 +355,15 @@ function makeCellKey(cx: number, cy: number): number {
   return (cx + CELL_BIAS) * CELL_STRIDE + (cy + CELL_BIAS);
 }
 
+/**
+ * A thing that would cover more cells than this (a long wire, a big box) is kept under one key of
+ * its own, WIDE, which every query reads whole. Coordinates reach 10,000,000, so one wire may cross
+ * a billion cells: put in each, or looked for in each, it froze the page. Cell keys are never
+ * negative, so WIDE is never a cell.
+ */
+const MAX_ITEM_CELLS = 64;
+const WIDE = -1;
+
 export class ClientSpatialIndex {
   public readonly cardById = new Map<string, Card>();
   public readonly boxById = new Map<string, Box>();
@@ -721,8 +730,9 @@ export class ClientSpatialIndex {
     const cards: Card[] = [];
     const wires: Wire[] = [];
 
-    // Galaxy zoom fast path: when viewport covers > 1500 grid cells, linear AABB scan is faster than grid dedup
-    if (cellCount > 1500) {
+    // Galaxy zoom fast path: when the viewport covers more cells than there are things (or more
+    // than 1500), one pass over the things costs less than looking in every cell.
+    if (cellCount > 1500 || cellCount > this.cardRectById.size + this.boxById.size + this.wireBoundsById.size) {
       for (const b of this.boxById.values()) {
         if (b.x + b.w >= minX && b.x <= maxX && b.y + b.h >= minY && b.y <= maxY) {
           boxes.push(b);
@@ -747,48 +757,48 @@ export class ClientSpatialIndex {
     const seenCards = new Set<string>();
     const seenWires = new Set<string>();
 
-    for (let cx = cx0; cx <= cx1; cx++) {
-      for (let cy = cy0; cy <= cy1; cy++) {
-        const key = makeCellKey(cx, cy);
-
-        const bSet = this.boxCells.get(key);
-        if (bSet) {
-          for (const id of bSet) {
-            if (seenBoxes.has(id)) continue;
-            seenBoxes.add(id);
-            const b = this.boxById.get(id);
-            if (b && b.x + b.w >= minX && b.x <= maxX && b.y + b.h >= minY && b.y <= maxY) {
-              boxes.push(b);
-            }
-          }
-        }
-
-        const cSet = this.cardCells.get(key);
-        if (cSet) {
-          for (const id of cSet) {
-            if (seenCards.has(id)) continue;
-            seenCards.add(id);
-            const r = this.cardRectById.get(id);
-            if (r && r.x + r.w >= minX && r.x <= maxX && r.y + r.h >= minY && r.y <= maxY) {
-              const c = this.cardById.get(id);
-              if (c) cards.push(c);
-            }
-          }
-        }
-
-        const wSet = this.wireCells.get(key);
-        if (wSet) {
-          for (const id of wSet) {
-            if (seenWires.has(id)) continue;
-            seenWires.add(id);
-            const r = this.wireBoundsById.get(id);
-            if (r && r.x + r.w >= minX && r.x <= maxX && r.y + r.h >= minY && r.y <= maxY) {
-              const w = this.wireById.get(id);
-              if (w) wires.push(w);
-            }
+    const visit = (key: number): void => {
+      const bSet = this.boxCells.get(key);
+      if (bSet) {
+        for (const id of bSet) {
+          if (seenBoxes.has(id)) continue;
+          seenBoxes.add(id);
+          const b = this.boxById.get(id);
+          if (b && b.x + b.w >= minX && b.x <= maxX && b.y + b.h >= minY && b.y <= maxY) {
+            boxes.push(b);
           }
         }
       }
+
+      const cSet = this.cardCells.get(key);
+      if (cSet) {
+        for (const id of cSet) {
+          if (seenCards.has(id)) continue;
+          seenCards.add(id);
+          const r = this.cardRectById.get(id);
+          if (r && r.x + r.w >= minX && r.x <= maxX && r.y + r.h >= minY && r.y <= maxY) {
+            const c = this.cardById.get(id);
+            if (c) cards.push(c);
+          }
+        }
+      }
+
+      const wSet = this.wireCells.get(key);
+      if (wSet) {
+        for (const id of wSet) {
+          if (seenWires.has(id)) continue;
+          seenWires.add(id);
+          const r = this.wireBoundsById.get(id);
+          if (r && r.x + r.w >= minX && r.x <= maxX && r.y + r.h >= minY && r.y <= maxY) {
+            const w = this.wireById.get(id);
+            if (w) wires.push(w);
+          }
+        }
+      }
+    };
+    visit(WIDE);
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cy = cy0; cy <= cy1; cy++) visit(makeCellKey(cx, cy));
     }
 
     return { boxes, cards, wires };
@@ -808,38 +818,47 @@ export class ClientSpatialIndex {
 
     const seen = new Set<string>();
     const out: Rect2D[] = [];
-    for (let cx = cx0; cx <= cx1; cx++) {
-      for (let cy = cy0; cy <= cy1; cy++) {
-        const cSet = this.cardCells.get(makeCellKey(cx, cy));
-        if (!cSet) continue;
-        for (const id of cSet) {
-          if (seen.has(id)) continue;
-          seen.add(id);
-          const r = this.cardRectById.get(id);
-          if (r) {
-            out.push({ x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 });
-          }
-        }
+    const take = (r: Rect2D | undefined): void => {
+      if (r && r.x + r.w >= minX && r.x <= maxX && r.y + r.h >= minY && r.y <= maxY) {
+        out.push({ x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 });
       }
+    };
+    // It costs by the Tinks there are, never by the space asked about: the bounds of a wire between
+    // two Tinks 20,000,000 px apart hold a billion cells, and looking in each froze the page.
+    if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > this.cardRectById.size) {
+      for (const r of this.cardRectById.values()) take(r);
+      return out;
+    }
+    const takeAll = (ids: Set<string> | undefined): void => {
+      if (!ids) return;
+      for (const id of ids) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        take(this.cardRectById.get(id));
+      }
+    };
+    takeAll(this.cardCells.get(WIDE));
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cy = cy0; cy <= cy1; cy++) takeAll(this.cardCells.get(makeCellKey(cx, cy)));
     }
     return out;
   }
 
   public hitTestCardAt(wx: number, wy: number): Card | null {
     const key = makeCellKey(Math.floor(wx / CELL_SIZE), Math.floor(wy / CELL_SIZE));
-    const cSet = this.cardCells.get(key);
-    if (!cSet || cSet.size === 0) return null;
-
     let best: Card | null = null;
     let bestOrder = -1;
-    for (const id of cSet) {
-      const r = this.cardRectById.get(id);
-      if (!r) continue;
-      if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) {
-        const order = this.cardOrder.get(id) ?? 0;
-        if (order > bestOrder) {
-          bestOrder = order;
-          best = this.cardById.get(id) ?? null;
+    for (const cSet of [this.cardCells.get(key), this.cardCells.get(WIDE)]) {
+      if (!cSet) continue;
+      for (const id of cSet) {
+        const r = this.cardRectById.get(id);
+        if (!r) continue;
+        if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) {
+          const order = this.cardOrder.get(id) ?? 0;
+          if (order > bestOrder) {
+            bestOrder = order;
+            best = this.cardById.get(id) ?? null;
+          }
         }
       }
     }
@@ -863,45 +882,47 @@ export class ClientSpatialIndex {
     let bestWire: Wire | null = null;
     let bestDistSq = tolSq;
 
+    const keys = [WIDE];
     for (let cx = cx0; cx <= cx1; cx++) {
-      for (let cy = cy0; cy <= cy1; cy++) {
-        const wSet = this.wireCells.get(makeCellKey(cx, cy));
-        if (!wSet) continue;
-        for (const id of wSet) {
-          if (seen.has(id)) continue;
-          seen.add(id);
-          const bounds = this.wireBoundsById.get(id);
-          if (
-            !bounds ||
-            wx < bounds.x - tol ||
-            wx > bounds.x + bounds.w + tol ||
-            wy < bounds.y - tol ||
-            wy > bounds.y + bounds.h + tol
-          ) {
-            continue;
-          }
-          const curve = this.wireCurveById.get(id);
-          const wire = this.wireById.get(id);
-          if (!curve || !wire) continue;
+      for (let cy = cy0; cy <= cy1; cy++) keys.push(makeCellKey(cx, cy));
+    }
+    for (const key of keys) {
+      const wSet = this.wireCells.get(key);
+      if (!wSet) continue;
+      for (const id of wSet) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const bounds = this.wireBoundsById.get(id);
+        if (
+          !bounds ||
+          wx < bounds.x - tol ||
+          wx > bounds.x + bounds.w + tol ||
+          wy < bounds.y - tol ||
+          wy > bounds.y + bounds.h + tol
+        ) {
+          continue;
+        }
+        const curve = this.wireCurveById.get(id);
+        const wire = this.wireById.get(id);
+        if (!curve || !wire) continue;
 
-          // Badge rect hit test at curve midpoint
-          const bw = 44 + tol;
-          const bh = 14 + tol;
-          if (Math.abs(wx - curve.mid.x) <= bw && Math.abs(wy - curve.mid.y) <= bh) {
-            return wire;
-          }
+        // Badge rect hit test at curve midpoint
+        const bw = 44 + tol;
+        const bh = 14 + tol;
+        if (Math.abs(wx - curve.mid.x) <= bw && Math.abs(wy - curve.mid.y) <= bh) {
+          return wire;
+        }
 
-          // 16-sample cubic Bezier segment distance
-          let prev = curve.p0;
-          for (let s = 1; s <= 16; s++) {
-            const cur = evalCubicBezier(curve.p0, curve.p1, curve.p2, curve.p3, s / 16);
-            const dSq = pointToSegmentDistSq(wx, wy, prev.x, prev.y, cur.x, cur.y);
-            if (dSq < bestDistSq) {
-              bestDistSq = dSq;
-              bestWire = wire;
-            }
-            prev = cur;
+        // 16-sample cubic Bezier segment distance
+        let prev = curve.p0;
+        for (let s = 1; s <= 16; s++) {
+          const cur = evalCubicBezier(curve.p0, curve.p1, curve.p2, curve.p3, s / 16);
+          const dSq = pointToSegmentDistSq(wx, wy, prev.x, prev.y, cur.x, cur.y);
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestWire = wire;
           }
+          prev = cur;
         }
       }
     }
@@ -980,43 +1001,21 @@ export class ClientSpatialIndex {
     const cx1 = Math.floor((x + Math.max(1, w)) / CELL_SIZE);
     const cy1 = Math.floor((y + Math.max(1, h)) / CELL_SIZE);
 
-    // Cap overly huge wire spans so a single 100k-px wire doesn't bloat grid memory
     const keys: number[] = [];
-    const spanX = cx1 - cx0 + 1;
-    const spanY = cy1 - cy0 + 1;
-    if (spanX * spanY > 64) {
-      // Sample endpoints + midpoint cells
-      const pts: Array<[number, number]> = [
-        [cx0, cy0],
-        [cx1, cy1],
-        [Math.floor((cx0 + cx1) / 2), Math.floor((cy0 + cy1) / 2)],
-        [cx0, cy1],
-        [cx1, cy0],
-      ];
-      for (const [cx, cy] of pts) {
-        const k = makeCellKey(cx, cy);
-        if (!keys.includes(k)) {
-          keys.push(k);
-          let set = cells.get(k);
-          if (!set) {
-            set = new Set<string>();
-            cells.set(k, set);
-          }
-          set.add(id);
-        }
+    const add = (k: number): void => {
+      keys.push(k);
+      let set = cells.get(k);
+      if (!set) {
+        set = new Set<string>();
+        cells.set(k, set);
       }
+      set.add(id);
+    };
+    if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > MAX_ITEM_CELLS) {
+      add(WIDE);
     } else {
       for (let cx = cx0; cx <= cx1; cx++) {
-        for (let cy = cy0; cy <= cy1; cy++) {
-          const k = makeCellKey(cx, cy);
-          keys.push(k);
-          let set = cells.get(k);
-          if (!set) {
-            set = new Set<string>();
-            cells.set(k, set);
-          }
-          set.add(id);
-        }
+        for (let cy = cy0; cy <= cy1; cy++) add(makeCellKey(cx, cy));
       }
     }
     itemKeys.set(id, keys);

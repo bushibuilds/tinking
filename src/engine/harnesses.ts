@@ -546,6 +546,7 @@ function createBuiltinAdapters(): HarnessAdapter[] {
     media: { pictures: true, documents: true },
     withheldOnUntrusted: CLAUDE_TOOLS_WITHHELD_ON_UNTRUSTED,
     async run(params) {
+      if (__SITE__) throw new Error("Claude Code runs only on your computer (the site build has no supervisor to call this).");
       const bin = probeBinary("claude");
       if (!bin) {
         throw new Error("Claude CLI binary ('claude') not found on PATH.");

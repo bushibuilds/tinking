@@ -1213,7 +1213,8 @@ const renderHandlers: RenderHandlers = {
       .then(() => showToast(`Answered: ${answer}`))
       .catch((e) => showToast(String(e)));
   },
-  onSendAgentCard(card) {
+  // Sends to an MCP host's chat; the site build has no host (the button is never drawn there).
+  onSendAgentCard: __SITE__ ? () => {} : (card) => {
     const step = lastReport?.pendingAgentSteps.find((s) => s.cardId === card.id);
     const prompt =
       step?.promptEnvelope ||
@@ -1452,7 +1453,8 @@ const renderHandlers: RenderHandlers = {
     else pdfQuoteOpenCardIds.add(cardId);
     renderAll();
   },
-  onCreatePdfQuoteCard(sourceCard, assetId, pdfTitle, page, quoteText) {
+  // Quotes are pulled from the PDF pages the local server draws; the site build shows none.
+  onCreatePdfQuoteCard: __SITE__ ? undefined : (sourceCard, assetId, pdfTitle, page, quoteText) => {
     const cleaned = quoteText.replace(/\s+/g, " ").trim();
     if (!cleaned) return;
     const prevIds = new Set(snapshot.doc.cards.map((c) => c.id));
@@ -1628,7 +1630,7 @@ function updateFieldButton(): void {
 function updateHudActions(): void {
   renderPresence(presenceChips, snapshot.presence || []);
 
-  if (btnAutoToggle) {
+  if (!__SITE__ && btnAutoToggle) {
     const paused = Boolean(snapshot.doc.autoDispatchPaused);
     btnAutoToggle.classList.toggle("paused", paused);
     const labelSpan = btnAutoToggle.querySelector("span:last-child");
@@ -1659,14 +1661,16 @@ function updateHudActions(): void {
   const canRedo = Boolean((snapshot as UxSnapshot).canRedo);
   if (btnRedo.disabled === canRedo) btnRedo.disabled = !canRedo;
 
-  const pendingSteps = lastReport?.pendingAgentSteps || [];
-  btnSendAgent.classList.toggle("hidden", !(transport.canMessage && pendingSteps.length > 0));
-  if (pendingSteps.length > 0) {
-    btnSendAgent.textContent = `Send ${pendingSteps.length} step${pendingSteps.length === 1 ? "" : "s"} to agent`;
+  // An MCP host only: the site build has none, and the two buttons stay hidden there.
+  if (!__SITE__) {
+    const pendingSteps = lastReport?.pendingAgentSteps || [];
+    btnSendAgent.classList.toggle("hidden", !(transport.canMessage && pendingSteps.length > 0));
+    if (pendingSteps.length > 0) {
+      btnSendAgent.textContent = `Send ${pendingSteps.length} step${pendingSteps.length === 1 ? "" : "s"} to agent`;
+    }
+    const hasSelection = selectedCardIds.size > 0 || Boolean(selectedBoxId);
+    btnAttachCtx.classList.toggle("hidden", !(transport.canUpdateContext && hasSelection));
   }
-
-  const hasSelection = selectedCardIds.size > 0 || Boolean(selectedBoxId);
-  btnAttachCtx.classList.toggle("hidden", !(transport.canUpdateContext && hasSelection));
 
   const { cards, boxes, wires } = snapshot.doc;
   const cardsText =
@@ -5624,7 +5628,8 @@ function openAppleNotesDialog(
   });
 
   const loadList = async (q: string) => {
-    if (transport.mode === "browser") {
+    // Only the local app can read the Mac's notes; the site build (always "browser") leaves the list out.
+    if (__SITE__ || transport.mode === "browser") {
       statusLine.textContent =
         "Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx tinking` on Mac to browse Apple Notes directly).";
       listWrap.classList.add("hidden");
@@ -5892,7 +5897,8 @@ async function loadDemo(): Promise<void> {
   }
 }
 
-btnDemo.addEventListener("click", () => void loadDemo());
+// The site build removes the button (its hello Field stands in for the demo).
+if (!__SITE__) btnDemo.addEventListener("click", () => void loadDemo());
 
 btnAdoptAll.addEventListener("click", () => {
   void transport
@@ -5901,7 +5907,8 @@ btnAdoptAll.addEventListener("click", () => {
     .catch((e) => showToast(String(e)));
 });
 
-btnAutoToggle?.addEventListener("click", () => {
+// Hidden in the site build (setupSite), where nothing runs by itself.
+if (!__SITE__) btnAutoToggle?.addEventListener("click", () => {
   const nextPaused = !Boolean(snapshot.doc.autoDispatchPaused);
   void transport
     .sync(withClientRev({ action: "set_auto_pause", field: currentField, paused: nextPaused }))
@@ -5929,7 +5936,8 @@ btnRun.addEventListener("click", () => {
     });
 });
 
-btnSendAgent.addEventListener("click", () => {
+// The two buttons below talk to an MCP host; the site build has none, so they stay hidden there.
+if (!__SITE__) btnSendAgent.addEventListener("click", () => {
   const steps = lastReport?.pendingAgentSteps || [];
   if (steps.length === 0) return;
   const prompt = steps.map((s) => s.promptEnvelope).join("\n\n---\n\n");
@@ -5939,7 +5947,7 @@ btnSendAgent.addEventListener("click", () => {
     .catch((e) => showToast(String(e)));
 });
 
-btnAttachCtx.addEventListener("click", () => {
+if (!__SITE__) btnAttachCtx.addEventListener("click", () => {
   const lines: string[] = [`Tinking selection on field "${currentField}":`];
   for (const id of selectedCardIds) {
     const c = snapshot.doc.cards.find((x) => x.id === id);
