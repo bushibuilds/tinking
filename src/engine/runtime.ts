@@ -933,6 +933,21 @@ function truncateText(text: string, limit: number): { text: string; truncatedCha
 
 const SCOPE_MODES = new Set<ScopeMode>(["none", "wired", "box", "field"]);
 
+/** Text printed to a model on one line: newlines and other control characters become one space. */
+export function oneLineText(s: string): string {
+  return String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim();
+}
+
+/** A Tink that came with a shared Field and that its owner has not adopted (as it reads now). */
+export function isStrangersCard(card: Pick<Card, "author" | "adoptedHash" | "text">): boolean {
+  return card.author === "imported" && card.adoptedHash !== sha256(card.text);
+}
+
+/** The trust label printed to a model: `imported` for a stranger's Tink nobody adopted. */
+export function trustLabel(card: Card, parsed?: ParsedCard): string {
+  return isStrangersCard(card) ? "imported" : computeCardTrust(card, parsed);
+}
+
 /**
  * What an AI card sees. First match wins: a word in brackets (`[all]`, `[sees=...]`), an incoming context
  * wire (wired), the box it sits in (box), otherwise nothing. It reads the whole Field only when told to.
@@ -4393,7 +4408,8 @@ export class FieldStore {
                 card.lastRunAt = now;
               } else {
                 card.status = "waiting_ask";
-                if (!recordedPendingAsks.has(card.id)) {
+                // A stranger's /ask nobody adopted is never offered to a model as a decision to make.
+                if (!recordedPendingAsks.has(card.id) && !isStrangersCard(card)) {
                   recordedPendingAsks.add(card.id);
                   pendingAsks.push({
                     cardId: card.id,
@@ -4414,7 +4430,7 @@ export class FieldStore {
                 incomingLoop ? (loopCounts.get(incomingLoop.id) ?? 1) : 1,
                 card.meta?.receipt?.loopIteration ?? 1,
               );
-              if (!recordedPendingAgents.has(card.id)) {
+              if (!recordedPendingAgents.has(card.id) && !isStrangersCard(card)) {
                 recordedPendingAgents.add(card.id);
                 pendingAgentSteps.push(
                   compileSubgraph(doc, card.id, flowInput, loopIter),
@@ -6506,7 +6522,7 @@ export class FieldStore {
       lines.push("## Boxes");
       for (const b of doc.boxes) {
         const count = doc.cards.filter((c) => c.boxId === b.id).length;
-        lines.push(`- **${b.title}** (\`${b.id}\`, ${count} cards)`);
+        lines.push(`- **${oneLineText(b.title)}** (\`${b.id}\`, ${count} cards)`);
       }
       lines.push("");
     }
@@ -6514,10 +6530,10 @@ export class FieldStore {
     lines.push("## Cards");
     for (const c of doc.cards) {
       const p = parseCard(c.text);
-      const trust = computeCardTrust(c, p);
+      const trust = trustLabel(c, p);
       const boxNote = c.boxId ? ` [box:${c.boxId}]` : "";
       lines.push(
-        `- \`${c.id}\` (${p.kind}, ${c.status}, trust:${trust})${boxNote}: ${p.title}`,
+        `- \`${c.id}\` (${p.kind}, ${c.status}, trust:${trust})${boxNote}: ${oneLineText(p.title)}`,
       );
     }
     lines.push("");
@@ -6526,16 +6542,16 @@ export class FieldStore {
     lines.push("```mermaid");
     lines.push("flowchart LR");
     for (const b of doc.boxes) {
-      const label = b.title.replace(/"/g, "'");
+      const label = oneLineText(b.title).replace(/"/g, "'");
       lines.push(`  ${b.id}["Box: ${label}"]`);
     }
     for (const c of doc.cards) {
       const p = parseCard(c.text);
-      const label = `${p.kind}: ${p.title}`.replace(/"/g, "'");
+      const label = oneLineText(`${p.kind}: ${p.title}`).replace(/"/g, "'");
       lines.push(`  ${c.id}["${label}"]`);
     }
     for (const w of doc.wires) {
-      const lbl = w.label ? `${w.kind}: ${w.label}` : w.kind;
+      const lbl = w.label ? `${w.kind}: ${oneLineText(w.label)}` : w.kind;
       const safeLbl = lbl.replace(/"/g, "'");
       const arrow = w.kind === "context" ? `-. "${safeLbl}" .->` : `-- "${safeLbl}" -->`;
       lines.push(`  ${w.fromId} ${arrow} ${w.toId}`);

@@ -237,6 +237,9 @@ const num = (v: unknown): v is number => typeof v === "number" && Number.isFinit
 const str = (v: unknown): v is string => typeof v === "string";
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const cap = (v: unknown, max: number): string | undefined => (str(v) ? v.slice(0, max) : undefined);
+/** A title or label on one line: newlines and other control characters become a space, then trim, then cap. */
+const oneLine = (v: unknown, max: number): string =>
+  str(v) ? v.slice(0, max * 4).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").trim().slice(0, max) : "";
 const int = (v: unknown, lo: number, hi: number): number | undefined =>
   num(v) ? Math.round(clamp(v, lo, hi)) : undefined;
 const isId = (v: unknown): v is string => str(v) && ID_RE.test(v) && !RESERVED.has(v);
@@ -565,7 +568,7 @@ export function parsePublished(raw: string | unknown): PublishedField {
     if (!isObj(b) || !num(b.x) || !num(b.y) || !num(b.w) || !num(b.h)) throw new PublishRefusal(`${NOT_PUBLISHED} A box has no position or size.`);
     boxes.push({
       id: fresh(b.id, "box"),
-      title: cap(b.title, L.title) ?? "",
+      title: oneLine(b.title, L.title),
       x: coord(b.x),
       y: coord(b.y),
       w: size(b.w),
@@ -616,7 +619,7 @@ export function parsePublished(raw: string | unknown): PublishedField {
     const wire: PublishedWire = { id: fresh(w.id, "wire"), fromId: w.fromId, toId: w.toId, kind: w.kind as WireKind };
     if (str(w.fromSide) && SIDES.has(w.fromSide)) wire.fromSide = w.fromSide as WireSide;
     if (str(w.toSide) && SIDES.has(w.toSide)) wire.toSide = w.toSide as WireSide;
-    const label = cap(w.label, L.label);
+    const label = oneLine(w.label, L.label);
     if (label) wire.label = label;
     wires.push(wire);
   }
@@ -672,6 +675,82 @@ const META_KEYS = [
   "unfurls", "measuredH", "measuredTextHash", "measuredHasOutput", "decision", "pinned", "userResized",
   "userResizedH", "imageCardMode", "audioTranscript", "pdfQuote", "chatMessages",
 ] as const;
+
+/** What a command Tink, or a result made from one, keeps of its meta: only how it sits on the Field. */
+const SIZE_KEYS = ["pinned", "measuredH", "measuredTextHash", "userResized", "userResizedH"] as const;
+
+const SCOPES = new Set(["none", "wired", "box", "field"]);
+
+interface ReachCard {
+  id: string;
+  text: string;
+  boxId: string | null;
+  author?: string;
+  meta?: { sourceStepId?: string } | null;
+}
+
+/**
+ * Where what a command printed has gone on a Field. `commands`: the command Tinks (/sh, /term).
+ * `derived`: every Tink given something a command printed or something made from it, to a fixed
+ * point, by the app's own rule of what a Tink is given (runtime.ts, resolveScopeMode and
+ * compileSubgraph): any wire into it from such a Tink (or from a box holding one); a result or
+ * answer whose `sourceStepId` names one; and for an AI or chat Tink, first match wins:
+ * `[sees=none|wired|box|field]` (or `[all]`), then only what is wired when a context wire comes in,
+ * then the box it sits in, otherwise nothing. Its own answers are never what it reads.
+ * `results`: the derived Tinks that are a run's written output (kind `result`, or a `sourceStepId`).
+ *
+ * Decided, and left as they are: a `/data file:` table is content the person put on the Field
+ * (the dialog counts tables as going up); a harness Tink's own answer when nothing it was given
+ * came from a command goes up too, even though a harness can run commands itself.
+ */
+export function commandReach(p: { cards: ReachCard[]; wires: Array<{ fromId: string; toId: string; kind: string }> }): {
+  commands: Set<string>;
+  derived: Set<string>;
+  results: Set<string>;
+} {
+  const parsed = new Map(p.cards.map((c) => [c.id, parseCard(c.text)]));
+  const commands = new Set(p.cards.filter((c) => parsed.get(c.id)!.kind === "shell").map((c) => c.id));
+  const derived = new Set<string>();
+  const tainted = (id: string) => commands.has(id) || derived.has(id);
+  const members = new Map<string, ReachCard[]>();
+  for (const c of p.cards) {
+    if (!c.boxId) continue;
+    const list = members.get(c.boxId);
+    if (list) list.push(c);
+    else members.set(c.boxId, [c]);
+  }
+  const into = new Map<string, Array<{ fromId: string; kind: string }>>();
+  for (const w of p.wires) {
+    const list = into.get(w.toId);
+    if (list) list.push(w);
+    else into.set(w.toId, [w]);
+  }
+  const ownAnswer = (c: ReachCard, of: string) => c.meta?.sourceStepId === of && c.author !== "user";
+  const fromTainted = (fromId: string) => tainted(fromId) || (members.get(fromId) ?? []).some((m) => tainted(m.id));
+  const reads = (c: ReachCard): boolean => {
+    const wires = into.get(c.id) ?? [];
+    if (wires.some((w) => fromTainted(w.fromId))) return true;
+    const src = c.meta?.sourceStepId;
+    if (src && tainted(src)) return true;
+    const pc = parsed.get(c.id)!;
+    if (pc.kind !== "agent" && pc.kind !== "chat") return false;
+    const opt = pc.agentSpec?.rawAttrs?.sees?.toLowerCase();
+    const scope = opt && SCOPES.has(opt) ? opt : wires.some((w) => w.kind === "context") ? "wired" : c.boxId ? "box" : "none";
+    if (scope === "box") return (members.get(c.boxId ?? "") ?? []).some((m) => m.id !== c.id && !ownAnswer(m, c.id) && tainted(m.id));
+    if (scope === "field") return p.cards.some((m) => m.id !== c.id && !ownAnswer(m, c.id) && tainted(m.id));
+    return false;
+  };
+  for (let changed = commands.size > 0; changed; ) {
+    changed = false;
+    for (const c of p.cards) {
+      if (tainted(c.id) || !reads(c)) continue;
+      derived.add(c.id);
+      changed = true;
+    }
+  }
+  const results = new Set(p.cards.filter((c) => derived.has(c.id) && (parsed.get(c.id)!.kind === "result" || !!c.meta?.sourceStepId)).map((c) => c.id));
+  return { commands, derived, results };
+}
 
 type CardRole = "command" | "table" | "chat" | null;
 
@@ -736,31 +815,21 @@ function slugOf(name: string): string {
 export function toPublished(doc: FieldDocument): { field: PublishedField; files: PublishedFileRef[]; report: PublishReport } {
   let commandOutputsLeftOut = 0;
   let derivedOutputsLeftOut = 0;
-  // What is made from a command's output is that output in other clothes: every Tink reachable
-  // from a command Tink along wires of any kind, at any distance, goes up without its results.
-  const roles = new Map(doc.cards.map((c) => [c.id, roleOf(c.text)]));
-  const next = new Map<string, string[]>();
-  for (const w of doc.wires) {
-    const list = next.get(w.fromId);
-    if (list) list.push(w.toId);
-    else next.set(w.fromId, [w.toId]);
-  }
-  const derived = new Set<string>();
-  const walk = doc.cards.filter((c) => roles.get(c.id) === "command").map((c) => c.id);
-  while (walk.length) {
-    for (const to of next.get(walk.pop()!) ?? []) {
-      if (derived.has(to) || roles.get(to) === "command") continue;
-      derived.add(to);
-      walk.push(to);
-    }
-  }
+  // What a command printed never leaves the computer, in any clothes (commandReach says where it went).
+  const { commands, derived, results } = commandReach(doc);
   const cards = doc.cards.map((c: Card) => {
-    const role = roles.get(c.id) ?? null;
-    const out: Obj = { id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, text: c.text, color: c.color, boxId: c.boxId };
-    if (role === "command") {
+    const isCommand = commands.has(c.id);
+    // What a run wrote from a command's output goes up without it: a `∴ Result (…)` Tink as its first
+    // line (the runtime's own words and the source's title); an answer Tink, whose every line is
+    // the output, with no text at all.
+    const text = !results.has(c.id) ? c.text : parseCard(c.text).kind === "result" ? c.text.replace(/^\s+/, "").split(/\r?\n/, 1)[0]!.slice(0, 300) : "";
+    const out: Obj = { id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, text, color: c.color, boxId: c.boxId };
+    if (isCommand) {
       if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.shell) commandOutputsLeftOut++;
     } else if (derived.has(c.id)) {
-      if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.decision || c.meta?.chatMessages?.length) derivedOutputsLeftOut++;
+      if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.decision || c.meta?.chatMessages?.length || results.has(c.id)) {
+        derivedOutputsLeftOut++;
+      }
     } else {
       // A run in progress goes up as it rests.
       if (c.status !== "running" && c.status !== "queued") out.status = c.status;
@@ -775,7 +844,9 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
     }
     if (c.meta) {
       const m: Obj = {};
-      for (const k of META_KEYS) if ((c.meta as Obj)[k] !== undefined) m[k] = (c.meta as Obj)[k];
+      // A command Tink, or a result made from one, keeps only how it sits on the Field.
+      const keys = isCommand || results.has(c.id) ? SIZE_KEYS : META_KEYS;
+      for (const k of keys) if ((c.meta as Obj)[k] !== undefined) m[k] = (c.meta as Obj)[k];
       if (derived.has(c.id)) {
         delete m.decision;
         delete m.chatMessages;
@@ -794,7 +865,8 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
   const candidate = {
     published: 1,
     name: slugOf(doc.name),
-    title: fieldHeadline({ name: doc.name, title: doc.title, cards: doc.cards, wires: doc.wires }).title.slice(0, L.title),
+    // The title is read from what goes up, never from a result left at home.
+    title: fieldHeadline({ name: doc.name, title: doc.title, cards: cards as unknown as Card[], wires: doc.wires }).title.slice(0, L.title),
     ...(doc.backdrop ? { backdrop: doc.backdrop } : {}),
     cards,
     boxes: doc.boxes.map((b: Box) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color })),

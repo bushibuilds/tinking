@@ -97,6 +97,60 @@ export function parseCard(text: string): ParsedCard {
   return result;
 }
 
+// The three scans below find exactly what their regular expressions did
+// (/\[\[([^\]]+)\]\]/g, /∴\s*([^:]+)::(.+)/ and /(\[[^\]]+\])/), but in linear time: those
+// patterns retried from every `[` or `∴` to the end of the text, so 60,000 of them took seconds.
+
+/** Every `[[tag]]` body, in order. */
+function tagMatches(text: string): string[] {
+  const out: string[] = [];
+  let close = -1; // the first "]" at or after the current start's body
+  let i = text.indexOf("[[");
+  while (i !== -1) {
+    if (close < i + 2) close = text.indexOf("]", i + 2);
+    if (close === -1) break;
+    if (close > i + 2 && text.charCodeAt(close + 1) === 93) {
+      out.push(text.slice(i + 2, close));
+      i = text.indexOf("[[", close + 2);
+    } else {
+      i = text.indexOf("[[", i + 1);
+    }
+  }
+  return out;
+}
+
+const isLineEnd = (c: number) => c === 10 || c === 13 || c === 0x2028 || c === 0x2029;
+
+/** The first `∴ label::body` on a line, as [label, body] before trimming. */
+function foldMatch(line: string): [string, string] | null {
+  let colon = -1;
+  for (let i = line.indexOf("∴"); i !== -1; i = line.indexOf("∴", i + 1)) {
+    if (colon < i + 1) colon = line.indexOf(":", i + 1);
+    if (colon === -1) return null;
+    if (colon > i + 1 && line.charCodeAt(colon + 1) === 58) {
+      let end = colon + 2;
+      while (end < line.length && !isLineEnd(line.charCodeAt(end))) end++;
+      if (end > colon + 2) {
+        let from = i + 1;
+        while (from < colon - 1 && /\s/.test(line[from]!)) from++;
+        return [line.slice(from, colon), line.slice(colon + 2, end)];
+      }
+    }
+  }
+  return null;
+}
+
+/** The first `[...]` with something inside. */
+function firstBracket(s: string): string | null {
+  let close = -1;
+  for (let i = s.indexOf("["); i !== -1; i = s.indexOf("[", i + 1)) {
+    if (close < i + 1) close = s.indexOf("]", i + 1);
+    if (close === -1) return null;
+    if (close > i + 1) return s.slice(i, close + 1);
+  }
+  return null;
+}
+
 function parseCardUncached(text: string): ParsedCard {
   const trimmed = text.trim();
   const hasNewline = text.includes("\n");
@@ -126,10 +180,8 @@ function parseCardUncached(text: string): ParsedCard {
   const tags: string[] = [];
   if (text.includes("[[")) {
     const tagSet = new Set<string>();
-    const tagRegex = /\[\[([^\]]+)\]\]/g;
-    let tm: RegExpExecArray | null;
-    while ((tm = tagRegex.exec(text)) !== null) {
-      const tag = tm[1]!.trim();
+    for (const raw of tagMatches(text)) {
+      const tag = raw.trim();
       if (tag && !tagSet.has(tag)) {
         tagSet.add(tag);
         tags.push(tag);
@@ -173,11 +225,11 @@ function parseCardUncached(text: string): ParsedCard {
     const rawLines = hasNewline ? text.split(/\r?\n/) : [text];
     for (const line of rawLines) {
       if (!line.includes("∴")) continue;
-      const fm = line.match(/∴\s*([^:]+)::(.+)/);
+      const fm = foldMatch(line);
       if (fm) {
         foldedNotes.push({
-          label: fm[1]!.trim(),
-          body: fm[2]!.trim(),
+          label: fm[0].trim(),
+          body: fm[1].trim(),
         });
       }
     }
@@ -217,10 +269,10 @@ function parseCardUncached(text: string): ParsedCard {
       dataFile = fileMatch[1].trim();
     }
 
-    const bracketMatch = afterCmd.match(/(\[[^\]]+\])/);
+    const bracketMatch = firstBracket(afterCmd);
     const parts: string[] = [];
-    if (bracketMatch?.[1]) {
-      parts.push(bracketMatch[1]);
+    if (bracketMatch) {
+      parts.push(bracketMatch);
     }
     if (restLines) {
       parts.push(restLines);
