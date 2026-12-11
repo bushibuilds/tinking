@@ -22,6 +22,7 @@ import {
   renderAudioWaveformSegment,
   renderCitationSegment,
   renderSocialPostSegment,
+  sizedSrc,
 } from "./rich-cards.js";
 import { renderGlbModelSegment } from "./glb-viewer.js";
 import {
@@ -2399,7 +2400,7 @@ const videoPosterCache = new Map<string, string>();
 function mediaImg(cls: string, src: string, alt: string, card: Card, handlers: RenderHandlers): HTMLImageElement {
   const img = document.createElement("img");
   img.className = cls;
-  img.src = src;
+  img.src = sizedSrc(src, card.w || 320);
   img.alt = alt;
   img.loading = "lazy";
   img.decoding = "async";

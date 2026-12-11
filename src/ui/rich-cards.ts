@@ -510,6 +510,14 @@ const SOCIAL_PLATFORM_LABELS: Record<SocialPostMeta["platform"], { badge: string
   instagram: { badge: "Instagram", cls: "plat-instagram" },
 };
 
+/** A published Field's picture is asked for at about the size its Tink shows it; the service makes
+ *  that smaller picture once and keeps it. The lightbox still opens the whole file. Any other
+ *  address (this computer's own files, another site's pictures) is left as it is. */
+export function sizedSrc(src: string, width: number): string {
+  if (!/^\/api\/f\/[^/?#]+\/[^/?#]+\/files\/[^/?#]+$/.test(src)) return src;
+  return `${src}?w=${Math.ceil(width * Math.min(window.devicePixelRatio || 1, 2))}`;
+}
+
 export function renderSocialPostSegment(
   link: UnfurledLink,
   assetUrl: string | null,
@@ -555,7 +563,7 @@ export function renderSocialPostSegment(
   if (assetUrl) {
     const img = document.createElement("img");
     img.className = "fw-social-media";
-    img.src = assetUrl;
+    img.src = sizedSrc(assetUrl, 360);
     img.alt = s.authorName;
     img.loading = "lazy";
     img.decoding = "async";

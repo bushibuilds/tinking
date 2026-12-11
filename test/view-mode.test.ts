@@ -429,7 +429,8 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     assert.equal(await evalIn(frame, `[...document.scripts].some((s) => s.textContent.includes("__pwned"))`), false);
     // The picture comes from the service.
     const pic = (await waitFor(() => frame, `(() => { const i = [...document.querySelectorAll("#card-layer img")].find((i) => i.src.includes("/api/f/tink/demo/files/")); return i && i.complete && i.naturalWidth > 0 ? i.getAttribute("src") || i.src : null; })()`)) as string;
-    assert.match(pic, new RegExp(`/api/f/tink/demo/files/${PIC_ID}$`));
+    // A published picture is asked for at about the size its Tink shows it, never larger than twice its width.
+    assert.match(pic, new RegExp(`/api/f/tink/demo/files/${PIC_ID}\\?w=(240|480)$`));
     // A link off the list is a plain link to a new tab.
     const link = (await evalIn(frame, `(() => { const a = document.querySelector('[data-card-id="n1"] a[href^="https://example.com"]'); return a && [a.target, a.rel]; })()`)) as [string, string];
     assert.deepEqual(link, ["_blank", "noopener noreferrer"]);
