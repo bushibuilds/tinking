@@ -1,5 +1,6 @@
 import { PID, createHash, dns, fs, net, path } from "./host.js";
-import { MAX_ASSET_BYTES } from "../constants.js";
+import { MAX_ASSET_BYTES, VERSION } from "../constants.js";
+import { trimEnds } from "./parser.js";
 import type {
   AttachmentItem,
   CitationMeta,
@@ -21,6 +22,8 @@ const MAX_VIDEO_UNFURL_BYTES = 20 * 1024 * 1024;
 const MAX_AUDIO_UNFURL_BYTES = 20 * 1024 * 1024;
 const MAX_PDF_UNFURL_BYTES = MAX_ASSET_BYTES;
 const MAX_HTML_UNFURL_BYTES = 512 * 1024;
+/** What the link reader says it is to a website. It names the version this program is. */
+export const USER_AGENT = `Tinking/${VERSION} (+https://github.com/bushibuilds/tinking)`;
 const MAX_THUMB_UNFURL_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 
@@ -514,10 +517,7 @@ async function assertSafeUrl(
     throw new Error(`Blocked unsupported URL protocol: ${parsed.protocol}`);
   }
 
-  const host = parsed.hostname
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "")
-    .replace(/\.+$/, "");
+  const host = trimEnds(parsed.hostname.toLowerCase().replace(/^\[|\]$/g, ""), ".", false);
   if (!host) {
     throw new Error("URL hostname is empty");
   }
@@ -586,7 +586,7 @@ async function fetchWithSafeRedirects(
       redirect: "manual",
       signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
       headers: {
-        "User-Agent": "Tinking/0.7.1 (+https://github.com/bushibuilds/tinking)",
+        "User-Agent": USER_AGENT,
         Accept: "text/html,application/xhtml+xml,application/pdf,image/*,video/*,*/*;q=0.8",
       },
     });
@@ -810,7 +810,7 @@ export const unfurlUrl: (
           redirect: "follow",
           signal: AbortSignal.timeout(9_000),
           headers: {
-            "User-Agent": "Tinking/0.8.0 (+https://github.com/bushibuilds/tinking)",
+            "User-Agent": USER_AGENT,
             Accept: accept || "application/json,text/xml,text/plain,*/*;q=0.8",
           },
         });
@@ -968,6 +968,8 @@ export const unfurlUrl: (
   const cleanDomain = domain.toLowerCase().replace(/^www\./, "");
   if (cleanDomain === "instagram.com" && /^\/(?:p|reel|tv)\//.test(parsedFinal.pathname)) {
     const handleMatch = title.match(/\(@([A-Za-z0-9._]+)\)/);
+    // Not linear: these read the rest again from each "on Instagram" and each quote mark. They run only
+    // in the owner's own engine, on a page it fetched and capped at 512 KB, never on a published page.
     const authorName = title.split("(@")[0]?.replace(/on Instagram:?.*$/i, "").trim() || "Instagram";
     const quoteMatch = (description || title).match(/["""]([\s\S]+)["""]$/);
     const postText = quoteMatch?.[1]?.trim() || description || title;

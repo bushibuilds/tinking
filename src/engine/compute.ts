@@ -22,7 +22,7 @@ function coerceScalar(raw: string): unknown {
   if (s === "true") return true;
   if (s === "false") return false;
   if (s === "null") return null;
-  if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(s)) {
+  if (/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) {
     const n = Number(s);
     if (!Number.isNaN(n)) return n;
   }
@@ -185,7 +185,7 @@ function extractBracketSpec(body: string): {
   const spec: DataBracketSpec = {};
   const parts = inner.split(";").map((p) => p.trim()).filter(Boolean);
   for (const part of parts) {
-    const fm = part.match(/^fields\s*:\s*(.+)$/i);
+    const fm = part.match(/^fields\s*:\s*(\S.*)$/i);
     if (fm?.[1]) {
       spec.fields = fm[1]
         .split(",")
@@ -193,7 +193,7 @@ function extractBracketSpec(body: string): {
         .filter(Boolean);
       continue;
     }
-    const sm = part.match(/^specifics\s*:\s*(.+)$/i);
+    const sm = part.match(/^specifics\s*:\s*(\S.*)$/i);
     if (sm?.[1]) {
       spec.specifics = sm[1]
         .split(",")
@@ -217,7 +217,7 @@ export function loadDataCard(
   const { spec, payload } = extractBracketSpec(parsed.body);
   let data: unknown;
 
-  const cleanedPayload = payload.replace(/\[\[file:[^\]]+\]\]/g, "").trim();
+  const cleanedPayload = payload.replace(/\[\[file:[^\][]+\]\]/g, "").trim();
 
   if (parsed.dataFile) {
     const rel = parsed.dataFile;
@@ -409,13 +409,36 @@ function getField(item: unknown, field?: string): unknown {
 }
 
 function renderTemplate(tpl: string, item: unknown): string {
-  return tpl.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_m, key: string) => {
+  return fillTemplate(tpl, (key) => {
     if (key === "value" || key === ".") {
       return isPlainObject(item) ? JSON.stringify(item) : String(item ?? "");
     }
     const val = getField(item, key);
     return val == null ? "" : String(val);
   });
+}
+
+/**
+ * What `tpl.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_m, key) => fill(key))` gave, read once from left to
+ * right. The pattern read a run of spaces after `{{` again for each way to split it, and a run of `{`
+ * again from each.
+ */
+function fillTemplate(tpl: string, fill: (key: string) => string): string {
+  let out = "", from = 0, at = 0, close = -1;
+  for (;;) {
+    const open = tpl.indexOf("{{", at);
+    if (open < 0) break;
+    if (close < open + 2) close = tpl.indexOf("}", open + 2);
+    if (close < 0) break;
+    if (close === open + 2 || tpl[close + 1] !== "}") {
+      at = open + 1;
+      continue;
+    }
+    const raw = tpl.slice(open + 2, close);
+    out += tpl.slice(from, open) + fill(raw.trim() || raw.slice(-1));
+    from = at = close + 2;
+  }
+  return out + tpl.slice(from);
 }
 
 function extractNumbers(arr: unknown[], field?: string): number[] {
@@ -562,11 +585,11 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
         if (field.startsWith("-")) {
           desc = true;
           field = field.slice(1).trim();
-        } else if (/\s+desc$/i.test(field)) {
+        } else if (/\sdesc$/i.test(field)) {
           desc = true;
-          field = field.replace(/\s+desc$/i, "").trim();
-        } else if (/\s+asc$/i.test(field)) {
-          field = field.replace(/\s+asc$/i, "").trim();
+          field = field.slice(0, -4).trim();
+        } else if (/\sasc$/i.test(field)) {
+          field = field.slice(0, -3).trim();
         }
         check?.column(field || undefined, current);
         arr.sort((a, b) => {
@@ -773,12 +796,11 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
         if (check) {
           const cols = columnsOf(current) ?? (isPlainObject(current) ? Object.keys(current) : null);
           if (cols) {
-            for (const m of tpl.matchAll(/\{\{\s*([^}]+?)\s*\}\}/g)) {
-              const key = m[1]!;
-              if (key === "value" || key === ".") continue;
+            fillTemplate(tpl, (key) => {
               const head = key.split(".")[0]!;
-              if (!cols.includes(head)) check.push(`No column "${head}". Columns are: ${cols.join(", ")}.`);
-            }
+              if (key !== "value" && key !== "." && !cols.includes(head)) check.push(`No column "${head}". Columns are: ${cols.join(", ")}.`);
+              return "";
+            });
           }
         }
         if (Array.isArray(current)) {

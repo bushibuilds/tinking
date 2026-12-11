@@ -802,19 +802,20 @@ function roleOf(text: string): CardRole {
   return null;
 }
 
+// (?:^|[^…]) and not a lookbehind: these are only tested, and an older Safari cannot read a lookbehind.
 const PATH_RE = [
-  /(?<![\w.~/-])\/Users\/[^/\s]+\//,
-  /(?<![\w.~/-])\/home\/[^/\s]+\//,
-  /(?<![\w])[A-Za-z]:\\Users\\[^\\\s]+\\/i,
+  /(?:^|[^\w.~/-])\/Users\/[^/\s]+\//,
+  /(?:^|[^\w.~/-])\/home\/[^/\s]+\//,
+  /(?:^|[^\w])[A-Za-z]:\\Users\\[^\\\s]+\\/i,
 ];
 const KEY_RE = [
-  /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}/,
-  /(?<![A-Za-z0-9])ghp_[A-Za-z0-9]{20,}/,
-  /(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{20,}/,
-  /(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}/,
-  /(?<![A-Za-z0-9])xox[bp]-[A-Za-z0-9-]{10,}/,
+  /(?:^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}/,
+  /(?:^|[^A-Za-z0-9])ghp_[A-Za-z0-9]{20,}/,
+  /(?:^|[^A-Za-z0-9])github_pat_[A-Za-z0-9_]{20,}/,
+  /(?:^|[^A-Za-z0-9])AKIA[0-9A-Z]{16}/,
+  /(?:^|[^A-Za-z0-9])xox[bp]-[A-Za-z0-9-]{10,}/,
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,
-  /(?<![A-Za-z])(?:key|token|secret|password)\s*[=:]\s*\S{16,}/i,
+  /(?:^|[^A-Za-z])(?:key|token|secret|password)\s*[=:]\s*\S{16,}/i,
 ];
 
 /**

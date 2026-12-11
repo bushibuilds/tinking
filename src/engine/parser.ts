@@ -512,10 +512,24 @@ export function rewriteAgentCardHeader(
   return [newFirstLine, ...restLines].join("\n");
 }
 
+/** `s` without any of `chars` at its end, and at its start too unless `start` is false. By hand, as
+ *  /-+$/ read a long run again from each of its characters. */
+export function trimEnds(s: string, chars: string, start = true): string {
+  let a = 0, b = s.length;
+  while (start && a < b && chars.includes(s[a]!)) a++;
+  while (b > a && chars.includes(s[b - 1]!)) b--;
+  return s.slice(a, b);
+}
+
+/** Where the last line of `s` starts, less one: the last line break, or -1. */
+export function lastBreak(s: string): number {
+  return Math.max(s.lastIndexOf("\n"), s.lastIndexOf("\r"), s.lastIndexOf("\u2028"), s.lastIndexOf("\u2029"));
+}
+
 export function appendAgentFollowUp(text: string, followUp: string): string {
   const clean = followUp.trim();
   if (!clean) return text;
-  const base = text.replace(/\s+$/, "");
+  const base = text.trimEnd();
   return `${base}\n---\n> ${clean}`;
 }
 
@@ -526,7 +540,8 @@ export function toggleTodoInText(text: string, lineIndex: number): string {
   }
   const line = lines[lineIndex]!;
   lines[lineIndex] = line.replace(
-    /^(\s*[-*]?\s*)\[([ xX])\]/,
+    // The second run of spaces comes only after a - or *, so a line of spaces is read once.
+    /^(\s*(?:[-*]\s*)?)\[([ xX])\]/,
     (_match, prefix: string, mark: string) =>
       `${prefix}[${mark.toLowerCase() === "x" ? " " : "x"}]`,
   );

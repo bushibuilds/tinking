@@ -25,7 +25,7 @@
 import { randomUUID } from "./host.js"; // the host gives ids: Node here, the browser on the site
 import { DEFAULT_AGENT_W, DEFAULT_CARD_W, DEFAULT_TERM_W, WIRE_KINDS } from "../constants.js";
 import type { AttachmentItem, Author, BatchOps, Card, FieldDocument, PutCardInput, WireKind } from "../types.js";
-import { parseCard } from "./parser.js";
+import { lastBreak, parseCard, trimEnds } from "./parser.js";
 import { estimateVisualCardSize } from "./spatial.js";
 
 export interface AnswerLine { into: boolean; ref: string; label: string }
@@ -35,9 +35,19 @@ export interface AnswerTink { text: string; box: string | null; lines: AnswerLin
 
 const MAX_TINKS = 24; // past this the rest stays together in the last Tink
 const NEXT = /^\s*-{3,}\s*$/;
-const BOX = /^={3,}\s*(.*?)\s*=*\s*$/;
-const LINE = /^(<-|->)\s*([A-Za-z0-9_-]+)\s*(?::\s*(.*?))?\s*$/;
-const PLACE = /^@\s*(?:(right of|left of|below|under|above|over)\s+([A-Za-z0-9_-]+)|(-?\d{1,6})\s*,\s*(-?\d{1,6}))?\s*,?\s*(?:w\s*=?\s*(\d{2,4}))?\s*$/i;
+// Each run of spaces here is read once: every \s* but the last comes before a word it must find, so two
+// runs are never side by side, and a label ends at its last letter, not (.*?)\s*$, which read the spaces
+// after each character again.
+const LINE = /^(<-|->)\s*([A-Za-z0-9_-]+)(?:\s*:(?:\s*(\S(?:.*\S)?))?)?\s*$/;
+const PLACE = /^@(?:\s*(right of|left of|below|under|above|over)\s+([A-Za-z0-9_-]+)|\s*(-?\d{1,6})\s*,\s*(-?\d{1,6}))?(?:\s*,)?(?:\s*w(?:\s*=)?\s*(\d{2,4}))?\s*$/i;
+
+/** The title of a box line, as /^={3,}\s*(.*?)\s*=*\s*$/ took it, or undefined for any other line. By hand,
+ *  as the pattern read the spaces and = signs at the end again after each character of the title. */
+function boxTitle(raw: string): string | undefined {
+  const n = /^={3,}/.exec(raw)?.[0].length;
+  const title = n ? trimEnds(raw.slice(n).trimEnd(), "=", false).trim() : "\n";
+  return /[\n\r\u2028\u2029]/.test(title) ? undefined : title;
+}
 const SIDES: Record<string, Side> = { "right of": "right", "left of": "left", below: "below", under: "below", above: "above", over: "above" };
 export const QUESTION = "question"; // how a reply names the Tink that asked
 
@@ -58,8 +68,8 @@ export function parseAnswer(reply: string, known: (id: string) => boolean = () =
   for (const raw of reply.replace(/\r\n?/g, "\n").split("\n")) {
     if (tinks.length < MAX_TINKS - 1) {
       if (NEXT.test(raw)) { close(); continue; }
-      const b = BOX.exec(raw);
-      if (b) { close(); box = b[1] || null; continue; }
+      const b = boxTitle(raw);
+      if (b !== undefined) { close(); box = b || null; continue; }
     }
     const l = LINE.exec(raw);
     // Only a line that points at something real is a line; anything else is the Tink's own words.
@@ -76,7 +86,7 @@ export function parseAnswer(reply: string, known: (id: string) => boolean = () =
       continue;
     }
     // a width on a line of its own, under a place
-    const wide = place ? /^w\s*=?\s*(\d{2,4})\s*$/i.exec(raw.trim()) : null;
+    const wide = place ? /^w(?:\s*=)?\s*(\d{2,4})$/i.exec(raw.trim()) : null;
     if (wide) { place = { ...place, w: Math.min(900, Math.max(160, +wide[1])) }; continue; }
     text.push(raw);
   }
@@ -86,13 +96,15 @@ export function parseAnswer(reply: string, known: (id: string) => boolean = () =
 
 const MAX_DRAWINGS = 8;
 const MAX_DRAWING_CHARS = 200_000;
-const SVG = /(?:^[ \t]*```[\w-]*[ \t]*\n)?[ \t]*(<svg\b[\s\S]*?<\/svg>)[ \t]*(?:\n[ \t]*```[ \t]*$)?/gim;
+const SVG = /(?:^[ \t]*```[\w-]*[ \t]*\n)?[ \t]*(<svg\b[\s\S]*?<\/svg>)[ \t]*(?:\n[ \t]*```[ \t]*$)?/imy;
 // Anything in a drawing that is more than shapes: code, a way out to another address or file, an embedded page.
 const NOT_A_DRAWING = /<\s*(script|foreignObject|iframe|embed|object|audio|video|image|a|set|link|meta)\b|<!|<\?|\bon[a-z]+\s*=|javascript:|data:|@import|(?:xlink:)?href\s*=\s*["']?(?!#)|url\(\s*["']?(?!#)/i;
 
 /** The drawing as a file's text, or null when it is not only a drawing. */
 export function safeDrawing(svg: string): string | null {
-  svg = svg.replace(/<!--[\s\S]*?-->/g, "");
+  // Only up to the last -->: past it, each comment left open was read to the end again.
+  const end = svg.lastIndexOf("-->") + 3;
+  svg = svg.slice(0, end).replace(/<!--[\s\S]*?-->/g, "") + svg.slice(end);
   if (svg.length > MAX_DRAWING_CHARS || NOT_A_DRAWING.test(svg)) return null;
   return /^<svg\b[^>]*\bxmlns=/.test(svg) ? svg : svg.replace(/^<svg\b/, '<svg xmlns="http://www.w3.org/2000/svg"');
 }
@@ -103,12 +115,31 @@ export function safeDrawing(svg: string): string | null {
  */
 export function takeDrawings(reply: string, keep: (svg: string) => string | null): string {
   let n = 0;
-  return reply.replace(SVG, (_all, svg: string) => {
+  return eachDrawing(reply, (svg) => {
     const safe = n < MAX_DRAWINGS ? safeDrawing(svg) : null;
     const words = safe ? keep(safe) : null;
     if (words) n++;
     return words ?? "";
   });
+}
+
+/**
+ * What `reply.replace(SVG, ...)` gave with SVG global: a drawing with the spaces around it and the code
+ * fence it sits in, if any. That read a run of spaces again from each one, and an open <svg to the end
+ * again from each, so SVG is tried only where a drawing can start: the line above, or the spaces before.
+ */
+function eachDrawing(reply: string, fn: (svg: string) => string): string {
+  let out = "", from = 0, d: RegExpExecArray | null = null;
+  for (let open = /<svg\b/gi, shut = /<\/svg>/gi, m; (m = open.exec(reply)); open.lastIndex = from) {
+    shut.lastIndex = m.index;
+    if (!shut.test(reply)) break;
+    let s = m.index;
+    while (s > from && /[ \t]/.test(reply[s - 1]!)) s--;
+    for (const p of [from + lastBreak(reply.slice(from, s && s - 1)) + 1, s]) if (((SVG.lastIndex = p), (d = SVG.exec(reply)))) break;
+    out += reply.slice(from, d!.index) + fn(d![1]!);
+    from = SVG.lastIndex;
+  }
+  return out + reply.slice(from);
 }
 
 const widthOf = (text: string): number => {
@@ -195,7 +226,7 @@ export function answerOps(doc: FieldDocument, asker: Card, reply: string, author
       if (wantBox) { openBoxId = `box_${randomUUID().slice(0, 8)}`; boxes.push({ id: openBoxId, title: wantBox, x, y: top, author }); x += 26; y = top + 50; }
     }
     // A picture Tink is as tall as its pictures at the Tink's width, plus its caption.
-    const words = t.text.replace(/\[\[file:[^\]]*\]\]/g, "").trim();
+    const words = t.text.replace(/\[\[file:[^\][]*\]\]/g, "").trim();
     const h = pics.length
       ? pics.reduce((sum, p) => sum + Math.round(w * (ratios[p.assetId] ?? 0.75)), 0) + (words ? 70 + Math.ceil(words.length / 40) * 20 : 8)
       : estimateVisualCardSize({ ...asker, id, text: t.text, w, h: 0, lastOutput: null, meta: undefined }).h;

@@ -1,4 +1,5 @@
 import type { AttachmentItem, MapMeta, UnfurledLink } from "../types.js";
+import { lastBreak } from "../engine/parser.js";
 
 function esc(v: unknown): string {
   const s = typeof v === "string" ? v : v === null || v === undefined ? "" : String(v);
@@ -52,10 +53,15 @@ const BB_MAP: Record<string, string> = {
   C: "ℂ", H: "ℍ", N: "ℕ", P: "ℙ", Q: "ℚ", R: "ℝ", Z: "ℤ", E: "𝔼",
 };
 
-export function latexToMathMl(rawTex: string, display = false): string {
+/** How deep groups may nest. Past it, the rest of a group is shown as its plain text, so no
+ *  nesting can run the reader out of stack. */
+const MATH_DEPTH = 40;
+
+export function latexToMathMl(rawTex: string, display = false, depth = 0): string {
   const s = String(rawTex || "").trim();
   if (!s) return "";
   let pos = 0;
+  const inner = (t: string): string => (depth >= MATH_DEPTH ? `<mtext>${esc(t)}</mtext>` : latexInner(t, depth + 1));
 
   const skipWs = () => {
     while (pos < s.length && /\s/.test(s[pos]!)) pos++;
@@ -86,10 +92,17 @@ export function latexToMathMl(rawTex: string, display = false): string {
     if (ch === "}" || ch === "&") return null;
 
     if (ch === "{") {
+      if (depth >= MATH_DEPTH) {
+        const from = pos;
+        readGroupRaw();
+        return { html: `<mtext>${esc(s.slice(from, pos))}</mtext>` };
+      }
       pos++;
-      const inner = parseExpr("}");
+      depth++;
+      const body = parseExpr("}");
+      depth--;
       if (s[pos] === "}") pos++;
-      return { html: `<mrow>${inner}</mrow>` };
+      return { html: `<mrow>${body}</mrow>` };
     }
 
     if (ch === "\\") {
@@ -121,8 +134,8 @@ export function latexToMathMl(rawTex: string, display = false): string {
       }
 
       if (cmd === "frac" || cmd === "dfrac" || cmd === "tfrac") {
-        const num = latexInner(readGroupRaw());
-        const den = latexInner(readGroupRaw());
+        const num = inner(readGroupRaw());
+        const den = inner(readGroupRaw());
         return { html: `<mfrac><mrow>${num}</mrow><mrow>${den}</mrow></mfrac>` };
       }
 
@@ -134,14 +147,14 @@ export function latexToMathMl(rawTex: string, display = false): string {
           while (pos < s.length && s[pos] !== "]") pos++;
           const deg = s.slice(degStart, pos);
           if (s[pos] === "]") pos++;
-          const body = latexInner(readGroupRaw());
-          return { html: `<mroot><mrow>${body}</mrow><mrow>${latexInner(deg)}</mrow></mroot>` };
+          const body = inner(readGroupRaw());
+          return { html: `<mroot><mrow>${body}</mrow><mrow>${inner(deg)}</mrow></mroot>` };
         }
-        return { html: `<msqrt><mrow>${latexInner(readGroupRaw())}</mrow></msqrt>` };
+        return { html: `<msqrt><mrow>${inner(readGroupRaw())}</mrow></msqrt>` };
       }
 
       if (ACCENTS[cmd]) {
-        const base = latexInner(readGroupRaw());
+        const base = inner(readGroupRaw());
         return { html: `<mover accent="true"><mrow>${base}</mrow><mo>${esc(ACCENTS[cmd]!)}</mo></mover>` };
       }
 
@@ -152,7 +165,7 @@ export function latexToMathMl(rawTex: string, display = false): string {
 
       if (cmd === "mathbf" || cmd === "boldsymbol" || cmd === "bm") {
         const txt = readGroupRaw();
-        return { html: `<mstyle mathvariant="bold">${latexInner(txt)}</mstyle>` };
+        return { html: `<mstyle mathvariant="bold">${inner(txt)}</mstyle>` };
       }
 
       if (cmd === "mathbb") {
@@ -175,7 +188,7 @@ export function latexToMathMl(rawTex: string, display = false): string {
           .split(/\\\\/)
           .map((r) => r.trim())
           .filter(Boolean)
-          .map((r) => `<mtr>${r.split("&").map((c) => `<mtd>${latexInner(c.trim())}</mtd>`).join("")}</mtr>`)
+          .map((r) => `<mtr>${r.split("&").map((c) => `<mtd>${inner(c.trim())}</mtd>`).join("")}</mtr>`)
           .join("");
         const table = `<mtable>${rows}</mtable>`;
         if (env === "pmatrix") return { html: `<mrow><mo>(</mo>${table}<mo>)</mo></mrow>` };
@@ -269,12 +282,12 @@ export function latexToMathMl(rawTex: string, display = false): string {
     return acc;
   };
 
-  const inner = parseExpr();
-  return `<math xmlns="http://www.w3.org/1998/Math/MathML"${display ? ' display="block"' : ""} class="fw-math">${inner}</math>`;
+  const html = parseExpr();
+  return `<math xmlns="http://www.w3.org/1998/Math/MathML"${display ? ' display="block"' : ""} class="fw-math">${html}</math>`;
 }
 
-function latexInner(subTex: string): string {
-  const full = latexToMathMl(subTex, false);
+function latexInner(subTex: string, depth: number): string {
+  const full = latexToMathMl(subTex, false, depth);
   return full.replace(/^<math[^>]*>/, "").replace(/<\/math>$/, "");
 }
 
@@ -336,7 +349,7 @@ export function tokenizeMathExpressions(
 
   // 3. Inline $...$ — require non-space adjacent to `$`, not preceded by `\` or alphanumeric,
   //    not followed by digit after closing `$`, and reject pure numbers like `$100`!
-  out = out.replace(/(^|[^\\$A-Za-z0-9])\$(?!\s)([^$\n]{1,240}?)(?<!\s)\$(?![0-9A-Za-z])/g, (full, pre, inner) => {
+  out = out.replace(/(^|[^\\$A-Za-z0-9])\$(?!\s)([^$\n]{0,239}?[^\s$])\$(?![0-9A-Za-z])/g, (full, pre, inner) => {
     // Skip currency ranges like "$10 - $20" or pure numbers "$49.99"
     if (/^\d[\d,.]*$/.test(inner)) return full;
     if (/^\d/.test(inner) && !/[\\^_=+*/<>]/.test(inner)) return full;
@@ -720,6 +733,24 @@ export interface OfficeStripPage {
   imageBlobUrl?: string;
 }
 
+/** `xml` up to its last `</tag>`. A tag left open after it made /<tag\b[\s\S]*?<\/tag>/g read to the end
+ *  again from each one. Before it, each tag finds its close, so the pattern reads the text once. */
+const closed = (xml: string, tag: string): string => xml.slice(0, xml.lastIndexOf(`</${tag}>`) + tag.length + 3);
+
+/** The text of each `<tag…>…</tag>`, as /<tag[^>]*>([\s\S]*?)<\/tag>/g found it. By hand, as that read
+ *  to the next > again from each tag left open. */
+function xmlTexts(xml: string, tag: string): string[] {
+  const out: string[] = [], shut = `</${tag}>`;
+  for (let at = 0, gt = -1, end = -1, i: number; (i = xml.indexOf(`<${tag}`, at)) >= 0; ) {
+    at = i + tag.length + 1;
+    if (gt < at && (gt = xml.indexOf(">", at)) < 0) break;
+    if (end <= gt && (end = xml.indexOf(shut, gt + 1)) < 0) break;
+    out.push(xml.slice(gt + 1, end));
+    at = end + shut.length;
+  }
+  return out;
+}
+
 export function isOfficeAttachment(att: AttachmentItem): boolean {
   return /\.(?:pptx|docx|key|pages)$/i.test(att.name);
 }
@@ -807,9 +838,9 @@ export async function extractOfficePagesFromZip(
       if (!xmlBytes) continue;
       const xml = dec.decode(xmlBytes);
       const paras: string[] = [];
-      for (const pm of xml.matchAll(/<a:p\b[\s\S]*?<\/a:p>/g)) {
-        const runs = [...pm[0].matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g)]
-          .map((rm) => decodeXmlEntities(rm[1] || ""))
+      for (const pm of closed(xml, "a:p").matchAll(/<a:p\b[\s\S]*?<\/a:p>/g)) {
+        const runs = xmlTexts(pm[0], "a:t")
+          .map(decodeXmlEntities)
           .join("")
           .trim();
         if (runs) paras.push(runs);
@@ -829,9 +860,9 @@ export async function extractOfficePagesFromZip(
     if (!xmlBytes) return [];
     const xml = dec.decode(xmlBytes);
     const paras: string[] = [];
-    for (const pm of xml.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)) {
-      const runs = [...pm[0].matchAll(/<w:t[^>]*>([\s\S]*?)<\/w:t>/g)]
-        .map((rm) => decodeXmlEntities(rm[1] || ""))
+    for (const pm of closed(xml, "w:p").matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)) {
+      const runs = xmlTexts(pm[0], "w:t")
+        .map(decodeXmlEntities)
         .join("")
         .trim();
       if (runs) paras.push(runs);
@@ -855,8 +886,9 @@ export async function extractOfficePagesFromZip(
   }
 
   // 3. Apple Keynote (.key) / Pages (.pages): embedded QuickLook JPEG thumbnails inside bundle
-  const previewCandidates = [...entries.keys()].filter((k) =>
-    /(?:preview|thumbnail).*\.(?:jpe?g|png)$/i.test(k),
+  // What /(?:preview|thumbnail).*\.(?:jpe?g|png)$/i said, without reading the rest again from each word.
+  const previewCandidates = [...entries.keys()].filter(
+    (k) => /\.(?:jpe?g|png)$/i.test(k) && /preview|thumbnail/i.test(k.slice(lastBreak(k) + 1)),
   );
   const pages: OfficeStripPage[] = [];
   for (let i = 0; i < Math.min(previewCandidates.length, 12); i++) {

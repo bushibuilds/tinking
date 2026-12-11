@@ -4,6 +4,7 @@ import {
   DEFAULT_CHAT_W,
 } from "../constants.js";
 import { parseCard } from "../engine/parser.js";
+import { PURE_PORTAL_RE } from "./wave2-cards.js";
 import type {
   Box,
   Card,
@@ -69,20 +70,21 @@ export function effectiveCardWidth(card: Card, kind?: string): number {
         }
       }
       const t = card.text;
-      if (t && /^\s*(?:\[\[field:[a-zA-Z0-9_-]+\]\]|\/(?:portal|board|field|doorway)\s+[a-zA-Z0-9_ -]+)\s*$/i.test(t)) {
+      if (t && PURE_PORTAL_RE.test(t.trim())) {
         return Math.max(rawW, 260);
       }
       if (t && /^\s*\/(?:notes|applenotes|applenote|anote)(?:\s|$)/i.test(t)) {
         return Math.max(rawW, 340);
       }
-      if (t && /^\s*(?:📍|geo:|\/(?:map|location|place|geo)\b)/im.test(t)) {
+      // A line that starts with a map word. Without the m flag, so a run of line breaks is read once.
+      if (t && /(?:^|[\n\r\u2028\u2029])[^\S\n\r\u2028\u2029]*(?:📍|geo:|\/(?:map|location|place|geo)\b)/i.test(t)) {
         return Math.max(rawW, 340);
       }
       if (t && (t.length > 640 || t.split("\n").length > 12)) {
         return Math.max(rawW, 360);
       }
       if (t && t.indexOf("://") !== -1) {
-        if (/https?:\/\/\S+\.pdf(?:[?#)\s]|$)/i.test(t)) return Math.max(rawW, 420);
+        if (hasPdfAddress(t)) return Math.max(rawW, 420);
         if (/icloud\.com\/notes\//i.test(t)) return Math.max(rawW, 340);
         if (/(?:youtu\.?be\/|youtube\.com\/(?:watch|shorts|embed|live)|vimeo\.com\/\d|loom\.com\/(?:share|embed)|\.(?:mp4|webm|mov|m4v|ogv)(?:[?#)\s]|$))/i.test(t)) {
           return Math.max(rawW, /\/shorts\//i.test(t) ? 260 : 384);
@@ -97,6 +99,13 @@ export function effectiveCardWidth(card: Card, kind?: string): number {
     }
   }
   return rawW;
+}
+
+/** What /https?:\/\/\S+\.pdf(?:[?#)\s]|$)/i said, read once: that pattern read the rest of a word again
+ *  from each http:// in it. Only the first address of a word need be tried: a later one sees less of it. */
+function hasPdfAddress(t: string): boolean {
+  for (let re = /https?:\/\/(\S*)/gi, m; (m = re.exec(t)); ) if (/.\.pdf(?:[?#)]|$)/i.test(m[1]!)) return true;
+  return false;
 }
 
 export interface Point2D {
