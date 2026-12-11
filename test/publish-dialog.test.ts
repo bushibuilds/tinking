@@ -12,6 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { startWebServer, type WebServerHandle } from "../src/mcp/web.js";
 import { fieldPictureSvg } from "../src/engine/picture.js";
+import { fieldHeadline } from "../src/engine/headline.js";
 import type { PublishReport } from "../src/engine/published.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
@@ -53,17 +54,24 @@ const SMALL: PublishReport = {
   ],
 };
 
-const SVG = fieldPictureSvg({
-  published: 1, name: "main", title: "Main",
+// A Field nobody named: it goes up under its first heading, which the picture shows as its title.
+const FIXTURE = {
+  published: 1, name: "main",
   cards: [
     { id: "a", x: 0, y: 0, w: 260, h: 120, text: "# A plan\nfirst line\nsecond line", color: "butter", boxId: null },
     { id: "b", x: 340, y: 40, w: 240, h: 100, text: "next step\nmore words here", color: "sky", boxId: null },
     { id: "c", x: 120, y: 220, w: 260, h: 140, text: "a note", color: "sage", boxId: null },
   ],
   boxes: [], wires: [{ id: "w1", fromId: "a", toId: "b", kind: "flow" }, { id: "w2", fromId: "a", toId: "c", kind: "flow" }],
-} as never);
+};
+const SVG = fieldPictureSvg(FIXTURE as never);
+const TITLE = fieldHeadline(FIXTURE as never).title;
 
 interface Call { method: string; path: string; body: Record<string, unknown> | null }
+/** Every path the front server was asked for, in order. */
+const served: string[] = [];
+let servedAtLoad = 0;
+const scriptLoads = (from = 0) => served.slice(from).filter((p) => p === "/publish.js").length;
 const fake = {
   configured: false, published: false, listed: false, changed: false,
   fail413: false, delayMs: 0, report: BIG, url: "https://tinking.app/@tink/main",
@@ -95,7 +103,7 @@ async function cloudDoor(req: http.IncomingMessage, res: http.ServerResponse, u:
       ...(fake.published ? { link: { url: fake.url, listed: fake.listed, publishedAt: "2026-12-10T10:00:00Z", changed: fake.changed } } : {}),
     });
   }
-  if (u.pathname === "/api/cloud/preview") return json(res, 200, { url: fake.url, report: fake.report, picture: SVG });
+  if (u.pathname === "/api/cloud/preview") return json(res, 200, { url: fake.url, report: fake.report, picture: SVG, title: TITLE });
   if (u.pathname === "/api/cloud/publish") {
     if (fake.delayMs) await sleep(fake.delayMs);
     if (fake.fail413) return json(res, 413, { error: "This Field is over 2 MB. Make it smaller and try again." });
@@ -170,6 +178,7 @@ async function viewport(width: number, height: number, mobile = false): Promise<
 async function load(): Promise<void> {
   await front();
   const before = fake.calls.filter((c) => c.path.startsWith("/api/cloud?")).length;
+  servedAtLoad = served.length;
   await cdp("Page.navigate", { url: `http://127.0.0.1:${PROXY_PORT}/` });
   const t0 = Date.now();
   while (fake.calls.filter((c) => c.path.startsWith("/api/cloud?")).length <= before) {
@@ -192,6 +201,8 @@ async function closeMenu(): Promise<void> {
   await until("!document.querySelector('.menu')", "the menu to close");
 }
 async function clickRow(label: string): Promise<void> {
+  const rows = await js<string[]>("[...document.querySelectorAll('.menu .menu-row')].map(b => b.textContent)");
+  assert.ok(rows.includes(label), `no row "${label}" in the menu: ${JSON.stringify(rows)}`);
   await js(`[...document.querySelectorAll('.menu .menu-row')].find(b => b.textContent === ${JSON.stringify(label)}).click()`);
 }
 
@@ -232,11 +243,20 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
     app = await startWebServer({ dataDir: path.join(tmp, "data"), port: APP_PORT, cwd: tmp });
     proxy = http.createServer((req, res) => {
       const u = new URL(req.url ?? "/", "http://127.0.0.1");
+      served.push(u.pathname);
+      if (u.pathname === "/publish.js") {
+        res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(fs.readFileSync(path.join(repoRoot, "dist/publish.js")));
+        return;
+      }
       if (u.pathname === "/api/cloud" || u.pathname.startsWith("/api/cloud/")) {
         void cloudDoor(req, res, u);
         return;
       }
-      const up = http.request({ host: "127.0.0.1", port: APP_PORT, method: req.method, path: req.url, headers: req.headers }, (r) => {
+      // The app's guard answers only its own name: speak to it as itself.
+      const headers = { ...req.headers, host: `127.0.0.1:${APP_PORT}` };
+      if (headers.origin) headers.origin = `http://127.0.0.1:${APP_PORT}`;
+      const up = http.request({ host: "127.0.0.1", port: APP_PORT, method: req.method, path: req.url, headers }, (r) => {
         res.writeHead(r.statusCode ?? 502, r.headers);
         r.pipe(res);
       });
@@ -287,11 +307,16 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
     assert.deepEqual(await openMenu(), []);
     assert.equal(await js("document.querySelector('.menu').textContent.includes('Publish')"), false);
     await closeMenu();
+    await sleep(400);
+    assert.equal(scriptLoads(), 0, "the page asked for /publish.js while not configured");
+    assert.equal(await js("!!window.__tinkingPublish || !!document.getElementById('publish-css')"), false);
   });
 
   it("shows Publish… when configured, and the dialog says exactly what goes up", async () => {
     fake.configured = true;
     await load();
+    await until("!!window.__tinkingPublish", "/publish.js to load");
+    assert.equal(scriptLoads(servedAtLoad), 1);
     assert.deepEqual(await openMenu(), ["Publish…"]);
     await shot("menu-publish.png");
     await clickRow("Publish…");
@@ -430,6 +455,29 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
     assert.deepEqual(fake.calls.slice(n).find((c2) => c2.path === "/api/cloud/unpublish")?.body, { field: "main" });
     assert.deepEqual(await openMenu(), ["Publish…"]);
     await closeMenu();
+  });
+
+  it("loads /publish.js once however many Fields are opened", async () => {
+    for (const to of ["Second", "Third"]) {
+      const r = await fetch(`http://127.0.0.1:${APP_PORT}/api/sync`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create_field", field: "main", to }),
+      });
+      assert.equal(r.status, 200);
+    }
+    await load();
+    await until("!!window.__tinkingPublish", "/publish.js to load");
+    const asked = fake.calls.length;
+    for (const title of ["Second", "Third", "Second", "Third"]) {
+      await openMenu();
+      await clickRow(title);
+      await until(`document.getElementById('btn-field').textContent.includes(${JSON.stringify(title)})`, `the Field ${title} to open`);
+      await sleep(250);
+      assert.deepEqual(await openMenu(), ["Publish…"], `rows in ${title}`);
+      await closeMenu();
+    }
+    assert.ok(fake.calls.slice(asked).filter((c) => c.path.startsWith("/api/cloud?")).length >= 4, "each Field opened asks the door");
+    assert.equal(scriptLoads(servedAtLoad), 1);
+    assert.equal(await js("document.querySelectorAll('#publish-css').length"), 1);
   });
 
   it("singulars, five warnings then 'and 3 more', and another service's host", async () => {

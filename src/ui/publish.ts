@@ -1,10 +1,12 @@
 // Publishing a Field from the local app (contract section 7): the Field menu rows, the Publish
-// dialog, Take down, and the link-preview picture drawn in the page. Only the app served by
-// `tinking web` has the local doors; everywhere else this answers "not configured" and adds nothing.
-// The site build never reaches this file (every call is behind __SITE__ in app.ts).
+// dialog, Take down, and the link-preview picture drawn in the page.
+// Built on its own into dist/publish.js (scripts/build.mjs) and served by `tinking web` at
+// /publish.js. The page loads it only once the local door says the cloud is configured, so the
+// page itself (and its copy inside an AI app) carries none of this. It registers one object,
+// window.__tinkingPublish, and brings its own CSS.
 import type { PublishReport } from "../engine/published.js";
-import { ask, h } from "./kit.js";
-import { copyTextToClipboard } from "./render.js";
+import type { AskOptions } from "./kit.js";
+import { h } from "./kit.js";
 import type { TransportMode } from "./transport.js";
 
 export interface CloudLink {
@@ -22,6 +24,8 @@ interface Preview {
   url: string;
   report: PublishReport;
   picture: string;
+  /** The title the Field goes up under (a Field nobody named: its first heading). */
+  title?: string;
 }
 
 /** What the app lends this file: no import of app.ts, so nothing here reaches into it. */
@@ -31,6 +35,8 @@ export interface PublishHost {
   backdrop: () => string | null;
   toast: (msg: string) => void;
   row: (label: string, run: () => void, cls?: string) => HTMLButtonElement;
+  ask: (o: AskOptions) => Promise<string | true | null>;
+  copy: (text: string) => Promise<void>;
 }
 
 let host: PublishHost | null = null;
@@ -40,6 +46,11 @@ const NOT: CloudState = { configured: false };
 
 export function setupPublish(x: PublishHost): void {
   host = x;
+}
+
+/** The app already asked the door: keep its answer (no second request). */
+export function noteCloud(field: string, s: CloudState): void {
+  if (s && s.configured === true) setKnown(field, s);
 }
 
 // ---- The doors ----
@@ -95,20 +106,9 @@ function setKnown(field: string, s: CloudState): void {
   for (const f of listeners) f();
 }
 
-const pending = new Set<string>();
-
 /** Reads the state in the background and keeps it; the menu opens from what is kept. */
 export function refreshCloud(field: string): void {
-  pending.add(field);
-  void cloudState(field).then((s) => {
-    pending.delete(field);
-    setKnown(field, s);
-  });
-}
-
-/** On every snapshot: read again when the Field changed, or when nothing is known or asked yet. */
-export function noteFieldOpen(field: string, opened: boolean): void {
-  if (opened || (!known.has(field) && !pending.has(field))) refreshCloud(field);
+  void cloudState(field).then((s) => setKnown(field, s));
 }
 
 // ---- The Field menu ----
@@ -157,14 +157,16 @@ function rowsFor(field: string, s: CloudState): HTMLElement[] {
 }
 
 function copyLink(url: string): Promise<void> {
-  return copyTextToClipboard(url).then(
+  if (!host) return Promise.resolve();
+  return host.copy(url).then(
     () => host?.toast("Link copied"),
     () => host?.toast("Could not copy the link"),
   );
 }
 
 export async function takeDown(field: string): Promise<void> {
-  const yes = await ask({
+  if (!host) return;
+  const yes = await host.ask({
     title: "Take this Field down?",
     message: "The link stops working at once.",
     ok: "Take it down",
@@ -362,7 +364,7 @@ function showDialog(field: string, state: CloudState, p: Preview): void {
   async function send(): Promise<string> {
     const listed = check.checked;
     const png = typeof p.picture === "string" && p.picture
-      ? await drawPreviewPng(p.picture, hx.title(field), handleOf(url, state), hx.backdrop() || undefined, site).catch(() => null)
+      ? await drawPreviewPng(p.picture, (typeof p.title === "string" && p.title.trim()) || hx.title(field), handleOf(url, state), hx.backdrop() || undefined, site).catch(() => null)
       : null;
     const reply = await door<{ url?: unknown }>("/api/cloud/publish", { field, listed, ...(png ? { picturePng: png } : {}) });
     const link = typeof reply?.url === "string" ? reply.url : url;
@@ -463,4 +465,44 @@ export async function drawPreviewPng(svg: string, title: string, handle: string,
   } catch {
     return null;
   }
+}
+
+// ---- Its own CSS, added once ----
+const CSS = `dialog.publish-dialog{max-width:min(460px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow-y:auto}
+.publish-dialog .btn{min-height:38px;padding:6px 14px;font-size:13px}
+.publish-dialog .dialog-actions{flex-wrap:wrap}
+.publish-rows{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.publish-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.publish-size{color:var(--text-secondary);font-variant-numeric:tabular-nums;white-space:nowrap}
+.publish-warn,.publish-error{margin:0;padding:9px 11px;border-radius:9px;background:var(--wash-peach);border:1px solid var(--wash-peach-border);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.publish-warn{display:flex;flex-direction:column;gap:2px}
+.publish-warn-head{font-weight:650}
+.publish-warn-line{color:var(--text-secondary);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.publish-check{display:flex;align-items:flex-start;gap:9px;font-size:13px;cursor:pointer;padding:2px 0}
+.publish-check input{width:16px;height:16px;margin:1px 0 0;flex-shrink:0;accent-color:var(--accent);cursor:pointer}
+.publish-small{margin:0;font-size:12px;color:var(--text-muted)}
+.publish-done{margin:0;font-size:15px;font-weight:700}
+.publish-dot{display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:var(--accent);vertical-align:1px}`;
+
+/** What the page calls: window.__tinkingPublish (see the few lines in app.ts). */
+export interface PublishApi {
+  setup: (x: PublishHost) => void;
+  note: (field: string, s: CloudState) => void;
+  rows: (field: string) => HTMLElement;
+}
+
+declare global {
+  interface Window {
+    __tinkingPublish?: PublishApi;
+  }
+}
+
+/** Runs when dist/publish.js loads (the entry is this file); harmless when imported elsewhere. */
+export function registerPublish(): void {
+  if (window.__tinkingPublish) return;
+  const style = document.createElement("style");
+  style.id = "publish-css";
+  style.textContent = CSS.replace(/\n/g, "");
+  document.head.append(style);
+  window.__tinkingPublish = { setup: setupPublish, note: noteCloud, rows: publishRows };
 }

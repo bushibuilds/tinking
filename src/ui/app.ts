@@ -80,7 +80,7 @@ import {
 } from "./spatial-index.js";
 import { FieldTransport, type SyncPayload } from "./transport.js";
 import { openInstallDialog } from "./install.js";
-import { noteFieldOpen, publishRows, setupPublish } from "./publish.js";
+import type { PublishApi } from "./publish.js";
 import { nextTinkState, tinkStateFor, type TinkMood } from "./tink.js";
 import {
   VoiceNoteRecorder,
@@ -1007,7 +1007,7 @@ const transport = new FieldTransport(
       if (report) lastReport = report;
       updateFieldButton();
       if (fieldChanged) syncFieldUrl();
-      if (!__SITE__) noteFieldOpen(currentField, fieldChanged);
+      if (!__SITE__ && (fieldChanged || cloudAsked !== currentField)) askCloud(currentField);
 
       const nextSig = computeCanvasRenderSig(next);
       // Skip tearing down hovered card/wire DOM when only presence heartbeats or field list refreshed!
@@ -6375,7 +6375,7 @@ function openFieldMenu(): void {
     menuRow("Rename", () => void renameField()),
     menuRow("Duplicate", () => void duplicateField()),
     menuRow("Download", () => downloadField()),
-    ...(__SITE__ ? [] : [publishRows(currentField)]),
+    ...(__SITE__ || !window.__tinkingPublish ? [] : [window.__tinkingPublish.rows(currentField)]),
     menuRow("Delete", () => void deleteField(), "danger"),
     backdropRow(),
     h("div", { class: "menu-sep", role: "separator" }),
@@ -6577,14 +6577,23 @@ async function deleteField(): Promise<void> {
 }
 
 btnField.addEventListener("click", () => openFieldMenu());
-if (!__SITE__) {
-  setupPublish({
-    mode: () => transport.mode,
-    title: (f) => fieldTitle(f),
-    backdrop: () => snapshot.doc.backdrop?.color ?? null,
-    toast: showToast,
-    row: menuRow,
-  });
+// Publishing lives in /publish.js, loaded once only when the local door says the cloud is configured.
+let cloudAsked = "";
+function askCloud(field: string): void {
+  cloudAsked = field;
+  if (transport.mode !== "http") return;
+  void fetch(`/api/cloud?field=${encodeURIComponent(field)}`).then((r) => r.json()).then((s) => {
+    if (s?.configured !== true) return;
+    if (window.__tinkingPublish) return window.__tinkingPublish.note(field, s);
+    if (document.getElementById("publish-js")) return;
+    const el = h("script", { id: "publish-js", src: "/publish.js" });
+    el.onload = () => {
+      const api = window.__tinkingPublish as PublishApi;
+      api.setup({ mode: () => transport.mode, title: fieldTitle, backdrop: () => snapshot.doc.backdrop?.color ?? null, toast: showToast, row: menuRow, ask, copy: copyTextToClipboard });
+      api.note(field, s);
+    };
+    document.head.append(el);
+  }, () => {});
 }
 
 // ---- Command palette: Cmd-K, Ctrl-K, or the search button ----
