@@ -535,6 +535,8 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .fw-audio-tr-actions{display:flex;justify-content:flex-end;gap:5px}
 .fw-social-card{padding:9px 11px;display:flex;flex-direction:column;gap:7px}
 .fw-social-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+/* A post in a Tink that was resized fills it: the Tink's own text (only the link, which is not shown) takes no share of the height. */
+.field-card.user-resized-h .card-body:has(> .fw-media-stack .fw-social-card) > .card-text-scroll{flex:0 0 auto}
 .fw-social-author{display:flex;flex-direction:column;min-width:0}
 .fw-social-author-name{font-size:13px;font-weight:700;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fw-social-handle{font-family:var(--font-mono);font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
