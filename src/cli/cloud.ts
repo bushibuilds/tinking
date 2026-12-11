@@ -4,6 +4,7 @@
 //
 // The key lives only in cloud.json (mode 0600). It is never printed, never logged, and never
 // part of an error message.
+import { spawn as nodeSpawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -628,4 +629,209 @@ export function publishReportLines(r: PublishReport): string[] {
     lines.push(`${head}: ${ws.map((w) => JSON.stringify(w.first.split("\n", 1)[0])).join(", ")}`);
   }
   return lines;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plans: see them, see yours, pay or manage on Stripe's own page (`tinking plan`)
+
+const PLAN_NAMES = ["monthly", "yearly", "lifetime"] as const;
+type PlanName = (typeof PLAN_NAMES)[number];
+const isPlanName = (x: unknown): x is PlanName => typeof x === "string" && (PLAN_NAMES as readonly string[]).includes(x);
+
+export const PLAN_USAGE = "Usage: tinking plan [monthly|yearly|lifetime|manage] [--print]";
+const NOT_STRIPE = "The service sent an address that is not Stripe's.";
+const NO_PLAN_ANSWER = "The service did not say what plan this handle has.";
+const MAX_AMOUNT = 100_000_000;
+const MAX_ADDRESS = 2_000;
+// The earliest and latest instants that count as a date (a whole number of ms, 2020 to 2100).
+const FIRST_DATE = Date.UTC(2020, 0, 1);
+const LAST_DATE = Date.UTC(2101, 0, 1) - 1;
+
+interface PlanEntry {
+  plan: PlanName;
+  amount: number;
+  currency: string;
+  every: "month" | "year" | null;
+}
+
+/** The currency's own number of decimals, or null when Intl does not know the code. */
+function currencyDigits(currency: unknown): number | null {
+  if (typeof currency !== "string" || !/^[A-Za-z]{3}$/.test(currency)) return null;
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    return null;
+  }
+}
+
+/** `$8`, `$8.50`, `¥1,200`: a whole amount is shown without `.00`. */
+export function moneyText(amount: number, currency: string): string {
+  const digits = currencyDigits(currency) ?? 2;
+  const whole = amount % 10 ** digits === 0;
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    ...(whole ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {}),
+  }).format(amount / 10 ** digits);
+}
+
+/** The plans the service lists, keeping only well-formed entries, the first of a name twice. */
+function planEntries(j: Record<string, unknown> | null): PlanEntry[] {
+  const list = j && Array.isArray(j.plans) ? (j.plans as unknown[]) : [];
+  const out: PlanEntry[] = [];
+  for (const e of list) {
+    if (!e || typeof e !== "object") continue;
+    const { plan, amount, currency, every } = e as Record<string, unknown>;
+    if (!isPlanName(plan) || out.some((p) => p.plan === plan)) continue;
+    if (typeof amount !== "number" || !Number.isInteger(amount) || amount < 0 || amount > MAX_AMOUNT) continue;
+    if (currencyDigits(currency) === null) continue;
+    if (every !== "month" && every !== "year" && every !== null) continue;
+    out.push({ plan, amount, currency: currency as string, every });
+  }
+  return out;
+}
+
+const joinOr = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`);
+
+/** `11 January 2027`, the day in the given time zone, or null for anything that is not a date. */
+export function dayText(ms: unknown, timeZone?: string): string | null {
+  if (typeof ms !== "number" || !Number.isInteger(ms) || ms < FIRST_DATE || ms > LAST_DATE) return null;
+  const parts = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "long", year: "numeric", timeZone }).formatToParts(ms);
+  const part = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${part("day")} ${part("month")} ${part("year")}`;
+}
+
+/** What follows the list for a signed-in person, from the billing answer. */
+function billingLines(handle: string, j: Record<string, unknown> | null, plans: PlanEntry[], timeZone?: string): string[] {
+  if (!j || typeof j.member !== "boolean") throw new CloudRefusal(502, NO_PLAN_ANSWER);
+  const who = `@${handle}`;
+  if (!j.member) {
+    const out = [`${who} has no plan.`];
+    if (plans.length) out.push(`To pay: ${joinOr(plans.map((p) => `tinking plan ${p.plan}`))}`);
+    return out;
+  }
+  if (j.plan === "lifetime") return [`${who} has Tinking Cloud for life.`];
+  let first = `${who} has a plan.`;
+  if (j.plan === "monthly" || j.plan === "yearly") {
+    const renews = dayText(j.renewsAt, timeZone);
+    const ends = dayText(j.endsAt, timeZone);
+    first = `${who} has the ${j.plan} plan.`;
+    if (renews) first += ` It renews on ${renews}.`;
+    else if (ends) first += ` It ends on ${ends} and will not renew.`;
+  }
+  const out = [first];
+  if (j.pastDue === true) out.push("The last payment did not go through. Stripe is trying the card again.");
+  out.push("Card, invoices, cancel: tinking plan manage");
+  return out;
+}
+
+/**
+ * The address a door sent, if it is Stripe's own page: https, no user, no port, the host exactly.
+ * These two hosts are Stripe's own and change only if the owner gives Stripe a custom domain.
+ * What is shown and opened is the parsed address's own text, never the string as sent.
+ */
+const STRIPE_HOSTS = { checkout: "checkout.stripe.com", portal: "billing.stripe.com" } as const;
+
+function stripeAddress(raw: unknown, door: keyof typeof STRIPE_HOSTS): string {
+  if (typeof raw !== "string" || raw.length > MAX_ADDRESS) throw new CloudRefusal(502, NOT_STRIPE);
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new CloudRefusal(502, NOT_STRIPE);
+  }
+  if (u.protocol !== "https:" || u.username || u.password || u.port || u.host !== STRIPE_HOSTS[door]) {
+    throw new CloudRefusal(502, NOT_STRIPE);
+  }
+  return u.href;
+}
+
+type Starter = (command: string, args: string[], options: { detached: boolean; stdio: "ignore" }) => { on?: (ev: "error", fn: () => void) => unknown; unref?: () => void };
+
+/**
+ * Opens an https address in the person's browser without waiting. The address is one argument,
+ * never part of a shell command. An opener that is missing or fails is silent: the address has
+ * been printed above it either way. `deps` lets tests name the platform and the starter.
+ */
+export function openInBrowser(url: string, deps: { platform?: NodeJS.Platform; spawn?: Starter } = {}): boolean {
+  let href: string;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:") return false;
+    href = u.href;
+  } catch {
+    return false;
+  }
+  const platform = deps.platform ?? process.platform;
+  const start = deps.spawn ?? (nodeSpawn as unknown as Starter);
+  const [command, args] =
+    platform === "darwin" ? ["open", [href]] : platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", href]] : ["xdg-open", [href]];
+  try {
+    const child = start(command as string, args as string[], { detached: true, stdio: "ignore" });
+    child?.on?.("error", () => {});
+    child?.unref?.();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface PlanOpts {
+  print?: boolean;
+  /** Read only when not signed in, for the price list. */
+  api?: string;
+  open?: (url: string) => unknown;
+  /** The zone dates are shown in; the machine's by default. */
+  timeZone?: string;
+  /** The service used when not signed in and no `api` is given. Tests pass their fake. */
+  defaultApi?: string;
+}
+
+/** `tinking plan [monthly|yearly|lifetime|manage]`: returns the lines to print. */
+export async function planCommand(dataDir: string, words: string[], opts: PlanOpts = {}): Promise<string[]> {
+  if (words.length > 1) throw new CloudRefusal(400, PLAN_USAGE);
+  const word = words[0];
+  if (word === undefined) return planList(dataDir, opts);
+  if (word === "manage") return planOpen(dataDir, "portal", opts);
+  if (isPlanName(word)) return planOpen(dataDir, "checkout", opts, word);
+  throw new CloudRefusal(400, PLAN_USAGE);
+}
+
+async function planList(dataDir: string, opts: PlanOpts): Promise<string[]> {
+  const cfg = readCloud(dataDir);
+  const api = cfg ? cfg.api : normalizeApi(opts.api ?? opts.defaultApi ?? DEFAULT_API);
+  // The price list is public: it never carries the key. The two reads go at the same time.
+  const [plansAnswer, billingAnswer] = await Promise.all([
+    call(`${api}/api/plans`, "GET"),
+    cfg ? call(`${api}/api/billing`, "GET", { key: cfg.key }) : null,
+  ]);
+  if (plansAnswer.status !== 200) throw failure(plansAnswer, cfg?.key);
+  if (billingAnswer && billingAnswer.status !== 200) throw failure(billingAnswer, cfg?.key);
+
+  const plans = planEntries(jsonOf(plansAnswer));
+  const width = Math.max(0, ...plans.map((p) => p.plan.length)) + 2;
+  const every = (e: PlanEntry["every"]) => (e === "month" ? " a month" : e === "year" ? " a year" : " once");
+  const lines = ["Tinking Cloud"];
+  if (plans.length) for (const p of plans) lines.push(`  ${p.plan.padEnd(width)}${moneyText(p.amount, p.currency)}${every(p.every)}`);
+  else lines.push("  No plan is for sale yet.");
+
+  if (cfg) return [...lines, "", ...billingLines(cfg.handle, jsonOf(billingAnswer!), plans, opts.timeZone)];
+  // Nothing to pay for: no sign-in line.
+  if (!plans.length) return lines;
+  return [...lines, "", `To pay, ${SIGN_IN_FIRST[0]!.toLowerCase()}${SIGN_IN_FIRST.slice(1)}`];
+}
+
+async function planOpen(dataDir: string, door: keyof typeof STRIPE_HOSTS, opts: PlanOpts, plan?: PlanName): Promise<string[]> {
+  const cfg = requireCloud(dataDir);
+  const a =
+    door === "checkout"
+      ? await call(`${cfg.api}/api/billing/checkout`, "POST", { key: cfg.key, body: JSON.stringify({ plan }), headers: { "content-type": "application/json" } })
+      : await call(`${cfg.api}/api/billing/portal`, "POST", { key: cfg.key });
+  if (a.status !== 200) throw failure(a, cfg.key);
+  const href = stripeAddress(jsonOf(a)?.url, door);
+  if (opts.print) return [href];
+  (opts.open ?? openInBrowser)(href);
+  return door === "checkout"
+    ? [`Opening Stripe's payment page for the ${plan} plan:`, href, "", "When you have paid, `tinking plan` shows it."]
+    : ["Opening Stripe's billing page:", href];
 }

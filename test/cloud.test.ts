@@ -685,6 +685,11 @@ describe("Cloud publishing (contract section 7)", () => {
         // import_published only reads a shared Field into a new local one; it sends nothing anywhere.
         assert.deepEqual(actions.filter((x) => /publish|cloud/i.test(x)), ["import_published"]);
         for (const t of tools) assert.ok(!/\/api\/cloud|tinking login|cloud\.json/.test(JSON.stringify(t)), t.name);
+        // Plans and paying (`tinking plan`) are the person's alone.
+        const money = /plan|billing|checkout|portal|stripe/i;
+        assert.deepEqual(tools.map((t) => t.name).filter((n) => money.test(n)), []);
+        assert.deepEqual(actions.filter((x) => money.test(x)), []);
+        for (const t of tools) assert.ok(!/api\/billing|api\/plans|tinking plan/.test(JSON.stringify(t)), t.name);
       } finally {
         await client.close();
         await server.close();
