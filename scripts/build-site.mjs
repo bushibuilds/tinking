@@ -109,16 +109,30 @@ const bundle = await esbuild.build({
   write: false,
   metafile: true,
   legalComments: "none",
+  // Letters such as "…" and "·" as themselves, not as \u2026: the page is UTF-8.
+  charset: "utf8",
   define: { __SITE__: "true", __SITE_ABOUT__: JSON.stringify(about) },
   plugins: [swap],
 });
-const js = bundle.outputFiles[0].text;
+// Once more over the result: the bundler drops the code after an `if (__SITE__) return`, but only
+// after deciding what is used, so what that code alone used (Apple Notes scripts, MCP host
+// helpers) is still in. A second pass sees it is used by nothing and leaves it out.
+const js = (await esbuild.transform(bundle.outputFiles[0].text, {
+  format: "esm",
+  target: ["es2022"],
+  minify: true,
+  treeShaking: true,
+  legalComments: "none",
+  charset: "utf8",
+})).code;
 
 // The page: the canvas template, its one <style> minified, the head made for the site.
 const template = fs.readFileSync(path.join(root, "src/ui/template.html"), "utf8");
 const styleMatch = template.match(/<style>([\s\S]*?)<\/style>/);
+// Without the rules for what only the local app draws (marked in the template).
+const siteCss = styleMatch ? styleMatch[1].replace(/\/\* local app only \*\/[\s\S]*?\/\* end local app only \*\//g, "") : "";
 const css = styleMatch
-  ? (await esbuild.transform(styleMatch[1], { loader: "css", minify: true, target: ["chrome110", "safari16", "firefox110"] })).code.trim()
+  ? (await esbuild.transform(siteCss, { loader: "css", minify: true, target: ["chrome110", "safari16", "firefox110"] })).code.trim()
   : "";
 const head = [
   "<title>Tinking</title>",

@@ -280,8 +280,10 @@ export class FieldTransport {
   }
 
   public async init(): Promise<void> {
-    if (localEngine) {
-      await this.startBrowserMode(localEngine);
+    // The site build always has its engine in the page (the app only starts after setting it), so
+    // the MCP host and the web server paths below are never taken there and are left out of it.
+    if (__SITE__ || localEngine) {
+      await this.startBrowserMode(localEngine!);
       return;
     }
     const inIframe = window.parent !== window;
@@ -293,6 +295,7 @@ export class FieldTransport {
   }
 
   private async tryConnectMcp(): Promise<boolean> {
+    if (__SITE__) return false;
     try {
       const app = new App({ name: "Tinking", version: "0.6.0" }, {});
 
@@ -369,6 +372,7 @@ export class FieldTransport {
   }
 
   private startHttpMode(): void {
+    if (__SITE__) return;
     this.mode = "http";
     this.canMessage = false;
     this.canUpdateContext = false;
@@ -434,7 +438,7 @@ export class FieldTransport {
    */
   public getAssetUrl(assetId: string): string | null {
     if (!assetId) return null;
-    if (this.mode === "browser") return localEngine?.assetUrl(assetId) ?? null;
+    if (__SITE__ || this.mode === "browser") return localEngine?.assetUrl(assetId) ?? null;
     if (this.mode === "http") {
       return `/assets/${encodeURIComponent(assetId)}`;
     }
@@ -448,7 +452,7 @@ export class FieldTransport {
   }
 
   private async fetchMcpAsset(assetId: string): Promise<void> {
-    if (!this.app) return;
+    if (__SITE__ || !this.app) return;
     try {
       const res = await this.app.callServerTool({
         name: "app_get_asset",
@@ -477,7 +481,7 @@ export class FieldTransport {
 
   public getPdfPreview(assetId: string): PdfPreviewClientData | "unavailable" | null {
     if (!assetId) return "unavailable";
-    if (this.mode === "browser") return "unavailable";
+    if (__SITE__ || this.mode === "browser") return "unavailable";
     const cached = this.pdfPreviewCache.get(assetId);
     if (cached) return cached;
     if (!this.pdfPreviewPending.has(assetId)) {
@@ -488,6 +492,7 @@ export class FieldTransport {
   }
 
   private async fetchPdfPreview(assetId: string): Promise<void> {
+    if (__SITE__) return;
     try {
       if (this.mode === "http") {
         const res = await fetch(`/api/pdf/${encodeURIComponent(assetId)}`);
@@ -560,7 +565,7 @@ export class FieldTransport {
     if (!url) return;
     const isLocalPath = url.startsWith("/assets/") || url.startsWith("blob:");
     if (!isLocalPath && !/^https?:\/\//i.test(url)) return;
-    if (!isLocalPath && this.mode === "mcp" && this.app && this.canOpenLinks) {
+    if (!__SITE__ && !isLocalPath && this.mode === "mcp" && this.app && this.canOpenLinks) {
       await this.app.openLink({ url });
       return;
     }
@@ -570,7 +575,7 @@ export class FieldTransport {
 
   public openVideoPopout(url: string): void {
     if (!/^https?:\/\//i.test(url)) return;
-    if (this.mode === "mcp" && this.app && this.canOpenLinks) {
+    if (!__SITE__ && this.mode === "mcp" && this.app && this.canOpenLinks) {
       void this.app.openLink({ url });
       return;
     }
@@ -588,12 +593,12 @@ export class FieldTransport {
 
   /** One request path for both modes: an MCP tool call inside a host, or a POST to the web server. */
   private async request(tool: string, endpoint: string, payload: unknown): Promise<unknown> {
+    if (__SITE__ || (this.mode === "browser" && localEngine)) {
+      // A copy, as a network hop would make: the engine never shares objects with the canvas.
+      return JSON.parse(JSON.stringify(await localEngine!.request(tool, JSON.parse(JSON.stringify(payload)))));
+    }
     if (this.mode === "mcp" && this.app) {
       return this.app.callServerTool({ name: tool, arguments: payload as Record<string, unknown> });
-    }
-    if (this.mode === "browser" && localEngine) {
-      // A copy, as a network hop would make: the engine never shares objects with the canvas.
-      return JSON.parse(JSON.stringify(await localEngine.request(tool, JSON.parse(JSON.stringify(payload)))));
     }
     const res = await fetch(endpoint, {
       method: "POST",
@@ -665,7 +670,7 @@ export class FieldTransport {
   }
 
   public async sendMessage(text: string): Promise<void> {
-    if (!this.app || !this.canMessage) return;
+    if (__SITE__ || !this.app || !this.canMessage) return;
     await this.app.sendMessage({
       role: "user",
       content: [{ type: "text", text }],
@@ -673,14 +678,14 @@ export class FieldTransport {
   }
 
   public async updateModelContext(text: string): Promise<void> {
-    if (!this.app || !this.canUpdateContext) return;
+    if (__SITE__ || !this.app || !this.canUpdateContext) return;
     await this.app.updateModelContext({
       content: text ? [{ type: "text", text }] : [],
     });
   }
 
   public flushSyncBeacon(payload: SyncPayload): void {
-    if (this.mode !== "http") return;
+    if (__SITE__ || this.mode !== "http") return;
     try {
       const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
       if (navigator.sendBeacon) {

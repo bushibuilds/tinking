@@ -6510,6 +6510,7 @@ export class FieldStore {
   }
 
   seedDemo(fieldName = "main", opts: { paused?: boolean } = {}): FieldDocument {
+    if (__SITE__) throw new Error("No demo in the site build: its hello Field stands in for it.");
     return withFieldLock(this.dataDir, fieldName, () => {
       const safe = sanitizeFieldName(fieldName);
       const now = new Date().toISOString();

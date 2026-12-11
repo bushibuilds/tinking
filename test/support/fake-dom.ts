@@ -22,6 +22,8 @@ export class FakeNode {
   parentNode: FakeNode | null = null;
   nodeType = 1;
   get children() { return this.childNodes.filter((n) => n.nodeType === 1); }
+  // The page reads it before it keeps a Tink's text lines: without it no line is ever attached.
+  get childElementCount() { return this.children.length; }
   get firstChild() { return this.childNodes[0] ?? null; }
   get lastChild() { return this.childNodes[this.childNodes.length - 1] ?? null; }
   get firstElementChild() { return this.children[0] ?? null; }
