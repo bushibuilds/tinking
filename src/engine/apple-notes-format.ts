@@ -1,4 +1,5 @@
 import type { AppleNoteMeta } from "../types.js";
+import { trimEnds } from "./parser.js";
 
 export interface AppleNoteSummary {
   id: string;
@@ -127,9 +128,7 @@ export function htmlToAppleNoteMarkdown(
   s = decodeHtmlEntities(s);
 
   const rawLines = s.split("\n").map((line) =>
-    line
-      .replace(/\u00a0/g, " ")
-      .replace(/[ \t]+$/g, "")
+    trimEnds(line.replace(/\u00a0/g, " "), " \t", false)
       .replace(/^\s*[☑✓✔]\s+/, "- [x] ")
       .replace(/^\s*[☐□]\s+/, "- [ ] ")
       .replace(/^\s*[•◦▪]\s+/, "- "),

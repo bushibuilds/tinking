@@ -83,7 +83,7 @@ import {
   storeAssetBuffer,
   unfurlUrl,
 } from "./media.js";
-import { appendAgentFollowUp, isOptionsOnlyChange, parseCard, toggleTodoInText } from "./parser.js";
+import { appendAgentFollowUp, isOptionsOnlyChange, parseCard, lastBreak, toggleTodoInText, trimEnds } from "./parser.js";
 import {
   AI_PICTURE_TYPES,
   attachmentMediaKind,
@@ -268,7 +268,7 @@ function makeId(prefix: string): string {
 }
 
 function sanitizeFieldName(name: string): string {
-  const clean = name.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/^_+|_+$/g, "");
+  const clean = trimEnds(name.replace(/[^a-zA-Z0-9_-]/g, "_"), "_");
   return clean || "main";
 }
 
@@ -284,15 +284,18 @@ export function assertFieldId(id: string): string {
 
 /** A file-safe id from a name as typed: "Q3 Plans!" -> "q3-plans". */
 export function slugifyFieldName(title: string): string {
-  const slug = title
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^[-_]+|[-_]+$/g, "")
-    .slice(0, 64)
-    .replace(/[-_]+$/g, "");
+  const slug = trimEnds(
+    trimEnds(
+      title
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "-")
+        .replace(/-+/g, "-"),
+      "-_",
+    ).slice(0, 64),
+    "-_",
+  );
   return slug || "field";
 }
 
@@ -825,7 +828,7 @@ interface LoopSpec {
   until: string | null;
 }
 
-function parseLoopLabel(label: string): LoopSpec {
+export function parseLoopLabel(label: string): LoopSpec {
   let max: number = DEFAULT_LOOP_MAX;
   const maxMatch = label.match(/\bmax\s*:\s*(\d+)/i);
   if (maxMatch?.[1]) {
@@ -835,12 +838,19 @@ function parseLoopLabel(label: string): LoopSpec {
     }
   }
 
+  // What /\buntil\s*:\s*(.+)$/i and then /\s*\bmax\s*:\s*\d+.*$/i took, read once: the first read the
+  // rest again from each "until:" above a line break, the second a run of spaces again from each.
   let until: string | null = null;
-  const untilMatch = label.match(/\buntil\s*:\s*(.+)$/i);
-  if (untilMatch?.[1]) {
-    until = untilMatch[1]
-      .replace(/\s*\bmax\s*:\s*\d+.*$/i, "")
-      .trim();
+  const lastLine = lastBreak(label);
+  for (const m of label.matchAll(/\buntil(?=(\s*))\1:(?=(\s*))\2/gi)) {
+    const g = m.index! + m[0].length;
+    let rest: string | null = null;
+    if (g < label.length) rest = g > lastLine ? label.slice(g) : null;
+    else if (m[2] && !/[\n\r\u2028\u2029]/.test(label[g - 1]!)) rest = label[g - 1]!;
+    if (rest === null) continue;
+    const max = /\bmax\s*:\s*\d/i.exec(rest);
+    until = (max ? rest.slice(0, max.index) : rest).trim();
+    break;
   }
 
   return { max, until };
@@ -1586,7 +1596,7 @@ export function layoutSection(doc: FieldDocument, asker: Card, shownIds: readonl
 }
 
 function stripAssetTokens(text: string): string {
-  return text.includes("[[file:") ? text.replace(/\[\[file:assets\/[^\]]+\]\]/g, "[attached file]") : text;
+  return text.includes("[[file:") ? text.replace(/\[\[file:assets\/[^\][]+\]\]/g, "[attached file]") : text;
 }
 
 export function compileSubgraph(

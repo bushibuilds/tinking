@@ -1,4 +1,5 @@
 import type { Card, FieldStroke, GitHubMeta, UnfurledLink } from "../types.js";
+import { trimEnds } from "../engine/parser.js";
 
 function esc(v: unknown): string {
   const s = typeof v === "string" ? v : v === null || v === undefined ? "" : String(v);
@@ -344,20 +345,18 @@ export interface FieldPortalPreview {
 }
 
 const PORTAL_TOKEN_RE = /\[\[field:([a-zA-Z0-9_-]+)\]\]/g;
-const PURE_PORTAL_RE = /^\s*(?:\[\[field:([a-zA-Z0-9_-]+)\]\]|\/(?:portal|board|field|doorway)\s+([a-zA-Z0-9_ -]+?))\s*$/i;
+/** A whole Tink that is one portal, read on the trimmed text. The lookahead takes the spaces after the
+ *  word all at once, so a long run of spaces is read once and not again from each one. */
+export const PURE_PORTAL_RE = /^(?:\[\[field:([a-zA-Z0-9_-]+)\]\]|\/(?:portal|board|field|doorway)(?=(\s+))\2([a-zA-Z0-9_ -]+))$/i;
 
-function slugifyPortalTarget(raw: string): string {
-  return raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+export function slugifyPortalTarget(raw: string): string {
+  return trimEnds(raw.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-"), "-");
 }
 
 export function isPureFieldPortalText(text: string): boolean {
-  const m = (text || "").match(PURE_PORTAL_RE);
+  const m = (text || "").trim().match(PURE_PORTAL_RE);
   if (!m) return false;
-  return Boolean(slugifyPortalTarget(m[1] || m[2] || ""));
+  return Boolean(slugifyPortalTarget(m[1] || m[3] || ""));
 }
 
 export function extractFieldPortalTargets(text: string): string[] {

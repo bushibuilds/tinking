@@ -94,6 +94,7 @@ import {
   FIELD_INK_WIDTHS,
   getFieldStrokesBounds,
   renderFieldInkLayer,
+  slugifyPortalTarget,
   strokeHitsPoint,
   type FieldPortalPreview,
 } from "./wave2-cards.js";
@@ -2500,12 +2501,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
 
   const portalMatch = trimmed.match(/^\/(?:portal|board|field|doorway)\s+([^\r\n]+)(?:[\r\n]+([\s\S]*))?$/i);
   if (portalMatch) {
-    const slug = portalMatch[1]
-      .trim()
-      .replace(/^\[\[field:|\]\]$/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, "-")
-      .replace(/^-+|-+$/g, "");
+    const slug = slugifyPortalTarget(portalMatch[1].trim().replace(/^\[\[field:|\]\]$/g, ""));
     if (slug) {
       const rest = (portalMatch[2] || "").trim();
       effectiveText = rest ? `[[field:${slug}]]\n${rest}` : `[[field:${slug}]]`;
@@ -5249,11 +5245,7 @@ async function createFieldPortalCard(
     ok: "Open Portal",
   });
   if (typeof picked !== "string" || !picked.trim()) return;
-  const slug = picked
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+  const slug = slugifyPortalTarget(picked);
   if (!slug) return;
   const spot = draftSpot ?? freeSpotInView(260, 340);
   await transport.sync(

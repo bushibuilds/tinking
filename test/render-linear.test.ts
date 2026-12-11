@@ -24,8 +24,10 @@ import {
   renderChatMarkdown,
   rewriteAgentHeaderLine,
 } from "../src/ui/render.js";
-import { highlightCodeHtml } from "../src/ui/wave2-cards.js";
-import { replaceDisplayMath, tokenizeMathExpressions } from "../src/ui/wave3-cards.js";
+import { extractFieldPortalTargets, highlightCodeHtml, isPureFieldPortalText } from "../src/ui/wave2-cards.js";
+import { latexToMathMl, replaceDisplayMath, tokenizeMathExpressions } from "../src/ui/wave3-cards.js";
+import { effectiveCardWidth } from "../src/ui/spatial-index.js";
+import { lineOptions } from "../src/ui/hints.js";
 import type { Card } from "../src/types.js";
 
 const N = 60_000;
@@ -60,6 +62,12 @@ const HELPERS: Record<string, (t: string) => unknown> = {
   appleNoteFirstLine: (t) => APPLE_NOTE_FIRST_RE.exec(t),
   rewriteAgentHeaderLine: (t) => rewriteAgentHeaderLine(t, { model: "sonnet" }),
   highlightCodeHtml: (t) => highlightCodeHtml(t),
+  // Found by drawing whole Fields: the width the page gives a Tink, portals, the LaTeX reader, options.
+  effectiveCardWidth: (t) => effectiveCardWidth(card(t), "idea"),
+  isPureFieldPortalText,
+  extractFieldPortalTargets,
+  latexToMathMl: (t) => latexToMathMl(t, true),
+  lineOptions,
 };
 
 /** [what comes first, the unit repeated, what ends it]. */
@@ -82,6 +90,10 @@ const UNITS: Array<[string, string, string]> = [
   ["/ai", "[a]", "\u2028x"], ["/ai ", "[", ""],
   // Code in a fence: comments and strings with no closer.
   ["", "/* ", ""], ["", "\"\\", ""], ["", "'\\'", ""], ["", "`\\`", ""], ["", "\"", ""],
+  // What drew slowly in a whole Field: portals, line breaks, dashes, LaTeX groups, web addresses.
+  ["/portal ", " ", "]"], ["[[field:a]]", " ", "]"], ["", "\u2028", "x"], ["", "\r", "x"], ["/portal a", "-", "a"],
+  ["$$", "{", "x$$"], ["/math ", "\\frac{", ""], ["", "\\sqrt{", "x"], ["", "\\begin{a}", ""], ["see ", "http://", ".pdf"],
+  ["/ai", " ", ""], ["", " \u2028", "- [ ] "],
 ];
 
 function shape([pre, unit, post]: [string, string, string], n: number, lines: boolean): string {
@@ -270,6 +282,26 @@ const FILE_TOKEN: Array<[string, boolean]> = [
 ];
 
 /** [text, [the text with placeholders, the tokens]]. */
+/** Inline $…$, read without a lookbehind, taken at 7516919. */
+const INLINE_DOLLAR: Array<[string, [string, string[]]]> = [
+  ["$a $",["$a $",[]]],
+  ["$ a$",["$ a$",[]]],
+  ["$a b$ c",["\u0000MT0\u0000 c",["<math xmlns=\"http://www.w3.org/1998/Math/MathML\" class=\"fw-math\"><mi>a</mi><mi>b</mi></math>"]]],
+  ["costs $5 and $6",["costs $5 and $6",[]]],
+  ["$x$y",["$x$y",[]]],
+  ["$x$1",["$x$1",[]]],
+  ["a$x$",["a$x$",[]]],
+  ["\\$x$",["\\$x$",[]]],
+  ["$x\t$",["$x\t$",[]]],
+  ["$x\u2028$",["$x\u2028$",[]]],
+  ["$\u2028x$",["$\u2028x$",[]]],
+  ["$a$ $b$",["\u0000MT0\u0000 \u0000MT1\u0000",["<math xmlns=\"http://www.w3.org/1998/Math/MathML\" class=\"fw-math\"><mi>a</mi></math>","<math xmlns=\"http://www.w3.org/1998/Math/MathML\" class=\"fw-math\"><mi>b</mi></math>"]]],
+  ["$x $y$",["$x \u0000MT0\u0000",["<math xmlns=\"http://www.w3.org/1998/Math/MathML\" class=\"fw-math\"><mi>y</mi></math>"]]],
+  ["$$ a $",["$$ a $",[]]],
+  ["($x$)",["(\u0000MT0\u0000)",["<math xmlns=\"http://www.w3.org/1998/Math/MathML\" class=\"fw-math\"><mi>x</mi></math>"]]],
+  ["$x\ny$",["$x\ny$",[]]],
+];
+
 const MATH: Array<[string, [string, string[]]]> = [
   ["$x$",["\u0000MT0\u0000",["<math xmlns=\"http://www.w3.org/1998/Math/MathML\" class=\"fw-math\"><mi>x</mi></math>"]]],
   ["$$x$$",["\u0000MT0\u0000",["<div class=\"fw-math-block\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\" class=\"fw-math\"><mi>x</mi></math></div>"]]],
@@ -453,6 +485,59 @@ const CODE: Array<[string, string]> = [
   ["\"\\\n\" z","&quot;\\\n&quot; z"],
 ];
 
+/** The width the page gives a Tink (effectiveCardWidth), taken at 7516919. */
+const WIDTH: Array<[string, number]> = [
+  ["/portal home",260], ["  /portal my field  ",260], ["/board a b",260], ["[[field:x]]",260], [" [[field:x]] \n",260],
+  ["/portal x!",248], ["/portal a\tb",248], ["/portal\ttab",260], ["/notes",340], ["📍 52.5, 13.4",340],
+  ["note\n/map Paris",340], ["a\n  geo: 1,2",340], ["x /map y",248], ["plain",248], ["http://a.com/x.pdf",420],
+  ["see http://a.com/x.PDF?p=1",420], ["http://a.com/x.pdfx",248], ["(http://a.com/x.pdf)",420], ["http://x.pdf http://y",420],
+  ["http:// .pdf",248], ["http://.pdf",248], ["https://youtu.be/abc",384], ["x".repeat(700),360],
+];
+
+/** isPureFieldPortalText, taken at 7516919. */
+const PURE_PORTAL: Array<[string, boolean]> = [
+  ["/portal home",true], [" /PORTAL My-Field_2 ",true], ["/doorway  a  b  ",true], ["[[field:abc]]",true], ["[[field:a b]]",false],
+  ["/portal !!",false], ["/portal -",false], ["/portal a\nb",false], ["/portal",false], ["/field x\u2028",true],
+  ["/portal\u2028x",true], ["x /portal a",false],
+];
+
+/** extractFieldPortalTargets, taken at 7516919. */
+const PORTAL_TARGETS: Array<[string, string[]]> = [
+  ["/portal Home Base",["home-base"]], ["/portal [[field:abc]]",["abc"]], ["/portal --a--",["a"]],
+  ["/board  x\ny [[field:z]]",["x","z"]], ["[[field:a]] and [[field:b]] [[field:a]]",["a","b"]], ["/portal ¡hola!",["hola"]],
+  ["/portal ---",[]], ["no portal",[]],
+];
+
+const MML = (inner: string) => `<math xmlns="http://www.w3.org/1998/Math/MathML" class="fw-math">${inner}</math>`;
+/** latexToMathMl, taken at 7516919. */
+const LATEX: Array<[string, string]> = [
+  ["x^2",MML("<msup><mi>x</mi><mn>2</mn></msup>")],
+  ["\\frac{a}{b}",MML("<mfrac><mrow><mi>a</mi></mrow><mrow><mi>b</mi></mrow></mfrac>")],
+  ["\\frac{\\frac{1}{2}}{3}",MML("<mfrac><mrow><mfrac><mrow><mn>1</mn></mrow><mrow><mn>2</mn></mrow></mfrac></mrow><mrow><mn>3</mn></mrow></mfrac>")],
+  ["\\sqrt[3]{x}",MML("<mroot><mrow><mi>x</mi></mrow><mrow><mn>3</mn></mrow></mroot>")],
+  ["\\sqrt{x+1}",MML("<msqrt><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow></msqrt>")],
+  ["{a{b{c}}}",MML("<mrow><mi>a</mi><mrow><mi>b</mi><mrow><mi>c</mi></mrow></mrow></mrow>")],
+  ["\\hat{x}",MML("<mover accent=\"true\"><mrow><mi>x</mi></mrow><mo>^</mo></mover>")],
+  ["\\mathbf{v}",MML("<mstyle mathvariant=\"bold\"><mi>v</mi></mstyle>")],
+  ["\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}",MML("<mrow><mo>(</mo><mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr><mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable><mo>)</mo></mrow>")],
+  ["\\sum_{i=1}^{n} i",MML("<msubsup><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mrow><mi>n</mi></mrow></msubsup><mi>i</mi>")],
+  ["\\left( x \\right)",MML("<mo stretchy=\"true\">(</mo><mi>x</mi><mo stretchy=\"true\">)</mo>")],
+  ["\\text{a b}",MML("<mtext>a b</mtext>")],
+  ["\\mathbb{R}",MML("<mi>ℝ</mi>")],
+  ["x_{i_{j}}",MML("<msub><mi>x</mi><mrow><msub><mi>i</mi><mrow><mi>j</mi></mrow></msub></mrow></msub>")],
+  ["{",MML("<mrow></mrow>")],
+  ["}",MML("")],
+  ["\\frac{a",MML("<mfrac><mrow></mrow><mrow></mrow></mfrac>")],
+  ["{{{{x}}}}",MML("<mrow><mrow><mrow><mrow><mi>x</mi></mrow></mrow></mrow></mrow>")],
+];
+
+/** lineOptions, taken at 7516919. */
+const LINE_OPTIONS: Array<[string, Record<string, string>]> = [
+  ["/ai [model=opus] go",{"model":"opus"}], ["  /claude [sees=box][effort=low] x",{"sees":"box","effort":"low"}],
+  ["/ai [all] x",{"sees":"field"}], ["[a=1, b=2]",{"a":"1","b":"2"}], ["/ai x [a=1]",{}], ["   ",{}],
+  ["/ai [wired]",{"sees":"wired"}], ["/ai [ a = b ]",{}], ["/ai\t[x=1]",{"x":"1"}],
+];
+
 /** Where the result changes on purpose: a label or tag holding "[", an address holding "(". Those
  *  are what let a run of openers be read again from each one. */
 const ON_PURPOSE: Array<{ f: string; t: string; why: string; old: unknown; now: unknown }> = [
@@ -463,6 +548,8 @@ const ON_PURPOSE: Array<{ f: string; t: string; why: string; old: unknown; now: 
   {"f":"renderChatMarkdown","t":"[a](http://x/(1)/)","why":"an address holding ( is no longer a link","old":"<p><a href=\"http://x/(1\" target=\"_blank\" rel=\"noopener noreferrer\" data-open-url=\"http://x/(1\">a</a>/)</p>","now":"<p>[a](http://x/(1)/)</p>"},
   {"f":"isFileTokenLine","t":"[[file:a[b]]","why":"a file token that holds [ is no longer a file token","old":true,"now":false},
   {"f":"extractDirectPdfUrls","t":"[a [b](http://c.pdf)","why":"a label holding [ : the link starts at the last [","old":[{"url":"http://c.pdf","label":"a [b","domain":"c.pdf"}],"now":[{"url":"http://c.pdf","label":"b","domain":"c.pdf"}]},
+  {"f":"effectiveCardWidth","t":"/portal  ","why":"a /portal with only spaces after it is drawn as a note, so it takes a note's width","old":260,"now":248},
+  {"f":"latexToMathMl","t":"{".repeat(41) + "x" + "}".repeat(41),"why":"past 40 groups deep the rest of the group is shown as plain text","old":MML("<mrow>".repeat(41) + "<mi>x</mi>" + "</mrow>".repeat(41)),"now":MML("<mrow>".repeat(40) + "<mtext>{x}</mtext>" + "</mrow>".repeat(40))},
 ];
 
 describe("the rewritten patterns give the same result as before on ordinary text", () => {
@@ -490,6 +577,18 @@ describe("the rewritten patterns give the same result as before on ordinary text
       assert.deepEqual([tokenizeMathExpressions(t, tokens), tokens], want, JSON.stringify(t));
     }
   });
+  it("inline $ math, read without a lookbehind", () => {
+    for (const [t, want] of INLINE_DOLLAR) {
+      const tokens: string[] = [];
+      assert.deepEqual([tokenizeMathExpressions(t, tokens), tokens], want, JSON.stringify(t));
+    }
+    // At most 240 characters between the two $ signs, as before.
+    for (const [n, read] of [[239, true], [240, true], [241, false]] as const) {
+      const tokens: string[] = [];
+      tokenizeMathExpressions(`$${"a".repeat(n - 1)}b$`, tokens);
+      assert.equal(tokens.length, read ? 1 : 0, `${n} characters`);
+    }
+  });
   it("portal and map lines", () => {
     for (const [t, want] of PORTAL_OR_MAP) assert.equal(isPortalOrMapLine(t.trim()), want, JSON.stringify(t));
     for (const [t, want] of MAP_LINES) assert.deepEqual(extractInlineMapLines(t), want, JSON.stringify(t));
@@ -512,8 +611,26 @@ describe("the rewritten patterns give the same result as before on ordinary text
   it("display math is found where it was", () => {
     for (const [t, want] of HAS_DISPLAY_MATH) assert.equal(replaceDisplayMath(t, () => "") !== t, want, JSON.stringify(t));
   });
+  it("the width of a Tink, portals, LaTeX and line options", () => {
+    for (const [t, want] of WIDTH) assert.equal(effectiveCardWidth(card(t), "idea"), want, JSON.stringify(t));
+    for (const [t, want] of PURE_PORTAL) assert.equal(isPureFieldPortalText(t), want, JSON.stringify(t));
+    for (const [t, want] of PORTAL_TARGETS) assert.deepEqual(extractFieldPortalTargets(t), want, JSON.stringify(t));
+    for (const [t, want] of LATEX) assert.equal(latexToMathMl(t), want, JSON.stringify(t));
+    for (const [t, want] of LINE_OPTIONS) assert.deepEqual(lineOptions(t), want, JSON.stringify(t));
+  });
+  it("the LaTeX reader never throws, at any depth", () => {
+    for (const n of [40, 41, 2000, 20_000]) {
+      for (const t of ["{".repeat(n) + "x", "\\frac{".repeat(n), "\\sqrt{".repeat(n) + "x", "x^{".repeat(n), "\\begin{a}".repeat(n)]) {
+        assert.doesNotThrow(() => latexToMathMl(t, true), `${JSON.stringify(t.slice(0, 12))} x ${n}`);
+        assert.doesNotThrow(() => tokenizeMathExpressions(`$$${t}$$`, []));
+      }
+    }
+  });
   it("and differs only where it should", () => {
-    const fns: Record<string, (t: string) => unknown> = { formatInlineMarkdown, renderChatMarkdown, isFileTokenLine, extractDirectPdfUrls };
+    const fns: Record<string, (t: string) => unknown> = {
+      formatInlineMarkdown, renderChatMarkdown, isFileTokenLine, extractDirectPdfUrls,
+      effectiveCardWidth: (t) => effectiveCardWidth(card(t), "idea"), latexToMathMl: (t) => latexToMathMl(t),
+    };
     for (const d of ON_PURPOSE) {
       assert.notDeepEqual(d.now, d.old, d.why);
       assert.deepEqual(fns[d.f]!(d.t), d.now, `${d.f} ${JSON.stringify(d.t)}: ${d.why}`);

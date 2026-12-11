@@ -9,7 +9,6 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/version-0.8.1-1d4ed8.svg" alt="Version 0.8.1" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/MCP-SEP--1865%20MCP%20App-6f42c1.svg" alt="MCP + SEP-1865 MCP App" />
@@ -253,7 +252,7 @@ tinking run [--field main] [--data-dir ~/.tinking] [--adopt-all]
 
 ```text
 src/
-├── constants.ts         # Brand, version (v0.8.1), limits, and default dimensions
+├── constants.ts         # Brand, version (`tinking --version` prints it), limits, and default dimensions
 ├── types.ts             # FieldDocument IR, FieldSyncDelta, card/wire/chat/rich-media types
 ├── engine/
 │   ├── parser.ts        # 9-primitive plain-text card parser with 65k-entry LRU memoization

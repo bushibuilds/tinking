@@ -913,6 +913,8 @@ function uxSigOf(card: Card, state: RenderState): string {
 
 // ---- Retained Incremental DOM Caches ----
 const mountedCards = new Map<string, { el: HTMLElement; sig: string }>();
+/** Tinks that failed to draw and were told of once. */
+const warnedTinks = new Set<string>();
 const mountedBoxes = new Map<string, { el: HTMLElement; sig: string }>();
 const mountedWires = new Map<string, { g: SVGGElement; sig: string; ends?: WireEnds }>();
 
@@ -3724,178 +3726,903 @@ export function renderCards(
 
   for (let i = 0; i < cardsToRender.length; i++) {
     const card = cardsToRender[i];
-    const parsed = parsedMap[card.id];
-    const kind: CardKind = parsed?.kind || "idea";
-    const trust: TrustState | undefined = cardTrust[card.id];
-    const isProposal = trust === "proposal" || trust === "changed_since_adopted";
-    const isSelected = state.selectedCardIds.has(card.id);
-    const isFocused = state.focusedCardId === card.id;
-    const isWireTarget = state.wireTargetCardId === card.id;
-    const isFileDrop = state.fileDropCardId === card.id;
-    const isExpanded = state.expandedResultIds.has(card.id);
+    try {
+      const parsed = parsedMap[card.id];
+      const kind: CardKind = parsed?.kind || "idea";
+      const trust: TrustState | undefined = cardTrust[card.id];
+      const isProposal = trust === "proposal" || trust === "changed_since_adopted";
+      const isSelected = state.selectedCardIds.has(card.id);
+      const isFocused = state.focusedCardId === card.id;
+      const isWireTarget = state.wireTargetCardId === card.id;
+      const isFileDrop = state.fileDropCardId === card.id;
+      const isExpanded = state.expandedResultIds.has(card.id);
 
-    const msgCount = card.meta?.chatMessages?.length ?? 0;
-    const attCount = card.meta?.attachments?.length ?? 0;
-    const unfurlCount = card.meta?.unfurls ? Object.keys(card.meta.unfurls).length : 0;
-    const incCount = state.spatialIndex
-      ? (state.spatialIndex.wiresByNodeId.get(card.id)?.size ?? 0)
-      : 0;
-    const effW = effectiveCardWidth(card, kind);
-    const hasVisualMedia = isMediaTink(card, parsed);
-    // A stranger's web picture shows as a link on its card, with the Adopt that draws it.
-    const strangers = strangerMedia(card).length > 0;
-    const framelessImg = !strangers && isFramelessMediaTink(card, parsed);
-    const isPlayingVideo = Boolean(state.playingVideoCardIds?.has(card.id));
-    const isEmbedRestricted = Boolean(state.embedRestrictedVideoIds?.has(card.id));
-    const isPdfQuotesOpen = Boolean(state.pdfQuoteOpenCardIds?.has(card.id));
-    let pdfSig = "";
-    if (handlers.resolvePdfPreview) {
-      for (const att of card.meta?.attachments ?? []) {
-        if (isPdfAttachment(att)) {
-          const pv = handlers.resolvePdfPreview(att.assetId);
-          pdfSig += pv === null ? "0" : pv === "unavailable" ? "u" : String(pv.pages.length);
+      const msgCount = card.meta?.chatMessages?.length ?? 0;
+      const attCount = card.meta?.attachments?.length ?? 0;
+      const unfurlCount = card.meta?.unfurls ? Object.keys(card.meta.unfurls).length : 0;
+      const incCount = state.spatialIndex
+        ? (state.spatialIndex.wiresByNodeId.get(card.id)?.size ?? 0)
+        : 0;
+      const effW = effectiveCardWidth(card, kind);
+      const hasVisualMedia = isMediaTink(card, parsed);
+      // A stranger's web picture shows as a link on its card, with the Adopt that draws it.
+      const strangers = strangerMedia(card).length > 0;
+      const framelessImg = !strangers && isFramelessMediaTink(card, parsed);
+      const isPlayingVideo = Boolean(state.playingVideoCardIds?.has(card.id));
+      const isEmbedRestricted = Boolean(state.embedRestrictedVideoIds?.has(card.id));
+      const isPdfQuotesOpen = Boolean(state.pdfQuoteOpenCardIds?.has(card.id));
+      let pdfSig = "";
+      if (handlers.resolvePdfPreview) {
+        for (const att of card.meta?.attachments ?? []) {
+          if (isPdfAttachment(att)) {
+            const pv = handlers.resolvePdfPreview(att.assetId);
+            pdfSig += pv === null ? "0" : pv === "unavailable" ? "u" : String(pv.pages.length);
+          }
+        }
+        for (const u of Object.values(card.meta?.unfurls ?? {})) {
+          if (isPdfUnfurl(u) && u.previewAssetId) {
+            const pv = handlers.resolvePdfPreview(u.previewAssetId);
+            pdfSig += pv === null ? "0" : pv === "unavailable" ? "u" : String(pv.pages.length);
+          }
         }
       }
-      for (const u of Object.values(card.meta?.unfurls ?? {})) {
-        if (isPdfUnfurl(u) && u.previewAssetId) {
-          const pv = handlers.resolvePdfPreview(u.previewAssetId);
-          pdfSig += pv === null ? "0" : pv === "unavailable" ? "u" : String(pv.pages.length);
+      let portalSig = "";
+      if (
+        handlers.resolveFieldPreview &&
+        (card.text.includes("[[field:") || /^\s*\/(?:portal|board|field|doorway)\s/i.test(card.text))
+      ) {
+        for (const tf of extractFieldPortalTargets(card.text)) {
+          const fp = handlers.resolveFieldPreview(tf);
+          portalSig += fp ? `${fp.title}:${fp.cardCount}:${fp.boxCount}:${fp.wireCount}` : "0";
         }
       }
-    }
-    let portalSig = "";
-    if (
-      handlers.resolveFieldPreview &&
-      (card.text.includes("[[field:") || /^\s*\/(?:portal|board|field|doorway)\s/i.test(card.text))
-    ) {
-      for (const tf of extractFieldPortalTargets(card.text)) {
-        const fp = handlers.resolveFieldPreview(tf);
-        portalSig += fp ? `${fp.title}:${fp.cardCount}:${fp.boxCount}:${fp.wireCount}` : "0";
+      let tableSig = "";
+      if (
+        card.lastOutput !== null &&
+        card.lastOutput !== undefined &&
+        typeof card.lastOutput === "object" &&
+        (kind === "data" || kind === "compute" || kind === "result" || kind === "agent")
+      ) {
+        const tb = computeTableBudgets(card, effW, isExpanded);
+        tableSig = `${tb.cols}x${tb.rows}`;
       }
-    }
-    let tableSig = "";
-    if (
-      card.lastOutput !== null &&
-      card.lastOutput !== undefined &&
-      typeof card.lastOutput === "object" &&
-      (kind === "data" || kind === "compute" || kind === "result" || kind === "agent")
-    ) {
-      const tb = computeTableBudgets(card, effW, isExpanded);
-      tableSig = `${tb.cols}x${tb.rows}`;
-    }
-    const appleNoteSig = card.meta?.appleNote
-      ? `${card.meta.appleNote.title}|${card.meta.appleNote.folder ?? ""}|${card.meta.appleNote.sharedUrl ?? ""}`
-      : "";
-    const sketchSig = card.meta?.sketch ? `sk:${card.meta.sketch.strokes.length}` : "";
-    const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
-    const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
-    const contentSig = `${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+      const appleNoteSig = card.meta?.appleNote
+        ? `${card.meta.appleNote.title}|${card.meta.appleNote.folder ?? ""}|${card.meta.appleNote.sharedUrl ?? ""}`
+        : "";
+      const sketchSig = card.meta?.sketch ? `sk:${card.meta.sketch.strokes.length}` : "";
+      const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
+      const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
+      const contentSig = `${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
-    const existing = mountedCards.get(card.id);
-    if (existing && existing.sig === contentSig) {
-      // O(1) in-place position + resize update — preserves WebGL2 3D contexts, playing videos/audio, maps & scroll!
-      existing.el.style.left = `${card.x}px`;
-      existing.el.style.top = `${card.y}px`;
-      existing.el.style.width = `${effW}px`;
-      existing.el.classList.toggle("user-resized", Boolean(card.meta?.userResized));
+      const existing = mountedCards.get(card.id);
+      if (existing && existing.sig === contentSig) {
+        // O(1) in-place position + resize update — preserves WebGL2 3D contexts, playing videos/audio, maps & scroll!
+        existing.el.style.left = `${card.x}px`;
+        existing.el.style.top = `${card.y}px`;
+        existing.el.style.width = `${effW}px`;
+        existing.el.classList.toggle("user-resized", Boolean(card.meta?.userResized));
+        if (kind === "shell") {
+          existing.el.style.height = `${Math.max(card.h || 240, 140)}px`;
+        } else if (kind === "chat") {
+          existing.el.style.height = `${Math.max(card.h || 500, 240)}px`;
+        } else if (card.meta?.userResizedH && card.h) {
+          existing.el.classList.add("user-resized-h");
+          existing.el.style.height = `${Math.max(60, card.h)}px`;
+        } else {
+          existing.el.classList.remove("user-resized-h");
+          existing.el.style.height = "auto";
+        }
+        continue;
+      }
+
+      const el = document.createElement("article");
+      el.className = `field-card kind-${kind}`;
+      if (card.meta?.userResized) el.classList.add("user-resized");
+      el.setAttribute("aria-label", parsed?.title || `Tink ${card.id}`);
+      if (isSelected) el.classList.add("selected");
+      if (isProposal) el.classList.add("is-proposal");
+      if (isWireTarget) el.classList.add("wire-target");
+      if (isFileDrop) el.classList.add("file-drop-target");
+      if (isFocused) el.classList.add("focused-card");
+      if (card.status === "error") el.classList.add("has-error");
+      const isPurePortal = kind === "idea" && isPureFieldPortalText(card.text);
+      const hasAppleNoteUnfurl = Object.values(card.meta?.unfurls ?? {}).some((u) => u.kind === "apple_note");
+      const isAppleNoteTink =
+        kind === "idea" &&
+        !isPurePortal &&
+        !hasAppleNoteUnfurl &&
+        !/^\s*(?:\/(?:notes|applenotes|applenote|anote)\s+)?https?:\/\/(?:www\.)?icloud\.com\/notes\//i.test(card.text) &&
+        (Boolean(card.meta?.appleNote) || /^\s*\/(?:notes|applenotes|applenote|anote)(?:\s|$)/i.test(card.text));
+      const is3dModel = has3dModelMedia(card);
+      if (framelessImg) {
+        el.classList.add("is-frameless-image");
+        if (is3dModel) el.classList.add("is-frameless-3d");
+      }
+      if (isPurePortal) el.classList.add("is-portal-card", "no-head");
+      if (isAppleNoteTink) el.classList.add("is-apple-note-card");
+      if (kind === "data" && card.lastOutput !== null && card.lastOutput !== undefined) {
+        el.classList.add("has-table-output");
+      }
+      const rawNonTokenLines = card.text.split("\n").filter((l) => !isFileTokenLine(l));
+      const rawVisibleChars = rawNonTokenLines.join("\n").trim().length;
+      const isLongRawText =
+        kind !== "shell" &&
+        kind !== "chat" &&
+        !framelessImg &&
+        !isPurePortal &&
+        (rawNonTokenLines.length > 12 || rawVisibleChars > 640);
+
+      el.dataset.cardId = card.id;
+      el.dataset.color = card.color || "paper";
+      el.style.left = `${card.x}px`;
+      el.style.top = `${card.y}px`;
+      el.style.width = `${effW}px`;
       if (kind === "shell") {
-        existing.el.style.height = `${Math.max(card.h || 240, 140)}px`;
+        el.style.height = `${Math.max(card.h || 240, 140)}px`;
       } else if (kind === "chat") {
-        existing.el.style.height = `${Math.max(card.h || 500, 240)}px`;
+        el.style.height = `${Math.max(card.h || 500, 240)}px`;
+        renderChatCard(el, card, parsed, trust, isProposal, isFocused, state, handlers);
+        appendFourSidePorts(el, card.id, snapSide, sourceSide);
+        appendCardResizeHandles(el, card.id);
+        if (existing) {
+          keepVideos(existing.el, el);
+          existing.el.replaceWith(el);
+        } else container.appendChild(el);
+        mountedCards.set(card.id, { el, sig: contentSig });
+        newlyMounted.push({ id: card.id, el });
+        continue;
       } else if (card.meta?.userResizedH && card.h) {
-        existing.el.classList.add("user-resized-h");
-        existing.el.style.height = `${Math.max(60, card.h)}px`;
+        el.classList.add("user-resized-h");
+        el.style.height = `${Math.max(60, card.h)}px`;
       } else {
-        existing.el.classList.remove("user-resized-h");
-        existing.el.style.height = "auto";
+        // Non-terminal Tinks hug their content naturally unless height-resized!
+        el.style.height = "auto";
       }
-      continue;
-    }
 
-    const el = document.createElement("article");
-    el.className = `field-card kind-${kind}`;
-    if (card.meta?.userResized) el.classList.add("user-resized");
-    el.setAttribute("aria-label", parsed?.title || `Tink ${card.id}`);
-    if (isSelected) el.classList.add("selected");
-    if (isProposal) el.classList.add("is-proposal");
-    if (isWireTarget) el.classList.add("wire-target");
-    if (isFileDrop) el.classList.add("file-drop-target");
-    if (isFocused) el.classList.add("focused-card");
-    if (card.status === "error") el.classList.add("has-error");
-    const isPurePortal = kind === "idea" && isPureFieldPortalText(card.text);
-    const hasAppleNoteUnfurl = Object.values(card.meta?.unfurls ?? {}).some((u) => u.kind === "apple_note");
-    const isAppleNoteTink =
-      kind === "idea" &&
-      !isPurePortal &&
-      !hasAppleNoteUnfurl &&
-      !/^\s*(?:\/(?:notes|applenotes|applenote|anote)\s+)?https?:\/\/(?:www\.)?icloud\.com\/notes\//i.test(card.text) &&
-      (Boolean(card.meta?.appleNote) || /^\s*\/(?:notes|applenotes|applenote|anote)(?:\s|$)/i.test(card.text));
-    const is3dModel = has3dModelMedia(card);
-    if (framelessImg) {
-      el.classList.add("is-frameless-image");
-      if (is3dModel) el.classList.add("is-frameless-3d");
-    }
-    if (isPurePortal) el.classList.add("is-portal-card", "no-head");
-    if (isAppleNoteTink) el.classList.add("is-apple-note-card");
-    if (kind === "data" && card.lastOutput !== null && card.lastOutput !== undefined) {
-      el.classList.add("has-table-output");
-    }
-    const rawNonTokenLines = card.text.split("\n").filter((l) => !isFileTokenLine(l));
-    const rawVisibleChars = rawNonTokenLines.join("\n").trim().length;
-    const isLongRawText =
-      kind !== "shell" &&
-      kind !== "chat" &&
-      !framelessImg &&
-      !isPurePortal &&
-      (rawNonTokenLines.length > 12 || rawVisibleChars > 640);
+      if (framelessImg) {
+        el.classList.add("no-head");
+        const body = document.createElement("div");
+        body.className = "card-body";
+        const mediaEl = renderMediaSegments(card, kind, handlers, true, isPlayingVideo, isEmbedRestricted, isPdfQuotesOpen);
+        if (mediaEl) body.appendChild(mediaEl);
+        el.appendChild(body);
 
-    el.dataset.cardId = card.id;
-    el.dataset.color = card.color || "paper";
-    el.style.left = `${card.x}px`;
-    el.style.top = `${card.y}px`;
-    el.style.width = `${effW}px`;
-    if (kind === "shell") {
-      el.style.height = `${Math.max(card.h || 240, 140)}px`;
-    } else if (kind === "chat") {
-      el.style.height = `${Math.max(card.h || 500, 240)}px`;
-      renderChatCard(el, card, parsed, trust, isProposal, isFocused, state, handlers);
-      appendFourSidePorts(el, card.id, snapSide, sourceSide);
-      appendCardResizeHandles(el, card.id);
-      if (existing) {
-        keepVideos(existing.el, el);
-        existing.el.replaceWith(el);
-      } else container.appendChild(el);
-      mountedCards.set(card.id, { el, sig: contentSig });
-      newlyMounted.push({ id: card.id, el });
-      continue;
-    } else if (card.meta?.userResizedH && card.h) {
-      el.classList.add("user-resized-h");
-      el.style.height = `${Math.max(60, card.h)}px`;
-    } else {
-      // Non-terminal Tinks hug their content naturally unless height-resized!
-      el.style.height = "auto";
-    }
+        const isVid = hasVideoMedia(card);
+        const hasDedicatedGripBar = Boolean(el.querySelector(".fw-video-grip-bar"));
+        if (!hasDedicatedGripBar) {
+          const tools = document.createElement("div");
+          tools.className = "img-floating-tools";
+          const frameBtn = document.createElement("button");
+          frameBtn.type = "button";
+          frameBtn.className = "img-tool-btn";
+          frameBtn.dataset.toggleImageFrame = card.id;
+          const extraNote = hasExtraMediaCaptionLines(card);
+          frameBtn.textContent = extraNote ? "Show Tink · note" : "Show Tink";
+          frameBtn.title = "Show the Tink card around this media";
+          frameBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            handlers.onToggleImageFrame?.(card);
+          });
+          tools.appendChild(frameBtn);
 
-    if (framelessImg) {
-      el.classList.add("no-head");
-      const body = document.createElement("div");
-      body.className = "card-body";
-      const mediaEl = renderMediaSegments(card, kind, handlers, true, isPlayingVideo, isEmbedRestricted, isPdfQuotesOpen);
-      if (mediaEl) body.appendChild(mediaEl);
-      el.appendChild(body);
+          const preview = findPrimaryImagePreview(card, handlers);
+          const vidSource = findPrimaryVideoSourceUrl(card);
+          if (preview && !isVid) {
+            const zoomBtn = document.createElement("button");
+            zoomBtn.type = "button";
+            zoomBtn.className = "img-tool-btn";
+            zoomBtn.textContent = "⤢";
+            zoomBtn.title = "View full image";
+            zoomBtn.setAttribute("aria-label", "View full image");
+            zoomBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              handlers.onOpenLightbox(preview.src, preview.alt);
+            });
+            tools.appendChild(zoomBtn);
+          } else if (vidSource) {
+            const openVidBtn = document.createElement("button");
+            openVidBtn.type = "button";
+            openVidBtn.className = "img-tool-btn";
+            openVidBtn.textContent = "↗";
+            openVidBtn.title = "Open video link";
+            openVidBtn.setAttribute("aria-label", "Open video link");
+            openVidBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              if (handlers.onOpenVideoPopout) handlers.onOpenVideoPopout(vidSource);
+              else handlers.onOpenLink(vidSource);
+            });
+            tools.appendChild(openVidBtn);
+          }
+          el.appendChild(tools);
+        }
 
-      const isVid = hasVideoMedia(card);
-      const hasDedicatedGripBar = Boolean(el.querySelector(".fw-video-grip-bar"));
-      if (!hasDedicatedGripBar) {
+        appendFourSidePorts(el, card.id, snapSide, sourceSide);
+        appendCardResizeHandles(el, card.id);
+        if (existing) {
+          keepVideos(existing.el, el);
+          existing.el.replaceWith(el);
+        } else container.appendChild(el);
+        mountedCards.set(card.id, { el, sig: contentSig });
+        newlyMounted.push({ id: card.id, el });
+        continue;
+      }
+
+      // Header
+      const head = document.createElement("div");
+      head.className = "card-head";
+      head.dataset.cardDrag = card.id;
+
+      const headLeft = document.createElement("div");
+      headLeft.className = "card-head-left";
+
+      const label = kindLabel(parsed, card.text);
+      if (label) {
+        const pill = document.createElement("span");
+        pill.className = `kind-pill kind-${kind}`;
+        pill.textContent = label;
+        headLeft.appendChild(pill);
+      } else if (isLongRawText && kind === "idea" && !isAppleNoteTink) {
+        const pill = document.createElement("span");
+        pill.className = "kind-pill";
+        pill.textContent = `⠿ ${rawNonTokenLines.length} lines`;
+        headLeft.appendChild(pill);
+      }
+
+      if (card.author && card.author !== "user") {
+        const authorChip = document.createElement("span");
+        authorChip.className = "fw-author-chip";
+        authorChip.textContent = formatHarnessName(card.author);
+        headLeft.appendChild(authorChip);
+      }
+
+      if (card.meta?.claimedBy && card.status === "running") {
+        const claimChip = document.createElement("span");
+        claimChip.className = "fw-claim-chip";
+        claimChip.textContent = `${formatHarnessName(card.meta.claimedBy)} working…`;
+        headLeft.appendChild(claimChip);
+      }
+
+      head.appendChild(headLeft);
+
+      const headRight = document.createElement("div");
+      headRight.className = "card-head-right";
+
+      if (card.status === "running") {
+        const stopBtn = document.createElement("button");
+        stopBtn.type = "button";
+        stopBtn.className = "card-inline-action stop";
+        stopBtn.setAttribute("aria-label", `Stop running card ${card.id}`);
+        stopBtn.textContent = "Stop ■";
+        stopBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onCancelCard(card.id);
+        });
+        headRight.appendChild(stopBtn);
+      }
+
+      const ux = uxMeta(card.meta);
+      const unknownWord =
+        kind === "idea"
+          ? ux.unknownCommand?.word ?? (matchCommand(card.text.trimStart().split("\n")[0] || "")?.command === null ? "x" : null)
+          : null;
+      if (unknownWord) {
+        // Quiet marker; tapping it opens the editor (delegated in app.ts).
+        const mark = document.createElement("button");
+        mark.type = "button";
+        mark.className = "note-marker";
+        mark.dataset.editCard = card.id;
+        mark.title = "The first word is not a command, so this is a note. Tap to edit.";
+        mark.textContent = "not a command";
+        headRight.appendChild(mark);
+      }
+
+      // Stamps explain themselves through one shared popover (delegated in app.ts).
+      const statusKey: CardStatus = isProposal && card.status === "idle" ? "blocked_trust" : card.status;
+      const needsComputer = Boolean(state.needsInstall) && !isProposal && runsOnComputer(kind, parsed);
+      // Notes are quiet, except a note on the branch a `?` card did not take: it says SKIPPED.
+      const stampLabel = needsComputer || (kind === "idea" && !isProposal && statusKey !== "skipped") ? undefined : STATUS_LABELS[statusKey];
+      if (needsComputer) headRight.appendChild(needsInstallStamp(card.id));
+      if (stampLabel) {
+        const stamp = document.createElement("button");
+        stamp.type = "button";
+        stamp.className = `status-stamp status-${statusKey}`;
+        stamp.dataset.stamp = statusKey;
+        stamp.dataset.stampCard = card.id;
+        stamp.setAttribute("aria-label", `${stampLabel}: what this means`);
+        stamp.textContent = stampLabel;
+        headRight.appendChild(stamp);
+      }
+      if (isLongRawText && (kind === "idea" || kind === "data")) {
+        const copyRawBtn = document.createElement("button");
+        copyRawBtn.type = "button";
+        copyRawBtn.className = "card-inline-action";
+        copyRawBtn.textContent = "Copy";
+        copyRawBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+        copyRawBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const cleanCopy = rawNonTokenLines.join("\n").trim();
+          void copyTextToClipboard(cleanCopy).then(() => {
+            copyRawBtn.textContent = "Copied";
+            window.setTimeout(() => (copyRawBtn.textContent = "Copy"), 1300);
+          });
+        });
+        headRight.appendChild(copyRawBtn);
+      }
+      if (headRight.childElementCount > 0) head.appendChild(headRight);
+      if (isAppleNoteTink) {
+        const anBar = document.createElement("div");
+        anBar.className = "fw-anote-head is-card-banner";
+        anBar.dataset.cardDrag = card.id;
+        const folder = card.meta?.appleNote?.folder || "Notes";
+        const modRaw = card.meta?.appleNote?.modifiedAt;
+        const modLabel = modRaw ? new Date(modRaw).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+        const subText = [folder, modLabel].filter(Boolean).join(" · ");
+        anBar.innerHTML = `<span class="fw-anote-head-left"><span class="fw-anote-badge">📝 APPLE NOTE</span><span class="fw-anote-folder">${escapeHtml(subText)}</span></span>`;
+        const rightSlot = document.createElement("span");
+        rightSlot.style.display = "inline-flex";
+        rightSlot.style.alignItems = "center";
+        rightSlot.style.gap = "5px";
+        if (card.meta?.appleNote?.sharedUrl) {
+          const openBtn = document.createElement("button");
+          openBtn.type = "button";
+          openBtn.className = "fw-unfurl-open";
+          openBtn.textContent = "Open ↗";
+          openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+          openBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            handlers.onOpenLink(card.meta!.appleNote!.sharedUrl!);
+          });
+          rightSlot.appendChild(openBtn);
+        }
+        while (headRight.firstChild) rightSlot.appendChild(headRight.firstChild);
+        if (rightSlot.childElementCount > 0) anBar.appendChild(rightSlot);
+        el.appendChild(anBar);
+      } else if (!isPurePortal && (headLeft.childElementCount > 0 || headRight.childElementCount > 0)) {
+        el.appendChild(head);
+      } else {
+        el.classList.add("no-head");
+      }
+
+      // Body
+      if (kind === "shell") {
+        el.appendChild(renderShellCardContent(card, parsed, state.zoom, isFocused, handlers));
+        if (needsComputer) el.appendChild(installRow(handlers));
+      } else {
+        const body = document.createElement("div");
+        body.className = "card-body";
+
+        const faceText = (() => {
+          if (kind === "compute" || kind === "condition" || kind === "ask") {
+            // The label already says what the Tink is: its words start after the command.
+            const [first = "", ...rest] = card.text.split("\n");
+            const bare = first.replace(/^\s*(?:\?|\/[a-zA-Z][a-zA-Z0-9_-]*)\s*/, "");
+            // An /ask shows its choices as buttons, so the numbered lines are not said twice.
+            const more = kind === "ask" && rest.some((l) => /^\s*\d+[.)]\s+\S/.test(l)) ? rest.filter((l) => !/^\s*\d+[.)]\s+\S/.test(l)) : rest;
+            return bare.trim() ? [bare, ...more].join("\n") : card.text;
+          }
+          if (kind !== "idea") return card.text;
+          const trimmedAll = card.text.trim();
+          const mathMatch = trimmedAll.match(/^\/(?:math|latex|eq)(?:\s+([\s\S]+))?$/i);
+          if (mathMatch && mathMatch[1]) {
+            const expr = mathMatch[1].trim();
+            return expr.includes("$") ? expr : `$$\n${expr}\n$$`;
+          }
+          const codeMatch = trimmedAll.match(/^\/(?:code|snippet)(?:[ \t]+([a-zA-Z0-9_+-]+))?\r?\n([\s\S]+)$/i);
+          if (codeMatch && codeMatch[2] && !codeMatch[2].trimStart().startsWith("```")) {
+            const lang = (codeMatch[1] || "ts").trim();
+            return `\`\`\`${lang}\n${codeMatch[2].trimEnd()}\n\`\`\``;
+          }
+          const sketchMatch = trimmedAll.match(/^\/(?:sketch|draw|whiteboard)(?:[ \t]+([^\r\n]+))?([\s\S]*)$/i);
+          if (sketchMatch) {
+            const titlePart = (sketchMatch[1] || "").trim();
+            const restPart = (sketchMatch[2] || "").trim();
+            return [titlePart ? `**${titlePart}**` : "", restPart].filter(Boolean).join("\n");
+          }
+          const appleNoteLines = card.text.split("\n");
+          const anFirstMatch = (appleNoteLines[0] || "").match(APPLE_NOTE_FIRST_RE);
+          if (anFirstMatch) {
+            const titleLine = (anFirstMatch[2] || card.meta?.appleNote?.title || "").trim();
+            if (/^https?:\/\//i.test(titleLine)) {
+              return [titleLine, ...appleNoteLines.slice(1)].join("\n");
+            }
+            const styledFirst = titleLine ? `**${titleLine.replace(/^\*\*|\*\*$/g, "")}**` : "";
+            return [styledFirst, ...appleNoteLines.slice(1)].join("\n");
+          }
+          const linkCmdMatch = trimmedAll.match(
+            /^\/(?:cite|paper|arxiv|doi|pubmed|social|post|tweet|bsky|reddit|music|podcast|spotify|soundcloud|web|article|link|pdf|quote|slides|deck|pptx|docx|github|gh|voice|audio)[ \t]+([\s\S]+)$/i,
+          );
+          if (linkCmdMatch && linkCmdMatch[1]) {
+            return linkCmdMatch[1].trim();
+          }
+          return card.text;
+        })();
+
+        const lines = faceText.split("\n");
+        const rawLineCount = card.text.split("\n").length;
+        const todoByLine = new Map<number, { checked: boolean; text: string }>();
+        if (parsed?.todos && (faceText === card.text || lines.length === rawLineCount)) {
+          for (const t of parsed.todos) {
+            todoByLine.set(t.lineIndex, { checked: t.checked, text: t.text });
+          }
+        }
+
+        const isRedundantDocLine = (rawLine: string): boolean => {
+          if (kind !== "idea") return false;
+          const trimmed = rawLine.trim();
+          if (!trimmed) return false;
+          if (/^\[\[field:[a-zA-Z0-9_-]+\]\]$/.test(trimmed)) return true;
+          if (isPortalOrMapLine(trimmed)) return true;
+          if (direct(DIRECT_PDF_LINE_RE, trimmed) || direct(DIRECT_AUDIO_URL_RE, trimmed)) return true;
+          if (parseClientRichLinkFallback(trimmed) !== null) return true;
+          const clean = stripBoldOrItalicWrapper(trimmed);
+          if (card.meta?.sketch && clean.toLowerCase() === "sketch") return true;
+          for (const att of card.meta?.attachments ?? []) {
+            if (
+              !att.missing &&
+              (att.kind === "document" || att.kind === "audio" || att.kind === "model3d" || isPdfAttachment(att)) &&
+              att.name === clean
+            ) {
+              return true;
+            }
+          }
+          for (const u of Object.values(card.meta?.unfurls ?? {})) {
+            const isNativeRich =
+              isPdfUnfurl(u) ||
+              u.kind === "social" ||
+              u.kind === "citation" ||
+              u.kind === "github" ||
+              u.kind === "audio" ||
+              u.kind === "embed_audio" ||
+              u.kind === "map" ||
+              u.kind === "apple_note" ||
+              parseGoogleWorkspaceDocUrl(u.url) !== null;
+            if (isNativeRich && (u.url === trimmed || (u.title && u.title.trim() === clean))) {
+              return true;
+            }
+          }
+          return false;
+        };
+
+        const renderTextLines = (rawLines: string[], lineOffset: number, target: HTMLElement) => {
+          rawLines.forEach((rawLine, idx) => {
+            const absIdx = lineOffset + idx;
+            const todo = todoByLine.get(absIdx);
+            if (todo) {
+              const row = document.createElement("label");
+              row.className = `card-todo${todo.checked ? " checked" : ""}`;
+              const cb = document.createElement("input");
+              cb.type = "checkbox";
+              cb.checked = todo.checked;
+              cb.setAttribute("aria-label", todo.text);
+              cb.addEventListener("click", (e) => e.stopPropagation());
+              cb.addEventListener("change", () => handlers.onToggleTodo(card.id, absIdx));
+              const span = document.createElement("span");
+              span.innerHTML = formatInlineMarkdown(todo.text);
+              row.appendChild(cb);
+              row.appendChild(span);
+              target.appendChild(row);
+            } else if (!isFileTokenLine(rawLine) && !isRedundantDocLine(rawLine)) {
+              const div = document.createElement("div");
+              // A note is plain text, with two marks a person already writes: "> " is a quote, "# " a heading.
+              const quote = kind === "idea" ? rawLine.match(/^\s*>\s?(.*)$/) : null;
+              const heading = kind === "idea" && !quote ? rawLine.match(/^\s*(#{1,3})\s+(\S.*)$/) : null;
+              div.className = quote ? "card-line is-quote" : heading ? `card-line is-heading h${heading[1]!.length}` : "card-line";
+              const shown = quote ? quote[1]! : heading ? heading[2]! : rawLine;
+              div.innerHTML = shown.trim() ? formatInlineMarkdown(shown) : "&nbsp;";
+              target.appendChild(div);
+            }
+          });
+        };
+
+        // Multi-turn thread display on agent Tinks split by `\n---\n`
+        const stripLeadingAgentCmd = (firstLine: string): string => {
+          const cleaned = firstLine.replace(/^\s*\/[a-zA-Z][a-zA-Z0-9_-]*(?:\s*\[[^\]]*\])*\s*/, "");
+          return cleaned || firstLine;
+        };
+        const hasAgentResultOrRun =
+          kind === "agent" &&
+          ((typeof card.lastOutput === "string" && card.lastOutput.trim().length > 0) ||
+            card.status === "running" ||
+            card.status === "queued");
+
+        if (kind === "agent" && card.text.includes("\n---\n")) {
+          const promptWrap = document.createElement("div");
+          promptWrap.className = "agent-prompt-block";
+          const segments = card.text.split(/\n---\n/);
+          let offset = 0;
+          segments.forEach((seg, segIdx) => {
+            const segLines = seg.split("\n");
+            if (segIdx === 0) {
+              const displaySegLines = hasAgentResultOrRun
+                ? [stripLeadingAgentCmd(segLines[0] || ""), ...segLines.slice(1)]
+                : segLines;
+              renderTextLines(displaySegLines, offset, promptWrap);
+            } else {
+              const turnWrap = document.createElement("div");
+              turnWrap.className = "card-followup-turn";
+              const lbl = document.createElement("div");
+              lbl.className = "card-turn-label";
+              lbl.textContent = `Turn ${segIdx + 1} · Follow-up`;
+              turnWrap.appendChild(lbl);
+              const cleaned = segLines.map((l) => l.replace(/^>\s?/, ""));
+              renderTextLines(cleaned, offset, turnWrap);
+              promptWrap.appendChild(turnWrap);
+            }
+            offset += segLines.length + 1;
+          });
+          body.appendChild(promptWrap);
+        } else if (hasAgentResultOrRun) {
+          const promptWrap = document.createElement("div");
+          promptWrap.className = "agent-prompt-block";
+          const displayLines = [stripLeadingAgentCmd(lines[0] || ""), ...lines.slice(1)];
+          renderTextLines(displayLines, 0, promptWrap);
+          body.appendChild(promptWrap);
+        } else if (
+          kind === "idea" &&
+          (/```[a-zA-Z0-9_+-]*\n[\s\S]*```/.test(faceText) || replaceDisplayMath(faceText, () => "") != faceText)
+        ) {
+          const mdWrap = document.createElement("div");
+          mdWrap.className = `chat-md${isLongRawText ? ` card-text-scroll is-scrollable-text${isExpanded ? " expanded" : ""}` : ""}`;
+          mdWrap.innerHTML = renderChatMarkdown(faceText);
+          body.appendChild(mdWrap);
+          if (isLongRawText && !card.meta?.userResizedH) {
+            const more = document.createElement("button");
+            more.type = "button";
+            more.className = "show-all";
+            more.dataset.showAll = card.id;
+            more.textContent = isExpanded
+              ? "▴ Compact scrollable view"
+              : `↕ Scrollable (${rawNonTokenLines.length} lines) · Expand`;
+            body.appendChild(more);
+          }
+        } else {
+          const textScroll = document.createElement("div");
+          textScroll.className = `card-text-scroll${isLongRawText ? " is-scrollable-text" : ""}${isExpanded ? " expanded" : ""}`;
+          renderTextLines(lines, 0, textScroll);
+          if (textScroll.childElementCount > 0) {
+            body.appendChild(textScroll);
+            if (isLongRawText && !card.meta?.userResizedH && !(kind === "data" && card.lastOutput !== null && card.lastOutput !== undefined)) {
+              const more = document.createElement("button");
+              more.type = "button";
+              more.className = "show-all";
+              more.dataset.showAll = card.id;
+              more.textContent = isExpanded
+                ? "▴ Compact scrollable view"
+                : `↕ Scrollable (${rawNonTokenLines.length} lines) · Expand`;
+              body.appendChild(more);
+            }
+          }
+        }
+
+        // Rich media & unfurled links
+        const mediaEl = renderMediaSegments(card, kind, handlers, false, isPlayingVideo, isEmbedRestricted, isPdfQuotesOpen, isExpanded);
+        if (mediaEl) body.appendChild(mediaEl);
+
+        // PDF highlight quote back-link chip (jumps & scrolls straight to Page N of source PDF)
+        if (card.meta?.pdfQuote) {
+          const q = card.meta.pdfQuote;
+          const backBtn = document.createElement("button");
+          backBtn.type = "button";
+          backBtn.className = "fw-pdf-quote-backlink";
+          backBtn.dataset.pdfQuoteJump = q.sourceCardId;
+          backBtn.dataset.pdfQuotePage = String(q.page);
+          backBtn.title = `Jump back to ${q.pdfTitle} (page ${q.page})`;
+          backBtn.textContent = `📄 ${q.pdfTitle} · p. ${q.page} ↩`;
+          backBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+          backBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            handlers.onJumpToPdfQuoteSource?.(q);
+          });
+          body.appendChild(backBtn);
+        }
+
+        // Ask options
+        if (kind === "ask") {
+          const options = extractAskOptions(card);
+          if (options.length > 0) {
+            const optsWrap = document.createElement("div");
+            optsWrap.className = "ask-options";
+            for (const opt of options) {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = `ask-option-btn${card.meta?.selectedOption === opt.label ? " chosen" : ""}`;
+              btn.textContent = `${opt.index}. ${opt.label}`;
+              btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                handlers.onAnswerAsk(card.id, opt.label);
+              });
+              optsWrap.appendChild(btn);
+            }
+            body.appendChild(optsWrap);
+          } else {
+            // No options listed: the person types the answer.
+            const chosen = card.meta?.selectedOption;
+            if (chosen) {
+              const done = document.createElement("div");
+              done.className = "ask-options";
+              const a = document.createElement("span");
+              a.className = "ask-option-btn chosen";
+              a.textContent = chosen;
+              done.appendChild(a);
+              body.appendChild(done);
+            }
+            const bar = document.createElement("div");
+            bar.className = "card-followup-bar ask-answer-bar";
+            bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+            bar.addEventListener("click", (e) => e.stopPropagation());
+            const inp = document.createElement("input");
+            inp.type = "text";
+            inp.className = "card-followup-input";
+            inp.setAttribute("aria-label", "Your answer");
+            inp.placeholder = chosen ? "Change your answer…" : "Type your answer…";
+            const send = document.createElement("button");
+            send.type = "button";
+            send.className = "card-followup-send";
+            send.setAttribute("aria-label", "Send answer");
+            send.textContent = "↵";
+            const submit = () => {
+              const v = inp.value.trim();
+              if (!v) return;
+              inp.value = "";
+              handlers.onAnswerAsk(card.id, v, true);
+            };
+            inp.addEventListener("keydown", (e) => {
+              e.stopPropagation();
+              if (e.key === "Enter" && !e.isComposing) {
+                e.preventDefault();
+                submit();
+              }
+            });
+            send.addEventListener("click", (e) => {
+              e.stopPropagation();
+              submit();
+            });
+            bar.append(inp, send);
+            body.appendChild(bar);
+          }
+        }
+
+        // Live "Tinking...." banner on running/queued agent cards
+        if (kind === "agent" && (card.status === "running" || card.status === "queued")) {
+          const hdr = parseAgentHeaderLine(card.text, state.snapshot.harnesses);
+          const hEntry = findHarnessEntry(state.snapshot.harnesses, hdr.harness);
+          const hLabel = hEntry?.name || formatHarnessName(hdr.harness || "claude");
+          const mLabel = hdr.model || hEntry?.defaultModel || "";
+          const banner = document.createElement("div");
+          banner.className = "card-tinking-banner";
+          banner.innerHTML = `<span>${card.status === "running" ? "Tinking...." : "Queued to tink...."}</span><span style="opacity:0.8;font-weight:500">${escapeHtml(mLabel ? `${hLabel} · ${mLabel}` : hLabel)}</span>`;
+          body.appendChild(banner);
+        }
+
+        const hasOutput = card.lastOutput !== null && card.lastOutput !== undefined;
+        if (ux.notice) {
+          const n = document.createElement("div");
+          n.className = "card-notice";
+          n.textContent = ux.notice;
+          body.appendChild(n);
+        }
+        if (kind === "agent") {
+          // An answer laid on the Field as Tinks is not repeated here; one from before that is still shown.
+          const answer = typeof card.lastOutput === "string" && !card.meta?.answerOnField ? card.lastOutput.trim() : "";
+          if (ux.scope || answer) {
+            const metaRow = document.createElement("div");
+            metaRow.className = "agent-meta-row";
+            if (ux.scope) {
+              const chip = document.createElement("button");
+              chip.type = "button";
+              chip.className = "scope-chip";
+              chip.dataset.scopeCard = card.id;
+              chip.title = "What this Tink reads when it runs. Tap to see or change.";
+              chip.textContent = scopeChip(liveScope(card, state.spatialIndex) ?? ux.scope);
+              metaRow.appendChild(chip);
+            } else {
+              metaRow.appendChild(document.createElement("span"));
+            }
+            if (answer) {
+              const btns = document.createElement("div");
+              btns.className = "chat-turn-btns";
+              const copyBtn = document.createElement("button");
+              copyBtn.type = "button";
+              copyBtn.className = "chat-action-btn";
+              copyBtn.textContent = "Copy";
+              copyBtn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                void copyTextToClipboard(answer).then(() => {
+                  copyBtn.textContent = "Copied";
+                  window.setTimeout(() => (copyBtn.textContent = "Copy"), 1400);
+                });
+              });
+              btns.appendChild(copyBtn);
+
+              if (handlers.onDropAgentAnswer) {
+                const dropBtn = document.createElement("button");
+                dropBtn.type = "button";
+                dropBtn.className = "chat-action-btn chat-action-drop";
+                dropBtn.textContent = "Drop as Tink";
+                dropBtn.addEventListener("click", (e) => {
+                  e.stopPropagation();
+                  handlers.onDropAgentAnswer?.(card);
+                });
+                btns.appendChild(dropBtn);
+              }
+              metaRow.appendChild(btns);
+            }
+            body.appendChild(metaRow);
+          }
+          if (answer) {
+            // The answer is the Tink's main content: reading font, markdown, bounded height then scrolls.
+            const md = document.createElement("div");
+            md.className = `card-answer chat-md${isExpanded ? " expanded" : ""}`;
+            md.innerHTML = renderChatMarkdown(answer);
+            body.appendChild(md);
+            if (!card.meta?.userResizedH && (answer.length > 700 || answer.split("\n").length > 14)) {
+              const more = document.createElement("button");
+              more.type = "button";
+              more.className = "show-all";
+              more.dataset.showAll = card.id;
+              more.textContent = isExpanded ? "Compact view" : "Expand height";
+              body.appendChild(more);
+            }
+          } else if (hasOutput && !card.meta?.answerOnField) {
+            const outEl = renderStructuredOutputPreview(card, effW, isExpanded, handlers);
+            if (outEl) body.appendChild(outEl);
+          }
+          const receipt: CardReceipt | undefined = card.meta?.receipt;
+          if (receipt) {
+            const r = document.createElement("button");
+            r.type = "button";
+            r.className = "card-receipt";
+            r.dataset.receiptCard = card.id;
+            r.textContent = receiptLine(receipt, state.snapshot.harnesses);
+            r.setAttribute("aria-label", `Run details: ${r.textContent}`);
+            body.appendChild(r);
+          }
+        } else if (kind === "condition") {
+          // A `?` card says what it decided, in words; its input table is the card before it.
+          const decided = conditionAnswer(card);
+          if (decided) {
+            const d = document.createElement("div");
+            d.className = `cond-decision ${decided.result ? "is-yes" : "is-no"}`;
+            const word = document.createElement("strong");
+            word.textContent = decided.result ? "Yes" : "No";
+            d.appendChild(word);
+            if (decided.detail) d.appendChild(document.createTextNode(` · ${decided.detail}`));
+            body.appendChild(d);
+          }
+        } else if (
+          hasOutput &&
+          (kind === "compute" || kind === "data" || kind === "result")
+        ) {
+          const outEl = renderStructuredOutputPreview(card, effW, isExpanded, handlers);
+          if (outEl) body.appendChild(outEl);
+        }
+
+        const diags = ux.diagnostics?.filter(Boolean) ?? [];
+        if (diags.length > 0) {
+          const d = document.createElement("div");
+          d.className = "card-error-banner plain";
+          d.textContent = diags.join("\n");
+          body.appendChild(d);
+        }
+        if (card.lastError && !diags.includes(card.lastError)) {
+          const errBox = document.createElement("div");
+          errBox.className = "card-error-banner";
+          errBox.textContent = card.lastError;
+          body.appendChild(errBox);
+        }
+
+        el.appendChild(body);
+        if (needsComputer) el.appendChild(installRow(handlers));
+      }
+
+      // Inline Follow-Up Input on owner/adopted agent cards when ran or stale
+      if (
+        kind === "agent" &&
+        !isProposal &&
+        (card.status === "ran" || card.status === "stale")
+      ) {
+        const fuBar = document.createElement("div");
+        fuBar.className = "card-followup-bar";
+        fuBar.addEventListener("pointerdown", (e) => e.stopPropagation());
+        fuBar.addEventListener("click", (e) => e.stopPropagation());
+
+        const fuInput = document.createElement("input");
+        fuInput.type = "text";
+        fuInput.className = "card-followup-input";
+        fuInput.setAttribute("aria-label", "Ask follow-up");
+        fuInput.placeholder = "Ask follow-up (resumes session)…";
+
+        const fuBtn = document.createElement("button");
+        fuBtn.type = "button";
+        fuBtn.className = "card-followup-send";
+        fuBtn.setAttribute("aria-label", "Send follow-up");
+        fuBtn.textContent = "↵";
+
+        const submitFollowUp = () => {
+          const val = fuInput.value.trim();
+          if (!val) return;
+          fuInput.value = "";
+          handlers.onFollowUp(card.id, val);
+        };
+
+        fuInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.stopPropagation();
+            submitFollowUp();
+          }
+        });
+        fuBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          submitFollowUp();
+        });
+
+        fuBar.appendChild(fuInput);
+        fuBar.appendChild(fuBtn);
+        el.appendChild(fuBar);
+      }
+
+      // Card Footer Bar (Proposals, /agent Send button)
+      const showAgentSend = kind === "agent" && state.canMessage && !isProposal;
+      if (isProposal || strangers || showAgentSend) {
+        const bar = document.createElement("div");
+        bar.className = "card-actions-bar";
+
+        if (isProposal || strangers) {
+          const who = card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
+          const note = document.createElement("span");
+          note.className = "proposal-note";
+          note.textContent = proposalSentence(card.author, who, trust === "changed_since_adopted");
+          bar.appendChild(note);
+          const adoptBtn = document.createElement("button");
+          adoptBtn.type = "button";
+          adoptBtn.className = "proposal-btn";
+          adoptBtn.textContent = "Adopt";
+          adoptBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            handlers.onAdoptCard(card);
+          });
+          bar.appendChild(adoptBtn);
+        }
+
+        if (showAgentSend) {
+          const sendBtn = document.createElement("button");
+          sendBtn.type = "button";
+          sendBtn.className = "mini-btn";
+          sendBtn.textContent = "Send to agent";
+          sendBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            handlers.onSendAgentCard(card);
+          });
+          bar.appendChild(sendBtn);
+        }
+
+        el.appendChild(bar);
+      }
+
+      if (hasVisualMedia && !framelessImg) {
+        const isVid = hasVideoMedia(card);
         const tools = document.createElement("div");
         tools.className = "img-floating-tools";
+        if (isPlayingVideo && handlers.onTogglePlayVideo) {
+          const stopEmbedBtn = document.createElement("button");
+          stopEmbedBtn.type = "button";
+          stopEmbedBtn.className = "img-tool-btn";
+          stopEmbedBtn.textContent = "■ Stop";
+          stopEmbedBtn.title = "Stop embedded player";
+          stopEmbedBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            handlers.onTogglePlayVideo?.(card.id, false);
+          });
+          tools.appendChild(stopEmbedBtn);
+        }
         const frameBtn = document.createElement("button");
         frameBtn.type = "button";
         frameBtn.className = "img-tool-btn";
         frameBtn.dataset.toggleImageFrame = card.id;
-        const extraNote = hasExtraMediaCaptionLines(card);
-        frameBtn.textContent = extraNote ? "Show Tink · note" : "Show Tink";
-        frameBtn.title = "Show the Tink card around this media";
+        const mediaNoun = isVid ? "video" : is3dModel ? "3D model" : "image";
+        frameBtn.textContent = isVid ? "Video only" : is3dModel ? "3D only" : "Image only";
+        frameBtn.title = `Hide the Tink card and show just the ${mediaNoun} on the board`;
         frameBtn.addEventListener("click", (e) => {
           e.stopPropagation();
           handlers.onToggleImageFrame?.(card);
@@ -3925,762 +4652,54 @@ export function renderCards(
           openVidBtn.setAttribute("aria-label", "Open video link");
           openVidBtn.addEventListener("click", (e) => {
             e.stopPropagation();
-            if (handlers.onOpenVideoPopout) handlers.onOpenVideoPopout(vidSource);
-            else handlers.onOpenLink(vidSource);
+            handlers.onOpenLink(vidSource);
           });
           tools.appendChild(openVidBtn);
         }
         el.appendChild(tools);
       }
 
+      // An answer that leans on Tinks elsewhere says so with a small mark; its far lines rest hidden.
+      const farN = farLineCount(card, state.spatialIndex);
+      if (farN > 0) {
+        const mark = document.createElement("button");
+        mark.type = "button";
+        mark.className = "far-mark";
+        mark.dataset.farCard = card.id;
+        mark.setAttribute("aria-pressed", String(Boolean(card.meta?.farLines)));
+        mark.textContent = `← ${farN}`;
+        mark.title = `Leans on ${farN} ${farN === 1 ? "Tink" : "Tinks"} elsewhere on the Field. Point here or select to see the ${farN === 1 ? "line" : "lines"}; press to keep ${farN === 1 ? "it" : "them"} shown.`;
+        el.appendChild(mark);
+      }
+
+      // 4-Side Pop-On-Connect Ports & Universal Resize Handles
       appendFourSidePorts(el, card.id, snapSide, sourceSide);
       appendCardResizeHandles(el, card.id);
+
       if (existing) {
         keepVideos(existing.el, el);
         existing.el.replaceWith(el);
-      } else container.appendChild(el);
+      } else {
+        container.appendChild(el);
+      }
       mountedCards.set(card.id, { el, sig: contentSig });
       newlyMounted.push({ id: card.id, el });
-      continue;
+    } catch (err) {
+      // One Tink that cannot be drawn must not stop the rest of the Field. It shows its text as plain
+      // text, and the next draw tries it again.
+      if (!warnedTinks.has(card.id)) console.warn(`Tink ${card.id} could not be drawn.`, err);
+      warnedTinks.add(card.id);
+      const el = document.createElement("article");
+      el.className = "field-card kind-idea card-body";
+      el.dataset.cardId = card.id;
+      el.style.cssText = `left:${card.x}px;top:${card.y}px;width:${card.w}px;white-space:pre-wrap`;
+      el.textContent = card.text;
+      const old = mountedCards.get(card.id)?.el;
+      if (old) old.replaceWith(el);
+      else container.appendChild(el);
+      mountedCards.set(card.id, { el, sig: "" });
+      newlyMounted.push({ id: card.id, el });
     }
-
-    // Header
-    const head = document.createElement("div");
-    head.className = "card-head";
-    head.dataset.cardDrag = card.id;
-
-    const headLeft = document.createElement("div");
-    headLeft.className = "card-head-left";
-
-    const label = kindLabel(parsed, card.text);
-    if (label) {
-      const pill = document.createElement("span");
-      pill.className = `kind-pill kind-${kind}`;
-      pill.textContent = label;
-      headLeft.appendChild(pill);
-    } else if (isLongRawText && kind === "idea" && !isAppleNoteTink) {
-      const pill = document.createElement("span");
-      pill.className = "kind-pill";
-      pill.textContent = `⠿ ${rawNonTokenLines.length} lines`;
-      headLeft.appendChild(pill);
-    }
-
-    if (card.author && card.author !== "user") {
-      const authorChip = document.createElement("span");
-      authorChip.className = "fw-author-chip";
-      authorChip.textContent = formatHarnessName(card.author);
-      headLeft.appendChild(authorChip);
-    }
-
-    if (card.meta?.claimedBy && card.status === "running") {
-      const claimChip = document.createElement("span");
-      claimChip.className = "fw-claim-chip";
-      claimChip.textContent = `${formatHarnessName(card.meta.claimedBy)} working…`;
-      headLeft.appendChild(claimChip);
-    }
-
-    head.appendChild(headLeft);
-
-    const headRight = document.createElement("div");
-    headRight.className = "card-head-right";
-
-    if (card.status === "running") {
-      const stopBtn = document.createElement("button");
-      stopBtn.type = "button";
-      stopBtn.className = "card-inline-action stop";
-      stopBtn.setAttribute("aria-label", `Stop running card ${card.id}`);
-      stopBtn.textContent = "Stop ■";
-      stopBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        handlers.onCancelCard(card.id);
-      });
-      headRight.appendChild(stopBtn);
-    }
-
-    const ux = uxMeta(card.meta);
-    const unknownWord =
-      kind === "idea"
-        ? ux.unknownCommand?.word ?? (matchCommand(card.text.trimStart().split("\n")[0] || "")?.command === null ? "x" : null)
-        : null;
-    if (unknownWord) {
-      // Quiet marker; tapping it opens the editor (delegated in app.ts).
-      const mark = document.createElement("button");
-      mark.type = "button";
-      mark.className = "note-marker";
-      mark.dataset.editCard = card.id;
-      mark.title = "The first word is not a command, so this is a note. Tap to edit.";
-      mark.textContent = "not a command";
-      headRight.appendChild(mark);
-    }
-
-    // Stamps explain themselves through one shared popover (delegated in app.ts).
-    const statusKey: CardStatus = isProposal && card.status === "idle" ? "blocked_trust" : card.status;
-    const needsComputer = Boolean(state.needsInstall) && !isProposal && runsOnComputer(kind, parsed);
-    // Notes are quiet, except a note on the branch a `?` card did not take: it says SKIPPED.
-    const stampLabel = needsComputer || (kind === "idea" && !isProposal && statusKey !== "skipped") ? undefined : STATUS_LABELS[statusKey];
-    if (needsComputer) headRight.appendChild(needsInstallStamp(card.id));
-    if (stampLabel) {
-      const stamp = document.createElement("button");
-      stamp.type = "button";
-      stamp.className = `status-stamp status-${statusKey}`;
-      stamp.dataset.stamp = statusKey;
-      stamp.dataset.stampCard = card.id;
-      stamp.setAttribute("aria-label", `${stampLabel}: what this means`);
-      stamp.textContent = stampLabel;
-      headRight.appendChild(stamp);
-    }
-    if (isLongRawText && (kind === "idea" || kind === "data")) {
-      const copyRawBtn = document.createElement("button");
-      copyRawBtn.type = "button";
-      copyRawBtn.className = "card-inline-action";
-      copyRawBtn.textContent = "Copy";
-      copyRawBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-      copyRawBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const cleanCopy = rawNonTokenLines.join("\n").trim();
-        void copyTextToClipboard(cleanCopy).then(() => {
-          copyRawBtn.textContent = "Copied";
-          window.setTimeout(() => (copyRawBtn.textContent = "Copy"), 1300);
-        });
-      });
-      headRight.appendChild(copyRawBtn);
-    }
-    if (headRight.childElementCount > 0) head.appendChild(headRight);
-    if (isAppleNoteTink) {
-      const anBar = document.createElement("div");
-      anBar.className = "fw-anote-head is-card-banner";
-      anBar.dataset.cardDrag = card.id;
-      const folder = card.meta?.appleNote?.folder || "Notes";
-      const modRaw = card.meta?.appleNote?.modifiedAt;
-      const modLabel = modRaw ? new Date(modRaw).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
-      const subText = [folder, modLabel].filter(Boolean).join(" · ");
-      anBar.innerHTML = `<span class="fw-anote-head-left"><span class="fw-anote-badge">📝 APPLE NOTE</span><span class="fw-anote-folder">${escapeHtml(subText)}</span></span>`;
-      const rightSlot = document.createElement("span");
-      rightSlot.style.display = "inline-flex";
-      rightSlot.style.alignItems = "center";
-      rightSlot.style.gap = "5px";
-      if (card.meta?.appleNote?.sharedUrl) {
-        const openBtn = document.createElement("button");
-        openBtn.type = "button";
-        openBtn.className = "fw-unfurl-open";
-        openBtn.textContent = "Open ↗";
-        openBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-        openBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onOpenLink(card.meta!.appleNote!.sharedUrl!);
-        });
-        rightSlot.appendChild(openBtn);
-      }
-      while (headRight.firstChild) rightSlot.appendChild(headRight.firstChild);
-      if (rightSlot.childElementCount > 0) anBar.appendChild(rightSlot);
-      el.appendChild(anBar);
-    } else if (!isPurePortal && (headLeft.childElementCount > 0 || headRight.childElementCount > 0)) {
-      el.appendChild(head);
-    } else {
-      el.classList.add("no-head");
-    }
-
-    // Body
-    if (kind === "shell") {
-      el.appendChild(renderShellCardContent(card, parsed, state.zoom, isFocused, handlers));
-      if (needsComputer) el.appendChild(installRow(handlers));
-    } else {
-      const body = document.createElement("div");
-      body.className = "card-body";
-
-      const faceText = (() => {
-        if (kind === "compute" || kind === "condition" || kind === "ask") {
-          // The label already says what the Tink is: its words start after the command.
-          const [first = "", ...rest] = card.text.split("\n");
-          const bare = first.replace(/^\s*(?:\?|\/[a-zA-Z][a-zA-Z0-9_-]*)\s*/, "");
-          // An /ask shows its choices as buttons, so the numbered lines are not said twice.
-          const more = kind === "ask" && rest.some((l) => /^\s*\d+[.)]\s+\S/.test(l)) ? rest.filter((l) => !/^\s*\d+[.)]\s+\S/.test(l)) : rest;
-          return bare.trim() ? [bare, ...more].join("\n") : card.text;
-        }
-        if (kind !== "idea") return card.text;
-        const trimmedAll = card.text.trim();
-        const mathMatch = trimmedAll.match(/^\/(?:math|latex|eq)(?:\s+([\s\S]+))?$/i);
-        if (mathMatch && mathMatch[1]) {
-          const expr = mathMatch[1].trim();
-          return expr.includes("$") ? expr : `$$\n${expr}\n$$`;
-        }
-        const codeMatch = trimmedAll.match(/^\/(?:code|snippet)(?:[ \t]+([a-zA-Z0-9_+-]+))?\r?\n([\s\S]+)$/i);
-        if (codeMatch && codeMatch[2] && !codeMatch[2].trimStart().startsWith("```")) {
-          const lang = (codeMatch[1] || "ts").trim();
-          return `\`\`\`${lang}\n${codeMatch[2].trimEnd()}\n\`\`\``;
-        }
-        const sketchMatch = trimmedAll.match(/^\/(?:sketch|draw|whiteboard)(?:[ \t]+([^\r\n]+))?([\s\S]*)$/i);
-        if (sketchMatch) {
-          const titlePart = (sketchMatch[1] || "").trim();
-          const restPart = (sketchMatch[2] || "").trim();
-          return [titlePart ? `**${titlePart}**` : "", restPart].filter(Boolean).join("\n");
-        }
-        const appleNoteLines = card.text.split("\n");
-        const anFirstMatch = (appleNoteLines[0] || "").match(APPLE_NOTE_FIRST_RE);
-        if (anFirstMatch) {
-          const titleLine = (anFirstMatch[2] || card.meta?.appleNote?.title || "").trim();
-          if (/^https?:\/\//i.test(titleLine)) {
-            return [titleLine, ...appleNoteLines.slice(1)].join("\n");
-          }
-          const styledFirst = titleLine ? `**${titleLine.replace(/^\*\*|\*\*$/g, "")}**` : "";
-          return [styledFirst, ...appleNoteLines.slice(1)].join("\n");
-        }
-        const linkCmdMatch = trimmedAll.match(
-          /^\/(?:cite|paper|arxiv|doi|pubmed|social|post|tweet|bsky|reddit|music|podcast|spotify|soundcloud|web|article|link|pdf|quote|slides|deck|pptx|docx|github|gh|voice|audio)[ \t]+([\s\S]+)$/i,
-        );
-        if (linkCmdMatch && linkCmdMatch[1]) {
-          return linkCmdMatch[1].trim();
-        }
-        return card.text;
-      })();
-
-      const lines = faceText.split("\n");
-      const rawLineCount = card.text.split("\n").length;
-      const todoByLine = new Map<number, { checked: boolean; text: string }>();
-      if (parsed?.todos && (faceText === card.text || lines.length === rawLineCount)) {
-        for (const t of parsed.todos) {
-          todoByLine.set(t.lineIndex, { checked: t.checked, text: t.text });
-        }
-      }
-
-      const isRedundantDocLine = (rawLine: string): boolean => {
-        if (kind !== "idea") return false;
-        const trimmed = rawLine.trim();
-        if (!trimmed) return false;
-        if (/^\[\[field:[a-zA-Z0-9_-]+\]\]$/.test(trimmed)) return true;
-        if (isPortalOrMapLine(trimmed)) return true;
-        if (direct(DIRECT_PDF_LINE_RE, trimmed) || direct(DIRECT_AUDIO_URL_RE, trimmed)) return true;
-        if (parseClientRichLinkFallback(trimmed) !== null) return true;
-        const clean = stripBoldOrItalicWrapper(trimmed);
-        if (card.meta?.sketch && clean.toLowerCase() === "sketch") return true;
-        for (const att of card.meta?.attachments ?? []) {
-          if (
-            !att.missing &&
-            (att.kind === "document" || att.kind === "audio" || att.kind === "model3d" || isPdfAttachment(att)) &&
-            att.name === clean
-          ) {
-            return true;
-          }
-        }
-        for (const u of Object.values(card.meta?.unfurls ?? {})) {
-          const isNativeRich =
-            isPdfUnfurl(u) ||
-            u.kind === "social" ||
-            u.kind === "citation" ||
-            u.kind === "github" ||
-            u.kind === "audio" ||
-            u.kind === "embed_audio" ||
-            u.kind === "map" ||
-            u.kind === "apple_note" ||
-            parseGoogleWorkspaceDocUrl(u.url) !== null;
-          if (isNativeRich && (u.url === trimmed || (u.title && u.title.trim() === clean))) {
-            return true;
-          }
-        }
-        return false;
-      };
-
-      const renderTextLines = (rawLines: string[], lineOffset: number, target: HTMLElement) => {
-        rawLines.forEach((rawLine, idx) => {
-          const absIdx = lineOffset + idx;
-          const todo = todoByLine.get(absIdx);
-          if (todo) {
-            const row = document.createElement("label");
-            row.className = `card-todo${todo.checked ? " checked" : ""}`;
-            const cb = document.createElement("input");
-            cb.type = "checkbox";
-            cb.checked = todo.checked;
-            cb.setAttribute("aria-label", todo.text);
-            cb.addEventListener("click", (e) => e.stopPropagation());
-            cb.addEventListener("change", () => handlers.onToggleTodo(card.id, absIdx));
-            const span = document.createElement("span");
-            span.innerHTML = formatInlineMarkdown(todo.text);
-            row.appendChild(cb);
-            row.appendChild(span);
-            target.appendChild(row);
-          } else if (!isFileTokenLine(rawLine) && !isRedundantDocLine(rawLine)) {
-            const div = document.createElement("div");
-            // A note is plain text, with two marks a person already writes: "> " is a quote, "# " a heading.
-            const quote = kind === "idea" ? rawLine.match(/^\s*>\s?(.*)$/) : null;
-            const heading = kind === "idea" && !quote ? rawLine.match(/^\s*(#{1,3})\s+(\S.*)$/) : null;
-            div.className = quote ? "card-line is-quote" : heading ? `card-line is-heading h${heading[1]!.length}` : "card-line";
-            const shown = quote ? quote[1]! : heading ? heading[2]! : rawLine;
-            div.innerHTML = shown.trim() ? formatInlineMarkdown(shown) : "&nbsp;";
-            target.appendChild(div);
-          }
-        });
-      };
-
-      // Multi-turn thread display on agent Tinks split by `\n---\n`
-      const stripLeadingAgentCmd = (firstLine: string): string => {
-        const cleaned = firstLine.replace(/^\s*\/[a-zA-Z][a-zA-Z0-9_-]*(?:\s*\[[^\]]*\])*\s*/, "");
-        return cleaned || firstLine;
-      };
-      const hasAgentResultOrRun =
-        kind === "agent" &&
-        ((typeof card.lastOutput === "string" && card.lastOutput.trim().length > 0) ||
-          card.status === "running" ||
-          card.status === "queued");
-
-      if (kind === "agent" && card.text.includes("\n---\n")) {
-        const promptWrap = document.createElement("div");
-        promptWrap.className = "agent-prompt-block";
-        const segments = card.text.split(/\n---\n/);
-        let offset = 0;
-        segments.forEach((seg, segIdx) => {
-          const segLines = seg.split("\n");
-          if (segIdx === 0) {
-            const displaySegLines = hasAgentResultOrRun
-              ? [stripLeadingAgentCmd(segLines[0] || ""), ...segLines.slice(1)]
-              : segLines;
-            renderTextLines(displaySegLines, offset, promptWrap);
-          } else {
-            const turnWrap = document.createElement("div");
-            turnWrap.className = "card-followup-turn";
-            const lbl = document.createElement("div");
-            lbl.className = "card-turn-label";
-            lbl.textContent = `Turn ${segIdx + 1} · Follow-up`;
-            turnWrap.appendChild(lbl);
-            const cleaned = segLines.map((l) => l.replace(/^>\s?/, ""));
-            renderTextLines(cleaned, offset, turnWrap);
-            promptWrap.appendChild(turnWrap);
-          }
-          offset += segLines.length + 1;
-        });
-        body.appendChild(promptWrap);
-      } else if (hasAgentResultOrRun) {
-        const promptWrap = document.createElement("div");
-        promptWrap.className = "agent-prompt-block";
-        const displayLines = [stripLeadingAgentCmd(lines[0] || ""), ...lines.slice(1)];
-        renderTextLines(displayLines, 0, promptWrap);
-        body.appendChild(promptWrap);
-      } else if (
-        kind === "idea" &&
-        (/```[a-zA-Z0-9_+-]*\n[\s\S]*```/.test(faceText) || replaceDisplayMath(faceText, () => "") != faceText)
-      ) {
-        const mdWrap = document.createElement("div");
-        mdWrap.className = `chat-md${isLongRawText ? ` card-text-scroll is-scrollable-text${isExpanded ? " expanded" : ""}` : ""}`;
-        mdWrap.innerHTML = renderChatMarkdown(faceText);
-        body.appendChild(mdWrap);
-        if (isLongRawText && !card.meta?.userResizedH) {
-          const more = document.createElement("button");
-          more.type = "button";
-          more.className = "show-all";
-          more.dataset.showAll = card.id;
-          more.textContent = isExpanded
-            ? "▴ Compact scrollable view"
-            : `↕ Scrollable (${rawNonTokenLines.length} lines) · Expand`;
-          body.appendChild(more);
-        }
-      } else {
-        const textScroll = document.createElement("div");
-        textScroll.className = `card-text-scroll${isLongRawText ? " is-scrollable-text" : ""}${isExpanded ? " expanded" : ""}`;
-        renderTextLines(lines, 0, textScroll);
-        if (textScroll.childElementCount > 0) {
-          body.appendChild(textScroll);
-          if (isLongRawText && !card.meta?.userResizedH && !(kind === "data" && card.lastOutput !== null && card.lastOutput !== undefined)) {
-            const more = document.createElement("button");
-            more.type = "button";
-            more.className = "show-all";
-            more.dataset.showAll = card.id;
-            more.textContent = isExpanded
-              ? "▴ Compact scrollable view"
-              : `↕ Scrollable (${rawNonTokenLines.length} lines) · Expand`;
-            body.appendChild(more);
-          }
-        }
-      }
-
-      // Rich media & unfurled links
-      const mediaEl = renderMediaSegments(card, kind, handlers, false, isPlayingVideo, isEmbedRestricted, isPdfQuotesOpen, isExpanded);
-      if (mediaEl) body.appendChild(mediaEl);
-
-      // PDF highlight quote back-link chip (jumps & scrolls straight to Page N of source PDF)
-      if (card.meta?.pdfQuote) {
-        const q = card.meta.pdfQuote;
-        const backBtn = document.createElement("button");
-        backBtn.type = "button";
-        backBtn.className = "fw-pdf-quote-backlink";
-        backBtn.dataset.pdfQuoteJump = q.sourceCardId;
-        backBtn.dataset.pdfQuotePage = String(q.page);
-        backBtn.title = `Jump back to ${q.pdfTitle} (page ${q.page})`;
-        backBtn.textContent = `📄 ${q.pdfTitle} · p. ${q.page} ↩`;
-        backBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-        backBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onJumpToPdfQuoteSource?.(q);
-        });
-        body.appendChild(backBtn);
-      }
-
-      // Ask options
-      if (kind === "ask") {
-        const options = extractAskOptions(card);
-        if (options.length > 0) {
-          const optsWrap = document.createElement("div");
-          optsWrap.className = "ask-options";
-          for (const opt of options) {
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = `ask-option-btn${card.meta?.selectedOption === opt.label ? " chosen" : ""}`;
-            btn.textContent = `${opt.index}. ${opt.label}`;
-            btn.addEventListener("click", (e) => {
-              e.stopPropagation();
-              handlers.onAnswerAsk(card.id, opt.label);
-            });
-            optsWrap.appendChild(btn);
-          }
-          body.appendChild(optsWrap);
-        } else {
-          // No options listed: the person types the answer.
-          const chosen = card.meta?.selectedOption;
-          if (chosen) {
-            const done = document.createElement("div");
-            done.className = "ask-options";
-            const a = document.createElement("span");
-            a.className = "ask-option-btn chosen";
-            a.textContent = chosen;
-            done.appendChild(a);
-            body.appendChild(done);
-          }
-          const bar = document.createElement("div");
-          bar.className = "card-followup-bar ask-answer-bar";
-          bar.addEventListener("pointerdown", (e) => e.stopPropagation());
-          bar.addEventListener("click", (e) => e.stopPropagation());
-          const inp = document.createElement("input");
-          inp.type = "text";
-          inp.className = "card-followup-input";
-          inp.setAttribute("aria-label", "Your answer");
-          inp.placeholder = chosen ? "Change your answer…" : "Type your answer…";
-          const send = document.createElement("button");
-          send.type = "button";
-          send.className = "card-followup-send";
-          send.setAttribute("aria-label", "Send answer");
-          send.textContent = "↵";
-          const submit = () => {
-            const v = inp.value.trim();
-            if (!v) return;
-            inp.value = "";
-            handlers.onAnswerAsk(card.id, v, true);
-          };
-          inp.addEventListener("keydown", (e) => {
-            e.stopPropagation();
-            if (e.key === "Enter" && !e.isComposing) {
-              e.preventDefault();
-              submit();
-            }
-          });
-          send.addEventListener("click", (e) => {
-            e.stopPropagation();
-            submit();
-          });
-          bar.append(inp, send);
-          body.appendChild(bar);
-        }
-      }
-
-      // Live "Tinking...." banner on running/queued agent cards
-      if (kind === "agent" && (card.status === "running" || card.status === "queued")) {
-        const hdr = parseAgentHeaderLine(card.text, state.snapshot.harnesses);
-        const hEntry = findHarnessEntry(state.snapshot.harnesses, hdr.harness);
-        const hLabel = hEntry?.name || formatHarnessName(hdr.harness || "claude");
-        const mLabel = hdr.model || hEntry?.defaultModel || "";
-        const banner = document.createElement("div");
-        banner.className = "card-tinking-banner";
-        banner.innerHTML = `<span>${card.status === "running" ? "Tinking...." : "Queued to tink...."}</span><span style="opacity:0.8;font-weight:500">${escapeHtml(mLabel ? `${hLabel} · ${mLabel}` : hLabel)}</span>`;
-        body.appendChild(banner);
-      }
-
-      const hasOutput = card.lastOutput !== null && card.lastOutput !== undefined;
-      if (ux.notice) {
-        const n = document.createElement("div");
-        n.className = "card-notice";
-        n.textContent = ux.notice;
-        body.appendChild(n);
-      }
-      if (kind === "agent") {
-        // An answer laid on the Field as Tinks is not repeated here; one from before that is still shown.
-        const answer = typeof card.lastOutput === "string" && !card.meta?.answerOnField ? card.lastOutput.trim() : "";
-        if (ux.scope || answer) {
-          const metaRow = document.createElement("div");
-          metaRow.className = "agent-meta-row";
-          if (ux.scope) {
-            const chip = document.createElement("button");
-            chip.type = "button";
-            chip.className = "scope-chip";
-            chip.dataset.scopeCard = card.id;
-            chip.title = "What this Tink reads when it runs. Tap to see or change.";
-            chip.textContent = scopeChip(liveScope(card, state.spatialIndex) ?? ux.scope);
-            metaRow.appendChild(chip);
-          } else {
-            metaRow.appendChild(document.createElement("span"));
-          }
-          if (answer) {
-            const btns = document.createElement("div");
-            btns.className = "chat-turn-btns";
-            const copyBtn = document.createElement("button");
-            copyBtn.type = "button";
-            copyBtn.className = "chat-action-btn";
-            copyBtn.textContent = "Copy";
-            copyBtn.addEventListener("click", (e) => {
-              e.stopPropagation();
-              void copyTextToClipboard(answer).then(() => {
-                copyBtn.textContent = "Copied";
-                window.setTimeout(() => (copyBtn.textContent = "Copy"), 1400);
-              });
-            });
-            btns.appendChild(copyBtn);
-
-            if (handlers.onDropAgentAnswer) {
-              const dropBtn = document.createElement("button");
-              dropBtn.type = "button";
-              dropBtn.className = "chat-action-btn chat-action-drop";
-              dropBtn.textContent = "Drop as Tink";
-              dropBtn.addEventListener("click", (e) => {
-                e.stopPropagation();
-                handlers.onDropAgentAnswer?.(card);
-              });
-              btns.appendChild(dropBtn);
-            }
-            metaRow.appendChild(btns);
-          }
-          body.appendChild(metaRow);
-        }
-        if (answer) {
-          // The answer is the Tink's main content: reading font, markdown, bounded height then scrolls.
-          const md = document.createElement("div");
-          md.className = `card-answer chat-md${isExpanded ? " expanded" : ""}`;
-          md.innerHTML = renderChatMarkdown(answer);
-          body.appendChild(md);
-          if (!card.meta?.userResizedH && (answer.length > 700 || answer.split("\n").length > 14)) {
-            const more = document.createElement("button");
-            more.type = "button";
-            more.className = "show-all";
-            more.dataset.showAll = card.id;
-            more.textContent = isExpanded ? "Compact view" : "Expand height";
-            body.appendChild(more);
-          }
-        } else if (hasOutput && !card.meta?.answerOnField) {
-          const outEl = renderStructuredOutputPreview(card, effW, isExpanded, handlers);
-          if (outEl) body.appendChild(outEl);
-        }
-        const receipt: CardReceipt | undefined = card.meta?.receipt;
-        if (receipt) {
-          const r = document.createElement("button");
-          r.type = "button";
-          r.className = "card-receipt";
-          r.dataset.receiptCard = card.id;
-          r.textContent = receiptLine(receipt, state.snapshot.harnesses);
-          r.setAttribute("aria-label", `Run details: ${r.textContent}`);
-          body.appendChild(r);
-        }
-      } else if (kind === "condition") {
-        // A `?` card says what it decided, in words; its input table is the card before it.
-        const decided = conditionAnswer(card);
-        if (decided) {
-          const d = document.createElement("div");
-          d.className = `cond-decision ${decided.result ? "is-yes" : "is-no"}`;
-          const word = document.createElement("strong");
-          word.textContent = decided.result ? "Yes" : "No";
-          d.appendChild(word);
-          if (decided.detail) d.appendChild(document.createTextNode(` · ${decided.detail}`));
-          body.appendChild(d);
-        }
-      } else if (
-        hasOutput &&
-        (kind === "compute" || kind === "data" || kind === "result")
-      ) {
-        const outEl = renderStructuredOutputPreview(card, effW, isExpanded, handlers);
-        if (outEl) body.appendChild(outEl);
-      }
-
-      const diags = ux.diagnostics?.filter(Boolean) ?? [];
-      if (diags.length > 0) {
-        const d = document.createElement("div");
-        d.className = "card-error-banner plain";
-        d.textContent = diags.join("\n");
-        body.appendChild(d);
-      }
-      if (card.lastError && !diags.includes(card.lastError)) {
-        const errBox = document.createElement("div");
-        errBox.className = "card-error-banner";
-        errBox.textContent = card.lastError;
-        body.appendChild(errBox);
-      }
-
-      el.appendChild(body);
-      if (needsComputer) el.appendChild(installRow(handlers));
-    }
-
-    // Inline Follow-Up Input on owner/adopted agent cards when ran or stale
-    if (
-      kind === "agent" &&
-      !isProposal &&
-      (card.status === "ran" || card.status === "stale")
-    ) {
-      const fuBar = document.createElement("div");
-      fuBar.className = "card-followup-bar";
-      fuBar.addEventListener("pointerdown", (e) => e.stopPropagation());
-      fuBar.addEventListener("click", (e) => e.stopPropagation());
-
-      const fuInput = document.createElement("input");
-      fuInput.type = "text";
-      fuInput.className = "card-followup-input";
-      fuInput.setAttribute("aria-label", "Ask follow-up");
-      fuInput.placeholder = "Ask follow-up (resumes session)…";
-
-      const fuBtn = document.createElement("button");
-      fuBtn.type = "button";
-      fuBtn.className = "card-followup-send";
-      fuBtn.setAttribute("aria-label", "Send follow-up");
-      fuBtn.textContent = "↵";
-
-      const submitFollowUp = () => {
-        const val = fuInput.value.trim();
-        if (!val) return;
-        fuInput.value = "";
-        handlers.onFollowUp(card.id, val);
-      };
-
-      fuInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          e.stopPropagation();
-          submitFollowUp();
-        }
-      });
-      fuBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        submitFollowUp();
-      });
-
-      fuBar.appendChild(fuInput);
-      fuBar.appendChild(fuBtn);
-      el.appendChild(fuBar);
-    }
-
-    // Card Footer Bar (Proposals, /agent Send button)
-    const showAgentSend = kind === "agent" && state.canMessage && !isProposal;
-    if (isProposal || strangers || showAgentSend) {
-      const bar = document.createElement("div");
-      bar.className = "card-actions-bar";
-
-      if (isProposal || strangers) {
-        const who = card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
-        const note = document.createElement("span");
-        note.className = "proposal-note";
-        note.textContent = proposalSentence(card.author, who, trust === "changed_since_adopted");
-        bar.appendChild(note);
-        const adoptBtn = document.createElement("button");
-        adoptBtn.type = "button";
-        adoptBtn.className = "proposal-btn";
-        adoptBtn.textContent = "Adopt";
-        adoptBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onAdoptCard(card);
-        });
-        bar.appendChild(adoptBtn);
-      }
-
-      if (showAgentSend) {
-        const sendBtn = document.createElement("button");
-        sendBtn.type = "button";
-        sendBtn.className = "mini-btn";
-        sendBtn.textContent = "Send to agent";
-        sendBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onSendAgentCard(card);
-        });
-        bar.appendChild(sendBtn);
-      }
-
-      el.appendChild(bar);
-    }
-
-    if (hasVisualMedia && !framelessImg) {
-      const isVid = hasVideoMedia(card);
-      const tools = document.createElement("div");
-      tools.className = "img-floating-tools";
-      if (isPlayingVideo && handlers.onTogglePlayVideo) {
-        const stopEmbedBtn = document.createElement("button");
-        stopEmbedBtn.type = "button";
-        stopEmbedBtn.className = "img-tool-btn";
-        stopEmbedBtn.textContent = "■ Stop";
-        stopEmbedBtn.title = "Stop embedded player";
-        stopEmbedBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onTogglePlayVideo?.(card.id, false);
-        });
-        tools.appendChild(stopEmbedBtn);
-      }
-      const frameBtn = document.createElement("button");
-      frameBtn.type = "button";
-      frameBtn.className = "img-tool-btn";
-      frameBtn.dataset.toggleImageFrame = card.id;
-      const mediaNoun = isVid ? "video" : is3dModel ? "3D model" : "image";
-      frameBtn.textContent = isVid ? "Video only" : is3dModel ? "3D only" : "Image only";
-      frameBtn.title = `Hide the Tink card and show just the ${mediaNoun} on the board`;
-      frameBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        handlers.onToggleImageFrame?.(card);
-      });
-      tools.appendChild(frameBtn);
-
-      const preview = findPrimaryImagePreview(card, handlers);
-      const vidSource = findPrimaryVideoSourceUrl(card);
-      if (preview && !isVid) {
-        const zoomBtn = document.createElement("button");
-        zoomBtn.type = "button";
-        zoomBtn.className = "img-tool-btn";
-        zoomBtn.textContent = "⤢";
-        zoomBtn.title = "View full image";
-        zoomBtn.setAttribute("aria-label", "View full image");
-        zoomBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onOpenLightbox(preview.src, preview.alt);
-        });
-        tools.appendChild(zoomBtn);
-      } else if (vidSource) {
-        const openVidBtn = document.createElement("button");
-        openVidBtn.type = "button";
-        openVidBtn.className = "img-tool-btn";
-        openVidBtn.textContent = "↗";
-        openVidBtn.title = "Open video link";
-        openVidBtn.setAttribute("aria-label", "Open video link");
-        openVidBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onOpenLink(vidSource);
-        });
-        tools.appendChild(openVidBtn);
-      }
-      el.appendChild(tools);
-    }
-
-    // An answer that leans on Tinks elsewhere says so with a small mark; its far lines rest hidden.
-    const farN = farLineCount(card, state.spatialIndex);
-    if (farN > 0) {
-      const mark = document.createElement("button");
-      mark.type = "button";
-      mark.className = "far-mark";
-      mark.dataset.farCard = card.id;
-      mark.setAttribute("aria-pressed", String(Boolean(card.meta?.farLines)));
-      mark.textContent = `← ${farN}`;
-      mark.title = `Leans on ${farN} ${farN === 1 ? "Tink" : "Tinks"} elsewhere on the Field. Point here or select to see the ${farN === 1 ? "line" : "lines"}; press to keep ${farN === 1 ? "it" : "them"} shown.`;
-      el.appendChild(mark);
-    }
-
-    // 4-Side Pop-On-Connect Ports & Universal Resize Handles
-    appendFourSidePorts(el, card.id, snapSide, sourceSide);
-    appendCardResizeHandles(el, card.id);
-
-    if (existing) {
-      keepVideos(existing.el, el);
-      existing.el.replaceWith(el);
-    } else {
-      container.appendChild(el);
-    }
-    mountedCards.set(card.id, { el, sig: contentSig });
-    newlyMounted.push({ id: card.id, el });
   }
 
   // Measure actual rendered heights ONLY on newly mounted / content-updated cards!

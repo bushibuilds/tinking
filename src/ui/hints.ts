@@ -48,10 +48,11 @@ export function scopeSentence(s: CardScope): string {
 /** Reads the options at the start of the first line: `[key=value ...]`, one word for what it reads (`[all]`), in one pair of brackets or several. */
 export function lineOptions(firstLine: string): Record<string, string> {
   const out: Record<string, string> = {};
-  const m = firstLine.match(/^\s*\/?[\w?-]*((?:\s*\[[^\]]*\])+)/);
+  // The lookahead takes the leading spaces whole, so a line of spaces is read once.
+  const m = firstLine.match(/^(?=(\s*))\1\/?[\w?-]*((?:\s*\[[^\]]*\])+)/);
   if (!m) return out;
   let word = "";
-  for (const tok of m[1].split(/[\s,\[\]]+/)) {
+  for (const tok of m[2].split(/[\s,\[\]]+/)) {
     const i = tok.search(/[=:]/);
     if (i > 0) out[tok.slice(0, i).toLowerCase()] = tok.slice(i + 1);
     else if (!word && /^(all|field|box|wired|none)$/i.test(tok)) word = tok.toLowerCase() === "all" ? "field" : tok.toLowerCase();
