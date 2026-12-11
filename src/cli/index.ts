@@ -4,6 +4,7 @@ import { BRAND, BRAND_DISPLAY, VERSION } from "../constants.js";
 import { FieldStore } from "../engine/index.js";
 import { handleAppAdopt, startStdioMcpServer } from "../mcp/server.js";
 import { startWebServer } from "../mcp/web.js";
+import { login, openLink, previewPublish, publish, publishReportLines, unpublish } from "./cloud.js";
 import { installHarness, resolveSharedDataDir } from "./install.js";
 
 interface ParsedArgs {
@@ -93,7 +94,10 @@ function printHelp(): void {
     `  ${BRAND} web [--port 7420] [--data-dir <dir>]`,
     `  ${BRAND} demo [--field main] [--data-dir <dir>]`,
     `  ${BRAND} run [--field main] [--data-dir <dir>] [--adopt-all]`,
-    `  ${BRAND} open <file.field.json> [--port 7420] [--data-dir <dir>]   Import a Field file as a new Field`,
+    `  ${BRAND} open <file.field.json | link> [--port 7420] [--data-dir <dir>]   Import a Field file or a shared link as a new Field`,
+    `  ${BRAND} login --key <key> [--api <origin>] [--data-dir <dir>]   Sign in to publish (or set TINKING_KEY)`,
+    `  ${BRAND} publish <field> [--shelf] [--data-dir <dir>]   Put a Field up at a link (--shelf: also on the shelf)`,
+    `  ${BRAND} unpublish <field> [--data-dir <dir>]   Take a published Field down`,
     "",
     "Shared Data Directory:",
     `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
@@ -246,13 +250,52 @@ async function main(): Promise<void> {
       return;
     }
 
+    case "login": {
+      const key = getStringFlag(parsed.flags, "key") ?? process.env.TINKING_KEY?.trim();
+      if (!key) {
+        console.error(`Give your key: ${BRAND} login --key <your key> (or set TINKING_KEY).`);
+        process.exitCode = 1;
+        return;
+      }
+      const handle = await login(dataDir, { key, api: getStringFlag(parsed.flags, "api") });
+      console.log(`Signed in as @${handle}.`);
+      return;
+    }
+
+    case "publish": {
+      const field = parsed.positionals[0];
+      if (!field) throw new Error(`Usage: ${BRAND} publish <field> [--shelf]`);
+      const store = new FieldStore(dataDir);
+      const preview = previewPublish(store, dataDir, field);
+      for (const line of publishReportLines(preview.report)) console.log(line);
+      console.log("");
+      const { url } = await publish(store, dataDir, field, { listed: parsed.flags.shelf === true });
+      console.log(url);
+      return;
+    }
+
+    case "unpublish": {
+      const field = parsed.positionals[0];
+      if (!field) throw new Error(`Usage: ${BRAND} unpublish <field>`);
+      await unpublish(new FieldStore(dataDir), dataDir, field);
+      console.log("Taken down.");
+      return;
+    }
+
     case "open": {
       const file = parsed.positionals[0];
-      if (!file) throw new Error(`Usage: ${BRAND} open <file.field.json>`);
-      const raw = fs.readFileSync(path.resolve(file), "utf8");
+      if (!file) throw new Error(`Usage: ${BRAND} open <file.field.json | link>`);
       const store = new FieldStore(dataDir);
-      const hint = path.basename(file).replace(/\.field\.json$|\.json$/i, "");
-      const res = store.importField(raw, hint);
+      let res: { id: string; title: string; doc: { cards: unknown[] } };
+      if (/^https?:\/\//i.test(file)) {
+        const id = await openLink(store, file);
+        const doc = store.loadReadOnly(id);
+        res = { id, title: doc.title || id, doc };
+      } else {
+        const raw = fs.readFileSync(path.resolve(file), "utf8");
+        const hint = path.basename(file).replace(/\.field\.json$|\.json$/i, "");
+        res = store.importField(raw, hint);
+      }
       const port = getStringFlag(parsed.flags, "port") ?? "7420";
       console.log(`Imported "${res.title}" as Field ${res.id} (${res.doc.cards.length} cards) in ${dataDir}.`);
       console.log(`Open it: http://127.0.0.1:${port}/?field=${encodeURIComponent(res.id)}`);

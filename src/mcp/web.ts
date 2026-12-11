@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
 import { BRAND, VERSION } from "../constants.js";
+import { CloudRefusal, SIGN_IN_FIRST, cloudStatus, previewPublish, publish, readCloud, unpublish } from "../cli/cloud.js";
 import { DispatchSupervisor, FieldStore } from "../engine/index.js";
 import { ensurePdfPreview, readPdfPageImage } from "./pdf-preview.js";
 import {
@@ -21,13 +22,13 @@ export interface WebServerHandle {
 
 const MAX_BODY_BYTES = 30 * 1024 * 1024;
 
-function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+function readJsonBody(req: http.IncomingMessage, cap = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
     req.on("data", (chunk: Buffer) => {
       total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
+      if (total > cap) {
         reject(new Error("Request body too large"));
         req.destroy();
         return;
@@ -85,6 +86,87 @@ function parseByteRange(
     if (end < start) return "invalid";
   }
   return { start, end };
+}
+
+/** Body caps of the cloud doors: the publish door carries a base64 picture of at most 600 KB. */
+const CLOUD_BODY_CAP = 64 * 1024;
+const CLOUD_PUBLISH_BODY_CAP = 1024 * 1024;
+
+/**
+ * The guard of the doors that reach the cloud: only the app's own page on this computer.
+ * The Host must be this server's own address (no other name pointing here), an Origin, when
+ * sent, must be the same, a browser's cross-site request is refused, and a POST must be JSON
+ * (a plain form from another page cannot send that without asking first).
+ */
+function localRequestAllowed(req: http.IncomingMessage, port: number): boolean {
+  const own = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  const host = String(req.headers.host ?? "").toLowerCase();
+  if (!own.has(host)) return false;
+  const origin = req.headers.origin;
+  if (origin !== undefined && ![...own].some((h) => String(origin).toLowerCase() === `http://${h}`)) return false;
+  const site = req.headers["sec-fetch-site"];
+  if (site !== undefined && site !== "same-origin" && site !== "none") return false;
+  if (req.method === "POST" && !/^application\/json\b/i.test(String(req.headers["content-type"] ?? ""))) return false;
+  return true;
+}
+
+async function handleCloudDoor(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  pathname: string,
+  urlObj: URL,
+  store: FieldStore,
+  dataDir: string,
+): Promise<void> {
+  const method = req.method ?? "GET";
+  try {
+    if (pathname === "/api/cloud" && method === "GET") {
+      const field = urlObj.searchParams.get("field") ?? undefined;
+      sendJson(res, 200, cloudStatus(store, dataDir, field || undefined));
+      return;
+    }
+    const door = pathname.slice("/api/cloud/".length);
+    if (method !== "POST" || !["preview", "publish", "unpublish"].includes(door) || pathname !== `/api/cloud/${door}`) {
+      sendJson(res, 404, { error: "Not found" });
+      return;
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = await readJsonBody(req, door === "publish" ? CLOUD_PUBLISH_BODY_CAP : CLOUD_BODY_CAP);
+    } catch (e) {
+      const big = e instanceof Error && /too large/.test(e.message);
+      sendJson(res, big ? 413 : 400, { error: big ? "That is more than this door takes." : "That is not readable JSON." });
+      return;
+    }
+    if (!readCloud(dataDir)) {
+      sendJson(res, 409, { error: SIGN_IN_FIRST });
+      return;
+    }
+    const field = typeof body.field === "string" ? body.field : "";
+    if (door === "preview") {
+      sendJson(res, 200, previewPublish(store, dataDir, field));
+      return;
+    }
+    if (door === "publish") {
+      let picturePng: Buffer | null = null;
+      if (typeof body.picturePng === "string" && /^[A-Za-z0-9+/=\s]*$/.test(body.picturePng)) {
+        const buf = Buffer.from(body.picturePng, "base64");
+        const magic = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+        if (buf.byteLength >= 8 && magic.every((b, i) => buf[i] === b)) picturePng = buf;
+      }
+      const { url } = await publish(store, dataDir, field, { listed: body.listed === true, picturePng });
+      sendJson(res, 200, { url });
+      return;
+    }
+    await unpublish(store, dataDir, field);
+    sendJson(res, 200, { ok: true });
+  } catch (e) {
+    if (e instanceof CloudRefusal) {
+      sendJson(res, e.status, { error: e.message });
+      return;
+    }
+    sendJson(res, 400, { error: "That could not be done." });
+  }
 }
 
 export async function startWebServer(opts: {
@@ -210,6 +292,7 @@ export async function startWebServer(opts: {
   }, 20_000);
   keepalive.unref();
 
+  let boundPort = port;
   const server = http.createServer(async (req, res) => {
     try {
       const method = req.method ?? "GET";
@@ -376,6 +459,15 @@ export async function startWebServer(opts: {
         return;
       }
 
+      if (pathname === "/api/cloud" || pathname.startsWith("/api/cloud/")) {
+        if (!localRequestAllowed(req, boundPort)) {
+          sendJson(res, 403, { error: "This door only answers the app on this computer." });
+          return;
+        }
+        await handleCloudDoor(req, res, pathname, urlObj, store, opts.dataDir);
+        return;
+      }
+
       if (method === "POST" && pathname === "/api/sync") {
         const body = await readJsonBody(req);
         const fieldName = typeof body.field === "string" && body.field ? body.field : "main";
@@ -506,6 +598,7 @@ export async function startWebServer(opts: {
 
   const addr = server.address();
   const actualPort = typeof addr === "object" && addr ? addr.port : port;
+  boundPort = actualPort;
   const url = `http://127.0.0.1:${actualPort}`;
 
   const close = async (): Promise<void> => {
