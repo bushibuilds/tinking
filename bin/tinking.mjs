@@ -11870,6 +11870,32 @@ function listActivePresence(dataDir) {
   return active;
 }
 
+// src/types.ts
+var FIELD_BACKDROPS = [
+  { id: "white", label: "White", color: "#ffffff" },
+  { id: "bone", label: "Bone", color: "#ebe6da" },
+  { id: "fog", label: "Fog", color: "#d9dcde" },
+  { id: "sky", label: "Sky", color: "#cfe1f2" },
+  { id: "sage", label: "Sage", color: "#d3e0cf" },
+  { id: "butter", label: "Butter", color: "#f6e7a6" },
+  { id: "rose", label: "Rose", color: "#f3cfd3" },
+  { id: "clay", label: "Clay", color: "#c9a27c" },
+  { id: "blueprint", label: "Blueprint", color: "#1f4e8c" },
+  { id: "forest", label: "Forest", color: "#22382c" },
+  { id: "graphite", label: "Graphite", color: "#2b2b29" },
+  { id: "black", label: "Black", color: "#0c0c0b" }
+];
+function parseFieldBackdrop(value) {
+  const raw = typeof value === "string" ? value : value && typeof value === "object" ? value.color : null;
+  if (typeof raw !== "string") return null;
+  const v = raw.trim().toLowerCase();
+  const named = FIELD_BACKDROPS.find((b) => b.id === v || b.label.toLowerCase() === v);
+  if (named) return { color: named.color };
+  const short = v.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/);
+  if (short) return { color: `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` };
+  return /^#[0-9a-f]{6}$/.test(v) ? { color: v } : null;
+}
+
 // src/engine/spatial.ts
 function boxContainsPoint(box, cx, cy) {
   return cx >= box.x && cx <= box.x + box.w && cy >= box.y && cy <= box.y + box.h;
@@ -14773,6 +14799,7 @@ function cloneDocForMutation(doc) {
     updatedAt: doc.updatedAt,
     ...doc.autoDispatchPaused ? { autoDispatchPaused: true } : {},
     ...doc.defaults ? { defaults: { ...doc.defaults } } : {},
+    ...doc.backdrop ? { backdrop: { ...doc.backdrop } } : {},
     camera: { ...doc.camera },
     cards: doc.cards.map((c) => ({
       ...c,
@@ -14856,6 +14883,7 @@ var FieldStore = class {
         updatedAt: parsed.updatedAt || (/* @__PURE__ */ new Date()).toISOString(),
         ...parsed.autoDispatchPaused ? { autoDispatchPaused: true } : {},
         ...parsed.defaults ? { defaults: parsed.defaults } : {},
+        ...parseFieldBackdrop(parsed.backdrop) ? { backdrop: parseFieldBackdrop(parsed.backdrop) } : {},
         camera: parsed.camera || { x: 0, y: 0, zoom: 1 },
         cards: Array.isArray(parsed.cards) ? parsed.cards : [],
         boxes: Array.isArray(parsed.boxes) ? parsed.boxes : [],
@@ -17526,6 +17554,15 @@ ${excerpts.join("\n\n")}` : {
       const doc = this.load(fieldName);
       doc.autoDispatchPaused = paused;
       return this.save(doc, false);
+    });
+  }
+  /** Gives the Field a backdrop of its own, or with null takes it back to the default. */
+  setBackdrop(fieldName, backdrop) {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      if (backdrop) doc.backdrop = { color: backdrop.color };
+      else delete doc.backdrop;
+      return this.save(doc, true);
     });
   }
   setFieldDefaults(fieldName, defaults) {
@@ -33871,7 +33908,8 @@ var DELTA_ELIGIBLE_ACTIONS = /* @__PURE__ */ new Set([
   "delete_wire",
   "toggle_todo",
   "set_auto_pause",
-  "set_field_defaults"
+  "set_field_defaults",
+  "set_backdrop"
 ]);
 function loadDocFast(store, fieldName) {
   const maybeReadOnly = store.loadReadOnly;
@@ -34026,6 +34064,9 @@ function buildFieldSyncDelta(beforeDoc, afterDoc, baseRevision, action, supervis
   }
   if (action === "set_field_defaults") {
     delta.defaults = afterDoc.defaults;
+  }
+  if (action === "set_backdrop") {
+    delta.backdrop = afterDoc.backdrop ?? null;
   }
   if (supervisor) {
     delta.activeDispatches = supervisor.listActive(afterDoc.name);
@@ -34423,6 +34464,13 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
       } else {
         store.setAutoDispatchPaused(fieldName, paused, Boolean(input.cancelActive));
       }
+      onFieldChanged?.(fieldName);
+      return finishSync();
+    }
+    case "set_backdrop": {
+      const wanted = input.backdrop === null || input.backdrop === void 0 || input.backdrop === "" ? null : parseFieldBackdrop(input.backdrop);
+      if (input.backdrop && !wanted) throw new Error("set_backdrop needs a name (" + FIELD_BACKDROPS.map((b) => b.id).join(", ") + ") or a #rrggbb colour");
+      store.setBackdrop(fieldName, wanted);
       onFieldChanged?.(fieldName);
       return finishSync();
     }
@@ -35474,6 +35522,32 @@ ${rows.join("\n")}`
     }
   );
   server.registerTool(
+    "field_backdrop",
+    {
+      title: "Set Field Backdrop",
+      description: "Give a Field a backdrop of its own: the colour everything on it is laid on, saved with the Field. A name (" + FIELD_BACKDROPS.map((b) => b.id).join(", ") + ") or any #rrggbb colour; 'default' takes it back. Use it when the Field has a mood or a subject a colour helps to say; leave it alone otherwise.",
+      inputSchema: {
+        field: external_exports.string().optional().describe("Field name (defaults to 'main')"),
+        backdrop: external_exports.string().describe("A backdrop name, a #rrggbb colour, or 'default'")
+      },
+      _meta: INLINE_META
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const reset = /^(default|none|reset)$/i.test(args.backdrop.trim());
+      const wanted = reset ? null : parseFieldBackdrop(args.backdrop);
+      if (!reset && !wanted) throw new Error(`Not a backdrop: ${args.backdrop}. Use one of ${FIELD_BACKDROPS.map((b) => b.id).join(", ")}, a #rrggbb colour, or 'default'.`);
+      store.setBackdrop(fieldName, wanted);
+      touch(fieldName, "field_backdrop");
+      onFieldChanged?.(fieldName);
+      const snapshot = enrichWithRuntime(store, fieldName, supervisor);
+      return {
+        content: [{ type: "text", text: wanted ? `\`${fieldName}\` is now on ${wanted.color}.` : `\`${fieldName}\` is back on the default backdrop.` }],
+        structuredContent: asRecord(snapshot)
+      };
+    }
+  );
+  server.registerTool(
     "app_sync",
     {
       title: "App Sync",
@@ -35500,6 +35574,7 @@ ${rows.join("\n")}`
           "reset_session",
           "set_auto_pause",
           "set_field_defaults",
+          "set_backdrop",
           "chat_send",
           "chat_drop_card",
           "chat_clear",
