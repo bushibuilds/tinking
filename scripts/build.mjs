@@ -164,6 +164,24 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
   console.log(`Built dist/canvas.html (${(Buffer.byteLength(finalHtml) / 1024).toFixed(1)} KB)`);
 }
 
+// 1b. Publishing, on its own: dist/publish.js, served by `tinking web` at /publish.js and loaded by
+// the page only when the cloud is configured. One classic script, nothing imported, its own CSS.
+const publishEntry = path.join(root, "src/ui/publish.ts");
+if (fs.existsSync(publishEntry)) {
+  await esbuild.build({
+    stdin: { contents: 'import { registerPublish } from "./publish.ts"; registerPublish();', resolveDir: path.dirname(publishEntry), loader: "ts" },
+    bundle: true,
+    format: "iife",
+    platform: "browser",
+    target: ["es2022"],
+    minify: true,
+    legalComments: "none",
+    outfile: path.join(distDir, "publish.js"),
+    define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
+  });
+  console.log(`Built dist/publish.js (${(fs.statSync(path.join(distDir, "publish.js")).size / 1024).toFixed(1)} KB)`);
+}
+
 // 2. Bundle CLI + MCP Server into bin/tinking.mjs (remove any stale legacy bundle in bin/)
 const cliEntry = path.join(root, "src/cli/index.ts");
 if (fs.existsSync(cliEntry)) {

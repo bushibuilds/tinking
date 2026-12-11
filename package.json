@@ -26,6 +26,7 @@
   "files": [
     "bin/",
     "dist/canvas.html",
+    "dist/publish.js",
     "assets/",
     "docs/SPEC.md",
     "README.md",

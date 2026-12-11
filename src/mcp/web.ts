@@ -12,6 +12,7 @@ import {
   handleAppAdopt,
   handleAppSync,
   readCanvasHtml,
+  resolveCanvasHtmlPath,
 } from "./server.js";
 
 export interface WebServerHandle {
@@ -326,6 +327,18 @@ export async function startWebServer(opts: {
           "Cache-Control": "no-store",
         });
         res.end(html);
+        return;
+      }
+
+      // Publishing's own script, next to the page (dist/publish.js), loaded only when signed in.
+      if (method === "GET" && pathname === "/publish.js") {
+        const file = path.join(path.dirname(resolveCanvasHtmlPath()), "publish.js");
+        if (!fs.existsSync(file)) {
+          sendJson(res, 404, { error: "Not found" });
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(fs.readFileSync(file));
         return;
       }
 
