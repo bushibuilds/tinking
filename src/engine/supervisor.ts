@@ -15,6 +15,7 @@ import { isSafeSessionId, resolveAgentConfig } from "./harnesses.js";
 import { computeCardTrust, computeWireTrust, sha256 } from "./hash.js";
 import { parseCard } from "./parser.js";
 import {
+  fenceText,
   compileSubgraph,
   type FieldStore,
   formatTrustedBlocks,
@@ -82,7 +83,8 @@ function formatWiredContextOnly(
             }
           })();
     if (serialized) {
-      parts.push(`## Input (from wired cards)\n\`\`\`json\n${serialized}\n\`\`\``);
+      // The same fence as every other untrusted text: longer than any run of backticks inside it.
+      parts.push(`## Input (from wired cards)\n${fenceText(serialized, "json")}`);
     }
   }
   if (trusted.length > 0) {

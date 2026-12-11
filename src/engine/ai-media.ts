@@ -94,7 +94,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
  */
 export function quoteForPrompt(value: string, max = 120): string {
   // eslint-disable-next-line no-control-regex
-  let s = String(value).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim();
+  // Controls and line separators become a space; the marks that reorder how a line reads are dropped.
+  let s = String(value).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim();
   if (s.length > max) {
     // Never cut between the two halves of a surrogate pair.
     const end = /[\uD800-\uDBFF]/.test(s[max - 1] ?? "") ? max - 1 : max;
