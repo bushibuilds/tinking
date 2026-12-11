@@ -404,10 +404,14 @@ function prepare(store: FieldStore, dataDir: string, fieldId: string): Prepared 
   return { cfg, slug, url: `${cfg.api}/@${cfg.handle}/${slug}`, field, files, report, revision: doc.revision ?? 0 };
 }
 
-/** What the Publish dialog shows: the link, the report, the kernel's picture of the board. */
-export function previewPublish(store: FieldStore, dataDir: string, field: string): { url: string; report: PublishReport; picture: string } {
+/** What the Publish dialog shows: the link, the report, the kernel's picture of the board, and the title it goes up under. */
+export function previewPublish(
+  store: FieldStore,
+  dataDir: string,
+  field: string,
+): { url: string; report: PublishReport; picture: string; title: string } {
   const p = prepare(store, dataDir, field);
-  return { url: p.url, report: p.report, picture: fieldPictureSvg(p.field) };
+  return { url: p.url, report: p.report, picture: fieldPictureSvg(p.field), title: p.field.title };
 }
 
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
