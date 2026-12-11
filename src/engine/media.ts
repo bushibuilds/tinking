@@ -219,6 +219,27 @@ function extractTextExcerpt(
     : text.slice(0, MAX_TEXT_EXCERPT_CHARS);
 }
 
+/** The id storeAssetBuffer gives these bytes under this name, without writing anything. */
+export function deriveAssetId(
+  filename: string,
+  mimeType: string,
+  buffer: Uint8Array,
+): { assetId: string; safeName: string; resolvedMime: string } {
+  let safeName = sanitizeFilename(filename);
+  const resolvedMime =
+    mimeType && mimeType !== "application/octet-stream"
+      ? mimeType.split(";")[0]!.trim().toLowerCase()
+      : inferMimeType(safeName);
+
+  if (!path.extname(safeName)) {
+    const inferredExt = extFromMime(resolvedMime);
+    if (inferredExt) safeName += inferredExt;
+  }
+
+  const hash10 = createHash("sha256").update(buffer).digest("hex").slice(0, 10);
+  return { assetId: `${hash10}-${safeName}`, safeName, resolvedMime };
+}
+
 export function storeAssetBuffer(
   dataDir: string,
   filename: string,
@@ -236,19 +257,7 @@ export function storeAssetBuffer(
     );
   }
 
-  let safeName = sanitizeFilename(filename);
-  const resolvedMime =
-    mimeType && mimeType !== "application/octet-stream"
-      ? mimeType.split(";")[0]!.trim().toLowerCase()
-      : inferMimeType(safeName);
-
-  if (!path.extname(safeName)) {
-    const inferredExt = extFromMime(resolvedMime);
-    if (inferredExt) safeName += inferredExt;
-  }
-
-  const hash10 = createHash("sha256").update(buffer).digest("hex").slice(0, 10);
-  const assetId = `${hash10}-${safeName}`;
+  const { assetId, safeName, resolvedMime } = deriveAssetId(filename, mimeType, buffer);
 
   const assetsDir = path.join(path.resolve(dataDir), "assets");
   fs.mkdirSync(assetsDir, { recursive: true });

@@ -7,6 +7,7 @@
 // be a published Field are refused with one plain sentence (PublishRefusal).
 import { CARD_COLORS, WIRE_KINDS } from "../constants.js";
 import { matchCommand } from "./commands.js";
+import { fieldHeadline } from "./headline.js";
 import { parseFieldBackdrop } from "../types.js";
 import type {
   AskOption,
@@ -682,7 +683,6 @@ function roleOf(text: string): CardRole {
 const PATH_RE = [
   /(?<![\w.~/-])\/Users\/[^/\s]+\//,
   /(?<![\w.~/-])\/home\/[^/\s]+\//,
-  /(?<![\w~])~\//,
   /(?<![\w])[A-Za-z]:\\Users\\[^\\\s]+\\/i,
 ];
 const KEY_RE = [
@@ -695,7 +695,10 @@ const KEY_RE = [
   /(?<![A-Za-z])(?:key|token|secret|password)\s*[=:]\s*\S{16,}/i,
 ];
 
-/** What the leak scan finds in one piece of text: a home folder, something shaped like a secret. */
+/**
+ * What the leak scan finds in one piece of text: a home folder that names a person, something
+ * shaped like a secret. `~/` alone names nobody, so it is not flagged: a warning has to mean something.
+ */
 export function leakKinds(text: string): Array<"path" | "key"> {
   const out: Array<"path" | "key"> = [];
   if (PATH_RE.some((r) => r.test(text))) out.push("path");
@@ -762,7 +765,7 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
   const candidate = {
     published: 1,
     name: slugOf(doc.name),
-    title: (doc.title || doc.name || "").slice(0, L.title),
+    title: fieldHeadline({ name: doc.name, title: doc.title, cards: doc.cards, wires: doc.wires }).title.slice(0, L.title),
     ...(doc.backdrop ? { backdrop: doc.backdrop } : {}),
     cards,
     boxes: doc.boxes.map((b: Box) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color })),
