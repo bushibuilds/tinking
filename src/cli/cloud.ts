@@ -610,7 +610,7 @@ export function publishReportLines(r: PublishReport): string[] {
   const tinks = plural(r.tinks, "Tink", "Tinks");
   rows.push([r.wires ? `${tinks} and ${plural(r.wires, "wire", "wires")}, as they look now` : `${tinks}, as they look now`, sizeText(r.docBytes)]);
   rows.push(r.files.length ? [plural(r.files.length, "picture or file", "pictures and files"), sizeText(r.fileBytes)] : ["No pictures or files", ""]);
-  if (r.tables) rows.push([`${plural(r.tables, "table", "tables")}, with their last results`, ""]);
+  if (r.tables) rows.push([r.tables === 1 ? "1 table, with its last results" : `${r.tables} tables, with their last results`, ""]);
   if (r.chats) rows.push([`${plural(r.chats, "chat", "chats")}, with ${r.chats === 1 ? "its" : "their"} messages`, ""]);
   const width = Math.max(...rows.map(([a]) => a.length)) + 3;
   const lines = ["What goes up", ...rows.map(([a, b]) => `  ${b ? a.padEnd(width) + b : a}`)];

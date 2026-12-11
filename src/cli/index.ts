@@ -297,7 +297,7 @@ async function main(): Promise<void> {
         res = store.importField(raw, hint);
       }
       const port = getStringFlag(parsed.flags, "port") ?? "7420";
-      console.log(`Imported "${res.title}" as Field ${res.id} (${res.doc.cards.length} cards) in ${dataDir}.`);
+      console.log(`Imported "${res.title}" as Field ${res.id} (${res.doc.cards.length === 1 ? "1 Tink" : `${res.doc.cards.length} Tinks`}) in ${dataDir}.`);
       console.log(`Open it: http://127.0.0.1:${port}/?field=${encodeURIComponent(res.id)}`);
       console.log(`(Start the app first if it is not running: ${BRAND} web)`);
       return;
