@@ -31,7 +31,7 @@ import {
   withFieldLockAsync,
 } from "./runtime.js";
 import { resolveFieldOverlaps } from "./spatial.js";
-import { runEnds, runSaw, runStarts, sessionHarnessOf } from "./run-sight.js";
+import { newRunId, runEnds, runSaw, runStarts, sweepOldRuns } from "./run-sight.js";
 import { mediaLeftOutNotice, prepareAiMedia, sweepAiFiles, TOOLS_WITHHELD_NOTICE, type PreparedMedia } from "./ai-media.js";
 
 /**
@@ -153,8 +153,11 @@ export class DispatchSupervisor {
     this.store = store;
     this.onUpdate = opts?.onUpdate;
     this.defaultCwd = opts?.defaultCwd ?? hostCwd();
-    // Run folders of PDF copies left by a process that died mid-run.
-    if (LOCAL_MACHINE) sweepAiFiles(store.getDataDir());
+    // Run folders of PDF copies left by a process that died mid-run, and run-sight files a week old.
+    if (LOCAL_MACHINE) {
+      sweepAiFiles(store.getDataDir());
+      sweepOldRuns(store.getDataDir());
+    }
   }
 
   private notify(fieldName: string): void {
@@ -708,18 +711,23 @@ export class DispatchSupervisor {
     const leftOutNotice = prepared
       ? mediaLeftOutNotice(prepared.leftOutPictures, prepared.leftOutDocuments)
       : null;
-    // What this run is shown through its own Field tools, as well as in its prompt (run-sight.ts).
+    // What this run is shown through its own Field tools, as well as in its prompt (run-sight.ts):
+    // one file for this run, under an id its Field tools are given.
     const dataDir = this.store.getDataDir();
-    if (LOCAL_MACHINE) {
-      runStarts(dataDir, {
-        field: job.fieldName,
-        cardId: job.cardId,
-        harness: sessionHarnessOf(prep.resolved.harnessId),
-        saw: prep.sawCommandOutput ? "command" : "model",
-      }, PID);
-    }
-    const sawCommand = () => LOCAL_MACHINE && runSaw(dataDir, job.fieldName, job.cardId) === "command";
+    const runId = LOCAL_MACHINE ? newRunId() : undefined;
+    let recorded = false;
+    // A run's file gone before its end (removed by hand, unreadable) counts as having seen it.
+    const sawCommand = () => recorded && runSaw(dataDir, runId!) !== "model";
     try {
+      if (runId) {
+        try {
+          runStarts(dataDir, runId, { field: job.fieldName, cardId: job.cardId, saw: prep.sawCommandOutput ? "command" : "model" });
+          recorded = true;
+        } catch (err) {
+          // Without it, what the run's tools show it could not reach its answer: it does not start.
+          throw new Error(`This run could not be recorded (${err instanceof Error ? err.message : String(err)}), so it did not start.`);
+        }
+      }
       const result = await prep.resolved.adapter.run({
         cardId: job.cardId,
         fieldName: job.fieldName,
@@ -748,6 +756,7 @@ export class DispatchSupervisor {
         ...(prep.withholdTools.length > 0 ? { withholdTools: prep.withholdTools } : {}),
         ...(prep.scoped ? { scoped: true } : {}),
         ...(prep.sawCommandOutput ? { sawCommandOutput: true } : {}),
+        ...(runId ? { runId } : {}),
       });
 
       if (activeJob.canceled) return;
@@ -874,7 +883,7 @@ export class DispatchSupervisor {
           };
           if (!prep.isChat) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`);
           resolveFieldOverlaps(doc);
-          this.store.save(doc, false);
+          this.store.saveRunEnd(doc);
           // The run's result is now on the card: Redo must never restore an older copy over it.
           this.store.clearRedo(job.fieldName);
         },
@@ -922,13 +931,13 @@ export class DispatchSupervisor {
             const card = doc.cards.find((c) => c.id === job.cardId);
             if (!card || card.meta?.sessionSawCommand) return;
             card.meta = { ...(card.meta ?? {}), sessionSawCommand: true };
-            this.store.save(doc, false);
+            this.store.saveRunEnd(doc);
           });
         } catch {
           // The Field is gone: nothing to carry.
         }
       }
-      if (LOCAL_MACHINE) runEnds(dataDir, job.fieldName, job.cardId);
+      if (runId) runEnds(dataDir, runId);
     }
   }
 }

@@ -501,12 +501,12 @@ describe("Harness arguments (no process is started)", () => {
     assert.equal(stdin, null);
     assert.deepEqual(args, [
       "-p", "--output-format", "json", "--model", "sonnet", "--effort", "low",
-      ...buildClaudeMcpArgs(base.dataDir, { run: "f:c" }), "--session-id", base.sessionId, "--", base.prompt,
+      ...buildClaudeMcpArgs(base.dataDir), "--session-id", base.sessionId, "--", base.prompt,
     ]);
     const withDir = buildClaudeInvocation({ ...base, dataDir: "/data/dir" });
     assert.deepEqual(withDir.args, [
       "-p", "--output-format", "json", "--model", "sonnet", "--effort", "low",
-      ...buildClaudeMcpArgs("/data/dir", { run: "f:c" }), "--session-id", base.sessionId, "--", base.prompt,
+      ...buildClaudeMcpArgs("/data/dir"), "--session-id", base.sessionId, "--", base.prompt,
     ]);
   });
 
@@ -1216,7 +1216,7 @@ describe("v0.7.1: videos are named, never shown; linked PDFs are files", () => {
       const { args } = buildClaudeInvocation(params);
       assert.deepEqual(args, [
         "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "sonnet",
-        "--effort", "low", ...buildClaudeMcpArgs("/data/dir", { run: "f:c" }), "--add-dir", dir, "--session-id", params.sessionId!,
+        "--effort", "low", ...buildClaudeMcpArgs("/data/dir"), "--add-dir", dir, "--session-id", params.sessionId!,
       ]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -1282,14 +1282,14 @@ describe("Judge 1: link and file tools are off when the prompt holds content the
       sessionId: "11111111-2222-3333-4444-555555555555", resumed: true, turn: 2, cwd: "/tmp",
       signal: new AbortController().signal,
     };
-    const off = { withhold: CLAUDE_TOOLS_WITHHELD_ON_UNTRUSTED, run: "f:c" };
+    const off = { withhold: CLAUDE_TOOLS_WITHHELD_ON_UNTRUSTED };
     assert.deepEqual(buildClaudeInvocation({ ...base, withholdTools: CLAUDE_TOOLS_WITHHELD_ON_UNTRUSTED }).args, [
       "-p", "--output-format", "json", "--model", "sonnet", "--effort", "low",
       ...mcpArgsFor("/d", off), "--resume", base.sessionId!, "--", "P",
     ]);
     assert.deepEqual(buildClaudeInvocation(base).args, [
       "-p", "--output-format", "json", "--model", "sonnet", "--effort", "low",
-      ...mcpArgsFor("/d", { run: "f:c" }), "--resume", base.sessionId!, "--", "P",
+      ...mcpArgsFor("/d"), "--resume", base.sessionId!, "--", "P",
     ]);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tk-withhold-"));
     try {
@@ -1300,7 +1300,8 @@ describe("Judge 1: link and file tools are off when the prompt holds content the
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
-    for (const t of OUTBOUND) assert.ok(getHarnessAdapter("claude")?.withheldOnUntrusted?.includes(t), t);
+    // The run's own server; every tool of a server named "tinking" is refused to every run.
+    for (const t of OUTBOUND.filter((t) => t.startsWith("mcp__tinking-run__"))) assert.ok(getHarnessAdapter("claude")?.withheldOnUntrusted?.includes(t), t);
     assert.equal(getHarnessAdapter("codex")?.withheldOnUntrusted, undefined, "Codex is given no tinking tools by Tinking");
     assert.equal(getHarnessAdapter("agy")?.withheldOnUntrusted, undefined, "Antigravity is given no tinking tools by Tinking");
   });

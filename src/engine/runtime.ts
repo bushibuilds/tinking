@@ -2349,11 +2349,10 @@ function settleTitleMarks(doc: FieldDocument, prev: FieldDocument | null): void 
  * it wrote. A mark is only ever raised here. `theirsOnly`: a person's batch that carries some
  * items under an agent's name; only those items are the agent's.
  */
-function markAgentWrites(doc: FieldDocument, prev: FieldDocument | null, origin: Origin, theirsOnly: boolean): Map<string, string> {
+function markAgentWrites(doc: FieldDocument, prev: FieldDocument | null, origin: Origin, theirsOnly: boolean): void {
   const cardWas = new Map((prev?.cards ?? []).map((c) => [c.id, c]));
   const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const skip = (x: { author?: string }) => theirsOnly && (x.author ?? "user") === "user";
-  const personHad = new Map<string, string>();
   for (const c of doc.cards) {
     if (skip(c)) continue;
     const was = cardWas.get(c.id);
@@ -2361,8 +2360,6 @@ function markAgentWrites(doc: FieldDocument, prev: FieldDocument | null, origin:
       !was || was.text !== c.text ||
       !same(was.meta?.attachments, c.meta?.attachments) || !same(was.meta?.unfurls, c.meta?.unfurls) ||
       !same(was.meta?.askOptions, c.meta?.askOptions);
-    // The first mark on a person's own Tink: what they had, so their putting it back clears it.
-    if (wroteText && was && was.author === "user" && !originOf(was.meta?.textOrigin)) personHad.set(c.id, wordsOf(was));
     if (wroteText) markWrittenText(c, origin);
     if (hasOutput(c) && !(was && sameRunOutput(was, c))) {
       setOutputOrigin(c, strongestOrigin(originOf(c.meta?.outputOrigin), origin));
@@ -2378,7 +2375,6 @@ function markAgentWrites(doc: FieldDocument, prev: FieldDocument | null, origin:
     if (skip(w)) continue;
     if (w.label && wireWas.get(w.id) !== w.label) w.labelOrigin = strongestOrigin(originOf(w.labelOrigin), origin);
   }
-  return personHad;
 }
 
 /** A Tink's words: its text and the files and links on it (a short hash). */
@@ -2389,35 +2385,75 @@ function wordsOf(c: Card): string {
 }
 
 /**
- * Two notes on a Tink only the store writes; whatever a write, a page or a file carries for
- * them is ignored (each is taken from the Field as stored, or from this write's own work):
- * - personHad: the words a person had when an agent first marked their Tink. When a person's
- *   own write puts exactly those words back, the mark goes (an agent cannot hold a person's
- *   note back for good). Only a person's write clears, and only back to that exact state.
- * - ownFollowUp: the follow-up a person appended to a Tink (a hash of that last turn). A
- *   resumed turn gives it as the task, the owner's words, though the Tink's text is marked.
+ * What kind of save this is (FieldStore.saveKind). It decides who may set what:
+ * - person: a person's own write (the page's sync, the CLI, the store as "user");
+ * - agent: an agent's write through a tool (FieldStore.asAgent);
+ * - restore: undo or redo, which puts back exactly what the restored state had;
+ * - runEnd: the supervisor writing a run's end; reset: a Tink's session started over;
+ * - engine: every other save (runs of commands and worked-out Tinks, layout, presence…).
  */
-function settleOwnWords(doc: FieldDocument, prev: FieldDocument | null, remembered: Map<string, string>, by: "person" | "agent" | "engine"): void {
+export type SaveKind = "person" | "agent" | "restore" | "runEnd" | "reset" | "engine";
+
+/**
+ * Three notes on a Tink only the store writes. Whatever a write, a page or a file carries for
+ * them is ignored: each is the Field's stored value unless this kind of save may set it, and a
+ * Tink new to this file (an import, a copy) starts with none.
+ * - personHad: a person's own words on a Tink (a hash of its text, files and links), set by the
+ *   person's own write of an unmarked Tink. When an agent has since marked it and the person's
+ *   own write puts exactly those words back, the mark goes. Only a person's write sets or uses it.
+ * - ownFollowUp: the turn a person's own write appended (a hash). A resumed turn gives it as the
+ *   task, the owner's words, though the Tink's text is marked. Only a person's write sets it.
+ * - sessionSawCommand: the Tink's session was shown a command's output. Only a run's end sets
+ *   it, only starting the session over clears it.
+ * A restore takes all three, and the marks, as the restored state had them (FieldStore.writeDoc).
+ */
+function settleStoreOnly(doc: FieldDocument, prev: FieldDocument | null, kind: SaveKind): void {
+  if (kind === "restore") {
+    // The one thing a restore does not take back: a session that has seen a command's output and
+    // goes on (the restored state names the same session) still has. Only a reset clears it.
+    const sessionWas = new Map((prev?.cards ?? []).map((c) => [c.id, c.meta]));
+    for (const c of doc.cards) {
+      const was = sessionWas.get(c.id);
+      if (was?.sessionSawCommand && !c.meta?.sessionSawCommand && was.sessionId && c.meta?.sessionId === was.sessionId) {
+        c.meta = { ...c.meta, sessionSawCommand: true };
+      }
+    }
+    return;
+  }
   const cardWas = new Map((prev?.cards ?? []).map((c) => [c.id, c]));
+  const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   for (const c of doc.cards) {
     const was = cardWas.get(c.id);
-    const incoming = c.meta && ("personHad" in c.meta || "ownFollowUp" in c.meta);
-    if (!was && !incoming && !remembered.has(c.id)) continue;
-    let had = remembered.get(c.id) ?? (originOf(was?.meta?.textOrigin) ? was?.meta?.personHad : undefined);
+    const m = c.meta;
+    const carries = !!m && ("personHad" in m || "ownFollowUp" in m || "sessionSawCommand" in m);
+    if (!was && !carries && !(kind === "person" && c.author === "user")) continue;
+    let had = was?.meta?.personHad;
     let follow = was?.meta?.ownFollowUp;
-    if (by !== "agent" && was && c.text !== was.text && c.text.startsWith(was.text)) {
+    const saw = kind === "runEnd" || kind === "reset" ? m?.sessionSawCommand : was?.meta?.sessionSawCommand;
+    if (kind === "person" && was && c.text !== was.text && c.text.startsWith(was.text)) {
       const last = parseCard(c.text).turns?.at(-1)?.trim();
       if (last && c.text.lastIndexOf(last) >= was.text.length) follow = sha256(last);
     }
-    if (by === "person" && c.author === "user" && had && originOf(c.meta?.textOrigin) && wordsOf(c) === had) {
-      const { textOrigin: _t, ...rest } = c.meta ?? {};
-      c.meta = rest;
-      had = undefined;
+    if (kind === "person" && c.author === "user") {
+      const wrote = !was || was.text !== c.text || !same(was.meta?.attachments, m?.attachments) || !same(was.meta?.unfurls, m?.unfurls);
+      if (wrote) {
+        const words = wordsOf(c);
+        if (originOf(m?.textOrigin)) {
+          // Exactly the words the person had: the agent's mark goes.
+          if (had && words === had) {
+            const { textOrigin: _t, ...rest } = c.meta ?? {};
+            c.meta = rest;
+          }
+        } else {
+          had = words;
+        }
+      }
     }
-    if (!originOf(c.meta?.textOrigin)) had = undefined;
-    if (c.meta?.personHad === had && c.meta?.ownFollowUp === follow && (had !== undefined || !c.meta || !("personHad" in c.meta)) && (follow !== undefined || !c.meta || !("ownFollowUp" in c.meta))) continue;
-    const { personHad: _h, ownFollowUp: _f, ...rest } = c.meta ?? {};
-    c.meta = { ...rest, ...(had ? { personHad: had } : {}), ...(follow ? { ownFollowUp: follow } : {}) };
+    const cur = c.meta ?? {};
+    if (cur.personHad === had && cur.ownFollowUp === follow && cur.sessionSawCommand === saw &&
+      (had !== undefined || !("personHad" in cur)) && (follow !== undefined || !("ownFollowUp" in cur)) && (saw !== undefined || !("sessionSawCommand" in cur))) continue;
+    const { personHad: _h, ownFollowUp: _f, sessionSawCommand: _s, ...rest } = cur;
+    c.meta = { ...rest, ...(had ? { personHad: had } : {}), ...(follow ? { ownFollowUp: follow } : {}), ...(saw ? { sessionSawCommand: true } : {}) };
   }
 }
 
@@ -2607,8 +2643,8 @@ export class FieldStore {
   /** Set while an agent's write through a tool is saved: what it writes is marked this (asAgent). */
   private agentOrigin: Origin | null = null;
   private agentTheirsOnly = false;
-  /** Set while a person's own write is saved (putCard, batch): only it can clear a mark (settleOwnWords). */
-  private personWriting = false;
+  /** What kind of save is under way (settleStoreOnly): set around a write, "engine" otherwise. */
+  private saveKind: SaveKind = "engine";
   private readonly docCache = new Map<
     string,
     { mtimeMs: number; size: number; rawJson: string; doc: FieldDocument }
@@ -2639,17 +2675,8 @@ export class FieldStore {
    * label it writes is marked `origin` (only ever raised). `write` must not wait on anything:
    * the mark is held for its synchronous saves only.
    */
-  private asAgent<T>(origin: Origin | undefined, write: () => T, theirsOnly = false): T {
-    if (!origin) {
-      // No agent's name on it: a person's own write.
-      const before = this.personWriting;
-      this.personWriting = true;
-      try {
-        return write();
-      } finally {
-        this.personWriting = before;
-      }
-    }
+  private asAgent<T>(origin: Origin | undefined, write: () => T, theirsOnly = false, person = false): T {
+    if (!origin) return person ? this.asKind("person", write) : write();
     const before = this.agentOrigin;
     const beforeTheirs = this.agentTheirsOnly;
     this.agentOrigin = strongestOrigin(origin, before ?? undefined)!;
@@ -2660,6 +2687,22 @@ export class FieldStore {
       this.agentOrigin = before;
       this.agentTheirsOnly = beforeTheirs;
     }
+  }
+
+  /** Saves `write` as this kind of save (settleStoreOnly). Synchronous writes only. */
+  private asKind<T>(kind: SaveKind, write: () => T): T {
+    const before = this.saveKind;
+    this.saveKind = kind;
+    try {
+      return write();
+    } finally {
+      this.saveKind = before;
+    }
+  }
+
+  /** The supervisor writes a run's end: only this save sets a Tink's sessionSawCommand. */
+  saveRunEnd(doc: FieldDocument): FieldDocument {
+    return this.asKind("runEnd", () => this.save(doc, false));
   }
 
   private fieldPath(fieldName: string): string {
@@ -2852,10 +2895,20 @@ export class FieldStore {
       syncBoxMembership(doc);
     }
     const prev = fs.existsSync(filePath) ? this.loadReadOnly(safe) : null;
-    const remembered = this.agentOrigin ? markAgentWrites(doc, prev, this.agentOrigin, this.agentTheirsOnly) : new Map<string, string>();
-    settleOriginMarks(doc, prev);
-    settleTitleMarks(doc, prev);
-    settleOwnWords(doc, prev, remembered, this.agentOrigin ? "agent" : this.personWriting ? "person" : "engine");
+    const kind: SaveKind = this.agentOrigin ? "agent" : this.saveKind;
+    if (kind === "restore") {
+      // Undo and redo put back what was there and decide nothing: the marks and the notes only
+      // the store writes are the restored state's own, compared with nothing now stored (as a
+      // copy's are), save a going session's sight of a command's output (settleStoreOnly).
+      settleOriginMarks(doc, null);
+      settleTitleMarks(doc, null);
+      settleStoreOnly(doc, prev, kind);
+    } else {
+      if (this.agentOrigin) markAgentWrites(doc, prev, this.agentOrigin, this.agentTheirsOnly);
+      settleOriginMarks(doc, prev);
+      settleTitleMarks(doc, prev);
+      settleStoreOnly(doc, prev, kind);
+    }
     // Everything this build writes keeps its marks: the Field is never settled from its shape again.
     doc.marks = 1;
     doc.revision = (doc.revision ?? 0) + 1;
@@ -2950,7 +3003,7 @@ export class FieldStore {
     if (current.title) restored.title = current.title;
     else delete restored.title;
     restored.revision = Math.max(restored.revision ?? 0, current.revision ?? 0);
-    return this.writeDoc(restored, false, false);
+    return this.asKind("restore", () => this.writeDoc(restored, false, false));
   }
 
   undo(fieldName: string): FieldDocument | null {
@@ -3166,7 +3219,7 @@ export class FieldStore {
         this.save(doc, true);
       }
       return card;
-    }));
+    }), false, input.author === "user");
   }
 
   tidyField(
@@ -3343,7 +3396,7 @@ export class FieldStore {
       doc.boxes.push(box);
       this.save(doc, true);
       return box;
-    }));
+    }), false, input.author === "user");
   }
 
   moveBox(
@@ -3523,7 +3576,7 @@ export class FieldStore {
       doc.wires.push(wire);
       this.save(doc, true);
       return wire;
-    }));
+    }), false, input.author === "user");
   }
 
   deleteWire(fieldName: string, wireId: string): boolean {
@@ -3544,7 +3597,7 @@ export class FieldStore {
       const doc = this.load(fieldName);
       this.applyBatch(doc, ops);
       return this.save(doc, true);
-    }), (ops.author ?? "user") === "user");
+    }), (ops.author ?? "user") === "user", ops.author === "user");
   }
 
   /** The changes of a batch, made to a Field that is already loaded and locked. The caller saves. */
@@ -4141,7 +4194,7 @@ export class FieldStore {
       resolveFieldOverlaps(doc);
       this.save(doc, true);
       return created;
-    }));
+    }), false, input.author === "user");
 
     return { card, asset };
   }
@@ -4247,7 +4300,7 @@ export class FieldStore {
       resolveFieldOverlaps(doc);
       this.save(doc, true);
       return created;
-    }));
+    }), false, input.author === "user");
 
     return { card, unfurl };
   }
@@ -5896,7 +5949,8 @@ export class FieldStore {
       }
       existing.updatedAt = new Date().toISOString();
       resolveFieldOverlaps(doc);
-      this.save(doc, true);
+      // The page's follow-up: the person's own words (settleStoreOnly).
+      this.asKind("person", () => this.save(doc, true));
       return existing;
     });
 
@@ -6137,7 +6191,7 @@ export class FieldStore {
         setOutputOrigin(card, undefined);
       }
       card.updatedAt = new Date().toISOString();
-      this.save(doc, false);
+      this.asKind("reset", () => this.save(doc, false));
       return card;
     });
   }
