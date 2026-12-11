@@ -79,13 +79,15 @@ const CSS = `
 .tk-view .fw-port,.tk-view .resize-handle,.tk-view .resize-edge,.tk-view .status-stamp,.tk-view .fw-author-chip,.tk-view .fw-claim-chip,
 .tk-view .note-marker,.tk-view .card-actions-bar,.tk-view .card-inline-action,.tk-view .card-followup-bar,.tk-view .card-install,
 .tk-view .chat-composer,.tk-view .chat-action-drop,.tk-view .chat-turn-actions,.tk-view .chat-header-controls,.tk-view .box-delete-btn,.tk-view .box-colors,
-.tk-view .img-floating-tools,.tk-view .card-receipt,.tk-view .scope-chip,.tk-view .proposal-btn,.tk-view .proposal-note,
-.tk-view .chat-proposal-banner,.tk-view .fw-pdf-page-quote-bar,.tk-view .fw-portal-card[data-not-shared] .fw-portal-enter{display:none!important}
-.tk-view .field-card{outline:2px solid transparent;outline-offset:3px;transition:outline-color .5s ease,transform 160ms cubic-bezier(.2,.8,.2,1),box-shadow 160ms ease}
-.tk-view .field-card.tk-hi{outline-color:var(--accent);transition:none}
+.tk-view .img-floating-tools,.tk-view .card-receipt,.tk-view .proposal-btn,.tk-view .proposal-note,
+.tk-view .chat-proposal-banner,.tk-view .fw-pdf-page-quote-bar,.tk-view .chat-icon-btn,.tk-view .agent-picker-select,.tk-view .term-focus-bar,
+.tk-view .fw-audio-tr-add,.tk-view .fw-audio-tr-btn,.tk-view .fw-audio-tr-actions,.tk-view .fw-portal-card[data-not-shared] .fw-portal-enter{display:none!important}
+.tk-view .field-card{outline:2px solid transparent;outline-offset:3px;transition:outline-color .3s ease,transform 160ms cubic-bezier(.2,.8,.2,1),box-shadow 160ms ease}
 .tk-view .field-card.tk-held{transform:scale(1.025);box-shadow:var(--shadow-float);z-index:30;cursor:grabbing}
 .tk-view .brand-link{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
-.tk-view .tk-title{font-weight:600;font-size:13px;max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px 0 6px}
+.tk-view .tk-head{display:flex;align-items:baseline;min-width:0}
+.tk-view .tk-title{font-weight:600;font-size:13px;max-width:max(120px,calc(100vw - 820px));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px 0 6px}
+.tk-view .tk-head .tk-report{display:none;font-size:12px;color:var(--text-secondary)}
 .tk-view .tk-by{font-size:12px;color:var(--text-secondary);text-decoration:none;white-space:nowrap;padding:0 6px 0 2px}
 .tk-view .tk-by:hover,.tk-view .tk-by:focus-visible{text-decoration:underline}
 .tk-view .tk-count{display:inline-block;text-align:center;font-size:12.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -95,11 +97,14 @@ const CSS = `
 .tk-missing a{color:var(--text-secondary);font-size:14px}
 .tk-blocked{display:flex;flex-direction:column;gap:2px;padding:10px 12px;text-decoration:none;color:var(--text-primary);font-size:13px;overflow-wrap:anywhere}
 .tk-blocked span{color:var(--text-secondary);font-size:12px}
-@media (max-width:640px){.tk-view .tk-say,.tk-view .tk-open,.tk-view #pill-top-right .hud-sep.tk-v{display:none}
-.tk-view .tk-mine{margin-left:auto}
-.tk-view #pill-bottom-left{display:flex;bottom:74px;left:8px;padding:2px 8px}
-.tk-view .tk-title{max-width:46vw}}
-@media (max-width:720px){.tk-view #pill-bottom-left{display:flex;bottom:74px;left:8px;padding:2px 8px}}
+.tk-view .scope-chip{pointer-events:none;cursor:default}
+.tk-view .tk-dot{text-decoration:none;cursor:default;padding:0 0 0 5px}
+@media (max-width:640px){.tk-view .tk-open,.tk-view #pill-top-right .hud-sep.tk-v{display:none}
+.tk-view .tk-mine{margin-left:auto}}
+@media (max-width:720px){.tk-view #pill-bottom-left{display:none!important}
+.tk-view .tk-head{flex-direction:column;align-items:flex-start;flex:1}
+.tk-view .tk-title{max-width:calc(100vw - 90px);padding:0 6px}
+.tk-view .tk-head .tk-report{display:inline}}
 `;
 
 /** Before anything from the Field is fetched or drawn (called by browser-engine.ts). */
@@ -145,6 +150,8 @@ function onImageError(e: Event): void {
 }
 
 const phone = () => window.innerWidth <= 640;
+/** Where a Tink's top lands when it is placed at the top: under the title pill. */
+const TOP_GAP = 84;
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** cubic-bezier(.2,.8,.2,1) */
@@ -246,11 +253,8 @@ function openInMine(t: ViewTarget): void {
   const copy = (b: HTMLButtonElement, label: string) => () =>
     void copyTextToClipboard(line).then(() => {
       b.textContent = "Copied";
-      window.setTimeout(() => (b.textContent = label), 1400);
+      window.setTimeout(() => (b.textContent = label), 1200);
     });
-  const small = btn("Copy");
-  small.setAttribute("aria-label", `Copy: ${line}`);
-  small.addEventListener("click", copy(small, "Copy"));
   const main = btn("Copy the line", "btn primary");
   main.addEventListener("click", copy(main, "Copy the line"));
   const close = btn("Close");
@@ -258,7 +262,7 @@ function openInMine(t: ViewTarget): void {
     "Open in your own Tinking",
     [
       h("p", { class: "dialog-message", text: "Tinking runs on your computer, with the AI you already use. Paste this line in a terminal:" }),
-      h("div", { class: "install-line" }, h("code", { text: line }), small),
+      h("div", { class: "install-line" }, h("code", { text: line })),
       h("p", { class: "install-note", text: "No Tinking yet? That line installs it the first time." }),
     ],
     [main, close],
@@ -320,6 +324,7 @@ export function showViewMissing(): void {
 /** The chrome and the walk. Called once the Field is drawn. */
 export function startView(t: ViewTarget, api: ViewApi): void {
   const info = viewInfo;
+  say = api.toast;
   const v = <T extends HTMLElement>(el: T): T => (el.classList.add("tk-v"), el);
 
   // Top left: Tink (to the shelf), Tinking, the title, shared by @h.
@@ -331,10 +336,17 @@ export function startView(t: ViewTarget, api: ViewApi): void {
     tinkBtn.replaceWith(a);
   }
   tl.setAttribute("aria-label", "Shared Field");
-  tl.append(
-    v(h("span", { class: "tk-title", text: info.title || t.s, title: info.title || t.s })),
-    v(h("a", { class: "tk-by", href: `/@${info.by || t.h}`, target: "_top", text: `shared by @${info.by || t.h}` })),
-  );
+  // On a phone the title has its own line, and Report goes beside the byline.
+  const repTop = h("button", { type: "button", class: "tk-report", text: "Report" });
+  repTop.addEventListener("click", () => report(t, api.toast));
+  tl.append(v(h("div", { class: "tk-head" },
+    h("span", { class: "tk-title", text: info.title || t.s, title: info.title || t.s }),
+    h("span", null,
+      h("a", { class: "tk-by", href: `/@${info.by || t.h}`, target: "_top", text: `shared by @${info.by || t.h}` }),
+      h("span", { class: "tk-report tk-dot", text: "· ", "aria-hidden": "true" }),
+      repTop,
+    ),
+  )));
 
   // Top right: ‹ · 1 of 8 · Next → | Open in my Tinking · Make it yours
   const tr = document.getElementById("pill-top-right")!;
@@ -363,8 +375,13 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   const total = `${n} Tink${n === 1 ? "" : "s"}`;
   count.style.minWidth = `${Math.max(total.length, `${n} of ${n}`.length) + 1}ch`;
   let at = -1;
-  let hiTimer = 0;
-  let hiEl: HTMLElement | null = null;
+  // The current Tink keeps its outline (a rule by id, so it survives the Tink being drawn again).
+  const mark = h("style");
+  document.head.append(mark);
+  const current = (id: string | null) => {
+    document.documentElement.dataset.tkCurrent = id ?? "";
+    mark.textContent = id ? `.tk-view .field-card[data-card-id="${window.CSS.escape(id)}"]{outline-color:var(--accent)}` : "";
+  };
 
   const paint = () => {
     count.textContent = at < 0 || at >= n ? total : `${at + 1} of ${n}`;
@@ -376,7 +393,7 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   const area = () => {
     const top = (tl.getBoundingClientRect().bottom || 50) + 12;
     const bar = tr.getBoundingClientRect();
-    const bottom = phone() ? Math.min(bar.top || window.innerHeight - 60, bl.getBoundingClientRect().top || Infinity) - 12 : window.innerHeight - 56;
+    const bottom = phone() ? (bar.top || window.innerHeight - 60) - 12 : window.innerHeight - 56;
     return { top, bottom };
   };
 
@@ -386,11 +403,13 @@ export function startView(t: ViewTarget, api: ViewApi): void {
     const vw = window.innerWidth;
     const { top, bottom } = area();
     const availH = Math.max(120, bottom - top);
-    const zoom = Math.max(0.05, Math.min(2.2, phone() ? (0.86 * vw) / r.w : Math.min(1, (0.86 * vw) / r.w, (0.9 * availH) / r.h)));
-    const tall = r.h * zoom > availH;
+    const zoom = Math.max(0.05, Math.min(2.2, phone() ? (0.86 * vw) / r.w : Math.min(1, (0.86 * vw) / r.w)));
+    // On a phone the Tink's top sits under the title pill, so what follows shows beneath it; on a
+    // wide screen it is centred, unless it is taller than the screen: then its top comes first.
+    const atTop = phone() || r.h * zoom > window.innerHeight;
     return {
       x: vw / 2 - (r.x + r.w / 2) * zoom,
-      y: tall ? top + 6 - r.y * zoom : top + availH / 2 - (r.y + r.h / 2) * zoom,
+      y: atTop ? TOP_GAP - r.y * zoom : top + availH / 2 - (r.y + r.h / 2) * zoom,
       zoom,
     };
   };
@@ -413,19 +432,11 @@ export function startView(t: ViewTarget, api: ViewApi): void {
     });
   };
 
-  const outline = (id: string) => {
-    window.clearTimeout(hiTimer);
-    hiEl?.classList.remove("tk-hi");
-    hiEl = api.cardEl(id);
-    if (!hiEl) return;
-    hiEl.classList.add("tk-hi");
-    hiTimer = window.setTimeout(() => hiEl?.classList.remove("tk-hi"), 900);
-  };
-
   const show = (i: number, jump = false) => {
     at = Math.max(-1, Math.min(n, i));
     paint();
     const id = at >= 0 && at < n ? order[at]! : null;
+    current(id);
     const to = id ? cameraFor(id) : api.fit();
     if (!to) return;
     if (jump) {
@@ -433,7 +444,7 @@ export function startView(t: ViewTarget, api: ViewApi): void {
       api.settle();
       return;
     }
-    glide(to, () => id && outline(id));
+    glide(to);
   };
   const forward = () => n > 0 && show(at >= n ? 0 : at + 1);
   const backward = () => at >= 0 && show(at - 1);
@@ -441,6 +452,7 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   back.addEventListener("click", backward);
 
   const fitNow = () => {
+    current(null);
     const to = api.fit();
     if (to) glide(to);
   };
@@ -458,6 +470,11 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   else show(-1, true);
 }
 
+/** Controls inside a Tink that would change or run it: they do nothing in a shared Field. */
+const EDITS = ".card-todo, .ask-option-btn, .card-followup-send, .chat-send-btn, .chat-action-btn[data-action=chat-drop-msg], [data-edit-card], .card-inline-action, .proposal-btn, .fw-audio-tr-btn, .fw-audio-tr-add, .term-focus-input";
+let say: ((m: string) => void) | null = null;
+let said = false;
+
 let onWalkKey: ((key: "next" | "back" | "fit") => void) | null = null;
 const inDialog = (t: EventTarget | null) => Boolean((t as HTMLElement | null)?.closest?.("dialog, input, textarea, select"));
 
@@ -471,6 +488,18 @@ function guardInputs(): void {
     if (e instanceof DragEvent && e.dataTransfer) e.dataTransfer.dropEffect = "none";
   };
   for (const type of ["paste", "drop", "dragover", "dragenter", "dblclick"]) window.addEventListener(type, stop, true);
+  // A press on a control that would change the Tink: nothing changes on screen, and the first
+  // one of the visit says why.
+  document.addEventListener("click", (e) => {
+    const t = e.target as Element | null;
+    if (!t?.closest?.("#card-layer, #box-layer") || !t.closest(EDITS)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!said && say) {
+      said = true;
+      say("Make it yours to change it.");
+    }
+  }, true);
   window.addEventListener("keydown", (e) => {
     if (inDialog(e.target)) return;
     // Zoom keys stay the app's; every other key the app knows would change something.

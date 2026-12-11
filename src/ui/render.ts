@@ -727,7 +727,7 @@ function textOf(v: unknown): string {
 }
 
 export function formatHarnessName(raw: string): string {
-  if (raw === "imported") return "From a file";
+  if (raw === "imported") return "From someone else";
   const clean = raw.replace(/^agent:/, "").toLowerCase();
   return HARNESS_DISPLAY[clean] || raw.replace(/^agent:/, "");
 }
