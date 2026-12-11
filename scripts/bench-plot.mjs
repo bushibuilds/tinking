@@ -23,6 +23,8 @@ await Promise.all([
     platform: "node",
     target: ["node20"],
     outfile: engineBundlePath,
+    // the engine reads these build constants; without them the bundle fails on load
+    define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
   }),
   esbuild.build({
     entryPoints: [path.join(root, "src/ui/spatial-index.ts")],
@@ -31,6 +33,7 @@ await Promise.all([
     platform: "node",
     target: ["node20"],
     outfile: spatialIndexBundlePath,
+    define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
   }),
 ]);
 
