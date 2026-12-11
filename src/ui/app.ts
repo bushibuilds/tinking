@@ -326,6 +326,8 @@ type DragState =
       startClientY: number;
       origW: number;
       origH: number;
+      /** The card as it was, to put back when the browser takes the touch. */
+      was: { w: number; h: number; meta: Card["meta"] };
     }
   | {
       kind: "resize_box";
@@ -401,6 +403,23 @@ let viewportRaf: number | null = null;
 let lastRenderedCanvasSig = "";
 
 // ---- Helpers ----
+/** A phone or a finger: where an on-screen keyboard can open. */
+const touchish = window.matchMedia("(pointer: coarse), (max-width: 720px)");
+const coarse = () => window.matchMedia("(pointer: coarse)").matches;
+/** What an on-screen keyboard hides at the bottom (--kb) and what is still seen (--vvh), in px. */
+let kbPx = 0;
+function syncVisualViewport(): void {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  kbPx = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  const st = document.documentElement.style;
+  st.setProperty("--kb", `${kbPx}px`);
+  st.setProperty("--vvh", `${Math.round(vv.height)}px`);
+  clampStudio();
+  positionCardActionBar();
+}
+const kbHidden = () => (touchish.matches ? kbPx : 0);
+
 function showToast(msg: string): void {
   toastEl.textContent = msg;
   placeToast();
@@ -420,12 +439,13 @@ function placeToast(): void {
   const t = toastEl.getBoundingClientRect();
   if (t.left > ed.right + 8 || t.right < ed.left - 8) return;
   const hits = (top: number) => top < ed.bottom + 8 && top + t.height > ed.top - 8;
-  const below = window.innerHeight - (Number.parseFloat(getComputedStyle(toastEl).bottom) || 58) - t.height;
+  const vb = window.innerHeight - kbHidden();
+  const below = vb - (Number.parseFloat(getComputedStyle(toastEl).bottom) || 58) - t.height;
   if (!hits(below)) return;
   // Above the editor if there is room, else under it.
   const above = ed.top - t.height - 12;
   toastEl.style.bottom = "auto";
-  toastEl.style.top = `${above >= 56 ? above : Math.min(window.innerHeight - t.height - 8, ed.bottom + 12)}px`;
+  toastEl.style.top = `${above >= 56 ? above : Math.min(vb - t.height - 8, ed.bottom + 12)}px`;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -1724,7 +1744,7 @@ function positionCardActionBar(): void {
   const barW = cardActionBar.offsetWidth || 320;
   const barH = cardActionBar.offsetHeight || 46;
   const vw = window.innerWidth;
-  const vh = window.innerHeight;
+  const vh = window.innerHeight - kbHidden();
 
   const topPillBottom = document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 52;
   const minTop = Math.max(58, Math.round(topPillBottom + 8));
@@ -2059,11 +2079,21 @@ function syncStudioAgentBar(): void {
   );
 }
 
+/** Where the editor sat before a keyboard lifted it. */
+let studioRestTop: string | null = null;
 function clampStudio(): void {
   if (!studioOpen) return;
+  const kb = kbHidden();
+  if (kb > 0) studioRestTop ??= studioPopover.style.top;
+  else if (studioRestTop !== null) {
+    studioPopover.style.top = studioRestTop;
+    studioRestTop = null;
+  }
   const r = studioPopover.getBoundingClientRect();
-  if (r.bottom > window.innerHeight - 8) {
-    studioPopover.style.top = `${Math.max(8, window.innerHeight - 8 - r.height)}px`;
+  const floor = window.innerHeight - 8 - kb;
+  if (kb > 0 || r.bottom > floor) {
+    const seenTop = window.innerHeight - kb - (window.visualViewport?.height ?? window.innerHeight);
+    studioPopover.style.top = `${Math.max(seenTop + 8, floor - r.height)}px`;
   }
 }
 
@@ -2280,6 +2310,7 @@ function insertCommand(c: CommandInfo | undefined): void {
 }
 
 function openStudioCommon(text: string, hasDraft: boolean): void {
+  studioRestTop = null;
   studioTextarea.value = text;
   showDraftStrip(hasDraft);
   buildStudioSwatches();
@@ -2432,13 +2463,6 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
   }
 
   // ---- Interactive Rich Tink Slash Commands (/voice, /3d, /portal, /sketch, /pdf, /slides, /cite, /map, /math, /code, /social, /music, /web) ----
-  const toHttps = (rest: string) => ["https", rest.replace(/^\/+/, "")].join("://");
-  const ensureUrl = (raw: string): string => {
-    const s = raw.trim();
-    if (/^https?:\/\//i.test(s)) return s;
-    if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/\S*$/i.test(s)) return toHttps(s);
-    return s;
-  };
   const spotOpt = isNew ? { x: pos.x, y: pos.y } : undefined;
   const pickFileForSpot = (accept: string) => {
     const inp = document.createElement("input");
@@ -3553,7 +3577,173 @@ function glideHome(cardId: string): void {
   });
 }
 
+/** The scrollers in a Tink that keep a finger's scroll. Same list as the touch-action rule in template.html. */
+const SCROLLERS = ".chat-transcript, .chat-composer, .is-scrollable-text, .fw-doc-excerpt, .card-answer, .fw-table-scroll";
+
+// Fingers on the Field. One finger moves what it lands on; two zoom and pan.
+const touchPts = new Map<number, { x: number; y: number }>();
+/** Two fingers down: their distance and the zoom when the pinch began, and their last midpoint. */
+let pinch: { d: number; z: number; x: number; y: number } | null = null;
+/** A pinch ended with a finger still down: that finger does nothing until it lifts. */
+let touchSpent = false;
+let pinchEndedAt = -1e9;
+let selBeforeTouch: { cards: string[]; box: string | null } = { cards: [], box: null };
+
+/** The browser took the touch, or a second finger landed: what the drag did is put back. Nothing is saved. */
+function abandonDrag(): void {
+  const drag = activeDrag;
+  activeDrag = null;
+  viewport.classList.remove("panning", "is-dragging");
+  if (!wireConnectMode && !tapWireFromId) viewport.classList.remove("mode-wire");
+  dropTargetBoxId = null;
+  wireTargetCardId = null;
+  wireTargetSide = null;
+  clearMagnetic(false);
+  setDown();
+  if (!drag) return;
+  if (drag.kind === "card") {
+    const card = spatialIndex.cardById.get(drag.cardId);
+    const home = viewHomes.get(drag.cardId);
+    viewHomes.delete(drag.cardId);
+    getMountedCardEl(drag.cardId)?.classList.remove("tk-held");
+    if (card) placeCard(card, home?.x ?? drag.origX, home?.y ?? drag.origY);
+  } else if (drag.kind === "box") {
+    const box = spatialIndex.boxById.get(drag.boxId);
+    if (box) {
+      box.x = drag.origX;
+      box.y = drag.origY;
+      const el = getMountedBoxEl(box.id);
+      if (el) {
+        el.style.left = `${box.x}px`;
+        el.style.top = `${box.y}px`;
+      }
+      for (const m of drag.memberOrigs) {
+        const c = spatialIndex.cardById.get(m.id);
+        if (c) placeCard(c, m.x, m.y);
+      }
+      spatialIndex.updateBoxPosition(box, [], measuredCardHeights);
+    }
+  } else if (drag.kind === "resize_card") {
+    const card = spatialIndex.cardById.get(drag.cardId);
+    if (card) {
+      card.w = drag.was.w;
+      card.h = drag.was.h;
+      card.meta = drag.was.meta;
+      renderAll();
+      const h = getMountedCardEl(card.id)?.offsetHeight || card.h || drag.origH;
+      measuredCardHeights.set(card.id, h);
+      spatialIndex.updateCardPosition(card, h);
+    }
+  } else if (drag.kind === "resize_box") {
+    const box = spatialIndex.boxById.get(drag.boxId);
+    if (box) {
+      box.w = drag.origW;
+      box.h = drag.origH;
+      spatialIndex.updateBoxPosition(box, [], measuredCardHeights);
+    }
+  } else if (drag.kind === "draw_box") {
+    boxDrawPreview.style.display = "none";
+  } else if (drag.kind === "draw_ink" || drag.kind === "erase_ink") {
+    renderFieldInkNow();
+  }
+  renderAll();
+}
+
+/** A scroller under the finger has more in it than it shows: the finger scrolls it. */
+function overflowsUnder(t: HTMLElement): boolean {
+  for (let el = t.closest<HTMLElement>(SCROLLERS); el; el = el.parentElement?.closest<HTMLElement>(SCROLLERS) ?? null) {
+    if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) return true;
+  }
+  return false;
+}
+
+/** A second finger landed: whatever the first was doing ends, and the Field follows both. */
+function startPinch(): void {
+  if (activeDrag?.kind === "pan") {
+    activeDrag = null;
+    viewport.classList.remove("panning");
+  } else abandonDrag();
+  if (!viewing) {
+    selectedCardIds.clear();
+    for (const id of selBeforeTouch.cards) selectedCardIds.add(id);
+    selectedBoxId = selBeforeTouch.box;
+  }
+  const [a, b] = [...touchPts.values()] as [{ x: number; y: number }, { x: number; y: number }];
+  pinch = { d: Math.hypot(b.x - a.x, b.y - a.y) || 1, z: camera.zoom, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  for (const id of touchPts.keys()) {
+    try {
+      viewport.setPointerCapture(id);
+    } catch {
+      // the pointer is already gone
+    }
+  }
+  renderAll();
+}
+
+function movePinch(p: NonNullable<typeof pinch>): void {
+  const [a, b] = [...touchPts.values()] as [{ x: number; y: number }, { x: number; y: number }];
+  const mx = (a.x + b.x) / 2;
+  const my = (a.y + b.y) / 2;
+  camera.x += mx - p.x;
+  camera.y += my - p.y;
+  p.x = mx;
+  p.y = my;
+  zoomAtViewportPoint(mx, my, (p.z * Math.hypot(b.x - a.x, b.y - a.y)) / p.d);
+  scheduleViewportFrame();
+}
+
+/** A finger lifted or was taken. True when the page has nothing more to do with it. */
+function liftTouch(e: PointerEvent): boolean {
+  if (e.pointerType !== "touch" || !touchPts.delete(e.pointerId)) return false;
+  if (pinch) {
+    if (touchPts.size < 2) {
+      pinch = null;
+      pinchEndedAt = performance.now();
+      touchSpent = touchPts.size > 0;
+    }
+    return true;
+  }
+  if (touchSpent) {
+    if (touchPts.size === 0) touchSpent = false;
+    pinchEndedAt = performance.now();
+    return true;
+  }
+  return false;
+}
+
+// The browser may not claim a gesture the page has started, whatever the styles say.
+const holdTouch = (e: TouchEvent) => {
+  if (activeDrag || pinch || touchSpent) e.preventDefault();
+};
+viewport.addEventListener("touchmove", holdTouch, { passive: false });
+
+// After a pinch, a lifted finger is not a tap.
+for (const type of ["click", "dblclick"]) {
+  viewport.addEventListener(
+    type,
+    (e) => {
+      if (touchSpent || pinch || performance.now() - pinchEndedAt < 350) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    },
+    true,
+  );
+}
+
 viewport.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "touch") {
+    // Drawing the Tink again can take the touched node out of the page; its touch events then stop there.
+    e.target?.addEventListener("touchmove", holdTouch as EventListener, { passive: false });
+    touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touchPts.size === 1) {
+      touchSpent = false;
+      selBeforeTouch = { cards: [...selectedCardIds], box: selectedBoxId };
+    } else {
+      if (touchPts.size === 2 && !pinch && !touchSpent) startPinch();
+      return;
+    }
+  }
   if (e.button !== 0 && e.button !== 1) return;
   const target = e.target as HTMLElement;
   const hitVideoEl = target.closest<HTMLVideoElement>("video");
@@ -3571,7 +3761,8 @@ viewport.addEventListener("pointerdown", (e) => {
     !sketchDrawMode &&
     !boxDrawMode &&
     !spacePressed &&
-    target.closest(".chat-transcript, .chat-composer, .is-scrollable-text, .fw-doc-excerpt, .card-answer, .fw-table-scroll")
+    target.closest(SCROLLERS) &&
+    (e.pointerType !== "touch" || overflowsUnder(target))
   ) {
     const hostCard = target.closest<HTMLElement>(".field-card");
     if (!viewing && hostCard?.dataset.cardId && !selectedCardIds.has(hostCard.dataset.cardId)) {
@@ -3725,6 +3916,7 @@ viewport.addEventListener("pointerdown", (e) => {
         startClientY: e.clientY,
         origW,
         origH,
+        was: { w: card.w, h: card.h, meta: card.meta },
       };
       viewport.classList.add("is-dragging");
       viewport.setPointerCapture(e.pointerId);
@@ -3873,6 +4065,11 @@ viewport.addEventListener("pointerdown", (e) => {
 });
 
 viewport.addEventListener("pointermove", (e) => {
+  if (e.pointerType === "touch" && touchPts.has(e.pointerId)) {
+    touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch) return movePinch(pinch);
+    if (touchSpent || touchPts.size > 1) return;
+  }
   const drag = activeDrag;
   if (!drag) {
     updateFocusedPortOnHover(e.clientX, e.clientY, e.target as HTMLElement, e.altKey);
@@ -4103,8 +4300,12 @@ viewport.addEventListener("pointerleave", () => {
   clearFocusedPort();
 });
 
-viewport.addEventListener("pointerup", () => {
-  if (!activeDrag) return;
+viewport.addEventListener("pointercancel", (e) => {
+  if (!liftTouch(e)) abandonDrag();
+});
+
+viewport.addEventListener("pointerup", (e) => {
+  if (liftTouch(e) || !activeDrag) return;
   const drag = activeDrag;
   activeDrag = null;
   viewport.classList.remove("panning", "is-dragging");
@@ -4487,6 +4688,8 @@ function zoomAtViewportPoint(sx: number, sy: number, nextZoomRaw: number): void 
 viewport.addEventListener("gesturestart", (ev) => {
   const e = ev as unknown as MouseEvent & { scale: number };
   e.preventDefault();
+  // On a phone the fingers already zoom through the pointer handlers.
+  if (touchPts.size) return;
   safariGestureActive = true;
   safariLastScale = Number.isFinite(e.scale) && e.scale > 0 ? e.scale : 1;
   lastCanvasPanWheelAt = 0;
@@ -4495,7 +4698,7 @@ viewport.addEventListener("gesturestart", (ev) => {
 viewport.addEventListener("gesturechange", (ev) => {
   const e = ev as unknown as MouseEvent & { scale: number };
   e.preventDefault();
-  if (!Number.isFinite(e.scale) || e.scale <= 0) return;
+  if (touchPts.size || !Number.isFinite(e.scale) || e.scale <= 0) return;
   safariGestureActive = true;
   const stepFactor = e.scale / (safariLastScale || 1);
   safariLastScale = e.scale;
@@ -4733,7 +4936,7 @@ actWire.addEventListener("click", () => {
   tapWireFromId = card.id;
   tapWireFromSide = undefined;
   setWireConnectMode(true);
-  showToast("Click or drag any side circle on a target Tink to connect →");
+  showToast(coarse() ? "Tap the Tink to connect to." : "Click or drag any side circle on a target Tink to connect →");
 });
 
 actFrame?.addEventListener("click", () => {
@@ -5342,6 +5545,15 @@ async function placeImportedAppleNote(
   );
 }
 
+const toHttps = (rest: string) => ["https", rest.replace(/^\/+/, "")].join("://");
+/** A typed address with its https:// added when it was left off. */
+function ensureUrl(raw: string): string {
+  const s = raw.trim();
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/\S*$/i.test(s)) return toHttps(s);
+  return s;
+}
+
 function openAppleNotesDialog(
   editCardId: string | null = null,
   spotOpt?: { x: number; y: number },
@@ -5360,18 +5572,9 @@ function openAppleNotesDialog(
   const selectedIds = new Set<string>();
   let searchTimer: number | null = null;
 
-  const head = h(
-    "div",
-    { class: "dialog-head" },
-    h("span", { text: "📝 Add Apple Notes" }),
-    h("button", {
-      type: "button",
-      class: "btn",
-      "aria-label": "Close Apple Notes dialog",
-      text: "✕",
-      onClick: () => dlg.close(),
-    }),
-  );
+  const closeBtn = h("button", { type: "button", class: "btn", "aria-label": "Close Apple Notes dialog", text: "✕" });
+  closeBtn.addEventListener("click", () => dlg.close());
+  const head = h("div", { class: "dialog-head" }, h("span", { text: "📝 Add Apple Notes" }), closeBtn);
 
   const searchInput = h("input", {
     type: "search",
@@ -5636,7 +5839,7 @@ mediaAppleNotesBtn?.addEventListener("click", () => {
 
 btnAddBox.addEventListener("click", () => {
   setBoxDrawMode(!boxDrawMode);
-  if (boxDrawMode) showToast("Drag on the Field to draw a box (Esc to cancel)");
+  if (boxDrawMode) showToast(coarse() ? "Drag on the Field to draw a box. Tap + Box again to stop." : "Drag on the Field to draw a box (Esc to cancel)");
 });
 
 function undo(): void {
@@ -6195,9 +6398,11 @@ function freeSpotInView(w: number, h: number): { x: number; y: number } {
   const bottomBar = window.innerWidth <= 720 ? 76 : 56;
   const a = screenToWorld(rect.left + 12, rect.top + top);
   const b = screenToWorld(rect.right - 12, rect.bottom - bottomBar);
-  const cx = Math.round((a.x + b.x) / 2 - w / 2);
+  // Centred when it fits across the screen, else its left edge 12 px in: never off the left.
+  const fitsW = b.x - a.x >= w;
+  const cx = Math.round(fitsW ? (a.x + b.x) / 2 - w / 2 : a.x);
   const cy = Math.round((a.y + b.y) / 2 - h / 2);
-  const roomy = b.x - a.x >= w && b.y - a.y >= h;
+  const roomy = fitsW && b.y - a.y >= h;
   const gap = 18;
   // Cards on screen with their measured heights (the index may still hold the default
   // height). One pass over the cards already in the DOM, only when a card is added.
@@ -6210,6 +6415,7 @@ function freeSpotInView(w: number, h: number): { x: number; y: number } {
     r.x < x + w + gap && r.x + r.w > x - gap && r.y < y + h + gap && r.y + r.h > y - gap;
   const isFree = (x: number, y: number) => {
     if (roomy && (x < a.x || y < a.y || x + w > b.x || y + h > b.y)) return false;
+    if (x < a.x - 0.5 || (fitsW && x + w > b.x)) return false;
     for (const r of shown) if (hits(r, x, y)) return false;
     for (const r of spatialIndex.queryNearbyRects({ x: x - gap, y: y - gap, w: w + gap * 2, h: h + gap * 2 })) {
       if (hits(r, x, y)) return false;
@@ -6692,7 +6898,8 @@ function paletteActions(): PaletteAction[] {
     ...(__SITE__ ? [{ label: "Install Tinking on your computer", run: openInstallDialog }] : []),
     { label: "Open a Field file", run: openFieldFile },
     ...(__SITE__ ? [] : [{ label: "Load demo in a new Field", run: () => void loadDemo() }]),
-    { label: SHORTCUTS_QUERY, keys: "?", run: () => openPalette(SHORTCUTS_QUERY) },
+    // No keyboard on a phone: no shortcuts to list.
+    ...(coarse() ? [] : [{ label: SHORTCUTS_QUERY, keys: "?", run: () => openPalette(SHORTCUTS_QUERY) }]),
   ];
 }
 
@@ -7410,5 +7617,9 @@ async function boot(): Promise<void> {
     }, 350);
   }
 }
+
+window.visualViewport?.addEventListener("resize", syncVisualViewport);
+window.visualViewport?.addEventListener("scroll", syncVisualViewport);
+syncVisualViewport();
 
 void boot().catch(showBootError);

@@ -438,6 +438,7 @@ export function renderAudioWaveformSegment(
       }
       const body = document.createElement("div");
       body.className = "fw-audio-tr-text";
+      body.tabIndex = 0;
       body.textContent = cur;
       trBox.append(lbl, body);
     } else if (onSaveTranscript) {

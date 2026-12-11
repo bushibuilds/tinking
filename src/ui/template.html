@@ -185,7 +185,11 @@ button.btn.danger:hover{background:var(--danger-soft)}
 button.btn:disabled{opacity:0.48;cursor:default}
 .zoom-readout{font-family:var(--font-mono);font-size:11px;color:var(--text-secondary);min-width:42px;text-align:center;border:0;background:transparent;padding:4px 5px;border-radius:6px;cursor:pointer}
 .zoom-readout:hover{background:var(--bg-subtle);color:var(--text-primary)}
-#canvas-viewport{position:fixed;inset:0;overflow:hidden;cursor:grab;background-color:var(--bg-canvas);background-image:radial-gradient(var(--dot-color) 1.25px, transparent 1.25px);background-size:24px 24px;touch-action:none}
+#canvas-viewport{position:fixed;inset:0;overflow:hidden;cursor:grab;background-color:var(--bg-canvas);background-image:radial-gradient(var(--dot-color) 1.25px, transparent 1.25px);background-size:24px 24px}
+/* The page owns every touch in the Field. The scrollers below keep a finger's scroll. Same list as SCROLLERS in app.ts. */
+*{touch-action:manipulation}
+#canvas-viewport,#canvas-viewport *{touch-action:none}
+#canvas-viewport :is(.chat-transcript,.chat-composer,.is-scrollable-text,.fw-doc-excerpt,.card-answer,.fw-table-scroll),#canvas-viewport :is(.chat-transcript,.chat-composer,.is-scrollable-text,.fw-doc-excerpt,.card-answer,.fw-table-scroll) *{touch-action:pan-x pan-y}
 #canvas-viewport.panning{cursor:grabbing}
 #canvas-viewport.panning iframe, #canvas-viewport.is-dragging iframe{pointer-events:none !important}
 #canvas-viewport.mode-box{cursor:crosshair}
@@ -805,9 +809,10 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .wire-label-input{width:100%;padding:6px 8px;border-radius:7px;border:1.5px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font-family:var(--font-mono);font-size:12px;outline:none;user-select:text}
 .wire-label-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .wire-pill-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:2px}
-dialog.fw-dialog{margin:auto;padding:0;border:1.5px solid var(--border-strong);border-radius:14px;background:var(--bg-elevated);color:var(--text-primary);box-shadow:var(--shadow-float);max-width:min(520px, calc(100vw - 24px));width:100%;overflow:hidden}
+dialog.fw-dialog{margin:auto;padding:0;border:1.5px solid var(--border-strong);border-radius:14px;background:var(--bg-elevated);color:var(--text-primary);box-shadow:var(--shadow-float);max-width:min(520px, calc(100vw - 24px));width:100%;overflow:hidden auto}
 dialog.fw-dialog::backdrop{background:rgba(0,0,0,0.45);backdrop-filter:blur(3px)}
-.dialog-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--border-subtle);font-weight:700;font-size:14px}
+.dialog-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--border-subtle);font-weight:700;font-size:14px;position:sticky;top:0;z-index:2;background:inherit}
+dialog.fw-dialog > form{background:inherit}
 .dialog-body{padding:14px;display:flex;flex-direction:column;gap:12px}
 .dialog-section{display:flex;flex-direction:column;gap:6px}
 .dialog-label{font-size:12px;font-weight:650;color:var(--text-secondary)}
@@ -922,6 +927,30 @@ button.btn.danger-solid{background:#b91c1c;border-color:#b91c1c;color:#fff}
 .hidden{display:none !important}
 @media (pointer: coarse), (max-width: 720px) {
 textarea, input, select, #studio-textarea, .palette-input{font-size:16px !important}
+button.btn{min-height:44px;min-width:44px}
+.fw-action-btn, .seg-btn, .menu-row, .palette-row{min-height:44px}
+/* Above an on-screen keyboard: --kb and --vvh come from syncVisualViewport in app.ts. */
+#studio-popover{max-height:calc(var(--vvh,100vh) - 16px)}
+#studio-popover > *{flex-shrink:0}
+#studio-popover > .slash-menu{flex-shrink:1;min-height:0}
+dialog.fw-dialog{top:max(0px,calc(100% - var(--kb,0px) - var(--vvh,100%)));bottom:var(--kb,0px);max-height:calc(var(--vvh,100vh) - 24px)}
+#toast{margin-bottom:var(--kb,0px)}
+}
+@media (pointer: coarse) {
+.studio-kbd, .palette-row kbd{display:none}
+.swatch, .fw-sketch-swatch{width:40px;height:40px;border:10px solid transparent;background-clip:padding-box!important;box-shadow:inset 0 0 0 2px var(--border-strong)}
+.swatch.active, .fw-sketch-swatch.active{border-color:transparent;outline:0;transform:none;box-shadow:inset 0 0 0 3px var(--accent)}
+.studio-swatches, .fw-sketch-colors{gap:0}
+#sketch-toolbar{width:max-content;border-radius:18px}
+.fw-sketch-tools, .fw-sketch-colors{flex-wrap:wrap;justify-content:center}
+.fw-sketch-btn, dialog.fw-dialog :is(button, .btn){min-height:40px;min-width:40px}
+.card-todo{position:relative}
+.card-todo input[type="checkbox"]{width:18px;height:18px}
+.card-todo::before{content:"";position:absolute;left:-7px;top:-4px;width:32px;height:32px}
+.field-card.selected > .resize-handle, .field-box.selected > .resize-handle{width:32px;height:32px}
+.box-delete-btn{position:relative}
+.box-delete-btn::after{content:"";position:absolute;left:50%;top:50%;width:32px;height:32px;transform:translate(-50%,-50%)}
+.img-tool-btn{min-height:32px}
 }
 @media (max-width: 720px) {
 .desktop-only{display:none !important}
@@ -934,9 +963,7 @@ textarea, input, select, #studio-textarea, .palette-input{font-size:16px !import
 #pill-bottom-left.has-problem{display:flex;bottom:72px;left:8px}
 #pill-bottom-right{display:none}
 .corner-pill > *{flex-shrink:0}
-button.btn{min-height:44px;min-width:44px;padding:5px 10px;font-size:13px}
-.fw-action-btn{min-height:44px}
-.seg-btn, .menu-row, .palette-row{min-height:44px}
+button.btn{padding:5px 10px;font-size:13px}
 #studio-popover{left:8px !important;width:calc(100vw - 16px)}
 #toast{bottom:76px}
 #focus-banner{top:66px}
@@ -958,7 +985,7 @@ button.btn{min-height:44px;min-width:44px;padding:5px 10px;font-size:13px}
 <button id="btn-add-sketch" class="btn" type="button" title="Draw freehand directly on the Field (D)">+ Sketch</button>
 <button id="btn-add-box" class="btn" type="button" title="Draw a box to group Tinks (B)">+ Box</button>
 <button id="btn-search" class="btn" type="button" title="Search Tinks, Fields and actions (Cmd K or Ctrl K)">Search</button>
-<div id="presence-chips" aria-label="Connected agents"></div>
+<div id="presence-chips" role="group" aria-label="Connected agents"></div>
 </div>
 
 <!-- Run bar: proposals, auto-run, run, history (moves to the bottom on phones) -->

@@ -4225,6 +4225,7 @@ export function renderCards(
       if (kind === "agent" && card.text.includes("\n---\n")) {
         const promptWrap = document.createElement("div");
         promptWrap.className = "agent-prompt-block";
+        promptWrap.tabIndex = 0;
         const segments = card.text.split(/\n---\n/);
         let offset = 0;
         segments.forEach((seg, segIdx) => {
@@ -4251,6 +4252,7 @@ export function renderCards(
       } else if (hasAgentResultOrRun) {
         const promptWrap = document.createElement("div");
         promptWrap.className = "agent-prompt-block";
+        promptWrap.tabIndex = 0;
         const displayLines = [stripLeadingAgentCmd(lines[0] || ""), ...lines.slice(1)];
         renderTextLines(displayLines, 0, promptWrap);
         body.appendChild(promptWrap);
