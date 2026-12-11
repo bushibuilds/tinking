@@ -37,7 +37,7 @@ const files = (n: number, each: number) =>
 const BIG: PublishReport = {
   tinks: 8, wires: 6, boxes: 1, docBytes: 6100,
   files: files(11, 6_200_000 / 11), fileBytes: 6_200_000,
-  tables: 2, chats: 1, commandOutputsLeftOut: 2,
+  tables: 2, chats: 1, commandOutputsLeftOut: 2, derivedOutputsLeftOut: 0,
   warnings: [
     { cardId: "c1", first: "Notes from /Users/alex/Desktop/plan.md and the rest of this very long first line", kind: "path" },
     { cardId: "c2", first: XSS, kind: "path" },
@@ -47,7 +47,7 @@ const BIG: PublishReport = {
 const SMALL: PublishReport = {
   tinks: 1, wires: 1, boxes: 0, docBytes: 900,
   files: files(1, 2000), fileBytes: 2000,
-  tables: 1, chats: 2, commandOutputsLeftOut: 1,
+  tables: 1, chats: 2, commandOutputsLeftOut: 1, derivedOutputsLeftOut: 0,
   warnings: [
     { cardId: "p1", first: "/home/ann/notes", kind: "path" },
     ...Array.from({ length: 8 }, (_, i) => ({ cardId: `k${i}`, first: `token: abcdefghijklmnop${i}`, kind: "key" as const })),
