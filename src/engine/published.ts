@@ -5,7 +5,7 @@
 // A published Field is untrusted wherever it is read. It is a whitelist: every value is rebuilt
 // from the fields listed here, checked one by one; anything else is dropped. Shapes that cannot
 // be a published Field are refused with one plain sentence (PublishRefusal).
-import { BRAND, CARD_COLORS, WIRE_KINDS } from "../constants.js";
+import { BRAND, CARD_COLORS, DEFAULT_AGENT_H, DEFAULT_CARD_H, DEFAULT_CHAT_H, DEFAULT_TERM_H, WIRE_KINDS } from "../constants.js";
 import { parseCard } from "./parser.js";
 import { fieldHeadline } from "./headline.js";
 import { parseFieldBackdrop } from "../types.js";
@@ -848,6 +848,54 @@ function slugOf(name: string): string {
 }
 
 /**
+ * What publishing keeps home because a command printed it (commandReach), plus `titles`: the boxes
+ * whose title stays home, and `labels`: the wires whose label does. A title or label is kept home
+ * when it is marked "command" (titleOrigin, labelOrigin), or when an AI made the box or the line
+ * from such a Tink or an answer of one (the net for Fields from before the marks).
+ */
+export function keptHome(doc: FieldDocument): ReturnType<typeof commandReach> & { titles: Set<string>; labels: Set<string> } {
+  const reach = commandReach(doc);
+  const { derived, results } = reach;
+  const S = new Set(doc.cards.filter((c) => results.has(c.id) || derived.has(c.id) || derived.has(c.meta?.sourceStepId ?? "") || derived.has(c.meta?.droppedFrom ?? "")).map((c) => c.id));
+  for (const c of doc.cards) if (c.boxId && S.has(c.id)) S.add(c.boxId);
+  const madeFromOutput = (author: string, id: string) => `${author}`.startsWith("agent:") && S.has(id);
+  const titles = new Set(doc.boxes.filter((b) => originOf(b.titleOrigin) === "command" || madeFromOutput(b.author, b.id)).map((b) => b.id));
+  const labels = new Set(
+    doc.wires
+      .filter((w) => w.label !== "∴" && (originOf(w.labelOrigin) === "command" || madeFromOutput(w.author, w.fromId) || madeFromOutput(w.author, w.toId)))
+      .map((w) => w.id),
+  );
+  return { ...reach, titles, labels };
+}
+
+const hasValue = (v: unknown): boolean => v !== null && v !== undefined;
+
+/**
+ * Does this Field hold anything publishing would keep home because a command printed it: an
+ * output, a decision, chat messages, a result's text, a box title or a wire label? `only` limits
+ * the question to some Tinks and boxes (what a search answered with). An agent shown any of it
+ * writes "command" from then on (src/mcp/server.ts).
+ */
+export function showsCommandOutput(doc: FieldDocument, only?: (id: string) => boolean): boolean {
+  const { commands, derived, results, titles, labels } = keptHome(doc);
+  const asked = only ?? (() => true);
+  for (const c of doc.cards) {
+    if (!asked(c.id)) continue;
+    if (results.has(c.id) && c.text.trim()) return true;
+    if (!commands.has(c.id) && !derived.has(c.id)) continue;
+    if (hasValue(c.lastOutput) || c.meta?.shell || c.meta?.decision || c.meta?.chatMessages?.length) return true;
+  }
+  for (const b of doc.boxes) if (titles.has(b.id) && b.title.trim() && asked(b.id)) return true;
+  return !only && doc.wires.some((w) => labels.has(w.id) && !!w.label?.trim());
+}
+
+/** The height a Tink goes up at when what it printed stays home: its kind's own, not the output's. */
+function heightWithoutOutput(text: string): number {
+  const k = parseCard(text).kind;
+  return k === "shell" ? DEFAULT_TERM_H : k === "chat" ? DEFAULT_CHAT_H : k === "agent" ? DEFAULT_AGENT_H : DEFAULT_CARD_H;
+}
+
+/**
  * What goes up for a local Field, what the Publish dialog says about it, and the files to send.
  * Never: authors, hashes, receipts, sessions, run state, times, defaults, the camera, `scope`,
  * `shell` meta, or what a command Tink printed.
@@ -855,12 +903,8 @@ function slugOf(name: string): string {
 export function toPublished(doc: FieldDocument): { field: PublishedField; files: PublishedFileRef[]; report: PublishReport } {
   let commandOutputsLeftOut = 0;
   let derivedOutputsLeftOut = 0;
-  // What a command printed never leaves the computer, in any clothes (commandReach says where it went).
-  const { commands, derived, results } = commandReach(doc);
-  // A box an AI made, or a line it drew, from such a Tink or an answer of one: its words stay home too.
-  const S = new Set(doc.cards.filter((c) => results.has(c.id) || derived.has(c.id) || derived.has(c.meta?.sourceStepId ?? "") || derived.has(c.meta?.droppedFrom ?? "")).map((c) => c.id));
-  for (const c of doc.cards) if (c.boxId && S.has(c.id)) S.add(c.boxId);
-  const madeFromOutput = (x: { id: string; author: string }, id = x.id) => `${x.author}`.startsWith("agent:") && S.has(id);
+  // What a command printed never leaves the computer, in any clothes (keptHome says where it went).
+  const { commands, derived, results, titles, labels } = keptHome(doc);
   const byCardId = new Map(doc.cards.map((c) => [c.id, c]));
   // What a run wrote from a command's output goes up without it. Only a `∴ Result (…)` Tink the
   // runtime itself wrote keeps its first line, and only when that line is exactly the runtime's own
@@ -878,11 +922,17 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
     const isCommand = commands.has(c.id) && !results.has(c.id);
     const text = results.has(c.id) ? resultText(c) : c.text;
     const out: Obj = { id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, text, color: c.color, boxId: c.boxId };
+    // Held back: the Tink goes up at its kind's own height, with nothing measured from the output.
+    let held = false;
     if (isCommand) {
-      if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.shell) commandOutputsLeftOut++;
+      if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.shell) {
+        commandOutputsLeftOut++;
+        held = true;
+      }
     } else if (derived.has(c.id) || results.has(c.id)) {
       if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.decision || c.meta?.chatMessages?.length || results.has(c.id)) {
         derivedOutputsLeftOut++;
+        held = true;
       }
     } else {
       // A run in progress goes up as it rests.
@@ -905,10 +955,20 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
         delete m.decision;
         delete m.chatMessages;
       }
+      // A `?` Tink's decision is part of its output: it goes up only with it.
+      if (out.output === undefined) delete m.decision;
+      // A height measured with the output showing says how long the output was.
+      if (held && c.meta.measuredHasOutput === true) {
+        for (const k of ["measuredH", "measuredTextHash", "measuredHasOutput"]) delete m[k];
+      }
+      if (held) delete m.userResizedH;
       out.meta = m;
     }
+    if (held) out.h = Math.min(c.h, heightWithoutOutput(text));
     return out;
   });
+  for (const b of doc.boxes) if (titles.has(b.id) && b.title.trim()) derivedOutputsLeftOut++;
+  for (const w of doc.wires) if (labels.has(w.id) && w.label?.trim()) derivedOutputsLeftOut++;
   const thin = (pts: number[]): number[] => {
     if (pts.length <= L.strokePts) return pts;
     const step = Math.ceil(pts.length / 2 / (L.strokePts / 2));
@@ -923,10 +983,10 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
     title: oneLine(fieldHeadline({ name: doc.name, title: doc.title, cards: cards as unknown as Card[], wires: doc.wires }).title, L.title),
     ...(doc.backdrop ? { backdrop: doc.backdrop } : {}),
     cards,
-    boxes: doc.boxes.map((b: Box) => ({ id: b.id, title: madeFromOutput(b) ? "" : b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color })),
+    boxes: doc.boxes.map((b: Box) => ({ id: b.id, title: titles.has(b.id) ? "" : b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color })),
     wires: doc.wires.map((w: Wire) => ({
       id: w.id, fromId: w.fromId, toId: w.toId, fromSide: w.fromSide, toSide: w.toSide, kind: w.kind,
-      label: w.label !== "∴" && (madeFromOutput(w, w.fromId) || madeFromOutput(w, w.toId)) ? "" : w.label,
+      label: labels.has(w.id) ? "" : w.label,
     })),
     strokes: (doc.strokes ?? []).map((s: FieldStroke) => ({ id: s.id, c: s.c, w: s.w, pts: thin(s.pts) })),
   };

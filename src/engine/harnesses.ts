@@ -42,6 +42,11 @@ export interface HarnessRunParams {
   withholdTools?: readonly string[];
   /** The Tink does not see the whole Field: its Field tools then reach no further than it does. */
   scoped?: boolean;
+  /**
+   * Something this run was shown came from a command: what it writes with its Field tools is
+   * marked "command" from the start (CardMeta.textOrigin, src/mcp/server.ts).
+   */
+  sawCommandOutput?: boolean;
 }
 
 export interface HarnessRunResult {
@@ -84,6 +89,7 @@ export function buildClaudeInvocation(params: HarnessRunParams): { args: string[
   args.push(...buildClaudeMcpArgs(params.dataDir, {
     ...(params.withholdTools?.length ? { withhold: params.withholdTools } : {}),
     ...(params.scoped ? { runCard: `${params.fieldName}:${params.cardId}` } : {}),
+    ...(params.sawCommandOutput ? { sawCommandOutput: true } : {}),
   }));
   if (params.fileDir) {
     // Only this run's own folder of in-scope PDFs, never the assets folder.
@@ -305,7 +311,7 @@ export function resolveTinkingCliScript(): string | null {
 
 export function buildClaudeMcpArgs(
   dataDir?: string,
-  opts?: { withhold?: readonly string[]; runCard?: string },
+  opts?: { withhold?: readonly string[]; runCard?: string; sawCommandOutput?: boolean },
 ): string[] {
   const out: string[] = [];
   if (LOCAL_MACHINE) {
@@ -320,6 +326,7 @@ export function buildClaudeMcpArgs(
         "--harness=claude-code",
         ...(dataDir ? [`--data-dir=${dataDir}`] : []),
         ...(opts?.runCard ? [`--run-card=${opts.runCard}`] : []),
+        ...(opts?.sawCommandOutput ? ["--saw-command-output"] : []),
       ];
       const mcpConfig = {
         mcpServers: {

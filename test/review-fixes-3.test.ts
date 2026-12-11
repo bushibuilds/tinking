@@ -58,8 +58,9 @@ describe("review 3: an AI's words about a command's output stay home", () => {
       cardId: "ai", actor: "agent:claude", harness: "claude",
       output: ["=== Secret key MARK-BOX-TITLE", "The command printed MARK-ANSWER-TEXT", "-> 2: same account as MARK-WIRE-LABEL", "---", "A second Tink, MARK-ANSWER-TEXT-2"].join("\n"),
     });
+    // "model": a session shown no command output (round 6: a write tied to no session is "command").
     await store.completeStep(f, {
-      cardId: "clean", actor: "agent:claude", harness: "claude",
+      cardId: "clean", actor: "agent:claude", harness: "claude", origin: "model",
       output: ["=== CLEAN-BOX-WORDS", "Day one by train", "-> 2: CLEAN-WIRE-WORDS", "---", "Day two on foot"].join("\n"),
     });
     const { newCard } = store.dropChatResponseAsCard(f, { cardId: "chat", messageId: "m2" });

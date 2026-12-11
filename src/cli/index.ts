@@ -191,6 +191,8 @@ async function main(): Promise<void> {
         harness,
         agentName,
         ...(runCard && cut > 0 ? { runCard: { field: runCard.slice(0, cut), cardId: runCard.slice(cut + 1) } } : {}),
+        // Given by a run that was shown a command's output: what this server's tools write is marked so.
+        ...(parsed.flags["saw-command-output"] ? { sawCommandOutput: true } : {}),
       });
       return;
     }

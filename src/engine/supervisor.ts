@@ -25,6 +25,7 @@ import {
   liveJobKey,
   ANSWER_IN_TINKS,
   orientationParagraph,
+  RAN_MARKED_TINK,
   strongestOrigin,
   withFieldLock,
   withFieldLockAsync,
@@ -497,9 +498,11 @@ export class DispatchSupervisor {
         const hasWiredInputs = wiredOnlyText !== "(no wired inputs)";
         const firstTurnContextText = formatWiredContextOnly(subgraph);
         const hasFirstTurnContext = firstTurnContextText !== "(no wired inputs)";
-        const boxTitle = subgraph.scope?.boxId
-          ? doc.boxes.find((b) => b.id === subgraph.scope!.boxId)?.title
-          : undefined;
+        // A box title a run or an agent wrote is not named here (compileSubgraph gives it in the notes).
+        const scopeBox = subgraph.scope?.boxId ? doc.boxes.find((b) => b.id === subgraph.scope!.boxId) : undefined;
+        const boxTitle = scopeBox && !originOf(scopeBox.titleOrigin) ? scopeBox.title : undefined;
+        // A Tink whose text a command or a model wrote: its words go fenced, as data, after a fixed sentence.
+        const ownText = (text: string) => (originOf(card.meta?.textOrigin) ? `${RAN_MARKED_TINK}\n${fenceText(text)}` : text);
         const orientation = subgraph.scope
           ? orientationParagraph(doc, subgraph.scope, subgraph.sawCount ?? 0, boxTitle, true) // used by /chat only
           : "";
@@ -578,7 +581,7 @@ export class DispatchSupervisor {
             if (orientation) parts.push(orientation);
             parts.push(fieldToolsNote);
             if (parsed.body.trim()) {
-              parts.push(`[System / Topic Framing]\n${parsed.body.trim()}`);
+              parts.push(`[System / Topic Framing]\n${ownText(parsed.body.trim())}`);
             }
             if (hasFirstTurnContext) {
               parts.push(`[Wired Field Inputs]\n${firstTurnContextText}`);
@@ -605,10 +608,10 @@ export class DispatchSupervisor {
             promptText = `${subgraph.promptEnvelope}\n\n${fieldToolsNote}`;
             mediaForTurn = allMedia;
           } else if (ctxHash !== card.meta?.lastSentContextHash) {
-            promptText = `[Updated wired inputs on the Field]\n${wiredContextText}\n\n${howToAnswer}${fieldToolsNote}\n\n[Instruction]\n${latestPrompt}`;
+            promptText = `[Updated wired inputs on the Field]\n${wiredContextText}\n\n${howToAnswer}${fieldToolsNote}\n\n[Instruction]\n${ownText(latestPrompt)}`;
             mediaForTurn = allMedia;
           } else {
-            promptText = `${howToAnswer}${fieldToolsNote}\n\n[Instruction]\n${latestPrompt}`;
+            promptText = `${howToAnswer}${fieldToolsNote}\n\n[Instruction]\n${ownText(latestPrompt)}`;
           }
         }
 
@@ -668,6 +671,13 @@ export class DispatchSupervisor {
           untrustedReasons,
           withholdTools,
           inputOrigin: subgraph.inputOrigin,
+          // The Field tools this run is given write "command" from the start when anything it was
+          // shown, in this prompt or earlier in a chat or a resumed session, came from a command.
+          sawCommandOutput:
+            strongestOrigin(
+              subgraph.inputOrigin,
+              isChat || (resumed && !isEphemeralCron) ? originOf(card.meta?.outputOrigin) : undefined,
+            ) === "command",
           scoped: subgraph.scope ? subgraph.scope.mode !== "field" : false,
           sawCount: subgraph.sawCount ?? 0,
           sawTruncated: subgraph.sawTruncated ?? false,
@@ -722,6 +732,7 @@ export class DispatchSupervisor {
         ...(prepared?.fileDir ? { fileDir: prepared.fileDir } : {}),
         ...(prep.withholdTools.length > 0 ? { withholdTools: prep.withholdTools } : {}),
         ...(prep.scoped ? { scoped: true } : {}),
+        ...(prep.sawCommandOutput ? { sawCommandOutput: true } : {}),
       });
 
       if (activeJob.canceled) return;
@@ -772,9 +783,11 @@ export class DispatchSupervisor {
           // meta.notice says what the per-run limits left out. Only a turn that considered
           // pictures may change it: a resumed turn that sent none keeps the earlier notice.
           // The tools notice is shown once per card, after the first run that withheld them.
+          // A `?` Tink's decision went with the output this answer replaces.
           const {
             notice: oldNotice,
             sessionReadUntrusted: _oldSessionUntrusted,
+            decision: _oldDecision,
             ...metaRest
           } = card.meta ?? {};
           const oldPictureNotice = oldNotice?.replace(TOOLS_WITHHELD_NOTICE, "").trim() || undefined;

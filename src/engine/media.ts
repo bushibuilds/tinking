@@ -215,7 +215,9 @@ function extractTextExcerpt(
   // Guard against binary files disguised with a text extension
   if (sample.includes(0)) return undefined;
 
-  const text = sample.toString("utf8").trim();
+  // Decoded, not toString(): a picture an answer draws arrives as a plain Uint8Array, whose
+  // toString() is its byte numbers joined by commas.
+  const text = new TextDecoder().decode(sample).trim();
   if (!text) return undefined;
   return text.length <= MAX_TEXT_EXCERPT_CHARS
     ? text

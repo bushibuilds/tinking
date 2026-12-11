@@ -237,7 +237,9 @@ describe("a Field file from a stranger", () => {
       const doc = JSON.parse(String(fs.readFileSync(path.join(dir, "fields", `${id}.field.json`), "utf8"))) as ReturnType<FieldStore["load"]>;
       assert.equal(doc.autoDispatchPaused, true);
       assert.equal(doc.defaults, undefined);
-      assert.deepEqual(Object.keys(doc).sort(), ["autoDispatchPaused", "boxes", "camera", "cards", "name", "revision", "title", "updatedAt", "version", "wires"].sort());
+      // `marks`: the import was settled (round 6), so its marks are never guessed again.
+      assert.equal(doc.marks, 1);
+      assert.deepEqual(Object.keys(doc).sort(), ["autoDispatchPaused", "boxes", "camera", "cards", "marks", "name", "revision", "title", "updatedAt", "version", "wires"].sort());
       for (const v of [doc.camera.x, doc.camera.y, doc.camera.zoom]) assert.ok(Number.isFinite(v) && Math.abs(v) <= IMPORT_LIMITS.maxCoord);
       assert.ok(doc.camera.zoom <= 4);
       for (const c of doc.cards) {
@@ -247,7 +249,9 @@ describe("a Field file from a stranger", () => {
         assert.equal(c.lastOutput, null, c.id);
         assert.equal(c.lastRunAt, null, c.id);
         assert.ok(!c.lastError, c.id);
-        assert.equal(c.meta, undefined, `${c.id}: no meta survives (attachments failed validation)`);
+        // Only the mark the file's shape gives (round 6): its note was written under an agent's name.
+        const marks = c.id === "note" ? { textOrigin: "model" } : undefined;
+        assert.deepEqual(c.meta, marks, `${c.id}: no meta survives (attachments failed validation)`);
         assert.ok(["paper", "sky", "butter", "sage", "peach", "lavender"].includes(c.color));
         for (const n of [c.x, c.y, c.w, c.h]) assert.ok(Number.isFinite(n) && Math.abs(n) <= IMPORT_LIMITS.maxCoord, `${c.id}: ${n}`);
         assert.ok(c.w <= IMPORT_LIMITS.maxCardSize && c.h >= IMPORT_LIMITS.minCardSize);
