@@ -11,8 +11,19 @@ export interface SpecialUnfurlDeps {
   fetchedAt: string;
   fetchText: (url: string, accept?: string) => Promise<string | null>;
   cacheImage: (imgUrl: string, baseUrl: string) => Promise<string | null>;
-  cacheVideo?: (vidUrl: string, filenameHint: string) => Promise<string | null>;
+  /** Saves the first of these addresses that gives a video; null when none does. */
+  cacheVideo?: (addresses: string[], filenameHint: string) => Promise<string | null>;
   decodeEntities: (s: string) => string;
+}
+
+/** X's video host, by https, with no user name, password or port: the only place a post's video comes from. */
+export function isXVideoAddress(a: string): boolean {
+  try {
+    const u = new URL(a);
+    return u.protocol === "https:" && u.hostname === "video.twimg.com" && !u.username && !u.password && !u.port;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -492,23 +503,9 @@ export async function tryUnfurlSpecialUrl(
           const vid = media.find((m) => m?.type === "video" || m?.type === "animated_gif");
           let tries = mp4Variants(vid?.video_info?.variants);
           if (!tries.length) tries = mp4Variants(syn.video?.variants);
-          tries = tries
-            .filter((a) => {
-              try {
-                const u = new URL(a);
-                return u.protocol === "https:" && u.hostname === "video.twimg.com";
-              } catch {
-                return false;
-              }
-            })
-            .slice(0, 3);
-          const saveVideo = async (): Promise<string | null> => {
-            for (const a of deps.cacheVideo ? tries : []) {
-              const id = await deps.cacheVideo!(a, `x-${tweetId}.mp4`);
-              if (id) return id;
-            }
-            return null;
-          };
+          tries = tries.filter(isXVideoAddress).slice(0, 3);
+          const saveVideo = async (): Promise<string | null> =>
+            deps.cacheVideo && tries.length ? deps.cacheVideo(tries, `x-${tweetId}.mp4`) : null;
           const [previewAssetId, videoAssetId] = await Promise.all([
             mediaUrl ? deps.cacheImage(String(mediaUrl), rawUrl) : null,
             saveVideo(),

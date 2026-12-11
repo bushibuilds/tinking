@@ -13,6 +13,7 @@ import type {
 import {
   buildCitationStrings,
   extractReadableArticleText,
+  isXVideoAddress,
   tryUnfurlSpecialUrl,
 } from "./unfurl-special.js";
 const MAX_TEXT_EXCERPT_CHARS = 24000;
@@ -26,6 +27,23 @@ const MAX_HTML_UNFURL_BYTES = 512 * 1024;
 export const USER_AGENT = `Tinking/${VERSION} (+https://github.com/bushibuilds/tinking)`;
 const MAX_THUMB_UNFURL_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
+/** A post's video: two downloads at a time in one process, and one time limit for all of a post's attempts. */
+export const videoNet = { atOnce: 2, limitMs: 30_000 };
+let videosRunning = 0;
+const videoLine: Array<() => void> = [];
+
+/** Runs a video download when a place is free; the rest wait in line in the order they came. */
+async function inVideoLine<T>(job: () => Promise<T>): Promise<T> {
+  if (videosRunning < videoNet.atOnce) videosRunning++;
+  else await new Promise<void>((go) => videoLine.push(go));
+  try {
+    return await job();
+  } finally {
+    const next = videoLine.shift();
+    if (next) next();
+    else videosRunning--;
+  }
+}
 
 const EXT_TO_MIME: Record<string, string> = {
   ".png": "image/png",
@@ -577,14 +595,24 @@ async function assertSafeUrl(
 async function fetchWithSafeRedirects(
   rawUrl: string,
   fetchFn: typeof fetch,
-  opts: { allowLoopbackForTests?: boolean; isMockFetch?: boolean; timeoutMs?: number },
+  opts: {
+    allowLoopbackForTests?: boolean;
+    isMockFetch?: boolean;
+    /** Ends every hop; without it each hop has 10 seconds. */
+    signal?: AbortSignal;
+    /** Every address asked, the first and each a redirect names, must pass this. */
+    only?: (url: string) => boolean;
+  },
 ): Promise<{ response: Response; finalUrl: string }> {
   let currentUrl = rawUrl;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (opts.only && !opts.only(currentUrl)) {
+      throw new Error(`Not fetched from ${currentUrl}`);
+    }
     await assertSafeUrl(currentUrl, opts);
     const response = await fetchFn(currentUrl, {
       redirect: "manual",
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
+      signal: opts.signal ?? AbortSignal.timeout(10_000),
       headers: {
         "User-Agent": USER_AGENT,
         Accept: "text/html,application/xhtml+xml,application/pdf,image/*,video/*,*/*;q=0.8",
@@ -658,7 +686,7 @@ async function readResponseBufferWithLimit(
     }
   }
 
-  return Buffer.concat(chunks.map((c) => Buffer.from(c)));
+  return Buffer.concat(chunks);
 }
 
 function decodeHtmlEntities(str: string): string {
@@ -778,24 +806,30 @@ export const unfurlUrl: (
     }
   };
 
-  const cacheRemoteVideo = async (vidUrl: string, filenameHint: string): Promise<string | null> => {
-    let res: Response | undefined;
-    try {
-      res = (await fetchWithSafeRedirects(vidUrl, fetchFn, { ...safeOpts, timeoutMs: 30_000 })).response;
-      const ct = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-      if (res.ok && ct === "video/mp4") {
-        const buf = await readResponseBufferWithLimit(res, MAX_VIDEO_UNFURL_BYTES);
-        if (buf.byteLength > 0) {
-          return storeAssetBuffer(dataDir, path.basename(filenameHint) || "video.mp4", "video/mp4", buf).assetId;
+  /** Tries the addresses in order and keeps the first video; all of them within one time limit. */
+  const cacheRemoteVideo = (addresses: string[], filenameHint: string): Promise<string | null> =>
+    inVideoLine(async () => {
+      const signal = AbortSignal.timeout(videoNet.limitMs);
+      for (const a of addresses) {
+        if (signal.aborted) break;
+        let res: Response | undefined;
+        try {
+          res = (await fetchWithSafeRedirects(a, fetchFn, { ...safeOpts, signal, only: isXVideoAddress })).response;
+          const ct = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+          if (res.ok && ct === "video/mp4") {
+            const buf = await readResponseBufferWithLimit(res, MAX_VIDEO_UNFURL_BYTES);
+            if (buf.byteLength > 0) {
+              return storeAssetBuffer(dataDir, path.basename(filenameHint) || "video.mp4", "video/mp4", buf).assetId;
+            }
+          }
+        } catch {
+          // refused below
         }
+        // Given up: stop the body so no more bytes arrive.
+        await res?.body?.cancel().catch(() => {});
       }
-    } catch {
-      // refused below
-    }
-    // Given up: stop the body so no more bytes arrive.
-    await res?.body?.cancel().catch(() => {});
-    return null;
-  };
+      return null;
+    });
 
   const special = await tryUnfurlSpecialUrl(rawUrl, {
     dataDir,
