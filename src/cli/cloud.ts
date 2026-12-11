@@ -271,15 +271,29 @@ function jsonOf(a: Answer): Record<string, unknown> | null {
   }
 }
 
+/**
+ * The service's sentence as plain text on one line: control characters (which could drive the
+ * terminal) become spaces, runs of spaces become one. The key comes out before the cut, so no
+ * part of it can be left on the screen by cutting through it.
+ */
+function plainSentence(text: string, key?: string): string {
+  return scrub(text, key)
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+    .replace(/ {2,}/g, " ")
+    .trim()
+    .slice(0, 300)
+    .trim();
+}
+
 /** The service's own sentence, or a plain one. */
 function failure(a: Answer, key?: string): CloudRefusal {
   const j = jsonOf(a);
-  let sentence = j && typeof j.error === "string" && j.error.trim() ? j.error.trim().slice(0, 300) : "";
+  let sentence = j && typeof j.error === "string" ? plainSentence(j.error, key) : "";
   if (!sentence) {
     sentence = a.status >= 300 && a.status < 400 ? "The service answered with a move elsewhere, which is not followed." : `The service answered ${a.status}.`;
   }
   const status = a.status >= 400 && a.status < 500 ? a.status : 502;
-  return new CloudRefusal(status, scrub(sentence, key));
+  return new CloudRefusal(status, sentence);
 }
 
 function requireCloud(dataDir: string): CloudConfig {
@@ -743,6 +757,8 @@ function stripeAddress(raw: unknown, door: keyof typeof STRIPE_HOSTS): string {
   if (u.protocol !== "https:" || u.username || u.password || u.port || u.host !== STRIPE_HOSTS[door]) {
     throw new CloudRefusal(502, NOT_STRIPE);
   }
+  // The limit holds for what is shown too: the parsed text can be longer than what was sent.
+  if (u.href.length > MAX_ADDRESS) throw new CloudRefusal(502, NOT_STRIPE);
   return u.href;
 }
 
@@ -753,7 +769,10 @@ type Starter = (command: string, args: string[], options: { detached: boolean; s
  * never part of a shell command. An opener that is missing or fails is silent: the address has
  * been printed above it either way. `deps` lets tests name the platform and the starter.
  */
-export function openInBrowser(url: string, deps: { platform?: NodeJS.Platform; spawn?: Starter } = {}): boolean {
+export function openInBrowser(
+  url: string,
+  deps: { platform?: NodeJS.Platform; spawn?: Starter; env?: Record<string, string | undefined> } = {},
+): boolean {
   let href: string;
   try {
     const u = new URL(url);
@@ -764,8 +783,11 @@ export function openInBrowser(url: string, deps: { platform?: NodeJS.Platform; s
   }
   const platform = deps.platform ?? process.platform;
   const start = deps.spawn ?? (nodeSpawn as unknown as Starter);
+  // On Windows, Windows' own rundll32 by its full path, never one found first on the search path.
+  const env = deps.env ?? process.env;
+  const rundll32 = `${env.SystemRoot || env.windir || "C:\\Windows"}\\System32\\rundll32.exe`;
   const [command, args] =
-    platform === "darwin" ? ["open", [href]] : platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", href]] : ["xdg-open", [href]];
+    platform === "darwin" ? ["open", [href]] : platform === "win32" ? [rundll32, ["url.dll,FileProtocolHandler", href]] : ["xdg-open", [href]];
   try {
     const child = start(command as string, args as string[], { detached: true, stdio: "ignore" });
     child?.on?.("error", () => {});

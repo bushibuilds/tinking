@@ -4,11 +4,12 @@
 import { after, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
-import { SIGN_IN_FIRST, CloudRefusal, cloudNet, dayText, moneyText, openInBrowser, planCommand, writeCloud } from "../src/cli/cloud.js";
+import { SIGN_IN_FIRST, CloudRefusal, cloudNet, dayText, login, moneyText, openInBrowser, planCommand, writeCloud } from "../src/cli/cloud.js";
 
 const KEY = `tk_${"7a".repeat(24)}`;
 const USAGE = "Usage: tinking plan [monthly|yearly|lifetime|manage] [--print]";
@@ -40,12 +41,16 @@ interface Fake {
   billing: unknown;
   checkout: Answer;
   portal: Answer;
+  me: Answer;
   hang: boolean;
+  /** Hold the price list until the billing request has arrived. */
+  holdPlans: boolean;
   close: () => Promise<void>;
 }
 
 async function startFake(): Promise<Fake> {
   const fake = { calls: [] as Call[] } as Fake;
+  let releasePlans: (() => void) | null = null;
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => chunks.push(c));
@@ -63,8 +68,20 @@ async function startFake(): Promise<Fake> {
         return false;
       };
       const p = call.path;
-      if (p === "/api/plans" && call.method === "GET") return send({ status: 200, body: { plans: fake.plans } });
-      if (p === "/api/billing" && call.method === "GET") return owner() && send({ status: 200, body: fake.billing });
+      if (p === "/api/plans" && call.method === "GET") {
+        const answer = () => send({ status: 200, body: { plans: fake.plans } });
+        if (fake.holdPlans && !fake.calls.some((c) => c.path === "/api/billing")) releasePlans = answer;
+        else answer();
+        return;
+      }
+      if (p === "/api/billing" && call.method === "GET") {
+        if (!owner()) return;
+        send({ status: 200, body: fake.billing });
+        releasePlans?.();
+        releasePlans = null;
+        return;
+      }
+      if (p === "/api/me" && call.method === "GET") return send(fake.me);
       if (p === "/api/billing/checkout" && call.method === "POST") return owner() && send(fake.checkout);
       if (p === "/api/billing/portal" && call.method === "POST") return owner() && send(fake.portal);
       send({ status: 404, body: { error: "There is no door here." } });
@@ -80,8 +97,11 @@ async function startFake(): Promise<Fake> {
   return fake;
 }
 
+const made: string[] = [];
 function tmpDir(tag: string): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `tk-plan-${tag}-`));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), `tk-plan-${tag}-`));
+  made.push(d);
+  return d;
 }
 
 /** A recording opener. */
@@ -113,6 +133,7 @@ describe("tinking plan", () => {
   after(async () => {
     await fake.close();
     await other.close();
+    for (const d of made) fs.rmSync(d, { recursive: true, force: true });
   });
   beforeEach(() => {
     for (const f of [fake, other]) {
@@ -121,7 +142,9 @@ describe("tinking plan", () => {
       f.billing = { handle: "tink", member: false, plan: null, status: null, renewsAt: null, endsAt: null, pastDue: false };
       f.checkout = { status: 200, body: { url: CHECKOUT } };
       f.portal = { status: 200, body: { url: PORTAL } };
+      f.me = { status: 200, body: { handle: "tink" } };
       f.hang = false;
+      f.holdPlans = false;
     }
     cloudNet.timeoutMs = 30_000;
   });
@@ -169,6 +192,13 @@ describe("tinking plan", () => {
       assert.equal(byPath["/api/billing"]!.headers.authorization, `Bearer ${KEY}`);
     });
 
+    it("the two reads are under way at the same time", async () => {
+      // The price list is held until the billing request arrives: reads one after the other never finish.
+      cloudNet.timeoutMs = 1500;
+      fake.holdPlans = true;
+      assert.deepEqual(await run(), [...LIST, "@tink has no plan.", TO_PAY]);
+    });
+
     it("no plan", async () => {
       assert.deepEqual(await run(), [...LIST, "@tink has no plan.", TO_PAY]);
     });
@@ -200,6 +230,13 @@ describe("tinking plan", () => {
         "The last payment did not go through. Stripe is trying the card again.",
         "Card, invoices, cancel: tinking plan manage",
       ]);
+    });
+
+    it("past due only when it is exactly true", async () => {
+      for (const pastDue of ["yes", 1, "true", false, null]) {
+        billing({ plan: "monthly", renewsAt: at, pastDue });
+        assert.deepEqual(await run(), [...LIST, "@tink has the monthly plan. It renews on 11 January 2027.", "Card, invoices, cancel: tinking plan manage"], String(pastDue));
+      }
     });
 
     it("lifetime, and nothing more", async () => {
@@ -344,10 +381,31 @@ describe("tinking plan", () => {
         assert.deepEqual(o.opened, []);
         assert.deepEqual(lines, []);
       }
+      // A sentence that carries the key across character 300: no part of the key is left.
+      fake.checkout = { status: 409, body: { error: `${"x".repeat(290)}${KEY} and more` } };
+      await assert.rejects(planCommand(dir, ["monthly"], { open: opener().open }), (e: CloudRefusal) => e.status === 409 && !e.message.includes("tk_") && !e.message.includes("7a7a") && e.message.length <= 300);
       // The owner's key refused.
       const wrong = tmpDir("wrongpay");
       writeCloud(wrong, { api: fake.url, key: "tk_notthisone", handle: "tink" });
       await assert.rejects(planCommand(wrong, ["monthly"], { open: opener().open }), (e: CloudRefusal) => e.status === 401 && e.message === "This needs the owner's key.");
+    });
+  });
+
+  describe("the service's sentence", () => {
+    it("the key across the cut is removed through login too", async () => {
+      const key = `tk_${"9c".repeat(24)}`;
+      fake.me = { status: 400, body: { error: `${"y".repeat(295)}${key}` } };
+      await assert.rejects(login(tmpDir("login"), { key, api: fake.url }), (e: CloudRefusal) => e.status === 400 && !e.message.includes("tk_") && !e.message.includes("9c9c"));
+    });
+
+    it("control characters reach the person as plain text on one line", async () => {
+      fake.checkout = { status: 409, body: { error: "Paying\u001b[2J\u001b]0;owned\u0007 is\n\r\tclosed.\u009b31m  Now." } };
+      await assert.rejects(planCommand(dir, ["monthly"], { open: opener().open }), (e: CloudRefusal) => {
+        assert.equal(e.message, "Paying [2J ]0;owned is closed. 31m Now.");
+        return true;
+      });
+      fake.me = { status: 400, body: { error: "\u001b[31mNo.\n" } };
+      await assert.rejects(login(tmpDir("login2"), { key: KEY, api: fake.url }), (e: CloudRefusal) => e.message === "[31mNo.");
     });
   });
 
@@ -410,6 +468,9 @@ describe("tinking plan", () => {
             assert.deepEqual(o.opened, [], String(url));
           }
         }
+        // What is shown counts too: 1,500 é as sent are 9,000 characters once parsed.
+        fake[door] = { status: 200, body: { url: `https://${host}/${"é".repeat(1500)}` } };
+        await assert.rejects(planCommand(dir, [word], { print: true }), (e: CloudRefusal) => e.message === NOT_STRIPE);
         // 2,000 characters is still an address.
         const long = `https://${host}/${"a".repeat(2000 - `https://${host}/`.length)}`;
         fake[door] = { status: 200, body: { url: long } };
@@ -463,35 +524,43 @@ describe("tinking plan", () => {
   });
 
   describe("openInBrowser", () => {
-    const starter = (throws?: "throw" | "error") => {
+    // The fake child is a real EventEmitter: an "error" with no handler throws, as a real child's does.
+    const starter = (throws?: "throw") => {
       const started: Array<{ command: string; args: string[]; options: unknown }> = [];
-      let errorHandler: (() => void) | undefined;
-      let unrefs = 0;
+      const child = Object.assign(new EventEmitter(), { unrefs: 0, unref: () => void child.unrefs++ });
       const spawn = (command: string, args: string[], options: unknown) => {
         if (throws === "throw") throw new Error("ENOENT");
         started.push({ command, args, options });
-        return {
-          on: (_ev: "error", fn: () => void) => {
-            errorHandler = fn;
-          },
-          unref: () => void unrefs++,
-        };
+        return child;
       };
-      return { started, spawn, fireError: () => errorHandler?.(), unrefs: () => unrefs };
+      return { started, spawn, fireError: () => child.emit("error", new Error("spawn xdg-open ENOENT")), unrefs: () => child.unrefs };
     };
 
     it("starts the system's opener with the address as one argument, detached", () => {
       const url = "https://checkout.stripe.com/c/pay/x?a=1&b=2;echo hi";
+      const env = { SystemRoot: "D:\\Win" };
       for (const [platform, command, args] of [
         ["darwin", "open", [url.replace(" ", "%20")]],
-        ["win32", "rundll32", ["url.dll,FileProtocolHandler", url.replace(" ", "%20")]],
+        ["win32", "D:\\Win\\System32\\rundll32.exe", ["url.dll,FileProtocolHandler", url.replace(" ", "%20")]],
         ["linux", "xdg-open", [url.replace(" ", "%20")]],
         ["freebsd", "xdg-open", [url.replace(" ", "%20")]],
       ] as const) {
         const s = starter();
-        assert.equal(openInBrowser(url, { platform, spawn: s.spawn }), true);
+        assert.equal(openInBrowser(url, { platform, spawn: s.spawn, env }), true);
         assert.deepEqual(s.started, [{ command, args, options: { detached: true, stdio: "ignore" } }]);
         assert.equal(s.unrefs(), 1);
+      }
+    });
+
+    it("Windows starts its own rundll32 by its full path", () => {
+      for (const [env, command] of [
+        [{ SystemRoot: "C:\\WINNT", windir: "E:\\Other" }, "C:\\WINNT\\System32\\rundll32.exe"],
+        [{ windir: "E:\\Other" }, "E:\\Other\\System32\\rundll32.exe"],
+        [{}, "C:\\Windows\\System32\\rundll32.exe"],
+      ] as const) {
+        const s = starter();
+        openInBrowser("https://billing.stripe.com/x", { platform: "win32", spawn: s.spawn, env });
+        assert.equal(s.started[0]!.command, command);
       }
     });
 
