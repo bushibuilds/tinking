@@ -561,6 +561,8 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .fw-social-text{font-size:13px;line-height:1.5;color:var(--text-primary);max-height:220px;overflow-y:auto;overscroll-behavior:contain;white-space:pre-wrap;word-break:break-word;user-select:text;cursor:text}
 .field-card.user-resized-h .fw-social-text{max-height:none}
 .fw-social-media{width:100%;max-height:240px;object-fit:cover;border-radius:7px;cursor:zoom-in}
+.fw-social-video{max-height:280px;object-fit:contain;background:#0b0c10;cursor:auto}
+.field-card.user-resized .fw-social-video{max-height:none}
 .fw-social-foot{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted)}
 .fw-citation-card{padding:9px 11px;display:flex;flex-direction:column;gap:6px}
 .fw-cite-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
@@ -1026,6 +1028,7 @@ button.btn{min-height:44px;min-width:44px;padding:5px 10px;font-size:13px}
 <button id="act-edit" class="fw-action-btn" type="button" title="Edit this Tink (Enter)">Edit</button>
 <button id="act-wire" class="fw-action-btn" type="button" title="Connect this Tink to another (W)">Wire</button>
 <button id="act-frame" class="fw-action-btn hidden" type="button" title="Show or hide the Tink frame around this image">Show Tink</button>
+<button id="act-autoplay" class="fw-action-btn hidden" type="button" aria-pressed="false">Autoplay</button>
 <button id="act-attach" class="fw-action-btn" type="button" title="Add a file or link to this Tink">Add file</button>
 <button id="act-color" class="fw-action-btn" type="button" title="Next colour">Colour</button>
 <button id="act-adopt" class="fw-action-btn amber hidden" type="button" title="Adopt this Tink so it can run">Adopt</button>

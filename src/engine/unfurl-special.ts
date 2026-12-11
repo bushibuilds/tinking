@@ -11,7 +11,37 @@ export interface SpecialUnfurlDeps {
   fetchedAt: string;
   fetchText: (url: string, accept?: string) => Promise<string | null>;
   cacheImage: (imgUrl: string, baseUrl: string) => Promise<string | null>;
+  cacheVideo?: (vidUrl: string, filenameHint: string) => Promise<string | null>;
   decodeEntities: (s: string) => string;
+}
+
+/**
+ * A post's mp4 addresses in the order to try: those at or under 2.6 Mbps highest first, then
+ * those above lowest first.
+ */
+export function mp4Variants(variants: unknown): string[] {
+  if (!Array.isArray(variants)) return [];
+  const mp4s: Array<{ url: string; bitrate: number }> = [];
+  for (const v of variants) {
+    if (!v || typeof v !== "object") continue;
+    const url = typeof v.url === "string" ? v.url : typeof v.src === "string" ? v.src : "";
+    if (!url) continue;
+    const ct = String(v.content_type || v.type || "").toLowerCase();
+    let isMp4 = ct === "video/mp4";
+    if (!ct) {
+      try {
+        isMp4 = new URL(url).pathname.toLowerCase().endsWith(".mp4");
+      } catch {
+        isMp4 = false;
+      }
+    }
+    if (!isMp4) continue;
+    const bitrate = typeof v.bitrate === "number" && Number.isFinite(v.bitrate) ? v.bitrate : 1_000_000;
+    mp4s.push({ url, bitrate });
+  }
+  const under = mp4s.filter((v) => v.bitrate <= 2_600_000).sort((a, b) => b.bitrate - a.bitrate);
+  const over = mp4s.filter((v) => v.bitrate > 2_600_000).sort((a, b) => a.bitrate - b.bitrate);
+  return [...under, ...over].map((v) => v.url);
 }
 
 function stripTagsToText(html: string, decode: (s: string) => string): string {
@@ -450,13 +480,39 @@ export async function tryUnfurlSpecialUrl(
         if (syn && typeof syn.text === "string") {
           const authorName = String(syn.user?.name || handle);
           const authorHandle = `@${syn.user?.screen_name || handle}`;
-          const text = deps.decodeEntities(syn.text);
+          const media: any[] = Array.isArray(syn.mediaDetails) ? syn.mediaDetails : [];
+          let text = deps.decodeEntities(syn.text);
+          for (const m of media) if (typeof m?.url === "string" && m.url) text = text.split(m.url).join("");
+          text = text.trimEnd();
           const mediaUrl =
             syn.mediaDetails?.[0]?.media_url_https ||
             syn.photos?.[0]?.url ||
             syn.video?.poster ||
             null;
-          const previewAssetId = mediaUrl ? await deps.cacheImage(String(mediaUrl), rawUrl) : null;
+          const vid = media.find((m) => m?.type === "video" || m?.type === "animated_gif");
+          let tries = mp4Variants(vid?.video_info?.variants);
+          if (!tries.length) tries = mp4Variants(syn.video?.variants);
+          tries = tries
+            .filter((a) => {
+              try {
+                const u = new URL(a);
+                return u.protocol === "https:" && u.hostname === "video.twimg.com";
+              } catch {
+                return false;
+              }
+            })
+            .slice(0, 3);
+          const saveVideo = async (): Promise<string | null> => {
+            for (const a of deps.cacheVideo ? tries : []) {
+              const id = await deps.cacheVideo!(a, `x-${tweetId}.mp4`);
+              if (id) return id;
+            }
+            return null;
+          };
+          const [previewAssetId, videoAssetId] = await Promise.all([
+            mediaUrl ? deps.cacheImage(String(mediaUrl), rawUrl) : null,
+            saveVideo(),
+          ]);
           const likes = typeof syn.favorite_count === "number" ? `♥ ${syn.favorite_count.toLocaleString()}` : "";
           const replies = typeof syn.conversation_count === "number" ? `💬 ${syn.conversation_count.toLocaleString()}` : "";
           const stats = [likes, replies].filter(Boolean).join(" · ") || undefined;
@@ -468,6 +524,8 @@ export async function tryUnfurlSpecialUrl(
             text,
             ...(publishedAt ? { publishedAt } : {}),
             ...(stats ? { stats } : {}),
+            ...(videoAssetId ? { videoAssetId } : {}),
+            ...(videoAssetId && vid?.type === "animated_gif" ? { isGif: true } : {}),
           };
           return {
             url: rawUrl,

@@ -515,6 +515,9 @@ export function renderSocialPostSegment(
   assetUrl: string | null,
   onOpenLink: (url: string) => void,
   onOpenLightbox: (src: string, caption: string) => void,
+  videoSrc: string | null = null,
+  autoplay = false,
+  onLayout?: () => void,
 ): HTMLElement {
   const s = link.social!;
   const plat = SOCIAL_PLATFORM_LABELS[s.platform] || { badge: link.domain, cls: "plat-x" };
@@ -552,7 +555,20 @@ export function renderSocialPostSegment(
     wrap.appendChild(body);
   }
 
-  if (assetUrl) {
+  if (videoSrc) {
+    // A GIF loops, muted, with no controls. A video waits for a press unless the Tink plays it by itself.
+    const video = document.createElement("video");
+    video.className = "fw-social-media fw-social-video";
+    if (assetUrl) video.poster = assetUrl;
+    video.playsInline = true;
+    const auto = autoplay || s.isGif === true;
+    video.controls = !s.isGif;
+    video.muted = video.loop = video.autoplay = auto;
+    video.preload = auto ? "auto" : "metadata";
+    video.src = videoSrc;
+    video.addEventListener("loadedmetadata", () => onLayout?.());
+    wrap.appendChild(video);
+  } else if (assetUrl) {
     const img = document.createElement("img");
     img.className = "fw-social-media";
     img.src = assetUrl;

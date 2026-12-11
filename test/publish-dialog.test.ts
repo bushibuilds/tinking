@@ -13,6 +13,7 @@ import * as path from "node:path";
 import { startWebServer, type WebServerHandle } from "../src/mcp/web.js";
 import { fieldPictureSvg } from "../src/engine/picture.js";
 import { fieldHeadline } from "../src/engine/headline.js";
+import { FieldStore, storeAssetBuffer } from "../src/engine/index.js";
 import type { PublishReport } from "../src/engine/published.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
@@ -524,5 +525,127 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
     await shot("dialog-390.png");
     await key("Escape");
     await viewport(1440, 900);
+  });
+
+  it("a post plays its saved video, keeps it through a redraw, and the action bar offers Autoplay", async () => {
+    // Nothing leaves this computer: every request not to the local servers is refused.
+    const refused: string[] = [];
+    const onPaused = (m: MessageEvent) => {
+      const d = JSON.parse(String(m.data)) as { method?: string; params?: { requestId: string; request: { url: string } } };
+      if (d.method !== "Fetch.requestPaused" || !d.params) return;
+      const u = d.params.request.url;
+      if (u.startsWith("http://127.0.0.1:")) void cdp("Fetch.continueRequest", { requestId: d.params.requestId });
+      else {
+        refused.push(u);
+        void cdp("Fetch.failRequest", { requestId: d.params.requestId, errorReason: "BlockedByClient" });
+      }
+    };
+    ws.addEventListener("message", onPaused);
+    await cdp("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+    try {
+      const dataDir = path.join(tmp, "data");
+      const store = new FieldStore(dataDir);
+      const mp4 = storeAssetBuffer(dataDir, "x-1.mp4", "video/mp4", Buffer.alloc(4096, 0x42));
+      const gif = storeAssetBuffer(dataDir, "x-3.mp4", "video/mp4", Buffer.alloc(4096, 0x43));
+      const pic = storeAssetBuffer(dataDir, "thumb.jpg", "image/jpeg", Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]));
+      const upload = storeAssetBuffer(dataDir, "clip.mp4", "video/mp4", Buffer.alloc(4096, 0x44));
+      const post = (n: number, extra: Record<string, unknown>) => ({
+        [`https://x.com/a/status/${n}`]: {
+          url: `https://x.com/a/status/${n}`, domain: "x.com", kind: "social", title: "A on X", previewAssetId: pic.assetId,
+          social: { platform: "x", authorName: "A", authorHandle: "@a", text: `post ${n}`, ...extra }, fetchedAt: "2026-12-11T10:00:00Z",
+        },
+      });
+      const put = (text: string, x: number, y: number, meta: Record<string, unknown> = {}) =>
+        store.putCard("video", { text, x, y, author: "user", meta: meta as never }).id;
+      const ids = {
+        vid: put("a post", 60, 140, { unfurls: post(1, { videoAssetId: mp4.assetId }) }),
+        gif: put("a gif", 460, 140, { unfurls: post(3, { videoAssetId: gif.assetId, isGif: true }) }),
+        pic: put("a picture", 860, 140, { unfurls: post(4, {}) }),
+        upload: put(`a clip\n[[file:assets/${upload.assetId}]]`, 60, 600, { attachments: [upload] }),
+        yt: put("https://www.youtube.com/watch?v=dQw4w9WgXcQ", 460, 600),
+        note: put("just a note", 860, 600),
+      };
+
+      await viewport(1440, 900);
+      await front();
+      await cdp("Page.navigate", { url: `http://127.0.0.1:${PROXY_PORT}/?field=video` });
+      await until(`!!document.querySelector('[data-card-id="${ids.note}"]')`, "the video Field");
+      await sleep(300);
+
+      const sel = (id: string) => `document.querySelector('[data-card-id="${id}"]')`;
+      const look = (id: string) => js<null | { n: number; poster: boolean; controls: boolean; muted: boolean; loop: boolean; autoplay: boolean; img: number }>(`(() => {
+        const el = ${sel(id)}; if (!el) return null;
+        const v = el.querySelectorAll('video');
+        const one = v[0];
+        return one
+          ? { n: v.length, poster: !!one.poster, controls: one.controls, muted: one.muted, loop: one.loop, autoplay: one.autoplay, img: el.querySelectorAll('img.fw-social-media').length }
+          : { n: 0, poster: false, controls: false, muted: false, loop: false, autoplay: false, img: el.querySelectorAll('img.fw-social-media').length };
+      })()`);
+
+      assert.deepEqual(await look(ids.vid), { n: 1, poster: true, controls: true, muted: false, loop: false, autoplay: false, img: 0 });
+      assert.deepEqual(await look(ids.gif), { n: 1, poster: true, controls: false, muted: true, loop: true, autoplay: true, img: 0 });
+      assert.deepEqual(await look(ids.pic), { n: 0, poster: false, controls: false, muted: false, loop: false, autoplay: false, img: 1 });
+      assert.equal(await js(`${sel(ids.vid)}.querySelector('video').parentElement.classList.contains('fw-social-card')`), true);
+      assert.equal(await js("document.querySelectorAll('.fw-video-mute-pill, .fw-autoplay-btn, .fw-social-video-wrap').length"), 0);
+
+      /** Presses a Tink where nothing inside it answers the press, the way a person selects it. */
+      const select = async (id: string) => {
+        const pt = await js<[number, number]>(`(() => {
+          const el = ${sel(id)};
+          const spot = el.querySelector('.card-head, .fw-video-grip-left, .fw-social-head') || el;
+          const r = spot.getBoundingClientRect();
+          return [r.left + Math.min(24, r.width / 3), r.top + Math.min(10, r.height / 2)];
+        })()`);
+        await front();
+        for (const type of ["mousePressed", "mouseReleased"]) {
+          await cdp("Input.dispatchMouseEvent", { type, x: pt[0], y: pt[1], button: "left", clickCount: 1 });
+        }
+        await until(`${sel(id)}?.classList.contains('selected')`, `Tink ${id} to be selected`);
+        await sleep(80);
+      };
+      const bar = () => js<{ hidden: boolean; pressed: string | null; primary: boolean; title: string; text: string }>(`(() => {
+        const b = document.getElementById('act-autoplay');
+        return { hidden: b.classList.contains('hidden'), pressed: b.getAttribute('aria-pressed'), primary: b.classList.contains('primary'), title: b.title, text: b.textContent };
+      })()`);
+
+      for (const [id, shown] of [[ids.vid, true], [ids.upload, true], [ids.gif, false], [ids.pic, false], [ids.yt, false], [ids.note, false]] as const) {
+        await select(id);
+        assert.equal((await bar()).hidden, !shown, `Autoplay ${shown ? "hidden" : "shown"} on Tink ${id}`);
+      }
+
+      // A redraw that changes nothing about the video keeps the very same element.
+      await js(`${sel(ids.vid)}.querySelector('video').__kept = 1`);
+      await js(`${sel(ids.upload)}.querySelector('video').__kept = 1`);
+      await select(ids.vid);
+      assert.equal(await js(`${sel(ids.vid)}.querySelector('video').__kept`), 1);
+      await select(ids.upload);
+      assert.equal(await js(`${sel(ids.vid)}.querySelector('video').__kept`), 1);
+      assert.equal(await js(`${sel(ids.upload)}.querySelector('video').__kept`), 1);
+      assert.deepEqual(await bar(), { hidden: false, pressed: "false", primary: false, title: "Play by itself, muted, on a loop", text: "Autoplay" });
+
+      // Switching Autoplay gives a new video that plays by itself, muted, on a loop.
+      await select(ids.vid);
+      await js("document.getElementById('act-autoplay').click()");
+      await until(`${sel(ids.vid)}.querySelector('video').__kept === undefined`, "the post to be redrawn");
+      assert.deepEqual(await look(ids.vid), { n: 1, poster: true, controls: true, muted: true, loop: true, autoplay: true, img: 0 });
+      assert.deepEqual(await bar(), { hidden: false, pressed: "true", primary: true, title: "Plays by itself, muted, on a loop. Press to stop.", text: "Autoplay" });
+      const t0 = Date.now();
+      while (new FieldStore(dataDir).load("video").cards.find((c) => c.id === ids.vid)?.meta?.videoAutoplay !== true) {
+        if (Date.now() - t0 > 5000) throw new Error("the switch never reached the Field");
+        await sleep(50);
+      }
+
+      await select(ids.upload);
+      await js("document.getElementById('act-autoplay').click()");
+      await until(`${sel(ids.upload)}.querySelector('video').__kept === undefined`, "the clip to be redrawn");
+      const clip = await js<{ src: string; muted: boolean; loop: boolean; autoplay: boolean }>(`(() => { const v = ${sel(ids.upload)}.querySelector('video'); return { src: v.getAttribute('src'), muted: v.muted, loop: v.loop, autoplay: v.autoplay }; })()`);
+      assert.equal(clip.src.includes("#t="), false);
+      assert.deepEqual({ ...clip, src: "" }, { src: "", muted: true, loop: true, autoplay: true });
+
+      for (const u of refused) assert.ok(!u.includes("video.twimg.com") && !u.includes("x.com/"), `asked ${u}`);
+    } finally {
+      await cdp("Fetch.disable");
+      ws.removeEventListener("message", onPaused);
+    }
   });
 });

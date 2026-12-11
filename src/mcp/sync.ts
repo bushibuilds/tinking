@@ -164,7 +164,8 @@ function cardChanged(a: Card, b: Card): boolean {
     a.meta?.measuredH !== b.meta?.measuredH ||
     a.meta?.userResized !== b.meta?.userResized ||
     a.meta?.userResizedH !== b.meta?.userResizedH ||
-    a.meta?.imageCardMode !== b.meta?.imageCardMode
+    a.meta?.imageCardMode !== b.meta?.imageCardMode ||
+    a.meta?.videoAutoplay !== b.meta?.videoAutoplay
   ) {
     return true;
   }

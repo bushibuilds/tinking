@@ -156,6 +156,7 @@ const cardActionBar = document.getElementById("card-action-bar") as HTMLElement;
 const actEdit = document.getElementById("act-edit") as HTMLButtonElement;
 const actWire = document.getElementById("act-wire") as HTMLButtonElement;
 const actFrame = document.getElementById("act-frame") as HTMLButtonElement | null;
+const actAutoplay = document.getElementById("act-autoplay") as HTMLButtonElement | null;
 const actAttach = document.getElementById("act-attach") as HTMLButtonElement;
 const actColor = document.getElementById("act-color") as HTMLButtonElement;
 const actAdopt = document.getElementById("act-adopt") as HTMLButtonElement;
@@ -1704,6 +1705,15 @@ function positionCardActionBar(): void {
         ? `Hide the Tink card and show just the ${noun} on the board`
         : `Show the Tink card around this ${noun}`;
     }
+  }
+  if (actAutoplay) {
+    // A Tink that plays a video with controls gets the switch. A GIF has none, so it gets none.
+    const hasVideo = Boolean(getMountedCardEl(card.id)?.querySelector("video[controls]"));
+    const on = Boolean(card.meta?.videoAutoplay);
+    actAutoplay.classList.toggle("hidden", !hasVideo);
+    actAutoplay.classList.toggle("primary", on);
+    actAutoplay.setAttribute("aria-pressed", String(on));
+    actAutoplay.title = on ? "Plays by itself, muted, on a loop. Press to stop." : "Play by itself, muted, on a loop";
   }
 
   const cardH = measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
@@ -4039,34 +4049,6 @@ viewport.addEventListener("pointermove", (e) => {
     return;
   }
 
-  if (drag.kind === "draw_ink") {
-    const stroke = drag.stroke;
-    if (stroke.pts.length >= 2) {
-      snapshot.doc.strokes = [...(snapshot.doc.strokes ?? []), stroke];
-      saveLocalCache(snapshot);
-      renderFieldInkNow();
-      void transport
-        .sync(withClientRev({ action: "put_stroke", field: currentField, stroke }))
-        .catch((e) => showToast(String(e)));
-    }
-    return;
-  }
-
-  if (drag.kind === "erase_ink") {
-    const ids = Array.from(drag.erasedIds);
-    if (ids.length > 0 && snapshot.doc.strokes) {
-      snapshot.doc.strokes = snapshot.doc.strokes.filter((s) => !drag.erasedIds.has(s.id));
-      saveLocalCache(snapshot);
-      renderFieldInkNow();
-      void transport
-        .sync(withClientRev({ action: "delete_strokes", field: currentField, strokeIds: ids }))
-        .catch((e) => showToast(String(e)));
-    } else {
-      renderFieldInkNow();
-    }
-    return;
-  }
-
   if (drag.kind === "draw_box") {
     const pt = screenToWorld(e.clientX, e.clientY);
     drag.curWorldX = pt.x;
@@ -4757,6 +4739,24 @@ actWire.addEventListener("click", () => {
 actFrame?.addEventListener("click", () => {
   const card = getSingleSelectedCard();
   if (card) renderHandlers.onToggleImageFrame?.(card);
+});
+
+actAutoplay?.addEventListener("click", () => {
+  const card = getSingleSelectedCard();
+  if (!card) return;
+  const videoAutoplay = !card.meta?.videoAutoplay;
+  card.meta = { ...(card.meta ?? {}), videoAutoplay };
+  saveLocalCache(snapshot);
+  renderAll();
+  void transport
+    .sync(
+      withClientRev({
+        action: "put_card",
+        field: currentField,
+        card: { id: card.id, text: card.text, color: card.color, meta: { videoAutoplay } },
+      }),
+    )
+    .catch((e) => showToast(String(e)));
 });
 
 actAttach.addEventListener("click", () => {
