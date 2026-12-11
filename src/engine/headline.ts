@@ -18,17 +18,37 @@ interface HeadlineCard {
 
 const TITLE_MAX = 120;
 const LINE_MAX = 160;
+/** Every pattern below runs on at most this much of a line, and on at most this many lines of a Tink. */
+const LINE_SCAN = 1000;
+const LINES_SCAN = 200;
 
-/** One line of a Tink as plain words: markdown marks gone, spaces single. */
+/** The first lines of a Tink, each cut short, without splitting the whole text. */
+function headLines(text: string): string[] {
+  const out: string[] = [];
+  let at = 0;
+  while (out.length < LINES_SCAN && at <= text.length) {
+    let nl = text.indexOf("\n", at);
+    if (nl === -1) nl = text.length;
+    out.push(text.slice(at, Math.min(nl, at + LINE_SCAN)));
+    at = nl + 1;
+  }
+  return out;
+}
+
+/**
+ * One line of a Tink as plain words: markdown marks gone, spaces single. Linear: the line is cut
+ * to 1,000 characters first and the link pattern is bounded, so hostile text cannot stall it.
+ */
 export function plainLine(l: string): string {
   return l
+    .slice(0, LINE_SCAN)
     .trim()
     .replace(/^#{1,6}\s+/, "")
     .replace(/^>\s?/, "")
     .replace(/^[-*+]\s+\[[ xX]\]\s+/, "")
     .replace(/^[-*+]\s+/, "")
     .replace(/^\d+[.)]\s+/, "")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/!?\[([^[\]]{0,500})\]\([^()\s]{0,2000}\)/g, "$1")
     .replace(/\*\*|__|~~|[*`]/g, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -39,8 +59,8 @@ const slugish = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-
 const HEADING = /^#{1,6}\s+\S/;
 
 /** The lines of a Tink a person would read aloud: no command line, no code, no table rows. */
-function spoken(text: string): string[] {
-  const lines = text.split("\n");
+function spoken(text: string, stopAt?: string): string[] {
+  const lines = headLines(text);
   const first = (lines[0] ?? "").trim();
   if (first.startsWith("/") || first.startsWith("?")) return [];
   const out: string[] = [];
@@ -53,9 +73,17 @@ function spoken(text: string): string[] {
     }
     if (fenced || t.startsWith("|")) continue;
     const l = plainLine(raw);
-    if (l && /[\p{L}\p{N}]/u.test(l)) out.push(l);
+    if (l && /[\p{L}\p{N}]/u.test(l)) {
+      out.push(l);
+      if (stopAt !== undefined && l.toLowerCase() !== stopAt) break;
+    }
   }
   return out;
+}
+
+/** The first spoken line that is not `same`, reading no further than it. */
+function firstSpoken(text: string, same: string): string | undefined {
+  return spoken(text, same).find((l) => l.toLowerCase() !== same);
 }
 
 /**
@@ -79,7 +107,7 @@ export function fieldHeadline(p: {
   let title = named;
   if (!title) {
     for (const c of order) {
-      const first = c.text.split("\n").find((l) => l.trim()) ?? "";
+      const first = headLines(c.text).find((l) => l.trim()) ?? "";
       if (HEADING.test(first.trim())) {
         title = plainLine(first);
         break;
@@ -92,7 +120,7 @@ export function fieldHeadline(p: {
   const same = title.toLowerCase();
   let line = "";
   for (const c of order) {
-    const hit = spoken(c.text).find((l) => l.toLowerCase() !== same);
+    const hit = firstSpoken(c.text, same);
     if (hit) {
       line = cut(hit, LINE_MAX);
       break;

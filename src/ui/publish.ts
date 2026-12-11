@@ -231,6 +231,7 @@ function staysHere(r: PublishReport): HTMLElement[] {
   return [
     sizeRow("Run history, costs and AI sessions"),
     c > 0 ? sizeRow(`What ${plural(c, "command Tink", "command Tinks")} printed`) : null,
+    (r.derivedOutputsLeftOut ?? 0) > 0 ? sizeRow(`What ${plural(r.derivedOutputsLeftOut, "Tink", "Tinks")} made from that`) : null,
     sizeRow("Every other Field"),
   ].filter((x): x is HTMLElement => x !== null);
 }

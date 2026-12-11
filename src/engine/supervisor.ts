@@ -7,6 +7,7 @@ import {
 import type {
   AgentDispatchStep,
   Card,
+  ChatMessage,
   FieldDocument,
   TriggerOrigin,
 } from "../types.js";
@@ -27,6 +28,18 @@ import {
 } from "./runtime.js";
 import { resolveFieldOverlaps } from "./spatial.js";
 import { mediaLeftOutNotice, prepareAiMedia, sweepAiFiles, TOOLS_WITHHELD_NOTICE, type PreparedMedia } from "./ai-media.js";
+
+/**
+ * The message a chat Tink answers: the last one the person typed here. A message that came with a
+ * shared Field (`imported`) is never taken as the person's own, whoever it claims to be from.
+ */
+export function lastUserMessage(msgs: readonly ChatMessage[]): ChatMessage | undefined {
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i]!;
+    if (m.role === "user" && m.imported !== true) return m;
+  }
+  return undefined;
+}
 
 const WATCH_WINDOW_MS = 30_000;
 const MAX_WATCH_PER_CARD_WINDOW = 2;
@@ -551,7 +564,7 @@ export class DispatchSupervisor {
 
         if (isChat) {
           const msgs = card.meta?.chatMessages ?? [];
-          const lastUser = [...msgs].reverse().find((m) => m.role === "user");
+          const lastUser = lastUserMessage(msgs);
           const userPrompt =
             lastUser?.text ??
             "[Upstream watch input updated — respond concisely based on updated wired context]";

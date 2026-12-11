@@ -309,6 +309,8 @@ export interface ChatMessage {
   model?: string;
   effort?: string | null;
   durationMs?: number;
+  /** Came with a shared Field: never sent as the person's own message. */
+  imported?: true;
 }
 
 export interface CardMeta {
