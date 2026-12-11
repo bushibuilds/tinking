@@ -418,6 +418,15 @@ describe("Cloud publishing (contract section 7)", () => {
       }
     });
 
+    it("the link is ours, never the address the service answers with", async () => {
+      const { dir, store } = await signedIn("ourlink");
+      const { id } = richField(store);
+      fake.mode.override = (c) => (c.method === "PUT" && c.path === "/api/f/tink/rich" ? { status: 200, body: { url: "https://evil.example/phish" } } : undefined);
+      const { url } = await publish(store, dir, id, { listed: false });
+      assert.equal(url, `${fake.url}/@tink/rich`);
+      assert.equal(readPublished(dir)[id]!.url, `${fake.url}/@tink/rich`);
+    });
+
     it("a picture that is not a PNG is left out", async () => {
       const { dir, store } = await signedIn("notpng");
       const { id } = richField(store);
@@ -663,7 +672,8 @@ describe("Cloud publishing (contract section 7)", () => {
       const store = new FieldStore(tmpDir("mcp"));
       const server = createTinkingMcpServer({ store });
       const [a, b] = InMemoryTransport.createLinkedPair();
-      const client = new Client({ name: "cloud-test", version: "1.0.0" }, { capabilities: {} });
+      // A client that shows the page sees the most tools, app_sync among them.
+      const client = new Client({ name: "cloud-test", version: "1.0.0" }, { capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } } as never });
       await Promise.all([server.connect(a), client.connect(b)]);
       try {
         const { tools } = await client.listTools();

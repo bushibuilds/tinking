@@ -6,7 +6,7 @@
 // from the fields listed here, checked one by one; anything else is dropped. Shapes that cannot
 // be a published Field are refused with one plain sentence (PublishRefusal).
 import { CARD_COLORS, WIRE_KINDS } from "../constants.js";
-import { matchCommand } from "./commands.js";
+import { parseCard } from "./parser.js";
 import { fieldHeadline } from "./headline.js";
 import { parseFieldBackdrop } from "../types.js";
 import type {
@@ -101,8 +101,6 @@ export interface PublishedUnfurl {
   description?: string;
   siteName?: string;
   previewAssetId?: string | null;
-  /** Only when there is no previewAssetId and the renderer has nothing else to show. */
-  remoteMediaUrl?: string;
   mimeType?: string;
   /** Only on an Apple Note link, whose body it is. */
   readableText?: string;
@@ -199,6 +197,8 @@ export interface PublishReport {
   /** chat Tinks that go with their messages */
   chats: number;
   commandOutputsLeftOut: number;
+  /** Tinks made from a command's output (wired from one, at any distance) that go up without their results */
+  derivedOutputsLeftOut: number;
   warnings: { cardId: string; first: string; kind: "path" | "key" }[];
 }
 
@@ -215,10 +215,13 @@ const MIME_RE = /^[A-Za-z0-9.+-]{1,60}\/[A-Za-z0-9.+-]{1,60}$/;
 const URL_RE = /^https?:\/\/[^\s"'<>\\]{1,2000}$/i;
 const HASH_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const HEX_COLOR = /^#[0-9a-f]{6}$/;
-const STATUSES = new Set<string>([
-  "idle", "ready", "queued", "running", "ran", "stale", "canceled",
-  "skipped", "waiting_dep", "waiting_ask", "blocked_trust", "error",
-]);
+/**
+ * The statuses a published Tink keeps: only ones that describe something finished. Anything that
+ * asks for a next step (ready, waiting for an answer, queued, running, stale) arrives idle.
+ */
+const FINISHED_STATUSES = new Set<string>(["ran", "error", "skipped", "canceled"]);
+const finishedStatus = (v: unknown): CardStatus | undefined =>
+  str(v) && FINISHED_STATUSES.has(v) ? (v as CardStatus) : undefined;
 const MEDIA_KINDS = new Set<string>(["image", "video", "audio", "model3d", "document", "file"]);
 const UNFURL_KINDS = new Set<string>([
   "webpage", "image", "video", "audio", "pdf", "social", "citation", "github", "embed_audio", "map", "apple_note",
@@ -367,7 +370,7 @@ function cleanCitation(v: unknown): UnfurledLink["citation"] {
   if (venue) c.venue = venue;
   const abs = cap(v.abstract, 5000);
   if (abs) c.abstract = abs;
-  if (str(v.pdfUrl) && URL_RE.test(v.pdfUrl)) c.pdfUrl = v.pdfUrl;
+  if (str(v.pdfUrl) && /^https:\/\//i.test(v.pdfUrl) && URL_RE.test(v.pdfUrl)) c.pdfUrl = v.pdfUrl;
   return c;
 }
 
@@ -415,7 +418,11 @@ function cleanUnfurls(v: unknown): Record<string, PublishedUnfurl> {
   if (!isObj(v)) return out;
   for (const u of Object.values(v).slice(0, L.unfurls)) {
     if (!isObj(u) || !str(u.url) || !URL_RE.test(u.url)) continue;
-    const kind = str(u.kind) && UNFURL_KINDS.has(u.kind) ? (u.kind as PublishedUnfurl["kind"]) : "webpage";
+    let kind = str(u.kind) && UNFURL_KINDS.has(u.kind) ? (u.kind as PublishedUnfurl["kind"]) : "webpage";
+    // No remote picture address ever goes up or comes in (loading one tells its sender who looked):
+    // a picture, film or sound link with no stored copy shows as its title and domain.
+    const stored = isAsset(u.previewAssetId);
+    if (!stored && (kind === "image" || kind === "video" || kind === "audio")) kind = "webpage";
     const link: PublishedUnfurl = {
       url: u.url,
       domain: cap(u.domain, 255) ?? "",
@@ -426,11 +433,7 @@ function cleanUnfurls(v: unknown): Record<string, PublishedUnfurl> {
     if (desc) link.description = desc;
     const site = cap(u.siteName, 120);
     if (site) link.siteName = site;
-    link.previewAssetId = isAsset(u.previewAssetId) ? u.previewAssetId : null;
-    // A remote address only when the renderer has no stored copy to show instead.
-    if (!link.previewAssetId && str(u.remoteMediaUrl) && /^https:\/\//i.test(u.remoteMediaUrl) && URL_RE.test(u.remoteMediaUrl)) {
-      link.remoteMediaUrl = u.remoteMediaUrl;
-    }
+    link.previewAssetId = stored ? (u.previewAssetId as string) : null;
     if (str(u.mimeType) && MIME_RE.test(u.mimeType)) link.mimeType = u.mimeType.toLowerCase();
     if (kind === "apple_note") {
       const rt = cap(u.readableText, 20_000);
@@ -587,7 +590,8 @@ export function parsePublished(raw: string | unknown): PublishedField {
       color: colorOf(c.color),
       boxId: str(c.boxId) && boxIds.has(c.boxId) ? c.boxId : null,
     };
-    if (str(c.status) && STATUSES.has(c.status) && c.status !== "idle") card.status = c.status as CardStatus;
+    const status = finishedStatus(c.status);
+    if (status) card.status = status;
     if (c.output !== undefined && c.output !== null && outputSize(c.output) <= PUBLISH_LIMITS.outputBytes) card.output = c.output;
     const meta = cleanMeta(c.meta);
     if (meta) card.meta = meta;
@@ -671,9 +675,9 @@ const META_KEYS = [
 
 type CardRole = "command" | "table" | "chat" | null;
 
+/** The same reader the runtime uses to decide what a Tink is (it skips blank lines, as running does). */
 function roleOf(text: string): CardRole {
-  const m = matchCommand(text.split("\n", 1)[0] ?? "");
-  const k = m?.command?.kind;
+  const k = parseCard(text).kind;
   if (k === "shell") return "command";
   if (k === "data" || k === "compute") return "table";
   if (k === "chat") return "chat";
@@ -731,11 +735,32 @@ function slugOf(name: string): string {
  */
 export function toPublished(doc: FieldDocument): { field: PublishedField; files: PublishedFileRef[]; report: PublishReport } {
   let commandOutputsLeftOut = 0;
+  let derivedOutputsLeftOut = 0;
+  // What is made from a command's output is that output in other clothes: every Tink reachable
+  // from a command Tink along wires of any kind, at any distance, goes up without its results.
+  const roles = new Map(doc.cards.map((c) => [c.id, roleOf(c.text)]));
+  const next = new Map<string, string[]>();
+  for (const w of doc.wires) {
+    const list = next.get(w.fromId);
+    if (list) list.push(w.toId);
+    else next.set(w.fromId, [w.toId]);
+  }
+  const derived = new Set<string>();
+  const walk = doc.cards.filter((c) => roles.get(c.id) === "command").map((c) => c.id);
+  while (walk.length) {
+    for (const to of next.get(walk.pop()!) ?? []) {
+      if (derived.has(to) || roles.get(to) === "command") continue;
+      derived.add(to);
+      walk.push(to);
+    }
+  }
   const cards = doc.cards.map((c: Card) => {
-    const role = roleOf(c.text);
+    const role = roles.get(c.id) ?? null;
     const out: Obj = { id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, text: c.text, color: c.color, boxId: c.boxId };
     if (role === "command") {
       if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.shell) commandOutputsLeftOut++;
+    } else if (derived.has(c.id)) {
+      if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.decision || c.meta?.chatMessages?.length) derivedOutputsLeftOut++;
     } else {
       // A run in progress goes up as it rests.
       if (c.status !== "running" && c.status !== "queued") out.status = c.status;
@@ -751,6 +776,10 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
     if (c.meta) {
       const m: Obj = {};
       for (const k of META_KEYS) if ((c.meta as Obj)[k] !== undefined) m[k] = (c.meta as Obj)[k];
+      if (derived.has(c.id)) {
+        delete m.decision;
+        delete m.chatMessages;
+      }
       out.meta = m;
     }
     return out;
@@ -801,7 +830,16 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
     let scan = c.text;
     if (c.output !== undefined) scan += `\n${typeof c.output === "string" ? c.output : JSON.stringify(c.output)}`;
     for (const m of c.meta?.chatMessages ?? []) scan += `\n${m.text}`;
+    for (const a of c.meta?.attachments ?? []) if (a.textExcerpt) scan += `\n${a.textExcerpt}`;
+    if (c.meta?.audioTranscript) scan += `\n${c.meta.audioTranscript}`;
+    for (const u of Object.values(c.meta?.unfurls ?? {})) {
+      for (const t of [u.title, u.description, u.siteName, u.readableText, u.social?.text, u.social?.authorName]) if (t) scan += `\n${t}`;
+    }
     for (const kind of leakKinds(scan)) warnings.push({ cardId: c.id, first: c.text.trim().slice(0, 60), kind });
+  }
+  for (const b of field.boxes) for (const kind of leakKinds(b.title)) warnings.push({ cardId: b.id, first: b.title.trim().slice(0, 60), kind });
+  for (const w of field.wires) {
+    if (w.label) for (const kind of leakKinds(w.label)) warnings.push({ cardId: w.id, first: w.label.trim().slice(0, 60), kind });
   }
 
   const report: PublishReport = {
@@ -814,6 +852,7 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
     tables,
     chats,
     commandOutputsLeftOut,
+    derivedOutputsLeftOut,
     warnings,
   };
   return { field, files, report };
@@ -843,7 +882,8 @@ export function publishedToDocument(p: PublishedField): FieldDocument {
         meta.unfurls = u;
       }
       if (chatMessages) {
-        meta.chatMessages = chatMessages.map((m, i): ChatMessage => ({ id: `m${i + 1}`, role: m.role, text: m.text, createdAt: EPOCH }));
+        // Marked: a stranger's "user" message is never sent as the person's own.
+        meta.chatMessages = chatMessages.map((m, i): ChatMessage => ({ id: `m${i + 1}`, role: m.role, text: m.text, createdAt: EPOCH, imported: true }));
       }
     }
     return {
@@ -858,7 +898,7 @@ export function publishedToDocument(p: PublishedField): FieldDocument {
       locked: false,
       author: "imported",
       adoptedHash: null,
-      status: c.status ?? "idle",
+      status: finishedStatus(c.status) ?? "idle",
       lastOutput: c.output === undefined ? null : c.output,
       lastError: null,
       lastRunAt: null,

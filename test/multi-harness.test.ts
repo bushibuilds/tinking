@@ -54,7 +54,8 @@ describe("Multi-Harness Concurrency — Antigravity + Claude Code sharing one da
       },
     });
 
-    const agyClient = new Client({ name: "agy-harness-test", version: "0.2.0" }, { capabilities: {} });
+    // The Antigravity client shows the Tinking page (it adopts for the human below), so it declares MCP Apps.
+    const agyClient = new Client({ name: "agy-harness-test", version: "0.2.0" }, { capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } } as never });
     const claudeClient = new Client({ name: "claude-harness-test", version: "0.2.0" }, { capabilities: {} });
 
     try {

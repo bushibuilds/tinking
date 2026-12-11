@@ -471,8 +471,8 @@ export async function publish(
     a = await sendDoc();
   }
   if (a.status !== 200) throw failure(a, key);
-  const got = jsonOf(a)?.url;
-  const url = typeof got === "string" && /^https?:\/\//.test(got) ? got : p.url;
+  // The link is ours: the address the service answers with is never stored, shown or opened.
+  const url = p.url;
 
   const before = readPublished(dataDir)[fieldId];
   writePublishedEntry(dataDir, fieldId, {
@@ -616,6 +616,7 @@ export function publishReportLines(r: PublishReport): string[] {
   const lines = ["What goes up", ...rows.map(([a, b]) => `  ${b ? a.padEnd(width) + b : a}`)];
   lines.push("What stays on this computer", "  Run history, costs and AI sessions");
   if (r.commandOutputsLeftOut) lines.push(`  What ${plural(r.commandOutputsLeftOut, "command Tink", "command Tinks")} printed`);
+  if (r.derivedOutputsLeftOut) lines.push(`  What ${plural(r.derivedOutputsLeftOut, "Tink", "Tinks")} made from that`);
   lines.push("  Every other Field");
   for (const kind of ["path", "key"] as const) {
     const ws = r.warnings.filter((w) => w.kind === kind);

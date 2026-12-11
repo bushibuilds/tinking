@@ -5,6 +5,8 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { getUiCapability } from "@modelcontextprotocol/ext-apps/server";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import {
@@ -69,6 +71,17 @@ export const PANE_META = {
 export const APP_ONLY_META = {
   ui: { visibility: ["app"] },
 } as const;
+
+/** The tools the Tinking page calls. They exist only for a client that shows the page. */
+export const APP_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  "app_sync",
+  "app_adopt_and_arm",
+  "app_run_ui",
+  "app_upload_asset",
+  "app_get_asset",
+  "app_unfurl",
+]);
+export const APP_ONLY_REFUSAL = "This tool is for the Tinking page, not for an AI. Ask the person to do it in Tinking.";
 
 export const APP_RESOURCE_META = {
   ui: { prefersBorder: false },
@@ -295,10 +308,45 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
   // Register presence immediately on server creation
   touch("main", "connected", "active");
 
+  // No `tools` here: given it, the SDK installs its tool handlers in the constructor, before the
+  // wrapper below; without it they are installed at the first registerTool, through the wrapper
+  // (and the tools capability is declared then, with listChanged).
   const server = new McpServer(
     { name: BRAND, version: VERSION },
-    { capabilities: { tools: {}, resources: {} }, instructions: agentGuide() },
+    { capabilities: { resources: {} }, instructions: agentGuide() },
   );
+
+  // The app-only tools are the page's hands (adopt, arm, run, upload). `visibility: ["app"]` is only
+  // a hint, so for a client that does not declare the MCP Apps capability they are left out of
+  // tools/list and refused when called. Decided per request from the capabilities the client sent
+  // at initialize, by wrapping the SDK's own list and call handlers as McpServer installs them.
+  // (Registering them only after initialize, as the library's example does, would leave a call
+  // to one answered with the SDK's "not found" instead of a sentence, and race the first list.)
+  const showsPage = () => getUiCapability(server.server.getClientCapabilities() as Parameters<typeof getUiCapability>[0]) !== undefined;
+  {
+    type Handler = (req: { params: { name?: string } }, extra: unknown) => Promise<unknown> | unknown;
+    const inner = server.server;
+    const set = inner.setRequestHandler.bind(inner) as (schema: unknown, handler: Handler) => void;
+    (inner as unknown as { setRequestHandler: typeof set }).setRequestHandler = (schema, handler) => {
+      if (schema === ListToolsRequestSchema) {
+        return set(schema, async (req, extra) => {
+          const res = (await handler(req, extra)) as { tools: Array<{ name: string }> };
+          return showsPage() ? res : { ...res, tools: res.tools.filter((t) => !APP_ONLY_TOOLS.has(t.name)) };
+        });
+      }
+      if (schema === CallToolRequestSchema) {
+        return set(schema, async (req, extra) =>
+          APP_ONLY_TOOLS.has(String(req.params?.name)) && !showsPage()
+            ? { content: [{ type: "text", text: APP_ONLY_REFUSAL }], isError: true }
+            : handler(req, extra),
+        );
+      }
+      return set(schema, handler);
+    };
+  }
+  if ((server as unknown as { _toolHandlersInitialized?: boolean })._toolHandlersInitialized) {
+    throw new Error("The tool handlers were installed before the app-only guard.");
+  }
 
   // You pick what an AI Tink reads, and its tools keep to that. A run of a Tink that does not see the whole
   // Field works on its own Field only; reading shows what the Tink was shown; and what a tool hands back
@@ -414,8 +462,10 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         for (const c of doc.cards.slice(0, 300)) { const z = estimateVisualCardSize(c); extra.push(`- \`${c.id}\`: ${r(c.x)},${r(c.y)} ${r(z.w)}x${r(z.h)}${c.boxId ? ` in ${c.boxId}` : ""}`); }
         if (doc.cards.length > 300) extra.push(`- (${doc.cards.length - 300} more not listed)`);
       }
-      const readyCards = doc.cards.filter((c) => c.status === "ready");
-      const askCards = doc.cards.filter((c) => c.status === "waiting_ask");
+      // A stranger's Tink its owner has not adopted is never offered to an AI as a step or an ask.
+      const strangers = (c: { author: string; adoptedHash: string | null }) => c.author === "imported" && !c.adoptedHash;
+      const readyCards = doc.cards.filter((c) => c.status === "ready" && !strangers(c));
+      const askCards = doc.cards.filter((c) => c.status === "waiting_ask" && !strangers(c));
       const proposals = doc.cards.filter((c) => {
         const t = snapshot.cardTrust[c.id];
         return t === "proposal" || t === "changed_since_adopted";

@@ -30,7 +30,8 @@ describe("MCP E2E — bundled bin/tinking.mjs stdio server", () => {
 
     const client = new Client(
       { name: "tinking-e2e-test", version: "0.5.0" },
-      { capabilities: {} }
+      // This client plays the Tinking page, so it declares the MCP Apps capability.
+      { capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } } as never }
     );
 
     try {
