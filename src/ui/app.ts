@@ -416,7 +416,7 @@ function syncVisualViewport(): void {
   if (Math.abs(vv.scale - 1) > 0.01) return;
   kbPx = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
   // The keyboard closed: a window the browser scrolled to show the caret goes back to the top.
-  if (kbPx === 0 && (window.scrollY || window.scrollX)) window.scrollTo(0, 0);
+  if (!kbPx && (scrollY || scrollX)) scrollTo(0, 0);
   const st = document.documentElement.style;
   st.setProperty("--kb", `${kbPx}px`);
   st.setProperty("--vvh", `${Math.round(vv.height)}px`);
@@ -3608,10 +3608,10 @@ function glideHome(cardId: string): void {
 /** Every scroller in a Tink: each element the stylesheet gives overflow auto or scroll, by the way it
  *  can scroll. The one list: the touch-action rule is made from it here, and the touch code reads it. */
 const SCROLL_Y =
-  ".chat-transcript, .chat-composer-input, .card-text-scroll, .fw-pdf-pages, .fw-pdf-page-text, .fw-audio-tr-text, .fw-social-text, .fw-doc-excerpt, .agent-prompt-block, .user-resized-h > .card-body, .user-resized-h .fw-social-card, .user-resized-h .fw-unfurl-desc";
-const SCROLL_X = ".chat-table-wrap, .fw-code-pre, .fw-math-block";
-const SCROLL_XY = ".chat-code-block pre, .fw-table-scroll, .fw-text-preview, .card-answer, .term-face";
-const SCROLLERS = `${SCROLL_Y}, ${SCROLL_X}, ${SCROLL_XY}`;
+  ".chat-transcript,.chat-composer-input,.card-text-scroll,.fw-pdf-pages,.fw-pdf-page-text,.fw-audio-tr-text,.fw-social-text,.fw-doc-excerpt,.fw-unfurl-desc,.agent-prompt-block,.user-resized-h > .card-body,.user-resized-h .fw-social-card";
+const SCROLL_X = ".chat-table-wrap,.fw-code-pre,.fw-math-block";
+const SCROLL_XY = ".chat-code-block pre,.fw-table-scroll,.fw-text-preview,.card-answer,.term-face";
+const SCROLLERS = `${SCROLL_Y},${SCROLL_X},${SCROLL_XY}`;
 {
   // A scroller that goes one way lets the browser pan only that way; one inside another, both ways.
   const sheet = document.styleSheets[0];
@@ -3888,7 +3888,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
       touchSpent = false;
       selBeforeTouch = { cards: [...selectedCardIds], box: selectedBoxId };
     } else {
-      if (wireTouch) wireTouch = null;
+      wireTouch = null;
       if (touchPts.size === 2 && !pinch) startPinch();
       return;
     }
@@ -4743,7 +4743,7 @@ let fingerDoubleAt = -1e9;
 function fingerTapped(cardId: string, e: PointerEvent): void {
   const now = performance.now();
   const again = fingerTap.id === cardId && now - fingerTap.t < 300 && Math.hypot(e.clientX - fingerTap.x, e.clientY - fingerTap.y) < 24;
-  fingerTap = again ? { id: "", t: 0, x: 0, y: 0 } : { id: cardId, t: now, x: e.clientX, y: e.clientY };
+  fingerTap = { id: again ? "" : cardId, t: now, x: e.clientX, y: e.clientY };
   if (!again) return;
   fingerDoubleAt = now;
   if (viewing) return;
@@ -7431,9 +7431,9 @@ function canScrollInnerTarget(
     if (deltaX < 0 && hScroll.scrollLeft > 0) return true;
     if (deltaX > 0 && hScroll.scrollLeft + hScroll.clientWidth < hScroll.scrollWidth - 1) return true;
   }
-  let el = t.closest<HTMLElement>(
-    ".chat-transcript, .fw-pdf-pages, .fw-pdf-page-text, .fw-audio-tr-text, .fw-doc-excerpt, .fw-text-preview, .fw-table-scroll, .fw-unfurl-desc, .fw-social-text, .agent-prompt-block, .card-text-scroll, .term-face, .chat-code-block pre, .card-answer, .field-card.user-resized-h > .card-body",
-  );
+  // The scrollers that go up and down: the same list as a finger's (SCROLL_Y and SCROLL_XY).
+  const ys = [SCROLL_Y, SCROLL_XY].join();
+  let el = t.closest<HTMLElement>(ys);
   // If primarily horizontal swipe over a vertical-only scroller, let the canvas pan horizontally!
   if (el && Math.abs(deltaX) > Math.abs(deltaY) * 1.35 && el.scrollWidth <= el.clientWidth + 1) {
     return false;
@@ -7444,9 +7444,7 @@ function canScrollInnerTarget(
       if (deltaY < 0 && el.scrollTop > 0) return true;
       if (deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;
     }
-    el = el.parentElement?.closest<HTMLElement>(
-      ".chat-transcript, .fw-pdf-pages, .fw-doc-excerpt, .card-text-scroll, .card-answer, .field-card.user-resized-h > .card-body",
-    ) ?? null;
+    el = el.parentElement?.closest<HTMLElement>(ys) ?? null;
   }
   return false;
 }

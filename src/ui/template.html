@@ -125,7 +125,7 @@
 }
 *{box-sizing:border-box;margin:0;padding:0}
 /* Notches and the home bar (0 where there are none). */
-:root{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+:root{--st:env(safe-area-inset-top);--sb:env(safe-area-inset-bottom);--sl:env(safe-area-inset-left);--sr:env(safe-area-inset-right)}
 html, body{width:100%;height:100%;overflow:hidden;background:var(--bg-canvas);color:var(--text-primary);font-family:var(--font-sans);font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased;user-select:none}
 /* A host frame that takes its height from the page (the MCP App) would get 0 px: everything here is fixed. A finger's screen is exactly as tall as the window. */
 @media (pointer: fine){html, body{min-height:520px}}
@@ -135,7 +135,7 @@ html, body{width:100%;height:100%;overflow:hidden;background:var(--bg-canvas);co
 #pill-bottom-left{bottom:10px;left:10px;font-size:11.5px;color:var(--text-secondary);padding:4px 9px;gap:7px}
 #pill-bottom-right{bottom:10px;right:10px}
 /* Notches and the home bar (0 where there are none): each corner pill keeps clear of them. */
-#pill-top-left,#pill-top-right,#pill-bottom-left,#pill-bottom-right{margin:var(--st) var(--sr) var(--sb) var(--sl)}
+.corner-pill{margin:var(--st) var(--sr) var(--sb) var(--sl)}
 .brand-mark{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:13px;letter-spacing:-0.015em;padding:0 5px;color:var(--text-primary)}
 /* Tink, at the left of the top-left pill: idle, thinking (dots and small sparks by the antenna), eureka (three gold sparks pop once). */
 .tink-btn{position:relative;display:inline-grid;place-items:center;width:30px;height:32px;margin:0 -2px 0 -4px;padding:0;border:0;border-radius:8px;background:none;cursor:pointer;flex-shrink:0}
@@ -956,10 +956,10 @@ button.btn{min-height:44px;min-width:44px}
 #studio-popover > .slash-menu{flex-shrink:1;min-height:0}
 #studio-popover.tight{overflow-y:auto;overscroll-behavior:contain;padding:6px;gap:4px}
 #studio-popover.tight > .slash-menu{flex-shrink:1;min-height:150px}
-#studio-popover.tight #studio-textarea{flex-shrink:999;min-height:calc(1lh + 19px)}
-#studio-popover.tight > *{flex-shrink:0}
-#studio-popover.tight button.btn{min-height:32px}
 #studio-popover.tight .studio-footer{position:sticky;bottom:-6px;z-index:1;padding-bottom:6px;background:var(--bg-elevated)}
+#studio-popover.tight #studio-textarea{flex-shrink:999;min-height:calc(1lh + 19px)}
+#studio-popover.tight button.btn{min-height:32px}
+#studio-popover.tight > *{flex-shrink:0}
 #studio-popover.open.tight-wide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 8px;align-content:start;left:calc(8px + var(--sl)) !important;width:calc(100vw - 16px - var(--sl) - var(--sr));max-width:720px}
 #studio-popover.tight-wide > *{grid-column:1;margin-bottom:4px}
 #studio-popover.tight-wide > .slash-menu{grid-column:2;grid-row:1 / span 8;margin:0;min-height:0;max-height:calc(var(--vvh) - 31px)}
@@ -977,12 +977,12 @@ dialog.fw-dialog{top:max(0px,calc(100% - var(--kb,0px) - var(--vvh,100%)));botto
 .card-todo{position:relative}
 .card-todo input[type="checkbox"]{width:18px;height:18px}
 .card-todo::before{content:"";position:absolute;left:-7px;top:-1px;width:32px;height:calc(100% + 2px)}
+.box-colors .swatch{width:32px;height:32px;border-width:7px}
+.chat-title-btn{min-height:32px}
 .box-colors{gap:0;padding:0 2px}
 .field-card > .resize-handle, .field-box.selected > .resize-handle{width:32px;height:32px}
-.chat-title-btn{min-height:32px}
-.box-colors .swatch{width:32px;height:32px;border-width:7px}
-:is(.zoom-readout,.chat-icon-btn,.img-tool-btn,.proposal-btn,.status-stamp,.scope-chip,.chat-send-btn,.tk-report:not(.tk-dot)){position:relative}
-:is(.zoom-readout,.chat-icon-btn,.img-tool-btn,.proposal-btn,.status-stamp,.scope-chip,.chat-send-btn,.tk-report:not(.tk-dot))::after{content:"";position:absolute;z-index:1;left:50%;top:50%;width:max(100%,32px);height:max(100%,32px);transform:translate(-50%,-50%)}
+:is(.zoom-readout,.chat-icon-btn,.img-tool-btn,.proposal-btn,.status-stamp,.scope-chip,.chat-send-btn,button.tk-report){position:relative}
+:is(.zoom-readout,.chat-icon-btn,.img-tool-btn,.proposal-btn,.status-stamp,.scope-chip,.chat-send-btn,button.tk-report)::after{content:"";position:absolute;z-index:1;left:50%;top:50%;width:max(100%,32px);height:max(100%,32px);transform:translate(-50%,-50%)}
 .box-delete-btn{position:relative}
 .box-delete-btn::after{content:"";position:absolute;left:50%;top:50%;width:32px;height:32px;transform:translate(-50%,-50%)}
 .img-tool-btn{min-height:32px}
