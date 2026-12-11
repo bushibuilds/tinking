@@ -14,6 +14,7 @@ import type {
 import { isSafeSessionId, resolveAgentConfig } from "./harnesses.js";
 import { computeCardTrust, computeWireTrust, sha256 } from "./hash.js";
 import { parseCard } from "./parser.js";
+import { originOf } from "./published.js";
 import {
   fenceText,
   compileSubgraph,
@@ -24,6 +25,7 @@ import {
   liveJobKey,
   ANSWER_IN_TINKS,
   orientationParagraph,
+  strongestOrigin,
   withFieldLock,
   withFieldLockAsync,
 } from "./runtime.js";
@@ -665,6 +667,7 @@ export class DispatchSupervisor {
           prepared,
           untrustedReasons,
           withholdTools,
+          inputOrigin: subgraph.inputOrigin,
           scoped: subgraph.scope ? subgraph.scope.mode !== "field" : false,
           sawCount: subgraph.sawCount ?? 0,
           sawTruncated: subgraph.sawTruncated ?? false,
@@ -759,6 +762,13 @@ export class DispatchSupervisor {
           card.lastError = null;
           card.lastRunAt = finishedAt;
           card.updatedAt = finishedAt;
+          // A model wrote it from this prompt, and from the earlier turns a chat or a resumed
+          // session still holds: "command" once any of that came from a command.
+          const outputOrigin = strongestOrigin(
+            "model",
+            prep.inputOrigin,
+            prep.isChat || (prep.resumed && !prep.isEphemeralCron) ? originOf(card.meta?.outputOrigin) : undefined,
+          )!;
           // meta.notice says what the per-run limits left out. Only a turn that considered
           // pictures may change it: a resumed turn that sent none keeps the earlier notice.
           // The tools notice is shown once per card, after the first run that withheld them.
@@ -781,6 +791,7 @@ export class DispatchSupervisor {
             : prep.untrustedReasons.length > 0;
           card.meta = {
             ...metaRest,
+            outputOrigin,
             ...(nextNotice ? { notice: nextNotice } : {}),
             ...(sessionReadUntrusted ? { sessionReadUntrusted: true } : {}),
             ...(withheld || card.meta?.toolsNoticeShown ? { toolsNoticeShown: true } : {}),

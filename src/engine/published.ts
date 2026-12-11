@@ -685,9 +685,17 @@ const SIZE_KEYS = ["pinned", "measuredH", "measuredTextHash", "userResized", "us
 
 const SCOPES = new Set(["none", "wired", "box", "field"]);
 
+/** The kinds whose output a command printed. The runtime marks their output with this same set. */
+export const COMMAND_KINDS: ReadonlySet<string> = new Set(["shell"]);
+
+/** A mark of where a Tink's output or text came from (CardMeta), or undefined for anything else. */
+export function originOf(v: unknown): "command" | "model" | undefined {
+  return v === "command" || v === "model" ? v : undefined;
+}
+
 /**
  * The author the runtime gives a step's `∴ Result` Tink. runtime.ts exports no constant for it:
- * upsertResultCard writes `author: \`agent:${BRAND}\`` (src/engine/runtime.ts, line 3870).
+ * upsertResultCard writes `author: \`agent:${BRAND}\`` (src/engine/runtime.ts, line 4090).
  */
 const RUNTIME_AUTHOR = `agent:${BRAND}`;
 
@@ -696,7 +704,7 @@ interface ReachCard {
   text: string;
   boxId: string | null;
   author?: string;
-  meta?: { sourceStepId?: string; droppedFrom?: string } | null;
+  meta?: { sourceStepId?: string; droppedFrom?: string; outputOrigin?: unknown; textOrigin?: unknown } | null;
 }
 
 /**
@@ -711,6 +719,10 @@ interface ReachCard {
  * and every Tink of any kind, command Tinks included, whose `sourceStepId` or `droppedFrom` names a
  * command or a derived Tink.
  *
+ * A Tink whose marks say a command's output is in it (`outputOrigin` or `textOrigin` "command",
+ * written when a run finished) starts in `derived`, and in `results` when its text is the mark's,
+ * whatever its shape is now. The shape rules above stay as the net for Fields made before the marks.
+ *
  * Decided, and left as they are: a `/data file:` table is content the person put on the Field
  * (the dialog counts tables as going up); a harness Tink's own answer when nothing it was given
  * came from a command goes up too, even though a harness can run commands itself.
@@ -721,8 +733,11 @@ export function commandReach(p: { cards: ReachCard[]; wires: Array<{ fromId: str
   results: Set<string>;
 } {
   const parsed = new Map(p.cards.map((c) => [c.id, parseCard(c.text)]));
-  const commands = new Set(p.cards.filter((c) => parsed.get(c.id)!.kind === "shell").map((c) => c.id));
-  const derived = new Set<string>();
+  const commands = new Set(p.cards.filter((c) => COMMAND_KINDS.has(parsed.get(c.id)!.kind)).map((c) => c.id));
+  const textMarked = (c: ReachCard) => originOf(c.meta?.textOrigin) === "command";
+  const derived = new Set(
+    p.cards.filter((c) => !commands.has(c.id) && (textMarked(c) || originOf(c.meta?.outputOrigin) === "command")).map((c) => c.id),
+  );
   const tainted = (id: string) => commands.has(id) || derived.has(id);
   const members = new Map<string, ReachCard[]>();
   for (const c of p.cards) {
@@ -752,7 +767,7 @@ export function commandReach(p: { cards: ReachCard[]; wires: Array<{ fromId: str
     if (scope === "field") return p.cards.some((m) => m.id !== c.id && !ownAnswer(m, c.id) && tainted(m.id));
     return false;
   };
-  for (let changed = commands.size > 0; changed; ) {
+  for (let changed = commands.size + derived.size > 0; changed; ) {
     changed = false;
     for (const c of p.cards) {
       if (tainted(c.id) || !reads(c)) continue;
@@ -770,7 +785,7 @@ export function commandReach(p: { cards: ReachCard[]; wires: Array<{ fromId: str
   };
   const results = new Set(
     p.cards
-      .filter((c) => writtenFrom(c) || (derived.has(c.id) && (parsed.get(c.id)!.kind === "result" || !!c.meta?.sourceStepId || !!c.meta?.droppedFrom)))
+      .filter((c) => textMarked(c) || writtenFrom(c) || (derived.has(c.id) && (parsed.get(c.id)!.kind === "result" || !!c.meta?.sourceStepId || !!c.meta?.droppedFrom)))
       .map((c) => c.id),
   );
   return { commands, derived, results };
@@ -781,7 +796,7 @@ type CardRole = "command" | "table" | "chat" | null;
 /** The same reader the runtime uses to decide what a Tink is (it skips blank lines, as running does). */
 function roleOf(text: string): CardRole {
   const k = parseCard(text).kind;
-  if (k === "shell") return "command";
+  if (COMMAND_KINDS.has(k)) return "command";
   if (k === "data" || k === "compute") return "table";
   if (k === "chat") return "chat";
   return null;
