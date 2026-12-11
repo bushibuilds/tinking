@@ -374,6 +374,10 @@ export interface CardMeta {
   pinned?: boolean;
   /** The current session has read content the owner did not write (kept for resumed turns). */
   sessionReadUntrusted?: boolean;
+  /** Only the store writes it: the words a person had when an agent first marked their Tink (settleOwnWords). */
+  personHad?: string;
+  /** Only the store writes it: the follow-up turn a person appended, as a hash (settleOwnWords). */
+  ownFollowUp?: string;
   /** The "link and file tools were off" notice has been shown on this card once. */
   toolsNoticeShown?: boolean;
   /** True once the person explicitly resized this Tink's width on the canvas. */
@@ -440,6 +444,8 @@ export interface Box {
   color: CardColor;
   locked: boolean;
   author: Author;
+  /** Set when a run or an agent wrote this title, as a Tink's textOrigin is. */
+  titleOrigin?: "command" | "model";
 }
 
 export interface Wire {
@@ -453,6 +459,8 @@ export interface Wire {
   author: Author;
   /** SHA-256 fingerprint of endpoints + source content when armed by human */
   armedHash: string | null;
+  /** Set when a run or an agent wrote this label, as a Tink's textOrigin is. */
+  labelOrigin?: "command" | "model";
 }
 
 export interface CameraState {
@@ -532,6 +540,11 @@ export interface FieldDocument {
   wires: Wire[];
   /** Freehand whiteboard ink strokes drawn directly on the infinite Field. */
   strokes?: FieldStroke[];
+  /**
+   * 1: this Field's marks (textOrigin, outputOrigin, titleOrigin, labelOrigin) are kept by this
+   * build. A Field without it was saved before; the marks its shape gives are written onto it once.
+   */
+  marks?: 1;
 }
 
 export interface CompiledContextEntry {
@@ -627,6 +640,8 @@ export interface PutCardInput {
   nearCardId?: string;
   placement?: "right" | "below" | "left" | "above";
   meta?: Partial<CardMeta>;
+  /** An agent's write: what its session has been shown (src/mcp/server.ts). Absent: "command". */
+  origin?: "command" | "model";
 }
 
 export interface PutBoxInput {
@@ -639,6 +654,8 @@ export interface PutBoxInput {
   color?: CardColor;
   locked?: boolean;
   author?: Author;
+  /** As PutCardInput.origin. */
+  origin?: "command" | "model";
 }
 
 export interface PutWireInput {
@@ -650,6 +667,8 @@ export interface PutWireInput {
   kind?: WireKind;
   label?: string;
   author?: Author;
+  /** As PutCardInput.origin. */
+  origin?: "command" | "model";
 }
 
 export interface BatchOps {
@@ -662,6 +681,8 @@ export interface BatchOps {
   autoLayout?: boolean;
   camera?: Partial<CameraState>;
   author?: Author;
+  /** As PutCardInput.origin, for the whole batch. */
+  origin?: "command" | "model";
 }
 
 export interface EnrichedFieldSnapshot {

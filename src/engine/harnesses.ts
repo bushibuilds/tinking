@@ -42,6 +42,13 @@ export interface HarnessRunParams {
   withholdTools?: readonly string[];
   /** The Tink does not see the whole Field: its Field tools then reach no further than it does. */
   scoped?: boolean;
+  /**
+   * Something this run was shown came from a command: what it writes with its Field tools is
+   * marked "command" from the start (CardMeta.textOrigin, src/mcp/server.ts).
+   */
+  sawCommandOutput?: boolean;
+  /** This run's own id: its Field tools are given it (--run) to tell the run what they show it (run-sight.ts). */
+  runId?: string;
 }
 
 export interface HarnessRunResult {
@@ -84,6 +91,8 @@ export function buildClaudeInvocation(params: HarnessRunParams): { args: string[
   args.push(...buildClaudeMcpArgs(params.dataDir, {
     ...(params.withholdTools?.length ? { withhold: params.withholdTools } : {}),
     ...(params.scoped ? { runCard: `${params.fieldName}:${params.cardId}` } : {}),
+    ...(params.runId ? { run: params.runId } : {}),
+    ...(params.sawCommandOutput ? { sawCommandOutput: true } : {}),
   }));
   if (params.fileDir) {
     // Only this run's own folder of in-scope PDFs, never the assets folder.
@@ -236,28 +245,51 @@ function probeBinary(cmd: string): string | null {
   return null;
 }
 
+/**
+ * The name a run's own Tinking server goes by in Claude Code's MCP config. Not "tinking": the
+ * owner may have a Tinking server of that name in their own Claude Code settings, and of two
+ * servers with one name Claude Code keeps one (its docs do not say which for --mcp-config). A run
+ * that got the owner's would lose its scope and what it was shown would not reach its answer.
+ * Only this server's tools are allowed below, so the run uses its own.
+ */
+export const RUN_SERVER = `${BRAND}-run`;
+const RUN_TOOL = (name: string) => `mcp__${RUN_SERVER}__${name}`;
+
 const CLAUDE_FIELD_ALLOWED_TOOL_LIST = [
-  "mcp__tinking__field_open",
-  "mcp__tinking__field_read",
-  "mcp__tinking__field_put_card",
-  "mcp__tinking__field_put_box",
-  "mcp__tinking__field_wire",
-  "mcp__tinking__field_batch",
-  "mcp__tinking__field_ask",
-  "mcp__tinking__field_undo",
-  "mcp__tinking__field_add_link",
-  "mcp__tinking__field_attach_file",
-  "mcp__tinking__field_agents",
-  "mcp__tinking__field_tidy",
+  RUN_TOOL("field_open"),
+  RUN_TOOL("field_read"),
+  RUN_TOOL("field_put_card"),
+  RUN_TOOL("field_put_box"),
+  RUN_TOOL("field_wire"),
+  RUN_TOOL("field_batch"),
+  RUN_TOOL("field_ask"),
+  RUN_TOOL("field_undo"),
+  RUN_TOOL("field_add_link"),
+  RUN_TOOL("field_attach_file"),
+  RUN_TOOL("field_agents"),
+  RUN_TOOL("field_tidy"),
   "WebSearch",
   "WebFetch",
 ] as const;
 const CLAUDE_FIELD_ALLOWED_TOOLS = CLAUDE_FIELD_ALLOWED_TOOL_LIST.join(",");
 
+/**
+ * Every tool a Tinking server has (src/mcp/server.ts refuses to register one not listed here,
+ * and a test holds the two lists equal). A run is refused all of them under an owner's server
+ * named "tinking": it reaches Tinking only through its own server, which knows the run.
+ */
+export const TINKING_TOOL_NAMES = [
+  "field_open", "field_read", "field_put_card", "field_put_box", "field_wire", "field_batch",
+  "field_run", "field_claim_step", "field_complete_step", "field_ask", "field_undo", "field_redo",
+  "field_list", "field_duplicate", "field_search", "field_add_link", "field_attach_file",
+  "field_agents", "field_tidy", "field_backdrop",
+  "app_sync", "app_adopt_and_arm", "app_run_ui", "app_upload_asset", "app_get_asset", "app_unfurl",
+] as const;
+
+// The run's own server: no recursive runs. An owner's "tinking": nothing.
 const CLAUDE_RECURSIVE_DISALLOWED_TOOLS = [
-  "mcp__tinking__field_run",
-  "mcp__tinking__field_claim_step",
-  "mcp__tinking__field_complete_step",
+  ...["field_run", "field_claim_step", "field_complete_step"].map(RUN_TOOL),
+  ...TINKING_TOOL_NAMES.map((t) => `mcp__${BRAND}__${t}`),
 ].join(",");
 
 /**
@@ -268,12 +300,17 @@ const CLAUDE_RECURSIVE_DISALLOWED_TOOLS = [
  * picture, PDF or note cannot send the owner's content out.
  */
 export const CLAUDE_TOOLS_WITHHELD_ON_UNTRUSTED: readonly string[] = [
-  "mcp__tinking__field_add_link",
-  "mcp__tinking__field_attach_file",
+  RUN_TOOL("field_add_link"),
+  RUN_TOOL("field_attach_file"),
   "WebFetch",
   "WebSearch",
 ];
 
+/**
+ * This build's own entry file, which a run's Field tools are started from: the file the app was
+ * started as (argv[1]), else the file this code is bundled into (bin/tinking.mjs), else the bin
+ * of the same checkout as the bundle running it (a test bundle in dist/test).
+ */
 export function resolveTinkingCliScript(): string | null {
   if (!LOCAL_MACHINE) return null;
   const proc = (globalThis as { process?: NodeJS.Process }).process;
@@ -300,12 +337,14 @@ export function resolveTinkingCliScript(): string | null {
       // continue
     }
   }
-  return probeBinary(BRAND);
+  // Never a `tinking` found on the PATH: that may be another, older build, which would not know
+  // the run it serves (--run) or keep it to what it sees. No file of this build: no Field tools.
+  return null;
 }
 
 export function buildClaudeMcpArgs(
   dataDir?: string,
-  opts?: { withhold?: readonly string[]; runCard?: string },
+  opts?: { withhold?: readonly string[]; runCard?: string; run?: string; sawCommandOutput?: boolean },
 ): string[] {
   const out: string[] = [];
   if (LOCAL_MACHINE) {
@@ -320,10 +359,12 @@ export function buildClaudeMcpArgs(
         "--harness=claude-code",
         ...(dataDir ? [`--data-dir=${dataDir}`] : []),
         ...(opts?.runCard ? [`--run-card=${opts.runCard}`] : []),
+        ...(opts?.run ? [`--run=${opts.run}`] : []),
+        ...(opts?.sawCommandOutput ? ["--saw-command-output"] : []),
       ];
       const mcpConfig = {
         mcpServers: {
-          [BRAND]: {
+          [RUN_SERVER]: {
             type: "stdio",
             command,
             args: mcpArgs,

@@ -185,12 +185,17 @@ async function main(): Promise<void> {
       const agentName = getStringFlag(parsed.flags, "agent-name", "agent_name");
       const runCard = getStringFlag(parsed.flags, "run-card", "run_card");
       const cut = runCard ? runCard.lastIndexOf(":") : -1;
+      // The id of the run this server serves, scoped or not (what its tools show it, the run learns).
+      const runId = getStringFlag(parsed.flags, "run");
       await startStdioMcpServer({
         dataDir,
         cwd: process.cwd(),
         harness,
         agentName,
         ...(runCard && cut > 0 ? { runCard: { field: runCard.slice(0, cut), cardId: runCard.slice(cut + 1) } } : {}),
+        ...(runId ? { run: runId } : {}),
+        // Given by a run that was shown a command's output: what this server's tools write is marked so.
+        ...(parsed.flags["saw-command-output"] ? { sawCommandOutput: true } : {}),
       });
       return;
     }

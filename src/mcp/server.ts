@@ -18,6 +18,9 @@ import {
   WIRE_KINDS,
 } from "../constants.js";
 import { ensurePdfPreview, readPdfPageImage } from "./pdf-preview.js";
+import { showsCommandOutput, withoutHeld } from "../engine/published.js";
+import { harnessRunSawCommand, harnessRunsSawCommand, runSaw, runSawCommand } from "../engine/run-sight.js";
+import { TINKING_TOOL_NAMES } from "../engine/harnesses.js";
 import {
   DispatchSupervisor,
   FieldRefusal,
@@ -266,6 +269,10 @@ export interface CreateMcpServerOptions {
   onFieldChanged?: (fieldName: string) => void;
   /** This server serves one run of an AI Tink that does not see the whole Field. */
   runCard?: { field: string; cardId: string };
+  /** The run this server serves was shown a command's output: everything it writes is "command". */
+  sawCommandOutput?: boolean;
+  /** The id of the run this server serves, scoped or not: what its tools show it, the run learns (run-sight.ts). */
+  run?: string;
 }
 
 export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer {
@@ -282,6 +289,75 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
   const color = harnessColor(harness);
   const sessionId = `${harness}-${process.pid}-${crypto.randomBytes(3).toString("hex")}`;
   const defaultAuthor = sanitizeAgentAuthor(undefined, harness);
+
+  // This server is one agent's session (one connection; a run of an AI Tink starts its own).
+  // Everything the agent writes through it is marked "model", and "command" from the moment a
+  // tool answered it with anything publishing keeps home (showsCommandOutput, the same rule), or
+  // from the start when the run that started it was shown some. It never goes back down.
+  // A run's own session is given the run's id (--run): what it is shown, the run's answer (and
+  // the harness session it resumes) knows (run-sight.ts); it writes "command" once the run's file
+  // says so or cannot be found. A Claude Code run reaches Tinking only through its own server:
+  // every tool of a server named "tinking" is refused to it (harnesses.ts).
+  // Codex and Antigravity runs are given no server of their own and reach the Field through the
+  // person's, as a session that cannot know the run. So for those harnesses: a session of the
+  // harness (its --harness) tied to no run that is shown a command's output raises every run of
+  // that harness in flight; and while one that has seen command output is in flight, what any
+  // session of that harness writes is "command" - with Codex or Antigravity, what the person's
+  // other window of the same tool writes during such a run is held back.
+  // Declared limits: otherwise each connection is its own session (a model cannot be followed
+  // from one connection to another, and an agent that can open its own connection has a shell
+  // and is outside any mark); a session that cannot tell its harness counts for none; and an
+  // owner who gave their own Tinking server another name is outside Claude Code's door.
+  const dataDir = store.getDataDir();
+  const runId = opts.run;
+  let saw: "command" | "model" = opts.sawCommandOutput ? "command" : "model";
+  const shown = (doc: FieldDocument, only?: (id: string) => boolean): void => {
+    if (saw === "model" && showsCommandOutput(doc, only)) {
+      saw = "command";
+      // Before this answer goes back, so the run's answer, which comes after it, knows. If the
+      // run cannot be told, the answer does not go back.
+      const told = runId ? runSawCommand(dataDir, runId) : harnessRunsSawCommand(dataDir, harness);
+      if (!told) throw new Error("This run's record could not be updated, so this answer was not given.");
+    }
+  };
+  // The Field this session has open (field_open, or the page's sync): what a page shows.
+  let openField: string | null = null;
+  /** The word for a write to `fieldName`. */
+  const word = (fieldName: string): "command" | "model" => {
+    // Another session of this run may have been shown it, or the run's file is gone.
+    if (saw === "model" && runId && runSaw(dataDir, runId) !== "model") saw = "command";
+    if (saw === "model" && !runId && harnessRunSawCommand(dataDir, harness)) return "command";
+    // A client that shows the page puts what the page shows into the model's context without a
+    // tool answer ("attach selection", "send to agent"): the Field it has open counts as shown.
+    // One pass over that Field (keptHome) for each write while the session is still "model".
+    if (saw === "model" && showsPage()) {
+      try {
+        shown(store.loadReadOnly(openField ?? fieldName));
+      } catch {
+        saw = "command";
+      }
+    }
+    return saw;
+  };
+  // A run's tools answer with only a word that it is done (below); field_read there says what it shows.
+  const shownAnswer = opts.runCard ? (_doc: FieldDocument, _only?: (id: string) => boolean) => {} : shown;
+  // What a tool that is not for reading answers with (field_open, field_agents, field_tidy, …, and
+  // every writing tool): nothing publishing keeps home, in its text or its structured answer, so
+  // answering does not raise the session; `heldBack` says how many values were left out, and the
+  // text says to field_read for them. The reading tools (field_read, field_search, field_run,
+  // field_complete_step's run report) answer whole and raise it. A client that shows the Field's
+  // page draws it from this same answer, so it gets the whole Field, and the session counts as shown it.
+  const answer = (snap: EnrichedFieldSnapshot): EnrichedFieldSnapshot & { heldBack?: number } => {
+    if (showsPage()) {
+      shownAnswer(snap.doc);
+      return snap;
+    }
+    const { doc, heldText, left } = withoutHeld(snap.doc);
+    if (!left) return snap;
+    const parsed = { ...snap.parsed };
+    for (const id of heldText) parsed[id] = parseCard("");
+    return { ...snap, doc, parsed, heldBack: left };
+  };
 
   const touch = (
     activeField: string,
@@ -352,6 +428,25 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
   // You pick what an AI Tink reads, and its tools keep to that. A run of a Tink that does not see the whole
   // Field works on its own Field only; reading shows what the Tink was shown; and what a tool hands back
   // is a word that it is done, never the Field.
+  // The held-back note on a non-reading answer (see `answer`).
+  {
+    type Result = { content?: Array<{ type: string; text?: string }>; structuredContent?: { heldBack?: unknown } };
+    const register = server.registerTool.bind(server) as unknown as (name: string, config: unknown, handler: (args: unknown, extra: unknown) => Promise<Result>) => unknown;
+    (server as unknown as { registerTool: typeof register }).registerTool = (name, config, handler) => {
+      // A run is refused every tool of an owner's "tinking" by these names (harnesses.ts).
+      if (!(TINKING_TOOL_NAMES as readonly string[]).includes(name)) throw new Error(`Tool ${name} is not in TINKING_TOOL_NAMES.`);
+      return register(name, config, async (args, extra) => {
+        const res = await handler(args, extra);
+        const n = res?.structuredContent?.heldBack;
+        const first = res?.content?.find((c) => c.type === "text");
+        if (typeof n === "number" && n > 0 && first) {
+          first.text = `${first.text ?? ""}\n\n(${n} value${n === 1 ? "" : "s"} printed by a command, or made from what one printed, left out of this answer: \`field_read\` shows ${n === 1 ? "it" : "them"}.)`;
+        }
+        return res;
+      });
+    };
+  }
+
   const run = opts.runCard;
   if (run) {
     type Result = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
@@ -363,7 +458,14 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         if (args && typeof args === "object" && "field" in args && args.field !== undefined && args.field !== run.field) return say(`This Tink works on the Field "${run.field}" only. ${widen}`, true);
         if (name === "field_list" || name === "field_search" || name === "field_duplicate" || name === "field_open") return say(`Not for this Tink: it reads only what it was given. ${widen}`, true);
         if (name === "field_read") {
-          try { return say(`What this Tink can read:\n\n${compileSubgraph(store.load(run.field), run.cardId, undefined).promptEnvelope}\n\n${widen}`); }
+          try {
+            const doc = store.load(run.field);
+            const step = compileSubgraph(doc, run.cardId, undefined);
+            const ids = new Set([run.cardId, ...[...step.trustedContext, ...step.untrustedNotes].map((e) => e.sourceId)]);
+            for (const c of doc.cards) if (ids.has(c.id) && c.boxId) ids.add(c.boxId);
+            shown(doc, (id) => ids.has(id));
+            return say(`What this Tink can read:\n\n${step.promptEnvelope}\n\n${widen}`);
+          }
           catch (e) { return say(e instanceof Error ? e.message : String(e), true); }
         }
         const res = await handler({ ...(args ?? {}), field: run.field }, extra);
@@ -413,6 +515,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     },
     async (args) => {
       const fieldName = args.field || "main";
+      openField = fieldName;
       touch(fieldName, "field_open");
       try {
         store.reconcileOrphanRuns(fieldName);
@@ -424,9 +527,9 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         doc = store.seedDemo(fieldName);
         onFieldChanged?.(fieldName);
       }
-      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
+      const snapshot = answer(enrichWithRuntime(store, fieldName, supervisor, doc));
       return {
-        content: [{ type: "text", text: store.renderSummary(doc) }],
+        content: [{ type: "text", text: store.renderSummary(snapshot.doc) }],
         structuredContent: asRecord(snapshot),
       };
     },
@@ -453,6 +556,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       }
       const doc = store.load(fieldName);
       const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
+      shownAnswer(doc);
 
       const extra: string[] = [store.renderSummary(doc)];
       // Where everything is: an agent that writes here arranges what it adds among what is there.
@@ -553,11 +657,12 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         nearCardId: args.nearCardId,
         placement: args.placement,
         author: sanitizeAgentAuthor(args.author, harness),
+        origin: word(fieldName),
       });
       touch(fieldName, "field_put_card", "active", card.id);
       onFieldChanged?.(fieldName);
       const doc = store.load(fieldName);
-      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
+      const snapshot = answer(enrichWithRuntime(store, fieldName, supervisor, doc));
       const trust = snapshot.cardTrust[card.id];
       return {
         content: [
@@ -600,10 +705,11 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         h: args.h,
         color: args.color,
         author: defaultAuthor,
+        origin: word(fieldName),
       });
       touch(fieldName, "field_put_box");
       onFieldChanged?.(fieldName);
-      const snapshot = store.enrich(store.load(fieldName));
+      const snapshot = answer(store.enrich(store.load(fieldName)));
       return {
         content: [
           { type: "text", text: `Saved box \`${box.id}\` ("${oneLineText(box.title)}") on \`${fieldName}\`.` },
@@ -636,10 +742,11 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         kind: args.kind,
         label: args.label,
         author: defaultAuthor,
+        origin: word(fieldName),
       });
       touch(fieldName, "field_wire");
       onFieldChanged?.(fieldName);
-      const snapshot = store.enrich(store.load(fieldName));
+      const snapshot = answer(store.enrich(store.load(fieldName)));
       return {
         content: [
           {
@@ -723,12 +830,13 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         deleteWireIds: args.deleteWireIds,
         autoLayout: args.autoLayout,
         author,
+        origin: word(fieldName),
       });
       touch(fieldName, "field_batch");
       onFieldChanged?.(fieldName);
-      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
+      const snapshot = answer(enrichWithRuntime(store, fieldName, supervisor, doc));
       return {
-        content: [{ type: "text", text: store.renderSummary(doc) }],
+        content: [{ type: "text", text: store.renderSummary(snapshot.doc) }],
         structuredContent: asRecord(snapshot),
       };
     },
@@ -754,6 +862,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       touch(fieldName, "field_run", "active");
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(store.load(fieldName));
+      shownAnswer(snapshot.doc);
       return {
         content: [{ type: "text", text: formatRunReport(report) }],
         structuredContent: asRecord({ ...snapshot, snapshot, report }),
@@ -783,7 +892,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       });
       touch(fieldName, "field_claim_step", "working", card.id);
       onFieldChanged?.(fieldName);
-      const snapshot = store.enrich(store.load(fieldName));
+      const snapshot = answer(store.enrich(store.load(fieldName)));
       return {
         content: [
           {
@@ -824,10 +933,12 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         output: args.output,
         actor: sanitizeAgentAuthor(args.actor, harness),
         cwd,
+        origin: word(fieldName),
       });
       touch(fieldName, "field_complete_step", "active");
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(store.load(fieldName));
+      shownAnswer(snapshot.doc);
       return {
         content: [{ type: "text", text: formatRunReport(report) }],
         structuredContent: asRecord({ ...snapshot, snapshot, report }),
@@ -856,10 +967,11 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         options: args.options,
         nearCardId: args.nearCardId,
         author: defaultAuthor,
+        origin: word(fieldName),
       });
       touch(fieldName, "field_ask", "active", card.id);
       onFieldChanged?.(fieldName);
-      const snapshot = store.enrich(store.load(fieldName));
+      const snapshot = answer(store.enrich(store.load(fieldName)));
       return {
         content: [
           {
@@ -888,7 +1000,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       touch(fieldName, "field_undo");
       onFieldChanged?.(fieldName);
       const doc = restored ?? store.load(fieldName);
-      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
+      const snapshot = answer(enrichWithRuntime(store, fieldName, supervisor, doc));
       return {
         content: [
           {
@@ -918,7 +1030,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       touch(fieldName, "field_redo");
       onFieldChanged?.(fieldName);
       const doc = restored ?? store.load(fieldName);
-      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
+      const snapshot = answer(enrichWithRuntime(store, fieldName, supervisor, doc));
       return {
         content: [
           {
@@ -969,7 +1081,8 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     },
     async (args) => {
       const fieldName = assertFieldId(args.field || "main");
-      const res = store.duplicateField(fieldName, args.to);
+      // A Field's name carries no mark: an agent that has been shown a command's output does not name the copy.
+      const res = store.duplicateField(fieldName, word(fieldName) === "command" ? undefined : args.to);
       touch(res.id, "field_duplicate");
       onFieldChanged?.(res.id);
       return {
@@ -992,6 +1105,9 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     },
     async (args) => {
       const results = await store.searchFields(args.query, args.limit ?? 50);
+      const hits = new Map<string, Set<string>>();
+      for (const r of results) (hits.get(r.field) ?? hits.set(r.field, new Set()).get(r.field)!).add(r.cardId);
+      for (const [f, ids] of hits) shownAnswer(store.loadReadOnly(f), (id) => ids.has(id));
       return {
         content: [
           {
@@ -1035,10 +1151,11 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         x: args.x,
         y: args.y,
         author: defaultAuthor,
+        origin: word(fieldName),
       });
       touch(fieldName, "field_add_link", "active", card.id);
       onFieldChanged?.(fieldName);
-      const snapshot = store.enrich(store.load(fieldName));
+      const snapshot = answer(store.enrich(store.load(fieldName)));
       return {
         content: [
           {
@@ -1046,7 +1163,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
             text: `Unfurled ${unfurl.kind} "${unfurl.title}" (${unfurl.domain}) onto card \`${card.id}\`.`,
           },
         ],
-        structuredContent: asRecord({ ...snapshot, card, unfurl }),
+        structuredContent: asRecord({ ...snapshot, card: snapshot.doc.cards.find((c) => c.id === card.id) ?? card, unfurl }),
       };
     },
   );
@@ -1078,10 +1195,11 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         x: args.x,
         y: args.y,
         author: defaultAuthor,
+        origin: word(fieldName),
       });
       touch(fieldName, "field_attach_file", "active", card.id);
       onFieldChanged?.(fieldName);
-      const snapshot = store.enrich(store.load(fieldName));
+      const snapshot = answer(store.enrich(store.load(fieldName)));
       const latest = card.meta?.attachments?.[card.meta.attachments.length - 1];
       return {
         content: [
@@ -1110,7 +1228,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       const fieldName = args.field || "main";
       touch(fieldName, "field_agents");
       const doc = store.load(fieldName);
-      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
+      const snapshot = answer(enrichWithRuntime(store, fieldName, supervisor, doc));
       const rows = [
         `| Harness | Name | Status | Field | Card | Last Action |`,
         `| --- | --- | --- | --- | --- | --- |`,
@@ -1154,7 +1272,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       const doc = store.tidyField(fieldName, mode, args.order);
       touch(fieldName, `field_tidy:${mode}`);
       onFieldChanged?.(fieldName);
-      const snapshot = enrichWithRuntime(store, fieldName, supervisor, doc);
+      const snapshot = answer(enrichWithRuntime(store, fieldName, supervisor, doc));
       return {
         content: [
           {
@@ -1190,7 +1308,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       store.setBackdrop(fieldName, wanted);
       touch(fieldName, "field_backdrop");
       onFieldChanged?.(fieldName);
-      const snapshot = enrichWithRuntime(store, fieldName, supervisor);
+      const snapshot = answer(enrichWithRuntime(store, fieldName, supervisor));
       return {
         content: [{ type: "text", text: wanted ? `\`${fieldName}\` is now on ${wanted.color}.` : `\`${fieldName}\` is back on the default backdrop.` }],
         structuredContent: asRecord(snapshot),
@@ -1302,6 +1420,9 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         supervisor,
         onFieldChanged,
       });
+      // The page now shows this Field (word(): what a page shows counts as shown).
+      const shownField = (snapshot as { field?: unknown; doc?: { name?: unknown } }).field ?? (snapshot as { doc?: { name?: unknown } }).doc?.name;
+      if (typeof shownField === "string") openField = shownField;
       return {
         content: [{ type: "text", text: "ok" }],
         structuredContent: asRecord(snapshot),
@@ -1519,6 +1640,8 @@ export async function startStdioMcpServer(opts: {
   harness?: string;
   agentName?: string;
   runCard?: { field: string; cardId: string };
+  run?: string;
+  sawCommandOutput?: boolean;
 }): Promise<McpServer> {
   const store = new FieldStore(opts.dataDir);
   const server = createTinkingMcpServer({
@@ -1527,6 +1650,8 @@ export async function startStdioMcpServer(opts: {
     harness: opts.harness,
     agentName: opts.agentName,
     ...(opts.runCard ? { runCard: opts.runCard } : {}),
+    ...(opts.run ? { run: opts.run } : {}),
+    ...(opts.sawCommandOutput ? { sawCommandOutput: true } : {}),
   });
   const transport = new StdioServerTransport();
   await server.connect(transport);

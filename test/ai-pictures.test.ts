@@ -1255,7 +1255,7 @@ function fakeToolHarness(id: string): { calls: HarnessRunParams[]; dispose: () =
   return { calls, dispose: () => unregisterHarnessAdapter(id) };
 }
 
-const OUTBOUND = ["mcp__tinking__field_add_link", "mcp__tinking__field_attach_file"];
+const OUTBOUND = ["mcp__tinking-run__field_add_link", "mcp__tinking-run__field_attach_file", "mcp__tinking__field_add_link", "mcp__tinking__field_attach_file"];
 
 describe("Judge 1: link and file tools are off when the prompt holds content the owner did not write", () => {
   it("argv: byte-identical to v0.7.x without withholding; without the outbound tools when withheld", () => {
@@ -1269,8 +1269,8 @@ describe("Judge 1: link and file tools are off when the prompt holds content the
       assert.ok(!allowed.includes(t), `${t} not allowed`);
       assert.ok(disallowed.includes(t), `${t} disallowed`);
     }
-    assert.ok(allowed.includes("mcp__tinking__field_put_card") && allowed.includes("mcp__tinking__field_read"));
-    assert.ok(disallowed.includes("mcp__tinking__field_run"), "the recursive block stays");
+    assert.ok(allowed.includes("mcp__tinking-run__field_put_card") && allowed.includes("mcp__tinking-run__field_read"));
+    assert.ok(disallowed.includes("mcp__tinking-run__field_run"), "the recursive block stays");
     // Only the two tool lists differ.
     const strip = (a: string[]) => a.filter((_, i) => i !== a.indexOf("--allowedTools") + 1 && i !== a.indexOf("--disallowedTools") + 1);
     assert.deepEqual(strip(off), strip(plain));
@@ -1300,7 +1300,8 @@ describe("Judge 1: link and file tools are off when the prompt holds content the
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
-    for (const t of OUTBOUND) assert.ok(getHarnessAdapter("claude")?.withheldOnUntrusted?.includes(t), t);
+    // The run's own server; every tool of a server named "tinking" is refused to every run.
+    for (const t of OUTBOUND.filter((t) => t.startsWith("mcp__tinking-run__"))) assert.ok(getHarnessAdapter("claude")?.withheldOnUntrusted?.includes(t), t);
     assert.equal(getHarnessAdapter("codex")?.withheldOnUntrusted, undefined, "Codex is given no tinking tools by Tinking");
     assert.equal(getHarnessAdapter("agy")?.withheldOnUntrusted, undefined, "Antigravity is given no tinking tools by Tinking");
   });

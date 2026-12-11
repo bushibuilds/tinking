@@ -65,7 +65,7 @@ Only those assets are offered, each checked inside `<data-dir>/assets/`; never t
   context and the pictures again. Implicit scope still never marks a card stale.
 
 ### Tools for a run that read others' content
-Since v0.7.0 a Claude Code run may use the tinking MCP tools. When its prompt holds anything
+Since v0.7.0 a Claude Code run may use the tinking MCP tools, through its own server `tinking-run` (tools `mcp__tinking-run__field_*`; every tool of a server named `tinking` is refused to it). When its prompt holds anything
 the owner did not write (untrusted cards' text, model or shell output, untrusted file excerpts,
 pictures, PDFs or videos on untrusted cards, and any link's preview, stored PDF or video, title
 or description), or when it resumes a session that did, the run gets no tool that could send

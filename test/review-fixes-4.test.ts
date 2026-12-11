@@ -169,8 +169,9 @@ describe("review 4: what was going up still goes up", () => {
     shRan(store, f, "sh", `${SECRET}`);
     const res = store.forkOutputToCard(f, "sh");
     assert.equal(res.author, "agent:tinking");
+    // "model": a session shown no command output (round 6: a write tied to no session is "command").
     await store.completeStep(f, {
-      cardId: "clean", actor: "agent:claude", harness: "claude",
+      cardId: "clean", actor: "agent:claude", harness: "claude", origin: "model",
       output: ["/sh echo CLEAN-SH-WORDS", "---", "∴ CLEAN-THEREFORE-WORDS", "---", "/compute sum CLEAN-COMPUTE-WORDS"].join("\n"),
     });
     const doc = store.load(f);
