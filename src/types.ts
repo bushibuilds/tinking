@@ -346,6 +346,18 @@ export interface CardMeta {
   chatMessages?: ChatMessage[];
   receipt?: CardReceipt;
   shell?: ShellMeta;
+  /**
+   * Where this Tink's output came from, written when the run that made it finished.
+   * "command": a command printed it, or something that read a command's output made it.
+   * "model": an AI made it and nothing it read came from a command.
+   * Absent: the person's own data, worked out without any AI or command.
+   */
+  outputOrigin?: "command" | "model";
+  /**
+   * Set when this Tink's text was written by a run: "command" if that run's output is "command",
+   * else "model". Absent on a Tink the person wrote.
+   */
+  textOrigin?: "command" | "model";
   /** Mirror of ParsedCard.unknownCommand, set by the engine. */
   unknownCommand?: { word: string; suggestion: string | null };
   /** What an agent or chat card sees (set during enrich). */
@@ -561,6 +573,8 @@ export interface AgentDispatchStep {
    * owner's. A run with any gets no tools that could send content out.
    */
   untrustedReasons?: string[];
+  /** The strongest origin of every Tink whose text or output this prompt holds (CardMeta.outputOrigin). */
+  inputOrigin?: "command" | "model";
   loopIteration: number;
   promptEnvelope: string;
   scope?: CardScope;

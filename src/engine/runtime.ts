@@ -110,7 +110,7 @@ import {
 } from "./spatial.js";
 import type { DispatchSupervisor } from "./supervisor.js";
 import { answerOps, drawingRatio, takeDrawings } from "./answer.js";
-import { publishedToDocument, type PublishedField } from "./published.js";
+import { COMMAND_KINDS, originOf, publishedToDocument, type PublishedField } from "./published.js";
 
 function seedCardPlacement(
   doc: FieldDocument,
@@ -496,7 +496,7 @@ export function parseTrustedAssets(raw: string): Array<{ assetId: string; name: 
 /**
  * Reads a `.field.json` someone hands us. A Field file from anyone else is untrusted input:
  * the document is rebuilt from validated fields only (ids, text, position and size, colour,
- * boxes, wires, file attachments); everything else (card meta, outputs, receipts, sessions,
+ * boxes, wires, file attachments, where an output or text came from); everything else (card meta, outputs, receipts, sessions,
  * statuses, Field defaults) is dropped. Every card and wire arrives authored `"imported"`,
  * never adopted or armed, and the Field arrives with automatic AI runs paused, so nothing in
  * it can run until the person adopts it. Refuses anything that is not a Field's shape.
@@ -568,6 +568,11 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
     // A stored link preview only from the project's own file; a stranger's file drops it.
     const unfurls = trusted ? trustedUnfurls(m?.unfurls) : null;
     if (unfurls) meta.unfurls = unfurls;
+    // Where its output and text came from goes with a Tink: what a command printed stays home after an import.
+    const outputOrigin = originOf(m?.outputOrigin);
+    if (outputOrigin) meta.outputOrigin = outputOrigin;
+    const textOrigin = originOf(m?.textOrigin);
+    if (textOrigin) meta.textOrigin = textOrigin;
     cards.push({
       id: fresh(c.id, "card"),
       x: coord(c.x),
@@ -1623,6 +1628,14 @@ export function compileSubgraph(
   const seenUnfurlUrls = new Set<string>();
   const media: AiMediaItem[] = [];
   const mediaIndex = new Map<string, number>();
+  // Where what this prompt holds came from: its own text, and every Tink whose text, output or files go in.
+  let inputOrigin = originOf(card.meta?.textOrigin);
+  const readFrom = (c: Card): void => {
+    inputOrigin = strongestOrigin(inputOrigin, readOriginOf(c));
+  };
+  // Text is the person's own only when they wrote it and no run did; output, only when it is their own data.
+  const ownText = (c: Card): boolean => isOwnersCard(c) && !originOf(c.meta?.textOrigin);
+  const ownOutput = ownOutputTest(doc);
 
   const addMedia = (item: AiMediaItem): void => {
     const at = mediaIndex.get(item.assetId);
@@ -1641,6 +1654,7 @@ export function compileSubgraph(
    * Untrusted Attachments. Called only for cards whose text the prompt includes.
    */
   const collectMedia = (c: Card, trusted: boolean, fromScope: boolean, title: string): void => {
+    if (c.id !== card.id && (c.meta?.attachments || c.meta?.unfurls)) readFrom(c);
     if (c.meta?.attachments) {
       for (const att of c.meta.attachments) {
         const mediaKind = attachmentMediaKind(att);
@@ -1737,12 +1751,11 @@ export function compileSubgraph(
     if (ownAnswer(source)) return;
     includedIds.add(source.id);
     const p = parseCard(source.text);
-    const trusted =
-      source.author === "user" ||
-      (source.adoptedHash !== null && source.adoptedHash === sha256(source.text));
+    const trusted = ownText(source);
     const remaining = Math.max(0, MAX_TOTAL_SUBGRAPH_CHARS - usedChars);
     const limit = Math.min(MAX_NEIGHBOR_CARD_CHARS, remaining);
     if (limit <= 0) return;
+    readFrom(source);
 
     const chatOutput =
       p.kind === "chat" &&
@@ -1829,7 +1842,7 @@ export function compileSubgraph(
     if (!src || src.id === card.id) continue;
     if (!src.meta?.attachments?.length && !src.meta?.unfurls) continue;
     if (computeWireTrust(doc, w) !== "armed") continue;
-    collectMedia(src, isOwnersCard(src), false, parseCard(src.text).title);
+    collectMedia(src, ownText(src), false, parseCard(src.text).title);
   }
 
   // Implicit scope (box or field): every other card, nearest first, split by trust.
@@ -1859,9 +1872,8 @@ export function compileSubgraph(
         break;
       }
       const p = parseCard(src.text);
-      const trusted =
-        src.author === "user" ||
-        (src.adoptedHash !== null && src.adoptedHash === sha256(src.text));
+      const trusted = ownText(src);
+      readFrom(src);
       const remaining = Math.max(0, MAX_TOTAL_SUBGRAPH_CHARS - usedChars);
       const limit = Math.min(MAX_NEIGHBOR_CARD_CHARS, remaining);
       const { text, truncatedChars } = truncateText(stripAssetTokens(src.text), limit);
@@ -1887,8 +1899,8 @@ export function compileSubgraph(
       };
       if (!trusted) {
         untrustedNotes.push(entry);
-      } else if (outputPreview && UNTRUSTED_OUTPUT_KINDS.has(p.kind)) {
-        // The card's own text is the owner's; what the model or shell printed is not.
+      } else if (outputPreview && !ownOutput(src)) {
+        // The card's own text is the owner's; an output that is not their own data is not.
         delete entry.outputPreview;
         trustedContext.push(entry);
         untrustedNotes.push({
@@ -2040,10 +2052,8 @@ export function compileSubgraph(
       const src = doc.cards.find((c) => c.id === w.fromId);
       if (!src || src.lastOutput === undefined || src.lastOutput === null) continue;
       if (computeWireTrust(doc, w) !== "armed") continue;
-      if (!isOwnersCard(src) || UNTRUSTED_OUTPUT_KINDS.has(parseCard(src.text).kind)) {
-        untrustedReasons.push("output written by a model or a shell, wired in");
-        break;
-      }
+      readFrom(src);
+      if (!ownOutput(src) && !untrustedReasons.includes(FLOW_REASON)) untrustedReasons.push(FLOW_REASON);
     }
   }
 
@@ -2060,6 +2070,7 @@ export function compileSubgraph(
     unfurls,
     media,
     untrustedReasons,
+    ...(inputOrigin ? { inputOrigin } : {}),
     loopIteration,
     promptEnvelope,
     scope,
@@ -2095,11 +2106,182 @@ function isOwnersCard(c: Card): boolean {
   return c.author === "user" || (c.adoptedHash !== null && c.adoptedHash === sha256(c.text));
 }
 
-/** Kinds whose output comes from a model or a shell, never from the person. */
-const UNTRUSTED_OUTPUT_KINDS: ReadonlySet<CardKind> = new Set<CardKind>(["agent", "chat", "shell"]);
+// ---------------------------------------------------------------------------------------------
+// Where an output came from (CardMeta.outputOrigin and textOrigin). A run writes the marks when it
+// finishes; publishing and prompts read them. Nothing but a new run changes outputOrigin, and
+// nothing ever takes textOrigin away.
+
+type Origin = "command" | "model";
+
+/** The stronger of the marks: "command" over "model" over none. */
+export function strongestOrigin(...marks: Array<Origin | undefined>): Origin | undefined {
+  return marks.includes("command") ? "command" : marks.includes("model") ? "model" : undefined;
+}
+
+/** Kinds whose answer a model writes. */
+const AI_KINDS: ReadonlySet<CardKind> = new Set<CardKind>(["agent", "chat"]);
+
+/** Kinds that work out their output here, with no model and no command. */
+const WORKED_OUT_KINDS: ReadonlySet<CardKind> = new Set<CardKind>(["idea", "data", "compute", "condition", "ask"]);
+
+const hasOutput = (c: Card): boolean => c.lastOutput !== null && c.lastOutput !== undefined;
+
+/** Where a Tink's output came from: its mark, and on a Tink from before the marks, what its kind says. */
+function outputOriginOf(c: Card): Origin | undefined {
+  const mark = originOf(c.meta?.outputOrigin);
+  if (mark === "command" || !hasOutput(c)) return mark;
+  const kind = parseCard(c.text).kind;
+  return strongestOrigin(mark, COMMAND_KINDS.has(kind) ? "command" : AI_KINDS.has(kind) ? "model" : undefined);
+}
+
+/** What a Tink brings into a prompt that holds its text or its output: both its marks. */
+function readOriginOf(c: Card): Origin | undefined {
+  return strongestOrigin(outputOriginOf(c), originOf(c.meta?.textOrigin));
+}
+
+/** Writes a run's outputOrigin, or takes it away when the run left no output. */
+function setOutputOrigin(c: Card, origin: Origin | undefined): void {
+  if (origin) {
+    if (c.meta?.outputOrigin !== origin) c.meta = { ...(c.meta ?? {}), outputOrigin: origin };
+  } else if (c.meta && "outputOrigin" in c.meta) {
+    const { outputOrigin: _gone, ...rest } = c.meta;
+    c.meta = rest;
+  }
+}
+
+/** A run wrote this Tink's text. Its textOrigin only ever gets stronger. */
+function markWrittenText(c: Card, origin: Origin | undefined): void {
+  const next = strongestOrigin(originOf(c.meta?.textOrigin), origin);
+  if (next && c.meta?.textOrigin !== next) c.meta = { ...(c.meta ?? {}), textOrigin: next };
+}
+
+/**
+ * A command or worked-out Tink finished a step: a command's output is "command"; a worked-out
+ * output is as strong as its own text and every output that flowed in. AI Tinks are marked
+ * when their answer comes back.
+ */
+function markFinishedStep(card: Card, kind: CardKind, inputs: readonly Card[]): void {
+  if (AI_KINDS.has(kind)) return;
+  if (!hasOutput(card)) return setOutputOrigin(card, undefined);
+  if (COMMAND_KINDS.has(kind)) return setOutputOrigin(card, "command");
+  setOutputOrigin(card, strongestOrigin(originOf(card.meta?.textOrigin), ...inputs.map(outputOriginOf)));
+}
+
+const FEED_KINDS: ReadonlySet<string> = new Set(["flow", "yes", "no", "watch", "loop"]);
+
+/** Two copies of a Tink hold the same output from the same run. */
+function sameRunOutput(a: Card, b: Card): boolean {
+  if (a.lastRunAt !== b.lastRunAt) return false;
+  if (a.lastOutput === b.lastOutput || (!hasOutput(a) && !hasOutput(b))) return true;
+  if (typeof a.lastOutput !== "object" || typeof b.lastOutput !== "object") return false;
+  try {
+    return JSON.stringify(a.lastOutput) === JSON.stringify(b.lastOutput);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Every write of a Field keeps the marks honest, whichever way it was written:
+ * - a mark is one of the two exact strings or nothing;
+ * - textOrigin is never taken away, and outputOrigin never while the output is the same one;
+ * - a new output with no mark is marked the way a run would mark it: a command's always
+ *   "command", an AI's at least "model", a worked-out one as strong as what flows into it.
+ * `prev` is the Field as stored before this write, or null for a new file (an import or a
+ * copy keeps the marks it carries and gets no others).
+ */
+function settleOriginMarks(doc: FieldDocument, prev: FieldDocument | null): void {
+  if (doc.cards.length === 0) return;
+  const marked = (c: Card): boolean => !!c.meta && ("outputOrigin" in c.meta || "textOrigin" in c.meta);
+  // Only Tinks with an output or a mark can matter; a Field of plain notes costs one pass.
+  const before = new Map<string, Card>();
+  for (const p of prev?.cards ?? []) if (hasOutput(p) || marked(p)) before.set(p.id, p);
+  let byId: Map<string, Card> | null = null;
+  let feeders: Map<string, string[]> | null = null;
+  const fedFrom = (c: Card, kind: CardKind): Card[] => {
+    byId ??= new Map(doc.cards.map((x) => [x.id, x]));
+    if (!feeders) {
+      feeders = new Map();
+      for (const w of doc.wires) {
+        if (!FEED_KINDS.has(w.kind)) continue;
+        const list = feeders.get(w.toId);
+        if (list) list.push(w.fromId);
+        else feeders.set(w.toId, [w.fromId]);
+      }
+    }
+    const ids = [...(feeders.get(c.id) ?? []), ...(kind === "result" && c.meta?.sourceStepId ? [c.meta.sourceStepId] : [])];
+    return ids.map((id) => byId!.get(id)).filter((x): x is Card => !!x && x.id !== c.id);
+  };
+  for (const c of doc.cards) {
+    const was = before.get(c.id);
+    if (!was && !hasOutput(c) && !marked(c)) continue;
+    const sameOutput = !!was && sameRunOutput(was, c);
+    if (sameOutput && !marked(c) && !marked(was!)) continue;
+    let o = originOf(c.meta?.outputOrigin);
+    const t = strongestOrigin(originOf(c.meta?.textOrigin), originOf(was?.meta?.textOrigin));
+    if (sameOutput) {
+      o = strongestOrigin(o, originOf(was!.meta?.outputOrigin));
+    } else if (prev && hasOutput(c) && o !== "command") {
+      const kind = parseCard(c.text).kind;
+      if (COMMAND_KINDS.has(kind)) o = "command";
+      else if (!o && AI_KINDS.has(kind)) {
+        o = strongestOrigin("model", compileSubgraph(doc, c.id, undefined).inputOrigin, ...fedFrom(c, kind).map(readOriginOf));
+      } else if (!o) {
+        o = strongestOrigin(t, ...fedFrom(c, kind).map(outputOriginOf));
+      }
+    }
+    if (c.meta?.outputOrigin === o && c.meta?.textOrigin === t) continue;
+    const { outputOrigin: _o, textOrigin: _t, ...rest } = c.meta ?? {};
+    c.meta = { ...rest, ...(o ? { outputOrigin: o } : {}), ...(t ? { textOrigin: t } : {}) };
+  }
+}
+
+/**
+ * The person's own output, for Fields with or without marks: a worked-out Tink the person wrote,
+ * with no mark, and nothing flowing into it, at any distance, that is not the same (looked up
+ * through the Field's wires as they are now). Built once per prompt, only when needed.
+ */
+function ownOutputTest(doc: FieldDocument): (c: Card) => boolean {
+  const clean = (c: Card): boolean =>
+    WORKED_OUT_KINDS.has(parseCard(c.text).kind) &&
+    !originOf(c.meta?.outputOrigin) &&
+    !originOf(c.meta?.textOrigin) &&
+    isOwnersCard(c);
+  let fedByOther: Set<string> | null = null;
+  const fed = (): Set<string> => {
+    if (fedByOther) return fedByOther;
+    const feeds = doc.wires.filter((w) => w.kind === "flow" || w.kind === "yes" || w.kind === "no" || w.kind === "watch" || w.kind === "loop");
+    const byId = new Map(doc.cards.map((c) => [c.id, c]));
+    const out = new Map<string, string[]>();
+    for (const w of feeds) {
+      const list = out.get(w.fromId);
+      if (list) list.push(w.toId);
+      else out.set(w.fromId, [w.toId]);
+    }
+    const seen = new Set<string>();
+    const queue: string[] = [];
+    for (const from of out.keys()) {
+      const src = byId.get(from);
+      if (src && !clean(src)) queue.push(from);
+    }
+    while (queue.length) {
+      for (const to of out.get(queue.pop()!) ?? []) {
+        if (seen.has(to)) continue;
+        seen.add(to);
+        queue.push(to);
+      }
+    }
+    fedByOther = seen;
+    return seen;
+  };
+  return (c) => clean(c) && !fed().has(c.id);
+}
+
+const FLOW_REASON = "output written by a model or a shell, wired in";
 
 function outputAuthor(src: Card, kind: CardKind): Author {
   if (kind === "shell") return "agent:shell";
+  if (!AI_KINDS.has(kind)) return outputOriginOf(src) === "command" ? "agent:shell" : "agent:model";
   const h = src.meta?.receipt?.harness ?? src.meta?.sessionHarness;
   return `agent:${typeof h === "string" && h ? h.replace(/[^a-zA-Z0-9_-]/g, "") || "model" : "model"}`;
 }
@@ -2405,6 +2587,7 @@ export class FieldStore {
     if (syncBoxes) {
       syncBoxMembership(doc);
     }
+    settleOriginMarks(doc, fs.existsSync(filePath) ? this.loadReadOnly(safe) : null);
     doc.revision = (doc.revision ?? 0) + 1;
     doc.updatedAt = new Date().toISOString();
 
@@ -3349,6 +3532,10 @@ export class FieldStore {
     const ops = answerOps(doc, asker, reply, author, shown, pictures, ratios);
     if (!ops) return;
     this.applyBatch(doc, ops);
+    // A model wrote these Tinks, from whatever its question read.
+    const written = new Set((ops.cards ?? []).map((c) => c.id));
+    const origin = strongestOrigin("model", outputOriginOf(asker));
+    for (const c of doc.cards) if (written.has(c.id)) markWrittenText(c, origin);
     asker.meta = { ...(asker.meta ?? {}), answerOnField: true };
   }
 
@@ -3476,6 +3663,7 @@ export class FieldStore {
       card.status = "ran";
       card.lastRunAt = now;
       card.updatedAt = now;
+      markFinishedStep(card, parseCard(card.text).kind, []);
       this.save(doc, true);
     });
 
@@ -3873,6 +4061,8 @@ export class FieldStore {
       : formatOutputPreview(sourceCard.lastOutput, 800);
     const resultText = `∴ Result (${parsed.title})\n${preview}`;
     const now = new Date().toISOString();
+    // The result holds the step's output, so it comes from where that came from.
+    const origin = outputOriginOf(sourceCard);
 
     if (existingResultCard) {
       existingResultCard.text = resultText;
@@ -3881,6 +4071,8 @@ export class FieldStore {
       existingResultCard.status = "ran";
       existingResultCard.lastRunAt = now;
       existingResultCard.updatedAt = now;
+      setOutputOrigin(existingResultCard, origin);
+      markWrittenText(existingResultCard, origin);
       return;
     }
 
@@ -3910,6 +4102,7 @@ export class FieldStore {
       updatedAt: now,
       meta: {
         sourceStepId: sourceCard.id,
+        ...(origin ? { outputOrigin: origin, textOrigin: origin } : {}),
       },
     };
     doc.cards.push(resultCard);
@@ -4099,6 +4292,7 @@ export class FieldStore {
         if (parsed.kind === "ask" && card.meta?.selectedOption != null) {
           card.status = "ran";
           card.lastOutput = card.meta.selectedOption;
+          markFinishedStep(card, parsed.kind, []);
           continue;
         }
         card.status = "idle";
@@ -4267,15 +4461,21 @@ export class FieldStore {
             activeIds.has(w.fromId),
         );
         const inputs: unknown[] = [];
+        const inputCards: Card[] = [];
         for (const w of incomingFlow) {
           const src = cardMap.get(w.fromId);
           if (src && src.lastOutput !== undefined) {
             inputs.push(src.lastOutput);
+            inputCards.push(src);
           }
         }
         if (loopFeedback.has(card.id)) {
           inputs.push(loopFeedback.get(card.id));
           loopFeedback.delete(card.id);
+          for (const w of armedWires) {
+            const src = w.kind === "loop" && w.toId === card.id ? cardMap.get(w.fromId) : undefined;
+            if (src) inputCards.push(src);
+          }
         }
 
         const flowInput: unknown =
@@ -4286,6 +4486,8 @@ export class FieldStore {
               : inputs;
 
         const now = new Date().toISOString();
+        const outputBefore = card.lastOutput;
+        const ranBefore = card.lastRunAt;
 
         try {
           switch (parsed.kind) {
@@ -4478,6 +4680,9 @@ export class FieldStore {
         } catch (err) {
           card.status = "error";
           card.lastError = err instanceof Error ? err.message : String(err);
+        }
+        if (card.lastOutput !== outputBefore || card.lastRunAt !== ranBefore) {
+          markFinishedStep(card, parsed.kind, inputCards);
         }
 
         const durationMs = Date.now() - stepStart;
@@ -4907,10 +5112,12 @@ export class FieldStore {
             !disabledWireIds.has(w.id),
         );
         const inputs: unknown[] = [];
+        const inputCards: Card[] = [];
         for (const w of inputWires) {
           const src = cardMap.get(w.fromId);
           if (src && src.lastOutput !== undefined && src.lastOutput !== null) {
             inputs.push(src.lastOutput);
+            inputCards.push(src);
           }
         }
         const flowInput: unknown =
@@ -4922,6 +5129,8 @@ export class FieldStore {
 
         const now = new Date().toISOString();
         const stepStart = Date.now();
+        const outputBefore = card.lastOutput;
+        const ranBefore = card.lastRunAt;
 
         try {
           switch (parsed.kind) {
@@ -5337,6 +5546,9 @@ export class FieldStore {
           updatedCardIds.push(card.id);
           mutated = true;
         }
+        if (card.lastOutput !== outputBefore || card.lastRunAt !== ranBefore) {
+          markFinishedStep(card, parsed.kind, inputCards);
+        }
       }
 
       if (mutated) {
@@ -5578,7 +5790,7 @@ export class FieldStore {
         createdAt: now,
         updatedAt: now,
         // Where it came from: a reply of a chat that read a command's output never goes up (published.ts).
-        meta: { droppedFrom: chatCard.id },
+        meta: { droppedFrom: chatCard.id, textOrigin: strongestOrigin("model", outputOriginOf(chatCard))! },
       };
 
       doc.cards.push(newCard);
@@ -5636,6 +5848,8 @@ export class FieldStore {
         card.lastOutput = null;
         card.lastError = null;
         card.status = "idle";
+        // Its messages are gone, and so is what they came from.
+        setOutputOrigin(card, undefined);
       }
       card.updatedAt = new Date().toISOString();
       this.save(doc, false);
@@ -5719,6 +5933,13 @@ export class FieldStore {
       const now = new Date().toISOString();
       const prevOutput = card.lastOutput;
       const prevIter = card.meta?.receipt?.loopIteration ?? 1;
+      // A harness wrote this output from the prompt this Tink is given (built again here, as its
+      // step was): at least "model", and "command" when anything in that prompt came from a command.
+      const flow = doc.wires
+        .filter((w) => w.toId === card.id && (w.kind === "flow" || w.kind === "yes" || w.kind === "no" || w.kind === "watch") && computeWireTrust(doc, w) === "armed")
+        .map((w) => doc.cards.find((c) => c.id === w.fromId)?.lastOutput)
+        .filter((v) => v !== undefined && v !== null);
+      const origin = strongestOrigin("model", compileSubgraph(doc, card.id, flow.length === 0 ? undefined : flow.length === 1 ? flow[0] : flow).inputOrigin);
 
       card.status = "ran";
       card.lastOutput = input.output;
@@ -5727,6 +5948,7 @@ export class FieldStore {
       card.updatedAt = now;
       card.meta = {
         ...(card.meta ?? {}),
+        outputOrigin: origin,
         claimedBy: null,
         claimedAt: null,
         receipt: {
