@@ -62,6 +62,7 @@ import type { PdfPreviewClientData } from "./transport.js";
 import { harnessForWord, matchCommand } from "../engine/commands.js";
 import { resolveRunDefaults, type AgentDefaultsEntry } from "../engine/agent-defaults.js";
 import { findHarness, proposalSentence, receiptLine, scopeChip, uxMeta, type CardScope } from "./hints.js";
+import { VIEW } from "./view.js";
 
 export const WIRE_BADGE_MAP: Record<WireKind, { symbol: string; colorVar: string }> = {
   flow: { symbol: "flow →", colorVar: "var(--wire-flow)" },
@@ -1865,6 +1866,25 @@ export function extractDirectAudioUrls(text: string): string[] {
   return out;
 }
 
+/** A stranger's Tink (copied, not adopted): the web pictures, clips and sounds in its text. Drawing
+ *  them would call the stranger's server, so they stay links until the person adopts the Tink. */
+function strangerMedia(card: Card): string[] {
+  const t = card.text;
+  return isStrangers(card) ? extractDirectImageUrls(t).concat(extractDirectVideoUrls(t), extractDirectAudioUrls(t)) : [];
+}
+
+// The shared view keeps its own rules (its policy refuses other sites).
+const isStrangers = (card: Card) => !VIEW && card.author === "imported" && !card.adoptedHash;
+
+function plainLink(u: string): HTMLAnchorElement {
+  const a = document.createElement("a");
+  a.className = "card-inline-link";
+  a.href = a.textContent = a.dataset.openUrl = u;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+}
+
 function parseClientRichLinkFallback(rawLine: string): UnfurledLink | null {
   const trimmed = (rawLine || "").trim();
   if (!/^https?:\/\/\S+$/i.test(trimmed)) return null;
@@ -2987,7 +3007,9 @@ function renderMediaSegments(
     const name = link.title || link.domain;
     const embed = parseEmbedVideoUrl(link.url);
 
-    if (embed) {
+    if (!embed && !assetUrl && isStrangers(card) && /^(image|video|audio)$/.test(link.kind)) {
+      stack.appendChild(plainLink(link.url));
+    } else if (embed) {
       stack.appendChild(
         renderEmbedVideoSegment(card, embed, link, isPlayingVideo, isEmbedRestricted, framelessMediaOnly, handlers),
       );
@@ -3116,6 +3138,12 @@ function renderMediaSegments(
     stack.appendChild(
       renderEmbedVideoSegment(card, embed, undefined, isPlayingVideo, isEmbedRestricted, framelessMediaOnly, handlers),
     );
+  }
+
+  for (const u of strangerMedia(card)) {
+    if (renderedUrls.has(u)) continue;
+    renderedUrls.add(u);
+    stack.appendChild(plainLink(u));
   }
 
   // 4. Direct image / GIF URLs not yet unfurled
@@ -3675,7 +3703,9 @@ export function renderCards(
       : 0;
     const effW = effectiveCardWidth(card, kind);
     const hasVisualMedia = isMediaTink(card, parsed);
-    const framelessImg = isFramelessMediaTink(card, parsed);
+    // A stranger's web picture shows as a link on its card, with the Adopt that draws it.
+    const strangers = strangerMedia(card).length > 0;
+    const framelessImg = !strangers && isFramelessMediaTink(card, parsed);
     const isPlayingVideo = Boolean(state.playingVideoCardIds?.has(card.id));
     const isEmbedRestricted = Boolean(state.embedRestrictedVideoIds?.has(card.id));
     const isPdfQuotesOpen = Boolean(state.pdfQuoteOpenCardIds?.has(card.id));
@@ -4489,11 +4519,11 @@ export function renderCards(
 
     // Card Footer Bar (Proposals, /agent Send button)
     const showAgentSend = kind === "agent" && state.canMessage && !isProposal;
-    if (isProposal || showAgentSend) {
+    if (isProposal || strangers || showAgentSend) {
       const bar = document.createElement("div");
       bar.className = "card-actions-bar";
 
-      if (isProposal) {
+      if (isProposal || strangers) {
         const who = card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
         const note = document.createElement("span");
         note.className = "proposal-note";

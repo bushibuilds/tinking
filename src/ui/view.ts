@@ -216,6 +216,7 @@ export function lockHandlers(hd: RenderHandlers): void {
     }
     if (/^https?:$/.test(u.protocol)) window.open(u.href, "_blank", "noopener,noreferrer");
   };
+  hd.onOpenVideoPopout = hd.onOpenLink;
 }
 
 /** The address of the app the link was opened from: the link page's origin when the frame knows it. */
