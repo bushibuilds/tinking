@@ -949,7 +949,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
             text:
               fields.length === 0
                 ? "No Fields yet."
-                : fields.map((f) => `- \`${f.id}\`${f.title !== f.id ? ` (${f.title})` : ""}`).join("\n"),
+                : fields.map((f) => `- \`${f.id}\`${f.title !== f.id ? ` (${oneLineText(f.title)})` : ""}`).join("\n"),
           },
         ],
         structuredContent: { fields },
@@ -973,7 +973,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       touch(res.id, "field_duplicate");
       onFieldChanged?.(res.id);
       return {
-        content: [{ type: "text", text: `Copied \`${fieldName}\` to \`${res.id}\` ("${res.title}").` }],
+        content: [{ type: "text", text: `Copied \`${fieldName}\` to \`${res.id}\` ("${oneLineText(res.title)}").` }],
         structuredContent: { field: res.id, title: res.title },
       };
     },
