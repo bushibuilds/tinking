@@ -19,6 +19,28 @@ function normalizeHarness(raw: string | undefined): string | null {
   return null;
 }
 
+const COMMAND_HEAD_RE = /^\/([a-zA-Z][a-zA-Z0-9_-]*)((?:\s*\[[^\]]*\])*)(?:\s+(.*))?$/;
+const LINE_BREAK_RE = /[\r\u2028\u2029]/;
+
+/**
+ * `line.match(re)` for a whole-line pattern whose groups follow one another from `from` and whose last
+ * group is a `(.*)` at the end, in linear time. A line break (which `.` does not cross) let the
+ * pattern give the options back one at a time and read the rest again each time. So the line is
+ * read with spaces for its breaks (`.*` then always reaches the end), and a break in the last group
+ * then means no match, as before: giving options back only made that group longer.
+ */
+function headMatch(line: string, re: RegExp, from: number): RegExpMatchArray | null {
+  const m = line.replace(/[\r\u2028\u2029]/g, " ").match(re);
+  if (!m || m[0] === line) return m;
+  const last = m.length - 1;
+  const tail = m[last] && line.slice(-m[last]!.length);
+  if (tail && LINE_BREAK_RE.test(tail)) return null;
+  for (let i = 1; i < last; i++) if (m[i] !== undefined) from += (m[i] = line.substr(from, m[i]!.length)).length;
+  if (tail) m[last] = tail;
+  m[0] = line;
+  return m;
+}
+
 function extractTitle(firstLine: string): string {
   const boldMatch = firstLine.match(/\*\*([^*]+)\*\*/);
   if (boldMatch?.[1]) {
@@ -268,8 +290,11 @@ function parseCardUncached(text: string): ParsedCard {
   let commandHarness: string | null = null;
 
   const computeFenceMatch = trimmed.includes("```")
-    ? trimmed.match(/```compute\s*\r?\n([\s\S]*?)```/i)
+    ? trimmed.match(/```compute[^\S\n]*\n([\s\S]*?)```/i)
     : null;
+  // The old `\s*\r?\n` (quadratic on a run of newlines with no closing fence) let blank lines before
+  // the body into the whitespace: drop them here, so the body is the same as before.
+  if (computeFenceMatch) computeFenceMatch[1] = computeFenceMatch[1]!.replace(/^\s*\n/, "");
 
   if (firstLine.startsWith("∴")) {
     kind = "result";
@@ -329,9 +354,7 @@ function parseCardUncached(text: string): ParsedCard {
     const qFirst = firstLine.replace(/^\/ask\s*/i, "").trim();
     body = [qFirst, restLines].filter(Boolean).join("\n").trim();
   } else if (/^\/chat(?:\s|$|\[)/i.test(firstLine)) {
-    const chatMatch = firstLine.match(
-      /^\/chat((?:\s*\[[^\]]*\])*)(?:\s+(.*))?$/i,
-    );
+    const chatMatch = headMatch(firstLine, /^\/chat((?:\s*\[[^\]]*\])*)(?:\s+(.*))?$/i, 5);
     kind = "chat";
     role = "chat";
     isActionable = true;
@@ -342,9 +365,7 @@ function parseCardUncached(text: string): ParsedCard {
     title = topicTitle ? extractTitle(topicTitle) : "Live Chat";
     body = restLines;
   } else {
-    const roleMatch = firstLine.match(
-      /^\/([a-zA-Z][a-zA-Z0-9_-]*)((?:\s*\[[^\]]*\])*)(?:\s+(.*))?$/,
-    );
+    const roleMatch = headMatch(firstLine, COMMAND_HEAD_RE, 1);
     const cmd = matchCommand(firstLine);
     if (roleMatch && cmd?.command?.kind === "agent") {
       // Only real AI commands dispatch: /ai, /agent, /claude, /codex, /agy and aliases.
@@ -420,9 +441,7 @@ export function rewriteAgentCardHeader(
   const firstLine = (lines[0] ?? "").trim();
   const restLines = lines.slice(1);
 
-  const match = firstLine.match(
-    /^\/([a-zA-Z][a-zA-Z0-9_-]*)((?:\s*\[[^\]]*\])*)(?:\s+(.*))?$/,
-  );
+  const match = headMatch(firstLine, COMMAND_HEAD_RE, 1);
 
   // The first-line token must be a real command; a harness with no command word goes in [harness=].
   const harnessToken = (h: string): string | null =>

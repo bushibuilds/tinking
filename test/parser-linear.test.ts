@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { FieldStore } from "../src/engine/index.js";
 import { parsePublished, toPublished } from "../src/engine/published.js";
 import { fieldHeadline } from "../src/engine/headline.js";
-import { parseCard } from "../src/engine/parser.js";
+import { parseCard, rewriteAgentCardHeader } from "../src/engine/parser.js";
 import type { Card, FieldDocument } from "../src/types.js";
 
 const T = "2026-12-01T10:00:00.000Z";
@@ -226,5 +226,149 @@ describe("the rewritten patterns read ordinary text as before", () => {
       }
     }
     assert.ok(checked > 2000, `${checked} compared`);
+  });
+});
+
+describe("a ```compute fence is read in linear time, as before", () => {
+  it("an unclosed fence over 60,000 newlines parses in under 100 ms, and grows linearly", () => {
+    const t = (n: number, i: number) => {
+      const text = "```compute" + "\n".repeat(n - 12) + "x" + i;
+      const t0 = performance.now();
+      parseCard(text);
+      return performance.now() - t0;
+    };
+    const ms = t(N, 0);
+    assert.ok(ms < 100, `${ms.toFixed(0)} ms`);
+    const small = Math.min(t(30_000, 1), t(30_000, 2));
+    const big = Math.min(t(120_000, 3), t(120_000, 4));
+    console.log(`# unclosed fence: ${ms.toFixed(1)} ms at 60,000; ${small.toFixed(1)} -> ${big.toFixed(1)} ms at 30,000 -> 120,000`);
+    assert.ok(big < 8 * Math.max(small, 1), `${small.toFixed(1)} -> ${big.toFixed(1)} ms`);
+  });
+
+  it("gives the kind and body the old /```compute\\s*\\r?\\n([\\s\\S]*?)```/i gave (taken at a6ba997)", () => {
+    const cases: Array<[string, [string, string]]> = [
+      ["```compute\nfilter qty > 2\n```",["compute","filter qty > 2"]],
+      ["```compute\n\n\nsum qty\n```",["compute","sum qty"]],
+      ["```compute  \nsum qty\n```",["compute","sum qty"]],
+      ["```compute\t\r\nsum qty\r\n```",["compute","sum qty"]],
+      ["```COMPUTE\nsum qty\n```",["compute","sum qty"]],
+      ["```compute\n```",["compute",""]],
+      ["```compute\n\n```",["compute",""]],
+      ["```compute\n  ```",["compute",""]],
+      ["```compute\n \n ```",["compute",""]],
+      ["```compute sum\n```",["idea","```compute sum\n```"]],
+      ["```compute\nsum qty",["idea","```compute\nsum qty"]],
+      ["```computex\nsum\n```",["idea","```computex\nsum\n```"]],
+      ["note\n```compute\nsum qty\n```\nafter",["compute","sum qty"]],
+      ["/compute\n```compute\nsum qty\n```",["compute","sum qty"]],
+      ["/compute\n```compute\n\n```\nrest",["compute","```compute\n\n```\nrest"]],
+      ["/compute\n```compute\n  ```\nrest",["compute",""]],
+      ["/compute count\n```compute\n\n  limit 3\n```",["compute","count\nlimit 3"]],
+      ["/compute sum qty",["compute","sum qty"]],
+      ["```js\nx\n```",["idea","```js\nx\n```"]],
+      ["```compute\n```compute\nsum\n```",["compute",""]],
+      ["```compute\n\n\n\n```",["compute",""]],
+      ["a ```compute\nsum``` b",["compute","sum"]],
+      ["```compute\r\n\r\n sum \r\n```",["compute","sum"]],
+      ["```compute\n\u2028\nsum\n```",["compute","sum"]],
+      ["```compute\u2028\nsum\n```",["compute","sum"]],
+      ["```compute\n```\n```compute\nsum\n```",["compute",""]],
+    ];
+    for (const [text, want] of cases) {
+      const p = parseCard(text);
+      assert.deepEqual([p.kind, p.body], want, JSON.stringify(text));
+    }
+  });
+});
+
+describe("a command line holding a line separator is read in linear time, as before", () => {
+  // `.` does not cross "\r", "\u2028" or "\u2029": `(?:\s+(.*))?$` then gave back blanks and options
+  // one at a time and read the rest of the line again each time.
+  const shapes: Array<[string, string, string]> = [
+    ["/map ", " ", "a\u2028b"], ["/ai", " [a]", "x\u2028y"], ["/ai ", " ", "a\rb"], ["/chat", " [a]", "x\u2029"],
+    ["/chat ", " ", "t\u2028u"], ["/claude", "[a]", "x\u2028"], ["/ai", "a", "\u2028x"],
+  ];
+  const make = ([pre, unit, post]: [string, string, string], n: number) => pre + unit.repeat(Math.floor((n - pre.length - post.length) / unit.length)) + post;
+  const time = (text: string) => {
+    const t0 = performance.now();
+    parseCard(text);
+    rewriteAgentCardHeader(text, { model: "m" });
+    return performance.now() - t0;
+  };
+  it("every shape of 60,000 characters in under 100 ms, and linear growth", () => {
+    for (const s of shapes) {
+      const ms = time(make(s, N));
+      assert.ok(ms < 100, `${JSON.stringify(s)}: ${ms.toFixed(0)} ms`);
+      const small = Math.min(time(make(s, 30_000) + "1"), time(make(s, 30_000) + "2"));
+      const big = Math.min(time(make(s, 120_000) + "1"), time(make(s, 120_000) + "2"));
+      assert.ok(big < 8 * Math.max(small, 1), `${JSON.stringify(s)}: ${small.toFixed(1)} -> ${big.toFixed(1)} ms`);
+    }
+  });
+
+  it("reads kind, title, body, role and options as the old patterns did (taken at a6ba997)", () => {
+    const cases: Array<[string, { kind: string; title: string; body: string; role: string | null; spec: unknown }]> = [
+      ["/ai go",{"kind":"agent","title":"/ai go","body":"go","role":"ai","spec":null}],
+      ["/ai [model=opus] go now",{"kind":"agent","title":"/ai [model=opus] go now","body":"go now","role":"ai","spec":{"rawAttrs":{"model":"opus"},"model":"opus"}}],
+      ["/claude [harness=codex][effort=low] review",{"kind":"agent","title":"/claude [harness=codex][effort=low] review","body":"review","role":"claude","spec":{"rawAttrs":{"harness":"codex","effort":"low"},"harness":"codex","effort":"low"}}],
+      ["/ai [a]x",{"kind":"agent","title":"/ai [a]x","body":"[a]x","role":"ai","spec":null}],
+      ["/ai [a][b]x",{"kind":"agent","title":"/ai [a][b]x","body":"[a][b]x","role":"ai","spec":null}],
+      ["/ai [a] [b]x",{"kind":"agent","title":"/ai [a] [b]x","body":"[b]x","role":"ai","spec":{"rawAttrs":{}}}],
+      ["/ai [a] [b] go",{"kind":"agent","title":"/ai [a] [b] go","body":"go","role":"ai","spec":{"rawAttrs":{}}}],
+      ["/ai\u2028go",{"kind":"agent","title":"/ai go","body":"go","role":"ai","spec":null}],
+      ["/ai go\u2028on",{"kind":"idea","title":"/ai go on","body":"/ai go\u2028on","role":null,"spec":null}],
+      ["/ai [model=a\u2028b] go",{"kind":"agent","title":"/ai [model=a b] go","body":"go","role":"ai","spec":{"rawAttrs":{"model":"a"},"model":"a"}}],
+      ["/ai [m=a] [n=b]\u2028go",{"kind":"agent","title":"/ai [m=a] [n=b] go","body":"go","role":"ai","spec":{"rawAttrs":{"m":"a","n":"b"}}}],
+      ["/ai [m=a]\u2028 [n=b]x",{"kind":"agent","title":"/ai [m=a] [n=b]x","body":"[n=b]x","role":"ai","spec":{"rawAttrs":{"m":"a"}}}],
+      ["/ai\rgo",{"kind":"agent","title":"/ai go","body":"go","role":"ai","spec":null}],
+      ["/ai go\rx",{"kind":"idea","title":"/ai go x","body":"/ai go\rx","role":null,"spec":null}],
+      ["/ai [m=a]\r[n=b] go",{"kind":"agent","title":"/ai [m=a] [n=b] go","body":"go","role":"ai","spec":{"rawAttrs":{"m":"a","n":"b"}}}],
+      ["/chat topic",{"kind":"chat","title":"topic","body":"","role":"chat","spec":null}],
+      ["/chat [model=x] topic",{"kind":"chat","title":"topic","body":"","role":"chat","spec":{"rawAttrs":{"model":"x"},"model":"x"}}],
+      ["/CHAT [a][b]x",{"kind":"chat","title":"[a][b]x","body":"","role":"chat","spec":null}],
+      ["/chat \u2029t",{"kind":"chat","title":"t","body":"","role":"chat","spec":null}],
+      ["/chat t\u2029u",{"kind":"chat","title":"Live Chat","body":"","role":"chat","spec":null}],
+      ["/chat [m=a] [n=b]\u2028z",{"kind":"chat","title":"z","body":"","role":"chat","spec":{"rawAttrs":{"m":"a","n":"b"}}}],
+      ["/chat [m=a]x",{"kind":"chat","title":"[m=a]x","body":"","role":"chat","spec":null}],
+      ["/codex [effort=high]",{"kind":"agent","title":"/codex [effort=high]","body":"","role":"codex","spec":{"rawAttrs":{"effort":"high"},"effort":"high"}}],
+      ["/agy",{"kind":"agent","title":"/agy","body":"","role":"agy","spec":null}],
+      ["/ai [unclosed go",{"kind":"agent","title":"/ai [unclosed go","body":"[unclosed go","role":"ai","spec":null}],
+      ["/notacommand [a] b",{"kind":"idea","title":"/notacommand [a] b","body":"/notacommand [a] b","role":null,"spec":null}],
+    ];
+    for (const [text, want] of cases) {
+      const p = parseCard(text);
+      assert.deepEqual({ kind: p.kind, title: p.title, body: p.body, role: p.role ?? null, spec: p.agentSpec ?? null }, want, JSON.stringify(text));
+    }
+  });
+
+  it("rewrites a header as before (taken at a6ba997)", () => {
+    const cases: Array<[string, string]> = [
+      ["/ai go","/ai [model=m] go"],
+      ["/ai [model=opus] go now","/ai [model=m] go now"],
+      ["/claude [harness=codex][effort=low] review","/claude [harness=codex model=m effort=low] review"],
+      ["/ai [a]x","/ai [model=m] [a]x"],
+      ["/ai [a][b]x","/ai [model=m] [a][b]x"],
+      ["/ai [a] [b]x","/ai [model=m] [b]x"],
+      ["/ai [a] [b] go","/ai [model=m] go"],
+      ["/ai\u2028go","/ai [model=m] go"],
+      ["/ai go\u2028on","/claude [model=m] /ai go\u2028on"],
+      ["/ai [model=a\u2028b] go","/ai [model=m] go"],
+      ["/ai [m=a] [n=b]\u2028go","/ai [model=m m=a n=b] go"],
+      ["/ai [m=a]\u2028 [n=b]x","/ai [model=m m=a] [n=b]x"],
+      ["/ai\rgo","/ai [model=m] go"],
+      ["/ai go\rx","/claude [model=m] /ai go\rx"],
+      ["/ai [m=a]\r[n=b] go","/ai [model=m m=a n=b] go"],
+      ["/chat topic","/chat [model=m] topic"],
+      ["/chat [model=x] topic","/chat [model=m] topic"],
+      ["/CHAT [a][b]x","/chat [model=m] [a][b]x"],
+      ["/chat \u2029t","/chat [model=m] t"],
+      ["/chat t\u2029u","/claude [model=m] /chat t\u2029u"],
+      ["/chat [m=a] [n=b]\u2028z","/chat [model=m m=a n=b] z"],
+      ["/chat [m=a]x","/chat [model=m] [m=a]x"],
+      ["/codex [effort=high]","/codex [model=m effort=high]"],
+      ["/agy","/agy [model=m]"],
+      ["/ai [unclosed go","/ai [model=m] [unclosed go"],
+      ["/notacommand [a] b","/notacommand [model=m] b"],
+    ];
+    for (const [text, want] of cases) assert.equal(rewriteAgentCardHeader(text, { model: "m" }), want, JSON.stringify(text));
   });
 });

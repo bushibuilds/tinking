@@ -26,8 +26,12 @@ const KEYWORDS = new Set([
   "True", "False", "None",
 ]);
 
-const TOKEN_RE =
-  /(\/\/[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\b(0x[0-9a-fA-F_]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b|\b([A-Za-z_][A-Za-z0-9_]*)\b/g;
+// A block comment and a string are found by where they start, then closed by hand: as one pattern
+// (/\/\*[\s\S]*?\*\//, /"(?:\\.|[^"\\\n])*"/) a run of "/* " or of "\"\"\" with no closer was read
+// again to its end from every opener.
+const TOKEN_RE = /(\/\/[^\n]*|#[^\n]*|\/\*)|(["'`])|\b(0x[0-9a-fA-F_]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b|\b([A-Za-z_][A-Za-z0-9_]*)\b/g;
+/** A string's body after its opening quote (as much as there is; the quote must come next). */
+const STRING_BODY_RE: Record<string, RegExp> = { '"': /(?:\\.|[^"\\\n])*/y, "'": /(?:\\.|[^'\\\n])*/y, "`": /(?:\\.|[^`\\])*/y };
 
 export function highlightCodeHtml(rawCode: string, _lang = ""): string {
   const src = String(rawCode || "");
@@ -35,9 +39,31 @@ export function highlightCodeHtml(rawCode: string, _lang = ""): string {
   let last = 0;
   TOKEN_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
+  // Where an opener with no closer stopped reading: any opener of the kind before it has none either.
+  const open: Record<string, number> = {};
   while ((m = TOKEN_RE.exec(src)) !== null) {
+    let full = m[0]!;
+    if (full == "/*" || m[2]) {
+      let end = -1;
+      if (m.index >= (open[full] ?? -1)) {
+        if (m[2]) {
+          const re = STRING_BODY_RE[full]!;
+          re.lastIndex = m.index + 1;
+          end = re.lastIndex + re.exec(src)![0].length;
+          if (src[end] != full) open[full] = end;
+          else end++;
+        } else if ((end = src.indexOf("*/", m.index + 2)) < 0) open[full] = src.length;
+        else end += 2;
+      }
+      if (m.index < (open[full] ?? -1)) {
+        // Not a comment or a string here: go on from the next character, as the pattern did.
+        TOKEN_RE.lastIndex = m.index + 1;
+        continue;
+      }
+      full = src.slice(m.index, end);
+      TOKEN_RE.lastIndex = end;
+    }
     if (m.index > last) out += esc(src.slice(last, m.index));
-    const full = m[0]!;
     if (m[1]) {
       out += `<span class="tok-com">${esc(full)}</span>`;
     } else if (m[2]) {
