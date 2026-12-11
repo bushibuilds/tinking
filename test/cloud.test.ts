@@ -616,7 +616,7 @@ describe("Cloud publishing (contract section 7)", () => {
 
         const pre = await ask("/api/cloud/preview", { method: "POST", body: { field: id } });
         assert.equal(pre.status, 200);
-        assert.deepEqual(Object.keys(pre.json).sort(), ["picture", "report", "url"]);
+        assert.deepEqual(Object.keys(pre.json).sort(), ["picture", "report", "title", "url"]);
         assert.equal(pre.json.url, `${fake.url}/@tink/rich`);
         assert.match(String(pre.json.picture), /^<svg/);
 
