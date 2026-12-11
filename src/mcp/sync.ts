@@ -1,5 +1,6 @@
 // The canvas's sync actions (app_sync, app_adopt_and_arm), shared by the MCP server, the
 // local web server and the in-page engine of the site build. No Node or MCP imports here.
+import { FIELD_BACKDROPS, parseFieldBackdrop } from "../types.js";
 import {
   FieldRefusal,
   FieldStore,
@@ -51,6 +52,7 @@ export interface AppSyncRequest {
     | "reset_session"
     | "set_auto_pause"
     | "set_field_defaults"
+    | "set_backdrop"
     | "chat_send"
     | "chat_drop_card"
     | "chat_clear"
@@ -109,6 +111,8 @@ export interface AppSyncRequest {
   paused?: boolean;
   cancelActive?: boolean;
   defaults?: Record<string, FieldHarnessDefault>;
+  /** set_backdrop: a name ("bone", "black"…), a #rrggbb colour, or null for the default. */
+  backdrop?: string | { color: string } | null;
   clientRevision?: number;
   payload?: Record<string, unknown>;
 }
@@ -126,6 +130,7 @@ const DELTA_ELIGIBLE_ACTIONS = new Set<AppSyncRequest["action"]>([
   "toggle_todo",
   "set_auto_pause",
   "set_field_defaults",
+  "set_backdrop",
 ]);
 
 function loadDocFast(store: FieldStore, fieldName: string): FieldDocument {
@@ -346,6 +351,9 @@ function buildFieldSyncDelta(
   }
   if (action === "set_field_defaults") {
     delta.defaults = afterDoc.defaults;
+  }
+  if (action === "set_backdrop") {
+    delta.backdrop = afterDoc.backdrop ?? null;
   }
   if (supervisor) {
     delta.activeDispatches = supervisor.listActive(afterDoc.name);
@@ -797,6 +805,13 @@ async function handleAppSyncAction(
       } else {
         store.setAutoDispatchPaused(fieldName, paused, Boolean(input.cancelActive));
       }
+      onFieldChanged?.(fieldName);
+      return finishSync();
+    }
+    case "set_backdrop": {
+      const wanted = input.backdrop === null || input.backdrop === undefined || input.backdrop === "" ? null : parseFieldBackdrop(input.backdrop);
+      if (input.backdrop && !wanted) throw new Error("set_backdrop needs a name (" + FIELD_BACKDROPS.map((b) => b.id).join(", ") + ") or a #rrggbb colour");
+      store.setBackdrop(fieldName, wanted);
       onFieldChanged?.(fieldName);
       return finishSync();
     }

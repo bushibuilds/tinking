@@ -1,4 +1,5 @@
 import { agentGuide } from "../engine/guide.js";
+import { FIELD_BACKDROPS, parseFieldBackdrop } from "../types.js";
 import { listMediaForStep } from "../engine/ai-media.js";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -1115,6 +1116,37 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     },
   );
 
+  // 16. field_backdrop
+  server.registerTool(
+    "field_backdrop",
+    {
+      title: "Set Field Backdrop",
+      description:
+        "Give a Field a backdrop of its own: the colour everything on it is laid on, saved with the Field. A name (" +
+        FIELD_BACKDROPS.map((b) => b.id).join(", ") +
+        ") or any #rrggbb colour; 'default' takes it back. Use it when the Field has a mood or a subject a colour helps to say; leave it alone otherwise.",
+      inputSchema: {
+        field: z.string().optional().describe("Field name (defaults to 'main')"),
+        backdrop: z.string().describe("A backdrop name, a #rrggbb colour, or 'default'"),
+      },
+      _meta: INLINE_META,
+    },
+    async (args) => {
+      const fieldName = args.field || "main";
+      const reset = /^(default|none|reset)$/i.test(args.backdrop.trim());
+      const wanted = reset ? null : parseFieldBackdrop(args.backdrop);
+      if (!reset && !wanted) throw new Error(`Not a backdrop: ${args.backdrop}. Use one of ${FIELD_BACKDROPS.map((b) => b.id).join(", ")}, a #rrggbb colour, or 'default'.`);
+      store.setBackdrop(fieldName, wanted);
+      touch(fieldName, "field_backdrop");
+      onFieldChanged?.(fieldName);
+      const snapshot = enrichWithRuntime(store, fieldName, supervisor);
+      return {
+        content: [{ type: "text", text: wanted ? `\`${fieldName}\` is now on ${wanted.color}.` : `\`${fieldName}\` is back on the default backdrop.` }],
+        structuredContent: asRecord(snapshot),
+      };
+    },
+  );
+
   // =========================================================================
   // 6 APP-ONLY TOOLS (visibility: ["app"] — hidden from the model!)
   // =========================================================================
@@ -1146,6 +1178,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
           "reset_session",
           "set_auto_pause",
           "set_field_defaults",
+          "set_backdrop",
           "chat_send",
           "chat_drop_card",
           "chat_clear",

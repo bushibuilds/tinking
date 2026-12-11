@@ -452,6 +452,10 @@ export class ClientSpatialIndex {
     if (delta.defaults !== undefined) {
       doc.defaults = delta.defaults;
     }
+    if (delta.backdrop !== undefined) {
+      if (delta.backdrop) doc.backdrop = delta.backdrop;
+      else delete doc.backdrop;
+    }
     if (delta.activeDispatches !== undefined) {
       snapshot.activeDispatches = delta.activeDispatches;
     }

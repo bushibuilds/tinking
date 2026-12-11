@@ -11,6 +11,7 @@ import {
   randomUUID,
   sleepSync,
 } from "./host.js";
+import { parseFieldBackdrop } from "../types.js";
 import {
   BRAND,
   CARD_COLORS,
@@ -43,6 +44,7 @@ import type {
   Card,
   CardColor,
   CardKind,
+  FieldBackdrop,
   FieldStroke,
   CardMeta,
   CardScope,
@@ -2098,6 +2100,7 @@ function cloneDocForMutation(doc: FieldDocument): FieldDocument {
     updatedAt: doc.updatedAt,
     ...(doc.autoDispatchPaused ? { autoDispatchPaused: true } : {}),
     ...(doc.defaults ? { defaults: { ...doc.defaults } } : {}),
+    ...(doc.backdrop ? { backdrop: { ...doc.backdrop } } : {}),
     camera: { ...doc.camera },
     cards: doc.cards.map((c) => ({
       ...c,
@@ -2209,6 +2212,7 @@ export class FieldStore {
         updatedAt: parsed.updatedAt || new Date().toISOString(),
         ...(parsed.autoDispatchPaused ? { autoDispatchPaused: true } : {}),
         ...(parsed.defaults ? { defaults: parsed.defaults } : {}),
+        ...(parseFieldBackdrop(parsed.backdrop) ? { backdrop: parseFieldBackdrop(parsed.backdrop)! } : {}),
         camera: parsed.camera || { x: 0, y: 0, zoom: 1 },
         cards: Array.isArray(parsed.cards) ? parsed.cards : [],
         boxes: Array.isArray(parsed.boxes) ? parsed.boxes : [],
@@ -5598,6 +5602,16 @@ export class FieldStore {
       const doc = this.load(fieldName);
       doc.autoDispatchPaused = paused;
       return this.save(doc, false);
+    });
+  }
+
+  /** Gives the Field a backdrop of its own, or with null takes it back to the default. */
+  setBackdrop(fieldName: string, backdrop: FieldBackdrop | null): FieldDocument {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      if (backdrop) doc.backdrop = { color: backdrop.color };
+      else delete doc.backdrop;
+      return this.save(doc, true);
     });
   }
 

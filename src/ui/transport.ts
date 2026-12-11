@@ -75,6 +75,7 @@ export interface SyncPayload {
     | "reset_session"
     | "set_auto_pause"
     | "set_field_defaults"
+    | "set_backdrop"
     | "chat_send"
     | "chat_drop_card"
     | "chat_clear"
@@ -123,6 +124,7 @@ export interface SyncPayload {
   paused?: boolean;
   cancelActive?: boolean;
   defaults?: Record<string, { model?: string; effort?: string }>;
+  backdrop?: string | { color: string } | null;
   message?: string;
   messageId?: string;
   text?: string;

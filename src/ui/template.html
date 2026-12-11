@@ -829,6 +829,18 @@ html.has-storage-banner #pill-top-left{top:calc(var(--banner-h,32px) + 8px)}
 #focus-banner.show{display:inline-flex}
 :root[data-bg="lines"] #canvas-viewport{background-image:linear-gradient(var(--dot-color) 1px, transparent 1px), linear-gradient(90deg, var(--dot-color) 1px, transparent 1px)}
 :root[data-bg="blank"] #canvas-viewport{background-image:none}
+/* A Field with a backdrop of its own: what is drawn straight on it follows whether it is light or dark. */
+:root[data-backdrop="light"] #canvas-viewport{--dot-color:rgba(29,29,27,0.2)}
+:root[data-backdrop="dark"] #canvas-viewport{--dot-color:rgba(255,255,255,0.2)}
+.menu-backdrop{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px}
+.menu-backdrop .menu-seg-label{flex:0 0 auto}
+.backdrop-swatches{display:grid;grid-template-columns:repeat(7,22px);gap:6px}
+.backdrop-swatch,.backdrop-custom{width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--border-strong);cursor:pointer;appearance:none;-webkit-appearance:none;background:var(--bg-canvas)}
+.backdrop-swatch.is-default{background:radial-gradient(var(--dot-color) 1.2px, transparent 1.3px) 0 0/6px 6px, var(--bg-canvas)}
+.backdrop-custom{background:conic-gradient(#f66,#fc6,#6c6,#6cf,#96f,#f66);overflow:hidden}
+.backdrop-custom::-webkit-color-swatch-wrapper{padding:0}.backdrop-custom::-webkit-color-swatch{border:none;opacity:0}
+.backdrop-swatch[aria-pressed="true"],.backdrop-custom[aria-pressed="true"]{outline:2px solid var(--accent);outline-offset:2px}
+.backdrop-swatch:focus-visible,.backdrop-custom:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .field-btn{border-color:var(--border-strong);background:var(--bg-subtle);max-width:220px}
 .field-btn > span:first-child{overflow:hidden;text-overflow:ellipsis}
 .chev{font-size:10px;color:var(--text-secondary)}

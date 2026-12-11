@@ -454,6 +454,45 @@ export interface FieldStroke {
   pts: number[];
 }
 
+/** A Field's backdrop: one colour, as #rrggbb. The dots or lines on it are the person's own preference. */
+export interface FieldBackdrop {
+  color: string;
+}
+
+/** The backdrops offered by name. Any #rrggbb is accepted; these are the ones with a name. */
+export const FIELD_BACKDROPS: ReadonlyArray<{ id: string; label: string; color: string }> = [
+  { id: "white", label: "White", color: "#ffffff" },
+  { id: "bone", label: "Bone", color: "#ebe6da" },
+  { id: "fog", label: "Fog", color: "#d9dcde" },
+  { id: "sky", label: "Sky", color: "#cfe1f2" },
+  { id: "sage", label: "Sage", color: "#d3e0cf" },
+  { id: "butter", label: "Butter", color: "#f6e7a6" },
+  { id: "rose", label: "Rose", color: "#f3cfd3" },
+  { id: "clay", label: "Clay", color: "#c9a27c" },
+  { id: "blueprint", label: "Blueprint", color: "#1f4e8c" },
+  { id: "forest", label: "Forest", color: "#22382c" },
+  { id: "graphite", label: "Graphite", color: "#2b2b29" },
+  { id: "black", label: "Black", color: "#0c0c0b" },
+];
+
+/** A backdrop from what was asked for (a name or a #rgb / #rrggbb colour), or null when it names none. */
+export function parseFieldBackdrop(value: unknown): FieldBackdrop | null {
+  const raw = typeof value === "string" ? value : value && typeof value === "object" ? (value as { color?: unknown }).color : null;
+  if (typeof raw !== "string") return null;
+  const v = raw.trim().toLowerCase();
+  const named = FIELD_BACKDROPS.find((b) => b.id === v || b.label.toLowerCase() === v);
+  if (named) return { color: named.color };
+  const short = v.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/);
+  if (short) return { color: `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` };
+  return /^#[0-9a-f]{6}$/.test(v) ? { color: v } : null;
+}
+
+/** Whether a backdrop is dark enough that what is drawn straight on it (dots, box titles) must be light. */
+export function isDarkBackdrop(color: string): boolean {
+  const n = parseInt(color.slice(1), 16);
+  return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255 < 0.42;
+}
+
 export interface FieldDocument {
   version: 1;
   revision?: number;
@@ -463,6 +502,8 @@ export interface FieldDocument {
   updatedAt: string;
   autoDispatchPaused?: boolean;
   defaults?: Record<string, FieldHarnessDefault>;
+  /** What this Field is laid on: a colour of its own, saved with it and seen by everyone who opens it. */
+  backdrop?: FieldBackdrop;
   camera: CameraState;
   cards: Card[];
   boxes: Box[];
@@ -631,6 +672,8 @@ export interface FieldSyncDelta {
   wireTrustDelta?: Record<string, TrustState>;
   autoDispatchPaused?: boolean;
   defaults?: Record<string, FieldHarnessDefault>;
+  /** The Field's backdrop after a `set_backdrop`; null when it went back to the default. */
+  backdrop?: FieldBackdrop | null;
   activeDispatches?: string[];
   presence?: AgentPresence[];
   fields?: string[];

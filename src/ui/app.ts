@@ -12,6 +12,7 @@ import {
   DEFAULT_TERM_W,
   WIRE_KINDS,
 } from "../constants.js";
+import { FIELD_BACKDROPS, isDarkBackdrop, parseFieldBackdrop } from "../types.js";
 import type {
   AttachmentItem,
   Box,
@@ -987,6 +988,7 @@ const transport = new FieldTransport(
       const prevField = currentField;
       const prevDocField = snapshot.doc.name;
       snapshot = next;
+      applyBackdrop();
       currentField = next.doc.name || currentField;
       const fieldChanged = prevField !== currentField || prevDocField !== currentField;
       if (fieldChanged) {
@@ -1040,6 +1042,7 @@ const transport = new FieldTransport(
       applyPendingCenter();
     },
     onDelta(delta: FieldSyncDelta) {
+      if (delta.backdrop !== undefined) queueMicrotask(applyBackdrop);
       setBootLoading(false);
       if (delta.field !== currentField) return;
       spatialIndex.applyDelta(snapshot, delta, measuredCardHeights);
@@ -1941,6 +1944,7 @@ function syncViewportDomOrMacro(): void {
 }
 
 function renderAll(): void {
+  applyBackdrop();
   syncViewportDomOrMacro();
   syncFocusedPortDom();
   lastRenderedCanvasSig = computeCanvasRenderSig(snapshot);
@@ -6245,6 +6249,49 @@ function applyBackground(b: BackgroundPref): void {
   writePref("tinking:bg", b);
 }
 
+// ---- The Field's backdrop ----
+// A colour of the Field's own, saved with it (doc.backdrop). The dots or lines drawn on it stay the person's preference.
+let shownBackdrop: string | null = "";
+function applyBackdrop(): void {
+  const color = snapshot.doc.backdrop?.color ?? null;
+  if (color === shownBackdrop) return;
+  shownBackdrop = color;
+  const root = document.documentElement;
+  if (color) {
+    viewport.style.backgroundColor = color;
+    root.dataset.backdrop = isDarkBackdrop(color) ? "dark" : "light";
+  } else {
+    viewport.style.backgroundColor = "";
+    delete root.dataset.backdrop;
+  }
+}
+function setBackdrop(backdrop: string | null): void {
+  if (backdrop) snapshot.doc.backdrop = parseFieldBackdrop(backdrop) ?? snapshot.doc.backdrop;
+  else delete snapshot.doc.backdrop;
+  applyBackdrop();
+  void transport.sync({ action: "set_backdrop", field: currentField, backdrop }).catch((e) => showToast(String(e)));
+}
+function backdropRow(): HTMLElement {
+  const current = snapshot.doc.backdrop?.color ?? "";
+  const row = h("div", { class: "menu-backdrop", role: "group", "aria-label": "Backdrop of this Field" }, h("span", { class: "menu-seg-label", text: "Backdrop" }));
+  const swatches = h("div", { class: "backdrop-swatches" });
+  const press = (el: HTMLElement) => swatches.querySelectorAll(".backdrop-swatch").forEach((x) => x.setAttribute("aria-pressed", String(x === el)));
+  const none = h("button", { type: "button", class: "backdrop-swatch is-default", title: "Default", "aria-label": "Default backdrop", "aria-pressed": String(!current) });
+  none.addEventListener("click", () => { setBackdrop(null); press(none); });
+  swatches.append(none);
+  for (const b of FIELD_BACKDROPS) {
+    const sw = h("button", { type: "button", class: "backdrop-swatch", title: b.label, "aria-label": `${b.label} backdrop`, "aria-pressed": String(current === b.color) });
+    sw.style.background = b.color;
+    sw.addEventListener("click", () => { setBackdrop(b.color); press(sw); });
+    swatches.append(sw);
+  }
+  const custom = h("input", { type: "color", class: "backdrop-custom", title: "Any colour", "aria-label": "Any colour", value: current || "#ebe6da" }) as HTMLInputElement;
+  custom.addEventListener("input", () => { setBackdrop(custom.value); press(custom); });
+  swatches.append(custom);
+  row.append(swatches);
+  return row;
+}
+
 // ---- Field menu ----
 let fieldMenu: HTMLElement | null = null;
 
@@ -6327,11 +6374,12 @@ function openFieldMenu(): void {
     menuRow("Duplicate", () => void duplicateField()),
     menuRow("Download", () => downloadField()),
     menuRow("Delete", () => void deleteField(), "danger"),
+    backdropRow(),
     h("div", { class: "menu-sep", role: "separator" }),
     menuRow("Open a file…", openFieldFile),
     ...(__SITE__ ? [menuRow("Restore the hello Field", () => void restoreHello())] : []),
     h("div", { class: "menu-sep", role: "separator" }),
-    menuChoice<BackgroundPref>("Background", [["dots", "Dots"], ["lines", "Lines"], ["blank", "Blank"]], backgroundPref(), applyBackground),
+    menuChoice<BackgroundPref>("Pattern", [["dots", "Dots"], ["lines", "Lines"], ["blank", "Blank"]], backgroundPref(), applyBackground),
     menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
     h("div", { class: "menu-sep", role: "separator" }),
     h("p", {
