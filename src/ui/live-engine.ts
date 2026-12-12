@@ -2,25 +2,56 @@
 // the Field's object over one WebSocket. Same requests and replies as the other engines; another
 // page's change arrives as the change itself (a delta), in order. Nothing is kept in this browser.
 //
-// Cut off: the page says so, keeps what it shows, and holds what the person changes meanwhile; when
-// the connection is back it first catches up (the object replays what it missed, or sends the whole
-// Field), then sends what it held, in order. A request that was sent but not answered is sent again
-// with the same id: the object never applies one twice.
+// Requests go up in order, one at a time: the next only after the one before is answered, and at
+// most 50 changes a second, so the object's own limit (60) is never why a change is refused. One it
+// asks to have again later (`retry`) goes again, first. Any other refusal is never swallowed: the
+// person is told in one plain line, and the page takes the Field again from the object, so what it
+// shows is what is stored.
+//
+// Cut off: the page says so and keeps what it shows. A change made meanwhile is made at once on a
+// copy of the Field in this page, with the same engine (so it shows like any other), and held; the
+// new Tink's id is fixed then, so the object makes the same Tink. When the connection is back the
+// page first catches up (the object replays what it missed, or sends the whole Field), then sends
+// what it held, in order; the object's answers replace the page's own, and once all have landed the
+// page takes the whole Field again. A request sent but not answered goes again with the same id:
+// the object never applies one twice.
 import { createHash } from "../engine/host-browser.js";
+// The engine's own host (the browser one in the site build): the copy made while cut off lives there.
+import { fs } from "../engine/host.js";
 import { deriveAssetId } from "../engine/media.js";
+import { handlePageRequest } from "../engine/page-requests.js";
+import { FieldStore } from "../engine/runtime.js";
 import type { LocalEngine } from "./transport.js";
 import { liveInfo, type LiveTarget } from "./live.js";
 
+/** An error whose text is the plain line itself (a page shows `String(e)`). */
+class Plain extends Error {
+  override toString(): string {
+    return this.message;
+  }
+}
+
 interface Pending {
   id: string;
-  msg: string;
+  tool: string;
+  body: Record<string, unknown>;
+  change: boolean;
+  /** Answered already from this page's own copy (made while cut off): the object's answer is applied when it comes. */
+  local: boolean;
+  /** Not to be sent before this time (the object asked to have it again later). */
+  after: number;
+  sent: boolean;
   resolve: (v: unknown) => void;
   reject: (e: Error) => void;
-  sent: boolean;
 }
 
 const MAX_HELD = 500;
 const MAX_BYTES = 1_000_000;
+/** Changes sent a second at most (the object takes 60). */
+const RATE = 50;
+const READS = new Set(["get", "search", "peek_field", "report_heights"]);
+/** What a new thing's id is fixed in, by request. */
+const MADE: Record<string, [string, string]> = { put_card: ["card", "cards"], put_box: ["box", "boxes"], put_wire: ["wire", "wires"], put_stroke: ["stroke", "strokes"] };
 const enc = encodeURIComponent;
 
 export function createLiveEngine(
@@ -36,9 +67,17 @@ export function createLiveEngine(
   let gone: string | null = null;
   let wait = 400;
   let retry: number | null = null;
-  const pending: Pending[] = [];
+  let pumpAt: number | null = null;
+  const queue: Pending[] = [];
+  const sentAt: number[] = [];
   let onRemote: ((raw: unknown) => void) | null = null;
   let onConn: ((ok: boolean, why?: string) => void) | null = null;
+  let onNotice: ((line: string) => void) | null = null;
+  let docOf: (() => unknown) | null = null;
+  /** This page's own copy of the Field while cut off (the engine on the browser host, in memory). */
+  let copy: FieldStore | null = null;
+  /** Something was shown that the object has not confirmed: take the whole Field again once all has landed. */
+  let resync = false;
   let readyDone: () => void = () => {};
   const ready = new Promise<void>((r) => (readyDone = r));
 
@@ -52,14 +91,30 @@ export function createLiveEngine(
     const r = o?.revision ?? o?.doc?.revision ?? o?.snapshot?.doc?.revision;
     if (typeof r === "number") rev = r;
   };
+  const tell = (line: string) => onNotice?.(line);
 
-  const flush = () => {
-    if (!up || !ws) return;
-    for (const p of pending) {
-      if (p.sent) continue;
-      p.sent = true;
-      ws.send(p.msg);
+  /** The next request goes when the one before is answered, and changes at RATE a second at most. */
+  const pump = () => {
+    if (!up || !ws || queue.some((p) => p.sent)) return;
+    const p = queue[0];
+    if (!p) {
+      if (resync) {
+        resync = false;
+        copy = null;
+        void push("app_sync", { action: "get" }, false, true);
+      }
+      return;
     }
+    const now = Date.now();
+    while (sentAt.length && sentAt[0]! <= now - 1000) sentAt.shift();
+    const at = Math.max(p.after, p.change && sentAt.length >= RATE ? sentAt[0]! + 1000 : 0);
+    if (at > now) {
+      if (pumpAt === null) pumpAt = window.setTimeout(() => ((pumpAt = null), pump()), at - now);
+      return;
+    }
+    if (p.change) sentAt.push(now);
+    p.sent = true;
+    ws.send(JSON.stringify({ t: "req", id: p.id, tool: p.tool, body: p.body }));
   };
 
   const connect = () => {
@@ -72,30 +127,40 @@ export function createLiveEngine(
     attach(s);
   };
 
+  function opened(s: WebSocket): void {
+    wait = 400;
+    up = true;
+    s.send(JSON.stringify({ t: "hi", rev }));
+    // What was sent and not answered goes again (same id), then what was held.
+    for (const p of queue) p.sent = false;
+    onConn?.(true);
+    pump();
+  }
+
   function attach(s: WebSocket): void {
-    s.onopen = () => {
-      wait = 400;
-      up = true;
-      s.send(JSON.stringify({ t: "hi", rev }));
-      // What was sent and not answered goes again (same id), then what was held.
-      for (const p of pending) p.sent = false;
-      flush();
-      onConn?.(true);
-    };
+    s.onopen = () => opened(s);
     s.onmessage = (ev) => take(ev.data);
     s.onclose = () => {
       if (ws !== s) return;
       up = false;
       ws = null;
+      copy = null;
       onConn?.(false, gone ?? undefined);
       if (gone) {
-        for (const p of pending.splice(0)) p.reject(new Error(gone));
+        for (const p of queue.splice(0)) if (!p.local) p.reject(new Plain(gone));
         return;
       }
       wait = Math.min(wait * 2, 5000);
       retry = window.setTimeout(connect, wait);
     };
   }
+
+  /** The object refused a change: the person is told, and the page takes the Field again. */
+  const refused = (p: Pending, error: string) => {
+    if (p.local) tell(error);
+    else p.reject(new Plain(error));
+    if (p.change) resync = true;
+  };
 
   function take(data: unknown): void {
     let m: {
@@ -104,6 +169,7 @@ export function createLiveEngine(
       ok?: boolean;
       result?: unknown;
       error?: string;
+      retry?: number;
       rev?: number;
       delta?: unknown;
       snapshot?: unknown;
@@ -116,17 +182,26 @@ export function createLiveEngine(
       return;
     }
     if (m.t === "res") {
-      const i = pending.findIndex((p) => p.id === m.id);
+      const i = queue.findIndex((p) => p.id === m.id);
       if (i < 0) return;
-      const [p] = pending.splice(i, 1);
-      if (!m.ok) return p!.reject(new Error(m.error || "That did not work."));
-      const r = m.result as {
-        dup?: boolean;
-        structuredContent?: unknown;
-      } | null;
-      if (r && r.dup) return p!.resolve(null);
-      note(r?.structuredContent);
-      p!.resolve(r);
+      const p = queue[i]!;
+      if (!m.ok && typeof m.retry === "number") {
+        // Not applied: it goes again, first, after the time the object said.
+        p.sent = false;
+        p.after = Date.now() + m.retry;
+        return pump();
+      }
+      queue.splice(i, 1);
+      if (!m.ok) refused(p, m.error || "That did not work.");
+      else {
+        const r = m.result as { dup?: boolean; structuredContent?: unknown } | null;
+        if (r && !r.dup) note(r.structuredContent);
+        if (p.local) {
+          // The page showed its own answer already: the object's replaces it.
+          if (r && !r.dup && r.structuredContent) onRemote?.(r.structuredContent);
+        } else p.resolve(r && r.dup ? null : r);
+      }
+      pump();
     } else if (m.t === "change" || m.t === "snap") {
       if (typeof m.rev === "number") rev = m.rev;
       onRemote?.(m.t === "change" ? m.delta : m.snapshot);
@@ -140,6 +215,12 @@ export function createLiveEngine(
       readyDone();
     } else if (m.t === "bye") {
       gone = m.why || "This Field is not here.";
+      // The object closes its side; this side lets go at once too.
+      try {
+        ws?.close();
+      } catch {
+        /* closed already */
+      }
     }
   }
 
@@ -151,6 +232,8 @@ export function createLiveEngine(
     if (!s) return;
     ws = null;
     up = false;
+    // Cut off now: a change made from here on is made on a copy of what the page shows at that moment.
+    copy = null;
     s.onclose = s.onmessage = s.onopen = null;
     try {
       s.close();
@@ -170,6 +253,55 @@ export function createLiveEngine(
     if (retry !== null) window.clearTimeout(retry);
     connect();
   });
+
+  /** Puts a request in line. own: made by this engine (the page takes what it brings through onRemote). */
+  function push(tool: string, body: Record<string, unknown>, local: boolean, own = false, answer?: unknown): Promise<unknown> {
+    const id = `${me}-${++n}`;
+    const msg = JSON.stringify({ t: "req", id, tool, body });
+    if (msg.length > MAX_BYTES) return Promise.reject(new Plain("That is too big to send at once: 1 MB at most."));
+    const change = !(tool === "app_sync" && READS.has(String(body.action)));
+    return new Promise((resolve, reject) => {
+      queue.push({
+        id, tool, body, change, local, after: 0, sent: false,
+        resolve: own ? (r) => onRemote?.((r as { structuredContent?: unknown } | null)?.structuredContent) : resolve,
+        reject: own ? (e) => tell(String(e)) : reject,
+      });
+      if (local) resolve(answer);
+      pump();
+    });
+  }
+
+  /**
+   * Cut off: the change is made at once on this page's copy of the Field (made from what the page
+   * shows, the first time), with the same engine, and held. A new thing's id is fixed now, so the
+   * object makes the same one.
+   */
+  async function offline(tool: string, body: Record<string, unknown>): Promise<unknown> {
+    const read = tool === "app_sync" && READS.has(String(body.action));
+    // A read is answered from the copy when there is one; it is not sent later.
+    if (read) return copy ? handlePageRequest(copy, tool, { ...body, field: t.s }, { dataDir: "/live-offline" }) : push(tool, body, false);
+    const shown = docOf?.() as { name?: string } | undefined;
+    if (!copy) {
+      if (!shown) return push(tool, body, false);
+      const dir = "/live-offline";
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.mkdirSync(`${dir}/fields`, { recursive: true });
+      fs.writeFileSync(`${dir}/fields/${t.s}.field.json`, JSON.stringify({ ...shown, name: t.s }));
+      copy = new FieldStore(dir);
+    }
+    const mine: Record<string, unknown> = { ...body, field: t.s };
+    const made = MADE[String(body.action)];
+    const before = made ? new Set((copy.loadReadOnly(t.s) as unknown as Record<string, Array<{ id: string }>>)[made[1]]?.map((x) => x.id)) : null;
+    const answer = await handlePageRequest(copy, tool, mine, { dataDir: "/live-offline" });
+    if (made && before) {
+      const item = mine[made[0]] as { id?: string } | undefined;
+      const fresh = (copy.loadReadOnly(t.s) as unknown as Record<string, Array<{ id: string }>>)[made[1]]?.filter((x) => !before.has(x.id)) ?? [];
+      if (item && !item.id && fresh.length === 1) mine[made[0]] = { ...item, id: fresh[0]!.id };
+    }
+    resync = true;
+    return push(tool, mine, true, false, answer);
+  }
+
   // The page's head opened the socket and asked for the Field while the rest of the page was still
   // coming (build-site.mjs, LIVE_EARLY): that socket is taken over, and its answer is the first "get".
   let earlyGet: Promise<unknown> | null = null;
@@ -183,17 +315,9 @@ export function createLiveEngine(
   ) {
     ws = early.ws;
     earlyGet = new Promise((resolve, reject) => {
-      pending.push({
-        id: "first-get",
-        msg: JSON.stringify({
-          t: "req",
-          id: "first-get",
-          tool: "app_sync",
-          body: { action: "get" },
-        }),
-        resolve,
-        reject,
-        sent: early.ws.readyState === WebSocket.OPEN,
+      queue.push({
+        id: "first-get", tool: "app_sync", body: { action: "get" }, change: false, local: false, after: 0,
+        sent: early.ws.readyState === WebSocket.OPEN, resolve, reject,
       });
     });
     attach(ws);
@@ -206,32 +330,21 @@ export function createLiveEngine(
   window.setTimeout(readyDone, 4000);
 
   function send(tool: string, body: Record<string, unknown>): Promise<unknown> {
-    if (gone) return Promise.reject(new Error(gone));
+    if (gone) return Promise.reject(new Plain(gone));
     if (earlyGet && tool === "app_sync" && body.action === "get") {
       const p = earlyGet;
       earlyGet = null;
       return p;
     }
-    if (pending.length >= MAX_HELD)
-      return Promise.reject(
-        new Error(
-          "Offline, with too many changes waiting. Wait for the connection.",
-        ),
-      );
-    const id = `${me}-${++n}`;
-    const msg = JSON.stringify({ t: "req", id, tool, body });
-    if (msg.length > MAX_BYTES)
-      return Promise.reject(
-        new Error("That is too big to send at once: 1 MB at most."),
-      );
-    return new Promise((resolve, reject) => {
-      pending.push({ id, msg, resolve, reject, sent: false });
-      flush();
-    });
+    if (queue.length >= MAX_HELD)
+      return Promise.reject(new Plain("Offline, with too many changes waiting. Wait for the connection."));
+    if (!up) return offline(tool, body);
+    return push(tool, body, false);
   }
 
   /** A file goes up over HTTP first (the socket takes 1 MB at most), then its Tink is made with its id. */
   async function upload(body: Record<string, unknown>): Promise<unknown> {
+    if (!up) throw new Plain("Files go up when the connection is back.");
     const bin = atob(String(body.base64Data || ""));
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -247,7 +360,7 @@ export function createLiveEngine(
       },
     });
     if (!res.ok)
-      throw new Error(
+      throw new Plain(
         ((await res.json().catch(() => null)) as { error?: string } | null)
           ?.error || "The file could not be sent.",
       );
@@ -268,6 +381,12 @@ export function createLiveEngine(
     },
     onConnection(cb) {
       onConn = cb;
+    },
+    onNotice(cb) {
+      onNotice = cb;
+    },
+    useDoc(get) {
+      docOf = get;
     },
   };
 }

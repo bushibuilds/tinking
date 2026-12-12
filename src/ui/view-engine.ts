@@ -6,7 +6,7 @@ import { PUBLISH_LIMITS, parsePublished, publishedFiles, publishedToDocument, ty
 import { FieldStore } from "../engine/runtime.js";
 import { handleAppSync, type AppSyncRequest } from "../mcp/sync.js";
 import type { LocalEngine } from "./transport.js";
-import { SLUG, viewInfo, type ViewTarget } from "./view.js";
+import { SLUG, viewInfo, viewSay, type ViewTarget } from "./view.js";
 
 const REFUSED = "This is a shared Field: nothing in it can change. Make it yours to change it.";
 /** app_sync actions the view answers, in memory. */
@@ -119,7 +119,12 @@ function watchLive(t: ViewTarget, rev: number, start: PublishedField, show: (f: 
           if (d.title !== undefined) (next as unknown as PublishedField).title = d.title;
           if (d.backdrop !== undefined) (next as unknown as { backdrop?: unknown }).backdrop = d.backdrop ?? undefined;
           field = parsePublished(next);
-        } else if (m.t === "bye") over = true;
+        } else if (m.t === "bye") {
+          // Sent away (made private, deleted, or too many readers just now): it stays as it is, and says why.
+          over = true;
+          if (typeof (m as { why?: unknown }).why === "string") viewSay((m as { why: string }).why);
+          ws.close();
+        }
         else return;
       } catch {
         return;

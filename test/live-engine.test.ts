@@ -1,0 +1,235 @@
+// The page's engine for a Field that lives in the cloud (src/ui/live-engine.ts), against a stand-in
+// socket: connect, catch-up, a request sent again with the same id, pacing, the offline line, changes
+// made while cut off (shown at once, sent in order later with their ids), and refusals shown.
+// Runs on the browser host only (dist/test/browser), as the site build runs it.
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { LOCAL_MACHINE } from "../src/engine/host.js";
+import type { LocalEngine } from "../src/ui/transport.js";
+
+const BROWSER_ONLY = LOCAL_MACHINE ? "runs on the browser host (dist/test/browser)" : false;
+
+type Msg = { t: string; id?: string; tool?: string; body?: Record<string, unknown>; rev?: number | null };
+
+/** The stand-in socket. The test plays the object: it reads what the page sent and answers. */
+class FakeSocket {
+  static OPEN = 1;
+  static all: FakeSocket[] = [];
+  readyState = 0;
+  url: string;
+  sent: Msg[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((ev: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  constructor(url: string) {
+    this.url = url;
+    FakeSocket.all.push(this);
+  }
+  send(s: string): void {
+    this.sent.push(JSON.parse(s) as Msg);
+  }
+  close(): void {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.onclose?.();
+  }
+  // The object's side:
+  open(): void {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  say(m: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(m) });
+  }
+  reqs(): Msg[] {
+    return this.sent.filter((m) => m.t === "req");
+  }
+}
+
+const listeners: Record<string, Array<() => void>> = {};
+const g = globalThis as Record<string, unknown>;
+g.WebSocket = FakeSocket;
+g.location = { href: "http://127.0.0.1:8790/@tink/f-abcde" };
+g.window = {
+  addEventListener: (k: string, f: () => void) => (listeners[k] ??= []).push(f),
+  setTimeout: (f: () => void, ms: number) => setTimeout(f, ms),
+  clearTimeout: (t: ReturnType<typeof setTimeout>) => clearTimeout(t),
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const tick = () => sleep(5);
+
+async function engine(): Promise<{ e: LocalEngine; ws: () => FakeSocket; remote: unknown[]; notices: string[]; conn: Array<[boolean, string?]>; doc: { value: unknown } }> {
+  const { createLiveEngine } = await import("../src/ui/live-engine.js");
+  const before = FakeSocket.all.length;
+  const e = createLiveEngine({ h: "tink", s: "f-abcde" });
+  const remote: unknown[] = [];
+  const notices: string[] = [];
+  const conn: Array<[boolean, string?]> = [];
+  const doc = { value: null as unknown };
+  e.onRemote?.((r) => remote.push(r));
+  e.onNotice?.((l) => notices.push(l));
+  e.onConnection?.((ok, why) => conn.push([ok, why]));
+  e.useDoc?.(() => doc.value);
+  const ws = () => FakeSocket.all.slice(before).at(-1)!;
+  return { e, ws, remote, notices, conn, doc };
+}
+const ok = (id: string | undefined, structuredContent: unknown = { delta: true, revision: 1 }) => ({ t: "res", id, ok: true, result: { structuredContent } });
+
+describe("live engine (the page's side of a Field in the cloud)", { skip: BROWSER_ONLY }, () => {
+  it("connects: says hello with no revision, is ready on the object's hello, and a request goes up and is answered", async () => {
+    const { e, ws } = await engine();
+    const s = ws();
+    assert.match(s.url, /\/api\/live\/tink\/f-abcde\/socket$/);
+    s.open();
+    assert.deepEqual(s.sent[0], { t: "hi", rev: null });
+    s.say({ t: "hi", rev: 7, role: "owner", public: false });
+    await e.ready;
+    const p = e.request("app_sync", { action: "get" });
+    await tick();
+    const [r] = s.reqs();
+    assert.equal(r!.body!.action, "get");
+    s.say(ok(r!.id, { doc: { revision: 7, cards: [] } }));
+    assert.deepEqual(await p, { structuredContent: { doc: { revision: 7, cards: [] } } });
+  });
+
+  it("catches up: after the line comes back it says the last revision it saw, and what it missed arrives as changes", async () => {
+    const { ws, remote, conn } = await engine();
+    const s = ws();
+    s.open();
+    s.say({ t: "hi", rev: 3, role: "owner", public: false });
+    s.say({ t: "change", rev: 4, delta: { delta: true, revision: 4 } });
+    s.close();
+    assert.deepEqual(conn.at(-1), [false, undefined], "the offline line is shown");
+    await sleep(900);
+    const s2 = ws();
+    assert.notEqual(s2, s, "it connects again by itself");
+    s2.open();
+    assert.deepEqual(s2.sent[0], { t: "hi", rev: 4 });
+    assert.deepEqual(conn.at(-1), [true, undefined]);
+    s2.say({ t: "change", rev: 5, delta: { delta: true, revision: 5, updatedCards: [{ id: "c1" }] } });
+    assert.equal((remote.at(-1) as { revision: number }).revision, 5);
+  });
+
+  it("a request sent and not answered goes again with the same id on the next connection", async () => {
+    const { e, ws } = await engine();
+    const s = ws();
+    s.open();
+    const p = e.request("app_sync", { action: "move_card", cardId: "c1", x: 1, y: 2 });
+    await tick();
+    const id = s.reqs()[0]!.id;
+    s.close();
+    await sleep(900);
+    const s2 = ws();
+    s2.open();
+    await tick();
+    assert.equal(s2.reqs()[0]!.id, id, "same id: the object never applies it twice");
+    s2.say({ t: "res", id, ok: true, result: { dup: true } });
+    assert.equal(await p, null);
+  });
+
+  it("paces: one request in flight at a time, in order, and at most 50 changes in any second", async () => {
+    const { e, ws } = await engine();
+    const s = ws();
+    s.open();
+    const N = 70;
+    const all = Array.from({ length: N }, (_, i) => e.request("app_sync", { action: "move_card", cardId: `c${i}`, x: i, y: 0 }));
+    const times: number[] = [];
+    for (let k = 0; k < N; k++) {
+      for (let w = 0; w < 400 && s.reqs().length <= k; w++) await sleep(5);
+      const r = s.reqs()[k]!;
+      times.push(Date.now());
+      assert.equal(s.reqs().length, k + 1, "nothing more goes before this one is answered");
+      assert.equal(r.body!.cardId, `c${k}`, "in order");
+      s.say(ok(r.id));
+    }
+    await Promise.all(all);
+    for (let i = 50; i < N; i++) assert.ok(times[i]! - times[i - 50]! >= 990, `the 51st change in a second waits (${times[i]! - times[i - 50]!} ms)`);
+  });
+
+  it("a change the object asks to have again later goes again, first, and lands", async () => {
+    const { e, ws } = await engine();
+    const s = ws();
+    s.open();
+    const a = e.request("app_sync", { action: "move_card", cardId: "a", x: 0, y: 0 });
+    const b = e.request("app_sync", { action: "move_card", cardId: "b", x: 0, y: 0 });
+    await tick();
+    const first = s.reqs()[0]!;
+    s.say({ t: "res", id: first.id, ok: false, error: "Too many changes at once. Wait a moment and try again.", retry: 60 });
+    await tick();
+    assert.equal(s.reqs().length, 1, "not sent again at once");
+    await sleep(90);
+    assert.equal(s.reqs()[1]!.id, first.id, "the same request, first");
+    s.say(ok(first.id));
+    await tick();
+    assert.equal(s.reqs()[2]!.body!.cardId, "b");
+    s.say(ok(s.reqs()[2]!.id));
+    await Promise.all([a, b]);
+  });
+
+  it("a refusal is shown in one plain line, and the page takes the Field again", async () => {
+    const { e, ws, remote } = await engine();
+    const s = ws();
+    s.open();
+    const p = e.request("app_sync", { action: "put_card", card: { text: "one too many" } });
+    await tick();
+    s.say({ t: "res", id: s.reqs()[0]!.id, ok: false, error: "This Field is full: 2 MB and 2000 Tinks at most." });
+    const err = await p.then(() => null, (x: unknown) => x);
+    assert.equal(String(err), "This Field is full: 2 MB and 2000 Tinks at most.", "the line itself, no 'Error:'");
+    await tick();
+    const get = s.reqs()[1]!;
+    assert.equal(get.body!.action, "get", "the Field is taken again");
+    s.say(ok(get.id, { doc: { revision: 9, cards: [] } }));
+    assert.deepEqual(remote.at(-1), { doc: { revision: 9, cards: [] } }, "what is shown is what is stored");
+  });
+
+  it("cut off: a new Tink shows at once (made on a copy, by the same engine), is held, and goes up in order with its id; a held change refused is said in one line", async () => {
+    const { e, ws, remote, notices, doc } = await engine();
+    const s = ws();
+    s.open();
+    s.say({ t: "hi", rev: 2, role: "owner", public: false });
+    doc.value = { version: 1, revision: 2, name: "f-abcde", camera: { x: 0, y: 0, zoom: 1 }, cards: [], boxes: [], wires: [] };
+    s.close();
+    const made: Array<{ structuredContent: { updatedCards?: Array<{ id: string; text: string }> } }> = [];
+    let rev = 2;
+    for (let i = 0; i < 3; i++) {
+      // As the page does: the revision it holds goes with each change (withClientRev).
+      const m = (await e.request("app_sync", { action: "put_card", clientRevision: rev, card: { text: `offline ${i}`, x: i * 300, y: 0 } })) as (typeof made)[number] & { structuredContent: { revision: number } };
+      rev = m.structuredContent.revision;
+      made.push(m);
+    }
+    const ids = made.map((m) => m.structuredContent.updatedCards![0]!.id);
+    assert.deepEqual(made.map((m) => m.structuredContent.updatedCards![0]!.text), ["offline 0", "offline 1", "offline 2"], "each shows at once");
+    await sleep(900);
+    const s2 = ws();
+    s2.open();
+    assert.deepEqual(s2.sent[0], { t: "hi", rev: 2 }, "the revision the object gave, not the page's own");
+    for (let k = 0; k < 3; k++) {
+      await tick();
+      const r = s2.reqs()[k]!;
+      assert.equal((r.body!.card as { id: string }).id, ids[k], "the Tink's id goes with it");
+      if (k < 2) s2.say(ok(r.id, { delta: true, revision: 3 + k, updatedCards: [{ id: ids[k], text: `offline ${k}` }] }));
+      else s2.say({ t: "res", id: r.id, ok: false, error: "This Field is full: 2 MB and 2000 Tinks at most." });
+    }
+    assert.deepEqual(notices, ["This Field is full: 2 MB and 2000 Tinks at most."], "the change that was not kept is said");
+    await tick();
+    const get = s2.reqs()[3]!;
+    assert.equal(get.body!.action, "get", "once all has landed, the Field is taken again");
+    s2.say(ok(get.id, { doc: { revision: 4, cards: [{ id: ids[0] }, { id: ids[1] }] } }));
+    assert.deepEqual(remote.at(-1), { doc: { revision: 4, cards: [{ id: ids[0] }, { id: ids[1] }] } });
+    // A file cannot go up while cut off: said plainly.
+    s2.close();
+    const up = await e.request("app_upload_asset", { base64Data: "AA==", filename: "a.png" }).then(() => null, (x: unknown) => String(x));
+    assert.equal(up, "Files go up when the connection is back.");
+  });
+
+  it("sent away: the page lets go of the socket and says why", async () => {
+    const { e, ws, conn } = await engine();
+    const s = ws();
+    s.open();
+    s.say({ t: "bye", why: "This Field was deleted." });
+    assert.equal(s.readyState, 3);
+    assert.deepEqual(conn.at(-1), [false, "This Field was deleted."]);
+    const r = await e.request("app_sync", { action: "get" }).then(() => null, (x: unknown) => String(x));
+    assert.equal(r, "This Field was deleted.");
+  });
+});

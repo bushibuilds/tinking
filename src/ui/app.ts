@@ -1052,6 +1052,23 @@ function keepHeld(cards: Card[] | undefined, boxes: Box[] | undefined): void {
   }
 }
 
+/** A live Field: what this page last saved into a Tink's text (to know when someone saved over it). */
+let lastSaved: { id: string; text: string; at: number } | null = null;
+/**
+ * A live Field: someone saved the Tink I had just saved, and their page put my words in a new Tink
+ * beside it (closeStudio). When that new Tink arrives here, I am told in one line.
+ */
+function wordsMoved(cards: Card[] | undefined): void {
+  const mine = lastSaved;
+  if (!mine || !cards || Date.now() - mine.at > 120_000) return;
+  const now = spatialIndex.cardById.get(mine.id);
+  if (!now || now.text === mine.text) return;
+  if (cards.some((c) => !spatialIndex.cardById.has(c.id) && c.text === mine.text)) {
+    lastSaved = null;
+    showToast("Someone saved this Tink just after you. Your words are in a new Tink beside it.");
+  }
+}
+
 // ---- Transport Bridge ----
 const transport = new FieldTransport(
   {
@@ -1116,6 +1133,7 @@ const transport = new FieldTransport(
       applyPendingCenter();
     },
     onDelta(delta: FieldSyncDelta) {
+      if (__SITE__ && LIVE) wordsMoved(delta.updatedCards);
       keepHeld(delta.updatedCards, delta.updatedBoxes);
       if (delta.backdrop !== undefined) queueMicrotask(applyBackdrop);
       setBootLoading(false);
@@ -1153,6 +1171,9 @@ const transport = new FieldTransport(
     onError(msg) {
       showToast(`Error: ${msg}`);
     },
+    onNotice(line) {
+      showToast(line);
+    },
     onConnection(ok, why) {
       transportBadge.textContent = why ?? (__SITE__ && LIVE ? "Offline. Your changes are sent when the connection is back." : "Offline. Changes may not save.");
       transportBadge.classList.toggle("hidden", ok);
@@ -1164,6 +1185,8 @@ const transport = new FieldTransport(
     revision: snapshot.doc.revision,
     activeCount: snapshot.activeDispatches?.length ?? 0,
   }),
+  // A live Field cut off makes changes on a copy of what the page shows.
+  __SITE__ ? () => snapshot.doc : undefined,
 );
 
 // ---- Render Pipeline ----
@@ -2870,6 +2893,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           }),
         )
         .then(() => {
+          if (__SITE__ && LIVE) lastSaved = { id: editId, text: effectiveText, at: Date.now() };
           if (theirs) {
             void transport.sync({ action: "put_card", field: currentField, card: { text: theirs.text, x: theirs.x + theirs.w + 24, y: theirs.y, w: theirs.w, color: theirs.color } });
             showToast("Someone changed this Tink while you wrote. Yours is saved; theirs is in a new Tink beside it.");

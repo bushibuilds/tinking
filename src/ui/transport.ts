@@ -45,6 +45,10 @@ export interface LocalEngine {
   onRemote?(cb: (raw: unknown) => void): void;
   /** The connection to the Field went (false; `why` when it will not come back) or came back (true). */
   onConnection?(cb: (ok: boolean, why?: string) => void): void;
+  /** A line for the person that no request of theirs is waiting for (a held change the Field did not take). */
+  onNotice?(cb: (line: string) => void): void;
+  /** How the engine reads the Field the page shows now. */
+  useDoc?(get: () => unknown): void;
 }
 
 /** `ok`: saved; `save-failed`: the last save did not go through (tried again on the next change); `memory-only`: this browser does not let the page save at all. */
@@ -189,6 +193,8 @@ export interface TransportCallbacks {
   onError?: (msg: string) => void;
   /** Live-update connection lost (false) or back (true). */
   onConnection?: (ok: boolean, why?: string) => void;
+  /** A plain line from the engine for the person. */
+  onNotice?: (line: string) => void;
 }
 
 function isFieldSyncDelta(val: unknown): val is FieldSyncDelta {
@@ -277,6 +283,7 @@ export class FieldTransport {
     cb: TransportCallbacks,
     currentFieldGetter: () => string,
     currentStateGetter?: () => { revision?: number; activeCount: number },
+    private readonly currentDocGetter?: () => unknown,
   ) {
     this.cb = cb;
     this.currentFieldGetter = currentFieldGetter;
@@ -371,6 +378,8 @@ export class FieldTransport {
       if (x) this.cb.onSnapshot(x.snapshot);
     });
     engine.onConnection?.((ok, why) => this.cb.onConnection?.(ok, why));
+    engine.onNotice?.((line) => this.cb.onNotice?.(line));
+    engine.useDoc?.(() => this.currentDocGetter?.());
     // Another tab wrote: reload what this tab shows (never write over it).
     let timer: number | null = null;
     engine.onRemoteChange(() => {
