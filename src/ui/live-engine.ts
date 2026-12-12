@@ -32,6 +32,7 @@ export function createLiveEngine(t: LiveTarget, socketPath = `/api/live/${enc(t.
   let rev: number | null = null;
   let gone: string | null = null;
   let wait = 400;
+  let retry: number | null = null;
   const pending: Pending[] = [];
   let onRemote: ((raw: unknown) => void) | null = null;
   let onConn: ((ok: boolean, why?: string) => void) | null = null;
@@ -55,6 +56,7 @@ export function createLiveEngine(t: LiveTarget, socketPath = `/api/live/${enc(t.
   };
 
   const connect = () => {
+    retry = null;
     if (gone) return;
     const url = new URL(socketPath, location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -109,12 +111,36 @@ export function createLiveEngine(t: LiveTarget, socketPath = `/api/live/${enc(t.
         return;
       }
       wait = Math.min(wait * 2, 5000);
-      window.setTimeout(connect, wait);
+      retry = window.setTimeout(connect, wait);
     };
   };
 
+  // The browser knows first when the line goes: the socket would only find out at its next write.
+  // A socket cut this way is let go at once (its close can take long with no line): what it sent and
+  // did not hear back about goes again on the next one, with the same ids.
+  const drop = () => {
+    const s = ws;
+    if (!s) return;
+    ws = null;
+    up = false;
+    s.onclose = s.onmessage = s.onopen = null;
+    try {
+      s.close();
+    } catch {
+      /* closed already */
+    }
+    onConn?.(false);
+    if (retry === null) retry = window.setTimeout(connect, wait);
+  };
+  window.addEventListener("offline", drop);
   window.addEventListener("online", () => {
-    if (!up && ws) ws.close();
+    if (up || gone) return;
+    if (retry !== null) window.clearTimeout(retry);
+    retry = null;
+    wait = 400;
+    if (ws) drop();
+    if (retry !== null) window.clearTimeout(retry);
+    connect();
   });
   connect();
   // The page opens even while the first connection is slow: its first request waits for it.
