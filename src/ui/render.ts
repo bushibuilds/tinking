@@ -2410,6 +2410,33 @@ const fullDocTextCache = new Map<string, string>();
 const fullDocTextPending = new Set<string>();
 
 /** A redrawn Tink keeps its video as it was: playing, at the same moment, with the same sound. */
+/** Every scroller in a Tink: each element the stylesheet gives overflow auto or scroll, by the way it
+ *  can scroll. The one list: app.ts makes the touch-action rule from it, and the touch code, the wheel
+ *  and a redraw (replaceTink) read it. */
+export const SCROLL_Y =
+  ".chat-transcript, .chat-composer-input, .card-text-scroll, .fw-pdf-pages, .fw-pdf-page-text, .fw-audio-tr-text, .fw-social-text, .fw-doc-excerpt, .fw-unfurl-desc, .agent-prompt-block, .user-resized-h > .card-body, .user-resized-h .fw-social-card";
+export const SCROLL_X = ".chat-table-wrap, .fw-code-pre, .fw-math-block";
+export const SCROLL_XY = ".chat-code-block pre, .fw-table-scroll, .fw-text-preview, .card-answer, .term-face";
+export const SCROLLERS = `${SCROLL_Y}, ${SCROLL_X}, ${SCROLL_XY}`;
+
+/** A Tink drawn again: its playing videos carry over, and every scroller whose content is the same
+ *  keeps the place it was read to (a tap that selects it, a picture arriving, never moves the text). */
+function replaceTink(old: HTMLElement, el: HTMLElement): void {
+  keepVideos(old, el);
+  const read = [...old.querySelectorAll<HTMLElement>(SCROLLERS)].map((s) => ({ s, top: s.scrollTop, left: s.scrollLeft }));
+  old.replaceWith(el);
+  // A Tink a finger put down stays on top (app.ts) when it is redrawn.
+  el.style.zIndex = old.style.zIndex;
+  if (!read.some((r) => r.top || r.left)) return;
+  const now = el.querySelectorAll<HTMLElement>(SCROLLERS);
+  read.forEach(({ s, top, left }, i) => {
+    const n = now[i];
+    if (!n || !(top || left) || n.className !== s.className || n.textContent !== s.textContent) return;
+    n.scrollTop = top;
+    n.scrollLeft = left;
+  });
+}
+
 function keepVideos(old: HTMLElement, el: HTMLElement): void {
   const live = old.querySelectorAll("video");
   for (const v of el.querySelectorAll("video")) {
@@ -3883,10 +3910,8 @@ export function renderCards(
         renderChatCard(el, card, parsed, trust, isProposal, isFocused, state, handlers);
         appendFourSidePorts(el, card.id, snapSide, sourceSide);
         appendCardResizeHandles(el, card.id);
-        if (existing) {
-          keepVideos(existing.el, el);
-          existing.el.replaceWith(el);
-        } else container.appendChild(el);
+        if (existing) replaceTink(existing.el, el);
+        else container.appendChild(el);
         mountedCards.set(card.id, { el, sig: contentSig });
         newlyMounted.push({ id: card.id, el });
         continue;
@@ -3957,10 +3982,8 @@ export function renderCards(
 
         appendFourSidePorts(el, card.id, snapSide, sourceSide);
         appendCardResizeHandles(el, card.id);
-        if (existing) {
-          keepVideos(existing.el, el);
-          existing.el.replaceWith(el);
-        } else container.appendChild(el);
+        if (existing) replaceTink(existing.el, el);
+        else container.appendChild(el);
         mountedCards.set(card.id, { el, sig: contentSig });
         newlyMounted.push({ id: card.id, el });
         continue;
@@ -4699,8 +4722,7 @@ export function renderCards(
       appendCardResizeHandles(el, card.id);
 
       if (existing) {
-        keepVideos(existing.el, el);
-        existing.el.replaceWith(el);
+        replaceTink(existing.el, el);
       } else {
         container.appendChild(el);
       }

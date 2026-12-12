@@ -104,6 +104,8 @@ const J9 = {
     // Off to the right: a note whose wrapped lines overflow, and a shell Tink's output (it never runs here).
     { id: "med", x: 1300, y: 0, w: 260, h: 260, text: MED, color: "paper", boxId: null },
     { id: "term", x: 1300, y: 400, w: 300, h: 220, text: "/sh echo hi", color: "paper", boxId: null, status: "done", output: TERM_OUT },
+    // A long note with a code block in its middle.
+    { id: "mix", x: 1700, y: 0, w: 260, h: 300, text: `Mixed\n${LONG}\n${WIDE_CODE}\n${LONG}`, color: "paper", boxId: null },
   ],
   boxes: [{ id: "b1", title: "A box", x: 0, y: 1300, w: 320, h: 200, color: "sage", locked: false, author: "user" }],
   wires: [{ id: "w1", from: "note", to: "head", kind: "flow" }],
@@ -253,6 +255,20 @@ async function click(at: Pt): Promise<void> {
   }
   await sleep(300);
 }
+
+/** A mouse, pressed at from, moved to to, let go. */
+async function mouseDrag(from: Pt, to: Pt, steps = 10): Promise<void> {
+  const m = (type: string, [x, y]: Pt, buttons: number) => send("Input.dispatchMouseEvent", { type, x: Math.round(x), y: Math.round(y), button: "left", buttons, clickCount: 1 });
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
+  await m("mousePressed", from, 1);
+  for (let i = 1; i <= steps; i++) {
+    await sleep(16);
+    await m("mouseMoved", [from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps], 1);
+  }
+  await m("mouseReleased", to, 0);
+  await sleep(300);
+}
+const wheel = (at: Pt, deltaY: number) => send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at[0], y: at[1], deltaX: 0, deltaY });
 
 /** The middle of an element, after scrolling its bar so it shows; fails when something else is on top. */
 async function spot(selector: string, session = page): Promise<Pt> {
@@ -715,30 +731,30 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       const med0 = await rectOf("med", S());
       const [, , , medOver] = await scrolled("med", ".card-text-scroll");
       assert.ok(medOver! > 100, `the medium note overflows (${medOver}, ${where})`);
-      for (let i = 0; i < 4; i++) {
+      // Up until it is at its end (a fresh finger there would move the Tink).
+      for (let i = 0; i < 4 && (await scrolled("med", ".card-text-scroll"))[1]! < medOver! - 1.5; i++) {
         const at = await inside("med", ".card-text-scroll", 0.5, 0.8, S());
         await drag(at, [at[0], at[1] - 160], { steps: 14 });
         await sleep(500);
       }
       near((await scrolled("med", ".card-text-scroll"))[1]!, medOver!, 2, `the medium note reached its last line (${where})`);
-      const cam1 = await camera(S());
-      const atEnd = await inside("med", ".card-text-scroll", 0.5, 0.8, S());
-      await drag(atEnd, [atEnd[0], atEnd[1] - 160], { steps: 14 });
-      await sleep(500);
-      near((await scrolled("med", ".card-text-scroll"))[1]!, medOver!, 2, `the text stayed at its end (${where})`);
+      // The scroll that reached the end stopped there: the Tink did not start moving under it.
       const med1 = await rectOf("med", S());
       near(med1.y, med0.y, 1, `the medium note did not move (${where})`);
       near(med1.x, med0.x, 1, `the medium note did not move sideways (${where})`);
-      assert.deepEqual(await camera(S()), cam1, `the Field did not pan at the end (${where})`);
       assert.deepEqual(await js(STILL, S()), { held: 0, drag: 0, page: [0, 0, 1] }, `the page is clean after a scroll (${where})`);
       assert.equal(await js(SELECTED, S()), 0, `a scroll selects nothing (${where})`);
+      // At its end, a new finger going on up has nothing to scroll: it moves the Tink, and the text stays.
+      await across("med", ".card-text-scroll", [0, -90]);
+      near((await scrolled("med", ".card-text-scroll"))[1]!, medOver!, 2, `the text stayed at its end (${where})`);
       // Sideways it moves the Tink by the finger's distance.
       await across("med", ".card-text-scroll", [-90, 0]);
 
       // The wide code: sideways reaches its end, up and down moves the Tink.
       await setCamera(30 - 320, 140 - 140, 1, S());
       const code0 = await rectOf("wcode", S());
-      for (let i = 0; i < 6; i++) {
+      const codeLeft = async () => { const [l, , most] = await scrolled("wcode", ".chat-code-block pre"); return most! - l!; };
+      for (let i = 0; i < 6 && (await codeLeft()) > 1.5; i++) {
         const at = await inside("wcode", ".chat-code-block pre", 0.8, 0.5, S());
         await drag(at, [at[0] - 200, at[1]], { steps: 14 });
         await sleep(400);
@@ -805,7 +821,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   });
 
   it("16. with the keyboard open on a short screen, the line typed and Save are seen, and the slash menu shows two rows and reaches its last", async () => {
-    for (const [w, h, kb] of [[844, 390, 250], [320, 568, 336]] as const) {
+    // The small phones with a middling keyboard too: the room above it decides, not the keyboard's size.
+    for (const [w, h, kb] of [[844, 390, 250], [320, 568, 336], [320, 568, 260], [360, 640, 290], [360, 640, 334]] as const) {
       await openApp(w, h);
       await js(`(() => { const vv = window.visualViewport; Object.defineProperty(vv, "height", { configurable: true, get: () => innerHeight - ${kb} }); Object.defineProperty(vv, "offsetTop", { configurable: true, get: () => 0 }); vv.dispatchEvent(new Event("resize")); })()`);
       await tap(await spot("#btn-add-card"));
@@ -813,11 +830,12 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       await send("Input.insertText", { text: "/" });
       await until(`!!document.querySelector("#studio-popover .slash-menu")`, "the slash menu");
       await sleep(250);
-      const SEEN = `(() => { const band = visualViewport.height; const ta = document.getElementById("studio-textarea"); const t = ta.getBoundingClientRect(); const cs = getComputedStyle(ta); const line = t.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop) - ta.scrollTop; const s = document.getElementById("studio-save").getBoundingClientRect(); const m = document.querySelector("#studio-popover .slash-menu"); const mr = m.getBoundingClientRect(); const rows = [...m.children].map((k) => k.getBoundingClientRect()).filter((q) => q.top >= Math.max(mr.top, 0) - 1 && q.bottom <= Math.min(mr.bottom, band) + 1).length; const last = m.lastElementChild.getBoundingClientRect(); return { band, line: [line, line + parseFloat(cs.lineHeight)], save: [s.top, s.bottom], rows, menu: [mr.left + mr.width / 2, Math.max(mr.top, 0) + (Math.min(mr.bottom, band) - Math.max(mr.top, 0)) * 0.7], last: [last.top, last.bottom], menuBox: [mr.top, mr.bottom] }; })()`;
-      const g = await js<{ band: number; line: number[]; save: number[]; rows: number; menu: Pt; last: number[]; menuBox: number[] }>(SEEN);
+      const SEEN = `(() => { const band = visualViewport.height; const ta = document.getElementById("studio-textarea"); const t = ta.getBoundingClientRect(); const cs = getComputedStyle(ta); const line = t.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop) - ta.scrollTop; const s = document.getElementById("studio-save").getBoundingClientRect(); const m = document.querySelector("#studio-popover .slash-menu"); const mr = m.getBoundingClientRect(); const rows = [...m.children].map((k) => k.getBoundingClientRect()).filter((q) => q.top >= Math.max(mr.top, 0) - 1 && q.bottom <= Math.min(mr.bottom, band) + 1).length; const last = m.lastElementChild.getBoundingClientRect(); const hit = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2); return { saveOnTop: !!hit && !!hit.closest("#studio-save"), band, line: [line, line + parseFloat(cs.lineHeight)], save: [s.top, s.bottom], rows, menu: [mr.left + mr.width / 2, Math.max(mr.top, 0) + (Math.min(mr.bottom, band) - Math.max(mr.top, 0)) * 0.7], last: [last.top, last.bottom], menuBox: [mr.top, mr.bottom] }; })()`;
+      const g = await js<{ saveOnTop: boolean; band: number; line: number[]; save: number[]; rows: number; menu: Pt; last: number[]; menuBox: number[] }>(SEEN);
       const inBand = (what: string, [a, b]: number[]) => assert.ok(a! >= -1 && b! <= g.band + 1, `${what} at ${a!.toFixed(0)}..${b!.toFixed(0)}, the seen part ends at ${g.band} (${w}x${h})`);
       inBand("the line being typed", g.line);
       inBand("Save", g.save);
+      assert.ok(g.saveOnTop, `something covers Save (${w}x${h}, keyboard ${kb})`);
       assert.ok(g.rows >= 2, `the slash menu shows ${g.rows} rows (${w}x${h})`);
       for (let i = 0; i < 12; i++) await drag(g.menu, [g.menu[0], g.menu[1] - 150], { steps: 10 });
       await sleep(400);
@@ -943,7 +961,181 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await until(`${WIRES} === ${w0 + 1}`, "a wire from a lone tap", () => page, 3000);
   });
 
-  it("22. no serious or critical axe finding on the judge's Field, in the app and the shared view", { skip: AXE && fs.existsSync(AXE) ? false : "axe not found (set AXE_PATH)" }, async () => {
+  /** Where a scroller in a Tink is: [left, top, most left, most top]. */
+  const placeOf = (id: string, sel: string, session = page) =>
+    js<number[]>(`(() => { const e = ${CARD(id)}.querySelector(${JSON.stringify(sel)}); return [e.scrollLeft, e.scrollTop, e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight]; })()`, session);
+  const setPlace = (id: string, sel: string, left: number, top: number) =>
+    js(`(() => { const e = ${CARD(id)}.querySelector(${JSON.stringify(sel)}); e.scrollLeft = ${left}; e.scrollTop = ${top}; })()`);
+
+  it("27. a tap, a click or a redraw never moves what a person was reading in a Tink", async () => {
+    await openJ9(390, 844);
+    await setCamera(30, 140 - 940, 1);
+    await sleep(300);
+    const T = ".card-text-scroll";
+    await setPlace("long", T, 0, 160);
+    await tap(await inside("long", T, 0.5, 0.4));
+    assert.equal(await js(SELECTED), 1, "the tap selected the long note");
+    near((await placeOf("long", T))[1]!, 160, 1, "the long note's text after a tap");
+    await tap([370, 600]);
+    assert.equal(await js(SELECTED), 0, "a tap on the empty Field unselected it");
+    near((await placeOf("long", T))[1]!, 160, 1, "the long note's text after unselecting");
+    // The wheel, then a finger.
+    await wheel(await inside("long", T, 0.5, 0.5), 60);
+    await sleep(300);
+    const wheeled = (await placeOf("long", T))[1]!;
+    assert.ok(wheeled > 200, `the wheel scrolled the text (${wheeled})`);
+    await tap(await inside("long", T, 0.5, 0.4));
+    near((await placeOf("long", T))[1]!, wheeled, 1, "the text after the wheel and a tap");
+    // A redraw because another part of the Tink changed: its colour.
+    await js(`window.__was = ${CARD("long")}`);
+    await tap(await spot("#act-color"));
+    await sleep(300);
+    assert.equal(await js(`window.__was === ${CARD("long")}`), false, "the colour redrew the Tink");
+    near((await placeOf("long", T))[1]!, wheeled, 1, "the text after the Tink was redrawn");
+    // A mouse click.
+    await tap([370, 600]);
+    await click(await inside("long", T, 0.5, 0.4));
+    assert.equal(await js(SELECTED), 1, "the click selected the long note");
+    near((await placeOf("long", T))[1]!, wheeled, 1, "the text after a click");
+    // A wide code block keeps its place sideways.
+    await setCamera(30 - 320, 140 - 140, 1);
+    await sleep(300);
+    const P = ".chat-code-block pre";
+    await setPlace("wcode", P, 120, 0);
+    await tap(await inside("wcode", null, 0.3, 0.12));
+    assert.equal(await js(`${CARD("wcode")}.classList.contains("selected")`), true, "the tap selected the wide code");
+    near((await placeOf("wcode", P))[0]!, 120, 1, "the wide code sideways after a tap");
+    await tap([370, 600]);
+    near((await placeOf("wcode", P))[0]!, 120, 1, "the wide code sideways after unselecting");
+  });
+
+  it("28. a finger's first move always does something: the scroller under it, one around it, or the Tink", async () => {
+    await openJ9(390, 844);
+    const T = ".card-text-scroll";
+    const moved = async (id: string, sel: string, d: Pt, fy = 0.5) => {
+      const r0 = await rectOf(id);
+      const at = await inside(id, sel, 0.5, fy);
+      await drag(at, [at[0] + d[0], at[1] + d[1]], { steps: 14 });
+      await sleep(300);
+      const r1 = await rectOf(id);
+      return [r1.x - r0.x, r1.y - r0.y];
+    };
+    // The text at its top, a finger down: nothing to scroll, the Tink moves.
+    await setCamera(30, 140 - 940, 1);
+    const [, , , over] = await placeOf("long", T);
+    assert.ok(over! > 300, `the long note overflows (${over})`);
+    let d = await moved("long", T, [0, 80]);
+    near(d[1]!, 80, 2, "a finger down on a note at its top moves the Tink");
+    near((await placeOf("long", T))[1]!, 0, 1, "and the text stays at its top");
+    // A 45° first move is up and down: the same.
+    await setCamera(30, 140 - 940 - 80, 1);
+    d = await moved("long", T, [60, 60]);
+    near(d[0]!, 60, 2, "a 45° move moves the Tink across");
+    near(d[1]!, 60, 2, "a 45° move moves the Tink down");
+    // At its end, up: the Tink moves.
+    await setCamera(30 - 60, 140 - 940 - 140, 1);
+    await setPlace("long", T, 0, over!);
+    d = await moved("long", T, [0, -80]);
+    near(d[1]!, -80, 2, "a finger up on a note at its end moves the Tink");
+    near((await placeOf("long", T))[1]!, over!, 1, "and the text stays at its end");
+    // In the middle it scrolls both ways and the Tink stays.
+    await setCamera(30 - 60, 140 - 940 - 60, 1);
+    await setPlace("long", T, 0, 200);
+    d = await moved("long", T, [0, -80]);
+    assert.deepEqual(d.map(Math.round), [0, 0], "scrolling up left the Tink where it was");
+    near((await placeOf("long", T))[1]!, 280, 10, "the text scrolled on");
+    d = await moved("long", T, [0, 80]);
+    assert.deepEqual(d.map(Math.round), [0, 0], "scrolling down left the Tink where it was");
+    near((await placeOf("long", T))[1]!, 200, 10, "the text scrolled back");
+    // A code block inside a long note, up: the code cannot go that way, the note around it does.
+    await setCamera(30 - 1700, 140, 1);
+    await js(`(() => { const s = ${CARD("mix")}.querySelector(".card-text-scroll"); const p = s.querySelector(".chat-code-block pre"); s.scrollTop += p.getBoundingClientRect().top - s.getBoundingClientRect().top - 60; })()`);
+    await sleep(200);
+    const top0 = (await placeOf("mix", T))[1]!;
+    d = await moved("mix", ".chat-code-block pre", [0, -80]);
+    assert.deepEqual(d.map(Math.round), [0, 0], "the note with code did not move");
+    near((await placeOf("mix", T))[1]!, top0 + 80, 10, "the note around the code scrolled");
+    assert.deepEqual(await js(STILL), { held: 0, drag: 0, page: [0, 0, 1] }, "the page is clean");
+    // The wheel still scrolls the note's text and leaves the Tink.
+    await setCamera(30, 140 - 940, 1);
+    await setPlace("long", T, 0, 0);
+    const r0 = await rectOf("long");
+    await wheel(await inside("long", T, 0.5, 0.5), 60);
+    await sleep(300);
+    assert.ok((await placeOf("long", T))[1]! > 30, "the wheel scrolled the text");
+    assert.deepEqual(await rectOf("long"), r0, "the wheel left the Tink");
+  });
+
+  it("29. on a touch laptop the mouse works right after a finger: a drag, a click, the wheel after a pinch", async () => {
+    await openJ9(1440, 900);
+    await setCamera(30, 140, 1);
+    const r0 = await rectOf("note");
+    const n = await inside("note", ".card-line", 0.3, 0.5);
+    await drag(n, [n[0], n[1] + 100], { steps: 12 });
+    await sleep(300);
+    near((await rectOf("note")).y - r0.y, 100, 2, "the finger moved the note");
+    const n2 = await inside("note", ".card-line", 0.3, 0.5);
+    await mouseDrag(n2, [n2[0], n2[1] + 100]);
+    near((await rectOf("note")).y - r0.y, 200, 2, "the mouse moved it on");
+    // A finger tap, then a mouse click on another Tink: the click selects that one.
+    await tap(await inside("head", ".card-line", 0.3, 0.5));
+    await click(await inside("far", ".card-line", 0.3, 0.5));
+    assert.equal(await js(`[...document.querySelectorAll(".field-card.selected")].map((c) => c.dataset.cardId).join()`), "far", "the click selected its Tink");
+    // A pinch on the empty Field, then the wheel.
+    await two([700, 400], [760, 400], [660, 400], [800, 400]);
+    const c0 = await camera();
+    await wheel([730, 440], 120);
+    await sleep(300);
+    assert.notDeepEqual(await camera(), c0, "the wheel moved the Field after a pinch");
+  });
+
+  it("30. a double tap on a link opens it once; a finger's corner resizes only a selected Tink", async () => {
+    await openJ9(390, 844);
+    await setCamera(30 - 320, 140 - 540, 1);
+    await js(`window.__open = []; window.open = (u) => { window.__open.push(u); return null; }`);
+    const l = await inside("link", "a.card-inline-link", 0.5, 0.5);
+    for (let i = 0; i < 2; i++) {
+      await fingers("touchStart", [l]);
+      await sleep(40);
+      await fingers("touchEnd", []);
+      await sleep(90);
+    }
+    await sleep(500);
+    assert.equal(await js(`window.__open.length`), 1, "the link opened once");
+    // The corner of a Tink not selected moves it; once selected, the corner resizes it.
+    await setCamera(30, 140, 1);
+    await tap([320, 420]);
+    const corner = () => js<Pt>(`(() => { const r = ${CARD("note")}.querySelector(":scope > .resize-handle").getBoundingClientRect(); return [r.right - 5, r.bottom - 5]; })()`);
+    const r0 = await rectOf("note");
+    let at = await corner();
+    await drag(at, [at[0] + 60, at[1] + 60], { steps: 12 });
+    await sleep(300);
+    const r1 = await rectOf("note");
+    assert.deepEqual([r1.x - r0.x, r1.y - r0.y, r1.w - r0.w], [60, 60, 0], "the corner of an unselected Tink moved it");
+    await tap(await inside("note", ".card-line", 0.3, 0.5));
+    assert.equal(await js(SELECTED), 1, "selected");
+    at = await corner();
+    await drag(at, [at[0] + 60, at[1] + 60], { steps: 12 });
+    await sleep(300);
+    const r2 = await rectOf("note");
+    assert.deepEqual([r2.x - r1.x, r2.y - r1.y, Math.round(r2.w - r1.w)], [0, 0, 60], "the corner of a selected Tink resized it");
+    // A mouse on a desk takes the corner of a Tink that is not selected, as before.
+    await openApp(1280, 800, false);
+    await setCamera(40, 160, 1);
+    const m0 = await rect("A short note");
+    const mc: Pt = [m0.x + m0.w - 4, m0.y + m0.h - 4];
+    await mouseDrag(mc, [mc[0] + 60, mc[1]]);
+    const m1 = await rect("A short note");
+    assert.deepEqual([Math.round(m1.x - m0.x), Math.round(m1.w - m0.w)], [0, 60], "the mouse resized an unselected Tink");
+  });
+
+  it("22. no serious or critical axe finding on the judge's Field, in the app, the shared view and the editor with its slash menu", async (t) => {
+    if (!AXE || !fs.existsSync(AXE)) {
+      const why = `skipped: axe-core not found${AXE ? ` at ${AXE}` : ""} (set AXE_PATH to axe.min.js to run it)`;
+      console.log(`  22. ${why}`);
+      t.skip(why);
+      return;
+    }
     const src = fs.readFileSync(AXE, "utf8");
     const run = async (session: string) => {
       await js(src, session);
@@ -956,6 +1148,13 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await openJ9(390, 844, true);
     await sleep(400);
     assert.deepEqual(await run(frame), [], "the shared view");
+    await openApp(320, 568);
+    await tap(await spot("#btn-add-card"));
+    await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
+    await send("Input.insertText", { text: "/" });
+    await until(`!!document.querySelector("#studio-popover .slash-menu")`, "the slash menu");
+    await sleep(300);
+    assert.deepEqual(await run(page), [], "the editor with its slash menu, 320x568");
   });
 
   it("23. when one of two fingers lifts the other pans, a finger landing again goes on with the pinch, and all up ends it", async () => {
@@ -1027,7 +1226,9 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       js<string | null>(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.getBoundingClientRect().width > 0); if (!el) return "missing"; const r = el.getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2; for (const [dx, dy] of ${ways}) { const h = document.elementFromPoint(cx + dx, cy + dy); if (!h || !(h === el || el.contains(h))) return (h ? (h.className || h.tagName) : "nothing") + " at " + dx + "," + dy; } return null; })()`, session);
     await openJ9(390, 844);
     await setCamera(30, 140, 1);
-    assert.equal(await answers(`.field-card[data-card-id="code"] > .resize-handle`), null, "an unselected Tink's resize corner");
+    await tap(await inside("code", null, 0.3, 0.15));
+    assert.equal(await answers(`.field-card[data-card-id="code"] > .resize-handle`), null, "a selected Tink's resize corner");
+    await tap([320, 420]);
     await setCamera(30 - 320, 200 - 940, 1);
     for (const sel of ['.kind-chat [data-action="chat-focus"]', ".kind-chat .chat-title-btn", ".kind-chat .scope-chip"]) assert.equal(await answers(sel), null, sel);
     await setCamera(30, 140, 1);
@@ -1035,14 +1236,24 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await setCamera(30, 140 - 1300 + 60, 1);
     await tap(await js<Pt>(`(() => { const r = document.querySelector(".field-box .box-header").getBoundingClientRect(); return [r.left + 100, r.top + r.height / 2]; })()`));
     await until(`!!document.querySelector(".box-colors .swatch")`, "the box colours");
-    // Side by side, each dot answers 32 px; above the row here is the long note's edge, which is that Tink's.
-    assert.equal(await answers(".box-colors .swatch:nth-child(3)", page, "[[-15, 0], [15, 0], [0, 15]]"), null, "a box colour dot");
+    // Side by side, each dot answers 32 px; the long note's edge above the row is not a finger's to take.
+    assert.equal(await answers(".box-colors .swatch:nth-child(3)"), null, "a box colour dot");
     await setCamera(30, 140 - 720, 1);
     await tap(await inside("pic", "img", 0.5, 0.5));
     await until(`!!document.querySelector('.img-tool-btn[aria-label="View full image"]')`, "the picture's tools");
     assert.equal(await answers(`.img-tool-btn[aria-label="View full image"]`), null, "View full image");
     await openApp(844, 390);
     assert.equal(await answers("#zoom-readout"), null, "the zoom readout held sideways");
+    // The shared view's byline and Report, on a phone; the dot between them is not a control. The
+    // pill's edge is 15 px below their middle, so their 32 px reach from 17 above to 14 below.
+    await openJ9(390, 844, true);
+    // The shared Field is a frame of its own here: it is told about the finger too, as a phone's is.
+    await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, frame);
+    await sleep(200);
+    const tall = "[[-15, 0], [15, 0], [0, -17], [0, 14]]";
+    assert.equal(await answers("#pill-top-left .tk-by", frame, tall), null, "shared by");
+    assert.equal(await answers("#pill-top-left .tk-head button.tk-report", frame, tall), null, "Report beside the byline");
+    assert.equal(await js(`document.querySelector("#pill-top-left .tk-dot").matches("button, a, .tk-report")`, frame), false, "the dot");
   });
 
   it("26. the page is as tall as the window, and two taps of one finger edit a Tink without the browser's dblclick", async () => {

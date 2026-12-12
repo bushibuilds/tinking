@@ -50,6 +50,10 @@ import {
   runsOnComputer,
   updateIncidentWireDom,
   type RenderHandlers,
+  SCROLL_X,
+  SCROLL_XY,
+  SCROLL_Y,
+  SCROLLERS,
 } from "./render.js";
 import { MacroCanvasRenderer } from "./macro-canvas.js";
 import { filterCommands, matchCommand, type CommandInfo } from "../engine/commands.js";
@@ -416,7 +420,7 @@ function syncVisualViewport(): void {
   if (Math.abs(vv.scale - 1) > 0.01) return;
   kbPx = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
   // The keyboard closed: a window the browser scrolled to show the caret goes back to the top.
-  if (!kbPx && (scrollY || scrollX)) scrollTo(0, 0);
+  if (kbPx === 0 && (window.scrollY || window.scrollX)) window.scrollTo(0, 0);
   const st = document.documentElement.style;
   st.setProperty("--kb", `${kbPx}px`);
   st.setProperty("--vvh", `${Math.round(vv.height)}px`);
@@ -2099,7 +2103,13 @@ function fitStudio(): void {
   pop.classList.remove("tight", "tight-wide");
   ta.style.height = "";
   const room = (window.visualViewport?.height ?? window.innerHeight) - 16;
-  if (kbHidden() === 0 || pop.scrollHeight <= room) return;
+  if (kbHidden() === 0) return;
+  // The room above the keyboard decides: tight when it cannot hold the editor, or the slash menu's
+  // first three rows.
+  const rows = slashEl ? [...slashEl.children].slice(0, 3) : [];
+  const third = rows[rows.length - 1]?.getBoundingClientRect();
+  const menuShort = Boolean(third && slashEl && third.bottom > slashEl.getBoundingClientRect().bottom + 1);
+  if (pop.scrollHeight <= room && !menuShort) return;
   // Tight (template.html): the text box shrinks first, to one line, then the menu, to two rows.
   pop.classList.add("tight");
   pop.classList.toggle("tight-wide", Boolean(slashEl) && window.innerWidth >= 600);
@@ -2283,7 +2293,8 @@ function refreshSlash(): void {
   slashItems = items;
   slashIndex = Math.min(slashIndex, items.length - 1);
   if (!slashEl) {
-    slashEl = h("div", { class: "slash-menu", role: "listbox", "aria-label": "Commands" });
+    // It scrolls, so the keyboard can reach it too (arrows from the text box move its choice).
+    slashEl = h("div", { class: "slash-menu", role: "listbox", "aria-label": "Commands", tabindex: "0" });
     slashEl.addEventListener("pointerdown", (e) => e.preventDefault());
     slashEl.addEventListener("click", (e) => {
       const row = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");
@@ -3605,13 +3616,7 @@ function glideHome(cardId: string): void {
   });
 }
 
-/** Every scroller in a Tink: each element the stylesheet gives overflow auto or scroll, by the way it
- *  can scroll. The one list: the touch-action rule is made from it here, and the touch code reads it. */
-const SCROLL_Y =
-  ".chat-transcript,.chat-composer-input,.card-text-scroll,.fw-pdf-pages,.fw-pdf-page-text,.fw-audio-tr-text,.fw-social-text,.fw-doc-excerpt,.fw-unfurl-desc,.agent-prompt-block,.user-resized-h > .card-body,.user-resized-h .fw-social-card";
-const SCROLL_X = ".chat-table-wrap,.fw-code-pre,.fw-math-block";
-const SCROLL_XY = ".chat-code-block pre,.fw-table-scroll,.fw-text-preview,.card-answer,.term-face";
-const SCROLLERS = `${SCROLL_Y},${SCROLL_X},${SCROLL_XY}`;
+// The one list of scrollers (SCROLL_Y, SCROLL_X, SCROLL_XY in render.ts) makes the touch-action rule here.
 {
   // A scroller that goes one way lets the browser pan only that way; one inside another, both ways.
   const sheet = document.styleSheets[0];
@@ -3728,7 +3733,22 @@ new MutationObserver((changes) => {
 }).observe(cardLayer, { childList: true, subtree: true });
 
 /** A finger came down on a scroller that overflows: its first 8 px say whether it scrolls or moves the Tink. */
-let scrollTouch: { e: PointerEvent; x: number; y: number; way: { x: boolean; y: boolean } } | null = null;
+let scrollTouch: { e: PointerEvent; x: number; y: number } | null = null;
+/** A scroller the page moves with the finger (the browser cannot: it is not the one under the finger, or
+ *  the first move was not plainly along it). */
+let fingerScroll: { el: HTMLElement; sideways: boolean; at: number } | null = null;
+
+/** The nearest scroller under t, itself first, that can still scroll the way a finger moved by d
+ *  (sideways or up and down; d > 0 is right or down, which shows what is before). */
+function scrollerFor(t: HTMLElement, sideways: boolean, d: number): HTMLElement | null {
+  for (let el = t.closest<HTMLElement>(SCROLLERS); el; el = el.parentElement?.closest<HTMLElement>(SCROLLERS) ?? null) {
+    if (!/auto|scroll/.test(getComputedStyle(el)[sideways ? "overflowX" : "overflowY"])) continue;
+    const at = sideways ? el.scrollLeft : el.scrollTop;
+    const end = sideways ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight;
+    if (d > 0 ? at > 0 : at < end - 1) return el;
+  }
+  return null;
+}
 /** What the last finger came down on (pointer capture hides it from pointerup). */
 let fingerDownOn: HTMLElement | null = null;
 /** One finger came down in wire mode: a Tink is chosen when it comes up alone. */
@@ -3843,20 +3863,36 @@ function liftTouch(e: PointerEvent): boolean {
 // scrolls it (with its own momentum); across, the page cancels the browser's scroll and moves the Tink.
 const holdTouch = (e: TouchEvent) => {
   const st = scrollTouch;
-  if (st && e.touches.length === 1) {
-    const t = e.touches[0]!;
+  const t = e.touches.length === 1 ? e.touches[0]! : null;
+  if (st && t) {
     const dx = t.clientX - st.x;
     const dy = t.clientY - st.y;
     if (Math.hypot(dx, dy) >= 8) {
       scrollTouch = null;
-      const along = Math.abs(dx) > Math.abs(dy) ? st.way.x : st.way.y;
-      if (!along && e.cancelable) {
-        e.preventDefault();
+      // The larger distance is the way (a tie is up and down). The scroller under the finger scrolls
+      // if it can go that way from where it is, else the nearest one around it that can, else the
+      // finger moves the Tink. Decided once; a scroll that reaches its end stops there.
+      const sideways = Math.abs(dx) > Math.abs(dy);
+      const target = st.e.target as HTMLElement;
+      const el = scrollerFor(target, sideways, sideways ? dx : dy);
+      const plain = Math.abs(sideways ? dx : dy) > Math.abs(sideways ? dy : dx);
+      if (!el) {
+        if (e.cancelable) e.preventDefault();
         onFieldPointerDown(st.e, true);
+      } else if (el !== target.closest(SCROLLERS) || !plain) {
+        // The browser would scroll only the scroller under the finger, and only plainly along it.
+        fingerScroll = { el, sideways, at: sideways ? st.x : st.y };
       }
     }
   }
-  if ((activeDrag || pinch || touchSpent) && e.cancelable) e.preventDefault();
+  const fs = fingerScroll;
+  if (fs && t) {
+    const at = fs.sideways ? t.clientX : t.clientY;
+    if (fs.sideways) fs.el.scrollLeft -= at - fs.at;
+    else fs.el.scrollTop -= at - fs.at;
+    fs.at = at;
+  }
+  if ((activeDrag || pinch || touchSpent || fs) && e.cancelable) e.preventDefault();
 };
 viewport.addEventListener("touchmove", holdTouch, { passive: false });
 
@@ -3886,9 +3922,11 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     scrollTouch = null;
     if (touchPts.size === 1) {
       touchSpent = false;
+      fingerScroll = null;
       selBeforeTouch = { cards: [...selectedCardIds], box: selectedBoxId };
     } else {
       wireTouch = null;
+      fingerScroll = null;
       if (touchPts.size === 2 && !pinch) startPinch();
       return;
     }
@@ -3912,7 +3950,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   if (finger && !moveTink && !sketchDrawMode && !boxDrawMode && target.closest(SCROLLERS)) {
     const way = overflowsUnder(target);
     if (way.x || way.y) {
-      scrollTouch = { e, x: e.clientX, y: e.clientY, way };
+      scrollTouch = { e, x: e.clientX, y: e.clientY };
       return;
     }
   }
@@ -4028,9 +4066,10 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     }
   }
 
-  // 3. Universal Tink Resize Handle (e / s / se)
+  // 3. Universal Tink Resize Handle (e / s / se). A finger resizes only a selected Tink; on any
+  // other, a drag from its edge or corner moves it.
   const resizeCard = target.closest<HTMLElement>("[data-resize-card]");
-  if (resizeCard && !spacePressed) {
+  if (resizeCard && !spacePressed && (!finger || selectedCardIds.has(resizeCard.dataset.resizeCard!))) {
     const cardId = resizeCard.dataset.resizeCard!;
     const dir = (resizeCard.dataset.resizeDir as "e" | "s" | "se" | undefined) || "se";
     const card = spatialIndex.cardById.get(cardId);
@@ -4442,6 +4481,7 @@ viewport.addEventListener("pointerleave", () => {
 viewport.addEventListener("pointercancel", (e) => {
   if (scrollTouch?.e.pointerId === e.pointerId) scrollTouch = null;
   if (wireTouch?.pointerId === e.pointerId) wireTouch = null;
+  if (e.pointerType === "touch") fingerScroll = null;
   if (!liftTouch(e)) abandonDrag();
 });
 
@@ -4451,6 +4491,7 @@ viewport.addEventListener("pointerup", (e) => {
   const wired = wireTouch?.pointerId === e.pointerId ? wireTouch : null;
   scrollTouch = null;
   wireTouch = null;
+  if (e.pointerType === "touch") fingerScroll = null;
   if (liftTouch(e)) return;
   if (wired && tapWireFromId) {
     finishTapWire(wired);
@@ -4493,6 +4534,13 @@ viewport.addEventListener("pointerup", (e) => {
     if (!drag.moved && e.pointerType === "touch") {
       selectOnly(drag.cardId);
       fingerTapped(drag.cardId, e);
+    } else if (e.pointerType === "touch") {
+      // A Tink a finger put down lies on top of what it was put on, as a selected one does after a
+      // mouse (a finger's drop selects nothing). Raised in place: moving it in the page would lose
+      // its scrollers' places and reload anything framed in it.
+      for (const el of document.querySelectorAll<HTMLElement>(".field-card[style*=z-index]")) el.style.zIndex = "";
+      const el = getMountedCardEl(drag.cardId);
+      if (el) el.style.zIndex = "16";
     }
     const card = spatialIndex.cardById.get(drag.cardId);
     const h = card ? measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H : DEFAULT_CARD_H;
@@ -4743,7 +4791,7 @@ let fingerDoubleAt = -1e9;
 function fingerTapped(cardId: string, e: PointerEvent): void {
   const now = performance.now();
   const again = fingerTap.id === cardId && now - fingerTap.t < 300 && Math.hypot(e.clientX - fingerTap.x, e.clientY - fingerTap.y) < 24;
-  fingerTap = { id: again ? "" : cardId, t: now, x: e.clientX, y: e.clientY };
+  fingerTap = again ? { id: "", t: 0, x: 0, y: 0 } : { id: cardId, t: now, x: e.clientX, y: e.clientY };
   if (!again) return;
   fingerDoubleAt = now;
   if (viewing) return;
@@ -7432,7 +7480,7 @@ function canScrollInnerTarget(
     if (deltaX > 0 && hScroll.scrollLeft + hScroll.clientWidth < hScroll.scrollWidth - 1) return true;
   }
   // The scrollers that go up and down: the same list as a finger's (SCROLL_Y and SCROLL_XY).
-  const ys = [SCROLL_Y, SCROLL_XY].join();
+  const ys = `${SCROLL_Y}, ${SCROLL_XY}`;
   let el = t.closest<HTMLElement>(ys);
   // If primarily horizontal swipe over a vertical-only scroller, let the canvas pan horizontally!
   if (el && Math.abs(deltaX) > Math.abs(deltaY) * 1.35 && el.scrollWidth <= el.clientWidth + 1) {
@@ -7552,7 +7600,8 @@ cardLayer.addEventListener("click", (e) => {
   if (link) {
     e.preventDefault();
     e.stopPropagation();
-    if (link.dataset.openUrl) renderHandlers.onOpenLink(link.dataset.openUrl);
+    // The second click of a double click or double tap does not open the link again.
+    if (link.dataset.openUrl && e.detail < 2) renderHandlers.onOpenLink(link.dataset.openUrl);
     return;
   }
   const copy = t.closest<HTMLButtonElement>(".chat-code-copy");
