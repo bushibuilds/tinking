@@ -886,5 +886,6 @@ export async function allowCommand(dataDir: string, o: { address?: string; remov
   const j = jsonOf(a);
   const said = typeof j?.email === "string" ? plainSentence(j.email) : address;
   if (!o.remove) return [`${said} may sign in now.`];
-  return [j?.was === false ? `${said} was not on the list.` : `${said} can no longer ask for a sign-in link.`];
+  if (j?.was === false) return [`${said} was not on the list.`];
+  return [`${said} can no longer sign in. If it has an account, it is signed out everywhere; the account and its Fields are kept.`];
 }

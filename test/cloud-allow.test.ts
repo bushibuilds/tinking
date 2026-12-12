@@ -68,7 +68,7 @@ describe("tinking allow", () => {
     assert.deepEqual(await allowCommand(dataDir, { address: " Ann@Example.com " }), ["ann@example.com may sign in now."]);
     await allowCommand(dataDir, { address: "bo@example.com" });
     assert.deepEqual(await allowCommand(dataDir, { list: true }), ["2 addresses may sign in:", "  ann@example.com", "  bo@example.com"]);
-    assert.deepEqual(await allowCommand(dataDir, { address: "ann@example.com", remove: true }), ["ann@example.com can no longer ask for a sign-in link."]);
+    assert.deepEqual(await allowCommand(dataDir, { address: "ann@example.com", remove: true }), ["ann@example.com can no longer sign in. If it has an account, it is signed out everywhere; the account and its Fields are kept."]);
     assert.deepEqual(await allowCommand(dataDir, { address: "ann@example.com", remove: true }), ["ann@example.com was not on the list."]);
     for (const c of calls) {
       assert.equal(c.path, "/api/allow");
