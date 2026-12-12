@@ -87,7 +87,7 @@ const CSS = `
 .tk-view .brand-link{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .tk-view .tk-head{display:flex;align-items:baseline;min-width:0}
 .tk-view .tk-title{font-weight:600;font-size:13px;max-width:max(120px,calc(100vw - 820px));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px 0 6px}
-.tk-view .tk-head .tk-report{display:none;font-size:12px;color:var(--text-secondary)}
+.tk-view .tk-head :is(.tk-report,.tk-dot){display:none;font-size:12px;color:var(--text-secondary)}
 .tk-view .tk-by{font-size:12px;color:var(--text-secondary);text-decoration:none;white-space:nowrap;padding:0 6px 0 2px}
 .tk-view .tk-by:hover,.tk-view .tk-by:focus-visible{text-decoration:underline}
 .tk-view .tk-count{display:inline-block;text-align:center;font-size:12.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -98,13 +98,15 @@ const CSS = `
 .tk-blocked{display:flex;flex-direction:column;gap:2px;padding:10px 12px;text-decoration:none;color:var(--text-primary);font-size:13px;overflow-wrap:anywhere}
 .tk-blocked span{color:var(--text-secondary);font-size:12px}
 .tk-view .scope-chip{pointer-events:none;cursor:default}
-.tk-view .tk-dot{text-decoration:none;cursor:default;padding:0 0 0 5px}
+.tk-view .tk-dot{padding:0 0 0 5px}
+@media (pointer:coarse){.tk-view .tk-head :is(.tk-by,.tk-report){position:relative}
+.tk-view .tk-head :is(.tk-by,.tk-report)::after{content:"";position:absolute;z-index:1;left:50%;top:-10px;bottom:-8px;width:max(100%,32px);height:auto;transform:translateX(-50%)}}
 @media (max-width:640px){.tk-view .tk-open,.tk-view #pill-top-right .hud-sep.tk-v{display:none}
 .tk-view .tk-mine{margin-left:auto}}
 @media (max-width:720px){.tk-view #pill-bottom-left{display:none!important}
 .tk-view .tk-head{flex-direction:column;align-items:flex-start;flex:1}
 .tk-view .tk-title{max-width:calc(100vw - 90px);padding:0 6px}
-.tk-view .tk-head .tk-report{display:inline}}
+.tk-view .tk-head :is(.tk-report,.tk-dot){display:inline}}
 `;
 
 /** Before anything from the Field is fetched or drawn (called by browser-engine.ts). */
@@ -344,7 +346,7 @@ export function startView(t: ViewTarget, api: ViewApi): void {
     h("span", { class: "tk-title", text: info.title || t.s, title: info.title || t.s }),
     h("span", null,
       h("a", { class: "tk-by", href: `/@${info.by || t.h}`, target: "_top", text: `shared by @${info.by || t.h}` }),
-      h("span", { class: "tk-report tk-dot", text: "· ", "aria-hidden": "true" }),
+      h("span", { class: "tk-dot", text: "· ", "aria-hidden": "true" }),
       repTop,
     ),
   )));

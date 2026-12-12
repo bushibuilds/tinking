@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { startWebServer } from "../src/mcp/web.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
-const PORT = 7464;
+const PORT = Number(process.env.PUBLISH_JS_PORT) || 7464;
 
 function get(pathname: string, host: string): Promise<{ status: number; type: string; cache: string; body: string }> {
   return new Promise((resolve, reject) => {
