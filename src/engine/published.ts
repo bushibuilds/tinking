@@ -924,6 +924,17 @@ function heightWithoutOutput(text: string): number {
 }
 
 /**
+ * Is this output a plain note's own text, said again? (A Tink with no command that ran: its output is its
+ * text.) Then it is kept once: the published form and the stored rows of a live Field leave it out, and
+ * whoever reads them gives it back. A note with a checklist or a file has an output of its own.
+ */
+export function noteOutput(text: string, output: unknown, status: unknown): boolean {
+  if (output !== text || status !== "ran") return false;
+  const p = parseCard(text);
+  return p.kind === "idea" && p.todos.length === 0;
+}
+
+/**
  * What goes up for a local Field, what the Publish dialog says about it, and the files to send.
  * Never: authors, hashes, receipts, sessions, run state, times, defaults, the camera, `scope`,
  * `shell` meta, or what a command Tink printed.
@@ -965,7 +976,8 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
     } else {
       // A run in progress goes up as it rests.
       if (c.status !== "running" && c.status !== "queued") out.status = c.status;
-      if (c.lastOutput !== null && c.lastOutput !== undefined) {
+      // A plain note's output is its own text: it goes up once, as its text (publishedToDocument gives it back).
+      if (c.lastOutput !== null && c.lastOutput !== undefined && !noteOutput(c.text, c.lastOutput, c.status)) {
         // An output that cannot go up (a key that is never allowed, nested too deeply) stays here.
         try {
           out.output = plainJson(c.lastOutput, 0);
@@ -1114,7 +1126,8 @@ export function publishedToDocument(p: PublishedField): FieldDocument {
       author: "imported",
       adoptedHash: null,
       status: finishedStatus(c.status) ?? "idle",
-      lastOutput: c.output === undefined ? null : c.output,
+      // A note that ran went up without its output, which is its text (before, it carried both).
+      lastOutput: c.output !== undefined ? c.output : noteOutput(c.text, c.text, c.status) ? c.text : null,
       lastError: null,
       lastRunAt: null,
       createdAt: EPOCH,
