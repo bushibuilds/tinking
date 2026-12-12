@@ -483,6 +483,22 @@ export class ClientSpatialIndex {
     if (delta.fields !== undefined) {
       snapshot.fields = delta.fields;
     }
+    if (delta.title !== undefined) {
+      if (delta.title) doc.title = delta.title;
+      else delete doc.title;
+    }
+    if (delta.updatedStrokes || delta.deletedStrokeIds) {
+      const gone = new Set(delta.deletedStrokeIds ?? []);
+      const next = new Map((delta.updatedStrokes ?? []).map((s) => [s.id, s]));
+      const strokes = (doc.strokes ?? []).filter((s) => !gone.has(s.id)).map((s) => {
+        const n = next.get(s.id);
+        next.delete(s.id);
+        return n ?? s;
+      });
+      strokes.push(...next.values());
+      if (strokes.length) doc.strokes = strokes;
+      else delete doc.strokes;
+    }
 
     // 1. Deleted cards
     if (delta.deletedCardIds && delta.deletedCardIds.length > 0) {

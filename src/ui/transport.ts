@@ -41,6 +41,10 @@ export interface LocalEngine {
   onRemoteChange(cb: (paths: string[]) => void): void;
   /** Whether this browser is keeping the Fields; called now with the current state, then on each change. */
   onStorageStatus?(cb: (s: StorageStatus) => void): () => void;
+  /** Another page's change, as the change itself (a delta), or the whole Field (a snapshot). */
+  onRemote?(cb: (raw: unknown) => void): void;
+  /** The connection to the Field went (false; `why` when it will not come back) or came back (true). */
+  onConnection?(cb: (ok: boolean, why?: string) => void): void;
 }
 
 /** `ok`: saved; `save-failed`: the last save did not go through (tried again on the next change); `memory-only`: this browser does not let the page save at all. */
@@ -184,7 +188,7 @@ export interface TransportCallbacks {
   onThemeChange?: () => void;
   onError?: (msg: string) => void;
   /** Live-update connection lost (false) or back (true). */
-  onConnection?: (ok: boolean) => void;
+  onConnection?: (ok: boolean, why?: string) => void;
 }
 
 function isFieldSyncDelta(val: unknown): val is FieldSyncDelta {
@@ -360,6 +364,13 @@ export class FieldTransport {
     this.mode = "browser";
     this.canOpenLinks = true;
     this.cb.onModeChange("browser", { canMessage: false, canUpdateContext: false, canOpenLinks: true });
+    engine.onRemote?.((raw) => {
+      const delta = extractDelta(raw);
+      if (delta) return this.cb.onDelta?.(delta);
+      const x = extractSnapshotAndReport(raw);
+      if (x) this.cb.onSnapshot(x.snapshot);
+    });
+    engine.onConnection?.((ok, why) => this.cb.onConnection?.(ok, why));
     // Another tab wrote: reload what this tab shows (never write over it).
     let timer: number | null = null;
     engine.onRemoteChange(() => {

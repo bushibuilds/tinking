@@ -100,6 +100,7 @@ import {
 } from "./wave2-cards.js";
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
 import { IMPORT, VIEW, VIEW_TOP, lockHandlers, runImport, showViewMissing, startView, stopTween, tween } from "./view.js";
+import { LIVE, deleteLive, liveInfo, setLivePublic } from "./live.js";
 
 /** A shared Field, read only, inside the link page's frame (site build): nothing is saved anywhere. */
 const viewing = __SITE__ ? Boolean(VIEW) : false;
@@ -266,6 +267,8 @@ let studioIsNewDraft = false;
 let studioPresetText = "";
 let studioOrigText = "";
 let studioOrigColor: CardColor = "paper";
+/** Where the Tink being edited was when the editor opened (a live Field: put back if someone deletes it meanwhile). */
+let studioOrigPlace: { x: number; y: number; w: number; h: number } | null = null;
 let studioDraftPos = { x: 0, y: 0, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H };
 let studioColor: CardColor = "paper";
 
@@ -1013,10 +1016,40 @@ function optimisticRemoveWire(wireId: string): void {
   );
 }
 
+/**
+ * A live Field: what is under the person's hands (a Tink or box being dragged or resized, a move not
+ * sent yet) stays where this page has it, whatever a change from elsewhere says. Their move lands
+ * when it is sent; the other change is kept for everything else on that Tink.
+ */
+function keepHeld(cards: Card[] | undefined, boxes: Box[] | undefined): void {
+  if (!LIVE) return;
+  const held = new Map<string, { x: number; y: number; w?: number; h?: number }>();
+  const d = activeDrag;
+  const mine = (id: string) => spatialIndex.cardById.get(id) ?? spatialIndex.boxById.get(id);
+  if (d && (d.kind === "card" || d.kind === "resize_card")) held.set(d.cardId, mine(d.cardId)!);
+  if (d && (d.kind === "box" || d.kind === "resize_box")) {
+    held.set(d.boxId, mine(d.boxId)!);
+    if (d.kind === "box") for (const m of d.memberOrigs) held.set(m.id, mine(m.id)!);
+  }
+  for (const { payload: p } of pendingMoveTimers.values()) {
+    const id = p.cardId ?? p.boxId;
+    if (id && typeof p.x === "number" && typeof p.y === "number") held.set(id, { x: p.x, y: p.y, w: p.w, h: p.h });
+  }
+  if (!held.size) return;
+  for (const list of [cards, boxes] as Array<Array<Card | Box> | undefined>) {
+    if (!list) continue;
+    for (let i = 0; i < list.length; i++) {
+      const g = held.get(list[i]!.id);
+      if (g) list[i] = { ...list[i]!, x: g.x, y: g.y, ...(g.w ? { w: g.w } : {}), ...(g.h ? { h: g.h } : {}) };
+    }
+  }
+}
+
 // ---- Transport Bridge ----
 const transport = new FieldTransport(
   {
     onSnapshot(next, report) {
+      keepHeld(next.doc.cards, next.doc.boxes);
       setBootLoading(false);
       const prevField = currentField;
       const prevDocField = snapshot.doc.name;
@@ -1076,6 +1109,7 @@ const transport = new FieldTransport(
       applyPendingCenter();
     },
     onDelta(delta: FieldSyncDelta) {
+      keepHeld(delta.updatedCards, delta.updatedBoxes);
       if (delta.backdrop !== undefined) queueMicrotask(applyBackdrop);
       setBootLoading(false);
       if (delta.field !== currentField) return;
@@ -1112,8 +1146,8 @@ const transport = new FieldTransport(
     onError(msg) {
       showToast(`Error: ${msg}`);
     },
-    onConnection(ok) {
-      transportBadge.textContent = "Offline. Changes may not save.";
+    onConnection(ok, why) {
+      transportBadge.textContent = why ?? (LIVE ? "Offline. Your changes are sent when the connection is back." : "Offline. Changes may not save.");
       transportBadge.classList.toggle("hidden", ok);
       document.getElementById("pill-bottom-left")?.classList.toggle("has-problem", !ok);
     },
@@ -2338,6 +2372,7 @@ function openStudioForExistingCard(card: Card): void {
   studioPresetText = "";
   studioOrigText = card.text;
   studioOrigColor = card.color || "paper";
+  studioOrigPlace = { x: card.x, y: card.y, w: card.w, h: card.h };
   studioColor = card.color || "paper";
   pendingStudioWire = null;
   studioTextarea.placeholder = "Write a Tink (or type / for commands)";
@@ -2716,6 +2751,10 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         .catch((e) => showToast(String(e)));
     } else {
       const existing = spatialIndex.cardById.get(editId);
+      // A live Field: someone else changed this Tink while it was open here (keep theirs beside it),
+      // or deleted it (it comes back, with these words). Nothing is lost without a word.
+      const theirs = LIVE && existing && existing.text !== origText && existing.text !== effectiveText ? { ...existing } : null;
+      const back = LIVE && !existing ? studioOrigPlace : null;
       if (existing) {
         existing.text = effectiveText;
         existing.color = effectiveColor;
@@ -2731,6 +2770,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
               id: editId,
               text: effectiveText,
               color: effectiveColor,
+              ...(back ?? {}),
               ...(overrideW ? { w: overrideW } : {}),
               ...(overrideH ? { h: overrideH } : {}),
               ...(extraMeta ? { meta: extraMeta } : {}),
@@ -2738,6 +2778,10 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           }),
         )
         .then(() => {
+          if (theirs) {
+            void transport.sync({ action: "put_card", field: currentField, card: { text: theirs.text, x: theirs.x + theirs.w + 24, y: theirs.y, w: theirs.w, color: theirs.color } });
+            showToast("Someone changed this Tink while you wrote. Yours is saved; theirs is in a new Tink beside it.");
+          } else if (back) showToast("Someone deleted this Tink while you wrote. It is back, with your words.");
           const unfurled = existing?.meta?.unfurls || {};
           for (const u of urls) {
             if (!unfurled[u]) {
@@ -5214,7 +5258,8 @@ wireDeleteBtn.addEventListener("click", () => {
 
 // ---- HUD Button Events ----
 function syncFieldUrl(): void {
-  if (viewing) return;
+  // A live Field's address is its own (/@h/field): nothing is added to it.
+  if (viewing || LIVE) return;
   if (__SITE__) writePref("tinking:last-field", currentField);
   try {
     const u = new URL(window.location.href);
@@ -6635,7 +6680,29 @@ function openFieldMenu(): void {
   }
   renderList("");
   const title = fieldTitle(currentField);
-  menu.append(
+  if (LIVE) {
+    const live = LIVE;
+    menu.append(
+      h("div", { class: "menu-label", text: `This Field: ${title}` }),
+      menuRow("Rename", () => void renameField()),
+      menuChoice<"private" | "public">("Who can open it", [["private", "Only me"], ["public", "Anyone with the link"]], liveInfo.public ? "public" : "private", (v) => {
+        void setLivePublic(live, v === "public").then(
+          (p) => showToast(p ? "Public: anyone with the link can look at it, not change it." : "Private: only you can open it."),
+          (e) => showToast(engineError("change who can open it", e)),
+        );
+      }),
+      menuRow("Download", () => downloadField()),
+      menuRow("Delete", () => void deleteField(), "danger"),
+      backdropRow(),
+      h("div", { class: "menu-sep", role: "separator" }),
+      menuRow("Your Fields", () => window.location.assign(`/@${live.h}`)),
+      h("div", { class: "menu-sep", role: "separator" }),
+      menuChoice<BackgroundPref>("Pattern", [["dots", "Dots"], ["lines", "Lines"], ["blank", "Blank"]], backgroundPref(), applyBackground),
+      menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
+      h("div", { class: "menu-sep", role: "separator" }),
+      h("p", { class: "menu-foot", text: `Saved at ${location.host} as you work.` }),
+    );
+  } else menu.append(
     list,
     menuRow("New Field", () => void newField()),
     menuRow("Drop doorway to another Field…", () => void createFieldPortalCard()),
@@ -6820,6 +6887,17 @@ async function restoreHello(): Promise<void> {
 async function deleteField(): Promise<void> {
   const old = currentField;
   const t = fieldTitle(old);
+  if (LIVE) {
+    const sure = await ask({ title: `Delete “${t}”?`, message: `“${t}” is deleted from tinking.app, with its pictures and files. This cannot be undone.`, ok: "Delete Field", danger: true });
+    if (!sure) return;
+    try {
+      await deleteLive(LIVE);
+      window.location.assign(`/@${LIVE.h}`);
+    } catch (e) {
+      showToast(engineError("delete the Field", e));
+    }
+    return;
+  }
   const yes = await ask({
     title: `Delete “${t}”?`,
     message: __SITE__
@@ -7123,6 +7201,8 @@ function showStampPopover(stamp: HTMLElement, pinned: boolean): void {
   if (!card) return;
   const who = card.author === "imported" ? "imported" : card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
   const info = stampInfo(stamp.dataset.stamp as Card["status"] | "needs_install", who, card.lastError);
+  // A Field in the cloud runs nothing that needs a computer, and says so.
+  if (LIVE && stamp.dataset.stamp === "needs_install") info.sentence = "Running needs a computer, and that is not here yet. Install Tinking to run it on yours.";
   if (!info.sentence) return;
   openPopover(stamp, (el) => {
     el.append(h("p", { text: info.sentence }));
@@ -7449,7 +7529,7 @@ function setupSite(): void {
   const install = h("button", { id: "btn-install", class: "btn primary", type: "button", title: "Run AI cards on your computer", text: "Install" });
   install.addEventListener("click", openInstallDialog);
   btnRun.before(install);
-  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  if ("serviceWorker" in navigator && location.protocol !== "file:" && !LIVE) {
     void navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
 }

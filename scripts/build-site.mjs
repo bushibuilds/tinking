@@ -36,7 +36,9 @@ const root = path.resolve(import.meta.dirname, "..");
 // Make it yours add 5.6 KB, which put the page at 200.9 KB with the website's first-visit Field. Publishing
 // itself was kept out of the page (dist/publish.js). Where to trim next: that first-visit Field carries about
 // 40 KB of pictures; the harness catalog (10 KB before compression) cannot run in a browser.
-const BUDGET_BROTLI = 204 * 1024;
+// Raised from 204 KB to 207 KB on 2026-12-11, for a Field that lives in the cloud (live-engine.ts, the change
+// deltas, the page's guards for another person's change): about 2.2 KB brotli with the website's first-visit Field.
+const BUDGET_BROTLI = 207 * 1024;
 
 const { values: flags } = parseArgs({
   options: {

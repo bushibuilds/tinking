@@ -6533,6 +6533,37 @@ export class FieldStore {
     return false;
   }
 
+  /** Gives a Field a new title and keeps its id (a Field whose id is its address keeps it). */
+  retitleField(id: string, to: string): { id: string; title: string; doc: FieldDocument } {
+    assertFieldId(id);
+    const title = to.trim().slice(0, 120);
+    if (!title) throw new FieldRefusal("A Field needs a name.");
+    if (!this.fieldExists(id)) throw new Error(`No Field named ${id}.`);
+    const doc = withFieldLock(this.dataDir, id, () => {
+      const d = this.load(id);
+      d.title = title;
+      return this.writeDoc(d, false, false);
+    });
+    this.writeFieldTitle(id, title);
+    return { id, title, doc };
+  }
+
+  /**
+   * Sets the stored revision, nothing else: for a host that counts one revision per accepted
+   * change however many saves the change made. No undo step, no marks.
+   */
+  pinRevision(fieldName: string, revision: number): void {
+    const safe = sanitizeFieldName(fieldName);
+    const doc = this.loadReadOnly(safe);
+    if (doc.revision === revision) return;
+    doc.revision = revision;
+    const filePath = this.fieldPath(safe);
+    const rawJson = doc.cards.length > 1000 ? JSON.stringify(doc) : JSON.stringify(doc, null, 2);
+    fs.writeFileSync(filePath, rawJson, "utf8");
+    const st = fs.statSync(filePath);
+    this.docCache.set(safe, { mtimeMs: st.mtimeMs, size: st.size, rawJson, doc });
+  }
+
   renameField(fromId: string, to: string): { id: string; title: string; doc: FieldDocument } {
     assertFieldId(fromId);
     const title = to.trim().slice(0, 120);
@@ -6544,15 +6575,7 @@ export class FieldStore {
       throw new FieldRefusal(RENAME_WHILE_RUNNING);
     }
 
-    if (toId === fromId) {
-      const doc = withFieldLock(this.dataDir, fromId, () => {
-        const d = this.load(fromId);
-        d.title = title;
-        return this.writeDoc(d, false, false);
-      });
-      this.writeFieldTitle(fromId, title);
-      return { id: fromId, title, doc };
-    }
+    if (toId === fromId) return this.retitleField(fromId, title);
     if (this.fieldExists(toId)) {
       throw new FieldRefusal(`A Field named "${toId}" already exists.`);
     }

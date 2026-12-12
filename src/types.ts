@@ -725,4 +725,10 @@ export interface FieldSyncDelta {
   costUsd?: number;
   /** Whether the engine holds a change that Redo would re-apply. */
   canRedo?: boolean;
+  /** Ink strokes drawn or changed, and taken away (a change made on another page). */
+  updatedStrokes?: FieldStroke[];
+  deletedStrokeIds?: string[];
+  /** The Field's title after the change; null when it has none. */
+  title?: string | null;
+  fieldTitles?: Record<string, string>;
 }
