@@ -25,11 +25,7 @@ import type { LocalEngine } from "./transport.js";
 import { liveInfo, type LiveTarget } from "./live.js";
 
 /** An error whose text is the plain line itself (a page shows `String(e)`). */
-class Plain extends Error {
-  override toString(): string {
-    return this.message;
-  }
-}
+const plain = (m: string) => Object.assign(new Error(m), { toString: () => m });
 
 interface Pending {
   id: string;
@@ -50,10 +46,12 @@ const MAX_HELD = 500;
 const RATE = 50;
 const READS = new Set(["get", "search", "peek_field", "report_heights"]);
 /** What only a computer runs: refused here, as the object refuses it, so nothing says it ran and nothing moves. */
-const RUNS = new Set(["run_card", "cancel_card", "follow_up", "chat_send", "reset_session", "set_auto_pause"]);
+const RUNS = /^(run_card|cancel_card|follow_up|chat_send|reset_session|set_auto_pause)$/;
+/** Where the copy made while cut off is kept (in memory). */
+const OFF = "/live-offline";
 const RUNNING = "Running needs a computer, and that is not here yet.";
 /** What a new thing's id is fixed in, by request. */
-const MADE: Record<string, [string, string]> = { put_card: ["card", "cards"], put_box: ["box", "boxes"], put_wire: ["wire", "wires"], put_stroke: ["stroke", "strokes"] };
+const MADE = /^put_(card|box|wire|stroke)$/;
 const enc = encodeURIComponent;
 /** The base of a change: a hash of the text the person began it on (live-core.js baseOf, the same). */
 const baseOf = (s: string) => {
@@ -61,16 +59,12 @@ const baseOf = (s: string) => {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
   return (h >>> 0).toString(16);
 };
-type Sc = {
-  doc?: Sc; revision?: unknown; cards?: Array<{ id: string; text: string; x: number; y: number }>; boxes?: Array<{ id: string; title: string }>;
-  updatedCards?: Sc["cards"]; updatedBoxes?: Sc["boxes"];
-};
+type Item = { id: string; text?: string; title?: string; x?: number; y?: number };
+type Sc = { doc?: Sc; revision?: unknown; cards?: Item[]; boxes?: Item[]; updatedCards?: Item[]; updatedBoxes?: Item[] };
 
-export function createLiveEngine(
-  t: LiveTarget,
-  socketPath = `/api/live/${enc(t.h)}/${enc(t.s)}/socket`,
-): LocalEngine {
+export function createLiveEngine(t: LiveTarget): LocalEngine {
   const base = `/api/live/${enc(t.h)}/${enc(t.s)}`;
+  const socketPath = `${base}/socket`;
   const me = Math.random().toString(36).slice(2, 10);
   let n = 0;
   let ws: WebSocket | null = null;
@@ -87,50 +81,30 @@ export function createLiveEngine(
   let onNotice: ((line: string, keep?: string) => void) | null = null;
   // What this page has of each Tink (its text and place) and box (its title): from the object, and from
   // this page's own changes as they are made. An edit or a delete goes with the base it was made on.
-  const known = new Map<string, { t: string; x: number; y: number }>();
-  const titles = new Map<string, string>();
+  // A Tink deleted elsewhere stays here: an edit of it brings it back where it stood.
+  const known = new Map<string, Item>();
   /** What a reply or a change brings (and, for the answer to this page's own request, its revision). */
   const learn = (v: unknown, own?: boolean) => {
     const o = v as Sc | null;
     const d = o?.doc;
     const r = o?.revision ?? d?.revision;
     if (own && typeof r === "number") rev = r;
-    if (d?.cards) {
-      known.clear();
-      titles.clear();
-    }
-    for (const c of d?.cards ?? o?.updatedCards ?? []) known.set(c.id, { t: c.text, x: c.x, y: c.y });
-    for (const b of d?.boxes ?? o?.updatedBoxes ?? []) titles.set(b.id, b.title);
-    // A Tink deleted elsewhere is kept here: an edit of it brings it back where it stood.
+    if (d?.cards) known.clear();
+    for (const c of [...(d?.cards ?? o?.updatedCards ?? []), ...(d?.boxes ?? o?.updatedBoxes ?? [])]) known.set(c.id, c);
   };
   const deliver = (v: unknown) => v && (learn(v), onRemote?.(v));
   /** The base, given now (when the person makes the change): the page's baseText (an editor's text when it opened) or what it has. */
   const stamp = (tool: string, b: Record<string, unknown>) => {
     const was = b.baseText;
     delete b.baseText;
-    if (tool !== "app_sync") return;
-    const c = b.card as { id?: string; text?: unknown } | undefined;
-    const id = String(c?.id ?? b.cardId ?? b.boxId);
-    const k = known.get(id);
-    const set = (x: string | undefined) => {
-      const v = typeof was === "string" ? was : x;
-      if (v !== undefined) b.base = baseOf(v);
-    };
-    switch (b.action) {
-      case "put_card":
-        if (!c?.id || typeof c.text !== "string") return;
-        set(k?.t);
-        if (k) b.place = { x: k.x, y: k.y };
-        return void known.set(id, { x: k?.x ?? 0, y: k?.y ?? 0, t: c.text });
-      case "delete_card":
-        return set(k?.t);
-      case "set_box":
-        if (typeof b.title !== "string") return;
-        set(titles.get(id));
-        return void titles.set(id, b.title);
-      case "delete_box":
-        set(titles.get(id));
-    }
+    const a = String(b.action), box = a.endsWith("box"), c = b.card as Item | undefined;
+    const id = String(c?.id ?? b.cardId ?? b.boxId), k = known.get(id);
+    const now = box ? b.title : c?.text;
+    if (tool !== "app_sync" || !/^(put_card|delete_card|set_box|delete_box)$/.test(a) || (c && !c.id) || (a[0] !== "d" && typeof now !== "string")) return;
+    const v = typeof was === "string" ? was : box ? k?.title : k?.text;
+    if (v !== undefined) b.base = baseOf(v);
+    if (c && k) b.place = { x: k.x, y: k.y };
+    if (a[0] !== "d") known.set(id, { ...k, id, [box ? "title" : "text"]: now });
   };
   let docOf: (() => unknown) | null = null;
   /** This page's own copy of the Field while cut off (the engine on the browser host, in memory). */
@@ -196,7 +170,7 @@ export function createLiveEngine(
       copy = null;
       onConn?.(false, gone ?? undefined);
       if (gone) {
-        for (const p of queue.splice(0)) if (!p.local) p.reject(new Plain(gone));
+        for (const p of queue.splice(0)) if (!p.local) p.reject(plain(gone));
         return;
       }
       wait = Math.min(wait * 2, 5000);
@@ -207,7 +181,7 @@ export function createLiveEngine(
   /** The object refused a change: the person is told, and the page takes the Field again. */
   const refused = (p: Pending, error: string) => {
     if (p.local) tell(error);
-    else p.reject(new Plain(error));
+    else p.reject(plain(error));
     if (p.change) resync = true;
   };
 
@@ -274,12 +248,8 @@ export function createLiveEngine(
       readyDone();
     } else if (m.t === "bye") {
       gone = m.why || "This Field is not here.";
-      // The object closes its side; this side lets go at once too.
-      try {
-        ws?.close();
-      } catch {
-        /* closed already */
-      }
+      // The object closes its side; this side lets go at once too (close() without a code never throws).
+      ws?.close();
     }
   }
 
@@ -294,11 +264,7 @@ export function createLiveEngine(
     // Cut off now: a change made from here on is made on a copy of what the page shows at that moment.
     copy = null;
     s.onclose = s.onmessage = s.onopen = null;
-    try {
-      s.close();
-    } catch {
-      /* closed already */
-    }
+    s.close();
     onConn?.(false);
     if (retry === null) retry = window.setTimeout(connect, wait);
   };
@@ -335,25 +301,26 @@ export function createLiveEngine(
   async function offline(tool: string, body: Record<string, unknown>): Promise<unknown> {
     const read = tool === "app_sync" && READS.has(String(body.action));
     // A read is answered from the copy when there is one; it is not sent later.
-    if (read) return copy ? handlePageRequest(copy, tool, { ...body, field: t.s }, { dataDir: "/live-offline" }) : push(tool, body, false);
+    if (read) return copy ? handlePageRequest(copy, tool, { ...body, field: t.s }, { dataDir: OFF }) : push(tool, body, false);
     const shown = docOf?.() as { name?: string } | undefined;
     if (!copy) {
       if (!shown) return push(tool, body, false);
-      const dir = "/live-offline";
-      fs.rmSync(dir, { recursive: true, force: true });
-      fs.mkdirSync(`${dir}/fields`, { recursive: true });
-      fs.writeFileSync(`${dir}/fields/${t.s}.field.json`, JSON.stringify({ ...shown, name: t.s }));
-      copy = new FieldStore(dir);
+      fs.rmSync(OFF, { recursive: true, force: true });
+      copy = new FieldStore(OFF);
+      fs.writeFileSync(`${OFF}/fields/${t.s}.field.json`, JSON.stringify({ ...shown, name: t.s }));
     }
     const mine: Record<string, unknown> = { ...body, field: t.s };
-    const made = MADE[String(body.action)];
-    const before = made ? new Set((copy.loadReadOnly(t.s) as unknown as Record<string, Array<{ id: string }>>)[made[1]]?.map((x) => x.id)) : null;
-    const answer = await handlePageRequest(copy, tool, mine, { dataDir: "/live-offline" });
+    // put_card makes a card (in "cards"), put_box a box (in "boxes")...
+    const one = MADE.exec(String(body.action))?.[1];
+    const made = one && [one, one === "box" ? "boxes" : `${one}s`];
+    const ids = () => (copy!.loadReadOnly(t.s) as unknown as Record<string, Array<{ id: string }>>)[made![1]!] ?? [];
+    const before = made ? new Set(ids().map((x) => x.id)) : null;
+    const answer = await handlePageRequest(copy, tool, mine, { dataDir: OFF });
     learn((answer as { structuredContent?: unknown } | null)?.structuredContent);
     if (made && before) {
-      const item = mine[made[0]] as { id?: string } | undefined;
-      const fresh = (copy.loadReadOnly(t.s) as unknown as Record<string, Array<{ id: string }>>)[made[1]]?.filter((x) => !before.has(x.id)) ?? [];
-      if (item && !item.id && fresh.length === 1) mine[made[0]] = { ...item, id: fresh[0]!.id };
+      const item = mine[made[0]!] as { id?: string } | undefined;
+      const fresh = ids().filter((x) => !before.has(x.id));
+      if (item && !item.id && fresh.length === 1) mine[made[0]!] = { ...item, id: fresh[0]!.id };
     }
     resync = true;
     return push(tool, mine, true, false, answer);
@@ -387,15 +354,15 @@ export function createLiveEngine(
   window.setTimeout(readyDone, 4000);
 
   function send(tool: string, body: Record<string, unknown>): Promise<unknown> {
-    if (gone) return Promise.reject(new Plain(gone));
-    if (tool === "app_run_ui" || (tool === "app_sync" && RUNS.has(String(body.action)))) return Promise.reject(new Plain(RUNNING));
+    if (gone) return Promise.reject(plain(gone));
+    if (tool === "app_run_ui" || (tool === "app_sync" && RUNS.test(String(body.action)))) return Promise.reject(plain(RUNNING));
     if (earlyGet && tool === "app_sync" && body.action === "get") {
       const p = earlyGet;
       earlyGet = null;
       return p;
     }
     if (queue.length >= MAX_HELD)
-      return Promise.reject(new Plain("Too many changes are waiting. Wait for the connection."));
+      return Promise.reject(plain("Too many changes are waiting."));
     body = { ...body };
     stamp(tool, body);
     if (!up) return offline(tool, body);
@@ -404,7 +371,7 @@ export function createLiveEngine(
 
   /** A file goes up over HTTP first (the socket takes 1 MB at most), then its Tink is made with its id. */
   async function upload(body: Record<string, unknown>): Promise<unknown> {
-    if (!up) throw new Plain("Files go up when the connection is back.");
+    if (!up) throw plain("Files go up when the connection is back.");
     const bin = atob(String(body.base64Data || ""));
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -420,9 +387,9 @@ export function createLiveEngine(
       },
     });
     if (!res.ok)
-      throw new Plain(
+      throw plain(
         ((await res.json().catch(() => null)) as { error?: string } | null)
-          ?.error || "The file could not be sent.",
+          ?.error || "That did not work.",
       );
     const { base64Data: _drop, ...rest } = body;
     return send("app_upload_asset", { ...rest, assetId });

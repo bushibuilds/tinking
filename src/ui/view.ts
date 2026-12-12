@@ -480,10 +480,7 @@ let say: ((m: string) => void) | null = null;
 /** A line said before the view was ready waits for it. */
 let waiting: string | null = null;
 /** One plain line for the reader (a live Field that stopped following its changes says why). */
-export function viewSay(m: string): void {
-  if (say) say(m);
-  else waiting = m;
-}
+export const viewSay = (m: string) => (say ? say(m) : (waiting = m));
 let said = false;
 
 let onWalkKey: ((key: "next" | "back" | "fit") => void) | null = null;

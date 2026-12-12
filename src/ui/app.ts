@@ -270,7 +270,6 @@ let studioIsNewDraft = false;
 let studioPresetText = "";
 let studioOrigText = "";
 let studioOrigColor: CardColor = "paper";
-/** Where the Tink being edited was when the editor opened (a live Field: put back if someone deletes it meanwhile). */
 let studioDraftPos = { x: 0, y: 0, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H };
 let studioColor: CardColor = "paper";
 
