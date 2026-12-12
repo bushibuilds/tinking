@@ -1156,7 +1156,7 @@ const transport = new FieldTransport(
     onNotice(line, keep) {
       showToast(line);
       // Words the Field had no room for stay in front of the person, to copy.
-      if (keep && !studioOpen) {
+      if (__SITE__ && keep && !studioOpen) {
         const spot = freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
         openStudioForNewCard(spot.x, spot.y, keep);
       }
@@ -2535,6 +2535,11 @@ function consumeAwaitingAutoWire(cards: Card[]): void {
   createOptimisticWire(w.fromId, created.id, w.fromSide, w.toSide);
 }
 
+/** A live Field: a change that comes out of an editor goes with the text the editor opened on (its base, live-engine.ts). */
+function based<T extends object>(b: T, text: string): T {
+  return __SITE__ && LIVE ? { ...b, baseText: text } : b;
+}
+
 function closeStudio(save: boolean, onlyIfDirty = false): void {
   if (!studioOpen) return;
   const text = studioTextarea.value;
@@ -2569,7 +2574,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
       optimisticRemoveCards([editId]);
       renderAll();
       void transport
-        .sync(withClientRev({ action: "delete_card", field: currentField, cardId: editId }))
+        .sync(withClientRev(based({ action: "delete_card", field: currentField, cardId: editId }, origText)))
         .catch((e) => showToast(String(e)));
     });
     return;
@@ -2848,7 +2853,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
       optimisticRemoveCards([editId]);
       renderAll();
       void transport
-        .sync(withClientRev({ action: "delete_card", field: currentField, cardId: editId }))
+        .sync(withClientRev(based({ action: "delete_card", field: currentField, cardId: editId }, origText)))
         .catch((e) => showToast(String(e)));
     } else {
       const existing = spatialIndex.cardById.get(editId);
@@ -2865,7 +2870,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           withClientRev({
             action: "put_card",
             field: currentField,
-            ...(__SITE__ && LIVE ? { baseText: origText } : {}),
+            ...based({}, origText),
             card: {
               id: editId,
               text: effectiveText,
@@ -4909,6 +4914,7 @@ function startBoxTitleEdit(boxId: string): void {
   if (!el || !box || !span) return;
   const input = h("input", { class: "box-title-input", type: "text", "aria-label": "Box name", maxlength: "200" });
   input.value = box.title || "";
+  const was = input.value;
   let done = false;
   const finish = (save: boolean) => {
     if (done) return;
@@ -4918,7 +4924,7 @@ function startBoxTitleEdit(boxId: string): void {
     input.replaceWith(span);
     if (changed) {
       span.textContent = v;
-      renderHandlers.onSetBox(boxId, { title: v });
+      renderHandlers.onSetBox(boxId, based({ title: v }, was));
     }
   };
   input.addEventListener("pointerdown", (ev) => ev.stopPropagation());
@@ -5542,13 +5548,14 @@ studioSave.addEventListener("click", () => closeStudio(true));
 studioCancel.addEventListener("click", () => closeStudio(false));
 studioDelete.addEventListener("click", () => {
   const id = studioCardId;
+  const was = studioOrigText;
   closeStudio(false);
   if (id) {
     selectedCardIds.delete(id);
     optimisticRemoveCards([id]);
     renderAll();
     void transport
-      .sync(withClientRev({ action: "delete_card", field: currentField, cardId: id }))
+      .sync(withClientRev(based({ action: "delete_card", field: currentField, cardId: id }, was)))
       .then(() => showToast("Tink deleted"))
       .catch((e) => showToast(String(e)));
   }
@@ -7054,52 +7061,37 @@ function openFieldMenu(): void {
   }
   renderList("");
   const title = fieldTitle(currentField);
-  if (__SITE__ && LIVE) {
-    const live = LIVE;
-    menu.append(
-      h("div", { class: "menu-label", text: `This Field: ${title}` }),
-      menuRow("Rename", () => void renameField()),
-      menuChoice<"private" | "public">("Who can open it", [["private", "Only me"], ["public", "Anyone with the link"]], liveInfo.public ? "public" : "private", (v) => {
-        void setLivePublic(live, v === "public").then(
+  // A live Field (tinking.app): who can open it, and the owner's Fields, instead of the browser's own rows.
+  const sep = () => h("div", { class: "menu-sep", role: "separator" });
+  menu.append(
+    ...(__SITE__ && LIVE ? [] : [list, menuRow("New Field", () => void newField()), menuRow("Drop doorway to another Field…", () => void createFieldPortalCard()), sep()]),
+    h("div", { class: "menu-label", text: `This Field: ${title}` }),
+    menuRow("Rename", () => void renameField()),
+    __SITE__ && LIVE
+      ? menuChoice<"private" | "public">("Who can open it", [["private", "Only me"], ["public", "Anyone with the link"]], liveInfo.public ? "public" : "private", (v) => {
+        void setLivePublic(LIVE!, v === "public").then(
           (p) => showToast(p ? "Public: anyone with the link can look at it, not change it." : "Private: only you can open it."),
           (e) => showToast(engineError("change who can open it", e)),
         );
-      }),
-      menuRow("Download", () => downloadField()),
-      menuRow("Delete", () => void deleteField(), "danger"),
-      backdropRow(),
-      h("div", { class: "menu-sep", role: "separator" }),
-      menuRow("Your Fields", () => window.location.assign(`/@${live.h}`)),
-      h("div", { class: "menu-sep", role: "separator" }),
-      menuChoice<BackgroundPref>("Pattern", [["dots", "Dots"], ["lines", "Lines"], ["blank", "Blank"]], backgroundPref(), applyBackground),
-      menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
-      h("div", { class: "menu-sep", role: "separator" }),
-      h("p", { class: "menu-foot", text: `Saved at ${location.host} as you work.` }),
-    );
-  } else menu.append(
-    list,
-    menuRow("New Field", () => void newField()),
-    menuRow("Drop doorway to another Field…", () => void createFieldPortalCard()),
-    h("div", { class: "menu-sep", role: "separator" }),
-    h("div", { class: "menu-label", text: `This Field: ${title}` }),
-    menuRow("Rename", () => void renameField()),
-    menuRow("Duplicate", () => void duplicateField()),
+      })
+      : menuRow("Duplicate", () => void duplicateField()),
     menuRow("Download", () => downloadField()),
     ...(__SITE__ || !window.__tinkingPublish ? [] : [window.__tinkingPublish.rows(currentField)]),
     menuRow("Delete", () => void deleteField(), "danger"),
     backdropRow(),
-    h("div", { class: "menu-sep", role: "separator" }),
-    menuRow("Open a file…", openFieldFile),
-    ...(__SITE__ ? [menuRow("Restore the hello Field", () => void restoreHello())] : []),
-    h("div", { class: "menu-sep", role: "separator" }),
+    sep(),
+    ...(__SITE__ && LIVE
+      ? [menuRow("Your Fields", () => window.location.assign(`/@${LIVE!.h}`))]
+      : [menuRow("Open a file…", openFieldFile), ...(__SITE__ ? [menuRow("Restore the hello Field", () => void restoreHello())] : [])]),
+    sep(),
     menuChoice<BackgroundPref>("Pattern", [["dots", "Dots"], ["lines", "Lines"], ["blank", "Blank"]], backgroundPref(), applyBackground),
     menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
-    h("div", { class: "menu-sep", role: "separator" }),
+    sep(),
     h("p", {
       class: "menu-foot",
-      text: __SITE__ ? "Saved in this browser only. Download to keep a copy." : "Saved on this computer in ~/.tinking.",
+      text: __SITE__ && LIVE ? `Saved at ${location.host} as you work.` : __SITE__ ? "Saved in this browser only. Download to keep a copy." : "Saved on this computer in ~/.tinking.",
     }),
-    ...(__SITE__ ? [menuRow("About Tinking", () => window.location.assign(__SITE_ABOUT__))] : []),
+    ...(__SITE__ && !LIVE ? [menuRow("About Tinking", () => window.location.assign(__SITE_ABOUT__))] : []),
   );
   menu.addEventListener("keydown", (e) => {
     if (arrowNav(menu, ".menu-row, .seg-btn, .menu-filter", e)) return;

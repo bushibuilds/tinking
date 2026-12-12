@@ -1073,11 +1073,18 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   it("28. a finger's first move always does something: the scroller under it, one around it, or the Tink", async () => {
     await openJ9(390, 844);
     const T = ".card-text-scroll";
+    // Then wait for what moved to settle (a scroller the browser scrolls itself goes on a little after the lift).
     const moved = async (id: string, sel: string, d: Pt, fy = 0.5) => {
       const r0 = await rectOf(id);
       const at = await inside(id, sel, 0.5, fy);
       await drag(at, [at[0] + d[0], at[1] + d[1]], { steps: 14 });
-      await sleep(300);
+      let last = "";
+      for (let i = 0; i < 40; i++) {
+        await sleep(50);
+        const now = JSON.stringify([await rectOf(id), await placeOf(id, sel)]);
+        if (now === last) break;
+        last = now;
+      }
       const r1 = await rectOf(id);
       return [r1.x - r0.x, r1.y - r0.y];
     };
@@ -1101,13 +1108,18 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     near((await placeOf("long", T))[1]!, over!, 1, "and the text stays at its end");
     // In the middle it scrolls both ways and the Tink stays.
     await setCamera(30 - 60, 140 - 940 - 60, 1);
+    // Here the browser scrolls the note itself: how far an 80 px drag takes it is the browser's (it holds back
+    // its first pixels, then flings on by how fast the last moves came, which a loaded machine changes), so
+    // what is asked is the way and a real part of the drag: 50 to 100 px.
     await setPlace("long", T, 0, 200);
     d = await moved("long", T, [0, -80]);
     assert.deepEqual(d.map(Math.round), [0, 0], "scrolling up left the Tink where it was");
-    near((await placeOf("long", T))[1]!, 280, 10, "the text scrolled on");
+    const on = (await placeOf("long", T))[1]!;
+    assert.ok(on - 200 >= 50 && on - 200 <= 100, `the text scrolled on: ${on} from 200`);
     d = await moved("long", T, [0, 80]);
     assert.deepEqual(d.map(Math.round), [0, 0], "scrolling down left the Tink where it was");
-    near((await placeOf("long", T))[1]!, 200, 10, "the text scrolled back");
+    const back = (await placeOf("long", T))[1]!;
+    assert.ok(on - back >= 50 && on - back <= 100, `the text scrolled back: ${back} from ${on}`);
     // A code block inside a long note, up: the code cannot go that way, the note around it does.
     await setCamera(30 - 1700, 140, 1);
     await js(`(() => { const s = ${CARD("mix")}.querySelector(".card-text-scroll"); const p = s.querySelector(".chat-code-block pre"); s.scrollTop += p.getBoundingClientRect().top - s.getBoundingClientRect().top - 60; })()`);

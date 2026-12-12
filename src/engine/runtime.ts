@@ -6548,22 +6548,6 @@ export class FieldStore {
     return { id, title, doc };
   }
 
-  /**
-   * Sets the stored revision, nothing else: for a host that counts one revision per accepted
-   * change however many saves the change made. No undo step, no marks.
-   */
-  pinRevision(fieldName: string, revision: number): void {
-    const safe = sanitizeFieldName(fieldName);
-    const doc = this.loadReadOnly(safe);
-    if (doc.revision === revision) return;
-    doc.revision = revision;
-    const filePath = this.fieldPath(safe);
-    const rawJson = doc.cards.length > 1000 ? JSON.stringify(doc) : JSON.stringify(doc, null, 2);
-    fs.writeFileSync(filePath, rawJson, "utf8");
-    const st = fs.statSync(filePath);
-    this.docCache.set(safe, { mtimeMs: st.mtimeMs, size: st.size, rawJson, doc });
-  }
-
   renameField(fromId: string, to: string): { id: string; title: string; doc: FieldDocument } {
     assertFieldId(fromId);
     const title = to.trim().slice(0, 120);
