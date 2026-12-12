@@ -857,3 +857,34 @@ async function planOpen(dataDir: string, door: keyof typeof STRIPE_HOSTS, opts: 
     ? [`Opening Stripe's payment page for the ${plan} plan:`, href, "", "When you have paid, `tinking plan` shows it."]
     : ["Opening Stripe's billing page:", href];
 }
+
+// ---------------------------------------------------------------------------------------------
+// Who may sign in while sign-up is closed (the owner's list)
+
+export const ALLOW_USAGE = "Usage: tinking allow <address> | tinking allow --remove <address> | tinking allow --list";
+
+/** `tinking allow`: adds an address to the list, takes one off, or lists them. Returns the lines to print. */
+export async function allowCommand(dataDir: string, o: { address?: string; remove?: boolean; list?: boolean }): Promise<string[]> {
+  const cfg = requireCloud(dataDir);
+  if (o.list) {
+    if (o.address !== undefined || o.remove) throw new CloudRefusal(400, ALLOW_USAGE);
+    const a = await call(`${cfg.api}/api/allow`, "GET", { key: cfg.key });
+    if (a.status !== 200) throw failure(a, cfg.key);
+    const rows = jsonOf(a)?.allowed;
+    const list = Array.isArray(rows) ? rows.filter((r): r is { email: string } => !!r && typeof (r as { email?: unknown }).email === "string") : [];
+    if (!list.length) return ["Nobody is on the list yet."];
+    return [`${list.length === 1 ? "1 address" : `${list.length} addresses`} may sign in:`, ...list.map((r) => `  ${plainSentence(r.email)}`)];
+  }
+  const address = (o.address ?? "").trim();
+  if (!address) throw new CloudRefusal(400, ALLOW_USAGE);
+  const a = await call(`${cfg.api}/api/allow`, o.remove ? "DELETE" : "POST", {
+    key: cfg.key,
+    body: JSON.stringify({ email: address }),
+    headers: { "content-type": "application/json" },
+  });
+  if (a.status !== 200) throw failure(a, cfg.key);
+  const j = jsonOf(a);
+  const said = typeof j?.email === "string" ? plainSentence(j.email) : address;
+  if (!o.remove) return [`${said} may sign in now.`];
+  return [j?.was === false ? `${said} was not on the list.` : `${said} can no longer ask for a sign-in link.`];
+}
