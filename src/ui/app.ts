@@ -2542,14 +2542,15 @@ function based<T extends object>(b: T, text: string): T {
 
 function closeStudio(save: boolean, onlyIfDirty = false): void {
   if (!studioOpen) return;
-  // A live Field cut off holds 500 changes: past that the editor stays open with the words.
-  if (__SITE__ && save && transport.engine?.full?.()) return showToast("Too many changes are waiting. Wait for the connection to come back.");
   const text = studioTextarea.value;
   const trimmed = text.trim();
   const isNew = studioIsNewDraft;
   const preset = studioPresetText;
   const origText = studioOrigText;
   const origColor = studioOrigColor;
+  // A live Field cut off holds 500 changes: past that the editor stays open with the words (one that changed nothing just closes).
+  const untouched = isNew ? !trimmed || (preset && trimmed === preset) : onlyIfDirty && text === origText && studioColor === origColor;
+  if (__SITE__ && save && !untouched && transport.engine?.full?.()) return showToast("Too many changes are waiting. Wait for the connection to come back.");
   const editId = studioCardId;
   const color = studioColor;
   const pos = { ...studioDraftPos };

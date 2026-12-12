@@ -348,6 +348,9 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
   // The page opens even while the first connection is slow: its first request waits for it.
   window.setTimeout(readyDone, 4000);
 
+  /** Cut off with MAX_HELD waiting: no more is held. With a connection, never. */
+  const full = () => !up && queue.length >= MAX_HELD;
+
   function send(tool: string, body: Record<string, unknown>): Promise<unknown> {
     if (gone) return Promise.reject(plain(gone));
     if (tool === "app_run_ui" || (tool === "app_sync" && RUNS.test(String(body.action)))) return Promise.reject(plain(RUNNING));
@@ -356,7 +359,8 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       earlyGet = null;
       return p;
     }
-    if (queue.length >= MAX_HELD)
+    // Only cut off: online, a change goes in line behind what is still being sent (the catch-up).
+    if (full() && !(tool === "app_sync" && READS.has(String(body.action))))
       return Promise.reject(plain("Too many changes are waiting. Wait for the connection to come back."));
     body = { ...body };
     stamp(tool, body);
@@ -395,7 +399,7 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       return tool === "app_upload_asset" ? upload(body) : send(tool, body);
     },
     defaultField: () => t.s,
-    full: () => queue.length >= MAX_HELD,
+    full,
     assetUrl: (id) => `${base}/files/${enc(id)}`,
     onRemoteChange() {},
     onRemote(cb) {

@@ -313,6 +313,38 @@ describe("live engine (the page's side of a Field in the cloud)", { skip: BROWSE
     assert.equal(undone, "Someone changed this Field while you were away, so that was not undone. Look, then try again.");
   });
 
+  it("back with 500 held: while it sends them, a new change is taken (never 'too many'), and goes behind them in order", async () => {
+    const { e, ws, notices } = await engine();
+    const s = ws();
+    s.open();
+    s.close();
+    const held = Array.from({ length: 500 }, (_, i) => e.request("app_sync", { action: "move_card", cardId: `h${i}`, x: i, y: 0 }));
+    assert.equal(e.full?.(), true, "cut off with 500 held: full");
+    await sleep(900);
+    const s2 = ws();
+    s2.open();
+    await tick();
+    assert.equal(s2.reqs().length, 1, "catching up: the first held change is in flight");
+    assert.equal(e.full?.(), false, "with a connection, never full");
+    const fresh: Array<Promise<unknown>> = [];
+    const refused: string[] = [];
+    for (let i = 0; i < 30; i++) fresh.push(e.request("app_sync", { action: "move_card", cardId: `n${i}`, x: i, y: 1 }).catch((x: unknown) => void refused.push(String(x))));
+    assert.deepEqual(refused, [], "no change is refused while online");
+    // Answer each in turn: all 530 go up one at a time, held first, then the new ones, in order.
+    const order: string[] = [];
+    for (let k = 0; k < 530; k++) {
+      for (let w = 0; w < 400 && s2.reqs().length <= k; w++) await sleep(1);
+      const r = s2.reqs()[k]!;
+      order.push(String(r.body!.cardId));
+      if (k === 250) assert.equal(e.full?.(), false, "still not full halfway");
+      s2.say(ok(r.id));
+    }
+    await Promise.all([...held, ...fresh]);
+    assert.deepEqual(order, [...Array.from({ length: 500 }, (_, i) => `h${i}`), ...Array.from({ length: 30 }, (_, i) => `n${i}`)]);
+    assert.deepEqual(refused, []);
+    assert.deepEqual(notices, [], "no line at all");
+  });
+
   it("kept beside but the Field is full: the line is said, the person's words come back with it, and the request does not fail", async () => {
     const { e, ws } = await engine();
     const said: Array<[string, string | undefined]> = [];
