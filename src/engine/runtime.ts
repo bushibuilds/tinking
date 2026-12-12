@@ -5213,6 +5213,15 @@ export class FieldStore {
       supervisor?: DispatchSupervisor;
       epochId?: string;
       excludeRootFromReRun?: boolean;
+      /**
+       * Pure steps only (a Field kept in the cloud, after an AI's change): notes, tables (`/data`
+       * without a file), `/compute`, `?` and the state of an `/ask` are worked out; they need no
+       * computer and touch nothing outside the Field, so they are worked out whoever wrote them.
+       * Every other Tink (a command, an AI, a chat, a file) is left exactly as it is, and so is
+       * everything downstream of it: the run stops there. At most `maxSteps` Tinks and `maxMs` of
+       * work; past either, the Tink it reached says `stopNote` and nothing after it changes.
+       */
+      pure?: { maxSteps: number; maxMs: number; stopNote: string; now?: () => number };
     },
   ): Promise<{ updatedCardIds: string[]; dispatchedCardIds: string[] }> {
     const cwd = opts.cwd ? path.resolve(opts.cwd) : hostCwd();
@@ -5423,12 +5432,34 @@ export class FieldStore {
 
       const disabledWireIds = new Set<string>();
       let mutated = false;
+      // Pure steps only: the Tinks left as they are (they need a computer, or follow one), and the count.
+      const pure = opts.pure;
+      const held = new Set<string>();
+      const clock = pure?.now ?? Date.now;
+      const pureStart = clock();
+      let pureSteps = 0;
 
       for (const id of topoOrder) {
         if (opts.excludeRootFromReRun && rootSet.has(id)) continue;
         const card = cardMap.get(id)!;
         const parsed = parsedMap.get(id)!;
         if (parsed.kind === "result") continue;
+        if (pure) {
+          const after = armedWires.some((w) => w.toId === id && held.has(w.fromId));
+          const isPure =
+            parsed.kind === "idea" || parsed.kind === "compute" || parsed.kind === "condition" || parsed.kind === "ask" ||
+            (parsed.kind === "data" && !parsed.dataFile);
+          if (after || !isPure) {
+            held.add(id);
+            continue;
+          }
+          if (++pureSteps > pure.maxSteps || clock() - pureStart > pure.maxMs) {
+            setCardNotice(card, pure.stopNote);
+            updatedCardIds.push(card.id);
+            mutated = true;
+            break;
+          }
+        }
 
         // Check if exclusive branch was disabled by an upstream condition
         const incomingExec = armedWires.filter(
@@ -5451,6 +5482,7 @@ export class FieldStore {
 
         const trust = computeCardTrust(card, parsed);
         if (
+          !pure &&
           parsed.isActionable &&
           (trust === "proposal" || trust === "changed_since_adopted")
         ) {
