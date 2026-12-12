@@ -278,6 +278,8 @@ export class VoiceNoteRecorder {
 }
 
 const lazyWaveformCache = new Map<string, { waveform: number[]; durationSec: number }>();
+/** One player per audio in a Tink, kept when the Tink is drawn again (a selection does): it plays on, where it was. */
+const players = new Map<string, HTMLAudioElement>();
 const lazyWaveformPending = new Map<string, Promise<{ waveform: number[]; durationSec: number } | null>>();
 
 export function renderAudioWaveformSegment(
@@ -303,7 +305,6 @@ export function renderAudioWaveformSegment(
 
   const playerRow = document.createElement("div");
   playerRow.className = "fw-audio-player";
-  playerRow.addEventListener("pointerdown", (e) => e.stopPropagation());
 
   const playBtn = document.createElement("button");
   playBtn.type = "button";
@@ -313,7 +314,7 @@ export function renderAudioWaveformSegment(
 
   const waveWrap = document.createElement("div");
   waveWrap.className = "fw-wave-bars";
-  waveWrap.title = "Click anywhere on waveform to seek";
+  waveWrap.title = "Tap or click the waveform to seek";
   const barEls: HTMLElement[] = [];
   for (let i = 0; i < bars.length; i++) {
     const b = document.createElement("span");
@@ -327,60 +328,71 @@ export function renderAudioWaveformSegment(
   timeEl.className = "fw-audio-time";
   timeEl.textContent = formatDurationClock(totalDur);
 
-  const audio = document.createElement("audio");
-  audio.preload = "metadata";
-  if (audioUrl) audio.src = audioUrl;
+  const key = `${card.id} ${att.assetId}`;
+  let audio = players.get(key);
+  if (!audio || audio.getAttribute("src") !== (audioUrl ?? null)) {
+    audio = document.createElement("audio");
+    audio.preload = "metadata";
+    if (audioUrl) audio.src = audioUrl;
+    players.set(key, audio);
+  }
+  const player = audio;
 
   const syncProgress = () => {
-    const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : totalDur;
-    const ratio = dur > 0 ? Math.min(1, Math.max(0, audio.currentTime / dur)) : 0;
+    const dur = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : totalDur;
+    const ratio = dur > 0 ? Math.min(1, Math.max(0, player.currentTime / dur)) : 0;
     const litCount = Math.round(ratio * barEls.length);
     for (let i = 0; i < barEls.length; i++) {
       barEls[i]!.classList.toggle("played", i < litCount);
     }
-    timeEl.textContent = audio.paused && audio.currentTime === 0
+    timeEl.textContent = player.paused && player.currentTime === 0
       ? formatDurationClock(dur)
-      : `${formatDurationClock(audio.currentTime)} / ${formatDurationClock(dur)}`;
+      : `${formatDurationClock(player.currentTime)} / ${formatDurationClock(dur)}`;
   };
 
-  audio.addEventListener("loadedmetadata", () => {
-    if (Number.isFinite(audio.duration) && audio.duration > 0) {
-      totalDur = audio.duration;
+  // Handlers by property: the newest drawing of the Tink is the one the player speaks to.
+  player.onloadedmetadata = () => {
+    if (Number.isFinite(player.duration) && player.duration > 0) {
+      totalDur = player.duration;
       syncProgress();
     }
-  });
-  audio.addEventListener("timeupdate", syncProgress);
-  audio.addEventListener("play", () => {
+  };
+  player.ontimeupdate = syncProgress;
+  player.onplay = () => {
     playBtn.textContent = "❚❚";
-  });
-  audio.addEventListener("pause", () => {
+  };
+  player.onpause = () => {
     playBtn.textContent = "▶";
-  });
-  audio.addEventListener("ended", () => {
+  };
+  player.onended = () => {
     playBtn.textContent = "▶";
-    audio.currentTime = 0;
+    player.currentTime = 0;
     syncProgress();
-  });
+  };
+  if (!player.paused) playBtn.textContent = "❚❚";
+  if (player.currentTime > 0) syncProgress();
 
   playBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     if (!audioUrl) return;
-    if (audio.paused) void audio.play().catch(() => {});
-    else audio.pause();
+    if (player.paused) void player.play().catch(() => {});
+    else player.pause();
   });
 
-  waveWrap.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : totalDur;
+  // A press on the bars is the Tink's (it selects, a move drags it); the Field sends this when it came
+  // up where it went down, with where it was.
+  waveWrap.addEventListener("tk-seek", (e) => {
+    const x = (e as CustomEvent<number>).detail;
+    const dur = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : totalDur;
     if (!audioUrl || dur <= 0) return;
     const r = waveWrap.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
-    audio.currentTime = ratio * dur;
+    const ratio = Math.max(0, Math.min(1, (x - r.left) / Math.max(1, r.width)));
+    player.currentTime = ratio * dur;
     syncProgress();
-    if (audio.paused) void audio.play().catch(() => {});
+    if (player.paused) void player.play().catch(() => {});
   });
 
-  playerRow.append(playBtn, waveWrap, timeEl, audio);
+  playerRow.append(playBtn, waveWrap, timeEl, player);
   wrap.appendChild(playerRow);
 
   // Lazy-decode real waveform for dropped audio files that didn't arrive with precomputed peaks
@@ -420,7 +432,6 @@ export function renderAudioWaveformSegment(
   const transcript = (card.meta?.audioTranscript ?? att.textExcerpt ?? "").trim();
   const trBox = document.createElement("div");
   trBox.className = "fw-audio-transcript-wrap";
-  trBox.addEventListener("pointerdown", (e) => e.stopPropagation());
 
   const renderStaticTranscript = () => {
     trBox.innerHTML = "";

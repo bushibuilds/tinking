@@ -310,6 +310,8 @@ type DragState =
       origY: number;
       moved: boolean;
       clickedVideoEl?: HTMLVideoElement | null;
+      /** An audio Tink's waveform it went down on: a still press seeks there. */
+      waveEl?: HTMLElement | null;
     }
   | {
       kind: "box";
@@ -3685,7 +3687,7 @@ function glideHome(cardId: string): void {
   }
 }
 /** What a mouse on a Tink leaves to the browser (selecting text, scrolling): as it was before touch. */
-const MOUSE_KEEPS = ".chat-transcript, .chat-composer, .is-scrollable-text, .fw-doc-excerpt, .card-answer, .fw-table-scroll";
+const MOUSE_KEEPS = ".chat-transcript, .chat-composer, .is-scrollable-text, .fw-doc-excerpt, .card-answer, .fw-table-scroll, .fw-audio-tr-text";
 
 // Fingers on the Field. One finger moves what it lands on; two zoom and pan.
 const touchPts = new Map<number, { x: number; y: number }>();
@@ -4230,6 +4232,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
         origY: card.y,
         moved: false,
         clickedVideoEl: hitVideoEl,
+        waveEl: target.closest<HTMLElement>(".fw-wave-bars"),
       };
       if (hitVideoEl) e.preventDefault();
       viewport.classList.add("is-dragging");
@@ -4619,6 +4622,11 @@ viewport.addEventListener("pointerup", (e) => {
 
   if (drag.kind === "card") {
     if (drag.moved && fingerOnOwn && e.pointerType === "touch") ownMovedAt = performance.now();
+    if (!drag.moved && drag.waveEl) {
+      // A mouse's press selects, which draws the Tink again: the waveform under the pointer now.
+      const wave = drag.waveEl.isConnected ? drag.waveEl : document.elementFromPoint(e.clientX, e.clientY)?.closest(".fw-wave-bars");
+      wave?.dispatchEvent(new CustomEvent("tk-seek", { detail: e.clientX }));
+    }
     if (!drag.moved && drag.clickedVideoEl) {
       if (drag.clickedVideoEl.paused) {
         void drag.clickedVideoEl.play().catch(() => {});

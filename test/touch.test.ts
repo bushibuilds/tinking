@@ -112,7 +112,39 @@ const J9 = {
   boxes: [{ id: "b1", title: "A box", x: 0, y: 1300, w: 320, h: 200, color: "sage", locked: false, author: "user" }],
   wires: [{ id: "w1", from: "note", to: "head", kind: "flow" }],
 };
-const FIELDS: Record<string, unknown> = { touch: TOUCH, j9: J9 };
+// A voice note: 20 s of a quiet tone (8-bit, 4 kHz), with its bars, and a note far to its right.
+function wav(seconds: number, rate = 4000): Buffer {
+  const n = seconds * rate;
+  const b = Buffer.alloc(44 + n);
+  b.write("RIFF", 0);
+  b.writeUInt32LE(36 + n, 4);
+  b.write("WAVEfmt ", 8);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate, 28);
+  b.writeUInt16LE(1, 32);
+  b.writeUInt16LE(8, 34);
+  b.write("data", 36);
+  b.writeUInt32LE(n, 40);
+  for (let i = 0; i < n; i++) b[44 + i] = 128 + Math.round(20 * Math.sin((i * 2 * Math.PI * 220) / rate));
+  return b;
+}
+const VOICE = wav(20);
+const VOICE_ID = `${createHash("sha256").update(VOICE).digest("hex").slice(0, 10)}-voice-note.wav`;
+const VOICE_FIELD = {
+  published: 1,
+  name: "voice",
+  title: "Voice",
+  cards: [
+    { id: "v1", x: 0, y: 0, w: 300, h: 150, text: `A voice note\n[[file:assets/${VOICE_ID}]]`, color: "paper", boxId: null, meta: { attachments: [{ assetId: VOICE_ID, name: "voice-note.wav", mimeType: "audio/wav", sizeBytes: VOICE.length, kind: "audio", durationSec: 20, waveform: Array.from({ length: 44 }, (_, i) => 0.2 + 0.6 * Math.abs(Math.sin(i * 0.4))) }] } },
+    { id: "far", x: 900, y: 0, w: 220, h: 90, text: "Far away", color: "peach", boxId: null },
+  ],
+  boxes: [],
+  wires: [],
+};
+const FIELDS: Record<string, unknown> = { touch: TOUCH, j9: J9, voice: VOICE_FIELD };
 
 // What a fine pointer measured on the page before this work (1280x800, mouse): nothing may change.
 const FINE_BEFORE = {
@@ -139,6 +171,21 @@ function serve(siteDir: string) {
     if (p === "/app/" || p === "/app/sw.js") {
       res.writeHead(200, { "content-type": p.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8", "cache-control": "no-store" });
       res.end(fs.readFileSync(path.join(siteDir, p.endsWith(".js") ? "sw.js" : "index.html")));
+      return;
+    }
+    if (p === `/api/f/tink/voice/files/${VOICE_ID}`) {
+      // A range asked for gets that range, so the browser can seek in what it streams.
+      const m = /bytes=(\d+)-(\d*)/.exec(String(req.headers.range || ""));
+      const head = { "content-type": "audio/wav", "accept-ranges": "bytes", "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin" };
+      if (!m) {
+        res.writeHead(200, { ...head, "content-length": VOICE.length });
+        res.end(VOICE);
+        return;
+      }
+      const a = Number(m[1]);
+      const z = m[2] ? Math.min(Number(m[2]), VOICE.length - 1) : VOICE.length - 1;
+      res.writeHead(206, { ...head, "content-range": `bytes ${a}-${z}/${VOICE.length}`, "content-length": z - a + 1 });
+      res.end(VOICE.subarray(a, z + 1));
       return;
     }
     if (p === `/api/f/tink/j9/files/${PIC_ID}`) {
@@ -1672,5 +1719,124 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await dtap(EMPTY);
     assert.equal(await js(`document.getElementById("studio-popover").classList.contains("open")`, frame), false, "no editor in the shared view");
     assert.equal(await js(`document.querySelectorAll(".field-card").length`, frame), c, "no Tink in the shared view");
+  });
+
+  // ---- A voice note answers as any Tink ----
+  /** The voice Field, in the app (through Make it yours) or the shared view, its audio's length known. */
+  async function openVoice(width: number, height: number, { touch = true, view = false } = {}): Promise<string> {
+    await size(width, height, touch);
+    await send("Storage.clearDataForOrigin", { origin: ORIGIN, storageTypes: "all" });
+    let s = page;
+    if (view) {
+      frame = "";
+      await send("Page.navigate", { url: `${ORIGIN}/@tink/voice` });
+      await until(`!!document.querySelector("#pill-top-right .tk-count")`, "the shared voice Field", () => frame);
+      s = frame;
+    } else await send("Page.navigate", { url: `${ORIGIN}/app/#import=@tink/voice` });
+    await until(`(() => { const a = document.querySelector(".fw-audio-card audio"); return !!a && a.readyState >= 1 && a.duration > 19; })()`, "the voice note, loaded", () => s);
+    await sleep(500);
+    await setCamera(40, 120, 1, s);
+    return s;
+  }
+  const AUDIO = (s = page) => js<{ t: number; paused: boolean }>(`(() => { const a = document.querySelector(".fw-audio-card audio"); return { t: a.currentTime, paused: a.paused }; })()`, s);
+  const stopAudio = (s = page) => js(`(() => { const a = document.querySelector(".fw-audio-card audio"); a.pause(); a.currentTime = 0; })()`, s);
+  const BAR_SHOWN = `getComputedStyle(document.getElementById("card-action-bar")).display !== "none"`;
+  const SEL_IDS = `[...document.querySelectorAll(".field-card.selected")].map((c) => c.dataset.cardId).join()`;
+
+  it("38. a finger on a voice note: a tap on its badge, waveform or time selects it with its bar; a drag from the waveform or the head moves it; a tap on the waveform seeks; play plays without selecting; a double tap edits", async () => {
+    await openVoice(390, 844);
+    const away: Pt = [370, 700];
+    for (const sel of [".fw-audio-badge", ".fw-wave-bars", ".fw-audio-time"]) {
+      await tap(away);
+      assert.equal(await js(SEL_IDS), "", `nothing selected before ${sel}`);
+      await sleep(200);
+      await tap(await inside("v1", sel, 0.3, 0.5));
+      assert.equal(await js(SEL_IDS), "v1", `a tap on ${sel} selects the voice note`);
+      assert.ok(await js(BAR_SHOWN), `a tap on ${sel} brings up the bar`);
+      const a = await AUDIO();
+      if (sel === ".fw-wave-bars") assert.ok(a.t >= 5.5 && a.t <= 9, `a tap 30% along the waveform seeks to 6 s (at ${a.t})`);
+      else assert.equal(a.t, 0, `a tap on ${sel} does not seek`);
+      await stopAudio();
+    }
+    // Drags from the waveform and from the head move it by the finger's distance and do not seek.
+    for (const [sel, fx] of [[".fw-wave-bars", 0.5], [".fw-audio-head", 0.5]] as const) {
+      await tap(away);
+      await sleep(200);
+      const r0 = await rectOf("v1");
+      const from = await inside("v1", sel, fx, 0.5);
+      await drag(from, [from[0], from[1] + 120], { steps: 12 });
+      await sleep(300);
+      const r1 = await rectOf("v1");
+      near(r1.y - r0.y, 120, 2, `a drag from ${sel} moved the voice note down`);
+      near(r1.x, r0.x, 2, `and not sideways (${sel})`);
+      assert.deepEqual(await AUDIO(), { t: 0, paused: true }, `a drag from ${sel} does not seek or play`);
+    }
+    // The play button plays and pauses, and selects nothing.
+    await tap(away);
+    await sleep(200);
+    await tap(await spot(".fw-audio-play-btn"));
+    assert.equal((await AUDIO()).paused, false, "play plays");
+    assert.equal(await js(SEL_IDS), "", "play selects nothing");
+    await tap(await spot(".fw-audio-play-btn"));
+    assert.equal((await AUDIO()).paused, true, "play again pauses");
+    assert.equal(await js(SEL_IDS), "", "nor does pause");
+    await stopAudio();
+    // A double tap on the badge, and on the waveform, opens the editor on it.
+    for (const sel of [".fw-audio-badge", ".fw-wave-bars"]) {
+      await sleep(400);
+      await dtap(await inside("v1", sel, 0.3, 0.5));
+      const e = await leftNow();
+      assert.deepEqual([e.editor, e.text.startsWith("A voice note")], [true, true], `a double tap on ${sel} edits the voice note: ${JSON.stringify(e)}`);
+      await js(`document.getElementById("studio-cancel")?.click() ?? document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
+      await until(`!document.getElementById("studio-popover").classList.contains("open")`, "the editor closed");
+      await stopAudio();
+    }
+    // In the shared view: a tap on the waveform seeks and play plays; nothing edits.
+    const v = await openVoice(390, 844, { view: true });
+    await tap(await inside("v1", ".fw-wave-bars", 0.3, 0.5, v));
+    const a = await AUDIO(v);
+    assert.ok(a.t >= 5.5 && a.t <= 9, `in the shared view a tap seeks (at ${a.t})`);
+    await stopAudio(v);
+    await tap(await spot(".fw-audio-play-btn", v));
+    assert.equal((await AUDIO(v)).paused, false, "in the shared view play plays");
+    await stopAudio(v);
+    await sleep(400);
+    await dtap(await inside("v1", ".fw-audio-badge", 0.3, 0.5, v));
+    assert.equal(await js(`document.getElementById("studio-popover").classList.contains("open")`, v), false, "the shared view edits nothing");
+  });
+
+  it("39. a mouse on a voice note: a click on its badge, waveform or time selects it with its bar; a drag from the waveform or the head moves it; a click on the waveform seeks; play plays without selecting; a double click edits", async () => {
+    await openVoice(1280, 800, { touch: false });
+    const away: Pt = [900, 600];
+    for (const sel of [".fw-audio-badge", ".fw-wave-bars", ".fw-audio-time"]) {
+      await click(away);
+      assert.equal(await js(SEL_IDS), "", `nothing selected before ${sel}`);
+      await click(await inside("v1", sel, 0.3, 0.5));
+      assert.equal(await js(SEL_IDS), "v1", `a click on ${sel} selects the voice note`);
+      assert.ok(await js(BAR_SHOWN), `a click on ${sel} brings up the bar`);
+      const a = await AUDIO();
+      if (sel === ".fw-wave-bars") assert.ok(a.t >= 5.5 && a.t <= 9, `a click 30% along the waveform seeks to 6 s (at ${a.t})`);
+      else assert.equal(a.t, 0, `a click on ${sel} does not seek`);
+      await stopAudio();
+    }
+    for (const sel of [".fw-wave-bars", ".fw-audio-head"]) {
+      await click(away);
+      const r0 = await rectOf("v1");
+      const from = await inside("v1", sel, 0.5, 0.5);
+      await mouseDrag(from, [from[0] + 90, from[1] + 60]);
+      const r1 = await rectOf("v1");
+      assert.deepEqual([Math.round(r1.x - r0.x), Math.round(r1.y - r0.y)], [90, 60], `a drag from ${sel} moved the voice note`);
+      assert.deepEqual(await AUDIO(), { t: 0, paused: true }, `a drag from ${sel} does not seek or play`);
+    }
+    await click(away);
+    await click(await spot(".fw-audio-play-btn"));
+    assert.equal((await AUDIO()).paused, false, "play plays");
+    assert.equal(await js(SEL_IDS), "", "play selects nothing");
+    await click(await spot(".fw-audio-play-btn"));
+    assert.equal((await AUDIO()).paused, true, "play again pauses");
+    await stopAudio();
+    await dclick(await inside("v1", ".fw-audio-badge", 0.3, 0.5));
+    const e = await leftNow();
+    assert.deepEqual([e.editor, e.text.startsWith("A voice note")], [true, true], `a double click on the badge edits the voice note: ${JSON.stringify(e)}`);
   });
 });
