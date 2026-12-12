@@ -23,7 +23,10 @@ const MAX_HELD = 500;
 const MAX_BYTES = 1_000_000;
 const enc = encodeURIComponent;
 
-export function createLiveEngine(t: LiveTarget, socketPath = `/api/live/${enc(t.h)}/${enc(t.s)}/socket`): LocalEngine {
+export function createLiveEngine(
+  t: LiveTarget,
+  socketPath = `/api/live/${enc(t.h)}/${enc(t.s)}/socket`,
+): LocalEngine {
   const base = `/api/live/${enc(t.h)}/${enc(t.s)}`;
   const me = Math.random().toString(36).slice(2, 10);
   let n = 0;
@@ -41,7 +44,11 @@ export function createLiveEngine(t: LiveTarget, socketPath = `/api/live/${enc(t.
 
   /** The revision a reply or a change brings. */
   const note = (v: unknown) => {
-    const o = v as { revision?: unknown; doc?: { revision?: unknown }; snapshot?: { doc?: { revision?: unknown } } } | null;
+    const o = v as {
+      revision?: unknown;
+      doc?: { revision?: unknown };
+      snapshot?: { doc?: { revision?: unknown } };
+    } | null;
     const r = o?.revision ?? o?.doc?.revision ?? o?.snapshot?.doc?.revision;
     if (typeof r === "number") rev = r;
   };
@@ -62,6 +69,10 @@ export function createLiveEngine(t: LiveTarget, socketPath = `/api/live/${enc(t.
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const s = new WebSocket(url.toString());
     ws = s;
+    attach(s);
+  };
+
+  function attach(s: WebSocket): void {
     s.onopen = () => {
       wait = 400;
       up = true;
@@ -71,36 +82,7 @@ export function createLiveEngine(t: LiveTarget, socketPath = `/api/live/${enc(t.
       flush();
       onConn?.(true);
     };
-    s.onmessage = (ev) => {
-      let m: { t?: string; id?: string; ok?: boolean; result?: unknown; error?: string; rev?: number; delta?: unknown; snapshot?: unknown; public?: boolean; why?: string };
-      try {
-        m = JSON.parse(String(ev.data));
-      } catch {
-        return;
-      }
-      if (m.t === "res") {
-        const i = pending.findIndex((p) => p.id === m.id);
-        if (i < 0) return;
-        const [p] = pending.splice(i, 1);
-        if (!m.ok) return p!.reject(new Error(m.error || "That did not work."));
-        const r = m.result as { dup?: boolean; structuredContent?: unknown } | null;
-        if (r && r.dup) return p!.resolve(null);
-        note(r?.structuredContent);
-        p!.resolve(r);
-      } else if (m.t === "change" || m.t === "snap") {
-        if (typeof m.rev === "number") rev = m.rev;
-        onRemote?.(m.t === "change" ? m.delta : m.snapshot);
-      } else if (m.t === "hi" || m.t === "vis") {
-        if (m.t === "hi" && rev === null && typeof m.rev === "number") rev = m.rev;
-        if (typeof m.public === "boolean") {
-          liveInfo.public = m.public;
-          liveInfo.onPublic?.(m.public);
-        }
-        readyDone();
-      } else if (m.t === "bye") {
-        gone = m.why || "This Field is not here.";
-      }
-    };
+    s.onmessage = (ev) => take(ev.data);
     s.onclose = () => {
       if (ws !== s) return;
       up = false;
@@ -113,7 +95,53 @@ export function createLiveEngine(t: LiveTarget, socketPath = `/api/live/${enc(t.
       wait = Math.min(wait * 2, 5000);
       retry = window.setTimeout(connect, wait);
     };
-  };
+  }
+
+  function take(data: unknown): void {
+    let m: {
+      t?: string;
+      id?: string;
+      ok?: boolean;
+      result?: unknown;
+      error?: string;
+      rev?: number;
+      delta?: unknown;
+      snapshot?: unknown;
+      public?: boolean;
+      why?: string;
+    };
+    try {
+      m = JSON.parse(String(data));
+    } catch {
+      return;
+    }
+    if (m.t === "res") {
+      const i = pending.findIndex((p) => p.id === m.id);
+      if (i < 0) return;
+      const [p] = pending.splice(i, 1);
+      if (!m.ok) return p!.reject(new Error(m.error || "That did not work."));
+      const r = m.result as {
+        dup?: boolean;
+        structuredContent?: unknown;
+      } | null;
+      if (r && r.dup) return p!.resolve(null);
+      note(r?.structuredContent);
+      p!.resolve(r);
+    } else if (m.t === "change" || m.t === "snap") {
+      if (typeof m.rev === "number") rev = m.rev;
+      onRemote?.(m.t === "change" ? m.delta : m.snapshot);
+    } else if (m.t === "hi" || m.t === "vis") {
+      if (m.t === "hi" && rev === null && typeof m.rev === "number")
+        rev = m.rev;
+      if (typeof m.public === "boolean") {
+        liveInfo.public = m.public;
+        liveInfo.onPublic?.(m.public);
+      }
+      readyDone();
+    } else if (m.t === "bye") {
+      gone = m.why || "This Field is not here.";
+    }
+  }
 
   // The browser knows first when the line goes: the socket would only find out at its next write.
   // A socket cut this way is let go at once (its close can take long with no line): what it sent and
@@ -142,16 +170,60 @@ export function createLiveEngine(t: LiveTarget, socketPath = `/api/live/${enc(t.
     if (retry !== null) window.clearTimeout(retry);
     connect();
   });
-  connect();
+  // The page's head opened the socket and asked for the Field while the rest of the page was still
+  // coming (build-site.mjs, LIVE_EARLY): that socket is taken over, and its answer is the first "get".
+  let earlyGet: Promise<unknown> | null = null;
+  const early = (
+    window as unknown as { __live?: { ws: WebSocket; q: unknown[] } }
+  ).__live;
+  if (
+    early &&
+    early.ws.readyState <= WebSocket.OPEN &&
+    early.ws.url.endsWith(socketPath)
+  ) {
+    ws = early.ws;
+    earlyGet = new Promise((resolve, reject) => {
+      pending.push({
+        id: "first-get",
+        msg: JSON.stringify({
+          t: "req",
+          id: "first-get",
+          tool: "app_sync",
+          body: { action: "get" },
+        }),
+        resolve,
+        reject,
+        sent: early.ws.readyState === WebSocket.OPEN,
+      });
+    });
+    attach(ws);
+    if (ws.readyState === WebSocket.OPEN) {
+      up = true;
+      for (const d of early.q.splice(0)) take(d);
+    }
+  } else connect();
   // The page opens even while the first connection is slow: its first request waits for it.
   window.setTimeout(readyDone, 4000);
 
   function send(tool: string, body: Record<string, unknown>): Promise<unknown> {
     if (gone) return Promise.reject(new Error(gone));
-    if (pending.length >= MAX_HELD) return Promise.reject(new Error("Offline, with too many changes waiting. Wait for the connection."));
+    if (earlyGet && tool === "app_sync" && body.action === "get") {
+      const p = earlyGet;
+      earlyGet = null;
+      return p;
+    }
+    if (pending.length >= MAX_HELD)
+      return Promise.reject(
+        new Error(
+          "Offline, with too many changes waiting. Wait for the connection.",
+        ),
+      );
     const id = `${me}-${++n}`;
     const msg = JSON.stringify({ t: "req", id, tool, body });
-    if (msg.length > MAX_BYTES) return Promise.reject(new Error("That is too big to send at once: 1 MB at most."));
+    if (msg.length > MAX_BYTES)
+      return Promise.reject(
+        new Error("That is too big to send at once: 1 MB at most."),
+      );
     return new Promise((resolve, reject) => {
       pending.push({ id, msg, resolve, reject, sent: false });
       flush();
@@ -169,9 +241,16 @@ export function createLiveEngine(t: LiveTarget, socketPath = `/api/live/${enc(t.
     const res = await fetch(`${base}/files/${enc(assetId)}`, {
       method: "PUT",
       body: bytes,
-      headers: { "content-type": resolvedMime, "x-sha256": createHash("sha256").update(bytes).digest("hex") },
+      headers: {
+        "content-type": resolvedMime,
+        "x-sha256": createHash("sha256").update(bytes).digest("hex"),
+      },
     });
-    if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error || "The file could not be sent.");
+    if (!res.ok)
+      throw new Error(
+        ((await res.json().catch(() => null)) as { error?: string } | null)
+          ?.error || "The file could not be sent.",
+      );
     const { base64Data: _drop, ...rest } = body;
     return send("app_upload_asset", { ...rest, assetId });
   }
@@ -192,4 +271,3 @@ export function createLiveEngine(t: LiveTarget, socketPath = `/api/live/${enc(t.
     },
   };
 }
-
