@@ -49,6 +49,8 @@ export interface LocalEngine {
   onNotice?(cb: (line: string, keep?: string) => void): void;
   /** How the engine reads the Field the page shows now. */
   useDoc?(get: () => unknown): void;
+  /** No more changes can be held (a live Field cut off): a new one is refused before it is made. */
+  full?(): boolean;
 }
 
 /** `ok`: saved; `save-failed`: the last save did not go through (tried again on the next change); `memory-only`: this browser does not let the page save at all. */

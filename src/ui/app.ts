@@ -2542,6 +2542,8 @@ function based<T extends object>(b: T, text: string): T {
 
 function closeStudio(save: boolean, onlyIfDirty = false): void {
   if (!studioOpen) return;
+  // A live Field cut off holds 500 changes: past that the editor stays open with the words.
+  if (__SITE__ && save && transport.engine?.full?.()) return showToast("Too many changes are waiting. Wait for the connection to come back.");
   const text = studioTextarea.value;
   const trimmed = text.trim();
   const isNew = studioIsNewDraft;

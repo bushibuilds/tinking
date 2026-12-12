@@ -357,10 +357,11 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       return p;
     }
     if (queue.length >= MAX_HELD)
-      return Promise.reject(plain("Too many changes are waiting."));
+      return Promise.reject(plain("Too many changes are waiting. Wait for the connection to come back."));
     body = { ...body };
     stamp(tool, body);
-    if (!up) return offline(tool, body);
+    // Undo and Redo cut off wait for the Field's answer (it may not take them): nothing is said before.
+    if (!up && !/^(un|re)do$/.test(String(body.action))) return offline(tool, body);
     return push(tool, body, false);
   }
 
@@ -394,6 +395,7 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       return tool === "app_upload_asset" ? upload(body) : send(tool, body);
     },
     defaultField: () => t.s,
+    full: () => queue.length >= MAX_HELD,
     assetUrl: (id) => `${base}/files/${enc(id)}`,
     onRemoteChange() {},
     onRemote(cb) {
