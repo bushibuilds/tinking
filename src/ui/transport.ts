@@ -46,7 +46,7 @@ export interface LocalEngine {
   /** The connection to the Field went (false; `why` when it will not come back) or came back (true). */
   onConnection?(cb: (ok: boolean, why?: string) => void): void;
   /** A line for the person that no request of theirs is waiting for (a held change the Field did not take). */
-  onNotice?(cb: (line: string) => void): void;
+  onNotice?(cb: (line: string, keep?: string) => void): void;
   /** How the engine reads the Field the page shows now. */
   useDoc?(get: () => unknown): void;
 }
@@ -194,7 +194,8 @@ export interface TransportCallbacks {
   /** Live-update connection lost (false) or back (true). */
   onConnection?: (ok: boolean, why?: string) => void;
   /** A plain line from the engine for the person. */
-  onNotice?: (line: string) => void;
+  /** keep: the person's words the Field could not take, to copy. */
+  onNotice?: (line: string, keep?: string) => void;
 }
 
 function isFieldSyncDelta(val: unknown): val is FieldSyncDelta {
@@ -378,7 +379,7 @@ export class FieldTransport {
       if (x) this.cb.onSnapshot(x.snapshot);
     });
     engine.onConnection?.((ok, why) => this.cb.onConnection?.(ok, why));
-    engine.onNotice?.((line) => this.cb.onNotice?.(line));
+    engine.onNotice?.((line, keep) => this.cb.onNotice?.(line, keep));
     engine.useDoc?.(() => this.currentDocGetter?.());
     // Another tab wrote: reload what this tab shows (never write over it).
     let timer: number | null = null;

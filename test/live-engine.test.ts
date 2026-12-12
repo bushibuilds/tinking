@@ -222,6 +222,64 @@ describe("live engine (the page's side of a Field in the cloud)", { skip: BROWSE
     assert.equal(up, "Files go up when the connection is back.");
   });
 
+  it("an edit or a delete goes with the base it was made on (the text the page had, or the editor's when it opened); a move carries none", async () => {
+    const { e, ws, notices, remote } = await engine();
+    const s = ws();
+    s.open();
+    const h = (x: string) => {
+      let v = 0x811c9dc5;
+      for (let i = 0; i < x.length; i++) v = Math.imul(v ^ x.charCodeAt(i), 0x01000193);
+      return (v >>> 0).toString(16);
+    };
+    const g = e.request("app_sync", { action: "get" });
+    await tick();
+    s.say(ok(s.reqs()[0]!.id, { doc: { revision: 1, cards: [{ id: "c1", text: "one", x: 5, y: 6 }, { id: "c2", text: "two", x: 0, y: 0 }], boxes: [{ id: "b1", title: "Plan" }] } }));
+    await g;
+    // Someone else's change arrives: what the page has moves on.
+    s.say({ t: "change", rev: 2, delta: { delta: true, revision: 2, updatedCards: [{ id: "c2", text: "A-two", x: 0, y: 0 }] } });
+    const send = async (body: Record<string, unknown>) => {
+      const p = e.request("app_sync", body);
+      await tick();
+      const r = s.reqs().at(-1)!;
+      s.say(ok(r.id));
+      await p;
+      return r.body!;
+    };
+    const ed = await send({ action: "put_card", card: { id: "c1", text: "B-one" } });
+    assert.deepEqual([ed.base, ed.place, ed.baseText], [h("one"), { x: 5, y: 6 }, undefined]);
+    const again = await send({ action: "put_card", card: { id: "c1", text: "B-one!" } });
+    assert.equal(again.base, h("B-one"), "the page's own change is the base of its next");
+    assert.equal((await send({ action: "put_card", baseText: "two", card: { id: "c2", text: "B-two" } })).base, h("two"), "an editor's text when it opened");
+    assert.equal((await send({ action: "move_card", cardId: "c1", x: 1, y: 1 })).base, undefined);
+    assert.equal((await send({ action: "set_box", boxId: "b1", title: "B-plan" })).base, h("Plan"));
+    assert.equal((await send({ action: "delete_card", cardId: "c1" })).base, h("B-one!"));
+    // Kept beside: the person is told, and the page takes the Field again.
+    const p = e.request("app_sync", { action: "put_card", card: { id: "c2", text: "x" } });
+    await tick();
+    const k = s.reqs().at(-1)!;
+    s.say({ t: "res", id: k.id, ok: true, notice: "Someone changed this Tink while you were away. Yours is kept beside it.", result: { structuredContent: { delta: true, revision: 9 } } });
+    await p;
+    await tick();
+    assert.equal(notices.at(-1), "Someone changed this Tink while you were away. Yours is kept beside it.");
+    const get = s.reqs().at(-1)!;
+    assert.equal(get.body!.action, "get");
+    s.say(ok(get.id, { doc: { revision: 9, cards: [] } }));
+    assert.deepEqual(remote.at(-1), { doc: { revision: 9, cards: [] } });
+  });
+
+  it("kept beside but the Field is full: the line is said, the person's words come back with it, and the request does not fail", async () => {
+    const { e, ws } = await engine();
+    const said: Array<[string, string | undefined]> = [];
+    e.onNotice?.((l, keep) => said.push([l, keep]));
+    const s = ws();
+    s.open();
+    const p = e.request("app_sync", { action: "put_card", baseText: "one", card: { id: "c1", text: "my words" } });
+    await tick();
+    s.say({ t: "res", id: s.reqs()[0]!.id, ok: false, error: "This Field is full: 2 MB and 2000 Tinks at most.", keep: "my words" });
+    assert.equal(await p, null);
+    assert.deepEqual(said, [["This Field is full: 2 MB and 2000 Tinks at most.", "my words"]]);
+  });
+
   it("Run says only that running needs a computer, online or cut off, and nothing is sent", async () => {
     const { e, ws } = await engine();
     const s = ws();

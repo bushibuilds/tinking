@@ -46,7 +46,6 @@ interface Pending {
 }
 
 const MAX_HELD = 500;
-const MAX_BYTES = 1_000_000;
 /** Changes sent a second at most (the object takes 60). */
 const RATE = 50;
 const READS = new Set(["get", "search", "peek_field", "report_heights"]);
@@ -56,6 +55,16 @@ const RUNNING = "Running needs a computer, and that is not here yet.";
 /** What a new thing's id is fixed in, by request. */
 const MADE: Record<string, [string, string]> = { put_card: ["card", "cards"], put_box: ["box", "boxes"], put_wire: ["wire", "wires"], put_stroke: ["stroke", "strokes"] };
 const enc = encodeURIComponent;
+/** The base of a change: a hash of the text the person began it on (live-core.js baseOf, the same). */
+const baseOf = (s: string) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16);
+};
+type Sc = {
+  doc?: Sc; revision?: unknown; cards?: Array<{ id: string; text: string; x: number; y: number }>; boxes?: Array<{ id: string; title: string }>;
+  updatedCards?: Sc["cards"]; updatedBoxes?: Sc["boxes"];
+};
 
 export function createLiveEngine(
   t: LiveTarget,
@@ -75,7 +84,54 @@ export function createLiveEngine(
   const sentAt: number[] = [];
   let onRemote: ((raw: unknown) => void) | null = null;
   let onConn: ((ok: boolean, why?: string) => void) | null = null;
-  let onNotice: ((line: string) => void) | null = null;
+  let onNotice: ((line: string, keep?: string) => void) | null = null;
+  // What this page has of each Tink (its text and place) and box (its title): from the object, and from
+  // this page's own changes as they are made. An edit or a delete goes with the base it was made on.
+  const known = new Map<string, { t: string; x: number; y: number }>();
+  const titles = new Map<string, string>();
+  /** What a reply or a change brings (and, for the answer to this page's own request, its revision). */
+  const learn = (v: unknown, own?: boolean) => {
+    const o = v as Sc | null;
+    const d = o?.doc;
+    const r = o?.revision ?? d?.revision;
+    if (own && typeof r === "number") rev = r;
+    if (d?.cards) {
+      known.clear();
+      titles.clear();
+    }
+    for (const c of d?.cards ?? o?.updatedCards ?? []) known.set(c.id, { t: c.text, x: c.x, y: c.y });
+    for (const b of d?.boxes ?? o?.updatedBoxes ?? []) titles.set(b.id, b.title);
+    // A Tink deleted elsewhere is kept here: an edit of it brings it back where it stood.
+  };
+  const deliver = (v: unknown) => v && (learn(v), onRemote?.(v));
+  /** The base, given now (when the person makes the change): the page's baseText (an editor's text when it opened) or what it has. */
+  const stamp = (tool: string, b: Record<string, unknown>) => {
+    const was = b.baseText;
+    delete b.baseText;
+    if (tool !== "app_sync") return;
+    const c = b.card as { id?: string; text?: unknown } | undefined;
+    const id = String(c?.id ?? b.cardId ?? b.boxId);
+    const k = known.get(id);
+    const set = (x: string | undefined) => {
+      const v = typeof was === "string" ? was : x;
+      if (v !== undefined) b.base = baseOf(v);
+    };
+    switch (b.action) {
+      case "put_card":
+        if (!c?.id || typeof c.text !== "string") return;
+        set(k?.t);
+        if (k) b.place = { x: k.x, y: k.y };
+        return void known.set(id, { x: k?.x ?? 0, y: k?.y ?? 0, t: c.text });
+      case "delete_card":
+        return set(k?.t);
+      case "set_box":
+        if (typeof b.title !== "string") return;
+        set(titles.get(id));
+        return void titles.set(id, b.title);
+      case "delete_box":
+        set(titles.get(id));
+    }
+  };
   let docOf: (() => unknown) | null = null;
   /** This page's own copy of the Field while cut off (the engine on the browser host, in memory). */
   let copy: FieldStore | null = null;
@@ -84,17 +140,7 @@ export function createLiveEngine(
   let readyDone: () => void = () => {};
   const ready = new Promise<void>((r) => (readyDone = r));
 
-  /** The revision a reply or a change brings. */
-  const note = (v: unknown) => {
-    const o = v as {
-      revision?: unknown;
-      doc?: { revision?: unknown };
-      snapshot?: { doc?: { revision?: unknown } };
-    } | null;
-    const r = o?.revision ?? o?.doc?.revision ?? o?.snapshot?.doc?.revision;
-    if (typeof r === "number") rev = r;
-  };
-  const tell = (line: string) => onNotice?.(line);
+  const tell = (line: string, keep?: string) => onNotice?.(line, keep);
 
   /** The next request goes when the one before is answered, and changes at RATE a second at most. */
   const pump = () => {
@@ -173,6 +219,8 @@ export function createLiveEngine(
       result?: unknown;
       error?: string;
       retry?: number;
+      notice?: string;
+      keep?: string;
       rev?: number;
       delta?: unknown;
       snapshot?: unknown;
@@ -195,10 +243,18 @@ export function createLiveEngine(
         return pump();
       }
       queue.splice(i, 1);
-      if (!m.ok) refused(p, m.error || "That did not work.");
-      else {
+      // Made on what someone had changed since: kept beside, or not done. The person is told, and the page
+      // takes the Field again. Refused even so (a full Field): their words come back to them to copy.
+      if (m.notice || m.keep !== undefined) {
+        tell(m.notice || m.error!, m.keep);
+        resync = true;
+        if (!m.ok) p.resolve(null);
+      }
+      if (!m.ok) {
+        if (m.keep === undefined) refused(p, m.error || "That did not work.");
+      } else {
         const r = m.result as { dup?: boolean; structuredContent?: unknown } | null;
-        if (r && !r.dup) note(r.structuredContent);
+        if (r && !r.dup) learn(r.structuredContent, true);
         if (p.local) {
           // The page showed its own answer already: the object's replaces it.
           if (r && !r.dup && r.structuredContent) onRemote?.(r.structuredContent);
@@ -207,7 +263,7 @@ export function createLiveEngine(
       pump();
     } else if (m.t === "change" || m.t === "snap") {
       if (typeof m.rev === "number") rev = m.rev;
-      onRemote?.(m.t === "change" ? m.delta : m.snapshot);
+      deliver(m.t === "change" ? m.delta : m.snapshot);
     } else if (m.t === "hi" || m.t === "vis") {
       if (m.t === "hi" && rev === null && typeof m.rev === "number")
         rev = m.rev;
@@ -249,24 +305,21 @@ export function createLiveEngine(
   window.addEventListener("offline", drop);
   window.addEventListener("online", () => {
     if (up || gone) return;
-    if (retry !== null) window.clearTimeout(retry);
-    retry = null;
-    wait = 400;
     if (ws) drop();
     if (retry !== null) window.clearTimeout(retry);
+    wait = 400;
     connect();
   });
 
   /** Puts a request in line. own: made by this engine (the page takes what it brings through onRemote). */
   function push(tool: string, body: Record<string, unknown>, local: boolean, own = false, answer?: unknown): Promise<unknown> {
+    // (Over 1 MB, the object refuses it in its own words.)
     const id = `${me}-${++n}`;
-    const msg = JSON.stringify({ t: "req", id, tool, body });
-    if (msg.length > MAX_BYTES) return Promise.reject(new Plain("That is too big to send at once: 1 MB at most."));
     const change = !(tool === "app_sync" && READS.has(String(body.action)));
     return new Promise((resolve, reject) => {
       queue.push({
         id, tool, body, change, local, after: 0, sent: false,
-        resolve: own ? (r) => onRemote?.((r as { structuredContent?: unknown } | null)?.structuredContent) : resolve,
+        resolve: own ? (r) => deliver((r as { structuredContent?: unknown } | null)?.structuredContent) : resolve,
         reject: own ? (e) => tell(String(e)) : reject,
       });
       if (local) resolve(answer);
@@ -296,6 +349,7 @@ export function createLiveEngine(
     const made = MADE[String(body.action)];
     const before = made ? new Set((copy.loadReadOnly(t.s) as unknown as Record<string, Array<{ id: string }>>)[made[1]]?.map((x) => x.id)) : null;
     const answer = await handlePageRequest(copy, tool, mine, { dataDir: "/live-offline" });
+    learn((answer as { structuredContent?: unknown } | null)?.structuredContent);
     if (made && before) {
       const item = mine[made[0]] as { id?: string } | undefined;
       const fresh = (copy.loadReadOnly(t.s) as unknown as Record<string, Array<{ id: string }>>)[made[1]]?.filter((x) => !before.has(x.id)) ?? [];
@@ -341,7 +395,9 @@ export function createLiveEngine(
       return p;
     }
     if (queue.length >= MAX_HELD)
-      return Promise.reject(new Plain("Offline, with too many changes waiting. Wait for the connection."));
+      return Promise.reject(new Plain("Too many changes are waiting. Wait for the connection."));
+    body = { ...body };
+    stamp(tool, body);
     if (!up) return offline(tool, body);
     return push(tool, body, false);
   }

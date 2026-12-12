@@ -271,7 +271,6 @@ let studioPresetText = "";
 let studioOrigText = "";
 let studioOrigColor: CardColor = "paper";
 /** Where the Tink being edited was when the editor opened (a live Field: put back if someone deletes it meanwhile). */
-let studioOrigPlace: { x: number; y: number; w: number; h: number } | null = null;
 let studioDraftPos = { x: 0, y: 0, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H };
 let studioColor: CardColor = "paper";
 
@@ -1054,23 +1053,6 @@ function keepHeld(cards: Card[] | undefined, boxes: Box[] | undefined): void {
   }
 }
 
-/** A live Field: what this page last saved into a Tink's text (to know when someone saved over it). */
-let lastSaved: { id: string; text: string; at: number } | null = null;
-/**
- * A live Field: someone saved the Tink I had just saved, and their page put my words in a new Tink
- * beside it (closeStudio). When that new Tink arrives here, I am told in one line.
- */
-function wordsMoved(cards: Card[] | undefined): void {
-  const mine = lastSaved;
-  if (!mine || !cards || Date.now() - mine.at > 120_000) return;
-  const now = spatialIndex.cardById.get(mine.id);
-  if (!now || now.text === mine.text) return;
-  if (cards.some((c) => !spatialIndex.cardById.has(c.id) && c.text === mine.text)) {
-    lastSaved = null;
-    showToast("Someone saved this Tink just after you. Your words are in a new Tink beside it.");
-  }
-}
-
 // ---- Transport Bridge ----
 const transport = new FieldTransport(
   {
@@ -1135,7 +1117,6 @@ const transport = new FieldTransport(
       applyPendingCenter();
     },
     onDelta(delta: FieldSyncDelta) {
-      if (__SITE__ && LIVE) wordsMoved(delta.updatedCards);
       keepHeld(delta.updatedCards, delta.updatedBoxes);
       if (delta.backdrop !== undefined) queueMicrotask(applyBackdrop);
       setBootLoading(false);
@@ -1173,8 +1154,13 @@ const transport = new FieldTransport(
     onError(msg) {
       showToast(`Error: ${msg}`);
     },
-    onNotice(line) {
+    onNotice(line, keep) {
       showToast(line);
+      // Words the Field had no room for stay in front of the person, to copy.
+      if (keep && !studioOpen) {
+        const spot = freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
+        openStudioForNewCard(spot.x, spot.y, keep);
+      }
     },
     onConnection(ok, why) {
       transportBadge.textContent = why ?? (__SITE__ && LIVE ? "Offline. Your changes are sent when the connection is back." : "Offline. Changes may not save.");
@@ -2489,7 +2475,6 @@ function openStudioForExistingCard(card: Card): void {
   studioPresetText = "";
   studioOrigText = card.text;
   studioOrigColor = card.color || "paper";
-  studioOrigPlace = { x: card.x, y: card.y, w: card.w, h: card.h };
   studioColor = card.color || "paper";
   pendingStudioWire = null;
   studioTextarea.placeholder = "Write a Tink (or type / for commands)";
@@ -2868,10 +2853,8 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         .catch((e) => showToast(String(e)));
     } else {
       const existing = spatialIndex.cardById.get(editId);
-      // A live Field: someone else changed this Tink while it was open here (keep theirs beside it),
-      // or deleted it (it comes back, with these words). Nothing is lost without a word.
-      const theirs = __SITE__ && LIVE && existing && existing.text !== origText && existing.text !== effectiveText ? { ...existing } : null;
-      const back = __SITE__ && LIVE && !existing ? studioOrigPlace : null;
+      // A live Field: the edit goes with the text it was begun on, and the Field keeps both when someone
+      // else changed it meanwhile (it says so); deleted meanwhile, it comes back where it stood (live-engine.ts).
       if (existing) {
         existing.text = effectiveText;
         existing.color = effectiveColor;
@@ -2883,11 +2866,11 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           withClientRev({
             action: "put_card",
             field: currentField,
+            ...(__SITE__ && LIVE ? { baseText: origText } : {}),
             card: {
               id: editId,
               text: effectiveText,
               color: effectiveColor,
-              ...(back ?? {}),
               ...(overrideW ? { w: overrideW } : {}),
               ...(overrideH ? { h: overrideH } : {}),
               ...(extraMeta ? { meta: extraMeta } : {}),
@@ -2895,11 +2878,6 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           }),
         )
         .then(() => {
-          if (__SITE__ && LIVE) lastSaved = { id: editId, text: effectiveText, at: Date.now() };
-          if (theirs) {
-            void transport.sync({ action: "put_card", field: currentField, card: { text: theirs.text, x: theirs.x + theirs.w + 24, y: theirs.y, w: theirs.w, color: theirs.color } });
-            showToast("Someone changed this Tink while you wrote. Yours is saved; theirs is in a new Tink beside it.");
-          } else if (back) showToast("Someone deleted this Tink while you wrote. It is back, with your words.");
           const unfurled = existing?.meta?.unfurls || {};
           for (const u of urls) {
             if (!unfurled[u]) {
