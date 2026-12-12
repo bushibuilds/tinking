@@ -98,9 +98,15 @@ export function readingOrder(p: { cards: OrderCard[]; wires: OrderWire[] }): str
 
   const heading = [...cards].sort(byYX).find((c) => /^# /.test((c.text ?? "").split("\n", 1)[0] ?? ""));
   walk((heading ?? reading.find((c) => !hasSource(c)) ?? reading[0]!).id);
+  // Two places in the reading, each only ever moving on (what is visited stays visited), so a Field of
+  // many unconnected Tinks is read in one pass, not once per Tink.
+  let free = 0;
+  let any = 0;
   for (;;) {
     // The next unvisited Tink in reading position whose source (if any) is not waiting to place it.
-    const next = reading.find((c) => !visited.has(c.id) && !hasSource(c)) ?? reading.find((c) => !visited.has(c.id));
+    while (free < reading.length && (visited.has(reading[free]!.id) || hasSource(reading[free]!))) free++;
+    while (any < reading.length && visited.has(reading[any]!.id)) any++;
+    const next = reading[free] ?? reading[any];
     if (!next) break;
     walk(next.id);
   }
