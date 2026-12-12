@@ -960,9 +960,12 @@ button.btn{min-height:44px;min-width:44px}
 #studio-popover.tight > *{flex-shrink:0}
 #studio-popover.tight button.btn{min-height:32px}
 #studio-popover.tight .studio-footer{position:sticky;bottom:-6px;z-index:1;padding-bottom:6px;background:var(--bg-elevated)}
-#studio-popover.open.tight-wide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 8px;align-content:start;left:calc(8px + var(--sl)) !important;width:calc(100vw - 16px - var(--sl) - var(--sr));max-width:720px}
+/* Side by side: the menu gets the wider column and one-line rows, so two fit beside the text; it stays
+   in view when the text column scrolls. */
+#studio-popover.open.tight-wide{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:0 8px;align-content:start;left:calc(8px + var(--sl)) !important;width:calc(100vw - 16px - var(--sl) - var(--sr));max-width:720px}
 #studio-popover.tight-wide > *{grid-column:1;margin-bottom:4px}
-#studio-popover.tight-wide > .slash-menu{grid-column:2;grid-row:1 / span 8;margin:0;min-height:0;max-height:calc(var(--vvh) - 31px)}
+#studio-popover.tight-wide > .slash-menu{grid-column:2;grid-row:1 / span 8;margin:0;min-height:0;max-height:calc(var(--vvh) - 31px);position:sticky;top:0;align-self:start}
+#studio-popover.tight-wide .slash-sum{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 dialog.fw-dialog{top:max(0px,calc(100% - var(--kb,0px) - var(--vvh,100%)));bottom:var(--kb,0px);max-height:calc(var(--vvh,100vh) - 24px)}
 #toast{margin-bottom:var(--kb,0px)}
 }

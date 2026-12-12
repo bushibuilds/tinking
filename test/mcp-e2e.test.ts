@@ -81,9 +81,10 @@ describe("MCP E2E — bundled bin/tinking.mjs stdio server", () => {
       assert.ok("text" in htmlContent && typeof htmlContent.text === "string");
       const byteSize = Buffer.byteLength(htmlContent.text, "utf8");
       assert.ok(byteSize > 1000, "canvas.html should be non-trivial");
-      // What a phone downloads: the page compressed with brotli at its best.
+      // What a phone downloads: the page compressed with brotli at its best. Raised from 132,000 to
+      // 133,000 on 2026-12-11 for the phone-touch fixes.
       const brotli = zlib.brotliCompressSync(Buffer.from(htmlContent.text, "utf8"), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }).length;
-      assert.ok(brotli < 132_000, `canvas.html is ${brotli} bytes with brotli, over 132,000`);
+      assert.ok(brotli < 133_000, `canvas.html is ${brotli} bytes with brotli, over 133,000`);
       // What a phone has to read through before the app starts: the page as it is. Raised from 512 KiB
       // to 528 KiB on 2026-12-11 for the phone-touch work; the brotli line above (what a phone
       // downloads) is the one that counts.

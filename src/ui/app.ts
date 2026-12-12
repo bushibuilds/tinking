@@ -50,7 +50,6 @@ import {
   runsOnComputer,
   updateIncidentWireDom,
   type RenderHandlers,
-  SCROLL_X,
   SCROLL_XY,
   SCROLL_Y,
   SCROLLERS,
@@ -2094,31 +2093,81 @@ function syncStudioAgentBar(): void {
 
 /** Where the editor sat before a keyboard lifted it. */
 let studioRestTop: string | null = null;
+/** The height the slash menu needs to show its first n rows whole: sizes only, never where it is scrolled. */
+function menuRowsHeight(menu: HTMLElement, n: number): number {
+  const rows = [...menu.children].slice(0, n) as HTMLElement[];
+  const cs = getComputedStyle(menu);
+  const px = (v: string) => parseFloat(v) || 0;
+  return (
+    rows.reduce((sum, r) => sum + r.offsetHeight, 0) +
+    px(cs.rowGap) * Math.max(0, rows.length - 1) +
+    px(cs.paddingTop) + px(cs.paddingBottom) + px(cs.borderTopWidth) + px(cs.borderBottomWidth)
+  );
+}
+
+/** Where a row lies in the menu's content (0 is its top, whatever the menu is scrolled to). */
+function rowTop(menu: HTMLElement, row: HTMLElement): number {
+  return row.getBoundingClientRect().top - menu.getBoundingClientRect().top - menu.clientTop + menu.scrollTop;
+}
+/** Whether a row lies whole inside the menu's seen part. */
+function rowSeen(menu: HTMLElement, row: HTMLElement): boolean {
+  const top = rowTop(menu, row);
+  return top >= menu.scrollTop - 1 && top + row.offsetHeight <= menu.scrollTop + menu.clientHeight + 1;
+}
+/** The menu's place as a person left it: at its end, or the first row seen (even in part), and whether
+ *  its chosen row was seen. Read when it scrolls, before a keyboard's new height changes its size. */
+type MenuPlace = { end: boolean; first: HTMLElement | undefined; active: HTMLElement | null; activeSeen: boolean };
+let menuPlace: MenuPlace | null = null;
+function readMenuPlace(menu: HTMLElement): MenuPlace {
+  const active = menu.querySelector<HTMLElement>(".slash-row.active");
+  return {
+    end: menu.scrollTop > 0 && menu.scrollTop >= menu.scrollHeight - menu.clientHeight - 1,
+    first: ([...menu.children] as HTMLElement[]).find((r) => rowTop(menu, r) + r.offsetHeight > menu.scrollTop + 1),
+    active,
+    activeSeen: Boolean(active && rowSeen(menu, active)),
+  };
+}
+
 /** With a keyboard open, the editor fits what is seen: the text box gives way first (to one line), then
- *  the slash menu (to two rows); past that the editor scrolls, Save held at its foot. Held sideways, the
- *  menu goes beside the text. */
+ *  the slash menu (to two rows); past that the editor scrolls, Save held at its foot. When one line,
+ *  two rows and Save cannot stand one above the other and the window is 480 px wide or more, the menu
+ *  goes beside the text. Sizes decide (the seen height, a line of text, menu rows, Save), never where
+ *  anything is scrolled; a refit keeps the menu's place and its chosen row in view. */
 function fitStudio(): void {
   const pop = studioPopover;
   const ta = studioTextarea;
+  const menu = slashEl;
+  // The menu's place: at its end, or its first row seen comes back whole at its top.
+  const place = menu ? (menuPlace ?? readMenuPlace(menu)) : null;
   pop.classList.remove("tight", "tight-wide");
   ta.style.height = "";
   const room = (window.visualViewport?.height ?? window.innerHeight) - 16;
-  if (kbHidden() === 0) return;
-  // The room above the keyboard decides: tight when it cannot hold the editor, or the slash menu's
-  // first three rows.
-  const rows = slashEl ? [...slashEl.children].slice(0, 3) : [];
-  const third = rows[rows.length - 1]?.getBoundingClientRect();
-  const menuShort = Boolean(third && slashEl && third.bottom > slashEl.getBoundingClientRect().bottom + 1);
-  if (pop.scrollHeight <= room && !menuShort) return;
+  const keepMenu = () => {
+    if (!menu || !place) return;
+    const { active } = place;
+    if (place.end) menu.scrollTop = menu.scrollHeight;
+    else if (place.first?.isConnected) menu.scrollTop = rowTop(menu, place.first) - (parseFloat(getComputedStyle(menu).paddingTop) || 0);
+    if (active?.isConnected && place.activeSeen && !rowSeen(menu, active)) {
+      const top = rowTop(menu, active);
+      menu.scrollTop = top < menu.scrollTop ? top : top + active.offsetHeight - menu.clientHeight;
+    }
+  };
+  if (kbHidden() === 0) return keepMenu();
+  // Tight when the editor does not fit, or the menu is given less than its first three rows.
+  const menuShort = Boolean(menu && menu.offsetHeight < menuRowsHeight(menu, 3) - 1);
+  if (pop.scrollHeight <= room && !menuShort) return keepMenu();
   // Tight (template.html): the text box shrinks first, to one line, then the menu, to two rows.
   pop.classList.add("tight");
-  pop.classList.toggle("tight-wide", Boolean(slashEl) && window.innerWidth >= 600);
+  if (menu && window.innerWidth >= 480) {
+    // Stacked, the editor needs everything but the text box and the menu, one line of text and two rows.
+    const line = parseFloat(getComputedStyle(ta).minHeight) || 0;
+    const stacked = pop.scrollHeight + (pop.offsetHeight - pop.clientHeight) - ta.offsetHeight + line - menu.offsetHeight + menuRowsHeight(menu, 2);
+    pop.classList.toggle("tight-wide", stacked > room + 1);
+  }
   const over = pop.scrollHeight - room;
   if (over > 0) ta.style.height = `${ta.offsetHeight - over}px`;
-  if (pop.scrollHeight > room) {
-    pop.scrollTop = ta.offsetTop - 6;
-    slashEl?.querySelector<HTMLElement>(".slash-row.active")?.scrollIntoView({ block: "nearest" });
-  }
+  if (pop.scrollHeight > room) pop.scrollTop = ta.offsetTop - 6;
+  keepMenu();
 }
 
 function clampStudio(): void {
@@ -2276,6 +2325,7 @@ function closeSlash(): void {
   if (!slashEl) return;
   slashEl.remove();
   slashEl = null;
+  menuPlace = null;
   slashItems = [];
   slashTyped = null;
   clampStudio();
@@ -2296,12 +2346,15 @@ function refreshSlash(): void {
     // It scrolls, so the keyboard can reach it too (arrows from the text box move its choice).
     slashEl = h("div", { class: "slash-menu", role: "listbox", "aria-label": "Commands", tabindex: "0" });
     slashEl.addEventListener("pointerdown", (e) => e.preventDefault());
+    slashEl.addEventListener("scroll", (e) => (menuPlace = readMenuPlace(e.currentTarget as HTMLElement)), { passive: true });
     slashEl.addEventListener("click", (e) => {
       const row = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");
       if (row) insertCommand(slashItems[Number(row.dataset.i)]);
     });
     studioTextarea.after(slashEl);
   }
+  // New rows: the place is read afresh from them.
+  menuPlace = null;
   slashEl.replaceChildren(
     ...items.map((c, i) =>
       h(
@@ -3616,18 +3669,19 @@ function glideHome(cardId: string): void {
   });
 }
 
-// The one list of scrollers (SCROLL_Y, SCROLL_X, SCROLL_XY in render.ts) makes the touch-action rule here.
+// The one list of scrollers (SCROLLERS in render.ts) makes the touch-action rule here. A scroller lets
+// the browser pan only the ways it overflows now (data-pan, set when its Tink is drawn, below), or one
+// around it in the same Tink does; one that does not overflow is no scroller, and a finger moves its Tink.
 {
-  // A scroller that goes one way lets the browser pan only that way; one inside another, both ways.
   const sheet = document.styleSheets[0];
   const v = "#canvas-viewport";
-  for (const [sel, ta] of [
-    [`:is(${SCROLL_Y})`, "pan-y"],
-    [`:is(${SCROLL_X})`, "pan-x"],
-    [`:is(${SCROLL_XY})`, "pan-x pan-y"],
-    [`:is(${SCROLLERS}) :is(${SCROLLERS})`, "pan-x pan-y"],
+  for (const [way, ta] of [
+    ["y", "pan-y"],
+    ["x", "pan-x"],
+    ["xy", "pan-x pan-y"],
   ]) {
-    sheet?.insertRule(`${v} ${sel},${v} ${sel} *{touch-action:${ta};overscroll-behavior:contain}`, sheet.cssRules.length);
+    const sel = `[data-pan="${way}"]`;
+    sheet?.insertRule(`${v} :is(${SCROLLERS})${sel},${v} ${sel} *{touch-action:${ta};overscroll-behavior:contain}`, sheet.cssRules.length);
   }
 }
 /** What a mouse on a Tink leaves to the browser (selecting text, scrolling): as it was before touch. */
@@ -3713,24 +3767,36 @@ function overflowsUnder(t: HTMLElement, only = false): { x: boolean; y: boolean 
   return way;
 }
 
-// A scroller that overflows takes keyboard focus; one that does not is no tab stop. Looked at when a
-// Tink is drawn (a resize draws it again), a moment after, never per frame.
+// A scroller that overflows takes keyboard focus and lets a finger pan it the ways it overflows (or a
+// scroller around it in the Tink does: data-pan, read by the touch-action rule above); one that does not
+// is no tab stop and no scroller. Looked at when a Tink is drawn (a resize draws it again) or a picture
+// in it arrives, a moment after, never per frame.
 const drawnTinks: Node[] = [];
 let drawnTimer = 0;
-new MutationObserver((changes) => {
-  for (const m of changes) drawnTinks.push(...m.addedNodes);
+function lookAgain(nodes: Iterable<Node>): void {
+  drawnTinks.push(...nodes);
   drawnTimer ||= window.setTimeout(() => {
     drawnTimer = 0;
     for (const t of drawnTinks.splice(0)) {
-      if (!(t instanceof HTMLElement)) continue;
+      if (!(t instanceof HTMLElement) || !t.isConnected) continue;
       for (const el of [t.closest<HTMLElement>(SCROLLERS), ...t.querySelectorAll<HTMLElement>(SCROLLERS)]) {
-        const way = el && overflowsUnder(el, true);
-        if (way?.x || way?.y) el!.tabIndex = 0;
-        else el?.removeAttribute("tabindex");
+        if (!el) continue;
+        const own = overflowsUnder(el, true);
+        if (own.x || own.y) el.tabIndex = 0;
+        else el.removeAttribute("tabindex");
+        const way = overflowsUnder(el);
+        const pan = `${way.x ? "x" : ""}${way.y ? "y" : ""}`;
+        if (pan) el.dataset.pan = pan;
+        else delete el.dataset.pan;
       }
     }
   }, 150);
+}
+new MutationObserver((changes) => {
+  for (const m of changes) lookAgain(m.addedNodes);
 }).observe(cardLayer, { childList: true, subtree: true });
+cardLayer.addEventListener("load", (e) => lookAgain([(e.target as HTMLElement).closest(".field-card") ?? (e.target as Node)]), true);
+void document.fonts?.ready.then(() => lookAgain([cardLayer]));
 
 /** A finger came down on a scroller that overflows: its first 8 px say whether it scrolls or moves the Tink. */
 let scrollTouch: { e: PointerEvent; x: number; y: number } | null = null;
@@ -3749,8 +3815,24 @@ function scrollerFor(t: HTMLElement, sideways: boolean, d: number): HTMLElement 
   }
   return null;
 }
+/** Whether a point lies inside what is seen of a scroller: its box, cut by every scroller around it. */
+function seenAt(el: HTMLElement, x: number, y: number): boolean {
+  for (let s: HTMLElement | null = el; s; s = s.parentElement?.closest<HTMLElement>(SCROLLERS) ?? null) {
+    const r = s.getBoundingClientRect();
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
+  }
+  return true;
+}
+/** Whether the styles let the browser pan under t that way. */
+function browserPans(t: HTMLElement, sideways: boolean): boolean {
+  const ta = getComputedStyle(t).touchAction;
+  return ta === "auto" || ta === "manipulation" || ta.includes(sideways ? "pan-x" : "pan-y");
+}
 /** What the last finger came down on (pointer capture hides it from pointerup). */
 let fingerDownOn: HTMLElement | null = null;
+/** The last finger came down on a checklist row or a link in a Tink: its tap is the browser's click. */
+let fingerOnOwn = false;
+let ownMovedAt = -1e9;
 /** One finger came down in wire mode: a Tink is chosen when it comes up alone. */
 let wireTouch: PointerEvent | null = null;
 
@@ -3879,8 +3961,10 @@ const holdTouch = (e: TouchEvent) => {
       if (!el) {
         if (e.cancelable) e.preventDefault();
         onFieldPointerDown(st.e, true);
-      } else if (el !== target.closest(SCROLLERS) || !plain) {
-        // The browser would scroll only the scroller under the finger, and only plainly along it.
+      } else if (el !== target.closest(SCROLLERS) || !plain || !seenAt(el, st.x, st.y) || !browserPans(target, sideways)) {
+        // The browser would scroll only the scroller under the finger, only plainly along it, only
+        // where the finger is inside what is seen of it (not on the line a scroller around it clips),
+        // and only when its touch-action lets it (a Tink drawn a moment ago is not looked at yet).
         fingerScroll = { el, sideways, at: sideways ? st.x : st.y };
       }
     }
@@ -3901,7 +3985,8 @@ for (const type of ["click", "dblclick"]) {
   viewport.addEventListener(
     type,
     (e) => {
-      if (touchSpent || pinch || performance.now() - pinchEndedAt < 350) {
+      // A row or a link a finger moved its Tink by is not ticked or opened either.
+      if (touchSpent || pinch || performance.now() - pinchEndedAt < 350 || performance.now() - ownMovedAt < 350) {
         e.preventDefault();
         e.stopImmediatePropagation();
       }
@@ -3938,13 +4023,17 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   if (e.button !== 0 && e.button !== 1) return;
   const target = e.target as HTMLElement;
   const hitVideoEl = target.closest<HTMLVideoElement>("video");
+  // A finger on a checklist row or a link in a Tink: a move takes the Tink, a tap is still the row's
+  // or the link's own (the browser's click, so nothing selects and nothing captures the finger).
+  const control = target.closest("button, input, textarea, select, label, a");
+  fingerOnOwn = finger && !!control?.closest(".field-card label, .field-card a");
   if (hitVideoEl) {
     const vr = hitVideoEl.getBoundingClientRect();
     // Leave the bottom 44px native playback/scrub controls interactive; upper video body drags cleanly!
     if (e.clientY >= vr.bottom - 44) {
       return;
     }
-  } else if (!target.closest("[data-card-drag]") && target.closest("button, input, textarea, select, label, a")) {
+  } else if (!target.closest("[data-card-drag]") && control && !fingerOnOwn) {
     return;
   }
   if (finger && !moveTink && !sketchDrawMode && !boxDrawMode && target.closest(SCROLLERS)) {
@@ -4143,7 +4232,8 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
       };
       if (hitVideoEl) e.preventDefault();
       viewport.classList.add("is-dragging");
-      viewport.setPointerCapture(e.pointerId);
+      // A finger is held by what it landed on anyway; a row or a link keeps it, so its tap still clicks.
+      if (!fingerOnOwn) viewport.setPointerCapture(e.pointerId);
       // A shared Field's Tink is only picked up: nothing to select, nothing to draw again.
       if (__SITE__ && viewing) {
         stopTween(`card:${cardId}`);
@@ -4501,7 +4591,7 @@ viewport.addEventListener("pointerup", (e) => {
   if (tapped) {
     const id = (tapped.target as HTMLElement).closest<HTMLElement>(".field-card")?.dataset.cardId;
     if (viewing) openPictureTapped();
-    else if (id) {
+    else if (id && !fingerOnOwn) {
       selectOnly(id);
       renderAll();
       fingerTapped(id, e);
@@ -4517,6 +4607,7 @@ viewport.addEventListener("pointerup", (e) => {
   }
 
   if (drag.kind === "card") {
+    if (drag.moved && fingerOnOwn && e.pointerType === "touch") ownMovedAt = performance.now();
     if (!drag.moved && drag.clickedVideoEl) {
       if (drag.clickedVideoEl.paused) {
         void drag.clickedVideoEl.play().catch(() => {});
@@ -4532,6 +4623,8 @@ viewport.addEventListener("pointerup", (e) => {
       return;
     }
     if (!drag.moved && e.pointerType === "touch") {
+      // A tap on a row or a link is theirs (the browser's click ticks or opens): nothing more here.
+      if (fingerOnOwn) return renderAll();
       selectOnly(drag.cardId);
       fingerTapped(drag.cardId, e);
     } else if (e.pointerType === "touch") {
