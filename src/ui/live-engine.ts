@@ -308,18 +308,15 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       fs.writeFileSync(`${OFF}/fields/${t.s}.field.json`, JSON.stringify({ ...shown, name: t.s }));
     }
     const mine: Record<string, unknown> = { ...body, field: t.s };
-    // put_card makes a card (in "cards"), put_box a box (in "boxes")...
+    // put_card makes a card (in "cards"), put_box a box (in "boxes")...: the id the copy gave it goes up with it.
     const one = MADE.exec(String(body.action))?.[1];
-    const made = one && [one, one === "box" ? "boxes" : `${one}s`];
-    const ids = () => (copy!.loadReadOnly(t.s) as unknown as Record<string, Array<{ id: string }>>)[made![1]!] ?? [];
-    const before = made ? new Set(ids().map((x) => x.id)) : null;
+    const ids = () => ((copy!.loadReadOnly(t.s) as unknown as Record<string, Item[]>)[one === "box" ? "boxes" : `${one}s`] ?? []).map((x) => x.id);
+    const before = one ? ids() : [];
     const answer = await handlePageRequest(copy, tool, mine, { dataDir: OFF });
     learn((answer as { structuredContent?: unknown } | null)?.structuredContent);
-    if (made && before) {
-      const item = mine[made[0]!] as { id?: string } | undefined;
-      const fresh = ids().filter((x) => !before.has(x.id));
-      if (item && !item.id && fresh.length === 1) mine[made[0]!] = { ...item, id: fresh[0]!.id };
-    }
+    const item = one && (mine[one] as Item | undefined);
+    const fresh = item && !item.id ? ids().filter((x) => !before.includes(x)) : [];
+    if (fresh.length === 1) mine[one!] = { ...item, id: fresh[0] };
     resync = true;
     return push(tool, mine, true, false, answer);
   }

@@ -1156,7 +1156,7 @@ const transport = new FieldTransport(
     onNotice(line, keep) {
       showToast(line);
       // Words the Field had no room for stay in front of the person, to copy.
-      if (keep && !studioOpen) {
+      if (__SITE__ && keep && !studioOpen) {
         const spot = freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
         openStudioForNewCard(spot.x, spot.y, keep);
       }
@@ -7062,15 +7062,14 @@ function openFieldMenu(): void {
   renderList("");
   const title = fieldTitle(currentField);
   // A live Field (tinking.app): who can open it, and the owner's Fields, instead of the browser's own rows.
-  const live = __SITE__ ? LIVE : null;
   const sep = () => h("div", { class: "menu-sep", role: "separator" });
   menu.append(
-    ...(live ? [] : [list, menuRow("New Field", () => void newField()), menuRow("Drop doorway to another Field…", () => void createFieldPortalCard()), sep()]),
+    ...(__SITE__ && LIVE ? [] : [list, menuRow("New Field", () => void newField()), menuRow("Drop doorway to another Field…", () => void createFieldPortalCard()), sep()]),
     h("div", { class: "menu-label", text: `This Field: ${title}` }),
     menuRow("Rename", () => void renameField()),
-    live
+    __SITE__ && LIVE
       ? menuChoice<"private" | "public">("Who can open it", [["private", "Only me"], ["public", "Anyone with the link"]], liveInfo.public ? "public" : "private", (v) => {
-        void setLivePublic(live, v === "public").then(
+        void setLivePublic(LIVE!, v === "public").then(
           (p) => showToast(p ? "Public: anyone with the link can look at it, not change it." : "Private: only you can open it."),
           (e) => showToast(engineError("change who can open it", e)),
         );
@@ -7081,8 +7080,8 @@ function openFieldMenu(): void {
     menuRow("Delete", () => void deleteField(), "danger"),
     backdropRow(),
     sep(),
-    ...(live
-      ? [menuRow("Your Fields", () => window.location.assign(`/@${live.h}`))]
+    ...(__SITE__ && LIVE
+      ? [menuRow("Your Fields", () => window.location.assign(`/@${LIVE!.h}`))]
       : [menuRow("Open a file…", openFieldFile), ...(__SITE__ ? [menuRow("Restore the hello Field", () => void restoreHello())] : [])]),
     sep(),
     menuChoice<BackgroundPref>("Pattern", [["dots", "Dots"], ["lines", "Lines"], ["blank", "Blank"]], backgroundPref(), applyBackground),
@@ -7090,9 +7089,9 @@ function openFieldMenu(): void {
     sep(),
     h("p", {
       class: "menu-foot",
-      text: live ? `Saved at ${location.host} as you work.` : __SITE__ ? "Saved in this browser only. Download to keep a copy." : "Saved on this computer in ~/.tinking.",
+      text: __SITE__ && LIVE ? `Saved at ${location.host} as you work.` : __SITE__ ? "Saved in this browser only. Download to keep a copy." : "Saved on this computer in ~/.tinking.",
     }),
-    ...(__SITE__ && !live ? [menuRow("About Tinking", () => window.location.assign(__SITE_ABOUT__))] : []),
+    ...(__SITE__ && !LIVE ? [menuRow("About Tinking", () => window.location.assign(__SITE_ABOUT__))] : []),
   );
   menu.addEventListener("keydown", (e) => {
     if (arrowNav(menu, ".menu-row, .seg-btn, .menu-filter", e)) return;
