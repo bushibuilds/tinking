@@ -328,6 +328,7 @@ export function showViewMissing(): void {
 export function startView(t: ViewTarget, api: ViewApi): void {
   const info = viewInfo;
   say = api.toast;
+  if (waiting) (say(waiting), (waiting = null));
   const v = <T extends HTMLElement>(el: T): T => (el.classList.add("tk-v"), el);
 
   // Top left: Tink (to the shelf), Tinking, the title, shared by @h.
@@ -476,6 +477,10 @@ export function startView(t: ViewTarget, api: ViewApi): void {
 /** Controls inside a Tink that would change or run it: they do nothing in a shared Field. */
 const EDITS = ".card-todo, .ask-option-btn, .card-followup-send, .chat-send-btn, .chat-action-btn[data-action=chat-drop-msg], [data-edit-card], .card-inline-action, .proposal-btn, .fw-audio-tr-btn, .fw-audio-tr-add, .term-focus-input";
 let say: ((m: string) => void) | null = null;
+/** A line said before the view was ready waits for it. */
+let waiting: string | null = null;
+/** One plain line for the reader (a live Field that stopped following its changes says why). */
+export const viewSay = (m: string) => (say ? say(m) : (waiting = m));
 let said = false;
 
 let onWalkKey: ((key: "next" | "back" | "fit") => void) | null = null;

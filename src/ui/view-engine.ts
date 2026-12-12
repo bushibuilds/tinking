@@ -6,7 +6,7 @@ import { PUBLISH_LIMITS, parsePublished, publishedFiles, publishedToDocument, ty
 import { FieldStore } from "../engine/runtime.js";
 import { handleAppSync, type AppSyncRequest } from "../mcp/sync.js";
 import type { LocalEngine } from "./transport.js";
-import { SLUG, viewInfo, type ViewTarget } from "./view.js";
+import { SLUG, viewInfo, viewSay, type ViewTarget } from "./view.js";
 
 const REFUSED = "This is a shared Field: nothing in it can change. Make it yours to change it.";
 /** app_sync actions the view answers, in memory. */
@@ -45,7 +45,7 @@ async function readCapped(res: Response, cap: number): Promise<Uint8Array> {
 }
 
 /** The published Field at `/api/f/h/s`, read with the kernel. Throws on anything else. */
-async function fetchPublished(h: string, s: string): Promise<{ field: PublishedField; by: string }> {
+async function fetchPublished(h: string, s: string): Promise<{ field: PublishedField; by: string; live?: number }> {
   const at = `/api/f/${enc(h)}/${enc(s)}`;
   // The page's first lines already asked for the Field it opens on (template.html), while the rest of the page was still arriving.
   const w = window as { __early?: { at: string; res: Promise<Response> } };
@@ -56,9 +56,14 @@ async function fetchPublished(h: string, s: string): Promise<{ field: PublishedF
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   // The reply wraps the Field with a few short keys.
   const text = new TextDecoder().decode(await readCapped(res, PUBLISH_LIMITS.docBytes + 4096));
-  const body = JSON.parse(text) as { field?: unknown; by?: unknown };
+  const body = JSON.parse(text) as { field?: unknown; by?: unknown; live?: unknown; revision?: unknown };
   if (!body || typeof body !== "object") throw new Error("not a shared Field");
-  return { field: parsePublished(body.field), by: typeof body.by === "string" && /^[a-z0-9][a-z0-9-]{1,30}$/.test(body.by) ? body.by : h };
+  return {
+    field: parsePublished(body.field),
+    by: typeof body.by === "string" && /^[a-z0-9][a-z0-9-]{1,30}$/.test(body.by) ? body.by : h,
+    // A Field that lives in the cloud: its changes arrive as they are made (watchLive).
+    ...(body.live === true && typeof body.revision === "number" ? { live: body.revision } : {}),
+  };
 }
 
 const notShared = (to: string) => ({
@@ -73,21 +78,94 @@ const notShared = (to: string) => ({
   miniWires: [],
 });
 
+type Patch = Partial<Record<"cards" | "boxes" | "wires" | "strokes", Array<{ id: string }>>> &
+  Partial<Record<"deletedCardIds" | "deletedBoxIds" | "deletedWireIds" | "deletedStrokeIds", string[]>> & { title?: string; backdrop?: { color: string } | null };
+
+/** A public live Field, read only: one socket, each change applied to the published form held here. */
+function watchLive(t: ViewTarget, rev: number, start: PublishedField, show: (f: PublishedField) => void): void {
+  let field = start;
+  let wait = 500;
+  const connect = () => {
+    const url = new URL(`/api/live/${enc(t.h)}/${enc(t.s)}/socket`, location.href);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(url.toString());
+    let over = false;
+    ws.onopen = () => {
+      wait = 500;
+      ws.send(JSON.stringify({ t: "hi", rev }));
+    };
+    ws.onmessage = (ev) => {
+      let m: { t?: string; rev?: number; field?: unknown; delta?: Patch };
+      try {
+        m = JSON.parse(String(ev.data));
+      } catch {
+        return;
+      }
+      try {
+        if (m.t === "field") field = parsePublished(m.field);
+        else if (m.t === "change" && m.delta) {
+          const d = m.delta;
+          const next = { ...field } as unknown as Record<string, Array<{ id: string }>>;
+          for (const [key, gone] of [["cards", "deletedCardIds"], ["boxes", "deletedBoxIds"], ["wires", "deletedWireIds"], ["strokes", "deletedStrokeIds"]] as const) {
+            const drop = new Set(d[gone] ?? []);
+            const put = new Map((d[key] ?? []).map((x) => [x.id, x]));
+            const list = (next[key] ?? []).filter((x) => !drop.has(x.id)).map((x) => {
+              const n = put.get(x.id);
+              put.delete(x.id);
+              return n ?? x;
+            });
+            next[key] = [...list, ...put.values()];
+          }
+          if (d.title !== undefined) (next as unknown as PublishedField).title = d.title;
+          if (d.backdrop !== undefined) (next as unknown as { backdrop?: unknown }).backdrop = d.backdrop ?? undefined;
+          field = parsePublished(next);
+        } else if (m.t === "bye") {
+          // Sent away (made private, deleted, or too many readers just now): it stays as it is, and says why.
+          over = true;
+          if (typeof (m as { why?: unknown }).why === "string") viewSay((m as { why: string }).why);
+          ws.close();
+        }
+        else return;
+      } catch {
+        return;
+      }
+      if (typeof m.rev === "number") rev = m.rev;
+      if (m.t !== "bye") show(field);
+    };
+    ws.onclose = () => {
+      if (over) return;
+      wait = Math.min(wait * 2, 5000);
+      window.setTimeout(connect, wait);
+    };
+  };
+  connect();
+}
+
 /** The engine of view mode: an in-memory store holding the shared Field; reads only. */
 export function createViewEngine(t: ViewTarget): LocalEngine {
   const store = new FieldStore("/view");
   let files = new Set<string>();
   const peeks = new Map<string, Promise<unknown>>();
+  let remote: ((paths: string[]) => void) | null = null;
 
+  const show = (field: PublishedField) => {
+    const doc = publishedToDocument(field);
+    doc.name = t.s;
+    store.save(doc, false);
+    files = new Set(publishedFiles(field));
+    viewInfo.title = field.title || t.s;
+    viewInfo.order = readingOrder(field);
+  };
   const ready = fetchPublished(t.h, t.s).then(
-    ({ field, by }) => {
-      const doc = publishedToDocument(field);
-      doc.name = t.s;
-      store.save(doc, false);
-      files = new Set(publishedFiles(field));
-      viewInfo.title = field.title || t.s;
+    ({ field, by, live }) => {
+      show(field);
       viewInfo.by = by;
-      viewInfo.order = readingOrder(field);
+      if (live !== undefined) {
+        watchLive(t, live, field, (f) => {
+          show(f);
+          remote?.([]);
+        });
+      }
     },
     (e) => {
       console.warn("Tinking could not read this shared Field:", e);
@@ -136,7 +214,9 @@ export function createViewEngine(t: ViewTarget): LocalEngine {
     },
     defaultField: () => t.s,
     assetUrl: (id) => (files.has(id) ? `/api/f/${enc(t.h)}/${enc(t.s)}/files/${enc(id)}` : null),
-    onRemoteChange() {},
+    onRemoteChange(cb) {
+      remote = cb;
+    },
   };
 }
 

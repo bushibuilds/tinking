@@ -37,7 +37,9 @@ const root = path.resolve(import.meta.dirname, "..");
 // itself was kept out of the page (dist/publish.js). Where to trim next: that first-visit Field carries about
 // 40 KB of pictures; the harness catalog (10 KB before compression) cannot run in a browser.
 // Raised from 204 on 2026-12-11 for the phone-touch work (0.9.0).
-const BUDGET_BROTLI = 207 * 1024;
+// Raised from 207 KB to 210 KB on 2026-12-12, when the phone-touch work and a Field that lives in the cloud
+// (live-engine.ts, the change deltas, the page's guards for another person's change) met in one page.
+const BUDGET_BROTLI = 210 * 1024;
 
 const { values: flags } = parseArgs({
   options: {
@@ -141,6 +143,16 @@ const head = [
   '<meta name="theme-color" content="#f6f5f0" media="(prefers-color-scheme: light)" />',
   '<meta name="theme-color" content="#181817" media="(prefers-color-scheme: dark)" />',
 ];
+// A Field that lives in the cloud is opened at /@handle/field (the owner's own page). The socket to it
+// is opened, and the Field asked for, here in the head, while the rest of the page is still coming;
+// src/ui/live-engine.ts takes it over. Anywhere else this does nothing.
+const LIVE_EARLY =
+  '(function(){var m=/^\\/@([a-z0-9][a-z0-9-]{1,30})\\/([a-z0-9][a-z0-9-]{0,79})\\/?$/.exec(location.pathname);if(!m||!window.WebSocket)return;' +
+  'var u=new URL("/api/live/"+m[1]+"/"+m[2]+"/socket",location.href);u.protocol=u.protocol==="https:"?"wss:":"ws:";' +
+  'var w=new WebSocket(u.toString()),q=[];w.onmessage=function(e){q.push(e.data)};' +
+  'w.onopen=function(){w.send(\'{"t":"hi","rev":null}\');w.send(\'{"t":"req","id":"first-get","tool":"app_sync","body":{"action":"get"}}\')};' +
+  'window.__live={ws:w,q:q}})();';
+head.push(`<script>${LIVE_EARLY}</script>`);
 const extraHead = headFile ? fs.readFileSync(headFile, "utf8").split("\n").map((l) => l.trim()).filter(Boolean) : [];
 head.push(...extraHead);
 let html = template.replace(/<title>[\s\S]*?<\/title>/, () => head.join("\n"));

@@ -7,16 +7,8 @@
 // running one again applies the same change to the newer document). Another tab's change is
 // applied between requests, never while one is waiting.
 import { openBrowserStore, type BrowserStore } from "../engine/browser-store.js";
-import { Bytes, createHash } from "../engine/host-browser.js";
-import { sanitizeFilename, storeAssetBuffer } from "../engine/media.js";
+import { handlePageRequest } from "../engine/page-requests.js";
 import { FieldStore } from "../engine/runtime.js";
-import {
-  enrichWithRuntime,
-  handleAppAdopt,
-  handleAppSync,
-  type AppAdoptRequest,
-  type AppSyncRequest,
-} from "../mcp/sync.js";
 import type { LocalEngine, StorageStatus } from "./transport.js";
 
 const PASSIVE = new Set(["get", "report_heights", "search", "peek_field", "list_apple_notes", "get_apple_note"]);
@@ -24,13 +16,6 @@ const PASSIVE = new Set(["get", "report_heights", "search", "peek_field", "list_
 const READ_ONLY = new Set(["get", "search", "peek_field", "list_apple_notes", "get_apple_note"]);
 /** How many times a request is run again after another tab wrote first. */
 const MAX_RETRIES = 4;
-
-function b64(s: string): Bytes {
-  const bin = atob(s);
-  const out = new Bytes(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
 
 /**
  * The only types a stored file's address is made with. A file's type comes from its name, and the
@@ -42,9 +27,6 @@ const SAFE_TYPES = new Set([
   "audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4", "application/pdf", "model/gltf-binary",
   "text/csv", "text/plain", "text/markdown", "application/json",
 ]);
-
-const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
-const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
 
 export interface BrowserEngineOptions {
   /** The bundled hello Field (the project's own file: its cards keep their authors and run). */
@@ -120,8 +102,6 @@ export function createBrowserEngine(opts: BrowserEngineOptions = {}): BrowserEng
     });
   })();
 
-  const snap = (field: string) => enrichWithRuntime(store, field);
-
   /**
    * Runs a change and stores its writes together. If another tab stored one of those files
    * first, this tab is put back to what is stored and the change runs again on top of it.
@@ -144,72 +124,12 @@ export function createBrowserEngine(opts: BrowserEngineOptions = {}): BrowserEng
   }
 
   async function handle(tool: string, body: Record<string, unknown>): Promise<unknown> {
-    const field = str(body.field) || "main";
-    switch (tool) {
-      case "app_sync": {
-        if (!askedPersist && !PASSIVE.has(String(body.action))) {
-          // Ask once, after the first edit, that the browser keep this site's data.
-          askedPersist = true;
-          void (globalThis as { navigator?: Navigator }).navigator?.storage?.persist?.().catch(() => {});
-        }
-        if (body.action === "restore_hello") {
-          const id = await seedHello();
-          return { structuredContent: { ...snap(id), field: id } };
-        }
-        const result = await handleAppSync(store, body as unknown as AppSyncRequest, { cwd: "/" });
-        return { structuredContent: result };
-      }
-      case "app_adopt_and_arm": {
-        const { snapshot, report } = await handleAppAdopt(store, body as unknown as AppAdoptRequest, "/");
-        return { structuredContent: report ? { ...snapshot, snapshot, report } : snapshot };
-      }
-      case "app_run_ui": {
-        const report = await store.run(field, { targetId: str(body.targetId), cwd: "/" });
-        const snapshot = snap(field);
-        return { structuredContent: { ...snapshot, snapshot, report } };
-      }
-      case "app_upload_asset": {
-        const { card, asset } = store.uploadAsset(field, {
-          filename: str(body.filename) || "file",
-          mimeType: str(body.mimeType) || "application/octet-stream",
-          buffer: b64(str(body.base64Data) || "") as unknown as Buffer,
-          cardId: str(body.cardId),
-          text: str(body.text),
-          transcript: str(body.transcript),
-          waveform: Array.isArray(body.waveform)
-            ? body.waveform.filter((n): n is number => typeof n === "number")
-            : undefined,
-          durationSec: num(body.durationSec),
-          x: num(body.x),
-          y: num(body.y),
-          author: "user",
-        });
-        return { structuredContent: { ...snap(field), card, asset } };
-      }
-      case "app_put_asset": {
-        // A file of a shared Field being made yours: kept only under the id its bytes give.
-        const id = str(body.assetId) || "";
-        const bytes = body.bytes;
-        const m = /^([0-9a-f]{10})-([A-Za-z0-9_-][A-Za-z0-9._-]{0,99})$/.exec(id);
-        if (!m || !(bytes instanceof Uint8Array) || sanitizeFilename(m[2]!) !== m[2]) throw new Error("app_put_asset needs an asset id and its bytes");
-        if (createHash("sha256").update(bytes).digest("hex").slice(0, 10) !== m[1]) {
-          throw new Error(`The file is not the one its id names (${id}).`);
-        }
-        storeAssetBuffer(dataDir, m[2]!, "application/octet-stream", new Bytes(bytes) as unknown as Buffer);
-        return { structuredContent: { assetId: id } };
-      }
-      case "app_unfurl": {
-        // No request leaves this page: a link stays a link in the card's text.
-        const url = str(body.url) || "";
-        if (!str(body.cardId) && url) {
-          const note = str(body.note);
-          store.putCard(field, { text: note ? `${note}\n${url}` : url, x: num(body.x), y: num(body.y), author: "user" });
-        }
-        return { structuredContent: snap(field) };
-      }
-      default:
-        throw new Error(`Not available in the browser: ${tool}`);
+    if (tool === "app_sync" && !askedPersist && !PASSIVE.has(String(body.action))) {
+      // Ask once, after the first edit, that the browser keep this site's data.
+      askedPersist = true;
+      void (globalThis as { navigator?: Navigator }).navigator?.storage?.persist?.().catch(() => {});
     }
+    return handlePageRequest(store, tool, body, { dataDir, seedHello });
   }
 
   return {

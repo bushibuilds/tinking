@@ -234,7 +234,7 @@ if (fs.existsSync(testDir)) {
     // kept in a stand-in IndexedDB), the way the site build runs it: dist/test/browser/.
     const browserSuites = [
       "parser-expr", "compute-spatial", "spatial-zero-overlap", "ux-engine", "ux-fixes",
-      "runtime-security", "chat-card", "reactive-self-run", "browser-storage", "two-tabs",
+      "runtime-security", "chat-card", "reactive-self-run", "browser-storage", "two-tabs", "live-engine",
     ].map((n) => path.join(testDir, `${n}.test.ts`)).filter((f) => fs.existsSync(f));
     const hostBrowser = path.join(root, "src/engine/host-browser.ts");
     const vfsNodeFs = path.join(testDir, "support/vfs-node-fs.ts");

@@ -12,6 +12,7 @@ import {
   leakKinds,
   parsePublished,
   publishedFiles,
+  noteOutput,
   publishedToDocument,
   toPublished,
   type PublishedField,
@@ -180,6 +181,37 @@ describe("published Field: round trip (proof a)", () => {
     assert.equal(field.wires.find((w) => w.id === "w3")!.fromSide, "bottom");
     assert.deepEqual(field.backdrop, { color: "#ebe6da" });
     assert.deepEqual(field.strokes, [{ id: "ink1", c: "#dc2626", w: 4.5, pts: [10, 10, 40, 60, 90, 20] }]);
+  });
+});
+
+describe("published Field: a plain note's text goes up once", () => {
+  const note = (id: string, text: string, extra: Partial<Card> = {}): Card =>
+    ({ id, x: 0, y: 0, w: 248, h: 98, text, color: "paper", boxId: null, locked: false, author: "user", adoptedHash: null, status: "ran", lastOutput: text, lastError: null, lastRunAt: null, createdAt: "", updatedAt: "", ...extra }) as Card;
+  const doc = (cards: Card[]): FieldDocument => ({ version: 1, name: "notes", camera: { x: 0, y: 0, zoom: 1 }, cards, boxes: [], wires: [] }) as unknown as FieldDocument;
+
+  it("leaves out a note's output when it is its text, and gives it back on the way in; other outputs stay", () => {
+    const words = "A long note. ".repeat(400);
+    const todo = "Shopping\n- [ ] milk";
+    const d = doc([note("n", words), note("t", todo, { lastOutput: { text: todo, todos: [] } as unknown as Card["lastOutput"] }), note("i", "idle note", { status: "idle", lastOutput: null })]);
+    const { field, report } = toPublished(d);
+    const n = field.cards.find((c) => c.id === "n")!;
+    assert.equal(n.output, undefined);
+    assert.equal(n.status, "ran");
+    assert.ok(report.docBytes < words.length * 1.2, `the text counts once (${report.docBytes} bytes for ${words.length} characters)`);
+    assert.deepEqual(field.cards.find((c) => c.id === "t")!.output, { text: todo, todos: [] }, "a checklist's output is its own");
+    const back = publishedToDocument(parsePublished(JSON.stringify(field)));
+    assert.deepEqual(back.cards.map((c) => [c.id, c.lastOutput]), [["n", words], ["t", { text: todo, todos: [] }], ["i", null]]);
+    assert.equal(noteOutput("/sh ls", "/sh ls", "ran"), false, "a command keeps its output");
+  });
+
+  it("a Field published before, with the text twice, opens exactly as before", () => {
+    const words = "Old note words.";
+    const before = { ...toPublished(doc([note("n", words)])).field };
+    before.cards = before.cards.map((c) => ({ ...c, output: words }));
+    const back = publishedToDocument(parsePublished(JSON.stringify(before)));
+    const now = publishedToDocument(parsePublished(JSON.stringify(toPublished(doc([note("n", words)])).field)));
+    assert.deepEqual(back, now);
+    assert.equal(back.cards[0]!.lastOutput, words);
   });
 });
 

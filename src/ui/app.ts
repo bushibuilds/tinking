@@ -103,6 +103,7 @@ import {
 } from "./wave2-cards.js";
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
 import { IMPORT, VIEW, VIEW_TOP, lockHandlers, runImport, showViewMissing, startView, stopTween, tween } from "./view.js";
+import { LIVE, deleteLive, liveInfo, setLivePublic } from "./live.js";
 
 /** A shared Field, read only, inside the link page's frame (site build): nothing is saved anywhere. */
 const viewing = __SITE__ ? Boolean(VIEW) : false;
@@ -1022,10 +1023,40 @@ function optimisticRemoveWire(wireId: string): void {
   );
 }
 
+/**
+ * A live Field: what is under the person's hands (a Tink or box being dragged or resized, a move not
+ * sent yet) stays where this page has it, whatever a change from elsewhere says. Their move lands
+ * when it is sent; the other change is kept for everything else on that Tink.
+ */
+function keepHeld(cards: Card[] | undefined, boxes: Box[] | undefined): void {
+  if (!__SITE__ || !LIVE) return;
+  const held = new Map<string, { x: number; y: number; w?: number; h?: number }>();
+  const d = activeDrag;
+  const mine = (id: string) => spatialIndex.cardById.get(id) ?? spatialIndex.boxById.get(id);
+  if (d && (d.kind === "card" || d.kind === "resize_card")) held.set(d.cardId, mine(d.cardId)!);
+  if (d && (d.kind === "box" || d.kind === "resize_box")) {
+    held.set(d.boxId, mine(d.boxId)!);
+    if (d.kind === "box") for (const m of d.memberOrigs) held.set(m.id, mine(m.id)!);
+  }
+  for (const { payload: p } of pendingMoveTimers.values()) {
+    const id = p.cardId ?? p.boxId;
+    if (id && typeof p.x === "number" && typeof p.y === "number") held.set(id, { x: p.x, y: p.y, w: p.w, h: p.h });
+  }
+  if (!held.size) return;
+  for (const list of [cards, boxes] as Array<Array<Card | Box> | undefined>) {
+    if (!list) continue;
+    for (let i = 0; i < list.length; i++) {
+      const g = held.get(list[i]!.id);
+      if (g) list[i] = { ...list[i]!, x: g.x, y: g.y, ...(g.w ? { w: g.w } : {}), ...(g.h ? { h: g.h } : {}) };
+    }
+  }
+}
+
 // ---- Transport Bridge ----
 const transport = new FieldTransport(
   {
     onSnapshot(next, report) {
+      keepHeld(next.doc.cards, next.doc.boxes);
       setBootLoading(false);
       const prevField = currentField;
       const prevDocField = snapshot.doc.name;
@@ -1085,6 +1116,7 @@ const transport = new FieldTransport(
       applyPendingCenter();
     },
     onDelta(delta: FieldSyncDelta) {
+      keepHeld(delta.updatedCards, delta.updatedBoxes);
       if (delta.backdrop !== undefined) queueMicrotask(applyBackdrop);
       setBootLoading(false);
       if (delta.field !== currentField) return;
@@ -1121,8 +1153,16 @@ const transport = new FieldTransport(
     onError(msg) {
       showToast(`Error: ${msg}`);
     },
-    onConnection(ok) {
-      transportBadge.textContent = "Offline. Changes may not save.";
+    onNotice(line, keep) {
+      showToast(line);
+      // Words the Field had no room for stay in front of the person, to copy.
+      if (__SITE__ && keep && !studioOpen) {
+        const spot = freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
+        openStudioForNewCard(spot.x, spot.y, keep);
+      }
+    },
+    onConnection(ok, why) {
+      transportBadge.textContent = why ?? (__SITE__ && LIVE ? "Offline. Your changes are sent when the connection is back." : "Offline. Changes may not save.");
       transportBadge.classList.toggle("hidden", ok);
       document.getElementById("pill-bottom-left")?.classList.toggle("has-problem", !ok);
     },
@@ -1132,6 +1172,8 @@ const transport = new FieldTransport(
     revision: snapshot.doc.revision,
     activeCount: snapshot.activeDispatches?.length ?? 0,
   }),
+  // A live Field cut off makes changes on a copy of what the page shows.
+  __SITE__ ? () => snapshot.doc : undefined,
 );
 
 // ---- Render Pipeline ----
@@ -2493,6 +2535,11 @@ function consumeAwaitingAutoWire(cards: Card[]): void {
   createOptimisticWire(w.fromId, created.id, w.fromSide, w.toSide);
 }
 
+/** A live Field: a change that comes out of an editor goes with the text the editor opened on (its base, live-engine.ts). */
+function based<T extends object>(b: T, text: string): T {
+  return __SITE__ && LIVE ? { ...b, baseText: text } : b;
+}
+
 function closeStudio(save: boolean, onlyIfDirty = false): void {
   if (!studioOpen) return;
   const text = studioTextarea.value;
@@ -2527,7 +2574,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
       optimisticRemoveCards([editId]);
       renderAll();
       void transport
-        .sync(withClientRev({ action: "delete_card", field: currentField, cardId: editId }))
+        .sync(withClientRev(based({ action: "delete_card", field: currentField, cardId: editId }, origText)))
         .catch((e) => showToast(String(e)));
     });
     return;
@@ -2806,10 +2853,12 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
       optimisticRemoveCards([editId]);
       renderAll();
       void transport
-        .sync(withClientRev({ action: "delete_card", field: currentField, cardId: editId }))
+        .sync(withClientRev(based({ action: "delete_card", field: currentField, cardId: editId }, origText)))
         .catch((e) => showToast(String(e)));
     } else {
       const existing = spatialIndex.cardById.get(editId);
+      // A live Field: the edit goes with the text it was begun on, and the Field keeps both when someone
+      // else changed it meanwhile (it says so); deleted meanwhile, it comes back where it stood (live-engine.ts).
       if (existing) {
         existing.text = effectiveText;
         existing.color = effectiveColor;
@@ -2821,6 +2870,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           withClientRev({
             action: "put_card",
             field: currentField,
+            ...based({}, origText),
             card: {
               id: editId,
               text: effectiveText,
@@ -4864,6 +4914,7 @@ function startBoxTitleEdit(boxId: string): void {
   if (!el || !box || !span) return;
   const input = h("input", { class: "box-title-input", type: "text", "aria-label": "Box name", maxlength: "200" });
   input.value = box.title || "";
+  const was = input.value;
   let done = false;
   const finish = (save: boolean) => {
     if (done) return;
@@ -4873,7 +4924,7 @@ function startBoxTitleEdit(boxId: string): void {
     input.replaceWith(span);
     if (changed) {
       span.textContent = v;
-      renderHandlers.onSetBox(boxId, { title: v });
+      renderHandlers.onSetBox(boxId, based({ title: v }, was));
     }
   };
   input.addEventListener("pointerdown", (ev) => ev.stopPropagation());
@@ -5497,13 +5548,14 @@ studioSave.addEventListener("click", () => closeStudio(true));
 studioCancel.addEventListener("click", () => closeStudio(false));
 studioDelete.addEventListener("click", () => {
   const id = studioCardId;
+  const was = studioOrigText;
   closeStudio(false);
   if (id) {
     selectedCardIds.delete(id);
     optimisticRemoveCards([id]);
     renderAll();
     void transport
-      .sync(withClientRev({ action: "delete_card", field: currentField, cardId: id }))
+      .sync(withClientRev(based({ action: "delete_card", field: currentField, cardId: id }, was)))
       .then(() => showToast("Tink deleted"))
       .catch((e) => showToast(String(e)));
   }
@@ -5587,7 +5639,8 @@ wireDeleteBtn.addEventListener("click", () => {
 
 // ---- HUD Button Events ----
 function syncFieldUrl(): void {
-  if (viewing) return;
+  // A live Field's address is its own (/@h/field): nothing is added to it.
+  if (viewing || (__SITE__ && LIVE)) return;
   if (__SITE__) writePref("tinking:last-field", currentField);
   try {
     const u = new URL(window.location.href);
@@ -7008,30 +7061,37 @@ function openFieldMenu(): void {
   }
   renderList("");
   const title = fieldTitle(currentField);
+  // A live Field (tinking.app): who can open it, and the owner's Fields, instead of the browser's own rows.
+  const sep = () => h("div", { class: "menu-sep", role: "separator" });
   menu.append(
-    list,
-    menuRow("New Field", () => void newField()),
-    menuRow("Drop doorway to another Field…", () => void createFieldPortalCard()),
-    h("div", { class: "menu-sep", role: "separator" }),
+    ...(__SITE__ && LIVE ? [] : [list, menuRow("New Field", () => void newField()), menuRow("Drop doorway to another Field…", () => void createFieldPortalCard()), sep()]),
     h("div", { class: "menu-label", text: `This Field: ${title}` }),
     menuRow("Rename", () => void renameField()),
-    menuRow("Duplicate", () => void duplicateField()),
+    __SITE__ && LIVE
+      ? menuChoice<"private" | "public">("Who can open it", [["private", "Only me"], ["public", "Anyone with the link"]], liveInfo.public ? "public" : "private", (v) => {
+        void setLivePublic(LIVE!, v === "public").then(
+          (p) => showToast(p ? "Public: anyone with the link can look at it, not change it." : "Private: only you can open it."),
+          (e) => showToast(engineError("change who can open it", e)),
+        );
+      })
+      : menuRow("Duplicate", () => void duplicateField()),
     menuRow("Download", () => downloadField()),
     ...(__SITE__ || !window.__tinkingPublish ? [] : [window.__tinkingPublish.rows(currentField)]),
     menuRow("Delete", () => void deleteField(), "danger"),
     backdropRow(),
-    h("div", { class: "menu-sep", role: "separator" }),
-    menuRow("Open a file…", openFieldFile),
-    ...(__SITE__ ? [menuRow("Restore the hello Field", () => void restoreHello())] : []),
-    h("div", { class: "menu-sep", role: "separator" }),
+    sep(),
+    ...(__SITE__ && LIVE
+      ? [menuRow("Your Fields", () => window.location.assign(`/@${LIVE!.h}`))]
+      : [menuRow("Open a file…", openFieldFile), ...(__SITE__ ? [menuRow("Restore the hello Field", () => void restoreHello())] : [])]),
+    sep(),
     menuChoice<BackgroundPref>("Pattern", [["dots", "Dots"], ["lines", "Lines"], ["blank", "Blank"]], backgroundPref(), applyBackground),
     menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
-    h("div", { class: "menu-sep", role: "separator" }),
+    sep(),
     h("p", {
       class: "menu-foot",
-      text: __SITE__ ? "Saved in this browser only. Download to keep a copy." : "Saved on this computer in ~/.tinking.",
+      text: __SITE__ && LIVE ? `Saved at ${location.host} as you work.` : __SITE__ ? "Saved in this browser only. Download to keep a copy." : "Saved on this computer in ~/.tinking.",
     }),
-    ...(__SITE__ ? [menuRow("About Tinking", () => window.location.assign(__SITE_ABOUT__))] : []),
+    ...(__SITE__ && !LIVE ? [menuRow("About Tinking", () => window.location.assign(__SITE_ABOUT__))] : []),
   );
   menu.addEventListener("keydown", (e) => {
     if (arrowNav(menu, ".menu-row, .seg-btn, .menu-filter", e)) return;
@@ -7193,6 +7253,17 @@ async function restoreHello(): Promise<void> {
 async function deleteField(): Promise<void> {
   const old = currentField;
   const t = fieldTitle(old);
+  if (__SITE__ && LIVE) {
+    const sure = await ask({ title: `Delete “${t}”?`, message: `“${t}” is deleted from tinking.app, with its pictures and files. This cannot be undone.`, ok: "Delete Field", danger: true });
+    if (!sure) return;
+    try {
+      await deleteLive(LIVE);
+      window.location.assign(`/@${LIVE.h}`);
+    } catch (e) {
+      showToast(engineError("delete the Field", e));
+    }
+    return;
+  }
   const yes = await ask({
     title: `Delete “${t}”?`,
     message: __SITE__
@@ -7496,6 +7567,8 @@ function showStampPopover(stamp: HTMLElement, pinned: boolean): void {
   if (!card) return;
   const who = card.author === "imported" ? "imported" : card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
   const info = stampInfo(stamp.dataset.stamp as Card["status"] | "needs_install", who, card.lastError);
+  // A Field in the cloud runs nothing that needs a computer, and says so.
+  if (__SITE__ && LIVE && stamp.dataset.stamp === "needs_install") info.sentence = "Running needs a computer, and that is not here yet. Install Tinking to run it on yours.";
   if (!info.sentence) return;
   openPopover(stamp, (el) => {
     el.append(h("p", { text: info.sentence }));
@@ -7821,7 +7894,7 @@ function setupSite(): void {
   const install = h("button", { id: "btn-install", class: "btn primary", type: "button", title: "Run AI cards on your computer", text: "Install" });
   install.addEventListener("click", openInstallDialog);
   btnRun.before(install);
-  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  if ("serviceWorker" in navigator && location.protocol !== "file:" && !LIVE) {
     void navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
 }

@@ -413,7 +413,7 @@ export interface RenderHandlers {
   onFocusTermSubmit: (card: Card, command: string) => void;
   onDeleteBox: (boxId: string) => void;
   /** Renames or recolours a box (set_box). */
-  onSetBox: (boxId: string, patch: { title?: string; color?: string }) => void;
+  onSetBox: (boxId: string, patch: { title?: string; color?: string; baseText?: string }) => void;
   onSelectWire: (wireId: string, clientX: number, clientY: number) => void;
   onOpenLink: (url: string) => void;
   onOpenLightbox: (src: string, caption: string) => void;

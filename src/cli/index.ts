@@ -4,7 +4,7 @@ import { BRAND, BRAND_DISPLAY, VERSION } from "../constants.js";
 import { FieldStore } from "../engine/index.js";
 import { handleAppAdopt, startStdioMcpServer } from "../mcp/server.js";
 import { startWebServer } from "../mcp/web.js";
-import { login, openLink, planCommand, previewPublish, publish, publishReportLines, unpublish } from "./cloud.js";
+import { allowCommand, login, openLink, planCommand, previewPublish, publish, publishReportLines, unpublish } from "./cloud.js";
 import { installHarness, resolveSharedDataDir } from "./install.js";
 
 interface ParsedArgs {
@@ -99,6 +99,7 @@ function printHelp(): void {
     `  ${BRAND} publish <field> [--shelf] [--data-dir <dir>]   Put a Field up at a link (--shelf: also on the shelf)`,
     `  ${BRAND} unpublish <field> [--data-dir <dir>]   Take a published Field down`,
     `  ${BRAND} plan [monthly|yearly|lifetime|manage] [--print]   Tinking Cloud: the plans and yours; pay or manage on Stripe's page`,
+    `  ${BRAND} allow <address> | --remove <address> | --list   Tinking Cloud, owner: who may sign in while sign-up is closed`,
     "",
     "Shared Data Directory:",
     `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
@@ -293,6 +294,16 @@ async function main(): Promise<void> {
       const print = parsed.flags.print;
       const words = typeof print === "string" ? [...parsed.positionals, print] : parsed.positionals;
       const lines = await planCommand(dataDir, words, { print: print !== undefined, api: getStringFlag(parsed.flags, "api") });
+      for (const line of lines) console.log(line);
+      return;
+    }
+
+    case "allow": {
+      // `--remove x` reads x as the flag's value: it is the address.
+      const remove = parsed.flags.remove;
+      const address = typeof remove === "string" ? remove : parsed.positionals[0];
+      if (parsed.positionals.length > (typeof remove === "string" ? 0 : 1)) throw new Error("Usage: tinking allow <address> | tinking allow --remove <address> | tinking allow --list");
+      const lines = await allowCommand(dataDir, { address, remove: remove !== undefined, list: parsed.flags.list === true });
       for (const line of lines) console.log(line);
       return;
     }

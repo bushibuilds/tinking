@@ -6533,6 +6533,21 @@ export class FieldStore {
     return false;
   }
 
+  /** Gives a Field a new title and keeps its id (a Field whose id is its address keeps it). */
+  retitleField(id: string, to: string): { id: string; title: string; doc: FieldDocument } {
+    assertFieldId(id);
+    const title = to.trim().slice(0, 120);
+    if (!title) throw new FieldRefusal("A Field needs a name.");
+    if (!this.fieldExists(id)) throw new Error(`No Field named ${id}.`);
+    const doc = withFieldLock(this.dataDir, id, () => {
+      const d = this.load(id);
+      d.title = title;
+      return this.writeDoc(d, false, false);
+    });
+    this.writeFieldTitle(id, title);
+    return { id, title, doc };
+  }
+
   renameField(fromId: string, to: string): { id: string; title: string; doc: FieldDocument } {
     assertFieldId(fromId);
     const title = to.trim().slice(0, 120);
@@ -6544,15 +6559,7 @@ export class FieldStore {
       throw new FieldRefusal(RENAME_WHILE_RUNNING);
     }
 
-    if (toId === fromId) {
-      const doc = withFieldLock(this.dataDir, fromId, () => {
-        const d = this.load(fromId);
-        d.title = title;
-        return this.writeDoc(d, false, false);
-      });
-      this.writeFieldTitle(fromId, title);
-      return { id: fromId, title, doc };
-    }
+    if (toId === fromId) return this.retitleField(fromId, title);
     if (this.fieldExists(toId)) {
       throw new FieldRefusal(`A Field named "${toId}" already exists.`);
     }

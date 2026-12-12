@@ -372,6 +372,32 @@ function buildFieldSyncDelta(
   return delta;
 }
 
+/**
+ * Everything one change made, as a delta from `before` to `after`: what a page that did not make
+ * the change needs, in proportion to what changed (cards, boxes, wires, ink, the Field's own
+ * settings and title). Per-viewer values (the camera) are not compared.
+ */
+export function changeDelta(before: FieldDocument, after: FieldDocument, canRedo?: boolean): FieldSyncDelta {
+  const delta = buildFieldSyncDelta(before, after, before.revision ?? 0, "get", undefined, canRedo);
+  if (JSON.stringify(before.defaults ?? null) !== JSON.stringify(after.defaults ?? null)) delta.defaults = after.defaults ?? {};
+  if (JSON.stringify(before.backdrop ?? null) !== JSON.stringify(after.backdrop ?? null)) delta.backdrop = after.backdrop ?? null;
+  if (Boolean(before.autoDispatchPaused) !== Boolean(after.autoDispatchPaused)) delta.autoDispatchPaused = Boolean(after.autoDispatchPaused);
+  const was = new Map((before.strokes ?? []).map((s) => [s.id, s]));
+  const updatedStrokes: FieldStroke[] = [];
+  for (const s of after.strokes ?? []) {
+    const p = was.get(s.id);
+    was.delete(s.id);
+    if (!p || (p !== s && JSON.stringify(p) !== JSON.stringify(s))) updatedStrokes.push(s);
+  }
+  if (updatedStrokes.length) delta.updatedStrokes = updatedStrokes;
+  if (was.size) delta.deletedStrokeIds = [...was.keys()];
+  if ((before.title ?? null) !== (after.title ?? null)) {
+    delta.title = after.title ?? null;
+    delta.fieldTitles = { [after.name]: after.title ?? after.name };
+  }
+  return delta;
+}
+
 export interface ReactiveContext {
   cwd?: string;
   supervisor?: DispatchSupervisor;
