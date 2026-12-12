@@ -2007,4 +2007,78 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await until(`!document.getElementById("lightbox-dialog").open`, "the picture viewer closed");
     await pans("the picture viewer's close");
   });
+
+  it("43. a double tap on the empty Field just off a Tink's edge makes a new Tink there, clear of that Tink", async () => {
+    for (const [dx, fy] of [[6, 0.5], [10, 0.15], [6, 0.9]] as const) {
+      await openApp(390, 844);
+      await setCamera(40, 120, 1);
+      const cards = (await leftNow()).cards;
+      const n = await rect("A short note");
+      const at: Pt = [n.x + n.w + dx, n.y + n.h * fy];
+      assert.equal(await js(`!!document.elementFromPoint(${at[0]}, ${at[1]})?.closest(".field-card")`), false, "the spot is off the Tink");
+      await dtap(at);
+      const a = await leftNow();
+      assert.deepEqual([a.editor, a.focused], [true, true], `a double tap ${dx} px off the Tink's edge opens the editor for a new Tink: ${JSON.stringify(a)}`);
+      const made = await saveAs(`Beside it ${dx}`, true);
+      assert.equal((await leftNow()).cards, cards + 1, "exactly one new Tink");
+      const note = await rect("A short note");
+      near(note.x, n.x, 0.5, "the note did not move");
+      const apart = made.x >= note.x + note.w || made.x + made.w <= note.x || made.y >= note.y + note.h || made.y + made.h <= note.y;
+      assert.ok(apart, `the new Tink is clear of the note: ${JSON.stringify({ made, note })}`);
+      assert.ok(made.x - (note.x + note.w) < 40 && made.y <= at[1] && at[1] <= made.y + made.h, `and beside it, level with the finger: ${JSON.stringify({ made, at })}`);
+    }
+  });
+
+  it("44. a second finger's brief tap while one finger moves a Tink: the first goes on moving it; two fingers moved still pan, and all up leaves no finger behind", async () => {
+    await openApp(390, 844);
+    await setCamera(40, 120, 1);
+    const n0 = await rect("A short note");
+    const c0 = await camera();
+    const f = await textSpot("A short note");
+    await fingers("touchStart", [f]);
+    for (let i = 1; i <= 4; i++) {
+      await sleep(16);
+      await fingers("touchMove", [[f[0], f[1] + 10 * i]]);
+    }
+    await fingers("touchStart", [[f[0], f[1] + 40], [300, 700, 1]]);
+    await sleep(50);
+    await fingers("touchEnd", [[300, 700, 1]]);
+    await sleep(30);
+    for (let i = 1; i <= 8; i++) {
+      await sleep(16);
+      await fingers("touchMove", [[f[0] + 3 * i, f[1] + 40 + 10 * i]]);
+    }
+    const held = await rect("A short note");
+    await fingers("touchEnd", []);
+    await sleep(300);
+    const n1 = await rect("A short note");
+    const c1 = await camera();
+    assert.deepEqual([c1.x, c1.y, c1.k], [c0.x, c0.y, c0.k], "the Field did not pan or zoom");
+    near(held.y - n0.y, 120, 2, "the Tink went on with the first finger (down)");
+    near(held.x - n0.x, 24, 2, "the Tink went on with the first finger (across)");
+    near(n1.y - n0.y, 120, 2, "and stayed where it was put");
+    assert.equal(await js(`document.querySelectorAll("#canvas-viewport.is-dragging, #canvas-viewport.panning, .tk-held").length`), 0, "no drag left behind");
+    // Two fingers that land on a Tink and move together pan the Field, as before; one lifts, then the other.
+    for (const first of [0, 1]) {
+      await setCamera(40, 120, 1);
+      const a = await rect("A short note");
+      const p: Pt = [a.x + 40, a.y + 30];
+      const q: Pt = [a.x + 160, a.y + 30];
+      await two(p, q, [p[0], p[1] + 60], [q[0], q[1] + 60], { lift: false });
+      await fingers("touchEnd", [first ? [q[0], q[1] + 60, 1] : [p[0], p[1] + 60, 0]]);
+      await sleep(30);
+      await fingers("touchEnd", []);
+      await sleep(400);
+      near((await camera()).y - 120, 60, 2, `two fingers moved together panned (${first ? "the second" : "the first"} lifted first)`);
+      const b = await rect("A short note");
+      near(b.y - a.y, 60, 2, "the Tink went with the Field, not on its own");
+      // No finger is left behind: the next one alone moves a Tink, and is no pinch.
+      const k = (await camera()).k;
+      const g = await textSpot("Packing");
+      const pk = await rect("Packing");
+      await drag(g, [g[0], g[1] + 50]);
+      near((await rect("Packing")).y - pk.y, 50, 2, "the next finger alone moves the Tink");
+      assert.equal((await camera()).k, k, "and does not zoom");
+    }
+  });
 });

@@ -3696,6 +3696,9 @@ let pinch: { d: number; z: number; x: number; y: number } | null = null;
 /** A pinch ended with a finger still down: that finger does nothing until it lifts. */
 let touchSpent = false;
 let pinchEndedAt = -1e9;
+/** A second finger landed while one moved a Tink: that drag, the first finger, and the fingers' first midpoint.
+ *  If the second lifts before the two have moved, the first goes on moving the Tink. */
+let pinchHeld: { drag: Extract<DragState, { kind: "card" }>; id: number; x: number; y: number } | null = null;
 let selBeforeTouch: { cards: string[]; box: string | null } = { cards: [], box: null };
 
 /** The browser took the touch, or a second finger landed: what the drag did is put back. Nothing is saved. */
@@ -3877,6 +3880,8 @@ function finishTapWire(e: PointerEvent): boolean {
 /** A second finger landed: whatever the first was doing ends, and the Field follows both. */
 function startPinch(): void {
   fingerTap = NO_TAP;
+  const [p0, p1] = [...touchPts.entries()] as [[number, { x: number; y: number }], [number, { x: number; y: number }]];
+  pinchHeld = activeDrag?.kind === "card" ? { drag: activeDrag, id: p0[0], x: (p0[1].x + p1[1].x) / 2, y: (p0[1].y + p1[1].y) / 2 } : null;
   if (activeDrag?.kind === "pan") {
     activeDrag = null;
     viewport.classList.remove("panning");
@@ -3902,6 +3907,7 @@ function movePinch(p: NonNullable<typeof pinch>): void {
   const [a, b] = [...touchPts.values()] as [{ x: number; y: number }, { x: number; y: number }];
   const mx = (a.x + b.x) / 2;
   const my = (a.y + b.y) / 2;
+  if (pinchHeld && (Math.hypot(mx - pinchHeld.x, my - pinchHeld.y) > 8 || Math.abs(Math.hypot(b.x - a.x, b.y - a.y) - p.d) > 8)) pinchHeld = null;
   camera.x += mx - p.x;
   camera.y += my - p.y;
   p.x = mx;
@@ -3922,6 +3928,19 @@ function liftTouch(e: PointerEvent): boolean {
     } else {
       pinch = null;
       pinchEndedAt = performance.now();
+      const held = pinchHeld;
+      pinchHeld = null;
+      if (held && touchPts.has(held.id)) {
+        // A brief second finger: the first goes on moving its Tink.
+        activeDrag = held.drag;
+        viewport.classList.add("is-dragging");
+        const card = spatialIndex.cardById.get(held.drag.cardId);
+        if (__SITE__ && viewing && card) {
+          viewHomes.set(card.id, { x: card.x, y: card.y });
+          getMountedCardEl(card.id)?.classList.add("tk-held");
+        }
+        return true;
+      }
       touchSpent = left.length > 0;
       // The finger left down pans the Field from where it is now.
       if (left[0]) {
@@ -4030,7 +4049,10 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     }
   }
   if (e.button !== 0 && e.button !== 1) return;
-  const target = e.target as HTMLElement;
+  let target = e.target as HTMLElement;
+  // The browser moves a finger that lands just off a Tink onto it: off a Tink, it is on what is under it.
+  const under = finger ? document.elementFromPoint(e.clientX, e.clientY) : null;
+  if (under instanceof HTMLElement && viewport.contains(under) && !under.closest(".field-card") && target.closest(".field-card") && !target.closest("button, input, textarea, select, label, a")) target = under;
   const hitVideoEl = target.closest<HTMLVideoElement>("video");
   // A finger on a checklist row or a link in a Tink: a move takes the Tink, a tap is still the row's
   // or the link's own (the browser's click, so nothing selects and nothing captures the finger).
@@ -4898,6 +4920,8 @@ function startBoxTitleEdit(boxId: string): void {
 viewport.addEventListener("dblclick", (e) => {
   // A finger's double tap was already handled on its second tap (pointerup).
   if (performance.now() - fingerDoubleAt < 800) return;
+  // A finger's last tap was not the second of a double tap (the browser may pair taps the page does not).
+  if (performance.now() - fingerTap.t < 500) return;
   // Pointer capture (taken on pointerdown) retargets the event to the viewport itself;
   // what was double-clicked is whatever sits under the pointer.
   const target = (
@@ -4926,10 +4950,24 @@ function fingerTapped(cardId: string, e: PointerEvent): void {
   // The tap's own mouse events would come after it and take the focus from the editor it opens.
   fingerDownOn?.addEventListener("touchend", keepTapFocus, { once: true, passive: false });
   const target = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
-  if (target) onFieldDouble(target, e.clientX, e.clientY);
+  if (target) onFieldDouble(target, e.clientX, e.clientY, true);
 }
 
-function onFieldDouble(target: HTMLElement, clientX: number, clientY: number): void {
+/** A finger's new Tink at x, y (the finger at px, py), moved off any Tink it would cover, to the finger's side of it. */
+function clearOfTinks(x: number, y: number, px: number, py: number): { x: number; y: number } {
+  const [w, h, g] = [DEFAULT_CARD_W, DEFAULT_CARD_H, 12];
+  for (let i = 0; i < 6; i++) {
+    const r = spatialIndex.queryNearbyRects({ x: x - g, y: y - g, w: w + 2 * g, h: h + 2 * g }).find((r) => r.x < x + w + g && r.x + r.w > x - g && r.y < y + h + g && r.y + r.h > y - g);
+    if (!r) break;
+    if (px > r.x + r.w) x = r.x + r.w + g;
+    else if (px < r.x) x = r.x - g - w;
+    else if (py < r.y) y = r.y - g - h;
+    else y = r.y + r.h + g;
+  }
+  return { x, y };
+}
+
+function onFieldDouble(target: HTMLElement, clientX: number, clientY: number, finger = false): void {
   const resizeHandle = target.closest<HTMLElement>("[data-resize-card]");
   if (resizeHandle) {
     const card = spatialIndex.cardById.get(resizeHandle.dataset.resizeCard || "");
@@ -5012,7 +5050,8 @@ function onFieldDouble(target: HTMLElement, clientX: number, clientY: number): v
       return;
     }
   }
-  openStudioForNewCard(pt.x - DEFAULT_CARD_W / 2, pt.y - 40);
+  const at = finger ? clearOfTinks(pt.x - DEFAULT_CARD_W / 2, pt.y - 40, pt.x, pt.y) : { x: pt.x - DEFAULT_CARD_W / 2, y: pt.y - 40 };
+  openStudioForNewCard(at.x, at.y);
 }
 
 // Crispy 120fps Mac trackpad & mouse wheel engine:
