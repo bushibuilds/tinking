@@ -144,7 +144,19 @@ const VOICE_FIELD = {
   boxes: [],
   wires: [],
 };
-const FIELDS: Record<string, unknown> = { touch: TOUCH, j9: J9, voice: VOICE_FIELD };
+// A yes-or-no Tink wired to another below it.
+const WIRED = {
+  published: 1,
+  name: "wired",
+  title: "Wired",
+  cards: [
+    { id: "q1", x: 0, y: 0, w: 260, h: 90, text: "? 2 > 1", color: "paper", boxId: null },
+    { id: "t1", x: 0, y: 320, w: 260, h: 90, text: "Then this", color: "sage", boxId: null },
+  ],
+  boxes: [],
+  wires: [{ id: "w1", fromId: "q1", toId: "t1", kind: "flow", label: "", author: "user", armedHash: null }],
+};
+const FIELDS: Record<string, unknown> = { touch: TOUCH, j9: J9, voice: VOICE_FIELD, wired: WIRED };
 
 // What a fine pointer measured on the page before this work (1280x800, mouse): nothing may change.
 const FINE_BEFORE = {
@@ -1838,5 +1850,161 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await dclick(await inside("v1", ".fw-audio-badge", 0.3, 0.5));
     const e = await leftNow();
     assert.deepEqual([e.editor, e.text.startsWith("A voice note")], [true, true], `a double click on the badge edits the voice note: ${JSON.stringify(e)}`);
+  });
+
+  // ---- A finger the page thinks is still down ----
+  async function openWired(width: number, height: number): Promise<void> {
+    await size(width, height, true);
+    await send("Storage.clearDataForOrigin", { origin: ORIGIN, storageTypes: "all" });
+    await send("Page.navigate", { url: `${ORIGIN}/app/#import=@tink/wired` });
+    await until(`document.querySelectorAll(".field-card").length === 2 && !!document.querySelector("[data-wire-id] .wire-hit")`, "the wired Field");
+    await sleep(500);
+    await setCamera(40, 120, 1);
+  }
+  /** The middle of the wire, on screen. */
+  const WIRE_MID = `(() => { const p = document.querySelector("[data-wire-id] .wire-hit"); const q = p.getPointAtLength(p.getTotalLength() / 2); const m = p.getScreenCTM(); return [q.x * m.a + q.y * m.c + m.e, q.x * m.b + q.y * m.d + m.f]; })()`;
+  /** One finger on the empty Field pans it and leaves the zoom; one on a Tink moves it. */
+  async function oneFingerPans(what: string): Promise<void> {
+    const c0 = await camera();
+    // A spot of empty Field, nothing over it (an open pill or bar is not the Field).
+    const at = await js<Pt | null>(`(() => { const free = (x, y) => { const e = document.elementFromPoint(x, y); return !!e && !!e.closest("#canvas-viewport") && !e.closest(".field-card, .field-box, [data-wire-id], button, .fw-action-bar, [id$=bar]"); }; for (let y = 800; y > 250; y -= 25) for (let x = 360; x > 40; x -= 40) if (free(x, y) && free(x + 10, y + 10) && free(x - 10, y - 10)) return [x, y]; return null; })()`);
+    assert.ok(at, `${what}: no empty Field to put a finger on`);
+    await drag(at, [at[0] - 30, at[1] - 90], { steps: 10 });
+    const c1 = await camera();
+    assert.equal(c1.k, c0.k, `${what}: one finger zoomed (${c0.k} to ${c1.k})`);
+    near(c1.x - c0.x, -30, 1, `${what}: one finger pans the Field (x)`);
+    near(c1.y - c0.y, -90, 1, `${what}: one finger pans the Field (y)`);
+  }
+
+  it("40. after a wire's kind is changed with a finger, one finger still pans, a pinch still zooms, and one finger pans again", async () => {
+    await openWired(390, 844);
+    await tap(await js<Pt>(WIRE_MID));
+    await until(`document.getElementById("wire-pill").classList.contains("open")`, "the wire's pill");
+    await tap(await spot(`#wire-kind-row [aria-label="Wire kind yes"]`));
+    await sleep(300);
+    assert.ok(await js(`!!document.querySelector('[data-wire-id="w1"]')`), "the wire is there");
+    await oneFingerPans("after yes");
+    const k0 = (await camera()).k;
+    await two([150, 600], [230, 600], [110, 600], [270, 600]);
+    assert.ok((await camera()).k > k0 * 1.5, "a pinch still zooms");
+    await sleep(400);
+    await oneFingerPans("after the pinch");
+    // A finger on a Tink moves it.
+    await setCamera(40, 120, 1);
+    const r0 = await rectOf("t1");
+    const on = await inside("t1", ".card-line", 0.3, 0.5);
+    await drag(on, [on[0], on[1] + 60], { steps: 10 });
+    await sleep(300);
+    near((await rectOf("t1")).y - r0.y, 60, 2, "one finger moves a Tink");
+    // Every other control of the pill: each kind, the label, Reverse, Delete.
+    const kinds = await js<string[]>(`(() => { document.getElementById("wire-pill").classList.add("open"); const k = [...document.querySelectorAll("#wire-kind-row button")].map((b) => b.getAttribute("aria-label")); return k; })()`);
+    const controls = [...kinds.map((k) => `#wire-kind-row [aria-label="${k}"]`), "#wire-label-input", "#wire-reverse-btn", "#wire-delete-btn"];
+    for (const sel of controls) {
+      await openWired(390, 844);
+      await tap(await js<Pt>(WIRE_MID));
+      await until(`document.getElementById("wire-pill").classList.contains("open")`, "the wire's pill");
+      await tap(await spot(sel));
+      await sleep(300);
+      if (sel === "#wire-label-input") await js(`document.activeElement.blur()`);
+      await oneFingerPans(`after ${sel}`);
+    }
+  });
+
+  it("41. a finger whose lift the page never heard (its node was taken out under it) does not make the next finger a pinch", async () => {
+    await openWired(390, 844);
+    // A spot on the Field that takes itself out of the page as a finger lands on it, as a redraw does.
+    // A control on the Field that a redraw takes away as the finger lands, with a panel outside the
+    // Field opening over the spot: the lift goes to the panel. So it went with the wire and its pill.
+    await js(`(() => { const t = document.createElement("button"); t.id = "trap"; t.type = "button"; t.textContent = "x"; t.style.cssText = "position:absolute;left:300px;top:300px;width:60px;height:60px;z-index:5"; t.addEventListener("pointerdown", () => queueMicrotask(() => { t.remove(); const p = document.createElement("div"); p.id = "panel"; p.style.cssText = "position:fixed;left:280px;top:280px;width:100px;height:100px;z-index:999;background:#ccc"; document.body.appendChild(p); setTimeout(() => p.remove(), 300); })); document.getElementById("canvas-viewport").appendChild(t); })()`);
+    await tap([330, 330]);
+    assert.equal(await js(`!!document.getElementById("trap")`), false, "the spot went as the finger landed");
+    await oneFingerPans("after a lift never heard");
+    // A real pinch, and one where a finger lifts and lands again, still zoom.
+    const k0 = (await camera()).k;
+    await two([150, 600], [230, 600], [110, 600], [270, 600]);
+    const k1 = (await camera()).k;
+    assert.ok(k1 > k0 * 1.5, "a pinch still zooms");
+    await sleep(400);
+    await setCamera(40, 120, 0.5);
+    const c: Pt = [195, 600];
+    await fingers("touchStart", [[c[0] - 40, c[1]]]);
+    await sleep(30);
+    await fingers("touchStart", [[c[0] - 40, c[1]], [c[0] + 40, c[1]]]);
+    await sleep(30);
+    await fingers("touchEnd", [[c[0] + 40, c[1], 1]]);
+    await sleep(60);
+    await fingers("touchStart", [[c[0] - 40, c[1]], [c[0] + 40, c[1]]]);
+    await sleep(30);
+    await fingers("touchMove", [[c[0] - 40, c[1]], [c[0] + 40, c[1]]]);
+    const k2 = (await camera()).k;
+    for (let i = 1; i <= 8; i++) {
+      await sleep(20);
+      await fingers("touchMove", [[c[0] - 40 - 5 * i, c[1]], [c[0] + 40 + 5 * i, c[1]]]);
+    }
+    await fingers("touchEnd", []);
+    await sleep(400);
+    near((await camera()).k / k2, 2, 0.05, "a finger lifted and landed again goes on with the pinch");
+    await oneFingerPans("after both pinches");
+  });
+
+  it("42. after a tap on the bar, a colour dot, the slash menu, Save, a dialog's button, a chat's Send or the picture viewer's close, one finger pans", async () => {
+    const pans = async (what: string) => {
+      await setCamera(30, 140, 1);
+      await oneFingerPans(what);
+    };
+    // The bar's Colour, and the editor's colour dot, slash menu row and Save.
+    await openJ9(390, 844);
+    await setCamera(30, 140, 1);
+    await tap(await inside("note", ".card-line", 0.3, 0.5));
+    await tap(await spot("#act-color"));
+    await pans("the bar's Colour");
+    await tap(await inside("note", ".card-line", 0.3, 0.5));
+    await tap(await spot("#act-edit"));
+    await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
+    await tap(await spot("#studio-swatches button:nth-child(2)"));
+    await js(`document.getElementById("studio-textarea").select()`);
+    await send("Input.insertText", { text: "/" });
+    await until(`!!document.querySelector("#studio-popover .slash-menu")`, "the slash menu");
+    await tap(await spot("#studio-popover .slash-menu > :first-child"));
+    await sleep(300);
+    await js(`document.getElementById("studio-textarea").select()`);
+    await send("Input.insertText", { text: "Plain words again" });
+    await tap(await spot("#studio-save"));
+    await until(`!document.getElementById("studio-popover").classList.contains("open")`, "the editor closed");
+    await pans("a colour dot, the slash menu and Save");
+    // A box's colour dot (once the Field has finished any glide of its own).
+    await sleep(800);
+    // (The Tinks above may have pushed the box down: the camera goes to where it is.)
+    await setCamera(30, 200 - (await js<number>(`parseFloat(document.querySelector(".field-box").style.top)`)), 1);
+    const head = await js<Pt>(`(() => { const r = document.querySelector(".field-box .box-header").getBoundingClientRect(); return [r.left + 100, r.top + r.height / 2]; })()`);
+    await tap(head);
+    await until(`!!document.querySelector(".box-colors .swatch")`, "the box colours");
+    await tap(await spot(".box-colors .swatch:nth-child(3)"));
+    await pans("a box's colour dot");
+    // A dialog's button.
+    await tap(await spot("#btn-install"));
+    await until(`!!document.querySelector("dialog.install-dialog[open]")`, "the Install dialog");
+    await tap(await spot("dialog.install-dialog .dialog-head button"));
+    await until(`!document.querySelector("dialog.install-dialog[open]")`, "the dialog closed");
+    await pans("a dialog's Close");
+    // A chat's Send.
+    await setCamera(30 - 320, 200 - 940, 1);
+    await tap(await spot(".kind-chat .chat-composer textarea, .kind-chat .chat-composer-input"));
+    await send("Input.insertText", { text: "Hello" });
+    const sendBtn = await js<Pt | null>(`(() => { const b = document.querySelector(".kind-chat .chat-send-btn"); if (!b) return null; const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    assert.ok(sendBtn, "the chat's Send");
+    await tap(sendBtn);
+    await sleep(400);
+    await js(`document.activeElement.blur()`);
+    await pans("a chat's Send");
+    // The picture viewer's close.
+    await setCamera(30, 140 - 720, 1);
+    await tap(await inside("pic", "img", 0.5, 0.5));
+    await until(`!!document.querySelector('.img-tool-btn[aria-label="View full image"]')`, "the picture's tools");
+    await tap(await spot('.img-tool-btn[aria-label="View full image"]'));
+    await until(`document.getElementById("lightbox-dialog").open`, "the picture, large");
+    await tap(await spot("#lightbox-close"));
+    await until(`!document.getElementById("lightbox-dialog").open`, "the picture viewer closed");
+    await pans("the picture viewer's close");
   });
 });

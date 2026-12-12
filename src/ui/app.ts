@@ -4005,6 +4005,12 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   if (finger && !moveTink) {
     // Drawing the Tink again can take the touched node out of the page; its touch events then stop there.
     e.target?.addEventListener("touchmove", holdTouch as EventListener, { passive: false });
+    // A first finger: no other is down, whatever the page holds (a lift it never heard, from a node
+    // taken out of the page under the finger). Without this, every finger after is a pinch's second.
+    if (e.isPrimary && touchPts.size > 0) {
+      touchPts.clear();
+      pinch = null;
+    }
     touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     fingerDownOn = e.target as HTMLElement;
     scrollTouch = null;
@@ -4065,6 +4071,8 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     if (wireGroup) {
       const wireId = wireGroup.getAttribute("data-wire-id")!;
       e.stopPropagation();
+      // Selecting draws the wire again: the finger's lift must still reach the Field.
+      if (finger) viewport.setPointerCapture(e.pointerId);
       renderHandlers.onSelectWire(wireId, e.clientX, e.clientY);
       return;
     }
@@ -4314,6 +4322,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     const hitWire = spatialIndex.hitTestWireAt(pt.x, pt.y, Math.min(12 / camera.zoom, 36));
     if (hitWire && !viewing) {
       e.stopPropagation();
+      if (finger) viewport.setPointerCapture(e.pointerId);
       renderHandlers.onSelectWire(hitWire.id, e.clientX, e.clientY);
       return;
     }
