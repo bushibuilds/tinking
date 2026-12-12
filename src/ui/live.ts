@@ -7,11 +7,11 @@ export interface LiveTarget {
 }
 
 /** The live Field this page is at (`/@h/field`), or null. */
-export const LIVE: LiveTarget | null = (() => {
-  if (!__SITE__) return null;
+// `__SITE__ ? … : null`: in the local app's page LIVE is the constant null, so everything behind it is left out.
+export const LIVE: LiveTarget | null = __SITE__ ? (() => {
   const m = /^\/@([a-z0-9][a-z0-9-]{1,30})\/([a-z0-9][a-z0-9-]{0,79})\/?$/.exec(location.pathname);
   return m ? { h: m[1]!, s: m[2]! } : null;
-})();
+})() : null;
 
 /** What the page shows of the Field's place in the cloud. */
 export const liveInfo = { public: false, onPublic: null as null | ((p: boolean) => void) };

@@ -1029,7 +1029,7 @@ function optimisticRemoveWire(wireId: string): void {
  * when it is sent; the other change is kept for everything else on that Tink.
  */
 function keepHeld(cards: Card[] | undefined, boxes: Box[] | undefined): void {
-  if (!LIVE) return;
+  if (!__SITE__ || !LIVE) return;
   const held = new Map<string, { x: number; y: number; w?: number; h?: number }>();
   const d = activeDrag;
   const mine = (id: string) => spatialIndex.cardById.get(id) ?? spatialIndex.boxById.get(id);
@@ -1154,7 +1154,7 @@ const transport = new FieldTransport(
       showToast(`Error: ${msg}`);
     },
     onConnection(ok, why) {
-      transportBadge.textContent = why ?? (LIVE ? "Offline. Your changes are sent when the connection is back." : "Offline. Changes may not save.");
+      transportBadge.textContent = why ?? (__SITE__ && LIVE ? "Offline. Your changes are sent when the connection is back." : "Offline. Changes may not save.");
       transportBadge.classList.toggle("hidden", ok);
       document.getElementById("pill-bottom-left")?.classList.toggle("has-problem", !ok);
     },
@@ -2845,8 +2845,8 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
       const existing = spatialIndex.cardById.get(editId);
       // A live Field: someone else changed this Tink while it was open here (keep theirs beside it),
       // or deleted it (it comes back, with these words). Nothing is lost without a word.
-      const theirs = LIVE && existing && existing.text !== origText && existing.text !== effectiveText ? { ...existing } : null;
-      const back = LIVE && !existing ? studioOrigPlace : null;
+      const theirs = __SITE__ && LIVE && existing && existing.text !== origText && existing.text !== effectiveText ? { ...existing } : null;
+      const back = __SITE__ && LIVE && !existing ? studioOrigPlace : null;
       if (existing) {
         existing.text = effectiveText;
         existing.color = effectiveColor;
@@ -5595,7 +5595,7 @@ wireDeleteBtn.addEventListener("click", () => {
 // ---- HUD Button Events ----
 function syncFieldUrl(): void {
   // A live Field's address is its own (/@h/field): nothing is added to it.
-  if (viewing || LIVE) return;
+  if (viewing || (__SITE__ && LIVE)) return;
   if (__SITE__) writePref("tinking:last-field", currentField);
   try {
     const u = new URL(window.location.href);
@@ -7016,7 +7016,7 @@ function openFieldMenu(): void {
   }
   renderList("");
   const title = fieldTitle(currentField);
-  if (LIVE) {
+  if (__SITE__ && LIVE) {
     const live = LIVE;
     menu.append(
       h("div", { class: "menu-label", text: `This Field: ${title}` }),
@@ -7223,7 +7223,7 @@ async function restoreHello(): Promise<void> {
 async function deleteField(): Promise<void> {
   const old = currentField;
   const t = fieldTitle(old);
-  if (LIVE) {
+  if (__SITE__ && LIVE) {
     const sure = await ask({ title: `Delete “${t}”?`, message: `“${t}” is deleted from tinking.app, with its pictures and files. This cannot be undone.`, ok: "Delete Field", danger: true });
     if (!sure) return;
     try {
@@ -7538,7 +7538,7 @@ function showStampPopover(stamp: HTMLElement, pinned: boolean): void {
   const who = card.author === "imported" ? "imported" : card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
   const info = stampInfo(stamp.dataset.stamp as Card["status"] | "needs_install", who, card.lastError);
   // A Field in the cloud runs nothing that needs a computer, and says so.
-  if (LIVE && stamp.dataset.stamp === "needs_install") info.sentence = "Running needs a computer, and that is not here yet. Install Tinking to run it on yours.";
+  if (__SITE__ && LIVE && stamp.dataset.stamp === "needs_install") info.sentence = "Running needs a computer, and that is not here yet. Install Tinking to run it on yours.";
   if (!info.sentence) return;
   openPopover(stamp, (el) => {
     el.append(h("p", { text: info.sentence }));
