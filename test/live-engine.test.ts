@@ -127,23 +127,20 @@ describe("live engine (the page's side of a Field in the cloud)", { skip: BROWSE
     assert.equal(await p, null);
   });
 
-  it("paces: one request in flight at a time, in order, and at most 50 changes in any second", async () => {
+  it("paces: one request in flight at a time, in order (the object's own limit answers with retry: next test)", async () => {
     const { e, ws } = await engine();
     const s = ws();
     s.open();
     const N = 70;
     const all = Array.from({ length: N }, (_, i) => e.request("app_sync", { action: "move_card", cardId: `c${i}`, x: i, y: 0 }));
-    const times: number[] = [];
     for (let k = 0; k < N; k++) {
       for (let w = 0; w < 400 && s.reqs().length <= k; w++) await sleep(5);
       const r = s.reqs()[k]!;
-      times.push(Date.now());
       assert.equal(s.reqs().length, k + 1, "nothing more goes before this one is answered");
       assert.equal(r.body!.cardId, `c${k}`, "in order");
       s.say(ok(r.id));
     }
     await Promise.all(all);
-    for (let i = 50; i < N; i++) assert.ok(times[i]! - times[i - 50]! >= 990, `the 51st change in a second waits (${times[i]! - times[i - 50]!} ms)`);
   });
 
   it("a change the object asks to have again later goes again, first, and lands", async () => {
@@ -253,6 +250,27 @@ describe("live engine (the page's side of a Field in the cloud)", { skip: BROWSE
     assert.equal((await send({ action: "move_card", cardId: "c1", x: 1, y: 1 })).base, undefined);
     assert.equal((await send({ action: "set_box", boxId: "b1", title: "B-plan" })).base, h("Plan"));
     assert.equal((await send({ action: "delete_card", cardId: "c1" })).base, h("B-one!"));
+    // Out of an editor: the text (or title) it opened on, whatever the page has since.
+    assert.equal((await send({ action: "delete_card", baseText: "two", cardId: "c2" })).base, h("two"), "an emptied editor's delete");
+    assert.equal((await send({ action: "set_box", baseText: "Plan", boxId: "b1", title: "B-plan2" })).base, h("Plan"), "a box title's editor");
+    // Ticks: each goes with the text the one before it makes.
+    s.say({ t: "change", rev: 3, delta: { delta: true, revision: 3, updatedCards: [{ id: "c3", text: "- [ ] a\n- [ ] b", x: 0, y: 0 }] } });
+    await tick();
+    const t1 = e.request("app_sync", { action: "toggle_todo", cardId: "c3", lineIndex: 0 });
+    const t2 = e.request("app_sync", { action: "toggle_todo", cardId: "c3", lineIndex: 1 });
+    await tick();
+    const tk1 = s.reqs().at(-1)!;
+    assert.equal(tk1.body!.base, h("- [ ] a\n- [ ] b"));
+    s.say(ok(tk1.id));
+    await tick();
+    const tk2 = s.reqs().at(-1)!;
+    assert.equal(tk2.body!.base, h("- [x] a\n- [ ] b"), "the second tick, sent before the first was answered");
+    s.say(ok(tk2.id));
+    await Promise.all([t1, t2]);
+    // Undo and redo: the last revision this page heard of.
+    s.say({ t: "change", rev: 7, delta: { delta: true, revision: 7 } });
+    await tick();
+    assert.equal((await send({ action: "undo" })).base, "7");
     // Kept beside: the person is told, and the page takes the Field again.
     const p = e.request("app_sync", { action: "put_card", card: { id: "c2", text: "x" } });
     await tick();

@@ -20,6 +20,7 @@ import { createHash } from "../engine/host-browser.js";
 import { fs } from "../engine/host.js";
 import { deriveAssetId } from "../engine/media.js";
 import { handlePageRequest } from "../engine/page-requests.js";
+import { toggleTodoInText } from "../engine/parser.js";
 import { FieldStore } from "../engine/runtime.js";
 import type { LocalEngine } from "./transport.js";
 import { liveInfo, type LiveTarget } from "./live.js";
@@ -42,8 +43,6 @@ interface Pending {
 }
 
 const MAX_HELD = 500;
-/** Changes sent a second at most (the object takes 60). */
-const RATE = 50;
 const READS = new Set(["get", "search", "peek_field", "report_heights"]);
 /** What only a computer runs: refused here, as the object refuses it, so nothing says it ran and nothing moves. */
 const RUNS = /^(run_card|cancel_card|follow_up|chat_send|reset_session|set_auto_pause)$/;
@@ -59,7 +58,7 @@ const baseOf = (s: string) => {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
   return (h >>> 0).toString(16);
 };
-type Item = { id: string; text?: string; title?: string; x?: number; y?: number };
+type Item = { id: string; text?: string; title?: string; x?: number; y?: number; w?: number; h?: number };
 type Sc = { doc?: Sc; revision?: unknown; cards?: Item[]; boxes?: Item[]; updatedCards?: Item[]; updatedBoxes?: Item[] };
 
 export function createLiveEngine(t: LiveTarget): LocalEngine {
@@ -75,7 +74,6 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
   let retry: number | null = null;
   let pumpAt: number | null = null;
   const queue: Pending[] = [];
-  const sentAt: number[] = [];
   let onRemote: ((raw: unknown) => void) | null = null;
   let onConn: ((ok: boolean, why?: string) => void) | null = null;
   let onNotice: ((line: string, keep?: string) => void) | null = null;
@@ -94,17 +92,20 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
   };
   const deliver = (v: unknown) => v && (learn(v), onRemote?.(v));
   /** The base, given now (when the person makes the change): the page's baseText (an editor's text when it opened) or what it has. */
+  // Undo and redo go with the last revision this page heard of: not done if someone else changed the Field since.
   const stamp = (tool: string, b: Record<string, unknown>) => {
-    const was = b.baseText;
-    delete b.baseText;
-    const a = String(b.action), box = a.endsWith("box"), c = b.card as Item | undefined;
+    const was = b.baseText, a = String(b.action), c = b.card as Item | undefined, box = /box/.test(a);
     const id = String(c?.id ?? b.cardId ?? b.boxId), k = known.get(id);
-    const now = box ? b.title : c?.text;
-    if (tool !== "app_sync" || !/^(put_card|delete_card|set_box|delete_box)$/.test(a) || (c && !c.id) || (a[0] !== "d" && typeof now !== "string")) return;
+    delete b.baseText;
+    if (tool !== "app_sync") return;
+    if (a == "undo" || a == "redo") return void (b.base = String(rev));
+    // A tick: the text it will make, so the next change from here goes on from it.
+    const now = /^[ps]/.test(a) ? (box ? b.title : c?.text) : a[0] === "t" && k?.text !== undefined ? toggleTodoInText(k.text, Number(b.lineIndex)) : null;
+    if (!/^(put_card|delete_card|set_box|delete_box|toggle_todo)$/.test(a) || (c && !c.id) || (a[0] !== "d" && typeof now !== "string")) return;
     const v = typeof was === "string" ? was : box ? k?.title : k?.text;
     if (v !== undefined) b.base = baseOf(v);
-    if (c && k) b.place = { x: k.x, y: k.y };
-    if (a[0] !== "d") known.set(id, { ...k, id, [box ? "title" : "text"]: now });
+    if (k?.x !== undefined) b.place = { x: k.x, y: k.y, w: k.w, h: k.h };
+    if (now) known.set(id, { ...k, id, [box ? "title" : "text"]: now });
   };
   let docOf: (() => unknown) | null = null;
   /** This page's own copy of the Field while cut off (the engine on the browser host, in memory). */
@@ -129,13 +130,10 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       return;
     }
     const now = Date.now();
-    while (sentAt.length && sentAt[0]! <= now - 1000) sentAt.shift();
-    const at = Math.max(p.after, p.change && sentAt.length >= RATE ? sentAt[0]! + 1000 : 0);
-    if (at > now) {
-      if (pumpAt === null) pumpAt = window.setTimeout(() => ((pumpAt = null), pump()), at - now);
+    if (p.after > now) {
+      if (pumpAt === null) pumpAt = window.setTimeout(() => ((pumpAt = null), pump()), p.after - now);
       return;
     }
-    if (p.change) sentAt.push(now);
     p.sent = true;
     ws.send(JSON.stringify({ t: "req", id: p.id, tool: p.tool, body: p.body }));
   };
@@ -372,9 +370,7 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
   /** A file goes up over HTTP first (the socket takes 1 MB at most), then its Tink is made with its id. */
   async function upload(body: Record<string, unknown>): Promise<unknown> {
     if (!up) throw plain("Files go up when the connection is back.");
-    const bin = atob(String(body.base64Data || ""));
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const bytes = Uint8Array.from(atob(String(body.base64Data || "")), (ch) => ch.charCodeAt(0));
     const filename = String(body.filename || "file");
     const mimeType = String(body.mimeType || "application/octet-stream");
     const { assetId, resolvedMime } = deriveAssetId(filename, mimeType, bytes);
