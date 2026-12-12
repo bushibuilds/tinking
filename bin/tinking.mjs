@@ -18877,7 +18877,7 @@ import * as path7 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.9.1";
+var VERSION = "0.10.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -25248,8 +25248,12 @@ function readingOrder(p) {
   };
   const heading = [...cards].sort(byYX).find((c) => /^# /.test((c.text ?? "").split("\n", 1)[0] ?? ""));
   walk((heading ?? reading.find((c) => !hasSource(c)) ?? reading[0]).id);
+  let free = 0;
+  let any2 = 0;
   for (; ; ) {
-    const next = reading.find((c) => !visited.has(c.id) && !hasSource(c)) ?? reading.find((c) => !visited.has(c.id));
+    while (free < reading.length && (visited.has(reading[free].id) || hasSource(reading[free]))) free++;
+    while (any2 < reading.length && visited.has(reading[any2].id)) any2++;
+    const next = reading[free] ?? reading[any2];
     if (!next) break;
     walk(next.id);
   }
@@ -25970,6 +25974,11 @@ function heightWithoutOutput(text) {
   const k2 = parseCard(text).kind;
   return k2 === "shell" ? DEFAULT_TERM_H : k2 === "chat" ? DEFAULT_CHAT_H : k2 === "agent" ? DEFAULT_AGENT_H : DEFAULT_CARD_H;
 }
+function noteOutput(text, output, status) {
+  if (output !== text || status !== "ran") return false;
+  const p = parseCard(text);
+  return p.kind === "idea" && p.todos.length === 0;
+}
 function toPublished(doc) {
   let commandOutputsLeftOut = 0;
   let derivedOutputsLeftOut = 0;
@@ -25999,7 +26008,7 @@ function toPublished(doc) {
       }
     } else {
       if (c.status !== "running" && c.status !== "queued") out.status = c.status;
-      if (c.lastOutput !== null && c.lastOutput !== void 0) {
+      if (c.lastOutput !== null && c.lastOutput !== void 0 && !noteOutput(c.text, c.lastOutput, c.status)) {
         try {
           out.output = plainJson(c.lastOutput, 0);
         } catch {
@@ -26138,7 +26147,8 @@ function publishedToDocument(p) {
       author: "imported",
       adoptedHash: null,
       status: finishedStatus(c.status) ?? "idle",
-      lastOutput: c.output === void 0 ? null : c.output,
+      // A note that ran went up without its output, which is its text (before, it carried both).
+      lastOutput: c.output !== void 0 ? c.output : noteOutput(c.text, c.text, c.status) ? c.text : null,
       lastError: null,
       lastRunAt: null,
       createdAt: EPOCH,
@@ -31222,6 +31232,20 @@ ${excerpts.join("\n\n")}` : {
     }
     return false;
   }
+  /** Gives a Field a new title and keeps its id (a Field whose id is its address keeps it). */
+  retitleField(id, to) {
+    assertFieldId(id);
+    const title = to.trim().slice(0, 120);
+    if (!title) throw new FieldRefusal("A Field needs a name.");
+    if (!this.fieldExists(id)) throw new Error(`No Field named ${id}.`);
+    const doc = withFieldLock(this.dataDir, id, () => {
+      const d2 = this.load(id);
+      d2.title = title;
+      return this.writeDoc(d2, false, false);
+    });
+    this.writeFieldTitle(id, title);
+    return { id, title, doc };
+  }
   renameField(fromId, to) {
     assertFieldId(fromId);
     const title = to.trim().slice(0, 120);
@@ -31232,15 +31256,7 @@ ${excerpts.join("\n\n")}` : {
     if (this.hasRunInProgress(fromId)) {
       throw new FieldRefusal(RENAME_WHILE_RUNNING);
     }
-    if (toId === fromId) {
-      const doc2 = withFieldLock(this.dataDir, fromId, () => {
-        const d2 = this.load(fromId);
-        d2.title = title;
-        return this.writeDoc(d2, false, false);
-      });
-      this.writeFieldTitle(fromId, title);
-      return { id: fromId, title, doc: doc2 };
-    }
+    if (toId === fromId) return this.retitleField(fromId, title);
     if (this.fieldExists(toId)) {
       throw new FieldRefusal(`A Field named "${toId}" already exists.`);
     }
@@ -45884,6 +45900,32 @@ async function planOpen(dataDir, door, opts, plan) {
   (opts.open ?? openInBrowser)(href);
   return door === "checkout" ? [`Opening Stripe's payment page for the ${plan} plan:`, href, "", "When you have paid, `tinking plan` shows it."] : ["Opening Stripe's billing page:", href];
 }
+var ALLOW_USAGE = "Usage: tinking allow <address> | tinking allow --remove <address> | tinking allow --list";
+async function allowCommand(dataDir, o) {
+  const cfg = requireCloud(dataDir);
+  if (o.list) {
+    if (o.address !== void 0 || o.remove) throw new CloudRefusal(400, ALLOW_USAGE);
+    const a2 = await call(`${cfg.api}/api/allow`, "GET", { key: cfg.key });
+    if (a2.status !== 200) throw failure(a2, cfg.key);
+    const rows = jsonOf(a2)?.allowed;
+    const list = Array.isArray(rows) ? rows.filter((r2) => !!r2 && typeof r2.email === "string") : [];
+    if (!list.length) return ["Nobody is on the list yet."];
+    return [`${list.length === 1 ? "1 address" : `${list.length} addresses`} may sign in:`, ...list.map((r2) => `  ${plainSentence(r2.email)}`)];
+  }
+  const address = (o.address ?? "").trim();
+  if (!address) throw new CloudRefusal(400, ALLOW_USAGE);
+  const a = await call(`${cfg.api}/api/allow`, o.remove ? "DELETE" : "POST", {
+    key: cfg.key,
+    body: JSON.stringify({ email: address }),
+    headers: { "content-type": "application/json" }
+  });
+  if (a.status !== 200) throw failure(a, cfg.key);
+  const j2 = jsonOf(a);
+  const said = typeof j2?.email === "string" ? plainSentence(j2.email) : address;
+  if (!o.remove) return [`${said} may sign in now.`];
+  if (j2?.was === false) return [`${said} was not on the list.`];
+  return [`${said} can no longer sign in. If it has an account, it is signed out everywhere; the account and its Fields are kept.`];
+}
 
 // src/mcp/web.ts
 var MAX_BODY_BYTES = 30 * 1024 * 1024;
@@ -46800,6 +46842,7 @@ function printHelp() {
     `  ${BRAND} publish <field> [--shelf] [--data-dir <dir>]   Put a Field up at a link (--shelf: also on the shelf)`,
     `  ${BRAND} unpublish <field> [--data-dir <dir>]   Take a published Field down`,
     `  ${BRAND} plan [monthly|yearly|lifetime|manage] [--print]   Tinking Cloud: the plans and yours; pay or manage on Stripe's page`,
+    `  ${BRAND} allow <address> | --remove <address> | --list   Tinking Cloud, owner: who may sign in while sign-up is closed`,
     "",
     "Shared Data Directory:",
     `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
@@ -46983,6 +47026,14 @@ async function main() {
       const print = parsed.flags.print;
       const words = typeof print === "string" ? [...parsed.positionals, print] : parsed.positionals;
       const lines = await planCommand(dataDir, words, { print: print !== void 0, api: getStringFlag(parsed.flags, "api") });
+      for (const line of lines) console.log(line);
+      return;
+    }
+    case "allow": {
+      const remove = parsed.flags.remove;
+      const address = typeof remove === "string" ? remove : parsed.positionals[0];
+      if (parsed.positionals.length > (typeof remove === "string" ? 0 : 1)) throw new Error("Usage: tinking allow <address> | tinking allow --remove <address> | tinking allow --list");
+      const lines = await allowCommand(dataDir, { address, remove: remove !== void 0, list: parsed.flags.list === true });
       for (const line of lines) console.log(line);
       return;
     }
