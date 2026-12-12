@@ -36,7 +36,8 @@ const root = path.resolve(import.meta.dirname, "..");
 // Make it yours add 5.6 KB, which put the page at 200.9 KB with the website's first-visit Field. Publishing
 // itself was kept out of the page (dist/publish.js). Where to trim next: that first-visit Field carries about
 // 40 KB of pictures; the harness catalog (10 KB before compression) cannot run in a browser.
-const BUDGET_BROTLI = 204 * 1024;
+// Raised from 204 on 2026-12-11 for the phone-touch work (0.9.0).
+const BUDGET_BROTLI = 207 * 1024;
 
 const { values: flags } = parseArgs({
   options: {
