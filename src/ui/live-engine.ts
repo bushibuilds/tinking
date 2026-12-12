@@ -50,6 +50,9 @@ const MAX_BYTES = 1_000_000;
 /** Changes sent a second at most (the object takes 60). */
 const RATE = 50;
 const READS = new Set(["get", "search", "peek_field", "report_heights"]);
+/** What only a computer runs: refused here, as the object refuses it, so nothing says it ran and nothing moves. */
+const RUNS = new Set(["run_card", "cancel_card", "follow_up", "chat_send", "reset_session", "set_auto_pause"]);
+const RUNNING = "Running needs a computer, and that is not here yet.";
 /** What a new thing's id is fixed in, by request. */
 const MADE: Record<string, [string, string]> = { put_card: ["card", "cards"], put_box: ["box", "boxes"], put_wire: ["wire", "wires"], put_stroke: ["stroke", "strokes"] };
 const enc = encodeURIComponent;
@@ -331,6 +334,7 @@ export function createLiveEngine(
 
   function send(tool: string, body: Record<string, unknown>): Promise<unknown> {
     if (gone) return Promise.reject(new Plain(gone));
+    if (tool === "app_run_ui" || (tool === "app_sync" && RUNS.has(String(body.action)))) return Promise.reject(new Plain(RUNNING));
     if (earlyGet && tool === "app_sync" && body.action === "get") {
       const p = earlyGet;
       earlyGet = null;

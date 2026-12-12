@@ -222,6 +222,20 @@ describe("live engine (the page's side of a Field in the cloud)", { skip: BROWSE
     assert.equal(up, "Files go up when the connection is back.");
   });
 
+  it("Run says only that running needs a computer, online or cut off, and nothing is sent", async () => {
+    const { e, ws } = await engine();
+    const s = ws();
+    s.open();
+    const said = async () => [
+      await e.request("app_run_ui", { field: "f-abcde" }).then(() => "ran", (x: unknown) => String(x)),
+      await e.request("app_sync", { action: "run_card", cardId: "c1" }).then(() => "ran", (x: unknown) => String(x)),
+    ];
+    assert.deepEqual(await said(), ["Running needs a computer, and that is not here yet.", "Running needs a computer, and that is not here yet."]);
+    s.close();
+    assert.deepEqual(await said(), ["Running needs a computer, and that is not here yet.", "Running needs a computer, and that is not here yet."]);
+    assert.equal(s.reqs().length, 0);
+  });
+
   it("sent away: the page lets go of the socket and says why", async () => {
     const { e, ws, conn } = await engine();
     const s = ws();
