@@ -285,6 +285,34 @@ describe("live engine (the page's side of a Field in the cloud)", { skip: BROWSE
     assert.deepEqual(remote.at(-1), { doc: { revision: 9, cards: [] } });
   });
 
+  it("cut off with 500 changes held: the page is told before it makes another (full), and Undo cut off says nothing until the Field answers", async () => {
+    const { e, ws } = await engine();
+    const s = ws();
+    s.open();
+    s.say({ t: "hi", rev: 2, role: "owner", public: false });
+    s.close();
+    // Undo cut off: held, not made on the copy, not answered.
+    let undone: unknown = "waiting";
+    void e.request("app_sync", { action: "undo" }).then((r) => (undone = r), (x: unknown) => (undone = String(x)));
+    await tick();
+    assert.equal(undone, "waiting", "nothing is said before the Field answers");
+    assert.equal(e.full?.(), false);
+    for (let i = 0; i < 499; i++) void e.request("app_sync", { action: "move_card", cardId: `c${i}`, x: i, y: 0 }).catch(() => {});
+    assert.equal(e.full?.(), true, "500 held: the page knows before the next change");
+    const more = await e.request("app_sync", { action: "move_card", cardId: "x", x: 0, y: 0 }).then(() => null, (x: unknown) => String(x));
+    assert.equal(more, "Too many changes are waiting. Wait for the connection to come back.");
+    // Back: the undo goes up first, and its answer is what the page is told.
+    await sleep(900);
+    const s2 = ws();
+    s2.open();
+    await tick();
+    const u = s2.reqs()[0]!;
+    assert.equal(u.body!.action, "undo");
+    s2.say({ t: "res", id: u.id, ok: false, error: "Someone changed this Field while you were away, so that was not undone. Look, then try again." });
+    await tick();
+    assert.equal(undone, "Someone changed this Field while you were away, so that was not undone. Look, then try again.");
+  });
+
   it("kept beside but the Field is full: the line is said, the person's words come back with it, and the request does not fail", async () => {
     const { e, ws } = await engine();
     const said: Array<[string, string | undefined]> = [];
