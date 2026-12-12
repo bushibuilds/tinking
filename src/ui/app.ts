@@ -300,7 +300,7 @@ let lastReportedHeightSig = "";
 
 // Drag / Interaction state
 type DragState =
-  | { kind: "pan"; startX: number; startY: number; camX: number; camY: number }
+  | { kind: "pan"; startX: number; startY: number; camX: number; camY: number; moved?: boolean }
   | {
       kind: "card";
       cardId: string;
@@ -310,6 +310,8 @@ type DragState =
       origY: number;
       moved: boolean;
       clickedVideoEl?: HTMLVideoElement | null;
+      /** An audio Tink's waveform it went down on: a still press seeks there. */
+      waveEl?: HTMLElement | null;
     }
   | {
       kind: "box";
@@ -3685,7 +3687,7 @@ function glideHome(cardId: string): void {
   }
 }
 /** What a mouse on a Tink leaves to the browser (selecting text, scrolling): as it was before touch. */
-const MOUSE_KEEPS = ".chat-transcript, .chat-composer, .is-scrollable-text, .fw-doc-excerpt, .card-answer, .fw-table-scroll";
+const MOUSE_KEEPS = ".chat-transcript, .chat-composer, .is-scrollable-text, .fw-doc-excerpt, .card-answer, .fw-table-scroll, .fw-audio-tr-text";
 
 // Fingers on the Field. One finger moves what it lands on; two zoom and pan.
 const touchPts = new Map<number, { x: number; y: number }>();
@@ -3874,6 +3876,7 @@ function finishTapWire(e: PointerEvent): boolean {
 
 /** A second finger landed: whatever the first was doing ends, and the Field follows both. */
 function startPinch(): void {
+  fingerTap = NO_TAP;
   if (activeDrag?.kind === "pan") {
     activeDrag = null;
     viewport.classList.remove("panning");
@@ -4002,6 +4005,12 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   if (finger && !moveTink) {
     // Drawing the Tink again can take the touched node out of the page; its touch events then stop there.
     e.target?.addEventListener("touchmove", holdTouch as EventListener, { passive: false });
+    // A first finger: no other is down, whatever the page holds (a lift it never heard, from a node
+    // taken out of the page under the finger). Without this, every finger after is a pinch's second.
+    if (e.isPrimary && touchPts.size > 0) {
+      touchPts.clear();
+      pinch = null;
+    }
     touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     fingerDownOn = e.target as HTMLElement;
     scrollTouch = null;
@@ -4062,6 +4071,8 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     if (wireGroup) {
       const wireId = wireGroup.getAttribute("data-wire-id")!;
       e.stopPropagation();
+      // Selecting draws the wire again: the finger's lift must still reach the Field.
+      if (finger) viewport.setPointerCapture(e.pointerId);
       renderHandlers.onSelectWire(wireId, e.clientX, e.clientY);
       return;
     }
@@ -4229,6 +4240,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
         origY: card.y,
         moved: false,
         clickedVideoEl: hitVideoEl,
+        waveEl: target.closest<HTMLElement>(".fw-wave-bars"),
       };
       if (hitVideoEl) e.preventDefault();
       viewport.classList.add("is-dragging");
@@ -4310,6 +4322,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     const hitWire = spatialIndex.hitTestWireAt(pt.x, pt.y, Math.min(12 / camera.zoom, 36));
     if (hitWire && !viewing) {
       e.stopPropagation();
+      if (finger) viewport.setPointerCapture(e.pointerId);
       renderHandlers.onSelectWire(hitWire.id, e.clientX, e.clientY);
       return;
     }
@@ -4345,6 +4358,8 @@ viewport.addEventListener("pointermove", (e) => {
   }
 
   if (drag.kind === "pan") {
+    // A finger that went 8 px or more pans: its lift is not a tap.
+    if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) >= 8) drag.moved = true;
     camera.x = drag.camX + (e.clientX - drag.startX);
     camera.y = drag.camY + (e.clientY - drag.startY);
     scheduleViewportFrame();
@@ -4584,7 +4599,8 @@ viewport.addEventListener("pointerup", (e) => {
   if (e.pointerType === "touch") fingerScroll = null;
   if (liftTouch(e)) return;
   if (wired && tapWireFromId) {
-    finishTapWire(wired);
+    // A tap that wired nothing has left wire mode, as a click there does: it is the first of a double tap.
+    if (!finishTapWire(wired)) fingerTapped((wired.target as HTMLElement).closest<HTMLElement>(".field-card")?.dataset.cardId ?? FIELD_TAP, e);
     renderAll();
     return;
   }
@@ -4606,8 +4622,20 @@ viewport.addEventListener("pointerup", (e) => {
     viewport.classList.remove("mode-wire");
   }
 
+  // A finger's tap on the empty Field (it went down to pan and did not move).
+  if (drag.kind === "pan" && e.pointerType === "touch") {
+    if (drag.moved) fingerTap = NO_TAP;
+    else fingerTapped(FIELD_TAP, e);
+    return;
+  }
+
   if (drag.kind === "card") {
     if (drag.moved && fingerOnOwn && e.pointerType === "touch") ownMovedAt = performance.now();
+    if (!drag.moved && drag.waveEl) {
+      // A mouse's press selects, which draws the Tink again: the waveform under the pointer now.
+      const wave = drag.waveEl.isConnected ? drag.waveEl : document.elementFromPoint(e.clientX, e.clientY)?.closest(".fw-wave-bars");
+      wave?.dispatchEvent(new CustomEvent("tk-seek", { detail: e.clientX }));
+    }
     if (!drag.moved && drag.clickedVideoEl) {
       if (drag.clickedVideoEl.paused) {
         void drag.clickedVideoEl.play().catch(() => {});
@@ -4878,16 +4906,25 @@ viewport.addEventListener("dblclick", (e) => {
   onFieldDouble(target, e.clientX, e.clientY);
 });
 
-/** Two taps of one finger on the same Tink within 300 ms and 24 px: a double tap, whether or not the browser sends dblclick. */
-let fingerTap = { id: "", t: 0, x: 0, y: 0 };
+/** Two taps of one finger on the same Tink, or both on the empty Field, within 300 ms and 24 px: a
+ *  double tap, whether or not the browser sends dblclick. */
+const NO_TAP = { id: "", t: 0, x: 0, y: 0 };
+/** What a tap on the empty Field is recorded as (no Tink has this id). */
+const FIELD_TAP = " field";
+let fingerTap = NO_TAP;
 let fingerDoubleAt = -1e9;
+const keepTapFocus = (e: Event) => {
+  if (performance.now() - fingerDoubleAt < 100 && e.cancelable) e.preventDefault();
+};
 function fingerTapped(cardId: string, e: PointerEvent): void {
   const now = performance.now();
   const again = fingerTap.id === cardId && now - fingerTap.t < 300 && Math.hypot(e.clientX - fingerTap.x, e.clientY - fingerTap.y) < 24;
-  fingerTap = again ? { id: "", t: 0, x: 0, y: 0 } : { id: cardId, t: now, x: e.clientX, y: e.clientY };
+  fingerTap = again ? NO_TAP : { id: cardId, t: now, x: e.clientX, y: e.clientY };
   if (!again) return;
   fingerDoubleAt = now;
   if (viewing) return;
+  // The tap's own mouse events would come after it and take the focus from the editor it opens.
+  fingerDownOn?.addEventListener("touchend", keepTapFocus, { once: true, passive: false });
   const target = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
   if (target) onFieldDouble(target, e.clientX, e.clientY);
 }
