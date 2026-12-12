@@ -39,7 +39,8 @@ const root = path.resolve(import.meta.dirname, "..");
 // Raised from 204 on 2026-12-11 for the phone-touch work (0.9.0).
 // Raised from 207 KB to 210 KB on 2026-12-12, when the phone-touch work and a Field that lives in the cloud
 // (live-engine.ts, the change deltas, the page's guards for another person's change) met in one page.
-const BUDGET_BROTLI = 210 * 1024;
+// Raised from 210 on 2026-12-12 for release 0.10.0 (the live Field code); a trimming pass is owed.
+const BUDGET_BROTLI = 212 * 1024;
 
 const { values: flags } = parseArgs({
   options: {
