@@ -240,10 +240,10 @@ function assignProp(target, prop, value) {
     configurable: true
   });
 }
-function getElementAtPath(obj, path8) {
-  if (!path8)
+function getElementAtPath(obj, path9) {
+  if (!path9)
     return obj;
-  return path8.reduce((acc, key) => acc?.[key], obj);
+  return path9.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -492,11 +492,11 @@ function aborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path8, issues) {
+function prefixIssues(path9, issues) {
   return issues.map((iss) => {
     var _a;
     (_a = iss).path ?? (_a.path = []);
-    iss.path.unshift(path8);
+    iss.path.unshift(path9);
     return iss;
   });
 }
@@ -685,7 +685,7 @@ function treeifyError(error40, _mapper) {
     return issue2.message;
   };
   const result = { errors: [] };
-  const processError = (error41, path8 = []) => {
+  const processError = (error41, path9 = []) => {
     var _a, _b;
     for (const issue2 of error41.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
@@ -695,7 +695,7 @@ function treeifyError(error40, _mapper) {
       } else if (issue2.code === "invalid_element") {
         processError({ issues: issue2.issues }, issue2.path);
       } else {
-        const fullpath = [...path8, ...issue2.path];
+        const fullpath = [...path9, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -725,9 +725,9 @@ function treeifyError(error40, _mapper) {
   processError(error40);
   return result;
 }
-function toDotPath(path8) {
+function toDotPath(path9) {
   const segs = [];
-  for (const seg of path8) {
+  for (const seg of path9) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -14877,8 +14877,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path8) {
-      let input = path8;
+    function removeDotSegments(path9) {
+      let input = path9;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -14952,11 +14952,11 @@ var require_utils = __commonJS({
       }
       return output.join("");
     }
-    function removeDotSegmentsRelative(path8) {
-      if (path8 === "" || path8[0] === "/") {
-        return removeDotSegments(path8);
+    function removeDotSegmentsRelative(path9) {
+      if (path9 === "" || path9[0] === "/") {
+        return removeDotSegments(path9);
       }
-      const segments = path8.split("/");
+      const segments = path9.split("/");
       const last = segments.length - 1;
       const output = [];
       let trailingDirectory = false;
@@ -14998,9 +14998,9 @@ var require_utils = __commonJS({
       let output = "";
       for (let i = 0; i < input.length; i++) {
         if (input[i] === "%" && i + 2 < input.length) {
-          const hex = input.slice(i + 1, i + 3);
-          if (isHexPair(hex)) {
-            const normalizedHex = hex.toUpperCase();
+          const hex2 = input.slice(i + 1, i + 3);
+          if (isHexPair(hex2)) {
+            const normalizedHex = hex2.toUpperCase();
             const decoded = String.fromCharCode(parseInt(normalizedHex, 16));
             if (decodeUnreserved && isUnreserved(decoded)) {
               output += decoded;
@@ -15020,9 +15020,9 @@ var require_utils = __commonJS({
       for (let i = 0; i < input.length; i++) {
         const ch = input[i];
         if (ch === "%" && i + 2 < input.length) {
-          const hex = input.slice(i + 1, i + 3);
-          if (isHexPair(hex)) {
-            const normalizedHex = hex.toUpperCase();
+          const hex2 = input.slice(i + 1, i + 3);
+          if (isHexPair(hex2)) {
+            const normalizedHex = hex2.toUpperCase();
             const decoded = String.fromCharCode(parseInt(normalizedHex, 16));
             if (decoded !== "." && isUnreserved(decoded)) {
               output += decoded;
@@ -15062,9 +15062,9 @@ var require_utils = __commonJS({
       for (let i = 0; i < input.length; i++) {
         const ch = input[i];
         if (ch === "%" && i + 2 < input.length) {
-          const hex = input.slice(i + 1, i + 3);
-          if (isHexPair(hex)) {
-            output += "%" + hex.toUpperCase();
+          const hex2 = input.slice(i + 1, i + 3);
+          if (isHexPair(hex2)) {
+            output += "%" + hex2.toUpperCase();
             i += 2;
             continue;
           }
@@ -15100,9 +15100,9 @@ var require_utils = __commonJS({
       for (let i = 0; i < input.length; i++) {
         const ch = input[i];
         if (ch === "%" && i + 2 < input.length) {
-          const hex = input.slice(i + 1, i + 3);
-          if (isHexPair(hex)) {
-            output += "%" + hex.toUpperCase();
+          const hex2 = input.slice(i + 1, i + 3);
+          if (isHexPair(hex2)) {
+            output += "%" + hex2.toUpperCase();
             i += 2;
             continue;
           }
@@ -15147,9 +15147,9 @@ var require_utils = __commonJS({
       for (let i = 0; i < input.length; i++) {
         const ch = input[i];
         if (ch === "%" && i + 2 < input.length) {
-          const hex = input.slice(i + 1, i + 3);
-          if (isHexPair(hex)) {
-            const normalizedHex = hex.toUpperCase();
+          const hex2 = input.slice(i + 1, i + 3);
+          if (isHexPair(hex2)) {
+            const normalizedHex = hex2.toUpperCase();
             const decoded = String.fromCharCode(parseInt(normalizedHex, 16));
             if (isUnreserved(decoded)) {
               output += decoded;
@@ -15187,9 +15187,9 @@ var require_utils = __commonJS({
       let output = "";
       for (let i = 0; i < input.length; i++) {
         if (input[i] === "%" && i + 2 < input.length) {
-          const hex = input.slice(i + 1, i + 3);
-          if (isHexPair(hex)) {
-            output += "%" + hex.toUpperCase();
+          const hex2 = input.slice(i + 1, i + 3);
+          if (isHexPair(hex2)) {
+            output += "%" + hex2.toUpperCase();
             i += 2;
             continue;
           }
@@ -15319,8 +15319,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path8 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path8 && path8 !== "/" ? path8 : void 0;
+        const path9 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path9 && path9 !== "/" ? path9 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -18857,12 +18857,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f3;
     };
-    function addFormats(ajv, list, fs8, exportName) {
+    function addFormats(ajv, list, fs9, exportName) {
       var _a;
       var _b;
       (_a = (_b = ajv.opts.code).formats) !== null && _a !== void 0 ? _a : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f3 of list)
-        ajv.addFormat(f3, fs8[f3]);
+        ajv.addFormat(f3, fs9[f3]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -18871,13 +18871,13 @@ var require_dist = __commonJS({
 });
 
 // src/cli/index.ts
-import * as fs7 from "node:fs";
-import * as path7 from "node:path";
+import * as fs8 from "node:fs";
+import * as path8 from "node:path";
 
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.11.2";
+var VERSION = "0.12.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -26461,12 +26461,12 @@ var LOCK_LIVE_PID_STALE_MS = 3e4;
 var LOCK_DEAD_PID_GRACE_MS = 400;
 var LOCK_TIMEOUT_MS = 3e3;
 var isLockPidAlive = isPidAlive;
-function shouldBreakStaleLock(lockPath) {
+function shouldBreakStaleLock(lockPath2) {
   try {
-    const st = fs.statSync(lockPath);
+    const st = fs.statSync(lockPath2);
     const age = Date.now() - st.mtimeMs;
     if (age < LOCK_DEAD_PID_GRACE_MS) return false;
-    const raw = fs.readFileSync(lockPath, "utf8").trim();
+    const raw = fs.readFileSync(lockPath2, "utf8").trim();
     const pid = parseInt(raw.split(":")[0] ?? "", 10);
     if (!Number.isNaN(pid) && pid > 0) {
       if (!isLockPidAlive(pid)) return true;
@@ -26477,12 +26477,12 @@ function shouldBreakStaleLock(lockPath) {
     return false;
   }
 }
-function acquireLockSync(lockPath) {
-  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+function acquireLockSync(lockPath2) {
+  fs.mkdirSync(path.dirname(lockPath2), { recursive: true });
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
   while (true) {
     try {
-      const fd = fs.openSync(lockPath, "wx");
+      const fd = fs.openSync(lockPath2, "wx");
       fs.writeFileSync(fd, `${PID}:${Date.now()}
 `, "utf8");
       fs.closeSync(fd);
@@ -26490,44 +26490,44 @@ function acquireLockSync(lockPath) {
     } catch (err) {
       const code = err?.code;
       if (code !== "EEXIST") throw err;
-      if (shouldBreakStaleLock(lockPath)) {
+      if (shouldBreakStaleLock(lockPath2)) {
         try {
-          fs.unlinkSync(lockPath);
+          fs.unlinkSync(lockPath2);
         } catch {
         }
         continue;
       }
       if (Date.now() >= deadline) {
-        throw new Error(`Timed out waiting for field lock: ${lockPath}`);
+        throw new Error(`Timed out waiting for field lock: ${lockPath2}`);
       }
       sleepSync(12);
     }
   }
 }
-function releaseLock(lockPath) {
+function releaseLock(lockPath2) {
   try {
-    fs.unlinkSync(lockPath);
+    fs.unlinkSync(lockPath2);
   } catch {
   }
 }
 function withFieldLock(dataDir, fieldName, fn) {
   const safe = sanitizeFieldName(fieldName);
-  const lockPath = path.join(path.resolve(dataDir), "locks", `${safe}.lock`);
-  acquireLockSync(lockPath);
+  const lockPath2 = path.join(path.resolve(dataDir), "locks", `${safe}.lock`);
+  acquireLockSync(lockPath2);
   try {
     return fn();
   } finally {
-    releaseLock(lockPath);
+    releaseLock(lockPath2);
   }
 }
 async function withFieldLockAsync(dataDir, fieldName, fn) {
   const safe = sanitizeFieldName(fieldName);
-  const lockPath = path.join(path.resolve(dataDir), "locks", `${safe}.lock`);
-  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+  const lockPath2 = path.join(path.resolve(dataDir), "locks", `${safe}.lock`);
+  fs.mkdirSync(path.dirname(lockPath2), { recursive: true });
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
   while (true) {
     try {
-      const fd = fs.openSync(lockPath, "wx");
+      const fd = fs.openSync(lockPath2, "wx");
       fs.writeFileSync(fd, `${PID}:${Date.now()}
 `, "utf8");
       fs.closeSync(fd);
@@ -26535,15 +26535,15 @@ async function withFieldLockAsync(dataDir, fieldName, fn) {
     } catch (err) {
       const code = err?.code;
       if (code !== "EEXIST") throw err;
-      if (shouldBreakStaleLock(lockPath)) {
+      if (shouldBreakStaleLock(lockPath2)) {
         try {
-          fs.unlinkSync(lockPath);
+          fs.unlinkSync(lockPath2);
         } catch {
         }
         continue;
       }
       if (Date.now() >= deadline) {
-        throw new Error(`Timed out waiting for field lock: ${lockPath}`);
+        throw new Error(`Timed out waiting for field lock: ${lockPath2}`);
       }
       await new Promise((r2) => setTimeout(r2, 15));
     }
@@ -26551,7 +26551,7 @@ async function withFieldLockAsync(dataDir, fieldName, fn) {
   try {
     return await fn();
   } finally {
-    releaseLock(lockPath);
+    releaseLock(lockPath2);
   }
 }
 function isPlainObject2(v2) {
@@ -27056,7 +27056,7 @@ function evaluateLoopUntil(until, output, prevOutput, sourceCard) {
   const ctx = buildConditionCtx(output, sourceCard);
   return evaluatePredicate(until, ctx);
 }
-function execShellCommand(command, cwd2, stdinData) {
+function execShellCommand(command, cwd2, stdinData, env2) {
   return new Promise((resolve6) => {
     const started = Date.now();
     const child = execFile(
@@ -27067,7 +27067,7 @@ function execShellCommand(command, cwd2, stdinData) {
         timeout: 15e3,
         maxBuffer: 1024 * 1024,
         env: {
-          ...env,
+          ...env2 ?? env,
           FIELD_INPUT: stdinData
         }
       },
@@ -27100,11 +27100,11 @@ function truncateText(text, limit) {
   if (text.length <= limit) {
     return { text, truncatedChars: 0 };
   }
-  const cut2 = text.length - limit;
+  const cut3 = text.length - limit;
   return {
     text: `${text.slice(0, limit)}
-(cut: ${cut2} more characters on the card)`,
-    truncatedChars: cut2
+(cut: ${cut3} more characters on the card)`,
+    truncatedChars: cut3
   };
 }
 var SCOPE_MODES = /* @__PURE__ */ new Set(["none", "wired", "box", "field"]);
@@ -31520,8 +31520,8 @@ ${excerpts.join("\n\n")}` : {
    * Never called while holding this lock, and it takes no Field lock inside.
    */
   writeFieldTitle(id, title) {
-    const lockPath = path.join(path.resolve(this.dataDir), "locks", "_titles.lock");
-    acquireLockSync(lockPath);
+    const lockPath2 = path.join(path.resolve(this.dataDir), "locks", "_titles.lock");
+    acquireLockSync(lockPath2);
     try {
       this.titlesCache = null;
       const map2 = { ...this.readFieldTitles() };
@@ -31533,7 +31533,7 @@ ${excerpts.join("\n\n")}` : {
       fs.renameSync(tmp, p);
       this.titlesCache = null;
     } finally {
-      releaseLock(lockPath);
+      releaseLock(lockPath2);
     }
   }
   fieldExists(id) {
@@ -33535,8 +33535,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path8, errorMaps, issueData } = params;
-  const fullPath = [...path8, ...issueData.path || []];
+  const { data, path: path9, errorMaps, issueData } = params;
+  const fullPath = [...path9, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -33652,11 +33652,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path8, key) {
+  constructor(parent, value, path9, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path8;
+    this._path = path9;
     this._key = key;
   }
   get path() {
@@ -37240,11 +37240,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path8) {
-  if (path8.length === 0) {
+function getDotPath(path9) {
+  if (path9.length === 0) {
     return "object root";
   }
-  return path8.reduce((acc, seg, index) => {
+  return path9.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -43175,8 +43175,8 @@ function readPdfPageImage(store, assetId, pageFile) {
 
 // src/engine/apple-notes-format.ts
 function decodeHtmlEntities2(raw) {
-  return raw.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
-    const cp = parseInt(hex, 16);
+  return raw.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#x([0-9a-f]+);/gi, (_m, hex2) => {
+    const cp = parseInt(hex2, 16);
     return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : "";
   }).replace(/&#(\d+);/g, (_m, dec) => {
     const cp = parseInt(dec, 10);
@@ -45513,9 +45513,9 @@ async function startStdioMcpServer(opts) {
 }
 
 // src/mcp/web.ts
-import * as fs5 from "node:fs";
+import * as fs6 from "node:fs";
 import * as http from "node:http";
-import * as path5 from "node:path";
+import * as path6 from "node:path";
 
 // src/cli/cloud.ts
 import { spawn as nodeSpawn } from "node:child_process";
@@ -46344,6 +46344,797 @@ async function hideCommand(dataDir, o) {
   const at = typeof j2?.handle === "string" && typeof j2?.field === "string" ? `@${plainSentence(j2.handle)}/${plainSentence(j2.field)}` : plain;
   return [o.show ? `${at} may show in Popular again.` : `${at} is off Popular. It stays public at its address.`];
 }
+async function cloudJson(dataDir, pathName, method, body) {
+  const cfg = requireCloud(dataDir);
+  const a = await call(`${cfg.api}${pathName}`, method, {
+    ...auth(cfg),
+    ...body !== void 0 ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } } : {}
+  });
+  if (a.status < 200 || a.status >= 300) throw refused(a, cfg);
+  return { cfg, json: jsonOf(a) ?? {} };
+}
+
+// src/cli/runner.ts
+import { randomBytes as randomBytes3 } from "node:crypto";
+import * as fs5 from "node:fs";
+import * as os from "node:os";
+import * as path5 from "node:path";
+
+// src/engine/runner-gate.ts
+var GATE_SAY = {
+  notMine: "This Field is not this account's own, so this computer does not run it.",
+  badField: "That Field's id is not one this computer takes, so nothing ran.",
+  wrongField: "The request named another Field than the one it came on, so nothing ran.",
+  noTink: "That Tink is not on the Field.",
+  notRunnable: "That Tink does not run on a computer.",
+  chat: "Chat Tinks run only in the local app for now.",
+  stranger: "That Tink came with a shared Field and was never adopted, so it does not run.",
+  proposal: "That Tink was written by someone else and is not adopted, so it does not run.",
+  changed: "That Tink changed after it was adopted, so it does not run until it is adopted again.",
+  changedSinceAsked: "That Tink changed after Run was pressed, so it did not run.",
+  session: "A Tink with a session option runs only in the local app: take the session option off to run it here.",
+  harness: (name) => `${name} Tinks run only in the local app for now.`,
+  waiting: "Waiting for a yes on this computer."
+};
+var RUNNER_HARNESSES = /* @__PURE__ */ new Set(["claude"]);
+var HARNESS_NAMES = { codex: "Codex", agy: "Antigravity", cursor: "Cursor", "gemini-cli": "Gemini CLI", opencode: "OpenCode" };
+var FIELD_ID_RE3 = /^[a-z0-9][a-z0-9-]{0,79}$/;
+var INPUT_SHOWN = 2e3;
+function textBase(s) {
+  let h2 = 2166136261;
+  for (let i = 0; i < s.length; i++) h2 = Math.imul(h2 ^ s.charCodeAt(i), 16777619);
+  return (h2 >>> 0).toString(16);
+}
+function seesOf(doc, card) {
+  const parsed = parseCard(card.text);
+  const hasContext = doc.wires.some((w2) => w2.toId === card.id && w2.kind === "context");
+  const mode = resolveScopeMode(card, parsed, hasContext);
+  return mode === "box" ? `box:${card.boxId ?? ""}` : mode;
+}
+function shellInputOf(doc, card) {
+  const v2 = collectFlowInputForCard(doc, card.id);
+  return v2 === void 0 ? "" : typeof v2 === "string" ? v2 : JSON.stringify(v2);
+}
+function runsWithOf(doc, card) {
+  const r2 = resolveAgentConfig(doc, card, parseCard(card.text));
+  return r2.ok ? { ok: true, harness: r2.harnessId, model: r2.model, effort: r2.effort } : { ok: false, error: r2.error };
+}
+function namesSession(text) {
+  const first = text.split("\n")[0] ?? "";
+  return /\[[^\]]*\bsession(?:mode)?\s*=/i.test(first);
+}
+function runSignature(handle, field, doc, card) {
+  const kind = parseCard(card.text).kind;
+  const shell = kind === "shell";
+  const w2 = shell ? null : runsWithOf(doc, card);
+  return sha256(
+    JSON.stringify({
+      v: 2,
+      field: `${handle}/${field}`,
+      tink: card.id,
+      kind,
+      text: card.text,
+      input: shell ? sha256(shellInputOf(doc, card)) : null,
+      sees: shell ? null : seesOf(doc, card),
+      runsWith: w2 && w2.ok ? [w2.harness, w2.model, w2.effort] : null
+    })
+  );
+}
+function decideRun(input) {
+  const { doc, handle, field, accountHandle, yes, request } = input;
+  if (!accountHandle || handle !== accountHandle || request.handle !== accountHandle) return { verdict: "refuse", reason: GATE_SAY.notMine };
+  if (!FIELD_ID_RE3.test(field)) return { verdict: "refuse", reason: GATE_SAY.badField };
+  if (request.field !== field || typeof doc.name === "string" && doc.name !== field) return { verdict: "refuse", reason: GATE_SAY.wrongField };
+  const card = Array.isArray(doc.cards) ? doc.cards.find((c) => c && c.id === request.tinkId) : void 0;
+  if (!card || typeof card.text !== "string") return { verdict: "refuse", reason: GATE_SAY.noTink };
+  const parsed = parseCard(card.text);
+  if (parsed.kind === "chat") return { verdict: "refuse", reason: GATE_SAY.chat };
+  if (parsed.kind !== "shell" && parsed.kind !== "agent" || !parsed.isActionable) return { verdict: "refuse", reason: GATE_SAY.notRunnable };
+  const kind = parsed.kind;
+  if (isStrangersCard(card)) return { verdict: "refuse", reason: GATE_SAY.stranger };
+  const trust = computeCardTrust({ ...card, author: card.author, adoptedHash: typeof card.adoptedHash === "string" ? card.adoptedHash : null }, parsed);
+  if (trust === "proposal") return { verdict: "refuse", reason: GATE_SAY.proposal };
+  if (trust !== "owner" && trust !== "adopted") return { verdict: "refuse", reason: GATE_SAY.changed };
+  if (typeof request.signatureSeen === "string" && request.signatureSeen !== textBase(card.text)) {
+    return { verdict: "refuse", reason: GATE_SAY.changedSinceAsked };
+  }
+  if (namesSession(card.text)) return { verdict: "refuse", reason: GATE_SAY.session };
+  let runsWith;
+  if (kind === "agent") {
+    const w2 = runsWithOf(doc, card);
+    if (!w2.ok) return { verdict: "refuse", reason: w2.error };
+    if (!RUNNER_HARNESSES.has(w2.harness)) return { verdict: "refuse", reason: GATE_SAY.harness(HARNESS_NAMES[w2.harness] ?? w2.harness) };
+    runsWith = { harness: w2.harness, model: w2.model, effort: w2.effort };
+  }
+  const shellInput = kind === "shell" ? shellInputOf(doc, card) : "";
+  const signature = runSignature(handle, field, doc, card);
+  const grant = Object.prototype.hasOwnProperty.call(yes.yes, signature) ? yes.yes[signature] : void 0;
+  if (grant && (grant.kind === "once" || grant.kind === "always")) return { verdict: "run", signature, kind, grant: grant.kind, input: shellInput };
+  const firstLine = card.text.split("\n")[0] ?? "";
+  return {
+    verdict: "wait",
+    signature,
+    kind,
+    reason: GATE_SAY.waiting,
+    input: shellInput,
+    pending: {
+      handle,
+      field,
+      title: typeof doc.title === "string" && doc.title ? doc.title : field,
+      tinkId: card.id,
+      kind,
+      firstLine,
+      text: card.text,
+      writtenBy: card.author === "user" ? `@${handle}` : String(card.author),
+      ...kind === "shell" ? { command: parsed.body } : {},
+      ...kind === "shell" && shellInput ? { input: { preview: shellInput.slice(0, INPUT_SHOWN), length: shellInput.length, more: shellInput.length > INPUT_SHOWN } } : {},
+      ...runsWith ? { runsWith } : {},
+      signature
+    }
+  };
+}
+
+// src/engine/visible.ts
+var CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g;
+var INVISIBLE = /[؜​-‏‪-‮⁠-⁩﻿]/g;
+var hex = (c, n2) => c.charCodeAt(0).toString(16).padStart(n2, "0");
+function visibleText(s) {
+  return String(s).replace(CONTROL, (c) => `\\x${hex(c, 2)}`).replace(INVISIBLE, (c) => `\\u{${hex(c, 4)}}`);
+}
+function hasHiddenChars(s) {
+  return /[\u0000-\u0008\u000b-\u001f\u007f-\u009f؜​-‏‪-‮⁠-⁩﻿]/.test(String(s));
+}
+var HIDDEN_LINE = "This text has hidden characters (shown here as \\x.. and \\u{..}).";
+
+// src/cli/runner.ts
+var RUNNER_LIMITS = {
+  sockets: 20,
+  runsAtOnce: 4,
+  pollMs: 3e3,
+  beatMs: 15e3,
+  outputChars: 6e4,
+  adds: 60,
+  messageBytes: 9e5
+};
+var RUNNER_SAY = {
+  off: "The runner is off. Turn it on: tinking runner on",
+  saidNo: (name) => `Not run: someone said no on ${name}.`,
+  cut: (n2) => `
+(cut: the output was longer than ${n2.toLocaleString("en-US")} characters)`,
+  ended: "This computer's runner token has ended (revoked, a new password, or Sign out everywhere). Turn the runner on again: tinking runner on",
+  notSignedIn: "Sign in first: tinking login",
+  busy: (pid) => `Another runner on this computer is running already (pid ${pid}).`,
+  drawing: "(A drawing was here: drawings stay on the computer that ran this.)",
+  tooOften: (name) => `Not run: an always-yes on ${name} runs a Tink at most once every 2 seconds and 120 times an hour.`,
+  badField: "That Field's id is not one this computer takes, so nothing ran."
+};
+var ALWAYS_CAP = { gapMs: 2e3, perHour: 120 };
+function alwaysCapOk(times, now) {
+  const hour = times.filter((t) => t > now - 36e5);
+  if (hour.length >= ALWAYS_CAP.perHour) return false;
+  return !hour.some((t) => t > now - ALWAYS_CAP.gapMs);
+}
+var runnerPath = (dataDir) => path5.join(dataDir, "runner.json");
+function computerName() {
+  const n2 = os.hostname().replace(/\.local$/i, "").replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  return (n2 || "this computer").slice(0, 60);
+}
+function readRunner(dataDir) {
+  let j2 = {};
+  try {
+    const v2 = JSON.parse(fs5.readFileSync(runnerPath(dataDir), "utf8"));
+    if (v2 && typeof v2 === "object" && !Array.isArray(v2)) j2 = v2;
+  } catch {
+  }
+  const obj = (v2) => v2 && typeof v2 === "object" && !Array.isArray(v2) ? v2 : {};
+  return {
+    on: j2.on === true,
+    name: typeof j2.name === "string" && j2.name ? j2.name : computerName(),
+    ...typeof j2.token === "string" && /^tr_[0-9a-f]{64}$/.test(j2.token) ? { token: j2.token } : {},
+    ...typeof j2.tokenId === "string" ? { tokenId: j2.tokenId } : {},
+    yes: obj(j2.yes),
+    no: obj(j2.no),
+    // An entry from before signatures were whole (or without who wrote it) is dropped: it is asked again.
+    pending: Array.isArray(j2.pending) ? j2.pending.filter((p) => p && typeof p.signature === "string" && /^[0-9a-f]{64}$/.test(p.signature) && typeof p.writtenBy === "string") : []
+  };
+}
+function writeRunner(dataDir, f3) {
+  const file2 = runnerPath(dataDir);
+  fs5.mkdirSync(path5.dirname(file2), { recursive: true });
+  const tmp = `${file2}.${process.pid}.${Date.now()}.tmp`;
+  fs5.writeFileSync(tmp, `${JSON.stringify(f3, null, 2)}
+`, { encoding: "utf8", mode: 384 });
+  fs5.chmodSync(tmp, 384);
+  fs5.renameSync(tmp, file2);
+  fs5.chmodSync(file2, 384);
+}
+function updateRunner(dataDir, fn) {
+  const f3 = readRunner(dataDir);
+  fn(f3);
+  writeRunner(dataDir, f3);
+  return f3;
+}
+function answerPending(dataDir, id, answer, { whole = false } = {}) {
+  let result = "none";
+  const key = String(id).trim().toLowerCase();
+  if (!/^[0-9a-f]{8,64}$/.test(key) || whole && key.length !== 64) return "none";
+  updateRunner(dataDir, (f3) => {
+    const sigs = [...new Set(f3.pending.map((x) => x.signature).filter((sig2) => key.length === 64 ? sig2 === key : sig2.startsWith(key)))];
+    if (sigs.length > 1) return void (result = "ambiguous");
+    const sig = sigs[0];
+    if (!sig) return;
+    result = "ok";
+    const at = (/* @__PURE__ */ new Date()).toISOString();
+    if (answer === "no") f3.no[sig] = at;
+    else f3.yes[sig] = { kind: answer, at };
+    f3.pending = f3.pending.filter((x) => x.signature !== sig);
+  });
+  return result;
+}
+async function runnerOn(dataDir) {
+  const cloud = readCloud(dataDir);
+  if (!cloud) throw new Error(RUNNER_SAY.notSignedIn);
+  let f3 = readRunner(dataDir);
+  if (!f3.token) {
+    const { json: json2 } = await cloudJson(dataDir, "/api/runner/token", "POST", { name: f3.name });
+    if (typeof json2.token !== "string" || !/^tr_[0-9a-f]{64}$/.test(json2.token)) throw new Error("The service did not give this computer a runner token.");
+    const token2 = json2.token, tokenId = typeof json2.id === "string" ? json2.id : void 0;
+    f3 = updateRunner(dataDir, (x) => {
+      x.token = token2;
+      if (tokenId) x.tokenId = tokenId;
+    });
+  }
+  return updateRunner(dataDir, (x) => {
+    x.on = true;
+  });
+}
+async function runnerOff(dataDir) {
+  const f3 = readRunner(dataDir);
+  let revoked = !f3.token;
+  if (f3.tokenId && readCloud(dataDir)) {
+    try {
+      await cloudJson(dataDir, "/api/runner/tokens/revoke", "POST", { id: f3.tokenId });
+      revoked = true;
+    } catch {
+    }
+  }
+  const after = updateRunner(dataDir, (x) => {
+    x.on = false;
+    delete x.token;
+    delete x.tokenId;
+  });
+  return { ...after, revoked };
+}
+var nodeDeps = {
+  connect: (url2, headers) => {
+    const W = globalThis.WebSocket;
+    return new W(url2, { headers });
+  },
+  getJson: async (url2, headers) => {
+    const res = await fetch(url2, { headers, redirect: "manual", signal: AbortSignal.timeout(2e4) });
+    let json2 = null;
+    try {
+      json2 = await res.json();
+    } catch {
+      json2 = null;
+    }
+    return { status: res.status, json: json2 };
+  }
+};
+var META_BACK = ["shell", "receipt", "outputOrigin", "notice", "answerOnField", "toolsNoticeShown", "lastInputSignature", "chatMessages"];
+function cut2(v2) {
+  if (typeof v2 === "string" && v2.length > RUNNER_LIMITS.outputChars) return v2.slice(0, RUNNER_LIMITS.outputChars) + RUNNER_SAY.cut(RUNNER_LIMITS.outputChars);
+  return v2;
+}
+function outOf(card) {
+  const meta = {};
+  for (const k2 of META_BACK) if (card.meta && card.meta[k2] !== void 0) meta[k2] = card.meta[k2];
+  if (meta.shell && typeof meta.shell === "object") {
+    const sh = meta.shell;
+    meta.shell = { ...sh, stdout: cut2(sh.stdout), stderr: cut2(sh.stderr), cwd: "." };
+  }
+  if (meta.receipt && typeof meta.receipt === "object") {
+    const { sessionId: _s, ...r2 } = meta.receipt;
+    meta.receipt = r2;
+  }
+  let lastOutput = cut2(card.lastOutput);
+  if (typeof lastOutput !== "string" && lastOutput !== null && lastOutput !== void 0) {
+    const s = JSON.stringify(lastOutput);
+    if (s.length > RUNNER_LIMITS.outputChars) lastOutput = cut2(s);
+  }
+  return {
+    status: card.status === "ran" ? "ran" : "error",
+    lastOutput: lastOutput ?? null,
+    lastError: typeof card.lastError === "string" ? String(cut2(card.lastError)) : null,
+    lastRunAt: card.lastRunAt ?? (/* @__PURE__ */ new Date()).toISOString(),
+    meta
+  };
+}
+function addsOf(before, after) {
+  const had = /* @__PURE__ */ new Set([...before.cards.map((c) => c.id), ...before.boxes.map((b) => b.id), ...before.wires.map((w2) => w2.id)]);
+  const cards = after.cards.filter((c) => !had.has(c.id)).slice(0, RUNNER_LIMITS.adds).map((c) => ({
+    id: c.id,
+    // A drawing became a file here; files are not carried, so its Tink says so instead.
+    text: String(cut2(c.text.replace(/\[\[file:assets\/[^\]]*\]\]/g, RUNNER_SAY.drawing))),
+    x: c.x,
+    y: c.y,
+    w: c.w,
+    h: c.h,
+    color: c.color,
+    boxId: c.boxId
+  }));
+  const boxes = after.boxes.filter((b) => !had.has(b.id)).slice(0, RUNNER_LIMITS.adds).map((b) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color }));
+  const wires = after.wires.filter((w2) => !had.has(w2.id)).slice(0, RUNNER_LIMITS.adds).map((w2) => ({ id: w2.id, fromId: w2.fromId, toId: w2.toId, kind: w2.kind, label: w2.label }));
+  return { cards, boxes, wires };
+}
+function runFolder(dataDir, field, tinkId) {
+  if (!FIELD_ID_RE3.test(field)) throw new Error(RUNNER_SAY.badField);
+  const safe = (s) => s.replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 80);
+  const dir = path5.join(dataDir, "runner", safe(field), `run-${Date.now()}-${safe(tinkId)}-${randomBytes3(3).toString("hex")}`);
+  fs5.mkdirSync(dir, { recursive: true, mode: 448 });
+  return dir;
+}
+async function runTink(dataDir, field, doc, tinkId, shellInput) {
+  const card = doc.cards.find((c) => c.id === tinkId);
+  const parsed = parseCard(card.text);
+  const cwd2 = runFolder(dataDir, field, tinkId);
+  if (parsed.kind === "shell") {
+    const input = shellInput ?? shellInputOf(doc, card);
+    const res = await execShellCommand(parsed.body, cwd2, input, shellEnv(cwd2));
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const ran = {
+      ...card,
+      lastOutput: res.stdout.trim() || res.stderr.trim(),
+      lastRunAt: now,
+      status: res.exitCode === 0 ? "ran" : "error",
+      lastError: res.exitCode === 0 ? null : res.stderr.trim() || `Command exited with code ${res.exitCode}`,
+      meta: {
+        ...card.meta ?? {},
+        lastInputSignature: sha256(JSON.stringify({ cmd: parsed.body, input })),
+        shell: { command: parsed.body, exitCode: res.exitCode, stdout: res.stdout, stderr: res.stderr, durationMs: res.durationMs, cwd: cwd2 },
+        receipt: { actor: "engine", trigger: "manual", wave: (card.meta?.receipt?.wave ?? 0) + 1, durationMs: res.durationMs, finishedAt: now }
+      }
+    };
+    return { out: outOf(ran), adds: { cards: [], boxes: [], wires: [] } };
+  }
+  const storeDir = path5.join(cwd2, ".field");
+  fs5.mkdirSync(path5.join(storeDir, "fields"), { recursive: true, mode: 448 });
+  const copy = runnerCopy(doc, field, tinkId);
+  fs5.writeFileSync(path5.join(storeDir, "fields", `${field}.field.json`), JSON.stringify(copy), { mode: 384 });
+  const store = new FieldStore(storeDir);
+  const before = store.load(field);
+  const sup = new DispatchSupervisor(store, { defaultCwd: cwd2 });
+  await sup.enqueue(field, tinkId, { origin: "manual", cwd: cwd2 });
+  await sup.waitForIdle(field);
+  const after = store.loadReadOnly(field);
+  const done = after.cards.find((c) => c.id === tinkId) ?? card;
+  return { out: outOf(done), adds: addsOf(before, after) };
+}
+var SERVICE_AUTHOR = "agent:tinking-service";
+function runnerCopy(doc, field, tinkId) {
+  const other = (x) => ({ ...x, author: SERVICE_AUTHOR });
+  return {
+    ...doc,
+    name: field,
+    autoDispatchPaused: true,
+    cards: doc.cards.map(
+      (c) => c.id === tinkId ? { ...c, meta: {}, status: "idle", lastOutput: null, lastError: null } : { ...other(c), adoptedHash: null, meta: { ...c.meta ?? {}, textOrigin: "model" } }
+    ),
+    boxes: doc.boxes.map((b) => ({ ...other(b), titleOrigin: "model" })),
+    wires: doc.wires.filter((w2) => w2.fromId !== tinkId).map((w2) => ({ ...other(w2), armedHash: null }))
+  };
+}
+function shellEnv(cwd2) {
+  return {
+    PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+    HOME: cwd2,
+    LANG: process.env.LANG || "en_US.UTF-8",
+    TERM: "dumb"
+  };
+}
+function startRunner(opts) {
+  const { dataDir } = opts;
+  const deps = opts.deps ?? nodeDeps;
+  const log = opts.log ?? (() => {
+  });
+  const pollMs = opts.pollMs ?? RUNNER_LIMITS.pollMs;
+  const conns = /* @__PURE__ */ new Map();
+  let stopped = false;
+  let running = 0;
+  let error40 = null;
+  let timer = null;
+  let lastFields = /* @__PURE__ */ new Map();
+  const queue = [];
+  const ran = /* @__PURE__ */ new Map();
+  const cloud = () => readCloud(dataDir);
+  const auth2 = (f3) => ({ authorization: `Bearer ${f3.token}` });
+  const pump = () => {
+    while (running < RUNNER_LIMITS.runsAtOnce && queue.length) {
+      const job = queue.shift();
+      running++;
+      void job().finally(() => {
+        running--;
+        pump();
+      });
+    }
+  };
+  const send = (c, m2) => {
+    if (!c.open) return;
+    try {
+      c.ws.send(JSON.stringify(m2));
+    } catch {
+    }
+  };
+  const ask = (c, m2, key, ms = 3e4) => new Promise((resolve6) => {
+    const t = setTimeout(() => {
+      c.waits.delete(key);
+      resolve6(null);
+    }, ms);
+    c.waits.set(key, (r2) => {
+      clearTimeout(t);
+      resolve6(r2);
+    });
+    send(c, m2);
+  });
+  async function consider(c, a) {
+    const f3 = readRunner(dataDir);
+    const cl = cloud();
+    if (!f3.on || !f3.token || !cl) return;
+    const id = `g${++c.n}`;
+    const got = await ask(c, { t: "get", id }, `doc:${id}`);
+    if (!got || !got.doc || typeof got.doc !== "object") return;
+    const doc = got.doc;
+    const decision = decideRun({ doc, handle: cl.handle, field: c.field, accountHandle: cl.handle, yes: f3, request: { handle: cl.handle, field: c.field, tinkId: a.tinkId, ...typeof a.sig === "string" ? { signatureSeen: a.sig } : {} } });
+    if (decision.verdict === "refuse") {
+      log(`${c.field}/${a.tinkId}: not run: ${decision.reason}`);
+      send(c, { t: "fail", tinkId: a.tinkId, why: decision.reason });
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(f3.no, decision.signature)) {
+      updateRunner(dataDir, (x) => {
+        delete x.no[decision.signature];
+        x.pending = x.pending.filter((p) => p.signature !== decision.signature);
+      });
+      send(c, { t: "fail", tinkId: a.tinkId, why: RUNNER_SAY.saidNo(f3.name) });
+      return;
+    }
+    if (decision.verdict === "wait") {
+      const p = decision.pending;
+      if (!f3.pending.some((x) => x.signature === p.signature && x.tinkId === p.tinkId)) {
+        updateRunner(dataDir, (x) => {
+          x.pending = x.pending.filter((y) => !(y.handle === p.handle && y.field === p.field && y.tinkId === p.tinkId));
+          x.pending.push({ ...p, id: p.signature.slice(0, 12), at: (/* @__PURE__ */ new Date()).toISOString() });
+          x.pending = x.pending.slice(-100);
+        });
+        log(`${c.field}/${a.tinkId}: waiting for your yes (tinking runner pending)`);
+      }
+      if (a.s !== "waiting") send(c, { t: "wait", tinkId: a.tinkId });
+      return;
+    }
+    if (decision.grant === "always" && !alwaysCapOk(ran.get(decision.signature) ?? [], Date.now())) {
+      log(`${c.field}/${a.tinkId}: not run: too often`);
+      send(c, { t: "fail", tinkId: a.tinkId, why: RUNNER_SAY.tooOften(f3.name) });
+      return;
+    }
+    const card = doc.cards.find((x) => x.id === a.tinkId);
+    const claim = await ask(c, { t: "claim", tinkId: a.tinkId, sig: textBase(card.text) }, `claim:${a.tinkId}`);
+    if (!claim || claim.ok !== true) return;
+    if (decision.grant === "once") updateRunner(dataDir, (x) => void delete x.yes[decision.signature]);
+    const t = Date.now();
+    ran.set(decision.signature, [...(ran.get(decision.signature) ?? []).filter((x) => x > t - 36e5), t]);
+    updateRunner(dataDir, (x) => {
+      x.pending = x.pending.filter((p) => p.signature !== decision.signature);
+    });
+    log(`${c.field}/${a.tinkId}: running`);
+    const beat = setInterval(() => send(c, { t: "beat", tinkId: a.tinkId }), RUNNER_LIMITS.beatMs);
+    try {
+      const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input);
+      let msg = JSON.stringify({ t: "done", tinkId: a.tinkId, out, adds });
+      if (Buffer.byteLength(msg) > RUNNER_LIMITS.messageBytes) {
+        out.lastOutput = typeof out.lastOutput === "string" ? out.lastOutput.slice(0, 2e4) + RUNNER_SAY.cut(2e4) : null;
+        out.meta = { receipt: out.meta.receipt, outputOrigin: out.meta.outputOrigin };
+        msg = JSON.stringify({ t: "done", tinkId: a.tinkId, out, adds: { cards: [], boxes: [], wires: [] } });
+      }
+      const r2 = await ask(c, JSON.parse(msg), `done:${a.tinkId}`);
+      log(`${c.field}/${a.tinkId}: ${out.status}${r2 && r2.t === "no" ? ` (not kept: ${String(r2.why)})` : ""}`);
+    } catch (e) {
+      const why = `The run did not finish on ${f3.name}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
+      send(c, { t: "fail", tinkId: a.tinkId, why });
+    } finally {
+      clearInterval(beat);
+    }
+  }
+  function review(c) {
+    for (const a of c.asks) {
+      if (a.s === "running" || c.busy.has(a.tinkId)) continue;
+      c.busy.add(a.tinkId);
+      queue.push(() => consider(c, a).catch((e) => log(`runner: ${e instanceof Error ? e.message : String(e)}`)).finally(() => c.busy.delete(a.tinkId)));
+    }
+    pump();
+  }
+  function join7(field) {
+    const f3 = readRunner(dataDir);
+    const cl = cloud();
+    if (!f3.token || !cl) return;
+    const url2 = `${cl.api.replace(/^http/, "ws")}/api/live/${encodeURIComponent(cl.handle)}/${encodeURIComponent(field)}/runner`;
+    let ws;
+    try {
+      ws = deps.connect(url2, auth2(f3));
+    } catch (e) {
+      error40 = e instanceof Error ? e.message : String(e);
+      return;
+    }
+    const c = { field, ws, open: false, asks: [], busy: /* @__PURE__ */ new Set(), waits: /* @__PURE__ */ new Map(), n: 0, lastSeen: Date.now() };
+    conns.set(field, c);
+    ws.onopen = () => {
+      c.open = true;
+      send(c, { t: "hi" });
+    };
+    ws.onmessage = (ev) => {
+      let m2;
+      try {
+        m2 = JSON.parse(String(ev.data));
+      } catch {
+        return;
+      }
+      if (!m2 || typeof m2 !== "object") return;
+      const key = m2.t === "doc" ? `doc:${String(m2.id)}` : m2.t === "claim" ? `claim:${String(m2.tinkId)}` : m2.t === "ok" || m2.t === "no" ? `done:${String(m2.tinkId)}` : null;
+      if (key && c.waits.has(key)) {
+        const w2 = c.waits.get(key);
+        c.waits.delete(key);
+        w2(m2);
+        return;
+      }
+      if (m2.t === "runs" && Array.isArray(m2.runs)) {
+        c.asks = m2.runs.filter((a) => a && typeof a.tinkId === "string");
+        review(c);
+      } else if (m2.t === "bye") {
+        log(`${field}: ${String(m2.why ?? "closed")}`);
+      }
+    };
+    const gone = () => {
+      if (conns.get(field) === c) conns.delete(field);
+      c.open = false;
+    };
+    ws.onclose = gone;
+    ws.onerror = gone;
+  }
+  async function poll() {
+    if (stopped) return;
+    const f3 = readRunner(dataDir);
+    const cl = cloud();
+    if (!f3.on || !f3.token || !cl) {
+      error40 = !cl ? RUNNER_SAY.notSignedIn : !f3.on ? RUNNER_SAY.off : RUNNER_SAY.ended;
+      for (const c of conns.values()) c.ws.close();
+      conns.clear();
+      return;
+    }
+    let r2;
+    try {
+      r2 = await deps.getJson(`${cl.api}/api/runner/fields`, auth2(f3));
+    } catch {
+      error40 = `Could not reach ${new URL(cl.api).host}.`;
+      return;
+    }
+    if (r2.status === 401) {
+      error40 = RUNNER_SAY.ended;
+      updateRunner(dataDir, (x) => {
+        if (x.token === f3.token) {
+          delete x.token;
+          delete x.tokenId;
+        }
+      });
+      for (const c of conns.values()) c.ws.close();
+      conns.clear();
+      return;
+    }
+    if (r2.status !== 200 || !r2.json || !Array.isArray(r2.json.fields)) {
+      error40 = `The service answered ${r2.status}.`;
+      return;
+    }
+    error40 = null;
+    const want = /* @__PURE__ */ new Set();
+    const fields = /* @__PURE__ */ new Map();
+    const mine = new Set(f3.pending.filter((p) => p.handle === cl.handle).map((p) => p.field));
+    for (const x of r2.json.fields) {
+      if (typeof x.field !== "string" || !FIELD_ID_RE3.test(x.field)) continue;
+      fields.set(x.field, Number(x.revision) || 0);
+      if (Number(x.runs) > 0 || mine.has(x.field)) want.add(x.field);
+    }
+    lastFields = fields;
+    for (const [field, c] of conns) {
+      if (!want.has(field) && c.busy.size === 0) {
+        c.ws.close();
+        conns.delete(field);
+      }
+    }
+    for (const field of want) {
+      if (conns.size >= RUNNER_LIMITS.sockets) break;
+      if (!conns.has(field)) join7(field);
+    }
+  }
+  const tick = async () => {
+    try {
+      await poll();
+    } finally {
+      if (!stopped) timer = setTimeout(tick, pollMs);
+    }
+  };
+  void tick();
+  return {
+    stop() {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      for (const c of conns.values()) c.ws.close();
+      conns.clear();
+    },
+    status() {
+      return { connected: error40 === null && !stopped, fields: [...conns.keys()], running, error: error40, known: lastFields.size };
+    },
+    poke() {
+      for (const c of conns.values()) review(c);
+    }
+  };
+}
+var lockPath = (dataDir) => path5.join(dataDir, "runner.lock");
+function runnerElsewhere(dataDir) {
+  try {
+    const pid = Number(fs5.readFileSync(lockPath(dataDir), "utf8").trim());
+    if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return null;
+    process.kill(pid, 0);
+    return pid;
+  } catch {
+    return null;
+  }
+}
+function keepRunner(dataDir, log) {
+  let handle = null;
+  let other = null;
+  let lastYes = "";
+  const check2 = () => {
+    const f3 = readRunner(dataDir);
+    const want = f3.on && Boolean(f3.token);
+    other = runnerElsewhere(dataDir);
+    if (want && !handle && other === null) {
+      fs5.mkdirSync(dataDir, { recursive: true });
+      fs5.writeFileSync(lockPath(dataDir), `${process.pid}
+`, { mode: 384 });
+      handle = startRunner({ dataDir, ...log ? { log } : {} });
+    } else if (!want && handle) {
+      handle.stop();
+      handle = null;
+      try {
+        if (Number(fs5.readFileSync(lockPath(dataDir), "utf8").trim()) === process.pid) fs5.rmSync(lockPath(dataDir), { force: true });
+      } catch {
+      }
+    }
+    const yes = JSON.stringify([f3.yes, f3.no]);
+    if (handle && yes !== lastYes) handle.poke();
+    lastYes = yes;
+  };
+  check2();
+  const timer = setInterval(check2, 1e3);
+  timer.unref?.();
+  return {
+    stop() {
+      clearInterval(timer);
+      handle?.stop();
+      handle = null;
+      try {
+        if (Number(fs5.readFileSync(lockPath(dataDir), "utf8").trim()) === process.pid) fs5.rmSync(lockPath(dataDir), { force: true });
+      } catch {
+      }
+    },
+    current: () => handle,
+    elsewhere: () => other
+  };
+}
+function runnerState(dataDir, kept) {
+  const f3 = readRunner(dataDir);
+  const cl = readCloud(dataDir);
+  const st = kept?.current()?.status() ?? null;
+  return {
+    signedIn: Boolean(cl),
+    handle: cl?.handle ?? null,
+    on: f3.on,
+    name: f3.name,
+    connected: Boolean(st && st.connected),
+    error: st?.error ?? null,
+    elsewhere: kept?.elsewhere() ?? null,
+    running: st?.running ?? 0,
+    pending: f3.pending
+  };
+}
+var RUNNER_USAGE = "Usage: tinking runner on | off | status | pending | yes <id> [--always] | no <id>";
+var READS_INPUT = "This command reads input. A yes covers this exact input.";
+function pendingLines(f3) {
+  if (!f3.pending.length) return ["Nothing is waiting for your yes."];
+  const v2 = visibleText;
+  const out = [];
+  for (const p of f3.pending) {
+    const id = p.signature.slice(0, 12);
+    out.push(`${id}  ${v2(p.title)} (${v2(p.handle)}/${v2(p.field)}), Tink ${v2(p.tinkId)}. The Field says it was written by ${v2(p.writtenBy)}.`);
+    const hidden = [p.text, p.command ?? "", p.input?.preview ?? "", p.title].some(hasHiddenChars);
+    if (hidden) out.push(`    ${HIDDEN_LINE}`);
+    if (p.command !== void 0) for (const [i, l] of p.command.split("\n").entries()) out.push(`    ${i ? "        " : "Command:"} ${v2(l)}`);
+    if (p.input) {
+      out.push(`    ${READS_INPUT}`);
+      out.push(`    Input (${p.input.length.toLocaleString("en-US")} characters${p.input.more ? `, the first ${p.input.preview.length.toLocaleString("en-US")} shown; more not shown` : ""}):`);
+      for (const l of p.input.preview.split("\n")) out.push(`    > ${v2(l)}`);
+    }
+    if (p.runsWith) out.push(`    Runs with: ${[p.runsWith.harness, p.runsWith.model, p.runsWith.effort ?? "default effort"].map(v2).join(", ")}`);
+    for (const l of p.text.split("\n")) out.push(`    | ${v2(l)}`);
+    out.push(`    tinking runner yes ${id}   (once)   --always: always for this Tink as written${p.input ? " and this exact input" : ""}   tinking runner no ${id}`);
+  }
+  return out;
+}
+async function runnerCommand(dataDir, words, flags) {
+  const [verb, id] = words;
+  switch (verb) {
+    case "on": {
+      const f3 = await runnerOn(dataDir);
+      const other = runnerElsewhere(dataDir);
+      if (other !== null) {
+        console.log(`On. The runner already runs on this computer (pid ${other}).`);
+        return;
+      }
+      console.log(`On: ${f3.name} runs your cloud Fields' Tinks that you say yes to. Ctrl-C stops it here (the switch stays on; tinking runner off turns it off).`);
+      const kept = keepRunner(dataDir, (line) => console.log(line));
+      let shown = "";
+      const say = setInterval(() => {
+        const s = runnerState(dataDir, kept);
+        const line = s.connected ? `Connected to tinking.app as ${s.handle}.` : s.error ?? "Connecting\u2026";
+        if (line !== shown) console.log(shown = line);
+        if (!s.on) {
+          clearInterval(say);
+          kept.stop();
+        }
+      }, 1e3);
+      await new Promise((resolve6) => {
+        const end = () => {
+          clearInterval(say);
+          kept.stop();
+          resolve6();
+        };
+        process.once("SIGINT", end);
+        process.once("SIGTERM", end);
+        const wait = setInterval(() => {
+          if (!readRunner(dataDir).on) {
+            clearInterval(wait);
+            end();
+          }
+        }, 1e3);
+      });
+      return;
+    }
+    case "off":
+      console.log((await runnerOff(dataDir)).revoked ? "Off. This computer runs nothing of your cloud Fields, and its runner token is ended." : "Off. This computer runs nothing of your cloud Fields. Its token could not be ended at the service now: remove this computer under Computers on your page there.");
+      return;
+    case "status": {
+      const s = runnerState(dataDir, null);
+      const other = runnerElsewhere(dataDir);
+      console.log(`${s.on ? "On" : "Off"}: ${s.name}${s.handle ? `, for ${s.handle}` : ", not signed in (tinking login)"}.`);
+      console.log(other !== null ? `Running (pid ${other}).` : s.on ? "Not running in any process now: tinking runner on (or tinking web) runs it." : "Not running.");
+      console.log(`${s.pending.length} waiting for your yes${s.pending.length ? ": tinking runner pending" : "."}`);
+      return;
+    }
+    case "pending":
+      for (const l of pendingLines(readRunner(dataDir))) console.log(l);
+      return;
+    case "yes":
+    case "no": {
+      if (!id) throw new Error(RUNNER_USAGE);
+      const answer = verb === "no" ? "no" : flags.always ? "always" : "once";
+      const r2 = answerPending(dataDir, id, answer);
+      if (r2 === "ambiguous") throw new Error(`More than one waiting Tink has an id starting ${id}: give more of it (tinking runner pending shows 12 characters).`);
+      if (r2 !== "ok") throw new Error(`Nothing waiting has the id ${id} (give at least 8 characters of it): tinking runner pending`);
+      console.log(verb === "no" ? "No: it will not run." : answer === "always" ? "Yes, always for this Tink as written." : "Yes, once.");
+      return;
+    }
+    default:
+      throw new Error(RUNNER_USAGE);
+  }
+}
 
 // src/mcp/web.ts
 var MAX_BODY_BYTES = 30 * 1024 * 1024;
@@ -46479,10 +47270,10 @@ async function startWebServer(opts) {
   const port = opts.port ?? 7420;
   const cwd2 = opts.cwd ?? process.cwd();
   const store = new FieldStore(opts.dataDir);
-  const fieldsDir = path5.join(opts.dataDir, "fields");
-  const presenceDir = path5.join(opts.dataDir, "presence");
-  fs5.mkdirSync(fieldsDir, { recursive: true });
-  fs5.mkdirSync(presenceDir, { recursive: true });
+  const fieldsDir = path6.join(opts.dataDir, "fields");
+  const presenceDir = path6.join(opts.dataDir, "presence");
+  fs6.mkdirSync(fieldsDir, { recursive: true });
+  fs6.mkdirSync(presenceDir, { recursive: true });
   const sseClients = /* @__PURE__ */ new Set();
   const broadcastEvent = (payload) => {
     const frame = `event: update
@@ -46543,7 +47334,7 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
   let presenceDebounce = null;
   let lastChangedField = "main";
   try {
-    const fw = fs5.watch(fieldsDir, (_eventType, filename) => {
+    const fw = fs6.watch(fieldsDir, (_eventType, filename) => {
       if (!filename || !filename.endsWith(".field.json")) return;
       if (Date.now() < suppressFieldWatchUntilMs) return;
       lastChangedField = filename.replace(/\.field\.json$/, "");
@@ -46557,7 +47348,7 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
   } catch {
   }
   try {
-    const pw = fs5.watch(presenceDir, (_eventType, filename) => {
+    const pw = fs6.watch(presenceDir, (_eventType, filename) => {
       if (!filename || !filename.endsWith(".json")) return;
       if (filename === "human-web.json") return;
       if (presenceDebounce) clearTimeout(presenceDebounce);
@@ -46579,6 +47370,7 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
     }
   }, 2e4);
   keepalive.unref();
+  const runner = keepRunner(opts.dataDir);
   let boundPort = port;
   const server = http.createServer(async (req, res) => {
     try {
@@ -46602,13 +47394,54 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
         return;
       }
       if (method === "GET" && pathname === "/publish.js") {
-        const file2 = path5.join(path5.dirname(resolveCanvasHtmlPath()), "publish.js");
-        if (!fs5.existsSync(file2)) {
+        const file2 = path6.join(path6.dirname(resolveCanvasHtmlPath()), "publish.js");
+        if (!fs6.existsSync(file2)) {
           sendJson(res, 404, { error: "Not found" });
           return;
         }
         res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
-        res.end(fs5.readFileSync(file2));
+        res.end(fs6.readFileSync(file2));
+        return;
+      }
+      if (method === "GET" && pathname === "/runner.js") {
+        const file2 = path6.join(path6.dirname(resolveCanvasHtmlPath()), "runner.js");
+        if (!fs6.existsSync(file2)) {
+          sendJson(res, 404, { error: "Not found" });
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(fs6.readFileSync(file2));
+        return;
+      }
+      if (pathname === "/api/runner" || pathname === "/api/runner/answer") {
+        try {
+          if (method === "GET" && pathname === "/api/runner") {
+            sendJson(res, 200, runnerState(opts.dataDir, runner));
+            return;
+          }
+          if (method !== "POST") {
+            sendJson(res, 405, { error: "That door does not take this method." });
+            return;
+          }
+          const body = await readJsonBody(req, 4096);
+          if (pathname === "/api/runner") {
+            if (body.on === true) await runnerOn(opts.dataDir);
+            else if (body.on === false) await runnerOff(opts.dataDir);
+          } else {
+            const answer = String(body.answer ?? "");
+            if (!["once", "always", "no"].includes(answer) || typeof body.id !== "string" || !/^[0-9a-f]{64}$/.test(body.id)) {
+              sendJson(res, 400, { error: "Say once, always or no, and which (its whole signature)." });
+              return;
+            }
+            if (answerPending(opts.dataDir, body.id, answer, { whole: true }) !== "ok") {
+              sendJson(res, 404, { error: "That is not waiting any more." });
+              return;
+            }
+          }
+          sendJson(res, 200, runnerState(opts.dataDir, runner));
+        } catch (e) {
+          sendJson(res, e instanceof CloudRefusal ? e.status : 400, { error: e instanceof Error ? e.message : "That could not be done." });
+        }
         return;
       }
       if (method === "GET" && pathname === "/health") {
@@ -46875,6 +47708,7 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
   boundPort = actualPort;
   const url2 = `http://127.0.0.1:${actualPort}`;
   const close = async () => {
+    runner.stop();
     store.close();
     clearInterval(keepalive);
     if (fieldDebounce) clearTimeout(fieldDebounce);
@@ -46965,9 +47799,9 @@ function askSecret(question, input = process.stdin, output = process.stderr) {
 }
 
 // src/cli/install.ts
-import * as fs6 from "node:fs";
-import * as os from "node:os";
-import * as path6 from "node:path";
+import * as fs7 from "node:fs";
+import * as os2 from "node:os";
+import * as path7 from "node:path";
 var LEGACY_BRAND = ["field", "work"].join("");
 var PLUGIN_MANIFEST = {
   name: BRAND,
@@ -47001,15 +47835,15 @@ The full guide arrives from the Tinking MCP server when it connects, and is in t
 `;
 function resolveSharedDataDir(explicit) {
   if (explicit && explicit.trim().length > 0) {
-    return path6.resolve(explicit.trim());
+    return path7.resolve(explicit.trim());
   }
   if (process.env.TINKING_HOME && process.env.TINKING_HOME.trim().length > 0) {
-    return path6.resolve(process.env.TINKING_HOME.trim());
+    return path7.resolve(process.env.TINKING_HOME.trim());
   }
   if (process.env.TINKING_DATA_DIR && process.env.TINKING_DATA_DIR.trim().length > 0) {
-    return path6.resolve(process.env.TINKING_DATA_DIR.trim());
+    return path7.resolve(process.env.TINKING_DATA_DIR.trim());
   }
-  return path6.join(os.homedir(), `.${BRAND}`);
+  return path7.join(os2.homedir(), `.${BRAND}`);
 }
 function standardMcpServerEntry(binPath, harness, sharedDataDir) {
   return {
@@ -47019,9 +47853,9 @@ function standardMcpServerEntry(binPath, harness, sharedDataDir) {
 }
 function mergeMcpJsonFile(filePath, serverEntry) {
   let existing = {};
-  if (fs6.existsSync(filePath)) {
+  if (fs7.existsSync(filePath)) {
     try {
-      existing = JSON.parse(fs6.readFileSync(filePath, "utf8"));
+      existing = JSON.parse(fs7.readFileSync(filePath, "utf8"));
     } catch {
       existing = {};
     }
@@ -47034,8 +47868,8 @@ function mergeMcpJsonFile(filePath, serverEntry) {
   const next = { ...existing, mcpServers };
   const mergedJson = `${JSON.stringify(next, null, 2)}
 `;
-  fs6.mkdirSync(path6.dirname(filePath), { recursive: true });
-  fs6.writeFileSync(filePath, mergedJson, "utf8");
+  fs7.mkdirSync(path7.dirname(filePath), { recursive: true });
+  fs7.writeFileSync(filePath, mergedJson, "utf8");
   return { mergedJson };
 }
 async function tryRefreshAntigravityMcpServer() {
@@ -47083,8 +47917,8 @@ function antigravityMcpConfig(sharedDataDir) {
 async function installHarness(rawTarget, opts) {
   const target = (rawTarget || "antigravity").toLowerCase();
   const cwd2 = opts.cwd ?? process.cwd();
-  const binPath = path6.resolve(opts.binPath);
-  const repoRoot = path6.resolve(opts.repoRoot);
+  const binPath = path7.resolve(opts.binPath);
+  const repoRoot = path7.resolve(opts.repoRoot);
   const sharedDataDir = resolveSharedDataDir(opts.dataDir);
   if (target === "all") {
     const ag = await installHarness("antigravity", opts);
@@ -47113,48 +47947,48 @@ async function installHarness(rawTarget, opts) {
         ].join("\n")
       };
     }
-    const pluginsRoot = path6.join(os.homedir(), ".gemini", "config", "plugins");
-    const legacyDir = path6.join(pluginsRoot, LEGACY_BRAND);
-    if (fs6.existsSync(legacyDir)) {
-      fs6.rmSync(legacyDir, { recursive: true, force: true });
+    const pluginsRoot = path7.join(os2.homedir(), ".gemini", "config", "plugins");
+    const legacyDir = path7.join(pluginsRoot, LEGACY_BRAND);
+    if (fs7.existsSync(legacyDir)) {
+      fs7.rmSync(legacyDir, { recursive: true, force: true });
     }
-    const pluginDir = path6.join(pluginsRoot, BRAND);
+    const pluginDir = path7.join(pluginsRoot, BRAND);
     const filesWritten = [];
-    fs6.mkdirSync(path6.join(pluginDir, "assets"), { recursive: true });
-    fs6.mkdirSync(path6.join(pluginDir, "bin"), { recursive: true });
-    fs6.mkdirSync(path6.join(pluginDir, "dist"), { recursive: true });
-    fs6.mkdirSync(path6.join(pluginDir, "skills", BRAND), { recursive: true });
-    fs6.mkdirSync(path6.join(pluginDir, "rules"), { recursive: true });
-    const manifestPath = path6.join(pluginDir, "plugin.json");
-    fs6.writeFileSync(manifestPath, `${JSON.stringify(PLUGIN_MANIFEST, null, 2)}
+    fs7.mkdirSync(path7.join(pluginDir, "assets"), { recursive: true });
+    fs7.mkdirSync(path7.join(pluginDir, "bin"), { recursive: true });
+    fs7.mkdirSync(path7.join(pluginDir, "dist"), { recursive: true });
+    fs7.mkdirSync(path7.join(pluginDir, "skills", BRAND), { recursive: true });
+    fs7.mkdirSync(path7.join(pluginDir, "rules"), { recursive: true });
+    const manifestPath = path7.join(pluginDir, "plugin.json");
+    fs7.writeFileSync(manifestPath, `${JSON.stringify(PLUGIN_MANIFEST, null, 2)}
 `, "utf8");
     filesWritten.push(manifestPath);
-    const mcpConfigPath = path6.join(pluginDir, "mcp_config.json");
-    fs6.writeFileSync(mcpConfigPath, `${JSON.stringify(mcpConfig, null, 2)}
+    const mcpConfigPath = path7.join(pluginDir, "mcp_config.json");
+    fs7.writeFileSync(mcpConfigPath, `${JSON.stringify(mcpConfig, null, 2)}
 `, "utf8");
     filesWritten.push(mcpConfigPath);
-    const skillPath = path6.join(pluginDir, "skills", BRAND, "SKILL.md");
-    fs6.writeFileSync(skillPath, TINKING_SKILL_MD, "utf8");
+    const skillPath = path7.join(pluginDir, "skills", BRAND, "SKILL.md");
+    fs7.writeFileSync(skillPath, TINKING_SKILL_MD, "utf8");
     filesWritten.push(skillPath);
-    const rulesPath = path6.join(pluginDir, "rules", "AGENTS.md");
-    fs6.writeFileSync(rulesPath, TINKING_AGENTS_MD, "utf8");
+    const rulesPath = path7.join(pluginDir, "rules", "AGENTS.md");
+    fs7.writeFileSync(rulesPath, TINKING_AGENTS_MD, "utf8");
     filesWritten.push(rulesPath);
-    const logoSrc = path6.join(repoRoot, "assets", "logo.svg");
-    const logoDst = path6.join(pluginDir, "assets", "logo.svg");
-    if (fs6.existsSync(logoSrc)) {
-      fs6.copyFileSync(logoSrc, logoDst);
+    const logoSrc = path7.join(repoRoot, "assets", "logo.svg");
+    const logoDst = path7.join(pluginDir, "assets", "logo.svg");
+    if (fs7.existsSync(logoSrc)) {
+      fs7.copyFileSync(logoSrc, logoDst);
       filesWritten.push(logoDst);
     }
-    const canvasSrc = path6.join(repoRoot, "dist", "canvas.html");
-    const canvasDst = path6.join(pluginDir, "dist", "canvas.html");
-    if (fs6.existsSync(canvasSrc)) {
-      fs6.copyFileSync(canvasSrc, canvasDst);
+    const canvasSrc = path7.join(repoRoot, "dist", "canvas.html");
+    const canvasDst = path7.join(pluginDir, "dist", "canvas.html");
+    if (fs7.existsSync(canvasSrc)) {
+      fs7.copyFileSync(canvasSrc, canvasDst);
       filesWritten.push(canvasDst);
     }
-    const binDst = path6.join(pluginDir, "bin", `${BRAND}.mjs`);
-    if (fs6.existsSync(binPath)) {
-      fs6.copyFileSync(binPath, binDst);
-      fs6.chmodSync(binDst, 493);
+    const binDst = path7.join(pluginDir, "bin", `${BRAND}.mjs`);
+    if (fs7.existsSync(binPath)) {
+      fs7.copyFileSync(binPath, binDst);
+      fs7.chmodSync(binDst, 493);
       filesWritten.push(binDst);
     }
     const refreshed = await tryRefreshAntigravityMcpServer();
@@ -47186,7 +48020,7 @@ async function installHarness(rawTarget, opts) {
         ].join("\n")
       };
     }
-    const mcpJsonPath = path6.join(cwd2, ".mcp.json");
+    const mcpJsonPath = path7.join(cwd2, ".mcp.json");
     mergeMcpJsonFile(mcpJsonPath, entry);
     return {
       target,
@@ -47207,7 +48041,7 @@ async function installHarness(rawTarget, opts) {
         output: ["# Cursor (.cursor/mcp.json)", JSON.stringify(snippet, null, 2)].join("\n")
       };
     }
-    const cursorPath = path6.join(cwd2, ".cursor", "mcp.json");
+    const cursorPath = path7.join(cwd2, ".cursor", "mcp.json");
     mergeMcpJsonFile(cursorPath, entry);
     return {
       target,
@@ -47301,17 +48135,17 @@ function resolveDataDir(flags) {
 }
 function resolveRepoRoot() {
   const dir = import.meta.dirname ?? process.cwd();
-  if (path7.basename(dir) === "bin") {
-    return path7.resolve(dir, "..");
+  if (path8.basename(dir) === "bin") {
+    return path8.resolve(dir, "..");
   }
-  return path7.resolve(dir, "../..");
+  return path8.resolve(dir, "../..");
 }
 function resolveBinPath(repoRoot) {
   const arg1 = process.argv[1];
   if (arg1 && arg1.endsWith(`${BRAND}.mjs`)) {
-    return path7.resolve(arg1);
+    return path8.resolve(arg1);
   }
-  return path7.join(repoRoot, "bin", `${BRAND}.mjs`);
+  return path8.join(repoRoot, "bin", `${BRAND}.mjs`);
 }
 function printHelp() {
   const lines = [
@@ -47331,6 +48165,8 @@ function printHelp() {
     `  ${BRAND} plan [monthly|yearly|lifetime|manage] [--print]   Tinking Cloud: the plans and yours; pay or manage on Stripe's page`,
     `  ${BRAND} allow <address> | --remove <address> | --list   Tinking Cloud, owner key only: who may sign in while sign-up is closed`,
     `  ${BRAND} hide <address> | --show <address>   Tinking Cloud, owner key only: take a Field off Popular (it stays public)`,
+    `  ${BRAND} runner on|off|status|pending   Run your cloud Fields' /ai and /sh Tinks on this computer (it asks you first)`,
+    `  ${BRAND} runner yes <id> [--always|--field] | no <id>   Answer a Tink waiting for your yes`,
     "",
     "Shared Data Directory:",
     `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
@@ -47416,14 +48252,14 @@ async function main() {
       const harness = getStringFlag(parsed.flags, "harness");
       const agentName = getStringFlag(parsed.flags, "agent-name", "agent_name");
       const runCard = getStringFlag(parsed.flags, "run-card", "run_card");
-      const cut2 = runCard ? runCard.lastIndexOf(":") : -1;
+      const cut3 = runCard ? runCard.lastIndexOf(":") : -1;
       const runId = getStringFlag(parsed.flags, "run");
       await startStdioMcpServer({
         dataDir,
         cwd: process.cwd(),
         harness,
         agentName,
-        ...runCard && cut2 > 0 ? { runCard: { field: runCard.slice(0, cut2), cardId: runCard.slice(cut2 + 1) } } : {},
+        ...runCard && cut3 > 0 ? { runCard: { field: runCard.slice(0, cut3), cardId: runCard.slice(cut3 + 1) } } : {},
         ...runId ? { run: runId } : {},
         // Given by a run that was shown a command's output: what this server's tools write is marked so.
         ...parsed.flags["saw-command-output"] ? { sawCommandOutput: true } : {}
@@ -47540,6 +48376,10 @@ async function main() {
       for (const line of await hideCommand(dataDir, { address, show: show !== void 0 })) console.log(line);
       return;
     }
+    case "runner": {
+      await runnerCommand(dataDir, parsed.positionals, parsed.flags);
+      return;
+    }
     case "open": {
       const file2 = parsed.positionals[0];
       if (!file2) throw new Error(`Usage: ${BRAND} open <file.field.json | link>`);
@@ -47550,8 +48390,8 @@ async function main() {
         const doc = store.loadReadOnly(id);
         res = { id, title: doc.title || id, doc };
       } else {
-        const raw = fs7.readFileSync(path7.resolve(file2), "utf8");
-        const hint = path7.basename(file2).replace(/\.field\.json$|\.json$/i, "");
+        const raw = fs8.readFileSync(path8.resolve(file2), "utf8");
+        const hint = path8.basename(file2).replace(/\.field\.json$|\.json$/i, "");
         res = store.importField(raw, hint);
       }
       const port = getStringFlag(parsed.flags, "port") ?? "7420";
