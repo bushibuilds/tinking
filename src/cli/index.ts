@@ -4,7 +4,8 @@ import { BRAND, BRAND_DISPLAY, VERSION } from "../constants.js";
 import { FieldStore } from "../engine/index.js";
 import { handleAppAdopt, startStdioMcpServer } from "../mcp/server.js";
 import { startWebServer } from "../mcp/web.js";
-import { HIDE_USAGE, allowCommand, hideCommand, login, openLink, planCommand, previewPublish, publish, publishReportLines, unpublish } from "./cloud.js";
+import { HIDE_USAGE, allowCommand, hideCommand, login, loginWithPassword, openLink, planCommand, previewPublish, publish, publishReportLines, unpublish } from "./cloud.js";
+import { askLine, askSecret } from "./prompt.js";
 import { installHarness, resolveSharedDataDir } from "./install.js";
 
 interface ParsedArgs {
@@ -95,12 +96,13 @@ function printHelp(): void {
     `  ${BRAND} demo [--field main] [--data-dir <dir>]`,
     `  ${BRAND} run [--field main] [--data-dir <dir>] [--adopt-all]`,
     `  ${BRAND} open <file.field.json | link> [--port 7420] [--data-dir <dir>]   Import a Field file or a shared link as a new Field`,
-    `  ${BRAND} login --key <key> [--api <origin>] [--data-dir <dir>]   Sign in to publish (or set TINKING_KEY)`,
+    `  ${BRAND} login [--name <name or e-mail>] [--api <origin>] [--data-dir <dir>]   Sign in with your name and password (asked here, not shown)`,
+    `  ${BRAND} login --key <key> [--api <origin>] [--data-dir <dir>]   Or with the owner key, to publish (or set TINKING_KEY)`,
     `  ${BRAND} publish <field> [--shelf] [--data-dir <dir>]   Put a Field up at a link (--shelf: also on the shelf)`,
     `  ${BRAND} unpublish <field> [--data-dir <dir>]   Take a published Field down`,
     `  ${BRAND} plan [monthly|yearly|lifetime|manage] [--print]   Tinking Cloud: the plans and yours; pay or manage on Stripe's page`,
-    `  ${BRAND} allow <address> | --remove <address> | --list   Tinking Cloud, owner: who may sign in while sign-up is closed`,
-    `  ${BRAND} hide <address> | --show <address>   Tinking Cloud, owner: take a Field off Popular (it stays public)`,
+    `  ${BRAND} allow <address> | --remove <address> | --list   Tinking Cloud, owner key only: who may sign in while sign-up is closed`,
+    `  ${BRAND} hide <address> | --show <address>   Tinking Cloud, owner key only: take a Field off Popular (it stays public)`,
     "",
     "Shared Data Directory:",
     `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
@@ -261,8 +263,18 @@ async function main(): Promise<void> {
     case "login": {
       const key = getStringFlag(parsed.flags, "key") ?? process.env.TINKING_KEY?.trim();
       if (!key) {
-        console.error(`Give your key: ${BRAND} login --key <your key> (or set TINKING_KEY).`);
-        process.exitCode = 1;
+        // Name and password, asked in the terminal (the password is not shown). Without a terminal, the name
+        // must come as --name and the password on the input, one line.
+        let name = getStringFlag(parsed.flags, "name");
+        if (!name && !process.stdin.isTTY) {
+          console.error(`Sign in in a terminal: ${BRAND} login (name and password), or give your key: ${BRAND} login --key <your key> (or set TINKING_KEY).`);
+          process.exitCode = 1;
+          return;
+        }
+        name ??= (await askLine("Name or e-mail: ")).trim();
+        const password = await askSecret("Password: ");
+        const handle = await loginWithPassword(dataDir, { name, password, api: getStringFlag(parsed.flags, "api") });
+        console.log(`Signed in as @${handle}.`);
         return;
       }
       const handle = await login(dataDir, { key, api: getStringFlag(parsed.flags, "api") });

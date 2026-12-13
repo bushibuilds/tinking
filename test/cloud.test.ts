@@ -13,11 +13,17 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { FieldStore } from "../src/engine/index.js";
 import { parsePublished, publishedFiles, type PublishedField } from "../src/engine/published.js";
 import {
+  NEEDS_OWNER_KEY,
+  SESSION_ENDED,
   SIGN_IN_FIRST,
+  allowCommand,
   cloudNet,
   cloudStatus,
+  WRONG_PAIR,
   login,
+  loginWithPassword,
   openLink,
+  planCommand,
   previewPublish,
   publish,
   readCloud,
@@ -28,6 +34,11 @@ import { startWebServer } from "../src/mcp/web.js";
 import { createTinkingMcpServer } from "../src/mcp/server.js";
 
 const KEY = `tk_${"5e".repeat(24)}`;
+const PASSWORD = "ann's terminal password";
+const SESSION = "ab".repeat(32);
+/** The owner's own password and session: the service takes the owner's session where it takes the key. */
+const OWNER_PASSWORD = "the owner's terminal password";
+const OWNER_SESSION = "cd".repeat(32);
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...Array.from({ length: 300 }, (_, i) => i % 251)]);
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const binPath = path.join(repoRoot, "bin/tinking.mjs");
@@ -84,7 +95,8 @@ async function startFake(): Promise<Fake> {
       if (o) return send(o);
       const owner = () => {
         const auth = req.headers.authorization;
-        if (auth !== `Bearer ${KEY}`) {
+        const bySession = !auth && req.headers.cookie === `__Host-tinking=${OWNER_SESSION}` && req.headers.origin === fake.url;
+        if (auth !== `Bearer ${KEY}` && !bySession) {
           send({ status: 401, body: { error: "This needs the owner's key." } });
           return false;
         }
@@ -92,6 +104,17 @@ async function startFake(): Promise<Fake> {
       };
       const p = call.path;
       if (p === "/api/me") return owner() && send({ status: 200, body: { handle: "tink" } });
+      if (p === "/api/signin/password" && call.method === "POST") {
+        // As the service: JSON { name, password }; the right pair gets { handle } and the session cookie.
+        const b = JSON.parse(call.body.toString("utf8") || "{}") as { name?: string; password?: string };
+        if ((b.name === "ann" || b.name === "ann@example.com") && b.password === PASSWORD) {
+          return send({ status: 200, body: { handle: "ann" }, headers: { "set-cookie": `__Host-tinking=${SESSION}; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Lax` } });
+        }
+        if (b.name === "tink" && b.password === OWNER_PASSWORD) {
+          return send({ status: 200, body: { handle: "tink" }, headers: { "set-cookie": `__Host-tinking=${OWNER_SESSION}; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Lax` } });
+        }
+        return send({ status: 401, body: { error: "That name and password do not match." } });
+      }
       const m = /^\/api\/f\/([^/]+)\/([^/]+)(?:\/(files|picture)(?:\/([^/]+))?)?$/.exec(p);
       if (!m) return send({ status: 404, body: { error: "There is no door here." } });
       const [, h, s, door, sub] = m as unknown as [string, string, string, string | undefined, string | undefined];
@@ -212,11 +235,12 @@ function richField(store: FieldStore): { id: string; imageId: string } {
   return { id, imageId: asset.assetId };
 }
 
-function runCli(args: string[], env: Record<string, string> = {}): Promise<{ code: number; stdout: string; stderr: string }> {
+function runCli(args: string[], env: Record<string, string> = {}, input?: string): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(process.execPath, [binPath, ...args], { env: { ...process.env, ...env } }, (err, stdout, stderr) => {
+    const child = execFile(process.execPath, [binPath, ...args], { env: { ...process.env, ...env } }, (err, stdout, stderr) => {
       resolve({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stdout: String(stdout), stderr: String(stderr) });
     });
+    if (input !== undefined) child.stdin?.end(input);
   });
 }
 
@@ -292,6 +316,132 @@ describe("Cloud publishing (contract section 7)", () => {
       assert.equal(d.code, 1);
       assert.match(d.stderr, /--key <your key>.*TINKING_KEY/);
       for (const r of [a, b, c, d]) assert.ok(!(r.stdout + r.stderr).includes(KEY.slice(3)), "the key was printed");
+    });
+  });
+
+  describe("login by name and password", () => {
+    it("trades them for the session; keeps only the session (0600); sends Origin; the password is written nowhere", async () => {
+      const dir = tmpDir("pw-login");
+      const handle = await loginWithPassword(dir, { name: "ann", password: PASSWORD, api: fake.url });
+      assert.equal(handle, "ann");
+      const c = fake.calls.at(-1)!;
+      assert.equal(c.path, "/api/signin/password");
+      assert.equal(c.headers.origin, fake.url);
+      assert.equal(c.headers.authorization, undefined);
+      assert.deepEqual(JSON.parse(c.body.toString("utf8")), { name: "ann", password: PASSWORD });
+      const file = path.join(dir, "cloud.json");
+      assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+      assert.ok(!fs.readFileSync(file, "utf8").includes(PASSWORD));
+      assert.deepEqual(readCloud(dir), { api: fake.url, key: "", handle: "ann", session: SESSION });
+    });
+
+    it("a wrong pair: one line, nothing written, the password in no message", async () => {
+      const dir = tmpDir("pw-wrong");
+      await assert.rejects(loginWithPassword(dir, { name: "ann", password: "not it at all", api: fake.url }), (e: Error) => {
+        assert.equal(e.message, WRONG_PAIR);
+        assert.ok(!e.message.includes("not it at all"));
+        return true;
+      });
+      assert.equal(fs.existsSync(path.join(dir, "cloud.json")), false);
+    });
+
+    it("the CLI: --name and the password on the input (no terminal) signs in; without a terminal or --name it says how", async () => {
+      const dir = tmpDir("pw-cli");
+      const a = await runCli(["login", "--name", "ann", "--api", fake.url, "--data-dir", dir], { TINKING_KEY: "" }, `${PASSWORD}\n`);
+      assert.equal(a.code, 0, a.stderr);
+      assert.equal(a.stdout, "Signed in as @ann.\n");
+      assert.ok(!(a.stdout + a.stderr).includes(PASSWORD), "the password was printed");
+      assert.equal(readCloud(dir)?.session, SESSION);
+      const b = await runCli(["login", "--name", "ann", "--api", fake.url, "--data-dir", dir], { TINKING_KEY: "" }, "wrong one\n");
+      assert.equal(b.code, 1);
+      assert.equal(b.stderr.trim().split("\n").at(-1), WRONG_PAIR);
+      const c = await runCli(["login", "--api", fake.url, "--data-dir", dir], { TINKING_KEY: "" }, "");
+      assert.equal(c.code, 1);
+      assert.match(c.stderr, /tinking login \(name and password\).*--key <your key>/);
+    });
+  });
+
+  describe("the session is what the commands use; the owner key is kept", () => {
+    it("a sign-in by password after the key keeps the key (with its handle) and uses the session", async () => {
+      const dir = tmpDir("pw-keeps-key");
+      await login(dir, { key: KEY, api: fake.url });
+      assert.equal(await loginWithPassword(dir, { name: "ann", password: PASSWORD, api: fake.url }), "ann");
+      assert.deepEqual(readCloud(dir), { api: fake.url, key: KEY, handle: "ann", session: SESSION, keyHandle: "tink" });
+      // Another sign-in by password: the key is still there.
+      await loginWithPassword(dir, { name: "tink", password: OWNER_PASSWORD, api: fake.url });
+      assert.deepEqual(readCloud(dir), { api: fake.url, key: KEY, handle: "tink", session: OWNER_SESSION, keyHandle: "tink" });
+      // The key again: the key is in use.
+      await login(dir, { key: KEY, api: fake.url });
+      assert.deepEqual(readCloud(dir), { api: fake.url, key: KEY, handle: "tink" });
+    });
+
+    it("publish and unpublish send the session (cookie and Origin), never the key", async () => {
+      const dir = tmpDir("pw-publish");
+      const store = new FieldStore(dir);
+      await login(dir, { key: KEY, api: fake.url });
+      await loginWithPassword(dir, { name: "tink", password: OWNER_PASSWORD, api: fake.url });
+      fake.calls.length = 0;
+      const { id } = richField(store);
+      const { url } = await publish(store, dir, id, { listed: false, picturePng: PNG });
+      assert.equal(url, `${fake.url}/@tink/rich`);
+      assert.ok(fake.calls.length >= 3);
+      for (const c of fake.calls) {
+        assert.equal(c.headers.authorization, undefined);
+        assert.equal(c.headers.cookie, `__Host-tinking=${OWNER_SESSION}`);
+        assert.equal(c.headers.origin, fake.url);
+      }
+      fake.calls.length = 0;
+      await unpublish(store, dir, id);
+      assert.deepEqual(fake.calls.map((c) => [c.method, c.headers.cookie, c.headers.authorization]), [["DELETE", `__Host-tinking=${OWNER_SESSION}`, undefined]]);
+    });
+
+    it("a session the service no longer knows says to sign in again; the session is never in a message", async () => {
+      const dir = tmpDir("pw-ended");
+      const store = new FieldStore(dir);
+      await loginWithPassword(dir, { name: "ann", password: PASSWORD, api: fake.url });
+      const { id } = richField(store);
+      await assert.rejects(publish(store, dir, id, { listed: false }), (e: Error) => {
+        assert.equal(e.message, SESSION_ENDED);
+        assert.ok(!e.message.includes(SESSION));
+        return true;
+      });
+    });
+
+    it("plan reads the billing with the session", async () => {
+      const dir = tmpDir("pw-plan");
+      await loginWithPassword(dir, { name: "ann", password: PASSWORD, api: fake.url });
+      fake.calls.length = 0;
+      fake.mode.override = (c) =>
+        c.path === "/api/plans" ? { status: 200, body: { plans: [] } } : c.path === "/api/billing" ? { status: 200, body: { handle: "ann", member: false, plan: null, status: null } } : undefined;
+      try {
+        await planCommand(dir, []);
+      } finally {
+        fake.mode.override = undefined;
+      }
+      const billing = fake.calls.find((c) => c.path === "/api/billing")!;
+      assert.equal(billing.headers.cookie, `__Host-tinking=${SESSION}`);
+      assert.equal(billing.headers.authorization, undefined);
+      assert.equal(fake.calls.find((c) => c.path === "/api/plans")!.headers.cookie, undefined, "the price list carries nothing");
+    });
+
+    it("allow needs the owner key and says so; with the key kept, it uses the key", async () => {
+      const dir = tmpDir("pw-allow");
+      await loginWithPassword(dir, { name: "ann", password: PASSWORD, api: fake.url });
+      fake.calls.length = 0;
+      await assert.rejects(allowCommand(dir, { list: true }), (e: Error) => e.message === NEEDS_OWNER_KEY);
+      assert.equal(fake.calls.length, 0, "nothing sent");
+      const dir2 = tmpDir("pw-allow-key");
+      await login(dir2, { key: KEY, api: fake.url });
+      await loginWithPassword(dir2, { name: "ann", password: PASSWORD, api: fake.url });
+      fake.calls.length = 0;
+      fake.mode.override = (c) => (c.path === "/api/allow" ? { status: 200, body: { allowed: [] } } : undefined);
+      try {
+        assert.deepEqual(await allowCommand(dir2, { list: true }), ["Nobody is on the list yet."]);
+      } finally {
+        fake.mode.override = undefined;
+      }
+      assert.equal(fake.calls[0]!.headers.authorization, `Bearer ${KEY}`);
+      assert.equal(fake.calls[0]!.headers.cookie, undefined);
     });
   });
 

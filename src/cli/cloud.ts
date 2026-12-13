@@ -25,6 +25,10 @@ import type { FieldDocument } from "../types.js";
 
 export const DEFAULT_API = "https://tinking.app";
 export const SIGN_IN_FIRST = "Sign in first: tinking login --key <your key>";
+/** What `tinking allow` says when only a sign-in by name and password is kept. */
+export const NEEDS_OWNER_KEY = "tinking allow needs the owner key: tinking login --key <your key> (or set TINKING_KEY).";
+/** What a command says when the service no longer knows the kept session. */
+export const SESSION_ENDED = "Your sign-in has ended: tinking login.";
 
 const HANDLE_RE = /^[a-z0-9][a-z0-9-]{1,30}$/;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -49,8 +53,27 @@ export class CloudRefusal extends Error {
 
 export interface CloudConfig {
   api: string;
+  /** The owner key, or "" when there is none. A sign-in by name and password keeps it. */
   key: string;
+  /** The handle the commands act as: the session's when there is one, else the key's. */
   handle: string;
+  /** The session token from a sign-in by name and password (sent as the service's session cookie). When
+   * present, it is what publish, plan and the other account commands use. */
+  session?: string;
+  /** The key's own handle, kept when a session for another handle is the one in use. */
+  keyHandle?: string;
+}
+
+/** What a request carries: the session when there is one, else the key. */
+function auth(cfg: CloudConfig): { key?: string; session?: string } {
+  return cfg.session ? { session: cfg.session } : { key: cfg.key };
+}
+/** The secret a message must never repeat. */
+const secretOf = (cfg: CloudConfig | null | undefined) => (cfg ? cfg.session || cfg.key : undefined);
+/** A refusal; a session the service no longer knows says so plainly. */
+function refused(a: Answer, cfg: CloudConfig): CloudRefusal {
+  if (cfg.session && a.status === 401) return new CloudRefusal(401, SESSION_ENDED);
+  return failure(a, secretOf(cfg));
 }
 
 export interface PublishedEntry {
@@ -86,18 +109,21 @@ export function readCloud(dataDir: string): CloudConfig | null {
     return null;
   }
   if (!j || typeof j !== "object") return null;
-  const { api, key, handle } = j as Record<string, unknown>;
+  const { api, key, handle, session, keyHandle } = j as Record<string, unknown>;
   if (typeof api !== "string" || typeof key !== "string" || typeof handle !== "string") return null;
-  if (!key || !HANDLE_RE.test(handle)) return null;
+  const hasSession = typeof session === "string" && /^[0-9a-f]{64}$/.test(session);
+  if ((!key && !hasSession) || !HANDLE_RE.test(handle)) return null;
+  const kh = key && typeof keyHandle === "string" && HANDLE_RE.test(keyHandle) ? keyHandle : undefined;
   try {
-    return { api: normalizeApi(api), key, handle };
+    return { api: normalizeApi(api), key, handle, ...(hasSession ? { session: session as string } : {}), ...(kh ? { keyHandle: kh } : {}) };
   } catch {
     return null;
   }
 }
 
 export function writeCloud(dataDir: string, cfg: CloudConfig): void {
-  writeAtomic(cloudPath(dataDir), `${JSON.stringify({ api: cfg.api, key: cfg.key, handle: cfg.handle }, null, 2)}\n`, 0o600);
+  const out = { api: cfg.api, key: cfg.key, handle: cfg.handle, ...(cfg.session ? { session: cfg.session } : {}), ...(cfg.key && cfg.keyHandle ? { keyHandle: cfg.keyHandle } : {}) };
+  writeAtomic(cloudPath(dataDir), `${JSON.stringify(out, null, 2)}\n`, 0o600);
 }
 
 export function readPublished(dataDir: string): Record<string, PublishedEntry> {
@@ -226,6 +252,8 @@ async function readCapped(res: Response, cap: number, sentence: string): Promise
 
 interface CallOpts {
   key?: string;
+  /** A session from a sign-in by name and password: sent as the service's cookie, with its Origin. */
+  session?: string;
   body?: Uint8Array | string;
   headers?: Record<string, string>;
   timeoutMs?: number;
@@ -238,6 +266,10 @@ async function call(url: string, method: string, o: CallOpts = {}): Promise<Answ
   const host = new URL(url).host;
   const headers: Record<string, string> = { ...(o.headers ?? {}) };
   if (o.key) headers.authorization = `Bearer ${o.key}`;
+  if (o.session) {
+    headers.cookie = `__Host-tinking=${o.session}`;
+    headers.origin = new URL(url).origin;
+  }
   const timeoutMs = o.timeoutMs ?? cloudNet.timeoutMs;
   for (let attempt = 0; ; attempt++) {
     try {
@@ -315,6 +347,38 @@ export async function login(dataDir: string, opts: { key: string; api?: string }
   const handle = jsonOf(a)?.handle;
   if (typeof handle !== "string" || !HANDLE_RE.test(handle)) throw new CloudRefusal(502, "The service did not say whose key it is.");
   writeCloud(dataDir, { api, key, handle });
+  return handle;
+}
+
+/** The words the service says for a wrong pair; said here too when it says nothing readable. */
+export const WRONG_PAIR = "That name and password do not match.";
+
+/**
+ * Sign in by name (or e-mail) and password: the service's /api/signin/password, which answers the same
+ * session a browser gets (its cookie, 30 days). The session is kept in cloud.json (0600) and is what the
+ * commands use from now on; an owner key kept there before stays (for `tinking allow`). The password is sent
+ * once and never written, printed or put in a message.
+ */
+export async function loginWithPassword(dataDir: string, opts: { name: string; password: string; api?: string }): Promise<string> {
+  const api = normalizeApi(opts.api ?? DEFAULT_API);
+  const name = String(opts.name ?? "").trim();
+  const password = String(opts.password ?? "");
+  if (!name || !password) throw new CloudRefusal(400, WRONG_PAIR);
+  const a = await call(`${api}/api/signin/password`, "POST", {
+    body: JSON.stringify({ name, password }),
+    headers: { "content-type": "application/json", origin: api },
+  });
+  if (a.status === 401 || a.status === 400) throw new CloudRefusal(401, WRONG_PAIR);
+  if (a.status !== 200) throw failure(a, password);
+  const handle = jsonOf(a)?.handle;
+  if (handle === null) throw new CloudRefusal(409, `Pick your name first: ${api}/signin/name, then sign in again.`);
+  const cookies = typeof a.headers.getSetCookie === "function" ? a.headers.getSetCookie() : [a.headers.get("set-cookie") ?? ""];
+  const session = cookies.map((c) => /^__Host-tinking=([0-9a-f]{64});/.exec(c)?.[1]).find(Boolean);
+  if (typeof handle !== "string" || !HANDLE_RE.test(handle) || !session) throw new CloudRefusal(502, "The service did not say who signed in.");
+  // An owner key kept for this service stays, with its own handle.
+  const before = readCloud(dataDir);
+  const kept = before && before.key && before.api === api ? { key: before.key, keyHandle: before.keyHandle ?? (before.session ? undefined : before.handle) } : { key: "" };
+  writeCloud(dataDir, { api, handle, session, ...kept });
   return handle;
 }
 
@@ -441,7 +505,7 @@ export async function publish(
   const p = prepare(store, dataDir, fieldId);
   const { cfg } = p;
   const base = `${cfg.api}/api/f/${p.cfg.handle}/${p.slug}`;
-  const key = cfg.key;
+  const who = auth(cfg);
   const json = (v: unknown) => ({ body: JSON.stringify(v), headers: { "content-type": "application/json" } });
 
   const bytes = new Map<string, { buf: Uint8Array; sha: string; ref: PublishedFileRef }>();
@@ -454,18 +518,18 @@ export async function publish(
     const b = bytes.get(assetId);
     if (!b) throw new CloudRefusal(502, `The service asked for a file this Field does not hold (${assetId.slice(0, 60)}).`);
     const a = await call(`${base}/files/${encodeURIComponent(assetId)}`, "PUT", {
-      key,
+      ...who,
       body: b.buf,
       headers: { "content-type": b.ref.mimeType, "x-sha256": b.sha },
       timeoutMs: cloudNet.uploadTimeoutMs,
     });
-    if (a.status !== 204 && a.status !== 200) throw failure(a, key);
+    if (a.status !== 204 && a.status !== 200) throw refused(a, cfg);
   };
 
   if (bytes.size) {
     const files = [...bytes.values()].map((b) => ({ assetId: b.ref.assetId, sha256: b.sha, sizeBytes: b.buf.byteLength, mimeType: b.ref.mimeType }));
-    const a = await call(`${base}/files/check`, "POST", { key, ...json({ files }) });
-    if (a.status !== 200) throw failure(a, key);
+    const a = await call(`${base}/files/check`, "POST", { ...who, ...json({ files }) });
+    if (a.status !== 200) throw refused(a, cfg);
     const need = jsonOf(a)?.need;
     if (!Array.isArray(need)) throw new CloudRefusal(502, "The service did not say which files it needs.");
     for (const id of need) if (typeof id === "string") await upload(id);
@@ -473,19 +537,19 @@ export async function publish(
 
   const png = opts.picturePng;
   if (png && png.byteLength <= PUBLISH_LIMITS.pictureBytes && isPng(png)) {
-    const a = await call(`${base}/picture`, "PUT", { key, body: png, headers: { "content-type": "image/png" }, timeoutMs: cloudNet.uploadTimeoutMs });
-    if (a.status !== 204 && a.status !== 200) throw failure(a, key);
+    const a = await call(`${base}/picture`, "PUT", { ...who, body: png, headers: { "content-type": "image/png" }, timeoutMs: cloudNet.uploadTimeoutMs });
+    if (a.status !== 204 && a.status !== 200) throw refused(a, cfg);
   }
 
-  const sendDoc = () => call(base, "PUT", { key, ...json({ field: p.field, listed: opts.listed === true }), timeoutMs: cloudNet.uploadTimeoutMs });
+  const sendDoc = () => call(base, "PUT", { ...who, ...json({ field: p.field, listed: opts.listed === true }), timeoutMs: cloudNet.uploadTimeoutMs });
   let a = await sendDoc();
   if (a.status === 409) {
     const missing = jsonOf(a)?.missing;
-    if (!Array.isArray(missing)) throw failure(a, key);
+    if (!Array.isArray(missing)) throw refused(a, cfg);
     for (const id of missing) if (typeof id === "string") await upload(id);
     a = await sendDoc();
   }
-  if (a.status !== 200) throw failure(a, key);
+  if (a.status !== 200) throw refused(a, cfg);
   // The link is ours: the address the service answers with is never stored, shown or opened.
   const url = p.url;
 
@@ -508,8 +572,8 @@ export async function unpublish(store: FieldStore, dataDir: string, fieldId: str
     loadField(store, fieldId);
     throw new CloudRefusal(400, "This Field is not published.");
   }
-  const a = await call(`${cfg.api}/api/f/${entry.handle}/${entry.slug}`, "DELETE", { key: cfg.key });
-  if (a.status !== 204 && a.status !== 200 && a.status !== 404) throw failure(a, cfg.key);
+  const a = await call(`${cfg.api}/api/f/${entry.handle}/${entry.slug}`, "DELETE", auth(cfg));
+  if (a.status !== 204 && a.status !== 200 && a.status !== 404) throw refused(a, cfg);
   writePublishedEntry(dataDir, fieldId, null);
 }
 
@@ -825,10 +889,10 @@ async function planList(dataDir: string, opts: PlanOpts): Promise<string[]> {
   // The price list is public: it never carries the key. The two reads go at the same time.
   const [plansAnswer, billingAnswer] = await Promise.all([
     call(`${api}/api/plans`, "GET"),
-    cfg ? call(`${api}/api/billing`, "GET", { key: cfg.key }) : null,
+    cfg ? call(`${api}/api/billing`, "GET", auth(cfg)) : null,
   ]);
-  if (plansAnswer.status !== 200) throw failure(plansAnswer, cfg?.key);
-  if (billingAnswer && billingAnswer.status !== 200) throw failure(billingAnswer, cfg?.key);
+  if (plansAnswer.status !== 200) throw failure(plansAnswer, secretOf(cfg));
+  if (cfg && billingAnswer && billingAnswer.status !== 200) throw refused(billingAnswer, cfg);
 
   const plans = planEntries(jsonOf(plansAnswer));
   const width = Math.max(0, ...plans.map((p) => p.plan.length)) + 2;
@@ -847,9 +911,9 @@ async function planOpen(dataDir: string, door: keyof typeof STRIPE_HOSTS, opts: 
   const cfg = requireCloud(dataDir);
   const a =
     door === "checkout"
-      ? await call(`${cfg.api}/api/billing/checkout`, "POST", { key: cfg.key, body: JSON.stringify({ plan }), headers: { "content-type": "application/json" } })
-      : await call(`${cfg.api}/api/billing/portal`, "POST", { key: cfg.key });
-  if (a.status !== 200) throw failure(a, cfg.key);
+      ? await call(`${cfg.api}/api/billing/checkout`, "POST", { ...auth(cfg), body: JSON.stringify({ plan }), headers: { "content-type": "application/json" } })
+      : await call(`${cfg.api}/api/billing/portal`, "POST", auth(cfg));
+  if (a.status !== 200) throw refused(a, cfg);
   const href = stripeAddress(jsonOf(a)?.url, door);
   if (opts.print) return [href];
   (opts.open ?? openInBrowser)(href);
@@ -866,6 +930,8 @@ export const ALLOW_USAGE = "Usage: tinking allow <address> | tinking allow --rem
 /** `tinking allow`: adds an address to the list, takes one off, or lists them. Returns the lines to print. */
 export async function allowCommand(dataDir: string, o: { address?: string; remove?: boolean; list?: boolean }): Promise<string[]> {
   const cfg = requireCloud(dataDir);
+  // The list is the owner's: only the owner key changes it, never a sign-in by name and password.
+  if (!cfg.key) throw new CloudRefusal(401, NEEDS_OWNER_KEY);
   if (o.list) {
     if (o.address !== undefined || o.remove) throw new CloudRefusal(400, ALLOW_USAGE);
     const a = await call(`${cfg.api}/api/allow`, "GET", { key: cfg.key });
