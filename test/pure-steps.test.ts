@@ -1,18 +1,28 @@
 // reactToChange's `pure` option: after an AI's change to a Field kept in the cloud only the pure steps
 // (notes, tables, /compute, ?, the state of an /ask) are worked out; a command, an AI Tink and
 // everything after them stay exactly as they were. A run is bounded by counted work, never a clock:
-// Tinks, rows, expressions, table text; and patterns run only for the person's own Tinks, bounded.
+// Tinks, rows, expressions, text read and made; and patterns run only for the person's own Tinks, and only
+// on the matcher the host hands over (the cloud's cannot backtrack; here a stand-in that counts).
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { FieldStore } from "../src/engine/index.js";
-import { setWorkBounds, unsafePattern, UNTRUSTED_PATTERN_NOTE } from "../src/engine/work.js";
+import { setWorkBounds, PATTERN_NEEDS_COMPUTER, UNTRUSTED_PATTERN_NOTE, type PatternMatcher } from "../src/engine/work.js";
 
 const NOTE = "Stopped: too much to work out here. Run it on your computer.";
 const PURE = { maxSteps: 200, maxWork: 200_000, maxText: 60_000, stopNote: NOTE };
 const AI = "agent:test";
+/** A stand-in for the host's matcher: the platform's answer on plain patterns, counted; the rest refused. */
+const calls: string[] = [];
+const MATCH: PatternMatcher = (p, t, max) => {
+  calls.push(p);
+  if (/\\1|\(\?=/.test(p)) return { refused: "unsupported" };
+  if (/\([^)]*[+*]\)[+*]/.test(p) || p.length * (t.length + 1) > max) return { refused: "too-much" };
+  return { found: new RegExp(p).test(t), steps: p.length * (t.length + 1) };
+};
+const BOUNDS = { maxWork: 200_000, stopNote: NOTE, match: MATCH };
 
 function withStore(fn: (store: FieldStore) => Promise<void>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tk-pure-"));
@@ -84,9 +94,9 @@ describe("pure steps", () => {
         cards: [{ id: "d", text: `/data\nk,v\n${rows}` }, { id: "a", text: "/compute filter v > 3 | sum v" }, { id: "b", text: "/compute filter v > 5 | sum v" }, { id: "z", text: "/compute count" }],
         wires: [{ fromId: "d", toId: "a", kind: "flow" }, { fromId: "a", toId: "b", kind: "flow" }, { fromId: "b", toId: "z", kind: "flow" }],
       });
-      await store.reactToChange("w", { changedCardIds: ["d"], origin: "commit", pure: { ...PURE, maxWork: 5000 } });
+      await store.reactToChange("w", { changedCardIds: ["d"], origin: "commit", pure: { ...PURE, maxWork: 2000 } });
       assert.equal(cardOf(store, "w", "d").status, "ran");
-      assert.equal(cardOf(store, "w", "a").meta?.notice, NOTE, "the filter over 2,000 rows is past 5,000 units");
+      assert.equal(cardOf(store, "w", "a").meta?.notice, NOTE, "the filter over 2,000 rows is past 2,000 units");
       assert.notEqual(cardOf(store, "w", "z").status, "ran");
     });
   });
@@ -115,7 +125,7 @@ describe("pure steps", () => {
     });
   });
 
-  it("the person's own pattern runs, bounded: a nested repeat, a long pattern, a long text are refused on the Tink", async () => {
+  it("the person's own pattern runs only on the host's matcher: none handed over, it waits for a computer", async () => {
     await withStore(async (store) => {
       store.batch("y", { author: "user", cards: [{ id: "src", text: "x" }, { id: "q", text: "? true" }], wires: [{ fromId: "src", toId: "q", kind: "flow" }] });
       const put = async (text: string) => {
@@ -124,27 +134,64 @@ describe("pure steps", () => {
         await store.reactToChange("y", { changedCardIds: ["q"], origin: "commit", pure: PURE });
         return { c: cardOf(store, "y", "q"), ms: performance.now() - t0 };
       };
-      const ok = await put(`? matches("hello world", "^h.*d$")`);
-      assert.equal(ok.c.status, "ran");
-      assert.equal(ok.c.meta?.decision !== undefined || ok.c.lastOutput !== undefined, true);
-      const nested = await put(`? matches("${"a".repeat(40)}!", "(a+)+$")`);
-      assert.equal(nested.c.status, "error");
-      assert.match(nested.c.lastError ?? "", /repeats a part that itself repeats/);
-      assert.ok(nested.ms < 50, `${nested.ms.toFixed(1)} ms`);
-      const long = await put(`? matches("abc", "${"a".repeat(201)}")`);
-      assert.match(long.c.lastError ?? "", /200 characters/);
-      const bigText = await put(`? matches("${"b".repeat(10_001)}", "^b")`);
-      assert.match(bigText.c.lastError ?? "", /10,000 characters/);
+      const none = await put(`? matches("hello world", "^h.*d$")`);
+      assert.equal(none.c.status, "error");
+      assert.equal(none.c.lastError, PATTERN_NEEDS_COMPUTER);
+      setWorkBounds(BOUNDS);
+      try {
+        calls.length = 0;
+        const ok = await put(`? matches("hello world", "^h.*d$")`);
+        assert.equal(ok.c.status, "ran");
+        assert.equal(ok.c.meta?.decision?.result, true);
+        assert.deepEqual(calls, ["^h.*d$"], "the host's matcher, not the platform's");
+        const unknown = await put(`? matches("aa", "(?=a)a")`);
+        assert.equal(unknown.c.lastError, PATTERN_NEEDS_COMPUTER);
+        const big = await put(`? matches("${"a".repeat(40)}!", "(a+)+$")`);
+        assert.equal(big.c.lastError, NOTE, "too much for one match: said on the Tink");
+        assert.ok(big.ms < 50, `${big.ms.toFixed(1)} ms`);
+      } finally {
+        setWorkBounds(null);
+      }
     });
   });
 
-  it("the checker refuses the slow shapes and lets plain ones through", () => {
-    for (const p of ["(a+)+$", "(a*)*", "(a|aa)+", "(?:a{2,})*", "((ab)*c)+", "(a?)+", "(x+x+)+y", "(\\w+\\s?)*$", "(a)\\1", ".*.*.*.*x", "(?<n>a+)+"]) {
-      assert.notEqual(unsafePattern(p), null, p);
-    }
-    for (const p of ["^h.*d$", "\\d+-\\d+", "[a-z]+@[a-z]+\\.com", "(ab)?c", "(abc)+", "colou?r", "^(foo|bar)$", "[(+*]+", "a{2,5}"]) {
-      assert.equal(unsafePattern(p), null, p);
-    }
+  it("text is checked before it is made: a doubling template chain stops at once, with the note, where it happened", async () => {
+    await withStore(async (store) => {
+      store.batch("t", { author: "user", cards: [{ id: "d", text: '/data\n[{"t":"aaaaaaaaaa"}]' }, { id: "c", text: "/compute count" }, { id: "z", text: "/compute count" }], wires: [{ fromId: "d", toId: "c", kind: "flow" }, { fromId: "c", toId: "z", kind: "flow" }] });
+      const chain = (k: number) => "/compute " + ["pick t", 'template "{{t}}"', ...Array(k).fill('template "{{value}}{{value}}"')].join(" | ");
+      store.putCard("t", { id: "c", text: chain(30), author: "user" });
+      const m0 = process.memoryUsage().heapUsed;
+      const t0 = performance.now();
+      await store.reactToChange("t", { changedCardIds: ["d", "c"], origin: "commit", pure: PURE });
+      const ms = performance.now() - t0;
+      assert.ok(ms < 50, `${ms.toFixed(1)} ms`);
+      assert.ok(process.memoryUsage().heapUsed - m0 < 50_000_000, "flat memory");
+      assert.equal(cardOf(store, "t", "c").meta?.notice, NOTE);
+      // An honest chain under 60,000 characters still runs.
+      store.putCard("t", { id: "c", text: chain(10), author: "user" });
+      await store.reactToChange("t", { changedCardIds: ["d", "c"], origin: "commit", pure: PURE });
+      assert.equal(cardOf(store, "t", "c").status, "ran");
+      assert.equal((cardOf(store, "t", "c").lastOutput as string[])[0]!.length, 10 * 2 ** 10);
+      // Concatenation and upper/lower are checked the same way.
+      store.putCard("t", { id: "c", text: "/compute pick t | " + Array(14).fill("map t = t + t").join(" | "), author: "user" });
+      await store.reactToChange("t", { changedCardIds: ["d", "c"], origin: "commit", pure: PURE });
+      assert.equal(cardOf(store, "t", "c").meta?.notice, NOTE);
+    });
+  });
+
+  it("a step reads its whole input: thousands of dedupes or sorts on long rows stop within the budget", async () => {
+    await withStore(async (store) => {
+      const rows = Array.from({ length: 58 }, (_, i) => "x".repeat(999) + i).join("\n");
+      store.batch("r", { author: "user", cards: [{ id: "d", text: "/data\nt\n" + rows }, { id: "c", text: "/compute count" }], wires: [{ fromId: "d", toId: "c", kind: "flow" }] });
+      for (const step of ["dedupe", "sort t", "pick t"]) {
+        store.putCard("r", { id: "c", text: "/compute " + Array(3000).fill(step).join(" | ") + " | count", author: "user" });
+        const t0 = performance.now();
+        await store.reactToChange("r", { changedCardIds: ["d", "c"], origin: "commit", pure: PURE });
+        const ms = performance.now() - t0;
+        assert.equal(cardOf(store, "r", "c").meta?.notice, NOTE, step);
+        assert.ok(ms < 100, `${step}: ${ms.toFixed(1)} ms`);
+      }
+    });
   });
 
   it("the default path (no pure option) is unchanged: an AI's `?` is a proposal and is not worked out; a person's pattern runs as before", async () => {
@@ -168,7 +215,7 @@ describe("pure steps", () => {
 
   it("standing bounds (a host that keeps Fields for people) bound the person's own runs; cleared, nothing changes", async () => {
     await withStore(async (store) => {
-      setWorkBounds({ maxWork: 200_000, stopNote: PURE.stopNote });
+      setWorkBounds(BOUNDS);
       try {
         const slow = `? matches("${"a".repeat(40)}!", "(a+)+$")`;
         store.batch("sb", {
@@ -179,17 +226,16 @@ describe("pure steps", () => {
         const t0 = performance.now();
         await store.reactToChange("sb", { changedCardIds: ["q", "ok"], origin: "edit" });
         assert.ok(performance.now() - t0 < 50, "answers at once");
-        assert.equal(cardOf(store, "sb", "q").status, "error");
-        assert.match(cardOf(store, "sb", "q").lastError ?? "", /repeats a part that itself repeats/);
+        assert.equal(cardOf(store, "sb", "q").lastError, NOTE, "too much for the matcher: said, never run");
         assert.equal(cardOf(store, "sb", "ok").status, "ran", "an ordinary pattern still works");
         assert.equal(cardOf(store, "sb", "ok").lastOutput, true);
         // The run path (Run) is bounded the same way.
         const t1 = performance.now();
         await store.run("sb", { targetId: "q" });
         assert.ok(performance.now() - t1 < 50);
-        assert.match(cardOf(store, "sb", "q").lastError ?? "", /repeats a part that itself repeats/);
+        assert.equal(cardOf(store, "sb", "q").lastError, NOTE);
         // Past the budget, the run says so on the Tink.
-        setWorkBounds({ maxWork: 5, stopNote: PURE.stopNote });
+        setWorkBounds({ ...BOUNDS, maxWork: 5 });
         store.batch("sb2", { author: "user", cards: [{ id: "d", text: "/data\nk\n" + Array.from({ length: 50 }, (_, i) => String(i)).join("\n") }, { id: "c", text: "/compute filter k > 3 | count" }], wires: [{ fromId: "d", toId: "c", kind: "flow" }] });
         await store.reactToChange("sb2", { changedCardIds: ["d"], origin: "edit" });
         assert.equal(cardOf(store, "sb2", "c").meta?.notice ?? cardOf(store, "sb2", "c").lastError, PURE.stopNote);

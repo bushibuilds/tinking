@@ -14,7 +14,14 @@ interface Token {
   value: string;
 }
 
-import { checkPatternUse, spendWork, WorkStopped } from "./work.js";
+import { countedMatch, makeChars, readChars, spendWork, WorkStopped } from "./work.js";
+
+/** String(v), its characters counted as read where work is counted (work.ts). */
+function textOf(v: unknown): string {
+  const s = typeof v === "string" ? v : String(v);
+  readChars(s.length);
+  return s;
+}
 
 const UNRESOLVED_IDENT = Symbol("unresolved_ident");
 
@@ -219,14 +226,16 @@ function getDefaultText(ctx: Record<string, unknown>): string {
   if (typeof ctx.value === "string") return ctx.value;
   if (ctx.value !== undefined) {
     try {
-      return JSON.stringify(ctx.value);
-    } catch {
-      return String(ctx.value);
+      return textOf(JSON.stringify(ctx.value));
+    } catch (err) {
+      if (err instanceof WorkStopped) throw err;
+      return textOf(ctx.value);
     }
   }
   try {
-    return JSON.stringify(ctx);
-  } catch {
+    return textOf(JSON.stringify(ctx));
+  } catch (err) {
+    if (err instanceof WorkStopped) throw err;
     return "";
   }
 }
@@ -252,6 +261,11 @@ function callHelper(
     }
   }
   const cleanArgs = args.map(unwrap);
+  // Where work is counted (work.ts): every text given to a function is read.
+  for (const a of cleanArgs) {
+    if (typeof a === "string") readChars(a.length);
+    else if (Array.isArray(a)) spendWork(1 + (a.length >> 3));
+  }
 
   switch (fn) {
     case "contains": {
@@ -280,8 +294,9 @@ function callHelper(
     case "matches": {
       const target = String(cleanArgs[0] ?? "");
       const pattern = String(unwrapOrBareString(args[1]) ?? "");
-      // Counted runs only (work.ts): whether it may run at all, and only a bounded one.
-      checkPatternUse(pattern, target);
+      // Where work is counted (work.ts): only the host's matcher, which cannot backtrack.
+      const counted = countedMatch(pattern, target);
+      if (counted !== undefined) return counted;
       try {
         return new RegExp(pattern).test(target);
       } catch {
@@ -295,9 +310,11 @@ function callHelper(
       return 0;
     }
     case "lower":
-      return String(cleanArgs[0] ?? "").toLowerCase();
-    case "upper":
-      return String(cleanArgs[0] ?? "").toUpperCase();
+    case "upper": {
+      const s = String(cleanArgs[0] ?? "");
+      makeChars(s.length);
+      return fn === "lower" ? s.toLowerCase() : s.toUpperCase();
+    }
     case "abs":
       return Math.abs(Number(cleanArgs[0] ?? 0));
     case "round":
@@ -305,7 +322,7 @@ function callHelper(
     case "num":
       return Number(cleanArgs[0] ?? 0);
     case "str":
-      return String(cleanArgs[0] ?? "");
+      return textOf(cleanArgs[0] ?? "");
     default: {
       if (diag) {
         const s = closestWord(name, EXPR_FUNCTIONS);
@@ -333,7 +350,7 @@ function isEqual(a: unknown, b: unknown): boolean {
   if (typeof right === "number" && typeof left === "string" && left.trim() !== "") {
     return Number(left) === right;
   }
-  return String(left) === String(right);
+  return textOf(left) === textOf(right);
 }
 
 class ExprParser {
@@ -464,8 +481,8 @@ class ExprParser {
         !Number.isNaN(rn) &&
         String(l).trim() !== "" &&
         String(r).trim() !== "";
-      const a = bothNum ? ln : String(l);
-      const b = bothNum ? rn : String(r);
+      const a = bothNum ? ln : textOf(l);
+      const b = bothNum ? rn : textOf(r);
       if (op === "<") left = a < b;
       else if (op === "<=") left = a <= b;
       else if (op === ">") left = a > b;
@@ -486,7 +503,9 @@ class ExprParser {
       const r = unwrap(right);
       if (op === "+") {
         if (typeof l === "string" || typeof r === "string") {
-          left = String(l ?? "") + String(r ?? "");
+          const a = String(l ?? ""), b = String(r ?? "");
+          makeChars(a.length + b.length); // before the text is made (work.ts)
+          left = a + b;
         } else {
           left = Number(l ?? 0) + Number(r ?? 0);
         }

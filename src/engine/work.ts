@@ -1,14 +1,16 @@
 /**
- * Counted work, for a run of pure steps only (FieldStore.reactToChange's `pure` option, used where a
- * Field is kept for someone else and the run must end in bounded time). With no guard set, which is
- * every run on a person's own computer, nothing here does anything.
+ * Counted work, for an engine that runs where a Field is kept for its person (the cloud's object): an AI's
+ * run of pure steps (FieldStore.reactToChange's `pure` option) and, with standing bounds set by that host,
+ * every run there. With no guard and no bounds, which is every run on a person's own computer, nothing here
+ * does anything.
  *
  * A guard is set around one Tink's work and taken off right after it (no await in between):
- * - every expression evaluated, every row a compute step visits, every template filled and every line
- *   of a table read spends from one budget for the whole run; past it, the work stops (WorkStopped);
- * - a pattern (`matches`) runs only when the guard allows patterns (a Tink the person wrote or adopted),
- *   and then only a short one, on a text of bounded length, with no quantifier on a group that itself
- *   repeats or chooses (the shapes that can take exponential time), and few unbounded repeats.
+ * - every expression evaluated, every row a step visits, and every 64 characters read or made spend from
+ *   one budget for the whole run; past it the work stops (WorkStopped);
+ * - text is checked before it is made: one value of at most 60,000 characters, and 1,000,000 made in all
+ *   in a run;
+ * - a pattern (`matches`) runs only when the guard allows it (a Tink the person wrote or adopted), and only
+ *   on the matcher the host hands over, which cannot backtrack: its steps are counted too.
  */
 
 export type WorkStopReason = "budget" | "pattern" | "untrusted-pattern";
@@ -23,24 +25,41 @@ export class WorkStopped extends Error {
 export interface WorkGuard {
   /** Work left for the whole run. */
   left: number;
-  /** A pattern may run (bounded) for this Tink. */
+  /** A pattern may run for this Tink. */
   patterns: boolean;
+  /** Characters made so far in the run. */
+  made?: number;
+  /** Matcher steps so far in the run. */
+  steps?: number;
 }
 
-export const PATTERN_LIMITS = { patternChars: 200, textChars: 10_000, unboundedRepeats: 3 } as const;
+/**
+ * A matcher that cannot backtrack, handed over by the host: whether the pattern is found in the text,
+ * within maxSteps (states times characters), and how many steps it took; or why it would not.
+ */
+export type PatternMatcher = (
+  pattern: string,
+  text: string,
+  maxSteps: number,
+) => { found: boolean; steps: number } | { refused: "unsupported" | "too-much" };
+
+export const OUTPUT_LIMITS = { valueChars: 60_000, runChars: 1_000_000 } as const;
+export const MATCH_LIMITS = { stepsPerMatch: 2_000_000, stepsPerRun: 4_000_000 } as const;
 export const UNTRUSTED_PATTERN_NOTE = "Uses a pattern. Adopt it to work it out.";
+export const PATTERN_NEEDS_COMPUTER = "This pattern needs your computer to work out.";
 
 let active: WorkGuard | null = null;
 
 /**
  * Standing bounds, for an engine that runs where a Field is kept for its person (inside the cloud's
- * object), so a person's own slow pattern cannot hold the Field. Set once by that host; never set on
- * a person's own computer, where nothing here does anything. With bounds set, every run (FieldStore's
- * run and reactToChange) gets its own budget of work, and a pattern anywhere is checked before it runs.
+ * object), so nothing the person or an AI writes can hold the Field. Set once by that host; never set on a
+ * person's own computer. With bounds set, every run (FieldStore's run and reactToChange) gets its own
+ * budget, and patterns run only on the host's matcher.
  */
 export interface WorkBounds {
   maxWork: number;
   stopNote: string;
+  match: PatternMatcher;
 }
 
 let standing: WorkBounds | null = null;
@@ -73,104 +92,84 @@ export function setWorkGuard(guard: WorkGuard | null): WorkGuard | null {
   return prev;
 }
 
+const tooMuch = () => new WorkStopped("budget", "Stopped: too much to work out here.");
+
 /** Spends n units of work; with no guard, nothing. */
 export function spendWork(n: number): void {
   if (!active) return;
   active.left -= n;
-  if (active.left < 0) throw new WorkStopped("budget", "Stopped: too much to work out here.");
+  if (active.left < 0) throw tooMuch();
 }
 
-/** Before a pattern runs: with no guard, nothing; with one, the pattern and its text must pass. */
-export function checkPatternUse(pattern: string, text: string): void {
-  if (!active && !standing) return;
+/** n characters read (compared, copied, hashed, written out): a unit for every 64. */
+export function readChars(n: number): void {
+  if (active) spendWork(Math.ceil(n / 64));
+}
+
+/**
+ * A step reads its whole input (where work is counted): a unit for every 64 characters of text and keys
+ * and for every 8 items, `times` over (a sort reads its rows about log2(rows) times). Spent as it walks,
+ * so a big value stops the walk itself.
+ */
+export function readValue(v: unknown, times = 1): void {
+  if (!active) return;
+  let chars = 0, nodes = 0;
+  const stack: unknown[] = [v];
+  while (stack.length > 0) {
+    const x = stack.pop();
+    nodes++;
+    if (typeof x === "string") chars += x.length;
+    else if (Array.isArray(x)) for (const y of x) stack.push(y);
+    else if (x !== null && typeof x === "object") {
+      for (const [k, y] of Object.entries(x)) {
+        chars += k.length;
+        stack.push(y);
+      }
+    }
+    if (nodes >= 512 || chars >= 32_768) {
+      spendWork(times * ((nodes >> 3) + (chars >> 6)));
+      nodes = chars = 0;
+    }
+  }
+  spendWork(times * (Math.ceil(nodes / 8) + Math.ceil(chars / 64)));
+}
+
+/**
+ * Before a value of `total` characters is made, `added` of them new: refused past 60,000 in one value or
+ * 1,000,000 made in the run, before anything is built.
+ */
+export function makeChars(total: number, added = total): void {
+  if (!active) return;
+  active.made = (active.made ?? 0) + added;
+  if (total > OUTPUT_LIMITS.valueChars || active.made > OUTPUT_LIMITS.runChars) throw tooMuch();
+  readChars(added);
+}
+
+/**
+ * Whether the pattern is found in the text, where work is counted (else undefined: the platform's own
+ * patterns, as released). An AI's pattern nobody adopted never runs; the person's runs on the host's
+ * matcher, never the platform's, and with none handed over it waits for a computer.
+ */
+export function countedMatch(pattern: string, text: string): boolean | undefined {
+  if (!active && !standing) return undefined;
   if (active && !active.patterns) throw new WorkStopped("untrusted-pattern", UNTRUSTED_PATTERN_NOTE);
-  const why = unsafePattern(pattern) ??
-    (text.length > PATTERN_LIMITS.textChars ? `The text given to a pattern can be ${PATTERN_LIMITS.textChars.toLocaleString("en-US")} characters at most here.` : null);
-  if (why) throw new WorkStopped("pattern", why);
-  spendWork(1 + Math.ceil(text.length / 64));
+  const match = standing?.match;
+  if (!match) throw new WorkStopped("pattern", PATTERN_NEEDS_COMPUTER);
+  const used = active?.steps ?? 0;
+  const left = MATCH_LIMITS.stepsPerRun - used;
+  const r = match(pattern, text, Math.min(MATCH_LIMITS.stepsPerMatch, left));
+  if ("refused" in r) {
+    if (r.refused === "unsupported") throw new WorkStopped("pattern", PATTERN_NEEDS_COMPUTER);
+    // Past the run's steps the run stops; past one match's bounds, this Tink says so and the run goes on.
+    if (left < MATCH_LIMITS.stepsPerMatch) throw tooMuch();
+    throw new WorkStopped("pattern", standing!.stopNote);
+  }
+  if (active) active.steps = used + r.steps;
+  readChars(text.length + pattern.length);
+  return r.found;
 }
 
 /** A Tink's words use a pattern (every way the expression language compiles one from text). */
 export function usesPattern(text: string): boolean {
   return /\bmatches\b/i.test(text);
-}
-
-/**
- * Why a pattern may not run in a counted run, or null. Conservative: refuses when unsure.
- * Refused: longer than 200 characters; a back-reference; a quantifier other than `?` on a group that
- * itself repeats or chooses (`(a+)+`, `(a*)*`, `(a|aa)+`, `(?:a{2,})*`); more than three unbounded
- * repeats in all (`.*.*.*.*`).
- */
-export function unsafePattern(p: string): string | null {
-  if (p.length > PATTERN_LIMITS.patternChars) return `A pattern can be ${PATTERN_LIMITS.patternChars} characters at most here.`;
-  const nested = "This pattern repeats a part that itself repeats or chooses, which can take too long. Write it more simply.";
-  // Each open group: does it repeat or choose inside?
-  const stack: Array<{ inner: boolean }> = [{ inner: false }];
-  let unbounded = 0;
-  /** The thing just before the current position: a group that repeats or chooses inside, or anything else. */
-  let lastGroupInner: boolean | null = null;
-  let i = 0;
-  const quantifierAt = (j: number): { len: number; unbounded: boolean; onlyOptional: boolean } | null => {
-    const c = p[j];
-    if (c === "*" || c === "+") return { len: 1 + (p[j + 1] === "?" || p[j + 1] === "+" ? 1 : 0), unbounded: true, onlyOptional: false };
-    if (c === "?") return { len: 1 + (p[j + 1] === "?" ? 1 : 0), unbounded: false, onlyOptional: true };
-    if (c === "{") {
-      const m = /^\{(\d*)(,?)(\d*)\}/.exec(p.slice(j));
-      if (!m || (m[1] === "" && m[3] === "")) return null;
-      const max = m[2] === "" ? Number(m[1]) : m[3] === "" ? Infinity : Number(m[3]);
-      return { len: m[0].length + (p[j + m[0].length] === "?" ? 1 : 0), unbounded: max === Infinity || max > 20, onlyOptional: max <= 1 };
-    }
-    return null;
-  };
-  while (i < p.length) {
-    const c = p[i]!;
-    if (c === "\\") {
-      const n = p[i + 1] ?? "";
-      if (/[1-9]/.test(n) || n === "k") return "A pattern cannot refer back to a part of itself here.";
-      lastGroupInner = null;
-      i += 2;
-      continue;
-    }
-    if (c === "[") {
-      // A class: skip to its end (what is inside never repeats by itself).
-      let j = i + 1;
-      if (p[j] === "^") j++;
-      if (p[j] === "]") j++;
-      while (j < p.length && p[j] !== "]") j += p[j] === "\\" ? 2 : 1;
-      i = j + 1;
-      lastGroupInner = null;
-      continue;
-    }
-    if (c === "(") {
-      stack.push({ inner: false });
-      i += p[i + 1] === "?" ? (p[i + 2] === "<" && p[i + 3] !== "=" && p[i + 3] !== "!" ? p.indexOf(">", i) + 1 - i : p[i + 2] === "<" ? 4 : 3) : 1;
-      lastGroupInner = null;
-      continue;
-    }
-    if (c === ")") {
-      const g = stack.length > 1 ? stack.pop()! : { inner: false };
-      lastGroupInner = g.inner;
-      if (g.inner) stack[stack.length - 1]!.inner = true;
-      i++;
-      continue;
-    }
-    if (c === "|") {
-      stack[stack.length - 1]!.inner = true;
-      lastGroupInner = null;
-      i++;
-      continue;
-    }
-    const q = quantifierAt(i);
-    if (q) {
-      if (lastGroupInner === true && !q.onlyOptional) return nested;
-      if (q.unbounded && ++unbounded > PATTERN_LIMITS.unboundedRepeats) return "This pattern repeats too many parts, which can take too long. Write it more simply.";
-      stack[stack.length - 1]!.inner = true;
-      lastGroupInner = null;
-      i += q.len;
-      continue;
-    }
-    lastGroupInner = null;
-    i++;
-  }
-  return null;
 }

@@ -9,7 +9,7 @@ import {
   type ExprDiagnostics,
 } from "./expr.js";
 import { readAssetBuffer } from "./media.js";
-import { spendWork, WorkStopped } from "./work.js";
+import { makeChars, readChars, readValue, spendWork, WorkStopped } from "./work.js";
 
 const FORBIDDEN_PROPS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -121,7 +121,7 @@ function parseCsvOrTsv(
 export function parseStructuredText(raw: string): unknown {
   const trimmed = raw.trim();
   if (!trimmed) return [];
-  // Counted runs only (work.ts): a table read costs a unit for every 64 characters.
+  // Where work is counted (work.ts): a table read costs a unit for every 64 characters.
   spendWork(1 + (trimmed.length >> 6));
 
   // 1. Try JSON
@@ -414,7 +414,10 @@ function getField(item: unknown, field?: string): unknown {
 function renderTemplate(tpl: string, item: unknown): string {
   return fillTemplate(tpl, (key) => {
     if (key === "value" || key === ".") {
-      return isPlainObject(item) ? JSON.stringify(item) : String(item ?? "");
+      if (!isPlainObject(item)) return String(item ?? "");
+      const json = JSON.stringify(item);
+      readChars(json.length);
+      return json;
     }
     const val = getField(item, key);
     return val == null ? "" : String(val);
@@ -438,10 +441,14 @@ function fillTemplate(tpl: string, fill: (key: string) => string): string {
       continue;
     }
     const raw = tpl.slice(open + 2, close);
-    out += tpl.slice(from, open) + fill(raw.trim() || raw.slice(-1));
+    const piece = tpl.slice(from, open) + fill(raw.trim() || raw.slice(-1));
+    makeChars(out.length + piece.length, piece.length); // before the text is made (work.ts)
+    out += piece;
     from = at = close + 2;
   }
-  return out + tpl.slice(from);
+  const tail = tpl.slice(from);
+  makeChars(out.length + tail.length, tail.length);
+  return out + tail;
 }
 
 function extractNumbers(arr: unknown[], field?: string): number[] {
@@ -562,11 +569,9 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
 
     const op = match[1]!.toLowerCase();
     const arg = (match[2] ?? "").trim();
-    // Counted runs only (work.ts): every row a step visits; a template, by its length too.
-    {
-      const rows = Array.isArray(current) ? current.length : 1;
-      spendWork(1 + (op === "template" ? rows * (1 + (arg.length >> 6)) : rows));
-    }
+    // Where work is counted (work.ts): a step reads its whole input; a sort about log2(rows) times over.
+    spendWork(1);
+    readValue(current, op === "sort" && Array.isArray(current) ? Math.max(1, Math.ceil(Math.log2(current.length + 1))) : 1);
 
     switch (op) {
       case "filter": {
@@ -628,6 +633,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
           .filter(Boolean);
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
         for (const f of fields) check?.column(f, current);
+        spendWork((arr.length * fields.length) >> 2);
         current = arr.map((item) => {
           if (!isPlainObject(item)) return item;
           const out: Record<string, unknown> = {};
