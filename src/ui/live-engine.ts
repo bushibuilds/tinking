@@ -219,6 +219,8 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       why?: string;
       role?: string;
       visibility?: Visibility;
+      runner?: { name: string; since: number } | null;
+      runs?: Record<string, { s: string; name?: string }>;
     };
     try {
       m = JSON.parse(String(data));
@@ -275,6 +277,11 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       liveInfo.visibility = m.visibility ?? (m.public ? "public" : liveInfo.visibility === "public" ? "private" : liveInfo.visibility);
       liveInfo.onChange?.();
       readyDone();
+    } else if (m.t === "runner") {
+      // The owner's runner (src/cli/runner.ts): which computer is connected, and the runs asked for.
+      liveInfo.runner = m.runner && typeof m.runner.name === "string" ? m.runner : null;
+      liveInfo.runs = m.runs && typeof m.runs === "object" ? m.runs : {};
+      liveInfo.onChange?.();
     } else if (m.t === "bye") {
       gone = m.why || "This Field is not here.";
       // The object closes its side; this side lets go at once too (close() without a code never throws).
@@ -384,9 +391,11 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
 
   function send(tool: string, body: Record<string, unknown>): Promise<unknown> {
     if (gone) return Promise.reject(plain(gone));
-    if (tool === "app_run_ui" || (tool === "app_sync" && RUNS.test(String(body.action)))) return Promise.reject(plain(RUNNING));
+    // Run, by the owner: a request to the owner's runner (the object keeps it; the computer decides).
+    if (tool === "app_run_ui" || (tool === "app_sync" && RUNS.test(String(body.action)) && (isMember() || body.action !== "run_card"))) return Promise.reject(plain(RUNNING));
     if (isMember() && (tool === "app_adopt_and_arm" || OWNERS.test(String(body.action))))
       return Promise.reject(plain(`Only @${t.h}, who owns this Field, can do that.`));
+    if (!up && body.action === "run_card") return Promise.reject(plain("Offline: press Run again once the connection is back."));
     if (earlyGet && tool === "app_sync" && body.action === "get") {
       const p = earlyGet;
       earlyGet = null;

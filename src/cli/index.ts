@@ -6,6 +6,7 @@ import { handleAppAdopt, startStdioMcpServer } from "../mcp/server.js";
 import { startWebServer } from "../mcp/web.js";
 import { HIDE_USAGE, allowCommand, hideCommand, login, loginWithPassword, openLink, planCommand, previewPublish, publish, publishReportLines, unpublish } from "./cloud.js";
 import { askLine, askSecret } from "./prompt.js";
+import { runnerCommand } from "./runner.js";
 import { installHarness, resolveSharedDataDir } from "./install.js";
 
 interface ParsedArgs {
@@ -103,6 +104,8 @@ function printHelp(): void {
     `  ${BRAND} plan [monthly|yearly|lifetime|manage] [--print]   Tinking Cloud: the plans and yours; pay or manage on Stripe's page`,
     `  ${BRAND} allow <address> | --remove <address> | --list   Tinking Cloud, owner key only: who may sign in while sign-up is closed`,
     `  ${BRAND} hide <address> | --show <address>   Tinking Cloud, owner key only: take a Field off Popular (it stays public)`,
+    `  ${BRAND} runner on|off|status|pending   Run your cloud Fields' /ai and /sh Tinks on this computer (it asks you first)`,
+    `  ${BRAND} runner yes <id> [--always|--field] | no <id>   Answer a Tink waiting for your yes`,
     "",
     "Shared Data Directory:",
     `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
@@ -327,6 +330,11 @@ async function main(): Promise<void> {
       const address = typeof show === "string" ? show : parsed.positionals[0];
       if (parsed.positionals.length > (typeof show === "string" ? 0 : 1)) throw new Error(HIDE_USAGE);
       for (const line of await hideCommand(dataDir, { address, show: show !== undefined })) console.log(line);
+      return;
+    }
+
+    case "runner": {
+      await runnerCommand(dataDir, parsed.positionals, parsed.flags);
       return;
     }
 

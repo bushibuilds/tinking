@@ -5,6 +5,7 @@ import { BRAND, VERSION } from "../constants.js";
 import { CloudRefusal, SIGN_IN_FIRST, cloudStatus, previewPublish, publish, readCloud, unpublish } from "../cli/cloud.js";
 import { DispatchSupervisor, FieldStore } from "../engine/index.js";
 import { ensurePdfPreview, readPdfPageImage } from "./pdf-preview.js";
+import { answerPending, keepRunner, runnerOff, runnerOn, runnerState, type RunnerAnswer } from "../cli/runner.js";
 import {
   type AppAdoptRequest,
   type AppSyncRequest,
@@ -305,6 +306,9 @@ export async function startWebServer(opts: {
   }, 20_000);
   keepalive.unref();
 
+  // The runner (src/cli/runner.ts): runs while its switch is on (runner.json); nothing at all while off.
+  const runner = keepRunner(opts.dataDir);
+
   let boundPort = port;
   const server = http.createServer(async (req, res) => {
     try {
@@ -342,6 +346,52 @@ export async function startWebServer(opts: {
         }
         res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
         res.end(fs.readFileSync(file));
+        return;
+      }
+
+      // The runner's own script (dist/runner.js): the switch and "Waiting for your yes", loaded by publish.js.
+      if (method === "GET" && pathname === "/runner.js") {
+        const file = path.join(path.dirname(resolveCanvasHtmlPath()), "runner.js");
+        if (!fs.existsSync(file)) {
+          sendJson(res, 404, { error: "Not found" });
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(fs.readFileSync(file));
+        return;
+      }
+
+      // The runner's doors: only this computer's own page reaches them (the check above). A yes is given
+      // here or by the command line, never by tinking.app.
+      if (pathname === "/api/runner" || pathname === "/api/runner/answer") {
+        try {
+          if (method === "GET" && pathname === "/api/runner") {
+            sendJson(res, 200, runnerState(opts.dataDir, runner));
+            return;
+          }
+          if (method !== "POST") {
+            sendJson(res, 405, { error: "That door does not take this method." });
+            return;
+          }
+          const body = await readJsonBody(req, 4096);
+          if (pathname === "/api/runner") {
+            if (body.on === true) await runnerOn(opts.dataDir);
+            else if (body.on === false) await runnerOff(opts.dataDir);
+          } else {
+            const answer = String(body.answer ?? "");
+            if (!["once", "always", "field", "no"].includes(answer) || typeof body.id !== "string") {
+              sendJson(res, 400, { error: "Say once, always, field or no, and which." });
+              return;
+            }
+            if (!answerPending(opts.dataDir, body.id, answer as RunnerAnswer)) {
+              sendJson(res, 404, { error: "That is not waiting any more." });
+              return;
+            }
+          }
+          sendJson(res, 200, runnerState(opts.dataDir, runner));
+        } catch (e) {
+          sendJson(res, e instanceof CloudRefusal ? e.status : 400, { error: e instanceof Error ? e.message : "That could not be done." });
+        }
         return;
       }
 
@@ -634,6 +684,7 @@ export async function startWebServer(opts: {
   const url = `http://127.0.0.1:${actualPort}`;
 
   const close = async (): Promise<void> => {
+    runner.stop();
     store.close();
     clearInterval(keepalive);
     if (fieldDebounce) clearTimeout(fieldDebounce);

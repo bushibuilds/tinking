@@ -930,7 +930,7 @@ function evaluateLoopUntil(
   return evaluatePredicate(until, ctx);
 }
 
-function execShellCommand(
+export function execShellCommand(
   command: string,
   cwd: string,
   stdinData: string,

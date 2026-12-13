@@ -1371,7 +1371,8 @@ const renderHandlers: RenderHandlers = {
       .catch((e) => showToast(String(e)));
   },
   onRunCard(cardId: string) {
-    if (__SITE__ && needsComputer(cardId)) return openInstallDialog();
+    // A cloud Field's owner asks the owner's computer (its runner); anyone else is shown how to install.
+    if (__SITE__ && needsComputer(cardId) && !(LIVE && !isMember())) return openInstallDialog();
     void transport
       .sync({ action: "run_card", field: currentField, cardId })
       .catch((e) => showToast(String(e)));
@@ -7278,6 +7279,7 @@ function setupChrome(): void {
     btnShare!.classList.toggle("hidden", liveInfo.role !== "owner");
     document.documentElement.classList.toggle("tk-member", isMember());
     window.__tinkingChrome?.changed();
+    renderAll();
   };
   liveInfo.onChange = onChange;
   onChange();
@@ -7919,7 +7921,7 @@ function showStampPopover(stamp: HTMLElement, pinned: boolean): void {
   const who = card.author === "imported" ? "imported" : card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
   const info = stampInfo(stamp.dataset.stamp as Card["status"] | "needs_install", who, card.lastError);
   // A Field in the cloud runs nothing that needs a computer, and says so.
-  if (__SITE__ && LIVE && stamp.dataset.stamp === "needs_install") info.sentence = "Running needs a computer, and that is not here yet. Install Tinking to run it on yours.";
+  if (__SITE__ && LIVE && stamp.dataset.stamp === "needs_install") info.sentence = "This Tink runs on your own computer: there, turn on Run my cloud Fields in Tinking (or tinking runner on), then press Run. It asks you there before it runs anything.";
   if (!info.sentence) return;
   openPopover(stamp, (el) => {
     el.append(h("p", { text: info.sentence }));

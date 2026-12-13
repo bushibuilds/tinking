@@ -24,9 +24,22 @@ export const liveInfo = {
   role: "" as "" | "owner" | "member",
   me: "",
   onPublic: null as null | ((p: boolean) => void),
-  /** Called when the role or the visibility arrives or changes (the socket's hello, `vis`). */
+  /** Called when the role or the visibility arrives or changes (the socket's hello, `vis`), or the runner's state. */
   onChange: null as null | (() => void),
+  /** The owner's computer that runs this Field's Tinks (its runner), when one is connected. */
+  runner: null as null | { name: string; since: number },
+  /** Runs asked for, by Tink: asked, waiting (for a yes on the computer `name`), running. */
+  runs: {} as Record<string, { s: string; name?: string }>,
 };
+
+/** A Tink that runs on a computer, on a cloud Field: its stamp, or null when its own status says it. */
+export function runStamp(id: string, status: string): string | null {
+  const r = liveInfo.runs[id];
+  if (r?.s === "running") return "TINKING....";
+  if (r?.s === "waiting") return `WAITING FOR YES ON ${(r.name || "your computer").toUpperCase()}`;
+  if (r) return liveInfo.runner ? "QUEUED" : "NEEDS YOUR COMPUTER";
+  return liveInfo.runner || status === "ran" || status === "error" ? null : "NEEDS YOUR COMPUTER";
+}
 
 /** A member's page: what only the owner may do is not offered. */
 export const isMember = () => liveInfo.role === "member";
@@ -36,7 +49,7 @@ export const isMember = () => liveInfo.role === "member";
  * reserves every one of them as an account name, so no member can be called so).
  */
 const NOT_PEOPLE = new Set(["user", "chat", "agent", "owner", "member", "system", "ai", "openai", "gemini", "gemini-cli", "cursor", "opencode",
-  "claude", "claude-code", "codex", "openai-codex", "agy", "antigravity", "human-web", "imported"]);
+  "claude", "claude-code", "codex", "openai-codex", "agy", "antigravity", "human-web", "imported", "shell"]);
 /** On a cloud Field, a Tink written by a member is stored as `agent:<name>`: shown as `@name`, so it never reads as an AI tool. */
 export function personOf(author: string | undefined): string | null {
   const m = /^agent:([a-z0-9][a-z0-9-]{1,30})$/.exec(author ?? "");

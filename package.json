@@ -27,6 +27,7 @@
     "bin/",
     "dist/canvas.html",
     "dist/publish.js",
+    "dist/runner.js",
     "assets/",
     "docs/SPEC.md",
     "README.md",

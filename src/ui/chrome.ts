@@ -546,7 +546,30 @@ const CSS = `dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-he
 html.tk-member :is(.proposal-btn,#btn-adopt-all,#act-adopt,#wire-arm-btn,.chat-action-drop,[data-action=chat-clear]){display:none!important}
 html.phone .chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),html.phone .chrome-dialog .chrome-x{min-height:44px}
 html.phone .chrome-dialog a:not(.btn):not(.chrome-tile){display:inline-flex;align-items:center;min-height:44px}
+.chrome-runner{display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-size:12px;color:var(--text-muted);white-space:nowrap}
+.chrome-runner i{width:7px;height:7px;border-radius:50%;background:var(--text-muted)}
+.chrome-runner.on i{background:#2e9d5b}
 @media (pointer:coarse){.chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),.chrome-dialog .chrome-x{min-height:44px}.chrome-dialog a:not(.btn):not(.chrome-tile){display:inline-flex;align-items:center;min-height:44px}}`;
+
+/**
+ * Beside the Field's name, for its owner: which computer runs its Tinks that need one (the owner's runner,
+ * the app's src/cli/runner.ts), or that none is connected. The page never talks to that computer itself.
+ */
+function runnerLine(): void {
+  if (!host) return;
+  const info = host.info as ChromeHost["info"] & { runner?: { name: string } | null };
+  let line = document.getElementById("chrome-runner");
+  if (info.role !== "owner") return void line?.remove();
+  if (!line) {
+    line = h("span", { id: "chrome-runner", class: "chrome-runner desktop-only", role: "status" });
+    // After Share (which sits right after the Field's name), so the name and Share stay together.
+    (document.getElementById("btn-share") ?? document.getElementById("btn-field"))?.after(line);
+  }
+  const on = Boolean(info.runner);
+  line.classList.toggle("on", on);
+  line.replaceChildren(h("i"), on ? `Runs on ${info.runner!.name}` : "Needs your computer");
+  line.title = on ? "Your computer runs this Field's /ai and /sh Tinks, each after your yes there." : "Turn on Run my cloud Fields in Tinking on your computer (or tinking runner on) to run this Field's /ai and /sh Tinks.";
+}
 
 /** Runs when /app/chrome.js loads. */
 export function registerChrome(): void {
@@ -558,6 +581,7 @@ export function registerChrome(): void {
     setup(x) {
       host = x;
       void whoAmI();
+      runnerLine();
     },
     rows,
     openMenu,
@@ -566,6 +590,7 @@ export function registerChrome(): void {
     newField,
     changed() {
       shareOpen?.();
+      runnerLine();
     },
   };
 }
