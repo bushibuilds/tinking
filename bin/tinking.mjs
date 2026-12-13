@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.13.0";
+var VERSION = "0.14.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -46361,6 +46361,23 @@ import * as os from "node:os";
 import * as path5 from "node:path";
 
 // src/engine/runner-gate.ts
+function trustFor(trust, handle, field, kind, now) {
+  if (!Array.isArray(trust) || !Number.isFinite(now)) return null;
+  for (const t of trust) {
+    if (!t || t.scope !== "ai" && t.scope !== "all") continue;
+    if (t.until !== null && !(typeof t.until === "number" && t.until > now)) continue;
+    const here = t.all === true ? typeof t.account === "string" && t.account === handle : t.field === fieldKey(handle, field);
+    if (!here) continue;
+    if (kind === "agent" || t.scope === "all") return t;
+  }
+  return null;
+}
+function trustShown(trust, handle, field, now) {
+  const sh = trustFor(trust, handle, field, "shell", now);
+  const t = sh ?? trustFor(trust, handle, field, "agent", now);
+  if (!t) return { trust: "none", until: null };
+  return { trust: `${t.all ? "all" : "field"}-${sh ? "all" : "ai"}`, until: t.until };
+}
 var GATE_SAY = {
   notMine: "This Field is not this account's own, so this computer does not run it.",
   badField: "That Field's id is not one this computer takes, so nothing ran.",
@@ -46420,6 +46437,7 @@ function runSignature(handle, field, doc, card) {
     })
   );
 }
+var fieldKey = (handle, field) => `${handle}/${field}`;
 function decideRun(input) {
   const { doc, handle, field, accountHandle, yes, request } = input;
   if (!accountHandle || handle !== accountHandle || request.handle !== accountHandle) return { verdict: "refuse", reason: GATE_SAY.notMine };
@@ -46448,6 +46466,7 @@ function decideRun(input) {
   }
   const shellInput = kind === "shell" ? shellInputOf(doc, card) : "";
   const signature = runSignature(handle, field, doc, card);
+  if (typeof input.now === "number" && trustFor(yes.trust, handle, field, kind, input.now)) return { verdict: "run", signature, kind, grant: "trust", input: shellInput };
   const grant = Object.prototype.hasOwnProperty.call(yes.yes, signature) ? yes.yes[signature] : void 0;
   if (grant && (grant.kind === "once" || grant.kind === "always")) return { verdict: "run", signature, kind, grant: grant.kind, input: shellInput };
   const firstLine = card.text.split("\n")[0] ?? "";
@@ -46486,6 +46505,71 @@ function hasHiddenChars(s) {
 }
 var HIDDEN_LINE = "This text has hidden characters (shown here as \\x.. and \\u{..}).";
 
+// src/cli/prompt.ts
+import * as readline from "node:readline";
+function askLine(question, input = process.stdin, output = process.stderr) {
+  const rl = readline.createInterface({ input, output, terminal: Boolean(input.isTTY) });
+  return new Promise((resolve6) => {
+    rl.question(question, (answer) => {
+      rl.close();
+      resolve6(answer);
+    });
+  });
+}
+function askSecret(question, input = process.stdin, output = process.stderr) {
+  output.write(question);
+  if (!input.isTTY) {
+    return new Promise((resolve6) => {
+      let text = "";
+      const onData = (c) => {
+        text += c.toString("utf8");
+        const nl = text.indexOf("\n");
+        if (nl >= 0) done(text.slice(0, nl).replace(/\r$/, ""));
+      };
+      const onEnd = () => done(text.replace(/\r?\n$/, ""));
+      const done = (v2) => {
+        input.off("data", onData);
+        input.off("end", onEnd);
+        input.pause();
+        output.write("\n");
+        resolve6(v2);
+      };
+      input.on("data", onData);
+      input.on("end", onEnd);
+      input.resume();
+    });
+  }
+  return new Promise((resolve6, reject) => {
+    let secret = "";
+    const wasRaw = input.isRaw;
+    input.setRawMode(true);
+    input.resume();
+    const finish = () => {
+      input.off("data", onData);
+      input.setRawMode(wasRaw);
+      input.pause();
+      output.write("\n");
+    };
+    const onData = (c) => {
+      for (const ch of c.toString("utf8")) {
+        if (ch === "\r" || ch === "\n" || ch === "") {
+          finish();
+          resolve6(secret);
+          return;
+        }
+        if (ch === "") {
+          finish();
+          reject(Object.assign(new Error("Stopped."), { code: "STOPPED" }));
+          return;
+        }
+        if (ch === "\x7F" || ch === "\b") secret = [...secret].slice(0, -1).join("");
+        else if (ch >= " ") secret += ch;
+      }
+    };
+    input.on("data", onData);
+  });
+}
+
 // src/cli/runner.ts
 var RUNNER_LIMITS = {
   sockets: 20,
@@ -46506,9 +46590,20 @@ var RUNNER_SAY = {
   busy: (pid) => `Another runner on this computer is running already (pid ${pid}).`,
   drawing: "(A drawing was here: drawings stay on the computer that ran this.)",
   tooOften: (name) => `Not run: an always-yes on ${name} runs a Tink at most once every 2 seconds and 120 times an hour.`,
+  trustTooOften: (name) => `Not run: ${name} runs at most 600 Tinks an hour without asking. Wait, or give a yes there (tinking runner pending).`,
   badField: "That Field's id is not one this computer takes, so nothing ran."
 };
 var ALWAYS_CAP = { gapMs: 2e3, perHour: 120 };
+var TRUST_CAP = { perHour: 600 };
+function fencedFor(grant) {
+  return grant !== "trust";
+}
+function trustCapOk(times, now) {
+  return times.filter((t) => t > now - 36e5).length < TRUST_CAP.perHour;
+}
+function trustLine(sh) {
+  return `Anyone who gets into your tinking.app account will be able to run AI Tinks${sh ? " and commands" : ""} on this computer without asking.`;
+}
 function alwaysCapOk(times, now) {
   const hour = times.filter((t) => t > now - 36e5);
   if (hour.length >= ALWAYS_CAP.perHour) return false;
@@ -46533,10 +46628,27 @@ function readRunner(dataDir) {
     ...typeof j2.token === "string" && /^tr_[0-9a-f]{64}$/.test(j2.token) ? { token: j2.token } : {},
     ...typeof j2.tokenId === "string" ? { tokenId: j2.tokenId } : {},
     yes: obj(j2.yes),
+    trust: cleanTrust(j2.trust),
     no: obj(j2.no),
     // An entry from before signatures were whole (or without who wrote it) is dropped: it is asked again.
     pending: Array.isArray(j2.pending) ? j2.pending.filter((p) => p && typeof p.signature === "string" && /^[0-9a-f]{64}$/.test(p.signature) && typeof p.writtenBy === "string") : []
   };
+}
+var HANDLE_PART = "[a-z0-9][a-z0-9-]{0,63}";
+var TRUST_FIELD_RE = new RegExp(`^${HANDLE_PART}/[a-z0-9][a-z0-9-]{0,79}$`);
+function cleanTrust(v2) {
+  if (!Array.isArray(v2)) return [];
+  const out = [];
+  for (const x of v2.slice(0, 200)) {
+    if (!x || typeof x !== "object") continue;
+    const scope = x.scope === "all" ? "all" : x.scope === "ai" ? "ai" : null;
+    const until = x.until === null || x.until === void 0 ? null : typeof x.until === "number" && Number.isFinite(x.until) ? x.until : NaN;
+    if (!scope || Number.isNaN(until)) continue;
+    const at = typeof x.at === "string" ? { at: x.at.slice(0, 40) } : {};
+    if (x.all === true && typeof x.account === "string" && new RegExp(`^${HANDLE_PART}$`).test(x.account)) out.push({ all: true, account: x.account, scope, until, ...at });
+    else if (x.all === void 0 && typeof x.field === "string" && TRUST_FIELD_RE.test(x.field)) out.push({ field: x.field, scope, until, ...at });
+  }
+  return out;
 }
 function writeRunner(dataDir, f3) {
   const file2 = runnerPath(dataDir);
@@ -46563,6 +46675,7 @@ function answerPending(dataDir, id, answer, { whole = false } = {}) {
     if (sigs.length > 1) return void (result = "ambiguous");
     const sig = sigs[0];
     if (!sig) return;
+    if (answer !== "no" && f3.pending.some((x) => x.signature === sig && x.kind === "trust")) return void (result = "trust");
     result = "ok";
     const at = (/* @__PURE__ */ new Date()).toISOString();
     if (answer === "no") f3.no[sig] = at;
@@ -46570,6 +46683,105 @@ function answerPending(dataDir, id, answer, { whole = false } = {}) {
     f3.pending = f3.pending.filter((x) => x.signature !== sig);
   });
   return result;
+}
+function parseFieldAddress(s) {
+  let t = String(s ?? "").trim();
+  if (/^https?:\/\//i.test(t)) {
+    try {
+      t = decodeURIComponent(new URL(t).pathname);
+    } catch {
+      return null;
+    }
+  }
+  const m2 = /^\/?@?([a-z0-9][a-z0-9-]{0,63})\/([a-z0-9][a-z0-9-]{0,79})\/?$/.exec(t);
+  return m2 ? { handle: m2[1], field: m2[2] } : null;
+}
+function parseDuration(s) {
+  const m2 = /^(\d{1,4})\s*(m|min|h|d)$/i.exec(String(s ?? "").trim());
+  if (!m2) return null;
+  const n2 = Number(m2[1]);
+  const ms = n2 * { m: 6e4, min: 6e4, h: 36e5, d: 864e5 }[m2[2].toLowerCase()];
+  return ms > 0 && ms <= 30 * 864e5 ? ms : null;
+}
+function grantTrust(dataDir, ask, now = Date.now()) {
+  const cl = readCloud(dataDir);
+  if (!cl) throw new Error(RUNNER_SAY.notSignedIn);
+  const scope = ask.sh ? "all" : "ai";
+  const until = ask.forMs ? now + ask.forMs : null;
+  let entry;
+  if (ask.all) entry = { all: true, account: cl.handle, scope, until, at: new Date(now).toISOString() };
+  else {
+    const a = parseFieldAddress(ask.field ?? "");
+    if (!a) throw new Error(`Not a Field's address: give it as ${cl.handle}/<field id> or its link.`);
+    if (a.handle !== cl.handle) throw new Error(`This computer runs only your own Fields, and ${a.handle}/${a.field} is not one of ${cl.handle}'s.`);
+    entry = { field: fieldKey(a.handle, a.field), scope, until, at: new Date(now).toISOString() };
+  }
+  updateRunner(dataDir, (f3) => {
+    f3.trust = f3.trust.filter((t) => entry.all ? !(t.all && t.account === entry.account) : t.field !== entry.field);
+    f3.trust.push(entry);
+    f3.pending = f3.pending.filter((p) => !(p.kind === "trust" && p.handle === cl.handle && (entry.all || fieldKey(p.handle, p.field) === entry.field)));
+  });
+  return entry;
+}
+function takeTrustBack(dataDir, field) {
+  let n2 = 0;
+  const a = field ? parseFieldAddress(field) : null;
+  if (field && !a) throw new Error(`Not a Field's address: ${field}`);
+  updateRunner(dataDir, (f3) => {
+    const keep = a ? f3.trust.filter((t) => t.field !== fieldKey(a.handle, a.field)) : [];
+    n2 = f3.trust.length - keep.length;
+    f3.trust = keep;
+  });
+  return n2;
+}
+var whenText = (ms) => new Date(ms).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+function trustLines(f3, now = Date.now()) {
+  const live = f3.trust.filter((t) => t.until === null || t.until > now);
+  if (!live.length) return ["Nothing runs without asking: every Tink waits for your yes here."];
+  return live.map((t) => {
+    const what2 = t.scope === "all" ? "AI Tinks and commands (/sh)" : "AI Tinks (each /sh still asks)";
+    const where2 = t.all ? `every Field of ${visibleText(t.account ?? "")}` : visibleText(t.field ?? "");
+    return `${where2}: ${what2} run without asking, ${t.until === null ? "until you take it back" : `until ${whenText(t.until)}`}.`;
+  });
+}
+var runLogPath = (dataDir) => path5.join(dataDir, "runner-log.jsonl");
+var RUN_LOG = { maxBytes: 256 * 1024, keep: 600 };
+function appendRunLog(dataDir, e) {
+  const file2 = runLogPath(dataDir);
+  fs5.mkdirSync(dataDir, { recursive: true });
+  fs5.appendFileSync(file2, `${JSON.stringify(e)}
+`, { encoding: "utf8", mode: 384 });
+  fs5.chmodSync(file2, 384);
+  if (fs5.statSync(file2).size > RUN_LOG.maxBytes) {
+    const lines = fs5.readFileSync(file2, "utf8").split("\n").filter(Boolean).slice(-RUN_LOG.keep);
+    const tmp = `${file2}.${process.pid}.tmp`;
+    fs5.writeFileSync(tmp, `${lines.join("\n")}
+`, { encoding: "utf8", mode: 384 });
+    fs5.renameSync(tmp, file2);
+  }
+}
+function readRunLog(dataDir, n2 = 50) {
+  let text = "";
+  try {
+    text = fs5.readFileSync(runLogPath(dataDir), "utf8");
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const l of text.split("\n").filter(Boolean).slice(-Math.max(1, Math.min(n2, RUN_LOG.keep)))) {
+    try {
+      const e = JSON.parse(l);
+      if (e && typeof e.at === "string" && typeof e.field === "string") out.push(e);
+    } catch {
+    }
+  }
+  return out;
+}
+function logLines(entries) {
+  if (!entries.length) return ["Nothing has run here yet."];
+  const v2 = visibleText;
+  const by = (b) => b === "trust" ? "without asking (trust)" : b === "always" ? "by an always-yes" : "by a yes";
+  return entries.map((e) => `${e.at.slice(0, 16).replace("T", " ")}  ${v2(e.field)}  ${v2(e.title)}, Tink ${v2(e.tink)}  ${v2(e.line.slice(0, 80))}  ${by(e.by)}: ${v2(e.status)}`);
 }
 async function runnerOn(dataDir) {
   const cloud = readCloud(dataDir);
@@ -46674,7 +46886,7 @@ function runFolder(dataDir, field, tinkId) {
   fs5.mkdirSync(dir, { recursive: true, mode: 448 });
   return dir;
 }
-async function runTink(dataDir, field, doc, tinkId, shellInput) {
+async function runTink(dataDir, field, doc, tinkId, shellInput, { fenced = true } = {}) {
   const card = doc.cards.find((c) => c.id === tinkId);
   const parsed = parseCard(card.text);
   const cwd2 = runFolder(dataDir, field, tinkId);
@@ -46699,7 +46911,7 @@ async function runTink(dataDir, field, doc, tinkId, shellInput) {
   }
   const storeDir = path5.join(cwd2, ".field");
   fs5.mkdirSync(path5.join(storeDir, "fields"), { recursive: true, mode: 448 });
-  const copy = runnerCopy(doc, field, tinkId);
+  const copy = fenced ? runnerCopy(doc, field, tinkId) : trustedCopy(doc, field, tinkId);
   fs5.writeFileSync(path5.join(storeDir, "fields", `${field}.field.json`), JSON.stringify(copy), { mode: 384 });
   const store = new FieldStore(storeDir);
   const before = store.load(field);
@@ -46724,6 +46936,15 @@ function runnerCopy(doc, field, tinkId) {
     wires: doc.wires.filter((w2) => w2.fromId !== tinkId).map((w2) => ({ ...other(w2), armedHash: null }))
   };
 }
+function trustedCopy(doc, field, tinkId) {
+  return {
+    ...doc,
+    name: field,
+    autoDispatchPaused: true,
+    cards: doc.cards.map((c) => c.id === tinkId ? { ...c, meta: {}, status: "idle", lastOutput: null, lastError: null } : c),
+    wires: doc.wires.filter((w2) => w2.fromId !== tinkId)
+  };
+}
 function shellEnv(cwd2) {
   return {
     PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
@@ -46731,6 +46952,16 @@ function shellEnv(cwd2) {
     LANG: process.env.LANG || "en_US.UTF-8",
     TERM: "dumb"
   };
+}
+function computerShows(trust, handle, now) {
+  const live = trust.filter((t) => t.until === null || t.until > now);
+  const all = live.filter((t) => t.all && t.account === handle).sort((a, b) => (a.scope === "all" ? -1 : 1) - (b.scope === "all" ? -1 : 1))[0];
+  const fields = {};
+  for (const t of live) {
+    if (!t.field || !t.field.startsWith(`${handle}/`) || Object.keys(fields).length >= 50) continue;
+    fields[t.field.slice(handle.length + 1)] = { scope: t.scope, until: t.until };
+  }
+  return { all: all ? all.scope : "none", until: all ? all.until : null, fields };
 }
 function startRunner(opts) {
   const { dataDir } = opts;
@@ -46746,6 +46977,9 @@ function startRunner(opts) {
   let lastFields = /* @__PURE__ */ new Map();
   const queue = [];
   const ran = /* @__PURE__ */ new Map();
+  const t0 = Date.now();
+  const trusted = readRunLog(dataDir, RUN_LOG.keep).filter((e) => e.by === "trust").map((e) => Date.parse(e.at)).filter((t) => t > t0 - 36e5);
+  const titles = /* @__PURE__ */ new Map();
   const cloud = () => readCloud(dataDir);
   const auth2 = (f3) => ({ authorization: `Bearer ${f3.token}` });
   const pump = () => {
@@ -46784,7 +47018,8 @@ function startRunner(opts) {
     const got = await ask(c, { t: "get", id }, `doc:${id}`);
     if (!got || !got.doc || typeof got.doc !== "object") return;
     const doc = got.doc;
-    const decision = decideRun({ doc, handle: cl.handle, field: c.field, accountHandle: cl.handle, yes: f3, request: { handle: cl.handle, field: c.field, tinkId: a.tinkId, ...typeof a.sig === "string" ? { signatureSeen: a.sig } : {} } });
+    const now = Date.now();
+    const decision = decideRun({ doc, handle: cl.handle, field: c.field, accountHandle: cl.handle, yes: f3, now, request: { handle: cl.handle, field: c.field, tinkId: a.tinkId, ...typeof a.sig === "string" ? { signatureSeen: a.sig } : {} } });
     if (decision.verdict === "refuse") {
       log(`${c.field}/${a.tinkId}: not run: ${decision.reason}`);
       send(c, { t: "fail", tinkId: a.tinkId, why: decision.reason });
@@ -46811,9 +47046,14 @@ function startRunner(opts) {
       if (a.s !== "waiting") send(c, { t: "wait", tinkId: a.tinkId });
       return;
     }
-    if (decision.grant === "always" && !alwaysCapOk(ran.get(decision.signature) ?? [], Date.now())) {
+    if (decision.grant !== "once" && !alwaysCapOk(ran.get(decision.signature) ?? [], now)) {
       log(`${c.field}/${a.tinkId}: not run: too often`);
       send(c, { t: "fail", tinkId: a.tinkId, why: RUNNER_SAY.tooOften(f3.name) });
+      return;
+    }
+    if (decision.grant === "trust" && !trustCapOk(trusted, now)) {
+      log(`${c.field}/${a.tinkId}: not run: 600 an hour without asking`);
+      send(c, { t: "fail", tinkId: a.tinkId, why: RUNNER_SAY.trustTooOften(f3.name) });
       return;
     }
     const card = doc.cards.find((x) => x.id === a.tinkId);
@@ -46822,13 +47062,24 @@ function startRunner(opts) {
     if (decision.grant === "once") updateRunner(dataDir, (x) => void delete x.yes[decision.signature]);
     const t = Date.now();
     ran.set(decision.signature, [...(ran.get(decision.signature) ?? []).filter((x) => x > t - 36e5), t]);
+    if (decision.grant === "trust") {
+      trusted.push(t);
+      while (trusted.length && trusted[0] <= t - 36e5) trusted.shift();
+    }
+    const logged = (status) => {
+      try {
+        appendRunLog(dataDir, { at: new Date(t).toISOString(), field: fieldKey(cl.handle, c.field), title: typeof doc.title === "string" ? doc.title.slice(0, 120) : c.field, tink: a.tinkId, kind: decision.kind, line: (card.text.split("\n")[0] ?? "").slice(0, 200), by: decision.grant, status });
+      } catch {
+      }
+    };
     updateRunner(dataDir, (x) => {
       x.pending = x.pending.filter((p) => p.signature !== decision.signature);
     });
-    log(`${c.field}/${a.tinkId}: running`);
+    log(`${c.field}/${a.tinkId}: running${decision.grant === "trust" ? " (without asking: trusted)" : ""}`);
     const beat = setInterval(() => send(c, { t: "beat", tinkId: a.tinkId }), RUNNER_LIMITS.beatMs);
     try {
-      const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input);
+      const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input, { fenced: fencedFor(decision.grant) });
+      logged(out.status);
       let msg = JSON.stringify({ t: "done", tinkId: a.tinkId, out, adds });
       if (Buffer.byteLength(msg) > RUNNER_LIMITS.messageBytes) {
         out.lastOutput = typeof out.lastOutput === "string" ? out.lastOutput.slice(0, 2e4) + RUNNER_SAY.cut(2e4) : null;
@@ -46839,6 +47090,7 @@ function startRunner(opts) {
       log(`${c.field}/${a.tinkId}: ${out.status}${r2 && r2.t === "no" ? ` (not kept: ${String(r2.why)})` : ""}`);
     } catch (e) {
       const why = `The run did not finish on ${f3.name}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
+      logged("did not finish");
       send(c, { t: "fail", tinkId: a.tinkId, why });
     } finally {
       clearInterval(beat);
@@ -46852,6 +47104,21 @@ function startRunner(opts) {
     }
     pump();
   }
+  function trustAsked(c, at) {
+    const cl = cloud();
+    if (!cl || !Number.isFinite(at)) return;
+    const signature = sha256(JSON.stringify({ trustAsk: fieldKey(cl.handle, c.field), at }));
+    const f3 = readRunner(dataDir);
+    if (!Object.prototype.hasOwnProperty.call(f3.no, signature) && !f3.pending.some((p) => p.signature === signature)) {
+      updateRunner(dataDir, (x) => {
+        x.pending = x.pending.filter((p) => !(p.kind === "trust" && p.handle === cl.handle && p.field === c.field));
+        x.pending.push({ id: signature.slice(0, 12), signature, at: (/* @__PURE__ */ new Date()).toISOString(), handle: cl.handle, field: c.field, title: titles.get(c.field) ?? c.field, tinkId: "", kind: "trust", firstLine: "", text: "", writtenBy: "the website" });
+        x.pending = x.pending.slice(-100);
+      });
+      log(`${c.field}: trust asked from the website (tinking runner pending)`);
+    }
+    send(c, { t: "trust_seen" });
+  }
   function join7(field) {
     const f3 = readRunner(dataDir);
     const cl = cloud();
@@ -46864,11 +47131,13 @@ function startRunner(opts) {
       error40 = e instanceof Error ? e.message : String(e);
       return;
     }
-    const c = { field, ws, open: false, asks: [], busy: /* @__PURE__ */ new Set(), waits: /* @__PURE__ */ new Map(), n: 0, lastSeen: Date.now() };
+    const c = { field, ws, open: false, asks: [], busy: /* @__PURE__ */ new Set(), waits: /* @__PURE__ */ new Map(), n: 0, lastSeen: Date.now(), shown: "" };
     conns.set(field, c);
     ws.onopen = () => {
       c.open = true;
-      send(c, { t: "hi" });
+      const sh = trustShown(readRunner(dataDir).trust, cl.handle, field, Date.now());
+      c.shown = JSON.stringify(sh);
+      send(c, { t: "hi", ...sh });
     };
     ws.onmessage = (ev) => {
       let m2;
@@ -46887,6 +47156,7 @@ function startRunner(opts) {
       }
       if (m2.t === "runs" && Array.isArray(m2.runs)) {
         c.asks = m2.runs.filter((a) => a && typeof a.tinkId === "string");
+        if (m2.trust && typeof m2.trust === "object" && typeof m2.trust.at === "number") trustAsked(c, m2.trust.at);
         review(c);
       } else if (m2.t === "bye") {
         log(`${field}: ${String(m2.why ?? "closed")}`);
@@ -46911,7 +47181,7 @@ function startRunner(opts) {
     }
     let r2;
     try {
-      r2 = await deps.getJson(`${cl.api}/api/runner/fields`, auth2(f3));
+      r2 = await deps.getJson(`${cl.api}/api/runner/fields?shows=${encodeURIComponent(JSON.stringify(computerShows(f3.trust, cl.handle, Date.now())))}`, auth2(f3));
     } catch {
       error40 = `Could not reach ${new URL(cl.api).host}.`;
       return;
@@ -46939,6 +47209,7 @@ function startRunner(opts) {
     for (const x of r2.json.fields) {
       if (typeof x.field !== "string" || !FIELD_ID_RE3.test(x.field)) continue;
       fields.set(x.field, Number(x.revision) || 0);
+      if (typeof x.title === "string") titles.set(x.field, x.title.slice(0, 120));
       if (Number(x.runs) > 0 || mine.has(x.field)) want.add(x.field);
     }
     lastFields = fields;
@@ -46951,6 +47222,16 @@ function startRunner(opts) {
     for (const field of want) {
       if (conns.size >= RUNNER_LIMITS.sockets) break;
       if (!conns.has(field)) join7(field);
+    }
+    tellShows(f3.trust, cl.handle);
+  }
+  function tellShows(trust, handle) {
+    for (const c of conns.values()) {
+      const sh = trustShown(trust, handle, c.field, Date.now());
+      if (c.open && JSON.stringify(sh) !== c.shown) {
+        c.shown = JSON.stringify(sh);
+        send(c, { t: "shows", ...sh });
+      }
     }
   }
   const tick = async () => {
@@ -46972,6 +47253,8 @@ function startRunner(opts) {
       return { connected: error40 === null && !stopped, fields: [...conns.keys()], running, error: error40, known: lastFields.size };
     },
     poke() {
+      const cl = cloud();
+      if (cl) tellShows(readRunner(dataDir).trust, cl.handle);
       for (const c of conns.values()) review(c);
     }
   };
@@ -47008,7 +47291,7 @@ function keepRunner(dataDir, log) {
       } catch {
       }
     }
-    const yes = JSON.stringify([f3.yes, f3.no]);
+    const yes = JSON.stringify([f3.yes, f3.no, f3.trust]);
     if (handle && yes !== lastYes) handle.poke();
     lastYes = yes;
   };
@@ -47042,10 +47325,14 @@ function runnerState(dataDir, kept) {
     error: st?.error ?? null,
     elsewhere: kept?.elsewhere() ?? null,
     running: st?.running ?? 0,
-    pending: f3.pending
+    pending: f3.pending,
+    trust: f3.trust.filter((t) => t.until === null || t.until > Date.now()),
+    trustSaid: trustLines(f3),
+    log: readRunLog(dataDir, 20)
   };
 }
-var RUNNER_USAGE = "Usage: tinking runner on | off | status | pending | yes <id> [--always] | no <id>";
+var RUNNER_USAGE = "Usage: tinking runner on | off | status | pending | yes <id> [--always] | no <id> | trust [<field> | --all] [--sh] [--for 8h] [--yes] | trust --off [<field>] | log [-n 50]";
+var TRUST_ASKED = (title, where2) => `Trust asked for: ${title} (${where2}). From the website, by the Field's owner session.`;
 var READS_INPUT = "This command reads input. A yes covers this exact input.";
 function pendingLines(f3) {
   if (!f3.pending.length) return ["Nothing is waiting for your yes."];
@@ -47053,6 +47340,12 @@ function pendingLines(f3) {
   const out = [];
   for (const p of f3.pending) {
     const id = p.signature.slice(0, 12);
+    if (p.kind === "trust") {
+      out.push(`${id}  ${TRUST_ASKED(v2(p.title), `${v2(p.handle)}/${v2(p.field)}`)}`);
+      out.push(`    ${trustLine(false)} With --sh, commands too.`);
+      out.push(`    tinking runner trust ${v2(p.handle)}/${v2(p.field)} [--sh] [--for 8h]   or   tinking runner no ${id}`);
+      continue;
+    }
     out.push(`${id}  ${v2(p.title)} (${v2(p.handle)}/${v2(p.field)}), Tink ${v2(p.tinkId)}. The Field says it was written by ${v2(p.writtenBy)}.`);
     const hidden = [p.text, p.command ?? "", p.input?.preview ?? "", p.title].some(hasHiddenChars);
     if (hidden) out.push(`    ${HIDDEN_LINE}`);
@@ -47121,11 +47414,21 @@ async function runnerCommand(dataDir, words, flags) {
     case "pending":
       for (const l of pendingLines(readRunner(dataDir))) console.log(l);
       return;
+    case "trust":
+      await trustCommand(dataDir, words.slice(1), flags);
+      return;
+    case "log": {
+      const i = words.indexOf("-n");
+      const n2 = Number(i >= 0 ? words[i + 1] : typeof flags.n === "string" ? flags.n : 50);
+      for (const l of logLines(readRunLog(dataDir, Number.isInteger(n2) && n2 > 0 ? n2 : 50))) console.log(l);
+      return;
+    }
     case "yes":
     case "no": {
       if (!id) throw new Error(RUNNER_USAGE);
       const answer = verb === "no" ? "no" : flags.always ? "always" : "once";
       const r2 = answerPending(dataDir, id, answer);
+      if (r2 === "trust") throw new Error("That is a trust request: answer it with tinking runner trust <field> [--sh] [--for 8h], or tinking runner no <id>.");
       if (r2 === "ambiguous") throw new Error(`More than one waiting Tink has an id starting ${id}: give more of it (tinking runner pending shows 12 characters).`);
       if (r2 !== "ok") throw new Error(`Nothing waiting has the id ${id} (give at least 8 characters of it): tinking runner pending`);
       console.log(verb === "no" ? "No: it will not run." : answer === "always" ? "Yes, always for this Tink as written." : "Yes, once.");
@@ -47134,6 +47437,51 @@ async function runnerCommand(dataDir, words, flags) {
     default:
       throw new Error(RUNNER_USAGE);
   }
+}
+async function trustCommand(dataDir, words, flags, ask = (q) => askLine(q)) {
+  const named = [...words];
+  for (const k2 of ["sh", "all", "yes", "off"]) {
+    const v2 = flags[k2];
+    if (typeof v2 === "string") {
+      named.push(v2);
+      flags[k2] = true;
+    }
+  }
+  const field = named[0];
+  if (flags.off) {
+    const n2 = takeTrustBack(dataDir, field);
+    const f3 = readRunner(dataDir);
+    console.log(n2 ? field ? `Taken back for ${field}: its Tinks ask for your yes again.` : "Taken back: every Tink asks for your yes again." : "Nothing to take back.");
+    if (field && f3.trust.some((t2) => t2.all)) console.log("Every Field is still trusted: tinking runner trust --off takes that back.");
+    return;
+  }
+  if (!field && !flags.all) {
+    for (const l of trustLines(readRunner(dataDir))) console.log(l);
+    return;
+  }
+  if (field && flags.all) throw new Error("Give a Field or --all, not both.");
+  let forMs = null;
+  if (flags.for !== void 0) {
+    forMs = typeof flags.for === "string" ? parseDuration(flags.for) : null;
+    if (forMs === null) throw new Error("--for takes a time like 30m, 8h or 2d (at most 30 days).");
+  }
+  const sh = flags.sh === true;
+  const cl = readCloud(dataDir);
+  if (!cl) throw new Error(RUNNER_SAY.notSignedIn);
+  if (field) {
+    const a = parseFieldAddress(field);
+    if (!a) throw new Error(`Not a Field's address: give it as ${cl.handle}/<field id> or its link.`);
+    if (a.handle !== cl.handle) throw new Error(`This computer runs only your own Fields, and ${a.handle}/${a.field} is not one of ${cl.handle}'s.`);
+  }
+  if (flags.yes !== true) {
+    const said = (await ask(`${trustLine(sh)} Type yes to go on: `)).trim().toLowerCase();
+    if (said !== "yes") {
+      console.log("Nothing changed.");
+      return;
+    }
+  }
+  const t = grantTrust(dataDir, { ...flags.all ? { all: true } : { field }, sh, forMs });
+  for (const l of trustLines({ ...readRunner(dataDir), trust: [t] })) console.log(`Trusted: ${l}`);
 }
 
 // src/mcp/web.ts
@@ -47413,7 +47761,7 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
         res.end(fs6.readFileSync(file2));
         return;
       }
-      if (pathname === "/api/runner" || pathname === "/api/runner/answer") {
+      if (pathname === "/api/runner" || pathname === "/api/runner/answer" || pathname === "/api/runner/trust") {
         try {
           if (method === "GET" && pathname === "/api/runner") {
             sendJson(res, 200, runnerState(opts.dataDir, runner));
@@ -47427,6 +47775,17 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
           if (pathname === "/api/runner") {
             if (body.on === true) await runnerOn(opts.dataDir);
             else if (body.on === false) await runnerOff(opts.dataDir);
+          } else if (pathname === "/api/runner/trust") {
+            const field = typeof body.field === "string" ? body.field : void 0;
+            if (body.off === true) takeTrustBack(opts.dataDir, field);
+            else {
+              const hours = body.hours === null || body.hours === void 0 ? null : Number(body.hours);
+              if (body.said !== "yes" || !field && body.all !== true || hours !== null && !(Number.isInteger(hours) && hours > 0 && hours <= 720)) {
+                sendJson(res, 400, { error: "Say which Field (or all), and yes to the line above." });
+                return;
+              }
+              grantTrust(opts.dataDir, { ...body.all === true ? { all: true } : { field }, sh: body.sh === true, forMs: hours ? hours * 36e5 : null });
+            }
           } else {
             const answer = String(body.answer ?? "");
             if (!["once", "always", "no"].includes(answer) || typeof body.id !== "string" || !/^[0-9a-f]{64}$/.test(body.id)) {
@@ -47731,71 +48090,6 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
     });
   };
   return { port: actualPort, url: url2, close };
-}
-
-// src/cli/prompt.ts
-import * as readline from "node:readline";
-function askLine(question, input = process.stdin, output = process.stderr) {
-  const rl = readline.createInterface({ input, output, terminal: Boolean(input.isTTY) });
-  return new Promise((resolve6) => {
-    rl.question(question, (answer) => {
-      rl.close();
-      resolve6(answer);
-    });
-  });
-}
-function askSecret(question, input = process.stdin, output = process.stderr) {
-  output.write(question);
-  if (!input.isTTY) {
-    return new Promise((resolve6) => {
-      let text = "";
-      const onData = (c) => {
-        text += c.toString("utf8");
-        const nl = text.indexOf("\n");
-        if (nl >= 0) done(text.slice(0, nl).replace(/\r$/, ""));
-      };
-      const onEnd = () => done(text.replace(/\r?\n$/, ""));
-      const done = (v2) => {
-        input.off("data", onData);
-        input.off("end", onEnd);
-        input.pause();
-        output.write("\n");
-        resolve6(v2);
-      };
-      input.on("data", onData);
-      input.on("end", onEnd);
-      input.resume();
-    });
-  }
-  return new Promise((resolve6, reject) => {
-    let secret = "";
-    const wasRaw = input.isRaw;
-    input.setRawMode(true);
-    input.resume();
-    const finish = () => {
-      input.off("data", onData);
-      input.setRawMode(wasRaw);
-      input.pause();
-      output.write("\n");
-    };
-    const onData = (c) => {
-      for (const ch of c.toString("utf8")) {
-        if (ch === "\r" || ch === "\n" || ch === "") {
-          finish();
-          resolve6(secret);
-          return;
-        }
-        if (ch === "") {
-          finish();
-          reject(Object.assign(new Error("Stopped."), { code: "STOPPED" }));
-          return;
-        }
-        if (ch === "\x7F" || ch === "\b") secret = [...secret].slice(0, -1).join("");
-        else if (ch >= " ") secret += ch;
-      }
-    };
-    input.on("data", onData);
-  });
 }
 
 // src/cli/install.ts
@@ -48167,6 +48461,8 @@ function printHelp() {
     `  ${BRAND} hide <address> | --show <address>   Tinking Cloud, owner key only: take a Field off Popular (it stays public)`,
     `  ${BRAND} runner on|off|status|pending   Run your cloud Fields' /ai and /sh Tinks on this computer (it asks you first)`,
     `  ${BRAND} runner yes <id> [--always] | no <id>   Answer a Tink waiting for your yes`,
+    `  ${BRAND} runner trust [<field> | --all] [--sh] [--for 8h] [--yes] | --off [<field>]   Run without asking (asks you to type yes)`,
+    `  ${BRAND} runner log [-n 50]   What ran here, when, and by a yes or by trust`,
     "",
     "Shared Data Directory:",
     `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
