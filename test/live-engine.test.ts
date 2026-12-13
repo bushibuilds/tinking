@@ -417,18 +417,24 @@ describe("live engine (the page's side of a Field in the cloud)", { skip: BROWSE
     assert.deepEqual(said, [["This Field is full: 2 MB and 2000 Tinks at most.", "my words"]]);
   });
 
-  it("Run says only that running needs a computer, online or cut off, and nothing is sent", async () => {
+  it("Run all says running needs a computer; the owner's Run on a Tink is one request to the Field for their computer, and offline says to press again", async () => {
     const { e, ws } = await engine();
     const s = ws();
     s.open();
-    const said = async () => [
-      await e.request("app_run_ui", { field: "f-abcde" }).then(() => "ran", (x: unknown) => String(x)),
-      await e.request("app_sync", { action: "run_card", cardId: "c1" }).then(() => "ran", (x: unknown) => String(x)),
-    ];
-    assert.deepEqual(await said(), ["Running needs a computer, and that is not here yet.", "Running needs a computer, and that is not here yet."]);
+    s.say({ t: "hi", rev: 1, role: "owner", public: false });
+    const NEEDS = "Running needs a computer, and that is not here yet.";
+    assert.equal(await e.request("app_run_ui", { field: "f-abcde" }).then(() => "ran", (x: unknown) => String(x)), NEEDS);
+    assert.equal(await e.request("app_sync", { action: "chat_send", cardId: "c1" }).then(() => "ran", (x: unknown) => String(x)), NEEDS);
+    const before = s.reqs().length;
+    const asked = e.request("app_sync", { action: "run_card", cardId: "c1" }).then(() => "asked", (x: unknown) => String(x));
+    await new Promise((r) => setTimeout(r, 50));
+    const sent = s.reqs().slice(before);
+    assert.equal(sent.length, 1, "one request, and it carries no command");
+    assert.ok(!JSON.stringify(sent[0]).includes("/sh"));
+    s.say(ok(sent[0]!.id, {}));
+    assert.equal(await asked, "asked");
     s.close();
-    assert.deepEqual(await said(), ["Running needs a computer, and that is not here yet.", "Running needs a computer, and that is not here yet."]);
-    assert.equal(s.reqs().length, 0);
+    assert.equal(await e.request("app_sync", { action: "run_card", cardId: "c1" }).then(() => "ran", (x: unknown) => String(x)), "Offline: press Run again once the connection is back.");
   });
 
   it("sent away: the page lets go of the socket and says why", async () => {
