@@ -101,7 +101,7 @@ function printHelp(): void {
     `  ${BRAND} publish <field> [--shelf] [--data-dir <dir>]   Put a Field up at a link (--shelf: also on the shelf)`,
     `  ${BRAND} unpublish <field> [--data-dir <dir>]   Take a published Field down`,
     `  ${BRAND} plan [monthly|yearly|lifetime|manage] [--print]   Tinking Cloud: the plans and yours; pay or manage on Stripe's page`,
-    `  ${BRAND} allow <address> | --remove <address> | --list   Tinking Cloud, owner: who may sign in while sign-up is closed`,
+    `  ${BRAND} allow <address> | --remove <address> | --list   Tinking Cloud, owner key only: who may sign in while sign-up is closed`,
     "",
     "Shared Data Directory:",
     `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
