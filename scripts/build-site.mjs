@@ -40,7 +40,9 @@ const root = path.resolve(import.meta.dirname, "..");
 // Raised from 207 KB to 210 KB on 2026-12-12, when the phone-touch work and a Field that lives in the cloud
 // (live-engine.ts, the change deltas, the page's guards for another person's change) met in one page.
 // Raised from 210 on 2026-12-12 for release 0.10.0 (the live Field code); a trimming pass is owed.
-const BUDGET_BROTLI = 212 * 1024;
+// Raised from 212 KB to 225 KB on 2026-12-12 for the phone's dock (phone-dock.ts: the dock that follows the
+// selection, the row and the wire handle on a Tink, the kinds above the keyboard, the long press).
+const BUDGET_BROTLI = 225 * 1024;
 
 const { values: flags } = parseArgs({
   options: {

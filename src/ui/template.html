@@ -1008,6 +1008,36 @@ button.btn{padding:5px 10px;font-size:13px}
 #toast{bottom:calc(76px + var(--sb))}
 #focus-banner{top:66px}
 }
+/* A phone (phone-dock.ts sets html.phone): the top bar keeps the Field and Search, the dock at the foot
+   follows the selection, the kinds sit above the keyboard, a small row and a wire handle on a Tink. */
+#phone-dock,#phone-hint,#phone-colors,#phone-types,#phone-row,#phone-handle,#phone-more{display:none}
+html.phone #pill-top-left{top:8px;left:8px;right:8px;flex-wrap:nowrap;overflow:hidden}
+html.phone :is(#pill-top-right,#pill-bottom-right,#card-action-bar,.desktop-only),html.phone #pill-top-left>:is(.hud-sep,#btn-add-card,#btn-add-chat,#btn-add-media,#btn-add-voice,#btn-add-sketch,#btn-add-box),html.phone[data-dock=""] #phone-dock,:is(#phone-dock,#phone-hint,#phone-colors,#phone-types,#phone-row,#phone-handle)[hidden],:is(#phone-dock,#phone-row,#phone-types)>[hidden]{display:none!important}
+html.phone #btn-field,html.phone #presence-chips{flex-shrink:1;min-width:0;overflow:hidden}
+html.phone #btn-field>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.phone #btn-search{margin-left:auto}
+html.phone #phone-more{display:inline-flex;font-size:17px}
+html.phone :is(#phone-dock,#phone-hint,#phone-colors,#phone-types){display:flex;left:8px;right:8px;bottom:8px;max-width:min(520px,calc(100vw - 16px - var(--sl) - var(--sr)));margin-inline:auto;flex-wrap:nowrap;padding:4px;gap:2px}
+html.phone :is(#phone-dock,#phone-types) .btn{flex:1 1 0;min-width:0;padding:0 2px;white-space:nowrap}
+html.phone :is(#phone-hint,#phone-colors){bottom:68px}
+html.phone #phone-hint:not([hidden])~#phone-colors{bottom:122px}
+html.phone #phone-hint{justify-content:space-between;padding-left:12px;font-size:13px;color:var(--text-secondary)}
+html.phone #phone-colors{justify-content:space-around}
+html.phone #phone-colors .swatch{width:44px;height:44px;border-width:11px}
+html.phone #phone-colors .swatch[aria-pressed="true"]{box-shadow:inset 0 0 0 3px var(--accent)}
+html.phone #phone-types{bottom:max(calc(8px + var(--sb)),calc(var(--kb,0px) + 6px));margin-bottom:0;z-index:61}
+html.phone #phone-row{display:flex;left:0;top:0;margin:0;padding:2px;gap:0;max-width:none}
+html.phone #phone-handle{display:block;position:fixed;left:0;top:0;z-index:28;width:44px;height:44px;cursor:crosshair}
+#phone-handle i{position:absolute;top:15px;left:27px;width:14px;height:14px;border-radius:50%;background:var(--bg-elevated);border:2px solid var(--accent);box-shadow:var(--shadow-pill)}
+#phone-handle[data-port-side="right"] i{left:3px}
+html.phone [aria-disabled="true"]{opacity:0.48}
+html.phone :is(#phone-dock,#phone-types,#phone-colors) [aria-pressed="true"]:not(.swatch){background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent)}
+html.phone :is(#phone-dock,#phone-hint,#phone-types,#phone-row,#phone-colors,#pill-top-left) button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+html.phone #toast{bottom:calc(76px + var(--sb))}
+html.phone #pill-bottom-left{display:none}
+html.phone #pill-bottom-left.has-problem{display:flex;bottom:72px;left:8px}
+html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
+@media (max-width:359px){html.phone #phone-dock .btn{font-size:12px}}
 .fw-loading{font-size:11.5px;color:var(--text-muted)}
 .fw-size{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted)}
 </style>

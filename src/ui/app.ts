@@ -104,6 +104,7 @@ import {
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
 import { IMPORT, VIEW, VIEW_TOP, lockHandlers, runImport, showViewMissing, startView, stopTween, tween } from "./view.js";
 import { LIVE, deleteLive, liveInfo, setLivePublic } from "./live.js";
+import { phoneDock, type Dock } from "./phone-dock.js";
 
 /** A shared Field, read only, inside the link page's frame (site build): nothing is saved anywhere. */
 const viewing = __SITE__ ? Boolean(VIEW) : false;
@@ -359,6 +360,8 @@ type DragState =
       y1: number;
       x2: number;
       y2: number;
+      /** From the phone's wire handle: let go on nothing, nothing is made. */
+      handle?: boolean;
     }
   | {
       kind: "draw_ink";
@@ -630,7 +633,8 @@ function applyCameraTransform(): void {
     lastReadoutPct = pct;
     zoomReadout.textContent = `${pct}%`;
   }
-  if (selectedCardIds.size === 1) positionCardActionBar();
+  if (dock?.on()) dock.place();
+  else if (selectedCardIds.size === 1) positionCardActionBar();
   noteCameraMoved();
 }
 
@@ -1322,7 +1326,8 @@ const renderHandlers: RenderHandlers = {
     selectedBoxId = null;
     selectedWireId = wireId;
     renderAll();
-    openWirePill(wireId, clientX, clientY);
+    // A phone's dock offers the wire's kind, Reverse and Delete; its Kind opens the settings.
+    if (!dock?.on()) openWirePill(wireId, clientX, clientY);
   },
   onOpenLink(url) {
     void transport.openExternalLink(url);
@@ -1744,7 +1749,13 @@ function updateHudActions(): void {
   }
 }
 
+/** The phone's dock (phone-dock.ts): made once the app is ready; a phone has no floating action bar. */
+let dock: Dock | null = null;
 function positionCardActionBar(): void {
+  if (dock?.on()) {
+    cardActionBar.classList.remove("open");
+    return dock.sync();
+  }
   if (
     selectedCardIds.size !== 1 ||
     studioOpen ||
@@ -2185,7 +2196,7 @@ function fitStudio(): void {
   const place = menu ? (menuPlace ?? readMenuPlace(menu)) : null;
   pop.classList.remove("tight", "tight-wide");
   ta.style.height = "";
-  const room = (window.visualViewport?.height ?? window.innerHeight) - 16;
+  const room = (window.visualViewport?.height ?? window.innerHeight) - 16 - (dock?.below() ?? 0);
   const keepMenu = () => {
     if (!menu || !place) return;
     const { active } = place;
@@ -2216,6 +2227,8 @@ function fitStudio(): void {
 
 function clampStudio(): void {
   if (!studioOpen) return;
+  // A phone's kinds row stands aside while the slash menu is open: the editor gets its room.
+  dock?.sync();
   fitStudio();
   const kb = kbHidden();
   if (kb > 0) studioRestTop ??= studioPopover.style.top;
@@ -2224,7 +2237,7 @@ function clampStudio(): void {
     studioRestTop = null;
   }
   const r = studioPopover.getBoundingClientRect();
-  const floor = window.innerHeight - 8 - kb;
+  const floor = window.innerHeight - 8 - kb - (dock?.below() ?? 0);
   if (kb > 0 || r.bottom > floor) {
     const seenTop = window.innerHeight - kb - (window.visualViewport?.height ?? window.innerHeight);
     studioPopover.style.top = `${Math.max(seenTop + 8, floor - r.height)}px`;
@@ -2504,7 +2517,7 @@ function openStudioForNewCard(
   pendingStudioWire = pendingWire;
   studioTextarea.placeholder = pendingWire
     ? "Write connected Tink (or type / for commands)"
-    : "Write a Tink (or type / for commands)";
+    : dock?.on() ? "Write a Tink…" : "Write a Tink (or type / for commands)";
   studioDraftPos = {
     x: Math.round(worldX),
     y: Math.round(worldY),
@@ -3303,6 +3316,7 @@ function setBoxDrawMode(on: boolean): void {
   boxDrawMode = on;
   btnAddBox.classList.toggle("active", on);
   viewport.classList.toggle("mode-box", on);
+  positionCardActionBar();
 }
 
 function syncSketchToolbarUI(): void {
@@ -3625,6 +3639,7 @@ function setWireConnectMode(on: boolean): void {
   }
   viewport.classList.toggle("mode-wire", on || Boolean(tapWireFromId));
   actWire.classList.toggle("primary", on || Boolean(tapWireFromId));
+  positionCardActionBar();
 }
 
 function createOptimisticWire(
@@ -3905,6 +3920,18 @@ function selectOnly(cardId: string): void {
   selectedBoxId = null;
 }
 
+/** A finger's tap on a Tink selects it; after a long press (a phone's multi-select) it adds it or takes it away. */
+function fingerPick(id: string, e: PointerEvent): void {
+  if (dock?.multi()) {
+    if (!selectedCardIds.delete(id)) selectedCardIds.add(id);
+    selectedBoxId = null;
+    return renderAll();
+  }
+  selectOnly(id);
+  renderAll();
+  fingerTapped(id, e);
+}
+
 /** In wire mode, a click or a lone finger's tap: wire to the Tink under it, else leave wire mode. True when wired. */
 function finishTapWire(e: PointerEvent): boolean {
   if (sketchDrawMode) return true;
@@ -3926,7 +3953,20 @@ function finishTapWire(e: PointerEvent): boolean {
     showToast("Wired Tinks");
     return true;
   }
+  const box = fromId && !cardEl ? boxWireEnd(e.clientX, e.clientY, fromId) : null;
+  if (box) {
+    createOptimisticWire(box.id, fromId!);
+    showToast("Wired: the box gives this Tink what is in it");
+    return true;
+  }
   return false;
+}
+
+/** A wire ended on a box (a finger's): a wire cannot point into a box, so the box gives the Tink what is in it. */
+function boxWireEnd(clientX: number, clientY: number, fromId: string): Box | null {
+  if (!dock?.on() || spatialIndex.boxById.has(fromId)) return null;
+  const pt = screenToWorld(clientX, clientY);
+  return findContainingBox(pt.x, pt.y);
 }
 
 /** A second finger landed: whatever the first was doing ends, and the Field follows both. */
@@ -4232,6 +4272,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
         y1: anchor.y,
         x2: pt.x,
         y2: pt.y,
+        handle: portOut.hasAttribute("data-port-handle"),
       };
       viewport.classList.add("mode-wire", "is-dragging");
       viewport.setPointerCapture(e.pointerId);
@@ -4404,8 +4445,11 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
 
   // 6. Pan Canvas
   if (wireConnectMode) setWireConnectMode(false);
-  selectedCardIds.clear();
-  selectedBoxId = null;
+  // On a phone a pan keeps the selection (its dock and its row stay); a tap on the Field clears it.
+  if (!(finger && dock?.on())) {
+    selectedCardIds.clear();
+    selectedBoxId = null;
+  }
   activeDrag = {
     kind: "pan",
     startX: e.clientX,
@@ -4649,6 +4693,12 @@ viewport.addEventListener("pointermove", (e) => {
       drag.x2 = pt.x;
       drag.y2 = pt.y;
     }
+    // A finger over a box (and no Tink): the box is marked, as for a Tink dropped in it.
+    const box = !wireTargetCardId ? boxWireEnd(e.clientX, e.clientY, drag.fromId) : null;
+    if ((box?.id ?? null) !== dropTargetBoxId) {
+      dropTargetBoxId = box?.id ?? null;
+      renderBoxes(boxLayer, buildRenderState(undefined, undefined, undefined), renderHandlers);
+    }
     scheduleViewportFrame();
   }
 });
@@ -4681,11 +4731,7 @@ viewport.addEventListener("pointerup", (e) => {
   if (tapped) {
     const id = (tapped.target as HTMLElement).closest<HTMLElement>(".field-card")?.dataset.cardId;
     if (viewing) openPictureTapped();
-    else if (id && !fingerOnOwn) {
-      selectOnly(id);
-      renderAll();
-      fingerTapped(id, e);
-    }
+    else if (id && !fingerOnOwn) fingerPick(id, e);
     return;
   }
   if (!activeDrag) return;
@@ -4698,8 +4744,14 @@ viewport.addEventListener("pointerup", (e) => {
 
   // A finger's tap on the empty Field (it went down to pan and did not move).
   if (drag.kind === "pan" && e.pointerType === "touch") {
-    if (drag.moved) fingerTap = NO_TAP;
-    else fingerTapped(FIELD_TAP, e);
+    if (drag.moved) return void (fingerTap = NO_TAP);
+    if (dock?.on() && (selectedCardIds.size || selectedBoxId)) {
+      selectedCardIds.clear();
+      selectedBoxId = null;
+      dock.setMulti(false);
+      renderAll();
+    }
+    fingerTapped(FIELD_TAP, e);
     return;
   }
 
@@ -4727,8 +4779,7 @@ viewport.addEventListener("pointerup", (e) => {
     if (!drag.moved && e.pointerType === "touch") {
       // A tap on a row or a link is theirs (the browser's click ticks or opens): nothing more here.
       if (fingerOnOwn) return renderAll();
-      selectOnly(drag.cardId);
-      fingerTapped(drag.cardId, e);
+      return fingerPick(drag.cardId, e);
     } else if (e.pointerType === "touch") {
       // A Tink a finger put down lies on top of what it was put on, as a selected one does after a
       // mouse (a finger's drop selects nothing). Raised in place: moving it in the page would lose
@@ -4886,8 +4937,14 @@ viewport.addEventListener("pointerup", (e) => {
     wireTargetCardId = null;
     wireTargetSide = null;
     if (wireConnectMode) setWireConnectMode(false);
+    const toBox = dropTargetBoxId;
+    dropTargetBoxId = null;
     if (toId && toId !== drag.fromId) {
       createOptimisticWire(drag.fromId, toId, drag.fromSide, toSide);
+    } else if (toBox) {
+      createOptimisticWire(toBox, drag.fromId);
+    } else if (drag.handle) {
+      renderAll();
     } else if (!toId && Math.hypot(drag.x2 - drag.x1, drag.y2 - drag.y1) >= 24) {
       const vx = drag.x2 - drag.x1;
       const vy = drag.y2 - drag.y1;
@@ -5397,7 +5454,7 @@ actWire.addEventListener("click", () => {
   tapWireFromId = card.id;
   tapWireFromSide = undefined;
   setWireConnectMode(true);
-  showToast(coarse() ? "Tap the Tink to connect to." : "Click or drag any side circle on a target Tink to connect →");
+  if (!dock?.on()) showToast(coarse() ? "Tap the Tink to connect to." : "Click or drag any side circle on a target Tink to connect →");
 });
 
 actFrame?.addEventListener("click", () => {
@@ -5430,20 +5487,19 @@ actAttach.addEventListener("click", () => {
 
 actColor.addEventListener("click", () => {
   const card = getSingleSelectedCard();
-  if (!card) return;
-  const idx = CARD_COLORS.indexOf(card.color || "paper");
-  const nextColor = CARD_COLORS[(idx + 1) % CARD_COLORS.length];
-  card.color = nextColor;
+  if (card) paintCards([card], CARD_COLORS[(CARD_COLORS.indexOf(card.color || "paper") + 1) % CARD_COLORS.length]);
+});
+
+function paintCards(cards: Card[], color: CardColor): void {
+  for (const card of cards) {
+    card.color = color;
+    void transport
+      .sync({ action: "put_card", field: currentField, card: { id: card.id, text: card.text, color } })
+      .catch((e) => showToast(String(e)));
+  }
   saveLocalCache(snapshot);
   renderAll();
-  void transport
-    .sync({
-      action: "put_card",
-      field: currentField,
-      card: { id: card.id, text: card.text, color: nextColor },
-    })
-    .catch((e) => showToast(String(e)));
-});
+}
 
 actAdopt.addEventListener("click", () => {
   const card = getSingleSelectedCard();
@@ -5738,10 +5794,11 @@ function switchField(nextField: string): void {
     });
 }
 
-async function createChatCard(): Promise<void> {
+/** A new chat: in a free spot in view, or at `at` (a phone's new Tink turned into a chat, its words the title). */
+async function createChatCard(at?: { x: number; y: number }, words = ""): Promise<void> {
   closeStudio(false);
   closeWirePill();
-  const spot = freeSpotInView(DEFAULT_CHAT_W, DEFAULT_CHAT_H);
+  const spot = at ?? freeSpotInView(DEFAULT_CHAT_W, DEFAULT_CHAT_H);
   const availHarness =
     snapshot.harnesses?.find((h) => h.id === "claude" && h.available) ||
     snapshot.harnesses?.find((h) => h.available) ||
@@ -5754,7 +5811,7 @@ async function createChatCard(): Promise<void> {
   if (effort && (!availHarness || availHarness.efforts.length > 0)) {
     attrs.push(`effort=${effort}`);
   }
-  const text = `/chat [${attrs.join(" ")}]`;
+  const text = `/chat [${attrs.join(" ")}]${words ? ` ${words}` : ""}`;
   const prevIds = new Set(snapshot.doc.cards.map((c) => c.id));
 
   try {
@@ -5803,6 +5860,7 @@ btnAddChat?.addEventListener("click", () => {
 
 
 function syncVoiceButtonUi(recording: boolean, label = "+ Voice"): void {
+  window.setTimeout(positionCardActionBar);
   if (btnAddVoice) {
     btnAddVoice.classList.toggle("recording", recording);
     btnAddVoice.textContent = recording ? label : "+ Voice";
@@ -6303,7 +6361,7 @@ mediaAppleNotesBtn?.addEventListener("click", () => {
 
 btnAddBox.addEventListener("click", () => {
   setBoxDrawMode(!boxDrawMode);
-  if (boxDrawMode) showToast(coarse() ? "Drag on the Field to draw a box. Tap + Box again to stop." : "Drag on the Field to draw a box (Esc to cancel)");
+  if (boxDrawMode && !dock?.on()) showToast(coarse() ? "Drag on the Field to draw a box. Tap + Box again to stop." : "Drag on the Field to draw a box (Esc to cancel)");
 });
 
 function undo(): void {
@@ -6721,39 +6779,44 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Backspace" || e.key === "Delete") {
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return;
-    if (selectedWireId) {
-      const id = selectedWireId;
-      optimisticRemoveWire(id);
-      closeWirePill();
-      renderAll();
-      void transport
-        .sync(withClientRev({ action: "delete_wire", field: currentField, wireId: id }))
-        .catch((e) => showToast(String(e)));
-      return;
-    }
-    if (selectedBoxId) {
-      const id = selectedBoxId;
-      selectedBoxId = null;
-      optimisticRemoveBox(id);
-      renderAll();
-      void transport
-        .sync(withClientRev({ action: "delete_box", field: currentField, boxId: id }))
-        .catch((e) => showToast(String(e)));
-      return;
-    }
-    if (selectedCardIds.size > 0) {
-      const ids = [...selectedCardIds];
-      selectedCardIds.clear();
-      optimisticRemoveCards(ids);
-      renderAll();
-      for (const cardId of ids) {
-        void transport
-          .sync(withClientRev({ action: "delete_card", field: currentField, cardId }))
-          .catch((e) => showToast(String(e)));
-      }
-    }
+    deleteSelection();
   }
 });
+
+/** Deletes what is selected: a wire, a box or the Tinks (Delete, Backspace, a phone's Delete). Undo brings it back. */
+function deleteSelection(): void {
+  if (selectedWireId) {
+    const id = selectedWireId;
+    optimisticRemoveWire(id);
+    closeWirePill();
+    renderAll();
+    void transport
+      .sync(withClientRev({ action: "delete_wire", field: currentField, wireId: id }))
+      .catch((e) => showToast(String(e)));
+    return;
+  }
+  if (selectedBoxId) {
+    const id = selectedBoxId;
+    selectedBoxId = null;
+    optimisticRemoveBox(id);
+    renderAll();
+    void transport
+      .sync(withClientRev({ action: "delete_box", field: currentField, boxId: id }))
+      .catch((e) => showToast(String(e)));
+    return;
+  }
+  if (selectedCardIds.size > 0) {
+    const ids = [...selectedCardIds];
+    selectedCardIds.clear();
+    optimisticRemoveCards(ids);
+    renderAll();
+    for (const cardId of ids) {
+      void transport
+        .sync(withClientRev({ action: "delete_card", field: currentField, cardId }))
+        .catch((e) => showToast(String(e)));
+    }
+  }
+}
 
 window.addEventListener("keyup", (e) => {
   if (e.code === "Space") {
@@ -6862,7 +6925,7 @@ function arriveAtField(): void {
 function freeSpotInView(w: number, h: number): { x: number; y: number } {
   const rect = viewport.getBoundingClientRect();
   const top = (document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 12;
-  const bottomBar = window.innerWidth <= 720 ? 76 : 56;
+  const bottomBar = window.innerWidth <= 720 || dock?.on() ? 76 : 56;
   const a = screenToWorld(rect.left + 12, rect.top + top);
   const b = screenToWorld(rect.right - 12, rect.bottom - bottomBar);
   // Centred when it fits across the screen, else its left edge 12 px in: never off the left.
@@ -7108,16 +7171,9 @@ function openFieldMenu(): void {
     ...(__SITE__ && LIVE ? [] : [list, menuRow("New Field", () => void newField()), menuRow("Drop doorway to another Field…", () => void createFieldPortalCard()), sep()]),
     h("div", { class: "menu-label", text: `This Field: ${title}` }),
     menuRow("Rename", () => void renameField()),
-    __SITE__ && LIVE
-      ? menuChoice<"private" | "public">("Who can open it", [["private", "Only me"], ["public", "Anyone with the link"]], liveInfo.public ? "public" : "private", (v) => {
-        void setLivePublic(LIVE!, v === "public").then(
-          (p) => showToast(p ? "Public: anyone with the link can look at it, not change it." : "Private: only you can open it."),
-          (e) => showToast(engineError("change who can open it", e)),
-        );
-      })
-      : menuRow("Duplicate", () => void duplicateField()),
+    __SITE__ && LIVE ? liveShare() : menuRow("Duplicate", () => void duplicateField()),
     menuRow("Download", () => downloadField()),
-    ...(__SITE__ || !window.__tinkingPublish ? [] : [window.__tinkingPublish.rows(currentField)]),
+    ...publishRows(),
     menuRow("Delete", () => void deleteField(), "danger"),
     backdropRow(),
     sep(),
@@ -7151,6 +7207,20 @@ function openFieldMenu(): void {
   btnField.setAttribute("aria-expanded", "true");
   document.addEventListener("pointerdown", onFieldMenuOutside, true);
   (filter ?? menu.querySelector<HTMLElement>(".menu-row.current") ?? menu.querySelector<HTMLElement>(".menu-row"))?.focus();
+}
+
+/** Sharing: who can open a live Field, or publishing (the local app with the cloud set up). In the
+ *  Field menu, and in a phone's More menu. */
+function liveShare(): HTMLElement {
+  return menuChoice<"private" | "public">("Who can open it", [["private", "Only me"], ["public", "Anyone with the link"]], liveInfo.public ? "public" : "private", (v) => {
+    void setLivePublic(LIVE!, v === "public").then(
+      (p) => showToast(p ? "Public: anyone with the link can look at it, not change it." : "Private: only you can open it."),
+      (e) => showToast(engineError("change who can open it", e)),
+    );
+  });
+}
+function publishRows(): HTMLElement[] {
+  return __SITE__ || !window.__tinkingPublish ? [] : [window.__tinkingPublish.rows(currentField)];
 }
 
 /** The engine's own sentence, without transport wrapping, for a dialog. */
@@ -7591,6 +7661,160 @@ function snippetOf(text: string, q: string): string {
 }
 
 btnSearch.addEventListener("click", () => openPalette(""));
+
+// ---- A phone's dock (phone-dock.ts): what it reads and what its buttons do ----
+if (!viewing) {
+  const proposal = (id: string) => ["proposal", "changed_since_adopted"].includes(snapshot.cardTrust[id] ?? "");
+  const runCard = (id: string) => {
+    if (__SITE__ && needsComputer(id)) return openInstallDialog();
+    void transport.run(currentField, id).catch((e) => showToast(String(e)));
+  };
+  const put = (card: Partial<Card> & { text: string }, say: string) =>
+    void transport.sync(withClientRev({ action: "put_card", field: currentField, card })).then(() => showToast(say), (e) => showToast(String(e)));
+  dock = phoneDock({
+    state: () => ({
+      sel: selectedCardIds,
+      box: selectedBoxId,
+      wire: selectedWireId,
+      studio: studioOpen ? (studioIsNewDraft ? (slashEl ? "slash" : "new") : "edit") : "",
+      busy: Boolean(activeDrag && activeDrag.kind !== "pan"),
+      away: Boolean(focusedCardId || sketchDrawMode),
+      wiring: Boolean(tapWireFromId),
+      boxDraw: boxDrawMode,
+      rec: Boolean(btnAddVoice?.classList.contains("recording")),
+    }),
+    rect: (id) => spatialIndex.getNodeRect(id),
+    cam: () => camera,
+    noRun(id) {
+      const k = snapshot.parsed[id]?.kind;
+      if (!k || k === "idea" || k === "result") return "A note has nothing to run. Start it with a / command to make it do something.";
+      return proposal(id) ? "An agent proposed this Tink: adopt it first (⋯ on the Tink)." : "";
+    },
+    opener(id) {
+      const el = getMountedCardEl(id);
+      const portal = el?.querySelector<HTMLElement>("[data-portal-target]")?.dataset.portalTarget;
+      if (portal) return () => renderHandlers.onEnterField?.(portal);
+      const own = el?.querySelector<HTMLElement>("img.fw-media-img, .fw-doc-btn");
+      if (own) return () => (own.tagName === "IMG" ? own.dispatchEvent(new MouseEvent("dblclick")) : own.click());
+      const url = snapshot.parsed[id]?.urls?.[0];
+      return url ? () => renderHandlers.onOpenLink(url) : null;
+    },
+    wireKind: (id) => spatialIndex.wireById.get(id)?.kind ?? "",
+    colors: CARD_COLORS,
+    color: () => (selectedBoxId ? spatialIndex.boxById.get(selectedBoxId)?.color : getSingleSelectedCard()?.color) ?? "",
+    rows(of, close) {
+      const row = (label: string, run: () => void, cls = "") => menuRow(label, () => (close(), run()), cls);
+      const sep = () => h("div", { class: "menu-sep", role: "separator" });
+      if (typeof of === "object") {
+        // The Field under a held finger: a new Tink there, or what is on the clipboard.
+        const pt = screenToWorld(of.x, of.y);
+        const at = clearOfTinks(pt.x - DEFAULT_CARD_W / 2, pt.y - 40, pt.x, pt.y);
+        return [
+          row("New Tink here", () => openStudioForNewCard(at.x, at.y)),
+          ...(navigator.clipboard?.readText ? [row("Paste here", () => void navigator.clipboard.readText().then((text) => {
+            if (!text.trim()) return showToast("Nothing to paste");
+            put({ text, x: at.x, y: at.y, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H, color: "paper" }, "Pasted Tink");
+          }, () => showToast("Nothing to paste")))] : []),
+        ];
+      }
+      const card = of ? spatialIndex.cardById.get(of) : undefined;
+      if (card) {
+        const parsed = snapshot.parsed[card.id];
+        const media = isImageTink(card, parsed);
+        const video = Boolean(getMountedCardEl(card.id)?.querySelector("video[controls]"));
+        return [
+          row("Duplicate", () => put({ text: card.text, color: card.color, x: card.x + 24, y: card.y + 24, w: card.w, h: card.h, meta: card.meta?.attachments ? { attachments: card.meta.attachments } : undefined }, "Duplicated")),
+          row("Copy text", () => void copyTextToClipboard(card.text).then(() => showToast("Copied"))),
+          row(card.locked ? "Unlock" : "Lock: agents cannot change it", () => put({ id: card.id, text: card.text, color: card.color, locked: !card.locked }, card.locked ? "Unlocked" : "Locked")),
+          ...(dock?.multi() ? [] : [row("Select more", () => dock?.setMulti(true))]),
+          ...(proposal(card.id) ? [row("Adopt", () => renderHandlers.onAdoptCard(card))] : []),
+          ...(media ? [row(isFramelessImageTink(card, parsed) ? "Show Tink" : "Picture only", () => renderHandlers.onToggleImageFrame?.(card))] : []),
+          ...(video ? [row(card.meta?.videoAutoplay ? "Stop autoplay" : "Autoplay", () => actAutoplay?.click())] : []),
+        ];
+      }
+      // More: everything the top and bottom bars held before.
+      const shown = (b: HTMLElement | null | undefined) => b && !b.classList.contains("hidden");
+      const install = document.getElementById("btn-install");
+      const again = row("Redo", redo);
+      again.disabled = btnRedo.disabled;
+      return [
+        h("div", { class: "menu-label", text: "New" }),
+        ...([["Chat", btnAddChat], ["File or link", btnAddMedia], [btnAddVoice?.classList.contains("recording") ? "Stop recording" : "Voice note", btnAddVoice], ["Sketch", btnAddSketch], ["Box", btnAddBox]] as const)
+          .filter(([, b]) => b).map(([label, b]) => row(label, () => (b === btnAddMedia ? openMediaDialog(null) : b!.click()))),
+        sep(),
+        again,
+        row("Tidy", () => btnTidy?.click()),
+        row("Fit everything", () => fitAll(true)),
+        ...[install, btnAutoToggle, btnAdoptAll, btnSendAgent, btnAttachCtx].filter(shown).map((b) => row(b!.textContent || "", () => b!.click())),
+        ...(__SITE__ && LIVE ? [sep(), liveShare()] : publishRows()),
+        sep(),
+        menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
+      ];
+    },
+    act(what, ids) {
+      const one = ids[0] ?? "";
+      if (what === "create") newCardInView();
+      else if (what === "runAll") btnRun.click();
+      else if (what === "undo") undo();
+      else if (what === "search") openPalette("");
+      else if (what === "edit") actEdit.click();
+      else if (what === "wire") actWire.click();
+      else if (what === "attach") openMediaDialog(one);
+      else if (what === "run") {
+        for (const id of ids) if (!dock?.multi() || !this.noRun(id)) runCard(id);
+        if (ids.length > 1) showToast("Running the Tinks that can run");
+      } else if (what === "delete") deleteSelection();
+      else if (what === "rename") startBoxTitleEdit(one);
+      else if (what === "kind") openWirePill(one, window.innerWidth / 2, window.innerHeight / 3);
+      else if (what === "reverse") reverseSelectedWire();
+      else if (what === "clear") (selectedCardIds.clear(), renderAll());
+      else if (what === "boxDraw") setBoxDrawMode(false);
+      else if (what === "voice") btnAddVoice?.click();
+    },
+    paint(color, ids, box) {
+      if (box) renderHandlers.onSetBox(box, { color });
+      else paintCards(ids.map((id) => spatialIndex.cardById.get(id)).filter((c): c is Card => Boolean(c)), color as CardColor);
+    },
+    kind(k) {
+      if (!studioOpen || !studioIsNewDraft) return;
+      const words = studioTextarea.value.trim();
+      if (k === "more") {
+        // Every other kind is a command: the slash menu, the words kept after it.
+        if (!words.startsWith("/")) studioTextarea.value = `/${words ? ` ${words}` : ""}`;
+        studioTextarea.setSelectionRange(1, 1);
+        return onStudioTextChanged();
+      }
+      const at = { x: studioDraftPos.x, y: studioDraftPos.y };
+      // A chat takes the words as its title; the others take none, and the words wait as the next new Tink's.
+      closeStudio(false);
+      if (k === "chat") {
+        storeDraft(draftKey(null), null);
+        void createChatCard(at, words);
+      } else if (k === "file") openMediaDialog(null);
+      else (k === "voice" ? btnAddVoice : btnAddSketch)?.click();
+    },
+    hold(t) {
+      if (studioOpen || sketchDrawMode || boxDrawMode || tapWireFromId || pinch || touchSpent || touchPts.size !== 1) return false;
+      if (activeDrag && activeDrag.kind !== "card" && activeDrag.kind !== "pan") return false;
+      // The finger is the long press's now: what it started is undone, and its lift is no tap.
+      abandonDrag();
+      scrollTouch = null;
+      fingerScroll = null;
+      fingerTap = NO_TAP;
+      touchSpent = true;
+      const id = t.closest<HTMLElement>(".field-card")?.dataset.cardId;
+      if (id) {
+        // A long press starts a selection of its own; held again during one, it adds to it.
+        if (!dock?.multi()) selectedCardIds.clear();
+        selectedBoxId = null;
+        selectedCardIds.add(id);
+      }
+      return true;
+    },
+    toast: showToast,
+    rerender: renderAll,
+  }, viewport, document.getElementById("pill-top-left"));
+}
 
 // ---- Card details through one shared popover (no listeners per card) ----
 let popPinned = false;
