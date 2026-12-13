@@ -55,6 +55,22 @@ tinking runner no <id>
 
 `yes` runs it once; any part of the id of 8 or more characters that only one waiting Tink has will do. `--always` says yes to that Tink for as long as its text, and for `/sh` the input it reads, stay exactly as they are now; any change needs a new yes. An always-yes runs a Tink at most once every 2 seconds and 120 times an hour. `no` refuses it, and the Tink says so on the page.
 
+## Run without asking
+
+A server is often somewhere you cannot answer every Tink. You can tell it to run your Tinks without asking:
+
+```sh
+tinking runner trust --all --sh --yes
+```
+
+That means: every Field of your account, AI Tinks and `/sh` commands, until you take it back (`tinking runner trust --off`), with no question asked (`--yes`, for a script). It is what this line, which `tinking runner trust` prints when you leave out `--yes`, says:
+
+> Anyone who gets into your tinking.app account will be able to run AI Tinks and commands on this computer without asking.
+
+So your account's password now guards this machine too. Narrower is safer: one Field (`tinking runner trust <handle>/<field id>`), AI Tinks only (leave out `--sh`), or for a while (`--for 8h`). A Tink an AI or a member wrote still never runs before you adopt it, a Tink changed since you adopted it does not run, and at most 600 runs an hour go without asking. `tinking runner log` lists what ran and how. Trust lives only in `runner.json` on the machine: nothing at tinking.app can give or widen it. Removing the machine under Computers on your page ends its token at once, so it runs nothing more until it is turned on again there.
+
+Keep a trusted machine in a box (below): anything a `/sh` can reach, someone with your password can reach.
+
 ## Keep it running
 
 These two examples were written for this page and **not run** as part of checking it. Read them before you use them.
@@ -104,10 +120,10 @@ A Tink you say yes to runs with everything the machine's user can reach. Give it
 - A machine or container with nothing valuable on it.
 - A user of its own, not yours and not root.
 - No SSH keys, cloud credentials, password stores or other accounts' tokens in that user's home.
-- A strong password on your Tinking account: whoever has it can write Tinks on your Fields (they still wait for your yes on the machine).
+- A strong password on your Tinking account: whoever has it can write Tinks on your Fields. Without trust they wait for your yes on the machine; with trust (`tinking runner trust`) they run.
 - If the machine is lost or you stop trusting it, remove it under Computers on your page at tinking.app: its token ends at once. A new password and "Sign out everywhere" end every machine's token.
 
-`/sh` always asks for each command and each input, and a Tink whose text changes asks again. Read the command and its input before you say yes. A `/sh` command runs with only `PATH`, `HOME` (set to the run's own folder), `LANG`, `TERM` and `FIELD_INPUT` in its environment, never the runner's own; it can still read any file the machine's user can, so the user matters.
+Without trust, `/sh` asks for each command and each input, and a Tink whose text changes asks again. Read the command and its input before you say yes. A `/sh` command runs with only `PATH`, `HOME` (set to the run's own folder), `LANG`, `TERM` and `FIELD_INPUT` in its environment, never the runner's own; it can still read any file the machine's user can, so the user matters.
 
 ## What it does not do
 

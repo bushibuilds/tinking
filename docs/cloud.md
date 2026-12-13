@@ -51,13 +51,33 @@ The computer connects out to tinking.app; nothing connects in. The Field's page 
 
 1. It is a Field of your own account (never one you are a member of).
 2. The Tink is yours: you wrote it, or you adopted it as it stands now. Something an AI or a member wrote never runs before you adopt it.
-3. This computer has your yes for exactly this Tink as written: its text, its options and what an AI Tink sees.
+3. This computer has your yes for exactly this Tink as written: its text, its options and what an AI Tink sees; or you told this computer to run this Field's Tinks without asking ([below](#run-without-asking)).
 
 The yes is asked on the computer, never on the web page. Until you answer, the Tink says WAITING FOR YES ON <computer>, and the computer's page lists it under "Waiting for your yes": the Field, who the Field says wrote the Tink (the service's word, not proof), its whole text with any hidden character shown, and: for `/sh`, the exact command and the input it reads from a wire; for an AI Tink, the program, model and effort it runs with (the Field's defaults included). Answer Yes once, Always for this Tink as written, or No (or `tinking runner yes <id>` in a terminal). Every yes is for that one Tink exactly as it is: a changed text, a changed input to a `/sh`, or a changed model needs a new one. An always-yes runs a Tink at most once every 2 seconds and 120 times an hour. The list of yeses is in `runner.json` in your data folder, readable only by you, and is never sent anywhere.
 
-Each run starts in a new empty folder under `runner/<field>/` in your data folder, at most four at once. A `/sh` command gets only `PATH`, `HOME` (the run's folder), `LANG`, `TERM` and `FIELD_INPUT` as its environment. An AI Tink runs with Claude Code on a copy of the Field on which everything but that Tink counts as someone else's words: the AI gets it as data, and gets no tool that could send it out (WebFetch, WebSearch). A Tink with a `session` option runs only in the local app. While it runs the Tink says TINKING....; then its output shows on every page with the Field open. An AI's answer arrives as new Tinks, marked as the AI program's, waiting for your Adopt like anything an AI writes. If the computer stops answering for a minute in the middle of a run, the Tink says so in one line and nothing runs twice.
+Each run starts in a new empty folder under `runner/<field>/` in your data folder, at most four at once. A `/sh` command gets only `PATH`, `HOME` (the run's folder), `LANG`, `TERM` and `FIELD_INPUT` as its environment. An AI Tink run by a yes runs with Claude Code on a copy of the Field on which everything but that Tink counts as someone else's words: the AI gets it as data, and gets no tool that could send it out (WebFetch, WebSearch). A Tink with a `session` option runs only in the local app. While it runs the Tink says TINKING....; then its output shows on every page with the Field open. An AI's answer arrives as new Tinks, marked as the AI program's, waiting for your Adopt like anything an AI writes. If the computer stops answering for a minute in the middle of a run, the Tink says so in one line and nothing runs twice.
 
 Your page at tinking.app/@<handle> lists your computers under "Computers"; Remove ends one at once. A new password and "Sign out everywhere" end them all; turn the runner on again on each computer.
+
+### Run without asking
+
+You can let a computer run a Field's Tinks without a yes for each one. Trust is given on the computer and kept there, in `runner.json`; nothing the website or the service sends can give it, widen it or make it last longer. On the computer's page (`tinking web`), open the runner and choose "Trust a Field…", or type:
+
+```sh
+tinking runner trust <handle>/<field id>          # that Field's AI Tinks
+tinking runner trust <handle>/<field id> --sh     # and its /sh commands
+tinking runner trust --all --for 8h               # every Field of yours, for 8 hours
+```
+
+Before it changes anything it says, and asks you to type yes:
+
+> Anyone who gets into your tinking.app account will be able to run AI Tinks on this computer without asking.
+
+(with `--sh`: "AI Tinks and commands"). Trusted, an AI Tink you wrote or adopted runs when you press Run or save it, straight to TINKING... with no waiting, and as it would in the local app: with its usual tools, reading the Field with its real authors (what a member or an AI wrote still arrives as untrusted notes, with WebFetch and WebSearch withheld then). Without `--sh` a `/sh` still waits for its own yes; with it, a `/sh` runs with whatever input is wired into it, in its own folder with the same small environment. Everything else is checked as before: your own Field, a Tink you wrote or adopted as it stands, no `session` option, Claude Code only. A trusted run counts toward the same pace as an always-yes (once every 2 seconds and 120 an hour for one Tink) and at most 600 runs an hour on the computer.
+
+The Field's page then says "AI Tinks run without asking on <computer>" or "Runs without asking on <computer>", and your page lists it under Computers: the computer tells the service what it trusts only so that pages can show it. `tinking runner trust` lists what is trusted and until when, `tinking runner trust --off` takes it back, and `tinking runner log` lists what ran, when, and whether by a yes or by trust.
+
+From the website (on your phone, say), the Tinking menu on your own Field has "Ask my computer to trust this Field". That only sends a request, one at a time and ten a day: it appears on the computer in `tinking runner pending` and on its page as "Trust asked for: <Field>. From the website, by the Field's owner session.", and only there is it answered, with `tinking runner trust <field> [--sh] [--for 8h]` or `tinking runner no <id>`. What may run and for how long are chosen on the computer.
 
 Not in this version: files a run writes stay on the computer; `/chat`, `/codex` and `/agy` Tinks; Fields you are a member of; a runner hosted by the service. To run it on a machine that stays on, see [Run Tinking on a server](server.md).
 

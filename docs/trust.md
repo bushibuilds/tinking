@@ -192,6 +192,10 @@ Pure steps are notes, `/data`, `/table`, `/compute`, `?` and `/ask`.
 - **A shared Field** says "You are viewing a shared Field. Nothing here can run or change until you make it yours."
 - **On your computer**, `tinking web` and `tinking mcp` run `/sh` in a shell and start the AI harness's own program (`claude`, `codex`, `agy`) for AI Tinks.
 
+### Your computer and cloud Fields
+
+A cloud Field's `/sh` and AI Tinks run on your own computer's runner, each after your yes there, or without asking where you trusted that computer with `tinking runner trust`. That trust is given on the computer, kept only in its `runner.json`, and covers only Tinks the rules above let run (yours, or adopted as they stand); nothing on tinking.app can give or widen it. See [Run without asking](cloud.md#run-without-asking).
+
 ## Automatic runs
 
 With auto-run on, saving a Tink runs it and what is downstream of it. An AI Tink starts when you save it, adopt it, or a `watch` wire into it fires; an upstream change marks it out of date instead.
