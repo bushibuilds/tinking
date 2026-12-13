@@ -156,6 +156,8 @@ export function createBrowserEngine(opts: BrowserEngineOptions = {}): BrowserEng
         return null;
       }
     },
+    fields: () => store.listFields(),
+    docOf: (field) => (store.listFields().includes(field) ? store.loadReadOnly(field) : null),
     onRemoteChange(cb) {
       remote = cb;
     },

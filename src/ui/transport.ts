@@ -5,6 +5,7 @@ import {
 } from "@modelcontextprotocol/ext-apps";
 import type {
   EnrichedFieldSnapshot,
+  FieldDocument,
   FieldStroke,
   PutBoxInput,
   PutCardInput,
@@ -37,6 +38,9 @@ export interface LocalEngine {
   /** The Field to open when the address names none. */
   defaultField(preferred?: string | null): string;
   assetUrl(assetId: string): string | null;
+  /** This browser's own Fields (the site's app page), for moving them into an account (chrome.ts). */
+  fields?(): string[];
+  docOf?(field: string): FieldDocument | null;
   /** Another tab of this browser changed these stored paths. */
   onRemoteChange(cb: (paths: string[]) => void): void;
   /** Whether this browser is keeping the Fields; called now with the current state, then on each change. */

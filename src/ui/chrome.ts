@@ -7,14 +7,16 @@
 // The doors (the service's CONTRACT, sections 13 and 16): GET /api/fields, GET /api/popular,
 // GET /api/live/:h/:f/share, POST …/visibility, POST …/links, DELETE …/links/:role, DELETE …/members/:name,
 // POST /api/live/:h (a new Field), and the account's forms (sign out, sign out everywhere, delete).
-// On the browser app's page (/app/) it adds Keep in my account: POST /api/live/:h with the Field file, then
-// its files to PUT /api/live/:h/:f/files/:id; which Fields were kept is remembered in this browser only.
+// On the browser app's page (/app/) it moves this browser's Fields into the account once the person says so
+// (POST /api/live/:h with the Field file, then its files to PUT /api/live/:h/:f/files/:id), leaving a pointer
+// in this browser (localStorage) so /app/?field=<id> opens the cloud Field. CONTRACT section 18.
 // A view or edit link's secret exists only in the answer that made it: it is kept in this page's memory for
 // as long as the page is open (to be copied again), never stored, and never shown once the page is gone.
 import type { AskOptions } from "./kit.js";
 import { arrowNav, h } from "./kit.js";
 import type { Visibility } from "./live.js";
 import type { FieldDocument } from "../types.js";
+import type { LocalEngine } from "./transport.js";
 
 /** What the app lends this file (no import of app.ts). */
 export interface ChromeHost {
@@ -27,12 +29,11 @@ export interface ChromeHost {
   copy: (text: string) => Promise<void>;
   palette: () => void;
 }
-/** What the browser app's page (/app/, Fields kept in this browser) lends this file, for Keep in my account. */
+/** What the browser app's page (/app/, Fields kept in this browser) lends this file, to move them into the account. */
 export interface KeepHost {
   field: () => string;
-  title: () => string;
-  /** The Field as the app's own Field file. */
-  doc: () => FieldDocument;
+  /** The engine in the page: this browser's Fields, one of them as the app's own Field file, and its requests (to drop one that moved). */
+  engine: LocalEngine;
   assetUrl: (id: string) => string | null;
   toast: (m: string) => void;
   row: (label: string, run: () => void, cls?: string) => HTMLButtonElement;
@@ -40,10 +41,18 @@ export interface KeepHost {
 }
 export interface ChromeApi {
   setup(host: ChromeHost): void;
-  /** The browser app's page: Keep in my account. */
+  /** The browser app's page: its Fields move into the account (asked once). */
   setupKeep(host: KeepHost): void;
-  /** The Field menu's row for this browser's Field: keep it, open the kept one, or sign in first. */
+  /** The Field menu's rows for this browser's Field: sign in, move it, or where it is. */
   keepRows(close: () => void): HTMLElement[];
+  /** The account's Fields, for the top of the Field switcher on the browser app's page (none signed out). */
+  accountRows(close: () => void): HTMLElement[];
+  /** New Field on the browser app's page: true when it is made in the account (moved), so the page does nothing. */
+  cloudNew(): boolean;
+  /** A browser Field was made: signed out, the line about where it is saved, once. */
+  created(): void;
+  /** /app/?field=<id> for a Field that moved: open it in the account, or sign in first. */
+  openMoved(field: string): void;
   /** The account's rows, for the top of a menu (a phone's ⋯ and More). */
   rows(close: () => void): HTMLElement[];
   openMenu(anchor: HTMLElement): void;
@@ -59,7 +68,7 @@ declare global {
   }
 }
 
-interface Account { name: string | null; email: string | null; plan: boolean; used: { fields: number; bytes: number }; limits: { fields: number; bytes: number } | null }
+interface Account { name: string | null; email: string | null; plan: boolean; tinks: number; limit: number | null; used: { fields: number; bytes: number }; limits: { tinks: number; bytes: number } | null }
 interface MyField { handle: string; field: string; title: string; visibility: Visibility; role: "owner" | "member"; tinks: number; updatedAt: string; url: string }
 interface Share {
   visibility: Visibility; public: boolean; popular: boolean; hidden: boolean;
@@ -352,9 +361,9 @@ function openAccount(): void {
     const name = a.name ?? "";
     const line = (k: string, ...v: Array<Node | string>) => h("div", { class: "chrome-kv" }, h("span", { class: "dialog-label", text: k }), h("span", null, ...v));
     const lim = a.limits;
-    const usage = lim
-      ? `${a.used.fields} of ${lim.fields} Fields · ${bytesText(a.used.bytes)} of ${bytesText(lim.bytes)} of files`
-      : `${plural(a.used.fields, "Field")} · ${bytesText(a.used.bytes)} of files`;
+    const usage = a.limit !== null
+      ? `${a.tinks} of ${a.limit} Tinks · ${plural(a.used.fields, "Field")} · ${bytesText(a.used.bytes)} of ${bytesText(lim?.bytes ?? 0)} of files`
+      : `${plural(a.tinks, "Tink")} · ${plural(a.used.fields, "Field")} · ${bytesText(a.used.bytes)} of files`;
     const plans = h("a", { href: "/plans", text: a.plan ? "Change or cancel it" : "The plans" });
     const out = btn("Sign out");
     out.addEventListener("click", () => postForm("/api/signout"));
@@ -376,8 +385,8 @@ function openAccount(): void {
     body.replaceChildren(
       line("Name", name ? `@${name}` : "Not picked yet"),
       ...(a.email ? [line("Address", a.email)] : []),
-      line("Plan", a.plan ? "A plan: private Fields and invite links" : "Free: public Fields", " · ", plans),
-      line(lim ? "Free limits" : "Used", usage),
+      line("Plan", a.plan ? "A plan: unlimited Tinks and bigger uploads" : "Free: everything, up to 100 Tinks", " · ", plans),
+      line("Used", usage),
       h("div", { class: "chrome-kv" }, h("span", { class: "dialog-label", text: "Sign-in and AI" }),
         h("span", null, h("a", { href: `/@${name}#password`, text: "Change password" }), " · ", h("a", { href: `/@${name}#ai`, text: "AI connections" }))),
       h("div", { class: "chrome-acts" }, h("a", { class: "btn chrome-a", href: "/api/account/download", download: "", text: "Download everything" }), out, all),
@@ -392,7 +401,6 @@ function nowLine(s: Share): string {
   const n = s.members.length;
   const editors = n ? `you and ${plural(n, "person", "people")} who can edit` : "only you";
   if (s.visibility === "public") return `Anyone with its address can read it; ${n ? `you and ${plural(n, "person", "people")} who can edit` : "only you"} can change it.`;
-  if (!s.plan) return "Its plan has ended: only you can open it, to read. Make it public, or take a plan again.";
   if (s.visibility === "invite") return `${editors[0]!.toUpperCase()}${editors.slice(1)}${s.links.view ? ", and anyone holding the view link," : ""} can open it${s.links.edit ? "; whoever opens the edit link and signs in can edit it" : ""}.`;
   return n ? `Only you and ${plural(n, "person", "people")} who can edit can open it.` : "Only you can open it.";
 }
@@ -437,17 +445,11 @@ function openShare(): void {
     const focusWas = (document.activeElement as HTMLElement | null)?.dataset?.k;
     const group = h("div", { class: "chrome-vis", role: "radiogroup", "aria-label": "Who can see it" });
     for (const [v, name, what] of OPTS) {
-      const needs = v !== "public" && !sv.plan;
       const b = h("button", { type: "button", class: "seg-btn chrome-opt", role: "radio", "aria-checked": String(sv.visibility === v), "data-k": `vis-${v}` },
-        h("span", { class: "chrome-opt-n", text: name }), h("span", { class: "chrome-opt-w", text: needs ? `${what} Needs a plan.` : what }));
+        h("span", { class: "chrome-opt-n", text: name }), h("span", { class: "chrome-opt-w", text: what }));
       b.tabIndex = sv.visibility === v ? 0 : -1;
       b.addEventListener("click", () => {
         if (sv.visibility === v) return;
-        if (needs) {
-          plan.hidden = false;
-          plan.querySelector("a")?.focus();
-          return;
-        }
         void act(() => post(`${fieldPath()}/visibility`, { visibility: v }));
       });
       group.append(b);
@@ -461,9 +463,7 @@ function openShare(): void {
       e.preventDefault();
       opts[(i + d + opts.length) % opts.length]!.focus();
     });
-    const plan = h("p", { class: "chrome-note" }, "Private and Invite come with a plan. Public is free. ", h("a", { href: "/plans", text: "The plans" }));
-    plan.hidden = sv.plan;
-    const parts: HTMLElement[] = [group, h("p", { class: "chrome-now", role: "status", text: nowLine(sv) }), plan];
+    const parts: HTMLElement[] = [group, h("p", { class: "chrome-now", role: "status", text: nowLine(sv) })];
 
     if (sv.visibility === "invite") {
       const seg = h("div", { class: "menu-seg chrome-seg", role: "group", "aria-label": "What the link lets them do" });
@@ -525,6 +525,7 @@ function openShare(): void {
 
 // ---- Its own CSS, added once ----
 const CSS = `dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
+.menu>.menu-list{flex-shrink:0;max-height:min(300px,35vh)}
 .chrome-dialog .btn{min-height:36px;padding:6px 12px;font-size:13px}
 .chrome-dialog .chrome-x{min-height:30px;padding:3px 10px;font-weight:600}
 .chrome-row{display:flex;gap:8px;align-items:center}
@@ -590,32 +591,64 @@ function runnerLine(): void {
 }
 
 /** Runs when /app/chrome.js loads. */
-// ---------- Keep in my account (the browser app's page) ----------
+// ---------- This browser's Fields move into the account (the browser app's page) ----------
 
 let keepHost: KeepHost | null = null;
+/** Kept by the earlier Keep in my account (the browser copy stays): { field: { h, f } }. */
 const KEPT = "tinking-kept";
-/** Which of this browser's Fields were kept, and where: { field: { h, f } }, in this browser only. */
-const keptMap = (): Record<string, { h: string; f: string }> => {
+/** Moved: the browser copy is gone, this pointer opens the cloud Field: { field: { h, f } }. */
+const MOVED = "tinking-moved";
+const ANSWER = (name: string) => `tinking-move:${name}`;
+const SIGNED_OUT_LINE = "Saved in this browser only. Sign in to keep it everywhere.";
+const FULL_LINE = "In this browser only: your account is full";
+const read = <T>(k: string, d: T): T => {
   try {
-    return JSON.parse(localStorage.getItem(KEPT) || "{}") || {};
+    return (JSON.parse(localStorage.getItem(k) || "null") as T) ?? d;
   } catch {
-    return {};
+    return d;
   }
 };
+const write = (k: string, v: unknown) => {
+  try {
+    localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));
+  } catch {
+    // Storage unavailable: asked again next time.
+  }
+};
+type Where = Record<string, { h: string; f: string }>;
+/** Fields that did not fit in the account this time (not moved, never dropped). */
+const full = new Set<string>();
+let moving = false;
+const signInBack = (field: string) => `/signin?back=${enc(`/app/?field=${field}`)}`;
+const signedIn = () => (me && me.name ? me.name : null);
 
 function keepRows(close: () => void): HTMLElement[] {
   const k = keepHost;
   if (!k || me === null) return [];
   const row = (label: string, run: () => void) => k.row(label, () => (close(), run()));
-  if (me === false || !me.name) return [row("Sign in to keep this in your account", () => location.assign(`/signin?back=${enc(`/app/?field=${k.field()}`)}`))];
-  const name = me.name;
-  const was = keptMap()[k.field()];
+  const field = k.field();
+  const name = signedIn();
+  if (!name) return [row(SIGNED_OUT_LINE, () => location.assign(signInBack(field)))];
+  const was = read<Where>(KEPT, {})[field];
   if (was && was.h === name) return [row("In your account: open it", () => location.assign(`/@${enc(was.h)}/${enc(was.f)}`))];
-  return [row("Keep in my account", () => void keep(name))];
+  if (full.has(field)) return [h("div", { class: "menu-label", text: FULL_LINE })];
+  return [row("Move to my account", () => void moveNow(name, field))];
 }
 
+function accountRows(close: () => void): HTMLElement[] {
+  const k = keepHost;
+  if (!k || !me || !me.name || !me.fields.length) return [];
+  return [
+    h("div", { class: "menu-label", text: "In your account" }),
+    ...me.fields.map((f) => k.row(f.role === "owner" ? f.title : `${f.title} (@${f.handle})`, () => (close(), location.assign(f.url)))),
+    h("div", { class: "menu-label", text: "In this browser" }),
+  ];
+}
+
+const docOf = (field: string) => keepHost?.engine.docOf?.(field) ?? null;
+
 /** Every file the Field points at (attachments and link previews), as publishing counts them. */
-function filesOf(doc: ReturnType<KeepHost["doc"]>): string[] {
+function filesOf(doc: FieldDocument): string[] {
   const ids = new Set<string>();
   for (const c of doc.cards) {
     for (const a of c.meta?.attachments ?? []) if (a.assetId) ids.add(a.assetId);
@@ -624,31 +657,27 @@ function filesOf(doc: ReturnType<KeepHost["doc"]>): string[] {
   return [...ids];
 }
 
-async function keep(name: string): Promise<void> {
+/**
+ * One browser Field into the account: a private cloud Field with the same Tinks, boxes and wires (the keep
+ * door), then its files. Only when all of it is stored is the browser copy dropped and a pointer left.
+ * "moved", "kept" (a file did not go up, or the Field changed meanwhile: the browser copy stays), "full", or a line.
+ */
+async function moveOne(name: string, field: string): Promise<string> {
   const k = keepHost!;
-  const field = k.field();
-  const doc = k.doc();
-  const body = { title: k.title(), field: doc };
-  k.toast("Keeping it in your account…");
+  const doc = docOf(field);
+  if (!doc) return "That Field is not in this browser.";
   let made: { url: string; field: string };
   try {
-    made = await post(`/api/live/${enc(name)}`, body);
+    made = await post(`/api/live/${enc(name)}`, { title: doc.title || field, field: doc });
   } catch (e) {
-    const b = (e as { body?: { askPublic?: boolean } }).body;
-    if (!b?.askPublic) return k.toast(e instanceof Error ? e.message : String(e));
-    const yes = await k.ask({ title: "Keep it as a public Field?", message: (e as Error).message, ok: "Keep it public", cancel: "Not now" });
-    if (yes !== true) return;
-    try {
-      made = await post(`/api/live/${enc(name)}`, { ...body, public: true });
-    } catch (e2) {
-      return k.toast(e2 instanceof Error ? e2.message : String(e2));
+    if ((e as { status?: number }).status === 402) {
+      full.add(field);
+      return "full";
     }
+    return e instanceof Error ? e.message : String(e);
   }
-  const kept = keptMap();
-  kept[field] = { h: name, f: made.field };
-  localStorage.setItem(KEPT, JSON.stringify(kept));
-  // The files this browser holds go after, to the Field's file door (as publishing sends them).
-  const missed: string[] = [];
+  full.delete(field);
+  let missed = 0;
   for (const id of filesOf(doc)) {
     try {
       const url = k.assetUrl(id);
@@ -659,13 +688,123 @@ async function keep(name: string): Promise<void> {
       const r = await fetch(`/api/live/${enc(name)}/${enc(made.field)}/files/${enc(id)}`, { method: "PUT", body: buf, headers: { "content-type": blob.type || "application/octet-stream", "x-sha256": sha } });
       if (!r.ok) throw new Error(String(r.status));
     } catch {
-      missed.push(id);
+      missed++;
     }
   }
-  const go = () => location.assign(`/@${enc(name)}/${enc(made.field)}`);
-  if (!missed.length) return go();
-  k.toast(`Kept, but ${plural(missed.length, "file")} did not come along. ${missed.length === 1 ? "Its Tink shows" : "Their Tinks show"} where ${missed.length === 1 ? "it was" : "they were"}.`);
-  window.setTimeout(go, 3000);
+  const now = docOf(field);
+  if (missed || !now || now.revision !== doc.revision) {
+    // Not a move: the browser copy stays (nothing is lost), and its menu opens the copy in the account.
+    write(KEPT, { ...read<Where>(KEPT, {}), [field]: { h: name, f: made.field } });
+    return missed ? `kept:${missed}` : "kept:0";
+  }
+  write(MOVED, { ...read<Where>(MOVED, {}), [field]: { h: name, f: made.field } });
+  await k.engine.request("app_sync", { action: "delete_field", field });
+  return "moved";
+}
+
+/** The ones that can move now: this browser's own Fields with something in them, not moved or kept already. */
+function movable(): Array<{ field: string; tinks: number }> {
+  const k = keepHost!;
+  const moved = read<Where>(MOVED, {}), kept = read<Where>(KEPT, {});
+  const out: Array<{ field: string; tinks: number }> = [];
+  for (const field of k.engine.fields?.() ?? []) {
+    if (field === "hello" || moved[field] || kept[field]) continue;
+    const d = docOf(field);
+    if (d && (d.cards.length || d.boxes.length || d.strokes?.length)) out.push({ field, tinks: d.cards.length });
+  }
+  // Smallest first, so as many as possible fit in a free account's 100 Tinks.
+  return out.sort((a, b) => a.tinks - b.tinks);
+}
+
+/** Moves them all (asked once per account in this browser; then on every visit), smallest first. */
+async function moveAll(): Promise<void> {
+  const k = keepHost;
+  const name = signedIn();
+  if (!k || !name || moving) return;
+  const answer = localStorage.getItem(ANSWER(name));
+  if (answer === "no") return;
+  const todo = movable();
+  if (!todo.length) return;
+  const asked = answer !== "yes";
+  if (asked) {
+    const n = todo.length;
+    const yes = await k.ask({ title: `Move the ${n === 1 ? "Field" : `${n} Fields`} in this browser into your account?`, message: "They stay private.", ok: "Move them", cancel: "Not these" });
+    write(ANSWER(name), yes === true ? "yes" : "no");
+    if (yes !== true) return;
+  }
+  moving = true;
+  const current = k.field();
+  let movedN = 0, keptN = 0, fullN = 0;
+  try {
+    for (const { field } of todo) {
+      if (fullN) { full.add(field); fullN++; continue; }
+      const r = await moveOne(name, field);
+      if (r === "moved") movedN++;
+      else if (r === "full") fullN++;
+      else if (r.startsWith("kept:")) keptN++;
+    }
+  } finally {
+    moving = false;
+  }
+  const parts = [
+    movedN ? `Moved ${plural(movedN, "Field")} into your account.` : "",
+    keptN ? `${plural(keptN, "Field")} copied, but not every file came along: the browser copy stays.` : "",
+    // Said when something moved or the person just answered (not on every visit while the account is full).
+    fullN && (movedN || keptN || asked) ? `${plural(fullN, "Field")} ${fullN === 1 ? "stays" : "stay"} in this browser only: your account is full.` : "",
+  ].filter(Boolean);
+  if (parts.length) k.toast(parts.join(" "));
+  const there = read<Where>(MOVED, {})[current];
+  // The open Field moved: it opens in the account. Else the page reads its Fields again (the list changed).
+  window.setTimeout(() => (there ? location.replace(`/@${enc(there.h)}/${enc(there.f)}`) : movedN && location.reload()), parts.length ? 2500 : 0);
+}
+
+/** Move to my account, for one Field still in this browser. */
+async function moveNow(name: string, field: string): Promise<void> {
+  const k = keepHost!;
+  k.toast("Moving it into your account…");
+  const r = await moveOne(name, field);
+  if (r === "moved") {
+    const to = read<Where>(MOVED, {})[field]!;
+    return location.assign(`/@${enc(to.h)}/${enc(to.f)}`);
+  }
+  if (r === "full") return k.toast(`${FULL_LINE}. A plan removes the limit.`);
+  if (r.startsWith("kept:")) return k.toast(r === "kept:0" ? "It changed while it moved: the browser copy stays, and a copy is in your account." : `Copied, but ${plural(Number(r.slice(5)), "file")} did not come along: the browser copy stays.`);
+  k.toast(r);
+}
+
+function cloudNew(): boolean {
+  const k = keepHost;
+  const name = signedIn();
+  if (!k || !name || localStorage.getItem(ANSWER(name)) !== "yes") return false;
+  void k.ask({
+    title: "New Field",
+    input: { label: "Name", placeholder: "Pricing ideas" },
+    ok: "Create Field",
+    submit: async (v) => {
+      try {
+        const made = await post<{ url: string; field: string }>(`/api/live/${enc(name)}`, { title: v.trim() || "Untitled" });
+        location.assign(`/@${enc(name)}/${enc(made.field)}`);
+        return null;
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      }
+    },
+  });
+  return true;
+}
+
+function created(): void {
+  if (me !== false || localStorage.getItem("tinking-saved-line")) return;
+  write("tinking-saved-line", "1");
+  keepHost?.toast(SIGNED_OUT_LINE);
+}
+
+function openMoved(field: string): void {
+  const to = read<Where>(MOVED, {})[field];
+  void whoAmI().then(() => {
+    if (!to) return location.replace("/app/");
+    location.replace(signedIn() ? `/@${enc(to.h)}/${enc(to.f)}` : signInBack(field));
+  });
 }
 
 export function registerChrome(): void {
@@ -681,9 +820,13 @@ export function registerChrome(): void {
     },
     setupKeep(x) {
       keepHost = x;
-      void whoAmI();
+      void whoAmI().then(moveAll);
     },
     keepRows,
+    accountRows,
+    cloudNew,
+    created,
+    openMoved,
     rows,
     openMenu,
     openShare,
