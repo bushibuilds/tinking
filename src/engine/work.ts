@@ -44,7 +44,7 @@ export type PatternMatcher = (
 ) => { found: boolean; steps: number } | { refused: "unsupported" | "too-much" };
 
 /** Units for each Tink a run works out, whatever it does (where work is counted). */
-export const TINK_WORK = 50;
+export const TINK_WORK = 2_000;
 export const OUTPUT_LIMITS = { valueChars: 60_000, runChars: 1_000_000 } as const;
 export const MATCH_LIMITS = { stepsPerMatch: 2_000_000, stepsPerRun: 4_000_000 } as const;
 export const UNTRUSTED_PATTERN_NOTE = "Uses a pattern. Adopt it to work it out.";
@@ -96,6 +96,14 @@ export function setWorkGuard(guard: WorkGuard | null): WorkGuard | null {
 
 const tooMuch = () => new WorkStopped("budget", "Stopped: too much to work out here.");
 
+/** Work is being counted (a guard is set). */
+export function workCounted(): boolean {
+  return active !== null;
+}
+
+/** Units for each comparison of text in a sort (where work is counted). */
+export const SORT_TEXT_UNITS = 2;
+
 /** Spends n units of work; with no guard, nothing. */
 export function spendWork(n: number): void {
   if (!active) return;
@@ -136,19 +144,26 @@ export function readValue(v: unknown, times = 1): void {
   spendWork(times * (nodes + Math.ceil(chars / 64)));
 }
 
-/** Rows copied into an expression's names (where work is counted): twelve units a name. */
+/**
+ * Rows copied into an expression's names (where work is counted): a unit a name, eight a name for a row of
+ * more than 64 names (an object that large is slow to copy).
+ */
 export function spendNames(v: unknown): void {
   if (!active) return;
   const rows = Array.isArray(v) ? v : [v];
-  let names = 0;
+  let units = 0;
   for (const r of rows) {
-    if (r !== null && typeof r === "object" && !Array.isArray(r)) for (const _ in r) names++;
-    if (names >= 4096) {
-      spendWork(names * 12);
-      names = 0;
+    if (r !== null && typeof r === "object" && !Array.isArray(r)) {
+      let names = 0;
+      for (const _ in r) names++;
+      units += names > 64 ? names * 8 : names;
+    }
+    if (units >= 4096) {
+      spendWork(units);
+      units = 0;
     }
   }
-  spendWork(names * 12);
+  spendWork(units);
 }
 
 /**
@@ -182,7 +197,7 @@ export function countedMatch(pattern: string, text: string): boolean | undefined
     throw new WorkStopped("pattern", standing!.stopNote);
   }
   if (active) active.steps = used + r.steps;
-  spendWork(2 + (r.steps >> 4)); // the matcher's steps are work too: one budget for the run
+  spendWork(2 + (r.steps >> 2)); // the matcher's steps are work too: one budget for the run
   readChars(text.length + pattern.length);
   return r.found;
 }

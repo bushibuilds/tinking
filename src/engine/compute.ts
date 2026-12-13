@@ -9,7 +9,7 @@ import {
   type ExprDiagnostics,
 } from "./expr.js";
 import { readAssetBuffer } from "./media.js";
-import { makeChars, readChars, readValue, spendNames, spendWork, WorkStopped } from "./work.js";
+import { makeChars, readChars, readValue, SORT_TEXT_UNITS, spendNames, spendWork, workCounted, WorkStopped } from "./work.js";
 
 const FORBIDDEN_PROPS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -556,6 +556,46 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
   return runPipeline(pipeline, input, null);
 }
 
+let collator: Intl.Collator | null = null;
+
+/**
+ * The sort step where work is counted: the order the comparator below gives (nulls first, numbers by
+ * value when both are numbers, else text as localeCompare orders it, ties kept), with each key read once.
+ */
+function sortCounted(arr: unknown[], field: string | undefined, desc: boolean): unknown[] {
+  const n = arr.length;
+  const keys = arr.map((r) => {
+    const v = getField(r, field);
+    const num = Number(v);
+    return { r, nil: v == null, num, isNum: !Number.isNaN(num) && typeof v !== "boolean", v, text: null as string | null };
+  });
+  if (n > 1) {
+    let chars = 0, texts = 0;
+    for (const k of keys) {
+      if (k.nil) continue;
+      if (!k.isNum) texts++;
+      k.text = String(k.v);
+      chars += k.text.length;
+    }
+    const compares = n * Math.ceil(Math.log2(n));
+    // A comparison of two numbers is cheap; one of text goes through the collator, by its length.
+    spendWork(compares >> 2);
+    if (texts > 0) {
+      spendWork(compares * SORT_TEXT_UNITS);
+      readChars(Math.ceil(chars / n) * compares);
+    }
+  }
+  const coll = (collator ??= new Intl.Collator());
+  keys.sort((a, b) => {
+    if (a.nil && b.nil) return 0;
+    if (a.nil) return desc ? 1 : -1;
+    if (b.nil) return desc ? -1 : 1;
+    const cmp = a.isNum && b.isNum ? a.num - b.num : coll.compare((a.text ??= String(a.v)), (b.text ??= String(b.v)));
+    return desc ? -cmp : cmp;
+  });
+  return keys.map((k) => k.r);
+}
+
 function runPipeline(pipeline: string, input: unknown, check: StageChecker | null): unknown {
   const stages = splitPipelineStages(pipeline);
   let current: unknown = input;
@@ -570,9 +610,9 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
     const op = match[1]!.toLowerCase();
     const arg = (match[2] ?? "").trim();
     // Where work is counted (work.ts): a step reads its whole input once (a sort, its keys more: below);
-    // a filter, a map or a calc copies each row into its names once more, twelve units a name.
-    spendWork(256);
-    readValue(current, op === "filter" || op === "map" || op === "calc" ? 2 : 1);
+    // a filter, a map or a calc copies each row into its names once more.
+    spendWork(32);
+    readValue(current);
     if (op === "filter" || op === "map" || op === "calc") spendNames(current);
 
     switch (op) {
@@ -608,16 +648,11 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
           field = field.slice(0, -3).trim();
         }
         check?.column(field || undefined, current);
-        // Where work is counted: about rows times log2(rows) comparisons, each reading two keys.
-        if (arr.length > 1) {
-          const times = Math.ceil(Math.log2(arr.length));
-          let keyChars = 0;
-          for (const r of arr) {
-            const v = getField(r, field || undefined);
-            if (typeof v === "string") keyChars += v.length;
-          }
-          spendWork((arr.length * times) >> 2);
-          readChars(keyChars * times);
+        if (workCounted()) {
+          // Where work is counted: each row's key made ready once (its number, its text), compared with one
+          // collator; the same order as below, and the comparisons charged for what they cost first.
+          current = sortCounted(arr, field || undefined, desc);
+          break;
         }
         arr.sort((a, b) => {
           const va = getField(a, field || undefined);
@@ -646,7 +681,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
           .filter(Boolean);
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
         for (const f of fields) check?.column(f, current);
-        spendWork((arr.length * fields.length) >> 1);
+        spendWork(arr.length * fields.length * 2);
         current = arr.map((item) => {
           if (!isPlainObject(item)) return item;
           const out: Record<string, unknown> = {};
@@ -834,6 +869,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
           }
         }
         if (Array.isArray(current)) {
+          spendWork(current.length * 8);
           current = current.map((item) => renderTemplate(tpl, item));
         } else {
           current = renderTemplate(tpl, current);

@@ -9,10 +9,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { FieldStore } from "../src/engine/index.js";
-import { setWorkBounds, PATTERN_NEEDS_COMPUTER, UNTRUSTED_PATTERN_NOTE, type PatternMatcher } from "../src/engine/work.js";
+import { runComputePipeline } from "../src/engine/compute.js";
+import { setWorkBounds, withWorkGuard, PATTERN_NEEDS_COMPUTER, UNTRUSTED_PATTERN_NOTE, type PatternMatcher } from "../src/engine/work.js";
 
 const NOTE = "Stopped: too much to work out here. Run it on your computer.";
-const PURE = { maxSteps: 200, maxWork: 600_000, maxText: 60_000, stopNote: NOTE };
+const PURE = { maxSteps: 200, maxWork: 1_000_000, maxText: 60_000, stopNote: NOTE };
 const AI = "agent:test";
 /** A stand-in for the host's matcher: the platform's answer on plain patterns, counted; the rest refused. */
 const calls: string[] = [];
@@ -22,7 +23,7 @@ const MATCH: PatternMatcher = (p, t, max) => {
   if (/\([^)]*[+*]\)[+*]/.test(p) || p.length * (t.length + 1) > max) return { refused: "too-much" };
   return { found: new RegExp(p).test(t), steps: p.length * (t.length + 1) };
 };
-const BOUNDS = { maxWork: 600_000, stopNote: NOTE, match: MATCH };
+const BOUNDS = { maxWork: 1_000_000, stopNote: NOTE, match: MATCH };
 
 function withStore(fn: (store: FieldStore) => Promise<void>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tk-pure-"));
@@ -94,9 +95,9 @@ describe("pure steps", () => {
         cards: [{ id: "d", text: `/data\nk,v\n${rows}` }, { id: "a", text: "/compute filter v > 3 | sum v" }, { id: "b", text: "/compute filter v > 5 | sum v" }, { id: "z", text: "/compute count" }],
         wires: [{ fromId: "d", toId: "a", kind: "flow" }, { fromId: "a", toId: "b", kind: "flow" }, { fromId: "b", toId: "z", kind: "flow" }],
       });
-      await store.reactToChange("w", { changedCardIds: ["d"], origin: "commit", pure: { ...PURE, maxWork: 2000 } });
+      await store.reactToChange("w", { changedCardIds: ["d"], origin: "commit", pure: { ...PURE, maxWork: 10_000 } });
       assert.equal(cardOf(store, "w", "d").status, "ran");
-      assert.equal(cardOf(store, "w", "a").meta?.notice, NOTE, "the filter over 2,000 rows is past 2,000 units");
+      assert.equal(cardOf(store, "w", "a").meta?.notice, NOTE, "the filter over 2,000 rows is past 10,000 units");
       assert.notEqual(cardOf(store, "w", "z").status, "ran");
     });
   });
@@ -177,6 +178,17 @@ describe("pure steps", () => {
       await store.reactToChange("t", { changedCardIds: ["d", "c"], origin: "commit", pure: PURE });
       assert.equal(cardOf(store, "t", "c").meta?.notice, NOTE);
     });
+  });
+
+  it("a sort where work is counted gives exactly the local order: numbers, accented text, empty and missing values, ties", () => {
+    const keys: unknown[] = [10, "9", "abc", "Émile", "émile", "emile", "", null, undefined, true, false, "10", " 3", "ß", "ss", "z", "Z", 2.5, "2.50", "Ångström", "ångström", "zebra", "Zebra", 0, -1, "-1", "1e3", "NaN", "é", "e", "ä", "a", [1], { x: 1 }, 10, "abc", "", "Émile"];
+    const rows = keys.map((k, i) => (k === undefined ? { id: i } : { id: i, k }));
+    const scalars = keys.filter((k) => k !== undefined);
+    for (const [pipe, input] of [["sort k", rows], ["sort -k", rows], ["sort k desc", rows], ["sort", scalars], ["sort -", scalars], ["sort id | sort k", rows]] as const) {
+      const local = JSON.stringify(runComputePipeline(pipe, input));
+      const counted = JSON.stringify(withWorkGuard({ left: 1e12, patterns: true }, () => runComputePipeline(pipe, input)));
+      assert.equal(counted, local, pipe);
+    }
   });
 
   it("a step reads its whole input: thousands of dedupes or sorts on long rows stop within the budget", async () => {
