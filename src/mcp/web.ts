@@ -325,6 +325,9 @@ export async function startWebServer(opts: {
         res.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
+          // No other page may put this one in a frame: a press on Run or Adopt here runs on this computer.
+          "X-Frame-Options": "DENY",
+          "Content-Security-Policy": "frame-ancestors 'none'",
         });
         res.end(html);
         return;

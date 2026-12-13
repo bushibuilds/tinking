@@ -825,7 +825,7 @@ export function formatInlineMarkdown(line: string): string {
     return `\u0000CS${idx}\u0000`;
   });
   const urlTokens: string[] = [];
-  prepped = prepped.replace(/https?:\/\/[^\s<>"')\]]+/g, (match) => {
+  prepped = prepped.replace(/https?:\/\/[^\s<>"')\]\u0000]+/g, (match) => {
     const idx = urlTokens.push(match) - 1;
     return `\u0000URL${idx}\u0000`;
   });

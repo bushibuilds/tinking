@@ -3626,7 +3626,20 @@ export class FieldStore {
     const now = new Date().toISOString();
     const defaultAuthor: Author = ops.author ?? "user";
 
-    // Deletes first
+    // Deletes first. A locked Tink is the person's to remove: an agent's batch may not delete it,
+    // its box, or a wire that touches it.
+    if (ops.author && ops.author !== "user") {
+      const lockedCards = new Set(doc.cards.filter((c) => c.locked).map((c) => c.id));
+      const lockedBoxes = new Set(doc.boxes.filter((b) => b.locked).map((b) => b.id));
+      for (const id of ops.deleteCardIds ?? []) if (lockedCards.has(id)) throw new Error(`Card is locked: ${id}`);
+      for (const id of ops.deleteBoxIds ?? []) if (lockedBoxes.has(id)) throw new Error(`Box is locked: ${id}`);
+      if (ops.deleteWireIds?.length && lockedCards.size) {
+        const del = new Set(ops.deleteWireIds);
+        for (const w of doc.wires) {
+          if (del.has(w.id) && (lockedCards.has(w.fromId) || lockedCards.has(w.toId))) throw new Error(`Card is locked: ${lockedCards.has(w.fromId) ? w.fromId : w.toId}`);
+        }
+      }
+    }
     if (ops.deleteWireIds?.length) {
       const del = new Set(ops.deleteWireIds);
       doc.wires = doc.wires.filter((w) => !del.has(w.id));
