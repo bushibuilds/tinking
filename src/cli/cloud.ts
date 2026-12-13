@@ -49,8 +49,11 @@ export class CloudRefusal extends Error {
 
 export interface CloudConfig {
   api: string;
+  /** The owner key, or "" when signed in by name and password. */
   key: string;
   handle: string;
+  /** The session token from a sign-in by name and password (sent as the service's session cookie). */
+  session?: string;
 }
 
 export interface PublishedEntry {
@@ -86,18 +89,20 @@ export function readCloud(dataDir: string): CloudConfig | null {
     return null;
   }
   if (!j || typeof j !== "object") return null;
-  const { api, key, handle } = j as Record<string, unknown>;
+  const { api, key, handle, session } = j as Record<string, unknown>;
   if (typeof api !== "string" || typeof key !== "string" || typeof handle !== "string") return null;
-  if (!key || !HANDLE_RE.test(handle)) return null;
+  const hasSession = typeof session === "string" && /^[0-9a-f]{64}$/.test(session);
+  if ((!key && !hasSession) || !HANDLE_RE.test(handle)) return null;
   try {
-    return { api: normalizeApi(api), key, handle };
+    return { api: normalizeApi(api), key, handle, ...(hasSession ? { session: session as string } : {}) };
   } catch {
     return null;
   }
 }
 
 export function writeCloud(dataDir: string, cfg: CloudConfig): void {
-  writeAtomic(cloudPath(dataDir), `${JSON.stringify({ api: cfg.api, key: cfg.key, handle: cfg.handle }, null, 2)}\n`, 0o600);
+  const out = { api: cfg.api, key: cfg.key, handle: cfg.handle, ...(cfg.session ? { session: cfg.session } : {}) };
+  writeAtomic(cloudPath(dataDir), `${JSON.stringify(out, null, 2)}\n`, 0o600);
 }
 
 export function readPublished(dataDir: string): Record<string, PublishedEntry> {
@@ -226,6 +231,8 @@ async function readCapped(res: Response, cap: number, sentence: string): Promise
 
 interface CallOpts {
   key?: string;
+  /** A session from a sign-in by name and password: sent as the service's cookie, with its Origin. */
+  session?: string;
   body?: Uint8Array | string;
   headers?: Record<string, string>;
   timeoutMs?: number;
@@ -238,6 +245,10 @@ async function call(url: string, method: string, o: CallOpts = {}): Promise<Answ
   const host = new URL(url).host;
   const headers: Record<string, string> = { ...(o.headers ?? {}) };
   if (o.key) headers.authorization = `Bearer ${o.key}`;
+  if (o.session) {
+    headers.cookie = `__Host-tinking=${o.session}`;
+    headers.origin = new URL(url).origin;
+  }
   const timeoutMs = o.timeoutMs ?? cloudNet.timeoutMs;
   for (let attempt = 0; ; attempt++) {
     try {
@@ -315,6 +326,34 @@ export async function login(dataDir: string, opts: { key: string; api?: string }
   const handle = jsonOf(a)?.handle;
   if (typeof handle !== "string" || !HANDLE_RE.test(handle)) throw new CloudRefusal(502, "The service did not say whose key it is.");
   writeCloud(dataDir, { api, key, handle });
+  return handle;
+}
+
+/** The words the service says for a wrong pair; said here too when it says nothing readable. */
+export const WRONG_PAIR = "That name and password do not match.";
+
+/**
+ * Sign in by name (or e-mail) and password: the service's /api/signin/password, which answers the same
+ * session a browser gets (its cookie, 30 days). Only the session is kept, in cloud.json (0600); the password
+ * is sent once and never written, printed or put in a message.
+ */
+export async function loginWithPassword(dataDir: string, opts: { name: string; password: string; api?: string }): Promise<string> {
+  const api = normalizeApi(opts.api ?? DEFAULT_API);
+  const name = String(opts.name ?? "").trim();
+  const password = String(opts.password ?? "");
+  if (!name || !password) throw new CloudRefusal(400, WRONG_PAIR);
+  const a = await call(`${api}/api/signin/password`, "POST", {
+    body: JSON.stringify({ name, password }),
+    headers: { "content-type": "application/json", origin: api },
+  });
+  if (a.status === 401 || a.status === 400) throw new CloudRefusal(401, WRONG_PAIR);
+  if (a.status !== 200) throw failure(a, password);
+  const handle = jsonOf(a)?.handle;
+  if (handle === null) throw new CloudRefusal(409, `Pick your name first: ${api}/signin/name, then sign in again.`);
+  const cookies = typeof a.headers.getSetCookie === "function" ? a.headers.getSetCookie() : [a.headers.get("set-cookie") ?? ""];
+  const session = cookies.map((c) => /^__Host-tinking=([0-9a-f]{64});/.exec(c)?.[1]).find(Boolean);
+  if (typeof handle !== "string" || !HANDLE_RE.test(handle) || !session) throw new CloudRefusal(502, "The service did not say who signed in.");
+  writeCloud(dataDir, { api, key: "", handle, session });
   return handle;
 }
 
