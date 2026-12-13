@@ -116,54 +116,129 @@ export function readChars(n: number): void {
   if (active) spendWork(Math.ceil(n / 64));
 }
 
+/** Steps a `/compute` may hold where work is counted. */
+export const MAX_STEPS = 100;
+export const TOO_MANY_STEPS = `A /compute can hold ${MAX_STEPS} steps at most.`;
+
 /**
- * A step reads its whole input (where work is counted): a unit for every item (a value, a key) and for
- * every 64 characters of text and keys, `times` over (a sort reads its rows about log2(rows) times). Spent as it walks,
- * so a big value stops the walk itself.
+ * Writing a value out (stored, sent, hashed, made text): a unit for every 12 characters of what is written,
+ * counted as its JSON with an entry (a value in a list, a name and its value in an object) as 32 and the
+ * indent of each entry by its depth, as a Field is kept (written with an indent, so deep values cost more).
  */
-export function readValue(v: unknown, times = 1): void {
-  if (!active) return;
-  let chars = 0, nodes = 0;
-  const stack: unknown[] = [v];
-  while (stack.length > 0) {
-    const x = stack.pop();
-    nodes++;
-    if (typeof x === "string") chars += x.length;
-    else if (Array.isArray(x)) for (const y of x) stack.push(y);
-    else if (x !== null && typeof x === "object") {
-      for (const [k, y] of Object.entries(x)) {
-        chars += k.length;
-        stack.push(y);
+export const OUT_CHARS = 12;
+const ENTRY_CHARS = 32;
+/** The most one value written out may cost (about four of the largest tables a Tink can hold). */
+const MAX_OUTPUT = 4_000_000;
+
+interface Size {
+  /** Characters, an entry as 32 more. */
+  w: number;
+  /** Entries in all. */
+  e: number;
+  /** Depths of all entries, summed (each one level deeper than what holds it). */
+  d: number;
+}
+
+// What is known of values already seen (where work is counted). Values are never changed once made, so
+// each is measured once, when it is first written out, and never walked again.
+const sizes = new WeakMap<object, Size>();
+const nameCounts = new WeakMap<object, number>();
+
+const leafSize = (x: unknown): number => (typeof x === "string" ? x.length + 2 : 6);
+const weight = (s: Size): number => s.w + 2 * s.d;
+
+/**
+ * What writing v out costs, in characters (see OUT_CHARS), where work is counted (else 0). An object is
+ * measured once ever, a unit an entry, and what it holds that is already known is not walked again: so a
+ * value that holds another many times is counted at its full size without being walked more than once.
+ */
+export function sizeOf(v: unknown): number {
+  if (!active) return 0;
+  if (v === null || typeof v !== "object") return leafSize(v);
+  const known = sizes.get(v);
+  if (known !== undefined) return weight(known);
+  const todo: object[] = [v];
+  const open = new Set<object>();
+  while (todo.length > 0) {
+    const o = todo[todo.length - 1]!;
+    if (sizes.has(o)) {
+      todo.pop();
+      continue;
+    }
+    open.add(o);
+    const size: Size = { w: 2, e: 0, d: 0 };
+    let entries = 0, pending = false;
+    const add = (x: unknown, keyChars: number) => {
+      entries++;
+      size.w += keyChars + ENTRY_CHARS;
+      size.e += 1;
+      size.d += 1;
+      if (x === null || typeof x !== "object") size.w += leafSize(x);
+      else {
+        const s = sizes.get(x);
+        if (s !== undefined) {
+          size.w += s.w;
+          size.e += s.e;
+          size.d += s.d + s.e;
+        } else if (open.has(x)) size.w = Infinity;
+        else {
+          todo.push(x);
+          pending = true;
+        }
       }
-    }
-    if (nodes >= 512 || chars >= 32_768) {
-      spendWork(times * (nodes + (chars >> 6)));
-      nodes = chars = 0;
-    }
+    };
+    if (Array.isArray(o)) for (const x of o) add(x, 0);
+    else for (const k in o) if (Object.prototype.hasOwnProperty.call(o, k)) add((o as Record<string, unknown>)[k], k.length + 2);
+    spendWork(1 + entries);
+    if (pending && size.w !== Infinity) continue;
+    todo.pop();
+    open.delete(o);
+    sizes.set(o, size);
   }
-  spendWork(times * (nodes + Math.ceil(chars / 64)));
+  return weight(sizes.get(v)!);
+}
+
+/** A value written out (a Tink's output, stored and sent; a key; a template's text): paid by its size. */
+export function spendOutput(v: unknown): void {
+  if (!active || v === null || v === undefined) return;
+  const size = sizeOf(v);
+  if (size > MAX_OUTPUT) throw tooMuch();
+  spendWork(Math.ceil(size / OUT_CHARS));
+}
+
+/** JSON.stringify(v), paid for by its size first where work is counted. */
+export function countedJson(v: unknown): string {
+  if (active && v !== null && typeof v === "object") spendOutput(v);
+  return JSON.stringify(v);
+}
+
+/** String(v), paid for first where work is counted when it is a list (written out with all it holds). */
+export function countedString(v: unknown): string {
+  if (typeof v === "string") return v;
+  if (active && Array.isArray(v)) spendOutput(v);
+  return String(v);
+}
+
+/** Number(v), the same: a list is written out as text first. */
+export function countedNumber(v: unknown): number {
+  if (active && Array.isArray(v)) spendOutput(v);
+  return Number(v);
 }
 
 /**
- * Rows copied into an expression's names (where work is counted): a unit a name, eight a name for a row of
- * more than 64 names (an object that large is slow to copy).
+ * A row copied into an expression's names, or spread into a new row (where work is counted): three units a
+ * name, twelve a name in a row of more than 64 names (an object that large is slow to copy). The count of
+ * a row's names is kept, so a row read by many steps is counted once.
  */
-export function spendNames(v: unknown): void {
-  if (!active) return;
-  const rows = Array.isArray(v) ? v : [v];
-  let units = 0;
-  for (const r of rows) {
-    if (r !== null && typeof r === "object" && !Array.isArray(r)) {
-      let names = 0;
-      for (const _ in r) names++;
-      units += names > 64 ? names * 8 : names;
-    }
-    if (units >= 4096) {
-      spendWork(units);
-      units = 0;
-    }
+export function spendRowNames(r: unknown): void {
+  if (!active || r === null || typeof r !== "object" || Array.isArray(r)) return;
+  let names = nameCounts.get(r);
+  if (names === undefined) {
+    names = 0;
+    for (const _ in r) names++;
+    nameCounts.set(r, names);
   }
-  spendWork(units);
+  spendWork(names > 64 ? names * 12 : names * 3);
 }
 
 /**

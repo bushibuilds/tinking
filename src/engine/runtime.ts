@@ -67,7 +67,7 @@ import type {
   Wire,
 } from "../types.js";
 import { loadDataCard, parseStructuredText, runComputePipelineChecked } from "./compute.js";
-import { setWorkGuard, spendWork, TINK_WORK, usesPattern, workBounds, WorkStopped, UNTRUSTED_PATTERN_NOTE, type WorkGuard } from "./work.js";
+import { countedJson, countedString, setWorkGuard, spendOutput, spendWork, TINK_WORK, usesPattern, workBounds, WorkStopped, UNTRUSTED_PATTERN_NOTE, type WorkGuard } from "./work.js";
 import { evaluateExprChecked, evaluatePredicate, newExprDiagnostics } from "./expr.js";
 import { getHarnessCatalog, isSafeSessionId, resolveAgentConfig } from "./harnesses.js";
 import {
@@ -764,9 +764,10 @@ function buildConditionCtx(
         ? ""
         : (() => {
             try {
-              return JSON.stringify(flowInput);
-            } catch {
-              return String(flowInput);
+              return countedJson(flowInput);
+            } catch (err) {
+              if (err instanceof WorkStopped) throw err;
+              return countedString(flowInput);
             }
           })();
   const count = Array.isArray(flowInput)
@@ -5081,8 +5082,11 @@ export class FieldStore {
             default:
               break;
           }
+          // Where work is counted: a new output is written out (stored, sent, compared), paid by its size.
+          if (work && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
         } catch (err) {
           card.status = "error";
+          if (work && err instanceof WorkStopped && err.reason === "budget") card.lastOutput = null;
           card.lastError =
             work && err instanceof WorkStopped && err.reason === "budget"
               ? bounds!.stopNote
@@ -6017,6 +6021,8 @@ export class FieldStore {
             default:
               break;
           }
+          // Where work is counted: a new output is written out (stored, sent, compared), paid by its size.
+          if (work && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
         } catch (err) {
           if (work && err instanceof WorkStopped) {
             // Counted runs only: out of work (the run stops here), a pattern nobody adopted, or one refused.

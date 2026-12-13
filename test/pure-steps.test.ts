@@ -95,9 +95,9 @@ describe("pure steps", () => {
         cards: [{ id: "d", text: `/data\nk,v\n${rows}` }, { id: "a", text: "/compute filter v > 3 | sum v" }, { id: "b", text: "/compute filter v > 5 | sum v" }, { id: "z", text: "/compute count" }],
         wires: [{ fromId: "d", toId: "a", kind: "flow" }, { fromId: "a", toId: "b", kind: "flow" }, { fromId: "b", toId: "z", kind: "flow" }],
       });
-      await store.reactToChange("w", { changedCardIds: ["d"], origin: "commit", pure: { ...PURE, maxWork: 10_000 } });
+      await store.reactToChange("w", { changedCardIds: ["d"], origin: "commit", pure: { ...PURE, maxWork: 90_000 } });
       assert.equal(cardOf(store, "w", "d").status, "ran");
-      assert.equal(cardOf(store, "w", "a").meta?.notice, NOTE, "the filter over 2,000 rows is past 10,000 units");
+      assert.equal(cardOf(store, "w", "a").meta?.notice, NOTE, "the filter over 2,000 rows is past what is left of 90,000 units");
       assert.notEqual(cardOf(store, "w", "z").status, "ran");
     });
   });
@@ -191,17 +191,43 @@ describe("pure steps", () => {
     }
   });
 
-  it("a step reads its whole input: thousands of dedupes or sorts on long rows stop within the budget", async () => {
+  it("a /compute holds 100 steps at most where work is counted; 100 cheap steps on long rows cost what they touch", async () => {
     await withStore(async (store) => {
       const rows = Array.from({ length: 58 }, (_, i) => "x".repeat(999) + i).join("\n");
       store.batch("r", { author: "user", cards: [{ id: "d", text: "/data\nt\n" + rows }, { id: "c", text: "/compute count" }], wires: [{ fromId: "d", toId: "c", kind: "flow" }] });
-      for (const step of ["dedupe", "sort t", "pick t"]) {
+      for (const step of ["dedupe", "sort t", "pick t", "limit 999", "filter t > 0"]) {
         store.putCard("r", { id: "c", text: "/compute " + Array(3000).fill(step).join(" | ") + " | count", author: "user" });
+        await store.reactToChange("r", { changedCardIds: ["d", "c"], origin: "commit", pure: PURE });
+        assert.equal(cardOf(store, "r", "c").lastError, "A /compute can hold 100 steps at most.", step);
+        store.putCard("r", { id: "c", text: "/compute " + Array(99).fill(step).join(" | ") + " | count", author: "user" });
         const t0 = performance.now();
         await store.reactToChange("r", { changedCardIds: ["d", "c"], origin: "commit", pure: PURE });
         const ms = performance.now() - t0;
-        assert.equal(cardOf(store, "r", "c").meta?.notice, NOTE, step);
         assert.ok(ms < 100, `${step}: ${ms.toFixed(1)} ms`);
+      }
+      // Locally nothing changes: 3,000 steps run.
+      await withStore(async (local) => {
+        local.batch("l", { author: "user", cards: [{ id: "d", text: "/data\nt\na\nb" }, { id: "c", text: "/compute " + Array(3000).fill("limit 9").join(" | ") + " | count" }], wires: [{ fromId: "d", toId: "c", kind: "flow" }] });
+        await local.reactToChange("l", { changedCardIds: ["d"], origin: "commit" });
+        assert.ok(!cardOf(local, "l", "c").lastError);
+        assert.equal(cardOf(local, "l", "c").status, "ran");
+      });
+    });
+  });
+
+  it("a value holding another many times is counted at its full size, never walked more than once", async () => {
+    await withStore(async (store) => {
+      // Each map puts the row inside the next one: its JSON doubles every step.
+      const doubling = Array.from({ length: 60 }, (_, i) => `map a${i} = row`).join(" | ");
+      store.batch("n", { author: "user", cards: [{ id: "d", text: "/data\nk\nx" }, { id: "c", text: "/compute count" }, { id: "after", text: "/compute count" }], wires: [{ fromId: "d", toId: "c", kind: "flow" }, { fromId: "c", toId: "after", kind: "flow" }] });
+      for (const tail of ["", " | dedupe", ' | template "{{value}}"']) {
+        store.putCard("n", { id: "c", text: "/compute " + doubling + tail, author: AI, origin: "model" });
+        const t0 = performance.now();
+        await store.reactToChange("n", { changedCardIds: ["d", "c"], origin: "commit", pure: PURE });
+        const ms = performance.now() - t0;
+        const nc = cardOf(store, "n", "c");
+        assert.equal(nc.meta?.notice, NOTE, `${tail || "the output itself"}: ${nc.status} ${nc.lastError} ${JSON.stringify(nc.lastOutput)?.slice(0, 80)}`);
+        assert.ok(ms < 50, `${tail}: ${ms.toFixed(1)} ms`);
       }
     });
   });
