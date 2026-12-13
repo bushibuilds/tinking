@@ -215,6 +215,7 @@ function rows(close: () => void): HTMLElement[] {
     row("Your Fields", openFields),
     row("Popular", openPopular),
     row("Account", openAccount),
+    ...trustRows(row),
     row("Sign out", () => postForm("/api/signout")),
   ];
 }
@@ -586,8 +587,38 @@ function runnerLine(): void {
   }
   const on = Boolean(info.runner);
   line.classList.toggle("on", on);
-  line.replaceChildren(h("i"), on ? `Runs on ${info.runner!.name}` : "Needs your computer");
-  line.title = on ? "Your computer runs this Field's /ai and /sh Tinks, each after your yes there." : "Turn on Run my cloud Fields in Tinking on your computer (or tinking runner on) to run this Field's /ai and /sh Tinks.";
+  const [text, title] = runnerWords(info.runner as RunnerShown | null);
+  line.replaceChildren(h("i"), text);
+  line.title = title;
+}
+
+type RunnerShown = { name: string; trust?: string; until?: number | null };
+/**
+ * What the owner's computer says it does here, as it told the service (display only: the computer decides).
+ * "AI Tinks run without asking on …" or "Runs without asking on …" when it trusts this Field.
+ */
+function runnerWords(r: RunnerShown | null): [string, string] {
+  if (!r) return ["Needs your computer", "Turn on Run my cloud Fields in Tinking on your computer (or tinking runner on) to run this Field's /ai and /sh Tinks."];
+  const until = typeof r.until === "number" ? ` until ${new Date(r.until).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : "";
+  if (r.trust === "field-all" || r.trust === "all-all") return [`Runs without asking on ${r.name}`, `Your computer runs this Field's /ai and /sh Tinks without asking${until}. Take it back there: tinking runner trust --off`];
+  if (r.trust === "field-ai" || r.trust === "all-ai") return [`AI Tinks run without asking on ${r.name}`, `Your computer runs this Field's AI Tinks without asking${until}; each /sh asks you there. Take it back there: tinking runner trust --off`];
+  return [`Runs on ${r.name}`, "Your computer runs this Field's /ai and /sh Tinks, each after your yes there."];
+}
+
+/**
+ * The owner's menu row on a cloud Field: ask the owner's computer to trust this Field. Only a request: the
+ * computer shows it, and only there is it answered (what may run, and how long, chosen there).
+ */
+function trustRows(row: (label: string, run: () => void) => HTMLButtonElement): HTMLElement[] {
+  const hx = host;
+  if (!hx || hx.info.role !== "owner" || !hx.live?.s) return [];
+  return [row("Ask my computer to trust this Field", () => void hx.ask({
+    title: "Ask your computer to trust this Field?",
+    message: "Your computer shows the request; there you choose whether its Tinks run without asking, which ones and for how long. Nothing changes until you answer there.",
+    ok: "Ask my computer",
+  }).then((yes) => {
+    if (yes) void post(`${fieldPath()}/trust-ask`, {}).then(() => hx.toast("Asked. Answer it on your computer: tinking runner pending."), (e: Error) => hx.toast(e.message));
+  }))];
 }
 
 /** Runs when /app/chrome.js loads. */

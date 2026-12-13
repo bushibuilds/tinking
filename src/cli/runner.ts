@@ -33,10 +33,11 @@ import { execShellCommand } from "../engine/runtime.js";
 import { DispatchSupervisor } from "../engine/supervisor.js";
 import { parseCard } from "../engine/parser.js";
 import { sha256 } from "../engine/hash.js";
-import { decideRun, FIELD_ID_RE, shellInputOf, textBase, type RunnerPendingInfo, type RunnerYesList } from "../engine/runner-gate.js";
+import { decideRun, FIELD_ID_RE, fieldKey, shellInputOf, textBase, trustShown, type RunnerKind, type RunnerPendingInfo, type RunnerTrust, type RunnerYesList } from "../engine/runner-gate.js";
 import { HIDDEN_LINE, hasHiddenChars, visibleText } from "../engine/visible.js";
 import type { Card, FieldDocument } from "../types.js";
 import { cloudJson, readCloud } from "./cloud.js";
+import { askLine } from "./prompt.js";
 
 export const RUNNER_LIMITS = {
   sockets: 20,
@@ -56,11 +57,29 @@ export const RUNNER_SAY = {
   busy: (pid: number) => `Another runner on this computer is running already (pid ${pid}).`,
   drawing: "(A drawing was here: drawings stay on the computer that ran this.)",
   tooOften: (name: string) => `Not run: an always-yes on ${name} runs a Tink at most once every 2 seconds and 120 times an hour.`,
+  trustTooOften: (name: string) => `Not run: ${name} runs at most 600 Tinks an hour without asking. Wait, or give a yes there (tinking runner pending).`,
   badField: "That Field's id is not one this computer takes, so nothing ran.",
 };
 
-/** An always-yes runs one signature at most once every 2 s and 120 times an hour. */
+/** An always-yes (or trust) runs one signature at most once every 2 s and 120 times an hour. */
 export const ALWAYS_CAP = { gapMs: 2000, perHour: 120 };
+/** Runs by trust (without asking): at most 600 an hour on this computer, all Fields together. */
+export const TRUST_CAP = { perHour: 600 };
+
+/** A run by a yes runs fenced (everything else on the Field marked as another's); a run by trust does not. */
+export function fencedFor(grant: "once" | "always" | "trust"): boolean {
+  return grant !== "trust";
+}
+
+/** May one more run by trust go now, given the times runs by trust went on this computer (ms)? */
+export function trustCapOk(times: number[], now: number): boolean {
+  return times.filter((t) => t > now - 3_600_000).length < TRUST_CAP.perHour;
+}
+
+/** The one honest line a person reads before trusting (the CLI adds "Type yes to go on."). */
+export function trustLine(sh: boolean): string {
+  return `Anyone who gets into your tinking.app account will be able to run AI Tinks${sh ? " and commands" : ""} on this computer without asking.`;
+}
 
 /** May an always-yes run again now, given the times it ran (ms)? */
 export function alwaysCapOk(times: number[], now: number): boolean {
@@ -72,12 +91,15 @@ export function alwaysCapOk(times: number[], now: number): boolean {
 // ---------------------------------------------------------------------------------------------
 // The file
 
-export interface PendingEntry extends RunnerPendingInfo {
+export interface PendingEntry extends Omit<RunnerPendingInfo, "kind"> {
+  /** "trust": the Field's owner asked from the website for this computer to trust the Field (answered only here). */
+  kind: RunnerKind | "trust";
   /** The id shown to answer it by: the first 12 characters of the signature (any unique prefix of 8 or more is taken). */
   id: string;
   at: string;
 }
 export interface RunnerFile extends RunnerYesList {
+  trust: RunnerTrust[];
   on: boolean;
   /** This computer's name, as the account's page lists it. */
   name: string;
@@ -110,10 +132,31 @@ export function readRunner(dataDir: string): RunnerFile {
     ...(typeof j.token === "string" && /^tr_[0-9a-f]{64}$/.test(j.token) ? { token: j.token } : {}),
     ...(typeof j.tokenId === "string" ? { tokenId: j.tokenId } : {}),
     yes: obj(j.yes),
+    trust: cleanTrust(j.trust),
     no: obj(j.no),
     // An entry from before signatures were whole (or without who wrote it) is dropped: it is asked again.
     pending: Array.isArray(j.pending) ? (j.pending as PendingEntry[]).filter((p) => p && typeof p.signature === "string" && /^[0-9a-f]{64}$/.test(p.signature) && typeof p.writtenBy === "string") : [],
   };
+}
+
+/** A handle and Field as kept in trust: "<handle>/<id>". */
+const HANDLE_PART = "[a-z0-9][a-z0-9-]{0,63}";
+const TRUST_FIELD_RE = new RegExp(`^${HANDLE_PART}/[a-z0-9][a-z0-9-]{0,79}$`);
+
+/** Trust as written in runner.json, kept only in its own forms (anything else is dropped: none). */
+export function cleanTrust(v: unknown): RunnerTrust[] {
+  if (!Array.isArray(v)) return [];
+  const out: RunnerTrust[] = [];
+  for (const x of v.slice(0, 200) as Array<Record<string, unknown>>) {
+    if (!x || typeof x !== "object") continue;
+    const scope = x.scope === "all" ? "all" : x.scope === "ai" ? "ai" : null;
+    const until = x.until === null || x.until === undefined ? null : typeof x.until === "number" && Number.isFinite(x.until) ? x.until : NaN;
+    if (!scope || Number.isNaN(until)) continue;
+    const at = typeof x.at === "string" ? { at: x.at.slice(0, 40) } : {};
+    if (x.all === true && typeof x.account === "string" && new RegExp(`^${HANDLE_PART}$`).test(x.account)) out.push({ all: true, account: x.account, scope, until, ...at });
+    else if (x.all === undefined && typeof x.field === "string" && TRUST_FIELD_RE.test(x.field)) out.push({ field: x.field, scope, until, ...at });
+  }
+  return out;
 }
 
 export function writeRunner(dataDir: string, f: RunnerFile): void {
@@ -135,7 +178,7 @@ export function updateRunner(dataDir: string, fn: (f: RunnerFile) => void): Runn
 }
 
 export type RunnerAnswer = "once" | "always" | "no";
-export type AnswerResult = "ok" | "none" | "ambiguous";
+export type AnswerResult = "ok" | "none" | "ambiguous" | "trust";
 
 /**
  * A person's answer to one waiting Tink. `id` is the whole signature (the local page sends that), or from
@@ -150,6 +193,8 @@ export function answerPending(dataDir: string, id: string, answer: RunnerAnswer,
     if (sigs.length > 1) return void (result = "ambiguous");
     const sig = sigs[0];
     if (!sig) return;
+    // A trust request is granted only by `tinking runner trust` (or the local page's trust door), never by a yes.
+    if (answer !== "no" && f.pending.some((x) => x.signature === sig && x.kind === "trust")) return void (result = "trust");
     result = "ok";
     const at = new Date().toISOString();
     if (answer === "no") f.no[sig] = at;
@@ -157,6 +202,148 @@ export function answerPending(dataDir: string, id: string, answer: RunnerAnswer,
     f.pending = f.pending.filter((x) => x.signature !== sig);
   });
   return result;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Trust: run without asking. Given and taken back only here (the CLI, or the local page's own door).
+
+/** "pia/f-abc", "@pia/f-abc" or a link to it (https://tinking.app/@pia/f-abc): the handle and Field, or null. */
+export function parseFieldAddress(s: string): { handle: string; field: string } | null {
+  let t = String(s ?? "").trim();
+  if (/^https?:\/\//i.test(t)) {
+    try {
+      t = decodeURIComponent(new URL(t).pathname);
+    } catch {
+      return null;
+    }
+  }
+  const m = /^\/?@?([a-z0-9][a-z0-9-]{0,63})\/([a-z0-9][a-z0-9-]{0,79})\/?$/.exec(t);
+  return m ? { handle: m[1]!, field: m[2]! } : null;
+}
+
+/** "8h", "30m", "2d" (at most 30 days) in ms, or null when it is not one. */
+export function parseDuration(s: string): number | null {
+  const m = /^(\d{1,4})\s*(m|min|h|d)$/i.exec(String(s ?? "").trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  const ms = n * ({ m: 60_000, min: 60_000, h: 3_600_000, d: 86_400_000 } as Record<string, number>)[m[2]!.toLowerCase()]!;
+  return ms > 0 && ms <= 30 * 86_400_000 ? ms : null;
+}
+
+export interface TrustAsk {
+  /** A Field ("<handle>/<id>"), or every Field of the account signed in here. */
+  field?: string;
+  all?: boolean;
+  sh: boolean;
+  /** How long, in ms; absent: until taken back. */
+  forMs?: number | null;
+}
+
+/**
+ * Trust, written here. A Field must be the signed-in account's own. It replaces the trust that was there
+ * for the same Field (or for every Field), and answers any trust request for it waiting here.
+ */
+export function grantTrust(dataDir: string, ask: TrustAsk, now = Date.now()): RunnerTrust {
+  const cl = readCloud(dataDir);
+  if (!cl) throw new Error(RUNNER_SAY.notSignedIn);
+  const scope: RunnerTrust["scope"] = ask.sh ? "all" : "ai";
+  const until = ask.forMs ? now + ask.forMs : null;
+  let entry: RunnerTrust;
+  if (ask.all) entry = { all: true, account: cl.handle, scope, until, at: new Date(now).toISOString() };
+  else {
+    const a = parseFieldAddress(ask.field ?? "");
+    if (!a) throw new Error(`Not a Field's address: give it as ${cl.handle}/<field id> or its link.`);
+    if (a.handle !== cl.handle) throw new Error(`This computer runs only your own Fields, and ${a.handle}/${a.field} is not one of ${cl.handle}'s.`);
+    entry = { field: fieldKey(a.handle, a.field), scope, until, at: new Date(now).toISOString() };
+  }
+  updateRunner(dataDir, (f) => {
+    f.trust = f.trust.filter((t) => (entry.all ? !(t.all && t.account === entry.account) : t.field !== entry.field));
+    f.trust.push(entry);
+    f.pending = f.pending.filter((p) => !(p.kind === "trust" && p.handle === cl.handle && (entry.all || fieldKey(p.handle, p.field) === entry.field)));
+  });
+  return entry;
+}
+
+/** Takes trust back: for one Field, or (none named) all of it. How many were taken back. */
+export function takeTrustBack(dataDir: string, field?: string): number {
+  let n = 0;
+  const a = field ? parseFieldAddress(field) : null;
+  if (field && !a) throw new Error(`Not a Field's address: ${field}`);
+  updateRunner(dataDir, (f) => {
+    const keep = a ? f.trust.filter((t) => t.field !== fieldKey(a.handle, a.field)) : [];
+    n = f.trust.length - keep.length;
+    f.trust = keep;
+  });
+  return n;
+}
+
+const whenText = (ms: number) => new Date(ms).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+
+/** `tinking runner trust`: what this computer runs without asking, and until when. */
+export function trustLines(f: RunnerFile, now = Date.now()): string[] {
+  const live = f.trust.filter((t) => t.until === null || t.until > now);
+  if (!live.length) return ["Nothing runs without asking: every Tink waits for your yes here."];
+  return live.map((t) => {
+    const what = t.scope === "all" ? "AI Tinks and commands (/sh)" : "AI Tinks (each /sh still asks)";
+    const where = t.all ? `every Field of ${visibleText(t.account ?? "")}` : visibleText(t.field ?? "");
+    return `${where}: ${what} run without asking, ${t.until === null ? "until you take it back" : `until ${whenText(t.until)}`}.`;
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// The log: what ran here, when, which Field and Tink, by a yes or by trust (a file here, 0600, capped).
+
+export interface RunLogEntry {
+  at: string;
+  field: string;
+  title: string;
+  tink: string;
+  kind: RunnerKind;
+  line: string;
+  by: "once" | "always" | "trust";
+  status: string;
+}
+export const runLogPath = (dataDir: string) => path.join(dataDir, "runner-log.jsonl");
+export const RUN_LOG = { maxBytes: 256 * 1024, keep: 600 };
+
+export function appendRunLog(dataDir: string, e: RunLogEntry): void {
+  const file = runLogPath(dataDir);
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.appendFileSync(file, `${JSON.stringify(e)}\n`, { encoding: "utf8", mode: 0o600 });
+  fs.chmodSync(file, 0o600);
+  if (fs.statSync(file).size > RUN_LOG.maxBytes) {
+    const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean).slice(-RUN_LOG.keep);
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${lines.join("\n")}\n`, { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(tmp, file);
+  }
+}
+
+export function readRunLog(dataDir: string, n = 50): RunLogEntry[] {
+  let text = "";
+  try {
+    text = fs.readFileSync(runLogPath(dataDir), "utf8");
+  } catch {
+    return [];
+  }
+  const out: RunLogEntry[] = [];
+  for (const l of text.split("\n").filter(Boolean).slice(-Math.max(1, Math.min(n, RUN_LOG.keep)))) {
+    try {
+      const e = JSON.parse(l) as RunLogEntry;
+      if (e && typeof e.at === "string" && typeof e.field === "string") out.push(e);
+    } catch {
+      // a torn line
+    }
+  }
+  return out;
+}
+
+/** `tinking runner log`: one line a run, every character visible. */
+export function logLines(entries: RunLogEntry[]): string[] {
+  if (!entries.length) return ["Nothing has run here yet."];
+  const v = visibleText;
+  const by = (b: RunLogEntry["by"]) => (b === "trust" ? "without asking (trust)" : b === "always" ? "by an always-yes" : "by a yes");
+  return entries.map((e) => `${e.at.slice(0, 16).replace("T", " ")}  ${v(e.field)}  ${v(e.title)}, Tink ${v(e.tink)}  ${v(e.line.slice(0, 80))}  ${by(e.by)}: ${v(e.status)}`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -250,6 +437,8 @@ interface FieldConn {
   waits: Map<string, (m: Record<string, unknown>) => void>;
   n: number;
   lastSeen: number;
+  /** What this runner last told the Field about its trust (display only, there). */
+  shown: string;
 }
 
 export interface RunnerHandle {
@@ -343,9 +532,11 @@ function runFolder(dataDir: string, field: string, tinkId: string): string {
  * goes back. /sh: the engine's shell runner (its time and output caps), its input from armed wires.
  * An AI Tink or chat: the engine's supervisor and harnesses, on a copy of the Field in its own data
  * folder (so its Field tools read that copy, never this computer's own Fields), paused, with the Tink's
- * outgoing wires taken off (nothing after it runs here).
+ * outgoing wires taken off (nothing after it runs here). `fenced` (a run by a yes): everything else on the
+ * copy is marked as another's (runnerCopy). Unfenced (a run by trust): the Field as it is, with its real
+ * authors, so the AI Tink runs as it would in the local app (the engine's own rules on untrusted text).
  */
-export async function runTink(dataDir: string, field: string, doc: FieldDocument, tinkId: string, shellInput?: string): Promise<{ out: RunOut; adds: RunAdds }> {
+export async function runTink(dataDir: string, field: string, doc: FieldDocument, tinkId: string, shellInput?: string, { fenced = true }: { fenced?: boolean } = {}): Promise<{ out: RunOut; adds: RunAdds }> {
   const card = doc.cards.find((c) => c.id === tinkId)!;
   const parsed = parseCard(card.text);
   const cwd = runFolder(dataDir, field, tinkId);
@@ -372,7 +563,7 @@ export async function runTink(dataDir: string, field: string, doc: FieldDocument
   // An AI Tink: a copy of the Field in a data folder of its own.
   const storeDir = path.join(cwd, ".field");
   fs.mkdirSync(path.join(storeDir, "fields"), { recursive: true, mode: 0o700 });
-  const copy = runnerCopy(doc, field, tinkId);
+  const copy = fenced ? runnerCopy(doc, field, tinkId) : trustedCopy(doc, field, tinkId);
   fs.writeFileSync(path.join(storeDir, "fields", `${field}.field.json`), JSON.stringify(copy), { mode: 0o600 });
   const store = new FieldStore(storeDir);
   const before = store.load(field);
@@ -410,6 +601,20 @@ export function runnerCopy(doc: FieldDocument, field: string, tinkId: string): F
   };
 }
 
+/**
+ * The copy a run by trust uses: the Field as the service gave it, authors and all (decision: full AI tools in
+ * trusted mode). Still paused, the Tink's outgoing wires off, and nothing of what was stored on the Tink.
+ */
+export function trustedCopy(doc: FieldDocument, field: string, tinkId: string): FieldDocument {
+  return {
+    ...doc,
+    name: field,
+    autoDispatchPaused: true,
+    cards: doc.cards.map((c) => (c.id === tinkId ? { ...c, meta: {} as Card["meta"], status: "idle" as Card["status"], lastOutput: null, lastError: null } : c)),
+    wires: doc.wires.filter((w) => w.fromId !== tinkId),
+  };
+}
+
 /** A /sh run's environment: only these, never the runner's own (its tokens, keys and paths). */
 export function shellEnv(cwd: string): Record<string, string> {
   return {
@@ -418,6 +623,21 @@ export function shellEnv(cwd: string): Record<string, string> {
     LANG: process.env.LANG || "en_US.UTF-8",
     TERM: "dumb",
   };
+}
+
+/**
+ * What this computer tells the service about its trust, for the account's Computers list and the Field pages
+ * to show (display only): every Field ("none" | "ai" | "all") and until when, and the Fields trusted one by one.
+ */
+export function computerShows(trust: RunnerTrust[], handle: string, now: number): { all: "none" | "ai" | "all"; until: number | null; fields: Record<string, { scope: "ai" | "all"; until: number | null }> } {
+  const live = trust.filter((t) => t.until === null || t.until > now);
+  const all = live.filter((t) => t.all && t.account === handle).sort((a, b) => (a.scope === "all" ? -1 : 1) - (b.scope === "all" ? -1 : 1))[0];
+  const fields: Record<string, { scope: "ai" | "all"; until: number | null }> = {};
+  for (const t of live) {
+    if (!t.field || !t.field.startsWith(`${handle}/`) || Object.keys(fields).length >= 50) continue;
+    fields[t.field.slice(handle.length + 1)] = { scope: t.scope, until: t.until };
+  }
+  return { all: all ? all.scope : "none", until: all ? all.until : null, fields };
 }
 
 /** Starts the runner (the local daemon while the switch is on, or `tinking runner on` in a shell). */
@@ -433,8 +653,13 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
   let timer: NodeJS.Timeout | null = null;
   let lastFields = new Map<string, number>();
   const queue: Array<() => Promise<void>> = [];
-  /** When each signature ran by an always-yes (this process's memory): its pace. */
+  /** When each signature ran by an always-yes or by trust (this process's memory): its pace. */
   const ran = new Map<string, number[]>();
+  /** When runs by trust went on this computer in the last hour (from the log, then as they go). */
+  const t0 = Date.now();
+  const trusted: number[] = readRunLog(dataDir, RUN_LOG.keep).filter((e) => e.by === "trust").map((e) => Date.parse(e.at)).filter((t) => t > t0 - 3_600_000);
+  /** Field titles from the last list (for a trust request's line). */
+  const titles = new Map<string, string>();
 
   const cloud = () => readCloud(dataDir);
   const auth = (f: RunnerFile) => ({ authorization: `Bearer ${f.token}` });
@@ -480,7 +705,8 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     const got = await ask(c, { t: "get", id }, `doc:${id}`);
     if (!got || !got.doc || typeof got.doc !== "object") return;
     const doc = got.doc as FieldDocument;
-    const decision = decideRun({ doc, handle: cl.handle, field: c.field, accountHandle: cl.handle, yes: f, request: { handle: cl.handle, field: c.field, tinkId: a.tinkId, ...(typeof a.sig === "string" ? { signatureSeen: a.sig } : {}) } });
+    const now = Date.now();
+    const decision = decideRun({ doc, handle: cl.handle, field: c.field, accountHandle: cl.handle, yes: f, now, request: { handle: cl.handle, field: c.field, tinkId: a.tinkId, ...(typeof a.sig === "string" ? { signatureSeen: a.sig } : {}) } });
     if (decision.verdict === "refuse") {
       log(`${c.field}/${a.tinkId}: not run: ${decision.reason}`);
       send(c, { t: "fail", tinkId: a.tinkId, why: decision.reason });
@@ -507,10 +733,15 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       if (a.s !== "waiting") send(c, { t: "wait", tinkId: a.tinkId });
       return;
     }
-    // An always-yes is held to a pace here: a service cannot make it run a Tink again and again.
-    if (decision.grant === "always" && !alwaysCapOk(ran.get(decision.signature) ?? [], Date.now())) {
+    // An always-yes and trust are held to a pace here: a service cannot make a Tink run again and again.
+    if (decision.grant !== "once" && !alwaysCapOk(ran.get(decision.signature) ?? [], now)) {
       log(`${c.field}/${a.tinkId}: not run: too often`);
       send(c, { t: "fail", tinkId: a.tinkId, why: RUNNER_SAY.tooOften(f.name) });
+      return;
+    }
+    if (decision.grant === "trust" && !trustCapOk(trusted, now)) {
+      log(`${c.field}/${a.tinkId}: not run: 600 an hour without asking`);
+      send(c, { t: "fail", tinkId: a.tinkId, why: RUNNER_SAY.trustTooOften(f.name) });
       return;
     }
     // Run: take the request first (one runner of the account runs it), then use up a "once".
@@ -520,13 +751,25 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     if (decision.grant === "once") updateRunner(dataDir, (x) => void delete x.yes[decision.signature]);
     const t = Date.now();
     ran.set(decision.signature, [...(ran.get(decision.signature) ?? []).filter((x) => x > t - 3_600_000), t]);
+    if (decision.grant === "trust") {
+      trusted.push(t);
+      while (trusted.length && trusted[0]! <= t - 3_600_000) trusted.shift();
+    }
+    const logged = (status: string) => {
+      try {
+        appendRunLog(dataDir, { at: new Date(t).toISOString(), field: fieldKey(cl.handle, c.field), title: typeof doc.title === "string" ? doc.title.slice(0, 120) : c.field, tink: a.tinkId, kind: decision.kind, line: (card.text.split("\n")[0] ?? "").slice(0, 200), by: decision.grant, status });
+      } catch {
+        // the log is a record, never a reason not to finish
+      }
+    };
     updateRunner(dataDir, (x) => {
       x.pending = x.pending.filter((p) => p.signature !== decision.signature);
     });
-    log(`${c.field}/${a.tinkId}: running`);
+    log(`${c.field}/${a.tinkId}: running${decision.grant === "trust" ? " (without asking: trusted)" : ""}`);
     const beat = setInterval(() => send(c, { t: "beat", tinkId: a.tinkId }), RUNNER_LIMITS.beatMs);
     try {
-      const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input);
+      const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input, { fenced: fencedFor(decision.grant) });
+      logged(out.status);
       let msg = JSON.stringify({ t: "done", tinkId: a.tinkId, out, adds });
       if (Buffer.byteLength(msg) > RUNNER_LIMITS.messageBytes) {
         // Too big for one message: the output is cut further and the answer's Tinks are left out.
@@ -538,6 +781,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       log(`${c.field}/${a.tinkId}: ${out.status}${r && r.t === "no" ? ` (not kept: ${String(r.why)})` : ""}`);
     } catch (e) {
       const why = `The run did not finish on ${f.name}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
+      logged("did not finish");
       send(c, { t: "fail", tinkId: a.tinkId, why });
     } finally {
       clearInterval(beat);
@@ -553,6 +797,26 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     pump();
   }
 
+  /**
+   * The Field's owner asked from the website for this computer to trust the Field: it waits here as a request.
+   * Nothing in it is used but the Field it came on (the socket's own); what and how long are chosen here.
+   */
+  function trustAsked(c: FieldConn, at: number): void {
+    const cl = cloud();
+    if (!cl || !Number.isFinite(at)) return;
+    const signature = sha256(JSON.stringify({ trustAsk: fieldKey(cl.handle, c.field), at }));
+    const f = readRunner(dataDir);
+    if (!Object.prototype.hasOwnProperty.call(f.no, signature) && !f.pending.some((p) => p.signature === signature)) {
+      updateRunner(dataDir, (x) => {
+        x.pending = x.pending.filter((p) => !(p.kind === "trust" && p.handle === cl.handle && p.field === c.field));
+        x.pending.push({ id: signature.slice(0, 12), signature, at: new Date().toISOString(), handle: cl.handle, field: c.field, title: titles.get(c.field) ?? c.field, tinkId: "", kind: "trust", firstLine: "", text: "", writtenBy: "the website" });
+        x.pending = x.pending.slice(-100);
+      });
+      log(`${c.field}: trust asked from the website (tinking runner pending)`);
+    }
+    send(c, { t: "trust_seen" });
+  }
+
   function join(field: string): void {
     const f = readRunner(dataDir);
     const cl = cloud();
@@ -565,11 +829,14 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       error = e instanceof Error ? e.message : String(e);
       return;
     }
-    const c: FieldConn = { field, ws, open: false, asks: [], busy: new Set(), waits: new Map(), n: 0, lastSeen: Date.now() };
+    const c: FieldConn = { field, ws, open: false, asks: [], busy: new Set(), waits: new Map(), n: 0, lastSeen: Date.now(), shown: "" };
     conns.set(field, c);
     ws.onopen = () => {
       c.open = true;
-      send(c, { t: "hi" });
+      // The trust here, for the Field's pages to show (the service only shows it: it never decides by it).
+      const sh = trustShown(readRunner(dataDir).trust, cl.handle, field, Date.now());
+      c.shown = JSON.stringify(sh);
+      send(c, { t: "hi", ...sh });
     };
     ws.onmessage = (ev) => {
       let m: Record<string, unknown>;
@@ -588,6 +855,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       }
       if (m.t === "runs" && Array.isArray(m.runs)) {
         c.asks = (m.runs as Ask[]).filter((a) => a && typeof a.tinkId === "string");
+        if (m.trust && typeof m.trust === "object" && typeof (m.trust as { at?: unknown }).at === "number") trustAsked(c, (m.trust as { at: number }).at);
         review(c);
       } else if (m.t === "bye") {
         log(`${field}: ${String(m.why ?? "closed")}`);
@@ -613,7 +881,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     }
     let r: Awaited<ReturnType<RunnerDeps["getJson"]>>;
     try {
-      r = await deps.getJson(`${cl.api}/api/runner/fields`, auth(f));
+      r = await deps.getJson(`${cl.api}/api/runner/fields?shows=${encodeURIComponent(JSON.stringify(computerShows(f.trust, cl.handle, Date.now())))}`, auth(f));
     } catch {
       error = `Could not reach ${new URL(cl.api).host}.`;
       return;
@@ -642,6 +910,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     for (const x of r.json.fields as Array<Record<string, unknown>>) {
       if (typeof x.field !== "string" || !FIELD_ID_RE.test(x.field)) continue;
       fields.set(x.field, Number(x.revision) || 0);
+      if (typeof x.title === "string") titles.set(x.field, x.title.slice(0, 120));
       if (Number(x.runs) > 0 || mine.has(x.field)) want.add(x.field);
     }
     lastFields = fields;
@@ -654,6 +923,18 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     for (const field of want) {
       if (conns.size >= RUNNER_LIMITS.sockets) break;
       if (!conns.has(field)) join(field);
+    }
+    tellShows(f.trust, cl.handle);
+  }
+
+  /** Trust given or taken back here since: the Fields joined hear it (for their pages to show, nothing more). */
+  function tellShows(trust: RunnerTrust[], handle: string): void {
+    for (const c of conns.values()) {
+      const sh = trustShown(trust, handle, c.field, Date.now());
+      if (c.open && JSON.stringify(sh) !== c.shown) {
+        c.shown = JSON.stringify(sh);
+        send(c, { t: "shows", ...sh });
+      }
     }
   }
 
@@ -677,6 +958,8 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       return { connected: error === null && !stopped, fields: [...conns.keys()], running, error, known: lastFields.size } as ReturnType<RunnerHandle["status"]>;
     },
     poke() {
+      const cl = cloud();
+      if (cl) tellShows(readRunner(dataDir).trust, cl.handle);
       for (const c of conns.values()) review(c);
     },
   };
@@ -724,7 +1007,7 @@ export function keepRunner(dataDir: string, log?: (line: string) => void): { sto
         // gone already
       }
     }
-    const yes = JSON.stringify([f.yes, f.no]);
+    const yes = JSON.stringify([f.yes, f.no, f.trust]);
     if (handle && yes !== lastYes) handle.poke();
     lastYes = yes;
   };
@@ -762,13 +1045,18 @@ export function runnerState(dataDir: string, kept: ReturnType<typeof keepRunner>
     elsewhere: kept?.elsewhere() ?? null,
     running: st?.running ?? 0,
     pending: f.pending,
+    trust: f.trust.filter((t) => t.until === null || t.until > Date.now()),
+    trustSaid: trustLines(f),
+    log: readRunLog(dataDir, 20),
   };
 }
 
 // ---------------------------------------------------------------------------------------------
 // The command line
 
-export const RUNNER_USAGE = "Usage: tinking runner on | off | status | pending | yes <id> [--always] | no <id>";
+export const RUNNER_USAGE = "Usage: tinking runner on | off | status | pending | yes <id> [--always] | no <id> | trust [<field> | --all] [--sh] [--for 8h] [--yes] | trust --off [<field>] | log [-n 50]";
+/** How a trust request from the website is shown: what asked, and that only this computer answers it. */
+export const TRUST_ASKED = (title: string, where: string) => `Trust asked for: ${title} (${where}). From the website, by the Field's owner session.`;
 export const READS_INPUT = "This command reads input. A yes covers this exact input.";
 
 /** `tinking runner pending`: every waiting Tink, every character of it visible (controls and hidden marks escaped). */
@@ -778,6 +1066,12 @@ export function pendingLines(f: RunnerFile): string[] {
   const out: string[] = [];
   for (const p of f.pending) {
     const id = p.signature.slice(0, 12);
+    if (p.kind === "trust") {
+      out.push(`${id}  ${TRUST_ASKED(v(p.title), `${v(p.handle)}/${v(p.field)}`)}`);
+      out.push(`    ${trustLine(false)} With --sh, commands too.`);
+      out.push(`    tinking runner trust ${v(p.handle)}/${v(p.field)} [--sh] [--for 8h]   or   tinking runner no ${id}`);
+      continue;
+    }
     out.push(`${id}  ${v(p.title)} (${v(p.handle)}/${v(p.field)}), Tink ${v(p.tinkId)}. The Field says it was written by ${v(p.writtenBy)}.`);
     const hidden = [p.text, p.command ?? "", p.input?.preview ?? "", p.title].some(hasHiddenChars);
     if (hidden) out.push(`    ${HIDDEN_LINE}`);
@@ -853,11 +1147,21 @@ export async function runnerCommand(dataDir: string, words: string[], flags: Rec
     case "pending":
       for (const l of pendingLines(readRunner(dataDir))) console.log(l);
       return;
+    case "trust":
+      await trustCommand(dataDir, words.slice(1), flags);
+      return;
+    case "log": {
+      const i = words.indexOf("-n");
+      const n = Number(i >= 0 ? words[i + 1] : typeof flags.n === "string" ? flags.n : 50);
+      for (const l of logLines(readRunLog(dataDir, Number.isInteger(n) && n > 0 ? n : 50))) console.log(l);
+      return;
+    }
     case "yes":
     case "no": {
       if (!id) throw new Error(RUNNER_USAGE);
       const answer: RunnerAnswer = verb === "no" ? "no" : flags.always ? "always" : "once";
       const r = answerPending(dataDir, id, answer);
+      if (r === "trust") throw new Error("That is a trust request: answer it with tinking runner trust <field> [--sh] [--for 8h], or tinking runner no <id>.");
       if (r === "ambiguous") throw new Error(`More than one waiting Tink has an id starting ${id}: give more of it (tinking runner pending shows 12 characters).`);
       if (r !== "ok") throw new Error(`Nothing waiting has the id ${id} (give at least 8 characters of it): tinking runner pending`);
       console.log(verb === "no" ? "No: it will not run." : answer === "always" ? "Yes, always for this Tink as written." : "Yes, once.");
@@ -866,4 +1170,55 @@ export async function runnerCommand(dataDir: string, words: string[], flags: Rec
     default:
       throw new Error(RUNNER_USAGE);
   }
+}
+
+/**
+ * `tinking runner trust …`: lists, gives or takes back trust. Giving it prints the honest line and asks for
+ * "yes" typed here (--yes skips the question, for scripts and servers).
+ */
+export async function trustCommand(dataDir: string, words: string[], flags: Record<string, string | boolean>, ask: (q: string) => Promise<string> = (q) => askLine(q)): Promise<void> {
+  // A flag the parser read with a value after it ("--sh pia/f-x"): that value is the Field.
+  const named = [...words];
+  for (const k of ["sh", "all", "yes", "off"]) {
+    const v = flags[k];
+    if (typeof v === "string") {
+      named.push(v);
+      flags[k] = true;
+    }
+  }
+  const field = named[0];
+  if (flags.off) {
+    const n = takeTrustBack(dataDir, field);
+    const f = readRunner(dataDir);
+    console.log(n ? (field ? `Taken back for ${field}: its Tinks ask for your yes again.` : "Taken back: every Tink asks for your yes again.") : "Nothing to take back.");
+    if (field && f.trust.some((t) => t.all)) console.log("Every Field is still trusted: tinking runner trust --off takes that back.");
+    return;
+  }
+  if (!field && !flags.all) {
+    for (const l of trustLines(readRunner(dataDir))) console.log(l);
+    return;
+  }
+  if (field && flags.all) throw new Error("Give a Field or --all, not both.");
+  let forMs: number | null = null;
+  if (flags.for !== undefined) {
+    forMs = typeof flags.for === "string" ? parseDuration(flags.for) : null;
+    if (forMs === null) throw new Error("--for takes a time like 30m, 8h or 2d (at most 30 days).");
+  }
+  const sh = flags.sh === true;
+  const cl = readCloud(dataDir);
+  if (!cl) throw new Error(RUNNER_SAY.notSignedIn);
+  if (field) {
+    const a = parseFieldAddress(field);
+    if (!a) throw new Error(`Not a Field's address: give it as ${cl.handle}/<field id> or its link.`);
+    if (a.handle !== cl.handle) throw new Error(`This computer runs only your own Fields, and ${a.handle}/${a.field} is not one of ${cl.handle}'s.`);
+  }
+  if (flags.yes !== true) {
+    const said = (await ask(`${trustLine(sh)} Type yes to go on: `)).trim().toLowerCase();
+    if (said !== "yes") {
+      console.log("Nothing changed.");
+      return;
+    }
+  }
+  const t = grantTrust(dataDir, { ...(flags.all ? { all: true } : { field }), sh, forMs });
+  for (const l of trustLines({ ...readRunner(dataDir), trust: [t] })) console.log(`Trusted: ${l}`);
 }
