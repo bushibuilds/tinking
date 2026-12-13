@@ -88,3 +88,9 @@ Signs in to [Tinking Cloud](cloud.md). `--name` gives the name, so only the pass
 <!-- cli: allow -->
 
 `--list` shows the allow-list and `--remove <address>` takes one off. Only the owner key can change it.
+
+## hide
+
+<!-- cli: hide -->
+
+Takes a public Field off Popular; it stays public at its address. `--show <address>` lets it appear in Popular again. Only the owner key can do it, and any secret in the address is never sent.
