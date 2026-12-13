@@ -43,6 +43,8 @@ interface Pending {
 }
 
 const MAX_HELD = 500;
+/** A request this long with no answer: the connection is taken as cut (connected, but the Field does not answer). */
+const STALL_MS = 10_000;
 const READS = new Set(["get", "search", "peek_field", "report_heights"]);
 /** What only a computer runs: refused here, as the object refuses it, so nothing says it ran and nothing moves. */
 const RUNS = /^(run_card|cancel_card|follow_up|chat_send|reset_session|set_auto_pause)$/;
@@ -73,6 +75,15 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
   let wait = 400;
   let retry: number | null = null;
   let pumpAt: number | null = null;
+  let stallAt: number | null = null;
+  /** The Field stopped answering: the next connection counts as back only once the Field says something. */
+  let mute = false;
+  /** Waits STALL_MS from now for an answer (again from each answer); none: the socket is let go, as when the line goes. */
+  const watch = () => {
+    if (stallAt !== null) window.clearTimeout(stallAt);
+    const busy = () => up && queue.some((p) => p.sent);
+    stallAt = busy() ? window.setTimeout(() => ((stallAt = null), busy() && ((mute = true), drop())), STALL_MS) : null;
+  };
   const queue: Pending[] = [];
   let onRemote: ((raw: unknown) => void) | null = null;
   let onConn: ((ok: boolean, why?: string) => void) | null = null;
@@ -136,6 +147,7 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
     }
     p.sent = true;
     ws.send(JSON.stringify({ t: "req", id: p.id, tool: p.tool, body: p.body }));
+    watch();
   };
 
   const connect = () => {
@@ -149,11 +161,16 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
   };
 
   function opened(s: WebSocket): void {
-    wait = 400;
-    up = true;
     s.send(JSON.stringify({ t: "hi", rev }));
     // What was sent and not answered goes again (same id), then what was held.
     for (const p of queue) p.sent = false;
+    // After the Field stopped answering: still cut off until it answers (tried again after STALL_MS).
+    if (mute) return void (stallAt = window.setTimeout(() => ((stallAt = null), mute && ws === s && drop()), STALL_MS));
+    back();
+  }
+  function back(): void {
+    wait = 400;
+    up = true;
     onConn?.(true);
     pump();
   }
@@ -204,7 +221,13 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
     } catch {
       return;
     }
+    if (mute) {
+      mute = false;
+      if (stallAt !== null) window.clearTimeout(stallAt);
+      back();
+    }
     if (m.t === "res") {
+      watch();
       const i = queue.findIndex((p) => p.id === m.id);
       if (i < 0) return;
       const p = queue[i]!;
@@ -348,6 +371,9 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
   // The page opens even while the first connection is slow: its first request waits for it.
   window.setTimeout(readyDone, 4000);
 
+  /** Cut off with MAX_HELD waiting: no more is held. With a connection, never. */
+  const full = () => !up && queue.length >= MAX_HELD;
+
   function send(tool: string, body: Record<string, unknown>): Promise<unknown> {
     if (gone) return Promise.reject(plain(gone));
     if (tool === "app_run_ui" || (tool === "app_sync" && RUNS.test(String(body.action)))) return Promise.reject(plain(RUNNING));
@@ -356,7 +382,8 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       earlyGet = null;
       return p;
     }
-    if (queue.length >= MAX_HELD)
+    // Only cut off: online, a change goes in line behind what is still being sent (the catch-up).
+    if (full() && !(tool === "app_sync" && READS.has(String(body.action))))
       return Promise.reject(plain("Too many changes are waiting. Wait for the connection to come back."));
     body = { ...body };
     stamp(tool, body);
@@ -395,7 +422,7 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       return tool === "app_upload_asset" ? upload(body) : send(tool, body);
     },
     defaultField: () => t.s,
-    full: () => queue.length >= MAX_HELD,
+    full,
     assetUrl: (id) => `${base}/files/${enc(id)}`,
     onRemoteChange() {},
     onRemote(cb) {
