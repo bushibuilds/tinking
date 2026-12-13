@@ -46,7 +46,7 @@ export const COMMANDS: CommandInfo[] = [
     summary: "A back-and-forth with an AI", hint: "A running conversation with an AI.",
     skeleton: "/chat |", example: "/chat Pricing ideas" },
   { name: "sh", aliases: ["term"], kind: "shell", primary: true,
-    summary: "Runs a command on your computer", hint: "Runs a shell command on this computer when you press Run.",
+    summary: "Runs a command on your computer", hint: "Runs a shell command on this computer when you save it, and again when you press Run.",
     skeleton: "/sh |", example: "/sh git status" },
   { name: "portal", aliases: ["board", "field", "doorway"], kind: "rich", primary: true,
     summary: "Swirling portal doorway to another Field", hint: "Opens an interdimensional portal to another Field (type a Field name or leave blank to pick).",

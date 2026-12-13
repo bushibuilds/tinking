@@ -793,6 +793,7 @@ export class FieldRefusal extends Error {}
 
 export const RENAME_WHILE_RUNNING = "This Field has a run in progress. Stop it or wait, then rename.";
 
+export const PAUSED_HELD_NOTICE = "Auto-run is paused on this Field, so this was not run. The person can resume it with the Auto-run switch, or press Run on it.";
 export const NO_INPUT_NOTICE = "No input. Wire a data card into this one.";
 
 /** Wire kinds that carry input into a compute or condition card. */
@@ -4587,6 +4588,8 @@ export class FieldStore {
       targetId?: string;
       cwd?: string;
       resume?: boolean;
+      /** An agent's run: while auto-run is paused, `/sh` and AI Tinks are held, not run. */
+      holdWhenPaused?: boolean;
       initialLoopFeedback?: Map<string, unknown>;
       initialLoopCounts?: Map<string, number>;
     } = {},
@@ -4602,6 +4605,8 @@ export class FieldStore {
       targetId?: string;
       cwd?: string;
       resume?: boolean;
+      /** An agent's run: while auto-run is paused, `/sh` and AI Tinks are held, not run. */
+      holdWhenPaused?: boolean;
       initialLoopFeedback?: Map<string, unknown>;
       initialLoopCounts?: Map<string, number>;
     } = {},
@@ -4728,8 +4733,10 @@ export class FieldStore {
     // person's patterns bounded. On a person's own computer there are none and nothing here changes.
     const bounds = workBounds();
     const work: WorkGuard | null = bounds ? { left: bounds.maxWork, patterns: true } : null;
+    // An agent's wire nobody armed carries nothing yet: the Tink it points at has no input.
+    const armedSet = new Set(armedWires);
     for (const w of doc.wires) {
-      if (isInputWireKind(w.kind)) inputTargets.add(w.toId);
+      if (isInputWireKind(w.kind) && (w.kind === "watch" || armedSet.has(w))) inputTargets.add(w.toId);
     }
 
     // Pre-apply condition branch states if resuming
@@ -4900,6 +4907,19 @@ export class FieldStore {
             : inputs.length === 1
               ? inputs[0]
               : inputs;
+
+        if (opts.holdWhenPaused && doc.autoDispatchPaused && (parsed.kind === "shell" || parsed.kind === "agent")) {
+          card.status = waitsForComputer(card);
+          events.push({
+            wave,
+            cardId: card.id,
+            kind: parsed.kind,
+            status: card.status,
+            summary: PAUSED_HELD_NOTICE,
+            durationMs: 0,
+          });
+          continue;
+        }
 
         const now = new Date().toISOString();
         const outputBefore = card.lastOutput;
@@ -5224,11 +5244,12 @@ export class FieldStore {
 
   async run(
     fieldName: string,
-    opts?: { targetId?: string; cwd?: string },
+    opts?: { targetId?: string; cwd?: string; holdWhenPaused?: boolean },
   ): Promise<RunReport> {
     return this.executeField(fieldName, {
       targetId: opts?.targetId,
       cwd: opts?.cwd,
+      holdWhenPaused: opts?.holdWhenPaused,
       resume: false,
     });
   }

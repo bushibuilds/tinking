@@ -24,7 +24,7 @@ import { fieldPictureSvg } from "../engine/picture.js";
 import type { FieldDocument } from "../types.js";
 
 export const DEFAULT_API = "https://tinking.app";
-export const SIGN_IN_FIRST = "Sign in first: tinking login --key <your key>";
+export const SIGN_IN_FIRST = "Sign in first: tinking login";
 /** What `tinking allow` says when only a sign-in by name and password is kept. */
 export const NEEDS_OWNER_KEY = "tinking allow needs the owner key: tinking login --key <your key> (or set TINKING_KEY).";
 /** What a command says when the service no longer knows the kept session. */

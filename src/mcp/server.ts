@@ -1,3 +1,4 @@
+import { PAUSED_HELD_NOTICE } from "../engine/runtime.js";
 import { agentGuide } from "../engine/guide.js";
 import { FIELD_BACKDROPS, parseFieldBackdrop } from "../types.js";
 import { listMediaForStep } from "../engine/ai-media.js";
@@ -205,6 +206,7 @@ export function formatRunReport(report: RunReport): string {
   const lines: string[] = [];
   lines.push(`# ${BRAND_DISPLAY} Run — \`${report.field}\``);
   lines.push(`Waves executed: **${report.wavesExecuted}** (${report.events.length} events)`);
+  if (report.events.some((ev) => ev.summary === PAUSED_HELD_NOTICE)) lines.push(PAUSED_HELD_NOTICE);
 
   if (report.events.length > 0) {
     lines.push("", "## Execution Trace");
@@ -858,7 +860,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     async (args) => {
       const fieldName = args.field || "main";
       touch(fieldName, "field_run", "working", args.targetId ?? null);
-      const report = await store.run(fieldName, { targetId: args.targetId, cwd });
+      const report = await store.run(fieldName, { targetId: args.targetId, cwd, holdWhenPaused: true });
       touch(fieldName, "field_run", "active");
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(store.load(fieldName));

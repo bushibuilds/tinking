@@ -514,10 +514,13 @@ class StageChecker {
     if (!this.messages.includes(msg)) this.messages.push(msg);
   }
   /** Reports a field name that is not a column of the current table. */
-  column(field: string | undefined, current: unknown): void {
-    if (!field) return;
+  column(field: string | undefined, current: unknown, op?: string): void {
     const cols = columnsOf(current);
     if (!cols) return;
+    if (!field) {
+      if (op) this.push(`${op} needs a column, like: ${op} ${cols[0] ?? "qty"}. Columns are: ${cols.join(", ")}.`);
+      return;
+    }
     const head = field.split(".")[0]!;
     if (!cols.includes(head)) {
       this.push(`No column "${head}". Columns are: ${cols.join(", ")}.`);
@@ -802,7 +805,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
 
       case "sum": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
-        check?.column(arg || undefined, current);
+        check?.column(arg || undefined, current, "sum");
         const nums = extractNumbers(arr, arg || undefined);
         current = nums.reduce((a, b) => a + b, 0);
         break;
@@ -810,7 +813,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
 
       case "avg": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
-        check?.column(arg || undefined, current);
+        check?.column(arg || undefined, current, "avg");
         const nums = extractNumbers(arr, arg || undefined);
         current = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
         break;
@@ -818,7 +821,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
 
       case "min": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
-        check?.column(arg || undefined, current);
+        check?.column(arg || undefined, current, "min");
         const nums = extractNumbers(arr, arg || undefined);
         current = nums.length ? Math.min(...nums) : null;
         break;
@@ -826,7 +829,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
 
       case "max": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
-        check?.column(arg || undefined, current);
+        check?.column(arg || undefined, current, "max");
         const nums = extractNumbers(arr, arg || undefined);
         current = nums.length ? Math.max(...nums) : null;
         break;

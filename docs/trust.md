@@ -138,7 +138,7 @@ The check is made where a run starts, not only on the page:
 What an agent can do through the MCP tools:
 
 - write and change Tinks, boxes and wires, which arrive as proposals where they can run;
-- call `field_run`, which runs every Tink you wrote or adopted, `/sh` included, on the computer the MCP server runs on, even while auto-run is paused;
+- call `field_run`, which runs every Tink you wrote or adopted, `/sh` included, on the computer the MCP server runs on. While auto-run is paused it leaves `/sh` and AI Tinks as they are and says so; only you can run those with Run;
 - claim a ready AI step you wrote or adopted, and complete it with an answer it writes;
 - ask you with `/ask` or `field_ask`. Only you can answer.
 
