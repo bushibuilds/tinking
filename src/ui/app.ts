@@ -5049,7 +5049,9 @@ viewport.addEventListener("dblclick", (e) => {
 
 /** Two taps of one finger on the same Tink, or both on the empty Field, within 300 ms and 24 px: a
  *  double tap, whether or not the browser sends dblclick. */
-const NO_TAP = { id: "", t: 0, x: 0, y: 0 };
+// Long ago, not at 0: the page's clock starts at 0, so a time of 0 would be "just now" for its first half second
+// and a mouse's double click then would be taken for a finger's stray tap.
+const NO_TAP = { id: "", t: -1e9, x: 0, y: 0 };
 /** What a tap on the empty Field is recorded as (no Tink has this id). */
 const FIELD_TAP = " field";
 let fingerTap = NO_TAP;

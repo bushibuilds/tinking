@@ -2508,4 +2508,21 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.equal(await js(`getComputedStyle(document.getElementById("phone-dock")).display`), "none", "a tablet held sideways");
     assert.ok(await js(`getComputedStyle(document.getElementById("pill-top-right")).display !== "none"`), "with its bars");
   });
+
+  it("54. a mouse's double click on a Tink edits it, even in the page's first half second", async () => {
+    await openApp(1280, 800, false);
+    await setCamera(300, 100 - 360, 1);
+    // The page's clock as it is just after it opens (its time starts at 0 when the page does).
+    await js(`(() => { const now = performance.now.bind(performance); const t0 = now(); performance.now = () => now() - t0; })()`);
+    const k = await rect("Packing");
+    const at: Pt = [Math.round(k.x + k.w / 2), Math.round(k.y + 14)];
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+    for (const clickCount of [1, 2]) {
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount });
+      }
+    }
+    await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor from a double click", () => page, 3000);
+    assert.match(await js<string>(`document.getElementById("studio-textarea").value`), /^Packing\n/, "on that Tink");
+  });
 });

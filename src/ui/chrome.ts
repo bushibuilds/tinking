@@ -171,6 +171,12 @@ function postForm(action: string, fields: Record<string, string> = {}): void {
 
 // ---- the account's menu ----
 
+/**
+ * The password part of the account page (/@name): its id where the page gives one, else its heading, found by the
+ * browser's own text search (the part after :~: is never sent, and a browser without it opens the page's top).
+ */
+const PASSWORD_PART = "#password:~:text=Password%20and%20address";
+
 function rows(close: () => void): HTMLElement[] {
   const hx = host!;
   const row = (label: string, run: () => void, cls = "") => hx.row(label, () => (close(), run()), cls);
@@ -178,8 +184,7 @@ function rows(close: () => void): HTMLElement[] {
     return [
       h("div", { class: "menu-label", text: "Not signed in on this device" }),
       row("Sign in", () => location.assign("/signin")),
-      // Sign-up and sign-in are one page while it is a link by mail (the first link makes the account).
-      row("Sign up", () => location.assign("/signin")),
+      row("Sign up", () => location.assign("/signup")),
     ];
   }
   const name = me && me.name ? `@${me.name}` : "";
@@ -361,7 +366,7 @@ function openAccount(): void {
       line("Plan", a.plan ? "A plan: private Fields and invite links" : "Free: public Fields", " · ", plans),
       line(lim ? "Free limits" : "Used", usage),
       h("div", { class: "chrome-kv" }, h("span", { class: "dialog-label", text: "Sign-in and AI" }),
-        h("span", null, h("a", { href: `/@${name}`, text: "Change password" }), " · ", h("a", { href: `/@${name}`, text: "AI connections" }))),
+        h("span", null, h("a", { href: `/@${name}${PASSWORD_PART}`, text: "Change password" }), " · ", h("a", { href: `/@${name}`, text: "AI connections" }))),
       h("div", { class: "chrome-acts" }, h("a", { class: "btn chrome-a", href: "/api/account/download", download: "", text: "Download everything" }), out, all),
       h("div", { class: "chrome-acts" }, del),
     );
