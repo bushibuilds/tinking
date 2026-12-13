@@ -43,6 +43,8 @@ export type PatternMatcher = (
   maxSteps: number,
 ) => { found: boolean; steps: number } | { refused: "unsupported" | "too-much" };
 
+/** Units for each Tink a run works out, whatever it does (where work is counted). */
+export const TINK_WORK = 50;
 export const OUTPUT_LIMITS = { valueChars: 60_000, runChars: 1_000_000 } as const;
 export const MATCH_LIMITS = { stepsPerMatch: 2_000_000, stepsPerRun: 4_000_000 } as const;
 export const UNTRUSTED_PATTERN_NOTE = "Uses a pattern. Adopt it to work it out.";
@@ -107,8 +109,8 @@ export function readChars(n: number): void {
 }
 
 /**
- * A step reads its whole input (where work is counted): a unit for every 64 characters of text and keys
- * and for every 8 items, `times` over (a sort reads its rows about log2(rows) times). Spent as it walks,
+ * A step reads its whole input (where work is counted): a unit for every item (a value, a key) and for
+ * every 64 characters of text and keys, `times` over (a sort reads its rows about log2(rows) times). Spent as it walks,
  * so a big value stops the walk itself.
  */
 export function readValue(v: unknown, times = 1): void {
@@ -127,11 +129,11 @@ export function readValue(v: unknown, times = 1): void {
       }
     }
     if (nodes >= 512 || chars >= 32_768) {
-      spendWork(times * ((nodes >> 3) + (chars >> 6)));
+      spendWork(times * (nodes + (chars >> 6)));
       nodes = chars = 0;
     }
   }
-  spendWork(times * (Math.ceil(nodes / 8) + Math.ceil(chars / 64)));
+  spendWork(times * (nodes + Math.ceil(chars / 64)));
 }
 
 /**
@@ -165,6 +167,7 @@ export function countedMatch(pattern: string, text: string): boolean | undefined
     throw new WorkStopped("pattern", standing!.stopNote);
   }
   if (active) active.steps = used + r.steps;
+  spendWork(2 + (r.steps >> 4)); // the matcher's steps are work too: one budget for the run
   readChars(text.length + pattern.length);
   return r.found;
 }

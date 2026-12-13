@@ -652,7 +652,7 @@ class ExprParser {
 }
 
 export function evaluateExpr(expr: string, ctx: Record<string, unknown> = {}): unknown {
-  spendWork(1 + (expr.length >> 6));
+  spendWork(8 + expr.length); // where work is counted: read and parsed once more each time
   const tokens = tokenize(expr);
   const parser = new ExprParser(tokens, ctx);
   return unwrap(parser.parse());
@@ -668,7 +668,7 @@ export function evaluateExprChecked(
   ctx: Record<string, unknown>,
   diag: ExprDiagnostics,
 ): unknown {
-  spendWork(1 + (expr.length >> 6));
+  spendWork(8 + expr.length); // where work is counted: read and parsed once more each time
   try {
     const tokens = tokenize(expr, diag);
     if (diag.skippedChars.length > 0) {

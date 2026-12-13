@@ -67,7 +67,7 @@ import type {
   Wire,
 } from "../types.js";
 import { loadDataCard, parseStructuredText, runComputePipelineChecked } from "./compute.js";
-import { setWorkGuard, usesPattern, workBounds, WorkStopped, UNTRUSTED_PATTERN_NOTE, type WorkGuard } from "./work.js";
+import { setWorkGuard, spendWork, TINK_WORK, usesPattern, workBounds, WorkStopped, UNTRUSTED_PATTERN_NOTE, type WorkGuard } from "./work.js";
 import { evaluateExprChecked, evaluatePredicate, newExprDiagnostics } from "./expr.js";
 import { getHarnessCatalog, isSafeSessionId, resolveAgentConfig } from "./harnesses.js";
 import {
@@ -4893,6 +4893,7 @@ export class FieldStore {
         const prevGuard = work ? setWorkGuard(work) : undefined;
 
         try {
+          spendWork(TINK_WORK);
           switch (parsed.kind) {
             case "idea": {
               let out: unknown =
@@ -5608,6 +5609,7 @@ export class FieldStore {
         let stopRun = false;
 
         try {
+          spendWork(TINK_WORK);
           switch (parsed.kind) {
             case "idea": {
               let out: unknown =

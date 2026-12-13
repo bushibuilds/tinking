@@ -12,7 +12,7 @@ import { FieldStore } from "../src/engine/index.js";
 import { setWorkBounds, PATTERN_NEEDS_COMPUTER, UNTRUSTED_PATTERN_NOTE, type PatternMatcher } from "../src/engine/work.js";
 
 const NOTE = "Stopped: too much to work out here. Run it on your computer.";
-const PURE = { maxSteps: 200, maxWork: 200_000, maxText: 60_000, stopNote: NOTE };
+const PURE = { maxSteps: 200, maxWork: 500_000, maxText: 60_000, stopNote: NOTE };
 const AI = "agent:test";
 /** A stand-in for the host's matcher: the platform's answer on plain patterns, counted; the rest refused. */
 const calls: string[] = [];
@@ -22,7 +22,7 @@ const MATCH: PatternMatcher = (p, t, max) => {
   if (/\([^)]*[+*]\)[+*]/.test(p) || p.length * (t.length + 1) > max) return { refused: "too-much" };
   return { found: new RegExp(p).test(t), steps: p.length * (t.length + 1) };
 };
-const BOUNDS = { maxWork: 200_000, stopNote: NOTE, match: MATCH };
+const BOUNDS = { maxWork: 500_000, stopNote: NOTE, match: MATCH };
 
 function withStore(fn: (store: FieldStore) => Promise<void>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tk-pure-"));
@@ -238,7 +238,7 @@ describe("pure steps", () => {
         setWorkBounds({ ...BOUNDS, maxWork: 5 });
         store.batch("sb2", { author: "user", cards: [{ id: "d", text: "/data\nk\n" + Array.from({ length: 50 }, (_, i) => String(i)).join("\n") }, { id: "c", text: "/compute filter k > 3 | count" }], wires: [{ fromId: "d", toId: "c", kind: "flow" }] });
         await store.reactToChange("sb2", { changedCardIds: ["d"], origin: "edit" });
-        assert.equal(cardOf(store, "sb2", "c").meta?.notice ?? cardOf(store, "sb2", "c").lastError, PURE.stopNote);
+        assert.ok(["d", "c"].some((id) => cardOf(store, "sb2", id).meta?.notice === NOTE), "said on the Tink it reached");
       } finally {
         setWorkBounds(null);
       }

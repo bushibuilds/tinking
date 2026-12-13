@@ -569,9 +569,10 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
 
     const op = match[1]!.toLowerCase();
     const arg = (match[2] ?? "").trim();
-    // Where work is counted (work.ts): a step reads its whole input; a sort about log2(rows) times over.
-    spendWork(1);
-    readValue(current, op === "sort" && Array.isArray(current) ? Math.max(1, Math.ceil(Math.log2(current.length + 1))) : 1);
+    // Where work is counted (work.ts): a step reads its whole input once (a sort, its keys more: below);
+    // a filter, a map or a calc copies each row into its names once more.
+    spendWork(128);
+    readValue(current, op === "filter" || op === "map" || op === "calc" ? 2 : 1);
 
     switch (op) {
       case "filter": {
@@ -606,6 +607,17 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
           field = field.slice(0, -3).trim();
         }
         check?.column(field || undefined, current);
+        // Where work is counted: about rows times log2(rows) comparisons, each reading two keys.
+        if (arr.length > 1) {
+          const times = Math.ceil(Math.log2(arr.length));
+          let keyChars = 0;
+          for (const r of arr) {
+            const v = getField(r, field || undefined);
+            if (typeof v === "string") keyChars += v.length;
+          }
+          spendWork((arr.length * times) >> 2);
+          readChars(keyChars * times);
+        }
         arr.sort((a, b) => {
           const va = getField(a, field || undefined);
           const vb = getField(b, field || undefined);
@@ -633,7 +645,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
           .filter(Boolean);
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
         for (const f of fields) check?.column(f, current);
-        spendWork((arr.length * fields.length) >> 2);
+        spendWork((arr.length * fields.length) >> 1);
         current = arr.map((item) => {
           if (!isPlainObject(item)) return item;
           const out: Record<string, unknown> = {};
@@ -714,6 +726,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
           check.push(`Unknown grouping "${agg}". Use count, sum, avg, min or max.`);
         }
 
+        spendWork(arr.length * 6);
         const buckets = new Map<string, { key: unknown; items: unknown[] }>();
         for (const item of arr) {
           const keyVal = getField(item, groupField);
