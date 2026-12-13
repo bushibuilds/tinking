@@ -704,6 +704,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
         for (const item of arr) {
           const keyVal = arg ? getField(item, arg) : item;
           const key = typeof keyVal === "string" ? keyVal : JSON.stringify(keyVal);
+          readChars(key?.length ?? 0); // where work is counted: the key is written out and hashed
           if (!seen.has(key)) {
             seen.add(key);
             out.push(item);
