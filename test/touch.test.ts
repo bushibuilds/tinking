@@ -165,7 +165,7 @@ const DOCK = {
     { id: "a", x: 0, y: 0, w: 260, h: 90, text: "Alpha note", color: "paper", boxId: null, author: "user" },
     { id: "b", x: 0, y: 200, w: 260, h: 90, text: "Beta note", color: "paper", boxId: null, author: "user" },
     { id: "q", x: 0, y: 400, w: 260, h: 90, text: "? 2 > 1", color: "paper", boxId: null, author: "user" },
-    { id: "l", x: 0, y: 600, w: 260, h: 90, text: "A link\nhttps://example.com/page", color: "butter", boxId: null, author: "user" },
+    { id: "l", x: 0, y: 600, w: 260, h: 160, text: "A link\nhttps://example.com/page\n\nWhy it matters\nRead before Friday", color: "butter", boxId: null, author: "user" },
   ],
   boxes: [{ id: "bx", title: "A box", x: 0, y: 800, w: 300, h: 260, color: "sage", locked: false, author: "user" }],
   wires: [],
@@ -2150,6 +2150,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await send("Storage.clearDataForOrigin", { origin: ORIGIN, storageTypes: "all" });
     await send("Page.navigate", { url: `${ORIGIN}/app/#import=@tink/dock` });
     await until(`document.querySelectorAll(".field-card").length === 4`, "the dock's Field");
+    // A link that opens is counted, not opened in a tab of its own.
+    await js(`window.__open = []; window.open = (u) => { window.__open.push(u); return null; }`);
     await sleep(600);
     await setCamera(60, 120, 0.6);
   }
@@ -2333,7 +2335,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   it("49. Wire from the dock: the next tap on a Tink or a box ends it, a tap on the Field cancels; the handle: a drag to a Tink or a box wires, to nothing makes nothing", async () => {
     for (const [w, h] of [[390, 844], [320, 568]] as const) {
       await openDock(w, h);
-      if (h < 600) await setCamera(40, 100, 0.4);
+      // Small: everything fits between the top bar and the line above the dock.
+      if (h < 600) await setCamera(40, 70, 0.4);
       const wires = async () => (await js<string[]>(WIRE_IDS)).length;
       await tap(await mid("a"));
       await tap(await dockAt("Wire"));
@@ -2352,8 +2355,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       await tap(await mid("q"));
       await tap(await dockAt("Wire"));
       const b = await box();
-      const seen = await js<string>(`(() => { const e = document.elementFromPoint(${b.x + b.w / 2}, ${b.y + b.h * 0.6}); return (e?.className ?? "") + " / " + document.documentElement.dataset.dock + " / " + document.getElementById("phone-hint").textContent; })()`);
-      await tap([b.x + b.w / 2, b.y + b.h * 0.6]);
+      const seen = await js<string>(`(() => { const e = document.elementFromPoint(${b.x + b.w / 2}, ${b.y + b.h * 0.45}); return (e?.className ?? "") + " / " + document.documentElement.dataset.dock + " / " + document.getElementById("phone-hint").textContent; })()`);
+      await tap([b.x + b.w / 2, b.y + b.h * 0.45]);
       await until(`${WIRE_IDS}.length === 2`, `a wire with the box (${w}x${h}; under the finger: ${seen})`);
       assert.ok(await js(`document.querySelector('.field-box[data-box-id="bx"]').dataset.wires?.length > 0 || [...document.querySelectorAll("#wire-layer .wire-group")].some((g) => g.style.getPropertyValue("--wc").includes("context"))`), "a context wire from the box");
       // The handle: to a Tink, the target marked as the finger reaches it.
@@ -2375,7 +2378,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       // To the box.
       await tap(await mid("a"));
       const b2 = await box();
-      await drag(await spot("#phone-handle"), [b2.x + b2.w / 2, b2.y + b2.h * 0.6], { lift: false, steps: 20 });
+      await drag(await spot("#phone-handle"), [b2.x + b2.w / 2, b2.y + b2.h * 0.45], { lift: false, steps: 20 });
       assert.ok(await js(`document.querySelector('.field-box[data-box-id="bx"]').classList.contains("drop-target")`), "the box is marked under the finger");
       await fingers("touchEnd", []);
       await until(`${WIRE_IDS}.length === 4`, "a wire with the box from the handle");
@@ -2396,13 +2399,20 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await until(`!!document.querySelector("body > .menu")`, "the Tink's menu");
     await tap(await spotText("body > .menu", "Adopt"));
     await until(`${ROW}.join() === "Run,⋯"`, "Run on the adopted Tink");
-    // A tap on its address opens it: a tap on its first line selects it.
-    await tap(await textSpot("A link"));
+    // A tap on (or near: the browser moves a finger onto a nearby link) its address opens it; a tap on
+    // its last line selects it.
+    const linkTap = () =>
+      js<Pt>(`(() => { const l = [...${CARD("l")}.querySelectorAll(".card-line")].pop().getBoundingClientRect(); const x0 = Math.max(l.left, 8), x1 = Math.min(l.right, innerWidth - 8); return [(x0 + x1) / 2, l.top + l.height / 2]; })()`);
+    await tap(await linkTap());
     assert.deepEqual(await js(ROW), ["Open", "⋯"], "a link opens");
+    assert.equal(await js(`window.__open.length`), 0, "the tap that selected it opened nothing");
+    await tap(await spotText("#phone-row", "Open"));
+    await until(`window.__open.join() === "https://example.com/page"`, "Open opens its address");
     const sizes: number[][] = [];
-    for (const [cx, cy, z] of [[60, 120, 0.6], [60, 60, 2], [-200, 300, 1], [250, -500, 1]] as const) {
+    // As it was; zoomed in past the right edge; cut by the left edge; cut by the right edge.
+    for (const [cx, cy, z] of [[60, 120, 0.6], [60, -1100, 2], [-150, -300, 1], [250, -500, 1]] as const) {
       await setCamera(cx, cy, z);
-      await tap(await textSpot("A link"));
+      await tap(await linkTap());
       const g = await js<{ row: number[]; hd: number[]; card: number[]; text: number[]; vw: number; vh: number; seen: boolean }>(`(() => { const r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }; const c = ${CARD("l")}; const t = [...c.querySelectorAll(".card-line")]; return { row: r(document.getElementById("phone-row")), hd: r(document.getElementById("phone-handle")), card: r(c), text: r(t[0]), vw: innerWidth, vh: innerHeight, seen: !document.getElementById("phone-row").hidden }; })()`);
       assert.ok(g.seen, `the row shows (${cx}, ${cy}, ${z})`);
       for (const [what, b] of [["row", g.row], ["handle", g.hd]] as const) {
@@ -2426,14 +2436,16 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
 
   it("51. a pan with a Tink selected moves only the camera: nothing is drawn again, and the row and the handle follow", async () => {
     await openDock(390, 844);
-    await js(`window.__muts = 0; new MutationObserver((m) => (window.__muts += m.length)).observe(document.getElementById("card-layer"), { subtree: true, childList: true, attributes: true, characterData: true })`);
+    await js(`window.__muts = 0; window.__mr = []; new MutationObserver((m) => { window.__muts += m.length; for (const r of m) window.__mr.push(r.type + " " + (r.target.className || r.target.nodeName) + " " + (r.attributeName || "")); }).observe(document.getElementById("card-layer"), { subtree: true, childList: true, attributes: true, characterData: true })`);
     await drag([330, 700], [300, 620], { steps: 20 });
     await sleep(400);
     const alone = await js<number>(`window.__muts`);
+    await sleep(800);
     await setCamera(60, 120, 0.6);
     await tap(await mid("a"));
+    assert.equal(await js(SELECTED), 1, "Alpha is selected");
     const r0 = await js<number[]>(`(() => { const b = document.getElementById("phone-row").getBoundingClientRect(); return [b.left, b.top]; })()`);
-    await js(`window.__muts = 0`);
+    await js(`window.__muts = 0; window.__mr = []`);
     const c0 = await camera();
     await drag([330, 700], [300, 620], { steps: 20 });
     await sleep(400);
@@ -2441,7 +2453,10 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     const r1 = await js<number[]>(`(() => { const b = document.getElementById("phone-row").getBoundingClientRect(); return [b.left, b.top]; })()`);
     near(r1[1]! - r0[1]!, c1.y - c0.y, 1.5, "the row followed down");
     near(r1[0]! - r0[0]!, c1.x - c0.x, 1.5, "and across");
-    assert.ok((await js<number>(`window.__muts`)) <= alone, `the selection drew Tinks again during a pan (${alone} without it)`);
+    // A pan marks each Tink once as it starts and once as it ends; nothing is built again, nothing per frame.
+    const mr = await js<string[]>(`window.__mr`);
+    assert.ok(mr.every((r) => r.startsWith("attributes ") && r.endsWith(" class")), `only marks changed: ${mr.join("; ")}`);
+    assert.ok(mr.length <= alone + 4, `a pan of 20 steps changed the Tinks ${mr.length} times (${alone} without a selection)`);
     assert.equal(await js(SELECTED), 1, "the pan kept the selection");
   });
 
