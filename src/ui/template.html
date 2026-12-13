@@ -190,7 +190,6 @@ button.btn.primary{background:#2563eb;color:#ffffff;border-color:#2563eb}
 button.btn.primary:hover{filter:brightness(1.08)}
 button.btn.amber{background:var(--warning-soft);color:var(--warning-text);border-color:rgba(217,119,6,0.45)}
 /* local app only */
-button.btn.agent-btn{background:var(--success-soft);color:var(--success);border-color:rgba(21,128,61,0.42)}
 /* end local app only */
 button.btn.danger{color:var(--danger)}
 button.btn.danger:hover{background:var(--danger-soft)}
@@ -383,12 +382,6 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .install-line code{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font-mono);font-size:12.5px;padding:6px 8px;border-radius:6px;background:var(--bg-subtle)}
 .install-then,.install-note{margin:0;color:var(--text-secondary);font-size:12.5px;line-height:1.45}
 .field-card.has-error{border-color:var(--danger) !important;box-shadow:0 0 0 2px var(--danger-soft), var(--shadow-card)}
-/* local app only */
-.auto-dot{width:7px;height:7px;border-radius:50%;background:var(--success);display:inline-block;flex-shrink:0}
-#btn-auto-toggle.paused{background:var(--warning-soft);color:var(--warning-text);border-color:rgba(217,119,6,0.45)}
-#btn-auto-toggle.paused .auto-dot{background:var(--warning)}
-/* end local app only */
-#active-run-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent-text);font-family:var(--font-mono);font-size:11px;font-weight:700;animation:fw-pulse 1.4s ease-in-out infinite}
 .card-head-right{display:inline-flex;align-items:center;gap:4px}
 .card-inline-action{font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);cursor:pointer;line-height:1.25}
 .card-inline-action:hover{border-color:var(--accent);color:var(--accent-text)}
@@ -402,7 +395,6 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .card-followup-input{flex:1;min-width:0;padding:5px 8px;border-radius:7px;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font:inherit;font-size:12px;outline:none;user-select:text}
 .card-followup-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .card-followup-send{min-width:30px;min-height:28px;padding:0 8px;border-radius:7px;border:1px solid var(--accent);background:var(--accent);color:#fff;font-family:var(--font-mono);font-size:12px;font-weight:700;cursor:pointer}
-.btn-chat-create{background:var(--accent-soft);color:var(--accent-text);border-color:rgba(29,78,216,0.28)}
 .field-card.kind-chat{display:flex;flex-direction:column;overflow:hidden;background:#fcfbf7;border:1.5px solid rgba(29,29,27,0.24);box-shadow:2px 3px 0 rgba(28,28,26,0.13);min-width:280px;min-height:240px}
 :root[data-theme="dark"] .field-card.kind-chat{background:#1e1d1b;border-color:rgba(242,241,236,0.22);box-shadow:2px 3px 0 rgba(0,0,0,0.5)}
 .chat-card-header{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 11px;border-bottom:1px solid var(--border-subtle);background:var(--bg-subtle);cursor:grab;flex-wrap:wrap;flex-shrink:0}
@@ -881,6 +873,7 @@ html.has-storage-banner #pill-top-left{top:calc(var(--banner-h,32px) + 8px)}
 .menu-row.current{font-weight:700;box-shadow:inset 3px 0 0 var(--accent)}
 .menu-row.danger{color:var(--danger)}
 .menu-label{padding:6px 10px 2px;font-size:11.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.more-stats{padding-bottom:6px;border-bottom:1px solid var(--border-subtle);margin-bottom:2px}
 .menu-sep{height:1px;margin:5px 4px;background:var(--border-subtle)}
 .menu-empty{padding:8px 10px;color:var(--text-muted);font-size:12.5px}
 .menu-filter{margin:2px 2px 6px;padding:7px 9px;border-radius:8px;border:1.5px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font:inherit;user-select:text}
@@ -998,7 +991,6 @@ dialog.fw-dialog{top:max(0px,calc(100% - var(--kb,0px) - var(--vvh,100%)));botto
 #pill-top-left::-webkit-scrollbar, #pill-top-right::-webkit-scrollbar{display:none}
 #pill-top-left{top:8px}
 #pill-top-right{top:auto;bottom:8px}
-#pill-top-right .hud-sep{margin-left:auto}
 #pill-bottom-left{display:none}
 #pill-bottom-left.has-problem{display:flex;bottom:72px;left:8px}
 #pill-bottom-right{display:none}
@@ -1008,16 +1000,24 @@ button.btn{padding:5px 10px;font-size:13px}
 #toast{bottom:calc(76px + var(--sb))}
 #focus-banner{top:66px}
 }
-/* A phone (phone-dock.ts sets html.phone): the top bar keeps the Field and Search, the dock at the foot
-   follows the selection, the kinds sit above the keyboard, a small row and a wire handle on a Tink. */
+/* An editor's page (phone-dock.ts sets data-dock), one design at two sizes: a top bar (Tink, the Field,
+   Share, Search, More), a dock at the foot that follows the selection, the kinds above it. A phone
+   (html.phone) has it at finger size, with a small row and a wire handle on a Tink; a pointer at 34 px. */
 #phone-dock,#phone-hint,#phone-colors,#phone-types,#phone-row,#phone-handle,#phone-more{display:none}
-html.phone #pill-top-left{top:8px;left:8px;right:8px;flex-wrap:nowrap;overflow:hidden}
-html.phone :is(#pill-top-right,#pill-bottom-right,#card-action-bar,.desktop-only),html.phone #pill-top-left>:is(.hud-sep,#btn-add-card,#btn-add-chat,#btn-add-media,#btn-add-voice,#btn-add-sketch,#btn-add-box),html.phone[data-dock=""] #phone-dock,:is(#phone-dock,#phone-hint,#phone-colors,#phone-types,#phone-row,#phone-handle)[hidden],:is(#phone-dock,#phone-row,#phone-types)>[hidden]{display:none!important}
+html[data-dock] #pill-top-left{left:10px;right:10px;flex-wrap:nowrap}
+html.phone #pill-top-left{top:8px;left:8px;right:8px;overflow:hidden}
+html.phone :is(#pill-bottom-right,#card-action-bar,.desktop-only,#btn-install),html[data-dock] :is(#pill-top-right,.brand-mark>span:last-child,#pill-bottom-left:not(.has-problem)),html[data-dock=""] #phone-dock,:is(#phone-dock,#phone-hint,#phone-colors,#phone-types,#phone-row,#phone-handle)[hidden],:is(#phone-dock,#phone-row,#phone-types)>[hidden]{display:none!important}
+html[data-dock] #presence-chips{margin-right:auto}
 html.phone #btn-field,html.phone #presence-chips{flex-shrink:1;min-width:0;overflow:hidden}
 html.phone #btn-field>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-html.phone #btn-search{margin-left:auto}
-html.phone #phone-more{display:inline-flex;font-size:17px}
-html.phone :is(#phone-dock,#phone-hint,#phone-colors,#phone-types){display:flex;left:8px;right:8px;bottom:8px;max-width:min(520px,calc(100vw - 16px - var(--sl) - var(--sr)));margin-inline:auto;flex-wrap:nowrap;padding:4px;gap:2px}
+html[data-dock] #phone-more{display:inline-flex;font-size:17px}
+html[data-dock] :is(#phone-dock,#phone-hint,#phone-colors,#phone-types){display:flex;left:0;right:0;bottom:10px;width:max-content;max-width:calc(100vw - 16px);margin-inline:auto;flex-wrap:nowrap;padding:4px;gap:2px}
+html[data-dock]:not(.phone) :is(#pill-top-left,#phone-dock,#phone-hint,#phone-types,#phone-colors) .btn{min-height:34px;padding:0 13px;font-size:13px}
+html[data-dock]:not(.phone) :is(#phone-hint,#phone-colors,#phone-types){bottom:62px}
+html[data-dock]:not(.phone) #phone-hint{gap:14px}
+html[data-dock]:not(.phone) #toast{bottom:68px}
+html[data-dock]:not(.phone) #pill-bottom-left{bottom:62px}
+html.phone :is(#phone-dock,#phone-hint,#phone-colors,#phone-types){left:8px;right:8px;bottom:8px;width:auto;max-width:min(520px,calc(100vw - 16px - var(--sl) - var(--sr)))}
 html.phone :is(#phone-dock,#phone-types) .btn{flex:1 1 0;min-width:0;padding:0 2px;white-space:nowrap}
 html.phone :is(#phone-hint,#phone-colors){bottom:68px}
 html.phone #phone-hint:not([hidden])~#phone-colors{bottom:122px}
@@ -1035,9 +1035,11 @@ html.phone #phone-kinds{display:flex;position:fixed;padding:4px;gap:2px;z-index:
 html.phone #phone-handle{display:block;position:fixed;left:0;top:0;z-index:28;width:44px;height:44px;cursor:crosshair}
 #phone-handle i{position:absolute;top:15px;left:25px;width:14px;height:14px;border-radius:50%;background:var(--bg-elevated);border:2px solid var(--accent);box-shadow:var(--shadow-pill)}
 #phone-handle[data-port-side="right"] i{left:3px}
-html.phone [aria-disabled="true"]{opacity:0.48}
-html.phone :is(#phone-dock,#phone-types,#phone-colors) [aria-pressed="true"]:not(.swatch){background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent)}
-html.phone :is(#phone-dock,#phone-hint,#phone-types,#phone-row,#phone-colors,#pill-top-left) button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+html[data-dock] [aria-disabled="true"]{opacity:0.48}
+#canvas-viewport:focus{outline:none}
+#canvas-viewport:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+html[data-dock] :is(#phone-dock,#phone-types,#phone-colors) [aria-pressed="true"]:not(.swatch,.primary){background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent)}
+html[data-dock] :is(#phone-dock,#phone-hint,#phone-types,#phone-row,#phone-colors,#pill-top-left,#pill-bottom-right) button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 html.phone #toast{bottom:calc(76px + var(--sb))}
 html.phone #pill-bottom-left{display:none}
 html.phone #pill-bottom-left.has-problem{display:flex;bottom:72px;left:8px}
@@ -1052,45 +1054,16 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <div id="pill-top-left" class="corner-pill" role="toolbar" aria-label="Field tools">
 <span class="brand-mark"><button id="tink-btn" class="tink-btn" type="button" aria-label="Search and commands" title="Search and commands" data-state="idle"><span class="tink-lean"><img src="data:image/webp;base64,UklGRkYFAABXRUJQVlA4WAoAAAAQAAAAMAAANwAAQUxQSIICAAARoHRt2yFJ1v9Gtm3bWtm2bdu2bWNsa2fbtm0UnzcijfdbRGTEF19ETACFWb4ZmT7+gHEPfF7WsEZIDjMqMvUzpQoPNjen6iMsSim+raYxVGbA40q91oGMbqTircnsHupFMny2WmjaDtXCtGvp8qY9+6Nl2tcvkslWs8nL8cmOtUObWEa03fjAtyXwLvnl8TFlQrL63l+IoO/NKRtG3+dLofPFZvpmFkDz9z00WXtKoP2/blqsywjz1XI6FiM4e3pgiYYufwdiAAww2PV99UBV3wfYF7PL9/ZA+xCUkZ+9ngxS6ZdAAANg+PyrXIBlCM5u+O7mr+z7GjSu8TcOJt7hK/KKER9afsYgdDsZQ0FNH9YLoXFOJIahPgZDq2P7iYlIii9UyHdYh5MVSXG+pCuX/qBRnud1ZEVEkvkSIpKWHL9c2aPK3xpsEVGSycfpXCIuYuNWy9UbGllEKUkB4FjcAcBAWmyULnSt1YGkEhEHcHJZEcfDzjjADa4dWhBLpxwAOaWUigHMjNKfUTiSiKybs9moBm9HKZEcw/Or+lM6EhGtdiSTs3Uhq1TGhvcD5Nm1wBZRUV/sC7aN/Ds8an4GZCTHvrR/U98VuQdAVGIwsLAfuWfCXQATN5LnDa7XexeFV7A54rUSwB/t6LA2O5aI2wA+7U55y5388oV+RDTjDz1JEVEq8+Px6uTXIs82T+iIiohkEvaPzUlrZNZnRS47mckknQf3Xnvo8WdT8ajNAI7qIaJ6A5ZM38wOAyhcR0S1vwbAzHxEm/sxsAslA4io9Utwv9MwlCfAzAzGTiKiSO+9N5yZWZ5CnVgKMDNjhsvM5X8BQOnliDlUd/G5G/Z3J+1WUDggngIAANANAJ0BKjEAOAA+XSSORSOiIRn6bqg4BcSgDM7Y+DMbavxM/1A9mb9gNYA9AD9Zusj/b4ja/2jTR9Ai+5vxulMy/mdDSEXvVlO9BkN1AFltFw/EPnQunGBtA5SkMkTnZSF2NUGECdFTZgmEtHrZNC+u4Np74/wAAP7+BuxsP3qCV4jneGD5etqVn/ijDj9NQ4cbOT/lhAVvPRoKlxIt6Eo7TbkKrC//fz9Fs/iAtrtVXGyMb/BhJvlBUl/78Y0035H6bolHAVkUDDS9Nzp3srlXysCBoIlnKLbtDCnged6CaL/AutcSQH4DLVCKGFE6f6Ujky9d9evgaPeeOLehxBT4Pdfc/eKvjgqN3y7uiulpmHg6Yj+N3fJvHVzS8Cof7ev2woXw0KkoSGkFW9ldBN4eqNWlmxTJNUxdJFP9RENb+7dLeiUMvguAHOFqFXDuxG79xu2N2z0JIV6/n+E/38efMpOVZ7HuSehIdWeOIfCY723wP45Hs/9/zTYb0haB/rrZL05nGV8C5uP2Ew8fT0e8svcf9+zDYk/2yd97pMxPALhHeMmJCT3Nac+PRv/C87eKl2LV1/IeA8SUntoLi9vWsPbYw9f8Fn88hrl9/mS6/XOeD5vBuzjhdhrYM5WR2vVDmHDyO8EguhIFNp59ZC4lHhirF3rsiOYYasijUvGEM2KToGx9Fhxn/1miDzb+5WOr7lKZ8xV1aFGUGAYERk3Om/Jv2TOwzRrK776aNacU3bU7RaarORrt49h6/mywNK/8Af3o62leWdWGn+6PyVE7Cz40wKXd/+PFsX6U7lX0UeGv/mlsy6Icp5Mv1KSv0ftDc2tm6eC+JpOQXn2UOxZu6dVOSHJddypgfu5/V/YqaBM7AI1Kv2/i+aUAAAA=" width="24" height="28" alt="" draggable="false"></span><span class="tink-spark" aria-hidden="true"><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></span><span class="tink-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="tink-pops" aria-hidden="true"><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i></span></button><span class="desktop-only">Tinking</span></span>
 <button id="btn-field" class="btn field-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Open the Field menu"><span>main</span><span class="chev" aria-hidden="true">▾</span></button>
-<span class="hud-sep" aria-hidden="true"></span>
-<button id="btn-add-card" class="btn" type="button" title="New Tink (N, or double-click the Field)">+ Tink</button>
-<button id="btn-add-chat" class="btn btn-chat-create" type="button" title="New AI chat Tink (C)">+ Chat</button>
-<button id="btn-add-media" class="btn" type="button" title="Add a file, or a link that becomes a preview">+ File</button>
-<button id="btn-add-voice" class="btn" type="button" title="Record a voice note directly onto the Field">+ Voice</button>
-<button id="btn-add-sketch" class="btn" type="button" title="Draw freehand directly on the Field (D)">+ Sketch</button>
-<button id="btn-add-box" class="btn" type="button" title="Draw a box to group Tinks (B)">+ Box</button>
-<button id="btn-search" class="btn" type="button" title="Search Tinks, Fields and actions (Cmd K or Ctrl K)">Search</button>
 <div id="presence-chips" role="group" aria-label="Connected agents"></div>
+<button id="btn-search" class="btn" type="button" title="Search Tinks, Fields and actions (Cmd K or Ctrl K)">Search</button>
 </div>
 
-<!-- Run bar: proposals, auto-run, run, history (moves to the bottom on phones) -->
-<div id="pill-top-right" class="corner-pill" role="toolbar" aria-label="Run and history">
-<button id="btn-attach-ctx" class="btn hidden" type="button" title="Attach the selection to your next prompt">Attach</button>
-<button id="btn-adopt-all" class="btn amber hidden" type="button" title="Adopt every Tink and wire an agent proposed, so they can run">Adopt all</button>
-<button id="btn-send-agent" class="btn agent-btn hidden" type="button">Send steps</button>
-<span id="active-run-badge" class="hidden" aria-live="polite"></span>
-<button id="btn-auto-toggle" class="btn" type="button"><span class="auto-dot" aria-hidden="true"></span><span>Auto-run on</span></button>
-<button id="btn-run" class="btn primary" type="button" title="Run every Tink that is ready or out of date">Run</button>
-<span class="hud-sep" aria-hidden="true"></span>
-<button id="btn-undo" class="btn" type="button" title="Undo (Cmd Z)">Undo</button>
-<button id="btn-redo" class="btn" type="button" title="Redo (Cmd Shift Z)" disabled>Redo</button>
-<button id="btn-demo" class="btn desktop-only" type="button" title="Open the demo in a new Field">Demo</button>
-</div>
+<!-- A shared Field's walk (view.ts fills it); empty on an editor's page -->
+<div id="pill-top-right" class="corner-pill" role="toolbar" aria-label="Walk through"></div>
 
-<!-- Status: counts, and a connection problem when there is one -->
+<!-- Status: a connection problem when there is one (a shared Field's note on its reader page) -->
 <div id="pill-bottom-left" class="corner-pill" role="status" aria-live="polite">
 <span id="transport-badge" class="mode-badge problem hidden"></span>
-<span id="field-stats">0 Tinks · 0 boxes · 0 wires</span>
-<span id="run-summary"></span>
-</div>
-
-<!-- Zoom -->
-<div id="pill-bottom-right" class="corner-pill" role="toolbar" aria-label="Zoom">
-<button id="btn-zoom-out" class="btn" type="button" aria-label="Zoom out" title="Zoom out">−</button>
-<button id="zoom-readout" class="zoom-readout" type="button" aria-label="Reset zoom to 100%" title="Click to reset zoom to 100% (⌘0)">100%</button>
-<button id="btn-zoom-in" class="btn" type="button" aria-label="Zoom in" title="Zoom in">+</button>
-<button id="btn-fit" class="btn" type="button" title="Fit everything in view (F)">Fit</button>
-<button id="btn-tidy" class="btn" type="button" title="Tidy spacing (Shift T). Shift-click for a full re-layout">Tidy</button>
 </div>
 
 <div id="focus-banner" role="region" aria-label="Terminal focus mode">
@@ -1102,7 +1075,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <div id="sketch-toolbar" role="toolbar" aria-label="Freehand Field drawing tools"></div>
 
 <!-- Infinite Spatial Canvas -->
-<main id="canvas-viewport" aria-label="Field">
+<main id="canvas-viewport" aria-label="Field" tabindex="0">
 <canvas id="macro-canvas" aria-hidden="true"></canvas>
 <div id="world">
 <div id="box-layer"></div>
@@ -1112,6 +1085,14 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <svg id="ink-layer" xmlns="http://www.w3.org/2000/svg" aria-label="Freehand Field ink"></svg>
 </div>
 </main>
+
+<!-- Zoom -->
+<div id="pill-bottom-right" class="corner-pill" role="toolbar" aria-label="Zoom">
+<button id="btn-zoom-out" class="btn" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+<button id="zoom-readout" class="zoom-readout" type="button" aria-label="Reset zoom to 100%" title="Click to reset zoom to 100% (⌘0)">100%</button>
+<button id="btn-zoom-in" class="btn" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+<button id="btn-fit" class="btn" type="button" title="Fit everything in view (F)">Fit</button>
+</div>
 
 <!-- Initial Boot / Field-Switch Loader -->
 <div id="boot-loader" role="status" aria-live="polite">

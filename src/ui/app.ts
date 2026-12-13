@@ -133,26 +133,10 @@ const dropOverlay = document.getElementById("drop-overlay") as HTMLElement;
 
 const btnField = document.getElementById("btn-field") as HTMLButtonElement;
 const btnSearch = document.getElementById("btn-search") as HTMLButtonElement;
-const btnRedo = document.getElementById("btn-redo") as HTMLButtonElement;
 const presenceChips = document.getElementById("presence-chips") as HTMLElement;
-const btnAddCard = document.getElementById("btn-add-card") as HTMLButtonElement;
-const btnAddChat = document.getElementById("btn-add-chat") as HTMLButtonElement | null;
-const btnAddMedia = document.getElementById("btn-add-media") as HTMLButtonElement;
-const btnAddVoice = document.getElementById("btn-add-voice") as HTMLButtonElement | null;
-const btnAddSketch = document.getElementById("btn-add-sketch") as HTMLButtonElement | null;
-const btnAddBox = document.getElementById("btn-add-box") as HTMLButtonElement;
-const btnUndo = document.getElementById("btn-undo") as HTMLButtonElement;
-const btnDemo = document.getElementById("btn-demo") as HTMLButtonElement;
-const btnAttachCtx = document.getElementById("btn-attach-ctx") as HTMLButtonElement;
-const btnAdoptAll = document.getElementById("btn-adopt-all") as HTMLButtonElement;
-const btnSendAgent = document.getElementById("btn-send-agent") as HTMLButtonElement;
-const activeRunBadge = document.getElementById("active-run-badge") as HTMLElement | null;
-const btnAutoToggle = document.getElementById("btn-auto-toggle") as HTMLButtonElement | null;
-const btnRun = document.getElementById("btn-run") as HTMLButtonElement;
 const btnZoomOut = document.getElementById("btn-zoom-out") as HTMLButtonElement;
 const btnZoomIn = document.getElementById("btn-zoom-in") as HTMLButtonElement;
 const btnFit = document.getElementById("btn-fit") as HTMLButtonElement;
-const btnTidy = document.getElementById("btn-tidy") as HTMLButtonElement | null;
 const zoomReadout = document.getElementById("zoom-readout") as HTMLElement;
 
 const focusBanner = document.getElementById("focus-banner") as HTMLElement;
@@ -219,8 +203,15 @@ const docDialogClose = document.getElementById("doc-dialog-close") as HTMLButton
 const docPreviewPre = document.getElementById("doc-preview-pre") as HTMLPreElement;
 
 const transportBadge = document.getElementById("transport-badge") as HTMLElement;
-const fieldStats = document.getElementById("field-stats") as HTMLElement;
-const runSummary = document.getElementById("run-summary") as HTMLElement;
+/** What the More menu's first line says: the Field's counts, its runs, its cost. */
+let statsLine = "";
+/** What the More menu offers besides its fixed rows (set from each snapshot). */
+let proposalsWaiting = false;
+let attachable = false;
+let stepsWaiting = 0;
+let runningAll = false;
+/** Why Run (everything) is off: nothing on the Field can run. */
+let runAllWhy = "";
 const toastEl = document.getElementById("toast") as HTMLElement;
 
 // ---- App State ----
@@ -1140,7 +1131,6 @@ const transport = new FieldTransport(
     onModeChange(_mode, caps) {
       // Only a connection problem is worth showing.
       transportBadge.classList.add("hidden");
-      btnAttachCtx.classList.toggle("hidden", !caps.canUpdateContext);
       updateHudActions();
     },
     onAssetResolved() {
@@ -1688,46 +1678,22 @@ function updateFieldButton(): void {
 function updateHudActions(): void {
   renderPresence(presenceChips, snapshot.presence || []);
 
-  if (!__SITE__ && btnAutoToggle) {
-    const paused = Boolean(snapshot.doc.autoDispatchPaused);
-    btnAutoToggle.classList.toggle("paused", paused);
-    const labelSpan = btnAutoToggle.querySelector("span:last-child");
-    if (labelSpan) labelSpan.textContent = paused ? "Auto-run paused" : "Auto-run on";
-    btnAutoToggle.title = paused
-      ? "Auto-run is paused: Tinks only run when you press Run. Click to turn auto-run back on."
-      : "Auto-run is on: Tinks run by themselves when you save them. Click to pause.";
-  }
-
   setTinkState(tinkStateFor(snapshot));
+  runAllWhy = snapshot.doc.cards.some((c) => { const k = snapshot.parsed[c.id]?.kind; return k && k !== "idea" && k !== "result"; }) ? "" : "Nothing on this Field can run yet: start a Tink with a / command to make it do something.";
+  const activeCount = snapshot.activeDispatches?.length ?? 0;
 
-  if (activeRunBadge) {
-    const activeCount = snapshot.activeDispatches?.length ?? 0;
-    activeRunBadge.classList.toggle("hidden", activeCount === 0);
-    if (activeCount > 0) {
-      activeRunBadge.textContent = `${activeCount} Tinking....`;
-    }
-  }
-
-  const hasProposals =
+  proposalsWaiting =
     Object.values(snapshot.cardTrust).some(
       (t) => t === "proposal" || t === "changed_since_adopted",
     ) ||
     Object.values(snapshot.wireTrust).some(
       (t) => t === "unarmed" || t === "disarmed_by_change",
     );
-  btnAdoptAll.classList.toggle("hidden", !hasProposals);
-  const canRedo = Boolean((snapshot as UxSnapshot).canRedo);
-  if (btnRedo.disabled === canRedo) btnRedo.disabled = !canRedo;
 
-  // An MCP host only: the site build has none, and the two buttons stay hidden there.
+  // An MCP host only: the site build has none, and the two rows stay out of More there.
   if (!__SITE__) {
-    const pendingSteps = lastReport?.pendingAgentSteps || [];
-    btnSendAgent.classList.toggle("hidden", !(transport.canMessage && pendingSteps.length > 0));
-    if (pendingSteps.length > 0) {
-      btnSendAgent.textContent = `Send ${pendingSteps.length} step${pendingSteps.length === 1 ? "" : "s"} to agent`;
-    }
-    const hasSelection = selectedCardIds.size > 0 || Boolean(selectedBoxId);
-    btnAttachCtx.classList.toggle("hidden", !(transport.canUpdateContext && hasSelection));
+    stepsWaiting = transport.canMessage ? (lastReport?.pendingAgentSteps || []).length : 0;
+    attachable = Boolean(transport.canUpdateContext && (selectedCardIds.size > 0 || selectedBoxId));
   }
 
   const { cards, boxes, wires } = snapshot.doc;
@@ -1737,18 +1703,16 @@ function updateHudActions(): void {
       : `${cards.length.toLocaleString()} Tink${cards.length === 1 ? "" : "s"}`;
   const cost = (snapshot as UxSnapshot).costUsd ?? 0;
   const costText = cost > 0 ? ` · ${cost < 0.01 ? "under $0.01" : `$${cost.toFixed(2)}`}` : "";
-  fieldStats.textContent = `${cardsText} · ${boxes.length.toLocaleString()} box${boxes.length === 1 ? "" : "es"} · ${wires.length.toLocaleString()} wire${wires.length === 1 ? "" : "s"}${costText}`;
-  fieldStats.title = cost > 0 ? "Total AI cost on this Field" : "";
+  statsLine = `${cardsText} · ${boxes.length.toLocaleString()} box${boxes.length === 1 ? "" : "es"} · ${wires.length.toLocaleString()} wire${wires.length === 1 ? "" : "s"}${costText}${activeCount ? ` · ${activeCount} running` : ""}`;
 
   if (lastReport) {
     const parts: string[] = [`${lastReport.wavesExecuted} wave${lastReport.wavesExecuted === 1 ? "" : "s"}`];
     if (lastReport.pendingAgentSteps.length > 0) parts.push(`${lastReport.pendingAgentSteps.length} agent`);
     if (lastReport.pendingAsks.length > 0) parts.push(`${lastReport.pendingAsks.length} ask`);
     if (lastReport.blockedProposals.length > 0) parts.push(`${lastReport.blockedProposals.length} proposal`);
-    runSummary.textContent = `· ${parts.join(" · ")}`;
-  } else {
-    runSummary.textContent = "";
+    statsLine += ` · ${parts.join(" · ")}`;
   }
+  dock?.sync();
 }
 
 /** The phone's dock (phone-dock.ts): made once the app is ready; a phone has no floating action bar. */
@@ -1761,10 +1725,8 @@ function grouped(writes: Promise<unknown>[]): void {
   if (writes.length > 1) void Promise.allSettled(writes).then(() => undoGroups.push({ n: writes.length, before, after: snapshot.doc.revision ?? 0 }));
 }
 function positionCardActionBar(): void {
-  if (dock?.on()) {
-    cardActionBar.classList.remove("open");
-    return dock.sync();
-  }
+  dock?.sync();
+  if (dock?.on()) return cardActionBar.classList.remove("open");
   if (
     selectedCardIds.size !== 1 ||
     studioOpen ||
@@ -3327,7 +3289,6 @@ function exitFocusMode(): void {
 function setBoxDrawMode(on: boolean): void {
   if (on && sketchDrawMode) setSketchDrawMode(false);
   boxDrawMode = on;
-  btnAddBox.classList.toggle("active", on);
   viewport.classList.toggle("mode-box", on);
   positionCardActionBar();
 }
@@ -3449,7 +3410,6 @@ function setSketchDrawMode(on: boolean): void {
   }
   sketchDrawMode = on;
   if (!on) sketchEraser = false;
-  btnAddSketch?.classList.toggle("active", on);
   viewport.classList.toggle("mode-sketch", on);
   if (sketchToolbar) {
     sketchToolbar.classList.toggle("open", on);
@@ -4481,6 +4441,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
 }
 
 viewport.addEventListener("pointermove", (e) => {
+  if (e.pointerType === "mouse") lastPointer = { x: e.clientX, y: e.clientY };
   if (e.pointerType === "touch" && touchPts.has(e.pointerId)) {
     touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch) return movePinch(pinch);
@@ -5480,7 +5441,7 @@ actWire.addEventListener("click", () => {
   tapWireFromId = card.id;
   tapWireFromSide = undefined;
   setWireConnectMode(true);
-  if (!dock?.on()) showToast(coarse() ? "Tap the Tink to connect to." : "Click or drag any side circle on a target Tink to connect →");
+  if (!dock) showToast(coarse() ? "Tap the Tink to connect to." : "Click or drag any side circle on a target Tink to connect →");
 });
 
 actFrame?.addEventListener("click", () => {
@@ -5555,10 +5516,10 @@ actDelete.addEventListener("click", () => {
 });
 
 // ---- Media / Lightbox / Doc Dialog Events ----
-btnAddMedia.addEventListener("click", () => {
-  const selectedId = selectedCardIds.size === 1 ? [...selectedCardIds][0] : null;
-  openMediaDialog(selectedId);
-});
+/** File or link: onto the one selected Tink, else a Tink of its own. */
+function addMedia(): void {
+  openMediaDialog(selectedCardIds.size === 1 ? [...selectedCardIds][0]! : null);
+}
 
 mediaDialogClose.addEventListener("click", () => mediaDialog.close());
 lightboxClose.addEventListener("click", () => lightboxDialog.close());
@@ -5894,22 +5855,35 @@ function newCardInView(): void {
   openStudioForNewCard(spot.x, spot.y, "", false);
 }
 
-btnAddCard.addEventListener("click", () => newCardInView());
+/** Where the mouse last was over the Field: Create's kinds make their Tink there, when it fits on screen. */
+let lastPointer: { x: number; y: number } | null = null;
+function pointerSpot(w: number, h: number): { x: number; y: number } | undefined {
+  const p = lastPointer;
+  const top = (document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 8;
+  if (!p || p.x - (w * camera.zoom) / 2 < 8 || p.x + (w * camera.zoom) / 2 > window.innerWidth - 8 || p.y - 20 < top || p.y - 20 + h * camera.zoom > window.innerHeight - 76) return undefined;
+  const pt = screenToWorld(p.x, p.y);
+  return clearOfTinks(pt.x - w / 2, pt.y - 20 / camera.zoom, pt.x, pt.y);
+}
 
-btnAddChat?.addEventListener("click", () => {
-  void createChatCard();
-});
+/** One of Create's kinds, from a pointer's dock: made there and its editor open. */
+function makeKind(k: string): void {
+  const at = pointerSpot(k === "chat" ? DEFAULT_CHAT_W : DEFAULT_CARD_W, k === "chat" ? DEFAULT_CHAT_H : DEFAULT_CARD_H);
+  if (k === "tink" || k === "more") {
+    const spot = at ?? freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
+    openStudioForNewCard(spot.x, spot.y, k === "more" ? "/" : "", false);
+    if (k === "more") onStudioTextChanged();
+  } else if (k === "chat") void createChatCard(at);
+  else if (k === "file") addMedia();
+  else if (k === "voice") void toggleVoiceRecording(null, at);
+  else if (k === "sketch") setSketchDrawMode(true);
+  else if (k === "box") toggleBoxDraw();
+}
 
-
-function syncVoiceButtonUi(recording: boolean, label = "+ Voice"): void {
+/** While a voice note is recorded: the dock's line says so, with its time, and offers Stop. */
+let recording = "";
+function syncVoiceButtonUi(on: boolean, label = ""): void {
+  recording = on ? label : "";
   window.setTimeout(positionCardActionBar);
-  if (btnAddVoice) {
-    btnAddVoice.classList.toggle("recording", recording);
-    btnAddVoice.textContent = recording ? label : "+ Voice";
-    btnAddVoice.title = recording
-      ? "Click to stop recording and drop voice note onto the Field"
-      : "Record a voice note directly onto the Field";
-  }
 }
 
 async function toggleVoiceRecording(
@@ -5966,16 +5940,8 @@ async function toggleVoiceRecording(
   }
 }
 
-btnAddVoice?.addEventListener("click", () => {
-  void toggleVoiceRecording(null);
-});
-
 mediaVoiceBtn?.addEventListener("click", () => {
   void toggleVoiceRecording(mediaTargetCardId);
-});
-
-btnAddSketch?.addEventListener("click", () => {
-  setSketchDrawMode(!sketchDrawMode);
 });
 
 async function drop3dTinkMascot(
@@ -6401,10 +6367,11 @@ mediaAppleNotesBtn?.addEventListener("click", () => {
   openAppleNotesDialog(mediaTargetCardId);
 });
 
-btnAddBox.addEventListener("click", () => {
+/** Box: the next drag on the Field draws one (the dock's line says so, with Cancel). */
+function toggleBoxDraw(): void {
   setBoxDrawMode(!boxDrawMode);
-  if (boxDrawMode && !dock?.on()) showToast(coarse() ? "Drag on the Field to draw a box. Tap + Box again to stop." : "Drag on the Field to draw a box (Esc to cancel)");
-});
+  if (boxDrawMode && !dock) showToast("Drag on the Field to draw a box (Esc to cancel)");
+}
 
 function undo(): void {
   const top = undoGroups.at(-1);
@@ -6431,7 +6398,7 @@ function redo(): void {
       // Say what the engine did, not what we asked for.
       if (reply.redone === false) {
         (snapshot as UxSnapshot).canRedo = false;
-        btnRedo.disabled = true;
+        dock?.sync();
         showToast("Nothing to redo");
       } else {
         showToast("Redid last change");
@@ -6440,8 +6407,6 @@ function redo(): void {
     .catch((e) => showToast(String(e)));
 }
 
-btnUndo.addEventListener("click", () => undo());
-btnRedo.addEventListener("click", () => redo());
 
 /** The demo always lands in a new Field; it never overwrites the one you are in. */
 async function loadDemo(): Promise<void> {
@@ -6471,28 +6436,25 @@ async function loadDemo(): Promise<void> {
   }
 }
 
-// The site build removes the button (its hello Field stands in for the demo).
-if (!__SITE__) btnDemo.addEventListener("click", () => void loadDemo());
-
-btnAdoptAll.addEventListener("click", () => {
+function adoptAll(): void {
   void transport
     .adopt({ action: "adopt_all", field: currentField })
     .then(() => showToast("Adopted everything agents proposed"))
     .catch((e) => showToast(String(e)));
-});
+}
 
-// Hidden in the site build (setupSite), where nothing runs by itself.
-if (!__SITE__) btnAutoToggle?.addEventListener("click", () => {
+/** Pause or resume automatic runs (not in the site build, where nothing runs by itself). */
+function toggleAutoRun(): void {
   const nextPaused = !Boolean(snapshot.doc.autoDispatchPaused);
   void transport
     .sync(withClientRev({ action: "set_auto_pause", field: currentField, paused: nextPaused }))
     .then(() => showToast(nextPaused ? "Auto-run paused" : "Auto-run on"))
     .catch((e) => showToast(String(e)));
-});
+}
 
-btnRun.addEventListener("click", () => {
-  btnRun.disabled = true;
-  btnRun.textContent = "Tinking....";
+function runAll(): void {
+  if (runningAll) return;
+  runningAll = true;
   void transport
     .run(currentField)
     .then((res) => {
@@ -6504,14 +6466,11 @@ btnRun.addEventListener("click", () => {
       }
     })
     .catch((e) => showToast(String(e)))
-    .finally(() => {
-      btnRun.disabled = false;
-      btnRun.textContent = "Run";
-    });
-});
+    .finally(() => (runningAll = false));
+}
 
-// The two buttons below talk to an MCP host; the site build has none, so they stay hidden there.
-if (!__SITE__) btnSendAgent.addEventListener("click", () => {
+// The two below talk to an MCP host; the site build has none, so More does not offer them there.
+function sendSteps(): void {
   const steps = lastReport?.pendingAgentSteps || [];
   if (steps.length === 0) return;
   const prompt = steps.map((s) => s.promptEnvelope).join("\n\n---\n\n");
@@ -6519,9 +6478,9 @@ if (!__SITE__) btnSendAgent.addEventListener("click", () => {
     .sendMessage(prompt)
     .then(() => showToast(`Sent ${steps.length} step(s) to Agent`))
     .catch((e) => showToast(String(e)));
-});
+}
 
-if (!__SITE__) btnAttachCtx.addEventListener("click", () => {
+function attachSelection(): void {
   const lines: string[] = [`Tinking selection on field "${currentField}":`];
   for (const id of selectedCardIds) {
     const c = snapshot.doc.cards.find((x) => x.id === id);
@@ -6541,7 +6500,7 @@ if (!__SITE__) btnAttachCtx.addEventListener("click", () => {
     .updateModelContext(lines.join("\n"))
     .then(() => showToast("Attached selection to next prompt"))
     .catch((e) => showToast(String(e)));
-});
+}
 
 function zoomAroundCenter(factor: number, animate = false): void {
   const rect = viewport.getBoundingClientRect();
@@ -6587,7 +6546,6 @@ btnZoomIn.addEventListener("click", () => zoomAroundCenter(1.35, true));
 btnZoomOut.addEventListener("click", () => zoomAroundCenter(1 / 1.35, true));
 zoomReadout.addEventListener("click", () => resetZoomTo100(true));
 btnFit.addEventListener("click", () => fitAll(true));
-btnTidy?.addEventListener("click", (e) => void runTidy(e.shiftKey || e.altKey));
 btnExitFocus.addEventListener("click", () => exitFocusMode());
 
 // ---- Lifecycle Flushes (Speed First) ----
@@ -6729,7 +6687,7 @@ window.addEventListener("keydown", (e) => {
     }
     if (k === "b") {
       e.preventDefault();
-      btnAddBox.click();
+      toggleBoxDraw();
       return;
     }
     if (k === "d") {
@@ -6972,7 +6930,7 @@ function arriveAtField(): void {
 function freeSpotInView(w: number, h: number): { x: number; y: number } {
   const rect = viewport.getBoundingClientRect();
   const top = (document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 12;
-  const bottomBar = window.innerWidth <= 720 || dock?.on() ? 76 : 56;
+  const bottomBar = window.innerWidth <= 720 || dock ? 76 : 56;
   const a = screenToWorld(rect.left + 12, rect.top + top);
   const b = screenToWorld(rect.right - 12, rect.bottom - bottomBar);
   // Centred when it fits across the screen, else its left edge 12 px in: never off the left.
@@ -7530,7 +7488,7 @@ function paletteActions(): PaletteAction[] {
     { label: sketchDrawMode ? "Exit freehand drawing mode" : "Draw freehand on the Field", keys: "D", run: () => setSketchDrawMode(!sketchDrawMode) },
     { label: "Drop 3D spinning Tink (.glb)", run: () => void drop3dTinkMascot(null) },
     { label: "Drop doorway to another Field", run: () => void createFieldPortalCard() },
-    { label: "New box", keys: "B", run: () => btnAddBox.click() },
+    { label: "New box", keys: "B", run: toggleBoxDraw },
     { label: "Connect Tinks (show 4-side ports)", keys: "W", run: () => setWireConnectMode(!wireConnectMode) },
     { label: "New Field", run: () => (__SITE__ && LIVE ? withChrome((c) => c.newField()) : void newField()) },
     ...(__SITE__ && LIVE && isMember() ? [] : [{ label: "Rename Field", run: () => void renameField() }]),
@@ -7539,7 +7497,7 @@ function paletteActions(): PaletteAction[] {
     { label: "Undo", keys: `${MOD} Z`, run: undo },
     { label: "Redo", keys: `${MOD} Shift Z`, run: redo },
     { label: "Toggle theme", run: toggleTheme },
-    ...(__SITE__ ? [] : [{ label: paused ? "Resume auto-run" : "Pause auto-run", run: () => btnAutoToggle?.click() }]),
+    ...(__SITE__ ? [] : [{ label: paused ? "Resume auto-run" : "Pause auto-run", run: toggleAutoRun }]),
     ...(__SITE__ ? [{ label: "Install Tinking on your computer", run: openInstallDialog }] : []),
     { label: "Open a Field file", run: openFieldFile },
     ...(__SITE__ ? [] : [{ label: "Load demo in a new Field", run: () => void loadDemo() }]),
@@ -7761,6 +7719,11 @@ if (!viewing) {
   };
   const put = (card: Partial<Card> & { text: string }, say: string) =>
     void transport.sync(withClientRev({ action: "put_card", field: currentField, card })).then(() => showToast(say), (e) => showToast(String(e)));
+  const noRun = (id: string) => {
+    const k = snapshot.parsed[id]?.kind;
+    if (!k || k === "idea" || k === "result") return "A note has nothing to run. Start it with a / command to make it do something.";
+    return proposal(id) ? "An agent proposed this Tink: adopt it first (⋯ on the Tink)." : "";
+  };
   dock = phoneDock({
     state: () => ({
       sel: selectedCardIds,
@@ -7771,15 +7734,13 @@ if (!viewing) {
       away: Boolean(focusedCardId || sketchDrawMode),
       wiring: Boolean(tapWireFromId),
       boxDraw: boxDrawMode,
-      rec: Boolean(btnAddVoice?.classList.contains("recording")),
+      rec: Boolean(recording),
+      runAll: runAllWhy,
+      redo: Boolean((snapshot as UxSnapshot).canRedo),
     }),
     rect: (id) => spatialIndex.getNodeRect(id),
     cam: () => camera,
-    noRun(id) {
-      const k = snapshot.parsed[id]?.kind;
-      if (!k || k === "idea" || k === "result") return "A note has nothing to run. Start it with a / command to make it do something.";
-      return proposal(id) ? "An agent proposed this Tink: adopt it first (⋯ on the Tink)." : "";
-    },
+    noRun,
     opener(id) {
       const el = getMountedCardEl(id);
       const portal = el?.querySelector<HTMLElement>("[data-portal-target]")?.dataset.portalTarget;
@@ -7822,22 +7783,30 @@ if (!viewing) {
           ...(video ? [row(card.meta?.videoAutoplay ? "Stop autoplay" : "Autoplay", () => actAutoplay?.click())] : []),
         ];
       }
-      // More: everything the top and bottom bars held before.
-      const shown = (b: HTMLElement | null | undefined) => b && !b.classList.contains("hidden");
-      const install = document.getElementById("btn-install");
+      // More, the same at both sizes: the Field's counts, then everything the bars do not show.
       const again = row("Redo", redo);
-      again.disabled = btnRedo.disabled;
+      again.disabled = !(snapshot as UxSnapshot).canRedo;
+      const paused = Boolean(snapshot.doc.autoDispatchPaused);
       return [
+        h("div", { class: "menu-label more-stats", text: statsLine }),
         // A cloud Field: the account first (who is signed in, Your Fields, Popular, Account).
         ...(__SITE__ && LIVE && window.__tinkingChrome ? [...window.__tinkingChrome.rows(close), sep()] : []),
         h("div", { class: "menu-label", text: "New" }),
-        ...([["Chat", btnAddChat], ["File or link", btnAddMedia], [btnAddVoice?.classList.contains("recording") ? "Stop recording" : "Voice note", btnAddVoice], ["Sketch", btnAddSketch], ["Box", btnAddBox]] as const)
-          .filter(([, b]) => b).map(([label, b]) => row(label, () => (b === btnAddMedia ? openMediaDialog(null) : b!.click()))),
+        row("Chat", () => void createChatCard()),
+        row("File or link", () => openMediaDialog(null)),
+        row(recording ? "Stop recording" : "Voice note", () => void toggleVoiceRecording(null)),
+        row("Sketch", () => setSketchDrawMode(!sketchDrawMode)),
+        row("Box", toggleBoxDraw),
         sep(),
         again,
-        row("Tidy", () => btnTidy?.click()),
+        row("Tidy", () => void runTidy(false)),
         row("Fit everything", () => fitAll(true)),
-        ...[install, btnAutoToggle, btnAdoptAll, btnSendAgent, btnAttachCtx].filter(shown).map((b) => row(b!.textContent || "", () => b!.click())),
+        ...(__SITE__ && dock?.on() ? [row("Install", openInstallDialog)] : []),
+        ...(__SITE__ ? [] : [row(paused ? "Resume automatic runs" : "Pause automatic runs", toggleAutoRun)]),
+        ...(proposalsWaiting ? [row("Adopt all", adoptAll)] : []),
+        ...(stepsWaiting ? [row(`Send ${stepsWaiting} step${stepsWaiting === 1 ? "" : "s"} to agent`, sendSteps)] : []),
+        ...(attachable ? [row("Attach the selection to your next prompt", attachSelection)] : []),
+        ...(__SITE__ ? [] : [row("Open the demo in a new Field", () => void loadDemo())]),
         ...(__SITE__ && LIVE ? (isMember() ? [] : [sep(), row("Share…", () => withChrome((c) => c.openShare()))]) : publishRows()),
         sep(),
         menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
@@ -7846,14 +7815,17 @@ if (!viewing) {
     act(what, ids) {
       const one = ids[0] ?? "";
       if (what === "create") newCardInView();
-      else if (what === "runAll") btnRun.click();
+      else if (what === "runAll") runAll();
       else if (what === "undo") undo();
+      else if (what === "redo") redo();
+      else if (what === "tidy") void runTidy(Boolean((window.event as MouseEvent | undefined)?.shiftKey));
+      else if (what === "make") makeKind(one);
       else if (what === "search") openPalette("");
       else if (what === "edit") actEdit.click();
       else if (what === "wire") actWire.click();
       else if (what === "attach") openMediaDialog(one);
       else if (what === "run") {
-        for (const id of ids) if (!dock?.multi() || !this.noRun(id)) runCard(id);
+        for (const id of ids) if (!dock?.multi() || !noRun(id)) runCard(id);
         if (ids.length > 1) showToast("Running the Tinks that can run");
       } else if (what === "delete") deleteSelection();
       else if (what === "rename") startBoxTitleEdit(one);
@@ -7861,7 +7833,7 @@ if (!viewing) {
       else if (what === "reverse") reverseSelectedWire();
       else if (what === "clear") (selectedCardIds.clear(), renderAll());
       else if (what === "boxDraw") setBoxDrawMode(false);
-      else if (what === "voice") btnAddVoice?.click();
+      else if (what === "voice") void toggleVoiceRecording(null);
     },
     paint(color, ids, box) {
       if (box) renderHandlers.onSetBox(box, { color });
@@ -7889,7 +7861,8 @@ if (!viewing) {
       closeStudio(false);
       storeDraft(draftKey(null), null);
       if (k === "chat") void createChatCard(at, words);
-      else (k === "voice" ? btnAddVoice : btnAddSketch)?.click();
+      else if (k === "voice") void toggleVoiceRecording(null);
+      else setSketchDrawMode(true);
     },
     hold(t) {
       if (studioOpen || sketchDrawMode || boxDrawMode || tapWireFromId || pinch || touchSpent || touchPts.size !== 1) return false;
@@ -8250,14 +8223,10 @@ if (tinkBtn) {
 }
 
 function setupSite(): void {
-  btnAutoToggle?.classList.add("hidden");
-  // The hello Field (and "Restore the hello Field" in the Field menu) replaces the demo here.
-  btnDemo.remove();
-  // Install is the one solid button in the site build; Run is an ordinary one.
-  btnRun.classList.remove("primary");
-  const install = h("button", { id: "btn-install", class: "btn primary", type: "button", title: "Run AI cards on your computer", text: "Install" });
+  // Install: one quiet pill in the top bar, beside Search (in More on a phone). The local app has none.
+  const install = h("button", { id: "btn-install", class: "btn", type: "button", title: "Install Tinking: run AI Tinks on your computer", text: "Install" });
   install.addEventListener("click", openInstallDialog);
-  btnRun.before(install);
+  btnSearch.before(install);
   if ("serviceWorker" in navigator && location.protocol !== "file:" && !LIVE) {
     void navigator.serviceWorker.register("./sw.js").catch(() => {});
   }

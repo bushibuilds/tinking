@@ -1,7 +1,8 @@
-// A phone's own controls, on a touch screen at phone size only (PHONE): a dock at the foot that follows
-// what is selected, a small row and a wire handle on the one selected Tink, the kinds a new Tink can be
-// above the keyboard, a line that says what a tap will do now, and the long press. A mouse, a wide
-// screen and a shared Field never see any of it. Everything here reads the app through PhoneApp.
+// An editor's controls, one design at two sizes: a dock at the foot that follows what is selected, the
+// kinds a new Tink can be above it, a line that says what a press does now, and More. A phone (PHONE,
+// a finger) has them at finger size, plus a small row and a wire handle on the one selected Tink and the
+// long press; a pointer has them at pointer size, and Create opens the kinds. A shared Field's reader
+// never sees any of it. Everything here reads the app through PhoneApp.
 import { arrowNav, h } from "./kit.js";
 
 /** A finger on a phone, held either way up (a tablet is taller than 500 px when held sideways). */
@@ -23,6 +24,9 @@ export interface PhoneState {
   boxDraw: boolean;
   /** A voice note is being recorded. */
   rec: boolean;
+  /** Why nothing on the Field can run ("" when something can), and whether there is a change to redo. */
+  runAll?: string;
+  redo?: boolean;
 }
 export interface PhoneApp {
   state(): PhoneState;
@@ -83,14 +87,30 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   // A drag from the handle is a drag from a port (app.ts starts the wire); the dock's Wire is its button.
   const handle = h("div", { id: "phone-handle", "data-port-handle": "", "aria-hidden": "true" }, h("i"));
   const more = btn("btn", "⋯", "More");
+  more.title = "More";
   more.id = "phone-more";
   more.setAttribute("aria-haspopup", "true");
   more.setAttribute("aria-expanded", "false");
   const KINDS = [["chat", "Chat"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch"], ["more", "⋯"]] as const;
   // The text box keeps the focus, so the keyboard stays up while a kind is chosen.
   const keepKeys = (b: HTMLElement) => (b.addEventListener("pointerdown", (e) => e.preventDefault()), b);
-  keepKeys(types.appendChild(btn("btn", "Tink"))).setAttribute("aria-pressed", "true");
-  for (const [k, label] of KINDS) keepKeys(types.appendChild(btn("btn", label, k === "more" ? "More kinds" : undefined))).addEventListener("click", () => app.kind(k));
+  // A phone's while a new Tink is written (Tink marked: the kind it is now); a pointer's when Create is pressed.
+  const MAKE = [["tink", "Tink", "N"], ["chat", "Chat", "C"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch", "D"], ["box", "Box", "B"], ["more", "⋯"]] as const;
+  function kinds(phone: boolean): void {
+    types.replaceChildren();
+    if (phone) {
+      keepKeys(types.appendChild(btn("btn", "Tink"))).setAttribute("aria-pressed", "true");
+      for (const [k, label] of KINDS) keepKeys(types.appendChild(btn("btn", label, k === "more" ? "More kinds" : undefined))).addEventListener("click", () => app.kind(k));
+    } else for (const [k, label, key] of MAKE) {
+      const b = types.appendChild(btn("btn", label, k === "more" ? "More kinds: a slash command" : undefined));
+      b.title = k === "more" ? "Every other kind: a Tink that starts with a slash" : `New ${label === "Tink" ? "Tink" : label.toLowerCase()}${key ? ` (${key})` : ""}`;
+      b.addEventListener("click", () => {
+        creating = false;
+        sync();
+        app.act("make", [k]);
+      });
+    }
+  }
   // Where there is no room for the row above the keyboard (held sideways), it folds into the editor's own row.
   const fold = keepKeys(btn("btn", "Tink ▾", "Kind of Tink: Tink"));
   fold.id = "phone-kind";
@@ -114,11 +134,15 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
       sync();
     });
   }
-  document.body.append(dock, hint, colors, types, row);
+  // After the Field in the page: Tab goes top bar, Field, dock.
+  viewport.after(dock, hint, colors, types, row);
   viewport.append(handle);
   topBar?.append(more);
 
   let multi = false;
+  /** A pointer pressed Create: the kinds stand over the dock until one is chosen (or Escape). */
+  let creating = false;
+  let wasPhone: boolean | null = null;
   let showColors = false;
   let sig = "";
   let one = "";
@@ -146,13 +170,29 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     e.stopPropagation();
     closeMenu();
   };
+  // Escape takes Create's row away, the focus back on Create.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !creating || menu) return;
+    e.stopPropagation();
+    creating = false;
+    sync();
+    slots[0]!.focus();
+  }, true);
+  // The arrows go along the dock and the kinds; Tab leaves.
+  for (const bar of [dock, types]) bar.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const bs = [...bar.querySelectorAll<HTMLElement>("button:not([hidden])")];
+    const i = bs.indexOf(document.activeElement as HTMLElement);
+    bs[(i + (e.key === "ArrowRight" ? 1 : bs.length - 1)) % bs.length]?.focus();
+    e.preventDefault();
+  });
   // A tap outside an open menu only closes it, as a menu does: on the Field it neither selects nor clears (so a
   // selection begun by a long press survives). A tap on a bar's button still does its thing.
   const outside = (e: PointerEvent) => {
     const t = e.target as Element;
     if (!menu || menu.contains(t) || menuOf?.contains(t)) return;
     closeMenu();
-    if (t.closest?.("#phone-dock, #pill-top-left, #phone-row, #phone-hint, #phone-colors")) return;
+    if (t.closest?.("#phone-dock, #pill-top-left, #phone-row, #phone-hint, #phone-colors, #phone-types")) return;
     e.stopPropagation();
     const eat = (c: Event) => (c.stopPropagation(), c.preventDefault());
     document.addEventListener("click", eat, { capture: true, once: true });
@@ -231,15 +271,17 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   });
 
   // ---- The dock: the same six places, filled by what is selected ----
-  type Slot = [string, () => void, string?];
+  type Slot = [string, () => void, string?, string?];
   function fill(list: Slot[]): void {
     acts = list.map((s) => s[1]);
     slots.forEach((b, i) => {
       const s = list[i];
       b.hidden = !s;
       if (!s) return;
-      const [label, , flags = ""] = s;
+      const [label, , flags = "", title = ""] = s;
       b.textContent = label;
+      if (title) b.title = title;
+      else b.removeAttribute("title");
       b.className = `btn${flags.includes("p") ? " primary" : ""}${flags.includes("d") ? " danger" : ""}`;
       // Off, a button still answers a press (it says why); assistive tech hears it is off.
       if (flags.includes("o")) b.setAttribute("aria-disabled", "true");
@@ -254,12 +296,41 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   }
   const say = (s: string) => () => app.toast(s);
 
+  // A pointer's dock: the same places at pointer size, each with its key in its title.
+  function desk(st: PhoneState, mode: string, ids: string[], noRun: string): void {
+    const paint = () => ((showColors = !showColors), sync());
+    const moreAt = (of: string) => () => openMenu(of, slots[5]!, of ? "This Tink" : "More");
+    if (mode === "n") fill([
+      ["Create", () => ((creating = !creating), sync(), creating && types.querySelector("button")?.focus()), creating ? "px" : "pu", "New Tink, chat, file, voice, sketch or box (N for a Tink)"],
+      ["Run", st.runAll ? say(st.runAll) : () => app.act("runAll", []), st.runAll ? "o" : "", "Run every Tink that is ready or out of date"],
+      ["Undo", () => app.act("undo", []), "", "Undo (Cmd Z)"],
+      ["Redo", st.redo ? () => app.act("redo", []) : say("Nothing to redo"), st.redo ? "" : "o", "Redo (Cmd Shift Z)"],
+      ["Tidy", () => app.act("tidy", []), "", "Tidy spacing (Shift T). Shift-click for a full re-layout"],
+      ["More", moreAt(""), "m"],
+    ]);
+    else if (mode === "t" || mode === "m") {
+      const many = mode === "m";
+      const pick = say("Select one Tink for this.");
+      fill([
+        ["Edit", many ? pick : () => app.act("edit", ids), many ? "po" : "p", "Edit (Enter)"],
+        ["Run", noRun ? say(noRun) : () => app.act("run", ids), noRun ? "o" : "", "Run (Cmd Enter)"],
+        ["Colour", paint, showColors ? "x" : "u"],
+        ["Wire", many ? pick : () => app.act("wire", ids), many ? "o" : st.wiring ? "x" : "u", "Wire it to another Tink"],
+        ["Delete", () => app.act("delete", ids), "d", "Delete (Delete or Backspace)"],
+        ["More", moreAt(many ? "" : one), "m"],
+      ]);
+    } else if (mode === "b") fill([["Rename", () => app.act("rename", [st.box!]), "p"], ["Colour", paint, showColors ? "x" : "u"], ["Delete", () => app.act("delete", [st.box!]), "d"], ["More", moreAt(""), "m"]]);
+    else if (mode === "w") fill([[`Kind: ${app.wireKind(st.wire!)}`, () => app.act("kind", [st.wire!]), "p"], ["Reverse", () => app.act("reverse", [st.wire!])], ["Delete", () => app.act("delete", [st.wire!]), "d"], ["More", moreAt(""), "m"]]);
+  }
+
   function sync(): void {
     const on = q.matches;
     root.classList.toggle("phone", on);
-    if (!on) {
+    if (on !== wasPhone) {
+      wasPhone = on;
+      creating = false;
       sig = "";
-      return;
+      kinds(on);
     }
     const st = app.state();
     const ids = [...st.sel];
@@ -271,12 +342,14 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     opener = one ? app.opener(one) : null;
     const mode = st.studio || st.away ? "" : st.wire ? "w" : st.box ? "b" : ids.length > 1 ? "m" : one ? "t" : "n";
     if (!mode || (mode !== "t" && mode !== "m" && mode !== "b")) showColors = false;
-    const tight = st.studio === "new" && (window.visualViewport?.height ?? window.innerHeight) < FOLD;
-    const next = [mode, st.rec, st.wiring, st.boxDraw, multi, showColors, ids.join(), st.box, st.wire, noRun, !!opener, st.studio, st.wire ? app.wireKind(st.wire) : "", st.box || one ? app.color() : "", tight].join("|");
+    const tight = on && st.studio === "new" && (window.visualViewport?.height ?? window.innerHeight) < FOLD;
+    if (mode !== "n") creating = false;
+    const next = [on, mode, st.rec, st.wiring, st.boxDraw, multi, showColors, ids.join(), st.box, st.wire, noRun, !!opener, st.studio, st.wire ? app.wireKind(st.wire) : "", st.box || one ? app.color() : "", tight, creating, st.runAll, st.redo].join("|");
     if (next !== sig) {
       sig = next;
       root.dataset.dock = mode;
-      if (mode === "n") fill([["Create", () => app.act("create", []), "p"], ["Run", () => app.act("runAll", [])], ["Undo", () => app.act("undo", [])], ["Search", () => app.act("search", [])], ["More", () => openMenu("", slots[4]!, "More"), "m"]]);
+      if (!on) desk(st, mode, ids, noRun);
+      else if (mode === "n") fill([["Create", () => app.act("create", []), "p"], ["Run", () => app.act("runAll", [])], ["Undo", () => app.act("undo", [])], ["Search", () => app.act("search", [])], ["More", () => openMenu("", slots[4]!, "More"), "m"]]);
       else if (mode === "t" || mode === "m") {
         const many = mode === "m";
         const pick = say("Select one Tink for this.");
@@ -292,18 +365,19 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
       else if (mode === "w") fill([[`Kind: ${app.wireKind(st.wire!)}`, () => app.act("kind", [st.wire!]), "p"], ["Reverse", () => app.act("reverse", [st.wire!])], ["Delete", () => app.act("delete", [st.wire!]), "d"]]);
       // The line over the dock: what the next tap does.
       const sel = multi || mode === "m";
-      const line = st.rec ? "Recording a voice note" : st.boxDraw ? "Drag on the Field to draw a box" : st.wiring ? "Tap what to wire it to" : sel ? `${ids.length} Tink${ids.length === 1 ? "" : "s"} selected` : "";
-      hint.hidden = !line || !!st.studio;
+      const line = st.rec ? "Recording a voice note" : st.boxDraw ? "Drag on the Field to draw a box" : st.wiring ? `${on ? "Tap" : "Click"} what to wire it to` : sel ? `${ids.length} Tink${ids.length === 1 ? "" : "s"} selected` : "";
+      hint.hidden = !line || !!st.studio || (!on && sel && !st.rec && !st.boxDraw && !st.wiring);
       hintText.textContent = line;
       hintBtn.textContent = st.rec ? "Stop" : st.boxDraw || st.wiring ? "Cancel" : "Done";
       colors.hidden = !showColors;
       root.toggleAttribute("data-over", !hint.hidden || showColors);
       const cur = app.color();
       for (const s of colors.children) s.setAttribute("aria-pressed", String((s as HTMLElement).dataset.color === cur && (!!one || !!st.box)));
-      types.hidden = st.studio !== "new" || tight;
+      types.hidden = on ? st.studio !== "new" || tight : !creating;
       if (tight) document.querySelector("#studio-popover .studio-footer")?.prepend(fold);
       else fold.remove();
       typesH = types.hidden ? 0 : types.offsetHeight + 6;
+      if (!on) return;
       rowRun.hidden = !one || !!noRun;
       rowOpen.hidden = !opener;
       rowW = 0;
@@ -321,6 +395,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     footY = (d.height ? d.top : window.innerHeight - 64) - 6;
   }
   function place(): void {
+    if (!q.matches) return;
     const st = app.state();
     const r = one && !st.busy && !st.studio && !st.wiring ? app.rect(one) : null;
     const c = app.cam();

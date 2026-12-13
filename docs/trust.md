@@ -196,7 +196,7 @@ Pure steps are notes, `/data`, `/table`, `/compute`, `?` and `/ask`.
 
 With auto-run on, saving a Tink runs it and what is downstream of it. An AI Tink starts when you save it, adopt it, or a `watch` wire into it fires; an upstream change marks it out of date instead.
 
-When auto-run is paused (**Auto-run paused** in the toolbar), a `/sh` or AI Tink that would start on its own waits as ready, until you press Run on it. Pure steps still follow your edits. A Field you open from a file or a link, and a new Field made from the demo, start paused. Only you can turn auto-run back on: the switch is the page's.
+When auto-run is paused (**Pause automatic runs** in More, ⋯), a `/sh` or AI Tink that would start on its own waits as ready, until you press Run on it. Pure steps still follow your edits. A Field you open from a file or a link, and a new Field made from the demo, start paused. Only you can turn auto-run back on: the switch is the page's.
 
 Limits on runs:
 
