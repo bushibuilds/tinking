@@ -106,7 +106,7 @@ function formatWiredContextOnly(
   return parts.join("\n\n") || "(no wired inputs)";
 }
 
-function collectFlowInputForCard(doc: FieldDocument, cardId: string): unknown {
+export function collectFlowInputForCard(doc: FieldDocument, cardId: string): unknown {
   const incoming = doc.wires.filter((w) => {
     if (w.toId !== cardId) return false;
     if (

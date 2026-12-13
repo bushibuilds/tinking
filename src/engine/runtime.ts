@@ -930,10 +930,12 @@ function evaluateLoopUntil(
   return evaluatePredicate(until, ctx);
 }
 
-function execShellCommand(
+export function execShellCommand(
   command: string,
   cwd: string,
   stdinData: string,
+  /** The whole environment instead of this process's (the runner's /sh: a few plain variables only). */
+  env?: Record<string, string>,
 ): Promise<{
   exitCode: number | null;
   stdout: string;
@@ -950,7 +952,7 @@ function execShellCommand(
         timeout: 15000,
         maxBuffer: 1024 * 1024,
         env: {
-          ...hostEnv,
+          ...(env ?? hostEnv),
           FIELD_INPUT: stdinData,
         },
       },

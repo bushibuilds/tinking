@@ -94,3 +94,9 @@ Signs in to [Tinking Cloud](cloud.md). `--name` gives the name, so only the pass
 <!-- cli: hide -->
 
 Takes a public Field off Popular; it stays public at its address. `--show <address>` lets it appear in Popular again. Only the owner key can do it, and any secret in the address is never sent.
+
+## runner
+
+<!-- cli: runner -->
+
+Runs the `/ai`, `/claude` and `/sh` Tinks of your [cloud Fields](cloud.md) on this computer, after your yes here (`/chat`, `/codex` and `/agy` Tinks run only in the local app for now). `tinking runner on` turns it on and keeps it running in that terminal until Ctrl-C (`tinking web` runs it too while the switch is on). `off` turns it off and ends this computer's runner token. `pending` lists the Tinks waiting for your yes, each with a 12-character id, who the Field says wrote it, its whole text with every hidden character shown, and: for `/sh`, the exact command and any input it reads; for an AI Tink, the program, model and effort it runs with. `yes <id>` runs it once (any part of the id of 8 or more characters that only one Tink has will do); `--always` says yes to that Tink for as long as its text, and for `/sh` its input, stay exactly as they are, at most once every 2 seconds and 120 times an hour. `no <id>` refuses it. See [Run cloud Fields on your computer](cloud.md#run-cloud-fields-on-your-computer).

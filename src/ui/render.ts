@@ -65,7 +65,7 @@ import { harnessForWord, matchCommand } from "../engine/commands.js";
 import { resolveRunDefaults, type AgentDefaultsEntry } from "../engine/agent-defaults.js";
 import { findHarness, proposalSentence, receiptLine, scopeChip, uxMeta, type CardScope } from "./hints.js";
 import { VIEW } from "./view.js";
-import { LIVE, isMember, memberProposal, personOf } from "./live.js";
+import { LIVE, isMember, memberProposal, personOf, runStamp } from "./live.js";
 
 export const WIRE_BADGE_MAP: Record<WireKind, { symbol: string; colorVar: string }> = {
   flow: { symbol: "flow →", colorVar: "var(--wire-flow)" },
@@ -397,6 +397,40 @@ function installRow(handlers: RenderHandlers): HTMLElement {
   });
   row.appendChild(b);
   return row;
+}
+
+/**
+ * A cloud Field (site build only): a Tink that runs on a computer says what the owner's computer (its
+ * runner, the app's src/cli/runner.ts) is doing with it, or its own status; and the owner's Run asks
+ * that computer. `el` has the Tink's NEEDS INSTALL stamp and Install row as every site page draws them.
+ */
+function liveComputer(el: HTMLElement, card: Card, handlers: RenderHandlers): void {
+  const label = runStamp(card.id, card.status);
+  const stamp = el.querySelector<HTMLElement>(".status-needs_install");
+  if (stamp && label) {
+    stamp.textContent = label;
+    stamp.setAttribute("aria-label", `${label}: what this means`);
+  } else if (stamp) {
+    const own = STATUS_LABELS[card.status];
+    if (own) {
+      stamp.textContent = own;
+      stamp.className = `status-stamp status-${card.status}`;
+      stamp.dataset.stamp = card.status;
+    } else stamp.remove();
+  }
+  const row = el.querySelector(".card-install");
+  if (!row || isMember()) return;
+  if (label === STATUS_LABELS.running) return void row.remove();
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "btn primary";
+  b.textContent = "Run";
+  b.addEventListener("pointerdown", (e) => e.stopPropagation());
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    handlers.onRunCard(card.id);
+  });
+  row.replaceChildren(b);
 }
 
 export interface RenderHandlers {
@@ -4153,6 +4187,7 @@ export function renderCards(
       if (kind === "shell") {
         el.appendChild(renderShellCardContent(card, parsed, state.zoom, isFocused, handlers));
         if (needsComputer) el.appendChild(installRow(handlers));
+        if (__SITE__ && LIVE && needsComputer) liveComputer(el, card, handlers);
       } else {
         const body = document.createElement("div");
         body.className = "card-body";
@@ -4581,6 +4616,7 @@ export function renderCards(
 
         el.appendChild(body);
         if (needsComputer) el.appendChild(installRow(handlers));
+        if (__SITE__ && LIVE && needsComputer) liveComputer(el, card, handlers);
       }
 
       // Inline Follow-Up Input on owner/adopted agent cards when ran or stale

@@ -182,6 +182,23 @@ if (fs.existsSync(publishEntry)) {
   console.log(`Built dist/publish.js (${(fs.statSync(path.join(distDir, "publish.js")).size / 1024).toFixed(1)} KB)`);
 }
 
+// 1c. The runner's switch and its "Waiting for your yes" list, on their own: dist/runner.js, served by
+// `tinking web` at /runner.js and loaded by publish.js (only once signed in).
+const runnerEntry = path.join(root, "src/ui/runner.ts");
+if (fs.existsSync(runnerEntry)) {
+  await esbuild.build({
+    stdin: { contents: 'import { registerRunner } from "./runner.ts"; registerRunner();', resolveDir: path.dirname(runnerEntry), loader: "ts" },
+    bundle: true,
+    format: "iife",
+    platform: "browser",
+    target: ["es2022"],
+    minify: true,
+    legalComments: "none",
+    outfile: path.join(distDir, "runner.js"),
+  });
+  console.log(`Built dist/runner.js (${(fs.statSync(path.join(distDir, "runner.js")).size / 1024).toFixed(1)} KB)`);
+}
+
 // 2. Bundle CLI + MCP Server into bin/tinking.mjs (remove any stale legacy bundle in bin/)
 const cliEntry = path.join(root, "src/cli/index.ts");
 if (fs.existsSync(cliEntry)) {

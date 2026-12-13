@@ -978,3 +978,18 @@ export async function hideCommand(dataDir: string, o: { address?: string; show?:
   const at = typeof j?.handle === "string" && typeof j?.field === "string" ? `@${plainSentence(j.handle)}/${plainSentence(j.field)}` : plain;
   return [o.show ? `${at} may show in Popular again.` : `${at} is off Popular. It stays public at its address.`];
 }
+
+/**
+ * One JSON door of the service as the signed-in account (the runner's token doors): the session when
+ * there is one (its cookie and Origin), else the owner key. Returns the answer's JSON; a refusal says
+ * the service's own sentence, never the key or the session.
+ */
+export async function cloudJson(dataDir: string, pathName: string, method: string, body?: unknown): Promise<{ cfg: CloudConfig; json: Record<string, unknown> }> {
+  const cfg = requireCloud(dataDir);
+  const a = await call(`${cfg.api}${pathName}`, method, {
+    ...auth(cfg),
+    ...(body !== undefined ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } } : {}),
+  });
+  if (a.status < 200 || a.status >= 300) throw refused(a, cfg);
+  return { cfg, json: jsonOf(a) ?? {} };
+}

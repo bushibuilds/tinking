@@ -517,4 +517,8 @@ export function registerPublish(): void {
   style.textContent = CSS.replace(/\n/g, "");
   document.head.append(style);
   window.__tinkingPublish = { setup: setupPublish, note: noteCloud, rows: publishRows };
+  // Signed in: the runner's switch and its "Waiting for your yes" list, in their own file (dist/runner.js).
+  const runner = document.createElement("script");
+  runner.src = "/runner.js";
+  document.head.append(runner);
 }
