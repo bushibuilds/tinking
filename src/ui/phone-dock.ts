@@ -57,6 +57,9 @@ export interface Dock {
   setMulti(on: boolean): void;
 }
 
+/** Below this seen height (a phone held sideways with its keyboard up) the kinds row folds into the editor. */
+const FOLD = 250;
+
 const btn = (cls: string, text: string, label?: string) => {
   const b = h("button", { type: "button", class: cls, text });
   if (label) b.setAttribute("aria-label", label);
@@ -83,13 +86,24 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   more.id = "phone-more";
   more.setAttribute("aria-haspopup", "true");
   more.setAttribute("aria-expanded", "false");
-  for (const [k, label] of [["", "Tink"], ["chat", "Chat"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch"], ["more", "⋯"]] as const) {
-    const b = types.appendChild(btn("btn", label, k === "more" ? "More kinds" : undefined));
-    b.setAttribute("aria-pressed", String(!k));
-    // The text box keeps the focus, so the keyboard stays up while a kind is chosen.
-    b.addEventListener("pointerdown", (e) => e.preventDefault());
-    if (k) b.addEventListener("click", () => app.kind(k));
-  }
+  const KINDS = [["chat", "Chat"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch"], ["more", "⋯"]] as const;
+  // The text box keeps the focus, so the keyboard stays up while a kind is chosen.
+  const keepKeys = (b: HTMLElement) => (b.addEventListener("pointerdown", (e) => e.preventDefault()), b);
+  keepKeys(types.appendChild(btn("btn", "Tink"))).setAttribute("aria-pressed", "true");
+  for (const [k, label] of KINDS) keepKeys(types.appendChild(btn("btn", label, k === "more" ? "More kinds" : undefined))).addEventListener("click", () => app.kind(k));
+  // Where there is no room for the row above the keyboard (held sideways), it folds into the editor's own row.
+  const fold = keepKeys(btn("btn", "Tink ▾", "Kind of Tink: Tink"));
+  fold.id = "phone-kind";
+  fold.setAttribute("aria-haspopup", "true");
+  fold.setAttribute("aria-expanded", "false");
+  fold.addEventListener("click", () => {
+    if (menuOf === fold) return closeMenu();
+    closeMenu();
+    // The kinds side by side above it: there is little height over a keyboard held sideways.
+    const m = h("div", { id: "phone-kinds", class: "corner-pill", role: "group" });
+    for (const [k, label] of KINDS) keepKeys(m.appendChild(btn("btn", label, k === "more" ? "More kinds" : undefined))).addEventListener("click", () => (closeMenu(), app.kind(k)));
+    show(m, fold, "Kind of Tink", false);
+  });
   for (const c of app.colors) {
     const s = colors.appendChild(btn("swatch", "", `Colour ${c}`));
     s.dataset.color = c;
@@ -110,6 +124,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   let one = "";
   let opener: (() => void) | null = null;
   let rowW = 0;
+  let rowH = 30;
   let typesH = 0;
   let menu: HTMLElement | null = null;
   let menuOf: HTMLElement | null = null;
@@ -124,7 +139,13 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     menuOf?.focus();
     menuOf = null;
     document.removeEventListener("pointerdown", outside, true);
+    document.removeEventListener("keydown", esc, true);
   }
+  const esc = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation();
+    closeMenu();
+  };
   // A tap outside an open menu only closes it, as a menu does: on the Field it neither selects nor clears (so a
   // selection begun by a long press survives). A tap on a bar's button still does its thing.
   const outside = (e: PointerEvent) => {
@@ -142,30 +163,55 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     closeMenu();
     if (again) return;
     const m = h("div", { class: "menu", role: "group", "aria-label": label });
+    // A Tink too small on screen for its row: its actions head the More menu.
+    if (of === "" && one && row.hidden) m.append(h("div", { class: "menu-label", text: "This Tink" }), ...app.rows(one, closeMenu), h("div", { class: "menu-sep", role: "separator" }));
     m.append(...app.rows(of, closeMenu));
-    if (!m.childElementCount) return;
-    m.addEventListener("keydown", (e) => {
-      if (arrowNav(m, ".menu-row, .seg-btn", e)) return;
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        closeMenu();
-      }
-    });
+    if (m.childElementCount) show(m, at, label, true);
+  }
+  function show(m: HTMLElement, at: HTMLElement | { x: number; y: number }, label: string, focus: boolean): void {
+    m.addEventListener("keydown", (e) => arrowNav(m, ".menu-row, .seg-btn", e));
     document.body.append(m);
     const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const r = at instanceof HTMLElement ? at.getBoundingClientRect() : { left: at.x, right: at.x, top: at.y, bottom: at.y };
-    const below = vh - r.bottom > r.top;
-    m.style.maxHeight = `${(below ? vh - r.bottom : r.top) - 16}px`;
-    m.style.left = `${Math.max(8, Math.min(vw - m.offsetWidth - 8, r.right - m.offsetWidth))}px`;
-    m.style.top = `${below ? r.bottom + 6 : r.top - 6 - m.offsetHeight}px`;
-    menu = m;
+    // Above a keyboard too: the seen part of the page.
+    const vh = window.visualViewport ? window.visualViewport.height + window.visualViewport.offsetTop : window.innerHeight;
+    const mw = m.offsetWidth;
+    let mh = m.offsetHeight;
     if (at instanceof HTMLElement) {
+      const r = at.getBoundingClientRect();
+      const below = vh - r.bottom > r.top;
+      m.style.maxHeight = `${(below ? vh - r.bottom : r.top) - 16}px`;
+      mh = m.offsetHeight;
+      const y = below ? r.bottom + 6 : r.top - 6 - mh;
+      // No room either way (a row of kinds over a short editor): beside the button, in its line.
+      const side = y < 4 && m.id === "phone-kinds";
+      m.style.left = `${Math.max(8, Math.min(vw - mw - 8, side ? r.right + 6 : r.right - mw))}px`;
+      m.style.top = `${side ? r.top + (r.height - mh) / 2 : y}px`;
       menuOf = at;
       at.setAttribute("aria-expanded", "true");
+    } else {
+      // At a finger: never under it, and over as little of the Tinks as the room allows.
+      measure();
+      const cards = [...document.querySelectorAll(".field-card")].map((c) => c.getBoundingClientRect()).filter((r) => r.bottom > topY && r.top < footY && r.right > 0 && r.left < vw);
+      const over = (x: number, y: number) => cards.reduce((a, r) => a + Math.max(0, Math.min(r.right, x + mw) - Math.max(r.left, x)) * Math.max(0, Math.min(r.bottom, y + mh) - Math.max(r.top, y)), 0);
+      // Beside the finger first, then anywhere between the bars; the nearest of the least covered wins.
+      let best = { x: 8, y: topY, cost: Infinity };
+      const xs = [at.x + 28, at.x - 28 - mw, 8, vw - mw - 8];
+      for (let y = topY; y <= footY - mh + 20; y += 20) for (const x0 of xs) {
+        const x = Math.max(8, Math.min(vw - mw - 8, x0));
+        const yy = Math.min(y, footY - mh);
+        const under = at.x > x - 24 && at.x < x + mw + 24 && at.y > yy - 24 && at.y < yy + mh + 24;
+        const o = over(x, yy);
+        const cost = (o ? 1e6 + o : 0) + Math.hypot(x + mw / 2 - at.x, yy + mh / 2 - at.y) + (under ? 1e9 : 0);
+        if (cost < best.cost) best = { x, y: yy, cost };
+      }
+      m.style.left = `${best.x}px`;
+      m.style.top = `${best.y}px`;
     }
+    menu = m;
+    m.setAttribute("aria-label", label);
     document.addEventListener("pointerdown", outside, true);
-    m.querySelector<HTMLElement>(".menu-row, .seg-btn")?.focus({ preventScroll: true });
+    document.addEventListener("keydown", esc, true);
+    if (focus) m.querySelector<HTMLElement>(".menu-row, .seg-btn")?.focus({ preventScroll: true });
   }
   more.addEventListener("click", () => openMenu("", more, "More"));
   rowMore.setAttribute("aria-haspopup", "true");
@@ -219,11 +265,14 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     const ids = [...st.sel];
     if (multi && !ids.length) multi = false;
     one = ids.length === 1 && !st.box && !st.wire ? ids[0]! : "";
-    const noRun = one ? app.noRun(one) : "";
+    // Run is off, with its reason, when nothing selected can run (one Tink or several).
+    const why = ids.length && !st.box && !st.wire ? [...new Set(ids.map((id) => app.noRun(id)))] : [];
+    const noRun = why.length && why.every(Boolean) ? (why.length === 1 ? why[0]! : "None of these Tinks can run.") : "";
     opener = one ? app.opener(one) : null;
     const mode = st.studio || st.away ? "" : st.wire ? "w" : st.box ? "b" : ids.length > 1 ? "m" : one ? "t" : "n";
     if (!mode || (mode !== "t" && mode !== "m" && mode !== "b")) showColors = false;
-    const next = [mode, st.rec, st.wiring, st.boxDraw, multi, showColors, ids.join(), st.box, st.wire, noRun, !!opener, st.studio, st.wire ? app.wireKind(st.wire) : "", st.box || one ? app.color() : ""].join("|");
+    const tight = st.studio === "new" && (window.visualViewport?.height ?? window.innerHeight) < FOLD;
+    const next = [mode, st.rec, st.wiring, st.boxDraw, multi, showColors, ids.join(), st.box, st.wire, noRun, !!opener, st.studio, st.wire ? app.wireKind(st.wire) : "", st.box || one ? app.color() : "", tight].join("|");
     if (next !== sig) {
       sig = next;
       root.dataset.dock = mode;
@@ -236,13 +285,14 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
           ["Wire", many ? pick : () => app.act("wire", ids), many ? "o" : st.wiring ? "x" : "u"],
           ["Run", noRun ? say(noRun) : () => app.act("run", ids), noRun ? "o" : ""],
           ["Attach", many ? pick : () => app.act("attach", ids), many ? "o" : ""],
-          ["Color", () => ((showColors = !showColors), sync()), showColors ? "x" : "u"],
+          ["Colour", () => ((showColors = !showColors), sync()), showColors ? "x" : "u"],
           ["Delete", () => app.act("delete", ids), "d"],
         ]);
-      } else if (mode === "b") fill([["Rename", () => app.act("rename", [st.box!]), "p"], ["Color", () => ((showColors = !showColors), sync()), showColors ? "x" : "u"], ["Delete", () => app.act("delete", [st.box!]), "d"]]);
+      } else if (mode === "b") fill([["Rename", () => app.act("rename", [st.box!]), "p"], ["Colour", () => ((showColors = !showColors), sync()), showColors ? "x" : "u"], ["Delete", () => app.act("delete", [st.box!]), "d"]]);
       else if (mode === "w") fill([[`Kind: ${app.wireKind(st.wire!)}`, () => app.act("kind", [st.wire!]), "p"], ["Reverse", () => app.act("reverse", [st.wire!])], ["Delete", () => app.act("delete", [st.wire!]), "d"]]);
       // The line over the dock: what the next tap does.
-      const line = st.rec ? "Recording a voice note" : st.boxDraw ? "Drag on the Field to draw a box" : st.wiring ? "Tap what to wire it to" : multi || mode === "m" ? `${ids.length} Tink${ids.length === 1 ? "" : "s"} selected` : "";
+      const sel = multi || mode === "m";
+      const line = st.rec ? "Recording a voice note" : st.boxDraw ? "Drag on the Field to draw a box" : st.wiring ? "Tap what to wire it to" : sel ? `${ids.length} Tink${ids.length === 1 ? "" : "s"} selected` : "";
       hint.hidden = !line || !!st.studio;
       hintText.textContent = line;
       hintBtn.textContent = st.rec ? "Stop" : st.boxDraw || st.wiring ? "Cancel" : "Done";
@@ -250,7 +300,9 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
       root.toggleAttribute("data-over", !hint.hidden || showColors);
       const cur = app.color();
       for (const s of colors.children) s.setAttribute("aria-pressed", String((s as HTMLElement).dataset.color === cur && (!!one || !!st.box)));
-      types.hidden = st.studio !== "new";
+      types.hidden = st.studio !== "new" || tight;
+      if (tight) document.querySelector("#studio-popover .studio-footer")?.prepend(fold);
+      else fold.remove();
       typesH = types.hidden ? 0 : types.offsetHeight + 6;
       rowRun.hidden = !one || !!noRun;
       rowOpen.hidden = !opener;
@@ -280,18 +332,19 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     const x1 = x0 + (r?.w ?? 0) * c.zoom;
     const y1 = y0 + (r?.h ?? 0) * c.zoom;
     const seen = r && x1 > 0 && x0 < vw && y1 > top && y0 < foot;
-    row.hidden = !seen;
-    handle.hidden = !seen;
-    if (!seen) return;
-    if (!rowW) rowW = row.offsetWidth;
-    const rh = 50;
-    // Above the Tink's top right corner; below it when there is no room above; on screen always.
-    let y = y0 - rh - 6;
-    if (y < top) y = y1 + 6 + rh <= foot ? y1 + 6 : Math.max(top, Math.min(y, foot - rh));
-    row.style.transform = `translate3d(${Math.round(Math.max(8, Math.min(vw - rowW - 8, x1 - rowW)))}px,${Math.round(y)}px,0)`;
-    // The handle: on the left edge, half way down what is seen of the Tink; the right edge when the left is off screen.
-    const left = x0 >= 24;
-    const hx = left ? x0 - 34 : Math.min(x1 - 10, vw - 46);
+    // The row: a chip on the Tink's top right corner, outside it; none when the Tink looks smaller than it.
+    const chip = seen && y1 - y0 >= 44;
+    row.hidden = !chip;
+    if (chip) {
+      if (!rowW) (rowW = row.offsetWidth), (rowH = row.offsetHeight);
+      const y = y0 - rowH >= top ? y0 - rowH : y1 + rowH <= foot ? y1 : Math.max(top, y0);
+      row.style.transform = `translate3d(${Math.round(Math.max(8, Math.min(vw - rowW - 8, x1 - rowW)))}px,${Math.round(y)}px,0)`;
+    }
+    // The handle: wholly outside the Tink's left edge, or its right one, half way down what is seen of it.
+    const left = x0 >= 46;
+    const hx = left ? x0 - 46 : x1 + 2;
+    handle.hidden = !seen || (!left && hx > vw - 44);
+    if (handle.hidden) return;
     const hy = (Math.max(y0, top) + Math.min(y1, foot)) / 2 - 22;
     handle.dataset.portOut = one;
     handle.dataset.portSide = left ? "left" : "right";
@@ -317,11 +370,13 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
       if (!app.hold(t)) return;
       navigator.vibrate?.(8);
       const card = t.closest<HTMLElement>(".field-card")?.dataset.cardId;
-      if (card) {
-        multi = true;
-        app.rerender();
-        openMenu(card, at, "This Tink");
-      } else openMenu({ x: at.x, y: at.y }, at, "Here");
+      if (!card) return openMenu({ x: at.x, y: at.y }, at, "Here");
+      // A Tink: it is taken (a ring answers the finger) and a selection starts; taps add and take away.
+      multi = true;
+      app.rerender();
+      const el = document.querySelector(`.field-card[data-card-id="${CSS.escape(card)}"]`);
+      el?.classList.add("phone-took");
+      window.setTimeout(() => el?.classList.remove("phone-took"), 450);
     }, 500);
   });
   viewport.addEventListener("pointermove", (e) => {

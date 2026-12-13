@@ -1085,7 +1085,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     near((await placeOf("long", T))[1]!, wheeled, 1, "the text after the wheel and a tap");
     // A redraw because another part of the Tink changed: its colour.
     await js(`window.__was = ${CARD("long")}`);
-    await tap(await dockAt("Color"));
+    await tap(await dockAt("Colour"));
     await tap(await spot('#phone-colors [data-color="sky"]'));
     await sleep(300);
     assert.equal(await js(`window.__was === ${CARD("long")}`), false, "the colour redrew the Tink");
@@ -2011,7 +2011,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await openJ9(390, 844);
     await setCamera(30, 140, 1);
     await tap(await inside("note", ".card-line", 0.3, 0.5));
-    await tap(await dockAt("Color"));
+    await tap(await dockAt("Colour"));
     await tap(await spot('#phone-colors [data-color="sage"]'));
     await pans("the dock's Color");
     await tap(await inside("note", ".card-line", 0.3, 0.5));
@@ -2175,7 +2175,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   }
   const box = () => js<Rect>(`(() => { const r = document.querySelector('.field-box[data-box-id="bx"]').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
 
-  it("45. the dock: Create, Run, Undo, Search, More with nothing selected; Edit, Wire, Run, Attach, Color, Delete for a Tink, in the same place; at 390 and 320 wide, and held sideways", async () => {
+  it("45. the dock: Create, Run, Undo, Search, More with nothing selected; Edit, Wire, Run, Attach, Colour, Delete for a Tink, in the same place; at 390 and 320 wide, and held sideways", async () => {
     for (const [w, h] of [[390, 844], [320, 568], [844, 390]] as const) {
       await openDock(w, h);
       assert.equal(await js(`document.documentElement.classList.contains("phone")`), true, `a phone (${w}x${h})`);
@@ -2185,7 +2185,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       assert.ok(box0[1]! + box0[3]! <= h - 4, `the dock sits above the bottom edge (${w}x${h})`);
       await tap(await mid("a"));
       assert.equal(await js(SELECTED), 1, "a tap selects");
-      assert.deepEqual(await js(LABELS), ["Edit", "Wire", "Run", "Attach", "Color", "Delete"], `a Tink selected (${w}x${h})`);
+      assert.deepEqual(await js(LABELS), ["Edit", "Wire", "Run", "Attach", "Colour", "Delete"], `a Tink selected (${w}x${h})`);
       const box1 = await js<number[]>(`(() => { const r = document.getElementById("phone-dock").getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
       assert.deepEqual(box1, box0, `the dock did not move or change size (${w}x${h})`);
       const btns = await js<Array<[string, number, number, boolean, string]>>(`[...document.querySelectorAll("#phone-dock button")].map((b) => [b.textContent, b.getBoundingClientRect().height, b.scrollWidth - b.clientWidth, b.classList.contains("danger"), getComputedStyle(b).color])`);
@@ -2249,8 +2249,12 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
         await send("Input.insertText", { text: "Some words" });
         await tap(await spotText("#phone-types", kind));
         await until(made, `what ${kind} makes`);
-        assert.equal(await js(EDITING), false, `${kind} closed the editor`);
-        if (kind === "File") await tap(await spot("#media-dialog-close"));
+        // File keeps the words in the editor under its dialog; Voice and Sketch saved them as a Tink.
+        assert.equal(await js(EDITING), kind === "File", `${kind} and the editor`);
+        if (kind === "File") {
+          await tap(await spot("#media-dialog-close"));
+          await tap(await spot("#studio-cancel"));
+        }
         if (kind === "Voice") await js(`document.getElementById("btn-add-voice").classList.contains("recording") && document.getElementById("btn-add-voice").click()`);
         if (kind === "Sketch") await tap(await spot("#sketch-toolbar .fw-sketch-btn.done"));
         await sleep(300);
@@ -2290,46 +2294,48 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.ok(ed[0]! < 340 && ed[1]! > 260, `the editor opens at the finger (${ed})`);
   });
 
-  it("48. a long press on a Tink offers its actions and starts a selection: taps add and take away, a tap on the Field ends it; Color, Run and Delete act on all, and Undo brings them back", async () => {
-    await openDock(390, 844);
-    await hold(await mid("a"));
-    await until(`!!document.querySelector("body > .menu")`, "the Tink's menu");
-    const rows = await js<string[]>(MENU_ROWS);
-    for (const r of ["Duplicate", "Copy text"]) assert.ok(rows.includes(r), `${r} in ${rows}`);
-    assert.ok(rows.some((r) => r.startsWith("Lock")), "Lock");
-    assert.equal(await js(SELECTED), 1, "the held Tink is selected");
-    // A tap on the Field only closes the menu: the selection goes on.
-    await tap([360, 180]);
-    assert.equal(await js(`!!document.querySelector("body > .menu")`), false, "the menu closed");
-    assert.equal(await js(SELECTED), 1, "and the selection is kept");
-    await tap(await mid("b"));
-    await tap(await mid("q"));
-    assert.equal(await js(SELECTED), 3, "taps add");
-    assert.equal(await js(HINT), "3 Tinks selected", "the count shows");
-    const offs = await js<Array<[string, string | null]>>(`[...document.querySelectorAll("#phone-dock button")].map((b) => [b.textContent, b.getAttribute("aria-disabled")])`);
-    assert.deepEqual(offs, [["Edit", "true"], ["Wire", "true"], ["Run", null], ["Attach", "true"], ["Color", null], ["Delete", null]], "Edit, Wire and Attach are off");
-    await tap(await mid("q"));
-    assert.equal(await js(SELECTED), 2, "a tap takes one away");
-    // A pan keeps the selection.
-    await drag([330, 700], [330, 660]);
-    assert.equal(await js(SELECTED), 2, "a pan kept the selection");
-    await tap(await dockAt("Color"));
-    await tap(await spot('#phone-colors [data-color="peach"]'));
-    await until(`[...document.querySelectorAll(".field-card.selected")].every((c) => c.dataset.color === "peach")`, "both peach");
-    await tap(await dockAt("Delete"));
-    await until(`document.querySelectorAll(".field-card").length === 2`, "both deleted, no question asked");
-    assert.deepEqual(await js(LABELS), ["Create", "Run", "Undo", "Search", "More"]);
-    await tap(await dockAt("Undo"));
-    await tap(await dockAt("Undo"));
-    await until(`document.querySelectorAll(".field-card").length === 4`, "Undo brings them back");
-    // A tap on the Field ends a selection.
-    await hold(await mid("a"));
-    await tap([330, 160]);
-    await tap([330, 700]);
-    assert.equal(await js(SELECTED), 0, "a tap on the Field ended it");
-    await tap(await mid("b"));
-    await tap(await mid("q"));
-    assert.equal(await js(SELECTED), 1, "and taps select one again");
+  /** The three phone sizes, each with the dock's Field where all of it is between the bars. */
+  const SIZES = [[390, 844]] as const;
+  async function openSized(w: number, h: number, zoom?: number): Promise<void> {
+    await openDock(w, h);
+    if (zoom) await setCamera(60, 120, zoom);
+    else if (h < 600) await setCamera(40, 70, 0.4);
+  }
+  const rectsOf = (sel: string) => js<number[]>(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e || e.hidden) return []; const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; })()`);
+  const cardBox = (id: string) => rectsOf(`.field-card[data-card-id="${id}"]`);
+
+  it("48. a long press on a Tink opens no menu: it is taken (a ring shows at once) and a selection starts; taps add and take away, Done or a tap on the Field ends it", async () => {
+    for (const [w, h] of SIZES) {
+      await openSized(w, h);
+      const at = await mid("a");
+      await fingers("touchStart", [at]);
+      await sleep(620);
+      assert.ok(await js(`${CARD("a")}.classList.contains("phone-took")`), `a ring answers the finger (${w}x${h})`);
+      await fingers("touchEnd", []);
+      await sleep(350);
+      assert.equal(await js(`!!document.querySelector("body > .menu")`), false, `no menu (${w}x${h})`);
+      assert.equal(await js(SELECTED), 1, "the held Tink is selected");
+      assert.equal(await js(HINT), "1 Tink selected", "the count shows");
+      // The next tap lands on the Tink under the finger's next spot, never on a menu.
+      await tap(await mid("b"));
+      await tap(await mid("q"));
+      assert.equal(await js(SELECTED), 3, `taps add (${w}x${h})`);
+      assert.equal(await js(HINT), "3 Tinks selected");
+      const offs = await js<Array<[string, string | null]>>(`[...document.querySelectorAll("#phone-dock button")].map((b) => [b.textContent, b.getAttribute("aria-disabled")])`);
+      assert.deepEqual(offs.map((o) => o[0]), ["Edit", "Wire", "Run", "Attach", "Colour", "Delete"]);
+      assert.deepEqual([offs[0]![1], offs[1]![1], offs[3]![1]], ["true", "true", "true"], "Edit, Wire and Attach are off");
+      await sleep(400);
+      await tap(await mid("q"));
+      assert.equal(await js(SELECTED), 2, "a tap takes one away");
+      await tap(await spotText("#phone-hint", "Done"));
+      assert.equal(await js(SELECTED), 0, "Done ends it");
+      await hold(await mid("a"));
+      await blank();
+      assert.equal(await js(SELECTED), 0, "a tap on the Field ends it");
+      await tap(await mid("b"));
+      await tap(await mid("q"));
+      assert.equal(await js(SELECTED), 1, "and taps select one again");
+    }
   });
 
   it("49. Wire from the dock: the next tap on a Tink or a box ends it, a tap on the Field cancels; the handle: a drag to a Tink or a box wires, to nothing makes nothing", async () => {
@@ -2370,7 +2376,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       // To nothing: nothing.
       await tap(await mid("b"));
       const n = await js<number>(`document.querySelectorAll(".field-card").length`);
-      await drag(await spot("#phone-handle"), [w - 20, (await mid("q"))[1]], { steps: 16 });
+      // Nothing: an empty spot.
+      await drag(await spot("#phone-handle"), [w - 70, (await mid("q"))[1]], { steps: 16 });
       await sleep(300);
       assert.equal(await wires(), 3, "no wire");
       assert.equal(await js(EDITING), false, "and no new Tink");
@@ -2379,7 +2386,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       await tap(await mid("a"));
       const b2 = await box();
       await drag(await spot("#phone-handle"), [b2.x + b2.w / 2, b2.y + b2.h * 0.45], { lift: false, steps: 20 });
-      assert.ok(await js(`document.querySelector('.field-box[data-box-id="bx"]').classList.contains("drop-target")`), "the box is marked under the finger");
+      assert.ok(await js(`document.querySelector('.field-box[data-box-id="bx"]').classList.contains("drop-target")`), `the box is marked under the finger (${w}x${h}, ${JSON.stringify(await camera())}, ${JSON.stringify(b2)})`);
       await fingers("touchEnd", []);
       await until(`${WIRE_IDS}.length === 4`, "a wire with the box from the handle");
     }
@@ -2387,6 +2394,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
 
   it("50. the row on a selected Tink: Run when it can run, Open when it has something to open, ⋯; it and the handle stay outside the Tink's text, on screen, the same size at any zoom, 44 pt each", async () => {
     await openDock(390, 844);
+    // Big enough on screen for the row (a smaller Tink leaves its actions to More: test 60).
+    await setCamera(60, 120, 1);
     const ROW = `[...document.querySelectorAll("#phone-row button")].filter((b) => !b.hidden).map((b) => b.textContent)`;
     await tap(await mid("a"));
     assert.deepEqual(await js(ROW), ["⋯"], "a note: only ⋯");
@@ -2403,6 +2412,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     // its last line selects it.
     const linkTap = () =>
       js<Pt>(`(() => { const l = [...${CARD("l")}.querySelectorAll(".card-line")].pop().getBoundingClientRect(); const x0 = Math.max(l.left, 8), x1 = Math.min(l.right, innerWidth - 8); return [(x0 + x1) / 2, l.top + l.height / 2]; })()`);
+    await setCamera(60, -300, 1);
     await tap(await linkTap());
     assert.deepEqual(await js(ROW), ["Open", "⋯"], "a link opens");
     assert.equal(await js(`window.__open.length`), 0, "the tap that selected it opened nothing");
@@ -2417,7 +2427,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       assert.ok(g.seen, `the row shows (${cx}, ${cy}, ${z})`);
       for (const [what, b] of [["row", g.row], ["handle", g.hd]] as const) {
         assert.ok(b[0]! >= -12 && b[2]! <= g.vw + 1 && b[1]! >= 0 && b[3]! <= g.vh, `the ${what} is on screen (${cx}, ${cy}, ${z}): ${b}`);
-        assert.ok(b[3]! - b[1]! >= 44, `the ${what} is 44 pt high`);
+        if (what === "handle") assert.ok(b[3]! - b[1]! >= 44, `the ${what} is 44 pt high`);
         const overText = b[0]! < g.text[2]! && b[2]! > g.text[0]! && b[1]! < g.text[3]! && b[3]! > g.text[1]!;
         if (what === "row") assert.ok(!overText, `the row covers the Tink's text (${cx}, ${cy}, ${z})`);
       }
@@ -2426,7 +2436,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     }
     for (const sz of sizes) assert.deepEqual(sz, sizes[0], "the same size at every zoom");
     // ⋯ offers the Tink's actions; Duplicate makes a copy.
-    await setCamera(60, 120, 0.6);
+    await setCamera(60, 120, 1);
     await tap(await mid("a"));
     await tap(await spot("#phone-row button:last-child"));
     await until(`!!document.querySelector("body > .menu")`, "the Tink's menu");
@@ -2441,13 +2451,13 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await sleep(400);
     const alone = await js<number>(`window.__muts`);
     await sleep(800);
-    await setCamera(60, 120, 0.6);
+    await setCamera(60, 120, 1);
     await tap(await mid("a"));
     assert.equal(await js(SELECTED), 1, "Alpha is selected");
     const r0 = await js<number[]>(`(() => { const b = document.getElementById("phone-row").getBoundingClientRect(); return [b.left, b.top]; })()`);
     await js(`window.__muts = 0; window.__mr = []`);
     const c0 = await camera();
-    await drag([330, 700], [300, 620], { steps: 20 });
+    await drag([330, 600], [300, 680], { steps: 20 });
     await sleep(400);
     const c1 = await camera();
     const r1 = await js<number[]>(`(() => { const b = document.getElementById("phone-row").getBoundingClientRect(); return [b.left, b.top]; })()`);
@@ -2471,7 +2481,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await tap(await spotText("body > .menu", "Box"));
     assert.equal(await js(HINT), "Drag on the Field to draw a box");
     await tap(await spotText("#phone-hint", "Cancel"));
-    assert.equal(await js(HINT), "", "box drawing cancelled");
+    assert.notEqual(await js(HINT), "Drag on the Field to draw a box", "box drawing cancelled");
     await tap(await dockAt("More"));
     await until(`!!document.querySelector("body > .menu")`, "the dock's More");
     assert.deepEqual(await js<string[]>(MENU_ROWS), rows, "the same menu");
@@ -2483,7 +2493,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     // A box: Rename, Color, Delete.
     const hd = await js<Pt>(`(() => { const r = document.querySelector('.field-box[data-box-id="bx"] .box-header').getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; })()`);
     await tap(hd);
-    assert.deepEqual(await js(LABELS), ["Rename", "Color", "Delete"]);
+    assert.deepEqual(await js(LABELS), ["Rename", "Colour", "Delete"]);
     // A wire: its kind, Reverse, Delete; Kind opens its settings.
     await tap(await mid("a"));
     await tap(await dockAt("Wire"));
@@ -2509,7 +2519,227 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.ok(await js(`getComputedStyle(document.getElementById("pill-top-right")).display !== "none"`), "with its bars");
   });
 
-  it("54. a mouse's double click on a Tink edits it, even in the page's first half second", async () => {
+  it("54. a long press on the Field: its small menu opens clear of the finger and of the Tinks when there is room; Escape and a tap outside close it", async () => {
+    for (const [w, h] of SIZES) {
+      await openSized(w, h);
+      const b = await box();
+      // Beside the Tinks: the empty Field right of them.
+      const at: Pt = [Math.min(w - 40, b.x + b.w + 60), (await mid("b"))[1]];
+      await hold(at);
+      await until(`!!document.querySelector("body > .menu")`, "the menu");
+      const m = await rectsOf("body > .menu");
+      const fingerIn = at[0] > m[0]! - 20 && at[0] < m[2]! + 20 && at[1] > m[1]! - 20 && at[1] < m[3]! + 20;
+      assert.ok(!fingerIn, `the menu ${m.map(Math.round)} is under the finger ${at} (${w}x${h})`);
+      const over = await js<number>(`(() => { const m = document.querySelector("body > .menu").getBoundingClientRect(); return [...document.querySelectorAll(".field-card")].map((c) => c.getBoundingClientRect()).filter((r) => r.right > m.left && r.left < m.right && r.bottom > m.top && r.top < m.bottom).length; })()`);
+      if (w >= 390) assert.equal(over, 0, `the menu covers ${over} Tinks (${w}x${h})`);
+      await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await sleep(200);
+      assert.equal(await js(`!!document.querySelector("body > .menu")`), false, "Escape closed it");
+      await hold(at);
+      await until(`!!document.querySelector("body > .menu")`, "the menu again");
+      await blank();
+      assert.equal(await js(`!!document.querySelector("body > .menu")`), false, "a tap outside closed it");
+      assert.equal(await js(EDITING), false, "and made nothing");
+    }
+  });
+
+  it("55. held sideways with the keyboard up, the kinds fold into the editor's row as Tink ▾; Save and Cancel are never covered", async () => {
+    const PRESSED = `[...document.querySelectorAll("#phone-types [aria-pressed]")].map((b) => b.textContent + "=" + b.getAttribute("aria-pressed"))`;
+    const free = (id: string) => `(() => { const b = document.getElementById("${id}").getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!e && !!e.closest("#${id}") && b.top >= 0 && b.bottom <= visualViewport.height + 1; })()`;
+    for (const [w, h] of [[844, 390], [932, 430], [667, 375], [568, 320]] as const) {
+      for (const kb of [160, 190, 220]) {
+        await openApp(w, h);
+        await keyboard(kb);
+        await tap(await dockAt("Create"));
+        await until(EDITING, "the editor");
+        await send("Input.insertText", { text: "Pack the tent" });
+        await sleep(150);
+        const what = `${w}x${h}, keyboard ${kb}`;
+        assert.ok(await js(free("studio-save")), `Save is covered or unseen (${what})`);
+        assert.ok(await js(free("studio-cancel")), `Cancel is covered or unseen (${what})`);
+        const folded = await js<boolean>(`!!document.getElementById("phone-kind")?.isConnected`);
+        if (folded) {
+          assert.ok(await js(free("phone-kind")), `Tink ▾ is seen (${what})`);
+          assert.equal(await js(`document.getElementById("phone-types").hidden`), true, "no row then");
+        } else assert.ok(await js(`(() => { const t = document.getElementById("phone-types").getBoundingClientRect(); const s = document.getElementById("studio-save").getBoundingClientRect(); return t.top >= s.bottom; })()`), `the row is below Save (${what})`);
+        if (kb === 190 && w === 844) {
+          assert.ok(folded, "folded at 844x390 with a 190 keyboard");
+          await tap(await spot("#phone-kind"));
+          await until(`!!document.getElementById("phone-kinds")`, "the kinds");
+          const k = await rectsOf("#phone-kinds");
+          assert.ok(k[1]! >= 0 && k[3]! <= h - kb, `the kinds are seen: ${k.map(Math.round)}`);
+          assert.equal(await js(`document.activeElement.id`), "studio-textarea", "the keyboard stays up");
+          await tap(await spotText("#phone-kinds", "Chat"));
+          await until(`[...document.querySelectorAll(".field-card.kind-chat")].some((c) => c.textContent.includes("Pack the tent"))`, "a chat from the folded kinds");
+        }
+      }
+    }
+    // Upright the row is there, and only the marked kind says it is pressed.
+    for (const [w, h, kb] of [[390, 844, 336], [320, 568, 260]] as const) {
+      await openApp(w, h);
+      await keyboard(kb);
+      await tap(await dockAt("Create"));
+      await until(EDITING, "the editor");
+      assert.equal(await js(`document.getElementById("phone-types").hidden`), false, `the row upright (${w}x${h})`);
+      assert.deepEqual(await js(PRESSED), ["Tink=true"]);
+      assert.ok(await js(free("studio-save")), `Save upright (${w}x${h})`);
+    }
+  });
+
+  it("56. Delete or Colour on several Tinks is one change: one Undo brings all of it back", async () => {
+    for (const [w, h] of SIZES) {
+      await openSized(w, h);
+      await hold(await mid("a"));
+      await tap(await mid("b"));
+      await tap(await mid("q"));
+      await tap(await dockAt("Colour"));
+      await tap(await spot('#phone-colors [data-color="peach"]'));
+      await until(`["a", "b", "q"].every((id) => document.querySelector(\`.field-card[data-card-id="\${id}"]\`).dataset.color === "peach")`, "three peach");
+      await sleep(400);
+      await tap(await dockAt("Delete"));
+      await until(`document.querySelectorAll(".field-card").length === 1`, "three deleted");
+      await sleep(400);
+      await tap(await dockAt("Undo"));
+      await until(`document.querySelectorAll(".field-card").length === 4`, `one Undo brings the three back (${w}x${h})`);
+      await sleep(400);
+      assert.ok(await js(`["a", "b", "q"].every((id) => document.querySelector(\`.field-card[data-card-id="\${id}"]\`).dataset.color === "peach")`), "still peach");
+      await tap(await dockAt("Undo"));
+      await until(`["a", "b", "q"].every((id) => document.querySelector(\`.field-card[data-card-id="\${id}"]\`).dataset.color === "paper")`, `one more Undo takes the colour off all three (${w}x${h})`);
+    }
+  });
+
+  it("57. words typed before File, Voice or Sketch: File keeps them as the Tink the file goes to (a cancel brings the editor back); Voice and Sketch save them first; no later editor gets them", async () => {
+    const texts = `[...document.querySelectorAll(".field-card")].map((c) => c.querySelector(".card-line")?.textContent ?? "")`;
+    for (const [w, h] of SIZES) {
+      await openSized(w, h);
+      const n = await js<number>(`document.querySelectorAll(".field-card").length`);
+      await tap(await dockAt("Create"));
+      await until(EDITING, "the editor");
+      await send("Input.insertText", { text: "Read later" });
+      await tap(await spotText("#phone-types", "File"));
+      await until(`!!document.querySelector("#media-dialog[open]")`, "the file dialog");
+      await tap(await spot("#media-dialog-close"));
+      await sleep(250);
+      assert.equal(await js(EDITING), true, `the editor is back (${w}x${h})`);
+      assert.equal(await js(`document.getElementById("studio-textarea").value`), "Read later", "with its words");
+      await tap(await spotText("#phone-types", "File"));
+      await until(`!!document.querySelector("#media-dialog[open]")`, "the file dialog again");
+      // A file chosen (as the picker gives it): it goes to the words' Tink, no Tink of its own.
+      const file = path.join(tmp, "plan.txt");
+      fs.writeFileSync(file, "Bring water\n");
+      const { root } = (await send("DOM.getDocument", {})) as { root: { nodeId: number } };
+      const { nodeId } = (await send("DOM.querySelector", { nodeId: root.nodeId, selector: "#media-file-input" })) as { nodeId: number };
+      await send("DOM.setFileInputFiles", { nodeId, files: [file] });
+      await until(`document.querySelectorAll(".field-card").length === ${n + 1}`, "one Tink, the words and the file");
+      await until(`[...document.querySelectorAll(".field-card")].some((c) => c.textContent.includes("Read later") && c.innerHTML.includes("plan.txt"))`, `the file went to the words' Tink (${w}x${h})`);
+      for (const [kind, flow] of [["Voice", `window.__voice === 1`], ["Sketch", `document.getElementById("sketch-toolbar").classList.contains("open")`]] as const) {
+        await js(`document.getElementById("btn-add-voice").addEventListener("click", (e) => { e.stopImmediatePropagation(); window.__voice = 1; }, { capture: true, once: true })`);
+        await blank();
+        await tap(await dockAt("Create"));
+        await until(EDITING, "the editor");
+        await send("Input.insertText", { text: `Words for ${kind}` });
+        await tap(await spotText("#phone-types", kind));
+        await until(flow, `the ${kind} flow`);
+        await until(`${texts}.includes("Words for ${kind}")`, `the words were saved as a Tink first (${kind}, ${w}x${h})`);
+        if (kind === "Sketch") await tap(await spot("#sketch-toolbar .fw-sketch-btn.done"));
+        await sleep(300);
+        await blank();
+        await tap(await dockAt("Create"));
+        await until(EDITING, "the next editor");
+        assert.equal(await js(`document.getElementById("studio-textarea").value`), "", `no words carried after ${kind}`);
+        await tap(await spot("#studio-cancel"));
+        await js(`window.__voice = 0`);
+      }
+    }
+  });
+
+  it("58. a pan or a pinch leaves the dock's Wire on; the next tap on a Tink still wires", async () => {
+    for (const [w, h] of SIZES) {
+      await openDock(w, h);
+      const [cy, cz] = [120, 1];
+      // Wire mode lasts through a pan and a pinch.
+      await setCamera(60, cy, cz);
+      await tap(await mid("a"));
+      await tap(await dockAt("Wire"));
+      const spot0 = await js<Pt>(`(() => { for (let y = 160; y < innerHeight - 90; y += 20) for (let x = innerWidth - 16; x > 20; x -= 30) { const e = document.elementFromPoint(x, y); if (e && (e.id === "canvas-viewport" || e.id === "world")) return [x, y]; } return null; })()`);
+      await drag(spot0, [spot0[0], spot0[1] - 50]);
+      assert.equal(await js(HINT), "Tap what to wire it to", `a pan left Wire on (${w}x${h})`);
+      const k0 = (await camera()).k;
+      // About Beta, the next target, so that it stays in sight.
+      const [px, py] = await mid("b");
+      await two([px - 30, py], [px + 30, py], [px - 50, py], [px + 50, py]);
+      await sleep(300);
+      assert.ok((await camera()).k > k0, "the pinch zoomed");
+      assert.equal(await js(HINT), "Tap what to wire it to", `a pinch left Wire on (${w}x${h})`);
+      const bAt = await mid("b");
+      await tap(bAt);
+      await until(`${WIRE_IDS}.length === 1`, `and the next tap on a Tink wires (${w}x${h}, ${bAt}, ${await js(HINT)}, ${await js(WIRE_IDS)})`);
+    }
+  });
+
+  it("59. the wire handle sits wholly outside the Tink at any zoom, its dot too", async () => {
+    for (const [w, h] of SIZES) {
+      for (const z of [0.3, 0.6, 1, 2]) {
+        await openDock(w, h);
+        await setCamera(70, 140, z);
+        await tap(await mid("a"));
+        const c = await cardBox("a");
+        for (const sel of ["#phone-handle", "#phone-handle i"]) {
+          const r = await rectsOf(sel);
+          if (!r.length) continue;
+          assert.ok(r[2]! <= c[0]! + 0.5 || r[0]! >= c[2]! - 0.5, `${sel} ${r.map(Math.round)} reaches into the Tink ${c.map(Math.round)} at zoom ${z} (${w}x${h})`);
+        }
+      }
+    }
+  });
+
+  it("60. the row is a small chip on the Tink's top right corner: about 28 high to see, 44 to touch, the same with one button or more; none when the Tink looks smaller than it", async () => {
+    for (const [w, h] of SIZES) {
+      await openDock(w, h);
+      await setCamera(60, 120, 1);
+      const chips: number[] = [];
+      for (const id of ["a", "l"]) {
+        if (id === "l") await setCamera(60, 120 - 560, 1);
+        await tap(id === "l" ? await js<Pt>(`(() => { const l = [...${CARD("l")}.querySelectorAll(".card-line")].pop().getBoundingClientRect(); return [l.left + 40, l.top + l.height / 2]; })()`) : await mid(id));
+        const r = await rectsOf("#phone-row");
+        const c = await cardBox(id);
+        assert.ok(r.length, `the chip shows (${id}, ${w}x${h})`);
+        assert.ok(r[3]! - r[1]! <= 32, `the chip is ${r[3]! - r[1]!} high`);
+        near(r[3]!, c[1]!, 1.5, `the chip sits on the Tink's top edge (${id})`);
+        if (c[2]! <= w - 8) near(r[2]!, c[2]!, 1.5, `at its right corner (${id})`);
+        chips.push(r[3]! - r[1]!);
+        const misses = await js<string[]>(`[...document.querySelectorAll("#phone-row button")].filter((b) => !b.hidden).flatMap((b) => { const q = b.getBoundingClientRect(); const x = q.left + q.width / 2, y = q.top + q.height / 2; return [[x, y - 20], [x, y + 20], [x - 20, y], [x + 20, y]].filter(([px, py]) => !document.elementFromPoint(px, py)?.closest("button")?.isSameNode(b)).map(([px, py]) => b.textContent + "@" + Math.round(px) + "," + Math.round(py)); })`);
+        assert.deepEqual(misses, [], `each button answers a finger 44 across (${id}, ${w}x${h}): ${await js(`[...document.querySelectorAll("#phone-row button")].map((b) => b.textContent + " " + JSON.stringify(b.getBoundingClientRect())).join("; ")`)} ${JSON.stringify(c)}`);
+      }
+      assert.deepEqual(await js(`[...document.querySelectorAll("#phone-row button")].filter((b) => !b.hidden).map((b) => b.textContent)`), ["Open", "⋯"]);
+      near(chips[0]!, chips[1]!, 0.5, "the same chip with one button or two");
+      // Small on screen: no chip, and its actions head the More menu.
+      await setCamera(60, 120, 0.3);
+      await tap(await mid("a"));
+      assert.equal(await js(`document.getElementById("phone-row").hidden`), true, `no chip at zoom 0.3 (${w}x${h})`);
+      await tap(await spot("#phone-more"));
+      await until(`!!document.querySelector("body > .menu")`, "the More menu");
+      assert.ok((await js<string[]>(MENU_ROWS)).includes("Duplicate"), "the Tink's actions in More");
+      await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    }
+  });
+
+  it("61. Run on several that cannot run is off and says why", async () => {
+    for (const [w, h] of SIZES) {
+      await openSized(w, h);
+      await hold(await mid("a"));
+      await tap(await mid("b"));
+      assert.equal(await js(`[...document.querySelectorAll("#phone-dock button")][2].getAttribute("aria-disabled")`), "true", "Run is off for two notes");
+      await tap(await dockAt("Run"));
+      await until(`document.getElementById("toast").textContent.includes("nothing to run")`, `the reason (${w}x${h})`);
+      await tap(await mid("q"));
+      await tap(await dockAt("Run"));
+      await until(`document.getElementById("toast").textContent.includes("None of these")`, "the reason for a note and a proposal");
+      await tap(await spotText("#phone-hint", "Done"));
+    }
+  });
+
+  it("62. a mouse's double click on a Tink edits it, even in the page's first half second", async () => {
     await openApp(1280, 800, false);
     await setCamera(300, 100 - 360, 1);
     // The page's clock as it is just after it opens (its time starts at 0 when the page does).

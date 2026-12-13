@@ -1026,9 +1026,14 @@ html.phone #phone-colors{justify-content:space-around}
 html.phone #phone-colors .swatch{width:44px;height:44px;border-width:11px}
 html.phone #phone-colors .swatch[aria-pressed="true"]{box-shadow:inset 0 0 0 3px var(--accent)}
 html.phone #phone-types{bottom:max(calc(8px + var(--sb)),calc(var(--kb,0px) + 6px));margin-bottom:0;z-index:61}
-html.phone #phone-row{display:flex;left:0;top:0;margin:0;padding:2px;gap:0;max-width:none}
+html.phone #phone-row{display:flex;left:0;top:0;margin:0;padding:2px;gap:0;max-width:none;border-radius:8px 8px 0 0}
+html.phone #phone-row .btn{position:relative;min-height:24px;height:24px;min-width:44px;padding:0 9px;font-size:12px;border-radius:6px}
+html.phone #phone-row .btn::after{content:"";position:absolute;left:0;right:0;top:-10px;bottom:-10px}
+.field-card.phone-took{outline:4px solid var(--accent);outline-offset:3px}
+#phone-kind{margin-right:auto}
+html.phone #phone-kinds{display:flex;position:fixed;padding:4px;gap:2px;z-index:62;margin:0}
 html.phone #phone-handle{display:block;position:fixed;left:0;top:0;z-index:28;width:44px;height:44px;cursor:crosshair}
-#phone-handle i{position:absolute;top:15px;left:27px;width:14px;height:14px;border-radius:50%;background:var(--bg-elevated);border:2px solid var(--accent);box-shadow:var(--shadow-pill)}
+#phone-handle i{position:absolute;top:15px;left:25px;width:14px;height:14px;border-radius:50%;background:var(--bg-elevated);border:2px solid var(--accent);box-shadow:var(--shadow-pill)}
 #phone-handle[data-port-side="right"] i{left:3px}
 html.phone [aria-disabled="true"]{opacity:0.48}
 html.phone :is(#phone-dock,#phone-types,#phone-colors) [aria-pressed="true"]:not(.swatch){background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent)}

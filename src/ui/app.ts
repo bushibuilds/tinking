@@ -1752,6 +1752,13 @@ function updateHudActions(): void {
 
 /** The phone's dock (phone-dock.ts): made once the app is ready; a phone has no floating action bar. */
 let dock: Dock | null = null;
+/** Presses that changed several Tinks each (a phone's Delete or Colour): one Undo takes a press back while
+ *  nothing else changed since (the Field's revision is the one after it). */
+const undoGroups: Array<{ n: number; before: number; after: number }> = [];
+function grouped(writes: Promise<unknown>[]): void {
+  const before = snapshot.doc.revision ?? 0;
+  if (writes.length > 1) void Promise.allSettled(writes).then(() => undoGroups.push({ n: writes.length, before, after: snapshot.doc.revision ?? 0 }));
+}
 function positionCardActionBar(): void {
   if (dock?.on()) {
     cardActionBar.classList.remove("open");
@@ -4142,6 +4149,11 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     }
     if (tapWireFromId) {
       wireTouch = e;
+      // On a phone the finger may pan instead: wire mode stays on until a tap, Cancel or Wire again.
+      if (dock?.on()) {
+        activeDrag = { kind: "pan", startX: e.clientX, startY: e.clientY, camX: camera.x, camY: camera.y };
+        viewport.setPointerCapture(e.pointerId);
+      }
       return;
     }
   }
@@ -4482,7 +4494,10 @@ viewport.addEventListener("pointermove", (e) => {
 
   if (drag.kind === "pan") {
     // A finger that went 8 px or more pans: its lift is not a tap.
-    if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) >= 8) drag.moved = true;
+    if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) >= 8) {
+      drag.moved = true;
+      if (wireTouch?.pointerId === e.pointerId) wireTouch = null;
+    }
     camera.x = drag.camX + (e.clientX - drag.startX);
     camera.y = drag.camY + (e.clientY - drag.startY);
     scheduleViewportFrame();
@@ -4727,6 +4742,7 @@ viewport.addEventListener("pointerup", (e) => {
   wireTouch = null;
   if (e.pointerType === "touch") fingerScroll = null;
   if (liftTouch(e)) return;
+  if (wired && activeDrag?.kind === "pan") activeDrag = null;
   if (wired && tapWireFromId) {
     // A tap that wired nothing has left wire mode, as a click there does: it is the first of a double tap.
     if (!finishTapWire(wired)) fingerTapped((wired.target as HTMLElement).closest<HTMLElement>(".field-card")?.dataset.cardId ?? FIELD_TAP, e);
@@ -5500,12 +5516,12 @@ actColor.addEventListener("click", () => {
 });
 
 function paintCards(cards: Card[], color: CardColor): void {
-  for (const card of cards) {
+  grouped(cards.map((card) => {
     card.color = color;
-    void transport
+    return transport
       .sync({ action: "put_card", field: currentField, card: { id: card.id, text: card.text, color } })
       .catch((e) => showToast(String(e)));
-  }
+  }));
   saveLocalCache(snapshot);
   renderAll();
 }
@@ -5551,14 +5567,30 @@ lightboxDialog.addEventListener("pointerup", (e) => {
 });
 docDialogClose.addEventListener("click", () => docDialog.close());
 
+// A phone's new Tink whose kind became File: its words become the Tink the file or link goes to.
+let mediaDraft = false;
+mediaDialog.addEventListener("close", () => {
+  if (mediaDraft) studioTextarea.focus();
+  mediaDraft = false;
+});
+async function mediaTarget(): Promise<string | null> {
+  if (!mediaDraft || !studioOpen) return mediaTargetCardId;
+  mediaDraft = false;
+  const text = studioTextarea.value.trim();
+  const { x, y } = studioDraftPos;
+  closeStudio(false);
+  storeDraft(draftKey(null), null);
+  const before = new Set(snapshot.doc.cards.map((c) => c.id));
+  const snap = await transport.sync(withClientRev({ action: "put_card", field: currentField, card: { text, x, y, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H, color: "paper" } }));
+  return (snap ?? snapshot).doc.cards.find((c) => !before.has(c.id))?.id ?? null;
+}
+
 mediaFileInput.addEventListener("change", () => {
   if (!mediaFileInput.files?.length) return;
   const files = Array.from(mediaFileInput.files);
-  const targetId = mediaTargetCardId;
+  const target = mediaTarget();
   mediaDialog.close();
-  void uploadFilesToCanvas(files, {
-    cardId: targetId,
-  });
+  void target.then((cardId) => uploadFilesToCanvas(files, { cardId }));
 });
 
 mediaUrlSubmit.addEventListener("click", () => {
@@ -5566,13 +5598,13 @@ mediaUrlSubmit.addEventListener("click", () => {
   if (!url) return;
   const rect = viewport.getBoundingClientRect();
   const pt = screenToWorld(rect.width / 2, rect.height / 2);
-  const targetId = mediaTargetCardId;
+  const target = mediaTarget();
   mediaDialog.close();
-  void submitUrlToCanvas(url, {
-    cardId: targetId,
+  void target.then((cardId) => submitUrlToCanvas(url, {
+    cardId,
     worldX: pt.x - DEFAULT_CARD_W / 2,
     worldY: pt.y - 40,
-  });
+  }));
 });
 
 mediaUrlInput.addEventListener("keydown", (e) => {
@@ -6374,8 +6406,15 @@ btnAddBox.addEventListener("click", () => {
 });
 
 function undo(): void {
-  void transport
-    .sync({ action: "undo", field: currentField })
+  const top = undoGroups.at(-1);
+  const g = top?.after === (snapshot.doc.revision ?? 0) ? undoGroups.pop()! : null;
+  if (!g) undoGroups.length = 0;
+  void (async () => {
+    for (let i = 0; i < (g?.n ?? 1); i++) await transport.sync({ action: "undo", field: currentField });
+    // The press before it is next: what it left is back, at a new revision.
+    const next = undoGroups.at(-1);
+    if (g && next?.after === g.before) next.after = snapshot.doc.revision ?? 0;
+  })()
     .then(() => showToast("Undid last change"))
     .catch((e) => showToast(String(e)));
 }
@@ -6819,11 +6858,9 @@ function deleteSelection(): void {
     selectedCardIds.clear();
     optimisticRemoveCards(ids);
     renderAll();
-    for (const cardId of ids) {
-      void transport
-        .sync(withClientRev({ action: "delete_card", field: currentField, cardId }))
-        .catch((e) => showToast(String(e)));
-    }
+    grouped(ids.map((cardId) => transport
+      .sync(withClientRev({ action: "delete_card", field: currentField, cardId }))
+      .catch((e) => showToast(String(e)))));
   }
 }
 
@@ -7828,12 +7865,18 @@ if (!viewing) {
         return onStudioTextChanged();
       }
       const at = { x: studioDraftPos.x, y: studioDraftPos.y };
-      // A chat takes the words as its title; the others take none, and the words wait as the next new Tink's.
+      // File: the words stay, and the file or link goes to their Tink (a cancel brings the editor back as it was).
+      if (k === "file") {
+        openMediaDialog(null);
+        mediaDraft = Boolean(words);
+        return;
+      }
+      // A chat takes the words as its title; for a voice note or a sketch they are saved as a Tink first.
+      // Words never wait for a later editor.
+      if (words && k !== "chat") closeStudio(true);
       closeStudio(false);
-      if (k === "chat") {
-        storeDraft(draftKey(null), null);
-        void createChatCard(at, words);
-      } else if (k === "file") openMediaDialog(null);
+      storeDraft(draftKey(null), null);
+      if (k === "chat") void createChatCard(at, words);
       else (k === "voice" ? btnAddVoice : btnAddSketch)?.click();
     },
     hold(t) {
