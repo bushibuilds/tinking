@@ -67,7 +67,7 @@ import type {
   Wire,
 } from "../types.js";
 import { loadDataCard, parseStructuredText, runComputePipelineChecked } from "./compute.js";
-import { setWorkGuard, usesPattern, WorkStopped, UNTRUSTED_PATTERN_NOTE, type WorkGuard } from "./work.js";
+import { setWorkGuard, usesPattern, workBounds, WorkStopped, UNTRUSTED_PATTERN_NOTE, type WorkGuard } from "./work.js";
 import { evaluateExprChecked, evaluatePredicate, newExprDiagnostics } from "./expr.js";
 import { getHarnessCatalog, isSafeSessionId, resolveAgentConfig } from "./harnesses.js";
 import {
@@ -4710,6 +4710,10 @@ export class FieldStore {
     // Cards that cannot run yet (no input): they stay idle and are not retried this run.
     const noticed = new Set<string>();
     const inputTargets = new Set<string>();
+    // A host that keeps Fields for people sets standing bounds: one budget of work for this run, and the
+    // person's patterns bounded. On a person's own computer there are none and nothing here changes.
+    const bounds = workBounds();
+    const work: WorkGuard | null = bounds ? { left: bounds.maxWork, patterns: true } : null;
     for (const w of doc.wires) {
       if (isInputWireKind(w.kind)) inputTargets.add(w.toId);
     }
@@ -4886,6 +4890,7 @@ export class FieldStore {
         const now = new Date().toISOString();
         const outputBefore = card.lastOutput;
         const ranBefore = card.lastRunAt;
+        const prevGuard = work ? setWorkGuard(work) : undefined;
 
         try {
           switch (parsed.kind) {
@@ -5077,7 +5082,12 @@ export class FieldStore {
           }
         } catch (err) {
           card.status = "error";
-          card.lastError = err instanceof Error ? err.message : String(err);
+          card.lastError =
+            work && err instanceof WorkStopped && err.reason === "budget"
+              ? bounds!.stopNote
+              : err instanceof Error ? err.message : String(err);
+        } finally {
+          if (work) setWorkGuard(prevGuard ?? null);
         }
         if (card.lastOutput !== outputBefore || card.lastRunAt !== ranBefore) {
           markFinishedStep(card, parsed.kind, inputCards);
@@ -5445,7 +5455,15 @@ export class FieldStore {
       const pure = opts.pure;
       const held = new Set<string>();
       let pureSteps = 0;
-      const work: WorkGuard | null = pure ? { left: pure.maxWork, patterns: false } : null;
+      // Counted work: the pure run's (patterns only for the person's own Tinks), or the standing bounds of
+      // a host that keeps Fields for people (the person's own patterns, bounded). Neither on their computer.
+      const bounds = pure ? null : workBounds();
+      const stopNote = pure ? pure.stopNote : bounds?.stopNote ?? "";
+      const work: WorkGuard | null = pure
+        ? { left: pure.maxWork, patterns: false }
+        : bounds
+          ? { left: bounds.maxWork, patterns: true }
+          : null;
 
       for (const id of topoOrder) {
         if (opts.excludeRootFromReRun && rootSet.has(id)) continue;
@@ -5998,10 +6016,10 @@ export class FieldStore {
               break;
           }
         } catch (err) {
-          if (pure && err instanceof WorkStopped) {
+          if (work && err instanceof WorkStopped) {
             // Counted runs only: out of work (the run stops here), a pattern nobody adopted, or one refused.
             if (err.reason === "budget") {
-              setCardNotice(card, pure.stopNote);
+              setCardNotice(card, stopNote);
               stopRun = true;
             } else if (err.reason === "untrusted-pattern") {
               setCardNotice(card, UNTRUSTED_PATTERN_NOTE);

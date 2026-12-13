@@ -8,7 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { FieldStore } from "../src/engine/index.js";
-import { unsafePattern, UNTRUSTED_PATTERN_NOTE } from "../src/engine/work.js";
+import { setWorkBounds, unsafePattern, UNTRUSTED_PATTERN_NOTE } from "../src/engine/work.js";
 
 const NOTE = "Stopped: too much to work out here. Run it on your computer.";
 const PURE = { maxSteps: 200, maxWork: 200_000, maxText: 60_000, stopNote: NOTE };
@@ -163,6 +163,43 @@ describe("pure steps", () => {
       assert.equal(cardOf(store, "z", "k").meta?.notice, undefined);
       await store.reactToChange("z", { changedCardIds: ["n"], origin: "commit" });
       assert.ok(cardOf(store, "z", "k").meta?.notice, "reached along the agent's context wire (and says it has no input)");
+    });
+  });
+
+  it("standing bounds (a host that keeps Fields for people) bound the person's own runs; cleared, nothing changes", async () => {
+    await withStore(async (store) => {
+      setWorkBounds({ maxWork: 200_000, stopNote: PURE.stopNote });
+      try {
+        const slow = `? matches("${"a".repeat(40)}!", "(a+)+$")`;
+        store.batch("sb", {
+          author: "user",
+          cards: [{ id: "src", text: "x" }, { id: "q", text: slow }, { id: "ok", text: `? matches("tink-42", "^tink-[0-9]+$")` }],
+          wires: [{ fromId: "src", toId: "q", kind: "flow" }, { fromId: "src", toId: "ok", kind: "flow" }],
+        });
+        const t0 = performance.now();
+        await store.reactToChange("sb", { changedCardIds: ["q", "ok"], origin: "edit" });
+        assert.ok(performance.now() - t0 < 50, "answers at once");
+        assert.equal(cardOf(store, "sb", "q").status, "error");
+        assert.match(cardOf(store, "sb", "q").lastError ?? "", /repeats a part that itself repeats/);
+        assert.equal(cardOf(store, "sb", "ok").status, "ran", "an ordinary pattern still works");
+        assert.equal(cardOf(store, "sb", "ok").lastOutput, true);
+        // The run path (Run) is bounded the same way.
+        const t1 = performance.now();
+        await store.run("sb", { targetId: "q" });
+        assert.ok(performance.now() - t1 < 50);
+        assert.match(cardOf(store, "sb", "q").lastError ?? "", /repeats a part that itself repeats/);
+        // Past the budget, the run says so on the Tink.
+        setWorkBounds({ maxWork: 5, stopNote: PURE.stopNote });
+        store.batch("sb2", { author: "user", cards: [{ id: "d", text: "/data\nk\n" + Array.from({ length: 50 }, (_, i) => String(i)).join("\n") }, { id: "c", text: "/compute filter k > 3 | count" }], wires: [{ fromId: "d", toId: "c", kind: "flow" }] });
+        await store.reactToChange("sb2", { changedCardIds: ["d"], origin: "edit" });
+        assert.equal(cardOf(store, "sb2", "c").meta?.notice ?? cardOf(store, "sb2", "c").lastError, PURE.stopNote);
+      } finally {
+        setWorkBounds(null);
+      }
+      // Cleared (every person's own computer): a person's nested pattern runs as it always did.
+      store.batch("sb3", { author: "user", cards: [{ id: "src", text: "x" }, { id: "q", text: `? matches("aaaa", "(a+)+$")` }], wires: [{ fromId: "src", toId: "q", kind: "flow" }] });
+      await store.reactToChange("sb3", { changedCardIds: ["q"], origin: "edit" });
+      assert.equal(cardOf(store, "sb3", "q").status, "ran");
     });
   });
 

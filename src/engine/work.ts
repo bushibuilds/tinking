@@ -32,6 +32,29 @@ export const UNTRUSTED_PATTERN_NOTE = "Uses a pattern. Adopt it to work it out."
 
 let active: WorkGuard | null = null;
 
+/**
+ * Standing bounds, for an engine that runs where a Field is kept for its person (inside the cloud's
+ * object), so a person's own slow pattern cannot hold the Field. Set once by that host; never set on
+ * a person's own computer, where nothing here does anything. With bounds set, every run (FieldStore's
+ * run and reactToChange) gets its own budget of work, and a pattern anywhere is checked before it runs.
+ */
+export interface WorkBounds {
+  maxWork: number;
+  stopNote: string;
+}
+
+let standing: WorkBounds | null = null;
+
+/** Sets the standing bounds (null: none, the default). */
+export function setWorkBounds(bounds: WorkBounds | null): void {
+  standing = bounds;
+}
+
+/** The standing bounds, or null. */
+export function workBounds(): WorkBounds | null {
+  return standing;
+}
+
 /** Runs fn with the guard set (synchronous work only), then puts back what was there. */
 export function withWorkGuard<T>(guard: WorkGuard, fn: () => T): T {
   const prev = active;
@@ -59,8 +82,8 @@ export function spendWork(n: number): void {
 
 /** Before a pattern runs: with no guard, nothing; with one, the pattern and its text must pass. */
 export function checkPatternUse(pattern: string, text: string): void {
-  if (!active) return;
-  if (!active.patterns) throw new WorkStopped("untrusted-pattern", UNTRUSTED_PATTERN_NOTE);
+  if (!active && !standing) return;
+  if (active && !active.patterns) throw new WorkStopped("untrusted-pattern", UNTRUSTED_PATTERN_NOTE);
   const why = unsafePattern(pattern) ??
     (text.length > PATTERN_LIMITS.textChars ? `The text given to a pattern can be ${PATTERN_LIMITS.textChars.toLocaleString("en-US")} characters at most here.` : null);
   if (why) throw new WorkStopped("pattern", why);
