@@ -4,16 +4,20 @@
 // none of it. It talks only to this computer's own doors (/api/runner, /api/runner/answer), which answer
 // only this page: nothing on tinking.app can press Yes. Every word from a Field is shown as text.
 
+import { HIDDEN_LINE, hasHiddenChars, visibleText } from "../engine/visible.js";
+
 interface Pending {
-  id: string;
+  signature: string;
   handle: string;
   field: string;
   title: string;
   tinkId: string;
-  kind: "shell" | "agent" | "chat";
+  kind: "shell" | "agent";
   text: string;
-  author: string;
+  writtenBy: string;
   command?: string;
+  input?: { preview: string; length: number; more: boolean };
+  runsWith?: { harness: string; model: string; effort: string | null };
 }
 interface State {
   signedIn: boolean;
@@ -38,6 +42,7 @@ const CSS = `
 .tkr-pre{margin:6px 0;padding:8px;white-space:pre-wrap;word-break:break-word;background:var(--surface-2,#f4f4f2);border-radius:6px;font:12px/1.4 ui-monospace,Menlo,monospace;max-height:180px;overflow:auto}
 .tkr-btns{display:flex;flex-wrap:wrap;gap:6px}
 .tkr-btns button{font:inherit;padding:4px 10px;border-radius:6px;border:1px solid var(--border,#ccc);background:var(--surface,#fff);cursor:pointer}
+.tkr-warn{margin:6px 0;color:var(--danger,#b42318);font-weight:600}
 .tkr-btns button.y{background:var(--accent,#2e6fd8);color:#fff;border-color:transparent}`;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -89,22 +94,31 @@ function draw(): void {
   if (waiting) {
     panel.append(el("div", "tkr-h", "Waiting for your yes"));
     for (const p of s.pending) {
+      // Every character as it is: controls and hidden marks shown as \x.. and \u{..}.
+      const v = visibleText;
       const item = el("div", "tkr-item");
-      item.append(el("div", "", `${p.title} · written by ${p.author}`));
+      item.append(el("div", "", `${v(p.title)} · The Field says it was written by ${v(p.writtenBy)}`));
+      if ([p.text, p.command ?? "", p.input?.preview ?? "", p.title].some(hasHiddenChars)) item.append(el("div", "tkr-warn", HIDDEN_LINE));
       if (p.command !== undefined) {
-        item.append(el("div", "tkr-small", "This command runs on this computer:"), el("pre", "tkr-pre", p.command));
+        item.append(el("div", "tkr-small", "This command runs on this computer:"), el("pre", "tkr-pre", v(p.command)));
       }
-      item.append(el("pre", "tkr-pre", p.text));
+      if (p.input) {
+        item.append(
+          el("div", "tkr-small", `This command reads input. A yes covers this exact input (${p.input.length.toLocaleString("en-US")} characters${p.input.more ? `, the first ${p.input.preview.length.toLocaleString("en-US")} shown; more not shown` : ""}):`),
+          el("pre", "tkr-pre", v(p.input.preview)),
+        );
+      }
+      if (p.runsWith) item.append(el("div", "tkr-small", `Runs with: ${[p.runsWith.harness, p.runsWith.model, p.runsWith.effort ?? "default effort"].map(v).join(", ")}`));
+      item.append(el("pre", "tkr-pre", v(p.text)));
       const btns = el("div", "tkr-btns");
       const b = (label: string, answer: string, cls = "") => {
         const x = el("button", cls, label);
         x.type = "button";
-        x.addEventListener("click", () => void call("/api/runner/answer", { id: p.id, answer }));
+        x.addEventListener("click", () => void call("/api/runner/answer", { id: p.signature, answer }));
         btns.append(x);
       };
       b("Yes once", "once", "y");
-      b("Always for this Tink as written", "always");
-      if (p.kind !== "shell") b("Always for this Field's AI Tinks", "field");
+      b(p.input ? "Always for this Tink as written, with this input" : "Always for this Tink as written", "always");
       b("No", "no");
       item.append(btns);
       panel.append(item);

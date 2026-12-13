@@ -379,11 +379,12 @@ export async function startWebServer(opts: {
             else if (body.on === false) await runnerOff(opts.dataDir);
           } else {
             const answer = String(body.answer ?? "");
-            if (!["once", "always", "field", "no"].includes(answer) || typeof body.id !== "string") {
-              sendJson(res, 400, { error: "Say once, always, field or no, and which." });
+            // The page names a waiting Tink by its whole signature: never a prefix, never the first match.
+            if (!["once", "always", "no"].includes(answer) || typeof body.id !== "string" || !/^[0-9a-f]{64}$/.test(body.id)) {
+              sendJson(res, 400, { error: "Say once, always or no, and which (its whole signature)." });
               return;
             }
-            if (!answerPending(opts.dataDir, body.id, answer as RunnerAnswer)) {
+            if (answerPending(opts.dataDir, body.id, answer as RunnerAnswer, { whole: true }) !== "ok") {
               sendJson(res, 404, { error: "That is not waiting any more." });
               return;
             }

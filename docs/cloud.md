@@ -35,7 +35,7 @@ From the terminal, `tinking login` asks for your name and password and keeps onl
 
 A cloud Field opens at `https://tinking.app/@<handle>/<field>`, in the same app. Each change is saved as you make it, and every page with the Field open sees it. If the connection drops, the page keeps your changes and sends them when it is back.
 
-Nothing that needs a computer runs at tinking.app. Tables, `/compute` and `?` work out there; `/ai`, `/chat`, `/claude`, `/codex`, `/agy` and `/sh` run on your own computer, if you turn that on (below). Until then such a Tink says NEEDS YOUR COMPUTER.
+Nothing that needs a computer runs at tinking.app. Tables, `/compute` and `?` work out there; `/ai`, `/claude` and `/sh` run on your own computer, if you turn that on (below); `/chat`, `/codex` and `/agy` Tinks run only in the local app for now. Until then such a Tink says NEEDS YOUR COMPUTER.
 
 The Field menu's "Who can open it" has two choices: "Only me", or "Anyone with the link" (others can look, not change). On the free plan, Fields are public; making one private needs a plan:
 
@@ -53,13 +53,13 @@ The computer connects out to tinking.app; nothing connects in. The Field's page 
 2. The Tink is yours: you wrote it, or you adopted it as it stands now. Something an AI or a member wrote never runs before you adopt it.
 3. This computer has your yes for exactly this Tink as written: its text, its options and what an AI Tink sees.
 
-The yes is asked on the computer, never on the web page. Until you answer, the Tink says WAITING FOR YES ON <computer>, and the computer's page lists it under "Waiting for your yes": the Field, who wrote the Tink, its whole text and, for `/sh`, the exact command. Answer Yes once, Always for this Tink as written, or No (or `tinking runner yes <id>` in a terminal). An AI Tink can also have "Always for this Field's AI Tinks". A `/sh` Tink always needs its own yes, and a changed text always needs a new one. The list of yeses is in `runner.json` in your data folder, readable only by you, and is never sent anywhere.
+The yes is asked on the computer, never on the web page. Until you answer, the Tink says WAITING FOR YES ON <computer>, and the computer's page lists it under "Waiting for your yes": the Field, who the Field says wrote the Tink (the service's word, not proof), its whole text with any hidden character shown, and: for `/sh`, the exact command and the input it reads from a wire; for an AI Tink, the program, model and effort it runs with (the Field's defaults included). Answer Yes once, Always for this Tink as written, or No (or `tinking runner yes <id>` in a terminal). Every yes is for that one Tink exactly as it is: a changed text, a changed input to a `/sh`, or a changed model needs a new one. An always-yes runs a Tink at most once every 2 seconds and 120 times an hour. The list of yeses is in `runner.json` in your data folder, readable only by you, and is never sent anywhere.
 
-Each run starts in a new empty folder under `runner/<field>/` in your data folder, at most four at once. While it runs the Tink says TINKING....; then its output shows on every page with the Field open. An AI's answer arrives as new Tinks, marked as the AI program's, waiting for your Adopt like anything an AI writes. If the computer stops answering for a minute in the middle of a run, the Tink says so in one line and nothing runs twice.
+Each run starts in a new empty folder under `runner/<field>/` in your data folder, at most four at once. A `/sh` command gets only `PATH`, `HOME` (the run's folder), `LANG`, `TERM` and `FIELD_INPUT` as its environment. An AI Tink runs with Claude Code on a copy of the Field on which everything but that Tink counts as someone else's words: the AI gets it as data, and gets no tool that could send it out (WebFetch, WebSearch). A Tink with a `session` option runs only in the local app. While it runs the Tink says TINKING....; then its output shows on every page with the Field open. An AI's answer arrives as new Tinks, marked as the AI program's, waiting for your Adopt like anything an AI writes. If the computer stops answering for a minute in the middle of a run, the Tink says so in one line and nothing runs twice.
 
 Your page at tinking.app/@<handle> lists your computers under "Computers"; Remove ends one at once. A new password and "Sign out everywhere" end them all; turn the runner on again on each computer.
 
-Not in this version: files a run writes stay on the computer; a `/chat` conversation is not carried between computers; Fields you are a member of; a runner hosted by the service. To run it on a machine that stays on, see [Run Tinking on a server](server.md).
+Not in this version: files a run writes stay on the computer; `/chat`, `/codex` and `/agy` Tinks; Fields you are a member of; a runner hosted by the service. To run it on a machine that stays on, see [Run Tinking on a server](server.md).
 
 ## Limits
 

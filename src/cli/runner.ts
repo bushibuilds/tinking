@@ -1,5 +1,6 @@
-// The runner: this computer runs the /ai, /chat, /claude, /codex, /agy and /sh Tinks of the account's
-// cloud Fields at tinking.app, and this computer, never the service, decides what runs.
+// The runner: this computer runs the /ai, /claude and /sh Tinks of the account's cloud Fields at
+// tinking.app (chat, Codex and Antigravity Tinks only in the local app for now), and this computer,
+// never the service, decides what runs.
 //
 // It connects outward only (no door is opened here): GET /api/runner/fields to learn which Fields have a
 // run asked for, then one WebSocket per such Field (GET /api/live/:h/:id/runner, at most 20), with a
@@ -10,8 +11,8 @@
 // engine's own shell and harness code. It sends back only the Tink's output and the new Tinks of an
 // answer; the service stores those as an agent's (never the owner's own words).
 //
-// runner.json (mode 0600, in the data folder): { on, name, token, tokenId, yes, fieldAi, no, pending }.
-// The yes list is never sent anywhere. Nothing on tinking.app can add to it: only this file, the CLI
+// runner.json (mode 0600, in the data folder): { on, name, token, tokenId, yes, no, pending }.
+// Every yes is for one run signature (there is no standing yes). The yes list is never sent anywhere. Nothing on tinking.app can add to it: only this file, the CLI
 // (`tinking runner yes <id>`) and the local page's doors (which answer only this computer's own page).
 //
 // Socket messages (JSON), runner -> object:
@@ -29,10 +30,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { FieldStore } from "../engine/runtime.js";
 import { execShellCommand } from "../engine/runtime.js";
-import { DispatchSupervisor, collectFlowInputForCard } from "../engine/supervisor.js";
+import { DispatchSupervisor } from "../engine/supervisor.js";
 import { parseCard } from "../engine/parser.js";
 import { sha256 } from "../engine/hash.js";
-import { decideRun, fieldKey, textBase, type RunnerPendingInfo, type RunnerYesList } from "../engine/runner-gate.js";
+import { decideRun, FIELD_ID_RE, shellInputOf, textBase, type RunnerPendingInfo, type RunnerYesList } from "../engine/runner-gate.js";
+import { HIDDEN_LINE, hasHiddenChars, visibleText } from "../engine/visible.js";
 import type { Card, FieldDocument } from "../types.js";
 import { cloudJson, readCloud } from "./cloud.js";
 
@@ -53,13 +55,25 @@ export const RUNNER_SAY = {
   notSignedIn: "Sign in first: tinking login",
   busy: (pid: number) => `Another runner on this computer is running already (pid ${pid}).`,
   drawing: "(A drawing was here: drawings stay on the computer that ran this.)",
+  tooOften: (name: string) => `Not run: an always-yes on ${name} runs a Tink at most once every 2 seconds and 120 times an hour.`,
+  badField: "That Field's id is not one this computer takes, so nothing ran.",
 };
+
+/** An always-yes runs one signature at most once every 2 s and 120 times an hour. */
+export const ALWAYS_CAP = { gapMs: 2000, perHour: 120 };
+
+/** May an always-yes run again now, given the times it ran (ms)? */
+export function alwaysCapOk(times: number[], now: number): boolean {
+  const hour = times.filter((t) => t > now - 3_600_000);
+  if (hour.length >= ALWAYS_CAP.perHour) return false;
+  return !hour.some((t) => t > now - ALWAYS_CAP.gapMs);
+}
 
 // ---------------------------------------------------------------------------------------------
 // The file
 
 export interface PendingEntry extends RunnerPendingInfo {
-  /** Short id to answer it by: the first 8 characters of the signature. */
+  /** The id shown to answer it by: the first 12 characters of the signature (any unique prefix of 8 or more is taken). */
   id: string;
   at: string;
 }
@@ -96,9 +110,9 @@ export function readRunner(dataDir: string): RunnerFile {
     ...(typeof j.token === "string" && /^tr_[0-9a-f]{64}$/.test(j.token) ? { token: j.token } : {}),
     ...(typeof j.tokenId === "string" ? { tokenId: j.tokenId } : {}),
     yes: obj(j.yes),
-    fieldAi: obj(j.fieldAi),
     no: obj(j.no),
-    pending: Array.isArray(j.pending) ? (j.pending as PendingEntry[]).filter((p) => p && typeof p.id === "string" && typeof p.signature === "string") : [],
+    // An entry from before signatures were whole (or without who wrote it) is dropped: it is asked again.
+    pending: Array.isArray(j.pending) ? (j.pending as PendingEntry[]).filter((p) => p && typeof p.signature === "string" && /^[0-9a-f]{64}$/.test(p.signature) && typeof p.writtenBy === "string") : [],
   };
 }
 
@@ -120,25 +134,29 @@ export function updateRunner(dataDir: string, fn: (f: RunnerFile) => void): Runn
   return f;
 }
 
-export type RunnerAnswer = "once" | "always" | "field" | "no";
+export type RunnerAnswer = "once" | "always" | "no";
+export type AnswerResult = "ok" | "none" | "ambiguous";
 
-/** A person's answer to one waiting Tink (the CLI and the local page): true when there was one by that id. */
-export function answerPending(dataDir: string, id: string, answer: RunnerAnswer): boolean {
-  let found = false;
+/**
+ * A person's answer to one waiting Tink. `id` is the whole signature (the local page sends that), or from
+ * the CLI a prefix of it of at least 8 characters that only one waiting Tink has. Never "the first match".
+ */
+export function answerPending(dataDir: string, id: string, answer: RunnerAnswer, { whole = false } = {}): AnswerResult {
+  let result: AnswerResult = "none";
+  const key = String(id).trim().toLowerCase();
+  if (!/^[0-9a-f]{8,64}$/.test(key) || (whole && key.length !== 64)) return "none";
   updateRunner(dataDir, (f) => {
-    const p = f.pending.find((x) => x.id === id);
-    if (!p) return;
-    found = true;
+    const sigs = [...new Set(f.pending.map((x) => x.signature).filter((sig) => (key.length === 64 ? sig === key : sig.startsWith(key))))];
+    if (sigs.length > 1) return void (result = "ambiguous");
+    const sig = sigs[0];
+    if (!sig) return;
+    result = "ok";
     const at = new Date().toISOString();
-    if (answer === "no") f.no[p.signature] = at;
-    else if (answer === "field") {
-      // Every AI Tink of that Field, as the owner's only; never a command.
-      if (p.kind === "shell") f.yes[p.signature] = { kind: "once", at };
-      else f.fieldAi[fieldKey(p.handle, p.field)] = true;
-    } else f.yes[p.signature] = { kind: answer, at };
-    f.pending = f.pending.filter((x) => x.signature !== p.signature);
+    if (answer === "no") f.no[sig] = at;
+    else f.yes[sig] = { kind: answer, at };
+    f.pending = f.pending.filter((x) => x.signature !== sig);
   });
-  return found;
+  return result;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -313,6 +331,7 @@ export function addsOf(before: FieldDocument, after: FieldDocument): RunAdds {
 
 /** A fresh folder for one run, under <data>/runner/<field>/. */
 function runFolder(dataDir: string, field: string, tinkId: string): string {
+  if (!FIELD_ID_RE.test(field)) throw new Error(RUNNER_SAY.badField);
   const safe = (s: string) => s.replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 80);
   const dir = path.join(dataDir, "runner", safe(field), `run-${Date.now()}-${safe(tinkId)}-${randomBytes(3).toString("hex")}`);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -326,14 +345,14 @@ function runFolder(dataDir: string, field: string, tinkId: string): string {
  * folder (so its Field tools read that copy, never this computer's own Fields), paused, with the Tink's
  * outgoing wires taken off (nothing after it runs here).
  */
-export async function runTink(dataDir: string, field: string, doc: FieldDocument, tinkId: string): Promise<{ out: RunOut; adds: RunAdds }> {
+export async function runTink(dataDir: string, field: string, doc: FieldDocument, tinkId: string, shellInput?: string): Promise<{ out: RunOut; adds: RunAdds }> {
   const card = doc.cards.find((c) => c.id === tinkId)!;
   const parsed = parseCard(card.text);
   const cwd = runFolder(dataDir, field, tinkId);
   if (parsed.kind === "shell") {
-    const flowInput = collectFlowInputForCard(doc, card.id);
-    const input = flowInput === undefined ? "" : typeof flowInput === "string" ? flowInput : JSON.stringify(flowInput);
-    const res = await execShellCommand(parsed.body, cwd, input);
+    // The very bytes the yes was given for (the gate's), never read again from the Field.
+    const input = shellInput ?? shellInputOf(doc, card);
+    const res = await execShellCommand(parsed.body, cwd, input, shellEnv(cwd));
     const now = new Date().toISOString();
     const ran: Card = {
       ...card,
@@ -350,17 +369,10 @@ export async function runTink(dataDir: string, field: string, doc: FieldDocument
     };
     return { out: outOf(ran), adds: { cards: [], boxes: [], wires: [] } };
   }
-  // An AI Tink or chat: a copy of the Field in a data folder of its own.
+  // An AI Tink: a copy of the Field in a data folder of its own.
   const storeDir = path.join(cwd, ".field");
   fs.mkdirSync(path.join(storeDir, "fields"), { recursive: true, mode: 0o700 });
-  const copy: FieldDocument = {
-    ...doc,
-    name: field,
-    autoDispatchPaused: true,
-    wires: doc.wires.filter((w) => w.fromId !== tinkId),
-  };
-  // A session is this computer's own: a Tink that names one from elsewhere starts a new one.
-  copy.cards = copy.cards.map((c) => (c.id === tinkId && c.meta ? { ...c, meta: { ...c.meta, sessionId: null, sessionTurnCount: 0, sessionHarness: undefined } } : c));
+  const copy = runnerCopy(doc, field, tinkId);
   fs.writeFileSync(path.join(storeDir, "fields", `${field}.field.json`), JSON.stringify(copy), { mode: 0o600 });
   const store = new FieldStore(storeDir);
   const before = store.load(field);
@@ -370,6 +382,42 @@ export async function runTink(dataDir: string, field: string, doc: FieldDocument
   const after = store.loadReadOnly(field);
   const done = after.cards.find((c) => c.id === tinkId) ?? card;
   return { out: outOf(done), adds: addsOf(before, after) };
+}
+
+/** Who everything but the approved Tink is written by on the runner's copy: not the owner, so untrusted. */
+export const SERVICE_AUTHOR = "agent:tinking-service";
+
+/**
+ * The copy of a cloud Field an AI Tink runs on here. Everything on it but the approved Tink came from the
+ * service, so none of it is the owner's: every other Tink, box and wire is marked as another's (the engine
+ * then gives it to the AI as untrusted notes and withholds the tools that could send content out). The
+ * approved Tink keeps its text and author and nothing else of what the service stored on it (no session,
+ * no chat, no attachments). Paused, with its outgoing wires taken off: nothing after it runs here.
+ */
+export function runnerCopy(doc: FieldDocument, field: string, tinkId: string): FieldDocument {
+  const other = <T extends { author?: unknown }>(x: T): T => ({ ...x, author: SERVICE_AUTHOR });
+  return {
+    ...doc,
+    name: field,
+    autoDispatchPaused: true,
+    cards: doc.cards.map((c) =>
+      c.id === tinkId
+        ? { ...c, meta: {} as Card["meta"], status: "idle" as Card["status"], lastOutput: null, lastError: null }
+        : { ...other(c), adoptedHash: null, meta: { ...(c.meta ?? {}), textOrigin: "model" } as Card["meta"] },
+    ),
+    boxes: doc.boxes.map((b) => ({ ...other(b), titleOrigin: "model" }) as typeof b),
+    wires: doc.wires.filter((w) => w.fromId !== tinkId).map((w) => ({ ...other(w), armedHash: null }) as typeof w),
+  };
+}
+
+/** A /sh run's environment: only these, never the runner's own (its tokens, keys and paths). */
+export function shellEnv(cwd: string): Record<string, string> {
+  return {
+    PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+    HOME: cwd,
+    LANG: process.env.LANG || "en_US.UTF-8",
+    TERM: "dumb",
+  };
 }
 
 /** Starts the runner (the local daemon while the switch is on, or `tinking runner on` in a shell). */
@@ -385,6 +433,8 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
   let timer: NodeJS.Timeout | null = null;
   let lastFields = new Map<string, number>();
   const queue: Array<() => Promise<void>> = [];
+  /** When each signature ran by an always-yes (this process's memory): its pace. */
+  const ran = new Map<string, number[]>();
 
   const cloud = () => readCloud(dataDir);
   const auth = (f: RunnerFile) => ({ authorization: `Bearer ${f.token}` });
@@ -449,7 +499,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       if (!f.pending.some((x) => x.signature === p.signature && x.tinkId === p.tinkId)) {
         updateRunner(dataDir, (x) => {
           x.pending = x.pending.filter((y) => !(y.handle === p.handle && y.field === p.field && y.tinkId === p.tinkId));
-          x.pending.push({ ...p, id: p.signature.slice(0, 8), at: new Date().toISOString() });
+          x.pending.push({ ...p, id: p.signature.slice(0, 12), at: new Date().toISOString() });
           x.pending = x.pending.slice(-100);
         });
         log(`${c.field}/${a.tinkId}: waiting for your yes (tinking runner pending)`);
@@ -457,18 +507,26 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       if (a.s !== "waiting") send(c, { t: "wait", tinkId: a.tinkId });
       return;
     }
+    // An always-yes is held to a pace here: a service cannot make it run a Tink again and again.
+    if (decision.grant === "always" && !alwaysCapOk(ran.get(decision.signature) ?? [], Date.now())) {
+      log(`${c.field}/${a.tinkId}: not run: too often`);
+      send(c, { t: "fail", tinkId: a.tinkId, why: RUNNER_SAY.tooOften(f.name) });
+      return;
+    }
     // Run: take the request first (one runner of the account runs it), then use up a "once".
     const card = doc.cards.find((x) => x.id === a.tinkId)!;
     const claim = await ask(c, { t: "claim", tinkId: a.tinkId, sig: textBase(card.text) }, `claim:${a.tinkId}`);
     if (!claim || claim.ok !== true) return;
     if (decision.grant === "once") updateRunner(dataDir, (x) => void delete x.yes[decision.signature]);
+    const t = Date.now();
+    ran.set(decision.signature, [...(ran.get(decision.signature) ?? []).filter((x) => x > t - 3_600_000), t]);
     updateRunner(dataDir, (x) => {
       x.pending = x.pending.filter((p) => p.signature !== decision.signature);
     });
     log(`${c.field}/${a.tinkId}: running`);
     const beat = setInterval(() => send(c, { t: "beat", tinkId: a.tinkId }), RUNNER_LIMITS.beatMs);
     try {
-      const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId);
+      const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input);
       let msg = JSON.stringify({ t: "done", tinkId: a.tinkId, out, adds });
       if (Buffer.byteLength(msg) > RUNNER_LIMITS.messageBytes) {
         // Too big for one message: the output is cut further and the answer's Tinks are left out.
@@ -582,7 +640,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     const fields = new Map<string, number>();
     const mine = new Set(f.pending.filter((p) => p.handle === cl.handle).map((p) => p.field));
     for (const x of r.json.fields as Array<Record<string, unknown>>) {
-      if (typeof x.field !== "string") continue;
+      if (typeof x.field !== "string" || !FIELD_ID_RE.test(x.field)) continue;
       fields.set(x.field, Number(x.revision) || 0);
       if (Number(x.runs) > 0 || mine.has(x.field)) want.add(x.field);
     }
@@ -666,7 +724,7 @@ export function keepRunner(dataDir: string, log?: (line: string) => void): { sto
         // gone already
       }
     }
-    const yes = JSON.stringify([f.yes, f.fieldAi, f.no]);
+    const yes = JSON.stringify([f.yes, f.no]);
     if (handle && yes !== lastYes) handle.poke();
     lastYes = yes;
   };
@@ -703,7 +761,6 @@ export function runnerState(dataDir: string, kept: ReturnType<typeof keepRunner>
     error: st?.error ?? null,
     elsewhere: kept?.elsewhere() ?? null,
     running: st?.running ?? 0,
-    fieldAi: Object.keys(f.fieldAi).filter((k) => f.fieldAi[k]),
     pending: f.pending,
   };
 }
@@ -711,16 +768,28 @@ export function runnerState(dataDir: string, kept: ReturnType<typeof keepRunner>
 // ---------------------------------------------------------------------------------------------
 // The command line
 
-export const RUNNER_USAGE = "Usage: tinking runner on | off | status | pending | yes <id> [--always | --field] | no <id>";
+export const RUNNER_USAGE = "Usage: tinking runner on | off | status | pending | yes <id> [--always] | no <id>";
+export const READS_INPUT = "This command reads input. A yes covers this exact input.";
 
-function pendingLines(f: RunnerFile): string[] {
+/** `tinking runner pending`: every waiting Tink, every character of it visible (controls and hidden marks escaped). */
+export function pendingLines(f: RunnerFile): string[] {
   if (!f.pending.length) return ["Nothing is waiting for your yes."];
+  const v = visibleText;
   const out: string[] = [];
   for (const p of f.pending) {
-    out.push(`${p.id}  ${p.title} (${p.handle}/${p.field}), Tink ${p.tinkId}, written by ${p.author}`);
-    if (p.command !== undefined) out.push(`    Command: ${p.command}`);
-    for (const l of p.text.split("\n")) out.push(`    | ${l}`);
-    out.push(`    tinking runner yes ${p.id}   (once)   --always: always for this Tink as written${p.kind === "shell" ? "" : "   --field: every AI Tink of this Field"}   tinking runner no ${p.id}`);
+    const id = p.signature.slice(0, 12);
+    out.push(`${id}  ${v(p.title)} (${v(p.handle)}/${v(p.field)}), Tink ${v(p.tinkId)}. The Field says it was written by ${v(p.writtenBy)}.`);
+    const hidden = [p.text, p.command ?? "", p.input?.preview ?? "", p.title].some(hasHiddenChars);
+    if (hidden) out.push(`    ${HIDDEN_LINE}`);
+    if (p.command !== undefined) for (const [i, l] of p.command.split("\n").entries()) out.push(`    ${i ? "        " : "Command:"} ${v(l)}`);
+    if (p.input) {
+      out.push(`    ${READS_INPUT}`);
+      out.push(`    Input (${p.input.length.toLocaleString("en-US")} characters${p.input.more ? `, the first ${p.input.preview.length.toLocaleString("en-US")} shown; more not shown` : ""}):`);
+      for (const l of p.input.preview.split("\n")) out.push(`    > ${v(l)}`);
+    }
+    if (p.runsWith) out.push(`    Runs with: ${[p.runsWith.harness, p.runsWith.model, p.runsWith.effort ?? "default effort"].map(v).join(", ")}`);
+    for (const l of p.text.split("\n")) out.push(`    | ${v(l)}`);
+    out.push(`    tinking runner yes ${id}   (once)   --always: always for this Tink as written${p.input ? " and this exact input" : ""}   tinking runner no ${id}`);
   }
   return out;
 }
@@ -778,7 +847,6 @@ export async function runnerCommand(dataDir: string, words: string[], flags: Rec
       const other = runnerElsewhere(dataDir);
       console.log(`${s.on ? "On" : "Off"}: ${s.name}${s.handle ? `, for ${s.handle}` : ", not signed in (tinking login)"}.`);
       console.log(other !== null ? `Running (pid ${other}).` : s.on ? "Not running in any process now: tinking runner on (or tinking web) runs it." : "Not running.");
-      if (s.fieldAi.length) console.log(`Every AI Tink runs (as yours) on: ${s.fieldAi.join(", ")}`);
       console.log(`${s.pending.length} waiting for your yes${s.pending.length ? ": tinking runner pending" : "."}`);
       return;
     }
@@ -788,9 +856,11 @@ export async function runnerCommand(dataDir: string, words: string[], flags: Rec
     case "yes":
     case "no": {
       if (!id) throw new Error(RUNNER_USAGE);
-      const answer: RunnerAnswer = verb === "no" ? "no" : flags.always ? "always" : flags.field ? "field" : "once";
-      if (!answerPending(dataDir, id, answer)) throw new Error(`Nothing waiting has the id ${id}: tinking runner pending`);
-      console.log(verb === "no" ? "No: it will not run." : answer === "always" ? "Yes, always for this Tink as written." : answer === "field" ? "Yes, for every AI Tink of this Field (as yours)." : "Yes, once.");
+      const answer: RunnerAnswer = verb === "no" ? "no" : flags.always ? "always" : "once";
+      const r = answerPending(dataDir, id, answer);
+      if (r === "ambiguous") throw new Error(`More than one waiting Tink has an id starting ${id}: give more of it (tinking runner pending shows 12 characters).`);
+      if (r !== "ok") throw new Error(`Nothing waiting has the id ${id} (give at least 8 characters of it): tinking runner pending`);
+      console.log(verb === "no" ? "No: it will not run." : answer === "always" ? "Yes, always for this Tink as written." : "Yes, once.");
       return;
     }
     default:

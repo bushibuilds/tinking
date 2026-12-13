@@ -19,7 +19,7 @@ It needs no screen and no browser. Everything below is done in a terminal, over 
    npm install -g https://tinking.app/tinking.tgz
    ```
 
-2. Install the AI program your Tinks use (Claude Code, Codex or Antigravity), and sign it in with your own subscription or key, as its own instructions say. Tinking runs it as it is: nothing of the program's sign-in goes to tinking.app. A Field with only `/sh` Tinks needs no AI program.
+2. Install Claude Code if your Tinks use AI (`/ai`, `/claude`; Codex and Antigravity Tinks run only in the local app for now), and sign it in with your own subscription or key, as its own instructions say. Tinking runs it as it is: nothing of the program's sign-in goes to tinking.app. A Field with only `/sh` Tinks needs no AI program.
 
 3. Sign in to your account:
 
@@ -45,7 +45,7 @@ Every Tink waits for your yes on the machine that runs it. Over SSH:
 tinking runner pending
 ```
 
-lists what waits, one entry each: an id, the Field, who wrote the Tink, its whole text and, for `/sh`, the exact command that would run. Then:
+lists what waits, one entry each: an id, the Field, who the Field says wrote the Tink, its whole text (control characters and hidden marks shown as `\x..` and `\u{..}`) and, for `/sh`, the exact command that would run and any input it reads; for an AI Tink, the program, model and effort. Then:
 
 ```sh
 tinking runner yes <id>
@@ -53,7 +53,7 @@ tinking runner yes <id> --always
 tinking runner no <id>
 ```
 
-`yes` runs it once. `--always` says yes to that Tink for as long as its text stays exactly as it is now; any change needs a new yes. For an AI Tink, `--field` says yes to every AI Tink of that Field. `/sh` always asks for each command. `no` refuses it, and the Tink says so on the page.
+`yes` runs it once; any part of the id of 8 or more characters that only one waiting Tink has will do. `--always` says yes to that Tink for as long as its text, and for `/sh` the input it reads, stay exactly as they are now; any change needs a new yes. An always-yes runs a Tink at most once every 2 seconds and 120 times an hour. `no` refuses it, and the Tink says so on the page.
 
 ## Keep it running
 
@@ -107,11 +107,11 @@ A Tink you say yes to runs with everything the machine's user can reach. Give it
 - A strong password on your Tinking account: whoever has it can write Tinks on your Fields (they still wait for your yes on the machine).
 - If the machine is lost or you stop trusting it, remove it under Computers on your page at tinking.app: its token ends at once. A new password and "Sign out everywhere" end every machine's token.
 
-`/sh` always asks for each command, and a Tink whose text changes asks again. Read the command before you say yes.
+`/sh` always asks for each command and each input, and a Tink whose text changes asks again. Read the command and its input before you say yes. A `/sh` command runs with only `PATH`, `HOME` (set to the run's own folder), `LANG`, `TERM` and `FIELD_INPUT` in its environment, never the runner's own; it can still read any file the machine's user can, so the user matters.
 
 ## What it does not do
 
 - Files a run writes stay on the machine, in the run's folder; they are not added to the Field.
-- A `/chat` conversation is not carried between machines.
+- `/chat`, `/codex` and `/agy` Tinks: they run only in the local app for now.
 - Fields you are a member of do not run; only your own account's.
 - The service does not host a runner for you.
