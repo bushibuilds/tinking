@@ -23,10 +23,48 @@ export interface RunnerGrant {
   at: string;
 }
 
+/**
+ * Trust this computer gave, on this computer, about this computer: run without a yes per Tink. One Field
+ * (`field`: "<handle>/<id>") or every Field of one account (`all` with `account`). `scope` "ai" covers AI
+ * Tinks only; "all" covers /sh too. `until` (ms) ends it; null: until taken back. Never from the service.
+ */
+export interface RunnerTrust {
+  field?: string;
+  all?: true;
+  account?: string;
+  scope: "ai" | "all";
+  until: number | null;
+  at?: string;
+}
+
 /** What this computer has said yes to. Kept in ~/.tinking/runner.json (mode 0600) and nowhere else. */
 export interface RunnerYesList {
-  /** Run signature -> the yes given for it. There is no standing yes: each signature has its own. */
+  /** Run signature -> the yes given for it. Each signature has its own. */
   yes: Record<string, RunnerGrant>;
+  /** Run without asking (see RunnerTrust). Absent or empty: every run asks. */
+  trust?: RunnerTrust[];
+}
+
+/** The trust that covers a Tink of this kind on this Field now, or null. Expired trust is none. */
+export function trustFor(trust: RunnerTrust[] | undefined, handle: string, field: string, kind: RunnerKind, now: number): RunnerTrust | null {
+  if (!Array.isArray(trust) || !Number.isFinite(now)) return null;
+  for (const t of trust) {
+    if (!t || (t.scope !== "ai" && t.scope !== "all")) continue;
+    if (t.until !== null && !(typeof t.until === "number" && t.until > now)) continue;
+    const here = t.all === true ? typeof t.account === "string" && t.account === handle : t.field === fieldKey(handle, field);
+    if (!here) continue;
+    if (kind === "agent" || t.scope === "all") return t;
+  }
+  return null;
+}
+
+/** What a runner tells the service about one Field, for display only: { trust, until }. */
+export type TrustShown = "none" | "field-ai" | "field-all" | "all-ai" | "all-all";
+export function trustShown(trust: RunnerTrust[] | undefined, handle: string, field: string, now: number): { trust: TrustShown; until: number | null } {
+  const sh = trustFor(trust, handle, field, "shell", now);
+  const t = sh ?? trustFor(trust, handle, field, "agent", now);
+  if (!t) return { trust: "none", until: null };
+  return { trust: `${t.all ? "all" : "field"}-${sh ? "all" : "ai"}` as TrustShown, until: t.until };
 }
 
 /** A request to run, as the service says it. Only the Tink's id is used to find what to check. */
@@ -67,7 +105,7 @@ export interface RunnerPendingInfo {
 }
 
 export type RunnerDecision =
-  | { verdict: "run"; signature: string; kind: RunnerKind; grant: "once" | "always"; input: string }
+  | { verdict: "run"; signature: string; kind: RunnerKind; grant: "once" | "always" | "trust"; input: string }
   | { verdict: "wait"; signature: string; kind: RunnerKind; reason: string; pending: RunnerPendingInfo; input: string }
   | { verdict: "refuse"; reason: string };
 
@@ -163,7 +201,9 @@ export const fieldKey = (handle: string, field: string) => `${handle}/${field}`;
  *      says owner or adopted (a member's or an AI's proposal, or one changed since adopted, never runs);
  *   4. it is what the owner asked for: when the request says the text it was asked on, the text agrees;
  *   5. it names no session, and an AI Tink resolves to a program the runner runs (Claude Code);
- *   6. this computer has a yes for its run signature. Without one: wait for a yes here.
+ *   6. this computer trusts this Field (or every Field of the account) for this kind of Tink, until a time
+ *      not yet past (runner.json `trust`, given only on this computer), or it has a yes for the run
+ *      signature. Without either: wait for a yes here. Trust skips only this step.
  * The /sh input returned is the one the signature was made from: the run uses those bytes.
  */
 export function decideRun(input: {
@@ -175,6 +215,8 @@ export function decideRun(input: {
   accountHandle: string;
   yes: RunnerYesList;
   request: RunnerRequest;
+  /** Now (ms), to tell whether trust has ended. Without it, trust is not used. */
+  now?: number;
 }): RunnerDecision {
   const { doc, handle, field, accountHandle, yes, request } = input;
   if (!accountHandle || handle !== accountHandle || request.handle !== accountHandle) return { verdict: "refuse", reason: GATE_SAY.notMine };
@@ -204,6 +246,7 @@ export function decideRun(input: {
   }
   const shellInput = kind === "shell" ? shellInputOf(doc, card) : "";
   const signature = runSignature(handle, field, doc, card);
+  if (typeof input.now === "number" && trustFor(yes.trust, handle, field, kind, input.now)) return { verdict: "run", signature, kind, grant: "trust", input: shellInput };
   const grant = Object.prototype.hasOwnProperty.call(yes.yes, signature) ? yes.yes[signature] : undefined;
   if (grant && (grant.kind === "once" || grant.kind === "always")) return { verdict: "run", signature, kind, grant: grant.kind, input: shellInput };
   const firstLine = card.text.split("\n")[0] ?? "";

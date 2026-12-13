@@ -12,7 +12,7 @@ interface Pending {
   field: string;
   title: string;
   tinkId: string;
-  kind: "shell" | "agent";
+  kind: "shell" | "agent" | "trust";
   text: string;
   writtenBy: string;
   command?: string;
@@ -27,7 +27,14 @@ interface State {
   error: string | null;
   elsewhere: number | null;
   pending: Pending[];
+  handle: string | null;
+  trustSaid: string[];
+  trust: unknown[];
+  log: Array<{ at: string; field: string; title: string; tink: string; line: string; by: string; status: string }>;
 }
+
+/** The one honest line, as the command line prints it (src/cli/runner.ts trustLine). */
+const trustLine = (sh: boolean) => `Anyone who gets into your tinking.app account will be able to run AI Tinks${sh ? " and commands" : ""} on this computer without asking.`;
 
 const CSS = `
 .tkr{position:fixed;left:12px;bottom:12px;z-index:60;max-width:min(440px,calc(100vw - 24px));font:13px/1.4 var(--font-sans,system-ui);color:var(--text-primary,#222)}
@@ -96,6 +103,10 @@ function draw(): void {
     for (const p of s.pending) {
       // Every character as it is: controls and hidden marks shown as \x.. and \u{..}.
       const v = visibleText;
+      if (p.kind === "trust") {
+        panel.append(trustAsked(p));
+        continue;
+      }
       const item = el("div", "tkr-item");
       item.append(el("div", "", `${v(p.title)} · The Field says it was written by ${v(p.writtenBy)}`));
       if ([p.text, p.command ?? "", p.input?.preview ?? "", p.title].some(hasHiddenChars)) item.append(el("div", "tkr-warn", HIDDEN_LINE));
@@ -124,7 +135,85 @@ function draw(): void {
       panel.append(item);
     }
   }
+  panel.append(trustPart(s));
+  if (s.log?.length) {
+    panel.append(el("div", "tkr-h", "What ran here"));
+    const by = (b: string) => (b === "trust" ? "without asking" : b === "always" ? "always-yes" : "yes");
+    panel.append(el("pre", "tkr-pre", s.log.slice().reverse().map((e) => visibleText(`${e.at.slice(0, 16).replace("T", " ")} ${e.title} · ${e.line.slice(0, 60)} · ${by(e.by)}: ${e.status}`)).join("\n")));
+  }
   root.append(panel);
+}
+
+/** The switches of trust: which Field (or all), commands too, how long; the honest line; the press is the yes. */
+function trustControls(field: string | null, onDone?: () => void): HTMLElement {
+  const box = el("div");
+  const where = el("input");
+  where.placeholder = state?.handle ? `${state.handle}/<field id> or its link` : "the Field's address";
+  where.className = "tkr-small";
+  if (field) where.value = field;
+  const all = el("input");
+  all.type = "checkbox";
+  const sh = el("input");
+  sh.type = "checkbox";
+  const len = el("select");
+  for (const [t, v] of [["until I take it back", ""], ["for 1 hour", "1"], ["for 8 hours", "8"], ["for 24 hours", "24"]]) {
+    const o = el("option", "", t);
+    o.value = v!;
+    len.append(o);
+  }
+  const line = el("p", "tkr-warn", trustLine(false));
+  sh.addEventListener("change", () => (line.textContent = trustLine(sh.checked)));
+  const lab = (x: HTMLElement, t: string) => {
+    const l = el("label", "tkr-row");
+    l.append(el("span", "", t), x);
+    return l;
+  };
+  if (!field) box.append(where, lab(all, "Every Field of mine"));
+  box.append(lab(sh, "Commands (/sh) too"), lab(len, "How long"), line);
+  const btns = el("div", "tkr-btns");
+  const go = el("button", "y", "Run without asking");
+  go.type = "button";
+  go.addEventListener("click", () => {
+    void call("/api/runner/trust", { ...(all.checked ? { all: true } : { field: where.value.trim() }), sh: sh.checked, hours: len.value ? Number(len.value) : null, said: "yes" });
+    onDone?.();
+  });
+  btns.append(go);
+  box.append(btns);
+  return box;
+}
+
+/** A trust request from the website: shown, answered only here. */
+function trustAsked(p: Pending): HTMLElement {
+  const v = visibleText;
+  const item = el("div", "tkr-item");
+  item.append(el("div", "", `Trust asked for: ${v(p.title)} (${v(p.handle)}/${v(p.field)}). From the website, by the Field's owner session.`));
+  item.append(trustControls(`${p.handle}/${p.field}`));
+  const no = el("button", "", "No");
+  no.type = "button";
+  no.addEventListener("click", () => void call("/api/runner/answer", { id: p.signature, answer: "no" }));
+  item.append(no);
+  return item;
+}
+
+let trustOpen = false;
+function trustPart(s: State): HTMLElement {
+  const part = el("div");
+  part.append(el("div", "tkr-h", "Run without asking"));
+  for (const l of s.trustSaid ?? []) part.append(el("p", "tkr-small", visibleText(l)));
+  const btns = el("div", "tkr-btns");
+  const more = el("button", "", trustOpen ? "Close" : "Trust a Field…");
+  more.type = "button";
+  more.addEventListener("click", () => ((trustOpen = !trustOpen), draw()));
+  btns.append(more);
+  if (s.trust?.length) {
+    const off = el("button", "", "Take it all back");
+    off.type = "button";
+    off.addEventListener("click", () => void call("/api/runner/trust", { off: true }));
+    btns.append(off);
+  }
+  part.append(btns);
+  if (trustOpen) part.append(trustControls(null, () => (trustOpen = false)));
+  return part;
 }
 
 export function registerRunner(): void {

@@ -5,7 +5,7 @@ import { BRAND, VERSION } from "../constants.js";
 import { CloudRefusal, SIGN_IN_FIRST, cloudStatus, previewPublish, publish, readCloud, unpublish } from "../cli/cloud.js";
 import { DispatchSupervisor, FieldStore } from "../engine/index.js";
 import { ensurePdfPreview, readPdfPageImage } from "./pdf-preview.js";
-import { answerPending, keepRunner, runnerOff, runnerOn, runnerState, type RunnerAnswer } from "../cli/runner.js";
+import { answerPending, grantTrust, keepRunner, runnerOff, runnerOn, runnerState, takeTrustBack, type RunnerAnswer } from "../cli/runner.js";
 import {
   type AppAdoptRequest,
   type AppSyncRequest,
@@ -363,7 +363,7 @@ export async function startWebServer(opts: {
 
       // The runner's doors: only this computer's own page reaches them (the check above). A yes is given
       // here or by the command line, never by tinking.app.
-      if (pathname === "/api/runner" || pathname === "/api/runner/answer") {
+      if (pathname === "/api/runner" || pathname === "/api/runner/answer" || pathname === "/api/runner/trust") {
         try {
           if (method === "GET" && pathname === "/api/runner") {
             sendJson(res, 200, runnerState(opts.dataDir, runner));
@@ -377,6 +377,18 @@ export async function startWebServer(opts: {
           if (pathname === "/api/runner") {
             if (body.on === true) await runnerOn(opts.dataDir);
             else if (body.on === false) await runnerOff(opts.dataDir);
+          } else if (pathname === "/api/runner/trust") {
+            // Trust is given here or by the command line only, after the page showed the honest line.
+            const field = typeof body.field === "string" ? body.field : undefined;
+            if (body.off === true) takeTrustBack(opts.dataDir, field);
+            else {
+              const hours = body.hours === null || body.hours === undefined ? null : Number(body.hours);
+              if (body.said !== "yes" || (!field && body.all !== true) || (hours !== null && !(Number.isInteger(hours) && hours > 0 && hours <= 720))) {
+                sendJson(res, 400, { error: "Say which Field (or all), and yes to the line above." });
+                return;
+              }
+              grantTrust(opts.dataDir, { ...(body.all === true ? { all: true } : { field }), sh: body.sh === true, forMs: hours ? hours * 3_600_000 : null });
+            }
           } else {
             const answer = String(body.answer ?? "");
             // The page names a waiting Tink by its whole signature: never a prefix, never the first match.
