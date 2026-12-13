@@ -15,7 +15,7 @@ Tinking Cloud is the service at tinking.app. With an account, a Field can live t
 | --- | --- |
 | Accounts, by invitation: sign-up is closed to an allow-list | Open sign-up |
 | A Field in the cloud, edited in the browser | Running Tinks there (`/sh`, `/ai` and the other Tinks that need a computer) |
-| A cloud Field anyone with the link can look at, if you make it public | Sharing a Field with named people to edit together |
+| Private, invite and public Fields, people who can edit, Popular | |
 | A published copy of a Field, at a link (the owner of the service only) | The shelf, a page that lists published Fields |
 | `tinking plan`: the plans, and paying on Stripe's page | An AI connected to your cloud Fields from elsewhere |
 
@@ -37,9 +37,21 @@ A cloud Field opens at `https://tinking.app/@<handle>/<field>`, in the same app.
 
 Nothing that needs a computer runs at tinking.app. Tables, `/compute` and `?` work out there; `/ai`, `/claude` and `/sh` run on your own computer, if you turn that on (below); `/chat`, `/codex` and `/agy` Tinks run only in the local app for now. Until then such a Tink says NEEDS YOUR COMPUTER.
 
-The Field menu's "Who can open it" has two choices: "Only me", or "Anyone with the link" (others can look, not change). On the free plan, Fields are public; making one private needs a plan:
+A new cloud Field is private: only you can open it. Share, beside its name, makes it Invite (anyone holding a link you make) or Public (anyone, and it may appear in Popular), and adds people who can edit. None of it needs a plan.
 
-> Private Fields come with a plan: tinking.app/plans. Public is free.
+## Free and plans
+
+Free: everything, up to 100 Tinks. Plan: unlimited Tinks and bigger uploads.
+
+A free account holds 100 Tinks counted across all the cloud Fields it owns, whoever wrote them: you, a person you invited to edit, an AI. Boxes and wires do not count. At 100, a new Tink is refused with one line, and everything else keeps working; deleting Tinks makes room:
+
+> A free account holds 100 Tinks. A plan removes the limit.
+
+When a plan ends nothing is hidden or locked: your Fields keep who can open them, and above 100 Tinks no Tink can be added until some are deleted or a plan returns.
+
+## Your browser's Fields
+
+The browser app at tinking.app/app/ keeps Fields in that browser only; signed out, its Field menu says "Saved in this browser only. Sign in to keep it everywhere." Signed in, it asks once: "Move the N Fields in this browser into your account? They stay private." With "Move them", each one becomes a private cloud Field with the same Tinks, boxes, wires and files, and the browser keeps only a pointer to it, so its old address opens the cloud Field; from then on New Field there makes a cloud Field. A Field that would pass the 100 Tinks stays in the browser, marked "In this browser only: your account is full", and is never dropped. "Not these" leaves them in the browser (for a shared computer); each then has "Move to my account" in its Field menu.
 
 ## Run cloud Fields on your computer
 
@@ -65,11 +77,12 @@ Not in this version: files a run writes stay on the computer; `/chat`, `/codex` 
 
 | Limit | Value |
 | --- | --- |
-| Cloud Fields, free plan | 25 |
-| Files across your cloud Fields, free plan | 100 MB |
+| Tinks across your cloud Fields, free | 100 |
+| Files across your cloud Fields, free | 100 MB |
+| One file, free | 5 MB |
 | One cloud Field | 2,000 Tinks, 2 MB |
 | One Tink | 60,000 characters |
-| One file | 25 MB |
+| One file, with a plan | 25 MB |
 | Runs asked for | 60 a minute on a Field, 600 an hour for an account |
 | Computers running your Fields | 10 per account; 4 runs at once on each |
 

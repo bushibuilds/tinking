@@ -7216,7 +7216,7 @@ function openFieldMenu(): void {
   const sep = () => h("div", { class: "menu-sep", role: "separator" });
   // A member's page: only what a member may do (sharing, rename, delete and the backdrop are the owner's).
   menu.append(
-    ...(__SITE__ && LIVE ? [] : [list, menuRow("New Field", () => void newField()), menuRow("Drop doorway to another Field…", () => void createFieldPortalCard()), sep()]),
+    ...(__SITE__ && LIVE ? [] : [...(__SITE__ && window.__tinkingChrome ? window.__tinkingChrome.accountRows(closeFieldMenu) : []), list, menuRow("New Field", () => void newField()), menuRow("Drop doorway to another Field…", () => void createFieldPortalCard()), sep()]),
     h("div", { class: "menu-label", text: __SITE__ && LIVE && isMember() ? `This Field: ${title}, shared with you by @${LIVE.h}` : `This Field: ${title}` }),
     ...(__SITE__ && LIVE && isMember() ? [] : [menuRow("Rename", () => void renameField())]),
     ...(__SITE__ && LIVE ? (isMember() ? [] : [shareRow()]) : [menuRow("Duplicate", () => void duplicateField())]),
@@ -7257,9 +7257,11 @@ function openFieldMenu(): void {
   (filter ?? menu.querySelector<HTMLElement>(".menu-row.current") ?? menu.querySelector<HTMLElement>(".menu-row"))?.focus();
 }
 
-/** The browser app's page: Keep in my account (chrome.ts), its row in the Field menu once signed-in state is known. */
+/** The browser app's page: its Fields move into the account once asked (chrome.ts); its rows in the Field menu. */
 function setupKeep(): void {
-  void loadChrome().then(() => window.__tinkingChrome?.setupKeep({ field: () => currentField, title: () => fieldTitle(currentField), doc: () => snapshot.doc, assetUrl: (id) => transport.getAssetUrl(id), toast: showToast, row: menuRow, ask }), () => {});
+  // Called once the engine has read this browser's stored Fields (transport.init), which the move lists.
+  const e = transport.engine;
+  void loadChrome().then(() => e && window.__tinkingChrome?.setupKeep({ engine: e, field: () => currentField, assetUrl: (id) => transport.getAssetUrl(id), toast: showToast, row: menuRow, ask }), () => {});
 }
 /**
  * Sharing, the account, Your Fields and Popular (a cloud Field only): chrome.ts, its own file, loaded when
@@ -7328,6 +7330,8 @@ function moveCamera(from: string, to: string): void {
 
 /** The engine makes the id (a free, file-safe slug) and keeps the name as typed. */
 async function newField(): Promise<void> {
+  // The site's app page, signed in and moved: a new Field is made in the account (chrome.ts).
+  if (__SITE__ && !LIVE && window.__tinkingChrome?.cloudNew()) return;
   let made: string | null = null;
   const name = await ask({
     title: "New Field",
@@ -7346,6 +7350,7 @@ async function newField(): Promise<void> {
   });
   if (typeof name !== "string" || !made) return;
   switchField(made);
+  if (__SITE__) window.__tinkingChrome?.created();
 }
 
 async function renameField(): Promise<void> {
@@ -8370,7 +8375,6 @@ async function boot(): Promise<void> {
   updateFieldButton();
   if (__SITE__) setupSite();
   if (__SITE__ && LIVE) setupChrome();
-  else if (__SITE__) setupKeep();
 
   let qField: string | undefined;
   try {
@@ -8379,6 +8383,12 @@ async function boot(): Promise<void> {
     if (qField) currentField = qField;
   } catch {
     // Ignore
+  }
+  // The site's app page: a Field that moved into the account opens there (or asks to sign in first).
+  if (__SITE__ && !LIVE && qField && localStorage.getItem("tinking-moved")?.includes(`"${qField}"`)) {
+    setBootLoading(true);
+    void loadChrome().then(() => window.__tinkingChrome?.openMoved(qField!));
+    return;
   }
 
   // Instant 0ms local cache hydration before network roundtrip
@@ -8395,6 +8405,7 @@ async function boot(): Promise<void> {
   applyCameraTransform();
   await transport.init();
   if (__SITE__) watchStorage();
+  if (__SITE__ && !LIVE) setupKeep();
   if (transport.engine && !qField) {
     currentField = transport.engine.defaultField(readPref("tinking:last-field"));
     updateFieldButton();
