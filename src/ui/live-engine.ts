@@ -43,6 +43,8 @@ interface Pending {
 }
 
 const MAX_HELD = 500;
+/** A request this long with no answer: the connection is taken as cut (connected, but the Field does not answer). */
+const STALL_MS = 10_000;
 const READS = new Set(["get", "search", "peek_field", "report_heights"]);
 /** What only a computer runs: refused here, as the object refuses it, so nothing says it ran and nothing moves. */
 const RUNS = /^(run_card|cancel_card|follow_up|chat_send|reset_session|set_auto_pause)$/;
@@ -73,6 +75,15 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
   let wait = 400;
   let retry: number | null = null;
   let pumpAt: number | null = null;
+  let stallAt: number | null = null;
+  /** The Field stopped answering: the next connection counts as back only once the Field says something. */
+  let mute = false;
+  /** Waits STALL_MS from now for an answer (again from each answer); none: the socket is let go, as when the line goes. */
+  const watch = () => {
+    if (stallAt !== null) window.clearTimeout(stallAt);
+    const busy = () => up && queue.some((p) => p.sent);
+    stallAt = busy() ? window.setTimeout(() => ((stallAt = null), busy() && ((mute = true), drop())), STALL_MS) : null;
+  };
   const queue: Pending[] = [];
   let onRemote: ((raw: unknown) => void) | null = null;
   let onConn: ((ok: boolean, why?: string) => void) | null = null;
@@ -136,6 +147,7 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
     }
     p.sent = true;
     ws.send(JSON.stringify({ t: "req", id: p.id, tool: p.tool, body: p.body }));
+    watch();
   };
 
   const connect = () => {
@@ -149,11 +161,16 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
   };
 
   function opened(s: WebSocket): void {
-    wait = 400;
-    up = true;
     s.send(JSON.stringify({ t: "hi", rev }));
     // What was sent and not answered goes again (same id), then what was held.
     for (const p of queue) p.sent = false;
+    // After the Field stopped answering: still cut off until it answers (tried again after STALL_MS).
+    if (mute) return void (stallAt = window.setTimeout(() => ((stallAt = null), mute && ws === s && drop()), STALL_MS));
+    back();
+  }
+  function back(): void {
+    wait = 400;
+    up = true;
     onConn?.(true);
     pump();
   }
@@ -204,7 +221,13 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
     } catch {
       return;
     }
+    if (mute) {
+      mute = false;
+      if (stallAt !== null) window.clearTimeout(stallAt);
+      back();
+    }
     if (m.t === "res") {
+      watch();
       const i = queue.findIndex((p) => p.id === m.id);
       if (i < 0) return;
       const p = queue[i]!;

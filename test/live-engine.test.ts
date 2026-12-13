@@ -345,6 +345,65 @@ describe("live engine (the page's side of a Field in the cloud)", { skip: BROWSE
     assert.deepEqual(notices, [], "no line at all");
   });
 
+  it("connected but the Field stops answering: after 10 s the connection is taken as cut, it connects again, and the request goes again by its id", async () => {
+    const { e, ws, conn, doc } = await engine();
+    const s = ws();
+    s.open();
+    s.say({ t: "hi", rev: 1, role: "owner", public: false });
+    doc.value = { version: 1, revision: 1, name: "f-abcde", camera: { x: 0, y: 0, zoom: 1 }, cards: [], boxes: [], wires: [] };
+    const t0 = Date.now();
+    const p = e.request("app_sync", { action: "move_card", cardId: "c1", x: 1, y: 1 });
+    await tick();
+    const id = s.reqs()[0]!.id;
+    await sleep(9_500);
+    assert.equal(s.readyState, 1, "not cut before 10 s");
+    await sleep(700);
+    assert.equal(s.readyState, 3, "cut at 10 s");
+    assert.deepEqual(conn.at(-1), [false, undefined], "the page says it is cut off");
+    // Cut off: a change is made on the copy and held, as when the line goes.
+    const held = (await e.request("app_sync", { action: "put_card", clientRevision: 1, card: { text: "while cut", x: 0, y: 0 } })) as { structuredContent: { updatedCards: Array<{ text: string }> } };
+    assert.equal(held.structuredContent.updatedCards[0]!.text, "while cut", "shown at once");
+    await sleep(900);
+    const s2 = ws();
+    assert.notEqual(s2, s, "it connects again");
+    s2.open();
+    await tick();
+    assert.equal(s2.reqs().length, 0, "nothing goes until the Field answers on the new connection");
+    assert.equal(conn.at(-1)![0], false, "still cut off");
+    const still = await e.request("app_sync", { action: "put_card", clientRevision: 2, card: { text: "still cut", x: 300, y: 0 } });
+    assert.ok(JSON.stringify(still).includes('"text":"still cut"'), "made on the copy and shown");
+    s2.say({ t: "hi", rev: 1, role: "owner", public: false });
+    await tick();
+    assert.deepEqual(conn.at(-1), [true, undefined], "back once the Field answers");
+    assert.equal(s2.reqs()[0]!.id, id, "the same request, by its id");
+    s2.say(ok(id));
+    await p;
+    await tick();
+    assert.equal((s2.reqs()[1]!.body!.card as { text: string }).text, "while cut");
+    s2.say(ok(s2.reqs()[1]!.id));
+    await tick();
+    assert.equal((s2.reqs()[2]!.body!.card as { text: string }).text, "still cut", "in order");
+    s2.say(ok(s2.reqs()[2]!.id));
+    console.log(`# cut after ${Date.now() - t0 > 10_000 ? "10" : "?"} s of no answer`);
+  });
+
+  it("a slow Field that answers every 3 s is never taken as cut", async () => {
+    const { e, ws, conn } = await engine();
+    const s = ws();
+    s.open();
+    const all = Array.from({ length: 5 }, (_, i) => e.request("app_sync", { action: "move_card", cardId: `c${i}`, x: i, y: 0 }));
+    for (let k = 0; k < 5; k++) {
+      await sleep(3_000);
+      const r = s.reqs()[k]!;
+      assert.equal(r.body!.cardId, `c${k}`);
+      s.say(ok(r.id));
+      await tick();
+    }
+    await Promise.all(all);
+    assert.equal(s.readyState, 1, "still the same connection after 15 s");
+    assert.equal(conn.filter(([ok]) => !ok).length, 0, "never said cut off");
+  });
+
   it("kept beside but the Field is full: the line is said, the person's words come back with it, and the request does not fail", async () => {
     const { e, ws } = await engine();
     const said: Array<[string, string | undefined]> = [];

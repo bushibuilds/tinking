@@ -2548,9 +2548,12 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
   const preset = studioPresetText;
   const origText = studioOrigText;
   const origColor = studioOrigColor;
-  // A live Field cut off holds 500 changes: past that the editor stays open with the words (one that changed nothing just closes).
-  const untouched = isNew ? !trimmed || (preset && trimmed === preset) : onlyIfDirty && text === origText && studioColor === origColor;
-  if (__SITE__ && save && !untouched && transport.engine?.full?.()) return showToast("Too many changes are waiting. Wait for the connection to come back.");
+  // A live Field cut off holds 500 changes: past that the editor stays open with the words. One that changed
+  // nothing just closes, however it is saved, and sends nothing.
+  if (__SITE__ && save && transport.engine?.full?.()) {
+    if (isNew ? trimmed && trimmed !== preset : text !== origText || studioColor !== origColor) return showToast("Too many changes are waiting. Wait for the connection to come back.");
+    onlyIfDirty = true;
+  }
   const editId = studioCardId;
   const color = studioColor;
   const pos = { ...studioDraftPos };
@@ -4770,7 +4773,9 @@ viewport.addEventListener("pointerup", (e) => {
 
   if (drag.kind === "resize_card") {
     const card = spatialIndex.cardById.get(drag.cardId);
-    if (card) {
+    // A press on the handle that changed nothing sends nothing.
+    const w = drag.was;
+    if (card && (card.w !== w.w || card.h !== w.h || card.meta?.userResized !== w.meta?.userResized || card.meta?.userResizedH !== w.meta?.userResizedH)) {
       saveLocalCache(snapshot);
       scheduleCoalescedSync(`card:${card.id}`, {
         action: "move_card",
@@ -4789,7 +4794,7 @@ viewport.addEventListener("pointerup", (e) => {
 
   if (drag.kind === "resize_box") {
     const box = spatialIndex.boxById.get(drag.boxId);
-    if (box) {
+    if (box && (box.w !== drag.origW || box.h !== drag.origH)) {
       saveLocalCache(snapshot);
       scheduleCoalescedSync(`box:${box.id}`, {
         action: "move_box",
