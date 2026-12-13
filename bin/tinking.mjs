@@ -18877,7 +18877,7 @@ import * as path7 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.10.2";
+var VERSION = "0.11.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -18946,7 +18946,159 @@ function sleepSync(ms) {
   Atomics.wait(sleepBuf, 0, 0, ms);
 }
 
+// src/engine/work.ts
+var WorkStopped = class extends Error {
+  constructor(reason, message) {
+    super(message);
+    this.reason = reason;
+    this.name = "WorkStopped";
+  }
+};
+var TINK_WORK = 2e3;
+var OUTPUT_LIMITS = { valueChars: 6e4, runChars: 1e6 };
+var MATCH_LIMITS = { stepsPerMatch: 2e6, stepsPerRun: 4e6 };
+var UNTRUSTED_PATTERN_NOTE = "Uses a pattern. Adopt it to work it out.";
+var PATTERN_NEEDS_COMPUTER = "This pattern needs your computer to work out.";
+var active = null;
+var standing = null;
+function workBounds() {
+  return standing;
+}
+function setWorkGuard(guard) {
+  const prev = active;
+  active = guard;
+  return prev;
+}
+var tooMuch = () => new WorkStopped("budget", "Stopped: too much to work out here.");
+function workCounted() {
+  return active !== null;
+}
+var SORT_TEXT_UNITS = 2;
+function spendWork(n2) {
+  if (!active) return;
+  active.left -= n2;
+  if (active.left < 0) throw tooMuch();
+}
+function readChars(n2) {
+  if (active) spendWork(Math.ceil(n2 / 64));
+}
+var MAX_STEPS = 100;
+var TOO_MANY_STEPS = `A /compute can hold ${MAX_STEPS} steps at most.`;
+var OUT_CHARS = 12;
+var ENTRY_CHARS = 32;
+var MAX_OUTPUT = 4e6;
+var sizes = /* @__PURE__ */ new WeakMap();
+var nameCounts = /* @__PURE__ */ new WeakMap();
+var leafSize = (x) => typeof x === "string" ? x.length + 2 : 6;
+var weight = (s) => s.w + 2 * s.d;
+function sizeOf(v2) {
+  if (!active) return 0;
+  if (v2 === null || typeof v2 !== "object") return leafSize(v2);
+  const known = sizes.get(v2);
+  if (known !== void 0) return weight(known);
+  const todo = [v2];
+  const open = /* @__PURE__ */ new Set();
+  while (todo.length > 0) {
+    const o = todo[todo.length - 1];
+    if (sizes.has(o)) {
+      todo.pop();
+      continue;
+    }
+    open.add(o);
+    const size2 = { w: 2, e: 0, d: 0 };
+    let entries = 0, pending = false;
+    const add = (x, keyChars) => {
+      entries++;
+      size2.w += keyChars + ENTRY_CHARS;
+      size2.e += 1;
+      size2.d += 1;
+      if (x === null || typeof x !== "object") size2.w += leafSize(x);
+      else {
+        const s = sizes.get(x);
+        if (s !== void 0) {
+          size2.w += s.w;
+          size2.e += s.e;
+          size2.d += s.d + s.e;
+        } else if (open.has(x)) size2.w = Infinity;
+        else {
+          todo.push(x);
+          pending = true;
+        }
+      }
+    };
+    if (Array.isArray(o)) for (const x of o) add(x, 0);
+    else for (const k2 in o) if (Object.prototype.hasOwnProperty.call(o, k2)) add(o[k2], k2.length + 2);
+    spendWork(1 + entries);
+    if (pending && size2.w !== Infinity) continue;
+    todo.pop();
+    open.delete(o);
+    sizes.set(o, size2);
+  }
+  return weight(sizes.get(v2));
+}
+function spendOutput(v2) {
+  if (!active || v2 === null || v2 === void 0) return;
+  const size2 = sizeOf(v2);
+  if (size2 > MAX_OUTPUT) throw tooMuch();
+  spendWork(Math.ceil(size2 / OUT_CHARS));
+}
+function countedJson(v2) {
+  if (active && v2 !== null && typeof v2 === "object") spendOutput(v2);
+  return JSON.stringify(v2);
+}
+function countedString(v2) {
+  if (typeof v2 === "string") return v2;
+  if (active && Array.isArray(v2)) spendOutput(v2);
+  return String(v2);
+}
+function countedNumber(v2) {
+  if (active && Array.isArray(v2)) spendOutput(v2);
+  return Number(v2);
+}
+function spendRowNames(r2) {
+  if (!active || r2 === null || typeof r2 !== "object" || Array.isArray(r2)) return;
+  let names = nameCounts.get(r2);
+  if (names === void 0) {
+    names = 0;
+    for (const _2 in r2) names++;
+    nameCounts.set(r2, names);
+  }
+  spendWork(names > 64 ? names * 12 : names * 4);
+}
+function makeChars(total, added = total) {
+  if (!active) return;
+  active.made = (active.made ?? 0) + added;
+  if (total > OUTPUT_LIMITS.valueChars || active.made > OUTPUT_LIMITS.runChars) throw tooMuch();
+  readChars(added);
+}
+function countedMatch(pattern, text) {
+  if (!active && !standing) return void 0;
+  if (active && !active.patterns) throw new WorkStopped("untrusted-pattern", UNTRUSTED_PATTERN_NOTE);
+  const match = standing?.match;
+  if (!match) throw new WorkStopped("pattern", PATTERN_NEEDS_COMPUTER);
+  const used = active?.steps ?? 0;
+  const left = MATCH_LIMITS.stepsPerRun - used;
+  const r2 = match(pattern, text, Math.min(MATCH_LIMITS.stepsPerMatch, left));
+  if ("refused" in r2) {
+    if (r2.refused === "unsupported") throw new WorkStopped("pattern", PATTERN_NEEDS_COMPUTER);
+    if (left < MATCH_LIMITS.stepsPerMatch) throw tooMuch();
+    throw new WorkStopped("pattern", standing.stopNote);
+  }
+  if (active) active.steps = used + r2.steps;
+  spendWork(2 + (r2.steps >> 2));
+  readChars(text.length + pattern.length);
+  return r2.found;
+}
+function usesPattern(text) {
+  return /\bmatches\b/i.test(text);
+}
+
 // src/engine/expr.ts
+function textOf(v2) {
+  const s = countedString(v2);
+  readChars(s.length);
+  return s;
+}
 var UNRESOLVED_IDENT = Symbol("unresolved_ident");
 function isUnresolved(v2) {
   return typeof v2 === "object" && v2 !== null && UNRESOLVED_IDENT in v2;
@@ -19001,6 +19153,22 @@ function closestWord(word, candidates) {
     }
   }
   return best;
+}
+var readExprs = /* @__PURE__ */ new Map();
+function readExpr(input, diag) {
+  const kept = readExprs.get(input);
+  if (kept) {
+    spendWork(8 + kept.tokens.length * 2);
+    if (diag) diag.skippedChars.push(...kept.skipped);
+    return kept.tokens;
+  }
+  spendWork(16 + input.length * 4);
+  const skipped = { skippedChars: [] };
+  const tokens = tokenize(input, skipped);
+  if (readExprs.size >= 32) readExprs.clear();
+  readExprs.set(input, { tokens, skipped: skipped.skippedChars });
+  if (diag) diag.skippedChars.push(...skipped.skippedChars);
+  return tokens;
 }
 function tokenize(input, diag) {
   const tokens = [];
@@ -19098,19 +19266,32 @@ function tokenize(input, diag) {
   tokens.push({ type: "eof", value: "" });
   return tokens;
 }
+var ROW_NAMES = Symbol("row names");
+function hasName(ctx, name) {
+  const row = ctx[ROW_NAMES];
+  return row !== void 0 && Object.prototype.hasOwnProperty.call(row, name) || Object.prototype.hasOwnProperty.call(ctx, name);
+}
+function nameOf(ctx, name) {
+  const row = ctx[ROW_NAMES];
+  return row !== void 0 && Object.prototype.hasOwnProperty.call(row, name) ? row[name] : ctx[name];
+}
 function getDefaultText(ctx) {
-  if (typeof ctx.text === "string") return ctx.text;
-  if (typeof ctx.value === "string") return ctx.value;
-  if (ctx.value !== void 0) {
+  const text = nameOf(ctx, "text");
+  if (typeof text === "string") return text;
+  const value = nameOf(ctx, "value");
+  if (typeof value === "string") return value;
+  if (value !== void 0) {
     try {
-      return JSON.stringify(ctx.value);
-    } catch {
-      return String(ctx.value);
+      return textOf(countedJson(value));
+    } catch (err) {
+      if (err instanceof WorkStopped) throw err;
+      return textOf(value);
     }
   }
   try {
-    return JSON.stringify(ctx);
-  } catch {
+    return textOf(countedJson(ctx));
+  } catch (err) {
+    if (err instanceof WorkStopped) throw err;
     return "";
   }
 }
@@ -19124,11 +19305,15 @@ function callHelper(name, args, ctx, diag) {
     }
   }
   const cleanArgs = args.map(unwrap);
+  for (const a of cleanArgs) {
+    if (typeof a === "string") readChars(a.length);
+    else if (Array.isArray(a)) spendWork(1 + (a.length >> 3));
+  }
   switch (fn) {
     case "contains": {
       if (cleanArgs.length === 1) {
         const haystack = getDefaultText(ctx);
-        const needle2 = String(unwrapOrBareString(args[0]) ?? "");
+        const needle2 = countedString(unwrapOrBareString(args[0]) ?? "");
         return haystack.includes(needle2);
       }
       const target = cleanArgs[0];
@@ -19136,21 +19321,23 @@ function callHelper(name, args, ctx, diag) {
       if (Array.isArray(target)) {
         return target.includes(needle);
       }
-      return String(target ?? "").includes(String(needle ?? ""));
+      return countedString(target ?? "").includes(countedString(needle ?? ""));
     }
     case "startswith": {
-      const target = String(cleanArgs[0] ?? "");
-      const prefix = String(unwrapOrBareString(args[1]) ?? "");
+      const target = countedString(cleanArgs[0] ?? "");
+      const prefix = countedString(unwrapOrBareString(args[1]) ?? "");
       return target.startsWith(prefix);
     }
     case "endswith": {
-      const target = String(cleanArgs[0] ?? "");
-      const suffix = String(unwrapOrBareString(args[1]) ?? "");
+      const target = countedString(cleanArgs[0] ?? "");
+      const suffix = countedString(unwrapOrBareString(args[1]) ?? "");
       return target.endsWith(suffix);
     }
     case "matches": {
-      const target = String(cleanArgs[0] ?? "");
-      const pattern = String(unwrapOrBareString(args[1]) ?? "");
+      const target = countedString(cleanArgs[0] ?? "");
+      const pattern = countedString(unwrapOrBareString(args[1]) ?? "");
+      const counted = countedMatch(pattern, target);
+      if (counted !== void 0) return counted;
       try {
         return new RegExp(pattern).test(target);
       } catch {
@@ -19160,21 +19347,26 @@ function callHelper(name, args, ctx, diag) {
     case "len": {
       const val = cleanArgs[0];
       if (typeof val === "string" || Array.isArray(val)) return val.length;
-      if (val && typeof val === "object") return Object.keys(val).length;
+      if (val && typeof val === "object") {
+        spendRowNames(val);
+        return Object.keys(val).length;
+      }
       return 0;
     }
     case "lower":
-      return String(cleanArgs[0] ?? "").toLowerCase();
-    case "upper":
-      return String(cleanArgs[0] ?? "").toUpperCase();
+    case "upper": {
+      const s = countedString(cleanArgs[0] ?? "");
+      makeChars(s.length);
+      return fn === "lower" ? s.toLowerCase() : s.toUpperCase();
+    }
     case "abs":
-      return Math.abs(Number(cleanArgs[0] ?? 0));
+      return Math.abs(countedNumber(cleanArgs[0] ?? 0));
     case "round":
-      return Math.round(Number(cleanArgs[0] ?? 0));
+      return Math.round(countedNumber(cleanArgs[0] ?? 0));
     case "num":
-      return Number(cleanArgs[0] ?? 0);
+      return countedNumber(cleanArgs[0] ?? 0);
     case "str":
-      return String(cleanArgs[0] ?? "");
+      return textOf(cleanArgs[0] ?? "");
     default: {
       if (diag) {
         const s = closestWord(name, EXPR_FUNCTIONS);
@@ -19198,7 +19390,7 @@ function isEqual(a, b) {
   if (typeof right === "number" && typeof left === "string" && left.trim() !== "") {
     return Number(left) === right;
   }
-  return String(left) === String(right);
+  return textOf(left) === textOf(right);
 }
 var ExprParser = class {
   tokens;
@@ -19282,11 +19474,11 @@ var ExprParser = class {
         left = false;
         continue;
       }
-      const ln = Number(l);
-      const rn = Number(r2);
-      const bothNum = typeof l !== "boolean" && typeof r2 !== "boolean" && !Number.isNaN(ln) && !Number.isNaN(rn) && String(l).trim() !== "" && String(r2).trim() !== "";
-      const a = bothNum ? ln : String(l);
-      const b = bothNum ? rn : String(r2);
+      const ln = countedNumber(l);
+      const rn = countedNumber(r2);
+      const bothNum = typeof l !== "boolean" && typeof r2 !== "boolean" && !Number.isNaN(ln) && !Number.isNaN(rn) && countedString(l).trim() !== "" && countedString(r2).trim() !== "";
+      const a = bothNum ? ln : textOf(l);
+      const b = bothNum ? rn : textOf(r2);
       if (op === "<") left = a < b;
       else if (op === "<=") left = a <= b;
       else if (op === ">") left = a > b;
@@ -19303,12 +19495,14 @@ var ExprParser = class {
       const r2 = unwrap(right);
       if (op === "+") {
         if (typeof l === "string" || typeof r2 === "string") {
-          left = String(l ?? "") + String(r2 ?? "");
+          const a = countedString(l ?? ""), b = countedString(r2 ?? "");
+          makeChars(a.length + b.length);
+          left = a + b;
         } else {
-          left = Number(l ?? 0) + Number(r2 ?? 0);
+          left = countedNumber(l ?? 0) + countedNumber(r2 ?? 0);
         }
       } else {
-        left = Number(l ?? 0) - Number(r2 ?? 0);
+        left = countedNumber(l ?? 0) - countedNumber(r2 ?? 0);
       }
     }
     return left;
@@ -19318,8 +19512,8 @@ var ExprParser = class {
     while (this.peek().type === "op" && (this.peek().value === "*" || this.peek().value === "/" || this.peek().value === "%")) {
       const op = this.next().value;
       const right = this.parseUnary();
-      const l = Number(unwrap(left) ?? 0);
-      const r2 = Number(unwrap(right) ?? 0);
+      const l = countedNumber(unwrap(left) ?? 0);
+      const r2 = countedNumber(unwrap(right) ?? 0);
       if ((op === "/" || op === "%") && r2 === 0) {
         pushDiag(this.diag, `Division by zero in "${this.source.trim()}".`);
       }
@@ -19337,7 +19531,7 @@ var ExprParser = class {
     }
     if (tok.type === "op" && tok.value === "-") {
       this.next();
-      return -Number(unwrap(this.parseUnary()) ?? 0);
+      return -countedNumber(unwrap(this.parseUnary()) ?? 0);
     }
     return this.parsePrimary();
   }
@@ -19395,7 +19589,7 @@ var ExprParser = class {
       }
       const first = segments[0];
       if (FORBIDDEN_PROPS.has(first)) return void 0;
-      if (!Object.prototype.hasOwnProperty.call(this.ctx, first)) {
+      if (!hasName(this.ctx, first)) {
         if (this.diag && first.toLowerCase() !== "and" && first.toLowerCase() !== "or" && first.toLowerCase() !== "not") {
           this.diag.unresolved.add(first);
         }
@@ -19404,7 +19598,7 @@ var ExprParser = class {
         }
         return void 0;
       }
-      let cur = this.ctx[first];
+      let cur = nameOf(this.ctx, first);
       for (let i = 1; i < segments.length; i++) {
         const seg = segments[i];
         if (FORBIDDEN_PROPS.has(seg) || cur == null || typeof cur !== "object") {
@@ -19426,13 +19620,13 @@ var ExprParser = class {
   }
 };
 function evaluateExpr(expr, ctx = {}) {
-  const tokens = tokenize(expr);
+  const tokens = readExpr(expr);
   const parser = new ExprParser(tokens, ctx);
   return unwrap(parser.parse());
 }
 function evaluateExprChecked(expr, ctx, diag) {
   try {
-    const tokens = tokenize(expr, diag);
+    const tokens = readExpr(expr, diag);
     if (diag.skippedChars.length > 0) {
       pushDiag(diag, `Could not read "${expr.trim()}": unexpected "${diag.skippedChars[0]}".`);
       diag.skippedChars.length = 0;
@@ -19448,6 +19642,7 @@ function evaluateExprChecked(expr, ctx, diag) {
     }
     return out;
   } catch (err) {
+    if (err instanceof WorkStopped) throw err;
     pushDiag(diag, `Could not read "${expr.trim()}": ${err instanceof Error ? err.message : String(err)}.`);
     return void 0;
   }
@@ -21815,6 +22010,11 @@ var FORBIDDEN_PROPS2 = /* @__PURE__ */ new Set(["__proto__", "constructor", "pro
 function isPlainObject(v2) {
   return typeof v2 === "object" && v2 !== null && !Array.isArray(v2);
 }
+function rowScope(item, index) {
+  const ctx = { row: item, value: item, index };
+  if (isPlainObject(item)) ctx[ROW_NAMES] = item;
+  return ctx;
+}
 function coerceScalar(raw) {
   const s = raw.trim();
   if (s === "") return "";
@@ -21905,6 +22105,7 @@ function parseCsvOrTsv(lines, delimiter) {
 function parseStructuredText(raw) {
   const trimmed = raw.trim();
   if (!trimmed) return [];
+  spendWork(1 + trimmed.length + (trimmed.length >> 2));
   if (trimmed.startsWith("[") || trimmed.startsWith("{") || trimmed.startsWith('"')) {
     try {
       return JSON.parse(trimmed);
@@ -22127,10 +22328,11 @@ function getField(item, field) {
 function renderTemplate(tpl, item) {
   return fillTemplate(tpl, (key) => {
     if (key === "value" || key === ".") {
-      return isPlainObject(item) ? JSON.stringify(item) : String(item ?? "");
+      if (!isPlainObject(item)) return String(item ?? "");
+      return countedJson(item);
     }
     const val = getField(item, key);
-    return val == null ? "" : String(val);
+    return val == null ? "" : countedString(val);
   });
 }
 function fillTemplate(tpl, fill) {
@@ -22145,16 +22347,21 @@ function fillTemplate(tpl, fill) {
       continue;
     }
     const raw = tpl.slice(open + 2, close);
-    out += tpl.slice(from, open) + fill(raw.trim() || raw.slice(-1));
+    const piece = tpl.slice(from, open) + fill(raw.trim() || raw.slice(-1));
+    makeChars(out.length + piece.length, piece.length);
+    out += piece;
     from = at = close + 2;
   }
-  return out + tpl.slice(from);
+  const tail = tpl.slice(from);
+  makeChars(out.length + tail.length, tail.length);
+  return out + tail;
 }
 function extractNumbers(arr, field) {
+  spendWork(arr.length);
   const nums = [];
   for (const item of arr) {
     const raw = field ? getField(item, field) : item;
-    const n2 = Number(raw);
+    const n2 = countedNumber(raw);
     if (!Number.isNaN(n2) && raw !== "" && raw != null) {
       nums.push(n2);
     }
@@ -22188,7 +22395,9 @@ function columnsOf(value) {
     const r2 = value[i];
     if (isPlainObject(r2)) {
       seenObj = true;
-      for (const k2 of Object.keys(r2)) cols.add(k2);
+      const keys = Object.keys(r2);
+      spendWork(1 + keys.length * 2);
+      for (const k2 of keys) cols.add(k2);
     }
   }
   return seenObj ? [...cols] : null;
@@ -22231,15 +22440,51 @@ function runComputePipelineChecked(pipeline, input) {
   try {
     output = runPipeline(pipeline, input, checker);
   } catch (err) {
+    if (err instanceof WorkStopped) throw err;
     checker.push(err instanceof Error ? err.message : String(err));
     output = null;
   }
   if (!pipeline.trim()) checker.push("No steps. Try: filter qty > 2 | sum qty");
   return { output, diagnostics: checker.messages };
 }
+var collator = null;
+function sortCounted(arr, field, desc) {
+  const n2 = arr.length;
+  spendWork(n2);
+  const keys = arr.map((r2) => {
+    const v2 = getField(r2, field);
+    const num2 = Number(v2);
+    return { r: r2, nil: v2 == null, num: num2, isNum: !Number.isNaN(num2) && typeof v2 !== "boolean", v: v2, text: null };
+  });
+  if (n2 > 1) {
+    let chars = 0, texts = 0;
+    for (const k2 of keys) {
+      if (k2.nil) continue;
+      if (!k2.isNum) texts++;
+      k2.text = countedString(k2.v);
+      chars += k2.text.length;
+    }
+    const compares = n2 * Math.ceil(Math.log2(n2));
+    spendWork(compares >> 2);
+    if (texts > 0) {
+      spendWork(compares * SORT_TEXT_UNITS);
+      readChars(Math.ceil(chars / n2) * compares);
+    }
+  }
+  const coll = collator ??= new Intl.Collator();
+  keys.sort((a, b) => {
+    if (a.nil && b.nil) return 0;
+    if (a.nil) return desc ? 1 : -1;
+    if (b.nil) return desc ? -1 : 1;
+    const cmp = a.isNum && b.isNum ? a.num - b.num : coll.compare(a.text ??= countedString(a.v), b.text ??= countedString(b.v));
+    return desc ? -cmp : cmp;
+  });
+  return keys.map((k2) => k2.r);
+}
 function runPipeline(pipeline, input, check2) {
   const stages = splitPipelineStages(pipeline);
   let current = input;
+  if (stages.length > MAX_STEPS && workCounted()) throw new Error(TOO_MANY_STEPS);
   for (const stage of stages) {
     const match = stage.match(/^([a-zA-Z_][a-zA-Z0-9_-]*)(?:\s+([\s\S]*))?$/);
     if (!match) {
@@ -22248,6 +22493,7 @@ function runPipeline(pipeline, input, check2) {
     }
     const op = match[1].toLowerCase();
     const arg = (match[2] ?? "").trim();
+    spendWork(32);
     switch (op) {
       case "filter": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
@@ -22255,12 +22501,8 @@ function runPipeline(pipeline, input, check2) {
         const diag = check2 ? newExprDiagnostics() : null;
         const before = current;
         current = arr.filter((item, index) => {
-          const ctx = {
-            row: item,
-            value: item,
-            index,
-            ...isPlainObject(item) ? item : {}
-          };
+          spendWork(1);
+          const ctx = rowScope(item, index);
           return diag ? Boolean(evaluateExprChecked(arg, ctx, diag)) : evaluatePredicate(arg, ctx);
         });
         if (check2 && diag) check2.names(diag, before, ROW_CTX_NAMES);
@@ -22280,6 +22522,10 @@ function runPipeline(pipeline, input, check2) {
           field = field.slice(0, -3).trim();
         }
         check2?.column(field || void 0, current);
+        if (workCounted()) {
+          current = sortCounted(arr, field || void 0, desc);
+          break;
+        }
         arr.sort((a, b) => {
           const va = getField(a, field || void 0);
           const vb = getField(b, field || void 0);
@@ -22303,6 +22549,7 @@ function runPipeline(pipeline, input, check2) {
         const fields = arg.split(",").map((f3) => f3.trim()).filter(Boolean);
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
         for (const f3 of fields) check2?.column(f3, current);
+        spendWork(arr.length * (4 + fields.length * 2));
         current = arr.map((item) => {
           if (!isPlainObject(item)) return item;
           const out = {};
@@ -22324,26 +22571,19 @@ function runPipeline(pipeline, input, check2) {
           const fieldName = assignMatch[1];
           const expr = assignMatch[2].trim();
           current = arr.map((item, index) => {
-            const ctx = {
-              row: item,
-              value: item,
-              index,
-              ...isPlainObject(item) ? item : {}
-            };
+            spendWork(2);
+            const ctx = rowScope(item, index);
             const val = ev(expr, ctx);
             if (isPlainObject(item)) {
+              spendRowNames(item);
               return { ...item, [fieldName]: val };
             }
             return { value: item, [fieldName]: val };
           });
         } else {
           current = arr.map((item, index) => {
-            const ctx = {
-              row: item,
-              value: item,
-              index,
-              ...isPlainObject(item) ? item : {}
-            };
+            spendWork(1);
+            const ctx = rowScope(item, index);
             return ev(arg, ctx);
           });
         }
@@ -22357,7 +22597,9 @@ function runPipeline(pipeline, input, check2) {
         const out = [];
         for (const item of arr) {
           const keyVal = arg ? getField(item, arg) : item;
-          const key = typeof keyVal === "string" ? keyVal : JSON.stringify(keyVal);
+          spendWork(10);
+          const key = typeof keyVal === "string" ? keyVal : countedJson(keyVal);
+          if (typeof keyVal === "string") spendWork(1 + (keyVal.length >> 4));
           if (!seen.has(key)) {
             seen.add(key);
             out.push(item);
@@ -22378,10 +22620,11 @@ function runPipeline(pipeline, input, check2) {
         if (check2 && agg && !["count", "sum", "avg", "min", "max"].includes(agg)) {
           check2.push(`Unknown grouping "${agg}". Use count, sum, avg, min or max.`);
         }
+        spendWork(arr.length * 10);
         const buckets = /* @__PURE__ */ new Map();
         for (const item of arr) {
           const keyVal = getField(item, groupField);
-          const mapKey = String(keyVal ?? "null");
+          const mapKey = countedString(keyVal ?? "null");
           let bucket = buckets.get(mapKey);
           if (!bucket) {
             bucket = { key: keyVal, items: [] };
@@ -22452,6 +22695,7 @@ function runPipeline(pipeline, input, check2) {
         if (check2 && !/^\d+$/.test(arg)) check2.push(`${op} needs a whole number, like: ${op} 5`);
         const n2 = Math.max(0, parseInt(arg, 10) || 0);
         if (Array.isArray(current)) {
+          spendWork(Math.min(n2, current.length) >> 3);
           current = current.slice(0, n2);
         }
         break;
@@ -22472,6 +22716,7 @@ function runPipeline(pipeline, input, check2) {
           }
         }
         if (Array.isArray(current)) {
+          spendWork(current.length * 12);
           current = current.map((item) => renderTemplate(tpl, item));
         } else {
           current = renderTemplate(tpl, current);
@@ -22479,6 +22724,7 @@ function runPipeline(pipeline, input, check2) {
         break;
       }
       case "calc": {
+        spendRowNames(current);
         const ctx = {
           value: current,
           count: Array.isArray(current) ? current.length : current == null ? 0 : 1,
@@ -23678,7 +23924,7 @@ function listActivePresence(dataDir) {
   const presenceDir = path.join(path.resolve(dataDir), "presence");
   if (!fs.existsSync(presenceDir)) return [];
   const now = Date.now();
-  const active = [];
+  const active2 = [];
   const byHarness = /* @__PURE__ */ new Map();
   for (const file2 of fs.readdirSync(presenceDir)) {
     if (!file2.endsWith(".json")) continue;
@@ -23703,13 +23949,13 @@ function listActivePresence(dataDir) {
     } catch {
     }
   }
-  active.push(...byHarness.values());
-  active.sort((a, b) => {
+  active2.push(...byHarness.values());
+  active2.sort((a, b) => {
     const rankDiff = (STATUS_ORDER[a.status] ?? 2) - (STATUS_ORDER[b.status] ?? 2);
     if (rankDiff !== 0) return rankDiff;
     return Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt);
   });
-  return active;
+  return active2;
 }
 
 // src/engine/run-sight.ts
@@ -24114,7 +24360,7 @@ function nudgeClear(mover, msz, other, osz, gapX, gapY) {
   if (dxRight > 0 && (dyDown <= 0 || dxRight <= dyDown)) mover.x += dxRight;
   else mover.y += Math.max(0, dyDown);
 }
-function settleBoxRespectingPins(box, members, sizes, cardOrder, padX, padTop, minGapX, minGapY) {
+function settleBoxRespectingPins(box, members, sizes2, cardOrder, padX, padTop, minGapX, minGapY) {
   const ordered = [...members].sort(
     (a, b) => (cardOrder.get(a.id) ?? 0) - (cardOrder.get(b.id) ?? 0)
   );
@@ -24126,15 +24372,15 @@ function settleBoxRespectingPins(box, members, sizes, cardOrder, padX, padTop, m
       for (let j2 = i + 1; j2 < ordered.length; j2++) {
         const a = ordered[i];
         const b = ordered[j2];
-        const sa = sizes.get(a.id);
-        const sb = sizes.get(b.id);
+        const sa = sizes2.get(a.id);
+        const sb = sizes2.get(b.id);
         const bothStrict = strict(a) && strict(b);
         const gx = bothStrict ? 0 : minGapX;
         const gy = bothStrict ? 0 : minGapY;
         if (!rectsViolateClearance(a.x, a.y, sa.w, sa.h, b.x, b.y, sb.w, sb.h, gx, gy)) continue;
         const mover = strict(b) && !strict(a) ? a : b;
         const other = mover === a ? b : a;
-        nudgeClear(mover, sizes.get(mover.id), other, sizes.get(other.id), minGapX, minGapY);
+        nudgeClear(mover, sizes2.get(mover.id), other, sizes2.get(other.id), minGapX, minGapY);
         moved.add(mover.id);
         any2 = true;
       }
@@ -24174,9 +24420,9 @@ function packAndFitBoxes(doc, tightFit = false) {
     const members = doc.cards.filter((c) => c.boxId === box.id);
     if (members.length === 0) continue;
     const memberIds = new Set(members.map((m2) => m2.id));
-    const sizes = /* @__PURE__ */ new Map();
+    const sizes2 = /* @__PURE__ */ new Map();
     for (const m2 of members) {
-      sizes.set(m2.id, estimateVisualCardSize(m2));
+      sizes2.set(m2.id, estimateVisualCardSize(m2));
     }
     const internalWires = doc.wires.filter(
       (w2) => w2.kind !== "loop" && w2.fromId !== w2.toId && memberIds.has(w2.fromId) && memberIds.has(w2.toId)
@@ -24186,11 +24432,11 @@ function packAndFitBoxes(doc, tightFit = false) {
     );
     const effPadTop = hasInternalLoop ? 106 : padTop;
     if (!tightFit && members.some(isPinned)) {
-      settleBoxRespectingPins(box, members, sizes, cardOrder, padX, padTop, minGapX, minGapY);
+      settleBoxRespectingPins(box, members, sizes2, cardOrder, padX, padTop, minGapX, minGapY);
       let maxR = box.x;
       let maxB = box.y + padTop;
       for (const m2 of members) {
-        const sz = sizes.get(m2.id);
+        const sz = sizes2.get(m2.id);
         if (m2.x + sz.w > maxR) maxR = m2.x + sz.w;
         if (m2.y + sz.h > maxB) maxB = m2.y + sz.h;
       }
@@ -24203,7 +24449,7 @@ function packAndFitBoxes(doc, tightFit = false) {
       for (const w2 of internalWires) {
         const src = members.find((m2) => m2.id === w2.fromId);
         const dst = members.find((m2) => m2.id === w2.toId);
-        const ssrc = sizes.get(src.id);
+        const ssrc = sizes2.get(src.id);
         if (src.x + ssrc.w + 24 > dst.x) {
           needsPack = true;
           break;
@@ -24212,14 +24458,14 @@ function packAndFitBoxes(doc, tightFit = false) {
     }
     for (let i = 0; i < members.length && !needsPack; i++) {
       const a = members[i];
-      const sa = sizes.get(a.id);
+      const sa = sizes2.get(a.id);
       if (a.x < box.x + padX - 4 || a.y < box.y + effPadTop - 4 || a.x + sa.w > box.x + box.w - padX + 4 || a.y + sa.h > box.y + box.h - padBottom + 4) {
         needsPack = true;
         break;
       }
       for (let j2 = i + 1; j2 < members.length; j2++) {
         const b = members[j2];
-        const sb = sizes.get(b.id);
+        const sb = sizes2.get(b.id);
         if (rectsViolateClearance(a.x, a.y, sa.w, sa.h, b.x, b.y, sb.w, sb.h, minGapX, minGapY)) {
           needsPack = true;
           break;
@@ -24299,19 +24545,19 @@ function packAndFitBoxes(doc, tightFit = false) {
           });
           let col0MaxW = DEFAULT_CARD_W;
           for (let i = 0; i < chainOrdered.length; i += 2) {
-            const sz = sizes.get(chainOrdered[i].id);
+            const sz = sizes2.get(chainOrdered[i].id);
             if (sz.w > col0MaxW) col0MaxW = sz.w;
           }
           let curY = box.y + effPadTop;
           for (let i = 0; i < chainOrdered.length; i += 2) {
             const left = chainOrdered[i];
             const right = chainOrdered[i + 1];
-            const sl = sizes.get(left.id);
+            const sl = sizes2.get(left.id);
             left.x = box.x + padX;
             left.y = curY;
             let rowH = sl.h;
             if (right) {
-              const sr = sizes.get(right.id);
+              const sr = sizes2.get(right.id);
               right.x = box.x + padX + col0MaxW + Math.max(colGap, 84);
               right.y = curY;
               if (sr.h > rowH) rowH = sr.h;
@@ -24325,7 +24571,7 @@ function packAndFitBoxes(doc, tightFit = false) {
             subColX.set(sc, curX);
             const list = colGroups.get(sc) ?? [];
             const maxW = list.reduce(
-              (acc, m2) => Math.max(acc, sizes.get(m2.id).w),
+              (acc, m2) => Math.max(acc, sizes2.get(m2.id).w),
               DEFAULT_CARD_W
             );
             curX += maxW + innerColGap;
@@ -24340,7 +24586,7 @@ function packAndFitBoxes(doc, tightFit = false) {
               );
               if (parents.length > 0) {
                 const avgY = parents.reduce((s, pid) => s + placedCenterY.get(pid), 0) / parents.length;
-                desiredY.set(m2.id, avgY - sizes.get(m2.id).h / 2);
+                desiredY.set(m2.id, avgY - sizes2.get(m2.id).h / 2);
               } else {
                 desiredY.set(m2.id, box.y + effPadTop);
               }
@@ -24359,7 +24605,7 @@ function packAndFitBoxes(doc, tightFit = false) {
             let cursorY = box.y + effPadTop;
             let first = true;
             for (const m2 of list) {
-              const sz = sizes.get(m2.id);
+              const sz = sizes2.get(m2.id);
               const minY = first ? box.y + effPadTop : cursorY + innerRowGap;
               const hasParents = (inc.get(m2.id)?.length ?? 0) > 0;
               const targetY = sc > 0 && hasParents ? Math.max(minY, Math.round(desiredY.get(m2.id) ?? minY)) : minY;
@@ -24384,7 +24630,7 @@ function packAndFitBoxes(doc, tightFit = false) {
         if (numCols === 1) {
           let curY = box.y + padTop;
           for (const m2 of ordered) {
-            const sz = sizes.get(m2.id);
+            const sz = sizes2.get(m2.id);
             m2.x = box.x + padX;
             m2.y = curY;
             curY += sz.h + rowGap;
@@ -24392,19 +24638,19 @@ function packAndFitBoxes(doc, tightFit = false) {
         } else {
           let col0MaxW = DEFAULT_CARD_W;
           for (let i = 0; i < ordered.length; i += 2) {
-            const sz = sizes.get(ordered[i].id);
+            const sz = sizes2.get(ordered[i].id);
             if (sz.w > col0MaxW) col0MaxW = sz.w;
           }
           let curY = box.y + padTop;
           for (let i = 0; i < ordered.length; i += 2) {
             const left = ordered[i];
             const right = ordered[i + 1];
-            const sl = sizes.get(left.id);
+            const sl = sizes2.get(left.id);
             left.x = box.x + padX;
             left.y = curY;
             let rowH = sl.h;
             if (right) {
-              const sr = sizes.get(right.id);
+              const sr = sizes2.get(right.id);
               right.x = box.x + padX + col0MaxW + colGap;
               right.y = curY;
               if (sr.h > rowH) rowH = sr.h;
@@ -24417,7 +24663,7 @@ function packAndFitBoxes(doc, tightFit = false) {
     let maxRight = box.x;
     let maxBottom = box.y + padTop;
     for (const m2 of members) {
-      const sz = sizes.get(m2.id);
+      const sz = sizes2.get(m2.id);
       if (m2.x + sz.w > maxRight) maxRight = m2.x + sz.w;
       if (m2.y + sz.h > maxBottom) maxBottom = m2.y + sz.h;
     }
@@ -24748,10 +24994,10 @@ function reflowBox(doc, box) {
   const ids = new Set(members.map((m2) => m2.id));
   if (members.length < 2 || doc.wires.some((w2) => ids.has(w2.fromId) && ids.has(w2.toId))) return;
   const padX = 26, padTop = 50, padBottom = 28, gapX = 44, gapY = 36;
-  const sizes = members.map((m2) => estimateVisualCardSize(m2));
+  const sizes2 = members.map((m2) => estimateVisualCardSize(m2));
   for (let k2 = 1; k2 <= members.length; k2++) {
     const colW = new Array(k2).fill(0), colH = new Array(k2).fill(0);
-    const at = sizes.map((sz) => {
+    const at = sizes2.map((sz) => {
       const c = colH.indexOf(Math.min(...colH));
       const y = colH[c];
       colW[c] = Math.max(colW[c], sz.w);
@@ -26692,9 +26938,10 @@ function formatOutputPreview(output, maxLen = 600) {
 function buildConditionCtx(flowInput, card) {
   const text = typeof flowInput === "string" ? flowInput : flowInput === void 0 || flowInput === null ? "" : (() => {
     try {
-      return JSON.stringify(flowInput);
-    } catch {
-      return String(flowInput);
+      return countedJson(flowInput);
+    } catch (err) {
+      if (err instanceof WorkStopped) throw err;
+      return countedString(flowInput);
     }
   })();
   const count = Array.isArray(flowInput) ? flowInput.length : flowInput === void 0 || flowInput === null || flowInput === false ? 0 : 1;
@@ -28933,6 +29180,18 @@ var FieldStore = class {
   applyBatch(doc, ops) {
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const defaultAuthor = ops.author ?? "user";
+    if (ops.author && ops.author !== "user") {
+      const lockedCards = new Set(doc.cards.filter((c) => c.locked).map((c) => c.id));
+      const lockedBoxes = new Set(doc.boxes.filter((b) => b.locked).map((b) => b.id));
+      for (const id of ops.deleteCardIds ?? []) if (lockedCards.has(id)) throw new Error(`Card is locked: ${id}`);
+      for (const id of ops.deleteBoxIds ?? []) if (lockedBoxes.has(id)) throw new Error(`Box is locked: ${id}`);
+      if (ops.deleteWireIds?.length && lockedCards.size) {
+        const del = new Set(ops.deleteWireIds);
+        for (const w2 of doc.wires) {
+          if (del.has(w2.id) && (lockedCards.has(w2.fromId) || lockedCards.has(w2.toId))) throw new Error(`Card is locked: ${lockedCards.has(w2.fromId) ? w2.fromId : w2.toId}`);
+        }
+      }
+    }
     if (ops.deleteWireIds?.length) {
       const del = new Set(ops.deleteWireIds);
       doc.wires = doc.wires.filter((w2) => !del.has(w2.id));
@@ -29762,6 +30021,8 @@ ${preview}`;
     const recordedPendingAsks = /* @__PURE__ */ new Set();
     const noticed = /* @__PURE__ */ new Set();
     const inputTargets = /* @__PURE__ */ new Set();
+    const bounds = workBounds();
+    const work = bounds ? { left: bounds.maxWork, patterns: true } : null;
     for (const w2 of doc.wires) {
       if (isInputWireKind(w2.kind)) inputTargets.add(w2.toId);
     }
@@ -29895,7 +30156,9 @@ ${preview}`;
         const now = (/* @__PURE__ */ new Date()).toISOString();
         const outputBefore = card.lastOutput;
         const ranBefore = card.lastRunAt;
+        const prevGuard = work ? setWorkGuard(work) : void 0;
         try {
+          spendWork(TINK_WORK);
           switch (parsed.kind) {
             case "idea": {
               let out = parsed.todos.length > 0 ? { text: card.text, todos: parsed.todos } : card.text;
@@ -30053,9 +30316,13 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
             default:
               break;
           }
+          if (work && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
         } catch (err) {
           card.status = "error";
-          card.lastError = err instanceof Error ? err.message : String(err);
+          if (work && err instanceof WorkStopped && err.reason === "budget") card.lastOutput = null;
+          card.lastError = work && err instanceof WorkStopped && err.reason === "budget" ? bounds.stopNote : err instanceof Error ? err.message : String(err);
+        } finally {
+          if (work) setWorkGuard(prevGuard ?? null);
         }
         if (card.lastOutput !== outputBefore || card.lastRunAt !== ranBefore) {
           markFinishedStep(card, parsed.kind, inputCards);
@@ -30202,7 +30469,8 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
       const wireArmedCache = /* @__PURE__ */ new Map();
       const isWireArmed = (w2) => {
         if (w2.kind === "loop") return false;
-        if (w2.kind === "context" || w2.author === "user") return true;
+        if (w2.author === "user") return true;
+        if (w2.kind === "context" && !opts.pure) return true;
         if (!w2.armedHash) return false;
         const cached2 = wireArmedCache.get(w2.id);
         if (cached2 !== void 0) return cached2;
@@ -30344,11 +30612,63 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
       }
       const disabledWireIds = /* @__PURE__ */ new Set();
       let mutated = false;
-      for (const id of topoOrder) {
+      const pure = opts.pure;
+      const held = /* @__PURE__ */ new Set();
+      let pureSteps = 0;
+      const bounds = pure ? null : workBounds();
+      const stopNote = pure ? pure.stopNote : bounds?.stopNote ?? "";
+      const work = pure ? { left: pure.maxWork, patterns: false } : bounds ? { left: bounds.maxWork, patterns: true } : null;
+      const markNotReached = (from, note) => {
+        for (let k2 = from; k2 < topoOrder.length; k2++) {
+          const rid = topoOrder[k2];
+          if (opts.excludeRootFromReRun && rootSet.has(rid)) continue;
+          const rp = parsedMap.get(rid);
+          const works = rp.kind === "compute" || rp.kind === "condition" || rp.kind === "data" && !rp.dataFile;
+          if (!works || held.has(rid)) continue;
+          if (pure && armedWires.some((w2) => w2.toId === rid && held.has(w2.fromId))) continue;
+          const rc = cardMap.get(rid);
+          setCardNotice(rc, note);
+          updatedCardIds.push(rc.id);
+          mutated = true;
+        }
+      };
+      for (let at = 0; at < topoOrder.length; at++) {
+        const id = topoOrder[at];
         if (opts.excludeRootFromReRun && rootSet.has(id)) continue;
         const card = cardMap.get(id);
         const parsed = parsedMap.get(id);
         if (parsed.kind === "result") continue;
+        if (pure) {
+          const after = armedWires.some((w2) => w2.toId === id && held.has(w2.fromId));
+          const isPure = parsed.kind === "idea" || parsed.kind === "compute" || parsed.kind === "condition" || parsed.kind === "ask" || parsed.kind === "data" && !parsed.dataFile;
+          if (after || !isPure) {
+            held.add(id);
+            continue;
+          }
+          if (++pureSteps > pure.maxSteps) {
+            setCardNotice(card, pure.stopNote);
+            updatedCardIds.push(card.id);
+            mutated = true;
+            markNotReached(at + 1, pure.stopNote);
+            break;
+          }
+          const own = /* @__PURE__ */ ((t) => t === "owner" || t === "adopted")(computeCardTrust(card, parsed));
+          if ((parsed.kind === "compute" || parsed.kind === "condition") && !own && usesPattern(parsed.body)) {
+            setCardNotice(card, UNTRUSTED_PATTERN_NOTE);
+            held.add(id);
+            updatedCardIds.push(card.id);
+            mutated = true;
+            continue;
+          }
+          if (parsed.kind === "data" && card.text.length > pure.maxText) {
+            setCardNotice(card, `This table is longer than ${pure.maxText.toLocaleString("en-US")} characters: it is worked out on a computer.`);
+            held.add(id);
+            updatedCardIds.push(card.id);
+            mutated = true;
+            continue;
+          }
+          work.patterns = own;
+        }
         const incomingExec = armedWires.filter(
           (w2) => w2.toId === id && (w2.kind === "flow" || w2.kind === "yes" || w2.kind === "no")
         );
@@ -30362,7 +30682,7 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
           continue;
         }
         const trust = computeCardTrust(card, parsed);
-        if (parsed.isActionable && (trust === "proposal" || trust === "changed_since_adopted")) {
+        if (!pure && parsed.isActionable && (trust === "proposal" || trust === "changed_since_adopted")) {
           card.status = "blocked_trust";
           card.lastError = null;
           updatedCardIds.push(card.id);
@@ -30419,7 +30739,10 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
         const stepStart = Date.now();
         const outputBefore = card.lastOutput;
         const ranBefore = card.lastRunAt;
+        const prevGuard = work ? setWorkGuard(work) : void 0;
+        let stopRun = false;
         try {
+          spendWork(TINK_WORK);
           switch (parsed.kind) {
             case "idea": {
               let out = parsed.todos.length > 0 ? { text: card.text, todos: parsed.todos } : card.text;
@@ -30753,11 +31076,31 @@ ${excerpts.join("\n\n")}` : {
             default:
               break;
           }
+          if (work && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
         } catch (err) {
-          card.status = "error";
-          card.lastError = err instanceof Error ? err.message : String(err);
+          if (work && err instanceof WorkStopped) {
+            if (err.reason === "budget") {
+              setCardNotice(card, stopNote);
+              stopRun = true;
+            } else if (err.reason === "untrusted-pattern") {
+              setCardNotice(card, UNTRUSTED_PATTERN_NOTE);
+              held.add(id);
+            } else {
+              card.status = "error";
+              card.lastError = err.message;
+            }
+          } else {
+            card.status = "error";
+            card.lastError = err instanceof Error ? err.message : String(err);
+          }
           updatedCardIds.push(card.id);
           mutated = true;
+        } finally {
+          if (work) setWorkGuard(prevGuard ?? null);
+        }
+        if (stopRun) {
+          markNotReached(at + 1, stopNote);
+          break;
         }
         if (card.lastOutput !== outputBefore || card.lastRunAt !== ranBefore) {
           markFinishedStep(card, parsed.kind, inputCards);
@@ -45966,6 +46309,22 @@ async function allowCommand(dataDir, o) {
   if (j2?.was === false) return [`${said} was not on the list.`];
   return [`${said} can no longer sign in. If it has an account, it is signed out everywhere; the account and its Fields are kept.`];
 }
+var HIDE_USAGE = "Usage: tinking hide <address> | tinking hide --show <address>";
+async function hideCommand(dataDir, o) {
+  const cfg = requireCloud(dataDir);
+  const address = (o.address ?? "").trim();
+  if (!/\/@[a-z0-9][a-z0-9-]{1,30}\/[a-z0-9][a-z0-9-]{0,79}\/?(?:[?#].*)?$/.test(address)) throw new CloudRefusal(400, HIDE_USAGE);
+  const plain = address.replace(/[?#].*$/, "");
+  const a = await call(`${cfg.api}/api/popular/hide`, "POST", {
+    key: cfg.key,
+    body: JSON.stringify({ address: plain, hidden: !o.show }),
+    headers: { "content-type": "application/json" }
+  });
+  if (a.status !== 200) throw failure(a, cfg.key);
+  const j2 = jsonOf(a);
+  const at = typeof j2?.handle === "string" && typeof j2?.field === "string" ? `@${plainSentence(j2.handle)}/${plainSentence(j2.field)}` : plain;
+  return [o.show ? `${at} may show in Popular again.` : `${at} is off Popular. It stays public at its address.`];
+}
 
 // src/mcp/web.ts
 var MAX_BODY_BYTES = 30 * 1024 * 1024;
@@ -46215,7 +46574,10 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
         const html = readCanvasHtml();
         res.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-store"
+          "Cache-Control": "no-store",
+          // No other page may put this one in a frame: a press on Run or Adopt here runs on this computer.
+          "X-Frame-Options": "DENY",
+          "Content-Security-Policy": "frame-ancestors 'none'"
         });
         res.end(html);
         return;
@@ -46949,6 +47311,7 @@ function printHelp() {
     `  ${BRAND} unpublish <field> [--data-dir <dir>]   Take a published Field down`,
     `  ${BRAND} plan [monthly|yearly|lifetime|manage] [--print]   Tinking Cloud: the plans and yours; pay or manage on Stripe's page`,
     `  ${BRAND} allow <address> | --remove <address> | --list   Tinking Cloud, owner key only: who may sign in while sign-up is closed`,
+    `  ${BRAND} hide <address> | --show <address>   Tinking Cloud, owner key only: take a Field off Popular (it stays public)`,
     "",
     "Shared Data Directory:",
     `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
@@ -47149,6 +47512,13 @@ async function main() {
       if (parsed.positionals.length > (typeof remove === "string" ? 0 : 1)) throw new Error("Usage: tinking allow <address> | tinking allow --remove <address> | tinking allow --list");
       const lines = await allowCommand(dataDir, { address, remove: remove !== void 0, list: parsed.flags.list === true });
       for (const line of lines) console.log(line);
+      return;
+    }
+    case "hide": {
+      const show = parsed.flags.show;
+      const address = typeof show === "string" ? show : parsed.positionals[0];
+      if (parsed.positionals.length > (typeof show === "string" ? 0 : 1)) throw new Error(HIDE_USAGE);
+      for (const line of await hideCommand(dataDir, { address, show: show !== void 0 })) console.log(line);
       return;
     }
     case "open": {
