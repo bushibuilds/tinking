@@ -102,7 +102,7 @@ import {
   type FieldPortalPreview,
 } from "./wave2-cards.js";
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
-import { IMPORT, VIEW, VIEW_TOP, lockHandlers, runImport, showViewMissing, startView, stopTween, tween } from "./view.js";
+import { IMPORT, OPEN, VIEW, VIEW_TOP, lockHandlers, runImport, runOpen, showViewMissing, startView, stopTween, tween } from "./view.js";
 import { LIVE, deleteLive, isMember, liveInfo, loadChrome } from "./live.js";
 import type { ChromeApi } from "./chrome.js";
 import { phoneDock, type Dock } from "./phone-dock.js";
@@ -8394,6 +8394,11 @@ async function boot(): Promise<void> {
   if (__SITE__ && IMPORT && transport.engine) {
     // Make it yours: the shared Field arrives as a new Field of this browser and opens.
     const id = await runImport(IMPORT, (payload) => transport.call(payload), showToast);
+    if (id) currentField = id;
+    updateFieldButton();
+  }
+  if (__SITE__ && OPEN && transport.engine) {
+    const id = await runOpen(OPEN, (payload) => transport.call(payload), showToast);
     if (id) currentField = id;
     updateFieldButton();
   }

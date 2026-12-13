@@ -1,0 +1,90 @@
+---
+title: CLI
+summary: Every tinking command and flag, from the CLI's own help.
+order: 51
+section: Agents and tools
+---
+
+# CLI
+
+The `tinking` command starts the MCP server, the app on your computer, and the cloud commands. It needs Node.js 20 or newer. Without installing anything, run it with `npx`:
+
+```sh
+npx -y https://tinking.app/tinking.tgz --help
+```
+
+The usage lines on this page are generated from that help, so they match the release.
+
+## The whole help
+
+<!-- cli-help -->
+
+`tinking --version` (or `-v`, or `tinking version`) prints the version. `tinking --help` (or `-h`, or `tinking help`) prints the help above.
+
+## Where your Fields live
+
+Every command reads and writes one data folder: `--data-dir <dir>` if you give it, else `$TINKING_HOME`, else `~/.tinking`. Your AI tools and `tinking web` share that folder, so they all see the same Fields at once.
+
+## mcp
+
+<!-- cli: mcp -->
+
+The MCP server on standard input and output. This is what an AI tool starts; you rarely run it yourself. `--harness <name>` says which tool it serves and `--agent-name <label>` how its writing is signed on the Field. Tinking starts it itself with three more flags for a run of an AI Tink: `--run-card <field>:<card>` (the run may work only on that Field, as that Tink sees it), `--run <id>` (the run it serves) and `--saw-command-output` (what it writes is marked as made from a command's output). See [For AI agents](mcp.md).
+
+## install
+
+<!-- cli: install -->
+
+Adds the MCP server to an AI tool's settings. `--print` prints what it would add and writes nothing.
+
+## web
+
+<!-- cli: web -->
+
+Starts the full app on your computer, at `http://127.0.0.1:7420` unless you give `--port`. Here `/sh` and AI Tinks can run.
+
+## demo
+
+<!-- cli: demo -->
+
+Puts the showcase Field into `--field` (default `main`).
+
+## run
+
+<!-- cli: run -->
+
+Runs a Field from the terminal and prints what happened: what ran, what is blocked waiting for Adopt, open asks, and AI steps that are ready. `--target <card id>` runs from one Tink. `--adopt-all` adopts every proposal first: use it only on a Field whose every Tink you have read.
+
+## open
+
+<!-- cli: open -->
+
+Imports a Field file or a shared link as a new Field. Everything it brings arrives as a proposal ([Trust](trust.md)).
+
+## login
+
+<!-- cli: login -->
+
+Signs in to [Tinking Cloud](cloud.md). `--name` gives the name, so only the password is asked. `--api <origin>` points at another server (for testing). `--key` (or `TINKING_KEY`) is the owner key, for the person who runs the service.
+
+## publish
+
+<!-- cli: publish -->
+
+`--shelf` asks for the Field to be listed on the shelf as well; the shelf is not open yet.
+
+## unpublish
+
+<!-- cli: unpublish -->
+
+## plan
+
+<!-- cli: plan -->
+
+`--print` prints the address of the plan's page instead of opening it.
+
+## allow
+
+<!-- cli: allow -->
+
+`--list` shows the allow-list and `--remove <address>` takes one off. Only the owner key can change it.
