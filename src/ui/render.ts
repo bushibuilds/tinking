@@ -65,6 +65,7 @@ import { harnessForWord, matchCommand } from "../engine/commands.js";
 import { resolveRunDefaults, type AgentDefaultsEntry } from "../engine/agent-defaults.js";
 import { findHarness, proposalSentence, receiptLine, scopeChip, uxMeta, type CardScope } from "./hints.js";
 import { VIEW } from "./view.js";
+import { LIVE, isMember, memberProposal, personOf } from "./live.js";
 
 export const WIRE_BADGE_MAP: Record<WireKind, { symbol: string; colorVar: string }> = {
   flow: { symbol: "flow →", colorVar: "var(--wire-flow)" },
@@ -740,6 +741,11 @@ function textOf(v: unknown): string {
 
 export function formatHarnessName(raw: string): string {
   if (raw === "imported") return "From someone else";
+  // A cloud Field: a member's words carry their name (`@bo`), never an AI tool's.
+  if (__SITE__ && LIVE) {
+    const person = personOf(raw);
+    if (person) return person;
+  }
   const clean = raw.replace(/^agent:/, "").toLowerCase();
   return HARNESS_DISPLAY[clean] || raw.replace(/^agent:/, "");
 }
@@ -3549,7 +3555,7 @@ function renderChatCard(
     pBanner.className = "chat-proposal-banner";
     const who = card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
     const pText = document.createElement("span");
-    pText.textContent = proposalSentence(card.author, who, trust === "changed_since_adopted", "this chat");
+    pText.textContent = __SITE__ && LIVE && isMember() ? memberProposal(who, trust === "changed_since_adopted", "this chat") : proposalSentence(card.author, who, trust === "changed_since_adopted", "this chat");
     pBanner.appendChild(pText);
     const adoptBtn = document.createElement("button");
     adoptBtn.type = "button";
@@ -4616,7 +4622,7 @@ export function renderCards(
           const who = card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
           const note = document.createElement("span");
           note.className = "proposal-note";
-          note.textContent = proposalSentence(card.author, who, trust === "changed_since_adopted");
+          note.textContent = __SITE__ && LIVE && isMember() ? memberProposal(who, trust === "changed_since_adopted") : proposalSentence(card.author, who, trust === "changed_since_adopted");
           bar.appendChild(note);
           const adoptBtn = document.createElement("button");
           adoptBtn.type = "button";

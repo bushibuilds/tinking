@@ -4,7 +4,7 @@ import { BRAND, BRAND_DISPLAY, VERSION } from "../constants.js";
 import { FieldStore } from "../engine/index.js";
 import { handleAppAdopt, startStdioMcpServer } from "../mcp/server.js";
 import { startWebServer } from "../mcp/web.js";
-import { allowCommand, login, openLink, planCommand, previewPublish, publish, publishReportLines, unpublish } from "./cloud.js";
+import { HIDE_USAGE, allowCommand, hideCommand, login, openLink, planCommand, previewPublish, publish, publishReportLines, unpublish } from "./cloud.js";
 import { installHarness, resolveSharedDataDir } from "./install.js";
 
 interface ParsedArgs {
@@ -100,6 +100,7 @@ function printHelp(): void {
     `  ${BRAND} unpublish <field> [--data-dir <dir>]   Take a published Field down`,
     `  ${BRAND} plan [monthly|yearly|lifetime|manage] [--print]   Tinking Cloud: the plans and yours; pay or manage on Stripe's page`,
     `  ${BRAND} allow <address> | --remove <address> | --list   Tinking Cloud, owner: who may sign in while sign-up is closed`,
+    `  ${BRAND} hide <address> | --show <address>   Tinking Cloud, owner: take a Field off Popular (it stays public)`,
     "",
     "Shared Data Directory:",
     `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
@@ -305,6 +306,15 @@ async function main(): Promise<void> {
       if (parsed.positionals.length > (typeof remove === "string" ? 0 : 1)) throw new Error("Usage: tinking allow <address> | tinking allow --remove <address> | tinking allow --list");
       const lines = await allowCommand(dataDir, { address, remove: remove !== undefined, list: parsed.flags.list === true });
       for (const line of lines) console.log(line);
+      return;
+    }
+
+    case "hide": {
+      // `--show x` reads x as the flag's value: it is the address.
+      const show = parsed.flags.show;
+      const address = typeof show === "string" ? show : parsed.positionals[0];
+      if (parsed.positionals.length > (typeof show === "string" ? 0 : 1)) throw new Error(HIDE_USAGE);
+      for (const line of await hideCommand(dataDir, { address, show: show !== undefined })) console.log(line);
       return;
     }
 

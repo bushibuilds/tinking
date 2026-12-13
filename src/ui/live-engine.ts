@@ -23,7 +23,7 @@ import { handlePageRequest } from "../engine/page-requests.js";
 import { toggleTodoInText } from "../engine/parser.js";
 import { FieldStore } from "../engine/runtime.js";
 import type { LocalEngine } from "./transport.js";
-import { liveInfo, type LiveTarget } from "./live.js";
+import { isMember, liveInfo, type LiveTarget, type Visibility } from "./live.js";
 
 /** An error whose text is the plain line itself (a page shows `String(e)`). */
 const plain = (m: string) => Object.assign(new Error(m), { toString: () => m });
@@ -51,6 +51,8 @@ const RUNS = /^(run_card|cancel_card|follow_up|chat_send|reset_session|set_auto_
 /** Where the copy made while cut off is kept (in memory). */
 const OFF = "/live-offline";
 const RUNNING = "Running needs a computer, and that is not here yet.";
+/** What a member's page does not send (the object refuses it too): the owner's alone. */
+const OWNERS = /^(rename_field|set_field_defaults|set_backdrop|answer_ask|chat_drop_card|chat_clear|adopt_card|arm_wire|adopt_all)$/;
 /** What a new thing's id is fixed in, by request. */
 const MADE = /^put_(card|box|wire|stroke)$/;
 const enc = encodeURIComponent;
@@ -215,6 +217,8 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       snapshot?: unknown;
       public?: boolean;
       why?: string;
+      role?: string;
+      visibility?: Visibility;
     };
     try {
       m = JSON.parse(String(data));
@@ -266,6 +270,10 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
         liveInfo.public = m.public;
         liveInfo.onPublic?.(m.public);
       }
+      // Sharing: who this page is (the hello), and who can see the Field (the hello says public; `vis` says which).
+      if (m.role === "owner" || m.role === "member") liveInfo.role = m.role;
+      liveInfo.visibility = m.visibility ?? (m.public ? "public" : liveInfo.visibility === "public" ? "private" : liveInfo.visibility);
+      liveInfo.onChange?.();
       readyDone();
     } else if (m.t === "bye") {
       gone = m.why || "This Field is not here.";
@@ -377,6 +385,8 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
   function send(tool: string, body: Record<string, unknown>): Promise<unknown> {
     if (gone) return Promise.reject(plain(gone));
     if (tool === "app_run_ui" || (tool === "app_sync" && RUNS.test(String(body.action)))) return Promise.reject(plain(RUNNING));
+    if (isMember() && (tool === "app_adopt_and_arm" || OWNERS.test(String(body.action))))
+      return Promise.reject(plain(`Only @${t.h}, who owns this Field, can do that.`));
     if (earlyGet && tool === "app_sync" && body.action === "get") {
       const p = earlyGet;
       earlyGet = null;

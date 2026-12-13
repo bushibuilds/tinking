@@ -889,3 +889,26 @@ export async function allowCommand(dataDir: string, o: { address?: string; remov
   if (j?.was === false) return [`${said} was not on the list.`];
   return [`${said} can no longer sign in. If it has an account, it is signed out everywhere; the account and its Fields are kept.`];
 }
+
+// ---------------------------------------------------------------------------------------------
+// Popular: the owner takes a Field off it (it stays public at its address)
+
+export const HIDE_USAGE = "Usage: tinking hide <address> | tinking hide --show <address>";
+
+/** `tinking hide <address>`: takes a public Field off Popular (`--show` puts it back). Owner key of `tink` only. */
+export async function hideCommand(dataDir: string, o: { address?: string; show?: boolean }): Promise<string[]> {
+  const cfg = requireCloud(dataDir);
+  const address = (o.address ?? "").trim();
+  if (!/\/@[a-z0-9][a-z0-9-]{1,30}\/[a-z0-9][a-z0-9-]{0,79}\/?(?:[?#].*)?$/.test(address)) throw new CloudRefusal(400, HIDE_USAGE);
+  // A view or edit link's secret is never sent: only the Field's plain address.
+  const plain = address.replace(/[?#].*$/, "");
+  const a = await call(`${cfg.api}/api/popular/hide`, "POST", {
+    key: cfg.key,
+    body: JSON.stringify({ address: plain, hidden: !o.show }),
+    headers: { "content-type": "application/json" },
+  });
+  if (a.status !== 200) throw failure(a, cfg.key);
+  const j = jsonOf(a);
+  const at = typeof j?.handle === "string" && typeof j?.field === "string" ? `@${plainSentence(j.handle)}/${plainSentence(j.field)}` : plain;
+  return [o.show ? `${at} may show in Popular again.` : `${at} is off Popular. It stays public at its address.`];
+}

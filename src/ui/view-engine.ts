@@ -6,7 +6,7 @@ import { PUBLISH_LIMITS, parsePublished, publishedFiles, publishedToDocument, ty
 import { FieldStore } from "../engine/runtime.js";
 import { handleAppSync, type AppSyncRequest } from "../mcp/sync.js";
 import type { LocalEngine } from "./transport.js";
-import { SLUG, viewInfo, viewSay, type ViewTarget } from "./view.js";
+import { SLUG, viewInfo, viewKey, viewSay, type ViewTarget } from "./view.js";
 
 const REFUSED = "This is a shared Field: nothing in it can change. Make it yours to change it.";
 /** app_sync actions the view answers, in memory. */
@@ -51,7 +51,9 @@ async function fetchPublished(h: string, s: string): Promise<{ field: PublishedF
   const w = window as { __early?: { at: string; res: Promise<Response> } };
   const early = w.__early && w.__early.at === at ? w.__early.res : null;
   w.__early = undefined;
-  const ask = () => fetch(at, { credentials: "omit" });
+  // A view link's secret goes with the reads of its own Field only (a header: never in an address).
+  const k = s === VIEWED.s && h === VIEWED.h ? viewKey() : "";
+  const ask = () => fetch(at, { credentials: "omit", ...(k ? { headers: { "x-tinking-key": k }, cache: "no-store" as RequestCache } : {}) });
   const res = await (early ? early.catch(ask) : ask());
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   // The reply wraps the Field with a few short keys.
@@ -88,6 +90,7 @@ function watchLive(t: ViewTarget, rev: number, start: PublishedField, show: (f: 
   const connect = () => {
     const url = new URL(`/api/live/${enc(t.h)}/${enc(t.s)}/socket`, location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    if (viewKey()) url.searchParams.set("k", viewKey());
     const ws = new WebSocket(url.toString());
     let over = false;
     ws.onopen = () => {
@@ -141,8 +144,12 @@ function watchLive(t: ViewTarget, rev: number, start: PublishedField, show: (f: 
   connect();
 }
 
+/** The Field this view shows (its view link's secret is for it alone). */
+let VIEWED: ViewTarget = { h: "", s: "" };
+
 /** The engine of view mode: an in-memory store holding the shared Field; reads only. */
 export function createViewEngine(t: ViewTarget): LocalEngine {
+  VIEWED = t;
   const store = new FieldStore("/view");
   let files = new Set<string>();
   const peeks = new Map<string, Promise<unknown>>();
@@ -213,7 +220,8 @@ export function createViewEngine(t: ViewTarget): LocalEngine {
       return { structuredContent: result };
     },
     defaultField: () => t.s,
-    assetUrl: (id) => (files.has(id) ? `/api/f/${enc(t.h)}/${enc(t.s)}/files/${enc(id)}` : null),
+    // A picture's address carries the view link's secret (an <img> sends no header): this Field's own file door only.
+    assetUrl: (id) => (files.has(id) ? `/api/f/${enc(t.h)}/${enc(t.s)}/files/${enc(id)}${viewKey() ? `?k=${viewKey()}` : ""}` : null),
     onRemoteChange(cb) {
       remote = cb;
     },

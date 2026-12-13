@@ -319,6 +319,9 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
     await until("!!window.__tinkingPublish", "/publish.js to load");
     assert.equal(scriptLoads(servedAtLoad), 1);
     assert.deepEqual(await openMenu(), ["Publish…"]);
+    // A Field kept on this computer: one line, beside Publish, about keeping it in the cloud instead.
+    assert.deepEqual(await js("[...document.querySelectorAll('.menu .publish-cloud')].map(a => [a.textContent, a.getAttribute('href'), a.target])"),
+      [["Sign in to keep this Field in the cloud", "https://tinking.app/signin", "_blank"]]);
     await shot("menu-publish.png");
     await clickRow("Publish…");
     await until("!!document.querySelector('dialog.publish-dialog[open]')", "the Publish dialog");

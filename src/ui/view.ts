@@ -45,9 +45,21 @@ export const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const NOT_HERE = "This Field is not here. It may have been taken down.";
 
 function target(kind: "view" | "import"): ViewTarget | null {
-  const m = new RegExp(`^#${kind}=@([^/]+)/([^/]+)$`).exec(location.hash);
-  return m && HANDLE.test(m[1]!) && SLUG.test(m[2]!) ? { h: m[1]!, s: m[2]! } : null;
+  // A view link (sharing) adds `&k=<secret>` after the Field's id: read here, then taken out of the address.
+  const m = new RegExp(`^#${kind}=@([^/&]+)/([^/&]+)${kind === "view" ? "(?:&k=([A-Za-z0-9_-]{22,128}))?" : ""}$`).exec(location.hash);
+  if (!m || !HANDLE.test(m[1]!) || !SLUG.test(m[2]!)) return null;
+  if (m[3]) {
+    viewSecret = m[3];
+    history.replaceState(history.state, "", `${location.pathname}${location.search}#view=@${m[1]}/${m[2]}`);
+  }
+  return { h: m[1]!, s: m[2]! };
 }
+let viewSecret = "";
+/**
+ * The view link's secret, or "". It goes only to this Field's own doors on this address: the socket and the
+ * reads of the Field and its files (view-engine.ts), never into the address bar, a log line or any other request.
+ */
+export const viewKey = () => viewSecret;
 
 export const VIEW: ViewTarget | null = __SITE__ ? target("view") : null;
 export const IMPORT: ViewTarget | null = __SITE__ && !VIEW ? target("import") : null;
@@ -361,7 +373,8 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   const next = v(btn("Next →", "btn tk-next"));
   const open = v(btn("Open in my Tinking", "btn tk-open"));
   const mine = v(btn("Make it yours", "btn primary tk-mine"));
-  tr.append(back, count, next, v(h("span", { class: "hud-sep", "aria-hidden": "true" })), open, mine);
+  // A view link's Field is not public: it cannot be copied by its address, so neither is offered.
+  tr.append(back, count, next, ...(viewSecret ? [] : [v(h("span", { class: "hud-sep", "aria-hidden": "true" })), open, mine]));
   open.addEventListener("click", () => openInMine(t));
   mine.addEventListener("click", () => window.parent.postMessage({ tinking: "make-yours" }, "*"));
 
@@ -371,7 +384,7 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   bl.removeAttribute("aria-live");
   const rep = h("button", { type: "button", class: "tk-report", text: "Report" });
   rep.addEventListener("click", () => report(t, api.toast));
-  bl.append(v(h("span", { class: "tk-say", text: "You are viewing a shared Field. Nothing here can run or change until you make it yours." })), v(rep));
+  bl.append(v(h("span", { class: "tk-say", text: viewSecret ? "You are viewing a Field shared with you by its link. Nothing here can run or change." : "You are viewing a shared Field. Nothing here can run or change until you make it yours." })), v(rep));
 
   // The walk: -1 the whole board, 0..n-1 a Tink, n the whole board after the last.
   const order = info.order.filter((id) => api.rect(id));

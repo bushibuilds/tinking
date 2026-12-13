@@ -13,23 +13,55 @@ export const LIVE: LiveTarget | null = __SITE__ ? (() => {
   return m ? { h: m[1]!, s: m[2]! } : null;
 })() : null;
 
-/** What the page shows of the Field's place in the cloud. */
-export const liveInfo = { public: false, onPublic: null as null | ((p: boolean) => void) };
+export type Visibility = "private" | "invite" | "public";
+/**
+ * What the page shows of the Field's place in the cloud. role: what the Field's object said this page is
+ * ("owner", or "member": someone the owner let edit by an edit link). me: the signed-in name, once known.
+ */
+export const liveInfo = {
+  public: false,
+  visibility: "private" as Visibility,
+  role: "" as "" | "owner" | "member",
+  me: "",
+  onPublic: null as null | ((p: boolean) => void),
+  /** Called when the role or the visibility arrives or changes (the socket's hello, `vis`). */
+  onChange: null as null | (() => void),
+};
+
+/** A member's page: what only the owner may do is not offered. */
+export const isMember = () => liveInfo.role === "member";
+
+/**
+ * Names an author of a cloud Field can carry that are an AI or a run, never a person (the service
+ * reserves every one of them as an account name, so no member can be called so).
+ */
+const NOT_PEOPLE = new Set(["user", "chat", "agent", "owner", "member", "system", "ai", "openai", "gemini", "gemini-cli", "cursor", "opencode",
+  "claude", "claude-code", "codex", "openai-codex", "agy", "antigravity", "human-web", "imported"]);
+/** On a cloud Field, a Tink written by a member is stored as `agent:<name>`: shown as `@name`, so it never reads as an AI tool. */
+export function personOf(author: string | undefined): string | null {
+  const m = /^agent:([a-z0-9][a-z0-9-]{1,30})$/.exec(author ?? "");
+  return m && !NOT_PEOPLE.has(m[1]!) ? `@${m[1]}` : null;
+}
+
+/** On a member's page, a Tink that waits for the owner's Adopt says so (the member cannot adopt it). */
+export function memberProposal(who: string, changed: boolean, what = "this"): string {
+  return `${who} ${changed ? "changed" : "wrote"} ${what}. It runs once @${LIVE?.h ?? ""} adopts it.`;
+}
+
+/** Sharing, the account, Your Fields and Popular: their own file (/app/chrome.js), loaded only on a cloud Field's page. */
+export function loadChrome(): Promise<void> {
+  if (!__SITE__ || !LIVE) return Promise.resolve();
+  return (chromeLoad ??= new Promise<void>((done, fail) => {
+    const el = document.createElement("script");
+    el.src = "/app/chrome.js";
+    el.onload = () => done();
+    el.onerror = () => ((chromeLoad = null), fail(new Error("The account and sharing panel did not load. Try again.")));
+    document.head.append(el);
+  }));
+}
+let chromeLoad: Promise<void> | null = null;
 
 const enc = encodeURIComponent;
-
-/** Public or private: the one switch on the Field. */
-export async function setLivePublic(t: LiveTarget, value: boolean): Promise<boolean> {
-  const res = await fetch(`/api/live/${enc(t.h)}/${enc(t.s)}/visibility`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ public: value }),
-  });
-  const j = (await res.json().catch(() => null)) as { public?: boolean; error?: string } | null;
-  if (!res.ok || typeof j?.public !== "boolean") throw new Error(j?.error || "That did not work.");
-  liveInfo.public = j.public;
-  return j.public;
-}
 
 export async function deleteLive(t: LiveTarget): Promise<void> {
   const res = await fetch(`/api/live/${enc(t.h)}/${enc(t.s)}`, { method: "DELETE" });

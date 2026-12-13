@@ -1,0 +1,571 @@
+// Sharing, the account, Your Fields and Popular, in the app's own bars and menus, on the page of a Field
+// that lives in the cloud (site build only). Built on its own into /app/chrome.js (scripts/build-site.mjs)
+// and loaded only on such a page (live.ts loadChrome), so neither the local app's page nor the browser
+// app's page carries any of it. It registers one object, window.__tinkingChrome, and brings its own CSS;
+// everything it draws is the app's own menu, dialog and button styles.
+//
+// The doors (the service's CONTRACT, sections 13 and 16): GET /api/fields, GET /api/popular,
+// GET /api/live/:h/:f/share, POST …/visibility, POST …/links, DELETE …/links/:role, DELETE …/members/:name,
+// POST /api/live/:h (a new Field), and the account's forms (sign out, sign out everywhere, delete).
+// A view or edit link's secret exists only in the answer that made it: it is kept in this page's memory for
+// as long as the page is open (to be copied again), never stored, and never shown once the page is gone.
+import type { AskOptions } from "./kit.js";
+import { arrowNav, h } from "./kit.js";
+import type { Visibility } from "./live.js";
+
+/** What the app lends this file (no import of app.ts). */
+export interface ChromeHost {
+  live: { h: string; s: string };
+  info: { visibility: Visibility; role: string; me: string; public: boolean };
+  title: () => string;
+  toast: (m: string) => void;
+  row: (label: string, run: () => void, cls?: string) => HTMLButtonElement;
+  ask: (o: AskOptions) => Promise<string | true | null>;
+  copy: (text: string) => Promise<void>;
+  palette: () => void;
+}
+export interface ChromeApi {
+  setup(host: ChromeHost): void;
+  /** The account's rows, for the top of a menu (a phone's ⋯ and More). */
+  rows(close: () => void): HTMLElement[];
+  openMenu(anchor: HTMLElement): void;
+  openShare(): void;
+  openFields(): void;
+  newField(): void;
+  /** The page's role or the Field's visibility changed. */
+  changed(): void;
+}
+declare global {
+  interface Window {
+    __tinkingChrome?: ChromeApi;
+  }
+}
+
+interface Account { name: string | null; email: string | null; plan: boolean; used: { fields: number; bytes: number }; limits: { fields: number; bytes: number } | null }
+interface MyField { handle: string; field: string; title: string; visibility: Visibility; role: "owner" | "member"; tinks: number; updatedAt: string; url: string }
+interface Share {
+  visibility: Visibility; public: boolean; popular: boolean; hidden: boolean;
+  links: { view: { createdAt: string } | null; edit: { createdAt: string } | null };
+  members: Array<{ name: string; since: string }>; maxMembers: number; plan: boolean; url: string;
+}
+type Role = "view" | "edit";
+
+let host: ChromeHost | null = null;
+/** Who is signed in: null until asked, false when nobody is. */
+let me: { name: string | null; account: Account; fields: MyField[] } | false | null = null;
+/** The links made on this page, by role: shown (and copied) again while the page is open. */
+const fresh: Partial<Record<Role, string>> = {};
+let shareOpen: (() => void) | null = null;
+
+const enc = encodeURIComponent;
+const fieldPath = () => `/api/live/${enc(host!.live.h)}/${enc(host!.live.s)}`;
+
+/** A door's JSON, or its own plain sentence as the error. */
+async function door<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, { cache: "no-store", ...init, ...(init?.body ? { headers: { "content-type": "application/json", ...init.headers } } : {}) });
+  } catch {
+    throw new Error("tinking.app did not answer. Check the connection and try again.");
+  }
+  const body = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!res.ok) throw Object.assign(new Error(body?.error || `That did not work (${res.status}).`), { status: res.status });
+  return body as T;
+}
+const post = <T>(path: string, body: unknown) => door<T>(path, { method: "POST", body: JSON.stringify(body) });
+
+/** Who is signed in, asked again (the menu and the panels call this when they open). */
+async function whoAmI(): Promise<void> {
+  try {
+    const j = await door<{ name: string | null; account: Account; fields: MyField[] }>("/api/fields");
+    me = j;
+    if (host && j.name) host.info.me = j.name;
+  } catch (e) {
+    if ((e as { status?: number }).status === 401) me = false;
+  }
+}
+
+// ---- small pieces ----
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+function bytesText(n: number): string {
+  if (n < 1_000_000) return `${Math.max(0, Math.round(n / 1000))} KB`;
+  const mb = n / 1_000_000;
+  return `${mb < 10 ? mb.toFixed(1).replace(/\.0$/, "") : Math.round(mb)} MB`;
+}
+function ago(iso: string): string {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return "";
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  if (s < 86400 * 30) return plural(Math.round(s / 86400), "day") + " ago";
+  return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+const day = (iso: string) => {
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
+};
+const VIS_WORD: Record<Visibility, string> = { private: "Private", invite: "Invite", public: "Public" };
+const btn = (text: string, cls = "btn", attrs: Record<string, string> = {}) => h("button", { type: "button", class: cls, text, ...attrs });
+
+/** One of the app's dialogs (dialog.fw-dialog), closed by Done, Esc or a press outside it. */
+function dialog(cls: string, title: string): { dlg: HTMLDialogElement; body: HTMLElement; close: () => void } {
+  const prev = document.activeElement as HTMLElement | null;
+  const done = btn("Done", "btn chrome-x");
+  const head = h("div", { class: "dialog-head" }, h("span", { id: `${cls}-t`, text: title }), done);
+  const body = h("div", { class: "dialog-body" });
+  const dlg = h("dialog", { class: `fw-dialog chrome-dialog ${cls}`, "aria-labelledby": `${cls}-t` }, head, body);
+  const close = () => dlg.open && dlg.close();
+  done.addEventListener("click", close);
+  dlg.addEventListener("keydown", (e) => e.stopPropagation());
+  dlg.addEventListener("click", (e) => {
+    if (e.target === dlg) close();
+  });
+  dlg.addEventListener("close", () => {
+    dlg.remove();
+    prev?.focus?.();
+  });
+  document.body.append(dlg);
+  dlg.showModal();
+  return { dlg, body, close };
+}
+const errLine = () => {
+  const p = h("p", { class: "dialog-error", role: "alert" });
+  p.hidden = true;
+  return p;
+};
+const say = (p: HTMLElement, e: unknown) => {
+  p.textContent = e instanceof Error ? e.message : String(e);
+  p.hidden = false;
+};
+function copyField(url: string, label: string): HTMLElement {
+  const input = h("input", { class: "dialog-input chrome-link", type: "text", readonly: "", "aria-label": label, autocomplete: "off", spellcheck: "false" });
+  input.value = url;
+  input.addEventListener("focus", () => input.select());
+  const copy = btn("Copy", "btn primary");
+  copy.addEventListener("click", () =>
+    void host!.copy(url).then(
+      () => {
+        copy.textContent = "Copied";
+        host!.toast("Link copied");
+        window.setTimeout(() => (copy.textContent = "Copy"), 1400);
+      },
+      () => host!.toast("Could not copy the link"),
+    ));
+  return h("div", { class: "chrome-row" }, input, copy);
+}
+
+/** A form that goes to one of the service's own doors (its answer is a page: sign out, delete). */
+function postForm(action: string, fields: Record<string, string> = {}): void {
+  const f = h("form", { method: "post", action });
+  for (const [k, v] of Object.entries(fields)) {
+    const i = h("input", { type: "hidden", name: k });
+    i.value = v;
+    f.append(i);
+  }
+  document.body.append(f);
+  f.submit();
+}
+
+// ---- the account's menu ----
+
+function rows(close: () => void): HTMLElement[] {
+  const hx = host!;
+  const row = (label: string, run: () => void, cls = "") => hx.row(label, () => (close(), run()), cls);
+  if (me === false) {
+    return [
+      h("div", { class: "menu-label", text: "Not signed in on this device" }),
+      row("Sign in", () => location.assign("/signin")),
+      // Sign-up and sign-in are one page while it is a link by mail (the first link makes the account).
+      row("Sign up", () => location.assign("/signin")),
+    ];
+  }
+  const name = me && me.name ? `@${me.name}` : "";
+  return [
+    h("div", { class: "menu-label", text: name ? `Signed in as ${name}` : "Your account" }),
+    row("Your Fields", openFields),
+    row("Popular", openPopular),
+    row("Account", openAccount),
+    row("Sign out", () => postForm("/api/signout")),
+  ];
+}
+
+let menuEl: HTMLElement | null = null;
+function closeMenu(): void {
+  if (!menuEl) return;
+  menuEl.remove();
+  menuEl = null;
+  document.removeEventListener("pointerdown", outside, true);
+  document.getElementById("tink-btn")?.setAttribute("aria-expanded", "false");
+}
+function outside(e: Event): void {
+  const t = e.target as Node;
+  if (menuEl && !menuEl.contains(t) && !document.getElementById("tink-btn")?.contains(t)) closeMenu();
+}
+function openMenu(anchor: HTMLElement): void {
+  if (menuEl) return closeMenu();
+  const menu = h("div", { class: "menu chrome-menu", role: "group", "aria-label": "Your account" });
+  const fill = () => {
+    // Drawn again when who is signed in answers: the row that had the focus keeps it.
+    const was = menu.contains(document.activeElement) ? document.activeElement!.textContent : null;
+    menu.replaceChildren(
+      ...rows(closeMenu),
+      h("div", { class: "menu-sep", role: "separator" }),
+      host!.row("Search and commands", () => (closeMenu(), host!.palette())),
+    );
+    const all = Array.from(menu.querySelectorAll<HTMLElement>(".menu-row"));
+    (all.find((r) => r.textContent === was) ?? all[0])?.focus();
+  };
+  menu.addEventListener("keydown", (e) => {
+    if (arrowNav(menu, ".menu-row", e)) return;
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      closeMenu();
+      anchor.focus();
+    }
+  });
+  document.body.append(menu);
+  fill();
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, r.left))}px`;
+  menu.style.top = `${r.bottom + 6}px`;
+  menuEl = menu;
+  anchor.setAttribute("aria-expanded", "true");
+  document.addEventListener("pointerdown", outside, true);
+  // Who is signed in is asked again each time: the rows follow when it answers.
+  void whoAmI().then(() => menuEl === menu && fill());
+}
+
+// ---- Your Fields ----
+
+function openFields(): void {
+  const { body, close } = dialog("chrome-fields", "Your Fields");
+  const find = h("input", { class: "dialog-input", type: "search", placeholder: "Find a Field", "aria-label": "Find a Field", autocomplete: "off" });
+  const make = btn("New Field", "btn primary");
+  make.addEventListener("click", () => (close(), newField()));
+  const list = h("div", { class: "chrome-list", role: "list", "aria-label": "Your Fields" });
+  const err = errLine();
+  body.append(h("div", { class: "chrome-row" }, find, make), list, err);
+  list.append(h("div", { class: "menu-empty", text: "Loading…" }));
+  const here = `${host!.live.h}/${host!.live.s}`;
+  const draw = () => {
+    if (!me) return;
+    const q = find.value.trim().toLowerCase();
+    const shown = me.fields.filter((f) => !q || f.title.toLowerCase().includes(q) || f.field.includes(q) || f.handle.includes(q));
+    list.replaceChildren(...shown.map((f) => {
+      const current = `${f.handle}/${f.field}` === here;
+      const meta = [f.role === "member" ? `@${f.handle}'s` : "", VIS_WORD[f.visibility] ?? "", plural(f.tinks, "Tink"), `changed ${ago(f.updatedAt)}`].filter(Boolean).join(" · ");
+      const b = h("button", { type: "button", class: `menu-row chrome-field${current ? " current" : ""}`, role: "listitem" },
+        h("span", { class: "chrome-field-t", text: f.title || f.field }), h("span", { class: "chrome-field-m", text: meta }));
+      if (current) b.setAttribute("aria-current", "page");
+      b.addEventListener("click", () => (current ? close() : location.assign(f.url)));
+      return b;
+    }));
+    if (!shown.length) list.append(h("div", { class: "menu-empty", text: me.fields.length ? "No Field by that name" : "No Fields yet" }));
+  };
+  find.addEventListener("input", draw);
+  find.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") (e.preventDefault(), list.querySelector<HTMLElement>(".menu-row")?.focus());
+  });
+  list.addEventListener("keydown", (e) => arrowNav(list, ".menu-row", e));
+  find.focus();
+  void whoAmI().then(() => {
+    if (me === false) return say(err, new Error("You are signed out on this device. Sign in again to see your Fields."));
+    draw();
+  });
+}
+
+function newField(): void {
+  const hx = host!;
+  void whoAmI().then(() => {
+    if (!me || !me.name) return hx.toast("Sign in first, at /signin.");
+    const name = me.name;
+    void hx.ask({
+      title: "New Field",
+      input: { label: "Name", placeholder: "Pricing ideas" },
+      ok: "Create Field",
+      submit: async (title) => {
+        try {
+          const j = await post<{ url: string }>(`/api/live/${enc(name)}`, { title });
+          location.assign(new URL(j.url, location.href).pathname);
+          return null;
+        } catch (e) {
+          return e instanceof Error ? e.message : String(e);
+        }
+      },
+    });
+  });
+}
+
+// ---- Popular ----
+
+function openPopular(): void {
+  const { body } = dialog("chrome-popular", "Popular");
+  const grid = h("div", { class: "chrome-tiles", role: "list", "aria-label": "Public Fields read most this week" });
+  const err = errLine();
+  body.append(h("p", { class: "dialog-message", text: "Public Fields people are reading this week. Open one to read it." }), grid, err,
+    h("a", { class: "chrome-small", href: "/popular", text: "The Popular page" }));
+  grid.append(h("div", { class: "menu-empty", text: "Loading…" }));
+  void door<{ fields: Array<{ handle: string; field: string; title: string; line: string; readers: number; url: string }> }>("/api/popular").then((j) => {
+    grid.replaceChildren(...j.fields.map((f) => {
+      const a = h("a", { class: "chrome-tile", role: "listitem", href: new URL(f.url, location.href).pathname },
+        h("span", { class: "chrome-tile-w", text: f.line || f.title }),
+        h("span", { class: "chrome-tile-t", text: f.title }),
+        h("span", { class: "chrome-tile-m", text: `by @${f.handle} · ${plural(f.readers, "reader")} this week` }));
+      return a;
+    }));
+    if (!j.fields.length) grid.append(h("div", { class: "menu-empty", text: "Nothing here yet. A public Field shows here once a few people have read it this week." }));
+  }, (e) => (grid.replaceChildren(), say(err, e)));
+}
+
+// ---- Account ----
+
+function openAccount(): void {
+  const { body } = dialog("chrome-account", "Account");
+  body.append(h("div", { class: "menu-empty", text: "Loading…" }));
+  void whoAmI().then(() => {
+    if (!me) {
+      body.replaceChildren(h("p", { class: "dialog-message", text: "You are signed out on this device." }), h("a", { class: "btn primary chrome-a", href: "/signin", text: "Sign in" }));
+      return;
+    }
+    const a = me.account;
+    const name = a.name ?? "";
+    const line = (k: string, ...v: Array<Node | string>) => h("div", { class: "chrome-kv" }, h("span", { class: "dialog-label", text: k }), h("span", null, ...v));
+    const lim = a.limits;
+    const usage = lim
+      ? `${a.used.fields} of ${lim.fields} Fields · ${bytesText(a.used.bytes)} of ${bytesText(lim.bytes)} of files`
+      : `${plural(a.used.fields, "Field")} · ${bytesText(a.used.bytes)} of files`;
+    const plans = h("a", { href: "/plans", text: a.plan ? "Change or cancel it" : "The plans" });
+    const out = btn("Sign out");
+    out.addEventListener("click", () => postForm("/api/signout"));
+    const all = btn("Sign out everywhere");
+    all.addEventListener("click", () => void host!.ask({
+      title: "Sign out everywhere?",
+      message: "Every device and page signed in as you is signed out at once, this one too.",
+      ok: "Sign out everywhere",
+    }).then((yes) => yes && postForm("/api/account/signout-everywhere")));
+    const del = btn("Delete the account…", "btn danger");
+    del.addEventListener("click", () => void host!.ask({
+      title: "Delete the account?",
+      message: `Every Field, file and published link of @${name} goes, now and for good. Download everything first if you want a copy. Type your name to say so.`,
+      input: { label: "Your name", placeholder: name },
+      ok: "Delete the account",
+      danger: true,
+      submit: async (v) => (v.replace(/^@/, "").trim() === name ? (postForm("/api/account/delete", { name }), null) : `Type ${name} to delete the account.`),
+    }));
+    body.replaceChildren(
+      line("Name", name ? `@${name}` : "Not picked yet"),
+      ...(a.email ? [line("Address", a.email)] : []),
+      line("Plan", a.plan ? "A plan: private Fields and invite links" : "Free: public Fields", " · ", plans),
+      line(lim ? "Free limits" : "Used", usage),
+      h("div", { class: "chrome-kv" }, h("span", { class: "dialog-label", text: "Sign-in and AI" }),
+        h("span", null, h("a", { href: `/@${name}`, text: "Change password" }), " · ", h("a", { href: `/@${name}`, text: "AI connections" }))),
+      h("div", { class: "chrome-acts" }, h("a", { class: "btn chrome-a", href: "/api/account/download", download: "", text: "Download everything" }), out, all),
+      h("div", { class: "chrome-acts" }, del),
+    );
+  });
+}
+
+// ---- Share ----
+
+function nowLine(s: Share): string {
+  const n = s.members.length;
+  const editors = n ? `you and ${plural(n, "person", "people")} who can edit` : "only you";
+  if (s.visibility === "public") return `Anyone with its address can read it; ${n ? `you and ${plural(n, "person", "people")} who can edit` : "only you"} can change it.`;
+  if (!s.plan) return "Its plan has ended: only you can open it, to read. Make it public, or take a plan again.";
+  if (s.visibility === "invite") return `${editors[0]!.toUpperCase()}${editors.slice(1)}${s.links.view ? ", and anyone holding the view link," : ""} can open it${s.links.edit ? "; whoever opens the edit link and signs in can edit it" : ""}.`;
+  return n ? `Only you and ${plural(n, "person", "people")} who can edit can open it.` : "Only you can open it.";
+}
+
+function openShare(): void {
+  const hx = host!;
+  if (hx.info.role !== "owner") return hx.toast(`Only @${hx.live.h}, who owns this Field, can change who sees it.`);
+  if (document.querySelector("dialog.chrome-share")) return;
+  const { body, dlg } = dialog("chrome-share", `Share “${hx.title()}”`);
+  let s: Share | null = null;
+  let role: Role = "view";
+  let busy = false;
+  const err = errLine();
+  const load = () => door<Share>(`${fieldPath()}/share`).then((j) => ((s = j), draw()), (e) => say(err, e));
+  shareOpen = () => void load();
+  dlg.addEventListener("close", () => (shareOpen = null));
+
+  const act = async (run: () => Promise<unknown>, then?: () => void) => {
+    if (busy) return;
+    busy = true;
+    err.hidden = true;
+    try {
+      await run();
+      await load();
+      then?.();
+    } catch (e) {
+      say(err, e);
+    } finally {
+      busy = false;
+    }
+  };
+
+  const OPTS: Array<[Visibility, string, string]> = [
+    ["private", "Private", "Only you, and people you invite to edit."],
+    ["invite", "Invite", "Anyone holding the link."],
+    ["public", "Public", "Anyone, and it may appear in Popular."],
+  ];
+
+  function draw(): void {
+    if (!s) return;
+    const sv = s;
+    const focusWas = (document.activeElement as HTMLElement | null)?.dataset?.k;
+    const group = h("div", { class: "chrome-vis", role: "radiogroup", "aria-label": "Who can see it" });
+    for (const [v, name, what] of OPTS) {
+      const needs = v !== "public" && !sv.plan;
+      const b = h("button", { type: "button", class: "seg-btn chrome-opt", role: "radio", "aria-checked": String(sv.visibility === v), "data-k": `vis-${v}` },
+        h("span", { class: "chrome-opt-n", text: name }), h("span", { class: "chrome-opt-w", text: needs ? `${what} Needs a plan.` : what }));
+      b.tabIndex = sv.visibility === v ? 0 : -1;
+      b.addEventListener("click", () => {
+        if (sv.visibility === v) return;
+        if (needs) {
+          plan.hidden = false;
+          plan.querySelector("a")?.focus();
+          return;
+        }
+        void act(() => post(`${fieldPath()}/visibility`, { visibility: v }));
+      });
+      group.append(b);
+    }
+    // Arrows move between the three, as in any radio group.
+    group.addEventListener("keydown", (e) => {
+      const opts = Array.from(group.querySelectorAll<HTMLElement>(".chrome-opt"));
+      const i = opts.indexOf(document.activeElement as HTMLElement);
+      const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+      if (!d || i < 0) return;
+      e.preventDefault();
+      opts[(i + d + opts.length) % opts.length]!.focus();
+    });
+    const plan = h("p", { class: "chrome-note" }, "Private and Invite come with a plan. Public is free. ", h("a", { href: "/plans", text: "The plans" }));
+    plan.hidden = sv.plan;
+    const parts: HTMLElement[] = [group, h("p", { class: "chrome-now", role: "status", text: nowLine(sv) }), plan];
+
+    if (sv.visibility === "invite") {
+      const seg = h("div", { class: "menu-seg chrome-seg", role: "group", "aria-label": "What the link lets them do" });
+      for (const [r, label] of [["view", "Can view"], ["edit", "Can edit"]] as const) {
+        const b = h("button", { type: "button", class: "seg-btn", "aria-pressed": String(role === r), text: label, "data-k": `role-${r}` });
+        b.addEventListener("click", () => ((role = r), draw()));
+        seg.append(b);
+      }
+      const link = sv.links[role];
+      const url = fresh[role];
+      const sec = h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: "The link" }), seg);
+      const renew = btn(link ? "New link" : "Make a link", link ? "btn" : "btn primary", { "data-k": `new-${role}` });
+      renew.addEventListener("click", () => void act(async () => {
+        const j = await post<{ url: string }>(`${fieldPath()}/links`, { role });
+        fresh[role] = j.url;
+        // Offered to copy at once: the service cannot show this link again.
+      }, () => dlg.querySelector<HTMLElement>(".chrome-link + .btn")?.focus()));
+      const stop = btn("Stop it", "btn", { "data-k": `stop-${role}` });
+      stop.addEventListener("click", () => void act(async () => {
+        await door(`${fieldPath()}/links/${role}`, { method: "DELETE" });
+        delete fresh[role];
+      }));
+      if (link && url) {
+        sec.append(copyField(url, role === "edit" ? "The can-edit link" : "The can-view link"),
+          h("p", { class: "chrome-small", text: role === "edit" ? "Whoever opens it signs in, then edits with you; their Tinks that run wait for your Adopt. New link: this one stops working at once." : "Whoever holds it can read the Field as it changes, not change it. New link: this one stops working at once." }),
+          h("div", { class: "chrome-acts" }, renew, stop));
+      } else if (link) {
+        sec.append(h("p", { class: "chrome-small", text: `A ${role === "edit" ? "can-edit" : "can-view"} link was made ${day(link.createdAt)}. It is shown only when it is made: make a new one to copy it (the old one stops working).` }),
+          h("div", { class: "chrome-acts" }, renew, stop));
+      } else sec.append(h("p", { class: "chrome-small", text: role === "edit" ? "No can-edit link yet." : "No can-view link yet." }), h("div", { class: "chrome-acts" }, renew));
+      parts.push(sec);
+    }
+    if (sv.visibility === "invite" || sv.members.length) {
+      const list = h("div", { class: "chrome-members", role: "list", "aria-label": "People who can edit" });
+      for (const m of sv.members) {
+        const rm = btn("Remove", "btn", { "aria-label": `Remove @${m.name}`, "data-k": `rm-${m.name}` });
+        rm.addEventListener("click", () => void act(() => door(`${fieldPath()}/members/${enc(m.name)}`, { method: "DELETE" }).then(() => hx.toast(`@${m.name} can no longer edit this Field.`))));
+        list.append(h("div", { class: "chrome-member", role: "listitem" }, h("span", { class: "chrome-member-n", text: `@${m.name}` }), h("span", { class: "chrome-small", text: `since ${day(m.since)}` }), rm));
+      }
+      if (!sv.members.length) list.append(h("p", { class: "chrome-small", text: "Nobody yet. Whoever opens the can-edit link and signs in is listed here." }));
+      parts.push(h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: `People who can edit (${sv.members.length} of ${sv.maxMembers})` }), list));
+    }
+    if (sv.visibility === "public") {
+      const tick = h("input", { type: "checkbox", "data-k": "popular" });
+      tick.checked = sv.popular;
+      tick.addEventListener("change", () => void act(() => post(`${fieldPath()}/visibility`, { popular: tick.checked })));
+      parts.push(h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: "The address" }), copyField(sv.url, "The Field's address")),
+        h("label", { class: "chrome-check" }, tick, h("span", { text: "Show in Popular" })),
+        ...(sv.hidden ? [h("p", { class: "chrome-small", text: "Tinking has taken it off Popular. It stays public at its address." })] : []));
+    }
+    parts.push(err);
+    body.replaceChildren(...parts);
+    (focusWas ? body.querySelector<HTMLElement>(`[data-k="${focusWas}"]`) : null)?.focus();
+    if (!body.contains(document.activeElement)) group.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+  }
+  body.append(h("div", { class: "menu-empty", text: "Loading…" }), err);
+  void load();
+}
+
+// ---- Its own CSS, added once ----
+const CSS = `dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
+.chrome-dialog .btn{min-height:36px;padding:6px 12px;font-size:13px}
+.chrome-dialog .chrome-x{min-height:30px;padding:3px 10px;font-weight:600}
+.chrome-row{display:flex;gap:8px;align-items:center}
+.chrome-row .dialog-input{flex:1;min-width:0}
+.chrome-acts{display:flex;flex-wrap:wrap;gap:8px}
+.chrome-a{display:inline-flex;align-items:center;text-decoration:none;color:var(--text-primary)}
+.chrome-a.primary{color:#fff}
+.chrome-vis{display:flex;flex-direction:column;gap:6px}
+.chrome-opt{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;padding:8px 11px;font-size:13px}
+.chrome-opt[aria-checked="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
+.chrome-opt-n{font-weight:700}
+.chrome-opt-w,.chrome-small,.chrome-field-m,.chrome-tile-m{font-size:12px;color:var(--text-secondary);line-height:1.4}
+.chrome-opt[aria-checked="true"] .chrome-opt-w{color:inherit}
+.chrome-now{margin:0;font-size:13px;line-height:1.45}
+.chrome-note{margin:0;padding:9px 11px;border-radius:9px;background:var(--wash-peach);border:1px solid var(--wash-peach-border);font-size:13px;line-height:1.45}
+.chrome-note[hidden]{display:none}
+.chrome-small{margin:0}
+.chrome-seg{padding:0}
+.chrome-members{display:flex;flex-direction:column;gap:4px}
+.chrome-member{display:flex;align-items:center;gap:10px;padding:2px 0}
+.chrome-member-n{font-weight:650;font-size:13px}
+.chrome-member .btn{margin-left:auto}
+.chrome-check{display:flex;align-items:center;gap:9px;font-size:13px;cursor:pointer}
+.chrome-check input{width:16px;height:16px;margin:0;accent-color:var(--accent)}
+.chrome-list{display:flex;flex-direction:column;gap:1px;max-height:min(420px,60dvh);overflow:auto}
+.chrome-field{display:flex;flex-direction:column;gap:1px;white-space:normal}
+.chrome-field-m{font-weight:400}
+.chrome-field-t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chrome-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;max-height:min(480px,60dvh);overflow:auto;padding:2px}
+.chrome-tile{display:flex;flex-direction:column;gap:4px;padding:10px 11px;border-radius:10px;border:1.5px solid var(--border-subtle);background:var(--bg-surface);color:var(--text-primary);text-decoration:none;min-height:44px}
+.chrome-tile:hover,.chrome-tile:focus-visible{border-color:var(--accent);outline:none}
+.chrome-tile-w{font-size:13px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.chrome-tile-t{font-weight:650;font-size:13px}
+.chrome-kv{display:flex;flex-direction:column;gap:2px;font-size:13px}
+.chrome-dialog a:not(.btn):not(.chrome-tile){color:var(--accent-text)}
+.menu>:is(.menu-label,.menu-sep){flex-shrink:0}
+html.tk-member :is(.proposal-btn,#btn-adopt-all,#act-adopt,#wire-arm-btn,.chat-action-drop,[data-action=chat-clear]){display:none!important}
+html.phone .chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),html.phone .chrome-dialog .chrome-x{min-height:44px}
+html.phone .chrome-dialog a:not(.btn):not(.chrome-tile){display:inline-flex;align-items:center;min-height:44px}
+@media (pointer:coarse){.chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),.chrome-dialog .chrome-x{min-height:44px}.chrome-dialog a:not(.btn):not(.chrome-tile){display:inline-flex;align-items:center;min-height:44px}}`;
+
+/** Runs when /app/chrome.js loads. */
+export function registerChrome(): void {
+  if (window.__tinkingChrome) return;
+  const style = document.createElement("style");
+  style.textContent = CSS.replace(/\n/g, "");
+  document.head.append(style);
+  window.__tinkingChrome = {
+    setup(x) {
+      host = x;
+      void whoAmI();
+    },
+    rows,
+    openMenu,
+    openShare,
+    openFields,
+    newField,
+    changed() {
+      shareOpen?.();
+    },
+  };
+}

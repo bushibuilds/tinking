@@ -287,7 +287,31 @@ self.addEventListener("fetch", (e) => {
 });
 `;
 
-const files = { "index.html": html, "sw.js": sw };
+// Sharing, the account, Your Fields and Popular: their own file, loaded only by the page of a Field that
+// lives in the cloud (live.ts loadChrome), so this page carries none of it.
+const chromeJs = (await esbuild.build({
+  stdin: { contents: 'import { registerChrome } from "./chrome.ts"; registerChrome();', resolveDir: path.join(root, "src/ui"), loader: "ts" },
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: ["es2022"],
+  minify: true,
+  write: false,
+  legalComments: "none",
+  charset: "utf8",
+  define: { __SITE__: "true", __SITE_ABOUT__: JSON.stringify(about) },
+})).outputFiles[0].text;
+{
+  const o = (chromeJs.match(/\bhttps?:\/\/[a-z0-9.-]+(?::\d+)?/gi) ?? []).filter((x) => !allowed.has(x.toLowerCase()));
+  if (o.length) {
+    console.error(`build-site: chrome.js names another origin: ${o.join(", ")}`);
+    process.exit(1);
+  }
+  const b = zlib.brotliCompressSync(Buffer.from(chromeJs), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }).length;
+  console.log(`  chrome.js: ${kb(Buffer.byteLength(chromeJs))} raw, ${kb(b)} brotli (loaded only on a cloud Field's page)`);
+}
+
+const files = { "index.html": html, "sw.js": sw, "chrome.js": chromeJs };
 const stamp = {
   build: "site",
   time: Date.now(),
@@ -312,4 +336,4 @@ try {
   fs.rmSync(tmpDir, { recursive: true, force: true });
   throw err;
 }
-console.log(`Wrote ${show(outDir)}/index.html and sw.js (cache tinking-app-${version}); inline script hashes: ${scriptHashes.length}`);
+console.log(`Wrote ${show(outDir)}/index.html, sw.js and chrome.js (cache tinking-app-${version}); inline script hashes: ${scriptHashes.length}`);

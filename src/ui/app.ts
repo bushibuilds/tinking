@@ -103,7 +103,8 @@ import {
 } from "./wave2-cards.js";
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
 import { IMPORT, VIEW, VIEW_TOP, lockHandlers, runImport, showViewMissing, startView, stopTween, tween } from "./view.js";
-import { LIVE, deleteLive, liveInfo, setLivePublic } from "./live.js";
+import { LIVE, deleteLive, isMember, liveInfo, loadChrome } from "./live.js";
+import type { ChromeApi } from "./chrome.js";
 import { phoneDock, type Dock } from "./phone-dock.js";
 
 /** A shared Field, read only, inside the link page's frame (site build): nothing is saved anywhere. */
@@ -7173,18 +7174,18 @@ function openFieldMenu(): void {
   const title = fieldTitle(currentField);
   // A live Field (tinking.app): who can open it, and the owner's Fields, instead of the browser's own rows.
   const sep = () => h("div", { class: "menu-sep", role: "separator" });
+  // A member's page: only what a member may do (sharing, rename, delete and the backdrop are the owner's).
   menu.append(
     ...(__SITE__ && LIVE ? [] : [list, menuRow("New Field", () => void newField()), menuRow("Drop doorway to another Field…", () => void createFieldPortalCard()), sep()]),
-    h("div", { class: "menu-label", text: `This Field: ${title}` }),
-    menuRow("Rename", () => void renameField()),
-    __SITE__ && LIVE ? liveShare() : menuRow("Duplicate", () => void duplicateField()),
+    h("div", { class: "menu-label", text: __SITE__ && LIVE && isMember() ? `This Field: ${title}, shared with you by @${LIVE.h}` : `This Field: ${title}` }),
+    ...(__SITE__ && LIVE && isMember() ? [] : [menuRow("Rename", () => void renameField())]),
+    ...(__SITE__ && LIVE ? (isMember() ? [] : [shareRow()]) : [menuRow("Duplicate", () => void duplicateField())]),
     menuRow("Download", () => downloadField()),
     ...publishRows(),
-    menuRow("Delete", () => void deleteField(), "danger"),
-    backdropRow(),
+    ...(__SITE__ && LIVE && isMember() ? [] : [menuRow("Delete", () => void deleteField(), "danger"), backdropRow()]),
     sep(),
     ...(__SITE__ && LIVE
-      ? [menuRow("Your Fields", () => window.location.assign(`/@${LIVE!.h}`))]
+      ? [menuRow("Your Fields", () => withChrome((c) => c.openFields()))]
       : [menuRow("Open a file…", openFieldFile), ...(__SITE__ ? [menuRow("Restore the hello Field", () => void restoreHello())] : [])]),
     sep(),
     menuChoice<BackgroundPref>("Pattern", [["dots", "Dots"], ["lines", "Lines"], ["blank", "Blank"]], backgroundPref(), applyBackground),
@@ -7215,15 +7216,47 @@ function openFieldMenu(): void {
   (filter ?? menu.querySelector<HTMLElement>(".menu-row.current") ?? menu.querySelector<HTMLElement>(".menu-row"))?.focus();
 }
 
-/** Sharing: who can open a live Field, or publishing (the local app with the cloud set up). In the
- *  Field menu, and in a phone's More menu. */
-function liveShare(): HTMLElement {
-  return menuChoice<"private" | "public">("Who can open it", [["private", "Only me"], ["public", "Anyone with the link"]], liveInfo.public ? "public" : "private", (v) => {
-    void setLivePublic(LIVE!, v === "public").then(
-      (p) => showToast(p ? "Public: anyone with the link can look at it, not change it." : "Private: only you can open it."),
-      (e) => showToast(engineError("change who can open it", e)),
-    );
-  });
+/**
+ * Sharing, the account, Your Fields and Popular (a cloud Field only): chrome.ts, its own file, loaded when
+ * the page opens on a cloud Field. Everything here is a few lines: the panels are all in that file.
+ */
+function withChrome(run: (c: ChromeApi) => void): void {
+  if (!__SITE__ || !LIVE) return;
+  void loadChrome().then(() => run(window.__tinkingChrome!), (e) => showToast(String(e instanceof Error ? e.message : e)));
+}
+function shareRow(): HTMLElement {
+  return menuRow("Share…", () => withChrome((c) => c.openShare()));
+}
+let btnShare: HTMLButtonElement | null = null;
+function setupChrome(): void {
+  if (!__SITE__ || !LIVE) return;
+  // Beside the Field's name: Share (the owner's; a phone has it in ⋯).
+  btnShare = h("button", { id: "btn-share", class: "btn desktop-only", type: "button", title: "Who can see this Field, and its links", "aria-haspopup": "dialog", text: "Share" });
+  btnShare.classList.add("hidden");
+  btnShare.addEventListener("click", () => withChrome((c) => c.openShare()));
+  btnField.after(btnShare);
+  const onChange = () => {
+    btnShare!.classList.toggle("hidden", liveInfo.role !== "owner");
+    document.documentElement.classList.toggle("tk-member", isMember());
+    window.__tinkingChrome?.changed();
+  };
+  liveInfo.onChange = onChange;
+  onChange();
+  document.getElementById("tink-btn")?.setAttribute("aria-label", "Your account, and search");
+  document.getElementById("tink-btn")?.setAttribute("title", "Your account, and search");
+  document.getElementById("tink-btn")?.setAttribute("aria-haspopup", "true");
+  withChrome((c) =>
+    c.setup({
+      live: LIVE!,
+      info: liveInfo,
+      title: () => fieldTitle(currentField),
+      toast: showToast,
+      row: menuRow,
+      ask,
+      copy: copyTextToClipboard,
+      palette: () => openPalette(""),
+    }),
+  );
 }
 function publishRows(): HTMLElement[] {
   return __SITE__ || !window.__tinkingPublish ? [] : [window.__tinkingPublish.rows(currentField)];
@@ -7448,8 +7481,8 @@ function paletteActions(): PaletteAction[] {
     { label: "Drop doorway to another Field", run: () => void createFieldPortalCard() },
     { label: "New box", keys: "B", run: () => btnAddBox.click() },
     { label: "Connect Tinks (show 4-side ports)", keys: "W", run: () => setWireConnectMode(!wireConnectMode) },
-    { label: "New Field", run: () => void newField() },
-    { label: "Rename Field", run: () => void renameField() },
+    { label: "New Field", run: () => (__SITE__ && LIVE ? withChrome((c) => c.newField()) : void newField()) },
+    ...(__SITE__ && LIVE && isMember() ? [] : [{ label: "Rename Field", run: () => void renameField() }]),
     { label: "Fit everything in view", keys: "F", run: () => fitAll(true) },
     { label: "Tidy spacing", keys: "Shift T", run: () => void runTidy(false) },
     { label: "Undo", keys: `${MOD} Z`, run: undo },
@@ -7744,6 +7777,8 @@ if (!viewing) {
       const again = row("Redo", redo);
       again.disabled = btnRedo.disabled;
       return [
+        // A cloud Field: the account first (who is signed in, Your Fields, Popular, Account).
+        ...(__SITE__ && LIVE && window.__tinkingChrome ? [...window.__tinkingChrome.rows(close), sep()] : []),
         h("div", { class: "menu-label", text: "New" }),
         ...([["Chat", btnAddChat], ["File or link", btnAddMedia], [btnAddVoice?.classList.contains("recording") ? "Stop recording" : "Voice note", btnAddVoice], ["Sketch", btnAddSketch], ["Box", btnAddBox]] as const)
           .filter(([, b]) => b).map(([label, b]) => row(label, () => (b === btnAddMedia ? openMediaDialog(null) : b!.click()))),
@@ -7752,7 +7787,7 @@ if (!viewing) {
         row("Tidy", () => btnTidy?.click()),
         row("Fit everything", () => fitAll(true)),
         ...[install, btnAutoToggle, btnAdoptAll, btnSendAgent, btnAttachCtx].filter(shown).map((b) => row(b!.textContent || "", () => b!.click())),
-        ...(__SITE__ && LIVE ? [sep(), liveShare()] : publishRows()),
+        ...(__SITE__ && LIVE ? (isMember() ? [] : [sep(), row("Share…", () => withChrome((c) => c.openShare()))]) : publishRows()),
         sep(),
         menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
       ];
@@ -8131,7 +8166,8 @@ function setTinkState(busy: boolean): void {
   }
 }
 if (tinkBtn) {
-  tinkBtn.addEventListener("click", () => openPalette(""));
+  // A cloud Field: Tink opens the account's menu (with Search and commands in it); elsewhere the palette.
+  tinkBtn.addEventListener("click", () => (__SITE__ && LIVE ? withChrome((c) => c.openMenu(tinkBtn)) : openPalette("")));
   const lean = tinkBtn.querySelector<HTMLElement>(".tink-lean");
   const pill = document.getElementById("pill-top-left");
   // He leans toward the pointer only while it is over this pill: no listener anywhere else.
@@ -8281,6 +8317,7 @@ async function boot(): Promise<void> {
   if (__SITE__ && viewing) return bootView();
   updateFieldButton();
   if (__SITE__) setupSite();
+  if (__SITE__ && LIVE) setupChrome();
 
   let qField: string | undefined;
   try {

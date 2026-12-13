@@ -18,6 +18,8 @@ export interface CloudLink {
 export interface CloudState {
   configured: boolean;
   handle?: string;
+  /** The service's host (the local door says it), for the line about keeping the Field in the cloud. */
+  host?: string;
   link?: CloudLink;
 }
 interface Preview {
@@ -95,7 +97,7 @@ export async function cloudState(field: string): Promise<CloudState> {
     const link = l && typeof l.url === "string" && /^https?:\/\//.test(l.url)
       ? { url: l.url, listed: l.listed === true, publishedAt: String(l.publishedAt ?? ""), changed: l.changed === true }
       : undefined;
-    return { configured: true, handle: typeof r.handle === "string" ? r.handle : undefined, link };
+    return { configured: true, handle: typeof r.handle === "string" ? r.handle : undefined, host: typeof r.host === "string" ? r.host : undefined, link };
   } catch {
     return NOT;
   }
@@ -139,10 +141,17 @@ export function publishRows(field: string): HTMLElement {
   return wrap;
 }
 
+/** A Field kept on this computer: one line saying it could live in the cloud instead (the service's sign-in page). */
+function keepInCloud(s: CloudState): HTMLElement {
+  const at = s.host && /^[a-z0-9.-]+(?::\d+)?$/i.test(s.host) ? s.host : "tinking.app";
+  const scheme = /^(127\.0\.0\.1|localhost)(:|$)/.test(at) ? "http" : "https";
+  return h("a", { class: "menu-foot publish-cloud", href: `${scheme}://${at}/signin`, target: "_blank", rel: "noopener noreferrer", text: "Sign in to keep this Field in the cloud" });
+}
+
 function rowsFor(field: string, s: CloudState): HTMLElement[] {
   if (!host || !s.configured) return [];
   const row = host.row;
-  if (!s.link) return [row("Publish…", () => void openPublishDialog(field, s))];
+  if (!s.link) return [row("Publish…", () => void openPublishDialog(field, s)), keepInCloud(s)];
   const url = s.link.url;
   const update = row("Update the link…", () => void openPublishDialog(field, known.get(field) ?? s));
   if (s.link.changed) {
@@ -153,6 +162,7 @@ function rowsFor(field: string, s: CloudState): HTMLElement[] {
     row("Copy link", () => void copyLink(url)),
     update,
     row("Take down", () => void takeDown(field)),
+    keepInCloud(s),
   ];
 }
 
@@ -483,6 +493,7 @@ const CSS = `dialog.publish-dialog{max-width:min(460px,calc(100vw - 24px));max-h
 .publish-check input{width:16px;height:16px;margin:1px 0 0;flex-shrink:0;accent-color:var(--accent);cursor:pointer}
 .publish-small{margin:0;font-size:12px;color:var(--text-muted)}
 .publish-done{margin:0;font-size:15px;font-weight:700}
+.publish-cloud{display:block;color:var(--accent-text);text-decoration:underline}
 .publish-dot{display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:var(--accent);vertical-align:1px}`;
 
 /** What the page calls: window.__tinkingPublish (see the few lines in app.ts). */
