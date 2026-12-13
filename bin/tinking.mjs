@@ -18877,7 +18877,7 @@ import * as path7 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.11.0";
+var VERSION = "0.11.1";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -19731,7 +19731,7 @@ var COMMANDS = [
     kind: "shell",
     primary: true,
     summary: "Runs a command on your computer",
-    hint: "Runs a shell command on this computer when you press Run.",
+    hint: "Runs a shell command on this computer when you save it, and again when you press Run.",
     skeleton: "/sh |",
     example: "/sh git status"
   },
@@ -22408,10 +22408,13 @@ var StageChecker = class {
     if (!this.messages.includes(msg)) this.messages.push(msg);
   }
   /** Reports a field name that is not a column of the current table. */
-  column(field, current) {
-    if (!field) return;
+  column(field, current, op) {
     const cols = columnsOf(current);
     if (!cols) return;
+    if (!field) {
+      if (op) this.push(`${op} needs a column, like: ${op} ${cols[0] ?? "qty"}. Columns are: ${cols.join(", ")}.`);
+      return;
+    }
     const head = field.split(".")[0];
     if (!cols.includes(head)) {
       this.push(`No column "${head}". Columns are: ${cols.join(", ")}.`);
@@ -22658,28 +22661,28 @@ function runPipeline(pipeline, input, check2) {
       }
       case "sum": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
-        check2?.column(arg || void 0, current);
+        check2?.column(arg || void 0, current, "sum");
         const nums = extractNumbers(arr, arg || void 0);
         current = nums.reduce((a, b) => a + b, 0);
         break;
       }
       case "avg": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
-        check2?.column(arg || void 0, current);
+        check2?.column(arg || void 0, current, "avg");
         const nums = extractNumbers(arr, arg || void 0);
         current = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
         break;
       }
       case "min": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
-        check2?.column(arg || void 0, current);
+        check2?.column(arg || void 0, current, "min");
         const nums = extractNumbers(arr, arg || void 0);
         current = nums.length ? Math.min(...nums) : null;
         break;
       }
       case "max": {
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
-        check2?.column(arg || void 0, current);
+        check2?.column(arg || void 0, current, "max");
         const nums = extractNumbers(arr, arg || void 0);
         current = nums.length ? Math.max(...nums) : null;
         break;
@@ -26956,6 +26959,7 @@ function buildConditionCtx(flowInput, card) {
 var FieldRefusal = class extends Error {
 };
 var RENAME_WHILE_RUNNING = "This Field has a run in progress. Stop it or wait, then rename.";
+var PAUSED_HELD_NOTICE = "Auto-run is paused on this Field, so this was not run. The person can resume it with the Auto-run switch, or press Run on it.";
 var NO_INPUT_NOTICE = "No input. Wire a data card into this one.";
 function isInputWireKind(kind) {
   return kind === "flow" || kind === "yes" || kind === "no" || kind === "watch" || kind === "loop";
@@ -30023,8 +30027,9 @@ ${preview}`;
     const inputTargets = /* @__PURE__ */ new Set();
     const bounds = workBounds();
     const work = bounds ? { left: bounds.maxWork, patterns: true } : null;
+    const armedSet = new Set(armedWires);
     for (const w2 of doc.wires) {
-      if (isInputWireKind(w2.kind)) inputTargets.add(w2.toId);
+      if (isInputWireKind(w2.kind) && (w2.kind === "watch" || armedSet.has(w2))) inputTargets.add(w2.toId);
     }
     if (opts.resume) {
       for (const id of activeIds) {
@@ -30153,6 +30158,18 @@ ${preview}`;
           }
         }
         const flowInput = inputs.length === 0 ? void 0 : inputs.length === 1 ? inputs[0] : inputs;
+        if (opts.holdWhenPaused && doc.autoDispatchPaused && (parsed.kind === "shell" || parsed.kind === "agent")) {
+          card.status = waitsForComputer(card);
+          events.push({
+            wave,
+            cardId: card.id,
+            kind: parsed.kind,
+            status: card.status,
+            summary: PAUSED_HELD_NOTICE,
+            durationMs: 0
+          });
+          continue;
+        }
         const now = (/* @__PURE__ */ new Date()).toISOString();
         const outputBefore = card.lastOutput;
         const ranBefore = card.lastRunAt;
@@ -30428,6 +30445,7 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
     return this.executeField(fieldName, {
       targetId: opts?.targetId,
       cwd: opts?.cwd,
+      holdWhenPaused: opts?.holdWhenPaused,
       resume: false
     });
   }
@@ -44243,6 +44261,7 @@ function formatRunReport(report) {
   const lines = [];
   lines.push(`# ${BRAND_DISPLAY} Run \u2014 \`${report.field}\``);
   lines.push(`Waves executed: **${report.wavesExecuted}** (${report.events.length} events)`);
+  if (report.events.some((ev) => ev.summary === PAUSED_HELD_NOTICE)) lines.push(PAUSED_HELD_NOTICE);
   if (report.events.length > 0) {
     lines.push("", "## Execution Trace");
     for (const ev of report.events) {
@@ -44764,7 +44783,7 @@ ${widen}`);
     async (args) => {
       const fieldName = args.field || "main";
       touch(fieldName, "field_run", "working", args.targetId ?? null);
-      const report = await store.run(fieldName, { targetId: args.targetId, cwd: cwd2 });
+      const report = await store.run(fieldName, { targetId: args.targetId, cwd: cwd2, holdWhenPaused: true });
       touch(fieldName, "field_run", "active");
       onFieldChanged?.(fieldName);
       const snapshot = store.enrich(store.load(fieldName));
@@ -45638,7 +45657,7 @@ function fieldPictureSvg(p, opts = {}) {
 
 // src/cli/cloud.ts
 var DEFAULT_API = "https://tinking.app";
-var SIGN_IN_FIRST = "Sign in first: tinking login --key <your key>";
+var SIGN_IN_FIRST = "Sign in first: tinking login";
 var NEEDS_OWNER_KEY = "tinking allow needs the owner key: tinking login --key <your key> (or set TINKING_KEY).";
 var SESSION_ENDED = "Your sign-in has ended: tinking login.";
 var HANDLE_RE = /^[a-z0-9][a-z0-9-]{1,30}$/;
