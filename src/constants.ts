@@ -1,7 +1,7 @@
 export const BRAND = "tinking" as const;
 export const BRAND_DISPLAY = "Tinking" as const;
 /** The same as "version" in package.json (test/version.test.ts holds them together). */
-export const VERSION = "0.11.0" as const;
+export const VERSION = "0.11.1" as const;
 
 export const APP_URI = `ui://${BRAND}/canvas.html` as const;
 
