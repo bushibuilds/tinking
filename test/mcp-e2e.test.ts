@@ -89,9 +89,10 @@ describe("MCP E2E — bundled bin/tinking.mjs stdio server", () => {
       // What a phone has to read through before the app starts: the page as it is. Raised from 512 KiB
       // to 528 KiB on 2026-12-11 for the phone-touch work; the brotli line above (what a phone
       // downloads) is the one that counts. Raised to 536 KiB on 2026-12-12 with the brotli line, for the phone's
-      // dock (about 16 KB of page before compression).
+      // dock (about 16 KB of page before compression); to 537 KiB the same day for its second round
+      // (long press, folded kinds, one Undo for several), still under the brotli line.
       const raw = Buffer.byteLength(htmlContent.text, "utf8");
-      assert.ok(raw < 548_864, `canvas.html is ${raw} bytes, over 536 KiB`);
+      assert.ok(raw < 549_888, `canvas.html is ${raw} bytes, over 537 KiB`);
       assert.ok(htmlContent.text.includes("<title>Tinking"), "canvas.html must have <title>Tinking");
       assert.ok(htmlContent.text.includes("Tinking...."), 'canvas.html must contain "Tinking...."');
       const legacyBrand = "Field" + "work";
