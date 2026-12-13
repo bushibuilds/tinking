@@ -48,9 +48,9 @@ export function memberProposal(who: string, changed: boolean, what = "this"): st
   return `${who} ${changed ? "changed" : "wrote"} ${what}. It runs once @${LIVE?.h ?? ""} adopts it.`;
 }
 
-/** Sharing, the account, Your Fields and Popular: their own file (/app/chrome.js), loaded only on a cloud Field's page. */
+/** Sharing, the account, Your Fields and Popular: their own file (/app/chrome.js), loaded only by the site's pages (a cloud Field's, and the browser app's for Keep in my account). */
 export function loadChrome(): Promise<void> {
-  if (!__SITE__ || !LIVE) return Promise.resolve();
+  if (!__SITE__) return Promise.resolve();
   return (chromeLoad ??= new Promise<void>((done, fail) => {
     const el = document.createElement("script");
     el.src = "/app/chrome.js";

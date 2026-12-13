@@ -7219,6 +7219,7 @@ function openFieldMenu(): void {
     h("div", { class: "menu-label", text: __SITE__ && LIVE && isMember() ? `This Field: ${title}, shared with you by @${LIVE.h}` : `This Field: ${title}` }),
     ...(__SITE__ && LIVE && isMember() ? [] : [menuRow("Rename", () => void renameField())]),
     ...(__SITE__ && LIVE ? (isMember() ? [] : [shareRow()]) : [menuRow("Duplicate", () => void duplicateField())]),
+    ...(__SITE__ && !LIVE && window.__tinkingChrome ? window.__tinkingChrome.keepRows(closeFieldMenu) : []),
     menuRow("Download", () => downloadField()),
     ...publishRows(),
     ...(__SITE__ && LIVE && isMember() ? [] : [menuRow("Delete", () => void deleteField(), "danger"), backdropRow()]),
@@ -7255,6 +7256,10 @@ function openFieldMenu(): void {
   (filter ?? menu.querySelector<HTMLElement>(".menu-row.current") ?? menu.querySelector<HTMLElement>(".menu-row"))?.focus();
 }
 
+/** The browser app's page: Keep in my account (chrome.ts), its row in the Field menu once signed-in state is known. */
+function setupKeep(): void {
+  void loadChrome().then(() => window.__tinkingChrome?.setupKeep({ field: () => currentField, title: () => fieldTitle(currentField), doc: () => snapshot.doc, assetUrl: (id) => transport.getAssetUrl(id), toast: showToast, row: menuRow, ask }), () => {});
+}
 /**
  * Sharing, the account, Your Fields and Popular (a cloud Field only): chrome.ts, its own file, loaded when
  * the page opens on a cloud Field. Everything here is a few lines: the panels are all in that file.
@@ -8363,6 +8368,7 @@ async function boot(): Promise<void> {
   updateFieldButton();
   if (__SITE__) setupSite();
   if (__SITE__ && LIVE) setupChrome();
+  else if (__SITE__) setupKeep();
 
   let qField: string | undefined;
   try {
