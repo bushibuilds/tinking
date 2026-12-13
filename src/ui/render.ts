@@ -913,11 +913,13 @@ function uxSigOf(card: Card, state: RenderState): string {
 }
 
 // ---- Retained Incremental DOM Caches ----
-const mountedCards = new Map<string, { el: HTMLElement; sig: string }>();
+// One set per drawing. The canvas has one; a page that draws several Fields at once (the docs'
+// live examples) gives each its own with useRetainedDom before drawing it.
+let mountedCards = new Map<string, { el: HTMLElement; sig: string }>();
 /** Tinks that failed to draw and were told of once. */
 const warnedTinks = new Set<string>();
-const mountedBoxes = new Map<string, { el: HTMLElement; sig: string }>();
-const mountedWires = new Map<string, { g: SVGGElement; sig: string; ends?: WireEnds }>();
+let mountedBoxes = new Map<string, { el: HTMLElement; sig: string }>();
+let mountedWires = new Map<string, { g: SVGGElement; sig: string; ends?: WireEnds }>();
 
 // A line shows on the things it joins: a dot of its colour sits just inside the edge it leaves and
 // the edge it reaches, so a Tink wears the colours of its connections. Lines that share a spot share the dot.
@@ -930,7 +932,23 @@ function endsOf(curve: WireCurveResult, color: string): WireEnds {
     color,
   };
 }
-const mountedEnds = new Map<string, { el: HTMLElement; paint: string }>();
+let mountedEnds = new Map<string, { el: HTMLElement; paint: string }>();
+
+export interface RetainedDom {
+  cards: typeof mountedCards;
+  boxes: typeof mountedBoxes;
+  wires: typeof mountedWires;
+  ends: typeof mountedEnds;
+}
+/** Draws into `set` from now on (a new set when none is given); returns it. */
+export function useRetainedDom(set?: RetainedDom): RetainedDom {
+  const r = set ?? { cards: new Map(), boxes: new Map(), wires: new Map(), ends: new Map() };
+  mountedCards = r.cards;
+  mountedBoxes = r.boxes;
+  mountedWires = r.wires;
+  mountedEnds = r.ends;
+  return r;
+}
 function syncWireEnds(svg: SVGSVGElement): void {
   const world = svg.parentElement;
   if (!world) return;

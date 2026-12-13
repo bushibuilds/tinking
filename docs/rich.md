@@ -1,0 +1,199 @@
+---
+title: Rich Tinks
+summary: Fourteen commands that draw something on a Tink (an equation, code, a map, a paper, a player) and never run an AI.
+order: 37
+section: Commands
+---
+
+# Rich Tinks
+
+A rich Tink draws something: an equation, highlighted code, a map, a paper, a post, a player, a doorway to another Field. Type the command and what it needs, then save. To the engine a rich Tink is a note: it never runs anything, and its output is its text.
+
+```field
+--- area (lavender)
+/math A = \pi r^2
+--- radius
+/code ts
+const area = (r: number) => Math.PI * r ** 2;
+area(2); // 12.57
+```
+
+Both draw in this page with no network. Change the equation or the code and the Tink draws it again.
+
+## What each one needs
+
+Most rich Tinks start from a link. On your computer, Tinking fetches the link once when you save, and keeps what it found on the Tink: a title, a picture, a paper's abstract, a post's text, an article's readable text. The browser app at tinking.app/app/ fetches nothing: a link there draws only what can be read from the link itself.
+
+| Command | You type | Needs | In the browser app | An AI Tink gets |
+| --- | --- | --- | --- | --- |
+| `/math` | LaTeX | nothing | works | the LaTeX |
+| `/code` | a language, then code; or `owner/repo` | nothing for code; network for GitHub | code works; GitHub is drawn from the link alone | the code; for GitHub, its title and code or text |
+| `/portal` | a Field name | nothing | works | the `[[field:name]]` line |
+| `/sketch` | nothing | nothing | works | nothing (ink is not text) |
+| `/3d` | nothing, or `/glb` for a file | a `.glb` or `.gltf` file for `/glb` | works | the file's name and size |
+| `/voice` | nothing (records), or an audio link | a microphone | works | the transcript |
+| `/notes` | nothing (picker), a note's title, or an iCloud link | macOS and Apple Notes for the picker | no picker; paste the note or a link | the note's text |
+| `/pdf` | nothing (picker), or a PDF link | the local app to draw pages | an Open PDF button only | the PDF, where the program reads PDFs |
+| `/slides` | nothing (picker), or a Google Docs or Slides link | a `.pptx`, `.key`, `.docx` or `.pages` file | files work; Google links are drawn from the link alone | the file's name; for Google, its text |
+| `/cite` | an arXiv id, a DOI, a PubMed id | network | drawn from the id alone | the citation and abstract |
+| `/map` | `lat, lon (Label)`, a place, a map link | network for the map tiles | coordinates and links work; a place name is not looked up | the place and its coordinates |
+| `/social` | a post's link | network | drawn from the link alone | the post's text |
+| `/music` | a Spotify, SoundCloud or Apple Podcasts link | network | the player works | the title |
+| `/web` | a web address | network | a plain link | the article's readable text |
+
+"An AI Tink gets" is what goes into the prompt of an [/ai Tink](ai.md) that sees this Tink, on top of the Tink's own text. The extras from a link (abstract, post text, article text, GitHub code) go only from a Tink you wrote or adopted; from anyone else's Tink, only its text goes. See [What the AI sees](ai-sees.md).
+
+Saving in the editor turns most commands into the plain text they stand for: `/math` becomes a `$$` block, `/code ts` a code block, `/map 38.72, -9.14` a `📍` line, `/web example.com` the address. The Tink keeps reading the same way if you edit that text by hand.
+
+## /math
+
+<!-- command: math -->
+
+Write LaTeX after `/math`. It is drawn as an equation, by Tinking's own LaTeX reader into MathML, with nothing loaded from the network. Saving turns `/math x` into a `$$` block; if what you wrote already has a `$`, it is kept as it is.
+
+```field
+--- growth
+/math P = P_0 \left(1 + \frac{r}{n}\right)^{nt}
+```
+
+## /code
+
+<!-- command: code -->
+
+Put the language after `/code` and the code on the lines below. It is drawn with syntax colours by Tinking's own highlighter, offline. With no language, it is `ts`. Saving turns it into a fenced code block.
+
+```field
+--- check (sky)
+/code sh
+git status --short
+git log --oneline -3
+```
+
+`/code owner/repo`, `/code owner/repo#12` or a github.com link becomes a GitHub Tink: a repository, issue, pull request or file, fetched from GitHub on your computer. `/github` and `/gh` always mean GitHub.
+
+## /portal
+
+<!-- command: portal -->
+
+`/portal ideas` makes a doorway to the Field named `ideas`, drawn as a small picture of that Field with its counts of Tinks, boxes and wires. Opening the doorway takes you there, and makes the Field if it does not exist. Saved with no name, it asks which Field. The name is made lower-case with dashes, and the Tink's text becomes `[[field:ideas]]`.
+
+## /sketch
+
+<!-- command: sketch -->
+
+Saving `/sketch` (or `/draw`, `/whiteboard`) makes no Tink. It turns on drawing: draw freehand anywhere on the Field, and press Esc or Done when finished. You can also press D. The ink belongs to the Field, not to a Tink, so no AI Tink reads it.
+
+## /3d
+
+<!-- command: 3d -->
+
+Saving `/3d` drops a spinning 3D Tink, made in the page. `/glb` or `/model` opens a file picker for a `.glb` or `.gltf` model, drawn by Tinking's own WebGL viewer. An AI Tink gets only the file's name, type and size.
+
+## /voice
+
+<!-- command: voice -->
+
+Saving `/voice` (or `/mic`, `/record`) starts recording from your microphone. The Tink shows a waveform and a transcript, made as you speak by the browser's own speech recognition where the browser has it. `/audio` opens a file picker for an audio file; `/voice` followed by a link to an audio file keeps the link.
+
+The transcript is part of the Tink: an AI Tink that sees it gets the transcript, and a note with a recording passes the transcript on as its output.
+
+## /notes
+
+<!-- command: notes -->
+
+Saving `/notes` with nothing after it opens a list of your Apple Notes, read from the Notes app on your Mac. Pick one and its text is copied into the Tink, with its title, folder and date. `/notes Groceries` looks up the note named Groceries. A shared icloud.com/notes link is kept as a link and drawn as a note card.
+
+The list works only in the app on a Mac. Elsewhere, and in the browser app, there is no list: paste the note's text or its iCloud link instead. The copy does not follow later changes in Notes.
+
+## /pdf
+
+<!-- command: pdf -->
+
+Saving `/pdf` opens a file picker for a PDF; `/pdf` followed by a link keeps the link and fetches the PDF. The Tink shows its pages, drawn by the local app, with Highlight & Quote to pull a passage out as a Tink of its own.
+
+In the browser app the Tink shows an Open PDF button, and quotes cannot be pulled out.
+
+A PDF goes to an AI run as a file where the program reads PDFs (Claude Code). See [Claude Code, Codex and Antigravity](harnesses.md#pictures-and-pdfs).
+
+## /slides
+
+<!-- command: slides -->
+
+Saving `/slides` opens a file picker for a `.pptx`, `.key`, `.docx` or `.pages` file, drawn as a strip of pages in the page itself. A Google Docs or Slides link is kept as a link; on your computer its text is fetched and kept for AI Tinks. The text inside an uploaded file is not given to an AI, only its name and type.
+
+## /cite
+
+<!-- command: cite -->
+
+`/cite` takes:
+
+| You type | Becomes |
+| --- | --- |
+| `/cite 1706.03762` or `/arxiv 1706.03762` | arxiv.org/abs/1706.03762 |
+| `/cite 10.1038/nature14539` or `/doi ...` | doi.org/10.1038/nature14539 |
+| `/pubmed 12345678` or `/cite pmid:12345678` | pubmed.ncbi.nlm.nih.gov/12345678/ |
+| `/cite` and any other link | that link |
+
+On your computer the paper's authors, year, venue, abstract and BibTeX are fetched from arXiv, Crossref or PubMed. In the browser app the Tink is drawn from the id alone.
+
+## /map
+
+<!-- command: map -->
+
+`/map 38.7223, -9.1393 (Lisbon)` draws a street map with a pin. `/map` also takes a Google Maps, Apple Maps or OpenStreetMap link, or a place name, which becomes an OpenStreetMap search link and is looked up on your computer. Map tiles come from openstreetmap.org, so the map needs the network.
+
+A line in any note that starts with `📍` and coordinates draws a map too.
+
+## /social
+
+<!-- command: social -->
+
+Paste a link to a post on X, Bluesky, Reddit, TikTok or Instagram. On your computer the post's author, text and pictures are fetched from the site. In the browser app the Tink is drawn from the link alone: the site and the handle, without the text.
+
+## /music
+
+<!-- command: music -->
+
+Paste a Spotify, SoundCloud or Apple Podcasts link. The Tink shows the site's own player, which plays inline. On your computer the title and cover are fetched too.
+
+## /web
+
+<!-- command: web -->
+
+Paste a web address (`https://` is added if you leave it out). On your computer, Tinking fetches the page once, shows its title, description and picture, and keeps up to 10,000 characters of the article's readable text on the Tink. An AI Tink that sees it gets that text, so it can read the article without fetching it. In the browser app the address stays a plain link.
+
+## Tinks with no command
+
+A Tink with no command is a note. Notes draw a few things on their own.
+
+### Checklists
+
+Lines that start with `- [ ]` are boxes you can tick; `- [x]` is ticked. A note with a checklist passes its text and its items on, and a `dep` wire from it holds the next Tink until every box is ticked.
+
+### Math
+
+`$...$` is math inside a line; `$$...$$` on lines of its own is an equation on its own line. `\(...\)` and `\[...\]` work too. They are drawn the same way as `/math`, offline.
+
+```field
+--- plan
+Savings plan
+- [x] pick the rate: $r = 4\%$
+- [ ] pick the years: $t = 10$
+$$
+A = P\,(1 + r\,t)
+$$
+--- total (sage)
+/compute calc 1000 * (1 + 0.04 * 10)
+---
+plan -dep-> total
+```
+
+The `/compute` waits while a box in the plan is open. Tick the second box: it runs and shows the total.
+
+### Links
+
+A web address on a line of its own is fetched on your computer and drawn as a preview: a page, a picture, a video (YouTube, Vimeo, Loom or a file), a PDF, an audio file, or a post, paper, map or player as above. In the browser app, pictures, videos and audio files with a direct address still show; other links show what can be read from the address.
+
+### Files
+
+Drop a file on the Field to attach it to a new Tink: a picture, a video, audio, a 3D model, a document or any other file. The text of a plain-text file (`.md`, `.txt`, `.csv`, `.tsv`, `.json`, `.html`, code files and the like) is kept with it, up to 24,000 characters, for AI Tinks that see it. A note holding a `.csv`, `.tsv` or `.json` file passes the file's data on (a table, for CSV and TSV), so a [/compute](compute.md) wired after it can work on it.

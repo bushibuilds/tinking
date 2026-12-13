@@ -51,6 +51,11 @@ function target(kind: "view" | "import"): ViewTarget | null {
 
 export const VIEW: ViewTarget | null = __SITE__ ? target("view") : null;
 export const IMPORT: ViewTarget | null = __SITE__ && !VIEW ? target("import") : null;
+/**
+ * `#open=<a Field file, base64url>`: "Open in Tinking" on a docs example. Anyone can make such a link,
+ * so the file arrives as any file someone hands you does (importField): every Tink a proposal.
+ */
+export const OPEN: string | null = __SITE__ && !VIEW && !IMPORT ? (/^#open=([\w-]{8,})$/.exec(location.hash)?.[1] ?? null) : null;
 /** At `#view=` with no parent window: a shared Field is only ever drawn inside the link page. */
 export const VIEW_TOP = Boolean(VIEW) && window.parent === window;
 export const viewInfo: ViewInfo = { title: "", by: "", order: [], failed: false, shared: new Set() };
@@ -524,6 +529,29 @@ function guardInputs(): void {
 }
 
 /** Make it yours, the receiving side: copies the shared Field into this browser as a new Field. */
+/** Opens `#open=`'s Field as a new Field of this browser; its id, or null. */
+export async function runOpen(
+  b64: string,
+  call: (payload: { action: "import_field"; field: string; text: string; to: string }) => Promise<Record<string, unknown>>,
+  toast: (m: string) => void,
+): Promise<string | null> {
+  let id: string | null = null;
+  try {
+    const bin = atob(b64.replace(/-/g, "+").replace(/_/g, "/"));
+    const text = new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+    const reply = await call({ action: "import_field", field: "main", text, to: "Example" });
+    if (typeof reply.refused === "string") toast(reply.refused);
+    else {
+      id = typeof reply.field === "string" ? reply.field : null;
+      toast("Opened as a new Field. Adopt its Tinks to let them run.");
+    }
+  } catch {
+    toast("That link does not hold a Field.");
+  }
+  history.replaceState(history.state, "", location.pathname + location.search);
+  return id;
+}
+
 export async function runImport(
   t: ViewTarget,
   call: (payload: { action: "import_published"; field: string; text: string; to: string }) => Promise<Record<string, unknown>>,
