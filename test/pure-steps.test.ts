@@ -12,7 +12,7 @@ import { FieldStore } from "../src/engine/index.js";
 import { setWorkBounds, PATTERN_NEEDS_COMPUTER, UNTRUSTED_PATTERN_NOTE, type PatternMatcher } from "../src/engine/work.js";
 
 const NOTE = "Stopped: too much to work out here. Run it on your computer.";
-const PURE = { maxSteps: 200, maxWork: 500_000, maxText: 60_000, stopNote: NOTE };
+const PURE = { maxSteps: 200, maxWork: 600_000, maxText: 60_000, stopNote: NOTE };
 const AI = "agent:test";
 /** A stand-in for the host's matcher: the platform's answer on plain patterns, counted; the rest refused. */
 const calls: string[] = [];
@@ -22,7 +22,7 @@ const MATCH: PatternMatcher = (p, t, max) => {
   if (/\([^)]*[+*]\)[+*]/.test(p) || p.length * (t.length + 1) > max) return { refused: "too-much" };
   return { found: new RegExp(p).test(t), steps: p.length * (t.length + 1) };
 };
-const BOUNDS = { maxWork: 500_000, stopNote: NOTE, match: MATCH };
+const BOUNDS = { maxWork: 600_000, stopNote: NOTE, match: MATCH };
 
 function withStore(fn: (store: FieldStore) => Promise<void>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tk-pure-"));

@@ -570,7 +570,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
     const op = match[1]!.toLowerCase();
     const arg = (match[2] ?? "").trim();
     // Where work is counted (work.ts): a step reads its whole input once (a sort, its keys more: below);
-    // a filter, a map or a calc copies each row into its names once more, four units a name.
+    // a filter, a map or a calc copies each row into its names once more, twelve units a name.
     spendWork(256);
     readValue(current, op === "filter" || op === "map" || op === "calc" ? 2 : 1);
     if (op === "filter" || op === "map" || op === "calc") spendNames(current);

@@ -136,7 +136,7 @@ export function readValue(v: unknown, times = 1): void {
   spendWork(times * (nodes + Math.ceil(chars / 64)));
 }
 
-/** Rows copied into an expression's names (where work is counted): four units a name. */
+/** Rows copied into an expression's names (where work is counted): twelve units a name. */
 export function spendNames(v: unknown): void {
   if (!active) return;
   const rows = Array.isArray(v) ? v : [v];
@@ -144,11 +144,11 @@ export function spendNames(v: unknown): void {
   for (const r of rows) {
     if (r !== null && typeof r === "object" && !Array.isArray(r)) for (const _ in r) names++;
     if (names >= 4096) {
-      spendWork(names * 4);
+      spendWork(names * 12);
       names = 0;
     }
   }
-  spendWork(names * 4);
+  spendWork(names * 12);
 }
 
 /**
