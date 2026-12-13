@@ -87,7 +87,7 @@ describe("pure steps", () => {
     });
   });
 
-  it("past the work budget the run stops where it was and says so; nothing after it changes", async () => {
+  it("past the work budget the run stops where it was and says so; what it did not reach says so too", async () => {
     await withStore(async (store) => {
       const rows = Array.from({ length: 2000 }, (_, i) => `r${i},${i}`).join("\n");
       store.batch("w", {
@@ -99,6 +99,11 @@ describe("pure steps", () => {
       assert.equal(cardOf(store, "w", "d").status, "ran");
       assert.equal(cardOf(store, "w", "a").meta?.notice, NOTE, "the filter over 2,000 rows is past what is left of 90,000 units");
       assert.notEqual(cardOf(store, "w", "z").status, "ran");
+      // What the run did not reach says so too: its old output is not left looking current.
+      for (const id of ["b", "z"]) {
+        assert.equal(cardOf(store, "w", id).meta?.notice, NOTE, id);
+        assert.equal(cardOf(store, "w", id).lastOutput, null, id);
+      }
     });
   });
 
@@ -189,6 +194,32 @@ describe("pure steps", () => {
       const counted = JSON.stringify(withWorkGuard({ left: 1e12, patterns: true }, () => runComputePipeline(pipe, input)));
       assert.equal(counted, local, pipe);
     }
+  });
+
+  it("a filter or map reads a row's names where they are: the row's own names first, then row, value, index; any width", () => {
+    const rows = [{ value: 5, index: 9, row: 1, text: "own", c: 2 }, { c: 3 }, { c: 4, "two words": 1 }];
+    const cases: Array<[string, unknown]> = [
+      ["filter value == 5 and index == 9 and row == 1", rows],
+      ["filter index == 1", rows],
+      ['filter contains("own")', rows],
+      ["map z = c * 2 + index | pick z", rows],
+      ["map value", rows],
+      ["filter value > 3", [3, 4, 5]],
+      ["map value * index", [3, 4, 5]],
+      ["filter c > 2 | map z = c | filter z == 4", rows],
+      ["filter constructor == 1", rows],
+      ["filter toString == 1", rows],
+    ];
+    const wide = Array.from({ length: 40 }, (_, r) => Object.fromEntries(Array.from({ length: 300 }, (_, i) => ["c" + i, (r * i) % 7])));
+    cases.push(["filter c1 > 2 | filter c299 < 5 | map s = c1 + c299 | sum s", wide]);
+    for (const [pipe, input] of cases) {
+      const local = JSON.stringify(runComputePipeline(pipe, input));
+      for (let k = 0; k < 2; k++) {
+        const counted = JSON.stringify(withWorkGuard({ left: 1e12, patterns: true }, () => runComputePipeline(pipe, input)));
+        assert.equal(counted, local, pipe);
+      }
+    }
+    assert.equal(JSON.stringify(runComputePipeline("filter value == 5 and index == 9", rows)), JSON.stringify([rows[0]]));
   });
 
   it("a /compute holds 100 steps at most where work is counted; 100 cheap steps on long rows cost what they touch", async () => {

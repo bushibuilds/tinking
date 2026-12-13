@@ -5470,7 +5470,24 @@ export class FieldStore {
           ? { left: bounds.maxWork, patterns: true }
           : null;
 
-      for (const id of topoOrder) {
+      // When the run stops on its bounds, every Tink it did not reach that works something out says so,
+      // so the person can see which outputs are old (a note or a command is left as it is).
+      const markNotReached = (from: number, note: string) => {
+        for (let k = from; k < topoOrder.length; k++) {
+          const rid = topoOrder[k]!;
+          if (opts.excludeRootFromReRun && rootSet.has(rid)) continue;
+          const rp = parsedMap.get(rid)!;
+          const works = rp.kind === "compute" || rp.kind === "condition" || (rp.kind === "data" && !rp.dataFile);
+          if (!works || held.has(rid)) continue;
+          if (pure && armedWires.some((w) => w.toId === rid && held.has(w.fromId))) continue;
+          const rc = cardMap.get(rid)!;
+          setCardNotice(rc, note);
+          updatedCardIds.push(rc.id);
+          mutated = true;
+        }
+      };
+      for (let at = 0; at < topoOrder.length; at++) {
+        const id = topoOrder[at]!;
         if (opts.excludeRootFromReRun && rootSet.has(id)) continue;
         const card = cardMap.get(id)!;
         const parsed = parsedMap.get(id)!;
@@ -5488,6 +5505,7 @@ export class FieldStore {
             setCardNotice(card, pure.stopNote);
             updatedCardIds.push(card.id);
             mutated = true;
+            markNotReached(at + 1, pure.stopNote);
             break;
           }
           const own = ((t) => t === "owner" || t === "adopted")(computeCardTrust(card, parsed));
@@ -6045,7 +6063,10 @@ export class FieldStore {
         } finally {
           if (work) setWorkGuard(prevGuard ?? null);
         }
-        if (stopRun) break;
+        if (stopRun) {
+          markNotReached(at + 1, stopNote);
+          break;
+        }
         if (card.lastOutput !== outputBefore || card.lastRunAt !== ranBefore) {
           markFinishedStep(card, parsed.kind, inputCards);
         }

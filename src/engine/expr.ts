@@ -103,6 +103,29 @@ export function closestWord(word: string, candidates: readonly string[]): string
   return best;
 }
 
+/**
+ * An expression read once is kept (a few at a time), so a filter or map over many rows does not read its
+ * text again for every row. Tokens are never changed once made; what tokenizing skipped is kept with them.
+ */
+const readExprs = new Map<string, { tokens: Token[]; skipped: string[] }>();
+
+/** The tokens of an expression, read once and kept: the first reading pays for its characters, every later one for its tokens. */
+function readExpr(input: string, diag?: ExprDiagnostics | null): Token[] {
+  const kept = readExprs.get(input);
+  if (kept) {
+    spendWork(8 + kept.tokens.length * 2); // walked again
+    if (diag) diag.skippedChars.push(...kept.skipped);
+    return kept.tokens;
+  }
+  spendWork(16 + input.length * 4); // read and parsed
+  const skipped: { skippedChars: string[] } = { skippedChars: [] };
+  const tokens = tokenize(input, skipped as ExprDiagnostics);
+  if (readExprs.size >= 32) readExprs.clear();
+  readExprs.set(input, { tokens, skipped: skipped.skippedChars });
+  if (diag) diag.skippedChars.push(...skipped.skippedChars);
+  return tokens;
+}
+
 function tokenize(input: string, diag?: ExprDiagnostics | null): Token[] {
   const tokens: Token[] = [];
   let i = 0;
@@ -221,15 +244,35 @@ function tokenize(input: string, diag?: ExprDiagnostics | null): Token[] {
   return tokens;
 }
 
-function getDefaultText(ctx: Record<string, unknown>): string {
-  if (typeof ctx.text === "string") return ctx.text;
-  if (typeof ctx.value === "string") return ctx.value;
-  if (ctx.value !== undefined) {
+/**
+ * A row's names, read where they are: an expression's names are the row's own names first, then the
+ * ones beside it (`row`, `value`, `index`). The row is never copied to make them names, so a wide row
+ * costs no more to read than a narrow one.
+ */
+export const ROW_NAMES: unique symbol = Symbol("row names");
+type Scope = Record<string, unknown> & { [ROW_NAMES]?: Record<string, unknown> };
+
+function hasName(ctx: Scope, name: string): boolean {
+  const row = ctx[ROW_NAMES];
+  return (row !== undefined && Object.prototype.hasOwnProperty.call(row, name)) || Object.prototype.hasOwnProperty.call(ctx, name);
+}
+
+function nameOf(ctx: Scope, name: string): unknown {
+  const row = ctx[ROW_NAMES];
+  return row !== undefined && Object.prototype.hasOwnProperty.call(row, name) ? row[name] : ctx[name];
+}
+
+function getDefaultText(ctx: Scope): string {
+  const text = nameOf(ctx, "text");
+  if (typeof text === "string") return text;
+  const value = nameOf(ctx, "value");
+  if (typeof value === "string") return value;
+  if (value !== undefined) {
     try {
-      return textOf(countedJson(ctx.value));
+      return textOf(countedJson(value));
     } catch (err) {
       if (err instanceof WorkStopped) throw err;
-      return textOf(ctx.value);
+      return textOf(value);
     }
   }
   try {
@@ -621,7 +664,7 @@ class ExprParser {
       const first = segments[0]!;
       if (FORBIDDEN_PROPS.has(first)) return undefined;
 
-      if (!Object.prototype.hasOwnProperty.call(this.ctx, first)) {
+      if (!hasName(this.ctx, first)) {
         if (this.diag && first.toLowerCase() !== "and" && first.toLowerCase() !== "or" && first.toLowerCase() !== "not") {
           this.diag.unresolved.add(first);
         }
@@ -631,7 +674,7 @@ class ExprParser {
         return undefined;
       }
 
-      let cur: unknown = this.ctx[first];
+      let cur: unknown = nameOf(this.ctx, first);
       for (let i = 1; i < segments.length; i++) {
         const seg = segments[i]!;
         if (FORBIDDEN_PROPS.has(seg) || cur == null || typeof cur !== "object") {
@@ -655,8 +698,7 @@ class ExprParser {
 }
 
 export function evaluateExpr(expr: string, ctx: Record<string, unknown> = {}): unknown {
-  spendWork(16 + expr.length * 3); // where work is counted: read and parsed once more each time
-  const tokens = tokenize(expr);
+  const tokens = readExpr(expr);
   const parser = new ExprParser(tokens, ctx);
   return unwrap(parser.parse());
 }
@@ -671,9 +713,8 @@ export function evaluateExprChecked(
   ctx: Record<string, unknown>,
   diag: ExprDiagnostics,
 ): unknown {
-  spendWork(16 + expr.length * 3); // where work is counted: read and parsed once more each time
   try {
-    const tokens = tokenize(expr, diag);
+    const tokens = readExpr(expr, diag);
     if (diag.skippedChars.length > 0) {
       pushDiag(diag, `Could not read "${expr.trim()}": unexpected "${diag.skippedChars[0]}".`);
       diag.skippedChars.length = 0;

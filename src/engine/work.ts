@@ -226,9 +226,9 @@ export function countedNumber(v: unknown): number {
 }
 
 /**
- * A row copied into an expression's names, or spread into a new row (where work is counted): three units a
- * name, twelve a name in a row of more than 64 names (an object that large is slow to copy). The count of
- * a row's names is kept, so a row read by many steps is counted once.
+ * A row spread into a new row or a calc's names (where work is counted): four units a name, twelve a name
+ * in a row of more than 64 names (an object that large is slow to copy). A filter or map reads a row's
+ * names where they are and pays nothing here. The count of a row's names is kept, not counted again.
  */
 export function spendRowNames(r: unknown): void {
   if (!active || r === null || typeof r !== "object" || Array.isArray(r)) return;
@@ -238,7 +238,7 @@ export function spendRowNames(r: unknown): void {
     for (const _ in r) names++;
     nameCounts.set(r, names);
   }
-  spendWork(names > 64 ? names * 12 : names * 3);
+  spendWork(names > 64 ? names * 12 : names * 4);
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   evaluatePredicate,
   newExprDiagnostics,
   type ExprDiagnostics,
+  ROW_NAMES,
 } from "./expr.js";
 import { readAssetBuffer } from "./media.js";
 import { countedJson, countedNumber, countedString, makeChars, MAX_STEPS, readChars, SORT_TEXT_UNITS, spendRowNames, spendWork, TOO_MANY_STEPS, workCounted, WorkStopped } from "./work.js";
@@ -15,6 +16,13 @@ const FORBIDDEN_PROPS = new Set(["__proto__", "constructor", "prototype"]);
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** What an expression in a filter or map sees for one row: the row's own names, then `row`, `value`, `index`. */
+function rowScope(item: unknown, index: number): Record<string, unknown> {
+  const ctx: Record<string | symbol, unknown> = { row: item, value: item, index };
+  if (isPlainObject(item)) ctx[ROW_NAMES] = item;
+  return ctx as Record<string, unknown>;
 }
 
 function coerceScalar(raw: string): unknown {
@@ -624,13 +632,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
         const before = current;
         current = arr.filter((item, index) => {
           spendWork(1);
-          spendRowNames(item);
-          const ctx: Record<string, unknown> = {
-            row: item,
-            value: item,
-            index,
-            ...(isPlainObject(item) ? item : {}),
-          };
+          const ctx = rowScope(item, index);
           return diag ? Boolean(evaluateExprChecked(arg, ctx, diag)) : evaluatePredicate(arg, ctx);
         });
         if (check && diag) check.names(diag, before, ROW_CTX_NAMES);
@@ -709,15 +711,10 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
           const expr = assignMatch[2]!.trim();
           current = arr.map((item, index) => {
             spendWork(2);
-            spendRowNames(item);
-            const ctx: Record<string, unknown> = {
-              row: item,
-              value: item,
-              index,
-              ...(isPlainObject(item) ? item : {}),
-            };
+            const ctx = rowScope(item, index);
             const val = ev(expr, ctx);
             if (isPlainObject(item)) {
+              spendRowNames(item); // copied into the new row
               return { ...item, [fieldName]: val };
             }
             return { value: item, [fieldName]: val };
@@ -725,13 +722,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
         } else {
           current = arr.map((item, index) => {
             spendWork(1);
-            spendRowNames(item);
-            const ctx: Record<string, unknown> = {
-              row: item,
-              value: item,
-              index,
-              ...(isPlainObject(item) ? item : {}),
-            };
+            const ctx = rowScope(item, index);
             return ev(arg, ctx);
           });
         }
