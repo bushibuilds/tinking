@@ -67,6 +67,7 @@ import type {
   Wire,
 } from "../types.js";
 import { loadDataCard, parseStructuredText, runComputePipelineChecked } from "./compute.js";
+import { countedJson, countedString, setWorkGuard, spendOutput, spendWork, TINK_WORK, usesPattern, workBounds, WorkStopped, UNTRUSTED_PATTERN_NOTE, type WorkGuard } from "./work.js";
 import { evaluateExprChecked, evaluatePredicate, newExprDiagnostics } from "./expr.js";
 import { getHarnessCatalog, isSafeSessionId, resolveAgentConfig } from "./harnesses.js";
 import {
@@ -763,9 +764,10 @@ function buildConditionCtx(
         ? ""
         : (() => {
             try {
-              return JSON.stringify(flowInput);
-            } catch {
-              return String(flowInput);
+              return countedJson(flowInput);
+            } catch (err) {
+              if (err instanceof WorkStopped) throw err;
+              return countedString(flowInput);
             }
           })();
   const count = Array.isArray(flowInput)
@@ -4709,6 +4711,10 @@ export class FieldStore {
     // Cards that cannot run yet (no input): they stay idle and are not retried this run.
     const noticed = new Set<string>();
     const inputTargets = new Set<string>();
+    // A host that keeps Fields for people sets standing bounds: one budget of work for this run, and the
+    // person's patterns bounded. On a person's own computer there are none and nothing here changes.
+    const bounds = workBounds();
+    const work: WorkGuard | null = bounds ? { left: bounds.maxWork, patterns: true } : null;
     for (const w of doc.wires) {
       if (isInputWireKind(w.kind)) inputTargets.add(w.toId);
     }
@@ -4885,8 +4891,10 @@ export class FieldStore {
         const now = new Date().toISOString();
         const outputBefore = card.lastOutput;
         const ranBefore = card.lastRunAt;
+        const prevGuard = work ? setWorkGuard(work) : undefined;
 
         try {
+          spendWork(TINK_WORK);
           switch (parsed.kind) {
             case "idea": {
               let out: unknown =
@@ -5074,9 +5082,17 @@ export class FieldStore {
             default:
               break;
           }
+          // Where work is counted: a new output is written out (stored, sent, compared), paid by its size.
+          if (work && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
         } catch (err) {
           card.status = "error";
-          card.lastError = err instanceof Error ? err.message : String(err);
+          if (work && err instanceof WorkStopped && err.reason === "budget") card.lastOutput = null;
+          card.lastError =
+            work && err instanceof WorkStopped && err.reason === "budget"
+              ? bounds!.stopNote
+              : err instanceof Error ? err.message : String(err);
+        } finally {
+          if (work) setWorkGuard(prevGuard ?? null);
         }
         if (card.lastOutput !== outputBefore || card.lastRunAt !== ranBefore) {
           markFinishedStep(card, parsed.kind, inputCards);
@@ -5213,6 +5229,21 @@ export class FieldStore {
       supervisor?: DispatchSupervisor;
       epochId?: string;
       excludeRootFromReRun?: boolean;
+      /**
+       * Pure steps only (a Field kept in the cloud, after an AI's change): notes, tables (`/data`
+       * without a file), `/compute`, `?` and the state of an `/ask` are worked out; they need no
+       * computer and touch nothing outside the Field, so they are worked out whoever wrote them.
+       * Every other Tink (a command, an AI, a chat, a file) is left exactly as it is, and so is
+       * everything downstream of it: the run stops there. It spreads only along wires the person made
+       * or armed (an agent's `context` wire, live elsewhere, does not carry it).
+       * Bounded by counted work, never by a clock (work.ts): at most `maxSteps` Tinks and `maxWork`
+       * units (rows visited, expressions evaluated, templates filled, table text read); past either,
+       * the Tink it reached says `stopNote` and nothing after it changes. A `/data` longer than
+       * `maxText` characters is left for a computer. A `?` or `/compute` that uses a pattern and that
+       * the person neither wrote nor adopted is not worked out (UNTRUSTED_PATTERN_NOTE), nor what
+       * follows it; the person's own patterns run bounded (unsafePattern).
+       */
+      pure?: { maxSteps: number; maxWork: number; maxText: number; stopNote: string };
     },
   ): Promise<{ updatedCardIds: string[]; dispatchedCardIds: string[] }> {
     const cwd = opts.cwd ? path.resolve(opts.cwd) : hostCwd();
@@ -5257,7 +5288,9 @@ export class FieldStore {
       const wireArmedCache = new Map<string, boolean>();
       const isWireArmed = (w: Wire): boolean => {
         if (w.kind === "loop") return false;
-        if (w.kind === "context" || w.author === "user") return true;
+        if (w.author === "user") return true;
+        // A context wire is live as soon as it is made, except that a pure run does not spread along an agent's.
+        if (w.kind === "context" && !opts.pure) return true;
         if (!w.armedHash) return false;
         const cached = wireArmedCache.get(w.id);
         if (cached !== undefined) return cached;
@@ -5423,12 +5456,76 @@ export class FieldStore {
 
       const disabledWireIds = new Set<string>();
       let mutated = false;
+      // Pure steps only: the Tinks left as they are (they need a computer, or follow one), and the count.
+      const pure = opts.pure;
+      const held = new Set<string>();
+      let pureSteps = 0;
+      // Counted work: the pure run's (patterns only for the person's own Tinks), or the standing bounds of
+      // a host that keeps Fields for people (the person's own patterns, bounded). Neither on their computer.
+      const bounds = pure ? null : workBounds();
+      const stopNote = pure ? pure.stopNote : bounds?.stopNote ?? "";
+      const work: WorkGuard | null = pure
+        ? { left: pure.maxWork, patterns: false }
+        : bounds
+          ? { left: bounds.maxWork, patterns: true }
+          : null;
 
-      for (const id of topoOrder) {
+      // When the run stops on its bounds, every Tink it did not reach that works something out says so,
+      // so the person can see which outputs are old (a note or a command is left as it is).
+      const markNotReached = (from: number, note: string) => {
+        for (let k = from; k < topoOrder.length; k++) {
+          const rid = topoOrder[k]!;
+          if (opts.excludeRootFromReRun && rootSet.has(rid)) continue;
+          const rp = parsedMap.get(rid)!;
+          const works = rp.kind === "compute" || rp.kind === "condition" || (rp.kind === "data" && !rp.dataFile);
+          if (!works || held.has(rid)) continue;
+          if (pure && armedWires.some((w) => w.toId === rid && held.has(w.fromId))) continue;
+          const rc = cardMap.get(rid)!;
+          setCardNotice(rc, note);
+          updatedCardIds.push(rc.id);
+          mutated = true;
+        }
+      };
+      for (let at = 0; at < topoOrder.length; at++) {
+        const id = topoOrder[at]!;
         if (opts.excludeRootFromReRun && rootSet.has(id)) continue;
         const card = cardMap.get(id)!;
         const parsed = parsedMap.get(id)!;
         if (parsed.kind === "result") continue;
+        if (pure) {
+          const after = armedWires.some((w) => w.toId === id && held.has(w.fromId));
+          const isPure =
+            parsed.kind === "idea" || parsed.kind === "compute" || parsed.kind === "condition" || parsed.kind === "ask" ||
+            (parsed.kind === "data" && !parsed.dataFile);
+          if (after || !isPure) {
+            held.add(id);
+            continue;
+          }
+          if (++pureSteps > pure.maxSteps) {
+            setCardNotice(card, pure.stopNote);
+            updatedCardIds.push(card.id);
+            mutated = true;
+            markNotReached(at + 1, pure.stopNote);
+            break;
+          }
+          const own = ((t) => t === "owner" || t === "adopted")(computeCardTrust(card, parsed));
+          // A pattern nobody adopted never runs: left as it is, said why, and nothing after it changes.
+          if ((parsed.kind === "compute" || parsed.kind === "condition") && !own && usesPattern(parsed.body)) {
+            setCardNotice(card, UNTRUSTED_PATTERN_NOTE);
+            held.add(id);
+            updatedCardIds.push(card.id);
+            mutated = true;
+            continue;
+          }
+          if (parsed.kind === "data" && card.text.length > pure.maxText) {
+            setCardNotice(card, `This table is longer than ${pure.maxText.toLocaleString("en-US")} characters: it is worked out on a computer.`);
+            held.add(id);
+            updatedCardIds.push(card.id);
+            mutated = true;
+            continue;
+          }
+          work!.patterns = own;
+        }
 
         // Check if exclusive branch was disabled by an upstream condition
         const incomingExec = armedWires.filter(
@@ -5451,6 +5548,7 @@ export class FieldStore {
 
         const trust = computeCardTrust(card, parsed);
         if (
+          !pure &&
           parsed.isActionable &&
           (trust === "proposal" || trust === "changed_since_adopted")
         ) {
@@ -5528,8 +5626,12 @@ export class FieldStore {
         const stepStart = Date.now();
         const outputBefore = card.lastOutput;
         const ranBefore = card.lastRunAt;
+        // A pure run counts this Tink's work (work.ts); the pure kinds do all of it before any await.
+        const prevGuard = work ? setWorkGuard(work) : undefined;
+        let stopRun = false;
 
         try {
+          spendWork(TINK_WORK);
           switch (parsed.kind) {
             case "idea": {
               let out: unknown =
@@ -5937,11 +6039,33 @@ export class FieldStore {
             default:
               break;
           }
+          // Where work is counted: a new output is written out (stored, sent, compared), paid by its size.
+          if (work && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
         } catch (err) {
-          card.status = "error";
-          card.lastError = err instanceof Error ? err.message : String(err);
+          if (work && err instanceof WorkStopped) {
+            // Counted runs only: out of work (the run stops here), a pattern nobody adopted, or one refused.
+            if (err.reason === "budget") {
+              setCardNotice(card, stopNote);
+              stopRun = true;
+            } else if (err.reason === "untrusted-pattern") {
+              setCardNotice(card, UNTRUSTED_PATTERN_NOTE);
+              held.add(id);
+            } else {
+              card.status = "error";
+              card.lastError = err.message;
+            }
+          } else {
+            card.status = "error";
+            card.lastError = err instanceof Error ? err.message : String(err);
+          }
           updatedCardIds.push(card.id);
           mutated = true;
+        } finally {
+          if (work) setWorkGuard(prevGuard ?? null);
+        }
+        if (stopRun) {
+          markNotReached(at + 1, stopNote);
+          break;
         }
         if (card.lastOutput !== outputBefore || card.lastRunAt !== ranBefore) {
           markFinishedStep(card, parsed.kind, inputCards);

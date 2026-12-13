@@ -7,13 +7,22 @@ import {
   evaluatePredicate,
   newExprDiagnostics,
   type ExprDiagnostics,
+  ROW_NAMES,
 } from "./expr.js";
 import { readAssetBuffer } from "./media.js";
+import { countedJson, countedNumber, countedString, makeChars, MAX_STEPS, readChars, SORT_TEXT_UNITS, spendRowNames, spendWork, TOO_MANY_STEPS, workCounted, WorkStopped } from "./work.js";
 
 const FORBIDDEN_PROPS = new Set(["__proto__", "constructor", "prototype"]);
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** What an expression in a filter or map sees for one row: the row's own names, then `row`, `value`, `index`. */
+function rowScope(item: unknown, index: number): Record<string, unknown> {
+  const ctx: Record<string | symbol, unknown> = { row: item, value: item, index };
+  if (isPlainObject(item)) ctx[ROW_NAMES] = item;
+  return ctx as Record<string, unknown>;
 }
 
 function coerceScalar(raw: string): unknown {
@@ -120,6 +129,8 @@ function parseCsvOrTsv(
 export function parseStructuredText(raw: string): unknown {
   const trimmed = raw.trim();
   if (!trimmed) return [];
+  // Where work is counted (work.ts): a table is read once a run, five units for four characters.
+  spendWork(1 + trimmed.length + (trimmed.length >> 2));
 
   // 1. Try JSON
   if (
@@ -411,10 +422,11 @@ function getField(item: unknown, field?: string): unknown {
 function renderTemplate(tpl: string, item: unknown): string {
   return fillTemplate(tpl, (key) => {
     if (key === "value" || key === ".") {
-      return isPlainObject(item) ? JSON.stringify(item) : String(item ?? "");
+      if (!isPlainObject(item)) return String(item ?? "");
+      return countedJson(item);
     }
     const val = getField(item, key);
-    return val == null ? "" : String(val);
+    return val == null ? "" : countedString(val);
   });
 }
 
@@ -435,17 +447,22 @@ function fillTemplate(tpl: string, fill: (key: string) => string): string {
       continue;
     }
     const raw = tpl.slice(open + 2, close);
-    out += tpl.slice(from, open) + fill(raw.trim() || raw.slice(-1));
+    const piece = tpl.slice(from, open) + fill(raw.trim() || raw.slice(-1));
+    makeChars(out.length + piece.length, piece.length); // before the text is made (work.ts)
+    out += piece;
     from = at = close + 2;
   }
-  return out + tpl.slice(from);
+  const tail = tpl.slice(from);
+  makeChars(out.length + tail.length, tail.length);
+  return out + tail;
 }
 
 function extractNumbers(arr: unknown[], field?: string): number[] {
+  spendWork(arr.length);
   const nums: number[] = [];
   for (const item of arr) {
     const raw = field ? getField(item, field) : item;
-    const n = Number(raw);
+    const n = countedNumber(raw);
     if (!Number.isNaN(n) && raw !== "" && raw != null) {
       nums.push(n);
     }
@@ -483,7 +500,9 @@ function columnsOf(value: unknown): string[] | null {
     const r = value[i];
     if (isPlainObject(r)) {
       seenObj = true;
-      for (const k of Object.keys(r)) cols.add(k);
+      const keys = Object.keys(r);
+      spendWork(1 + keys.length * 2);
+      for (const k of keys) cols.add(k);
     }
   }
   return seenObj ? [...cols] : null;
@@ -534,6 +553,7 @@ export function runComputePipelineChecked(pipeline: string, input: unknown): Com
   try {
     output = runPipeline(pipeline, input, checker);
   } catch (err) {
+    if (err instanceof WorkStopped) throw err; // a counted run's stop is not the pipeline's fault
     checker.push(err instanceof Error ? err.message : String(err));
     output = null;
   }
@@ -545,9 +565,51 @@ export function runComputePipeline(pipeline: string, input: unknown): unknown {
   return runPipeline(pipeline, input, null);
 }
 
+let collator: Intl.Collator | null = null;
+
+/**
+ * The sort step where work is counted: the order the comparator below gives (nulls first, numbers by
+ * value when both are numbers, else text as localeCompare orders it, ties kept), with each key read once.
+ */
+function sortCounted(arr: unknown[], field: string | undefined, desc: boolean): unknown[] {
+  const n = arr.length;
+  spendWork(n);
+  const keys = arr.map((r) => {
+    const v = getField(r, field);
+    const num = Number(v);
+    return { r, nil: v == null, num, isNum: !Number.isNaN(num) && typeof v !== "boolean", v, text: null as string | null };
+  });
+  if (n > 1) {
+    let chars = 0, texts = 0;
+    for (const k of keys) {
+      if (k.nil) continue;
+      if (!k.isNum) texts++;
+      k.text = countedString(k.v);
+      chars += k.text.length;
+    }
+    const compares = n * Math.ceil(Math.log2(n));
+    // A comparison of two numbers is cheap; one of text goes through the collator, by its length.
+    spendWork(compares >> 2);
+    if (texts > 0) {
+      spendWork(compares * SORT_TEXT_UNITS);
+      readChars(Math.ceil(chars / n) * compares);
+    }
+  }
+  const coll = (collator ??= new Intl.Collator());
+  keys.sort((a, b) => {
+    if (a.nil && b.nil) return 0;
+    if (a.nil) return desc ? 1 : -1;
+    if (b.nil) return desc ? -1 : 1;
+    const cmp = a.isNum && b.isNum ? a.num - b.num : coll.compare((a.text ??= countedString(a.v)), (b.text ??= countedString(b.v)));
+    return desc ? -cmp : cmp;
+  });
+  return keys.map((k) => k.r);
+}
+
 function runPipeline(pipeline: string, input: unknown, check: StageChecker | null): unknown {
   const stages = splitPipelineStages(pipeline);
   let current: unknown = input;
+  if (stages.length > MAX_STEPS && workCounted()) throw new Error(TOO_MANY_STEPS);
 
   for (const stage of stages) {
     const match = stage.match(/^([a-zA-Z_][a-zA-Z0-9_-]*)(?:\s+([\s\S]*))?$/);
@@ -558,6 +620,9 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
 
     const op = match[1]!.toLowerCase();
     const arg = (match[2] ?? "").trim();
+    // Where work is counted (work.ts): each step pays for what it touches (the rows it visits, the names
+    // it reads or copies, the text it writes), never for walking its input to measure it.
+    spendWork(32);
 
     switch (op) {
       case "filter": {
@@ -566,12 +631,8 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
         const diag = check ? newExprDiagnostics() : null;
         const before = current;
         current = arr.filter((item, index) => {
-          const ctx: Record<string, unknown> = {
-            row: item,
-            value: item,
-            index,
-            ...(isPlainObject(item) ? item : {}),
-          };
+          spendWork(1);
+          const ctx = rowScope(item, index);
           return diag ? Boolean(evaluateExprChecked(arg, ctx, diag)) : evaluatePredicate(arg, ctx);
         });
         if (check && diag) check.names(diag, before, ROW_CTX_NAMES);
@@ -592,6 +653,12 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
           field = field.slice(0, -3).trim();
         }
         check?.column(field || undefined, current);
+        if (workCounted()) {
+          // Where work is counted: each row's key made ready once (its number, its text), compared with one
+          // collator; the same order as below, and the comparisons charged for what they cost first.
+          current = sortCounted(arr, field || undefined, desc);
+          break;
+        }
         arr.sort((a, b) => {
           const va = getField(a, field || undefined);
           const vb = getField(b, field || undefined);
@@ -619,6 +686,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
           .filter(Boolean);
         const arr = Array.isArray(current) ? current : current == null ? [] : [current];
         for (const f of fields) check?.column(f, current);
+        spendWork(arr.length * (4 + fields.length * 2));
         current = arr.map((item) => {
           if (!isPlainObject(item)) return item;
           const out: Record<string, unknown> = {};
@@ -642,26 +710,19 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
           const fieldName = assignMatch[1]!;
           const expr = assignMatch[2]!.trim();
           current = arr.map((item, index) => {
-            const ctx: Record<string, unknown> = {
-              row: item,
-              value: item,
-              index,
-              ...(isPlainObject(item) ? item : {}),
-            };
+            spendWork(2);
+            const ctx = rowScope(item, index);
             const val = ev(expr, ctx);
             if (isPlainObject(item)) {
+              spendRowNames(item); // copied into the new row
               return { ...item, [fieldName]: val };
             }
             return { value: item, [fieldName]: val };
           });
         } else {
           current = arr.map((item, index) => {
-            const ctx: Record<string, unknown> = {
-              row: item,
-              value: item,
-              index,
-              ...(isPlainObject(item) ? item : {}),
-            };
+            spendWork(1);
+            const ctx = rowScope(item, index);
             return ev(arg, ctx);
           });
         }
@@ -676,7 +737,9 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
         const out: unknown[] = [];
         for (const item of arr) {
           const keyVal = arg ? getField(item, arg) : item;
-          const key = typeof keyVal === "string" ? keyVal : JSON.stringify(keyVal);
+          spendWork(10);
+          const key = typeof keyVal === "string" ? keyVal : countedJson(keyVal);
+          if (typeof keyVal === "string") spendWork(1 + (keyVal.length >> 4)); // where work is counted: hashed
           if (!seen.has(key)) {
             seen.add(key);
             out.push(item);
@@ -699,10 +762,11 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
           check.push(`Unknown grouping "${agg}". Use count, sum, avg, min or max.`);
         }
 
+        spendWork(arr.length * 10);
         const buckets = new Map<string, { key: unknown; items: unknown[] }>();
         for (const item of arr) {
           const keyVal = getField(item, groupField);
-          const mapKey = String(keyVal ?? "null");
+          const mapKey = countedString(keyVal ?? "null");
           let bucket = buckets.get(mapKey);
           if (!bucket) {
             bucket = { key: keyVal, items: [] };
@@ -780,6 +844,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
         if (check && !/^\d+$/.test(arg)) check.push(`${op} needs a whole number, like: ${op} 5`);
         const n = Math.max(0, parseInt(arg, 10) || 0);
         if (Array.isArray(current)) {
+          spendWork(Math.min(n, current.length) >> 3);
           current = current.slice(0, n);
         }
         break;
@@ -804,6 +869,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
           }
         }
         if (Array.isArray(current)) {
+          spendWork(current.length * 12);
           current = current.map((item) => renderTemplate(tpl, item));
         } else {
           current = renderTemplate(tpl, current);
@@ -812,6 +878,7 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
       }
 
       case "calc": {
+        spendRowNames(current);
         const ctx: Record<string, unknown> = {
           value: current,
           count: Array.isArray(current) ? current.length : current == null ? 0 : 1,

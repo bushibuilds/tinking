@@ -14,6 +14,15 @@ interface Token {
   value: string;
 }
 
+import { countedJson, countedMatch, countedNumber, countedString, makeChars, readChars, spendRowNames, spendWork, WorkStopped } from "./work.js";
+
+/** String(v), its characters counted as read where work is counted (work.ts). */
+function textOf(v: unknown): string {
+  const s = countedString(v);
+  readChars(s.length);
+  return s;
+}
+
 const UNRESOLVED_IDENT = Symbol("unresolved_ident");
 
 interface UnresolvedIdent {
@@ -92,6 +101,29 @@ export function closestWord(word: string, candidates: readonly string[]): string
     }
   }
   return best;
+}
+
+/**
+ * An expression read once is kept (a few at a time), so a filter or map over many rows does not read its
+ * text again for every row. Tokens are never changed once made; what tokenizing skipped is kept with them.
+ */
+const readExprs = new Map<string, { tokens: Token[]; skipped: string[] }>();
+
+/** The tokens of an expression, read once and kept: the first reading pays for its characters, every later one for its tokens. */
+function readExpr(input: string, diag?: ExprDiagnostics | null): Token[] {
+  const kept = readExprs.get(input);
+  if (kept) {
+    spendWork(8 + kept.tokens.length * 2); // walked again
+    if (diag) diag.skippedChars.push(...kept.skipped);
+    return kept.tokens;
+  }
+  spendWork(16 + input.length * 4); // read and parsed
+  const skipped: { skippedChars: string[] } = { skippedChars: [] };
+  const tokens = tokenize(input, skipped as ExprDiagnostics);
+  if (readExprs.size >= 32) readExprs.clear();
+  readExprs.set(input, { tokens, skipped: skipped.skippedChars });
+  if (diag) diag.skippedChars.push(...skipped.skippedChars);
+  return tokens;
 }
 
 function tokenize(input: string, diag?: ExprDiagnostics | null): Token[] {
@@ -212,19 +244,41 @@ function tokenize(input: string, diag?: ExprDiagnostics | null): Token[] {
   return tokens;
 }
 
-function getDefaultText(ctx: Record<string, unknown>): string {
-  if (typeof ctx.text === "string") return ctx.text;
-  if (typeof ctx.value === "string") return ctx.value;
-  if (ctx.value !== undefined) {
+/**
+ * A row's names, read where they are: an expression's names are the row's own names first, then the
+ * ones beside it (`row`, `value`, `index`). The row is never copied to make them names, so a wide row
+ * costs no more to read than a narrow one.
+ */
+export const ROW_NAMES: unique symbol = Symbol("row names");
+type Scope = Record<string, unknown> & { [ROW_NAMES]?: Record<string, unknown> };
+
+function hasName(ctx: Scope, name: string): boolean {
+  const row = ctx[ROW_NAMES];
+  return (row !== undefined && Object.prototype.hasOwnProperty.call(row, name)) || Object.prototype.hasOwnProperty.call(ctx, name);
+}
+
+function nameOf(ctx: Scope, name: string): unknown {
+  const row = ctx[ROW_NAMES];
+  return row !== undefined && Object.prototype.hasOwnProperty.call(row, name) ? row[name] : ctx[name];
+}
+
+function getDefaultText(ctx: Scope): string {
+  const text = nameOf(ctx, "text");
+  if (typeof text === "string") return text;
+  const value = nameOf(ctx, "value");
+  if (typeof value === "string") return value;
+  if (value !== undefined) {
     try {
-      return JSON.stringify(ctx.value);
-    } catch {
-      return String(ctx.value);
+      return textOf(countedJson(value));
+    } catch (err) {
+      if (err instanceof WorkStopped) throw err;
+      return textOf(value);
     }
   }
   try {
-    return JSON.stringify(ctx);
-  } catch {
+    return textOf(countedJson(ctx));
+  } catch (err) {
+    if (err instanceof WorkStopped) throw err;
     return "";
   }
 }
@@ -250,12 +304,17 @@ function callHelper(
     }
   }
   const cleanArgs = args.map(unwrap);
+  // Where work is counted (work.ts): every text given to a function is read.
+  for (const a of cleanArgs) {
+    if (typeof a === "string") readChars(a.length);
+    else if (Array.isArray(a)) spendWork(1 + (a.length >> 3));
+  }
 
   switch (fn) {
     case "contains": {
       if (cleanArgs.length === 1) {
         const haystack = getDefaultText(ctx);
-        const needle = String(unwrapOrBareString(args[0]) ?? "");
+        const needle = countedString(unwrapOrBareString(args[0]) ?? "");
         return haystack.includes(needle);
       }
       const target = cleanArgs[0];
@@ -263,21 +322,24 @@ function callHelper(
       if (Array.isArray(target)) {
         return target.includes(needle);
       }
-      return String(target ?? "").includes(String(needle ?? ""));
+      return countedString(target ?? "").includes(countedString(needle ?? ""));
     }
     case "startswith": {
-      const target = String(cleanArgs[0] ?? "");
-      const prefix = String(unwrapOrBareString(args[1]) ?? "");
+      const target = countedString(cleanArgs[0] ?? "");
+      const prefix = countedString(unwrapOrBareString(args[1]) ?? "");
       return target.startsWith(prefix);
     }
     case "endswith": {
-      const target = String(cleanArgs[0] ?? "");
-      const suffix = String(unwrapOrBareString(args[1]) ?? "");
+      const target = countedString(cleanArgs[0] ?? "");
+      const suffix = countedString(unwrapOrBareString(args[1]) ?? "");
       return target.endsWith(suffix);
     }
     case "matches": {
-      const target = String(cleanArgs[0] ?? "");
-      const pattern = String(unwrapOrBareString(args[1]) ?? "");
+      const target = countedString(cleanArgs[0] ?? "");
+      const pattern = countedString(unwrapOrBareString(args[1]) ?? "");
+      // Where work is counted (work.ts): only the host's matcher, which cannot backtrack.
+      const counted = countedMatch(pattern, target);
+      if (counted !== undefined) return counted;
       try {
         return new RegExp(pattern).test(target);
       } catch {
@@ -287,21 +349,26 @@ function callHelper(
     case "len": {
       const val = cleanArgs[0];
       if (typeof val === "string" || Array.isArray(val)) return val.length;
-      if (val && typeof val === "object") return Object.keys(val).length;
+      if (val && typeof val === "object") {
+        spendRowNames(val);
+        return Object.keys(val).length;
+      }
       return 0;
     }
     case "lower":
-      return String(cleanArgs[0] ?? "").toLowerCase();
-    case "upper":
-      return String(cleanArgs[0] ?? "").toUpperCase();
+    case "upper": {
+      const s = countedString(cleanArgs[0] ?? "");
+      makeChars(s.length);
+      return fn === "lower" ? s.toLowerCase() : s.toUpperCase();
+    }
     case "abs":
-      return Math.abs(Number(cleanArgs[0] ?? 0));
+      return Math.abs(countedNumber(cleanArgs[0] ?? 0));
     case "round":
-      return Math.round(Number(cleanArgs[0] ?? 0));
+      return Math.round(countedNumber(cleanArgs[0] ?? 0));
     case "num":
-      return Number(cleanArgs[0] ?? 0);
+      return countedNumber(cleanArgs[0] ?? 0);
     case "str":
-      return String(cleanArgs[0] ?? "");
+      return textOf(cleanArgs[0] ?? "");
     default: {
       if (diag) {
         const s = closestWord(name, EXPR_FUNCTIONS);
@@ -329,7 +396,7 @@ function isEqual(a: unknown, b: unknown): boolean {
   if (typeof right === "number" && typeof left === "string" && left.trim() !== "") {
     return Number(left) === right;
   }
-  return String(left) === String(right);
+  return textOf(left) === textOf(right);
 }
 
 class ExprParser {
@@ -451,17 +518,17 @@ class ExprParser {
         left = false;
         continue;
       }
-      const ln = Number(l);
-      const rn = Number(r);
+      const ln = countedNumber(l);
+      const rn = countedNumber(r);
       const bothNum =
         typeof l !== "boolean" &&
         typeof r !== "boolean" &&
         !Number.isNaN(ln) &&
         !Number.isNaN(rn) &&
-        String(l).trim() !== "" &&
-        String(r).trim() !== "";
-      const a = bothNum ? ln : String(l);
-      const b = bothNum ? rn : String(r);
+        countedString(l).trim() !== "" &&
+        countedString(r).trim() !== "";
+      const a = bothNum ? ln : textOf(l);
+      const b = bothNum ? rn : textOf(r);
       if (op === "<") left = a < b;
       else if (op === "<=") left = a <= b;
       else if (op === ">") left = a > b;
@@ -482,12 +549,14 @@ class ExprParser {
       const r = unwrap(right);
       if (op === "+") {
         if (typeof l === "string" || typeof r === "string") {
-          left = String(l ?? "") + String(r ?? "");
+          const a = countedString(l ?? ""), b = countedString(r ?? "");
+          makeChars(a.length + b.length); // before the text is made (work.ts)
+          left = a + b;
         } else {
-          left = Number(l ?? 0) + Number(r ?? 0);
+          left = countedNumber(l ?? 0) + countedNumber(r ?? 0);
         }
       } else {
-        left = Number(l ?? 0) - Number(r ?? 0);
+        left = countedNumber(l ?? 0) - countedNumber(r ?? 0);
       }
     }
     return left;
@@ -503,8 +572,8 @@ class ExprParser {
     ) {
       const op = this.next().value;
       const right = this.parseUnary();
-      const l = Number(unwrap(left) ?? 0);
-      const r = Number(unwrap(right) ?? 0);
+      const l = countedNumber(unwrap(left) ?? 0);
+      const r = countedNumber(unwrap(right) ?? 0);
       if ((op === "/" || op === "%") && r === 0) {
         pushDiag(this.diag, `Division by zero in "${this.source.trim()}".`);
       }
@@ -526,7 +595,7 @@ class ExprParser {
     }
     if (tok.type === "op" && tok.value === "-") {
       this.next();
-      return -Number(unwrap(this.parseUnary()) ?? 0);
+      return -countedNumber(unwrap(this.parseUnary()) ?? 0);
     }
     return this.parsePrimary();
   }
@@ -595,7 +664,7 @@ class ExprParser {
       const first = segments[0]!;
       if (FORBIDDEN_PROPS.has(first)) return undefined;
 
-      if (!Object.prototype.hasOwnProperty.call(this.ctx, first)) {
+      if (!hasName(this.ctx, first)) {
         if (this.diag && first.toLowerCase() !== "and" && first.toLowerCase() !== "or" && first.toLowerCase() !== "not") {
           this.diag.unresolved.add(first);
         }
@@ -605,7 +674,7 @@ class ExprParser {
         return undefined;
       }
 
-      let cur: unknown = this.ctx[first];
+      let cur: unknown = nameOf(this.ctx, first);
       for (let i = 1; i < segments.length; i++) {
         const seg = segments[i]!;
         if (FORBIDDEN_PROPS.has(seg) || cur == null || typeof cur !== "object") {
@@ -629,7 +698,7 @@ class ExprParser {
 }
 
 export function evaluateExpr(expr: string, ctx: Record<string, unknown> = {}): unknown {
-  const tokens = tokenize(expr);
+  const tokens = readExpr(expr);
   const parser = new ExprParser(tokens, ctx);
   return unwrap(parser.parse());
 }
@@ -645,7 +714,7 @@ export function evaluateExprChecked(
   diag: ExprDiagnostics,
 ): unknown {
   try {
-    const tokens = tokenize(expr, diag);
+    const tokens = readExpr(expr, diag);
     if (diag.skippedChars.length > 0) {
       pushDiag(diag, `Could not read "${expr.trim()}": unexpected "${diag.skippedChars[0]}".`);
       diag.skippedChars.length = 0;
@@ -661,6 +730,7 @@ export function evaluateExprChecked(
     }
     return out;
   } catch (err) {
+    if (err instanceof WorkStopped) throw err; // a counted run's stop is not the expression's fault
     pushDiag(diag, `Could not read "${expr.trim()}": ${err instanceof Error ? err.message : String(err)}.`);
     return undefined;
   }
