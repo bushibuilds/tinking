@@ -9,7 +9,7 @@ import {
   type ExprDiagnostics,
 } from "./expr.js";
 import { readAssetBuffer } from "./media.js";
-import { makeChars, readChars, readValue, spendWork, WorkStopped } from "./work.js";
+import { makeChars, readChars, readValue, spendNames, spendWork, WorkStopped } from "./work.js";
 
 const FORBIDDEN_PROPS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -570,9 +570,10 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
     const op = match[1]!.toLowerCase();
     const arg = (match[2] ?? "").trim();
     // Where work is counted (work.ts): a step reads its whole input once (a sort, its keys more: below);
-    // a filter, a map or a calc copies each row into its names once more.
-    spendWork(128);
+    // a filter, a map or a calc copies each row into its names once more, four units a name.
+    spendWork(256);
     readValue(current, op === "filter" || op === "map" || op === "calc" ? 2 : 1);
+    if (op === "filter" || op === "map" || op === "calc") spendNames(current);
 
     switch (op) {
       case "filter": {
