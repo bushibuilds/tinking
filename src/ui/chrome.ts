@@ -7,11 +7,14 @@
 // The doors (the service's CONTRACT, sections 13 and 16): GET /api/fields, GET /api/popular,
 // GET /api/live/:h/:f/share, POST …/visibility, POST …/links, DELETE …/links/:role, DELETE …/members/:name,
 // POST /api/live/:h (a new Field), and the account's forms (sign out, sign out everywhere, delete).
+// On the browser app's page (/app/) it adds Keep in my account: POST /api/live/:h with the Field file, then
+// its files to PUT /api/live/:h/:f/files/:id; which Fields were kept is remembered in this browser only.
 // A view or edit link's secret exists only in the answer that made it: it is kept in this page's memory for
 // as long as the page is open (to be copied again), never stored, and never shown once the page is gone.
 import type { AskOptions } from "./kit.js";
 import { arrowNav, h } from "./kit.js";
 import type { Visibility } from "./live.js";
+import type { FieldDocument } from "../types.js";
 
 /** What the app lends this file (no import of app.ts). */
 export interface ChromeHost {
@@ -24,8 +27,23 @@ export interface ChromeHost {
   copy: (text: string) => Promise<void>;
   palette: () => void;
 }
+/** What the browser app's page (/app/, Fields kept in this browser) lends this file, for Keep in my account. */
+export interface KeepHost {
+  field: () => string;
+  title: () => string;
+  /** The Field as the app's own Field file. */
+  doc: () => FieldDocument;
+  assetUrl: (id: string) => string | null;
+  toast: (m: string) => void;
+  row: (label: string, run: () => void, cls?: string) => HTMLButtonElement;
+  ask: (o: AskOptions) => Promise<string | true | null>;
+}
 export interface ChromeApi {
   setup(host: ChromeHost): void;
+  /** The browser app's page: Keep in my account. */
+  setupKeep(host: KeepHost): void;
+  /** The Field menu's row for this browser's Field: keep it, open the kept one, or sign in first. */
+  keepRows(close: () => void): HTMLElement[];
   /** The account's rows, for the top of a menu (a phone's ⋯ and More). */
   rows(close: () => void): HTMLElement[];
   openMenu(anchor: HTMLElement): void;
@@ -69,7 +87,7 @@ async function door<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error("tinking.app did not answer. Check the connection and try again.");
   }
   const body = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!res.ok) throw Object.assign(new Error(body?.error || `That did not work (${res.status}).`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(body?.error || `That did not work (${res.status}).`), { status: res.status, body });
   return body as T;
 }
 const post = <T>(path: string, body: unknown) => door<T>(path, { method: "POST", body: JSON.stringify(body) });
@@ -549,6 +567,84 @@ html.phone .chrome-dialog a:not(.btn):not(.chrome-tile){display:inline-flex;alig
 @media (pointer:coarse){.chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),.chrome-dialog .chrome-x{min-height:44px}.chrome-dialog a:not(.btn):not(.chrome-tile){display:inline-flex;align-items:center;min-height:44px}}`;
 
 /** Runs when /app/chrome.js loads. */
+// ---------- Keep in my account (the browser app's page) ----------
+
+let keepHost: KeepHost | null = null;
+const KEPT = "tinking-kept";
+/** Which of this browser's Fields were kept, and where: { field: { h, f } }, in this browser only. */
+const keptMap = (): Record<string, { h: string; f: string }> => {
+  try {
+    return JSON.parse(localStorage.getItem(KEPT) || "{}") || {};
+  } catch {
+    return {};
+  }
+};
+
+function keepRows(close: () => void): HTMLElement[] {
+  const k = keepHost;
+  if (!k || me === null) return [];
+  const row = (label: string, run: () => void) => k.row(label, () => (close(), run()));
+  if (me === false || !me.name) return [row("Sign in to keep this in your account", () => location.assign(`/signin?back=${enc(`/app/?field=${k.field()}`)}`))];
+  const name = me.name;
+  const was = keptMap()[k.field()];
+  if (was && was.h === name) return [row("In your account: open it", () => location.assign(`/@${enc(was.h)}/${enc(was.f)}`))];
+  return [row("Keep in my account", () => void keep(name))];
+}
+
+/** Every file the Field points at (attachments and link previews), as publishing counts them. */
+function filesOf(doc: ReturnType<KeepHost["doc"]>): string[] {
+  const ids = new Set<string>();
+  for (const c of doc.cards) {
+    for (const a of c.meta?.attachments ?? []) if (a.assetId) ids.add(a.assetId);
+    for (const u of Object.values(c.meta?.unfurls ?? {})) if (u.previewAssetId) ids.add(u.previewAssetId);
+  }
+  return [...ids];
+}
+
+async function keep(name: string): Promise<void> {
+  const k = keepHost!;
+  const field = k.field();
+  const doc = k.doc();
+  const body = { title: k.title(), field: doc };
+  k.toast("Keeping it in your account…");
+  let made: { url: string; field: string };
+  try {
+    made = await post(`/api/live/${enc(name)}`, body);
+  } catch (e) {
+    const b = (e as { body?: { askPublic?: boolean } }).body;
+    if (!b?.askPublic) return k.toast(e instanceof Error ? e.message : String(e));
+    const yes = await k.ask({ title: "Keep it as a public Field?", message: (e as Error).message, ok: "Keep it public", cancel: "Not now" });
+    if (yes !== true) return;
+    try {
+      made = await post(`/api/live/${enc(name)}`, { ...body, public: true });
+    } catch (e2) {
+      return k.toast(e2 instanceof Error ? e2.message : String(e2));
+    }
+  }
+  const kept = keptMap();
+  kept[field] = { h: name, f: made.field };
+  localStorage.setItem(KEPT, JSON.stringify(kept));
+  // The files this browser holds go after, to the Field's file door (as publishing sends them).
+  const missed: string[] = [];
+  for (const id of filesOf(doc)) {
+    try {
+      const url = k.assetUrl(id);
+      if (!url) throw new Error("not here");
+      const blob = await (await fetch(url)).blob();
+      const buf = await blob.arrayBuffer();
+      const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map((b) => b.toString(16).padStart(2, "0")).join("");
+      const r = await fetch(`/api/live/${enc(name)}/${enc(made.field)}/files/${enc(id)}`, { method: "PUT", body: buf, headers: { "content-type": blob.type || "application/octet-stream", "x-sha256": sha } });
+      if (!r.ok) throw new Error(String(r.status));
+    } catch {
+      missed.push(id);
+    }
+  }
+  const go = () => location.assign(`/@${enc(name)}/${enc(made.field)}`);
+  if (!missed.length) return go();
+  k.toast(`Kept, but ${plural(missed.length, "file")} did not come along. ${missed.length === 1 ? "Its Tink shows" : "Their Tinks show"} where ${missed.length === 1 ? "it was" : "they were"}.`);
+  window.setTimeout(go, 3000);
+}
+
 export function registerChrome(): void {
   if (window.__tinkingChrome) return;
   const style = document.createElement("style");
@@ -559,6 +655,11 @@ export function registerChrome(): void {
       host = x;
       void whoAmI();
     },
+    setupKeep(x) {
+      keepHost = x;
+      void whoAmI();
+    },
+    keepRows,
     rows,
     openMenu,
     openShare,
