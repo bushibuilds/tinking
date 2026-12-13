@@ -9,6 +9,7 @@ import {
   type ExprDiagnostics,
 } from "./expr.js";
 import { readAssetBuffer } from "./media.js";
+import { spendWork, WorkStopped } from "./work.js";
 
 const FORBIDDEN_PROPS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -120,6 +121,8 @@ function parseCsvOrTsv(
 export function parseStructuredText(raw: string): unknown {
   const trimmed = raw.trim();
   if (!trimmed) return [];
+  // Counted runs only (work.ts): a table read costs a unit for every 64 characters.
+  spendWork(1 + (trimmed.length >> 6));
 
   // 1. Try JSON
   if (
@@ -534,6 +537,7 @@ export function runComputePipelineChecked(pipeline: string, input: unknown): Com
   try {
     output = runPipeline(pipeline, input, checker);
   } catch (err) {
+    if (err instanceof WorkStopped) throw err; // a counted run's stop is not the pipeline's fault
     checker.push(err instanceof Error ? err.message : String(err));
     output = null;
   }
@@ -558,6 +562,11 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
 
     const op = match[1]!.toLowerCase();
     const arg = (match[2] ?? "").trim();
+    // Counted runs only (work.ts): every row a step visits; a template, by its length too.
+    {
+      const rows = Array.isArray(current) ? current.length : 1;
+      spendWork(1 + (op === "template" ? rows * (1 + (arg.length >> 6)) : rows));
+    }
 
     switch (op) {
       case "filter": {

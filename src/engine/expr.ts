@@ -14,6 +14,8 @@ interface Token {
   value: string;
 }
 
+import { checkPatternUse, spendWork, WorkStopped } from "./work.js";
+
 const UNRESOLVED_IDENT = Symbol("unresolved_ident");
 
 interface UnresolvedIdent {
@@ -278,6 +280,8 @@ function callHelper(
     case "matches": {
       const target = String(cleanArgs[0] ?? "");
       const pattern = String(unwrapOrBareString(args[1]) ?? "");
+      // Counted runs only (work.ts): whether it may run at all, and only a bounded one.
+      checkPatternUse(pattern, target);
       try {
         return new RegExp(pattern).test(target);
       } catch {
@@ -629,6 +633,7 @@ class ExprParser {
 }
 
 export function evaluateExpr(expr: string, ctx: Record<string, unknown> = {}): unknown {
+  spendWork(1 + (expr.length >> 6));
   const tokens = tokenize(expr);
   const parser = new ExprParser(tokens, ctx);
   return unwrap(parser.parse());
@@ -644,6 +649,7 @@ export function evaluateExprChecked(
   ctx: Record<string, unknown>,
   diag: ExprDiagnostics,
 ): unknown {
+  spendWork(1 + (expr.length >> 6));
   try {
     const tokens = tokenize(expr, diag);
     if (diag.skippedChars.length > 0) {
@@ -661,6 +667,7 @@ export function evaluateExprChecked(
     }
     return out;
   } catch (err) {
+    if (err instanceof WorkStopped) throw err; // a counted run's stop is not the expression's fault
     pushDiag(diag, `Could not read "${expr.trim()}": ${err instanceof Error ? err.message : String(err)}.`);
     return undefined;
   }
