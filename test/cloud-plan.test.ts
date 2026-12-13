@@ -156,8 +156,8 @@ describe("tinking plan", () => {
   describe("not signed in", () => {
     it("lists the plans from --api, with no authorization, and says to sign in", async () => {
       const lines = await planCommand(out, [], { api: other.url, defaultApi: fake.url });
-      assert.deepEqual(lines, [...LIST, "To pay, sign in first: tinking login --key <your key>"]);
-      assert.ok(SIGN_IN_FIRST.endsWith("tinking login --key <your key>"));
+      assert.deepEqual(lines, [...LIST, "To pay, sign in first: tinking login"]);
+      assert.ok(SIGN_IN_FIRST.endsWith("tinking login"));
       assert.equal(fake.calls.length, 0);
       assert.equal(other.calls.length, 1);
       assert.equal(other.calls[0]!.path, "/api/plans");
@@ -309,7 +309,7 @@ describe("tinking plan", () => {
         "monthly",
       ];
       for (const b of bad) {
-        assert.deepEqual(await list([b, { plan: "yearly", amount: 8000, currency: "usd", every: "year" }]), ["Tinking Cloud", "  yearly  $80 a year", "", "To pay, sign in first: tinking login --key <your key>"], JSON.stringify(b));
+        assert.deepEqual(await list([b, { plan: "yearly", amount: 8000, currency: "usd", every: "year" }]), ["Tinking Cloud", "  yearly  $80 a year", "", "To pay, sign in first: tinking login"], JSON.stringify(b));
       }
       assert.deepEqual((await list([ok, { ...ok, amount: 900 }]))[1], "  monthly  $8 a month");
       assert.equal((await list([ok, { ...ok, amount: 900 }])).length, 4);
@@ -517,7 +517,7 @@ describe("tinking plan", () => {
       assert.equal(u.stderr.trim(), USAGE);
       const l = await runCli(["plan", "--api", other.url, "--data-dir", out]);
       assert.equal(l.code, 0, l.stderr);
-      assert.equal(l.stdout, `${[...LIST, "To pay, sign in first: tinking login --key <your key>"].join("\n")}\n`);
+      assert.equal(l.stdout, `${[...LIST, "To pay, sign in first: tinking login"].join("\n")}\n`);
       const help = await runCli(["help"]);
       assert.ok(help.stdout.includes("tinking plan [monthly|yearly|lifetime|manage] [--print]   Tinking Cloud: the plans and yours; pay or manage on Stripe's page"));
     });

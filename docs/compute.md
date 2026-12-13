@@ -276,7 +276,7 @@ orders -> by-city
 
 ## sum, avg, min, max
 
-`sum <column>`, `avg <column>`, `min <column>` and `max <column>` turn the rows into one number. Values that are not numbers, and empty cells, are left out.
+`sum <column>`, `avg <column>`, `min <column>` and `max <column>` turn the rows into one number. Values that are not numbers, and empty cells, are left out. On a table the column is needed; on a plain list of numbers it is not.
 
 Without a column, they work on the items themselves: use that on a list of numbers, such as the output of `map`.
 
@@ -427,6 +427,7 @@ What the Tink says, for each kind of mistake:
 | A name in `calc` it cannot find | `Unknown name "x". Names you can use: value, count.` |
 | A function that does not exist | `Unknown function "sun". Did you mean "len"?` or the list of functions |
 | `filter` with no condition | `filter needs a condition, like: filter qty > 2` |
+| `sum`, `avg`, `min` or `max` on a table with no column named | `sum needs a column, like: sum total. Columns are: customer, city, total, status.` |
 | `limit` or `take` without a whole number | `limit needs a whole number, like: limit 5` |
 | `group` with another word than count, sum, avg, min, max | `Unknown grouping "median". Use count, sum, avg, min or max.` |
 | Dividing by zero | `Division by zero in "total / 0".` |
