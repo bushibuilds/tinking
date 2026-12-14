@@ -1,8 +1,8 @@
 ---
-title: CLI
+title: CLI Reference
 summary: Every tinking command and flag, from the CLI's own help.
-order: 51
-section: Agents and tools
+order: 52
+section: Openness & Reference
 ---
 
 # CLI
@@ -81,7 +81,7 @@ Signs in to [Tinking Cloud](cloud.md). `--name` gives the name, so only the pass
 
 <!-- cli: plan -->
 
-`--print` prints the address of the plan's page instead of opening it.
+`--print` prints the address of the [Tinking Plus](plus.md) checkout or billing page instead of opening it.
 
 ## allow
 

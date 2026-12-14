@@ -1,8 +1,8 @@
 ---
 title: /sh
 summary: /sh runs a shell command on your computer when you save it, and passes what it prints to the next Tink.
-order: 35
-section: Commands
+order: 45
+section: Deep Fields & Computation
 ---
 
 # /sh
@@ -98,9 +98,9 @@ Double-click a `/sh` Tink, or select it and press Enter, to open it in Terminal 
 
 ## Where it does not run
 
-`/sh` needs the Tinking app on your computer.
+`/sh` needs Tinking running on your computer — either in `tinking web` or connected to your cloud Fields via `tinking runner` ([Connect Your Own AI](intelligence.md)).
 
-- In the browser app at tinking.app/app/, a `/sh` Tink shows NEEDS INSTALL. Pressing Run, or Enter in Terminal Focus Mode, opens the install dialog.
+- In the signed-out browser app at `tinking.app/app/`, a `/sh` Tink shows NEEDS INSTALL. Pressing Run, or Enter in Terminal Focus Mode, opens the install dialog.
 - In these docs, the example above is drawn as it is, and the page says it runs on your computer.
 
 ## What an AI makes of it

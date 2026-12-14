@@ -1,8 +1,8 @@
 ---
 title: /data and /table
-summary: A Tink that holds rows. Paste a pipe table, CSV, TSV or JSON; wire it into /compute, ? or an AI.
-order: 30
-section: Commands
+summary: A Tink that holds rows. Paste a pipe table, CSV, TSV or JSON; wire it into /compute, ? or an AI, or float it as an Anchor Tink.
+order: 41
+section: Deep Fields & Computation
 ---
 
 # /data and /table

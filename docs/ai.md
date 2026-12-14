@@ -1,15 +1,15 @@
 ---
 title: /ai and /chat
 summary: /ai asks an AI one question and lays its answer on the Field as Tinks; /chat keeps a conversation in one Tink.
-order: 34
-section: Commands
+order: 31
+section: Your AI on Tinking
 ---
 
 # /ai and /chat
 
-An `/ai` Tink holds a question for an AI. When you save it, Tinking starts an AI program on your computer, gives it the question and what the Tink can see, and lays the answer beside it as new Tinks. A `/chat` Tink is a running conversation: you type a message, the AI replies in the Tink, and the next message continues the same conversation.
+An `/ai` Tink holds a question for an AI. When you save it, Tinking starts an AI program on your computer, gives it the question and what the Tink can see, and lays the answer beside it as new Tinks — ready to rearrange, wire, or choose as your Field's **Anchor Tink** in [The Time Universe](universe.md). A `/chat` Tink (**Create → Chat** in the dock) is a running conversation: you type a message, the AI replies inside the Tink, and **Drop as Tink** under any reply places it onto the Field.
 
-Both run on your computer, through a program you have installed (Claude Code, Codex or Antigravity). In the browser app at tinking.app/app/ they show NEEDS INSTALL and do not run.
+Both run on your computer through an AI program you have installed (Claude Code, Codex, or Antigravity) — either directly in `tinking web`, or remotely for `/ai` and `/claude` on your cloud Fields via `tinking runner` ([Connect Your Own AI](intelligence.md)). In the signed-out browser app at `tinking.app/app/` they show `NEEDS INSTALL` and do not run.
 
 ## /ai
 

@@ -1,8 +1,8 @@
 ---
 title: /compute
 summary: Filter, sort, group and add up the rows wired into a Tink, with steps chained by |. Runs live, no AI.
-order: 31
-section: Commands
+order: 42
+section: Deep Fields & Computation
 ---
 
 # /compute
