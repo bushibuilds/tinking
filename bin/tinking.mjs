@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.14.0";
+var VERSION = "0.15.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -19771,7 +19771,7 @@ var COMMANDS = [
     kind: "rich",
     primary: true,
     summary: "Draw freehand ink directly on the Field",
-    hint: "Save to start drawing freehand ink directly on the Field (or press D / + Sketch).",
+    hint: "Save to start drawing freehand ink directly on the Field (or press D, or Create \u2192 Sketch).",
     skeleton: "/sketch|",
     example: "/sketch  (or press D to draw)"
   },
