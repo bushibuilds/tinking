@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.15.0";
+var VERSION = "0.16.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -26008,11 +26008,13 @@ function parsePublished(raw) {
     strokes.push({ id: fresh(s.id, "ink stroke"), c: c && HEX_COLOR.test(c.color) ? c.color : "#1e1e1c", w: clamp(s.w, 0.5, 64), pts });
   }
   const backdrop = j2.backdrop === void 0 ? null : parseFieldBackdrop(j2.backdrop);
+  const anchorTinkId = str(j2.anchorTinkId) && cardIds.has(j2.anchorTinkId) ? j2.anchorTinkId : void 0;
   return {
     published: 1,
     name: j2.name,
     title: oneLine(j2.title, L.title),
     ...backdrop ? { backdrop } : {},
+    ...anchorTinkId ? { anchorTinkId } : {},
     cards,
     boxes,
     wires,
@@ -26297,6 +26299,7 @@ function toPublished(doc) {
     // The title is read from what goes up, never from a result left at home.
     title: oneLine(fieldHeadline({ name: doc.name, title: doc.title, cards, wires: doc.wires }).title, L.title),
     ...doc.backdrop ? { backdrop: doc.backdrop } : {},
+    ...doc.anchorTinkId ? { anchorTinkId: doc.anchorTinkId } : {},
     cards,
     boxes: doc.boxes.map((b) => ({ id: b.id, title: titles.has(b.id) ? "" : b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color })),
     wires: doc.wires.map((w2) => ({
@@ -26413,6 +26416,7 @@ function publishedToDocument(p) {
     updatedAt: EPOCH,
     autoDispatchPaused: true,
     ...p.backdrop ? { backdrop: { color: p.backdrop.color } } : {},
+    ...p.anchorTinkId ? { anchorTinkId: p.anchorTinkId } : {},
     camera: { x: 0, y: 0, zoom: 1 },
     cards,
     boxes: p.boxes.map((b) => ({ ...b, locked: false, author: "imported" })),
@@ -28366,6 +28370,7 @@ function cloneDocForMutation(doc) {
     ...doc.autoDispatchPaused ? { autoDispatchPaused: true } : {},
     ...doc.defaults ? { defaults: { ...doc.defaults } } : {},
     ...doc.backdrop ? { backdrop: { ...doc.backdrop } } : {},
+    ...doc.anchorTinkId ? { anchorTinkId: doc.anchorTinkId } : {},
     camera: { ...doc.camera },
     cards: doc.cards.map((c) => ({
       ...c,
@@ -28489,6 +28494,7 @@ var FieldStore = class {
         ...parsed.autoDispatchPaused ? { autoDispatchPaused: true } : {},
         ...parsed.defaults ? { defaults: parsed.defaults } : {},
         ...parseFieldBackdrop(parsed.backdrop) ? { backdrop: parseFieldBackdrop(parsed.backdrop) } : {},
+        ...typeof parsed.anchorTinkId === "string" && parsed.anchorTinkId ? { anchorTinkId: parsed.anchorTinkId } : {},
         camera: parsed.camera || { x: 0, y: 0, zoom: 1 },
         cards: Array.isArray(parsed.cards) ? parsed.cards : [],
         boxes: Array.isArray(parsed.boxes) ? parsed.boxes : [],
@@ -46157,9 +46163,11 @@ function publishReportLines(r2) {
   }
   return lines;
 }
-var PLAN_NAMES = ["monthly", "yearly", "lifetime"];
+var PLAN_NAMES = ["monthly", "yearly"];
+var DISPLAY_PLAN_NAMES = ["monthly", "yearly", "lifetime"];
 var isPlanName = (x) => typeof x === "string" && PLAN_NAMES.includes(x);
-var PLAN_USAGE = "Usage: tinking plan [monthly|yearly|lifetime|manage] [--print]";
+var isDisplayPlanName = (x) => typeof x === "string" && DISPLAY_PLAN_NAMES.includes(x);
+var PLAN_USAGE = "Usage: tinking plan [monthly|yearly|manage] [--print]";
 var NOT_STRIPE = "The service sent an address that is not Stripe's.";
 var NO_PLAN_ANSWER = "The service did not say what plan this handle has.";
 var MAX_AMOUNT = 1e8;
@@ -46189,7 +46197,7 @@ function planEntries(j2) {
   for (const e of list) {
     if (!e || typeof e !== "object") continue;
     const { plan, amount, currency, every } = e;
-    if (!isPlanName(plan) || out.some((p) => p.plan === plan)) continue;
+    if (!isDisplayPlanName(plan) || out.some((p) => p.plan === plan)) continue;
     if (typeof amount !== "number" || !Number.isInteger(amount) || amount < 0 || amount > MAX_AMOUNT) continue;
     if (currencyDigits(currency) === null) continue;
     if (every !== "month" && every !== "year" && every !== null) continue;
@@ -46212,7 +46220,7 @@ function billingLines(handle, j2, plans, timeZone) {
     if (plans.length) out2.push(`To pay: ${joinOr(plans.map((p) => `tinking plan ${p.plan}`))}`);
     return out2;
   }
-  if (j2.plan === "lifetime") return [`${who} has Tinking Cloud for life.`];
+  if (j2.plan === "lifetime") return [`${who} has Tinking Plus for life.`];
   let first = `${who} has a plan.`;
   if (j2.plan === "monthly" || j2.plan === "yearly") {
     const renews = dayText(j2.renewsAt, timeZone);
@@ -46285,7 +46293,7 @@ async function planList(dataDir, opts) {
   const plans = planEntries(jsonOf(plansAnswer));
   const width = Math.max(0, ...plans.map((p) => p.plan.length)) + 2;
   const every = (e) => e === "month" ? " a month" : e === "year" ? " a year" : " once";
-  const lines = ["Tinking Cloud"];
+  const lines = ["Tinking Plus"];
   if (plans.length) for (const p of plans) lines.push(`  ${p.plan.padEnd(width)}${moneyText(p.amount, p.currency)}${every(p.every)}`);
   else lines.push("  No plan is for sale yet.");
   if (cfg) return [...lines, "", ...billingLines(cfg.handle, jsonOf(billingAnswer), plans, opts.timeZone)];
@@ -48456,7 +48464,7 @@ function printHelp() {
     `  ${BRAND} login --key <key> [--api <origin>] [--data-dir <dir>]   Or with the owner key, to publish (or set TINKING_KEY)`,
     `  ${BRAND} publish <field> [--shelf] [--data-dir <dir>]   Put a Field up at a link (--shelf: also on the shelf)`,
     `  ${BRAND} unpublish <field> [--data-dir <dir>]   Take a published Field down`,
-    `  ${BRAND} plan [monthly|yearly|lifetime|manage] [--print]   Tinking Cloud: the plans and yours; pay or manage on Stripe's page`,
+    `  ${BRAND} plan [monthly|yearly|manage] [--print]   Tinking Plus: the plans and yours; pay or manage on Stripe's page`,
     `  ${BRAND} allow <address> | --remove <address> | --list   Tinking Cloud, owner key only: who may sign in while sign-up is closed`,
     `  ${BRAND} hide <address> | --show <address>   Tinking Cloud, owner key only: take a Field off Popular (it stays public)`,
     `  ${BRAND} runner on|off|status|pending   Run your cloud Fields' /ai and /sh Tinks on this computer (it asks you first)`,
