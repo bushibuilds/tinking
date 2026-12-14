@@ -1,13 +1,13 @@
 ---
-title: Wires
-summary: Wires pass things between Tinks. Seven kinds decide what passes and when the Tink at the end runs.
+title: Boxes & Typed Wires
+summary: Wires pass things between Tinks and Boxes inside a Field. Seven kinds decide what passes and when the Tink at the end runs.
 order: 40
-section: The Field
+section: Deep Fields & Computation
 ---
 
-# Wires
+# Boxes & Typed Wires
 
-A wire runs from one Tink, or from a box, to another Tink. Its kind decides what goes along it and when the Tink at the end runs: `flow` passes output, `context` gives background to an AI, `yes` and `no` leave a `?`, `dep` waits for a checklist, `loop` repeats, `watch` re-runs on change. A wire you draw is a `flow` wire unless you pick another kind.
+Once you teleport from [The Time Universe](universe.md) inside a Field, Boxes group clusters of related thoughts and wires connect one Tink (or Box) to another Tink. A wire's kind decides what goes along it and when the Tink at the end runs: `flow` passes output, `context` gives background to an AI, `yes` and `no` leave a `?`, `dep` waits for a checklist, `loop` repeats, `watch` re-runs on change. A wire you draw is a `flow` wire unless you pick another kind.
 
 ```field
 --- stock

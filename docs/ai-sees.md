@@ -1,15 +1,15 @@
 ---
-title: What an AI sees
+title: What Your AI Sees
 summary: An AI Tink reads its own words, what flows in, and what its scope gives it; the whole Field only with [all].
-order: 41
-section: The Field
+order: 32
+section: Your AI on Tinking
 ---
 
-# What an AI sees
+# What Your AI Sees
 
-An AI Tink reads its own words, whatever flows into it, and the Tinks its scope gives it: the Tinks wired to it with a `context` wire, else the box it sits in, else nothing. It reads the whole Field only when you put `[all]` on its first line. Words you did not write reach it as untrusted notes, marked as data.
+An AI Tink reads its own words, whatever flows into it, and the Tinks its scope gives it: the Tinks wired to it with a `context` wire, else the Box it sits in, else nothing. It reads the whole Field only when you put `[all]` on its first line — keeping prompts focused and avoiding bloated chat histories. Words you did not write reach it as untrusted notes, marked as data.
 
-The AI Tinks on this page run on your computer, so the page shows them with **NEEDS INSTALL** and never an answer. What each one would read is real: the chip on it says so, and you can change it.
+The AI Tinks on this docs page run on your computer (via `tinking web` or [your Runner](intelligence.md)), so the page shows them with **NEEDS INSTALL** and never an answer. What each one would read is real: the chip on it says so, and you can change it.
 
 ## The scope rule
 

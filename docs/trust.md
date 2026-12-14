@@ -1,13 +1,13 @@
 ---
-title: Trust
-summary: What an agent writes that can run waits as a proposal until you press Adopt; what you write runs as you write it.
-order: 42
-section: The Field
+title: Trust & Security Model
+summary: Exact cryptographic authorship, SHA-256 Adopt and wire-arming fingerprints, and Untrusted Notes prompt isolation.
+order: 50
+section: Openness & Reference
 ---
 
-# Trust
+# Trust & Security Model
 
-Every Tink and wire remembers who wrote it. Yours run as you write them. A Tink or wire an agent writes that can run arrives as a proposal, and nothing an agent can do makes it run: you press **Adopt** on the Field.
+Every Tink and wire remembers who wrote it. Yours run as you write them. A Tink or wire written by an AI agent, collaborator, or public contributor that can run arrives as a **Proposal**, and nothing an agent can do makes it run: you press **Adopt** on the Field (see [Inside a World: Notes, Contributing & Adopt](participate.md) for the everyday collaborative flow).
 
 ```field
 --- mine (w 320)
@@ -120,7 +120,7 @@ Two kinds of wire never need arming:
 
 ## Adopt all
 
-**Adopt all** appears in the toolbar when anything on the Field waits for you. It adopts every Tink that is `proposal` or `changed_since_adopted`, then arms every wire that is `unarmed` or `disarmed_by_change`, the ones from imported Fields included. Read them first: it is the same as pressing every Adopt button.
+**Adopt all** appears in the dock when anything on the Field waits for you. It adopts every Tink that is `proposal` or `changed_since_adopted`, then arms every wire that is `unarmed` or `disarmed_by_change`, the ones from imported Fields included. Read them first: it is the same as pressing every Adopt button.
 
 `tinking run --adopt-all` does the same from the command line before it runs the Field.
 
@@ -181,7 +181,7 @@ A Claude Code run that reads anything you did not write gets no tool that could 
 | Where | Pure steps | `/sh`, AI Tinks, `/data file:` |
 | --- | --- | --- |
 | The app at tinking.app/app/ | run in the page | never run: **NEEDS INSTALL** |
-| A Field that lives in the cloud | run | never run: **NEEDS INSTALL** |
+| A Field that lives in the cloud | run | run on your own computer when `tinking runner` is connected; otherwise wait for your computer |
 | A shared Field you are viewing | nothing runs | nothing runs |
 | `tinking web` and the MCP server on your computer | run | run on your computer |
 

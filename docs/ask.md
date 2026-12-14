@@ -1,8 +1,8 @@
 ---
 title: /ask
-summary: A Tink that asks you a question and waits. Pick an option or type an answer; the answer flows on.
-order: 33
-section: Commands
+summary: A Tink that asks a person a question and waits. Pick an option or type an answer; the answer flows on.
+order: 44
+section: Deep Fields & Computation
 ---
 
 # /ask

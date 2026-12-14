@@ -1,13 +1,13 @@
 ---
 title: Claude Code, Codex and Antigravity
 summary: /claude, /codex and /agy run an AI Tink on one program you have installed; this is what each is started with.
-order: 36
-section: Commands
+order: 33
+section: Your AI on Tinking
 ---
 
 # Claude Code, Codex and Antigravity
 
-`/claude`, `/codex` and `/agy` are `/ai` with the program named. Each starts a program you have installed on your computer, with the Tink's question and what it sees, and lays the answer on the Field as Tinks. Everything on [/ai and /chat](ai.md) applies: options, follow-ups, sessions, proposals.
+`/claude`, `/codex` and `/agy` are `/ai` with the program named. Each starts a program you have installed on your computer, with the Tink's question and what it sees, and lays the answer on the Field as Tinks. Everything on [`/ai` and `/chat`](ai.md) applies: options, follow-ups, sessions, proposals. *(To connect your AI tool directly to your `tinking.app` cloud Fields over HTTP `/mcp` with zero local install, start at [Connect Your Own AI](intelligence.md).)*
 
 ```field
 --- spec

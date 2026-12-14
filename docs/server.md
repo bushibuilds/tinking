@@ -1,13 +1,13 @@
 ---
-title: Run Tinking on a server
+title: Self-Hosted Server Runner
 summary: Keep a machine that stays on running your cloud Fields' /ai and /sh Tinks, with no screen, and keep it in a box.
-order: 61
-section: Cloud and files
+order: 54
+section: Openness & Reference
 ---
 
-# Run Tinking on a server
+# Self-Hosted Server Runner
 
-The runner ([Run cloud Fields on your computer](cloud.md#run-cloud-fields-on-your-computer)) works on any machine that stays on: a cloud server, a Mac mini in a cupboard, a Raspberry Pi. It connects out to tinking.app over HTTPS and a WebSocket. It opens no port and needs no public address, so it works behind a home router or a firewall that lets nothing in.
+The runner ([Connect Your Own AI](intelligence.md) and [Accounts & Cloud Reference](cloud.md#run-cloud-fields-on-your-computer)) works on any machine that stays on: a cloud server, a Mac mini in a cupboard, a Raspberry Pi. It connects out to tinking.app over HTTPS and a WebSocket. It opens no port and needs no public address, so it works behind a home router or a firewall that lets nothing in.
 
 It needs no screen and no browser. Everything below is done in a terminal, over SSH if the machine is elsewhere.
 

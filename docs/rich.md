@@ -1,13 +1,15 @@
 ---
-title: Rich Tinks
-summary: Fourteen commands that draw something on a Tink (an equation, code, a map, a paper, a player) and never run an AI.
-order: 37
-section: Commands
+title: Rich Tinks & /portal Rooms
+summary: Fourteen visual and tactile Tinks — equations, code, voice waveforms, page-quoted PDFs, sketches, songs, papers, maps, 3D models, and /portal rooms — with zero AI.
+order: 12
+section: Start
 ---
 
-# Rich Tinks
+# Rich Tinks & `/portal` Rooms
 
-A rich Tink draws something: an equation, highlighted code, a map, a paper, a post, a player, a doorway to another Field. Type the command and what it needs, then save. To the engine a rich Tink is a note: it never runs anything, and its output is its text.
+What gives [The Time Universe](universe.md) its collage feel — and makes a Field feel like an inhabited studio rather than a wall of plain notes — is that a Tink can draw fourteen kinds of rich media with zero AI and zero token cost: an equation, highlighted code, a map, a paper, a post, a player, a sketch, a voice waveform, or a `/portal` doorway to another Field.
+
+Type the command and what it needs, then save. To the engine a rich Tink is a note: it never runs an AI, its output is its text, and any rich Tink can serve as a world's pure, unadorned **Anchor Tink**.
 
 ```field
 --- area (lavender)
