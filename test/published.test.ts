@@ -320,6 +320,13 @@ describe("published Field: hostile input (proof b)", () => {
     assert.equal(p.backdrop, undefined);
   });
 
+  it("keeps a valid anchorTinkId and drops one that does not match any card", () => {
+    const kept = parsePublished(JSON.stringify(minimal({ anchorTinkId: "a" })));
+    assert.equal(kept.anchorTinkId, "a");
+    const dropped = parsePublished(JSON.stringify(minimal({ anchorTinkId: "ghost" })));
+    assert.equal(dropped.anchorTinkId, undefined);
+  });
+
   it("a card's boxId that names no box becomes null; a stroke colour that is not hex becomes ink", () => {
     const p = parsePublished(JSON.stringify(minimal({ strokes: [{ id: "s", c: "red;x", w: 2, pts: [0, 0, 1, 1] }] }, { boxId: "nobox" })));
     assert.equal(p.cards[0]!.boxId, null);

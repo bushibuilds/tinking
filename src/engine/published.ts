@@ -181,6 +181,7 @@ export interface PublishedField {
   name: string;
   title: string;
   backdrop?: FieldBackdrop;
+  anchorTinkId?: string;
   cards: PublishedCard[];
   boxes: PublishedBox[];
   wires: PublishedWire[];
@@ -643,11 +644,13 @@ export function parsePublished(raw: string | unknown): PublishedField {
   }
 
   const backdrop = j.backdrop === undefined ? null : parseFieldBackdrop(j.backdrop);
+  const anchorTinkId = str(j.anchorTinkId) && cardIds.has(j.anchorTinkId) ? j.anchorTinkId : undefined;
   return {
     published: 1,
     name: j.name,
     title: oneLine(j.title, L.title),
     ...(backdrop ? { backdrop } : {}),
+    ...(anchorTinkId ? { anchorTinkId } : {}),
     cards,
     boxes,
     wires,
@@ -1022,6 +1025,7 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
     // The title is read from what goes up, never from a result left at home.
     title: oneLine(fieldHeadline({ name: doc.name, title: doc.title, cards: cards as unknown as Card[], wires: doc.wires }).title, L.title),
     ...(doc.backdrop ? { backdrop: doc.backdrop } : {}),
+    ...(doc.anchorTinkId ? { anchorTinkId: doc.anchorTinkId } : {}),
     cards,
     boxes: doc.boxes.map((b: Box) => ({ id: b.id, title: titles.has(b.id) ? "" : b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color })),
     wires: doc.wires.map((w: Wire) => ({
@@ -1143,6 +1147,7 @@ export function publishedToDocument(p: PublishedField): FieldDocument {
     updatedAt: EPOCH,
     autoDispatchPaused: true,
     ...(p.backdrop ? { backdrop: { color: p.backdrop.color } } : {}),
+    ...(p.anchorTinkId ? { anchorTinkId: p.anchorTinkId } : {}),
     camera: { x: 0, y: 0, zoom: 1 },
     cards,
     boxes: p.boxes.map((b): Box => ({ ...b, locked: false, author: "imported" })),

@@ -534,6 +534,8 @@ export interface FieldDocument {
   defaults?: Record<string, FieldHarnessDefault>;
   /** What this Field is laid on: a colour of its own, saved with it and seen by everyone who opens it. */
   backdrop?: FieldBackdrop;
+  /** Optional card id pinned as this Field's Anchor Tink (defaults to the first card in reading order). */
+  anchorTinkId?: string;
   camera: CameraState;
   cards: Card[];
   boxes: Box[];

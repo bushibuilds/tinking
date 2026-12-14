@@ -2612,6 +2612,7 @@ function cloneDocForMutation(doc: FieldDocument): FieldDocument {
     ...(doc.autoDispatchPaused ? { autoDispatchPaused: true } : {}),
     ...(doc.defaults ? { defaults: { ...doc.defaults } } : {}),
     ...(doc.backdrop ? { backdrop: { ...doc.backdrop } } : {}),
+    ...(doc.anchorTinkId ? { anchorTinkId: doc.anchorTinkId } : {}),
     camera: { ...doc.camera },
     cards: doc.cards.map((c) => ({
       ...c,
@@ -2767,6 +2768,7 @@ export class FieldStore {
         ...(parsed.autoDispatchPaused ? { autoDispatchPaused: true } : {}),
         ...(parsed.defaults ? { defaults: parsed.defaults } : {}),
         ...(parseFieldBackdrop(parsed.backdrop) ? { backdrop: parseFieldBackdrop(parsed.backdrop)! } : {}),
+        ...(typeof parsed.anchorTinkId === "string" && parsed.anchorTinkId ? { anchorTinkId: parsed.anchorTinkId } : {}),
         camera: parsed.camera || { x: 0, y: 0, zoom: 1 },
         cards: Array.isArray(parsed.cards) ? parsed.cards : [],
         boxes: Array.isArray(parsed.boxes) ? parsed.boxes : [],

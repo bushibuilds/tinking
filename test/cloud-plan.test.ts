@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { SIGN_IN_FIRST, CloudRefusal, cloudNet, dayText, login, moneyText, openInBrowser, planCommand, writeCloud } from "../src/cli/cloud.js";
 
 const KEY = `tk_${"7a".repeat(24)}`;
-const USAGE = "Usage: tinking plan [monthly|yearly|lifetime|manage] [--print]";
+const USAGE = "Usage: tinking plan [monthly|yearly|manage] [--print]";
 const NOT_STRIPE = "The service sent an address that is not Stripe's.";
 const CHECKOUT = "https://checkout.stripe.com/c/pay/cs_test_a1#fid=x";
 const PORTAL = "https://billing.stripe.com/p/session/test_b2";
@@ -24,7 +24,7 @@ const PLANS = [
   { plan: "yearly", amount: 8000, currency: "usd", every: "year" },
   { plan: "lifetime", amount: 25000, currency: "usd", every: null },
 ];
-const LIST = ["Tinking Cloud", "  monthly   $8 a month", "  yearly    $80 a year", "  lifetime  $250 once", ""];
+const LIST = ["Tinking Plus", "  monthly   $8 a month", "  yearly    $80 a year", "  lifetime  $250 once", ""];
 const TO_PAY = "To pay: tinking plan monthly, tinking plan yearly or tinking plan lifetime";
 
 interface Call {
@@ -172,7 +172,7 @@ describe("tinking plan", () => {
     });
 
     it("pay and manage say to sign in first and send nothing", async () => {
-      for (const w of ["monthly", "yearly", "lifetime", "manage"]) {
+      for (const w of ["monthly", "yearly", "manage"]) {
         const o = opener();
         await assert.rejects(planCommand(out, [w], { open: o.open, defaultApi: fake.url }), (e: CloudRefusal) => e.message === SIGN_IN_FIRST);
         assert.deepEqual(o.opened, []);
@@ -241,7 +241,7 @@ describe("tinking plan", () => {
 
     it("lifetime, and nothing more", async () => {
       billing({ plan: "lifetime", pastDue: true });
-      assert.deepEqual(await run(), [...LIST, "@tink has Tinking Cloud for life."]);
+      assert.deepEqual(await run(), [...LIST, "@tink has Tinking Plus for life."]);
     });
 
     it("a member with plan null", async () => {
@@ -287,7 +287,7 @@ describe("tinking plan", () => {
 
     it("once, a month, a year", async () => {
       assert.deepEqual((await list([{ plan: "monthly", amount: 850, currency: "usd", every: "month" }, { plan: "yearly", amount: 800, currency: "eur", every: "year" }, { plan: "lifetime", amount: 1200, currency: "jpy", every: null }])).slice(0, 4), [
-        "Tinking Cloud",
+        "Tinking Plus",
         "  monthly   $8.50 a month",
         "  yearly    €8 a year",
         "  lifetime  ¥1,200 once",
@@ -309,7 +309,7 @@ describe("tinking plan", () => {
         "monthly",
       ];
       for (const b of bad) {
-        assert.deepEqual(await list([b, { plan: "yearly", amount: 8000, currency: "usd", every: "year" }]), ["Tinking Cloud", "  yearly  $80 a year", "", "To pay, sign in first: tinking login"], JSON.stringify(b));
+        assert.deepEqual(await list([b, { plan: "yearly", amount: 8000, currency: "usd", every: "year" }]), ["Tinking Plus", "  yearly  $80 a year", "", "To pay, sign in first: tinking login"], JSON.stringify(b));
       }
       assert.deepEqual((await list([ok, { ...ok, amount: 900 }]))[1], "  monthly  $8 a month");
       assert.equal((await list([ok, { ...ok, amount: 900 }])).length, 4);
@@ -317,10 +317,10 @@ describe("tinking plan", () => {
 
     it("none left, or none listed: one line and no To pay", async () => {
       for (const plans of [[], [{ plan: "weekly", amount: 1, currency: "usd", every: null }], "nope"]) {
-        assert.deepEqual(await list(plans), ["Tinking Cloud", "  No plan is for sale yet."]);
+        assert.deepEqual(await list(plans), ["Tinking Plus", "  No plan is for sale yet."]);
       }
       fake.plans = [];
-      assert.deepEqual(await planCommand(dir, [], {}), ["Tinking Cloud", "  No plan is for sale yet.", "", "@tink has no plan."]);
+      assert.deepEqual(await planCommand(dir, [], {}), ["Tinking Plus", "  No plan is for sale yet.", "", "@tink has no plan."]);
     });
 
     it("To pay names only the plans listed", async () => {
@@ -337,7 +337,7 @@ describe("tinking plan", () => {
 
   describe("pay", () => {
     it("asks the checkout door, shows the lines, opens the address once", async () => {
-      for (const plan of ["monthly", "yearly", "lifetime"]) {
+      for (const plan of ["monthly", "yearly"]) {
         fake.calls.length = 0;
         const o = opener();
         const lines = await planCommand(dir, [plan], { open: o.open });
@@ -519,7 +519,7 @@ describe("tinking plan", () => {
       assert.equal(l.code, 0, l.stderr);
       assert.equal(l.stdout, `${[...LIST, "To pay, sign in first: tinking login"].join("\n")}\n`);
       const help = await runCli(["help"]);
-      assert.ok(help.stdout.includes("tinking plan [monthly|yearly|lifetime|manage] [--print]   Tinking Cloud: the plans and yours; pay or manage on Stripe's page"));
+      assert.ok(help.stdout.includes("tinking plan [monthly|yearly|manage] [--print]   Tinking Plus: the plans and yours; pay or manage on Stripe's page"));
     });
   });
 

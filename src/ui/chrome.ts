@@ -68,7 +68,7 @@ declare global {
   }
 }
 
-interface Account { name: string | null; email: string | null; plan: boolean; tinks: number; limit: number | null; used: { fields: number; bytes: number }; limits: { tinks: number; bytes: number } | null }
+interface Account { name: string | null; email: string | null; plan: boolean; tinks: number; limit: number | null; used: { fields: number; bytes: number }; limits: { tinks?: number | null; bytes: number } | null }
 interface MyField { handle: string; field: string; title: string; visibility: Visibility; role: "owner" | "member"; tinks: number; updatedAt: string; url: string }
 interface Share {
   visibility: Visibility; public: boolean; popular: boolean; hidden: boolean;
@@ -205,6 +205,8 @@ function rows(close: () => void): HTMLElement[] {
   if (me === false) {
     return [
       h("div", { class: "menu-label", text: "Not signed in on this device" }),
+      row("Time Universe", () => location.assign("/universe")),
+      row("Popular", openPopular),
       row("Sign in", () => location.assign("/signin")),
       row("Sign up", () => location.assign("/signup")),
     ];
@@ -212,6 +214,7 @@ function rows(close: () => void): HTMLElement[] {
   const name = me && me.name ? `@${me.name}` : "";
   return [
     h("div", { class: "menu-label", text: name ? `Signed in as ${name}` : "Your account" }),
+    row("Time Universe", () => location.assign("/universe")),
     row("Your Fields", openFields),
     row("Popular", openPopular),
     row("Account", openAccount),
@@ -362,9 +365,8 @@ function openAccount(): void {
     const name = a.name ?? "";
     const line = (k: string, ...v: Array<Node | string>) => h("div", { class: "chrome-kv" }, h("span", { class: "dialog-label", text: k }), h("span", null, ...v));
     const lim = a.limits;
-    const usage = a.limit !== null
-      ? `${a.tinks} of ${a.limit} Tinks · ${plural(a.used.fields, "Field")} · ${bytesText(a.used.bytes)} of ${bytesText(lim?.bytes ?? 0)} of files`
-      : `${plural(a.tinks, "Tink")} · ${plural(a.used.fields, "Field")} · ${bytesText(a.used.bytes)} of files`;
+    const filesText = lim?.bytes ? `${bytesText(a.used.bytes)} of ${bytesText(lim.bytes)} of files` : `${bytesText(a.used.bytes)} of files`;
+    const usage = `${plural(a.tinks, "Tink")} · ${plural(a.used.fields, "Field")} · ${filesText}`;
     const plans = h("a", { href: "/plans", text: a.plan ? "Change or cancel it" : "The plans" });
     const out = btn("Sign out");
     out.addEventListener("click", () => postForm("/api/signout"));
@@ -386,7 +388,7 @@ function openAccount(): void {
     body.replaceChildren(
       line("Name", name ? `@${name}` : "Not picked yet"),
       ...(a.email ? [line("Address", a.email)] : []),
-      line("Plan", a.plan ? "A plan: unlimited Tinks and bigger uploads" : "Free: everything, up to 100 Tinks", " · ", plans),
+      line("Plan", a.plan ? "Tinking Plus" : "Free: unlimited Tinks & Fields", " · ", plans),
       line("Used", usage),
       h("div", { class: "chrome-kv" }, h("span", { class: "dialog-label", text: "Sign-in and AI" }),
         h("span", null, h("a", { href: `/@${name}#password`, text: "Change password" }), " · ", h("a", { href: `/@${name}#ai`, text: "AI connections" }))),
@@ -631,7 +633,6 @@ const KEPT = "tinking-kept";
 const MOVED = "tinking-moved";
 const ANSWER = (name: string) => `tinking-move:${name}`;
 const SIGNED_OUT_LINE = "Saved in this browser only. Sign in to keep it everywhere.";
-const FULL_LINE = "In this browser only: your account is full";
 const read = <T>(k: string, d: T): T => {
   try {
     return (JSON.parse(localStorage.getItem(k) || "null") as T) ?? d;
@@ -647,8 +648,6 @@ const write = (k: string, v: unknown) => {
   }
 };
 type Where = Record<string, { h: string; f: string }>;
-/** Fields that did not fit in the account this time (not moved, never dropped). */
-const full = new Set<string>();
 let moving = false;
 const signInBack = (field: string) => `/signin?back=${enc(`/app/?field=${field}`)}`;
 const signedIn = () => (me && me.name ? me.name : null);
@@ -662,7 +661,6 @@ function keepRows(close: () => void): HTMLElement[] {
   if (!name) return [row(SIGNED_OUT_LINE, () => location.assign(signInBack(field)))];
   const was = read<Where>(KEPT, {})[field];
   if (was && was.h === name) return [row("In your account: open it", () => location.assign(`/@${enc(was.h)}/${enc(was.f)}`))];
-  if (full.has(field)) return [h("div", { class: "menu-label", text: FULL_LINE })];
   return [row("Move to my account", () => void moveNow(name, field))];
 }
 
@@ -701,13 +699,8 @@ async function moveOne(name: string, field: string): Promise<string> {
   try {
     made = await post(`/api/live/${enc(name)}`, { title: doc.title || field, field: doc });
   } catch (e) {
-    if ((e as { status?: number }).status === 402) {
-      full.add(field);
-      return "full";
-    }
     return e instanceof Error ? e.message : String(e);
   }
-  full.delete(field);
   let missed = 0;
   for (const id of filesOf(doc)) {
     try {
@@ -743,11 +736,10 @@ function movable(): Array<{ field: string; tinks: number }> {
     const d = docOf(field);
     if (d && (d.cards.length || d.boxes.length || d.strokes?.length)) out.push({ field, tinks: d.cards.length });
   }
-  // Smallest first, so as many as possible fit in a free account's 100 Tinks.
-  return out.sort((a, b) => a.tinks - b.tinks);
+  return out;
 }
 
-/** Moves them all (asked once per account in this browser; then on every visit), smallest first. */
+/** Moves them all (asked once per account in this browser; then on every visit). */
 async function moveAll(): Promise<void> {
   const k = keepHost;
   const name = signedIn();
@@ -765,13 +757,11 @@ async function moveAll(): Promise<void> {
   }
   moving = true;
   const current = k.field();
-  let movedN = 0, keptN = 0, fullN = 0;
+  let movedN = 0, keptN = 0;
   try {
     for (const { field } of todo) {
-      if (fullN) { full.add(field); fullN++; continue; }
       const r = await moveOne(name, field);
       if (r === "moved") movedN++;
-      else if (r === "full") fullN++;
       else if (r.startsWith("kept:")) keptN++;
     }
   } finally {
@@ -780,8 +770,6 @@ async function moveAll(): Promise<void> {
   const parts = [
     movedN ? `Moved ${plural(movedN, "Field")} into your account.` : "",
     keptN ? `${plural(keptN, "Field")} copied, but not every file came along: the browser copy stays.` : "",
-    // Said when something moved or the person just answered (not on every visit while the account is full).
-    fullN && (movedN || keptN || asked) ? `${plural(fullN, "Field")} ${fullN === 1 ? "stays" : "stay"} in this browser only: your account is full.` : "",
   ].filter(Boolean);
   if (parts.length) k.toast(parts.join(" "));
   const there = read<Where>(MOVED, {})[current];
@@ -798,7 +786,6 @@ async function moveNow(name: string, field: string): Promise<void> {
     const to = read<Where>(MOVED, {})[field]!;
     return location.assign(`/@${enc(to.h)}/${enc(to.f)}`);
   }
-  if (r === "full") return k.toast(`${FULL_LINE}. A plan removes the limit.`);
   if (r.startsWith("kept:")) return k.toast(r === "kept:0" ? "It changed while it moved: the browser copy stays, and a copy is in your account." : `Copied, but ${plural(Number(r.slice(5)), "file")} did not come along: the browser copy stays.`);
   k.toast(r);
 }
@@ -838,6 +825,19 @@ function openMoved(field: string): void {
   });
 }
 
+function universeBack(): void {
+  if (document.getElementById("chrome-universe-back")) return;
+  try {
+    if (new URLSearchParams(location.search).get("from") !== "universe") return;
+  } catch {
+    return;
+  }
+  const back = h("a", { id: "chrome-universe-back", class: "btn chrome-a", href: "/universe", text: "← Time Universe" });
+  const fieldBtn = document.getElementById("btn-field");
+  if (fieldBtn) fieldBtn.before(back);
+  else document.getElementById("pill-top-left")?.append(back);
+}
+
 export function registerChrome(): void {
   if (window.__tinkingChrome) return;
   const style = document.createElement("style");
@@ -848,10 +848,12 @@ export function registerChrome(): void {
       host = x;
       void whoAmI();
       runnerLine();
+      universeBack();
     },
     setupKeep(x) {
       keepHost = x;
       void whoAmI().then(moveAll);
+      universeBack();
     },
     keepRows,
     accountRows,

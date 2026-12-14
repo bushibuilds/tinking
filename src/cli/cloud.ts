@@ -712,11 +712,14 @@ export function publishReportLines(r: PublishReport): string[] {
 // ---------------------------------------------------------------------------------------------
 // Plans: see them, see yours, pay or manage on Stripe's own page (`tinking plan`)
 
-const PLAN_NAMES = ["monthly", "yearly", "lifetime"] as const;
+const PLAN_NAMES = ["monthly", "yearly"] as const;
+const DISPLAY_PLAN_NAMES = ["monthly", "yearly", "lifetime"] as const;
 type PlanName = (typeof PLAN_NAMES)[number];
+type DisplayPlanName = (typeof DISPLAY_PLAN_NAMES)[number];
 const isPlanName = (x: unknown): x is PlanName => typeof x === "string" && (PLAN_NAMES as readonly string[]).includes(x);
+const isDisplayPlanName = (x: unknown): x is DisplayPlanName => typeof x === "string" && (DISPLAY_PLAN_NAMES as readonly string[]).includes(x);
 
-export const PLAN_USAGE = "Usage: tinking plan [monthly|yearly|lifetime|manage] [--print]";
+export const PLAN_USAGE = "Usage: tinking plan [monthly|yearly|manage] [--print]";
 const NOT_STRIPE = "The service sent an address that is not Stripe's.";
 const NO_PLAN_ANSWER = "The service did not say what plan this handle has.";
 const MAX_AMOUNT = 100_000_000;
@@ -726,7 +729,7 @@ const FIRST_DATE = Date.UTC(2020, 0, 1);
 const LAST_DATE = Date.UTC(2101, 0, 1) - 1;
 
 interface PlanEntry {
-  plan: PlanName;
+  plan: DisplayPlanName;
   amount: number;
   currency: string;
   every: "month" | "year" | null;
@@ -760,7 +763,7 @@ function planEntries(j: Record<string, unknown> | null): PlanEntry[] {
   for (const e of list) {
     if (!e || typeof e !== "object") continue;
     const { plan, amount, currency, every } = e as Record<string, unknown>;
-    if (!isPlanName(plan) || out.some((p) => p.plan === plan)) continue;
+    if (!isDisplayPlanName(plan) || out.some((p) => p.plan === plan)) continue;
     if (typeof amount !== "number" || !Number.isInteger(amount) || amount < 0 || amount > MAX_AMOUNT) continue;
     if (currencyDigits(currency) === null) continue;
     if (every !== "month" && every !== "year" && every !== null) continue;
@@ -788,7 +791,7 @@ function billingLines(handle: string, j: Record<string, unknown> | null, plans: 
     if (plans.length) out.push(`To pay: ${joinOr(plans.map((p) => `tinking plan ${p.plan}`))}`);
     return out;
   }
-  if (j.plan === "lifetime") return [`${who} has Tinking Cloud for life.`];
+  if (j.plan === "lifetime") return [`${who} has Tinking Plus for life.`];
   let first = `${who} has a plan.`;
   if (j.plan === "monthly" || j.plan === "yearly") {
     const renews = dayText(j.renewsAt, timeZone);
@@ -873,7 +876,7 @@ export interface PlanOpts {
   defaultApi?: string;
 }
 
-/** `tinking plan [monthly|yearly|lifetime|manage]`: returns the lines to print. */
+/** `tinking plan [monthly|yearly|manage]`: returns the lines to print. */
 export async function planCommand(dataDir: string, words: string[], opts: PlanOpts = {}): Promise<string[]> {
   if (words.length > 1) throw new CloudRefusal(400, PLAN_USAGE);
   const word = words[0];
@@ -897,7 +900,7 @@ async function planList(dataDir: string, opts: PlanOpts): Promise<string[]> {
   const plans = planEntries(jsonOf(plansAnswer));
   const width = Math.max(0, ...plans.map((p) => p.plan.length)) + 2;
   const every = (e: PlanEntry["every"]) => (e === "month" ? " a month" : e === "year" ? " a year" : " once");
-  const lines = ["Tinking Cloud"];
+  const lines = ["Tinking Plus"];
   if (plans.length) for (const p of plans) lines.push(`  ${p.plan.padEnd(width)}${moneyText(p.amount, p.currency)}${every(p.every)}`);
   else lines.push("  No plan is for sale yet.");
 
