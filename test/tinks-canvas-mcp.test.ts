@@ -298,8 +298,10 @@ describe("Tinks UX, 4-side ports, frameless images, resizing, and AI Field mutat
       path.join(import.meta.dirname, "../../src/ui/template.html"),
       "utf8",
     );
-    assert.ok(html.includes(">+ Tink</button>"));
-    assert.ok(html.includes("0 Tinks · 0 boxes · 0 wires"));
+    // The kinds Create offers start with Tink; More's first line counts Tinks, boxes and wires.
+    const ui = (f: string) => fs.readFileSync(path.join(import.meta.dirname, "../../src/ui", f), "utf8");
+    assert.ok(ui("phone-dock.ts").includes(`["tink", "Tink", "N"]`));
+    assert.match(ui("app.ts"), /statsLine = `\$\{cardsText\} · .*box.* · .*wire/);
     assert.match(html, /\.fw-port\{[^}]*opacity:0;pointer-events:none/);
     for (const side of ["top", "right", "bottom", "left"]) {
       assert.ok(html.includes(`.fw-port.port-${side}`), `missing .port-${side}`);

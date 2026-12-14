@@ -174,9 +174,9 @@ const FIELDS: Record<string, unknown> = { touch: TOUCH, j9: J9, voice: VOICE_FIE
 
 // What a fine pointer measured on the page before this work (1280x800, mouse): nothing may change.
 const FINE_BEFORE = {
-  topLeft: [10, 10, 628, 42],
-  topRight: [958, 10, 312, 40],
-  button: 30,
+  topLeft: [10, 10, 1260, 44],
+  dock: [450, 746, 380, 44],
+  button: 34,
   checklist: [260, 106],
   checkbox: [15, 15],
   editor: [350, 227],
@@ -759,12 +759,13 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     const k = await rect("Packing");
     const m1 = {
       topLeft: await js(box("#pill-top-left")),
-      topRight: await js(box("#pill-top-right")),
-      button: await js(`Math.round(document.querySelector("#btn-add-card").getBoundingClientRect().height)`),
+      dock: await js(box("#phone-dock")),
+      button: await js(`Math.round(document.querySelector("#phone-dock .btn").getBoundingClientRect().height)`),
       checklist: [Math.round(k.w), Math.round(k.h)],
       checkbox: await js(`(() => { const r = document.querySelector(".field-card .card-todo input").getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })()`),
     };
-    await click(await spot("#btn-add-card"));
+    await click(await spot("#phone-dock .btn"));
+    await click(await spot("#phone-types .btn"));
     await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
     const ed = await js<number[]>(box("#studio-popover"));
     const m2 = {
@@ -2240,8 +2241,9 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       assert.equal(await js(EDITING), false, "the editor closed");
       assert.ok(at.length === 2, "the editor was placed");
       // File, Voice and Sketch do what + File, + Voice and + Sketch did.
-      await js(`for (const id of ["btn-add-voice", "btn-add-sketch"]) document.getElementById(id).addEventListener("click", () => (window.__made = id), { once: true })`);
-      for (const [kind, made] of [["File", `!!document.querySelector("#media-dialog[open]")`], ["Voice", `window.__made === "btn-add-voice"`], ["Sketch", `document.getElementById("sketch-toolbar").classList.contains("open")`]] as const) {
+      // Voice asks for the microphone first: a stand-in says it was asked, and gives none.
+      await js(`navigator.mediaDevices.getUserMedia = () => ((window.__made = "voice"), Promise.reject(new Error("No microphone here")))`);
+      for (const [kind, made] of [["File", `!!document.querySelector("#media-dialog[open]")`], ["Voice", `window.__made === "voice"`], ["Sketch", `document.getElementById("sketch-toolbar").classList.contains("open")`]] as const) {
         await keyboard(kb);
         await blank();
         await tap(await dockAt("Create"));
@@ -2255,7 +2257,6 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
           await tap(await spot("#media-dialog-close"));
           await tap(await spot("#studio-cancel"));
         }
-        if (kind === "Voice") await js(`document.getElementById("btn-add-voice").classList.contains("recording") && document.getElementById("btn-add-voice").click()`);
         if (kind === "Sketch") await tap(await spot("#sketch-toolbar .fw-sketch-btn.done"));
         await sleep(300);
       }
@@ -2508,15 +2509,15 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.equal(await js(`document.getElementById("wire-pill").classList.contains("open")`), true, "Kind opens them");
   });
 
-  it("53. a reader's page, a mouse, and a tablet held sideways have no dock", async () => {
+  it("53. a reader's page has no dock; a mouse and a tablet held sideways have the dock at pointer size, without the phone's row", async () => {
     await openView(390, 844);
     assert.equal(await js(`document.documentElement.classList.contains("phone") || !!document.getElementById("phone-dock")`, frame), false, "the shared view");
     assert.ok(await js(`!!document.querySelector("#pill-top-right .tk-next")`, frame), "its walk is there");
+    const pointerDock = `[document.documentElement.classList.contains("phone"), getComputedStyle(document.getElementById("phone-dock")).display, Math.round(document.querySelector("#phone-dock .btn").getBoundingClientRect().height), getComputedStyle(document.getElementById("phone-row")).display]`;
     await openApp(1280, 800, false);
-    assert.equal(await js(`getComputedStyle(document.getElementById("phone-dock")).display`), "none", "a mouse");
+    assert.deepEqual(await js(pointerDock), [false, "flex", 34, "none"], "a mouse");
     await openApp(1024, 768);
-    assert.equal(await js(`getComputedStyle(document.getElementById("phone-dock")).display`), "none", "a tablet held sideways");
-    assert.ok(await js(`getComputedStyle(document.getElementById("pill-top-right")).display !== "none"`), "with its bars");
+    assert.deepEqual(await js(pointerDock), [false, "flex", 34, "none"], "a tablet held sideways");
   });
 
   it("54. a long press on the Field: its small menu opens clear of the finger and of the Tinks when there is room; Escape and a tap outside close it", async () => {
@@ -2633,7 +2634,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       await until(`document.querySelectorAll(".field-card").length === ${n + 1}`, "one Tink, the words and the file");
       await until(`[...document.querySelectorAll(".field-card")].some((c) => c.textContent.includes("Read later") && c.innerHTML.includes("plan.txt"))`, `the file went to the words' Tink (${w}x${h})`);
       for (const [kind, flow] of [["Voice", `window.__voice === 1`], ["Sketch", `document.getElementById("sketch-toolbar").classList.contains("open")`]] as const) {
-        await js(`document.getElementById("btn-add-voice").addEventListener("click", (e) => { e.stopImmediatePropagation(); window.__voice = 1; }, { capture: true, once: true })`);
+        await js(`navigator.mediaDevices.getUserMedia = () => ((window.__voice = 1), Promise.reject(new Error("No microphone here")))`);
         await blank();
         await tap(await dockAt("Create"));
         await until(EDITING, "the editor");

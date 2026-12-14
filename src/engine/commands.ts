@@ -58,7 +58,7 @@ export const COMMANDS: CommandInfo[] = [
     summary: "Record a voice note or attach audio", hint: "Save to record a voice note with waveform & AI transcript, or paste an audio link.",
     skeleton: "/voice |", example: "/voice  (Save to record)" },
   { name: "sketch", aliases: ["draw", "whiteboard"], kind: "rich", primary: true,
-    summary: "Draw freehand ink directly on the Field", hint: "Save to start drawing freehand ink directly on the Field (or press D / + Sketch).",
+    summary: "Draw freehand ink directly on the Field", hint: "Save to start drawing freehand ink directly on the Field (or press D, or Create → Sketch).",
     skeleton: "/sketch|", example: "/sketch  (or press D to draw)" },
   { name: "3d", aliases: ["glb", "model", "tink3d"], kind: "rich", primary: true,
     summary: "Spinning 3D Tink or .glb model", hint: "Save to drop spinning 3D Tink, or type /glb to pick a .glb 3D model file.",
