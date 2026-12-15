@@ -12,6 +12,7 @@ import {
   sleepSync,
 } from "./host.js";
 import { sessionSaw } from "./run-sight.js";
+import { anchorOf, cleanDeep } from "./anchor.js";
 import { cleanBoxBorder, cleanCollaborator, cleanProvenance, cleanTextStyle, nextBoxBorder, parseFieldBackdrop } from "../types.js";
 import {
   BRAND,
@@ -374,7 +375,7 @@ function snapshotName(): string {
   return `${lastSnapshotMs}-${randomBytes(3).toString("hex")}.json`;
 }
 
-const NOT_A_FIELD = "This file is not a Tinking Field.";
+const NOT_A_FIELD = "This file is not a Tinking file.";
 
 /** Limits for a Field file someone hands us. Over them a value is clamped or cut, never kept. */
 export const IMPORT_LIMITS = {
@@ -523,7 +524,7 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
   const jBoxes: unknown[] = Array.isArray(j.boxes) ? j.boxes : [];
   const jWires: unknown[] = Array.isArray(j.wires) ? j.wires : [];
   if (j.cards.length > L.maxCards || jBoxes.length > L.maxBoxes || jWires.length > L.maxWires) {
-    throw new FieldRefusal(`${NOT_A_FIELD} It has more cards, boxes or wires than a Field can hold.`);
+    throw new FieldRefusal(`${NOT_A_FIELD} It has more cards, boxes or wires than a thought can hold.`);
   }
   const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
   const str = (v: unknown): v is string => typeof v === "string";
@@ -590,6 +591,8 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
     if (prov) meta.provenance = prov;
     const collab = cleanCollaborator(m?.collaborator);
     if (collab) meta.collaborator = collab;
+    const deep = cleanDeep(m?.deep);
+    if (deep) meta.deep = deep;
     // Where its output and text came from goes with a Tink: what a command printed stays home after an import.
     const was = oldCard.get(String(c.id))?.meta;
     // The shape's guess is not used for output: a file's outputs are never imported.
@@ -679,6 +682,7 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
     updatedAt: isoOr(j.updatedAt, now),
     // A stranger's Field never starts AI runs on its own; the person turns them back on.
     ...(trusted ? (j.autoDispatchPaused === true ? { autoDispatchPaused: true } : {}) : { autoDispatchPaused: true }),
+    ...(str(j.anchorTinkId) && cardIds.has(j.anchorTinkId) ? { anchorTinkId: j.anchorTinkId } : {}),
     camera,
     cards,
     boxes,
@@ -806,7 +810,7 @@ function buildConditionCtx(
  */
 export class FieldRefusal extends Error {}
 
-export const RENAME_WHILE_RUNNING = "This Field has a run in progress. Stop it or wait, then rename.";
+export const RENAME_WHILE_RUNNING = "This thought has a run in progress. Stop it or wait, then rename.";
 
 export const PAUSED_HELD_NOTICE = "Auto-run is paused on this Field, so this was not run. The person can resume it with the Auto-run switch, or press Run on it.";
 export const NO_INPUT_NOTICE = "No input. Wire a data card into this one.";
@@ -3116,6 +3120,13 @@ export class FieldStore {
       clearProvenance = !cleaned;
       input = { ...input, meta: { ...meta, ...(cleaned ? { provenance: cleaned } : {}) } };
     }
+    let clearDeep = false;
+    if (input.meta && "deep" in input.meta) {
+      const { deep, ...meta } = input.meta;
+      const cleaned = cleanDeep(deep);
+      clearDeep = !cleaned;
+      input = { ...input, meta: { ...meta, ...(cleaned ? { deep: cleaned } : {}) } };
+    }
     let clearCollaborator = false;
     if (input.meta && "collaborator" in input.meta) {
       const { collaborator, ...meta } = input.meta;
@@ -3184,6 +3195,7 @@ export class FieldStore {
           if (clearTextStyle) delete existing.meta.textStyle;
           if (clearProvenance) delete existing.meta.provenance;
           if (clearCollaborator) delete existing.meta.collaborator;
+          if (clearDeep) delete existing.meta.deep;
           if (typeof input.meta.audioTranscript === "string" && existing.meta.attachments) {
             const tr = input.meta.audioTranscript.trim();
             existing.meta.attachments = existing.meta.attachments.map((att) =>
@@ -3690,6 +3702,11 @@ export class FieldStore {
     return this.asAgent(agentMark(agent, ops.origin), () => withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
       this.applyBatch(doc, ops);
+      if (ops.anchor !== undefined) {
+        if (ops.anchor !== null && !doc.cards.some((c) => c.id === ops.anchor)) throw new Error(`No Tink ${ops.anchor} here to make the anchor`);
+        if (ops.anchor) doc.anchorTinkId = ops.anchor;
+        else delete doc.anchorTinkId;
+      }
       return this.save(doc, true);
     }), (ops.author ?? "user") === "user", ops.author === "user");
   }
@@ -6509,6 +6526,18 @@ export class FieldStore {
     });
   }
 
+  /** Makes a Tink the anchor of this thought; null puts the default back (the oldest Tink). Undoable. */
+  setAnchor(fieldName: string, cardId: string | null): FieldDocument {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      if (cardId !== null && !doc.cards.some((c) => c.id === cardId)) throw new Error(`No Tink ${cardId} here to make the anchor`);
+      if ((doc.anchorTinkId ?? null) === cardId) return doc;
+      if (cardId) doc.anchorTinkId = cardId;
+      else delete doc.anchorTinkId;
+      return this.save(doc, true);
+    });
+  }
+
   /** Gives the Field a backdrop of its own, or with null takes it back to the default. */
   setBackdrop(fieldName: string, backdrop: FieldBackdrop | null): FieldDocument {
     return withFieldLock(this.dataDir, fieldName, () => {
@@ -6751,11 +6780,11 @@ export class FieldStore {
   /** Creates an empty Field from a name as typed. The id is a free slug; the title is the name. */
   createField(name: string): { id: string; title: string; doc: FieldDocument } {
     const title = name.trim().slice(0, 120);
-    if (!title) throw new FieldRefusal("A Field needs a name.");
+    if (!title) throw new FieldRefusal("A thought needs a name.");
     const id = this.uniqueFieldId(title);
     assertFieldId(id);
     const doc = withFieldLock(this.dataDir, id, () => {
-      if (this.fieldExists(id)) throw new FieldRefusal(`A Field named "${id}" already exists.`);
+      if (this.fieldExists(id)) throw new FieldRefusal(`A thought named "${id}" already exists.`);
       const d = this.load(id);
       d.title = title;
       return this.writeDoc(d, false, false);
@@ -6794,7 +6823,7 @@ export class FieldStore {
   retitleField(id: string, to: string): { id: string; title: string; doc: FieldDocument } {
     assertFieldId(id);
     const title = to.trim().slice(0, 120);
-    if (!title) throw new FieldRefusal("A Field needs a name.");
+    if (!title) throw new FieldRefusal("A thought needs a name.");
     if (!this.fieldExists(id)) throw new Error(`No Field named ${id}.`);
     const doc = withFieldLock(this.dataDir, id, () => {
       const d = this.load(id);
@@ -6808,7 +6837,7 @@ export class FieldStore {
   renameField(fromId: string, to: string): { id: string; title: string; doc: FieldDocument } {
     assertFieldId(fromId);
     const title = to.trim().slice(0, 120);
-    if (!title) throw new FieldRefusal("A Field needs a name.");
+    if (!title) throw new FieldRefusal("A thought needs a name.");
     if (!this.fieldExists(fromId)) throw new Error(`No Field named ${fromId}.`);
     const toId = slugifyFieldName(title);
     assertFieldId(toId);
@@ -6818,12 +6847,12 @@ export class FieldStore {
 
     if (toId === fromId) return this.retitleField(fromId, title);
     if (this.fieldExists(toId)) {
-      throw new FieldRefusal(`A Field named "${toId}" already exists.`);
+      throw new FieldRefusal(`A thought named "${toId}" already exists.`);
     }
 
     const doc = withFieldLock(this.dataDir, fromId, () =>
       withFieldLock(this.dataDir, toId, () => {
-        if (this.fieldExists(toId)) throw new FieldRefusal(`A Field named "${toId}" already exists.`);
+        if (this.fieldExists(toId)) throw new FieldRefusal(`A thought named "${toId}" already exists.`);
         const d = this.load(fromId);
         d.name = toId;
         d.title = title;
@@ -6880,7 +6909,7 @@ export class FieldStore {
     const toId = this.uniqueFieldId(title);
     assertFieldId(toId);
     const doc = withFieldLock(this.dataDir, toId, () => {
-      if (this.fieldExists(toId)) throw new FieldRefusal(`A Field named "${toId}" already exists.`);
+      if (this.fieldExists(toId)) throw new FieldRefusal(`A thought named "${toId}" already exists.`);
       const copy = cloneDocForMutation(src);
       copy.name = toId;
       copy.title = title;
@@ -6986,7 +7015,7 @@ export class FieldStore {
     const n = id.match(/-(\d+)$/);
     if (n && id !== slugifyFieldName(title)) title = `${title} ${n[1]}`;
     const doc = withFieldLock(this.dataDir, id, () => {
-      if (this.fieldExists(id)) throw new FieldRefusal(`A Field named "${id}" already exists.`);
+      if (this.fieldExists(id)) throw new FieldRefusal(`A thought named "${id}" already exists.`);
       src.name = id;
       src.title = title;
       src.revision = 0;
@@ -7440,6 +7469,8 @@ export class FieldStore {
     lines.push(
       `Cards: ${doc.cards.length} | Boxes: ${doc.boxes.length} | Wires: ${doc.wires.length} | Updated: ${doc.updatedAt}`,
     );
+    const anchor = anchorOf(doc);
+    if (anchor) lines.push(`Anchor: \`${anchor.id}\` (${doc.anchorTinkId === anchor.id ? "chosen" : "the oldest Tink"}); set it with field_batch anchor`);
     lines.push("");
 
     if (doc.boxes.length > 0) {
@@ -7455,7 +7486,7 @@ export class FieldStore {
     for (const c of doc.cards) {
       const p = parseCard(c.text);
       const trust = trustLabel(c, p);
-      const boxNote = c.boxId ? ` [box:${c.boxId}]` : "";
+      const boxNote = (c.boxId ? ` [box:${c.boxId}]` : "") + (c.meta?.deep ? ` [deep: opens ${c.meta.deep}]` : "");
       lines.push(
         `- \`${c.id}\` (${p.kind}, ${c.status}, trust:${trust}${c.locked ? ", locked" : ""})${boxNote}: ${oneLineText(p.title)}`,
       );

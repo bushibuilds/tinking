@@ -80,7 +80,7 @@ npm install -g https://tinking.app/tinking.tgz
 
 <!-- cli: runner -->
 
-*(Inside `tinking web`, you can also flip on **Run my cloud Fields on this computer**.)*
+*(Inside `tinking web`, you can also flip on **Run my cloud Tinks on this computer**.)*
 
 Your computer connects **out** to `tinking.app` over HTTPS and WebSocket — zero open inbound ports, and zero API keys ever leave your machine. Your Field's top bar shows **Runs on `<computer>`**.
 

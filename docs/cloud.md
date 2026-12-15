@@ -32,7 +32,7 @@ At `tinking.app/app/` (or when capturing fleeting Tinks while signed out), Field
 
 ## Run cloud Fields on your computer
 
-Your own computer, signed in with `tinking login`, can execute the `/ai`, `/claude`, and `/sh` Tinks of your cloud Fields. Flip on **Run my cloud Fields on this computer** in `tinking web`, or run:
+Your own computer, signed in with `tinking login`, can execute the `/ai`, `/claude`, and `/sh` Tinks of your cloud Fields. Flip on **Run my cloud Tinks on this computer** in `tinking web`, or run:
 
 <!-- cli: runner -->
 

@@ -54,7 +54,7 @@ describe("hello Field", () => {
       assert.notEqual(byId(store, id, "ask").status, "ran");
       assert.equal(byId(store, id, "ask").lastOutput, null);
       // It leads with the welcome card, and its boxes are as written.
-      assert.match(hello.cards[0].text, /^\*\*Hello\. This is a Field\.\*\*/);
+      assert.match(hello.cards[0].text, /^\*\*Hello\. This is a thought\.\*\*/);
       assert.deepEqual(hello.boxes.map((b) => b.title), ["Try it: nothing here uses AI", "Add your AI"]);
       // Every card is the person's: nothing waits to be adopted.
       for (const c of store.load(id).cards) assert.equal(computeCardTrust(c, parseCard(c.text)), "owner");
@@ -169,7 +169,7 @@ describe("importing a Field file", () => {
       for (const raw of bad) {
         assert.throws(() => store.importField(raw, "x"), FieldRefusal);
         const r = (await handleAppSync(store, { action: "import_field", field: "main", text: raw })) as unknown as { refused?: string };
-        assert.match(r.refused ?? "", /^This file is not a Tinking Field\./);
+        assert.match(r.refused ?? "", /^This file is not a Tinking file\./);
       }
       assert.deepEqual(store.listFields(), []);
     });

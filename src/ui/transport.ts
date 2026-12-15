@@ -90,6 +90,7 @@ export interface SyncPayload {
     | "set_auto_pause"
     | "set_field_defaults"
     | "set_backdrop"
+    | "set_anchor"
     | "chat_send"
     | "chat_drop_card"
     | "chat_clear"

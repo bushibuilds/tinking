@@ -70,7 +70,7 @@ export function createBrowserEngine(opts: BrowserEngineOptions = {}): BrowserEng
 
   /** A fresh hello Field (`hello`, `hello-2`, ...) with its data, compute and conditions run. */
   const seedHello = async (): Promise<string> => {
-    if (!opts.hello) throw new Error("No hello Field in this build.");
+    if (!opts.hello) throw new Error("No hello thought in this build.");
     const { id, doc } = store.seedTrustedField(opts.hello, "hello");
     await store.reactToChange(id, { changedCardIds: doc.cards.map((c) => c.id), origin: "edit", cwd: "/" });
     return id;

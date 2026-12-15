@@ -2499,9 +2499,9 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     for (const r of ["Chat", "File or link", "Voice note", "Sketch", "Box", "Redo", "Tidy", "Fit everything", "Install"]) assert.ok(rows.includes(r), `${r} in ${rows}`);
     assert.ok(await js(`!!document.querySelector('body > .menu [aria-label="Theme"]')`), "the theme");
     await tap(await spotText("body > .menu", "Box"));
-    assert.equal(await js(HINT), "Drag on the Field to draw a box");
+    assert.equal(await js(HINT), "Drag to draw a box");
     await tap(await spotText("#phone-hint", "Cancel"));
-    assert.notEqual(await js(HINT), "Drag on the Field to draw a box", "box drawing cancelled");
+    assert.notEqual(await js(HINT), "Drag to draw a box", "box drawing cancelled");
     await tap(await dockAt("More"));
     await until(`!!document.querySelector("body > .menu")`, "the dock's More");
     assert.deepEqual(await js<string[]>(MENU_ROWS), rows, "the same menu");

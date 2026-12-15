@@ -219,7 +219,7 @@ function rows(close: () => void): HTMLElement[] {
   return [
     h("div", { class: "menu-label", text: name ? `Signed in as ${name}` : "Your account" }),
     row("Collective", () => location.assign("/collective")),
-    row("Your Fields", openFields),
+    row("Your thoughts", openFields),
     row("Popular", openPopular),
     row("Docs", () => location.assign("/docs/")),
     row("Account", openAccount),
@@ -278,11 +278,11 @@ function openMenu(anchor: HTMLElement): void {
 // ---- Your Fields ----
 
 function openFields(): void {
-  const { body, close } = dialog("chrome-fields", "Your Fields");
-  const find = h("input", { class: "dialog-input", type: "search", placeholder: "Find a Field", "aria-label": "Find a Field", autocomplete: "off" });
-  const make = btn("New Field", "btn primary");
+  const { body, close } = dialog("chrome-fields", "Your thoughts");
+  const find = h("input", { class: "dialog-input", type: "search", placeholder: "Find a thought", "aria-label": "Find a thought", autocomplete: "off" });
+  const make = btn("New thought", "btn primary");
   make.addEventListener("click", () => (close(), newField()));
-  const list = h("div", { class: "chrome-list", role: "list", "aria-label": "Your Fields" });
+  const list = h("div", { class: "chrome-list", role: "list", "aria-label": "Your thoughts" });
   const err = errLine();
   body.append(h("div", { class: "chrome-row" }, find, make), list, err);
   list.append(h("div", { class: "menu-empty", text: "Loading…" }));
@@ -300,7 +300,7 @@ function openFields(): void {
       b.addEventListener("click", () => (current ? close() : location.assign(f.url)));
       return b;
     }));
-    if (!shown.length) list.append(h("div", { class: "menu-empty", text: me.fields.length ? "No Field by that name" : "No Fields yet" }));
+    if (!shown.length) list.append(h("div", { class: "menu-empty", text: me.fields.length ? "No thought by that name" : "No thoughts yet" }));
   };
   find.addEventListener("input", draw);
   find.addEventListener("keydown", (e) => {
@@ -309,7 +309,7 @@ function openFields(): void {
   list.addEventListener("keydown", (e) => arrowNav(list, ".menu-row", e));
   find.focus();
   void whoAmI().then(() => {
-    if (me === false) return say(err, new Error("You are signed out on this device. Sign in again to see your Fields."));
+    if (me === false) return say(err, new Error("You are signed out on this device. Sign in again to see your thoughts."));
     draw();
   });
 }
@@ -320,9 +320,9 @@ function newField(): void {
     if (!me || !me.name) return hx.toast("Sign in first, at /signin.");
     const name = me.name;
     void hx.ask({
-      title: "New Field",
+      title: "New thought",
       input: { label: "Name", placeholder: "Pricing ideas" },
-      ok: "Create Field",
+      ok: "Create",
       submit: async (title) => {
         try {
           const j = await post<{ url: string }>(`/api/live/${enc(name)}`, { title });
@@ -340,9 +340,9 @@ function newField(): void {
 
 function openPopular(): void {
   const { body } = dialog("chrome-popular", "Popular");
-  const grid = h("div", { class: "chrome-tiles", role: "list", "aria-label": "Public Fields read most this week" });
+  const grid = h("div", { class: "chrome-tiles", role: "list", "aria-label": "Public thoughts read most this week" });
   const err = errLine();
-  body.append(h("p", { class: "dialog-message", text: "Public Fields people are reading this week. Open one to read it." }), grid, err,
+  body.append(h("p", { class: "dialog-message", text: "Public thoughts people are reading this week. Open one to read it." }), grid, err,
     h("a", { class: "chrome-small", href: "/popular", text: "The Popular page" }));
   grid.append(h("div", { class: "menu-empty", text: "Loading…" }));
   void door<{ fields: Array<{ handle: string; field: string; title: string; line: string; readers: number; url: string }> }>("/api/popular").then((j) => {
@@ -353,7 +353,7 @@ function openPopular(): void {
         h("span", { class: "chrome-tile-m", text: `by @${f.handle} · ${plural(f.readers, "reader")} this week` }));
       return a;
     }));
-    if (!j.fields.length) grid.append(h("div", { class: "menu-empty", text: "Nothing here yet. A public Field shows here once a few people have read it this week." }));
+    if (!j.fields.length) grid.append(h("div", { class: "menu-empty", text: "Nothing here yet. A public thought shows here once a few people have read it this week." }));
   }, (e) => (grid.replaceChildren(), say(err, e)));
 }
 
@@ -372,7 +372,7 @@ function openAccount(): void {
     const line = (k: string, ...v: Array<Node | string>) => h("div", { class: "chrome-kv" }, h("span", { class: "dialog-label", text: k }), h("span", null, ...v));
     const lim = a.limits;
     const filesText = lim?.bytes ? `${bytesText(a.used.bytes)} of ${bytesText(lim.bytes)} of files` : `${bytesText(a.used.bytes)} of files`;
-    const usage = `${plural(a.tinks, "Tink")} · ${plural(a.used.fields, "Field")} · ${filesText}`;
+    const usage = `${plural(a.tinks, "Tink")} · ${plural(a.used.fields, "thought")} · ${filesText}`;
     const plans = h("a", { href: "/plans", text: a.plan ? "Change or cancel it" : "The plans" });
     const out = btn("Sign out");
     out.addEventListener("click", () => postForm("/api/signout"));
@@ -385,7 +385,7 @@ function openAccount(): void {
     const del = btn("Delete the account…", "btn danger");
     del.addEventListener("click", () => void host!.ask({
       title: "Delete the account?",
-      message: `Every Field, file and published link of @${name} goes, now and for good. Download everything first if you want a copy. Type your name to say so.`,
+      message: `Every thought, file and published link of @${name} goes, now and for good. Download everything first if you want a copy. Type your name to say so.`,
       input: { label: "Your name", placeholder: name },
       ok: "Delete the account",
       danger: true,
@@ -394,7 +394,7 @@ function openAccount(): void {
     body.replaceChildren(
       line("Name", name ? `@${name}` : "Not picked yet"),
       ...(a.email ? [line("Address", a.email)] : []),
-      line("Plan", a.plan ? "Tinking Plus" : "Free: unlimited Tinks & Fields", " · ", plans),
+      line("Plan", a.plan ? "Tinking Plus" : "Free: unlimited Tinks", " · ", plans),
       line("Used", usage),
       h("div", { class: "chrome-kv" }, h("span", { class: "dialog-label", text: "Sign-in and AI" }),
         h("span", null, h("a", { href: `/@${name}#password`, text: "Change password" }), " · ", h("a", { href: `/@${name}#ai`, text: "AI connections" }))),
@@ -416,7 +416,7 @@ function nowLine(s: Share): string {
 
 function openShare(): void {
   const hx = host!;
-  if (hx.info.role !== "owner") return hx.toast(`Only @${hx.live.h}, who owns this Field, can change who sees it.`);
+  if (hx.info.role !== "owner") return hx.toast(`Only @${hx.live.h}, who owns this thought, can change who sees it.`);
   if (document.querySelector("dialog.chrome-share")) return;
   const { body, dlg } = dialog("chrome-share", `Share “${hx.title()}”`);
   let s: Share | null = null;
@@ -497,7 +497,7 @@ function openShare(): void {
       }));
       if (link && url) {
         sec.append(copyField(url, role === "edit" ? "The can-edit link" : "The can-view link"),
-          h("p", { class: "chrome-small", text: role === "edit" ? "Whoever opens it signs in, then edits with you; their Tinks that run wait for your Adopt. New link: this one stops working at once." : "Whoever holds it can read the Field as it changes, not change it. New link: this one stops working at once." }),
+          h("p", { class: "chrome-small", text: role === "edit" ? "Whoever opens it signs in, then edits with you; their Tinks that run wait for your Adopt. New link: this one stops working at once." : "Whoever holds it can read it as it changes, not change it. New link: this one stops working at once." }),
           h("div", { class: "chrome-acts" }, renew, stop));
       } else if (link) {
         sec.append(h("p", { class: "chrome-small", text: `A ${role === "edit" ? "can-edit" : "can-view"} link was made ${day(link.createdAt)}. It is shown only when it is made: make a new one to copy it (the old one stops working).` }),
@@ -509,7 +509,7 @@ function openShare(): void {
       const list = h("div", { class: "chrome-members", role: "list", "aria-label": "People who can edit" });
       for (const m of sv.members) {
         const rm = btn("Remove", "btn", { "aria-label": `Remove @${m.name}`, "data-k": `rm-${m.name}` });
-        rm.addEventListener("click", () => void act(() => door(`${fieldPath()}/members/${enc(m.name)}`, { method: "DELETE" }).then(() => hx.toast(`@${m.name} can no longer edit this Field.`))));
+        rm.addEventListener("click", () => void act(() => door(`${fieldPath()}/members/${enc(m.name)}`, { method: "DELETE" }).then(() => hx.toast(`@${m.name} can no longer edit this thought.`))));
         list.append(h("div", { class: "chrome-member", role: "listitem" }, h("span", { class: "chrome-member-n", text: `@${m.name}` }), h("span", { class: "chrome-small", text: `since ${day(m.since)}` }), rm));
       }
       if (!sv.members.length) list.append(h("p", { class: "chrome-small", text: "Nobody yet. Whoever opens the can-edit link and signs in is listed here." }));
@@ -532,7 +532,7 @@ function openShare(): void {
       const tick = h("input", { type: "checkbox", "data-k": "popular" });
       tick.checked = sv.popular;
       tick.addEventListener("change", () => void act(() => post(`${fieldPath()}/visibility`, { popular: tick.checked })));
-      parts.push(h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: "The address" }), copyField(sv.url, "The Field's address")),
+      parts.push(h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: "The address" }), copyField(sv.url, "The address of this thought")),
         h("label", { class: "chrome-check" }, tick, h("span", { text: "Show in Popular" })),
         ...(sv.hidden ? [h("p", { class: "chrome-small", text: "Tinking has taken it off Popular. It stays public at its address." })] : []));
     }
@@ -619,11 +619,11 @@ type RunnerShown = { name: string; trust?: string; until?: number | null };
  * "AI Tinks run without asking on …" or "Runs without asking on …" when it trusts this Field.
  */
 function runnerWords(r: RunnerShown | null): [string, string] {
-  if (!r) return ["Needs your computer", "Turn on Run my cloud Fields in Tinking on your computer (or tinking runner on) to run this Field's /ai and /sh Tinks."];
+  if (!r) return ["Needs your computer", "Turn on Run my cloud Tinks in Tinking on your computer (or tinking runner on) to run the /ai and /sh Tinks here."];
   const until = typeof r.until === "number" ? ` until ${new Date(r.until).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : "";
-  if (r.trust === "field-all" || r.trust === "all-all") return [`Runs without asking on ${r.name}`, `Your computer runs this Field's /ai and /sh Tinks without asking${until}. Take it back there: tinking runner trust --off`];
-  if (r.trust === "field-ai" || r.trust === "all-ai") return [`AI Tinks run without asking on ${r.name}`, `Your computer runs this Field's AI Tinks without asking${until}; each /sh asks you there. Take it back there: tinking runner trust --off`];
-  return [`Runs on ${r.name}`, "Your computer runs this Field's /ai and /sh Tinks, each after your yes there."];
+  if (r.trust === "field-all" || r.trust === "all-all") return [`Runs without asking on ${r.name}`, `Your computer runs the /ai and /sh Tinks here without asking${until}. Take it back there: tinking runner trust --off`];
+  if (r.trust === "field-ai" || r.trust === "all-ai") return [`AI Tinks run without asking on ${r.name}`, `Your computer runs the AI Tinks here without asking${until}; each /sh asks you there. Take it back there: tinking runner trust --off`];
+  return [`Runs on ${r.name}`, "Your computer runs the /ai and /sh Tinks here, each after your yes there."];
 }
 
 /**
@@ -633,8 +633,8 @@ function runnerWords(r: RunnerShown | null): [string, string] {
 function trustRows(row: (label: string, run: () => void) => HTMLButtonElement): HTMLElement[] {
   const hx = host;
   if (!hx || hx.info.role !== "owner" || !hx.live?.s) return [];
-  return [row("Ask my computer to trust this Field", () => void hx.ask({
-    title: "Ask your computer to trust this Field?",
+  return [row("Ask my computer to trust this thought", () => void hx.ask({
+    title: "Ask your computer to trust this thought?",
     message: "Your computer shows the request; there you choose whether its Tinks run without asking, which ones and for how long. Nothing changes until you answer there.",
     ok: "Ask my computer",
   }).then((yes) => {
@@ -714,7 +714,7 @@ function filesOf(doc: FieldDocument): string[] {
 async function moveOne(name: string, field: string): Promise<string> {
   const k = keepHost!;
   const doc = docOf(field);
-  if (!doc) return "That Field is not in this browser.";
+  if (!doc) return "That thought is not in this browser.";
   let made: { url: string; field: string };
   try {
     made = await post(`/api/live/${enc(name)}`, { title: doc.title || field, field: doc });
@@ -771,7 +771,7 @@ async function moveAll(): Promise<void> {
   const asked = answer !== "yes";
   if (asked) {
     const n = todo.length;
-    const yes = await k.ask({ title: `Move the ${n === 1 ? "Field" : `${n} Fields`} in this browser into your account?`, message: "They stay private.", ok: "Move them", cancel: "Not these" });
+    const yes = await k.ask({ title: `Move the ${n === 1 ? "thought" : `${n} thoughts`} in this browser into your account?`, message: "They stay private.", ok: "Move them", cancel: "Not these" });
     write(ANSWER(name), yes === true ? "yes" : "no");
     if (yes !== true) return;
   }
@@ -788,8 +788,8 @@ async function moveAll(): Promise<void> {
     moving = false;
   }
   const parts = [
-    movedN ? `Moved ${plural(movedN, "Field")} into your account.` : "",
-    keptN ? `${plural(keptN, "Field")} copied, but not every file came along: the browser copy stays.` : "",
+    movedN ? `Moved ${plural(movedN, "thought")} into your account.` : "",
+    keptN ? `${plural(keptN, "thought")} copied, but not every file came along: the browser copy stays.` : "",
   ].filter(Boolean);
   if (parts.length) k.toast(parts.join(" "));
   const there = read<Where>(MOVED, {})[current];
@@ -815,9 +815,9 @@ function cloudNew(): boolean {
   const name = signedIn();
   if (!k || !name || localStorage.getItem(ANSWER(name)) !== "yes") return false;
   void k.ask({
-    title: "New Field",
+    title: "New thought",
     input: { label: "Name", placeholder: "Pricing ideas" },
-    ok: "Create Field",
+    ok: "Create",
     submit: async (v) => {
       try {
         const made = await post<{ url: string; field: string }>(`/api/live/${enc(name)}`, { title: v.trim() || "Untitled" });

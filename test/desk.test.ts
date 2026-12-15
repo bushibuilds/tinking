@@ -195,7 +195,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
   it("1. the top bar: Tink, the Field's name, then Install, Search and ⋯ pushed right; nothing else; the phone's pill at pointer size", async () => {
     for (const [w, h] of SIZES) {
       await openApp(w, h);
-      assert.deepEqual(await shown("#pill-top-left"), ["Tink", "Notes▾", "Install", "Search", "⋯"], `the top bar (${w}x${h})`);
+      assert.deepEqual(await shown("#pill-top-left"), ["Tink", "Alpha note▾", "Install", "Search", "⋯"], `the top bar (${w}x${h})`);
       const g = await js<{ bar: number[]; dock: number[]; heights: number[]; field: number; search: number; install: number; style: string[]; dockStyle: string[] }>(`(() => {
         const r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); };
         const bar = document.getElementById("pill-top-left"), dock = document.getElementById("phone-dock");
@@ -229,7 +229,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
       assert.match(d.titles[4]!, /Shift T/, "Tidy says its key");
       // Run is off when nothing can run, and says why.
       await click(await spotText("#phone-dock", "Run"));
-      await until(`document.getElementById("toast").textContent.includes("Nothing on this Field can run")`, "why Run is off");
+      await until(`document.getElementById("toast").textContent.includes("Nothing here can run")`, "why Run is off");
       // Create: the kinds row; Tink makes one where the mouse last was and opens its editor.
       await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 140, y: h - 260 });
       await click(await spotText("#phone-dock", "Create"));
@@ -246,7 +246,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
       // Box from the kinds: the line over the dock says what the next drag does, with Cancel.
       await click(await spotText("#phone-dock", "Create"));
       await click(await spotText("#phone-types", "Box"));
-      assert.equal(await js(`document.querySelector("#phone-hint span").textContent`), "Drag on the Field to draw a box");
+      assert.equal(await js(`document.querySelector("#phone-hint span").textContent`), "Drag to draw a box");
       await click(await spotText("#phone-hint", "Cancel"));
       assert.equal(await js(`document.getElementById("canvas-viewport").classList.contains("mode-box")`), false, "Cancel stops it");
       // A selection: its actions in the same places; a click on the Field brings the dock back.
@@ -311,7 +311,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
         order.push(await focused());
       }
       const at = (s: string) => order.findIndex((o) => o.startsWith(s));
-      assert.deepEqual(order.slice(0, 5), ["pill-top-left:Tink", "pill-top-left:Notes▾", "pill-top-left:Install", "pill-top-left:Search", "pill-top-left:⋯"], `the top bar first (${w}x${h}): ${order}`);
+      assert.deepEqual(order.slice(0, 5), ["pill-top-left:Tink", "pill-top-left:Alpha note▾", "pill-top-left:Install", "pill-top-left:Search", "pill-top-left:⋯"], `the top bar first (${w}x${h}): ${order}`);
       assert.ok(at("canvas-viewport") > 4 && at("canvas-viewport") < at("phone-dock"), `then the Field, then the dock: ${order}`);
       // A ring shows on the focused button.
       const ring = await js<string>(`getComputedStyle(document.activeElement).outlineStyle`);

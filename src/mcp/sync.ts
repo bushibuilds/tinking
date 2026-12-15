@@ -54,6 +54,7 @@ export interface AppSyncRequest {
     | "set_auto_pause"
     | "set_field_defaults"
     | "set_backdrop"
+    | "set_anchor"
     | "chat_send"
     | "chat_drop_card"
     | "chat_clear"
@@ -135,6 +136,7 @@ const DELTA_ELIGIBLE_ACTIONS = new Set<AppSyncRequest["action"]>([
   "set_auto_pause",
   "set_field_defaults",
   "set_backdrop",
+  "set_anchor",
 ]);
 
 function loadDocFast(store: FieldStore, fieldName: string): FieldDocument {
@@ -170,7 +172,8 @@ function cardChanged(a: Card, b: Card): boolean {
     a.meta?.videoAutoplay !== b.meta?.videoAutoplay ||
     a.meta?.collaborator !== b.meta?.collaborator ||
     JSON.stringify(a.meta?.textStyle) !== JSON.stringify(b.meta?.textStyle) ||
-    JSON.stringify(a.meta?.provenance) !== JSON.stringify(b.meta?.provenance)
+    JSON.stringify(a.meta?.provenance) !== JSON.stringify(b.meta?.provenance) ||
+    a.meta?.deep !== b.meta?.deep
   ) {
     return true;
   }
@@ -364,6 +367,7 @@ function buildFieldSyncDelta(
   if (action === "set_backdrop") {
     delta.backdrop = afterDoc.backdrop ?? null;
   }
+  if ((beforeDoc.anchorTinkId ?? null) !== (afterDoc.anchorTinkId ?? null)) delta.anchorTinkId = afterDoc.anchorTinkId ?? null;
   if (supervisor) {
     delta.activeDispatches = supervisor.listActive(afterDoc.name);
   }
@@ -862,6 +866,12 @@ async function handleAppSyncAction(
       const wanted = input.backdrop === null || input.backdrop === undefined || input.backdrop === "" ? null : parseFieldBackdrop(input.backdrop);
       if (input.backdrop && !wanted) throw new Error("set_backdrop needs a name (" + FIELD_BACKDROPS.map((b) => b.id).join(", ") + ") or a #rrggbb colour");
       store.setBackdrop(fieldName, wanted);
+      onFieldChanged?.(fieldName);
+      return finishSync();
+    }
+    case "set_anchor": {
+      // `cardId` becomes the anchor; none (or null) puts the default back: the oldest Tink.
+      store.setAnchor(fieldName, typeof input.cardId === "string" && input.cardId ? input.cardId : null);
       onFieldChanged?.(fieldName);
       return finishSync();
     }

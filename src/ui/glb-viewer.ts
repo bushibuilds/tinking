@@ -539,7 +539,7 @@ export function renderGlbModelSegment(
   if (cardId) {
     badge.dataset.cardDrag = cardId;
     badge.textContent = `⠿ 3D · ${cleanName}`;
-    badge.title = "Drag to move 3D model across the Field";
+    badge.title = "Drag to move the 3D model";
   } else {
     badge.textContent = `3D · ${cleanName}`;
   }

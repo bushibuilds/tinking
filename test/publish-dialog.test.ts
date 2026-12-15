@@ -321,13 +321,13 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
     assert.deepEqual(await openMenu(), ["Publish…"]);
     // A Field kept on this computer: one line, beside Publish, about keeping it in the cloud instead.
     assert.deepEqual(await js("[...document.querySelectorAll('.menu .publish-cloud')].map(a => [a.textContent, a.getAttribute('href'), a.target])"),
-      [["Sign in to keep this Field in the cloud", "https://tinking.app/signin", "_blank"]]);
+      [["Sign in to keep this thought in the cloud", "https://tinking.app/signin", "_blank"]]);
     await shot("menu-publish.png");
     await clickRow("Publish…");
     await until("!!document.querySelector('dialog.publish-dialog[open]')", "the Publish dialog");
     assert.ok(fake.calls.some((c) => c.path === "/api/cloud/preview" && c.body?.field === "main"));
     const d = await readDialog();
-    assert.equal(d.title, "Publish this Field");
+    assert.equal(d.title, "Publish this thought");
     assert.equal(d.message, "Anyone with the link can look at it. They cannot change yours, and nothing in it can run for them.");
     assert.equal(d.link, "tinking.app/@tink/main");
     assert.deepEqual(d.up, [
@@ -336,14 +336,14 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
       ["2 tables, with their last results", ""],
       ["1 chat, with its messages", ""],
     ]);
-    assert.deepEqual(d.stays, ["Run history, costs and AI sessions", "What 2 command Tinks printed", "Every other Field"]);
+    assert.deepEqual(d.stays, ["Run history, costs and AI sessions", "What 2 command Tinks printed", "Everything else"]);
     assert.deepEqual(d.warn, [
       ["2 Tinks name a folder on your computer", "Notes from /Users/alex/Desktop/plan.md and the rest of this…", XSS],
       ["1 Tink holds something that looks like a key", "OPENAI_KEY=sk-abcdefghijklmnopqrstuv"],
     ]);
     assert.equal(d.check, "Also put it on the shelf at tinking.app/shelf");
     assert.equal(d.checked, false);
-    assert.equal(d.small, "You can update it or take it down at any time from the Field menu.");
+    assert.equal(d.small, "You can update it or take it down at any time from the menu.");
     assert.deepEqual(d.buttons, ["Publish", "Cancel"]);
     assert.equal(await js("typeof window.__pwned"), "undefined");
     assert.equal(await js("document.querySelectorAll('dialog.publish-dialog img').length"), 0);
@@ -452,7 +452,7 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
       return { title: d.querySelector('.dialog-head').textContent, message: d.querySelector('.dialog-message').textContent,
         buttons: [...d.querySelectorAll('.dialog-actions button')].map(b => b.textContent) };
     })()`);
-    assert.deepEqual(c, { title: "Take this Field down?", message: "The link stops working at once.", buttons: ["Take it down", "Cancel"] });
+    assert.deepEqual(c, { title: "Take this thought down?", message: "The link stops working at once.", buttons: ["Take it down", "Cancel"] });
     const n = fake.calls.length;
     await js("document.querySelector('dialog.ask-dialog .btn.danger-solid').click()");
     await until("document.getElementById('toast').textContent === 'Taken down.'", "the Taken down. toast");
@@ -498,7 +498,7 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
       ["1 table, with its last results", ""],
       ["2 chats, with their messages", ""],
     ]);
-    assert.deepEqual(d.stays, ["Run history, costs and AI sessions", "What 1 command Tink printed", "Every other Field"]);
+    assert.deepEqual(d.stays, ["Run history, costs and AI sessions", "What 1 command Tink printed", "Everything else"]);
     assert.deepEqual(d.warn[0], ["1 Tink names a folder on your computer", "/home/ann/notes"]);
     assert.equal(d.warn[1][0], "8 Tinks hold something that looks like a key");
     assert.equal(d.warn[1].length, 7);

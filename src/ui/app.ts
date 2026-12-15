@@ -29,8 +29,10 @@ import type {
   WireKind,
   WireSide,
 } from "../types.js";
+import { plainLine } from "../engine/headline.js";
 import {
   WIRE_BADGE_MAP,
+  anchorIdOf,
   clearRetainedDom,
   collaboratorOf,
   getMountedBoxEl,
@@ -136,6 +138,7 @@ const bootLoader = document.getElementById("boot-loader") as HTMLElement | null;
 const dropOverlay = document.getElementById("drop-overlay") as HTMLElement;
 
 const btnField = document.getElementById("btn-field") as HTMLButtonElement;
+const btnUp = document.getElementById("btn-up") as HTMLButtonElement;
 const btnSearch = document.getElementById("btn-search") as HTMLButtonElement;
 const presenceChips = document.getElementById("presence-chips") as HTMLElement;
 const btnZoomOut = document.getElementById("btn-zoom-out") as HTMLButtonElement;
@@ -1242,7 +1245,11 @@ const renderHandlers: RenderHandlers = {
             });
           })
           .catch(() => {
-            fieldPreviewCache.set(targetField, { exists: false, notShared: true, field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] });
+            // A thought only its owner reads: the count this browser saw when last in it (updateFieldButton).
+            const kept = readPref(`tinking:count:${targetField}`);
+            fieldPreviewCache.set(targetField, kept !== null
+              ? { exists: true, field: targetField, title: targetField, cardCount: Number(kept) || 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] }
+              : { exists: false, notShared: true, field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] });
           })
           .finally(() => {
             fieldPreviewPending.delete(targetField);
@@ -1276,8 +1283,14 @@ const renderHandlers: RenderHandlers = {
       return;
     }
     if (targetField === currentField) {
-      showToast(`Already in "${fieldTitle(targetField)}"`);
+      showToast("Already here");
       return;
+    }
+    try {
+      // Going in leaves a step in the history: the browser's back button (or ←) comes back here.
+      window.history.pushState({ tkFrom: currentField }, "", window.location.href);
+    } catch {
+      // An opaque frame keeps no history.
     }
     if (allFields().includes(targetField)) {
       switchField(targetField);
@@ -1628,7 +1641,7 @@ const renderHandlers: RenderHandlers = {
       );
     }
     if (!source) {
-      showToast(`Source PDF "${quote.pdfTitle}" is no longer on this Field`);
+      showToast(`Source PDF "${quote.pdfTitle}" is no longer here`);
       return;
     }
     const targetId = source.id;
@@ -1747,18 +1760,129 @@ function engineHasUx(): boolean {
   return s.fieldTitles !== undefined || s.canRedo !== undefined;
 }
 
+/** The anchor Tink of the open thought: the one chosen, or the oldest. */
+function anchorCard(): Card | undefined {
+  const id = anchorIdOf(snapshot.doc);
+  return id ? spatialIndex.cardById.get(id) ?? snapshot.doc.cards.find((c) => c.id === id) : undefined;
+}
+
+/** The thought's heading: its anchor's first line, trimmed; with no Tinks yet, its name. */
+function thoughtTitle(): string {
+  const a = anchorCard();
+  const line = a ? plainLine(a.text.replace(/^\s*\n/, "").split("\n", 1)[0] ?? "").replace(/^\/\S+\s*/, "") : "";
+  const t = line || fieldTitle(currentField);
+  return t.length > 60 ? `${t.slice(0, 59).trimEnd()}…` : t;
+}
+
+/** Where the open thought came from (its anchor was taken from a Tink there): ← goes back to it. */
+function parentSpace(): string {
+  const pv = anchorCard()?.meta?.provenance;
+  if (!pv?.forkedFromField) return "";
+  const ref = pv.forkedFromHandle ? `@${pv.forkedFromHandle}/${pv.forkedFromField}` : pv.forkedFromField;
+  const here = __SITE__ && LIVE ? `@${LIVE.h}/${LIVE.s}` : currentField;
+  return ref === here || (!pv.forkedFromHandle && __SITE__ && LIVE) ? "" : ref;
+}
+
 function updateFieldButton(): void {
-  const t = fieldTitle(currentField);
+  const t = thoughtTitle();
   const label = btnField.querySelector("span");
   if (label && label.textContent !== t) label.textContent = t;
-  btnField.title = `Field: ${t}. Open the Field menu`;
+  btnField.title = `${t}: open the menu`;
+  const up = viewing ? "" : parentSpace();
+  btnUp.style.display = up ? "" : "none";
+  btnUp.dataset.up = up;
+  if (__SITE__ && LIVE && !viewing) {
+    // What the Tink that opens this thought counts (resolveFieldPreview), for a thought only its owner can read.
+    const k = `tinking:count:@${LIVE.h}/${LIVE.s}`, n = String(snapshot.doc.cards.length);
+    if (readPref(k) !== n) writePref(k, n);
+  }
+}
+
+/** Goes into another thought (renderHandlers.onEnterField, as a portal does). */
+function enterSpace(target: string): void {
+  renderHandlers.onEnterField?.(target);
+}
+
+btnUp.addEventListener("click", () => {
+  const up = btnUp.dataset.up || "";
+  if (!up) return;
+  const st = window.history.state as { tkFrom?: string } | null;
+  if (st?.tkFrom === up || (__SITE__ && LIVE && document.referrer.endsWith(`/${up}`))) return window.history.back();
+  enterSpace(up);
+});
+
+window.addEventListener("popstate", () => {
+  if (__SITE__ && LIVE) return;
+  const f = new URL(window.location.href).searchParams.get("field");
+  if (f && f !== currentField && allFields().includes(f)) switchField(f);
+});
+
+/**
+ * Go deeper: a new thought whose anchor is a copy of this Tink (its words, style and files, with
+ * where it came from), and this Tink becomes a deep Tink that opens it. A deep Tink just opens.
+ */
+async function goDeeper(card: Card): Promise<void> {
+  if (card.meta?.deep) return enterSpace(card.meta.deep);
+  const pv = card.meta?.provenance;
+  const live = __SITE__ && LIVE ? LIVE : null;
+  try {
+    if (live) {
+      // A new private thought in the account, its anchor the copy (the service copies the files and records where it came from).
+      const res = await fetch(`/api/tinks/${encodeURIComponent(live.h)}/${encodeURIComponent(live.s)}/fork`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ scope: "tink", cardId: card.id }),
+      });
+      const j = (await res.json().catch(() => ({}))) as { field?: string; error?: string };
+      if (!res.ok || !j.field) throw new Error(j.error || "Could not go deeper just now. Try again.");
+      const deep = `@${live.h}/${j.field}`;
+      await transport.sync({ action: "put_card", field: currentField, card: { id: card.id, text: card.text, meta: { deep } } }, { silent: true });
+      window.location.assign(`/${deep}`);
+      return;
+    }
+    const parent = currentField;
+    const provenance = cleanProvenance({
+      author: pv?.author,
+      originHandle: pv?.originHandle,
+      originField: pv?.originField || parent,
+      originCardId: pv?.originCardId || card.id,
+      forkedFromField: parent,
+    });
+    const meta = {
+      ...(card.meta?.attachments ? { attachments: card.meta.attachments } : {}),
+      ...(card.meta?.textStyle ? { textStyle: card.meta.textStyle } : {}),
+      ...(card.meta?.imageCardMode ? { imageCardMode: card.meta.imageCardMode } : {}),
+      ...(card.meta?.unfurls ? { unfurls: card.meta.unfurls } : {}),
+      ...(provenance ? { provenance } : {}),
+    };
+    try {
+      window.history.pushState({ tkFrom: parent }, "", window.location.href);
+    } catch {
+      // An opaque frame keeps no history.
+    }
+    const made = await transport.call({ action: "create_field", field: parent, to: plainLine(card.text.split("\n", 1)[0] ?? "") || "Untitled" });
+    const dest = replyFieldId(made);
+    if (!dest || dest === parent) throw new Error(typeof made.refused === "string" ? made.refused : "Could not go deeper just now.");
+    await transport.sync({ action: "put_card", field: dest, card: { text: card.text, color: card.color, x: 80, y: 80, w: card.w, h: card.h, meta } });
+    await transport.sync({ action: "put_card", field: parent, card: { id: card.id, text: card.text, meta: { deep: dest } } }, { silent: true });
+    fieldPreviewCache.delete(dest);
+  } catch (e) {
+    showToast(plainError(e));
+  }
+}
+
+/** Makes a Tink the anchor of this thought (the owner's choice; Undo puts it back). */
+function makeAnchor(card: Card): void {
+  void transport
+    .sync(withClientRev({ action: "set_anchor", field: currentField, cardId: card.id }))
+    .then(() => showToast("This Tink is the anchor now"), (e) => showToast(plainError(e)));
 }
 
 function updateHudActions(): void {
   renderPresence(presenceChips, snapshot.presence || []);
 
   setTinkState(tinkStateFor(snapshot));
-  runAllWhy = snapshot.doc.cards.some((c) => { const k = snapshot.parsed[c.id]?.kind; return k && k !== "idea" && k !== "result"; }) ? "" : "Nothing on this Field can run yet: start a Tink with a / command to make it do something.";
+  runAllWhy = snapshot.doc.cards.some((c) => { const k = snapshot.parsed[c.id]?.kind; return k && k !== "idea" && k !== "result"; }) ? "" : "Nothing here can run yet: start a Tink with a / command to make it do something.";
   const activeCount = snapshot.activeDispatches?.length ?? 0;
 
   proposalsWaiting =
@@ -2118,6 +2242,7 @@ function syncViewportDomOrMacro(): void {
 
 function renderAll(): void {
   applyBackdrop();
+  updateFieldButton();
   syncViewportDomOrMacro();
   syncFocusedPortDom();
   lastRenderedCanvasSig = computeCanvasRenderSig(snapshot);
@@ -3010,7 +3135,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
 
   if (/^\/(?:sketch|draw|whiteboard)(?:\s.*)?$/i.test(trimmed)) {
     setSketchDrawMode(true);
-    showToast("Draw freehand anywhere on the Field (Esc or Done when finished)");
+    showToast("Draw freehand anywhere (Esc or Done when finished)");
     return;
   }
 
@@ -3457,7 +3582,7 @@ function closeWirePill(saveDirtyLabel = false): void {
 // ---- Media / Link Upload & Unfurl Helpers ----
 function openMediaDialog(targetCardId: string | null): void {
   mediaTargetCardId = targetCardId;
-  mediaDialogTitle.textContent = targetCardId ? "Add a file or link to this card" : "Add a file or link to the Field";
+  mediaDialogTitle.textContent = targetCardId ? "Add a file or link to this card" : "Add a file or link";
   mediaFileInput.value = "";
   mediaUrlInput.value = "";
   mediaDialog.showModal();
@@ -3699,7 +3824,7 @@ function syncSketchToolbarUI(): void {
     const clearInkBtn = h("button", {
       type: "button",
       class: "fw-sketch-btn",
-      title: "Clear all freehand ink on this Field",
+      title: "Clear all freehand ink here",
       text: "Clear",
     });
     clearInkBtn.addEventListener("click", () => {
@@ -3708,7 +3833,7 @@ function syncSketchToolbarUI(): void {
       renderFieldInkNow();
       void transport
         .sync(withClientRev({ action: "clear_strokes", field: currentField }))
-        .then(() => showToast("Cleared Field ink (Undo restores)"))
+        .then(() => showToast("Cleared the ink (Undo restores)"))
         .catch((e) => showToast(String(e)));
     });
 
@@ -6405,11 +6530,11 @@ async function createFieldPortalCard(
   const others = allFields().filter((f) => f !== currentField);
   const suggestion = others[0] || "ideas";
   const picked = await ask({
-    title: "Portal to another Field",
+    title: "Portal to another thought",
     message: others.length > 0
-      ? `Existing Fields: ${others.slice(0, 6).map((f) => `${fieldTitle(f)} (${f})`).join(", ")}`
-      : "Enter a Field ID to open an interdimensional portal on this board.",
-    input: { label: "Field ID or @handle/field", value: suggestion, placeholder: "ideas or @handle/field" },
+      ? `Your thoughts: ${others.slice(0, 6).map((f) => `${fieldTitle(f)} (${f})`).join(", ")}`
+      : "The id of a thought to open a portal to it.",
+    input: { label: "Id, or @handle/id", value: suggestion, placeholder: "ideas or @handle/ideas" },
     ok: "Open Portal",
   });
   if (typeof picked !== "string" || !picked.trim()) return;
@@ -6610,7 +6735,7 @@ function openPullTinkDialog(draftSpot?: { x: number; y: number }): void {
     if (mySeq !== seq) return;
     list.replaceChildren();
     if (items.length === 0) {
-      list.append(h("div", { class: "menu-empty", text: q ? "No matching Tinks found." : "Type to search Tinks across your Fields and the Collective." }));
+      list.append(h("div", { class: "menu-empty", text: q ? "No matching Tinks found." : "Type to search Tinks across your thoughts and the Collective." }));
       return;
     }
     for (const it of items.slice(0, 40)) {
@@ -6638,10 +6763,10 @@ async function forkTinkToField(card: Card): Promise<void> {
   const others = allFields().filter((f) => f !== currentField);
   const suggestion = others[0] || "ideas";
   const picked = await ask({
-    title: "Fork Tink to another Field",
-    message: others.length > 0 ? `Your Fields: ${others.slice(0, 6).map((f) => fieldTitle(f)).join(", ")}` : "Choose or name a Field to fork this Tink into (preserving provenance).",
-    input: { label: "Target Field", value: suggestion, placeholder: "ideas" },
-    ok: "Fork Tink",
+    title: "Copy Tink to another thought",
+    message: others.length > 0 ? `Your thoughts: ${others.slice(0, 6).map((f) => fieldTitle(f)).join(", ")}` : "Choose or name a thought to copy this Tink into. It keeps where it came from.",
+    input: { label: "Thought", value: suggestion, placeholder: "ideas" },
+    ok: "Copy Tink",
   });
   if (typeof picked !== "string" || !picked.trim()) return;
   const slug = slugifyPortalTarget(picked).replace(/^@[^/]+\//, "");
@@ -6719,7 +6844,7 @@ function showProvenancePopover(anchor: HTMLElement): void {
       if (up !== originRef) el.append(h("p", { text: `Forked from: ${up}` }));
     }
     const acts = h("div", { style: "display:flex;flex-wrap:wrap;gap:6px;margin-top:6px" });
-    const forkBtn = h("button", { type: "button", class: "btn primary", text: "⑂ Fork Tink to Field…" });
+    const forkBtn = h("button", { type: "button", class: "btn primary", text: "⑂ Copy to another thought…" });
     forkBtn.addEventListener("click", () => {
       closePopover();
       void forkTinkToField(card);
@@ -6727,7 +6852,7 @@ function showProvenancePopover(anchor: HTMLElement): void {
     acts.append(forkBtn);
     const hereRef = __SITE__ && LIVE ? `@${LIVE.h}/${LIVE.s}` : currentField;
     if (originRef && originRef !== hereRef) {
-      const connBtn = h("button", { type: "button", class: "btn", text: "🔗 Connect Field" });
+      const connBtn = h("button", { type: "button", class: "btn", text: "🔗 Link its thought" });
       connBtn.addEventListener("click", () => {
         closePopover();
         void transport
@@ -6738,7 +6863,7 @@ function showProvenancePopover(anchor: HTMLElement): void {
               card: { text: `[[field:${originRef}]]`, x: card.x + card.w + 28, y: card.y, w: 260, h: 340, color: "sage" },
             }),
           )
-          .then(() => showToast(`Connected Field ${originRef}`))
+          .then(() => showToast(`Linked ${originRef}`))
           .catch((e) => showToast(plainError(e)));
       });
       acts.append(connBtn);
@@ -6896,7 +7021,7 @@ function openAppleNotesDialog(
         if (await importOneById(ids[i]!, i === 0 ? editCardId : null, i)) okCount++;
       }
       dlg.close();
-      if (okCount > 0) showToast(`Added ${okCount} Apple Note${okCount === 1 ? "" : "s"} to Field`);
+      if (okCount > 0) showToast(`Added ${okCount} Apple Note${okCount === 1 ? "" : "s"} here`);
     })();
   });
 
@@ -7110,7 +7235,7 @@ mediaAppleNotesBtn?.addEventListener("click", () => {
 /** Box: the next drag on the Field draws one (the dock's line says so, with Cancel). */
 function toggleBoxDraw(): void {
   setBoxDrawMode(!boxDrawMode);
-  if (boxDrawMode && !dock) showToast("Drag on the Field to draw a box (Esc to cancel)");
+  if (boxDrawMode && !dock) showToast("Drag to draw a box (Esc to cancel)");
 }
 
 function undo(): void {
@@ -7155,7 +7280,7 @@ async function loadDemo(): Promise<void> {
       const reply = await transport.call({ action: "load_demo", field: currentField, asNewField: true });
       const id = replyFieldId(reply);
       if (id) switchField(id);
-      showToast("Opened the demo in a new Field");
+      showToast("Opened the demo in a new thought");
       return;
     }
     let id = "demo";
@@ -7170,7 +7295,7 @@ async function loadDemo(): Promise<void> {
     hasAppliedInitialFit = true;
     arriveAtField();
     renderAll();
-    showToast("Opened the demo in a new Field");
+    showToast("Opened the demo in a new thought");
   } catch (e) {
     showToast(String(e));
   }
@@ -7923,7 +8048,7 @@ function backdropRow(onDone?: () => void): HTMLElement {
   const bd = snapshot.doc.backdrop;
   const current = bd?.color ?? "";
   const hasImg = Boolean(bd?.assetId);
-  const row = h("div", { class: "menu-backdrop", role: "group", "aria-label": "Backdrop of this Field" }, h("span", { class: "menu-seg-label", text: "Background" }));
+  const row = h("div", { class: "menu-backdrop", role: "group", "aria-label": "Backdrop of this thought" }, h("span", { class: "menu-seg-label", text: "Background" }));
   const swatches = h("div", { class: "backdrop-swatches" });
   const press = (el: HTMLElement) => swatches.querySelectorAll(".backdrop-swatch").forEach((x) => x.setAttribute("aria-pressed", String(x === el)));
   const none = h("button", { type: "button", class: "backdrop-swatch is-default", title: "Default", "aria-label": "Default backdrop", "aria-pressed": String(!current && !hasImg) });
@@ -8022,7 +8147,7 @@ function openFieldMenu(): void {
   }
   closePopover();
   const fields = allFields();
-  const menu = h("div", { class: "menu", role: "group", "aria-label": "Field menu" });
+  const menu = h("div", { class: "menu", role: "group", "aria-label": "Menu of this thought" });
   const list = h("div", { class: "menu-list" });
   const renderList = (q: string) => {
     const shown = fields.filter((f) => !q || fieldTitle(f).toLowerCase().includes(q) || f.toLowerCase().includes(q));
@@ -8035,11 +8160,11 @@ function openFieldMenu(): void {
         return row;
       }),
     );
-    if (shown.length === 0) list.append(h("div", { class: "menu-empty", text: "No Field by that name" }));
+    if (shown.length === 0) list.append(h("div", { class: "menu-empty", text: "No thought by that name" }));
   };
   let filter: HTMLInputElement | null = null;
   if (fields.length > 8) {
-    filter = h("input", { class: "menu-filter", type: "search", placeholder: "Find a Field", "aria-label": "Find a Field" });
+    filter = h("input", { class: "menu-filter", type: "search", placeholder: "Find a thought", "aria-label": "Find a thought" });
     filter.addEventListener("input", () => renderList(filter!.value.trim().toLowerCase()));
     menu.append(filter);
   }
@@ -8049,8 +8174,8 @@ function openFieldMenu(): void {
   const sep = () => h("div", { class: "menu-sep", role: "separator" });
   // A member's page: only what a member may do (sharing, rename, delete and the backdrop are the owner's).
   menu.append(
-    ...(__SITE__ && LIVE ? [] : [...(__SITE__ && window.__tinkingChrome ? window.__tinkingChrome.accountRows(closeFieldMenu) : []), list, menuRow("New Field", () => void newField()), menuRow("Drop doorway to another Field…", () => void createFieldPortalCard()), sep()]),
-    h("div", { class: "menu-label", text: __SITE__ && LIVE && isMember() ? `This Field: ${title}, shared with you by @${LIVE.h}` : `This Field: ${title}` }),
+    ...(__SITE__ && LIVE ? [] : [...(__SITE__ && window.__tinkingChrome ? window.__tinkingChrome.accountRows(closeFieldMenu) : []), list, menuRow("New thought", () => void newField()), menuRow("Portal to another thought…", () => void createFieldPortalCard()), sep()]),
+    h("div", { class: "menu-label", text: __SITE__ && LIVE && isMember() ? `This thought: ${title}, shared with you by @${LIVE.h}` : `This thought: ${title}` }),
     ...(__SITE__ && LIVE && isMember() ? [] : [menuRow("Rename", () => void renameField())]),
     ...(__SITE__ && LIVE ? (isMember() ? [] : [shareRow()]) : [menuRow("Duplicate", () => void duplicateField())]),
     ...(__SITE__ && !LIVE && window.__tinkingChrome ? window.__tinkingChrome.keepRows(closeFieldMenu) : []),
@@ -8059,8 +8184,8 @@ function openFieldMenu(): void {
     ...(__SITE__ && LIVE && isMember() ? [] : [menuRow("Delete", () => void deleteField(), "danger"), backdropRow(closeFieldMenu)]),
     sep(),
     ...(__SITE__ && LIVE
-      ? [menuRow("Your Fields", () => withChrome((c) => c.openFields()))]
-      : [menuRow("Open a file…", openFieldFile), ...(__SITE__ ? [menuRow("Restore the hello Field", () => void restoreHello())] : [])]),
+      ? [menuRow("Your thoughts", () => withChrome((c) => c.openFields()))]
+      : [menuRow("Open a file…", openFieldFile), ...(__SITE__ ? [menuRow("Restore the hello thought", () => void restoreHello())] : [])]),
     sep(),
     menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
     sep(),
@@ -8110,7 +8235,7 @@ let btnShare: HTMLButtonElement | null = null;
 function setupChrome(): void {
   if (!__SITE__ || !LIVE) return;
   // Beside the Field's name: Share (the owner's; a phone has it in ⋯).
-  btnShare = h("button", { id: "btn-share", class: "btn desktop-only", type: "button", title: "Who can see this Field, and its links", "aria-haspopup": "dialog", text: "Share" });
+  btnShare = h("button", { id: "btn-share", class: "btn desktop-only", type: "button", title: "Who can see this thought, and its links", "aria-haspopup": "dialog", text: "Share" });
   btnShare.classList.add("hidden");
   btnShare.addEventListener("click", () => withChrome((c) => c.openShare()));
   btnField.after(btnShare);
@@ -8167,9 +8292,9 @@ async function newField(): Promise<void> {
   if (__SITE__ && !LIVE && window.__tinkingChrome?.cloudNew()) return;
   let made: string | null = null;
   const name = await ask({
-    title: "New Field",
+    title: "New thought",
     input: { label: "Name", placeholder: "Pricing ideas" },
-    ok: "Create Field",
+    ok: "Create",
     submit: async (v) => {
       try {
         const reply = await transport.call({ action: "create_field", field: currentField, to: v });
@@ -8191,7 +8316,7 @@ async function renameField(): Promise<void> {
   const cur = fieldTitle(old);
   let id: string | null = null;
   const to = await ask({
-    title: "Rename Field",
+    title: "Rename thought",
     input: { label: "Name", value: cur },
     ok: "Rename",
     submit: async (v) => {
@@ -8218,7 +8343,7 @@ async function duplicateField(): Promise<void> {
   const old = currentField;
   let id: string | null = null;
   const to = await ask({
-    title: "Duplicate Field",
+    title: "Duplicate thought",
     input: { label: "Name of the copy", value: `${fieldTitle(old)} copy` },
     ok: "Duplicate",
     submit: async (v) => {
@@ -8237,7 +8362,7 @@ async function duplicateField(): Promise<void> {
     moveCamera(old, id);
     switchField(id);
   }
-  showToast("Duplicated the Field");
+  showToast("Duplicated the thought");
 }
 
 function downloadField(): void {
@@ -8260,7 +8385,7 @@ async function importFieldFile(file: File): Promise<void> {
     }
     const id = replyFieldId(reply);
     if (id) switchField(id);
-    showToast(`Opened ${file.name} as a new Field`);
+    showToast(`Opened ${file.name} as a new thought`);
   } catch (e) {
     showToast(engineError("open the file", e));
   }
@@ -8280,7 +8405,7 @@ async function restoreHello(): Promise<void> {
     const id = replyFieldId(await transport.call({ action: "restore_hello", field: currentField }));
     if (id) switchField(id);
   } catch (e) {
-    showToast(engineError("restore the hello Field", e));
+    showToast(engineError("restore the hello thought", e));
   }
 }
 
@@ -8288,13 +8413,13 @@ async function deleteField(): Promise<void> {
   const old = currentField;
   const t = fieldTitle(old);
   if (__SITE__ && LIVE) {
-    const sure = await ask({ title: `Delete “${t}”?`, message: `“${t}” is deleted from tinking.app, with its pictures and files. This cannot be undone.`, ok: "Delete Field", danger: true });
+    const sure = await ask({ title: `Delete “${t}”?`, message: `“${t}” is deleted from tinking.app, with its pictures and files. This cannot be undone.`, ok: "Delete thought", danger: true });
     if (!sure) return;
     try {
       await deleteLive(LIVE);
       window.location.assign(`/@${LIVE.h}`);
     } catch (e) {
-      showToast(engineError("delete the Field", e));
+      showToast(engineError("delete the thought", e));
     }
     return;
   }
@@ -8303,7 +8428,7 @@ async function deleteField(): Promise<void> {
     message: __SITE__
       ? `“${t}” is removed from this browser. Download it first if you want to keep a copy.`
       : `“${t}” moves to the trash folder inside your Tinking data folder. You can move it back from there.`,
-    ok: "Delete Field",
+    ok: "Delete thought",
     danger: true,
   });
   if (!yes) return;
@@ -8319,7 +8444,7 @@ async function deleteField(): Promise<void> {
     switchField(next && next !== old ? next : allFields().find((f) => f !== old) ?? "main");
     showToast(__SITE__ ? `Deleted “${t}”` : `Moved “${t}” to the trash folder`);
   } catch (e) {
-    showToast(engineError("delete the Field", e));
+    showToast(engineError("delete the thought", e));
   }
 }
 
@@ -8358,16 +8483,16 @@ function paletteActions(): PaletteAction[] {
   return [
     { label: "New Tink", keys: "N", run: newCardInView },
     { label: "New chat", keys: "C", run: () => void createChatCard() },
-    { label: "Pull Tink from Collective or your Fields", keys: "P", run: () => openPullTinkDialog() },
+    { label: "Pull Tink from Collective or your thoughts", keys: "P", run: () => openPullTinkDialog() },
     { label: "Import from Apple Notes", run: () => openAppleNotesDialog(null) },
     { label: voiceRecorder.active ? "Stop voice note recording" : "Record voice note", run: () => void toggleVoiceRecording(null) },
-    { label: sketchDrawMode ? "Exit freehand drawing mode" : "Draw freehand on the Field", keys: "D", run: () => setSketchDrawMode(!sketchDrawMode) },
+    { label: sketchDrawMode ? "Exit freehand drawing mode" : "Draw freehand", keys: "D", run: () => setSketchDrawMode(!sketchDrawMode) },
     { label: "Drop 3D spinning Tink (.glb)", run: () => void drop3dTinkMascot(null) },
-    { label: "Drop doorway to another Field", run: () => void createFieldPortalCard() },
+    { label: "Portal to another thought", run: () => void createFieldPortalCard() },
     { label: "New box", keys: "B", run: toggleBoxDraw },
     { label: "Connect Tinks (show 4-side ports)", keys: "W", run: () => setWireConnectMode(!wireConnectMode) },
-    { label: "New Field", run: () => (__SITE__ && LIVE ? withChrome((c) => c.newField()) : void newField()) },
-    ...(__SITE__ && LIVE && isMember() ? [] : [{ label: "Rename Field", run: () => void renameField() }]),
+    { label: "New thought", run: () => (__SITE__ && LIVE ? withChrome((c) => c.newField()) : void newField()) },
+    ...(__SITE__ && LIVE && isMember() ? [] : [{ label: "Rename thought", run: () => void renameField() }]),
     { label: "Fit everything in view", keys: "F", run: () => fitAll(true) },
     { label: "Tidy spacing", keys: "Shift T", run: () => void runTidy(false) },
     { label: "Lock or unlock the selected Tink", keys: "L", run: lockSelected },
@@ -8376,8 +8501,8 @@ function paletteActions(): PaletteAction[] {
     { label: "Toggle theme", run: toggleTheme },
     ...(__SITE__ ? [] : [{ label: paused ? "Resume auto-run" : "Pause auto-run", run: toggleAutoRun }]),
     ...(__SITE__ ? [{ label: "Install Tinking on your computer", run: openInstallDialog }] : []),
-    { label: "Open a Field file", run: openFieldFile },
-    ...(__SITE__ ? [] : [{ label: "Load demo in a new Field", run: () => void loadDemo() }]),
+    { label: "Open a thought file", run: openFieldFile },
+    ...(__SITE__ ? [] : [{ label: "Load demo in a new thought", run: () => void loadDemo() }]),
     // No keyboard on a phone: no shortcuts to list.
     ...(coarse() ? [] : [{ label: SHORTCUTS_QUERY, keys: "?", run: () => openPalette(SHORTCUTS_QUERY) }]),
   ];
@@ -8391,7 +8516,7 @@ const OTHER_SHORTCUTS: Array<[string, string]> = [
   ["Close without losing the draft", "Esc"],
   ["Edit the selected Tink", "Enter"],
   ["Delete the selection", "Delete"],
-  ["Pan the Field", "Space + drag"],
+  ["Pan around", "Space + drag"],
   ["Reverse the selected wire", "R"],
 ];
 
@@ -8417,8 +8542,8 @@ function openPalette(initial: string): void {
   const input = h("input", {
     class: "palette-input",
     type: "search",
-    placeholder: "Search Tinks, Fields and actions",
-    "aria-label": "Search Tinks, Fields and actions",
+    placeholder: "Search Tinks, thoughts and actions",
+    "aria-label": "Search Tinks, thoughts and actions",
     autocomplete: "off",
     role: "combobox",
     "aria-controls": "palette-list",
@@ -8481,7 +8606,7 @@ function openPalette(initial: string): void {
     }
     const fields = allFields().filter((f) => q && (fieldTitle(f).toLowerCase().includes(q) || f.toLowerCase().includes(q))).slice(0, 8);
     if (fields.length) {
-      section("Fields");
+      section("Thoughts");
       for (const f of fields) addRow(fieldTitle(f), f === currentField ? "open" : "", () => f !== currentField && switchField(f));
     }
     if (cardResults.length) {
@@ -8619,6 +8744,8 @@ if (!viewing) {
     cam: () => camera,
     noRun,
     opener(id) {
+      const deep = spatialIndex.cardById.get(id)?.meta?.deep;
+      if (deep) return () => enterSpace(deep);
       const el = getMountedCardEl(id);
       const portal = el?.querySelector<HTMLElement>("[data-portal-target]")?.dataset.portalTarget;
       if (portal) return () => renderHandlers.onEnterField?.(portal);
@@ -8661,9 +8788,12 @@ if (!viewing) {
                 ...(card.meta.provenance ? { provenance: card.meta.provenance } : {}),
               }
             : undefined;
+        const owner = !(__SITE__ && LIVE && isMember());
         return [
+          ...(card.meta?.deep ? [row("Open", () => enterSpace(card.meta!.deep!))] : owner ? [row("Go deeper", () => void goDeeper(card))] : []),
+          ...(owner && anchorIdOf(snapshot.doc) !== card.id ? [row("Make this the anchor", () => makeAnchor(card))] : []),
           row("Duplicate", () => put({ text: card.text, color: card.color, x: card.x + 24, y: card.y + 24, w: card.w, h: card.h, meta: dupMeta }, "Duplicated")),
-          row("Fork Tink to Field…", () => void forkTinkToField(card)),
+          row("Copy to another thought…", () => void forkTinkToField(card)),
           row("Copy text", () => void copyTextToClipboard(card.text).then(() => showToast("Copied"))),
           row(card.locked ? "Unlock" : "Lock", () => setLock(card)),
           ...(dock?.multi() ? [] : [row("Select more", () => dock?.setMulti(true))]),
@@ -8697,7 +8827,7 @@ if (!viewing) {
         ...(proposalsWaiting ? [row("Adopt all", adoptAll)] : []),
         ...(stepsWaiting ? [row(`Send ${stepsWaiting} step${stepsWaiting === 1 ? "" : "s"} to agent`, sendSteps)] : []),
         ...(attachable ? [row("Attach the selection to your next prompt", attachSelection)] : []),
-        ...(__SITE__ ? [] : [row("Open the demo in a new Field", () => void loadDemo())]),
+        ...(__SITE__ ? [] : [row("Open the demo in a new thought", () => void loadDemo())]),
         ...(__SITE__ && LIVE ? (isMember() ? [] : [sep(), row("Share…", () => withChrome((c) => c.openShare()))]) : publishRows()),
         sep(),
         ...(__SITE__ && LIVE && isMember() ? [] : [backdropRow(close)]),
@@ -8800,7 +8930,7 @@ function showStampPopover(stamp: HTMLElement, pinned: boolean): void {
   const who = card.author === "imported" ? "imported" : card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
   const info = stampInfo(stamp.dataset.stamp as Card["status"] | "needs_install", who, card.lastError);
   // A Field in the cloud runs nothing that needs a computer, and says so.
-  if (__SITE__ && LIVE && stamp.dataset.stamp === "needs_install") info.sentence = "This Tink runs on your own computer: there, turn on Run my cloud Fields in Tinking (or tinking runner on), then press Run. It asks you there before it runs anything.";
+  if (__SITE__ && LIVE && stamp.dataset.stamp === "needs_install") info.sentence = "This Tink runs on your own computer: there, turn on Run my cloud Tinks in Tinking (or tinking runner on), then press Run. It asks you there before it runs anything.";
   if (!info.sentence) return;
   openPopover(stamp, (el) => {
     el.append(h("p", { text: info.sentence }));
@@ -8858,7 +8988,7 @@ function showScopePopover(anchor: HTMLElement): void {
       el.append(ul);
     }
     const choices = h("div", { class: "pop-choices", role: "group", "aria-label": "What it sees" });
-    const opts: Array<[ScopeMode, string]> = [["none", "Nothing else"], ["wired", "Wired Tinks"], ["box", "This box"], ["field", "Whole Field"]];
+    const opts: Array<[ScopeMode, string]> = [["none", "Nothing else"], ["wired", "Wired Tinks"], ["box", "This box"], ["field", "Everything here"]];
     for (const [mode, label] of opts) {
       const b = h("button", { type: "button", class: "seg-btn", "aria-pressed": String(mode === scope.mode), text: label });
       if (mode === "box" && !card.boxId) {
@@ -9181,7 +9311,7 @@ function watchStorage(): void {
     alertEl = h(
       "div",
       { id: "save-alert", role: "alert" },
-      h("span", { text: "Could not save in this browser. Download this Field to keep your work." }),
+      h("span", { text: "Could not save in this browser. Download this thought to keep your work." }),
       dl,
       close,
     );

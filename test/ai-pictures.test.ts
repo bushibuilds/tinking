@@ -476,7 +476,7 @@ describe("The scope chip says when pictures are included", () => {
       assert.equal(scopeChip(wired!), "Sees 1 wired Tink (1 picture)");
       const field = card(doc, "plain").meta?.scope;
       assert.equal(field?.pictures, 1);
-      assert.equal(scopeChip({ mode: "field", count: 5 }), "Sees the whole Field (5 Tinks)", "no pictures, no words");
+      assert.equal(scopeChip({ mode: "field", count: 5 }), "Sees everything here (5 Tinks)", "no pictures, no words");
     });
   });
 });
@@ -865,7 +865,7 @@ describe("Review 7: the chip's picture count is what a run would send", () => {
       store.uploadAsset("big", { filename: "x.png", mimeType: "image/png", buffer: png("x", 3_000_000), cardId: "x", author: "user" });
       store.uploadAsset("big", { filename: "y.png", mimeType: "image/png", buffer: png("y", 3_000_000), cardId: "y", author: "user" });
       const big = card(store.enrich(store.loadReadOnly("big")).doc, "ai").meta?.scope;
-      assert.equal(scopeChip(big!), "Sees the whole Field (2 Tinks, 1 of 2 pictures)");
+      assert.equal(scopeChip(big!), "Sees everything here (2 Tinks, 1 of 2 pictures)");
     });
   });
 
@@ -876,7 +876,7 @@ describe("Review 7: the chip's picture count is what a run would send", () => {
         store.batch("ne", { author: "user", cards: [{ id: "a", text: "Shot" }, { id: "ai", text: "/ai [harness=fake-noeyes all] Look" }] });
         store.uploadAsset("ne", { filename: "s.png", mimeType: "image/png", buffer: png("s"), cardId: "a", author: "user" });
         const sc = card(store.enrich(store.loadReadOnly("ne")).doc, "ai").meta?.scope;
-        assert.equal(scopeChip(sc!), "Sees the whole Field (1 Tink, 0 of 1 picture)");
+        assert.equal(scopeChip(sc!), "Sees everything here (1 Tink, 0 of 1 picture)");
       });
     } finally {
       h.dispose();

@@ -26,6 +26,7 @@ import {
   sizedSrc,
 } from "./rich-cards.js";
 import { renderGlbModelSegment } from "./glb-load.js";
+import { anchorOf } from "../engine/anchor.js";
 import {
   extractFieldPortalTargets,
   highlightCodeHtml,
@@ -3061,7 +3062,7 @@ function renderPdfViewerSegment(
           if (chosen) {
             handlers.onCreatePdfQuoteCard?.(card, assetId, title, p.page, chosen);
             rememberedSelection = "";
-            hint.textContent = "Pulled to Field!";
+            hint.textContent = "Pulled here!";
             pullBtn.textContent = `+ Pull Quote as Tink (p. ${p.page})`;
           }
         });
@@ -3961,6 +3962,15 @@ function renderChatCard(
   el.appendChild(composer);
 }
 
+let anchorMemo: { cards: unknown; n: number; chosen: string | undefined; id: string | undefined } | null = null;
+/** The anchor's id, worked out once per version of the Tinks (a draw that only moves the camera reuses it). */
+export function anchorIdOf(doc: EnrichedFieldSnapshot["doc"]): string | undefined {
+  if (!anchorMemo || anchorMemo.cards !== doc.cards || anchorMemo.n !== doc.cards.length || anchorMemo.chosen !== doc.anchorTinkId) {
+    anchorMemo = { cards: doc.cards, n: doc.cards.length, chosen: doc.anchorTinkId, id: anchorOf(doc)?.id };
+  }
+  return anchorMemo.id;
+}
+
 export function renderCards(
   container: HTMLElement,
   state: RenderState,
@@ -3968,6 +3978,7 @@ export function renderCards(
 ): void {
   const { doc, parsed: parsedMap, cardTrust } = state.snapshot;
   const cardsToRender = state.visibleCards ?? doc.cards;
+  const anchorId = anchorIdOf(doc);
   const keepCardIds = new Set<string>();
   for (let i = 0; i < cardsToRender.length; i++) keepCardIds.add(cardsToRender[i].id);
 
@@ -4029,7 +4040,8 @@ export function renderCards(
           }
         }
       }
-      let portalSig = "";
+      const deep = card.meta?.deep;
+      let portalSig = deep ? `deep:${handlers.resolveFieldPreview?.(deep)?.cardCount ?? "?"}` : "";
       if (
         handlers.resolveFieldPreview &&
         (card.text.includes("[[field:") || /^\s*\/(?:portal|board|field|doorway)\s/i.test(card.text))
@@ -4070,6 +4082,7 @@ export function renderCards(
         existing.el.style.width = `${effW}px`;
         existing.el.classList.toggle("user-resized", Boolean(card.meta?.userResized));
         existing.el.classList.toggle("is-locked", Boolean(card.locked));
+        existing.el.classList.toggle("is-anchor", card.id === anchorId);
         if (kind === "shell") {
           existing.el.style.height = `${Math.max(card.h || 240, 140)}px`;
         } else if (kind === "chat") {
@@ -4088,6 +4101,7 @@ export function renderCards(
       el.className = `field-card kind-${kind}`;
       if (card.meta?.userResized) el.classList.add("user-resized");
       if (card.locked) el.classList.add("is-locked");
+      if (card.id === anchorId) el.classList.add("is-anchor");
       el.setAttribute("aria-label", parsed?.title || `Tink ${card.id}`);
       if (isSelected) el.classList.add("selected");
       if (isEditing) el.classList.add("is-editing");
@@ -4993,8 +5007,27 @@ export function renderCards(
         mark.dataset.farCard = card.id;
         mark.setAttribute("aria-pressed", String(Boolean(card.meta?.farLines)));
         mark.textContent = `← ${farN}`;
-        mark.title = `Leans on ${farN} ${farN === 1 ? "Tink" : "Tinks"} elsewhere on the Field. Point here or select to see the ${farN === 1 ? "line" : "lines"}; press to keep ${farN === 1 ? "it" : "them"} shown.`;
+        mark.title = `Leans on ${farN} ${farN === 1 ? "Tink" : "Tinks"} elsewhere here. Point here or select to see the ${farN === 1 ? "line" : "lines"}; press to keep ${farN === 1 ? "it" : "them"} shown.`;
         el.appendChild(mark);
+      }
+
+      // A deep Tink: a quiet stack behind it, and the count of the Tinks behind it, which opens it.
+      if (deep && handlers.onEnterField) {
+        el.classList.add("is-deep");
+        const n = handlers.resolveFieldPreview?.(deep)?.cardCount;
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "deep-open";
+        open.dataset.deepOpen = deep;
+        open.textContent = n === undefined ? "…" : String(n);
+        open.title = n === undefined ? "Open" : `Open: ${n} ${n === 1 ? "Tink" : "Tinks"} behind it`;
+        open.setAttribute("aria-label", open.title);
+        open.addEventListener("pointerdown", (e) => e.stopPropagation());
+        open.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onEnterField?.(deep);
+        });
+        el.appendChild(open);
       }
 
       // 4-Side Pop-On-Connect Ports & Universal Resize Handles

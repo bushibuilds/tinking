@@ -296,7 +296,7 @@ describe("C. Demo, rename, redo, create, search, titles", () => {
       const key = liveJobKey(dir, "busy", "a");
       LIVE_JOBS.add(key);
       try {
-        assert.equal(RENAME_WHILE_RUNNING, "This Field has a run in progress. Stop it or wait, then rename.");
+        assert.equal(RENAME_WHILE_RUNNING, "This thought has a run in progress. Stop it or wait, then rename.");
         assert.throws(() => store.renameField("busy", "Calm"), (e: Error) => e.message === RENAME_WHILE_RUNNING);
         // Through the sync path a refusal is an answer for the person, not an HTTP failure.
         const r = (await handleAppSync(store, { action: "rename_field", field: "busy", to: "Calm" }, { cwd: dir, supervisor })) as unknown as { refused?: string };
@@ -368,7 +368,7 @@ describe("C. Demo, rename, redo, create, search, titles", () => {
       await assert.rejects(handleAppSync(store, { action: "create_field", field: "main", to: "   " }, { cwd: dir, supervisor }), /requires/);
       store.putCard("taken", { text: "x", author: "user" });
       const clash = (await handleAppSync(store, { action: "rename_field", field: "pricing-ideas", to: "Taken" }, { cwd: dir, supervisor })) as unknown as { refused?: string };
-      assert.equal(clash.refused, 'A Field named "taken" already exists.');
+      assert.equal(clash.refused, 'A thought named "taken" already exists.');
       assert.ok(store.fieldExists("pricing-ideas"));
     });
   });
