@@ -1416,6 +1416,8 @@ const renderHandlers: RenderHandlers = {
       const prev = measuredCardHeights.get(cardId);
       if (prev !== el.offsetHeight) {
         measuredCardHeights.set(cardId, el.offsetHeight);
+        const c = spatialIndex.cardById.get(cardId);
+        if (c) spatialIndex.updateCardPosition(c, el.offsetHeight);
         renderWires(wireLayer, buildRenderState(), renderHandlers);
         positionCardActionBar();
         scheduleHeightReport();
@@ -3946,7 +3948,7 @@ function placeCard(card: Card, x: number, y: number): void {
     el.style.top = `${y}px`;
   }
   if (isMacroMode) scheduleViewportFrame();
-  else updateIncidentWireDom(wireLayer, spatialIndex.getIncidentWires(card.id), buildRenderState(), renderHandlers);
+  else updateIncidentWireDom(wireLayer, spatialIndex.drainChangedWires(), buildRenderState(), renderHandlers);
 }
 
 /** Where each Tink of a shared Field belongs while it is in the hand or on its way back. */
@@ -4785,8 +4787,8 @@ viewport.addEventListener("pointermove", (e) => {
       if (isMacroMode) {
         scheduleViewportFrame();
       } else {
-        const incident = spatialIndex.getIncidentWires(card.id);
-        updateIncidentWireDom(wireLayer, incident, buildRenderState(), renderHandlers);
+        // Its own wires, its neighbours' wires whose ends shifted, and wires it now crosses or no longer blocks.
+        updateIncidentWireDom(wireLayer, spatialIndex.drainChangedWires(), buildRenderState(), renderHandlers);
       }
     }
     return;
@@ -4825,17 +4827,7 @@ viewport.addEventListener("pointermove", (e) => {
       if (isMacroMode) {
         scheduleViewportFrame();
       } else {
-        const touchedWires = new Map<string, Wire>();
-        for (const w of spatialIndex.getIncidentWires(box.id)) touchedWires.set(w.id, w);
-        for (const mc of movedMembers) {
-          for (const w of spatialIndex.getIncidentWires(mc.id)) touchedWires.set(w.id, w);
-        }
-        updateIncidentWireDom(
-          wireLayer,
-          Array.from(touchedWires.values()),
-          buildRenderState(),
-          renderHandlers,
-        );
+        updateIncidentWireDom(wireLayer, spatialIndex.drainChangedWires(), buildRenderState(), renderHandlers);
       }
     }
     return;
@@ -4877,8 +4869,7 @@ viewport.addEventListener("pointermove", (e) => {
       const effH = mountedEl?.offsetHeight || card.h || drag.origH;
       measuredCardHeights.set(card.id, effH);
       spatialIndex.updateCardPosition(card, effH);
-      const incident = spatialIndex.getIncidentWires(card.id);
-      updateIncidentWireDom(wireLayer, incident, buildRenderState(), renderHandlers);
+      updateIncidentWireDom(wireLayer, spatialIndex.drainChangedWires(), buildRenderState(), renderHandlers);
     }
     return;
   }

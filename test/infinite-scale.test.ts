@@ -359,3 +359,74 @@ describe("Wave 9 — Infinite-Scale 25k/50k Engine, Delta Sync & 60 FPS Spatial 
     }
   });
 });
+
+describe("Infinite-Scale wire routing: 300 Tinks, 400 wires", () => {
+  it("routes every wire once at first sight, then a drag frame routes only what it touches (< 4 ms a frame)", () => {
+    // A dense, real-looking Field: Tinks on a loose grid, wires mostly to near neighbours, some long.
+    let seed = 99;
+    const rnd = (): number => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
+    const now = new Date(0).toISOString();
+    const cards: Card[] = [];
+    const cols = 20;
+    for (let i = 0; i < 300; i++) {
+      const col = i % cols, row = Math.floor(i / cols);
+      cards.push({
+        id: `t${i}`, x: col * 330 + Math.round(rnd() * 50), y: row * 200 + Math.round(rnd() * 40), w: 220 + Math.round(rnd() * 40), h: 80 + Math.round(rnd() * 40),
+        text: `Tink ${i}`, color: "paper", boxId: null, locked: false, author: "user", adoptedHash: null, status: "idle",
+        lastOutput: null, lastRunAt: null, createdAt: now, updatedAt: now, meta: { userResized: true, userResizedH: true },
+      });
+    }
+    const wires: Wire[] = [];
+    for (let i = 0; i < 400; i++) {
+      const a = Math.floor(rnd() * 300);
+      const far = i % 8 === 0;
+      const dc = Math.floor(rnd() * (far ? 9 : 3)) - (far ? 4 : 1), dr = Math.floor(rnd() * (far ? 7 : 3)) - (far ? 3 : 1);
+      const col = Math.min(cols - 1, Math.max(0, (a % cols) + dc)), row = Math.min(14, Math.max(0, Math.floor(a / cols) + dr));
+      let b = row * cols + col;
+      if (b === a) b = (a + 1) % 300;
+      wires.push({ id: `w${i}`, fromId: `t${a}`, toId: `t${b}`, kind: "flow", label: "", author: "user", armedHash: null });
+    }
+    // The Tink to drag: one with several wires, in the middle.
+    const degree = new Map<string, number>();
+    for (const w of wires) for (const id of [w.fromId, w.toId]) degree.set(id, (degree.get(id) ?? 0) + 1);
+    const dragId = ["t150", "t151", "t170", "t171", "t130"].sort((p, q) => (degree.get(q) ?? 0) - (degree.get(p) ?? 0))[0];
+    const doc: FieldDocument = { version: 1, revision: 1, name: "routing", updatedAt: now, camera: { x: 0, y: 0, zoom: 1 }, boxes: [], cards, wires };
+
+    const index = new ClientSpatialIndex();
+    index.rebuild(doc);
+    const t0 = performance.now();
+    index.ensureRoutes(wires);
+    const initialMs = performance.now() - t0;
+    const routedAround = wires.filter((w) => index.wireCurveById.get(w.id)?.routed).length;
+    index.drainChangedWires();
+
+    const card = index.cardById.get(dragId)!;
+    const frames: number[] = [];
+    let rerouted = 0;
+    for (let f = 0; f < 120; f++) {
+      const t = performance.now();
+      card.x += f < 60 ? 6 : -6;
+      card.y += f % 2 ? 3 : -1;
+      index.updateCardPosition(card, card.h!);
+      const changed = index.drainChangedWires();
+      index.ensureRoutes(changed);
+      frames.push(performance.now() - t);
+      rerouted += changed.length;
+    }
+    frames.sort((p, q) => p - q);
+    const avg = frames.reduce((s, x) => s + x, 0) / frames.length;
+    const p95 = frames[Math.floor(frames.length * 0.95)];
+    console.log(
+      `wire routing, 300 Tinks / 400 wires: initial route ${initialMs.toFixed(1)} ms (${routedAround} go around something); ` +
+        `drag of ${dragId} (${degree.get(dragId)} wires): ${avg.toFixed(3)} ms a frame on average, p95 ${p95.toFixed(3)} ms, ` +
+        `${(rerouted / 120).toFixed(1)} wires routed a frame`,
+    );
+    assert.ok(routedAround > 10, `a dense Field has wires to route around Tinks (${routedAround})`);
+    assert.ok(rerouted / 120 < 40, "a frame routes only the wires near the dragged Tink");
+    assert.ok(avg < 4, `drag frame routing ${avg.toFixed(3)} ms, wanted < 4 ms`);
+    assert.ok(initialMs < 400, `initial route of 400 wires ${initialMs.toFixed(1)} ms`);
+  });
+});

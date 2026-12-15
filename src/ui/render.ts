@@ -60,6 +60,7 @@ import {
   type Rect2D,
   type WireCurveResult,
 } from "./spatial-index.js";
+import { pointAlong } from "./wire-route.js";
 import { CARD_COLORS } from "../constants.js";
 import { BOX_BORDER_CHOICES, cleanBoxBorder, type BoxBorder } from "../types.js";
 import type { PdfPreviewClientData } from "./transport.js";
@@ -1178,6 +1179,40 @@ function buildWireGroupElement(
   return g;
 }
 
+/** A wire's path with no spatial index to route it: a curve between the facing sides of its ends. */
+function plainCurve(wire: Wire, fromRect: Rect2D, toRect: Rect2D): WireCurveResult {
+  return wire.fromId === wire.toId
+    ? computeWireCurve(fromRect, toRect, wire.kind, wire.fromSide ?? "right", wire.toSide ?? wire.fromSide ?? "right")
+    : computeWireCurve(fromRect, toRect, wire.kind);
+}
+
+/** The Tinks (padded) near a wire, for keeping its badge off them. */
+function rectsNearWire(wire: Wire, curve: WireCurveResult, state: RenderState): Rect2D[] {
+  const wireBounds = state.spatialIndex?.wireBoundsById.get(wire.id) ?? {
+    x: Math.min(curve.p0.x, curve.p3.x) - 60,
+    y: Math.min(curve.p0.y, curve.p3.y) - 60,
+    w: Math.abs(curve.p3.x - curve.p0.x) + 120,
+    h: Math.abs(curve.p3.y - curve.p0.y) + 120,
+  };
+  return state.spatialIndex
+    ? state.spatialIndex.queryNearbyRects(wireBounds)
+    : (state.visibleCards ?? state.snapshot.doc.cards).map((c) => {
+        const ch = state.measuredCardHeights.get(c.id) || c.h || 98;
+        return { x: c.x - 4, y: c.y - 4, w: c.w + 8, h: ch + 8 };
+      });
+}
+
+function badgeSizeOf(wire: Wire, isUnarmed: boolean): { text: string; w: number } {
+  const meta = WIRE_BADGE_MAP[wire.kind] || WIRE_BADGE_MAP.flow;
+  const compact = wire.label === "∴";
+  const text = compact
+    ? "∴"
+    : wire.label
+      ? `${meta.symbol} ${wire.label.slice(0, 26)}${wire.label.length > 26 ? "…" : ""}`
+      : meta.symbol;
+  return { text, w: compact ? 30 : Math.max(58, text.length * 6.5 + (isUnarmed ? 20 : 14)) };
+}
+
 export function updateIncidentWireDom(
   svg: SVGSVGElement,
   wires: Wire[],
@@ -1186,6 +1221,7 @@ export function updateIncidentWireDom(
 ): void {
   if (wires.length === 0) return;
   const { doc, wireTrust } = state.snapshot;
+  state.spatialIndex?.ensureRoutes(wires);
 
   for (const wire of wires) {
     const existing = mountedWires.get(wire.id);
@@ -1196,31 +1232,28 @@ export function updateIncidentWireDom(
     const meta = WIRE_BADGE_MAP[wire.kind] || WIRE_BADGE_MAP.flow;
     const trust = wireTrust[wire.id];
     const isUnarmed = trust === "unarmed" || trust === "disarmed_by_change";
-    const curve =
-      state.spatialIndex?.wireCurveById.get(wire.id) ||
-      computeWireCurve(fromRect, toRect, wire.kind, wire.fromSide, wire.toSide);
+    const curve = state.spatialIndex?.wireCurveById.get(wire.id) || plainCurve(wire, fromRect, toRect);
+    const badge = badgeSizeOf(wire, isUnarmed);
+    const badgePos = findNonOverlappingBadgePos(curve, badge.w, 21, rectsNearWire(wire, curve, state));
 
     if (existing) {
+      if (existing.sig.startsWith(`${curve.d}|${curve.blocked ? "b" : ""}|`)) continue;
       const paths = existing.g.querySelectorAll("path:not(.wire-arrow)");
       for (let i = 0; i < paths.length; i++) paths[i].setAttribute("d", curve.d);
       const badgeG = existing.g.querySelector<SVGGElement>(".wire-badge-group");
-      if (badgeG) badgeG.setAttribute("transform", `translate(${curve.mid.x}, ${curve.mid.y})`);
+      if (badgeG) badgeG.setAttribute("transform", `translate(${badgePos.x}, ${badgePos.y})`);
       const arrow = existing.g.querySelector(".wire-arrow");
       if (arrow) arrow.setAttribute("d", arrowPath(curve));
+      existing.g.classList.toggle("is-blocked", Boolean(curve.blocked));
       existing.ends = endsOf(curve, isUnarmed ? "var(--warning)" : meta.colorVar);
-      existing.sig = `${curve.d}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`;
+      existing.sig = `${curve.d}|${curve.blocked ? "b" : ""}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`;
     } else {
-      const isCompact = wire.label === "∴";
-      const badgeTextStr = isCompact
-        ? "∴"
-        : wire.label
-          ? `${meta.symbol} ${wire.label.slice(0, 26)}${wire.label.length > 26 ? "…" : ""}`
-          : meta.symbol;
-      const badgeW = isCompact ? 30 : Math.max(58, badgeTextStr.length * 6.5 + (isUnarmed ? 20 : 14));
+      const badgeTextStr = badge.text;
+      const badgeW = badge.w;
       const g = buildWireGroupElement(
         wire,
         curve,
-        curve.mid,
+        badgePos,
         badgeW,
         21,
         badgeTextStr,
@@ -1229,13 +1262,14 @@ export function updateIncidentWireDom(
         handlers,
       );
       if (isQuietWire(wire, cardIdsOf(doc, state.spatialIndex), state.snapshot.parsed)) g.classList.add("is-quiet");
+      if (curve.blocked) g.classList.add("is-blocked");
       const far = farState(wire, state);
       if (far === "h") g.classList.add("is-far");
       svg.appendChild(g);
       mountedWires.set(wire.id, {
         g,
         ends: far === "h" ? undefined : endsOf(curve, isUnarmed ? "var(--warning)" : meta.colorVar),
-        sig: `${curve.d}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`,
+        sig: `${curve.d}|${curve.blocked ? "b" : ""}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${state.selectedWireId === wire.id}`,
       });
     }
   }
@@ -1248,16 +1282,27 @@ function findNonOverlappingBadgePos(
   badgeH: number,
   occupiedRects: Rect2D[],
 ): Point2D {
-  const tCandidates = [0.5, 0.38, 0.62, 0.28, 0.72, 0.22, 0.78];
+  // Along the drawn path: its middle first, then further out each way, then just beside it.
+  const tCandidates = [0.5, 0.44, 0.56, 0.38, 0.62, 0.32, 0.68, 0.26, 0.74, 0.2, 0.8];
   const nudgeCandidates = [0, -18, 18, -32, 32];
+  const pts = curve.pts;
+  const at = (t: number): { pt: Point2D; tan: Point2D } => {
+    if (pts && pts.length > 1) {
+      const a = pointAlong(pts, t);
+      return { pt: a.p, tan: a.tan };
+    }
+    return {
+      pt: evalCubicBezier(curve.p0, curve.p1, curve.p2, curve.p3, t),
+      tan: evalCubicTangent(curve.p0, curve.p1, curve.p2, curve.p3, t),
+    };
+  };
 
-  let bestPos = evalCubicBezier(curve.p0, curve.p1, curve.p2, curve.p3, 0.5);
+  let bestPos = pts && pts.length > 1 ? curve.mid : evalCubicBezier(curve.p0, curve.p1, curve.p2, curve.p3, 0.5);
   let bestOverlap = Infinity;
 
   for (const nudge of nudgeCandidates) {
     for (const t of tCandidates) {
-      const pt = evalCubicBezier(curve.p0, curve.p1, curve.p2, curve.p3, t);
-      const tan = evalCubicTangent(curve.p0, curve.p1, curve.p2, curve.p3, t);
+      const { pt, tan } = at(t);
       // Perpendicular normal (pointing roughly upward when wire goes left->right)
       const nx = -tan.y;
       const ny = tan.x;
@@ -1428,6 +1473,11 @@ export function renderWires(
   const placedBadges: Rect2D[] = [];
   const cardIds = cardIdsOf(doc, state.spatialIndex);
   farEnds.clear();
+  // Route (or take from the cache) every wire about to be drawn; everything else is drawn as it is.
+  if (state.spatialIndex) {
+    state.spatialIndex.ensureRoutes(wiresToRender);
+    state.spatialIndex.drainChangedWires();
+  }
 
   for (let i = 0; i < wiresToRender.length; i++) {
     const wire = wiresToRender[i];
@@ -1446,43 +1496,22 @@ export function renderWires(
     const trust = wireTrust[wire.id];
     const isUnarmed = trust === "unarmed" || trust === "disarmed_by_change";
     const isSelected = state.selectedWireId === wire.id;
-    const curve =
-      state.spatialIndex?.wireCurveById.get(wire.id) ||
-      computeWireCurve(fromRect, toRect, wire.kind, wire.fromSide, wire.toSide);
+    const curve = state.spatialIndex?.wireCurveById.get(wire.id) || plainCurve(wire, fromRect, toRect);
 
     const notTaken = isBranchNotTaken(wire, state);
     const quiet = isQuietWire(wire, cardIds, state.snapshot.parsed);
     const far = farState(wire, state);
-    const sig = `${curve.d}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${isSelected}|${notTaken}|${quiet}|${far}`;
+    const sig = `${curve.d}|${curve.blocked ? "b" : ""}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${isSelected}|${notTaken}|${quiet}|${far}`;
     const existing = mountedWires.get(wire.id);
     if (existing && existing.sig === sig) {
       continue;
     }
 
-    const isCompactResultBadge = wire.label === "∴";
-    const badgeTextStr = isCompactResultBadge
-      ? "∴"
-      : wire.label
-        ? `${meta.symbol} ${wire.label.slice(0, 26)}${wire.label.length > 26 ? "…" : ""}`
-        : meta.symbol;
-    const badgeW = isCompactResultBadge
-      ? 30
-      : Math.max(58, badgeTextStr.length * 6.5 + (isUnarmed ? 20 : 14));
+    const { text: badgeTextStr, w: badgeW } = badgeSizeOf(wire, isUnarmed);
     const badgeH = 21;
 
     // O(1) spatial grid query for nearby cards instead of O(N) scan!
-    const wireBounds = state.spatialIndex?.wireBoundsById.get(wire.id) ?? {
-      x: Math.min(curve.p0.x, curve.p3.x) - 60,
-      y: Math.min(curve.p0.y, curve.p3.y) - 60,
-      w: Math.abs(curve.p3.x - curve.p0.x) + 120,
-      h: Math.abs(curve.p3.y - curve.p0.y) + 120,
-    };
-    const nearbyCards = state.spatialIndex
-      ? state.spatialIndex.queryNearbyRects(wireBounds)
-      : (state.visibleCards ?? doc.cards).map((c) => {
-          const ch = state.measuredCardHeights.get(c.id) || c.h || 98;
-          return { x: c.x - 4, y: c.y - 4, w: c.w + 8, h: ch + 8 };
-        });
+    const nearbyCards = rectsNearWire(wire, curve, state);
 
     // Each badge is checked against every one before it; capped as the page draws on the canvas above 260 Tinks or 320 wires (~13 ms at 320).
     const occupied = nearbyCards.concat(placedBadges);
@@ -1508,6 +1537,7 @@ export function renderWires(
     // The branch a `?` card did not take is drawn faint; the one it took stays full strength.
     if (notTaken) g.classList.add("is-not-taken");
     if (quiet) g.classList.add("is-quiet");
+    if (curve.blocked) g.classList.add("is-blocked");
     if (far === "h") g.classList.add("is-far");
 
     if (existing) {
