@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Tinking</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 12C17 12 8 26 8 40c0 11 9 16 24 16s24-5 24-16C56 26 47 12 32 12z' fill='%23141412'/%3E%3Ccircle cx='24' cy='36' r='5' fill='%23F6F5F0'/%3E%3Ccircle cx='40' cy='36' r='5' fill='%23F6F5F0'/%3E%3Cpath d='M44 2l2 6 6 2-6 2-2 6-2-6-6-2 6-2z' fill='%23D97706'/%3E%3C/svg%3E" />
-<script>/* Theme before first paint (the dark void unless light is chosen), so it never flashes. */try{var t=localStorage.getItem("tinking:theme"),d=document.documentElement;d.setAttribute("data-theme",t==="light"||t==="system"&&!matchMedia("(prefers-color-scheme: dark)").matches?"light":"dark")}catch(e){}</script>
-<script>/* A shared Field is asked for at once, while the rest of this page is still arriving. */try{var v=/^#view=@([a-z0-9][a-z0-9-]{1,30})\/([a-z0-9][a-z0-9-]{0,79})$/.exec(location.hash);if(v&&window.parent!==window){var a="/api/f/"+v[1]+"/"+v[2],f=fetch(a,{credentials:"omit"});f.catch(function(){});window.__early={at:a,res:f}}}catch(e){}</script>
+<script>/* Theme before first paint (the dark void unless light is chosen), so it never flashes. A shared view is given its page's in its address (#view=…&theme=). */var t=(/[#&]theme=(dark|light|system)(&|$)/.exec(location.hash)||0)[1];try{t=t||localStorage.getItem("tinking:theme")}catch(e){}document.documentElement.setAttribute("data-theme",t==="light"||t==="system"&&!matchMedia("(prefers-color-scheme: dark)").matches?"light":"dark")</script>
+<script>/* A shared Field is asked for at once, while the rest of this page is still arriving. */try{var v=/^#view=@([a-z0-9][a-z0-9-]{1,30})\/([a-z0-9][a-z0-9-]{0,79})(&theme=\w+)?$/.exec(location.hash);if(v&&window.parent!==window){var a="/api/f/"+v[1]+"/"+v[2],f=fetch(a,{credentials:"omit"});f.catch(function(){});window.__early={at:a,res:f}}}catch(e){}</script>
 <style>
 /* Rules between "local app only" and "end local app only" style what only the local app draws
    (PDF pages, the Mac's Apple Notes list, auto-run): the site build leaves them out. */
@@ -18,7 +18,8 @@
     color-scheme:light;--void:#ffffff;--ink:#000000;--ink-soft:rgba(0,0,0,0.82);--ink-faint:rgba(0,0,0,0.48);--rule:rgba(0,0,0,0.16);
     --chrome-bg:rgba(255,255,255,0.88);--chrome-border:rgba(0,0,0,0.22);--chrome-hover:rgba(0,0,0,0.07);--focus:#e11d48;
     --chrome-shadow:0 16px 40px rgba(0,0,0,0.45);
-    --field-bg:var(--void);
+    /* The ground: one colour behind every page and thought (the Collective's too). */
+    --ground:#f6f5f0;--field-bg:var(--ground);
     --bg-canvas:var(--color-background-secondary,#f6f5f0);
     --bg-surface:var(--color-background-primary,#ffffff);
     --bg-elevated:var(--color-background-primary,#fffefb);
@@ -69,7 +70,7 @@
     --term-ok:#4ade80;
 }
 :root[data-theme="dark"] {
-    color-scheme:dark;--void:#000000;--ink:#ffffff;--ink-soft:rgba(255,255,255,0.82);--ink-faint:rgba(255,255,255,0.46);--rule:rgba(255,255,255,0.18);
+    color-scheme:dark;--ground:#000000;--void:#000000;--ink:#ffffff;--ink-soft:rgba(255,255,255,0.82);--ink-faint:rgba(255,255,255,0.46);--rule:rgba(255,255,255,0.18);
     --chrome-bg:rgba(12,12,12,0.84);--chrome-border:rgba(255,255,255,0.24);--chrome-hover:rgba(255,255,255,0.12);--focus:#ff2e4c;
     --bg-canvas:var(--color-background-secondary,#181817);
     --bg-surface:var(--color-background-primary,#212120);
@@ -116,7 +117,7 @@
 *{box-sizing:border-box;margin:0;padding:0}
 /* Notches and the home bar (0 where there are none). */
 :root{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
-html, body{width:100%;height:100%;overflow:hidden;background:var(--bg-canvas);color:var(--text-primary);font-family:var(--font-sans);font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased;user-select:none}
+html, body{width:100%;height:100%;overflow:hidden;background:var(--ground);color:var(--text-primary);font-family:var(--font-sans);font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased;user-select:none}
 /* A host frame that takes its height from the page (the MCP App) would get 0 px: everything here is fixed. A finger's screen is exactly as tall as the window. */
 @media (pointer: fine){html, body{min-height:520px}}
 .corner-pill{position:fixed;z-index:40;display:flex;align-items:center;gap:4px;padding:5px 7px;background:var(--chrome-bg);border:1px solid var(--chrome-border);border-radius:999px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);max-width:calc(100vw - 20px);flex-wrap:wrap}

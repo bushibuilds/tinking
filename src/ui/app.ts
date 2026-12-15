@@ -108,7 +108,7 @@ import {
   type FieldPortalPreview,
 } from "./wave2-cards.js";
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
-import { IMPORT, OPEN, VIEW, VIEW_TOP, lockHandlers, runImport, runOpen, showViewMissing, startView, stopTween, tween } from "./view.js";
+import { IMPORT, OPEN, VIEW, VIEW_TOP, lockHandlers, runImport, runOpen, showViewMissing, startView, stopTween, tween, viewTheme } from "./view.js";
 import { LIVE, deleteLive, isMember, liveInfo, loadChrome } from "./live.js";
 import type { ChromeApi } from "./chrome.js";
 import { phoneDock, type Dock } from "./phone-dock.js";
@@ -7906,7 +7906,7 @@ function writePref(key: string, v: string): void {
 }
 /** Nothing chosen is the dark void, the Collective's own. */
 function themePref(): ThemePref {
-  const t = readPref("tinking:theme");
+  const t = (__SITE__ && viewing && viewTheme) || readPref("tinking:theme");
   return t === "light" || t === "system" ? t : "dark";
 }
 const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
