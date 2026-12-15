@@ -118,6 +118,7 @@ export interface SyncPayload {
   asNewField?: boolean;
   title?: string;
   color?: string;
+  border?: Record<string, unknown> | null;
   card?: PutCardInput;
   cardId?: string;
   box?: PutBoxInput;

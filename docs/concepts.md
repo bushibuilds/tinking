@@ -1,13 +1,13 @@
 ---
 title: Frameless Fields, Typography & Backdrops
-summary: Frameless Tinks, stylable and resizable text, solid and uploaded-image Field backgrounds, label-on-select wires, transparent Boxes, and slash commands.
+summary: Frameless Tinks, stylable and resizable text, solid and uploaded-image Field backgrounds, label-on-select wires, bordered Boxes you can style, and slash commands.
 order: 11
 section: Start
 ---
 
 # Frameless Fields, Typography & Backdrops
 
-In [The Collective](collective.md), thoughts float without card borders or visual clutter. When you tap an Anchor Tink and teleport inside, **Fields follow that exact same frameless logic**: no dot-grids, no tinted card rectangles, and no tinted Box fills — just your typography, images, sketches, and live connections over a clean solid colour or an uploaded background image.
+In [The Collective](collective.md), thoughts float without card borders or visual clutter. When you tap an Anchor Tink and teleport inside, **Fields follow that exact same frameless logic**: no dot-grids, no tinted card rectangles, and no tinted Box fills unless you ask for one — just your typography, images, sketches, and live connections over a clean solid colour or an uploaded background image.
 
 ## Solid colour & uploaded-image backgrounds (zero dots)
 
@@ -72,9 +72,20 @@ ready -yes-> go
 ready -no-> wait
 ```
 
-## Transparent Boxes (logical grouping without box backgrounds)
+## Bordered Boxes (a frame you style)
 
-Inside a Field, a **Box** (`Create → Box`) groups related Tinks invisibly — **with no tinted Box background fill or drop shadow**, showing a quiet outline only when hovered or selected. Boxes let you move a cluster together, give an `/ai` Tink inside the Box automatic reading scope over its neighbours, or wire an entire group into an AI prompt at once ([What Your AI Sees](ai-sees.md)).
+Inside a Field, a **Box** (`Create → Box`) groups related Tinks inside a thin 1 px border in the Box's colour (the ink, faint, for an uncoloured Box), with rounded corners, no fill and its title on top. Boxes let you move a cluster together, give an `/ai` Tink inside the Box automatic reading scope over its neighbours, or wire an entire group into an AI prompt at once ([What Your AI Sees](ai-sees.md)).
+
+Select a Box: beside its colours, **Style** opens four choices for that Box alone.
+
+| Choice | Words | Default |
+| --- | --- | --- |
+| Line | Solid, Dashed, Dotted, None | Solid |
+| Weight | Thin, Medium, Thick (1, 2, 3 px) | Thin |
+| Corners | Rounded, Square | Rounded |
+| Fill | Off, Soft (a faint wash of its colour) | Off |
+
+The style is saved with the Field (as the box's `border`), goes back and forward with Undo and Redo, travels in a downloaded `.field.json` and a published Field, and an AI can set it: `field_put_box` and `field_batch` take `border: {"line": "dashed", "weight": "medium", "corners": "square", "fill": "soft"}`. Only the keys named change; an unknown value is ignored; `"border": null` puts the default back.
 
 ## Provenance, collaborators & `Adopt`
 

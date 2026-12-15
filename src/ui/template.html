@@ -228,9 +228,16 @@ button.btn:disabled{opacity:0.48;cursor:default}
 #wire-layer .wire-unarmed-dot{fill:var(--bg-elevated)}
 #wire-layer .wire-group.is-not-taken{opacity:0.28}
 #wire-layer .wire-group.is-not-taken .wire-path{stroke-dasharray:4 5}
-.field-box{position:absolute;border-radius:14px;border:1.5px solid transparent;background:transparent;z-index:2;transition:box-shadow 0.15s ease, border-color 0.15s ease}
-.field-box:hover{border-color:var(--border-subtle)}
-.field-box.selected{border-color:var(--accent);box-shadow:0 0 0 2.5px var(--accent-soft)}
+/* A box is its edge: a line in its colour (the ink, faint, when uncoloured); data-line/weight/corners/fill restyle it. */
+.field-box{--bx-c:color-mix(in srgb,var(--text-primary) 28%,transparent);position:absolute;border-radius:14px;border:1px solid var(--bx-c);z-index:2;transition:box-shadow 0.15s ease, border-color 0.15s ease}
+.field-box[data-line="dashed"]{border-style:dashed}
+.field-box[data-line="dotted"]{border-style:dotted}
+.field-box[data-line="none"]{border-color:transparent}
+.field-box[data-weight="medium"]{border-width:2px}
+.field-box[data-weight="thick"]{border-width:3px}
+.field-box[data-corners="square"]{border-radius:0}
+.field-box[data-fill="soft"]{background:color-mix(in srgb,var(--bx-c) 14%,transparent)}
+.field-box.selected{outline:1.5px solid var(--accent);outline-offset:3px}
 .field-box.drop-target{border-color:var(--accent);border-style:dashed;box-shadow:0 0 0 4px var(--accent-soft)}
 .box-header{display:flex;align-items:center;justify-content:space-between;padding:7px 11px;cursor:grab;border-radius:12px 12px 0 0}
 .box-header:active{cursor:grabbing}
@@ -239,6 +246,13 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .box-title-input{flex:1;min-width:0;margin-right:6px;padding:2px 6px;border-radius:6px;border:1px solid var(--accent);background:var(--bg-surface);color:var(--text-primary);font:inherit;font-weight:700;font-size:12.5px;outline:none;user-select:text;cursor:text}
 .box-colors{position:absolute;left:8px;top:-36px;display:flex;gap:6px;padding:5px 8px;border-radius:999px;background:var(--bg-elevated);border:1px solid var(--border-subtle);box-shadow:var(--shadow-card);z-index:3}
 .box-colors .swatch{width:18px;height:18px}
+.box-style-btn{margin-left:2px;padding:0 4px 0 10px;border:0;border-left:1px solid var(--border-subtle);background:none;color:var(--text-secondary);font:600 11px var(--font-sans);cursor:pointer}
+.box-style{position:absolute;left:8px;top:4px;display:none;gap:2px;padding:6px 8px;border-radius:12px;background:var(--bg-elevated);border:1px solid var(--border-subtle);box-shadow:var(--shadow-card);white-space:nowrap;text-transform:capitalize}
+.field-box.styling{z-index:21;pointer-events:none}
+.styling>*{pointer-events:auto}
+.styling>.box-style{display:grid}
+.box-style span{width:56px;color:var(--text-muted);font-size:11px}
+.box-style .ts-btn{text-transform:inherit}
 .dialog-error{margin:0;color:var(--danger);font-size:13px;line-height:1.45}
 .box-delete-btn{border:none;background:transparent;color:var(--text-muted);cursor:pointer;font-size:15px;line-height:1;padding:2px 5px;border-radius:5px}
 .box-delete-btn:hover{background:var(--danger-soft);color:var(--danger)}

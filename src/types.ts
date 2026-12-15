@@ -452,6 +452,47 @@ export interface Box {
   author: Author;
   /** Set when a run or an agent wrote this title, as a Tink's textOrigin is. */
   titleOrigin?: "command" | "model";
+  /** How its edge looks; absent: a thin solid line in its colour, rounded, no fill. */
+  border?: BoxBorder;
+}
+
+/** A box's edge. Each key is optional; a missing key is the default (solid, thin, rounded, off). */
+export interface BoxBorder {
+  line?: "solid" | "dashed" | "dotted" | "none";
+  weight?: "thin" | "medium" | "thick";
+  corners?: "rounded" | "square";
+  fill?: "off" | "soft";
+}
+
+export const BOX_BORDER_CHOICES = {
+  line: ["solid", "dashed", "dotted", "none"],
+  weight: ["thin", "medium", "thick"],
+  corners: ["rounded", "square"],
+  fill: ["off", "soft"],
+} as const;
+
+/** Only the known keys of `v` with known values (the first value of each, the default, included). */
+function boxBorderKeys(v: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (v && typeof v === "object" && !Array.isArray(v)) {
+    for (const [k, all] of Object.entries(BOX_BORDER_CHOICES)) {
+      const x = (v as Record<string, unknown>)[k];
+      if ((all as readonly unknown[]).includes(x)) out[k] = x as string;
+    }
+  }
+  return out;
+}
+
+/** A box's edge from what was sent: only known keys and values, defaults left out; undefined when nothing is left. */
+export function cleanBoxBorder(v: unknown): BoxBorder | undefined {
+  const out = boxBorderKeys(v);
+  for (const [k, all] of Object.entries(BOX_BORDER_CHOICES)) if (out[k] === all[0]) delete out[k];
+  return Object.keys(out).length ? (out as BoxBorder) : undefined;
+}
+
+/** A change to a box's edge: `null` puts it back to the default, an object changes the keys it names (unknown values ignored). */
+export function nextBoxBorder(was: BoxBorder | undefined, patch: unknown): BoxBorder | undefined {
+  return patch === null ? undefined : cleanBoxBorder({ ...was, ...boxBorderKeys(patch) });
 }
 
 export interface Wire {
@@ -733,6 +774,8 @@ export interface PutBoxInput {
   color?: CardColor;
   locked?: boolean;
   author?: Author;
+  /** Its edge: the keys named change (unknown values are ignored); null puts the default back. */
+  border?: BoxBorder | null;
   /** As PutCardInput.origin. */
   origin?: "command" | "model";
 }

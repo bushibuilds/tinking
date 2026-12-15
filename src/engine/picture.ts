@@ -1,6 +1,7 @@
 // A small picture of a Field: shapes only, no text, no external references. Pure: no Node, no DOM.
 // Nothing from the Field reaches the markup except numbers and fixed colours.
 import type { PublishedField } from "./published.js";
+import { cleanBoxBorder } from "../types.js";
 
 /** The app's light card colours (template.html, --wash-*). */
 const FILL: Record<string, string> = {
@@ -10,6 +11,15 @@ const FILL: Record<string, string> = {
   sage: "#e6f6ec",
   peach: "#ffeae3",
   lavender: "#f0ebff",
+};
+/** The app's light box edges (template.html, --wash-*-border); paper is the ink, faint. */
+const EDGE: Record<string, string> = {
+  paper: "rgba(30,30,28,.3)",
+  sky: "#2563eb",
+  butter: "#b4820f",
+  sage: "#15803d",
+  peach: "#c25526",
+  lavender: "#6d28d9",
 };
 const PICTURE_FILL = "#d6d5cf";
 const CODE_FILL = "#1e1e1c";
@@ -81,16 +91,16 @@ export function fieldPictureSvg(p: PublishedField, opts: { width?: number; heigh
     parts.push(`<rect width="${W}" height="${H}" fill="${bg}"/>`);
   }
 
-  // Boxes, grouped by colour.
-  const boxGroups = new Map<string, string[]>();
+  // Boxes: a frame in their colour, styled as on the Field (cleanBoxBorder's values only).
   for (const b of boxes) {
-    const fill = fillOf(b.color);
-    const g = boxGroups.get(fill) ?? [];
-    g.push(rect(b.x, b.y, b.w, b.h));
-    boxGroups.set(fill, g);
-  }
-  for (const [fill, rs] of boxGroups) {
-    parts.push(`<g fill="${fill}" fill-opacity=".35" stroke="rgba(0,0,0,.18)" stroke-width="1">${rs.join("")}</g>`);
+    const st = cleanBoxBorder(b.border) ?? {};
+    const c = typeof b.color === "string" && Object.prototype.hasOwnProperty.call(EDGE, b.color) ? b.color : "paper";
+    const sw = st.weight === "thick" ? 2 : st.weight === "medium" ? 1.5 : 1;
+    const dash = st.line === "dashed" ? ` stroke-dasharray="${sw * 4} ${sw * 3}"` : st.line === "dotted" ? ` stroke-dasharray="${sw} ${sw * 2}"` : "";
+    const stroke = st.line === "none" ? ` stroke="none"` : ` stroke="${EDGE[c]}" stroke-width="${sw}"${dash}`;
+    const fill = st.fill === "soft" ? ` fill="${fillOf(c)}" fill-opacity=".6"` : ` fill="none"`;
+    const rx = st.corners === "square" ? "" : ` rx="${f(Math.min(14 * k, (b.w * k) / 2, (b.h * k) / 2))}"`;
+    parts.push(rect(b.x, b.y, b.w, b.h, `${fill}${stroke}${rx}`));
   }
 
   // Wires, centre to centre, one path.

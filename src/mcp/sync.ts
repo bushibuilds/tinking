@@ -85,6 +85,8 @@ export interface AppSyncRequest {
   /** set_box */
   title?: string;
   color?: string;
+  /** set_box: the box's edge (keys named change; null puts the default back). */
+  border?: Record<string, unknown> | null;
   /** answer_ask: a chosen option (`answer`) or a typed answer (`text`). */
   answer?: string;
   card?: PutCardInput;
@@ -191,7 +193,8 @@ function boxChanged(a: Box, b: Box): boolean {
     a.h !== b.h ||
     a.color !== b.color ||
     a.locked !== b.locked ||
-    a.author !== b.author
+    a.author !== b.author ||
+    JSON.stringify(a.border) !== JSON.stringify(b.border)
   );
 }
 
@@ -762,7 +765,7 @@ async function handleAppSyncAction(
     }
     case "set_box": {
       if (!input.boxId) throw new Error("set_box requires boxId");
-      store.setBox(fieldName, { boxId: input.boxId, title: input.title, color: input.color });
+      store.setBox(fieldName, { boxId: input.boxId, title: input.title, color: input.color, border: input.border });
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }

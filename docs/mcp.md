@@ -59,7 +59,7 @@ field_put_card {"field":"main","id":"stock","text":"/data\n| item | qty |\n| ---
 <!-- tool: field_put_box -->
 
 ```mcp
-field_put_box {"field":"main","id":"supplies","title":"Supplies","x":0,"y":0,"w":360,"h":260}
+field_put_box {"field":"main","id":"supplies","title":"Supplies","x":0,"y":0,"w":360,"h":260,"color":"sage","border":{"line":"dashed","weight":"medium"}}
 ```
 
 <!-- tool: field_wire -->

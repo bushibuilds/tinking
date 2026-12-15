@@ -61,6 +61,7 @@ import {
   type WireCurveResult,
 } from "./spatial-index.js";
 import { CARD_COLORS } from "../constants.js";
+import { BOX_BORDER_CHOICES, cleanBoxBorder, type BoxBorder } from "../types.js";
 import type { PdfPreviewClientData } from "./transport.js";
 import { harnessForWord, matchCommand } from "../engine/commands.js";
 import { resolveRunDefaults, type AgentDefaultsEntry } from "../engine/agent-defaults.js";
@@ -449,8 +450,8 @@ export interface RenderHandlers {
   onToggleResultExpand: (cardId: string) => void;
   onFocusTermSubmit: (card: Card, command: string) => void;
   onDeleteBox: (boxId: string) => void;
-  /** Renames or recolours a box (set_box). */
-  onSetBox: (boxId: string, patch: { title?: string; color?: string; baseText?: string }) => void;
+  /** Renames, recolours or restyles a box (set_box). */
+  onSetBox: (boxId: string, patch: { title?: string; color?: string; border?: Partial<BoxBorder> | null; baseText?: string }) => void;
   onSelectWire: (wireId: string, clientX: number, clientY: number) => void;
   onOpenLink: (url: string) => void;
   onOpenLightbox: (src: string, caption: string) => void;
@@ -1589,6 +1590,28 @@ function applyCardTextStyle(el: HTMLElement, ts: TextStyle | undefined): void {
   if (ts.color) el.style.setProperty("--text-primary", ts.color);
 }
 
+/** The box whose Style choices are open (only while it is selected). */
+let boxStyleOpenId: string | null = null;
+
+/** Line, Weight, Corners, Fill: each a row of words (fixed ones, capitalised by the page), the one in use pressed. */
+function boxStylePanel(boxId: string, border: BoxBorder, handlers: RenderHandlers): HTMLElement {
+  const panel = document.createElement("div");
+  panel.className = "box-style";
+  panel.innerHTML = Object.entries(BOX_BORDER_CHOICES)
+    .map(([k, all]) => `<div class="fw-typo-bar"><span>${k}</span>${all
+      .map((v) => `<button type="button" class="ts-btn" data-box-style="${k}:${v}" aria-pressed="${(border[k as keyof BoxBorder] ?? all[0]) === v}">${v}</button>`)
+      .join("")}</div>`)
+    .join("");
+  panel.addEventListener("pointerdown", (e) => e.stopPropagation());
+  panel.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-box-style]");
+    const [k, v] = (b?.dataset.boxStyle ?? "").split(":");
+    if (k && b!.getAttribute("aria-pressed") === "false") handlers.onSetBox(boxId, { border: { [k]: v } });
+  });
+  return panel;
+}
+
 export function renderBoxes(
   container: HTMLElement,
   state: RenderState,
@@ -1614,7 +1637,9 @@ export function renderBoxes(
     const isSelected = state.selectedBoxId === box.id;
     const isDropTarget = state.dropTargetBoxId === box.id;
     const boxSourceSide = state.wireSourceId === box.id ? (state.wireSourceSide ?? null) : null;
-    const sig = `${box.title}|${box.color}|${memberCount}|${isSelected}|${isDropTarget}|${boxSourceSide ?? ""}`;
+    const border = cleanBoxBorder(box.border);
+    if (!isSelected && boxStyleOpenId === box.id) boxStyleOpenId = null;
+    const sig = `${box.title}|${box.color}|${JSON.stringify(border ?? null)}|${memberCount}|${isSelected}|${isDropTarget}|${boxSourceSide ?? ""}`;
 
     const existing = mountedBoxes.get(box.id);
     // A title being typed is never thrown away by a sync that arrives meanwhile.
@@ -1633,6 +1658,8 @@ export function renderBoxes(
     if (isDropTarget) el.classList.add("drop-target");
     el.dataset.boxId = box.id;
     el.dataset.color = box.color || "paper";
+    if (border) for (const [k, v] of Object.entries(border)) el.dataset[k] = v;
+    if (box.color !== "paper" && (CARD_COLORS as readonly string[]).includes(box.color)) el.style.setProperty("--bx-c", `var(--wash-${box.color}-border)`);
     el.style.left = `${box.x}px`;
     el.style.top = `${box.y}px`;
     el.style.width = `${box.w}px`;
@@ -1670,7 +1697,23 @@ export function renderBoxes(
         });
         row.appendChild(b);
       }
-      el.appendChild(row);
+      // Its edge: one quiet button opens the four choices under the colours, over the box's Tinks.
+      const styleBtn = document.createElement("button");
+      styleBtn.type = "button";
+      styleBtn.className = "box-style-btn";
+      styleBtn.textContent = "Style";
+      const open = (on: boolean) => {
+        boxStyleOpenId = on ? box.id : null;
+        el.classList.toggle("styling", on);
+        styleBtn.setAttribute("aria-expanded", String(on));
+      };
+      open(boxStyleOpenId === box.id);
+      styleBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        open(boxStyleOpenId !== box.id);
+      });
+      row.appendChild(styleBtn);
+      el.append(row, boxStylePanel(box.id, border ?? {}, handlers));
     }
 
     const delBtn = el.querySelector<HTMLButtonElement>("[data-box-delete]");

@@ -8,7 +8,7 @@
 import { BRAND, CARD_COLORS, DEFAULT_AGENT_H, DEFAULT_CARD_H, DEFAULT_CHAT_H, DEFAULT_TERM_H, WIRE_KINDS } from "../constants.js";
 import { parseCard } from "./parser.js";
 import { fieldHeadline } from "./headline.js";
-import { cleanCollaborator, cleanProvenance, cleanTextStyle, parseFieldBackdrop, type TextStyle, type TinkProvenance } from "../types.js";
+import { cleanBoxBorder, cleanCollaborator, cleanProvenance, cleanTextStyle, parseFieldBackdrop, type BoxBorder, type TextStyle, type TinkProvenance } from "../types.js";
 import type {
   AskOption,
   AttachmentItem,
@@ -160,6 +160,7 @@ export interface PublishedBox {
   w: number;
   h: number;
   color: CardColor;
+  border?: BoxBorder;
 }
 
 export interface PublishedWire {
@@ -589,6 +590,8 @@ export function parsePublished(raw: string | unknown): PublishedField {
       h: size(b.h),
       color: colorOf(b.color),
     });
+    const border = cleanBoxBorder(b.border);
+    if (border) boxes[boxes.length - 1]!.border = border;
   }
   const boxIds = new Set(boxes.map((b) => b.id));
 
@@ -1037,7 +1040,10 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
     ...(doc.backdrop ? { backdrop: doc.backdrop } : {}),
     ...(doc.anchorTinkId ? { anchorTinkId: doc.anchorTinkId } : {}),
     cards,
-    boxes: doc.boxes.map((b: Box) => ({ id: b.id, title: titles.has(b.id) ? "" : b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color })),
+    boxes: doc.boxes.map((b: Box) => {
+      const border = cleanBoxBorder(b.border);
+      return { id: b.id, title: titles.has(b.id) ? "" : b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color, ...(border ? { border } : {}) };
+    }),
     wires: doc.wires.map((w: Wire) => ({
       id: w.id, fromId: w.fromId, toId: w.toId, fromSide: w.fromSide, toSide: w.toSide, kind: w.kind,
       label: labels.has(w.id) ? "" : w.label,
@@ -1160,7 +1166,7 @@ export function publishedToDocument(p: PublishedField): FieldDocument {
     ...(p.anchorTinkId ? { anchorTinkId: p.anchorTinkId } : {}),
     camera: { x: 0, y: 0, zoom: 1 },
     cards,
-    boxes: p.boxes.map((b): Box => ({ ...b, locked: false, author: "imported" })),
+    boxes: p.boxes.map((b): Box => ({ ...b, ...(b.border ? { border: { ...b.border } } : {}), locked: false, author: "imported" })),
     wires: p.wires.map((w): Wire => ({
       id: w.id,
       fromId: w.fromId,

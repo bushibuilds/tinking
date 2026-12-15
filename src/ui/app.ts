@@ -12,7 +12,7 @@ import {
   DEFAULT_TERM_W,
   WIRE_KINDS,
 } from "../constants.js";
-import { FIELD_BACKDROPS, cleanProvenance, cleanTextStyle, isDarkBackdrop, parseFieldBackdrop } from "../types.js";
+import { FIELD_BACKDROPS, cleanProvenance, cleanTextStyle, isDarkBackdrop, nextBoxBorder, parseFieldBackdrop } from "../types.js";
 import type {
   AttachmentItem,
   Box,
@@ -1372,6 +1372,7 @@ const renderHandlers: RenderHandlers = {
       // Optimistic: the box shows the change at once; the engine's reply confirms it.
       if (patch.title !== undefined) box.title = patch.title;
       if (patch.color !== undefined) box.color = patch.color as Card["color"];
+      if (patch.border !== undefined) box.border = nextBoxBorder(box.border, patch.border);
       renderAll();
     }
     void transport

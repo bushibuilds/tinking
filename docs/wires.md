@@ -7,7 +7,7 @@ section: Deep Fields & Computation
 
 # Boxes & Typed Wires
 
-Once you teleport from [The Collective](collective.md) inside a frameless Field, transparent Boxes group clusters of related thoughts and wires connect one Tink (or Box) to another Tink. A wire's kind decides what goes along it and when the Tink at the end runs: `flow` passes output, `context` gives background to an AI, `yes` and `no` leave a `?`, `dep` waits for a checklist, `loop` repeats, `watch` re-runs on change. A wire you draw is a `flow` wire unless you pick another kind, and **wire labels stay hidden by default** — select any wire to see its label and controls.
+Once you teleport from [The Collective](collective.md) inside a frameless Field, bordered Boxes ([styled per Box](concepts.md#bordered-boxes-a-frame-you-style)) group clusters of related thoughts and wires connect one Tink (or Box) to another Tink. A wire's kind decides what goes along it and when the Tink at the end runs: `flow` passes output, `context` gives background to an AI, `yes` and `no` leave a `?`, `dep` waits for a checklist, `loop` repeats, `watch` re-runs on change. A wire you draw is a `flow` wire unless you pick another kind, and **wire labels stay hidden by default** — select any wire to see its label and controls.
 
 ```field
 --- stock
