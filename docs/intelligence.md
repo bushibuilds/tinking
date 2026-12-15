@@ -9,18 +9,18 @@ section: Your AI on Tinking
 
 Tinking is built to think alongside AI by default — **without being an AI inference provider.**
 
-We never resell model tokens at a markup, meter your curiosity behind monthly AI credits, or trap your work inside a vendor's 40-message chat scroll. You bring the intelligence you already pay for and trust (**Claude**, **Claude Code**, **Codex**, **Antigravity**, or any MCP client), let it co-inhabit your 2D Fields, and float the sharpest resulting thought into [The Time Universe](universe.md) as an **Anchor Tink**.
+We never resell model tokens at a markup, meter your curiosity behind monthly AI credits, or trap your work inside a vendor's 40-message chat scroll. You bring the intelligence you already pay for and trust (**Claude**, **Claude Code**, **Codex**, **Antigravity**, or any MCP client), let it co-inhabit your frameless 2D Fields, and float the sharpest resulting thought into [The Collective](collective.md) as an **Anchor Tink**.
 
 Two pieces work together:
 
-1. **Cloud `/mcp` (`https://tinking.app/mcp`):** Zero local install. Mint a scoped token in thirty seconds so your AI can read your Fields and lay out Tinks, Boxes, `/portal` rooms, and proposed wires over HTTP from anywhere.
+1. **Cloud `/mcp` (`https://tinking.app/mcp`):** Zero local install. Mint a scoped token in thirty seconds so your AI can read your Fields (including fleeting voice transcripts and notes you captured on your phone!) and lay out Tinks, Boxes, `/portal` connections, and proposed wires over HTTP from anywhere.
 2. **The Runner (`tinking runner`):** When a Tink *on* a cloud Field needs a real computer to run `/ai` or `/sh` cards, your laptop or home server connects quietly out to `tinking.app` and executes them under local trust rules kept strictly on your hardware.
 
 ## 1. Connect to `tinking.app/mcp` in 30 seconds
 
 Cloud-first MCP access is free for every Tinker — no plan required.
 
-1. Sign in and open `https://tinking.app/@<your-handle>#ai` (**AI connections**).
+1. Log in and open `https://tinking.app/@<your-handle>#ai` (**Settings → AI connections**).
 2. Name the connection (for example, `Claude Code on MacBook` or `Phone Claude connector`).
 3. Choose **All my Fields** or lock the token to **one specific Field**.
 4. Press **New connection** and copy your `tk_…` token (shown once; Tinking stores only its SHA-256 hash).
@@ -40,18 +40,18 @@ codex mcp add tinking --url https://tinking.app/mcp \
 
 For a **Claude custom connector** (desktop or web) or any HTTP MCP client, point it at `https://tinking.app/mcp` with header `Authorization: Bearer tk_<your-token>`.
 
-Now ask your AI: *"List my Tinking Fields"* or *"Read my moth-navigation Field and lay out two testable experiments beside my Anchor Tink."* Your open phone or desktop Field updates live. Anything your AI writes that could *run* waits safely as a **Proposal** until you press **Adopt** ([Inside a World: Notes, Contributing & Adopt](participate.md)).
+Now ask your AI: *"List my Tinking Fields"* or *"Read my moth-navigation Field and lay out two testable experiments beside my Anchor Tink."* Your open phone or desktop Field updates live. Anything your AI writes that could *run* waits safely as a **Proposal** until you press **Adopt** ([Inside a World: Collaborations, Upvotes & Adopt](participate.md)).
 
-Notice in the live Field below how placing `ask-robot` inside a Box inside your Field bounds what it reads (**Sees this box (2 Tinks)** — see [What Your AI Sees](ai-sees.md)) instead of gulping down a bloated chat thread:
+Notice in the live Field below how placing `ask-robot` inside a logical Box inside your Field bounds what it reads (**Sees this box (2 Tinks)** — see [What Your AI Sees](ai-sees.md)) instead of gulping down a bloated chat thread:
 
 ```field
---- anchor (butter)
+--- anchor
 Why do nocturnal moths spiral into porch bulbs instead of flying straight past?
---- clue (sky)
+--- clue
 Open night sky stays brightest overhead; keeping your back to a close bulb bends a straight flight into a roll.
 --- ask-robot (w 320)
 /ai Check this hunch. What did high-speed infrared motion capture find about the dorsal-light reflex?
---- next-choice (by claude, peach)
+--- next-choice (by claude)
 /ask Which wing of the Field should we build next?
 1. Flight-roll SVG diagrams
 2. Primary arXiv & DOI papers
@@ -68,7 +68,7 @@ We never charge for `/mcp` requests. Every account — Free and Tinking Plus ali
 
 ## 2. Run `/ai` and `/sh` Tinks via your own computer
 
-Notes, checklists, `/portal` rooms, `/data`, `/compute`, `?`, and `/ask` run everywhere in the cloud and on phones. Tinks that launch a local AI CLI (`/ai`, `/claude`) or a shell command (`/sh`) need a machine where your tools are signed in.
+Notes, checklists, `/portal` doorways, `/data`, `/compute`, `?`, and `/ask` run everywhere in the cloud and on phones. Tinks that launch a local AI CLI (`/ai`, `/claude`) or a shell command (`/sh`) need a machine where your tools are signed in.
 
 Install Tinking (Node.js 20+), sign in once, and turn the Runner on:
 
@@ -98,6 +98,6 @@ tinking runner trust <handle>/<field-id> --sh     # AI Tinks and /sh commands
 tinking runner trust --all --for 8h               # every Field of yours for 8 hours
 ```
 
-Trust lives strictly in `runner.json` on that computer — `tinking.app` can never grant or widen it. On your phone, **Ask my computer to trust this Field** in the Tink menu queues a request waiting at your keyboard, and **Computers** on `/@<your-handle>` lets you revoke a lost machine at once. For an always-on home server or VPS, see [Self-Hosted Server Runner](server.md), and see [Accounts & Cloud Reference](cloud.md#run-cloud-fields-on-your-computer) for full runner environment details.
+Trust lives strictly in `runner.json` on that computer — `tinking.app` can never grant or widen it. On your phone, **Ask my computer to trust this Field** in the Tink menu queues a request waiting at your keyboard, and **Settings → Computers** on `/@<your-handle>` lets you revoke a lost machine at once. For an always-on home server or VPS, see [Self-Hosted Server Runner](server.md), and see [Accounts & Cloud Reference](cloud.md#run-cloud-fields-on-your-computer) for full runner environment details.
 
 *(Note: `/chat`, `/codex`, `/agy`, and `/data file:` Tinks run today in the local `tinking web` app, with cloud Runner support coming next.)*

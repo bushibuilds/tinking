@@ -1,42 +1,42 @@
 ---
 title: Welcome to Tinking
-summary: Drift across a Time Universe of pure Anchor Tinks, click any thought to teleport into its living 2D Field, fork worlds, and connect your own AI.
+summary: Wander the Collective of frameless Anchor Tinks, roll Doom Dice, capture fleeting moments privately, tap any thought to teleport into its Field, and connect your own AI.
 order: 0
 section: Start
 ---
 
 # Welcome to Tinking
 
-Tinking is the social network for thought — built like a universe of ideas rather than a corporate feed.
+Tinking is the social network for thought — built as a living collective of ideas rather than a corporate feed.
 
-Everything begins with a **Tink**: one plain-text card for a sudden question, a hand-drawn sketch, a voice ramble, an equation, a quoted passage, or a small table. Put a second Tink beside it and a **Field** takes shape — an open 2D desk where you can lay thoughts out, wire them together, and think alongside friends or the AI you already use.
+Everything begins with a **Tink**: one frameless piece of thought — a sudden question, a voice note recorded in the car, a selfie video, a webpage link, a hand-drawn sketch, an equation, or a small table — captured privately in a second. Put a second Tink beside it and a **Field** takes shape: a clean, dotless 2D canvas (on any solid colour or uploaded background image) where you can style and resize your typography, draw connecting wires, pull in earlier Tinks of your own, and think alongside collaborators or the AI you already use.
 
-When **Tinkers** (`/@handle`) publish their worlds, Tinking places each world's **Anchor Tink** into **[the Time Universe](https://tinking.app/universe)**: an open collage floating across the same Studio Desk paper, **with zero avatars, zero like counters, and zero social-media clutter on the cards**. Thoughts stand on their own variety and craft — *Now* near the centre, drifting outward into *Deep Time*. Click any Anchor Tink that catches your eye and **you teleport straight into its Field**, where the whole connected world lives.
+When **Tinkers** (`/@handle`) publish a thought, its **Anchor Tink** floats into **[the Collective](https://tinking.app/collective)**: an open, dotless collage **with zero card frames, zero boxes, and zero vanity counters cluttering the Tinks**. Roll **Doom Dice** (`Dice`) to shuffle fresh thoughts onto your screen, glide across the collage with thumb-fidget physics, reflect on your own captures in **`You`**, or tap any Anchor Tink to **teleport straight into its Field** — complete with **Collections**, live collaborations, and **Spatial Git** provenance tracking every fork and connection.
 
 Every example in these docs runs live on Tinking's own engine, right inside the page. Tick the open box on `anchor`, or change `100` to `180` on `tonight`:
 
 ```field
---- anchor (butter)
+--- anchor
 Friday rooftop screening: nothing over 100 minutes
 - [x] borrow the projector
 - [x] tape up the sheet
 - [ ] lock the winning film
---- ballot (sky)
+--- ballot
 /data
 | film | mins | votes |
 | --- | --- | --- |
 | Fantastic Planet | 72 | 5 |
 | Koyaanisqatsi | 86 | 4 |
 | Stalker | 162 | 7 |
---- tonight (sage)
+--- tonight
 /compute filter mins < 100 | sort -votes | limit 1 | template Showing: {{film}} ({{mins}} min)
 --- ready
 ? not contains("[ ]")
---- go (lavender)
+--- go
 Doors at 9. Bring a blanket.
---- waiting (peach)
+--- waiting
 Still voting on the cut.
---- archive (paper)
+--- archive
 /portal past-screenings
 ---
 ballot -> tonight
@@ -50,8 +50,8 @@ Press **Open in Tinking** under any example to carry it — including the edits 
 
 ## Explore by layer
 
-1. **Start** — [Your First Tink & Teleporting In](start.md) introduces the unified dock on phone and computer; [Growing & Decorating a Field](concepts.md) covers layout, washes, Boxes, and backdrops; [Rich Tinks & `/portal` Rooms](rich.md) tours fourteen visual cards (voice, PDFs, sketches, music, papers, equations, 3D, and inner doorways) that need zero AI.
-2. **The Time Universe & Tinkers** — [The Time Universe](universe.md) explains the chrome-free Anchor-Tink collage and 1-click teleportation; [Inside a World: Notes, Contributing & Adopt](participate.md) covers quiet social connection inside a Field; [Forking & `/@handle` Collages](forking-and-profiles.md) and [Tinking Plus & Permanence](plus.md) cover ownership, unlimited free Tinks, and archival plans.
+1. **Start** — [Your First Tink & Fleeting Capture](start.md) covers one-tap private capture (`Tink`), pulling existing Tinks into a Field, and mobile-first controls; [Frameless Fields, Typography & Backdrops](concepts.md) covers frameless Tinks, stylable/resizable text, solid & image backgrounds, and label-on-select wires; [Rich Tinks & `/portal` Connections](rich.md) tours fourteen visual cards and cross-Field doorways that need zero AI.
+2. **The Collective & Tinkers** — [The Collective](collective.md) explains `All Time · Following · Now · You`, `Search`, `Profile · Tink · Dice` (`Doom Dice`), and thumb-fidget teleportation; [Inside a World: Collaborations, Upvotes & Adopt](participate.md) covers `Approve all` vs. `Must approve` live collaborations, Upvotes, Comments, and `Adopt`; [Spatial Git, Collections & `/@handle` Profiles](forking-and-profiles.md) and [Tinking Plus & Permanence](plus.md) cover provenance, forking, collections, and unlimited free Tinks.
 3. **Your AI on Tinking** — [Connect Your Own AI (`/mcp` & Runner)](intelligence.md), [`/ai` and `/chat`](ai.md), [What Your AI Sees](ai-sees.md), and [Claude Code, Codex and Antigravity](harnesses.md).
 4. **Deep Fields & Computation** — [Boxes & Typed Wires](wires.md), [`/data` and `/table`](data.md), [`/compute`](compute.md), [`?` (conditions)](conditions.md), [`/ask`](ask.md), and [`/sh`](sh.md).
 5. **Openness & Reference** — [Trust & Security Model](trust.md), [MCP Protocol Reference](mcp.md), [CLI Reference](cli.md), [Accounts & Cloud Reference](cloud.md), and [Self-Hosted Server Runner](server.md).

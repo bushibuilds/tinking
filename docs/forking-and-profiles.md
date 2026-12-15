@@ -1,58 +1,75 @@
 ---
-title: Forking & /@handle Collages
-summary: Fork a single Anchor Tink or make an entire Field yours in one click, and curate your own unadorned Anchor-Tink collage at tinking.app/@handle.
+title: Spatial Git, Collections & /@handle Profiles
+summary: Track full Tink provenance across forks, pull your own Tinks between Fields, connect Fields bidirectionally, organize Collections, and manage your /@handle profile.
 order: 22
-section: The Time Universe & Tinkers
+section: The Collective & Tinkers
 ---
 
-# Forking & `/@handle` Collages
+# Spatial Git, Collections & `/@handle` Profiles
 
-When you teleport from [The Time Universe](universe.md) into another Tinker's Field, you are never stuck staring through museum glass. Every public thought on Tinking can become building material for your own private desk — and every world you publish adds a new tile to your personal collage at `https://tinking.app/@<your-handle>`.
+On flat social networks, ideas scatter into uncredited screenshots and dead bookmark folders. Tinking treats every Tink and every Field like **living open-source thought** — giving you effortless **Spatial Git** provenance, **Collections**, and a recognizable **`/@handle` profile** without a single terminal command required.
 
-## Three ways to build on another Tinker's world
+## 1. Spatial Git for thought (`⑂ Git / Provenance`)
 
-All three are **100% free forever** (`$0`):
+Every Tink and Field remembers its creative family tree. Tapping the `@handle` provenance tag or opening **Spatial Git (`⑂`)** on any Tink or Field reveals four things:
 
-| Move | What lands in your space | Best when… |
+1. **Origin:** Who originally created this Tink (`@origin_handle` and its original Field).
+2. **Upstream:** Which Tink or Field this card was forked or pulled from.
+3. **Downstream Forks:** Who forked this Tink, and **into which Fields** (showing all public Fields across the network, plus your own private Fields).
+4. **Connected Fields:** Other Fields — yours or other Tinkers' public worlds — bidirectionally linked to this Field.
+
+### Four free ways to fork, pull, and connect thoughts
+
+| Action | What it does | When to use it |
 | --- | --- | --- |
-| **1. Fork Anchor Tink** *(inside **Make it yours**)* | Copies **just that world's Anchor Tink** into a new private Field in your account | One sharp premise, table, or `/compute` formula sparks a fresh direction of your own |
-| **2. Link an inner doorway (`/portal`)** | Places a `/portal <field>` doorway card inside your Field that jumps to a companion room | Splitting a larger investigation across linked rooms under your handle *(cross-handle `/portal @handle/<field>` coming next)* |
-| **3. Fork Entire Field** (**Make it yours**) | Copies **the entire 2D Field** — every Tink, Box, wire, attachment, backdrop, and visible result — into your own private account (or into `/app/` when signed out, or via `tinking open <link>`) | You want to rearrange, rewire, and play with an entire working model, study wall, or zine |
+| **1. Fork another Tinker's Tink** | Copies **that single Tink** into a **New private Field** *or* drops it straight into one of your **Existing Fields** (with `forked from @handle` provenance) | One sharp premise, quote, dataset, or `/compute` formula sparks an investigation of your own |
+| **2. Pull your own Tink (`Create → Pull Tink`)** | Searches your own Tinks (and the Collective) from inside any Field and drops a chosen Tink onto your active canvas — recording self-fork provenance between your Fields | You are working inside a Field and realize *"I captured a voice note or Anchor Tink last week that belongs right here"* |
+| **3. Fork an entire Field (`Make it yours`)** | Copies **the entire 2D Field** — every Tink, wire, attachment, backdrop, typography style, and visible result — into your private account (`tinking open <link>` on CLI) | You want to rearrange, rewire, and play with a whole working model, study wall, or zine |
+| **4. Connect Fields (`Connect Field` & `/portal`)** | Links two Fields together (`/portal <slug>` for your own rooms, or `/portal @<handle>/<field>` across Tinkers' public worlds) | Weaving multi-room research trails without duplicating every card |
 
-Try changing `15` in `recipe` below to `22` — anyone making this coffee Field theirs can tweak the numbers right away and hop into `roast-log` via its inner `/portal` room:
+Try changing `15` in `recipe` below to `22` — anyone forking this coffee Field can tweak the numbers right away and step through `logbook` into a connected room:
 
 ```field
---- anchor (butter)
-Morning V60 ratio: 15 g coffee to ~250 g water. Make this Field yours and dial in your grinder.
---- recipe (sky)
+--- anchor
+Morning V60 ratio: 15 g coffee to ~250 g water. Fork this Tink or make the whole Field yours.
+--- recipe
 /data
 | beans | ratio |
 | --- | --- |
 | 15 | 16.6 |
---- pour (sage)
+--- pour
 /compute map grams = round(beans * ratio) | template Pour {{grams}} g of 94C water
---- logbook (paper)
+--- logbook
 /portal roast-log
 ---
 recipe -> pour
 pour -> logbook
 ```
 
-### Private first, paused until you Adopt, credited in the universe
+### Safe by default when you fork
 
-1. **Private by default:** Every forked Tink or Field starts set to **Only me** (`private`). Break it apart, test wild hunches, or keep it private forever — nothing floats into the Time Universe unless you choose to publish.
-2. **Paused & safe:** Imported and forked Fields start with automatic runs paused (**Pause automatic runs** in **More, `⋯`**), and every runnable Tink waits as a Proposal (*"This came from someone else. It will not run until you adopt it."*) until you inspect and **Adopt** or edit it ([Trust & Security Model](trust.md)).
-3. **Quiet provenance:** Forked worlds record their parent Field — drawing a delicate thread between your Anchor Tink and theirs in the Time Universe without putting clutter on either card face.
+- **Always private first:** Every newly forked Tink or Field starts in your account set to **Only me** (`private`). Nothing appears on [The Collective](collective.md) unless you choose to publish.
+- **Paused until you Adopt:** Forked Fields start with automatic runs paused (**Pause automatic runs** in **More, `⋯`**), and every runnable Tink waits as a Proposal until you inspect and **Adopt** or edit it ([Trust & Security Model](trust.md)).
 
-## Your `/@handle` Profile is your personal Time Universe
+## 2. Collections (public & private)
 
-Your `@handle` (`2` to `31` lowercase letters, digits, and dashes, chosen once at `/signin/name`) is your permanent home at `https://tinking.app/@<handle>`:
+**Collections** let you curate Tinks and Fields around an ongoing obsession, project, or reading list — without forcing everything onto a single canvas:
 
-- **Your personal Anchor-Tink collage:** Visiting `https://tinking.app/@<handle>` displays a clean Tinker header (display name, `@handle`, `160`-character bio, link, and **Follow**) above **your personal collage of public Anchor Tinks** — unadorned by vanity counters and varied in medium and wash. Clicking any Anchor Tink in your collage teleports the visitor straight into that Field (`/@<handle>/<field>?from=universe`).
-- **Your private workshop stays hidden:** Fields set to **Only me** (`private`) or **Invite** never appear on your public `/@<handle>` collage or in the Time Universe. Signed in on your own `/@<handle>` page, you can edit your profile and switch cleanly to managing your private Fields, connected **Computers** (Runners), and **AI connections** (`/@<handle>#ai`).
+- **Add as you capture or explore:** Assign a Tink to one or more Collections directly from the fleeting-moment `Tink` composer on `/collective`, from **`You`** in the top bar, or while visiting any public Field.
+- **Private or Public:** Keep a Collection private for personal reflection, or make it public so other Tinkers can find it through `/collective` **Search** and on your `/@<handle>` profile.
 
-## You own everything you make
+## 3. Recognizable accounts & your `/@handle` Profile
 
-- **One-click archive download:** Press **Download everything** (`/api/account/download`) on your `/@<handle>` page anytime for one portable archive holding every Field as plain-text `.field.json` plus your file list.
-- **Clean account deletion:** Deleting your account erases every Field, file, and session immediately and holds `@<handle>` for 90 days against impersonation.
-- **Permanence & storage capacity (`Tinking Plus`):** Unlimited Tinks, unlimited Fields, private rooms, and full Time Universe participation are free forever (`$0`, with `1 GB` of file storage). **Tinking Plus** (`$8/month` or `$80/year`) expands storage to `50 GB` (`25 MB` per file) and supports upcoming archival history and custom domains — see [Tinking Plus & Permanence](plus.md).
+Signing up (`/signup`) and logging in (`/signin`) work the traditional, familiar way with your **username (`@handle`) or email address and password**.
+
+Your profile at `https://tinking.app/@<handle>` gives visitors and you a clean, recognizable home:
+
+- **Profile header:** Avatar, Display Name, `@handle`, `160`-character bio, external link, **Followers** and **Following** counts, and **Follow**.
+- **Public tabs:**
+  - **`Tinks`:** Your public Anchor Tinks — tap any one to teleport straight into its live Field.
+  - **`Collections`:** Curated public Collections you have assembled.
+  - **`Spatial Git`:** Your public fork lineage — worlds you have forked and worlds other Tinkers have forked from yours.
+  - **`Upvoted`:** Public Tinks you have upvoted inside Fields.
+- **Owner-only tabs (visible only when signed in as `@<handle>`):**
+  - **`Private`:** All of your `Only me` and `Invite` Tinks, Fields, and private Collections.
+  - **`Settings`:** Your central control room for **`Theme` (`Dark` / `Light` / `System`)**, **`Docs` (`/docs/`)**, **`Plans` ([Tinking Plus](plus.md))**, **`AI connections` (`/@<handle>#ai`)**, **`Computers` (Runners)**, one-click **`Download everything`** (`.field.json` archive export), and account management.

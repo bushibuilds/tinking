@@ -1,53 +1,54 @@
 ---
-title: Your First Tink & Teleporting In
-summary: Drop a private Tink from the unified dock on phone or computer, build a Field around it, and float an Anchor Tink into the Time Universe when ready.
+title: Your First Tink & Fleeting Capture
+summary: Capture a fleeting thought privately in one tap (text, webpage, voice, selfie video, or photo), reflect in You, and expand any Tink into a frameless Field.
 order: 10
 section: Start
 ---
 
-# Your First Tink & Teleporting In
+# Your First Tink & Fleeting Capture
 
-You do not need folders, templates, or slash commands to begin. Drop one honest thought — a **Tink** — and let a **Field** grow around it only when that thought wants company.
+The best thoughts rarely arrive while you are sitting at a desk with twenty minutes to organize folders. They show up while you are lying in bed, playing with your kids, or parked in the car.
 
-## 1. Drop a Tink
+Tinking separates **catching a fleeting moment** (one tap, private by default) from **sitting down later to reflect and build a Field around it**.
 
-Open [tinking.app/app](https://tinking.app/app/) (or wander [tinking.app/universe](https://tinking.app/universe) and click any Tink to step inside a live Field) on your phone or computer. Both share the exact same unified controls over the Studio Desk dot-grid:
+## 1. Catch a fleeting Anchor Tink (`Tink` in the Collective dock)
 
-- **Top bar:** **Tink** (account, **Time Universe**, & Field menu), **Field name**, **Share**, runner status, **Search**, and **More (`⋯`)** *(plus one quiet **Install** pill when using `/app/` without the local runner)*.
-- **Bottom-centre dock:** **Create**, **Run**, **Undo**, **Redo**, **Tidy**, and **More** *(44px touch targets on phones; compact 34px buttons with a bottom-right zoom cluster on desktop)*.
+Open [tinking.app/collective](https://tinking.app/collective) on your phone or computer and tap the centre **`Tink`** button in the `Profile · Tink · Dice` bottom dock:
 
-Press **Create** in the dock to open the kinds strip (**Tink**, **Chat**, **File**, **Voice**, **Sketch**, **Box**, **`⋯`**), or double-click anywhere on the open paper. Keep each Tink to one thought so it is easy to move, recolour, and connect.
+- **Unmistakable privacy toggle at the top:** Every capture defaults to **`Private (Only You — Default)`**. You never have to worry about publishing a raw thought by accident; switch to **`Public (On Collective)`** only when you actively want it on `/collective`.
+- **Capture in whatever medium fits the moment:**
+  - **Thought or webpage link:** Type a quick sentence or paste any URL (Tinking saves the link and title cleanly).
+  - **Quick Voice Note:** One tap records audio directly from your microphone — ideal hands-free while walking or winding down at night.
+  - **Selfie / Camera Video:** Record a quick front- or rear-camera video clip on the spot, or attach one from your camera roll.
+  - **Photo or File:** Drop a frameless image, PDF, or file.
+- **File into a Collection or open straight into a Field:** Optionally tag the Tink into one of your **Collections** right as you save, or tap **`Open in Field →`** when you want space to wire more thoughts around it immediately.
 
-With no slash command at all, a Tink can hold:
+Later, tap **`You`** in the top bar of `/collective` (`All Time · Following · Now · You`) to browse every private and public Tink you have captured — filtered by **Private**, **Public**, **Voice & Video**, or **Collections** — and tap any one to step into its Field and keep building.
 
-- words, `#` headings, `**bold**`, `> quotes`, and `$...$` or `$$...$$` math;
-- clickable `- [ ]` checklists;
-- links, dropped photos, sketches, PDFs, audio recordings, or 3D `.glb` models ([Rich Tinks & `/portal` Rooms](rich.md));
-- six washes (`paper`, `sky`, `butter`, `sage`, `peach`, `lavender`), picked from the colour strip above the dock whenever a Tink is selected.
+## 2. Work inside a frameless Field (mobile-first controls)
 
-## 2. Grow a Field around that first Tink
+Whether you step into one of your own Tinks from **`You`**, open [tinking.app/app](https://tinking.app/app/), or teleport into a public world from `/collective`, every **Field** shares the same clean, dotless aesthetic:
 
-When one Tink sparks another, place the second Tink right beside it instead of burying it down a vertical thread:
+- **Top bar:** **Tink** menu (with **Collective**, account, **Theme: Dark / Light / System**, and **Docs** tucked neatly inside), **Field name**, **Share**, runner status, **Search**, and **More (`⋯`)**.
+- **Bottom dock (`+ Tink` / `Create` at the heart):** Tap **Create** to drop a new **Tink**, **Pull Tink** (search and pull one of your existing Tinks — or any public Tink from the Collective — right onto this Field with its [Spatial Git provenance](forking-and-profiles.md) preserved!), **Chat**, **File**, **Voice**, **Sketch**, or **Box**, alongside **Run**, **Undo**, **Redo**, **Tidy**, and **More**.
+- **Frameless Tinks & stylable text:** Tinks have **no card boxes or coloured card backgrounds** — your words and media rest directly on a solid colour or uploaded background image ([Frameless Fields, Typography & Backdrops](concepts.md)). Select any Tink to resize its type (`10px`–`96px`), switch between `Sans`, `Serif`, and `Mono`, set bold/italic/alignment, or pick an ink colour.
+- **Clean connections (wire labels on select):** Drag from any Tink's edge handle to another Tink (`W`) to connect them. Wire curves stay visually quiet with their labels hidden by default — select any wire to inspect or change its label and wire type ([Boxes & Typed Wires](wires.md)).
 
-1. **Arrange by nearness and Boxes:** Put related Tinks close together or wrap three to nine of them in a **Box** (`Create → Box`) inside your Field. Tap **Tidy** anytime to remove overlaps while keeping your arrangement.
-2. **Connect Tinks with wires:** Drag from any side handle of a Tink to another Tink (or select a Tink and press **Wire** / `W`). Between notes, a wire traces your reasoning; into `/` or `?` Tinks, that wire carries live numbers or rows ([Boxes & Typed Wires](wires.md)).
-3. **Link to neighboring rooms (`/portal`):** Inside any Field, typing `/portal <field-name>` makes a doorway to a companion Field so a larger investigation can split into clean rooms.
-
-Try changing `45` to `95` in `stays` below — `anchor` sits on the left as the lead thought, while the notes and live budget sit beside it inside the Field:
+Try changing `45` to `95` in `stays` below — `anchor` leads on the left while supporting notes and live math connect cleanly beside it:
 
 ```field
---- anchor (butter)
+--- anchor
 Two days in Lisbon with one small backpack: skip the queues, walk every hill.
---- tram (paper)
+--- tram
 Catch Tram 28 at 7:30 am before the line wraps Martim Moniz.
---- stays (sky)
+--- stays
 /data
 | spot | euros |
 | --- | --- |
 | guesthouse | 45 |
 | market lunch | 14 |
 | ferry across Tagus | 3 |
---- damage (sage)
+--- damage
 /compute sum euros | template Budget so far: {{value}} euros
 ---
 box Lisbon notes: tram, stays, damage
@@ -55,19 +56,17 @@ anchor -> tram
 stays -> damage
 ```
 
-## 3. Private by default — float an Anchor Tink when you mean it
+## 3. Private by default — share or open collaboration when ready
 
-Every Field you create in your account starts set to **Only me** (`private`), and **free accounts include unlimited Tinks and unlimited Fields**. Privacy never requires a paid plan.
+Free accounts include **unlimited Tinks, unlimited Fields, and unlimited Collections**. Every new Tink and Field starts **Only me** (`private`).
 
-When a world is ready for company, press **Share** in the top bar:
+When you want company, press **Share** in the Field's top bar:
 
-- **Invite:** Mint a secret view link (for anyone holding the link) or an edit link (for up to **20 signed-in collaborators** building live with you).
-- **Public:** Publish the Field at `https://tinking.app/@<your-handle>/<field>`. Its **Anchor Tink** floats automatically into [The Time Universe](universe.md) and onto your `/@<your-handle>` collage — completely unadorned by social-media counters — and anyone who clicks it teleports straight into your Field. Flip the Field back to **Only me** anytime and it disappears from the Time Universe at once.
-
-*(Sketching at `tinking.app/app/` before signing in? Your work saves in that browser right away; the first time you sign in, Tinking offers once to move all of those Fields privately into your account.)*
+- **Invite:** Create a secret view link or an edit link for up to **20 live co-editors**.
+- **Public + Live Collaboration modes:** Publish to `https://tinking.app/@<your-handle>/<field>` and float your **Anchor Tink** onto [The Collective](collective.md). In Share settings, choose whether visitor contributions require your review first (**Must approve first**) or appear live on your Field right away as subtly tinted, translucent collaborator Tinks (**Approve all collaborations** — see [Inside a World: Collaborations, Upvotes & Adopt](participate.md)).
 
 ## Next
 
-- [The Time Universe](universe.md): how pure Anchor Tinks form an open collage across time, and how 1-click teleportation works.
-- [Rich Tinks & `/portal` Rooms](rich.md): voice notes, page-quoted PDFs, sketches, equations, music, and inner doorways.
-- [Connect Your Own AI (`/mcp` & Runner)](intelligence.md): connect Claude, Claude Code, Codex, or Antigravity to your Fields in thirty seconds.
+- [Frameless Fields, Typography & Backdrops](concepts.md): styling and resizing text, solid & uploaded image backgrounds, wires, and commands.
+- [The Collective](collective.md): `All Time · Following · Now · You`, `Doom Dice`, and thumb-fidget teleportation.
+- [Spatial Git, Collections & `/@handle` Profiles](forking-and-profiles.md): tracking Tink provenance, pulling your own Tinks across Fields, and organizing Collections.

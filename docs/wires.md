@@ -7,7 +7,7 @@ section: Deep Fields & Computation
 
 # Boxes & Typed Wires
 
-Once you teleport from [The Time Universe](universe.md) inside a Field, Boxes group clusters of related thoughts and wires connect one Tink (or Box) to another Tink. A wire's kind decides what goes along it and when the Tink at the end runs: `flow` passes output, `context` gives background to an AI, `yes` and `no` leave a `?`, `dep` waits for a checklist, `loop` repeats, `watch` re-runs on change. A wire you draw is a `flow` wire unless you pick another kind.
+Once you teleport from [The Collective](collective.md) inside a frameless Field, transparent Boxes group clusters of related thoughts and wires connect one Tink (or Box) to another Tink. A wire's kind decides what goes along it and when the Tink at the end runs: `flow` passes output, `context` gives background to an AI, `yes` and `no` leave a `?`, `dep` waits for a checklist, `loop` repeats, `watch` re-runs on change. A wire you draw is a `flow` wire unless you pick another kind, and **wire labels stay hidden by default** — select any wire to see its label and controls.
 
 ```field
 --- stock
@@ -41,7 +41,7 @@ stock -> total
 
 The new wire is a `flow` wire. Two starts give another kind: from a box it is a `context` wire, and from a `?` Tink the first wire is `yes` and the second `no`.
 
-Press a wire to open its settings. There you pick the wire type, write a label (for a `loop` wire, its rule), reverse it (`R`), delete it, and Adopt it when an agent drew it. A wire from a Tink back to itself must be a `loop` wire.
+Press or click a wire to select it — selecting a wire reveals its label and opens its settings. There you pick the wire type, write a label (for a `loop` wire, its rule), reverse it (`R`), delete it, and Adopt it when an agent drew it. A wire from a Tink back to itself must be a `loop` wire.
 
 ### Wire sides
 
