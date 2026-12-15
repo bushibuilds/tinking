@@ -13,6 +13,7 @@ import {
   handleAppAdopt,
   handleAppSync,
   readCanvasHtml,
+  readPageScript,
   resolveCanvasHtmlPath,
 } from "./server.js";
 
@@ -334,6 +335,18 @@ export async function startWebServer(opts: {
           "Content-Security-Policy": "frame-ancestors 'none'",
         });
         res.end(html);
+        return;
+      }
+
+      // The 3D viewer, kept out of the page and asked for when a 3D Tink is first drawn.
+      if (method === "GET" && pathname === "/glb.js") {
+        const code = readPageScript("glb.js");
+        if (!code) {
+          sendJson(res, 404, { error: "Not found" });
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(code);
         return;
       }
 

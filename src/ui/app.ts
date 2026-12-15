@@ -95,7 +95,7 @@ import {
   convertSpreadsheetPasteToDataText,
   formatDurationClock,
 } from "./rich-cards.js";
-import { buildTinkMascotGlb } from "./glb-viewer.js";
+import { loadGlbViewer, setGlbSource } from "./glb-load.js";
 import {
   FIELD_INK_COLORS,
   FIELD_INK_WIDTHS,
@@ -1179,6 +1179,8 @@ const transport = new FieldTransport(
   // A live Field cut off makes changes on a copy of what the page shows.
   __SITE__ ? () => snapshot.doc : undefined,
 );
+// The 3D viewer comes from the app's server when a 3D Tink is first drawn (glb-load.ts).
+setGlbSource(() => transport.readPageScript("glb.js"));
 
 // ---- Render Pipeline ----
 const renderHandlers: RenderHandlers = {
@@ -6222,7 +6224,7 @@ async function drop3dTinkMascot(
   if (mediaDialog.open) mediaDialog.close();
   showToast("Tinking.... crafting 3D Tink (.glb)");
   try {
-    const glbBytes = buildTinkMascotGlb();
+    const glbBytes = (await loadGlbViewer()).buildTinkMascotGlb();
     const file = new File([glbBytes as unknown as BlobPart], "Tink.glb", { type: "model/gltf-binary" });
     const base64Data = await fileToBase64(file);
     const spot = draftSpot ?? freeSpotInView(320, 260);

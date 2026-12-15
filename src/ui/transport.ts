@@ -509,6 +509,17 @@ export class FieldTransport {
     }
   }
 
+  /** One of the page's own scripts that is not in the page (glb.js): from the app's server, either way it is reached. */
+  public async readPageScript(name: "glb.js"): Promise<string> {
+    if (this.mode === "mcp" && this.app) {
+      const res = await this.app.callServerTool({ name: "app_get_asset", arguments: { assetId: `tinking:${name}` } });
+      const b64 = (res as unknown as { structuredContent?: { base64Data?: string } })?.structuredContent?.base64Data;
+      return b64 ? new TextDecoder().decode(base64ToUint8Array(b64)) : "";
+    }
+    const res = await fetch(`/${name}`);
+    return res.ok ? res.text() : "";
+  }
+
   public getPdfPreview(assetId: string): PdfPreviewClientData | "unavailable" | null {
     if (!assetId) return "unavailable";
     if (__SITE__ || this.mode === "browser") return "unavailable";

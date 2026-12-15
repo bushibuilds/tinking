@@ -2,3 +2,5 @@
 declare const __SITE__: boolean;
 /** Site build: where "About Tinking" in the Field menu goes (build-site.mjs --about, default "/"). Set by esbuild `define`. */
 declare const __SITE_ABOUT__: string;
+/** The 3D viewer's own script (dist/glb.js), carried by the server build so it can hand it to the page. Set by esbuild `define`; absent in other builds. */
+declare const __GLB_JS__: string | undefined;

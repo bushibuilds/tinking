@@ -165,6 +165,17 @@ export function resolveCanvasHtmlPath(): string {
   return candidates[0];
 }
 
+/**
+ * One of the page's scripts that is not in the page (glb.js, the 3D viewer): carried in this build, or
+ * read from beside dist/canvas.html. "" when there is none.
+ */
+export function readPageScript(name: string): string {
+  if (name !== "glb.js") return "";
+  if (typeof __GLB_JS__ === "string" && __GLB_JS__) return __GLB_JS__;
+  const file = path.join(path.dirname(resolveCanvasHtmlPath()), "glb.js");
+  return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+}
+
 export function readCanvasHtml(): string {
   const htmlPath = resolveCanvasHtmlPath();
   if (fs.existsSync(htmlPath)) {
@@ -1616,6 +1627,14 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
               pages,
             },
           },
+        };
+      }
+      if (args.assetId.startsWith("tinking:")) {
+        // The page's own script (the 3D viewer), not a stored file.
+        const code = readPageScript(args.assetId.slice(8));
+        return {
+          content: [{ type: "text", text: code ? "ok" : "unavailable" }],
+          structuredContent: { assetId: args.assetId, mimeType: "text/javascript", base64Data: Buffer.from(code).toString("base64") },
         };
       }
       const asset = store.getAsset(args.assetId);

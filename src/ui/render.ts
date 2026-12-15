@@ -25,7 +25,7 @@ import {
   renderSocialPostSegment,
   sizedSrc,
 } from "./rich-cards.js";
-import { renderGlbModelSegment } from "./glb-viewer.js";
+import { renderGlbModelSegment } from "./glb-load.js";
 import {
   extractFieldPortalTargets,
   highlightCodeHtml,

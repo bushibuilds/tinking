@@ -17,6 +17,16 @@ const LEGACY_BUNDLE_MARKER = ["/*__FIELD", "WORK_BUNDLE__*/"].join("");
 const zodEnglishOnly = {
   name: "zod-english-only",
   setup(build) {
+    // The canvas gets scripts/zod-lite.mjs for every zod import: the few schema meanings the MCP SDK and
+    // the MCP Apps client rely on (telling JSON-RPC messages apart, checking a host's replies), in ~3 KB
+    // instead of ~37 KB. The canvas never asks for JSON Schema, so zod-to-json-schema is an empty stub.
+    // (The handlers below that rewrite zod's own files are kept for any build that does not use this.)
+    build.onResolve({ filter: /^zod(?:\/.*)?$/ }, () => ({ path: path.join(root, "scripts/zod-lite.mjs") }));
+    build.onResolve({ filter: /^zod-to-json-schema$/ }, () => ({ path: "zod-to-json-schema", namespace: "zod-lite-stub" }));
+    build.onLoad({ filter: /.*/, namespace: "zod-lite-stub" }, () => ({
+      contents: "export const zodToJsonSchema = () => ({}); export default zodToJsonSchema;",
+      loader: "js",
+    }));
     build.onLoad({ filter: /[\\/]zod[\\/]v4[\\/]locales[\\/]index\.js$/ }, () => ({
       contents: 'export { default as en } from "./en.js";',
       loader: "js",
@@ -138,6 +148,38 @@ const zodEnglishOnly = {
   },
 };
 
+// The 3D viewer (src/ui/glb-viewer.ts) is not in the app's page: glb-load.ts gets an empty stand-in, and
+// the viewer is built as its own classic script (dist/glb.js) that the server carries and hands over.
+const glbViewerSrc = path.join(root, "src/ui/glb-viewer.ts");
+const glbOutOfPage = {
+  name: "glb-out-of-page",
+  setup(build) {
+    build.onResolve({ filter: /[\\/]glb-viewer\.js$/ }, (a) =>
+      a.importer.endsWith(`${path.sep}glb-load.ts`) ? { path: "glb-viewer", namespace: "glb-stub" } : undefined);
+    build.onLoad({ filter: /.*/, namespace: "glb-stub" }, () => ({
+      contents: "export const renderGlbModelSegment = undefined, buildTinkMascotGlb = undefined;",
+      loader: "js",
+    }));
+  },
+};
+let glbJs = "";
+if (fs.existsSync(glbViewerSrc)) {
+  const glb = await esbuild.build({
+    entryPoints: [glbViewerSrc],
+    bundle: true,
+    format: "iife",
+    globalName: "__tinkGlb",
+    platform: "browser",
+    target: ["es2022"],
+    minify: true,
+    legalComments: "none",
+    write: false,
+  });
+  glbJs = glb.outputFiles[0].text;
+  fs.writeFileSync(path.join(distDir, "glb.js"), glbJs);
+  console.log(`Built dist/glb.js (${(Buffer.byteLength(glbJs) / 1024).toFixed(1)} KB, kept out of the page)`);
+}
+
 // 1. Bundle UI client JS + CSS into single self-contained dist/canvas.html
 const uiEntry = path.join(root, "src/ui/app.ts");
 const uiTemplate = path.join(root, "src/ui/template.html");
@@ -154,7 +196,7 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
     legalComments: "none",
     write: false,
     define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
-    plugins: [zodEnglishOnly],
+    plugins: [zodEnglishOnly, glbOutOfPage],
   });
 
   const jsCode = uiBundle.outputFiles[0].text;
@@ -225,7 +267,7 @@ if (fs.existsSync(cliEntry)) {
     platform: "node",
     target: ["node20"],
     outfile: outBin,
-    define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
+    define: { __SITE__: "false", __SITE_ABOUT__: '"/"', __GLB_JS__: JSON.stringify(glbJs) },
     banner: {
       js: "#!/usr/bin/env node\nimport { createRequire as __tkCreateRequire } from 'node:module'; const require = __tkCreateRequire(import.meta.url);",
     },
