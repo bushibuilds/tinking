@@ -278,7 +278,7 @@ function dialog(title: string, body: Node[], actions: HTMLButtonElement[]): HTML
 const btn = (text: string, cls = "btn") => h("button", { type: "button", class: cls, text });
 
 function openInMine(t: ViewTarget): void {
-  const pkg = /npx -y (\S+)/.exec(local.command)?.[1] ?? "tinking";
+  const pkg = /npx -y (\S+)/.exec(local.command)?.[1] ?? "https://tinking.app/tinking.tgz";
   const line = `npx -y ${pkg} open ${linkOrigin()}/@${t.h}/${t.s}`;
   const copy = (b: HTMLButtonElement, label: string) => () =>
     void copyTextToClipboard(line).then(() => {

@@ -7002,7 +7002,7 @@ function openAppleNotesDialog(
     // Only the local app can read the Mac's notes; the site build (always "browser") leaves the list out.
     if (__SITE__ || transport.mode === "browser") {
       statusLine.textContent =
-        "Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx tinking` on Mac to browse Apple Notes directly).";
+        "Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx -y https://tinking.app/tinking.tgz web` on Mac to browse Apple Notes directly).";
       listWrap.classList.add("hidden");
       searchInput.classList.add("hidden");
       return;

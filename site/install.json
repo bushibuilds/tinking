@@ -2,9 +2,9 @@
   "note": "The install lines the site build shows in its Install dialog (scripts/build-site.mjs --install).",
   "requires": "Node.js 20 or newer",
   "harnesses": [
-    { "id": "claude-code", "name": "Claude Code", "command": "npx -y tinking install claude-code", "then": "Restart Claude Code, then say: open Tinking" },
-    { "id": "codex", "name": "Codex", "command": "npx -y tinking install codex", "then": "Restart Codex, then say: open Tinking" },
-    { "id": "antigravity", "name": "Antigravity", "command": "npx -y tinking install antigravity", "then": "Restart Antigravity, then say: open Tinking" }
+    { "id": "claude-code", "name": "Claude Code", "command": "npx -y https://tinking.app/tinking.tgz install claude-code", "then": "Restart Claude Code, then say: open Tinking" },
+    { "id": "codex", "name": "Codex", "command": "npx -y https://tinking.app/tinking.tgz install codex", "then": "Restart Codex, then say: open Tinking" },
+    { "id": "antigravity", "name": "Antigravity", "command": "npx -y https://tinking.app/tinking.tgz install antigravity", "then": "Restart Antigravity, then say: open Tinking" }
   ],
-  "local": { "command": "npx -y tinking web", "then": "Opens the full app on your computer at http://127.0.0.1:7420" }
+  "local": { "command": "npx -y https://tinking.app/tinking.tgz web", "then": "Opens the full app on your computer at http://127.0.0.1:7420" }
 }

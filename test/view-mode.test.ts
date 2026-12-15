@@ -632,7 +632,7 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     assert.deepEqual(dlg, [
       "Open in your own Tinking",
       "Tinking runs on your computer, with the AI you already use. Paste this line in a terminal:",
-      `npx -y tinking open ${ORIGIN}/@tink/demo`,
+      `npx -y https://tinking.app/tinking.tgz open ${ORIGIN}/@tink/demo`,
       "No Tinking yet? That line installs it the first time.",
       [["Copy the line", "btn primary"], ["Close", "btn"]],
     ]);
