@@ -251,7 +251,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
       assert.equal(await js(`document.getElementById("canvas-viewport").classList.contains("mode-box")`), false, "Cancel stops it");
       // A selection: its actions in the same places; a click on the Field brings the dock back.
       await click(await cardAt("Alpha note"));
-      assert.deepEqual(await shown("#phone-dock"), ["Edit", "Run (off)", "Colour", "Wire", "Delete", "More"], "one Tink");
+      assert.deepEqual(await shown("#phone-dock"), ["Edit", "Run (off)", "Style", "Wire", "Delete", "More"], "one Tink");
       await click(await cardAt("Beta note"), true);
       assert.deepEqual(await shown("#phone-dock"), ["Edit (off)", "Run (off)", "Colour", "Wire (off)", "Delete", "More"], "two Tinks");
       await click(await spotText("#phone-dock", "Colour"));
@@ -359,8 +359,9 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
   it("7. the Collective's look: the top bar, the dock, Create and a menu wear its tokens, dark by default and light when chosen", async () => {
     // The Collective's values (the service's universe page), as the browser computes them.
     const VOID = {
-      dark: { void: "rgb(0, 0, 0)", ink: "rgb(255, 255, 255)", bg: "rgba(12, 12, 12, 0.84)", border: "rgba(255, 255, 255, 0.24)" },
-      light: { void: "rgb(255, 255, 255)", ink: "rgb(0, 0, 0)", bg: "rgba(255, 255, 255, 0.88)", border: "rgba(0, 0, 0, 0.22)" },
+      // ground: one colour behind every page and thought (0.20.1: light is #f6f5f0, the service's too).
+      dark: { ground: "rgb(0, 0, 0)", void: "rgb(0, 0, 0)", ink: "rgb(255, 255, 255)", bg: "rgba(12, 12, 12, 0.84)", border: "rgba(255, 255, 255, 0.24)" },
+      light: { ground: "rgb(246, 245, 240)", void: "rgb(255, 255, 255)", ink: "rgb(0, 0, 0)", bg: "rgba(255, 255, 255, 0.88)", border: "rgba(0, 0, 0, 0.22)" },
     } as const;
     for (const [theme, want] of [["", VOID.dark], ["dark", VOID.dark], ["light", VOID.light], ["system", VOID.dark]] as const) {
       await openApp(1280, 800, "notes", { theme, dark: theme === "system" });
@@ -381,7 +382,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
         };
       })()`);
       const at = theme || "nothing chosen";
-      assert.deepEqual(g.field, [want.void], `the Field is the void (${at})`);
+      assert.deepEqual(g.field, [want.ground], `the Field is the ground (${at})`);
       for (const k of ["top", "dock", "zoom"]) assert.deepEqual(g[k], [want.bg, want.border, "1px", "999px", "blur(12px)"], `${k} is the Collective's pill (${at})`);
       assert.deepEqual(g.create, [want.ink, want.void, "ui-monospace", "12px", "999px"], `Create is ink filled, like the Collective's Tink (${at})`);
       assert.deepEqual(g.run, ["rgba(0, 0, 0, 0)", want.ink, "ui-monospace", "12px", "999px"], `a chrome button is the Collective's .btn (${at})`);
