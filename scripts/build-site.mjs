@@ -143,8 +143,8 @@ const css = styleMatch
 const head = [
   "<title>Tinking</title>",
   '<meta name="description" content="A Field of plain-text cards: notes, tables, sums and conditions that run as you type. Saved in this browser." />',
-  '<meta name="theme-color" content="#f6f5f0" media="(prefers-color-scheme: light)" />',
-  '<meta name="theme-color" content="#181817" media="(prefers-color-scheme: dark)" />',
+  '<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />',
+  '<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />',
 ];
 // A Field that lives in the cloud is opened at /@handle/field (the owner's own page). The socket to it
 // is opened, and the Field asked for, here in the head, while the rest of the page is still coming;
