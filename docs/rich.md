@@ -1,15 +1,15 @@
 ---
-title: Rich Tinks & /portal Rooms
-summary: Fourteen visual and tactile Tinks — equations, code, voice waveforms, page-quoted PDFs, sketches, songs, papers, maps, 3D models, and /portal rooms — with zero AI.
+title: Rich Tinks & /portal Connections
+summary: Fourteen visual and tactile Tinks — equations, code, voice waveforms, page-quoted PDFs, sketches, songs, papers, maps, 3D models, and /portal Field connections — with zero AI.
 order: 12
 section: Start
 ---
 
-# Rich Tinks & `/portal` Rooms
+# Rich Tinks & `/portal` Connections
 
-What gives [The Time Universe](universe.md) its collage feel — and makes a Field feel like an inhabited studio rather than a wall of plain notes — is that a Tink can draw fourteen kinds of rich media with zero AI and zero token cost: an equation, highlighted code, a map, a paper, a post, a player, a sketch, a voice waveform, or a `/portal` doorway to another Field.
+What gives [The Collective](collective.md) its collage variety — and makes a frameless Field feel like an inhabited studio rather than a wall of plain text — is that a Tink can draw fourteen kinds of rich media with zero AI and zero token cost: an equation, highlighted code, a map, a paper, a post, a player, a sketch, a voice waveform, or a `/portal` connection to another Field.
 
-Type the command and what it needs, then save. To the engine a rich Tink is a note: it never runs an AI, its output is its text, and any rich Tink can serve as a world's pure, unadorned **Anchor Tink**.
+Type the command and what it needs, then save. To the engine a rich Tink is a note: it never runs an AI, its output is its text, and any rich Tink can serve as a world's frameless **Anchor Tink**.
 
 ```field
 --- area (lavender)
@@ -77,7 +77,7 @@ git log --oneline -3
 
 <!-- command: portal -->
 
-`/portal ideas` makes a doorway to the Field named `ideas`, drawn as a small picture of that Field with its counts of Tinks, boxes and wires. Opening the doorway takes you there, and makes the Field if it does not exist. Saved with no name, it asks which Field. The name is made lower-case with dashes, and the Tink's text becomes `[[field:ideas]]`.
+`/portal ideas` makes a doorway to the Field named `ideas`, drawn as a small map of that Field with its counts of Tinks, Boxes and wires. Opening the doorway (`Step through →`) takes you there, and makes the Field if it does not exist. Saved with no name, it asks which Field. The name is made lower-case with dashes (`[[field:ideas]]`). On `tinking.app`, `/portal @<handle>/<field>` (`[[field:@<handle>/<field>]]`) also connects across Tinkers' public Fields (see [Spatial Git, Collections & `/@handle` Profiles](forking-and-profiles.md)).
 
 ## /sketch
 

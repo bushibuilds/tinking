@@ -7,7 +7,7 @@ section: Openness & Reference
 
 # Trust & Security Model
 
-Every Tink and wire remembers who wrote it. Yours run as you write them. A Tink or wire written by an AI agent, collaborator, or public contributor that can run arrives as a **Proposal**, and nothing an agent can do makes it run: you press **Adopt** on the Field (see [Inside a World: Notes, Contributing & Adopt](participate.md) for the everyday collaborative flow).
+Every Tink and wire remembers who wrote it. Yours run as you write them. A Tink or wire written by an AI agent, collaborator, or public contributor that can run arrives as a **Proposal**, and nothing an agent can do makes it run: you press **Adopt** on the Field (see [Inside a World: Collaborations, Upvotes & Adopt](participate.md) for the everyday collaborative flow).
 
 ```field
 --- mine (w 320)
