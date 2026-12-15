@@ -294,8 +294,12 @@ const point = ([x, y, id]: Pt | [number, number, number], i: number) => ({ x: Ma
 /** The fingers down now, in order; a finger left out of a touchEnd has lifted. */
 // A touchEnd names the fingers that lift; an empty one lifts them all.
 const fingers = (type: string, pts: Array<Pt | [number, number, number]>) => send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(point) });
-async function drag(from: Pt, to: Pt, { lift = true, steps = 16 } = {}): Promise<void> {
+/** Longer than the app's long press (380 ms) that lifts a Tink under a finger. */
+const LIFT = 450;
+async function drag(from: Pt, to: Pt, { lift = true, steps = 16, press = 0 } = {}): Promise<void> {
   await fingers("touchStart", [from]);
+  // A Tink lifts to move only after a long press; a quicker swipe pans the Field.
+  if (press) await sleep(press);
   for (let i = 1; i <= steps; i++) {
     await sleep(16);
     await fingers("touchMove", [[from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps]]);
@@ -511,7 +515,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await setCamera(40, 120, 1);
     const before = await rect("A short note");
     const from = await textSpot("A short note");
-    await drag(from, [from[0], from[1] + 200]);
+    await drag(from, [from[0], from[1] + 200], { press: LIFT });
     const moved = await rect("A short note");
     near(moved.y - before.y, 200, 2, "the Tink moved down");
     near(moved.x, before.x, 2, "and not sideways");
@@ -522,10 +526,10 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await setCamera(40, 120, 1, frame);
     const home = await rect("A short note", frame);
     const at = await textSpot("A short note", frame);
-    await drag(at, [at[0], at[1] + 200], { lift: false });
+    await drag(at, [at[0], at[1] + 200], { lift: false, press: LIFT });
     const held = await rect("A short note", frame);
     await fingers("touchEnd", []);
-    near(held.y - home.y, 200, 3, "the Tink followed the finger");
+    near(held.y + held.h / 2 - home.y - home.h / 2, 200, 3, "the Tink followed the finger");
     await sleep(700);
     const back = await rect("A short note", frame);
     near(back.y, home.y, 2, "it went home");
@@ -551,7 +555,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     const before = await rect("apples");
     const cell = await js<Pt>(`(() => { const td = [...document.querySelectorAll(".fw-table-scroll td")].find((d) => d.textContent.trim() === "apples"); const s = td.closest(".fw-table-scroll"); if (s.scrollHeight > s.clientHeight + 1 || s.scrollWidth > s.clientWidth + 1) return null; const r = td.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
     assert.ok(cell, "a table that does not overflow");
-    await drag(cell, [cell[0], cell[1] + 200]);
+    await drag(cell, [cell[0], cell[1] + 200], { press: LIFT });
     const after = await rect("apples");
     near(after.y - before.y, 200, 2, "the table's Tink moved");
     assert.equal(await js(CANCELS), 0, "no pointercancel");
@@ -564,7 +568,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     const b0 = await rect("Packing");
     const wires = await js<number>(`document.querySelectorAll(".wire-path").length`);
     const from = await textSpot("A short note");
-    await drag(from, [from[0] + 30, from[1] + 160], { lift: false });
+    await drag(from, [from[0] + 30, from[1] + 160], { lift: false, press: LIFT });
     await fingers("touchCancel", []);
     await sleep(300);
     const a1 = await rect("A short note");
@@ -814,13 +818,14 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
         const r0 = await rectOf(id, S());
         const c0 = await js<number>(CANCELS, S());
         const at = await inside(id, sel, 0.5, 0.5, S());
-        await drag(at, [at[0] + d[0], at[1] + d[1]], { lift: false });
+        await drag(at, [at[0] + d[0], at[1] + d[1]], { lift: false, press: LIFT });
         const held = await rectOf(id, S());
         await fingers("touchEnd", []);
         await sleep(view ? 700 : 300);
         const after = await rectOf(id, S());
-        near(held.x - r0.x, d[0], 2, `${id} followed the finger across (x, ${where})`);
-        near(held.y - r0.y, d[1], 2, `${id} followed the finger across (y, ${where})`);
+        // By its middle: held, it is drawn a little larger about its middle.
+        near(held.x + held.w / 2 - r0.x - r0.w / 2, d[0], 2, `${id} followed the finger across (x, ${where})`);
+        near(held.y + held.h / 2 - r0.y - r0.h / 2, d[1], 2, `${id} followed the finger across (y, ${where})`);
         near(after.x - r0.x, view ? 0 : d[0], 2, `${id} after the finger lifted (${where})`);
         assert.equal(await js(CANCELS, S()), c0, `the browser took ${id}'s move (${where})`);
         if (!view) await setCamera(30 - J9.cards.find((c) => c.id === id)!.x - d[0], 140 - J9.cards.find((c) => c.id === id)!.y - d[1], 1, S());
@@ -995,10 +1000,11 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     for (const [label, where] of spots) {
       const r0 = await rectOf("chat");
       const at = await where();
-      await drag(at, [at[0] + 30, at[1] + 80], { lift: false });
-      const r1 = await rectOf("chat");
+      await drag(at, [at[0] + 30, at[1] + 80], { lift: false, press: LIFT });
+      // Measured once put down: while held it is drawn a little larger.
       await fingers("touchEnd", []);
       await sleep(300);
+      const r1 = await rectOf("chat");
       near(r1.x - r0.x, 30, 2, `from ${label} (x)`);
       near(r1.y - r0.y, 80, 2, `from ${label} (y)`);
       const cam = await camera();
@@ -1033,7 +1039,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
         await openJ9(w, h);
         await setCamera(30, 120, 1);
         const n = await inside("note", ".card-line", 0.3, 0.5);
-        await drag(n, [n[0], n[1] + dy], { steps: 12 });
+        await drag(n, [n[0], n[1] + dy], { steps: 12, press: LIFT });
         await sleep(300);
         assert.equal(await js(SELECTED), 0, `a drop selected the Tink (${w}x${h}, ${dy})`);
         assert.equal(await js(`document.documentElement.dataset.dock`), "n", `a drop changed the dock (${w}x${h}, ${dy})`);
@@ -1114,10 +1120,10 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await openJ9(390, 844);
     const T = ".card-text-scroll";
     // Then wait for what moved to settle (a scroller the browser scrolls itself goes on a little after the lift).
-    const moved = async (id: string, sel: string, d: Pt, fy = 0.5) => {
+    const moved = async (id: string, sel: string, d: Pt, fy = 0.5, press = 0) => {
       const r0 = await rectOf(id);
       const at = await inside(id, sel, 0.5, fy);
-      await drag(at, [at[0] + d[0], at[1] + d[1]], { steps: 14 });
+      await drag(at, [at[0] + d[0], at[1] + d[1]], { steps: 14, press });
       let last = "";
       for (let i = 0; i < 40; i++) {
         await sleep(50);
@@ -1132,18 +1138,25 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await setCamera(30, 140 - 940, 1);
     const [, , , over] = await placeOf("long", T);
     assert.ok(over! > 300, `the long note overflows (${over})`);
-    let d = await moved("long", T, [0, 80]);
-    near(d[1]!, 80, 2, "a finger down on a note at its top moves the Tink");
+    const lies = () => js<number[]>(`[parseFloat(${CARD("long")}.style.left), parseFloat(${CARD("long")}.style.top)]`);
+    const [lies0, cam0] = [await lies(), await camera()];
+    await moved("long", T, [0, 80]);
+    assert.deepEqual(await lies(), lies0, "a quick swipe down on a note at its top leaves the Tink where it lies");
+    near((await camera()).y - cam0.y, 80, 2, "and pans the Field");
+    let d: number[];
+    await setCamera(30, 140 - 940, 1);
+    d = await moved("long", T, [0, 80], 0.5, LIFT);
+    near(d[1]!, 80, 2, "a long press, then down, on a note at its top moves the Tink");
     near((await placeOf("long", T))[1]!, 0, 1, "and the text stays at its top");
     // A 45° first move is up and down: the same.
     await setCamera(30, 140 - 940 - 80, 1);
-    d = await moved("long", T, [60, 60]);
+    d = await moved("long", T, [60, 60], 0.5, LIFT);
     near(d[0]!, 60, 2, "a 45° move moves the Tink across");
     near(d[1]!, 60, 2, "a 45° move moves the Tink down");
     // At its end, up: the Tink moves.
     await setCamera(30 - 60, 140 - 940 - 140, 1);
     await setPlace("long", T, 0, over!);
-    d = await moved("long", T, [0, -80]);
+    d = await moved("long", T, [0, -80], 0.5, LIFT);
     near(d[1]!, -80, 2, "a finger up on a note at its end moves the Tink");
     near((await placeOf("long", T))[1]!, over!, 1, "and the text stays at its end");
     // In the middle it scrolls both ways and the Tink stays.
@@ -1184,7 +1197,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await setCamera(30, 140, 1);
     const r0 = await rectOf("note");
     const n = await inside("note", ".card-line", 0.3, 0.5);
-    await drag(n, [n[0], n[1] + 100], { steps: 12 });
+    await drag(n, [n[0], n[1] + 100], { steps: 12, press: LIFT });
     await sleep(300);
     near((await rectOf("note")).y - r0.y, 100, 2, "the finger moved the note");
     const n2 = await inside("note", ".card-line", 0.3, 0.5);
@@ -1221,7 +1234,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     const corner = () => js<Pt>(`(() => { const r = ${CARD("note")}.querySelector(":scope > .resize-handle").getBoundingClientRect(); return [r.right - 5, r.bottom - 5]; })()`);
     const r0 = await rectOf("note");
     let at = await corner();
-    await drag(at, [at[0] + 60, at[1] + 60], { steps: 12 });
+    await drag(at, [at[0] + 60, at[1] + 60], { steps: 12, press: LIFT });
     await sleep(300);
     const r1 = await rectOf("note");
     assert.deepEqual([r1.x - r0.x, r1.y - r0.y, r1.w - r0.w], [60, 60, 0], "the corner of an unselected Tink moved it");
@@ -1331,7 +1344,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
           if (!mine) continue;
           spots++;
           const w0 = await at(id);
-          await drag(p, [p[0] + 24, p[1] + 36], { steps: 8 });
+          await drag(p, [p[0] + 24, p[1] + 36], { steps: 8, press: LIFT });
           await sleep(150);
           const w1 = await at(id);
           if (w1.x - w0.x !== 24 || w1.y - w0.y !== 36) dead.push(`${fx.toFixed(2)},${fy.toFixed(2)}: ${w1.x - w0.x},${w1.y - w0.y}`);
@@ -1369,7 +1382,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.ok((await placeOf("lchk", T))[1]! > 50, "the long checklist scrolled");
     r0 = await rectOf("lchk");
     const row2 = await ROW(8);
-    await drag(row2, [row2[0] + 80, row2[1]], { steps: 12 });
+    await drag(row2, [row2[0] + 80, row2[1]], { steps: 12, press: LIFT });
     await sleep(300);
     const r1 = await rectOf("lchk");
     near(r1.x - r0.x, 80, 2, "sideways moved the long checklist");
@@ -1832,7 +1845,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       await sleep(200);
       const r0 = await rectOf("v1");
       const from = await inside("v1", sel, fx, 0.5);
-      await drag(from, [from[0], from[1] + 120], { steps: 12 });
+      await drag(from, [from[0], from[1] + 120], { steps: 12, press: LIFT });
       await sleep(300);
       const r1 = await rectOf("v1");
       near(r1.y - r0.y, 120, 2, `a drag from ${sel} moved the voice note down`);
@@ -1950,7 +1963,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await setCamera(40, 120, 1);
     const r0 = await rectOf("t1");
     const on = await inside("t1", ".card-line", 0.3, 0.5);
-    await drag(on, [on[0], on[1] + 60], { steps: 10 });
+    await drag(on, [on[0], on[1] + 60], { steps: 10, press: LIFT });
     await sleep(300);
     near((await rectOf("t1")).y - r0.y, 60, 2, "one finger moves a Tink");
     // Every other control of the pill: each kind, the label, Reverse, Delete.
@@ -2095,6 +2108,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     const c0 = await camera();
     const f = await textSpot("A short note");
     await fingers("touchStart", [f]);
+    await sleep(LIFT);
     for (let i = 1; i <= 4; i++) {
       await sleep(16);
       await fingers("touchMove", [[f[0], f[1] + 10 * i]]);
@@ -2113,8 +2127,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     const n1 = await rect("A short note");
     const c1 = await camera();
     assert.deepEqual([c1.x, c1.y, c1.k], [c0.x, c0.y, c0.k], "the Field did not pan or zoom");
-    near(held.y - n0.y, 120, 2, "the Tink went on with the first finger (down)");
-    near(held.x - n0.x, 24, 2, "the Tink went on with the first finger (across)");
+    near(held.y + held.h / 2 - n0.y - n0.h / 2, 120, 2, "the Tink went on with the first finger (down)");
+    near(held.x + held.w / 2 - n0.x - n0.w / 2, 24, 2, "the Tink went on with the first finger (across)");
     near(n1.y - n0.y, 120, 2, "and stayed where it was put");
     assert.equal(await js(`document.querySelectorAll("#canvas-viewport.is-dragging, #canvas-viewport.panning, .tk-held").length`), 0, "no drag left behind");
     // Two fingers that land on a Tink and move together pan the Field, as before; one lifts, then the other.
@@ -2135,7 +2149,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       const k = (await camera()).k;
       const g = await textSpot("Packing");
       const pk = await rect("Packing");
-      await drag(g, [g[0], g[1] + 50]);
+      await drag(g, [g[0], g[1] + 50], { press: LIFT });
       near((await rect("Packing")).y - pk.y, 50, 2, "the next finger alone moves the Tink");
       assert.equal((await camera()).k, k, "and does not zoom");
     }
@@ -2281,7 +2295,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await tap(await spot("#studio-cancel"));
     const a0 = await rectOf("b");
     const from = await mid("b");
-    await drag(from, [from[0] + 30, from[1] + 60]);
+    await drag(from, [from[0] + 30, from[1] + 60], { press: LIFT });
     near((await rectOf("b")).y - a0.y, 60, 2, "a drag moved Beta");
     const c0 = await camera();
     await drag([330, 700], [330, 640]);
@@ -2307,15 +2321,18 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   const rectsOf = (sel: string) => js<number[]>(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e || e.hidden) return []; const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; })()`);
   const cardBox = (id: string) => rectsOf(`.field-card[data-card-id="${id}"]`);
 
-  it("48. a long press on a Tink opens no menu: it is taken (a ring shows at once) and a selection starts; taps add and take away, Done or a tap on the Field ends it", async () => {
+  it("48. a long press on a Tink opens no menu: it lifts, and put down unmoved it is taken (a ring shows at once) and a selection starts; taps add and take away, Done or a tap on the Field ends it", async () => {
     for (const [w, h] of SIZES) {
       await openSized(w, h);
       const at = await mid("a");
       await fingers("touchStart", [at]);
       await sleep(620);
-      assert.ok(await js(`${CARD("a")}.classList.contains("phone-took")`), `a ring answers the finger (${w}x${h})`);
+      assert.ok(await js(`${CARD("a")}.classList.contains("tk-lift")`), `the Tink lifts under the finger (${w}x${h})`);
+      assert.equal(await js(SELECTED), 0, "nothing is taken while it is held");
       await fingers("touchEnd", []);
-      await sleep(350);
+      await sleep(60);
+      assert.ok(await js(`${CARD("a")}.classList.contains("phone-took")`), `a ring answers the finger as it lifts (${w}x${h})`);
+      await sleep(290);
       assert.equal(await js(`!!document.querySelector("body > .menu")`), false, `no menu (${w}x${h})`);
       assert.equal(await js(SELECTED), 1, "the held Tink is selected");
       assert.equal(await js(HINT), "1 Tink selected", "the count shows");
@@ -2496,7 +2513,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     // A box: Rename, Color, Delete.
     const hd = await js<Pt>(`(() => { const r = document.querySelector('.field-box[data-box-id="bx"] .box-header').getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; })()`);
     await tap(hd);
-    assert.deepEqual(await js(LABELS), ["Rename", "Colour", "Delete"]);
+    assert.deepEqual(await js(LABELS), ["Rename", "Colour", "Lock", "Delete"]);
     // A wire: its kind, Reverse, Delete; Kind opens its settings.
     await tap(await mid("a"));
     await tap(await dockAt("Wire"));
@@ -2740,6 +2757,81 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       await until(`document.getElementById("toast").textContent.includes("None of these")`, "the reason for a note and a proposal");
       await tap(await spotText("#phone-hint", "Done"));
     }
+  });
+
+  it("63. a quick swipe on a Tink pans the Field; a long press lifts it (a buzz, a shadow) and it moves; a locked Tink stays put; a mouse drags at once", async () => {
+    await openDock(390, 844);
+    const lies = (id: string) => js<number[]>(`[parseFloat(${CARD(id)}.style.left), parseFloat(${CARD(id)}.style.top)]`);
+    const shots = process.env.LOCK_SHOTS;
+    const shoot = async (name: string) => {
+      if (!shots) return;
+      const r = await send("Page.captureScreenshot", { format: "png" });
+      fs.writeFileSync(path.join(shots, name), Buffer.from(String(r.data), "base64"));
+    };
+    await js(`window.__buzz = []; navigator.vibrate = (ms) => (window.__buzz.push(ms), true)`);
+    // A quick swipe that starts on a Tink: the Field pans, the Tink lies where it was, nothing buzzes.
+    const a0 = await lies("a");
+    const c0 = await camera();
+    let at = await mid("a");
+    await drag(at, [at[0], at[1] + 90], { steps: 8 });
+    assert.deepEqual(await lies("a"), a0, "a quick swipe left the Tink where it lies");
+    near((await camera()).y - c0.y, 90, 2, "and panned the Field");
+    assert.deepEqual(await js(`window.__buzz`), [], "no buzz");
+    assert.equal(await js(SELECTED), 0, "and selected nothing");
+    // Held still: it lifts, with a light buzz; then it follows the finger.
+    at = await mid("a");
+    await fingers("touchStart", [at]);
+    await sleep(LIFT);
+    assert.ok(await js(`${CARD("a")}.classList.contains("tk-lift")`), "a long press lifts the Tink");
+    assert.deepEqual(await js(`window.__buzz`), [10], "with a light buzz");
+    await sleep(200);
+    assert.equal(await js(`getComputedStyle(${CARD("a")}).scale`), "1.03", "a little larger");
+    for (let i = 1; i <= 10; i++) {
+      await sleep(16);
+      await fingers("touchMove", [[at[0] + 8 * i, at[1]]]);
+    }
+    await shoot("1-lift.png");
+    await fingers("touchEnd", []);
+    await sleep(300);
+    const a1 = await lies("a");
+    near(a1[0]! - a0[0]!, 80 / 0.6, 2, "then the finger moved it");
+    assert.equal(await js(`document.querySelectorAll(".tk-lift").length`), 0, "and set it down");
+    assert.equal(await js(SELECTED), 0, "a drop selects nothing");
+    // Lock from its menu (the row's ⋯): the row offers Unlock, the lock shows while it is selected.
+    await setCamera(-60, 160, 1);
+    await tap(await mid("a"));
+    await tap(await spot("#phone-row button:last-child"));
+    await tap(await spotText("body > .menu", "Lock"));
+    await until(`${CARD("a")}.classList.contains("is-locked")`, "the Tink locked");
+    const ROW = `[...document.querySelectorAll("#phone-row button")].filter((b) => !b.hidden).map((b) => b.textContent)`;
+    assert.ok((await js<string[]>(ROW)).includes("Unlock"), "the row offers Unlock");
+    assert.equal(await js(`getComputedStyle(${CARD("a")}, "::after").content`), '""', "the lock mark shows on the selected Tink");
+    assert.equal(await js(`getComputedStyle(${CARD("b")}, "::after").content`), "none", "and on no other");
+    await shoot("2-locked-selected.png");
+    // Locked: a long press neither lifts nor moves it.
+    await js(`window.__buzz = []`);
+    at = await mid("a");
+    await drag(at, [at[0], at[1] + 80], { press: LIFT, steps: 10 });
+    assert.deepEqual(await lies("a"), a1, "a locked Tink stays after a long press and a drag");
+    // (held still first, it is taken instead, as a long press on a locked Tink always was: that buzz is 8)
+    assert.ok(!(await js<number[]>(`window.__buzz`)).includes(10), "and does not lift");
+    await tap(await spotText("#phone-hint", "Done"));
+    // Unlocked from the row, it lifts and moves again.
+    await tap(await mid("a"));
+    await tap(await spotText("#phone-row", "Unlock"));
+    await until(`!${CARD("a")}.classList.contains("is-locked")`, "unlocked");
+    at = await mid("a");
+    const a2 = await lies("a");
+    await drag(at, [at[0], at[1] + 30], { press: LIFT, steps: 10 });
+    near((await lies("a"))[1]! - a2[1]!, 30, 2, "unlocked, it moves again");
+    // A mouse on a desk drags at once, as before.
+    await openApp(1280, 800, false);
+    await setCamera(40, 160, 1);
+    const m0 = await rect("A short note");
+    const from: Pt = [m0.x + 40, m0.y + 14];
+    await mouseDrag(from, [from[0] + 50, from[1] + 70], 6);
+    const m1 = await rect("A short note");
+    assert.deepEqual([Math.round(m1.x - m0.x), Math.round(m1.y - m0.y)], [50, 70], "a mouse drag moves a Tink at once");
   });
 
   it("62. a mouse's double click on a Tink edits it, even in the page's first half second", async () => {

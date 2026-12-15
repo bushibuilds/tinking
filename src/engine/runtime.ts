@@ -2276,6 +2276,17 @@ function dropDecision(card: Card): void {
  * How an agent's write through the store is marked: by what its session was shown (the MCP
  * server passes it), and by the stricter word when it comes with no session.
  */
+const lockedSay = (id: string): string =>
+  `Card is locked: ${id}. The person locked it so it stays where it is: do not move or change it (put locked: false only if they ask you to unlock it).`;
+
+/** A locked box keeps its place and size; an agent that tries to move it is told so. */
+function holdBox<T extends PutBoxInput>(box: Box, input: T): T {
+  if (!box.locked || input.locked === false) return input;
+  const moved = (["x", "y", "w", "h"] as const).some((k) => input[k] !== undefined && input[k] !== box[k]);
+  if (moved && input.author && input.author !== "user") throw new Error(`Box is locked: ${box.id}. The person locked it so it stays where it is.`);
+  return { ...input, x: undefined, y: undefined, w: undefined, h: undefined };
+}
+
 function agentMark(author: string | undefined, origin: Origin | undefined): Origin | undefined {
   return author !== undefined && author !== "user" ? origin ?? "command" : undefined;
 }
@@ -3128,9 +3139,11 @@ export class FieldStore {
       let existing = existingIdx !== -1 ? doc.cards[existingIdx] : undefined;
 
       if (existing) {
-        if (existing.locked && input.author && input.author !== "user") {
-          throw new Error(`Card is locked: ${existing.id}`);
+        if (existing.locked && input.author && input.author !== "user" && input.locked !== false) {
+          throw new Error(lockedSay(existing.id));
         }
+        // Locked: it stays where it is, at its size, until someone unlocks it.
+        if (existing.locked && input.locked !== false) input = { ...input, x: undefined, y: undefined, w: undefined, h: undefined };
         if (fastCow) {
           existing = {
             ...existing,
@@ -3153,7 +3166,7 @@ export class FieldStore {
         if (input.y !== undefined) existing.y = input.y;
         if (input.w !== undefined) {
           existing.w = input.w;
-        } else if (textChanged && !existing.meta?.userResized) {
+        } else if (textChanged && !existing.meta?.userResized && !existing.locked) {
           if (parsed.kind === "agent" && existing.w <= DEFAULT_CARD_W) {
             existing.w = DEFAULT_AGENT_W;
           } else if (parsed.kind === "chat" && existing.w < 360) {
@@ -3305,6 +3318,8 @@ export class FieldStore {
       const doc = this.load(fieldName);
       if (mode === "relayout") {
         autoLayoutField(doc, order);
+        // Locked Tinks kept their places: what landed on them steps aside.
+        if (doc.cards.some((c) => c.locked)) resolveFieldOverlaps(doc);
       } else {
         resolveFieldOverlaps(doc);
       }
@@ -3367,6 +3382,7 @@ export class FieldStore {
         throw new Error(`Card not found: ${cardId}`);
       }
       const prev = ro.cards[idx]!;
+      if (prev.locked) return prev;
       const nextUserResized =
         resizeOpts?.userResized !== undefined
           ? resizeOpts.userResized
@@ -3444,6 +3460,7 @@ export class FieldStore {
       const existing = input.id ? doc.boxes.find((b) => b.id === input.id) : undefined;
 
       if (existing) {
+        input = holdBox(existing, input);
         existing.title = input.title;
         if (input.x !== undefined) existing.x = input.x;
         if (input.y !== undefined) existing.y = input.y;
@@ -3489,6 +3506,7 @@ export class FieldStore {
       if (!box) {
         throw new Error(`Box not found: ${boxId}`);
       }
+      if (box.locked) return box;
       moveBoxWithMembers(doc, boxId, x, y);
       if (w !== undefined) box.w = w;
       if (h !== undefined) box.h = h;
@@ -3724,11 +3742,12 @@ export class FieldStore {
           ? doc.boxes.find((b) => b.id === input.id)
           : undefined;
         if (existing) {
+          const held = holdBox(existing, { ...input, author: input.author ?? ops.author });
           existing.title = input.title;
-          if (input.x !== undefined) existing.x = input.x;
-          if (input.y !== undefined) existing.y = input.y;
-          if (input.w !== undefined) existing.w = input.w;
-          if (input.h !== undefined) existing.h = input.h;
+          if (held.x !== undefined) existing.x = held.x;
+          if (held.y !== undefined) existing.y = held.y;
+          if (held.w !== undefined) existing.w = held.w;
+          if (held.h !== undefined) existing.h = held.h;
           if (input.color !== undefined) existing.color = input.color;
           if (input.locked !== undefined) existing.locked = input.locked;
           if (input.border !== undefined) setBoxBorder(existing, input.border);
@@ -3761,9 +3780,10 @@ export class FieldStore {
           : undefined;
         if (existing) {
           const effAuthor = input.author ?? ops.author;
-          if (existing.locked && effAuthor && effAuthor !== "user") {
-            throw new Error(`Card is locked: ${existing.id}`);
+          if (existing.locked && effAuthor && effAuthor !== "user" && input.locked !== false) {
+            throw new Error(lockedSay(existing.id));
           }
+          const hold = existing.locked && input.locked !== false;
           if (existing.text !== input.text) {
             applyCardTextChange(existing, input.text);
             if ((effAuthor ?? defaultAuthor) === "user") {
@@ -3773,17 +3793,17 @@ export class FieldStore {
               existing.adoptedHash = null;
             }
           }
-          if (input.x !== undefined) existing.x = input.x;
-          if (input.y !== undefined) existing.y = input.y;
-          if (input.w !== undefined) existing.w = input.w;
-          if (input.h !== undefined) existing.h = input.h;
+          if (input.x !== undefined && !hold) existing.x = input.x;
+          if (input.y !== undefined && !hold) existing.y = input.y;
+          if (input.w !== undefined && !hold) existing.w = input.w;
+          if (input.h !== undefined && !hold) existing.h = input.h;
           if (input.color !== undefined) existing.color = input.color;
           if (input.boxId !== undefined) existing.boxId = input.boxId;
           if (input.locked !== undefined) existing.locked = input.locked;
           if (input.meta) {
             existing.meta = { ...(existing.meta ?? {}), ...input.meta };
           }
-          if (input.x !== undefined && input.y !== undefined) {
+          if (input.x !== undefined && input.y !== undefined && !hold) {
             existing.meta = { ...(existing.meta ?? {}), pinned: true };
           }
           existing.updatedAt = now;
@@ -7426,7 +7446,7 @@ export class FieldStore {
       lines.push("## Boxes");
       for (const b of doc.boxes) {
         const count = doc.cards.filter((c) => c.boxId === b.id).length;
-        lines.push(`- **${oneLineText(b.title)}** (\`${b.id}\`, ${count} cards)`);
+        lines.push(`- **${oneLineText(b.title)}** (\`${b.id}\`, ${count} cards${b.locked ? ", locked" : ""})`);
       }
       lines.push("");
     }
@@ -7437,7 +7457,7 @@ export class FieldStore {
       const trust = trustLabel(c, p);
       const boxNote = c.boxId ? ` [box:${c.boxId}]` : "";
       lines.push(
-        `- \`${c.id}\` (${p.kind}, ${c.status}, trust:${trust})${boxNote}: ${oneLineText(p.title)}`,
+        `- \`${c.id}\` (${p.kind}, ${c.status}, trust:${trust}${c.locked ? ", locked" : ""})${boxNote}: ${oneLineText(p.title)}`,
       );
     }
     lines.push("");

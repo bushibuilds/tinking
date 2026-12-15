@@ -45,6 +45,8 @@ export interface PhoneApp {
   act(what: string, ids: string[]): void;
   paint(color: string, ids: string[], box: string | null): void;
   kind(k: Kind): void;
+  /** A Tink or a box that stays where it is. */
+  locked(id: string): boolean;
   /** A finger held still: true when the app gave the touch up to it. */
   hold(t: HTMLElement): boolean;
   toast(s: string): void;
@@ -59,6 +61,8 @@ export interface Dock {
   below(): number;
   multi(): boolean;
   setMulti(on: boolean): void;
+  /** A Tink a finger lifted and put down unmoved: it is taken and a selection starts. */
+  take(id: string): void;
 }
 
 /** Below this seen height (a phone held sideways with its keyboard up) the kinds row folds into the editor. */
@@ -83,6 +87,8 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   const row = h("div", { id: "phone-row", class: "corner-pill", role: "toolbar", "aria-label": "This Tink" });
   const rowRun = row.appendChild(btn("btn", "Run"));
   const rowOpen = row.appendChild(btn("btn", "Open"));
+  // Only on a locked Tink (Lock itself is in its ⋯).
+  const rowLock = row.appendChild(btn("btn", "Unlock"));
   const rowMore = row.appendChild(btn("btn", "⋯", "More for this Tink"));
   // A drag from the handle is a drag from a port (app.ts starts the wire); the dock's Wire is its button.
   const handle = h("div", { id: "phone-handle", "data-port-handle": "", "aria-hidden": "true" }, h("i"));
@@ -258,6 +264,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   rowMore.addEventListener("click", () => openMenu(one, rowMore, "This Tink"));
   rowRun.addEventListener("click", () => app.act("run", [one]));
   rowOpen.addEventListener("click", () => opener?.());
+  rowLock.addEventListener("click", () => app.act("lock", []));
   slots.forEach((b, i) => b.addEventListener("click", () => acts[i]?.()));
   hintBtn.addEventListener("click", () => {
     const st = app.state();
@@ -295,6 +302,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     });
   }
   const say = (s: string) => () => app.toast(s);
+  const lockSlot = (id: string): Slot => [app.locked(id) ? "Unlock" : "Lock", () => app.act("lock", []), "", "A locked box stays where it is (L)"];
 
   // A pointer's dock: the same places at pointer size, each with its key in its title.
   function desk(st: PhoneState, mode: string, ids: string[], noRun: string): void {
@@ -319,7 +327,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
         ["Delete", () => app.act("delete", ids), "d", "Delete (Delete or Backspace)"],
         ["More", moreAt(many ? "" : one), "m"],
       ]);
-    } else if (mode === "b") fill([["Rename", () => app.act("rename", [st.box!]), "p"], ["Colour", paint, showColors ? "x" : "u"], ["Delete", () => app.act("delete", [st.box!]), "d"], ["More", moreAt(""), "m"]]);
+    } else if (mode === "b") fill([["Rename", () => app.act("rename", [st.box!]), "p"], ["Colour", paint, showColors ? "x" : "u"], lockSlot(st.box!), ["Delete", () => app.act("delete", [st.box!]), "d"], ["More", moreAt(""), "m"]]);
     else if (mode === "w") fill([[`Kind: ${app.wireKind(st.wire!)}`, () => app.act("kind", [st.wire!]), "p"], ["Reverse", () => app.act("reverse", [st.wire!])], ["Delete", () => app.act("delete", [st.wire!]), "d"], ["More", moreAt(""), "m"]]);
   }
 
@@ -344,7 +352,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     if (!mode || (mode !== "t" && mode !== "m" && mode !== "b")) showColors = false;
     const tight = on && st.studio === "new" && (window.visualViewport?.height ?? window.innerHeight) < FOLD;
     if (mode !== "n") creating = false;
-    const next = [on, mode, st.rec, st.wiring, st.boxDraw, multi, showColors, ids.join(), st.box, st.wire, noRun, !!opener, st.studio, st.wire ? app.wireKind(st.wire) : "", st.box || one ? app.color() : "", tight, creating, st.runAll, st.redo].join("|");
+    const next = [on, mode, st.rec, st.wiring, st.boxDraw, multi, showColors, ids.join(), st.box, st.wire, noRun, !!opener, st.studio, st.wire ? app.wireKind(st.wire) : "", st.box || one ? app.color() : "", app.locked(st.box || one), tight, creating, st.runAll, st.redo].join("|");
     if (next !== sig) {
       sig = next;
       root.dataset.dock = mode;
@@ -361,7 +369,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
           ["Colour", () => ((showColors = !showColors), sync()), showColors ? "x" : "u"],
           ["Delete", () => app.act("delete", ids), "d"],
         ]);
-      } else if (mode === "b") fill([["Rename", () => app.act("rename", [st.box!]), "p"], ["Colour", () => ((showColors = !showColors), sync()), showColors ? "x" : "u"], ["Delete", () => app.act("delete", [st.box!]), "d"]]);
+      } else if (mode === "b") fill([["Rename", () => app.act("rename", [st.box!]), "p"], ["Colour", () => ((showColors = !showColors), sync()), showColors ? "x" : "u"], lockSlot(st.box!), ["Delete", () => app.act("delete", [st.box!]), "d"]]);
       else if (mode === "w") fill([[`Kind: ${app.wireKind(st.wire!)}`, () => app.act("kind", [st.wire!]), "p"], ["Reverse", () => app.act("reverse", [st.wire!])], ["Delete", () => app.act("delete", [st.wire!]), "d"]]);
       // The line over the dock: what the next tap does.
       const sel = multi || mode === "m";
@@ -380,6 +388,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
       if (!on) return;
       rowRun.hidden = !one || !!noRun;
       rowOpen.hidden = !opener;
+      rowLock.hidden = !one || !app.locked(one);
       rowW = 0;
       measure();
     }
@@ -427,6 +436,13 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   }
 
   // ---- A long press: a finger held still ----
+  function take(card: string): void {
+    multi = true;
+    app.rerender();
+    const el = document.querySelector(`.field-card[data-card-id="${CSS.escape(card)}"]`);
+    el?.classList.add("phone-took");
+    window.setTimeout(() => el?.classList.remove("phone-took"), 450);
+  }
   let timer = 0;
   let start: { x: number; y: number; id: number } | null = null;
   const stop = () => {
@@ -447,11 +463,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
       const card = t.closest<HTMLElement>(".field-card")?.dataset.cardId;
       if (!card) return openMenu({ x: at.x, y: at.y }, at, "Here");
       // A Tink: it is taken (a ring answers the finger) and a selection starts; taps add and take away.
-      multi = true;
-      app.rerender();
-      const el = document.querySelector(`.field-card[data-card-id="${CSS.escape(card)}"]`);
-      el?.classList.add("phone-took");
-      window.setTimeout(() => el?.classList.remove("phone-took"), 450);
+      take(card);
     }, 500);
   });
   viewport.addEventListener("pointermove", (e) => {
@@ -485,5 +497,6 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
       multi = v;
       sync();
     },
+    take,
   };
 }
