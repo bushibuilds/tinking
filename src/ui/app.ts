@@ -156,9 +156,8 @@ const actWire = document.getElementById("act-wire") as HTMLButtonElement;
 const actFrame = document.getElementById("act-frame") as HTMLButtonElement | null;
 const actAutoplay = document.getElementById("act-autoplay") as HTMLButtonElement | null;
 const actAttach = document.getElementById("act-attach") as HTMLButtonElement;
-const actColor = document.getElementById("act-color") as HTMLButtonElement;
+const actStyle = document.getElementById("act-style") as HTMLButtonElement;
 const actLock = document.getElementById("act-lock") as HTMLButtonElement;
-const actTypo = document.getElementById("act-typo") as HTMLElement | null;
 const actAdopt = document.getElementById("act-adopt") as HTMLButtonElement;
 const actRun = document.getElementById("act-run") as HTMLButtonElement;
 const actDelete = document.getElementById("act-delete") as HTMLButtonElement;
@@ -166,8 +165,6 @@ const actDelete = document.getElementById("act-delete") as HTMLButtonElement;
 // Studio
 const studioPopover = document.getElementById("studio-popover") as HTMLElement;
 const studioHint = document.getElementById("studio-hint") as HTMLElement;
-const studioSwatches = document.getElementById("studio-swatches") as HTMLElement;
-const studioTypo = document.getElementById("studio-typo") as HTMLElement | null;
 const studioAgentBar = document.getElementById("studio-agent-bar") as HTMLElement | null;
 const studioHarnessSelect = document.getElementById("studio-harness-select") as HTMLSelectElement | null;
 const studioModelSelect = document.getElementById("studio-model-select") as HTMLSelectElement | null;
@@ -1939,17 +1936,6 @@ function positionCardActionBar(): void {
 
   const parsed = snapshot.parsed[card.id];
   const hasMedia = isImageTink(card, parsed);
-  const showTypo = !isFramelessImageTink(card, parsed) && parsed?.kind !== "shell";
-  if (actTypo) {
-    actTypo.classList.toggle("hidden", !showTypo);
-    if (showTypo) {
-      fillTypoBar(
-        actTypo,
-        () => card.meta?.textStyle,
-        (next) => applyCardTextStyleChange(card, next),
-      );
-    }
-  }
   if (actFrame) {
     actFrame.classList.toggle("hidden", !hasMedia);
     if (hasMedia) {
@@ -2258,109 +2244,9 @@ function renderAll(): void {
   }
 }
 
-// ---- Studio Floating Editor ----
-function buildStudioSwatches(): void {
-  studioSwatches.innerHTML = "";
-  for (const color of CARD_COLORS) {
-    const btn = document.createElement("button");
-    btn.className = `swatch${studioColor === color ? " active" : ""}`;
-    btn.dataset.color = color;
-    btn.title = `Colour: ${color}`;
-    btn.setAttribute("aria-label", `Colour ${color}`);
-    btn.setAttribute("aria-pressed", String(studioColor === color));
-    btn.type = "button";
-    btn.addEventListener("click", () => {
-      studioColor = color;
-      buildStudioSwatches();
-      if (studioCardId) {
-        const c = snapshot.doc.cards.find((x) => x.id === studioCardId);
-        if (c) {
-          c.color = color;
-          renderAll();
-        }
-      }
-    });
-    studioSwatches.appendChild(btn);
-  }
-}
-
-const TS_PRESETS = [14, 18, 24, 34, 48, 64] as const;
-
+// ---- Style: one sheet for how a Tink looks, the same from the editor, a selected Tink and its ⋯ ----
 function sameTextStyle(a: TextStyle | undefined, b: TextStyle | undefined): boolean {
   return JSON.stringify(cleanTextStyle(a) ?? null) === JSON.stringify(cleanTextStyle(b) ?? null);
-}
-
-function applyTextareaTextStyle(ta: HTMLTextAreaElement, ts: TextStyle | undefined): void {
-  ta.style.fontFamily = ts?.font === "serif" ? "var(--font-serif)" : ts?.font === "mono" ? "var(--font-mono)" : ts?.font === "sans" ? "var(--font-sans)" : "";
-  ta.style.fontWeight = ts?.weight === "bold" ? "700" : "";
-  ta.style.fontStyle = ts?.italic ? "italic" : "";
-  ta.style.textAlign = ts?.align ?? "";
-  ta.style.color = ts?.color ?? "";
-  ta.style.fontSize = ts?.size && !dock?.on() ? `${clamp(ts.size, 12, 42)}px` : "";
-}
-
-function fillTypoBar(
-  bar: HTMLElement,
-  getTs: () => TextStyle | undefined,
-  setTs: (next: TextStyle | undefined) => void,
-): void {
-  const cur = getTs();
-  const sz = cur?.size ?? 14;
-  const sig = `${sz}|${cur?.font ?? ""}|${cur?.weight ?? ""}|${cur?.italic ? 1 : 0}|${cur?.align ?? ""}|${cur?.color ?? ""}`;
-  if (bar.dataset.sig === sig && bar.childElementCount > 0) return;
-  bar.dataset.sig = sig;
-  bar.replaceChildren();
-  const patch = (p: Partial<TextStyle>, clearKey?: keyof TextStyle) => {
-    const next: Record<string, unknown> = { ...(getTs() ?? {}), ...p };
-    if (clearKey) delete next[clearKey];
-    setTs(cleanTextStyle(next));
-  };
-  const mk = (text: string, label: string, pressed: boolean | null, fn: () => void) => {
-    const b = h("button", { type: "button", class: "ts-btn", text, title: label, "aria-label": label });
-    if (pressed !== null) b.setAttribute("aria-pressed", String(pressed));
-    b.addEventListener("pointerdown", (e) => e.stopPropagation());
-    b.addEventListener("click", (e) => {
-      e.stopPropagation();
-      fn();
-    });
-    bar.append(b);
-    return b;
-  };
-  mk("A−", "A− smaller text", null, () => patch({ size: clamp(sz - (sz > 24 ? 4 : 2), 10, 96) }));
-  mk(`${Math.round(sz)}`, `Text size ${Math.round(sz)}: the next size (Shift-click resets)`, cur?.size !== undefined, () => {
-    const ev = window.event as MouseEvent | undefined;
-    if (ev?.shiftKey) return patch({}, "size");
-    const next = TS_PRESETS.find((p) => p > sz);
-    if (next) patch({ size: next });
-    else patch({}, "size");
-  });
-  mk("A+", "A+ larger text", null, () => patch({ size: clamp(sz + (sz >= 24 ? 4 : 2), 10, 96) }));
-  for (const [f, label] of [["sans", "Sans"], ["serif", "Serif"], ["mono", "Mono"]] as const) {
-    mk(label, `${label} font`, cur?.font === f, () => (cur?.font === f ? patch({}, "font") : patch({ font: f })));
-  }
-  mk("B", "Bold", cur?.weight === "bold", () => (cur?.weight === "bold" ? patch({}, "weight") : patch({ weight: "bold" })));
-  mk("I", "Italic", Boolean(cur?.italic), () => (cur?.italic ? patch({}, "italic") : patch({ italic: true })));
-  const alignLabel = cur?.align === "center" ? "≣" : cur?.align === "right" ? "⇥" : "≡";
-  mk(alignLabel, "Text alignment", Boolean(cur?.align && cur.align !== "left"), () => {
-    const next = cur?.align === "left" || !cur?.align ? "center" : cur.align === "center" ? "right" : undefined;
-    if (next) patch({ align: next });
-    else patch({}, "align");
-  });
-  const col = h("input", {
-    type: "color",
-    class: "backdrop-custom ts-color",
-    title: "Text colour (double-click resets)",
-    "aria-label": "Text colour",
-    value: cur?.color || "#141412",
-  }) as HTMLInputElement;
-  if (cur?.color) col.style.background = cur.color;
-  col.addEventListener("pointerdown", (e) => e.stopPropagation());
-  col.addEventListener("input", () => patch({ color: col.value }));
-  col.addEventListener("dblclick", (e) => {
-    e.stopPropagation();
-    patch({}, "color");
-  });
-  bar.append(col);
 }
 
 function applyCardTextStyleChange(card: Card, next: TextStyle | undefined): void {
@@ -2407,107 +2293,188 @@ function setStudioTs(next: TextStyle | undefined): void {
       renderAll();
     }
   }
-  syncStudioTypo();
+  drawStyle();
 }
 
-function syncStudioTypo(): void {
-  // A button's colours are its own: the editor keeps its words plain.
-  applyTextareaTextStyle(studioTextarea, parseButton(studioTextarea.value) ? undefined : studioTextStyle);
-  if (!studioTypo) return;
-  studioTypo.dataset.sig = "";
-  fillTypoBar(studioTypo, () => studioTextStyle, setStudioTs);
-  syncStudioLook();
+/** What the Style sheet changes: the editor's draft, or a Tink on the Field (at once). */
+interface StyleSrc {
+  ts(): TextStyle | undefined;
+  setTs(next: TextStyle | undefined): void;
+  color(): string;
+  paint(c: CardColor): void;
+  /** A button Tink (its link only in the editor, where it is the second line), or null. */
+  button(): { link: string; setLink?: (v: string) => void } | null;
+  /** A shell or a picture without its card: only the colour. */
+  plain?: boolean;
+  /** Where the focus goes back when the sheet closes (the editor's text box). */
+  back: HTMLElement | null;
 }
-
-/** The overlay looks open under the editor's style row, from Look by Save (a button's settings always are). */
-let lookOpen = false;
-const studioLook = h("div", { class: "ts-look", role: "group", "aria-label": "Look" });
-document.getElementById("studio-typo")?.parentElement?.after(studioLook);
-const lookBtn = h("button", { type: "button", class: "btn", id: "studio-look", text: "Look", title: "Overlay looks: font, background, colours" });
-document.getElementById("studio-cancel")?.before(lookBtn);
-lookBtn.addEventListener("click", () => {
-  lookOpen = !lookOpen;
-  syncStudioLook();
-});
-
 const LOOK_COLOURS = [["Ink", "#141412"], ["White", "#ffffff"], ["Yellow", "#facc15"], ["Red", "#dc2626"], ["Blue", "#2563eb"], ["Green", "#16a34a"], ["Purple", "#7c3aed"]] as const;
 const cap = (w: string) => w[0]!.toUpperCase() + w.slice(1);
+const styleSheet = h("div", { id: "style-sheet", role: "dialog", "aria-label": "Style", hidden: "" });
+document.body.append(styleSheet);
+let styleSrc: StyleSrc | null = null;
+let styleAt: HTMLElement | null = null;
 
-/**
- * The overlay looks as rows of words: Font (each look's name in itself), Behind, Ink; and for a
- * button its Shape, Size, Fill and Link. Each choice sets the Tink's text style.
- */
-function fillLook(wrap: HTMLElement, getTs: () => TextStyle | undefined, setTs: (next: TextStyle | undefined) => void, button: { link: string } | null): void {
-  const cur = getTs() ?? {};
-  const put = (k: keyof TextStyle, v: unknown) => setTs(cleanTextStyle({ ...cur, [k]: cur[k] === v ? undefined : v, ...(k === "preset" ? { font: undefined } : {}) }));
-  const row = (label: string, ...kids: Node[]) => h("div", { class: "fw-typo-bar ts-row", role: "group", "aria-label": label }, h("span", { class: "menu-seg-label", text: label }), ...kids);
-  const word = (text: string, k: keyof TextStyle, v: unknown, cls = "") => {
-    const b = h("button", { type: "button", class: `ts-btn ${cls}`, text, "aria-pressed": String(cur[k] === v) });
-    b.addEventListener("click", () => put(k, v));
-    return b;
+/** The rows, drawn again after each change: Colour, Font, Behind, Ink, Size, Align (a button: Font, Text, Shape, Size, Fill, Link). */
+function drawStyle(): void {
+  const s = styleSrc;
+  if (!s) return;
+  const cur = s.ts() ?? {};
+  const btn = s.button();
+  // The focused control keeps the focus across the redraw (by its row and place).
+  const was = styleSheet.contains(document.activeElement) ? [...styleSheet.querySelectorAll("button,input")].indexOf(document.activeElement as Element) : -1;
+  const put = (k: keyof TextStyle, v: unknown) => s.setTs(cleanTextStyle({ ...cur, [k]: cur[k] === v ? undefined : v, ...(k === "preset" ? { font: undefined } : {}) }));
+  const row = (label: string, ...kids: Node[]) => h("div", { class: "ts-row", role: "group", "aria-label": label }, h("span", { class: "menu-seg-label", text: label }), h("div", { class: "ts-opts" }, ...kids));
+  const b = (text: string, pressed: boolean, fn: () => void, cls = "", label = "") => {
+    const el = h("button", { type: "button", class: `ts-btn ${cls}`, text, "aria-pressed": String(pressed), ...(label ? { "aria-label": label, title: label } : {}) });
+    el.addEventListener("click", fn);
+    return el;
   };
+  const word = (text: string, k: keyof TextStyle, v: unknown, cls = "") => b(text, cur[k] === v, () => put(k, v), cls);
   const swatches = (k: "color" | "fill", label: string) => {
-    const kids: Node[] = LOOK_COLOURS.map(([name, hex]) => {
-      const b = h("button", { type: "button", class: "ts-btn ts-sw", title: name, "aria-label": `${label} ${name}`, "aria-pressed": String(cur[k] === hex) });
-      b.style.setProperty("--sw", hex);
-      b.addEventListener("click", () => put(k, hex));
-      return b;
-    });
     const col = h("input", { type: "color", class: "backdrop-custom ts-color", title: `${label}: any colour`, "aria-label": `${label}: any colour`, value: cur[k] || "#141412" }) as HTMLInputElement;
-    col.addEventListener("change", () => setTs(cleanTextStyle({ ...cur, [k]: col.value })));
-    return row(label, ...kids, col);
+    col.addEventListener("change", () => s.setTs(cleanTextStyle({ ...cur, [k]: col.value })));
+    return row(label, ...LOOK_COLOURS.map(([name, hex]) => {
+      const sw = b("", cur[k] === hex, () => put(k, hex), "ts-sw", `${label} ${name}`);
+      sw.style.setProperty("--sw", hex);
+      return sw;
+    }), col);
   };
-  const rows: Node[] = [row("Font", ...TEXT_PRESETS.map((p) => word(cap(p), "preset", p, `ts-pre tsp-${p}`)))];
-  if (!button) rows.push(row("Behind", ...[["None", undefined], ...TEXT_BGS.map((b) => [cap(b), b])].map(([t, v]) => word(t as string, "bg", v))));
-  rows.push(swatches("color", button ? "Text" : "Ink"));
-  if (button) {
-    rows.push(row("Shape", ...BUTTON_SHAPES.map((sh) => word(cap(sh), "shape", sh === "pill" && !cur.shape ? undefined : sh))));
-    rows.push(row("Size", ...([["S", 13], ["M", 16], ["L", 22]] as const).map(([t, v]) => word(t, "size", v))));
-    rows.push(swatches("fill", "Fill"));
-    const list = h("datalist", { id: "tk-btn-to" });
-    for (const f of allFields().filter((f) => f !== currentField).slice(0, 30)) list.append(h("option", { value: `[[field:${f}]]`, label: `Field ${fieldTitle(f)}` }));
-    for (const c of snapshot.doc.cards.filter((c) => c.id !== studioCardId).slice(0, 60)) list.append(h("option", { value: `[[tink:${c.id}]]`, label: `Tink ${c.text.split("\n")[0]!.slice(0, 40)}` }));
-    const inp = h("input", { type: "text", class: "ts-link", placeholder: "https://…, a Tink or a Field", "aria-label": "Link: a web address, a Tink or a Field", list: "tk-btn-to", value: button.link }) as HTMLInputElement;
-    inp.addEventListener("change", () => {
-      const first = studioTextarea.value.split("\n")[0]!;
-      studioTextarea.value = inp.value.trim() ? `${first}\n${inp.value.trim()}` : first;
-      onStudioTextChanged();
-    });
-    inp.addEventListener("keydown", (e) => e.key === "Enter" && (e.preventDefault(), inp.blur()));
-    rows.push(row("Link", inp, list));
+  const close = h("button", { type: "button", class: "btn", text: "✕", "aria-label": "Close Style" });
+  close.addEventListener("click", () => closeStyle(true));
+  const rows: Node[] = [h("div", { class: "dialog-head" }, h("span", { text: "Style" }), close)];
+  if (!btn) {
+    const c = s.color();
+    rows.push(row("Colour", ...CARD_COLORS.map((k) => {
+      const sw = b("", c === k, () => (s.paint(k), drawStyle()), "swatch", `Colour ${k}`);
+      sw.dataset.color = k;
+      return sw;
+    })));
   }
-  wrap.replaceChildren(...rows);
+  if (!s.plain) {
+    rows.push(row("Font", ...TEXT_PRESETS.map((p) => word(cap(p), "preset", p, `ts-pre tsp-${p}`))));
+    if (!btn) rows.push(row("Behind", ...[["None", undefined], ...TEXT_BGS.map((x) => [cap(x), x])].map(([t, v]) => word(t as string, "bg", v))));
+    rows.push(swatches("color", btn ? "Text" : "Ink"));
+    if (btn) {
+      rows.push(row("Shape", ...BUTTON_SHAPES.map((sh) => word(cap(sh), "shape", sh === "pill" && !cur.shape ? undefined : sh))));
+      rows.push(row("Size", ...([["S", 13], ["M", 16], ["L", 22]] as const).map(([t, v]) => word(t, "size", v))));
+      rows.push(swatches("fill", "Fill"));
+      if (btn.setLink) {
+        const list = h("datalist", { id: "tk-btn-to" });
+        for (const f of allFields().filter((f) => f !== currentField).slice(0, 30)) list.append(h("option", { value: `[[field:${f}]]`, label: `Field ${fieldTitle(f)}` }));
+        for (const c of snapshot.doc.cards.filter((c) => c.id !== studioCardId).slice(0, 60)) list.append(h("option", { value: `[[tink:${c.id}]]`, label: `Tink ${c.text.split("\n")[0]!.slice(0, 40)}` }));
+        const inp = h("input", { type: "text", class: "ts-link", placeholder: "https://…, a Tink or a Field", "aria-label": "Link: a web address, a Tink or a Field", list: "tk-btn-to", value: btn.link }) as HTMLInputElement;
+        inp.addEventListener("change", () => btn.setLink!(inp.value.trim()));
+        inp.addEventListener("keydown", (e) => e.key === "Enter" && (e.preventDefault(), inp.blur()));
+        rows.push(row("Link", inp, list));
+      }
+    } else {
+      const sz = cur.size ?? 14;
+      const size = (n: number | undefined) => s.setTs(cleanTextStyle({ ...cur, size: n }));
+      rows.push(row("Size",
+        b("A−", false, () => size(clamp(sz - (sz > 24 ? 4 : 2), 10, 96)), "", "Smaller text"),
+        b(`${Math.round(sz)}`, false, () => size(undefined), "ts-num", `Text size ${Math.round(sz)}: press for the usual size`),
+        b("A+", false, () => size(clamp(sz + (sz >= 24 ? 4 : 2), 10, 96)), "", "Larger text")));
+      rows.push(row("Align", ...([["left", "Left"], ["center", "Centre"], ["right", "Right"]] as const).map(([v, t]) => b(t, (cur.align ?? "left") === v, () => s.setTs(cleanTextStyle({ ...cur, align: v === "left" ? undefined : v }))))));
+    }
+  }
+  styleSheet.replaceChildren(...rows);
+  if (was >= 0) (styleSheet.querySelectorAll("button,input")[was] as HTMLElement | undefined)?.focus({ preventScroll: true });
 }
 
-function syncStudioLook(): void {
-  const btn = parseButton(studioTextarea.value);
-  const link = btn ? (studioTextarea.value.split("\n").slice(1).find((l) => l.trim()) ?? "").trim() : "";
-  lookBtn.classList.toggle("hidden", Boolean(btn));
-  lookBtn.setAttribute("aria-pressed", String(lookOpen));
-  const sig = `${btn ? `b:${link}` : lookOpen ? "t" : ""}|${JSON.stringify(studioTextStyle ?? {})}`;
-  if (studioLook.dataset.sig === sig) return;
-  studioLook.dataset.sig = sig;
-  if (!btn && !lookOpen) studioLook.replaceChildren();
-  else fillLook(studioLook, () => studioTextStyle, setStudioTs, btn ? { link } : null);
-  clampStudio();
+/** Opens the sheet (a press on the same button again shuts it): a bottom sheet on a phone, a popover by its button on a desk. */
+function openStyle(src: StyleSrc, at: HTMLElement | null): void {
+  if (styleSrc && at && styleAt === at) return closeStyle(true);
+  closeStyle(false);
+  styleSrc = src;
+  styleAt = at;
+  at?.setAttribute("aria-expanded", "true");
+  styleSheet.hidden = false;
+  drawStyle();
+  const phone = Boolean(dock?.on());
+  styleSheet.classList.toggle("sheet", phone);
+  styleSheet.style.cssText = "";
+  if (!phone) {
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const r = at?.getBoundingClientRect() ?? { left: vw / 2 - 160, top: vh / 3, bottom: vh / 3 };
+    const w = styleSheet.offsetWidth, hh = styleSheet.offsetHeight;
+    styleSheet.style.left = `${clamp(r.left, 8, vw - w - 8)}px`;
+    styleSheet.style.top = `${r.bottom + 6 + hh <= vh - 8 ? r.bottom + 6 : Math.max(8, r.top - 6 - hh)}px`;
+  }
+  // The keyboard goes down while the sheet is open; the first control has the focus.
+  styleSheet.querySelector<HTMLElement>(".ts-row button")?.focus({ preventScroll: true });
 }
 
-function menuTypoGroup(card: Card): HTMLElement {
-  const wrap = h("div", { class: "menu-typo", role: "group", "aria-label": "Text style" }, h("span", { class: "menu-seg-label", text: "Text style" }));
-  const bar = h("div", { class: "fw-typo-bar" });
-  const look = h("div", { class: "ts-look" });
-  const refresh = () => {
-    bar.dataset.sig = "";
-    const set = (next: TextStyle | undefined) => {
-      applyCardTextStyleChange(card, next);
-      refresh();
+function closeStyle(refocus: boolean): void {
+  if (!styleSrc) return;
+  const back = styleSrc.back ?? styleAt;
+  styleSrc = null;
+  styleSheet.hidden = true;
+  styleAt?.setAttribute("aria-expanded", "false");
+  styleAt = null;
+  if (refocus) back?.focus({ preventScroll: true });
+}
+styleSheet.addEventListener("keydown", (e) => {
+  // Keys here are the sheet's: none of them reaches the Field (Delete would take the Tink away).
+  e.stopPropagation();
+  if (e.key === "Escape") closeStyle(true);
+});
+document.addEventListener("pointerdown", (e) => {
+  const t = e.target as Node;
+  if (styleSrc && !styleSheet.contains(t) && !styleAt?.contains(t)) closeStyle(false);
+}, true);
+
+const editorStyle: StyleSrc = {
+  ts: () => studioTextStyle,
+  setTs: setStudioTs,
+  color: () => studioColor,
+  paint(c) {
+    studioColor = c;
+    const card = studioCardId ? spatialIndex.cardById.get(studioCardId) : undefined;
+    if (card) {
+      card.color = c;
+      renderAll();
+    }
+  },
+  button() {
+    if (!parseButton(studioTextarea.value)) return null;
+    const lines = studioTextarea.value.split("\n");
+    return {
+      link: (lines.slice(1).find((l) => l.trim()) ?? "").trim(),
+      setLink(v) {
+        studioTextarea.value = v ? `${lines[0]}\n${v}` : lines[0]!;
+        onStudioTextChanged();
+      },
     };
-    fillTypoBar(bar, () => card.meta?.textStyle, set);
-    fillLook(look, () => card.meta?.textStyle, set, null);
+  },
+  back: studioTextarea,
+};
+const studioStyleBtn = h("button", { type: "button", class: "btn", id: "studio-style", text: "Style", "aria-haspopup": "dialog", "aria-expanded": "false" });
+document.getElementById("studio-cancel")?.before(studioStyleBtn);
+studioStyleBtn.addEventListener("click", () => openStyle(editorStyle, studioStyleBtn));
+
+/** A Tink on the Field: each choice is saved at once. */
+function cardStyle(id: string, back: HTMLElement | null): StyleSrc {
+  const card = () => spatialIndex.cardById.get(id);
+  const parsed = snapshot.parsed[id];
+  const c0 = card();
+  return {
+    ts: () => card()?.meta?.textStyle,
+    setTs(next) {
+      const c = card();
+      if (c) applyCardTextStyleChange(c, next);
+      drawStyle();
+    },
+    color: () => card()?.color || "paper",
+    paint(k) {
+      const c = card();
+      if (c) paintCards([c], k);
+    },
+    button: () => (parseButton(card()?.text ?? "") ? { link: "" } : null),
+    plain: Boolean(c0 && (isFramelessImageTink(c0, parsed) || parsed?.kind === "shell")),
+    back,
   };
-  refresh();
-  wrap.append(bar, look);
-  return wrap;
 }
 
 function positionPopover(el: HTMLElement, anchorX: number, anchorY: number): void {
@@ -2756,7 +2723,8 @@ function refreshStudioHint(): void {
 }
 
 function onStudioTextChanged(): void {
-  syncStudioLook();
+  // A button's rows follow its first word.
+  if (styleSrc === editorStyle) drawStyle();
   refreshStudioHint();
   refreshSlash();
   syncStudioAgentBar();
@@ -2866,8 +2834,7 @@ function openStudioCommon(text: string, hasDraft: boolean): void {
   studioRestTop = null;
   studioTextarea.value = text;
   showDraftStrip(hasDraft);
-  buildStudioSwatches();
-  syncStudioTypo();
+  closeStyle(false);
   closeSlash();
   onStudioTextChanged();
   studioPopover.classList.add("open");
@@ -3351,7 +3318,7 @@ function shutStudio(): void {
   pendingStudioWire = null;
   closeSlash();
   showDraftStrip(false);
-  applyTextareaTextStyle(studioTextarea, undefined);
+  if (styleSrc === editorStyle) closeStyle(false);
   studioPopover.classList.remove("open");
   positionCardActionBar();
   if (hadPendingWire) renderAll();
@@ -6006,9 +5973,9 @@ actAttach.addEventListener("click", () => {
 });
 
 actLock.addEventListener("click", lockSelected);
-actColor.addEventListener("click", () => {
+actStyle.addEventListener("click", () => {
   const card = getSingleSelectedCard();
-  if (card) paintCards([card], CARD_COLORS[(CARD_COLORS.indexOf(card.color || "paper") + 1) % CARD_COLORS.length]);
+  if (card) openStyle(cardStyle(card.id, actStyle), actStyle);
 });
 
 function paintCards(cards: Card[], color: CardColor): void {
@@ -8791,6 +8758,7 @@ if (!viewing) {
         return [
           ...(card.meta?.deep ? [row("Open", () => enterSpace(card.meta!.deep!))] : owner ? [row("Go deeper", () => void goDeeper(card))] : []),
           ...(owner && anchorIdOf(snapshot.doc) !== card.id ? [row("Make this the anchor", () => makeAnchor(card))] : []),
+          row("Style", () => openStyle(cardStyle(card.id, null), getMountedCardEl(card.id))),
           row("Duplicate", () => put({ text: card.text, color: card.color, x: card.x + 24, y: card.y + 24, w: card.w, h: card.h, meta: dupMeta }, "Duplicated")),
           row("Copy to another thought…", () => void forkTinkToField(card)),
           row("Copy text", () => void copyTextToClipboard(card.text).then(() => showToast("Copied"))),
@@ -8799,7 +8767,6 @@ if (!viewing) {
           ...(proposal(card.id) ? [row("Adopt", () => renderHandlers.onAdoptCard(card))] : []),
           ...(media ? [row(frameless ? "Show Tink" : "Picture only", () => renderHandlers.onToggleImageFrame?.(card))] : []),
           ...(video ? [row(card.meta?.videoAutoplay ? "Stop autoplay" : "Autoplay", () => actAutoplay?.click())] : []),
-          ...(!frameless && parsed?.kind !== "shell" ? [sep(), menuTypoGroup(card)] : []),
         ];
       }
       // More, the same at both sizes: the Field's counts, then everything the bars do not show.
@@ -8834,7 +8801,7 @@ if (!viewing) {
         menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
       ];
     },
-    act(what, ids) {
+    act(what, ids, at) {
       const one = ids[0] ?? "";
       if (what === "create") newCardInView();
       else if (what === "runAll") runAll();
@@ -8857,6 +8824,7 @@ if (!viewing) {
       else if (what === "boxDraw") setBoxDrawMode(false);
       else if (what === "voice") void toggleVoiceRecording(null);
       else if (what === "lock") lockSelected();
+      else if (what === "style") openStyle(cardStyle(one, at ?? null), at ?? null);
     },
     locked: (id) => Boolean((spatialIndex.cardById.get(id) ?? spatialIndex.boxById.get(id))?.locked),
     paint(color, ids, box) {

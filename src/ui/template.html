@@ -495,13 +495,23 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .tk-btn-go{visibility:hidden;margin-top:4px;max-width:100%;padding:2px 8px;border:1px solid var(--rule);border-radius:999px;background:var(--void);color:var(--ink);font:11px var(--font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .is-button-card:hover .tk-btn-go,.is-button-card.selected .tk-btn-go,.tk-btn-go:focus-visible{visibility:visible}
 .ts-pre{font-family:var(--ts-font)!important;font-weight:var(--ts-weight,500)!important;text-transform:none}
-.ts-look{display:flex;flex-direction:column;gap:3px}
-.ts-look:empty{display:none}
-#studio-popover .ts-row{flex-wrap:nowrap}
-.ts-look .menu-seg-label{flex:0 0 38px;font-size:11px}
-.ts-look .ts-row .ts-btn{min-width:0;padding:0 3px;flex:0 0 auto}
-.ts-look .ts-row .ts-sw{min-width:18px;width:18px;height:18px;min-height:18px;margin:0 2px;padding:0;border-radius:50%;background:var(--sw);border:1px solid var(--rule)}
-.ts-look .ts-row .ts-sw[aria-pressed="true"]{outline:2px solid var(--accent);outline-offset:1px;background:var(--sw)}
+/* Style (app.ts): one sheet, every row wrapping; a bottom sheet on a phone, a popover on a desk. */
+#style-sheet{position:fixed;z-index:96;width:320px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain;padding:8px 10px 10px;display:flex;flex-direction:column;gap:4px;color:var(--ink)}
+#style-sheet[hidden]{display:none}
+#style-sheet.sheet{left:0;right:0;bottom:0;width:auto;max-width:none;max-height:60vh;border-radius:20px 20px 0 0;padding-bottom:calc(10px + var(--sb))}
+#style-sheet .ts-row{display:flex;align-items:flex-start;gap:4px}
+#style-sheet .menu-seg-label{flex:0 0 52px;padding-top:8px;font-size:11px}
+.ts-opts{display:flex;flex-wrap:wrap;align-items:center;flex:1;min-width:0}
+#style-sheet .dialog-head{padding:2px 0 6px 2px}
+#style-sheet .ts-btn:not(.swatch,.ts-sw){min-height:32px;padding:0 8px;border:0;border-radius:999px;background:none;color:var(--ink);font:500 12.5px var(--font-mono);cursor:pointer}
+#style-sheet .ts-btn:not(.swatch,.ts-sw)[aria-pressed="true"]{background:var(--ink);color:var(--void)}
+#style-sheet :is(.ts-sw,.swatch){width:44px;height:44px;padding:0;border:6px solid transparent;border-radius:50%;background-clip:padding-box;box-shadow:inset 0 0 0 1px var(--rule)}
+#style-sheet .ts-sw{background-color:var(--sw)}
+html:not(.phone) #style-sheet :is(.ts-sw,.swatch){width:38px;height:38px;border-width:5px}
+#style-sheet :is(.ts-sw,.swatch)[aria-pressed="true"]{box-shadow:inset 0 0 0 3px var(--accent)}
+#style-sheet .ts-color{width:32px;height:32px;margin:6px}
+#style-sheet .ts-link{height:36px}
+html.phone #style-sheet .ts-btn:not(.swatch,.ts-sw){min-height:44px}
 .ts-link{flex:1;min-width:0;height:26px;padding:0 9px;border:1px solid var(--rule);border-radius:999px;background:transparent;color:var(--ink);font:12px var(--font-mono)}
 .card-text-scroll{max-height:260px;overflow-y:auto;overscroll-behavior:contain}
 .card-text-scroll.is-scrollable-text{user-select:text;cursor:text;padding-right:3px}
@@ -829,26 +839,17 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .drop-overlay-card{padding:16px 24px;border-radius:12px;background:var(--bg-elevated);border:1.5px solid var(--accent);box-shadow:var(--shadow-float);font-size:14px;font-weight:700;color:var(--text-primary);text-align:center}
 #studio-popover{position:fixed;display:none;z-index:60;width:350px;max-width:calc(100vw - 24px);padding:10px;flex-direction:column;gap:8px}
 #studio-popover.open{display:flex}
-.studio-top{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:nowrap}
-@media (pointer: coarse){.studio-top{flex-wrap:wrap}}
 .fw-typo-bar{display:inline-flex;align-items:center;gap:2px;flex-wrap:wrap}
-.studio-typo{flex-wrap:nowrap;gap:1px}
 .fw-typo-bar .ts-btn{min-width:26px;min-height:26px;padding:0 5px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font-family:var(--font-sans);font-size:11.5px;font-weight:650;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
-.studio-typo .ts-btn{min-width:19px;min-height:22px;height:22px;padding:0 3px;font-size:11px}
 .fw-typo-bar .ts-btn:hover{background:var(--bg-subtle);color:var(--text-primary)}
 .fw-typo-bar .ts-btn[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent)}
-.fw-typo-bar .ts-color{width:20px;height:20px;margin-left:2px}
-.studio-typo .ts-color{width:18px;height:18px}
 .backdrop-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .backdrop-actions .menu-seg{padding:0}
 .menu-note{font-size:11.5px;color:var(--text-muted)}
-.menu-typo{display:flex;flex-direction:column;gap:5px;padding:6px 10px 8px}
-#studio-popover.tight .studio-typo{display:none}
 .studio-hint{font-size:12px;line-height:1.4;color:var(--text-secondary);min-height:17px}
 .studio-hint.tip{color:var(--text-muted)}
-#studio-textarea{width:100%;min-height:112px;max-height:280px;resize:vertical;padding:8px 9px;border-radius:8px;border:1.5px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font-family:var(--font-mono);font-size:12.5px;line-height:1.45;outline:none;user-select:text}
+#studio-textarea{width:100%;min-height:112px;max-height:280px;resize:vertical;padding:8px 9px;border-radius:8px;border:1.5px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font:15px/1.45 var(--font-sans);text-align:left;outline:none;user-select:text}
 #studio-textarea:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
-.studio-swatches{display:flex;align-items:center;gap:6px}
 .swatch{width:22px;height:22px;border-radius:50%;border:2px solid var(--border-strong);cursor:pointer;transition:transform 0.1s ease}
 .swatch:hover{transform:scale(1.12)}
 .swatch.active{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
@@ -966,7 +967,7 @@ button.btn.danger-solid{background:#b91c1c;border-color:#b91c1c;color:#fff}
 .slash-sum{font-size:12.5px;color:var(--text-primary)}
 .slash-ex{font-family:var(--font-mono);font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .studio-actions{display:flex;gap:4px}
-:is(.menu,.pop,#studio-popover,#wire-pill){background:var(--void);border:1px solid var(--chrome-border);border-radius:14px;box-shadow:var(--chrome-shadow)}
+:is(.menu,.pop,#studio-popover,#wire-pill,#style-sheet){background:var(--void);border:1px solid var(--chrome-border);border-radius:14px;box-shadow:var(--chrome-shadow)}
 .field-card.no-head .card-body{padding-top:9px}
 .note-marker{border:1px dashed var(--border-strong);background:transparent;color:var(--text-muted);border-radius:5px;padding:0 6px;font:inherit;font-size:10.5px;cursor:pointer}
 .cond-decision{margin-top:8px;font-size:15px;line-height:1.35;color:var(--text-secondary);font-variant-numeric:tabular-nums}
@@ -1017,7 +1018,7 @@ dialog.fw-dialog{top:max(0px,calc(100% - var(--kb,0px) - var(--vvh,100%)));botto
 .studio-kbd, .palette-row kbd{display:none}
 .swatch, .fw-sketch-swatch{width:40px;height:40px;border:10px solid transparent;background-clip:padding-box!important;box-shadow:inset 0 0 0 2px var(--border-strong)}
 .swatch.active, .fw-sketch-swatch.active{border-color:transparent;outline:0;transform:none;box-shadow:inset 0 0 0 3px var(--accent)}
-.studio-swatches, .fw-sketch-colors{gap:0}
+.fw-sketch-colors{gap:0}
 #sketch-toolbar{width:max-content;border-radius:18px}
 .fw-sketch-tools, .fw-sketch-colors{flex-wrap:wrap;justify-content:center}
 .fw-sketch-btn, dialog.fw-dialog :is(button, .btn){min-height:40px;min-width:40px}
@@ -1170,9 +1171,8 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <button id="act-frame" class="fw-action-btn hidden" type="button" title="Show or hide the Tink frame around this image">Show Tink</button>
 <button id="act-autoplay" class="fw-action-btn hidden" type="button" aria-pressed="false">Autoplay</button>
 <button id="act-attach" class="fw-action-btn" type="button" title="Add a file or link to this Tink">Add file</button>
-<button id="act-color" class="fw-action-btn" type="button" title="Next colour">Colour</button>
+<button id="act-style" class="fw-action-btn" type="button" title="Colour, font, size and the rest" aria-haspopup="dialog" aria-expanded="false">Style</button>
 <button id="act-lock" class="fw-action-btn" type="button" title="A locked Tink stays where it is (L)">Lock</button>
-<span id="act-typo" class="fw-typo-bar" role="group" aria-label="Text style"></span>
 <button id="act-adopt" class="fw-action-btn amber hidden" type="button" title="Adopt this Tink so it can run">Adopt</button>
 <button id="act-run" class="fw-action-btn primary" type="button" title="Run this Tink">Run</button>
 <button id="act-delete" class="fw-action-btn danger" type="button" title="Delete this Tink (Delete)">Delete</button>
@@ -1180,10 +1180,6 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 
 <!-- Tink editor -->
 <div id="studio-popover" role="dialog" aria-label="Tink editor">
-<div class="studio-top">
-<div class="studio-swatches" id="studio-swatches" role="group" aria-label="Tink colour"></div>
-<div class="fw-typo-bar studio-typo" id="studio-typo" role="group" aria-label="Text style"></div>
-</div>
 <div id="studio-agent-bar" class="hidden" role="group" aria-label="AI, model and effort">
 <select id="studio-harness-select" class="agent-picker-select" aria-label="Which AI"></select>
 <select id="studio-model-select" class="agent-picker-select" aria-label="Model"></select>
