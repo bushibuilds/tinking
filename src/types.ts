@@ -537,12 +537,18 @@ export interface FieldStroke {
   pts: number[];
 }
 
-/** A Field's backdrop: a solid colour (#rrggbb), and optionally a picture laid over it (a file of the Field, by id). */
+/**
+ * A Field's backdrop: a solid colour (#rrggbb), and optionally a picture laid over it (a file of the Field, by id).
+ * The picture's fit, by its name in the menu: cover is Fill (the default), contain is Fit, framed is Framed
+ * (fitted inside a margin, with a frame), tiled is Tiled (repeated at its natural size).
+ */
 export interface FieldBackdrop {
   color: string;
   assetId?: string;
-  fit?: "cover" | "contain";
+  fit?: BackdropFit;
 }
+export const BACKDROP_FITS = ["cover", "contain", "framed", "tiled"] as const;
+export type BackdropFit = (typeof BACKDROP_FITS)[number];
 
 const BACKDROP_ASSET = /^[0-9a-f]{10}-[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$/;
 
@@ -574,7 +580,7 @@ export function parseFieldBackdrop(value: unknown): FieldBackdrop | null {
   const color = named ? named.color : short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : /^#[0-9a-f]{6}$/.test(v) ? v : null;
   if (!color) return null;
   if (!id) return { color };
-  const fit = o?.fit === "cover" || o?.fit === "contain" ? o.fit : undefined;
+  const fit = BACKDROP_FITS.find((f) => f === o?.fit);
   return { color, assetId: id, ...(fit ? { fit } : {}) };
 }
 

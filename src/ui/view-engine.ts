@@ -6,6 +6,7 @@ import { PUBLISH_LIMITS, parsePublished, publishedFiles, publishedToDocument, ty
 import { FieldStore } from "../engine/runtime.js";
 import { handleAppSync, type AppSyncRequest } from "../mcp/sync.js";
 import type { LocalEngine } from "./transport.js";
+import type { BackdropFit } from "../types.js";
 import { SLUG, viewInfo, viewKey, viewSay, type ViewTarget } from "./view.js";
 
 const REFUSED = "This is a shared thought: nothing in it can change. Make it yours to change it.";
@@ -81,7 +82,7 @@ const notShared = (to: string) => ({
 });
 
 type Patch = Partial<Record<"cards" | "boxes" | "wires" | "strokes", Array<{ id: string }>>> &
-  Partial<Record<"deletedCardIds" | "deletedBoxIds" | "deletedWireIds" | "deletedStrokeIds", string[]>> & { title?: string; backdrop?: { color: string; assetId?: string; fit?: "cover" | "contain" } | null };
+  Partial<Record<"deletedCardIds" | "deletedBoxIds" | "deletedWireIds" | "deletedStrokeIds", string[]>> & { title?: string; backdrop?: { color: string; assetId?: string; fit?: BackdropFit } | null };
 
 /** A public live Field, read only: one socket, each change applied to the published form held here. */
 function watchLive(t: ViewTarget, rev: number, start: PublishedField, show: (f: PublishedField) => void): void {

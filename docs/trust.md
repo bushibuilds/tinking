@@ -187,7 +187,7 @@ A Claude Code run that reads anything you did not write gets no tool that could 
 
 Pure steps are notes, `/data`, `/table`, `/compute`, `?` and `/ask`.
 
-- **tinking.app/app/** runs the engine inside the page, with no shell, no AI and no network under it. A Tink that needs a computer shows **NEEDS INSTALL**: "This Tink runs on your computer. Install Tinking to run it."
+- **tinking.app/app/** runs the engine inside the page, with no shell, no AI and no network under it. A Tink that needs a computer shows **NEEDS INSTALL**: "This Tink runs on your computer. Connect AI to run it."
 - **A Field in the cloud** is worked by the same engine, also with nothing under it. A Tink that needs a computer says "Running needs a computer, and that is not here yet. Install Tinking to run it on yours.", and pressing Run there is refused.
 - **A shared Field** says "You are viewing a shared Field. Nothing here can run or change until you make it yours."
 - **On your computer**, `tinking web` and `tinking mcp` run `/sh` in a shell and start the AI harness's own program (`claude`, `codex`, `agy`) for AI Tinks.

@@ -42,7 +42,7 @@ export interface PhoneApp {
   color(): string;
   /** The rows of a menu: the More menu (""), a Tink's (its id), or the Field at a point. */
   rows(of: string | { x: number; y: number }, close: () => void): HTMLElement[];
-  act(what: string, ids: string[]): void;
+  act(what: string, ids: string[], at?: HTMLElement): void;
   paint(color: string, ids: string[], box: string | null): void;
   kind(k: Kind): void;
   /** A Tink or a box that stays where it is. */
@@ -158,7 +158,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   let typesH = 0;
   let menu: HTMLElement | null = null;
   let menuOf: HTMLElement | null = null;
-  let acts: Array<() => void> = [];
+  let acts: Array<(b: HTMLElement) => void> = [];
 
   // ---- Menus: the app's own menu, at a button or a finger ----
   function closeMenu(): void {
@@ -265,7 +265,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   rowRun.addEventListener("click", () => app.act("run", [one]));
   rowOpen.addEventListener("click", () => opener?.());
   rowLock.addEventListener("click", () => app.act("lock", []));
-  slots.forEach((b, i) => b.addEventListener("click", () => acts[i]?.()));
+  slots.forEach((b, i) => b.addEventListener("click", () => acts[i]?.(b)));
   hintBtn.addEventListener("click", () => {
     const st = app.state();
     if (st.rec) app.act("voice", []);
@@ -278,7 +278,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   });
 
   // ---- The dock: the same six places, filled by what is selected ----
-  type Slot = [string, () => void, string?, string?];
+  type Slot = [string, (b: HTMLElement) => void, string?, string?];
   function fill(list: Slot[]): void {
     acts = list.map((s) => s[1]);
     slots.forEach((b, i) => {
@@ -322,7 +322,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
       fill([
         ["Edit", many ? pick : () => app.act("edit", ids), many ? "po" : "p", "Edit (Enter)"],
         ["Run", noRun ? say(noRun) : () => app.act("run", ids), noRun ? "o" : "", "Run (Cmd Enter)"],
-        ["Colour", paint, showColors ? "x" : "u"],
+        many ? ["Colour", paint, showColors ? "x" : "u"] : ["Style", (b) => app.act("style", ids, b), "", "Colour, font, size and the rest"],
         ["Wire", many ? pick : () => app.act("wire", ids), many ? "o" : st.wiring ? "x" : "u", "Wire it to another Tink"],
         ["Delete", () => app.act("delete", ids), "d", "Delete (Delete or Backspace)"],
         ["More", moreAt(many ? "" : one), "m"],
@@ -366,7 +366,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
           ["Wire", many ? pick : () => app.act("wire", ids), many ? "o" : st.wiring ? "x" : "u"],
           ["Run", noRun ? say(noRun) : () => app.act("run", ids), noRun ? "o" : ""],
           ["Attach", many ? pick : () => app.act("attach", ids), many ? "o" : ""],
-          ["Colour", () => ((showColors = !showColors), sync()), showColors ? "x" : "u"],
+          many ? ["Colour", () => ((showColors = !showColors), sync()), showColors ? "x" : "u"] : ["Style", (b) => app.act("style", ids, b)],
           ["Delete", () => app.act("delete", ids), "d"],
         ]);
       } else if (mode === "b") fill([["Rename", () => app.act("rename", [st.box!]), "p"], ["Colour", () => ((showColors = !showColors), sync()), showColors ? "x" : "u"], lockSlot(st.box!), ["Delete", () => app.act("delete", [st.box!]), "d"]]);

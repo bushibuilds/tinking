@@ -1,4 +1,4 @@
-// The Install dialog (site build): how to run AI cards on your own computer.
+// Connect AI (site build): how to link the AI you already use, on your own computer.
 // Every line comes from site/install.json, the one list of install lines.
 // Named imports, so only these keys of the file are bundled.
 import { harnesses, local, requires } from "../../site/install.json";
@@ -19,14 +19,14 @@ function line(command: string): HTMLElement {
 export function openInstallDialog(): void {
   if (document.querySelector("dialog.install-dialog")) return;
   const prevFocus = document.activeElement as HTMLElement | null;
-  const title = "Run AI Tinks on your computer";
+  const title = "Connect AI";
   const dlg = h("dialog", { class: "fw-dialog install-dialog", "aria-label": title });
   const close = h("button", { type: "button", class: "btn", text: "Close" });
   close.addEventListener("click", () => dlg.close());
   dlg.append(
     h("div", { class: "dialog-head" }, h("span", { text: title }), close),
     h("div", { class: "dialog-body" },
-      h("p", { class: "dialog-message", text: "Tinking connects to the AI tools you already use. It runs on your computer, with your own subscriptions." }),
+      h("p", { class: "dialog-message", text: "Tinking works with the AI you already use. Pick yours and paste the line into a terminal." }),
       h("div", { class: "install-choices" },
         ...harnesses.map((x) =>
           h("div", { class: "install-choice" },

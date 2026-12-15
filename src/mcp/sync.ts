@@ -1,6 +1,6 @@
 // The canvas's sync actions (app_sync, app_adopt_and_arm), shared by the MCP server, the
 // local web server and the in-page engine of the site build. No Node or MCP imports here.
-import { FIELD_BACKDROPS, parseFieldBackdrop } from "../types.js";
+import { FIELD_BACKDROPS, parseFieldBackdrop, type BackdropFit } from "../types.js";
 import {
   FieldRefusal,
   FieldStore,
@@ -117,7 +117,7 @@ export interface AppSyncRequest {
   cancelActive?: boolean;
   defaults?: Record<string, FieldHarnessDefault>;
   /** set_backdrop: a name ("bone", "black"…), a #rrggbb colour, or null for the default. */
-  backdrop?: string | { color?: string; assetId?: string; fit?: "cover" | "contain" } | null;
+  backdrop?: string | { color?: string; assetId?: string; fit?: BackdropFit } | null;
   clientRevision?: number;
   payload?: Record<string, unknown>;
 }

@@ -394,7 +394,7 @@ function installRow(handlers: RenderHandlers): HTMLElement {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "btn primary";
-  b.textContent = "Install to run";
+  b.textContent = "Connect AI to run";
   b.addEventListener("pointerdown", (e) => e.stopPropagation());
   b.addEventListener("click", (e) => {
     e.stopPropagation();

@@ -48,15 +48,22 @@ const NOT_HERE = "This thought is not here. It may have been taken down.";
 
 function target(kind: "view" | "import"): ViewTarget | null {
   // A view link (sharing) adds `&k=<secret>` after the Field's id: read here, then taken out of the address.
-  const m = new RegExp(`^#${kind}=@([^/&]+)/([^/&]+)${kind === "view" ? "(?:&k=([A-Za-z0-9_-]{22,128}))?" : ""}$`).exec(location.hash);
+  // The page around it adds `&theme=dark|light|system` (applied before first paint, template.html).
+  const m = new RegExp(`^#${kind}=@([^/&]+)/([^/&]+)${kind === "view" ? "((?:&\\w+=[\\w-]*)*)" : ""}$`).exec(location.hash);
   if (!m || !HANDLE.test(m[1]!) || !SLUG.test(m[2]!)) return null;
-  if (m[3]) {
-    viewSecret = m[3];
-    history.replaceState(history.state, "", `${location.pathname}${location.search}#view=@${m[1]}/${m[2]}`);
+  const q = new URLSearchParams(m[3] ?? "");
+  const t = q.get("theme");
+  if (t === "dark" || t === "light" || t === "system") viewTheme = t;
+  const k = q.get("k");
+  if (k && /^[A-Za-z0-9_-]{22,128}$/.test(k)) {
+    viewSecret = k;
+    history.replaceState(history.state, "", `${location.pathname}${location.search}#view=@${m[1]}/${m[2]}${viewTheme ? `&theme=${viewTheme}` : ""}`);
   }
   return { h: m[1]!, s: m[2]! };
 }
 let viewSecret = "";
+/** The theme the page around a shared view gave it, or "" (then this browser's own choice). */
+export let viewTheme: "" | "dark" | "light" | "system" = "";
 /**
  * The view link's secret, or "". It goes only to this Field's own doors on this address: the socket and the
  * reads of the Field and its files (view-engine.ts), never into the address bar, a log line or any other request.
@@ -271,7 +278,7 @@ function dialog(title: string, body: Node[], actions: HTMLButtonElement[]): HTML
 const btn = (text: string, cls = "btn") => h("button", { type: "button", class: cls, text });
 
 function openInMine(t: ViewTarget): void {
-  const pkg = /npx -y (\S+)/.exec(local.command)?.[1] ?? "tinking";
+  const pkg = /npx -y (\S+)/.exec(local.command)?.[1] ?? "https://tinking.app/tinking.tgz";
   const line = `npx -y ${pkg} open ${linkOrigin()}/@${t.h}/${t.s}`;
   const copy = (b: HTMLButtonElement, label: string) => () =>
     void copyTextToClipboard(line).then(() => {

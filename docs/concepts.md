@@ -21,21 +21,26 @@ For developers: a thought is stored as a Field (`.field.json`, `/@handle/field` 
 
 ## Solid colour & uploaded-image backgrounds (zero dots)
 
-Every thought starts on a pure, dotless solid surface (`#ffffff` in Light mode, `#000000` / `#111111` in Dark mode). Open **More (`⋯`) → Background** (or call `field_backdrop` over `/mcp`) to customize the atmosphere of your world:
+Every thought starts on a pure, dotless solid surface: the ground, `#f6f5f0` in Light and `#000000` in Dark, the same colour as the Collective and every other page. Open **More (`⋯`) → Background** (or call `field_backdrop` over `/mcp`) to customize the atmosphere of your world:
 
 - **Solid colours:** Pick from curated solid presets or any custom `#rrggbb` hex colour. Default Tink ink adjusts automatically (`#111111` on light grounds, `#f5f5f3` on dark grounds) so unstyled words always stay legible.
-- **Uploaded background images:** Press **Upload image** to set any photograph, paper texture, painting, or diagram from your device as a full-bleed (`cover` or `contain`) background stored right with the thought — with automatic text legibility contrast and one-tap **Clear image** whenever you want to return to a solid colour.
+- **Uploaded background images:** Press **Upload image** to set any photograph, paper texture, painting, or diagram from your device as the thought's background, stored right with it — with automatic text legibility contrast and one-tap **Clear image** whenever you want to return to a solid colour. The picture is fixed to the screen: panning and zooming never move or scale it. Show it four ways: **Fill** (the default, covering the screen), **Fit** (whole, on its own colour), **Framed** (whole, inside a 24px margin with a thin frame) or **Tiled** (repeated at its natural size). In the document these are `fit: "cover"`, `"contain"`, `"framed"` and `"tiled"`. While a device asks for less motion, an animated GIF background shows as its own average colour.
 
 ## Frameless Tinks & stylable, resizable text
 
 Tinks have **no card frames, borders, or background washes**. A subtle hairline outline and resize/wire handles appear only when you hover, select, or actively edit a Tink.
 
-Select any Tink to style and scale its typography directly from the contextual dock:
+A Tink's look lives in one place, **Style**: the same sheet opens from the editor (next to Cancel and Save), from a selected Tink (Style in its dock) and from the Tink's `⋯` menu. Every change shows at once. On a phone it is a bottom sheet; on a desk a small popover by the button.
 
-- **Resizable type (`10px` to `96px`):** Scale a single seven-word thesis up into a giant poster headline, or tuck a quiet footnote in small type beside an image.
-- **Typefaces:** Switch per-Tink between **`Sans`**, **`Serif`**, and **`Mono`**.
-- **Weight, emphasis & alignment:** Toggle **Bold**, *Italic*, and `Left`, `Center`, or `Right` alignment.
-- **Custom ink colour:** Pick any `#rrggbb` text colour (overriding the automatic light/dark contrast ink).
+- **Colour:** paper, sky, butter, sage, peach or lavender.
+- **Font:** Classic, Typewriter, Strong, Serif, Neon or Marker, each name drawn in its own look.
+- **Behind:** None, Solid, Soft or Outline.
+- **Ink:** seven colours or any `#rrggbb` (overriding the automatic light/dark contrast ink).
+- **Size (`10px` to `96px`):** A− and A+; the number takes it back to the usual size.
+- **Align:** Left, Centre or Right.
+- A button Tink has Font, Text, Shape, Size, Fill and its Link instead.
+
+The editor's text box always shows plain words; the style is on the Tink.
 
 Pictures and uploaded visual assets sit completely frameless, and pressing `D` (or **Create → Sketch**) lets you draw freehand ink strokes directly across the canvas.
 

@@ -300,32 +300,33 @@ describe("overlay looks and button Tinks, in a browser", { skip: BROWSER ? false
     await click(await spotText("#phone-types", "Button"));
     await until(`document.getElementById("studio-popover").classList.contains("open")`, "the new button's editor");
     assert.equal(await js(`document.getElementById("studio-textarea").value`), "/button Button");
-    assert.deepEqual(await js(`[...document.querySelectorAll(".ts-look .ts-row")].map((r) => r.getAttribute("aria-label"))`), ["Font", "Text", "Shape", "Size", "Fill", "Link"], "its settings");
     await send("Input.insertText", { text: "Buy" });
-    await click(await spotText(".ts-look", "Circle"));
-    await click(await spotText(".ts-look", "L"));
-    await click(await spotText(".ts-look", "Neon"));
-    await js(`(() => { const b = [...document.querySelectorAll('.ts-look [aria-label="Fill Red"]')][0]; b.click(); })()`);
-    await js(`(() => { const i = document.querySelector(".ts-look .ts-link"); i.value = "[[tink:t-strong-solid]]"; i.dispatchEvent(new Event("change")); })()`);
+    // Its settings are in Style, the one sheet (0.20.1: it opens from the editor's Style button).
+    await click(await spotText("#studio-popover", "Style"));
+    assert.deepEqual(await js(`[...document.querySelectorAll("#style-sheet .ts-row")].map((r) => r.getAttribute("aria-label"))`), ["Font", "Text", "Shape", "Size", "Fill", "Link"], "its settings");
+    await click(await spotText("#style-sheet", "Circle"));
+    await click(await spotText("#style-sheet", "L"));
+    await click(await spotText("#style-sheet", "Neon"));
+    await js(`(() => { const b = [...document.querySelectorAll('#style-sheet [aria-label="Fill Red"]')][0]; b.click(); })()`);
+    await js(`(() => { const i = document.querySelector("#style-sheet .ts-link"); i.value = "[[tink:t-strong-solid]]"; i.dispatchEvent(new Event("change")); })()`);
     assert.equal(await js(`document.getElementById("studio-textarea").value`), "/button Buy\n[[tink:t-strong-solid]]", "the link is the button's second line");
     await shot("desktop-dark-button-settings");
     await click(await spotText("#studio-popover", "Save"));
     const made = await until<string>(`(() => { const c = [...document.querySelectorAll(".field-card.is-button-card")].find((c) => c.textContent.includes("Buy")); return c && c.className; })()`, "the new button");
     assert.match(made, /tshape-circle/);
     assert.match(made, /tsp-neon/);
-    // The editor of a note: Look opens the overlay looks in one row, each name in its own face.
+    // The editor of a note: Style opens the looks, each name in its own face (the row wraps in the sheet).
     await openEditor("t-serif-none");
-    await click(await spotText("#studio-popover", "Look"));
-    const row = await js<{ names: string[]; faces: string[]; tops: number[] }>(`(() => { const bs = [...document.querySelectorAll('.ts-look [aria-label="Font"] button')]; return { names: bs.map((b) => b.textContent), faces: bs.map((b) => getComputedStyle(b).fontFamily.split(",")[0].replace(/"/g, "")), tops: bs.map((b) => Math.round(b.getBoundingClientRect().top)) }; })()`);
+    await click(await spotText("#studio-popover", "Style"));
+    const row = await js<{ names: string[]; faces: string[] }>(`(() => { const bs = [...document.querySelectorAll('#style-sheet [aria-label="Font"] button')]; return { names: bs.map((b) => b.textContent), faces: bs.map((b) => getComputedStyle(b).fontFamily.split(",")[0].replace(/"/g, "")) }; })()`);
     assert.deepEqual(row.names, ["Classic", "Typewriter", "Strong", "Serif", "Neon", "Marker"]);
     assert.deepEqual(row.faces, ["system-ui", "American Typewriter", "Impact", "Didot", "ui-rounded", "Marker Felt"], "each name in itself");
-    assert.equal(new Set(row.tops).size, 1, "one horizontal row");
-    await click(await spotText(".ts-look", "Soft"));
+    await click(await spotText("#style-sheet", "Soft"));
     await until(`document.querySelector('[data-card-id="t-serif-none"]').classList.contains("tsb-soft")`, "Soft applied while editing");
     await shot("desktop-dark-editor-look");
     if (AXE) {
       await js(fs.readFileSync(AXE, "utf8"));
-      const bad = await js<string[]>(`axe.run(document, { runOnly: ["wcag2a", "wcag2aa"] }).then((r) => r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").filter((v) => v.nodes.some((n) => n.target.some((t) => /ts-|tk-btn|studio/.test(String(t))))).map((v) => v.id + ": " + v.nodes.map((n) => n.target.join(" ")).join(", ")))`);
+      const bad = await js<string[]>(`axe.run(document, { runOnly: ["wcag2a", "wcag2aa"] }).then((r) => r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").filter((v) => v.nodes.some((n) => n.target.some((t) => /ts-|tk-btn|studio|style-sheet/.test(String(t))))).map((v) => v.id + ": " + v.nodes.map((n) => n.target.join(" ")).join(", ")))`);
       assert.deepEqual(bad, [], "axe on the look rows and buttons");
     }
     assert.deepEqual(errors, [], "no error on the page");
@@ -349,9 +350,11 @@ describe("overlay looks and button Tinks, in a browser", { skip: BROWSER ? false
         }
         // A button's settings, then a note's look row.
         await openEditor("b-circle");
+        await js(`document.getElementById("studio-style").click()`);
+        await sleep(300);
         await shot(`${tag}-button-settings`);
         await openEditor("t-neon-solid");
-        await js(`(() => { const b = document.getElementById("studio-look"); if (b.getAttribute("aria-pressed") !== "true") b.click(); })()`);
+        await js(`document.getElementById("studio-style").click()`);
         await sleep(300);
         await shot(`${tag}-editor-look`);
       }

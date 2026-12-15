@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
 import { BRAND, VERSION } from "../constants.js";
+import { BACKDROP_FITS } from "../types.js";
 import { CloudRefusal, SIGN_IN_FIRST, cloudStatus, previewPublish, publish, readCloud, unpublish } from "../cli/cloud.js";
 import { DispatchSupervisor, FieldStore } from "../engine/index.js";
 import { ensurePdfPreview, readPdfPageImage } from "./pdf-preview.js";
@@ -648,7 +649,7 @@ export async function startWebServer(opts: {
             filename,
             mimeType,
             buffer,
-            fit: body.fit === "contain" ? "contain" : body.fit === "cover" ? "cover" : undefined,
+            fit: BACKDROP_FITS.find((f) => f === body.fit),
           });
           broadcastUpdate(fieldName);
           const snapshot = enrichWithRuntime(store, fieldName, supervisor);

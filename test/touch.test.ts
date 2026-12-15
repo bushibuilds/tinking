@@ -181,8 +181,8 @@ const FINE_BEFORE = {
   button: 42,
   checklist: [260, 106],
   checkbox: [15, 15],
-  editor: [350, 227],
-  swatch: [22, 22],
+  // 0.20.1: the editor lost its colour and style row (Style has them), so it is shorter.
+  editor: [350, 197],
   save: 30,
 };
 
@@ -681,7 +681,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   it("9. on a short screen the Install dialog scrolls to its last control, its Close always in view", async () => {
     for (const [w, h] of [[375, 667], [320, 568]] as const) {
       await openApp(w, h);
-      await more("Install");
+      await more("Connect AI");
       await until(`!!document.querySelector("dialog.install-dialog[open]")`, "the Install dialog");
       const D = `document.querySelector("dialog.install-dialog")`;
       assert.ok(await js(`${D}.scrollHeight > ${D}.clientHeight + 1`), "the dialog is taller than the screen here");
@@ -718,9 +718,12 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
 
     await tap(await dockAt("Create"));
     await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
-    const dots = await js<Array<[number, number]>>(`[...document.querySelectorAll("#studio-swatches .swatch")].map((b) => [b.getBoundingClientRect().width, b.getBoundingClientRect().height])`);
+    // The colour dots are in Style now (one sheet for the editor and the selection).
+    await tap(await spot("#studio-style"));
+    const dots = await js<Array<[number, number]>>(`[...document.querySelectorAll("#style-sheet .swatch")].map((b) => [b.getBoundingClientRect().width, b.getBoundingClientRect().height])`);
     assert.ok(dots.length >= 6, "the colour dots");
     for (const [dw, dh] of dots) assert.ok(dw >= 40 && dh >= 40, `a colour dot takes ${dw}x${dh}`);
+    await tap(await spot('#style-sheet [aria-label="Close Style"]'));
     await tap(await spot("#studio-cancel"));
 
     await setCamera(300, 60 - 360, 1);
@@ -776,7 +779,6 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     const ed = await js<number[]>(box("#studio-popover"));
     const m2 = {
       editor: [ed[2], ed[3]],
-      swatch: await js(`(() => { const r = document.querySelector("#studio-swatches .swatch").getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })()`),
       save: await js(`Math.round(document.getElementById("studio-save").getBoundingClientRect().height)`),
     };
     assert.deepEqual({ ...m1, ...m2 }, FINE_BEFORE);
@@ -913,7 +915,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       return { list, scrolling };
     })()`);
     // Rules for what is not in the Field: menus, dialogs, the editor, the bars.
-    const OUTSIDE = [".fw-anote-picker-list", "#doc-preview-pre", ".menu", ".menu-list", ".pop-list", ".palette-list", ".slash-menu", "#pill-top-left", "#pill-top-right", "dialog.publish-dialog", "#studio-popover.tight", "#card-action-bar", "dialog.fw-dialog", ".install-dialog .dialog-body", "dialog.install-dialog"];
+    const OUTSIDE = [".fw-anote-picker-list", "#doc-preview-pre", ".menu", ".menu-list", ".pop-list", ".palette-list", ".slash-menu", "#pill-top-left", "#pill-top-right", "dialog.publish-dialog", "#studio-popover.tight", "#card-action-bar", "dialog.fw-dialog", ".install-dialog .dialog-body", "dialog.install-dialog", "#style-sheet"];
     const covered = (s: string) =>
       found.list.includes(s) ||
       found.list.some((l) => {
@@ -1094,8 +1096,9 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     near((await placeOf("long", T))[1]!, wheeled, 1, "the text after the wheel and a tap");
     // A redraw because another part of the Tink changed: its colour.
     await js(`window.__was = ${CARD("long")}`);
-    await tap(await dockAt("Colour"));
-    await tap(await spot('#phone-colors [data-color="sky"]'));
+    await tap(await dockAt("Style"));
+    await tap(await spot('#style-sheet [data-color="sky"]'));
+    await tap(await spot('#style-sheet [aria-label="Close Style"]'));
     await sleep(300);
     assert.equal(await js(`window.__was === ${CARD("long")}`), false, "the colour redrew the Tink");
     near((await placeOf("long", T))[1]!, wheeled, 1, "the text after the Tink was redrawn");
@@ -1762,7 +1765,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       }],
       ["the Install dialog open", async (w) => {
         await press(w, await spot("#phone-more"));
-        await press(w, await spotText("body > .menu", "Install"));
+        await press(w, await spotText("body > .menu", "Connect AI"));
         await until(`!!document.querySelector("dialog.install-dialog[open]")`, "the Install dialog");
         return [195, 820];
       }],
@@ -2027,13 +2030,16 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await openJ9(390, 844);
     await setCamera(30, 140, 1);
     await tap(await inside("note", ".card-line", 0.3, 0.5));
-    await tap(await dockAt("Colour"));
-    await tap(await spot('#phone-colors [data-color="sage"]'));
-    await pans("the dock's Color");
+    await tap(await dockAt("Style"));
+    await tap(await spot('#style-sheet [data-color="sage"]'));
+    await tap(await spot('#style-sheet [aria-label="Close Style"]'));
+    await pans("the dock's Style");
     await tap(await inside("note", ".card-line", 0.3, 0.5));
     await tap(await dockAt("Edit"));
     await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
-    await tap(await spot("#studio-swatches button:nth-child(2)"));
+    await tap(await spot("#studio-style"));
+    await tap(await spot("#style-sheet .swatch:nth-child(2)"));
+    await tap(await spot('#style-sheet [aria-label="Close Style"]'));
     await js(`document.getElementById("studio-textarea").select()`);
     await send("Input.insertText", { text: "/" });
     await until(`!!document.querySelector("#studio-popover .slash-menu")`, "the slash menu");
@@ -2054,7 +2060,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await tap(await spot(".box-colors .swatch:nth-child(3)"));
     await pans("a box's colour dot");
     // A dialog's button.
-    await more("Install");
+    await more("Connect AI");
     await until(`!!document.querySelector("dialog.install-dialog[open]")`, "the Install dialog");
     await tap(await spot("dialog.install-dialog .dialog-head button"));
     await until(`!document.querySelector("dialog.install-dialog[open]")`, "the dialog closed");
@@ -2202,7 +2208,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       assert.ok(box0[1]! + box0[3]! <= h - 4, `the dock sits above the bottom edge (${w}x${h})`);
       await tap(await mid("a"));
       assert.equal(await js(SELECTED), 1, "a tap selects");
-      assert.deepEqual(await js(LABELS), ["Edit", "Wire", "Run", "Attach", "Colour", "Delete"], `a Tink selected (${w}x${h})`);
+      assert.deepEqual(await js(LABELS), ["Edit", "Wire", "Run", "Attach", "Style", "Delete"], `a Tink selected (${w}x${h})`);
       const box1 = await js<number[]>(`(() => { const r = document.getElementById("phone-dock").getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
       assert.deepEqual(box1, box0, `the dock did not move or change size (${w}x${h})`);
       const btns = await js<Array<[string, number, number, boolean, string]>>(`[...document.querySelectorAll("#phone-dock button")].map((b) => [b.textContent, b.getBoundingClientRect().height, b.scrollWidth - b.clientWidth, b.classList.contains("danger"), getComputedStyle(b).color])`);
@@ -2496,7 +2502,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await tap(await spot("#phone-more"));
     await until(`!!document.querySelector("body > .menu")`, "the More menu");
     const rows = await js<string[]>(MENU_ROWS);
-    for (const r of ["Chat", "File or link", "Voice note", "Sketch", "Box", "Redo", "Tidy", "Fit everything", "Install"]) assert.ok(rows.includes(r), `${r} in ${rows}`);
+    for (const r of ["Chat", "File or link", "Voice note", "Sketch", "Box", "Redo", "Tidy", "Fit everything", "Connect AI"]) assert.ok(rows.includes(r), `${r} in ${rows}`);
     assert.ok(await js(`!!document.querySelector('body > .menu [aria-label="Theme"]')`), "the theme");
     await tap(await spotText("body > .menu", "Box"));
     assert.equal(await js(HINT), "Drag to draw a box");

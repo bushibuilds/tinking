@@ -4,6 +4,7 @@
 import { Bytes, createHash } from "./host-browser.js";
 import { sanitizeFilename, storeAssetBuffer } from "./media.js";
 import type { FieldStore } from "./runtime.js";
+import { BACKDROP_FITS } from "../types.js";
 import {
   enrichWithRuntime,
   handleAppAdopt,
@@ -68,7 +69,7 @@ export async function handlePageRequest(store: FieldStore, tool: string, body: R
           filename: str(body.filename) || "background",
           mimeType: str(body.mimeType) || "",
           buffer: new Bytes(buffer) as unknown as Buffer,
-          fit: body.fit === "contain" ? "contain" : body.fit === "cover" ? "cover" : undefined,
+          fit: BACKDROP_FITS.find((f) => f === body.fit),
         });
         return { structuredContent: { ...snap(field), asset } };
       }

@@ -491,7 +491,8 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     const first = fs.readFileSync(path.join(siteDir, "index.html"), "utf8");
     const at = first.indexOf("window.__early=");
     assert.ok(at > 0 && at < first.indexOf("</style>"), "it is in the head, before the styles and the app");
-    assert.match(first.slice(at - 400, at + 60), /#view=@\(\[a-z0-9\]\[a-z0-9-\]\{1,30\}\)\\\/\(\[a-z0-9\]\[a-z0-9-\]\{0,79\}\)\$/);
+    // 0.20.1: the page around the view may add `&theme=dark|light|system`; the ask starts with it too.
+    assert.match(first.slice(at - 400, at + 60), /#view=@\(\[a-z0-9\]\[a-z0-9-\]\{1,30\}\)\\\/\(\[a-z0-9\]\[a-z0-9-\]\{0,79\}\)\(&theme=\\w\+\)\?\$/);
     assert.match(first.slice(at - 400, at + 60), /window\.parent!==window/);
   });
 
@@ -631,7 +632,7 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     assert.deepEqual(dlg, [
       "Open in your own Tinking",
       "Tinking runs on your computer, with the AI you already use. Paste this line in a terminal:",
-      `npx -y tinking open ${ORIGIN}/@tink/demo`,
+      `npx -y https://tinking.app/tinking.tgz open ${ORIGIN}/@tink/demo`,
       "No Tinking yet? That line installs it the first time.",
       [["Copy the line", "btn primary"], ["Close", "btn"]],
     ]);

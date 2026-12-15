@@ -13,7 +13,7 @@
 // A view or edit link's secret exists only in the answer that made it: it is kept in this page's memory for
 // as long as the page is open (to be copied again), never stored, and never shown once the page is gone.
 import type { AskOptions } from "./kit.js";
-import { arrowNav, h } from "./kit.js";
+import { arrowNav, clearable, h } from "./kit.js";
 import type { Visibility } from "./live.js";
 import type { FieldDocument } from "../types.js";
 import type { LocalEngine } from "./transport.js";
@@ -208,7 +208,7 @@ function rows(close: () => void): HTMLElement[] {
   if (me === false) {
     return [
       h("div", { class: "menu-label", text: "Not signed in on this device" }),
-      row("Collective", () => location.assign("/collective")),
+      row("Collective", () => location.assign("/")),
       row("Popular", openPopular),
       row("Docs", () => location.assign("/docs/")),
       row("Sign in", () => location.assign("/signin")),
@@ -218,7 +218,7 @@ function rows(close: () => void): HTMLElement[] {
   const name = me && me.name ? `@${me.name}` : "";
   return [
     h("div", { class: "menu-label", text: name ? `Signed in as ${name}` : "Your account" }),
-    row("Collective", () => location.assign("/collective")),
+    row("Collective", () => location.assign("/")),
     row("Your thoughts", openFields),
     row("Popular", openPopular),
     row("Docs", () => location.assign("/docs/")),
@@ -284,7 +284,7 @@ function openFields(): void {
   make.addEventListener("click", () => (close(), newField()));
   const list = h("div", { class: "chrome-list", role: "list", "aria-label": "Your thoughts" });
   const err = errLine();
-  body.append(h("div", { class: "chrome-row" }, find, make), list, err);
+  body.append(h("div", { class: "chrome-row" }, clearable(find as HTMLInputElement), make), list, err);
   list.append(h("div", { class: "menu-empty", text: "Loading…" }));
   const here = `${host!.live.h}/${host!.live.s}`;
   const draw = () => {
@@ -845,20 +845,6 @@ function openMoved(field: string): void {
   });
 }
 
-function collectiveBack(): void {
-  if (document.getElementById("chrome-collective-back")) return;
-  try {
-    const from = new URLSearchParams(location.search).get("from");
-    if (from !== "collective" && from !== "universe") return;
-  } catch {
-    return;
-  }
-  const back = h("a", { id: "chrome-collective-back", class: "btn chrome-a", href: "/collective", text: "← Collective" });
-  const fieldBtn = document.getElementById("btn-field");
-  if (fieldBtn) fieldBtn.before(back);
-  else document.getElementById("pill-top-left")?.append(back);
-}
-
 export function registerChrome(): void {
   if (window.__tinkingChrome) return;
   const style = document.createElement("style");
@@ -869,12 +855,10 @@ export function registerChrome(): void {
       host = x;
       void whoAmI();
       runnerLine();
-      collectiveBack();
     },
     setupKeep(x) {
       keepHost = x;
       void whoAmI().then(moveAll);
-      collectiveBack();
     },
     keepRows,
     accountRows,

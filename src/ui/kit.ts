@@ -174,3 +174,29 @@ export function arrowNav(container: HTMLElement, rowSelector: string, e: Keyboar
   e.preventDefault();
   return true;
 }
+
+/**
+ * A search field with its ✕ at the end, shown while it has words: a press empties it (the focus stays,
+ * and its input event shows everything again). Escape empties it first; the next Escape is the page's.
+ * Returns the field in its wrap, to be placed where the field was.
+ */
+export function clearable(input: HTMLInputElement): HTMLElement {
+  const x = h("button", { type: "button", class: "srch-x", text: "✕", "aria-label": "Clear search" });
+  const sync = () => (x.hidden = !input.value);
+  input.addEventListener("input", sync);
+  x.addEventListener("pointerdown", (e) => e.preventDefault());
+  x.addEventListener("click", () => {
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.focus();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !input.value) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    x.click();
+  });
+  sync();
+  queueMicrotask(sync);
+  return h("span", { class: "srch" }, input, x);
+}
