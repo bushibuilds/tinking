@@ -681,7 +681,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   it("9. on a short screen the Install dialog scrolls to its last control, its Close always in view", async () => {
     for (const [w, h] of [[375, 667], [320, 568]] as const) {
       await openApp(w, h);
-      await more("Install");
+      await more("Connect AI");
       await until(`!!document.querySelector("dialog.install-dialog[open]")`, "the Install dialog");
       const D = `document.querySelector("dialog.install-dialog")`;
       assert.ok(await js(`${D}.scrollHeight > ${D}.clientHeight + 1`), "the dialog is taller than the screen here");
@@ -1765,7 +1765,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       }],
       ["the Install dialog open", async (w) => {
         await press(w, await spot("#phone-more"));
-        await press(w, await spotText("body > .menu", "Install"));
+        await press(w, await spotText("body > .menu", "Connect AI"));
         await until(`!!document.querySelector("dialog.install-dialog[open]")`, "the Install dialog");
         return [195, 820];
       }],
@@ -2060,7 +2060,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await tap(await spot(".box-colors .swatch:nth-child(3)"));
     await pans("a box's colour dot");
     // A dialog's button.
-    await more("Install");
+    await more("Connect AI");
     await until(`!!document.querySelector("dialog.install-dialog[open]")`, "the Install dialog");
     await tap(await spot("dialog.install-dialog .dialog-head button"));
     await until(`!document.querySelector("dialog.install-dialog[open]")`, "the dialog closed");
@@ -2502,7 +2502,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await tap(await spot("#phone-more"));
     await until(`!!document.querySelector("body > .menu")`, "the More menu");
     const rows = await js<string[]>(MENU_ROWS);
-    for (const r of ["Chat", "File or link", "Voice note", "Sketch", "Box", "Redo", "Tidy", "Fit everything", "Install"]) assert.ok(rows.includes(r), `${r} in ${rows}`);
+    for (const r of ["Chat", "File or link", "Voice note", "Sketch", "Box", "Redo", "Tidy", "Fit everything", "Connect AI"]) assert.ok(rows.includes(r), `${r} in ${rows}`);
     assert.ok(await js(`!!document.querySelector('body > .menu [aria-label="Theme"]')`), "the theme");
     await tap(await spotText("body > .menu", "Box"));
     assert.equal(await js(HINT), "Drag to draw a box");

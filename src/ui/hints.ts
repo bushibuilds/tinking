@@ -115,7 +115,7 @@ export function editorHint(text: string, ctx: HintContext): EditorHint {
 
 export interface StampInfo { sentence: string; action?: { label: string; id: "run" | "stop" | "cancel" | "adopt" | "install" } }
 
-export const NEEDS_INSTALL_SENTENCE = "This Tink runs on your computer. Install Tinking to run it.";
+export const NEEDS_INSTALL_SENTENCE = "This Tink runs on your computer. Connect AI to run it.";
 
 /** The proposal sentence for cards and wires that came from a Field file someone handed us. */
 export const IMPORTED_SENTENCE = "This came from someone else. It will not run until you adopt it.";
@@ -128,7 +128,7 @@ export function proposalSentence(author: string | undefined, who: string, change
 
 export function stampInfo(status: CardStatus | "needs_install", author: string, lastError?: string | null): StampInfo {
   switch (status) {
-    case "needs_install": return { sentence: NEEDS_INSTALL_SENTENCE, action: { label: "Install to run", id: "install" } };
+    case "needs_install": return { sentence: NEEDS_INSTALL_SENTENCE, action: { label: "Connect AI to run", id: "install" } };
     case "ready": return { sentence: "Ready: it runs on the next Run.", action: { label: "Run now", id: "run" } };
     case "queued": return { sentence: "Queued: waiting for its turn to run.", action: { label: "Cancel", id: "cancel" } };
     case "running": return { sentence: "Tinking: working on it now.", action: { label: "Stop", id: "stop" } };

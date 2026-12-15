@@ -8466,7 +8466,7 @@ function paletteActions(): PaletteAction[] {
     { label: "Redo", keys: `${MOD} Shift Z`, run: redo },
     { label: "Toggle theme", run: toggleTheme },
     ...(__SITE__ ? [] : [{ label: paused ? "Resume auto-run" : "Pause auto-run", run: toggleAutoRun }]),
-    ...(__SITE__ ? [{ label: "Install Tinking on your computer", run: openInstallDialog }] : []),
+    ...(__SITE__ ? [{ label: "Connect AI", run: openInstallDialog }] : []),
     { label: "Open a thought file", run: openFieldFile },
     ...(__SITE__ ? [] : [{ label: "Load demo in a new thought", run: () => void loadDemo() }]),
     // No keyboard on a phone: no shortcuts to list.
@@ -8788,7 +8788,7 @@ if (!viewing) {
         again,
         row("Tidy", () => void runTidy(false)),
         row("Fit everything", () => fitAll(true)),
-        ...(__SITE__ && (dock?.on() || window.innerWidth <= 720) ? [row("Install", openInstallDialog)] : []),
+        ...(__SITE__ && (dock?.on() || window.innerWidth <= 720) ? [row("Connect AI", openInstallDialog)] : []),
         ...(__SITE__ ? [] : [row(paused ? "Resume automatic runs" : "Pause automatic runs", toggleAutoRun)]),
         ...(proposalsWaiting ? [row("Adopt all", adoptAll)] : []),
         ...(stepsWaiting ? [row(`Send ${stepsWaiting} step${stepsWaiting === 1 ? "" : "s"} to agent`, sendSteps)] : []),
@@ -9223,8 +9223,8 @@ if (tinkBtn) {
 }
 
 function setupSite(): void {
-  // Install: one quiet pill in the top bar, beside Search (in More on a phone). The local app has none.
-  const install = h("button", { id: "btn-install", class: "btn", type: "button", title: "Install Tinking: run AI Tinks on your computer", text: "Install" });
+  // Connect AI: one quiet pill in the top bar, beside Search (in More on a phone). The local app has none.
+  const install = h("button", { id: "btn-install", class: "btn", type: "button", title: "Connect AI: link the AI you already use to Tinking", text: "Connect AI" });
   install.addEventListener("click", openInstallDialog);
   btnSearch.before(install);
   if ("serviceWorker" in navigator && location.protocol !== "file:" && !LIVE) {

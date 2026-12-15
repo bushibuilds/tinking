@@ -195,7 +195,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
   it("1. the top bar: Tink, the Field's name, then Install, Search and ⋯ pushed right; nothing else; the phone's pill at pointer size", async () => {
     for (const [w, h] of SIZES) {
       await openApp(w, h);
-      assert.deepEqual(await shown("#pill-top-left"), ["Tink", "Alpha note▾", "Install", "Search", "⋯"], `the top bar (${w}x${h})`);
+      assert.deepEqual(await shown("#pill-top-left"), ["Tink", "Alpha note▾", "Connect AI", "Search", "⋯"], `the top bar (${w}x${h})`);
       const g = await js<{ bar: number[]; dock: number[]; heights: number[]; field: number; search: number; install: number; style: string[]; dockStyle: string[] }>(`(() => {
         const r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); };
         const bar = document.getElementById("pill-top-left"), dock = document.getElementById("phone-dock");
@@ -288,8 +288,8 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
     await openApp(390, 844, "notes", { phone: true });
     await js(`document.getElementById("phone-more").click()`);
     await until(`!!document.querySelector("body > .menu")`, "a phone's More");
-    // A phone has Install in More (its top bar has no room); a desk has it in the top bar.
-    const phone = (await js<string[]>(MENU)).filter((r) => r !== "Install");
+    // A phone has Connect AI in More (its top bar has no room); a desk has it in the top bar.
+    const phone = (await js<string[]>(MENU)).filter((r) => r !== "Connect AI");
     await openApp(1280, 800);
     await click(await spotText("#pill-top-left", "⋯"));
     await until(`!!document.querySelector("body > .menu")`, "a desk's More");
@@ -311,7 +311,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
         order.push(await focused());
       }
       const at = (s: string) => order.findIndex((o) => o.startsWith(s));
-      assert.deepEqual(order.slice(0, 5), ["pill-top-left:Tink", "pill-top-left:Alpha note▾", "pill-top-left:Install", "pill-top-left:Search", "pill-top-left:⋯"], `the top bar first (${w}x${h}): ${order}`);
+      assert.deepEqual(order.slice(0, 5), ["pill-top-left:Tink", "pill-top-left:Alpha note▾", "pill-top-left:Connect AI", "pill-top-left:Search", "pill-top-left:⋯"], `the top bar first (${w}x${h}): ${order}`);
       assert.ok(at("canvas-viewport") > 4 && at("canvas-viewport") < at("phone-dock"), `then the Field, then the dock: ${order}`);
       // A ring shows on the focused button.
       const ring = await js<string>(`getComputedStyle(document.activeElement).outlineStyle`);
