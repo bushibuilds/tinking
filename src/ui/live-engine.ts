@@ -45,7 +45,7 @@ interface Pending {
 const MAX_HELD = 500;
 /** A request this long with no answer: the connection is taken as cut (connected, but the Field does not answer). */
 const STALL_MS = 10_000;
-const READS = new Set(["get", "search", "peek_field", "report_heights"]);
+const READS = new Set(["get", "search", "peek_field", "field_faces", "report_heights"]);
 /** What only a computer runs: refused here, as the object refuses it, so nothing says it ran and nothing moves. */
 const RUNS = /^(run_card|cancel_card|follow_up|chat_send|reset_session|set_auto_pause)$/;
 /** Where the copy made while cut off is kept (in memory). */

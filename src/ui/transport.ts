@@ -103,6 +103,8 @@ export interface SyncPayload {
     | "load_demo"
     | "set_box"
     | "create_field"
+    | "field_faces"
+    | "retink_card"
     | "import_field"
     | "import_published"
     | "peek_field"

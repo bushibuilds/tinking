@@ -13,6 +13,7 @@ import {
 } from "./host.js";
 import { sessionSaw } from "./run-sight.js";
 import { anchorOf, cleanDeep } from "./anchor.js";
+import { faceOf, type Face } from "./face.js";
 import { cleanBoxBorder, cleanCollaborator, cleanProvenance, cleanTextStyle, nextBoxBorder, parseFieldBackdrop, type BackdropFit } from "../types.js";
 import {
   BRAND,
@@ -6782,20 +6783,73 @@ export class FieldStore {
     return `${root}-${randomBytes(3).toString("hex")}`;
   }
 
-  /** Creates an empty Field from a name as typed. The id is a free slug; the title is the name. */
-  createField(name: string): { id: string; title: string; doc: FieldDocument } {
+  /**
+   * Creates an empty Field. Named (the AI tools, a portal to a thought not made yet): the id is a free slug and the
+   * title the name. Unnamed (New thought): the id is `f-` and 10 hex, as the cloud's, and it has no title.
+   */
+  createField(name = ""): { id: string; title: string; doc: FieldDocument } {
     const title = name.trim().slice(0, 120);
-    if (!title) throw new FieldRefusal("A thought needs a name.");
-    const id = this.uniqueFieldId(title);
+    let id = title ? this.uniqueFieldId(title) : "";
+    while (!id || this.fieldExists(id)) id = `f-${randomBytes(5).toString("hex")}`;
     assertFieldId(id);
     const doc = withFieldLock(this.dataDir, id, () => {
       if (this.fieldExists(id)) throw new FieldRefusal(`A thought named "${id}" already exists.`);
       const d = this.load(id);
-      d.title = title;
+      if (title) d.title = title;
       return this.writeDoc(d, false, false);
     });
-    this.writeFieldTitle(id, title);
+    if (title) this.writeFieldTitle(id, title);
     return { id, title, doc };
+  }
+
+  /**
+   * Every Field by its anchor's face (point 23 of the design): the thought menu, the pickers and search show these,
+   * newest change first. The stored title is sent only as words to search by, never to be shown.
+   */
+  fieldFaces(): Array<{ id: string; face: Face; tinks: number; updatedAt: string; title?: string }> {
+    const titles = this.readFieldTitles();
+    const out = this.listFields().map((id) => {
+      const doc = this.loadReadOnly(id);
+      const face = doc.cards.length ? faceOf(anchorOf(doc)) : { kind: "empty" as const, words: "Empty thought" };
+      const title = titles[id] ?? doc.title;
+      return { id, face, tinks: doc.cards.length, updatedAt: doc.updatedAt, ...(title ? { title } : {}) };
+    });
+    return out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+  }
+
+  /**
+   * Re-tink between this computer's thoughts: a copy of Tink `cardId` of `from` placed in `to` at (x, y) (else beside
+   * where it was), with its words, style, colour and files (files are shared here: nothing is copied), marked
+   * as re-tinked from where it came. It never runs by itself. Returns the copy.
+   */
+  retinkCard(to: string, from: string, cardId: string, at?: { x?: number; y?: number }): Card {
+    assertFieldId(to);
+    assertFieldId(from);
+    const src = this.loadReadOnly(from).cards.find((c) => c.id === cardId);
+    if (!src) throw new FieldRefusal("That Tink is not there any more.");
+    const m = src.meta ?? {};
+    const pv = m.provenance;
+    const provenance = cleanProvenance({
+      author: pv?.author,
+      originHandle: pv?.originHandle,
+      originField: pv?.originField || from,
+      originCardId: pv?.originCardId || src.id,
+      forkedFromField: from,
+    });
+    const keep = ["attachments", "textStyle", "imageCardMode", "unfurls", "videoAutoplay", "audioTranscript"] as const;
+    const meta: Partial<CardMeta> = {};
+    for (const k of keep) if (m[k] !== undefined) (meta as Record<string, unknown>)[k] = m[k];
+    if (provenance) meta.provenance = provenance;
+    return this.putCard(to, {
+      text: src.text,
+      color: src.color,
+      x: Number.isFinite(at?.x) ? at!.x : src.x + 24,
+      y: Number.isFinite(at?.y) ? at!.y : src.y + 24,
+      w: src.w,
+      h: src.h,
+      meta,
+      author: "user",
+    });
   }
 
   /** Every Field id with its title (the name as typed; the id when it has none). */
@@ -7114,6 +7168,14 @@ export class FieldStore {
     const live = new Set(ids.map((id) => this.fieldPath(id)));
     for (const key of this.searchIndex.keys()) if (!live.has(key)) this.searchIndex.delete(key);
     let sliceStart = Date.now();
+    // A Tink id or a thought id (with or without "#") puts that Tink first: a thought's, its anchor.
+    const exact = q.replace(/^#/, "");
+    for (const id of ids) {
+      const doc = id.toLowerCase() === exact ? this.loadReadOnly(id) : null;
+      const anchor = doc ? anchorOf(doc) : undefined;
+      if (anchor) results.push({ field: id, cardId: anchor.id, kind: "card", x: anchor.x, y: anchor.y, snippet: anchor.text.slice(0, 120) });
+    }
+    const first = new Set(results.map((r) => `${r.field}:${r.cardId}`));
     for (const id of ids) {
       if (results.length >= cap) break;
       if (Date.now() - sliceStart > SEARCH_SLICE_MS) {
@@ -7125,7 +7187,10 @@ export class FieldStore {
       for (const it of entry.items) {
         if (results.length >= cap) break;
         const at = it.lower.indexOf(q);
-        if (at !== -1) {
+        if (it.kind === "card" && it.id.toLowerCase() === exact) {
+          results.unshift({ field: id, cardId: it.id, kind: it.kind, x: it.x, y: it.y, snippet: it.text.slice(0, 120) });
+          first.add(`${id}:${it.id}`);
+        } else if (at !== -1 && !first.has(`${id}:${it.id}`)) {
           results.push({ field: id, cardId: it.id, kind: it.kind, x: it.x, y: it.y, snippet: makeSnippet(it.text, at, q.length) });
         }
       }

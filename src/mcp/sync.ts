@@ -12,6 +12,8 @@ import { buildDocLookupIndex, computeCardTrust, computeWireTrust, type DocLookup
 import { getHarnessCatalog } from "../engine/harnesses.js";
 import { getMacAppleNote, listMacAppleNotes } from "../engine/apple-notes.js";
 import { parseCard } from "../engine/parser.js";
+import { anchorOf } from "../engine/anchor.js";
+import { faceOf } from "../engine/face.js";
 import { PublishRefusal, parsePublished } from "../engine/published.js";
 import type { DispatchSupervisor } from "../engine/supervisor.js";
 import type {
@@ -67,6 +69,8 @@ export interface AppSyncRequest {
     | "load_demo"
     | "set_box"
     | "create_field"
+    | "field_faces"
+    | "retink_card"
     | "import_field"
     | "import_published"
     | "peek_field"
@@ -486,6 +490,7 @@ export async function handleAppSync(
     input.action === "rename_field" ||
     input.action === "duplicate_field" ||
     input.action === "create_field" ||
+    input.action === "retink_card" ||
     input.action === "import_field" ||
     input.action === "import_published"
   ) {
@@ -660,8 +665,8 @@ async function handleAppSyncAction(
       return { ...enrichWithRuntime(store, res.id, supervisor, res.doc), field: res.id };
     }
     case "create_field": {
+      // No name (New thought): the id is f- and 10 hex, and nothing is asked.
       const name = typeof input.to === "string" ? input.to : typeof input.title === "string" ? input.title : "";
-      if (!name.trim()) throw new Error("create_field requires `to` (the name as typed)");
       const res = store.createField(name);
       onFieldChanged?.(res.id);
       return { ...enrichWithRuntime(store, res.id, supervisor, res.doc), field: res.id };
@@ -701,6 +706,17 @@ async function handleAppSyncAction(
       const res = store.deleteField(fieldName);
       onFieldChanged?.(res.next);
       return { ...enrichWithRuntime(store, res.next, supervisor), field: res.next };
+    }
+    case "field_faces": {
+      return { faces: store.fieldFaces() } as unknown as EnrichedFieldSnapshot;
+    }
+    case "retink_card": {
+      // `field` takes the copy; `to` is where it is now (this computer's thoughts only).
+      if (!input.cardId) throw new Error("retink_card requires cardId and to (the thought it is in)");
+      const from = typeof input.to === "string" && input.to ? input.to : fieldName;
+      const card = store.retinkCard(fieldName, from, input.cardId, { x: input.x, y: input.y });
+      onFieldChanged?.(fieldName);
+      return { ...enrichWithRuntime(store, fieldName, supervisor), field: fieldName, cardId: card.id } as EnrichedFieldSnapshot;
     }
     case "search": {
       const results = await store.searchFields(
@@ -744,7 +760,8 @@ async function handleAppSyncAction(
       return {
         exists: true,
         field: target,
-        title: doc.title || target,
+        // The thought by its anchor's face, never a typed name.
+        title: doc.cards.length ? faceOf(anchorOf(doc)).words : "Empty thought",
         cardCount: doc.cards.length,
         boxCount: doc.boxes.length,
         wireCount: doc.wires.length,
