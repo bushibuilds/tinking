@@ -652,6 +652,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
           .enum(["right", "below", "left", "above"])
           .optional()
           .describe("Relative placement direction from nearCardId ('right', 'below', 'left', or 'above')."),
+        anchor: z.boolean().optional().describe("true: this card becomes the anchor, the thought's heading."),
         author: z.string().optional(),
       },
       _meta: INLINE_META,
@@ -672,6 +673,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         author: sanitizeAgentAuthor(args.author, harness),
         origin: word(fieldName),
       });
+      if (args.anchor) store.setAnchor(fieldName, card.id);
       touch(fieldName, "field_put_card", "active", card.id);
       onFieldChanged?.(fieldName);
       const doc = store.load(fieldName);
@@ -842,6 +844,11 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         deleteBoxIds: z.array(z.string()).optional(),
         deleteWireIds: z.array(z.string()).optional(),
         autoLayout: z.boolean().optional(),
+        anchor: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("Make this Tink (its id, one given in this batch included) the anchor: the thought's heading. null puts the default back: the oldest Tink."),
         author: z.string().optional(),
       },
       _meta: INLINE_META,
@@ -857,6 +864,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         deleteBoxIds: args.deleteBoxIds,
         deleteWireIds: args.deleteWireIds,
         autoLayout: args.autoLayout,
+        ...(args.anchor !== undefined ? { anchor: args.anchor } : {}),
         author,
         origin: word(fieldName),
       });
@@ -1376,6 +1384,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
           "set_auto_pause",
           "set_field_defaults",
           "set_backdrop",
+          "set_anchor",
           "chat_send",
           "chat_drop_card",
           "chat_clear",

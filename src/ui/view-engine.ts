@@ -8,7 +8,7 @@ import { handleAppSync, type AppSyncRequest } from "../mcp/sync.js";
 import type { LocalEngine } from "./transport.js";
 import { SLUG, viewInfo, viewKey, viewSay, type ViewTarget } from "./view.js";
 
-const REFUSED = "This is a shared Field: nothing in it can change. Make it yours to change it.";
+const REFUSED = "This is a shared thought: nothing in it can change. Make it yours to change it.";
 /** app_sync actions the view answers, in memory. */
 const READS = new Set(["get", "search", "report_heights"]);
 

@@ -388,6 +388,8 @@ export interface CardMeta {
   textStyle?: TextStyle;
   /** Spatial Git provenance: original author/Field and upstream fork source when pulled or forked. */
   provenance?: TinkProvenance;
+  /** A deep Tink: the space behind it (a Field id, or @handle/field in the cloud), opened with Open. */
+  deep?: string;
   /** Handle (without `@`) of a human collaborator who placed or edited this Tink on a shared Field. */
   collaborator?: string;
   /** Controls whether an image Tink shows only the image ("frameless", default) or the full Tink card ("card"). */
@@ -652,7 +654,7 @@ export interface FieldDocument {
   defaults?: Record<string, FieldHarnessDefault>;
   /** What this Field is laid on: a colour of its own, saved with it and seen by everyone who opens it. */
   backdrop?: FieldBackdrop;
-  /** Optional card id pinned as this Field's Anchor Tink (defaults to the first card in reading order). */
+  /** The Tink the owner chose as this thought's anchor; absent (or gone), the oldest Tink is (engine/anchor.ts). */
   anchorTinkId?: string;
   camera: CameraState;
   cards: Card[];
@@ -805,6 +807,8 @@ export interface BatchOps {
   author?: Author;
   /** As PutCardInput.origin, for the whole batch. */
   origin?: "command" | "model";
+  /** Makes this Tink (an id, one of this batch's included) the anchor; null puts the default back. */
+  anchor?: string | null;
 }
 
 export interface EnrichedFieldSnapshot {
@@ -841,6 +845,8 @@ export interface FieldSyncDelta {
   defaults?: Record<string, FieldHarnessDefault>;
   /** The Field's backdrop after a `set_backdrop`; null when it went back to the default. */
   backdrop?: FieldBackdrop | null;
+  /** The chosen anchor after it changed; null when none is chosen (the oldest Tink is the anchor). */
+  anchorTinkId?: string | null;
   activeDispatches?: string[];
   presence?: AgentPresence[];
   fields?: string[];

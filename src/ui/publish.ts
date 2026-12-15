@@ -145,7 +145,7 @@ export function publishRows(field: string): HTMLElement {
 function keepInCloud(s: CloudState): HTMLElement {
   const at = s.host && /^[a-z0-9.-]+(?::\d+)?$/i.test(s.host) ? s.host : "tinking.app";
   const scheme = /^(127\.0\.0\.1|localhost)(:|$)/.test(at) ? "http" : "https";
-  return h("a", { class: "menu-foot publish-cloud", href: `${scheme}://${at}/signin`, target: "_blank", rel: "noopener noreferrer", text: "Sign in to keep this Field in the cloud" });
+  return h("a", { class: "menu-foot publish-cloud", href: `${scheme}://${at}/signin`, target: "_blank", rel: "noopener noreferrer", text: "Sign in to keep this thought in the cloud" });
 }
 
 function rowsFor(field: string, s: CloudState): HTMLElement[] {
@@ -156,7 +156,7 @@ function rowsFor(field: string, s: CloudState): HTMLElement[] {
   const update = row("Update the link…", () => void openPublishDialog(field, known.get(field) ?? s));
   if (s.link.changed) {
     update.prepend(h("span", { class: "publish-dot", "aria-hidden": "true" }));
-    update.setAttribute("aria-label", "Update the link… (the Field has changed since)");
+    update.setAttribute("aria-label", "Update the link… (it has changed since)");
   }
   return [
     row("Copy link", () => void copyLink(url)),
@@ -177,7 +177,7 @@ function copyLink(url: string): Promise<void> {
 export async function takeDown(field: string): Promise<void> {
   if (!host) return;
   const yes = await host.ask({
-    title: "Take this Field down?",
+    title: "Take this thought down?",
     message: "The link stops working at once.",
     ok: "Take it down",
     cancel: "Cancel",
@@ -242,7 +242,7 @@ function staysHere(r: PublishReport): HTMLElement[] {
     sizeRow("Run history, costs and AI sessions"),
     c > 0 ? sizeRow(`What ${plural(c, "command Tink", "command Tinks")} printed`) : null,
     (r.derivedOutputsLeftOut ?? 0) > 0 ? sizeRow(`What ${plural(r.derivedOutputsLeftOut, "Tink", "Tinks")} made from that`) : null,
-    sizeRow("Every other Field"),
+    sizeRow("Everything else"),
   ].filter((x): x is HTMLElement => x !== null);
 }
 
@@ -298,7 +298,7 @@ export async function openPublishDialog(field: string, state: CloudState): Promi
 function showDialog(field: string, state: CloudState, p: Preview): void {
   const hx = host!;
   const isUpdate = Boolean(state.link);
-  const title = isUpdate ? "Update the link" : "Publish this Field";
+  const title = isUpdate ? "Update the link" : "Publish this thought";
   const url = p.url;
   const site = hostOf(url);
   const prevFocus = document.activeElement as HTMLElement | null;
@@ -319,7 +319,7 @@ function showDialog(field: string, state: CloudState, p: Preview): void {
     h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: "What stays on this computer" }), h("div", { class: "publish-rows" }, ...staysHere(r))),
     ...warningBlocks(r),
     h("label", { class: "publish-check" }, check, h("span", { text: `Also put it on the shelf at ${site}/shelf` })),
-    h("p", { class: "publish-small", text: "You can update it or take it down at any time from the Field menu." }),
+    h("p", { class: "publish-small", text: "You can update it or take it down at any time from the menu." }),
     err,
     // Publish first in the DOM so Enter submits it; CSS shows it on the right.
     h("div", { class: "dialog-actions" }, ok, cancel),
@@ -424,7 +424,7 @@ function loadSvg(svg: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("The picture of the Field could not be read."));
+    img.onerror = () => reject(new Error("The picture of this thought could not be read."));
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   });
 }

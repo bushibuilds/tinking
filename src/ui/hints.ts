@@ -32,7 +32,7 @@ export function scopeChip(s: CardScope): string {
   if (s.mode === "none") return pics ? `Sees nothing else (${pics})` : "Sees nothing else";
   if (s.mode === "wired") return `Sees ${plural(s.count, "wired Tink")}${pics ? ` (${pics})` : ""}`;
   if (s.mode === "box") return `Sees this box (${plural(s.count, "Tink")}${pics ? `, ${pics}` : ""})`;
-  return `Sees the whole Field (${plural(s.count, "Tink")}${pics ? `, ${pics}` : ""})`;
+  return `Sees everything here (${plural(s.count, "Tink")}${pics ? `, ${pics}` : ""})`;
 }
 
 /** Sentence words: "Sees the 5 Tinks in this box." */
@@ -42,7 +42,7 @@ export function scopeSentence(s: CardScope): string {
   if (s.mode === "none") return `Sees nothing else.${also} Wire Tinks in, put it in a box, or add [all] to its first line.`;
   if (s.mode === "wired") return s.count ? `Sees the ${plural(s.count, "Tink")} wired into it.${also}` : `Sees nothing yet: no Tinks are wired in.${also}`;
   if (s.mode === "box") return `Sees the ${plural(s.count, "Tink")} in this box.${also}`;
-  return `Sees the whole Field (${plural(s.count, "Tink")}).${also}`;
+  return `Sees everything here (${plural(s.count, "Tink")}).${also}`;
 }
 
 /** Reads the options at the start of the first line: `[key=value ...]`, one word for what it reads (`[all]`), in one pair of brackets or several. */

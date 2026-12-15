@@ -365,7 +365,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
       else if (mode === "w") fill([[`Kind: ${app.wireKind(st.wire!)}`, () => app.act("kind", [st.wire!]), "p"], ["Reverse", () => app.act("reverse", [st.wire!])], ["Delete", () => app.act("delete", [st.wire!]), "d"]]);
       // The line over the dock: what the next tap does.
       const sel = multi || mode === "m";
-      const line = st.rec ? "Recording a voice note" : st.boxDraw ? "Drag on the Field to draw a box" : st.wiring ? `${on ? "Tap" : "Click"} what to wire it to` : sel ? `${ids.length} Tink${ids.length === 1 ? "" : "s"} selected` : "";
+      const line = st.rec ? "Recording a voice note" : st.boxDraw ? "Drag to draw a box" : st.wiring ? `${on ? "Tap" : "Click"} what to wire it to` : sel ? `${ids.length} Tink${ids.length === 1 ? "" : "s"} selected` : "";
       hint.hidden = !line || !!st.studio || (!on && sel && !st.rec && !st.boxDraw && !st.wiring);
       hintText.textContent = line;
       hintBtn.textContent = st.rec ? "Stop" : st.boxDraw || st.wiring ? "Cancel" : "Done";

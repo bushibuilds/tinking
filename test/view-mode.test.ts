@@ -33,7 +33,7 @@ const BROWSER = BROWSERS.find((p) => fs.existsSync(p));
 const SHOTS = process.env.TINKING_VIEW_SHOTS;
 const CSP_EXPECTED =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://i.ytimg.com; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://open.spotify.com https://w.soundcloud.com https://embed.podcasts.apple.com https://www.openstreetmap.org https://player.vimeo.com https://www.loom.com; object-src 'none'; base-uri 'none'; form-action 'none'";
-const NOT_HERE = "This Field is not here. It may have been taken down.";
+const NOT_HERE = "This thought is not here. It may have been taken down.";
 
 // ---- A picture, made here ----
 function crc32(buf: Buffer): number {
@@ -517,7 +517,7 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     assert.deepEqual(chrome.brand, ["/shelf", "_top"]);
     assert.deepEqual(chrome.by, ["shared by @tink", "/@tink", "_top"]);
     assert.deepEqual(chrome.topRight, ["‹", "8 Tinks", "Walk through →", "Open in my Tinking", "Make it yours"]);
-    assert.deepEqual(chrome.bottomLeft, ["You are viewing a shared Field. Nothing here can run or change until you make it yours.", "Report"]);
+    assert.deepEqual(chrome.bottomLeft, ["You are viewing a shared thought. Nothing here can run or change until you make it yours.", "Report"]);
     assert.deepEqual((chrome.bottomRight as string[]).filter((t) => !/%$/.test(t)), ["−", "+", "Fit"]);
     assert.deepEqual(chrome.hidden, []);
     assert.deepEqual(chrome.editors, []);
@@ -720,7 +720,8 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     assert.ok(toasts.indexOf("Copying…") >= 0 && toasts.indexOf("Copying…") < toasts.indexOf("This copy is yours. It is saved in this browser."), String(toasts));
     assert.equal(await evalIn(page, `location.href`), `${ORIGIN}/app/` + String(await evalIn(page, `location.search`)));
     assert.equal(await evalIn(page, `location.hash`), "");
-    assert.equal(await evalIn(page, `document.querySelector("#btn-field span").textContent`), XSS_TITLE);
+    // The heading is the anchor's first line (the name, which holds the script, is only in the menu).
+    assert.equal(await evalIn(page, `document.querySelector("#btn-field span").textContent`), "What this line does");
     assert.equal(await evalIn(page, `window.__pwned`), undefined);
     // In the browser's own store: the Field, every Tink imported and auto-run paused, and the picture.
     const stored = (await waitFor(() => page, `(async () => {

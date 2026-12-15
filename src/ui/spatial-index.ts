@@ -462,6 +462,10 @@ export class ClientSpatialIndex {
     if (delta.defaults !== undefined) {
       doc.defaults = delta.defaults;
     }
+    if (delta.anchorTinkId !== undefined) {
+      if (delta.anchorTinkId) doc.anchorTinkId = delta.anchorTinkId;
+      else delete doc.anchorTinkId;
+    }
     if (delta.backdrop !== undefined) {
       if (delta.backdrop) doc.backdrop = delta.backdrop;
       else delete doc.backdrop;

@@ -1,4 +1,4 @@
-// The runner on the local app's page: "Run my cloud Fields on this computer" with its switch, and the
+// The runner on the local app's page: "Run my cloud Tinks on this computer" with its switch, and the
 // list "Waiting for your yes". Built on its own into dist/runner.js (scripts/build.mjs), served by
 // `tinking web` at /runner.js and loaded by publish.js (so only once signed in): the page itself carries
 // none of it. It talks only to this computer's own doors (/api/runner, /api/runner/answer), which answer
@@ -82,7 +82,7 @@ function draw(): void {
   const waiting = s.pending.length;
   const pill = el("button", "tkr-pill");
   pill.type = "button";
-  pill.append(el("span", `tkr-dot${s.on && s.connected ? " on" : ""}`), el("span", "", waiting ? `Waiting for your yes (${waiting})` : s.on ? `Runs my cloud Fields` : "Run my cloud Fields here"));
+  pill.append(el("span", `tkr-dot${s.on && s.connected ? " on" : ""}`), el("span", "", waiting ? `Waiting for your yes (${waiting})` : s.on ? `Runs my cloud Tinks` : "Run my cloud Tinks here"));
   pill.addEventListener("click", () => ((open = !open), draw()));
   root.append(pill);
   if (!open && !waiting) return;
@@ -93,11 +93,11 @@ function draw(): void {
   sw.setAttribute("role", "switch");
   sw.checked = s.on;
   sw.addEventListener("change", () => void call("/api/runner", { on: sw.checked }));
-  row.append(el("span", "", "Run my cloud Fields on this computer"), sw);
+  row.append(el("span", "", "Run my cloud Tinks on this computer"), sw);
   panel.append(row);
   panel.append(el("p", "tkr-small", s.on
     ? s.connected ? `On as ${s.name}. Only what you say yes to here runs.` : s.elsewhere ? `On: running in another Tinking on this computer.` : s.error || "Connecting…"
-    : "Off. Turned on, your Fields at tinking.app can ask this computer to run their /ai and /sh Tinks; each asks you here first."));
+    : "Off. Turned on, your thoughts at tinking.app can ask this computer to run their /ai and /sh Tinks; each asks you here first."));
   if (waiting) {
     panel.append(el("div", "tkr-h", "Waiting for your yes"));
     for (const p of s.pending) {
@@ -108,7 +108,7 @@ function draw(): void {
         continue;
       }
       const item = el("div", "tkr-item");
-      item.append(el("div", "", `${v(p.title)} · The Field says it was written by ${v(p.writtenBy)}`));
+      item.append(el("div", "", `${v(p.title)} · It says it was written by ${v(p.writtenBy)}`));
       if ([p.text, p.command ?? "", p.input?.preview ?? "", p.title].some(hasHiddenChars)) item.append(el("div", "tkr-warn", HIDDEN_LINE));
       if (p.command !== undefined) {
         item.append(el("div", "tkr-small", "This command runs on this computer:"), el("pre", "tkr-pre", v(p.command)));
@@ -148,7 +148,7 @@ function draw(): void {
 function trustControls(field: string | null, onDone?: () => void): HTMLElement {
   const box = el("div");
   const where = el("input");
-  where.placeholder = state?.handle ? `${state.handle}/<field id> or its link` : "the Field's address";
+  where.placeholder = state?.handle ? `${state.handle}/<field id> or its link` : "its address";
   where.className = "tkr-small";
   if (field) where.value = field;
   const all = el("input");
@@ -168,7 +168,7 @@ function trustControls(field: string | null, onDone?: () => void): HTMLElement {
     l.append(el("span", "", t), x);
     return l;
   };
-  if (!field) box.append(where, lab(all, "Every Field of mine"));
+  if (!field) box.append(where, lab(all, "Every thought of mine"));
   box.append(lab(sh, "Commands (/sh) too"), lab(len, "How long"), line);
   const btns = el("div", "tkr-btns");
   const go = el("button", "y", "Run without asking");
@@ -186,7 +186,7 @@ function trustControls(field: string | null, onDone?: () => void): HTMLElement {
 function trustAsked(p: Pending): HTMLElement {
   const v = visibleText;
   const item = el("div", "tkr-item");
-  item.append(el("div", "", `Trust asked for: ${v(p.title)} (${v(p.handle)}/${v(p.field)}). From the website, by the Field's owner session.`));
+  item.append(el("div", "", `Trust asked for: ${v(p.title)} (${v(p.handle)}/${v(p.field)}). From the website, by its owner's session.`));
   item.append(trustControls(`${p.handle}/${p.field}`));
   const no = el("button", "", "No");
   no.type = "button";
@@ -201,7 +201,7 @@ function trustPart(s: State): HTMLElement {
   part.append(el("div", "tkr-h", "Run without asking"));
   for (const l of s.trustSaid ?? []) part.append(el("p", "tkr-small", visibleText(l)));
   const btns = el("div", "tkr-btns");
-  const more = el("button", "", trustOpen ? "Close" : "Trust a Field…");
+  const more = el("button", "", trustOpen ? "Close" : "Trust a thought…");
   more.type = "button";
   more.addEventListener("click", () => ((trustOpen = !trustOpen), draw()));
   btns.append(more);

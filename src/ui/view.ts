@@ -42,7 +42,7 @@ export interface ViewApi {
 
 const HANDLE = /^[a-z0-9][a-z0-9-]{1,30}$/;
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
-const NOT_HERE = "This Field is not here. It may have been taken down.";
+const NOT_HERE = "This thought is not here. It may have been taken down.";
 
 function target(kind: "view" | "import"): ViewTarget | null {
   // A view link (sharing) adds `&k=<secret>` after the Field's id: read here, then taken out of the address.
@@ -357,7 +357,7 @@ export function startView(t: ViewTarget, api: ViewApi): void {
     a.append(...Array.from(tinkBtn.childNodes));
     tinkBtn.replaceWith(a);
   }
-  tl.setAttribute("aria-label", "Shared Field");
+  tl.setAttribute("aria-label", "Shared thought");
   // On a phone the title has its own line, and Report goes beside the byline.
   const repTop = h("button", { type: "button", class: "tk-report", text: "Report" });
   repTop.addEventListener("click", () => report(t, api.toast));
@@ -390,7 +390,7 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   bl.removeAttribute("aria-live");
   const rep = h("button", { type: "button", class: "tk-report", text: "Report" });
   rep.addEventListener("click", () => report(t, api.toast));
-  bl.append(v(h("span", { class: "tk-say", text: viewSecret ? "You are viewing a Field shared with you by its link. Nothing here can run or change." : "You are viewing a shared Field. Nothing here can run or change until you make it yours." })), v(rep));
+  bl.append(v(h("span", { class: "tk-say", text: viewSecret ? "You are viewing a thought shared with you by its link. Nothing here can run or change." : "You are viewing a shared thought. Nothing here can run or change until you make it yours." })), v(rep));
 
   // The walk: -1 the whole board, 0..n-1 a Tink, n the whole board after the last.
   const order = info.order.filter((id) => api.rect(id));
@@ -557,10 +557,10 @@ export async function runOpen(
     if (typeof reply.refused === "string") toast(reply.refused);
     else {
       id = typeof reply.field === "string" ? reply.field : null;
-      toast("Opened as a new Field. Adopt its Tinks to let them run.");
+      toast("Opened as a new thought. Adopt its Tinks to let them run.");
     }
   } catch {
-    toast("That link does not hold a Field.");
+    toast("That link does not hold a thought.");
   }
   history.replaceState(history.state, "", location.pathname + location.search);
   return id;

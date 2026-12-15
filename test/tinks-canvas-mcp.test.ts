@@ -290,7 +290,7 @@ describe("Tinks UX, 4-side ports, frameless images, resizing, and AI Field mutat
   });
 
   it("uses Tinks terminology and hides 4-side connector circles until connecting", () => {
-    assert.equal(scopeChip({ mode: "field", count: 12 }), "Sees the whole Field (12 Tinks)");
+    assert.equal(scopeChip({ mode: "field", count: 12 }), "Sees everything here (12 Tinks)");
     assert.equal(scopeChip({ mode: "wired", count: 1 }), "Sees 1 wired Tink");
     assert.equal(scopeSentence({ mode: "box", count: 3 }), "Sees the 3 Tinks in this box.");
 

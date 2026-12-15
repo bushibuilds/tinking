@@ -52,7 +52,7 @@ const RUNS = /^(run_card|cancel_card|follow_up|chat_send|reset_session|set_auto_
 const OFF = "/live-offline";
 const RUNNING = "Running needs a computer, and that is not here yet.";
 /** What a member's page does not send (the object refuses it too): the owner's alone. */
-const OWNERS = /^(rename_field|set_field_defaults|set_backdrop|answer_ask|chat_drop_card|chat_clear|adopt_card|arm_wire|adopt_all)$/;
+const OWNERS = /^(rename_field|set_field_defaults|set_backdrop|set_anchor|answer_ask|chat_drop_card|chat_clear|adopt_card|arm_wire|adopt_all)$/;
 /** What a new thing's id is fixed in, by request. */
 const MADE = /^put_(card|box|wire|stroke)$/;
 const enc = encodeURIComponent;
@@ -283,7 +283,7 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       liveInfo.runs = m.runs && typeof m.runs === "object" ? m.runs : {};
       liveInfo.onChange?.();
     } else if (m.t === "bye") {
-      gone = m.why || "This Field is not here.";
+      gone = m.why || "This thought is not here.";
       // The object closes its side; this side lets go at once too (close() without a code never throws).
       ws?.close();
     }
@@ -394,7 +394,7 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
     // Run, by the owner: a request to the owner's runner (the object keeps it; the computer decides).
     if (tool === "app_run_ui" || (tool === "app_sync" && RUNS.test(String(body.action)) && (isMember() || body.action !== "run_card"))) return Promise.reject(plain(RUNNING));
     if (isMember() && (tool === "app_adopt_and_arm" || OWNERS.test(String(body.action))))
-      return Promise.reject(plain(`Only @${t.h}, who owns this Field, can do that.`));
+      return Promise.reject(plain(`Only @${t.h}, who owns this thought, can do that.`));
     if (!up && body.action === "run_card") return Promise.reject(plain("Offline: press Run again once the connection is back."));
     if (earlyGet && tool === "app_sync" && body.action === "get") {
       const p = earlyGet;

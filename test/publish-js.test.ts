@@ -40,10 +40,10 @@ describe("GET /publish.js", () => {
       assert.equal(ok.type, "text/javascript; charset=utf-8");
       assert.equal(ok.cache, "no-store");
       assert.equal(ok.body, file);
-      assert.ok(ok.body.includes("Publish this Field"));
+      assert.ok(ok.body.includes("Publish this thought"));
       const foreign = await get("/publish.js", `evil.example:${PORT}`);
       assert.equal(foreign.status, 403);
-      assert.ok(!foreign.body.includes("Publish this Field"));
+      assert.ok(!foreign.body.includes("Publish this thought"));
     } finally {
       await srv.close();
       fs.rmSync(tmp, { recursive: true, force: true });

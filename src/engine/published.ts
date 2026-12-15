@@ -8,6 +8,7 @@
 import { BRAND, CARD_COLORS, DEFAULT_AGENT_H, DEFAULT_CARD_H, DEFAULT_CHAT_H, DEFAULT_TERM_H, WIRE_KINDS } from "../constants.js";
 import { parseCard } from "./parser.js";
 import { fieldHeadline } from "./headline.js";
+import { anchorOf, cleanDeep } from "./anchor.js";
 import { cleanBoxBorder, cleanCollaborator, cleanProvenance, cleanTextStyle, parseFieldBackdrop, type BoxBorder, type TextStyle, type TinkProvenance } from "../types.js";
 import type {
   AskOption,
@@ -115,6 +116,7 @@ export interface PublishedUnfurl {
 export interface PublishedCardMeta {
   textStyle?: TextStyle;
   provenance?: TinkProvenance;
+  deep?: string;
   collaborator?: string;
   askOptions?: AskOption[];
   selectedOption?: string | null;
@@ -505,6 +507,8 @@ function cleanMeta(m: unknown): PublishedCardMeta | undefined {
   if (prov) out.provenance = prov;
   const collab = cleanCollaborator(m.collaborator);
   if (collab) out.collaborator = collab;
+  const deep = cleanDeep(m.deep);
+  if (deep) out.deep = deep;
   if (m.videoAutoplay === true) out.videoAutoplay = true;
   const tr = cap(m.audioTranscript, L.transcript);
   if (tr) out.audioTranscript = tr;
@@ -693,7 +697,7 @@ export function publishedFiles(p: PublishedField): string[] {
 const META_KEYS = [
   "askOptions", "selectedOption", "sourceStepId", "sourceTurn", "answerOnField", "farLines", "attachments",
   "unfurls", "measuredH", "measuredTextHash", "measuredHasOutput", "decision", "pinned", "userResized",
-  "userResizedH", "imageCardMode", "textStyle", "provenance", "collaborator", "videoAutoplay", "audioTranscript", "pdfQuote", "chatMessages",
+  "userResizedH", "imageCardMode", "textStyle", "provenance", "deep", "collaborator", "videoAutoplay", "audioTranscript", "pdfQuote", "chatMessages",
 ] as const;
 
 /** What a command Tink, or a result made from one, keeps of its meta: only how it sits on the Field. */
@@ -1038,7 +1042,8 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
     // The title is read from what goes up, never from a result left at home.
     title: oneLine(fieldHeadline({ name: doc.name, title: doc.title, cards: cards as unknown as Card[], wires: doc.wires }).title, L.title),
     ...(doc.backdrop ? { backdrop: doc.backdrop } : {}),
-    ...(doc.anchorTinkId ? { anchorTinkId: doc.anchorTinkId } : {}),
+    // The anchor as it is now (chosen, or the oldest Tink): the Collective shows it for this Field.
+    ...(anchorOf(doc) ? { anchorTinkId: anchorOf(doc)!.id } : {}),
     cards,
     boxes: doc.boxes.map((b: Box) => {
       const border = cleanBoxBorder(b.border);
