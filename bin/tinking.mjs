@@ -18242,7 +18242,7 @@ var require_discriminator = __commonJS({
       error: error40,
       code(cxt) {
         const { gen, data, schema, parentSchema, it } = cxt;
-        const { oneOf } = parentSchema;
+        const { oneOf: oneOf2 } = parentSchema;
         if (!it.opts.discriminator) {
           throw new Error("discriminator: requires discriminator option");
         }
@@ -18251,7 +18251,7 @@ var require_discriminator = __commonJS({
           throw new Error("discriminator: requires propertyName");
         if (schema.mapping)
           throw new Error("discriminator: mapping is not supported");
-        if (!oneOf)
+        if (!oneOf2)
           throw new Error("discriminator: requires oneOf keyword");
         const valid = gen.let("valid", false);
         const tag = gen.const("tag", (0, codegen_1._)`${data}${(0, codegen_1.getProperty)(tagName)}`);
@@ -18279,8 +18279,8 @@ var require_discriminator = __commonJS({
           const oneOfMapping = {};
           const topRequired = hasRequired(parentSchema);
           let tagRequired = true;
-          for (let i = 0; i < oneOf.length; i++) {
-            let sch = oneOf[i];
+          for (let i = 0; i < oneOf2.length; i++) {
+            let sch = oneOf2[i];
             if ((sch === null || sch === void 0 ? void 0 : sch.$ref) && !(0, util_1.schemaHasRulesButRef)(sch, it.self.RULES)) {
               const ref = sch.$ref;
               sch = compile_1.resolveRef.call(it.self, it.schemaEnv.root, it.baseId, ref);
@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.18.0";
+var VERSION = "0.19.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -19876,6 +19876,16 @@ var COMMANDS = [
     example: "/web en.wikipedia.org/wiki/..."
   },
   {
+    name: "button",
+    aliases: ["btn"],
+    kind: "rich",
+    primary: true,
+    summary: "A button that opens a link or a Tink",
+    hint: "The label after /button; on the next line a web address, [[tink:id]] or [[field:name]].",
+    skeleton: "/button |\nhttps://",
+    example: "/button Sign up  https://\u2026"
+  },
+  {
     name: "claude",
     aliases: ["claude-code"],
     kind: "agent",
@@ -20141,7 +20151,7 @@ function parseCardUncached(text) {
     }
   }
   const urls = [];
-  if (text.includes("://")) {
+  if (text.includes("://") && !/^\s*\/(?:button|btn)(?:\s|$)/i.test(text)) {
     const urlSet = /* @__PURE__ */ new Set();
     const urlRegex = /https?:\/\/[^\s)\]>]+/gi;
     let um;
@@ -24079,6 +24089,25 @@ function sweepOldRuns(dataDir, now = Date.now()) {
   }
 }
 
+// src/engine/anchor.ts
+function anchorOf(doc) {
+  const cards = doc.cards;
+  if (doc.anchorTinkId) {
+    for (const c of cards) if (c.id === doc.anchorTinkId) return c;
+  }
+  let best;
+  for (const c of cards) {
+    if (!best || (c.createdAt || "~") < (best.createdAt || "~")) best = c;
+  }
+  return best;
+}
+var DEEP_RE = /^(?:@[a-z0-9][a-z0-9-]{1,30}\/)?[a-z0-9][a-z0-9_-]{0,79}$/;
+function cleanDeep(v2) {
+  if (typeof v2 !== "string") return void 0;
+  const t = v2.trim().toLowerCase();
+  return DEEP_RE.test(t) ? t : void 0;
+}
+
 // src/types.ts
 var BOX_BORDER_CHOICES = {
   line: ["solid", "dashed", "dotted", "none"],
@@ -24133,6 +24162,11 @@ function parseFieldBackdrop(value) {
   const fit = o?.fit === "cover" || o?.fit === "contain" ? o.fit : void 0;
   return { color, assetId: id, ...fit ? { fit } : {} };
 }
+var TEXT_PRESETS = ["classic", "typewriter", "strong", "serif", "neon", "marker"];
+var TEXT_BGS = ["solid", "soft", "outline"];
+var BUTTON_SHAPES = ["pill", "rounded", "square", "circle"];
+var HEX6 = /^#[0-9a-fA-F]{6}$/;
+var oneOf = (all, v2) => all.includes(v2) ? v2 : void 0;
 function cleanTextStyle(v2) {
   if (!v2 || typeof v2 !== "object") return void 0;
   const t = v2;
@@ -24142,8 +24176,34 @@ function cleanTextStyle(v2) {
   if (t.weight === "normal" || t.weight === "bold") out.weight = t.weight;
   if (typeof t.italic === "boolean") out.italic = t.italic;
   if (t.align === "left" || t.align === "center" || t.align === "right") out.align = t.align;
-  if (typeof t.color === "string" && /^#[0-9a-fA-F]{6}$/.test(t.color)) out.color = t.color.toLowerCase();
+  if (typeof t.color === "string" && HEX6.test(t.color)) out.color = t.color.toLowerCase();
+  const preset = oneOf(TEXT_PRESETS, t.preset);
+  if (preset) out.preset = preset;
+  const bg = oneOf(TEXT_BGS, t.bg);
+  if (bg) out.bg = bg;
+  if (typeof t.fill === "string" && HEX6.test(t.fill)) out.fill = t.fill.toLowerCase();
+  const shape = oneOf(BUTTON_SHAPES, t.shape);
+  if (shape) out.shape = shape;
   return Object.keys(out).length ? out : void 0;
+}
+function parseButton(text) {
+  const m2 = /^\s*\/(?:button|btn)(?:[ \t]+([^\n]*))?(?:\n([\s\S]*))?$/i.exec(text);
+  if (!m2) return null;
+  const label = (m2[1] ?? "").trim();
+  const raw = (m2[2] ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  if (!raw) return { label, link: null };
+  const tk = /^\[\[tink:([A-Za-z0-9_.:-]{1,80})\]\]$/.exec(raw);
+  if (tk) return { label, link: { kind: "tink", id: tk[1] } };
+  const fd = /^\[\[field:((?:@[a-z0-9][a-z0-9-]{1,30}\/)?[a-zA-Z0-9_-]{1,80})\]\]$/.exec(raw);
+  if (fd) return { label, link: { kind: "field", to: fd[1] } };
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : /^[^\s/:]+\.[a-z]{2,}(?:[/?#]\S*)?$/i.test(raw) ? `https://${raw}` : "";
+  try {
+    const u2 = new URL(withScheme);
+    if ((u2.protocol === "https:" || u2.protocol === "http:") && u2.hostname) return { label, link: { kind: "web", url: u2.href } };
+    if (u2.protocol === "mailto:" && u2.pathname.includes("@")) return { label, link: { kind: "web", url: u2.href } };
+  } catch {
+  }
+  return { label, link: null, refused: "A button opens only web (https, http) and mailto links, a Tink or a Field." };
 }
 var HANDLE_CLEAN_RE = /^@?([a-zA-Z0-9][a-zA-Z0-9-]{1,30})$/;
 var FIELD_CLEAN_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
@@ -24405,15 +24465,32 @@ function syncBoxMembership(doc) {
   }
   return doc;
 }
+function holdLocked(doc, fn) {
+  const cs = doc.cards.filter((c) => c.locked).map((c) => [c, c.x, c.y, c.w, c.h]);
+  const bs = doc.boxes.filter((b) => b.locked).map((b) => [b, b.x, b.y, b.w, b.h]);
+  const out = fn();
+  for (const [b, x, y, w2, h2] of bs) {
+    const dx = x - b.x, dy = y - b.y;
+    if (dx || dy) {
+      for (const c of doc.cards) if (c.boxId === b.id) {
+        c.x += dx;
+        c.y += dy;
+      }
+    }
+    Object.assign(b, { x, y, w: w2, h: h2 });
+  }
+  for (const [c, x, y, w2, h2] of cs) Object.assign(c, { x, y, w: w2, h: h2 });
+  return out;
+}
 function moveBoxWithMembers(doc, boxId, newX, newY) {
   const box = doc.boxes.find((b) => b.id === boxId);
-  if (!box) return doc;
+  if (!box || box.locked) return doc;
   const dx = newX - box.x;
   const dy = newY - box.y;
   box.x = newX;
   box.y = newY;
   for (const card of doc.cards) {
-    if (card.boxId === boxId) {
+    if (card.boxId === boxId && !card.locked) {
       card.x += dx;
       card.y += dy;
     }
@@ -24424,7 +24501,7 @@ function rectsViolateClearance(ax, ay, aw, ah, bx, by, bw, bh, padX, padY) {
   return !(ax + aw + padX <= bx || bx + bw + padX <= ax || ay + ah + padY <= by || by + bh + padY <= ay);
 }
 function isPinned(card) {
-  return Boolean(card?.meta?.pinned);
+  return Boolean(card?.meta?.pinned || card?.locked);
 }
 function nudgeClear(mover, msz, other, osz, gapX, gapY) {
   const dxRight = Math.ceil(other.x + osz.w + gapX - mover.x);
@@ -24437,7 +24514,7 @@ function settleBoxRespectingPins(box, members, sizes2, cardOrder, padX, padTop, 
     (a, b) => (cardOrder.get(a.id) ?? 0) - (cardOrder.get(b.id) ?? 0)
   );
   const moved = /* @__PURE__ */ new Set();
-  const strict = (c) => isPinned(c) && !moved.has(c.id);
+  const strict = (c) => c.locked || isPinned(c) && !moved.has(c.id);
   for (let pass = 0; pass < 12; pass++) {
     let any2 = false;
     for (let i = 0; i < ordered.length; i++) {
@@ -24450,7 +24527,7 @@ function settleBoxRespectingPins(box, members, sizes2, cardOrder, padX, padTop, 
         const gx = bothStrict ? 0 : minGapX;
         const gy = bothStrict ? 0 : minGapY;
         if (!rectsViolateClearance(a.x, a.y, sa.w, sa.h, b.x, b.y, sb.w, sb.h, gx, gy)) continue;
-        const mover = strict(b) && !strict(a) ? a : b;
+        const mover = strict(b) && !strict(a) || b.locked && !a.locked ? a : b;
         const other = mover === a ? b : a;
         nudgeClear(mover, sizes2.get(mover.id), other, sizes2.get(other.id), minGapX, minGapY);
         moved.add(mover.id);
@@ -24477,6 +24554,9 @@ function settleBoxRespectingPins(box, members, sizes2, cardOrder, padX, padTop, 
   }
 }
 function packAndFitBoxes(doc, tightFit = false) {
+  return holdLocked(doc, () => packAndFitBoxesRaw(doc, tightFit));
+}
+function packAndFitBoxesRaw(doc, tightFit = false) {
   const padX = 26;
   const padTop = 50;
   const padBottom = 28;
@@ -24772,6 +24852,9 @@ function moveObstacle(obs, newX, newY) {
   }
 }
 function resolveSingleCardOverlap(doc, targetCardId, opts) {
+  return holdLocked(doc, () => resolveSingleCardOverlapRaw(doc, targetCardId, opts));
+}
+function resolveSingleCardOverlapRaw(doc, targetCardId, opts) {
   const target = doc.cards.find((c) => c.id === targetCardId);
   if (!target) return doc;
   const padX = opts?.padX ?? 36;
@@ -24858,6 +24941,9 @@ function resolveSingleCardOverlap(doc, targetCardId, opts) {
   return doc;
 }
 function resolveFieldOverlaps(doc, opts) {
+  return holdLocked(doc, () => resolveFieldOverlapsRaw(doc, opts));
+}
+function resolveFieldOverlapsRaw(doc, opts) {
   if (doc.cards.length > 2e3) {
     return doc;
   }
@@ -24908,7 +24994,8 @@ function resolveFieldOverlaps(doc, opts) {
   const cardOrder = /* @__PURE__ */ new Map();
   for (let i = 0; i < doc.cards.length; i++) cardOrder.set(doc.cards[i].id, i);
   const movedPinned = /* @__PURE__ */ new Set();
-  const strictPinned = (o) => o.kind === "card" && isPinned(o.card) && !movedPinned.has(o.id);
+  const held = (o) => o.kind === "card" ? Boolean(o.card?.locked) : Boolean(o.box?.locked || o.members?.some((m2) => m2.locked));
+  const strictPinned = (o) => held(o) || o.kind === "card" && isPinned(o.card) && !movedPinned.has(o.id);
   const useGrid = obstacles.length > 48;
   const grid = useGrid ? new SpatialHashGrid(512) : null;
   if (grid) {
@@ -24943,9 +25030,10 @@ function resolveFieldOverlaps(doc, opts) {
         const pinB = strictPinned(B);
         if (pinA || pinB) {
           let mover = B;
-          if (pinB && !pinA) mover = A2.kind === "card" ? A2 : B;
+          if (held(A2) && held(B)) continue;
+          if (pinB && !pinA) mover = A2.kind === "card" || held(B) ? A2 : B;
           else if (pinA && pinB) {
-            mover = (cardOrder.get(A2.id) ?? 0) > (cardOrder.get(B.id) ?? 0) ? A2 : B;
+            mover = held(A2) ? B : held(B) ? A2 : (cardOrder.get(A2.id) ?? 0) > (cardOrder.get(B.id) ?? 0) ? A2 : B;
           }
           const moverPinned = strictPinned(mover);
           const gx = moverPinned ? 0 : reqX;
@@ -25090,6 +25178,9 @@ function reflowBox(doc, box) {
   }
 }
 function autoLayoutField(doc, order = []) {
+  return holdLocked(doc, () => autoLayoutFieldRaw(doc, order));
+}
+function autoLayoutFieldRaw(doc, order = []) {
   const rank = new Map(order.map((id, i) => [id, i]));
   const byOrder = (a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9);
   for (const c of doc.cards) {
@@ -25951,6 +26042,8 @@ function cleanMeta(m2) {
   if (prov) out.provenance = prov;
   const collab = cleanCollaborator(m2.collaborator);
   if (collab) out.collaborator = collab;
+  const deep = cleanDeep(m2.deep);
+  if (deep) out.deep = deep;
   if (m2.videoAutoplay === true) out.videoAutoplay = true;
   const tr = cap(m2.audioTranscript, L.transcript);
   if (tr) out.audioTranscript = tr;
@@ -26132,6 +26225,7 @@ var META_KEYS = [
   "imageCardMode",
   "textStyle",
   "provenance",
+  "deep",
   "collaborator",
   "videoAutoplay",
   "audioTranscript",
@@ -26380,7 +26474,8 @@ function toPublished(doc) {
     // The title is read from what goes up, never from a result left at home.
     title: oneLine(fieldHeadline({ name: doc.name, title: doc.title, cards, wires: doc.wires }).title, L.title),
     ...doc.backdrop ? { backdrop: doc.backdrop } : {},
-    ...doc.anchorTinkId ? { anchorTinkId: doc.anchorTinkId } : {},
+    // The anchor as it is now (chosen, or the oldest Tink): the Collective shows it for this Field.
+    ...anchorOf(doc) ? { anchorTinkId: anchorOf(doc).id } : {},
     cards,
     boxes: doc.boxes.map((b) => {
       const border = cleanBoxBorder(b.border);
@@ -26701,7 +26796,7 @@ function snapshotName() {
   lastSnapshotMs = Math.max(Date.now(), lastSnapshotMs + 1);
   return `${lastSnapshotMs}-${randomBytes(3).toString("hex")}.json`;
 }
-var NOT_A_FIELD = "This file is not a Tinking Field.";
+var NOT_A_FIELD = "This file is not a Tinking file.";
 var IMPORT_LIMITS = {
   maxCards: 5e4,
   maxBoxes: 1e4,
@@ -26819,7 +26914,7 @@ function parseFieldFile(raw, opts = {}) {
   const jBoxes = Array.isArray(j2.boxes) ? j2.boxes : [];
   const jWires = Array.isArray(j2.wires) ? j2.wires : [];
   if (j2.cards.length > L2.maxCards || jBoxes.length > L2.maxBoxes || jWires.length > L2.maxWires) {
-    throw new FieldRefusal(`${NOT_A_FIELD} It has more cards, boxes or wires than a Field can hold.`);
+    throw new FieldRefusal(`${NOT_A_FIELD} It has more cards, boxes or wires than a thought can hold.`);
   }
   const num2 = (v2) => typeof v2 === "number" && Number.isFinite(v2);
   const str2 = (v2) => typeof v2 === "string";
@@ -26882,6 +26977,8 @@ function parseFieldFile(raw, opts = {}) {
     if (prov) meta.provenance = prov;
     const collab = cleanCollaborator(m2?.collaborator);
     if (collab) meta.collaborator = collab;
+    const deep = cleanDeep(m2?.deep);
+    if (deep) meta.deep = deep;
     const was = oldCard.get(String(c.id))?.meta;
     const outputOrigin = originOf(m2?.outputOrigin);
     if (outputOrigin) meta.outputOrigin = outputOrigin;
@@ -26959,6 +27056,7 @@ function parseFieldFile(raw, opts = {}) {
     updatedAt: isoOr(j2.updatedAt, now),
     // A stranger's Field never starts AI runs on its own; the person turns them back on.
     ...trusted ? j2.autoDispatchPaused === true ? { autoDispatchPaused: true } : {} : { autoDispatchPaused: true },
+    ...str2(j2.anchorTinkId) && cardIds.has(j2.anchorTinkId) ? { anchorTinkId: j2.anchorTinkId } : {},
     camera,
     cards,
     boxes,
@@ -27059,7 +27157,7 @@ function buildConditionCtx(flowInput, card) {
 }
 var FieldRefusal = class extends Error {
 };
-var RENAME_WHILE_RUNNING = "This Field has a run in progress. Stop it or wait, then rename.";
+var RENAME_WHILE_RUNNING = "This thought has a run in progress. Stop it or wait, then rename.";
 var PAUSED_HELD_NOTICE = "Auto-run is paused on this Field, so this was not run. The person can resume it with the Auto-run switch, or press Run on it.";
 var NO_INPUT_NOTICE = "No input. Wire a data card into this one.";
 function isInputWireKind(kind) {
@@ -28222,6 +28320,13 @@ function dropDecision(card) {
     card.meta = rest;
   }
 }
+var lockedSay = (id) => `Card is locked: ${id}. The person locked it so it stays where it is: do not move or change it (put locked: false only if they ask you to unlock it).`;
+function holdBox(box, input) {
+  if (!box.locked || input.locked === false) return input;
+  const moved = ["x", "y", "w", "h"].some((k2) => input[k2] !== void 0 && input[k2] !== box[k2]);
+  if (moved && input.author && input.author !== "user") throw new Error(`Box is locked: ${box.id}. The person locked it so it stays where it is.`);
+  return { ...input, x: void 0, y: void 0, w: void 0, h: void 0 };
+}
 function agentMark(author, origin) {
   return author !== void 0 && author !== "user" ? origin ?? "command" : void 0;
 }
@@ -28857,6 +28962,13 @@ var FieldStore = class {
       clearProvenance = !cleaned;
       input = { ...input, meta: { ...meta, ...cleaned ? { provenance: cleaned } : {} } };
     }
+    let clearDeep = false;
+    if (input.meta && "deep" in input.meta) {
+      const { deep, ...meta } = input.meta;
+      const cleaned = cleanDeep(deep);
+      clearDeep = !cleaned;
+      input = { ...input, meta: { ...meta, ...cleaned ? { deep: cleaned } : {} } };
+    }
     let clearCollaborator = false;
     if (input.meta && "collaborator" in input.meta) {
       const { collaborator, ...meta } = input.meta;
@@ -28877,9 +28989,10 @@ var FieldStore = class {
       const existingIdx = input.id ? doc.cards.findIndex((c) => c.id === input.id) : -1;
       let existing = existingIdx !== -1 ? doc.cards[existingIdx] : void 0;
       if (existing) {
-        if (existing.locked && input.author && input.author !== "user") {
-          throw new Error(`Card is locked: ${existing.id}`);
+        if (existing.locked && input.author && input.author !== "user" && input.locked !== false) {
+          throw new Error(lockedSay(existing.id));
         }
+        if (existing.locked && input.locked !== false) input = { ...input, x: void 0, y: void 0, w: void 0, h: void 0 };
         if (fastCow) {
           existing = {
             ...existing,
@@ -28901,7 +29014,7 @@ var FieldStore = class {
         if (input.y !== void 0) existing.y = input.y;
         if (input.w !== void 0) {
           existing.w = input.w;
-        } else if (textChanged && !existing.meta?.userResized) {
+        } else if (textChanged && !existing.meta?.userResized && !existing.locked) {
           if (parsed.kind === "agent" && existing.w <= DEFAULT_CARD_W) {
             existing.w = DEFAULT_AGENT_W;
           } else if (parsed.kind === "chat" && existing.w < 360) {
@@ -28919,6 +29032,7 @@ var FieldStore = class {
           if (clearTextStyle) delete existing.meta.textStyle;
           if (clearProvenance) delete existing.meta.provenance;
           if (clearCollaborator) delete existing.meta.collaborator;
+          if (clearDeep) delete existing.meta.deep;
           if (typeof input.meta.audioTranscript === "string" && existing.meta.attachments) {
             const tr = input.meta.audioTranscript.trim();
             existing.meta.attachments = existing.meta.attachments.map(
@@ -29014,6 +29128,7 @@ var FieldStore = class {
       const doc = this.load(fieldName);
       if (mode === "relayout") {
         autoLayoutField(doc, order);
+        if (doc.cards.some((c) => c.locked)) resolveFieldOverlaps(doc);
       } else {
         resolveFieldOverlaps(doc);
       }
@@ -29058,6 +29173,7 @@ var FieldStore = class {
         throw new Error(`Card not found: ${cardId}`);
       }
       const prev = ro.cards[idx];
+      if (prev.locked) return prev;
       const nextUserResized = resizeOpts?.userResized !== void 0 ? resizeOpts.userResized : w2 !== void 0 && w2 !== prev.w ? true : prev.meta?.userResized;
       const nextUserResizedH = resizeOpts?.userResizedH !== void 0 ? resizeOpts.userResizedH : prev.meta?.userResizedH;
       const nextMeta = {
@@ -29123,6 +29239,7 @@ var FieldStore = class {
       const doc = this.load(fieldName);
       const existing = input.id ? doc.boxes.find((b) => b.id === input.id) : void 0;
       if (existing) {
+        input = holdBox(existing, input);
         existing.title = input.title;
         if (input.x !== void 0) existing.x = input.x;
         if (input.y !== void 0) existing.y = input.y;
@@ -29158,6 +29275,7 @@ var FieldStore = class {
       if (!box) {
         throw new Error(`Box not found: ${boxId}`);
       }
+      if (box.locked) return box;
       moveBoxWithMembers(doc, boxId, x, y);
       if (w2 !== void 0) box.w = w2;
       if (h2 !== void 0) box.h = h2;
@@ -29312,11 +29430,19 @@ var FieldStore = class {
     return this.asAgent(agentMark(agent, ops.origin), () => withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
       this.applyBatch(doc, ops);
+      if (ops.anchor !== void 0) {
+        if (ops.anchor !== null && !doc.cards.some((c) => c.id === ops.anchor)) throw new Error(`No Tink ${ops.anchor} here to make the anchor`);
+        if (ops.anchor) doc.anchorTinkId = ops.anchor;
+        else delete doc.anchorTinkId;
+      }
       return this.save(doc, true);
     }), (ops.author ?? "user") === "user", ops.author === "user");
   }
   /** The changes of a batch, made to a Field that is already loaded and locked. The caller saves. */
   applyBatch(doc, ops) {
+    if (ops.cards?.some((c) => c.meta && "textStyle" in c.meta)) {
+      ops = { ...ops, cards: ops.cards.map((c) => c.meta && "textStyle" in c.meta ? { ...c, meta: { ...c.meta, textStyle: cleanTextStyle(c.meta.textStyle) } } : c) };
+    }
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const defaultAuthor = ops.author ?? "user";
     if (ops.author && ops.author !== "user") {
@@ -29352,11 +29478,12 @@ var FieldStore = class {
       for (const input of ops.boxes) {
         const existing = input.id ? doc.boxes.find((b) => b.id === input.id) : void 0;
         if (existing) {
+          const held = holdBox(existing, { ...input, author: input.author ?? ops.author });
           existing.title = input.title;
-          if (input.x !== void 0) existing.x = input.x;
-          if (input.y !== void 0) existing.y = input.y;
-          if (input.w !== void 0) existing.w = input.w;
-          if (input.h !== void 0) existing.h = input.h;
+          if (held.x !== void 0) existing.x = held.x;
+          if (held.y !== void 0) existing.y = held.y;
+          if (held.w !== void 0) existing.w = held.w;
+          if (held.h !== void 0) existing.h = held.h;
           if (input.color !== void 0) existing.color = input.color;
           if (input.locked !== void 0) existing.locked = input.locked;
           if (input.border !== void 0) setBoxBorder(existing, input.border);
@@ -29385,9 +29512,10 @@ var FieldStore = class {
         const existing = input.id ? doc.cards.find((c) => c.id === input.id) : void 0;
         if (existing) {
           const effAuthor = input.author ?? ops.author;
-          if (existing.locked && effAuthor && effAuthor !== "user") {
-            throw new Error(`Card is locked: ${existing.id}`);
+          if (existing.locked && effAuthor && effAuthor !== "user" && input.locked !== false) {
+            throw new Error(lockedSay(existing.id));
           }
+          const hold = existing.locked && input.locked !== false;
           if (existing.text !== input.text) {
             applyCardTextChange(existing, input.text);
             if ((effAuthor ?? defaultAuthor) === "user") {
@@ -29397,17 +29525,17 @@ var FieldStore = class {
               existing.adoptedHash = null;
             }
           }
-          if (input.x !== void 0) existing.x = input.x;
-          if (input.y !== void 0) existing.y = input.y;
-          if (input.w !== void 0) existing.w = input.w;
-          if (input.h !== void 0) existing.h = input.h;
+          if (input.x !== void 0 && !hold) existing.x = input.x;
+          if (input.y !== void 0 && !hold) existing.y = input.y;
+          if (input.w !== void 0 && !hold) existing.w = input.w;
+          if (input.h !== void 0 && !hold) existing.h = input.h;
           if (input.color !== void 0) existing.color = input.color;
           if (input.boxId !== void 0) existing.boxId = input.boxId;
           if (input.locked !== void 0) existing.locked = input.locked;
           if (input.meta) {
             existing.meta = { ...existing.meta ?? {}, ...input.meta };
           }
-          if (input.x !== void 0 && input.y !== void 0) {
+          if (input.x !== void 0 && input.y !== void 0 && !hold) {
             existing.meta = { ...existing.meta ?? {}, pinned: true };
           }
           existing.updatedAt = now;
@@ -31505,6 +31633,17 @@ ${excerpts.join("\n\n")}` : {
       return this.save(doc, false);
     });
   }
+  /** Makes a Tink the anchor of this thought; null puts the default back (the oldest Tink). Undoable. */
+  setAnchor(fieldName, cardId) {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      if (cardId !== null && !doc.cards.some((c) => c.id === cardId)) throw new Error(`No Tink ${cardId} here to make the anchor`);
+      if ((doc.anchorTinkId ?? null) === cardId) return doc;
+      if (cardId) doc.anchorTinkId = cardId;
+      else delete doc.anchorTinkId;
+      return this.save(doc, true);
+    });
+  }
   /** Gives the Field a backdrop of its own, or with null takes it back to the default. */
   setBackdrop(fieldName, backdrop) {
     return withFieldLock(this.dataDir, fieldName, () => {
@@ -31709,11 +31848,11 @@ ${excerpts.join("\n\n")}` : {
   /** Creates an empty Field from a name as typed. The id is a free slug; the title is the name. */
   createField(name) {
     const title = name.trim().slice(0, 120);
-    if (!title) throw new FieldRefusal("A Field needs a name.");
+    if (!title) throw new FieldRefusal("A thought needs a name.");
     const id = this.uniqueFieldId(title);
     assertFieldId(id);
     const doc = withFieldLock(this.dataDir, id, () => {
-      if (this.fieldExists(id)) throw new FieldRefusal(`A Field named "${id}" already exists.`);
+      if (this.fieldExists(id)) throw new FieldRefusal(`A thought named "${id}" already exists.`);
       const d2 = this.load(id);
       d2.title = title;
       return this.writeDoc(d2, false, false);
@@ -31749,7 +31888,7 @@ ${excerpts.join("\n\n")}` : {
   retitleField(id, to) {
     assertFieldId(id);
     const title = to.trim().slice(0, 120);
-    if (!title) throw new FieldRefusal("A Field needs a name.");
+    if (!title) throw new FieldRefusal("A thought needs a name.");
     if (!this.fieldExists(id)) throw new Error(`No Field named ${id}.`);
     const doc = withFieldLock(this.dataDir, id, () => {
       const d2 = this.load(id);
@@ -31762,7 +31901,7 @@ ${excerpts.join("\n\n")}` : {
   renameField(fromId, to) {
     assertFieldId(fromId);
     const title = to.trim().slice(0, 120);
-    if (!title) throw new FieldRefusal("A Field needs a name.");
+    if (!title) throw new FieldRefusal("A thought needs a name.");
     if (!this.fieldExists(fromId)) throw new Error(`No Field named ${fromId}.`);
     const toId = slugifyFieldName(title);
     assertFieldId(toId);
@@ -31771,13 +31910,13 @@ ${excerpts.join("\n\n")}` : {
     }
     if (toId === fromId) return this.retitleField(fromId, title);
     if (this.fieldExists(toId)) {
-      throw new FieldRefusal(`A Field named "${toId}" already exists.`);
+      throw new FieldRefusal(`A thought named "${toId}" already exists.`);
     }
     const doc = withFieldLock(
       this.dataDir,
       fromId,
       () => withFieldLock(this.dataDir, toId, () => {
-        if (this.fieldExists(toId)) throw new FieldRefusal(`A Field named "${toId}" already exists.`);
+        if (this.fieldExists(toId)) throw new FieldRefusal(`A thought named "${toId}" already exists.`);
         const d2 = this.load(fromId);
         d2.name = toId;
         d2.title = title;
@@ -31830,7 +31969,7 @@ ${excerpts.join("\n\n")}` : {
     const toId = this.uniqueFieldId(title);
     assertFieldId(toId);
     const doc = withFieldLock(this.dataDir, toId, () => {
-      if (this.fieldExists(toId)) throw new FieldRefusal(`A Field named "${toId}" already exists.`);
+      if (this.fieldExists(toId)) throw new FieldRefusal(`A thought named "${toId}" already exists.`);
       const copy = cloneDocForMutation(src);
       copy.name = toId;
       copy.title = title;
@@ -31926,7 +32065,7 @@ ${excerpts.join("\n\n")}` : {
     const n2 = id.match(/-(\d+)$/);
     if (n2 && id !== slugifyFieldName(title)) title = `${title} ${n2[1]}`;
     const doc = withFieldLock(this.dataDir, id, () => {
-      if (this.fieldExists(id)) throw new FieldRefusal(`A Field named "${id}" already exists.`);
+      if (this.fieldExists(id)) throw new FieldRefusal(`A thought named "${id}" already exists.`);
       src.name = id;
       src.title = title;
       src.revision = 0;
@@ -32356,12 +32495,14 @@ ${excerpts.join("\n\n")}` : {
     lines.push(
       `Cards: ${doc.cards.length} | Boxes: ${doc.boxes.length} | Wires: ${doc.wires.length} | Updated: ${doc.updatedAt}`
     );
+    const anchor = anchorOf(doc);
+    if (anchor) lines.push(`Anchor: \`${anchor.id}\` (${doc.anchorTinkId === anchor.id ? "chosen" : "the oldest Tink"}); set it with field_batch anchor`);
     lines.push("");
     if (doc.boxes.length > 0) {
       lines.push("## Boxes");
       for (const b of doc.boxes) {
         const count = doc.cards.filter((c) => c.boxId === b.id).length;
-        lines.push(`- **${oneLineText(b.title)}** (\`${b.id}\`, ${count} cards)`);
+        lines.push(`- **${oneLineText(b.title)}** (\`${b.id}\`, ${count} cards${b.locked ? ", locked" : ""})`);
       }
       lines.push("");
     }
@@ -32369,9 +32510,9 @@ ${excerpts.join("\n\n")}` : {
     for (const c of doc.cards) {
       const p = parseCard(c.text);
       const trust = trustLabel(c, p);
-      const boxNote = c.boxId ? ` [box:${c.boxId}]` : "";
+      const boxNote = (c.boxId ? ` [box:${c.boxId}]` : "") + (c.meta?.deep ? ` [deep: opens ${c.meta.deep}]` : "");
       lines.push(
-        `- \`${c.id}\` (${p.kind}, ${c.status}, trust:${trust})${boxNote}: ${oneLineText(p.title)}`
+        `- \`${c.id}\` (${p.kind}, ${c.status}, trust:${trust}${c.locked ? ", locked" : ""})${boxNote}: ${oneLineText(p.title)}`
       );
     }
     lines.push("");
@@ -33150,7 +33291,7 @@ Cards hold things. Wires pass things. Boxes group things. A slash on a card's fi
 ${commandRows()}
 
 - A card with no command is a note. It can hold checklists (\`- [ ]\`), links, files, and \`$...$\` / \`$$...$$\` LaTeX math.
-- Rich Tink slash commands (\`/portal <field>\`, \`/notes\`, \`/sketch\`, \`/voice\`, \`/3d\`, \`/cite <arxiv|doi|pubmed>\`, \`/pdf\`, \`/code <lang>\`, \`/math <latex>\`, \`/map <lat, lon>\`, \`/social <url>\`, \`/music <url>\`, \`/slides\`, \`/web <url>\`) create visual cards without triggering AI runs.
+- Rich Tink slash commands (\`/portal <field>\`, \`/notes\`, \`/sketch\`, \`/voice\`, \`/3d\`, \`/cite <arxiv|doi|pubmed>\`, \`/pdf\`, \`/code <lang>\`, \`/math <latex>\`, \`/map <lat, lon>\`, \`/social <url>\`, \`/music <url>\`, \`/slides\`, \`/web <url>\`, \`/button <label>\` with its link on the next line) create visual cards without triggering AI runs. A card's \`style\` gives its words an overlay look (preset, bg, color) and a button its shape and fill.
 - Any other \`/word\` is a note and never runs. Do not invent commands. A role is an option: \`/ai [role=reviewer] ...\`.
 - Options go in brackets on the first line: \`[harness= model= effort= role= sees= session=]\`. Changing only options never starts a run.
 - \`/ask\` with numbered lines offers choices; with none, the person types an answer. Either way the answer flows on as the card's output.
@@ -43588,7 +43729,8 @@ var DELTA_ELIGIBLE_ACTIONS = /* @__PURE__ */ new Set([
   "toggle_todo",
   "set_auto_pause",
   "set_field_defaults",
-  "set_backdrop"
+  "set_backdrop",
+  "set_anchor"
 ]);
 function loadDocFast(store, fieldName) {
   const maybeReadOnly = store.loadReadOnly;
@@ -43596,7 +43738,7 @@ function loadDocFast(store, fieldName) {
 }
 function cardChanged(a, b) {
   if (a === b) return false;
-  if (a.updatedAt !== b.updatedAt || a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.boxId !== b.boxId || a.status !== b.status || a.text !== b.text || a.color !== b.color || a.locked !== b.locked || a.author !== b.author || a.adoptedHash !== b.adoptedHash || a.lastRunAt !== b.lastRunAt || a.lastError !== b.lastError || a.meta?.measuredH !== b.meta?.measuredH || a.meta?.userResized !== b.meta?.userResized || a.meta?.userResizedH !== b.meta?.userResizedH || a.meta?.imageCardMode !== b.meta?.imageCardMode || a.meta?.videoAutoplay !== b.meta?.videoAutoplay || a.meta?.collaborator !== b.meta?.collaborator || JSON.stringify(a.meta?.textStyle) !== JSON.stringify(b.meta?.textStyle) || JSON.stringify(a.meta?.provenance) !== JSON.stringify(b.meta?.provenance)) {
+  if (a.updatedAt !== b.updatedAt || a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.boxId !== b.boxId || a.status !== b.status || a.text !== b.text || a.color !== b.color || a.locked !== b.locked || a.author !== b.author || a.adoptedHash !== b.adoptedHash || a.lastRunAt !== b.lastRunAt || a.lastError !== b.lastError || a.meta?.measuredH !== b.meta?.measuredH || a.meta?.userResized !== b.meta?.userResized || a.meta?.userResizedH !== b.meta?.userResizedH || a.meta?.imageCardMode !== b.meta?.imageCardMode || a.meta?.videoAutoplay !== b.meta?.videoAutoplay || a.meta?.collaborator !== b.meta?.collaborator || JSON.stringify(a.meta?.textStyle) !== JSON.stringify(b.meta?.textStyle) || JSON.stringify(a.meta?.provenance) !== JSON.stringify(b.meta?.provenance) || a.meta?.deep !== b.meta?.deep) {
     return true;
   }
   if ((a.lastOutput === null || typeof a.lastOutput !== "object") && a.lastOutput !== b.lastOutput) {
@@ -43747,6 +43889,7 @@ function buildFieldSyncDelta(beforeDoc, afterDoc, baseRevision, action, supervis
   if (action === "set_backdrop") {
     delta.backdrop = afterDoc.backdrop ?? null;
   }
+  if ((beforeDoc.anchorTinkId ?? null) !== (afterDoc.anchorTinkId ?? null)) delta.anchorTinkId = afterDoc.anchorTinkId ?? null;
   if (supervisor) {
     delta.activeDispatches = supervisor.listActive(afterDoc.name);
   }
@@ -44166,6 +44309,11 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
       onFieldChanged?.(fieldName);
       return finishSync();
     }
+    case "set_anchor": {
+      store.setAnchor(fieldName, typeof input.cardId === "string" && input.cardId ? input.cardId : null);
+      onFieldChanged?.(fieldName);
+      return finishSync();
+    }
     case "set_field_defaults": {
       store.setFieldDefaults(fieldName, input.defaults ?? {});
       onFieldChanged?.(fieldName);
@@ -44385,7 +44533,7 @@ function resolveCanvasHtmlPath() {
 }
 function readPageScript(name) {
   if (name !== "glb.js") return "";
-  if ('"use strict";var __tinkGlb=(()=>{var ue=Object.defineProperty;var de=Object.getOwnPropertyDescriptor;var ye=Object.getOwnPropertyNames;var he=Object.prototype.hasOwnProperty;var ge=(t,m)=>{for(var f in m)ue(t,f,{get:m[f],enumerable:!0})},pe=(t,m,f,n)=>{if(m&&typeof m=="object"||typeof m=="function")for(let a of ye(m))!he.call(t,a)&&a!==f&&ue(t,a,{get:()=>m[a],enumerable:!(n=de(m,a))||n.enumerable});return t};var ve=t=>pe(ue({},"__esModule",{value:!0}),t);var Me={};ge(Me,{buildTinkMascotGlb:()=>Le,parseGlbMeshes:()=>be,renderGlbModelSegment:()=>Pe});function re(){let t=new Float32Array(16);return t[0]=1,t[5]=1,t[10]=1,t[15]=1,t}function le(t,m){let f=new Float32Array(16);for(let n=0;n<4;n++){let a=m[n*4],o=m[n*4+1],d=m[n*4+2],p=m[n*4+3];f[n*4]=t[0]*a+t[4]*o+t[8]*d+t[12]*p,f[n*4+1]=t[1]*a+t[5]*o+t[9]*d+t[13]*p,f[n*4+2]=t[2]*a+t[6]*o+t[10]*d+t[14]*p,f[n*4+3]=t[3]*a+t[7]*o+t[11]*d+t[15]*p}return f}function xe(t,m,f){let[n,a,o,d]=m&&m.length===4?[m[0],m[1],m[2],m[3]]:[0,0,0,1],[p,w,T]=f&&f.length===3?[f[0],f[1],f[2]]:[1,1,1],[M,L,R]=t&&t.length===3?[t[0],t[1],t[2]]:[0,0,0],_=n+n,j=a+a,S=o+o,$=n*_,Z=n*j,B=n*S,b=a*j,r=a*S,U=o*S,u=d*_,s=d*j,e=d*S,l=new Float32Array(16);return l[0]=(1-(b+U))*p,l[1]=(Z+e)*p,l[2]=(B-s)*p,l[4]=(Z-e)*w,l[5]=(1-($+U))*w,l[6]=(r+u)*w,l[8]=(B+s)*T,l[9]=(r-u)*T,l[10]=(1-($+b))*T,l[12]=M,l[13]=L,l[14]=R,l[15]=1,l}function Ae(t,m,f,n){let a=1/Math.tan(t/2),o=1/(f-n),d=new Float32Array(16);return d[0]=a/Math.max(.1,m),d[5]=a,d[10]=(n+f)*o,d[11]=-1,d[14]=2*n*f*o,d}function we(t,m,f){let n=Math.cos(t),a=Math.sin(t),o=Math.cos(m),d=Math.sin(m),p=re();p[0]=n,p[2]=-a,p[8]=a,p[10]=n;let w=re();w[5]=o,w[6]=d,w[9]=-d,w[10]=o;let T=re();return T[14]=-f,le(T,le(w,p))}var Te={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},Ee={SCALAR:1,VEC2:2,VEC3:3,VEC4:4};function be(t){if(t.byteLength<20)throw new Error("Invalid .glb header");let m=new DataView(t);if(m.getUint32(0,!0)!==1179937895)throw new Error("Not a binary .glb file");let f=12,n=null,a=null;for(;f+8<=t.byteLength;){let b=m.getUint32(f,!0),r=m.getUint32(f+4,!0);if(f+=8,f+b>t.byteLength)break;r===1313821514?n=JSON.parse(new TextDecoder().decode(new Uint8Array(t,f,b))):r===5130562&&(a=new Uint8Array(t,f,b)),f+=b}if(!n||!Array.isArray(n.meshes))return[];let o=a||new Uint8Array(0),d=b=>{if(b===void 0||!n.accessors?.[b])return null;let r=n.accessors[b],U=n.bufferViews?.[r.bufferView??-1];if(!U)return null;let u=Ee[r.type]||1,s=Te[r.componentType]||4,e=U.byteStride||u*s,l=(U.byteOffset||0)+(r.byteOffset||0),C=r.count||0,W=new Float32Array(C*u),g=new DataView(o.buffer,o.byteOffset,o.byteLength);for(let v=0;v<C;v++){let G=l+v*e;for(let O=0;O<u;O++){let c=G+O*s;if(c+s>o.byteLength)continue;let A=0;r.componentType===5126?A=g.getFloat32(c,!0):r.componentType===5123?A=r.normalized?g.getUint16(c,!0)/65535:g.getUint16(c,!0):r.componentType===5125?A=g.getUint32(c,!0):r.componentType===5121?A=r.normalized!==!1?g.getUint8(c)/255:g.getUint8(c):r.componentType===5122?A=r.normalized?g.getInt16(c,!0)/32767:g.getInt16(c,!0):r.componentType===5120&&(A=r.normalized?g.getInt8(c)/127:g.getInt8(c)),W[v*u+O]=A}}return{data:W,comps:u,count:C}},p=[],w=1/0,T=1/0,M=1/0,L=-1/0,R=-1/0,_=-1/0,j=(b,r)=>{let U=n.meshes[b];if(U?.primitives)for(let u of U.primitives){if(u.mode!==void 0&&u.mode!==4)continue;let s=d(u.attributes?.POSITION);if(!s||s.count===0)continue;let e=d(u.attributes?.NORMAL),l=d(u.attributes?.COLOR_0),C=d(u.attributes?.TEXCOORD_0),W=u.indices!==void 0?d(u.indices):null,g=W?W.count:s.count;if(g<3)continue;let v=new Float32Array(g*3),G=new Float32Array(g*3),O=l?new Float32Array(g*3):null,c=C?new Float32Array(g*2):null;for(let i=0;i<g;i++){let y=W?Math.trunc(W.data[i]):i,P=s.data[y*3]||0,h=s.data[y*3+1]||0,F=s.data[y*3+2]||0,z=r[0]*P+r[4]*h+r[8]*F+r[12],D=r[1]*P+r[5]*h+r[9]*F+r[13],Y=r[2]*P+r[6]*h+r[10]*F+r[14];if(v[i*3]=z,v[i*3+1]=D,v[i*3+2]=Y,z<w&&(w=z),z>L&&(L=z),D<T&&(T=D),D>R&&(R=D),Y<M&&(M=Y),Y>_&&(_=Y),e){let k=e.data[y*3]||0,J=e.data[y*3+1]||0,K=e.data[y*3+2]||0,Q=r[0]*k+r[4]*J+r[8]*K,ee=r[1]*k+r[5]*J+r[9]*K,te=r[2]*k+r[6]*J+r[10]*K,ne=Math.hypot(Q,ee,te)||1;G[i*3]=Q/ne,G[i*3+1]=ee/ne,G[i*3+2]=te/ne}if(O&&l){let k=l.comps;O[i*3]=l.data[y*k]??1,O[i*3+1]=l.data[y*k+1]??1,O[i*3+2]=l.data[y*k+2]??1}c&&C&&(c[i*2]=C.data[y*2]??0,c[i*2+1]=C.data[y*2+1]??0)}if(!e)for(let i=0;i+2<g;i+=3){let y=v[i*3],P=v[i*3+1],h=v[i*3+2],F=v[(i+1)*3],z=v[(i+1)*3+1],D=v[(i+1)*3+2],Y=v[(i+2)*3],k=v[(i+2)*3+1],J=v[(i+2)*3+2],K=F-y,Q=z-P,ee=D-h,te=Y-y,ne=k-P,me=J-h,se=Q*me-ee*ne,ie=ee*te-K*me,ae=K*ne-Q*te,ce=Math.hypot(se,ie,ae)||1;se/=ce,ie/=ce,ae/=ce;for(let oe=0;oe<3;oe++)G[(i+oe)*3]=se,G[(i+oe)*3+1]=ie,G[(i+oe)*3+2]=ae}let N=(u.material!==void 0?n.materials?.[u.material]:null)?.pbrMetallicRoughness,E=N?.baseColorFactor,q=Array.isArray(E)&&E.length>=4?[E[0],E[1],E[2],E[3]]:[.92,.91,.88,1],H=null,V="image/png",x=N?.baseColorTexture?.index,X=x!==void 0?n.textures?.[x]?.source:void 0,I=X!==void 0?n.images?.[X]:void 0;if(I?.bufferView!==void 0&&n.bufferViews?.[I.bufferView]){let i=n.bufferViews[I.bufferView],y=i.byteOffset||0,P=i.byteLength||0;y+P<=o.byteLength&&(H=o.slice(y,y+P),V=I.mimeType||"image/png")}p.push({positions:v,normals:G,colors:O,uvs:c,baseColor:q,texBytes:H,texMime:V,vertexCount:g})}},S=Array.isArray(n.nodes)?n.nodes:[],$=(b,r,U)=>{if(U>32||!S[b])return;let u=S[b],s=Array.isArray(u.matrix)&&u.matrix.length===16?new Float32Array(u.matrix):xe(u.translation,u.rotation,u.scale),e=le(r,s);if(typeof u.mesh=="number"&&j(u.mesh,e),Array.isArray(u.children))for(let l of u.children)$(l,e,U+1)},Z=typeof n.scene=="number"?n.scene:0,B=n.scenes?.[Z]?.nodes;if(Array.isArray(B)&&B.length>0)for(let b of B)$(b,re(),0);else for(let b=0;b<n.meshes.length;b++)j(b,re());if(p.length>0&&Number.isFinite(w)){let b=(w+L)/2,r=(T+R)/2,U=(M+_)/2,s=1/Math.max(1e-4,Math.hypot(L-w,R-T,_-M)*.5);for(let e of p)for(let l=0;l<e.vertexCount;l++)e.positions[l*3]=(e.positions[l*3]-b)*s,e.positions[l*3+1]=(e.positions[l*3+1]-r)*s,e.positions[l*3+2]=(e.positions[l*3+2]-U)*s}return p}function Le(){let t=[],m=[],f=[],n=(c,A,N,E,q,H,V)=>{t.push(...c,...A,...N),m.push(...E,...q,...H),f.push(...V,...V,...V)},a=(c,A,N,E,q,H,V,x=16,X=24)=>{let I=(i,y)=>{let P=Math.sin(i),h=Math.cos(i),F=Math.sin(y),z=Math.cos(y),D=P*z,Y=h,k=P*F,J=Math.hypot(D/E,Y/q,k/H)||1;return[[c+E*D,A+q*Y,N+H*k],[D/E/J,Y/q/J,k/H/J]]};for(let i=0;i<x;i++){let y=i/x*Math.PI,P=(i+1)/x*Math.PI;for(let h=0;h<X;h++){let F=h/X*Math.PI*2,z=(h+1)/X*Math.PI*2,[D,Y]=I(y,F),[k,J]=I(P,F),[K,Q]=I(P,z),[ee,te]=I(y,z);n(D,k,K,Y,J,Q,V),n(D,K,ee,Y,Q,te,V)}}},o=[.13,.13,.12],d=[.98,.97,.93],p=[.96,.65,.11];a(0,-.08,0,.62,.68,.56,o,18,28),a(-.63,-.1,.04,.13,.24,.13,o,10,14),a(.63,-.1,.04,.13,.24,.13,o,10,14),a(-.24,-.76,.08,.16,.11,.22,o,10,14),a(.24,-.76,.08,.16,.11,.22,o,10,14),a(0,.68,0,.045,.16,.045,o,8,10),a(-.2,.06,.51,.13,.18,.07,d,12,16),a(.2,.06,.51,.13,.18,.07,d,12,16),a(-.18,.06,.57,.055,.08,.03,o,8,12),a(.18,.06,.57,.055,.08,.03,o,8,12);let w=.95,T=8;for(let c=0;c<T;c++){let A=c/T*Math.PI*2,N=(c+1)/T*Math.PI*2,E=c%2===0?.24:.085,q=(c+1)%2===0?.24:.085,H=[Math.cos(A)*E,w+Math.sin(A)*E,0],V=[Math.cos(N)*q,w+Math.sin(N)*q,0],x=[0,w,.07],X=[0,w,-.07];n(x,H,V,[0,0,1],[0,0,1],[0,0,1],p),n(X,V,H,[0,0,-1],[0,0,-1],[0,0,-1],p)}let M=t.length/3,L=new Float32Array(t),R=new Float32Array(m),_=new Float32Array(f),j=1/0,S=1/0,$=1/0,Z=-1/0,B=-1/0,b=-1/0;for(let c=0;c<M;c++){let A=L[c*3],N=L[c*3+1],E=L[c*3+2];A<j&&(j=A),A>Z&&(Z=A),N<S&&(S=N),N>B&&(B=N),E<$&&($=E),E>b&&(b=E)}let r=L.byteLength+R.byteLength+_.byteLength,U={asset:{version:"2.0",generator:"Tinking"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:"Tink"}],buffers:[{byteLength:r}],bufferViews:[{buffer:0,byteOffset:0,byteLength:L.byteLength,target:34962},{buffer:0,byteOffset:L.byteLength,byteLength:R.byteLength,target:34962},{buffer:0,byteOffset:L.byteLength+R.byteLength,byteLength:_.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:M,type:"VEC3",min:[j,S,$],max:[Z,B,b]},{bufferView:1,componentType:5126,count:M,type:"VEC3"},{bufferView:2,componentType:5126,count:M,type:"VEC3"}],meshes:[{name:"TinkMesh",primitives:[{attributes:{POSITION:0,NORMAL:1,COLOR_0:2},mode:4}]}]},u=new TextEncoder().encode(JSON.stringify(U)),s=(4-u.byteLength%4)%4,e=u.byteLength+s,l=(4-r%4)%4,C=r+l,W=20+e+8+C,g=new Uint8Array(W),v=new DataView(g.buffer);v.setUint32(0,1179937895,!0),v.setUint32(4,2,!0),v.setUint32(8,W,!0),v.setUint32(12,e,!0),v.setUint32(16,1313821514,!0),g.set(u,20);for(let c=0;c<s;c++)g[20+u.byteLength+c]=32;let G=20+e;v.setUint32(G,C,!0),v.setUint32(G+4,5130562,!0);let O=G+8;return g.set(new Uint8Array(L.buffer),O),g.set(new Uint8Array(R.buffer),O+L.byteLength),g.set(new Uint8Array(_.buffer),O+L.byteLength+R.byteLength),g}var Ce=`#version 300 es\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aNorm;\nlayout(location=2) in vec3 aCol;\nlayout(location=3) in vec2 aUv;\nuniform mat4 uProj;\nuniform mat4 uView;\nout vec3 vNorm;\nout vec3 vViewPos;\nout vec3 vCol;\nout vec2 vUv;\nvoid main() {\n  vec4 vp = uView * vec4(aPos, 1.0);\n  vViewPos = vp.xyz;\n  vNorm = mat3(uView) * aNorm;\n  vCol = aCol;\n  vUv = aUv;\n  gl_Position = uProj * vp;\n}`,Ie=`#version 300 es\nprecision highp float;\nin vec3 vNorm;\nin vec3 vViewPos;\nin vec3 vCol;\nin vec2 vUv;\nuniform vec4 uBaseColor;\nuniform int uHasTex;\nuniform sampler2D uTex;\nout vec4 fragColor;\nvoid main() {\n  vec3 N = normalize(vNorm);\n  if (!gl_FrontFacing) N = -N;\n  vec3 V = normalize(-vViewPos);\n  vec3 L1 = normalize(vec3(0.55, 0.78, 0.65));\n  vec3 L2 = normalize(vec3(-0.65, 0.25, 0.45));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0) * 0.35;\n  float hemi = 0.36 + 0.22 * (N.y * 0.5 + 0.5);\n  vec3 H = normalize(L1 + V);\n  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;\n  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;\n  vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);\n  vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;\n  vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);\n  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);\n  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);\n}`,fe=new Map;function Pe(t,m,f){let n=document.createElement("div");n.className="fw-media fw-glb-card";let a=document.createElement("div");a.className="fw-glb-stage",a.addEventListener("pointerdown",s=>{s.target?.closest("[data-card-drag]")||s.stopPropagation()});let o=document.createElement("canvas");o.className="fw-glb-canvas",o.width=560,o.height=440,a.appendChild(o);let d=document.createElement("div");d.className="fw-glb-hud";let p=document.createElement("span");p.className="fw-glb-badge";let w=t.name.replace(/\\.(?:glb|gltf)$/i,"");f?(p.dataset.cardDrag=f,p.textContent=`\\u283F 3D \\xB7 ${w}`,p.title="Drag to move 3D model across the Field"):p.textContent=`3D \\xB7 ${w}`;let T=document.createElement("button");T.type="button",T.className="fw-glb-spin-btn active",T.textContent="\\u27F3 Spin",T.title="Toggle turntable spin (drag model to orbit)",d.append(p,T),a.appendChild(d);let M=document.createElement("div");if(M.className="fw-glb-status",M.textContent=m?"Loading 3D model\\u2026":"Tinking.... loading 3D file",a.appendChild(M),n.appendChild(a),!m)return n;let L=!0,R=.42,_=.18,j=2.35,S=!1,$=0,Z=0,B=null,b=!1;T.addEventListener("click",s=>{s.stopPropagation(),L=!L,T.classList.toggle("active",L)}),o.addEventListener("pointerdown",s=>{s.stopPropagation(),S=!0,$=s.clientX,Z=s.clientY,o.setPointerCapture(s.pointerId)}),o.addEventListener("pointermove",s=>{S&&(R+=(s.clientX-$)*.012,_=Math.max(-1.35,Math.min(1.35,_+(s.clientY-Z)*.012)),$=s.clientX,Z=s.clientY)});let r=()=>{S=!1};o.addEventListener("pointerup",r),o.addEventListener("pointercancel",r);let U=s=>{if(b)return;if(s.length===0){M.textContent="Empty .glb mesh";return}let e=o.getContext("webgl2",{antialias:!0,alpha:!0});if(!e){M.textContent="3D model ready (WebGL2 disabled in this view)";return}M.remove();let l=(x,X)=>{let I=e.createShader(x);return e.shaderSource(I,X),e.compileShader(I),I},C=e.createProgram(),W=l(e.VERTEX_SHADER,Ce),g=l(e.FRAGMENT_SHADER,Ie);e.attachShader(C,W),e.attachShader(C,g),e.linkProgram(C),e.deleteShader(W),e.deleteShader(g);let v=e.getUniformLocation(C,"uProj"),G=e.getUniformLocation(C,"uView"),O=e.getUniformLocation(C,"uBaseColor"),c=e.getUniformLocation(C,"uHasTex"),A=s.map(x=>{let X=e.createVertexArray();e.bindVertexArray(X);let I=(h,F,z)=>{let D=e.createBuffer();return e.bindBuffer(e.ARRAY_BUFFER,D),e.bufferData(e.ARRAY_BUFFER,F,e.STATIC_DRAW),e.enableVertexAttribArray(h),e.vertexAttribPointer(h,z,e.FLOAT,!1,0,0),D},i=[I(0,x.positions,3),I(1,x.normals,3)];x.colors?i.push(I(2,x.colors,3)):(e.disableVertexAttribArray(2),e.vertexAttrib3f(2,1,1,1)),x.uvs?i.push(I(3,x.uvs,2)):(e.disableVertexAttribArray(3),e.vertexAttrib2f(3,0,0)),e.bindVertexArray(null);let y=null,P=!1;return x.texBytes&&typeof createImageBitmap=="function"&&createImageBitmap(new Blob([x.texBytes],{type:x.texMime})).then(h=>{if(b){h.close();return}y=e.createTexture(),e.bindTexture(e.TEXTURE_2D,y),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,h),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),h.close(),P=!0}).catch(()=>{}),{vao:X,bufs:i,count:x.vertexCount,baseColor:x.baseColor,getTex:()=>P?y:null}});e.enable(e.DEPTH_TEST),e.enable(e.BLEND),e.blendFunc(e.ONE,e.ONE_MINUS_SRC_ALPHA);let N=performance.now(),E=!0,q="",H=new IntersectionObserver(x=>{E=x[x.length-1].isIntersecting});H.observe(o);let V=x=>{if(!o.isConnected){H.disconnect(),b=!0;for(let h of A){e.deleteVertexArray(h.vao);for(let z of h.bufs)e.deleteBuffer(z);let F=h.getTex();F&&e.deleteTexture(F)}e.deleteProgram(C);return}let X=Math.min(.08,(x-N)/1e3);if(N=x,!E||document.hidden){B=window.requestAnimationFrame(V);return}L&&!S&&(R+=X*.72);let I=`${R},${_},${j},${o.clientWidth},${o.clientHeight},${A.filter(h=>h.getTex()).length}`;if(I===q){B=window.requestAnimationFrame(V);return}q=I;let i=Math.min(2,window.devicePixelRatio||1),y=Math.max(180,Math.round((o.clientWidth||280)*i)),P=Math.max(150,Math.round((o.clientHeight||220)*i));(o.width!==y||o.height!==P)&&(o.width=y,o.height=P),e.viewport(0,0,o.width,o.height),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT|e.DEPTH_BUFFER_BIT),e.useProgram(C),e.uniformMatrix4fv(v,!1,Ae(.68,o.width/o.height,.1,20)),e.uniformMatrix4fv(G,!1,we(R,_,j));for(let h of A){e.bindVertexArray(h.vao),e.uniform4fv(O,h.baseColor);let F=h.getTex();F?(e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,F),e.uniform1i(c,1)):e.uniform1i(c,0),e.drawArrays(e.TRIANGLES,0,h.count)}e.bindVertexArray(null),B=window.requestAnimationFrame(V)};B=window.requestAnimationFrame(V)},u=fe.get(t.assetId);return u?window.requestAnimationFrame(()=>U(u)):fetch(m).then(s=>s.ok?s.arrayBuffer():Promise.reject(new Error(`HTTP ${s.status}`))).then(s=>{let e=be(s);fe.set(t.assetId,e),U(e)}).catch(s=>{M.textContent=`Could not load 3D model (${s instanceof Error?s.message:"invalid .glb"})`}),n}return ve(Me);})();\n') return '"use strict";var __tinkGlb=(()=>{var ue=Object.defineProperty;var de=Object.getOwnPropertyDescriptor;var ye=Object.getOwnPropertyNames;var he=Object.prototype.hasOwnProperty;var ge=(t,m)=>{for(var f in m)ue(t,f,{get:m[f],enumerable:!0})},pe=(t,m,f,n)=>{if(m&&typeof m=="object"||typeof m=="function")for(let a of ye(m))!he.call(t,a)&&a!==f&&ue(t,a,{get:()=>m[a],enumerable:!(n=de(m,a))||n.enumerable});return t};var ve=t=>pe(ue({},"__esModule",{value:!0}),t);var Me={};ge(Me,{buildTinkMascotGlb:()=>Le,parseGlbMeshes:()=>be,renderGlbModelSegment:()=>Pe});function re(){let t=new Float32Array(16);return t[0]=1,t[5]=1,t[10]=1,t[15]=1,t}function le(t,m){let f=new Float32Array(16);for(let n=0;n<4;n++){let a=m[n*4],o=m[n*4+1],d=m[n*4+2],p=m[n*4+3];f[n*4]=t[0]*a+t[4]*o+t[8]*d+t[12]*p,f[n*4+1]=t[1]*a+t[5]*o+t[9]*d+t[13]*p,f[n*4+2]=t[2]*a+t[6]*o+t[10]*d+t[14]*p,f[n*4+3]=t[3]*a+t[7]*o+t[11]*d+t[15]*p}return f}function xe(t,m,f){let[n,a,o,d]=m&&m.length===4?[m[0],m[1],m[2],m[3]]:[0,0,0,1],[p,w,T]=f&&f.length===3?[f[0],f[1],f[2]]:[1,1,1],[M,L,R]=t&&t.length===3?[t[0],t[1],t[2]]:[0,0,0],_=n+n,j=a+a,S=o+o,$=n*_,Z=n*j,B=n*S,b=a*j,r=a*S,U=o*S,u=d*_,s=d*j,e=d*S,l=new Float32Array(16);return l[0]=(1-(b+U))*p,l[1]=(Z+e)*p,l[2]=(B-s)*p,l[4]=(Z-e)*w,l[5]=(1-($+U))*w,l[6]=(r+u)*w,l[8]=(B+s)*T,l[9]=(r-u)*T,l[10]=(1-($+b))*T,l[12]=M,l[13]=L,l[14]=R,l[15]=1,l}function Ae(t,m,f,n){let a=1/Math.tan(t/2),o=1/(f-n),d=new Float32Array(16);return d[0]=a/Math.max(.1,m),d[5]=a,d[10]=(n+f)*o,d[11]=-1,d[14]=2*n*f*o,d}function we(t,m,f){let n=Math.cos(t),a=Math.sin(t),o=Math.cos(m),d=Math.sin(m),p=re();p[0]=n,p[2]=-a,p[8]=a,p[10]=n;let w=re();w[5]=o,w[6]=d,w[9]=-d,w[10]=o;let T=re();return T[14]=-f,le(T,le(w,p))}var Te={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},Ee={SCALAR:1,VEC2:2,VEC3:3,VEC4:4};function be(t){if(t.byteLength<20)throw new Error("Invalid .glb header");let m=new DataView(t);if(m.getUint32(0,!0)!==1179937895)throw new Error("Not a binary .glb file");let f=12,n=null,a=null;for(;f+8<=t.byteLength;){let b=m.getUint32(f,!0),r=m.getUint32(f+4,!0);if(f+=8,f+b>t.byteLength)break;r===1313821514?n=JSON.parse(new TextDecoder().decode(new Uint8Array(t,f,b))):r===5130562&&(a=new Uint8Array(t,f,b)),f+=b}if(!n||!Array.isArray(n.meshes))return[];let o=a||new Uint8Array(0),d=b=>{if(b===void 0||!n.accessors?.[b])return null;let r=n.accessors[b],U=n.bufferViews?.[r.bufferView??-1];if(!U)return null;let u=Ee[r.type]||1,s=Te[r.componentType]||4,e=U.byteStride||u*s,l=(U.byteOffset||0)+(r.byteOffset||0),C=r.count||0,W=new Float32Array(C*u),g=new DataView(o.buffer,o.byteOffset,o.byteLength);for(let v=0;v<C;v++){let G=l+v*e;for(let O=0;O<u;O++){let c=G+O*s;if(c+s>o.byteLength)continue;let A=0;r.componentType===5126?A=g.getFloat32(c,!0):r.componentType===5123?A=r.normalized?g.getUint16(c,!0)/65535:g.getUint16(c,!0):r.componentType===5125?A=g.getUint32(c,!0):r.componentType===5121?A=r.normalized!==!1?g.getUint8(c)/255:g.getUint8(c):r.componentType===5122?A=r.normalized?g.getInt16(c,!0)/32767:g.getInt16(c,!0):r.componentType===5120&&(A=r.normalized?g.getInt8(c)/127:g.getInt8(c)),W[v*u+O]=A}}return{data:W,comps:u,count:C}},p=[],w=1/0,T=1/0,M=1/0,L=-1/0,R=-1/0,_=-1/0,j=(b,r)=>{let U=n.meshes[b];if(U?.primitives)for(let u of U.primitives){if(u.mode!==void 0&&u.mode!==4)continue;let s=d(u.attributes?.POSITION);if(!s||s.count===0)continue;let e=d(u.attributes?.NORMAL),l=d(u.attributes?.COLOR_0),C=d(u.attributes?.TEXCOORD_0),W=u.indices!==void 0?d(u.indices):null,g=W?W.count:s.count;if(g<3)continue;let v=new Float32Array(g*3),G=new Float32Array(g*3),O=l?new Float32Array(g*3):null,c=C?new Float32Array(g*2):null;for(let i=0;i<g;i++){let y=W?Math.trunc(W.data[i]):i,P=s.data[y*3]||0,h=s.data[y*3+1]||0,F=s.data[y*3+2]||0,z=r[0]*P+r[4]*h+r[8]*F+r[12],D=r[1]*P+r[5]*h+r[9]*F+r[13],Y=r[2]*P+r[6]*h+r[10]*F+r[14];if(v[i*3]=z,v[i*3+1]=D,v[i*3+2]=Y,z<w&&(w=z),z>L&&(L=z),D<T&&(T=D),D>R&&(R=D),Y<M&&(M=Y),Y>_&&(_=Y),e){let k=e.data[y*3]||0,J=e.data[y*3+1]||0,K=e.data[y*3+2]||0,Q=r[0]*k+r[4]*J+r[8]*K,ee=r[1]*k+r[5]*J+r[9]*K,te=r[2]*k+r[6]*J+r[10]*K,ne=Math.hypot(Q,ee,te)||1;G[i*3]=Q/ne,G[i*3+1]=ee/ne,G[i*3+2]=te/ne}if(O&&l){let k=l.comps;O[i*3]=l.data[y*k]??1,O[i*3+1]=l.data[y*k+1]??1,O[i*3+2]=l.data[y*k+2]??1}c&&C&&(c[i*2]=C.data[y*2]??0,c[i*2+1]=C.data[y*2+1]??0)}if(!e)for(let i=0;i+2<g;i+=3){let y=v[i*3],P=v[i*3+1],h=v[i*3+2],F=v[(i+1)*3],z=v[(i+1)*3+1],D=v[(i+1)*3+2],Y=v[(i+2)*3],k=v[(i+2)*3+1],J=v[(i+2)*3+2],K=F-y,Q=z-P,ee=D-h,te=Y-y,ne=k-P,me=J-h,se=Q*me-ee*ne,ie=ee*te-K*me,ae=K*ne-Q*te,ce=Math.hypot(se,ie,ae)||1;se/=ce,ie/=ce,ae/=ce;for(let oe=0;oe<3;oe++)G[(i+oe)*3]=se,G[(i+oe)*3+1]=ie,G[(i+oe)*3+2]=ae}let N=(u.material!==void 0?n.materials?.[u.material]:null)?.pbrMetallicRoughness,E=N?.baseColorFactor,q=Array.isArray(E)&&E.length>=4?[E[0],E[1],E[2],E[3]]:[.92,.91,.88,1],H=null,V="image/png",x=N?.baseColorTexture?.index,X=x!==void 0?n.textures?.[x]?.source:void 0,I=X!==void 0?n.images?.[X]:void 0;if(I?.bufferView!==void 0&&n.bufferViews?.[I.bufferView]){let i=n.bufferViews[I.bufferView],y=i.byteOffset||0,P=i.byteLength||0;y+P<=o.byteLength&&(H=o.slice(y,y+P),V=I.mimeType||"image/png")}p.push({positions:v,normals:G,colors:O,uvs:c,baseColor:q,texBytes:H,texMime:V,vertexCount:g})}},S=Array.isArray(n.nodes)?n.nodes:[],$=(b,r,U)=>{if(U>32||!S[b])return;let u=S[b],s=Array.isArray(u.matrix)&&u.matrix.length===16?new Float32Array(u.matrix):xe(u.translation,u.rotation,u.scale),e=le(r,s);if(typeof u.mesh=="number"&&j(u.mesh,e),Array.isArray(u.children))for(let l of u.children)$(l,e,U+1)},Z=typeof n.scene=="number"?n.scene:0,B=n.scenes?.[Z]?.nodes;if(Array.isArray(B)&&B.length>0)for(let b of B)$(b,re(),0);else for(let b=0;b<n.meshes.length;b++)j(b,re());if(p.length>0&&Number.isFinite(w)){let b=(w+L)/2,r=(T+R)/2,U=(M+_)/2,s=1/Math.max(1e-4,Math.hypot(L-w,R-T,_-M)*.5);for(let e of p)for(let l=0;l<e.vertexCount;l++)e.positions[l*3]=(e.positions[l*3]-b)*s,e.positions[l*3+1]=(e.positions[l*3+1]-r)*s,e.positions[l*3+2]=(e.positions[l*3+2]-U)*s}return p}function Le(){let t=[],m=[],f=[],n=(c,A,N,E,q,H,V)=>{t.push(...c,...A,...N),m.push(...E,...q,...H),f.push(...V,...V,...V)},a=(c,A,N,E,q,H,V,x=16,X=24)=>{let I=(i,y)=>{let P=Math.sin(i),h=Math.cos(i),F=Math.sin(y),z=Math.cos(y),D=P*z,Y=h,k=P*F,J=Math.hypot(D/E,Y/q,k/H)||1;return[[c+E*D,A+q*Y,N+H*k],[D/E/J,Y/q/J,k/H/J]]};for(let i=0;i<x;i++){let y=i/x*Math.PI,P=(i+1)/x*Math.PI;for(let h=0;h<X;h++){let F=h/X*Math.PI*2,z=(h+1)/X*Math.PI*2,[D,Y]=I(y,F),[k,J]=I(P,F),[K,Q]=I(P,z),[ee,te]=I(y,z);n(D,k,K,Y,J,Q,V),n(D,K,ee,Y,Q,te,V)}}},o=[.13,.13,.12],d=[.98,.97,.93],p=[.96,.65,.11];a(0,-.08,0,.62,.68,.56,o,18,28),a(-.63,-.1,.04,.13,.24,.13,o,10,14),a(.63,-.1,.04,.13,.24,.13,o,10,14),a(-.24,-.76,.08,.16,.11,.22,o,10,14),a(.24,-.76,.08,.16,.11,.22,o,10,14),a(0,.68,0,.045,.16,.045,o,8,10),a(-.2,.06,.51,.13,.18,.07,d,12,16),a(.2,.06,.51,.13,.18,.07,d,12,16),a(-.18,.06,.57,.055,.08,.03,o,8,12),a(.18,.06,.57,.055,.08,.03,o,8,12);let w=.95,T=8;for(let c=0;c<T;c++){let A=c/T*Math.PI*2,N=(c+1)/T*Math.PI*2,E=c%2===0?.24:.085,q=(c+1)%2===0?.24:.085,H=[Math.cos(A)*E,w+Math.sin(A)*E,0],V=[Math.cos(N)*q,w+Math.sin(N)*q,0],x=[0,w,.07],X=[0,w,-.07];n(x,H,V,[0,0,1],[0,0,1],[0,0,1],p),n(X,V,H,[0,0,-1],[0,0,-1],[0,0,-1],p)}let M=t.length/3,L=new Float32Array(t),R=new Float32Array(m),_=new Float32Array(f),j=1/0,S=1/0,$=1/0,Z=-1/0,B=-1/0,b=-1/0;for(let c=0;c<M;c++){let A=L[c*3],N=L[c*3+1],E=L[c*3+2];A<j&&(j=A),A>Z&&(Z=A),N<S&&(S=N),N>B&&(B=N),E<$&&($=E),E>b&&(b=E)}let r=L.byteLength+R.byteLength+_.byteLength,U={asset:{version:"2.0",generator:"Tinking"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:"Tink"}],buffers:[{byteLength:r}],bufferViews:[{buffer:0,byteOffset:0,byteLength:L.byteLength,target:34962},{buffer:0,byteOffset:L.byteLength,byteLength:R.byteLength,target:34962},{buffer:0,byteOffset:L.byteLength+R.byteLength,byteLength:_.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:M,type:"VEC3",min:[j,S,$],max:[Z,B,b]},{bufferView:1,componentType:5126,count:M,type:"VEC3"},{bufferView:2,componentType:5126,count:M,type:"VEC3"}],meshes:[{name:"TinkMesh",primitives:[{attributes:{POSITION:0,NORMAL:1,COLOR_0:2},mode:4}]}]},u=new TextEncoder().encode(JSON.stringify(U)),s=(4-u.byteLength%4)%4,e=u.byteLength+s,l=(4-r%4)%4,C=r+l,W=20+e+8+C,g=new Uint8Array(W),v=new DataView(g.buffer);v.setUint32(0,1179937895,!0),v.setUint32(4,2,!0),v.setUint32(8,W,!0),v.setUint32(12,e,!0),v.setUint32(16,1313821514,!0),g.set(u,20);for(let c=0;c<s;c++)g[20+u.byteLength+c]=32;let G=20+e;v.setUint32(G,C,!0),v.setUint32(G+4,5130562,!0);let O=G+8;return g.set(new Uint8Array(L.buffer),O),g.set(new Uint8Array(R.buffer),O+L.byteLength),g.set(new Uint8Array(_.buffer),O+L.byteLength+R.byteLength),g}var Ce=`#version 300 es\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aNorm;\nlayout(location=2) in vec3 aCol;\nlayout(location=3) in vec2 aUv;\nuniform mat4 uProj;\nuniform mat4 uView;\nout vec3 vNorm;\nout vec3 vViewPos;\nout vec3 vCol;\nout vec2 vUv;\nvoid main() {\n  vec4 vp = uView * vec4(aPos, 1.0);\n  vViewPos = vp.xyz;\n  vNorm = mat3(uView) * aNorm;\n  vCol = aCol;\n  vUv = aUv;\n  gl_Position = uProj * vp;\n}`,Ie=`#version 300 es\nprecision highp float;\nin vec3 vNorm;\nin vec3 vViewPos;\nin vec3 vCol;\nin vec2 vUv;\nuniform vec4 uBaseColor;\nuniform int uHasTex;\nuniform sampler2D uTex;\nout vec4 fragColor;\nvoid main() {\n  vec3 N = normalize(vNorm);\n  if (!gl_FrontFacing) N = -N;\n  vec3 V = normalize(-vViewPos);\n  vec3 L1 = normalize(vec3(0.55, 0.78, 0.65));\n  vec3 L2 = normalize(vec3(-0.65, 0.25, 0.45));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0) * 0.35;\n  float hemi = 0.36 + 0.22 * (N.y * 0.5 + 0.5);\n  vec3 H = normalize(L1 + V);\n  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;\n  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;\n  vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);\n  vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;\n  vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);\n  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);\n  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);\n}`,fe=new Map;function Pe(t,m,f){let n=document.createElement("div");n.className="fw-media fw-glb-card";let a=document.createElement("div");a.className="fw-glb-stage",a.addEventListener("pointerdown",s=>{s.target?.closest("[data-card-drag]")||s.stopPropagation()});let o=document.createElement("canvas");o.className="fw-glb-canvas",o.width=560,o.height=440,a.appendChild(o);let d=document.createElement("div");d.className="fw-glb-hud";let p=document.createElement("span");p.className="fw-glb-badge";let w=t.name.replace(/\\.(?:glb|gltf)$/i,"");f?(p.dataset.cardDrag=f,p.textContent=`\\u283F 3D \\xB7 ${w}`,p.title="Drag to move 3D model across the Field"):p.textContent=`3D \\xB7 ${w}`;let T=document.createElement("button");T.type="button",T.className="fw-glb-spin-btn active",T.textContent="\\u27F3 Spin",T.title="Toggle turntable spin (drag model to orbit)",d.append(p,T),a.appendChild(d);let M=document.createElement("div");if(M.className="fw-glb-status",M.textContent=m?"Loading 3D model\\u2026":"Tinking.... loading 3D file",a.appendChild(M),n.appendChild(a),!m)return n;let L=!0,R=.42,_=.18,j=2.35,S=!1,$=0,Z=0,B=null,b=!1;T.addEventListener("click",s=>{s.stopPropagation(),L=!L,T.classList.toggle("active",L)}),o.addEventListener("pointerdown",s=>{s.stopPropagation(),S=!0,$=s.clientX,Z=s.clientY,o.setPointerCapture(s.pointerId)}),o.addEventListener("pointermove",s=>{S&&(R+=(s.clientX-$)*.012,_=Math.max(-1.35,Math.min(1.35,_+(s.clientY-Z)*.012)),$=s.clientX,Z=s.clientY)});let r=()=>{S=!1};o.addEventListener("pointerup",r),o.addEventListener("pointercancel",r);let U=s=>{if(b)return;if(s.length===0){M.textContent="Empty .glb mesh";return}let e=o.getContext("webgl2",{antialias:!0,alpha:!0});if(!e){M.textContent="3D model ready (WebGL2 disabled in this view)";return}M.remove();let l=(x,X)=>{let I=e.createShader(x);return e.shaderSource(I,X),e.compileShader(I),I},C=e.createProgram(),W=l(e.VERTEX_SHADER,Ce),g=l(e.FRAGMENT_SHADER,Ie);e.attachShader(C,W),e.attachShader(C,g),e.linkProgram(C),e.deleteShader(W),e.deleteShader(g);let v=e.getUniformLocation(C,"uProj"),G=e.getUniformLocation(C,"uView"),O=e.getUniformLocation(C,"uBaseColor"),c=e.getUniformLocation(C,"uHasTex"),A=s.map(x=>{let X=e.createVertexArray();e.bindVertexArray(X);let I=(h,F,z)=>{let D=e.createBuffer();return e.bindBuffer(e.ARRAY_BUFFER,D),e.bufferData(e.ARRAY_BUFFER,F,e.STATIC_DRAW),e.enableVertexAttribArray(h),e.vertexAttribPointer(h,z,e.FLOAT,!1,0,0),D},i=[I(0,x.positions,3),I(1,x.normals,3)];x.colors?i.push(I(2,x.colors,3)):(e.disableVertexAttribArray(2),e.vertexAttrib3f(2,1,1,1)),x.uvs?i.push(I(3,x.uvs,2)):(e.disableVertexAttribArray(3),e.vertexAttrib2f(3,0,0)),e.bindVertexArray(null);let y=null,P=!1;return x.texBytes&&typeof createImageBitmap=="function"&&createImageBitmap(new Blob([x.texBytes],{type:x.texMime})).then(h=>{if(b){h.close();return}y=e.createTexture(),e.bindTexture(e.TEXTURE_2D,y),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,h),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),h.close(),P=!0}).catch(()=>{}),{vao:X,bufs:i,count:x.vertexCount,baseColor:x.baseColor,getTex:()=>P?y:null}});e.enable(e.DEPTH_TEST),e.enable(e.BLEND),e.blendFunc(e.ONE,e.ONE_MINUS_SRC_ALPHA);let N=performance.now(),E=!0,q="",H=new IntersectionObserver(x=>{E=x[x.length-1].isIntersecting});H.observe(o);let V=x=>{if(!o.isConnected){H.disconnect(),b=!0;for(let h of A){e.deleteVertexArray(h.vao);for(let z of h.bufs)e.deleteBuffer(z);let F=h.getTex();F&&e.deleteTexture(F)}e.deleteProgram(C);return}let X=Math.min(.08,(x-N)/1e3);if(N=x,!E||document.hidden){B=window.requestAnimationFrame(V);return}L&&!S&&(R+=X*.72);let I=`${R},${_},${j},${o.clientWidth},${o.clientHeight},${A.filter(h=>h.getTex()).length}`;if(I===q){B=window.requestAnimationFrame(V);return}q=I;let i=Math.min(2,window.devicePixelRatio||1),y=Math.max(180,Math.round((o.clientWidth||280)*i)),P=Math.max(150,Math.round((o.clientHeight||220)*i));(o.width!==y||o.height!==P)&&(o.width=y,o.height=P),e.viewport(0,0,o.width,o.height),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT|e.DEPTH_BUFFER_BIT),e.useProgram(C),e.uniformMatrix4fv(v,!1,Ae(.68,o.width/o.height,.1,20)),e.uniformMatrix4fv(G,!1,we(R,_,j));for(let h of A){e.bindVertexArray(h.vao),e.uniform4fv(O,h.baseColor);let F=h.getTex();F?(e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,F),e.uniform1i(c,1)):e.uniform1i(c,0),e.drawArrays(e.TRIANGLES,0,h.count)}e.bindVertexArray(null),B=window.requestAnimationFrame(V)};B=window.requestAnimationFrame(V)},u=fe.get(t.assetId);return u?window.requestAnimationFrame(()=>U(u)):fetch(m).then(s=>s.ok?s.arrayBuffer():Promise.reject(new Error(`HTTP ${s.status}`))).then(s=>{let e=be(s);fe.set(t.assetId,e),U(e)}).catch(s=>{M.textContent=`Could not load 3D model (${s instanceof Error?s.message:"invalid .glb"})`}),n}return ve(Me);})();\n';
+  if ('"use strict";var __tinkGlb=(()=>{var ue=Object.defineProperty;var de=Object.getOwnPropertyDescriptor;var ye=Object.getOwnPropertyNames;var he=Object.prototype.hasOwnProperty;var ge=(t,m)=>{for(var f in m)ue(t,f,{get:m[f],enumerable:!0})},pe=(t,m,f,n)=>{if(m&&typeof m=="object"||typeof m=="function")for(let a of ye(m))!he.call(t,a)&&a!==f&&ue(t,a,{get:()=>m[a],enumerable:!(n=de(m,a))||n.enumerable});return t};var ve=t=>pe(ue({},"__esModule",{value:!0}),t);var Me={};ge(Me,{buildTinkMascotGlb:()=>Le,parseGlbMeshes:()=>be,renderGlbModelSegment:()=>Pe});function re(){let t=new Float32Array(16);return t[0]=1,t[5]=1,t[10]=1,t[15]=1,t}function le(t,m){let f=new Float32Array(16);for(let n=0;n<4;n++){let a=m[n*4],o=m[n*4+1],d=m[n*4+2],p=m[n*4+3];f[n*4]=t[0]*a+t[4]*o+t[8]*d+t[12]*p,f[n*4+1]=t[1]*a+t[5]*o+t[9]*d+t[13]*p,f[n*4+2]=t[2]*a+t[6]*o+t[10]*d+t[14]*p,f[n*4+3]=t[3]*a+t[7]*o+t[11]*d+t[15]*p}return f}function xe(t,m,f){let[n,a,o,d]=m&&m.length===4?[m[0],m[1],m[2],m[3]]:[0,0,0,1],[p,w,T]=f&&f.length===3?[f[0],f[1],f[2]]:[1,1,1],[M,L,R]=t&&t.length===3?[t[0],t[1],t[2]]:[0,0,0],_=n+n,j=a+a,S=o+o,$=n*_,Z=n*j,B=n*S,b=a*j,r=a*S,U=o*S,u=d*_,s=d*j,e=d*S,l=new Float32Array(16);return l[0]=(1-(b+U))*p,l[1]=(Z+e)*p,l[2]=(B-s)*p,l[4]=(Z-e)*w,l[5]=(1-($+U))*w,l[6]=(r+u)*w,l[8]=(B+s)*T,l[9]=(r-u)*T,l[10]=(1-($+b))*T,l[12]=M,l[13]=L,l[14]=R,l[15]=1,l}function Ae(t,m,f,n){let a=1/Math.tan(t/2),o=1/(f-n),d=new Float32Array(16);return d[0]=a/Math.max(.1,m),d[5]=a,d[10]=(n+f)*o,d[11]=-1,d[14]=2*n*f*o,d}function we(t,m,f){let n=Math.cos(t),a=Math.sin(t),o=Math.cos(m),d=Math.sin(m),p=re();p[0]=n,p[2]=-a,p[8]=a,p[10]=n;let w=re();w[5]=o,w[6]=d,w[9]=-d,w[10]=o;let T=re();return T[14]=-f,le(T,le(w,p))}var Te={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},Ee={SCALAR:1,VEC2:2,VEC3:3,VEC4:4};function be(t){if(t.byteLength<20)throw new Error("Invalid .glb header");let m=new DataView(t);if(m.getUint32(0,!0)!==1179937895)throw new Error("Not a binary .glb file");let f=12,n=null,a=null;for(;f+8<=t.byteLength;){let b=m.getUint32(f,!0),r=m.getUint32(f+4,!0);if(f+=8,f+b>t.byteLength)break;r===1313821514?n=JSON.parse(new TextDecoder().decode(new Uint8Array(t,f,b))):r===5130562&&(a=new Uint8Array(t,f,b)),f+=b}if(!n||!Array.isArray(n.meshes))return[];let o=a||new Uint8Array(0),d=b=>{if(b===void 0||!n.accessors?.[b])return null;let r=n.accessors[b],U=n.bufferViews?.[r.bufferView??-1];if(!U)return null;let u=Ee[r.type]||1,s=Te[r.componentType]||4,e=U.byteStride||u*s,l=(U.byteOffset||0)+(r.byteOffset||0),C=r.count||0,W=new Float32Array(C*u),g=new DataView(o.buffer,o.byteOffset,o.byteLength);for(let v=0;v<C;v++){let G=l+v*e;for(let O=0;O<u;O++){let c=G+O*s;if(c+s>o.byteLength)continue;let A=0;r.componentType===5126?A=g.getFloat32(c,!0):r.componentType===5123?A=r.normalized?g.getUint16(c,!0)/65535:g.getUint16(c,!0):r.componentType===5125?A=g.getUint32(c,!0):r.componentType===5121?A=r.normalized!==!1?g.getUint8(c)/255:g.getUint8(c):r.componentType===5122?A=r.normalized?g.getInt16(c,!0)/32767:g.getInt16(c,!0):r.componentType===5120&&(A=r.normalized?g.getInt8(c)/127:g.getInt8(c)),W[v*u+O]=A}}return{data:W,comps:u,count:C}},p=[],w=1/0,T=1/0,M=1/0,L=-1/0,R=-1/0,_=-1/0,j=(b,r)=>{let U=n.meshes[b];if(U?.primitives)for(let u of U.primitives){if(u.mode!==void 0&&u.mode!==4)continue;let s=d(u.attributes?.POSITION);if(!s||s.count===0)continue;let e=d(u.attributes?.NORMAL),l=d(u.attributes?.COLOR_0),C=d(u.attributes?.TEXCOORD_0),W=u.indices!==void 0?d(u.indices):null,g=W?W.count:s.count;if(g<3)continue;let v=new Float32Array(g*3),G=new Float32Array(g*3),O=l?new Float32Array(g*3):null,c=C?new Float32Array(g*2):null;for(let i=0;i<g;i++){let y=W?Math.trunc(W.data[i]):i,P=s.data[y*3]||0,h=s.data[y*3+1]||0,F=s.data[y*3+2]||0,z=r[0]*P+r[4]*h+r[8]*F+r[12],D=r[1]*P+r[5]*h+r[9]*F+r[13],Y=r[2]*P+r[6]*h+r[10]*F+r[14];if(v[i*3]=z,v[i*3+1]=D,v[i*3+2]=Y,z<w&&(w=z),z>L&&(L=z),D<T&&(T=D),D>R&&(R=D),Y<M&&(M=Y),Y>_&&(_=Y),e){let k=e.data[y*3]||0,J=e.data[y*3+1]||0,K=e.data[y*3+2]||0,Q=r[0]*k+r[4]*J+r[8]*K,ee=r[1]*k+r[5]*J+r[9]*K,te=r[2]*k+r[6]*J+r[10]*K,ne=Math.hypot(Q,ee,te)||1;G[i*3]=Q/ne,G[i*3+1]=ee/ne,G[i*3+2]=te/ne}if(O&&l){let k=l.comps;O[i*3]=l.data[y*k]??1,O[i*3+1]=l.data[y*k+1]??1,O[i*3+2]=l.data[y*k+2]??1}c&&C&&(c[i*2]=C.data[y*2]??0,c[i*2+1]=C.data[y*2+1]??0)}if(!e)for(let i=0;i+2<g;i+=3){let y=v[i*3],P=v[i*3+1],h=v[i*3+2],F=v[(i+1)*3],z=v[(i+1)*3+1],D=v[(i+1)*3+2],Y=v[(i+2)*3],k=v[(i+2)*3+1],J=v[(i+2)*3+2],K=F-y,Q=z-P,ee=D-h,te=Y-y,ne=k-P,me=J-h,se=Q*me-ee*ne,ie=ee*te-K*me,ae=K*ne-Q*te,ce=Math.hypot(se,ie,ae)||1;se/=ce,ie/=ce,ae/=ce;for(let oe=0;oe<3;oe++)G[(i+oe)*3]=se,G[(i+oe)*3+1]=ie,G[(i+oe)*3+2]=ae}let N=(u.material!==void 0?n.materials?.[u.material]:null)?.pbrMetallicRoughness,E=N?.baseColorFactor,q=Array.isArray(E)&&E.length>=4?[E[0],E[1],E[2],E[3]]:[.92,.91,.88,1],H=null,V="image/png",x=N?.baseColorTexture?.index,X=x!==void 0?n.textures?.[x]?.source:void 0,I=X!==void 0?n.images?.[X]:void 0;if(I?.bufferView!==void 0&&n.bufferViews?.[I.bufferView]){let i=n.bufferViews[I.bufferView],y=i.byteOffset||0,P=i.byteLength||0;y+P<=o.byteLength&&(H=o.slice(y,y+P),V=I.mimeType||"image/png")}p.push({positions:v,normals:G,colors:O,uvs:c,baseColor:q,texBytes:H,texMime:V,vertexCount:g})}},S=Array.isArray(n.nodes)?n.nodes:[],$=(b,r,U)=>{if(U>32||!S[b])return;let u=S[b],s=Array.isArray(u.matrix)&&u.matrix.length===16?new Float32Array(u.matrix):xe(u.translation,u.rotation,u.scale),e=le(r,s);if(typeof u.mesh=="number"&&j(u.mesh,e),Array.isArray(u.children))for(let l of u.children)$(l,e,U+1)},Z=typeof n.scene=="number"?n.scene:0,B=n.scenes?.[Z]?.nodes;if(Array.isArray(B)&&B.length>0)for(let b of B)$(b,re(),0);else for(let b=0;b<n.meshes.length;b++)j(b,re());if(p.length>0&&Number.isFinite(w)){let b=(w+L)/2,r=(T+R)/2,U=(M+_)/2,s=1/Math.max(1e-4,Math.hypot(L-w,R-T,_-M)*.5);for(let e of p)for(let l=0;l<e.vertexCount;l++)e.positions[l*3]=(e.positions[l*3]-b)*s,e.positions[l*3+1]=(e.positions[l*3+1]-r)*s,e.positions[l*3+2]=(e.positions[l*3+2]-U)*s}return p}function Le(){let t=[],m=[],f=[],n=(c,A,N,E,q,H,V)=>{t.push(...c,...A,...N),m.push(...E,...q,...H),f.push(...V,...V,...V)},a=(c,A,N,E,q,H,V,x=16,X=24)=>{let I=(i,y)=>{let P=Math.sin(i),h=Math.cos(i),F=Math.sin(y),z=Math.cos(y),D=P*z,Y=h,k=P*F,J=Math.hypot(D/E,Y/q,k/H)||1;return[[c+E*D,A+q*Y,N+H*k],[D/E/J,Y/q/J,k/H/J]]};for(let i=0;i<x;i++){let y=i/x*Math.PI,P=(i+1)/x*Math.PI;for(let h=0;h<X;h++){let F=h/X*Math.PI*2,z=(h+1)/X*Math.PI*2,[D,Y]=I(y,F),[k,J]=I(P,F),[K,Q]=I(P,z),[ee,te]=I(y,z);n(D,k,K,Y,J,Q,V),n(D,K,ee,Y,Q,te,V)}}},o=[.13,.13,.12],d=[.98,.97,.93],p=[.96,.65,.11];a(0,-.08,0,.62,.68,.56,o,18,28),a(-.63,-.1,.04,.13,.24,.13,o,10,14),a(.63,-.1,.04,.13,.24,.13,o,10,14),a(-.24,-.76,.08,.16,.11,.22,o,10,14),a(.24,-.76,.08,.16,.11,.22,o,10,14),a(0,.68,0,.045,.16,.045,o,8,10),a(-.2,.06,.51,.13,.18,.07,d,12,16),a(.2,.06,.51,.13,.18,.07,d,12,16),a(-.18,.06,.57,.055,.08,.03,o,8,12),a(.18,.06,.57,.055,.08,.03,o,8,12);let w=.95,T=8;for(let c=0;c<T;c++){let A=c/T*Math.PI*2,N=(c+1)/T*Math.PI*2,E=c%2===0?.24:.085,q=(c+1)%2===0?.24:.085,H=[Math.cos(A)*E,w+Math.sin(A)*E,0],V=[Math.cos(N)*q,w+Math.sin(N)*q,0],x=[0,w,.07],X=[0,w,-.07];n(x,H,V,[0,0,1],[0,0,1],[0,0,1],p),n(X,V,H,[0,0,-1],[0,0,-1],[0,0,-1],p)}let M=t.length/3,L=new Float32Array(t),R=new Float32Array(m),_=new Float32Array(f),j=1/0,S=1/0,$=1/0,Z=-1/0,B=-1/0,b=-1/0;for(let c=0;c<M;c++){let A=L[c*3],N=L[c*3+1],E=L[c*3+2];A<j&&(j=A),A>Z&&(Z=A),N<S&&(S=N),N>B&&(B=N),E<$&&($=E),E>b&&(b=E)}let r=L.byteLength+R.byteLength+_.byteLength,U={asset:{version:"2.0",generator:"Tinking"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:"Tink"}],buffers:[{byteLength:r}],bufferViews:[{buffer:0,byteOffset:0,byteLength:L.byteLength,target:34962},{buffer:0,byteOffset:L.byteLength,byteLength:R.byteLength,target:34962},{buffer:0,byteOffset:L.byteLength+R.byteLength,byteLength:_.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:M,type:"VEC3",min:[j,S,$],max:[Z,B,b]},{bufferView:1,componentType:5126,count:M,type:"VEC3"},{bufferView:2,componentType:5126,count:M,type:"VEC3"}],meshes:[{name:"TinkMesh",primitives:[{attributes:{POSITION:0,NORMAL:1,COLOR_0:2},mode:4}]}]},u=new TextEncoder().encode(JSON.stringify(U)),s=(4-u.byteLength%4)%4,e=u.byteLength+s,l=(4-r%4)%4,C=r+l,W=20+e+8+C,g=new Uint8Array(W),v=new DataView(g.buffer);v.setUint32(0,1179937895,!0),v.setUint32(4,2,!0),v.setUint32(8,W,!0),v.setUint32(12,e,!0),v.setUint32(16,1313821514,!0),g.set(u,20);for(let c=0;c<s;c++)g[20+u.byteLength+c]=32;let G=20+e;v.setUint32(G,C,!0),v.setUint32(G+4,5130562,!0);let O=G+8;return g.set(new Uint8Array(L.buffer),O),g.set(new Uint8Array(R.buffer),O+L.byteLength),g.set(new Uint8Array(_.buffer),O+L.byteLength+R.byteLength),g}var Ce=`#version 300 es\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aNorm;\nlayout(location=2) in vec3 aCol;\nlayout(location=3) in vec2 aUv;\nuniform mat4 uProj;\nuniform mat4 uView;\nout vec3 vNorm;\nout vec3 vViewPos;\nout vec3 vCol;\nout vec2 vUv;\nvoid main() {\n  vec4 vp = uView * vec4(aPos, 1.0);\n  vViewPos = vp.xyz;\n  vNorm = mat3(uView) * aNorm;\n  vCol = aCol;\n  vUv = aUv;\n  gl_Position = uProj * vp;\n}`,Ie=`#version 300 es\nprecision highp float;\nin vec3 vNorm;\nin vec3 vViewPos;\nin vec3 vCol;\nin vec2 vUv;\nuniform vec4 uBaseColor;\nuniform int uHasTex;\nuniform sampler2D uTex;\nout vec4 fragColor;\nvoid main() {\n  vec3 N = normalize(vNorm);\n  if (!gl_FrontFacing) N = -N;\n  vec3 V = normalize(-vViewPos);\n  vec3 L1 = normalize(vec3(0.55, 0.78, 0.65));\n  vec3 L2 = normalize(vec3(-0.65, 0.25, 0.45));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0) * 0.35;\n  float hemi = 0.36 + 0.22 * (N.y * 0.5 + 0.5);\n  vec3 H = normalize(L1 + V);\n  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;\n  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;\n  vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);\n  vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;\n  vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);\n  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);\n  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);\n}`,fe=new Map;function Pe(t,m,f){let n=document.createElement("div");n.className="fw-media fw-glb-card";let a=document.createElement("div");a.className="fw-glb-stage",a.addEventListener("pointerdown",s=>{s.target?.closest("[data-card-drag]")||s.stopPropagation()});let o=document.createElement("canvas");o.className="fw-glb-canvas",o.width=560,o.height=440,a.appendChild(o);let d=document.createElement("div");d.className="fw-glb-hud";let p=document.createElement("span");p.className="fw-glb-badge";let w=t.name.replace(/\\.(?:glb|gltf)$/i,"");f?(p.dataset.cardDrag=f,p.textContent=`\\u283F 3D \\xB7 ${w}`,p.title="Drag to move the 3D model"):p.textContent=`3D \\xB7 ${w}`;let T=document.createElement("button");T.type="button",T.className="fw-glb-spin-btn active",T.textContent="\\u27F3 Spin",T.title="Toggle turntable spin (drag model to orbit)",d.append(p,T),a.appendChild(d);let M=document.createElement("div");if(M.className="fw-glb-status",M.textContent=m?"Loading 3D model\\u2026":"Tinking.... loading 3D file",a.appendChild(M),n.appendChild(a),!m)return n;let L=!0,R=.42,_=.18,j=2.35,S=!1,$=0,Z=0,B=null,b=!1;T.addEventListener("click",s=>{s.stopPropagation(),L=!L,T.classList.toggle("active",L)}),o.addEventListener("pointerdown",s=>{s.stopPropagation(),S=!0,$=s.clientX,Z=s.clientY,o.setPointerCapture(s.pointerId)}),o.addEventListener("pointermove",s=>{S&&(R+=(s.clientX-$)*.012,_=Math.max(-1.35,Math.min(1.35,_+(s.clientY-Z)*.012)),$=s.clientX,Z=s.clientY)});let r=()=>{S=!1};o.addEventListener("pointerup",r),o.addEventListener("pointercancel",r);let U=s=>{if(b)return;if(s.length===0){M.textContent="Empty .glb mesh";return}let e=o.getContext("webgl2",{antialias:!0,alpha:!0});if(!e){M.textContent="3D model ready (WebGL2 disabled in this view)";return}M.remove();let l=(x,X)=>{let I=e.createShader(x);return e.shaderSource(I,X),e.compileShader(I),I},C=e.createProgram(),W=l(e.VERTEX_SHADER,Ce),g=l(e.FRAGMENT_SHADER,Ie);e.attachShader(C,W),e.attachShader(C,g),e.linkProgram(C),e.deleteShader(W),e.deleteShader(g);let v=e.getUniformLocation(C,"uProj"),G=e.getUniformLocation(C,"uView"),O=e.getUniformLocation(C,"uBaseColor"),c=e.getUniformLocation(C,"uHasTex"),A=s.map(x=>{let X=e.createVertexArray();e.bindVertexArray(X);let I=(h,F,z)=>{let D=e.createBuffer();return e.bindBuffer(e.ARRAY_BUFFER,D),e.bufferData(e.ARRAY_BUFFER,F,e.STATIC_DRAW),e.enableVertexAttribArray(h),e.vertexAttribPointer(h,z,e.FLOAT,!1,0,0),D},i=[I(0,x.positions,3),I(1,x.normals,3)];x.colors?i.push(I(2,x.colors,3)):(e.disableVertexAttribArray(2),e.vertexAttrib3f(2,1,1,1)),x.uvs?i.push(I(3,x.uvs,2)):(e.disableVertexAttribArray(3),e.vertexAttrib2f(3,0,0)),e.bindVertexArray(null);let y=null,P=!1;return x.texBytes&&typeof createImageBitmap=="function"&&createImageBitmap(new Blob([x.texBytes],{type:x.texMime})).then(h=>{if(b){h.close();return}y=e.createTexture(),e.bindTexture(e.TEXTURE_2D,y),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,h),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),h.close(),P=!0}).catch(()=>{}),{vao:X,bufs:i,count:x.vertexCount,baseColor:x.baseColor,getTex:()=>P?y:null}});e.enable(e.DEPTH_TEST),e.enable(e.BLEND),e.blendFunc(e.ONE,e.ONE_MINUS_SRC_ALPHA);let N=performance.now(),E=!0,q="",H=new IntersectionObserver(x=>{E=x[x.length-1].isIntersecting});H.observe(o);let V=x=>{if(!o.isConnected){H.disconnect(),b=!0;for(let h of A){e.deleteVertexArray(h.vao);for(let z of h.bufs)e.deleteBuffer(z);let F=h.getTex();F&&e.deleteTexture(F)}e.deleteProgram(C);return}let X=Math.min(.08,(x-N)/1e3);if(N=x,!E||document.hidden){B=window.requestAnimationFrame(V);return}L&&!S&&(R+=X*.72);let I=`${R},${_},${j},${o.clientWidth},${o.clientHeight},${A.filter(h=>h.getTex()).length}`;if(I===q){B=window.requestAnimationFrame(V);return}q=I;let i=Math.min(2,window.devicePixelRatio||1),y=Math.max(180,Math.round((o.clientWidth||280)*i)),P=Math.max(150,Math.round((o.clientHeight||220)*i));(o.width!==y||o.height!==P)&&(o.width=y,o.height=P),e.viewport(0,0,o.width,o.height),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT|e.DEPTH_BUFFER_BIT),e.useProgram(C),e.uniformMatrix4fv(v,!1,Ae(.68,o.width/o.height,.1,20)),e.uniformMatrix4fv(G,!1,we(R,_,j));for(let h of A){e.bindVertexArray(h.vao),e.uniform4fv(O,h.baseColor);let F=h.getTex();F?(e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,F),e.uniform1i(c,1)):e.uniform1i(c,0),e.drawArrays(e.TRIANGLES,0,h.count)}e.bindVertexArray(null),B=window.requestAnimationFrame(V)};B=window.requestAnimationFrame(V)},u=fe.get(t.assetId);return u?window.requestAnimationFrame(()=>U(u)):fetch(m).then(s=>s.ok?s.arrayBuffer():Promise.reject(new Error(`HTTP ${s.status}`))).then(s=>{let e=be(s);fe.set(t.assetId,e),U(e)}).catch(s=>{M.textContent=`Could not load 3D model (${s instanceof Error?s.message:"invalid .glb"})`}),n}return ve(Me);})();\n') return '"use strict";var __tinkGlb=(()=>{var ue=Object.defineProperty;var de=Object.getOwnPropertyDescriptor;var ye=Object.getOwnPropertyNames;var he=Object.prototype.hasOwnProperty;var ge=(t,m)=>{for(var f in m)ue(t,f,{get:m[f],enumerable:!0})},pe=(t,m,f,n)=>{if(m&&typeof m=="object"||typeof m=="function")for(let a of ye(m))!he.call(t,a)&&a!==f&&ue(t,a,{get:()=>m[a],enumerable:!(n=de(m,a))||n.enumerable});return t};var ve=t=>pe(ue({},"__esModule",{value:!0}),t);var Me={};ge(Me,{buildTinkMascotGlb:()=>Le,parseGlbMeshes:()=>be,renderGlbModelSegment:()=>Pe});function re(){let t=new Float32Array(16);return t[0]=1,t[5]=1,t[10]=1,t[15]=1,t}function le(t,m){let f=new Float32Array(16);for(let n=0;n<4;n++){let a=m[n*4],o=m[n*4+1],d=m[n*4+2],p=m[n*4+3];f[n*4]=t[0]*a+t[4]*o+t[8]*d+t[12]*p,f[n*4+1]=t[1]*a+t[5]*o+t[9]*d+t[13]*p,f[n*4+2]=t[2]*a+t[6]*o+t[10]*d+t[14]*p,f[n*4+3]=t[3]*a+t[7]*o+t[11]*d+t[15]*p}return f}function xe(t,m,f){let[n,a,o,d]=m&&m.length===4?[m[0],m[1],m[2],m[3]]:[0,0,0,1],[p,w,T]=f&&f.length===3?[f[0],f[1],f[2]]:[1,1,1],[M,L,R]=t&&t.length===3?[t[0],t[1],t[2]]:[0,0,0],_=n+n,j=a+a,S=o+o,$=n*_,Z=n*j,B=n*S,b=a*j,r=a*S,U=o*S,u=d*_,s=d*j,e=d*S,l=new Float32Array(16);return l[0]=(1-(b+U))*p,l[1]=(Z+e)*p,l[2]=(B-s)*p,l[4]=(Z-e)*w,l[5]=(1-($+U))*w,l[6]=(r+u)*w,l[8]=(B+s)*T,l[9]=(r-u)*T,l[10]=(1-($+b))*T,l[12]=M,l[13]=L,l[14]=R,l[15]=1,l}function Ae(t,m,f,n){let a=1/Math.tan(t/2),o=1/(f-n),d=new Float32Array(16);return d[0]=a/Math.max(.1,m),d[5]=a,d[10]=(n+f)*o,d[11]=-1,d[14]=2*n*f*o,d}function we(t,m,f){let n=Math.cos(t),a=Math.sin(t),o=Math.cos(m),d=Math.sin(m),p=re();p[0]=n,p[2]=-a,p[8]=a,p[10]=n;let w=re();w[5]=o,w[6]=d,w[9]=-d,w[10]=o;let T=re();return T[14]=-f,le(T,le(w,p))}var Te={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},Ee={SCALAR:1,VEC2:2,VEC3:3,VEC4:4};function be(t){if(t.byteLength<20)throw new Error("Invalid .glb header");let m=new DataView(t);if(m.getUint32(0,!0)!==1179937895)throw new Error("Not a binary .glb file");let f=12,n=null,a=null;for(;f+8<=t.byteLength;){let b=m.getUint32(f,!0),r=m.getUint32(f+4,!0);if(f+=8,f+b>t.byteLength)break;r===1313821514?n=JSON.parse(new TextDecoder().decode(new Uint8Array(t,f,b))):r===5130562&&(a=new Uint8Array(t,f,b)),f+=b}if(!n||!Array.isArray(n.meshes))return[];let o=a||new Uint8Array(0),d=b=>{if(b===void 0||!n.accessors?.[b])return null;let r=n.accessors[b],U=n.bufferViews?.[r.bufferView??-1];if(!U)return null;let u=Ee[r.type]||1,s=Te[r.componentType]||4,e=U.byteStride||u*s,l=(U.byteOffset||0)+(r.byteOffset||0),C=r.count||0,W=new Float32Array(C*u),g=new DataView(o.buffer,o.byteOffset,o.byteLength);for(let v=0;v<C;v++){let G=l+v*e;for(let O=0;O<u;O++){let c=G+O*s;if(c+s>o.byteLength)continue;let A=0;r.componentType===5126?A=g.getFloat32(c,!0):r.componentType===5123?A=r.normalized?g.getUint16(c,!0)/65535:g.getUint16(c,!0):r.componentType===5125?A=g.getUint32(c,!0):r.componentType===5121?A=r.normalized!==!1?g.getUint8(c)/255:g.getUint8(c):r.componentType===5122?A=r.normalized?g.getInt16(c,!0)/32767:g.getInt16(c,!0):r.componentType===5120&&(A=r.normalized?g.getInt8(c)/127:g.getInt8(c)),W[v*u+O]=A}}return{data:W,comps:u,count:C}},p=[],w=1/0,T=1/0,M=1/0,L=-1/0,R=-1/0,_=-1/0,j=(b,r)=>{let U=n.meshes[b];if(U?.primitives)for(let u of U.primitives){if(u.mode!==void 0&&u.mode!==4)continue;let s=d(u.attributes?.POSITION);if(!s||s.count===0)continue;let e=d(u.attributes?.NORMAL),l=d(u.attributes?.COLOR_0),C=d(u.attributes?.TEXCOORD_0),W=u.indices!==void 0?d(u.indices):null,g=W?W.count:s.count;if(g<3)continue;let v=new Float32Array(g*3),G=new Float32Array(g*3),O=l?new Float32Array(g*3):null,c=C?new Float32Array(g*2):null;for(let i=0;i<g;i++){let y=W?Math.trunc(W.data[i]):i,P=s.data[y*3]||0,h=s.data[y*3+1]||0,F=s.data[y*3+2]||0,z=r[0]*P+r[4]*h+r[8]*F+r[12],D=r[1]*P+r[5]*h+r[9]*F+r[13],Y=r[2]*P+r[6]*h+r[10]*F+r[14];if(v[i*3]=z,v[i*3+1]=D,v[i*3+2]=Y,z<w&&(w=z),z>L&&(L=z),D<T&&(T=D),D>R&&(R=D),Y<M&&(M=Y),Y>_&&(_=Y),e){let k=e.data[y*3]||0,J=e.data[y*3+1]||0,K=e.data[y*3+2]||0,Q=r[0]*k+r[4]*J+r[8]*K,ee=r[1]*k+r[5]*J+r[9]*K,te=r[2]*k+r[6]*J+r[10]*K,ne=Math.hypot(Q,ee,te)||1;G[i*3]=Q/ne,G[i*3+1]=ee/ne,G[i*3+2]=te/ne}if(O&&l){let k=l.comps;O[i*3]=l.data[y*k]??1,O[i*3+1]=l.data[y*k+1]??1,O[i*3+2]=l.data[y*k+2]??1}c&&C&&(c[i*2]=C.data[y*2]??0,c[i*2+1]=C.data[y*2+1]??0)}if(!e)for(let i=0;i+2<g;i+=3){let y=v[i*3],P=v[i*3+1],h=v[i*3+2],F=v[(i+1)*3],z=v[(i+1)*3+1],D=v[(i+1)*3+2],Y=v[(i+2)*3],k=v[(i+2)*3+1],J=v[(i+2)*3+2],K=F-y,Q=z-P,ee=D-h,te=Y-y,ne=k-P,me=J-h,se=Q*me-ee*ne,ie=ee*te-K*me,ae=K*ne-Q*te,ce=Math.hypot(se,ie,ae)||1;se/=ce,ie/=ce,ae/=ce;for(let oe=0;oe<3;oe++)G[(i+oe)*3]=se,G[(i+oe)*3+1]=ie,G[(i+oe)*3+2]=ae}let N=(u.material!==void 0?n.materials?.[u.material]:null)?.pbrMetallicRoughness,E=N?.baseColorFactor,q=Array.isArray(E)&&E.length>=4?[E[0],E[1],E[2],E[3]]:[.92,.91,.88,1],H=null,V="image/png",x=N?.baseColorTexture?.index,X=x!==void 0?n.textures?.[x]?.source:void 0,I=X!==void 0?n.images?.[X]:void 0;if(I?.bufferView!==void 0&&n.bufferViews?.[I.bufferView]){let i=n.bufferViews[I.bufferView],y=i.byteOffset||0,P=i.byteLength||0;y+P<=o.byteLength&&(H=o.slice(y,y+P),V=I.mimeType||"image/png")}p.push({positions:v,normals:G,colors:O,uvs:c,baseColor:q,texBytes:H,texMime:V,vertexCount:g})}},S=Array.isArray(n.nodes)?n.nodes:[],$=(b,r,U)=>{if(U>32||!S[b])return;let u=S[b],s=Array.isArray(u.matrix)&&u.matrix.length===16?new Float32Array(u.matrix):xe(u.translation,u.rotation,u.scale),e=le(r,s);if(typeof u.mesh=="number"&&j(u.mesh,e),Array.isArray(u.children))for(let l of u.children)$(l,e,U+1)},Z=typeof n.scene=="number"?n.scene:0,B=n.scenes?.[Z]?.nodes;if(Array.isArray(B)&&B.length>0)for(let b of B)$(b,re(),0);else for(let b=0;b<n.meshes.length;b++)j(b,re());if(p.length>0&&Number.isFinite(w)){let b=(w+L)/2,r=(T+R)/2,U=(M+_)/2,s=1/Math.max(1e-4,Math.hypot(L-w,R-T,_-M)*.5);for(let e of p)for(let l=0;l<e.vertexCount;l++)e.positions[l*3]=(e.positions[l*3]-b)*s,e.positions[l*3+1]=(e.positions[l*3+1]-r)*s,e.positions[l*3+2]=(e.positions[l*3+2]-U)*s}return p}function Le(){let t=[],m=[],f=[],n=(c,A,N,E,q,H,V)=>{t.push(...c,...A,...N),m.push(...E,...q,...H),f.push(...V,...V,...V)},a=(c,A,N,E,q,H,V,x=16,X=24)=>{let I=(i,y)=>{let P=Math.sin(i),h=Math.cos(i),F=Math.sin(y),z=Math.cos(y),D=P*z,Y=h,k=P*F,J=Math.hypot(D/E,Y/q,k/H)||1;return[[c+E*D,A+q*Y,N+H*k],[D/E/J,Y/q/J,k/H/J]]};for(let i=0;i<x;i++){let y=i/x*Math.PI,P=(i+1)/x*Math.PI;for(let h=0;h<X;h++){let F=h/X*Math.PI*2,z=(h+1)/X*Math.PI*2,[D,Y]=I(y,F),[k,J]=I(P,F),[K,Q]=I(P,z),[ee,te]=I(y,z);n(D,k,K,Y,J,Q,V),n(D,K,ee,Y,Q,te,V)}}},o=[.13,.13,.12],d=[.98,.97,.93],p=[.96,.65,.11];a(0,-.08,0,.62,.68,.56,o,18,28),a(-.63,-.1,.04,.13,.24,.13,o,10,14),a(.63,-.1,.04,.13,.24,.13,o,10,14),a(-.24,-.76,.08,.16,.11,.22,o,10,14),a(.24,-.76,.08,.16,.11,.22,o,10,14),a(0,.68,0,.045,.16,.045,o,8,10),a(-.2,.06,.51,.13,.18,.07,d,12,16),a(.2,.06,.51,.13,.18,.07,d,12,16),a(-.18,.06,.57,.055,.08,.03,o,8,12),a(.18,.06,.57,.055,.08,.03,o,8,12);let w=.95,T=8;for(let c=0;c<T;c++){let A=c/T*Math.PI*2,N=(c+1)/T*Math.PI*2,E=c%2===0?.24:.085,q=(c+1)%2===0?.24:.085,H=[Math.cos(A)*E,w+Math.sin(A)*E,0],V=[Math.cos(N)*q,w+Math.sin(N)*q,0],x=[0,w,.07],X=[0,w,-.07];n(x,H,V,[0,0,1],[0,0,1],[0,0,1],p),n(X,V,H,[0,0,-1],[0,0,-1],[0,0,-1],p)}let M=t.length/3,L=new Float32Array(t),R=new Float32Array(m),_=new Float32Array(f),j=1/0,S=1/0,$=1/0,Z=-1/0,B=-1/0,b=-1/0;for(let c=0;c<M;c++){let A=L[c*3],N=L[c*3+1],E=L[c*3+2];A<j&&(j=A),A>Z&&(Z=A),N<S&&(S=N),N>B&&(B=N),E<$&&($=E),E>b&&(b=E)}let r=L.byteLength+R.byteLength+_.byteLength,U={asset:{version:"2.0",generator:"Tinking"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:"Tink"}],buffers:[{byteLength:r}],bufferViews:[{buffer:0,byteOffset:0,byteLength:L.byteLength,target:34962},{buffer:0,byteOffset:L.byteLength,byteLength:R.byteLength,target:34962},{buffer:0,byteOffset:L.byteLength+R.byteLength,byteLength:_.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:M,type:"VEC3",min:[j,S,$],max:[Z,B,b]},{bufferView:1,componentType:5126,count:M,type:"VEC3"},{bufferView:2,componentType:5126,count:M,type:"VEC3"}],meshes:[{name:"TinkMesh",primitives:[{attributes:{POSITION:0,NORMAL:1,COLOR_0:2},mode:4}]}]},u=new TextEncoder().encode(JSON.stringify(U)),s=(4-u.byteLength%4)%4,e=u.byteLength+s,l=(4-r%4)%4,C=r+l,W=20+e+8+C,g=new Uint8Array(W),v=new DataView(g.buffer);v.setUint32(0,1179937895,!0),v.setUint32(4,2,!0),v.setUint32(8,W,!0),v.setUint32(12,e,!0),v.setUint32(16,1313821514,!0),g.set(u,20);for(let c=0;c<s;c++)g[20+u.byteLength+c]=32;let G=20+e;v.setUint32(G,C,!0),v.setUint32(G+4,5130562,!0);let O=G+8;return g.set(new Uint8Array(L.buffer),O),g.set(new Uint8Array(R.buffer),O+L.byteLength),g.set(new Uint8Array(_.buffer),O+L.byteLength+R.byteLength),g}var Ce=`#version 300 es\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aNorm;\nlayout(location=2) in vec3 aCol;\nlayout(location=3) in vec2 aUv;\nuniform mat4 uProj;\nuniform mat4 uView;\nout vec3 vNorm;\nout vec3 vViewPos;\nout vec3 vCol;\nout vec2 vUv;\nvoid main() {\n  vec4 vp = uView * vec4(aPos, 1.0);\n  vViewPos = vp.xyz;\n  vNorm = mat3(uView) * aNorm;\n  vCol = aCol;\n  vUv = aUv;\n  gl_Position = uProj * vp;\n}`,Ie=`#version 300 es\nprecision highp float;\nin vec3 vNorm;\nin vec3 vViewPos;\nin vec3 vCol;\nin vec2 vUv;\nuniform vec4 uBaseColor;\nuniform int uHasTex;\nuniform sampler2D uTex;\nout vec4 fragColor;\nvoid main() {\n  vec3 N = normalize(vNorm);\n  if (!gl_FrontFacing) N = -N;\n  vec3 V = normalize(-vViewPos);\n  vec3 L1 = normalize(vec3(0.55, 0.78, 0.65));\n  vec3 L2 = normalize(vec3(-0.65, 0.25, 0.45));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0) * 0.35;\n  float hemi = 0.36 + 0.22 * (N.y * 0.5 + 0.5);\n  vec3 H = normalize(L1 + V);\n  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;\n  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;\n  vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);\n  vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;\n  vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);\n  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);\n  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);\n}`,fe=new Map;function Pe(t,m,f){let n=document.createElement("div");n.className="fw-media fw-glb-card";let a=document.createElement("div");a.className="fw-glb-stage",a.addEventListener("pointerdown",s=>{s.target?.closest("[data-card-drag]")||s.stopPropagation()});let o=document.createElement("canvas");o.className="fw-glb-canvas",o.width=560,o.height=440,a.appendChild(o);let d=document.createElement("div");d.className="fw-glb-hud";let p=document.createElement("span");p.className="fw-glb-badge";let w=t.name.replace(/\\.(?:glb|gltf)$/i,"");f?(p.dataset.cardDrag=f,p.textContent=`\\u283F 3D \\xB7 ${w}`,p.title="Drag to move the 3D model"):p.textContent=`3D \\xB7 ${w}`;let T=document.createElement("button");T.type="button",T.className="fw-glb-spin-btn active",T.textContent="\\u27F3 Spin",T.title="Toggle turntable spin (drag model to orbit)",d.append(p,T),a.appendChild(d);let M=document.createElement("div");if(M.className="fw-glb-status",M.textContent=m?"Loading 3D model\\u2026":"Tinking.... loading 3D file",a.appendChild(M),n.appendChild(a),!m)return n;let L=!0,R=.42,_=.18,j=2.35,S=!1,$=0,Z=0,B=null,b=!1;T.addEventListener("click",s=>{s.stopPropagation(),L=!L,T.classList.toggle("active",L)}),o.addEventListener("pointerdown",s=>{s.stopPropagation(),S=!0,$=s.clientX,Z=s.clientY,o.setPointerCapture(s.pointerId)}),o.addEventListener("pointermove",s=>{S&&(R+=(s.clientX-$)*.012,_=Math.max(-1.35,Math.min(1.35,_+(s.clientY-Z)*.012)),$=s.clientX,Z=s.clientY)});let r=()=>{S=!1};o.addEventListener("pointerup",r),o.addEventListener("pointercancel",r);let U=s=>{if(b)return;if(s.length===0){M.textContent="Empty .glb mesh";return}let e=o.getContext("webgl2",{antialias:!0,alpha:!0});if(!e){M.textContent="3D model ready (WebGL2 disabled in this view)";return}M.remove();let l=(x,X)=>{let I=e.createShader(x);return e.shaderSource(I,X),e.compileShader(I),I},C=e.createProgram(),W=l(e.VERTEX_SHADER,Ce),g=l(e.FRAGMENT_SHADER,Ie);e.attachShader(C,W),e.attachShader(C,g),e.linkProgram(C),e.deleteShader(W),e.deleteShader(g);let v=e.getUniformLocation(C,"uProj"),G=e.getUniformLocation(C,"uView"),O=e.getUniformLocation(C,"uBaseColor"),c=e.getUniformLocation(C,"uHasTex"),A=s.map(x=>{let X=e.createVertexArray();e.bindVertexArray(X);let I=(h,F,z)=>{let D=e.createBuffer();return e.bindBuffer(e.ARRAY_BUFFER,D),e.bufferData(e.ARRAY_BUFFER,F,e.STATIC_DRAW),e.enableVertexAttribArray(h),e.vertexAttribPointer(h,z,e.FLOAT,!1,0,0),D},i=[I(0,x.positions,3),I(1,x.normals,3)];x.colors?i.push(I(2,x.colors,3)):(e.disableVertexAttribArray(2),e.vertexAttrib3f(2,1,1,1)),x.uvs?i.push(I(3,x.uvs,2)):(e.disableVertexAttribArray(3),e.vertexAttrib2f(3,0,0)),e.bindVertexArray(null);let y=null,P=!1;return x.texBytes&&typeof createImageBitmap=="function"&&createImageBitmap(new Blob([x.texBytes],{type:x.texMime})).then(h=>{if(b){h.close();return}y=e.createTexture(),e.bindTexture(e.TEXTURE_2D,y),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,h),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),h.close(),P=!0}).catch(()=>{}),{vao:X,bufs:i,count:x.vertexCount,baseColor:x.baseColor,getTex:()=>P?y:null}});e.enable(e.DEPTH_TEST),e.enable(e.BLEND),e.blendFunc(e.ONE,e.ONE_MINUS_SRC_ALPHA);let N=performance.now(),E=!0,q="",H=new IntersectionObserver(x=>{E=x[x.length-1].isIntersecting});H.observe(o);let V=x=>{if(!o.isConnected){H.disconnect(),b=!0;for(let h of A){e.deleteVertexArray(h.vao);for(let z of h.bufs)e.deleteBuffer(z);let F=h.getTex();F&&e.deleteTexture(F)}e.deleteProgram(C);return}let X=Math.min(.08,(x-N)/1e3);if(N=x,!E||document.hidden){B=window.requestAnimationFrame(V);return}L&&!S&&(R+=X*.72);let I=`${R},${_},${j},${o.clientWidth},${o.clientHeight},${A.filter(h=>h.getTex()).length}`;if(I===q){B=window.requestAnimationFrame(V);return}q=I;let i=Math.min(2,window.devicePixelRatio||1),y=Math.max(180,Math.round((o.clientWidth||280)*i)),P=Math.max(150,Math.round((o.clientHeight||220)*i));(o.width!==y||o.height!==P)&&(o.width=y,o.height=P),e.viewport(0,0,o.width,o.height),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT|e.DEPTH_BUFFER_BIT),e.useProgram(C),e.uniformMatrix4fv(v,!1,Ae(.68,o.width/o.height,.1,20)),e.uniformMatrix4fv(G,!1,we(R,_,j));for(let h of A){e.bindVertexArray(h.vao),e.uniform4fv(O,h.baseColor);let F=h.getTex();F?(e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,F),e.uniform1i(c,1)):e.uniform1i(c,0),e.drawArrays(e.TRIANGLES,0,h.count)}e.bindVertexArray(null),B=window.requestAnimationFrame(V)};B=window.requestAnimationFrame(V)},u=fe.get(t.assetId);return u?window.requestAnimationFrame(()=>U(u)):fetch(m).then(s=>s.ok?s.arrayBuffer():Promise.reject(new Error(`HTTP ${s.status}`))).then(s=>{let e=be(s);fe.set(t.assetId,e),U(e)}).catch(s=>{M.textContent=`Could not load 3D model (${s instanceof Error?s.message:"invalid .glb"})`}),n}return ve(Me);})();\n';
   const file2 = path3.join(path3.dirname(resolveCanvasHtmlPath()), "glb.js");
   return fs3.existsSync(file2) ? fs3.readFileSync(file2, "utf8") : "";
 }
@@ -44720,11 +44868,25 @@ ${widen}`);
       };
     }
   );
+  const cardStyle = external_exports.object({
+    preset: external_exports.string().optional(),
+    bg: external_exports.string().optional(),
+    color: external_exports.string().optional(),
+    fill: external_exports.string().optional(),
+    shape: external_exports.string().optional(),
+    size: external_exports.number().optional(),
+    font: external_exports.string().optional(),
+    weight: external_exports.string().optional(),
+    italic: external_exports.boolean().optional(),
+    align: external_exports.string().optional()
+  }).nullable().optional().describe(
+    "How the Tink's words look, as on video overlays. preset classic|typewriter|strong|serif|neon|marker (a typeface; neon glows in the text colour); bg solid|soft|outline (a pill hugging each line, the same see-through, or an outline round the letters); color #rrggbb (the words; with bg, the pill); fill #rrggbb (a button's fill, or the pill's colour); shape pill|rounded|square|circle (a button); size 10-96 (px); font sans|serif|mono; weight normal|bold; italic; align left|center|right. The whole style is replaced; null clears it."
+  );
   server.registerTool(
     "field_put_card",
     {
       title: "Put Card",
-      description: "Create or update a card on the Field (supports plain ideas, /data, /compute, ?, /sh, /ai (or /claude, /codex, /agy; a role is an option: /ai [role=reviewer] ...), and /chat [harness=claude model=sonnet effort=medium] Optional Title). OMIT x and y unless exact manual coordinates are required \u2014 prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Tinking auto-spaces cards with zero overlap. Actionable cards (including /chat) authored by an agent enter as Proposals until the human clicks Adopt.",
+      description: "Create or update a card on the Field (supports plain ideas, /data, /compute, ?, /sh, /ai (or /claude, /codex, /agy; a role is an option: /ai [role=reviewer] ...), and /chat [harness=claude model=sonnet effort=medium] Optional Title). A button: `/button <label>` with its link on the next line (an https, http or mailto address, `[[tink:<id>]]` or `[[field:<name>]]`; other schemes are refused); its shape, fill, text colour, font and size go in `style`. OMIT x and y unless exact manual coordinates are required \u2014 prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Tinking auto-spaces cards with zero overlap. Actionable cards (including /chat) authored by an agent enter as Proposals until the human clicks Adopt.",
       inputSchema: {
         field: external_exports.string().optional(),
         id: external_exports.string().optional(),
@@ -44741,6 +44903,9 @@ ${widen}`);
         boxId: external_exports.string().nullable().optional(),
         nearCardId: external_exports.string().optional().describe("Semantic anchor card ID to place this card next to (used when x/y are omitted)."),
         placement: external_exports.enum(["right", "below", "left", "above"]).optional().describe("Relative placement direction from nearCardId ('right', 'below', 'left', or 'above')."),
+        style: cardStyle,
+        locked: external_exports.boolean().optional().describe("A locked card stays where it is: agents cannot move, resize or change it. Set false only when the person asks."),
+        anchor: external_exports.boolean().optional().describe("true: this card becomes the anchor, the thought's heading."),
         author: external_exports.string().optional()
       },
       _meta: INLINE_META
@@ -44748,6 +44913,7 @@ ${widen}`);
     async (args) => {
       const fieldName = args.field || "main";
       const card = store.putCard(fieldName, {
+        ...args.style !== void 0 ? { meta: { textStyle: args.style ?? void 0 } } : {},
         id: args.id,
         text: args.text,
         x: args.x,
@@ -44758,9 +44924,11 @@ ${widen}`);
         boxId: args.boxId,
         nearCardId: args.nearCardId,
         placement: args.placement,
+        locked: args.locked,
         author: sanitizeAgentAuthor(args.author, harness),
         origin: word(fieldName)
       });
+      if (args.anchor) store.setAnchor(fieldName, card.id);
       touch(fieldName, "field_put_card", "active", card.id);
       onFieldChanged?.(fieldName);
       const doc = store.load(fieldName);
@@ -44799,6 +44967,7 @@ ${widen}`);
         w: external_exports.number().optional(),
         h: external_exports.number().optional(),
         color: external_exports.enum(CARD_COLORS).optional(),
+        locked: external_exports.boolean().optional(),
         border: boxBorder
       }
     },
@@ -44812,6 +44981,7 @@ ${widen}`);
         w: args.w,
         h: args.h,
         color: args.color,
+        locked: args.locked,
         ...args.border !== void 0 ? { border: args.border } : {},
         author: defaultAuthor,
         origin: word(fieldName)
@@ -44883,7 +45053,8 @@ ${widen}`);
             boxId: external_exports.string().nullable().optional(),
             nearCardId: external_exports.string().optional(),
             placement: external_exports.enum(["right", "below", "left", "above"]).optional(),
-            locked: external_exports.boolean().optional()
+            locked: external_exports.boolean().optional(),
+            style: cardStyle
           })
         ).optional(),
         boxes: external_exports.array(
@@ -44912,6 +45083,7 @@ ${widen}`);
         deleteBoxIds: external_exports.array(external_exports.string()).optional(),
         deleteWireIds: external_exports.array(external_exports.string()).optional(),
         autoLayout: external_exports.boolean().optional(),
+        anchor: external_exports.string().nullable().optional().describe("Make this Tink (its id, one given in this batch included) the anchor: the thought's heading. null puts the default back: the oldest Tink."),
         author: external_exports.string().optional()
       },
       _meta: INLINE_META
@@ -44920,13 +45092,14 @@ ${widen}`);
       const fieldName = args.field || "main";
       const author = sanitizeAgentAuthor(args.author, harness);
       const doc = store.batch(fieldName, {
-        cards: args.cards?.map((c) => ({ ...c, author })),
+        cards: args.cards?.map(({ style, ...c }) => ({ ...c, ...style !== void 0 ? { meta: { textStyle: style ?? void 0 } } : {}, author })),
         boxes: args.boxes?.map((b) => ({ ...b, author })),
         wires: args.wires?.map((w2) => ({ ...w2, author })),
         deleteCardIds: args.deleteCardIds,
         deleteBoxIds: args.deleteBoxIds,
         deleteWireIds: args.deleteWireIds,
         autoLayout: args.autoLayout,
+        ...args.anchor !== void 0 ? { anchor: args.anchor } : {},
         author,
         origin: word(fieldName)
       });
@@ -45391,6 +45564,7 @@ ${rows.join("\n")}`
           "set_auto_pause",
           "set_field_defaults",
           "set_backdrop",
+          "set_anchor",
           "chat_send",
           "chat_drop_card",
           "chat_clear",
@@ -45814,8 +45988,16 @@ function fieldPictureSvg(p, opts = {}) {
   const cardGroups = /* @__PURE__ */ new Map();
   let bars = "";
   let heads = "";
+  let looks = "";
   for (const c of cards) {
     const text = typeof c.text === "string" ? c.text : "";
+    const ts = cleanTextStyle(c.meta?.textStyle);
+    if (parseButton(text)) {
+      const r3 = ts?.shape === "square" ? 0 : ts?.shape === "rounded" ? 6 * k2 : ts?.shape === "circle" ? Math.min(c.w, c.h) * k2 : c.h * k2 / 2;
+      looks += rect(c.x, c.y, c.w, c.h, ` rx="${f2(Math.min(r3, c.w * k2 / 2, c.h * k2 / 2))}" fill="${ts?.fill ?? INK_DEFAULT}"`);
+      continue;
+    }
+    const pill = ts?.bg === "solid" || ts?.bg === "soft" ? ts.fill ?? ts.color ?? INK_DEFAULT : null;
     const special = isPicture(c) ? PICTURE_FILL : isCode(text) ? CODE_FILL : null;
     const fill = special ?? fillOf(c.color);
     const pw = c.w * k2, ph = c.h * k2;
@@ -45838,7 +46020,8 @@ function fieldPictureSvg(p, opts = {}) {
       const len = (head ? line.slice(2) : line).length;
       const bwid = Math.max(3, innerW * Math.min(1, len / charsPerLine));
       const seg = `M${f2(ox + c.x * k2 + pad)} ${f2(top)}h${f2(bwid)}v${bh2}h${f2(-bwid)}z`;
-      if (head) heads += seg;
+      if (pill) looks += `<path d="${seg}" fill="${pill}"${ts.bg === "soft" ? ` fill-opacity=".55"` : ""}/>`;
+      else if (head) heads += seg;
       else bars += seg;
       top += bh2 + 9;
     }
@@ -45848,6 +46031,7 @@ function fieldPictureSvg(p, opts = {}) {
   }
   if (bars) parts.push(`<path d="${bars}" fill="rgba(0,0,0,.16)"/>`);
   if (heads) parts.push(`<path d="${heads}" fill="rgba(0,0,0,.55)"/>`);
+  if (looks) parts.push(looks);
   for (const s of strokes) {
     let pts = "";
     for (let i = 0; i + 1 < s.pts.length; i += 2) {
