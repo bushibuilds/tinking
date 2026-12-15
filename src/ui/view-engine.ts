@@ -10,7 +10,7 @@ import type { LocalEngine } from "./transport.js";
 import type { BackdropFit } from "../types.js";
 import { SLUG, viewInfo, viewKey, viewSay, type ViewTarget } from "./view.js";
 
-const REFUSED = "This is a shared thought: nothing in it can change. Make it yours to change it.";
+const REFUSED = "This is a shared thought: nothing in it can change. Copy it to change it.";
 /** app_sync actions the view answers, in memory. */
 const READS = new Set(["get", "search", "report_heights"]);
 

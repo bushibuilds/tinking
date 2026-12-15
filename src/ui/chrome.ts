@@ -29,6 +29,8 @@ export interface ChromeHost {
   copy: (text: string) => Promise<void>;
   /** Where the status chip and Copy link go: beside the thought's name. */
   status: HTMLElement;
+  /** The one Tink selected, if one is: Copy link copies its own address then. */
+  picked?: () => string | null;
 }
 /** What the browser app's page (/app/, Fields kept in this browser) lends this file, to move them into the account. */
 export interface KeepHost {
@@ -60,7 +62,7 @@ export interface ChromeApi {
   /** Copies the right link for this thought, and says which. */
   copyLink(): void;
   /** The account's thoughts, as last asked (for Search), and asking again. */
-  thoughts(): Array<{ title: string; url: string; here: boolean }>;
+  thoughts(): Array<{ title: string; words?: string; url: string; here: boolean }>;
   fetchThoughts(): Promise<void>;
   openFields(): void;
   newField(): void;
@@ -107,6 +109,21 @@ async function door<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 const post = <T>(path: string, body: unknown) => door<T>(path, { method: "POST", body: JSON.stringify(body) });
+
+/** A thought's face from the service (GET /api/me/thoughts, point 23), by "handle/field". */
+interface ThoughtFace { kind: string; words: string; mediaUrl?: string; textStyle?: { preset?: string } }
+const faces = new Map<string, ThoughtFace>();
+/** The faces of the account's thoughts; an older service has none (the title stands in then). */
+async function fetchFaces(): Promise<void> {
+  try {
+    const j = await door<unknown>("/api/me/thoughts");
+    const rows = (Array.isArray(j) ? j : (j as { thoughts?: unknown[]; items?: unknown[] }).thoughts ?? (j as { items?: unknown[] }).items ?? []) as Array<{ handle?: string; field?: string; face?: ThoughtFace }>;
+    for (const r of rows) if (r?.face && typeof r.face.words === "string") faces.set(`${r.handle}/${r.field}`, r.face);
+  } catch {
+    // No faces: the titles stand in.
+  }
+}
+const wordsOf = (f: MyField) => faces.get(`${f.handle}/${f.field}`)?.words || f.title || "A thought";
 
 /** Who is signed in, asked again (the menu and the panels call this when they open). */
 async function whoAmI(): Promise<void> {
@@ -247,17 +264,20 @@ function openFields(): void {
   const draw = () => {
     if (!me) return;
     const q = find.value.trim().toLowerCase();
-    const shown = me.fields.filter((f) => !q || f.title.toLowerCase().includes(q) || f.field.includes(q) || f.handle.includes(q));
+    const shown = me.fields.filter((f) => !q || wordsOf(f).toLowerCase().includes(q) || f.title.toLowerCase().includes(q) || f.field.includes(q) || f.handle.includes(q));
     list.replaceChildren(...shown.map((f) => {
       const current = `${f.handle}/${f.field}` === here;
       const meta = [f.role === "member" ? `@${f.handle}'s` : "", VIS_WORD[f.visibility] ?? "", plural(f.tinks, "Tink"), `changed ${ago(f.updatedAt)}`].filter(Boolean).join(" · ");
-      const b = h("button", { type: "button", class: `menu-row chrome-field${current ? " current" : ""}`, role: "listitem" },
-        h("span", { class: "chrome-field-t", text: f.title || f.field }), h("span", { class: "chrome-field-m", text: meta }));
+      // Each thought by its anchor's face: its picture, then its words in its own typeface.
+      const face = faces.get(`${f.handle}/${f.field}`);
+      const pic = face?.kind === "picture" && face.mediaUrl?.startsWith("/") ? h("img", { class: "chrome-face", src: face.mediaUrl, alt: "", loading: "lazy" }) : null;
+      const b = h("button", { type: "button", class: `menu-row chrome-field${current ? " current" : ""}${pic ? " has-face" : ""}`, role: "listitem", "aria-label": `${face?.kind === "picture" ? "Picture: " : ""}${wordsOf(f)}, ${meta}` },
+        pic, h("span", { class: `chrome-field-t${face?.textStyle?.preset ? ` tsp-${face.textStyle.preset}` : ""}`, text: wordsOf(f) }), h("span", { class: "chrome-field-m", text: meta }));
       if (current) b.setAttribute("aria-current", "page");
       b.addEventListener("click", () => (current ? close() : location.assign(f.url)));
       return b;
     }));
-    if (!shown.length) list.append(h("div", { class: "menu-empty", text: me.fields.length ? "No thought by that name" : "No thoughts yet" }));
+    if (!shown.length) list.append(h("div", { class: "menu-empty", text: me.fields.length ? "No thought with those words" : "No thoughts yet" }));
   };
   find.addEventListener("input", draw);
   find.addEventListener("keydown", (e) => {
@@ -265,33 +285,33 @@ function openFields(): void {
   });
   list.addEventListener("keydown", (e) => arrowNav(list, ".menu-row", e));
   find.focus();
-  void whoAmI().then(() => {
+  void Promise.all([whoAmI(), fetchFaces()]).then(() => {
     if (me === false) return say(err, new Error("You are signed out on this device. Sign in again to see your thoughts."));
     draw();
   });
 }
 
+/** New thought: made at once, nothing asked; it opens with the cursor in its first Tink (app.ts openNewThought). */
 function newField(): void {
   const hx = host!;
-  void whoAmI().then(() => {
+  void whoAmI().then(async () => {
     if (!me || !me.name) return hx.toast("Sign in first, at /signin.");
-    const name = me.name;
-    void hx.ask({
-      title: "New thought",
-      input: { label: "Name", placeholder: "Pricing ideas" },
-      ok: "Create",
-      submit: async (title) => {
-        try {
-          const j = await post<{ url: string }>(`/api/live/${enc(name)}`, { title });
-          location.assign(new URL(j.url, location.href).pathname);
-          return null;
-        } catch (e) {
-          return e instanceof Error ? e.message : String(e);
-        }
-      },
-    });
+    try {
+      const j = await post<{ url: string; field: string }>(`/api/live/${enc(me.name)}`, {});
+      newThought(j.field);
+      location.assign(new URL(j.url, location.href).pathname);
+    } catch (e) {
+      hx.toast(e instanceof Error ? e.message : String(e));
+    }
   });
 }
+const newThought = (field: string) => {
+  try {
+    sessionStorage.setItem("tinking:new-thought", field);
+  } catch {
+    // It opens empty.
+  }
+};
 
 // ---- Popular ----
 
@@ -409,9 +429,11 @@ function copyLink(): void {
   const hx = host!;
   const v = hx.info.visibility;
   const view = v === "invite" ? fresh.view : undefined;
-  const url = view ?? new URL(`/@${hx.live.h}/${hx.live.s}`, location.href).href;
+  // A Tink selected: its own address (/@h/<thought>/<card>), which opens the thought there with it selected.
+  const card = view ? null : hx.picked?.() ?? null;
+  const url = view ?? new URL(`/@${hx.live.h}/${hx.live.s}${card ? `/${enc(card)}` : ""}`, location.href).href;
   const others = lastShare?.members.length || hx.info.role === "member";
-  const line = v === "public" ? "Link copied."
+  const line = v === "public" ? (card ? "Link to this Tink copied." : "Link copied.")
     : view ? "View link copied. Whoever has it can read this thought."
     : v === "invite" ? "Link copied. Others need a view link: make one under Invite."
     : others ? "Link copied. Only you and the people who can edit can open it." : "Link copied. Only you can open it.";
@@ -625,6 +647,9 @@ dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100
 .chrome-check input{width:16px;height:16px;margin:0;accent-color:var(--ink)}
 .chrome-list{display:flex;flex-direction:column;gap:1px;max-height:min(420px,60dvh);overflow:auto}
 .chrome-field{display:flex;flex-direction:column;gap:1px;white-space:normal}
+.chrome-field.has-face{display:grid;grid-template-columns:40px 1fr;column-gap:10px;align-items:center}.chrome-field.has-face .chrome-field-m{grid-column:2}
+.chrome-face{grid-row:span 2;width:40px;height:40px;border-radius:8px;object-fit:cover;background:var(--chrome-hover)}
+.chrome-field-t{font-family:var(--ts-font,inherit)}
 .chrome-field-m{font-weight:400}
 .chrome-field-t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chrome-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;max-height:min(480px,60dvh);overflow:auto;padding:2px}
@@ -865,20 +890,10 @@ function cloudNew(): boolean {
   const k = keepHost;
   const name = signedIn();
   if (!k || !name || localStorage.getItem(ANSWER(name)) !== "yes") return false;
-  void k.ask({
-    title: "New thought",
-    input: { label: "Name", placeholder: "Pricing ideas" },
-    ok: "Create",
-    submit: async (v) => {
-      try {
-        const made = await post<{ url: string; field: string }>(`/api/live/${enc(name)}`, { title: v.trim() || "Untitled" });
-        location.assign(`/@${enc(name)}/${enc(made.field)}`);
-        return null;
-      } catch (e) {
-        return e instanceof Error ? e.message : String(e);
-      }
-    },
-  });
+  void post<{ url: string; field: string }>(`/api/live/${enc(name)}`, {}).then((made) => {
+    newThought(made.field);
+    location.assign(`/@${enc(name)}/${enc(made.field)}`);
+  }, (e) => k.toast(e instanceof Error ? e.message : String(e)));
   return true;
 }
 
@@ -920,8 +935,8 @@ export function registerChrome(): void {
     rows,
     openShare,
     copyLink,
-    thoughts: () => (me ? me.fields.map((f) => ({ title: f.title || f.field, url: f.url, here: f.handle === host?.live.h && f.field === host?.live.s })) : []),
-    fetchThoughts: whoAmI,
+    thoughts: () => (me ? me.fields.map((f) => ({ title: wordsOf(f), words: f.title, url: f.url, here: f.handle === host?.live.h && f.field === host?.live.s })) : []),
+    fetchThoughts: () => Promise.all([whoAmI(), fetchFaces()]).then(() => {}),
     openFields,
     newField,
     changed() {

@@ -21,7 +21,7 @@ function withStore(fn: (store: FieldStore) => void | Promise<void>): () => Promi
   };
 }
 const pic = (assetId: string, extra: Record<string, unknown> = {}) => ({
-  attachments: [{ assetId, name: assetId.replace(/^[0-9a-f]{10}-/, ""), mimeType: "image/gif", sizeBytes: 9, kind: "image", createdAt: "", ...extra }],
+  attachments: [{ assetId, name: assetId.replace(/^[0-9a-f]{10}-/, ""), mimeType: "image/gif", sizeBytes: 9, kind: "image" as const, createdAt: "", ...extra }],
 });
 
 describe("a Tink's face", () => {

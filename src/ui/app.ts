@@ -31,6 +31,8 @@ import type {
   WireSide,
 } from "../types.js";
 import { plainLine } from "../engine/headline.js";
+import { faceLabel, faceOf, faceWords, type Face } from "../engine/face.js";
+import { faceEl } from "./faces.js";
 import {
   WIRE_BADGE_MAP,
   anchorIdOf,
@@ -1088,6 +1090,7 @@ const transport = new FieldTransport(
       ) {
         renderPresence(presenceChips, next.presence);
         updateHudActions();
+        arrived();
         return;
       }
 
@@ -1099,6 +1102,7 @@ const transport = new FieldTransport(
         updateHudActions();
         lastRenderedCanvasSig = nextSig;
         applyPendingCenter();
+        arrived();
         return;
       }
       if (!hasAppliedInitialFit) {
@@ -1111,6 +1115,7 @@ const transport = new FieldTransport(
       renderAll();
       consumeAwaitingAutoWire(next.doc.cards);
       applyPendingCenter();
+      arrived();
     },
     onDelta(delta: FieldSyncDelta) {
       keepHeld(delta.updatedCards, delta.updatedBoxes);
@@ -1610,7 +1615,7 @@ const renderHandlers: RenderHandlers = {
         if (created) {
           createOptimisticWire(sourceCard.id, created.id, "right", "left");
         }
-        showToast(`Pulled quote from p. ${page}`);
+        showToast(`Quote from p. ${page} added`);
       })
       .catch((e) => showToast(String(e)));
   },
@@ -1749,13 +1754,29 @@ function anchorCard(): Card | undefined {
   return id ? spatialIndex.cardById.get(id) ?? snapshot.doc.cards.find((c) => c.id === id) : undefined;
 }
 
-/** The thought's heading: its anchor's first line, trimmed; with no Tinks yet, its name. */
-function thoughtTitle(): string {
+/** The thought's heading: its anchor's face (point 23); with no Tinks yet, "Empty thought". Never a typed name. */
+function thoughtFace(): Face {
   const a = anchorCard();
-  const line = a ? plainLine(a.text.replace(/^\s*\n/, "").split("\n", 1)[0] ?? "").replace(/^\/\S+\s*/, "") : "";
-  const t = line || fieldTitle(currentField);
-  return t.length > 60 ? `${t.slice(0, 59).trimEnd()}…` : t;
+  return a ? faceOf(a) : { kind: "empty", words: "Empty thought" };
 }
+const thoughtTitle = () => thoughtFace().words;
+
+/** Every thought on this computer (or in this browser) by its anchor's face, newest first (the engine's field_faces). */
+type ThoughtFace = { id: string; face: Face; tinks: number; updatedAt?: string; title?: string };
+let thoughtFaces: ThoughtFace[] | null = null;
+async function loadFaces(): Promise<ThoughtFace[]> {
+  try {
+    const r = await transport.call({ action: "field_faces", field: currentField });
+    if (Array.isArray(r.faces)) return (thoughtFaces = r.faces as ThoughtFace[]);
+  } catch {
+    // An older engine: the ids it lists, each as a plain Tink.
+  }
+  return (thoughtFaces = allFields().map((id) => ({ id, face: { kind: "text", words: id === currentField ? thoughtTitle() : `Tink ${id.slice(-6)}` }, tinks: 0, title: (snapshot as UxSnapshot).fieldTitles?.[id] })));
+}
+const faceSrc = (f: Face) => (f.assetId ? transport.getAssetUrl(f.assetId) : null);
+/** A thought's face by id, as last read (else a plain one). */
+const faceById = (id: string): Face => thoughtFaces?.find((t) => t.id === id)?.face ?? { kind: "text", words: id === currentField ? thoughtTitle() : "Another thought" };
+const matchesThought = (t: ThoughtFace, q: string) => !q || t.face.words.toLowerCase().includes(q) || (t.title ?? "").toLowerCase().includes(q) || t.id.toLowerCase().includes(q);
 
 /** Where the open thought came from (its anchor was taken from a Tink there): ← goes back to it. */
 function parentSpace(): string {
@@ -1767,10 +1788,21 @@ function parentSpace(): string {
 }
 
 function updateFieldButton(): void {
-  const t = thoughtTitle();
+  const f = thoughtFace();
+  const t = f.words;
   const label = btnField.querySelector("span");
   if (label && label.textContent !== t) label.textContent = t;
-  btnField.title = `${t}: open the menu`;
+  // A picture anchor shows its small copy before its words.
+  const src = faceSrc(f) ?? "";
+  let thumb = btnField.querySelector<HTMLImageElement>(".tk-face-p");
+  if (src && f.kind === "picture") {
+    if (!thumb) {
+      thumb = h("img", { class: "tk-face-p", alt: "", decoding: "async" });
+      label?.before(thumb);
+    }
+    if (thumb.getAttribute("src") !== src) thumb.src = src;
+  } else thumb?.remove();
+  btnField.title = `${faceLabel(f)}: open the menu`;
   const up = viewing ? "" : parentSpace();
   // A cloud thought always has ←: where this tab came from, else its parent (trail.ts).
   btnUp.style.display = up || (__SITE__ && LIVE && !viewing) ? "" : "none";
@@ -1859,7 +1891,7 @@ async function goDeeper(card: Card): Promise<void> {
     } catch {
       // An opaque frame keeps no history.
     }
-    const made = await transport.call({ action: "create_field", field: parent, to: plainLine(card.text.split("\n", 1)[0] ?? "") || "Untitled" });
+    const made = await transport.call({ action: "create_field", field: parent });
     const dest = replyFieldId(made);
     if (!dest || dest === parent) throw new Error(typeof made.refused === "string" ? made.refused : "Could not go deeper just now.");
     await transport.sync({ action: "put_card", field: dest, card: { text: card.text, color: card.color, x: 80, y: 80, w: card.w, h: card.h, meta } });
@@ -2380,9 +2412,9 @@ function drawStyle(): void {
       rows.push(swatches("fill", "Fill"));
       if (btn.setLink) {
         const list = h("datalist", { id: "tk-btn-to" });
-        for (const f of allFields().filter((f) => f !== currentField).slice(0, 30)) list.append(h("option", { value: `[[field:${f}]]`, label: `Field ${fieldTitle(f)}` }));
+        for (const f of allFields().filter((f) => f !== currentField).slice(0, 30)) list.append(h("option", { value: `[[field:${f}]]`, label: `Thought ${faceById(f).words}` }));
         for (const c of snapshot.doc.cards.filter((c) => c.id !== studioCardId).slice(0, 60)) list.append(h("option", { value: `[[tink:${c.id}]]`, label: `Tink ${c.text.split("\n")[0]!.slice(0, 40)}` }));
-        const inp = h("input", { type: "text", class: "ts-link", placeholder: "https://…, a Tink or a Field", "aria-label": "Link: a web address, a Tink or a Field", list: "tk-btn-to", value: btn.link }) as HTMLInputElement;
+        const inp = h("input", { type: "text", class: "ts-link", placeholder: "https://…, a Tink or a thought", "aria-label": "Link: a web address, a Tink or a thought", list: "tk-btn-to", value: btn.link }) as HTMLInputElement;
         inp.addEventListener("change", () => btn.setLink!(inp.value.trim()));
         inp.addEventListener("keydown", (e) => e.key === "Enter" && (e.preventDefault(), inp.blur()));
         rows.push(row("Link", inp, list));
@@ -4806,7 +4838,8 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
         waveEl: target.closest<HTMLElement>(".fw-wave-bars"),
       };
       // A finger lifts a Tink only after a long press (a locked one never); before that, a move pans.
-      if (finger) waitToLift(activeDrag);
+      // The Tink being placed moves with one drag.
+      if (finger) (placing?.id === cardId ? liftCard : waitToLift)(activeDrag);
       if (hitVideoEl) e.preventDefault();
       viewport.classList.add("is-dragging");
       // A finger is held by what it landed on anyway; a row or a link keeps it, so its tap still clicks.
@@ -6402,7 +6435,7 @@ function makeKind(k: string): void {
     openStudioForNewCard(spot.x, spot.y, "/button Button", false);
     studioTextarea.setSelectionRange(8, 14);
   } else if (k === "chat") void createChatCard(at);
-  else if (k === "pull") openPullTinkDialog(at);
+  else if (k === "pull") openRetinkHere(at);
   else if (k === "file") addMedia();
   else if (k === "voice") void toggleVoiceRecording(null, at);
   else if (k === "sketch") setSketchDrawMode(true);
@@ -6504,349 +6537,263 @@ async function createFieldPortalCard(
   draftSpot?: { x: number; y: number },
   targetCardId: string | null = null,
 ): Promise<void> {
-  const others = allFields().filter((f) => f !== currentField);
-  const suggestion = others[0] || "ideas";
+  const put = async (slug: string) => {
+    const spot = draftSpot ?? freeSpotInView(260, 340);
+    await transport.sync(
+      withClientRev({
+        action: "put_card",
+        field: currentField,
+        card: targetCardId
+          ? { id: targetCardId, text: `[[field:${slug}]]`, w: 260, h: 340, color: "sage" }
+          : { text: `[[field:${slug}]]`, x: spot.x, y: spot.y, w: 260, h: 340, color: "sage" },
+      }),
+    );
+    showToast("Portal made");
+  };
+  // This computer's thoughts are picked by their faces; on tinking.app a thought's address is typed.
+  if (!(__SITE__ && LIVE)) return pickThought("Portal to which thought?", (id) => void put(id));
   const picked = await ask({
     title: "Portal to another thought",
-    message: others.length > 0
-      ? `Your thoughts: ${others.slice(0, 6).map((f) => `${fieldTitle(f)} (${f})`).join(", ")}`
-      : "The id of a thought to open a portal to it.",
-    input: { label: "Id, or @handle/id", value: suggestion, placeholder: "ideas or @handle/ideas" },
+    message: "The address of a thought: @handle/id.",
+    input: { label: "@handle/id", placeholder: "@handle/f-1a2b3c4d5e" },
     ok: "Open Portal",
   });
-  if (typeof picked !== "string" || !picked.trim()) return;
-  const slug = slugifyPortalTarget(picked);
-  if (!slug) return;
-  const spot = draftSpot ?? freeSpotInView(260, 340);
-  await transport.sync(
-    withClientRev({
-      action: "put_card",
-      field: currentField,
-      card: targetCardId
-        ? { id: targetCardId, text: `[[field:${slug}]]`, w: 260, h: 340, color: "sage" }
-        : {
-            text: `[[field:${slug}]]`,
-            x: spot.x,
-            y: spot.y,
-            w: 260,
-            h: 340,
-            color: "sage",
-          },
-    }),
-  );
-  showToast(`Opened portal to "${slug}"`);
+  const slug = typeof picked === "string" ? slugifyPortalTarget(picked) : "";
+  if (slug) await put(slug);
 }
 
-interface PullTinkItem {
-  handle?: string;
-  field: string;
-  fieldTitle?: string;
-  cardId: string;
-  text: string;
-  color?: CardColor;
-  textStyle?: TextStyle;
-  provenance?: TinkProvenance;
+// ---- Re-tink (points 9, 18, 26, 28) ----
+
+/** A face from a search line: its first picture (local files only) and its words. */
+function snippetFace(text: string, local: boolean): Face {
+  const m = local ? /\[\[file:assets\/([^\]]+\.(?:png|jpe?g|gif|webp|avif))\]\]/i.exec(text) : null;
+  const words = faceWords(text).replace(/\s+/g, " ").trim();
+  return { kind: m ? "picture" : "text", words: words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words || "Tink", ...(m ? { assetId: m[1] } : {}) };
 }
 
-function openPullTinkDialog(draftSpot?: { x: number; y: number }): void {
+/** A dialog with a search field and a list (the Re-tink and thought pickers). */
+function pickDialog(title: string, placeholder: string): { dlg: HTMLDialogElement; input: HTMLInputElement; list: HTMLElement; close: () => void } {
   const prev = document.activeElement as HTMLElement | null;
-  const dlg = h("dialog", { class: "fw-dialog", "aria-label": "Pull Tink" });
-  const closeBtn = h("button", { type: "button", class: "btn", "aria-label": "Close Pull Tink", text: "✕" });
-  const head = h("div", { class: "dialog-head" }, h("span", { text: "Pull Tink" }), closeBtn);
-  const input = h("input", { class: "dialog-input", type: "search", placeholder: "Search your Tinks or Collective…", "aria-label": "Search Tinks", autocomplete: "off" });
-  let scope: "mine" | "all" = "mine";
-  const scopeSeg = h("div", { class: "menu-seg", role: "group", "aria-label": "Tink source" });
-  const list = h("div", { style: "display:flex;flex-direction:column;gap:4px;max-height:min(360px,52dvh);overflow-y:auto" });
-  const body = h("div", { class: "dialog-body" });
+  const x = h("button", { type: "button", class: "btn", "aria-label": "Close", text: "✕" });
+  const input = h("input", { class: "dialog-input", type: "search", placeholder, "aria-label": placeholder, autocomplete: "off" });
+  const list = h("div", { class: "menu-list tk-pick", role: "list" });
+  const dlg = h("dialog", { class: "fw-dialog", "aria-label": title },
+    h("div", { class: "dialog-head" }, h("span", { text: title }), x),
+    h("div", { class: "dialog-body" }, clearable(input as HTMLInputElement), list));
   const close = () => dlg.open && dlg.close();
-  closeBtn.addEventListener("click", close);
-  dlg.addEventListener("keydown", (e) => e.stopPropagation());
-  dlg.addEventListener("click", (e) => {
-    if (e.target === dlg) close();
+  x.addEventListener("click", close);
+  dlg.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "ArrowDown" && e.target === input) (e.preventDefault(), list.querySelector<HTMLElement>(".menu-row")?.focus());
+    else arrowNav(list, ".menu-row", e);
   });
-  dlg.addEventListener("close", () => {
-    dlg.remove();
-    prev?.focus?.();
-  });
-  if (__SITE__) {
-    const syncTabs = () => {
-      scopeSeg.replaceChildren();
-      for (const [sc, label] of [["mine", "My Tinks"], ["all", "Collective"]] as const) {
-        const b = h("button", { type: "button", class: "seg-btn", "aria-pressed": String(scope === sc), text: label });
-        b.addEventListener("click", () => {
-          scope = sc;
-          syncTabs();
-          void runSearch();
-        });
-        scopeSeg.append(b);
-      }
-    };
-    syncTabs();
-    body.append(scopeSeg);
-  }
-  body.append(clearable(input as HTMLInputElement), list);
-  dlg.append(head, body);
+  dlg.addEventListener("click", (e) => e.target === dlg && close());
+  dlg.addEventListener("close", () => (dlg.remove(), prev?.focus?.()));
   document.body.append(dlg);
   dlg.showModal();
   input.focus();
+  return { dlg, input, list, close };
+}
+const faceRow = (face: Face, src: string | null, sub: string, run: () => void, label = faceLabel(face)): HTMLButtonElement => {
+  const b = h("button", { type: "button", class: "menu-row tk-face-row", role: "listitem", "aria-label": sub ? `${label}, ${sub}` : label }, faceEl(face, src), sub ? h("span", { class: "tk-face-s", text: sub }) : null);
+  b.addEventListener("click", run);
+  return b;
+};
 
-  let seq = 0;
-  let timer: number | null = null;
-  const dropItem = (it: PullTinkItem) => {
-    close();
-    const spot = draftSpot ?? freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
-    const prov = cleanProvenance({
-      author: it.provenance?.author || it.handle || (__SITE__ && LIVE ? LIVE.h : undefined),
-      originHandle: it.provenance?.originHandle || it.handle || (__SITE__ && LIVE ? LIVE.h : undefined),
-      originField: it.provenance?.originField || it.field || currentField,
-      originCardId: it.provenance?.originCardId || it.cardId,
-      ...(it.handle ? { forkedFromHandle: it.handle, forkedFromField: it.field } : {}),
+/** One of this computer's thoughts, picked by its face (the local app's Re-tink and Portal). */
+function pickThought(title: string, onPick: (id: string) => void, fresh?: () => void): void {
+  const { input, list, close } = pickDialog(title, "Search your thoughts");
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    const shown = (thoughtFaces ?? []).filter((t) => t.id !== currentField && matchesThought(t, q));
+    list.replaceChildren(
+      ...(fresh && !q ? [faceRow({ kind: "text", words: "A new thought" }, null, "", () => (close(), fresh()))] : []),
+      ...shown.slice(0, 60).map((t) => faceRow(t.face, faceSrc(t.face), `${t.tinks} Tink${t.tinks === 1 ? "" : "s"}`, () => (close(), onPick(t.id)), faceLabel(t.face, { tinks: t.tinks }))),
+    );
+    if (thoughtFaces && !shown.length && !(fresh && !q)) list.append(h("div", { class: "menu-empty", text: q ? "No thought with those words." : "You have no other thoughts yet." }));
+  };
+  input.addEventListener("input", draw);
+  draw();
+  void loadFaces().then(draw);
+}
+
+/** Where a copy waits to be placed, once its thought is open (a re-tink into another local thought). */
+let pendingPlace: { field: string; cardId: string; back: () => void } | null = null;
+function placePending(): void {
+  const p = pendingPlace;
+  if (!p || p.field !== currentField) return;
+  pendingPlace = null;
+  const card = spatialIndex.cardById.get(p.cardId);
+  if (!card) return;
+  // The copy waits at a free spot near the middle of the screen.
+  const spot = freeSpotInView(card.w || DEFAULT_CARD_W, measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H);
+  card.x = spot.x;
+  card.y = spot.y;
+  spatialIndex.updateCardPosition(card, measuredCardHeights.get(card.id) || card.h);
+  scheduleCoalescedSync(`card:${card.id}`, { action: "move_card", field: currentField, cardId: card.id, x: card.x, y: card.y, w: card.w, h: card.h }, 0);
+  startPlacing(card.id, { back: p.back });
+}
+
+/** The Tink's ⋯ Re-tink…: on tinking.app the service's sheet; on this computer, into another of your thoughts. */
+function retinkCard(card: Card): void {
+  if (__SITE__ && LIVE) {
+    const w = window as unknown as { TinkingRetink?: { open(o: { handle: string; field: string; cardId: string; opener: HTMLElement | null }): void } };
+    retinkLoad ??= new Promise((done, fail) => {
+      const el = h("script", { src: "/assets/retink.js" });
+      el.onload = done;
+      el.onerror = fail;
+      document.head.append(el);
     });
-    const ts = cleanTextStyle(it.textStyle);
-    void transport
-      .sync(
-        withClientRev({
+    void retinkLoad.then(() => {
+      if (!w.TinkingRetink) throw 0;
+      w.TinkingRetink.open({ handle: LIVE!.h, field: LIVE!.s, cardId: card.id, opener: getMountedCardEl(card.id) });
+    }).catch(() => ((retinkLoad = null), showToast("Could not re-tink. Try again.")));
+    return;
+  }
+  const from = currentField;
+  const into = async (dest: string) => {
+    try {
+      // Going there leaves a step in the history first: Back (and Undo) come here again.
+      try {
+        window.history.pushState({ tkFrom: from }, "", window.location.href);
+      } catch {
+        // An opaque frame keeps no history.
+      }
+      const r = await transport.call({ action: "retink_card", field: dest, to: from, cardId: card.id });
+      if (typeof r.refused === "string" || typeof r.cardId !== "string") return showToast(typeof r.refused === "string" ? r.refused : "Could not re-tink. Try again.");
+      pendingPlace = { field: dest, cardId: r.cardId, back: () => window.history.back() };
+      switchField(dest);
+    } catch (e) {
+      showToast(plainError(e));
+    }
+  };
+  pickThought("Re-tink into which thought?", (id) => void into(id), () => void transport.call({ action: "create_field", field: from }).then((r) => {
+    const id = replyFieldId(r);
+    if (id) void into(id);
+  }, (e) => showToast(plainError(e))));
+}
+let retinkLoad: Promise<unknown> | null = null;
+
+/** Create's Re-tink (P): one of your Tinks, found by its words, lands here, in the placing state. */
+function openRetinkHere(draftSpot?: { x: number; y: number }): void {
+  const { input, list, close } = pickDialog("Re-tink a Tink here", "Search your Tinks");
+  type Hit = { handle?: string; field: string; cardId: string; text: string; face: Face; color?: CardColor; textStyle?: TextStyle };
+  let seq = 0;
+  let timer = 0;
+  const spot = () => draftSpot ?? freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
+  const land = async (it: Hit) => {
+    close();
+    const at = spot();
+    try {
+      const sameThought = it.field === currentField && (!it.handle || !LIVE || it.handle === LIVE.h);
+      if (__SITE__ && LIVE && !sameThought) {
+        // From another of your cloud thoughts: the service copies it, with its files (an older one: its words only).
+        const res = await fetch("/api/retink", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ from: { handle: it.handle || LIVE.h, field: it.field, cardId: it.cardId }, to: { kind: "thought", handle: LIVE.h, field: LIVE.s } }),
+        });
+        const j = (await res.json().catch(() => ({}))) as { id?: string; placed?: { cardId?: string }; error?: string };
+        if (res.ok && j.placed?.cardId) return void landWhenHere(j.placed.cardId, at, j.id);
+        if (res.status !== 404 && res.status !== 405) throw new Error(j.error || "Could not re-tink. Try again.");
+      }
+      if (__SITE__ && LIVE) {
+        const src = sameThought ? spatialIndex.cardById.get(it.cardId) : undefined;
+        const id = `card_${Math.random().toString(16).slice(2, 10).padEnd(8, "0")}`;
+        await transport.sync(withClientRev({
           action: "put_card",
           field: currentField,
-          card: {
-            text: it.text,
-            x: spot.x,
-            y: spot.y,
-            w: DEFAULT_CARD_W,
-            h: DEFAULT_CARD_H,
-            color: it.color || "paper",
-            meta: {
-              ...(ts ? { textStyle: ts } : {}),
-              ...(prov ? { provenance: prov } : {}),
-            },
-          },
-        }),
-      )
-      .then(() => showToast(it.handle ? `Pulled Tink from @${it.handle}/${it.field}` : `Pulled Tink from "${it.fieldTitle || it.field}"`))
-      .catch((e) => showToast(plainError(e)));
-  };
-
-  async function runSearch(): Promise<void> {
-    const mySeq = ++seq;
-    const q = input.value.trim();
-    list.replaceChildren(h("div", { class: "menu-empty", text: "Searching…" }));
-    const items: PullTinkItem[] = [];
-    const seen = new Set<string>();
-    const pushItem = (it: PullTinkItem) => {
-      if (!it.text.trim()) return;
-      const key = `${it.handle ?? ""}:${it.field}:${it.cardId}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      items.push(it);
-    };
-    if (__SITE__) {
-      try {
-        const res = await fetch(`/api/collective/search?q=${encodeURIComponent(q)}&scope=${scope}`, { cache: "no-store" });
-        if (res.ok) {
-          const j = (await res.json()) as { results?: unknown[]; tinks?: unknown[]; items?: unknown[] };
-          const arr = Array.isArray(j.results) ? j.results : Array.isArray(j.tinks) ? j.tinks : Array.isArray(j.items) ? j.items : [];
-          for (const raw of arr) {
-            if (!raw || typeof raw !== "object") continue;
-            const r = raw as Record<string, unknown>;
-            const text = typeof r.text === "string" ? r.text : typeof r.line === "string" ? r.line : "";
-            const handle = typeof r.handle === "string" ? r.handle : typeof r.author === "string" ? r.author.replace(/^@/, "") : undefined;
-            const field = typeof r.field === "string" ? r.field : "main";
-            const cardId = typeof r.cardId === "string" ? r.cardId : typeof r.id === "string" ? r.id : `c-${items.length}`;
-            pushItem({
-              handle,
-              field,
-              fieldTitle: typeof r.fieldTitle === "string" ? r.fieldTitle : undefined,
-              cardId,
-              text,
-              color: CARD_COLORS.includes(r.color as CardColor) ? (r.color as CardColor) : "paper",
-              textStyle: cleanTextStyle(r.textStyle),
-              provenance: cleanProvenance(r.provenance),
-            });
-          }
-        }
-      } catch {
-        // Offline or local /app/ preview: fall back to local Field search below.
+          card: { id, text: src?.text ?? it.text, x: at.x, y: at.y, w: src?.w ?? DEFAULT_CARD_W, h: src?.h ?? DEFAULT_CARD_H, color: src?.color ?? it.color ?? "paper",
+            meta: { ...(src?.meta?.attachments ? { attachments: src.meta.attachments } : {}), ...((src?.meta?.textStyle ?? it.textStyle) ? { textStyle: src?.meta?.textStyle ?? it.textStyle } : {}) } },
+        }));
+        return void landWhenHere(id, at);
       }
+      const r = await transport.call({ action: "retink_card", field: currentField, to: it.field, cardId: it.cardId, x: at.x, y: at.y });
+      if (typeof r.refused === "string" || typeof r.cardId !== "string") throw new Error(typeof r.refused === "string" ? r.refused : "Could not re-tink. Try again.");
+      startPlacing(r.cardId, { back: () => {} });
+    } catch (e) {
+      showToast(plainError(e));
     }
-    if (scope === "mine" || items.length === 0) {
-      if (q) {
-        try {
-          const reply = await transport.call({ action: "search", field: currentField, query: q, limit: 30 });
-          const hits = Array.isArray(reply?.results) ? (reply.results as Array<Record<string, unknown>>) : [];
-          for (const hit of hits) {
-            const f = typeof hit.field === "string" ? hit.field : currentField;
-            const cid = typeof hit.cardId === "string" ? hit.cardId : "";
-            const localCard = f === currentField ? spatialIndex.cardById.get(cid) : undefined;
-            const txt = localCard?.text || (typeof hit.snippet === "string" ? hit.snippet : typeof hit.title === "string" ? hit.title : "");
-            if (cid && txt) {
-              pushItem({
-                handle: __SITE__ && LIVE ? LIVE.h : undefined,
-                field: f,
-                fieldTitle: fieldTitle(f),
-                cardId: cid,
-                text: txt,
-                color: localCard?.color,
-                textStyle: localCard?.meta?.textStyle,
-                provenance: localCard?.meta?.provenance,
-              });
-            }
-          }
-        } catch {
-          // ignore
+  };
+  const draw = (hits: Hit[] | null) => {
+    const q = input.value.trim();
+    list.replaceChildren(...(hits ?? []).slice(0, 40).map((it) => {
+      const where = it.field === currentField ? "In this thought" : __SITE__ && LIVE ? "In another thought" : `In ${faceById(it.field).words}`;
+      return faceRow(it.face, it.face.assetId ? transport.getAssetUrl(it.face.assetId) : null, where, () => void land(it));
+    }));
+    if (!list.childElementCount) list.append(h("div", { class: "menu-empty", text: !q ? "Type to find a Tink in your thoughts." : hits ? "Nothing matches. Try other words." : "Searching…" }));
+  };
+  const search = async () => {
+    const n = ++seq;
+    const q = input.value.trim();
+    if (q.length < 2) return draw(null);
+    draw(null);
+    const hits: Hit[] = [];
+    try {
+      if (__SITE__ && LIVE) {
+        const res = await fetch(`/api/collective/search?q=${encodeURIComponent(q)}&scope=mine`, { cache: "no-store" });
+        const j = (res.ok ? await res.json() : {}) as { results?: unknown[]; tinks?: unknown[]; items?: unknown[] };
+        for (const raw of (j.results ?? j.tinks ?? j.items ?? []) as Array<Record<string, unknown>>) {
+          const text = typeof raw?.text === "string" ? raw.text : typeof raw?.line === "string" ? raw.line : "";
+          if (!text.trim() || typeof raw.cardId !== "string" || typeof raw.field !== "string") continue;
+          hits.push({ handle: typeof raw.handle === "string" ? raw.handle : undefined, field: raw.field, cardId: raw.cardId, text, face: snippetFace(text, false),
+            color: CARD_COLORS.includes(raw.color as CardColor) ? (raw.color as CardColor) : undefined, textStyle: cleanTextStyle(raw.textStyle) });
         }
       } else {
-        for (const c of snapshot.doc.cards.slice(0, 25)) {
-          pushItem({
-            handle: __SITE__ && LIVE ? LIVE.h : undefined,
-            field: currentField,
-            fieldTitle: fieldTitle(currentField),
-            cardId: c.id,
-            text: c.text,
-            color: c.color,
-            textStyle: c.meta?.textStyle,
-            provenance: c.meta?.provenance,
-          });
+        await loadFaces();
+        const r = await transport.call({ action: "search", field: currentField, query: q, limit: 30 });
+        for (const x of (Array.isArray(r.results) ? r.results : []) as Array<{ field: string; cardId: string; kind?: string; snippet?: string }>) {
+          if (x.kind === "box") continue;
+          const own = x.field === currentField ? spatialIndex.cardById.get(x.cardId) : undefined;
+          hits.push({ field: x.field, cardId: x.cardId, text: x.snippet ?? "", face: own ? faceOf(own) : snippetFace(x.snippet ?? "", true) });
         }
       }
-    }
-    if (mySeq !== seq) return;
-    list.replaceChildren();
-    if (items.length === 0) {
-      list.append(h("div", { class: "menu-empty", text: q ? "No matching Tinks found." : "Type to search Tinks across your thoughts and the Collective." }));
-      return;
-    }
-    for (const it of items.slice(0, 40)) {
-      const firstLine = it.text.replace(/\s+/g, " ").trim().slice(0, 96);
-      const sub = it.handle ? `@${it.handle}/${it.field}` : it.fieldTitle || it.field;
-      const rowBtn = h(
-        "button",
-        { type: "button", class: "menu-row", style: "display:flex;flex-direction:column;align-items:flex-start;gap:2px;white-space:normal;text-align:left" },
-        h("span", { style: "font-weight:600;font-size:13px", text: firstLine }),
-        h("span", { style: "font-size:11.5px;color:var(--text-muted);font-family:var(--font-mono)", text: `⑂ ${sub}` }),
-      );
-      rowBtn.addEventListener("click", () => dropItem(it));
-      list.append(rowBtn);
-    }
-  }
-
-  input.addEventListener("input", () => {
-    if (timer !== null) window.clearTimeout(timer);
-    timer = window.setTimeout(() => void runSearch(), 140);
-  });
-  void runSearch();
-}
-
-async function forkTinkToField(card: Card): Promise<void> {
-  const others = allFields().filter((f) => f !== currentField);
-  const suggestion = others[0] || "ideas";
-  const picked = await ask({
-    title: "Copy Tink to another thought",
-    message: others.length > 0 ? `Your thoughts: ${others.slice(0, 6).map((f) => fieldTitle(f)).join(", ")}` : "Choose or name a thought to copy this Tink into. It keeps where it came from.",
-    input: { label: "Thought", value: suggestion, placeholder: "ideas" },
-    ok: "Copy Tink",
-  });
-  if (typeof picked !== "string" || !picked.trim()) return;
-  const slug = slugifyPortalTarget(picked).replace(/^@[^/]+\//, "");
-  if (!slug) return;
-  const pv = card.meta?.provenance;
-  const collab = collaboratorOf(card)?.slice(1);
-  const nextProv = cleanProvenance({
-    author: pv?.author || collab || (__SITE__ && LIVE ? LIVE.h : undefined),
-    originHandle: pv?.originHandle || (__SITE__ && LIVE ? LIVE.h : undefined),
-    originField: pv?.originField || (__SITE__ && LIVE ? LIVE.s : currentField),
-    originCardId: pv?.originCardId || card.id,
-    ...(__SITE__ && LIVE ? { forkedFromHandle: LIVE.h, forkedFromField: LIVE.s } : { forkedFromField: currentField }),
-  });
-  if (__SITE__ && LIVE) {
-    try {
-      const res = await fetch(`/api/tinks/${encodeURIComponent(LIVE.h)}/${encodeURIComponent(LIVE.s)}/fork`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mode: "tink", cardId: card.id, targetField: slug, destField: slug, title: picked.trim() }),
-      });
-      if (res.ok) {
-        const j = (await res.json().catch(() => ({}))) as { url?: string; field?: string };
-        showToast(`Forked Tink to "${j.field || slug}"`);
-        if (j.url) window.location.assign(new URL(j.url, window.location.href).pathname);
-        return;
-      }
     } catch {
-      // Fall back to local/sync put_card below.
+      // Shown as nothing found.
     }
-  }
-  try {
-    let dest = slug;
-    if (!allFields().includes(dest)) {
-      const created = await transport.call({ action: "create_field", field: currentField, to: picked.trim() });
-      dest = replyFieldId(created) || slug;
-    }
-    await transport.sync({
-      action: "put_card",
-      field: dest,
-      card: {
-        text: card.text,
-        color: card.color,
-        w: card.w,
-        h: card.h,
-        meta: {
-          ...(card.meta?.textStyle ? { textStyle: card.meta.textStyle } : {}),
-          ...(nextProv ? { provenance: nextProv } : {}),
-        },
-      },
-    });
-    showToast(`Forked Tink to "${fieldTitle(dest)}"`);
-  } catch (e) {
-    showToast(plainError(e));
-  }
+    if (n === seq) draw(hits);
+  };
+  input.addEventListener("input", () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => void search(), 160);
+  });
+  draw(null);
 }
 
-function showProvenancePopover(anchor: HTMLElement): void {
-  const card = spatialIndex.cardById.get(anchor.dataset.provCard || "");
-  if (!card) return;
-  const pv = card.meta?.provenance;
-  const collab = collaboratorOf(card);
-  const originRef = pv?.originHandle
-    ? `@${pv.originHandle}/${pv.originField || "main"}`
-    : pv?.originField
-      ? pv.originField
-      : "";
-  openPopover(anchor, (el) => {
-    el.append(h("p", { class: "pop-title", text: "Spatial Git Provenance" }));
-    if (collab) el.append(h("p", { text: `Collaborator: ${collab}` }));
-    if (originRef) {
-      el.append(h("p", { text: `Origin: ${originRef}` }));
-    }
-    if (pv?.forkedFromHandle || pv?.forkedFromField) {
-      const up = pv.forkedFromHandle ? `@${pv.forkedFromHandle}/${pv.forkedFromField || "main"}` : pv.forkedFromField!;
-      if (up !== originRef) el.append(h("p", { text: `Forked from: ${up}` }));
-    }
-    const acts = h("div", { style: "display:flex;flex-wrap:wrap;gap:6px;margin-top:6px" });
-    const forkBtn = h("button", { type: "button", class: "btn primary", text: "⑂ Copy to another thought…" });
-    forkBtn.addEventListener("click", () => {
-      closePopover();
-      void forkTinkToField(card);
-    });
-    acts.append(forkBtn);
-    const hereRef = __SITE__ && LIVE ? `@${LIVE.h}/${LIVE.s}` : currentField;
-    if (originRef && originRef !== hereRef) {
-      const connBtn = h("button", { type: "button", class: "btn", text: "🔗 Link its thought" });
-      connBtn.addEventListener("click", () => {
-        closePopover();
-        void transport
-          .sync(
-            withClientRev({
-              action: "put_card",
-              field: currentField,
-              card: { text: `[[field:${originRef}]]`, x: card.x + card.w + 28, y: card.y, w: 260, h: 340, color: "sage" },
-            }),
-          )
-          .then(() => showToast(`Linked ${originRef}`))
-          .catch((e) => showToast(plainError(e)));
-      });
-      acts.append(connBtn);
-    }
-    el.append(acts);
-  }, "Spatial Git provenance");
+/** The "Re-tinked from @x" chip: the original Tink, where it was (a new tab from this computer's app). */
+function openOriginal(card: Card | undefined): void {
+  const pv = card?.meta?.provenance;
+  const who = pv?.originHandle || pv?.forkedFromHandle;
+  if (!pv || !who) return;
+  const field = pv.originHandle ? pv.originField : pv.forkedFromField;
+  const path = `/@${who}${field ? `/${field}${pv.originHandle && pv.originCardId ? `/${pv.originCardId}` : ""}` : ""}`;
+  if (__SITE__) window.location.assign(path);
+  else renderHandlers.onOpenLink(`https://tinking.app${path}`);
+}
+
+/** One Tink's own address: /@h/<thought>/<card> on tinking.app; here, this page with ?tink=. */
+function tinkLink(id: string): string {
+  if (__SITE__ && LIVE) return new URL(`/@${LIVE.h}/${LIVE.s}/${encodeURIComponent(id)}`, location.href).href;
+  const u = new URL(location.href);
+  u.searchParams.set("field", currentField);
+  u.searchParams.set("tink", id);
+  return u.href;
+}
+function copyTinkLink(id: string): void {
+  void copyTextToClipboard(tinkLink(id)).then(() => showToast("Link to this Tink copied."), () => showToast("Could not copy the link"));
+}
+
+/** A copy the service (or this page) just made here: once it has arrived, it moves to `at` and is placed. */
+function landWhenHere(id: string, at: { x: number; y: number }, retink?: string, tries = 0): void {
+  const card = spatialIndex.cardById.get(id);
+  if (!card) return void (tries < 40 ? window.setTimeout(() => landWhenHere(id, at, retink, tries + 1), 125) : showToast("The re-tinked Tink did not arrive. Look again in a moment."));
+  if (card.x !== at.x || card.y !== at.y) {
+    card.x = at.x;
+    card.y = at.y;
+    spatialIndex.updateCardPosition(card, measuredCardHeights.get(id) || card.h);
+    scheduleCoalescedSync(`card:${id}`, { action: "move_card", field: currentField, cardId: id, x: at.x, y: at.y, w: card.w, h: card.h }, 0);
+  }
+  startPlacing(id, { ...(retink ? { retink } : {}), back: () => {} });
 }
 
 media3dTinkBtn?.addEventListener("click", () => {
@@ -7529,7 +7476,7 @@ window.addEventListener("keydown", (e) => {
     }
     if (k === "p") {
       e.preventDefault();
-      openPullTinkDialog();
+      openRetinkHere();
       return;
     }
     if (k === "b") {
@@ -7834,7 +7781,7 @@ function followButton(id: string): void {
   if (link.kind === "web") return renderHandlers.onOpenLink(link.url);
   if (link.kind === "field") return renderHandlers.onEnterField?.(link.to);
   const to = spatialIndex.cardById.get(link.id);
-  if (!to) return showToast("That Tink is not on this Field");
+  if (!to) return showToast("That Tink is not in this thought");
   centerOn(to.x, to.y, to.id);
   renderAll();
 }
@@ -7863,6 +7810,143 @@ function applyPendingCenter(): void {
   pendingCenter = null;
   centerOn(p.x, p.y, p.cardId);
 }
+
+// ---- Arriving at one Tink: `?tink=<id>` (or the service's /@h/<thought>/<id>) flies to it and selects it;
+// `?placed=<id>&retink=<id>` is a re-tinked copy just placed here: the placing state (points 9 and 28) ----
+const landing: { card: string; placing: boolean; retink: string } | null = viewing ? null : (() => {
+  try {
+    const u = new URL(location.href);
+    const q = u.searchParams;
+    const card = q.get("placed") || q.get("tink") || (__SITE__ && LIVE ? /^\/@[^/]+\/[^/]+\/([\w.:-]{1,80})\/?$/.exec(u.pathname)?.[1] : null) || "";
+    if (!/^[\w.:-]{1,80}$/.test(card)) return null;
+    const placing = q.has("placed");
+    const retink = q.get("retink") || "";
+    // Placed once: a reload or a Back to this page does not place it again.
+    if (placing) {
+      q.delete("placed");
+      q.delete("retink");
+      const was = location.pathname + location.search;
+      history.replaceState(history.state, "", u.pathname + (q.toString() ? `?${q}` : "") + u.hash);
+      if (__SITE__) noteTrail(was);
+    }
+    return { card, placing, retink: /^[\w-]{1,80}$/.test(retink) ? retink : "" };
+  } catch {
+    return null;
+  }
+})();
+let landed = !landing;
+
+/** The thought is open: a new thought's first Tink, then the Tink the address names. */
+function arrived(): void {
+  openNewThought();
+  if (pendingPlace) requestAnimationFrame(placePending);
+  if (landed) return;
+  landed = true;
+  const card = spatialIndex.cardById.get(landing!.card);
+  if (!card) return showToast(landing!.placing ? "The re-tinked Tink is not here any more." : "That Tink is not in this thought any more.");
+  if (landing!.placing) return startPlacing(card.id, landing!.retink ? { retink: landing!.retink } : {});
+  centerOn(card.x, card.y, card.id);
+  renderAll();
+}
+
+/** The Tink being placed (its bar shows), and how its Undo goes. */
+let placing: { id: string; bar: HTMLElement; ring: HTMLStyleElement; undo: { retink?: string; back?: () => void } } | null = null;
+
+/** Is this Tink fully on screen (between the bars)? */
+function onScreen(id: string): boolean {
+  const r = getMountedCardEl(id)?.getBoundingClientRect();
+  return Boolean(r && r.top >= 56 && r.left >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight - 210);
+}
+
+/**
+ * The placing state: the copy is selected with the soft ring, the camera eases to it only when it is off screen, and
+ * a bar says what happened, with Undo and Done. One drag moves it (no long press), arrows move it 8 px (Shift: 40),
+ * Enter, Escape and Done close the bar and keep it where it is. Leaving the page is Done.
+ */
+function startPlacing(id: string, undo: { retink?: string; back?: () => void }): void {
+  endPlacing();
+  const card = spatialIndex.cardById.get(id);
+  if (!card) return;
+  selectOnly(id);
+  renderAll();
+  if (!onScreen(id)) {
+    const rect = viewport.getBoundingClientRect();
+    const ch = measuredCardHeights.get(id) || card.h || DEFAULT_CARD_H;
+    const z = camera.zoom < 0.5 ? 0.8 : camera.zoom;
+    animateCameraTo({ x: rect.width / 2 - (card.x + card.w / 2) * z, y: rect.height * 0.42 - (card.y + ch / 2) * z, zoom: z }, stillQuery.matches ? 0 : 360);
+  }
+  const sel = `.field-card[data-card-id="${CSS.escape(id)}"]`;
+  // A 2 px ink outline and a 10 px soft halo that fades after 2 s; with reduced motion the halo stays still.
+  const ring = h("style", { text: `${sel}{outline:2px solid var(--text-primary);outline-offset:3px;animation:tk-halo 2.6s cubic-bezier(.22,1,.36,1)}@media (prefers-reduced-motion:reduce){${sel}{animation:none;box-shadow:0 0 0 10px color-mix(in srgb,var(--text-primary) 22%,transparent)}}` });
+  const undoBtn = h("button", { type: "button", class: "btn", text: "Undo" });
+  const done = h("button", { type: "button", class: "btn primary", text: "Done" });
+  const bar = h("div", { id: "tk-placing", role: "region", "aria-label": "Placing the re-tinked Tink" },
+    h("p", { role: "status" }, h("span", { class: "tk-rt", "aria-hidden": "true", text: "⇄" }), "Re-tinked here. Drag it where it belongs."),
+    h("div", null, undoBtn, done));
+  done.addEventListener("click", endPlacing);
+  undoBtn.addEventListener("click", () => void undoPlacing());
+  document.head.append(ring);
+  document.body.append(bar);
+  placing = { id, bar, ring, undo };
+  done.focus({ preventScroll: true });
+}
+
+function endPlacing(): void {
+  if (!placing) return;
+  placing.bar.remove();
+  placing.ring.remove();
+  placing = null;
+}
+
+async function undoPlacing(): Promise<void> {
+  const p = placing;
+  if (!p) return;
+  try {
+    if (__SITE__ && p.undo.retink) {
+      const res = await fetch(`/api/retink/${encodeURIComponent(p.undo.retink)}`, { method: "DELETE" });
+      if (!res.ok && res.status !== 404) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error || "Could not undo. Try again.");
+    } else await transport.sync(withClientRev({ action: "delete_card", field: currentField, cardId: p.id }));
+  } catch (e) {
+    return showToast(e instanceof Error && e.message ? e.message : "Could not undo. Try again.");
+  }
+  endPlacing();
+  selectedCardIds.delete(p.id);
+  if (p.undo.back) return p.undo.back();
+  // From the service: back to where the re-tink began.
+  if (p.undo.retink && __SITE__ && trailBack()) return window.history.back();
+  renderAll();
+  showToast("Re-tink undone");
+}
+
+// While placing: the arrows move the Tink; Enter and Escape are Done (a dialog or a text field keeps its keys).
+window.addEventListener("keydown", (e) => {
+  const p = placing;
+  if (!p || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement | null)?.closest?.("input, textarea, select, dialog, [contenteditable]")) return;
+  const onButton = (e.target as HTMLElement | null)?.closest?.<HTMLButtonElement>("button");
+  if (e.key === "Enter" && onButton?.closest("#tk-placing")) {
+    // The bar's own button, kept from the Field's Enter (which would edit the selected Tink).
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    return onButton.click();
+  }
+  if (e.key === "Escape" || (e.key === "Enter" && !onButton)) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    return endPlacing();
+  }
+  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  const card = spatialIndex.cardById.get(p.id);
+  if (!d || !card || card.locked) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const step = e.shiftKey ? 40 : 8;
+  card.x += d[0]! * step;
+  card.y += d[1]! * step;
+  spatialIndex.updateCardPosition(card, measuredCardHeights.get(card.id) || card.h);
+  saveLocalCache(snapshot);
+  scheduleCoalescedSync(`card:${card.id}`, { action: "move_card", field: currentField, cardId: card.id, x: card.x, y: card.y, w: card.w, h: card.h });
+  renderAll();
+}, true);
 
 function replyFieldId(reply: Record<string, unknown>): string | null {
   for (const k of ["field", "id", "next", "to"]) {
@@ -8136,18 +8220,22 @@ function openFieldMenu(): void {
   const fields = allFields();
   const menu = h("div", { class: "menu", role: "group", "aria-label": "Menu of this thought" });
   const list = h("div", { class: "menu-list" });
+  // Each thought by its anchor's face (the faces come a moment later; the list is drawn again then).
   const renderList = (q: string) => {
-    const shown = fields.filter((f) => !q || fieldTitle(f).toLowerCase().includes(q) || f.toLowerCase().includes(q));
+    const shown = (thoughtFaces ?? []).filter((t) => matchesThought(t, q));
     list.replaceChildren(
-      ...shown.map((f) => {
-        const row = menuRow(fieldTitle(f), () => {
-          if (f !== currentField) switchField(f);
-        }, f === currentField ? "current" : "");
-        if (f === currentField) row.setAttribute("aria-current", "true");
+      ...shown.map((t) => {
+        const here = t.id === currentField;
+        const row = menuRow("", () => {
+          if (!here) switchField(t.id);
+        }, `tk-face-row${here ? " current" : ""}`);
+        row.append(faceEl(t.face, faceSrc(t.face)));
+        row.setAttribute("aria-label", faceLabel(t.face, { tinks: t.tinks }));
+        if (here) row.setAttribute("aria-current", "true");
         return row;
       }),
     );
-    if (shown.length === 0) list.append(h("div", { class: "menu-empty", text: "No thought by that name" }));
+    if (thoughtFaces && shown.length === 0) list.append(h("div", { class: "menu-empty", text: "No thought with those words" }));
   };
   let filter: HTMLInputElement | null = null;
   if (fields.length > 8) {
@@ -8156,14 +8244,14 @@ function openFieldMenu(): void {
     menu.append(clearable(filter));
   }
   renderList("");
-  const title = fieldTitle(currentField);
+  if (!(__SITE__ && LIVE)) void loadFaces().then(() => fieldMenu === menu && renderList(filter?.value.trim().toLowerCase() ?? ""));
+  const title = thoughtTitle();
   // A live Field (tinking.app): who can open it, and the owner's Fields, instead of the browser's own rows.
   const sep = () => h("div", { class: "menu-sep", role: "separator" });
   // A member's page: only what a member may do (sharing, rename, delete and the backdrop are the owner's).
   menu.append(
     ...(__SITE__ && LIVE ? [] : [...(__SITE__ && window.__tinkingChrome ? window.__tinkingChrome.accountRows(closeFieldMenu) : []), list, menuRow("New thought", () => void newField()), menuRow("Portal to another thought…", () => void createFieldPortalCard()), sep()]),
     h("div", { class: "menu-label", text: __SITE__ && LIVE && isMember() ? `This thought: ${title}, shared with you by @${LIVE.h}` : `This thought: ${title}` }),
-    ...(__SITE__ && LIVE && isMember() ? [] : [menuRow("Rename", () => void renameField())]),
     ...(__SITE__ && LIVE ? (isMember() ? [] : [shareRow(), menuRow("Portal to another thought…", () => void createFieldPortalCard())]) : [menuRow("Duplicate", () => void duplicateField())]),
     ...(__SITE__ && !LIVE && window.__tinkingChrome ? window.__tinkingChrome.keepRows(closeFieldMenu) : []),
     menuRow("Download", () => downloadField()),
@@ -8239,12 +8327,13 @@ function setupChrome(): void {
     c.setup({
       live: LIVE!,
       info: liveInfo,
-      title: () => fieldTitle(currentField),
+      title: thoughtTitle,
       toast: showToast,
       row: menuRow,
       ask,
       copy: copyTextToClipboard,
       status,
+      picked: () => (selectedCardIds.size === 1 ? [...selectedCardIds][0]! : null),
     }),
   );
 }
@@ -8290,83 +8379,57 @@ function moveCamera(from: string, to: string): void {
   if (cam) writePref(camKey(to), cam);
 }
 
-/** The engine makes the id (a free, file-safe slug) and keeps the name as typed. */
+/** New thought: no name is asked (its id is f- and 10 hex); it opens with the cursor in its first Tink. */
 async function newField(): Promise<void> {
   // The site's app page, signed in and moved: a new Field is made in the account (chrome.ts).
   if (__SITE__ && !LIVE && window.__tinkingChrome?.cloudNew()) return;
-  let made: string | null = null;
-  const name = await ask({
-    title: "New thought",
-    input: { label: "Name", placeholder: "Pricing ideas" },
-    ok: "Create",
-    submit: async (v) => {
-      try {
-        const reply = await transport.call({ action: "create_field", field: currentField, to: v });
-        if (typeof reply.refused === "string") return reply.refused;
-        made = replyFieldId(reply);
-        return null;
-      } catch (e) {
-        return plainError(e);
-      }
-    },
-  });
-  if (typeof name !== "string" || !made) return;
-  switchField(made);
-  if (__SITE__) window.__tinkingChrome?.created();
+  try {
+    const reply = await transport.call({ action: "create_field", field: currentField });
+    const made = typeof reply.refused === "string" ? null : replyFieldId(reply);
+    if (!made) return showToast(typeof reply.refused === "string" ? reply.refused : "Could not make a new thought just now.");
+    markNewThought(made);
+    switchField(made);
+    if (__SITE__) window.__tinkingChrome?.created();
+  } catch (e) {
+    showToast(plainError(e));
+  }
 }
 
-async function renameField(): Promise<void> {
-  const old = currentField;
-  const cur = fieldTitle(old);
+/** A thought just made: once it is open and still empty, a new Tink waits with the cursor in it (here or after a page load). */
+function markNewThought(id: string): void {
+  try {
+    sessionStorage.setItem("tinking:new-thought", id);
+  } catch {
+    // No storage: the thought opens empty.
+  }
+}
+function openNewThought(): void {
   let id: string | null = null;
-  const to = await ask({
-    title: "Rename thought",
-    input: { label: "Name", value: cur },
-    ok: "Rename",
-    submit: async (v) => {
-      if (v === cur) return null;
-      try {
-        const reply = await transport.call({ action: "rename_field", field: old, to: v });
-        if (typeof reply.refused === "string") return reply.refused;
-        id = replyFieldId(reply) ?? old;
-        return null;
-      } catch (e) {
-        return plainError(e);
-      }
-    },
-  });
-  if (typeof to !== "string" || to === cur || !id) return;
-  if (id !== old) {
-    moveCamera(old, id);
-    switchField(id);
-  } else updateFieldButton();
-  showToast(`Renamed to ${to}`);
+  try {
+    id = sessionStorage.getItem("tinking:new-thought");
+  } catch {
+    return;
+  }
+  const here = __SITE__ && LIVE ? LIVE.s : currentField;
+  if (!id || id !== here || snapshot.doc.name !== currentField) return;
+  sessionStorage.removeItem("tinking:new-thought");
+  if (snapshot.doc.cards.length === 0 && !viewing) newCardInView();
 }
 
 async function duplicateField(): Promise<void> {
   const old = currentField;
-  let id: string | null = null;
-  const to = await ask({
-    title: "Duplicate thought",
-    input: { label: "Name of the copy", value: `${fieldTitle(old)} copy` },
-    ok: "Duplicate",
-    submit: async (v) => {
-      try {
-        const reply = await transport.call({ action: "duplicate_field", field: old, to: v });
-        if (typeof reply.refused === "string") return reply.refused;
-        id = replyFieldId(reply);
-        return null;
-      } catch (e) {
-        return plainError(e);
-      }
-    },
-  });
-  if (typeof to !== "string") return;
-  if (id && id !== old) {
-    moveCamera(old, id);
-    switchField(id);
+  try {
+    const reply = await transport.call({ action: "duplicate_field", field: old });
+    if (typeof reply.refused === "string") return showToast(reply.refused);
+    const id = replyFieldId(reply);
+    if (id && id !== old) {
+      moveCamera(old, id);
+      switchField(id);
+    }
+    showToast("Duplicated the thought");
+  } catch (e) {
+    showToast(plainError(e));
   }
-  showToast("Duplicated the thought");
 }
 
 function downloadField(): void {
@@ -8415,7 +8478,7 @@ async function restoreHello(): Promise<void> {
 
 async function deleteField(): Promise<void> {
   const old = currentField;
-  const t = fieldTitle(old);
+  const t = thoughtTitle();
   if (__SITE__ && LIVE) {
     const sure = await ask({ title: `Delete “${t}”?`, message: `“${t}” is deleted from tinking.app, with its pictures and files. This cannot be undone.`, ok: "Delete thought", danger: true });
     if (!sure) return;
@@ -8481,7 +8544,7 @@ const SHORTCUTS: Array<[string, string]> = [
   ["New Tink", "N"],
   ["New Tink there", "Double-click"],
   ["New chat", "C"],
-  ["Pull Tink", "P"],
+  ["Re-tink a Tink here", "P"],
   ["Draw freehand", "D"],
   ["New box", "B"],
   ["Connect Tinks", "W"],
@@ -8517,7 +8580,7 @@ function openShortcuts(): void {
 let palette: HTMLDialogElement | null = null;
 
 /** A Tink's face in the results: its picture when it has one. */
-function faceOf(id: string): HTMLElement | null {
+function paletteFace(id: string): HTMLElement | null {
   const a = spatialIndex.cardById.get(id)?.meta?.attachments?.find((x) => x.mimeType.startsWith("image/"));
   const src = a && transport.getAssetUrl(a.assetId);
   return src ? h("img", { class: "palette-face", src, alt: "", loading: "lazy" }) : null;
@@ -8574,20 +8637,21 @@ function openPalette(): void {
     const here = shown.filter((r) => r.field === currentField);
     if (here.length) {
       section("In this thought");
-      for (const r of here) addRow(r.snippet, () => centerOn(r.x, r.y, r.cardId), faceOf(r.cardId));
+      for (const r of here) addRow(r.snippet, () => centerOn(r.x, r.y, r.cardId), paletteFace(r.cardId));
     }
-    // Other thoughts: by name (on a cloud thought, the account's), then where a Tink matches.
+    // Other thoughts: by their faces (on a cloud thought, the account's), then where a Tink matches.
     const named = __SITE__ && LIVE
-      ? (window.__tinkingChrome?.thoughts() ?? []).filter((t) => !t.here && t.title.toLowerCase().includes(q)).map((t) => ({ title: t.title, run: () => location.assign(t.url), sub: "" }))
-      : allFields().filter((f) => f !== currentField && (fieldTitle(f).toLowerCase().includes(q) || f.includes(q))).map((f) => ({ title: fieldTitle(f), run: () => switchField(f), sub: "" }));
+      ? (window.__tinkingChrome?.thoughts() ?? []).filter((t) => !t.here && (t.title.toLowerCase().includes(q) || (t.words ?? "").toLowerCase().includes(q))).map((t) => ({ title: t.title, run: () => location.assign(t.url), sub: "", face: null as HTMLElement | null }))
+      : (thoughtFaces ?? []).filter((t) => t.id !== currentField && matchesThought(t, q)).map((t) => ({ title: t.face.words, run: () => switchField(t.id), sub: "", face: t.face.kind === "picture" && faceSrc(t.face) ? h("img", { class: "palette-face", src: faceSrc(t.face)!, alt: "", loading: "lazy" }) : null }));
     const elsewhere = shown.filter((r) => r.field !== currentField).map((r) => ({
       title: r.snippet,
-      sub: fieldTitle(r.field),
+      sub: __SITE__ && LIVE ? "" : faceById(r.field).words,
       run: () => ((pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y }), switchField(r.field)),
+      face: null as HTMLElement | null,
     }));
     if (named.length + elsewhere.length) {
       section("Other thoughts");
-      for (const t of [...named.slice(0, 8), ...elsewhere]) addRow(t.title, t.run, null, t.sub);
+      for (const t of [...named.slice(0, 8), ...elsewhere]) addRow(t.title, t.run, t.face, t.sub);
     }
     if (!rows.length && (hitsFor === q || q.length < 2)) list.append(h("div", { class: "menu-empty" }, h("b", { text: "Nothing matches." }), h("br"), "Try other words."));
     setActive(0);
@@ -8604,7 +8668,7 @@ function openPalette(): void {
       : Promise.resolve([...spatialIndex.cardById.values()].filter((c) => c.text.toLowerCase().includes(ql)).slice(0, 20).map((c) => ({ field: currentField, cardId: c.id, x: c.x, y: c.y, snippet: c.text })));
     void ask.then((res) => {
       if (n !== seq || palette !== dlg) return;
-      hits = res.map((r) => ({ ...r, snippet: (r.snippet || "").replace(/\s+/g, " ").slice(0, 90) }));
+      hits = res.map((r) => ({ ...r, snippet: faceWords(r.snippet || "").replace(/\s+/g, " ").trim().slice(0, 90) || "Tink" }));
       hitsFor = ql;
       render();
     }, () => {});
@@ -8641,8 +8705,9 @@ function openPalette(): void {
   render();
   dlg.showModal();
   input.focus();
-  // A cloud thought: the account's thoughts, for "Other thoughts".
+  // The other thoughts, by their faces: the account's on a cloud thought, else this computer's.
   if (__SITE__ && LIVE) void window.__tinkingChrome?.fetchThoughts().then(() => palette === dlg && render());
+  else void loadFaces().then(() => palette === dlg && render());
 }
 
 btnSearch.addEventListener("click", openPalette);
@@ -8729,7 +8794,8 @@ if (!viewing) {
           ...(owner && anchorIdOf(snapshot.doc) !== card.id ? [row("Make this the anchor", () => makeAnchor(card))] : []),
           row("Style", () => openStyle(cardStyle(card.id, null), getMountedCardEl(card.id))),
           row("Duplicate", () => put({ text: card.text, color: card.color, x: card.x + 24, y: card.y + 24, w: card.w, h: card.h, meta: dupMeta }, "Duplicated")),
-          row("Copy to another thought…", () => void forkTinkToField(card)),
+          row("Re-tink…", () => retinkCard(card)),
+          row("Copy link to this Tink", () => copyTinkLink(card.id)),
           row("Copy text", () => void copyTextToClipboard(card.text).then(() => showToast("Copied"))),
           row(card.locked ? "Unlock" : "Lock", () => setLock(card)),
           ...(dock?.multi() ? [] : [row("Select more", () => dock?.setMulti(true))]),
@@ -8748,7 +8814,7 @@ if (!viewing) {
         ...(__SITE__ && LIVE && window.__tinkingChrome ? [...window.__tinkingChrome.rows(close), sep()] : []),
         h("div", { class: "menu-label", text: "New" }),
         row("Chat", () => void createChatCard()),
-        row("Pull Tink…", () => openPullTinkDialog()),
+        row("Re-tink a Tink here…", () => openRetinkHere()),
         row("File or link", () => openMediaDialog(null)),
         row(recording ? "Stop recording" : "Voice note", () => void toggleVoiceRecording(null)),
         row("Sketch", () => setSketchDrawMode(!sketchDrawMode)),
@@ -8823,7 +8889,7 @@ if (!viewing) {
       closeStudio(false);
       storeDraft(draftKey(null), null);
       if (k === "chat") void createChatCard(at, words);
-      else if (k === "pull") openPullTinkDialog(at);
+      else if (k === "pull") openRetinkHere(at);
       else if (k === "voice") void toggleVoiceRecording(null);
       else setSketchDrawMode(true);
     },
@@ -9072,8 +9138,7 @@ cardLayer.addEventListener("click", (e) => {
   const prov = t.closest<HTMLElement>("[data-prov-card]");
   if (prov) {
     e.stopPropagation();
-    if (popoverAnchor() === prov) closePopover();
-    else showProvenancePopover(prov);
+    openOriginal(spatialIndex.cardById.get(prov.dataset.provCard || ""));
     return;
   }
   const edit = t.closest<HTMLElement>("[data-edit-card]");

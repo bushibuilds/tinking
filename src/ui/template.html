@@ -928,7 +928,19 @@ html.has-storage-banner #pill-top-left{top:calc(var(--banner-h,32px) + 8px)}
 .backdrop-swatch[aria-pressed="true"],.backdrop-custom[aria-pressed="true"]{outline:2px solid var(--accent);outline-offset:2px}
 .backdrop-swatch:focus-visible,.backdrop-custom:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .field-btn{border-color:var(--chrome-border);max-width:220px}
-.field-btn > span:first-child{overflow:hidden;text-overflow:ellipsis}
+.field-btn > span:not(.chev){overflow:hidden;text-overflow:ellipsis}
+#tk-placing{position:fixed;z-index:60;left:0;right:0;bottom:0;margin-inline:auto;max-width:520px;box-sizing:border-box;padding:16px 16px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(var(--chrome-bg),var(--chrome-bg)),var(--void);border:1px solid var(--chrome-border);border-bottom:0;border-radius:20px 20px 0 0;box-shadow:var(--chrome-shadow);color:var(--text-primary)}
+#tk-placing p{margin:0 0 12px;display:flex;gap:10px;align-items:baseline;font:700 14px/1.35 var(--font-mono)}
+#tk-placing div{display:flex;gap:10px}
+#tk-placing .btn{flex:1;min-height:48px;justify-content:center;font-weight:700}
+@media (min-width:721px){#tk-placing{bottom:84px;border-bottom:1px solid var(--chrome-border);border-radius:20px}}
+@keyframes tk-halo{0%,70%{box-shadow:0 0 0 10px color-mix(in srgb,var(--text-primary) 22%,transparent)}to{box-shadow:0 0 0 10px transparent}}
+.tk-face{display:flex;align-items:center;gap:10px;min-width:0}
+.tk-face-w{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--ts-font,inherit);font-weight:var(--ts-weight,inherit)}
+.tk-face-p,.tk-face-m{width:32px;height:32px;flex:none;border-radius:6px;object-fit:cover;background:var(--chrome-hover)}
+.tk-face-m{display:inline-grid;place-items:center;font-size:13px}
+.tk-face-row{display:flex;flex-direction:column;align-items:stretch;gap:2px}.tk-face-s{font-size:12px;opacity:.75}.tk-face-row:has(.tk-face-p,.tk-face-m) .tk-face-s{padding-left:42px;margin-top:-10px}
+.field-btn .tk-face-p{width:20px;height:20px;border-radius:4px;margin-right:6px}
 .chev{font-size:10px;color:var(--ink-faint)}
 .menu{position:fixed;z-index:85;width:280px;max-width:calc(100vw - 16px);overflow:auto;padding:8px;display:flex;flex-direction:column;gap:1px}
 .menu-list{display:flex;flex-direction:column;gap:1px;max-height:300px;overflow:auto}
@@ -1072,7 +1084,7 @@ html.phone #pill-top-left{top:8px;left:8px;right:8px;overflow:hidden}
 html.phone :is(#pill-bottom-right,#card-action-bar,.desktop-only,#btn-install),html[data-dock] :is(#pill-top-right,.brand-mark>span:last-child,#pill-bottom-left:not(.has-problem)),html[data-dock=""] #phone-dock,:is(#phone-dock,#phone-hint,#phone-colors,#phone-types,#phone-row,#phone-handle)[hidden],:is(#phone-dock,#phone-row,#phone-types)>[hidden]{display:none!important}
 html[data-dock] #presence-chips{margin-right:auto}
 html.phone #btn-field,html.phone #presence-chips{flex-shrink:1;min-width:0;overflow:hidden}
-html.phone #btn-field>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.phone #btn-field>span:not(.chev){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-dock] #phone-more{display:inline-flex;font-size:17px}
 html[data-dock] :is(#phone-dock,#phone-hint,#phone-colors,#phone-types){display:flex;left:0;right:0;bottom:10px;width:max-content;max-width:calc(100vw - 16px);margin-inline:auto;flex-wrap:nowrap;padding:4px;gap:2px}
 html[data-dock]:not(.phone) :is(#pill-top-left,#pill-bottom-right,#phone-dock,#phone-hint,#phone-types,#phone-colors) .btn{min-height:34px;padding:0 12px}
@@ -1122,7 +1134,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <div id="pill-top-left" class="corner-pill" role="toolbar" aria-label="Tools">
 <span class="brand-mark"><button id="tink-btn" class="tink-btn" type="button" aria-label="Search" title="Search" data-state="idle"><span class="tink-lean"><img src="data:image/webp;base64,UklGRkYFAABXRUJQVlA4WAoAAAAQAAAAMAAANwAAQUxQSIICAAARoHRt2yFJ1v9Gtm3bWtm2bdu2bWNsa2fbtm0UnzcijfdbRGTEF19ETACFWb4ZmT7+gHEPfF7WsEZIDjMqMvUzpQoPNjen6iMsSim+raYxVGbA40q91oGMbqTircnsHupFMny2WmjaDtXCtGvp8qY9+6Nl2tcvkslWs8nL8cmOtUObWEa03fjAtyXwLvnl8TFlQrL63l+IoO/NKRtG3+dLofPFZvpmFkDz9z00WXtKoP2/blqsywjz1XI6FiM4e3pgiYYufwdiAAww2PV99UBV3wfYF7PL9/ZA+xCUkZ+9ngxS6ZdAAANg+PyrXIBlCM5u+O7mr+z7GjSu8TcOJt7hK/KKER9afsYgdDsZQ0FNH9YLoXFOJIahPgZDq2P7iYlIii9UyHdYh5MVSXG+pCuX/qBRnud1ZEVEkvkSIpKWHL9c2aPK3xpsEVGSycfpXCIuYuNWy9UbGllEKUkB4FjcAcBAWmyULnSt1YGkEhEHcHJZEcfDzjjADa4dWhBLpxwAOaWUigHMjNKfUTiSiKybs9moBm9HKZEcw/Or+lM6EhGtdiSTs3Uhq1TGhvcD5Nm1wBZRUV/sC7aN/Ds8an4GZCTHvrR/U98VuQdAVGIwsLAfuWfCXQATN5LnDa7XexeFV7A54rUSwB/t6LA2O5aI2wA+7U55y5388oV+RDTjDz1JEVEq8+Px6uTXIs82T+iIiohkEvaPzUlrZNZnRS47mckknQf3Xnvo8WdT8ajNAI7qIaJ6A5ZM38wOAyhcR0S1vwbAzHxEm/sxsAslA4io9Utwv9MwlCfAzAzGTiKiSO+9N5yZWZ5CnVgKMDNjhsvM5X8BQOnliDlUd/G5G/Z3J+1WUDggngIAANANAJ0BKjEAOAA+XSSORSOiIRn6bqg4BcSgDM7Y+DMbavxM/1A9mb9gNYA9AD9Zusj/b4ja/2jTR9Ai+5vxulMy/mdDSEXvVlO9BkN1AFltFw/EPnQunGBtA5SkMkTnZSF2NUGECdFTZgmEtHrZNC+u4Np74/wAAP7+BuxsP3qCV4jneGD5etqVn/ijDj9NQ4cbOT/lhAVvPRoKlxIt6Eo7TbkKrC//fz9Fs/iAtrtVXGyMb/BhJvlBUl/78Y0035H6bolHAVkUDDS9Nzp3srlXysCBoIlnKLbtDCnged6CaL/AutcSQH4DLVCKGFE6f6Ujky9d9evgaPeeOLehxBT4Pdfc/eKvjgqN3y7uiulpmHg6Yj+N3fJvHVzS8Cof7ev2woXw0KkoSGkFW9ldBN4eqNWlmxTJNUxdJFP9RENb+7dLeiUMvguAHOFqFXDuxG79xu2N2z0JIV6/n+E/38efMpOVZ7HuSehIdWeOIfCY723wP45Hs/9/zTYb0haB/rrZL05nGV8C5uP2Ew8fT0e8svcf9+zDYk/2yd97pMxPALhHeMmJCT3Nac+PRv/C87eKl2LV1/IeA8SUntoLi9vWsPbYw9f8Fn88hrl9/mS6/XOeD5vBuzjhdhrYM5WR2vVDmHDyO8EguhIFNp59ZC4lHhirF3rsiOYYasijUvGEM2KToGx9Fhxn/1miDzb+5WOr7lKZ8xV1aFGUGAYERk3Om/Jv2TOwzRrK776aNacU3bU7RaarORrt49h6/mywNK/8Af3o62leWdWGn+6PyVE7Cz40wKXd/+PFsX6U7lX0UeGv/mlsy6Icp5Mv1KSv0ftDc2tm6eC+JpOQXn2UOxZu6dVOSHJddypgfu5/V/YqaBM7AI1Kv2/i+aUAAAA=" width="24" height="28" alt="" draggable="false"></span><span class="tink-spark" aria-hidden="true"><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></span><span class="tink-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="tink-pops" aria-hidden="true"><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i></span></button><span class="desktop-only">Tinking</span></span>
 <button id="btn-up" class="btn" type="button" style="display:none" aria-label="Back" title="Back">←</button>
-<button id="btn-field" class="btn field-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Open the menu"><span>main</span><span class="chev" aria-hidden="true">▾</span></button>
+<button id="btn-field" class="btn field-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Open the menu"><span></span><span class="chev" aria-hidden="true">▾</span></button>
 <div id="presence-chips" role="group" aria-label="Connected agents"></div>
 <button id="btn-search" class="btn" type="button" title="Search Tinks and thoughts (Cmd K or Ctrl K)">Search</button>
 </div>

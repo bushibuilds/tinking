@@ -9,7 +9,8 @@ export interface LiveTarget {
 /** The live Field this page is at (`/@h/field`), or null. */
 // `__SITE__ ? … : null`: in the local app's page LIVE is the constant null, so everything behind it is left out.
 export const LIVE: LiveTarget | null = __SITE__ ? (() => {
-  const m = /^\/@([a-z0-9][a-z0-9-]{1,30})\/([a-z0-9][a-z0-9-]{0,79})\/?$/.exec(location.pathname);
+  // /@h/field/<card>: one Tink of it (the service passes the card on; app.ts flies to it).
+  const m = /^\/@([a-z0-9][a-z0-9-]{1,30})\/([a-z0-9][a-z0-9-]{0,79})(?:\/[\w.:-]{1,80})?\/?$/.exec(location.pathname);
   return m ? { h: m[1]!, s: m[2]! } : null;
 })() : null;
 

@@ -27,6 +27,7 @@ import {
 } from "./rich-cards.js";
 import { renderGlbModelSegment } from "./glb-load.js";
 import { anchorOf } from "../engine/anchor.js";
+import { faceLabel, faceOf, readableName } from "../engine/face.js";
 import {
   extractFieldPortalTargets,
   highlightCodeHtml,
@@ -807,14 +808,13 @@ export function collaboratorOf(card: Card): string | null {
   return null;
 }
 
+/** The mark on a copy: "Re-tinked from @x" (someone else's Tink; it leads to the original), else the collaborator. */
 function provChipLabel(card: Card, collab: string | null): string | null {
   const pv = card.meta?.provenance;
-  if (pv?.originHandle) return `⑂ @${pv.originHandle}`;
-  if (pv?.forkedFromHandle) return `⑂ @${pv.forkedFromHandle}`;
-  if (collab) return collab;
-  if (pv?.originField) return `⑂ ${pv.originField}`;
-  return null;
+  const who = pv?.originHandle || pv?.forkedFromHandle;
+  return who && who !== (LIVE?.h ?? VIEW?.h) ? `Re-tinked from @${who}` : collab;
 }
+const provTitle = (label: string) => (label.startsWith("Re-tinked") ? "Open the original" : `Written by ${label}`);
 
 /** The first line of an Apple Note Tink; the title is group 2. The blanks are read once (a look-ahead,
  *  then the same text again): /(?:[ \t]+(.*))?$/ read the line again from each of them. */
@@ -1629,7 +1629,7 @@ const inkOn = (hex: string) => (isDarkBackdrop(hex) ? "#ffffff" : "#000000");
 function buttonDest(link: ButtonLink | null, state: RenderState): string {
   if (!link) return "";
   if (link.kind === "web") return link.url.replace(/^https?:\/\/|^mailto:/, "").replace(/\/$/, "");
-  if (link.kind === "field") return `Field ${link.to}`;
+  if (link.kind === "field") return /^f-[0-9a-f]{10}$/.test(link.to) ? "Another thought" : `Thought ${link.to}`;
   const c = state.snapshot.doc.cards.find((x) => x.id === link.id);
   return `Tink ${(c?.text.split("\n")[0] ?? link.id).slice(0, 40)}`;
 }
@@ -2573,7 +2573,7 @@ function findPrimaryImagePreview(
   for (const att of card.meta?.attachments ?? []) {
     if (att.kind === "image" && !att.missing) {
       const url = handlers.resolveAssetUrl(att.assetId);
-      if (url) return { src: url, alt: att.name };
+      if (url) return { src: url, alt: att.about || readableName(att.originalName || att.name) || "Picture" };
     }
   }
   for (const u of Object.values(card.meta?.unfurls ?? {})) {
@@ -2689,7 +2689,7 @@ export function mediaVideo(src: string, card: Card, handlers: RenderHandlers): H
     const note = document.createElement("div");
     note.className = "fw-missing fw-video-cannot";
     note.textContent = card.meta?.attachments?.some((a) => a.kind === "video" && (a.mimeType === "video/webm" || /\.webm$/i.test(a.name)))
-      ? "This video is WebM, which this browser cannot play. Open the Field in Chrome on a computer."
+      ? "This video is WebM, which this browser cannot play. Open the thought in Chrome on a computer."
       : "This browser cannot play this video.";
     video.after(note);
     handlers.onMediaLayoutChange?.(card.id);
@@ -3040,7 +3040,7 @@ function renderPdfViewerSegment(
         pullBtn.className = "chat-action-btn chat-action-drop";
         pullBtn.dataset.pullPdfQuote = card.id;
         pullBtn.dataset.pdfPage = String(p.page);
-        pullBtn.textContent = `+ Pull Quote as Tink (p. ${p.page})`;
+        pullBtn.textContent = `+ Quote as a Tink (p. ${p.page})`;
 
         let rememberedSelection = "";
         const syncSelection = () => {
@@ -3052,7 +3052,7 @@ function renderPdfViewerSegment(
             if (picked) {
               rememberedSelection = picked;
               hint.textContent = `${picked.length} chars selected`;
-              pullBtn.textContent = `+ Pull Selection as Tink (p. ${p.page})`;
+              pullBtn.textContent = `+ Selection as a Tink (p. ${p.page})`;
             }
           }
         };
@@ -3071,8 +3071,8 @@ function renderPdfViewerSegment(
           if (chosen) {
             handlers.onCreatePdfQuoteCard?.(card, assetId, title, p.page, chosen);
             rememberedSelection = "";
-            hint.textContent = "Pulled here!";
-            pullBtn.textContent = `+ Pull Quote as Tink (p. ${p.page})`;
+            hint.textContent = "Added here!";
+            pullBtn.textContent = `+ Quote as a Tink (p. ${p.page})`;
           }
         });
 
@@ -3176,7 +3176,7 @@ function renderMediaSegments(
       } else if (att.kind === "image") {
         const wrap = document.createElement("div");
         wrap.className = "fw-media";
-        wrap.appendChild(mediaImg("fw-media-img", url, att.about || att.originalName || att.name, card, handlers));
+        wrap.appendChild(mediaImg("fw-media-img", url, att.about || readableName(att.originalName || att.name) || "Picture", card, handlers));
         stack.appendChild(wrap);
       } else {
         stack.appendChild(renderNativeVideoSegment(url, att.name, card, framelessMediaOnly, url, handlers));
@@ -3679,7 +3679,7 @@ function renderChatCard(
     pChip.type = "button";
     pChip.className = "fw-prov-chip";
     pChip.dataset.provCard = card.id;
-    pChip.title = "Spatial Git provenance";
+    pChip.title = provTitle(chatProv);
     pChip.textContent = chatProv;
     headLeft.appendChild(pChip);
   }
@@ -4114,7 +4114,7 @@ export function renderCards(
       if (card.meta?.userResized) el.classList.add("user-resized");
       if (card.locked) el.classList.add("is-locked");
       if (card.id === anchorId) el.classList.add("is-anchor");
-      el.setAttribute("aria-label", parsed?.title || `Tink ${card.id}`);
+      el.setAttribute("aria-label", faceLabel(faceOf(card)));
       if (isSelected) el.classList.add("selected");
       if (isEditing) el.classList.add("is-editing");
       applyCardTextStyle(el, ts);
@@ -4239,7 +4239,7 @@ export function renderCards(
             pvBtn.className = "img-tool-btn";
             pvBtn.dataset.provCard = card.id;
             pvBtn.textContent = pLabel;
-            pvBtn.title = "Spatial Git provenance";
+            pvBtn.title = provTitle(pLabel);
             tools.appendChild(pvBtn);
           }
           el.appendChild(tools);
@@ -4309,7 +4309,7 @@ export function renderCards(
         provChip.type = "button";
         provChip.className = "fw-prov-chip";
         provChip.dataset.provCard = card.id;
-        provChip.title = "Spatial Git provenance";
+        provChip.title = provTitle(pLabel);
         provChip.textContent = pLabel;
         headLeft.appendChild(provChip);
       }

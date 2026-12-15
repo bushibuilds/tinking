@@ -97,19 +97,19 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   more.id = "phone-more";
   more.setAttribute("aria-haspopup", "true");
   more.setAttribute("aria-expanded", "false");
-  const KINDS = [["chat", "Chat"], ["pull", "Pull"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch"], ["more", "⋯"]] as const;
+  const KINDS = [["chat", "Chat"], ["pull", "Re-tink"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch"], ["more", "⋯"]] as const;
   // The text box keeps the focus, so the keyboard stays up while a kind is chosen.
   const keepKeys = (b: HTMLElement) => (b.addEventListener("pointerdown", (e) => e.preventDefault()), b);
   // A phone's while a new Tink is written (Tink marked: the kind it is now); a pointer's when Create is pressed.
-  const MAKE = [["tink", "Tink", "N"], ["chat", "Chat", "C"], ["pull", "Pull Tink", "P"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch", "D"], ["box", "Box", "B"], ["button", "Button"], ["more", "⋯"]] as const;
+  const MAKE = [["tink", "Tink", "N"], ["chat", "Chat", "C"], ["pull", "Re-tink", "P"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch", "D"], ["box", "Box", "B"], ["button", "Button"], ["more", "⋯"]] as const;
   function kinds(phone: boolean): void {
     types.replaceChildren();
     if (phone) {
       keepKeys(types.appendChild(btn("btn", "Tink"))).setAttribute("aria-pressed", "true");
-      for (const [k, label] of KINDS) keepKeys(types.appendChild(btn("btn", label, k === "more" ? "More kinds" : k === "pull" ? "Pull Tink" : undefined))).addEventListener("click", () => app.kind(k));
+      for (const [k, label] of KINDS) keepKeys(types.appendChild(btn("btn", label, k === "more" ? "More kinds" : k === "pull" ? "Re-tink a Tink here" : undefined))).addEventListener("click", () => app.kind(k));
     } else for (const [k, label, key] of MAKE) {
       const b = types.appendChild(btn("btn", label, k === "more" ? "More kinds: a slash command" : undefined));
-      b.title = k === "more" ? "Every other kind: a Tink that starts with a slash" : k === "pull" ? `Pull an existing Tink (${key})` : `New ${label === "Tink" ? "Tink" : label.toLowerCase()}${key ? ` (${key})` : ""}`;
+      b.title = k === "more" ? "Every other kind: a Tink that starts with a slash" : k === "pull" ? `Re-tink one of your Tinks here (${key})` : `New ${label === "Tink" ? "Tink" : label.toLowerCase()}${key ? ` (${key})` : ""}`;
       b.addEventListener("click", () => {
         creating = false;
         sync();
@@ -127,7 +127,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     closeMenu();
     // The kinds side by side above it: there is little height over a keyboard held sideways.
     const m = h("div", { id: "phone-kinds", class: "corner-pill", role: "group" });
-    for (const [k, label] of KINDS) keepKeys(m.appendChild(btn("btn", label, k === "more" ? "More kinds" : k === "pull" ? "Pull Tink" : undefined))).addEventListener("click", () => (closeMenu(), app.kind(k)));
+    for (const [k, label] of KINDS) keepKeys(m.appendChild(btn("btn", label, k === "more" ? "More kinds" : k === "pull" ? "Re-tink a Tink here" : undefined))).addEventListener("click", () => (closeMenu(), app.kind(k)));
     show(m, fold, "Kind of Tink", false);
   });
   for (const c of app.colors) {
