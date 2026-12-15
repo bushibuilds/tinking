@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.20.1";
+var VERSION = "0.20.2";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -26369,6 +26369,11 @@ function publishedFiles(p) {
     }
   }
   return [...seen];
+}
+var idOfBytes = (id, sha) => sha.slice(0, 10) + id.slice(10);
+function renameFiles(p, renamed) {
+  if (!renamed.size) return p;
+  return JSON.parse(JSON.stringify(p), (_key, v2) => typeof v2 === "string" ? v2.replace(/[0-9a-f]{10}-[\w-][\w.-]*/g, (id) => renamed.get(id) ?? id) : v2);
 }
 var META_KEYS = [
   "askOptions",
@@ -46665,6 +46670,7 @@ async function openLink(store, link) {
   let total = 0;
   const ids = publishedFiles(p).slice(0, PUBLISH_LIMITS.files);
   const mimeOf = /* @__PURE__ */ new Map();
+  const renamed = /* @__PURE__ */ new Map();
   for (const c of p.cards) for (const att of c.meta?.attachments ?? []) mimeOf.set(att.assetId, att.mimeType);
   for (const id of ids) {
     if (!ASSET_RE2.test(id) || store.hasAsset(id)) continue;
@@ -46680,14 +46686,15 @@ async function openLink(store, link) {
     } catch {
       continue;
     }
-    if (createHash2("sha256").update(bytes).digest("hex").slice(0, 10) !== id.slice(0, 10)) continue;
     total += bytes.byteLength;
+    const own = idOfBytes(id, sha2562(bytes));
     try {
-      store.storeAssetExact(id, mimeOf.get(id) ?? "application/octet-stream", Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      store.storeAssetExact(own, mimeOf.get(id) ?? "application/octet-stream", Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      if (own !== id) renamed.set(id, own);
     } catch {
     }
   }
-  return store.importPublished(p, slug).id;
+  return store.importPublished(renameFiles(p, renamed), slug).id;
 }
 var plural2 = (n2, one, many) => `${n2} ${n2 === 1 ? one : many}`;
 function sizeText(n2) {
