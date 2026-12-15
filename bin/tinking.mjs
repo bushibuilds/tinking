@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.17.0";
+var VERSION = "0.18.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -24080,6 +24080,30 @@ function sweepOldRuns(dataDir, now = Date.now()) {
 }
 
 // src/types.ts
+var BOX_BORDER_CHOICES = {
+  line: ["solid", "dashed", "dotted", "none"],
+  weight: ["thin", "medium", "thick"],
+  corners: ["rounded", "square"],
+  fill: ["off", "soft"]
+};
+function boxBorderKeys(v2) {
+  const out = {};
+  if (v2 && typeof v2 === "object" && !Array.isArray(v2)) {
+    for (const [k2, all] of Object.entries(BOX_BORDER_CHOICES)) {
+      const x = v2[k2];
+      if (all.includes(x)) out[k2] = x;
+    }
+  }
+  return out;
+}
+function cleanBoxBorder(v2) {
+  const out = boxBorderKeys(v2);
+  for (const [k2, all] of Object.entries(BOX_BORDER_CHOICES)) if (out[k2] === all[0]) delete out[k2];
+  return Object.keys(out).length ? out : void 0;
+}
+function nextBoxBorder(was, patch) {
+  return patch === null ? void 0 : cleanBoxBorder({ ...was, ...boxBorderKeys(patch) });
+}
 var BACKDROP_ASSET = /^[0-9a-f]{10}-[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$/;
 var FIELD_BACKDROPS = [
   { id: "white", label: "White", color: "#ffffff" },
@@ -26002,6 +26026,8 @@ function parsePublished(raw) {
       h: size(b.h),
       color: colorOf(b.color)
     });
+    const border = cleanBoxBorder(b.border);
+    if (border) boxes[boxes.length - 1].border = border;
   }
   const boxIds = new Set(boxes.map((b) => b.id));
   const cards = [];
@@ -26356,7 +26382,10 @@ function toPublished(doc) {
     ...doc.backdrop ? { backdrop: doc.backdrop } : {},
     ...doc.anchorTinkId ? { anchorTinkId: doc.anchorTinkId } : {},
     cards,
-    boxes: doc.boxes.map((b) => ({ id: b.id, title: titles.has(b.id) ? "" : b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color })),
+    boxes: doc.boxes.map((b) => {
+      const border = cleanBoxBorder(b.border);
+      return { id: b.id, title: titles.has(b.id) ? "" : b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color, ...border ? { border } : {} };
+    }),
     wires: doc.wires.map((w2) => ({
       id: w2.id,
       fromId: w2.fromId,
@@ -26474,7 +26503,7 @@ function publishedToDocument(p) {
     ...p.anchorTinkId ? { anchorTinkId: p.anchorTinkId } : {},
     camera: { x: 0, y: 0, zoom: 1 },
     cards,
-    boxes: p.boxes.map((b) => ({ ...b, locked: false, author: "imported" })),
+    boxes: p.boxes.map((b) => ({ ...b, ...b.border ? { border: { ...b.border } } : {}, locked: false, author: "imported" })),
     wires: p.wires.map((w2) => ({
       id: w2.id,
       fromId: w2.fromId,
@@ -26834,6 +26863,8 @@ function parseFieldFile(raw, opts = {}) {
     });
     const titleOrigin = strongestOrigin(originOf(b.titleOrigin), originOf(oldBox.get(id)?.titleOrigin));
     if (titleOrigin) boxes[boxes.length - 1].titleOrigin = titleOrigin;
+    const border = cleanBoxBorder(b.border);
+    if (border) boxes[boxes.length - 1].border = border;
   }
   const cards = [];
   for (const c of j2.cards) {
@@ -26935,6 +26966,11 @@ function parseFieldFile(raw, opts = {}) {
     ...strokes.length > 0 ? { strokes } : {},
     marks: 1
   };
+}
+function setBoxBorder(box, patch) {
+  const next = nextBoxBorder(box.border, patch);
+  if (next) box.border = next;
+  else delete box.border;
 }
 function shapeMarks(jCards, jBoxes, jWires) {
   const str2 = (v2) => typeof v2 === "string" ? v2 : "";
@@ -28443,7 +28479,7 @@ function cloneDocForMutation(doc) {
         }
       } : {}
     })),
-    boxes: doc.boxes.map((b) => ({ ...b })),
+    boxes: doc.boxes.map((b) => ({ ...b, ...b.border ? { border: { ...b.border } } : {} })),
     wires: doc.wires.map((w2) => ({ ...w2 })),
     ...doc.strokes && doc.strokes.length > 0 ? { strokes: doc.strokes.map((s) => ({ ...s, pts: [...s.pts] })) } : {}
   };
@@ -29094,6 +29130,7 @@ var FieldStore = class {
         if (input.h !== void 0) existing.h = input.h;
         if (input.color !== void 0) existing.color = input.color;
         if (input.locked !== void 0) existing.locked = input.locked;
+        if (input.border !== void 0) setBoxBorder(existing, input.border);
         this.save(doc, true);
         return existing;
       }
@@ -29108,6 +29145,7 @@ var FieldStore = class {
         locked: input.locked ?? false,
         author: input.author ?? "user"
       };
+      if (input.border !== void 0) setBoxBorder(box, input.border);
       doc.boxes.push(box);
       this.save(doc, true);
       return box;
@@ -29321,7 +29359,9 @@ var FieldStore = class {
           if (input.h !== void 0) existing.h = input.h;
           if (input.color !== void 0) existing.color = input.color;
           if (input.locked !== void 0) existing.locked = input.locked;
+          if (input.border !== void 0) setBoxBorder(existing, input.border);
         } else {
+          const border = input.border !== void 0 ? nextBoxBorder(void 0, input.border) : void 0;
           doc.boxes.push({
             id: input.id || makeId("box"),
             title: input.title,
@@ -29331,7 +29371,8 @@ var FieldStore = class {
             h: input.h ?? DEFAULT_BOX_H,
             color: input.color ?? "paper",
             locked: input.locked ?? false,
-            author: input.author ?? defaultAuthor
+            author: input.author ?? defaultAuthor,
+            ...border ? { border } : {}
           });
         }
       }
@@ -32032,7 +32073,7 @@ ${excerpts.join("\n\n")}` : {
       return changed;
     });
   }
-  /** Renames or recolours a box. */
+  /** Renames, recolours or restyles a box (its edge: the keys named change; null puts the default back). */
   setBox(fieldName, input) {
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
@@ -32045,6 +32086,7 @@ ${excerpts.join("\n\n")}` : {
         box.color = input.color;
       }
       if (input.title !== void 0) box.title = input.title.slice(0, 200);
+      if (input.border !== void 0) setBoxBorder(box, input.border);
       this.writeDoc(doc, true, false);
       return box;
     });
@@ -43564,7 +43606,7 @@ function cardChanged(a, b) {
 }
 function boxChanged(a, b) {
   if (a === b) return false;
-  return a.title !== b.title || a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.color !== b.color || a.locked !== b.locked || a.author !== b.author;
+  return a.title !== b.title || a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.color !== b.color || a.locked !== b.locked || a.author !== b.author || JSON.stringify(a.border) !== JSON.stringify(b.border);
 }
 function wireChanged(a, b) {
   if (a === b) return false;
@@ -44024,7 +44066,7 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
     }
     case "set_box": {
       if (!input.boxId) throw new Error("set_box requires boxId");
-      store.setBox(fieldName, { boxId: input.boxId, title: input.title, color: input.color });
+      store.setBox(fieldName, { boxId: input.boxId, title: input.title, color: input.color, border: input.border });
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }
@@ -44340,6 +44382,12 @@ function resolveCanvasHtmlPath() {
     }
   }
   return candidates[0];
+}
+function readPageScript(name) {
+  if (name !== "glb.js") return "";
+  if ('"use strict";var __tinkGlb=(()=>{var ue=Object.defineProperty;var de=Object.getOwnPropertyDescriptor;var ye=Object.getOwnPropertyNames;var he=Object.prototype.hasOwnProperty;var ge=(t,m)=>{for(var f in m)ue(t,f,{get:m[f],enumerable:!0})},pe=(t,m,f,n)=>{if(m&&typeof m=="object"||typeof m=="function")for(let a of ye(m))!he.call(t,a)&&a!==f&&ue(t,a,{get:()=>m[a],enumerable:!(n=de(m,a))||n.enumerable});return t};var ve=t=>pe(ue({},"__esModule",{value:!0}),t);var Me={};ge(Me,{buildTinkMascotGlb:()=>Le,parseGlbMeshes:()=>be,renderGlbModelSegment:()=>Pe});function re(){let t=new Float32Array(16);return t[0]=1,t[5]=1,t[10]=1,t[15]=1,t}function le(t,m){let f=new Float32Array(16);for(let n=0;n<4;n++){let a=m[n*4],o=m[n*4+1],d=m[n*4+2],p=m[n*4+3];f[n*4]=t[0]*a+t[4]*o+t[8]*d+t[12]*p,f[n*4+1]=t[1]*a+t[5]*o+t[9]*d+t[13]*p,f[n*4+2]=t[2]*a+t[6]*o+t[10]*d+t[14]*p,f[n*4+3]=t[3]*a+t[7]*o+t[11]*d+t[15]*p}return f}function xe(t,m,f){let[n,a,o,d]=m&&m.length===4?[m[0],m[1],m[2],m[3]]:[0,0,0,1],[p,w,T]=f&&f.length===3?[f[0],f[1],f[2]]:[1,1,1],[M,L,R]=t&&t.length===3?[t[0],t[1],t[2]]:[0,0,0],_=n+n,j=a+a,S=o+o,$=n*_,Z=n*j,B=n*S,b=a*j,r=a*S,U=o*S,u=d*_,s=d*j,e=d*S,l=new Float32Array(16);return l[0]=(1-(b+U))*p,l[1]=(Z+e)*p,l[2]=(B-s)*p,l[4]=(Z-e)*w,l[5]=(1-($+U))*w,l[6]=(r+u)*w,l[8]=(B+s)*T,l[9]=(r-u)*T,l[10]=(1-($+b))*T,l[12]=M,l[13]=L,l[14]=R,l[15]=1,l}function Ae(t,m,f,n){let a=1/Math.tan(t/2),o=1/(f-n),d=new Float32Array(16);return d[0]=a/Math.max(.1,m),d[5]=a,d[10]=(n+f)*o,d[11]=-1,d[14]=2*n*f*o,d}function we(t,m,f){let n=Math.cos(t),a=Math.sin(t),o=Math.cos(m),d=Math.sin(m),p=re();p[0]=n,p[2]=-a,p[8]=a,p[10]=n;let w=re();w[5]=o,w[6]=d,w[9]=-d,w[10]=o;let T=re();return T[14]=-f,le(T,le(w,p))}var Te={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},Ee={SCALAR:1,VEC2:2,VEC3:3,VEC4:4};function be(t){if(t.byteLength<20)throw new Error("Invalid .glb header");let m=new DataView(t);if(m.getUint32(0,!0)!==1179937895)throw new Error("Not a binary .glb file");let f=12,n=null,a=null;for(;f+8<=t.byteLength;){let b=m.getUint32(f,!0),r=m.getUint32(f+4,!0);if(f+=8,f+b>t.byteLength)break;r===1313821514?n=JSON.parse(new TextDecoder().decode(new Uint8Array(t,f,b))):r===5130562&&(a=new Uint8Array(t,f,b)),f+=b}if(!n||!Array.isArray(n.meshes))return[];let o=a||new Uint8Array(0),d=b=>{if(b===void 0||!n.accessors?.[b])return null;let r=n.accessors[b],U=n.bufferViews?.[r.bufferView??-1];if(!U)return null;let u=Ee[r.type]||1,s=Te[r.componentType]||4,e=U.byteStride||u*s,l=(U.byteOffset||0)+(r.byteOffset||0),C=r.count||0,W=new Float32Array(C*u),g=new DataView(o.buffer,o.byteOffset,o.byteLength);for(let v=0;v<C;v++){let G=l+v*e;for(let O=0;O<u;O++){let c=G+O*s;if(c+s>o.byteLength)continue;let A=0;r.componentType===5126?A=g.getFloat32(c,!0):r.componentType===5123?A=r.normalized?g.getUint16(c,!0)/65535:g.getUint16(c,!0):r.componentType===5125?A=g.getUint32(c,!0):r.componentType===5121?A=r.normalized!==!1?g.getUint8(c)/255:g.getUint8(c):r.componentType===5122?A=r.normalized?g.getInt16(c,!0)/32767:g.getInt16(c,!0):r.componentType===5120&&(A=r.normalized?g.getInt8(c)/127:g.getInt8(c)),W[v*u+O]=A}}return{data:W,comps:u,count:C}},p=[],w=1/0,T=1/0,M=1/0,L=-1/0,R=-1/0,_=-1/0,j=(b,r)=>{let U=n.meshes[b];if(U?.primitives)for(let u of U.primitives){if(u.mode!==void 0&&u.mode!==4)continue;let s=d(u.attributes?.POSITION);if(!s||s.count===0)continue;let e=d(u.attributes?.NORMAL),l=d(u.attributes?.COLOR_0),C=d(u.attributes?.TEXCOORD_0),W=u.indices!==void 0?d(u.indices):null,g=W?W.count:s.count;if(g<3)continue;let v=new Float32Array(g*3),G=new Float32Array(g*3),O=l?new Float32Array(g*3):null,c=C?new Float32Array(g*2):null;for(let i=0;i<g;i++){let y=W?Math.trunc(W.data[i]):i,P=s.data[y*3]||0,h=s.data[y*3+1]||0,F=s.data[y*3+2]||0,z=r[0]*P+r[4]*h+r[8]*F+r[12],D=r[1]*P+r[5]*h+r[9]*F+r[13],Y=r[2]*P+r[6]*h+r[10]*F+r[14];if(v[i*3]=z,v[i*3+1]=D,v[i*3+2]=Y,z<w&&(w=z),z>L&&(L=z),D<T&&(T=D),D>R&&(R=D),Y<M&&(M=Y),Y>_&&(_=Y),e){let k=e.data[y*3]||0,J=e.data[y*3+1]||0,K=e.data[y*3+2]||0,Q=r[0]*k+r[4]*J+r[8]*K,ee=r[1]*k+r[5]*J+r[9]*K,te=r[2]*k+r[6]*J+r[10]*K,ne=Math.hypot(Q,ee,te)||1;G[i*3]=Q/ne,G[i*3+1]=ee/ne,G[i*3+2]=te/ne}if(O&&l){let k=l.comps;O[i*3]=l.data[y*k]??1,O[i*3+1]=l.data[y*k+1]??1,O[i*3+2]=l.data[y*k+2]??1}c&&C&&(c[i*2]=C.data[y*2]??0,c[i*2+1]=C.data[y*2+1]??0)}if(!e)for(let i=0;i+2<g;i+=3){let y=v[i*3],P=v[i*3+1],h=v[i*3+2],F=v[(i+1)*3],z=v[(i+1)*3+1],D=v[(i+1)*3+2],Y=v[(i+2)*3],k=v[(i+2)*3+1],J=v[(i+2)*3+2],K=F-y,Q=z-P,ee=D-h,te=Y-y,ne=k-P,me=J-h,se=Q*me-ee*ne,ie=ee*te-K*me,ae=K*ne-Q*te,ce=Math.hypot(se,ie,ae)||1;se/=ce,ie/=ce,ae/=ce;for(let oe=0;oe<3;oe++)G[(i+oe)*3]=se,G[(i+oe)*3+1]=ie,G[(i+oe)*3+2]=ae}let N=(u.material!==void 0?n.materials?.[u.material]:null)?.pbrMetallicRoughness,E=N?.baseColorFactor,q=Array.isArray(E)&&E.length>=4?[E[0],E[1],E[2],E[3]]:[.92,.91,.88,1],H=null,V="image/png",x=N?.baseColorTexture?.index,X=x!==void 0?n.textures?.[x]?.source:void 0,I=X!==void 0?n.images?.[X]:void 0;if(I?.bufferView!==void 0&&n.bufferViews?.[I.bufferView]){let i=n.bufferViews[I.bufferView],y=i.byteOffset||0,P=i.byteLength||0;y+P<=o.byteLength&&(H=o.slice(y,y+P),V=I.mimeType||"image/png")}p.push({positions:v,normals:G,colors:O,uvs:c,baseColor:q,texBytes:H,texMime:V,vertexCount:g})}},S=Array.isArray(n.nodes)?n.nodes:[],$=(b,r,U)=>{if(U>32||!S[b])return;let u=S[b],s=Array.isArray(u.matrix)&&u.matrix.length===16?new Float32Array(u.matrix):xe(u.translation,u.rotation,u.scale),e=le(r,s);if(typeof u.mesh=="number"&&j(u.mesh,e),Array.isArray(u.children))for(let l of u.children)$(l,e,U+1)},Z=typeof n.scene=="number"?n.scene:0,B=n.scenes?.[Z]?.nodes;if(Array.isArray(B)&&B.length>0)for(let b of B)$(b,re(),0);else for(let b=0;b<n.meshes.length;b++)j(b,re());if(p.length>0&&Number.isFinite(w)){let b=(w+L)/2,r=(T+R)/2,U=(M+_)/2,s=1/Math.max(1e-4,Math.hypot(L-w,R-T,_-M)*.5);for(let e of p)for(let l=0;l<e.vertexCount;l++)e.positions[l*3]=(e.positions[l*3]-b)*s,e.positions[l*3+1]=(e.positions[l*3+1]-r)*s,e.positions[l*3+2]=(e.positions[l*3+2]-U)*s}return p}function Le(){let t=[],m=[],f=[],n=(c,A,N,E,q,H,V)=>{t.push(...c,...A,...N),m.push(...E,...q,...H),f.push(...V,...V,...V)},a=(c,A,N,E,q,H,V,x=16,X=24)=>{let I=(i,y)=>{let P=Math.sin(i),h=Math.cos(i),F=Math.sin(y),z=Math.cos(y),D=P*z,Y=h,k=P*F,J=Math.hypot(D/E,Y/q,k/H)||1;return[[c+E*D,A+q*Y,N+H*k],[D/E/J,Y/q/J,k/H/J]]};for(let i=0;i<x;i++){let y=i/x*Math.PI,P=(i+1)/x*Math.PI;for(let h=0;h<X;h++){let F=h/X*Math.PI*2,z=(h+1)/X*Math.PI*2,[D,Y]=I(y,F),[k,J]=I(P,F),[K,Q]=I(P,z),[ee,te]=I(y,z);n(D,k,K,Y,J,Q,V),n(D,K,ee,Y,Q,te,V)}}},o=[.13,.13,.12],d=[.98,.97,.93],p=[.96,.65,.11];a(0,-.08,0,.62,.68,.56,o,18,28),a(-.63,-.1,.04,.13,.24,.13,o,10,14),a(.63,-.1,.04,.13,.24,.13,o,10,14),a(-.24,-.76,.08,.16,.11,.22,o,10,14),a(.24,-.76,.08,.16,.11,.22,o,10,14),a(0,.68,0,.045,.16,.045,o,8,10),a(-.2,.06,.51,.13,.18,.07,d,12,16),a(.2,.06,.51,.13,.18,.07,d,12,16),a(-.18,.06,.57,.055,.08,.03,o,8,12),a(.18,.06,.57,.055,.08,.03,o,8,12);let w=.95,T=8;for(let c=0;c<T;c++){let A=c/T*Math.PI*2,N=(c+1)/T*Math.PI*2,E=c%2===0?.24:.085,q=(c+1)%2===0?.24:.085,H=[Math.cos(A)*E,w+Math.sin(A)*E,0],V=[Math.cos(N)*q,w+Math.sin(N)*q,0],x=[0,w,.07],X=[0,w,-.07];n(x,H,V,[0,0,1],[0,0,1],[0,0,1],p),n(X,V,H,[0,0,-1],[0,0,-1],[0,0,-1],p)}let M=t.length/3,L=new Float32Array(t),R=new Float32Array(m),_=new Float32Array(f),j=1/0,S=1/0,$=1/0,Z=-1/0,B=-1/0,b=-1/0;for(let c=0;c<M;c++){let A=L[c*3],N=L[c*3+1],E=L[c*3+2];A<j&&(j=A),A>Z&&(Z=A),N<S&&(S=N),N>B&&(B=N),E<$&&($=E),E>b&&(b=E)}let r=L.byteLength+R.byteLength+_.byteLength,U={asset:{version:"2.0",generator:"Tinking"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:"Tink"}],buffers:[{byteLength:r}],bufferViews:[{buffer:0,byteOffset:0,byteLength:L.byteLength,target:34962},{buffer:0,byteOffset:L.byteLength,byteLength:R.byteLength,target:34962},{buffer:0,byteOffset:L.byteLength+R.byteLength,byteLength:_.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:M,type:"VEC3",min:[j,S,$],max:[Z,B,b]},{bufferView:1,componentType:5126,count:M,type:"VEC3"},{bufferView:2,componentType:5126,count:M,type:"VEC3"}],meshes:[{name:"TinkMesh",primitives:[{attributes:{POSITION:0,NORMAL:1,COLOR_0:2},mode:4}]}]},u=new TextEncoder().encode(JSON.stringify(U)),s=(4-u.byteLength%4)%4,e=u.byteLength+s,l=(4-r%4)%4,C=r+l,W=20+e+8+C,g=new Uint8Array(W),v=new DataView(g.buffer);v.setUint32(0,1179937895,!0),v.setUint32(4,2,!0),v.setUint32(8,W,!0),v.setUint32(12,e,!0),v.setUint32(16,1313821514,!0),g.set(u,20);for(let c=0;c<s;c++)g[20+u.byteLength+c]=32;let G=20+e;v.setUint32(G,C,!0),v.setUint32(G+4,5130562,!0);let O=G+8;return g.set(new Uint8Array(L.buffer),O),g.set(new Uint8Array(R.buffer),O+L.byteLength),g.set(new Uint8Array(_.buffer),O+L.byteLength+R.byteLength),g}var Ce=`#version 300 es\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aNorm;\nlayout(location=2) in vec3 aCol;\nlayout(location=3) in vec2 aUv;\nuniform mat4 uProj;\nuniform mat4 uView;\nout vec3 vNorm;\nout vec3 vViewPos;\nout vec3 vCol;\nout vec2 vUv;\nvoid main() {\n  vec4 vp = uView * vec4(aPos, 1.0);\n  vViewPos = vp.xyz;\n  vNorm = mat3(uView) * aNorm;\n  vCol = aCol;\n  vUv = aUv;\n  gl_Position = uProj * vp;\n}`,Ie=`#version 300 es\nprecision highp float;\nin vec3 vNorm;\nin vec3 vViewPos;\nin vec3 vCol;\nin vec2 vUv;\nuniform vec4 uBaseColor;\nuniform int uHasTex;\nuniform sampler2D uTex;\nout vec4 fragColor;\nvoid main() {\n  vec3 N = normalize(vNorm);\n  if (!gl_FrontFacing) N = -N;\n  vec3 V = normalize(-vViewPos);\n  vec3 L1 = normalize(vec3(0.55, 0.78, 0.65));\n  vec3 L2 = normalize(vec3(-0.65, 0.25, 0.45));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0) * 0.35;\n  float hemi = 0.36 + 0.22 * (N.y * 0.5 + 0.5);\n  vec3 H = normalize(L1 + V);\n  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;\n  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;\n  vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);\n  vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;\n  vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);\n  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);\n  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);\n}`,fe=new Map;function Pe(t,m,f){let n=document.createElement("div");n.className="fw-media fw-glb-card";let a=document.createElement("div");a.className="fw-glb-stage",a.addEventListener("pointerdown",s=>{s.target?.closest("[data-card-drag]")||s.stopPropagation()});let o=document.createElement("canvas");o.className="fw-glb-canvas",o.width=560,o.height=440,a.appendChild(o);let d=document.createElement("div");d.className="fw-glb-hud";let p=document.createElement("span");p.className="fw-glb-badge";let w=t.name.replace(/\\.(?:glb|gltf)$/i,"");f?(p.dataset.cardDrag=f,p.textContent=`\\u283F 3D \\xB7 ${w}`,p.title="Drag to move 3D model across the Field"):p.textContent=`3D \\xB7 ${w}`;let T=document.createElement("button");T.type="button",T.className="fw-glb-spin-btn active",T.textContent="\\u27F3 Spin",T.title="Toggle turntable spin (drag model to orbit)",d.append(p,T),a.appendChild(d);let M=document.createElement("div");if(M.className="fw-glb-status",M.textContent=m?"Loading 3D model\\u2026":"Tinking.... loading 3D file",a.appendChild(M),n.appendChild(a),!m)return n;let L=!0,R=.42,_=.18,j=2.35,S=!1,$=0,Z=0,B=null,b=!1;T.addEventListener("click",s=>{s.stopPropagation(),L=!L,T.classList.toggle("active",L)}),o.addEventListener("pointerdown",s=>{s.stopPropagation(),S=!0,$=s.clientX,Z=s.clientY,o.setPointerCapture(s.pointerId)}),o.addEventListener("pointermove",s=>{S&&(R+=(s.clientX-$)*.012,_=Math.max(-1.35,Math.min(1.35,_+(s.clientY-Z)*.012)),$=s.clientX,Z=s.clientY)});let r=()=>{S=!1};o.addEventListener("pointerup",r),o.addEventListener("pointercancel",r);let U=s=>{if(b)return;if(s.length===0){M.textContent="Empty .glb mesh";return}let e=o.getContext("webgl2",{antialias:!0,alpha:!0});if(!e){M.textContent="3D model ready (WebGL2 disabled in this view)";return}M.remove();let l=(x,X)=>{let I=e.createShader(x);return e.shaderSource(I,X),e.compileShader(I),I},C=e.createProgram(),W=l(e.VERTEX_SHADER,Ce),g=l(e.FRAGMENT_SHADER,Ie);e.attachShader(C,W),e.attachShader(C,g),e.linkProgram(C),e.deleteShader(W),e.deleteShader(g);let v=e.getUniformLocation(C,"uProj"),G=e.getUniformLocation(C,"uView"),O=e.getUniformLocation(C,"uBaseColor"),c=e.getUniformLocation(C,"uHasTex"),A=s.map(x=>{let X=e.createVertexArray();e.bindVertexArray(X);let I=(h,F,z)=>{let D=e.createBuffer();return e.bindBuffer(e.ARRAY_BUFFER,D),e.bufferData(e.ARRAY_BUFFER,F,e.STATIC_DRAW),e.enableVertexAttribArray(h),e.vertexAttribPointer(h,z,e.FLOAT,!1,0,0),D},i=[I(0,x.positions,3),I(1,x.normals,3)];x.colors?i.push(I(2,x.colors,3)):(e.disableVertexAttribArray(2),e.vertexAttrib3f(2,1,1,1)),x.uvs?i.push(I(3,x.uvs,2)):(e.disableVertexAttribArray(3),e.vertexAttrib2f(3,0,0)),e.bindVertexArray(null);let y=null,P=!1;return x.texBytes&&typeof createImageBitmap=="function"&&createImageBitmap(new Blob([x.texBytes],{type:x.texMime})).then(h=>{if(b){h.close();return}y=e.createTexture(),e.bindTexture(e.TEXTURE_2D,y),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,h),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),h.close(),P=!0}).catch(()=>{}),{vao:X,bufs:i,count:x.vertexCount,baseColor:x.baseColor,getTex:()=>P?y:null}});e.enable(e.DEPTH_TEST),e.enable(e.BLEND),e.blendFunc(e.ONE,e.ONE_MINUS_SRC_ALPHA);let N=performance.now(),E=!0,q="",H=new IntersectionObserver(x=>{E=x[x.length-1].isIntersecting});H.observe(o);let V=x=>{if(!o.isConnected){H.disconnect(),b=!0;for(let h of A){e.deleteVertexArray(h.vao);for(let z of h.bufs)e.deleteBuffer(z);let F=h.getTex();F&&e.deleteTexture(F)}e.deleteProgram(C);return}let X=Math.min(.08,(x-N)/1e3);if(N=x,!E||document.hidden){B=window.requestAnimationFrame(V);return}L&&!S&&(R+=X*.72);let I=`${R},${_},${j},${o.clientWidth},${o.clientHeight},${A.filter(h=>h.getTex()).length}`;if(I===q){B=window.requestAnimationFrame(V);return}q=I;let i=Math.min(2,window.devicePixelRatio||1),y=Math.max(180,Math.round((o.clientWidth||280)*i)),P=Math.max(150,Math.round((o.clientHeight||220)*i));(o.width!==y||o.height!==P)&&(o.width=y,o.height=P),e.viewport(0,0,o.width,o.height),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT|e.DEPTH_BUFFER_BIT),e.useProgram(C),e.uniformMatrix4fv(v,!1,Ae(.68,o.width/o.height,.1,20)),e.uniformMatrix4fv(G,!1,we(R,_,j));for(let h of A){e.bindVertexArray(h.vao),e.uniform4fv(O,h.baseColor);let F=h.getTex();F?(e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,F),e.uniform1i(c,1)):e.uniform1i(c,0),e.drawArrays(e.TRIANGLES,0,h.count)}e.bindVertexArray(null),B=window.requestAnimationFrame(V)};B=window.requestAnimationFrame(V)},u=fe.get(t.assetId);return u?window.requestAnimationFrame(()=>U(u)):fetch(m).then(s=>s.ok?s.arrayBuffer():Promise.reject(new Error(`HTTP ${s.status}`))).then(s=>{let e=be(s);fe.set(t.assetId,e),U(e)}).catch(s=>{M.textContent=`Could not load 3D model (${s instanceof Error?s.message:"invalid .glb"})`}),n}return ve(Me);})();\n') return '"use strict";var __tinkGlb=(()=>{var ue=Object.defineProperty;var de=Object.getOwnPropertyDescriptor;var ye=Object.getOwnPropertyNames;var he=Object.prototype.hasOwnProperty;var ge=(t,m)=>{for(var f in m)ue(t,f,{get:m[f],enumerable:!0})},pe=(t,m,f,n)=>{if(m&&typeof m=="object"||typeof m=="function")for(let a of ye(m))!he.call(t,a)&&a!==f&&ue(t,a,{get:()=>m[a],enumerable:!(n=de(m,a))||n.enumerable});return t};var ve=t=>pe(ue({},"__esModule",{value:!0}),t);var Me={};ge(Me,{buildTinkMascotGlb:()=>Le,parseGlbMeshes:()=>be,renderGlbModelSegment:()=>Pe});function re(){let t=new Float32Array(16);return t[0]=1,t[5]=1,t[10]=1,t[15]=1,t}function le(t,m){let f=new Float32Array(16);for(let n=0;n<4;n++){let a=m[n*4],o=m[n*4+1],d=m[n*4+2],p=m[n*4+3];f[n*4]=t[0]*a+t[4]*o+t[8]*d+t[12]*p,f[n*4+1]=t[1]*a+t[5]*o+t[9]*d+t[13]*p,f[n*4+2]=t[2]*a+t[6]*o+t[10]*d+t[14]*p,f[n*4+3]=t[3]*a+t[7]*o+t[11]*d+t[15]*p}return f}function xe(t,m,f){let[n,a,o,d]=m&&m.length===4?[m[0],m[1],m[2],m[3]]:[0,0,0,1],[p,w,T]=f&&f.length===3?[f[0],f[1],f[2]]:[1,1,1],[M,L,R]=t&&t.length===3?[t[0],t[1],t[2]]:[0,0,0],_=n+n,j=a+a,S=o+o,$=n*_,Z=n*j,B=n*S,b=a*j,r=a*S,U=o*S,u=d*_,s=d*j,e=d*S,l=new Float32Array(16);return l[0]=(1-(b+U))*p,l[1]=(Z+e)*p,l[2]=(B-s)*p,l[4]=(Z-e)*w,l[5]=(1-($+U))*w,l[6]=(r+u)*w,l[8]=(B+s)*T,l[9]=(r-u)*T,l[10]=(1-($+b))*T,l[12]=M,l[13]=L,l[14]=R,l[15]=1,l}function Ae(t,m,f,n){let a=1/Math.tan(t/2),o=1/(f-n),d=new Float32Array(16);return d[0]=a/Math.max(.1,m),d[5]=a,d[10]=(n+f)*o,d[11]=-1,d[14]=2*n*f*o,d}function we(t,m,f){let n=Math.cos(t),a=Math.sin(t),o=Math.cos(m),d=Math.sin(m),p=re();p[0]=n,p[2]=-a,p[8]=a,p[10]=n;let w=re();w[5]=o,w[6]=d,w[9]=-d,w[10]=o;let T=re();return T[14]=-f,le(T,le(w,p))}var Te={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},Ee={SCALAR:1,VEC2:2,VEC3:3,VEC4:4};function be(t){if(t.byteLength<20)throw new Error("Invalid .glb header");let m=new DataView(t);if(m.getUint32(0,!0)!==1179937895)throw new Error("Not a binary .glb file");let f=12,n=null,a=null;for(;f+8<=t.byteLength;){let b=m.getUint32(f,!0),r=m.getUint32(f+4,!0);if(f+=8,f+b>t.byteLength)break;r===1313821514?n=JSON.parse(new TextDecoder().decode(new Uint8Array(t,f,b))):r===5130562&&(a=new Uint8Array(t,f,b)),f+=b}if(!n||!Array.isArray(n.meshes))return[];let o=a||new Uint8Array(0),d=b=>{if(b===void 0||!n.accessors?.[b])return null;let r=n.accessors[b],U=n.bufferViews?.[r.bufferView??-1];if(!U)return null;let u=Ee[r.type]||1,s=Te[r.componentType]||4,e=U.byteStride||u*s,l=(U.byteOffset||0)+(r.byteOffset||0),C=r.count||0,W=new Float32Array(C*u),g=new DataView(o.buffer,o.byteOffset,o.byteLength);for(let v=0;v<C;v++){let G=l+v*e;for(let O=0;O<u;O++){let c=G+O*s;if(c+s>o.byteLength)continue;let A=0;r.componentType===5126?A=g.getFloat32(c,!0):r.componentType===5123?A=r.normalized?g.getUint16(c,!0)/65535:g.getUint16(c,!0):r.componentType===5125?A=g.getUint32(c,!0):r.componentType===5121?A=r.normalized!==!1?g.getUint8(c)/255:g.getUint8(c):r.componentType===5122?A=r.normalized?g.getInt16(c,!0)/32767:g.getInt16(c,!0):r.componentType===5120&&(A=r.normalized?g.getInt8(c)/127:g.getInt8(c)),W[v*u+O]=A}}return{data:W,comps:u,count:C}},p=[],w=1/0,T=1/0,M=1/0,L=-1/0,R=-1/0,_=-1/0,j=(b,r)=>{let U=n.meshes[b];if(U?.primitives)for(let u of U.primitives){if(u.mode!==void 0&&u.mode!==4)continue;let s=d(u.attributes?.POSITION);if(!s||s.count===0)continue;let e=d(u.attributes?.NORMAL),l=d(u.attributes?.COLOR_0),C=d(u.attributes?.TEXCOORD_0),W=u.indices!==void 0?d(u.indices):null,g=W?W.count:s.count;if(g<3)continue;let v=new Float32Array(g*3),G=new Float32Array(g*3),O=l?new Float32Array(g*3):null,c=C?new Float32Array(g*2):null;for(let i=0;i<g;i++){let y=W?Math.trunc(W.data[i]):i,P=s.data[y*3]||0,h=s.data[y*3+1]||0,F=s.data[y*3+2]||0,z=r[0]*P+r[4]*h+r[8]*F+r[12],D=r[1]*P+r[5]*h+r[9]*F+r[13],Y=r[2]*P+r[6]*h+r[10]*F+r[14];if(v[i*3]=z,v[i*3+1]=D,v[i*3+2]=Y,z<w&&(w=z),z>L&&(L=z),D<T&&(T=D),D>R&&(R=D),Y<M&&(M=Y),Y>_&&(_=Y),e){let k=e.data[y*3]||0,J=e.data[y*3+1]||0,K=e.data[y*3+2]||0,Q=r[0]*k+r[4]*J+r[8]*K,ee=r[1]*k+r[5]*J+r[9]*K,te=r[2]*k+r[6]*J+r[10]*K,ne=Math.hypot(Q,ee,te)||1;G[i*3]=Q/ne,G[i*3+1]=ee/ne,G[i*3+2]=te/ne}if(O&&l){let k=l.comps;O[i*3]=l.data[y*k]??1,O[i*3+1]=l.data[y*k+1]??1,O[i*3+2]=l.data[y*k+2]??1}c&&C&&(c[i*2]=C.data[y*2]??0,c[i*2+1]=C.data[y*2+1]??0)}if(!e)for(let i=0;i+2<g;i+=3){let y=v[i*3],P=v[i*3+1],h=v[i*3+2],F=v[(i+1)*3],z=v[(i+1)*3+1],D=v[(i+1)*3+2],Y=v[(i+2)*3],k=v[(i+2)*3+1],J=v[(i+2)*3+2],K=F-y,Q=z-P,ee=D-h,te=Y-y,ne=k-P,me=J-h,se=Q*me-ee*ne,ie=ee*te-K*me,ae=K*ne-Q*te,ce=Math.hypot(se,ie,ae)||1;se/=ce,ie/=ce,ae/=ce;for(let oe=0;oe<3;oe++)G[(i+oe)*3]=se,G[(i+oe)*3+1]=ie,G[(i+oe)*3+2]=ae}let N=(u.material!==void 0?n.materials?.[u.material]:null)?.pbrMetallicRoughness,E=N?.baseColorFactor,q=Array.isArray(E)&&E.length>=4?[E[0],E[1],E[2],E[3]]:[.92,.91,.88,1],H=null,V="image/png",x=N?.baseColorTexture?.index,X=x!==void 0?n.textures?.[x]?.source:void 0,I=X!==void 0?n.images?.[X]:void 0;if(I?.bufferView!==void 0&&n.bufferViews?.[I.bufferView]){let i=n.bufferViews[I.bufferView],y=i.byteOffset||0,P=i.byteLength||0;y+P<=o.byteLength&&(H=o.slice(y,y+P),V=I.mimeType||"image/png")}p.push({positions:v,normals:G,colors:O,uvs:c,baseColor:q,texBytes:H,texMime:V,vertexCount:g})}},S=Array.isArray(n.nodes)?n.nodes:[],$=(b,r,U)=>{if(U>32||!S[b])return;let u=S[b],s=Array.isArray(u.matrix)&&u.matrix.length===16?new Float32Array(u.matrix):xe(u.translation,u.rotation,u.scale),e=le(r,s);if(typeof u.mesh=="number"&&j(u.mesh,e),Array.isArray(u.children))for(let l of u.children)$(l,e,U+1)},Z=typeof n.scene=="number"?n.scene:0,B=n.scenes?.[Z]?.nodes;if(Array.isArray(B)&&B.length>0)for(let b of B)$(b,re(),0);else for(let b=0;b<n.meshes.length;b++)j(b,re());if(p.length>0&&Number.isFinite(w)){let b=(w+L)/2,r=(T+R)/2,U=(M+_)/2,s=1/Math.max(1e-4,Math.hypot(L-w,R-T,_-M)*.5);for(let e of p)for(let l=0;l<e.vertexCount;l++)e.positions[l*3]=(e.positions[l*3]-b)*s,e.positions[l*3+1]=(e.positions[l*3+1]-r)*s,e.positions[l*3+2]=(e.positions[l*3+2]-U)*s}return p}function Le(){let t=[],m=[],f=[],n=(c,A,N,E,q,H,V)=>{t.push(...c,...A,...N),m.push(...E,...q,...H),f.push(...V,...V,...V)},a=(c,A,N,E,q,H,V,x=16,X=24)=>{let I=(i,y)=>{let P=Math.sin(i),h=Math.cos(i),F=Math.sin(y),z=Math.cos(y),D=P*z,Y=h,k=P*F,J=Math.hypot(D/E,Y/q,k/H)||1;return[[c+E*D,A+q*Y,N+H*k],[D/E/J,Y/q/J,k/H/J]]};for(let i=0;i<x;i++){let y=i/x*Math.PI,P=(i+1)/x*Math.PI;for(let h=0;h<X;h++){let F=h/X*Math.PI*2,z=(h+1)/X*Math.PI*2,[D,Y]=I(y,F),[k,J]=I(P,F),[K,Q]=I(P,z),[ee,te]=I(y,z);n(D,k,K,Y,J,Q,V),n(D,K,ee,Y,Q,te,V)}}},o=[.13,.13,.12],d=[.98,.97,.93],p=[.96,.65,.11];a(0,-.08,0,.62,.68,.56,o,18,28),a(-.63,-.1,.04,.13,.24,.13,o,10,14),a(.63,-.1,.04,.13,.24,.13,o,10,14),a(-.24,-.76,.08,.16,.11,.22,o,10,14),a(.24,-.76,.08,.16,.11,.22,o,10,14),a(0,.68,0,.045,.16,.045,o,8,10),a(-.2,.06,.51,.13,.18,.07,d,12,16),a(.2,.06,.51,.13,.18,.07,d,12,16),a(-.18,.06,.57,.055,.08,.03,o,8,12),a(.18,.06,.57,.055,.08,.03,o,8,12);let w=.95,T=8;for(let c=0;c<T;c++){let A=c/T*Math.PI*2,N=(c+1)/T*Math.PI*2,E=c%2===0?.24:.085,q=(c+1)%2===0?.24:.085,H=[Math.cos(A)*E,w+Math.sin(A)*E,0],V=[Math.cos(N)*q,w+Math.sin(N)*q,0],x=[0,w,.07],X=[0,w,-.07];n(x,H,V,[0,0,1],[0,0,1],[0,0,1],p),n(X,V,H,[0,0,-1],[0,0,-1],[0,0,-1],p)}let M=t.length/3,L=new Float32Array(t),R=new Float32Array(m),_=new Float32Array(f),j=1/0,S=1/0,$=1/0,Z=-1/0,B=-1/0,b=-1/0;for(let c=0;c<M;c++){let A=L[c*3],N=L[c*3+1],E=L[c*3+2];A<j&&(j=A),A>Z&&(Z=A),N<S&&(S=N),N>B&&(B=N),E<$&&($=E),E>b&&(b=E)}let r=L.byteLength+R.byteLength+_.byteLength,U={asset:{version:"2.0",generator:"Tinking"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:"Tink"}],buffers:[{byteLength:r}],bufferViews:[{buffer:0,byteOffset:0,byteLength:L.byteLength,target:34962},{buffer:0,byteOffset:L.byteLength,byteLength:R.byteLength,target:34962},{buffer:0,byteOffset:L.byteLength+R.byteLength,byteLength:_.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:M,type:"VEC3",min:[j,S,$],max:[Z,B,b]},{bufferView:1,componentType:5126,count:M,type:"VEC3"},{bufferView:2,componentType:5126,count:M,type:"VEC3"}],meshes:[{name:"TinkMesh",primitives:[{attributes:{POSITION:0,NORMAL:1,COLOR_0:2},mode:4}]}]},u=new TextEncoder().encode(JSON.stringify(U)),s=(4-u.byteLength%4)%4,e=u.byteLength+s,l=(4-r%4)%4,C=r+l,W=20+e+8+C,g=new Uint8Array(W),v=new DataView(g.buffer);v.setUint32(0,1179937895,!0),v.setUint32(4,2,!0),v.setUint32(8,W,!0),v.setUint32(12,e,!0),v.setUint32(16,1313821514,!0),g.set(u,20);for(let c=0;c<s;c++)g[20+u.byteLength+c]=32;let G=20+e;v.setUint32(G,C,!0),v.setUint32(G+4,5130562,!0);let O=G+8;return g.set(new Uint8Array(L.buffer),O),g.set(new Uint8Array(R.buffer),O+L.byteLength),g.set(new Uint8Array(_.buffer),O+L.byteLength+R.byteLength),g}var Ce=`#version 300 es\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aNorm;\nlayout(location=2) in vec3 aCol;\nlayout(location=3) in vec2 aUv;\nuniform mat4 uProj;\nuniform mat4 uView;\nout vec3 vNorm;\nout vec3 vViewPos;\nout vec3 vCol;\nout vec2 vUv;\nvoid main() {\n  vec4 vp = uView * vec4(aPos, 1.0);\n  vViewPos = vp.xyz;\n  vNorm = mat3(uView) * aNorm;\n  vCol = aCol;\n  vUv = aUv;\n  gl_Position = uProj * vp;\n}`,Ie=`#version 300 es\nprecision highp float;\nin vec3 vNorm;\nin vec3 vViewPos;\nin vec3 vCol;\nin vec2 vUv;\nuniform vec4 uBaseColor;\nuniform int uHasTex;\nuniform sampler2D uTex;\nout vec4 fragColor;\nvoid main() {\n  vec3 N = normalize(vNorm);\n  if (!gl_FrontFacing) N = -N;\n  vec3 V = normalize(-vViewPos);\n  vec3 L1 = normalize(vec3(0.55, 0.78, 0.65));\n  vec3 L2 = normalize(vec3(-0.65, 0.25, 0.45));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0) * 0.35;\n  float hemi = 0.36 + 0.22 * (N.y * 0.5 + 0.5);\n  vec3 H = normalize(L1 + V);\n  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;\n  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;\n  vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);\n  vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;\n  vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);\n  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);\n  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);\n}`,fe=new Map;function Pe(t,m,f){let n=document.createElement("div");n.className="fw-media fw-glb-card";let a=document.createElement("div");a.className="fw-glb-stage",a.addEventListener("pointerdown",s=>{s.target?.closest("[data-card-drag]")||s.stopPropagation()});let o=document.createElement("canvas");o.className="fw-glb-canvas",o.width=560,o.height=440,a.appendChild(o);let d=document.createElement("div");d.className="fw-glb-hud";let p=document.createElement("span");p.className="fw-glb-badge";let w=t.name.replace(/\\.(?:glb|gltf)$/i,"");f?(p.dataset.cardDrag=f,p.textContent=`\\u283F 3D \\xB7 ${w}`,p.title="Drag to move 3D model across the Field"):p.textContent=`3D \\xB7 ${w}`;let T=document.createElement("button");T.type="button",T.className="fw-glb-spin-btn active",T.textContent="\\u27F3 Spin",T.title="Toggle turntable spin (drag model to orbit)",d.append(p,T),a.appendChild(d);let M=document.createElement("div");if(M.className="fw-glb-status",M.textContent=m?"Loading 3D model\\u2026":"Tinking.... loading 3D file",a.appendChild(M),n.appendChild(a),!m)return n;let L=!0,R=.42,_=.18,j=2.35,S=!1,$=0,Z=0,B=null,b=!1;T.addEventListener("click",s=>{s.stopPropagation(),L=!L,T.classList.toggle("active",L)}),o.addEventListener("pointerdown",s=>{s.stopPropagation(),S=!0,$=s.clientX,Z=s.clientY,o.setPointerCapture(s.pointerId)}),o.addEventListener("pointermove",s=>{S&&(R+=(s.clientX-$)*.012,_=Math.max(-1.35,Math.min(1.35,_+(s.clientY-Z)*.012)),$=s.clientX,Z=s.clientY)});let r=()=>{S=!1};o.addEventListener("pointerup",r),o.addEventListener("pointercancel",r);let U=s=>{if(b)return;if(s.length===0){M.textContent="Empty .glb mesh";return}let e=o.getContext("webgl2",{antialias:!0,alpha:!0});if(!e){M.textContent="3D model ready (WebGL2 disabled in this view)";return}M.remove();let l=(x,X)=>{let I=e.createShader(x);return e.shaderSource(I,X),e.compileShader(I),I},C=e.createProgram(),W=l(e.VERTEX_SHADER,Ce),g=l(e.FRAGMENT_SHADER,Ie);e.attachShader(C,W),e.attachShader(C,g),e.linkProgram(C),e.deleteShader(W),e.deleteShader(g);let v=e.getUniformLocation(C,"uProj"),G=e.getUniformLocation(C,"uView"),O=e.getUniformLocation(C,"uBaseColor"),c=e.getUniformLocation(C,"uHasTex"),A=s.map(x=>{let X=e.createVertexArray();e.bindVertexArray(X);let I=(h,F,z)=>{let D=e.createBuffer();return e.bindBuffer(e.ARRAY_BUFFER,D),e.bufferData(e.ARRAY_BUFFER,F,e.STATIC_DRAW),e.enableVertexAttribArray(h),e.vertexAttribPointer(h,z,e.FLOAT,!1,0,0),D},i=[I(0,x.positions,3),I(1,x.normals,3)];x.colors?i.push(I(2,x.colors,3)):(e.disableVertexAttribArray(2),e.vertexAttrib3f(2,1,1,1)),x.uvs?i.push(I(3,x.uvs,2)):(e.disableVertexAttribArray(3),e.vertexAttrib2f(3,0,0)),e.bindVertexArray(null);let y=null,P=!1;return x.texBytes&&typeof createImageBitmap=="function"&&createImageBitmap(new Blob([x.texBytes],{type:x.texMime})).then(h=>{if(b){h.close();return}y=e.createTexture(),e.bindTexture(e.TEXTURE_2D,y),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,h),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),h.close(),P=!0}).catch(()=>{}),{vao:X,bufs:i,count:x.vertexCount,baseColor:x.baseColor,getTex:()=>P?y:null}});e.enable(e.DEPTH_TEST),e.enable(e.BLEND),e.blendFunc(e.ONE,e.ONE_MINUS_SRC_ALPHA);let N=performance.now(),E=!0,q="",H=new IntersectionObserver(x=>{E=x[x.length-1].isIntersecting});H.observe(o);let V=x=>{if(!o.isConnected){H.disconnect(),b=!0;for(let h of A){e.deleteVertexArray(h.vao);for(let z of h.bufs)e.deleteBuffer(z);let F=h.getTex();F&&e.deleteTexture(F)}e.deleteProgram(C);return}let X=Math.min(.08,(x-N)/1e3);if(N=x,!E||document.hidden){B=window.requestAnimationFrame(V);return}L&&!S&&(R+=X*.72);let I=`${R},${_},${j},${o.clientWidth},${o.clientHeight},${A.filter(h=>h.getTex()).length}`;if(I===q){B=window.requestAnimationFrame(V);return}q=I;let i=Math.min(2,window.devicePixelRatio||1),y=Math.max(180,Math.round((o.clientWidth||280)*i)),P=Math.max(150,Math.round((o.clientHeight||220)*i));(o.width!==y||o.height!==P)&&(o.width=y,o.height=P),e.viewport(0,0,o.width,o.height),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT|e.DEPTH_BUFFER_BIT),e.useProgram(C),e.uniformMatrix4fv(v,!1,Ae(.68,o.width/o.height,.1,20)),e.uniformMatrix4fv(G,!1,we(R,_,j));for(let h of A){e.bindVertexArray(h.vao),e.uniform4fv(O,h.baseColor);let F=h.getTex();F?(e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,F),e.uniform1i(c,1)):e.uniform1i(c,0),e.drawArrays(e.TRIANGLES,0,h.count)}e.bindVertexArray(null),B=window.requestAnimationFrame(V)};B=window.requestAnimationFrame(V)},u=fe.get(t.assetId);return u?window.requestAnimationFrame(()=>U(u)):fetch(m).then(s=>s.ok?s.arrayBuffer():Promise.reject(new Error(`HTTP ${s.status}`))).then(s=>{let e=be(s);fe.set(t.assetId,e),U(e)}).catch(s=>{M.textContent=`Could not load 3D model (${s instanceof Error?s.message:"invalid .glb"})`}),n}return ve(Me);})();\n';
+  const file2 = path3.join(path3.dirname(resolveCanvasHtmlPath()), "glb.js");
+  return fs3.existsSync(file2) ? fs3.readFileSync(file2, "utf8") : "";
 }
 function readCanvasHtml() {
   const htmlPath = resolveCanvasHtmlPath();
@@ -44729,11 +44777,19 @@ ${widen}`);
       };
     }
   );
+  const boxBorder = external_exports.object({
+    line: external_exports.enum(BOX_BORDER_CHOICES.line).optional(),
+    weight: external_exports.enum(BOX_BORDER_CHOICES.weight).optional(),
+    corners: external_exports.enum(BOX_BORDER_CHOICES.corners).optional(),
+    fill: external_exports.enum(BOX_BORDER_CHOICES.fill).optional()
+  }).nullable().optional().describe(
+    "The box's edge. line solid|dashed|dotted|none, weight thin|medium|thick (1/2/3 px), corners rounded|square, fill off|soft (a faint wash of its colour). Default: thin solid line in its colour, rounded, no fill. Keys named change, the rest stay; null puts the default back."
+  );
   server.registerTool(
     "field_put_box",
     {
       title: "Put Box",
-      description: "Create or update a spatial Box that groups cards and supplies context via outgoing wires.",
+      description: "Create or update a spatial Box that groups cards and supplies context via outgoing wires. A box is drawn as a bordered frame in its colour; `border` styles its edge (line, weight, corners, fill).",
       inputSchema: {
         field: external_exports.string().optional(),
         id: external_exports.string().optional(),
@@ -44742,7 +44798,8 @@ ${widen}`);
         y: external_exports.number().optional(),
         w: external_exports.number().optional(),
         h: external_exports.number().optional(),
-        color: external_exports.enum(CARD_COLORS).optional()
+        color: external_exports.enum(CARD_COLORS).optional(),
+        border: boxBorder
       }
     },
     async (args) => {
@@ -44755,6 +44812,7 @@ ${widen}`);
         w: args.w,
         h: args.h,
         color: args.color,
+        ...args.border !== void 0 ? { border: args.border } : {},
         author: defaultAuthor,
         origin: word(fieldName)
       });
@@ -44837,7 +44895,8 @@ ${widen}`);
             w: external_exports.number().optional(),
             h: external_exports.number().optional(),
             color: external_exports.enum(CARD_COLORS).optional(),
-            locked: external_exports.boolean().optional()
+            locked: external_exports.boolean().optional(),
+            border: boxBorder
           })
         ).optional(),
         wires: external_exports.array(
@@ -45360,6 +45419,7 @@ ${rows.join("\n")}`
         asNewField: external_exports.boolean().optional(),
         title: external_exports.string().optional(),
         color: external_exports.string().optional(),
+        border: external_exports.union([external_exports.record(external_exports.unknown()), external_exports.null()]).optional(),
         answer: external_exports.string().optional(),
         card: external_exports.record(external_exports.unknown()).optional(),
         cardId: external_exports.string().optional(),
@@ -45574,6 +45634,13 @@ ${rows.join("\n")}`
           }
         };
       }
+      if (args.assetId.startsWith("tinking:")) {
+        const code = readPageScript(args.assetId.slice(8));
+        return {
+          content: [{ type: "text", text: code ? "ok" : "unavailable" }],
+          structuredContent: { assetId: args.assetId, mimeType: "text/javascript", base64Data: Buffer.from(code).toString("base64") }
+        };
+      }
       const asset = store.getAsset(args.assetId);
       return {
         content: [{ type: "text", text: "ok" }],
@@ -45660,6 +45727,14 @@ var FILL = {
   peach: "#ffeae3",
   lavender: "#f0ebff"
 };
+var EDGE = {
+  paper: "rgba(30,30,28,.3)",
+  sky: "#2563eb",
+  butter: "#b4820f",
+  sage: "#15803d",
+  peach: "#c25526",
+  lavender: "#6d28d9"
+};
 var PICTURE_FILL = "#d6d5cf";
 var CODE_FILL = "#1e1e1c";
 var INK_DEFAULT = "#1e1e1c";
@@ -45716,15 +45791,15 @@ function fieldPictureSvg(p, opts = {}) {
   if (typeof bg === "string" && /^#[0-9a-f]{6}$/.test(bg)) {
     parts.push(`<rect width="${W}" height="${H2}" fill="${bg}"/>`);
   }
-  const boxGroups = /* @__PURE__ */ new Map();
   for (const b of boxes) {
-    const fill = fillOf(b.color);
-    const g = boxGroups.get(fill) ?? [];
-    g.push(rect(b.x, b.y, b.w, b.h));
-    boxGroups.set(fill, g);
-  }
-  for (const [fill, rs] of boxGroups) {
-    parts.push(`<g fill="${fill}" fill-opacity=".35" stroke="rgba(0,0,0,.18)" stroke-width="1">${rs.join("")}</g>`);
+    const st = cleanBoxBorder(b.border) ?? {};
+    const c = typeof b.color === "string" && Object.prototype.hasOwnProperty.call(EDGE, b.color) ? b.color : "paper";
+    const sw = st.weight === "thick" ? 2 : st.weight === "medium" ? 1.5 : 1;
+    const dash = st.line === "dashed" ? ` stroke-dasharray="${sw * 4} ${sw * 3}"` : st.line === "dotted" ? ` stroke-dasharray="${sw} ${sw * 2}"` : "";
+    const stroke = st.line === "none" ? ` stroke="none"` : ` stroke="${EDGE[c]}" stroke-width="${sw}"${dash}`;
+    const fill = st.fill === "soft" ? ` fill="${fillOf(c)}" fill-opacity=".6"` : ` fill="none"`;
+    const rx = st.corners === "square" ? "" : ` rx="${f2(Math.min(14 * k2, b.w * k2 / 2, b.h * k2 / 2))}"`;
+    parts.push(rect(b.x, b.y, b.w, b.h, `${fill}${stroke}${rx}`));
   }
   const centre = /* @__PURE__ */ new Map();
   for (const b of boxes) centre.set(b.id, [b.x + b.w / 2, b.y + b.h / 2]);
@@ -47253,7 +47328,7 @@ function startRunner(opts) {
     }
     send(c, { t: "trust_seen" });
   }
-  function join7(field) {
+  function join8(field) {
     const f3 = readRunner(dataDir);
     const cl = cloud();
     if (!f3.token || !cl) return;
@@ -47355,7 +47430,7 @@ function startRunner(opts) {
     }
     for (const field of want) {
       if (conns.size >= RUNNER_LIMITS.sockets) break;
-      if (!conns.has(field)) join7(field);
+      if (!conns.has(field)) join8(field);
     }
     tellShows(f3.trust, cl.handle);
   }
@@ -47873,6 +47948,16 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
           "Content-Security-Policy": "frame-ancestors 'none'"
         });
         res.end(html);
+        return;
+      }
+      if (method === "GET" && pathname === "/glb.js") {
+        const code = readPageScript("glb.js");
+        if (!code) {
+          sendJson(res, 404, { error: "Not found" });
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(code);
         return;
       }
       if (method === "GET" && pathname === "/publish.js") {
