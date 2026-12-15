@@ -5,6 +5,21 @@ import {
 } from "../constants.js";
 import { parseCard } from "../engine/parser.js";
 import { PURE_PORTAL_RE } from "./wave2-cards.js";
+import {
+  boundsOf,
+  chooseWireSides,
+  cubicControls,
+  obstacleKey,
+  pad,
+  polylineHitsRect,
+  portOnSide,
+  routeWire,
+  sideNormalOf,
+  spreadOffsets,
+  WIRE_CLEARANCE,
+  type Obstacle,
+  type RouteResult,
+} from "./wire-route.js";
 import type {
   Box,
   Card,
@@ -130,6 +145,12 @@ export interface WireCurveResult {
   /** Which way each end faces, out of the thing it is on. */
   n0: Point2D;
   n1: Point2D;
+  /** The drawn path as points, when known (a routed wire, or a sampled curve). */
+  pts?: Point2D[];
+  /** A polyline with rounded corners that goes around other Tinks (not one cubic). */
+  routed?: boolean;
+  /** No clear path was found: drawn faint, under the Tinks. */
+  blocked?: boolean;
 }
 
 export function evalCubicBezier(
@@ -214,29 +235,6 @@ export function nearestPortSide(rect: Rect2D, wx: number, wy: number): WireSide 
   return best;
 }
 
-function autoPickWireSides(
-  from: Rect2D,
-  to: Rect2D,
-  kind: WireKind,
-): { fromSide: WireSide; toSide: WireSide } {
-  if (kind === "loop") {
-    return { fromSide: "top", toSide: "top" };
-  }
-  const fromRight = from.x + from.w;
-  const toRight = to.x + to.w;
-  const horizontalOverlap = Math.min(fromRight, toRight) - Math.max(from.x, to.x);
-  if (horizontalOverlap > 40 && to.y >= from.y + from.h - 12) {
-    return { fromSide: "bottom", toSide: "top" };
-  }
-  if (horizontalOverlap > 40 && from.y >= to.y + to.h - 12) {
-    return { fromSide: "top", toSide: "bottom" };
-  }
-  if (toRight <= from.x - 16) {
-    return { fromSide: "left", toSide: "right" };
-  }
-  return { fromSide: "right", toSide: "left" };
-}
-
 export function computeDraftWirePath(
   p0: Point2D,
   p3: Point2D,
@@ -252,73 +250,27 @@ export function computeDraftWirePath(
   return `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`;
 }
 
+/** The plain curve between two rectangles, out of the given sides (by default the sides facing each other). */
 export function computeWireCurve(
   from: Rect2D,
   to: Rect2D,
-  kind: WireKind,
+  _kind: WireKind,
   fromSide?: WireSide,
   toSide?: WireSide,
 ): WireCurveResult {
-  let sFrom: WireSide;
-  let sTo: WireSide;
-  if (fromSide && toSide) {
-    sFrom = fromSide;
-    sTo = toSide;
-  } else {
-    const auto = autoPickWireSides(from, to, kind);
-    sFrom = fromSide ?? auto.fromSide;
-    sTo = toSide ?? auto.toSide;
-  }
-
+  const auto = chooseWireSides(from, to);
+  const sFrom = fromSide ?? auto.fromSide;
+  const sTo = toSide ?? auto.toSide;
   const p0 = getPortAnchor(from, sFrom);
   const p3 = getPortAnchor(to, sTo);
-
-  let p1: Point2D;
-  let p2: Point2D;
-
-  const isSameRect =
-    Math.abs(from.x - to.x) < 1 &&
-    Math.abs(from.y - to.y) < 1 &&
-    Math.abs(from.w - to.w) < 1 &&
-    Math.abs(from.h - to.h) < 1;
-
-  if (isSameRect && sFrom === sTo) {
-    const n = sideNormal(sFrom);
-    const tx = -n.y;
-    const ty = n.x;
-    p1 = { x: p0.x + n.x * 84 - tx * 58, y: p0.y + n.y * 84 - ty * 58 };
-    p2 = { x: p3.x + n.x * 84 + tx * 58, y: p3.y + n.y * 84 + ty * 58 };
-  } else if (!fromSide && !toSide && kind === "loop") {
-    const topY = from.y < to.y ? from.y : to.y;
-    p1 = { x: p0.x, y: topY - 72 };
-    p2 = { x: p3.x, y: topY - 72 };
-  } else {
-    // One easy arc: the line sets off out of the Tink it starts on, leaning toward where it is
-    // going, and then simply goes there. (One bend, written as the cubic the rest of the app reads.)
-    const dx = p3.x - p0.x;
-    const dy = p3.y - p0.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    const lead = Math.max(24, Math.min(90, dist * 0.35));
-    const n = sideNormal(sFrom);
-    const across = -n.y * dx + n.x * dy;
-    const lean = (across < 0 ? -1 : 1) * lead * 0.45;
-    const cx = p0.x + n.x * lead - n.y * lean;
-    const cy = p0.y + n.y * lead + n.x * lean;
-    p1 = { x: p0.x + ((cx - p0.x) * 2) / 3, y: p0.y + ((cy - p0.y) * 2) / 3 };
-    p2 = { x: p3.x + ((cx - p3.x) * 2) / 3, y: p3.y + ((cy - p3.y) * 2) / 3 };
+  const n0 = sideNormal(sFrom), n1 = sideNormal(sTo);
+  let { p1, p2 } = cubicControls(p0, n0, p3, n1);
+  if (sFrom === sTo && Math.abs(from.x - to.x) < 1 && Math.abs(from.y - to.y) < 1 && Math.abs(from.w - to.w) < 1 && Math.abs(from.h - to.h) < 1) {
+    // A wire from a Tink to itself: a loop out of one side and back in.
+    p1 = { x: p0.x + n0.x * 84 + n0.y * 58, y: p0.y + n0.y * 84 - n0.x * 58 };
+    p2 = { x: p3.x + n0.x * 84 - n0.y * 58, y: p3.y + n0.y * 84 + n0.x * 58 };
   }
-
-  const mid = evalCubicBezier(p0, p1, p2, p3, 0.5);
-  return {
-    d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`,
-    p0,
-    p1,
-    p2,
-    p3,
-    mid,
-    n0: sideNormal(sFrom),
-    n1: sideNormal(sTo),
-  };
+  return { d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`, p0, p1, p2, p3, mid: evalCubicBezier(p0, p1, p2, p3, 0.5), n0, n1 };
 }
 
 function pointToSegmentDistSq(
@@ -362,6 +314,22 @@ function makeCellKey(cx: number, cy: number): number {
  * negative, so WIDE is never a cell.
  */
 const MAX_ITEM_CELLS = 64;
+
+interface WirePort {
+  side: WireSide;
+  x: number;
+  y: number;
+}
+
+/** A box's header text, which wires keep clear of: its title on the left, its count and × on the right. */
+function boxLabelRects(box: Box): Obstacle[] {
+  const H = 30;
+  const tw = Math.min(box.w, 22 + (box.title || "Box").length * 7.4);
+  const out: Obstacle[] = [{ id: box.id, x: box.x, y: box.y, w: tw, h: H }];
+  const mw = Math.min(box.w - tw, 84);
+  if (mw > 0) out.push({ id: box.id, x: box.x + box.w - mw, y: box.y, w: mw, h: H });
+  return out;
+}
 const WIDE = -1;
 
 export class ClientSpatialIndex {
@@ -381,6 +349,19 @@ export class ClientSpatialIndex {
   private readonly boxCellKeys = new Map<string, number[]>();
   private readonly wireCells = new Map<number, Set<string>>();
   private readonly wireCellKeys = new Map<string, number[]>();
+
+  // Wire routing (wire-route.ts). A wire's geometry is first a plain curve between its ports; it is
+  // routed around other Tinks when it is about to be drawn (ensureRoutes), and routed again only when
+  // one of its ends, its ports, or an obstacle it bends around or now crosses, changes.
+  private readonly validRoutes = new Set<string>();
+  private readonly wireBlockers = new Map<string, string[]>();
+  private readonly bentAround = new Map<string, Set<string>>();
+  private readonly portLayouts = new Map<string, Map<string, WirePort>>();
+  private readonly changedWires = new Set<string>();
+  /** Kept through rebuild(): each wire's last route and exactly what it was made from. */
+  private readonly routeCache = new Map<string, { ends: string; region: Rect2D; obs: string; result: RouteResult }>();
+  /** Counters for tests and measurement: routes worked out, routes reused from the cache, time spent. */
+  public readonly routeStats = { routed: 0, reused: 0, ms: 0 };
 
   private bounds: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
   private boundsDirty = true;
@@ -402,6 +383,11 @@ export class ClientSpatialIndex {
     this.boxCellKeys.clear();
     this.wireCells.clear();
     this.wireCellKeys.clear();
+    this.validRoutes.clear();
+    this.wireBlockers.clear();
+    this.bentAround.clear();
+    this.portLayouts.clear();
+    this.changedWires.clear();
     this.bounds = null;
     this.boundsDirty = true;
     this.nextOrder = 1;
@@ -449,7 +435,13 @@ export class ClientSpatialIndex {
     }
 
     for (const wire of doc.wires) {
-      this.indexWire(wire);
+      this.wireById.set(wire.id, wire);
+      this.addIncident(wire.fromId, wire.id);
+      this.addIncident(wire.toId, wire.id);
+    }
+    for (const wire of doc.wires) this.provisional(wire);
+    if (this.routeCache.size > this.wireById.size) {
+      for (const id of this.routeCache.keys()) if (!this.wireById.has(id)) this.routeCache.delete(id);
     }
 
     this.bounds =
@@ -500,6 +492,7 @@ export class ClientSpatialIndex {
       else delete doc.strokes;
     }
 
+    const touchedNodeIds = new Set<string>();
     // 1. Deleted cards
     if (delta.deletedCardIds && delta.deletedCardIds.length > 0) {
       const delSet = new Set(delta.deletedCardIds);
@@ -511,6 +504,7 @@ export class ClientSpatialIndex {
         this.cardOrder.delete(id);
         this.cardRectById.delete(id);
         this.removeGridItem(this.cardCells, this.cardCellKeys, id);
+        touchedNodeIds.add(id);
         delete snapshot.parsed[id];
         delete snapshot.cardTrust[id];
         measuredHeights?.delete(id);
@@ -526,6 +520,7 @@ export class ClientSpatialIndex {
         this.boxById.delete(id);
         this.membersByBoxId.delete(id);
         this.removeGridItem(this.boxCells, this.boxCellKeys, id);
+        touchedNodeIds.add(id);
       }
       this.boundsDirty = true;
     }
@@ -541,7 +536,6 @@ export class ClientSpatialIndex {
     }
 
     // 4. Updated / inserted boxes
-    const touchedNodeIds = new Set<string>();
     if (delta.updatedBoxes && delta.updatedBoxes.length > 0) {
       for (const box of delta.updatedBoxes) {
         const existing = this.boxById.get(box.id);
@@ -578,7 +572,7 @@ export class ClientSpatialIndex {
             }
           }
           const h = measuredHeights?.get(existing.id) || existing.h || 98;
-          this.updateCardGridOnly(existing, h);
+          if (!this.updateCardGridOnly(existing, h)) continue;
         } else {
           doc.cards.push(card);
           this.cardById.set(card.id, card);
@@ -614,15 +608,8 @@ export class ClientSpatialIndex {
       }
     }
 
-    // Re-index wires incident to any moved/resized card or box
-    for (const nodeId of touchedNodeIds) {
-      const incident = this.wiresByNodeId.get(nodeId);
-      if (!incident) continue;
-      for (const wId of incident) {
-        const w = this.wireById.get(wId);
-        if (w) this.reindexWireGeometry(w);
-      }
-    }
+    // Wires on, or near, any moved/resized/added/removed card or box
+    for (const nodeId of touchedNodeIds) this.nodeChanged(nodeId);
 
     // 7. Parsed & Trust deltas
     if (delta.parsedDelta) {
@@ -644,14 +631,7 @@ export class ClientSpatialIndex {
 
   public updateCardPosition(card: Card, h: number): void {
     this.cardById.set(card.id, card);
-    this.updateCardGridOnly(card, h);
-    const incident = this.wiresByNodeId.get(card.id);
-    if (incident) {
-      for (const wId of incident) {
-        const w = this.wireById.get(wId);
-        if (w) this.reindexWireGeometry(w);
-      }
-    }
+    if (this.updateCardGridOnly(card, h)) this.nodeChanged(card.id);
     this.boundsDirty = true;
   }
 
@@ -664,24 +644,10 @@ export class ClientSpatialIndex {
     this.removeGridItem(this.boxCells, this.boxCellKeys, box.id);
     this.insertGridItem(this.boxCells, this.boxCellKeys, box.id, box.x, box.y, box.w, box.h);
 
-    const touchedWires = new Set<string>();
-    const boxWires = this.wiresByNodeId.get(box.id);
-    if (boxWires) {
-      for (const wId of boxWires) touchedWires.add(wId);
-    }
-
+    this.nodeChanged(box.id);
     for (const mc of movedMembers) {
       const h = measuredHeights?.get(mc.id) || mc.h || 98;
-      this.updateCardGridOnly(mc, h);
-      const cw = this.wiresByNodeId.get(mc.id);
-      if (cw) {
-        for (const wId of cw) touchedWires.add(wId);
-      }
-    }
-
-    for (const wId of touchedWires) {
-      const w = this.wireById.get(wId);
-      if (w) this.reindexWireGeometry(w);
+      if (this.updateCardGridOnly(mc, h)) this.nodeChanged(mc.id);
     }
     this.boundsDirty = true;
   }
@@ -929,10 +895,12 @@ export class ClientSpatialIndex {
           return wire;
         }
 
-        // 16-sample cubic Bezier segment distance
+        // The drawn points when known, else 16 samples of the cubic.
+        const pts = curve.pts;
         let prev = curve.p0;
-        for (let s = 1; s <= 16; s++) {
-          const cur = evalCubicBezier(curve.p0, curve.p1, curve.p2, curve.p3, s / 16);
+        const steps = pts ? pts.length - 1 : 16;
+        for (let s = 1; s <= steps; s++) {
+          const cur = pts ? pts[s] : evalCubicBezier(curve.p0, curve.p1, curve.p2, curve.p3, s / 16);
           const dSq = pointToSegmentDistSq(wx, wy, prev.x, prev.y, cur.x, cur.y);
           if (dSq < bestDistSq) {
             bestDistSq = dSq;
@@ -946,18 +914,25 @@ export class ClientSpatialIndex {
     return bestWire;
   }
 
-  private updateCardGridOnly(card: Card, h: number): void {
+  /** Moves a card in the grid; false when its rectangle did not change. */
+  private updateCardGridOnly(card: Card, h: number): boolean {
     const rect: Rect2D = { x: card.x, y: card.y, w: effectiveCardWidth(card), h };
+    const was = this.cardRectById.get(card.id);
+    if (was && was.x === rect.x && was.y === rect.y && was.w === rect.w && was.h === rect.h) return false;
     this.cardRectById.set(card.id, rect);
     this.removeGridItem(this.cardCells, this.cardCellKeys, card.id);
     this.insertGridItem(this.cardCells, this.cardCellKeys, card.id, rect.x, rect.y, rect.w, rect.h);
+    return true;
   }
 
   private indexWire(wire: Wire): void {
     this.wireById.set(wire.id, wire);
     this.addIncident(wire.fromId, wire.id);
     this.addIncident(wire.toId, wire.id);
-    this.reindexWireGeometry(wire);
+    const touched = new Set<string>([wire.id]);
+    this.refreshPorts(wire.fromId, touched);
+    this.refreshPorts(wire.toId, touched);
+    this.endsMoved(touched);
   }
 
   private removeWire(wireId: string): void {
@@ -970,28 +945,300 @@ export class ClientSpatialIndex {
     this.wireCurveById.delete(wireId);
     this.wireBoundsById.delete(wireId);
     this.removeGridItem(this.wireCells, this.wireCellKeys, wireId);
+    this.validRoutes.delete(wireId);
+    this.changedWires.delete(wireId);
+    this.routeCache.delete(wireId);
+    this.setBlockers(wireId, []);
+    if (w) {
+      // The ends that are left on those sides close up.
+      const touched = new Set<string>();
+      this.refreshPorts(w.fromId, touched);
+      this.refreshPorts(w.toId, touched);
+      this.endsMoved(touched);
+    }
   }
 
-  private reindexWireGeometry(wire: Wire): void {
+  /** The geometry of one wire: drawn path, bounds, and its place in the grid. */
+  private setWireGeometry(wire: Wire, curve: WireCurveResult): void {
     this.removeGridItem(this.wireCells, this.wireCellKeys, wire.id);
-    const fromRect = this.getNodeRect(wire.fromId);
-    const toRect = this.getNodeRect(wire.toId);
-    if (!fromRect || !toRect) {
-      this.wireCurveById.delete(wire.id);
-      this.wireBoundsById.delete(wire.id);
-      return;
-    }
-    const curve = computeWireCurve(fromRect, toRect, wire.kind, wire.fromSide, wire.toSide);
     this.wireCurveById.set(wire.id, curve);
-
     const pad = 28;
-    const minX = Math.min(curve.p0.x, curve.p1.x, curve.p2.x, curve.p3.x) - pad;
-    const minY = Math.min(curve.p0.y, curve.p1.y, curve.p2.y, curve.p3.y) - pad;
-    const maxX = Math.max(curve.p0.x, curve.p1.x, curve.p2.x, curve.p3.x) + pad;
-    const maxY = Math.max(curve.p0.y, curve.p1.y, curve.p2.y, curve.p3.y) + pad;
+    let minX: number, minY: number, maxX: number, maxY: number;
+    if (curve.pts && curve.pts.length) {
+      const b = boundsOf(curve.pts);
+      minX = b.x - pad;
+      minY = b.y - pad;
+      maxX = b.x + b.w + pad;
+      maxY = b.y + b.h + pad;
+    } else {
+      minX = Math.min(curve.p0.x, curve.p1.x, curve.p2.x, curve.p3.x) - pad;
+      minY = Math.min(curve.p0.y, curve.p1.y, curve.p2.y, curve.p3.y) - pad;
+      maxX = Math.max(curve.p0.x, curve.p1.x, curve.p2.x, curve.p3.x) + pad;
+      maxY = Math.max(curve.p0.y, curve.p1.y, curve.p2.y, curve.p3.y) + pad;
+    }
     const bounds: Rect2D = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
     this.wireBoundsById.set(wire.id, bounds);
     this.insertGridItem(this.wireCells, this.wireCellKeys, wire.id, bounds.x, bounds.y, bounds.w, bounds.h);
+  }
+
+  private dropWireGeometry(wireId: string): void {
+    this.removeGridItem(this.wireCells, this.wireCellKeys, wireId);
+    this.wireCurveById.delete(wireId);
+    this.wireBoundsById.delete(wireId);
+  }
+
+  /**
+   * Where each wire meets this node: on the side facing its other end, and when several share a side,
+   * spread along it in the order of their other ends (so they do not cross on the way out). Cached.
+   */
+  private portLayout(nodeId: string): Map<string, WirePort> {
+    let lay = this.portLayouts.get(nodeId);
+    if (lay) return lay;
+    lay = new Map<string, WirePort>();
+    this.portLayouts.set(nodeId, lay);
+    const rect = this.getNodeRect(nodeId);
+    const ids = this.wiresByNodeId.get(nodeId);
+    if (!rect || !ids || ids.size === 0) return lay;
+    let groups: Record<WireSide, { id: string; k: number; o: string }[]> | null = null;
+    for (const wId of ids) {
+      const w = this.wireById.get(wId);
+      if (!w || w.fromId === w.toId) continue;
+      const otherId = w.fromId === nodeId ? w.toId : w.fromId;
+      const other = this.getNodeRect(otherId);
+      if (!other) continue;
+      const side = chooseWireSides(rect, other).fromSide;
+      const k = side === "left" || side === "right" ? other.y + other.h / 2 : other.x + other.w / 2;
+      groups ??= { top: [], right: [], bottom: [], left: [] };
+      groups[side].push({ id: wId, k, o: otherId });
+    }
+    if (!groups) return lay;
+    for (const side of WIRE_SIDES) {
+      const g = groups[side];
+      if (g.length === 0) continue;
+      g.sort((p, q) => p.k - q.k || (p.o < q.o ? -1 : p.o > q.o ? 1 : 0) || (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
+      const offs = spreadOffsets(g.length, side === "left" || side === "right" ? rect.h : rect.w);
+      for (let i = 0; i < g.length; i++) {
+        const p = portOnSide(rect, side, offs[i]);
+        lay.set(g[i].id, { side, x: p.x, y: p.y });
+      }
+    }
+    return lay;
+  }
+
+  /** Lays out a node's ports again; adds to `touched` every wire whose end on it moved. */
+  private refreshPorts(nodeId: string, touched: Set<string>): void {
+    const old = this.portLayouts.get(nodeId);
+    this.portLayouts.delete(nodeId);
+    if (!old) return;
+    const next = this.portLayout(nodeId);
+    for (const [wId, p] of next) {
+      const o = old.get(wId);
+      if (!o || o.x !== p.x || o.y !== p.y || o.side !== p.side) touched.add(wId);
+    }
+  }
+
+  /** The plain curve between a wire's ports, drawn until the wire is routed. O(1) with ports cached. */
+  private provisional(wire: Wire): void {
+    if (wire.fromId === wire.toId) {
+      const r = this.getNodeRect(wire.fromId);
+      if (!r) return this.dropWireGeometry(wire.id);
+      this.setWireGeometry(wire, computeWireCurve(r, r, wire.kind, wire.fromSide ?? "right", wire.toSide ?? wire.fromSide ?? "right"));
+      this.validRoutes.add(wire.id);
+      return;
+    }
+    const pa = this.getNodeRect(wire.fromId) && this.portLayout(wire.fromId).get(wire.id);
+    const pb = this.getNodeRect(wire.toId) && this.portLayout(wire.toId).get(wire.id);
+    if (!pa || !pb) return this.dropWireGeometry(wire.id);
+    const n0 = sideNormalOf(pa.side), n1 = sideNormalOf(pb.side);
+    const p0 = { x: pa.x, y: pa.y }, p3 = { x: pb.x, y: pb.y };
+    const { p1, p2 } = cubicControls(p0, n0, p3, n1);
+    this.setWireGeometry(wire, {
+      d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`,
+      p0, p1, p2, p3,
+      mid: evalCubicBezier(p0, p1, p2, p3, 0.5),
+      n0, n1,
+    });
+  }
+
+  private endsMoved(touched: Set<string>): void {
+    for (const wId of touched) {
+      const w = this.wireById.get(wId);
+      if (!w) continue;
+      this.invalidateRoute(wId);
+      this.provisional(w);
+    }
+  }
+
+  private invalidateRoute(wireId: string): void {
+    this.validRoutes.delete(wireId);
+    this.changedWires.add(wireId);
+  }
+
+  private setBlockers(wireId: string, ids: readonly string[]): void {
+    const old = this.wireBlockers.get(wireId);
+    if (old) for (const id of old) this.bentAround.get(id)?.delete(wireId);
+    if (ids.length === 0) {
+      this.wireBlockers.delete(wireId);
+      return;
+    }
+    this.wireBlockers.set(wireId, ids.slice());
+    for (const id of ids) {
+      let set = this.bentAround.get(id);
+      if (!set) {
+        set = new Set<string>();
+        this.bentAround.set(id, set);
+      }
+      set.add(wireId);
+    }
+  }
+
+  /**
+   * A card or box moved, changed size, came or went. Its own wires get new ports (and so do the wires
+   * of its neighbours whose ends shift along a side); wires that bent around it, and routed wires that
+   * now cross it, are routed again when next drawn. Nothing else is touched.
+   */
+  private nodeChanged(id: string): void {
+    const touched = new Set<string>();
+    const neighbours = new Set<string>();
+    const inc = this.wiresByNodeId.get(id);
+    if (inc) {
+      for (const wId of inc) {
+        touched.add(wId);
+        const w = this.wireById.get(wId);
+        if (w) neighbours.add(w.fromId === id ? w.toId : w.fromId);
+      }
+    }
+    neighbours.delete(id);
+    this.portLayouts.delete(id);
+    for (const n of neighbours) this.refreshPorts(n, touched);
+    const around = this.bentAround.get(id);
+    if (around) for (const wId of around) this.invalidateRoute(wId);
+    for (const r of this.obstacleRectsOf(id)) this.invalidateCrossing(id, pad(r, WIRE_CLEARANCE));
+    this.endsMoved(touched);
+  }
+
+  /** Routed wires (not on `id`) whose drawn path runs through r. */
+  private invalidateCrossing(id: string, r: Rect2D): void {
+    const cx0 = Math.floor(r.x / CELL_SIZE), cy0 = Math.floor(r.y / CELL_SIZE);
+    const cx1 = Math.floor((r.x + r.w) / CELL_SIZE), cy1 = Math.floor((r.y + r.h) / CELL_SIZE);
+    const check = (ids: Set<string> | undefined): void => {
+      if (!ids) return;
+      for (const wId of ids) {
+        if (!this.validRoutes.has(wId)) continue;
+        const w = this.wireById.get(wId);
+        if (!w || w.fromId === id || w.toId === id) continue;
+        const b = this.wireBoundsById.get(wId);
+        if (!b || b.x > r.x + r.w || b.x + b.w < r.x || b.y > r.y + r.h || b.y + b.h < r.y) continue;
+        const pts = this.wireCurveById.get(wId)?.pts;
+        if (pts && polylineHitsRect(pts, r)) this.invalidateRoute(wId);
+      }
+    };
+    check(this.wireCells.get(WIDE));
+    if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > MAX_ITEM_CELLS) {
+      for (const ids of this.wireCells.values()) check(ids);
+      return;
+    }
+    for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) check(this.wireCells.get(makeCellKey(cx, cy)));
+  }
+
+  /** What of a node a wire must keep clear of: a card's whole rectangle; a box's title and count only. */
+  private obstacleRectsOf(id: string): Obstacle[] {
+    const r = this.cardRectById.get(id);
+    if (r) return [{ id, x: r.x, y: r.y, w: r.w, h: r.h }];
+    const box = this.boxById.get(id);
+    return box ? boxLabelRects(box) : [];
+  }
+
+  /** Obstacles touching an area, leaving out a wire's own two ends. Costs by the things near it. */
+  private obstaclesIn(area: Rect2D, skipA: string, skipB: string): Obstacle[] {
+    const out: Obstacle[] = [];
+    const minX = area.x, minY = area.y, maxX = area.x + area.w, maxY = area.y + area.h;
+    const hit = (o: Rect2D): boolean => o.x < maxX && o.x + o.w > minX && o.y < maxY && o.y + o.h > minY;
+    const cx0 = Math.floor(minX / CELL_SIZE), cy0 = Math.floor(minY / CELL_SIZE);
+    const cx1 = Math.floor(maxX / CELL_SIZE), cy1 = Math.floor(maxY / CELL_SIZE);
+    const many = (cx1 - cx0 + 1) * (cy1 - cy0 + 1);
+    const seen = new Set<string>();
+    const takeCard = (id: string): void => {
+      if (id === skipA || id === skipB || seen.has(id)) return;
+      seen.add(id);
+      const r = this.cardRectById.get(id);
+      if (r && hit(r)) out.push({ id, x: r.x, y: r.y, w: r.w, h: r.h });
+    };
+    const takeBox = (id: string): void => {
+      if (id === skipA || id === skipB || seen.has(id)) return;
+      seen.add(id);
+      const b = this.boxById.get(id);
+      if (!b) return;
+      for (const l of boxLabelRects(b)) if (hit(l)) out.push(l);
+    };
+    if (many > this.cardRectById.size + this.boxById.size) {
+      for (const id of this.cardRectById.keys()) takeCard(id);
+      for (const id of this.boxById.keys()) takeBox(id);
+      return out;
+    }
+    const visit = (key: number): void => {
+      const c = this.cardCells.get(key);
+      if (c) for (const id of c) takeCard(id);
+      const b = this.boxCells.get(key);
+      if (b) for (const id of b) takeBox(id);
+    };
+    visit(WIDE);
+    for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) visit(makeCellKey(cx, cy));
+    return out;
+  }
+
+  /**
+   * Routes the given wires around the Tinks near them, where they are not routed yet (cheap when they
+   * are). Call it for the wires about to be drawn; never needed for the rest.
+   */
+  public ensureRoutes(wires: readonly Wire[]): void {
+    let t0 = -1;
+    for (let i = 0; i < wires.length; i++) {
+      const w = wires[i];
+      if (this.validRoutes.has(w.id) || !this.wireById.has(w.id)) continue;
+      if (t0 < 0) t0 = performance.now();
+      this.routeOne(w);
+    }
+    if (t0 >= 0) this.routeStats.ms += performance.now() - t0;
+  }
+
+  private routeOne(w: Wire): void {
+    if (w.fromId === w.toId) return this.provisional(w);
+    const a = this.getNodeRect(w.fromId), b = this.getNodeRect(w.toId);
+    const pa = a && this.portLayout(w.fromId).get(w.id);
+    const pb = b && this.portLayout(w.toId).get(w.id);
+    if (!a || !b || !pa || !pb) return this.dropWireGeometry(w.id);
+    const ends = `${a.x},${a.y},${a.w},${a.h}|${b.x},${b.y},${b.w},${b.h}|${pa.side}${pa.x},${pa.y}|${pb.side}${pb.x},${pb.y}`;
+    const query = (area: Rect2D): Obstacle[] => this.obstaclesIn(area, w.fromId, w.toId);
+    const cached = this.routeCache.get(w.id);
+    let result: RouteResult;
+    if (cached && cached.ends === ends && cached.obs === obstacleKey(query(cached.region))) {
+      result = cached.result;
+      this.routeStats.reused++;
+    } else {
+      result = routeWire({ a, b, pa, pb, sa: pa.side, sb: pb.side, query });
+      this.routeStats.routed++;
+      this.routeCache.set(w.id, { ends, region: result.region, obs: obstacleKey(query(result.region)), result });
+    }
+    this.setBlockers(w.id, result.blockers);
+    this.setWireGeometry(w, result.curve);
+    this.validRoutes.add(w.id);
+  }
+
+  /** True when the wire's drawn path is its route for the current layout. */
+  public isRouted(wireId: string): boolean {
+    return this.validRoutes.has(wireId);
+  }
+
+  /** The wires whose drawn path changed (or must be routed again) since the last call; clears the list. */
+  public drainChangedWires(): Wire[] {
+    const out: Wire[] = [];
+    for (const id of this.changedWires) {
+      const w = this.wireById.get(id);
+      if (w) out.push(w);
+    }
+    this.changedWires.clear();
+    return out;
   }
 
   private addIncident(nodeId: string, wireId: string): void {

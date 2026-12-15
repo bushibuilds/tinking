@@ -171,6 +171,8 @@ export class MacroCanvasRenderer {
         ctx.moveTo(curve.p0.x, curve.p0.y);
         if (fastStraightWires) {
           ctx.lineTo(curve.p3.x, curve.p3.y);
+        } else if (curve.routed && curve.pts) {
+          for (const p of curve.pts) ctx.lineTo(p.x, p.y);
         } else {
           ctx.bezierCurveTo(
             curve.p1.x,
@@ -192,7 +194,8 @@ export class MacroCanvasRenderer {
         ctx.save();
         ctx.beginPath();
         ctx.moveTo(curve.p0.x, curve.p0.y);
-        ctx.bezierCurveTo(curve.p1.x, curve.p1.y, curve.p2.x, curve.p2.y, curve.p3.x, curve.p3.y);
+        if (curve.routed && curve.pts) for (const p of curve.pts) ctx.lineTo(p.x, p.y);
+        else ctx.bezierCurveTo(curve.p1.x, curve.p1.y, curve.p2.x, curve.p2.y, curve.p3.x, curve.p3.y);
         ctx.strokeStyle = pal.accent;
         ctx.globalAlpha = 0.25;
         ctx.lineWidth = 8 / zoom;
