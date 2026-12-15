@@ -233,7 +233,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
       // Create: the kinds row; Tink makes one where the mouse last was and opens its editor.
       await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 140, y: h - 260 });
       await click(await spotText("#phone-dock", "Create"));
-      assert.deepEqual(await shown("#phone-types"), ["Tink", "Chat", "Pull Tink", "File", "Voice", "Sketch", "Box", "⋯"], "Create's kinds");
+      assert.deepEqual(await shown("#phone-types"), ["Tink", "Chat", "Pull Tink", "File", "Voice", "Sketch", "Box", "Button", "⋯"], "Create's kinds");
       const row = await js<number[]>(`(() => { const t = document.getElementById("phone-types").getBoundingClientRect(), d = document.getElementById("phone-dock").getBoundingClientRect(); return [t.bottom, d.top]; })()`);
       assert.ok(row[0]! <= row[1]!, "the kinds stand above the dock");
       await click(await spotText("#phone-types", "Tink"));

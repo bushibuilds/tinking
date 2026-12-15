@@ -3678,6 +3678,10 @@ export class FieldStore {
 
   /** The changes of a batch, made to a Field that is already loaded and locked. The caller saves. */
   private applyBatch(doc: FieldDocument, ops: BatchOps): void {
+    // A text style is stored only as cleaned (known keys and values), as putCard does.
+    if (ops.cards?.some((c) => c.meta && "textStyle" in c.meta)) {
+      ops = { ...ops, cards: ops.cards.map((c) => (c.meta && "textStyle" in c.meta ? { ...c, meta: { ...c.meta, textStyle: cleanTextStyle(c.meta.textStyle) } } : c)) };
+    }
     const now = new Date().toISOString();
     const defaultAuthor: Author = ops.author ?? "user";
 

@@ -1,7 +1,7 @@
 // A small picture of a Field: shapes only, no text, no external references. Pure: no Node, no DOM.
 // Nothing from the Field reaches the markup except numbers and fixed colours.
 import type { PublishedField } from "./published.js";
-import { cleanBoxBorder } from "../types.js";
+import { cleanBoxBorder, cleanTextStyle, parseButton } from "../types.js";
 
 /** The app's light card colours (template.html, --wash-*). */
 const FILL: Record<string, string> = {
@@ -119,8 +119,18 @@ export function fieldPictureSvg(p: PublishedField, opts: { width?: number; heigh
   const cardGroups = new Map<string, string[]>();
   let bars = "";
   let heads = "";
+  let looks = "";
   for (const c of cards) {
     const text = typeof c.text === "string" ? c.text : "";
+    const ts = cleanTextStyle(c.meta?.textStyle);
+    // A button: its shape in its fill (validated #rrggbb only).
+    if (parseButton(text)) {
+      const r = ts?.shape === "square" ? 0 : ts?.shape === "rounded" ? 6 * k : ts?.shape === "circle" ? Math.min(c.w, c.h) * k : (c.h * k) / 2;
+      looks += rect(c.x, c.y, c.w, c.h, ` rx="${f(Math.min(r, (c.w * k) / 2, (c.h * k) / 2))}" fill="${ts?.fill ?? INK_DEFAULT}"`);
+      continue;
+    }
+    // Words on a pill (solid or see-through): their bars in the pill's colour.
+    const pill = ts?.bg === "solid" || ts?.bg === "soft" ? ts.fill ?? ts.color ?? INK_DEFAULT : null;
     const special = isPicture(c) ? PICTURE_FILL : isCode(text) ? CODE_FILL : null;
     const fill = special ?? fillOf(c.color);
     const pw = c.w * k, ph = c.h * k;
@@ -145,7 +155,8 @@ export function fieldPictureSvg(p: PublishedField, opts: { width?: number; heigh
       const len = (head ? line.slice(2) : line).length;
       const bwid = Math.max(3, innerW * Math.min(1, len / charsPerLine));
       const seg = `M${f(ox + c.x * k + pad)} ${f(top)}h${f(bwid)}v${bh2}h${f(-bwid)}z`;
-      if (head) heads += seg;
+      if (pill) looks += `<path d="${seg}" fill="${pill}"${ts!.bg === "soft" ? ` fill-opacity=".55"` : ""}/>`;
+      else if (head) heads += seg;
       else bars += seg;
       top += bh2 + 9;
     }
@@ -155,6 +166,7 @@ export function fieldPictureSvg(p: PublishedField, opts: { width?: number; heigh
   }
   if (bars) parts.push(`<path d="${bars}" fill="rgba(0,0,0,.16)"/>`);
   if (heads) parts.push(`<path d="${heads}" fill="rgba(0,0,0,.55)"/>`);
+  if (looks) parts.push(looks);
 
   // Ink, in its own colour and width.
   for (const s of strokes) {

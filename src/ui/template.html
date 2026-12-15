@@ -461,6 +461,35 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .chat-lod-meta{font-family:var(--font-mono);font-size:11px;color:var(--text-muted)}
 .chat-lod-preview{font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .card-body{padding:3px 10px 9px;font-size:var(--ts-size,13.5px);font-family:var(--ts-font,inherit);font-weight:var(--ts-weight,inherit);font-style:var(--ts-style,inherit);text-align:var(--ts-align,inherit);line-height:1.45;color:var(--text-primary);word-break:break-word}
+/* Overlay looks (as on video overlays): typefaces the device already has, a pill hugging each line, an outline. */
+.tsp-classic{--ts-font:var(--font-sans);--ts-weight:600}
+.tsp-typewriter{--ts-font:"American Typewriter","Courier New",var(--font-mono)}
+.tsp-strong{--ts-font:Impact,"Arial Black","Helvetica Neue",sans-serif;--ts-weight:800}
+.tsp-strong .card-body,.tsp-strong .tk-btn,.ts-pre.tsp-strong{text-transform:uppercase;font-stretch:condensed}
+.tsp-serif{--ts-font:Didot,"Bodoni 72",var(--font-serif)}
+.tsp-neon{--ts-font:ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold",var(--font-sans);--ts-weight:600}
+.tsp-neon .card-body,.tsp-neon .tk-btn,.ts-pre.tsp-neon{text-shadow:0 0 .06em #fff,0 0 .25em currentColor,0 0 .7em currentColor}
+.tsp-marker{--ts-font:"Marker Felt","Bradley Hand","Segoe Print","Comic Sans MS",cursive}
+.card-line>.hl{background:var(--ts-hl,var(--text-primary));color:var(--ts-on,var(--bg-surface));padding:.1em .35em;border-radius:.3em;-webkit-box-decoration-break:clone;box-decoration-break:clone;line-height:1.7}
+.tsb-soft .card-line>.hl{background:color-mix(in srgb,var(--ts-hl,var(--text-primary)) 55%,transparent)}
+.tsb-outline .card-body{color:var(--ts-on,var(--bg-surface));-webkit-text-stroke:.16em var(--ts-hl,var(--text-primary));paint-order:stroke fill}
+/* A button Tink: a real button, its fill and ink from the style row. */
+.is-button-card{min-height:0;align-items:center}
+.tk-btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:2.6em;padding:.55em 1.2em;box-sizing:border-box;border-radius:999px;background:var(--tkb-fill,var(--ink));color:var(--tkb-ink,var(--void));font:var(--ts-weight,650) var(--ts-size,15px)/1.2 var(--ts-font,var(--font-sans));font-style:var(--ts-style,normal);text-align:center;overflow-wrap:anywhere;cursor:pointer}
+.tshape-rounded .tk-btn{border-radius:.6em}
+.tshape-square .tk-btn{border-radius:0}
+.tshape-circle .tk-btn{border-radius:50%;aspect-ratio:1;width:auto;height:auto;min-width:4.5em;padding:.6em}
+.tk-btn-go{visibility:hidden;margin-top:4px;max-width:100%;padding:2px 8px;border:1px solid var(--rule);border-radius:999px;background:var(--void);color:var(--ink);font:11px var(--font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.is-button-card:hover .tk-btn-go,.is-button-card.selected .tk-btn-go,.tk-btn-go:focus-visible{visibility:visible}
+.ts-pre{font-family:var(--ts-font)!important;font-weight:var(--ts-weight,500)!important;text-transform:none}
+.ts-look{display:flex;flex-direction:column;gap:3px}
+.ts-look:empty{display:none}
+#studio-popover .ts-row{flex-wrap:nowrap}
+.ts-look .menu-seg-label{flex:0 0 38px;font-size:11px}
+.ts-look .ts-row .ts-btn{min-width:0;padding:0 3px;flex:0 0 auto}
+.ts-look .ts-row .ts-sw{min-width:18px;width:18px;height:18px;min-height:18px;margin:0 2px;padding:0;border-radius:50%;background:var(--sw);border:1px solid var(--rule)}
+.ts-look .ts-row .ts-sw[aria-pressed="true"]{outline:2px solid var(--accent);outline-offset:1px;background:var(--sw)}
+.ts-link{flex:1;min-width:0;height:26px;padding:0 9px;border:1px solid var(--rule);border-radius:999px;background:transparent;color:var(--ink);font:12px var(--font-mono)}
 .card-text-scroll{max-height:260px;overflow-y:auto;overscroll-behavior:contain}
 .card-text-scroll.is-scrollable-text{user-select:text;cursor:text;padding-right:3px}
 .card-text-scroll.expanded{max-height:600px}

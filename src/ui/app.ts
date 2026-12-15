@@ -12,7 +12,7 @@ import {
   DEFAULT_TERM_W,
   WIRE_KINDS,
 } from "../constants.js";
-import { FIELD_BACKDROPS, cleanProvenance, cleanTextStyle, isDarkBackdrop, nextBoxBorder, parseFieldBackdrop } from "../types.js";
+import { BUTTON_SHAPES, FIELD_BACKDROPS, TEXT_BGS, TEXT_PRESETS, cleanProvenance, cleanTextStyle, isDarkBackdrop, nextBoxBorder, parseButton, parseFieldBackdrop } from "../types.js";
 import type {
   AttachmentItem,
   Box,
@@ -1393,6 +1393,7 @@ const renderHandlers: RenderHandlers = {
   onOpenLink(url) {
     void transport.openExternalLink(url);
   },
+  onFollowButton: (id) => followButton(id),
   onOpenLightbox(src, caption) {
     lightboxCaption.textContent = caption || "Image";
     lightboxImg.src = src;
@@ -2278,47 +2279,118 @@ function applyCardTextStyleChange(card: Card, next: TextStyle | undefined): void
     .catch((e) => showToast(String(e)));
 }
 
+function setStudioTs(next: TextStyle | undefined): void {
+  studioTextStyle = next;
+  if (studioCardId) {
+    const c = spatialIndex.cardById.get(studioCardId);
+    if (c) {
+      const m = { ...(c.meta ?? {}) };
+      if (next) m.textStyle = next;
+      else delete m.textStyle;
+      c.meta = m;
+      renderAll();
+    }
+  }
+  syncStudioTypo();
+}
+
 function syncStudioTypo(): void {
-  applyTextareaTextStyle(studioTextarea, studioTextStyle);
+  // A button's colours are its own: the editor keeps its words plain.
+  applyTextareaTextStyle(studioTextarea, parseButton(studioTextarea.value) ? undefined : studioTextStyle);
   if (!studioTypo) return;
   studioTypo.dataset.sig = "";
-  fillTypoBar(
-    studioTypo,
-    () => studioTextStyle,
-    (next) => {
-      studioTextStyle = next;
-      applyTextareaTextStyle(studioTextarea, studioTextStyle);
-      if (studioCardId) {
-        const c = spatialIndex.cardById.get(studioCardId);
-        if (c) {
-          const m = { ...(c.meta ?? {}) };
-          if (next) m.textStyle = next;
-          else delete m.textStyle;
-          c.meta = m;
-          renderAll();
-        }
-      }
-      syncStudioTypo();
-    },
-  );
+  fillTypoBar(studioTypo, () => studioTextStyle, setStudioTs);
+  syncStudioLook();
+}
+
+/** The overlay looks open under the editor's style row, from Look by Save (a button's settings always are). */
+let lookOpen = false;
+const studioLook = h("div", { class: "ts-look", role: "group", "aria-label": "Look" });
+document.getElementById("studio-typo")?.parentElement?.after(studioLook);
+const lookBtn = h("button", { type: "button", class: "btn", id: "studio-look", text: "Look", title: "Overlay looks: font, background, colours" });
+document.getElementById("studio-cancel")?.before(lookBtn);
+lookBtn.addEventListener("click", () => {
+  lookOpen = !lookOpen;
+  syncStudioLook();
+});
+
+const LOOK_COLOURS = [["Ink", "#141412"], ["White", "#ffffff"], ["Yellow", "#facc15"], ["Red", "#dc2626"], ["Blue", "#2563eb"], ["Green", "#16a34a"], ["Purple", "#7c3aed"]] as const;
+const cap = (w: string) => w[0]!.toUpperCase() + w.slice(1);
+
+/**
+ * The overlay looks as rows of words: Font (each look's name in itself), Behind, Ink; and for a
+ * button its Shape, Size, Fill and Link. Each choice sets the Tink's text style.
+ */
+function fillLook(wrap: HTMLElement, getTs: () => TextStyle | undefined, setTs: (next: TextStyle | undefined) => void, button: { link: string } | null): void {
+  const cur = getTs() ?? {};
+  const put = (k: keyof TextStyle, v: unknown) => setTs(cleanTextStyle({ ...cur, [k]: cur[k] === v ? undefined : v, ...(k === "preset" ? { font: undefined } : {}) }));
+  const row = (label: string, ...kids: Node[]) => h("div", { class: "fw-typo-bar ts-row", role: "group", "aria-label": label }, h("span", { class: "menu-seg-label", text: label }), ...kids);
+  const word = (text: string, k: keyof TextStyle, v: unknown, cls = "") => {
+    const b = h("button", { type: "button", class: `ts-btn ${cls}`, text, "aria-pressed": String(cur[k] === v) });
+    b.addEventListener("click", () => put(k, v));
+    return b;
+  };
+  const swatches = (k: "color" | "fill", label: string) => {
+    const kids: Node[] = LOOK_COLOURS.map(([name, hex]) => {
+      const b = h("button", { type: "button", class: "ts-btn ts-sw", title: name, "aria-label": `${label} ${name}`, "aria-pressed": String(cur[k] === hex) });
+      b.style.setProperty("--sw", hex);
+      b.addEventListener("click", () => put(k, hex));
+      return b;
+    });
+    const col = h("input", { type: "color", class: "backdrop-custom ts-color", title: `${label}: any colour`, "aria-label": `${label}: any colour`, value: cur[k] || "#141412" }) as HTMLInputElement;
+    col.addEventListener("change", () => setTs(cleanTextStyle({ ...cur, [k]: col.value })));
+    return row(label, ...kids, col);
+  };
+  const rows: Node[] = [row("Font", ...TEXT_PRESETS.map((p) => word(cap(p), "preset", p, `ts-pre tsp-${p}`)))];
+  if (!button) rows.push(row("Behind", ...[["None", undefined], ...TEXT_BGS.map((b) => [cap(b), b])].map(([t, v]) => word(t as string, "bg", v))));
+  rows.push(swatches("color", button ? "Text" : "Ink"));
+  if (button) {
+    rows.push(row("Shape", ...BUTTON_SHAPES.map((sh) => word(cap(sh), "shape", sh === "pill" && !cur.shape ? undefined : sh))));
+    rows.push(row("Size", ...([["S", 13], ["M", 16], ["L", 22]] as const).map(([t, v]) => word(t, "size", v))));
+    rows.push(swatches("fill", "Fill"));
+    const list = h("datalist", { id: "tk-btn-to" });
+    for (const f of allFields().filter((f) => f !== currentField).slice(0, 30)) list.append(h("option", { value: `[[field:${f}]]`, label: `Field ${fieldTitle(f)}` }));
+    for (const c of snapshot.doc.cards.filter((c) => c.id !== studioCardId).slice(0, 60)) list.append(h("option", { value: `[[tink:${c.id}]]`, label: `Tink ${c.text.split("\n")[0]!.slice(0, 40)}` }));
+    const inp = h("input", { type: "text", class: "ts-link", placeholder: "https://…, a Tink or a Field", "aria-label": "Link: a web address, a Tink or a Field", list: "tk-btn-to", value: button.link }) as HTMLInputElement;
+    inp.addEventListener("change", () => {
+      const first = studioTextarea.value.split("\n")[0]!;
+      studioTextarea.value = inp.value.trim() ? `${first}\n${inp.value.trim()}` : first;
+      onStudioTextChanged();
+    });
+    inp.addEventListener("keydown", (e) => e.key === "Enter" && (e.preventDefault(), inp.blur()));
+    rows.push(row("Link", inp, list));
+  }
+  wrap.replaceChildren(...rows);
+}
+
+function syncStudioLook(): void {
+  const btn = parseButton(studioTextarea.value);
+  const link = btn ? (studioTextarea.value.split("\n").slice(1).find((l) => l.trim()) ?? "").trim() : "";
+  lookBtn.classList.toggle("hidden", Boolean(btn));
+  lookBtn.setAttribute("aria-pressed", String(lookOpen));
+  const sig = `${btn ? `b:${link}` : lookOpen ? "t" : ""}|${JSON.stringify(studioTextStyle ?? {})}`;
+  if (studioLook.dataset.sig === sig) return;
+  studioLook.dataset.sig = sig;
+  if (!btn && !lookOpen) studioLook.replaceChildren();
+  else fillLook(studioLook, () => studioTextStyle, setStudioTs, btn ? { link } : null);
+  clampStudio();
 }
 
 function menuTypoGroup(card: Card): HTMLElement {
   const wrap = h("div", { class: "menu-typo", role: "group", "aria-label": "Text style" }, h("span", { class: "menu-seg-label", text: "Text style" }));
   const bar = h("div", { class: "fw-typo-bar" });
+  const look = h("div", { class: "ts-look" });
   const refresh = () => {
     bar.dataset.sig = "";
-    fillTypoBar(
-      bar,
-      () => card.meta?.textStyle,
-      (next) => {
-        applyCardTextStyleChange(card, next);
-        refresh();
-      },
-    );
+    const set = (next: TextStyle | undefined) => {
+      applyCardTextStyleChange(card, next);
+      refresh();
+    };
+    fillTypoBar(bar, () => card.meta?.textStyle, set);
+    fillLook(look, () => card.meta?.textStyle, set, null);
   };
   refresh();
-  wrap.append(bar);
+  wrap.append(bar, look);
   return wrap;
 }
 
@@ -2568,6 +2640,7 @@ function refreshStudioHint(): void {
 }
 
 function onStudioTextChanged(): void {
+  syncStudioLook();
   refreshStudioHint();
   refreshSlash();
   syncStudioAgentBar();
@@ -3031,7 +3104,9 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
     }
   }
 
-  const urls = extractUrls(effectiveText);
+  const isButton = Boolean(parseButton(effectiveText));
+  const urls = isButton ? [] : extractUrls(effectiveText);
+  if (isButton && isNew) overrideW ??= 200;
 
   if (isNew) {
     const cx = pos.x + pos.w / 2;
@@ -4973,7 +5048,7 @@ viewport.addEventListener("pointerup", (e) => {
   }
   if (tapped) {
     const id = (tapped.target as HTMLElement).closest<HTMLElement>(".field-card")?.dataset.cardId;
-    if (viewing) openPictureTapped();
+    if (viewing) id && onButtonFace(e) ? followButton(id) : openPictureTapped();
     else if (id && !fingerOnOwn) fingerPick(id, e);
     return;
   }
@@ -5016,6 +5091,8 @@ viewport.addEventListener("pointerup", (e) => {
     if (__SITE__ && viewing) {
       dropTargetBoxId = null;
       glideHome(drag.cardId);
+      // Read-only: a press on a button that did not move follows it.
+      if (!drag.moved && onButtonFace(e)) return followButton(drag.cardId);
       if (!drag.moved && e.pointerType === "touch") openPictureTapped();
       return;
     }
@@ -5396,7 +5473,9 @@ function onFieldDouble(target: HTMLElement, clientX: number, clientY: number, fi
     const card = spatialIndex.cardById.get(cardId);
     if (!card) return;
     const parsed = snapshot.parsed[card.id];
-    if (parsed?.kind === "shell") {
+    if (parseButton(card.text)?.link) {
+      followButton(card.id);
+    } else if (parsed?.kind === "shell") {
       enterFocusMode(card);
     } else {
       openStudioForExistingCard(card);
@@ -6144,6 +6223,10 @@ function makeKind(k: string): void {
     const spot = at ?? freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
     openStudioForNewCard(spot.x, spot.y, k === "more" ? "/" : "", false);
     if (k === "more") onStudioTextChanged();
+  } else if (k === "button") {
+    const spot = at ?? freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
+    openStudioForNewCard(spot.x, spot.y, "/button Button", false);
+    studioTextarea.setSelectionRange(8, 14);
   } else if (k === "chat") void createChatCard(at);
   else if (k === "pull") openPullTinkDialog(at);
   else if (k === "file") addMedia();
@@ -7562,6 +7645,21 @@ function freeSpotInView(w: number, h: number): { x: number; y: number } {
   return { x: cx, y: cy };
 }
 
+const onButtonFace = (e: PointerEvent) => Boolean(document.elementFromPoint(e.clientX, e.clientY)?.closest(".tk-btn"));
+
+/** A button Tink's way out: a web address in a new tab, a Tink on this Field brought to the middle, a Field entered. */
+function followButton(id: string): void {
+  const b = parseButton(spatialIndex.cardById.get(id)?.text ?? "");
+  const link = b?.link;
+  if (!link) return showToast(b?.refused ?? "This button has no link yet");
+  if (link.kind === "web") return renderHandlers.onOpenLink(link.url);
+  if (link.kind === "field") return renderHandlers.onEnterField?.(link.to);
+  const to = spatialIndex.cardById.get(link.id);
+  if (!to) return showToast("That Tink is not on this Field");
+  centerOn(to.x, to.y, to.id);
+  renderAll();
+}
+
 let pendingCenter: { field: string; cardId?: string; x: number; y: number } | null = null;
 
 function centerOn(x: number, y: number, cardId?: string): void {
@@ -8446,6 +8544,7 @@ if (!viewing) {
       const el = getMountedCardEl(id);
       const portal = el?.querySelector<HTMLElement>("[data-portal-target]")?.dataset.portalTarget;
       if (portal) return () => renderHandlers.onEnterField?.(portal);
+      if (parseButton(spatialIndex.cardById.get(id)?.text ?? "")?.link) return () => followButton(id);
       const own = el?.querySelector<HTMLElement>("img.fw-media-img, .fw-doc-btn");
       if (own) return () => (own.tagName === "IMG" ? own.dispatchEvent(new MouseEvent("dblclick")) : own.click());
       const url = snapshot.parsed[id]?.urls?.[0];

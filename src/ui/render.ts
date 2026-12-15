@@ -62,7 +62,7 @@ import {
 } from "./spatial-index.js";
 import { pointAlong } from "./wire-route.js";
 import { CARD_COLORS } from "../constants.js";
-import { BOX_BORDER_CHOICES, cleanBoxBorder, type BoxBorder } from "../types.js";
+import { BOX_BORDER_CHOICES, cleanBoxBorder, isDarkBackdrop, parseButton, type BoxBorder, type ButtonLink } from "../types.js";
 import type { PdfPreviewClientData } from "./transport.js";
 import { harnessForWord, matchCommand } from "../engine/commands.js";
 import { resolveRunDefaults, type AgentDefaultsEntry } from "../engine/agent-defaults.js";
@@ -438,6 +438,8 @@ function liveComputer(el: HTMLElement, card: Card, handlers: RenderHandlers): vo
 }
 
 export interface RenderHandlers {
+  /** Follows a button Tink's link (a web address opens in a new tab; a Tink or Field is jumped to). */
+  onFollowButton?: (cardId: string) => void;
   resolveAssetUrl: (assetId: string) => string | null;
   resolvePdfPreview?: (assetId: string) => PdfPreviewClientData | "unavailable" | null;
   resolveFieldPreview?: (fieldName: string) => FieldPortalPreview | null;
@@ -1610,10 +1612,34 @@ function appendCardResizeHandles(el: HTMLElement, cardId: string): void {
   el.appendChild(rh);
 }
 
+/** The ink that reads on a colour: white on a dark one, black on a light one. */
+const inkOn = (hex: string) => (isDarkBackdrop(hex) ? "#ffffff" : "#000000");
+
+/** Where a button goes, in a few words: the address without its scheme, the Tink's first line, or the Field. */
+function buttonDest(link: ButtonLink | null, state: RenderState): string {
+  if (!link) return "";
+  if (link.kind === "web") return link.url.replace(/^https?:\/\/|^mailto:/, "").replace(/\/$/, "");
+  if (link.kind === "field") return `Field ${link.to}`;
+  const c = state.snapshot.doc.cards.find((x) => x.id === link.id);
+  return `Tink ${(c?.text.split("\n")[0] ?? link.id).slice(0, 40)}`;
+}
+
 function applyCardTextStyle(el: HTMLElement, ts: TextStyle | undefined): void {
   if (!ts) return;
+  const css = (k: string, v: string) => el.style.setProperty(k, v);
+  if (ts.preset) el.classList.add(`tsp-${ts.preset}`);
+  if (ts.bg) el.classList.add(`tsb-${ts.bg}`);
+  if (ts.shape) el.classList.add(`tshape-${ts.shape}`);
+  // The pill behind the words: its fill, else the chosen colour, with the ink that reads on it.
+  const hl = ts.fill ?? ts.color;
+  if (hl) {
+    css("--ts-hl", hl);
+    css("--ts-on", ts.fill && ts.color ? ts.color : inkOn(hl));
+  }
+  if (ts.fill) css("--tkb-fill", ts.fill);
+  if (ts.color || ts.fill) css("--tkb-ink", ts.color ?? inkOn(ts.fill!));
   if (ts.size) el.style.setProperty("--ts-size", `${ts.size}px`);
-  if (ts.font) el.style.setProperty("--ts-font", ts.font === "serif" ? "var(--font-serif)" : ts.font === "mono" ? "var(--font-mono)" : "var(--font-sans)");
+  if (ts.font && !ts.preset) el.style.setProperty("--ts-font", ts.font === "serif" ? "var(--font-serif)" : ts.font === "mono" ? "var(--font-mono)" : "var(--font-sans)");
   if (ts.weight) el.style.setProperty("--ts-weight", ts.weight === "bold" ? "700" : "400");
   if (ts.italic !== undefined) el.style.setProperty("--ts-style", ts.italic ? "italic" : "normal");
   if (ts.align) el.style.setProperty("--ts-align", ts.align);
@@ -4006,7 +4032,7 @@ export function renderCards(
         : "";
       const sketchSig = card.meta?.sketch ? `sk:${card.meta.sketch.strokes.length}` : "";
       const ts = card.meta?.textStyle;
-      const tsSig = ts ? `${ts.size ?? ""}:${ts.font ?? ""}:${ts.weight ?? ""}:${ts.italic === undefined ? "" : ts.italic ? 1 : 0}:${ts.align ?? ""}:${ts.color ?? ""}` : "";
+      const tsSig = ts ? JSON.stringify(ts) : "";
       const pv = card.meta?.provenance;
       const provSig = `${card.meta?.collaborator ?? ""}:${pv ? `${pv.author ?? ""}/${pv.originHandle ?? ""}/${pv.originField ?? ""}/${pv.forkedFromHandle ?? ""}` : ""}`;
       const isEditing = state.editingCardId === card.id;
@@ -4168,6 +4194,34 @@ export function renderCards(
           el.appendChild(tools);
         }
 
+        appendFourSidePorts(el, card.id, snapSide, sourceSide);
+        appendCardResizeHandles(el, card.id);
+        if (existing) replaceTink(existing.el, el);
+        else container.appendChild(el);
+        mountedCards.set(card.id, { el, sig: contentSig });
+        newlyMounted.push({ id: card.id, el });
+        continue;
+      }
+
+      // A button Tink: its label as a real button; the way out shown on hover or when selected.
+      const button = kind === "idea" ? parseButton(card.text) : null;
+      if (button) {
+        el.classList.add("is-button-card", "no-head");
+        const face = document.createElement("div");
+        face.className = "tk-btn";
+        face.textContent = button.label || "Button";
+        const to = buttonDest(button.link, state);
+        face.title = to ? `Opens ${to}` : button.refused ?? "No link yet";
+        const go = document.createElement("button");
+        go.type = "button";
+        go.className = "tk-btn-go";
+        go.textContent = to ? `↗ ${to}` : button.refused ? "Link not allowed" : "No link yet";
+        go.setAttribute("aria-label", to ? `Follow the button: ${to}` : go.textContent);
+        go.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handlers.onFollowButton?.(card.id);
+        });
+        el.append(face, go);
         appendFourSidePorts(el, card.id, snapSide, sourceSide);
         appendCardResizeHandles(el, card.id);
         if (existing) replaceTink(existing.el, el);
@@ -4424,6 +4478,8 @@ export function renderCards(
           return false;
         };
 
+        // A pill behind each line, as video overlays put one: each line's words in their own span.
+        const hlLines = ts?.bg === "solid" || ts?.bg === "soft";
         const renderTextLines = (rawLines: string[], lineOffset: number, target: HTMLElement) => {
           rawLines.forEach((rawLine, idx) => {
             const absIdx = lineOffset + idx;
@@ -4449,7 +4505,7 @@ export function renderCards(
               const heading = kind === "idea" && !quote ? rawLine.match(/^\s*(#{1,3})\s+(\S.*)$/) : null;
               div.className = quote ? "card-line is-quote" : heading ? `card-line is-heading h${heading[1]!.length}` : "card-line";
               const shown = quote ? quote[1]! : heading ? heading[2]! : rawLine;
-              div.innerHTML = shown.trim() ? formatInlineMarkdown(shown) : "&nbsp;";
+              div.innerHTML = shown.trim() ? (hlLines ? `<span class="hl">${formatInlineMarkdown(shown)}</span>` : formatInlineMarkdown(shown)) : "&nbsp;";
               target.appendChild(div);
             }
           });
