@@ -357,11 +357,11 @@ describe("Tink in the app's top-left pill", () => {
     assert.equal(nextTinkState("eureka", false, false), "eureka", "eureka ends on its own timer");
     assert.equal(nextTinkState("idle", false, false), "idle");
   });
-  it("is a small embedded button that opens the palette, named for what it does", () => {
+  it("is a small embedded button that opens the search, named for what it does", () => {
     const tpl = fs.readFileSync(path.join(import.meta.dirname, "../../src/ui/template.html"), "utf8");
     const btn = tpl.match(/<button id="tink-btn"[^>]*>/)?.[0] ?? "";
-    assert.match(btn, /aria-label="Search and commands"/);
-    assert.match(btn, /title="Search and commands"/);
+    assert.match(btn, /aria-label="Search"/);
+    assert.match(btn, /title="Search"/);
     assert.ok(!btn.includes("Tinking menu"));
     const img = tpl.match(/src="data:image\/webp;base64,([A-Za-z0-9+/=]+)"/);
     assert.ok(img, "the still is embedded");
