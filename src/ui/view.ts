@@ -54,14 +54,22 @@ function target(kind: "view" | "import"): ViewTarget | null {
   const q = new URLSearchParams(m[3] ?? "");
   const t = q.get("theme");
   if (t === "dark" || t === "light" || t === "system") viewTheme = t;
+  // `&bar=0`: the page around draws the only bar (point 25); this frame keeps the walk pill and says what is selected.
+  if (q.get("bar") === "0") viewBare = true;
+  const tk = q.get("tink");
+  if (tk && /^[\w.:-]{1,80}$/.test(tk)) viewTink = tk;
   const k = q.get("k");
   if (k && /^[A-Za-z0-9_-]{22,128}$/.test(k)) {
     viewSecret = k;
-    history.replaceState(history.state, "", `${location.pathname}${location.search}#view=@${m[1]}/${m[2]}${viewTheme ? `&theme=${viewTheme}` : ""}`);
+    history.replaceState(history.state, "", `${location.pathname}${location.search}#view=@${m[1]}/${m[2]}${viewTheme ? `&theme=${viewTheme}` : ""}${viewBare ? "&bar=0" : ""}${viewTink ? `&tink=${viewTink}` : ""}`);
   }
   return { h: m[1]!, s: m[2]! };
 }
 let viewSecret = "";
+/** `&bar=0`: no bar of this frame's own, only the walk pill (the service's page draws the bar). */
+export let viewBare = false;
+/** `&tink=<card>`: the one Tink the address names; the walk starts there. */
+let viewTink = "";
 /** The theme the page around a shared view gave it, or "" (then this browser's own choice). */
 export let viewTheme: "" | "dark" | "light" | "system" = "";
 /**
@@ -119,6 +127,10 @@ const CSS = `
 .tk-view .tk-count{display:inline-block;text-align:center;font-size:12.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums;white-space:nowrap}
 .tk-view #pill-bottom-left .tk-v{white-space:normal}
 .tk-view .tk-report{border:0;background:none;padding:2px 2px;font:inherit;color:var(--text-primary);text-decoration:underline;cursor:pointer}
+.tk-bare #pill-top-left,.tk-bare #pill-bottom-left{display:none!important}
+.tk-bare #pill-top-right{position:fixed;top:auto;right:auto;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));overflow:visible}
+.tk-bare #pill-top-right .btn{min-width:44px;min-height:44px;justify-content:center;font-size:18px}
+@media (max-width:640px){.tk-bare #pill-top-right{bottom:calc(88px + env(safe-area-inset-bottom))}}
 .tk-missing{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:15px;color:var(--text-primary);text-align:center;padding:24px}
 .tk-missing a{color:var(--text-secondary);font-size:14px}
 .tk-blocked{display:flex;flex-direction:column;gap:2px;padding:10px 12px;text-decoration:none;color:var(--text-primary);font-size:13px;overflow-wrap:anywhere}
@@ -148,6 +160,7 @@ export function enterView(): void {
   meta.content = VIEW_CSP;
   document.head.prepend(meta);
   root.classList.add("tk-view");
+  if (viewBare) root.classList.add("tk-bare");
   document.head.append(h("style", { text: CSS }));
   // A picture the policy blocks (or that is gone) leaves its link, never a broken picture.
   document.addEventListener("error", onImageError, true);
@@ -383,17 +396,18 @@ export function startView(t: ViewTarget, api: ViewApi): void {
     ),
   )));
 
-  // Top right: ‹ · 1 of 8 · Next → | Open in my Tinking · Make it yours
+  // Top right: ‹ · 1 of 8 · Next → | Open in my Tinking · Copy all N Tinks (with bar=0: only ‹ 1 of 8 ›, at the bottom)
   const tr = document.getElementById("pill-top-right")!;
   tr.setAttribute("aria-label", "Walk through");
   const back = v(btn("‹", "btn tk-back"));
-  back.setAttribute("aria-label", "Back");
+  back.setAttribute("aria-label", viewBare ? "Previous Tink" : "Back");
   const count = v(h("span", { class: "tk-count", "aria-live": "polite" }));
-  const next = v(btn("Next →", "btn tk-next"));
+  const next = v(btn(viewBare ? "›" : "Next →", "btn tk-next"));
+  if (viewBare) next.setAttribute("aria-label", "Next Tink");
   const open = v(btn("Open in my Tinking", "btn tk-open"));
-  const mine = v(btn("Make it yours", "btn primary tk-mine"));
+  const mine = v(btn(`Copy all ${info.order.length} Tinks`, "btn primary tk-mine"));
   // A view link's Field is not public: it cannot be copied by its address, so neither is offered.
-  tr.append(back, count, next, ...(viewSecret ? [] : [v(h("span", { class: "hud-sep", "aria-hidden": "true" })), open, mine]));
+  tr.append(back, count, next, ...(viewSecret || viewBare ? [] : [v(h("span", { class: "hud-sep", "aria-hidden": "true" })), open, mine]));
   open.addEventListener("click", () => openInMine(t));
   mine.addEventListener("click", () => window.parent.postMessage({ tinking: "make-yours" }, "*"));
 
@@ -403,7 +417,7 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   bl.removeAttribute("aria-live");
   const rep = h("button", { type: "button", class: "tk-report", text: "Report" });
   rep.addEventListener("click", () => report(t, api));
-  bl.append(v(h("span", { class: "tk-say", text: viewSecret ? "You are viewing a thought shared with you by its link. Nothing here can run or change." : "You are viewing a shared thought. Nothing here can run or change until you make it yours." })), v(rep));
+  bl.append(v(h("span", { class: "tk-say", text: viewSecret ? "You are viewing a thought shared with you by its link. Nothing here can run or change." : "You are viewing a shared thought. Nothing here can run or change until you copy it." })), v(rep));
 
   // The walk: -1 the whole board, 0..n-1 a Tink, n the whole board after the last.
   const order = info.order.filter((id) => api.rect(id));
@@ -414,22 +428,25 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   // The current Tink keeps its outline (a rule by id, so it survives the Tink being drawn again).
   const mark = h("style");
   document.head.append(mark);
+  // With bar=0 the page around is told which Tink is selected (the walk's, or one tapped), only at its own origin.
+  const parent = viewBare ? parentOrigin() : "";
   const current = (id: string | null) => {
+    if (parent && (document.documentElement.dataset.tkCurrent ?? "") !== (id ?? "")) window.parent.postMessage({ type: "tinking:select", cardId: id }, parent);
     document.documentElement.dataset.tkCurrent = id ?? "";
     mark.textContent = id ? `.tk-view .field-card[data-card-id="${window.CSS.escape(id)}"]{outline-color:var(--accent)}` : "";
   };
 
   const paint = () => {
     count.textContent = at < 0 || at >= n ? total : `${at + 1} of ${n}`;
-    next.textContent = at < 0 ? "Walk through →" : at >= n ? "Start over" : at === n - 1 ? "See it all" : "Next →";
+    if (!viewBare) next.textContent = at < 0 ? "Walk through →" : at >= n ? "Start over" : at === n - 1 ? "See it all" : "Next →";
     back.disabled = at < 0;
     next.disabled = n === 0;
   };
 
   const area = () => {
-    const top = (tl.getBoundingClientRect().bottom || 50) + 12;
+    const top = viewBare ? 72 : (tl.getBoundingClientRect().bottom || 50) + 12;
     const bar = tr.getBoundingClientRect();
-    const bottom = phone() ? (bar.top || window.innerHeight - 60) - 12 : window.innerHeight - 56;
+    const bottom = phone() || viewBare ? (bar.top || window.innerHeight - 60) - 12 : window.innerHeight - 56;
     return { top, bottom };
   };
 
@@ -506,8 +523,49 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   // moves the Field, a new size places the same Tink (or the whole thought) again, so it stays in sight.
   window.addEventListener("resize", () => moved || show(at, true));
 
-  if (phone() && n > 0) show(0, true);
+  if (viewBare) {
+    // A tap on a Tink selects it (its outline), and the walk goes on from there; on the Field, nothing is selected.
+    // The Tink is read at the press: the Field captures the pointer, so the release lands on the Field.
+    let down: { x: number; y: number; id: string | null } | null = null;
+    const vp = document.getElementById("canvas-viewport");
+    vp?.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY, id: (e.target as Element).closest?.<HTMLElement>(".field-card")?.dataset.cardId ?? null }), true);
+    vp?.addEventListener("pointerup", (e) => {
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
+      const id = down.id;
+      at = id ? order.indexOf(id) : -1;
+      paint();
+      current(id);
+    }, true);
+    // The page around asks for one Tink (or none: the whole thought).
+    window.addEventListener("message", (e) => {
+      const d = e.data as { type?: unknown; cardId?: unknown } | null;
+      if (!parent || e.origin !== parent || e.source !== window.parent || d?.type !== "tinking:goto" || !(d.cardId === null || (typeof d.cardId === "string" && api.rect(d.cardId)))) return;
+      const id = d.cardId as string | null;
+      const i = id ? order.indexOf(id) : -1;
+      if (i >= 0 || !id) return show(i);
+      at = -1;
+      paint();
+      current(id);
+      const to = cameraFor(id);
+      if (to) glide(to);
+    });
+  }
+  // The address may name one Tink (/@h/<thought>/<card>, passed on as &tink=): the walk starts there.
+  const first = viewTink && order.indexOf(viewTink);
+  if (typeof first === "number" && first >= 0) show(first, true);
+  else if (phone() && n > 0) show(0, true);
   else show(-1, true);
+}
+
+/** The origin of the page this frame is shown in, or "" when it cannot be known (then nothing is told). */
+function parentOrigin(): string {
+  const a = (location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins?.[0];
+  if (a && a !== "null") return a;
+  try {
+    return document.referrer ? new URL(document.referrer).origin : "";
+  } catch {
+    return "";
+  }
 }
 
 /** Controls inside a Tink that would change or run it: they do nothing in a shared Field. */
@@ -541,7 +599,7 @@ function guardInputs(): void {
     e.stopImmediatePropagation();
     if (!said && say) {
       said = true;
-      say("Make it yours to change it.");
+      say(viewBare ? "Re-tink it to change it." : "Copy it to change it.");
     }
   }, true);
   window.addEventListener("keydown", (e) => {
