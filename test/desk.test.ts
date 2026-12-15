@@ -294,7 +294,9 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
     await click(await spotText("#pill-top-left", "⋯"));
     await until(`!!document.querySelector("body > .menu")`, "a desk's More");
     const deskTop = await js<string[]>(MENU);
-    assert.deepEqual(deskTop, phone, "the same More at both sizes");
+    // The same More at both sizes, but for the keyboard's shortcuts (a phone has no keyboard).
+    assert.deepEqual(deskTop.filter((r) => r !== "Keyboard shortcuts"), phone, "the same More at both sizes");
+    assert.ok(deskTop.includes("Keyboard shortcuts"), "the shortcuts, on a desk");
     for (const r of ["stats", "Chat", "File or link", "Voice note", "Sketch", "Box", "Redo", "Tidy", "Fit everything", "Theme"]) assert.ok(deskTop.includes(r), `${r} in ${deskTop}`);
     await key("Escape");
     await click(await spotText("#phone-dock", "More"));
