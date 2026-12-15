@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.16.0";
+var VERSION = "0.17.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -24080,6 +24080,7 @@ function sweepOldRuns(dataDir, now = Date.now()) {
 }
 
 // src/types.ts
+var BACKDROP_ASSET = /^[0-9a-f]{10}-[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$/;
 var FIELD_BACKDROPS = [
   { id: "white", label: "White", color: "#ffffff" },
   { id: "bone", label: "Bone", color: "#ebe6da" },
@@ -24095,14 +24096,58 @@ var FIELD_BACKDROPS = [
   { id: "black", label: "Black", color: "#0c0c0b" }
 ];
 function parseFieldBackdrop(value) {
-  const raw = typeof value === "string" ? value : value && typeof value === "object" ? value.color : null;
+  const o = value && typeof value === "object" ? value : null;
+  const id = o && typeof o.assetId === "string" && BACKDROP_ASSET.test(o.assetId) && !o.assetId.includes("..") ? o.assetId : void 0;
+  const raw = typeof value === "string" ? value : typeof o?.color === "string" ? o.color : id ? "#ffffff" : null;
   if (typeof raw !== "string") return null;
   const v2 = raw.trim().toLowerCase();
   const named = FIELD_BACKDROPS.find((b) => b.id === v2 || b.label.toLowerCase() === v2);
-  if (named) return { color: named.color };
   const short = v2.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/);
-  if (short) return { color: `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` };
-  return /^#[0-9a-f]{6}$/.test(v2) ? { color: v2 } : null;
+  const color = named ? named.color : short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : /^#[0-9a-f]{6}$/.test(v2) ? v2 : null;
+  if (!color) return null;
+  if (!id) return { color };
+  const fit = o?.fit === "cover" || o?.fit === "contain" ? o.fit : void 0;
+  return { color, assetId: id, ...fit ? { fit } : {} };
+}
+function cleanTextStyle(v2) {
+  if (!v2 || typeof v2 !== "object") return void 0;
+  const t = v2;
+  const out = {};
+  if (typeof t.size === "number" && Number.isFinite(t.size)) out.size = Math.round(Math.min(96, Math.max(10, t.size)));
+  if (t.font === "sans" || t.font === "serif" || t.font === "mono") out.font = t.font;
+  if (t.weight === "normal" || t.weight === "bold") out.weight = t.weight;
+  if (typeof t.italic === "boolean") out.italic = t.italic;
+  if (t.align === "left" || t.align === "center" || t.align === "right") out.align = t.align;
+  if (typeof t.color === "string" && /^#[0-9a-fA-F]{6}$/.test(t.color)) out.color = t.color.toLowerCase();
+  return Object.keys(out).length ? out : void 0;
+}
+var HANDLE_CLEAN_RE = /^@?([a-zA-Z0-9][a-zA-Z0-9-]{1,30})$/;
+var FIELD_CLEAN_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
+var CARD_ID_CLEAN_RE = /^[A-Za-z0-9_.:-]{1,80}$/;
+function cleanCollaborator(v2) {
+  if (typeof v2 !== "string") return void 0;
+  const m2 = v2.trim().match(HANDLE_CLEAN_RE);
+  return m2 ? m2[1].toLowerCase() : void 0;
+}
+function cleanProvenance(v2) {
+  if (!v2 || typeof v2 !== "object") return void 0;
+  const p = v2;
+  const out = {};
+  const h2 = (x) => cleanCollaborator(x);
+  const f3 = (x) => typeof x === "string" && FIELD_CLEAN_RE.test(x.trim()) ? x.trim().toLowerCase() : void 0;
+  const author = h2(p.author);
+  const originHandle = h2(p.originHandle);
+  const originField = f3(p.originField);
+  const originCardId = typeof p.originCardId === "string" && CARD_ID_CLEAN_RE.test(p.originCardId.trim()) ? p.originCardId.trim() : void 0;
+  const forkedFromHandle = h2(p.forkedFromHandle);
+  const forkedFromField = f3(p.forkedFromField);
+  if (author) out.author = author;
+  if (originHandle) out.originHandle = originHandle;
+  if (originField) out.originField = originField;
+  if (originCardId) out.originCardId = originCardId;
+  if (forkedFromHandle) out.forkedFromHandle = forkedFromHandle;
+  if (forkedFromField) out.forkedFromField = forkedFromField;
+  return Object.keys(out).length ? out : void 0;
 }
 
 // src/engine/spatial.ts
@@ -25876,6 +25921,12 @@ function cleanMeta(m2) {
     if (d2) out.decision.detail = d2;
   }
   if (m2.imageCardMode === "frameless" || m2.imageCardMode === "card") out.imageCardMode = m2.imageCardMode;
+  const ts = cleanTextStyle(m2.textStyle);
+  if (ts) out.textStyle = ts;
+  const prov = cleanProvenance(m2.provenance);
+  if (prov) out.provenance = prov;
+  const collab = cleanCollaborator(m2.collaborator);
+  if (collab) out.collaborator = collab;
   if (m2.videoAutoplay === true) out.videoAutoplay = true;
   const tr = cap(m2.audioTranscript, L.transcript);
   if (tr) out.audioTranscript = tr;
@@ -26026,6 +26077,7 @@ function publishedFiles(p) {
   const add = (id) => {
     if (isAsset(id)) seen.add(id);
   };
+  add(p.backdrop?.assetId);
   for (const c of p.cards ?? []) {
     for (const a of c.meta?.attachments ?? []) add(a.assetId);
     for (const u2 of Object.values(c.meta?.unfurls ?? {})) {
@@ -26052,6 +26104,9 @@ var META_KEYS = [
   "userResized",
   "userResizedH",
   "imageCardMode",
+  "textStyle",
+  "provenance",
+  "collaborator",
   "videoAutoplay",
   "audioTranscript",
   "pdfQuote",
@@ -26415,7 +26470,7 @@ function publishedToDocument(p) {
     ...p.title ? { title: p.title } : {},
     updatedAt: EPOCH,
     autoDispatchPaused: true,
-    ...p.backdrop ? { backdrop: { color: p.backdrop.color } } : {},
+    ...p.backdrop ? { backdrop: { ...p.backdrop } } : {},
     ...p.anchorTinkId ? { anchorTinkId: p.anchorTinkId } : {},
     camera: { x: 0, y: 0, zoom: 1 },
     cards,
@@ -26790,6 +26845,12 @@ function parseFieldFile(raw, opts = {}) {
     if (attachments.length) meta.attachments = attachments;
     const unfurls = trusted ? trustedUnfurls(m2?.unfurls) : null;
     if (unfurls) meta.unfurls = unfurls;
+    const ts = cleanTextStyle(m2?.textStyle);
+    if (ts) meta.textStyle = ts;
+    const prov = cleanProvenance(m2?.provenance);
+    if (prov) meta.provenance = prov;
+    const collab = cleanCollaborator(m2?.collaborator);
+    if (collab) meta.collaborator = collab;
     const was = oldCard.get(String(c.id))?.meta;
     const outputOrigin = originOf(m2?.outputOrigin);
     if (outputOrigin) meta.outputOrigin = outputOrigin;
@@ -28374,7 +28435,13 @@ function cloneDocForMutation(doc) {
     camera: { ...doc.camera },
     cards: doc.cards.map((c) => ({
       ...c,
-      ...c.meta ? { meta: { ...c.meta } } : {}
+      ...c.meta ? {
+        meta: {
+          ...c.meta,
+          ...c.meta.textStyle ? { textStyle: { ...c.meta.textStyle } } : {},
+          ...c.meta.provenance ? { provenance: { ...c.meta.provenance } } : {}
+        }
+      } : {}
     })),
     boxes: doc.boxes.map((b) => ({ ...b })),
     wires: doc.wires.map((w2) => ({ ...w2 })),
@@ -28740,6 +28807,27 @@ var FieldStore = class {
       const { videoAutoplay: _drop, ...meta } = input.meta;
       input = { ...input, meta };
     }
+    let clearTextStyle = false;
+    if (input.meta && "textStyle" in input.meta) {
+      const { textStyle, ...meta } = input.meta;
+      const cleaned = cleanTextStyle(textStyle);
+      clearTextStyle = !cleaned;
+      input = { ...input, meta: { ...meta, ...cleaned ? { textStyle: cleaned } : {} } };
+    }
+    let clearProvenance = false;
+    if (input.meta && "provenance" in input.meta) {
+      const { provenance, ...meta } = input.meta;
+      const cleaned = cleanProvenance(provenance);
+      clearProvenance = !cleaned;
+      input = { ...input, meta: { ...meta, ...cleaned ? { provenance: cleaned } : {} } };
+    }
+    let clearCollaborator = false;
+    if (input.meta && "collaborator" in input.meta) {
+      const { collaborator, ...meta } = input.meta;
+      const cleaned = cleanCollaborator(collaborator);
+      clearCollaborator = !cleaned;
+      input = { ...input, meta: { ...meta, ...cleaned ? { collaborator: cleaned } : {} } };
+    }
     return this.asAgent(agentMark(input.author, input.origin), () => withFieldLock(this.dataDir, fieldName, () => {
       const ro = this.loadReadOnly(fieldName);
       const fastCow = ro.cards.length > 400;
@@ -28792,6 +28880,9 @@ var FieldStore = class {
         if (input.locked !== void 0) existing.locked = input.locked;
         if (input.meta) {
           existing.meta = { ...existing.meta ?? {}, ...input.meta };
+          if (clearTextStyle) delete existing.meta.textStyle;
+          if (clearProvenance) delete existing.meta.provenance;
+          if (clearCollaborator) delete existing.meta.collaborator;
           if (typeof input.meta.audioTranscript === "string" && existing.meta.attachments) {
             const tr = input.meta.audioTranscript.trim();
             existing.meta.attachments = existing.meta.attachments.map(
@@ -31377,10 +31468,24 @@ ${excerpts.join("\n\n")}` : {
   setBackdrop(fieldName, backdrop) {
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
-      if (backdrop) doc.backdrop = { color: backdrop.color };
+      if (backdrop) doc.backdrop = { color: backdrop.color, ...backdrop.assetId ? { assetId: backdrop.assetId, ...backdrop.fit ? { fit: backdrop.fit } : {} } : {} };
       else delete doc.backdrop;
       return this.save(doc, true);
     });
+  }
+  /** Stores an uploaded image as the Field's backdrop without creating a Tink. */
+  uploadBackdrop(fieldName, input) {
+    if (!/^image\/(png|jpeg|webp|gif|avif)$/i.test(input.mimeType)) {
+      throw new Error("A background must be a PNG, JPEG, WebP, GIF or AVIF picture.");
+    }
+    const asset = storeAssetBuffer(this.dataDir, input.filename || "background", input.mimeType, input.buffer);
+    const old = this.loadReadOnly(fieldName).backdrop;
+    this.setBackdrop(fieldName, {
+      color: old?.color ?? "#ffffff",
+      assetId: asset.assetId,
+      ...input.fit === "cover" || input.fit === "contain" ? { fit: input.fit } : {}
+    });
+    return asset;
   }
   setFieldDefaults(fieldName, defaults) {
     return withFieldLock(this.dataDir, fieldName, () => {
@@ -43449,7 +43554,7 @@ function loadDocFast(store, fieldName) {
 }
 function cardChanged(a, b) {
   if (a === b) return false;
-  if (a.updatedAt !== b.updatedAt || a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.boxId !== b.boxId || a.status !== b.status || a.text !== b.text || a.color !== b.color || a.locked !== b.locked || a.author !== b.author || a.adoptedHash !== b.adoptedHash || a.lastRunAt !== b.lastRunAt || a.lastError !== b.lastError || a.meta?.measuredH !== b.meta?.measuredH || a.meta?.userResized !== b.meta?.userResized || a.meta?.userResizedH !== b.meta?.userResizedH || a.meta?.imageCardMode !== b.meta?.imageCardMode || a.meta?.videoAutoplay !== b.meta?.videoAutoplay) {
+  if (a.updatedAt !== b.updatedAt || a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.boxId !== b.boxId || a.status !== b.status || a.text !== b.text || a.color !== b.color || a.locked !== b.locked || a.author !== b.author || a.adoptedHash !== b.adoptedHash || a.lastRunAt !== b.lastRunAt || a.lastError !== b.lastError || a.meta?.measuredH !== b.meta?.measuredH || a.meta?.userResized !== b.meta?.userResized || a.meta?.userResizedH !== b.meta?.userResizedH || a.meta?.imageCardMode !== b.meta?.imageCardMode || a.meta?.videoAutoplay !== b.meta?.videoAutoplay || a.meta?.collaborator !== b.meta?.collaborator || JSON.stringify(a.meta?.textStyle) !== JSON.stringify(b.meta?.textStyle) || JSON.stringify(a.meta?.provenance) !== JSON.stringify(b.meta?.provenance)) {
     return true;
   }
   if ((a.lastOutput === null || typeof a.lastOutput !== "object") && a.lastOutput !== b.lastOutput) {
@@ -45286,6 +45391,7 @@ ${rows.join("\n")}`
             effort: external_exports.string().optional()
           })
         ).optional(),
+        backdrop: external_exports.union([external_exports.string(), external_exports.record(external_exports.unknown()), external_exports.null()]).optional(),
         clientRevision: external_exports.number().optional(),
         payload: external_exports.record(external_exports.unknown()).optional()
       },
@@ -45382,13 +45488,29 @@ ${rows.join("\n")}`
         waveform: external_exports.array(external_exports.number()).optional(),
         durationSec: external_exports.number().optional(),
         x: external_exports.number().optional(),
-        y: external_exports.number().optional()
+        y: external_exports.number().optional(),
+        backdrop: external_exports.boolean().optional(),
+        fit: external_exports.enum(["cover", "contain"]).optional()
       },
       _meta: APP_ONLY_META
     },
     async (args) => {
       const fieldName = args.field || "main";
       const buffer = Buffer.from(args.base64Data, "base64");
+      if (args.backdrop) {
+        const asset2 = store.uploadBackdrop(fieldName, {
+          filename: args.filename,
+          mimeType: args.mimeType,
+          buffer,
+          fit: args.fit
+        });
+        onFieldChanged?.(fieldName);
+        const snapshot2 = store.enrich(store.load(fieldName));
+        return {
+          content: [{ type: "text", text: "ok" }],
+          structuredContent: asRecord({ ...snapshot2, asset: asset2 })
+        };
+      }
       const { card, asset } = store.uploadAsset(fieldName, {
         filename: args.filename,
         mimeType: args.mimeType,
@@ -45590,6 +45712,10 @@ function fieldPictureSvg(p, opts = {}) {
   const Y2 = (v2) => f2(oy + v2 * k2);
   const rect = (x, y, w2, h2, extra = "") => `<rect x="${X(x)}" y="${Y2(y)}" width="${f2(Math.max(0.5, w2 * k2))}" height="${f2(Math.max(0.5, h2 * k2))}"${extra}/>`;
   const parts = [open];
+  const bg = p?.backdrop?.color;
+  if (typeof bg === "string" && /^#[0-9a-f]{6}$/.test(bg)) {
+    parts.push(`<rect width="${W}" height="${H2}" fill="${bg}"/>`);
+  }
   const boxGroups = /* @__PURE__ */ new Map();
   for (const b of boxes) {
     const fill = fillOf(b.color);
@@ -48015,6 +48141,19 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
         }
         touchWebPresence(fieldName, "web:upload");
         const buffer = Buffer.from(base64Data, "base64");
+        if (body.backdrop === true) {
+          const asset2 = store.uploadBackdrop(fieldName, {
+            filename,
+            mimeType,
+            buffer,
+            fit: body.fit === "contain" ? "contain" : body.fit === "cover" ? "cover" : void 0
+          });
+          broadcastUpdate(fieldName);
+          const snapshot2 = enrichWithRuntime(store, fieldName, supervisor);
+          const structuredContent2 = { ...snapshot2, asset: asset2 };
+          sendJson(res, 200, { structuredContent: structuredContent2, ...structuredContent2 });
+          return;
+        }
         const { card, asset } = store.uploadAsset(fieldName, {
           filename,
           mimeType,
