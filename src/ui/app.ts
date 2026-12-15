@@ -2209,15 +2209,15 @@ function fillTypoBar(
     bar.append(b);
     return b;
   };
-  mk("A−", "Smaller text", null, () => patch({ size: clamp(sz - (sz > 24 ? 4 : 2), 10, 96) }));
-  mk(`${Math.round(sz)}`, "Cycle text size (Shift-click resets)", cur?.size !== undefined, () => {
+  mk("A−", "A− smaller text", null, () => patch({ size: clamp(sz - (sz > 24 ? 4 : 2), 10, 96) }));
+  mk(`${Math.round(sz)}`, `Text size ${Math.round(sz)}: the next size (Shift-click resets)`, cur?.size !== undefined, () => {
     const ev = window.event as MouseEvent | undefined;
     if (ev?.shiftKey) return patch({}, "size");
     const next = TS_PRESETS.find((p) => p > sz);
     if (next) patch({ size: next });
     else patch({}, "size");
   });
-  mk("A+", "Larger text", null, () => patch({ size: clamp(sz + (sz >= 24 ? 4 : 2), 10, 96) }));
+  mk("A+", "A+ larger text", null, () => patch({ size: clamp(sz + (sz >= 24 ? 4 : 2), 10, 96) }));
   for (const [f, label] of [["sans", "Sans"], ["serif", "Serif"], ["mono", "Mono"]] as const) {
     mk(label, `${label} font`, cur?.font === f, () => (cur?.font === f ? patch({}, "font") : patch({ font: f })));
   }
@@ -7618,9 +7618,10 @@ function writePref(key: string, v: string): void {
     // Storage unavailable
   }
 }
+/** Nothing chosen is the dark void, the Collective's own. */
 function themePref(): ThemePref {
   const t = readPref("tinking:theme");
-  return t === "light" || t === "dark" ? t : "system";
+  return t === "light" || t === "system" ? t : "dark";
 }
 const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 /** System is resolved here, so the stylesheet needs only one dark rule set. */

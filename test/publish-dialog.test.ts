@@ -370,7 +370,7 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
     assert.equal(d.error, "This Field is over 2 MB. Make it smaller and try again.");
     assert.deepEqual(d.buttons, ["Publish", "Cancel"]);
     assert.equal(await js("document.querySelector('dialog.publish-dialog .btn.primary').disabled"), false);
-    assert.equal(await js("getComputedStyle(document.querySelector('.publish-error')).backgroundColor"), "rgb(255, 234, 227)");
+    assert.equal(await js("getComputedStyle(document.querySelector('.publish-error')).backgroundColor"), "rgb(48, 33, 27)", "the peach wash of the dark void (nothing chosen)");
   });
 
   it("Publish sends the Field, listed, and a PNG under 600 KB, then shows Published.", async () => {
@@ -416,7 +416,7 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
     assert.deepEqual(await openMenu(), ["Copy link", "Update the link…", "Take down"]);
     assert.equal(await js("!!document.querySelector('.menu .menu-row .publish-dot')"), true);
     assert.equal(await js("[...document.querySelectorAll('.menu .menu-row')].find(b => b.querySelector('.publish-dot')).textContent"), "Update the link…");
-    assert.equal(await js("getComputedStyle(document.querySelector('.publish-dot')).backgroundColor"), "rgb(29, 78, 216)");
+    assert.equal(await js("getComputedStyle(document.querySelector('.publish-dot')).backgroundColor"), "rgb(96, 165, 250)", "the accent of the dark void (nothing chosen)");
     await shot("menu-changed.png");
     await clickRow("Update the link…");
     await until("!!document.querySelector('dialog.publish-dialog[open]')", "the update dialog");

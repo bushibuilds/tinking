@@ -128,7 +128,7 @@ const shown = (sel: string) => js<string[]>(`[...document.querySelectorAll(${JSO
 const MENU = `[...document.querySelectorAll("body > .menu > *")].map((e) => e.classList.contains("menu-sep") ? "—" : e.classList.contains("more-stats") ? "stats" : e.getAttribute("aria-label") || e.textContent.trim())`;
 const focused = () => js<string>(`(() => { const e = document.activeElement; const bar = e.closest("#pill-top-left, #phone-dock, #phone-types, #pill-bottom-right, #canvas-viewport"); return (bar ? bar.id : e.tagName) + ":" + (e.getAttribute("aria-label") === "More" ? "⋯" : e.id === "tink-btn" ? "Tink" : e.textContent.trim()); })()`);
 
-async function openApp(width: number, height: number, slug = "notes", { phone = false, dark = false } = {}): Promise<void> {
+async function openApp(width: number, height: number, slug = "notes", { phone = false, dark = false, theme = "" } = {}): Promise<void> {
   const old = pageTarget;
   const { targetId } = (await send("Target.createTarget", { url: "about:blank" }, "")) as { targetId: string };
   pageTarget = targetId;
@@ -140,6 +140,8 @@ async function openApp(width: number, height: number, slug = "notes", { phone = 
   await send("Emulation.setTouchEmulationEnabled", { enabled: phone, maxTouchPoints: phone ? 5 : 1 });
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }] });
   await send("Storage.clearDataForOrigin", { origin: ORIGIN, storageTypes: "all" });
+  // A chosen theme is in place before the page's first script (nothing chosen is the dark void).
+  if (theme) await send("Page.addScriptToEvaluateOnNewDocument", { source: `try{localStorage.setItem("tinking:theme",${JSON.stringify(theme)})}catch(e){}` });
   await send("Page.navigate", { url: `${ORIGIN}/app/#import=@tink/${slug}` });
   const count = (FIELDS[slug] as { cards: unknown[] }).cards.length;
   await until(`document.querySelectorAll(".field-card").length === ${count}`, `the ${slug} Field`);
@@ -220,7 +222,8 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
       const d = await js<{ x: number; primary: boolean; heights: number[]; titles: string[] }>(`(() => { const d = document.getElementById("phone-dock"); const r = d.getBoundingClientRect(); const bs = [...d.querySelectorAll("button")].filter((b) => b.offsetWidth); return { x: Math.round(r.left + r.width / 2), primary: bs[0].classList.contains("primary"), heights: bs.map((b) => Math.round(b.getBoundingClientRect().height)), titles: bs.map((b) => b.title) }; })()`);
       assert.ok(Math.abs(d.x - w / 2) <= 1, "at the bottom centre");
       assert.ok(d.primary, "Create is the primary button");
-      for (const hh of d.heights) assert.ok(hh >= 32 && hh <= 36, `a dock button is ${hh} px high`);
+      // The Collective's dock: its buttons are 42 px at a desk too.
+      for (const hh of d.heights) assert.ok(hh >= 40 && hh <= 44, `a dock button is ${hh} px high`);
       assert.match(d.titles[0]!, /\(N for a Tink\)/, "Create says its key");
       assert.match(d.titles[2]!, /Cmd Z/, "Undo says its key");
       assert.match(d.titles[4]!, /Shift T/, "Tidy says its key");
@@ -341,7 +344,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
 
   it("6. light and dark: the bars follow the theme, and axe finds nothing serious", async () => {
     for (const dark of [false, true]) {
-      await openApp(1280, 800, "notes", { dark });
+      await openApp(1280, 800, "notes", { dark, theme: "system" });
       const bg = await js<string>(`getComputedStyle(document.getElementById("phone-dock")).backgroundColor`);
       const lum = bg.match(/\d+/g)!.slice(0, 3).map(Number).reduce((a, b) => a + b, 0) / 3;
       assert.ok(dark ? lum < 100 : lum > 180, `the dock in ${dark ? "dark" : "light"} is ${bg}`);
@@ -352,5 +355,40 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
       assert.deepEqual(bad, [], `axe in ${dark ? "dark" : "light"}`);
     }
     assert.deepEqual(errors, [], "no error on the page");
+  });
+  it("7. the Collective's look: the top bar, the dock, Create and a menu wear its tokens, dark by default and light when chosen", async () => {
+    // The Collective's values (the service's universe page), as the browser computes them.
+    const VOID = {
+      dark: { void: "rgb(0, 0, 0)", ink: "rgb(255, 255, 255)", bg: "rgba(12, 12, 12, 0.84)", border: "rgba(255, 255, 255, 0.24)" },
+      light: { void: "rgb(255, 255, 255)", ink: "rgb(0, 0, 0)", bg: "rgba(255, 255, 255, 0.88)", border: "rgba(0, 0, 0, 0.22)" },
+    } as const;
+    for (const [theme, want] of [["", VOID.dark], ["dark", VOID.dark], ["light", VOID.light], ["system", VOID.dark]] as const) {
+      await openApp(1280, 800, "notes", { theme, dark: theme === "system" });
+      await click(await spotText("#phone-dock", "More"));
+      await until(`!!document.querySelector("body > .menu")`, "More");
+      const g = await js<Record<string, string[]>>(`(() => {
+        const s = (sel) => getComputedStyle(document.querySelector(sel));
+        const pill = (sel) => { const c = s(sel); return [c.backgroundColor, c.borderTopColor, c.borderTopWidth, c.borderTopLeftRadius, c.backdropFilter]; };
+        const btn = (sel) => { const c = s(sel); return [c.backgroundColor, c.color, c.fontFamily.split(",")[0], c.fontSize, c.borderTopLeftRadius]; };
+        const m = s("body > .menu");
+        return {
+          field: [s("#canvas-viewport").backgroundColor],
+          top: pill("#pill-top-left"), dock: pill("#phone-dock"), zoom: pill("#pill-bottom-right"),
+          create: btn("#phone-dock button.primary"), run: btn("#btn-search"),
+          menu: [m.backgroundColor, m.borderTopColor, m.borderTopWidth, m.borderTopLeftRadius],
+          row: [s("body > .menu .menu-row").fontFamily.split(",")[0], s("body > .menu .menu-row").color],
+          tink: [s(".field-card .card-body").fontFamily.split(",")[0]],
+        };
+      })()`);
+      const at = theme || "nothing chosen";
+      assert.deepEqual(g.field, [want.void], `the Field is the void (${at})`);
+      for (const k of ["top", "dock", "zoom"]) assert.deepEqual(g[k], [want.bg, want.border, "1px", "999px", "blur(12px)"], `${k} is the Collective's pill (${at})`);
+      assert.deepEqual(g.create, [want.ink, want.void, "ui-monospace", "12px", "999px"], `Create is ink filled, like the Collective's Tink (${at})`);
+      assert.deepEqual(g.run, ["rgba(0, 0, 0, 0)", want.ink, "ui-monospace", "12px", "999px"], `a chrome button is the Collective's .btn (${at})`);
+      assert.deepEqual(g.menu, [want.void, want.border, "1px", "14px"], `a menu is the void panel (${at})`);
+      assert.deepEqual(g.row, ["ui-monospace", want.ink], `menu rows are mono ink (${at})`);
+      assert.notEqual(g.tink[0], "ui-monospace", "a Tink keeps its own typeface");
+      await key("Escape");
+    }
   });
 });
