@@ -27,8 +27,8 @@ export interface ChromeHost {
   row: (label: string, run: () => void, cls?: string) => HTMLButtonElement;
   ask: (o: AskOptions) => Promise<string | true | null>;
   copy: (text: string) => Promise<void>;
-  palette: () => void;
-  themeRow?: () => HTMLElement;
+  /** Where the status chip and Copy link go: beside the thought's name. */
+  status: HTMLElement;
 }
 /** What the browser app's page (/app/, Fields kept in this browser) lends this file, to move them into the account. */
 export interface KeepHost {
@@ -56,8 +56,12 @@ export interface ChromeApi {
   openMoved(field: string): void;
   /** The account's rows, for the top of a menu (a phone's ⋯ and More). */
   rows(close: () => void): HTMLElement[];
-  openMenu(anchor: HTMLElement): void;
   openShare(): void;
+  /** Copies the right link for this thought, and says which. */
+  copyLink(): void;
+  /** The account's thoughts, as last asked (for Search), and asking again. */
+  thoughts(): Array<{ title: string; url: string; here: boolean }>;
+  fetchThoughts(): Promise<void>;
   openFields(): void;
   newField(): void;
   /** The page's role or the Field's visibility changed. */
@@ -228,53 +232,6 @@ function rows(close: () => void): HTMLElement[] {
   ];
 }
 
-let menuEl: HTMLElement | null = null;
-function closeMenu(): void {
-  if (!menuEl) return;
-  menuEl.remove();
-  menuEl = null;
-  document.removeEventListener("pointerdown", outside, true);
-  document.getElementById("tink-btn")?.setAttribute("aria-expanded", "false");
-}
-function outside(e: Event): void {
-  const t = e.target as Node;
-  if (menuEl && !menuEl.contains(t) && !document.getElementById("tink-btn")?.contains(t)) closeMenu();
-}
-function openMenu(anchor: HTMLElement): void {
-  if (menuEl) return closeMenu();
-  const menu = h("div", { class: "menu chrome-menu", role: "group", "aria-label": "Your account" });
-  const fill = () => {
-    // Drawn again when who is signed in answers: the row that had the focus keeps it.
-    const was = menu.contains(document.activeElement) ? document.activeElement!.textContent : null;
-    menu.replaceChildren(
-      ...rows(closeMenu),
-      ...(host!.themeRow ? [h("div", { class: "menu-sep", role: "separator" }), host!.themeRow()] : []),
-      h("div", { class: "menu-sep", role: "separator" }),
-      host!.row("Search and commands", () => (closeMenu(), host!.palette())),
-    );
-    const all = Array.from(menu.querySelectorAll<HTMLElement>(".menu-row"));
-    (all.find((r) => r.textContent === was) ?? all[0])?.focus();
-  };
-  menu.addEventListener("keydown", (e) => {
-    if (arrowNav(menu, ".menu-row, .seg-btn", e)) return;
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      closeMenu();
-      anchor.focus();
-    }
-  });
-  document.body.append(menu);
-  fill();
-  const r = anchor.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, r.left))}px`;
-  menu.style.top = `${r.bottom + 6}px`;
-  menuEl = menu;
-  anchor.setAttribute("aria-expanded", "true");
-  document.addEventListener("pointerdown", outside, true);
-  // Who is signed in is asked again each time: the rows follow when it answers.
-  void whoAmI().then(() => menuEl === menu && fill());
-}
-
 // ---- Your Fields ----
 
 function openFields(): void {
@@ -404,7 +361,83 @@ function openAccount(): void {
   });
 }
 
-// ---- Share ----
+// ---- Who can see it: the status chip, Copy link, and the panel ----
+
+const svg = (paths: string) => {
+  const t = document.createElement("template");
+  t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+  return t.content.firstChild as SVGElement;
+};
+const ICON: Record<Visibility | "link", string> = {
+  private: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  invite: '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6"/>',
+  public: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+};
+/** What the last answer about sharing said (for Copy link's words). */
+let lastShare: Share | null = null;
+
+/** Beside the thought's name: its status (a chip that opens the choices) and Copy link. */
+function drawStatus(): void {
+  const hx = host;
+  if (!hx) return;
+  const at = hx.status;
+  if (!hx.info.role) return void at.replaceChildren();
+  const v = hx.info.visibility;
+  const owner = hx.info.role === "owner";
+  let chip = at.querySelector<HTMLButtonElement>(".cs-chip");
+  let link = at.querySelector<HTMLButtonElement>(".cs-link");
+  if (!chip || !link) {
+    chip = btn("", "btn cs-chip", { "aria-haspopup": "dialog" });
+    chip.addEventListener("click", openShare);
+    link = btn("", "btn cs-link", { "aria-label": "Copy link", title: "Copy link" });
+    link.append(svg(ICON.link));
+    link.addEventListener("click", copyLink);
+    at.replaceChildren(chip, link);
+  }
+  if (chip.dataset.vis !== v) {
+    chip.dataset.vis = v;
+    chip.replaceChildren(svg(ICON[v]), h("span", { text: VIS_WORD[v] }));
+  }
+  const words = owner ? "change who can see it" : `only @${hx.live.h} can change it`;
+  chip.setAttribute("aria-label", `${VIS_WORD[v]}: ${words}`);
+  chip.title = `${VIS_WORD[v]}. ${owner ? "Who can see this" : `Only @${hx.live.h} can change who sees it`}`;
+}
+
+/** One tap: the thought's address (or, while it is Invite, the view link made on this page), and what it lets others do. */
+function copyLink(): void {
+  const hx = host!;
+  const v = hx.info.visibility;
+  const view = v === "invite" ? fresh.view : undefined;
+  const url = view ?? new URL(`/@${hx.live.h}/${hx.live.s}`, location.href).href;
+  const others = lastShare?.members.length || hx.info.role === "member";
+  const line = v === "public" ? "Link copied."
+    : view ? "View link copied. Whoever has it can read this thought."
+    : v === "invite" ? "Link copied. Others need a view link: make one under Invite."
+    : others ? "Link copied. Only you and the people who can edit can open it." : "Link copied. Only you can open it.";
+  void hx.copy(url).then(() => hx.toast(line), () => hx.toast("Could not copy the link"));
+}
+
+/** Becoming Public or Private is said plainly first, and asked. */
+const ASK: Record<"public" | "private", (from: Visibility) => AskOptions> = {
+  public: () => ({
+    title: "Make it public?",
+    message: "Anyone with its address can read it, and it can show on the Collective. Only you and the people who can edit can change it.",
+    ok: "Make it public",
+  }),
+  private: (from) => ({
+    title: "Make it private?",
+    message: from === "public"
+      ? "Only you and the people who can edit can open it. Anyone else who has its address can no longer read it, and it leaves the Collective."
+      : "Only you and the people who can edit can open it. Its view and edit links stop working.",
+    ok: "Make it private",
+  }),
+};
+const DONE: Record<Visibility, string> = {
+  public: "Public. Anyone with its address can read it.",
+  invite: "Invite. Make a link to give someone.",
+  private: "Private. Only you and the people who can edit can open it.",
+};
 
 function nowLine(s: Share): string {
   const n = s.members.length;
@@ -418,12 +451,12 @@ function openShare(): void {
   const hx = host!;
   if (hx.info.role !== "owner") return hx.toast(`Only @${hx.live.h}, who owns this thought, can change who sees it.`);
   if (document.querySelector("dialog.chrome-share")) return;
-  const { body, dlg } = dialog("chrome-share", `Share “${hx.title()}”`);
+  const { body, dlg } = dialog("chrome-share", "Who can see this");
   let s: Share | null = null;
   let role: Role = "view";
   let busy = false;
   const err = errLine();
-  const load = () => door<Share>(`${fieldPath()}/share`).then((j) => ((s = j), draw()), (e) => say(err, e));
+  const load = () => door<Share>(`${fieldPath()}/share`).then((j) => ((s = lastShare = j), draw()), (e) => say(err, e));
   shareOpen = () => void load();
   dlg.addEventListener("close", () => (shareOpen = null));
 
@@ -443,9 +476,9 @@ function openShare(): void {
   };
 
   const OPTS: Array<[Visibility, string, string]> = [
-    ["private", "Private", "Only you, and people you invite to edit."],
-    ["invite", "Invite", "Anyone holding the link."],
-    ["public", "Public", "Anyone, and it may appear in Popular."],
+    ["private", "Private", "Only you, and people you let edit."],
+    ["invite", "Invite", "Only people you give a link to."],
+    ["public", "Public", "Anyone. It can show on the Collective."],
   ];
 
   function draw(): void {
@@ -459,7 +492,9 @@ function openShare(): void {
       b.tabIndex = sv.visibility === v ? 0 : -1;
       b.addEventListener("click", () => {
         if (sv.visibility === v) return;
-        void act(() => post(`${fieldPath()}/visibility`, { visibility: v }));
+        const go = () => void act(() => post(`${fieldPath()}/visibility`, { visibility: v }), () => hx.toast(DONE[v]));
+        if (v === "invite") return go();
+        void hx.ask(ASK[v](sv.visibility)).then((yes) => yes === true && go());
       });
       group.append(b);
     }
@@ -546,7 +581,23 @@ function openShare(): void {
 }
 
 // ---- Its own CSS, added once ----
-const CSS = `dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
+const CSS = `#cloud-status{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}
+#cloud-status:empty{display:none}
+#cloud-status .btn{display:inline-flex;align-items:center;gap:6px;height:34px;min-height:34px;border:0}
+#cloud-status svg{width:15px;height:15px;flex-shrink:0}
+.cs-chip{padding:0 12px 0 10px;border-radius:999px;font:600 12px var(--font-mono);background:var(--cs-bg)!important;color:var(--cs-ink)!important}
+.cs-chip[data-vis=private]{--cs-bg:rgba(22,101,52,.12);--cs-ink:#166534}
+.cs-chip[data-vis=public]{--cs-bg:rgba(225,29,72,.12);--cs-ink:#be123c}
+.cs-chip[data-vis=invite]{--cs-bg:var(--chrome-hover);--cs-ink:var(--ink)}
+:root[data-theme=dark] .cs-chip[data-vis=private]{--cs-bg:rgba(34,197,94,.16);--cs-ink:#86efac}
+:root[data-theme=dark] .cs-chip[data-vis=public]{--cs-bg:rgba(255,46,76,.18);--cs-ink:#fda4af}
+.cs-chip:hover{filter:brightness(1.08)}
+.cs-link{width:34px;padding:0;justify-content:center}
+html.phone #cloud-status .btn{height:44px;min-height:44px}
+html.phone .cs-link{width:44px}
+html.phone #pill-top-left:has(#cloud-status:not(:empty)) #btn-search{display:none}
+@media (max-width:360px){html.phone .cs-chip{width:44px;padding:0;justify-content:center}html.phone .cs-chip span{display:none}}
+dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
 .menu>.menu-list{flex-shrink:0;max-height:min(300px,35vh)}
 .chrome-dialog .btn{min-height:36px;padding:6px 12px}
 .chrome-dialog .chrome-x{min-height:30px;padding:3px 10px;font-weight:600}
@@ -603,8 +654,8 @@ function runnerLine(): void {
   if (info.role !== "owner") return void line?.remove();
   if (!line) {
     line = h("span", { id: "chrome-runner", class: "chrome-runner desktop-only", role: "status" });
-    // After Share (which sits right after the Field's name), so the name and Share stay together.
-    (document.getElementById("btn-share") ?? document.getElementById("btn-field"))?.after(line);
+    // After the status chip (right after the thought's name), so the name and its status stay together.
+    (host.status ?? document.getElementById("btn-field"))?.after(line);
   }
   const on = Boolean(info.runner);
   line.classList.toggle("on", on);
@@ -854,6 +905,7 @@ export function registerChrome(): void {
     setup(x) {
       host = x;
       void whoAmI();
+      drawStatus();
       runnerLine();
     },
     setupKeep(x) {
@@ -866,12 +918,15 @@ export function registerChrome(): void {
     created,
     openMoved,
     rows,
-    openMenu,
     openShare,
+    copyLink,
+    thoughts: () => (me ? me.fields.map((f) => ({ title: f.title || f.field, url: f.url, here: f.handle === host?.live.h && f.field === host?.live.s })) : []),
+    fetchThoughts: whoAmI,
     openFields,
     newField,
     changed() {
       shareOpen?.();
+      drawStatus();
       runnerLine();
     },
   };
