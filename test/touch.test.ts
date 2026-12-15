@@ -915,7 +915,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       return { list, scrolling };
     })()`);
     // Rules for what is not in the Field: menus, dialogs, the editor, the bars.
-    const OUTSIDE = [".fw-anote-picker-list", "#doc-preview-pre", ".menu", ".menu-list", ".pop-list", ".palette-list", ".slash-menu", "#pill-top-left", "#pill-top-right", "dialog.publish-dialog", "#studio-popover.tight", "#card-action-bar", "dialog.fw-dialog", ".install-dialog .dialog-body", "dialog.install-dialog"];
+    const OUTSIDE = [".fw-anote-picker-list", "#doc-preview-pre", ".menu", ".menu-list", ".pop-list", ".palette-list", ".slash-menu", "#pill-top-left", "#pill-top-right", "dialog.publish-dialog", "#studio-popover.tight", "#card-action-bar", "dialog.fw-dialog", ".install-dialog .dialog-body", "dialog.install-dialog", "#style-sheet"];
     const covered = (s: string) =>
       found.list.includes(s) ||
       found.list.some((l) => {
