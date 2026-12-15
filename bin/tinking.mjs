@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.20.0";
+var VERSION = "0.20.1";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -24294,6 +24294,7 @@ function cleanBoxBorder(v2) {
 function nextBoxBorder(was, patch) {
   return patch === null ? void 0 : cleanBoxBorder({ ...was, ...boxBorderKeys(patch) });
 }
+var BACKDROP_FITS = ["cover", "contain", "framed", "tiled"];
 var BACKDROP_ASSET = /^[0-9a-f]{10}-[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$/;
 var FIELD_BACKDROPS = [
   { id: "white", label: "White", color: "#ffffff" },
@@ -24320,7 +24321,7 @@ function parseFieldBackdrop(value) {
   const color = named ? named.color : short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : /^#[0-9a-f]{6}$/.test(v2) ? v2 : null;
   if (!color) return null;
   if (!id) return { color };
-  const fit = o?.fit === "cover" || o?.fit === "contain" ? o.fit : void 0;
+  const fit = BACKDROP_FITS.find((f3) => f3 === o?.fit);
   return { color, assetId: id, ...fit ? { fit } : {} };
 }
 var TEXT_PRESETS = ["classic", "typewriter", "strong", "serif", "neon", "marker"];
@@ -31828,7 +31829,8 @@ ${excerpts.join("\n\n")}` : {
     this.setBackdrop(fieldName, {
       color: old?.color ?? "#ffffff",
       assetId: asset.assetId,
-      ...input.fit === "cover" || input.fit === "contain" ? { fit: input.fit } : {}
+      // A new picture keeps the way the old one was shown, unless another is asked for.
+      ...input.fit ?? old?.fit ? { fit: input.fit ?? old.fit } : {}
     });
     return asset;
   }
@@ -45889,7 +45891,7 @@ ${rows.join("\n")}`
         x: external_exports.number().optional(),
         y: external_exports.number().optional(),
         backdrop: external_exports.boolean().optional(),
-        fit: external_exports.enum(["cover", "contain"]).optional()
+        fit: external_exports.enum(BACKDROP_FITS).optional()
       },
       _meta: APP_ONLY_META
     },
@@ -48580,7 +48582,7 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
             filename,
             mimeType,
             buffer,
-            fit: body.fit === "contain" ? "contain" : body.fit === "cover" ? "cover" : void 0
+            fit: BACKDROP_FITS.find((f3) => f3 === body.fit)
           });
           broadcastUpdate(fieldName);
           const snapshot2 = enrichWithRuntime(store, fieldName, supervisor);
