@@ -16,6 +16,8 @@ import {
   isXVideoAddress,
   tryUnfurlSpecialUrl,
 } from "./unfurl-special.js";
+import { originalFilename, pictureAbout } from "./picture-about.js";
+export { originalFilename };
 const MAX_TEXT_EXCERPT_CHARS = 24000;
 const MAX_READABLE_ARTICLE_CHARS = 10000;
 const MAX_IMAGE_UNFURL_BYTES = 12 * 1024 * 1024;
@@ -308,12 +310,17 @@ export function storeAssetBuffer(
       ? Math.round(extra.durationSec * 100) / 100
       : undefined;
 
+  const originalName = originalFilename(filename);
+  const about = kind === "image" ? pictureAbout(buffer) : "";
+
   return {
     assetId,
     name: safeName,
+    ...(originalName ? { originalName } : {}),
     mimeType: resolvedMime,
     sizeBytes: buffer.byteLength,
     kind,
+    ...(about ? { about } : {}),
     ...(textExcerpt ? { textExcerpt } : {}),
     ...(waveform ? { waveform } : {}),
     ...(durationSec !== undefined ? { durationSec } : {}),

@@ -933,7 +933,7 @@ export function renderOfficeStripSegment(
   bar.innerHTML = `
     <span class="fw-pdf-title-wrap">
       <span class="fw-pdf-badge" style="background:rgba(37,99,235,0.14);color:var(--accent-text)">${badge}</span>
-      <span class="fw-pdf-name" title="${esc(att.name)}">${esc(att.name)}</span>
+      <span class="fw-pdf-name" title="${esc(att.originalName || att.name)}">${esc(att.originalName || att.name)}</span>
     </span>
   `;
   bar.querySelector(".fw-pdf-title-wrap")!.appendChild(countSpan);

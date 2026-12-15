@@ -82,11 +82,13 @@ import {
   inferMimeType,
   deriveAssetId,
   readAssetBuffer,
+  originalFilename,
   sanitizeFilename,
   storeAssetBuffer,
   unfurlUrl,
   type LaterVideo,
 } from "./media.js";
+import { cleanAbout } from "./picture-about.js";
 import { appendAgentFollowUp, isOptionsOnlyChange, parseCard, lastBreak, toggleTodoInText, trimEnds } from "./parser.js";
 import {
   AI_PICTURE_TYPES,
@@ -423,6 +425,8 @@ function importedAttachments(v: unknown): AttachmentItem[] {
       assetId,
       // A name from someone else's file reaches prompts: plain file-name characters only.
       name: sanitizeFilename(capStr(a.name, 255) || "file"),
+      ...(originalFilename(a.originalName) ? { originalName: originalFilename(a.originalName) } : {}),
+      ...(cleanAbout(a.about) ? { about: cleanAbout(a.about) } : {}),
       mimeType,
       sizeBytes: Math.round(Math.min(size, Number.MAX_SAFE_INTEGER)),
       kind,

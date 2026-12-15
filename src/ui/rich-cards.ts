@@ -300,7 +300,7 @@ export function renderAudioWaveformSegment(
   const head = document.createElement("div");
   head.className = "fw-audio-head";
   const isVoice = /voice/i.test(att.name);
-  head.innerHTML = `<span class="fw-audio-badge">${isVoice ? "🎙 VOICE NOTE" : "♪ AUDIO"}</span><span class="fw-audio-name" title="${esc(att.name)}">${esc(att.name)}</span>`;
+  head.innerHTML = `<span class="fw-audio-badge">${isVoice ? "🎙 VOICE NOTE" : "♪ AUDIO"}</span><span class="fw-audio-name" title="${esc(att.originalName || att.name)}">${esc(att.originalName || att.name)}</span>`;
   wrap.appendChild(head);
 
   const playerRow = document.createElement("div");

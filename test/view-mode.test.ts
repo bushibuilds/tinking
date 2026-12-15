@@ -677,9 +677,14 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     // A Tink taller than the free height also starts 84 px down.
     await sleep(200);
     assert.equal(await evalIn(frame, `Math.round(document.querySelector('[data-card-id="t1"]').getBoundingClientRect().top)`), 84);
+    // Reported from the Tink the walk is on: the report names it (cardId, as the service reads it).
+    const on = await evalIn(frame, `document.documentElement.dataset.tkCurrent`);
+    assert.ok(typeof on === "string" && on.length > 0);
     await click(frame, "#pill-top-left .tk-report:not(.tk-dot)");
-    await waitFor(() => frame, `document.querySelector("dialog[open] .dialog-head")?.textContent === "Report"`);
-    await click(frame, "dialog[open] .dialog-actions .btn:not(.primary)");
+    await waitFor(() => frame, `document.querySelector("dialog[open] .dialog-head")?.textContent === "Report this Tink"`);
+    await click(frame, "dialog[open] .btn.primary");
+    await waitFor(() => frame, `!document.querySelector("dialog[open]")`);
+    assert.deepEqual((reports.at(-1) as { body: unknown }).body, { handle: "tink", slug: "demo", reason: "", cardId: on });
     await size(1440, 900);
   });
 

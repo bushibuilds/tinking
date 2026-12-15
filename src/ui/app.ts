@@ -2894,6 +2894,8 @@ function openStudioCommon(text: string, hasDraft: boolean): void {
 }
 
 function openStudioForExistingCard(card: Card): void {
+  // Moderation: a Tink the service holds stays as it is (its words cannot bring it back into view).
+  if (__SITE__ && liveInfo.held[card.id]) return void showToast(liveInfo.held[card.id]!);
   closeWirePill();
   clearMagnetic(false);
   closePopover();
@@ -9367,6 +9369,7 @@ async function bootView(): Promise<void> {
     rect: (id) => getRectForNode(snapshot.doc, id, measuredCardHeights, spatialIndex),
     cardEl: (id) => getMountedCardEl(id),
     toast: showToast,
+    picked: () => (selectedCardIds.size === 1 ? [...selectedCardIds][0]! : null),
   });
 }
 

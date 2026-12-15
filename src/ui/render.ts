@@ -69,7 +69,7 @@ import { harnessForWord, matchCommand } from "../engine/commands.js";
 import { resolveRunDefaults, type AgentDefaultsEntry } from "../engine/agent-defaults.js";
 import { findHarness, proposalSentence, receiptLine, scopeChip, uxMeta, type CardScope } from "./hints.js";
 import { VIEW } from "./view.js";
-import { LIVE, isMember, memberProposal, personOf, runStamp } from "./live.js";
+import { LIVE, isMember, liveInfo, memberProposal, personOf, runStamp } from "./live.js";
 
 export const WIRE_BADGE_MAP: Record<WireKind, { symbol: string; colorVar: string }> = {
   flow: { symbol: "flow →", colorVar: "var(--wire-flow)" },
@@ -409,6 +409,15 @@ function installRow(handlers: RenderHandlers): HTMLElement {
  * runner, the app's src/cli/runner.ts) is doing with it, or its own status; and the owner's Run asks
  * that computer. `el` has the Tink's NEEDS INSTALL stamp and Install row as every site page draws them.
  */
+/** The service's line on a Tink it holds (the owner's page of a cloud Field). */
+function heldLine(el: HTMLElement, line: string): void {
+  const d = document.createElement("div");
+  d.className = "card-held";
+  d.setAttribute("role", "note");
+  d.textContent = line;
+  el.append(d);
+}
+
 function liveComputer(el: HTMLElement, card: Card, handlers: RenderHandlers): void {
   const label = runStamp(card.id, card.status);
   const stamp = el.querySelector<HTMLElement>(".status-needs_install");
@@ -3167,7 +3176,7 @@ function renderMediaSegments(
       } else if (att.kind === "image") {
         const wrap = document.createElement("div");
         wrap.className = "fw-media";
-        wrap.appendChild(mediaImg("fw-media-img", url, att.name, card, handlers));
+        wrap.appendChild(mediaImg("fw-media-img", url, att.about || att.originalName || att.name, card, handlers));
         stack.appendChild(wrap);
       } else {
         stack.appendChild(renderNativeVideoSegment(url, att.name, card, framelessMediaOnly, url, handlers));
@@ -3178,7 +3187,7 @@ function renderMediaSegments(
       stack.appendChild(renderGlbModelSegment(att, url, card.id));
     } else if (isPdfAttachment(att)) {
       stack.appendChild(
-        renderPdfViewerSegment(card, att.assetId, url, att.name, formatBytes(att.sizeBytes), isPdfQuotesOpen, handlers, () => {
+        renderPdfViewerSegment(card, att.assetId, url, att.originalName || att.name, formatBytes(att.sizeBytes), isPdfQuotesOpen, handlers, () => {
           if (url) handlers.onOpenLink(url);
           else handlers.onOpenDocPreview(att, url);
         }),
@@ -3203,8 +3212,9 @@ function renderMediaSegments(
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "fw-doc-btn";
-      btn.setAttribute("aria-label", `Preview ${att.name}`);
-      btn.innerHTML = `<span>${escapeHtml(att.name)}</span><span class="fw-size">${escapeHtml(formatBytes(att.sizeBytes))}</span>`;
+      const label = att.originalName || att.name;
+      btn.setAttribute("aria-label", `Preview ${label}`);
+      btn.innerHTML = `<span>${escapeHtml(label)}</span><span class="fw-size">${escapeHtml(formatBytes(att.sizeBytes))}</span>`;
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         handlers.onOpenDocPreview(att, url);
@@ -4020,7 +4030,9 @@ export function renderCards(
       const hasVisualMedia = isMediaTink(card, parsed);
       // A stranger's web picture shows as a link on its card, with the Adopt that draws it.
       const strangers = strangerMedia(card).length > 0;
-      const framelessImg = !strangers && isFramelessMediaTink(card, parsed);
+      // Moderation (the owner's page): the service hides this Tink from everyone else, and says why.
+      const held = __SITE__ && LIVE ? liveInfo.held[card.id] : undefined;
+      const framelessImg = !strangers && !held && isFramelessMediaTink(card, parsed);
       const isPlayingVideo = Boolean(state.playingVideoCardIds?.has(card.id));
       const isEmbedRestricted = Boolean(state.embedRestrictedVideoIds?.has(card.id));
       const isPdfQuotesOpen = Boolean(state.pdfQuoteOpenCardIds?.has(card.id));
@@ -4072,7 +4084,7 @@ export function renderCards(
       const isEditing = state.editingCardId === card.id;
       const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
       const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
-      contentSig = `${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${tsSig}|${provSig}|${isEditing ? 1 : 0}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+      contentSig = `${held ?? ""}|${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${tsSig}|${provSig}|${isEditing ? 1 : 0}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
       const existing = mountedCards.get(card.id);
       if (existing && existing.sig === contentSig) {
@@ -4151,6 +4163,7 @@ export function renderCards(
       } else if (kind === "chat") {
         el.style.height = `${Math.max(card.h || 500, 240)}px`;
         renderChatCard(el, card, parsed, trust, isProposal, isFocused, state, handlers);
+        if (held) heldLine(el, held);
         appendFourSidePorts(el, card.id, snapSide, sourceSide);
         appendCardResizeHandles(el, card.id);
         if (existing) replaceTink(existing.el, el);
@@ -4260,6 +4273,7 @@ export function renderCards(
           handlers.onFollowButton?.(card.id);
         });
         el.append(face, go);
+        if (held) heldLine(el, held);
         appendFourSidePorts(el, card.id, snapSide, sourceSide);
         appendCardResizeHandles(el, card.id);
         if (existing) replaceTink(existing.el, el);
@@ -4852,6 +4866,7 @@ export function renderCards(
         if (needsComputer) el.appendChild(installRow(handlers));
         if (__SITE__ && LIVE && needsComputer) liveComputer(el, card, handlers);
       }
+      if (held) heldLine(el, held);
 
       // Inline Follow-Up Input on owner/adopted agent cards when ran or stale
       if (

@@ -447,4 +447,21 @@ describe("live engine (the page's side of a Field in the cloud)", { skip: BROWSE
     const r = await e.request("app_sync", { action: "get" }).then(() => null, (x: unknown) => String(x));
     assert.equal(r, "This Field was deleted.");
   });
+
+  it("moderation: the owner's page keeps the service's held Tinks and their lines, and is told to draw again", async () => {
+    const { liveInfo } = await import("../src/ui/live.js");
+    const { ws } = await engine();
+    const s = ws();
+    s.open();
+    let changed = 0;
+    liveInfo.onChange = () => changed++;
+    s.say({ t: "hi", rev: 1, role: "owner", public: false });
+    const line = "Hidden by Tinking: spam. Write to tink@tinking.app.";
+    s.say({ t: "held", cards: { c1: line, c2: 5 } });
+    assert.deepEqual(liveInfo.held, { c1: line }, "only lines that are text");
+    assert.ok(changed >= 2);
+    s.say({ t: "held", cards: {} });
+    assert.deepEqual(liveInfo.held, {}, "an empty list lets every Tink go");
+    liveInfo.onChange = null;
+  });
 });

@@ -38,6 +38,8 @@ export interface ViewApi {
   rect(id: string): { x: number; y: number; w: number; h: number } | null;
   cardEl(id: string): HTMLElement | null;
   toast(msg: string): void;
+  /** The one Tink picked on the page, if one is. */
+  picked(): string | null;
 }
 
 const HANDLE = /^[a-z0-9][a-z0-9-]{1,30}$/;
@@ -291,14 +293,18 @@ function openInMine(t: ViewTarget): void {
   close.addEventListener("click", () => dlg.close());
 }
 
-function report(t: ViewTarget, toast: (m: string) => void): void {
+function report(t: ViewTarget, api: ViewApi): void {
+  // From a Tink (the one picked, else the one the walk is on): the report names it.
+  const id = api.picked() || document.documentElement.dataset.tkCurrent;
+  // Only an id the service takes (else the whole report would be refused).
+  const cardId = id && /^[\w.:-]{1,128}$/.test(id) ? id : undefined;
   const input = h("input", { class: "dialog-input", type: "text", maxlength: "500", autocomplete: "off" });
   const err = h("p", { class: "dialog-error", role: "alert" });
   err.hidden = true;
   const send = btn("Send report", "btn primary");
   const cancel = btn("Cancel");
   const dlg = dialog(
-    "Report",
+    cardId ? "Report this Tink" : "Report",
     [h("label", { class: "dialog-section" }, h("span", { class: "dialog-label", text: "What is wrong with it? (optional)" }), input), err],
     [send, cancel],
   );
@@ -311,11 +317,11 @@ function report(t: ViewTarget, toast: (m: string) => void): void {
         method: "POST",
         credentials: "omit",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ handle: t.h, slug: t.s, reason: input.value.trim().slice(0, 500) }),
+        body: JSON.stringify({ handle: t.h, slug: t.s, reason: input.value.trim().slice(0, 500), cardId }),
       });
       if (!res.ok) throw new Error(String(res.status));
       dlg.close();
-      toast("Sent. Thank you.");
+      api.toast("Sent. Thank you.");
     } catch {
       err.textContent = "The report did not go through. Try again in a while.";
       err.hidden = false;
@@ -360,7 +366,7 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   tl.setAttribute("aria-label", "Shared thought");
   // On a phone the title has its own line, and Report goes beside the byline.
   const repTop = h("button", { type: "button", class: "tk-report", text: "Report" });
-  repTop.addEventListener("click", () => report(t, api.toast));
+  repTop.addEventListener("click", () => report(t, api));
   tl.append(v(h("div", { class: "tk-head" },
     h("span", { class: "tk-title", text: info.title || t.s, title: info.title || t.s }),
     h("span", null,
@@ -389,7 +395,7 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   bl.setAttribute("role", "note");
   bl.removeAttribute("aria-live");
   const rep = h("button", { type: "button", class: "tk-report", text: "Report" });
-  rep.addEventListener("click", () => report(t, api.toast));
+  rep.addEventListener("click", () => report(t, api));
   bl.append(v(h("span", { class: "tk-say", text: viewSecret ? "You are viewing a thought shared with you by its link. Nothing here can run or change." : "You are viewing a shared thought. Nothing here can run or change until you make it yours." })), v(rep));
 
   // The walk: -1 the whole board, 0..n-1 a Tink, n the whole board after the last.
