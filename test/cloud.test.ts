@@ -657,17 +657,20 @@ describe("Cloud publishing (contract section 7)", () => {
       assert.notEqual(att.missing, true);
     });
 
-    it("a file whose bytes do not give its id is not stored", async () => {
+    it("a picture sent without its hidden data is kept under the id its own bytes give, and the Field names it so", async () => {
       const { imageId, link } = await published();
       fake.mode.tamper = new Set([imageId]);
       const dir2 = tmpDir("tamper");
       const store2 = new FieldStore(dir2);
       const id = await openLink(store2, link);
       assert.equal(store2.hasAsset(imageId), false);
-      const assets = path.join(dir2, "assets");
-      assert.deepEqual(fs.existsSync(assets) ? fs.readdirSync(assets) : [], [], "nothing was written under another id");
-      const att = store2.loadReadOnly(id).cards.flatMap((c) => c.meta?.attachments ?? []).find((a) => a.assetId === imageId)!;
-      assert.equal(att.missing, true);
+      const sent = Buffer.concat([PNG, Buffer.from("x")]);
+      const own = sha(sent).slice(0, 10) + imageId.slice(10);
+      assert.ok(store2.getAsset(own).buffer.equals(sent));
+      const doc = store2.loadReadOnly(id);
+      assert.ok(!JSON.stringify(doc).includes(imageId), "nothing names the old id");
+      const att = doc.cards.flatMap((c) => c.meta?.attachments ?? []).find((a) => a.assetId === own)!;
+      assert.notEqual(att.missing, true);
     });
 
     it("the slug in the path names the Field, not the document's name", async () => {

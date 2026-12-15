@@ -696,6 +696,18 @@ export function publishedFiles(p: PublishedField): string[] {
   return [...seen];
 }
 
+/**
+ * A shared picture comes without its hidden data (where it was taken, by what camera), so its bytes can be other
+ * than the ones its id was made from. The copy keeps it under the id its own bytes give: sha is their SHA-256 in hex.
+ */
+export const idOfBytes = (id: string, sha: string): string => sha.slice(0, 10) + id.slice(10);
+
+/** The Field with those files under their new ids, everywhere it names them (a Tink's text does too). */
+export function renameFiles(p: PublishedField, renamed: ReadonlyMap<string, string>): PublishedField {
+  if (!renamed.size) return p;
+  return JSON.parse(JSON.stringify(p), (_key, v) => (typeof v === "string" ? v.replace(/[0-9a-f]{10}-[\w-][\w.-]*/g, (id) => renamed.get(id) ?? id) : v)) as PublishedField;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Writing
 

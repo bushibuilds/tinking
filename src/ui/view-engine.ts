@@ -2,7 +2,8 @@
 // read from `/api/f/h/s`, and the engine answers reads only. Make it yours: the Field and its
 // files are fetched for the browser engine to keep.
 import { readingOrder } from "../engine/order.js";
-import { PUBLISH_LIMITS, parsePublished, publishedFiles, publishedToDocument, type PublishedField } from "../engine/published.js";
+import { PUBLISH_LIMITS, idOfBytes, parsePublished, publishedFiles, publishedToDocument, renameFiles, type PublishedField } from "../engine/published.js";
+import { createHash } from "../engine/host-browser.js";
 import { FieldStore } from "../engine/runtime.js";
 import { handleAppSync, type AppSyncRequest } from "../mcp/sync.js";
 import type { LocalEngine } from "./transport.js";
@@ -248,22 +249,25 @@ export function createViewEngine(t: ViewTarget): LocalEngine {
 
 /**
  * Make it yours: the shared Field and its files. Each file goes into the browser engine's store
- * under the id the Field names (the engine checks the bytes give that id); one that cannot be
- * fetched, is too big, or is not what its id says is left out, and the Tink shows it missing.
+ * under the id its bytes give (the engine checks that), and the Field names it so; one that cannot
+ * be fetched or is too big is left out, and the Tink shows it missing.
  */
 export async function fetchForImport(engine: LocalEngine, t: ViewTarget): Promise<{ text: string; title: string }> {
   const { field } = await fetchPublished(t.h, t.s);
   let total = 0;
+  const renamed = new Map<string, string>();
   for (const id of publishedFiles(field).slice(0, PUBLISH_LIMITS.files)) {
     try {
       const res = await fetch(`/api/f/${enc(t.h)}/${enc(t.s)}/files/${enc(id)}`, { credentials: "omit" });
       if (!res.ok) continue;
       const bytes = await readCapped(res, Math.min(PUBLISH_LIMITS.fileBytes, PUBLISH_LIMITS.totalBytes - total));
-      await engine.request("app_put_asset", { assetId: id, bytes });
+      const own = idOfBytes(id, createHash("sha256").update(bytes).digest("hex"));
+      await engine.request("app_put_asset", { assetId: own, bytes });
+      if (own !== id) renamed.set(id, own);
       total += bytes.byteLength;
     } catch {
       // left missing
     }
   }
-  return { text: JSON.stringify(field), title: field.title || t.s };
+  return { text: JSON.stringify(renameFiles(field, renamed)), title: field.title || t.s };
 }

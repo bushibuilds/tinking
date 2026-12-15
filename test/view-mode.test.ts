@@ -770,7 +770,7 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     assert.equal(await evalIn(page, `fetch(${JSON.stringify(shown)}).then((r) => r.blob()).then((b) => b.type + " " + b.size)`), `image/png ${PIC.length}`);
   });
 
-  it("Make it yours keeps only files that are what their ids say, and never hands out a page", async () => {
+  it("Make it yours keeps each file under the id its own bytes give, and never hands out a page", async () => {
     await navigate(`${ORIGIN}/app/#import=@tink/mixed`);
     await waitFor(() => page, `location.hash === "" && window.__toasts.includes("This copy is yours. It is saved in this browser.")`, 20000);
     const keys = (await evalIn(page, `(async () => {
@@ -780,7 +780,9 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
       return all.filter((k) => k.includes("/assets/"));
     })()`)) as string[];
     assert.ok(keys.some((k) => k.endsWith(`/assets/${HTML_ID}`)), "the page file is kept, as bytes");
-    assert.ok(!keys.some((k) => k.endsWith(`/assets/${WRONG_ID}`)), "the file with the wrong bytes is not kept");
+    assert.ok(!keys.some((k) => k.endsWith(`/assets/${WRONG_ID}`)), "no file is kept under an id its bytes do not give");
+    const OWN_ID = assetId(PIC, "wrong.png");
+    assert.ok(keys.some((k) => k.endsWith(`/assets/${OWN_ID}`)), "it is kept under its own");
     // The page file's address hands it out as plain bytes, never as a page.
     await waitFor(() => page, `!!document.querySelector('[data-card-id="c3"] .fw-doc-btn')`, 10000);
     await click(page, '[data-card-id="c3"] .fw-doc-btn');
@@ -788,8 +790,8 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     assert.match(href, /^blob:/);
     assert.equal(await evalIn(page, `fetch(${JSON.stringify(href)}).then((r) => r.blob()).then((b) => b.type)`), "application/octet-stream");
     assert.equal(await evalIn(page, `window.__pwned`), undefined);
-    // The wrong file's Tink says it is not included.
-    assert.equal(await evalIn(page, `!!document.querySelector('[data-card-id="c2"] .fw-missing')`), true);
+    // Its Tink names it so, and shows it.
+    await waitFor(() => page, `(() => { const c = document.querySelector('[data-card-id="c2"]'), i = c && c.querySelector("img"); return !!i && i.naturalWidth > 0 && !c.querySelector(".fw-missing"); })()`, 10000);
   });
   it("a stranger's web picture, clip and sound stay links until adopted, and a pop-out never gets hold of the tab", async () => {
     // The shared view keeps its own rules; its pop-out arrow is a plain link in a new tab.

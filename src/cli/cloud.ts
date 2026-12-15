@@ -12,8 +12,10 @@ import type { FieldStore } from "../engine/index.js";
 import {
   PUBLISH_LIMITS,
   PublishRefusal,
+  idOfBytes,
   parsePublished,
   publishedFiles,
+  renameFiles,
   toPublished,
   utf8Bytes,
   type PublishReport,
@@ -645,6 +647,7 @@ export async function openLink(store: FieldStore, link: string): Promise<string>
   let total = 0;
   const ids = publishedFiles(p).slice(0, PUBLISH_LIMITS.files);
   const mimeOf = new Map<string, string>();
+  const renamed = new Map<string, string>();
   for (const c of p.cards) for (const att of c.meta?.attachments ?? []) mimeOf.set(att.assetId, att.mimeType);
   for (const id of ids) {
     if (!ASSET_RE.test(id) || store.hasAsset(id)) continue;
@@ -660,17 +663,17 @@ export async function openLink(store: FieldStore, link: string): Promise<string>
     } catch {
       continue; // left missing
     }
-    // The id begins with the bytes' own hash: anything else is not that file.
-    if (createHash("sha256").update(bytes).digest("hex").slice(0, 10) !== id.slice(0, 10)) continue;
     total += bytes.byteLength;
+    const own = idOfBytes(id, sha256(bytes));
     try {
-      store.storeAssetExact(id, mimeOf.get(id) ?? "application/octet-stream", Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      store.storeAssetExact(own, mimeOf.get(id) ?? "application/octet-stream", Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      if (own !== id) renamed.set(id, own);
     } catch {
       // left missing
     }
   }
 
-  return store.importPublished(p, slug).id;
+  return store.importPublished(renameFiles(p, renamed), slug).id;
 }
 
 // ---------------------------------------------------------------------------------------------
