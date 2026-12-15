@@ -10,6 +10,7 @@ import {
   DEFAULT_CHAT_W,
   DEFAULT_TERM_H,
   DEFAULT_TERM_W,
+  VERSION,
   WIRE_KINDS,
 } from "../constants.js";
 import { BUTTON_SHAPES, FIELD_BACKDROPS, TEXT_BGS, TEXT_PRESETS, cleanProvenance, cleanTextStyle, isDarkBackdrop, nextBoxBorder, parseButton, parseFieldBackdrop } from "../types.js";
@@ -9359,6 +9360,8 @@ async function bootView(): Promise<void> {
 
 async function boot(): Promise<void> {
   applyTheme(themePref(), false);
+  // The version, small at the bottom right, in the free strip under every bar (template.html).
+  document.body.append(h("div", { id: "tinking-version", "aria-hidden": "true", text: `v${VERSION}` }));
   if (__SITE__ && viewing) return bootView();
   if (__SITE__) {
     noteTrail();

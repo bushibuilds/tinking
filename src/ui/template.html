@@ -847,6 +847,9 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .backdrop-actions .menu-seg{padding:0}
 .menu-note{font-size:11.5px;color:var(--text-muted)}
 html.phone .up-to{display:none}
+/* The version mark: white blended by difference inverts what is behind it; a mid-grey halo (black on
+   mid-grey, where the difference alone would vanish) keeps it seen on every ground. */
+#tinking-version{position:fixed;right:calc(var(--sr) + 6px);bottom:var(--sb);z-index:99;font:9px/6px var(--font-mono);color:#fff;mix-blend-mode:difference;text-shadow:0 0 1px #808080,0 0 2px #808080;pointer-events:none;user-select:none;-webkit-user-select:none}
 /* A search field's ✕ (kit.ts clearable): 44 px to press, only while there are words. */
 .srch{position:relative;display:flex;align-items:center;width:100%;min-width:0}
 .srch>input{flex:1;min-width:0;padding-right:40px!important}
