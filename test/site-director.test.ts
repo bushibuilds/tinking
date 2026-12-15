@@ -357,11 +357,11 @@ describe("Tink in the app's top-left pill", () => {
     assert.equal(nextTinkState("eureka", false, false), "eureka", "eureka ends on its own timer");
     assert.equal(nextTinkState("idle", false, false), "idle");
   });
-  it("is a small embedded button that opens the palette, named for what it does", () => {
+  it("is a small embedded button that opens the search, named for what it does", () => {
     const tpl = fs.readFileSync(path.join(import.meta.dirname, "../../src/ui/template.html"), "utf8");
     const btn = tpl.match(/<button id="tink-btn"[^>]*>/)?.[0] ?? "";
-    assert.match(btn, /aria-label="Search and commands"/);
-    assert.match(btn, /title="Search and commands"/);
+    assert.match(btn, /aria-label="Search"/);
+    assert.match(btn, /title="Search"/);
     assert.ok(!btn.includes("Tinking menu"));
     const img = tpl.match(/src="data:image\/webp;base64,([A-Za-z0-9+/=]+)"/);
     assert.ok(img, "the still is embedded");
@@ -369,8 +369,8 @@ describe("Tink in the app's top-left pill", () => {
     assert.ok(!tpl.includes("brand-dot"), "the blue dot is gone");
     assert.match(tpl, /prefers-reduced-motion:reduce\)\{\.tink-lean/);
     const app = fs.readFileSync(path.join(import.meta.dirname, "../../src/ui/app.ts"), "utf8");
-    // Tink opens search and commands; on a cloud Field it opens the account's menu, which ends with them.
-    assert.match(app, /tinkBtn\.addEventListener\("click", \(\) => \(__SITE__ && LIVE \? withChrome\(\(c\) => c\.openMenu\(tinkBtn\)\) : openPalette\(""\)\)\)/);
+    // Tink opens the search; on a cloud thought it opens the site's slide-out.
+    assert.match(app, /tinkBtn\.addEventListener\("click", \(\) => \(__SITE__ && LIVE \? slideOut\(tinkBtn\) : openPalette\(\)\)\)/);
     assert.match(app, /menuRow\("About Tinking", \(\) => window\.location\.assign\(__SITE_ABOUT__\)\)/);
     // "About Tinking" goes to / unless the site build is given another address (--about).
     const buildSite = fs.readFileSync(path.join(import.meta.dirname, "../../scripts/build-site.mjs"), "utf8");

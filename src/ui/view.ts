@@ -498,9 +498,13 @@ export function startView(t: ViewTarget, api: ViewApi): void {
     else fitNow();
   };
   // A hand on the Field stops a glide at once.
-  const stopGlide = () => stopTween("camera");
+  let moved = false;
+  const stopGlide = () => ((moved = true), stopTween("camera"));
   document.getElementById("canvas-viewport")?.addEventListener("pointerdown", stopGlide, true);
   document.getElementById("canvas-viewport")?.addEventListener("wheel", stopGlide, { capture: true, passive: true });
+  // The frame can get its size only after the thought opened (a slow page around it): until the reader
+  // moves the Field, a new size places the same Tink (or the whole thought) again, so it stays in sight.
+  window.addEventListener("resize", () => moved || show(at, true));
 
   if (phone() && n > 0) show(0, true);
   else show(-1, true);

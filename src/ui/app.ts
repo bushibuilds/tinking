@@ -2417,8 +2417,12 @@ function openStyle(src: StyleSrc, at: HTMLElement | null): void {
     const vw = window.innerWidth, vh = window.innerHeight;
     const r = at?.getBoundingClientRect() ?? { left: vw / 2 - 160, top: vh / 3, bottom: vh / 3 };
     const w = styleSheet.offsetWidth, hh = styleSheet.offsetHeight;
-    styleSheet.style.left = `${clamp(r.left, 8, vw - w - 8)}px`;
-    styleSheet.style.top = `${r.bottom + 6 + hh <= vh - 8 ? r.bottom + 6 : Math.max(8, r.top - 6 - hh)}px`;
+    // From the editor: beside it (right, else left) wherever there is room, else under or over it, so its text box stays in sight.
+    const ed = studioOpen ? studioPopover.getBoundingClientRect() : null;
+    const x = ed && (ed.right + 8 + w <= vw - 8 ? ed.right + 8 : ed.left - 8 - w >= 8 ? ed.left - 8 - w : null);
+    const b = ed ?? r;
+    styleSheet.style.left = `${x ?? clamp(r.left, 8, vw - w - 8)}px`;
+    styleSheet.style.top = `${x != null ? clamp(b.top, 8, vh - hh - 8) : b.bottom + 6 + hh <= vh - 8 ? b.bottom + 6 : Math.max(8, b.top - 6 - hh)}px`;
   }
   // The keyboard goes down while the sheet is open; the first control has the focus.
   styleSheet.querySelector<HTMLElement>(".ts-row button")?.focus({ preventScroll: true });
@@ -7408,7 +7412,7 @@ window.addEventListener("keydown", (e) => {
 
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
     e.preventDefault();
-    openPalette("");
+    openPalette();
     return;
   }
 
@@ -7513,7 +7517,7 @@ window.addEventListener("keydown", (e) => {
   const nothingOpen = !studioOpen && !document.querySelector("dialog[open]");
   if (plainKey && nothingOpen && e.key === "?") {
     e.preventDefault();
-    openPalette(SHORTCUTS_QUERY);
+    openShortcuts();
     return;
   }
   if (plainKey && !e.shiftKey && nothingOpen) {
@@ -7906,9 +7910,6 @@ function applyTheme(t: ThemePref, save = true): void {
 darkQuery.addEventListener("change", () => {
   if (themePref() === "system" && transport.mode !== "mcp") applyTheme("system", false);
 });
-function toggleTheme(): void {
-  applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
-}
 
 // ---- The Field's backdrop (solid colour or uploaded image, no dots) ----
 let shownBackdropSig = "";
@@ -8163,7 +8164,7 @@ function openFieldMenu(): void {
     ...(__SITE__ && LIVE ? [] : [...(__SITE__ && window.__tinkingChrome ? window.__tinkingChrome.accountRows(closeFieldMenu) : []), list, menuRow("New thought", () => void newField()), menuRow("Portal to another thought…", () => void createFieldPortalCard()), sep()]),
     h("div", { class: "menu-label", text: __SITE__ && LIVE && isMember() ? `This thought: ${title}, shared with you by @${LIVE.h}` : `This thought: ${title}` }),
     ...(__SITE__ && LIVE && isMember() ? [] : [menuRow("Rename", () => void renameField())]),
-    ...(__SITE__ && LIVE ? (isMember() ? [] : [shareRow()]) : [menuRow("Duplicate", () => void duplicateField())]),
+    ...(__SITE__ && LIVE ? (isMember() ? [] : [shareRow(), menuRow("Portal to another thought…", () => void createFieldPortalCard())]) : [menuRow("Duplicate", () => void duplicateField())]),
     ...(__SITE__ && !LIVE && window.__tinkingChrome ? window.__tinkingChrome.keepRows(closeFieldMenu) : []),
     menuRow("Download", () => downloadField()),
     ...publishRows(),
@@ -8214,28 +8215,26 @@ function withChrome(run: (c: ChromeApi) => void): void {
   if (!__SITE__ || !LIVE) return;
   void loadChrome().then(() => run(window.__tinkingChrome!), (e) => showToast(String(e instanceof Error ? e.message : e)));
 }
-function shareRow(): HTMLElement {
-  return menuRow("Share…", () => withChrome((c) => c.openShare()));
+/** The thought menu's and More's row for who can see it (the status chip beside the name does the same). */
+function shareRow(row = menuRow): HTMLElement {
+  return row("Who can see this…", () => withChrome((c) => c.openShare()));
 }
-let btnShare: HTMLButtonElement | null = null;
 function setupChrome(): void {
   if (!__SITE__ || !LIVE) return;
-  // Beside the Field's name: Share (the owner's; a phone has it in ⋯).
-  btnShare = h("button", { id: "btn-share", class: "btn desktop-only", type: "button", title: "Who can see this thought, and its links", "aria-haspopup": "dialog", text: "Share" });
-  btnShare.classList.add("hidden");
-  btnShare.addEventListener("click", () => withChrome((c) => c.openShare()));
-  btnField.after(btnShare);
+  // Beside the thought's name: who can see it (a chip) and Copy link, drawn by chrome.ts.
+  const status = h("span", { id: "cloud-status" });
+  btnField.after(status);
   const onChange = () => {
-    btnShare!.classList.toggle("hidden", liveInfo.role !== "owner");
     document.documentElement.classList.toggle("tk-member", isMember());
     window.__tinkingChrome?.changed();
     renderAll();
   };
   liveInfo.onChange = onChange;
   onChange();
-  document.getElementById("tink-btn")?.setAttribute("aria-label", "Your account, and search");
-  document.getElementById("tink-btn")?.setAttribute("title", "Your account, and search");
-  document.getElementById("tink-btn")?.setAttribute("aria-haspopup", "true");
+  // The mark at the top left: the site's slide-out (the same on every cloud page).
+  tinkBtn?.setAttribute("aria-label", "Menu");
+  tinkBtn?.setAttribute("title", "Menu");
+  tinkBtn?.setAttribute("aria-haspopup", "dialog");
   withChrome((c) =>
     c.setup({
       live: LIVE!,
@@ -8245,10 +8244,29 @@ function setupChrome(): void {
       row: menuRow,
       ask,
       copy: copyTextToClipboard,
-      palette: () => openPalette(""),
-      themeRow: () => menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
+      status,
     }),
   );
+}
+
+/** The site's slide-out (/assets/menu.js, the service's), loaded on the first press. Without it the mark goes home. */
+let menuLoad: Promise<unknown> | null = null;
+function slideOut(btn: HTMLElement): void {
+  const w = window as unknown as { TinkingMenu?: { open(b: HTMLElement): void } };
+  menuLoad ??= new Promise((done, fail) => {
+    const el = h("script", { type: "module", src: "/assets/menu.js" });
+    el.onload = done;
+    el.onerror = fail;
+    document.head.append(el);
+  });
+  void menuLoad.then(() => {
+    if (!w.TinkingMenu) throw 0;
+    w.TinkingMenu.open(btn);
+  }).catch(() => {
+    menuLoad = null;
+    if (navigator.onLine) location.assign("/");
+    else showToast("The menu needs a connection.");
+  });
 }
 function publishRows(): HTMLElement[] {
   return __SITE__ || !window.__tinkingPublish ? [] : [window.__tinkingPublish.rows(currentField)];
@@ -8454,49 +8472,24 @@ function askCloud(field: string): void {
   }, () => {});
 }
 
-// ---- Command palette: Cmd-K, Ctrl-K, or the search button ----
-const SHORTCUTS_QUERY = "Keyboard shortcuts";
+// ---- Search: Cmd-K, Ctrl-K, or the Search button. Only search: Tinks in this thought, then other thoughts ----
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 
-interface PaletteAction {
-  label: string;
-  keys?: string;
-  run: () => void;
-}
-
-function paletteActions(): PaletteAction[] {
-  const paused = Boolean(snapshot.doc.autoDispatchPaused);
-  return [
-    { label: "New Tink", keys: "N", run: newCardInView },
-    { label: "New chat", keys: "C", run: () => void createChatCard() },
-    { label: "Pull Tink from Collective or your thoughts", keys: "P", run: () => openPullTinkDialog() },
-    { label: "Import from Apple Notes", run: () => openAppleNotesDialog(null) },
-    { label: voiceRecorder.active ? "Stop voice note recording" : "Record voice note", run: () => void toggleVoiceRecording(null) },
-    { label: sketchDrawMode ? "Exit freehand drawing mode" : "Draw freehand", keys: "D", run: () => setSketchDrawMode(!sketchDrawMode) },
-    { label: "Drop 3D spinning Tink (.glb)", run: () => void drop3dTinkMascot(null) },
-    { label: "Portal to another thought", run: () => void createFieldPortalCard() },
-    { label: "New box", keys: "B", run: toggleBoxDraw },
-    { label: "Connect Tinks (show 4-side ports)", keys: "W", run: () => setWireConnectMode(!wireConnectMode) },
-    { label: "New thought", run: () => (__SITE__ && LIVE ? withChrome((c) => c.newField()) : void newField()) },
-    ...(__SITE__ && LIVE && isMember() ? [] : [{ label: "Rename thought", run: () => void renameField() }]),
-    { label: "Fit everything in view", keys: "F", run: () => fitAll(true) },
-    { label: "Tidy spacing", keys: "Shift T", run: () => void runTidy(false) },
-    { label: "Lock or unlock the selected Tink", keys: "L", run: lockSelected },
-    { label: "Undo", keys: `${MOD} Z`, run: undo },
-    { label: "Redo", keys: `${MOD} Shift Z`, run: redo },
-    { label: "Toggle theme", run: toggleTheme },
-    ...(__SITE__ ? [] : [{ label: paused ? "Resume auto-run" : "Pause auto-run", run: toggleAutoRun }]),
-    ...(__SITE__ ? [{ label: "Connect AI", run: openInstallDialog }] : []),
-    { label: "Open a thought file", run: openFieldFile },
-    ...(__SITE__ ? [] : [{ label: "Load demo in a new thought", run: () => void loadDemo() }]),
-    // No keyboard on a phone: no shortcuts to list.
-    ...(coarse() ? [] : [{ label: SHORTCUTS_QUERY, keys: "?", run: () => openPalette(SHORTCUTS_QUERY) }]),
-  ];
-}
-
-const OTHER_SHORTCUTS: Array<[string, string]> = [
-  ["Search Tinks and actions", `${MOD} K`],
-  ["New Tink where you double-click", "Double-click"],
+/** The keys, for "?" and More's Keyboard shortcuts. */
+const SHORTCUTS: Array<[string, string]> = [
+  ["Search", `${MOD} K`],
+  ["New Tink", "N"],
+  ["New Tink there", "Double-click"],
+  ["New chat", "C"],
+  ["Pull Tink", "P"],
+  ["Draw freehand", "D"],
+  ["New box", "B"],
+  ["Connect Tinks", "W"],
+  ["Fit everything in view", "F"],
+  ["Tidy spacing", "Shift T"],
+  ["Lock or unlock the selected Tink", "L"],
+  ["Undo", `${MOD} Z`],
+  ["Redo", `${MOD} Shift Z`],
   ["Commands in a Tink", "/ on the first line"],
   ["Save the Tink you are editing", `${MOD} Enter`],
   ["Close without losing the draft", "Esc"],
@@ -8504,199 +8497,155 @@ const OTHER_SHORTCUTS: Array<[string, string]> = [
   ["Delete the selection", "Delete"],
   ["Pan around", "Space + drag"],
   ["Reverse the selected wire", "R"],
+  ["These shortcuts", "?"],
 ];
 
-interface PaletteRow {
-  el: HTMLElement;
-  run?: () => void;
+function openShortcuts(): void {
+  if (document.querySelector("dialog.shortcuts")) return;
+  const done = h("button", { type: "button", class: "btn", text: "Done" });
+  const dlg = h("dialog", { class: "fw-dialog palette shortcuts", "aria-labelledby": "keys-t" },
+    h("div", { class: "dialog-head" }, h("span", { id: "keys-t", text: "Keyboard shortcuts" }), done),
+    h("div", { class: "palette-list" }, ...SHORTCUTS.map(([what, keys]) => h("div", { class: "palette-row static" }, h("span", { class: "palette-label", text: what }), h("kbd", { text: keys })))));
+  done.addEventListener("click", () => dlg.close());
+  dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  done.focus();
 }
 
 let palette: HTMLDialogElement | null = null;
 
-function openPalette(initial: string): void {
-  if (palette) {
-    const input = palette.querySelector<HTMLInputElement>("input");
-    if (input) {
-      input.value = initial;
-      input.dispatchEvent(new Event("input"));
-      input.focus();
-    }
-    return;
-  }
+/** A Tink's face in the results: its picture when it has one. */
+function faceOf(id: string): HTMLElement | null {
+  const a = spatialIndex.cardById.get(id)?.meta?.attachments?.find((x) => x.mimeType.startsWith("image/"));
+  const src = a && transport.getAssetUrl(a.assetId);
+  return src ? h("img", { class: "palette-face", src, alt: "", loading: "lazy" }) : null;
+}
+
+function openPalette(): void {
+  if (palette) return void palette.querySelector("input")?.focus();
   closeFieldMenu();
   closePopover();
   const input = h("input", {
     class: "palette-input",
     type: "search",
-    placeholder: "Search Tinks, thoughts and actions",
-    "aria-label": "Search Tinks, thoughts and actions",
+    placeholder: "Search this thought and your others",
+    "aria-label": "Search Tinks and thoughts",
     autocomplete: "off",
     role: "combobox",
     "aria-controls": "palette-list",
     "aria-expanded": "true",
   });
-  input.value = initial;
   const list = h("div", { class: "palette-list", id: "palette-list", role: "listbox", "aria-label": "Results" });
-  const dlg = h("dialog", { class: "fw-dialog palette", "aria-label": "Command palette" }, clearable(input as HTMLInputElement), list);
-  let rows: PaletteRow[] = [];
+  const dlg = h("dialog", { class: "fw-dialog palette", "aria-label": "Search" }, clearable(input as HTMLInputElement), list);
+  let rows: Array<{ el: HTMLElement; run: () => void }> = [];
   let active = 0;
-  let cardResults: Array<{ field: string; cardId: string; x: number; y: number; snippet: string }> = [];
-  let searchSeq = 0;
-  let searchTimer: number | null = null;
+  let hits: Array<{ field: string; cardId: string; x: number; y: number; snippet: string }> = [];
+  /** The words those hits answer: none are shown for other words (still being asked). */
+  let hitsFor = "";
+  let seq = 0;
+  let timer = 0;
 
   const setActive = (i: number) => {
-    if (rows.length === 0) return;
+    if (!rows.length) return;
     active = (i + rows.length) % rows.length;
     rows.forEach((r, j) => r.el.classList.toggle("active", j === active));
-    rows[active].el.scrollIntoView({ block: "nearest" });
-    input.setAttribute("aria-activedescendant", rows[active].el.id);
+    rows[active]!.el.scrollIntoView({ block: "nearest" });
+    input.setAttribute("aria-activedescendant", rows[active]!.el.id);
   };
-  const section = (title: string) => list.append(h("div", { class: "palette-section", text: title }));
-  const addRow = (label: string, hint: string, run?: () => void, sub?: string) => {
-    const el = h(
-      "div",
-      { class: `palette-row${run ? "" : " static"}`, role: "option", id: `pal-${rows.length}` },
-      h("span", { class: "palette-label", text: label }),
-      sub ? h("span", { class: "palette-sub", text: sub }) : null,
-      hint ? h("kbd", { text: hint }) : null,
-    );
-    const idx = rows.length;
-    if (run) {
-      el.addEventListener("click", () => {
-        closePaletteDialog();
-        run();
-      });
-      el.addEventListener("pointermove", () => {
-        if (active !== idx) setActive(idx);
-      });
-    }
+  const go = (run: () => void) => (dlg.close(), run());
+  const addRow = (label: string, run: () => void, face: HTMLElement | null = null, sub = "") => {
+    const el = h("div", { class: "palette-row", role: "option", id: `pal-${rows.length}` }, face, h("span", { class: "palette-label", text: label }), sub ? h("span", { class: "palette-sub", text: sub }) : null);
+    const i = rows.length;
+    el.addEventListener("click", () => go(run));
+    el.addEventListener("pointermove", () => active !== i && setActive(i));
     rows.push({ el, run });
     list.append(el);
   };
+  const section = (title: string) => list.append(h("div", { class: "palette-section", text: title }));
 
   const render = () => {
     const q = input.value.trim().toLowerCase();
     list.replaceChildren();
     rows = [];
-    if (q === SHORTCUTS_QUERY.toLowerCase()) {
-      section(SHORTCUTS_QUERY);
-      for (const a of paletteActions()) if (a.keys && a.label !== SHORTCUTS_QUERY) addRow(a.label, a.keys, a.run);
-      for (const [label, keys] of OTHER_SHORTCUTS) addRow(label, keys);
-      setActive(0);
-      return;
+    if (!q) return void list.append(h("div", { class: "menu-empty", text: "Type to search Tinks." }));
+    const shown = hitsFor === q ? hits : [];
+    const here = shown.filter((r) => r.field === currentField);
+    if (here.length) {
+      section("In this thought");
+      for (const r of here) addRow(r.snippet, () => centerOn(r.x, r.y, r.cardId), faceOf(r.cardId));
     }
-    const actions = paletteActions().filter((a) => !q || a.label.toLowerCase().includes(q));
-    if (actions.length) {
-      section("Actions");
-      for (const a of actions) addRow(a.label, a.keys ?? "", a.run);
+    // Other thoughts: by name (on a cloud thought, the account's), then where a Tink matches.
+    const named = __SITE__ && LIVE
+      ? (window.__tinkingChrome?.thoughts() ?? []).filter((t) => !t.here && t.title.toLowerCase().includes(q)).map((t) => ({ title: t.title, run: () => location.assign(t.url), sub: "" }))
+      : allFields().filter((f) => f !== currentField && (fieldTitle(f).toLowerCase().includes(q) || f.includes(q))).map((f) => ({ title: fieldTitle(f), run: () => switchField(f), sub: "" }));
+    const elsewhere = shown.filter((r) => r.field !== currentField).map((r) => ({
+      title: r.snippet,
+      sub: fieldTitle(r.field),
+      run: () => ((pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y }), switchField(r.field)),
+    }));
+    if (named.length + elsewhere.length) {
+      section("Other thoughts");
+      for (const t of [...named.slice(0, 8), ...elsewhere]) addRow(t.title, t.run, null, t.sub);
     }
-    const fields = allFields().filter((f) => q && (fieldTitle(f).toLowerCase().includes(q) || f.toLowerCase().includes(q))).slice(0, 8);
-    if (fields.length) {
-      section("Thoughts");
-      for (const f of fields) addRow(fieldTitle(f), f === currentField ? "open" : "", () => f !== currentField && switchField(f));
-    }
-    if (cardResults.length) {
-      section("Tinks");
-      for (const r of cardResults) {
-        addRow(r.snippet, "", () => {
-          if (r.field === currentField) centerOn(r.x, r.y, r.cardId);
-          else {
-            pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y };
-            switchField(r.field);
-          }
-        }, r.field === currentField ? undefined : fieldTitle(r.field));
-      }
-    }
-    if (rows.length === 0) list.append(h("div", { class: "menu-empty", text: q ? "Nothing matches yet" : "Type to search" }));
+    if (!rows.length && (hitsFor === q || q.length < 2)) list.append(h("div", { class: "menu-empty" }, h("b", { text: "Nothing matches." }), h("br"), "Try other words."));
     setActive(0);
   };
 
   const search = () => {
     const q = input.value.trim();
-    const seq = ++searchSeq;
-    if (q.length < 2 || q.toLowerCase() === SHORTCUTS_QUERY.toLowerCase()) {
-      cardResults = [];
+    const n = ++seq;
+    const ql = q.toLowerCase();
+    if (q.length < 2) return void ((hits = []), (hitsFor = ql), render());
+    // An older engine: this thought only.
+    const ask = engineHasUx()
+      ? transport.call({ action: "search", field: currentField, query: q, limit: 20 }).then((r) => (Array.isArray(r.results) ? (r.results as typeof hits) : []))
+      : Promise.resolve([...spatialIndex.cardById.values()].filter((c) => c.text.toLowerCase().includes(ql)).slice(0, 20).map((c) => ({ field: currentField, cardId: c.id, x: c.x, y: c.y, snippet: c.text })));
+    void ask.then((res) => {
+      if (n !== seq || palette !== dlg) return;
+      hits = res.map((r) => ({ ...r, snippet: (r.snippet || "").replace(/\s+/g, " ").slice(0, 90) }));
+      hitsFor = ql;
       render();
-      return;
-    }
-    if (!engineHasUx()) {
-      // Older engine: search the open Field only.
-      const ql = q.toLowerCase();
-      const out: typeof cardResults = [];
-      for (const c of spatialIndex.cardById.values()) {
-        if (c.text.toLowerCase().includes(ql)) {
-          out.push({ field: currentField, cardId: c.id, x: c.x, y: c.y, snippet: snippetOf(c.text, ql) });
-          if (out.length >= 20) break;
-        }
-      }
-      cardResults = out;
-      render();
-      return;
-    }
-    void transport
-      .call({ action: "search", field: currentField, query: q, limit: 20 })
-      .then((reply) => {
-        if (seq !== searchSeq || !palette) return;
-        const res = Array.isArray(reply.results) ? (reply.results as typeof cardResults) : [];
-        cardResults = res.map((r) => ({ ...r, snippet: (r.snippet || "").replace(/\s+/g, " ").slice(0, 90) }));
-        render();
-      })
-      .catch(() => {
-        // Search is optional; the palette still lists actions.
-      });
+    }, () => {});
   };
 
   input.addEventListener("input", () => {
     render();
-    if (searchTimer !== null) window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(search, 160);
+    window.clearTimeout(timer);
+    timer = window.setTimeout(search, 160);
   });
   input.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Escape") {
       // A search input clears itself on Esc and keeps the dialog open; Esc closes here.
       e.preventDefault();
-      closePaletteDialog();
+      dlg.close();
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       setActive(active + (e.key === "ArrowDown" ? 1 : -1));
     } else if (e.key === "Enter") {
       e.preventDefault();
       const r = rows[active];
-      if (r?.run) {
-        closePaletteDialog();
-        r.run();
-      }
+      if (r) go(r.run);
     }
   });
   dlg.addEventListener("close", () => {
-    if (searchTimer !== null) window.clearTimeout(searchTimer);
+    window.clearTimeout(timer);
     dlg.remove();
     if (palette === dlg) palette = null;
   });
-  dlg.addEventListener("click", (e) => {
-    if (e.target === dlg) closePaletteDialog();
-  });
+  dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
   document.body.append(dlg);
   palette = dlg;
   render();
   dlg.showModal();
   input.focus();
-  if (initial) search();
+  // A cloud thought: the account's thoughts, for "Other thoughts".
+  if (__SITE__ && LIVE) void window.__tinkingChrome?.fetchThoughts().then(() => palette === dlg && render());
 }
 
-function closePaletteDialog(): void {
-  palette?.close();
-}
-
-function snippetOf(text: string, q: string): string {
-  const flat = text.replace(/\s+/g, " ");
-  const i = flat.toLowerCase().indexOf(q);
-  const start = Math.max(0, i - 30);
-  return (start > 0 ? "…" : "") + flat.slice(start, start + 90);
-}
-
-btnSearch.addEventListener("click", () => openPalette(""));
+btnSearch.addEventListener("click", openPalette);
 
 // ---- A phone's dock (phone-dock.ts): what it reads and what its buttons do ----
 if (!viewing) {
@@ -8814,10 +8763,11 @@ if (!viewing) {
         ...(stepsWaiting ? [row(`Send ${stepsWaiting} step${stepsWaiting === 1 ? "" : "s"} to agent`, sendSteps)] : []),
         ...(attachable ? [row("Attach the selection to your next prompt", attachSelection)] : []),
         ...(__SITE__ ? [] : [row("Open the demo in a new thought", () => void loadDemo())]),
-        ...(__SITE__ && LIVE ? (isMember() ? [] : [sep(), row("Share…", () => withChrome((c) => c.openShare()))]) : publishRows()),
+        ...(__SITE__ && LIVE ? [sep(), ...(isMember() ? [] : [shareRow(row)]), row("Copy link", () => withChrome((c) => c.copyLink()))] : publishRows()),
         sep(),
         ...(__SITE__ && LIVE && isMember() ? [] : [backdropRow(close)]),
         ...(__SITE__ ? [row("Docs", () => window.location.assign("/docs/"))] : []),
+        ...(coarse() ? [] : [row("Keyboard shortcuts", openShortcuts)]),
         menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
       ];
     },
@@ -8829,7 +8779,7 @@ if (!viewing) {
       else if (what === "redo") redo();
       else if (what === "tidy") void runTidy(Boolean((window.event as MouseEvent | undefined)?.shiftKey));
       else if (what === "make") makeKind(one);
-      else if (what === "search") openPalette("");
+      else if (what === "search") openPalette();
       else if (what === "edit") actEdit.click();
       else if (what === "wire") actWire.click();
       else if (what === "attach") openMediaDialog(one);
@@ -9216,8 +9166,8 @@ function setTinkState(busy: boolean): void {
   }
 }
 if (tinkBtn) {
-  // A cloud Field: Tink opens the account's menu (with Search and commands in it); elsewhere the palette.
-  tinkBtn.addEventListener("click", () => (__SITE__ && LIVE ? withChrome((c) => c.openMenu(tinkBtn)) : openPalette("")));
+  // A cloud thought: the mark opens the site's slide-out; elsewhere it searches.
+  tinkBtn.addEventListener("click", () => (__SITE__ && LIVE ? slideOut(tinkBtn) : openPalette()));
   const lean = tinkBtn.querySelector<HTMLElement>(".tink-lean");
   const pill = document.getElementById("pill-top-left");
   // He leans toward the pointer only while it is over this pill: no listener anywhere else.
