@@ -184,7 +184,11 @@ button.btn.danger:hover{background:var(--danger-soft)}
 button.btn:disabled{opacity:0.48;cursor:default}
 .zoom-readout{font:500 11px var(--font-mono);color:var(--ink-soft);min-width:42px;text-align:center;border:0;background:transparent;padding:4px 5px;border-radius:999px;cursor:pointer}
 .zoom-readout:hover{background:var(--chrome-hover);color:var(--ink)}
-#canvas-viewport{position:fixed;inset:0;overflow:hidden;cursor:grab;background-color:var(--field-bg,#ffffff);background-position:center;background-repeat:no-repeat;background-size:cover}
+#canvas-viewport{position:fixed;inset:0;overflow:hidden;cursor:grab;background:var(--bdi,none) center/cover no-repeat var(--field-bg,#ffffff)}
+#canvas-viewport[data-fit=contain]{background-size:contain}
+#canvas-viewport[data-fit=tiled]{background-repeat:repeat;background-position:0 0;background-size:auto}
+#canvas-viewport[data-fit=framed]{background-image:none}
+#canvas-viewport[data-fit=framed]::before{content:"";position:absolute;inset:24px;border:1px solid var(--rule);background:var(--bdi) center/contain no-repeat;pointer-events:none}
 /* The page owns every touch in the Field. Its scrollers keep a finger's scroll: that rule is made from SCROLLERS in app.ts. */
 *{touch-action:pan-x pan-y}
 #canvas-viewport,#canvas-viewport *{touch-action:none;-webkit-touch-callout:none}
@@ -835,6 +839,8 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .fw-typo-bar .ts-color{width:20px;height:20px;margin-left:2px}
 .studio-typo .ts-color{width:18px;height:18px}
 .backdrop-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.backdrop-actions .menu-seg{padding:0}
+.menu-note{font-size:11.5px;color:var(--text-muted)}
 .menu-typo{display:flex;flex-direction:column;gap:5px;padding:6px 10px 8px}
 #studio-popover.tight .studio-typo{display:none}
 .studio-hint{font-size:12px;line-height:1.4;color:var(--text-secondary);min-height:17px}

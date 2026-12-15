@@ -1,6 +1,6 @@
 import { PAUSED_HELD_NOTICE } from "../engine/runtime.js";
 import { agentGuide } from "../engine/guide.js";
-import { BOX_BORDER_CHOICES, FIELD_BACKDROPS, parseFieldBackdrop, type TextStyle } from "../types.js";
+import { BACKDROP_FITS, BOX_BORDER_CHOICES, FIELD_BACKDROPS, parseFieldBackdrop, type TextStyle } from "../types.js";
 import { listMediaForStep } from "../engine/ai-media.js";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -1580,7 +1580,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         x: z.number().optional(),
         y: z.number().optional(),
         backdrop: z.boolean().optional(),
-        fit: z.enum(["cover", "contain"]).optional(),
+        fit: z.enum(BACKDROP_FITS).optional(),
       },
       _meta: APP_ONLY_META,
     },

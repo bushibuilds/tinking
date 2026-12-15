@@ -560,8 +560,6 @@ function flushPendingSyncs(): void {
   }
 }
 
-let lastAppliedBgZoom = -1;
-let lastAppliedBgHidden = false;
 let lastReadoutPct = -1;
 let viewportWidth = window.innerWidth || 1280;
 let viewportHeight = window.innerHeight || 800;
@@ -623,21 +621,7 @@ function applyCameraTransform(): void {
   world.style.transform = `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})`;
   frameVectorLayers();
   noteZoomChanging();
-  const step = 24 * camera.zoom;
-  const hideDots = step < 7.5;
-  if (hideDots !== lastAppliedBgHidden) {
-    lastAppliedBgHidden = hideDots;
-    viewport.style.backgroundImage = hideDots ? "none" : "";
-  }
-  if (!hideDots) {
-    if (Math.abs(camera.zoom - lastAppliedBgZoom) > 1e-5) {
-      lastAppliedBgZoom = camera.zoom;
-      viewport.style.backgroundSize = `${step}px ${step}px`;
-    }
-    const bx = ((camera.x % step) + step) % step;
-    const by = ((camera.y % step) + step) % step;
-    viewport.style.backgroundPosition = `${bx}px ${by}px`;
-  }
+  // The backdrop is fixed to the screen: the camera never moves or scales it.
   const pct = Math.round(camera.zoom * 100);
   if (pct !== lastReadoutPct) {
     lastReadoutPct = pct;
@@ -7941,12 +7925,16 @@ function toggleTheme(): void {
 
 // ---- The Field's backdrop (solid colour or uploaded image, no dots) ----
 let shownBackdropSig = "";
+const stillQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+/** An animated picture: it stays still (its own colour) while the device asks for less motion. */
+const stillGif = (id: string | undefined) => stillQuery.matches && /\.gif$/i.test(id ?? "");
+stillQuery.addEventListener("change", () => applyBackdrop());
 function applyBackdrop(): void {
   const bd = snapshot.doc.backdrop;
   const color = bd?.color ?? "";
   const assetId = bd?.assetId ?? "";
-  const fit = bd?.fit === "contain" ? "contain" : "cover";
-  const url = assetId ? (transport.getAssetUrl(assetId) ?? "") : "";
+  const fit = bd?.fit ?? "cover";
+  const url = assetId && !stillGif(assetId) ? (transport.getAssetUrl(assetId) ?? "") : "";
   const sig = `${color}|${url}|${fit}`;
   if (sig === shownBackdropSig) return;
   shownBackdropSig = sig;
@@ -7962,13 +7950,22 @@ function applyBackdrop(): void {
     delete root.dataset.backdrop;
     delete root.dataset.bgimg;
   }
+  // Fixed to the screen (template.html): Fill, Fit, Framed, or Tiled at the picture's own size.
+  viewport.style.backgroundSize = "";
   if (url) {
-    const safe = url.replace(/["\\\n\r]/g, "");
-    viewport.style.backgroundImage = `url("${safe}")`;
-    viewport.style.backgroundSize = fit;
+    viewport.style.setProperty("--bdi", `url("${url.replace(/["\\\n\r]/g, "")}")`);
+    viewport.dataset.fit = fit;
+    if (fit === "tiled") {
+      const img = new Image();
+      img.onload = () => {
+        const d = window.devicePixelRatio || 1;
+        if (shownBackdropSig === sig) viewport.style.backgroundSize = `${img.naturalWidth / d}px ${img.naturalHeight / d}px`;
+      };
+      img.src = url;
+    }
   } else {
-    viewport.style.backgroundImage = "";
-    viewport.style.backgroundSize = "";
+    viewport.style.removeProperty("--bdi");
+    delete viewport.dataset.fit;
   }
   if (isMacroMode) scheduleViewportFrame();
 }
@@ -8074,25 +8071,25 @@ function backdropRow(onDone?: () => void): HTMLElement {
     up.addEventListener("click", () => pickBackdropImage(onDone));
     actions.append(up);
     if (curBd?.assetId) {
-      const fitBtn = h("button", {
-        type: "button",
-        class: "seg-btn",
-        text: curBd.fit === "contain" ? "Fit" : "Cover",
-        title: "Switch between full-bleed cover and fitted image",
-        "aria-pressed": String(curBd.fit === "contain"),
-      });
-      fitBtn.addEventListener("click", () => {
-        const nextFit = curBd.fit === "contain" ? "cover" : "contain";
-        setBackdrop({ color: curBd.color, assetId: curBd.assetId, fit: nextFit });
-        syncImgActions();
-      });
       const clr = h("button", { type: "button", class: "seg-btn", text: "Clear image" });
       clr.addEventListener("click", () => {
         setBackdrop(null);
         press(none);
         syncImgActions();
       });
-      actions.append(fitBtn, clr);
+      actions.append(clr);
+      // How the picture is shown: Fill (cover), Fit, Framed, Tiled.
+      const fits = h("div", { class: "menu-seg", role: "group", "aria-label": "Show the picture" });
+      for (const [f, label] of [["cover", "Fill"], ["contain", "Fit"], ["framed", "Framed"], ["tiled", "Tiled"]] as const) {
+        const b = h("button", { type: "button", class: "seg-btn", text: label, "aria-pressed": String((curBd.fit ?? "cover") === f) });
+        b.addEventListener("click", () => {
+          setBackdrop({ color: curBd.color, assetId: curBd.assetId, fit: f });
+          syncImgActions();
+        });
+        fits.append(b);
+      }
+      actions.append(fits);
+      if (stillGif(curBd.assetId)) actions.append(h("p", { class: "menu-note", text: "Animated backgrounds stay still while your device asks for less motion." }));
     }
   };
   syncImgActions();

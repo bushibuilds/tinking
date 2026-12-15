@@ -4,6 +4,7 @@ import {
   applyHostStyleVariables,
 } from "@modelcontextprotocol/ext-apps";
 import type {
+  BackdropFit,
   EnrichedFieldSnapshot,
   FieldDocument,
   FieldStroke,
@@ -141,7 +142,7 @@ export interface SyncPayload {
   paused?: boolean;
   cancelActive?: boolean;
   defaults?: Record<string, { model?: string; effort?: string }>;
-  backdrop?: string | { color?: string; assetId?: string; fit?: "cover" | "contain" } | null;
+  backdrop?: string | { color?: string; assetId?: string; fit?: BackdropFit } | null;
   message?: string;
   messageId?: string;
   text?: string;
@@ -173,7 +174,7 @@ export interface UploadAssetPayload {
   x?: number;
   y?: number;
   backdrop?: boolean;
-  fit?: "cover" | "contain";
+  fit?: BackdropFit;
 }
 
 export interface UnfurlPayload {

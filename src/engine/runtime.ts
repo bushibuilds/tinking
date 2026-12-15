@@ -13,7 +13,7 @@ import {
 } from "./host.js";
 import { sessionSaw } from "./run-sight.js";
 import { anchorOf, cleanDeep } from "./anchor.js";
-import { cleanBoxBorder, cleanCollaborator, cleanProvenance, cleanTextStyle, nextBoxBorder, parseFieldBackdrop } from "../types.js";
+import { cleanBoxBorder, cleanCollaborator, cleanProvenance, cleanTextStyle, nextBoxBorder, parseFieldBackdrop, type BackdropFit } from "../types.js";
 import {
   BRAND,
   CARD_COLORS,
@@ -6555,7 +6555,7 @@ export class FieldStore {
   /** Stores an uploaded image as the Field's backdrop without creating a Tink. */
   uploadBackdrop(
     fieldName: string,
-    input: { filename: string; mimeType: string; buffer: Buffer; fit?: "cover" | "contain" },
+    input: { filename: string; mimeType: string; buffer: Buffer; fit?: BackdropFit },
   ): AttachmentItem {
     if (!/^image\/(png|jpeg|webp|gif|avif)$/i.test(input.mimeType)) {
       throw new Error("A background must be a PNG, JPEG, WebP, GIF or AVIF picture.");
@@ -6565,7 +6565,8 @@ export class FieldStore {
     this.setBackdrop(fieldName, {
       color: old?.color ?? "#ffffff",
       assetId: asset.assetId,
-      ...(input.fit === "cover" || input.fit === "contain" ? { fit: input.fit } : {}),
+      // A new picture keeps the way the old one was shown, unless another is asked for.
+      ...((input.fit ?? old?.fit) ? { fit: input.fit ?? old!.fit } : {}),
     });
     return asset;
   }

@@ -114,6 +114,31 @@ describe("A Field has a backdrop of its own", () => {
     }
   });
 
+  it("shows its picture as Fill, Fit, Framed or Tiled: the new names are kept, published and read back, the old ones still work", () => {
+    const id = "0123456789-bg.png";
+    for (const fit of ["cover", "contain", "framed", "tiled"] as const) {
+      assert.deepEqual(parseFieldBackdrop({ color: "#111111", assetId: id, fit }), { color: "#111111", assetId: id, fit });
+    }
+    assert.deepEqual(parseFieldBackdrop({ color: "#111111", assetId: id, fit: "stretch" }), { color: "#111111", assetId: id }, "an unknown fit is Fill");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fw-backdrop-fit-"));
+    try {
+      const store = new FieldStore(dir);
+      const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+      const asset = store.uploadBackdrop("wall", { filename: "grain.png", mimeType: "image/png", buffer: png, fit: "tiled" });
+      store.putCard("wall", { id: "a", text: "hello", x: 0, y: 0 });
+      assert.deepEqual(store.load("wall").backdrop, { color: "#ffffff", assetId: asset.assetId, fit: "tiled" });
+      // Another picture keeps the way the last one was shown.
+      store.uploadBackdrop("wall", { filename: "grain2.png", mimeType: "image/png", buffer: png });
+      assert.equal(store.load("wall").backdrop?.fit, "tiled");
+      store.setBackdrop("wall", { color: "#222222", assetId: asset.assetId, fit: "framed" });
+      const reparsed = parsePublished(JSON.stringify(toPublished(store.load("wall")).field));
+      assert.deepEqual(reparsed.backdrop, { color: "#222222", assetId: asset.assetId, fit: "framed" }, "published and read back");
+      assert.deepEqual(publishedToDocument(reparsed).backdrop, reparsed.backdrop);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("round-trips Spatial Git provenance, collaborator handles, and cross-handle [[field:@handle/slug]] portals", () => {
     assert.equal(cleanCollaborator("@Alice-9"), "alice-9");
     assert.equal(cleanCollaborator("bad handle!"), undefined);
