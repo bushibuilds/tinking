@@ -2651,18 +2651,39 @@ function mediaImg(cls: string, src: string, alt: string, card: Card, handlers: R
   return img;
 }
 
-function mediaVideo(src: string, card: Card, handlers: RenderHandlers): HTMLVideoElement {
+export function mediaVideo(src: string, card: Card, handlers: RenderHandlers): HTMLVideoElement {
   const video = document.createElement("video");
   video.className = "fw-media-video";
   const auto = Boolean(card.meta?.videoAutoplay);
   video.muted = video.loop = video.autoplay = auto;
+  // Written as attributes, not only properties: an iPhone plays in place only with playsinline in the
+  // markup (webkit-playsinline for older ones), and lets a video start by itself only when it is muted there.
+  video.setAttribute("controls", "");
+  video.setAttribute("playsinline", "");
+  video.setAttribute("webkit-playsinline", "");
+  video.setAttribute("preload", "auto");
+  if (auto) {
+    video.setAttribute("muted", "");
+    video.setAttribute("autoplay", "");
+    video.setAttribute("loop", "");
+  }
   // Append #t=0.001 media fragment on HTTP(S) URLs so Safari/WebKit & Chromium decode frame 1 instead of painting black.
   const hasFrag = src.includes("#");
   const isBlobOrData = src.startsWith("blob:") || src.startsWith("data:");
   video.src = !auto && !hasFrag && !isBlobOrData ? `${src}#t=0.001` : src;
   video.controls = true;
   video.playsInline = true;
-  video.preload = "auto";
+  // A file this browser cannot play (a WebM on an iPhone) says so, instead of a black box that does nothing.
+  video.addEventListener("error", () => {
+    if (video.error?.code !== 4 || video.nextElementSibling?.classList.contains("fw-video-cannot")) return;
+    const note = document.createElement("div");
+    note.className = "fw-missing fw-video-cannot";
+    note.textContent = card.meta?.attachments?.some((a) => a.kind === "video" && (a.mimeType === "video/webm" || /\.webm$/i.test(a.name)))
+      ? "This video is WebM, which this browser cannot play. Open the Field in Chrome on a computer."
+      : "This browser cannot play this video.";
+    video.after(note);
+    handlers.onMediaLayoutChange?.(card.id);
+  });
 
   let primedFirstFrame = auto;
   video.addEventListener("loadedmetadata", () => {
