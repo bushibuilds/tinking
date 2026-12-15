@@ -548,18 +548,18 @@ function openShare(): void {
 // ---- Its own CSS, added once ----
 const CSS = `dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
 .menu>.menu-list{flex-shrink:0;max-height:min(300px,35vh)}
-.chrome-dialog .btn{min-height:36px;padding:6px 12px;font-size:13px}
+.chrome-dialog .btn{min-height:36px;padding:6px 12px}
 .chrome-dialog .chrome-x{min-height:30px;padding:3px 10px;font-weight:600}
 .chrome-row{display:flex;gap:8px;align-items:center}
 .chrome-row .dialog-input{flex:1;min-width:0}
 .chrome-acts{display:flex;flex-wrap:wrap;gap:8px}
 .chrome-a{display:inline-flex;align-items:center;text-decoration:none;color:var(--text-primary)}
-.chrome-a.primary{color:#fff}
+.chrome-a.primary{color:var(--void)}
 .chrome-vis{display:flex;flex-direction:column;gap:6px}
-.chrome-opt{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;padding:8px 11px;font-size:13px}
-.chrome-opt[aria-checked="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
+.chrome-opt{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:10px 14px;border-radius:14px;border-color:var(--chrome-border);line-height:1.3}
+.chrome-opt[aria-checked="true"]{border-color:var(--ink);background:var(--chrome-hover);color:var(--ink)}
 .chrome-opt-n{font-weight:700}
-.chrome-opt-w,.chrome-small,.chrome-field-m,.chrome-tile-m{font-size:12px;color:var(--text-secondary);line-height:1.4}
+.chrome-opt-w,.chrome-small,.chrome-field-m,.chrome-tile-m{font:400 12px/1.4 var(--font-sans);color:var(--ink-soft);white-space:normal}
 .chrome-opt[aria-checked="true"] .chrome-opt-w{color:inherit}
 .chrome-now{margin:0;font-size:13px;line-height:1.45}
 .chrome-note{margin:0;padding:9px 11px;border-radius:9px;background:var(--wash-peach);border:1px solid var(--wash-peach-border);font-size:13px;line-height:1.45}
@@ -571,14 +571,14 @@ const CSS = `dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-he
 .chrome-member-n{font-weight:650;font-size:13px}
 .chrome-member .btn{margin-left:auto}
 .chrome-check{display:flex;align-items:center;gap:9px;font-size:13px;cursor:pointer}
-.chrome-check input{width:16px;height:16px;margin:0;accent-color:var(--accent)}
+.chrome-check input{width:16px;height:16px;margin:0;accent-color:var(--ink)}
 .chrome-list{display:flex;flex-direction:column;gap:1px;max-height:min(420px,60dvh);overflow:auto}
 .chrome-field{display:flex;flex-direction:column;gap:1px;white-space:normal}
 .chrome-field-m{font-weight:400}
 .chrome-field-t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chrome-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;max-height:min(480px,60dvh);overflow:auto;padding:2px}
-.chrome-tile{display:flex;flex-direction:column;gap:4px;padding:10px 11px;border-radius:10px;border:1.5px solid var(--border-subtle);background:var(--bg-surface);color:var(--text-primary);text-decoration:none;min-height:44px}
-.chrome-tile:hover,.chrome-tile:focus-visible{border-color:var(--accent);outline:none}
+.chrome-tile{display:flex;flex-direction:column;gap:4px;padding:10px 11px;border-radius:14px;border:1px solid var(--chrome-border);background:transparent;color:var(--ink);text-decoration:none;min-height:44px}
+.chrome-tile:hover,.chrome-tile:focus-visible{border-color:var(--ink);outline:none}
 .chrome-tile-w{font-size:13px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .chrome-tile-t{font-weight:650;font-size:13px}
 .chrome-kv{display:flex;flex-direction:column;gap:2px;font-size:13px}

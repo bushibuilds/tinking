@@ -173,10 +173,12 @@ const DOCK = {
 const FIELDS: Record<string, unknown> = { touch: TOUCH, j9: J9, voice: VOICE_FIELD, wired: WIRED, dock: DOCK };
 
 // What a fine pointer measured on the page before this work (1280x800, mouse): nothing may change.
+// Since the Collective's look the pills are its .void-pill (5 px by 7 px around 34 px buttons) and
+// the dock is its dock (42 px buttons, 6 px by 8 px around them).
 const FINE_BEFORE = {
-  topLeft: [10, 10, 1260, 44],
-  dock: [450, 746, 380, 44],
-  button: 34,
+  topLeft: [10, 10, 1260, 46],
+  dock: [424, 734, 433, 56],
+  button: 42,
   checklist: [260, 106],
   checkbox: [15, 15],
   editor: [350, 227],
@@ -2515,9 +2517,9 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.ok(await js(`!!document.querySelector("#pill-top-right .tk-next")`, frame), "its walk is there");
     const pointerDock = `[document.documentElement.classList.contains("phone"), getComputedStyle(document.getElementById("phone-dock")).display, Math.round(document.querySelector("#phone-dock .btn").getBoundingClientRect().height), getComputedStyle(document.getElementById("phone-row")).display]`;
     await openApp(1280, 800, false);
-    assert.deepEqual(await js(pointerDock), [false, "flex", 34, "none"], "a mouse");
+    assert.deepEqual(await js(pointerDock), [false, "flex", 42, "none"], "a mouse");
     await openApp(1024, 768);
-    assert.deepEqual(await js(pointerDock), [false, "flex", 34, "none"], "a tablet held sideways");
+    assert.deepEqual(await js(pointerDock), [false, "flex", 42, "none"], "a tablet held sideways");
   });
 
   it("54. a long press on the Field: its small menu opens clear of the finger and of the Tinks when there is room; Escape and a tap outside close it", async () => {
