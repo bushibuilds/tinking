@@ -78,7 +78,7 @@ import {
   type CardScope,
   type ScopeMode,
 } from "./hints.js";
-import { arrowNav, ask, closePopover, h, openPopover, popoverAnchor } from "./kit.js";
+import { arrowNav, ask, clearable, closePopover, h, openPopover, popoverAnchor } from "./kit.js";
 import {
   ClientSpatialIndex,
   WIRE_SIDES,
@@ -6560,7 +6560,7 @@ function openPullTinkDialog(draftSpot?: { x: number; y: number }): void {
     syncTabs();
     body.append(scopeSeg);
   }
-  body.append(input, list);
+  body.append(clearable(input as HTMLInputElement), list);
   dlg.append(head, body);
   document.body.append(dlg);
   dlg.showModal();
@@ -7156,7 +7156,7 @@ function openAppleNotesDialog(
       h("div", {
         style: "display:flex;align-items:center;justify-content:space-between;gap:8px",
       }, h("span", { class: "dialog-label", text: "From macOS Apple Notes" }), importSelBtn),
-      searchInput,
+      clearable(searchInput as HTMLInputElement),
       statusLine,
       listWrap,
     ),
@@ -8132,7 +8132,7 @@ function openFieldMenu(): void {
   if (fields.length > 8) {
     filter = h("input", { class: "menu-filter", type: "search", placeholder: "Find a thought", "aria-label": "Find a thought" });
     filter.addEventListener("input", () => renderList(filter!.value.trim().toLowerCase()));
-    menu.append(filter);
+    menu.append(clearable(filter));
   }
   renderList("");
   const title = fieldTitle(currentField);
@@ -8517,7 +8517,7 @@ function openPalette(initial: string): void {
   });
   input.value = initial;
   const list = h("div", { class: "palette-list", id: "palette-list", role: "listbox", "aria-label": "Results" });
-  const dlg = h("dialog", { class: "fw-dialog palette", "aria-label": "Command palette" }, input, list);
+  const dlg = h("dialog", { class: "fw-dialog palette", "aria-label": "Command palette" }, clearable(input as HTMLInputElement), list);
   let rows: PaletteRow[] = [];
   let active = 0;
   let cardResults: Array<{ field: string; cardId: string; x: number; y: number; snippet: string }> = [];

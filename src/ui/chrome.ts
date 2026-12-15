@@ -13,7 +13,7 @@
 // A view or edit link's secret exists only in the answer that made it: it is kept in this page's memory for
 // as long as the page is open (to be copied again), never stored, and never shown once the page is gone.
 import type { AskOptions } from "./kit.js";
-import { arrowNav, h } from "./kit.js";
+import { arrowNav, clearable, h } from "./kit.js";
 import type { Visibility } from "./live.js";
 import type { FieldDocument } from "../types.js";
 import type { LocalEngine } from "./transport.js";
@@ -284,7 +284,7 @@ function openFields(): void {
   make.addEventListener("click", () => (close(), newField()));
   const list = h("div", { class: "chrome-list", role: "list", "aria-label": "Your thoughts" });
   const err = errLine();
-  body.append(h("div", { class: "chrome-row" }, find, make), list, err);
+  body.append(h("div", { class: "chrome-row" }, clearable(find as HTMLInputElement), make), list, err);
   list.append(h("div", { class: "menu-empty", text: "Loading…" }));
   const here = `${host!.live.h}/${host!.live.s}`;
   const draw = () => {

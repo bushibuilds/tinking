@@ -846,6 +846,12 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .backdrop-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .backdrop-actions .menu-seg{padding:0}
 .menu-note{font-size:11.5px;color:var(--text-muted)}
+/* A search field's ✕ (kit.ts clearable): 44 px to press, only while there are words. */
+.srch{position:relative;display:flex;align-items:center;width:100%;min-width:0}
+.srch>input{flex:1;min-width:0;padding-right:40px!important}
+.srch-x{position:absolute;right:0;top:50%;width:44px;height:44px;margin-top:-22px;border:0;background:none;color:var(--ink-soft);font-size:16px;cursor:pointer}
+.srch-x[hidden]{display:none}
+input[type=search]::-webkit-search-cancel-button{display:none}
 .studio-hint{font-size:12px;line-height:1.4;color:var(--text-secondary);min-height:17px}
 .studio-hint.tip{color:var(--text-muted)}
 #studio-textarea{width:100%;min-height:112px;max-height:280px;resize:vertical;padding:8px 9px;border-radius:8px;border:1.5px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font:15px/1.45 var(--font-sans);text-align:left;outline:none;user-select:text}
