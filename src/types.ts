@@ -45,9 +45,13 @@ export type MediaKind = "image" | "video" | "audio" | "model3d" | "document" | "
 export interface AttachmentItem {
   assetId: string;
   name: string;
+  /** The name as it was uploaded (Unicode and spaces kept; last part only, no control characters, NFC, ≤255): the file's label. */
+  originalName?: string;
   mimeType: string;
   sizeBytes: number;
   kind: MediaKind;
+  /** A picture's own words (EXIF/IPTC/XMP/PNG title, caption, keywords; never where or with what it was taken), one line, ≤500. */
+  about?: string;
   textExcerpt?: string;
   /** Normalized 0..1 peak amplitudes (e.g. 44 bars) for inline audio waveform display. */
   waveform?: number[];

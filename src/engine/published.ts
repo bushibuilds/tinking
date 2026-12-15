@@ -7,6 +7,7 @@
 // be a published Field are refused with one plain sentence (PublishRefusal).
 import { BRAND, CARD_COLORS, DEFAULT_AGENT_H, DEFAULT_CARD_H, DEFAULT_CHAT_H, DEFAULT_TERM_H, WIRE_KINDS } from "../constants.js";
 import { parseCard } from "./parser.js";
+import { originalFilename } from "./picture-about.js";
 import { fieldHeadline } from "./headline.js";
 import { anchorOf, cleanDeep } from "./anchor.js";
 import { cleanBoxBorder, cleanCollaborator, cleanProvenance, cleanTextStyle, parseFieldBackdrop, type BoxBorder, type TextStyle, type TinkProvenance } from "../types.js";
@@ -73,6 +74,7 @@ export interface PublishedFileRef {
 export interface PublishedAttachment {
   assetId: string;
   name: string;
+  originalName?: string;
   mimeType: string;
   sizeBytes: number;
   kind: MediaKind;
@@ -331,6 +333,9 @@ function cleanAttachments(v: unknown): PublishedAttachment[] {
       sizeBytes: Math.round(Math.min(a.sizeBytes, Number.MAX_SAFE_INTEGER)),
       kind: str(a.kind) && MEDIA_KINDS.has(a.kind) ? (a.kind as MediaKind) : "file",
     };
+    // The label as uploaded travels; a picture's `about` (words hidden in the file) does not.
+    const on = originalFilename(a.originalName);
+    if (on) item.originalName = on;
     const ex = cap(a.textExcerpt, L.excerpt);
     if (ex) item.textExcerpt = ex;
     if (Array.isArray(a.waveform)) {

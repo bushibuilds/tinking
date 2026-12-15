@@ -221,6 +221,7 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       visibility?: Visibility;
       runner?: { name: string; since: number } | null;
       runs?: Record<string, { s: string; name?: string }>;
+      cards?: Record<string, unknown>;
     };
     try {
       m = JSON.parse(String(data));
@@ -281,6 +282,12 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       // The owner's runner (src/cli/runner.ts): which computer is connected, and the runs asked for.
       liveInfo.runner = m.runner && typeof m.runner.name === "string" ? m.runner : null;
       liveInfo.runs = m.runs && typeof m.runs === "object" ? m.runs : {};
+      liveInfo.onChange?.();
+    } else if (m.t === "held") {
+      // Moderation: the Tinks the service holds, and its line for each (the whole list each time).
+      const held: Record<string, string> = {};
+      for (const [id, line] of Object.entries(m.cards ?? {})) if (typeof line === "string") held[id] = line.slice(0, 600);
+      liveInfo.held = held;
       liveInfo.onChange?.();
     } else if (m.t === "bye") {
       gone = m.why || "This thought is not here.";

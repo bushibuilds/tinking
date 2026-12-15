@@ -30,6 +30,8 @@ export const liveInfo = {
   runner: null as null | { name: string; since: number },
   /** Runs asked for, by Tink: asked, waiting (for a yes on the computer `name`), running. */
   runs: {} as Record<string, { s: string; name?: string }>,
+  /** The owner's page: Tinks the service holds (hidden from everyone else), each with the service's own line. */
+  held: {} as Record<string, string>,
 };
 
 /** A Tink that runs on a computer, on a cloud Field: its stamp, or null when its own status says it. */

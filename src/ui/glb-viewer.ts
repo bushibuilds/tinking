@@ -535,7 +535,7 @@ export function renderGlbModelSegment(
   hud.className = "fw-glb-hud";
   const badge = document.createElement("span");
   badge.className = "fw-glb-badge";
-  const cleanName = att.name.replace(/\.(?:glb|gltf)$/i, "");
+  const cleanName = (att.originalName || att.name).replace(/\.(?:glb|gltf)$/i, "");
   if (cardId) {
     badge.dataset.cardDrag = cardId;
     badge.textContent = `⠿ 3D · ${cleanName}`;
