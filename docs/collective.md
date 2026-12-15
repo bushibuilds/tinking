@@ -33,7 +33,7 @@ The Collective's bottom dock holds three focused actions (`Theme` and `Docs` liv
 
 - **Frameless, full-contrast Anchor Tinks:** Every Anchor Tink floats directly on the dotless canvas with **no card background, no border frame, and no hover colour-fade or dimming**. Naked display typography, bright archival photography, hand-drawn ink sketches, equations, voice waveforms, and compact `/compute` tables share the space at full crisp contrast.
 - **Thumb-fidget panning:** Dragging across `/collective` on a phone never accidentally clicks or focuses the Tink your thumb landed on. Panning glides with inertial momentum while nearby Tinks gently deflect a few pixels with tactile spring physics and settle back into place — firing a teleport **only** on an intentional stationary tap (`< 5px`).
-- **Tap any Tink to teleport into its Field:** Clicking or tapping an Anchor Tink warps you straight into that Tinker's full Field (`/@<handle>/<field>?from=collective`), centered on that Anchor Tink among all its connected notes, wires, and sources. One tap on **`← Collective`** brings you right back out.
+- **Tap any Tink to teleport into its Field:** Clicking or tapping an Anchor Tink warps you straight into that Tinker's full Field (`/@<handle>/<field>`), centered on that Anchor Tink among all its connected notes, wires, and sources. One tap on **`←`** brings you right back where you were.
 
 All social actions — seeing `@handle`, **Follow**, **Upvotes (`▲`)**, **Comments**, **Live Collaborations**, and **Spatial Git Forking** — live quietly inside the visited Field's chrome ([Inside a World: Collaborations, Upvotes & Adopt](participate.md)).
 

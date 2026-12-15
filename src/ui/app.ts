@@ -110,6 +110,7 @@ import {
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
 import { IMPORT, OPEN, VIEW, VIEW_TOP, lockHandlers, runImport, runOpen, showViewMissing, startView, stopTween, tween, viewTheme } from "./view.js";
 import { LIVE, deleteLive, isMember, liveInfo, loadChrome } from "./live.js";
+import { noteTrail, trailBack, trailLabel } from "./trail.js";
 import type { ChromeApi } from "./chrome.js";
 import { phoneDock, type Dock } from "./phone-dock.js";
 
@@ -1770,8 +1771,17 @@ function updateFieldButton(): void {
   if (label && label.textContent !== t) label.textContent = t;
   btnField.title = `${t}: open the menu`;
   const up = viewing ? "" : parentSpace();
-  btnUp.style.display = up ? "" : "none";
+  // A cloud thought always has ←: where this tab came from, else its parent (trail.ts).
+  btnUp.style.display = up || (__SITE__ && LIVE && !viewing) ? "" : "none";
   btnUp.dataset.up = up;
+  if (__SITE__ && LIVE) {
+    const to = trailBack();
+    const label = to ? trailLabel(to) : "";
+    if (btnUp.dataset.to !== label) {
+      btnUp.dataset.to = label;
+      btnUp.replaceChildren("←", ...(label ? [h("span", { class: "up-to", text: ` ${label}` })] : []));
+    }
+  }
   if (__SITE__ && LIVE && !viewing) {
     // What the Tink that opens this thought counts (resolveFieldPreview), for a thought only its owner can read.
     const k = `tinking:count:@${LIVE.h}/${LIVE.s}`, n = String(snapshot.doc.cards.length);
@@ -1786,6 +1796,13 @@ function enterSpace(target: string): void {
 
 btnUp.addEventListener("click", () => {
   const up = btnUp.dataset.up || "";
+  if (__SITE__ && LIVE) {
+    // Back goes where this tab came from; with nothing before, to the parent: the thought this one is
+    // inside, else Mine for its owner and the owner's profile for anyone else.
+    if (trailBack()) return window.history.back();
+    if (up) return enterSpace(up);
+    return window.location.assign(isMember() ? `/@${LIVE.h}` : "/?mode=mine");
+  }
   if (!up) return;
   const st = window.history.state as { tkFrom?: string } | null;
   if (st?.tkFrom === up || (__SITE__ && LIVE && document.referrer.endsWith(`/${up}`))) return window.history.back();
@@ -6247,7 +6264,9 @@ function syncFieldUrl(): void {
     const u = new URL(window.location.href);
     if (u.searchParams.get("field") === currentField) return;
     u.searchParams.set("field", currentField);
+    const was = location.pathname + location.search;
     window.history.replaceState(null, "", u.toString());
+    if (__SITE__) noteTrail(was);
   } catch {
     // Ignore history errors in opaque iframe
   }
@@ -9341,6 +9360,10 @@ async function bootView(): Promise<void> {
 async function boot(): Promise<void> {
   applyTheme(themePref(), false);
   if (__SITE__ && viewing) return bootView();
+  if (__SITE__) {
+    noteTrail();
+    window.addEventListener("pageshow", (e) => e.persisted && (noteTrail(), updateFieldButton()));
+  }
   updateFieldButton();
   if (__SITE__) setupSite();
   if (__SITE__ && LIVE) setupChrome();

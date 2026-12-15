@@ -208,7 +208,7 @@ function rows(close: () => void): HTMLElement[] {
   if (me === false) {
     return [
       h("div", { class: "menu-label", text: "Not signed in on this device" }),
-      row("Collective", () => location.assign("/collective")),
+      row("Collective", () => location.assign("/")),
       row("Popular", openPopular),
       row("Docs", () => location.assign("/docs/")),
       row("Sign in", () => location.assign("/signin")),
@@ -218,7 +218,7 @@ function rows(close: () => void): HTMLElement[] {
   const name = me && me.name ? `@${me.name}` : "";
   return [
     h("div", { class: "menu-label", text: name ? `Signed in as ${name}` : "Your account" }),
-    row("Collective", () => location.assign("/collective")),
+    row("Collective", () => location.assign("/")),
     row("Your thoughts", openFields),
     row("Popular", openPopular),
     row("Docs", () => location.assign("/docs/")),
@@ -845,20 +845,6 @@ function openMoved(field: string): void {
   });
 }
 
-function collectiveBack(): void {
-  if (document.getElementById("chrome-collective-back")) return;
-  try {
-    const from = new URLSearchParams(location.search).get("from");
-    if (from !== "collective" && from !== "universe") return;
-  } catch {
-    return;
-  }
-  const back = h("a", { id: "chrome-collective-back", class: "btn chrome-a", href: "/collective", text: "← Collective" });
-  const fieldBtn = document.getElementById("btn-field");
-  if (fieldBtn) fieldBtn.before(back);
-  else document.getElementById("pill-top-left")?.append(back);
-}
-
 export function registerChrome(): void {
   if (window.__tinkingChrome) return;
   const style = document.createElement("style");
@@ -869,12 +855,10 @@ export function registerChrome(): void {
       host = x;
       void whoAmI();
       runnerLine();
-      collectiveBack();
     },
     setupKeep(x) {
       keepHost = x;
       void whoAmI().then(moveAll);
-      collectiveBack();
     },
     keepRows,
     accountRows,
