@@ -53,7 +53,7 @@ describe("fieldPictureSvg (proof e)", () => {
     assert.ok(svg.includes('fill="rgba(0,0,0,.55)"'), "a heading bar");
     assert.ok(svg.includes('fill="rgba(0,0,0,.16)"'), "line bars");
     assert.ok(svg.includes('stroke="#8b8b85" stroke-width="1.5"'), "wires");
-    assert.ok(svg.includes('fill-opacity=".35" stroke="rgba(0,0,0,.18)"'), "boxes");
+    assert.ok(svg.includes('fill="none" stroke="#15803d" stroke-width="1"'), "boxes: a frame in their colour");
     assert.ok(svg.includes('<polyline points="'), "ink");
     assert.ok(svg.includes('stroke="#dc2626"'), "ink in its own colour");
     assert.ok(svg.includes('rx="6"'), "corner radius 6");

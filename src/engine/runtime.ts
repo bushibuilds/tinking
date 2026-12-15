@@ -12,7 +12,7 @@ import {
   sleepSync,
 } from "./host.js";
 import { sessionSaw } from "./run-sight.js";
-import { cleanCollaborator, cleanProvenance, cleanTextStyle, parseFieldBackdrop } from "../types.js";
+import { cleanBoxBorder, cleanCollaborator, cleanProvenance, cleanTextStyle, nextBoxBorder, parseFieldBackdrop } from "../types.js";
 import {
   BRAND,
   CARD_COLORS,
@@ -570,6 +570,8 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
     });
     const titleOrigin = strongestOrigin(originOf(b.titleOrigin), originOf(oldBox.get(id)?.titleOrigin));
     if (titleOrigin) boxes[boxes.length - 1]!.titleOrigin = titleOrigin;
+    const border = cleanBoxBorder(b.border);
+    if (border) boxes[boxes.length - 1]!.border = border;
   }
   const cards: Card[] = [];
   for (const c of j.cards as unknown[]) {
@@ -687,6 +689,13 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
 }
 
 /** The marks the shape of a Field file from before the marks gives it (settleOldField), on a copy of its parts. */
+/** Changes a box's edge in place (see nextBoxBorder); the default leaves no key on the box. */
+function setBoxBorder(box: Box, patch: unknown): void {
+  const next = nextBoxBorder(box.border, patch);
+  if (next) box.border = next;
+  else delete box.border;
+}
+
 function shapeMarks(jCards: unknown[], jBoxes: unknown[], jWires: unknown[]): FieldDocument {
   const str = (v: unknown): string => (typeof v === "string" ? v : "");
   const objs = (list: unknown[]) => list.filter(isPlainObject);
@@ -2632,7 +2641,7 @@ function cloneDocForMutation(doc: FieldDocument): FieldDocument {
           }
         : {}),
     })),
-    boxes: doc.boxes.map((b) => ({ ...b })),
+    boxes: doc.boxes.map((b) => ({ ...b, ...(b.border ? { border: { ...b.border } } : {}) })),
     wires: doc.wires.map((w) => ({ ...w })),
     ...(doc.strokes && doc.strokes.length > 0
       ? { strokes: doc.strokes.map((s) => ({ ...s, pts: [...s.pts] })) }
@@ -3442,6 +3451,7 @@ export class FieldStore {
         if (input.h !== undefined) existing.h = input.h;
         if (input.color !== undefined) existing.color = input.color;
         if (input.locked !== undefined) existing.locked = input.locked;
+        if (input.border !== undefined) setBoxBorder(existing, input.border);
         this.save(doc, true);
         return existing;
       }
@@ -3457,6 +3467,7 @@ export class FieldStore {
         locked: input.locked ?? false,
         author: input.author ?? "user",
       };
+      if (input.border !== undefined) setBoxBorder(box, input.border);
 
       doc.boxes.push(box);
       this.save(doc, true);
@@ -3716,7 +3727,9 @@ export class FieldStore {
           if (input.h !== undefined) existing.h = input.h;
           if (input.color !== undefined) existing.color = input.color;
           if (input.locked !== undefined) existing.locked = input.locked;
+          if (input.border !== undefined) setBoxBorder(existing, input.border);
         } else {
+          const border = input.border !== undefined ? nextBoxBorder(undefined, input.border) : undefined;
           doc.boxes.push({
             id: input.id || makeId("box"),
             title: input.title,
@@ -3727,6 +3740,7 @@ export class FieldStore {
             color: input.color ?? "paper",
             locked: input.locked ?? false,
             author: input.author ?? defaultAuthor,
+            ...(border ? { border } : {}),
           });
         }
       }
@@ -7108,8 +7122,8 @@ export class FieldStore {
     });
   }
 
-  /** Renames or recolours a box. */
-  setBox(fieldName: string, input: { boxId: string; title?: string; color?: string }): Box {
+  /** Renames, recolours or restyles a box (its edge: the keys named change; null puts the default back). */
+  setBox(fieldName: string, input: { boxId: string; title?: string; color?: string; border?: unknown }): Box {
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
       const box = doc.boxes.find((b) => b.id === input.boxId);
@@ -7121,6 +7135,7 @@ export class FieldStore {
         box.color = input.color as CardColor;
       }
       if (input.title !== undefined) box.title = input.title.slice(0, 200);
+      if (input.border !== undefined) setBoxBorder(box, input.border);
       this.writeDoc(doc, true, false);
       return box;
     });

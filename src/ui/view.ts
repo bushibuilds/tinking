@@ -95,7 +95,7 @@ const CSS = `
 .tk-view #btn-tidy,.tk-view #card-action-bar,.tk-view #studio-popover,.tk-view #wire-pill,.tk-view #drop-overlay,.tk-view #sketch-toolbar,
 .tk-view .fw-port,.tk-view .resize-handle,.tk-view .resize-edge,.tk-view .status-stamp,.tk-view .fw-author-chip,.tk-view .fw-claim-chip,
 .tk-view .note-marker,.tk-view .card-actions-bar,.tk-view .card-inline-action,.tk-view .card-followup-bar,.tk-view .card-install,
-.tk-view .chat-composer,.tk-view .chat-action-drop,.tk-view .chat-turn-actions,.tk-view .chat-header-controls,.tk-view .box-delete-btn,.tk-view .box-colors,
+.tk-view .chat-composer,.tk-view .chat-action-drop,.tk-view .chat-turn-actions,.tk-view .chat-header-controls,.tk-view .box-delete-btn,.tk-view .box-colors,.tk-view .box-style,
 .tk-view .img-floating-tools,.tk-view .card-receipt,.tk-view .proposal-btn,.tk-view .proposal-note,
 .tk-view .chat-proposal-banner,.tk-view .fw-pdf-page-quote-bar,.tk-view .chat-icon-btn,.tk-view .agent-picker-select,.tk-view .term-focus-bar,
 .tk-view .fw-audio-tr-add,.tk-view .fw-audio-tr-btn,.tk-view .fw-audio-tr-actions,.tk-view .fw-portal-card[data-not-shared] .fw-portal-enter{display:none!important}

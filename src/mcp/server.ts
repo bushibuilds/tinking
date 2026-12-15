@@ -1,6 +1,6 @@
 import { PAUSED_HELD_NOTICE } from "../engine/runtime.js";
 import { agentGuide } from "../engine/guide.js";
-import { FIELD_BACKDROPS, parseFieldBackdrop } from "../types.js";
+import { BOX_BORDER_CHOICES, FIELD_BACKDROPS, parseFieldBackdrop } from "../types.js";
 import { listMediaForStep } from "../engine/ai-media.js";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -679,12 +679,24 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
   );
 
   // 4. field_put_box
+  const boxBorder = z
+    .object({
+      line: z.enum(BOX_BORDER_CHOICES.line).optional(),
+      weight: z.enum(BOX_BORDER_CHOICES.weight).optional(),
+      corners: z.enum(BOX_BORDER_CHOICES.corners).optional(),
+      fill: z.enum(BOX_BORDER_CHOICES.fill).optional(),
+    })
+    .nullable()
+    .optional()
+    .describe(
+      "The box's edge. line solid|dashed|dotted|none, weight thin|medium|thick (1/2/3 px), corners rounded|square, fill off|soft (a faint wash of its colour). Default: thin solid line in its colour, rounded, no fill. Keys named change, the rest stay; null puts the default back.",
+    );
   server.registerTool(
     "field_put_box",
     {
       title: "Put Box",
       description:
-        "Create or update a spatial Box that groups cards and supplies context via outgoing wires.",
+        "Create or update a spatial Box that groups cards and supplies context via outgoing wires. A box is drawn as a bordered frame in its colour; `border` styles its edge (line, weight, corners, fill).",
       inputSchema: {
         field: z.string().optional(),
         id: z.string().optional(),
@@ -694,6 +706,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         w: z.number().optional(),
         h: z.number().optional(),
         color: z.enum(CARD_COLORS).optional(),
+        border: boxBorder,
       },
     },
     async (args) => {
@@ -706,6 +719,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         w: args.w,
         h: args.h,
         color: args.color,
+        ...(args.border !== undefined ? { border: args.border } : {}),
         author: defaultAuthor,
         origin: word(fieldName),
       });
@@ -798,6 +812,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
               h: z.number().optional(),
               color: z.enum(CARD_COLORS).optional(),
               locked: z.boolean().optional(),
+              border: boxBorder,
             }),
           )
           .optional(),
@@ -1378,6 +1393,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         asNewField: z.boolean().optional(),
         title: z.string().optional(),
         color: z.string().optional(),
+        border: z.union([z.record(z.unknown()), z.null()]).optional(),
         answer: z.string().optional(),
         card: z.record(z.unknown()).optional(),
         cardId: z.string().optional(),
