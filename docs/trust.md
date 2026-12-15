@@ -35,7 +35,7 @@ A Tink, a box and a wire each carry an author.
 
 When an agent changes the text of one of your Tinks, the Tink becomes the agent's: its author changes and it is a proposal again. When you change the text of an agent's Tink, it becomes yours and runs as you saved it.
 
-An agent cannot change a Tink you have locked. It can still delete one, and it can move and delete your other Tinks too: trust decides what runs, not what an agent may touch.
+A locked Tink (Lock in its menu or its actions, or L) stays where it is, at its size: no drag, Tidy, box move or agent moves it, and an agent cannot change or delete it (it is told why). You can still edit, wire, run and copy it. A locked box holds its place and size the same way. An agent can move and delete your other Tinks: trust decides what runs, not what an agent may touch.
 
 ### Marks on the words
 

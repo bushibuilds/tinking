@@ -1669,7 +1669,7 @@ export function renderBoxes(
     const boxSourceSide = state.wireSourceId === box.id ? (state.wireSourceSide ?? null) : null;
     const border = cleanBoxBorder(box.border);
     if (!isSelected && boxStyleOpenId === box.id) boxStyleOpenId = null;
-    const sig = `${box.title}|${box.color}|${JSON.stringify(border ?? null)}|${memberCount}|${isSelected}|${isDropTarget}|${boxSourceSide ?? ""}`;
+    const sig = `${box.title}|${box.color}|${JSON.stringify(border ?? null)}|${memberCount}|${isSelected}|${isDropTarget}|${boxSourceSide ?? ""}|${box.locked}`;
 
     const existing = mountedBoxes.get(box.id);
     // A title being typed is never thrown away by a sync that arrives meanwhile.
@@ -1685,6 +1685,7 @@ export function renderBoxes(
     const el = document.createElement("div");
     el.className = "field-box";
     if (isSelected) el.classList.add("selected");
+    if (box.locked) el.classList.add("is-locked");
     if (isDropTarget) el.classList.add("drop-target");
     el.dataset.boxId = box.id;
     el.dataset.color = box.color || "paper";
@@ -4021,6 +4022,7 @@ export function renderCards(
         existing.el.style.top = `${card.y}px`;
         existing.el.style.width = `${effW}px`;
         existing.el.classList.toggle("user-resized", Boolean(card.meta?.userResized));
+        existing.el.classList.toggle("is-locked", Boolean(card.locked));
         if (kind === "shell") {
           existing.el.style.height = `${Math.max(card.h || 240, 140)}px`;
         } else if (kind === "chat") {
@@ -4038,6 +4040,7 @@ export function renderCards(
       const el = document.createElement("article");
       el.className = `field-card kind-${kind}`;
       if (card.meta?.userResized) el.classList.add("user-resized");
+      if (card.locked) el.classList.add("is-locked");
       el.setAttribute("aria-label", parsed?.title || `Tink ${card.id}`);
       if (isSelected) el.classList.add("selected");
       if (isEditing) el.classList.add("is-editing");

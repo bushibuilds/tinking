@@ -154,6 +154,7 @@ const actFrame = document.getElementById("act-frame") as HTMLButtonElement | nul
 const actAutoplay = document.getElementById("act-autoplay") as HTMLButtonElement | null;
 const actAttach = document.getElementById("act-attach") as HTMLButtonElement;
 const actColor = document.getElementById("act-color") as HTMLButtonElement;
+const actLock = document.getElementById("act-lock") as HTMLButtonElement;
 const actTypo = document.getElementById("act-typo") as HTMLElement | null;
 const actAdopt = document.getElementById("act-adopt") as HTMLButtonElement;
 const actRun = document.getElementById("act-run") as HTMLButtonElement;
@@ -300,6 +301,8 @@ const pendingMoveTimers = new Map<string, { timer: number; payload: SyncPayload 
 let heightReportTimer: number | null = null;
 let lastReportedHeightSig = "";
 
+/** How long a finger holds a Tink still before it lifts to move; a quicker swipe pans the Field. */
+const LIFT_MS = 380;
 // Drag / Interaction state
 type DragState =
   | { kind: "pan"; startX: number; startY: number; camX: number; camY: number; moved?: boolean }
@@ -314,6 +317,9 @@ type DragState =
       clickedVideoEl?: HTMLVideoElement | null;
       /** An audio Tink's waveform it went down on: a still press seeks there. */
       waveEl?: HTMLElement | null;
+      /** A finger's: the long press it waits for before the Tink lifts (0 once lifted). */
+      wait?: number;
+      lifted?: boolean;
     }
   | {
       kind: "box";
@@ -1818,6 +1824,7 @@ function positionCardActionBar(): void {
   const trust = snapshot.cardTrust[card.id];
   const isProposal = trust === "proposal" || trust === "changed_since_adopted";
   actAdopt.classList.toggle("hidden", !isProposal);
+  actLock.textContent = card.locked ? "Unlock" : "Lock";
 
   const parsed = snapshot.parsed[card.id];
   const hasMedia = isImageTink(card, parsed);
@@ -4016,6 +4023,8 @@ function abandonDrag(): void {
   setDown();
   if (!drag) return;
   if (drag.kind === "card") {
+    window.clearTimeout(drag.wait);
+    getMountedCardEl(drag.cardId)?.classList.remove("tk-lift");
     const card = spatialIndex.cardById.get(drag.cardId);
     const home = viewHomes.get(drag.cardId);
     viewHomes.delete(drag.cardId);
@@ -4345,6 +4354,20 @@ for (const type of ["click", "dblclick"]) {
 }
 
 viewport.addEventListener("pointerdown", (e) => onFieldPointerDown(e));
+/** A long press: the Tink under the finger lifts (a light buzz, a shadow) and follows it. A locked one does not. */
+function liftCard(d: Extract<DragState, { kind: "card" }>): void {
+  if (spatialIndex.cardById.get(d.cardId)?.locked) return;
+  window.clearTimeout(d.wait);
+  d.wait = 0;
+  d.lifted = true;
+  navigator.vibrate?.(10);
+  getMountedCardEl(d.cardId)?.classList.add("tk-lift");
+}
+
+function waitToLift(d: Extract<DragState, { kind: "card" }>): void {
+  d.wait = window.setTimeout(() => activeDrag === d && liftCard(d), LIFT_MS);
+}
+
 /** A pointer came down on the Field. moveTink: a finger on a scroller went across it, so it moves the Tink. */
 function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   const finger = e.pointerType === "touch";
@@ -4402,7 +4425,14 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   if (finger && !moveTink && !sketchDrawMode && !boxDrawMode && target.closest(SCROLLERS)) {
     const way = overflowsUnder(target);
     if (way.x || way.y) {
-      scrollTouch = { e, x: e.clientX, y: e.clientY };
+      const st = (scrollTouch = { e, x: e.clientX, y: e.clientY });
+      // Held still on a scroller as long: the Tink lifts all the same.
+      window.setTimeout(() => {
+        if (scrollTouch !== st) return;
+        scrollTouch = null;
+        onFieldPointerDown(e, true);
+        if (activeDrag?.kind === "card") liftCard(activeDrag);
+      }, LIFT_MS);
       return;
     }
   }
@@ -4524,7 +4554,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   // 3. Universal Tink Resize Handle (e / s / se). A finger resizes only a selected Tink; on any
   // other, a drag from its edge or corner moves it.
   const resizeCard = target.closest<HTMLElement>("[data-resize-card]");
-  if (resizeCard && !spacePressed && (!finger || selectedCardIds.has(resizeCard.dataset.resizeCard!))) {
+  if (resizeCard && !spacePressed && (!finger || selectedCardIds.has(resizeCard.dataset.resizeCard!)) && !spatialIndex.cardById.get(resizeCard.dataset.resizeCard!)?.locked) {
     const cardId = resizeCard.dataset.resizeCard!;
     const dir = (resizeCard.dataset.resizeDir as "e" | "s" | "se" | undefined) || "se";
     const card = spatialIndex.cardById.get(cardId);
@@ -4560,7 +4590,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   if (resizeBox && !spacePressed) {
     const boxId = resizeBox.dataset.resizeBox!;
     const box = spatialIndex.boxById.get(boxId);
-    if (box) {
+    if (box && !box.locked) {
       activeDrag = {
         kind: "resize_box",
         boxId,
@@ -4598,6 +4628,8 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
         clickedVideoEl: hitVideoEl,
         waveEl: target.closest<HTMLElement>(".fw-wave-bars"),
       };
+      // A finger lifts a Tink only after a long press (a locked one never); before that, a move pans.
+      if (finger) waitToLift(activeDrag);
       if (hitVideoEl) e.preventDefault();
       viewport.classList.add("is-dragging");
       // A finger is held by what it landed on anyway; a row or a link keeps it, so its tap still clicks.
@@ -4635,7 +4667,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
       if (memberIds) {
         for (const cid of memberIds) {
           const c = spatialIndex.cardById.get(cid);
-          if (c) memberOrigs.push({ id: c.id, x: c.x, y: c.y });
+          if (c && !c.locked) memberOrigs.push({ id: c.id, x: c.x, y: c.y });
         }
       }
       activeDrag = {
@@ -4671,6 +4703,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
         origY: hitCard.y,
         moved: false,
       };
+      if (finger) waitToLift(activeDrag);
       viewport.setPointerCapture(e.pointerId);
       renderAll();
       return;
@@ -4759,10 +4792,22 @@ viewport.addEventListener("pointermove", (e) => {
   }
 
   if (drag.kind === "card") {
+    if (drag.wait) {
+      // Not lifted yet: a finger that moves pans the Field instead.
+      if (Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) < 8) return;
+      window.clearTimeout(drag.wait);
+      viewport.classList.replace("is-dragging", "panning");
+      activeDrag = { kind: "pan", startX: drag.startClientX, startY: drag.startClientY, camX: camera.x, camY: camera.y, moved: true };
+      camera.x += e.clientX - drag.startClientX;
+      camera.y += e.clientY - drag.startClientY;
+      scheduleViewportFrame();
+      return;
+    }
     const dx = (e.clientX - drag.startClientX) / camera.zoom;
     const dy = (e.clientY - drag.startClientY) / camera.zoom;
-    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) drag.moved = true;
     const card = spatialIndex.cardById.get(drag.cardId);
+    if (card?.locked) return;
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) drag.moved = true;
     if (card) {
       card.x = Math.round(drag.origX + dx);
       card.y = Math.round(drag.origY + dy);
@@ -4797,8 +4842,9 @@ viewport.addEventListener("pointermove", (e) => {
   if (drag.kind === "box") {
     const dx = (e.clientX - drag.startClientX) / camera.zoom;
     const dy = (e.clientY - drag.startClientY) / camera.zoom;
-    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) drag.moved = true;
     const box = spatialIndex.boxById.get(drag.boxId);
+    if (box?.locked) return;
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) drag.moved = true;
     if (box) {
       box.x = Math.round(drag.origX + dx);
       box.y = Math.round(drag.origY + dy);
@@ -4985,6 +5031,7 @@ viewport.addEventListener("pointerup", (e) => {
 
   // A finger's tap on the empty Field (it went down to pan and did not move).
   if (drag.kind === "pan" && e.pointerType === "touch") {
+    if (fingerOnOwn) ownMovedAt = performance.now();
     if (drag.moved) return void (fingerTap = NO_TAP);
     if (dock?.on() && (selectedCardIds.size || selectedBoxId)) {
       selectedCardIds.clear();
@@ -4997,6 +5044,16 @@ viewport.addEventListener("pointerup", (e) => {
   }
 
   if (drag.kind === "card") {
+    window.clearTimeout(drag.wait);
+    getMountedCardEl(drag.cardId)?.classList.remove("tk-lift");
+    if (drag.lifted && !drag.moved && !viewing && dock?.on()) {
+      // Lifted and put down where it was: it is taken, and a selection starts (taps add and take away).
+      if (!dock?.multi()) selectedCardIds.clear();
+      selectedBoxId = null;
+      selectedCardIds.add(drag.cardId);
+      ownMovedAt = performance.now();
+      return dock?.take(drag.cardId);
+    }
     if (drag.moved && fingerOnOwn && e.pointerType === "touch") ownMovedAt = performance.now();
     if (!drag.moved && drag.waveEl) {
       // A mouse's press selects, which draws the Tink again: the waveform under the pointer now.
@@ -5688,6 +5745,20 @@ window.addEventListener("paste", (e) => {
 });
 
 // ---- Floating Card Quick-Action Bar Events ----
+/** Lock or unlock a Tink or a box: a locked one stays where it is, at its size; agents cannot change it. */
+function setLock(t: Card | Box): void {
+  const locked = !t.locked;
+  void transport
+    .sync(withClientRev("text" in t
+      ? { action: "put_card", field: currentField, card: { id: t.id, text: t.text, color: t.color, x: t.x, y: t.y, locked } }
+      : { action: "put_box", field: currentField, box: { id: t.id, title: t.title, locked } }))
+    .then(() => showToast(locked ? "Locked: it stays where it is" : "Unlocked"), (err) => showToast(String(err)));
+}
+function lockSelected(): void {
+  const t = (selectedBoxId && spatialIndex.boxById.get(selectedBoxId)) || getSingleSelectedCard();
+  if (t) setLock(t);
+}
+
 function getSingleSelectedCard(): Card | null {
   if (selectedCardIds.size !== 1) return null;
   const id = [...selectedCardIds][0];
@@ -5742,6 +5813,7 @@ actAttach.addEventListener("click", () => {
   if (card) openMediaDialog(card.id);
 });
 
+actLock.addEventListener("click", lockSelected);
 actColor.addEventListener("click", () => {
   const card = getSingleSelectedCard();
   if (card) paintCards([card], CARD_COLORS[(CARD_COLORS.indexOf(card.color || "paper") + 1) % CARD_COLORS.length]);
@@ -7288,6 +7360,11 @@ window.addEventListener("keydown", (e) => {
       fitAll(true);
       return;
     }
+    if (k === "l" && (selectedBoxId || selectedCardIds.size === 1)) {
+      e.preventDefault();
+      lockSelected();
+      return;
+    }
     if (k === "0") {
       e.preventDefault();
       resetZoomTo100(true);
@@ -8193,6 +8270,7 @@ function paletteActions(): PaletteAction[] {
     ...(__SITE__ && LIVE && isMember() ? [] : [{ label: "Rename Field", run: () => void renameField() }]),
     { label: "Fit everything in view", keys: "F", run: () => fitAll(true) },
     { label: "Tidy spacing", keys: "Shift T", run: () => void runTidy(false) },
+    { label: "Lock or unlock the selected Tink", keys: "L", run: lockSelected },
     { label: "Undo", keys: `${MOD} Z`, run: undo },
     { label: "Redo", keys: `${MOD} Shift Z`, run: redo },
     { label: "Toggle theme", run: toggleTheme },
@@ -8486,7 +8564,7 @@ if (!viewing) {
           row("Duplicate", () => put({ text: card.text, color: card.color, x: card.x + 24, y: card.y + 24, w: card.w, h: card.h, meta: dupMeta }, "Duplicated")),
           row("Fork Tink to Field…", () => void forkTinkToField(card)),
           row("Copy text", () => void copyTextToClipboard(card.text).then(() => showToast("Copied"))),
-          row(card.locked ? "Unlock" : "Lock: agents cannot change it", () => put({ id: card.id, text: card.text, color: card.color, x: card.x, y: card.y, locked: !card.locked }, card.locked ? "Unlocked" : "Locked")),
+          row(card.locked ? "Unlock" : "Lock", () => setLock(card)),
           ...(dock?.multi() ? [] : [row("Select more", () => dock?.setMulti(true))]),
           ...(proposal(card.id) ? [row("Adopt", () => renderHandlers.onAdoptCard(card))] : []),
           ...(media ? [row(frameless ? "Show Tink" : "Picture only", () => renderHandlers.onToggleImageFrame?.(card))] : []),
@@ -8548,7 +8626,9 @@ if (!viewing) {
       else if (what === "clear") (selectedCardIds.clear(), renderAll());
       else if (what === "boxDraw") setBoxDrawMode(false);
       else if (what === "voice") void toggleVoiceRecording(null);
+      else if (what === "lock") lockSelected();
     },
+    locked: (id) => Boolean((spatialIndex.cardById.get(id) ?? spatialIndex.boxById.get(id))?.locked),
     paint(color, ids, box) {
       if (box) renderHandlers.onSetBox(box, { color });
       else paintCards(ids.map((id) => spatialIndex.cardById.get(id)).filter((c): c is Card => Boolean(c)), color as CardColor);
@@ -8581,7 +8661,7 @@ if (!viewing) {
     },
     hold(t) {
       if (studioOpen || sketchDrawMode || boxDrawMode || tapWireFromId || pinch || touchSpent || touchPts.size !== 1) return false;
-      if (activeDrag && activeDrag.kind !== "card" && activeDrag.kind !== "pan") return false;
+      if (activeDrag && (activeDrag.kind === "card" ? activeDrag.lifted : activeDrag.kind !== "pan")) return false;
       // The finger is the long press's now: what it started is undone, and its lift is no tap.
       abandonDrag();
       scrollTouch = null;

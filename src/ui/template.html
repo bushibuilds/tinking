@@ -1038,6 +1038,10 @@ html.phone #phone-row{display:flex;left:0;top:0;margin:0;padding:2px;gap:0;max-w
 html.phone #phone-row .btn{position:relative;min-height:24px;height:24px;min-width:44px;padding:0 9px;font-size:12px;border-radius:6px}
 html.phone #phone-row .btn::after{content:"";position:absolute;left:0;right:0;top:-10px;bottom:-10px}
 .field-card.phone-took{outline:4px solid var(--accent);outline-offset:3px}
+.field-card.tk-lift{scale:1.03;background:var(--chrome-bg);border-color:var(--chrome-border);box-shadow:var(--shadow-float);z-index:30}
+:is(.field-card,.field-box).is-locked:is(:hover,.selected)::after{content:"";position:absolute;top:-7px;left:-7px;width:14px;height:14px;background:var(--ink-faint);-webkit-mask:var(--lock) center/contain no-repeat;mask:var(--lock) center/contain no-repeat;pointer-events:none;z-index:27}
+:is(.field-card,.field-box).is-locked .resize-handle{display:none}
+:root{--lock:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M4 6V4.5a3 3 0 0 1 6 0V6h.5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zm1.5 0h3V4.5a1.5 1.5 0 0 0-3 0z'/%3E%3C/svg%3E")}
 #phone-kind{margin-right:auto}
 html.phone #phone-kinds{display:flex;position:fixed;padding:4px;gap:2px;z-index:62;margin:0}
 html.phone #phone-handle{display:block;position:fixed;left:0;top:0;z-index:28;width:44px;height:44px;cursor:crosshair}
@@ -1121,6 +1125,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <button id="act-autoplay" class="fw-action-btn hidden" type="button" aria-pressed="false">Autoplay</button>
 <button id="act-attach" class="fw-action-btn" type="button" title="Add a file or link to this Tink">Add file</button>
 <button id="act-color" class="fw-action-btn" type="button" title="Next colour">Colour</button>
+<button id="act-lock" class="fw-action-btn" type="button" title="A locked Tink stays where it is (L)">Lock</button>
 <span id="act-typo" class="fw-typo-bar" role="group" aria-label="Text style"></span>
 <button id="act-adopt" class="fw-action-btn amber hidden" type="button" title="Adopt this Tink so it can run">Adopt</button>
 <button id="act-run" class="fw-action-btn primary" type="button" title="Run this Tink">Run</button>

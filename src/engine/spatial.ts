@@ -321,6 +321,20 @@ export function syncBoxMembership(doc: FieldDocument): FieldDocument {
   return doc;
 }
 
+/** A locked Tink or box holds its place and size through any layout pass; a locked box keeps its members where they were. */
+export function holdLocked<T>(doc: FieldDocument, fn: () => T): T {
+  const cs = doc.cards.filter((c) => c.locked).map((c) => [c, c.x, c.y, c.w, c.h] as const);
+  const bs = doc.boxes.filter((b) => b.locked).map((b) => [b, b.x, b.y, b.w, b.h] as const);
+  const out = fn();
+  for (const [b, x, y, w, h] of bs) {
+    const dx = x - b.x, dy = y - b.y;
+    if (dx || dy) for (const c of doc.cards) if (c.boxId === b.id) { c.x += dx; c.y += dy; }
+    Object.assign(b, { x, y, w, h });
+  }
+  for (const [c, x, y, w, h] of cs) Object.assign(c, { x, y, w, h });
+  return out;
+}
+
 export function moveBoxWithMembers(
   doc: FieldDocument,
   boxId: string,
@@ -328,7 +342,7 @@ export function moveBoxWithMembers(
   newY: number,
 ): FieldDocument {
   const box = doc.boxes.find((b) => b.id === boxId);
-  if (!box) return doc;
+  if (!box || box.locked) return doc;
 
   const dx = newX - box.x;
   const dy = newY - box.y;
@@ -336,7 +350,7 @@ export function moveBoxWithMembers(
   box.y = newY;
 
   for (const card of doc.cards) {
-    if (card.boxId === boxId) {
+    if (card.boxId === boxId && !card.locked) {
       card.x += dx;
       card.y += dy;
     }
@@ -365,7 +379,7 @@ function rectsViolateClearance(
 }
 
 function isPinned(card: Card | undefined): boolean {
-  return Boolean(card?.meta?.pinned);
+  return Boolean(card?.meta?.pinned || card?.locked);
 }
 
 /**
@@ -404,7 +418,7 @@ function settleBoxRespectingPins(
     (a, b) => (cardOrder.get(a.id) ?? 0) - (cardOrder.get(b.id) ?? 0),
   );
   const moved = new Set<string>();
-  const strict = (c: Card) => isPinned(c) && !moved.has(c.id);
+  const strict = (c: Card) => c.locked || (isPinned(c) && !moved.has(c.id));
   for (let pass = 0; pass < 12; pass++) {
     let any = false;
     for (let i = 0; i < ordered.length; i++) {
@@ -418,7 +432,7 @@ function settleBoxRespectingPins(
         const gy = bothStrict ? 0 : minGapY;
         if (!rectsViolateClearance(a.x, a.y, sa.w, sa.h, b.x, b.y, sb.w, sb.h, gx, gy)) continue;
         // Move the unpinned one if exactly one is pinned; otherwise the later card.
-        const mover = strict(b) && !strict(a) ? a : b;
+        const mover = (strict(b) && !strict(a)) || (b.locked && !a.locked) ? a : b;
         const other = mover === a ? b : a;
         nudgeClear(mover, sizes.get(mover.id)!, other, sizes.get(other.id)!, minGapX, minGapY);
         moved.add(mover.id);
@@ -446,7 +460,10 @@ function settleBoxRespectingPins(
   }
 }
 
-export function packAndFitBoxes(
+export function packAndFitBoxes(doc: FieldDocument, tightFit = false): FieldDocument {
+  return holdLocked(doc, () => packAndFitBoxesRaw(doc, tightFit));
+}
+function packAndFitBoxesRaw(
   doc: FieldDocument,
   tightFit = false,
 ): FieldDocument {
@@ -806,7 +823,10 @@ function moveObstacle(obs: LayoutObstacle, newX: number, newY: number): void {
   }
 }
 
-export function resolveSingleCardOverlap(
+export function resolveSingleCardOverlap(doc: FieldDocument, targetCardId: string, opts?: { padX?: number; padY?: number }): FieldDocument {
+  return holdLocked(doc, () => resolveSingleCardOverlapRaw(doc, targetCardId, opts));
+}
+function resolveSingleCardOverlapRaw(
   doc: FieldDocument,
   targetCardId: string,
   opts?: { padX?: number; padY?: number },
@@ -920,7 +940,10 @@ export function resolveSingleCardOverlap(
   return doc;
 }
 
-export function resolveFieldOverlaps(
+export function resolveFieldOverlaps(doc: FieldDocument, opts?: { padX?: number; padY?: number; boxPad?: number }): FieldDocument {
+  return holdLocked(doc, () => resolveFieldOverlapsRaw(doc, opts));
+}
+function resolveFieldOverlapsRaw(
   doc: FieldDocument,
   opts?: { padX?: number; padY?: number; boxPad?: number },
 ): FieldDocument {
@@ -983,8 +1006,11 @@ export function resolveFieldOverlaps(
   for (let i = 0; i < doc.cards.length; i++) cardOrder.set(doc.cards[i]!.id, i);
   // Author-placed cards hold still unless they truly overlap; once moved, normal clearance applies.
   const movedPinned = new Set<string>();
+  // Locked: a locked Tink, a locked box, or a box holding a locked Tink never moves.
+  const held = (o: LayoutObstacle): boolean =>
+    o.kind === "card" ? Boolean(o.card?.locked) : Boolean(o.box?.locked || o.members?.some((m) => m.locked));
   const strictPinned = (o: LayoutObstacle): boolean =>
-    o.kind === "card" && isPinned(o.card) && !movedPinned.has(o.id);
+    held(o) || (o.kind === "card" && isPinned(o.card) && !movedPinned.has(o.id));
 
   const useGrid = obstacles.length > 48;
   const grid = useGrid ? new SpatialHashGrid<LayoutObstacle>(512) : null;
@@ -1040,9 +1066,10 @@ export function resolveFieldOverlaps(
         if (pinA || pinB) {
           // Who would move: the unpinned one; if both are pinned, the later card.
           let mover: LayoutObstacle = B;
-          if (pinB && !pinA) mover = A.kind === "card" ? A : B;
+          if (held(A) && held(B)) continue;
+          if (pinB && !pinA) mover = A.kind === "card" || held(B) ? A : B;
           else if (pinA && pinB) {
-            mover = (cardOrder.get(A.id) ?? 0) > (cardOrder.get(B.id) ?? 0) ? A : B;
+            mover = held(A) ? B : held(B) ? A : (cardOrder.get(A.id) ?? 0) > (cardOrder.get(B.id) ?? 0) ? A : B;
           }
           const moverPinned = strictPinned(mover);
           const gx = moverPinned ? 0 : reqX;
@@ -1227,6 +1254,9 @@ function reflowBox(doc: FieldDocument, box: Box): void {
  * what is read first; without it, things keep the order they were in.
  */
 export function autoLayoutField(doc: FieldDocument, order: string[] = []): FieldDocument {
+  return holdLocked(doc, () => autoLayoutFieldRaw(doc, order));
+}
+function autoLayoutFieldRaw(doc: FieldDocument, order: string[] = []): FieldDocument {
   const rank = new Map(order.map((id, i) => [id, i]));
   const byOrder = (a: LayoutObstacle, b: LayoutObstacle) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9);
   // An explicit relayout replaces author placement.

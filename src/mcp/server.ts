@@ -641,6 +641,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
           .enum(["right", "below", "left", "above"])
           .optional()
           .describe("Relative placement direction from nearCardId ('right', 'below', 'left', or 'above')."),
+        locked: z.boolean().optional().describe("A locked card stays where it is: agents cannot move, resize or change it. Set false only when the person asks."),
         author: z.string().optional(),
       },
       _meta: INLINE_META,
@@ -658,6 +659,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         boxId: args.boxId,
         nearCardId: args.nearCardId,
         placement: args.placement,
+        locked: args.locked,
         author: sanitizeAgentAuthor(args.author, harness),
         origin: word(fieldName),
       });
@@ -706,6 +708,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         w: z.number().optional(),
         h: z.number().optional(),
         color: z.enum(CARD_COLORS).optional(),
+        locked: z.boolean().optional(),
         border: boxBorder,
       },
     },
@@ -719,6 +722,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         w: args.w,
         h: args.h,
         color: args.color,
+        locked: args.locked,
         ...(args.border !== undefined ? { border: args.border } : {}),
         author: defaultAuthor,
         origin: word(fieldName),
