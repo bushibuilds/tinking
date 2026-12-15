@@ -95,7 +95,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   // The text box keeps the focus, so the keyboard stays up while a kind is chosen.
   const keepKeys = (b: HTMLElement) => (b.addEventListener("pointerdown", (e) => e.preventDefault()), b);
   // A phone's while a new Tink is written (Tink marked: the kind it is now); a pointer's when Create is pressed.
-  const MAKE = [["tink", "Tink", "N"], ["chat", "Chat", "C"], ["pull", "Pull Tink", "P"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch", "D"], ["box", "Box", "B"], ["more", "⋯"]] as const;
+  const MAKE = [["tink", "Tink", "N"], ["chat", "Chat", "C"], ["pull", "Pull Tink", "P"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch", "D"], ["box", "Box", "B"], ["button", "Button"], ["more", "⋯"]] as const;
   function kinds(phone: boolean): void {
     types.replaceChildren();
     if (phone) {

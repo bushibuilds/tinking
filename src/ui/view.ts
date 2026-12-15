@@ -234,7 +234,7 @@ export function lockHandlers(hd: RenderHandlers): void {
     } catch {
       return;
     }
-    if (/^https?:$/.test(u.protocol)) window.open(u.href, "_blank", "noopener,noreferrer");
+    if (/^(https?|mailto):$/.test(u.protocol)) window.open(u.href, "_blank", "noopener,noreferrer");
   };
   hd.onOpenVideoPopout = hd.onOpenLink;
 }

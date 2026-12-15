@@ -579,9 +579,24 @@ export interface TextStyle {
   italic?: boolean;
   align?: "left" | "center" | "right";
   color?: string;
+  /** A named look from video overlays; it sets the typeface (and Neon's glow), over `font`. */
+  preset?: (typeof TEXT_PRESETS)[number];
+  /** Behind the words: a pill hugging each line (solid or see-through), or an outline round the letters. */
+  bg?: (typeof TEXT_BGS)[number];
+  /** A button's fill, or the colour of the pill behind the words; #rrggbb. */
+  fill?: string;
+  /** A button's shape. */
+  shape?: (typeof BUTTON_SHAPES)[number];
 }
 
-/** A Tink's text style from what was sent: only known keys, sizes 10 to 96, colours #rrggbb; undefined when nothing is left. */
+export const TEXT_PRESETS = ["classic", "typewriter", "strong", "serif", "neon", "marker"] as const;
+export const TEXT_BGS = ["solid", "soft", "outline"] as const;
+export const BUTTON_SHAPES = ["pill", "rounded", "square", "circle"] as const;
+
+const HEX6 = /^#[0-9a-fA-F]{6}$/;
+const oneOf = <T extends string>(all: readonly T[], v: unknown): T | undefined => (all.includes(v as T) ? (v as T) : undefined);
+
+/** A Tink's text style from what was sent: only known keys and values, sizes 10 to 96, colours #rrggbb; undefined when nothing is left. */
 export function cleanTextStyle(v: unknown): TextStyle | undefined {
   if (!v || typeof v !== "object") return undefined;
   const t = v as Record<string, unknown>;
@@ -591,8 +606,45 @@ export function cleanTextStyle(v: unknown): TextStyle | undefined {
   if (t.weight === "normal" || t.weight === "bold") out.weight = t.weight;
   if (typeof t.italic === "boolean") out.italic = t.italic;
   if (t.align === "left" || t.align === "center" || t.align === "right") out.align = t.align;
-  if (typeof t.color === "string" && /^#[0-9a-fA-F]{6}$/.test(t.color)) out.color = t.color.toLowerCase();
+  if (typeof t.color === "string" && HEX6.test(t.color)) out.color = t.color.toLowerCase();
+  const preset = oneOf(TEXT_PRESETS, t.preset);
+  if (preset) out.preset = preset;
+  const bg = oneOf(TEXT_BGS, t.bg);
+  if (bg) out.bg = bg;
+  if (typeof t.fill === "string" && HEX6.test(t.fill)) out.fill = t.fill.toLowerCase();
+  const shape = oneOf(BUTTON_SHAPES, t.shape);
+  if (shape) out.shape = shape;
   return Object.keys(out).length ? out : undefined;
+}
+
+/** Where a button goes: a web address (https, http or mailto), a Tink on this Field, or a Field. */
+export type ButtonLink = { kind: "web"; url: string } | { kind: "tink"; id: string } | { kind: "field"; to: string };
+
+/**
+ * A button Tink: `/button <label>` on the first line, its link on the next (a web address,
+ * `[[tink:<id>]]` or `[[field:<name>]]`). Null when the text is not a button. A link in any
+ * other scheme (javascript:, data:, file: ...) is refused: `link` stays null and `refused` says so.
+ */
+export function parseButton(text: string): { label: string; link: ButtonLink | null; refused?: string } | null {
+  const m = /^\s*\/(?:button|btn)(?:[ \t]+([^\n]*))?(?:\n([\s\S]*))?$/i.exec(text);
+  if (!m) return null;
+  const label = (m[1] ?? "").trim();
+  const raw = (m[2] ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  if (!raw) return { label, link: null };
+  const tk = /^\[\[tink:([A-Za-z0-9_.:-]{1,80})\]\]$/.exec(raw);
+  if (tk) return { label, link: { kind: "tink", id: tk[1]! } };
+  const fd = /^\[\[field:((?:@[a-z0-9][a-z0-9-]{1,30}\/)?[a-zA-Z0-9_-]{1,80})\]\]$/.exec(raw);
+  if (fd) return { label, link: { kind: "field", to: fd[1]! } };
+  // No scheme and it looks like a host: a web address.
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : /^[^\s/:]+\.[a-z]{2,}(?:[/?#]\S*)?$/i.test(raw) ? `https://${raw}` : "";
+  try {
+    const u = new URL(withScheme);
+    if ((u.protocol === "https:" || u.protocol === "http:") && u.hostname) return { label, link: { kind: "web", url: u.href } };
+    if (u.protocol === "mailto:" && u.pathname.includes("@")) return { label, link: { kind: "web", url: u.href } };
+  } catch {
+    // not an address
+  }
+  return { label, link: null, refused: "A button opens only web (https, http) and mailto links, a Tink or a Field." };
 }
 
 export interface TinkProvenance {

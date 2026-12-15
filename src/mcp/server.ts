@@ -1,6 +1,6 @@
 import { PAUSED_HELD_NOTICE } from "../engine/runtime.js";
 import { agentGuide } from "../engine/guide.js";
-import { BOX_BORDER_CHOICES, FIELD_BACKDROPS, parseFieldBackdrop } from "../types.js";
+import { BOX_BORDER_CHOICES, FIELD_BACKDROPS, parseFieldBackdrop, type TextStyle } from "../types.js";
 import { listMediaForStep } from "../engine/ai-media.js";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -606,13 +606,33 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     },
   );
 
+  // A Tink's look: the person's style row, for an agent. Unknown keys and values are dropped by the engine.
+  const cardStyle = z
+    .object({
+      preset: z.string().optional(),
+      bg: z.string().optional(),
+      color: z.string().optional(),
+      fill: z.string().optional(),
+      shape: z.string().optional(),
+      size: z.number().optional(),
+      font: z.string().optional(),
+      weight: z.string().optional(),
+      italic: z.boolean().optional(),
+      align: z.string().optional(),
+    })
+    .nullable()
+    .optional()
+    .describe(
+      "How the Tink's words look, as on video overlays. preset classic|typewriter|strong|serif|neon|marker (a typeface; neon glows in the text colour); bg solid|soft|outline (a pill hugging each line, the same see-through, or an outline round the letters); color #rrggbb (the words; with bg, the pill); fill #rrggbb (a button's fill, or the pill's colour); shape pill|rounded|square|circle (a button); size 10-96 (px); font sans|serif|mono; weight normal|bold; italic; align left|center|right. The whole style is replaced; null clears it.",
+    );
+
   // 3. field_put_card
   server.registerTool(
     "field_put_card",
     {
       title: "Put Card",
       description:
-        "Create or update a card on the Field (supports plain ideas, /data, /compute, ?, /sh, /ai (or /claude, /codex, /agy; a role is an option: /ai [role=reviewer] ...), and /chat [harness=claude model=sonnet effort=medium] Optional Title). OMIT x and y unless exact manual coordinates are required — prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Tinking auto-spaces cards with zero overlap. Actionable cards (including /chat) authored by an agent enter as Proposals until the human clicks Adopt.",
+        "Create or update a card on the Field (supports plain ideas, /data, /compute, ?, /sh, /ai (or /claude, /codex, /agy; a role is an option: /ai [role=reviewer] ...), and /chat [harness=claude model=sonnet effort=medium] Optional Title). A button: `/button <label>` with its link on the next line (an https, http or mailto address, `[[tink:<id>]]` or `[[field:<name>]]`; other schemes are refused); its shape, fill, text colour, font and size go in `style`. OMIT x and y unless exact manual coordinates are required — prefer boxId, nearCardId + placement, or field_batch(autoLayout: true) so Tinking auto-spaces cards with zero overlap. Actionable cards (including /chat) authored by an agent enter as Proposals until the human clicks Adopt.",
       inputSchema: {
         field: z.string().optional(),
         id: z.string().optional(),
@@ -641,6 +661,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
           .enum(["right", "below", "left", "above"])
           .optional()
           .describe("Relative placement direction from nearCardId ('right', 'below', 'left', or 'above')."),
+        style: cardStyle,
         author: z.string().optional(),
       },
       _meta: INLINE_META,
@@ -648,6 +669,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     async (args) => {
       const fieldName = args.field || "main";
       const card = store.putCard(fieldName, {
+        ...(args.style !== undefined ? { meta: { textStyle: (args.style ?? undefined) as TextStyle | undefined } } : {}),
         id: args.id,
         text: args.text,
         x: args.x,
@@ -798,6 +820,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
               nearCardId: z.string().optional(),
               placement: z.enum(["right", "below", "left", "above"]).optional(),
               locked: z.boolean().optional(),
+              style: cardStyle,
             }),
           )
           .optional(),
@@ -839,7 +862,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       const fieldName = args.field || "main";
       const author = sanitizeAgentAuthor(args.author, harness);
       const doc = store.batch(fieldName, {
-        cards: args.cards?.map((c) => ({ ...c, author })),
+        cards: args.cards?.map(({ style, ...c }) => ({ ...c, ...(style !== undefined ? { meta: { textStyle: (style ?? undefined) as TextStyle | undefined } } : {}), author })),
         boxes: args.boxes?.map((b) => ({ ...b, author })),
         wires: args.wires?.map((w) => ({ ...w, author })),
         deleteCardIds: args.deleteCardIds,

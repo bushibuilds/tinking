@@ -594,7 +594,7 @@ export class FieldTransport {
   public async openExternalLink(url: string): Promise<void> {
     if (!url) return;
     const isLocalPath = url.startsWith("/assets/") || url.startsWith("blob:");
-    if (!isLocalPath && !/^https?:\/\//i.test(url)) return;
+    if (!isLocalPath && !/^(https?:\/\/|mailto:)/i.test(url)) return;
     if (!__SITE__ && !isLocalPath && this.mode === "mcp" && this.app && this.canOpenLinks) {
       await this.app.openLink({ url });
       return;

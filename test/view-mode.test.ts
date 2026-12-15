@@ -134,7 +134,19 @@ const FAR = {
     { id: "sw", x: 0, y: 260, w: 300, h: 160, text: "/web https://far.example.com/page", color: "paper", boxId: null },
   ],
 };
-const FIELDS: Record<string, unknown> = { demo: DEMO, mixed: MIXED, portals: PORTALS, controls: CONTROLS, far: FAR };
+// Button Tinks: in a read-only view one click follows them.
+const BUTTONS = {
+  published: 1,
+  name: "buttons",
+  title: "Buttons",
+  cards: [
+    { id: "bw", x: 0, y: 0, w: 200, h: 60, text: "/button Join\nhttps://example.com/join", color: "paper", boxId: null, meta: { textStyle: { fill: "#dc2626", preset: "strong" } } },
+    { id: "bt", x: 0, y: 120, w: 200, h: 60, text: "/button Far note\n[[tink:far1]]", color: "paper", boxId: null, meta: { textStyle: { shape: "square" } } },
+    { id: "bx", x: 0, y: 240, w: 200, h: 60, text: "/button Bad\njavascript:alert(1)", color: "paper", boxId: null },
+    { id: "far1", x: 2400, y: 1600, w: 240, h: 90, text: "Far away", color: "paper", boxId: null },
+  ],
+};
+const FIELDS: Record<string, unknown> = { demo: DEMO, mixed: MIXED, portals: PORTALS, controls: CONTROLS, far: FAR, buttons: BUTTONS };
 const FILES: Record<string, [Buffer, string]> = {
   [PIC_ID]: [PIC, "image/png"],
   [HTML_ID]: [HTML, "text/plain; charset=utf-8"],
@@ -696,6 +708,18 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     await waitFor(() => frame, `(() => { const b = document.querySelector('[data-card-id="d1"] .fw-portal-enter'); return b && b.offsetParent && b.textContent === "Step through →"; })()`, 15000);
     await click(frame, '[data-card-id="d1"] .fw-portal-enter');
     await waitFor(() => page, `location.href === ${JSON.stringify(`${ORIGIN}/@tink/demo`)}`, 10000);
+  });
+
+  it("a button follows its link with one click: a web address in a new tab, a Tink brought to the middle, javascript: nowhere", async () => {
+    await openLink("buttons");
+    await waitFor(() => frame, `!!document.querySelector('[data-card-id="bw"] .tk-btn')`, 15000);
+    await evalIn(frame, `window.__opened = []; window.open = (u) => { window.__opened.push(String(u)); return null; }`);
+    await click(frame, '[data-card-id="bx"] .tk-btn');
+    await click(frame, '[data-card-id="bw"] .tk-btn');
+    await waitFor(() => frame, `window.__opened.length === 1`, 5000);
+    assert.deepEqual(await evalIn(frame, `window.__opened`), ["https://example.com/join"]);
+    await click(frame, '[data-card-id="bt"] .tk-btn');
+    await waitFor(() => frame, `(() => { const r = document.querySelector('[data-card-id="far1"]').getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - innerWidth / 2) < 40 && Math.abs(r.top + r.height / 2 - innerHeight / 2) < 60; })()`, 5000);
   });
 
   it("a missing Field leaves one line and the shelf", async () => {

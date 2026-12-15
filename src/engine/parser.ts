@@ -243,7 +243,8 @@ function parseCardUncached(text: string): ParsedCard {
 
   // Extract http/https URLs (fast-path skip when no `://`)
   const urls: string[] = [];
-  if (text.includes("://")) {
+  // A button's address is where it goes, not a link to preview.
+  if (text.includes("://") && !/^\s*\/(?:button|btn)(?:\s|$)/i.test(text)) {
     const urlSet = new Set<string>();
     const urlRegex = /https?:\/\/[^\s)\]>]+/gi;
     let um: RegExpExecArray | null;
