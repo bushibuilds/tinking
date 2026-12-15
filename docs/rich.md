@@ -164,6 +164,12 @@ Paste a Spotify, SoundCloud or Apple Podcasts link. The Tink shows the site's ow
 
 Paste a web address (`https://` is added if you leave it out). On your computer, Tinking fetches the page once, shows its title, description and picture, and keeps up to 10,000 characters of the article's readable text on the Tink. An AI Tink that sees it gets that text, so it can read the article without fetching it. In the browser app the address stays a plain link.
 
+## /button
+
+<!-- command: button -->
+
+A button on the Field. The first line is its label, the next line is where it goes: a web address (`https://`, `http://` or `mailto:`), another Tink, or another thought. Other kinds of address are refused and the button says "Link not allowed". Its settings choose the shape (Pill, Rounded, Square, Circle), the fill and text colours, the font and the size. In a shared or read-only view one click follows it; while you edit, one click selects it and a double click follows it.
+
 ## Tinks with no command
 
 A Tink with no command is a note. Notes draw a few things on their own.
