@@ -384,6 +384,12 @@ export interface CardMeta {
   userResized?: boolean;
   /** True once the person explicitly set a fixed height on this Tink (double-click handle resets). */
   userResizedH?: boolean;
+  /** How this Tink's words look: size, face, weight, slant, alignment, colour. */
+  textStyle?: TextStyle;
+  /** Spatial Git provenance: original author/Field and upstream fork source when pulled or forked. */
+  provenance?: TinkProvenance;
+  /** Handle (without `@`) of a human collaborator who placed or edited this Tink on a shared Field. */
+  collaborator?: string;
   /** Controls whether an image Tink shows only the image ("frameless", default) or the full Tink card ("card"). */
   imageCardMode?: "frameless" | "card";
   /** The Tink's video starts by itself, muted, and loops. */
@@ -484,10 +490,14 @@ export interface FieldStroke {
   pts: number[];
 }
 
-/** A Field's backdrop: one colour, as #rrggbb. The dots or lines on it are the person's own preference. */
+/** A Field's backdrop: a solid colour (#rrggbb), and optionally a picture laid over it (a file of the Field, by id). */
 export interface FieldBackdrop {
   color: string;
+  assetId?: string;
+  fit?: "cover" | "contain";
 }
+
+const BACKDROP_ASSET = /^[0-9a-f]{10}-[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$/;
 
 /** The backdrops offered by name. Any #rrggbb is accepted; these are the ones with a name. */
 export const FIELD_BACKDROPS: ReadonlyArray<{ id: string; label: string; color: string }> = [
@@ -505,16 +515,83 @@ export const FIELD_BACKDROPS: ReadonlyArray<{ id: string; label: string; color: 
   { id: "black", label: "Black", color: "#0c0c0b" },
 ];
 
-/** A backdrop from what was asked for (a name or a #rgb / #rrggbb colour), or null when it names none. */
+/** A backdrop from what was asked for (a name or a #rgb / #rrggbb colour, and optional picture id / fit), or null when it names none. */
 export function parseFieldBackdrop(value: unknown): FieldBackdrop | null {
-  const raw = typeof value === "string" ? value : value && typeof value === "object" ? (value as { color?: unknown }).color : null;
+  const o = value && typeof value === "object" ? (value as { color?: unknown; assetId?: unknown; fit?: unknown }) : null;
+  const id = o && typeof o.assetId === "string" && BACKDROP_ASSET.test(o.assetId) && !o.assetId.includes("..") ? o.assetId : undefined;
+  const raw = typeof value === "string" ? value : typeof o?.color === "string" ? o.color : id ? "#ffffff" : null;
   if (typeof raw !== "string") return null;
   const v = raw.trim().toLowerCase();
   const named = FIELD_BACKDROPS.find((b) => b.id === v || b.label.toLowerCase() === v);
-  if (named) return { color: named.color };
   const short = v.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/);
-  if (short) return { color: `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` };
-  return /^#[0-9a-f]{6}$/.test(v) ? { color: v } : null;
+  const color = named ? named.color : short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : /^#[0-9a-f]{6}$/.test(v) ? v : null;
+  if (!color) return null;
+  if (!id) return { color };
+  const fit = o?.fit === "cover" || o?.fit === "contain" ? o.fit : undefined;
+  return { color, assetId: id, ...(fit ? { fit } : {}) };
+}
+
+export interface TextStyle {
+  size?: number;
+  font?: "sans" | "serif" | "mono";
+  weight?: "normal" | "bold";
+  italic?: boolean;
+  align?: "left" | "center" | "right";
+  color?: string;
+}
+
+/** A Tink's text style from what was sent: only known keys, sizes 10 to 96, colours #rrggbb; undefined when nothing is left. */
+export function cleanTextStyle(v: unknown): TextStyle | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const t = v as Record<string, unknown>;
+  const out: TextStyle = {};
+  if (typeof t.size === "number" && Number.isFinite(t.size)) out.size = Math.round(Math.min(96, Math.max(10, t.size)));
+  if (t.font === "sans" || t.font === "serif" || t.font === "mono") out.font = t.font;
+  if (t.weight === "normal" || t.weight === "bold") out.weight = t.weight;
+  if (typeof t.italic === "boolean") out.italic = t.italic;
+  if (t.align === "left" || t.align === "center" || t.align === "right") out.align = t.align;
+  if (typeof t.color === "string" && /^#[0-9a-fA-F]{6}$/.test(t.color)) out.color = t.color.toLowerCase();
+  return Object.keys(out).length ? out : undefined;
+}
+
+export interface TinkProvenance {
+  author?: string;
+  originHandle?: string;
+  originField?: string;
+  originCardId?: string;
+  forkedFromHandle?: string;
+  forkedFromField?: string;
+}
+
+const HANDLE_CLEAN_RE = /^@?([a-zA-Z0-9][a-zA-Z0-9-]{1,30})$/;
+const FIELD_CLEAN_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
+const CARD_ID_CLEAN_RE = /^[A-Za-z0-9_.:-]{1,80}$/;
+
+export function cleanCollaborator(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const m = v.trim().match(HANDLE_CLEAN_RE);
+  return m ? m[1]!.toLowerCase() : undefined;
+}
+
+export function cleanProvenance(v: unknown): TinkProvenance | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const p = v as Record<string, unknown>;
+  const out: TinkProvenance = {};
+  const h = (x: unknown) => cleanCollaborator(x);
+  const f = (x: unknown) => (typeof x === "string" && FIELD_CLEAN_RE.test(x.trim()) ? x.trim().toLowerCase() : undefined);
+  const author = h(p.author);
+  const originHandle = h(p.originHandle);
+  const originField = f(p.originField);
+  const originCardId = typeof p.originCardId === "string" && CARD_ID_CLEAN_RE.test(p.originCardId.trim()) ? p.originCardId.trim() : undefined;
+  const forkedFromHandle = h(p.forkedFromHandle);
+  const forkedFromField = f(p.forkedFromField);
+  if (author) out.author = author;
+  if (originHandle) out.originHandle = originHandle;
+  if (originField) out.originField = originField;
+  if (originCardId) out.originCardId = originCardId;
+  if (forkedFromHandle) out.forkedFromHandle = forkedFromHandle;
+  if (forkedFromField) out.forkedFromField = forkedFromField;
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** Whether a backdrop is dark enough that what is drawn straight on it (dots, box titles) must be light. */

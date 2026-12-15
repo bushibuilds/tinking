@@ -344,12 +344,17 @@ export interface FieldPortalPreview {
   notShared?: boolean;
 }
 
-const PORTAL_TOKEN_RE = /\[\[field:([a-zA-Z0-9_-]+)\]\]/g;
+const PORTAL_TOKEN_RE = /\[\[field:((?:@[a-zA-Z0-9][a-zA-Z0-9-]{1,30}\/)?[a-zA-Z0-9_-]+)\]\]/g;
 /** A whole Tink that is one portal, read on the trimmed text. The lookahead takes the spaces after the
  *  word all at once, so a long run of spaces is read once and not again from each one. */
-export const PURE_PORTAL_RE = /^(?:\[\[field:([a-zA-Z0-9_-]+)\]\]|\/(?:portal|board|field|doorway)(?=(\s+))\2([a-zA-Z0-9_ -]+))$/i;
+export const PURE_PORTAL_RE = /^(?:\[\[field:((?:@[a-zA-Z0-9][a-zA-Z0-9-]{1,30}\/)?[a-zA-Z0-9_-]+)\]\]|\/(?:portal|board|field|doorway)(?=(\s+))\2((?:@[a-zA-Z0-9][a-zA-Z0-9-]{1,30}\/)?[a-zA-Z0-9_ -]+))$/i;
 
 export function slugifyPortalTarget(raw: string): string {
+  const cross = raw.trim().match(/^@([a-zA-Z0-9][a-zA-Z0-9-]{1,30})\/(.+)$/);
+  if (cross) {
+    const slug = trimEnds(cross[2]!.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-"), "-");
+    return slug ? `@${cross[1]!.toLowerCase()}/${slug}` : "";
+  }
   return trimEnds(raw.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-"), "-");
 }
 
@@ -373,7 +378,8 @@ export function extractFieldPortalTargets(text: string): string[] {
   PORTAL_TOKEN_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = PORTAL_TOKEN_RE.exec(text)) !== null) {
-    const id = m[1]?.trim();
+    const raw = m[1]?.trim();
+    const id = raw?.startsWith("@") ? slugifyPortalTarget(raw) : raw;
     if (id && !seen.has(id)) {
       seen.add(id);
       out.push(id);

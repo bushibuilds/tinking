@@ -76,6 +76,10 @@ export function fieldPictureSvg(p: PublishedField, opts: { width?: number; heigh
     `<rect x="${X(x)}" y="${Y(y)}" width="${f(Math.max(0.5, w * k))}" height="${f(Math.max(0.5, h * k))}"${extra}/>`;
 
   const parts: string[] = [open];
+  const bg = p?.backdrop?.color;
+  if (typeof bg === "string" && /^#[0-9a-f]{6}$/.test(bg)) {
+    parts.push(`<rect width="${W}" height="${H}" fill="${bg}"/>`);
+  }
 
   // Boxes, grouped by colour.
   const boxGroups = new Map<string, string[]>();

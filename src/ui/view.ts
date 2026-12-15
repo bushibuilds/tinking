@@ -114,7 +114,7 @@ const CSS = `
 .tk-missing a{color:var(--text-secondary);font-size:14px}
 .tk-blocked{display:flex;flex-direction:column;gap:2px;padding:10px 12px;text-decoration:none;color:var(--text-primary);font-size:13px;overflow-wrap:anywhere}
 .tk-blocked span{color:var(--text-secondary);font-size:12px}
-.tk-view .scope-chip{pointer-events:none;cursor:default}
+.tk-view .scope-chip,.tk-view .fw-prov-chip{pointer-events:none;cursor:default}
 .tk-view .tk-dot{padding:0 0 0 5px}
 @media (pointer:coarse){.tk-view .tk-head :is(.tk-by,.tk-report){position:relative}
 .tk-view .tk-head :is(.tk-by,.tk-report)::after{content:"";position:absolute;z-index:1;left:50%;top:-10px;bottom:-8px;width:max(100%,32px);height:auto;transform:translateX(-50%)}}
@@ -219,12 +219,13 @@ export function lockHandlers(hd: RenderHandlers): void {
   const k = hd as unknown as Record<string, unknown>;
   for (const name of [
     "onToggleTodo", "onAdoptCard", "onAnswerAsk", "onSendAgentCard", "onFocusTermSubmit", "onDeleteBox", "onSetBox",
-    "onSelectWire", "onCancelCard", "onRunCard", "onResetSession", "onFollowUp", "onAgentSpecChange", "onChatSend",
+    "onCancelCard", "onRunCard", "onResetSession", "onFollowUp", "onAgentSpecChange", "onChatSend",
     "onChatDropCard", "onChatClear", "onChatFocus", "onChatEditTitle", "onToggleImageFrame", "onDropAgentAnswer",
     "onSaveAudioTranscript", "onCreatePdfQuoteCard", "onAddLinkedPdf", "onInstall",
   ]) k[name] = no;
   hd.onEnterField = (to) => {
-    if (VIEW && viewInfo.shared.has(to)) window.parent.postMessage({ tinking: "go", to: `/@${VIEW.h}/${to}` }, "*");
+    if (!VIEW || !viewInfo.shared.has(to)) return;
+    window.parent.postMessage({ tinking: "go", to: to.startsWith("@") ? `/${to}` : `/@${VIEW.h}/${to}` }, "*");
   };
   hd.onOpenLink = (url) => {
     let u: URL;

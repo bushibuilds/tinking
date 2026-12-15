@@ -28,6 +28,7 @@ export interface ChromeHost {
   ask: (o: AskOptions) => Promise<string | true | null>;
   copy: (text: string) => Promise<void>;
   palette: () => void;
+  themeRow?: () => HTMLElement;
 }
 /** What the browser app's page (/app/, Fields kept in this browser) lends this file, to move them into the account. */
 export interface KeepHost {
@@ -72,6 +73,8 @@ interface Account { name: string | null; email: string | null; plan: boolean; ti
 interface MyField { handle: string; field: string; title: string; visibility: Visibility; role: "owner" | "member"; tinks: number; updatedAt: string; url: string }
 interface Share {
   visibility: Visibility; public: boolean; popular: boolean; hidden: boolean;
+  collaborationMode?: "approve_all" | "must_approve";
+  collaboration_mode?: "approve_all" | "must_approve";
   links: { view: { createdAt: string } | null; edit: { createdAt: string } | null };
   members: Array<{ name: string; since: string }>; maxMembers: number; plan: boolean; url: string;
 }
@@ -205,8 +208,9 @@ function rows(close: () => void): HTMLElement[] {
   if (me === false) {
     return [
       h("div", { class: "menu-label", text: "Not signed in on this device" }),
-      row("Time Universe", () => location.assign("/universe")),
+      row("Collective", () => location.assign("/collective")),
       row("Popular", openPopular),
+      row("Docs", () => location.assign("/docs/")),
       row("Sign in", () => location.assign("/signin")),
       row("Sign up", () => location.assign("/signup")),
     ];
@@ -214,9 +218,10 @@ function rows(close: () => void): HTMLElement[] {
   const name = me && me.name ? `@${me.name}` : "";
   return [
     h("div", { class: "menu-label", text: name ? `Signed in as ${name}` : "Your account" }),
-    row("Time Universe", () => location.assign("/universe")),
+    row("Collective", () => location.assign("/collective")),
     row("Your Fields", openFields),
     row("Popular", openPopular),
+    row("Docs", () => location.assign("/docs/")),
     row("Account", openAccount),
     ...trustRows(row),
     row("Sign out", () => postForm("/api/signout")),
@@ -243,6 +248,7 @@ function openMenu(anchor: HTMLElement): void {
     const was = menu.contains(document.activeElement) ? document.activeElement!.textContent : null;
     menu.replaceChildren(
       ...rows(closeMenu),
+      ...(host!.themeRow ? [h("div", { class: "menu-sep", role: "separator" }), host!.themeRow()] : []),
       h("div", { class: "menu-sep", role: "separator" }),
       host!.row("Search and commands", () => (closeMenu(), host!.palette())),
     );
@@ -250,7 +256,7 @@ function openMenu(anchor: HTMLElement): void {
     (all.find((r) => r.textContent === was) ?? all[0])?.focus();
   };
   menu.addEventListener("keydown", (e) => {
-    if (arrowNav(menu, ".menu-row", e)) return;
+    if (arrowNav(menu, ".menu-row, .seg-btn", e)) return;
     if (e.key === "Escape") {
       e.stopPropagation();
       closeMenu();
@@ -507,7 +513,20 @@ function openShare(): void {
         list.append(h("div", { class: "chrome-member", role: "listitem" }, h("span", { class: "chrome-member-n", text: `@${m.name}` }), h("span", { class: "chrome-small", text: `since ${day(m.since)}` }), rm));
       }
       if (!sv.members.length) list.append(h("p", { class: "chrome-small", text: "Nobody yet. Whoever opens the can-edit link and signs in is listed here." }));
-      parts.push(h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: `People who can edit (${sv.members.length} of ${sv.maxMembers})` }), list));
+      const cm = sv.collaborationMode ?? sv.collaboration_mode ?? "must_approve";
+      const cSeg = h("div", { class: "menu-seg chrome-seg", role: "group", "aria-label": "Collaborator Tinks" });
+      for (const [m, label] of [["must_approve", "Must approve"], ["approve_all", "Approve all"]] as const) {
+        const b = h("button", { type: "button", class: "seg-btn", "aria-pressed": String(cm === m), text: label, "data-k": `cm-${m}` });
+        b.addEventListener("click", () => {
+          if (cm !== m) void act(() => post(`${fieldPath()}/visibility`, { collaborationMode: m, collaboration_mode: m }));
+        });
+        cSeg.append(b);
+      }
+      parts.push(
+        h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: "Collaborator Tinks" }), cSeg,
+          h("p", { class: "chrome-small", text: cm === "approve_all" ? "Collaborators' Tinks appear live without waiting for approval." : "Collaborators' Tinks arrive as translucent proposals until you adopt them." })),
+        h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: `People who can edit (${sv.members.length} of ${sv.maxMembers})` }), list),
+      );
     }
     if (sv.visibility === "public") {
       const tick = h("input", { type: "checkbox", "data-k": "popular" });
@@ -679,6 +698,7 @@ const docOf = (field: string) => keepHost?.engine.docOf?.(field) ?? null;
 /** Every file the Field points at (attachments and link previews), as publishing counts them. */
 function filesOf(doc: FieldDocument): string[] {
   const ids = new Set<string>();
+  if (doc.backdrop?.assetId) ids.add(doc.backdrop.assetId);
   for (const c of doc.cards) {
     for (const a of c.meta?.attachments ?? []) if (a.assetId) ids.add(a.assetId);
     for (const u of Object.values(c.meta?.unfurls ?? {})) if (u.previewAssetId) ids.add(u.previewAssetId);
@@ -825,14 +845,15 @@ function openMoved(field: string): void {
   });
 }
 
-function universeBack(): void {
-  if (document.getElementById("chrome-universe-back")) return;
+function collectiveBack(): void {
+  if (document.getElementById("chrome-collective-back")) return;
   try {
-    if (new URLSearchParams(location.search).get("from") !== "universe") return;
+    const from = new URLSearchParams(location.search).get("from");
+    if (from !== "collective" && from !== "universe") return;
   } catch {
     return;
   }
-  const back = h("a", { id: "chrome-universe-back", class: "btn chrome-a", href: "/universe", text: "← Time Universe" });
+  const back = h("a", { id: "chrome-collective-back", class: "btn chrome-a", href: "/collective", text: "← Collective" });
   const fieldBtn = document.getElementById("btn-field");
   if (fieldBtn) fieldBtn.before(back);
   else document.getElementById("pill-top-left")?.append(back);
@@ -848,12 +869,12 @@ export function registerChrome(): void {
       host = x;
       void whoAmI();
       runnerLine();
-      universeBack();
+      collectiveBack();
     },
     setupKeep(x) {
       keepHost = x;
       void whoAmI().then(moveAll);
-      universeBack();
+      collectiveBack();
     },
     keepRows,
     accountRows,

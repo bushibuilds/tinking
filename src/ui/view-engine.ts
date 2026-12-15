@@ -81,7 +81,7 @@ const notShared = (to: string) => ({
 });
 
 type Patch = Partial<Record<"cards" | "boxes" | "wires" | "strokes", Array<{ id: string }>>> &
-  Partial<Record<"deletedCardIds" | "deletedBoxIds" | "deletedWireIds" | "deletedStrokeIds", string[]>> & { title?: string; backdrop?: { color: string } | null };
+  Partial<Record<"deletedCardIds" | "deletedBoxIds" | "deletedWireIds" | "deletedStrokeIds", string[]>> & { title?: string; backdrop?: { color: string; assetId?: string; fit?: "cover" | "contain" } | null };
 
 /** A public live Field, read only: one socket, each change applied to the published form held here. */
 function watchLive(t: ViewTarget, rev: number, start: PublishedField, show: (f: PublishedField) => void): void {
@@ -180,11 +180,28 @@ export function createViewEngine(t: ViewTarget): LocalEngine {
     },
   );
 
-  /** A portal's target: another shared Field of the same person, or "not shared". */
+  /** A portal's target: another shared Field of the same person or `@handle/slug`, or "not shared". */
   const peek = (to: string): Promise<unknown> => {
     let hit = peeks.get(to);
     if (hit) return hit;
     hit = (async () => {
+      const xm = /^@([a-z0-9][a-z0-9-]{1,30})\/([a-z0-9][a-z0-9-]{0,79})$/.exec(to);
+      if (xm) {
+        try {
+          const [, xh, xs] = xm;
+          const { field } = await fetchPublished(xh!, xs!);
+          const key = `x-${xh}-${xs}`.slice(0, 79);
+          const doc = publishedToDocument(field);
+          doc.name = key;
+          doc.title = `@${xh}/${field.title || xs}`;
+          store.save(doc, false);
+          viewInfo.shared.add(to);
+          const res = await handleAppSync(store, { action: "peek_field", field: t.s, to: key } as AppSyncRequest, { cwd: "/" });
+          return { ...(res as unknown as Record<string, unknown>), field: to };
+        } catch {
+          return notShared(to);
+        }
+      }
       if (!SLUG.test(to)) return notShared(to);
       try {
         if (to !== t.s) {

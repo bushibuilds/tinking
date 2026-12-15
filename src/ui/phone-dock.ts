@@ -9,7 +9,7 @@ import { arrowNav, h } from "./kit.js";
 export const PHONE = "(pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px)";
 
 type Rect = { x: number; y: number; w: number; h: number };
-export type Kind = "chat" | "file" | "voice" | "sketch" | "more";
+export type Kind = "chat" | "pull" | "file" | "voice" | "sketch" | "more";
 export interface PhoneState {
   sel: ReadonlySet<string>;
   box: string | null;
@@ -91,19 +91,19 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   more.id = "phone-more";
   more.setAttribute("aria-haspopup", "true");
   more.setAttribute("aria-expanded", "false");
-  const KINDS = [["chat", "Chat"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch"], ["more", "⋯"]] as const;
+  const KINDS = [["chat", "Chat"], ["pull", "Pull"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch"], ["more", "⋯"]] as const;
   // The text box keeps the focus, so the keyboard stays up while a kind is chosen.
   const keepKeys = (b: HTMLElement) => (b.addEventListener("pointerdown", (e) => e.preventDefault()), b);
   // A phone's while a new Tink is written (Tink marked: the kind it is now); a pointer's when Create is pressed.
-  const MAKE = [["tink", "Tink", "N"], ["chat", "Chat", "C"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch", "D"], ["box", "Box", "B"], ["more", "⋯"]] as const;
+  const MAKE = [["tink", "Tink", "N"], ["chat", "Chat", "C"], ["pull", "Pull Tink", "P"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch", "D"], ["box", "Box", "B"], ["more", "⋯"]] as const;
   function kinds(phone: boolean): void {
     types.replaceChildren();
     if (phone) {
       keepKeys(types.appendChild(btn("btn", "Tink"))).setAttribute("aria-pressed", "true");
-      for (const [k, label] of KINDS) keepKeys(types.appendChild(btn("btn", label, k === "more" ? "More kinds" : undefined))).addEventListener("click", () => app.kind(k));
+      for (const [k, label] of KINDS) keepKeys(types.appendChild(btn("btn", label, k === "more" ? "More kinds" : k === "pull" ? "Pull Tink" : undefined))).addEventListener("click", () => app.kind(k));
     } else for (const [k, label, key] of MAKE) {
       const b = types.appendChild(btn("btn", label, k === "more" ? "More kinds: a slash command" : undefined));
-      b.title = k === "more" ? "Every other kind: a Tink that starts with a slash" : `New ${label === "Tink" ? "Tink" : label.toLowerCase()}${key ? ` (${key})` : ""}`;
+      b.title = k === "more" ? "Every other kind: a Tink that starts with a slash" : k === "pull" ? `Pull an existing Tink (${key})` : `New ${label === "Tink" ? "Tink" : label.toLowerCase()}${key ? ` (${key})` : ""}`;
       b.addEventListener("click", () => {
         creating = false;
         sync();
@@ -121,7 +121,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     closeMenu();
     // The kinds side by side above it: there is little height over a keyboard held sideways.
     const m = h("div", { id: "phone-kinds", class: "corner-pill", role: "group" });
-    for (const [k, label] of KINDS) keepKeys(m.appendChild(btn("btn", label, k === "more" ? "More kinds" : undefined))).addEventListener("click", () => (closeMenu(), app.kind(k)));
+    for (const [k, label] of KINDS) keepKeys(m.appendChild(btn("btn", label, k === "more" ? "More kinds" : k === "pull" ? "Pull Tink" : undefined))).addEventListener("click", () => (closeMenu(), app.kind(k)));
     show(m, fold, "Kind of Tink", false);
   });
   for (const c of app.colors) {
@@ -219,7 +219,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     if (at instanceof HTMLElement) {
       const r = at.getBoundingClientRect();
       const below = vh - r.bottom > r.top;
-      m.style.maxHeight = `${(below ? vh - r.bottom : r.top) - 16}px`;
+      m.style.maxHeight = `${(below ? vh - r.bottom : Math.min(r.top, Math.round(vh * 0.72))) - 16}px`;
       mh = m.offsetHeight;
       const y = below ? r.bottom + 6 : r.top - 6 - mh;
       // No room either way (a row of kinds over a short editor): beside the button, in its line.

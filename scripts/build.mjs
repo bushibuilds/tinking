@@ -47,7 +47,7 @@ const zodEnglishOnly = {
       contents: fs
         .readFileSync(args.path, "utf8")
         .replace(
-          /^\s*inst\.(?:jwt|emoji|guid|uuid|uuidv4|uuidv6|uuidv7|nanoid|cuid|cuid2|ulid|base64|base64url|xid|ksuid|ipv4|ipv6|cidrv4|cidrv6|e164)\s*=.*$/gm,
+          /^\s*inst\.(?:jwt|emoji|guid|uuid|uuidv4|uuidv6|uuidv7|nanoid|cuid|cuid2|ulid|base64|base64url|xid|ksuid|ipv4|ipv6|cidrv4|cidrv6|e164|email|datetime|date|time|duration|superRefine|overwrite|nullable|nullish|nonoptional|prefault|readonly|endsWith|length|lowercase|uppercase|trim|normalize|toLowerCase|toUpperCase|multipleOf|step|keyof|pick|omit|partial|required)\s*=.*$/gm,
           "",
         ),
       loader: "js",
@@ -97,6 +97,23 @@ const zodEnglishOnly = {
         .replace(/await import\(["']zod\/v4["']\)/g, "({z:{toJSONSchema:()=>({})}})")
         // Replace 80-item CSS variable union enum in ext-apps with Q.string() (~3.2 KB saved)
         .replace(/Q\.union\(\[Q\.literal\("--color-background-primary"\)[\s\S]*?Q\.literal\("--shadow-lg"\)\]\)/g, "Q.string()");
+      if (args.path.endsWith(`${path.sep}protocol.js`)) {
+        // MCP Apps explicitly forbid Tasks ("Tasks are not supported in MCP Apps"): let esbuild drop experimental TaskStore code.
+        src = src
+          .replace(/this\._taskStore\s*=\s*_options\?\.taskStore;/g, "this._taskStore = undefined;")
+          .replace(/this\._taskMessageQueue\s*=\s*_options\?\.taskMessageQueue;/g, "this._taskMessageQueue = undefined;")
+          .replace(/if\s*\(this\._taskStore\)/g, "if (false)")
+          .replace(/if\s*\(this\._taskMessageQueue\)/g, "if (false)")
+          .replace(/this\._taskStore\s*\?/g, "false ?")
+          .replace(/&&\s*this\._task(?:Store|MessageQueue)\b/g, "&& false")
+          .replace(/async \*requestStream\([\s\S]*?(?=\n\s*\/\*\*[\s\S]*?\n\s*request\(request, resultSchema, options\))/, "")
+          .replace(/async getTask\([\s\S]*?(?=\n\s*\/\*\*[\s\S]*?\n\s*async notification\()/, "")
+          .replace(/async _enqueueTaskMessage\([\s\S]*?(?=\n\}\nfunction isPlainObject)/, "");
+      }
+      if (args.path.endsWith(`${path.sep}app.js`)) {
+        // The canvas calls server tools; it never registers client-side tools or sampling handlers.
+        src = src.replace(/registerTool\(X,Y,Z\)\{[\s\S]*?(?=getHostCapabilities\()/, "");
+      }
       if (args.path.endsWith(`${path.sep}types.js`)) {
         const keep = new Set([
           "LATEST_PROTOCOL_VERSION", "DEFAULT_NEGOTIATED_PROTOCOL_VERSION", "SUPPORTED_PROTOCOL_VERSIONS",
@@ -106,12 +123,10 @@ const zodEnglishOnly = {
           "JSONRPCErrorResponseSchema", "JSONRPCErrorSchema", "JSONRPCMessageSchema", "EmptyResultSchema",
           "CancelledNotificationParamsSchema", "CancelledNotificationSchema", "ProgressSchema",
           "ProgressNotificationParamsSchema", "ProgressNotificationSchema", "ImplementationSchema",
-          "PingRequestSchema", "CallToolRequestSchema", "CallToolResultSchema", "CompatibilityCallToolResultSchema",
-          "ContentBlockSchema", "TextContentSchema", "ImageContentSchema", "AudioContentSchema",
-          "EmbeddedResourceSchema", "ResourceLinkSchema", "ResourceContentsSchema",
-          "TextResourceContentsSchema", "BlobResourceContentsSchema", "ReadResourceResultSchema",
-          "ToolSchema", "ToolAnnotationsSchema", "BaseMetadataSchema", "IconsSchema", "IconSchema",
-          "AnnotationsSchema",
+          "PingRequestSchema", "CallToolResultSchema", "CompatibilityCallToolResultSchema",
+          "ContentBlockSchema", "TextContentSchema",
+          "EmbeddedResourceSchema", "ResourceLinkSchema",
+          "ReadResourceResultSchema",
         ]);
         src = src.replace(
           /export const ([A-Za-z0-9_]+Schema)\s*=[\s\S]*?(?=\nexport |\nclass |\nfunction |\nconst |\n\/\*\*|$)/g,

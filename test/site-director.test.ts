@@ -117,9 +117,9 @@ describe("A2. A line between plain cards is just a line", () => {
     assert.equal(calls.length, 2);
     assert.equal(indexed.length, calls.length);
   });
-  it("hovered or selected, the badge shows again (stylesheet)", () => {
+  it("wire badges rest hidden and show only when selected (stylesheet)", () => {
     const css = fs.readFileSync(path.join(import.meta.dirname, "../../src/ui/template.html"), "utf8");
-    assert.match(css, /\.wire-group\.is-quiet:not\(:hover\):not\(\.selected\) \.wire-badge-group\{visibility:hidden\}/);
+    assert.match(css, /#wire-layer \.wire-group:not\(\.selected\) \.wire-badge-group\{visibility:hidden\}/);
   });
 });
 
@@ -252,17 +252,15 @@ describe("A6. A proposal's footer reads at 4.5:1 or better in both themes", () =
   it("the button takes the warning text colour on its soft wash", () => {
     assert.match(css, /\.proposal-btn\{[^}]*color:var\(--warning-text\)/);
   });
-  for (const [theme, nth, card] of [["light", 0, [255, 255, 255]], ["dark", 1, [36, 36, 34]]] as const) {
-    it(`${theme}: on a card`, () => {
-      const btnBg = over(rgba(tok("warning-soft", nth)), [...card]);
+  for (const [theme, nth, bg] of [["light", 0, [255, 255, 255]], ["dark", 1, [17, 17, 17]]] as const) {
+    it(`${theme}: on the frameless Field (notes and shell Tinks alike)`, () => {
+      const btnBg = over(rgba(tok("warning-soft", nth)), [...bg]);
       assert.ok(ratio(hex(tok("warning-text", nth)), btnBg) >= 4.5, theme);
     });
   }
-  it("on a shell card (dark in both themes)", () => {
-    const bg = hex(tok("term-bg", 0));
-    const m = css.match(/\.field-card\.kind-shell \.proposal-btn\{color:(#[0-9a-f]{6});[^}]*background:(rgba\([^)]+\))/)!;
-    assert.ok(ratio(hex(m[1]), over(rgba(m[2]), bg)) >= 4.5);
-    assert.match(css, /\.field-card\.kind-shell \.proposal-note\{color:var\(--term-text\)\}/);
+  it("shell Tinks inherit the Field's own text colour without a dark box fill", () => {
+    assert.match(css, /\.field-card\.kind-shell\{color:var\(--text-primary\)\}/);
+    assert.match(css, /\.term-stdout\{color:var\(--text-primary\)/);
   });
 });
 

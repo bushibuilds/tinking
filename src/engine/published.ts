@@ -8,7 +8,7 @@
 import { BRAND, CARD_COLORS, DEFAULT_AGENT_H, DEFAULT_CARD_H, DEFAULT_CHAT_H, DEFAULT_TERM_H, WIRE_KINDS } from "../constants.js";
 import { parseCard } from "./parser.js";
 import { fieldHeadline } from "./headline.js";
-import { parseFieldBackdrop } from "../types.js";
+import { cleanCollaborator, cleanProvenance, cleanTextStyle, parseFieldBackdrop, type TextStyle, type TinkProvenance } from "../types.js";
 import type {
   AskOption,
   AttachmentItem,
@@ -113,6 +113,9 @@ export interface PublishedUnfurl {
 }
 
 export interface PublishedCardMeta {
+  textStyle?: TextStyle;
+  provenance?: TinkProvenance;
+  collaborator?: string;
   askOptions?: AskOption[];
   selectedOption?: string | null;
   sourceStepId?: string;
@@ -495,6 +498,12 @@ function cleanMeta(m: unknown): PublishedCardMeta | undefined {
     if (d) out.decision.detail = d;
   }
   if (m.imageCardMode === "frameless" || m.imageCardMode === "card") out.imageCardMode = m.imageCardMode;
+  const ts = cleanTextStyle(m.textStyle);
+  if (ts) out.textStyle = ts;
+  const prov = cleanProvenance(m.provenance);
+  if (prov) out.provenance = prov;
+  const collab = cleanCollaborator(m.collaborator);
+  if (collab) out.collaborator = collab;
   if (m.videoAutoplay === true) out.videoAutoplay = true;
   const tr = cap(m.audioTranscript, L.transcript);
   if (tr) out.audioTranscript = tr;
@@ -664,6 +673,7 @@ export function publishedFiles(p: PublishedField): string[] {
   const add = (id: unknown) => {
     if (isAsset(id)) seen.add(id);
   };
+  add(p.backdrop?.assetId);
   for (const c of p.cards ?? []) {
     for (const a of c.meta?.attachments ?? []) add(a.assetId);
     for (const u of Object.values(c.meta?.unfurls ?? {})) {
@@ -680,7 +690,7 @@ export function publishedFiles(p: PublishedField): string[] {
 const META_KEYS = [
   "askOptions", "selectedOption", "sourceStepId", "sourceTurn", "answerOnField", "farLines", "attachments",
   "unfurls", "measuredH", "measuredTextHash", "measuredHasOutput", "decision", "pinned", "userResized",
-  "userResizedH", "imageCardMode", "videoAutoplay", "audioTranscript", "pdfQuote", "chatMessages",
+  "userResizedH", "imageCardMode", "textStyle", "provenance", "collaborator", "videoAutoplay", "audioTranscript", "pdfQuote", "chatMessages",
 ] as const;
 
 /** What a command Tink, or a result made from one, keeps of its meta: only how it sits on the Field. */
@@ -1146,7 +1156,7 @@ export function publishedToDocument(p: PublishedField): FieldDocument {
     ...(p.title ? { title: p.title } : {}),
     updatedAt: EPOCH,
     autoDispatchPaused: true,
-    ...(p.backdrop ? { backdrop: { color: p.backdrop.color } } : {}),
+    ...(p.backdrop ? { backdrop: { ...p.backdrop } } : {}),
     ...(p.anchorTinkId ? { anchorTinkId: p.anchorTinkId } : {}),
     camera: { x: 0, y: 0, zoom: 1 },
     cards,

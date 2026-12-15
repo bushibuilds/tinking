@@ -114,7 +114,7 @@ export interface AppSyncRequest {
   cancelActive?: boolean;
   defaults?: Record<string, FieldHarnessDefault>;
   /** set_backdrop: a name ("bone", "black"…), a #rrggbb colour, or null for the default. */
-  backdrop?: string | { color: string } | null;
+  backdrop?: string | { color?: string; assetId?: string; fit?: "cover" | "contain" } | null;
   clientRevision?: number;
   payload?: Record<string, unknown>;
 }
@@ -165,7 +165,10 @@ function cardChanged(a: Card, b: Card): boolean {
     a.meta?.userResized !== b.meta?.userResized ||
     a.meta?.userResizedH !== b.meta?.userResizedH ||
     a.meta?.imageCardMode !== b.meta?.imageCardMode ||
-    a.meta?.videoAutoplay !== b.meta?.videoAutoplay
+    a.meta?.videoAutoplay !== b.meta?.videoAutoplay ||
+    a.meta?.collaborator !== b.meta?.collaborator ||
+    JSON.stringify(a.meta?.textStyle) !== JSON.stringify(b.meta?.textStyle) ||
+    JSON.stringify(a.meta?.provenance) !== JSON.stringify(b.meta?.provenance)
   ) {
     return true;
   }

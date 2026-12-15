@@ -1411,6 +1411,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
             }),
           )
           .optional(),
+        backdrop: z.union([z.string(), z.record(z.unknown()), z.null()]).optional(),
         clientRevision: z.number().optional(),
         payload: z.record(z.unknown()).optional(),
       },
@@ -1515,12 +1516,28 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         durationSec: z.number().optional(),
         x: z.number().optional(),
         y: z.number().optional(),
+        backdrop: z.boolean().optional(),
+        fit: z.enum(["cover", "contain"]).optional(),
       },
       _meta: APP_ONLY_META,
     },
     async (args) => {
       const fieldName = args.field || "main";
       const buffer = Buffer.from(args.base64Data, "base64");
+      if (args.backdrop) {
+        const asset = store.uploadBackdrop(fieldName, {
+          filename: args.filename,
+          mimeType: args.mimeType,
+          buffer,
+          fit: args.fit,
+        });
+        onFieldChanged?.(fieldName);
+        const snapshot = store.enrich(store.load(fieldName));
+        return {
+          content: [{ type: "text", text: "ok" }],
+          structuredContent: asRecord({ ...snapshot, asset }),
+        };
+      }
       const { card, asset } = store.uploadAsset(fieldName, {
         filename: args.filename,
         mimeType: args.mimeType,

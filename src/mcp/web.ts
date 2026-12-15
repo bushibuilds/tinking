@@ -630,6 +630,19 @@ export async function startWebServer(opts: {
         }
         touchWebPresence(fieldName, "web:upload");
         const buffer = Buffer.from(base64Data, "base64");
+        if (body.backdrop === true) {
+          const asset = store.uploadBackdrop(fieldName, {
+            filename,
+            mimeType,
+            buffer,
+            fit: body.fit === "contain" ? "contain" : body.fit === "cover" ? "cover" : undefined,
+          });
+          broadcastUpdate(fieldName);
+          const snapshot = enrichWithRuntime(store, fieldName, supervisor);
+          const structuredContent = { ...snapshot, asset };
+          sendJson(res, 200, { structuredContent, ...structuredContent });
+          return;
+        }
         const { card, asset } = store.uploadAsset(fieldName, {
           filename,
           mimeType,

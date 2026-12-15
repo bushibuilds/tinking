@@ -63,6 +63,15 @@ export async function handlePageRequest(store: FieldStore, tool: string, body: R
         buffer = m ? await opts.bytesOf(kept) : null;
         if (!buffer || createHash("sha256").update(buffer).digest("hex").slice(0, 10) !== m![1]) throw new Error("That file is not here. Send it again.");
       } else buffer = b64(str(body.base64Data) || "");
+      if (body.backdrop === true) {
+        const asset = store.uploadBackdrop(field, {
+          filename: str(body.filename) || "background",
+          mimeType: str(body.mimeType) || "",
+          buffer: new Bytes(buffer) as unknown as Buffer,
+          fit: body.fit === "contain" ? "contain" : body.fit === "cover" ? "cover" : undefined,
+        });
+        return { structuredContent: { ...snap(field), asset } };
+      }
       const { card, asset } = store.uploadAsset(field, {
         filename: str(body.filename) || "file",
         mimeType: str(body.mimeType) || "application/octet-stream",

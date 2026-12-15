@@ -12,7 +12,7 @@ import {
   DEFAULT_TERM_W,
   WIRE_KINDS,
 } from "../constants.js";
-import { FIELD_BACKDROPS, isDarkBackdrop, parseFieldBackdrop } from "../types.js";
+import { FIELD_BACKDROPS, cleanProvenance, cleanTextStyle, isDarkBackdrop, parseFieldBackdrop } from "../types.js";
 import type {
   AttachmentItem,
   Box,
@@ -20,8 +20,11 @@ import type {
   Card,
   CardColor,
   EnrichedFieldSnapshot,
+  FieldBackdrop,
   FieldStroke,
   RunReport,
+  TextStyle,
+  TinkProvenance,
   Wire,
   WireKind,
   WireSide,
@@ -29,6 +32,7 @@ import type {
 import {
   WIRE_BADGE_MAP,
   clearRetainedDom,
+  collaboratorOf,
   getMountedBoxEl,
   getMountedCardEl,
   getRectForNode,
@@ -150,6 +154,7 @@ const actFrame = document.getElementById("act-frame") as HTMLButtonElement | nul
 const actAutoplay = document.getElementById("act-autoplay") as HTMLButtonElement | null;
 const actAttach = document.getElementById("act-attach") as HTMLButtonElement;
 const actColor = document.getElementById("act-color") as HTMLButtonElement;
+const actTypo = document.getElementById("act-typo") as HTMLElement | null;
 const actAdopt = document.getElementById("act-adopt") as HTMLButtonElement;
 const actRun = document.getElementById("act-run") as HTMLButtonElement;
 const actDelete = document.getElementById("act-delete") as HTMLButtonElement;
@@ -158,6 +163,7 @@ const actDelete = document.getElementById("act-delete") as HTMLButtonElement;
 const studioPopover = document.getElementById("studio-popover") as HTMLElement;
 const studioHint = document.getElementById("studio-hint") as HTMLElement;
 const studioSwatches = document.getElementById("studio-swatches") as HTMLElement;
+const studioTypo = document.getElementById("studio-typo") as HTMLElement | null;
 const studioAgentBar = document.getElementById("studio-agent-bar") as HTMLElement | null;
 const studioHarnessSelect = document.getElementById("studio-harness-select") as HTMLSelectElement | null;
 const studioModelSelect = document.getElementById("studio-model-select") as HTMLSelectElement | null;
@@ -263,8 +269,10 @@ let studioIsNewDraft = false;
 let studioPresetText = "";
 let studioOrigText = "";
 let studioOrigColor: CardColor = "paper";
+let studioOrigTextStyle: TextStyle | undefined = undefined;
 let studioDraftPos = { x: 0, y: 0, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H };
 let studioColor: CardColor = "paper";
+let studioTextStyle: TextStyle | undefined = undefined;
 
 // Wire pill & tap-to-wire state
 let wirePillKind: WireKind = "flow";
@@ -326,6 +334,7 @@ type DragState =
       startClientY: number;
       origW: number;
       origH: number;
+      origSize: number;
       /** The card as it was, to put back when the browser takes the touch. */
       was: { w: number; h: number; meta: Card["meta"] };
     }
@@ -1182,6 +1191,58 @@ const renderHandlers: RenderHandlers = {
   resolveFieldPreview(targetField) {
     const hit = fieldPreviewCache.get(targetField);
     if (hit) return hit;
+    const xm = /^@([a-z0-9][a-z0-9-]{1,30})\/([a-z0-9][a-z0-9-]{0,79})$/.exec(targetField);
+    if (xm) {
+      if (!__SITE__) {
+        const localPv: FieldPortalPreview = { exists: true, field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] };
+        fieldPreviewCache.set(targetField, localPv);
+        return localPv;
+      }
+      if (!fieldPreviewPending.has(targetField)) {
+        fieldPreviewPending.add(targetField);
+        void fetch(`/api/f/${encodeURIComponent(xm[1]!)}/${encodeURIComponent(xm[2]!)}`, { credentials: "omit" })
+          .then(async (res) => {
+            if (!res.ok) throw new Error(String(res.status));
+            const j = (await res.json()) as { title?: string; cards?: Array<{ id: string; x: number; y: number; w: number; h: number; color?: string }>; boxes?: Array<{ id: string; x: number; y: number; w: number; h: number; color?: string }>; wires?: Array<{ fromId: string; toId: string }> };
+            const cards = Array.isArray(j.cards) ? j.cards : [];
+            const boxes = Array.isArray(j.boxes) ? j.boxes : [];
+            const wires = Array.isArray(j.wires) ? j.wires : [];
+            const byId = new Map<string, { x: number; y: number; w: number; h: number }>();
+            const miniNodes: FieldPortalPreview["miniNodes"] = [];
+            for (const b of boxes.slice(0, 40)) {
+              byId.set(b.id, b);
+              miniNodes.push({ x: b.x, y: b.y, w: b.w, h: b.h, color: b.color || "paper", isBox: true });
+            }
+            for (const c of cards.slice(0, 80)) {
+              byId.set(c.id, c);
+              miniNodes.push({ x: c.x, y: c.y, w: c.w, h: c.h, color: c.color || "paper" });
+            }
+            const miniWires: FieldPortalPreview["miniWires"] = [];
+            for (const w of wires.slice(0, 120)) {
+              const a = byId.get(w.fromId), b = byId.get(w.toId);
+              if (a && b) miniWires.push({ x1: a.x + a.w / 2, y1: a.y + a.h / 2, x2: b.x + b.w / 2, y2: b.y + b.h / 2 });
+            }
+            fieldPreviewCache.set(targetField, {
+              exists: true,
+              field: targetField,
+              title: `@${xm[1]}/${j.title || xm[2]}`,
+              cardCount: cards.length,
+              boxCount: boxes.length,
+              wireCount: wires.length,
+              miniNodes,
+              miniWires,
+            });
+          })
+          .catch(() => {
+            fieldPreviewCache.set(targetField, { exists: false, notShared: true, field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] });
+          })
+          .finally(() => {
+            fieldPreviewPending.delete(targetField);
+            renderAll();
+          });
+      }
+      return null;
+    }
     if (!fieldPreviewPending.has(targetField)) {
       fieldPreviewPending.add(targetField);
       void transport
@@ -1200,6 +1261,12 @@ const renderHandlers: RenderHandlers = {
     return null;
   },
   onEnterField(targetField) {
+    const xm = /^@([a-z0-9][a-z0-9-]{1,30})\/([a-z0-9][a-z0-9-]{0,79})$/.exec(targetField);
+    if (xm) {
+      if (__SITE__) window.location.assign(`/@${xm[1]}/${xm[2]}`);
+      else renderHandlers.onOpenLink(`https://tinking.app/@${xm[1]}/${xm[2]}`);
+      return;
+    }
     if (targetField === currentField) {
       showToast(`Already in "${fieldTitle(targetField)}"`);
       return;
@@ -1318,7 +1385,7 @@ const renderHandlers: RenderHandlers = {
     selectedWireId = wireId;
     renderAll();
     // A phone's dock offers the wire's kind, Reverse and Delete; its Kind opens the settings.
-    if (!dock?.on()) openWirePill(wireId, clientX, clientY);
+    if (!viewing && !dock?.on()) openWirePill(wireId, clientX, clientY);
   },
   onOpenLink(url) {
     void transport.openExternalLink(url);
@@ -1751,6 +1818,17 @@ function positionCardActionBar(): void {
 
   const parsed = snapshot.parsed[card.id];
   const hasMedia = isImageTink(card, parsed);
+  const showTypo = !isFramelessImageTink(card, parsed) && parsed?.kind !== "shell";
+  if (actTypo) {
+    actTypo.classList.toggle("hidden", !showTypo);
+    if (showTypo) {
+      fillTypoBar(
+        actTypo,
+        () => card.meta?.textStyle,
+        (next) => applyCardTextStyleChange(card, next),
+      );
+    }
+  }
   if (actFrame) {
     actFrame.classList.toggle("hidden", !hasMedia);
     if (hasMedia) {
@@ -1830,6 +1908,7 @@ function buildRenderState(
     selectedBoxId,
     selectedWireId,
     focusedCardId,
+    editingCardId: studioOpen ? studioCardId : null,
     dropTargetBoxId,
     wireSourceId:
       activeDrag?.kind === "wire"
@@ -2081,6 +2160,161 @@ function buildStudioSwatches(): void {
     });
     studioSwatches.appendChild(btn);
   }
+}
+
+const TS_PRESETS = [14, 18, 24, 34, 48, 64] as const;
+
+function sameTextStyle(a: TextStyle | undefined, b: TextStyle | undefined): boolean {
+  return JSON.stringify(cleanTextStyle(a) ?? null) === JSON.stringify(cleanTextStyle(b) ?? null);
+}
+
+function applyTextareaTextStyle(ta: HTMLTextAreaElement, ts: TextStyle | undefined): void {
+  ta.style.fontFamily = ts?.font === "serif" ? "var(--font-serif)" : ts?.font === "mono" ? "var(--font-mono)" : ts?.font === "sans" ? "var(--font-sans)" : "";
+  ta.style.fontWeight = ts?.weight === "bold" ? "700" : "";
+  ta.style.fontStyle = ts?.italic ? "italic" : "";
+  ta.style.textAlign = ts?.align ?? "";
+  ta.style.color = ts?.color ?? "";
+  ta.style.fontSize = ts?.size && !dock?.on() ? `${clamp(ts.size, 12, 42)}px` : "";
+}
+
+function fillTypoBar(
+  bar: HTMLElement,
+  getTs: () => TextStyle | undefined,
+  setTs: (next: TextStyle | undefined) => void,
+): void {
+  const cur = getTs();
+  const sz = cur?.size ?? 14;
+  const sig = `${sz}|${cur?.font ?? ""}|${cur?.weight ?? ""}|${cur?.italic ? 1 : 0}|${cur?.align ?? ""}|${cur?.color ?? ""}`;
+  if (bar.dataset.sig === sig && bar.childElementCount > 0) return;
+  bar.dataset.sig = sig;
+  bar.replaceChildren();
+  const patch = (p: Partial<TextStyle>, clearKey?: keyof TextStyle) => {
+    const next: Record<string, unknown> = { ...(getTs() ?? {}), ...p };
+    if (clearKey) delete next[clearKey];
+    setTs(cleanTextStyle(next));
+  };
+  const mk = (text: string, label: string, pressed: boolean | null, fn: () => void) => {
+    const b = h("button", { type: "button", class: "ts-btn", text, title: label, "aria-label": label });
+    if (pressed !== null) b.setAttribute("aria-pressed", String(pressed));
+    b.addEventListener("pointerdown", (e) => e.stopPropagation());
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      fn();
+    });
+    bar.append(b);
+    return b;
+  };
+  mk("A−", "Smaller text", null, () => patch({ size: clamp(sz - (sz > 24 ? 4 : 2), 10, 96) }));
+  mk(`${Math.round(sz)}`, "Cycle text size (Shift-click resets)", cur?.size !== undefined, () => {
+    const ev = window.event as MouseEvent | undefined;
+    if (ev?.shiftKey) return patch({}, "size");
+    const next = TS_PRESETS.find((p) => p > sz);
+    if (next) patch({ size: next });
+    else patch({}, "size");
+  });
+  mk("A+", "Larger text", null, () => patch({ size: clamp(sz + (sz >= 24 ? 4 : 2), 10, 96) }));
+  for (const [f, label] of [["sans", "Sans"], ["serif", "Serif"], ["mono", "Mono"]] as const) {
+    mk(label, `${label} font`, cur?.font === f, () => (cur?.font === f ? patch({}, "font") : patch({ font: f })));
+  }
+  mk("B", "Bold", cur?.weight === "bold", () => (cur?.weight === "bold" ? patch({}, "weight") : patch({ weight: "bold" })));
+  mk("I", "Italic", Boolean(cur?.italic), () => (cur?.italic ? patch({}, "italic") : patch({ italic: true })));
+  const alignLabel = cur?.align === "center" ? "≣" : cur?.align === "right" ? "⇥" : "≡";
+  mk(alignLabel, "Text alignment", Boolean(cur?.align && cur.align !== "left"), () => {
+    const next = cur?.align === "left" || !cur?.align ? "center" : cur.align === "center" ? "right" : undefined;
+    if (next) patch({ align: next });
+    else patch({}, "align");
+  });
+  const col = h("input", {
+    type: "color",
+    class: "backdrop-custom ts-color",
+    title: "Text colour (double-click resets)",
+    "aria-label": "Text colour",
+    value: cur?.color || "#141412",
+  }) as HTMLInputElement;
+  if (cur?.color) col.style.background = cur.color;
+  col.addEventListener("pointerdown", (e) => e.stopPropagation());
+  col.addEventListener("input", () => patch({ color: col.value }));
+  col.addEventListener("dblclick", (e) => {
+    e.stopPropagation();
+    patch({}, "color");
+  });
+  bar.append(col);
+}
+
+function applyCardTextStyleChange(card: Card, next: TextStyle | undefined): void {
+  const nextMeta: Card["meta"] = { ...(card.meta ?? {}) };
+  if (next) nextMeta.textStyle = next;
+  else delete nextMeta.textStyle;
+  card.meta = nextMeta;
+  saveLocalCache(snapshot);
+  renderAll();
+  const mountedEl = getMountedCardEl(card.id);
+  if (mountedEl && mountedEl.offsetHeight > 0) {
+    measuredCardHeights.set(card.id, mountedEl.offsetHeight);
+    spatialIndex.updateCardPosition(card, mountedEl.offsetHeight);
+    renderWires(wireLayer, buildRenderState(), renderHandlers);
+    positionCardActionBar();
+  }
+  void transport
+    .sync(
+      withClientRev({
+        action: "put_card",
+        field: currentField,
+        card: {
+          id: card.id,
+          text: card.text,
+          color: card.color,
+          x: card.x,
+          y: card.y,
+          meta: { textStyle: next },
+        },
+      }),
+    )
+    .catch((e) => showToast(String(e)));
+}
+
+function syncStudioTypo(): void {
+  applyTextareaTextStyle(studioTextarea, studioTextStyle);
+  if (!studioTypo) return;
+  studioTypo.dataset.sig = "";
+  fillTypoBar(
+    studioTypo,
+    () => studioTextStyle,
+    (next) => {
+      studioTextStyle = next;
+      applyTextareaTextStyle(studioTextarea, studioTextStyle);
+      if (studioCardId) {
+        const c = spatialIndex.cardById.get(studioCardId);
+        if (c) {
+          const m = { ...(c.meta ?? {}) };
+          if (next) m.textStyle = next;
+          else delete m.textStyle;
+          c.meta = m;
+          renderAll();
+        }
+      }
+      syncStudioTypo();
+    },
+  );
+}
+
+function menuTypoGroup(card: Card): HTMLElement {
+  const wrap = h("div", { class: "menu-typo", role: "group", "aria-label": "Text style" }, h("span", { class: "menu-seg-label", text: "Text style" }));
+  const bar = h("div", { class: "fw-typo-bar" });
+  const refresh = () => {
+    bar.dataset.sig = "";
+    fillTypoBar(
+      bar,
+      () => card.meta?.textStyle,
+      (next) => {
+        applyCardTextStyleChange(card, next);
+        refresh();
+      },
+    );
+  };
+  refresh();
+  wrap.append(bar);
+  return wrap;
 }
 
 function positionPopover(el: HTMLElement, anchorX: number, anchorY: number): void {
@@ -2439,6 +2673,7 @@ function openStudioCommon(text: string, hasDraft: boolean): void {
   studioTextarea.value = text;
   showDraftStrip(hasDraft);
   buildStudioSwatches();
+  syncStudioTypo();
   closeSlash();
   onStudioTextChanged();
   studioPopover.classList.add("open");
@@ -2459,6 +2694,8 @@ function openStudioForExistingCard(card: Card): void {
   studioOrigText = card.text;
   studioOrigColor = card.color || "paper";
   studioColor = card.color || "paper";
+  studioOrigTextStyle = card.meta?.textStyle ? { ...card.meta.textStyle } : undefined;
+  studioTextStyle = card.meta?.textStyle ? { ...card.meta.textStyle } : undefined;
   pendingStudioWire = null;
   studioTextarea.placeholder = "Write a Tink (or type / for commands)";
   studioDelete.classList.remove("hidden");
@@ -2485,6 +2722,8 @@ function openStudioForNewCard(
   studioPresetText = presetText.trim();
   studioOrigText = presetText;
   studioOrigColor = "paper";
+  studioOrigTextStyle = undefined;
+  studioTextStyle = undefined;
   pendingStudioWire = pendingWire;
   studioTextarea.placeholder = pendingWire
     ? "Write connected Tink (or type / for commands)"
@@ -2532,10 +2771,13 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
   const preset = studioPresetText;
   const origText = studioOrigText;
   const origColor = studioOrigColor;
+  const origTs = studioOrigTextStyle;
+  const ts = studioTextStyle;
+  const tsChanged = !sameTextStyle(ts, origTs);
   // A live Field cut off holds 500 changes: past that the editor stays open with the words. One that changed
   // nothing just closes, however it is saved, and sends nothing.
   if (__SITE__ && save && transport.engine?.full?.()) {
-    if (isNew ? trimmed && trimmed !== preset : text !== origText || studioColor !== origColor) return showToast("Too many changes are waiting. Wait for the connection to come back.");
+    if (isNew ? trimmed && trimmed !== preset : text !== origText || studioColor !== origColor || tsChanged) return showToast("Too many changes are waiting. Wait for the connection to come back.");
     onlyIfDirty = true;
   }
   const editId = studioCardId;
@@ -2573,6 +2815,17 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
   shutStudio();
 
   if (!save) {
+    if (editId && (color !== origColor || tsChanged)) {
+      const c = spatialIndex.cardById.get(editId);
+      if (c) {
+        c.color = origColor;
+        const m = { ...(c.meta ?? {}) };
+        if (origTs) m.textStyle = origTs;
+        else delete m.textStyle;
+        c.meta = m;
+        renderAll();
+      }
+    }
     // Keep what was typed: reopening the card (or the next new card) restores it.
     const changed = isNew ? Boolean(trimmed) && trimmed !== preset : text !== origText;
     storeDraft(key, changed ? text : null);
@@ -2586,7 +2839,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
   }
 
   // Click-outside-Studio commits ONLY when dirty so unchanged cards don't re-dispatch!
-  if (onlyIfDirty && !isNew && text === origText && color === origColor) {
+  if (onlyIfDirty && !isNew && text === origText && color === origColor && !tsChanged) {
     return;
   }
 
@@ -2654,7 +2907,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
 
   let effectiveText = text;
   let effectiveColor = color;
-  let extraMeta: Card["meta"] | undefined;
+  let extraMeta: Card["meta"] | undefined = ts ? { textStyle: ts } : !isNew && tsChanged ? { textStyle: undefined } : undefined;
   let overrideW: number | undefined;
   let overrideH: number | undefined;
 
@@ -2852,7 +3105,11 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
       if (existing) {
         existing.text = effectiveText;
         existing.color = effectiveColor;
-        if (extraMeta) existing.meta = { ...existing.meta, ...extraMeta };
+        if (extraMeta) {
+          const m = { ...(existing.meta ?? {}), ...extraMeta };
+          if ("textStyle" in extraMeta && !extraMeta.textStyle) delete m.textStyle;
+          existing.meta = m;
+        }
         renderAll();
       }
       void transport
@@ -2865,6 +3122,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
               id: editId,
               text: effectiveText,
               color: effectiveColor,
+              ...(text === origText && existing ? { x: existing.x, y: existing.y } : {}),
               ...(overrideW ? { w: overrideW } : {}),
               ...(overrideH ? { h: overrideH } : {}),
               ...(extraMeta ? { meta: extraMeta } : {}),
@@ -2895,6 +3153,7 @@ function shutStudio(): void {
   pendingStudioWire = null;
   closeSlash();
   showDraftStrip(false);
+  applyTextareaTextStyle(studioTextarea, undefined);
   studioPopover.classList.remove("open");
   positionCardActionBar();
   if (hadPendingWire) renderAll();
@@ -4158,7 +4417,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   clearMagnetic(false);
 
   // 0. Direct Wire Selection (handle on pointerdown before pan capture or DOM redraw!)
-  if (!spacePressed && !boxDrawMode && !tapWireFromId && !viewing) {
+  if (!spacePressed && !boxDrawMode && !tapWireFromId) {
     const wireGroup = (e.target as Element).closest?.("[data-wire-id]");
     if (wireGroup) {
       const wireId = wireGroup.getAttribute("data-wire-id")!;
@@ -4171,7 +4430,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   }
 
   if (selectedWireId) {
-    closeWirePill(true);
+    closeWirePill(!viewing);
     renderAll();
   }
 
@@ -4285,7 +4544,8 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
         startClientY: e.clientY,
         origW,
         origH,
-        was: { w: card.w, h: card.h, meta: card.meta },
+        origSize: card.meta?.textStyle?.size ?? 14,
+        was: { w: card.w, h: card.h, meta: card.meta ? { ...card.meta, ...(card.meta.textStyle ? { textStyle: { ...card.meta.textStyle } } : {}) } : undefined },
       };
       viewport.classList.add("is-dragging");
       viewport.setPointerCapture(e.pointerId);
@@ -4413,7 +4673,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
       return;
     }
     const hitWire = spatialIndex.hitTestWireAt(pt.x, pt.y, Math.min(12 / camera.zoom, 36));
-    if (hitWire && !viewing) {
+    if (hitWire) {
       e.stopPropagation();
       if (finger) viewport.setPointerCapture(e.pointerId);
       renderHandlers.onSelectWire(hitWire.id, e.clientX, e.clientY);
@@ -4600,6 +4860,12 @@ viewport.addEventListener("pointermove", (e) => {
         card.w = Math.max(minW, Math.round(drag.origW * scale));
         card.h = Math.max(minH, Math.round(drag.origH * scale));
         card.meta = { ...(card.meta ?? {}), userResized: true, userResizedH: true };
+      } else if (e.shiftKey && kind !== "chat" && kind !== "shell" && drag.origW > 0) {
+        const scale = Math.max(minW / drag.origW, (drag.origW + dx) / drag.origW);
+        card.w = Math.max(minW, Math.round(drag.origW * scale));
+        const nextSize = clamp(Math.round(drag.origSize * scale), 10, 96);
+        const nextTs = cleanTextStyle({ ...(card.meta?.textStyle ?? {}), size: nextSize });
+        card.meta = { ...(card.meta ?? {}), userResized: true, ...(nextTs ? { textStyle: nextTs } : {}) };
       } else {
         card.w = Math.max(minW, Math.round(drag.origW + dx));
         card.h = Math.max(minH, Math.round(drag.origH + dy));
@@ -4827,7 +5093,8 @@ viewport.addEventListener("pointerup", (e) => {
     const card = spatialIndex.cardById.get(drag.cardId);
     // A press on the handle that changed nothing sends nothing.
     const w = drag.was;
-    if (card && (card.w !== w.w || card.h !== w.h || card.meta?.userResized !== w.meta?.userResized || card.meta?.userResizedH !== w.meta?.userResizedH)) {
+    const tsDiff = !sameTextStyle(card?.meta?.textStyle, w.meta?.textStyle);
+    if (card && (card.w !== w.w || card.h !== w.h || card.meta?.userResized !== w.meta?.userResized || card.meta?.userResizedH !== w.meta?.userResizedH || tsDiff)) {
       saveLocalCache(snapshot);
       scheduleCoalescedSync(`card:${card.id}`, {
         action: "move_card",
@@ -4840,6 +5107,17 @@ viewport.addEventListener("pointerup", (e) => {
         userResized: card.meta?.userResized,
         userResizedH: card.meta?.userResizedH,
       });
+      if (tsDiff) {
+        void transport
+          .sync(
+            withClientRev({
+              action: "put_card",
+              field: currentField,
+              card: { id: card.id, text: card.text, color: card.color, x: card.x, y: card.y, w: card.w, meta: { textStyle: card.meta?.textStyle } },
+            }),
+          )
+          .catch((err) => showToast(String(err)));
+      }
     }
     return;
   }
@@ -5873,6 +6151,7 @@ function makeKind(k: string): void {
     openStudioForNewCard(spot.x, spot.y, k === "more" ? "/" : "", false);
     if (k === "more") onStudioTextChanged();
   } else if (k === "chat") void createChatCard(at);
+  else if (k === "pull") openPullTinkDialog(at);
   else if (k === "file") addMedia();
   else if (k === "voice") void toggleVoiceRecording(null, at);
   else if (k === "sketch") setSketchDrawMode(true);
@@ -5981,7 +6260,7 @@ async function createFieldPortalCard(
     message: others.length > 0
       ? `Existing Fields: ${others.slice(0, 6).map((f) => `${fieldTitle(f)} (${f})`).join(", ")}`
       : "Enter a Field ID to open an interdimensional portal on this board.",
-    input: { label: "Field ID", value: suggestion, placeholder: "ideas" },
+    input: { label: "Field ID or @handle/field", value: suggestion, placeholder: "ideas or @handle/field" },
     ok: "Open Portal",
   });
   if (typeof picked !== "string" || !picked.trim()) return;
@@ -6005,6 +6284,318 @@ async function createFieldPortalCard(
     }),
   );
   showToast(`Opened portal to "${slug}"`);
+}
+
+interface PullTinkItem {
+  handle?: string;
+  field: string;
+  fieldTitle?: string;
+  cardId: string;
+  text: string;
+  color?: CardColor;
+  textStyle?: TextStyle;
+  provenance?: TinkProvenance;
+}
+
+function openPullTinkDialog(draftSpot?: { x: number; y: number }): void {
+  const prev = document.activeElement as HTMLElement | null;
+  const dlg = h("dialog", { class: "fw-dialog", "aria-label": "Pull Tink" });
+  const closeBtn = h("button", { type: "button", class: "btn", "aria-label": "Close Pull Tink", text: "✕" });
+  const head = h("div", { class: "dialog-head" }, h("span", { text: "Pull Tink" }), closeBtn);
+  const input = h("input", { class: "dialog-input", type: "search", placeholder: "Search your Tinks or Collective…", "aria-label": "Search Tinks", autocomplete: "off" });
+  let scope: "mine" | "all" = "mine";
+  const scopeSeg = h("div", { class: "menu-seg", role: "group", "aria-label": "Tink source" });
+  const list = h("div", { style: "display:flex;flex-direction:column;gap:4px;max-height:min(360px,52dvh);overflow-y:auto" });
+  const body = h("div", { class: "dialog-body" });
+  const close = () => dlg.open && dlg.close();
+  closeBtn.addEventListener("click", close);
+  dlg.addEventListener("keydown", (e) => e.stopPropagation());
+  dlg.addEventListener("click", (e) => {
+    if (e.target === dlg) close();
+  });
+  dlg.addEventListener("close", () => {
+    dlg.remove();
+    prev?.focus?.();
+  });
+  if (__SITE__) {
+    const syncTabs = () => {
+      scopeSeg.replaceChildren();
+      for (const [sc, label] of [["mine", "My Tinks"], ["all", "Collective"]] as const) {
+        const b = h("button", { type: "button", class: "seg-btn", "aria-pressed": String(scope === sc), text: label });
+        b.addEventListener("click", () => {
+          scope = sc;
+          syncTabs();
+          void runSearch();
+        });
+        scopeSeg.append(b);
+      }
+    };
+    syncTabs();
+    body.append(scopeSeg);
+  }
+  body.append(input, list);
+  dlg.append(head, body);
+  document.body.append(dlg);
+  dlg.showModal();
+  input.focus();
+
+  let seq = 0;
+  let timer: number | null = null;
+  const dropItem = (it: PullTinkItem) => {
+    close();
+    const spot = draftSpot ?? freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
+    const prov = cleanProvenance({
+      author: it.provenance?.author || it.handle || (__SITE__ && LIVE ? LIVE.h : undefined),
+      originHandle: it.provenance?.originHandle || it.handle || (__SITE__ && LIVE ? LIVE.h : undefined),
+      originField: it.provenance?.originField || it.field || currentField,
+      originCardId: it.provenance?.originCardId || it.cardId,
+      ...(it.handle ? { forkedFromHandle: it.handle, forkedFromField: it.field } : {}),
+    });
+    const ts = cleanTextStyle(it.textStyle);
+    void transport
+      .sync(
+        withClientRev({
+          action: "put_card",
+          field: currentField,
+          card: {
+            text: it.text,
+            x: spot.x,
+            y: spot.y,
+            w: DEFAULT_CARD_W,
+            h: DEFAULT_CARD_H,
+            color: it.color || "paper",
+            meta: {
+              ...(ts ? { textStyle: ts } : {}),
+              ...(prov ? { provenance: prov } : {}),
+            },
+          },
+        }),
+      )
+      .then(() => showToast(it.handle ? `Pulled Tink from @${it.handle}/${it.field}` : `Pulled Tink from "${it.fieldTitle || it.field}"`))
+      .catch((e) => showToast(plainError(e)));
+  };
+
+  async function runSearch(): Promise<void> {
+    const mySeq = ++seq;
+    const q = input.value.trim();
+    list.replaceChildren(h("div", { class: "menu-empty", text: "Searching…" }));
+    const items: PullTinkItem[] = [];
+    const seen = new Set<string>();
+    const pushItem = (it: PullTinkItem) => {
+      if (!it.text.trim()) return;
+      const key = `${it.handle ?? ""}:${it.field}:${it.cardId}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      items.push(it);
+    };
+    if (__SITE__) {
+      try {
+        const res = await fetch(`/api/collective/search?q=${encodeURIComponent(q)}&scope=${scope}`, { cache: "no-store" });
+        if (res.ok) {
+          const j = (await res.json()) as { results?: unknown[]; tinks?: unknown[]; items?: unknown[] };
+          const arr = Array.isArray(j.results) ? j.results : Array.isArray(j.tinks) ? j.tinks : Array.isArray(j.items) ? j.items : [];
+          for (const raw of arr) {
+            if (!raw || typeof raw !== "object") continue;
+            const r = raw as Record<string, unknown>;
+            const text = typeof r.text === "string" ? r.text : typeof r.line === "string" ? r.line : "";
+            const handle = typeof r.handle === "string" ? r.handle : typeof r.author === "string" ? r.author.replace(/^@/, "") : undefined;
+            const field = typeof r.field === "string" ? r.field : "main";
+            const cardId = typeof r.cardId === "string" ? r.cardId : typeof r.id === "string" ? r.id : `c-${items.length}`;
+            pushItem({
+              handle,
+              field,
+              fieldTitle: typeof r.fieldTitle === "string" ? r.fieldTitle : undefined,
+              cardId,
+              text,
+              color: CARD_COLORS.includes(r.color as CardColor) ? (r.color as CardColor) : "paper",
+              textStyle: cleanTextStyle(r.textStyle),
+              provenance: cleanProvenance(r.provenance),
+            });
+          }
+        }
+      } catch {
+        // Offline or local /app/ preview: fall back to local Field search below.
+      }
+    }
+    if (scope === "mine" || items.length === 0) {
+      if (q) {
+        try {
+          const reply = await transport.call({ action: "search", field: currentField, query: q, limit: 30 });
+          const hits = Array.isArray(reply?.results) ? (reply.results as Array<Record<string, unknown>>) : [];
+          for (const hit of hits) {
+            const f = typeof hit.field === "string" ? hit.field : currentField;
+            const cid = typeof hit.cardId === "string" ? hit.cardId : "";
+            const localCard = f === currentField ? spatialIndex.cardById.get(cid) : undefined;
+            const txt = localCard?.text || (typeof hit.snippet === "string" ? hit.snippet : typeof hit.title === "string" ? hit.title : "");
+            if (cid && txt) {
+              pushItem({
+                handle: __SITE__ && LIVE ? LIVE.h : undefined,
+                field: f,
+                fieldTitle: fieldTitle(f),
+                cardId: cid,
+                text: txt,
+                color: localCard?.color,
+                textStyle: localCard?.meta?.textStyle,
+                provenance: localCard?.meta?.provenance,
+              });
+            }
+          }
+        } catch {
+          // ignore
+        }
+      } else {
+        for (const c of snapshot.doc.cards.slice(0, 25)) {
+          pushItem({
+            handle: __SITE__ && LIVE ? LIVE.h : undefined,
+            field: currentField,
+            fieldTitle: fieldTitle(currentField),
+            cardId: c.id,
+            text: c.text,
+            color: c.color,
+            textStyle: c.meta?.textStyle,
+            provenance: c.meta?.provenance,
+          });
+        }
+      }
+    }
+    if (mySeq !== seq) return;
+    list.replaceChildren();
+    if (items.length === 0) {
+      list.append(h("div", { class: "menu-empty", text: q ? "No matching Tinks found." : "Type to search Tinks across your Fields and the Collective." }));
+      return;
+    }
+    for (const it of items.slice(0, 40)) {
+      const firstLine = it.text.replace(/\s+/g, " ").trim().slice(0, 96);
+      const sub = it.handle ? `@${it.handle}/${it.field}` : it.fieldTitle || it.field;
+      const rowBtn = h(
+        "button",
+        { type: "button", class: "menu-row", style: "display:flex;flex-direction:column;align-items:flex-start;gap:2px;white-space:normal;text-align:left" },
+        h("span", { style: "font-weight:600;font-size:13px", text: firstLine }),
+        h("span", { style: "font-size:11.5px;color:var(--text-muted);font-family:var(--font-mono)", text: `⑂ ${sub}` }),
+      );
+      rowBtn.addEventListener("click", () => dropItem(it));
+      list.append(rowBtn);
+    }
+  }
+
+  input.addEventListener("input", () => {
+    if (timer !== null) window.clearTimeout(timer);
+    timer = window.setTimeout(() => void runSearch(), 140);
+  });
+  void runSearch();
+}
+
+async function forkTinkToField(card: Card): Promise<void> {
+  const others = allFields().filter((f) => f !== currentField);
+  const suggestion = others[0] || "ideas";
+  const picked = await ask({
+    title: "Fork Tink to another Field",
+    message: others.length > 0 ? `Your Fields: ${others.slice(0, 6).map((f) => fieldTitle(f)).join(", ")}` : "Choose or name a Field to fork this Tink into (preserving provenance).",
+    input: { label: "Target Field", value: suggestion, placeholder: "ideas" },
+    ok: "Fork Tink",
+  });
+  if (typeof picked !== "string" || !picked.trim()) return;
+  const slug = slugifyPortalTarget(picked).replace(/^@[^/]+\//, "");
+  if (!slug) return;
+  const pv = card.meta?.provenance;
+  const collab = collaboratorOf(card)?.slice(1);
+  const nextProv = cleanProvenance({
+    author: pv?.author || collab || (__SITE__ && LIVE ? LIVE.h : undefined),
+    originHandle: pv?.originHandle || (__SITE__ && LIVE ? LIVE.h : undefined),
+    originField: pv?.originField || (__SITE__ && LIVE ? LIVE.s : currentField),
+    originCardId: pv?.originCardId || card.id,
+    ...(__SITE__ && LIVE ? { forkedFromHandle: LIVE.h, forkedFromField: LIVE.s } : { forkedFromField: currentField }),
+  });
+  if (__SITE__ && LIVE) {
+    try {
+      const res = await fetch(`/api/tinks/${encodeURIComponent(LIVE.h)}/${encodeURIComponent(LIVE.s)}/fork`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "tink", cardId: card.id, targetField: slug, destField: slug, title: picked.trim() }),
+      });
+      if (res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { url?: string; field?: string };
+        showToast(`Forked Tink to "${j.field || slug}"`);
+        if (j.url) window.location.assign(new URL(j.url, window.location.href).pathname);
+        return;
+      }
+    } catch {
+      // Fall back to local/sync put_card below.
+    }
+  }
+  try {
+    let dest = slug;
+    if (!allFields().includes(dest)) {
+      const created = await transport.call({ action: "create_field", field: currentField, to: picked.trim() });
+      dest = replyFieldId(created) || slug;
+    }
+    await transport.sync({
+      action: "put_card",
+      field: dest,
+      card: {
+        text: card.text,
+        color: card.color,
+        w: card.w,
+        h: card.h,
+        meta: {
+          ...(card.meta?.textStyle ? { textStyle: card.meta.textStyle } : {}),
+          ...(nextProv ? { provenance: nextProv } : {}),
+        },
+      },
+    });
+    showToast(`Forked Tink to "${fieldTitle(dest)}"`);
+  } catch (e) {
+    showToast(plainError(e));
+  }
+}
+
+function showProvenancePopover(anchor: HTMLElement): void {
+  const card = spatialIndex.cardById.get(anchor.dataset.provCard || "");
+  if (!card) return;
+  const pv = card.meta?.provenance;
+  const collab = collaboratorOf(card);
+  const originRef = pv?.originHandle
+    ? `@${pv.originHandle}/${pv.originField || "main"}`
+    : pv?.originField
+      ? pv.originField
+      : "";
+  openPopover(anchor, (el) => {
+    el.append(h("p", { class: "pop-title", text: "Spatial Git Provenance" }));
+    if (collab) el.append(h("p", { text: `Collaborator: ${collab}` }));
+    if (originRef) {
+      el.append(h("p", { text: `Origin: ${originRef}` }));
+    }
+    if (pv?.forkedFromHandle || pv?.forkedFromField) {
+      const up = pv.forkedFromHandle ? `@${pv.forkedFromHandle}/${pv.forkedFromField || "main"}` : pv.forkedFromField!;
+      if (up !== originRef) el.append(h("p", { text: `Forked from: ${up}` }));
+    }
+    const acts = h("div", { style: "display:flex;flex-wrap:wrap;gap:6px;margin-top:6px" });
+    const forkBtn = h("button", { type: "button", class: "btn primary", text: "⑂ Fork Tink to Field…" });
+    forkBtn.addEventListener("click", () => {
+      closePopover();
+      void forkTinkToField(card);
+    });
+    acts.append(forkBtn);
+    const hereRef = __SITE__ && LIVE ? `@${LIVE.h}/${LIVE.s}` : currentField;
+    if (originRef && originRef !== hereRef) {
+      const connBtn = h("button", { type: "button", class: "btn", text: "🔗 Connect Field" });
+      connBtn.addEventListener("click", () => {
+        closePopover();
+        void transport
+          .sync(
+            withClientRev({
+              action: "put_card",
+              field: currentField,
+              card: { text: `[[field:${originRef}]]`, x: card.x + card.w + 28, y: card.y, w: 260, h: 340, color: "sage" },
+            }),
+          )
+          .then(() => showToast(`Connected Field ${originRef}`))
+          .catch((e) => showToast(plainError(e)));
+      });
+      acts.append(connBtn);
+    }
+    el.append(acts);
+  }, "Spatial Git provenance");
 }
 
 media3dTinkBtn?.addEventListener("click", () => {
@@ -6685,6 +7276,11 @@ window.addEventListener("keydown", (e) => {
       newCardInView();
       return;
     }
+    if (k === "p") {
+      e.preventDefault();
+      openPullTinkDialog();
+      return;
+    }
     if (k === "b") {
       e.preventDefault();
       toggleBoxDraw();
@@ -7010,9 +7606,8 @@ function engineError(what: string, e: unknown): string {
   return /Unknown app_sync action/i.test(msg) ? `Could not ${what}: this needs a newer Tinking engine.` : msg;
 }
 
-// ---- Theme and background, kept in this browser ----
+// ---- Theme, kept in this browser ----
 type ThemePref = "light" | "dark" | "system";
-type BackgroundPref = "dots" | "lines" | "blank";
 
 function readPref(key: string): string | null {
   try {
@@ -7046,55 +7641,165 @@ darkQuery.addEventListener("change", () => {
 function toggleTheme(): void {
   applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
 }
-function backgroundPref(): BackgroundPref {
-  const b = readPref("tinking:bg");
-  return b === "lines" || b === "blank" ? b : "dots";
-}
-function applyBackground(b: BackgroundPref): void {
-  document.documentElement.dataset.bg = b;
-  writePref("tinking:bg", b);
-}
 
-// ---- The Field's backdrop ----
-// A colour of the Field's own, saved with it (doc.backdrop). The dots or lines drawn on it stay the person's preference.
-let shownBackdrop: string | null = "";
+// ---- The Field's backdrop (solid colour or uploaded image, no dots) ----
+let shownBackdropSig = "";
 function applyBackdrop(): void {
-  const color = snapshot.doc.backdrop?.color ?? null;
-  if (color === shownBackdrop) return;
-  shownBackdrop = color;
+  const bd = snapshot.doc.backdrop;
+  const color = bd?.color ?? "";
+  const assetId = bd?.assetId ?? "";
+  const fit = bd?.fit === "contain" ? "contain" : "cover";
+  const url = assetId ? (transport.getAssetUrl(assetId) ?? "") : "";
+  const sig = `${color}|${url}|${fit}`;
+  if (sig === shownBackdropSig) return;
+  shownBackdropSig = sig;
   const root = document.documentElement;
   if (color) {
     viewport.style.backgroundColor = color;
-    root.dataset.backdrop = isDarkBackdrop(color) ? "dark" : "light";
+    const dark = isDarkBackdrop(color);
+    root.dataset.backdrop = dark ? "dark" : "light";
+    if (url) root.dataset.bgimg = dark ? "dark" : "light";
+    else delete root.dataset.bgimg;
   } else {
     viewport.style.backgroundColor = "";
     delete root.dataset.backdrop;
+    delete root.dataset.bgimg;
   }
+  if (url) {
+    const safe = url.replace(/["\\\n\r]/g, "");
+    viewport.style.backgroundImage = `url("${safe}")`;
+    viewport.style.backgroundSize = fit;
+  } else {
+    viewport.style.backgroundImage = "";
+    viewport.style.backgroundSize = "";
+  }
+  if (isMacroMode) scheduleViewportFrame();
 }
-function setBackdrop(backdrop: string | null): void {
+
+function setBackdrop(backdrop: string | FieldBackdrop | null): void {
   if (backdrop) snapshot.doc.backdrop = parseFieldBackdrop(backdrop) ?? snapshot.doc.backdrop;
   else delete snapshot.doc.backdrop;
   applyBackdrop();
   void transport.sync({ action: "set_backdrop", field: currentField, backdrop }).catch((e) => showToast(String(e)));
 }
-function backdropRow(): HTMLElement {
-  const current = snapshot.doc.backdrop?.color ?? "";
-  const row = h("div", { class: "menu-backdrop", role: "group", "aria-label": "Backdrop of this Field" }, h("span", { class: "menu-seg-label", text: "Backdrop" }));
+
+async function sampleImageHex(file: File, fallback: string): Promise<string> {
+  try {
+    if (typeof createImageBitmap !== "function") return fallback;
+    const bmp = await createImageBitmap(file);
+    const cv = document.createElement("canvas");
+    cv.width = 8;
+    cv.height = 8;
+    const ctx = cv.getContext("2d");
+    if (!ctx) {
+      bmp.close();
+      return fallback;
+    }
+    ctx.drawImage(bmp, 0, 0, 8, 8);
+    bmp.close();
+    const d = ctx.getImageData(0, 0, 8, 8).data;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3]! < 32) continue;
+      r += d[i]!;
+      g += d[i + 1]!;
+      b += d[i + 2]!;
+      n++;
+    }
+    if (!n) return fallback;
+    const hx = (v: number) => Math.round(v / n).toString(16).padStart(2, "0");
+    return `#${hx(r)}${hx(g)}${hx(b)}`;
+  } catch {
+    return fallback;
+  }
+}
+
+function pickBackdropImage(onDone?: () => void): void {
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = "image/png,image/jpeg,image/webp,image/gif,image/avif";
+  inp.style.display = "none";
+  document.body.appendChild(inp);
+  inp.addEventListener("change", () => {
+    const file = inp.files?.[0];
+    inp.remove();
+    if (!file) return;
+    onDone?.();
+    void (async () => {
+      try {
+        showToast("Uploading background…");
+        const baseColor = await sampleImageHex(file, snapshot.doc.backdrop?.color ?? "#111111");
+        snapshot.doc.backdrop = { color: baseColor, ...(snapshot.doc.backdrop?.assetId ? { assetId: snapshot.doc.backdrop.assetId } : {}) };
+        await transport.sync({ action: "set_backdrop", field: currentField, backdrop: baseColor }, { silent: true }).catch(() => {});
+        const base64Data = await fileToBase64(file);
+        await transport.uploadAsset({
+          field: currentField,
+          filename: file.name || "background.png",
+          mimeType: file.type || "image/png",
+          base64Data,
+          backdrop: true,
+        });
+        applyBackdrop();
+        showToast("Background updated");
+      } catch (e) {
+        showToast(String(e));
+      }
+    })();
+  });
+  inp.click();
+}
+
+function backdropRow(onDone?: () => void): HTMLElement {
+  const bd = snapshot.doc.backdrop;
+  const current = bd?.color ?? "";
+  const hasImg = Boolean(bd?.assetId);
+  const row = h("div", { class: "menu-backdrop", role: "group", "aria-label": "Backdrop of this Field" }, h("span", { class: "menu-seg-label", text: "Background" }));
   const swatches = h("div", { class: "backdrop-swatches" });
   const press = (el: HTMLElement) => swatches.querySelectorAll(".backdrop-swatch").forEach((x) => x.setAttribute("aria-pressed", String(x === el)));
-  const none = h("button", { type: "button", class: "backdrop-swatch is-default", title: "Default", "aria-label": "Default backdrop", "aria-pressed": String(!current) });
-  none.addEventListener("click", () => { setBackdrop(null); press(none); });
+  const none = h("button", { type: "button", class: "backdrop-swatch is-default", title: "Default", "aria-label": "Default backdrop", "aria-pressed": String(!current && !hasImg) });
+  none.addEventListener("click", () => { setBackdrop(null); press(none); syncImgActions(); });
   swatches.append(none);
   for (const b of FIELD_BACKDROPS) {
-    const sw = h("button", { type: "button", class: "backdrop-swatch", title: b.label, "aria-label": `${b.label} backdrop`, "aria-pressed": String(current === b.color) });
+    const sw = h("button", { type: "button", class: "backdrop-swatch", title: b.label, "aria-label": `${b.label} backdrop`, "aria-pressed": String(!hasImg && current === b.color) });
     sw.style.background = b.color;
-    sw.addEventListener("click", () => { setBackdrop(b.color); press(sw); });
+    sw.addEventListener("click", () => { setBackdrop(b.color); press(sw); syncImgActions(); });
     swatches.append(sw);
   }
-  const custom = h("input", { type: "color", class: "backdrop-custom", title: "Any colour", "aria-label": "Any colour", value: current || "#ebe6da" }) as HTMLInputElement;
-  custom.addEventListener("input", () => { setBackdrop(custom.value); press(custom); });
+  const custom = h("input", { type: "color", class: "backdrop-custom", title: "Any solid colour", "aria-label": "Any solid colour", value: current || "#ebe6da" }) as HTMLInputElement;
+  custom.addEventListener("input", () => { setBackdrop(custom.value); press(custom); syncImgActions(); });
   swatches.append(custom);
-  row.append(swatches);
+
+  const actions = h("div", { class: "backdrop-actions" });
+  const syncImgActions = () => {
+    actions.replaceChildren();
+    const curBd = snapshot.doc.backdrop;
+    const up = h("button", { type: "button", class: "seg-btn", text: curBd?.assetId ? "Change image…" : "Upload image…" });
+    up.addEventListener("click", () => pickBackdropImage(onDone));
+    actions.append(up);
+    if (curBd?.assetId) {
+      const fitBtn = h("button", {
+        type: "button",
+        class: "seg-btn",
+        text: curBd.fit === "contain" ? "Fit" : "Cover",
+        title: "Switch between full-bleed cover and fitted image",
+        "aria-pressed": String(curBd.fit === "contain"),
+      });
+      fitBtn.addEventListener("click", () => {
+        const nextFit = curBd.fit === "contain" ? "cover" : "contain";
+        setBackdrop({ color: curBd.color, assetId: curBd.assetId, fit: nextFit });
+        syncImgActions();
+      });
+      const clr = h("button", { type: "button", class: "seg-btn", text: "Clear image" });
+      clr.addEventListener("click", () => {
+        setBackdrop(null);
+        press(none);
+        syncImgActions();
+      });
+      actions.append(fitBtn, clr);
+    }
+  };
+  syncImgActions();
+  row.append(swatches, actions);
   return row;
 }
 
@@ -7181,13 +7886,12 @@ function openFieldMenu(): void {
     ...(__SITE__ && !LIVE && window.__tinkingChrome ? window.__tinkingChrome.keepRows(closeFieldMenu) : []),
     menuRow("Download", () => downloadField()),
     ...publishRows(),
-    ...(__SITE__ && LIVE && isMember() ? [] : [menuRow("Delete", () => void deleteField(), "danger"), backdropRow()]),
+    ...(__SITE__ && LIVE && isMember() ? [] : [menuRow("Delete", () => void deleteField(), "danger"), backdropRow(closeFieldMenu)]),
     sep(),
     ...(__SITE__ && LIVE
       ? [menuRow("Your Fields", () => withChrome((c) => c.openFields()))]
       : [menuRow("Open a file…", openFieldFile), ...(__SITE__ ? [menuRow("Restore the hello Field", () => void restoreHello())] : [])]),
     sep(),
-    menuChoice<BackgroundPref>("Pattern", [["dots", "Dots"], ["lines", "Lines"], ["blank", "Blank"]], backgroundPref(), applyBackground),
     menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
     sep(),
     h("p", {
@@ -7261,6 +7965,7 @@ function setupChrome(): void {
       ask,
       copy: copyTextToClipboard,
       palette: () => openPalette(""),
+      themeRow: () => menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
     }),
   );
 }
@@ -7483,6 +8188,7 @@ function paletteActions(): PaletteAction[] {
   return [
     { label: "New Tink", keys: "N", run: newCardInView },
     { label: "New chat", keys: "C", run: () => void createChatCard() },
+    { label: "Pull Tink from Collective or your Fields", keys: "P", run: () => openPullTinkDialog() },
     { label: "Import from Apple Notes", run: () => openAppleNotesDialog(null) },
     { label: voiceRecorder.active ? "Stop voice note recording" : "Record voice note", run: () => void toggleVoiceRecording(null) },
     { label: sketchDrawMode ? "Exit freehand drawing mode" : "Draw freehand on the Field", keys: "D", run: () => setSketchDrawMode(!sketchDrawMode) },
@@ -7772,15 +8478,27 @@ if (!viewing) {
       if (card) {
         const parsed = snapshot.parsed[card.id];
         const media = isImageTink(card, parsed);
+        const frameless = isFramelessImageTink(card, parsed);
         const video = Boolean(getMountedCardEl(card.id)?.querySelector("video[controls]"));
+        const dupMeta =
+          card.meta?.attachments || card.meta?.textStyle || card.meta?.imageCardMode || card.meta?.provenance
+            ? {
+                ...(card.meta.attachments ? { attachments: card.meta.attachments } : {}),
+                ...(card.meta.textStyle ? { textStyle: card.meta.textStyle } : {}),
+                ...(card.meta.imageCardMode ? { imageCardMode: card.meta.imageCardMode } : {}),
+                ...(card.meta.provenance ? { provenance: card.meta.provenance } : {}),
+              }
+            : undefined;
         return [
-          row("Duplicate", () => put({ text: card.text, color: card.color, x: card.x + 24, y: card.y + 24, w: card.w, h: card.h, meta: card.meta?.attachments ? { attachments: card.meta.attachments } : undefined }, "Duplicated")),
+          row("Duplicate", () => put({ text: card.text, color: card.color, x: card.x + 24, y: card.y + 24, w: card.w, h: card.h, meta: dupMeta }, "Duplicated")),
+          row("Fork Tink to Field…", () => void forkTinkToField(card)),
           row("Copy text", () => void copyTextToClipboard(card.text).then(() => showToast("Copied"))),
-          row(card.locked ? "Unlock" : "Lock: agents cannot change it", () => put({ id: card.id, text: card.text, color: card.color, locked: !card.locked }, card.locked ? "Unlocked" : "Locked")),
+          row(card.locked ? "Unlock" : "Lock: agents cannot change it", () => put({ id: card.id, text: card.text, color: card.color, x: card.x, y: card.y, locked: !card.locked }, card.locked ? "Unlocked" : "Locked")),
           ...(dock?.multi() ? [] : [row("Select more", () => dock?.setMulti(true))]),
           ...(proposal(card.id) ? [row("Adopt", () => renderHandlers.onAdoptCard(card))] : []),
-          ...(media ? [row(isFramelessImageTink(card, parsed) ? "Show Tink" : "Picture only", () => renderHandlers.onToggleImageFrame?.(card))] : []),
+          ...(media ? [row(frameless ? "Show Tink" : "Picture only", () => renderHandlers.onToggleImageFrame?.(card))] : []),
           ...(video ? [row(card.meta?.videoAutoplay ? "Stop autoplay" : "Autoplay", () => actAutoplay?.click())] : []),
+          ...(!frameless && parsed?.kind !== "shell" ? [sep(), menuTypoGroup(card)] : []),
         ];
       }
       // More, the same at both sizes: the Field's counts, then everything the bars do not show.
@@ -7793,6 +8511,7 @@ if (!viewing) {
         ...(__SITE__ && LIVE && window.__tinkingChrome ? [...window.__tinkingChrome.rows(close), sep()] : []),
         h("div", { class: "menu-label", text: "New" }),
         row("Chat", () => void createChatCard()),
+        row("Pull Tink…", () => openPullTinkDialog()),
         row("File or link", () => openMediaDialog(null)),
         row(recording ? "Stop recording" : "Voice note", () => void toggleVoiceRecording(null)),
         row("Sketch", () => setSketchDrawMode(!sketchDrawMode)),
@@ -7801,7 +8520,7 @@ if (!viewing) {
         again,
         row("Tidy", () => void runTidy(false)),
         row("Fit everything", () => fitAll(true)),
-        ...(__SITE__ && dock?.on() ? [row("Install", openInstallDialog)] : []),
+        ...(__SITE__ && (dock?.on() || window.innerWidth <= 720) ? [row("Install", openInstallDialog)] : []),
         ...(__SITE__ ? [] : [row(paused ? "Resume automatic runs" : "Pause automatic runs", toggleAutoRun)]),
         ...(proposalsWaiting ? [row("Adopt all", adoptAll)] : []),
         ...(stepsWaiting ? [row(`Send ${stepsWaiting} step${stepsWaiting === 1 ? "" : "s"} to agent`, sendSteps)] : []),
@@ -7809,6 +8528,8 @@ if (!viewing) {
         ...(__SITE__ ? [] : [row("Open the demo in a new Field", () => void loadDemo())]),
         ...(__SITE__ && LIVE ? (isMember() ? [] : [sep(), row("Share…", () => withChrome((c) => c.openShare()))]) : publishRows()),
         sep(),
+        ...(__SITE__ && LIVE && isMember() ? [] : [backdropRow(close)]),
+        ...(__SITE__ ? [row("Docs", () => window.location.assign("/docs/"))] : []),
         menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
       ];
     },
@@ -7861,6 +8582,7 @@ if (!viewing) {
       closeStudio(false);
       storeDraft(draftKey(null), null);
       if (k === "chat") void createChatCard(at, words);
+      else if (k === "pull") openPullTinkDialog(at);
       else if (k === "voice") void toggleVoiceRecording(null);
       else setSketchDrawMode(true);
     },
@@ -8106,6 +8828,13 @@ cardLayer.addEventListener("click", (e) => {
     else showReceiptPopover(receipt);
     return;
   }
+  const prov = t.closest<HTMLElement>("[data-prov-card]");
+  if (prov) {
+    e.stopPropagation();
+    if (popoverAnchor() === prov) closePopover();
+    else showProvenancePopover(prov);
+    return;
+  }
   const edit = t.closest<HTMLElement>("[data-edit-card]");
   if (edit) {
     e.stopPropagation();
@@ -8339,7 +9068,6 @@ async function bootView(): Promise<void> {
 
 async function boot(): Promise<void> {
   applyTheme(themePref(), false);
-  document.documentElement.dataset.bg = backgroundPref();
   if (__SITE__ && viewing) return bootView();
   updateFieldButton();
   if (__SITE__) setupSite();

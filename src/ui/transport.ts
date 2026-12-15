@@ -139,7 +139,7 @@ export interface SyncPayload {
   paused?: boolean;
   cancelActive?: boolean;
   defaults?: Record<string, { model?: string; effort?: string }>;
-  backdrop?: string | { color: string } | null;
+  backdrop?: string | { color?: string; assetId?: string; fit?: "cover" | "contain" } | null;
   message?: string;
   messageId?: string;
   text?: string;
@@ -170,6 +170,8 @@ export interface UploadAssetPayload {
   durationSec?: number;
   x?: number;
   y?: number;
+  backdrop?: boolean;
+  fit?: "cover" | "contain";
 }
 
 export interface UnfurlPayload {

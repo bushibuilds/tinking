@@ -12,6 +12,7 @@ import type {
   EnrichedFieldSnapshot,
   HarnessCatalogEntry,
   ParsedCard,
+  TextStyle,
   TrustState,
   UnfurledLink,
   Wire,
@@ -336,6 +337,7 @@ export interface RenderState {
   selectedBoxId: string | null;
   selectedWireId: string | null;
   focusedCardId: string | null;
+  editingCardId?: string | null;
   dropTargetBoxId: string | null;
   wireSourceId?: string | null;
   wireSourceSide?: WireSide | null;
@@ -782,6 +784,22 @@ export function formatHarnessName(raw: string): string {
   }
   const clean = raw.replace(/^agent:/, "").toLowerCase();
   return HARNESS_DISPLAY[clean] || raw.replace(/^agent:/, "");
+}
+
+export function collaboratorOf(card: Card): string | null {
+  if (card.meta?.collaborator) return `@${card.meta.collaborator}`;
+  const p = personOf(card.author);
+  if (p && (!(__SITE__ && LIVE) || p !== `@${LIVE.h}`)) return p;
+  return null;
+}
+
+function provChipLabel(card: Card, collab: string | null): string | null {
+  const pv = card.meta?.provenance;
+  if (pv?.originHandle) return `⑂ @${pv.originHandle}`;
+  if (pv?.forkedFromHandle) return `⑂ @${pv.forkedFromHandle}`;
+  if (collab) return collab;
+  if (pv?.originField) return `⑂ ${pv.originField}`;
+  return null;
 }
 
 /** The first line of an Apple Note Tink; the title is group 2. The blanks are read once (a look-ahead,
@@ -1557,8 +1575,18 @@ function appendCardResizeHandles(el: HTMLElement, cardId: string): void {
   rh.className = "resize-handle";
   rh.dataset.resizeCard = cardId;
   rh.dataset.resizeDir = "se";
-  rh.title = "Drag to resize · Double-click to fit height";
+  rh.title = "Drag to resize · Shift-drag to scale text · Double-click to fit";
   el.appendChild(rh);
+}
+
+function applyCardTextStyle(el: HTMLElement, ts: TextStyle | undefined): void {
+  if (!ts) return;
+  if (ts.size) el.style.setProperty("--ts-size", `${ts.size}px`);
+  if (ts.font) el.style.setProperty("--ts-font", ts.font === "serif" ? "var(--font-serif)" : ts.font === "mono" ? "var(--font-mono)" : "var(--font-sans)");
+  if (ts.weight) el.style.setProperty("--ts-weight", ts.weight === "bold" ? "700" : "400");
+  if (ts.italic !== undefined) el.style.setProperty("--ts-style", ts.italic ? "italic" : "normal");
+  if (ts.align) el.style.setProperty("--ts-align", ts.align);
+  if (ts.color) el.style.setProperty("--text-primary", ts.color);
 }
 
 export function renderBoxes(
@@ -2203,7 +2231,7 @@ function parseClientRichLinkFallback(rawLine: string): UnfurledLink | null {
 /** A trimmed `/portal name` or map line. Linear forms of `\s+[a-zA-Z0-9_ -]+$` and `\s*.+$`, which
  *  read the same on a trimmed line. */
 export const isPortalOrMapLine = (t: string): boolean =>
-  /^\/(?:portal|board|field|doorway)(?=(\s+))\1[a-zA-Z0-9_ -]+$/i.test(t) || /^(?:📍|geo:|\/(?:map|location|place|geo)\b)\s*\S.*$/i.test(t);
+  /^\/(?:portal|board|field|doorway)(?=(\s+))\1(?:@[a-zA-Z0-9][a-zA-Z0-9-]{1,30}\/)?[a-zA-Z0-9_ -]+$/i.test(t) || /^(?:📍|geo:|\/(?:map|location|place|geo)\b)\s*\S.*$/i.test(t);
 
 export function extractInlineMapLines(text: string): Array<{ url: string; map: NonNullable<UnfurledLink["map"]> }> {
   const out: Array<{ url: string; map: NonNullable<UnfurledLink["map"]> }> = [];
@@ -3513,6 +3541,16 @@ function renderChatCard(
     handlers.onChatEditTitle(card);
   });
   headLeft.appendChild(titleBtn);
+  const chatProv = provChipLabel(card, collaboratorOf(card));
+  if (chatProv) {
+    const pChip = document.createElement("button");
+    pChip.type = "button";
+    pChip.className = "fw-prov-chip";
+    pChip.dataset.provCard = card.id;
+    pChip.title = "Spatial Git provenance";
+    pChip.textContent = chatProv;
+    headLeft.appendChild(pChip);
+  }
 
   const chatScope = liveScope(card, state.spatialIndex);
   if (chatScope) {
@@ -3894,9 +3932,14 @@ export function renderCards(
         ? `${card.meta.appleNote.title}|${card.meta.appleNote.folder ?? ""}|${card.meta.appleNote.sharedUrl ?? ""}`
         : "";
       const sketchSig = card.meta?.sketch ? `sk:${card.meta.sketch.strokes.length}` : "";
+      const ts = card.meta?.textStyle;
+      const tsSig = ts ? `${ts.size ?? ""}:${ts.font ?? ""}:${ts.weight ?? ""}:${ts.italic === undefined ? "" : ts.italic ? 1 : 0}:${ts.align ?? ""}:${ts.color ?? ""}` : "";
+      const pv = card.meta?.provenance;
+      const provSig = `${card.meta?.collaborator ?? ""}:${pv ? `${pv.author ?? ""}/${pv.originHandle ?? ""}/${pv.originField ?? ""}/${pv.forkedFromHandle ?? ""}` : ""}`;
+      const isEditing = state.editingCardId === card.id;
       const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
       const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
-      contentSig = `${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+      contentSig = `${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${tsSig}|${provSig}|${isEditing ? 1 : 0}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
       const existing = mountedCards.get(card.id);
       if (existing && existing.sig === contentSig) {
@@ -3924,6 +3967,11 @@ export function renderCards(
       if (card.meta?.userResized) el.classList.add("user-resized");
       el.setAttribute("aria-label", parsed?.title || `Tink ${card.id}`);
       if (isSelected) el.classList.add("selected");
+      if (isEditing) el.classList.add("is-editing");
+      applyCardTextStyle(el, ts);
+      const collab = collaboratorOf(card);
+      const pLabel = provChipLabel(card, collab);
+      if (collab) el.classList.add("is-collaborator");
       if (isProposal) el.classList.add("is-proposal");
       if (isWireTarget) el.classList.add("wire-target");
       if (isFileDrop) el.classList.add("file-drop-target");
@@ -4035,6 +4083,15 @@ export function renderCards(
             });
             tools.appendChild(openVidBtn);
           }
+          if (pLabel) {
+            const pvBtn = document.createElement("button");
+            pvBtn.type = "button";
+            pvBtn.className = "img-tool-btn";
+            pvBtn.dataset.provCard = card.id;
+            pvBtn.textContent = pLabel;
+            pvBtn.title = "Spatial Git provenance";
+            tools.appendChild(pvBtn);
+          }
           el.appendChild(tools);
         }
 
@@ -4068,7 +4125,17 @@ export function renderCards(
         headLeft.appendChild(pill);
       }
 
-      if (card.author && card.author !== "user") {
+      if (pLabel) {
+        const provChip = document.createElement("button");
+        provChip.type = "button";
+        provChip.className = "fw-prov-chip";
+        provChip.dataset.provCard = card.id;
+        provChip.title = "Spatial Git provenance";
+        provChip.textContent = pLabel;
+        headLeft.appendChild(provChip);
+      }
+
+      if (card.author && card.author !== "user" && (!collab || formatHarnessName(card.author) !== collab)) {
         const authorChip = document.createElement("span");
         authorChip.className = "fw-author-chip";
         authorChip.textContent = formatHarnessName(card.author);
@@ -4251,7 +4318,7 @@ export function renderCards(
           if (kind !== "idea") return false;
           const trimmed = rawLine.trim();
           if (!trimmed) return false;
-          if (/^\[\[field:[a-zA-Z0-9_-]+\]\]$/.test(trimmed)) return true;
+          if (/^\[\[field:(?:@[a-zA-Z0-9][a-zA-Z0-9-]{1,30}\/)?[a-zA-Z0-9_-]+\]\]$/.test(trimmed)) return true;
           if (isPortalOrMapLine(trimmed)) return true;
           if (direct(DIRECT_PDF_LINE_RE, trimmed) || direct(DIRECT_AUDIO_URL_RE, trimmed)) return true;
           if (parseClientRichLinkFallback(trimmed) !== null) return true;

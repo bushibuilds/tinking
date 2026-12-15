@@ -12,7 +12,7 @@ import {
   sleepSync,
 } from "./host.js";
 import { sessionSaw } from "./run-sight.js";
-import { parseFieldBackdrop } from "../types.js";
+import { cleanCollaborator, cleanProvenance, cleanTextStyle, parseFieldBackdrop } from "../types.js";
 import {
   BRAND,
   CARD_COLORS,
@@ -582,6 +582,12 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
     // A stored link preview only from the project's own file; a stranger's file drops it.
     const unfurls = trusted ? trustedUnfurls(m?.unfurls) : null;
     if (unfurls) meta.unfurls = unfurls;
+    const ts = cleanTextStyle(m?.textStyle);
+    if (ts) meta.textStyle = ts;
+    const prov = cleanProvenance(m?.provenance);
+    if (prov) meta.provenance = prov;
+    const collab = cleanCollaborator(m?.collaborator);
+    if (collab) meta.collaborator = collab;
     // Where its output and text came from goes with a Tink: what a command printed stays home after an import.
     const was = oldCard.get(String(c.id))?.meta;
     // The shape's guess is not used for output: a file's outputs are never imported.
@@ -2616,7 +2622,15 @@ function cloneDocForMutation(doc: FieldDocument): FieldDocument {
     camera: { ...doc.camera },
     cards: doc.cards.map((c) => ({
       ...c,
-      ...(c.meta ? { meta: { ...c.meta } } : {}),
+      ...(c.meta
+        ? {
+            meta: {
+              ...c.meta,
+              ...(c.meta.textStyle ? { textStyle: { ...c.meta.textStyle } } : {}),
+              ...(c.meta.provenance ? { provenance: { ...c.meta.provenance } } : {}),
+            },
+          }
+        : {}),
     })),
     boxes: doc.boxes.map((b) => ({ ...b })),
     wires: doc.wires.map((w) => ({ ...w })),
@@ -3067,6 +3081,28 @@ export class FieldStore {
       const { videoAutoplay: _drop, ...meta } = input.meta;
       input = { ...input, meta };
     }
+    // A Tink's text style is stored only as cleaned: known keys, sizes 10 to 96, #rrggbb colours.
+    let clearTextStyle = false;
+    if (input.meta && "textStyle" in input.meta) {
+      const { textStyle, ...meta } = input.meta;
+      const cleaned = cleanTextStyle(textStyle);
+      clearTextStyle = !cleaned;
+      input = { ...input, meta: { ...meta, ...(cleaned ? { textStyle: cleaned } : {}) } };
+    }
+    let clearProvenance = false;
+    if (input.meta && "provenance" in input.meta) {
+      const { provenance, ...meta } = input.meta;
+      const cleaned = cleanProvenance(provenance);
+      clearProvenance = !cleaned;
+      input = { ...input, meta: { ...meta, ...(cleaned ? { provenance: cleaned } : {}) } };
+    }
+    let clearCollaborator = false;
+    if (input.meta && "collaborator" in input.meta) {
+      const { collaborator, ...meta } = input.meta;
+      const cleaned = cleanCollaborator(collaborator);
+      clearCollaborator = !cleaned;
+      input = { ...input, meta: { ...meta, ...(cleaned ? { collaborator: cleaned } : {}) } };
+    }
     return this.asAgent(agentMark(input.author, input.origin), () => withFieldLock(this.dataDir, fieldName, () => {
       const ro = this.loadReadOnly(fieldName);
       const fastCow = ro.cards.length > 400;
@@ -3123,6 +3159,9 @@ export class FieldStore {
         if (input.locked !== undefined) existing.locked = input.locked;
         if (input.meta) {
           existing.meta = { ...(existing.meta ?? {}), ...input.meta };
+          if (clearTextStyle) delete existing.meta.textStyle;
+          if (clearProvenance) delete existing.meta.provenance;
+          if (clearCollaborator) delete existing.meta.collaborator;
           if (typeof input.meta.audioTranscript === "string" && existing.meta.attachments) {
             const tr = input.meta.audioTranscript.trim();
             existing.meta.attachments = existing.meta.attachments.map((att) =>
@@ -6436,10 +6475,28 @@ export class FieldStore {
   setBackdrop(fieldName: string, backdrop: FieldBackdrop | null): FieldDocument {
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
-      if (backdrop) doc.backdrop = { color: backdrop.color };
+      if (backdrop) doc.backdrop = { color: backdrop.color, ...(backdrop.assetId ? { assetId: backdrop.assetId, ...(backdrop.fit ? { fit: backdrop.fit } : {}) } : {}) };
       else delete doc.backdrop;
       return this.save(doc, true);
     });
+  }
+
+  /** Stores an uploaded image as the Field's backdrop without creating a Tink. */
+  uploadBackdrop(
+    fieldName: string,
+    input: { filename: string; mimeType: string; buffer: Buffer; fit?: "cover" | "contain" },
+  ): AttachmentItem {
+    if (!/^image\/(png|jpeg|webp|gif|avif)$/i.test(input.mimeType)) {
+      throw new Error("A background must be a PNG, JPEG, WebP, GIF or AVIF picture.");
+    }
+    const asset = storeAssetBuffer(this.dataDir, input.filename || "background", input.mimeType, input.buffer);
+    const old = this.loadReadOnly(fieldName).backdrop;
+    this.setBackdrop(fieldName, {
+      color: old?.color ?? "#ffffff",
+      assetId: asset.assetId,
+      ...(input.fit === "cover" || input.fit === "contain" ? { fit: input.fit } : {}),
+    });
+    return asset;
   }
 
   setFieldDefaults(
