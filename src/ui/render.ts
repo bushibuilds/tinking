@@ -4314,7 +4314,9 @@ export function renderCards(
         headLeft.appendChild(provChip);
       }
 
-      if (card.author && card.author !== "user" && (!collab || formatHarnessName(card.author) !== collab)) {
+      // "Re-tinked from @x" already says whose it is: "From someone else" beside it would say it twice.
+      const saidByProv = card.author === "imported" && Boolean(pLabel) && pLabel !== collab;
+      if (card.author && card.author !== "user" && !saidByProv && (!collab || formatHarnessName(card.author) !== collab)) {
         const authorChip = document.createElement("span");
         authorChip.className = "fw-author-chip";
         authorChip.textContent = formatHarnessName(card.author);
