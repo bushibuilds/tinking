@@ -661,13 +661,14 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
         await sleep(100);
       }
       await sleep(400);
-      const look = await inFrame<{ tl: boolean; bl: boolean; pill: string[]; box: number[]; title: boolean }>(`(() => {
+      const look = await inFrame<{ tl: boolean; bl: boolean; br: boolean; pill: string[]; box: number[]; title: boolean }>(`(() => {
         const seen = (id) => { const e = document.getElementById(id); return !!e && getComputedStyle(e).display !== "none" && e.getBoundingClientRect().width > 0; };
         const tr = document.getElementById("pill-top-right"), r = tr.getBoundingClientRect();
-        return { tl: seen("pill-top-left"), bl: seen("pill-bottom-left"), pill: [...tr.querySelectorAll("button, .tk-count")].filter((e) => e.getBoundingClientRect().width).map((e) => e.textContent), box: [r.left, r.top, r.right, r.bottom], title: !!document.querySelector(".tk-title") && document.querySelector(".tk-title").getBoundingClientRect().width > 0 };
+        return { tl: seen("pill-top-left"), bl: seen("pill-bottom-left"), br: seen("pill-bottom-right"), pill: [...tr.querySelectorAll("button, .tk-count")].filter((e) => e.getBoundingClientRect().width).map((e) => e.textContent), box: [r.left, r.top, r.right, r.bottom], title: !!document.querySelector(".tk-title") && document.querySelector(".tk-title").getBoundingClientRect().width > 0 };
       })()`);
       assert.equal(look.tl, false, "no bar at the top");
       assert.equal(look.bl, false, "no notice at the bottom");
+      assert.equal(look.br, false, "no zoom pill: only the walk (a pinch or the wheel still zooms)");
       assert.equal(look.title, false, "no second title");
       assert.ok(look.pill.length === 3 && look.pill[0] === "‹" && look.pill[2] === "›" && /^(3 Tinks|\d of 3)$/.test(look.pill[1]!), `only the walk: ${look.pill}`);
       assert.ok(look.box[3]! <= h && look.box[1]! > h / 2 && Math.abs((look.box[0]! + look.box[2]!) / 2 - w / 2) < 2, `at the bottom, in the middle (${look.box})`);
