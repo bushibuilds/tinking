@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.21.0";
+var VERSION = "0.22.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -21495,9 +21495,9 @@ var IMAGE_EXTS = /* @__PURE__ */ new Set([
 var VIDEO_EXTS = /* @__PURE__ */ new Set([".mp4", ".webm", ".mov", ".m4v", ".ogv"]);
 var AUDIO_EXTS = /* @__PURE__ */ new Set([".mp3", ".wav", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac"]);
 var MODEL3D_EXTS = /* @__PURE__ */ new Set([".glb", ".gltf"]);
-function inferMimeType(filename, fallback = "application/octet-stream") {
+function inferMimeType(filename, fallback2 = "application/octet-stream") {
   const ext = path.extname(filename).toLowerCase();
-  return EXT_TO_MIME[ext] ?? fallback;
+  return EXT_TO_MIME[ext] ?? fallback2;
 }
 function extFromMime(mimeType) {
   const clean = mimeType.split(";")[0].trim().toLowerCase();
@@ -24269,6 +24269,194 @@ function cleanDeep(v2) {
   return DEEP_RE.test(t) ? t : void 0;
 }
 
+// src/engine/order.ts
+var ROW_TOLERANCE = 60;
+var n = (v2) => typeof v2 === "number" && Number.isFinite(v2) ? v2 : 0;
+var byYX = (a, b) => n(a.y) - n(b.y) || n(a.x) - n(b.x) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+function readingPosition(cards) {
+  const sorted = [...cards].sort(byYX);
+  const out = [];
+  let row = [];
+  let rowY = 0;
+  const flush = () => {
+    row.sort((a, b) => n(a.x) - n(b.x) || n(a.y) - n(b.y) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    out.push(...row);
+    row = [];
+  };
+  for (const c of sorted) {
+    if (row.length && n(c.y) - rowY > ROW_TOLERANCE) flush();
+    if (!row.length) rowY = n(c.y);
+    row.push(c);
+  }
+  flush();
+  return out;
+}
+function readingOrder(p) {
+  const seen = /* @__PURE__ */ new Set();
+  const cards = (p.cards ?? []).filter((c) => typeof c?.id === "string" && !seen.has(c.id) && !!seen.add(c.id));
+  if (!cards.length) return [];
+  const byId = new Map(cards.map((c) => [c.id, c]));
+  const reading = readingPosition(cards);
+  const rank = new Map(reading.map((c, i) => [c.id, i]));
+  const answers = /* @__PURE__ */ new Map();
+  for (const c of cards) {
+    const src = c.meta?.sourceStepId;
+    if (typeof src === "string" && src !== c.id && byId.has(src)) {
+      const list = answers.get(src) ?? [];
+      list.push(c);
+      answers.set(src, list);
+    }
+  }
+  for (const list of answers.values()) {
+    list.sort((a, b) => n(a.meta?.sourceTurn) - n(b.meta?.sourceTurn) || rank.get(a.id) - rank.get(b.id));
+  }
+  const hasSource = (c) => {
+    const src = c.meta?.sourceStepId;
+    return typeof src === "string" && src !== c.id && byId.has(src);
+  };
+  const targets = /* @__PURE__ */ new Map();
+  for (const w2 of p.wires ?? []) {
+    const to = byId.get(w2?.toId);
+    if (!to || !byId.has(w2.fromId) || w2.fromId === w2.toId) continue;
+    const list = targets.get(w2.fromId) ?? [];
+    if (!list.includes(to)) list.push(to);
+    targets.set(w2.fromId, list);
+  }
+  for (const list of targets.values()) list.sort(byYX);
+  const visited = /* @__PURE__ */ new Set();
+  const order = [];
+  const walk = (start) => {
+    const stack = [start];
+    while (stack.length) {
+      const id = stack.pop();
+      if (visited.has(id)) continue;
+      visited.add(id);
+      order.push(id);
+      const next = [...answers.get(id) ?? [], ...(targets.get(id) ?? []).filter((t) => !hasSource(t) || t.meta.sourceStepId === id)];
+      for (let i = next.length - 1; i >= 0; i--) if (!visited.has(next[i].id)) stack.push(next[i].id);
+    }
+  };
+  const heading = [...cards].sort(byYX).find((c) => /^# /.test((c.text ?? "").split("\n", 1)[0] ?? ""));
+  walk((heading ?? reading.find((c) => !hasSource(c)) ?? reading[0]).id);
+  let free = 0;
+  let any2 = 0;
+  for (; ; ) {
+    while (free < reading.length && (visited.has(reading[free].id) || hasSource(reading[free]))) free++;
+    while (any2 < reading.length && visited.has(reading[any2].id)) any2++;
+    const next = reading[free] ?? reading[any2];
+    if (!next) break;
+    walk(next.id);
+  }
+  return order;
+}
+
+// src/engine/headline.ts
+var TITLE_MAX = 120;
+var LINE_MAX = 160;
+var LINE_SCAN = 1e3;
+var LINES_SCAN = 200;
+function headLines(text) {
+  const out = [];
+  let at = 0;
+  while (out.length < LINES_SCAN && at <= text.length) {
+    let nl = text.indexOf("\n", at);
+    if (nl === -1) nl = text.length;
+    out.push(text.slice(at, Math.min(nl, at + LINE_SCAN)));
+    at = nl + 1;
+  }
+  return out;
+}
+function plainLine(l) {
+  return l.slice(0, LINE_SCAN).trim().replace(/^#{1,6}\s+/, "").replace(/^>\s?/, "").replace(/^[-*+]\s+\[[ xX]\]\s+/, "").replace(/^[-*+]\s+/, "").replace(/^\d+[.)]\s+/, "").replace(/!?\[([^[\]]{0,500})\]\([^()\s]{0,2000}\)/g, "$1").replace(/\*\*|__|~~|[*`]/g, "").replace(/\s+/g, " ").trim();
+}
+var cut = (s, n2) => s.length > n2 ? `${s.slice(0, n2 - 1).trimEnd()}\u2026` : s;
+var slugish = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+var HEADING = /^#{1,6}\s+\S/;
+function spoken(text, stopAt) {
+  const lines = headLines(text);
+  const first = (lines[0] ?? "").trim();
+  if (first.startsWith("/") || first.startsWith("?")) return [];
+  const out = [];
+  let fenced = false;
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (t.startsWith("```")) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced || t.startsWith("|")) continue;
+    const l = plainLine(raw);
+    if (l && /[\p{L}\p{N}]/u.test(l)) {
+      out.push(l);
+      if (stopAt !== void 0 && l.toLowerCase() !== stopAt) break;
+    }
+  }
+  return out;
+}
+function firstSpoken(text, same) {
+  return spoken(text, same).find((l) => l.toLowerCase() !== same);
+}
+function fieldHeadline(p) {
+  const byId = new Map(p.cards.map((c) => [c.id, c]));
+  const order = readingOrder({ cards: p.cards, wires: p.wires }).map((id) => byId.get(id)).filter((c) => !!c);
+  const given = (p.title ?? "").trim();
+  const named = given && slugish(given) !== slugish(p.name) ? given : "";
+  let title = named;
+  if (!title) {
+    for (const c of order) {
+      const first = headLines(c.text).find((l) => l.trim()) ?? "";
+      if (HEADING.test(first.trim())) {
+        title = plainLine(first);
+        break;
+      }
+    }
+  }
+  if (!title) title = given && given !== p.name ? given : p.name.replace(/-+/g, " ");
+  title = cut(title, TITLE_MAX);
+  const same = title.toLowerCase();
+  let line = "";
+  for (const c of order) {
+    const hit = firstSpoken(c.text, same);
+    if (hit) {
+      line = cut(hit, LINE_MAX);
+      break;
+    }
+  }
+  return { title, line };
+}
+
+// src/engine/face.ts
+var TOKEN = /\[\[(?:file|asset|field)[^\]]{0,400}\]\]/gi;
+var KIND = { image: "picture", audio: "sound", video: "video" };
+function readableName(name) {
+  return String(name || "").replace(/[\u0000-\u001f\u007f]+/g, "").replace(/^.*[\\/]/, "").replace(/^[0-9a-f]{10}-/, "").replace(/\.[A-Za-z0-9]{1,5}$/, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+}
+var cut2 = (s, n2 = 60) => s.length > n2 ? `${s.slice(0, n2 - 1).trimEnd()}\u2026` : s;
+function firstWords(text) {
+  for (const raw of text.slice(0, 4e3).split("\n", 40)) {
+    const l = plainLine(raw.replace(TOKEN, " "));
+    if (!l) continue;
+    return l.replace(/^[/?]\S+\s+(?=\S)/, "");
+  }
+  return "";
+}
+function faceOf(card) {
+  if (!card) return { kind: "empty", words: "Empty Tink" };
+  const ts = card.meta?.textStyle;
+  const att = (card.meta?.attachments ?? []).find((a) => a && !a.missing && typeof a.assetId === "string");
+  const words = firstWords(String(card.text || ""));
+  if (att) {
+    const kind = KIND[att.kind || ""] ?? (/^image\//.test(att.mimeType || "") ? "picture" : /^audio\//.test(att.mimeType || "") ? "sound" : /^video\//.test(att.mimeType || "") ? "video" : "file");
+    const about = kind === "picture" && att.about ? att.about.split(" \xB7 ")[0].trim() : "";
+    const own = words && [att.name, att.originalName].some((n2) => n2 && n2.toLowerCase() === words.toLowerCase()) ? "" : words;
+    const name = own || about || readableName(att.originalName || att.name || att.assetId);
+    return { kind, words: cut2(name || fallback(card.id)), assetId: att.assetId, ...ts ? { textStyle: ts } : {} };
+  }
+  if (words) return { kind: "text", words: cut2(words), ...ts ? { textStyle: ts } : {} };
+  return String(card.text || "").trim() ? { kind: "text", words: fallback(card.id) } : { kind: "empty", words: "Empty Tink" };
+}
+var fallback = (id) => id ? `Tink ${id.slice(-6)}` : "Tink";
+
 // src/types.ts
 var BOX_BORDER_CHOICES = {
   line: ["solid", "dashed", "dotted", "none"],
@@ -25750,162 +25938,6 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {})
   return { deleteCardIds: [...goneIds], deleteBoxIds: emptied.map((b) => b.id), boxes, cards, wires, autoLayout: false, author };
 }
 
-// src/engine/order.ts
-var ROW_TOLERANCE = 60;
-var n = (v2) => typeof v2 === "number" && Number.isFinite(v2) ? v2 : 0;
-var byYX = (a, b) => n(a.y) - n(b.y) || n(a.x) - n(b.x) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-function readingPosition(cards) {
-  const sorted = [...cards].sort(byYX);
-  const out = [];
-  let row = [];
-  let rowY = 0;
-  const flush = () => {
-    row.sort((a, b) => n(a.x) - n(b.x) || n(a.y) - n(b.y) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    out.push(...row);
-    row = [];
-  };
-  for (const c of sorted) {
-    if (row.length && n(c.y) - rowY > ROW_TOLERANCE) flush();
-    if (!row.length) rowY = n(c.y);
-    row.push(c);
-  }
-  flush();
-  return out;
-}
-function readingOrder(p) {
-  const seen = /* @__PURE__ */ new Set();
-  const cards = (p.cards ?? []).filter((c) => typeof c?.id === "string" && !seen.has(c.id) && !!seen.add(c.id));
-  if (!cards.length) return [];
-  const byId = new Map(cards.map((c) => [c.id, c]));
-  const reading = readingPosition(cards);
-  const rank = new Map(reading.map((c, i) => [c.id, i]));
-  const answers = /* @__PURE__ */ new Map();
-  for (const c of cards) {
-    const src = c.meta?.sourceStepId;
-    if (typeof src === "string" && src !== c.id && byId.has(src)) {
-      const list = answers.get(src) ?? [];
-      list.push(c);
-      answers.set(src, list);
-    }
-  }
-  for (const list of answers.values()) {
-    list.sort((a, b) => n(a.meta?.sourceTurn) - n(b.meta?.sourceTurn) || rank.get(a.id) - rank.get(b.id));
-  }
-  const hasSource = (c) => {
-    const src = c.meta?.sourceStepId;
-    return typeof src === "string" && src !== c.id && byId.has(src);
-  };
-  const targets = /* @__PURE__ */ new Map();
-  for (const w2 of p.wires ?? []) {
-    const to = byId.get(w2?.toId);
-    if (!to || !byId.has(w2.fromId) || w2.fromId === w2.toId) continue;
-    const list = targets.get(w2.fromId) ?? [];
-    if (!list.includes(to)) list.push(to);
-    targets.set(w2.fromId, list);
-  }
-  for (const list of targets.values()) list.sort(byYX);
-  const visited = /* @__PURE__ */ new Set();
-  const order = [];
-  const walk = (start) => {
-    const stack = [start];
-    while (stack.length) {
-      const id = stack.pop();
-      if (visited.has(id)) continue;
-      visited.add(id);
-      order.push(id);
-      const next = [...answers.get(id) ?? [], ...(targets.get(id) ?? []).filter((t) => !hasSource(t) || t.meta.sourceStepId === id)];
-      for (let i = next.length - 1; i >= 0; i--) if (!visited.has(next[i].id)) stack.push(next[i].id);
-    }
-  };
-  const heading = [...cards].sort(byYX).find((c) => /^# /.test((c.text ?? "").split("\n", 1)[0] ?? ""));
-  walk((heading ?? reading.find((c) => !hasSource(c)) ?? reading[0]).id);
-  let free = 0;
-  let any2 = 0;
-  for (; ; ) {
-    while (free < reading.length && (visited.has(reading[free].id) || hasSource(reading[free]))) free++;
-    while (any2 < reading.length && visited.has(reading[any2].id)) any2++;
-    const next = reading[free] ?? reading[any2];
-    if (!next) break;
-    walk(next.id);
-  }
-  return order;
-}
-
-// src/engine/headline.ts
-var TITLE_MAX = 120;
-var LINE_MAX = 160;
-var LINE_SCAN = 1e3;
-var LINES_SCAN = 200;
-function headLines(text) {
-  const out = [];
-  let at = 0;
-  while (out.length < LINES_SCAN && at <= text.length) {
-    let nl = text.indexOf("\n", at);
-    if (nl === -1) nl = text.length;
-    out.push(text.slice(at, Math.min(nl, at + LINE_SCAN)));
-    at = nl + 1;
-  }
-  return out;
-}
-function plainLine(l) {
-  return l.slice(0, LINE_SCAN).trim().replace(/^#{1,6}\s+/, "").replace(/^>\s?/, "").replace(/^[-*+]\s+\[[ xX]\]\s+/, "").replace(/^[-*+]\s+/, "").replace(/^\d+[.)]\s+/, "").replace(/!?\[([^[\]]{0,500})\]\([^()\s]{0,2000}\)/g, "$1").replace(/\*\*|__|~~|[*`]/g, "").replace(/\s+/g, " ").trim();
-}
-var cut = (s, n2) => s.length > n2 ? `${s.slice(0, n2 - 1).trimEnd()}\u2026` : s;
-var slugish = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-var HEADING = /^#{1,6}\s+\S/;
-function spoken(text, stopAt) {
-  const lines = headLines(text);
-  const first = (lines[0] ?? "").trim();
-  if (first.startsWith("/") || first.startsWith("?")) return [];
-  const out = [];
-  let fenced = false;
-  for (const raw of lines) {
-    const t = raw.trim();
-    if (t.startsWith("```")) {
-      fenced = !fenced;
-      continue;
-    }
-    if (fenced || t.startsWith("|")) continue;
-    const l = plainLine(raw);
-    if (l && /[\p{L}\p{N}]/u.test(l)) {
-      out.push(l);
-      if (stopAt !== void 0 && l.toLowerCase() !== stopAt) break;
-    }
-  }
-  return out;
-}
-function firstSpoken(text, same) {
-  return spoken(text, same).find((l) => l.toLowerCase() !== same);
-}
-function fieldHeadline(p) {
-  const byId = new Map(p.cards.map((c) => [c.id, c]));
-  const order = readingOrder({ cards: p.cards, wires: p.wires }).map((id) => byId.get(id)).filter((c) => !!c);
-  const given = (p.title ?? "").trim();
-  const named = given && slugish(given) !== slugish(p.name) ? given : "";
-  let title = named;
-  if (!title) {
-    for (const c of order) {
-      const first = headLines(c.text).find((l) => l.trim()) ?? "";
-      if (HEADING.test(first.trim())) {
-        title = plainLine(first);
-        break;
-      }
-    }
-  }
-  if (!title) title = given && given !== p.name ? given : p.name.replace(/-+/g, " ");
-  title = cut(title, TITLE_MAX);
-  const same = title.toLowerCase();
-  let line = "";
-  for (const c of order) {
-    const hit = firstSpoken(c.text, same);
-    if (hit) {
-      line = cut(hit, LINE_MAX);
-      break;
-    }
-  }
-  return { title, line };
-}
-
 // src/engine/published.ts
 var PUBLISH_LIMITS = {
   docBytes: 2e6,
@@ -26990,7 +27022,7 @@ var MIME = /^[A-Za-z0-9.+-]{1,60}\/[A-Za-z0-9.+-]{1,60}$/;
 var clampNum = (v2, lo, hi) => Math.min(hi, Math.max(lo, v2));
 var capStr = (v2, max) => typeof v2 === "string" ? v2.slice(0, max) : "";
 var capLine = (v2, max) => capStr(typeof v2 === "string" ? oneLineText(v2.slice(0, max * 4)) : "", max);
-var isoOr = (v2, fallback) => typeof v2 === "string" && v2.length <= 40 && Number.isFinite(Date.parse(v2)) ? v2 : fallback;
+var isoOr = (v2, fallback2) => typeof v2 === "string" && v2.length <= 40 && Number.isFinite(Date.parse(v2)) ? v2 : fallback2;
 function importedAttachments(v2) {
   if (!Array.isArray(v2)) return [];
   const out = [];
@@ -27470,11 +27502,11 @@ function truncateText(text, limit) {
   if (text.length <= limit) {
     return { text, truncatedChars: 0 };
   }
-  const cut3 = text.length - limit;
+  const cut4 = text.length - limit;
   return {
     text: `${text.slice(0, limit)}
-(cut: ${cut3} more characters on the card)`,
-    truncatedChars: cut3
+(cut: ${cut4} more characters on the card)`,
+    truncatedChars: cut4
   };
 }
 var SCOPE_MODES = /* @__PURE__ */ new Set(["none", "wired", "box", "field"]);
@@ -32017,20 +32049,71 @@ ${excerpts.join("\n\n")}` : {
     }
     return `${root}-${randomBytes(3).toString("hex")}`;
   }
-  /** Creates an empty Field from a name as typed. The id is a free slug; the title is the name. */
-  createField(name) {
+  /**
+   * Creates an empty Field. Named (the AI tools, a portal to a thought not made yet): the id is a free slug and the
+   * title the name. Unnamed (New thought): the id is `f-` and 10 hex, as the cloud's, and it has no title.
+   */
+  createField(name = "") {
     const title = name.trim().slice(0, 120);
-    if (!title) throw new FieldRefusal("A thought needs a name.");
-    const id = this.uniqueFieldId(title);
+    let id = title ? this.uniqueFieldId(title) : "";
+    while (!id || this.fieldExists(id)) id = `f-${randomBytes(5).toString("hex")}`;
     assertFieldId(id);
     const doc = withFieldLock(this.dataDir, id, () => {
       if (this.fieldExists(id)) throw new FieldRefusal(`A thought named "${id}" already exists.`);
       const d2 = this.load(id);
-      d2.title = title;
+      if (title) d2.title = title;
       return this.writeDoc(d2, false, false);
     });
-    this.writeFieldTitle(id, title);
+    if (title) this.writeFieldTitle(id, title);
     return { id, title, doc };
+  }
+  /**
+   * Every Field by its anchor's face (point 23 of the design): the thought menu, the pickers and search show these,
+   * newest change first. The stored title is sent only as words to search by, never to be shown.
+   */
+  fieldFaces() {
+    const titles = this.readFieldTitles();
+    const out = this.listFields().map((id) => {
+      const doc = this.loadReadOnly(id);
+      const face = doc.cards.length ? faceOf(anchorOf(doc)) : { kind: "empty", words: "Empty thought" };
+      const title = titles[id] ?? doc.title;
+      return { id, face, tinks: doc.cards.length, updatedAt: doc.updatedAt, ...title ? { title } : {} };
+    });
+    return out.sort((a, b) => a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
+  }
+  /**
+   * Re-tink between this computer's thoughts: a copy of Tink `cardId` of `from` placed in `to` at (x, y) (else beside
+   * where it was), with its words, style, colour and files (files are shared here: nothing is copied), marked
+   * as re-tinked from where it came. It never runs by itself. Returns the copy.
+   */
+  retinkCard(to, from, cardId, at) {
+    assertFieldId(to);
+    assertFieldId(from);
+    const src = this.loadReadOnly(from).cards.find((c) => c.id === cardId);
+    if (!src) throw new FieldRefusal("That Tink is not there any more.");
+    const m2 = src.meta ?? {};
+    const pv = m2.provenance;
+    const provenance = cleanProvenance({
+      author: pv?.author,
+      originHandle: pv?.originHandle,
+      originField: pv?.originField || from,
+      originCardId: pv?.originCardId || src.id,
+      forkedFromField: from
+    });
+    const keep = ["attachments", "textStyle", "imageCardMode", "unfurls", "videoAutoplay", "audioTranscript"];
+    const meta = {};
+    for (const k2 of keep) if (m2[k2] !== void 0) meta[k2] = m2[k2];
+    if (provenance) meta.provenance = provenance;
+    return this.putCard(to, {
+      text: src.text,
+      color: src.color,
+      x: Number.isFinite(at?.x) ? at.x : src.x + 24,
+      y: Number.isFinite(at?.y) ? at.y : src.y + 24,
+      w: src.w,
+      h: src.h,
+      meta,
+      author: "user"
+    });
   }
   /** Every Field id with its title (the name as typed; the id when it has none). */
   listFieldEntries() {
@@ -32323,6 +32406,13 @@ ${excerpts.join("\n\n")}` : {
     const live = new Set(ids.map((id) => this.fieldPath(id)));
     for (const key of this.searchIndex.keys()) if (!live.has(key)) this.searchIndex.delete(key);
     let sliceStart = Date.now();
+    const exact = q.replace(/^#/, "");
+    for (const id of ids) {
+      const doc = id.toLowerCase() === exact ? this.loadReadOnly(id) : null;
+      const anchor = doc ? anchorOf(doc) : void 0;
+      if (anchor) results.push({ field: id, cardId: anchor.id, kind: "card", x: anchor.x, y: anchor.y, snippet: anchor.text.slice(0, 120) });
+    }
+    const first = new Set(results.map((r2) => `${r2.field}:${r2.cardId}`));
     for (const id of ids) {
       if (results.length >= cap2) break;
       if (Date.now() - sliceStart > SEARCH_SLICE_MS) {
@@ -32334,7 +32424,10 @@ ${excerpts.join("\n\n")}` : {
       for (const it of entry.items) {
         if (results.length >= cap2) break;
         const at = it.lower.indexOf(q);
-        if (at !== -1) {
+        if (it.kind === "card" && it.id.toLowerCase() === exact) {
+          results.unshift({ field: id, cardId: it.id, kind: it.kind, x: it.x, y: it.y, snippet: it.text.slice(0, 120) });
+          first.add(`${id}:${it.id}`);
+        } else if (at !== -1 && !first.has(`${id}:${it.id}`)) {
           results.push({ field: id, cardId: it.id, kind: it.kind, x: it.x, y: it.y, snippet: makeSnippet(it.text, at, q.length) });
         }
       }
@@ -44118,7 +44211,7 @@ async function handleAppSync(store, raw, ctx) {
     }
     return enrichWithRuntime(store, fieldName, supervisor, docOverride);
   };
-  if (input.action === "rename_field" || input.action === "duplicate_field" || input.action === "create_field" || input.action === "import_field" || input.action === "import_published") {
+  if (input.action === "rename_field" || input.action === "duplicate_field" || input.action === "create_field" || input.action === "retink_card" || input.action === "import_field" || input.action === "import_published") {
     try {
       return await handleAppSyncAction(store, input, fieldName, reactive, finishSync, beforeDocForDelta);
     } catch (e) {
@@ -44275,7 +44368,6 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
     }
     case "create_field": {
       const name = typeof input.to === "string" ? input.to : typeof input.title === "string" ? input.title : "";
-      if (!name.trim()) throw new Error("create_field requires `to` (the name as typed)");
       const res = store.createField(name);
       onFieldChanged?.(res.id);
       return { ...enrichWithRuntime(store, res.id, supervisor, res.doc), field: res.id };
@@ -44313,6 +44405,16 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
       const res = store.deleteField(fieldName);
       onFieldChanged?.(res.next);
       return { ...enrichWithRuntime(store, res.next, supervisor), field: res.next };
+    }
+    case "field_faces": {
+      return { faces: store.fieldFaces() };
+    }
+    case "retink_card": {
+      if (!input.cardId) throw new Error("retink_card requires cardId and to (the thought it is in)");
+      const from = typeof input.to === "string" && input.to ? input.to : fieldName;
+      const card = store.retinkCard(fieldName, from, input.cardId, { x: input.x, y: input.y });
+      onFieldChanged?.(fieldName);
+      return { ...enrichWithRuntime(store, fieldName, supervisor), field: fieldName, cardId: card.id };
     }
     case "search": {
       const results = await store.searchFields(
@@ -44356,7 +44458,8 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
       return {
         exists: true,
         field: target,
-        title: doc.title || target,
+        // The thought by its anchor's face, never a typed name.
+        title: doc.cards.length ? faceOf(anchorOf(doc)).words : "Empty thought",
         cardCount: doc.cards.length,
         boxCount: doc.boxes.length,
         wireCount: doc.wires.length,
@@ -44725,13 +44828,13 @@ function readCanvasHtml() {
 }
 function sanitizeAgentAuthor(author, fallbackHarness = "host") {
   const fallbackClean = fallbackHarness.replace(/[^a-zA-Z0-9_-]/g, "") || "host";
-  const fallback = `agent:${fallbackClean}`;
-  if (!author || author === "user") return fallback;
+  const fallback2 = `agent:${fallbackClean}`;
+  if (!author || author === "user") return fallback2;
   if (author.startsWith("agent:") && author.length > "agent:".length) {
     return author;
   }
   const clean = author.replace(/[^a-zA-Z0-9_-]/g, "");
-  return clean.length > 0 ? `agent:${clean}` : fallback;
+  return clean.length > 0 ? `agent:${clean}` : fallback2;
 }
 function asRecord(obj) {
   return obj;
@@ -45752,6 +45855,8 @@ ${rows.join("\n")}`
           "import_field",
           "import_published",
           "peek_field",
+          "field_faces",
+          "retink_card",
           "put_stroke",
           "delete_strokes",
           "clear_strokes",
@@ -47401,7 +47506,7 @@ var nodeDeps = {
   }
 };
 var META_BACK = ["shell", "receipt", "outputOrigin", "notice", "answerOnField", "toolsNoticeShown", "lastInputSignature", "chatMessages"];
-function cut2(v2) {
+function cut3(v2) {
   if (typeof v2 === "string" && v2.length > RUNNER_LIMITS.outputChars) return v2.slice(0, RUNNER_LIMITS.outputChars) + RUNNER_SAY.cut(RUNNER_LIMITS.outputChars);
   return v2;
 }
@@ -47410,21 +47515,21 @@ function outOf(card) {
   for (const k2 of META_BACK) if (card.meta && card.meta[k2] !== void 0) meta[k2] = card.meta[k2];
   if (meta.shell && typeof meta.shell === "object") {
     const sh = meta.shell;
-    meta.shell = { ...sh, stdout: cut2(sh.stdout), stderr: cut2(sh.stderr), cwd: "." };
+    meta.shell = { ...sh, stdout: cut3(sh.stdout), stderr: cut3(sh.stderr), cwd: "." };
   }
   if (meta.receipt && typeof meta.receipt === "object") {
     const { sessionId: _s, ...r2 } = meta.receipt;
     meta.receipt = r2;
   }
-  let lastOutput = cut2(card.lastOutput);
+  let lastOutput = cut3(card.lastOutput);
   if (typeof lastOutput !== "string" && lastOutput !== null && lastOutput !== void 0) {
     const s = JSON.stringify(lastOutput);
-    if (s.length > RUNNER_LIMITS.outputChars) lastOutput = cut2(s);
+    if (s.length > RUNNER_LIMITS.outputChars) lastOutput = cut3(s);
   }
   return {
     status: card.status === "ran" ? "ran" : "error",
     lastOutput: lastOutput ?? null,
-    lastError: typeof card.lastError === "string" ? String(cut2(card.lastError)) : null,
+    lastError: typeof card.lastError === "string" ? String(cut3(card.lastError)) : null,
     lastRunAt: card.lastRunAt ?? (/* @__PURE__ */ new Date()).toISOString(),
     meta
   };
@@ -47434,7 +47539,7 @@ function addsOf(before, after) {
   const cards = after.cards.filter((c) => !had.has(c.id)).slice(0, RUNNER_LIMITS.adds).map((c) => ({
     id: c.id,
     // A drawing became a file here; files are not carried, so its Tink says so instead.
-    text: String(cut2(c.text.replace(/\[\[file:assets\/[^\]]*\]\]/g, RUNNER_SAY.drawing))),
+    text: String(cut3(c.text.replace(/\[\[file:assets\/[^\]]*\]\]/g, RUNNER_SAY.drawing))),
     x: c.x,
     y: c.y,
     w: c.w,
@@ -49138,14 +49243,14 @@ async function main() {
       const harness = getStringFlag(parsed.flags, "harness");
       const agentName = getStringFlag(parsed.flags, "agent-name", "agent_name");
       const runCard = getStringFlag(parsed.flags, "run-card", "run_card");
-      const cut3 = runCard ? runCard.lastIndexOf(":") : -1;
+      const cut4 = runCard ? runCard.lastIndexOf(":") : -1;
       const runId = getStringFlag(parsed.flags, "run");
       await startStdioMcpServer({
         dataDir,
         cwd: process.cwd(),
         harness,
         agentName,
-        ...runCard && cut3 > 0 ? { runCard: { field: runCard.slice(0, cut3), cardId: runCard.slice(cut3 + 1) } } : {},
+        ...runCard && cut4 > 0 ? { runCard: { field: runCard.slice(0, cut4), cardId: runCard.slice(cut4 + 1) } } : {},
         ...runId ? { run: runId } : {},
         // Given by a run that was shown a command's output: what this server's tools write is marked so.
         ...parsed.flags["saw-command-output"] ? { sawCommandOutput: true } : {}
