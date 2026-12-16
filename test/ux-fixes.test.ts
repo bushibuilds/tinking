@@ -365,7 +365,10 @@ describe("C. Demo, rename, redo, create, search, titles", () => {
       const c = store.createField("plan");
       assert.notEqual(c.id.toLowerCase(), "plan");
       assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "fields", "Plan.field.json"), "utf8")).name, "Plan");
-      await assert.rejects(handleAppSync(store, { action: "create_field", field: "main", to: "   " }, { cwd: dir, supervisor }), /requires/);
+      // R3: New thought asks no name; a blank one gets an id of its own and no title.
+      const blank = snap(await handleAppSync(store, { action: "create_field", field: "main", to: "   " }, { cwd: dir, supervisor }));
+      assert.match(blank.doc.name, /^f-[0-9a-f]{10}$/);
+      assert.equal(blank.doc.title, undefined);
       store.putCard("taken", { text: "x", author: "user" });
       const clash = (await handleAppSync(store, { action: "rename_field", field: "pricing-ideas", to: "Taken" }, { cwd: dir, supervisor })) as unknown as { refused?: string };
       assert.equal(clash.refused, 'A thought named "taken" already exists.');

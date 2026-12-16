@@ -239,7 +239,7 @@ describe("every Tink is a Tink: the anchor, Go deeper and Open, in a browser", {
     await noFieldWord("hello");
     await press(await spot("#btn-field"));
     await until(`document.getElementById("btn-field").getAttribute("aria-expanded") === "true"`, "the menu of the thought");
-    assert.ok((await js<string[]>(MENU_ROWS)).includes("Rename"), "the name can still be changed in the menu");
+    assert.equal((await js<string[]>(MENU_ROWS)).includes("Rename"), false, "a thought is known by its face: no Rename (R3)");
     await noFieldWord("the menu of the thought");
     await away();
     await press(await spot("#pill-top-left", "⋯"));
@@ -261,10 +261,8 @@ describe("every Tink is a Tink: the anchor, Go deeper and Open, in a browser", {
     await press(await spot("#btn-field"));
     await until(`!!document.querySelector("body > .menu .menu-row")`, "the menu of the thought");
     await pick("New thought");
-    await until(`!!document.querySelector("dialog[open] input")`, "the name of the new thought");
-    await send("Input.insertText", { text: "Blank" });
-    await js(`[...document.querySelectorAll("dialog[open] button")].find((b) => b.textContent.trim() === "Create").click()`);
-    await until(`document.querySelectorAll(".field-card").length === 0 && document.querySelector("#btn-field span").textContent === "Blank"`, "the empty thought");
+    // R3: no name is asked; the empty thought is shown as "Empty thought".
+    await until(`document.querySelectorAll(".field-card").length === 0 && document.querySelector("#btn-field span").textContent === "Empty thought"`, "the empty thought");
     await sleep(400);
     await noFieldWord("an empty thought");
     assert.deepEqual(errors, [], "no page errors");

@@ -365,7 +365,10 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
     await key("Enter");
     await until("document.querySelector('dialog.publish-dialog .btn.primary').textContent === 'Publishing…'", "the sending state", 2000);
     assert.equal(await js("document.querySelector('dialog.publish-dialog .btn.primary').disabled"), true);
-    await until("!!document.querySelector('.publish-error:not([hidden])')", "the error line");
+    // Before the door is asked, the preview is drawn and encoded with canvas.toBlob, which Chromium runs in idle
+    // time: on a busy machine it waits for its fallback timers (about 1 s to start, 5 s to finish), so the
+    // answer can take more than 6 s to come. That was the flake; the wait now covers it.
+    await until("!!document.querySelector('.publish-error:not([hidden])')", "the error line", 20000);
     const d = await readDialog();
     assert.equal(d.error, "This Field is over 2 MB. Make it smaller and try again.");
     assert.deepEqual(d.buttons, ["Publish", "Cancel"]);
@@ -380,7 +383,7 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
     await key("Enter");
     await until("document.querySelector('dialog.publish-dialog .btn.primary')?.textContent === 'Publishing…'", "the sending state", 3000);
     assert.equal(await js("document.querySelector('dialog.publish-dialog .btn.primary').disabled"), true);
-    await until("document.querySelector('.publish-done')?.textContent === 'Published.'", "the Published. state");
+    await until("document.querySelector('.publish-done')?.textContent === 'Published.'", "the Published. state", 20000);
     const sent = fake.calls.slice(n).find((c) => c.path === "/api/cloud/publish")!;
     assert.equal(sent.body?.field, "main");
     assert.equal(sent.body?.listed, false);
@@ -435,7 +438,7 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
     await until("!!document.querySelector('dialog.publish-dialog[open]')", "the update dialog");
     await key("Enter");
     await until("document.querySelector('dialog.publish-dialog .btn.primary')?.textContent === 'Updating…'", "Updating…", 3000);
-    await until("document.querySelector('.publish-done')?.textContent === 'Updated.'", "Updated.");
+    await until("document.querySelector('.publish-done')?.textContent === 'Updated.'", "Updated.", 20000);
     const last = fake.calls.filter((c) => c.path === "/api/cloud/publish").at(-1)!;
     assert.equal(last.body?.listed, true);
     await key("Escape");
@@ -462,11 +465,13 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
   });
 
   it("loads /publish.js once however many Fields are opened", async () => {
+    // R3: a thought is shown by its anchor Tink's face, so each gets a first Tink with its words.
     for (const to of ["Second", "Third"]) {
-      const r = await fetch(`http://127.0.0.1:${APP_PORT}/api/sync`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create_field", field: "main", to }),
-      });
+      const sync = (body: unknown) => fetch(`http://127.0.0.1:${APP_PORT}/api/sync`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const r = await sync({ action: "create_field", field: "main", to });
       assert.equal(r.status, 200);
+      const id = ((await r.json()) as { field?: string; doc?: { name?: string } }).field ?? to.toLowerCase();
+      assert.equal((await sync({ action: "put_card", field: id, card: { text: to } })).status, 200);
     }
     await load();
     await until("!!window.__tinkingPublish", "/publish.js to load");

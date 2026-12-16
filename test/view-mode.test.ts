@@ -529,8 +529,8 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     assert.equal(await evalIn(frame, `getComputedStyle(document.querySelector("#pill-top-left .tk-title")).textOverflow`), "ellipsis");
     assert.deepEqual(chrome.brand, ["/shelf", "_top"]);
     assert.deepEqual(chrome.by, ["shared by @tink", "/@tink", "_top"]);
-    assert.deepEqual(chrome.topRight, ["‹", "8 Tinks", "Walk through →", "Open in my Tinking", "Make it yours"]);
-    assert.deepEqual(chrome.bottomLeft, ["You are viewing a shared thought. Nothing here can run or change until you make it yours.", "Report"]);
+    assert.deepEqual(chrome.topRight, ["‹", "8 Tinks", "Walk through →", "Open in my Tinking", "Copy all 8 Tinks"]);
+    assert.deepEqual(chrome.bottomLeft, ["You are viewing a shared thought. Nothing here can run or change until you copy it.", "Report"]);
     assert.deepEqual((chrome.bottomRight as string[]).filter((t) => !/%$/.test(t)), ["−", "+", "Fit"]);
     assert.deepEqual(chrome.hidden, []);
     assert.deepEqual(chrome.editors, []);
@@ -702,7 +702,7 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     await click(frame, '[data-card-id="q1"] .ask-option-btn');
     await sleep(400);
     assert.equal(await evalIn(frame, state), before);
-    assert.deepEqual(await evalIn(frame, `window.__vt`), ["Make it yours to change it."]);
+    assert.deepEqual(await evalIn(frame, `window.__vt`), ["Copy it to change it."]);
     // The engine was never asked to change anything.
     assert.equal(await findEngine(), true);
     const card = await evalIn(frame, `window.__engine.request("app_sync", { action: "get", field: "controls" }).then((r) => JSON.stringify(r.structuredContent.doc.cards.map((c) => [c.text, c.meta?.selectedOption ?? null])))`);

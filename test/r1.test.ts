@@ -342,9 +342,9 @@ describe("0.20.1's fixes, in a browser", { skip: BROWSER ? false : "no Chromium-
       assert.deepEqual(await js(`[!!document.querySelector("dialog.palette[open]"), document.querySelector(".palette-input").value]`), [true, ""], "Escape clears first");
       await escape();
       assert.equal(await js(`!!document.querySelector("dialog.palette[open]")`), false, "then closes");
-      // Pull.
+      // Re-tink a Tink here (Pull until R3).
       await press(await spot("#phone-more"));
-      await press(await spotText("body > .menu", "Pull Tink…"));
+      await press(await spotText("body > .menu", "Re-tink a Tink here…"));
       await until(`!!document.querySelector("dialog[open] .srch input")`, "Pull");
       await send("Input.insertText", { text: "gam" });
       // The dialog stands in the middle: it moves as its results arrive.

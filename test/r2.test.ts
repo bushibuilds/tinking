@@ -492,11 +492,12 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     await openThought(1280, 800);
     await click(await spotText("#phone-dock", "More"));
     const more = await js<string[]>(`[...document.querySelectorAll("body > .menu button")].map((b) => b.textContent)`);
-    for (const r of ["Chat", "Pull Tink…", "File or link", "Voice note", "Sketch", "Box", "Redo", "Tidy", "Fit everything", "Who can see this…", "Copy link", "Keyboard shortcuts", "Light", "Dark", "System"]) assert.ok(more.includes(r), `More has ${r} (${more.join(", ")})`);
+    for (const r of ["Chat", "Re-tink a Tink here…", "File or link", "Voice note", "Sketch", "Box", "Redo", "Tidy", "Fit everything", "Who can see this…", "Copy link", "Keyboard shortcuts", "Light", "Dark", "System"]) assert.ok(more.includes(r), `More has ${r} (${more.join(", ")})`);
     await escape();
     await click(await spot("#btn-field"));
     const menu = await js<string[]>(`[...document.querySelectorAll("body > .menu button")].map((b) => b.textContent)`);
-    for (const r of ["Rename", "Who can see this…", "Portal to another thought…"]) assert.ok(menu.includes(r), `the thought menu has ${r} (${menu.join(", ")})`);
+    for (const r of ["Who can see this…", "Portal to another thought…"]) assert.ok(menu.includes(r), `the thought menu has ${r} (${menu.join(", ")})`);
+    assert.equal(menu.includes("Rename"), false, "R3: a thought is known by its face, no Rename");
     await escape();
     assert.equal(await js(`!!document.getElementById("act-wire") && !!document.getElementById("act-lock") && !!document.getElementById("btn-fit") && !!document.getElementById("btn-install")`), true, "Wire, Lock, Fit and Connect AI");
     assert.equal(await js(`!!document.getElementById("media-3d-tink-btn")`), true, "a .glb from File or link");
