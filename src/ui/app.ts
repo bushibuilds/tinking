@@ -3833,12 +3833,15 @@ function inkDown(e: PointerEvent, finger: boolean): boolean {
   const pt = screenToWorld(e.clientX, e.clientY), r = Math.max(6, (finger ? 22 : 12) / camera.zoom);
   const all = snapshot.doc.strokes ?? [];
   const b = selectedInk.size ? inkBounds(selInk()) : null;
-  const corner = b && cornerAt({ x: b.x - 4 / camera.zoom, y: b.y - 4 / camera.zoom, w: b.w + 8 / camera.zoom, h: b.h + 8 / camera.zoom }, pt.x, pt.y, r);
-  const inside = b && pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h;
+  // A corner takes 44 px of touch for a finger (22 each way of its middle); the frame is what is drawn, 4 px out.
+  const p = 4 / camera.zoom;
+  const corner = b && cornerAt({ x: b.x - p, y: b.y - p, w: b.w + 2 * p, h: b.h + 2 * p }, pt.x, pt.y, r);
+  const inside = b && pt.x >= b.x - p && pt.x <= b.x + b.w + p && pt.y >= b.y - p && pt.y <= b.y + b.h + p;
   // On a Tink, a box or a port the press is theirs (Shift adds a Tink as before), unless it is on the selection's frame.
   const onThing = !sketchSelect && !!(e.target as Element | null)?.closest?.(".field-card, .field-box, [data-port-out], button");
   const hit = onThing ? undefined : all.find((x) => strokeHitsPoint(x, pt.x, pt.y, r));
-  const mode = corner || (inside && (hit ? selectedInk.has(hit.id) : !finger && !onThing) ? "move" : hit ? "tap" : onThing ? null : (e.shiftKey && !finger) || sketchSelect ? "box" : null);
+  // A press anywhere inside the selection's frame moves it, a finger's too (outside it, a finger pans).
+  const mode = corner || (inside && (hit ? selectedInk.has(hit.id) : !onThing) ? "move" : hit ? "tap" : onThing ? null : (e.shiftKey && !finger) || sketchSelect ? "box" : null);
   if (!mode) return false;
   const cards = mode === "move" ? [...selectedCardIds].flatMap((id) => {
     const c = spatialIndex.cardById.get(id);

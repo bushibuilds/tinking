@@ -506,6 +506,43 @@ describe("the thought view, in a browser", { skip: BROWSER ? false : "no Chromiu
     await shot("L-phone-selected");
   });
 
+  it("L4. with a finger: a selected drawing's corners take 44 px of touch, a drag anywhere inside its frame moves it, and a drag outside pans", async () => {
+    await openApp("ink", 390, 844, { phone: true });
+    await fit();
+    const frame = () => js<number[]>(`(() => { const b = document.querySelector("#ink-layer .ink-frame").getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; })()`);
+    const box = () => js<number[]>(`(() => { const b = document.querySelector('[data-stroke-id="ink_b"]').getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; })()`);
+    const cam = () => js<string>(`document.getElementById("world")?.style.transform ?? ""`);
+    // Closer in (a pinch, as the wheel with Ctrl), so the frame is a finger's size or more.
+    let b0 = await box();
+    for (let i = 0; i < 4 && b0[2]! < 160; i++) {
+      await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: b0[0]! + b0[2]! / 2, y: b0[1]! + b0[3]! / 2, deltaX: 0, deltaY: -240, modifiers: 2 });
+      await sleep(400);
+      b0 = await box();
+    }
+    await finger([b0[0]! + b0[2]! / 2, b0[1]! + b0[3]! / 2]);
+    let f = await frame();
+    assert.ok(f[2]! - f[0]! > 60, `the frame is big enough to hold a finger away from the line (${f})`);
+    // Inside the frame, away from the line (it runs top left to bottom right): the top right.
+    const inside: Pt = [f[0]! + (f[2]! - f[0]!) * 0.85, f[1]! + (f[3]! - f[1]!) * 0.15];
+    const t0 = await cam();
+    await finger(inside, [inside[0] - 40, inside[1] + 50]);
+    const b1 = await box();
+    assert.equal(await cam(), t0, "the Field did not pan");
+    assert.ok(Math.abs(b1[0]! - b0[0]! + 40) <= 3 && Math.abs(b1[1]! - b0[1]! - 50) <= 3, `moved with the finger (${b0} -> ${b1})`);
+    // A corner, 20 px off its middle (within 44 px of touch): grown from there.
+    f = await frame();
+    const w0 = (await box())[2]!;
+    await finger([f[2]! + 20, f[3]! + 20], [f[2]! + 90, f[3]! + 90]);
+    const w1 = (await box())[2]!;
+    assert.ok(w1 > w0 * 1.2, `grown from its corner (${w0} -> ${w1})`);
+    assert.equal(await cam(), t0, "the Field did not pan");
+    // Outside the frame, a finger pans.
+    f = await frame();
+    await finger([f[0]! - 60, f[3]! + 80], [f[0]! - 20, f[3]! + 180]);
+    assert.notEqual(await cam(), t0, "a drag outside the frame pans");
+    await shot("L-phone-moved");
+  });
+
   it("L3. a box drawn round a drawing and a Tink selects both; they move together", async () => {
     await openApp("ink", 1280, 800);
     const r = await js<number[]>(`(() => { const a = document.querySelector('[data-stroke-id="ink_b"]').getBoundingClientRect(), c = document.querySelector('[data-card-id="t-ink"]').getBoundingClientRect(); return [Math.min(a.left, c.left) - 20, Math.min(a.top, c.top) - 20, Math.max(a.right, c.right) + 20, Math.max(a.bottom, c.bottom) + 20]; })()`);
