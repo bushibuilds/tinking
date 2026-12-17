@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.22.1";
+var VERSION = "0.23.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -24258,6 +24258,7 @@ function anchorOf(doc) {
   }
   let best;
   for (const c of cards) {
+    if (c.meta?.collaborator) continue;
     if (!best || (c.createdAt || "~") < (best.createdAt || "~")) best = c;
   }
   return best;
@@ -32075,7 +32076,8 @@ ${excerpts.join("\n\n")}` : {
     const titles = this.readFieldTitles();
     const out = this.listFields().map((id) => {
       const doc = this.loadReadOnly(id);
-      const face = doc.cards.length ? faceOf(anchorOf(doc)) : { kind: "empty", words: "Empty thought" };
+      const anchor = anchorOf(doc);
+      const face = anchor ? faceOf(anchor) : { kind: "empty", words: "Empty thought" };
       const title = titles[id] ?? doc.title;
       return { id, face, tinks: doc.cards.length, updatedAt: doc.updatedAt, ...title ? { title } : {} };
     });
@@ -44459,7 +44461,7 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
         exists: true,
         field: target,
         // The thought by its anchor's face, never a typed name.
-        title: doc.cards.length ? faceOf(anchorOf(doc)).words : "Empty thought",
+        title: anchorOf(doc) ? faceOf(anchorOf(doc)).words : "Empty thought",
         cardCount: doc.cards.length,
         boxCount: doc.boxes.length,
         wireCount: doc.wires.length,
