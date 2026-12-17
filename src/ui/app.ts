@@ -3201,7 +3201,8 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         field: currentField,
         card: {
           text: effectiveText,
-          ...(__SITE__ && coarse() && !wireToConnect ? (siteMake.room ?? phoneSpot(initW, initH)) : { x: placeX, y: placeY, w: initW }),
+          // A kind made from a sheet on a phone (make.js): in the room kept for it.
+          ...(__SITE__ && siteMake.room ? siteMake.room : { x: placeX, y: placeY, w: initW }),
           h: initH,
           color: effectiveColor,
           boxId: box ? box.id : null,
@@ -3212,7 +3213,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         const effSnap = nextSnap ?? snapshot;
         consumeAwaitingAutoWire(effSnap.doc.cards);
         const created = effSnap.doc.cards[effSnap.doc.cards.length - 1];
-        if (__SITE__ && created && !wireToConnect) settled([created.id]);
+        if (__SITE__ && LIVE && created && !wireToConnect) settled([created.id]);
         if (urls.length > 0 && created) {
           void transport.unfurlUrl({ field: currentField, url: urls[0], cardId: created.id }).catch(() => {});
         }
@@ -6445,7 +6446,7 @@ function switchField(nextField: string): void {
 async function createChatCard(at?: { x: number; y: number }, words = ""): Promise<void> {
   closeStudio(false);
   closeWirePill();
-  const spot: { x: number; y: number; w?: number; h?: number } = (__SITE__ && coarse() ? phoneSpot(DEFAULT_CHAT_W, DEFAULT_CHAT_H) : at) ?? freeSpotInView(DEFAULT_CHAT_W, DEFAULT_CHAT_H);
+  const spot: { x: number; y: number; w?: number; h?: number } = (__SITE__ && LIVE && coarse() ? phoneSpot(DEFAULT_CHAT_W, DEFAULT_CHAT_H) : at) ?? freeSpotInView(DEFAULT_CHAT_W, DEFAULT_CHAT_H);
   const availHarness =
     snapshot.harnesses?.find((h) => h.id === "claude" && h.available) ||
     snapshot.harnesses?.find((h) => h.available) ||
@@ -6481,7 +6482,7 @@ async function createChatCard(at?: { x: number; y: number }, words = ""): Promis
       effSnap.doc.cards.find((c) => !prevIds.has(c.id)) ||
       effSnap.doc.cards[effSnap.doc.cards.length - 1];
     if (created) {
-      if (__SITE__) settled([created.id]);
+      if (__SITE__ && LIVE) settled([created.id]);
       selectedCardIds.clear();
       selectedCardIds.add(created.id);
       renderAll();
@@ -6833,7 +6834,7 @@ function phoneBox(): void {
 
 // A chat on a phone (tinking.app): its name and buttons on the first line, its AI, model and effort on a line of
 // their own, each as wide as its words.
-if (__SITE__) document.head.append(h("style", { text: "@media (pointer:coarse){.chat-card-header .chat-header-controls{display:contents}.chat-card-header .chat-header-left{flex:1 1 0;min-width:0;overflow:hidden}.chat-header-left .chat-title-btn{flex:none}.chat-header-left .scope-chip{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chat-card-header .chat-icon-btn{order:1;min-width:36px;min-height:36px}.chat-card-header::after{content:'';order:2;flex-basis:100%}.chat-sum{order:3;flex:1 1 100%;min-width:0;min-height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font:600 12px var(--font-mono);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chat-sum::after{content:' ▾'}.pick .chat-sum::after{content:' ▴'}.chat-card-header .agent-picker-select{order:4;display:none;flex:1 1 100%;max-width:none;min-height:40px;font-size:13px}.chat-card-header.pick .agent-picker-select{display:block}}" }));
+if (__SITE__ && LIVE) document.head.append(h("style", { id: "chat-phone", text: "@media (pointer:coarse){.chat-card-header .chat-header-controls{display:contents}.chat-card-header .chat-header-left{flex:1 1 0;min-width:0;overflow:hidden}.chat-header-left .chat-title-btn{flex:none}.chat-header-left .scope-chip{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chat-card-header .chat-icon-btn{order:1;min-width:36px;min-height:36px}.chat-card-header::after{content:'';order:2;flex-basis:100%}.chat-sum{order:3;flex:1 1 100%;min-width:0;min-height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font:600 12px var(--font-mono);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chat-sum::after{content:' ▾'}.pick .chat-sum::after{content:' ▴'}.chat-card-header .agent-picker-select{order:4;display:none;flex:1 1 100%;max-width:none;min-height:40px;font-size:13px}.chat-card-header.pick .agent-picker-select{display:block}}" }));
 
 /** What the service's kind sheets (/assets/make.js) may do here. */
 const siteMake = {
@@ -7451,7 +7452,7 @@ else mediaAppleNotesBtn?.addEventListener("click", () => openAppleNotesDialog(me
 
 /** Box: the next drag on the Field draws one (the dock's line says so, with Cancel). */
 function toggleBoxDraw(): void {
-  if (__SITE__ && coarse()) return phoneBox();
+  if (__SITE__ && LIVE && coarse()) return phoneBox();
   setBoxDrawMode(!boxDrawMode);
   if (boxDrawMode && !dock) showToast("Drag to draw a box (Esc to cancel)");
 }
@@ -9233,7 +9234,7 @@ if (!(__SITE__ && viewing)) {
           row("Copy text", () => void copyTextToClipboard(card.text).then(() => showToast("Copied"))),
           row("Add a file or link", () => (coarse() ? chooseFiles((f) => filesChosen(f, card.id)) : openMediaDialog(card.id))),
           row(card.locked ? "Unlock" : "Lock", () => setLock(card)),
-          ...(__SITE__ && coarse() && !card.boxId ? [row("Put in a box", phoneBox)] : []),
+          ...(__SITE__ && LIVE && coarse() && !card.boxId ? [row("Put in a box", phoneBox)] : []),
           ...(dock?.multi() ? [] : [row("Select more", () => dock?.setMulti(true))]),
           ...(media ? [row(frameless ? "Show Tink" : "Picture only", () => renderHandlers.onToggleImageFrame?.(card))] : []),
           // What the picture shows, in the owner's words: read aloud to who cannot see it (tinking.app; CONTRACT 44).
@@ -9251,7 +9252,7 @@ if (!(__SITE__ && viewing)) {
       return [
         h("div", { class: "menu-label more-stats", text: statsLine }),
         ...(phone ? [again, row("Tidy", () => void runTidy(false)), row("Fit everything", () => fitAll(true))] : []),
-        ...(__SITE__ && phone && selectedCardIds.size > 1 ? [row(`Put ${selectedCardIds.size} Tinks in a box`, phoneBox)] : []),
+        ...(__SITE__ && LIVE && phone && selectedCardIds.size > 1 ? [row(`Put ${selectedCardIds.size} Tinks in a box`, phoneBox)] : []),
         ...(__SITE__ ? [] : [row(paused ? "Resume automatic runs" : "Pause automatic runs", toggleAutoRun)]),
         ...(proposalsWaiting && !(__SITE__ && LIVE && liveInfo.role === "collab") ? [row("Adopt all", adoptAll)] : []),
         ...(stepsWaiting ? [row(`Send ${stepsWaiting} step${stepsWaiting === 1 ? "" : "s"} to agent`, sendSteps)] : []),

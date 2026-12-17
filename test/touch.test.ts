@@ -2966,8 +2966,16 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   });
   it("65. a phone is told what to do in a phone's words: Sketch, a 3D Tink, a paper's PDF and a chat's answer say no Esc, drop or click", async () => {
     await openApp(390, 844);
+    // Sketch from the row says so on the dock's line; typed as /sketch, in a toast.
     await make("Sketch");
-    const said = await until<string>(`(() => { const t = document.getElementById("toast"); return t && t.textContent.trim() ? t.textContent : null; })()`, "Sketch's words");
+    await sleep(400);
+    assert.doesNotMatch(await js<string>(`document.getElementById("phone-dock").textContent`), /\bEsc\b|click|drag|hover/i);
+    await openApp(390, 844);
+    await tap(await dockAt("Create"));
+    await until(EDITING, "the editor");
+    await send("Input.insertText", { text: "/sketch" });
+    await tap(await spot("#studio-save"));
+    const said = await until<string>(`(() => { const t = document.getElementById("toast")?.textContent || ""; return /Draw/.test(t) ? t : null; })()`, "Sketch's words");
     assert.doesNotMatch(said, /\bEsc\b|click|drag|hover/i, said);
     assert.match(said, /finger/i, said);
     // The words of the kinds a phone can reach, as the page carries them.

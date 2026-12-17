@@ -3837,7 +3837,7 @@ function renderChatCard(
     controls.appendChild(mSel);
     controls.appendChild(eSel);
     // On a phone (tinking.app): one line that reads, the three choices a press away.
-    if (__SITE__ && matchMedia("(pointer:coarse)").matches) {
+    if (__SITE__ && document.getElementById("chat-phone") && matchMedia("(pointer:coarse)").matches) {
       const sum = document.createElement("button");
       sum.type = "button";
       sum.className = "chat-sum";
