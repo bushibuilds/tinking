@@ -351,6 +351,7 @@ export function logLines(entries: RunLogEntry[]): string[] {
 
 /** On: a runner token for this computer (made once, kept here), and the switch. */
 export async function runnerOn(dataDir: string): Promise<RunnerFile> {
+  if (!("WebSocket" in globalThis)) throw new Error(`The runner needs Node 22 or newer; this is ${process.version}.`);
   const cloud = readCloud(dataDir);
   if (!cloud) throw new Error(RUNNER_SAY.notSignedIn);
   let f = readRunner(dataDir);
