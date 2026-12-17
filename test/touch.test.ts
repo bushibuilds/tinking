@@ -246,6 +246,8 @@ type Msg = { id?: number; method?: string; params?: Record<string, unknown>; ses
 let ws: WebSocket;
 let n = 0;
 const waiting = new Map<number, (m: Msg) => void>();
+/** The device's own file pickers the page opened (Page.setInterceptFileChooserDialog), newest last. */
+const choosers: Array<{ backendNodeId: number; mode: string }> = [];
 function send(method: string, params: Record<string, unknown> = {}, sessionId = page): Promise<Record<string, unknown>> {
   const id = ++n;
   return new Promise((resolve, reject) => {
@@ -498,6 +500,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
         waiting.delete(m.id);
         return;
       }
+      if (m.method === "Page.fileChooserOpened") choosers.push(m.params as { backendNodeId: number; mode: string });
       if (m.method === "Target.attachedToTarget") {
         const info = m.params!.targetInfo as { type: string };
         const sid = m.params!.sessionId as string;
@@ -2713,30 +2716,10 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     }
   });
 
-  it("57. words typed before File, Voice or Sketch: File keeps them as the Tink the file goes to (a cancel brings the editor back); Voice and Sketch save them first; no later editor gets them", async () => {
+  it("57. words typed before Voice or Sketch: they are saved first; no later editor gets them (File: test 64)", async () => {
     const texts = `[...document.querySelectorAll(".field-card")].map((c) => c.querySelector(".card-line")?.textContent ?? "")`;
     for (const [w, h] of SIZES) {
       await openSized(w, h);
-      const n = await js<number>(`document.querySelectorAll(".field-card").length`);
-      await tap(await dockAt("Create"));
-      await until(EDITING, "the editor");
-      await send("Input.insertText", { text: "Read later" });
-      await tap(await spotText("#phone-types", "File"));
-      await until(`!!document.querySelector("#media-dialog[open]")`, "the file dialog");
-      await tap(await spot("#media-dialog-close"));
-      await sleep(250);
-      assert.equal(await js(EDITING), true, `the editor is back (${w}x${h})`);
-      assert.equal(await js(`document.getElementById("studio-textarea").value`), "Read later", "with its words");
-      await tap(await spotText("#phone-types", "File"));
-      await until(`!!document.querySelector("#media-dialog[open]")`, "the file dialog again");
-      // A file chosen (as the picker gives it): it goes to the words' Tink, no Tink of its own.
-      const file = path.join(tmp, "plan.txt");
-      fs.writeFileSync(file, "Bring water\n");
-      const { root } = (await send("DOM.getDocument", {})) as { root: { nodeId: number } };
-      const { nodeId } = (await send("DOM.querySelector", { nodeId: root.nodeId, selector: "#media-file-input" })) as { nodeId: number };
-      await send("DOM.setFileInputFiles", { nodeId, files: [file] });
-      await until(`document.querySelectorAll(".field-card").length === ${n + 1}`, "one Tink, the words and the file");
-      await until(`[...document.querySelectorAll(".field-card")].some((c) => c.textContent.includes("Read later") && c.innerHTML.includes("plan.txt"))`, `the file went to the words' Tink (${w}x${h})`);
       for (const [kind, flow] of [["Voice", `window.__voice === 1`], ["Sketch", `document.getElementById("sketch-toolbar").classList.contains("open")`]] as const) {
         await js(`navigator.mediaDevices.getUserMedia = () => ((window.__voice = 1), Promise.reject(new Error("No microphone here")))`);
         await blank();
@@ -2917,6 +2900,45 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await mouseDrag(from, [from[0] + 50, from[1] + 70], 6);
     const m1 = await rect("A short note");
     assert.deepEqual([Math.round(m1.x - m0.x), Math.round(m1.y - m0.y)], [50, 70], "a mouse drag moves a Tink at once");
+  });
+
+  it("64. Create, File: the device's own picker in the same tap, several at once; chosen, the editor goes, each file is a Tink in sight, selected, settling in, the words with the first; one Undo takes them back", async () => {
+    await openSized(390, 844);
+    await send("Page.setInterceptFileChooserDialog", { enabled: true });
+    try {
+      const n = await js<number>(`document.querySelectorAll(".field-card").length`);
+      await tap(await dockAt("Create"));
+      await until(EDITING, "the editor");
+      await send("Input.insertText", { text: "Read later" });
+      const was = choosers.length;
+      await tap(await spotText("#phone-types", "File"));
+      for (let i = 0; i < 40 && choosers.length === was; i++) await sleep(50);
+      assert.equal(choosers.length, was + 1, "File opens the device's own picker at once");
+      assert.equal(choosers.at(-1)!.mode, "selectMultiple", "several at once");
+      assert.equal(await js(`!!document.querySelector("#media-dialog[open]")`), false, "no dialog in between");
+      const a = path.join(tmp, "a.png"), b = path.join(tmp, "b.png");
+      fs.writeFileSync(a, png(120, 80, [40, 90, 200]));
+      fs.writeFileSync(b, png(80, 120, [220, 160, 40]));
+      await send("DOM.setFileInputFiles", { backendNodeId: choosers.at(-1)!.backendNodeId, files: [a, b] });
+      await until(`document.querySelectorAll(".field-card").length === ${n + 2}`, "two new Tinks");
+      await until(`!${EDITING}`, "the editor is gone: choosing answered Create");
+      await until(`document.querySelectorAll(".field-card.selected").length === 2`, "the two are selected");
+      await sleep(500);
+      const seen = await js<Array<[number, number, number, number, string]>>(`[...document.querySelectorAll(".field-card.selected")].map((c) => { const r = c.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, c.className]; })`);
+      const dockTop = await js<number>(`Math.min(...[...document.querySelectorAll("#phone-dock, #phone-types")].filter((e) => e.getBoundingClientRect().height).map((e) => e.getBoundingClientRect().top))`);
+      for (const [l, t, r, btm, cls] of seen) {
+        assert.ok(l >= 0 && r <= 390 && t >= 56 && btm <= dockTop + 1, `in sight, clear of the bars: ${[l, t, r, btm].map(Math.round)} (dock at ${Math.round(dockTop)})`);
+        assert.match(cls, /tk-land/, "it settles in");
+      }
+      assert.ok(Math.abs(seen[0]![1] - seen[1]![1]) < 2 || Math.abs(seen[0]![0] - seen[1]![0]) < 2, `a tidy group: side by side ${JSON.stringify(seen.map((s) => s.slice(0, 4)))}`);
+      assert.equal(await js(`[...document.querySelectorAll(".field-card.selected")].some((c) => c.textContent.includes("Read later"))`), true, "the words went with the first");
+      await blank();
+      await sleep(200);
+      await tap(await dockAt("Undo"));
+      await until(`document.querySelectorAll(".field-card").length === ${n}`, "one Undo takes the group back");
+    } finally {
+      await send("Page.setInterceptFileChooserDialog", { enabled: false });
+    }
   });
 
   it("62. a mouse's double click on a Tink edits it, even in the page's first half second", async () => {

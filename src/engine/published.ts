@@ -75,6 +75,7 @@ export interface PublishedAttachment {
   assetId: string;
   name: string;
   originalName?: string;
+  alt?: string;
   mimeType: string;
   sizeBytes: number;
   kind: MediaKind;
@@ -336,6 +337,9 @@ function cleanAttachments(v: unknown): PublishedAttachment[] {
       kind: str(a.kind) && MEDIA_KINDS.has(a.kind) ? (a.kind as MediaKind) : "file",
     };
     // The label as uploaded travels; a picture's `about` (words hidden in the file) does not.
+    // Its owner's words for what the picture shows (alt text) travel: they were written to be read.
+    const alt = a.kind === "image" ? cap(a.alt, 300) : undefined;
+    if (alt) item.alt = alt;
     const on = originalFilename(a.originalName);
     if (on) item.originalName = on;
     const ex = cap(a.textExcerpt, L.excerpt);

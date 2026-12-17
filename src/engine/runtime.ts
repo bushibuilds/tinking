@@ -4249,7 +4249,10 @@ export class FieldStore {
           throw new Error(`Card is locked: ${existing.id}`);
         }
         const prevAtts = existing.meta?.attachments ?? [];
-        if (!prevAtts.some((a) => a.assetId === asset.assetId)) {
+        // The page made this Tink with the file before its bytes went up: what the bytes tell is added now.
+        const at = prevAtts.findIndex((a) => a.assetId === asset.assetId);
+        if (at >= 0) existing.meta = { ...existing.meta, attachments: prevAtts.map((a, i) => (i === at ? { ...asset, ...(a.alt ? { alt: a.alt } : {}) } : a)) };
+        else {
           existing.meta = {
             ...(existing.meta ?? {}),
             attachments: [...prevAtts, asset],
