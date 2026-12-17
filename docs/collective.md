@@ -2,6 +2,7 @@
 title: Wander the Collective
 summary: Everyone's public thoughts on one big canvas. Now, Following and Collections, search, the dice, re-tinking a Tink, the way back to where it came from, a thought's Story, and your taste.
 order: 13
+headline: Other people's half-thoughts are the best place to start yours.
 section: Start
 kind: story
 becomes: the one who finds things

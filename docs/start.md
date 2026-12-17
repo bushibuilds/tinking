@@ -2,6 +2,7 @@
 title: Your first Tink
 summary: Put one thought down in the next two minutes. Put a few more around it, and you have a thought you can come back to.
 order: 10
+headline: Nobody starts with the finished thing.
 section: Start
 kind: story
 becomes: the one who starts
@@ -12,7 +13,7 @@ short: One card, two minutes. Nobody is grading it.
 
 # Your first Tink
 
-Nobody starts with the finished thing. You start with the bit you can't stop thinking about, and you put it somewhere it can grow.
+Start with the bit you can't stop thinking about, and put it somewhere it can grow.
 
 ```field last-bus
 # A love letter to the last bus

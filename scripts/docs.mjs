@@ -7,7 +7,9 @@
 //
 // A page is a Markdown file in docs/ that starts with front matter: title, summary, order, section, and
 // for the new pages kind (story or reference), becomes (whom the reader becomes), says (what posting
-// it says about them) and face (the example whose picture is the page's).
+// it says about them), face (the example whose picture is the page's) and headline (the line a person
+// would post: the page's big title, its browser title and its preview's title; the title stays the name
+// the index, search, llms.txt and GitHub use).
 // Generated parts are written in a page as HTML comments, so the file still reads well on GitHub:
 //   <!-- command: data -->   that command's entry, from src/engine/commands.ts
 //   <!-- steps -->           the /compute steps, from src/engine/compute.ts
@@ -41,11 +43,13 @@ const hostSwap = {
       path.resolve(a.resolveDir, a.path) === hostJs ? { path: path.join(root, "src/engine/host-browser.ts") } : undefined);
   },
 };
-async function bundle(entry, out, { browserHost, platform = "node" }) {
+async function bundle(entry, out, { browserHost, platform = "node", site = browserHost }) {
   await esbuild.build({
     entryPoints: [path.join(root, entry)], bundle: true, format: "esm", platform, target: ["node20"],
     outfile: path.join(tmp, out), logLevel: "error", plugins: browserHost ? [hostSwap] : [],
-    define: { __SITE__: "true", __SITE_ABOUT__: '"/"' },
+    // The examples run as the site's engine does; the MCP server and CLI as the app's (bin/), which is
+    // built with __SITE__ false, so the replies shown are the ones an agent gets.
+    define: { __SITE__: site ? "true" : "false", __SITE_ABOUT__: '"/"' },
     banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
   });
   return import(pathToFileURL(path.join(tmp, out)).href);
@@ -67,7 +71,7 @@ export function readPages() {
     const slug = f === "README.md" ? "" : f.replace(/\.md$/, "");
     pages.push({
       file: `docs/${f}`, slug, title: meta.title, summary: meta.summary, order: Number(meta.order), section: meta.section ?? "",
-      kind: meta.kind ?? "story", becomes: meta.becomes ?? "", says: meta.says ?? "", face: meta.face ?? "", short: meta.short ?? "",
+      kind: meta.kind ?? "story", becomes: meta.becomes ?? "", says: meta.says ?? "", face: meta.face ?? "", short: meta.short ?? "", headline: meta.headline ?? "",
       body: raw.slice(fm[0].length),
     });
   }
@@ -149,6 +153,9 @@ async function check(pages, refs) {
       names.add(info.name);
       for (const m of f.text.matchAll(ART_URL)) if (!fs.existsSync(path.join(ART_DIR, m[1]))) problems.push(`${where(p, f.line)}: docs/art/${m[1]} is missing`);
     }
+    if (p.headline && p.headline.length > 72) problems.push(`${p.file}: the headline is ${p.headline.length} characters; keep it to 72 (two or three lines on a phone)`);
+    if (p.headline && p.kind === "reference" && !/compute/.test(p.file)) problems.push(`${p.file}: a manual keeps its plain title (no headline)`);
+    if (p.headline && p.body.includes(p.headline)) problems.push(`${p.file}: the headline is repeated in the page; say it once`);
     if (p.face && !names.has(p.face)) problems.push(`${p.file}: face names ${p.face}, which is not an example on the page`);
     for (const m of p.body.matchAll(/<!-- (command|tool|cli): ([^ ]+) -->/g)) seen[m[1]].add(m[2]);
     for (const f of fences(p.body)) {
@@ -334,7 +341,7 @@ async function buildModel(pages, refs) {
     repo: "https://github.com/bushibuilds/tinking",
     pages: pages.map((p) => ({
       slug: p.slug, file: p.file, title: p.title, summary: p.summary, order: p.order, section: p.section, md: p.md,
-      kind: p.kind, becomes: p.becomes, says: p.says, face: p.face, short: p.short,
+      kind: p.kind, becomes: p.becomes, says: p.says, face: p.face, short: p.short, headline: p.headline,
       examples: fences(p.md).filter((f) => f.lang === "field").map((f, k) => {
         const block = ex.parseFieldBlock(f.text);
         const size = (narrow) => {

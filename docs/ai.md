@@ -2,6 +2,7 @@
 title: /ai and /chat
 summary: Ask an AI something on the thought. /ai lays its answer beside the question as Tinks; /chat keeps a conversation in one. It helps; you decide.
 order: 31
+headline: The good ideas on this thought are yours.
 section: With your AI
 kind: story
 becomes: the one who keeps the AI in its place
@@ -12,7 +13,7 @@ short: Ask it something. Keep the last word.
 
 # /ai and /chat
 
-The good ideas on this thought are yours. Ask an AI for more if you like. It is welcome at the table. It does not get to be the one who had the idea.
+Ask an AI for more if you like. It is welcome at the table. It does not get to be the one who had the idea.
 
 ```field band-name
 # The band needs a name

@@ -2,6 +2,7 @@
 title: Your Desk, profile and notifications
 summary: Where everything you made and took lives. The Desk, your profile at tinking.app/@name, collections, notifications on your phone, the weekly letter, the menu and Settings.
 order: 14
+headline: One thought is a note. Thirty is a body of work.
 section: Start
 kind: story
 becomes: the one with a body of work
@@ -12,7 +13,7 @@ short: Everything you made, and the bell.
 
 # Your Desk, profile and notifications
 
-One thought is a note. Thirty thoughts, each with a face of its own, is a body of work. Your profile is where it hangs.
+Thirty thoughts, each with a face of its own, and a profile to hang them on.
 
 ```field my-shelf
 # A shelf of anchors
@@ -32,8 +33,6 @@ https://tinking.app/docs/art/moon.svg
 ```
 
 Each of those is the anchor of a thought: the face it shows on your Desk, your profile and the Collective. Change the anchor's look and the tile changes with it.
-
-> One thought is a note. Thirty is a body of work.
 
 ## The Desk
 

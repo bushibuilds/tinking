@@ -2,6 +2,7 @@
 title: Leave the door open
 summary: Choose who sees a thought, invite someone by name, let anyone add a Tink, and keep the last word. What visitors can do, and what a link to it looks like in a chat.
 order: 12
+headline: A thought gets better when someone else walks in.
 section: Start
 kind: story
 becomes: the one who leaves the door open
@@ -12,7 +13,7 @@ short: Who sees it, who adds to it, and the last word.
 
 # Leave the door open
 
-A thought gets better when someone else walks in. You choose the door: shut, ajar for one friend, or wide open with a sign that says add yours.
+You choose the door: shut, ajar for one friend, or wide open with a sign that says add yours.
 
 ```field name-the-cat
 # Help me name the cat
@@ -39,8 +40,6 @@ draw ink: arrow from yours to mine, thin
 ```
 
 That thought is public with **Others can add Tinks** on: anyone signed in can put a name down beside yours, and you keep the last word on every one of them.
-
-> A thought gets better when someone else walks in.
 
 ## Who can see this
 

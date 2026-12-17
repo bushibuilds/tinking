@@ -2,6 +2,7 @@
 title: /data and /table
 summary: Rows that settle things. A Tink that holds a table, pasted as pipes, CSV, TSV or JSON, and passes it on to whatever is wired to it.
 order: 22
+headline: Every group chat has an argument that should have been a table.
 section: Make it work
 kind: story
 becomes: the one with receipts
@@ -11,8 +12,6 @@ short: Rows that settle arguments.
 ---
 
 # /data and /table
-
-Every group chat has an argument that should have been a table.
 
 ```field best-sandwich
 # The best sandwich, settled

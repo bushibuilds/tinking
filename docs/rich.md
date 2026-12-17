@@ -2,6 +2,7 @@
 title: Kinds of Tinks
 summary: A Tink is plain text, and its first line decides what it is: a note, a checklist, a picture, an equation, a map, a table, a sum, a question for an AI.
 order: 20
+headline: A recipe is a list, a table, a sum, a picture and an opinion.
 section: Make
 kind: story
 becomes: the one who uses the right tool
@@ -12,7 +13,7 @@ short: Notes, lists, pictures, maps, tables, sums.
 
 # Kinds of Tinks
 
-A recipe is a list, a table, a sum, a picture and an opinion. So is most of life. One card each, and they talk to each other.
+So is most of life. One card each, and they talk to each other.
 
 ```field shakshuka
 # Shakshuka, for people who skip steps

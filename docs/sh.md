@@ -2,6 +2,7 @@
 title: /sh
 summary: The dull part, done by your laptop. A /sh Tink runs a shell command on your computer, reads what is wired into it, and passes on what it prints.
 order: 26
+headline: Give your computer the boring part.
 section: Make it work
 kind: story
 becomes: the one with a computer that works for them
@@ -34,8 +35,6 @@ draw amber: underline list
 ```
 
 On your computer, `pages` says `1164 pages before the clocks go forward.` Add a book to the list and it counts again. Here, in a web page, it waits: a page cannot run a command, and should not.
-
-> Give your computer the boring part.
 
 ## Write the command
 

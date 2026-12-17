@@ -2,6 +2,7 @@
 title: /ask
 summary: Some decisions are yours. An /ask Tink puts the question on the thought, waits, and sends your answer on to whatever is wired to it.
 order: 25
+headline: Some things should not be worked out. They should be asked.
 section: Make it work
 kind: story
 becomes: the one who asks well
@@ -12,7 +13,7 @@ short: A question that waits for a person.
 
 # /ask
 
-Some things should not be worked out. They should be asked, once, by someone who will have to live with the answer.
+Asked once, by the person who will live with the answer.
 
 ```field karaoke
 # Who opens karaoke night

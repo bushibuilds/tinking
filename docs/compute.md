@@ -2,6 +2,7 @@
 title: /compute
 summary: Filter, sort, group and add up the rows wired into a Tink, in steps chained with |. It runs as you type, with no AI.
 order: 23
+headline: Nobody has to do the maths out loud.
 section: Make it work
 kind: reference
 becomes: the one who does the maths so nobody else has to

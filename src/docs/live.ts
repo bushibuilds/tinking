@@ -184,7 +184,9 @@ export async function mount(fig: HTMLElement): Promise<void> {
   live.handlers = handlersFor(live);
   all.push(live);
 
-  const setTheme = () => host.setAttribute("data-theme", theme());
+  // An example with a ground of its own is drawn in the theme that suits that ground, so the app's own
+  // badges and labels read on it whatever the page's theme; one on the app's ground follows the page.
+  const setTheme = () => host.setAttribute("data-theme", block.backdrop ? (isDarkBackdrop(block.backdrop) ? "dark" : "light") : theme());
   setTheme();
   frame.append(host);
   draw(live);
@@ -504,7 +506,7 @@ export function currentFile(fig: HTMLElement): string | null {
 }
 
 // The theme follows the site's toggle and the system.
-new MutationObserver(() => { for (const l of all) l.host.setAttribute("data-theme", theme()); })
+new MutationObserver(() => { for (const l of all) if (!l.block.backdrop) l.host.setAttribute("data-theme", theme()); })
   .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { for (const l of all) l.host.setAttribute("data-theme", theme()); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { for (const l of all) if (!l.block.backdrop) l.host.setAttribute("data-theme", theme()); });
 addEventListener("resize", () => { for (const l of all) draw(l); });

@@ -2,6 +2,7 @@
 title: ? (conditions)
 summary: Decide what happens if it rains, once. A ? Tink answers yes or no about what is wired into it, and only the matching wire carries on.
 order: 24
+headline: You already know what you will do if it rains.
 section: Make it work
 kind: story
 becomes: the one who plans for rain
@@ -12,7 +13,7 @@ short: Yes or no, and the right path follows.
 
 # ? (conditions)
 
-You already know what you will do if it rains. Write it down once, and the thought decides on the day.
+Write it down once, and the thought decides on the day.
 
 ```field picnic
 # A picnic, if the sky behaves

@@ -2,6 +2,7 @@
 title: Wires and boxes
 summary: Wires pass things between Tinks, and seven kinds decide what passes and when the Tink at the end runs. Boxes keep a group together.
 order: 21
+headline: Draw a line between two cards and they start doing the counting.
 section: Make
 kind: story
 becomes: the one who connects things
@@ -12,7 +13,7 @@ short: Seven kinds of wire, and boxes.
 
 # Wires and boxes
 
-A wall of cards is a pinboard. Draw a line from one to another and it starts doing the counting for you.
+Until then, a wall of cards is a pinboard.
 
 A wire joins one Tink (or a box) to another. Its kind decides what goes along it and when the Tink at the end runs: `flow` passes output, `context` gives background to an AI, `yes` and `no` leave a `?`, `dep` waits for a checklist, `loop` repeats, `watch` re-runs on change. A wire you draw is a `flow` wire unless you pick another kind. A wire's label shows only when you select it.
 
@@ -48,8 +49,6 @@ side-b -> total-b
 ```
 
 Change a track's minutes and its side adds itself up again. Move a box and its Tinks go with it.
-
-> Draw a line and it starts doing the counting.
 
 ## The seven kinds
 

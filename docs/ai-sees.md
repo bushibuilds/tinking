@@ -1,7 +1,8 @@
 ---
 title: What an AI sees
-summary: Know exactly what an AI reads before you ask it anything. An AI Tink reads its own words, what flows in, and what its scope gives it; the whole thought only when you say [all].
+summary: An AI Tink reads its own words, what flows in, and what its scope gives it; the whole thought only when you say [all].
 order: 32
+headline: Know what your AI gets to read before you ask it anything.
 section: With your AI
 kind: story
 becomes: the one who knows what is shared
@@ -12,7 +13,7 @@ short: Exactly what it reads, and what it does not.
 
 # What an AI sees
 
-Before you ask an AI anything, you should know what it gets to read. Here it reads less than you might think, and you decide the rest.
+An AI here reads less than you might think, and you decide the rest.
 
 ```field spring-concert
 # The spring concert

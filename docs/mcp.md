@@ -97,7 +97,7 @@ field_ask {"field":"main","question":"What goes in the oven first?","options":["
 
 <!-- tool: field_add_link -->
 
-On your computer the server fetches only public addresses; a local one is refused with `Blocked private/local hostname (SSRF): 127.0.0.1`. The server the docs build starts has no network at all, so its real reply below says that instead:
+The server fetches only public addresses. A local or private one is refused before anything is fetched:
 
 ```mcp
 field_add_link {"field":"main","url":"http://127.0.0.1/recipes"}

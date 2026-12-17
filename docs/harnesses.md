@@ -2,6 +2,7 @@
 title: Claude Code, Codex and Antigravity
 summary: Your tools talk to your thoughts. /claude, /codex and /agy run an AI Tink on one program you have installed; this is exactly what each is started with, and how to put Tinking into them.
 order: 33
+headline: You already chose your tools.
 section: With your AI
 kind: story
 becomes: the one who builds
@@ -12,7 +13,7 @@ short: The programs, the flags, the models.
 
 # Claude Code, Codex and Antigravity
 
-You already chose your tools. Name one on the first line of a Tink and that is the one that answers.
+Name one on the first line of a Tink and that is the one that answers.
 
 ```field three-narrators
 # One bedtime story, three narrators
@@ -164,7 +165,7 @@ Each target installs the server `node <path to tinking.mjs> mcp --harness=<targe
 | `gemini-cli` | prints a JSON block for `~/.gemini/settings.json`; writes nothing |
 | `all` | `antigravity`, `claude-code` and `cursor` as above, and prints the `claude-desktop` block |
 
-When it adds to `.mcp.json` or `.cursor/mcp.json`, it keeps every other server, and drops an old `fieldwork` entry. If the file is not valid JSON, it is written again holding only `tinking`: fix a broken file first, or keep a copy.
+When it adds to `.mcp.json` or `.cursor/mcp.json`, it keeps every other server, and drops an old `fieldwork` entry. If the file is not valid JSON, install stops, says which file it is, and changes nothing: fix the file and run it again.
 
 `agy` is not a target: use `antigravity`. Cursor, Windsurf, Claude Desktop and Gemini CLI have no slash command of their own on the thought; once installed, they work on it through the MCP server like any agent.
 

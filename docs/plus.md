@@ -2,6 +2,7 @@
 title: Free and Plus
 summary: Unlimited Tinks and thoughts for free, and no AI for sale. Plus buys room for files and keeps Tinking going. The limits every account shares.
 order: 15
+headline: The short version fits on a receipt.
 section: Start
 kind: story
 becomes: the one who reads the small print
@@ -11,8 +12,6 @@ short: What is free, what Plus buys, and the limits.
 ---
 
 # Free and Plus
-
-The short version fits on a receipt.
 
 ```field receipt
 # The receipt

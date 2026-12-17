@@ -2,6 +2,7 @@
 title: Connect a computer and an AI
 summary: Bring the AI you already use. Let it read and write your thoughts, and let your own computer run the AI and /sh Tinks, on your terms.
 order: 30
+headline: You already have an AI you talk to. Bring it.
 section: With your AI
 kind: story
 becomes: the one who brings their own AI
@@ -12,7 +13,7 @@ short: Your AI, your computer, your rules.
 
 # Connect a computer and an AI
 
-You already have an AI you talk to. Bring it. It can sit at the table, read what you put down and add to it. It does not get to run anything you have not read.
+It can sit at the table, read what you put down and add to it. It does not get to run anything you have not read.
 
 ```field balcony
 # A north-facing balcony
