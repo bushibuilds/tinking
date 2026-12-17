@@ -398,7 +398,7 @@ describe("published Field into a document (proof c)", () => {
       assert.equal(res.field, "a-rich-field");
       assert.equal(res.doc!.cards.length, 14);
       const bad = (await handleAppSync(store, { action: "import_published", text: "{}" })) as { refused?: string };
-      assert.match(bad.refused ?? "", /not a published Field/);
+      assert.match(bad.refused ?? "", /not a published thought/);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

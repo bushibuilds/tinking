@@ -162,6 +162,62 @@ const glbOutOfPage = {
     }));
   },
 };
+/**
+ * Minified CSS without the rules (or the selectors in a list) that name a class `corpus` never names. A class
+ * made in code from a prefix (`kind-${…}`) counts as named for every class with that prefix.
+ */
+function unusedCssOut(css, corpus) {
+  const prefixes = [...new Set([...corpus.matchAll(/["'`\s]([a-z][a-z0-9-]*-)(?:\$\{|["'`]\s*\+)/g)].map((x) => x[1]))];
+  const seen = new Map();
+  const named = (c) => {
+    if (!seen.has(c)) seen.set(c, new RegExp(`(?<![\\w-])${c.replace(/[-]/g, "\\-")}(?![\\w-])`).test(corpus) || prefixes.some((p) => c.startsWith(p)));
+    return seen.get(c);
+  };
+  // Only the classes outside brackets decide (`:is(…)`, `:not(…)` may name what is absent). A list is split at
+  // top-level commas only.
+  const outside = (part) => {
+    let out = "", depth = 0;
+    for (const ch of part) {
+      if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      else if (!depth) out += ch;
+    }
+    return out;
+  };
+  const parts = (sel) => {
+    const out = [];
+    let depth = 0, start = 0;
+    for (let i = 0; i < sel.length; i++) {
+      if (sel[i] === "(") depth++;
+      else if (sel[i] === ")") depth--;
+      else if (sel[i] === "," && !depth) (out.push(sel.slice(start, i)), (start = i + 1));
+    }
+    return [...out, sel.slice(start)];
+  };
+  const keep = (sel) => parts(sel).filter((part) => [...outside(part).matchAll(/\.([A-Za-z_][\w-]*)/g)].every((x) => named(x[1]))).join(",");
+  const walk = (text) => {
+    let out = "", depth = 0, start = 0;
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === "{") depth++;
+      else if (text[i] === "}" && --depth === 0) {
+        const rule = text.slice(start, i + 1), at = rule.indexOf("{");
+        const head = rule.slice(0, at), body = rule.slice(at + 1, -1);
+        if (head.startsWith("@media") || head.startsWith("@supports")) {
+          const inner = walk(body);
+          if (inner) out += `${head}{${inner}}`;
+        } else if (head.startsWith("@")) out += rule;
+        else {
+          const sel = keep(head);
+          if (sel) out += `${sel}{${body}}`;
+        }
+        start = i + 1;
+      }
+    }
+    return out;
+  };
+  return walk(css);
+}
+
 let glbJs = "";
 if (fs.existsSync(glbViewerSrc)) {
   const glb = await esbuild.build({
@@ -206,8 +262,11 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
     const m = src.match(/<style>([\s\S]*?)<\/style>/);
     if (!m) return src;
     const css = await esbuild.transform(m[1], { loader: "css", minify: true, target: ["chrome110", "safari16", "firefox110"] });
+    // Rules for classes nothing in this page names (the site's own parts, built out of it) are left out too. What
+    // names classes: the bundle, the page's markup, and the scripts the page loads beside it (3D viewer, publishing, runner).
+    const corpus = [jsCode, src.replace(m[0], ""), ...["src/ui/glb-viewer.ts", "src/ui/publish.ts", "src/ui/runner.ts"].map((f) => (fs.existsSync(path.join(root, f)) ? fs.readFileSync(path.join(root, f), "utf8") : ""))].join("\n");
     return src
-      .replace(m[0], () => `<style>${css.code.trim()}</style>`)
+      .replace(m[0], () => `<style>${unusedCssOut(css.code.trim(), corpus)}</style>`)
       .replace(/<!--[\s\S]*?-->/g, "")
       .replace(/>\s*\n\s*</g, "><")
       .replace(/\n{2,}/g, "\n");

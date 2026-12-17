@@ -627,7 +627,7 @@ async function getSameOrigin(url: string, origin: string, o: CallOpts): Promise<
  */
 export async function openLink(store: FieldStore, link: string): Promise<string> {
   const { origin, handle, slug } = parseLink(link);
-  const tooBig = "That Field is larger than a published Field can be.";
+  const tooBig = "That thought is larger than a published thought can be.";
   const a = await getSameOrigin(`${origin}/api/f/${handle}/${slug}`, origin, {
     cap: PUBLISH_LIMITS.docBytes + 4096,
     capSentence: tooBig,
@@ -963,11 +963,11 @@ export async function allowCommand(dataDir: string, o: { address?: string; remov
 }
 
 // ---------------------------------------------------------------------------------------------
-// Popular: the owner takes a Field off it (it stays public at its address)
+// The Collective: the owner takes a thought off it (it stays public at its address)
 
 export const HIDE_USAGE = "Usage: tinking hide <address> | tinking hide --show <address>";
 
-/** `tinking hide <address>`: takes a public Field off Popular (`--show` puts it back). Owner key of `tink` only. */
+/** `tinking hide <address>`: takes a public thought off the Collective (`--show` puts it back). Owner key of `tink` only. */
 export async function hideCommand(dataDir: string, o: { address?: string; show?: boolean }): Promise<string[]> {
   const cfg = requireCloud(dataDir);
   const address = (o.address ?? "").trim();
@@ -982,7 +982,7 @@ export async function hideCommand(dataDir: string, o: { address?: string; show?:
   if (a.status !== 200) throw failure(a, cfg.key);
   const j = jsonOf(a);
   const at = typeof j?.handle === "string" && typeof j?.field === "string" ? `@${plainSentence(j.handle)}/${plainSentence(j.field)}` : plain;
-  return [o.show ? `${at} may show in Popular again.` : `${at} is off Popular. It stays public at its address.`];
+  return [o.show ? `${at} may show in the Collective again.` : `${at} is off the Collective. It stays public at its address.`];
 }
 
 /**

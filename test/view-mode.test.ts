@@ -33,7 +33,7 @@ const BROWSER = BROWSERS.find((p) => fs.existsSync(p));
 const SHOTS = process.env.TINKING_VIEW_SHOTS;
 const CSP_EXPECTED =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://i.ytimg.com; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://open.spotify.com https://w.soundcloud.com https://embed.podcasts.apple.com https://www.openstreetmap.org https://player.vimeo.com https://www.loom.com; object-src 'none'; base-uri 'none'; form-action 'none'";
-const NOT_HERE = "This thought is not here. It may have been taken down.";
+const NOT_HERE = "This thought is not here. It may be private, or it may have been taken down.";
 
 // ---- A picture, made here ----
 function crc32(buf: Buffer): number {
@@ -460,7 +460,7 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     assert.ok(blocked[0]!.includes("pictures.example.com"), blocked[0]);
     assert.equal(await evalIn(frame, `[...document.querySelectorAll("#card-layer img")].filter((i) => i.complete && i.naturalWidth === 0 && i.style.visibility !== "hidden").length`), 0);
     // The portal to a Field that is not shared.
-    await waitFor(() => frame, `document.querySelector('[data-card-id="p1"] .fw-portal-stats')?.textContent === "not shared"`);
+    await waitFor(() => frame, `document.querySelector('[data-card-id="p1"] .fw-portal-stats')?.textContent === "Not here"`);
     assert.equal(await evalIn(frame, `[...document.querySelectorAll('[data-card-id="p1"] .fw-portal-enter')].filter((b) => b.offsetParent).length`), 0);
     // Tables, AI Tinks and the wires' labels show as published.
     const body = (await evalIn(frame, `document.getElementById("card-layer").innerText + "\\n" + document.getElementById("wire-layer").textContent`)) as string;
@@ -527,7 +527,7 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     assert.equal(await evalIn(frame, `[...document.querySelectorAll("#pill-top-left .tk-report")].some((e) => e.offsetParent)`), false, "on a wide screen Report stays bottom left");
     assert.equal(await evalIn(frame, `document.querySelector("#pill-top-left .tk-title").title`), XSS_TITLE);
     assert.equal(await evalIn(frame, `getComputedStyle(document.querySelector("#pill-top-left .tk-title")).textOverflow`), "ellipsis");
-    assert.deepEqual(chrome.brand, ["/shelf", "_top"]);
+    assert.deepEqual(chrome.brand, ["/", "_top"]);
     assert.deepEqual(chrome.by, ["shared by @tink", "/@tink", "_top"]);
     assert.deepEqual(chrome.topRight, ["‹", "8 Tinks", "Walk through →", "Open in my Tinking", "Copy all 8 Tinks"]);
     assert.deepEqual(chrome.bottomLeft, ["You are viewing a shared thought. Nothing here can run or change until you copy it.", "Report"]);
@@ -728,10 +728,10 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     await waitFor(() => frame, `(() => { const r = document.querySelector('[data-card-id="far1"]').getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - innerWidth / 2) < 40 && Math.abs(r.top + r.height / 2 - innerHeight / 2) < 60; })()`, 5000);
   });
 
-  it("a missing Field leaves one line and the shelf", async () => {
+  it("a missing thought leaves one line and the way to the Collective", async () => {
     await openLink("gone");
     const line = (await waitFor(() => frame, `(() => { const m = document.querySelector(".tk-missing"); const a = m && m.querySelector("a"); return a && [m.querySelector("p").textContent, a.textContent, a.getAttribute("href"), a.target]; })()`, 15000)) as string[];
-    assert.deepEqual(line, [NOT_HERE, "Browse the shelf", "/shelf", "_top"]);
+    assert.deepEqual(line, [NOT_HERE, "Go to the Collective", "/", "_top"]);
     assert.equal(await evalIn(frame, `document.querySelectorAll("#pill-top-right, #pill-top-left").length`), 0);
   });
 

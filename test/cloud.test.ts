@@ -554,7 +554,7 @@ describe("Cloud publishing (contract section 7)", () => {
       const { dir, store } = await signedIn("refused");
       const { id } = richField(store);
       for (const [status, error] of [
-        [400, "This is not a published Field. It is not version 1."],
+        [400, "This is not a published thought. It is not version 1."],
         [413, "A published Field can be at most 2 MB."],
         [403, "That key cannot change this handle's Fields."],
         [401, "This needs the owner's key."],
@@ -683,7 +683,7 @@ describe("Cloud publishing (contract section 7)", () => {
     it("a 3 MB document is refused while reading", async () => {
       fake.mode.override = (c) =>
         c.method === "GET" ? { status: 200, body: `{"field":{"published":1,"name":"x","title":"${"a".repeat(3_000_000)}"}}` } : undefined;
-      await assert.rejects(openLink(new FieldStore(tmpDir("3mb")), `${fake.url}/@tink/huge`), /larger than a published Field can be/);
+      await assert.rejects(openLink(new FieldStore(tmpDir("3mb")), `${fake.url}/@tink/huge`), /larger than a published thought can be/);
     });
 
     it("refuses links that are not exactly https://host/@h/s", async () => {

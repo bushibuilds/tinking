@@ -410,11 +410,11 @@ export function renderFieldPortalSegment(
 
   const title = preview?.title || targetField;
   const stats = preview?.notShared
-    ? "not shared"
+    ? "Not here"
     : preview
     ? preview.exists
       ? `${preview.cardCount} Tink${preview.cardCount === 1 ? "" : "s"}${preview.boxCount ? ` · ${preview.boxCount} box${preview.boxCount === 1 ? "" : "es"}` : ""}${preview.wireCount ? ` · ${preview.wireCount} wire${preview.wireCount === 1 ? "" : "s"}` : ""}`
-      : "New thought · made when you step through"
+      : "Not made yet · step through to make it"
     : "Opening…";
 
   // A small still picture of the Field it opens: its boxes, Tinks and lines.

@@ -318,7 +318,7 @@ function showDialog(field: string, state: CloudState, p: Preview): void {
     h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: "What goes up" }), h("div", { class: "publish-rows" }, ...goesUp(r))),
     h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: "What stays on this computer" }), h("div", { class: "publish-rows" }, ...staysHere(r))),
     ...warningBlocks(r),
-    h("label", { class: "publish-check" }, check, h("span", { text: `Also put it on the shelf at ${site}/shelf` })),
+    h("label", { class: "publish-check" }, check, h("span", { text: "Also show it in the Collective" })),
     h("p", { class: "publish-small", text: "You can update it or take it down at any time from the menu." }),
     err,
     // Publish first in the DOM so Enter submits it; CSS shows it on the right.

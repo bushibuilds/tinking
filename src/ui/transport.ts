@@ -109,6 +109,7 @@ export interface SyncPayload {
     | "import_published"
     | "peek_field"
     | "put_stroke"
+    | "put_strokes"
     | "delete_strokes"
     | "clear_strokes"
     | "list_apple_notes"
@@ -130,6 +131,7 @@ export interface SyncPayload {
   wire?: PutWireInput;
   wireId?: string;
   stroke?: Partial<FieldStroke> & { pts: number[] };
+  strokes?: Array<Partial<FieldStroke> & { pts: number[] }>;
   strokeIds?: string[];
   x?: number;
   y?: number;

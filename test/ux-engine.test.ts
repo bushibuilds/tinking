@@ -503,9 +503,9 @@ describe("5. Fields are manageable", () => {
 
       store.putCard("other", { text: "x", author: "user" });
       assert.throws(() => store.renameField("q3-plans", "other"), /already exists/);
-      await assert.rejects(handleAppSync(store, { action: "rename_field", field: "../etc", to: "x" }), /Not a valid Field id/);
-      assert.throws(() => store.deleteField("../../x"), /Not a valid Field id/);
-      assert.throws(() => store.duplicateField("a/b"), /Not a valid Field id/);
+      await assert.rejects(handleAppSync(store, { action: "rename_field", field: "../etc", to: "x" }), /Not a valid thought id/);
+      assert.throws(() => store.deleteField("../../x"), /Not a valid thought id/);
+      assert.throws(() => store.duplicateField("a/b"), /Not a valid thought id/);
     });
   });
 

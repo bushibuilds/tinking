@@ -44,7 +44,7 @@ export interface ViewApi {
 
 const HANDLE = /^[a-z0-9][a-z0-9-]{1,30}$/;
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
-const NOT_HERE = "This thought is not here. It may have been taken down.";
+const NOT_HERE = "This thought is not here. It may be private, or it may have been taken down.";
 
 function target(kind: "view" | "import"): ViewTarget | null {
   // A view link (sharing) adds `&k=<secret>` after the Field's id: read here, then taken out of the address.
@@ -248,6 +248,7 @@ export function lockHandlers(hd: RenderHandlers): void {
     "onChatDropCard", "onChatClear", "onChatFocus", "onChatEditTitle", "onToggleImageFrame", "onDropAgentAnswer",
     "onSaveAudioTranscript", "onCreatePdfQuoteCard", "onAddLinkedPdf", "onInstall",
   ]) k[name] = no;
+  delete hd.onAddAgain;
   hd.onEnterField = (to) => {
     if (!VIEW || !viewInfo.shared.has(to)) return;
     window.parent.postMessage({ tinking: "go", to: to.startsWith("@") ? `/${to}` : `/@${VIEW.h}/${to}` }, "*");
@@ -367,7 +368,7 @@ export function showViewMissing(): void {
   }
   document.body.append(h("div", { class: "tk-missing", role: "alert" },
     h("p", { text: NOT_HERE }),
-    h("a", { href: "/shelf", target: "_top", text: "Browse the shelf" }),
+    h("a", { href: "/", target: "_top", text: "Go to the Collective" }),
   ));
 }
 
@@ -378,11 +379,11 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   if (waiting) (say(waiting), (waiting = null));
   const v = <T extends HTMLElement>(el: T): T => (el.classList.add("tk-v"), el);
 
-  // Top left: Tink (to the shelf), Tinking, the title, shared by @h.
+  // Top left: Tink (to the Collective), the title, shared by @h.
   const tl = document.getElementById("pill-top-left")!;
   const tinkBtn = document.getElementById("tink-btn");
   if (tinkBtn) {
-    const a = h("a", { class: "tink-btn brand-link", href: "/shelf", target: "_top", "aria-label": "Tinking shelf", title: "The shelf" });
+    const a = h("a", { class: "tink-btn brand-link", href: "/", target: "_top", "aria-label": "The Collective", title: "The Collective" });
     a.append(...Array.from(tinkBtn.childNodes));
     tinkBtn.replaceWith(a);
   }

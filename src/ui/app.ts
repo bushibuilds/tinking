@@ -31,7 +31,8 @@ import type {
   WireSide,
 } from "../types.js";
 import { plainLine } from "../engine/headline.js";
-import { faceLabel, faceOf, faceWords, type Face } from "../engine/face.js";
+import { chosenName, faceLabel, faceOf, faceWords, type Face } from "../engine/face.js";
+const FACE_KIND: Partial<Record<Face["kind"], string>> = { picture: "Picture", sound: "Sound", video: "Video", file: "File" };
 import { faceEl } from "./faces.js";
 import {
   WIRE_BADGE_MAP,
@@ -114,6 +115,7 @@ import {
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
 import { IMPORT, OPEN, VIEW, VIEW_TOP, lockHandlers, runImport, runOpen, showViewMissing, startView, stopTween, tween, viewTheme } from "./view.js";
 import { LIVE, deleteLive, isMember, liveInfo, loadChrome } from "./live.js";
+import { cornerAt, drawInkSelection, growth, groupOf, inkBounds, moved as inkMoved, type Corner, type Rect as InkRect } from "./ink-select.js";
 import { noteTrail, trailBack, trailGo, trailLabel } from "./trail.js";
 import type { ChromeApi } from "./chrome.js";
 import { phoneDock, type Dock } from "./phone-dock.js";
@@ -124,9 +126,6 @@ const viewing = __SITE__ ? Boolean(VIEW) : false;
 const MIN_ZOOM = 0.012;
 const MAX_ZOOM = 2.2;
 const FOCUS_ANIM_MS = 240;
-const MAGNETIC_DELAY_MS = 200;
-const PRECISION_ESCAPE_SELECTOR =
-  "a, button, input, select, textarea, audio, video, canvas, iframe, .fw-port, .resize-handle, .resize-edge, .img-floating-tools, .fw-video-grip-bar, .fw-audio-card, .fw-social-card, .fw-citation-card, .fw-github-card, .fw-glb-card, .fw-sketch-card, .fw-music-card, .fw-map-card, .fw-apple-note-card, .fw-pdf-page-text-box, .fw-doc-excerpt, .fw-pdf-viewer, .card-answer, .is-scrollable-text, .agent-prompt-block, .fw-table-scroll, .fw-tag, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
 
 // ---- DOM References ----
 const viewport = document.getElementById("canvas-viewport") as HTMLElement;
@@ -382,6 +381,14 @@ type DragState =
   | {
       kind: "erase_ink";
       erasedIds: Set<string>;
+    }
+  | {
+      /** Selected drawings (and Tinks with them): moved, grown from a corner, or a box drawn round them. */
+      kind: "ink";
+      mode: "tap" | "move" | "box" | Corner;
+      sx: number; sy: number; cx: number; cy: number;
+      orig: FieldStroke[]; cards: Array<{ id: string; x: number; y: number }>;
+      b: InkRect | null; tap?: string; shift: boolean; moved: boolean; now?: InkRect;
     };
 
 interface PendingStudioWire {
@@ -412,12 +419,6 @@ let fileDragDepth = 0;
 let spacePressed = false;
 let toastTimer: number | null = null;
 
-// Magnetic fidget state (calm, hysteresis-latched paper drift on unselected cards)
-let magneticCardEl: HTMLElement | null = null;
-let magneticCardId: string | null = null;
-let magneticArmed = false;
-let magneticYielded = false;
-let magneticTimer: number | null = null;
 const spatialIndex = new ClientSpatialIndex();
 let isMacroMode = false;
 let lastVisibleCardCount = 0;
@@ -509,7 +510,7 @@ function worldToScreen(wx: number, wy: number): { x: number; y: number } {
 }
 
 function saveLocalCache(snap: EnrichedFieldSnapshot): void {
-  if (viewing) return;
+  if ((__SITE__ && viewing)) return;
   // The site build keeps its Fields in this browser already: no second copy.
   if (__SITE__ || snap.doc.cards.length > 1200) return;
   try {
@@ -806,47 +807,6 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
-// ---- Calm Tactile Fidget-Ability (Hysteresis-Anchored, Zero Strobe) ----
-function getUntransformedCardScreenRect(cardId: string): {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-} | null {
-  const card = spatialIndex.cardById.get(cardId);
-  if (!card) return null;
-  const effW = effectiveCardWidth(card, snapshot.parsed[card.id]?.kind);
-  const h = measuredCardHeights.get(card.id) || (card.meta?.userResizedH ? card.h : 0) || card.h || DEFAULT_CARD_H;
-  const topLeft = worldToScreen(card.x, card.y);
-  return {
-    left: topLeft.x,
-    top: topLeft.y,
-    width: effW * camera.zoom,
-    height: h * camera.zoom,
-  };
-}
-
-function clearMagnetic(smooth = true): void {
-  if (magneticTimer !== null) {
-    window.clearTimeout(magneticTimer);
-    magneticTimer = null;
-  }
-  if (magneticCardEl) {
-    if (!smooth) {
-      magneticCardEl.style.transition = "none";
-    }
-    magneticCardEl.style.transform = "translate3d(0px, 0px, 0px)";
-    if (!smooth) {
-      void magneticCardEl.offsetWidth;
-      magneticCardEl.style.transition = "";
-    }
-  }
-  magneticCardEl = null;
-  magneticCardId = null;
-  magneticArmed = false;
-  magneticYielded = false;
-}
-
 // A far line shows while the pointer is on either of its ends.
 cardLayer.addEventListener("pointerover", (e) => {
   if (activeDrag) return;
@@ -854,94 +814,6 @@ cardLayer.addEventListener("pointerover", (e) => {
 });
 cardLayer.addEventListener("pointerleave", () => {
   if (peekFarLines("")) renderAll();
-});
-
-cardLayer.addEventListener("pointerover", (e) => {
-  if (activeDrag || spacePressed || boxDrawMode || sketchDrawMode || focusedCardId) return;
-  const target = e.target as HTMLElement;
-  if (sketchDrawMode) return;
-  const cardEl = target.closest<HTMLElement>(".field-card");
-  if (!cardEl || cardEl === magneticCardEl) return;
-  if (cardEl.classList.contains("selected")) return;
-  // Disable whole-card drift on interactive workspace cards (/chat and /sh)
-  if (cardEl.classList.contains("kind-chat") || cardEl.classList.contains("kind-shell")) {
-    return;
-  }
-
-  const cardId = cardEl.dataset.cardId || null;
-  if (!cardId) return;
-
-  clearMagnetic(true);
-  magneticCardEl = cardEl;
-  magneticCardId = cardId;
-  magneticArmed = false;
-  magneticYielded = Boolean(target.closest(PRECISION_ESCAPE_SELECTOR));
-  magneticTimer = window.setTimeout(() => {
-    magneticTimer = null;
-    if (magneticCardEl && !magneticYielded) {
-      magneticArmed = true;
-    }
-  }, 160);
-});
-
-cardLayer.addEventListener("pointermove", (e) => {
-  if (!magneticCardEl || !magneticCardId || activeDrag || spacePressed) return;
-  const target = e.target as HTMLElement;
-
-  const baseRect = getUntransformedCardScreenRect(magneticCardId);
-  if (!baseRect) {
-    clearMagnetic(true);
-    return;
-  }
-
-  // Outer hysteresis bound (6px beyond untransformed rect): prevents edge-border strobe
-  const outerPad = 6;
-  if (
-    e.clientX < baseRect.left - outerPad ||
-    e.clientX > baseRect.left + baseRect.width + outerPad ||
-    e.clientY < baseRect.top - outerPad ||
-    e.clientY > baseRect.top + baseRect.height + outerPad
-  ) {
-    clearMagnetic(true);
-    return;
-  }
-
-  // Latch quiet once pointer touches any interactive control inside the card (prevents button-edge oscillation!)
-  if (
-    target.closest(PRECISION_ESCAPE_SELECTOR) ||
-    focusedPortNodeId === magneticCardId ||
-    pendingPortNodeId === magneticCardId
-  ) {
-    magneticYielded = true;
-    magneticCardEl.style.transform = "translate3d(0px, 0px, 0px)";
-    return;
-  }
-
-  if (magneticYielded || !magneticArmed) return;
-
-  // Inner engagement deadzone near borders so entering an edge never jumps
-  const innerInset = 6;
-  if (
-    e.clientX < baseRect.left + innerInset ||
-    e.clientX > baseRect.left + baseRect.width - innerInset ||
-    e.clientY < baseRect.top + innerInset ||
-    e.clientY > baseRect.top + baseRect.height - innerInset
-  ) {
-    return;
-  }
-
-  const cx = baseRect.left + baseRect.width / 2;
-  const cy = baseRect.top + baseRect.height / 2;
-  const dx = clamp((e.clientX - cx) * 0.032, -2.8, 2.8);
-  const dy = clamp((e.clientY - cy) * 0.032, -2.8, 2.8);
-  magneticCardEl.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0px)`;
-});
-
-cardLayer.addEventListener("pointerout", (e) => {
-  if (!magneticCardEl) return;
-  const rel = e.relatedTarget as HTMLElement | null;
-  if (rel && magneticCardEl.contains(rel)) return;
-  clearMagnetic(true);
 });
 
 function computeCanvasRenderSig(snap: EnrichedFieldSnapshot): string {
@@ -1182,6 +1054,30 @@ setGlbSource(() => transport.readPageScript("glb.js"));
 
 // ---- Render Pipeline ----
 const renderHandlers: RenderHandlers = {
+  onAddAgain(cardId, att) {
+    // A file the Tink names that never arrived: the one picked goes into the same Tink, where the old one was.
+    const pick = h("input", { type: "file", accept: { image: "image/*", video: "video/*", audio: "audio/*" }[att.kind as string] ?? "" }) as HTMLInputElement;
+    pick.addEventListener("change", async () => {
+      const f = pick.files?.[0], was = spatialIndex.cardById.get(cardId);
+      if (!f || !was) return;
+      try {
+        const snap = await transport.uploadAsset({ field: currentField, filename: f.name, mimeType: f.type || att.mimeType, base64Data: await fileToBase64(f), cardId });
+        const now = snap?.doc.cards.find((c) => c.id === cardId)?.meta?.attachments ?? [];
+        const got = now.find((a) => !was.meta?.attachments?.some((b) => b.assetId === a.assetId));
+        if (!got) return;
+        const old = `[[file:assets/${att.assetId}]]`, neu = `[[file:assets/${got.assetId}]]`;
+        await transport.sync(withClientRev({ action: "put_card", field: currentField, card: {
+          id: cardId, x: was.x, y: was.y, w: was.w, h: was.h,
+          text: was.text.includes(old) ? was.text.split(old).join(neu) : `${was.text}\n${neu}`.trim(),
+          meta: { attachments: (was.meta?.attachments ?? []).map((a) => (a.assetId === att.assetId ? got : a)) },
+        } }));
+        showToast("Added.");
+      } catch (e) {
+        showToast(plainError(e));
+      }
+    });
+    pick.click();
+  },
   resolveAssetUrl(assetId) {
     return transport.getAssetUrl(assetId);
   },
@@ -1193,59 +1089,61 @@ const renderHandlers: RenderHandlers = {
     if (hit) return hit;
     const xm = /^@([a-z0-9][a-z0-9-]{1,30})\/([a-z0-9][a-z0-9-]{0,79})$/.exec(targetField);
     if (xm) {
+      // The local app has no service to ask: an @handle/thought is a portal it shows as there.
       if (!__SITE__) {
         const localPv: FieldPortalPreview = { exists: true, field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] };
         fieldPreviewCache.set(targetField, localPv);
         return localPv;
-      }
-      if (!fieldPreviewPending.has(targetField)) {
-        fieldPreviewPending.add(targetField);
-        void fetch(`/api/f/${encodeURIComponent(xm[1]!)}/${encodeURIComponent(xm[2]!)}`, { credentials: "omit" })
-          .then(async (res) => {
-            if (!res.ok) throw new Error(String(res.status));
-            const j = (await res.json()) as { title?: string; cards?: Array<{ id: string; x: number; y: number; w: number; h: number; color?: string }>; boxes?: Array<{ id: string; x: number; y: number; w: number; h: number; color?: string }>; wires?: Array<{ fromId: string; toId: string }> };
-            const cards = Array.isArray(j.cards) ? j.cards : [];
-            const boxes = Array.isArray(j.boxes) ? j.boxes : [];
-            const wires = Array.isArray(j.wires) ? j.wires : [];
-            const byId = new Map<string, { x: number; y: number; w: number; h: number }>();
-            const miniNodes: FieldPortalPreview["miniNodes"] = [];
-            for (const b of boxes.slice(0, 40)) {
-              byId.set(b.id, b);
-              miniNodes.push({ x: b.x, y: b.y, w: b.w, h: b.h, color: b.color || "paper", isBox: true });
-            }
-            for (const c of cards.slice(0, 80)) {
-              byId.set(c.id, c);
-              miniNodes.push({ x: c.x, y: c.y, w: c.w, h: c.h, color: c.color || "paper" });
-            }
-            const miniWires: FieldPortalPreview["miniWires"] = [];
-            for (const w of wires.slice(0, 120)) {
-              const a = byId.get(w.fromId), b = byId.get(w.toId);
-              if (a && b) miniWires.push({ x1: a.x + a.w / 2, y1: a.y + a.h / 2, x2: b.x + b.w / 2, y2: b.y + b.h / 2 });
-            }
-            fieldPreviewCache.set(targetField, {
-              exists: true,
-              field: targetField,
-              title: `@${xm[1]}/${j.title || xm[2]}`,
-              cardCount: cards.length,
-              boxCount: boxes.length,
-              wireCount: wires.length,
-              miniNodes,
-              miniWires,
+      } else {
+        if (!fieldPreviewPending.has(targetField)) {
+          fieldPreviewPending.add(targetField);
+          void fetch(`/api/f/${encodeURIComponent(xm[1]!)}/${encodeURIComponent(xm[2]!)}`, { credentials: "omit" })
+            .then(async (res) => {
+              if (!res.ok) throw new Error(String(res.status));
+              const j = (await res.json()) as { title?: string; cards?: Array<{ id: string; x: number; y: number; w: number; h: number; color?: string }>; boxes?: Array<{ id: string; x: number; y: number; w: number; h: number; color?: string }>; wires?: Array<{ fromId: string; toId: string }> };
+              const cards = Array.isArray(j.cards) ? j.cards : [];
+              const boxes = Array.isArray(j.boxes) ? j.boxes : [];
+              const wires = Array.isArray(j.wires) ? j.wires : [];
+              const byId = new Map<string, { x: number; y: number; w: number; h: number }>();
+              const miniNodes: FieldPortalPreview["miniNodes"] = [];
+              for (const b of boxes.slice(0, 40)) {
+                byId.set(b.id, b);
+                miniNodes.push({ x: b.x, y: b.y, w: b.w, h: b.h, color: b.color || "paper", isBox: true });
+              }
+              for (const c of cards.slice(0, 80)) {
+                byId.set(c.id, c);
+                miniNodes.push({ x: c.x, y: c.y, w: c.w, h: c.h, color: c.color || "paper" });
+              }
+              const miniWires: FieldPortalPreview["miniWires"] = [];
+              for (const w of wires.slice(0, 120)) {
+                const a = byId.get(w.fromId), b = byId.get(w.toId);
+                if (a && b) miniWires.push({ x1: a.x + a.w / 2, y1: a.y + a.h / 2, x2: b.x + b.w / 2, y2: b.y + b.h / 2 });
+              }
+              fieldPreviewCache.set(targetField, {
+                exists: true,
+                field: targetField,
+                title: `@${xm[1]}/${j.title || xm[2]}`,
+                cardCount: cards.length,
+                boxCount: boxes.length,
+                wireCount: wires.length,
+                miniNodes,
+                miniWires,
+              });
+            })
+            .catch(() => {
+              // A thought only its owner reads: the count this browser saw when last in it (updateFieldButton).
+              const kept = readPref(`tinking:count:${targetField}`);
+              fieldPreviewCache.set(targetField, kept !== null
+                ? { exists: true, field: targetField, title: targetField, cardCount: Number(kept) || 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] }
+                : { exists: false, notShared: !(LIVE && !isMember() && xm[1] === LIVE.h), field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] });
+            })
+            .finally(() => {
+              fieldPreviewPending.delete(targetField);
+              renderAll();
             });
-          })
-          .catch(() => {
-            // A thought only its owner reads: the count this browser saw when last in it (updateFieldButton).
-            const kept = readPref(`tinking:count:${targetField}`);
-            fieldPreviewCache.set(targetField, kept !== null
-              ? { exists: true, field: targetField, title: targetField, cardCount: Number(kept) || 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] }
-              : { exists: false, notShared: true, field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] });
-          })
-          .finally(() => {
-            fieldPreviewPending.delete(targetField);
-            renderAll();
-          });
+        }
+        return null;
       }
-      return null;
     }
     if (!fieldPreviewPending.has(targetField)) {
       fieldPreviewPending.add(targetField);
@@ -1396,7 +1294,7 @@ const renderHandlers: RenderHandlers = {
     selectedWireId = wireId;
     renderAll();
     // A phone's dock offers the wire's kind, Reverse and Delete; its Kind opens the settings.
-    if (!viewing && !dock?.on()) openWirePill(wireId, clientX, clientY);
+    if (!(__SITE__ && viewing) && !dock?.on()) openWirePill(wireId, clientX, clientY);
   },
   onOpenLink(url) {
     void transport.openExternalLink(url);
@@ -1799,14 +1697,15 @@ function updateFieldButton(): void {
   if (src && f.kind === "picture") {
     if (!thumb) {
       thumb = h("img", { class: "tk-face-p", alt: "", decoding: "async" });
+      thumb.onerror = () => (thumb!.hidden = true); // a file that never arrived: the words alone
       label?.before(thumb);
     }
-    if (thumb.getAttribute("src") !== src) thumb.src = src;
+    if (thumb.getAttribute("src") !== src) (thumb.hidden = false), (thumb.src = src);
   } else thumb?.remove();
   btnField.title = `${faceLabel(f)}: open the menu`;
-  const up = viewing ? "" : parentSpace();
+  const up = (__SITE__ && viewing) ? "" : parentSpace();
   // A cloud thought always has ←: where this tab came from, else its parent (trail.ts).
-  btnUp.style.display = up || (__SITE__ && LIVE && !viewing) ? "" : "none";
+  btnUp.style.display = up || (__SITE__ && LIVE && !(__SITE__ && viewing)) ? "" : "none";
   btnUp.dataset.up = up;
   if (__SITE__ && LIVE) {
     const to = trailBack();
@@ -1816,7 +1715,7 @@ function updateFieldButton(): void {
       btnUp.replaceChildren("←", ...(label ? [h("span", { class: "up-to", text: ` ${label}` })] : []));
     }
   }
-  if (__SITE__ && LIVE && !viewing) {
+  if (__SITE__ && LIVE && !(__SITE__ && viewing)) {
     // What the Tink that opens this thought counts (resolveFieldPreview), for a thought only its owner can read.
     const k = `tinking:count:@${LIVE.h}/${LIVE.s}`, n = String(snapshot.doc.cards.length);
     if (readPref(k) !== n) writePref(k, n);
@@ -1858,7 +1757,7 @@ async function goDeeper(card: Card): Promise<void> {
   const pv = card.meta?.provenance;
   const live = __SITE__ && LIVE ? LIVE : null;
   try {
-    if (live) {
+    if (__SITE__ && live) {
       // A new private thought in the account, its anchor the copy (the service copies the files and records where it came from).
       const res = await fetch(`/api/tinks/${encodeURIComponent(live.h)}/${encodeURIComponent(live.s)}/fork`, {
         method: "POST",
@@ -2118,6 +2017,7 @@ function getViewportWorldBounds(overscanPx = 420): {
 }
 
 let lastRenderedInkSig = "";
+let lastInk: FieldStroke[] | undefined;
 
 /** Fields up to this many Tinks are kept whole on the board (see syncViewportDomOrMacro). */
 const WHOLE_FIELD_MAX = 120;
@@ -2216,9 +2116,12 @@ function syncViewportDomOrMacro(): void {
       const draftStroke = activeDrag?.kind === "draw_ink" ? activeDrag.stroke : null;
       const erasingIds = activeDrag?.kind === "erase_ink" ? activeDrag.erasedIds : undefined;
       const inkSig = `${strokes?.length ?? 0}:${strokes?.[0]?.id ?? ""}:${strokes?.[strokes.length - 1]?.id ?? ""}:${draftStroke ? draftStroke.pts.length : 0}:${erasingIds ? erasingIds.size : 0}`;
-      if (inkSig !== lastRenderedInkSig) {
+      // A new list (Undo, a change from elsewhere, a move) draws again too, not only a new count.
+      if (inkSig !== lastRenderedInkSig || strokes !== lastInk) {
         lastRenderedInkSig = inkSig;
+        lastInk = strokes;
         renderFieldInkLayer(inkLayer, strokes, draftStroke, erasingIds);
+        drawInkSel();
       }
     }
   }
@@ -2267,10 +2170,6 @@ function renderAll(): void {
   syncViewportDomOrMacro();
   syncFocusedPortDom();
   lastRenderedCanvasSig = computeCanvasRenderSig(snapshot);
-  magneticCardEl = null;
-  magneticCardId = null;
-  magneticArmed = false;
-  magneticYielded = false;
   updateHudActions();
   positionCardActionBar();
   if (selectedWireId) {
@@ -2679,7 +2578,7 @@ function draftKey(cardId: string | null): string {
   return `${currentField}:${cardId ?? "new"}`;
 }
 function storeDraft(key: string, text: string | null): void {
-  if (viewing) return;
+  if ((__SITE__ && viewing)) return;
   if (text === null) drafts.delete(key);
   else drafts.set(key, text);
   try {
@@ -2903,7 +2802,6 @@ function openStudioForExistingCard(card: Card): void {
   // Moderation: a Tink the service holds stays as it is (its words cannot bring it back into view).
   if (__SITE__ && liveInfo.held[card.id]) return void showToast(liveInfo.held[card.id]!);
   closeWirePill();
-  clearMagnetic(false);
   closePopover();
   studioOpen = true;
   studioCardId = card.id;
@@ -2932,7 +2830,6 @@ function openStudioForNewCard(
   pendingWire: PendingStudioWire | null = null,
 ): void {
   closeWirePill();
-  clearMagnetic(false);
   closePopover();
   studioOpen = true;
   studioCardId = null;
@@ -3709,7 +3606,6 @@ async function submitUrlToCanvas(
 function enterFocusMode(card: Card): void {
   closeStudio(false);
   closeWirePill();
-  clearMagnetic(false);
   if (!preFocusCamera) {
     preFocusCamera = { ...camera };
   }
@@ -3786,7 +3682,7 @@ function syncSketchToolbarUI(): void {
       });
       if (hex !== "#1e1e1c") sw.style.background = hex;
       sw.addEventListener("click", () => {
-        sketchEraser = false;
+        sketchEraser = sketchSelect = false;
         sketchInkColor = hex;
         syncSketchToolbarUI();
       });
@@ -3818,6 +3714,14 @@ function syncSketchToolbarUI(): void {
     });
     eraseBtn.addEventListener("click", () => {
       sketchEraser = !sketchEraser;
+      sketchSelect = false;
+      syncSketchToolbarUI();
+    });
+    // Select: a tap takes a drawing, a box drawn round several takes them (and the Tinks inside).
+    const selBtn = h("button", { type: "button", class: "fw-sketch-btn", "data-sketch-select": "1", title: "Tap a drawing, or draw a box round several", text: "Select" });
+    selBtn.addEventListener("click", () => {
+      sketchSelect = !sketchSelect;
+      sketchEraser = false;
       syncSketchToolbarUI();
     });
 
@@ -3853,7 +3757,7 @@ function syncSketchToolbarUI(): void {
     });
     doneBtn.addEventListener("click", () => setSketchDrawMode(false));
 
-    toolsWrap.append(eraseBtn, undoInkBtn, clearInkBtn, doneBtn);
+    toolsWrap.append(selBtn, eraseBtn, undoInkBtn, clearInkBtn, doneBtn);
     sketchToolbar.append(colorsWrap, toolsWrap);
   }
 
@@ -3864,6 +3768,7 @@ function syncSketchToolbarUI(): void {
     el.classList.toggle("active", Number(el.dataset.w) === sketchInkWidth);
   });
   sketchToolbar.querySelector<HTMLElement>("[data-sketch-erase]")?.classList.toggle("active", sketchEraser);
+  sketchToolbar.querySelector<HTMLElement>("[data-sketch-select]")?.classList.toggle("active", sketchSelect);
 }
 
 function renderFieldInkNow(): void {
@@ -3876,6 +3781,138 @@ function renderFieldInkNow(): void {
   const draftStroke = activeDrag?.kind === "draw_ink" ? activeDrag.stroke : null;
   const erasingIds = activeDrag?.kind === "erase_ink" ? activeDrag.erasedIds : undefined;
   renderFieldInkLayer(inkLayer, snapshot.doc.strokes, draftStroke, erasingIds);
+  drawInkSel();
+}
+
+// ---- Drawings, selected (point L; geometry in ink-select.ts) ----
+const selectedInk = new Set<string>();
+let inkGo = { g: "", t: 0 };
+let sketchSelect = false;
+const selInk = () => (snapshot.doc.strokes ?? []).filter((x) => selectedInk.has(x.id));
+let inkBar: HTMLElement | null = null;
+
+/** The selection's frame on the ink layer, and its bar (colours, Copy, Delete) above it. */
+function drawInkSel(): void {
+  if (!inkLayer) return;
+  const d = activeDrag?.kind === "ink" ? activeDrag : null;
+  const b = selectedInk.size ? inkBounds(selInk()) : null;
+  drawInkSelection(inkLayer, b, camera.zoom, d?.mode === "box" ? d.now : null);
+  if (!b || d || (__SITE__ && viewing)) return void inkBar?.remove();
+  if (!inkBar) {
+    inkBar = h("div", { class: "ink-bar", role: "toolbar", "aria-label": "Drawing" },
+      ...FIELD_INK_COLORS.map((c) => {
+        const sw = h("button", { type: "button", class: "fw-sketch-swatch", "data-ink": c, "aria-label": `Colour ${c}` });
+        if (c !== "#1e1e1c") sw.style.background = c;
+        sw.addEventListener("click", () => putInk(selInk().map((x) => ({ ...x, c }))));
+        return sw;
+      }),
+      h("button", { type: "button", class: "fw-sketch-btn", text: "Copy", title: "Copy (⌘D)" }),
+      h("button", { type: "button", class: "fw-sketch-btn", text: "Delete", title: "Delete" }));
+    inkBar.addEventListener("pointerdown", (e) => e.stopPropagation());
+    const [copy, del] = inkBar.querySelectorAll<HTMLButtonElement>(".fw-sketch-btn");
+    copy!.addEventListener("click", copyInk);
+    del!.addEventListener("click", deleteSelection);
+  }
+  if (!inkBar.isConnected) viewport.append(inkBar);
+  // Above the frame, inside the screen; below it when there is no room above.
+  const vw = viewport.clientWidth, bw = inkBar.offsetWidth, bh = inkBar.offsetHeight, top = camera.y + b.y * camera.zoom - bh - 14;
+  inkBar.style.left = `${Math.max(8, Math.min(vw - bw - 8, camera.x + b.x * camera.zoom))}px`;
+  inkBar.style.top = `${top < 60 ? camera.y + (b.y + b.h) * camera.zoom + 14 : top}px`;
+}
+
+/** Strokes changed at once: drawn now, sent as one change (one Undo). */
+function putInk(next: FieldStroke[]): void {
+  if (!next.length) return;
+  const by = new Map(next.map((x) => [x.id, x]));
+  snapshot.doc.strokes = [...(snapshot.doc.strokes ?? []).map((x) => by.get(x.id) ?? x), ...next.filter((x) => !snapshot.doc.strokes?.some((o) => o.id === x.id))];
+  saveLocalCache(snapshot);
+  renderFieldInkNow();
+  void transport.sync(withClientRev({ action: "put_strokes", field: currentField, strokes: next })).catch((e) => showToast(engineError("change the drawing", e)));
+}
+
+/** A copy of the selected drawings beside them, selected. */
+function copyInk(): void {
+  const g = `g_${Math.random().toString(36).slice(2, 10)}`;
+  const copies = inkMoved(selInk(), 24, 24).map((x) => ({ ...x, id: `ink_${Math.random().toString(36).slice(2, 10)}`, g }));
+  selectedInk.clear();
+  for (const x of copies) selectedInk.add(x.id);
+  putInk(copies);
+}
+
+/** A press on the Field that is the drawings': true when taken. */
+function inkDown(e: PointerEvent, finger: boolean): boolean {
+  const pt = screenToWorld(e.clientX, e.clientY), r = Math.max(6, (finger ? 22 : 12) / camera.zoom);
+  const all = snapshot.doc.strokes ?? [];
+  const b = selectedInk.size ? inkBounds(selInk()) : null;
+  const corner = b && cornerAt({ x: b.x - 4 / camera.zoom, y: b.y - 4 / camera.zoom, w: b.w + 8 / camera.zoom, h: b.h + 8 / camera.zoom }, pt.x, pt.y, r);
+  const inside = b && pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h;
+  // On a Tink, a box or a port the press is theirs (Shift adds a Tink as before), unless it is on the selection's frame.
+  const onThing = !sketchSelect && !!(e.target as Element | null)?.closest?.(".field-card, .field-box, [data-port-out], button");
+  const hit = onThing ? undefined : all.find((x) => strokeHitsPoint(x, pt.x, pt.y, r));
+  const mode = corner || (inside && (hit ? selectedInk.has(hit.id) : !finger && !onThing) ? "move" : hit ? "tap" : onThing ? null : (e.shiftKey && !finger) || sketchSelect ? "box" : null);
+  if (!mode) return false;
+  const cards = mode === "move" ? [...selectedCardIds].flatMap((id) => {
+    const c = spatialIndex.cardById.get(id);
+    return c && !c.locked ? [{ id, x: c.x, y: c.y }] : [];
+  }) : [];
+  activeDrag = { kind: "ink", mode, sx: pt.x, sy: pt.y, cx: e.clientX, cy: e.clientY, orig: selInk(), cards, b, tap: hit?.id, shift: e.shiftKey, moved: false };
+  viewport.setPointerCapture(e.pointerId);
+  return true;
+}
+
+function inkMove(d: Extract<DragState, { kind: "ink" }>, e: PointerEvent): void {
+  if (!d.moved && Math.hypot(e.clientX - d.cx, e.clientY - d.cy) < 6) return;
+  d.moved = true;
+  // A drag that began on a drawing not selected pans, as on the Field.
+  if (d.mode === "tap") {
+    activeDrag = { kind: "pan", startX: d.cx, startY: d.cy, camX: camera.x, camY: camera.y, moved: true };
+    viewport.classList.add("panning");
+    return;
+  }
+  const pt = screenToWorld(e.clientX, e.clientY), dx = pt.x - d.sx, dy = pt.y - d.sy;
+  if (d.mode === "box") {
+    d.now = { x: Math.min(pt.x, d.sx), y: Math.min(pt.y, d.sy), w: Math.abs(dx), h: Math.abs(dy) };
+    return renderFieldInkNow();
+  }
+  const next = d.mode === "move" ? inkMoved(d.orig, dx, dy) : inkMoved(d.orig, 0, 0, d.b!, d.mode, growth(d.b!, d.mode, pt.x, pt.y));
+  const by = new Map(next.map((x) => [x.id, x]));
+  snapshot.doc.strokes = (snapshot.doc.strokes ?? []).map((x) => by.get(x.id) ?? x);
+  for (const o of d.cards) {
+    const c = spatialIndex.cardById.get(o.id), el = getMountedCardEl(o.id);
+    if (!c) continue;
+    c.x = Math.round(o.x + dx);
+    c.y = Math.round(o.y + dy);
+    spatialIndex.updateCardPosition(c, measuredCardHeights.get(c.id) || c.h);
+    if (el) (el.style.left = `${c.x}px`), (el.style.top = `${c.y}px`);
+  }
+  if (d.cards.length) updateIncidentWireDom(wireLayer, spatialIndex.drainChangedWires(), buildRenderState(), renderHandlers);
+  renderFieldInkNow();
+}
+
+function inkUp(d: Extract<DragState, { kind: "ink" }>): void {
+  const all = snapshot.doc.strokes ?? [];
+  if (!d.moved && (d.mode === "tap" || d.mode === "move")) {
+    // A tap: the drawing (with the strokes drawn in one go with it), added to the selection with Shift.
+    const hit = all.find((x) => x.id === d.tap);
+    if (!d.shift) (selectedInk.clear(), selectedCardIds.clear(), (selectedBoxId = null));
+    if (hit) for (const id of groupOf(all, hit)) selectedInk.add(id);
+  } else if (d.mode === "box") {
+    const m = d.now;
+    if (!d.shift) (selectedInk.clear(), selectedCardIds.clear());
+    if (m && d.moved) {
+      const inBox = (r: InkRect) => r.x >= m.x && r.y >= m.y && r.x + r.w <= m.x + m.w && r.y + r.h <= m.y + m.h;
+      for (const x of all) if (inBox(inkBounds([x])!)) for (const id of groupOf(all, x)) selectedInk.add(id);
+      for (const c of spatialIndex.cardById.values()) if (inBox({ x: c.x, y: c.y, w: c.w, h: measuredCardHeights.get(c.id) || c.h })) selectedCardIds.add(c.id);
+    }
+  } else if (d.moved) {
+    putInk(selInk());
+    for (const o of d.cards) {
+      const c = spatialIndex.cardById.get(o.id);
+      if (c) scheduleCoalescedSync(`card:${c.id}`, { action: "move_card", field: currentField, cardId: c.id, x: c.x, y: c.y, w: c.w, h: c.h });
+    }
+  }
+  renderAll();
+  renderFieldInkNow();
 }
 
 function setSketchDrawMode(on: boolean): void {
@@ -3888,7 +3925,7 @@ function setSketchDrawMode(on: boolean): void {
     selectedBoxId = null;
   }
   sketchDrawMode = on;
-  if (!on) sketchEraser = false;
+  if (!on) sketchEraser = sketchSelect = false;
   viewport.classList.toggle("mode-sketch", on);
   if (sketchToolbar) {
     sketchToolbar.classList.toggle("open", on);
@@ -4229,7 +4266,6 @@ function abandonDrag(): void {
   dropTargetBoxId = null;
   wireTargetCardId = null;
   wireTargetSide = null;
-  clearMagnetic(false);
   setDown();
   if (!drag) return;
   if (drag.kind === "card") {
@@ -4432,7 +4468,7 @@ function startPinch(): void {
     activeDrag = null;
     viewport.classList.remove("panning");
   } else abandonDrag();
-  if (!viewing) {
+  if (!(__SITE__ && viewing)) {
     selectedCardIds.clear();
     for (const id of selBeforeTouch.cards) selectedCardIds.add(id);
     selectedBoxId = selBeforeTouch.box;
@@ -4649,7 +4685,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   }
   if (!finger && !tapWireFromId && !sketchDrawMode && !boxDrawMode && !spacePressed && target.closest(MOUSE_KEEPS)) {
     const hostCard = target.closest<HTMLElement>(".field-card");
-    if (!viewing && hostCard?.dataset.cardId && !selectedCardIds.has(hostCard.dataset.cardId)) {
+    if (!(__SITE__ && viewing) && hostCard?.dataset.cardId && !selectedCardIds.has(hostCard.dataset.cardId)) {
       if (!e.shiftKey) selectedCardIds.clear();
       selectedCardIds.add(hostCard.dataset.cardId);
       selectedBoxId = null;
@@ -4658,7 +4694,6 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     return;
   }
 
-  clearMagnetic(false);
 
   // 0. Direct Wire Selection (handle on pointerdown before pan capture or DOM redraw!)
   if (!spacePressed && !boxDrawMode && !tapWireFromId) {
@@ -4674,7 +4709,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   }
 
   if (selectedWireId) {
-    closeWirePill(!viewing);
+    closeWirePill(!(__SITE__ && viewing));
     renderAll();
   }
 
@@ -4688,7 +4723,10 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     if (finishTapWire(e)) return;
   }
 
-  // 1a. Direct-on-Field Freehand Whiteboard Ink Mode
+  // 1a. Drawings: a selected one's corners and frame, a tap on one, a box drawn round several (Select, or Shift).
+  if (!(__SITE__ && viewing) && !spacePressed && (!sketchDrawMode || sketchSelect) && inkDown(e, finger)) return;
+
+  // 1b. Direct-on-Field Freehand Whiteboard Ink Mode
   if (sketchDrawMode && !spacePressed) {
     const pt = screenToWorld(e.clientX, e.clientY);
     const rx = Math.round(pt.x * 2) / 2;
@@ -4823,7 +4861,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     const card = spatialIndex.cardById.get(cardId);
     if (card) {
       // A finger selects on its tap (pointerup), so a drag by finger leaves the selection as it was.
-      if (!viewing && !finger) {
+      if (!(__SITE__ && viewing) && !finger) {
         if (!e.shiftKey) selectedCardIds.clear();
         selectedCardIds.add(cardId);
         selectedBoxId = null;
@@ -4858,7 +4896,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
 
   // 5. Box Header Drag (a second tap or click on the title edits it in place)
   const boxDragEl = target.closest<HTMLElement>("[data-box-drag]");
-  if (boxDragEl && !spacePressed && !viewing) {
+  if (boxDragEl && !spacePressed && !(__SITE__ && viewing)) {
     const boxId = boxDragEl.dataset.boxDrag!;
     const box = spatialIndex.boxById.get(boxId);
     if (box && target.closest(".box-title")) {
@@ -4902,7 +4940,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   if (isMacroMode && !spacePressed) {
     const pt = screenToWorld(e.clientX, e.clientY);
     const hitCard = spatialIndex.hitTestCardAt(pt.x, pt.y);
-    if (hitCard && !viewing) {
+    if (hitCard && !(__SITE__ && viewing)) {
       if (!e.shiftKey) selectedCardIds.clear();
       selectedCardIds.add(hitCard.id);
       selectedBoxId = null;
@@ -4935,6 +4973,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   if (!(finger && dock?.on())) {
     selectedCardIds.clear();
     selectedBoxId = null;
+    selectedInk.clear();
   }
   activeDrag = {
     kind: "pan",
@@ -4988,6 +5027,8 @@ viewport.addEventListener("pointermove", (e) => {
     }
     return;
   }
+
+  if (drag.kind === "ink") return inkMove(drag, e);
 
   if (drag.kind === "erase_ink") {
     const pt = screenToWorld(e.clientX, e.clientY);
@@ -5229,7 +5270,7 @@ viewport.addEventListener("pointerup", (e) => {
   }
   if (tapped) {
     const id = (tapped.target as HTMLElement).closest<HTMLElement>(".field-card")?.dataset.cardId;
-    if (viewing) id && onButtonFace(e) ? followButton(id) : openPictureTapped();
+    if ((__SITE__ && viewing)) id && onButtonFace(e) ? followButton(id) : openPictureTapped();
     else if (id && !fingerOnOwn) fingerPick(id, e);
     return;
   }
@@ -5258,7 +5299,7 @@ viewport.addEventListener("pointerup", (e) => {
   if (drag.kind === "card") {
     window.clearTimeout(drag.wait);
     getMountedCardEl(drag.cardId)?.classList.remove("tk-lift");
-    if (drag.lifted && !drag.moved && !viewing && dock?.on()) {
+    if (drag.lifted && !drag.moved && !(__SITE__ && viewing) && dock?.on()) {
       // Lifted and put down where it was: it is taken, and a selection starts (taps add and take away).
       if (!dock?.multi()) selectedCardIds.clear();
       selectedBoxId = null;
@@ -5404,6 +5445,10 @@ viewport.addEventListener("pointerup", (e) => {
 
   if (drag.kind === "draw_ink") {
     const stroke = drag.stroke;
+    // Strokes drawn in one go (each begun within 1.5 s of the last) belong together.
+    const t = performance.now();
+    inkGo = t - inkGo.t < 1500 ? { g: inkGo.g, t } : { g: `g_${Math.random().toString(36).slice(2, 10)}`, t };
+    stroke.g = inkGo.g;
     if (stroke.pts.length >= 2) {
       snapshot.doc.strokes = [...(snapshot.doc.strokes ?? []), stroke];
       saveLocalCache(snapshot);
@@ -5414,6 +5459,8 @@ viewport.addEventListener("pointerup", (e) => {
     }
     return;
   }
+
+  if (drag.kind === "ink") return inkUp(drag);
 
   if (drag.kind === "erase_ink") {
     const ids = Array.from(drag.erasedIds);
@@ -5584,7 +5631,7 @@ function fingerTapped(cardId: string, e: PointerEvent): void {
   fingerTap = again ? NO_TAP : { id: cardId, t: now, x: e.clientX, y: e.clientY };
   if (!again) return;
   fingerDoubleAt = now;
-  if (viewing) return;
+  if ((__SITE__ && viewing)) return;
   // The tap's own mouse events would come after it and take the focus from the editor it opens.
   fingerDownOn?.addEventListener("touchend", keepTapFocus, { once: true, passive: false });
   const target = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
@@ -6298,7 +6345,7 @@ wireDeleteBtn.addEventListener("click", () => {
 // ---- HUD Button Events ----
 function syncFieldUrl(): void {
   // A live Field's address is its own (/@h/field): nothing is added to it.
-  if (viewing || (__SITE__ && LIVE)) return;
+  if ((__SITE__ && viewing) || (__SITE__ && LIVE)) return;
   if (__SITE__) writePref("tinking:last-field", currentField);
   try {
     const u = new URL(window.location.href);
@@ -6570,7 +6617,7 @@ async function createFieldPortalCard(
 function snippetFace(text: string, local: boolean): Face {
   const m = local ? /\[\[file:assets\/([^\]]+\.(?:png|jpe?g|gif|webp|avif))\]\]/i.exec(text) : null;
   const words = faceWords(text).replace(/\s+/g, " ").trim();
-  return { kind: m ? "picture" : "text", words: words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words || "Tink", ...(m ? { assetId: m[1] } : {}) };
+  return { kind: m ? "picture" : "text", words: words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words || (m ? "Picture" : "Tink"), ...(m ? { assetId: m[1] } : {}) };
 }
 
 /** A dialog with a search field and a list (the Re-tink and thought pickers). */
@@ -6721,7 +6768,7 @@ function openRetinkHere(draftSpot?: { x: number; y: number }): void {
     const q = input.value.trim();
     list.replaceChildren(...(hits ?? []).slice(0, 40).map((it) => {
       const where = it.field === currentField ? "In this thought" : __SITE__ && LIVE ? "In another thought" : `In ${faceById(it.field).words}`;
-      return faceRow(it.face, it.face.assetId ? transport.getAssetUrl(it.face.assetId) : null, where, () => void land(it));
+      return faceRow(it.face, it.face.assetId ? (it.face.assetId.startsWith("/") ? it.face.assetId : transport.getAssetUrl(it.face.assetId)) : null, where, () => void land(it));
     }));
     if (!list.childElementCount) list.append(h("div", { class: "menu-empty", text: !q ? "Type to find a Tink in your thoughts." : hits ? "Nothing matches. Try other words." : "Searching…" }));
   };
@@ -6738,7 +6785,11 @@ function openRetinkHere(draftSpot?: { x: number; y: number }): void {
         for (const raw of (j.results ?? j.tinks ?? j.items ?? []) as Array<Record<string, unknown>>) {
           const text = typeof raw?.text === "string" ? raw.text : typeof raw?.line === "string" ? raw.line : "";
           if (!text.trim() || typeof raw.cardId !== "string" || typeof raw.field !== "string") continue;
-          hits.push({ handle: typeof raw.handle === "string" ? raw.handle : undefined, field: raw.field, cardId: raw.cardId, text, face: snippetFace(text, false),
+          const kind = ({ img: "picture", audio: "sound", video: "video" } as Record<string, Face["kind"]>)[String(raw.kind)] ?? "text";
+          const media = typeof raw.mediaUrl === "string" && /^\/(?!\/)/.test(raw.mediaUrl) ? raw.mediaUrl : "";
+          const words = snippetFace(text, false).words;
+          const face: Face = kind === "text" ? snippetFace(text, false) : { kind, words: words === "Tink" || !chosenName(words) ? FACE_KIND[kind]! : words, ...(kind === "picture" && media ? { assetId: media } : {}) };
+          hits.push({ handle: typeof raw.handle === "string" ? raw.handle : undefined, field: raw.field, cardId: raw.cardId, text, face,
             color: CARD_COLORS.includes(raw.color as CardColor) ? (raw.color as CardColor) : undefined, textStyle: cleanTextStyle(raw.textStyle) });
         }
       } else {
@@ -7410,6 +7461,10 @@ window.addEventListener("keydown", (e) => {
       setWireConnectMode(false);
       return;
     }
+    if (selectedInk.size) {
+      selectedInk.clear();
+      return renderFieldInkNow();
+    }
     if (sketchDrawMode) {
       setSketchDrawMode(false);
       return;
@@ -7464,6 +7519,16 @@ window.addEventListener("keydown", (e) => {
   }
 
   const plainKey = !e.metaKey && !e.ctrlKey && !e.altKey;
+  const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (selectedInk.size && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "d") {
+    e.preventDefault();
+    return copyInk();
+  }
+  if (nudge && plainKey && selectedInk.size) {
+    e.preventDefault();
+    const st = e.shiftKey ? 40 : 8;
+    return putInk(inkMoved(selInk(), nudge[0]! * st, nudge[1]! * st));
+  }
   const nothingOpen = !studioOpen && !document.querySelector("dialog[open]");
   if (plainKey && nothingOpen && e.key === "?") {
     e.preventDefault();
@@ -7594,6 +7659,14 @@ window.addEventListener("keydown", (e) => {
 
 /** Deletes what is selected: a wire, a box or the Tinks (Delete, Backspace, a phone's Delete). Undo brings it back. */
 function deleteSelection(): void {
+  if (selectedInk.size) {
+    const ids = [...selectedInk];
+    selectedInk.clear();
+    snapshot.doc.strokes = (snapshot.doc.strokes ?? []).filter((x) => !ids.includes(x.id));
+    renderFieldInkNow();
+    void transport.sync(withClientRev({ action: "delete_strokes", field: currentField, strokeIds: ids })).catch((e) => showToast(String(e)));
+    if (!selectedCardIds.size) return;
+  }
   if (selectedWireId) {
     const id = selectedWireId;
     optimisticRemoveWire(id);
@@ -7669,7 +7742,7 @@ function noteCameraMoved(): void {
 }
 
 function saveCamera(): void {
-  if (viewing) return;
+  if ((__SITE__ && viewing)) return;
   const wait = camMovedAt + 400 - performance.now();
   if (wait > 0) {
     camSaveTimer = window.setTimeout(saveCamera, wait);
@@ -7816,7 +7889,7 @@ function applyPendingCenter(): void {
 
 // ---- Arriving at one Tink: `?tink=<id>` (or the service's /@h/<thought>/<id>) flies to it and selects it;
 // `?placed=<id>&retink=<id>` is a re-tinked copy just placed here: the placing state (points 9 and 28) ----
-const landing: { card: string; placing: boolean; retink: string } | null = viewing ? null : (() => {
+const landing: { card: string; placing: boolean; retink: string } | null = (__SITE__ && viewing) ? null : (() => {
   try {
     const u = new URL(location.href);
     const q = u.searchParams;
@@ -7975,7 +8048,7 @@ function readPref(key: string): string | null {
   }
 }
 function writePref(key: string, v: string): void {
-  if (viewing) return;
+  if ((__SITE__ && viewing)) return;
   try {
     localStorage.setItem(key, v);
   } catch {
@@ -8299,7 +8372,7 @@ function setupKeep(): void {
   void loadChrome().then(() => e && window.__tinkingChrome?.setupKeep({ engine: e, field: () => currentField, assetUrl: (id) => transport.getAssetUrl(id), toast: showToast, row: menuRow, ask }), () => {});
 }
 /**
- * Sharing, the account, Your Fields and Popular (a cloud Field only): chrome.ts, its own file, loaded when
+ * Sharing, the account and Your Fields (a cloud thought only): chrome.ts, its own file, loaded when
  * the page opens on a cloud Field. Everything here is a few lines: the panels are all in that file.
  */
 function withChrome(run: (c: ChromeApi) => void): void {
@@ -8417,7 +8490,7 @@ function openNewThought(): void {
   const here = __SITE__ && LIVE ? LIVE.s : currentField;
   if (!id || id !== here || snapshot.doc.name !== currentField) return;
   sessionStorage.removeItem("tinking:new-thought");
-  if (snapshot.doc.cards.length === 0 && !viewing) newCardInView();
+  if (snapshot.doc.cards.length === 0 && !(__SITE__ && viewing)) newCardInView();
 }
 
 async function duplicateField(): Promise<void> {
@@ -8584,10 +8657,12 @@ function openShortcuts(): void {
 let palette: HTMLDialogElement | null = null;
 
 /** A Tink's face in the results: its picture when it has one. */
-function paletteFace(id: string): HTMLElement | null {
-  const a = spatialIndex.cardById.get(id)?.meta?.attachments?.find((x) => x.mimeType.startsWith("image/"));
-  const src = a && transport.getAssetUrl(a.assetId);
-  return src ? h("img", { class: "palette-face", src, alt: "", loading: "lazy" }) : null;
+/** A search line as a face: this thought's Tinks by their own face, others' by the line (a picture shown small, a mark for a sound, clip or file). */
+function hitFace(r: { field: string; cardId: string; snippet: string }): { face: Face; el: HTMLElement } {
+  const own = r.field === currentField ? spatialIndex.cardById.get(r.cardId) : undefined;
+  const face = own ? faceOf(own) : snippetFace(r.snippet, !__SITE__);
+  const words = face.kind === "text" ? { ...face, words: faceWords(r.snippet).replace(/\s+/g, " ").trim().slice(0, 90) || face.words } : face;
+  return { face: words, el: faceEl(words, words.assetId ? transport.getAssetUrl(words.assetId) : null, "tk-face palette-label") };
 }
 
 function openPalette(): void {
@@ -8623,7 +8698,7 @@ function openPalette(): void {
   };
   const go = (run: () => void) => (dlg.close(), run());
   const addRow = (label: string, run: () => void, face: HTMLElement | null = null, sub = "") => {
-    const el = h("div", { class: "palette-row", role: "option", id: `pal-${rows.length}` }, face, h("span", { class: "palette-label", text: label }), sub ? h("span", { class: "palette-sub", text: sub }) : null);
+    const el = h("div", { class: "palette-row", role: "option", id: `pal-${rows.length}` }, face ?? h("span", { class: "palette-label", text: label }), sub ? h("span", { class: "palette-sub", text: sub }) : null);
     const i = rows.length;
     el.addEventListener("click", () => go(run));
     el.addEventListener("pointermove", () => active !== i && setActive(i));
@@ -8641,17 +8716,17 @@ function openPalette(): void {
     const here = shown.filter((r) => r.field === currentField);
     if (here.length) {
       section("In this thought");
-      for (const r of here) addRow(r.snippet, () => centerOn(r.x, r.y, r.cardId), paletteFace(r.cardId));
+      for (const r of here) addRow(r.snippet, () => centerOn(r.x, r.y, r.cardId), hitFace(r).el);
     }
     // Other thoughts: by their faces (on a cloud thought, the account's), then where a Tink matches.
     const named = __SITE__ && LIVE
       ? (window.__tinkingChrome?.thoughts() ?? []).filter((t) => !t.here && (t.title.toLowerCase().includes(q) || (t.words ?? "").toLowerCase().includes(q))).map((t) => ({ title: t.title, run: () => location.assign(t.url), sub: "", face: null as HTMLElement | null }))
-      : (thoughtFaces ?? []).filter((t) => t.id !== currentField && matchesThought(t, q)).map((t) => ({ title: t.face.words, run: () => switchField(t.id), sub: "", face: t.face.kind === "picture" && faceSrc(t.face) ? h("img", { class: "palette-face", src: faceSrc(t.face)!, alt: "", loading: "lazy" }) : null }));
+      : (thoughtFaces ?? []).filter((t) => t.id !== currentField && matchesThought(t, q)).map((t) => ({ title: t.face.words, run: () => switchField(t.id), sub: "", face: faceEl(t.face, faceSrc(t.face), "tk-face palette-label") as HTMLElement | null }));
     const elsewhere = shown.filter((r) => r.field !== currentField).map((r) => ({
       title: r.snippet,
       sub: __SITE__ && LIVE ? "" : faceById(r.field).words,
       run: () => ((pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y }), switchField(r.field)),
-      face: null as HTMLElement | null,
+      face: hitFace(r).el as HTMLElement | null,
     }));
     if (named.length + elsewhere.length) {
       section("Other thoughts");
@@ -8672,7 +8747,7 @@ function openPalette(): void {
       : Promise.resolve([...spatialIndex.cardById.values()].filter((c) => c.text.toLowerCase().includes(ql)).slice(0, 20).map((c) => ({ field: currentField, cardId: c.id, x: c.x, y: c.y, snippet: c.text })));
     void ask.then((res) => {
       if (n !== seq || palette !== dlg) return;
-      hits = res.map((r) => ({ ...r, snippet: faceWords(r.snippet || "").replace(/\s+/g, " ").trim().slice(0, 90) || "Tink" }));
+      hits = res.map((r) => ({ ...r, snippet: r.snippet || "" }));
       hitsFor = ql;
       render();
     }, () => {});
@@ -8717,7 +8792,7 @@ function openPalette(): void {
 btnSearch.addEventListener("click", openPalette);
 
 // ---- A phone's dock (phone-dock.ts): what it reads and what its buttons do ----
-if (!viewing) {
+if (!(__SITE__ && viewing)) {
   const proposal = (id: string) => !(__SITE__ && LIVE && liveInfo.role === "collab") && ["proposal", "changed_since_adopted"].includes(snapshot.cardTrust[id] ?? "");
   const runCard = (id: string) => {
     if (__SITE__ && needsComputer(id)) return openInstallDialog();
@@ -8815,7 +8890,7 @@ if (!viewing) {
       const paused = Boolean(snapshot.doc.autoDispatchPaused);
       return [
         h("div", { class: "menu-label more-stats", text: statsLine }),
-        // A cloud Field: the account first (who is signed in, Your Fields, Popular, Account).
+        // A cloud thought: the account first (who is signed in, Your Fields, Settings).
         ...(__SITE__ && LIVE && window.__tinkingChrome ? [...window.__tinkingChrome.rows(close), sep()] : []),
         h("div", { class: "menu-label", text: "New" }),
         row("Chat", () => void createChatCard()),

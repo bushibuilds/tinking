@@ -1,10 +1,10 @@
-// Sharing, the account, Your Fields and Popular, in the app's own bars and menus, on the page of a Field
+// Sharing, the account and Your thoughts, in the app's own bars and menus, on the page of a Field
 // that lives in the cloud (site build only). Built on its own into /app/chrome.js (scripts/build-site.mjs)
 // and loaded only on such a page (live.ts loadChrome), so neither the local app's page nor the browser
 // app's page carries any of it. It registers one object, window.__tinkingChrome, and brings its own CSS;
 // everything it draws is the app's own menu, dialog and button styles.
 //
-// The doors (the service's CONTRACT, sections 13 and 16): GET /api/fields, GET /api/popular,
+// The doors (the service's CONTRACT, sections 13 and 16): GET /api/fields,
 // GET /api/live/:h/:f/share, POST …/visibility, POST …/links, DELETE …/links/:role, DELETE …/members/:name,
 // POST /api/live/:h (a new Field), and the account's forms (sign out, sign out everywhere, delete).
 // On the browser app's page (/app/) it moves this browser's Fields into the account once the person says so
@@ -16,6 +16,7 @@ import type { AskOptions } from "./kit.js";
 import { arrowNav, clearable, h } from "./kit.js";
 import type { Visibility } from "./live.js";
 import type { FieldDocument } from "../types.js";
+import { faceOf } from "../engine/face.js";
 import type { LocalEngine } from "./transport.js";
 
 /** What the app lends this file (no import of app.ts). */
@@ -81,7 +82,6 @@ declare global {
   }
 }
 
-interface Account { name: string | null; email: string | null; plan: boolean; tinks: number; limit: number | null; used: { fields: number; bytes: number }; limits: { tinks?: number | null; bytes: number } | null }
 interface MyField { handle: string; field: string; title: string; visibility: Visibility; role: "owner" | "member"; tinks: number; updatedAt: string; url: string }
 interface Share {
   visibility: Visibility; public: boolean; popular: boolean; hidden: boolean;
@@ -94,7 +94,7 @@ type Role = "view" | "edit";
 
 let host: ChromeHost | null = null;
 /** Who is signed in: null until asked, false when nobody is. */
-let me: { name: string | null; account: Account; fields: MyField[] } | false | null = null;
+let me: { name: string | null; fields: MyField[] } | false | null = null;
 /** The links made on this page, by role: shown (and copied) again while the page is open. */
 const fresh: Partial<Record<Role, string>> = {};
 let shareOpen: (() => void) | null = null;
@@ -134,7 +134,7 @@ const wordsOf = (f: MyField) => faces.get(`${f.handle}/${f.field}`)?.words || f.
 /** Who is signed in, asked again (the menu and the panels call this when they open). */
 async function whoAmI(): Promise<void> {
   try {
-    const j = await door<{ name: string | null; account: Account; fields: MyField[] }>("/api/fields");
+    const j = await door<{ name: string | null; fields: MyField[] }>("/api/fields");
     me = j;
     if (host && j.name) host.info.me = j.name;
   } catch (e) {
@@ -145,11 +145,6 @@ async function whoAmI(): Promise<void> {
 // ---- small pieces ----
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-function bytesText(n: number): string {
-  if (n < 1_000_000) return `${Math.max(0, Math.round(n / 1000))} KB`;
-  const mb = n / 1_000_000;
-  return `${mb < 10 ? mb.toFixed(1).replace(/\.0$/, "") : Math.round(mb)} MB`;
-}
 function ago(iso: string): string {
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return "";
@@ -236,7 +231,6 @@ function rows(close: () => void): HTMLElement[] {
     return [
       h("div", { class: "menu-label", text: "Not signed in on this device" }),
       row("Collective", () => location.assign("/")),
-      row("Popular", openPopular),
       row("Docs", () => location.assign("/docs/")),
       row("Sign in", () => location.assign("/signin")),
       row("Sign up", () => location.assign("/signup")),
@@ -246,10 +240,11 @@ function rows(close: () => void): HTMLElement[] {
   return [
     h("div", { class: "menu-label", text: name ? `Signed in as ${name}` : "Your account" }),
     row("Collective", () => location.assign("/")),
+    row("Desk", () => location.assign("/desk")),
+    row(news ? `Notifications · ${news > 9 ? "9+" : news}` : "Notifications", () => location.assign("/notifications"), news ? "chrome-news" : ""),
     row("Your thoughts", openFields),
-    row("Popular", openPopular),
     row("Docs", () => location.assign("/docs/")),
-    row("Account", openAccount),
+    row("Settings", () => location.assign("/settings")),
     ...trustRows(row),
     ...visitRows(row),
     row("Sign out", () => postForm("/api/signout")),
@@ -319,74 +314,6 @@ const newThought = (field: string) => {
     // It opens empty.
   }
 };
-
-// ---- Popular ----
-
-function openPopular(): void {
-  const { body } = dialog("chrome-popular", "Popular");
-  const grid = h("div", { class: "chrome-tiles", role: "list", "aria-label": "Public thoughts read most this week" });
-  const err = errLine();
-  body.append(h("p", { class: "dialog-message", text: "Public thoughts people are reading this week. Open one to read it." }), grid, err,
-    h("a", { class: "chrome-small", href: "/popular", text: "The Popular page" }));
-  grid.append(h("div", { class: "menu-empty", text: "Loading…" }));
-  void door<{ fields: Array<{ handle: string; field: string; title: string; line: string; readers: number; url: string }> }>("/api/popular").then((j) => {
-    grid.replaceChildren(...j.fields.map((f) => {
-      const a = h("a", { class: "chrome-tile", role: "listitem", href: new URL(f.url, location.href).pathname },
-        h("span", { class: "chrome-tile-w", text: f.line || f.title }),
-        h("span", { class: "chrome-tile-t", text: f.title }),
-        h("span", { class: "chrome-tile-m", text: `by @${f.handle} · ${plural(f.readers, "reader")} this week` }));
-      return a;
-    }));
-    if (!j.fields.length) grid.append(h("div", { class: "menu-empty", text: "Nothing here yet. A public thought shows here once a few people have read it this week." }));
-  }, (e) => (grid.replaceChildren(), say(err, e)));
-}
-
-// ---- Account ----
-
-function openAccount(): void {
-  const { body } = dialog("chrome-account", "Account");
-  body.append(h("div", { class: "menu-empty", text: "Loading…" }));
-  void whoAmI().then(() => {
-    if (!me) {
-      body.replaceChildren(h("p", { class: "dialog-message", text: "You are signed out on this device." }), h("a", { class: "btn primary chrome-a", href: "/signin", text: "Sign in" }));
-      return;
-    }
-    const a = me.account;
-    const name = a.name ?? "";
-    const line = (k: string, ...v: Array<Node | string>) => h("div", { class: "chrome-kv" }, h("span", { class: "dialog-label", text: k }), h("span", null, ...v));
-    const lim = a.limits;
-    const filesText = lim?.bytes ? `${bytesText(a.used.bytes)} of ${bytesText(lim.bytes)} of files` : `${bytesText(a.used.bytes)} of files`;
-    const usage = `${plural(a.tinks, "Tink")} · ${plural(a.used.fields, "thought")} · ${filesText}`;
-    const plans = h("a", { href: "/plans", text: a.plan ? "Change or cancel it" : "The plans" });
-    const out = btn("Sign out");
-    out.addEventListener("click", () => postForm("/api/signout"));
-    const all = btn("Sign out everywhere");
-    all.addEventListener("click", () => void host!.ask({
-      title: "Sign out everywhere?",
-      message: "Every device and page signed in as you is signed out at once, this one too.",
-      ok: "Sign out everywhere",
-    }).then((yes) => yes && postForm("/api/account/signout-everywhere")));
-    const del = btn("Delete the account…", "btn danger");
-    del.addEventListener("click", () => void host!.ask({
-      title: "Delete the account?",
-      message: `Every thought, file and published link of @${name} goes, now and for good. Download everything first if you want a copy. Type your name to say so.`,
-      input: { label: "Your name", placeholder: name },
-      ok: "Delete the account",
-      danger: true,
-      submit: async (v) => (v.replace(/^@/, "").trim() === name ? (postForm("/api/account/delete", { name }), null) : `Type ${name} to delete the account.`),
-    }));
-    body.replaceChildren(
-      line("Name", name ? `@${name}` : "Not picked yet"),
-      ...(a.email ? [line("Address", a.email)] : []),
-      line("Plan", a.plan ? "Tinking Plus" : "Free: unlimited Tinks", " · ", plans),
-      line("Used", usage),
-      h("div", { class: "chrome-kv" }, h("span", { class: "dialog-label", text: "Sign-in and AI" }),
-        h("span", null, h("a", { href: `/@${name}#password`, text: "Change password" }), " · ", h("a", { href: `/@${name}#ai`, text: "AI connections" }))),
-      h("div", { class: "chrome-acts" }, h("a", { class: "btn chrome-a", href: "/api/account/download", download: "", text: "Download everything" }), out, all),
-      h("div", { class: "chrome-acts" }, del),
-    );
-  });
-}
 
 // ---- Who can see it: the status chip, Copy link, and the panel ----
 
@@ -610,8 +537,8 @@ function openShare(): void {
       tick.checked = sv.popular;
       tick.addEventListener("change", () => void act(() => post(`${fieldPath()}/visibility`, { popular: tick.checked })));
       parts.push(h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: "The address" }), copyField(sv.url, "The address of this thought")),
-        h("label", { class: "chrome-check" }, tick, h("span", { text: "Show in Popular" })),
-        ...(sv.hidden ? [h("p", { class: "chrome-small", text: "Tinking has taken it off Popular. It stays public at its address." })] : []));
+        h("label", { class: "chrome-check" }, tick, h("span", { text: "Show in the Collective" })),
+        ...(sv.hidden ? [h("p", { class: "chrome-small", text: "Tinking has taken it off the Collective. It stays public at its address." })] : []));
     }
     // Open collaboration: under Public, "Others can add Tinks", the people who did, and the old queue while it has something.
     if (sv.visibility === "public" || (people && people.waiting)) parts.push(collabSection(people, act, () => void load()));
@@ -772,7 +699,9 @@ function tinkRows(card: TinkRef, close: () => void): HTMLElement[] {
 }
 
 // ---- Its own CSS, added once ----
-const CSS = `#cloud-status{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}
+const CSS = `.chrome-has-news{position:relative}
+.chrome-has-news::after{content:"";position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;background:var(--text-primary,currentColor);box-shadow:0 0 0 2px var(--ground,#000);pointer-events:none}
+#cloud-status{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}
 #cloud-status:empty{display:none}
 #cloud-status .btn{display:inline-flex;align-items:center;gap:6px;height:34px;min-height:34px;border:0}
 #cloud-status svg{width:15px;height:15px;flex-shrink:0}
@@ -795,13 +724,11 @@ dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100
 .chrome-row{display:flex;gap:8px;align-items:center}
 .chrome-row .dialog-input{flex:1;min-width:0}
 .chrome-acts{display:flex;flex-wrap:wrap;gap:8px}
-.chrome-a{display:inline-flex;align-items:center;text-decoration:none;color:var(--text-primary)}
-.chrome-a.primary{color:var(--void)}
 .chrome-vis{display:flex;flex-direction:column;gap:6px}
 .chrome-opt{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:10px 14px;border-radius:14px;border-color:var(--chrome-border);line-height:1.3}
 .chrome-opt[aria-checked="true"]{border-color:var(--ink);background:var(--chrome-hover);color:var(--ink)}
 .chrome-opt-n{font-weight:700}
-.chrome-opt-w,.chrome-small,.chrome-field-m,.chrome-tile-m{font:400 12px/1.4 var(--font-sans);color:var(--ink-soft);white-space:normal}
+.chrome-opt-w,.chrome-small,.chrome-field-m{font:400 12px/1.4 var(--font-sans);color:var(--ink-soft);white-space:normal}
 .chrome-opt[aria-checked="true"] .chrome-opt-w{color:inherit}
 .chrome-now{margin:0;font-size:13px;line-height:1.45}
 .chrome-note{margin:0;padding:9px 11px;border-radius:9px;background:var(--wash-peach);border:1px solid var(--wash-peach-border);font-size:13px;line-height:1.45}
@@ -830,21 +757,15 @@ dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100
 .chrome-field-t{font-family:var(--ts-font,inherit)}
 .chrome-field-m{font-weight:400}
 .chrome-field-t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.chrome-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;max-height:min(480px,60dvh);overflow:auto;padding:2px}
-.chrome-tile{display:flex;flex-direction:column;gap:4px;padding:10px 11px;border-radius:14px;border:1px solid var(--chrome-border);background:transparent;color:var(--ink);text-decoration:none;min-height:44px}
-.chrome-tile:hover,.chrome-tile:focus-visible{border-color:var(--ink);outline:none}
-.chrome-tile-w{font-size:13px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
-.chrome-tile-t{font-weight:650;font-size:13px}
-.chrome-kv{display:flex;flex-direction:column;gap:2px;font-size:13px}
-.chrome-dialog a:not(.btn):not(.chrome-tile){color:var(--accent-text)}
+.chrome-dialog a:not(.btn){color:var(--accent-text)}
 .menu>:is(.menu-label,.menu-sep){flex-shrink:0}
 html.tk-member :is(.proposal-btn,#btn-adopt-all,#act-adopt,#wire-arm-btn,.chat-action-drop,[data-action=chat-clear]){display:none!important}
 html.phone .chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),html.phone .chrome-dialog .chrome-x{min-height:44px}
-html.phone .chrome-dialog a:not(.btn):not(.chrome-tile){display:inline-flex;align-items:center;min-height:44px}
+html.phone .chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min-height:44px}
 .chrome-runner{display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-size:12px;color:var(--text-muted);white-space:nowrap}
 .chrome-runner i{width:7px;height:7px;border-radius:50%;background:var(--text-muted)}
 .chrome-runner.on i{background:#2e9d5b}
-@media (pointer:coarse){.chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),.chrome-dialog .chrome-x{min-height:44px}.chrome-dialog a:not(.btn):not(.chrome-tile){display:inline-flex;align-items:center;min-height:44px}}`;
+@media (pointer:coarse){.chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),.chrome-dialog .chrome-x{min-height:44px}.chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min-height:44px}}`;
 
 /**
  * Beside the Field's name, for its owner: which computer runs its Tinks that need one (the owner's runner,
@@ -920,7 +841,8 @@ const write = (k: string, v: unknown) => {
     // Storage unavailable: asked again next time.
   }
 };
-type Where = Record<string, { h: string; f: string }>;
+/** Where a browser thought went; `missing`: the files that did not go up (the browser copy still has them). */
+type Where = Record<string, { h: string; f: string; missing?: string[] }>;
 let moving = false;
 const signInBack = (field: string) => `/signin?back=${enc(`/app/?field=${field}`)}`;
 const signedIn = () => (me && me.name ? me.name : null);
@@ -933,7 +855,10 @@ function keepRows(close: () => void): HTMLElement[] {
   const name = signedIn();
   if (!name) return [row(SIGNED_OUT_LINE, () => location.assign(signInBack(field)))];
   const was = read<Where>(KEPT, {})[field];
-  if (was && was.h === name) return [row("In your account: open it", () => location.assign(`/@${enc(was.h)}/${enc(was.f)}`))];
+  if (was && was.h === name) return [
+    row("In your account: open it", () => location.assign(`/@${enc(was.h)}/${enc(was.f)}`)),
+    ...(was.missing?.length ? [row(`Send ${was.missing.length === 1 ? "the missing file" : "the missing files"} again`, () => void sendAgain(field))] : []),
+  ];
   return [row("Move to my account", () => void moveNow(name, field))];
 }
 
@@ -975,29 +900,64 @@ async function moveOne(name: string, field: string): Promise<string> {
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
   }
-  let missed = 0;
-  for (const id of filesOf(doc)) {
-    try {
-      const url = k.assetUrl(id);
-      if (!url) throw new Error("not here");
-      const blob = await (await fetch(url)).blob();
-      const buf = await blob.arrayBuffer();
-      const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map((b) => b.toString(16).padStart(2, "0")).join("");
-      const r = await fetch(`/api/live/${enc(name)}/${enc(made.field)}/files/${enc(id)}`, { method: "PUT", body: buf, headers: { "content-type": blob.type || "application/octet-stream", "x-sha256": sha } });
-      if (!r.ok) throw new Error(String(r.status));
-    } catch {
-      missed++;
-    }
-  }
+  const missed = await sendFiles(name, made.field, filesOf(doc));
   const now = docOf(field);
-  if (missed || !now || now.revision !== doc.revision) {
+  if (missed.length || !now || now.revision !== doc.revision) {
     // Not a move: the browser copy stays (nothing is lost), and its menu opens the copy in the account.
-    write(KEPT, { ...read<Where>(KEPT, {}), [field]: { h: name, f: made.field } });
-    return missed ? `kept:${missed}` : "kept:0";
+    write(KEPT, { ...read<Where>(KEPT, {}), [field]: { h: name, f: made.field, ...(missed.length ? { missing: missed } : {}) } });
+    return missed.length ? `kept:${missed.length}` : "kept:0";
   }
   write(MOVED, { ...read<Where>(MOVED, {}), [field]: { h: name, f: made.field } });
   await k.engine.request("app_sync", { action: "delete_field", field });
   return "moved";
+}
+
+/** Puts these files of this browser into the cloud thought, each tried three times; returns the ones that did not go up. */
+async function sendFiles(name: string, to: string, ids: string[]): Promise<string[]> {
+  const missed: string[] = [];
+  for (const id of ids) {
+    for (let t = 0; ; t++) {
+      try {
+        const url = keepHost!.assetUrl(id);
+        if (!url) throw new Error("not here");
+        const blob = await (await fetch(url)).blob();
+        const buf = await blob.arrayBuffer();
+        const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map((b) => b.toString(16).padStart(2, "0")).join("");
+        const r = await fetch(`/api/live/${enc(name)}/${enc(to)}/files/${enc(id)}`, { method: "PUT", body: buf, headers: { "content-type": blob.type || "application/octet-stream", "x-sha256": sha } });
+        if (!r.ok) throw new Error(String(r.status));
+        break;
+      } catch {
+        if (t === 2) {
+          missed.push(id);
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 800 * (t + 1)));
+      }
+    }
+  }
+  return missed;
+}
+
+/** Which files did not go up, as a person knows them: "the picture “Beach day”", "a sound". */
+function missingWords(field: string, ids: string[]): string {
+  const doc = docOf(field);
+  const names = ids.slice(0, 3).map((id) => {
+    const card = doc?.cards.find((c) => c.meta?.attachments?.some((a) => a.assetId === id));
+    const face = faceOf(card ? { ...card, meta: { ...card.meta, attachments: card.meta!.attachments!.filter((a) => a.assetId === id) } } : null);
+    const what = { picture: "picture", sound: "sound", video: "clip" }[face.kind as string] ?? "file";
+    return face.words && face.words.toLowerCase() !== what ? `the ${what} “${face.words}”` : `a ${what}`;
+  });
+  return names.join(", ") + (ids.length > 3 ? ` and ${ids.length - 3} more` : "");
+}
+
+/** Its files that did not go up, sent again from this browser's copy. */
+async function sendAgain(field: string): Promise<void> {
+  const k = keepHost!, was = read<Where>(KEPT, {})[field];
+  if (!was?.missing?.length) return;
+  k.toast("Sending them again…");
+  const left = await sendFiles(was.h, was.f, was.missing);
+  write(KEPT, { ...read<Where>(KEPT, {}), [field]: { h: was.h, f: was.f, ...(left.length ? { missing: left } : {}) } });
+  k.toast(left.length ? `Still not sent: ${missingWords(field, left)}. They stay in this browser's copy; try again later from this menu.` : "Every file is in your account now.");
 }
 
 /** The ones that can move now: this browser's own Fields with something in them, not moved or kept already. */
@@ -1032,23 +992,30 @@ async function moveAll(): Promise<void> {
   moving = true;
   const current = k.field();
   let movedN = 0, keptN = 0;
+  const keptFields: string[] = [];
   try {
     for (const { field } of todo) {
       const r = await moveOne(name, field);
       if (r === "moved") movedN++;
-      else if (r.startsWith("kept:")) keptN++;
+      else if (r.startsWith("kept:")) (keptN++, r !== "kept:0" && keptFields.push(field));
     }
   } finally {
     moving = false;
   }
   const parts = [
     movedN ? `Moved ${plural(movedN, "thought")} into your account.` : "",
-    keptN ? `${plural(keptN, "thought")} copied, but not every file came along: the browser copy stays.` : "",
+    keptN ? `${plural(keptN, "thought")} copied, but not every file came along. ${keptFields.map(keptLine).join(" ")}` : "",
   ].filter(Boolean);
   if (parts.length) k.toast(parts.join(" "));
   const there = read<Where>(MOVED, {})[current];
   // The open Field moved: it opens in the account. Else the page reads its Fields again (the list changed).
   window.setTimeout(() => (there ? location.replace(`/@${enc(there.h)}/${enc(there.f)}`) : movedN && location.reload()), parts.length ? 2500 : 0);
+}
+
+/** What did not go up, plainly: which files, that this browser's copy still has them, and where to try again. */
+function keptLine(field: string): string {
+  const ids = read<Where>(KEPT, {})[field]?.missing ?? [];
+  return `In your account, but ${missingWords(field, ids)} did not go up. This browser's copy still has ${ids.length === 1 ? "it" : "them"}: open it here and choose Send ${ids.length === 1 ? "the missing file" : "the missing files"} again in its menu (its name, at the top).`;
 }
 
 /** Move to my account, for one Field still in this browser. */
@@ -1060,7 +1027,7 @@ async function moveNow(name: string, field: string): Promise<void> {
     const to = read<Where>(MOVED, {})[field]!;
     return location.assign(`/@${enc(to.h)}/${enc(to.f)}`);
   }
-  if (r.startsWith("kept:")) return k.toast(r === "kept:0" ? "It changed while it moved: the browser copy stays, and a copy is in your account." : `Copied, but ${plural(Number(r.slice(5)), "file")} did not come along: the browser copy stays.`);
+  if (r.startsWith("kept:")) return k.toast(r === "kept:0" ? "It changed while it moved: the browser copy stays, and a copy is in your account." : keptLine(field));
   k.toast(r);
 }
 
@@ -1089,6 +1056,62 @@ function openMoved(field: string): void {
   });
 }
 
+// ---- the Desk's touches and the avatar's dot (the service's CONTRACT section 33) ----
+
+/** The bell's number (GET /api/bell: the person's own choice of what counts), as last asked. */
+let news = 0;
+let newsAt = 0;
+/**
+ * The avatar's dot: on the top left (an element marked data-tinking-avatar, else the first button there), with its
+ * label saying how many. Never a number in a thought: only the dot.
+ */
+function drawNews(): void {
+  const el = document.querySelector<HTMLElement>("[data-tinking-avatar]") ?? document.getElementById("tink-btn");
+  if (!el) return;
+  el.classList.toggle("chrome-has-news", news > 0);
+  if (el.hasAttribute("data-tinking-avatar")) el.setAttribute("aria-label", news ? `Menu, ${news} new ${news === 1 ? "notification" : "notifications"}` : "Menu");
+  else if (news) el.setAttribute("aria-description", `${news} new ${news === 1 ? "notification" : "notifications"}`);
+  else el.removeAttribute("aria-description");
+}
+async function askNews(): Promise<void> {
+  if (me === false) return;
+  newsAt = Date.now();
+  try {
+    const r = await fetch("/api/bell", { credentials: "same-origin", cache: "no-store" });
+    if (!r.ok) return;
+    const j = (await r.json()) as { n?: number };
+    news = Math.max(0, Math.floor(Number(j.n) || 0));
+    drawNews();
+  } catch {
+    // Asked again when the page comes back.
+  }
+}
+/** This thought was touched (opened, left, a Tink in it): the Desk's order and the hold, at the Tink selected. */
+function touchDesk(beacon: boolean): void {
+  const hx = host;
+  if (!hx || !hx.info.role || hx.info.role === "viewer" || me === false) return;
+  const cardId = hx.picked?.() ?? null;
+  const body = JSON.stringify({ handle: hx.live.h, field: hx.live.s, ...(cardId ? { cardId } : {}) });
+  try {
+    if (beacon && navigator.sendBeacon) navigator.sendBeacon("/api/desk/touch", new Blob([body], { type: "application/json" }));
+    else void fetch("/api/desk/touch", { method: "POST", credentials: "same-origin", keepalive: true, headers: { "content-type": "application/json" }, body }).catch(() => {});
+  } catch {
+    // The Desk keeps its last touch.
+  }
+}
+function watchDesk(): void {
+  touchDesk(false);
+  void askNews();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") touchDesk(true);
+    else if (Date.now() - newsAt > 60_000) void askNews();
+  });
+  window.addEventListener("pagehide", () => touchDesk(true));
+  window.setInterval(() => {
+    if (document.visibilityState === "visible") void askNews();
+  }, 300_000);
+}
+
 export function registerChrome(): void {
   if (window.__tinkingChrome) return;
   const style = document.createElement("style");
@@ -1098,6 +1121,7 @@ export function registerChrome(): void {
     setup(x) {
       host = x;
       void whoAmI();
+      watchDesk();
       if (x.info.role === "collab") void fetchSocial();
       drawStatus();
       runnerLine();

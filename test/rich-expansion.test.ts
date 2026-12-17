@@ -299,6 +299,17 @@ describe("Wave 2: 3D .glb Models, Freehand Sketch, Field Portals, and Code Synta
       assert.equal(store.loadReadOnly("main").strokes, undefined);
       store.undo("main");
       assert.equal(store.loadReadOnly("main").strokes?.length, 2);
+
+      // Several strokes changed at once (a selection moved, grown or recoloured) are one change, one Undo; a group mark is kept.
+      store.putStrokes("main", [
+        { id: "ink_1", c: "#dc2626", w: 4.5, pts: [20, 22, 50, 65, 100, 70], g: "g_one" },
+        { id: "ink_2", c: "#dc2626", w: 2.5, pts: [130, 110, 190, 150], g: "g_one" },
+      ]);
+      const moved = store.loadReadOnly("main").strokes ?? [];
+      assert.deepEqual(moved.map((x) => [x.id, x.c, x.g, x.pts[0]]), [["ink_1", "#dc2626", "g_one", 20], ["ink_2", "#dc2626", "g_one", 130]]);
+      store.undo("main");
+      assert.deepEqual((store.loadReadOnly("main").strokes ?? []).map((x) => [x.c, x.g]), [["#2563eb", undefined], ["#d97706", undefined]]);
+      assert.throws(() => store.putStrokes("main", []), /1 to 400/);
     });
   });
 

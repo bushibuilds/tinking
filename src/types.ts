@@ -535,6 +535,8 @@ export interface FieldStroke {
   w: number;
   /** Interleaved world coordinates [x0, y0, x1, y1, ...]. */
   pts: number[];
+  /** Strokes drawn in one go share it: a tap on one selects them all. */
+  g?: string;
 }
 
 /**

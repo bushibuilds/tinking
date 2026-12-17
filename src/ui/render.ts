@@ -56,6 +56,7 @@ import {
   computeDraftWirePath,
   computeWireCurve,
   effectiveCardWidth,
+  wordFit,
   evalCubicBezier,
   evalCubicTangent,
   type Point2D,
@@ -471,6 +472,8 @@ export interface RenderHandlers {
   onOpenLightbox: (src: string, caption: string) => void;
   onOpenDocPreview: (att: AttachmentItem, downloadUrl: string | null) => void;
   onMediaLayoutChange?: (cardId: string) => void;
+  /** The owner puts a file that never arrived into its Tink again (absent where nothing may be changed). */
+  onAddAgain?: (cardId: string, att: AttachmentItem) => void;
   onCancelCard: (cardId: string) => void;
   onRunCard: (cardId: string) => void;
   onResetSession: (cardId: string) => void;
@@ -1103,12 +1106,18 @@ export function getMountedBoxEl(boxId: string): HTMLElement | null {
   return mountedBoxes.get(boxId)?.el ?? null;
 }
 
+/**
+ * The arrowhead: its tip just inside the Tink's edge, touching its dot, pointing straight in (a line always arrives square to the side it
+ * reaches), 17 long and 16 wide at any zoom, thickness or curve. The line stops 11 inside it (lineD), so no
+ * line shows past the head or beside its tip.
+ */
 function arrowPath(curve: WireCurveResult): string {
-  const from = curve.p2.x === curve.p3.x && curve.p2.y === curve.p3.y ? curve.p0 : curve.p2;
-  const len = Math.hypot(curve.p3.x - from.x, curve.p3.y - from.y) || 1;
-  const ux = (curve.p3.x - from.x) / len, uy = (curve.p3.y - from.y) / len;
-  const tx = curve.p3.x + ux * 2, ty = curve.p3.y + uy * 2, bx = tx - ux * 17, by = ty - uy * 17;
+  const ux = -curve.n1.x, uy = -curve.n1.y, tx = curve.p3.x + ux * 3, ty = curve.p3.y + uy * 3, bx = tx - ux * 17, by = ty - uy * 17;
   return `M${tx.toFixed(1)} ${ty.toFixed(1)}L${(bx - uy * 8).toFixed(1)} ${(by + ux * 8).toFixed(1)}L${(bx + uy * 8).toFixed(1)} ${(by - ux * 8).toFixed(1)}Z`;
+}
+/** The line's own path: the wire's, its last point drawn back 11 inside the arrowhead. */
+function lineD(curve: WireCurveResult): string {
+  return curve.d.replace(/-?[\d.]+,? -?[\d.]+\s*$/, `${(curve.p3.x + curve.n1.x * 11).toFixed(1)} ${(curve.p3.y + curve.n1.y * 11).toFixed(1)}`);
 }
 
 function buildWireGroupElement(
@@ -1140,7 +1149,7 @@ function buildWireGroupElement(
 
   const path = document.createElementNS(ns, "path");
   path.setAttribute("class", "wire-path");
-  path.setAttribute("d", curve.d);
+  path.setAttribute("d", lineD(curve));
   path.setAttribute("stroke", isUnarmed ? "var(--warning)" : meta.colorVar);
 
   // The arrowhead is a plain triangle on the end of the line. (An SVG marker is redrawn by Safari
@@ -1254,7 +1263,7 @@ export function updateIncidentWireDom(
     if (existing) {
       if (existing.sig.startsWith(`${curve.d}|${curve.blocked ? "b" : ""}|`)) continue;
       const paths = existing.g.querySelectorAll("path:not(.wire-arrow)");
-      for (let i = 0; i < paths.length; i++) paths[i].setAttribute("d", curve.d);
+      for (let i = 0; i < paths.length; i++) paths[i].setAttribute("d", paths[i].classList.contains("wire-path") ? lineD(curve) : curve.d);
       const badgeG = existing.g.querySelector<SVGGElement>(".wire-badge-group");
       if (badgeG) badgeG.setAttribute("transform", `translate(${badgePos.x}, ${badgePos.y})`);
       const arrow = existing.g.querySelector(".wire-arrow");
@@ -1635,6 +1644,48 @@ function buttonDest(link: ButtonLink | null, state: RenderState): string {
   if (link.kind === "field") return /^f-[0-9a-f]{10}$/.test(link.to) ? "Another thought" : `Thought ${link.to}`;
   const c = state.snapshot.doc.cards.find((x) => x.id === link.id);
   return `Tink ${(c?.text.split("\n")[0] ?? link.id).slice(0, 40)}`;
+}
+
+let fitCtx: CanvasRenderingContext2D | null | undefined;
+const fitLook = new Map<string, { font: string; up: boolean; ls: number; around: number }>();
+/**
+ * A Tink holds its words: they wrap first; a word wider than the Tink makes it grow to fit (effectiveCardWidth,
+ * up to a limit), and past that the word breaks. Measured once per drawn content, before it is shown. True when it changed.
+ */
+function fitWords(el: HTMLElement, card: Card): boolean {
+  const had = wordFit.get(card.id) ?? 0;
+  if (el.querySelector("textarea")) return false; // while it is written in, it keeps the width it had
+  const size = card.meta?.textStyle?.size ?? 13.5;
+  // A link breaks at the default size, as it always has; one the person made bigger grows the Tink like a word.
+  const skip = (w: string) => /^\[\[/.test(w) || (size < 17 && /^(?:[a-z]+:|www\.)/i.test(w));
+  // Its words as written (markdown marks off), the longest few: no layout is read for them.
+  const words = card.text.split(/\s+/).map((w) => w.replace(/^[#>*_~`-]+|[*_~`]+$/g, "")).filter((w) => w && !skip(w)).sort((a, b) => b.length - a.length).slice(0, 5);
+  let need = 0;
+  const t = (words[0]?.length ?? 0) * size * 0.75 + 30 > (card.w || 240) && el.classList.contains("kind-idea") && !el.querySelector(".fw-media") ? el.querySelector<HTMLElement>(".tk-btn") ?? el.querySelector<HTMLElement>(".card-body") : null;
+  if (t && (fitCtx ??= document.createElement("canvas").getContext("2d"))) {
+    // The face and what is around the words, read once for each look (the style and the kind of part).
+    const key = `${t.className}|${JSON.stringify(card.meta?.textStyle ?? null)}`;
+    let m = fitLook.get(key);
+    if (!m) {
+      if (!el.offsetWidth) return false; // not laid out yet: measured when it is
+      const cs = getComputedStyle(t);
+      m = {
+        font: `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`,
+        up: cs.textTransform === "uppercase",
+        ls: parseFloat(cs.letterSpacing) || 0,
+        // The Tink's own padding and borders, and a button's.
+        around: el.offsetWidth - t.clientWidth + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + (card.meta?.textStyle?.bg ? size * 0.8 : 2),
+      };
+      fitLook.set(key, m);
+    }
+    fitCtx.font = m.font;
+    for (const w of words) need = Math.max(need, fitCtx.measureText(m.up ? w.toUpperCase() : w).width + m.ls * w.length);
+    need = Math.ceil(need + m.around);
+  }
+  // Its width without the fit (read on the Tink itself: a copy would read every field it has).
+  wordFit.delete(card.id);
+  if (need > effectiveCardWidth(card)) wordFit.set(card.id, need);
+  return (wordFit.get(card.id) ?? 0) !== had;
 }
 
 function applyCardTextStyle(el: HTMLElement, ts: TextStyle | undefined): void {
@@ -2648,6 +2699,27 @@ function keepVideos(old: HTMLElement, el: HTMLElement): void {
   }
 }
 
+/**
+ * A picture, sound, clip or file the Tink names that never arrived. Its owner reads so, with Add it again (a file
+ * picked goes into the same Tink, in the same place and size); anyone else sees a quiet empty face.
+ */
+function notArrived(card: Card, att: AttachmentItem, handlers: RenderHandlers): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "fw-media fw-gone";
+  if (!handlers.onAddAgain || (__SITE__ && LIVE && isMember())) return wrap;
+  const what = att.kind === "image" ? "picture" : att.kind === "video" ? "clip" : att.kind === "audio" ? "sound" : "file";
+  const again = document.createElement("button");
+  again.type = "button";
+  again.className = "mini-btn";
+  again.textContent = "Add it again";
+  again.addEventListener("click", (e) => (e.stopPropagation(), handlers.onAddAgain!(card.id, att)));
+  const say = document.createElement("p");
+  say.className = "fw-missing";
+  say.textContent = `This ${what} didn't arrive.`;
+  wrap.append(say, again);
+  return wrap;
+}
+
 function mediaImg(cls: string, src: string, alt: string, card: Card, handlers: RenderHandlers): HTMLImageElement {
   const img = document.createElement("img");
   img.className = cls;
@@ -3163,13 +3235,22 @@ function renderMediaSegments(
   for (const att of attachments) {
     const is3dAtt = att.kind === "model3d" || /\.(?:glb|gltf)$/i.test(att.name);
     if (framelessMediaOnly && att.kind !== "image" && att.kind !== "video" && !is3dAtt) continue;
+    const before = stack.childElementCount;
+    queueMicrotask(() => {
+      // A file the Tink names that never arrived (its address answers nothing): the calm state, not a broken picture.
+      for (const seg of [stack.children[before]].filter(Boolean) as HTMLElement[]) {
+        const m = seg.querySelector<HTMLImageElement | HTMLMediaElement>("img.fw-media-img, video, audio");
+        // Only a file its address does not have (404); one that is there but will not play keeps its player.
+        m?.addEventListener("error", () => {
+          const u = m.currentSrc || m.src;
+          if (/^https?:|^\//.test(u)) void fetch(u, { method: "HEAD" }).then((r) => r.status === 404 && seg.isConnected && seg.replaceWith(notArrived(card, att, handlers)), () => {});
+        }, { once: true });
+      }
+    });
     const url = handlers.resolveAssetUrl(att.assetId);
 
     if (att.missing) {
-      const wrap = document.createElement("div");
-      wrap.className = "fw-media";
-      wrap.innerHTML = `<div class="fw-missing">${att.kind === "image" ? "picture" : att.kind === "video" ? "video" : "file"} not included</div>`;
-      stack.appendChild(wrap);
+      stack.appendChild(notArrived(card, att, handlers));
     } else if (att.kind === "image" || att.kind === "video") {
       if (!url) {
         const wrap = document.createElement("div");
@@ -3769,7 +3850,7 @@ function renderChatCard(
   });
   controls.appendChild(focusBtn);
 
-  const needsComputer = Boolean(state.needsInstall) && !isProposal;
+  const needsComputer = __SITE__ && Boolean(state.needsInstall) && !isProposal;
   if (needsComputer) head.appendChild(needsInstallStamp(card.id));
   head.appendChild(controls);
   el.appendChild(head);
@@ -4166,7 +4247,7 @@ export function renderCards(
       } else if (kind === "chat") {
         el.style.height = `${Math.max(card.h || 500, 240)}px`;
         renderChatCard(el, card, parsed, trust, isProposal, isFocused, state, handlers);
-        if (held) heldLine(el, held);
+        if (__SITE__ && held) heldLine(el, held);
         appendFourSidePorts(el, card.id, snapSide, sourceSide);
         appendCardResizeHandles(el, card.id);
         if (existing) replaceTink(existing.el, el);
@@ -4276,7 +4357,7 @@ export function renderCards(
           handlers.onFollowButton?.(card.id);
         });
         el.append(face, go);
-        if (held) heldLine(el, held);
+        if (__SITE__ && held) heldLine(el, held);
         appendFourSidePorts(el, card.id, snapSide, sourceSide);
         appendCardResizeHandles(el, card.id);
         if (existing) replaceTink(existing.el, el);
@@ -4371,7 +4452,7 @@ export function renderCards(
 
       // Stamps explain themselves through one shared popover (delegated in app.ts).
       const statusKey: CardStatus = isProposal && card.status === "idle" ? "blocked_trust" : card.status;
-      const needsComputer = Boolean(state.needsInstall) && !isProposal && runsOnComputer(kind, parsed);
+      const needsComputer = __SITE__ && Boolean(state.needsInstall) && !isProposal && runsOnComputer(kind, parsed);
       // Notes are quiet, except a note on the branch a `?` card did not take: it says SKIPPED.
       const stampLabel = needsComputer || (kind === "idea" && !isProposal && statusKey !== "skipped") ? undefined : STATUS_LABELS[statusKey];
       if (needsComputer) headRight.appendChild(needsInstallStamp(card.id));
@@ -4873,7 +4954,7 @@ export function renderCards(
         if (needsComputer) el.appendChild(installRow(handlers));
         if (__SITE__ && LIVE && needsComputer) liveComputer(el, card, handlers);
       }
-      if (held) heldLine(el, held);
+      if (__SITE__ && held) heldLine(el, held);
 
       // Inline Follow-Up Input on owner/adopted agent cards when ran or stale
       if (
@@ -5092,6 +5173,8 @@ export function renderCards(
   // Measure actual rendered heights ONLY on newly mounted / content-updated cards!
   for (let i = 0; i < newlyMounted.length; i++) {
     const { id, el } = newlyMounted[i];
+    const c0 = state.spatialIndex?.cardById.get(id);
+    if (c0 && fitWords(el, c0)) el.style.width = `${effectiveCardWidth(c0)}px`;
     if (el.offsetHeight > 0) {
       state.measuredCardHeights.set(id, el.offsetHeight);
       const c = state.spatialIndex?.cardById.get(id);

@@ -409,7 +409,7 @@ console.log(JSON.stringify(used));`;
       assert.equal(built.status, 0, built.stderr);
       const site = fs.readFileSync(path.join(siteDir, "index.html"), "utf8");
       // The visitor's page holds what only it has: the shared view and the engine in the page.
-      assert.ok(site.includes("This thought is not here. It may have been taken down."), "the site page's script was found");
+      assert.ok(site.includes("This thought is not here. It may be private, or it may have been taken down."), "the site page's script was found");
       const found: string[] = [];
       scriptsOf(local).forEach((s, i) => found.push(...problems(`canvas.html script ${i}`, s)));
       scriptsOf(site).forEach((s, i) => found.push(...problems(`site index.html script ${i}`, s)));

@@ -284,7 +284,7 @@ const FIELD_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
 /** Throws unless `id` is a plain, file-safe Field id (no dots, slashes or traversal). */
 export function assertFieldId(id: string): string {
   if (typeof id !== "string" || !FIELD_ID_RE.test(id)) {
-    throw new Error(`Not a valid Field id: ${JSON.stringify(id)}`);
+    throw new Error(`Not a valid thought id: ${JSON.stringify(id)}`);
   }
   return id;
 }
@@ -676,6 +676,7 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
         c: capStr(s.c, 24) || "#1e1e1c",
         w: clampNum(s.w, 1, 32),
         pts,
+        ...(str(s.g) && /^[a-zA-Z0-9_-]{2,48}$/.test(s.g) ? { g: s.g } : {}),
       });
     }
   }
@@ -3551,35 +3552,45 @@ export class FieldStore {
   }
 
   putStroke(fieldName: string, input: Partial<FieldStroke> & { pts: number[] }): FieldStroke {
+    return this.putStrokes(fieldName, [input])[0]!;
+  }
+
+  /** Strokes put at once (a move, a resize, a recolour or a copy of several): one change, one undo. */
+  putStrokes(fieldName: string, inputs: Array<Partial<FieldStroke> & { pts: number[] }>): FieldStroke[] {
+    if (!Array.isArray(inputs) || !inputs.length || inputs.length > 400) throw new Error("put_strokes takes 1 to 400 strokes");
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
-      const pts: number[] = [];
-      const rawPts = Array.isArray(input.pts) ? input.pts : [];
-      for (let i = 0; i + 1 < Math.min(rawPts.length, 4000); i += 2) {
-        const px = Number(rawPts[i]);
-        const py = Number(rawPts[i + 1]);
-        if (Number.isFinite(px) && Number.isFinite(py)) {
-          pts.push(Math.round(px * 2) / 2, Math.round(py * 2) / 2);
-        }
-      }
-      if (pts.length < 2) throw new Error("put_stroke requires at least one point");
-      const id =
-        typeof input.id === "string" && /^[a-zA-Z0-9_-]{2,48}$/.test(input.id)
-          ? input.id
-          : `ink_${Math.random().toString(36).slice(2, 10)}`;
-      const stroke: FieldStroke = {
-        id,
-        c: typeof input.c === "string" && input.c.trim() ? input.c.trim().slice(0, 24) : "#1e1e1c",
-        w: Math.max(1, Math.min(32, Number(input.w) || 4.5)),
-        pts,
-      };
       const list = doc.strokes ? [...doc.strokes] : [];
-      const existingIdx = list.findIndex((s) => s.id === id);
-      if (existingIdx >= 0) list[existingIdx] = stroke;
-      else list.push(stroke);
+      const out = inputs.map((input) => {
+        const pts: number[] = [];
+        const rawPts = Array.isArray(input.pts) ? input.pts : [];
+        for (let i = 0; i + 1 < Math.min(rawPts.length, 4000); i += 2) {
+          const px = Number(rawPts[i]);
+          const py = Number(rawPts[i + 1]);
+          if (Number.isFinite(px) && Number.isFinite(py)) {
+            pts.push(Math.round(px * 2) / 2, Math.round(py * 2) / 2);
+          }
+        }
+        if (pts.length < 2) throw new Error("put_stroke requires at least one point");
+        const id =
+          typeof input.id === "string" && /^[a-zA-Z0-9_-]{2,48}$/.test(input.id)
+            ? input.id
+            : `ink_${Math.random().toString(36).slice(2, 10)}`;
+        const stroke: FieldStroke = {
+          id,
+          c: typeof input.c === "string" && input.c.trim() ? input.c.trim().slice(0, 24) : "#1e1e1c",
+          w: Math.max(1, Math.min(32, Number(input.w) || 4.5)),
+          pts,
+          ...(typeof input.g === "string" && /^[a-zA-Z0-9_-]{2,48}$/.test(input.g) ? { g: input.g } : {}),
+        };
+        const existingIdx = list.findIndex((s) => s.id === id);
+        if (existingIdx >= 0) list[existingIdx] = stroke;
+        else list.push(stroke);
+        return stroke;
+      });
       doc.strokes = list;
       this.writeDoc(doc, true, false);
-      return stroke;
+      return out;
     });
   }
 
@@ -6884,7 +6895,7 @@ export class FieldStore {
     assertFieldId(id);
     const title = to.trim().slice(0, 120);
     if (!title) throw new FieldRefusal("A thought needs a name.");
-    if (!this.fieldExists(id)) throw new Error(`No Field named ${id}.`);
+    if (!this.fieldExists(id)) throw new Error(`No thought named ${id}.`);
     const doc = withFieldLock(this.dataDir, id, () => {
       const d = this.load(id);
       d.title = title;
@@ -6898,7 +6909,7 @@ export class FieldStore {
     assertFieldId(fromId);
     const title = to.trim().slice(0, 120);
     if (!title) throw new FieldRefusal("A thought needs a name.");
-    if (!this.fieldExists(fromId)) throw new Error(`No Field named ${fromId}.`);
+    if (!this.fieldExists(fromId)) throw new Error(`No thought named ${fromId}.`);
     const toId = slugifyFieldName(title);
     assertFieldId(toId);
     if (this.hasRunInProgress(fromId)) {
@@ -6963,7 +6974,7 @@ export class FieldStore {
   /** Copies a Field. Sessions and run state are not copied; the copy starts quiet. */
   duplicateField(fromId: string, to?: string): { id: string; title: string; doc: FieldDocument } {
     assertFieldId(fromId);
-    if (!this.fieldExists(fromId)) throw new Error(`No Field named ${fromId}.`);
+    if (!this.fieldExists(fromId)) throw new Error(`No thought named ${fromId}.`);
     const src = this.loadReadOnly(fromId);
     const title = (to?.trim() || `${src.title || src.name} copy`).slice(0, 120);
     const toId = this.uniqueFieldId(title);
@@ -7069,7 +7080,7 @@ export class FieldStore {
         if (!this.hasAsset(att.assetId)) att.missing = true;
       }
     }
-    let title = oneLineText(src.title || nameHint || src.name || "").slice(0, 120) || "Imported Field";
+    let title = oneLineText(src.title || nameHint || src.name || "").slice(0, 120) || "Imported thought";
     const id = this.uniqueFieldId(title);
     assertFieldId(id);
     const n = id.match(/-(\d+)$/);
@@ -7091,7 +7102,7 @@ export class FieldStore {
    */
   deleteField(id: string): { trashedTo: string; next: string } {
     assertFieldId(id);
-    if (!this.fieldExists(id)) throw new Error(`No Field named ${id}.`);
+    if (!this.fieldExists(id)) throw new Error(`No thought named ${id}.`);
     const trashDir = path.join(this.dataDir, "trash");
     fs.mkdirSync(trashDir, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -7266,7 +7277,7 @@ export class FieldStore {
   }
 
   seedDemo(fieldName = "main", opts: { paused?: boolean } = {}): FieldDocument {
-    if (__SITE__) throw new Error("No demo in the site build: its hello Field stands in for it.");
+    if (__SITE__) throw new Error("No demo in the site build: its hello thought stands in for it.");
     return withFieldLock(this.dataDir, fieldName, () => {
       const safe = sanitizeFieldName(fieldName);
       const now = new Date().toISOString();
