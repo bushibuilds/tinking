@@ -1,65 +1,85 @@
 ---
-title: The Collective
-summary: A dotless open void of frameless Anchor Tinks — shuffle with Doom Dice, glide with thumb-fidget physics, reflect in You, and tap any thought to teleport into its Field.
-order: 20
-section: The Collective & Tinkers
+title: Wander the Collective
+summary: The home page of everyone's public thoughts. Now, Following, Collections, search, the dice, re-tinking a Tink, following its path, a thought's Story, and your taste.
+order: 12
+section: Start
 ---
 
-# The Collective
+# Wander the Collective
 
-Most social platforms dress every idea in the same uniform: a boxed card, an avatar circle, a timestamp, and a row of anxious numbers begging to be tapped. Before you have even read the thought, the numbers tell you what to think of it.
+The Collective is Tinking's home page, at [tinking.app](https://tinking.app/). It is one big canvas of public Tinks: each is the anchor of someone's thought. Drag to look around; **tap a Tink to step inside its thought**. **←** brings you back to where you were.
 
-Tinking replaces the timeline with **[the Collective](https://tinking.app/collective)**: an open, dotless 2D void (`#000000` black or `#ffffff` white) where pure, frameless **Anchor Tinks** from **Tinkers** (`/@handle`) form a living artistic collage across time — **with zero card frames, zero boxes, and zero social-media counters on the outer canvas**.
+## Now, Following, Collections
 
-## Top navigation: `All Time · Following · Now · You` + Search
+The tabs at the top:
 
-At the top of [tinking.app/collective](https://tinking.app/collective):
+- **Now**: everyone's public thoughts, the ones with the most recent life nearest the middle. Life is a change to the thought, or other people's upvotes, comments and re-tinks in the last two days. New public Tinks arrive while you watch; when many come at once, a pill says how many (**3 new ↑**) and places them when you tap it. Your own public Tink appears at once.
+- **Following**: the same, from people you follow. Following nobody yet, it suggests **Tinkers to follow**.
+- **Collections**: "Collections people made of Tinks they love", last changed first.
 
-- **`All Time`:** Curiosity-weighted collage across the entire network, radiating outward from fresh active thoughts near `(0, 0)` into deeper time.
-- **`Following`:** Only public Anchor Tinks from **Tinkers** you follow.
-- **`Now`:** Pure temporal arrival order — the newest thoughts at the heart of the canvas.
-- **`You`:** Your personal reflection and capture space right inside the Collective. Filter across **All Your Tinks**, **Private**, **Public**, **Voice & Video**, and your **[Collections](forking-and-profiles.md)** — so sitting down in the evening to revisit a fleeting voice memo or hunch from earlier in the day and opening it as a full Field takes one tap.
-- **Search (top right):** Instant live search across **`@tinkers`**, **Tinks**, and **Collections**, jumping directly to any Tinker's profile, Collection, or Field.
+## Search
 
-## Bottom dock: `Profile · Tink · Dice` (`Doom Dice`)
+Press **Search** and type at least two letters in **Search Tinks and people**. It finds public Tinks (and, when you are signed in, your own private ones), newest first, and lists matching **Tinkers** and **Collections** above them. Pictures are found by their file name. **Everyone**, **People** and **AI** narrow it to Tinks made by people or by an AI; **✕** clears the search.
 
-The Collective's bottom dock holds three focused actions (`Theme` and `Docs` live quietly inside `Profile → Settings` so the canvas stays uncluttered):
+## Roll the dice
 
-1. **`Profile` (left):** Opens your recognizable account and profile at `/@<handle>` (`Tinks`, `Collections`, `Spatial Git`, `Upvoted`, `Private`, and `Settings`).
-2. **`Tink` (centre hero):** Opens **Fleeting-Moment Anchor Tink Capture** immediately ([Your First Tink & Fleeting Capture](start.md)) — built to catch a thought in bed, with your kids, or parked in the car via text, webpage link, one-tap **Voice Note**, **Selfie / Camera Video**, or **Photo / File**, always **Private by default** unless you switch it to **Public**.
-3. **`Dice` (right — Doom Dice):** Lazy, zero-scroll serendipity. Tapping **Dice** tumbles the die (`doomDice`) and deals a fresh spatial slice of the Collective straight onto your screen — all the pleasure of discovering one more strange thought, without an endless vertical conveyor belt.
+The dice in the corner (**Roll the dice**) deal a fresh mix: the same Tinks laid out anew, and the view flies to one of them. While you are searching, a roll flies to a random match instead. Throw them, tap them, or press Enter.
 
-## Full-contrast collage, thumb-fidget physics & 1-click teleportation
+Inside a thought the corner holds a toy instead, a **Spinner** or a **Butterfly**, to play with while you think. A long press (or the Up and Down arrows) swaps one for the other. **Settings** → **Fidgets** moves them: **Fidget position** is **Right**, **Left** or **Off**, and **Toy in a thought** picks the toy. With them off, **Roll the dice** is in the menu.
 
-- **Frameless, full-contrast Anchor Tinks:** Every Anchor Tink floats directly on the dotless canvas with **no card background, no border frame, and no hover colour-fade or dimming**. Naked display typography, bright archival photography, hand-drawn ink sketches, equations, voice waveforms, and compact `/compute` tables share the space at full crisp contrast.
-- **Thumb-fidget panning:** Dragging across `/collective` on a phone never accidentally clicks or focuses the Tink your thumb landed on. Panning glides with inertial momentum while nearby Tinks gently deflect a few pixels with tactile spring physics and settle back into place — firing a teleport **only** on an intentional stationary tap (`< 5px`).
-- **Tap any Tink to teleport into its Field:** Clicking or tapping an Anchor Tink warps you straight into that Tinker's full Field (`/@<handle>/<field>`), centered on that Anchor Tink among all its connected notes, wires, and sources. One tap on **`←`** brings you right back where you were.
+## A Tink's sheet
 
-All social actions — seeing `@handle`, **Follow**, **Upvotes (`▲`)**, **Comments**, **Live Collaborations**, and **Spatial Git Forking** — live quietly inside the visited Field's chrome ([Inside a World: Collaborations, Upvotes & Adopt](participate.md)).
+Press and hold a Tink on the Collective (on a computer, the **⋯** that appears when you point at it) for its sheet:
 
-## Curiosity gravity (without vanity scoreboards)
+- **Re-tink**: below.
+- **Open**: step into its thought, as a tap does.
+- **Near this**: up to 8 thoughts linked to this one, each with its reason: "Re-tinked together", "Upvoted by the same 3 people", "Shares the words …". The arrow on each goes deeper; **Back** walks out.
+- **Paths**: where this Tink has travelled. Below.
+- **Copy link to this Tink**.
+- **More like this** and **Less like this**: [your taste](#your-taste).
 
-Stripping public counters off `/collective` defeats herd-mentality clout chasing. Behind the scenes, Tinking's non-advertising placement engine arranges *All Time* around genuine curiosity:
+The sheet also says who made it and why it is where it is, such as "On Now: changed 2 h ago · 3 upvotes · re-tinked 5 times".
 
-1. **Teleports & stay depth:** Did Tinkers who tapped the Anchor Tink stay to explore the Tinks and wires inside its Field?
-2. **Spatial Git forks (`Make it yours` & single-Tink forks):** Did this thought inspire another Tinker to fork it into a Field of their own?
-3. **Approved & live collaborations:** Did visitors build new Tinks onto that Field alongside its author?
-4. **Inside-Field upvotes & calm ratio:** Upvotes and comments left *after* stepping inside the world, tempered by an anti-rage-bait calm ratio so heated argument threads without real Field exploration never crowd `(0, 0)` — and **Tinking Plus** (`$8/mo` or `$80/yr`) carries **zero placement boost**.
+## Re-tink
 
-Play with the gravity intuition below — even if `loud-bait` collects raw reactions, `moth-sketch` sits closer to the heart of the Collective because Tinkers actually teleport in and fork it:
+Re-tinking takes a Tink somewhere of yours, and the Tink remembers where it came from. Press **Re-tink** (on a Tink's sheet, at the bottom of a public thought, or **Re-tink…** in a Tink's **⋯** menu). You need to be signed in. Then choose:
 
-```field
---- tinks
-/data
-| anchor | teleports | forks | collabs | upvotes |
-| --- | --- | --- | --- | --- |
-| loud-bait | 3 | 0 | 0 | 55 |
-| moth-sketch | 24 | 5 | 3 | 9 |
---- gravity
-/compute
-map pull = upvotes + (teleports * 4) + (forks * 12) + (collabs * 15)
-sort -pull
-template {{anchor}} -> collective pull {{pull}}
----
-tinks -> gravity
-```
+- **Keep on my Desk**: "A private thought of your own."
+- **Into one of my thoughts**: pick one under **Into which thought?**. It opens with the Tink in it: "Re-tinked here. Drag it where it belongs." Press **Done**, or **Undo**.
+- **Into a collection**: tick a collection, or make one (**Title**, **Private** or **Public**, **Make it and add**).
+- **Copy all N Tinks instead**: the whole thought, as a private thought of yours.
+
+The copy is marked "Re-tinked from @name". If it can run (a table, a sum, an AI question), it waits for your **Adopt** ([Trust](trust.md)). **Undo** works for 24 hours. Only public Tinks can be re-tinked; you can re-tink 60 an hour.
+
+Inside your own thought, **Re-tink** in the dock (or **P**) brings in one of your own Tinks from another thought: **Re-tink a Tink here**, then **Search your Tinks**.
+
+The person whose Tink you re-tinked is told when it lands in a public place: "@you re-tinked your Tink into …". A private keep is never named; only once three or more people kept it are they told "Kept by 3 people".
+
+## Paths
+
+Every re-tink leaves a path. **Paths** on a Tink's sheet, or the "Re-tinked from @name" mark on a Tink in a thought, shows it:
+
+- **You are here**, and whether this is the original.
+- **Came from**: where it was re-tinked from.
+- **Went on to N places**: the public thoughts it was re-tinked into, 20 at a time. Tap one to follow the Tink there, and on from there.
+
+Only public thoughts on the Collective are listed. Your own private copies show to you alone, marked **Private**.
+
+## Story
+
+Every thought keeps its Story: how it grew, told in chapters. A chapter is one person's (or one AI's) changes, less than 10 minutes apart. Open **Story** from the thought's menu (or the **⋯** of a public thought, or **Its story** in a Tink's menu) and drag along **Chapters**, or press **Play**. **Close the story** returns to now.
+
+A Tink that was removed since that chapter shows faded. The owner and the people who edit with them can tap it and press **Bring it back**. A visitor sees only what the thought shows publicly now; removed Tinks are counted, never shown. A long story keeps its oldest days as a summary of what happened, without the thought as it was.
+
+## Your taste
+
+**More like this** and **Less like this** (on a Tink's sheet, or the **⋯** of a public thought) change only what you see:
+
+- **More like this** brings up to four nearby thoughts onto your Now, each saying why: "Near “…”, which you liked".
+- **Less like this** takes the thought off your Now and Following, and shows less of that person's others.
+
+Each says so ("You'll see more like this.") with **Undo**. **Settings** → **Your taste** lists both, each with **Remove**.
+
+## Follow people, find collections
+
+Tap a name to open a profile ([Your Desk, profile and notifications](desk.md#your-profile)) and press **Follow**. Their public thoughts then show on **Following**, and the menu at the top left (your picture, or **Menu**) has **Following** and **Explore collections**.

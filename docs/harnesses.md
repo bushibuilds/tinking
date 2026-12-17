@@ -2,12 +2,12 @@
 title: Claude Code, Codex and Antigravity
 summary: /claude, /codex and /agy run an AI Tink on one program you have installed; this is what each is started with.
 order: 33
-section: Your AI on Tinking
+section: Your AI
 ---
 
 # Claude Code, Codex and Antigravity
 
-`/claude`, `/codex` and `/agy` are `/ai` with the program named. Each starts a program you have installed on your computer, with the Tink's question and what it sees, and lays the answer on the Field as Tinks. Everything on [`/ai` and `/chat`](ai.md) applies: options, follow-ups, sessions, proposals. *(To connect your AI tool directly to your `tinking.app` cloud Fields over HTTP `/mcp` with zero local install, start at [Connect Your Own AI](intelligence.md).)*
+`/claude`, `/codex` and `/agy` are `/ai` with the program named. Each starts a program you have installed on your computer, with the Tink's question and what it sees, and lays the answer on the thought as Tinks. Everything on [`/ai` and `/chat`](ai.md) applies: options, follow-ups, sessions, proposals. To let your AI tool work on your thoughts at tinking.app instead, see [Connect a computer and an AI](intelligence.md).
 
 ```field
 --- spec
@@ -109,31 +109,23 @@ This Tink stops with ERROR: `Unknown model 'gpt-4' for harness 'claude'. Valid m
 
 ## Pictures and PDFs
 
-Pictures and PDFs on the Tinks the AI sees go with the prompt where the program can take them:
+Claude Code is shown pictures (PNG, JPEG, GIF, WebP) and reads PDFs from the run's own folder; Codex is shown pictures with `--image` and told PDFs by name; Antigravity is told both by name. The limits and labels are in [What an AI sees](ai-sees.md#pictures-and-pdfs).
 
-| Program | Pictures | PDFs |
-| --- | --- | --- |
-| Claude Code | shown (PNG, JPEG, GIF, WebP) | read from the run's own folder |
-| Codex | shown, with `--image` | named only |
-| Antigravity | named only | named only |
+## Tinking tools
 
-A run takes at most 8 pictures (5 MB in all, under 3.75 MB and 8,000 pixels a side each) and 4 PDFs. The prompt says what was attached, what was left out and why. A picture on a Tink you did not write is labelled as data. [What the AI sees](ai-sees.md) has the details.
-
-## Field tools
-
-| Program | How a run reaches the Field |
+| Program | How a run reaches the thought |
 | --- | --- |
-| Claude Code | a Tinking server started for this run only (named `tinking-run`), with the Field tools listed on [/ai and /chat](ai.md#what-the-ai-can-do-on-the-field), plus `WebSearch` and `WebFetch` |
+| Claude Code | a Tinking server started for this run only (named `tinking-run`), with the Tinking tools listed on [/ai and /chat](ai.md#what-the-ai-can-do-on-the-thought), plus `WebSearch` and `WebFetch` |
 | Codex | the Tinking server you installed in Codex, if any |
 | Antigravity | the Tinking server you installed in Antigravity, if any |
 
-A Claude Code run is refused every tool of a server named `tinking` (your own, if you installed one), so it reaches the Field only through its run's server, which knows which Tink is running and what it may see. When the prompt holds anything you did not write, the run also loses `field_add_link`, `field_attach_file`, `WebFetch` and `WebSearch`; the Tink says so once. See [Trust](trust.md).
+A Claude Code run is refused every tool of a server named `tinking` (your own, if you installed one), so it reaches the thought only through its run's server, which knows which Tink is running and what it may see. When the prompt holds anything you did not write, the run also loses `field_add_link`, `field_attach_file`, `WebFetch` and `WebSearch`; the Tink says so once. See [Trust](trust.md).
 
 Codex and Antigravity runs get no tools from Tinking. Whatever tools they have come from their own settings.
 
 ## tinking install
 
-`tinking install` puts Tinking's MCP server into a program, so you can work on your Fields from inside it, and so Codex and Antigravity runs can reach the Field. Claude Code runs started by a Tink do not need it.
+`tinking install` puts Tinking's MCP server into a program, so you can work on your thoughts from inside it, and so Codex and Antigravity runs can reach the thought. Claude Code runs started by a Tink do not need it.
 
 ```sh
 tinking install claude-code
@@ -154,7 +146,7 @@ Every target installs the same server: `node <path to tinking.mjs> mcp --harness
 | `gemini-cli` | prints a JSON block for `~/.gemini/settings.json`; writes nothing |
 | `all` | `antigravity`, `claude-code` and `cursor` as above, and prints the `claude-desktop` block |
 
-`agy` is not a target: use `antigravity`. Cursor, Windsurf, Claude Desktop and Gemini CLI have no slash command of their own on the Field; once installed, they work on it through the MCP server like any agent.
+`agy` is not a target: use `antigravity`. Cursor, Windsurf, Claude Desktop and Gemini CLI have no slash command of their own on the thought; once installed, they work on it through the MCP server like any agent.
 
 For the Codex target, `--print` changes nothing: it prints this, which you paste into `~/.codex/config.toml`:
 

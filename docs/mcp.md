@@ -1,20 +1,25 @@
 ---
-title: MCP Protocol Reference
+title: MCP tools
 summary: The MCP server's tools and instructions, word for word from the server, each with a real call and reply.
 order: 51
-section: Openness & Reference
+section: Reference
 ---
 
-# MCP Protocol Reference
+# MCP tools
 
-Tinking speaks MCP in two places: over HTTP in the cloud at `https://tinking.app/mcp` using a `Bearer tk_…` token from `tinking.app/@<handle>#ai` ([Connect Your Own AI](intelligence.md)), and locally on your computer via `tinking mcp` (`tinking install` for Claude Code, Codex, Antigravity and others). Everything an agent writes is marked as the agent's, and nothing runnable executes until a person adopts it ([Trust & Security Model](trust.md)).
+Tinking speaks MCP in two places:
+
+- **On your computer**, `tinking mcp` (put into your AI program with `tinking install`) works on the thoughts in `~/.tinking`. This page documents this server.
+- **At tinking.app**, `https://tinking.app/mcp` works on your thoughts there, with a `Bearer tk_…` token from **Connect AI** ([Connect a computer and an AI](intelligence.md)). It has the same tools for reading and writing a thought (`field_list`, `field_open`, `field_read`, `field_search`, `field_put_card`, `field_put_box`, `field_wire`, `field_batch`, `field_ask`, `field_add_link`, `field_tidy`, `field_backdrop`, `field_undo`, `field_redo`), and some of its own: `field_create`, `field_invite`, `field_invitation`, `field_story`, `field_story_state`, `collective_search`, `collective_profile`, `collective_near`, `collective_taste` and `notifications_list`. It has none of the tools that run Tinks or touch files on a computer. Each tool describes itself to your AI when it connects.
+
+The tools call a thought a **field**: the `field` argument is a thought's id. Everything an agent writes is marked as the agent's, and nothing that can run does so until a person adopts it ([Trust](trust.md)).
 
 The tool entries below are generated from the server's own tool list, and every reply on this page is the real reply of a server started by the docs build on an empty data folder. The calls run in order, so later calls see what earlier ones made. Where a reply names the data folder, it is written as `~/.tinking`.
 
-## How to work well on a Field
+## How to work well on a thought
 
 - Read first: `field_list`, `field_search`, `field_read`. Then write with `field_batch`: cards, boxes and wires in one call.
-- Keep Tinks short, one idea each. A person reads the Field first.
+- Keep Tinks short, one idea each. A person reads the thought first.
 - What you write is a proposal. Say what you made and ask the person to adopt it; do not try to make it run.
 - Read the Layout at the end of `field_read` and place new Tinks beside what they are about (`nearCardId`, `placement`), never on top of another.
 
@@ -156,7 +161,7 @@ field_duplicate {"field":"main","to":"supplies copy"}
 
 <!-- tool: field_open -->
 
-`field_open` shows the Field to the person, in a tool that can show an MCP App; in others it answers in text:
+`field_open` shows the thought to the person, in a tool that can show an MCP App; in others it answers in text:
 
 ```mcp
 field_open {"field":"main"}

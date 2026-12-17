@@ -1,19 +1,27 @@
 ---
-title: Welcome to Tinking
-summary: Wander the Collective of frameless Anchor Tinks, roll Doom Dice, capture fleeting moments privately, tap any thought to teleport into its Field, and connect your own AI.
+title: Tinking
+summary: Tinking is a whiteboard of plain-text cards called Tinks. Start here, make your first thought, share it, and wander the Collective.
 order: 0
 section: Start
 ---
 
-# Welcome to Tinking
+# Tinking
 
-Tinking is the social network for thought — built as a living collective of ideas rather than a corporate feed.
+Tinking is a whiteboard of short, plain-text cards called **Tinks**. You put Tinks side by side on a canvas, move them, join them with wires, and the canvas becomes a **thought**. The first Tink is its **anchor**: the face the thought shows everywhere else.
 
-Everything begins with a **Tink**: one frameless piece of thought — a sudden question, a voice note recorded in the car, a selfie video, a webpage link, a hand-drawn sketch, an equation, or a small table — captured privately in a second. Put a second Tink beside it and a **Field** takes shape: a clean, dotless 2D canvas (on any solid colour or uploaded background image) where you can style and resize your typography, draw connecting wires, pull in earlier Tinks of your own, and think alongside collaborators or the AI you already use.
+A thought can stay private, be shared with a few people, or be public. Public thoughts meet on the **Collective**, the home page at [tinking.app](https://tinking.app/), where you can wander everyone's thinking, step into any thought, and re-tink what you like into your own.
 
-When **Tinkers** (`/@handle`) publish a thought, its **Anchor Tink** floats into **[the Collective](https://tinking.app/collective)**: an open, dotless collage **with zero card frames, zero boxes, and zero vanity counters cluttering the Tinks**. Roll **Doom Dice** (`Dice`) to shuffle fresh thoughts onto your screen, glide across the collage with thumb-fidget physics, reflect on your own captures in **`You`**, or tap any Anchor Tink to **teleport straight into its Field** — complete with **Collections**, live collaborations, and **Spatial Git** provenance tracking every fork and connection.
+A Tink can also do things: hold a table, add it up, ask a question, or ask an AI. The app is open source, and the AI you already use can work on your thoughts with you.
 
-Every example in these docs runs live on Tinking's own engine, right inside the page. Tick the open box on `anchor`, or change `100` to `180` on `tonight`:
+## Start here
+
+1. **[Your first thought](start.md)**: make an account, write a Tink, add more around it, style it, go deeper.
+2. **[Share and work together](share.md)**: private, link only or public; invite someone by name; let others add Tinks.
+3. **[Wander the Collective](collective.md)**: Now and Following, the dice, re-tink, paths, Story, your taste.
+4. **[Your Desk, profile and notifications](desk.md)**: where your thoughts live, your profile, collections, the bell, Settings.
+5. **[Free and Plus](plus.md)**: what is free (unlimited Tinks, 1 GB of files), and what Plus adds.
+
+Every example in these docs runs on Tinking's own engine, here in the page. Tick the open box in `anchor`, or change `100` to `180` in `tonight`:
 
 ```field
 --- anchor
@@ -36,30 +44,28 @@ Friday rooftop screening: nothing over 100 minutes
 Doors at 9. Bring a blanket.
 --- waiting
 Still voting on the cut.
---- archive
-/portal past-screenings
 ---
 ballot -> tonight
 anchor -> ready
 ready -yes-> go
 ready -no-> waiting
-anchor -> archive
 ```
 
-Press **Open in Tinking** under any example to carry it — including the edits you just made — onto a Field of your own.
+**Open in Tinking** under an example opens it, with your changes, as a thought of your own.
 
-## Explore by layer
+## Then
 
-1. **Start** — [Your First Tink & Fleeting Capture](start.md) covers one-tap private capture (`Tink`), pulling existing Tinks into a thought, and mobile-first controls; [Frameless Fields, Typography & Backdrops](concepts.md) covers frameless Tinks, stylable/resizable text, solid & image backgrounds, and label-on-select wires; [Rich Tinks & `/portal` Connections](rich.md) tours fourteen visual cards and cross-Field doorways that need zero AI.
-2. **The Collective & Tinkers** — [The Collective](collective.md) explains `All Time · Following · Now · You`, `Search`, `Profile · Tink · Dice` (`Doom Dice`), and thumb-fidget teleportation; [Inside a World: Collaborations, Upvotes & Adopt](participate.md) covers `Approve all` vs. `Must approve` live collaborations, Upvotes, Comments, and `Adopt`; [Spatial Git, Collections & `/@handle` Profiles](forking-and-profiles.md) and [Tinking Plus & Permanence](plus.md) cover provenance, forking, collections, and unlimited free Tinks.
-3. **Your AI on Tinking** — [Connect Your Own AI (`/mcp` & Runner)](intelligence.md), [`/ai` and `/chat`](ai.md), [What Your AI Sees](ai-sees.md), and [Claude Code, Codex and Antigravity](harnesses.md).
-4. **Deep Fields & Computation** — [Boxes & Typed Wires](wires.md), [`/data` and `/table`](data.md), [`/compute`](compute.md), [`?` (conditions)](conditions.md), [`/ask`](ask.md), and [`/sh`](sh.md).
-5. **Openness & Reference** — [Trust & Security Model](trust.md), [MCP Protocol Reference](mcp.md), [CLI Reference](cli.md), [Accounts & Cloud Reference](cloud.md), and [Self-Hosted Server Runner](server.md).
+- **Make things**: [Kinds of Tinks](rich.md) and [Wires and boxes](wires.md).
+- **Tinks that work**: [/data and /table](data.md), [/compute](compute.md), [? (conditions)](conditions.md), [/ask](ask.md), [/sh](sh.md).
+- **Your AI**: [Connect a computer and an AI](intelligence.md), [/ai and /chat](ai.md), [What an AI sees](ai-sees.md), [Claude Code, Codex and Antigravity](harnesses.md).
+- **Reference**: [Trust](trust.md), [MCP tools](mcp.md), [CLI](cli.md), [Accounts and the service](cloud.md), [Run a server](server.md).
+
+In code, files, addresses and the AI tools, a thought is called a **field**: `.field.json` files, `/@name/<field>` addresses, the `field_*` tools.
 
 ## For an AI
 
-These pages are also plain Markdown. Give your AI `https://tinking.app/docs/llms.txt` (one line per page) or `https://tinking.app/docs/llms-full.txt` (every page in one file), or add `.md` to any page's address.
+These pages are plain Markdown too. Give your AI `https://tinking.app/docs/llms.txt` (one line a page) or `https://tinking.app/docs/llms-full.txt` (every page in one file), or add `.md` to a page's address.
 
 ## Change these docs
 
-Every page is an MIT-licensed Markdown file in the app's repository, in [docs/](https://github.com/bushibuilds/tinking/tree/main/docs). Each page ends with **Edit this page**. Examples are written as ```` ```field ```` blocks, and `node scripts/docs.mjs check` runs every example and fails when a command, MCP tool, or CLI command has no entry here.
+Every page is a Markdown file in the app's repository, in [docs/](https://github.com/bushibuilds/tinking/tree/main/docs), under the MIT licence; each ends with **Edit this page**. Examples are ```` ```field ```` blocks, and `node scripts/docs.mjs check` runs every one and fails when a command, MCP tool or CLI command has no entry.

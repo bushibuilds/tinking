@@ -1,53 +1,61 @@
 ---
-title: Your First Tink & Fleeting Capture
-summary: Capture a fleeting thought privately in one tap (text, webpage, voice, selfie video, or photo), reflect in You, and go deeper into any Tink.
+title: Your first thought
+summary: Make an account, write your first Tink, add more around it, style it, and go deeper.
 order: 10
 section: Start
 ---
 
-# Your First Tink & Fleeting Capture
+# Your first thought
 
-The best thoughts rarely arrive while you are sitting at a desk with twenty minutes to organize folders. They show up while you are lying in bed, playing with your kids, or parked in the car.
+A thought starts with one Tink. This page takes you from that first Tink to a thought you can find again, change, and grow.
 
-Tinking separates **catching a fleeting moment** (one tap, private by default) from **sitting down later to reflect and build a thought around it**.
+## Make an account
 
-## 1. Catch a fleeting Anchor Tink (`Tink` in the Collective dock)
+Go to [tinking.app/signup](https://tinking.app/signup). You choose:
 
-Open [tinking.app/collective](https://tinking.app/collective) on your phone or computer and tap the centre **`Tink`** button in the `Profile · Tink · Dice` bottom dock:
+- **Your name.** It is your address, `tinking.app/@name`, and it cannot be changed afterwards: 2 to 31 letters, digits and dashes.
+- **Your e-mail address** and a **password** of 8 to 200 characters.
 
-- **Unmistakable privacy toggle at the top:** Every capture defaults to **`Private (Only You — Default)`**. You never have to worry about publishing a raw thought by accident; switch to **`Public (On Collective)`** only when you actively want it on `/collective`.
-- **Capture in whatever medium fits the moment:**
-  - **Thought or webpage link:** Type a quick sentence or paste any URL (Tinking saves the link and title cleanly).
-  - **Quick Voice Note:** One tap records audio directly from your microphone — ideal hands-free while walking or winding down at night.
-  - **Selfie / Camera Video:** Record a quick front- or rear-camera video clip on the spot, or attach one from your camera roll.
-  - **Photo or File:** Drop a frameless image, PDF, or file.
-- **File into a Collection or open it straight away:** Optionally tag the Tink into one of your **Collections** right as you save, or tap **`Open in Field →`** when you want space to wire more thoughts around it immediately.
+The free account has no limit on Tinks or thoughts. See [Free and Plus](plus.md).
 
-Later, tap **`You`** in the top bar of `/collective` (`All Time · Following · Now · You`) to browse every private and public Tink you have captured — filtered by **Private**, **Public**, **Voice & Video**, or **Collections** — and tap any one to open it and keep building.
+You can also try Tinking without an account: [tinking.app/app](https://tinking.app/app/) keeps your thoughts in that browser only, and the app on your computer keeps them in a folder ([Connect a computer and an AI](intelligence.md)).
 
-## 2. Work inside a thought (mobile-first controls)
+## Write your first Tink
 
-Whether you step into one of your own Tinks from **`You`**, open [tinking.app/app](https://tinking.app/app/), or teleport into a public world from `/collective`, every thought shares the same clean, dotless aesthetic:
+On the Collective (the home page), press **Tink** at the bottom. The **New Tink** sheet opens.
 
-- **Top bar:** **Tink** menu (with **Collective**, account, **Theme: Dark / Light / System**, and **Docs** tucked neatly inside), **the heading** (the first line of the thought's [anchor](concepts.md#tinks-and-depth), with **←** to come back up after you went deeper), **Share**, runner status, **Search**, and **More (`⋯`)**.
-- **Bottom dock (`+ Tink` / `Create` at the heart):** Tap **Create** to drop a new **Tink**, **Pull Tink** (search and pull one of your existing Tinks — or any public Tink from the Collective — right here with its [Spatial Git provenance](forking-and-profiles.md) preserved!), **Chat**, **File**, **Voice**, **Sketch**, or **Box**, alongside **Run**, **Undo**, **Redo**, **Tidy**, and **More**.
-- **Frameless Tinks & stylable text:** Tinks have **no card boxes or coloured card backgrounds** — your words and media rest directly on a solid colour or uploaded background image ([Frameless Tinks, Typography & Backdrops](concepts.md)). Select any Tink and press **Style** for its colour, font, behind, ink, size (`10px`–`96px`) and alignment.
-- **Clean connections (wire labels on select):** Drag from any Tink's edge handle to another Tink (`W`) to connect them. Wire curves stay visually quiet with their labels hidden by default — select any wire to inspect or change its label and wire type ([Boxes & Typed Wires](wires.md)).
+1. Write a thought, or paste a link. To add something else, press **voice**, **video** or **photo or file**.
+2. Choose who sees it. **Private** is chosen at first: "Only you see it." **Public** puts it on the Collective: "Everyone on the Collective sees it."
+3. Press **Save** to keep it on your [Desk](desk.md), or **Save and open** to open it as a thought and keep going.
 
-Try changing `45` to `95` in `stays` below — `anchor` leads on the left while supporting notes and live math connect cleanly beside it:
+That first Tink is the thought's **anchor**. Its words or picture are the thought's face: the title in the top bar, the tile on your Desk, and what people see on the Collective. There is no separate name to type.
+
+## Add more Tinks
+
+Inside a thought:
+
+- **Double-click** (or double-tap) empty space to write a Tink there, or press **N**.
+- **Create** in the dock offers the other kinds: **Tink**, **Chat**, **Re-tink**, **File**, **Voice**, **Sketch**, **Box**, **Button**, and **⋯** for every Tink that starts with a slash.
+- **Double-click** a Tink (or select it and press **Enter**) to edit it. **⌘ Enter** (Ctrl Enter) saves; **Esc** closes and keeps your draft.
+- Drag a Tink to move it, and drag its edges to resize it. **Delete** removes the selection; **⌘ Z** undoes.
+- Drop a file or paste a link anywhere to make a Tink of it. Pasted spreadsheet cells become a table.
+
+A Tink is plain text. A `/` word on its first line makes it something else: an equation, a map, a table, a question for an AI. [Kinds of Tinks](rich.md) lists them. Wires join Tinks so one can use what another holds ([Wires and boxes](wires.md)).
+
+Every example in these docs runs on Tinking's own engine. Change `45` to `95` in `stays` and watch the budget follow:
 
 ```field
 --- anchor
-Two days in Lisbon with one small backpack: skip the queues, walk every hill.
+Two days in Lisbon with one small backpack.
 --- tram
-Catch Tram 28 at 7:30 am before the line wraps Martim Moniz.
+Catch Tram 28 at 7:30 before the line wraps the square.
 --- stays
 /data
 | spot | euros |
 | --- | --- |
 | guesthouse | 45 |
 | market lunch | 14 |
-| ferry across Tagus | 3 |
+| ferry across the river | 3 |
 --- damage
 /compute sum euros | template Budget so far: {{value}} euros
 ---
@@ -56,17 +64,37 @@ anchor -> tram
 stays -> damage
 ```
 
-## 3. Private by default — share or open collaboration when ready
+**Open in Tinking** under an example opens it, with your changes, as a thought of your own.
 
-Free accounts include **unlimited Tinks and unlimited Collections**. Every new Tink and thought starts **Only me** (`private`).
+## Change the anchor
 
-When you want company, press **Share** in the top bar:
+Any Tink can be the anchor. Open its **⋯** menu and choose **Make this the anchor**. If the anchor is deleted, the oldest Tink left takes its place. A Tink someone else added never becomes the anchor by itself.
 
-- **Invite:** Create a secret view link or an edit link for up to **20 live co-editors**.
-- **Public + Live Collaboration modes:** Publish to `https://tinking.app/@<your-handle>/<field>` and float your **Anchor Tink** onto [The Collective](collective.md). In Share settings, choose whether visitor contributions require your review first (**Must approve first**) or appear live right away as subtly tinted, translucent collaborator Tinks (**Approve all collaborations** — see [Inside a World: Collaborations, Upvotes & Adopt](participate.md)).
+## Style
 
-## Next
+Select a Tink and press **Style** (it is also in the editor). Every change shows at once:
 
-- [Frameless Tinks, Typography & Backdrops](concepts.md): every Tink is a Tink (the anchor, Go deeper, Open), styling and resizing text, solid & uploaded image backgrounds, wires, and commands.
-- [The Collective](collective.md): `All Time · Following · Now · You`, `Doom Dice`, and thumb-fidget teleportation.
-- [Spatial Git, Collections & `/@handle` Profiles](forking-and-profiles.md): tracking Tink provenance, pulling your own Tinks across thoughts, and organizing Collections.
+- **Colour**: paper, sky, butter, sage, peach or lavender.
+- **Font**: Classic, Typewriter, Strong, Serif, Neon or Marker.
+- **Behind**: None, Solid, Soft or Outline.
+- **Ink**: seven colours, or any colour.
+- **Size**: **A−** and **A+**; press the number for the usual size.
+- **Align**: Left, Centre or Right.
+
+The editor always shows plain words; the style is on the Tink. A picture can lose its frame: **⋯** → **Picture only**.
+
+For the whole thought, open the thought's menu (its face in the top bar) and choose **Background**: a colour, any solid colour, or **Upload image…**. A picture can **Fill** the screen, **Fit** whole, sit **Framed**, or be **Tiled**; it stays put while you pan and zoom.
+
+## Go deeper
+
+When one Tink deserves a thought of its own, open its **⋯** menu and choose **Go deeper**. A new private thought opens with a copy of that Tink as its anchor. The Tink you started from becomes a deep Tink: stacked edges, and a count of the Tinks behind it. Press the count, or **Open** in its menu, to go back in. **←** at the top left takes you back out.
+
+## Find your way
+
+- **←** (Back) goes where you came from.
+- **Search** (⌘ K) finds Tinks in this thought and in your others.
+- The thought's menu holds **Story** (how it grew, [The Collective](collective.md#story)), **Background**, **Download** and **Delete this thought…**.
+- Your [Desk](desk.md) lists every thought you have, last touched first.
+- Press **?** for every keyboard shortcut.
+
+Next: [share it](share.md), or go [wander the Collective](collective.md).

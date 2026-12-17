@@ -1,8 +1,8 @@
 ---
 title: ? (conditions)
 summary: A ? Tink answers yes or no about what is wired into it, and only the matching wire carries on.
-order: 43
-section: Deep Fields & Computation
+order: 24
+section: Tinks that work
 ---
 
 # ? (conditions)

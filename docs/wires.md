@@ -1,13 +1,15 @@
 ---
-title: Boxes & Typed Wires
-summary: Wires pass things between Tinks and Boxes inside a Field. Seven kinds decide what passes and when the Tink at the end runs.
-order: 40
-section: Deep Fields & Computation
+title: Wires and boxes
+summary: Wires pass things between Tinks. Seven kinds decide what passes and when the Tink at the end runs. Boxes group Tinks.
+order: 21
+section: Make things
 ---
 
-# Boxes & Typed Wires
+# Wires and boxes
 
-Once you teleport from [The Collective](collective.md) inside a frameless Field, bordered Boxes ([styled per Box](concepts.md#bordered-boxes-a-frame-you-style)) group clusters of related thoughts and wires connect one Tink (or Box) to another Tink. A wire's kind decides what goes along it and when the Tink at the end runs: `flow` passes output, `context` gives background to an AI, `yes` and `no` leave a `?`, `dep` waits for a checklist, `loop` repeats, `watch` re-runs on change. A wire you draw is a `flow` wire unless you pick another kind, and **wire labels stay hidden by default** — select any wire to see its label and controls.
+A wire joins one Tink (or a box) to another. Its kind decides what goes along it and when the Tink at the end runs: `flow` passes output, `context` gives background to an AI, `yes` and `no` leave a `?`, `dep` waits for a checklist, `loop` repeats, `watch` re-runs on change. A wire you draw is a `flow` wire unless you pick another kind. A wire's label shows only when you select it.
+
+A box is a thin frame round a group of Tinks, with a title on top. Moving the box moves the Tinks in it, and an AI Tink in a box reads the other Tinks in that box ([What an AI sees](ai-sees.md)).
 
 ```field
 --- stock
@@ -215,7 +217,7 @@ A `watch` wire re-runs the target whenever the source changes, and passes the so
 stock -watch-> running-total
 ```
 
-Limits keep a watch from spending without end: one change starts at most 4 watched runs across the Field, and a Tink runs from a watch at most twice in 30 seconds. Past that it is marked Out of date and says to click Run to continue. A Field whose automatic runs are paused marks it Out of date instead of running it.
+Limits keep a watch from spending without end: one change starts at most 4 watched runs across the thought, and a Tink runs from a watch at most twice in 30 seconds. Past that it is marked Out of date and says to click Run to continue. A thought whose automatic runs are paused marks it Out of date instead of running it.
 
 A `watch` wire acts on changes. In a Run it passes nothing, so give a Tink the input it always needs with a `flow` wire.
 
@@ -255,3 +257,19 @@ Week -watch-> summary
 ```
 
 The `context` wire gives `summary` the box to read; the `watch` wire runs it again when the box changes. This one runs on your computer. There, editing `goal` or `notes` runs `summary` again.
+
+## Boxes
+
+Press **B** (or **Create** → **Box**) and drag to draw a box; name it in **Box title** and press **Add box**. Selected, a box has **Rename**, **Colour**, **Lock** and **Delete**. A locked box stays where it is.
+
+Beside its colours, **Style** has four choices for that box alone:
+
+| Choice | Words | Default |
+| --- | --- | --- |
+| Line | Solid, Dashed, Dotted, None | Solid |
+| Weight | Thin, Medium, Thick (1, 2, 3 px) | Thin |
+| Corners | Rounded, Square | Rounded |
+| Fill | Off, Soft (a faint wash of its colour) | Off |
+
+The style is saved with the thought (as the box's `border`), goes back and forward with Undo and Redo, and an AI can set it: `field_put_box` and `field_batch` take `border: {"line": "dashed", "weight": "medium", "corners": "square", "fill": "soft"}`. Only the keys named change; an unknown value is ignored; `"border": null` puts the default back.
+

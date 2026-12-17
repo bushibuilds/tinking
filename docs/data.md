@@ -1,8 +1,8 @@
 ---
 title: /data and /table
-summary: A Tink that holds rows. Paste a pipe table, CSV, TSV or JSON; wire it into /compute, ? or an AI, or float it as an Anchor Tink.
-order: 41
-section: Deep Fields & Computation
+summary: A Tink that holds rows. Paste a pipe table, CSV, TSV or JSON; wire it into /compute, ? or an AI.
+order: 22
+section: Tinks that work
 ---
 
 # /data and /table
@@ -31,7 +31,7 @@ Change a `qty` in the table: the sum beside it updates.
 
 <!-- command: table -->
 
-`/data` and `/table` do the same thing, and so do their aliases (`/records`, `/types`, `/csv`, `/sheet`). The only difference is the label the Tink shows: it shows the word you typed. Pick the one that reads best in your Field.
+`/data` and `/table` do the same thing, and so do their aliases (`/records`, `/types`, `/csv`, `/sheet`). The only difference is the label the Tink shows: it shows the word you typed. Pick the one that reads best in your thought.
 
 ## What a data Tink can hold
 

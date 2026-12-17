@@ -1,8 +1,8 @@
 ---
 title: /sh
 summary: /sh runs a shell command on your computer when you save it, and passes what it prints to the next Tink.
-order: 45
-section: Deep Fields & Computation
+order: 26
+section: Tinks that work
 ---
 
 # /sh
@@ -56,7 +56,7 @@ A `/sh` Tink you wrote runs:
 - when something wired into it changes, unless the command and its input are both the same as on its last run;
 - when you Adopt it, if an agent wrote it.
 
-Moving it or changing its colour does not run it. While a Field's runs are paused, a saved `/sh` Tink shows READY (or STALE) and runs only when you press Run.
+Moving it or changing its colour does not run it. While a thought's runs are paused, a saved `/sh` Tink shows READY (or STALE) and runs only when you press Run.
 
 A `/sh` Tink an agent wrote is a proposal. It shows PROPOSAL and never runs until you Adopt it; if the agent changes it after that, it waits for you again. [Trust](trust.md) explains the rule.
 
@@ -98,7 +98,7 @@ Double-click a `/sh` Tink, or select it and press Enter, to open it in Terminal 
 
 ## Where it does not run
 
-`/sh` needs Tinking running on your computer — either in `tinking web` or connected to your cloud Fields via `tinking runner` ([Connect Your Own AI](intelligence.md)).
+`/sh` needs Tinking running on your computer — either in `tinking web` or connected to your thoughts on tinking.app with `tinking runner` ([Connect a computer and an AI](intelligence.md)).
 
 - In the signed-out browser app at `tinking.app/app/`, a `/sh` Tink shows NEEDS INSTALL. Pressing Run, or Enter in Terminal Focus Mode, opens the install dialog.
 - In these docs, the example above is drawn as it is, and the page says it runs on your computer.

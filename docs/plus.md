@@ -1,45 +1,45 @@
 ---
-title: Tinking Plus & Permanence
-summary: Why unlimited Tinks, private Fields, Collections, Spatial Git, the Collective, and cloud /mcp are free forever — and what Tinking Plus ($8/mo or $80/yr) adds.
-order: 23
-section: The Collective & Tinkers
+title: Free and Plus
+summary: The free plan has unlimited Tinks and thoughts and 1 GB of files. Tinking Plus adds room for files.
+order: 14
+section: Start
 ---
 
-# Tinking Plus & Permanence
+# Free and Plus
 
-Tinking follows one rule on membership: **anything that helps thoughts grow or travel between Tinkers stays free forever.**
+## Free
 
-We never meter how many Tinks, Fields, or Collections you create, never lock privacy behind a paywall, never run ads, and never boost paid accounts in [The Collective](collective.md). Membership (**Tinking Plus**) is for heavy archival file capacity, long-term permanence, personal publishing customization, and supporting an independent home for thought.
+A free account has:
 
-## Free — `$0 / month`
+- unlimited Tinks and thoughts, private by default;
+- sharing, live editing with others, invitations and publishing to the Collective;
+- re-tinks, collections, Story, notifications and your profile;
+- connections for your AI ([Connect a computer and an AI](intelligence.md));
+- 1 GB of files (photos, voice notes, videos, backgrounds), up to 10 MB each.
 
-Every account at `tinking.app` includes:
+Tinking sells no AI. AI Tinks run on your own computer, with the AI program you already use.
 
-- **Unlimited Tinks, unlimited Fields, and unlimited Collections** (zero caps on how much you capture, write, or wire)
-- **Private by default (`Only me`)**, secret **Invite** view and edit links (up to 20 live collaborators), and **Public** Fields
-- **Full Collective & Spatial Git participation:** fleeting-moment voice/video/text capture, floating public Anchor Tinks into [tinking.app/collective](https://tinking.app/collective), `Doom Dice` discovery, 1-click teleportation, following Tinkers, upvotes and comments, `Approve all` or `Must approve` live collaborations, full Spatial Git provenance, forking single Tinks or entire Fields (**Make it yours**), pulling your own Tinks across Fields, and your `/@<handle>` profile
-- **Cloud-first `/mcp` access** (`20` active AI connections at `https://tinking.app/mcp`) and **local Runner** support ([Connect Your Own AI](intelligence.md))
-- **Full computation** with the AI tools you already use — Tinking never resells model tokens
-- **Complete portability:** one-click **Download everything** (`.field.json` archive) and unlimited local usage via `tinking web`
-- **`1 GB` of cloud file storage** across your Fields (up to **`10 MB`** per uploaded photo, voice note, video, background image, or file)
+## Tinking Plus
 
-## Tinking Plus — `$8 / month` or `$80 / year`
+Plus gives you 50 GB of files, up to 25 MB each, "and you keep Tinking going". [tinking.app/plans](https://tinking.app/plans) shows the price: $8 a month or $80 a year. Paying a plan buys no place on the Collective.
 
-Everything in Free, plus:
+Where paying is open, a free account sees **See Plus** in the menu and **Settings** → **Plan**. Your plan's row in Settings shows how much of your room is used, and **Notifications** tells you at 80%. If a Plus plan ends, every Tink stays; new files need room within 1 GB again.
 
-- **`50 GB` of cloud file storage** across your Fields, with larger individual file uploads (up to **`25 MB`** per file today)
-- **Zero ranking boost in the Collective:** supporter status never buys reach or alters curiosity placement
-- **Coming next for Tinking Plus members:**
-  - **One-year Visual Time Machine & automatic checkpoints** for scrubbing, comparing, and restoring historical Field states *(alongside 30-day recoverable version history on Free)*
-  - **Custom domains** (up to 3 domains) for your published Fields
-  - **Enhanced `/@handle` profile & Field customization** and an optional supporter spark inside your profile header
-
-When a Tinking Plus subscription ends, **nothing is ever hidden, deleted, or locked**: every Field keeps its visibility and collaborators, and every Tink stays editable. Only new file uploads above the `1 GB` free storage ceiling pause until you free file space or rejoin.
-
-## Managing your plan (`Plans` & CLI)
-
-Open `https://tinking.app/plans` (or **Settings → Plans** on `https://tinking.app/@<your-handle>`) to start, switch, or cancel Tinking Plus through Stripe's billing portal, or run `tinking plan` from a terminal:
+From a terminal:
 
 <!-- cli: plan -->
 
-`tinking plan` shows your current plan; `tinking plan monthly` or `tinking plan yearly` opens Stripe's checkout page (`--print` prints the link without opening a browser), and `tinking plan manage` opens the billing portal to change or cancel anytime.
+`tinking plan` shows your plan; `tinking plan monthly` or `tinking plan yearly` opens the checkout page, and `tinking plan manage` the page to change or cancel it. `--print` prints the address instead of opening it.
+
+## Limits on every account
+
+| What | Limit |
+| --- | --- |
+| New thoughts | 100 a day |
+| Re-tinks | 60 an hour, 300 a day |
+| Invitations | 30 a day (5 a day in an account's first week) |
+| People who can edit one thought | 20 |
+| AI connections | 20, each 120 calls a minute and 5,000 changes a day |
+| Computers | 10 |
+
+These stop runaway scripts and spam; they are the same on Free and Plus. [Accounts and the service](cloud.md) has the rest.

@@ -1,15 +1,31 @@
 ---
-title: Rich Tinks & /portal Connections
-summary: Fourteen visual and tactile Tinks — equations, code, voice waveforms, page-quoted PDFs, sketches, songs, papers, maps, 3D models, and /portal Field connections — with zero AI.
-order: 12
-section: Start
+title: Kinds of Tinks
+summary: A Tink is plain text. Its first line decides what it is: a note, a picture, a map, a table, a sum, a question for an AI.
+order: 20
+section: Make things
 ---
 
-# Rich Tinks & `/portal` Connections
+# Kinds of Tinks
 
-What gives [The Collective](collective.md) its collage variety — and makes a frameless Field feel like an inhabited studio rather than a wall of plain text — is that a Tink can draw fourteen kinds of rich media with zero AI and zero token cost: an equation, highlighted code, a map, a paper, a post, a player, a sketch, a voice waveform, or a `/portal` connection to another Field.
+Every Tink is plain text. With nothing special on its first line it is a note. A `/` word or a `?` at the start of the first line makes it something else:
 
-Type the command and what it needs, then save. To the engine a rich Tink is a note: it never runs an AI, its output is its text, and any rich Tink can serve as a world's frameless **Anchor Tink**.
+| First line | What the Tink does | Page |
+| --- | --- | --- |
+| nothing special | A note: text, checklists `- [ ]`, links, pictures, `$...$` math | this page |
+| `/math`, `/code`, `/map`, `/cite` and the others below | Draws something: an equation, code, a map, a paper | this page |
+| `/data`, `/table` | Holds a table other Tinks can use | [/data and /table](data.md) |
+| `/compute` | Filters, sorts and adds up a table | [/compute](compute.md) |
+| `?` | A yes or no that picks a path | [? (conditions)](conditions.md) |
+| `/ask` | Asks a person, and waits for the answer | [/ask](ask.md) |
+| `/ai`, `/chat` | Asks an AI | [/ai and /chat](ai.md) |
+| `/claude`, `/codex`, `/agy` | Asks that AI program | [Claude Code, Codex and Antigravity](harnesses.md) |
+| `/sh` | Runs a command on your computer | [/sh](sh.md) |
+
+Any other `/word` stays a plain note and never runs. Options go in brackets on the first line, such as `/ai [role=reviewer] Check this plan`.
+
+## Tinks that draw
+
+The commands on this page draw something and never run an AI. To the engine each one is a note: its output is its text, and any of them can be a thought's anchor.
 
 ```field
 --- area (lavender)
@@ -30,7 +46,7 @@ Most rich Tinks start from a link. On your computer, Tinking fetches the link on
 | --- | --- | --- | --- | --- |
 | `/math` | LaTeX | nothing | works | the LaTeX |
 | `/code` | a language, then code; or `owner/repo` | nothing for code; network for GitHub | code works; GitHub is drawn from the link alone | the code; for GitHub, its title and code or text |
-| `/portal` | a Field name | nothing | works | the `[[field:name]]` line |
+| `/portal` | a thought name | nothing | works | the `[[field:name]]` line |
 | `/sketch` | nothing | nothing | works | nothing (ink is not text) |
 | `/3d` | nothing, or `/glb` for a file | a `.glb` or `.gltf` file for `/glb` | works | the file's name and size |
 | `/voice` | nothing (records), or an audio link | a microphone | works | the transcript |
@@ -77,13 +93,13 @@ git log --oneline -3
 
 <!-- command: portal -->
 
-`/portal ideas` makes a doorway to the Field named `ideas`, drawn as a small map of that Field with its counts of Tinks, Boxes and wires. Opening the doorway (`Step through →`) takes you there, and makes the Field if it does not exist. Saved with no name, it asks which Field. The name is made lower-case with dashes (`[[field:ideas]]`). On `tinking.app`, `/portal @<handle>/<field>` (`[[field:@<handle>/<field>]]`) also connects across Tinkers' public Fields (see [Spatial Git, Collections & `/@handle` Profiles](forking-and-profiles.md)).
+`/portal ideas` makes a doorway to the thought named `ideas`, drawn as a small map of that thought with its counts of Tinks, Boxes and wires. Opening the doorway (`Step through →`) takes you there, and makes the thought if it does not exist. Saved with no name, it asks which thought. The name is made lower-case with dashes (`[[field:ideas]]`). On tinking.app, `/portal @<handle>/<field>` (`[[field:@<handle>/<field>]]`) leads to someone else's public thought. In the address, `<field>` is the thought's id, the part after the name in its link.
 
 ## /sketch
 
 <!-- command: sketch -->
 
-Saving `/sketch` (or `/draw`, `/whiteboard`) makes no Tink. It turns on drawing: draw freehand anywhere on the Field, and press Esc or Done when finished. You can also press D. The ink belongs to the Field, not to a Tink, so no AI Tink reads it.
+Saving `/sketch` (or `/draw`, `/whiteboard`) makes no Tink. It turns on drawing: draw freehand anywhere on the thought, and press Esc or Done when finished. You can also press D. The ink belongs to the thought, not to a Tink, so no AI Tink reads it.
 
 ## /3d
 
@@ -168,7 +184,7 @@ Paste a web address (`https://` is added if you leave it out). On your computer,
 
 <!-- command: button -->
 
-A button on the Field. The first line is its label, the next line is where it goes: a web address (`https://`, `http://` or `mailto:`), another Tink, or another thought. Other kinds of address are refused and the button says "Link not allowed". Its settings choose the shape (Pill, Rounded, Square, Circle), the fill and text colours, the font and the size. In a shared or read-only view one click follows it; while you edit, one click selects it and a double click follows it.
+A button on the thought. The first line is its label, the next line is where it goes: a web address (`https://`, `http://` or `mailto:`), another Tink, or another thought. Other kinds of address are refused and the button says "Link not allowed". Its settings choose the shape (Pill, Rounded, Square, Circle), the fill and text colours, the font and the size. In a shared or read-only view one click follows it; while you edit, one click selects it and a double click follows it.
 
 ## Tinks with no command
 
@@ -204,4 +220,4 @@ A web address on a line of its own is fetched on your computer and drawn as a pr
 
 ### Files
 
-Drop a file on the Field to attach it to a new Tink: a picture, a video, audio, a 3D model, a document or any other file. The text of a plain-text file (`.md`, `.txt`, `.csv`, `.tsv`, `.json`, `.html`, code files and the like) is kept with it, up to 24,000 characters, for AI Tinks that see it. A note holding a `.csv`, `.tsv` or `.json` file passes the file's data on (a table, for CSV and TSV), so a [/compute](compute.md) wired after it can work on it.
+Drop a file on the thought to attach it to a new Tink: a picture, a video, audio, a 3D model, a document or any other file. The text of a plain-text file (`.md`, `.txt`, `.csv`, `.tsv`, `.json`, `.html`, code files and the like) is kept with it, up to 24,000 characters, for AI Tinks that see it. A note holding a `.csv`, `.tsv` or `.json` file passes the file's data on (a table, for CSV and TSV), so a [/compute](compute.md) wired after it can work on it.

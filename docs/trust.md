@@ -1,13 +1,13 @@
 ---
-title: Trust & Security Model
-summary: Exact cryptographic authorship, SHA-256 Adopt and wire-arming fingerprints, and Untrusted Notes prompt isolation.
+title: Trust
+summary: Who wrote each Tink, why nothing an AI or another person writes runs until you adopt it, and what an AI is told about words you did not write.
 order: 50
-section: Openness & Reference
+section: Reference
 ---
 
-# Trust & Security Model
+# Trust
 
-Every Tink and wire remembers who wrote it. Yours run as you write them. A Tink or wire written by an AI agent, collaborator, or public contributor that can run arrives as a **Proposal**, and nothing an agent can do makes it run: you press **Adopt** on the Field (see [Inside a World: Collaborations, Upvotes & Adopt](participate.md) for the everyday collaborative flow).
+Every Tink and wire remembers who wrote it. Yours run as you write them. A Tink or wire written by an AI agent, collaborator, or public contributor that can run arrives as a **Proposal**, and nothing an agent can do makes it run: you press **Adopt** on the thought. [Share and work together](share.md) shows where this meets other people.
 
 ```field
 --- mine (w 320)
@@ -26,12 +26,12 @@ A Tink, a box and a wire each carry an author.
 | --- | --- | --- |
 | `user` | you | the page: in the app, in `tinking web`, or in an AI tool that shows it |
 | `agent:<name>` | an agent | the MCP tools, an AI Tink's answer, a `∴ Result` Tink (`agent:tinking`) |
-| `imported` | someone else | a Field file you open, a shared Field you make yours |
+| `imported` | someone else | a file you open, a shared thought you copy, a Tink you re-tink from someone else |
 
 - **The page** writes every change you make as `user`.
 - **The MCP tools** write as `agent:<harness>`, for example `agent:claude-code` for Claude Code. A tool's `author` argument can name another agent, but never you: `user` is turned into the session's own `agent:` name.
-- **An AI Tink's run** lays its answer on the Field as Tinks, boxes and wires authored `agent:claude`, `agent:codex` or `agent:agy`, after the harness that answered. When an agent completes a step with `field_complete_step`, the answer is authored by that agent.
-- **An import** makes every Tink, box and wire `imported`, whatever the file says.
+- **An AI Tink's run** lays its answer on the thought as Tinks, boxes and wires authored `agent:claude`, `agent:codex` or `agent:agy`, after the harness that answered. When an agent completes a step with `field_complete_step`, the answer is authored by that agent.
+- **An import** makes every Tink, box and wire `imported`, whatever the file says. So does a [re-tink](collective.md#re-tink) of someone else's Tink on tinking.app: it arrives as theirs, and if it can run, it waits for your Adopt.
 
 When an agent changes the text of one of your Tinks, the Tink becomes the agent's: its author changes and it is a proposal again. When you change the text of an agent's Tink, it becomes yours and runs as you saved it.
 
@@ -41,13 +41,13 @@ A locked Tink (Lock in its menu or its actions, or L) stays where it is, at its 
 
 A Tink whose text a model wrote is marked `model`. One whose text or output came from what a command printed, or was made from it, is marked `command`. An agent's writes through the MCP tools are marked `model`, or `command` once that session has been shown a command's output. The marks also go on box titles and wire labels.
 
-A mark only gets stronger. Editing a Tink never takes it away; only putting back exactly the words you had before an agent changed them does. Adopting does not take it away either. The marks decide two things: a marked Tink's words reach an AI as an [untrusted note](#untrusted-notes), never as your words, and publishing a Field leaves out what is marked `command`.
+A mark only gets stronger. Editing a Tink never takes it away; only putting back exactly the words you had before an agent changed them does. Adopting does not take it away either. The marks decide two things: a marked Tink's words reach an AI as an [untrusted note](#untrusted-notes), never as your words, and publishing a thought leaves out what is marked `command`.
 
 ## Proposals
 
 A Tink is a proposal when an agent wrote it, it can run, and you have not adopted its current text. Tinks that can run are `/data` and `/table`, `/compute`, `?`, `/sh`, `/ai` and the other AI commands, and `/chat`, under any of their other names.
 
-Notes and `/ask` Tinks do nothing on their own, so they never wait for Adopt. An agent's note shows on the Field at once, but an AI still reads it as an untrusted note.
+Notes and `/ask` Tinks do nothing on their own, so they never wait for Adopt. An agent's note shows on the thought at once, but an AI still reads it as an untrusted note.
 
 ```field
 --- prices
@@ -84,11 +84,11 @@ If an agent changes an adopted Tink, the text no longer matches. The Tink is `ch
 
 The page sends the text you were looking at with the Adopt. If the Tink changed in the moment between, the Adopt is refused ("Card changed while reviewing; refusing to adopt stale text"), so you never adopt words you did not see.
 
-Adopting runs the Tink, as saving one of your own does. On a Field whose auto-run is paused, a `/sh` or AI Tink you adopt waits as ready instead: see [Automatic runs](#automatic-runs).
+Adopting runs the Tink, as saving one of your own does. On a thought whose auto-run is paused, a `/sh` or AI Tink you adopt waits as ready instead: see [Automatic runs](#automatic-runs).
 
 ## Arming
 
-A wire an agent draws carries nothing until you adopt it. On the Field this is the **Adopt** button in the wire's bar, with the line "Claude Code drew this wire. It carries nothing until you adopt it." In the engine it is called arming.
+A wire an agent draws carries nothing until you adopt it. On the thought this is the **Adopt** button in the wire's bar, with the line "Claude Code drew this wire. It carries nothing until you adopt it." In the engine it is called arming.
 
 ```field
 --- prices
@@ -120,9 +120,9 @@ Two kinds of wire never need arming:
 
 ## Adopt all
 
-**Adopt all** appears in the dock when anything on the Field waits for you. It adopts every Tink that is `proposal` or `changed_since_adopted`, then arms every wire that is `unarmed` or `disarmed_by_change`, the ones from imported Fields included. Read them first: it is the same as pressing every Adopt button.
+**Adopt all** appears in the dock when anything on the thought waits for you. It adopts every Tink that is `proposal` or `changed_since_adopted`, then arms every wire that is `unarmed` or `disarmed_by_change`, the ones from imported thoughts included. Read them first: it is the same as pressing every Adopt button.
 
-`tinking run --adopt-all` does the same from the command line before it runs the Field.
+`tinking run --adopt-all` does the same from the command line before it runs the thought.
 
 ## Why nothing an agent writes runs
 
@@ -133,7 +133,7 @@ The check is made where a run starts, not only on the page:
 - **Before an AI run.** The trust of an AI Tink is read again right before its harness is started; a proposal is not started.
 - **Steps and turns.** `field_claim_step` refuses a proposal ("Cannot claim unadopted proposal card"), and so does `field_complete_step`. A follow-up or a chat message to an unadopted AI Tink is refused.
 - **The page's own tools.** Adopt, arm, Run and the page's sync are app-only tools. A client that does not show the Tinking page does not see them, and a call to one gets: "This tool is for the Tinking page, not for an AI. Ask the person to do it in Tinking." A client that shows the page is trusted to keep them from its model: they are marked for the page only.
-- **An AI Tink's own run.** A Claude Code run reaches the Field through its own Tinking tools, which never include `field_run`, `field_claim_step` or `field_complete_step`, and it is refused every tool of a server named `tinking`.
+- **An AI Tink's own run.** A Claude Code run reaches the thought through its own Tinking tools, which never include `field_run`, `field_claim_step` or `field_complete_step`, and it is refused every tool of a server named `tinking`.
 
 What an agent can do through the MCP tools:
 
@@ -148,21 +148,21 @@ What it cannot do through them: adopt, arm, answer an `/ask`, turn auto-run on, 
 
 The gate is in Tinking's own tools. An agent that has a shell on your computer is outside it: it can do what any program you run can do, including sending requests to `tinking web` on `127.0.0.1`. That door refuses requests from web pages in your browser (another site cannot add a Tink and run it), but not from programs on the same computer.
 
-## Fields from someone else
+## Thoughts from someone else
 
-A Field file you open (`tinking open file.field.json`, or **Open a file…** on the page) and a shared Field you make yours (`tinking open <link>`, or **Make it yours** on a shared Field) arrive the same way:
+A `.field.json` file you open (`tinking open file.field.json`, or **Open a file…** on the page) and a shared thought you copy to your computer (`tinking open <link>`; **Open in my Tinking** on a shared thought gives you that line) arrive the same way:
 
 - every Tink, box and wire is authored `imported`, nothing adopted or armed, whatever the file says (a `context` wire still reads as armed, as every context wire does);
-- auto-run is paused on the new Field;
-- from a file, only ids, text, places and sizes, colours, boxes, wires, ink, file attachments and the [marks](#marks-on-the-words) are kept; outputs, statuses, sessions and the rest are dropped. A shared Field keeps its outputs and statuses, so it looks as it was published;
+- auto-run is paused on the new thought;
+- from a file, only ids, text, places and sizes, colours, boxes, wires, ink, file attachments and the [marks](#marks-on-the-words) are kept; outputs, statuses, sessions and the rest are dropped. A shared thought keeps its outputs and statuses, so it looks as it was published;
 - a Tink from someone else that can run says "This came from someone else. It will not run until you adopt it.";
 - a note from someone else that names a picture, video or sound on another site shows it as a plain link, with **Adopt** beside it. Adopting is what loads it.
 
 `field_read` and `field_run` never offer an agent an imported Tink nobody adopted as a ready step or an open question, and its words reach an AI as untrusted notes.
 
-### The hello Field
+### The hello thought
 
-The hello Field the page opens with is a file bundled into the app, read on the trusted path: its Tinks keep their authors and adopted fingerprints, so its tables and sums run. Only the app's own bundled files take that path. Nothing from a request, a link or a file you open can reach it. The examples on these pages are seeded the same way.
+The hello thought the page opens with is a file bundled into the app, read on the trusted path: its Tinks keep their authors and adopted fingerprints, so its tables and sums run. Only the app's own bundled files take that path. Nothing from a request, a link or a file you open can reach it. The examples on these pages are seeded the same way.
 
 ## Untrusted notes
 
@@ -181,28 +181,28 @@ A Claude Code run that reads anything you did not write gets no tool that could 
 | Where | Pure steps | `/sh`, AI Tinks, `/data file:` |
 | --- | --- | --- |
 | The app at tinking.app/app/ | run in the page | never run: **NEEDS INSTALL** |
-| A Field that lives in the cloud | run | run on your own computer when `tinking runner` is connected; otherwise wait for your computer |
-| A shared Field you are viewing | nothing runs | nothing runs |
+| A thought on tinking.app | run | run on your own computer when `tinking runner` is connected; otherwise wait for your computer |
+| A shared thought you are viewing | nothing runs | nothing runs |
 | `tinking web` and the MCP server on your computer | run | run on your computer |
 
 Pure steps are notes, `/data`, `/table`, `/compute`, `?` and `/ask`.
 
 - **tinking.app/app/** runs the engine inside the page, with no shell, no AI and no network under it. A Tink that needs a computer shows **NEEDS INSTALL**: "This Tink runs on your computer. Connect AI to run it."
-- **A Field in the cloud** is worked by the same engine, also with nothing under it. A Tink that needs a computer says "Running needs a computer, and that is not here yet. Install Tinking to run it on yours.", and pressing Run there is refused.
-- **A shared Field** says "You are viewing a shared Field. Nothing here can run or change until you make it yours."
+- **A thought on tinking.app** is worked by the same engine, also with nothing under it. A Tink that needs a computer says "Running needs a computer, and that is not here yet. Install Tinking to run it on yours.", and pressing Run there is refused.
+- **A shared thought** says "You are viewing a shared thought. Nothing here can run or change until you copy it."
 - **On your computer**, `tinking web` and `tinking mcp` run `/sh` in a shell and start the AI harness's own program (`claude`, `codex`, `agy`) for AI Tinks.
 
-### Your computer and cloud Fields
+### Your computer and thoughts on tinking.app
 
-A cloud Field's `/sh` and AI Tinks run on your own computer's runner, each after your yes there, or without asking where you trusted that computer with `tinking runner trust`. That trust is given on the computer, kept only in its `runner.json`, and covers only Tinks the rules above let run (yours, or adopted as they stand); nothing on tinking.app can give or widen it. See [Run without asking](cloud.md#run-without-asking).
+The `/sh` and AI Tinks of a thought on tinking.app run on your own computer's runner, each after your yes there, or without asking where you trusted that computer with `tinking runner trust`. That trust is given on the computer, kept only in its `runner.json`, and covers only Tinks the rules above let run (yours, or adopted as they stand); nothing on tinking.app can give or widen it. See [Run without asking](cloud.md#run-without-asking).
 
 ## Automatic runs
 
 With auto-run on, saving a Tink runs it and what is downstream of it. An AI Tink starts when you save it, adopt it, or a `watch` wire into it fires; an upstream change marks it out of date instead.
 
-When auto-run is paused (**Pause automatic runs** in More, ⋯), a `/sh` or AI Tink that would start on its own waits as ready, until you press Run on it. Pure steps still follow your edits. A Field you open from a file or a link, and a new Field made from the demo, start paused. Only you can turn auto-run back on: the switch is the page's.
+When auto-run is paused (**Pause automatic runs** in **More** in the app on your computer), a `/sh` or AI Tink that would start on its own waits as ready, until you press Run on it. Pure steps still follow your edits. A thought you open from a file or a link, and a new thought made from the demo, start paused. Only you can turn auto-run back on: the switch is the page's.
 
 Limits on runs:
 
-- Tinking runs at most 2 AI Tinks of a Field at a time; more wait queued.
+- Tinking runs at most 2 AI Tinks of a thought at a time; more wait queued.
 - A change starts at most 4 AI runs through `watch` wires, and one Tink is started by a `watch` wire at most twice in 30 seconds. Past that, the Tink is set out of date with "Auto-dispatch watch limit reached", until you press Run.

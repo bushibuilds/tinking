@@ -1,8 +1,8 @@
 ---
 title: /compute
 summary: Filter, sort, group and add up the rows wired into a Tink, with steps chained by |. Runs live, no AI.
-order: 42
-section: Deep Fields & Computation
+order: 23
+section: Tinks that work
 ---
 
 # /compute
@@ -438,4 +438,4 @@ Fix the text and the Tink runs again at once.
 
 ## When you press Run
 
-Edits run a `/compute` Tink live. When you press Run for the whole Field, a `/compute` Tink with nothing wired out of it also gets a sage `∴ Result` Tink beside it, holding its output. A Run puts that Tink there once and updates it on later Runs.
+Edits run a `/compute` Tink live. When you press Run for the whole thought, a `/compute` Tink with nothing wired out of it also gets a sage `∴ Result` Tink beside it, holding its output. A Run puts that Tink there once and updates it on later Runs.

@@ -1,13 +1,13 @@
 ---
-title: Self-Hosted Server Runner
-summary: Keep a machine that stays on running your cloud Fields' /ai and /sh Tinks, with no screen, and keep it in a box.
+title: Run a server
+summary: Keep a machine that stays on running the /ai and /sh Tinks of your thoughts on tinking.app, with no screen, and keep it in a box.
 order: 54
-section: Openness & Reference
+section: Reference
 ---
 
-# Self-Hosted Server Runner
+# Run a server
 
-The runner ([Connect Your Own AI](intelligence.md) and [Accounts & Cloud Reference](cloud.md#run-cloud-fields-on-your-computer)) works on any machine that stays on: a cloud server, a Mac mini in a cupboard, a Raspberry Pi. It connects out to tinking.app over HTTPS and a WebSocket. It opens no port and needs no public address, so it works behind a home router or a firewall that lets nothing in.
+The runner ([Connect a computer and an AI](intelligence.md#connect-a-computer) and [Accounts and the service](cloud.md#run-your-thoughts-on-your-computer)) works on any machine that stays on: a cloud server, a Mac mini in a cupboard, a Raspberry Pi. It connects out to tinking.app over HTTPS and a WebSocket. It opens no port and needs no public address, so it works behind a home router or a firewall that lets nothing in.
 
 It needs no screen and no browser. Everything below is done in a terminal, over SSH if the machine is elsewhere.
 
@@ -19,7 +19,7 @@ It needs no screen and no browser. Everything below is done in a terminal, over 
    npm install -g https://tinking.app/tinking.tgz
    ```
 
-2. Install Claude Code if your Tinks use AI (`/ai`, `/claude`; Codex and Antigravity Tinks run only in the local app for now), and sign it in with your own subscription or key, as its own instructions say. Tinking runs it as it is: nothing of the program's sign-in goes to tinking.app. A Field with only `/sh` Tinks needs no AI program.
+2. Install Claude Code if your Tinks use AI (`/ai`, `/claude`; Codex and Antigravity Tinks run only in the local app for now), and sign it in with your own subscription or key, as its own instructions say. Tinking runs it as it is: nothing of the program's sign-in goes to tinking.app. A thought with only `/sh` Tinks needs no AI program.
 
 3. Sign in to your account:
 
@@ -33,7 +33,7 @@ It needs no screen and no browser. Everything below is done in a terminal, over 
    tinking runner on
    ```
 
-   It says "Connected to tinking.app as <handle>." and keeps running in that terminal until Ctrl-C. The switch stays on after Ctrl-C; `tinking runner off` turns it off and ends the machine's runner token. Your page at tinking.app/@<handle> lists the machine under Computers, by its host name.
+   It says "Connected to tinking.app as <handle>." and keeps running in that terminal until Ctrl-C. The switch stays on after Ctrl-C; `tinking runner off` turns it off and ends the machine's runner token. **Computers** in the menu at tinking.app lists the machine by its host name, with a green dot while it is online.
 
 `tinking runner status` tells you whether it is on, and whether a process is running it now.
 
@@ -45,7 +45,7 @@ Every Tink waits for your yes on the machine that runs it. Over SSH:
 tinking runner pending
 ```
 
-lists what waits, one entry each: an id, the Field, who the Field says wrote the Tink, its whole text (control characters and hidden marks shown as `\x..` and `\u{..}`) and, for `/sh`, the exact command that would run and any input it reads; for an AI Tink, the program, model and effort. Then:
+lists what waits, one entry each: an id, the thought, who the thought says wrote the Tink, its whole text (control characters and hidden marks shown as `\x..` and `\u{..}`) and, for `/sh`, the exact command that would run and any input it reads; for an AI Tink, the program, model and effort. Then:
 
 ```sh
 tinking runner yes <id>
@@ -63,11 +63,11 @@ A server is often somewhere you cannot answer every Tink. You can tell it to run
 tinking runner trust --all --sh --yes
 ```
 
-That means: every Field of your account, AI Tinks and `/sh` commands, until you take it back (`tinking runner trust --off`), with no question asked (`--yes`, for a script). It is what this line, which `tinking runner trust` prints when you leave out `--yes`, says:
+That means: every thought of your account, AI Tinks and `/sh` commands, until you take it back (`tinking runner trust --off`), with no question asked (`--yes`, for a script). It is what this line, which `tinking runner trust` prints when you leave out `--yes`, says:
 
 > Anyone who gets into your tinking.app account will be able to run AI Tinks and commands on this computer without asking.
 
-So your account's password now guards this machine too. Narrower is safer: one Field (`tinking runner trust <handle>/<field id>`), AI Tinks only (leave out `--sh`), or for a while (`--for 8h`). A Tink an AI or a member wrote still never runs before you adopt it, a Tink changed since you adopted it does not run, and at most 600 runs an hour go without asking. `tinking runner log` lists what ran and how. Trust lives only in `runner.json` on the machine: nothing at tinking.app can give or widen it. Removing the machine under Computers on your page ends its token at once, so it runs nothing more until it is turned on again there.
+So your account's password now guards this machine too. Narrower is safer: one thought (`tinking runner trust <handle>/<field id>`), AI Tinks only (leave out `--sh`), or for a while (`--for 8h`). A Tink an AI or a member wrote still never runs before you adopt it, a Tink changed since you adopted it does not run, and at most 600 runs an hour go without asking. `tinking runner log` lists what ran and how. Trust lives only in `runner.json` on the machine: nothing at tinking.app can give or widen it. Pressing **Remove** beside the machine under **Settings** → **AI and computers** ends its token at once, so it runs nothing more until it is turned on again there.
 
 Keep a trusted machine in a box (below): anything a `/sh` can reach, someone with your password can reach.
 
@@ -120,14 +120,14 @@ A Tink you say yes to runs with everything the machine's user can reach. Give it
 - A machine or container with nothing valuable on it.
 - A user of its own, not yours and not root.
 - No SSH keys, cloud credentials, password stores or other accounts' tokens in that user's home.
-- A strong password on your Tinking account: whoever has it can write Tinks on your Fields. Without trust they wait for your yes on the machine; with trust (`tinking runner trust`) they run.
-- If the machine is lost or you stop trusting it, remove it under Computers on your page at tinking.app: its token ends at once. A new password and "Sign out everywhere" end every machine's token.
+- A strong password on your Tinking account: whoever has it can write Tinks on your thoughts. Without trust they wait for your yes on the machine; with trust (`tinking runner trust`) they run.
+- If the machine is lost or you stop trusting it, press **Remove** beside it under **Settings** → **AI and computers**: its token ends at once.
 
 Without trust, `/sh` asks for each command and each input, and a Tink whose text changes asks again. Read the command and its input before you say yes. A `/sh` command runs with only `PATH`, `HOME` (set to the run's own folder), `LANG`, `TERM` and `FIELD_INPUT` in its environment, never the runner's own; it can still read any file the machine's user can, so the user matters.
 
 ## What it does not do
 
-- Files a run writes stay on the machine, in the run's folder; they are not added to the Field.
+- Files a run writes stay on the machine, in the run's folder; they are not added to the thought.
 - `/chat`, `/codex` and `/agy` Tinks: they run only in the local app for now.
-- Fields you are a member of do not run; only your own account's.
+- Thoughts you are a member of do not run; only your own account's.
 - The service does not host a runner for you.
