@@ -2651,7 +2651,7 @@ function findPrimaryImagePreview(
   for (const att of card.meta?.attachments ?? []) {
     if (att.kind === "image" && !att.missing) {
       const url = handlers.resolveAssetUrl(att.assetId);
-      if (url) return { src: url, alt: att.about || readableName(att.originalName || att.name) || "Picture" };
+      if (url) return { src: url, alt: att.alt || att.about || readableName(att.originalName || att.name) || "Picture" };
     }
   }
   for (const u of Object.values(card.meta?.unfurls ?? {})) {

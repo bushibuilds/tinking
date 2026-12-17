@@ -445,11 +445,13 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
   return {
     ready,
     request(tool, body) {
-      return tool === "app_upload_asset" ? upload(body) : send(tool, body);
+      // A file already sent (the page sent its bytes itself, with progress): only its Tink is told.
+      return tool === "app_upload_asset" && body.base64Data ? upload(body) : send(tool, body);
     },
     defaultField: () => t.s,
     // A request id of this page's own (Story's Bring it back: the page's Undo takes it away).
     rid: () => `${me}-${++n}`,
+    assetName: (filename, mimeType) => deriveAssetId(filename, mimeType, new Uint8Array(0)).assetId.slice(11),
     full,
     assetUrl: (id) => `${base}/files/${enc(id)}`,
     onRemoteChange() {},

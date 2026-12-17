@@ -52,6 +52,8 @@ export interface AttachmentItem {
   kind: MediaKind;
   /** A picture's own words (EXIF/IPTC/XMP/PNG title, caption, keywords; never where or with what it was taken), one line, ≤500. */
   about?: string;
+  /** What the picture shows, in its owner's words (read aloud by a screen reader; the picture's label for everyone). */
+  alt?: string;
   textExcerpt?: string;
   /** Normalized 0..1 peak amplitudes (e.g. 44 bars) for inline audio waveform display. */
   waveform?: number[];

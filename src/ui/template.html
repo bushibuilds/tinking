@@ -887,6 +887,7 @@ html.has-storage-banner #pill-top-left{top:calc(var(--banner-h,32px) + 8px)}
 #tk-placing div{display:flex;gap:10px}
 #tk-placing .btn{flex:1;min-height:48px;justify-content:center;font-weight:700}
 @media (min-width:721px){#tk-placing{bottom:84px;border-bottom:1px solid var(--chrome-border);border-radius:20px}}
+@keyframes tk-land{0%{opacity:0;transform:scale(.94)}}.tk-land{animation:tk-land .22s cubic-bezier(.22,1,.36,1)}@media (prefers-reduced-motion:reduce){.tk-land{animation:none}}
 @keyframes tk-halo{0%,70%{box-shadow:0 0 0 10px color-mix(in srgb,var(--text-primary) 22%,transparent)}to{box-shadow:0 0 0 10px transparent}}
 .tk-face{display:flex;align-items:center;gap:10px;min-width:0}
 .tk-face-w{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--ts-font,inherit);font-weight:var(--ts-weight,inherit)}
@@ -1225,16 +1226,13 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 </div>
 <div class="dialog-body">
 <div class="dialog-section">
-<label class="dialog-label" for="media-file-input">Upload images, audio, 3D (.glb), CSV, PDFs or documents</label>
 <div class="dialog-file-drop">
-<div class="dialog-row" style="justify-content:space-between;flex-wrap:wrap">
-<input id="media-file-input" type="file" multiple aria-label="Choose files to upload" />
-<div style="display:flex;gap:6px;flex-wrap:wrap">
-<button id="media-apple-notes-btn" class="btn" type="button" title="Import notes from Apple Notes or paste an iCloud Note link">📝 Apple Notes</button>
-<button id="media-voice-btn" class="btn" type="button" title="Record a voice note with microphone">🎙 Voice note</button>
+<div class="dialog-row" style="flex-wrap:wrap">
+<button id="media-choose" class="btn primary" type="button">Choose files</button><input id="media-file-input" type="file" multiple hidden>
+<button id="media-apple-notes-btn" class="btn" type="button">Apple Notes</button>
+<button id="media-voice-btn" class="btn" type="button">Voice note</button>
 </div>
-</div>
-<span style="font-size:11.5px;color:var(--text-muted)">Or drop files anywhere, or paste spreadsheets / links with Cmd V.</span>
+<span style="font-size:11.5px;color:var(--text-muted)">Pictures, video, sound, PDFs, documents, tables. Or drop them anywhere, or paste.</span>
 </div>
 </div>
 <div class="dialog-section">
