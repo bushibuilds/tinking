@@ -70,6 +70,7 @@ export interface AppSyncRequest {
     | "set_box"
     | "create_field"
     | "field_faces"
+    | "wall"
     | "retink_card"
     | "import_field"
     | "import_published"
@@ -712,6 +713,9 @@ async function handleAppSyncAction(
     }
     case "field_faces": {
       return { faces: store.fieldFaces() } as unknown as EnrichedFieldSnapshot;
+    }
+    case "wall": {
+      return { tinks: store.wallCards(typeof input.limit === "number" ? input.limit : 240) } as unknown as EnrichedFieldSnapshot;
     }
     case "retink_card": {
       // `field` takes the copy; `to` is where it is now (this computer's thoughts only).

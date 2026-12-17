@@ -297,7 +297,7 @@ button.btn:disabled{opacity:0.48;cursor:default}
 /* A deep Tink: two thin offset outlines behind it, faint ink, and the count of Tinks behind it. */
 .field-card.is-deep{--deep:var(--border-strong);box-shadow:4px 4px 0 -1px var(--field-bg),4px 4px 0 0 var(--deep),8px 8px 0 -1px var(--field-bg),8px 8px 0 0 var(--deep)}
 .field-card.is-deep.selected{box-shadow:0 0 0 2.5px var(--accent-soft),5px 5px 0 -1px var(--field-bg),5px 5px 0 0 var(--deep),9px 9px 0 -1px var(--field-bg),9px 9px 0 0 var(--deep)}
-.field-card.is-deep>.card-body{padding-bottom:24px}
+.field-card:is(.is-deep,.has-src)>.card-body{padding-bottom:24px}
 .deep-open{position:absolute;left:6px;bottom:5px;padding:2px 5px;border:0;border-radius:5px;background:none;font:500 10px/1.2 var(--font-mono);color:var(--text-muted);cursor:pointer}
 .deep-open:hover{color:var(--text-primary);background:var(--bg-subtle)}
 .field-card[data-color="sky"]{--text-primary:var(--wash-sky-border)}
@@ -893,6 +893,8 @@ html.has-storage-banner #pill-top-left{top:calc(var(--banner-h,32px) + 8px)}
 .tk-face-p,.tk-face-m{width:32px;height:32px;flex:none;border-radius:6px;object-fit:cover;background:var(--chrome-hover)}
 .tk-face-m{display:inline-grid;place-items:center;font-size:13px}
 .tk-face-row{display:flex;flex-direction:column;align-items:stretch;gap:2px}.tk-face-s{font-size:12px;opacity:.75}.tk-face-row:has(.tk-face-p,.tk-face-m) .tk-face-s{padding-left:42px;margin-top:-10px}
+.tk-kinds{display:flex;gap:6px;overflow-x:auto;padding:6px 0}.tk-kinds .btn{flex:none;min-height:36px}.tk-kinds [aria-pressed="true"]{background:var(--ink);color:var(--void)}
+.tk-wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px}.tk-wall .tk-face{flex-direction:column;align-items:stretch}.tk-wall :is(.tk-face-p,.tk-face-m){width:100%;height:88px;font-size:24px;display:grid;place-items:center}.tk-wall .tk-face-row{white-space:normal;border:1px solid var(--border)}.tk-wall .tk-face-row .tk-face-s{padding:0;margin:0}
 .field-btn .tk-face-p{width:20px;height:20px;border-radius:4px;margin-right:6px}
 .chev{font-size:10px;color:var(--ink-faint)}
 .menu{position:fixed;z-index:85;width:280px;max-width:calc(100vw - 16px);overflow:auto;padding:8px;display:flex;flex-direction:column;gap:1px}

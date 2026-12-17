@@ -48,6 +48,7 @@ import {
   isImageTink,
   liveScope,
   pathMarks,
+  pathOpen,
   peekFarLines,
   parseAgentHeaderLine,
   populateAgentSelects,
@@ -1206,6 +1207,7 @@ const renderHandlers: RenderHandlers = {
     }
     return null;
   },
+  openSource: (card) => sourceOpen(card),
   onEnterField(targetField) {
     const xm = /^@([a-z0-9][a-z0-9-]{1,30})\/([a-z0-9][a-z0-9-]{0,79})$/.exec(targetField);
     if (__SITE__ && LIVE && !xm) return CLOUD_ID.test(targetField) ? window.location.assign(`/@${LIVE.h}/${targetField}`) : void stepThroughLive(targetField);
@@ -1807,6 +1809,23 @@ async function stepThroughLive(target: string): Promise<void> {
 /** Goes into another thought (renderHandlers.onEnterField, as a portal does). */
 function enterSpace(target: string): void {
   renderHandlers.onEnterField?.(target);
+}
+
+/**
+ * A re-tinked Tink's Open (section 43): into the thought it came from, on the Tink it came from; Back comes here
+ * again. On tinking.app only where the service said this reader may see it (pathOpen); here, while that thought is.
+ */
+function sourceOpen(card: Card | undefined): (() => void) | null {
+  const pv = card?.meta?.provenance;
+  if (!card || !pv || card.meta?.deep) return null;
+  if (__SITE__ && (LIVE || VIEW)) {
+    const to = LIVE ? pathOpen[card.id] : "";
+    return to ? () => window.location.assign(`/${to.split("/").map(encodeURIComponent).join("/").replace(/^%40/, "@")}`) : null;
+  }
+  const f = pv.forkedFromField;
+  if (pv.forkedFromHandle || !f || f === currentField || !allFields().includes(f)) return null;
+  const c = f === pv.originField ? pv.originCardId : undefined;
+  return () => ((pendingCenter = c ? { field: f, cardId: c, x: 0, y: 0 } : null), enterSpace(f));
 }
 
 btnUp.addEventListener("click", () => {
@@ -6634,7 +6653,7 @@ function snippetFace(text: string, local: boolean): Face {
 }
 
 /** A dialog with a search field and a list (the Re-tink and thought pickers). */
-function pickDialog(title: string, placeholder: string): { dlg: HTMLDialogElement; input: HTMLInputElement; list: HTMLElement; close: () => void } {
+function pickDialog(title: string, placeholder: string, focus = true): { dlg: HTMLDialogElement; input: HTMLInputElement; list: HTMLElement; close: () => void } {
   const prev = document.activeElement as HTMLElement | null;
   const x = h("button", { type: "button", class: "btn", "aria-label": "Close", text: "✕" });
   const input = h("input", { class: "dialog-input", type: "search", placeholder, "aria-label": placeholder, autocomplete: "off" });
@@ -6653,7 +6672,8 @@ function pickDialog(title: string, placeholder: string): { dlg: HTMLDialogElemen
   dlg.addEventListener("close", () => (dlg.remove(), prev?.focus?.()));
   document.body.append(dlg);
   dlg.showModal();
-  input.focus();
+  if (focus) input.focus();
+  else x.focus();
   return { dlg, input, list, close };
 }
 const faceRow = (face: Face, src: string | null, sub: string, run: () => void, label = faceLabel(face)): HTMLButtonElement => {
@@ -6696,22 +6716,29 @@ function placePending(): void {
   startPlacing(card.id, { back: p.back });
 }
 
+type RetinkPick = { handle: string; field: string; cardId: string };
+type RetinkApi = {
+  open(o: { handle: string; field: string; cardId: string; opener: HTMLElement | null; view?: string }): void;
+  pick(o: { handle: string; field: string; opener: Element | null; pick(t: RetinkPick): void; parse(s: string): TinkingAddress | null }): void;
+};
+/** The service's Re-tink sheet and wall (/assets/retink.js), loaded the first time either is asked for. */
+function retinkApi(run: (r: RetinkApi) => void): void {
+  retinkLoad ??= new Promise((done, fail) => {
+    const el = h("script", { src: "/assets/retink.js" });
+    el.onload = done;
+    el.onerror = fail;
+    document.head.append(el);
+  });
+  void retinkLoad.then(() => {
+    const r = (window as unknown as { TinkingRetink?: RetinkApi }).TinkingRetink;
+    if (!r) throw 0;
+    run(r);
+  }).catch(() => ((retinkLoad = null), showToast("Could not re-tink. Try again.")));
+}
+
 /** The Tink's ⋯ Re-tink…: on tinking.app the service's sheet; on this computer, into another of your thoughts. */
 function retinkCard(card: Card, view?: string): void {
-  if (__SITE__ && LIVE) {
-    const w = window as unknown as { TinkingRetink?: { open(o: { handle: string; field: string; cardId: string; opener: HTMLElement | null; view?: string }): void } };
-    retinkLoad ??= new Promise((done, fail) => {
-      const el = h("script", { src: "/assets/retink.js" });
-      el.onload = done;
-      el.onerror = fail;
-      document.head.append(el);
-    });
-    void retinkLoad.then(() => {
-      if (!w.TinkingRetink) throw 0;
-      w.TinkingRetink.open({ handle: LIVE!.h, field: LIVE!.s, cardId: card.id, opener: getMountedCardEl(card.id), view });
-    }).catch(() => ((retinkLoad = null), showToast("Could not re-tink. Try again.")));
-    return;
-  }
+  if (__SITE__ && LIVE) return retinkApi((r) => r.open({ handle: LIVE!.h, field: LIVE!.s, cardId: card.id, opener: getMountedCardEl(card.id), view }));
   const from = currentField;
   const into = async (dest: string) => {
     try {
@@ -6736,37 +6763,35 @@ function retinkCard(card: Card, view?: string): void {
 }
 let retinkLoad: Promise<unknown> | null = null;
 
-/** Create's Re-tink (P): one of your Tinks, found by its words, lands here, in the placing state. */
+/**
+ * Create's Re-tink (P): a wall of Tinks as they look, newest first, to place one here (the placing state).
+ * On tinking.app the service's wall (yours, your collections', everyone's; a pasted link too); here, this computer's.
+ */
 function openRetinkHere(draftSpot?: { x: number; y: number }): void {
-  const { input, list, close } = pickDialog("Re-tink a Tink here", "Search your Tinks");
-  type Hit = { handle?: string; field: string; cardId: string; text: string; face: Face; color?: CardColor; textStyle?: TextStyle };
-  let seq = 0;
-  let timer = 0;
   const spot = () => draftSpot ?? freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
-  const land = async (it: Hit) => {
-    close();
+  const land = async (it: RetinkPick) => {
     const at = spot();
     try {
-      const sameThought = it.field === currentField && (!it.handle || !LIVE || it.handle === LIVE.h);
-      if (__SITE__ && LIVE && !sameThought) {
-        // From another of your cloud thoughts: the service copies it, with its files (an older one: its words only).
-        const res = await fetch("/api/retink", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ from: { handle: it.handle || LIVE.h, field: it.field, cardId: it.cardId }, to: { kind: "thought", handle: LIVE.h, field: LIVE.s } }),
-        });
-        const j = (await res.json().catch(() => ({}))) as { id?: string; placed?: { cardId?: string }; error?: string };
-        if (res.ok && j.placed?.cardId) return void landWhenHere(j.placed.cardId, at, j.id);
-        if (res.status !== 404 && res.status !== 405) throw new Error(j.error || "Could not re-tink. Try again.");
-      }
       if (__SITE__ && LIVE) {
-        const src = sameThought ? spatialIndex.cardById.get(it.cardId) : undefined;
+        if (it.handle !== LIVE.h || it.field !== LIVE.s) {
+          // From another thought: the service copies it, with its files and where it came from.
+          const res = await fetch("/api/retink", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ from: { handle: it.handle, field: it.field, cardId: it.cardId }, to: { kind: "thought", handle: LIVE.h, field: LIVE.s } }),
+          });
+          const j = (await res.json().catch(() => ({}))) as { id?: string; placed?: { cardId?: string }; error?: string };
+          if (res.ok && j.placed?.cardId) return void landWhenHere(j.placed.cardId, at, j.id);
+          throw new Error(j.error || "Could not re-tink. Try again.");
+        }
+        const src = spatialIndex.cardById.get(it.cardId);
+        if (!src) throw new Error("That Tink is not here any more.");
         const id = `card_${Math.random().toString(16).slice(2, 10).padEnd(8, "0")}`;
         await transport.sync(withClientRev({
           action: "put_card",
           field: currentField,
-          card: { id, text: src?.text ?? it.text, x: at.x, y: at.y, w: src?.w ?? DEFAULT_CARD_W, h: src?.h ?? DEFAULT_CARD_H, color: src?.color ?? it.color ?? "paper",
-            meta: { ...(src?.meta?.attachments ? { attachments: src.meta.attachments } : {}), ...((src?.meta?.textStyle ?? it.textStyle) ? { textStyle: src?.meta?.textStyle ?? it.textStyle } : {}) } },
+          card: { id, text: src.text, x: at.x, y: at.y, w: src.w, h: src.h, color: src.color,
+            meta: { ...(src.meta?.attachments ? { attachments: src.meta.attachments } : {}), ...(src.meta?.textStyle ? { textStyle: src.meta.textStyle } : {}) } },
         }));
         return void landWhenHere(id, at);
       }
@@ -6777,53 +6802,47 @@ function openRetinkHere(draftSpot?: { x: number; y: number }): void {
       showToast(plainError(e));
     }
   };
-  const draw = (hits: Hit[] | null) => {
-    const q = input.value.trim();
-    list.replaceChildren(...(hits ?? []).slice(0, 40).map((it) => {
-      const where = it.field === currentField ? "In this thought" : __SITE__ && LIVE ? "In another thought" : `In ${faceById(it.field).words}`;
-      return faceRow(it.face, it.face.assetId ? (it.face.assetId.startsWith("/") ? it.face.assetId : transport.getAssetUrl(it.face.assetId)) : null, where, () => void land(it));
-    }));
-    if (!list.childElementCount) list.append(h("div", { class: "menu-empty", text: !q ? "Type to find a Tink in your thoughts." : hits ? "Nothing matches. Try other words." : "Searching…" }));
-  };
-  const search = async () => {
-    const n = ++seq;
-    const q = input.value.trim();
-    if (q.length < 2) return draw(null);
-    draw(null);
-    const hits: Hit[] = [];
-    try {
-      if (__SITE__ && LIVE) {
-        const res = await fetch(`/api/collective/search?q=${encodeURIComponent(q)}&scope=mine`, { cache: "no-store" });
-        const j = (res.ok ? await res.json() : {}) as { results?: unknown[]; tinks?: unknown[]; items?: unknown[] };
-        for (const raw of (j.results ?? j.tinks ?? j.items ?? []) as Array<Record<string, unknown>>) {
-          const text = typeof raw?.text === "string" ? raw.text : typeof raw?.line === "string" ? raw.line : "";
-          if (!text.trim() || typeof raw.cardId !== "string" || typeof raw.field !== "string") continue;
-          const kind = ({ img: "picture", audio: "sound", video: "video" } as Record<string, Face["kind"]>)[String(raw.kind)] ?? "text";
-          const media = typeof raw.mediaUrl === "string" && /^\/(?!\/)/.test(raw.mediaUrl) ? raw.mediaUrl : "";
-          const words = snippetFace(text, false).words;
-          const face: Face = kind === "text" ? snippetFace(text, false) : { kind, words: words === "Tink" || !chosenName(words) ? FACE_KIND[kind]! : words, ...(kind === "picture" && media ? { assetId: media } : {}) };
-          hits.push({ handle: typeof raw.handle === "string" ? raw.handle : undefined, field: raw.field, cardId: raw.cardId, text, face,
-            color: CARD_COLORS.includes(raw.color as CardColor) ? (raw.color as CardColor) : undefined, textStyle: cleanTextStyle(raw.textStyle) });
-        }
-      } else {
-        await loadFaces();
-        const r = await transport.call({ action: "search", field: currentField, query: q, limit: 30 });
-        for (const x of (Array.isArray(r.results) ? r.results : []) as Array<{ field: string; cardId: string; kind?: string; snippet?: string }>) {
-          if (x.kind === "box") continue;
-          const own = x.field === currentField ? spatialIndex.cardById.get(x.cardId) : undefined;
-          hits.push({ field: x.field, cardId: x.cardId, text: x.snippet ?? "", face: own ? faceOf(own) : snippetFace(x.snippet ?? "", true) });
-        }
-      }
-    } catch {
-      // Shown as nothing found.
+  if (__SITE__ && LIVE) return retinkApi((r) => r.pick({ handle: LIVE!.h, field: LIVE!.s, opener: document.activeElement, pick: (t) => void land(t), parse: tinkingAddress }));
+  // This computer's Tinks: the thoughts changed last first, each one's newest Tinks first.
+  const { input, list, close } = pickDialog("Re-tink a Tink here", "Words, a file’s name, “photo”", !coarse());
+  list.classList.add("tk-wall");
+  const kinds = h("div", { class: "tk-kinds", role: "group", "aria-label": "Kind" });
+  list.before(kinds);
+  type W = { field: string; title: string; card: Card; face: Face; kind: string; find: string };
+  let all: W[] | null = null;
+  let want = "";
+  const KW: Record<string, RegExp> = { pictures: /^(photos?|pictures?|images?|pics?)$/, media: /^(voice|sounds?|audio|videos?|clips?)$/, files: /^(files?|pdfs?|documents?)$/, sketches: /^(sketch(es)?|drawings?)$/ };
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    const shown = (all ?? []).filter((w) => (!want || w.kind === want) && (!q || w.find.includes(q) || KW[w.kind]?.test(q)));
+    const have = new Set((all ?? []).map((w) => w.kind));
+    kinds.replaceChildren(...[["", "All"], ["words", "Words"], ["pictures", "Pictures"], ["media", "Voice and video"], ["files", "Files"], ["sketches", "Sketches"]]
+      .filter(([k]) => !k || have.has(k!) || k === want).map(([k, label]) => {
+        const b = h("button", { type: "button", class: "btn", "aria-pressed": String(want === k), text: label! });
+        b.addEventListener("click", () => ((want = k!), draw()));
+        return b;
+      }));
+    kinds.hidden = kinds.childElementCount < 3;
+    list.replaceChildren(...shown.slice(0, 120).map((w) => faceRow(w.face, faceSrc(w.face), w.field === currentField ? "In this thought" : w.title, () => (close(), void land({ handle: "", field: w.field, cardId: w.card.id })))));
+    if (all && !shown.length) {
+      const out = h("button", { type: "button", class: "menu-row", text: q ? "Clear the search" : "Show all kinds" });
+      out.addEventListener("click", () => ((input.value = ""), (want = ""), draw(), input.focus()));
+      list.append(h("div", { class: "menu-empty", text: all.length ? (q ? `Nothing matches “${input.value.trim()}”.` : "None of this kind yet.") : "You have no Tinks yet." }), ...(all.length ? [out] : []));
     }
-    if (n === seq) draw(hits);
   };
-  input.addEventListener("input", () => {
-    window.clearTimeout(timer);
-    timer = window.setTimeout(() => void search(), 160);
-  });
-  draw(null);
+  input.addEventListener("input", draw);
+  draw();
+  void transport.call({ action: "wall", field: currentField, limit: 600 }).then((r) => {
+    all = [];
+    for (const x of (Array.isArray(r.tinks) ? r.tinks : []) as Array<{ field: string; title: string; card: Card }>) {
+      const face = faceOf(x.card);
+      if (face.kind === "empty") continue;
+      const names = (x.card.meta?.attachments ?? []).map((a) => `${a.originalName ?? ""} ${a.name}`).join(" ");
+      const kind = face.kind === "picture" ? "pictures" : face.kind === "sound" || face.kind === "video" ? "media" : face.kind === "file" ? "files" : x.card.meta?.sketch ? "sketches" : "words";
+      all.push({ ...x, face, kind, find: `${face.words}\n${x.card.text}\n${names}\n${x.title}`.toLowerCase() });
+    }
+    draw();
+  }, (e) => showToast(plainError(e)));
 }
 
 /** The "Re-tinked" chip: on tinking.app the Tink's paths (the service's sheet; the page around a shared view opens it); here, the original. */
@@ -9007,6 +9026,8 @@ if (!(__SITE__ && viewing)) {
     opener(id) {
       const deep = spatialIndex.cardById.get(id)?.meta?.deep;
       if (deep) return () => enterSpace(deep);
+      const source = sourceOpen(spatialIndex.cardById.get(id));
+      if (source) return source;
       const el = getMountedCardEl(id);
       const portal = el?.querySelector<HTMLElement>("[data-portal-target]")?.dataset.portalTarget;
       if (portal) return () => renderHandlers.onEnterField?.(portal);
@@ -9051,7 +9072,10 @@ if (!(__SITE__ && viewing)) {
             : undefined;
         const owner = !(__SITE__ && LIVE && isMember());
         return [
-          ...(card.meta?.deep ? [row("Open", () => enterSpace(card.meta!.deep!))] : owner ? [row("Go deeper", () => void goDeeper(card))] : []),
+          ...(card.meta?.deep ? [row("Open", () => enterSpace(card.meta!.deep!))] : [
+            ...(sourceOpen(card) ? [row("Open", sourceOpen(card)!)] : []),
+            ...(owner ? [row("Go deeper", () => void goDeeper(card))] : []),
+          ]),
           ...(owner && anchorIdOf(snapshot.doc) !== card.id ? [row("Make this the anchor", () => makeAnchor(card))] : []),
           row("Duplicate", () => put({ text: card.text, color: card.color, x: card.x + 24, y: card.y + 24, w: card.w, h: card.h, meta: dupMeta }, "Duplicated")),
           row("Re-tink…", () => retinkCard(card)),
@@ -9549,7 +9573,7 @@ function showBootError(e: unknown): void {
 /** A shared Field (site build, inside the link page's frame): its picture, then the walk. */
 /** Paths: how many other places each Tink lives, as this reader may see them (the "Re-tinked" chips). */
 function loadMarks(t: { h: string; s: string }): void {
-  void fetch(`/api/paths/marks?handle=${t.h}&field=${t.s}`).then((r) => r.json()).then((j: { n?: Record<string, number> }) => (Object.assign(pathMarks, j.n), renderAll()), () => {});
+  void fetch(`/api/paths/marks?handle=${t.h}&field=${t.s}`).then((r) => r.json()).then((j: { n?: Record<string, number>; o?: Record<string, string> }) => (Object.assign(pathMarks, j.n), Object.assign(pathOpen, j.o), renderAll()), () => {});
 }
 
 async function bootView(): Promise<void> {

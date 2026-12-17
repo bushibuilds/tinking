@@ -6830,6 +6830,25 @@ export class FieldStore {
   }
 
   /**
+   * Create's Re-tink here (the wall): this computer's Tinks, the thoughts changed last first and each one's newest
+   * Tinks first, at most `limit` (≤ 1000), each with its thought's face words. Only what a face needs is sent.
+   */
+  wallCards(limit = 240): Array<{ field: string; title: string; card: Pick<Card, "id" | "text" | "color" | "updatedAt"> & { meta?: Partial<CardMeta> } }> {
+    const cap = Math.max(1, Math.min(1000, Math.floor(limit) || 240));
+    const out: ReturnType<FieldStore["wallCards"]> = [];
+    for (const f of this.fieldFaces()) {
+      const cards = [...this.loadReadOnly(f.id).cards].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+      for (const c of cards) {
+        if (out.length >= cap) return out;
+        const m = c.meta ?? {};
+        const meta = { ...(m.attachments ? { attachments: m.attachments } : {}), ...(m.textStyle ? { textStyle: m.textStyle } : {}), ...(m.sketch ? { sketch: m.sketch } : {}) };
+        out.push({ field: f.id, title: f.face.words, card: { id: c.id, text: c.text.slice(0, 2000), color: c.color, updatedAt: c.updatedAt, meta } });
+      }
+    }
+    return out;
+  }
+
+  /**
    * Re-tink between this computer's thoughts: a copy of Tink `cardId` of `from` placed in `to` at (x, y) (else beside
    * where it was), with its words, style, colour and files (files are shared here: nothing is copied), marked
    * as re-tinked from where it came. It never runs by itself. Returns the copy.

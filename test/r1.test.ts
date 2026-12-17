@@ -344,6 +344,8 @@ describe("0.20.1's fixes, in a browser", { skip: BROWSER ? false : "no Chromium-
       await press(await spotText("#phone-dock", "Create"));
       await press(await spotText("#phone-types", "Re-tink"));
       await until(`!!document.querySelector("dialog[open] .srch input")`, "Pull");
+      // Re-tink here opens as a wall of faces: on a touch screen the keyboard waits for a tap in its box.
+      if (await js(`matchMedia("(pointer: coarse)").matches`)) await press(await spot("dialog[open] .srch input"));
       await send("Input.insertText", { text: "gam" });
       // The dialog stands in the middle: it moves as its results arrive.
       await until(`document.querySelector("dialog[open]").textContent.includes("Gamma note")`, "Pull's result");
