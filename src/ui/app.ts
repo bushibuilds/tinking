@@ -418,12 +418,22 @@ const touchish = window.matchMedia("(pointer: coarse), (max-width: 720px)");
 const coarse = () => window.matchMedia("(pointer: coarse)").matches;
 /** What an on-screen keyboard hides at the bottom (--kb) and what is still seen (--vvh), in px. */
 let kbPx = 0;
+/** The layout viewport's height (the Field is fixed to it), the tallest it was at this width, and whether a keyboard is up. */
+let layH = window.innerHeight;
+let tallest = [0, 0];
+let keysUp = false;
 function syncVisualViewport(): void {
   const vv = window.visualViewport;
   if (!vv) return;
   // A zoomed page (an old browser, a setting) shrinks the visual viewport too: that is no keyboard.
   if (Math.abs(vv.scale - 1) > 0.01) return;
-  kbPx = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  // Measured, never innerHeight: a browser may make that the seen height, and then a keyboard looked like none.
+  layH = viewport.clientHeight || window.innerHeight;
+  if (tallest[0] !== vv.width) tallest = [vv.width, 0];
+  tallest[1] = Math.max(tallest[1]!, layH);
+  kbPx = Math.max(0, Math.round(layH - vv.height - vv.offsetTop));
+  // A keyboard over the page (iOS, Chrome's default) or one that made the page shorter (Android's resizes-content).
+  keysUp = kbPx > 40 || layH < tallest[1]! - 120;
   // The keyboard closed: a window the browser scrolled to show the caret goes back to the top.
   if (kbPx === 0 && (window.scrollY || window.scrollX)) window.scrollTo(0, 0);
   const st = document.documentElement.style;
@@ -2448,6 +2458,15 @@ function syncStudioAgentBar(): void {
 
 /** Where the editor sat before a keyboard lifted it. */
 let studioRestTop: string | null = null;
+let studioWatch: { destroy(): void } | null = null;
+let escAt = -1e9;
+addEventListener("keydown", (e) => e.key === "Escape" && (escAt = e.timeStamp), true);
+/** Back closes the editor as Escape does. Escape itself is answered by whatever has it (a sheet, a menu): then
+ *  the watcher, which hears it too, is made again. */
+function watchStudio(): void {
+  const W = (window as { CloseWatcher?: new () => { destroy(): void; onclose: (() => void) | null } }).CloseWatcher;
+  if (W) (studioWatch = new W()).onclose = () => (performance.now() - escAt < 500 ? watchStudio() : closeStudio(false));
+}
 /** The height the slash menu needs to show its first n rows whole: sizes only, never where it is scrolled. */
 function menuRowsHeight(menu: HTMLElement, n: number): number {
   const rows = [...menu.children].slice(0, n) as HTMLElement[];
@@ -2537,11 +2556,8 @@ function clampStudio(): void {
     studioRestTop = null;
   }
   const r = studioPopover.getBoundingClientRect();
-  const floor = window.innerHeight - 8 - kb - (dock?.below() ?? 0);
-  if (kb > 0 || r.bottom > floor) {
-    const seenTop = window.innerHeight - kb - (window.visualViewport?.height ?? window.innerHeight);
-    studioPopover.style.top = `${Math.max(seenTop + 8, floor - r.height)}px`;
-  }
+  const floor = layH - 8 - kb - (dock?.below() ?? 0);
+  if (kb > 0 || r.bottom > floor) studioPopover.style.top = `${Math.max((window.visualViewport?.offsetTop ?? 0) + 8, floor - r.height)}px`;
 }
 
 // ---- Drafts: Esc or Cancel never loses what was typed ----
@@ -2774,7 +2790,13 @@ function openStudioCommon(text: string, hasDraft: boolean): void {
   onStudioTextChanged();
   studioPopover.classList.add("open");
   positionCardActionBar();
-  studioTextarea.focus();
+  // A phone's editor opens under the top bar, where its keyboard never covers it: the browser has no reason
+  // to scroll the page when the keyboard comes. Back closes it as Escape does, the words kept as a draft.
+  if (dock?.on()) {
+    studioPopover.style.top = `${(document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 52) + 8}px`;
+    watchStudio();
+  }
+  studioTextarea.focus({ preventScroll: true });
   studioTextarea.setSelectionRange(text.length, text.length);
   clampStudio();
 }
@@ -3253,6 +3275,9 @@ function shutStudio(): void {
   showDraftStrip(false);
   if (styleSrc === editorStyle) closeStyle(false);
   studioPopover.classList.remove("open");
+  // Put away with it: a hidden text box can keep a phone's keyboard up.
+  studioTextarea.blur();
+  studioWatch?.destroy();
   positionCardActionBar();
   if (hadPendingWire) renderAll();
 }
@@ -3472,7 +3497,8 @@ function openMediaDialog(targetCardId: string | null): void {
   mediaFileInput.value = "";
   mediaUrlInput.value = "";
   mediaDialog.showModal();
-  mediaUrlInput.focus();
+  // A finger chose a file: the keyboard goes away (the link box is there to tap).
+  if (!coarse()) mediaUrlInput.focus();
 }
 
 async function uploadFilesToCanvas(
@@ -7819,7 +7845,11 @@ function centerOn(x: number, y: number, cardId?: string): void {
     selectedCardIds.clear();
     selectedCardIds.add(card.id);
   }
-  animateCameraTo({ x: rect.width / 2 - (px + cw / 2) * zoom, y: rect.height / 2 - (py + ch / 2) * zoom, zoom }, 260);
+  // Search open (its arrows glide here): in the larger part of what is seen that it leaves, above or below it.
+  const p = palette?.getBoundingClientRect();
+  const seen = layH - kbPx;
+  const cy = p ? (p.top > seen - p.bottom ? p.top / 2 : (p.bottom + seen) / 2) : rect.height / 2;
+  animateCameraTo({ x: rect.width / 2 - (px + cw / 2) * zoom, y: cy - (py + ch / 2) * zoom, zoom }, 260);
 }
 
 function applyPendingCenter(): void {
@@ -8663,6 +8693,29 @@ function hitFace(r: { field: string; cardId: string; snippet: string }): { face:
   return { face: words, el: faceEl(words, words.assetId ? transport.getAssetUrl(words.assetId) : null, "tk-face palette-label") };
 }
 
+/** A Tink of this thought as it looks, small: a copy of it as drawn when it is on the board (a picture, words in
+ *  their style, a sketch, a table, a file's face, a video's frame, a voice note), else its face. */
+function miniFace(box: HTMLElement, id: string): void {
+  const el = getMountedCardEl(id);
+  if (!el?.offsetWidth) {
+    const f = faceOf(spatialIndex.cardById.get(id));
+    return void box.append(faceEl(f, f.assetId ? transport.getAssetUrl(f.assetId) : null));
+  }
+  const k = el.cloneNode(true) as HTMLElement;
+  // Nothing in it plays, loads a page or takes a finger.
+  for (const e of k.querySelectorAll("iframe,audio,[data-port-out],.resize-handle")) e.remove();
+  for (const v of k.querySelectorAll("video")) (v.autoplay = false), (v.preload = "metadata");
+  k.classList.remove("selected");
+  k.style.cssText += `;left:0;top:0;transform:scale(${Math.min(0.4, Math.max(56 / el.offsetWidth, 42 / el.offsetHeight))});transform-origin:0 0`;
+  box.append(k);
+}
+
+/** Words with what was searched for marked. */
+function marked(text: string, q: string): Array<string | HTMLElement> {
+  const re = new RegExp(`(${q.split(/\s+/).filter(Boolean).map((w) => w.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("|")})`, "i");
+  return q ? text.split(re).map((t, i) => (i % 2 ? h("mark", { text: t }) : t)) : [text];
+}
+
 function openPalette(): void {
   if (palette) return void palette.querySelector("input")?.focus();
   closeFieldMenu();
@@ -8687,21 +8740,37 @@ function openPalette(): void {
   let seq = 0;
   let timer = 0;
 
-  const setActive = (i: number) => {
+  // A face is drawn when its row comes in sight: a long list stays quick.
+  const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && (io.unobserve(e.target), miniFace(e.target as HTMLElement, (e.target as HTMLElement).dataset.id!))), { root: list });
+  /** The arrows (peek) glide to a Tink of this thought and select it, the list kept open. */
+  const setActive = (i: number, peek = false) => {
     if (!rows.length) return;
     active = (i + rows.length) % rows.length;
     rows.forEach((r, j) => r.el.classList.toggle("active", j === active));
     rows[active]!.el.scrollIntoView({ block: "nearest" });
     input.setAttribute("aria-activedescendant", rows[active]!.el.id);
+    if (peek && rows[active]!.el.dataset.own) rows[active]!.run();
   };
   const go = (run: () => void) => (dlg.close(), run());
-  const addRow = (label: string, run: () => void, face: HTMLElement | null = null, sub = "") => {
+  const addRow = (label: string, run: () => void, face: HTMLElement | null = null, sub = "", own = "") => {
     const el = h("div", { class: "palette-row", role: "option", id: `pal-${rows.length}` }, face ?? h("span", { class: "palette-label", text: label }), sub ? h("span", { class: "palette-sub", text: sub }) : null);
     const i = rows.length;
+    if (own) el.dataset.own = own;
     el.addEventListener("click", () => go(run));
     el.addEventListener("pointermove", () => active !== i && setActive(i));
     rows.push({ el, run });
     list.append(el);
+  };
+  /** A Tink of this thought (or of a thought inside one of its Tinks): as it looks, its words with the match marked, its kind said quietly. */
+  const tinkRow = (id: string, text: string, q: string, run: () => void, inside = "") => {
+    const c = spatialIndex.cardById.get(id);
+    const { face, el } = hitFace({ field: c ? currentField : "", cardId: id, snippet: text });
+    const mini = h("span", { class: "pal-mini", "aria-hidden": "true", "data-id": id });
+    if (c) io.observe(mini);
+    else mini.append(...el.querySelectorAll(".tk-face-p,.tk-face-m"));
+    const cmd = c && /^\s*\/([a-z]+)/i.exec(c.text)?.[1];
+    const kind = cmd ? cmd[0]!.toUpperCase() + cmd.slice(1) : FACE_KIND[face.kind] || "Tink";
+    addRow(text, run, h("span", { class: "tk-face palette-label" }, mini, h("span", { class: "tk-face-w" }, ...marked(face.words.replace(/\*\*|__|`|^#+ /g, ""), q))), inside ? `${kind} · inside ${inside}` : kind, c ? id : "");
   };
   const section = (title: string) => list.append(h("div", { class: "palette-section", text: title }));
 
@@ -8709,18 +8778,27 @@ function openPalette(): void {
     const q = input.value.trim().toLowerCase();
     list.replaceChildren();
     rows = [];
-    if (!q) return void list.append(h("div", { class: "menu-empty", text: "Type to search Tinks." }));
+    io.disconnect();
+    // Opened and empty: the Tinks changed last, as they look.
+    if (!q) {
+      const latest = [...spatialIndex.cardById.values()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).slice(0, 40);
+      if (latest.length) section("Latest");
+      for (const c of latest) tinkRow(c.id, c.text, "", () => centerOn(c.x, c.y, c.id));
+      return setActive(0);
+    }
     const shown = hitsFor === q ? hits : [];
-    const here = shown.filter((r) => r.field === currentField);
+    // A thought one of this thought's Tinks goes deeper into is this thought's too.
+    const deep = new Map(snapshot.doc.cards.filter((c) => c.meta?.deep).map((c) => [c.meta!.deep!, faceOf(c).words]));
+    const here = shown.filter((r) => r.field === currentField || deep.has(r.field));
     if (here.length) {
       section("In this thought");
-      for (const r of here) addRow(r.snippet, () => centerOn(r.x, r.y, r.cardId), hitFace(r).el);
+      for (const r of here) tinkRow(r.cardId, r.snippet, q, r.field === currentField ? () => centerOn(r.x, r.y, r.cardId) : () => ((pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y }), enterSpace(r.field)), deep.get(r.field));
     }
     // Other thoughts: by their faces (on a cloud thought, the account's), then where a Tink matches.
     const named = __SITE__ && LIVE
       ? (window.__tinkingChrome?.thoughts() ?? []).filter((t) => !t.here && (t.title.toLowerCase().includes(q) || (t.words ?? "").toLowerCase().includes(q))).map((t) => ({ title: t.title, run: () => location.assign(t.url), sub: "", face: null as HTMLElement | null }))
       : (thoughtFaces ?? []).filter((t) => t.id !== currentField && matchesThought(t, q)).map((t) => ({ title: t.face.words, run: () => switchField(t.id), sub: "", face: faceEl(t.face, faceSrc(t.face), "tk-face palette-label") as HTMLElement | null }));
-    const elsewhere = shown.filter((r) => r.field !== currentField).map((r) => ({
+    const elsewhere = shown.filter((r) => !here.includes(r)).map((r) => ({
       title: r.snippet,
       sub: __SITE__ && LIVE ? "" : faceById(r.field).words,
       run: () => ((pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y }), switchField(r.field)),
@@ -8730,7 +8808,12 @@ function openPalette(): void {
       section("Other thoughts");
       for (const t of [...named.slice(0, 8), ...elsewhere]) addRow(t.title, t.run, t.face, t.sub);
     }
-    if (!rows.length && (hitsFor === q || q.length < 2)) list.append(h("div", { class: "menu-empty" }, h("b", { text: "Nothing matches." }), h("br"), "Try other words."));
+    // Nothing: said with the words, and a Tink of them offered.
+    if (!rows.length && (hitsFor === q || q.length < 2)) {
+      const words = input.value.trim();
+      list.append(h("div", { class: "menu-empty" }, h("b", { text: `Nothing matches “${words}”.` })));
+      addRow(`Make a Tink of “${words}”`, () => (newCardInView(), (studioTextarea.value = words), onStudioTextChanged()));
+    }
     setActive(0);
   };
 
@@ -8741,7 +8824,7 @@ function openPalette(): void {
     if (q.length < 2) return void ((hits = []), (hitsFor = ql), render());
     // An older engine: this thought only.
     const ask = engineHasUx()
-      ? transport.call({ action: "search", field: currentField, query: q, limit: 20 }).then((r) => (Array.isArray(r.results) ? (r.results as typeof hits) : []))
+      ? transport.call({ action: "search", field: currentField, query: q, limit: 40 }).then((r) => (Array.isArray(r.results) ? (r.results as typeof hits) : []))
       : Promise.resolve([...spatialIndex.cardById.values()].filter((c) => c.text.toLowerCase().includes(ql)).slice(0, 20).map((c) => ({ field: currentField, cardId: c.id, x: c.x, y: c.y, snippet: c.text })));
     void ask.then((res) => {
       if (n !== seq || palette !== dlg) return;
@@ -8764,7 +8847,7 @@ function openPalette(): void {
       dlg.close();
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      setActive(active + (e.key === "ArrowDown" ? 1 : -1));
+      setActive(active + (e.key === "ArrowDown" ? 1 : -1), true);
     } else if (e.key === "Enter") {
       e.preventDefault();
       const r = rows[active];
@@ -8772,6 +8855,7 @@ function openPalette(): void {
     }
   });
   dlg.addEventListener("close", () => {
+    io.disconnect();
     window.clearTimeout(timer);
     dlg.remove();
     if (palette === dlg) palette = null;
@@ -8814,6 +8898,7 @@ if (!(__SITE__ && viewing)) {
       wiring: Boolean(tapWireFromId),
       boxDraw: boxDrawMode,
       rec: Boolean(recording),
+      keys: keysUp,
       runAll: runAllWhy,
       redo: Boolean((snapshot as UxSnapshot).canRedo),
     }),
@@ -8906,7 +8991,8 @@ if (!(__SITE__ && viewing)) {
     },
     act(what, ids, at) {
       const one = ids[0] ?? "";
-      if (what === "create") newCardInView();
+      // Create pressed again while its Tink is written: put away as a tap outside does (words become the Tink).
+      if (what === "create") studioIsNewDraft ? closeStudio(true) : newCardInView();
       else if (what === "runAll") runAll();
       else if (what === "undo") undo();
       else if (what === "redo") redo();
@@ -8940,6 +9026,12 @@ if (!(__SITE__ && viewing)) {
         // Every other kind is a command: the slash menu, the words kept after it.
         if (!words.startsWith("/")) studioTextarea.value = `/${words ? ` ${words}` : ""}`;
         studioTextarea.setSelectionRange(1, 1);
+        return onStudioTextChanged();
+      }
+      // A button: the words its label, chosen to type over.
+      if (k === "button") {
+        studioTextarea.value = `/button ${words || "Button"}`;
+        studioTextarea.setSelectionRange(8, studioTextarea.value.length);
         return onStudioTextChanged();
       }
       const at = { x: studioDraftPos.x, y: studioDraftPos.y };
@@ -9470,6 +9562,8 @@ async function boot(): Promise<void> {
 }
 
 window.visualViewport?.addEventListener("resize", syncVisualViewport);
+// A page left with the editor open (Back, a swipe, the app put away) keeps its words as a draft.
+window.addEventListener("pagehide", () => closeStudio(false));
 window.visualViewport?.addEventListener("scroll", syncVisualViewport);
 syncVisualViewport();
 

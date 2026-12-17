@@ -400,7 +400,8 @@ describe("the thought view, in a browser", { skip: BROWSER ? false : "no Chromiu
       await js(`(() => { document.getElementById("btn-search").click(); const i = document.querySelector(".palette-input"); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event("input")); })()`);
       await until(`document.querySelectorAll(".palette-row").length > 0`, `results for ${q}`);
       await sleep(400);
-      const rows = await js<Array<{ text: string; pic: boolean; broken: boolean; mark: string }>>(`[...document.querySelectorAll(".palette-row")].map((r) => { const i = r.querySelector("img"); return { text: r.textContent, pic: Boolean(i && i.complete && i.naturalWidth > 0), broken: Boolean(i && i.complete && !i.naturalWidth), mark: r.querySelector(".tk-face-m")?.textContent ?? "" }; })`);
+      // Each row: the Tink as it looks (a copy of it, small), its words, its kind said quietly.
+      const rows = await js<Array<{ text: string; pic: boolean; broken: boolean; mark: string }>>(`[...document.querySelectorAll(".palette-row")].map((r) => { const i = r.querySelector(".pal-mini img"); return { text: r.querySelector(".palette-label > .tk-face-w").textContent, pic: Boolean(i && i.complete && i.naturalWidth > 0), broken: Boolean(i && i.complete && !i.naturalWidth), mark: r.querySelector(".palette-sub")?.textContent ?? "" }; })`);
       await shot(`K-search-${q}`);
       await js(`document.querySelector("dialog.palette").close()`);
       await sleep(300);
@@ -414,7 +415,7 @@ describe("the thought view, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.ok(pic.every((r) => !r.broken), `no broken picture: a file that never arrived has the picture's mark (${JSON.stringify(pic)})`);
     assert.ok(pic.some((r) => r.text === "Picture" && r.pic), `a picture with no words of its own reads Picture (${JSON.stringify(pic)})`);
     const bird = await rowsFor("birds");
-    assert.deepEqual(bird.map((r) => [r.text.replace(r.mark, ""), r.mark]), [["Morning birds", "♪"]], "a sound has its own small face");
+    assert.deepEqual(bird.map((r) => [r.text, r.mark]), [["Morning birds", "Sound"]], "a sound has its own small face, and says it is one");
   });
 
   it("K2. a file the Tink names that never arrived: a calm state; Add it again for the owner, a quiet face for a visitor", async () => {

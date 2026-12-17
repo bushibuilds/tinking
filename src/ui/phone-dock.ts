@@ -9,7 +9,7 @@ import { arrowNav, h } from "./kit.js";
 export const PHONE = "(pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px)";
 
 type Rect = { x: number; y: number; w: number; h: number };
-export type Kind = "chat" | "pull" | "file" | "voice" | "sketch" | "box" | "more";
+export type Kind = "chat" | "pull" | "file" | "voice" | "sketch" | "box" | "button" | "more";
 export interface PhoneState {
   sel: ReadonlySet<string>;
   box: string | null;
@@ -24,6 +24,8 @@ export interface PhoneState {
   boxDraw: boolean;
   /** A voice note is being recorded. */
   rec: boolean;
+  /** An on-screen keyboard is up. */
+  keys?: boolean;
   /** Why nothing on the Field can run ("" when something can), and whether there is a change to redo. */
   runAll?: string;
   redo?: boolean;
@@ -95,17 +97,17 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   const rowMore = row.appendChild(btn("btn", "⋯", "More for this Tink"));
   // A drag from the handle is a drag from a port (app.ts starts the wire); the dock's Wire is its button.
   const handle = h("div", { id: "phone-handle", "data-port-handle": "", "aria-hidden": "true" }, h("i"));
-  // Box is here on a phone too: More makes nothing (DESIGN-17 section 4), and a phone has no B key.
-  const KINDS = [["chat", "Chat"], ["pull", "Re-tink"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch"], ["box", "Box"], ["more", "⋯"]] as const;
   // The text box keeps the focus, so the keyboard stays up while a kind is chosen.
   const keepKeys = (b: HTMLElement) => (b.addEventListener("pointerdown", (e) => e.preventDefault()), b);
   // A phone's while a new Tink is written (Tink marked: the kind it is now); a pointer's when Create is pressed.
+  // Box is here on a phone too: More makes nothing (DESIGN-17 section 4), and a phone has no B key.
   const MAKE = [["tink", "Tink", "N"], ["chat", "Chat", "C"], ["pull", "Re-tink", "P"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch", "D"], ["box", "Box", "B"], ["button", "Button"], ["more", "⋯"]] as const;
+  const KINDS = MAKE.slice(1);
   function kinds(phone: boolean): void {
     types.replaceChildren();
     if (phone) {
       keepKeys(types.appendChild(btn("btn", "Tink"))).setAttribute("aria-pressed", "true");
-      for (const [k, label] of KINDS) keepKeys(types.appendChild(btn("btn", label, k === "more" ? "More kinds" : k === "pull" ? "Re-tink a Tink here" : undefined))).addEventListener("click", () => app.kind(k));
+      for (const [k, label] of KINDS) keepKeys(types.appendChild(btn("btn", label, k === "more" ? "More kinds" : k === "pull" ? "Re-tink a Tink here" : undefined))).addEventListener("click", () => app.kind(k as Kind));
     } else for (const [k, label, key] of MAKE) {
       const b = types.appendChild(btn("btn", label, k === "more" ? "More kinds: a slash command" : undefined));
       b.title = k === "more" ? "Every other kind: a Tink that starts with a slash" : k === "pull" ? `Re-tink one of your Tinks here (${key})` : `New ${label === "Tink" ? "Tink" : label.toLowerCase()}${key ? ` (${key})` : ""}`;
@@ -126,7 +128,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     closeMenu();
     // The kinds side by side above it: there is little height over a keyboard held sideways.
     const m = h("div", { id: "phone-kinds", class: "corner-pill", role: "group" });
-    for (const [k, label] of KINDS) keepKeys(m.appendChild(btn("btn", label, k === "more" ? "More kinds" : k === "pull" ? "Re-tink a Tink here" : undefined))).addEventListener("click", () => (closeMenu(), app.kind(k)));
+    for (const [k, label] of KINDS) keepKeys(m.appendChild(btn("btn", label, k === "more" ? "More kinds" : k === "pull" ? "Re-tink a Tink here" : undefined))).addEventListener("click", () => (closeMenu(), app.kind(k as Kind)));
     show(m, fold, "Kind of Tink", false);
   });
   for (const c of app.colors) {
@@ -345,16 +347,19 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     const why = ids.length && !st.box && !st.wire ? [...new Set(ids.map((id) => app.noRun(id)))] : [];
     const noRun = why.length && why.every(Boolean) ? (why.length === 1 ? why[0]! : "None of these Tinks can run.") : "";
     opener = one ? app.opener(one) : null;
-    const mode = st.studio || st.away ? "" : st.wire ? "w" : st.box ? "b" : ids.length > 1 ? "m" : one ? "t" : "n";
+    // A new Tink written with no keyboard up (put away, or one with keys of its own): the kinds stand over the
+    // dock, Create pressed, as a pointer's do; with a keyboard the kinds ride on it and the dock is under it.
+    const composing = on && st.studio === "new" && !st.keys && !st.away;
+    const mode = composing ? "n" : st.studio || st.away ? "" : st.wire ? "w" : st.box ? "b" : ids.length > 1 ? "m" : one ? "t" : "n";
     if (!mode || (mode !== "t" && mode !== "m" && mode !== "b")) showColors = false;
     const tight = on && st.studio === "new" && (window.visualViewport?.height ?? window.innerHeight) < FOLD;
     if (mode !== "n") creating = false;
-    const next = [on, mode, st.rec, st.wiring, st.boxDraw, multi, showColors, ids.join(), st.box, st.wire, noRun, !!opener, st.studio, st.wire ? app.wireKind(st.wire) : "", st.box || one ? app.color() : "", app.locked(st.box || one), tight, creating, st.runAll, st.redo].join("|");
+    const next = [on, mode, st.rec, st.wiring, st.boxDraw, multi, showColors, ids.join(), st.box, st.wire, noRun, !!opener, st.studio, st.wire ? app.wireKind(st.wire) : "", st.box || one ? app.color() : "", app.locked(st.box || one), tight, creating, st.runAll, st.redo, composing].join("|");
     if (next !== sig) {
       sig = next;
       root.dataset.dock = mode;
       if (!on) desk(st, mode, ids, noRun);
-      else if (mode === "n") fill([["Create", () => app.act("create", []), "p"], ["Run", () => app.act("runAll", [])], ["Undo", () => app.act("undo", [])], ["Search", () => app.act("search", [])], ["More", () => openMenu("", slots[4]!, "More"), "m"]]);
+      else if (mode === "n") fill([["Create", () => app.act("create", []), composing ? "px" : "p"], ["Run", () => app.act("runAll", [])], ["Undo", () => app.act("undo", [])], ["Search", () => app.act("search", [])], ["More", () => openMenu("", slots[4]!, "More"), "m"]]);
       else if (mode === "t" || mode === "m") {
         const many = mode === "m";
         const pick = say("Select one Tink for this.");
@@ -382,7 +387,9 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
       types.hidden = on ? st.studio !== "new" || tight : !creating;
       if (tight) document.querySelector("#studio-popover .studio-footer")?.prepend(fold);
       else fold.remove();
-      typesH = types.hidden ? 0 : types.offsetHeight + 6;
+      // The room the row and what is under it take from the seen part's foot.
+      const vv = window.visualViewport;
+      typesH = types.hidden ? 0 : (vv ? vv.height + vv.offsetTop : window.innerHeight) - types.getBoundingClientRect().top;
       if (!on) return;
       rowRun.hidden = !one || !!noRun;
       rowOpen.hidden = !opener;

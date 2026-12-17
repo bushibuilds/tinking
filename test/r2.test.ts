@@ -527,21 +527,32 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
       else await key("k", "KeyK", 75, 2);
       await until(`!!document.querySelector("dialog.palette[open]")`, "the search");
       assert.equal(await js(`document.querySelector(".palette-input").placeholder`), "Search this thought and your others");
-      assert.equal(await js(`document.querySelector(".palette-list").textContent`), "Type to search Tinks.");
+      // Opened empty: the latest Tinks, as they look.
+      assert.equal(await js(`document.querySelector(".palette-section").textContent`), "Latest");
+      assert.ok(await js(`document.querySelectorAll(".palette-row .pal-mini").length >= 3`), "the latest Tinks with their faces");
       await send("Input.insertText", { text: "note" });
       await until(`document.querySelectorAll(".palette-row").length === 3`, "three Tinks");
       assert.deepEqual(await js(`[...document.querySelectorAll(".palette-section")].map((s) => s.textContent)`), ["In this thought"]);
       await shot(`search-${w}`);
+      // The arrows glide to each Tink and select it, the list kept open; on a phone it sits low, the Field seen above it.
+      await key("ArrowDown", "ArrowDown", 40);
+      await sleep(400);
+      const peek = await js<{ open: boolean; sel: string[]; card: number[]; pal: number[] }>(`(() => { const sel = [...document.querySelectorAll(".field-card.selected")].map((c) => c.dataset.cardId); const id = sel[0]; const c = id && document.querySelector('.field-card[data-card-id="' + id + '"]').getBoundingClientRect(); const p = document.querySelector("dialog.palette").getBoundingClientRect(); return { open: !!document.querySelector("dialog.palette[open]"), sel, card: c ? [c.top, c.bottom] : [], pal: [p.top, p.bottom] }; })()`);
+      assert.ok(peek.open && peek.sel.length === 1, `the second Tink selected, the list open (${JSON.stringify(peek)})`);
+      assert.ok(peek.card[1]! <= peek.pal[0]! + 1 || peek.card[0]! >= peek.pal[1]! - 1, `the Tink is seen beside the list, not under it (${JSON.stringify(peek)})`);
+      if (phone) assert.ok(peek.pal[1]! >= h - 16 && peek.pal[0]! > 100, `a phone's list sits low (${JSON.stringify(peek)})`);
       // Thoughts by name (the account's), never an action.
       await js(`(() => { const i = document.querySelector(".palette-input"); i.value = ""; i.dispatchEvent(new Event("input")); })()`);
       await send("Input.insertText", { text: "pric" });
       await until(`[...document.querySelectorAll(".palette-section")].map((s) => s.textContent).join() === "In this thought,Other thoughts"`, "both groups");
-      assert.deepEqual(await js(`[...document.querySelectorAll(".palette-row .palette-label")].map((s) => s.textContent)`), ["Beta note about prices", "Pricing ideas"]);
+      assert.deepEqual(await js(`[...document.querySelectorAll(".palette-row")].map((r) => (r.querySelector(".palette-label > .tk-face-w") ?? r.querySelector(".palette-label")).textContent)`), ["Beta note about prices", "Pricing ideas"]);
+      assert.deepEqual(await js(`[...document.querySelectorAll(".palette-row mark")].map((m) => m.textContent)`), ["pric"], "the words searched for are marked");
       for (const word of ["new", "theme", "box", "connect", "portal", "apple", "tidy"]) {
         await js(`(() => { const i = document.querySelector(".palette-input"); i.value = ${JSON.stringify(word)}; i.dispatchEvent(new Event("input")); })()`);
         await sleep(350);
-        assert.equal(await js(`document.querySelectorAll(".palette-row").length`), 0, `"${word}" finds no action`);
-        assert.equal(await js(`document.querySelector(".palette-list").innerText.trim()`), "Nothing matches.\nTry other words.");
+        // Nothing found: said with the words, and only a Tink of them offered.
+        assert.deepEqual(await js(`[...document.querySelectorAll(".palette-row")].map((r) => r.textContent)`), [`Make a Tink of “${word}”`], `"${word}" finds no action`);
+        assert.equal(await js(`document.querySelector(".palette-list .menu-empty").textContent`), `Nothing matches “${word}”.`);
       }
       // Going there: the Tink is in view and selected.
       await js(`(() => { const i = document.querySelector(".palette-input"); i.value = "gamma"; i.dispatchEvent(new Event("input")); })()`);
