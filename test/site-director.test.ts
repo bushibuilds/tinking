@@ -18,7 +18,6 @@ import {
 import { parseFieldFile, parseTrustedAssets } from "../src/engine/runtime.js";
 import { handleAppSync } from "../src/mcp/server.js";
 import { cardIdsOf, effectiveAgentDefaults, formatInlineMarkdown, isFileTokenLine, isQuietWire } from "../src/ui/render.js";
-import { nextTinkState, tinkStateFor } from "../src/ui/tink.js";
 import type { Card, EnrichedFieldSnapshot, FieldDocument } from "../src/types.js";
 
 function withTemp(fn: (store: FieldStore, supervisor: DispatchSupervisor, dir: string) => void | Promise<void>) {
@@ -343,43 +342,14 @@ describe("The front page hands nothing to the app (PAGE-V4: no text box, no carr
 });
 
 // ---------------------------------------------------------------------------
-describe("Tink in the app's top-left pill", () => {
-  const snap = (statuses: string[], active: string[] = []) =>
-    ({ doc: { cards: statuses.map((status, i) => ({ id: `c${i}`, status })) }, activeDispatches: active }) as never;
-  it("thinks while any card on the Field runs or is queued", () => {
-    assert.equal(tinkStateFor(snap(["ran", "idle"])), false);
-    assert.equal(tinkStateFor(snap(["ran", "queued"])), true);
-    assert.equal(tinkStateFor(snap(["running"])), true);
-    assert.equal(tinkStateFor(snap(["ran"], ["c0"])), true);
-  });
-  it("eureka when the last run finishes, idle otherwise", () => {
-    assert.equal(nextTinkState("idle", false, true), "thinking");
-    assert.equal(nextTinkState("thinking", true, true), "thinking");
-    assert.equal(nextTinkState("thinking", true, false), "eureka");
-    assert.equal(nextTinkState("eureka", false, false), "eureka", "eureka ends on its own timer");
-    assert.equal(nextTinkState("idle", false, false), "idle");
-  });
-  it("is a small embedded button that opens the search, named for what it does", () => {
+describe("The top bar has no mascot (DESIGN-17 section 4)", () => {
+  it("no Tink picture, no Tinking word, no About row: the avatar (cloud, chrome.ts) or the face is first", () => {
     const tpl = fs.readFileSync(path.join(import.meta.dirname, "../../src/ui/template.html"), "utf8");
-    const btn = tpl.match(/<button id="tink-btn"[^>]*>/)?.[0] ?? "";
-    assert.match(btn, /aria-label="Search"/);
-    assert.match(btn, /title="Search"/);
-    assert.ok(!btn.includes("Tinking menu"));
-    const img = tpl.match(/src="data:image\/webp;base64,([A-Za-z0-9+/=]+)"/);
-    assert.ok(img, "the still is embedded");
-    assert.ok(Buffer.from(img[1]!, "base64").byteLength < 2500, "and stays small");
-    assert.ok(!tpl.includes("brand-dot"), "the blue dot is gone");
-    assert.match(tpl, /prefers-reduced-motion:reduce\)\{\.tink-lean/);
+    assert.ok(!tpl.includes('id="tink-btn"') && !tpl.includes("data:image/webp;base64,UklGRkYF"), "the mascot and its picture are gone");
+    assert.ok(!/class="brand-mark"/.test(tpl), "the Tinking word is gone");
     const app = fs.readFileSync(path.join(import.meta.dirname, "../../src/ui/app.ts"), "utf8");
-    // Tink opens the search; on a cloud thought it opens the site's slide-out.
-    assert.match(app, /tinkBtn\.addEventListener\("click", \(\) => \(__SITE__ && LIVE \? slideOut\(tinkBtn\) : openPalette\(\)\)\)/);
-    assert.match(app, /menuRow\("About Tinking", \(\) => window\.location\.assign\(__SITE_ABOUT__\)\)/);
-    // "About Tinking" goes to / unless the site build is given another address (--about).
-    const buildSite = fs.readFileSync(path.join(import.meta.dirname, "../../scripts/build-site.mjs"), "utf8");
-    assert.match(buildSite, /const about = flags\.about \?\? env\.SITE_ABOUT \?\? "\/";/);
-    assert.match(buildSite, /__SITE_ABOUT__: JSON\.stringify\(about\)/);
-    // He leans only while the pointer is over the pill: no pointer listener on window or document.
-    const tinkCode = app.slice(app.indexOf("const tinkBtn ="), app.indexOf("function setupSite"));
-    assert.ok(!/(window|document)\.addEventListener\("pointermove"/.test(tinkCode));
+    assert.ok(!app.includes("About Tinking"), "About is the slide-out's Docs");
+    assert.equal(fs.existsSync(path.join(import.meta.dirname, "../../src/ui/tink.ts")), false);
   });
 });
+

@@ -12,19 +12,20 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
+import { needBrowser } from "./support/loud-skip.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const PORT = Number(process.env.DESK_PORT) || 7990;
 const CDP_PORT = PORT + 1;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
-const BROWSER = [
+const BROWSER = needBrowser([
   process.env.TINKING_TEST_BROWSER || "",
   "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/chromium",
   "/usr/bin/google-chrome",
-].find((p) => p && fs.existsSync(p));
+].find((p) => p && fs.existsSync(p)), import.meta.url);
 const AXE = process.env.AXE_PATH || "";
 
 const note = (id: string, x: number, y: number, text: string) => ({ id, x, y, w: 240, h: 90, text, color: "paper", boxId: null });
@@ -38,9 +39,9 @@ const FIELDS: Record<string, unknown> = {
 function serve(siteDir: string) {
   return (req: http.IncomingMessage, res: http.ServerResponse) => {
     const p = new URL(req.url || "/", ORIGIN).pathname;
-    if (p === "/app/" || p === "/app/sw.js") {
+    if (p === "/app/" || p === "/app/sw.js" || p === "/app/chrome.js") {
       res.writeHead(200, { "content-type": p.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(fs.readFileSync(path.join(siteDir, p.endsWith(".js") ? "sw.js" : "index.html")));
+      res.end(fs.readFileSync(path.join(siteDir, p === "/app/" ? "index.html" : p.slice(5))));
       return;
     }
     const m = /^\/api\/f\/tink\/([a-z0-9-]+)$/.exec(p);
@@ -124,9 +125,9 @@ async function spotText(within: string, text: string): Promise<Pt> {
 }
 const cardAt = (text: string) => js<Pt>(`(() => { const c = [...document.querySelectorAll(".field-card")].find((c) => c.textContent.includes(${JSON.stringify(text)})); const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + 20]; })()`);
 /** What a bar shows: the words of its buttons that are seen, in order, an off one marked. */
-const shown = (sel: string) => js<string[]>(`[...document.querySelectorAll(${JSON.stringify(sel)} + " button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => (b.getAttribute("aria-label") === "More" ? "⋯" : b.id === "tink-btn" ? "Tink" : b.textContent.trim()) + (b.getAttribute("aria-disabled") === "true" ? " (off)" : ""))`);
+const shown = (sel: string) => js<string[]>(`[...document.querySelectorAll(${JSON.stringify(sel)} + " button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => (b.getAttribute("aria-label") === "More" ? "⋯" : b.hasAttribute("data-tinking-avatar") ? "avatar" : b.textContent.trim()) + (b.getAttribute("aria-disabled") === "true" ? " (off)" : ""))`);
 const MENU = `[...document.querySelectorAll("body > .menu > *")].map((e) => e.classList.contains("menu-sep") ? "—" : e.classList.contains("more-stats") ? "stats" : e.getAttribute("aria-label") || e.textContent.trim())`;
-const focused = () => js<string>(`(() => { const e = document.activeElement; const bar = e.closest("#pill-top-left, #phone-dock, #phone-types, #pill-bottom-right, #canvas-viewport"); return (bar ? bar.id : e.tagName) + ":" + (e.getAttribute("aria-label") === "More" ? "⋯" : e.id === "tink-btn" ? "Tink" : e.textContent.trim()); })()`);
+const focused = () => js<string>(`(() => { const e = document.activeElement; const bar = e.closest("#pill-top-left, #phone-dock, #phone-types, #pill-bottom-right, #canvas-viewport"); return (bar ? bar.id : e.tagName) + ":" + (e.getAttribute("aria-label") === "More" ? "⋯" : e.hasAttribute("data-tinking-avatar") ? "avatar" : e.textContent.trim()); })()`);
 
 async function openApp(width: number, height: number, slug = "notes", { phone = false, dark = false, theme = "" } = {}): Promise<void> {
   const old = pageTarget;
@@ -192,23 +193,23 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it("1. the top bar: Tink, the Field's name, then Install, Search and ⋯ pushed right; nothing else; the phone's pill at pointer size", async () => {
+  it("1. the top bar (DESIGN-17 section 4): the avatar, the thought's face ▾, then Search pushed right; each its own pill, 44 px", async () => {
     for (const [w, h] of SIZES) {
       await openApp(w, h);
-      assert.deepEqual(await shown("#pill-top-left"), ["Tink", "Alpha note▾", "Connect AI", "Search", "⋯"], `the top bar (${w}x${h})`);
-      const g = await js<{ bar: number[]; dock: number[]; heights: number[]; field: number; search: number; install: number; style: string[]; dockStyle: string[] }>(`(() => {
+      await until(`!!document.querySelector("[data-tinking-avatar]")`, "the avatar (chrome.ts)");
+      assert.deepEqual(await shown("#pill-top-left"), ["avatar", "Alpha note▾", "Search"], `the top bar (${w}x${h})`);
+      const g = await js<{ bar: number[]; heights: number[]; field: number; search: number; parts: string[][]; dock: string[] }>(`(() => {
         const r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); };
         const bar = document.getElementById("pill-top-left"), dock = document.getElementById("phone-dock");
-        const st = (e) => { const s = getComputedStyle(e); return [s.borderRadius, s.borderTopWidth, s.boxShadow, s.backgroundColor]; };
-        const bs = [...bar.querySelectorAll("button.btn")].filter((b) => b.offsetWidth);
-        return { bar: r(bar), dock: r(dock), heights: bs.map((b) => Math.round(b.getBoundingClientRect().height)), field: r(document.getElementById("btn-field"))[2], install: r(document.getElementById("btn-install"))[0], search: r(document.getElementById("btn-search"))[0], style: st(bar), dockStyle: st(dock) };
+        const st = (e) => { const s = getComputedStyle(e); return [s.borderTopWidth, s.backgroundColor, s.backdropFilter]; };
+        const bs = [...bar.querySelectorAll("button")].filter((b) => b.offsetWidth);
+        return { bar: r(bar), heights: bs.map((b) => Math.round(b.getBoundingClientRect().height)), field: r(document.getElementById("btn-field"))[2], search: r(document.getElementById("btn-search"))[0], parts: [document.getElementById("btn-field"), document.getElementById("btn-search")].map(st), dock: st(dock) };
       })()`);
       assert.deepEqual([g.bar[0], g.bar[2]], [10, w - 10], "across the top");
-      for (const hh of g.heights) assert.ok(hh >= 32 && hh <= 36, `a top bar button is ${hh} px high`);
-      assert.ok(g.install - g.field > w / 3, "Install and Search are pushed right");
-      assert.ok(g.search > g.install, "Install left of Search");
-      assert.deepEqual(g.style, g.dockStyle, "the top bar and the dock are the same pill");
-      for (const gone of ["#btn-add-card", "#btn-add-chat", "#btn-add-media", "#btn-add-voice", "#btn-add-sketch", "#btn-add-box", "#btn-run", "#btn-undo", "#btn-redo", "#btn-tidy", "#btn-auto-toggle", "#btn-adopt-all", "#field-stats"]) {
+      for (const hh of g.heights) assert.equal(hh, 44, "a top bar button is 44 px high");
+      assert.ok(g.search - g.field > w / 3, "Search is pushed right");
+      for (const p of g.parts) assert.deepEqual(p, g.dock, "each part of the top bar is the dock's pill");
+      for (const gone of ["#btn-add-card", "#btn-add-chat", "#btn-add-media", "#btn-add-voice", "#btn-add-sketch", "#btn-add-box", "#btn-run", "#btn-undo", "#btn-redo", "#btn-tidy", "#btn-auto-toggle", "#btn-adopt-all", "#field-stats", "#tink-btn", "#btn-install", "#phone-more", "#card-action-bar"]) {
         assert.equal(await js(`!!document.querySelector(${JSON.stringify(gone)})`), false, `${gone} is gone`);
       }
       assert.equal(await js(`getComputedStyle(document.getElementById("pill-top-right")).display`), "none", "no second bar");
@@ -225,7 +226,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
       // The Collective's dock: its buttons are 42 px at a desk too.
       for (const hh of d.heights) assert.ok(hh >= 40 && hh <= 44, `a dock button is ${hh} px high`);
       assert.match(d.titles[0]!, /\(N for a Tink\)/, "Create says its key");
-      assert.match(d.titles[2]!, /Cmd Z/, "Undo says its key");
+      assert.match(d.titles[2]!, /(⌘|Ctrl) Z/, "Undo says its key, Ctrl off a Mac");
       assert.match(d.titles[4]!, /Shift T/, "Tidy says its key");
       // Run is off when nothing can run, and says why.
       await click(await spotText("#phone-dock", "Run"));
@@ -269,14 +270,13 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
     await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor from a double click");
   });
 
-  it("3. zoom is a small cluster at the bottom right; the counts are More's first line; Install is a quiet pill", async () => {
+  it("3. zoom is a small cluster at the bottom right; the counts are More's first line", async () => {
     for (const [w, h] of SIZES) {
       await openApp(w, h);
       const z = await js<{ words: string[]; right: number; bottom: number }>(`(() => { const z = document.getElementById("pill-bottom-right"); const r = z.getBoundingClientRect(); return { words: [...z.querySelectorAll("button")].map((b) => b.textContent.trim()), right: Math.round(innerWidth - r.right), bottom: Math.round(innerHeight - r.bottom) }; })()`);
       assert.deepEqual(z.words.map((t) => (/%$/.test(t) ? "%" : t)), ["−", "%", "+", "Fit"], `the zoom cluster (${w}x${h})`);
       assert.deepEqual([z.right, z.bottom], [10, 10], "bottom right");
       assert.equal(await js(`getComputedStyle(document.getElementById("pill-bottom-left")).display`), "none", "no counts at the bottom left");
-      assert.equal(await js(`document.getElementById("btn-install").classList.contains("primary")`), false, "Install is quiet");
       await click(await spotText("#phone-dock", "More"));
       await until(`!!document.querySelector("body > .menu")`, "More");
       assert.equal(await js(`document.querySelector("body > .menu > :first-child").textContent`), "3 Tinks · 0 boxes · 0 wires", "the counts head More");
@@ -284,23 +284,19 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
     }
   });
 
-  it("4. More holds what the old bars held, in the phone's order and sections", async () => {
+  it("4. More is one menu at both sizes (DESIGN-17 section 4): a phone adds Redo, Tidy and Fit, a desk the shortcuts", async () => {
     await openApp(390, 844, "notes", { phone: true });
-    await js(`document.getElementById("phone-more").click()`);
+    await js(`[...document.querySelectorAll("#phone-dock button")].find((b) => b.textContent.trim() === "More").click()`);
     await until(`!!document.querySelector("body > .menu")`, "a phone's More");
-    // A phone has Connect AI in More (its top bar has no room); a desk has it in the top bar.
-    const phone = (await js<string[]>(MENU)).filter((r) => r !== "Connect AI");
+    const phone = await js<string[]>(MENU);
     await openApp(1280, 800);
-    await click(await spotText("#pill-top-left", "⋯"));
-    await until(`!!document.querySelector("body > .menu")`, "a desk's More");
-    const deskTop = await js<string[]>(MENU);
-    // The same More at both sizes, but for the keyboard's shortcuts (a phone has no keyboard).
-    assert.deepEqual(deskTop.filter((r) => r !== "Keyboard shortcuts"), phone, "the same More at both sizes");
-    assert.ok(deskTop.includes("Keyboard shortcuts"), "the shortcuts, on a desk");
-    for (const r of ["stats", "Chat", "File or link", "Voice note", "Sketch", "Box", "Redo", "Tidy", "Fit everything", "Theme"]) assert.ok(deskTop.includes(r), `${r} in ${deskTop}`);
-    await key("Escape");
     await click(await spotText("#phone-dock", "More"));
-    assert.deepEqual(await js<string[]>(MENU), deskTop, "the dock's More is the top bar's");
+    await until(`!!document.querySelector("body > .menu")`, "a desk's More");
+    const desk = await js<string[]>(MENU);
+    assert.deepEqual(phone, ["stats", "Redo", "Tidy", "Fit everything"], "a phone's More (the browser app)");
+    assert.deepEqual(desk, ["stats", "Keyboard shortcuts"], "a desk's More (the browser app)");
+    for (const r of ["Chat", "File or link", "Voice note", "Sketch", "Box", "Theme", "Connect AI", "Docs", "Background"]) assert.ok(!desk.includes(r) && !phone.includes(r), `${r} has its one place elsewhere`);
+    await key("Escape");
   });
 
   it("5. the keyboard reaches everything: Tab goes top bar, Field, dock; the arrows go along the dock; Escape closes Create's row and More; focus shows", async () => {
@@ -313,8 +309,8 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
         order.push(await focused());
       }
       const at = (s: string) => order.findIndex((o) => o.startsWith(s));
-      assert.deepEqual(order.slice(0, 5), ["pill-top-left:Tink", "pill-top-left:Alpha note▾", "pill-top-left:Connect AI", "pill-top-left:Search", "pill-top-left:⋯"], `the top bar first (${w}x${h}): ${order}`);
-      assert.ok(at("canvas-viewport") > 4 && at("canvas-viewport") < at("phone-dock"), `then the Field, then the dock: ${order}`);
+      assert.deepEqual(order.slice(0, 3), ["pill-top-left:avatar", "pill-top-left:Alpha note▾", "pill-top-left:Search"], `the top bar first (${w}x${h}): ${order}`);
+      assert.ok(at("canvas-viewport") > 2 && at("canvas-viewport") < at("phone-dock"), `then the Field, then the dock: ${order}`);
       // A ring shows on the focused button.
       const ring = await js<string>(`getComputedStyle(document.activeElement).outlineStyle`);
       assert.notEqual(ring, "none", "a focus ring");
@@ -376,8 +372,8 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
         const m = s("body > .menu");
         return {
           field: [s("#canvas-viewport").backgroundColor],
-          top: pill("#pill-top-left"), dock: pill("#phone-dock"), zoom: pill("#pill-bottom-right"),
-          create: btn("#phone-dock button.primary"), run: btn("#btn-search"),
+          top: pill("#btn-field"), dock: pill("#phone-dock"), zoom: pill("#pill-bottom-right"),
+          create: btn("#phone-dock button.primary"), run: btn("#phone-dock button:not(.primary)"),
           menu: [m.backgroundColor, m.borderTopColor, m.borderTopWidth, m.borderTopLeftRadius],
           row: [s("body > .menu .menu-row").fontFamily.split(",")[0], s("body > .menu .menu-row").color],
           tink: [s(".field-card .card-body").fontFamily.split(",")[0]],

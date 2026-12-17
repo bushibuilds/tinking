@@ -255,7 +255,6 @@ function handlersFor(l: Live): RenderHandlers {
     onSendAgentCard: (card) => tell(l, computerLine(l, card.id)),
     onToggleResultExpand: noop,
     onFocusTermSubmit: (card) => tell(l, computerLine(l, card.id)),
-    onDeleteBox: noop,
     onSetBox: noop,
     onSelectWire: (wireId) => {
       const w = l.snap.doc.wires.find((x) => x.id === wireId);

@@ -15,6 +15,7 @@ import { fieldPictureSvg } from "../src/engine/picture.js";
 import { fieldHeadline } from "../src/engine/headline.js";
 import { FieldStore, storeAssetBuffer } from "../src/engine/index.js";
 import type { PublishReport } from "../src/engine/published.js";
+import { needBrowser } from "./support/loud-skip.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const PROXY_PORT = Number(process.env.PUBLISH_PORT) || 7461;
@@ -22,14 +23,14 @@ const APP_PORT = PROXY_PORT + 1;
 const CDP_PORT = PROXY_PORT + 2;
 const proofDir = process.env.PUB_PROOF_DIR || "";
 
-const browserPath = [
+const browserPath = needBrowser([
   process.env.TINKING_TEST_BROWSER || "",
   "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/chromium",
   "/usr/bin/google-chrome",
-].find((p) => p && fs.existsSync(p));
+].find((p) => p && fs.existsSync(p)), import.meta.url);
 
 const XSS = `"><img src=x onerror="window.__pwned=1">`;
 const files = (n: number, each: number) =>
@@ -611,14 +612,15 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
         await until(`${sel(id)}?.classList.contains('selected')`, `Tink ${id} to be selected`);
         await sleep(80);
       };
-      const bar = () => js<{ hidden: boolean; pressed: string | null; primary: boolean; title: string; text: string }>(`(() => {
-        const b = document.getElementById('act-autoplay');
-        return { hidden: b.classList.contains('hidden'), pressed: b.getAttribute('aria-pressed'), primary: b.classList.contains('primary'), title: b.title, text: b.textContent };
-      })()`);
+      // The switch is the Tink's ⋯ row (DESIGN-17 section 4: the floating bar is gone): "Autoplay" or "Stop autoplay", or none.
+      const more = `[...document.querySelectorAll('#phone-dock button')].find((b) => b.textContent.trim() === 'More')`;
+      const row = `[...document.querySelectorAll('body > .menu button')].find((b) => /^(Stop autoplay|Autoplay)$/.test(b.textContent))`;
+      const autoplay = () => js<string | null>(`(() => { ${more}.click(); const r = ${row}; const t = r ? r.textContent : null; ${more}.click(); return t; })()`);
+      const pressAutoplay = () => js(`(() => { ${more}.click(); ${row}.click(); })()`);
 
       for (const [id, shown] of [[ids.vid, true], [ids.upload, true], [ids.gif, false], [ids.pic, false], [ids.yt, false], [ids.note, false]] as const) {
         await select(id);
-        assert.equal((await bar()).hidden, !shown, `Autoplay ${shown ? "hidden" : "shown"} on Tink ${id}`);
+        assert.equal((await autoplay()) !== null, shown, `Autoplay ${shown ? "hidden" : "shown"} on Tink ${id}`);
       }
 
       // A redraw that changes nothing about the video keeps the very same element.
@@ -629,14 +631,14 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
       await select(ids.upload);
       assert.equal(await js(`${sel(ids.vid)}.querySelector('video').__kept`), 1);
       assert.equal(await js(`${sel(ids.upload)}.querySelector('video').__kept`), 1);
-      assert.deepEqual(await bar(), { hidden: false, pressed: "false", primary: false, title: "Play by itself, muted, on a loop", text: "Autoplay" });
+      assert.equal(await autoplay(), "Autoplay");
 
       // Switching Autoplay gives a new video that plays by itself, muted, on a loop.
       await select(ids.vid);
-      await js("document.getElementById('act-autoplay').click()");
+      await pressAutoplay();
       await until(`${sel(ids.vid)}.querySelector('video').__kept === undefined`, "the post to be redrawn");
       assert.deepEqual(await look(ids.vid), { n: 1, poster: true, controls: true, muted: true, loop: true, autoplay: true, img: 0 });
-      assert.deepEqual(await bar(), { hidden: false, pressed: "true", primary: true, title: "Plays by itself, muted, on a loop. Press to stop.", text: "Autoplay" });
+      assert.equal(await autoplay(), "Stop autoplay");
       const t0 = Date.now();
       while (new FieldStore(dataDir).load("video").cards.find((c) => c.id === ids.vid)?.meta?.videoAutoplay !== true) {
         if (Date.now() - t0 > 5000) throw new Error("the switch never reached the Field");
@@ -644,7 +646,7 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
       }
 
       await select(ids.upload);
-      await js("document.getElementById('act-autoplay').click()");
+      await pressAutoplay();
       await until(`${sel(ids.upload)}.querySelector('video').__kept === undefined`, "the clip to be redrawn");
       const clip = await js<{ src: string; muted: boolean; loop: boolean; autoplay: boolean }>(`(() => { const v = ${sel(ids.upload)}.querySelector('video'); return { src: v.getAttribute('src'), muted: v.muted, loop: v.loop, autoplay: v.autoplay }; })()`);
       assert.equal(clip.src.includes("#t="), false);

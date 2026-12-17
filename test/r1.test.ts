@@ -15,19 +15,20 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
 import { VERSION } from "../src/constants.js";
+import { needBrowser } from "./support/loud-skip.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const PORT = Number(process.env.R1_PORT) || 7976;
 const CDP_PORT = PORT + 1;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
-const BROWSER = [
+const BROWSER = needBrowser([
   process.env.TINKING_TEST_BROWSER || "",
   "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/chromium",
   "/usr/bin/google-chrome",
-].find((p) => p && fs.existsSync(p));
+].find((p) => p && fs.existsSync(p)), import.meta.url);
 
 function crc32(buf: Buffer): number {
   let c = ~0;
@@ -242,8 +243,9 @@ describe("0.20.1's fixes, in a browser", { skip: BROWSER ? false : "no Chromium-
       await openApp(w, h, "bg", { phone });
       const WANT = { cover: ["cover", "no-repeat"], contain: ["contain", "no-repeat"], framed: ["cover", "no-repeat"], tiled: [`${160 / (phone ? 2 : 1)}px ${100 / (phone ? 2 : 1)}px`, "repeat"] } as const;
       for (const [fit, label] of [["cover", "Fill"], ["contain", "Fit"], ["framed", "Framed"], ["tiled", "Tiled"]] as const) {
-        // Through the thought's menu, as a person does.
+        // Through the thought's menu, as a person does: Background › (DESIGN-17 section 4, a sheet of its own).
         await click(await spot("#btn-field"));
+        await click(await spotText("body > .menu", "Background"));
         await click(await spotText(".menu-backdrop", label));
         assert.equal(await js(`document.querySelector('.menu-backdrop [aria-pressed="true"]:is(.seg-btn)').textContent`), label, `${label} is pressed`);
         await escape();
@@ -299,7 +301,7 @@ describe("0.20.1's fixes, in a browser", { skip: BROWSER ? false : "no Chromium-
       await escape();
       assert.equal(await js(`document.activeElement.id`), "studio-textarea", "closing gives the text box the focus back");
       await press(await spot("#studio-cancel"));
-      // The selection's Style, in the dock (and on a desk in the floating bar), and the Tink's menu: the same element.
+      // The selection's Style, in the dock: the same element (DESIGN-17 section 4: the dock and the editor, one sheet).
       if (phone) await camera(40, 200, 1);
       await press(await cardAt("a"));
       await press(await spotText("#phone-dock", "Style"));
@@ -307,17 +309,13 @@ describe("0.20.1's fixes, in a browser", { skip: BROWSER ? false : "no Chromium-
       assert.deepEqual(await js(OVER), [], `nothing sticks out (${w}, dock)`);
       await press(await spot('#style-sheet [data-color="sky"]'));
       await until(`document.querySelector('.field-card[data-card-id="a"]').dataset.color === "sky"`, "the colour at once");
-      await escape();
-      if (!phone) {
-        await click(await spot("#act-style"));
-        await until(`${SHEET}`, "the sheet from the floating bar");
-        await escape();
-        await click(await spotText("#phone-dock", "More"));
-      } else await tap(await spot("#phone-row button[aria-label='More for this Tink']"));
-      await press(await spotText("body > .menu", "Style"));
-      await until(`${SHEET}`, "the sheet from the Tink's menu");
-      assert.deepEqual(await js(OVER), [], `nothing sticks out (${w}, menu)`);
       assert.equal(await js(`document.querySelectorAll("#style-sheet").length`), 1, "one sheet");
+      await escape();
+      // No floating bar, and no Style row in the Tink's ⋯: the dock's Style is the one.
+      assert.equal(await js(`!!document.getElementById("card-action-bar")`), false, "no floating bar");
+      if (!phone) await click(await spotText("#phone-dock", "More"));
+      else await tap(await spot("#phone-row button[aria-label='More for this Tink']"));
+      assert.equal(await js(`[...document.querySelectorAll("body > .menu button")].some((b) => b.textContent === "Style")`), false, "no Style in the Tink's menu");
       await escape();
     }
     assert.deepEqual(errors, [], "no error on the page");
@@ -327,8 +325,8 @@ describe("0.20.1's fixes, in a browser", { skip: BROWSER ? false : "no Chromium-
     for (const [w, h, phone] of [SIZES[0], SIZES[1]]) {
       await openApp(w, h, "notes", { phone });
       const press = (p: Pt) => (phone ? tap(p) : click(p));
-      // The search.
-      await press(await spot("#btn-search"));
+      // The search (a phone's is the dock's, DESIGN-17 section 4).
+      await press(phone ? await spotText("#phone-dock", "Search") : await spot("#btn-search"));
       await until(`!!document.querySelector("dialog.palette[open]")`, "the search");
       assert.equal(await js(`document.querySelector(".palette .srch-x").hidden`), true, "no ✕ while empty");
       await send("Input.insertText", { text: "alpha" });
@@ -342,9 +340,9 @@ describe("0.20.1's fixes, in a browser", { skip: BROWSER ? false : "no Chromium-
       assert.deepEqual(await js(`[!!document.querySelector("dialog.palette[open]"), document.querySelector(".palette-input").value]`), [true, ""], "Escape clears first");
       await escape();
       assert.equal(await js(`!!document.querySelector("dialog.palette[open]")`), false, "then closes");
-      // Re-tink a Tink here (Pull until R3).
-      await press(await spot("#phone-more"));
-      await press(await spotText("body > .menu", "Re-tink a Tink here…"));
+      // Re-tink a Tink here (Pull until R3): Create, then Re-tink (DESIGN-17 section 4: the Create row makes Tinks).
+      await press(await spotText("#phone-dock", "Create"));
+      await press(await spotText("#phone-types", "Re-tink"));
       await until(`!!document.querySelector("dialog[open] .srch input")`, "Pull");
       await send("Input.insertText", { text: "gam" });
       // The dialog stands in the middle: it moves as its results arrive.
@@ -358,22 +356,14 @@ describe("0.20.1's fixes, in a browser", { skip: BROWSER ? false : "no Chromium-
     }
   });
 
-  it("4. Connect AI: in the top bar on a desk, in More on a phone; no Install label in the chrome", async () => {
-    await openApp(1280, 800);
-    assert.equal(await js(`document.getElementById("btn-install").textContent`), "Connect AI");
-    await click(await spot("#btn-install"));
-    await until(`!!document.querySelector("dialog.install-dialog[open]")`, "the dialog");
-    assert.equal(await js(`document.querySelector("dialog.install-dialog .dialog-head span").textContent`), "Connect AI");
-    assert.match(await js<string>(`document.querySelector("dialog.install-dialog .dialog-message").textContent`), /^Tinking works with the AI you already use\. Pick yours and paste the line into a terminal\.$/);
-    await escape();
-    for (const [w, h] of [[390, 844], [320, 640]]) {
-      await openApp(w, h, "notes", { phone: true });
-      assert.equal(await js(`document.getElementById("btn-install").getBoundingClientRect().width`), 0, "no room in a phone's top bar");
-      await tap(await spot("#phone-more"));
-      await tap(await spotText("body > .menu", "Connect AI"));
-      await until(`!!document.querySelector("dialog.install-dialog[open]")`, `the dialog from More (${w})`);
+  it("4. Connect AI is the slide-out's row (DESIGN-17 section 4): not in the top bar, not in More; no Install label in the chrome", async () => {
+    for (const [w, h, phone] of [[1280, 800, false], [390, 844, true], [320, 640, true]] as const) {
+      await openApp(w, h, "notes", { phone });
+      assert.equal(await js(`!!document.getElementById("btn-install")`), false, `no Connect AI pill (${w})`);
+      await (phone ? tap : click)(await spotText("#phone-dock", "More"));
+      const rows = await js<string[]>(`[...document.querySelectorAll("#pill-top-left button, #phone-dock button, body > .menu button")].map((b) => b.textContent)`);
+      assert.deepEqual(rows.filter((t) => /Install|Connect AI/.test(t)), [], rows.join(", "));
       await escape();
-      assert.deepEqual(await js(`[...document.querySelectorAll("#pill-top-left button, #phone-dock button, body > .menu button")].map((b) => b.textContent).filter((t) => /Install/.test(t))`), []);
     }
   });
 

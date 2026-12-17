@@ -464,7 +464,6 @@ export interface RenderHandlers {
   onSendAgentCard: (card: Card) => void;
   onToggleResultExpand: (cardId: string) => void;
   onFocusTermSubmit: (card: Card, command: string) => void;
-  onDeleteBox: (boxId: string) => void;
   /** Renames, recolours or restyles a box (set_box). */
   onSetBox: (boxId: string, patch: { title?: string; color?: string; border?: Partial<BoxBorder> | null; baseText?: string }) => void;
   onSelectWire: (wireId: string, clientX: number, clientY: number) => void;
@@ -1358,21 +1357,18 @@ function findNonOverlappingBadgePos(
   return bestPos;
 }
 
+/**
+ * Who is here now, under the top bar (DESIGN-17 section 4): "Claude here · AI", or "3 here" with the names in its title.
+ * This browser's own entry says nothing. People and AIs together, one quiet line.
+ */
 export function renderPresence(container: HTMLElement, presence: AgentPresence[]): void {
-  container.innerHTML = "";
-  if (!presence || presence.length === 0) return;
-  // The web canvas's own entry is this browser: a chip for "you" says nothing.
-  const others = presence.filter((p) => p.harness !== "human-web" && p.sessionId !== "human-web");
-
-  for (const p of others.slice(0, 5)) {
-    const chip = document.createElement("span");
-    chip.className = "presence-chip";
-    chip.title = p.currentCardId
-      ? `${p.name} (${p.status} on ${p.currentCardId})`
-      : `${p.name} (${p.status})`;
-    chip.innerHTML = `<span class="presence-dot" data-color="${escapeHtml(p.color || "sky")}" aria-hidden="true"></span><span>${escapeHtml(p.name || formatHarnessName(p.harness))}${p.status === "working" ? " · working" : ""}</span>`;
-    container.appendChild(chip);
-  }
+  const others = (presence ?? []).filter((p) => p.harness !== "human-web" && p.sessionId !== "human-web");
+  const name = (p: AgentPresence) => `${p.name || formatHarnessName(p.harness)}${p.status === "working" ? " (working)" : ""}`;
+  const text = others.length === 1 ? `${name(others[0]!)} here · AI` : others.length ? `${others.length} here` : "";
+  if (container.dataset.text === text) return;
+  container.dataset.text = text;
+  container.title = others.map(name).join(", ");
+  container.replaceChildren(...(text ? [document.createElement("i"), text] : []));
 }
 
 /** True for a yes/no (or plain flow) wire out of a `?` card whose last run went the other way. O(1). */
@@ -1791,7 +1787,6 @@ export function renderBoxes(
         <span class="box-title">${escapeHtml(box.title || "Box")}</span>
         <span class="box-meta">
           <span>${memberCount} Tink${memberCount === 1 ? "" : "s"}</span>
-          <button class="box-delete-btn" type="button" aria-label="Delete box ${escapeHtml(box.title || "Box")}" title="Delete Box" data-box-delete="${escapeHtml(box.id)}">×</button>
         </span>
       </div>
       <div class="resize-handle" data-resize-box="${escapeHtml(box.id)}"></div>
@@ -1835,14 +1830,6 @@ export function renderBoxes(
       });
       row.appendChild(styleBtn);
       el.append(row, boxStylePanel(box.id, border ?? {}, handlers));
-    }
-
-    const delBtn = el.querySelector<HTMLButtonElement>("[data-box-delete]");
-    if (delBtn) {
-      delBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        handlers.onDeleteBox(box.id);
-      });
     }
 
     if (existing) {
@@ -2821,21 +2808,6 @@ function buildVideoGripBar(
     actions.appendChild(stopBtn);
   }
 
-  if (handlers.onToggleImageFrame) {
-    const frameBtn = document.createElement("button");
-    frameBtn.type = "button";
-    frameBtn.className = "fw-video-grip-btn";
-    frameBtn.dataset.toggleImageFrame = card.id;
-    frameBtn.textContent = isFrameless ? "Show Tink" : "Video only";
-    frameBtn.title = isFrameless
-      ? "Show the Tink card around this video"
-      : "Hide the Tink card and show just the video";
-    frameBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      handlers.onToggleImageFrame?.(card);
-    });
-    actions.appendChild(frameBtn);
-  }
 
   if (vidSource) {
     const popBtn = document.createElement("button");
@@ -4276,18 +4248,6 @@ export function renderCards(
         if (!hasDedicatedGripBar) {
           const tools = document.createElement("div");
           tools.className = "img-floating-tools";
-          const frameBtn = document.createElement("button");
-          frameBtn.type = "button";
-          frameBtn.className = "img-tool-btn";
-          frameBtn.dataset.toggleImageFrame = card.id;
-          const extraNote = hasExtraMediaCaptionLines(card);
-          frameBtn.textContent = extraNote ? "Show Tink · note" : "Show Tink";
-          frameBtn.title = "Show the Tink card around this media";
-          frameBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            handlers.onToggleImageFrame?.(card);
-          });
-          tools.appendChild(frameBtn);
 
           const preview = findPrimaryImagePreview(card, handlers);
           const vidSource = findPrimaryVideoSourceUrl(card);
@@ -5058,18 +5018,6 @@ export function renderCards(
           });
           tools.appendChild(stopEmbedBtn);
         }
-        const frameBtn = document.createElement("button");
-        frameBtn.type = "button";
-        frameBtn.className = "img-tool-btn";
-        frameBtn.dataset.toggleImageFrame = card.id;
-        const mediaNoun = isVid ? "video" : is3dModel ? "3D model" : "image";
-        frameBtn.textContent = isVid ? "Video only" : is3dModel ? "3D only" : "Image only";
-        frameBtn.title = `Hide the Tink card and show just the ${mediaNoun} on the board`;
-        frameBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          handlers.onToggleImageFrame?.(card);
-        });
-        tools.appendChild(frameBtn);
 
         const preview = findPrimaryImagePreview(card, handlers);
         const vidSource = findPrimaryVideoSourceUrl(card);

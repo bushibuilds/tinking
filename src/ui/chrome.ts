@@ -13,7 +13,7 @@
 // A view or edit link's secret exists only in the answer that made it: it is kept in this page's memory for
 // as long as the page is open (to be copied again), never stored, and never shown once the page is gone.
 import type { AskOptions } from "./kit.js";
-import { arrowNav, clearable, h } from "./kit.js";
+import { h } from "./kit.js";
 import type { Visibility } from "./live.js";
 import type { FieldDocument } from "../types.js";
 import { faceOf } from "../engine/face.js";
@@ -61,15 +61,18 @@ export interface ChromeApi {
   created(): void;
   /** /app/?field=<id> for a Field that moved: open it in the account, or sign in first. */
   openMoved(field: string): void;
-  /** The account's rows, for the top of a menu (a phone's ⋯ and More). */
+  /** A collaborator's rows about this thought, for More: Upvote, Comments, Report. */
   rows(close: () => void): HTMLElement[];
+  /** The thought menu's header line after "Private · 14 Tinks": the owner's computer (tap: ask it to trust this thought). */
+  runner(close: () => void): HTMLElement | null;
+  /** Story's row (the thought menu, or a Tink's ⋯ with its id): only when the service says Story is there. */
+  storyRow?(close: () => void, cardId?: string): HTMLElement[];
   openShare(): void;
   /** Copies the right link for this thought, and says which. */
   copyLink(): void;
   /** The account's thoughts, as last asked (for Search), and asking again. */
   thoughts(): Array<{ title: string; words?: string; url: string; here: boolean }>;
   fetchThoughts(): Promise<void>;
-  openFields(): void;
   newField(): void;
   /** The page's role or the Field's visibility changed. */
   changed(): void;
@@ -82,7 +85,7 @@ declare global {
   }
 }
 
-interface MyField { handle: string; field: string; title: string; visibility: Visibility; role: "owner" | "member"; tinks: number; updatedAt: string; url: string }
+interface MyField { handle: string; field: string; title: string; visibility: Visibility; listed?: boolean; role: "owner" | "member"; tinks: number; updatedAt: string; url: string }
 interface Share {
   visibility: Visibility; public: boolean; popular: boolean; hidden: boolean;
   collaborationMode?: "approve_all" | "must_approve";
@@ -145,21 +148,11 @@ async function whoAmI(): Promise<void> {
 // ---- small pieces ----
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-function ago(iso: string): string {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return "";
-  const s = Math.max(0, (Date.now() - t) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  if (s < 86400 * 30) return plural(Math.round(s / 86400), "day") + " ago";
-  return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-}
 const day = (iso: string) => {
   const t = Date.parse(iso);
   return Number.isFinite(t) ? new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
 };
-const VIS_WORD: Record<Visibility, string> = { private: "Private", invite: "Invite", public: "Public" };
+const VIS_WORD: Record<Visibility | "link", string> = { private: "Private", invite: "Invite", public: "Public", link: "Link only" };
 const btn = (text: string, cls = "btn", attrs: Record<string, string> = {}) => h("button", { type: "button", class: cls, text, ...attrs });
 
 /** One of the app's dialogs (dialog.fw-dialog), closed by Done, Esc or a press outside it. */
@@ -209,90 +202,6 @@ function copyField(url: string, label: string): HTMLElement {
   return h("div", { class: "chrome-row" }, input, copy);
 }
 
-/** A form that goes to one of the service's own doors (its answer is a page: sign out, delete). */
-function postForm(action: string, fields: Record<string, string> = {}): void {
-  const f = h("form", { method: "post", action });
-  for (const [k, v] of Object.entries(fields)) {
-    const i = h("input", { type: "hidden", name: k });
-    i.value = v;
-    f.append(i);
-  }
-  document.body.append(f);
-  f.submit();
-}
-
-// ---- the account's menu ----
-
-
-function rows(close: () => void): HTMLElement[] {
-  const hx = host!;
-  const row = (label: string, run: () => void, cls = "") => hx.row(label, () => (close(), run()), cls);
-  if (me === false) {
-    return [
-      h("div", { class: "menu-label", text: "Not signed in on this device" }),
-      row("Collective", () => location.assign("/")),
-      row("Docs", () => location.assign("/docs/")),
-      row("Sign in", () => location.assign("/signin")),
-      row("Sign up", () => location.assign("/signup")),
-    ];
-  }
-  const name = me && me.name ? `@${me.name}` : "";
-  return [
-    h("div", { class: "menu-label", text: name ? `Signed in as ${name}` : "Your account" }),
-    row("Collective", () => location.assign("/")),
-    row("Desk", () => location.assign("/desk")),
-    row(news ? `Notifications · ${news > 9 ? "9+" : news}` : "Notifications", () => location.assign("/notifications"), news ? "chrome-news" : ""),
-    row("Your thoughts", openFields),
-    row("Docs", () => location.assign("/docs/")),
-    row("Settings", () => location.assign("/settings")),
-    ...trustRows(row),
-    ...visitRows(row),
-    row("Sign out", () => postForm("/api/signout")),
-  ];
-}
-
-// ---- Your Fields ----
-
-function openFields(): void {
-  const { body, close } = dialog("chrome-fields", "Your thoughts");
-  const find = h("input", { class: "dialog-input", type: "search", placeholder: "Find a thought", "aria-label": "Find a thought", autocomplete: "off" });
-  const make = btn("New thought", "btn primary");
-  make.addEventListener("click", () => (close(), newField()));
-  const list = h("div", { class: "chrome-list", role: "list", "aria-label": "Your thoughts" });
-  const err = errLine();
-  body.append(h("div", { class: "chrome-row" }, clearable(find as HTMLInputElement), make), list, err);
-  list.append(h("div", { class: "menu-empty", text: "Loading…" }));
-  const here = `${host!.live.h}/${host!.live.s}`;
-  const draw = () => {
-    if (!me) return;
-    const q = find.value.trim().toLowerCase();
-    const shown = me.fields.filter((f) => !q || wordsOf(f).toLowerCase().includes(q) || f.title.toLowerCase().includes(q) || f.field.includes(q) || f.handle.includes(q));
-    list.replaceChildren(...shown.map((f) => {
-      const current = `${f.handle}/${f.field}` === here;
-      const meta = [f.role === "member" ? `@${f.handle}'s` : "", VIS_WORD[f.visibility] ?? "", plural(f.tinks, "Tink"), `changed ${ago(f.updatedAt)}`].filter(Boolean).join(" · ");
-      // Each thought by its anchor's face: its picture, then its words in its own typeface.
-      const face = faces.get(`${f.handle}/${f.field}`);
-      const pic = face?.kind === "picture" && face.mediaUrl?.startsWith("/") ? h("img", { class: "chrome-face", src: face.mediaUrl, alt: "", loading: "lazy" }) : null;
-      const b = h("button", { type: "button", class: `menu-row chrome-field${current ? " current" : ""}${pic ? " has-face" : ""}`, role: "listitem", "aria-label": `${face?.kind === "picture" ? "Picture: " : ""}${wordsOf(f)}, ${meta}` },
-        pic, h("span", { class: `chrome-field-t${face?.textStyle?.preset ? ` tsp-${face.textStyle.preset}` : ""}`, text: wordsOf(f) }), h("span", { class: "chrome-field-m", text: meta }));
-      if (current) b.setAttribute("aria-current", "page");
-      b.addEventListener("click", () => (current ? close() : location.assign(f.url)));
-      return b;
-    }));
-    if (!shown.length) list.append(h("div", { class: "menu-empty", text: me.fields.length ? "No thought with those words" : "No thoughts yet" }));
-  };
-  find.addEventListener("input", draw);
-  find.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowDown") (e.preventDefault(), list.querySelector<HTMLElement>(".menu-row")?.focus());
-  });
-  list.addEventListener("keydown", (e) => arrowNav(list, ".menu-row", e));
-  find.focus();
-  void Promise.all([whoAmI(), fetchFaces()]).then(() => {
-    if (me === false) return say(err, new Error("You are signed out on this device. Sign in again to see your thoughts."));
-    draw();
-  });
-}
-
 /** New thought: made at once, nothing asked; it opens with the cursor in its first Tink (app.ts openNewThought). */
 function newField(): void {
   const hx = host!;
@@ -331,6 +240,15 @@ const ICON: Record<Visibility | "link", string> = {
 /** What the last answer about sharing said (for Copy link's words). */
 let lastShare: Share | null = null;
 
+/** False for a public thought kept off the Collective (Link only), from the last answer about it. */
+function listed(): boolean {
+  const hx = host!;
+  if (hx.info.visibility !== "public") return true;
+  if (lastShare) return lastShare.popular !== false;
+  const mine = me ? me.fields.find((f) => f.handle === hx.live.h && f.field === hx.live.s) : null;
+  return mine?.listed !== false;
+}
+
 /** Beside the thought's name: its status (a chip that opens the choices) and Copy link. */
 function drawStatus(): void {
   const hx = host;
@@ -348,7 +266,7 @@ function drawStatus(): void {
     return;
   }
   at.querySelector(".cs-note")?.parentElement?.replaceChildren();
-  const v = hx.info.visibility;
+  const v = listed() ? hx.info.visibility : "link";
   const owner = hx.info.role === "owner";
   let chip = at.querySelector<HTMLButtonElement>(".cs-chip");
   let link = at.querySelector<HTMLButtonElement>(".cs-link");
@@ -437,7 +355,7 @@ function openShare(): void {
   });
   const load = () => {
     void loadPeople();
-    return door<Share>(`${fieldPath()}/share`).then((j) => ((s = lastShare = j), draw()), (e) => say(err, e));
+    return door<Share>(`${fieldPath()}/share`).then((j) => ((s = lastShare = j), draw(), drawStatus()), (e) => say(err, e));
   };
   shareOpen = () => void load();
   dlg.addEventListener("close", () => (shareOpen = null));
@@ -468,14 +386,19 @@ function openShare(): void {
     const sv = s;
     const focusWas = (document.activeElement as HTMLElement | null)?.dataset?.k;
     const group = h("div", { class: "chrome-vis", role: "radiogroup", "aria-label": "Who can see it" });
-    for (const [v, name, what] of OPTS) {
-      const b = h("button", { type: "button", class: "seg-btn chrome-opt", role: "radio", "aria-checked": String(sv.visibility === v), "data-k": `vis-${v}` },
+    // Public means on the Collective. A public thought kept off it (popular off) is Link only: anyone with the
+    // link, not listed. That third choice shows only while it is the setting (DESIGN-17 section 4).
+    const now: Visibility | "link" = sv.visibility === "public" && !sv.popular ? "link" : sv.visibility;
+    const opts: Array<[Visibility | "link", string, string]> = now === "link" ? [...OPTS, ["link", "Link only", "Anyone with the link. Not on the Collective."]] : OPTS;
+    for (const [v, name, what] of opts) {
+      const b = h("button", { type: "button", class: "seg-btn chrome-opt", role: "radio", "aria-checked": String(now === v), "data-k": `vis-${v}` },
         h("span", { class: "chrome-opt-n", text: name }), h("span", { class: "chrome-opt-w", text: what }));
-      b.tabIndex = sv.visibility === v ? 0 : -1;
+      b.tabIndex = now === v ? 0 : -1;
       b.addEventListener("click", () => {
-        if (sv.visibility === v) return;
-        const go = () => void act(() => post(`${fieldPath()}/visibility`, { visibility: v }), () => hx.toast(DONE[v]));
+        if (now === v || v === "link") return;
+        const go = () => void act(() => post(`${fieldPath()}/visibility`, { visibility: v, ...(v === "public" ? { popular: true } : {}) }), () => hx.toast(DONE[v]));
         if (v === "invite") return go();
+        if (now === "link" && v === "public") return go();
         void hx.ask(ASK[v](sv.visibility)).then((yes) => yes === true && go());
       });
       group.append(b);
@@ -532,14 +455,7 @@ function openShare(): void {
       if (!sv.members.length) list.append(h("p", { class: "chrome-small", text: "Nobody yet. Whoever opens the can-edit link and signs in is listed here." }));
       parts.push(h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: `People who can edit (${sv.members.length} of ${sv.maxMembers})` }), list));
     }
-    if (sv.visibility === "public") {
-      const tick = h("input", { type: "checkbox", "data-k": "popular" });
-      tick.checked = sv.popular;
-      tick.addEventListener("change", () => void act(() => post(`${fieldPath()}/visibility`, { popular: tick.checked })));
-      parts.push(h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: "The address" }), copyField(sv.url, "The address of this thought")),
-        h("label", { class: "chrome-check" }, tick, h("span", { text: "Show in the Collective" })),
-        ...(sv.hidden ? [h("p", { class: "chrome-small", text: "Tinking has taken it off the Collective. It stays public at its address." })] : []));
-    }
+    if (sv.visibility === "public" && sv.hidden) parts.push(h("p", { class: "chrome-small", text: "Tinking has taken it off the Collective. It stays public at its address." }));
     // Open collaboration: under Public, "Others can add Tinks", the people who did, and the old queue while it has something.
     if (sv.visibility === "public" || (people && people.waiting)) parts.push(collabSection(people, act, () => void load()));
     parts.push(err);
@@ -699,7 +615,10 @@ function tinkRows(card: TinkRef, close: () => void): HTMLElement[] {
 }
 
 // ---- Its own CSS, added once ----
-const CSS = `.chrome-has-news{position:relative}
+const CSS = `.tkm-btn{position:relative;width:44px;height:44px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;border-radius:50%;border:1px solid var(--chrome-border);background:var(--chrome-bg);color:var(--ink);cursor:pointer;font:700 16px/1 var(--font-mono)}
+.tkm-btn img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover}
+.tkm-btn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.chrome-has-news{position:relative}
 .chrome-has-news::after{content:"";position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;background:var(--text-primary,currentColor);box-shadow:0 0 0 2px var(--ground,#000);pointer-events:none}
 #cloud-status{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}
 #cloud-status:empty{display:none}
@@ -708,7 +627,7 @@ const CSS = `.chrome-has-news{position:relative}
 .cs-chip{padding:0 12px 0 10px;border-radius:999px;font:600 12px var(--font-mono);background:var(--cs-bg)!important;color:var(--cs-ink)!important}
 .cs-chip[data-vis=private]{--cs-bg:rgba(22,101,52,.12);--cs-ink:#166534}
 .cs-chip[data-vis=public]{--cs-bg:rgba(225,29,72,.12);--cs-ink:#be123c}
-.cs-chip[data-vis=invite]{--cs-bg:var(--chrome-hover);--cs-ink:var(--ink)}
+.cs-chip:is([data-vis=invite],[data-vis=link]){--cs-bg:var(--chrome-hover);--cs-ink:var(--ink)}
 :root[data-theme=dark] .cs-chip[data-vis=private]{--cs-bg:rgba(34,197,94,.16);--cs-ink:#86efac}
 :root[data-theme=dark] .cs-chip[data-vis=public]{--cs-bg:rgba(255,46,76,.18);--cs-ink:#fda4af}
 .cs-chip:hover{filter:brightness(1.08)}
@@ -762,30 +681,29 @@ dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100
 html.tk-member :is(.proposal-btn,#btn-adopt-all,#act-adopt,#wire-arm-btn,.chat-action-drop,[data-action=chat-clear]){display:none!important}
 html.phone .chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),html.phone .chrome-dialog .chrome-x{min-height:44px}
 html.phone .chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min-height:44px}
-.chrome-runner{display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-size:12px;color:var(--text-muted);white-space:nowrap}
-.chrome-runner i{width:7px;height:7px;border-radius:50%;background:var(--text-muted)}
+.chrome-runner{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0;border:0;background:none;font:inherit;color:inherit;text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
+.chrome-runner i{width:7px;height:7px;border-radius:50%;flex:none;background:var(--text-muted)}
 .chrome-runner.on i{background:#2e9d5b}
 @media (pointer:coarse){.chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),.chrome-dialog .chrome-x{min-height:44px}.chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min-height:44px}}`;
 
 /**
- * Beside the Field's name, for its owner: which computer runs its Tinks that need one (the owner's runner,
- * the app's src/cli/runner.ts), or that none is connected. The page never talks to that computer itself.
+ * The thought menu's header, for its owner: which computer runs its Tinks that need one (the owner's runner,
+ * the app's src/cli/runner.ts), or that none is connected. Tapped while one is: ask it to trust this thought.
+ * The page never talks to that computer itself.
  */
-function runnerLine(): void {
-  if (!host) return;
-  const info = host.info as ChromeHost["info"] & { runner?: { name: string } | null };
-  let line = document.getElementById("chrome-runner");
-  if (info.role !== "owner") return void line?.remove();
-  if (!line) {
-    line = h("span", { id: "chrome-runner", class: "chrome-runner desktop-only", role: "status" });
-    // After the status chip (right after the thought's name), so the name and its status stay together.
-    (host.status ?? document.getElementById("btn-field"))?.after(line);
-  }
-  const on = Boolean(info.runner);
-  line.classList.toggle("on", on);
-  const [text, title] = runnerWords(info.runner as RunnerShown | null);
-  line.replaceChildren(h("i"), text);
-  line.title = title;
+function runner(close: () => void): HTMLElement | null {
+  const hx = host;
+  if (!hx || hx.info.role !== "owner") return null;
+  const r = (hx.info as ChromeHost["info"] & { runner?: RunnerShown | null }).runner ?? null;
+  const [text, title] = runnerWords(r);
+  const b = btn("", `chrome-runner${r ? " on" : ""}`, { title });
+  b.append(h("i"), text);
+  b.addEventListener("click", () => {
+    close();
+    if (r) askTrust();
+    else hx.toast(title);
+  });
+  return b;
 }
 
 type RunnerShown = { name: string; trust?: string; until?: number | null };
@@ -802,19 +720,18 @@ function runnerWords(r: RunnerShown | null): [string, string] {
 }
 
 /**
- * The owner's menu row on a cloud Field: ask the owner's computer to trust this Field. Only a request: the
+ * The owner's runner line, tapped: ask the owner's computer to trust this Field. Only a request: the
  * computer shows it, and only there is it answered (what may run, and how long, chosen there).
  */
-function trustRows(row: (label: string, run: () => void) => HTMLButtonElement): HTMLElement[] {
-  const hx = host;
-  if (!hx || hx.info.role !== "owner" || !hx.live?.s) return [];
-  return [row("Ask my computer to trust this thought", () => void hx.ask({
+function askTrust(): void {
+  const hx = host!;
+  void hx.ask({
     title: "Ask your computer to trust this thought?",
     message: "Your computer shows the request; there you choose whether its Tinks run without asking, which ones and for how long. Nothing changes until you answer there.",
     ok: "Ask my computer",
   }).then((yes) => {
     if (yes) void post(`${fieldPath()}/trust-ask`, {}).then(() => hx.toast("Asked. Answer it on your computer: tinking runner pending."), (e: Error) => hx.toast(e.message));
-  }))];
+  });
 }
 
 /** Runs when /app/chrome.js loads. */
@@ -1056,22 +973,76 @@ function openMoved(field: string): void {
   });
 }
 
+// ---- the avatar (DESIGN-17 section 4): first in the top bar, it opens the service's slide-out ----
+
+/**
+ * The person's picture (GET /api/menu, the slide-out's own answer), else the first letter; ≡ signed out.
+ * It opens the service's slide-out (/assets/menu.js, window.TinkingMenu), loaded on the first press. Without
+ * it the button goes home.
+ */
+function drawAvatar(): void {
+  const bar = document.getElementById("pill-top-left");
+  if (!bar || document.querySelector("[data-tinking-avatar]")) return;
+  const b = btn("", "tkm-btn", { "data-tinking-avatar": "", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-label": "Menu" });
+  b.addEventListener("click", () => {
+    void menuJs().then(() => (window as unknown as { TinkingMenu?: { open(b: HTMLElement): void } }).TinkingMenu?.open(b), () => {
+      if (navigator.onLine) location.assign("/");
+      else (host ?? keepHost)?.toast("The menu needs a connection.");
+    });
+  });
+  bar.prepend(b);
+  drawNews();
+  void door<{ signedIn?: boolean; handle?: string | null; name?: string; avatar?: string | null }>("/api/menu").then((m) => {
+    if (!m.signedIn) return void (b.textContent = "≡");
+    const name = m.name || m.handle || "";
+    b.textContent = name.slice(0, 1).toUpperCase();
+    if (m.handle) Object.assign(b.dataset, { me: m.handle, name });
+    if (m.avatar) {
+      b.dataset.avatar = m.avatar;
+      const img = h("img", { src: m.avatar, alt: "" });
+      img.onerror = () => img.remove();
+      b.append(img);
+    }
+  }, () => (b.textContent = "≡"));
+}
+let menuLoad: Promise<unknown> | null = null;
+const script = (src: string) => new Promise((done, fail) => {
+  const el = h("script", { type: "module", src });
+  el.onload = done;
+  el.onerror = fail;
+  document.head.append(el);
+});
+function menuJs(): Promise<unknown> {
+  return (menuLoad ??= script("/assets/menu.js").catch((e) => ((menuLoad = null), Promise.reject(e))));
+}
+
+/**
+ * Story (DESIGN-17 section 5): the thought menu's row, and a Tink's "Its story". The service says it is there
+ * (`story: true` in GET /api/fields); its scrubber is the service's /assets/story.js (window.TinkingStory).
+ */
+function storyRow(close: () => void, cardId?: string): HTMLElement[] {
+  const hx = host;
+  if (!hx || !me || !(me as { story?: boolean }).story) return [];
+  return [hx.row(cardId ? "Its story" : "Story", () => {
+    close();
+    void script("/assets/story.js").then(() => (window as unknown as { TinkingStory?: { open(o: object): void } }).TinkingStory?.open({ handle: hx.live.h, field: hx.live.s, cardId }), () => hx.toast("Story needs a connection."));
+  })];
+}
+
 // ---- the Desk's touches and the avatar's dot (the service's CONTRACT section 33) ----
 
 /** The bell's number (GET /api/bell: the person's own choice of what counts), as last asked. */
 let news = 0;
 let newsAt = 0;
 /**
- * The avatar's dot: on the top left (an element marked data-tinking-avatar, else the first button there), with its
+ * The avatar's dot: on the element marked data-tinking-avatar (drawAvatar), with its
  * label saying how many. Never a number in a thought: only the dot.
  */
 function drawNews(): void {
-  const el = document.querySelector<HTMLElement>("[data-tinking-avatar]") ?? document.getElementById("tink-btn");
+  const el = document.querySelector<HTMLElement>("[data-tinking-avatar]");
   if (!el) return;
   el.classList.toggle("chrome-has-news", news > 0);
-  if (el.hasAttribute("data-tinking-avatar")) el.setAttribute("aria-label", news ? `Menu, ${news} new ${news === 1 ? "notification" : "notifications"}` : "Menu");
-  else if (news) el.setAttribute("aria-description", `${news} new ${news === 1 ? "notification" : "notifications"}`);
-  else el.removeAttribute("aria-description");
+  el.setAttribute("aria-label", news ? `Menu, ${news} new ${news === 1 ? "notification" : "notifications"}` : "Menu");
 }
 async function askNews(): Promise<void> {
   if (me === false) return;
@@ -1120,14 +1091,15 @@ export function registerChrome(): void {
   window.__tinkingChrome = {
     setup(x) {
       host = x;
-      void whoAmI();
+      void whoAmI().then(drawStatus);
       watchDesk();
       if (x.info.role === "collab") void fetchSocial();
       drawStatus();
-      runnerLine();
+      drawAvatar();
     },
     setupKeep(x) {
       keepHost = x;
+      drawAvatar();
       void whoAmI().then(moveAll);
     },
     keepRows,
@@ -1135,17 +1107,17 @@ export function registerChrome(): void {
     cloudNew,
     created,
     openMoved,
-    rows,
+    rows: (close) => visitRows((label, run) => host!.row(label, () => (close(), run()))),
+    runner,
+    storyRow,
     openShare,
     copyLink,
     thoughts: () => (me ? me.fields.map((f) => ({ title: wordsOf(f), words: f.title, url: f.url, here: f.handle === host?.live.h && f.field === host?.live.s })) : []),
     fetchThoughts: () => Promise.all([whoAmI(), fetchFaces()]).then(() => {}),
-    openFields,
     newField,
     changed() {
       shareOpen?.();
       drawStatus();
-      runnerLine();
     },
     tinkRows,
   };

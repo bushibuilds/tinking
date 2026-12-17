@@ -15,6 +15,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
 import { parsePublished } from "../src/engine/published.js";
+import { needBrowser } from "./support/loud-skip.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const PORT = Number(process.env.VIEW_PORT) || 7451;
@@ -29,7 +30,7 @@ const BROWSERS = [
   "/usr/bin/chromium",
   "/usr/bin/google-chrome",
 ].filter((p): p is string => Boolean(p));
-const BROWSER = BROWSERS.find((p) => fs.existsSync(p));
+const BROWSER = needBrowser(BROWSERS.find((p) => fs.existsSync(p)), import.meta.url);
 const SHOTS = process.env.TINKING_VIEW_SHOTS;
 const CSP_EXPECTED =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://i.ytimg.com; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://open.spotify.com https://w.soundcloud.com https://embed.podcasts.apple.com https://www.openstreetmap.org https://player.vimeo.com https://www.loom.com; object-src 'none'; base-uri 'none'; form-action 'none'";
@@ -509,11 +510,9 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     const chrome = (await evalIn(frame, `(() => {
       const vis = (el) => !!el && el.offsetParent !== null && getComputedStyle(el).visibility !== "hidden";
       const texts = (sel) => [...document.querySelectorAll(sel)].filter(vis).map((e) => e.textContent.trim()).filter(Boolean);
-      const brand = document.querySelector("#pill-top-left .brand-link");
       const by = document.querySelector("#pill-top-left .tk-by");
       return {
         topLeft: texts("#pill-top-left > *"),
-        brand: brand && [brand.getAttribute("href"), brand.target],
         by: by && [by.textContent, by.getAttribute("href"), by.target],
         topRight: texts("#pill-top-right > *"),
         bottomLeft: texts("#pill-bottom-left > *"),
@@ -523,11 +522,11 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
         kindPills: texts(".kind-pill"),
       };
     })()`)) as Record<string, unknown>;
-    assert.deepEqual(chrome.topLeft, ["Tinking", `${XSS_TITLE}shared by @tink· Report`]);
+    // No mark in the reader (DESIGN-17 section 4): the link page around it has the menu and back.
+    assert.deepEqual(chrome.topLeft, [`${XSS_TITLE}shared by @tink· Report`]);
     assert.equal(await evalIn(frame, `[...document.querySelectorAll("#pill-top-left .tk-report")].some((e) => e.offsetParent)`), false, "on a wide screen Report stays bottom left");
     assert.equal(await evalIn(frame, `document.querySelector("#pill-top-left .tk-title").title`), XSS_TITLE);
     assert.equal(await evalIn(frame, `getComputedStyle(document.querySelector("#pill-top-left .tk-title")).textOverflow`), "ellipsis");
-    assert.deepEqual(chrome.brand, ["/", "_top"]);
     assert.deepEqual(chrome.by, ["shared by @tink", "/@tink", "_top"]);
     assert.deepEqual(chrome.topRight, ["‹", "8 Tinks", "Walk through →", "Open in my Tinking", "Copy all 8 Tinks"]);
     assert.deepEqual(chrome.bottomLeft, ["You are viewing a shared thought. Nothing here can run or change until you copy it.", "Report"]);
