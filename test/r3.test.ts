@@ -562,6 +562,26 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
     assert.deepEqual(errors, [], "no page errors");
   });
 
+  it("4b. a save that lands while a Tink is carried never puts it back: it stays where it is put down", async () => {
+    await openBrowserThoughts(1280, 800);
+    const n = await js<number>(`document.querySelectorAll(".field-card").length`);
+    await openTinkMenu("c1");
+    await pick("Duplicate");
+    await until(`document.querySelectorAll(".field-card").length === ${n + 1}`, "the copy");
+    const at = await middle(card("c3"));
+    const left = () => js<number>(`${card("c3")}.getBoundingClientRect().left`);
+    const was = await left();
+    const mouse = (type: string, x: number, buttons: number) => send("Input.dispatchMouseEvent", { type, x, y: at[1], button: "left", buttons, clickCount: 1 });
+    await mouse("mousePressed", at[0], 1);
+    for (const d of [20, 40, 60]) await mouse("mouseMoved", at[0] + d, 1);
+    // The whole thought comes back from the store mid-drag (an Undo of the copy), then the hand lets go.
+    await key("z", "KeyZ", 90, 2);
+    await until(`document.querySelectorAll(".field-card").length === ${n}`, "the copy undone");
+    await mouse("mouseReleased", at[0] + 60, 0);
+    await sleep(900);
+    assert.ok(Math.abs((await left()) - was - 60) < 8, `put down where it was let go: ${was} → ${await left()}`);
+  });
+
   it("5. a link to one Tink: ?tink= flies to it and selects it; Copy link to this Tink copies it", async () => {
     await openBrowserThoughts(1280, 800);
     const cities = await fieldOf();

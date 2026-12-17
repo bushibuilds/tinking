@@ -883,12 +883,11 @@ function optimisticRemoveWire(wireId: string): void {
 }
 
 /**
- * A live Field: what is under the person's hands (a Tink or box being dragged or resized, a move not
+ * What is under the person's hands (a Tink or box being dragged or resized, a move not
  * sent yet) stays where this page has it, whatever a change from elsewhere says. Their move lands
  * when it is sent; the other change is kept for everything else on that Tink.
  */
 function keepHeld(cards: Card[] | undefined, boxes: Box[] | undefined): void {
-  if (!__SITE__ || !LIVE) return;
   const held = new Map<string, { x: number; y: number; w?: number; h?: number }>();
   const d = activeDrag;
   const mine = (id: string) => spatialIndex.cardById.get(id) ?? spatialIndex.boxById.get(id);
