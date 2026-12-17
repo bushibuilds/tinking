@@ -2691,7 +2691,7 @@ function keepVideos(old: HTMLElement, el: HTMLElement): void {
 function notArrived(card: Card, att: AttachmentItem, handlers: RenderHandlers): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "fw-media fw-gone";
-  if (!handlers.onAddAgain || (LIVE && isMember())) return wrap;
+  if (!handlers.onAddAgain || (__SITE__ && LIVE && isMember())) return wrap;
   const what = att.kind === "image" ? "picture" : att.kind === "video" ? "clip" : att.kind === "audio" ? "sound" : "file";
   const again = document.createElement("button");
   again.type = "button";
@@ -3831,7 +3831,7 @@ function renderChatCard(
   });
   controls.appendChild(focusBtn);
 
-  const needsComputer = Boolean(state.needsInstall) && !isProposal;
+  const needsComputer = __SITE__ && Boolean(state.needsInstall) && !isProposal;
   if (needsComputer) head.appendChild(needsInstallStamp(card.id));
   head.appendChild(controls);
   el.appendChild(head);
@@ -4228,7 +4228,7 @@ export function renderCards(
       } else if (kind === "chat") {
         el.style.height = `${Math.max(card.h || 500, 240)}px`;
         renderChatCard(el, card, parsed, trust, isProposal, isFocused, state, handlers);
-        if (held) heldLine(el, held);
+        if (__SITE__ && held) heldLine(el, held);
         appendFourSidePorts(el, card.id, snapSide, sourceSide);
         appendCardResizeHandles(el, card.id);
         if (existing) replaceTink(existing.el, el);
@@ -4338,7 +4338,7 @@ export function renderCards(
           handlers.onFollowButton?.(card.id);
         });
         el.append(face, go);
-        if (held) heldLine(el, held);
+        if (__SITE__ && held) heldLine(el, held);
         appendFourSidePorts(el, card.id, snapSide, sourceSide);
         appendCardResizeHandles(el, card.id);
         if (existing) replaceTink(existing.el, el);
@@ -4431,7 +4431,7 @@ export function renderCards(
 
       // Stamps explain themselves through one shared popover (delegated in app.ts).
       const statusKey: CardStatus = isProposal && card.status === "idle" ? "blocked_trust" : card.status;
-      const needsComputer = Boolean(state.needsInstall) && !isProposal && runsOnComputer(kind, parsed);
+      const needsComputer = __SITE__ && Boolean(state.needsInstall) && !isProposal && runsOnComputer(kind, parsed);
       // Notes are quiet, except a note on the branch a `?` card did not take: it says SKIPPED.
       const stampLabel = needsComputer || (kind === "idea" && !isProposal && statusKey !== "skipped") ? undefined : STATUS_LABELS[statusKey];
       if (needsComputer) headRight.appendChild(needsInstallStamp(card.id));
@@ -4933,7 +4933,7 @@ export function renderCards(
         if (needsComputer) el.appendChild(installRow(handlers));
         if (__SITE__ && LIVE && needsComputer) liveComputer(el, card, handlers);
       }
-      if (held) heldLine(el, held);
+      if (__SITE__ && held) heldLine(el, held);
 
       // Inline Follow-Up Input on owner/adopted agent cards when ran or stale
       if (
