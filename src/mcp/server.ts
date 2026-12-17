@@ -1428,6 +1428,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
           "import_published",
           "peek_field",
           "field_faces",
+          "wall",
           "retink_card",
           "put_stroke",
           "put_strokes",

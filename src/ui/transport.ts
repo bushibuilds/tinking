@@ -106,6 +106,7 @@ export interface SyncPayload {
     | "set_box"
     | "create_field"
     | "field_faces"
+    | "wall"
     | "retink_card"
     | "import_field"
     | "import_published"

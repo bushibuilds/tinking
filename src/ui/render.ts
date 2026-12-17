@@ -458,6 +458,8 @@ export interface RenderHandlers {
   /** A Tinking address's face (the service's), or null while it is not known or cannot be shown. */
   resolveTinkFace?: (a: TinkingAddress) => TinkFace | null;
   onEnterField?: (fieldName: string) => void;
+  /** A re-tinked Tink's Open: into the thought it came from, on that Tink; null when that may not be seen. */
+  openSource?: (card: Card) => (() => void) | null;
   onOpenVideoPopout?: (url: string) => void;
   onToggleTodo: (cardId: string, lineIndex: number) => void;
   onAdoptCard: (card: Card) => void;
@@ -814,6 +816,8 @@ export function collaboratorOf(card: Card): string | null {
 
 /** Paths (the service's /api/paths/marks): per Tink, how many other places it lives that this reader may see. */
 export const pathMarks: Record<string, number> = {};
+/** The same answer's o: per re-tinked Tink, "@h/<thought>/<Tink>" it came from, only when this reader may see it. */
+export const pathOpen: Record<string, string> = {};
 /** The mark on a Tink that came from somewhere ("Re-tinked from @x", yours too) or went somewhere ("Re-tinked into n"); it opens its paths. Else the collaborator. */
 function provChipLabel(card: Card, collab: string | null): string | null {
   const pv = card.meta?.provenance;
@@ -4176,7 +4180,7 @@ export function renderCards(
       const ts = card.meta?.textStyle;
       const tsSig = ts ? JSON.stringify(ts) : "";
       const pv = card.meta?.provenance;
-      const provSig = `${card.meta?.collaborator ?? ""}:${pv ? `${pv.author ?? ""}/${pv.originHandle ?? ""}/${pv.originField ?? ""}/${pv.forkedFromHandle ?? ""}` : ""}`;
+      const provSig = `${card.meta?.collaborator ?? ""}:${pv ? `${pv.author ?? ""}/${pv.originHandle ?? ""}/${pv.originField ?? ""}/${pv.forkedFromHandle ?? ""}/${pathOpen[card.id] ?? ""}` : ""}`;
       const isEditing = state.editingCardId === card.id;
       const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
       const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
@@ -5119,6 +5123,24 @@ export function renderCards(
         open.addEventListener("click", (e) => {
           e.stopPropagation();
           handlers.onEnterField?.(deep);
+        });
+        el.appendChild(open);
+      }
+      // A re-tinked Tink: Open, where a deep Tink has its count, goes into the thought it came from (section 43).
+      const toSource = !deep && pv ? handlers.openSource?.(card) : null;
+      if (toSource) {
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "deep-open";
+        open.dataset.sourceOpen = "1";
+        el.classList.add("has-src");
+        open.textContent = "Open ↗";
+        open.title = "Open where it came from";
+        open.setAttribute("aria-label", open.title);
+        open.addEventListener("pointerdown", (e) => e.stopPropagation());
+        open.addEventListener("click", (e) => {
+          e.stopPropagation();
+          toSource();
         });
         el.appendChild(open);
       }

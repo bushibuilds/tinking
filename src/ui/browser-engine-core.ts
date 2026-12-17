@@ -11,9 +11,9 @@ import { handlePageRequest } from "../engine/page-requests.js";
 import { FieldStore } from "../engine/runtime.js";
 import type { LocalEngine, StorageStatus } from "./transport.js";
 
-const PASSIVE = new Set(["get", "report_heights", "search", "peek_field", "field_faces", "list_apple_notes", "get_apple_note"]);
+const PASSIVE = new Set(["get", "report_heights", "search", "peek_field", "field_faces", "wall", "list_apple_notes", "get_apple_note"]);
 /** app_sync actions that only read. */
-const READ_ONLY = new Set(["get", "search", "peek_field", "field_faces", "list_apple_notes", "get_apple_note"]);
+const READ_ONLY = new Set(["get", "search", "peek_field", "field_faces", "wall", "list_apple_notes", "get_apple_note"]);
 /** How many times a request is run again after another tab wrote first. */
 const MAX_RETRIES = 4;
 
