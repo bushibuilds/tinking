@@ -33,7 +33,14 @@ import type {
 
 export type { FieldSyncDelta };
 
+/** Card id -> the width its longest word needs (render.ts measures it), so a Tink always holds its words. */
+export const wordFit = new Map<string, number>();
+/** A Tink's width: its own, or wider for its longest word (up to 640 px; past that the word breaks). */
 export function effectiveCardWidth(card: Card, kind?: string): number {
+  const w = baseWidth(card, kind), f = wordFit.get(card.id);
+  return f && f > w ? Math.min(f, Math.max(w, 640)) : w;
+}
+function baseWidth(card: Card, kind?: string): number {
   const rawW = card.w || DEFAULT_CARD_W;
   if (!card.meta?.userResized && rawW < 360) {
     let k = kind;

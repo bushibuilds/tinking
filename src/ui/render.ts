@@ -56,6 +56,7 @@ import {
   computeDraftWirePath,
   computeWireCurve,
   effectiveCardWidth,
+  wordFit,
   evalCubicBezier,
   evalCubicTangent,
   type Point2D,
@@ -1632,6 +1633,36 @@ function buttonDest(link: ButtonLink | null, state: RenderState): string {
   if (link.kind === "field") return /^f-[0-9a-f]{10}$/.test(link.to) ? "Another thought" : `Thought ${link.to}`;
   const c = state.snapshot.doc.cards.find((x) => x.id === link.id);
   return `Tink ${(c?.text.split("\n")[0] ?? link.id).slice(0, 40)}`;
+}
+
+let fitCtx: CanvasRenderingContext2D | null | undefined;
+/**
+ * A Tink holds its words: they wrap first; a word wider than the Tink makes it grow to fit (effectiveCardWidth,
+ * up to a limit), and past that the word breaks. Measured once per drawn content, before it is shown. True when it changed.
+ */
+function fitWords(el: HTMLElement, card: Card): boolean {
+  const had = wordFit.get(card.id) ?? 0;
+  if (el.querySelector("textarea")) return false; // while it is written in, it keeps the width it had
+  const size = card.meta?.textStyle?.size ?? 13.5;
+  // A link breaks at the default size, as it always has; one the person made bigger grows the Tink like a word.
+  const skip = (w: string) => /^\[\[/.test(w) || (size < 17 && /^(?:[a-z]+:|www\.)/i.test(w));
+  const longest = card.text.split(/\s+/).reduce((n, w) => (skip(w) ? n : Math.max(n, w.length)), 0);
+  let need = 0;
+  const t = longest * size * 0.75 + 30 > (card.w || 240) && el.classList.contains("kind-idea") && !el.querySelector(".fw-media") ? el.querySelector<HTMLElement>(".tk-btn") ?? el.querySelector<HTMLElement>(".card-body") : null;
+  if (t && (fitCtx ??= document.createElement("canvas").getContext("2d"))) {
+    const cs = getComputedStyle(t);
+    fitCtx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const up = cs.textTransform === "uppercase", ls = parseFloat(cs.letterSpacing) || 0;
+    for (const w of t.innerText.split(/\s+/)) {
+      if (skip(w)) continue;
+      need = Math.max(need, fitCtx.measureText(up ? w.toUpperCase() : w).width + ls * w.length);
+    }
+    // What is around the words: the Tink's own padding and borders, and a button's.
+    need = Math.ceil(need + el.offsetWidth - t.clientWidth + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + (card.meta?.textStyle?.bg ? size * 0.8 : 2));
+  }
+  if (need > effectiveCardWidth({ ...card, id: "" })) wordFit.set(card.id, need);
+  else wordFit.delete(card.id);
+  return (wordFit.get(card.id) ?? 0) !== had;
 }
 
 function applyCardTextStyle(el: HTMLElement, ts: TextStyle | undefined): void {
@@ -5087,6 +5118,8 @@ export function renderCards(
   // Measure actual rendered heights ONLY on newly mounted / content-updated cards!
   for (let i = 0; i < newlyMounted.length; i++) {
     const { id, el } = newlyMounted[i];
+    const c0 = state.spatialIndex?.cardById.get(id);
+    if (c0 && fitWords(el, c0)) el.style.width = `${effectiveCardWidth(c0)}px`;
     if (el.offsetHeight > 0) {
       state.measuredCardHeights.set(id, el.offsetHeight);
       const c = state.spatialIndex?.cardById.get(id);

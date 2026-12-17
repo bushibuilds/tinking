@@ -513,7 +513,7 @@ html:not(.phone) #style-sheet :is(.ts-sw,.swatch){width:38px;height:38px;border-
 #style-sheet .ts-link{height:36px}
 html.phone #style-sheet .ts-btn:not(.swatch,.ts-sw){min-height:44px}
 .ts-link{flex:1;min-width:0;height:26px;padding:0 9px;border:1px solid var(--rule);border-radius:999px;background:transparent;color:var(--ink);font:12px var(--font-mono)}
-.card-text-scroll{max-height:260px;overflow-y:auto;overscroll-behavior:contain}
+.card-text-scroll{max-height:max(260px,calc(var(--ts-size,0px)*12));overflow-y:auto;overscroll-behavior:contain}
 .card-text-scroll.is-scrollable-text{user-select:text;cursor:text;padding-right:3px}
 .card-text-scroll.expanded{max-height:600px}
 /* A table that has been read is shown as the table: its source is what you edit (double-click), not what you look at. */
