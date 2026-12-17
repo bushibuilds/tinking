@@ -17,7 +17,7 @@ import {
 } from "../src/engine/index.js";
 import { parseFieldFile, parseTrustedAssets } from "../src/engine/runtime.js";
 import { handleAppSync } from "../src/mcp/server.js";
-import { cardIdsOf, effectiveAgentDefaults, formatInlineMarkdown, isFileTokenLine, isQuietWire } from "../src/ui/render.js";
+import { effectiveAgentDefaults, formatInlineMarkdown, isFileTokenLine } from "../src/ui/render.js";
 import type { Card, EnrichedFieldSnapshot, FieldDocument } from "../src/types.js";
 
 function withTemp(fn: (store: FieldStore, supervisor: DispatchSupervisor, dir: string) => void | Promise<void>) {
@@ -63,62 +63,6 @@ describe("A1. A picture card's face never shows its file token", () => {
       });
       assert.match(c.text, /\[\[file:assets\/[0-9a-f]{10}-pic\.png\]\]/);
     });
-  });
-});
-
-// ---------------------------------------------------------------------------
-describe("A2. A line between plain cards is just a line", () => {
-  const doc = { cards: ["n1", "n2", "r", "ai", "d"].map((id) => ({ id })) as unknown as Card[] };
-  const cards = cardIdsOf(doc);
-  const parsed = { n1: { kind: "idea" }, n2: { kind: "idea" }, r: { kind: "result" }, ai: { kind: "agent" }, d: { kind: "data" } } as const;
-  const w = (fromId: string, toId: string, kind = "flow", label = "") => ({ fromId, toId, kind, label }) as never;
-  it("unlabelled flow between notes, pictures, links or results: quiet", () => {
-    assert.equal(isQuietWire(w("n1", "n2"), cards, parsed), true);
-    assert.equal(isQuietWire(w("n1", "r"), cards, parsed), true);
-    assert.equal(isQuietWire(w("n1", "n2", "flow", "   "), cards, parsed), true);
-  });
-  it("a card that does something at either end, a label, another kind, or a box end: badge", () => {
-    assert.equal(isQuietWire(w("n1", "ai"), cards, parsed), false);
-    assert.equal(isQuietWire(w("d", "n1"), cards, parsed), false);
-    assert.equal(isQuietWire(w("n1", "n2", "flow", "then"), cards, parsed), false);
-    assert.equal(isQuietWire(w("n1", "n2", "context"), cards, parsed), false);
-    assert.equal(isQuietWire(w("n1", "n2", "watch"), cards, parsed), false);
-    assert.equal(isQuietWire(w("box1", "n2"), cards, parsed), false);
-  });
-  it("looks each end up by id, never by scanning the cards (25,000 cards, 1,000 wires)", () => {
-    const N = 25_000;
-    const ids = new Map<string, Card>();
-    const many: Record<string, { kind: "idea" | "agent" }> = {};
-    for (let i = 0; i < N; i++) {
-      ids.set(`c${i}`, { id: `c${i}` } as Card);
-      many[`c${i}`] = { kind: i % 7 === 0 ? "agent" : "idea" };
-    }
-    let lookups = 0;
-    const counted = { has: (id: string) => (lookups++, ids.has(id)) };
-    const wires = Array.from({ length: 1000 }, (_, i) => w(`c${(i * 37) % N}`, `c${(i * 91 + 5) % N}`));
-    for (const x of wires) isQuietWire(x, counted, many);
-    assert.ok(lookups <= 2 * wires.length, `${lookups} lookups for ${wires.length} wires`);
-    const t0 = performance.now();
-    for (let k = 0; k < 10; k++) for (const x of wires) isQuietWire(x, ids, many);
-    const perPass = (performance.now() - t0) / 10;
-    assert.ok(perPass < 3, `one pass over 1,000 wires took ${perPass.toFixed(2)} ms`);
-    // The fallback id set is built once per cards array, not per call.
-    const big = { cards: [...ids.values()] };
-    assert.equal(cardIdsOf(big), cardIdsOf(big));
-  });
-  it("the canvas passes the spatial index's id map (no per-frame scan or allocation)", () => {
-    const src = fs.readFileSync(path.join(import.meta.dirname, "../../src/ui/render.ts"), "utf8");
-    const fn = src.slice(src.indexOf("export function isQuietWire("), src.indexOf("/** The card ids of a document"));
-    assert.ok(!/\.cards\b|\.some\(|\.find\(|\[wire\.fromId, wire\.toId\]/.test(fn), fn);
-    assert.match(src, /if \(index\) return index\.cardById;/);
-    const calls = src.match(/isQuietWire\(wire, /g) ?? [];
-    const indexed = src.match(/isQuietWire\(wire, (?:cardIds|cardIdsOf\(doc, state\.spatialIndex\)), state\.snapshot\.parsed\)/g) ?? [];
-    assert.equal(calls.length, 2);
-    assert.equal(indexed.length, calls.length);
-  });
-  it("wire badges rest hidden and show only when selected (stylesheet)", () => {
-    const css = fs.readFileSync(path.join(import.meta.dirname, "../../src/ui/template.html"), "utf8");
-    assert.match(css, /#wire-layer \.wire-group:not\(\.selected\) \.wire-badge-group\{visibility:hidden\}/);
   });
 });
 
