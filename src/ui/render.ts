@@ -1647,6 +1647,7 @@ function buttonDest(link: ButtonLink | null, state: RenderState): string {
 }
 
 let fitCtx: CanvasRenderingContext2D | null | undefined;
+const fitLook = new Map<string, { font: string; up: boolean; ls: number; around: number }>();
 /**
  * A Tink holds its words: they wrap first; a word wider than the Tink makes it grow to fit (effectiveCardWidth,
  * up to a limit), and past that the word breaks. Measured once per drawn content, before it is shown. True when it changed.
@@ -1657,19 +1658,29 @@ function fitWords(el: HTMLElement, card: Card): boolean {
   const size = card.meta?.textStyle?.size ?? 13.5;
   // A link breaks at the default size, as it always has; one the person made bigger grows the Tink like a word.
   const skip = (w: string) => /^\[\[/.test(w) || (size < 17 && /^(?:[a-z]+:|www\.)/i.test(w));
-  const longest = card.text.split(/\s+/).reduce((n, w) => (skip(w) ? n : Math.max(n, w.length)), 0);
+  // Its words as written (markdown marks off), the longest few: no layout is read for them.
+  const words = card.text.split(/\s+/).map((w) => w.replace(/^[#>*_~`-]+|[*_~`]+$/g, "")).filter((w) => w && !skip(w)).sort((a, b) => b.length - a.length).slice(0, 5);
   let need = 0;
-  const t = longest * size * 0.75 + 30 > (card.w || 240) && el.classList.contains("kind-idea") && !el.querySelector(".fw-media") ? el.querySelector<HTMLElement>(".tk-btn") ?? el.querySelector<HTMLElement>(".card-body") : null;
+  const t = (words[0]?.length ?? 0) * size * 0.75 + 30 > (card.w || 240) && el.classList.contains("kind-idea") && !el.querySelector(".fw-media") ? el.querySelector<HTMLElement>(".tk-btn") ?? el.querySelector<HTMLElement>(".card-body") : null;
   if (t && (fitCtx ??= document.createElement("canvas").getContext("2d"))) {
-    const cs = getComputedStyle(t);
-    fitCtx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-    const up = cs.textTransform === "uppercase", ls = parseFloat(cs.letterSpacing) || 0;
-    for (const w of t.innerText.split(/\s+/)) {
-      if (skip(w)) continue;
-      need = Math.max(need, fitCtx.measureText(up ? w.toUpperCase() : w).width + ls * w.length);
+    // The face and what is around the words, read once for each look (the style and the kind of part).
+    const key = `${t.className}|${JSON.stringify(card.meta?.textStyle ?? null)}`;
+    let m = fitLook.get(key);
+    if (!m) {
+      if (!el.offsetWidth) return false; // not laid out yet: measured when it is
+      const cs = getComputedStyle(t);
+      m = {
+        font: `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`,
+        up: cs.textTransform === "uppercase",
+        ls: parseFloat(cs.letterSpacing) || 0,
+        // The Tink's own padding and borders, and a button's.
+        around: el.offsetWidth - t.clientWidth + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + (card.meta?.textStyle?.bg ? size * 0.8 : 2),
+      };
+      fitLook.set(key, m);
     }
-    // What is around the words: the Tink's own padding and borders, and a button's.
-    need = Math.ceil(need + el.offsetWidth - t.clientWidth + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + (card.meta?.textStyle?.bg ? size * 0.8 : 2));
+    fitCtx.font = m.font;
+    for (const w of words) need = Math.max(need, fitCtx.measureText(m.up ? w.toUpperCase() : w).width + m.ls * w.length);
+    need = Math.ceil(need + m.around);
   }
   // Its width without the fit (read on the Tink itself: a copy would read every field it has).
   wordFit.delete(card.id);
