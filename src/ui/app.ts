@@ -123,9 +123,6 @@ const viewing = __SITE__ ? Boolean(VIEW) : false;
 const MIN_ZOOM = 0.012;
 const MAX_ZOOM = 2.2;
 const FOCUS_ANIM_MS = 240;
-const MAGNETIC_DELAY_MS = 200;
-const PRECISION_ESCAPE_SELECTOR =
-  "a, button, input, select, textarea, audio, video, canvas, iframe, .fw-port, .resize-handle, .resize-edge, .img-floating-tools, .fw-video-grip-bar, .fw-audio-card, .fw-social-card, .fw-citation-card, .fw-github-card, .fw-glb-card, .fw-sketch-card, .fw-music-card, .fw-map-card, .fw-apple-note-card, .fw-pdf-page-text-box, .fw-doc-excerpt, .fw-pdf-viewer, .card-answer, .is-scrollable-text, .agent-prompt-block, .fw-table-scroll, .fw-tag, .fw-action-bar, .kind-chat .chat-transcript, .kind-chat .chat-composer, .kind-chat .chat-card-header select, .kind-chat .chat-card-header button, .kind-chat .chat-action-btn, .kind-chat .chat-code-copy";
 
 // ---- DOM References ----
 const viewport = document.getElementById("canvas-viewport") as HTMLElement;
@@ -411,12 +408,6 @@ let fileDragDepth = 0;
 let spacePressed = false;
 let toastTimer: number | null = null;
 
-// Magnetic fidget state (calm, hysteresis-latched paper drift on unselected cards)
-let magneticCardEl: HTMLElement | null = null;
-let magneticCardId: string | null = null;
-let magneticArmed = false;
-let magneticYielded = false;
-let magneticTimer: number | null = null;
 const spatialIndex = new ClientSpatialIndex();
 let isMacroMode = false;
 let lastVisibleCardCount = 0;
@@ -805,47 +796,6 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
-// ---- Calm Tactile Fidget-Ability (Hysteresis-Anchored, Zero Strobe) ----
-function getUntransformedCardScreenRect(cardId: string): {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-} | null {
-  const card = spatialIndex.cardById.get(cardId);
-  if (!card) return null;
-  const effW = effectiveCardWidth(card, snapshot.parsed[card.id]?.kind);
-  const h = measuredCardHeights.get(card.id) || (card.meta?.userResizedH ? card.h : 0) || card.h || DEFAULT_CARD_H;
-  const topLeft = worldToScreen(card.x, card.y);
-  return {
-    left: topLeft.x,
-    top: topLeft.y,
-    width: effW * camera.zoom,
-    height: h * camera.zoom,
-  };
-}
-
-function clearMagnetic(smooth = true): void {
-  if (magneticTimer !== null) {
-    window.clearTimeout(magneticTimer);
-    magneticTimer = null;
-  }
-  if (magneticCardEl) {
-    if (!smooth) {
-      magneticCardEl.style.transition = "none";
-    }
-    magneticCardEl.style.transform = "translate3d(0px, 0px, 0px)";
-    if (!smooth) {
-      void magneticCardEl.offsetWidth;
-      magneticCardEl.style.transition = "";
-    }
-  }
-  magneticCardEl = null;
-  magneticCardId = null;
-  magneticArmed = false;
-  magneticYielded = false;
-}
-
 // A far line shows while the pointer is on either of its ends.
 cardLayer.addEventListener("pointerover", (e) => {
   if (activeDrag) return;
@@ -853,94 +803,6 @@ cardLayer.addEventListener("pointerover", (e) => {
 });
 cardLayer.addEventListener("pointerleave", () => {
   if (peekFarLines("")) renderAll();
-});
-
-cardLayer.addEventListener("pointerover", (e) => {
-  if (activeDrag || spacePressed || boxDrawMode || sketchDrawMode || focusedCardId) return;
-  const target = e.target as HTMLElement;
-  if (sketchDrawMode) return;
-  const cardEl = target.closest<HTMLElement>(".field-card");
-  if (!cardEl || cardEl === magneticCardEl) return;
-  if (cardEl.classList.contains("selected")) return;
-  // Disable whole-card drift on interactive workspace cards (/chat and /sh)
-  if (cardEl.classList.contains("kind-chat") || cardEl.classList.contains("kind-shell")) {
-    return;
-  }
-
-  const cardId = cardEl.dataset.cardId || null;
-  if (!cardId) return;
-
-  clearMagnetic(true);
-  magneticCardEl = cardEl;
-  magneticCardId = cardId;
-  magneticArmed = false;
-  magneticYielded = Boolean(target.closest(PRECISION_ESCAPE_SELECTOR));
-  magneticTimer = window.setTimeout(() => {
-    magneticTimer = null;
-    if (magneticCardEl && !magneticYielded) {
-      magneticArmed = true;
-    }
-  }, 160);
-});
-
-cardLayer.addEventListener("pointermove", (e) => {
-  if (!magneticCardEl || !magneticCardId || activeDrag || spacePressed) return;
-  const target = e.target as HTMLElement;
-
-  const baseRect = getUntransformedCardScreenRect(magneticCardId);
-  if (!baseRect) {
-    clearMagnetic(true);
-    return;
-  }
-
-  // Outer hysteresis bound (6px beyond untransformed rect): prevents edge-border strobe
-  const outerPad = 6;
-  if (
-    e.clientX < baseRect.left - outerPad ||
-    e.clientX > baseRect.left + baseRect.width + outerPad ||
-    e.clientY < baseRect.top - outerPad ||
-    e.clientY > baseRect.top + baseRect.height + outerPad
-  ) {
-    clearMagnetic(true);
-    return;
-  }
-
-  // Latch quiet once pointer touches any interactive control inside the card (prevents button-edge oscillation!)
-  if (
-    target.closest(PRECISION_ESCAPE_SELECTOR) ||
-    focusedPortNodeId === magneticCardId ||
-    pendingPortNodeId === magneticCardId
-  ) {
-    magneticYielded = true;
-    magneticCardEl.style.transform = "translate3d(0px, 0px, 0px)";
-    return;
-  }
-
-  if (magneticYielded || !magneticArmed) return;
-
-  // Inner engagement deadzone near borders so entering an edge never jumps
-  const innerInset = 6;
-  if (
-    e.clientX < baseRect.left + innerInset ||
-    e.clientX > baseRect.left + baseRect.width - innerInset ||
-    e.clientY < baseRect.top + innerInset ||
-    e.clientY > baseRect.top + baseRect.height - innerInset
-  ) {
-    return;
-  }
-
-  const cx = baseRect.left + baseRect.width / 2;
-  const cy = baseRect.top + baseRect.height / 2;
-  const dx = clamp((e.clientX - cx) * 0.032, -2.8, 2.8);
-  const dy = clamp((e.clientY - cy) * 0.032, -2.8, 2.8);
-  magneticCardEl.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0px)`;
-});
-
-cardLayer.addEventListener("pointerout", (e) => {
-  if (!magneticCardEl) return;
-  const rel = e.relatedTarget as HTMLElement | null;
-  if (rel && magneticCardEl.contains(rel)) return;
-  clearMagnetic(true);
 });
 
 function computeCanvasRenderSig(snap: EnrichedFieldSnapshot): string {
@@ -2266,10 +2128,6 @@ function renderAll(): void {
   syncViewportDomOrMacro();
   syncFocusedPortDom();
   lastRenderedCanvasSig = computeCanvasRenderSig(snapshot);
-  magneticCardEl = null;
-  magneticCardId = null;
-  magneticArmed = false;
-  magneticYielded = false;
   updateHudActions();
   positionCardActionBar();
   if (selectedWireId) {
@@ -2902,7 +2760,6 @@ function openStudioForExistingCard(card: Card): void {
   // Moderation: a Tink the service holds stays as it is (its words cannot bring it back into view).
   if (__SITE__ && liveInfo.held[card.id]) return void showToast(liveInfo.held[card.id]!);
   closeWirePill();
-  clearMagnetic(false);
   closePopover();
   studioOpen = true;
   studioCardId = card.id;
@@ -2931,7 +2788,6 @@ function openStudioForNewCard(
   pendingWire: PendingStudioWire | null = null,
 ): void {
   closeWirePill();
-  clearMagnetic(false);
   closePopover();
   studioOpen = true;
   studioCardId = null;
@@ -3708,7 +3564,6 @@ async function submitUrlToCanvas(
 function enterFocusMode(card: Card): void {
   closeStudio(false);
   closeWirePill();
-  clearMagnetic(false);
   if (!preFocusCamera) {
     preFocusCamera = { ...camera };
   }
@@ -4228,7 +4083,6 @@ function abandonDrag(): void {
   dropTargetBoxId = null;
   wireTargetCardId = null;
   wireTargetSide = null;
-  clearMagnetic(false);
   setDown();
   if (!drag) return;
   if (drag.kind === "card") {
@@ -4656,7 +4510,6 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     return;
   }
 
-  clearMagnetic(false);
 
   // 0. Direct Wire Selection (handle on pointerdown before pan capture or DOM redraw!)
   if (!spacePressed && !boxDrawMode && !tapWireFromId) {
