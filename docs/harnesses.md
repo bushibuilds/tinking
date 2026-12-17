@@ -19,13 +19,13 @@ You already chose your tools. Name one on the first line of a Tink and that is t
 backdrop #10162f
 --- anchor (serif, size 36, ink #f4c542, w 330, at 0 0)
 One bedtime story, three narrators
---- premise (typewriter, size 16, ink white, w 300, at 1 0, nudge 0 20)
-A lighthouse keeper's cat is afraid of the dark. The lighthouse finds out.
---- claude (w 300, at 0 1)
+--- claude (w 300, at 1 0)
 /claude [effort=high] Tell the first page. Slowly, for someone half asleep.
+--- premise (typewriter, size 16, ink white, w 300, at 0 1)
+A lighthouse keeper's cat is afraid of the dark. The lighthouse finds out.
 --- codex (w 300, at 1 1)
 /codex Tell the first page as a list of things the cat can hear.
---- agy (w 300, at 0 2)
+--- agy (w 300, at 1 2)
 /agy Tell the first page from the lighthouse's side.
 ---
 premise -context-> claude

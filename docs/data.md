@@ -1,6 +1,6 @@
 ---
 title: /data and /table
-summary: Put the rows down and let them settle it. A Tink that holds a table, pasted as pipes, CSV, TSV or JSON, and passes it on to whatever is wired to it.
+summary: Rows that settle things. A Tink that holds a table, pasted as pipes, CSV, TSV or JSON, and passes it on to whatever is wired to it.
 order: 22
 section: Make it work
 kind: story
@@ -21,7 +21,7 @@ backdrop clay
 The best sandwich, settled
 --- sandwich (w 280, at 1 0, nudge 0 12)
 https://tinking.app/docs/art/b-sandwich.svg
---- votes (butter, w 360, at 0 1)
+--- votes (w 360, at 0 1)
 /data
 | sandwich | crunch | mess | votes |
 | --- | --- | --- | --- |
@@ -34,7 +34,7 @@ https://tinking.app/docs/art/b-sandwich.svg
 /compute sort -votes | limit 1 | template {{sandwich}}. The court has spoken.
 ---
 votes -> verdict
-draw ink: underline verdict, thick
+draw ink: star by verdict
 ```
 
 Give the chip butty 8 votes and watch the court change its mind. Nobody had to raise their voice.

@@ -28,7 +28,7 @@ https://tinking.app/docs/art/b-microphone.svg
 3. The one with the key change
 --- answered (w 220, at 1 1, nudge 10 0)
 ? len(value) > 0
---- tonight (strong, size 18, ink #ff5fa2, w 330, at 0 2)
+--- tonight (w 330, at 0 2)
 /compute template Tonight opens with {{value}}. Nobody is ready.
 ---
 opener -> answered
@@ -87,7 +87,7 @@ Until you answer, the Tink shows **ASK** and has no output. Tap the stamp and it
 
 As you edit, the Tinks after an unanswered `/ask` still work, on nothing: a template fills in with an empty gap. That is why the karaoke night puts a `? len(value) > 0` in front of its announcement, so nothing is said before someone has chosen.
 
-When you press Run for the whole thought, the Run stops at an `/ask` with no answer. The Tinks after it stay as they were, and the Run's report lists the question as a pending ask (`Pending asks (1):` in the terminal, `## Pending User Decisions (/ask)` for an AI). Once you answer, the Tinks after the `/ask` run on it.
+When you press Run for the whole thought, the Run stops at an `/ask` with no answer. The Tinks after it stay as they were, and the Run's report lists the question as a pending ask (`Pending asks (1):` in the terminal, ``## Pending User Decisions (`/ask`)`` for an AI). Once you answer, the Tinks after the `/ask` run on it.
 
 An answer stays. A later Run uses it and does not ask again, and editing the question does not clear it.
 

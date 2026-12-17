@@ -1,6 +1,6 @@
 ---
 title: What an AI sees
-summary: Nothing leaves without you. An AI Tink reads its own words, what flows in, and what its scope gives it; the whole thought only when you say [all].
+summary: Know exactly what an AI reads before you ask it anything. An AI Tink reads its own words, what flows in, and what its scope gives it; the whole thought only when you say [all].
 order: 32
 section: With your AI
 kind: story
@@ -17,9 +17,9 @@ Before you ask an AI anything, you should know what it gets to read. Here it rea
 ```field spring-concert
 # The spring concert
 backdrop white
---- anchor (serif, size 36, ink #1d3b8a, w 330, at 0 0)
+--- anchor (serif, size 44, ink #1d3b8a, w 620, at 0 0)
 The choir's spring concert
---- date (w 280, at 1 0)
+--- date (w 280, at 1 1)
 Saturday 18 April, the church hall. Two rehearsals before it.
 --- setlist (w 320, at 0 1)
 /data
@@ -28,7 +28,7 @@ Saturday 18 April, the church hall. Two rehearsals before it.
 | The long Amen | 6 |
 | A shanty, the rowdy one | 3 |
 | Something with clapping | 4 |
---- tip (by claude, w 280, at 1 1)
+--- tip (by claude, w 280, at 1 2)
 Put the shanty last. People leave humming.
 --- check (w 320, at 0 2)
 /ai Is two rehearsals enough for this setlist?
@@ -183,11 +183,11 @@ Put the shanty last. People leave humming.
 
 ## Layout (places and sizes: x,y WIDTHxHEIGHT, in pixels from the top-left corner of your card; x grows to the right, y down)
 question (your card): 0,0 320x140
-the box your card is in: -350,-440 700x610 (it grows to hold what you add)
+the box your card is in: -30,-440 700x610 (it grows to hold what you add)
 setlist: 0,-390 320x350
-date: -320,-390 280x110
-tip: -320,0 280x110
-taken: -350,-650 330x160
+date: 360,-390 280x110
+tip: 360,0 280x110
+taken: -30,-680 620x190
 Unplaced, your cards start at 420,0 and go down.
 ````
 

@@ -17,7 +17,7 @@ You already have an AI you talk to. Bring it. It can sit at the table, read what
 ```field balcony
 # A north-facing balcony
 backdrop sage
---- anchor (typewriter, size 28, w 330, at 0 0)
+--- anchor (typewriter, size 36, ink #1f3d2b, w 360, at 0 0)
 A north-facing balcony, and too much hope
 --- fern (w 230, at 1 0, nudge 20 0)
 https://tinking.app/docs/art/b-fern.svg

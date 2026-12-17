@@ -1,6 +1,6 @@
 ---
 title: ? (conditions)
-summary: Plan for rain before it rains. A ? Tink answers yes or no about what is wired into it, and only the matching wire carries on.
+summary: Decide what happens if it rains, once. A ? Tink answers yes or no about what is wired into it, and only the matching wire carries on.
 order: 24
 section: Make it work
 kind: story
@@ -26,9 +26,9 @@ https://tinking.app/docs/art/b-basket.svg
 {"sky": "sun", "rain_mm": 0, "wind_kmh": 12}
 --- dry (w 260, at 1 1)
 ? rain_mm < 2 and wind_kmh < 30
---- hill (butter, serif, size 18, w 300, at 0 2)
+--- hill (serif, size 20, ink #0b3d91, w 300, at 0 2)
 The hill above the lido. Blanket, the good cheese, the radio.
---- whale (lavender, serif, size 18, w 260, at 1 2)
+--- whale (serif, size 20, ink #6b3fa0, w 260, at 1 2)
 Plan B: the museum with the big whale and the free café.
 ---
 forecast -> dry
