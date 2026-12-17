@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="360" viewBox="0 0 420 360">
+<title>A picnic basket on a checked blanket</title>
+<path d="M0 250 420 210v150H0z" fill="#f3efe4"/>
+<g fill="#d8463b"><path d="M0 250 70 243v117H0z"/><path d="M140 237l70-7v130h-70z"/><path d="M280 224l70-7v143h-70z"/></g>
+<g fill="#d8463b" opacity=".55"><path d="M0 290 420 254v30L0 320z"/></g>
+<path d="M130 150c0-90 160-90 160 0" fill="none" stroke="#8a4b1c" stroke-width="14" stroke-linecap="round"/>
+<path d="M92 150h236l-22 120H114z" fill="#e2a85c"/>
+<g stroke="#8a4b1c" stroke-width="4"><path d="M98 182h224"/><path d="M104 214h212"/><path d="M110 244h200"/></g>
+<rect x="84" y="140" width="252" height="22" rx="8" fill="#8a4b1c"/>
+<path d="M300 134c10-40 50-50 70-30-20 4-34 20-40 40z" fill="#6fae4a"/>
+<circle cx="318" cy="120" r="10" fill="#d8463b"/>
+</svg>

@@ -1,71 +1,78 @@
 ---
-title: Tinking
-summary: Tinking is a whiteboard of plain-text cards called Tinks. Start here, make your first thought, share it, and wander the Collective.
+title: Tinking docs
+summary: A guide for Tinkers. Put a thought down while it is warm, make it look like you meant it, and leave the door open.
 order: 0
 section: Start
+kind: story
+becomes: a Tinker
+says: I think out loud, and it looks good.
+face: this-week
+short: Put it down while it's warm.
 ---
 
-# Tinking
+# Put it down while it's warm.
 
-Tinking is a whiteboard of short, plain-text cards called **Tinks**. You put Tinks side by side on a canvas, move them, join them with wires, and the canvas becomes a **thought**. The first Tink is its **anchor**: the face the thought shows everywhere else.
+You have a head full of half-thoughts. Everywhere else wants the finished version: the post, the deck, the take. So the best part, the thinking, ends up in a notes app nobody opens.
 
-A thought can stay private, be shared with a few people, or be public. Public thoughts meet on the **Collective**, the home page at [tinking.app](https://tinking.app/), where you can wander everyone's thinking, step into any thought, and re-tink what you like into your own.
+Here, half is the point.
 
-A Tink can also do things: hold a table, add it up, ask a question, or ask an AI. The app is open source, and the AI you already use can work on your thoughts with you.
+> Half a thought is still a thought.
 
-## Start here
+You put it down as a **Tink**, a small card of plain words. You make it look like you meant it. You put more around it, wire a few together, and it becomes a **thought**. Then you leave the door open: people wander in from the **Collective**, take a piece, carry it somewhere new, and the way back to you stays.
 
-1. **[Your first thought](start.md)**: make an account, write a Tink, add more around it, style it, go deeper.
-2. **[Share and work together](share.md)**: private, link only or public; invite someone by name; let others add Tinks.
-3. **[Wander the Collective](collective.md)**: Now and Following, the dice, re-tink, paths, Story, your taste.
-4. **[Your Desk, profile and notifications](desk.md)**: where your thoughts live, your profile, collections, the bell, Settings.
-5. **[Free and Plus](plus.md)**: what is free (unlimited Tinks, 1 GB of files), and what Plus adds.
+The people who do this are Tinkers. These pages are how they work.
 
-Every example in these docs runs on Tinking's own engine, here in the page. Tick the open box in `anchor`, or change `100` to `180` in `tonight`:
-
-```field
---- anchor
-Friday rooftop screening: nothing over 100 minutes
-- [x] borrow the projector
-- [x] tape up the sheet
-- [ ] lock the winning film
---- ballot
-/data
-| film | mins | votes |
-| --- | --- | --- |
-| Fantastic Planet | 72 | 5 |
-| Koyaanisqatsi | 86 | 4 |
-| Stalker | 162 | 7 |
---- tonight
-/compute filter mins < 100 | sort -votes | limit 1 | template Showing: {{film}} ({{mins}} min)
---- ready
-? not contains("[ ]")
---- go
-Doors at 9. Bring a blanket.
---- waiting
-Still voting on the cut.
+```field this-week
+# Things I almost said this week
+backdrop black
+--- anchor (serif, size 44, ink white, w 430, at 0 0)
+Things I almost said this week
+--- bus (typewriter, size 16, w 250, at 1 0, nudge 24 46)
+The 14 is late in a way that feels personal.
+--- soup (marker, size 28, ink yellow, w 250, at 0 1, nudge 60 -6)
+soup is a hot salad
+--- meeting (strong, size 24, behind solid, ink red, w 290, at 1 1, nudge 8 8)
+This meeting could have been a sandwich
+--- moon (w 150, at 2 0, nudge 0 -10)
+https://tinking.app/docs/art/moon.svg
+--- friday (w 230, at 2 1)
+Before Friday
+- [x] return the library book
+- [ ] text Sam back
+- [ ] decide about the fringe
 ---
-ballot -> tonight
-anchor -> ready
-ready -yes-> go
-ready -no-> waiting
+draw amber: loop around soup
+draw ink: arrow from bus to meeting, thin
 ```
 
-**Open in Tinking** under an example opens it, with your changes, as a thought of your own.
+Every thought on these pages is one we made, and it runs here, on Tinking's own engine: tick a box, change a word. Then press **Make it yours** and it is a thought of your own, changes and all.
 
-## Then
+## Three ways in
 
-- **Make things**: [Kinds of Tinks](rich.md) and [Wires and boxes](wires.md).
-- **Tinks that work**: [/data and /table](data.md), [/compute](compute.md), [? (conditions)](conditions.md), [/ask](ask.md), [/sh](sh.md).
-- **Your AI**: [Connect a computer and an AI](intelligence.md), [/ai and /chat](ai.md), [What an AI sees](ai-sees.md), [Claude Code, Codex and Antigravity](harnesses.md).
-- **Reference**: [Trust](trust.md), [MCP tools](mcp.md), [CLI](cli.md), [Accounts and the service](cloud.md), [Run a server](server.md).
+- **[Your first Tink](start.md)**: put one down in the next two minutes.
+- **[Make it look like you](style.md)**: a cover worth sending.
+- **[/compute](compute.md)**: for the thought that should add itself up.
+
+<!-- github -->
+## Every page
+
+**Start**: [Your first Tink](start.md) · [Make it look like you](style.md) · [Leave the door open](share.md) · [Wander the Collective](collective.md) · [Your Desk, profile and notifications](desk.md) · [Free and Plus](plus.md)
+
+**Make**: [Kinds of Tinks](rich.md) · [Wires and boxes](wires.md)
+
+**Make it work**: [/data and /table](data.md) · [/compute](compute.md) · [? (conditions)](conditions.md) · [/ask](ask.md) · [/sh](sh.md)
+
+**With your AI**: [Connect a computer and an AI](intelligence.md) · [/ai and /chat](ai.md) · [What an AI sees](ai-sees.md) · [Claude Code, Codex and Antigravity](harnesses.md)
+
+**Reference**: [Trust](trust.md) · [MCP tools](mcp.md) · [CLI](cli.md) · [Accounts and the service](cloud.md) · [Run a server](server.md)
+<!-- /github -->
+
+## Bring your AI
+
+Your AI can read every page too. Give it `https://tinking.app/docs/llms.txt` (one line a page) or `https://tinking.app/docs/llms-full.txt` (all of it), or put `.md` on the end of any address here.
 
 In code, files, addresses and the AI tools, a thought is called a **field**: `.field.json` files, `/@name/<field>` addresses, the `field_*` tools.
 
-## For an AI
+## Open all the way down
 
-These pages are plain Markdown too. Give your AI `https://tinking.app/docs/llms.txt` (one line a page) or `https://tinking.app/docs/llms-full.txt` (every page in one file), or add `.md` to a page's address.
-
-## Change these docs
-
-Every page is a Markdown file in the app's repository, in [docs/](https://github.com/bushibuilds/tinking/tree/main/docs), under the MIT licence; each ends with **Edit this page**. Examples are ```` ```field ```` blocks, and `node scripts/docs.mjs check` runs every one and fails when a command, MCP tool or CLI command has no entry.
+Tinking is open source, under the MIT licence. Every page is a Markdown file in the app's repository, in [docs/](https://github.com/bushibuilds/tinking/tree/main/docs), and every example is a `field` block you can read like a recipe. `node scripts/docs.mjs check` runs every one of them, and fails when a command, an MCP tool or a CLI command has no entry.

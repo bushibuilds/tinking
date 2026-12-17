@@ -1,28 +1,45 @@
 ---
 title: Claude Code, Codex and Antigravity
-summary: /claude, /codex and /agy run an AI Tink on one program you have installed; this is what each is started with.
+summary: /claude, /codex and /agy answer with a program you have installed. Exactly how each is started, and how to put Tinking into them.
 order: 33
-section: Your AI
+headline: Keep your tools. Point them at the thought.
+section: With your AI
+kind: story
+becomes: the one who builds
+says: My tools talk to my thoughts.
+face: three-narrators
+short: The programs, the flags, the models.
 ---
 
 # Claude Code, Codex and Antigravity
 
-`/claude`, `/codex` and `/agy` are `/ai` with the program named. Each starts a program you have installed on your computer, with the Tink's question and what it sees, and lays the answer on the thought as Tinks. Everything on [`/ai` and `/chat`](ai.md) applies: options, follow-ups, sessions, proposals. To let your AI tool work on your thoughts at tinking.app instead, see [Connect a computer and an AI](intelligence.md).
+Name one on the first line of a Tink and that is the one that answers.
 
-```field
---- spec
-The parser must accept [all], [box], [wired] and [none]
-as one word in the brackets.
---- tests
-/codex [model=o3] Write the tests for this rule.
---- review
-/claude [effort=high] Read the rule. What could go wrong?
+```field three-narrators
+# One bedtime story, three narrators
+backdrop #10162f
+--- anchor (serif, size 36, ink #f4c542, w 330, at 0 0)
+One bedtime story, three narrators
+--- claude (w 300, at 1 0)
+/claude [effort=high] Tell the first page. Slowly, for someone half asleep.
+--- premise (typewriter, size 16, ink white, w 300, at 0 1)
+A lighthouse keeper's cat is afraid of the dark. The lighthouse finds out.
+--- codex (w 300, at 1 1)
+/codex Tell the first page as a list of things the cat can hear.
+--- agy (w 300, at 1 2)
+/agy Tell the first page from the lighthouse's side.
 ---
-spec -context-> tests
-spec -context-> review
+premise -context-> claude
+premise -context-> codex
+premise -context-> agy
+draw amber: star by anchor
 ```
 
-Both AI Tinks are yours and ready to run. They need a computer with Codex and Claude Code installed.
+Same premise, three programs, three first pages. The premise is yours, and so is the order you read them in. On a computer with all three installed, each lays its page beside its question; here they show **Connect AI**.
+
+> Name the tool on the first line; it answers in its own voice.
+
+`/claude`, `/codex` and `/agy` are [`/ai`](ai.md) with the program named. Each starts a program you have installed on your computer, with the Tink's question and what it sees, and lays the answer on the thought as Tinks. Everything on [/ai and /chat](ai.md) applies: options, follow-ups, sessions, proposals. To let one of these programs work on your thoughts at tinking.app instead, see [Connect a computer and an AI](intelligence.md).
 
 ## /claude
 
@@ -38,30 +55,31 @@ Both AI Tinks are yours and ready to run. They need a computer with Codex and Cl
 
 ## What must be installed
 
-Tinking looks for the program by name on your `PATH` when the app starts. If you install one while Tinking is running, restart Tinking to use it.
+Tinking looks for each program by name on its `PATH` when it starts, and remembers what it found. If you install one while Tinking is running, restart Tinking.
 
-| Command | Program | Shown in the program picker when missing |
+| Command | Program | In the program picker when missing |
 | --- | --- | --- |
 | `/claude`, `/claude-code` | `claude` (Claude Code) | Claude Code (offline) |
 | `/codex`, `/openai-codex` | `codex` (Codex) | Codex (offline) |
 | `/agy`, `/antigravity` | `agy` (Antigravity) | Google Antigravity (offline) |
 
-A run with the program missing stops with an error on the Tink, for example `Claude CLI binary ('claude') not found on PATH.` Signing in to the program is up to you: Tinking passes no keys.
+A run with the program missing stops with an error on the Tink, such as `Claude CLI binary ('claude') not found on PATH.` Signing in to the program is up to you: Tinking passes no keys.
 
-The program runs in the folder Tinking was started in, with Tinking's own environment. Tinking puts the folder of the Node.js that runs it and `~/.local/bin` at the front of its `PATH`. For Claude Code it also removes `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT`, so a run started from inside a Claude Code session is not taken for a nested one.
+The program runs in the folder Tinking was started in, with Tinking's own environment. Tinking adds the folder of the Node.js that runs it and `~/.local/bin` to the front of the program's `PATH`, unless they are on it already. That is for the program's own use: the search for `claude`, `codex` and `agy` uses Tinking's `PATH` as it was, so a program that lives only in `~/.local/bin` is not found. For Claude Code it also removes `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT`, so a run started from inside a Claude Code session is not taken for a nested one.
 
 ## What each program is started with
 
 ### Claude Code
 
 ```sh
-claude -p --output-format json --model <model> --effort <effort> --mcp-config <a Tinking server for this run> --allowedTools <Field tools> --disallowedTools <refused tools> --session-id <id> -- <prompt>
+claude -p --output-format json --model <model> --effort <effort> --mcp-config <a Tinking server for this run> --allowedTools <Tinking tools> --disallowedTools <refused tools> --session-id <id> -- <prompt>
 ```
 
 - A continued turn has `--resume <id>` in place of `--session-id <id>`.
 - With pictures, the prompt goes on standard input instead, as one stream-json message (the text, then each picture with a line saying which Tink it is from): `claude -p --input-format stream-json --output-format stream-json --verbose --model ...`.
-- With PDFs, `--add-dir <folder>` gives it a folder that holds only this run's PDF copies, which is removed after the run.
-- The answer is the `result` of Claude Code's JSON. Its cost goes on the receipt.
+- With PDFs, `--add-dir <folder>` gives it a folder holding only this run's PDF copies, removed after the run.
+- When no `tinking.mjs` of this build can be found, `--mcp-config` is left out, and the run has no Tinking tools.
+- The answer is the `result` of Claude Code's JSON, and its cost goes on the receipt. An error is that `result`, else what it printed on standard error, else on standard output, else `claude exited with code N`; a reply marked as an error counts even with exit code 0. With pictures and no result line, the error is `Claude Code ended without a result: …`.
 
 ### Codex
 
@@ -69,7 +87,7 @@ claude -p --output-format json --model <model> --effort <effort> --mcp-config <a
 codex exec --model <model> --image <picture> -- <prompt>
 ```
 
-- A continued turn is `codex exec resume <session id> --model <model> ... -- <prompt>`.
+- A continued turn is `codex exec resume <session id> --model <model> ... -- <prompt>`. Tinking gives the session its own id from the first turn.
 - Each picture is one `--image <file>`.
 - The answer is what Codex prints, trimmed. Codex reports no cost.
 
@@ -79,14 +97,14 @@ codex exec --model <model> --image <picture> -- <prompt>
 agy chat --model <model> --effort <effort> -- <prompt>
 ```
 
-- A continued turn adds `--conversation <session id>`.
+- A continued turn adds `--conversation <session id>`, an id Tinking gives it.
 - The answer is what Antigravity prints, trimmed. It reports no cost.
 
-When a program exits with an error, the Tink shows ERROR with what it printed on standard error (or standard output), or `codex exited with code 1`.
+When Codex or Antigravity exits with an error, the Tink shows **ERROR** with what it printed on standard error (or standard output), or `codex exited with code 1` / `agy exited with code 1`. Tinking keeps at most 4 MB of what a program prints.
 
 ## Models and effort
 
-`model=` must be one of the ids below, exactly; `effort=` one the model accepts. Anything else stops the Tink before the program starts, with the list of valid values.
+`model=` must be one of these ids, exactly, case included; `effort=` one the model accepts. Anything else stops the Tink before the program starts, with the list of what is valid.
 
 | Program | `model=` | `effort=` | Default |
 | --- | --- | --- | --- |
@@ -101,15 +119,16 @@ When a program exits with an error, the Tink shows ERROR with what it printed on
 Codex checks `effort=` against its list, but Tinking does not pass an effort to `codex exec`: Codex uses its own setting.
 
 ```field error
+# A narrator who does not exist
 --- quick
-/claude [model=gpt-4] Sum up the meeting notes.
+/codex [model=gpt-9] Tell it in one sentence.
 ```
 
-This Tink stops with ERROR: `Unknown model 'gpt-4' for harness 'claude'. Valid models: haiku, sonnet, opus, fable.` The check comes before anything starts, so nothing is spent. Change the model to `haiku` and the error goes.
+This Tink stops with **ERROR**: `Unknown model 'gpt-9' for harness 'codex'. Valid models: o4-mini, o3, codex-mini.` The check comes before anything starts, so nothing is spent. Change the model to `o3` and the error goes.
 
 ## Pictures and PDFs
 
-Claude Code is shown pictures (PNG, JPEG, GIF, WebP) and reads PDFs from the run's own folder; Codex is shown pictures with `--image` and told PDFs by name; Antigravity is told both by name. The limits and labels are in [What an AI sees](ai-sees.md#pictures-and-pdfs).
+Claude Code is shown pictures (PNG, JPEG, GIF, WebP) and reads PDFs from the run's own folder; Codex is shown pictures with `--image` and told of PDFs by name; Antigravity is told of both by name. The limits and the labels are in [What an AI sees](ai-sees.md#pictures-and-pdfs).
 
 ## Tinking tools
 
@@ -121,7 +140,7 @@ Claude Code is shown pictures (PNG, JPEG, GIF, WebP) and reads PDFs from the run
 
 A Claude Code run is refused every tool of a server named `tinking` (your own, if you installed one), so it reaches the thought only through its run's server, which knows which Tink is running and what it may see. When the prompt holds anything you did not write, the run also loses `field_add_link`, `field_attach_file`, `WebFetch` and `WebSearch`; the Tink says so once. See [Trust](trust.md).
 
-Codex and Antigravity runs get no tools from Tinking. Whatever tools they have come from their own settings.
+Codex and Antigravity runs get no tools from Tinking. Whatever tools they have come from their own settings, and their prompt still tells them they can reach the thought through the Tinking tools, which is true only once you installed them.
 
 ## tinking install
 
@@ -133,11 +152,11 @@ tinking install antigravity --print
 tinking install codex --data-dir ~/.tinking
 ```
 
-Every target installs the same server: `node <path to tinking.mjs> mcp --harness=<target> --data-dir=<data folder>`. The data folder is `--data-dir`, else `$TINKING_HOME`, else `$TINKING_DATA_DIR`, else `~/.tinking`. `--print` prints what would be written and writes nothing. With no target, the target is `antigravity`.
+Each target installs the server `node <path to tinking.mjs> mcp --harness=<target> --data-dir=<data folder>`; Antigravity's points at its own copy, `${PLUGIN_ROOT}/bin/tinking.mjs`, and sets `TINKING_APP_HTML` to its copy of the app. The data folder is `--data-dir`, else `$TINKING_HOME`, else `$TINKING_DATA_DIR`, else `~/.tinking`. `--print` prints what would be written and writes nothing (for Antigravity, its `plugin.json` and `mcp_config.json`). With no target, the target is `antigravity`.
 
 | Target | What it does |
 | --- | --- |
-| `antigravity` | writes a plugin to `~/.gemini/config/plugins/tinking/`: `plugin.json`, `mcp_config.json`, the skill `skills/tinking/SKILL.md`, `rules/AGENTS.md`, and copies of the logo, `dist/canvas.html` and `bin/tinking.mjs`, so the plugin runs on its own. If `ANTIGRAVITY_CSRF_TOKEN` is set, it asks a running Antigravity to reload its MCP servers. |
+| `antigravity` | writes a plugin to `~/.gemini/config/plugins/tinking/`: `plugin.json`, `mcp_config.json`, the skill `skills/tinking/SKILL.md`, `rules/AGENTS.md`, and copies of the logo, `dist/canvas.html` and `bin/tinking.mjs`, so the plugin runs on its own. It removes an old `fieldwork` plugin folder. If `ANTIGRAVITY_CSRF_TOKEN` is set, it asks a running Antigravity to reload its MCP servers |
 | `claude-code` | adds a `tinking` server to `.mcp.json` in the current folder, keeping the other servers there; prints the `claude mcp add` line that does the same |
 | `cursor` | adds a `tinking` server to `.cursor/mcp.json` in the current folder |
 | `codex` | prints a `[mcp_servers.tinking]` block for `~/.codex/config.toml`; writes nothing |
@@ -146,12 +165,16 @@ Every target installs the same server: `node <path to tinking.mjs> mcp --harness
 | `gemini-cli` | prints a JSON block for `~/.gemini/settings.json`; writes nothing |
 | `all` | `antigravity`, `claude-code` and `cursor` as above, and prints the `claude-desktop` block |
 
+When it adds to `.mcp.json` or `.cursor/mcp.json`, it keeps every other server, and drops an old `fieldwork` entry. If the file is not valid JSON, install stops, says which file it is, and changes nothing: fix the file and run it again.
+
 `agy` is not a target: use `antigravity`. Cursor, Windsurf, Claude Desktop and Gemini CLI have no slash command of their own on the thought; once installed, they work on it through the MCP server like any agent.
 
-For the Codex target, `--print` changes nothing: it prints this, which you paste into `~/.codex/config.toml`:
+For Codex, it prints this, to paste into `~/.codex/config.toml`:
 
 ```text
 [mcp_servers.tinking]
 command = "node"
 args = ["<path to tinking.mjs>", "mcp", "--harness=codex", "--data-dir=<data folder>"]
 ```
+
+Next: [Trust](trust.md), or the [MCP tools](mcp.md) these programs are given.

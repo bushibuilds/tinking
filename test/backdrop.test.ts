@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { FieldStore } from "../src/engine/index.js";
+import { parseFieldFile } from "../src/engine/runtime.js";
 import { parsePublished, publishedFiles, publishedToDocument, toPublished } from "../src/engine/published.js";
 import { handleAppSync } from "../src/mcp/sync.js";
 import { cleanCollaborator, cleanProvenance, cleanTextStyle, isDarkBackdrop, parseFieldBackdrop } from "../src/types.js";
@@ -207,5 +208,21 @@ describe("A Field has a backdrop of its own", () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a backdrop on a stranger's Field file", () => {
+  const file = (backdrop: unknown) => JSON.stringify({ version: 1, name: "x", cards: [], boxes: [], wires: [], backdrop });
+  it("keeps its colour, as Background offers it", () => {
+    assert.deepEqual(parseFieldFile(file({ color: "blueprint" })).backdrop, { color: "#1f4e8c" });
+    assert.deepEqual(parseFieldFile(file({ color: "#F3CFD3" })).backdrop, { color: "#f3cfd3" });
+    assert.deepEqual(parseFieldFile(file("rose")).backdrop, { color: "#f3cfd3" });
+  });
+  it("drops a hostile value, and never brings a picture along", () => {
+    for (const bad of ["red; background:url(https://evil.example/x)", "#12345g", "url(x)", { color: "</style><script>" }, { color: 7 }, [], null, "#1f4e8c\" onload=\"x"]) {
+      assert.equal(parseFieldFile(file(bad)).backdrop, undefined, JSON.stringify(bad));
+    }
+    assert.deepEqual(parseFieldFile(file({ color: "#000000", assetId: "../../secret.png", fit: "tiled" })).backdrop, { color: "#000000" });
+    assert.deepEqual(parseFieldFile(file({ color: "black", assetId: "backdrop-abc.png", fit: "tiled" })).backdrop, { color: "#0c0c0b" });
   });
 });

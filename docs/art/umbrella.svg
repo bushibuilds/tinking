@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 280" width="320" height="280">
+<title>A red umbrella with a hole in the top, rain falling through</title>
+  <g stroke="#7fb3e6" stroke-width="3" stroke-linecap="round" opacity=".9">
+    <path d="M70 18l-6 16M120 8l-6 16M196 10l-6 16M250 22l-6 16M150 40l-6 16"/>
+    <path d="M160 92l-6 18M168 124l-6 18M156 154l-6 18"/>
+  </g>
+  <path d="M40 150C44 90 98 52 160 52S276 90 280 150Q250 130 220 150Q190 130 160 150Q130 130 100 150Q70 130 40 150z" fill="#dc2626"/>
+  <ellipse cx="160" cy="96" rx="26" ry="16" fill="#0c0c0b"/>
+  <path d="M160 52v-12" stroke="#1e1e1c" stroke-width="6" stroke-linecap="round"/>
+  <path d="M160 150v86c0 18-30 18-30 0" fill="none" stroke="#1e1e1c" stroke-width="7" stroke-linecap="round"/>
+  <ellipse cx="160" cy="266" rx="34" ry="6" fill="#7fb3e6" opacity=".55"/>
+</svg>

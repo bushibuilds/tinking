@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="360" viewBox="0 0 440 360">
+<title>A corner shop with a striped awning, drawn in ink</title>
+<g fill="none" stroke="#1d1d1b" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+<path d="M40 330V86l6-4h348l6 4v244"/>
+<path d="M30 332h380"/>
+<path d="M60 70h320l-8-36H68z"/>
+<path d="M56 120h328l-14 46H70z"/>
+<path d="M98 120l-8 46M140 120l-4 46M182 120v46M224 120l2 46M266 120l4 46M308 120l8 46M346 120l12 46"/>
+<path d="M78 196h134v134M78 196v134"/>
+<path d="M238 196h128v94H238z"/><path d="M302 196v94M238 242h128"/>
+<path d="M188 262h-6"/>
+<path d="M260 314h88"/>
+</g>
+<g fill="#e23b3b"><path d="M70 120h28l-8 46H76z"/><path d="M140 120h42v46h-46z"/><path d="M224 120h42l4 46h-44z"/><path d="M308 120h38l12 46h-42z"/></g>
+<text x="220" y="62" font-family="'Marker Felt','Bradley Hand','Segoe Print','Comic Sans MS',cursive" font-size="24" fill="#1d1d1b" text-anchor="middle">OPEN LATE</text>
+<g fill="#1d1d1b"><circle cx="196" cy="268" r="4"/></g>
+<path d="M250 210c10 10 24 10 34 0M314 210c10 10 24 10 34 0" stroke="#1d1d1b" stroke-width="2" fill="none" opacity=".5"/>
+</svg>

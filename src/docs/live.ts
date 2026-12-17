@@ -12,15 +12,24 @@ import { enrichWithRuntime } from "../mcp/sync.js";
 import { editorHint, stampInfo } from "../ui/hints.js";
 import { getMountedCardEl, renderBoxes, renderCards, renderWires, runsOnComputer, useRetainedDom, type RenderHandlers, type RenderState, type RetainedDom } from "../ui/render.js";
 import { ClientSpatialIndex } from "../ui/spatial-index.js";
-import type { Card, EnrichedFieldSnapshot } from "../types.js";
+import { renderFieldInkLayer } from "../ui/wave2-cards.js";
+import { isDarkBackdrop, type Card, type EnrichedFieldSnapshot, type FieldStroke } from "../types.js";
 import { drawnWidth } from "./example.js";
-import { blockToFieldFile, layoutBlock, parseFieldBlock, type FieldBlock } from "./field-block.js";
+import { blockToFieldFile, inkStrokes, layoutBlock, parseFieldBlock, type BlockCard, type FieldBlock } from "./field-block.js";
+
+/** The docs' own pictures live at tinking.app/docs/art/; a copy of the site served elsewhere (a local build) shows its own. */
+const ART = "https://tinking.app/docs/art/";
+const here = (text: string) => (location.origin === "https://tinking.app" ? text : text.split(ART).join(`${location.origin}/docs/art/`));
 
 /** The canvas's style sheet, made fit for a shadow root by the docs build (it replaces this). */
 declare const __DOCS_CANVAS_CSS__: string;
 
 const store = new FieldStore("/docs");
 let sheet: CSSStyleSheet | null = null;
+/** Extra styles for every example drawn after they are added: the docs build's preview pictures use this for
+ * open-licence fonts close to what an iPhone or a Mac shows (they are never sent to readers). */
+export const stillSheets: CSSStyleSheet[] = [];
+
 function canvasSheet(): CSSStyleSheet {
   if (!sheet) {
     sheet = new CSSStyleSheet();
@@ -31,9 +40,10 @@ function canvasSheet(): CSSStyleSheet {
 
 // What the docs add around the canvas's own look: the example's ground, its editor, its focus ring.
 const EXTRA = `
-.tk-root{position:absolute;inset:0;overflow:hidden;background-color:var(--bg-canvas);background-image:radial-gradient(var(--dot-color) 1.25px, transparent 1.25px);background-size:24px 24px;font-family:var(--font-sans);font-size:13.5px;line-height:1.45;color:var(--text-primary);-webkit-font-smoothing:antialiased}
+.tk-root{position:absolute;inset:0;overflow:hidden;cursor:default;background-color:var(--bg-canvas);background-image:radial-gradient(var(--dot-color) 1.25px, transparent 1.25px);background-size:24px 24px;font-family:var(--font-sans);font-size:13.5px;line-height:1.45;color:var(--text-primary);-webkit-font-smoothing:antialiased}
 .tk-root #world{will-change:auto}
-.tk-root #wire-layer{transform:none}
+.tk-root #wire-layer,.tk-root #ink-layer{transform:none;overflow:visible}
+.tk-root.has-backdrop{background-image:none}
 .tk-root .field-card{cursor:text}
 .tk-root .field-card:focus-visible{outline:2.5px solid var(--accent);outline-offset:3px}
 .tk-root .field-card.tk-editing{box-shadow:0 0 0 3px var(--accent-soft), var(--shadow-card)}
@@ -53,6 +63,7 @@ interface Live {
   world: HTMLElement;
   boxLayer: HTMLElement;
   wireLayer: SVGSVGElement;
+  inkLayer: SVGSVGElement;
   cardLayer: HTMLElement;
   pop: HTMLElement;
   ta: HTMLTextAreaElement;
@@ -66,14 +77,24 @@ interface Live {
   field: string;
   snap: EnrichedFieldSnapshot;
   narrow: boolean;
+  widthOf: (c: BlockCard) => number;
   editing: string | null;
   before: string;
   timer: number | null;
   handlers: RenderHandlers;
   fitted: boolean | null;
+  /** How far the example may grow past its size to fill the frame (1: never; a preview picture: more). */
+  grow: number;
+  /** Where each Tink was drawn last, for the drawings and for Make it yours. */
+  placed: Map<string, { x: number; y: number; w: number; h: number }>;
+  strokes: FieldStroke[];
 }
 
 const all: Live[] = [];
+/** Under this frame width an example takes its portrait (phone) arrangement. */
+const NARROW = 560;
+/** The room between an example's frame and its Tinks. */
+const PAD = 18;
 let exampleNo = 0;
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, text?: string): HTMLElementTagNameMap[K] {
@@ -101,30 +122,37 @@ export async function mount(fig: HTMLElement): Promise<void> {
   const frame = fig.querySelector<HTMLElement>(".tk-ex-frame");
   const pre = fig.querySelector<HTMLElement>(".tk-ex-src");
   if (!frame || !pre) return;
-  const src = pre.textContent ?? "";
-  const narrow = frame.clientWidth < 560;
+  const src = here(pre.textContent ?? "");
   let block: FieldBlock;
   try {
     block = parseFieldBlock(src);
   } catch {
     return; // the build checks every block; one that does not parse stays as text
   }
+  // A phone (a frame under 560 px) gets the example's portrait arrangement, at full size: every Tink
+  // as wide as it asks or as the frame allows, so its words are drawn as the app draws them.
+  const narrow = frame.clientWidth < NARROW && fig.dataset.layout !== "wide";
+  const room = frame.clientWidth - 2 * PAD;
+  const widthOf = narrow ? (c: BlockCard) => drawnWidth({ ...c, w: Math.min(c.phone?.w ?? c.w ?? 248, room) }) : drawnWidth;
   const title = fig.dataset.title || `Example ${++exampleNo}`;
-  const { file } = blockToFieldFile(block, { title, widthOf: drawnWidth, narrow });
+  const { file } = blockToFieldFile(block, { title, widthOf, narrow });
   const { id, doc } = store.seedTrustedField(JSON.stringify(file), `docs-${++exampleNo}`);
   await store.reactToChange(id, { changedCardIds: doc.cards.map((c) => c.id), origin: "edit", cwd: "/" });
 
   const host = h("div", { class: "tk-ex-live" });
   const root = host.attachShadow({ mode: "open" });
-  root.adoptedStyleSheets = [canvasSheet()];
+  root.adoptedStyleSheets = [canvasSheet(), ...stillSheets];
   const view = h("div", { class: "tk-root" });
   const world = h("div", { id: "world" });
   const boxLayer = h("div", { id: "box-layer" });
   const wireLayer = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   wireLayer.id = "wire-layer";
   wireLayer.setAttribute("aria-hidden", "true");
+  const inkLayer = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  inkLayer.id = "ink-layer";
+  inkLayer.setAttribute("aria-hidden", "true");
   const cardLayer = h("div", { id: "card-layer" });
-  world.append(boxLayer, wireLayer, cardLayer);
+  world.append(boxLayer, wireLayer, cardLayer, inkLayer);
   const pop = h("div", { id: "studio-popover", role: "dialog", "aria-label": "Change this Tink" });
   const ta = h("textarea", { id: "studio-textarea", "aria-label": "Tink text", "aria-describedby": "studio-hint", spellcheck: "false" }) as HTMLTextAreaElement;
   const hint = h("div", { id: "studio-hint", class: "studio-hint", "aria-live": "polite" });
@@ -138,18 +166,27 @@ export async function mount(fig: HTMLElement): Promise<void> {
   pop.append(ta, hint, foot);
   view.append(world, pop);
   root.append(view);
+  // The thought's background, as the app draws one: its colour, no dots, words that read on it.
+  if (block.backdrop) {
+    view.classList.add("has-backdrop");
+    view.style.backgroundColor = block.backdrop;
+    host.setAttribute("data-backdrop", isDarkBackdrop(block.backdrop) ? "dark" : "light");
+  }
   const say = fig.querySelector<HTMLElement>(".tk-ex-say") ?? h("p");
 
   const live: Live = {
-    fig, frame, host, root, view, world, boxLayer, wireLayer, cardLayer, pop, ta, hint, say,
+    fig, frame, host, root, view, world, boxLayer, wireLayer, inkLayer, cardLayer, pop, ta, hint, say,
     dom: useRetainedDom(), index: new ClientSpatialIndex(), heights: new Map(), block, src, field: id,
-    snap: enrichWithRuntime(store, id), narrow, editing: null, before: "", timer: null,
+    snap: enrichWithRuntime(store, id), narrow, widthOf, editing: null, before: "", timer: null,
     handlers: null as unknown as RenderHandlers, fitted: null,
+    grow: Math.max(1, Number(fig.dataset.grow) || 1), placed: new Map(), strokes: [],
   };
   live.handlers = handlersFor(live);
   all.push(live);
 
-  const setTheme = () => host.setAttribute("data-theme", theme());
+  // An example with a ground of its own is drawn in the theme that suits that ground, so the app's own
+  // badges and labels read on it whatever the page's theme; one on the app's ground follows the page.
+  const setTheme = () => host.setAttribute("data-theme", block.backdrop ? (isDarkBackdrop(block.backdrop) ? "dark" : "light") : theme());
   setTheme();
   frame.append(host);
   draw(live);
@@ -319,7 +356,7 @@ function draw(l: Live): void {
   const lay = layoutBlock(l.block, (b) => {
     const card = snap.doc.cards.find((c) => c.id === b.name);
     const el = getMountedCardEl(b.name);
-    return { w: el?.offsetWidth || (card ? drawnWidth(b) : 248), h: l.heights.get(b.name) || 98 };
+    return { w: el?.offsetWidth || (card ? l.widthOf(b) : 248), h: l.heights.get(b.name) || 98 };
   }, l.narrow);
   for (const c of snap.doc.cards) {
     const p = lay.cards.get(c.id);
@@ -336,32 +373,43 @@ function draw(l: Live): void {
     const r = lay.boxes.get(b.id);
     if (r) Object.assign(b, r);
   }
+  l.placed = new Map([...lay.cards].map(([k, v]) => [k, { x: v.x, y: v.y, w: v.w, h: v.h }]));
+  l.strokes = inkStrokes(l.block, (n) => l.placed.get(n));
   l.index.rebuild(snap.doc, l.heights);
   renderBoxes(l.boxLayer, state(), l.handlers);
   renderWires(l.wireLayer, state(), l.handlers);
-  // Fit: the world in world units, scaled down (never up) to the frame, centred.
-  const pad = 18;
-  const minX = Math.min(0, ...snap.doc.boxes.map((b) => b.x)), minY = Math.min(0, ...snap.doc.boxes.map((b) => b.y));
-  const w = lay.width - minX, hgt = lay.height - minY;
+  renderFieldInkLayer(l.inkLayer, l.strokes);
+  // Fit: the world in world units, scaled down to the frame (up only as far as `grow` allows), centred.
+  // Drawings reach past the Tinks they are drawn round: the world is what holds them both.
+  const inkX = l.strokes.flatMap((s) => s.pts.filter((_, i) => i % 2 === 0));
+  const inkY = l.strokes.flatMap((s) => s.pts.filter((_, i) => i % 2 === 1));
+  const pad = l.grow > 1 ? 40 : PAD;
+  const minX = Math.min(lay.minX, ...inkX.map((x) => x - 6)), minY = Math.min(lay.minY, ...inkY.map((y) => y - 6));
+  const w = Math.max(lay.minX + lay.width, ...inkX.map((x) => x + 6)) - minX, hgt = Math.max(lay.minY + lay.height, ...inkY.map((y) => y + 6)) - minY;
   const fw = l.frame.clientWidth;
-  // The frame's height was sized by the build from guessed heights. Now the real ones are known: the
-  // frame takes the height the example needs, but only while it is off the screen (nothing moves
-  // under the reader), or while the reader edits it (the editor needs the room).
-  const fit = Math.min(1, (fw - 2 * pad) / Math.max(1, w));
-  let need = Math.max(150, Math.ceil(hgt * fit + 2 * pad));
-  const fr = l.frame.getBoundingClientRect();
-  const offScreen = fr.bottom < 0 || fr.top > innerHeight;
-  if (Math.abs(need - l.frame.clientHeight) > 3 && (offScreen || l.fitted !== true)) {
+  // It fits the frame's width (a phone's portrait arrangement already does, at full size).
+  const fitW = (fw - 2 * pad) / Math.max(1, w);
+  const fit = Math.min(1, fitW);
+  const need = Math.max(150, Math.ceil(hgt * fit + 2 * pad));
+  // The frame takes the height the example needs, now its Tinks are measured (the build's still had
+  // the same; a font or a picture can change it). While the reader edits, the editor decides. When the
+  // frame is above the window, the page is kept still under the reader.
+  if (l.grow === 1 && !l.editing && Math.abs(need - l.frame.clientHeight) > 2) {
+    const fr = l.frame.getBoundingClientRect();
+    const was = l.frame.clientHeight;
     l.frame.style.height = `${need}px`;
+    if (fr.bottom < 0) window.scrollBy(0, need - was);
   }
   l.fitted = true;
   const fh = l.frame.clientHeight;
-  const s = Math.min(1, (fw - 2 * pad) / Math.max(1, w), (fh - 2 * pad) / Math.max(1, hgt));
-  const ox = (fw - w * s) / 2 - minX * s, oy = pad - minY * s;
+  const s = Math.min(l.grow, fitW, (fh - 2 * pad) / Math.max(1, hgt));
+  const ox = (fw - w * s) / 2 - minX * s, oy = l.grow > 1 ? (fh - hgt * s) / 2 - minY * s : pad - minY * s;
   l.world.style.transform = `translate(${ox}px, ${oy}px) scale(${s})`;
   const vx = minX - 40, vy = minY - 40, vw = w + 80, vh = hgt + 80;
-  l.wireLayer.setAttribute("viewBox", `${vx} ${vy} ${vw} ${vh}`);
-  Object.assign(l.wireLayer.style, { left: `${vx}px`, top: `${vy}px`, width: `${vw}px`, height: `${vh}px` });
+  for (const svg of [l.wireLayer, l.inkLayer]) {
+    svg.setAttribute("viewBox", `${vx} ${vy} ${vw} ${vh}`);
+    Object.assign(svg.style, { left: `${vx}px`, top: `${vy}px`, width: `${vw}px`, height: `${vh}px` });
+  }
   l.world.dataset.scale = String(s);
   if (l.editing) place(l);
 }
@@ -429,7 +477,7 @@ export async function reset(fig: HTMLElement): Promise<void> {
   if (!l) return;
   l.editing = null;
   l.pop.classList.remove("open");
-  const { file } = blockToFieldFile(l.block, { title: "reset", widthOf: drawnWidth, narrow: l.narrow });
+  const { file } = blockToFieldFile(l.block, { title: "reset", widthOf: l.widthOf, narrow: l.narrow });
   const { id, doc } = store.seedTrustedField(JSON.stringify(file), `docs-${++exampleNo}`);
   await store.reactToChange(id, { changedCardIds: doc.cards.map((c) => c.id), origin: "edit", cwd: "/" });
   l.field = id;
@@ -441,16 +489,24 @@ export async function reset(fig: HTMLElement): Promise<void> {
   tell(l, "Back as the page wrote it.");
 }
 
-/** The example as it stands now, as a Field file (for "Open in Tinking" after changes). */
+/** The example as it stands now, as a Field file (for Make it yours): changes and all, placed as it was drawn. */
 export function currentFile(fig: HTMLElement): string | null {
   const l = all.find((x) => x.fig === fig);
   if (!l) return null;
   const doc = store.loadReadOnly(l.field);
-  return JSON.stringify({ ...doc, cards: doc.cards.map((c) => ({ ...c, status: "idle", lastOutput: null, lastRunAt: null, lastError: null })) });
+  const at = (id: string) => l.placed.get(id);
+  return JSON.stringify({
+    ...doc,
+    title: l.block.title ?? doc.title,
+    cards: doc.cards.map((c) => ({ ...c, ...(at(c.id) ? { x: at(c.id)!.x, y: at(c.id)!.y, h: at(c.id)!.h } : {}), status: "idle", lastOutput: null, lastRunAt: null, lastError: null })),
+    boxes: l.snap.doc.boxes.map((b) => ({ ...b })),
+    ...(l.block.backdrop ? { backdrop: { color: l.block.backdrop } } : {}),
+    ...(l.strokes.length ? { strokes: l.strokes } : {}),
+  });
 }
 
 // The theme follows the site's toggle and the system.
-new MutationObserver(() => { for (const l of all) l.host.setAttribute("data-theme", theme()); })
+new MutationObserver(() => { for (const l of all) if (!l.block.backdrop) l.host.setAttribute("data-theme", theme()); })
   .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { for (const l of all) l.host.setAttribute("data-theme", theme()); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { for (const l of all) if (!l.block.backdrop) l.host.setAttribute("data-theme", theme()); });
 addEventListener("resize", () => { for (const l of all) draw(l); });

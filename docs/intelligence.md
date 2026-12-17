@@ -1,31 +1,64 @@
 ---
 title: Connect a computer and an AI
-summary: Let Claude Code, Codex or another AI work on your thoughts, and let your own computer run the /ai and /sh Tinks of your thoughts at tinking.app.
+summary: Let your AI read and write your thoughts, and let your own computer run the AI and /sh Tinks, on your terms.
 order: 30
-section: Your AI
+headline: Bring the AI you talk to anyway.
+section: With your AI
+kind: story
+becomes: the one who brings their own AI
+says: My AI, my rules.
+face: balcony
+short: Your AI, your computer, your rules.
 ---
 
 # Connect a computer and an AI
 
-Tinking sells no AI. You bring the AI you already use, and it works on your thoughts as a guest: whatever it writes that could run waits for your **Adopt** ([Trust](trust.md)). There are three ways to connect, and **Connect AI** in the menu (or **Settings** → **AI and computers**) has the lines for each.
+It can read what you put down and add to it. It does not get to run anything you have not read.
+
+```field balcony
+# A north-facing balcony
+backdrop sage
+--- anchor (typewriter, size 36, ink #1f3d2b, w 360, at 0 0)
+A north-facing balcony, and too much hope
+--- fern (w 230, at 1 0, nudge 20 0)
+https://tinking.app/docs/art/b-fern.svg
+--- have (w 300, at 0 1)
+Already out there: a fern that sulks, and a cactus thriving out of spite.
+--- light (w 300, at 1 1)
+Sun: two hours, late afternoon, and only in June.
+--- herbs (w 320, at 0 2)
+/ai Which three herbs would put up with this, and why?
+---
+box The balcony: have, light, herbs
+```
+
+The `/ai` sits in a box, so it reads the two Tinks beside it and nothing else: its chip says **Sees this box (2 Tinks)**. Move a Tink out of the box and the chip counts one fewer. On your computer it would answer as Tinks of its own, laid beside the question; here it shows **Connect AI**, because a web page has no AI in it.
+
+> It reads. You decide what runs.
+
+Tinking sells no AI. The AI is yours, on your subscription or your key, and it works on your thoughts as a guest: whatever it writes that could run waits for your **Adopt** ([Trust](trust.md)).
+
+## Three ways in
 
 | You want | Use |
 | --- | --- |
-| Your AI to read and write your thoughts at tinking.app, from anywhere | [An AI connection](#an-ai-connection) |
-| Tinking and your AI on your computer, no account needed | [Tinking on your computer](#tinking-on-your-computer) |
-| The `/ai` and `/sh` Tinks of your thoughts at tinking.app to run | [Connect a computer](#connect-a-computer) |
+| your AI to read and write your thoughts at tinking.app, from anywhere | [1. Let your AI in, from anywhere](#1-let-your-ai-in-from-anywhere) |
+| the `/ai` and `/sh` Tinks of your thoughts at tinking.app to run, on a computer of yours | [2. Run AI and /sh Tinks via your own computer](#2-run-ai-and-sh-tinks-via-your-own-computer) |
+| Tinking and your AI on your computer, no account at all | [3. Everything on your computer](#3-everything-on-your-computer) |
 
-The tools your AI is given call a thought a **field**: `field_read`, `field_put_card`, and so on. The [MCP reference](mcp.md) lists them.
+**Connect AI** in the menu (also **Settings** → **AI and computers**) has the lines for the first and the third. The second starts in a terminal.
 
-## An AI connection
+The tools your AI is given call a thought a **field**: `field_read`, `field_put_card`, and the rest. The [MCP reference](mcp.md) lists them.
+
+## 1. Let your AI in, from anywhere
 
 An AI connection gives one AI program a token for your thoughts at tinking.app, over MCP at `https://tinking.app/mcp`.
 
-1. Open **Connect AI**. Under **From anywhere**, name the connection (for example "Claude Code on laptop").
-2. Under **It reaches**, choose **All my Tinks** or one thought.
+1. Open **Connect AI**. Under **From anywhere**, give the connection a name, such as "Claude Code on laptop".
+2. Under **It reaches**, choose **All my Tinks**, or one thought.
 3. Press **New connection**. "Copy the token now. It is shown only this once."
 
-The page then gives the line for your program, with the token in it:
+The next page gives the token, and the line for your program with the token already in it:
 
 ```sh
 # Claude Code
@@ -36,33 +69,26 @@ export TINKING_TOKEN=tk_…
 codex mcp add tinking --url https://tinking.app/mcp --bearer-token-env-var TINKING_TOKEN
 ```
 
-Any other MCP client that can send a header connects to the same address with `Authorization: Bearer tk_…`.
+For **A Claude custom connector**, it gives the address and the header: `https://tinking.app/mcp` and `Authorization: Bearer tk_…`. Any other MCP client that can send a header connects the same way.
 
-Then ask it something like "List my Tinking thoughts" or "Read my trip thought and add two ideas beside the anchor." Your open thought shows its Tinks as they arrive. Each connection appears under **Connect AI** with when it was last used, and **Revoke** ends it at once. You can have 20; each can make 120 calls a minute and 5,000 changes a day.
+Then ask it something: "List my Tinking thoughts", or "Read my balcony thought and put two ideas beside the anchor". The open thought shows its Tinks as they land.
 
-At tinking.app itself nothing runs but notes, tables, `/compute`, `?` and `/ask`. Tinks that need a computer wait for one.
+Each connection is listed under **From anywhere** with when it was made and last used, and **Revoke** ends it at once. Changing your password ends them all.
 
-## Tinking on your computer
+| Limit | |
+| --- | --- |
+| Connections | 20 an account |
+| Calls | 120 a minute, each connection |
+| Changes | 5,000 a day, each connection |
+| New thoughts | 50 a day, each connection; none for a connection that reaches one thought |
 
-Tinking is open source and runs on your computer with Node.js 20 or newer. Your thoughts are files in `~/.tinking`, and there `/sh` and AI Tinks run. To put Tinking into your AI program (the lines are also under **Connect AI** → **On this computer**):
+At tinking.app itself only notes, tables, `/compute`, `?` and `/ask` run. A Tink that needs a computer waits for one: that is the next part.
 
-```sh
-npx -y https://tinking.app/tinking.tgz install claude-code
-npx -y https://tinking.app/tinking.tgz install codex
-npx -y https://tinking.app/tinking.tgz install antigravity
-```
+## 2. Run AI and /sh Tinks via your own computer
 
-Restart the program, then say: open Tinking. To open the full app in your browser instead:
+### Connect a computer
 
-```sh
-npx -y https://tinking.app/tinking.tgz web
-```
-
-It opens at `http://127.0.0.1:7420`. [Claude Code, Codex and Antigravity](harnesses.md) and the [CLI](cli.md) have the details.
-
-## Connect a computer
-
-The `/ai`, `/claude` and `/sh` Tinks of your thoughts at tinking.app run on a computer of yours, where your AI program is signed in. Install Tinking, sign in, and turn the runner on:
+The `/ai`, `/claude` and `/sh` Tinks of your thoughts at tinking.app run on a computer of yours, where your AI program is already signed in. Install Tinking, sign in, and turn the runner on:
 
 ```sh
 npm install -g https://tinking.app/tinking.tgz
@@ -72,15 +98,15 @@ npm install -g https://tinking.app/tinking.tgz
 
 <!-- cli: runner -->
 
-In the app on your computer (`tinking web`) the same switch is **Run my cloud Tinks on this computer**.
+The runner needs Node.js 22 or newer (it uses Node's own WebSocket). In the app on your computer (`tinking web`) the same switch is **Run my cloud Tinks on this computer**.
 
-Your computer connects out to tinking.app; nothing connects in, and no key of your AI program leaves it. The thought's menu then says **Runs on** and the computer's name, and **Computers** in the menu shows it with a green dot while it is online.
+Your computer connects out to tinking.app. Nothing connects in, and no key of your AI program leaves it. A thought's menu then says **Runs on** and the computer's name, and **Computers** in the menu lists it, with a green dot while it is online.
 
 Before it runs anything, your computer checks three things itself:
 
-1. The thought is your own (not one you only edit with someone).
+1. The thought is your own, not one you only edit with someone.
 2. You wrote the Tink, or adopted its exact words.
-3. You said yes to it on this computer: one at a time with `tinking runner pending` and `tinking runner yes <id>`, or for a whole thought with `tinking runner trust`.
+3. You said yes to it on this computer: one at a time, with `tinking runner pending` and `tinking runner yes <id>`, or for a whole thought, with `tinking runner trust`.
 
 ```sh
 tinking runner trust <handle>/<field-id>          # that thought's AI Tinks
@@ -88,19 +114,34 @@ tinking runner trust <handle>/<field-id> --sh     # and its /sh commands
 tinking runner trust --all --for 8h               # every thought of yours, for 8 hours
 ```
 
-The yes is kept only on that computer, in `runner.json`; nothing at tinking.app can give or widen it. From a phone, tap the **Runs on** line in a thought's menu to **Ask my computer** to trust that thought; you answer on the computer. Remove a lost computer under **Settings** → **AI and computers**.
+The yes lives only on that computer, in `runner.json`; nothing at tinking.app can give it or widen it. Until it is given, the Tink shows **WAITING FOR YES ON** and the computer's name.
 
-`/chat`, `/codex`, `/agy` and `/data file:` Tinks run in the app on your computer only, not through the runner yet. For a machine with no screen, see [Run a server](server.md); the full rules are in [Accounts and the service](cloud.md#run-your-thoughts-on-your-computer).
+From a phone: while a computer is connected, tap the **Runs on** line in a thought's menu and choose **Ask my computer**. That asks your computer to trust the thought; you answer on the computer. Without a computer connected the line says "Needs your computer". A trusted thought's line says it runs without asking.
 
-Try a box: an AI Tink in it reads only the other Tinks in that box (the chip says **Sees this box (2 Tinks)**; see [What an AI sees](ai-sees.md)):
+To take a lost computer off, press **Remove** beside it under **Settings** → **AI and computers** → **Computers**.
 
-```field
---- anchor
-Why do moths spiral into porch lights instead of flying past?
---- clue
-The night sky is brightest overhead; keeping its back to a close bulb bends a straight flight into a roll.
---- ask-robot (w 320)
-/ai Check this hunch. What did high-speed motion capture find about the dorsal-light reflex?
----
-box Moth study: anchor, clue, ask-robot
+Through the runner, an AI Tink runs on Claude Code only. `/chat`, `/codex`, `/agy`, an AI Tink with a `session=` option, and `/data file:` run in the app on your computer, not through the runner yet. For a machine with no screen, see [Run a server](server.md); every rule is in [Accounts and the service](cloud.md#run-your-thoughts-on-your-computer).
+
+## 3. Everything on your computer
+
+Tinking is open source and runs on your computer with Node.js 20 or newer. Your thoughts are files in `~/.tinking`, and there `/sh` and AI Tinks run, with no account. To put Tinking into your AI program (the same lines are under **Connect AI** → **On this computer**):
+
+```sh
+npx -y https://tinking.app/tinking.tgz install claude-code
+npx -y https://tinking.app/tinking.tgz install codex
+npx -y https://tinking.app/tinking.tgz install antigravity
 ```
+
+Restart the program, then say: open Tinking. To open the whole app in your browser instead:
+
+```sh
+npx -y https://tinking.app/tinking.tgz web
+```
+
+It opens at `http://127.0.0.1:7420`. [Claude Code, Codex and Antigravity](harnesses.md) and the [CLI](cli.md) have the details.
+
+## Where to next
+
+What it reads, and what it is never shown: [What an AI sees](ai-sees.md). How to ask it something on the thought: [/ai and /chat](ai.md).
+
+Next: [/ai and /chat](ai.md).

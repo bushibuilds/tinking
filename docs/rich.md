@@ -1,11 +1,56 @@
 ---
 title: Kinds of Tinks
-summary: A Tink is plain text. Its first line decides what it is: a note, a picture, a map, a table, a sum, a question for an AI.
+summary: Every Tink is plain text, and its first line decides what it becomes.
 order: 20
-section: Make things
+headline: A recipe is a list, a table, a sum, a picture and an opinion.
+section: Make
+kind: story
+becomes: the one who uses the right tool
+says: I don't force it.
+face: shakshuka
+short: Notes, lists, pictures, maps, tables, sums.
 ---
 
 # Kinds of Tinks
+
+So is most of life. Give each part its own Tink and let them talk.
+
+```field shakshuka
+# Shakshuka, for people who skip steps
+backdrop bone
+--- anchor (serif, size 36, w 330, at 0 0, phone size 28)
+Shakshuka, for people who skip steps
+--- egg (w 220, at 1 0)
+https://tinking.app/docs/art/fried-egg.svg
+--- pantry (at 0 1)
+/data
+| thing | two |
+| --- | --- |
+| tins of tomatoes | 1 |
+| onions | 1 |
+| eggs | 4 |
+| peppers | 2 |
+--- four ( at 1 1)
+/compute map four = two * 2 | pick thing, four
+--- steps (w 280, at 0 2)
+Method
+- [ ] onions, slowly. Yes, slowly.
+- [ ] tomatoes, peppers, ten minutes
+- [ ] four wells, four eggs, lid on
+--- serve ( at 1 2)
+/compute count | template {{value}} things, one pan. Now the bread.
+--- argue (marker, size 22, ink red, w 240, at 0 3)
+You skipped the onions. I can tell.
+---
+pantry -> four
+pantry -> serve
+steps -dep-> serve
+draw amber: underline argue
+```
+
+Change `two` to whatever you have; the column for four follows. Tick every box and the last Tink lets you eat.
+
+> One Tink for each part, and they talk.
 
 Every Tink is plain text. With nothing special on its first line it is a note. A `/` word or a `?` at the start of the first line makes it something else:
 
@@ -28,12 +73,12 @@ Any other `/word` stays a plain note and never runs. Options go in brackets on t
 The commands on this page draw something and never run an AI. To the engine each one is a note: its output is its text, and any of them can be a thought's anchor.
 
 ```field
---- area (lavender)
-/math A = \pi r^2
---- radius
-/code ts
-const area = (r: number) => Math.PI * r ** 2;
-area(2); // 12.57
+--- happy (lavender)
+/math \text{happiness} = \frac{\text{reality}}{\text{expectations}}
+--- split
+/code py
+bill, tip, people = 48, 7, 3
+print(round((bill + tip) / people, 2))  # 18.33
 ```
 
 Both draw in this page with no network. Change the equation or the code and the Tink draws it again.
@@ -70,8 +115,8 @@ Saving in the editor turns most commands into the plain text they stand for: `/m
 Write LaTeX after `/math`. It is drawn as an equation, by Tinking's own LaTeX reader into MathML, with nothing loaded from the network. Saving turns `/math x` into a `$$` block; if what you wrote already has a `$`, it is kept as it is.
 
 ```field
---- growth
-/math P = P_0 \left(1 + \frac{r}{n}\right)^{nt}
+--- toast
+/math \Pr(\text{butter side down}) \approx 1
 ```
 
 ## /code
@@ -81,10 +126,10 @@ Write LaTeX after `/math`. It is drawn as an equation, by Tinking's own LaTeX re
 Put the language after `/code` and the code on the lines below. It is drawn with syntax colours by Tinking's own highlighter, offline. With no language, it is `ts`. Saving turns it into a fenced code block.
 
 ```field
---- check (sky)
+--- cinema (sky)
 /code sh
-git status --short
-git log --oneline -3
+# is it a cinema night?
+curl -s "wttr.in/?format=%C"
 ```
 
 `/code owner/repo`, `/code owner/repo#12` or a github.com link becomes a GitHub Tink: a repository, issue, pull request or file, fetched from GitHub on your computer. `/github` and `/gh` always mean GitHub.
@@ -199,20 +244,20 @@ Lines that start with `- [ ]` are boxes you can tick; `- [x]` is ticked. A note 
 `$...$` is math inside a line; `$$...$$` on lines of its own is an equation on its own line. `\(...\)` and `\[...\]` work too. They are drawn the same way as `/math`, offline.
 
 ```field
---- plan
-Savings plan
-- [x] pick the rate: $r = 4\%$
-- [ ] pick the years: $t = 10$
+--- pizza
+Pizza maths: one big or two small?
+- [x] the big one is 16 inches: $r = 8$
+- [ ] the small ones are 10 inches: $r = 5$
 $$
-A = P\,(1 + r\,t)
+A = \pi r^2
 $$
---- total (sage)
-/compute calc 1000 * (1 + 0.04 * 10)
+--- verdict (sage)
+/compute calc "one big: " + round(3.14159 * 8 * 8) + ", two small: " + round(2 * 3.14159 * 5 * 5)
 ---
-plan -dep-> total
+pizza -dep-> verdict
 ```
 
-The `/compute` waits while a box in the plan is open. Tick the second box: it runs and shows the total.
+The `/compute` waits while a box is open. Tick the second one: it runs, and the big one wins.
 
 ### Links
 
@@ -221,3 +266,19 @@ A web address on a line of its own is fetched on your computer and drawn as a pr
 ### Files
 
 Drop a file on the thought to attach it to a new Tink: a picture, a video, audio, a 3D model, a document or any other file. The text of a plain-text file (`.md`, `.txt`, `.csv`, `.tsv`, `.json`, `.html`, code files and the like) is kept with it, up to 24,000 characters, for AI Tinks that see it. A note holding a `.csv`, `.tsv` or `.json` file passes the file's data on (a table, for CSV and TSV), so a [/compute](compute.md) wired after it can work on it.
+
+## Adding files, photos and voice
+
+**Create** → **File** opens your phone's own photos and files in the same tap, several at once. On a computer it opens a box with **Choose files** and **Voice note**; dropping or pasting files does the same. A Tink's **⋯** → **Add a file or link** adds the file to that Tink instead.
+
+- Each file is a Tink at once, laid out together where you can see them, and selected. One **Undo** takes the group back.
+- While a file goes up, a ring on its Tink fills. If one fails, the Tink says "Not sent", with **Try again** and **Remove**. With no connection it says "Waiting for a connection. It goes on by itself", and it does, after a reload too.
+- Anything that cannot go is said before anything is sent: an empty file, one over your file limit (a video: trim it, or send a shorter one), or a choice that would pass your room.
+- At tinking.app, **Voice** opens a recorder: "Recording", the time and a level, a round stop button; then hear it, **Redo** or **Keep**. The **New Tink** sheet's **Voice** and **Video** work the same way, Video with **Flip**. In the app on your own computer (`tinking web`), **Voice** records in the dock.
+- At tinking.app, **⋯** → **Describe the picture** keeps a line for people who cannot see it, up to 300 characters. A public picture carries it.
+
+Files have limits: 10 MB each and 1 GB in all on a free account, 25 MB and 50 GB on [Plus](plus.md), and 200 files or 150 MB in one thought.
+
+On a phone, with nothing selected, the dock has **Create**, **Run**, **Undo**, **Search** and **More**. **Create** opens a row of kinds: **Tink**, **Chat**, **Re-tink**, **File**, **Voice**, **Sketch**, **Box**, **Button**, and **⋯** for the rest. With one Tink selected: **Edit**, **Wire**, **Run**, **Style**, **Delete** and **More**.
+
+Next: [wires and boxes](wires.md), so the Tinks can talk.
