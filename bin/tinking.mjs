@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.29.0";
+var VERSION = "0.29.1";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -32101,6 +32101,24 @@ ${excerpts.join("\n\n")}` : {
     return out.sort((a, b) => a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
   }
   /**
+   * Create's Re-tink here (the wall): this computer's Tinks, the thoughts changed last first and each one's newest
+   * Tinks first, at most `limit` (≤ 1000), each with its thought's face words. Only what a face needs is sent.
+   */
+  wallCards(limit = 240) {
+    const cap2 = Math.max(1, Math.min(1e3, Math.floor(limit) || 240));
+    const out = [];
+    for (const f3 of this.fieldFaces()) {
+      const cards = [...this.loadReadOnly(f3.id).cards].sort((a, b) => a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
+      for (const c of cards) {
+        if (out.length >= cap2) return out;
+        const m2 = c.meta ?? {};
+        const meta = { ...m2.attachments ? { attachments: m2.attachments } : {}, ...m2.textStyle ? { textStyle: m2.textStyle } : {}, ...m2.sketch ? { sketch: m2.sketch } : {} };
+        out.push({ field: f3.id, title: f3.face.words, card: { id: c.id, text: c.text.slice(0, 2e3), color: c.color, updatedAt: c.updatedAt, meta } });
+      }
+    }
+    return out;
+  }
+  /**
    * Re-tink between this computer's thoughts: a copy of Tink `cardId` of `from` placed in `to` at (x, y) (else beside
    * where it was), with its words, style, colour and files (files are shared here: nothing is copied), marked
    * as re-tinked from where it came. It never runs by itself. Returns the copy.
@@ -44428,6 +44446,9 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
     case "field_faces": {
       return { faces: store.fieldFaces() };
     }
+    case "wall": {
+      return { tinks: store.wallCards(typeof input.limit === "number" ? input.limit : 240) };
+    }
     case "retink_card": {
       if (!input.cardId) throw new Error("retink_card requires cardId and to (the thought it is in)");
       const from = typeof input.to === "string" && input.to ? input.to : fieldName;
@@ -45880,6 +45901,7 @@ ${rows.join("\n")}`
           "import_published",
           "peek_field",
           "field_faces",
+          "wall",
           "retink_card",
           "put_stroke",
           "put_strokes",
