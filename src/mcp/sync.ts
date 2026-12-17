@@ -75,6 +75,7 @@ export interface AppSyncRequest {
     | "import_published"
     | "peek_field"
     | "put_stroke"
+    | "put_strokes"
     | "delete_strokes"
     | "clear_strokes"
     | "list_apple_notes"
@@ -101,6 +102,8 @@ export interface AppSyncRequest {
   wire?: PutWireInput;
   wireId?: string;
   stroke?: Partial<FieldStroke> & { pts: number[] };
+  /** put_strokes */
+  strokes?: Array<Partial<FieldStroke> & { pts: number[] }>;
   strokeIds?: string[];
   x?: number;
   y?: number;
@@ -795,6 +798,11 @@ async function handleAppSyncAction(
         throw new Error("put_stroke requires stroke.pts");
       }
       store.putStroke(fieldName, input.stroke);
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "put_strokes": {
+      store.putStrokes(fieldName, Array.isArray(input.strokes) ? input.strokes : []);
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }

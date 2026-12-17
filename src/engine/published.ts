@@ -182,6 +182,8 @@ export interface PublishedStroke {
   c: string;
   w: number;
   pts: number[];
+  /** Strokes drawn in one go share it. */
+  g?: string;
 }
 
 export interface PublishedField {
@@ -661,7 +663,7 @@ export function parsePublished(raw: string | unknown): PublishedField {
     }
     if (pts.length < 2) continue;
     const c = parseFieldBackdrop(str(s.c) ? s.c : "");
-    strokes.push({ id: fresh(s.id, "ink stroke"), c: c && HEX_COLOR.test(c.color) ? c.color : "#1e1e1c", w: clamp(s.w, 0.5, 64), pts });
+    strokes.push({ id: fresh(s.id, "ink stroke"), c: c && HEX_COLOR.test(c.color) ? c.color : "#1e1e1c", w: clamp(s.w, 0.5, 64), pts, ...(str(s.g) && /^[a-zA-Z0-9_-]{2,48}$/.test(s.g) ? { g: s.g } : {}) });
   }
 
   const backdrop = j.backdrop === undefined ? null : parseFieldBackdrop(j.backdrop);
@@ -1070,7 +1072,7 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
       id: w.id, fromId: w.fromId, toId: w.toId, fromSide: w.fromSide, toSide: w.toSide, kind: w.kind,
       label: labels.has(w.id) ? "" : w.label,
     })),
-    strokes: (doc.strokes ?? []).map((s: FieldStroke) => ({ id: s.id, c: s.c, w: s.w, pts: thin(s.pts) })),
+    strokes: (doc.strokes ?? []).map((s: FieldStroke) => ({ id: s.id, c: s.c, w: s.w, pts: thin(s.pts), ...(s.g ? { g: s.g } : {}) })),
   };
   // The same reader every visitor uses: what goes up is exactly what comes back.
   const field = parsePublished(candidate);
@@ -1200,6 +1202,6 @@ export function publishedToDocument(p: PublishedField): FieldDocument {
       author: "imported",
       armedHash: null,
     })),
-    ...(p.strokes?.length ? { strokes: p.strokes.map((s) => ({ id: s.id, c: s.c, w: s.w, pts: [...s.pts] })) } : {}),
+    ...(p.strokes?.length ? { strokes: p.strokes.map((s) => ({ id: s.id, c: s.c, w: s.w, pts: [...s.pts], ...(s.g ? { g: s.g } : {}) })) } : {}),
   };
 }

@@ -676,6 +676,7 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
         c: capStr(s.c, 24) || "#1e1e1c",
         w: clampNum(s.w, 1, 32),
         pts,
+        ...(str(s.g) && /^[a-zA-Z0-9_-]{2,48}$/.test(s.g) ? { g: s.g } : {}),
       });
     }
   }
@@ -3551,35 +3552,45 @@ export class FieldStore {
   }
 
   putStroke(fieldName: string, input: Partial<FieldStroke> & { pts: number[] }): FieldStroke {
+    return this.putStrokes(fieldName, [input])[0]!;
+  }
+
+  /** Strokes put at once (a move, a resize, a recolour or a copy of several): one change, one undo. */
+  putStrokes(fieldName: string, inputs: Array<Partial<FieldStroke> & { pts: number[] }>): FieldStroke[] {
+    if (!Array.isArray(inputs) || !inputs.length || inputs.length > 400) throw new Error("put_strokes takes 1 to 400 strokes");
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
-      const pts: number[] = [];
-      const rawPts = Array.isArray(input.pts) ? input.pts : [];
-      for (let i = 0; i + 1 < Math.min(rawPts.length, 4000); i += 2) {
-        const px = Number(rawPts[i]);
-        const py = Number(rawPts[i + 1]);
-        if (Number.isFinite(px) && Number.isFinite(py)) {
-          pts.push(Math.round(px * 2) / 2, Math.round(py * 2) / 2);
-        }
-      }
-      if (pts.length < 2) throw new Error("put_stroke requires at least one point");
-      const id =
-        typeof input.id === "string" && /^[a-zA-Z0-9_-]{2,48}$/.test(input.id)
-          ? input.id
-          : `ink_${Math.random().toString(36).slice(2, 10)}`;
-      const stroke: FieldStroke = {
-        id,
-        c: typeof input.c === "string" && input.c.trim() ? input.c.trim().slice(0, 24) : "#1e1e1c",
-        w: Math.max(1, Math.min(32, Number(input.w) || 4.5)),
-        pts,
-      };
       const list = doc.strokes ? [...doc.strokes] : [];
-      const existingIdx = list.findIndex((s) => s.id === id);
-      if (existingIdx >= 0) list[existingIdx] = stroke;
-      else list.push(stroke);
+      const out = inputs.map((input) => {
+        const pts: number[] = [];
+        const rawPts = Array.isArray(input.pts) ? input.pts : [];
+        for (let i = 0; i + 1 < Math.min(rawPts.length, 4000); i += 2) {
+          const px = Number(rawPts[i]);
+          const py = Number(rawPts[i + 1]);
+          if (Number.isFinite(px) && Number.isFinite(py)) {
+            pts.push(Math.round(px * 2) / 2, Math.round(py * 2) / 2);
+          }
+        }
+        if (pts.length < 2) throw new Error("put_stroke requires at least one point");
+        const id =
+          typeof input.id === "string" && /^[a-zA-Z0-9_-]{2,48}$/.test(input.id)
+            ? input.id
+            : `ink_${Math.random().toString(36).slice(2, 10)}`;
+        const stroke: FieldStroke = {
+          id,
+          c: typeof input.c === "string" && input.c.trim() ? input.c.trim().slice(0, 24) : "#1e1e1c",
+          w: Math.max(1, Math.min(32, Number(input.w) || 4.5)),
+          pts,
+          ...(typeof input.g === "string" && /^[a-zA-Z0-9_-]{2,48}$/.test(input.g) ? { g: input.g } : {}),
+        };
+        const existingIdx = list.findIndex((s) => s.id === id);
+        if (existingIdx >= 0) list[existingIdx] = stroke;
+        else list.push(stroke);
+        return stroke;
+      });
       doc.strokes = list;
       this.writeDoc(doc, true, false);
-      return stroke;
+      return out;
     });
   }
 
