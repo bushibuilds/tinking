@@ -805,7 +805,7 @@ dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100
 .chrome-note[hidden]{display:none}
 .chrome-small{margin:0}
 .cs-note{display:inline-flex;align-items:center;min-height:34px;padding:4px 12px;border-radius:999px;background:var(--chrome-hover);font:600 12px/1.25 var(--font-mono);color:var(--ink);max-width:min(56vw,340px)}
-@media (max-width:719px){.cs-note{min-height:40px;padding:3px 12px;border-radius:14px;font-size:11px;max-width:none;flex:1 1 auto;min-width:0}.cs-note + .cs-link{display:none}}
+@media (max-width:719px){.cs-note{min-height:40px;padding:3px 12px;border-radius:14px;font-size:11px;white-space:normal;max-width:calc(100vw - 168px);min-width:0}.cs-note + .cs-link{display:none}}
 .chrome-collab{display:flex;flex-direction:column;gap:8px}
 .chrome-talk-b{flex:1;min-width:0;overflow-wrap:anywhere}
 .chrome-report textarea{min-height:96px;resize:vertical}
