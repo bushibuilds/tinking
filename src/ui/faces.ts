@@ -12,5 +12,7 @@ export function faceEl(face: Face, src: string | null, cls = "tk-face"): HTMLEle
   const mark = face.kind === "picture" && src
     ? h("img", { class: "tk-face-p", src, alt: "", loading: "lazy", decoding: "async" })
     : MARK[face.kind] ? h("span", { class: "tk-face-m", "aria-hidden": "true", text: MARK[face.kind]! }) : null;
+  // A picture whose file never arrived shows the picture's mark, never a broken image.
+  if (mark instanceof HTMLImageElement) mark.onerror = () => mark.replaceWith(h("span", { class: "tk-face-m", "aria-hidden": "true", text: MARK.picture! }));
   return h("span", { class: cls }, mark, words);
 }

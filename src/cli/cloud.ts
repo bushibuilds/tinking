@@ -627,7 +627,7 @@ async function getSameOrigin(url: string, origin: string, o: CallOpts): Promise<
  */
 export async function openLink(store: FieldStore, link: string): Promise<string> {
   const { origin, handle, slug } = parseLink(link);
-  const tooBig = "That Field is larger than a published Field can be.";
+  const tooBig = "That thought is larger than a published thought can be.";
   const a = await getSameOrigin(`${origin}/api/f/${handle}/${slug}`, origin, {
     cap: PUBLISH_LIMITS.docBytes + 4096,
     capSentence: tooBig,

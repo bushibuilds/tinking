@@ -1697,9 +1697,10 @@ function updateFieldButton(): void {
   if (src && f.kind === "picture") {
     if (!thumb) {
       thumb = h("img", { class: "tk-face-p", alt: "", decoding: "async" });
+      thumb.onerror = () => (thumb!.hidden = true); // a file that never arrived: the words alone
       label?.before(thumb);
     }
-    if (thumb.getAttribute("src") !== src) thumb.src = src;
+    if (thumb.getAttribute("src") !== src) (thumb.hidden = false), (thumb.src = src);
   } else thumb?.remove();
   btnField.title = `${faceLabel(f)}: open the menu`;
   const up = (__SITE__ && viewing) ? "" : parentSpace();
@@ -3845,8 +3846,10 @@ function inkDown(e: PointerEvent, finger: boolean): boolean {
   const b = selectedInk.size ? inkBounds(selInk()) : null;
   const corner = b && cornerAt({ x: b.x - 4 / camera.zoom, y: b.y - 4 / camera.zoom, w: b.w + 8 / camera.zoom, h: b.h + 8 / camera.zoom }, pt.x, pt.y, r);
   const inside = b && pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h;
-  const hit = all.find((x) => strokeHitsPoint(x, pt.x, pt.y, r));
-  const mode = corner || (inside && (hit ? selectedInk.has(hit.id) : !finger) ? "move" : hit ? "tap" : (e.shiftKey && !finger) || sketchSelect ? "box" : null);
+  // On a Tink, a box or a port the press is theirs (Shift adds a Tink as before), unless it is on the selection's frame.
+  const onThing = !sketchSelect && !!(e.target as Element | null)?.closest?.(".field-card, .field-box, [data-port-out], button");
+  const hit = onThing ? undefined : all.find((x) => strokeHitsPoint(x, pt.x, pt.y, r));
+  const mode = corner || (inside && (hit ? selectedInk.has(hit.id) : !finger && !onThing) ? "move" : hit ? "tap" : onThing ? null : (e.shiftKey && !finger) || sketchSelect ? "box" : null);
   if (!mode) return false;
   const cards = mode === "move" ? [...selectedCardIds].flatMap((id) => {
     const c = spatialIndex.cardById.get(id);
@@ -8659,7 +8662,7 @@ function hitFace(r: { field: string; cardId: string; snippet: string }): { face:
   const own = r.field === currentField ? spatialIndex.cardById.get(r.cardId) : undefined;
   const face = own ? faceOf(own) : snippetFace(r.snippet, !__SITE__);
   const words = face.kind === "text" ? { ...face, words: faceWords(r.snippet).replace(/\s+/g, " ").trim().slice(0, 90) || face.words } : face;
-  return { face: words, el: faceEl(words, words.assetId ? transport.getAssetUrl(words.assetId) : null) };
+  return { face: words, el: faceEl(words, words.assetId ? transport.getAssetUrl(words.assetId) : null, "tk-face palette-label") };
 }
 
 function openPalette(): void {
@@ -8718,7 +8721,7 @@ function openPalette(): void {
     // Other thoughts: by their faces (on a cloud thought, the account's), then where a Tink matches.
     const named = __SITE__ && LIVE
       ? (window.__tinkingChrome?.thoughts() ?? []).filter((t) => !t.here && (t.title.toLowerCase().includes(q) || (t.words ?? "").toLowerCase().includes(q))).map((t) => ({ title: t.title, run: () => location.assign(t.url), sub: "", face: null as HTMLElement | null }))
-      : (thoughtFaces ?? []).filter((t) => t.id !== currentField && matchesThought(t, q)).map((t) => ({ title: t.face.words, run: () => switchField(t.id), sub: "", face: t.face.kind === "picture" && faceSrc(t.face) ? h("img", { class: "palette-face", src: faceSrc(t.face)!, alt: "", loading: "lazy" }) : null }));
+      : (thoughtFaces ?? []).filter((t) => t.id !== currentField && matchesThought(t, q)).map((t) => ({ title: t.face.words, run: () => switchField(t.id), sub: "", face: faceEl(t.face, faceSrc(t.face), "tk-face palette-label") as HTMLElement | null }));
     const elsewhere = shown.filter((r) => r.field !== currentField).map((r) => ({
       title: r.snippet,
       sub: __SITE__ && LIVE ? "" : faceById(r.field).words,

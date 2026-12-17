@@ -99,6 +99,7 @@ const strokes = [
 ];
 const FIELDS: Record<string, { cards: unknown[] } & Record<string, unknown>> = {
   ink: { published: 1, name: "ink", title: "Ink", cards: [spot("t-ink", 480, 300, "Beside the drawing")], boxes: [], wires: [], strokes },
+  gone1: { published: 1, name: "gone1", title: "", cards: [faces[2]], boxes: [], wires: [] },
   faces: { published: 1, name: "faces", title: "Faces", cards: faces, boxes: [], wires: [] },
   words: { published: 1, name: "words", title: "Words", cards: words, boxes: [], wires: [] },
   wires: { published: 1, name: "wires", title: "Wires", cards: hub, boxes: [], wires },
@@ -398,7 +399,7 @@ describe("the thought view, in a browser", { skip: BROWSER ? false : "no Chromiu
       await js(`(() => { document.getElementById("btn-search").click(); const i = document.querySelector(".palette-input"); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event("input")); })()`);
       await until(`document.querySelectorAll(".palette-row").length > 0`, `results for ${q}`);
       await sleep(400);
-      const rows = await js<Array<{ text: string; pic: boolean; mark: string }>>(`[...document.querySelectorAll(".palette-row")].map((r) => { const i = r.querySelector("img"); return { text: r.textContent, pic: Boolean(i && i.complete && i.naturalWidth > 0), mark: r.querySelector(".tk-face-m")?.textContent ?? "" }; })`);
+      const rows = await js<Array<{ text: string; pic: boolean; broken: boolean; mark: string }>>(`[...document.querySelectorAll(".palette-row")].map((r) => { const i = r.querySelector("img"); return { text: r.textContent, pic: Boolean(i && i.complete && i.naturalWidth > 0), broken: Boolean(i && i.complete && !i.naturalWidth), mark: r.querySelector(".tk-face-m")?.textContent ?? "" }; })`);
       await shot(`K-search-${q}`);
       await js(`document.querySelector("dialog.palette").close()`);
       await sleep(300);
@@ -409,6 +410,7 @@ describe("the thought view, in a browser", { skip: BROWSER ? false : "no Chromiu
     const pic = await rowsFor("image");
     assert.ok(pic.length >= 1, "the picture Tink is found");
     for (const r of pic) assert.doesNotMatch(r.text, /\.png|image/i, `no file name nobody chose (${r.text})`);
+    assert.ok(pic.every((r) => !r.broken), `no broken picture: a file that never arrived has the picture's mark (${JSON.stringify(pic)})`);
     assert.ok(pic.some((r) => r.text === "Picture" && r.pic), `a picture with no words of its own reads Picture (${JSON.stringify(pic)})`);
     const bird = await rowsFor("birds");
     assert.deepEqual(bird.map((r) => [r.text.replace(r.mark, ""), r.mark]), [["Morning birds", "♪"]], "a sound has its own small face");
@@ -422,6 +424,11 @@ describe("the thought view, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.equal(await js(`document.querySelectorAll('[data-card-id="k-gone"] img').length`), 0, "no broken picture");
     await fit();
     await shot("K-gone-owner");
+    // A thought whose first Tink is that picture: its name at the top shows no broken picture.
+    await openApp("gone1", 1280, 800);
+    await until(`document.querySelectorAll(".fw-gone").length === 1`, "the thought with only the missing picture");
+    await sleep(400);
+    assert.equal(await js(`[...document.querySelectorAll("#btn-field img")].filter((i) => !i.hidden && i.complete && !i.naturalWidth).length`), 0, "no broken picture beside the thought's name");
     // A visitor: the shared view.
     await send("Page.navigate", { url: `${ORIGIN}/frame/faces` });
     const inView = (x: string) => `(() => { const document = window.frames[0]?.document; if (!document) return null; return ${x}; })()`;

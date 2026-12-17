@@ -1671,8 +1671,9 @@ function fitWords(el: HTMLElement, card: Card): boolean {
     // What is around the words: the Tink's own padding and borders, and a button's.
     need = Math.ceil(need + el.offsetWidth - t.clientWidth + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + (card.meta?.textStyle?.bg ? size * 0.8 : 2));
   }
-  if (need > effectiveCardWidth({ ...card, id: "" })) wordFit.set(card.id, need);
-  else wordFit.delete(card.id);
+  // Its width without the fit (read on the Tink itself: a copy would read every field it has).
+  wordFit.delete(card.id);
+  if (need > effectiveCardWidth(card)) wordFit.set(card.id, need);
   return (wordFit.get(card.id) ?? 0) !== had;
 }
 
@@ -3227,8 +3228,12 @@ function renderMediaSegments(
     queueMicrotask(() => {
       // A file the Tink names that never arrived (its address answers nothing): the calm state, not a broken picture.
       for (const seg of [stack.children[before]].filter(Boolean) as HTMLElement[]) {
-        const m = seg.querySelector("img.fw-media-img, video, audio");
-        m?.addEventListener("error", () => seg.isConnected && seg.replaceWith(notArrived(card, att, handlers)), { once: true });
+        const m = seg.querySelector<HTMLImageElement | HTMLMediaElement>("img.fw-media-img, video, audio");
+        // Only a file its address does not have (404); one that is there but will not play keeps its player.
+        m?.addEventListener("error", () => {
+          const u = m.currentSrc || m.src;
+          if (/^https?:|^\//.test(u)) void fetch(u, { method: "HEAD" }).then((r) => r.status === 404 && seg.isConnected && seg.replaceWith(notArrived(card, att, handlers)), () => {});
+        }, { once: true });
       }
     });
     const url = handlers.resolveAssetUrl(att.assetId);
