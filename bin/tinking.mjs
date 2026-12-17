@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.24.0";
+var VERSION = "0.25.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -19710,8 +19710,8 @@ var COMMANDS = [
     aliases: ["agent"],
     kind: "agent",
     primary: true,
-    summary: "Asks an AI; can read & build on the Field",
-    hint: "Asks your default AI (can also add Tinks, Boxes, Wires & images to the Field).",
+    summary: "Asks an AI; can read & build on the thought",
+    hint: "Asks your default AI (can also add Tinks, Boxes, Wires & images to the thought).",
     skeleton: "/ai |",
     example: "/ai Summarise this box"
   },
@@ -19740,8 +19740,8 @@ var COMMANDS = [
     aliases: ["board", "field", "doorway"],
     kind: "rich",
     primary: true,
-    summary: "Swirling portal doorway to another Field",
-    hint: "Opens an interdimensional portal to another Field (type a Field name or leave blank to pick).",
+    summary: "A door to another thought",
+    hint: "Opens a portal to another thought (leave blank to pick one).",
     skeleton: "/portal |",
     example: "/portal ideas"
   },
@@ -19770,8 +19770,8 @@ var COMMANDS = [
     aliases: ["draw", "whiteboard"],
     kind: "rich",
     primary: true,
-    summary: "Draw freehand ink directly on the Field",
-    hint: "Save to start drawing freehand ink directly on the Field (or press D, or Create \u2192 Sketch).",
+    summary: "Draw freehand ink on the thought",
+    hint: "Save to start drawing freehand ink on the thought (or press D, or Create \u2192 Sketch).",
     skeleton: "/sketch|",
     example: "/sketch  (or press D to draw)"
   },
@@ -24432,6 +24432,11 @@ var KIND = { image: "picture", audio: "sound", video: "video" };
 function readableName(name) {
   return String(name || "").replace(/[\u0000-\u001f\u007f]+/g, "").replace(/^.*[\\/]/, "").replace(/^[0-9a-f]{10}-/, "").replace(/\.[A-Za-z0-9]{1,5}$/, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
 }
+var GIVEN = /^(?:image|img|photo|picture|pic|pxl|dsc[nf]?|dcim|mvimg|vid|screenshot|screen ?shot|screen recording|pasted(?: image| file)?|clipboard|untitled|blob|file|download|audio|sound|recording|voice(?: memo| note)?|video|movie|clip|scan|document|doc|attachment|wa|signal|whatsapp image)?[\s\d_.:()+-]*(?:at[\s\d_.:apm-]*)?$/i;
+function chosenName(name) {
+  const r2 = readableName(name);
+  return GIVEN.test(r2) ? "" : r2;
+}
 var cut2 = (s, n2 = 60) => s.length > n2 ? `${s.slice(0, n2 - 1).trimEnd()}\u2026` : s;
 function firstWords(text) {
   for (const raw of text.slice(0, 4e3).split("\n", 40)) {
@@ -24444,19 +24449,21 @@ function firstWords(text) {
 function faceOf(card) {
   if (!card) return { kind: "empty", words: "Empty Tink" };
   const ts = card.meta?.textStyle;
-  const att = (card.meta?.attachments ?? []).find((a) => a && !a.missing && typeof a.assetId === "string");
+  const all = (card.meta?.attachments ?? []).filter((a) => a && typeof a.assetId === "string");
+  const att = all.find((a) => !a.missing) ?? all[0];
   const words = firstWords(String(card.text || ""));
   if (att) {
     const kind = KIND[att.kind || ""] ?? (/^image\//.test(att.mimeType || "") ? "picture" : /^audio\//.test(att.mimeType || "") ? "sound" : /^video\//.test(att.mimeType || "") ? "video" : "file");
     const about = kind === "picture" && att.about ? att.about.split(" \xB7 ")[0].trim() : "";
     const own = words && [att.name, att.originalName].some((n2) => n2 && n2.toLowerCase() === words.toLowerCase()) ? "" : words;
-    const name = own || about || readableName(att.originalName || att.name || att.assetId);
-    return { kind, words: cut2(name || fallback(card.id)), assetId: att.assetId, ...ts ? { textStyle: ts } : {} };
+    const name = own && !GIVEN.test(readableName(own)) ? own : about || chosenName(att.originalName || att.name);
+    return { kind, words: cut2(name || PREFIX[kind]), ...att.missing ? {} : { assetId: att.assetId }, ...ts ? { textStyle: ts } : {} };
   }
   if (words) return { kind: "text", words: cut2(words), ...ts ? { textStyle: ts } : {} };
   return String(card.text || "").trim() ? { kind: "text", words: fallback(card.id) } : { kind: "empty", words: "Empty Tink" };
 }
 var fallback = (id) => id ? `Tink ${id.slice(-6)}` : "Tink";
+var PREFIX = { picture: "Picture", sound: "Sound", video: "Video", file: "File" };
 
 // src/types.ts
 var BOX_BORDER_CHOICES = {
@@ -25971,7 +25978,7 @@ var L = {
 };
 var PublishRefusal = class extends Error {
 };
-var NOT_PUBLISHED = "This is not a published Field.";
+var NOT_PUBLISHED = "This is not a published thought.";
 var RESERVED = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 var ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 var SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -26266,7 +26273,7 @@ function cleanMeta(m2) {
 function parsePublished(raw) {
   let j2;
   if (typeof raw === "string") {
-    if (utf8Bytes(raw) > PUBLISH_LIMITS.docBytes) throw new PublishRefusal(`${NOT_PUBLISHED} It is larger than a published Field can be.`);
+    if (utf8Bytes(raw) > PUBLISH_LIMITS.docBytes) throw new PublishRefusal(`${NOT_PUBLISHED} It is larger than a published thought can be.`);
     try {
       j2 = JSON.parse(raw.replace(/^﻿/, ""));
     } catch {
@@ -26282,7 +26289,7 @@ function parsePublished(raw) {
       text = void 0;
     }
     if (text === void 0) throw new PublishRefusal(`${NOT_PUBLISHED} It is not JSON.`);
-    if (utf8Bytes(text) > PUBLISH_LIMITS.docBytes) throw new PublishRefusal(`${NOT_PUBLISHED} It is larger than a published Field can be.`);
+    if (utf8Bytes(text) > PUBLISH_LIMITS.docBytes) throw new PublishRefusal(`${NOT_PUBLISHED} It is larger than a published thought can be.`);
   }
   if (!isObj(j2)) throw new PublishRefusal(`${NOT_PUBLISHED} It is not an object.`);
   if (j2.published !== 1) throw new PublishRefusal(`${NOT_PUBLISHED} It is not version 1.`);
@@ -26372,7 +26379,7 @@ function parsePublished(raw) {
     }
     if (pts.length < 2) continue;
     const c = parseFieldBackdrop(str(s.c) ? s.c : "");
-    strokes.push({ id: fresh(s.id, "ink stroke"), c: c && HEX_COLOR.test(c.color) ? c.color : "#1e1e1c", w: clamp(s.w, 0.5, 64), pts });
+    strokes.push({ id: fresh(s.id, "ink stroke"), c: c && HEX_COLOR.test(c.color) ? c.color : "#1e1e1c", w: clamp(s.w, 0.5, 64), pts, ...str(s.g) && /^[a-zA-Z0-9_-]{2,48}$/.test(s.g) ? { g: s.g } : {} });
   }
   const backdrop = j2.backdrop === void 0 ? null : parseFieldBackdrop(j2.backdrop);
   const anchorTinkId = str(j2.anchorTinkId) && cardIds.has(j2.anchorTinkId) ? j2.anchorTinkId : void 0;
@@ -26692,7 +26699,7 @@ function toPublished(doc) {
       kind: w2.kind,
       label: labels.has(w2.id) ? "" : w2.label
     })),
-    strokes: (doc.strokes ?? []).map((s) => ({ id: s.id, c: s.c, w: s.w, pts: thin(s.pts) }))
+    strokes: (doc.strokes ?? []).map((s) => ({ id: s.id, c: s.c, w: s.w, pts: thin(s.pts), ...s.g ? { g: s.g } : {} }))
   };
   const field = parsePublished(candidate);
   const byId = /* @__PURE__ */ new Map();
@@ -26812,7 +26819,7 @@ function publishedToDocument(p) {
       author: "imported",
       armedHash: null
     })),
-    ...p.strokes?.length ? { strokes: p.strokes.map((s) => ({ id: s.id, c: s.c, w: s.w, pts: [...s.pts] })) } : {}
+    ...p.strokes?.length ? { strokes: p.strokes.map((s) => ({ id: s.id, c: s.c, w: s.w, pts: [...s.pts], ...s.g ? { g: s.g } : {} })) } : {}
   };
 }
 
@@ -26952,7 +26959,7 @@ function sanitizeFieldName(name) {
 var FIELD_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
 function assertFieldId(id) {
   if (typeof id !== "string" || !FIELD_ID_RE.test(id)) {
-    throw new Error(`Not a valid Field id: ${JSON.stringify(id)}`);
+    throw new Error(`Not a valid thought id: ${JSON.stringify(id)}`);
   }
   return id;
 }
@@ -27248,7 +27255,8 @@ function parseFieldFile(raw, opts = {}) {
         id: fresh(s.id, "ink"),
         c: capStr(s.c, 24) || "#1e1e1c",
         w: clampNum(s.w, 1, 32),
-        pts
+        pts,
+        ...str2(s.g) && /^[a-zA-Z0-9_-]{2,48}$/.test(s.g) ? { g: s.g } : {}
       });
     }
   }
@@ -29504,32 +29512,41 @@ var FieldStore = class {
     });
   }
   putStroke(fieldName, input) {
+    return this.putStrokes(fieldName, [input])[0];
+  }
+  /** Strokes put at once (a move, a resize, a recolour or a copy of several): one change, one undo. */
+  putStrokes(fieldName, inputs) {
+    if (!Array.isArray(inputs) || !inputs.length || inputs.length > 400) throw new Error("put_strokes takes 1 to 400 strokes");
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
-      const pts = [];
-      const rawPts = Array.isArray(input.pts) ? input.pts : [];
-      for (let i = 0; i + 1 < Math.min(rawPts.length, 4e3); i += 2) {
-        const px = Number(rawPts[i]);
-        const py = Number(rawPts[i + 1]);
-        if (Number.isFinite(px) && Number.isFinite(py)) {
-          pts.push(Math.round(px * 2) / 2, Math.round(py * 2) / 2);
-        }
-      }
-      if (pts.length < 2) throw new Error("put_stroke requires at least one point");
-      const id = typeof input.id === "string" && /^[a-zA-Z0-9_-]{2,48}$/.test(input.id) ? input.id : `ink_${Math.random().toString(36).slice(2, 10)}`;
-      const stroke = {
-        id,
-        c: typeof input.c === "string" && input.c.trim() ? input.c.trim().slice(0, 24) : "#1e1e1c",
-        w: Math.max(1, Math.min(32, Number(input.w) || 4.5)),
-        pts
-      };
       const list = doc.strokes ? [...doc.strokes] : [];
-      const existingIdx = list.findIndex((s) => s.id === id);
-      if (existingIdx >= 0) list[existingIdx] = stroke;
-      else list.push(stroke);
+      const out = inputs.map((input) => {
+        const pts = [];
+        const rawPts = Array.isArray(input.pts) ? input.pts : [];
+        for (let i = 0; i + 1 < Math.min(rawPts.length, 4e3); i += 2) {
+          const px = Number(rawPts[i]);
+          const py = Number(rawPts[i + 1]);
+          if (Number.isFinite(px) && Number.isFinite(py)) {
+            pts.push(Math.round(px * 2) / 2, Math.round(py * 2) / 2);
+          }
+        }
+        if (pts.length < 2) throw new Error("put_stroke requires at least one point");
+        const id = typeof input.id === "string" && /^[a-zA-Z0-9_-]{2,48}$/.test(input.id) ? input.id : `ink_${Math.random().toString(36).slice(2, 10)}`;
+        const stroke = {
+          id,
+          c: typeof input.c === "string" && input.c.trim() ? input.c.trim().slice(0, 24) : "#1e1e1c",
+          w: Math.max(1, Math.min(32, Number(input.w) || 4.5)),
+          pts,
+          ...typeof input.g === "string" && /^[a-zA-Z0-9_-]{2,48}$/.test(input.g) ? { g: input.g } : {}
+        };
+        const existingIdx = list.findIndex((s) => s.id === id);
+        if (existingIdx >= 0) list[existingIdx] = stroke;
+        else list.push(stroke);
+        return stroke;
+      });
       doc.strokes = list;
       this.writeDoc(doc, true, false);
-      return stroke;
+      return out;
     });
   }
   deleteStrokes(fieldName, strokeIds) {
@@ -32146,7 +32163,7 @@ ${excerpts.join("\n\n")}` : {
     assertFieldId(id);
     const title = to.trim().slice(0, 120);
     if (!title) throw new FieldRefusal("A thought needs a name.");
-    if (!this.fieldExists(id)) throw new Error(`No Field named ${id}.`);
+    if (!this.fieldExists(id)) throw new Error(`No thought named ${id}.`);
     const doc = withFieldLock(this.dataDir, id, () => {
       const d2 = this.load(id);
       d2.title = title;
@@ -32159,7 +32176,7 @@ ${excerpts.join("\n\n")}` : {
     assertFieldId(fromId);
     const title = to.trim().slice(0, 120);
     if (!title) throw new FieldRefusal("A thought needs a name.");
-    if (!this.fieldExists(fromId)) throw new Error(`No Field named ${fromId}.`);
+    if (!this.fieldExists(fromId)) throw new Error(`No thought named ${fromId}.`);
     const toId = slugifyFieldName(title);
     assertFieldId(toId);
     if (this.hasRunInProgress(fromId)) {
@@ -32220,7 +32237,7 @@ ${excerpts.join("\n\n")}` : {
   /** Copies a Field. Sessions and run state are not copied; the copy starts quiet. */
   duplicateField(fromId, to) {
     assertFieldId(fromId);
-    if (!this.fieldExists(fromId)) throw new Error(`No Field named ${fromId}.`);
+    if (!this.fieldExists(fromId)) throw new Error(`No thought named ${fromId}.`);
     const src = this.loadReadOnly(fromId);
     const title = (to?.trim() || `${src.title || src.name} copy`).slice(0, 120);
     const toId = this.uniqueFieldId(title);
@@ -32316,7 +32333,7 @@ ${excerpts.join("\n\n")}` : {
         if (!this.hasAsset(att.assetId)) att.missing = true;
       }
     }
-    let title = oneLineText(src.title || nameHint || src.name || "").slice(0, 120) || "Imported Field";
+    let title = oneLineText(src.title || nameHint || src.name || "").slice(0, 120) || "Imported thought";
     const id = this.uniqueFieldId(title);
     assertFieldId(id);
     const n2 = id.match(/-(\d+)$/);
@@ -32337,7 +32354,7 @@ ${excerpts.join("\n\n")}` : {
    */
   deleteField(id) {
     assertFieldId(id);
-    if (!this.fieldExists(id)) throw new Error(`No Field named ${id}.`);
+    if (!this.fieldExists(id)) throw new Error(`No thought named ${id}.`);
     const trashDir = path.join(this.dataDir, "trash");
     fs.mkdirSync(trashDir, { recursive: true });
     const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
@@ -32498,7 +32515,7 @@ ${excerpts.join("\n\n")}` : {
     });
   }
   seedDemo(fieldName = "main", opts = {}) {
-    if (false) throw new Error("No demo in the site build: its hello Field stands in for it.");
+    if (false) throw new Error("No demo in the site build: its hello thought stands in for it.");
     return withFieldLock(this.dataDir, fieldName, () => {
       const safe = sanitizeFieldName(fieldName);
       const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -44498,6 +44515,11 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }
+    case "put_strokes": {
+      store.putStrokes(fieldName, Array.isArray(input.strokes) ? input.strokes : []);
+      onFieldChanged?.(fieldName);
+      return enrichWithRuntime(store, fieldName, supervisor);
+    }
     case "delete_strokes": {
       if (Array.isArray(input.strokeIds) && input.strokeIds.length > 0) {
         store.deleteStrokes(fieldName, input.strokeIds);
@@ -45860,6 +45882,7 @@ ${rows.join("\n")}`
           "field_faces",
           "retink_card",
           "put_stroke",
+          "put_strokes",
           "delete_strokes",
           "clear_strokes",
           "list_apple_notes",
@@ -45881,6 +45904,7 @@ ${rows.join("\n")}`
         wire: external_exports.record(external_exports.unknown()).optional(),
         wireId: external_exports.string().optional(),
         stroke: external_exports.record(external_exports.unknown()).optional(),
+        strokes: external_exports.array(external_exports.record(external_exports.unknown())).optional(),
         strokeIds: external_exports.array(external_exports.string()).optional(),
         x: external_exports.number().optional(),
         y: external_exports.number().optional(),
@@ -46758,7 +46782,7 @@ async function getSameOrigin(url2, origin, o) {
 }
 async function openLink(store, link) {
   const { origin, handle, slug } = parseLink(link);
-  const tooBig = "That Field is larger than a published Field can be.";
+  const tooBig = "That thought is larger than a published thought can be.";
   const a = await getSameOrigin(`${origin}/api/f/${handle}/${slug}`, origin, {
     cap: PUBLISH_LIMITS.docBytes + 4096,
     capSentence: tooBig
@@ -47016,7 +47040,7 @@ async function hideCommand(dataDir, o) {
   if (a.status !== 200) throw failure(a, cfg.key);
   const j2 = jsonOf(a);
   const at = typeof j2?.handle === "string" && typeof j2?.field === "string" ? `@${plainSentence(j2.handle)}/${plainSentence(j2.field)}` : plain;
-  return [o.show ? `${at} may show in Popular again.` : `${at} is off Popular. It stays public at its address.`];
+  return [o.show ? `${at} may show in the Collective again.` : `${at} is off the Collective. It stays public at its address.`];
 }
 async function cloudJson(dataDir, pathName, method, body) {
   const cfg = requireCloud(dataDir);
@@ -47053,13 +47077,13 @@ function trustShown(trust, handle, field, now) {
   return { trust: `${t.all ? "all" : "field"}-${sh ? "all" : "ai"}`, until: t.until };
 }
 var GATE_SAY = {
-  notMine: "This Field is not this account's own, so this computer does not run it.",
-  badField: "That Field's id is not one this computer takes, so nothing ran.",
-  wrongField: "The request named another Field than the one it came on, so nothing ran.",
-  noTink: "That Tink is not on the Field.",
+  notMine: "This thought is not this account's own, so this computer does not run it.",
+  badField: "That thought's id is not one this computer takes, so nothing ran.",
+  wrongField: "The request named another thought than the one it came on, so nothing ran.",
+  noTink: "That Tink is not on the thought.",
   notRunnable: "That Tink does not run on a computer.",
   chat: "Chat Tinks run only in the local app for now.",
-  stranger: "That Tink came with a shared Field and was never adopted, so it does not run.",
+  stranger: "That Tink came with a shared thought and was never adopted, so it does not run.",
   proposal: "That Tink was written by someone else and is not adopted, so it does not run.",
   changed: "That Tink changed after it was adopted, so it does not run until it is adopted again.",
   changedSinceAsked: "That Tink changed after Run was pressed, so it did not run.",
@@ -49151,11 +49175,11 @@ function printHelp() {
     `  ${BRAND} open <file.field.json | link> [--port 7420] [--data-dir <dir>]   Import a Field file or a shared link as a new Field`,
     `  ${BRAND} login [--name <name or e-mail>] [--api <origin>] [--data-dir <dir>]   Sign in with your name and password (asked here, not shown)`,
     `  ${BRAND} login --key <key> [--api <origin>] [--data-dir <dir>]   Or with the owner key, to publish (or set TINKING_KEY)`,
-    `  ${BRAND} publish <field> [--shelf] [--data-dir <dir>]   Put a Field up at a link (--shelf: also on the shelf)`,
+    `  ${BRAND} publish <field> [--shelf] [--data-dir <dir>]   Put a Field up at a link (--shelf: also in the Collective)`,
     `  ${BRAND} unpublish <field> [--data-dir <dir>]   Take a published Field down`,
     `  ${BRAND} plan [monthly|yearly|manage] [--print]   Tinking Plus: the plans and yours; pay or manage on Stripe's page`,
     `  ${BRAND} allow <address> | --remove <address> | --list   Tinking Cloud, owner key only: who may sign in while sign-up is closed`,
-    `  ${BRAND} hide <address> | --show <address>   Tinking Cloud, owner key only: take a Field off Popular (it stays public)`,
+    `  ${BRAND} hide <address> | --show <address>   Tinking Cloud, owner key only: take a thought off the Collective (it stays public)`,
     `  ${BRAND} runner on|off|status|pending   Run your cloud Fields' /ai and /sh Tinks on this computer (it asks you first)`,
     `  ${BRAND} runner yes <id> [--always] | no <id>   Answer a Tink waiting for your yes`,
     `  ${BRAND} runner trust [<field> | --all] [--sh] [--for 8h] [--yes] | --off [<field>]   Run without asking (asks you to type yes)`,
