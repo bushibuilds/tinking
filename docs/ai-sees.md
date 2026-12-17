@@ -2,7 +2,7 @@
 title: What an AI sees
 summary: An AI Tink reads its own words, what flows in, and what its scope gives it; the whole thought only with [all].
 order: 32
-section: Your AI
+section: With your AI
 ---
 
 # What an AI sees

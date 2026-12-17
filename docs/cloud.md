@@ -3,6 +3,7 @@ title: Accounts and the service
 summary: How tinking.app keeps your thoughts: addresses, sign-in, what is private, what runs where, the runner's rules, and the limits.
 order: 53
 section: Reference
+kind: reference
 ---
 
 # Accounts and the service

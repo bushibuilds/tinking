@@ -3,6 +3,7 @@ title: CLI
 summary: Every tinking command and flag, from the CLI's own help.
 order: 52
 section: Reference
+kind: reference
 ---
 
 # CLI

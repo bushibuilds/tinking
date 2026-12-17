@@ -2,7 +2,7 @@
 title: /sh
 summary: /sh runs a shell command on your computer when you save it, and passes what it prints to the next Tink.
 order: 26
-section: Tinks that work
+section: Make it work
 ---
 
 # /sh

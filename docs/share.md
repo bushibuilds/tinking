@@ -1,7 +1,7 @@
 ---
 title: Share and work together
 summary: Choose who sees a thought, invite someone by name, let others add Tinks, and what visitors can do: upvote, comment, re-tink, report.
-order: 11
+order: 12
 section: Start
 ---
 

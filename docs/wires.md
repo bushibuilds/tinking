@@ -2,7 +2,7 @@
 title: Wires and boxes
 summary: Wires pass things between Tinks. Seven kinds decide what passes and when the Tink at the end runs. Boxes group Tinks.
 order: 21
-section: Make things
+section: Make
 ---
 
 # Wires and boxes

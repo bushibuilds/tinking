@@ -3,6 +3,7 @@ title: MCP tools
 summary: The MCP server's tools and instructions, word for word from the server, each with a real call and reply.
 order: 51
 section: Reference
+kind: reference
 ---
 
 # MCP tools

@@ -2,7 +2,7 @@
 title: /ai and /chat
 summary: /ai asks an AI one question and lays its answer on the thought as Tinks; /chat keeps a conversation in one Tink.
 order: 31
-section: Your AI
+section: With your AI
 ---
 
 # /ai and /chat

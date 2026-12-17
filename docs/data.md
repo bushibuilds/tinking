@@ -2,7 +2,7 @@
 title: /data and /table
 summary: A Tink that holds rows. Paste a pipe table, CSV, TSV or JSON; wire it into /compute, ? or an AI.
 order: 22
-section: Tinks that work
+section: Make it work
 ---
 
 # /data and /table

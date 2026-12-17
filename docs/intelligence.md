@@ -2,7 +2,7 @@
 title: Connect a computer and an AI
 summary: Let Claude Code, Codex or another AI work on your thoughts, and let your own computer run the /ai and /sh Tinks of your thoughts at tinking.app.
 order: 30
-section: Your AI
+section: With your AI
 ---
 
 # Connect a computer and an AI

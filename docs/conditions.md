@@ -2,7 +2,7 @@
 title: ? (conditions)
 summary: A ? Tink answers yes or no about what is wired into it, and only the matching wire carries on.
 order: 24
-section: Tinks that work
+section: Make it work
 ---
 
 # ? (conditions)

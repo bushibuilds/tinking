@@ -1,7 +1,7 @@
 ---
 title: Your Desk, profile and notifications
 summary: The Desk holds your thoughts and those shared with you. Your profile, collections, notifications, the menu and Settings.
-order: 13
+order: 14
 section: Start
 ---
 

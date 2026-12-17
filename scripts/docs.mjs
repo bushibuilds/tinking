@@ -5,7 +5,9 @@
 //   node scripts/docs.mjs show <page>     each ```field example of a page, run: every Tink's state and output
 //   node scripts/docs.mjs build <dir>     writes <dir>/docs.json: the pages with their generated parts filled in
 //
-// A page is a Markdown file in docs/ that starts with front matter (title, summary, order, section).
+// A page is a Markdown file in docs/ that starts with front matter: title, summary, order, section, and
+// for the new pages kind (story or reference), becomes (whom the reader becomes), says (what posting
+// it says about them) and face (the example whose picture is the page's).
 // Generated parts are written in a page as HTML comments, so the file still reads well on GitHub:
 //   <!-- command: data -->   that command's entry, from src/engine/commands.ts
 //   <!-- steps -->           the /compute steps, from src/engine/compute.ts
@@ -13,8 +15,9 @@
 //   <!-- mcp-instructions --> the MCP server's instructions, as an agent receives them
 //   <!-- cli: publish -->    that CLI command's usage lines, from `tinking --help`
 //   <!-- cli-help -->        the whole of `tinking --help`
-// A ```field block is a live example (src/docs/field-block.ts); ```field error marks one whose
-// point is an error on a Tink. A ```mcp block is a list of MCP tool calls, one a line
+// A ```field block is a live example (src/docs/field-block.ts); ```field <name> gives it an address of
+// its own (/docs/<page>/<name>/); ```field <name> error marks one whose point is an error on a Tink.
+// Pictures in examples are the docs' own, in docs/art/, written as https://tinking.app/docs/art/<file>. A ```mcp block is a list of MCP tool calls, one a line
 // (`field_read {"field":"main"}`), run against a fresh Field; the build adds each real reply.
 import * as esbuild from "esbuild";
 import { execFileSync } from "node:child_process";
@@ -62,7 +65,11 @@ export function readPages() {
       if (m) meta[m[1]] = m[2].trim();
     }
     const slug = f === "README.md" ? "" : f.replace(/\.md$/, "");
-    pages.push({ file: `docs/${f}`, slug, title: meta.title, summary: meta.summary, order: Number(meta.order), section: meta.section ?? "", body: raw.slice(fm[0].length) });
+    pages.push({
+      file: `docs/${f}`, slug, title: meta.title, summary: meta.summary, order: Number(meta.order), section: meta.section ?? "",
+      kind: meta.kind ?? "story", becomes: meta.becomes ?? "", says: meta.says ?? "", face: meta.face ?? "", short: meta.short ?? "",
+      body: raw.slice(fm[0].length),
+    });
   }
   return pages.sort((a, b) => a.order - b.order);
 }
@@ -84,6 +91,15 @@ function fences(body) {
 }
 
 // ---------------------------------------------------------------- examples
+/** A ```field fence's words: its name (its address) and whether its point is an error. */
+export function exampleInfo(info, n) {
+  const words = info.split(/\s+/).filter(Boolean);
+  const error = words.includes("error");
+  const name = words.find((w) => w !== "error");
+  return { error, name: name ?? `example-${n}`, named: Boolean(name) };
+}
+const ART_DIR = path.join(docsDir, "art");
+const ART_URL = /https:\/\/tinking\.app\/docs\/art\/([A-Za-z0-9._-]+)/g;
 const store = new ex.FieldStore("/docs-check");
 let exampleNo = 0;
 async function runExample(text, page) {
@@ -119,14 +135,28 @@ async function check(pages, refs) {
     if (!p.title || !p.summary || !Number.isFinite(p.order)) problems.push(`${p.file}: front matter needs title, summary and order`);
     const raw = fs.readFileSync(path.join(root, p.file), "utf8");
     for (const b of BANNED) if (b.test(raw)) problems.push(`${p.file}: a word that must not be in this repo (${b})`);
-    if (/\b(simply|powerful)\b/i.test(p.body.replace(/```[\s\S]*?```/g, ""))) problems.push(`${p.file}: "simply" or "powerful" (house style)`);
+    const prose = p.body.replace(/^(`{3,})[\s\S]*?^\1\s*$/gm, "").replace(/`[^`\n]*`/g, "");
+    if (/\b(simply|powerful|seamless(ly)?|effortless(ly)?|supercharge|unleash|game-?changer)\b/i.test(prose)) problems.push(`${p.file}: a word the docs do not use (simply, powerful, seamless, effortless, supercharge, unleash, game-changer)`);
+    if (p.kind === "story" && /!(\s|$)/.test(prose.replace(/!\[|<!--[\s\S]*?-->/g, ""))) problems.push(`${p.file}: an exclamation mark (house style: none)`);
+    if (!["story", "reference"].includes(p.kind)) problems.push(`${p.file}: kind is story or reference, not ${p.kind}`);
+    const names = new Set();
+    let n = 0;
+    for (const f of fences(p.body)) {
+      if (f.lang !== "field") continue;
+      const info = exampleInfo(f.info, ++n);
+      if (names.has(info.name)) problems.push(`${where(p, f.line)}: two examples are named ${info.name}`);
+      if (info.named && !/^[a-z0-9][a-z0-9-]{1,40}$/.test(info.name)) problems.push(`${where(p, f.line)}: "${info.name}" is not a usable example name (lower-case letters, digits, dashes)`);
+      names.add(info.name);
+      for (const m of f.text.matchAll(ART_URL)) if (!fs.existsSync(path.join(ART_DIR, m[1]))) problems.push(`${where(p, f.line)}: docs/art/${m[1]} is missing`);
+    }
+    if (p.face && !names.has(p.face)) problems.push(`${p.file}: face names ${p.face}, which is not an example on the page`);
     for (const m of p.body.matchAll(/<!-- (command|tool|cli): ([^ ]+) -->/g)) seen[m[1]].add(m[2]);
     for (const f of fences(p.body)) {
       if (f.lang !== "field") continue;
       examples++;
       try {
         const { problems: bad } = await runExample(f.text, p);
-        const wantsError = /\berror\b/.test(f.info);
+        const wantsError = exampleInfo(f.info, 0).error;
         if (bad.length && !wantsError) problems.push(`${where(p, f.line)}: the example has errors: ${bad.join(" | ")}`);
         if (!bad.length && wantsError) problems.push(`${where(p, f.line)}: marked "field error" but nothing in it is an error`);
       } catch (e) {
@@ -304,16 +334,19 @@ async function buildModel(pages, refs) {
     repo: "https://github.com/bushibuilds/tinking",
     pages: pages.map((p) => ({
       slug: p.slug, file: p.file, title: p.title, summary: p.summary, order: p.order, section: p.section, md: p.md,
-      examples: fences(p.md).filter((f) => f.lang === "field").map((f) => {
+      kind: p.kind, becomes: p.becomes, says: p.says, face: p.face, short: p.short,
+      examples: fences(p.md).filter((f) => f.lang === "field").map((f, k) => {
         const block = ex.parseFieldBlock(f.text);
         const size = (narrow) => {
           const r = ex.blockToFieldFile(block, { title: p.title, widthOf: ex.drawnWidth, narrow });
           return { w: Math.round(r.width), h: Math.round(r.height) };
         };
         const kinds = block.cards.map((c) => ex.parseCard(c.text));
+        const info = exampleInfo(f.info, k + 1);
         return {
-          src: f.text, info: f.info, title: p.title,
-          file: ex.blockToFieldFile(block, { title: `${p.title} (from the docs)`, widthOf: ex.drawnWidth }).file,
+          src: f.text, info: f.info, name: info.name, named: info.named, error: info.error, title: block.title ?? "", backdrop: block.backdrop ?? null,
+          tinks: block.cards.length,
+          file: ex.blockToFieldFile(block, { title: block.title ?? p.title, widthOf: ex.drawnWidth }).file,
           wide: size(false), narrow: size(true),
           computer: kinds.some((k) => ["agent", "chat", "shell"].includes(k.kind) || (k.kind === "data" && k.dataFile)),
         };

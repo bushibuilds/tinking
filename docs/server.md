@@ -3,6 +3,7 @@ title: Run a server
 summary: Keep a machine that stays on running the /ai and /sh Tinks of your thoughts on tinking.app, with no screen, and keep it in a box.
 order: 54
 section: Reference
+kind: reference
 ---
 
 # Run a server

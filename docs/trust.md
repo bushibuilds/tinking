@@ -3,6 +3,7 @@ title: Trust
 summary: Who wrote each Tink, why nothing an AI or another person writes runs until you adopt it, and what an AI is told about words you did not write.
 order: 50
 section: Reference
+kind: reference
 ---
 
 # Trust

@@ -1,7 +1,7 @@
 ---
 title: Free and Plus
 summary: The free plan has unlimited Tinks and thoughts and 1 GB of files. Tinking Plus adds room for files.
-order: 14
+order: 15
 section: Start
 ---
 

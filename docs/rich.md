@@ -2,7 +2,7 @@
 title: Kinds of Tinks
 summary: A Tink is plain text. Its first line decides what it is: a note, a picture, a map, a table, a sum, a question for an AI.
 order: 20
-section: Make things
+section: Make
 ---
 
 # Kinds of Tinks

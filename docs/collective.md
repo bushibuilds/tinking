@@ -1,7 +1,7 @@
 ---
 title: Wander the Collective
 summary: The home page of everyone's public thoughts. Now, Following, Collections, search, the dice, re-tinking a Tink, following its path, a thought's Story, and your taste.
-order: 12
+order: 13
 section: Start
 ---
 

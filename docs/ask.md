@@ -2,7 +2,7 @@
 title: /ask
 summary: A Tink that asks a person a question and waits. Pick an option or type an answer; the answer flows on.
 order: 25
-section: Tinks that work
+section: Make it work
 ---
 
 # /ask

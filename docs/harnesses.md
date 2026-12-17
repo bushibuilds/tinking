@@ -2,7 +2,7 @@
 title: Claude Code, Codex and Antigravity
 summary: /claude, /codex and /agy run an AI Tink on one program you have installed; this is what each is started with.
 order: 33
-section: Your AI
+section: With your AI
 ---
 
 # Claude Code, Codex and Antigravity
