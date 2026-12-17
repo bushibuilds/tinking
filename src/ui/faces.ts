@@ -3,7 +3,7 @@
 import type { Face } from "../engine/face.js";
 import { h } from "./kit.js";
 
-const MARK: Partial<Record<Face["kind"], string>> = { sound: "♪", video: "▶", file: "▤" };
+const MARK: Partial<Record<Face["kind"], string>> = { picture: "▣", sound: "♪", video: "▶", file: "▤" };
 
 /** A face as one element: [picture or mark] words. `src` is the picture's address, when it has one. */
 export function faceEl(face: Face, src: string | null, cls = "tk-face"): HTMLElement {

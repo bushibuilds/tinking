@@ -472,6 +472,8 @@ export interface RenderHandlers {
   onOpenLightbox: (src: string, caption: string) => void;
   onOpenDocPreview: (att: AttachmentItem, downloadUrl: string | null) => void;
   onMediaLayoutChange?: (cardId: string) => void;
+  /** The owner puts a file that never arrived into its Tink again (absent where nothing may be changed). */
+  onAddAgain?: (cardId: string, att: AttachmentItem) => void;
   onCancelCard: (cardId: string) => void;
   onRunCard: (cardId: string) => void;
   onResetSession: (cardId: string) => void;
@@ -2682,6 +2684,27 @@ function keepVideos(old: HTMLElement, el: HTMLElement): void {
   }
 }
 
+/**
+ * A picture, sound, clip or file the Tink names that never arrived. Its owner reads so, with Add it again (a file
+ * picked goes into the same Tink, in the same place and size); anyone else sees a quiet empty face.
+ */
+function notArrived(card: Card, att: AttachmentItem, handlers: RenderHandlers): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "fw-media fw-gone";
+  if (!handlers.onAddAgain || (LIVE && isMember())) return wrap;
+  const what = att.kind === "image" ? "picture" : att.kind === "video" ? "clip" : att.kind === "audio" ? "sound" : "file";
+  const again = document.createElement("button");
+  again.type = "button";
+  again.className = "mini-btn";
+  again.textContent = "Add it again";
+  again.addEventListener("click", (e) => (e.stopPropagation(), handlers.onAddAgain!(card.id, att)));
+  const say = document.createElement("p");
+  say.className = "fw-missing";
+  say.textContent = `This ${what} didn't arrive.`;
+  wrap.append(say, again);
+  return wrap;
+}
+
 function mediaImg(cls: string, src: string, alt: string, card: Card, handlers: RenderHandlers): HTMLImageElement {
   const img = document.createElement("img");
   img.className = cls;
@@ -3197,13 +3220,18 @@ function renderMediaSegments(
   for (const att of attachments) {
     const is3dAtt = att.kind === "model3d" || /\.(?:glb|gltf)$/i.test(att.name);
     if (framelessMediaOnly && att.kind !== "image" && att.kind !== "video" && !is3dAtt) continue;
+    const before = stack.childElementCount;
+    queueMicrotask(() => {
+      // A file the Tink names that never arrived (its address answers nothing): the calm state, not a broken picture.
+      for (const seg of [stack.children[before]].filter(Boolean) as HTMLElement[]) {
+        const m = seg.querySelector("img.fw-media-img, video, audio");
+        m?.addEventListener("error", () => seg.isConnected && seg.replaceWith(notArrived(card, att, handlers)), { once: true });
+      }
+    });
     const url = handlers.resolveAssetUrl(att.assetId);
 
     if (att.missing) {
-      const wrap = document.createElement("div");
-      wrap.className = "fw-media";
-      wrap.innerHTML = `<div class="fw-missing">${att.kind === "image" ? "picture" : att.kind === "video" ? "video" : "file"} not included</div>`;
-      stack.appendChild(wrap);
+      stack.appendChild(notArrived(card, att, handlers));
     } else if (att.kind === "image" || att.kind === "video") {
       if (!url) {
         const wrap = document.createElement("div");

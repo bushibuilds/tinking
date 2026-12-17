@@ -31,7 +31,8 @@ import type {
   WireSide,
 } from "../types.js";
 import { plainLine } from "../engine/headline.js";
-import { faceLabel, faceOf, faceWords, type Face } from "../engine/face.js";
+import { chosenName, faceLabel, faceOf, faceWords, type Face } from "../engine/face.js";
+const FACE_KIND: Partial<Record<Face["kind"], string>> = { picture: "Picture", sound: "Sound", video: "Video", file: "File" };
 import { faceEl } from "./faces.js";
 import {
   WIRE_BADGE_MAP,
@@ -1043,6 +1044,30 @@ setGlbSource(() => transport.readPageScript("glb.js"));
 
 // ---- Render Pipeline ----
 const renderHandlers: RenderHandlers = {
+  onAddAgain(cardId, att) {
+    // A file the Tink names that never arrived: the one picked goes into the same Tink, where the old one was.
+    const pick = h("input", { type: "file", accept: { image: "image/*", video: "video/*", audio: "audio/*" }[att.kind as string] ?? "" }) as HTMLInputElement;
+    pick.addEventListener("change", async () => {
+      const f = pick.files?.[0], was = spatialIndex.cardById.get(cardId);
+      if (!f || !was) return;
+      try {
+        const snap = await transport.uploadAsset({ field: currentField, filename: f.name, mimeType: f.type || att.mimeType, base64Data: await fileToBase64(f), cardId });
+        const now = snap?.doc.cards.find((c) => c.id === cardId)?.meta?.attachments ?? [];
+        const got = now.find((a) => !was.meta?.attachments?.some((b) => b.assetId === a.assetId));
+        if (!got) return;
+        const old = `[[file:assets/${att.assetId}]]`, neu = `[[file:assets/${got.assetId}]]`;
+        await transport.sync(withClientRev({ action: "put_card", field: currentField, card: {
+          id: cardId, x: was.x, y: was.y, w: was.w, h: was.h,
+          text: was.text.includes(old) ? was.text.split(old).join(neu) : `${was.text}\n${neu}`.trim(),
+          meta: { attachments: (was.meta?.attachments ?? []).map((a) => (a.assetId === att.assetId ? got : a)) },
+        } }));
+        showToast("Added.");
+      } catch (e) {
+        showToast(plainError(e));
+      }
+    });
+    pick.click();
+  },
   resolveAssetUrl(assetId) {
     return transport.getAssetUrl(assetId);
   },
@@ -6421,7 +6446,7 @@ async function createFieldPortalCard(
 function snippetFace(text: string, local: boolean): Face {
   const m = local ? /\[\[file:assets\/([^\]]+\.(?:png|jpe?g|gif|webp|avif))\]\]/i.exec(text) : null;
   const words = faceWords(text).replace(/\s+/g, " ").trim();
-  return { kind: m ? "picture" : "text", words: words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words || "Tink", ...(m ? { assetId: m[1] } : {}) };
+  return { kind: m ? "picture" : "text", words: words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words || (m ? "Picture" : "Tink"), ...(m ? { assetId: m[1] } : {}) };
 }
 
 /** A dialog with a search field and a list (the Re-tink and thought pickers). */
@@ -6572,7 +6597,7 @@ function openRetinkHere(draftSpot?: { x: number; y: number }): void {
     const q = input.value.trim();
     list.replaceChildren(...(hits ?? []).slice(0, 40).map((it) => {
       const where = it.field === currentField ? "In this thought" : __SITE__ && LIVE ? "In another thought" : `In ${faceById(it.field).words}`;
-      return faceRow(it.face, it.face.assetId ? transport.getAssetUrl(it.face.assetId) : null, where, () => void land(it));
+      return faceRow(it.face, it.face.assetId ? (it.face.assetId.startsWith("/") ? it.face.assetId : transport.getAssetUrl(it.face.assetId)) : null, where, () => void land(it));
     }));
     if (!list.childElementCount) list.append(h("div", { class: "menu-empty", text: !q ? "Type to find a Tink in your thoughts." : hits ? "Nothing matches. Try other words." : "Searching…" }));
   };
@@ -6589,7 +6614,11 @@ function openRetinkHere(draftSpot?: { x: number; y: number }): void {
         for (const raw of (j.results ?? j.tinks ?? j.items ?? []) as Array<Record<string, unknown>>) {
           const text = typeof raw?.text === "string" ? raw.text : typeof raw?.line === "string" ? raw.line : "";
           if (!text.trim() || typeof raw.cardId !== "string" || typeof raw.field !== "string") continue;
-          hits.push({ handle: typeof raw.handle === "string" ? raw.handle : undefined, field: raw.field, cardId: raw.cardId, text, face: snippetFace(text, false),
+          const kind = ({ img: "picture", audio: "sound", video: "video" } as Record<string, Face["kind"]>)[String(raw.kind)] ?? "text";
+          const media = typeof raw.mediaUrl === "string" && /^\/(?!\/)/.test(raw.mediaUrl) ? raw.mediaUrl : "";
+          const words = snippetFace(text, false).words;
+          const face: Face = kind === "text" ? snippetFace(text, false) : { kind, words: words === "Tink" || !chosenName(words) ? FACE_KIND[kind]! : words, ...(kind === "picture" && media ? { assetId: media } : {}) };
+          hits.push({ handle: typeof raw.handle === "string" ? raw.handle : undefined, field: raw.field, cardId: raw.cardId, text, face,
             color: CARD_COLORS.includes(raw.color as CardColor) ? (raw.color as CardColor) : undefined, textStyle: cleanTextStyle(raw.textStyle) });
         }
       } else {
@@ -8433,10 +8462,12 @@ function openShortcuts(): void {
 let palette: HTMLDialogElement | null = null;
 
 /** A Tink's face in the results: its picture when it has one. */
-function paletteFace(id: string): HTMLElement | null {
-  const a = spatialIndex.cardById.get(id)?.meta?.attachments?.find((x) => x.mimeType.startsWith("image/"));
-  const src = a && transport.getAssetUrl(a.assetId);
-  return src ? h("img", { class: "palette-face", src, alt: "", loading: "lazy" }) : null;
+/** A search line as a face: this thought's Tinks by their own face, others' by the line (a picture shown small, a mark for a sound, clip or file). */
+function hitFace(r: { field: string; cardId: string; snippet: string }): { face: Face; el: HTMLElement } {
+  const own = r.field === currentField ? spatialIndex.cardById.get(r.cardId) : undefined;
+  const face = own ? faceOf(own) : snippetFace(r.snippet, !__SITE__);
+  const words = face.kind === "text" ? { ...face, words: faceWords(r.snippet).replace(/\s+/g, " ").trim().slice(0, 90) || face.words } : face;
+  return { face: words, el: faceEl(words, words.assetId ? transport.getAssetUrl(words.assetId) : null) };
 }
 
 function openPalette(): void {
@@ -8472,7 +8503,7 @@ function openPalette(): void {
   };
   const go = (run: () => void) => (dlg.close(), run());
   const addRow = (label: string, run: () => void, face: HTMLElement | null = null, sub = "") => {
-    const el = h("div", { class: "palette-row", role: "option", id: `pal-${rows.length}` }, face, h("span", { class: "palette-label", text: label }), sub ? h("span", { class: "palette-sub", text: sub }) : null);
+    const el = h("div", { class: "palette-row", role: "option", id: `pal-${rows.length}` }, face ?? h("span", { class: "palette-label", text: label }), sub ? h("span", { class: "palette-sub", text: sub }) : null);
     const i = rows.length;
     el.addEventListener("click", () => go(run));
     el.addEventListener("pointermove", () => active !== i && setActive(i));
@@ -8490,7 +8521,7 @@ function openPalette(): void {
     const here = shown.filter((r) => r.field === currentField);
     if (here.length) {
       section("In this thought");
-      for (const r of here) addRow(r.snippet, () => centerOn(r.x, r.y, r.cardId), paletteFace(r.cardId));
+      for (const r of here) addRow(r.snippet, () => centerOn(r.x, r.y, r.cardId), hitFace(r).el);
     }
     // Other thoughts: by their faces (on a cloud thought, the account's), then where a Tink matches.
     const named = __SITE__ && LIVE
@@ -8500,7 +8531,7 @@ function openPalette(): void {
       title: r.snippet,
       sub: __SITE__ && LIVE ? "" : faceById(r.field).words,
       run: () => ((pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y }), switchField(r.field)),
-      face: null as HTMLElement | null,
+      face: hitFace(r).el as HTMLElement | null,
     }));
     if (named.length + elsewhere.length) {
       section("Other thoughts");
@@ -8521,7 +8552,7 @@ function openPalette(): void {
       : Promise.resolve([...spatialIndex.cardById.values()].filter((c) => c.text.toLowerCase().includes(ql)).slice(0, 20).map((c) => ({ field: currentField, cardId: c.id, x: c.x, y: c.y, snippet: c.text })));
     void ask.then((res) => {
       if (n !== seq || palette !== dlg) return;
-      hits = res.map((r) => ({ ...r, snippet: faceWords(r.snippet || "").replace(/\s+/g, " ").trim().slice(0, 90) || "Tink" }));
+      hits = res.map((r) => ({ ...r, snippet: r.snippet || "" }));
       hitsFor = ql;
       render();
     }, () => {});

@@ -12,6 +12,8 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
+import * as zlib from "node:zlib";
+import { createHash } from "node:crypto";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const PORT = Number(process.env.VIEW_PORT) || 8412;
@@ -51,7 +53,44 @@ const wires = [
   wire("from-n", "n", "h", { fromSide: "right", toSide: "top" }), wire("curve", "w", "far", { fromSide: "bottom", toSide: "left" }),
   wire("bent", "h", "far"), wire("back", "e", "h", { kind: "yes" }),
 ];
+// ---- K: faces in search, and files that never arrived ----
+function png(w: number, h: number): Buffer {
+  const crc = (buf: Buffer) => {
+    let c = ~0;
+    for (const b of buf) {
+      c ^= b;
+      for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+    }
+    return ~c >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4), sum = Buffer.alloc(4), td = Buffer.concat([Buffer.from(type), data]);
+    len.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, sum]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw.set([(x * 3) % 256, (y * 2) % 256, 160], y * (w * 3 + 1) + 1 + x * 3);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+const PIC = png(120, 90);
+const PIC_ID = `${createHash("sha256").update(PIC).digest("hex").slice(0, 10)}-image.png`;
+const GONE_ID = "0123456789-image.png", GONE_SOUND = "abcdef0123-recording.webm";
+const att = (assetId: string, name: string, mimeType: string, kind: string) => ({ assetId, name, mimeType, sizeBytes: 1000, kind, createdAt: "2026-12-13T00:00:00.000Z" });
+const faces = [
+  { ...spot("k-pic", 0, 0, `image.png\n[[file:assets/${PIC_ID}]]`), h: 210, meta: { attachments: [att(PIC_ID, "image.png", "image/png", "image")] } },
+  { ...spot("k-words", 400, 0, `Beach day\n[[file:assets/${PIC_ID}]]`), h: 210, meta: { attachments: [att(PIC_ID, "image.png", "image/png", "image")] } },
+  { ...spot("k-gone", 0, 400, `[[file:assets/${GONE_ID}]]`), h: 210, meta: { attachments: [att(GONE_ID, "image.png", "image/png", "image")] } },
+  { ...spot("k-sound", 400, 400, `Morning birds\n[[file:assets/${GONE_SOUND}]]`), meta: { attachments: [att(GONE_SOUND, "recording.webm", "audio/webm", "audio")] } },
+];
+const FILES: Record<string, Buffer> = { [PIC_ID]: PIC };
 const FIELDS: Record<string, { cards: unknown[] } & Record<string, unknown>> = {
+  faces: { published: 1, name: "faces", title: "Faces", cards: faces, boxes: [], wires: [] },
   words: { published: 1, name: "words", title: "Words", cards: words, boxes: [], wires: [] },
   wires: { published: 1, name: "wires", title: "Wires", cards: hub, boxes: [], wires },
 };
@@ -68,6 +107,17 @@ function serve(siteDir: string) {
     if (m && FIELDS[m[1]!]) {
       res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
       res.end(JSON.stringify({ field: FIELDS[m[1]!], by: "tink", listed: true, publishedAt: "2026-12-10T00:00:00Z", updatedAt: "2026-12-10T00:00:00Z" }));
+      return;
+    }
+    if (p.startsWith("/frame/")) {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html><title>frame</title><iframe src="/app/#view=@tink/${p.slice(7)}" style="width:1200px;height:760px;border:0"></iframe>`);
+      return;
+    }
+    const fm = /^\/api\/f\/tink\/[a-z0-9-]+\/files\/([^/]+)$/.exec(p);
+    if (fm && FILES[decodeURIComponent(fm[1]!)]) {
+      res.writeHead(200, { "content-type": "image/png", "access-control-allow-origin": "*" });
+      res.end(FILES[decodeURIComponent(fm[1]!)]);
       return;
     }
     res.writeHead(404, { "content-type": "text/plain" });
@@ -315,6 +365,44 @@ describe("the thought view, in a browser", { skip: BROWSER ? false : "no Chromiu
     await js(`document.querySelectorAll("#wire-layer .wire-group").forEach((g) => g.classList.add("selected"))`);
     checkHeads(await js(HEADS_JS), "selected");
     await shot("J-wires");
+  });
+
+  it("K1. search shows a picture small with its words, never a file name nobody chose", async () => {
+    await openApp("faces", 1280, 800);
+    const rowsFor = async (q: string) => {
+      await js(`(() => { document.getElementById("btn-search").click(); const i = document.querySelector(".palette-input"); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event("input")); })()`);
+      await until(`document.querySelectorAll(".palette-row").length > 0`, `results for ${q}`);
+      await sleep(400);
+      const rows = await js<Array<{ text: string; pic: boolean; mark: string }>>(`[...document.querySelectorAll(".palette-row")].map((r) => { const i = r.querySelector("img"); return { text: r.textContent, pic: Boolean(i && i.complete && i.naturalWidth > 0), mark: r.querySelector(".tk-face-m")?.textContent ?? "" }; })`);
+      await shot(`K-search-${q}`);
+      await js(`document.querySelector("dialog.palette").close()`);
+      await sleep(300);
+      return rows;
+    };
+    const beach = await rowsFor("beach");
+    assert.deepEqual(beach.map((r) => [r.text, r.pic]), [["Beach day", true]], "a picture small, with its words");
+    const pic = await rowsFor("image");
+    assert.ok(pic.length >= 1, "the picture Tink is found");
+    for (const r of pic) assert.doesNotMatch(r.text, /\.png|image/i, `no file name nobody chose (${r.text})`);
+    assert.ok(pic.some((r) => r.text === "Picture" && r.pic), `a picture with no words of its own reads Picture (${JSON.stringify(pic)})`);
+    const bird = await rowsFor("birds");
+    assert.deepEqual(bird.map((r) => [r.text.replace(r.mark, ""), r.mark]), [["Morning birds", "♪"]], "a sound has its own small face");
+  });
+
+  it("K2. a file the Tink names that never arrived: a calm state; Add it again for the owner, a quiet face for a visitor", async () => {
+    await openApp("faces", 1280, 800);
+    await until(`document.querySelectorAll(".fw-gone").length === 2`, "two files that did not arrive");
+    const said = await js<string[]>(`[...document.querySelectorAll(".fw-gone")].map((g) => g.closest(".field-card").dataset.cardId + ": " + g.textContent)`);
+    assert.deepEqual(said.sort(), ["k-gone: This picture didn't arrive.Add it again", "k-sound: This sound didn't arrive.Add it again"]);
+    assert.equal(await js(`document.querySelectorAll('[data-card-id="k-gone"] img').length`), 0, "no broken picture");
+    await fit();
+    await shot("K-gone-owner");
+    // A visitor: the shared view.
+    await send("Page.navigate", { url: `${ORIGIN}/frame/faces` });
+    const inView = (x: string) => `(() => { const document = window.frames[0]?.document; if (!document) return null; return ${x}; })()`;
+    await until(inView(`document.querySelectorAll(".field-card").length === ${faces.length} && document.querySelectorAll(".fw-gone").length === 2`), "the shared view");
+    assert.equal(await js(inView(`[...document.querySelectorAll(".fw-gone")].map((g) => g.textContent).join("")`)), "", "a quiet empty face, no words, no button");
+    assert.equal(await js(inView(`document.querySelectorAll('[data-card-id="k-gone"] img').length`)), 0, "no broken picture for a visitor either");
   });
 
   it("E2. after a resize and a new text size, the words still fit; nothing moved", async () => {

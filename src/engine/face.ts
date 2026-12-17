@@ -38,11 +38,22 @@ export function readableName(name: string | undefined): string {
     .trim();
 }
 
+/**
+ * A name a camera, a phone or a paste gave a file, not a person: "image", "IMG 1234", "Screenshot 2026 12 13 at
+ * 10.22.33", "PXL 20261213", a number. Read as no words at all: a face never shows a file name nobody chose.
+ */
+const GIVEN = /^(?:image|img|photo|picture|pic|pxl|dsc[nf]?|dcim|mvimg|vid|screenshot|screen ?shot|screen recording|pasted(?: image| file)?|clipboard|untitled|blob|file|download|audio|sound|recording|voice(?: memo| note)?|video|movie|clip|scan|document|doc|attachment|wa|signal|whatsapp image)?[\s\d_.:()+-]*(?:at[\s\d_.:apm-]*)?$/i;
+/** A file's name as words, or "" when no person chose it. */
+export function chosenName(name: string | undefined): string {
+  const r = readableName(name);
+  return GIVEN.test(r) ? "" : r;
+}
+
 const cut = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 /** Any text with its file tokens as readable names: a search line, a snippet. */
 export function faceWords(text: string): string {
-  return text.replace(/\[\[(?:file|asset):(?:assets\/)?([^\]]{0,300})\]\]/gi, (_m, n: string) => readableName(n)).replace(TOKEN, " ");
+  return text.replace(/\[\[(?:file|asset):(?:assets\/)?([^\]]{0,300})\]\]/gi, (_m, n: string) => chosenName(n)).replace(TOKEN, " ");
 }
 
 /** The first line of words a person would read (no file token, no command word alone). */
@@ -59,15 +70,17 @@ function firstWords(text: string): string {
 export function faceOf(card: FaceCard | null | undefined): Face {
   if (!card) return { kind: "empty", words: "Empty Tink" };
   const ts = card.meta?.textStyle;
-  const att = (card.meta?.attachments ?? []).find((a) => a && !a.missing && typeof a.assetId === "string");
+  const all = (card.meta?.attachments ?? []).filter((a) => a && typeof a.assetId === "string");
+  // One that never arrived still says what kind of Tink it is; it shows no picture.
+  const att = all.find((a) => !a.missing) ?? all[0];
   const words = firstWords(String(card.text || ""));
   if (att) {
     const kind = KIND[att.kind || ""] ?? (/^image\//.test(att.mimeType || "") ? "picture" : /^audio\//.test(att.mimeType || "") ? "sound" : /^video\//.test(att.mimeType || "") ? "video" : "file");
     const about = kind === "picture" && att.about ? att.about.split(" · ")[0]!.trim() : "";
     // A line that is only the file's own name (as an upload writes it) is not words of the Tink's.
     const own = words && [att.name, att.originalName].some((n) => n && n.toLowerCase() === words.toLowerCase()) ? "" : words;
-    const name = own || about || readableName(att.originalName || att.name || att.assetId);
-    return { kind, words: cut(name || fallback(card.id)), assetId: att.assetId, ...(ts ? { textStyle: ts } : {}) };
+    const name = own && !GIVEN.test(readableName(own)) ? own : about || chosenName(att.originalName || att.name);
+    return { kind, words: cut(name || PREFIX[kind]!), ...(att.missing ? {} : { assetId: att.assetId }), ...(ts ? { textStyle: ts } : {}) };
   }
   if (words) return { kind: "text", words: cut(words), ...(ts ? { textStyle: ts } : {}) };
   return String(card.text || "").trim() ? { kind: "text", words: fallback(card.id) } : { kind: "empty", words: "Empty Tink" };

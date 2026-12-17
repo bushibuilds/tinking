@@ -245,6 +245,7 @@ export function lockHandlers(hd: RenderHandlers): void {
     "onChatDropCard", "onChatClear", "onChatFocus", "onChatEditTitle", "onToggleImageFrame", "onDropAgentAnswer",
     "onSaveAudioTranscript", "onCreatePdfQuoteCard", "onAddLinkedPdf", "onInstall",
   ]) k[name] = no;
+  delete hd.onAddAgain;
   hd.onEnterField = (to) => {
     if (!VIEW || !viewInfo.shared.has(to)) return;
     window.parent.postMessage({ tinking: "go", to: to.startsWith("@") ? `/${to}` : `/@${VIEW.h}/${to}` }, "*");

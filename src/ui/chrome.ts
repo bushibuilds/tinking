@@ -16,6 +16,7 @@ import type { AskOptions } from "./kit.js";
 import { arrowNav, clearable, h } from "./kit.js";
 import type { Visibility } from "./live.js";
 import type { FieldDocument } from "../types.js";
+import { faceOf } from "../engine/face.js";
 import type { LocalEngine } from "./transport.js";
 
 /** What the app lends this file (no import of app.ts). */
@@ -658,7 +659,8 @@ const write = (k: string, v: unknown) => {
     // Storage unavailable: asked again next time.
   }
 };
-type Where = Record<string, { h: string; f: string }>;
+/** Where a browser thought went; `missing`: the files that did not go up (the browser copy still has them). */
+type Where = Record<string, { h: string; f: string; missing?: string[] }>;
 let moving = false;
 const signInBack = (field: string) => `/signin?back=${enc(`/app/?field=${field}`)}`;
 const signedIn = () => (me && me.name ? me.name : null);
@@ -671,7 +673,10 @@ function keepRows(close: () => void): HTMLElement[] {
   const name = signedIn();
   if (!name) return [row(SIGNED_OUT_LINE, () => location.assign(signInBack(field)))];
   const was = read<Where>(KEPT, {})[field];
-  if (was && was.h === name) return [row("In your account: open it", () => location.assign(`/@${enc(was.h)}/${enc(was.f)}`))];
+  if (was && was.h === name) return [
+    row("In your account: open it", () => location.assign(`/@${enc(was.h)}/${enc(was.f)}`)),
+    ...(was.missing?.length ? [row(`Send ${was.missing.length === 1 ? "the missing file" : "the missing files"} again`, () => void sendAgain(field))] : []),
+  ];
   return [row("Move to my account", () => void moveNow(name, field))];
 }
 
@@ -713,29 +718,64 @@ async function moveOne(name: string, field: string): Promise<string> {
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
   }
-  let missed = 0;
-  for (const id of filesOf(doc)) {
-    try {
-      const url = k.assetUrl(id);
-      if (!url) throw new Error("not here");
-      const blob = await (await fetch(url)).blob();
-      const buf = await blob.arrayBuffer();
-      const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map((b) => b.toString(16).padStart(2, "0")).join("");
-      const r = await fetch(`/api/live/${enc(name)}/${enc(made.field)}/files/${enc(id)}`, { method: "PUT", body: buf, headers: { "content-type": blob.type || "application/octet-stream", "x-sha256": sha } });
-      if (!r.ok) throw new Error(String(r.status));
-    } catch {
-      missed++;
-    }
-  }
+  const missed = await sendFiles(name, made.field, filesOf(doc));
   const now = docOf(field);
-  if (missed || !now || now.revision !== doc.revision) {
+  if (missed.length || !now || now.revision !== doc.revision) {
     // Not a move: the browser copy stays (nothing is lost), and its menu opens the copy in the account.
-    write(KEPT, { ...read<Where>(KEPT, {}), [field]: { h: name, f: made.field } });
-    return missed ? `kept:${missed}` : "kept:0";
+    write(KEPT, { ...read<Where>(KEPT, {}), [field]: { h: name, f: made.field, ...(missed.length ? { missing: missed } : {}) } });
+    return missed.length ? `kept:${missed.length}` : "kept:0";
   }
   write(MOVED, { ...read<Where>(MOVED, {}), [field]: { h: name, f: made.field } });
   await k.engine.request("app_sync", { action: "delete_field", field });
   return "moved";
+}
+
+/** Puts these files of this browser into the cloud thought, each tried three times; returns the ones that did not go up. */
+async function sendFiles(name: string, to: string, ids: string[]): Promise<string[]> {
+  const missed: string[] = [];
+  for (const id of ids) {
+    for (let t = 0; ; t++) {
+      try {
+        const url = keepHost!.assetUrl(id);
+        if (!url) throw new Error("not here");
+        const blob = await (await fetch(url)).blob();
+        const buf = await blob.arrayBuffer();
+        const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map((b) => b.toString(16).padStart(2, "0")).join("");
+        const r = await fetch(`/api/live/${enc(name)}/${enc(to)}/files/${enc(id)}`, { method: "PUT", body: buf, headers: { "content-type": blob.type || "application/octet-stream", "x-sha256": sha } });
+        if (!r.ok) throw new Error(String(r.status));
+        break;
+      } catch {
+        if (t === 2) {
+          missed.push(id);
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 800 * (t + 1)));
+      }
+    }
+  }
+  return missed;
+}
+
+/** Which files did not go up, as a person knows them: "the picture “Beach day”", "a sound". */
+function missingWords(field: string, ids: string[]): string {
+  const doc = docOf(field);
+  const names = ids.slice(0, 3).map((id) => {
+    const card = doc?.cards.find((c) => c.meta?.attachments?.some((a) => a.assetId === id));
+    const face = faceOf(card ? { ...card, meta: { ...card.meta, attachments: card.meta!.attachments!.filter((a) => a.assetId === id) } } : null);
+    const what = { picture: "picture", sound: "sound", video: "clip" }[face.kind as string] ?? "file";
+    return face.words && face.words.toLowerCase() !== what ? `the ${what} “${face.words}”` : `a ${what}`;
+  });
+  return names.join(", ") + (ids.length > 3 ? ` and ${ids.length - 3} more` : "");
+}
+
+/** Its files that did not go up, sent again from this browser's copy. */
+async function sendAgain(field: string): Promise<void> {
+  const k = keepHost!, was = read<Where>(KEPT, {})[field];
+  if (!was?.missing?.length) return;
+  k.toast("Sending them again…");
+  const left = await sendFiles(was.h, was.f, was.missing);
+  write(KEPT, { ...read<Where>(KEPT, {}), [field]: { h: was.h, f: was.f, ...(left.length ? { missing: left } : {}) } });
+  k.toast(left.length ? `Still not sent: ${missingWords(field, left)}. They stay in this browser's copy; try again later from this menu.` : "Every file is in your account now.");
 }
 
 /** The ones that can move now: this browser's own Fields with something in them, not moved or kept already. */
@@ -770,23 +810,30 @@ async function moveAll(): Promise<void> {
   moving = true;
   const current = k.field();
   let movedN = 0, keptN = 0;
+  const keptFields: string[] = [];
   try {
     for (const { field } of todo) {
       const r = await moveOne(name, field);
       if (r === "moved") movedN++;
-      else if (r.startsWith("kept:")) keptN++;
+      else if (r.startsWith("kept:")) (keptN++, r !== "kept:0" && keptFields.push(field));
     }
   } finally {
     moving = false;
   }
   const parts = [
     movedN ? `Moved ${plural(movedN, "thought")} into your account.` : "",
-    keptN ? `${plural(keptN, "thought")} copied, but not every file came along: the browser copy stays.` : "",
+    keptN ? `${plural(keptN, "thought")} copied, but not every file came along. ${keptFields.map(keptLine).join(" ")}` : "",
   ].filter(Boolean);
   if (parts.length) k.toast(parts.join(" "));
   const there = read<Where>(MOVED, {})[current];
   // The open Field moved: it opens in the account. Else the page reads its Fields again (the list changed).
   window.setTimeout(() => (there ? location.replace(`/@${enc(there.h)}/${enc(there.f)}`) : movedN && location.reload()), parts.length ? 2500 : 0);
+}
+
+/** What did not go up, plainly: which files, that this browser's copy still has them, and where to try again. */
+function keptLine(field: string): string {
+  const ids = read<Where>(KEPT, {})[field]?.missing ?? [];
+  return `In your account, but ${missingWords(field, ids)} did not go up. This browser's copy still has ${ids.length === 1 ? "it" : "them"}: open it here and choose Send ${ids.length === 1 ? "the missing file" : "the missing files"} again in its menu (its name, at the top).`;
 }
 
 /** Move to my account, for one Field still in this browser. */
@@ -798,7 +845,7 @@ async function moveNow(name: string, field: string): Promise<void> {
     const to = read<Where>(MOVED, {})[field]!;
     return location.assign(`/@${enc(to.h)}/${enc(to.f)}`);
   }
-  if (r.startsWith("kept:")) return k.toast(r === "kept:0" ? "It changed while it moved: the browser copy stays, and a copy is in your account." : `Copied, but ${plural(Number(r.slice(5)), "file")} did not come along: the browser copy stays.`);
+  if (r.startsWith("kept:")) return k.toast(r === "kept:0" ? "It changed while it moved: the browser copy stays, and a copy is in your account." : keptLine(field));
   k.toast(r);
 }
 
