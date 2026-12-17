@@ -808,6 +808,14 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     await shot("story-view-390");
     await post(null);
     await until(`${ids} === "a,b,c"`, "now again");
+    // An empty story draws nothing here, but its panel lies over the frame: the walk pill gives way all the same.
+    const pill = `getComputedStyle(${F}.getElementById("pill-top-right")).visibility`;
+    assert.equal(await js(pill), "visible", "the walk pill, before");
+    await post({ empty: true });
+    await until(`${pill} === "hidden"`, "the walk pill hides under an empty story");
+    assert.equal(await js(ids), "a,b,c", "an empty story changes nothing drawn");
+    await post(null);
+    await until(`${pill} === "visible"`, "and is back when it closes");
     assert.deepEqual(errors, [], "no error on the page");
   });
 
