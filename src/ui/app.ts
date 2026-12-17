@@ -1089,59 +1089,61 @@ const renderHandlers: RenderHandlers = {
     if (hit) return hit;
     const xm = /^@([a-z0-9][a-z0-9-]{1,30})\/([a-z0-9][a-z0-9-]{0,79})$/.exec(targetField);
     if (xm) {
+      // The local app has no service to ask: an @handle/thought is a portal it shows as there.
       if (!__SITE__) {
         const localPv: FieldPortalPreview = { exists: true, field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] };
         fieldPreviewCache.set(targetField, localPv);
         return localPv;
-      }
-      if (!fieldPreviewPending.has(targetField)) {
-        fieldPreviewPending.add(targetField);
-        void fetch(`/api/f/${encodeURIComponent(xm[1]!)}/${encodeURIComponent(xm[2]!)}`, { credentials: "omit" })
-          .then(async (res) => {
-            if (!res.ok) throw new Error(String(res.status));
-            const j = (await res.json()) as { title?: string; cards?: Array<{ id: string; x: number; y: number; w: number; h: number; color?: string }>; boxes?: Array<{ id: string; x: number; y: number; w: number; h: number; color?: string }>; wires?: Array<{ fromId: string; toId: string }> };
-            const cards = Array.isArray(j.cards) ? j.cards : [];
-            const boxes = Array.isArray(j.boxes) ? j.boxes : [];
-            const wires = Array.isArray(j.wires) ? j.wires : [];
-            const byId = new Map<string, { x: number; y: number; w: number; h: number }>();
-            const miniNodes: FieldPortalPreview["miniNodes"] = [];
-            for (const b of boxes.slice(0, 40)) {
-              byId.set(b.id, b);
-              miniNodes.push({ x: b.x, y: b.y, w: b.w, h: b.h, color: b.color || "paper", isBox: true });
-            }
-            for (const c of cards.slice(0, 80)) {
-              byId.set(c.id, c);
-              miniNodes.push({ x: c.x, y: c.y, w: c.w, h: c.h, color: c.color || "paper" });
-            }
-            const miniWires: FieldPortalPreview["miniWires"] = [];
-            for (const w of wires.slice(0, 120)) {
-              const a = byId.get(w.fromId), b = byId.get(w.toId);
-              if (a && b) miniWires.push({ x1: a.x + a.w / 2, y1: a.y + a.h / 2, x2: b.x + b.w / 2, y2: b.y + b.h / 2 });
-            }
-            fieldPreviewCache.set(targetField, {
-              exists: true,
-              field: targetField,
-              title: `@${xm[1]}/${j.title || xm[2]}`,
-              cardCount: cards.length,
-              boxCount: boxes.length,
-              wireCount: wires.length,
-              miniNodes,
-              miniWires,
+      } else {
+        if (!fieldPreviewPending.has(targetField)) {
+          fieldPreviewPending.add(targetField);
+          void fetch(`/api/f/${encodeURIComponent(xm[1]!)}/${encodeURIComponent(xm[2]!)}`, { credentials: "omit" })
+            .then(async (res) => {
+              if (!res.ok) throw new Error(String(res.status));
+              const j = (await res.json()) as { title?: string; cards?: Array<{ id: string; x: number; y: number; w: number; h: number; color?: string }>; boxes?: Array<{ id: string; x: number; y: number; w: number; h: number; color?: string }>; wires?: Array<{ fromId: string; toId: string }> };
+              const cards = Array.isArray(j.cards) ? j.cards : [];
+              const boxes = Array.isArray(j.boxes) ? j.boxes : [];
+              const wires = Array.isArray(j.wires) ? j.wires : [];
+              const byId = new Map<string, { x: number; y: number; w: number; h: number }>();
+              const miniNodes: FieldPortalPreview["miniNodes"] = [];
+              for (const b of boxes.slice(0, 40)) {
+                byId.set(b.id, b);
+                miniNodes.push({ x: b.x, y: b.y, w: b.w, h: b.h, color: b.color || "paper", isBox: true });
+              }
+              for (const c of cards.slice(0, 80)) {
+                byId.set(c.id, c);
+                miniNodes.push({ x: c.x, y: c.y, w: c.w, h: c.h, color: c.color || "paper" });
+              }
+              const miniWires: FieldPortalPreview["miniWires"] = [];
+              for (const w of wires.slice(0, 120)) {
+                const a = byId.get(w.fromId), b = byId.get(w.toId);
+                if (a && b) miniWires.push({ x1: a.x + a.w / 2, y1: a.y + a.h / 2, x2: b.x + b.w / 2, y2: b.y + b.h / 2 });
+              }
+              fieldPreviewCache.set(targetField, {
+                exists: true,
+                field: targetField,
+                title: `@${xm[1]}/${j.title || xm[2]}`,
+                cardCount: cards.length,
+                boxCount: boxes.length,
+                wireCount: wires.length,
+                miniNodes,
+                miniWires,
+              });
+            })
+            .catch(() => {
+              // A thought only its owner reads: the count this browser saw when last in it (updateFieldButton).
+              const kept = readPref(`tinking:count:${targetField}`);
+              fieldPreviewCache.set(targetField, kept !== null
+                ? { exists: true, field: targetField, title: targetField, cardCount: Number(kept) || 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] }
+                : { exists: false, notShared: !(LIVE && !isMember() && xm[1] === LIVE.h), field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] });
+            })
+            .finally(() => {
+              fieldPreviewPending.delete(targetField);
+              renderAll();
             });
-          })
-          .catch(() => {
-            // A thought only its owner reads: the count this browser saw when last in it (updateFieldButton).
-            const kept = readPref(`tinking:count:${targetField}`);
-            fieldPreviewCache.set(targetField, kept !== null
-              ? { exists: true, field: targetField, title: targetField, cardCount: Number(kept) || 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] }
-              : { exists: false, notShared: !(LIVE && !isMember() && xm[1] === LIVE.h), field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] });
-          })
-          .finally(() => {
-            fieldPreviewPending.delete(targetField);
-            renderAll();
-          });
+        }
+        return null;
       }
-      return null;
     }
     if (!fieldPreviewPending.has(targetField)) {
       fieldPreviewPending.add(targetField);
@@ -3810,10 +3812,11 @@ function drawInkSel(): void {
     copy!.addEventListener("click", copyInk);
     del!.addEventListener("click", deleteSelection);
   }
-  const vr = viewport.getBoundingClientRect();
-  inkBar.style.left = `${Math.max(8, Math.min(vr.width - 300, camera.x + b.x * camera.zoom))}px`;
-  inkBar.style.top = `${Math.max(8, camera.y + b.y * camera.zoom - 52)}px`;
   if (!inkBar.isConnected) viewport.append(inkBar);
+  // Above the frame, inside the screen; below it when there is no room above.
+  const vw = viewport.clientWidth, bw = inkBar.offsetWidth, bh = inkBar.offsetHeight, top = camera.y + b.y * camera.zoom - bh - 14;
+  inkBar.style.left = `${Math.max(8, Math.min(vw - bw - 8, camera.x + b.x * camera.zoom))}px`;
+  inkBar.style.top = `${top < 60 ? camera.y + (b.y + b.h) * camera.zoom + 14 : top}px`;
 }
 
 /** Strokes changed at once: drawn now, sent as one change (one Undo). */
