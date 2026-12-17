@@ -36,6 +36,18 @@ Private keeps and private collection adds are never named; you see them only onc
 
 The **⋯** on a notification can **Turn off for this thought**. **Settings** → **Notifications** → **The bell counts** chooses **Everything**, **What waits for me** or **Nothing**.
 
+### On your phone or computer
+
+To be told on a phone or computer, tap **Tell me on this phone** (or **on this computer**) at the top of the Notifications page, then allow notifications when your browser asks. Nothing is asked before you tap. A notification says what the bell says; tap it to open the Tink. Several close together come as one ("3 new in Tinking"), at most one every few minutes, and none for what you have already seen.
+
+On an iPhone or iPad, add Tinking to your Home Screen first (**Share**, then **Add to Home Screen**), open it from there, and tap the row.
+
+**Settings** → **Notifications** shows whether this device is on, with **Turn off**. Signing out, **Sign out everywhere** and deleting your account turn it off too.
+
+### The weekly letter
+
+**Settings** → **Notifications** → **E-mail**: **Never** (the default) or **A short letter once a week**. The letter comes on Fridays, only once your e-mail address is confirmed and only when something happened: a few lines about your Tinks, with links, and up to three public thoughts to wander into. It has no pictures and no tracking. Every letter has a link to stop it, which works without signing in.
+
 ## Your profile
 
 Your profile is at `tinking.app/@name`. It shows your photo, name, a short bio and a website, with counts of **Thoughts**, **Followers** and **Following**, and your upvotes and re-tinks. Its tabs are **Public**, **Private** (only you see it), **Collections**, **Re-tinks** and **Upvoted**, each with a count.
@@ -68,7 +80,7 @@ Your picture at the top left (**Menu** when signed out) opens the menu, on every
 
 - **Photo, name, bio**.
 - **AI and computers**: your AI connections and computers.
-- **Notifications**: what the bell counts, and the thoughts you turned off.
+- **Notifications**: what the bell counts, the weekly letter, this phone or computer, and the thoughts you turned off.
 - **New thoughts**: start them **Private** or **Public**, and with **Others can add Tinks**.
 - **Blocked people**, with **Unblock**, and **Your taste** ([More like this, Less like this](collective.md#your-taste)).
 - **Plan**: your plan and how much of your storage is used ([Free and Plus](plus.md)).
