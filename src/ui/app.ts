@@ -114,6 +114,7 @@ import {
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
 import { IMPORT, OPEN, VIEW, VIEW_TOP, lockHandlers, runImport, runOpen, showViewMissing, startView, stopTween, tween, viewTheme } from "./view.js";
 import { LIVE, deleteLive, isMember, liveInfo, loadChrome } from "./live.js";
+import { cornerAt, drawInkSelection, growth, groupOf, inkBounds, moved as inkMoved, type Corner, type Rect as InkRect } from "./ink-select.js";
 import { noteTrail, trailBack, trailLabel } from "./trail.js";
 import type { ChromeApi } from "./chrome.js";
 import { phoneDock, type Dock } from "./phone-dock.js";
@@ -379,6 +380,14 @@ type DragState =
   | {
       kind: "erase_ink";
       erasedIds: Set<string>;
+    }
+  | {
+      /** Selected drawings (and Tinks with them): moved, grown from a corner, or a box drawn round them. */
+      kind: "ink";
+      mode: "tap" | "move" | "box" | Corner;
+      sx: number; sy: number; cx: number; cy: number;
+      orig: FieldStroke[]; cards: Array<{ id: string; x: number; y: number }>;
+      b: InkRect | null; tap?: string; shift: boolean; moved: boolean; now?: InkRect;
     };
 
 interface PendingStudioWire {
@@ -500,7 +509,7 @@ function worldToScreen(wx: number, wy: number): { x: number; y: number } {
 }
 
 function saveLocalCache(snap: EnrichedFieldSnapshot): void {
-  if (viewing) return;
+  if ((__SITE__ && viewing)) return;
   // The site build keeps its Fields in this browser already: no second copy.
   if (__SITE__ || snap.doc.cards.length > 1200) return;
   try {
@@ -1282,7 +1291,7 @@ const renderHandlers: RenderHandlers = {
     selectedWireId = wireId;
     renderAll();
     // A phone's dock offers the wire's kind, Reverse and Delete; its Kind opens the settings.
-    if (!viewing && !dock?.on()) openWirePill(wireId, clientX, clientY);
+    if (!(__SITE__ && viewing) && !dock?.on()) openWirePill(wireId, clientX, clientY);
   },
   onOpenLink(url) {
     void transport.openExternalLink(url);
@@ -1690,9 +1699,9 @@ function updateFieldButton(): void {
     if (thumb.getAttribute("src") !== src) thumb.src = src;
   } else thumb?.remove();
   btnField.title = `${faceLabel(f)}: open the menu`;
-  const up = viewing ? "" : parentSpace();
+  const up = (__SITE__ && viewing) ? "" : parentSpace();
   // A cloud thought always has ←: where this tab came from, else its parent (trail.ts).
-  btnUp.style.display = up || (__SITE__ && LIVE && !viewing) ? "" : "none";
+  btnUp.style.display = up || (__SITE__ && LIVE && !(__SITE__ && viewing)) ? "" : "none";
   btnUp.dataset.up = up;
   if (__SITE__ && LIVE) {
     const to = trailBack();
@@ -1702,7 +1711,7 @@ function updateFieldButton(): void {
       btnUp.replaceChildren("←", ...(label ? [h("span", { class: "up-to", text: ` ${label}` })] : []));
     }
   }
-  if (__SITE__ && LIVE && !viewing) {
+  if (__SITE__ && LIVE && !(__SITE__ && viewing)) {
     // What the Tink that opens this thought counts (resolveFieldPreview), for a thought only its owner can read.
     const k = `tinking:count:@${LIVE.h}/${LIVE.s}`, n = String(snapshot.doc.cards.length);
     if (readPref(k) !== n) writePref(k, n);
@@ -1744,7 +1753,7 @@ async function goDeeper(card: Card): Promise<void> {
   const pv = card.meta?.provenance;
   const live = __SITE__ && LIVE ? LIVE : null;
   try {
-    if (live) {
+    if (__SITE__ && live) {
       // A new private thought in the account, its anchor the copy (the service copies the files and records where it came from).
       const res = await fetch(`/api/tinks/${encodeURIComponent(live.h)}/${encodeURIComponent(live.s)}/fork`, {
         method: "POST",
@@ -2004,6 +2013,7 @@ function getViewportWorldBounds(overscanPx = 420): {
 }
 
 let lastRenderedInkSig = "";
+let lastInk: FieldStroke[] | undefined;
 
 /** Fields up to this many Tinks are kept whole on the board (see syncViewportDomOrMacro). */
 const WHOLE_FIELD_MAX = 120;
@@ -2102,9 +2112,12 @@ function syncViewportDomOrMacro(): void {
       const draftStroke = activeDrag?.kind === "draw_ink" ? activeDrag.stroke : null;
       const erasingIds = activeDrag?.kind === "erase_ink" ? activeDrag.erasedIds : undefined;
       const inkSig = `${strokes?.length ?? 0}:${strokes?.[0]?.id ?? ""}:${strokes?.[strokes.length - 1]?.id ?? ""}:${draftStroke ? draftStroke.pts.length : 0}:${erasingIds ? erasingIds.size : 0}`;
-      if (inkSig !== lastRenderedInkSig) {
+      // A new list (Undo, a change from elsewhere, a move) draws again too, not only a new count.
+      if (inkSig !== lastRenderedInkSig || strokes !== lastInk) {
         lastRenderedInkSig = inkSig;
+        lastInk = strokes;
         renderFieldInkLayer(inkLayer, strokes, draftStroke, erasingIds);
+        drawInkSel();
       }
     }
   }
@@ -2561,7 +2574,7 @@ function draftKey(cardId: string | null): string {
   return `${currentField}:${cardId ?? "new"}`;
 }
 function storeDraft(key: string, text: string | null): void {
-  if (viewing) return;
+  if ((__SITE__ && viewing)) return;
   if (text === null) drafts.delete(key);
   else drafts.set(key, text);
   try {
@@ -3665,7 +3678,7 @@ function syncSketchToolbarUI(): void {
       });
       if (hex !== "#1e1e1c") sw.style.background = hex;
       sw.addEventListener("click", () => {
-        sketchEraser = false;
+        sketchEraser = sketchSelect = false;
         sketchInkColor = hex;
         syncSketchToolbarUI();
       });
@@ -3697,6 +3710,14 @@ function syncSketchToolbarUI(): void {
     });
     eraseBtn.addEventListener("click", () => {
       sketchEraser = !sketchEraser;
+      sketchSelect = false;
+      syncSketchToolbarUI();
+    });
+    // Select: a tap takes a drawing, a box drawn round several takes them (and the Tinks inside).
+    const selBtn = h("button", { type: "button", class: "fw-sketch-btn", "data-sketch-select": "1", title: "Tap a drawing, or draw a box round several", text: "Select" });
+    selBtn.addEventListener("click", () => {
+      sketchSelect = !sketchSelect;
+      sketchEraser = false;
       syncSketchToolbarUI();
     });
 
@@ -3732,7 +3753,7 @@ function syncSketchToolbarUI(): void {
     });
     doneBtn.addEventListener("click", () => setSketchDrawMode(false));
 
-    toolsWrap.append(eraseBtn, undoInkBtn, clearInkBtn, doneBtn);
+    toolsWrap.append(selBtn, eraseBtn, undoInkBtn, clearInkBtn, doneBtn);
     sketchToolbar.append(colorsWrap, toolsWrap);
   }
 
@@ -3743,6 +3764,7 @@ function syncSketchToolbarUI(): void {
     el.classList.toggle("active", Number(el.dataset.w) === sketchInkWidth);
   });
   sketchToolbar.querySelector<HTMLElement>("[data-sketch-erase]")?.classList.toggle("active", sketchEraser);
+  sketchToolbar.querySelector<HTMLElement>("[data-sketch-select]")?.classList.toggle("active", sketchSelect);
 }
 
 function renderFieldInkNow(): void {
@@ -3755,6 +3777,135 @@ function renderFieldInkNow(): void {
   const draftStroke = activeDrag?.kind === "draw_ink" ? activeDrag.stroke : null;
   const erasingIds = activeDrag?.kind === "erase_ink" ? activeDrag.erasedIds : undefined;
   renderFieldInkLayer(inkLayer, snapshot.doc.strokes, draftStroke, erasingIds);
+  drawInkSel();
+}
+
+// ---- Drawings, selected (point L; geometry in ink-select.ts) ----
+const selectedInk = new Set<string>();
+let inkGo = { g: "", t: 0 };
+let sketchSelect = false;
+const selInk = () => (snapshot.doc.strokes ?? []).filter((x) => selectedInk.has(x.id));
+let inkBar: HTMLElement | null = null;
+
+/** The selection's frame on the ink layer, and its bar (colours, Copy, Delete) above it. */
+function drawInkSel(): void {
+  if (!inkLayer) return;
+  const d = activeDrag?.kind === "ink" ? activeDrag : null;
+  const b = selectedInk.size ? inkBounds(selInk()) : null;
+  drawInkSelection(inkLayer, b, camera.zoom, d?.mode === "box" ? d.now : null);
+  if (!b || d || (__SITE__ && viewing)) return void inkBar?.remove();
+  if (!inkBar) {
+    inkBar = h("div", { class: "ink-bar", role: "toolbar", "aria-label": "Drawing" },
+      ...FIELD_INK_COLORS.map((c) => {
+        const sw = h("button", { type: "button", class: "fw-sketch-swatch", "data-ink": c, "aria-label": `Colour ${c}` });
+        if (c !== "#1e1e1c") sw.style.background = c;
+        sw.addEventListener("click", () => putInk(selInk().map((x) => ({ ...x, c }))));
+        return sw;
+      }),
+      h("button", { type: "button", class: "fw-sketch-btn", text: "Copy", title: "Copy (⌘D)" }),
+      h("button", { type: "button", class: "fw-sketch-btn", text: "Delete", title: "Delete" }));
+    inkBar.addEventListener("pointerdown", (e) => e.stopPropagation());
+    const [copy, del] = inkBar.querySelectorAll<HTMLButtonElement>(".fw-sketch-btn");
+    copy!.addEventListener("click", copyInk);
+    del!.addEventListener("click", deleteSelection);
+  }
+  const vr = viewport.getBoundingClientRect();
+  inkBar.style.left = `${Math.max(8, Math.min(vr.width - 300, camera.x + b.x * camera.zoom))}px`;
+  inkBar.style.top = `${Math.max(8, camera.y + b.y * camera.zoom - 52)}px`;
+  if (!inkBar.isConnected) viewport.append(inkBar);
+}
+
+/** Strokes changed at once: drawn now, sent as one change (one Undo). */
+function putInk(next: FieldStroke[]): void {
+  if (!next.length) return;
+  const by = new Map(next.map((x) => [x.id, x]));
+  snapshot.doc.strokes = [...(snapshot.doc.strokes ?? []).map((x) => by.get(x.id) ?? x), ...next.filter((x) => !snapshot.doc.strokes?.some((o) => o.id === x.id))];
+  saveLocalCache(snapshot);
+  renderFieldInkNow();
+  void transport.sync(withClientRev({ action: "put_strokes", field: currentField, strokes: next })).catch((e) => showToast(engineError("change the drawing", e)));
+}
+
+/** A copy of the selected drawings beside them, selected. */
+function copyInk(): void {
+  const g = `g_${Math.random().toString(36).slice(2, 10)}`;
+  const copies = inkMoved(selInk(), 24, 24).map((x) => ({ ...x, id: `ink_${Math.random().toString(36).slice(2, 10)}`, g }));
+  selectedInk.clear();
+  for (const x of copies) selectedInk.add(x.id);
+  putInk(copies);
+}
+
+/** A press on the Field that is the drawings': true when taken. */
+function inkDown(e: PointerEvent, finger: boolean): boolean {
+  const pt = screenToWorld(e.clientX, e.clientY), r = Math.max(6, (finger ? 22 : 12) / camera.zoom);
+  const all = snapshot.doc.strokes ?? [];
+  const b = selectedInk.size ? inkBounds(selInk()) : null;
+  const corner = b && cornerAt({ x: b.x - 4 / camera.zoom, y: b.y - 4 / camera.zoom, w: b.w + 8 / camera.zoom, h: b.h + 8 / camera.zoom }, pt.x, pt.y, r);
+  const inside = b && pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h;
+  const hit = all.find((x) => strokeHitsPoint(x, pt.x, pt.y, r));
+  const mode = corner || (inside && (hit ? selectedInk.has(hit.id) : !finger) ? "move" : hit ? "tap" : (e.shiftKey && !finger) || sketchSelect ? "box" : null);
+  if (!mode) return false;
+  const cards = mode === "move" ? [...selectedCardIds].flatMap((id) => {
+    const c = spatialIndex.cardById.get(id);
+    return c && !c.locked ? [{ id, x: c.x, y: c.y }] : [];
+  }) : [];
+  activeDrag = { kind: "ink", mode, sx: pt.x, sy: pt.y, cx: e.clientX, cy: e.clientY, orig: selInk(), cards, b, tap: hit?.id, shift: e.shiftKey, moved: false };
+  viewport.setPointerCapture(e.pointerId);
+  return true;
+}
+
+function inkMove(d: Extract<DragState, { kind: "ink" }>, e: PointerEvent): void {
+  if (!d.moved && Math.hypot(e.clientX - d.cx, e.clientY - d.cy) < 6) return;
+  d.moved = true;
+  // A drag that began on a drawing not selected pans, as on the Field.
+  if (d.mode === "tap") {
+    activeDrag = { kind: "pan", startX: d.cx, startY: d.cy, camX: camera.x, camY: camera.y, moved: true };
+    viewport.classList.add("panning");
+    return;
+  }
+  const pt = screenToWorld(e.clientX, e.clientY), dx = pt.x - d.sx, dy = pt.y - d.sy;
+  if (d.mode === "box") {
+    d.now = { x: Math.min(pt.x, d.sx), y: Math.min(pt.y, d.sy), w: Math.abs(dx), h: Math.abs(dy) };
+    return renderFieldInkNow();
+  }
+  const next = d.mode === "move" ? inkMoved(d.orig, dx, dy) : inkMoved(d.orig, 0, 0, d.b!, d.mode, growth(d.b!, d.mode, pt.x, pt.y));
+  const by = new Map(next.map((x) => [x.id, x]));
+  snapshot.doc.strokes = (snapshot.doc.strokes ?? []).map((x) => by.get(x.id) ?? x);
+  for (const o of d.cards) {
+    const c = spatialIndex.cardById.get(o.id), el = getMountedCardEl(o.id);
+    if (!c) continue;
+    c.x = Math.round(o.x + dx);
+    c.y = Math.round(o.y + dy);
+    spatialIndex.updateCardPosition(c, measuredCardHeights.get(c.id) || c.h);
+    if (el) (el.style.left = `${c.x}px`), (el.style.top = `${c.y}px`);
+  }
+  if (d.cards.length) updateIncidentWireDom(wireLayer, spatialIndex.drainChangedWires(), buildRenderState(), renderHandlers);
+  renderFieldInkNow();
+}
+
+function inkUp(d: Extract<DragState, { kind: "ink" }>): void {
+  const all = snapshot.doc.strokes ?? [];
+  if (!d.moved && (d.mode === "tap" || d.mode === "move")) {
+    // A tap: the drawing (with the strokes drawn in one go with it), added to the selection with Shift.
+    const hit = all.find((x) => x.id === d.tap);
+    if (!d.shift) (selectedInk.clear(), selectedCardIds.clear(), (selectedBoxId = null));
+    if (hit) for (const id of groupOf(all, hit)) selectedInk.add(id);
+  } else if (d.mode === "box") {
+    const m = d.now;
+    if (!d.shift) (selectedInk.clear(), selectedCardIds.clear());
+    if (m && d.moved) {
+      const inBox = (r: InkRect) => r.x >= m.x && r.y >= m.y && r.x + r.w <= m.x + m.w && r.y + r.h <= m.y + m.h;
+      for (const x of all) if (inBox(inkBounds([x])!)) for (const id of groupOf(all, x)) selectedInk.add(id);
+      for (const c of spatialIndex.cardById.values()) if (inBox({ x: c.x, y: c.y, w: c.w, h: measuredCardHeights.get(c.id) || c.h })) selectedCardIds.add(c.id);
+    }
+  } else if (d.moved) {
+    putInk(selInk());
+    for (const o of d.cards) {
+      const c = spatialIndex.cardById.get(o.id);
+      if (c) scheduleCoalescedSync(`card:${c.id}`, { action: "move_card", field: currentField, cardId: c.id, x: c.x, y: c.y, w: c.w, h: c.h });
+    }
+  }
+  renderAll();
+  renderFieldInkNow();
 }
 
 function setSketchDrawMode(on: boolean): void {
@@ -3767,7 +3918,7 @@ function setSketchDrawMode(on: boolean): void {
     selectedBoxId = null;
   }
   sketchDrawMode = on;
-  if (!on) sketchEraser = false;
+  if (!on) sketchEraser = sketchSelect = false;
   viewport.classList.toggle("mode-sketch", on);
   if (sketchToolbar) {
     sketchToolbar.classList.toggle("open", on);
@@ -4310,7 +4461,7 @@ function startPinch(): void {
     activeDrag = null;
     viewport.classList.remove("panning");
   } else abandonDrag();
-  if (!viewing) {
+  if (!(__SITE__ && viewing)) {
     selectedCardIds.clear();
     for (const id of selBeforeTouch.cards) selectedCardIds.add(id);
     selectedBoxId = selBeforeTouch.box;
@@ -4526,7 +4677,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   }
   if (!finger && !tapWireFromId && !sketchDrawMode && !boxDrawMode && !spacePressed && target.closest(MOUSE_KEEPS)) {
     const hostCard = target.closest<HTMLElement>(".field-card");
-    if (!viewing && hostCard?.dataset.cardId && !selectedCardIds.has(hostCard.dataset.cardId)) {
+    if (!(__SITE__ && viewing) && hostCard?.dataset.cardId && !selectedCardIds.has(hostCard.dataset.cardId)) {
       if (!e.shiftKey) selectedCardIds.clear();
       selectedCardIds.add(hostCard.dataset.cardId);
       selectedBoxId = null;
@@ -4550,7 +4701,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   }
 
   if (selectedWireId) {
-    closeWirePill(!viewing);
+    closeWirePill(!(__SITE__ && viewing));
     renderAll();
   }
 
@@ -4564,7 +4715,10 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     if (finishTapWire(e)) return;
   }
 
-  // 1a. Direct-on-Field Freehand Whiteboard Ink Mode
+  // 1a. Drawings: a selected one's corners and frame, a tap on one, a box drawn round several (Select, or Shift).
+  if (!(__SITE__ && viewing) && !spacePressed && (!sketchDrawMode || sketchSelect) && inkDown(e, finger)) return;
+
+  // 1b. Direct-on-Field Freehand Whiteboard Ink Mode
   if (sketchDrawMode && !spacePressed) {
     const pt = screenToWorld(e.clientX, e.clientY);
     const rx = Math.round(pt.x * 2) / 2;
@@ -4699,7 +4853,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     const card = spatialIndex.cardById.get(cardId);
     if (card) {
       // A finger selects on its tap (pointerup), so a drag by finger leaves the selection as it was.
-      if (!viewing && !finger) {
+      if (!(__SITE__ && viewing) && !finger) {
         if (!e.shiftKey) selectedCardIds.clear();
         selectedCardIds.add(cardId);
         selectedBoxId = null;
@@ -4734,7 +4888,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
 
   // 5. Box Header Drag (a second tap or click on the title edits it in place)
   const boxDragEl = target.closest<HTMLElement>("[data-box-drag]");
-  if (boxDragEl && !spacePressed && !viewing) {
+  if (boxDragEl && !spacePressed && !(__SITE__ && viewing)) {
     const boxId = boxDragEl.dataset.boxDrag!;
     const box = spatialIndex.boxById.get(boxId);
     if (box && target.closest(".box-title")) {
@@ -4778,7 +4932,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   if (isMacroMode && !spacePressed) {
     const pt = screenToWorld(e.clientX, e.clientY);
     const hitCard = spatialIndex.hitTestCardAt(pt.x, pt.y);
-    if (hitCard && !viewing) {
+    if (hitCard && !(__SITE__ && viewing)) {
       if (!e.shiftKey) selectedCardIds.clear();
       selectedCardIds.add(hitCard.id);
       selectedBoxId = null;
@@ -4811,6 +4965,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   if (!(finger && dock?.on())) {
     selectedCardIds.clear();
     selectedBoxId = null;
+    selectedInk.clear();
   }
   activeDrag = {
     kind: "pan",
@@ -4864,6 +5019,8 @@ viewport.addEventListener("pointermove", (e) => {
     }
     return;
   }
+
+  if (drag.kind === "ink") return inkMove(drag, e);
 
   if (drag.kind === "erase_ink") {
     const pt = screenToWorld(e.clientX, e.clientY);
@@ -5105,7 +5262,7 @@ viewport.addEventListener("pointerup", (e) => {
   }
   if (tapped) {
     const id = (tapped.target as HTMLElement).closest<HTMLElement>(".field-card")?.dataset.cardId;
-    if (viewing) id && onButtonFace(e) ? followButton(id) : openPictureTapped();
+    if ((__SITE__ && viewing)) id && onButtonFace(e) ? followButton(id) : openPictureTapped();
     else if (id && !fingerOnOwn) fingerPick(id, e);
     return;
   }
@@ -5134,7 +5291,7 @@ viewport.addEventListener("pointerup", (e) => {
   if (drag.kind === "card") {
     window.clearTimeout(drag.wait);
     getMountedCardEl(drag.cardId)?.classList.remove("tk-lift");
-    if (drag.lifted && !drag.moved && !viewing && dock?.on()) {
+    if (drag.lifted && !drag.moved && !(__SITE__ && viewing) && dock?.on()) {
       // Lifted and put down where it was: it is taken, and a selection starts (taps add and take away).
       if (!dock?.multi()) selectedCardIds.clear();
       selectedBoxId = null;
@@ -5280,6 +5437,10 @@ viewport.addEventListener("pointerup", (e) => {
 
   if (drag.kind === "draw_ink") {
     const stroke = drag.stroke;
+    // Strokes drawn in one go (each begun within 1.5 s of the last) belong together.
+    const t = performance.now();
+    inkGo = t - inkGo.t < 1500 ? { g: inkGo.g, t } : { g: `g_${Math.random().toString(36).slice(2, 10)}`, t };
+    stroke.g = inkGo.g;
     if (stroke.pts.length >= 2) {
       snapshot.doc.strokes = [...(snapshot.doc.strokes ?? []), stroke];
       saveLocalCache(snapshot);
@@ -5290,6 +5451,8 @@ viewport.addEventListener("pointerup", (e) => {
     }
     return;
   }
+
+  if (drag.kind === "ink") return inkUp(drag);
 
   if (drag.kind === "erase_ink") {
     const ids = Array.from(drag.erasedIds);
@@ -5460,7 +5623,7 @@ function fingerTapped(cardId: string, e: PointerEvent): void {
   fingerTap = again ? NO_TAP : { id: cardId, t: now, x: e.clientX, y: e.clientY };
   if (!again) return;
   fingerDoubleAt = now;
-  if (viewing) return;
+  if ((__SITE__ && viewing)) return;
   // The tap's own mouse events would come after it and take the focus from the editor it opens.
   fingerDownOn?.addEventListener("touchend", keepTapFocus, { once: true, passive: false });
   const target = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
@@ -6174,7 +6337,7 @@ wireDeleteBtn.addEventListener("click", () => {
 // ---- HUD Button Events ----
 function syncFieldUrl(): void {
   // A live Field's address is its own (/@h/field): nothing is added to it.
-  if (viewing || (__SITE__ && LIVE)) return;
+  if ((__SITE__ && viewing) || (__SITE__ && LIVE)) return;
   if (__SITE__) writePref("tinking:last-field", currentField);
   try {
     const u = new URL(window.location.href);
@@ -7289,6 +7452,10 @@ window.addEventListener("keydown", (e) => {
       setWireConnectMode(false);
       return;
     }
+    if (selectedInk.size) {
+      selectedInk.clear();
+      return renderFieldInkNow();
+    }
     if (sketchDrawMode) {
       setSketchDrawMode(false);
       return;
@@ -7343,6 +7510,16 @@ window.addEventListener("keydown", (e) => {
   }
 
   const plainKey = !e.metaKey && !e.ctrlKey && !e.altKey;
+  const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (selectedInk.size && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "d") {
+    e.preventDefault();
+    return copyInk();
+  }
+  if (nudge && plainKey && selectedInk.size) {
+    e.preventDefault();
+    const st = e.shiftKey ? 40 : 8;
+    return putInk(inkMoved(selInk(), nudge[0]! * st, nudge[1]! * st));
+  }
   const nothingOpen = !studioOpen && !document.querySelector("dialog[open]");
   if (plainKey && nothingOpen && e.key === "?") {
     e.preventDefault();
@@ -7473,6 +7650,14 @@ window.addEventListener("keydown", (e) => {
 
 /** Deletes what is selected: a wire, a box or the Tinks (Delete, Backspace, a phone's Delete). Undo brings it back. */
 function deleteSelection(): void {
+  if (selectedInk.size) {
+    const ids = [...selectedInk];
+    selectedInk.clear();
+    snapshot.doc.strokes = (snapshot.doc.strokes ?? []).filter((x) => !ids.includes(x.id));
+    renderFieldInkNow();
+    void transport.sync(withClientRev({ action: "delete_strokes", field: currentField, strokeIds: ids })).catch((e) => showToast(String(e)));
+    if (!selectedCardIds.size) return;
+  }
   if (selectedWireId) {
     const id = selectedWireId;
     optimisticRemoveWire(id);
@@ -7548,7 +7733,7 @@ function noteCameraMoved(): void {
 }
 
 function saveCamera(): void {
-  if (viewing) return;
+  if ((__SITE__ && viewing)) return;
   const wait = camMovedAt + 400 - performance.now();
   if (wait > 0) {
     camSaveTimer = window.setTimeout(saveCamera, wait);
@@ -7695,7 +7880,7 @@ function applyPendingCenter(): void {
 
 // ---- Arriving at one Tink: `?tink=<id>` (or the service's /@h/<thought>/<id>) flies to it and selects it;
 // `?placed=<id>&retink=<id>` is a re-tinked copy just placed here: the placing state (points 9 and 28) ----
-const landing: { card: string; placing: boolean; retink: string } | null = viewing ? null : (() => {
+const landing: { card: string; placing: boolean; retink: string } | null = (__SITE__ && viewing) ? null : (() => {
   try {
     const u = new URL(location.href);
     const q = u.searchParams;
@@ -7854,7 +8039,7 @@ function readPref(key: string): string | null {
   }
 }
 function writePref(key: string, v: string): void {
-  if (viewing) return;
+  if ((__SITE__ && viewing)) return;
   try {
     localStorage.setItem(key, v);
   } catch {
@@ -8295,7 +8480,7 @@ function openNewThought(): void {
   const here = __SITE__ && LIVE ? LIVE.s : currentField;
   if (!id || id !== here || snapshot.doc.name !== currentField) return;
   sessionStorage.removeItem("tinking:new-thought");
-  if (snapshot.doc.cards.length === 0 && !viewing) newCardInView();
+  if (snapshot.doc.cards.length === 0 && !(__SITE__ && viewing)) newCardInView();
 }
 
 async function duplicateField(): Promise<void> {
@@ -8597,7 +8782,7 @@ function openPalette(): void {
 btnSearch.addEventListener("click", openPalette);
 
 // ---- A phone's dock (phone-dock.ts): what it reads and what its buttons do ----
-if (!viewing) {
+if (!(__SITE__ && viewing)) {
   const proposal = (id: string) => ["proposal", "changed_since_adopted"].includes(snapshot.cardTrust[id] ?? "");
   const runCard = (id: string) => {
     if (__SITE__ && needsComputer(id)) return openInstallDialog();

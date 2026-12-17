@@ -89,7 +89,16 @@ const faces = [
   { ...spot("k-sound", 400, 400, `Morning birds\n[[file:assets/${GONE_SOUND}]]`), meta: { attachments: [att(GONE_SOUND, "recording.webm", "audio/webm", "audio")] } },
 ];
 const FILES: Record<string, Buffer> = { [PIC_ID]: PIC };
+
+// ---- L: drawings: two strokes drawn in one go, one alone, and a Tink ----
+const line = (x0: number, y0: number, x1: number, y1: number) => Array.from({ length: 11 }, (_, i) => [x0 + ((x1 - x0) * i) / 10, y0 + ((y1 - y0) * i) / 10]).flat();
+const strokes = [
+  { id: "ink_a1", c: "#1e1e1c", w: 6, pts: line(100, 100, 300, 100), g: "g_one" },
+  { id: "ink_a2", c: "#1e1e1c", w: 6, pts: line(100, 140, 300, 180), g: "g_one" },
+  { id: "ink_b", c: "#2563eb", w: 6, pts: line(500, 100, 600, 220) },
+];
 const FIELDS: Record<string, { cards: unknown[] } & Record<string, unknown>> = {
+  ink: { published: 1, name: "ink", title: "Ink", cards: [spot("t-ink", 480, 300, "Beside the drawing")], boxes: [], wires: [], strokes },
   faces: { published: 1, name: "faces", title: "Faces", cards: faces, boxes: [], wires: [] },
   words: { published: 1, name: "words", title: "Words", cards: words, boxes: [], wires: [] },
   wires: { published: 1, name: "wires", title: "Wires", cards: hub, boxes: [], wires },
@@ -185,6 +194,22 @@ async function spotText(within: string, text: string): Promise<Pt> {
   return at;
 }
 const buttonAt = (id: string) => js<Pt>(`(() => { const b = document.querySelector('[data-card-id="${id}"] .tk-btn').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+/** A mouse drag from a to b, in steps (Shift held when asked). */
+async function drag(a: Pt, b: Pt, shift = false): Promise<void> {
+  const modifiers = shift ? 8 : 0;
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: a[0], y: a[1], modifiers });
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x: a[0], y: a[1], button: "left", buttons: 1, clickCount: 1, modifiers });
+  for (let i = 1; i <= 8; i++) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: a[0] + ((b[0] - a[0]) * i) / 8, y: a[1] + ((b[1] - a[1]) * i) / 8, button: "left", buttons: 1, modifiers });
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: b[0], y: b[1], button: "left", buttons: 0, clickCount: 1, modifiers });
+  await sleep(350);
+}
+/** A finger: a tap, or a swipe from a to b. */
+async function finger(a: Pt, b: Pt = a): Promise<void> {
+  await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: a[0], y: a[1] }] });
+  for (let i = 1; i <= 6 && (a[0] !== b[0] || a[1] !== b[1]); i++) await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: a[0] + ((b[0] - a[0]) * i) / 6, y: a[1] + ((b[1] - a[1]) * i) / 6 }] });
+  await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await sleep(400);
+}
 async function shot(name: string): Promise<void> {
   if (!SHOTS) return;
   const { data } = (await send("Page.captureScreenshot", { format: "png" })) as { data: string };
@@ -403,6 +428,90 @@ describe("the thought view, in a browser", { skip: BROWSER ? false : "no Chromiu
     await until(inView(`document.querySelectorAll(".field-card").length === ${faces.length} && document.querySelectorAll(".fw-gone").length === 2`), "the shared view");
     assert.equal(await js(inView(`[...document.querySelectorAll(".fw-gone")].map((g) => g.textContent).join("")`)), "", "a quiet empty face, no words, no button");
     assert.equal(await js(inView(`document.querySelectorAll('[data-card-id="k-gone"] img').length`)), 0, "no broken picture for a visitor either");
+  });
+
+  it("L1. a drawing is selected with a tap, with the strokes drawn in one go; moved, grown, recoloured, copied, deleted, and Undo", async () => {
+    await openApp("ink", 1280, 800);
+    const box = (id: string) => js<number[]>(`(() => { const b = document.querySelector('[data-stroke-id="${id}"]').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); })()`);
+    const on = async (id: string): Promise<Pt> => { const b = await box(id); return [b[0]! + b[2]! / 2, b[1]! + b[3]! / 2]; };
+    const sel = () => js<number>(`document.querySelectorAll("#ink-layer .ink-frame").length`);
+    // A tap on the first stroke takes both drawn in one go: one frame round them, four corners.
+    await click(await on("ink_a1"));
+    assert.equal(await sel(), 1, "a frame");
+    assert.equal(await js(`document.querySelectorAll("#ink-layer .ink-handle").length`), 4, "four corners");
+    const f = await js<number[]>(`(() => { const b = document.querySelector("#ink-layer .ink-frame").getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; })()`);
+    const a2 = await box("ink_a2");
+    assert.ok(f[3]! >= a2[1]! + a2[3]! - 1, "the frame holds the stroke drawn with it");
+    await shot("L-selected");
+    // Moved by its frame.
+    const before = await box("ink_a1");
+    await drag([f[0]! + 20, (f[1]! + f[3]!) / 2], [f[0]! + 120, (f[1]! + f[3]!) / 2 + 60]);
+    const after = await box("ink_a1");
+    assert.ok(Math.abs(after[0]! - before[0]! - 100) <= 3 && Math.abs(after[1]! - before[1]! - 60) <= 3, `moved with the pointer (${before} -> ${after})`);
+    assert.ok(Math.abs((await box("ink_a2"))[0]! - a2[0]! - 100) <= 3, "its partner moved too");
+    // Undo puts it back (one step for the move).
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "z", code: "KeyZ", modifiers: 2, windowsVirtualKeyCode: 90 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "z", code: "KeyZ", modifiers: 2, windowsVirtualKeyCode: 90 });
+    await until(`(() => { const b = document.querySelector('[data-stroke-id="ink_a1"]').getBoundingClientRect(); return Math.abs(b.left - ${before[0]}) <= 3; })()`, "Undo moves it back", 4000).catch(async (e) => {
+      throw new Error(`${e.message}; toasts: ${await js(`[...document.querySelectorAll(".toast, [role=status]")].map((t) => t.textContent).join(" | ")`)}`);
+    });
+    // Grown from a corner.
+    await click(await on("ink_a1"));
+    const g = await js<number[]>(`(() => { const b = document.querySelectorAll("#ink-layer .ink-handle")[3].getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+    const w0 = (await box("ink_a1"))[2]!;
+    await drag([g[0]!, g[1]!], [g[0]! + 100, g[1]! + 40]);
+    const w1 = (await box("ink_a1"))[2]!;
+    assert.ok(w1 > w0 * 1.2, `grown from its corner (${w0} -> ${w1})`);
+    // Recoloured from its bar.
+    await js(`document.querySelector('.ink-bar [data-ink="#dc2626"]').click()`);
+    await sleep(300);
+    assert.equal(await js(`document.querySelector('[data-stroke-id="ink_a1"]').getAttribute("stroke")`), "#dc2626", "recoloured");
+    // Copied (Ctrl+D), then the copy deleted with the Delete key.
+    const n0 = await js<number>(`document.querySelectorAll("#ink-layer [data-stroke-id]").length`);
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "d", code: "KeyD", modifiers: 2, windowsVirtualKeyCode: 68 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "d", code: "KeyD", modifiers: 2, windowsVirtualKeyCode: 68 });
+    await sleep(300);
+    assert.equal(await js(`document.querySelectorAll("#ink-layer [data-stroke-id]").length`), n0 + 2, "a copy of both");
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 });
+    await sleep(300);
+    assert.equal(await js(`document.querySelectorAll("#ink-layer [data-stroke-id]").length`), n0, "the copy deleted");
+    // Escape lets go; a tap on the Field does too.
+    await click(await on("ink_b"));
+    assert.equal(await sel(), 1);
+    await click([1100, 650]);
+    assert.equal(await sel(), 0, "a tap on the Field lets go");
+  });
+
+  it("L2. with a finger: a tap selects a drawing, a swipe over one still pans", async () => {
+    await openApp("ink", 390, 844, { phone: true });
+    await fit();
+    const on = () => js<Pt>(`(() => { const b = document.querySelector('[data-stroke-id="ink_b"]').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+    const cam = () => js<string>(`document.getElementById("world")?.style.transform ?? ""`);
+    const t0 = await cam();
+    const p = await on();
+    await finger(p, [p[0] - 80, p[1] + 120]);
+    assert.notEqual(await cam(), t0, "the swipe panned");
+    assert.equal(await js(`document.querySelectorAll("#ink-layer .ink-frame").length`), 0, "and selected nothing");
+    await finger(await on());
+    assert.equal(await js(`document.querySelectorAll("#ink-layer .ink-frame").length`), 1, "a tap selects it");
+    await shot("L-phone-selected");
+  });
+
+  it("L3. a box drawn round a drawing and a Tink selects both; they move together", async () => {
+    await openApp("ink", 1280, 800);
+    const r = await js<number[]>(`(() => { const a = document.querySelector('[data-stroke-id="ink_b"]').getBoundingClientRect(), c = document.querySelector('[data-card-id="t-ink"]').getBoundingClientRect(); return [Math.min(a.left, c.left) - 20, Math.min(a.top, c.top) - 20, Math.max(a.right, c.right) + 20, Math.max(a.bottom, c.bottom) + 20]; })()`);
+    await drag([r[0]!, r[1]!], [r[2]!, r[3]!], true);
+    assert.equal(await js(`document.querySelector('[data-card-id="t-ink"]').classList.contains("selected")`), true, "the Tink is selected");
+    assert.equal(await js(`document.querySelectorAll("#ink-layer .ink-frame").length`), 1, "and the drawing");
+    const c0 = await js<number[]>(`(() => { const c = document.querySelector('[data-card-id="t-ink"]'); return [parseFloat(c.style.left), parseFloat(c.style.top)]; })()`);
+    const f = await js<number[]>(`(() => { const b = document.querySelector("#ink-layer .ink-frame").getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; })()`);
+    const z = await js<number>(`document.querySelector('[data-card-id="t-ink"]').getBoundingClientRect().width / document.querySelector('[data-card-id="t-ink"]').offsetWidth`);
+    const mid: Pt = [(f[0]! + f[2]!) / 2, (f[1]! + f[3]!) / 2];
+    await drag(mid, [mid[0] + 80, mid[1] + 40]);
+    const c1 = await js<number[]>(`(() => { const c = document.querySelector('[data-card-id="t-ink"]'); return [parseFloat(c.style.left), parseFloat(c.style.top)]; })()`);
+    assert.ok(Math.abs(c1[0]! - c0[0]! - 80 / z) <= 3 && Math.abs(c1[1]! - c0[1]! - 40 / z) <= 3, `the Tink moved with it (${c0} -> ${c1})`);
+    await shot("L-mixed");
   });
 
   it("E2. after a resize and a new text size, the words still fit; nothing moved", async () => {
