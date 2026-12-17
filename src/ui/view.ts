@@ -113,6 +113,7 @@ export const VIEW_CSP =
   "object-src 'none'; base-uri 'none'; form-action 'none'";
 
 const CSS = `
+.tk-story #pill-top-right,.tk-story .tk-v{visibility:hidden}
 .tk-view #pill-top-left>:not(.tk-v),.tk-view #pill-top-right>:not(.tk-v),.tk-view #pill-bottom-left>:not(.tk-v),
 .tk-view #btn-tidy,.tk-view #card-action-bar,.tk-view #studio-popover,.tk-view #wire-pill,.tk-view #drop-overlay,.tk-view #sketch-toolbar,
 .tk-view .fw-port,.tk-view .resize-handle,.tk-view .resize-edge,.tk-view .status-stamp,.tk-view .fw-author-chip,.tk-view .fw-claim-chip,
@@ -556,6 +557,8 @@ export function startView(t: ViewTarget, api: ViewApi): void {
     const d = e.data as { type?: unknown; state?: { field?: { cards?: unknown } } | null } | null;
     if (!(from && e.origin === from && e.source === window.parent && d?.type === "tinking:story")) return;
     const on = Array.isArray(d.state?.field?.cards);
+    // Any story open (an empty one too, which sends no thought to draw) lies over this frame: the walk pill gives way.
+    document.documentElement.classList.toggle("tk-story", !!d.state);
     // A story starts with the whole thought in sight (framed first, so the chapter is already in view); closed, the
     // walk is where it was.
     if (on && storyAt === null) (storyAt = at), show(-1, true);
