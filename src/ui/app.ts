@@ -8299,12 +8299,9 @@ function storyShow(d?: StoryState): void {
     story = s;
     // The page's own bars give way; Tinks and boxes drift to where they were and appear (none with reduced motion).
     storyCss!.textContent = `#pill-top-left,#pill-top-right,#pill-bottom-left,#pill-bottom-right,.corner-pill,#focus-banner,#sketch-toolbar,#studio-popover,#wire-pill,#tinking-version,.tk-v{visibility:hidden}@media (prefers-reduced-motion:no-preference){.field-card,.field-box{transition:left .24s,top .24s;animation:tk-in .16s}}@keyframes tk-in{from{opacity:0}}${ids(d.chapter?.cards)}{box-shadow:0 0 0 2px var(--bg-surface),0 0 0 4px var(--text-primary)}${ids(d.gone)}{opacity:.45}`;
-    const b = d.chapter?.bbox, r = viewport.getBoundingClientRect(), z = camera.zoom;
-    if (b && (b[0] * z + camera.x > r.width || b[1] * z + camera.y > r.height || (b[0] + b[2]) * z + camera.x < 0 || (b[1] + b[3]) * z + camera.y < 0)) {
-      animateCameraTo({ x: r.width / 2 - (b[0] + b[2] / 2) * z, y: r.height / 2 - (b[1] + b[3] / 2) * z, zoom: z }, stillQuery.matches ? 1 : 240);
-    }
     return;
   }
+  if (cameraAnimRaf !== null) cancelAnimationFrame(cameraAnimRaf), (cameraAnimRaf = null);
   storyCss?.remove();
   viewing = s.v;
   Object.assign(renderHandlers, s.hd);
@@ -8342,6 +8339,8 @@ function setupChrome(): void {
       undo,
       story: storyShow,
       rid: () => transport.engine?.rid?.() ?? "",
+      // Story frames the thought (chrome.ts): where the camera is, and a move to somewhere else (at once when still).
+      cam: (to?: CameraState) => (to && animateCameraTo(to, stillQuery.matches ? 1 : 240), camera),
     }),
   );
 }
