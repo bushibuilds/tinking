@@ -136,7 +136,7 @@ async function take(s: Duplex, text: string): Promise<void> {
   }
 }
 
-const STANDIN_RETINK = `window.TinkingRetink = { open(o) { window.__retink = { handle: o.handle, field: o.field, cardId: o.cardId, opener: !!o.opener }; fetch("/api/test/retink-opened", { method: "POST", body: JSON.stringify(window.__retink) }); } };`;
+const STANDIN_RETINK = `window.TinkingRetink = { open(o) { window.__retink = { handle: o.handle, field: o.field, cardId: o.cardId, opener: !!o.opener, ...(o.view ? { view: o.view } : {}) }; fetch("/api/test/retink-opened", { method: "POST", body: JSON.stringify(window.__retink) }); } };`;
 const STANDIN_MENU = `window.TinkingMenu = { open() {}, close() {} };`;
 const FRAME_PAGE = (hash: string) => `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>html,body{margin:0;height:100%;background:#000}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style></head><body><iframe id="view" src="/app/${hash}"></iframe><script>window.__msgs=[];addEventListener("message",function(e){if(e.source===document.getElementById("view").contentWindow)window.__msgs.push({origin:e.origin,data:e.data})});</script></body></html>`;
 
@@ -152,6 +152,8 @@ function serve(siteDir: string) {
       if (/^\/@tink\/notes(\/[\w.:-]+)?$/.test(p)) return send(200, "text/html; charset=utf-8", fs.readFileSync(path.join(siteDir, "index.html")));
       if (p === "/app/" || p === "/app/sw.js" || p === "/app/chrome.js") return send(200, p.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8", fs.readFileSync(path.join(siteDir, p === "/app/" ? "index.html" : p.slice(5))));
       if (p === "/assets/retink.js") return send(200, "text/javascript", STANDIN_RETINK);
+      // Paths (the service's CONTRACT section 30): the copy "r" lives in two more places; "a" went into three.
+      if (p === "/api/paths/marks") return json({ n: { r: 2, a: 3 } });
       if (p === "/assets/menu.js") return send(200, "text/javascript", STANDIN_MENU);
       if (p === "/api/test/retink-opened") return state.retinkOpened.push(JSON.parse(body)), json({});
       // Where a re-tink began: a page of the service that keeps the Back trail.
@@ -634,15 +636,17 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
     assert.deepEqual(errors, [], "no page errors");
   });
 
-  it("8. the chip on a copy reads Re-tinked from @name and leads to the original; no file token or hash anywhere", async () => {
+  it("8. the chip on a copy reads Re-tinked from @name · n more and opens its paths; a Tink that went on says so; no file token or hash anywhere", async () => {
     await openCloud(1280, 800, "/@tink/notes");
+    await until(`${card("a")}.querySelector(".fw-prov-chip")?.textContent === "Re-tinked into 3"`, "the marks");
     const chip = await js<string>(`${card("r")}.querySelector(".fw-prov-chip").textContent`);
-    assert.equal(chip, "Re-tinked from @ana");
+    assert.equal(chip, "Re-tinked from @ana · 2 more");
     assert.deepEqual(await js(RAW_WORDS), [], "no file token, hash or path on the board");
     assert.equal(await js(`${card("p")}.querySelector("img").alt`), "ascetic user interfaces");
     await shot("chip");
     await js(`${card("r")}.querySelector(".fw-prov-chip").click()`);
-    await until(`location.pathname === "/@ana/f-0a1b2c3d4e/t-9"`, "the original");
+    await until(`window.__retink?.view === "paths"`, "the paths");
+    assert.deepEqual(await js(`window.__retink`), { handle: "tink", field: "notes", cardId: "r", opener: true, view: "paths" });
     assert.deepEqual(errors, [], "no page errors");
   });
 
