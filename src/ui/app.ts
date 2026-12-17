@@ -8334,6 +8334,7 @@ function setupChrome(): void {
       copy: copyTextToClipboard,
       status,
       picked: () => (selectedCardIds.size === 1 ? [...selectedCardIds][0]! : null),
+      undo,
     }),
   );
 }
@@ -8802,6 +8803,7 @@ if (!viewing) {
           ...(proposal(card.id) ? [row("Adopt", () => renderHandlers.onAdoptCard(card))] : []),
           ...(media ? [row(frameless ? "Show Tink" : "Picture only", () => renderHandlers.onToggleImageFrame?.(card))] : []),
           ...(video ? [row(card.meta?.videoAutoplay ? "Stop autoplay" : "Autoplay", () => actAutoplay?.click())] : []),
+          ...(__SITE__ && LIVE ? window.__tinkingChrome?.tinkRows?.(card, close) ?? [] : []),
         ];
       }
       // More, the same at both sizes: the Field's counts, then everything the bars do not show.
