@@ -243,7 +243,8 @@ describe("every Tink is a Tink: the anchor, Go deeper and Open, in a browser", {
     assert.equal((await js<string[]>(MENU_ROWS)).includes("Rename"), false, "a thought is known by its face: no Rename (R3)");
     await noFieldWord("the menu of the thought");
     await away();
-    await press(await spot("#pill-top-left", "⋯"));
+    // DESIGN-17 section 4: More is the dock's, not a ⋯ in the top bar.
+    await press(await spot("#phone-dock", "More"));
     await until(`!!document.querySelector("body > .menu")`, "More");
     await noFieldWord("More");
     await away();

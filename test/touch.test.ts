@@ -2213,7 +2213,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   }
   const box = () => js<Rect>(`(() => { const r = document.querySelector('.field-box[data-box-id="bx"]').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
 
-  it("45. the dock: Create, Run, Undo, Search, More with nothing selected; Edit, Wire, Run, Attach, Colour, Delete for a Tink, in the same place; at 390 and 320 wide, and held sideways", async () => {
+  it("45. the dock: Create, Run, Undo, Search, More with nothing selected; Edit, Wire, Run, Style, Delete, More for a Tink, in the same place; at 390 and 320 wide, and held sideways", async () => {
     for (const [w, h] of [[390, 844], [320, 568], [844, 390]] as const) {
       await openDock(w, h);
       assert.equal(await js(`document.documentElement.classList.contains("phone")`), true, `a phone (${w}x${h})`);
@@ -2232,7 +2232,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
         assert.ok(bh >= 44, `${label} is ${bh} px high`);
         assert.ok(over <= 0, `${label} does not fit its place (${w}x${h})`);
       }
-      assert.ok(btns[5]![3], "Delete is in the danger colour");
+      assert.ok(btns[4]![3], "Delete is in the danger colour");
       assert.ok(await js(`[...document.querySelectorAll("#pill-top-left button")].every((b) => b.getBoundingClientRect().right <= innerWidth) && document.getElementById("pill-top-left").scrollWidth <= document.getElementById("pill-top-left").clientWidth`), `the top bar fits on one row (${w}x${h})`);
       // A note cannot run: Run says why when pressed.
       assert.equal(await js(`[...document.querySelectorAll("#phone-dock button")][2].getAttribute("aria-disabled")`), "true", "Run is off for a note");
