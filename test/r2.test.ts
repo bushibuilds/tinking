@@ -18,6 +18,7 @@ import type { Duplex } from "node:stream";
 import * as os from "node:os";
 import * as path from "node:path";
 import { FieldStore } from "../src/engine/runtime.js";
+import { toPublished } from "../src/engine/published.js";
 import { handlePageRequest } from "../src/engine/page-requests.js";
 import { needBrowser } from "./support/loud-skip.js";
 
@@ -77,6 +78,8 @@ const state = {
   makeRefuse: "",
   /** The published form's extra Tinks (a portal, for a reader). */
   published: [] as unknown[],
+  /** Every read of the published door. */
+  asked: [] as string[],
 };
 /** What the service refuses on a live thought, as its own words (live-core.js FIELD_LIST, SAY.notHere). */
 const NOT_HERE = new Set(["create_field", "duplicate_field", "delete_field", "import_field", "import_published", "seed_demo", "load_demo", "restore_hello", "field_faces", "retink_card", "list_apple_notes", "get_apple_note"]);
@@ -182,6 +185,7 @@ function serve(siteDir: string) {
   return (req: http.IncomingMessage, res: http.ServerResponse) => {
     const u = new URL(req.url || "/", ORIGIN);
     const p = u.pathname;
+    if (p.startsWith("/api/f/")) state.asked.push(p);
     const send = (code: number, type: string, body: string | Buffer) => (res.writeHead(code, { "content-type": type, "cache-control": "no-store" }), res.end(body));
     const json = (v: unknown, code = 200) => send(code, "application/json", JSON.stringify(v));
     let body = "";
@@ -189,7 +193,14 @@ function serve(siteDir: string) {
     req.on("end", () => {
       if (p === "/api/live/tink" && req.method === "POST") {
         if (state.makeRefuse) return json({ error: state.makeRefuse }, 402);
-        state.made.push(JSON.parse(body || "{}"));
+        const sent = JSON.parse(body || "{}");
+        // As the service keeps it (live-doors.js keptDocument): the published form of the whole document.
+        try {
+          toPublished(sent.field);
+        } catch (e) {
+          return json({ error: e instanceof Error ? e.message : "This thought cannot be kept." }, 413);
+        }
+        state.made.push(sent);
         return json({ url: `${ORIGIN}/@tink/made-${state.made.length}`, field: `made-${state.made.length}` });
       }
       if (p === "/@tink/notes" || p === "/@tink/other" || /^\/@tink\/made-\d+$/.test(p)) return send(200, "text/html; charset=utf-8", fs.readFileSync(path.join(siteDir, "index.html")));
@@ -854,6 +865,24 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
       state.published = [];
       state.made = [];
       await portal(false);
+    }
+    assert.deepEqual(errors, [], "no error on the page");
+  });
+
+  it("15. the owner's Tinks that go into their own private thought: what the list of their thoughts says, and the published door is never asked", async () => {
+    await handlePageRequest(store, "app_sync", { action: "put_card", field: "notes", card: { id: "p", text: "[[field:@tink/other]]", x: 0, y: 320, w: 260, h: 340, color: "sage", boxId: null } }, { dataDir });
+    await handlePageRequest(store, "app_sync", { action: "put_card", field: "notes", card: { id: "q", text: "Deeper", x: 320, y: 320, w: 240, h: 90, color: "paper", boxId: null, meta: { deep: "@tink/other" } } }, { dataDir });
+    try {
+      state.asked = [];
+      state.role = "owner";
+      state.vis = "private";
+      await newPage(1280, 800, false, "dark");
+      await send("Page.navigate", { url: `${ORIGIN}/@tink/notes` });
+      await until(`document.querySelector('.field-card[data-card-id="p"] .fw-portal-stats')?.textContent === "1 Tink"`, "the portal says what the list says");
+      await sleep(1500);
+      assert.deepEqual(state.asked.filter((x) => x.includes("/other")), [], "the published door is not asked for a private thought");
+    } finally {
+      for (const id of ["p", "q"]) await handlePageRequest(store, "app_sync", { action: "delete_card", field: "notes", cardId: id }, { dataDir });
     }
     assert.deepEqual(errors, [], "no error on the page");
   });
