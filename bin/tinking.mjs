@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.29.1";
+var VERSION = "0.30.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -26076,6 +26076,8 @@ function cleanAttachments(v2) {
       sizeBytes: Math.round(Math.min(a.sizeBytes, Number.MAX_SAFE_INTEGER)),
       kind: str(a.kind) && MEDIA_KINDS.has(a.kind) ? a.kind : "file"
     };
+    const alt = a.kind === "image" ? cap(a.alt, 300) : void 0;
+    if (alt) item.alt = alt;
     const on = originalFilename(a.originalName);
     if (on) item.originalName = on;
     const ex = cap(a.textExcerpt, L.excerpt);
@@ -30064,7 +30066,9 @@ var FieldStore = class {
           throw new Error(`Card is locked: ${existing.id}`);
         }
         const prevAtts = existing.meta?.attachments ?? [];
-        if (!prevAtts.some((a) => a.assetId === asset.assetId)) {
+        const at = prevAtts.findIndex((a) => a.assetId === asset.assetId);
+        if (at >= 0) existing.meta = { ...existing.meta, attachments: prevAtts.map((a, i) => i === at ? { ...asset, ...a.alt ? { alt: a.alt } : {} } : a) };
+        else {
           existing.meta = {
             ...existing.meta ?? {},
             attachments: [...prevAtts, asset],
@@ -47504,6 +47508,7 @@ function logLines(entries) {
   return entries.map((e) => `${e.at.slice(0, 16).replace("T", " ")}  ${v2(e.field)}  ${v2(e.title)}, Tink ${v2(e.tink)}  ${v2(e.line.slice(0, 80))}  ${by(e.by)}: ${v2(e.status)}`);
 }
 async function runnerOn(dataDir) {
+  if (!("WebSocket" in globalThis)) throw new Error(`The runner needs Node 22 or newer; this is ${process.version}.`);
   const cloud = readCloud(dataDir);
   if (!cloud) throw new Error(RUNNER_SAY.notSignedIn);
   let f3 = readRunner(dataDir);
@@ -48891,11 +48896,17 @@ function standardMcpServerEntry(binPath, harness, sharedDataDir) {
 function mergeMcpJsonFile(filePath, serverEntry) {
   let existing = {};
   if (fs7.existsSync(filePath)) {
+    const text = fs7.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "");
+    let parsed = {};
     try {
-      existing = JSON.parse(fs7.readFileSync(filePath, "utf8"));
+      if (text.trim()) parsed = JSON.parse(text);
     } catch {
-      existing = {};
+      parsed = null;
     }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(`${filePath} is not valid JSON, so it was left as it is. Fix the file, then run this again.`);
+    }
+    existing = parsed;
   }
   const mcpServers = existing.mcpServers && typeof existing.mcpServers === "object" ? { ...existing.mcpServers } : {};
   if (LEGACY_BRAND in mcpServers) {
