@@ -499,16 +499,19 @@ function openShare(): void {
   let busy = false;
   const err = errLine();
   let people: People | null = null;
-  const load = () => Promise.all([
-    door<Share>(`${fieldPath()}/share`),
+  // Open collaboration's part comes on its own, after: the choices never wait for it.
+  const loadPeople = () => Promise.all([
     door<People>(`${fieldPath()}/people`).catch(() => null),
     door<{ contributions?: Waiting[] }>(`/api/collective/field/${enc(hx.live.h)}/${enc(hx.live.s)}`).catch(() => null),
-  ]).then(([j, p, c]) => {
-    s = lastShare = j;
+  ]).then(([p, c]) => {
     people = p ? { ...p, list: (c?.contributions ?? []).filter((x) => x.status === "pending" || !x.status) } : null;
     collabOn = !!p?.on;
-    draw();
-  }, (e) => say(err, e));
+    if (s) draw();
+  });
+  const load = () => {
+    void loadPeople();
+    return door<Share>(`${fieldPath()}/share`).then((j) => ((s = lastShare = j), draw()), (e) => say(err, e));
+  };
   shareOpen = () => void load();
   dlg.addEventListener("close", () => (shareOpen = null));
 
