@@ -81,7 +81,7 @@ Signs in to your account at tinking.app, and keeps the session in `cloud.json` i
 
 <!-- cli: publish -->
 
-Publishing from the terminal needs the service's owner key for now. With an account, make a thought public from **Who can see this** ([Share and work together](share.md)). `--shelf` asks for it to be listed in the Collective too.
+Publishing from the terminal needs the service's owner key for now. With an account, make a thought public from **Who can see this** ([Leave the door open](share.md)). `--shelf` asks for it to be listed in the Collective too.
 
 ## unpublish
 

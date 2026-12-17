@@ -1,6 +1,6 @@
 ---
 title: Leave the door open
-summary: Choose who sees a thought, invite someone by name, let anyone add a Tink, and keep the last word. What visitors can do, and what a link to it looks like in a chat.
+summary: Shut, open to one friend, or open to anyone with something to add. Whoever walks in, you keep the last word.
 order: 12
 headline: A thought gets better when someone else walks in.
 section: Start
@@ -39,7 +39,9 @@ draw red: cross by mine
 draw ink: arrow from yours to mine, thin
 ```
 
-That thought is public with **Others can add Tinks** on: anyone signed in can put a name down beside yours, and you keep the last word on every one of them.
+Make a thought like that public, turn on **Others can add Tinks**, and anyone signed in can put a name down beside yours.
+
+> Leave the door open. Keep the last word.
 
 ## Who can see this
 
@@ -57,13 +59,11 @@ To make new thoughts start public, go to **Settings** → **New thoughts** → *
 
 ## The link, and what it looks like
 
-The link icon beside the chip copies the thought's address. With a Tink selected, it copies a link to that one Tink. Pasted into a thought someone can edit, that link becomes a [re-tink](collective.md#re-tink) of the Tink.
+The link icon beside the chip copies the thought's address. With a Tink selected, it copies a link to that one Tink. Pasted into a thought of yours, or one you were invited to edit, that link becomes a [re-tink](collective.md#re-tink) of the Tink.
 
-Pasted into a chat (Messages, WhatsApp, Slack, Discord, X), a public thought's link shows its first Tink as it looks: its words in its own style on the thought's background, or its picture, with your @name and how many Tinks it has. A link to one Tink shows that Tink, a profile shows the person, a collection a few of its Tinks. When the Tink changes, so does the preview. A private or **Link only** thought, or one taken down, shows only the Tinking mark. Words in Chinese, Japanese, Korean, Arabic, Hebrew, Thai or the Indic scripts are not drawn on the picture; they are its title instead.
+Pasted into a chat (Messages, WhatsApp, Slack, Discord, X), a public thought's link shows its anchor as it looks: its words in its own style on the thought's background, or its picture, with your @name and how many Tinks it has. A link to one Tink shows that Tink, a profile shows the person, a collection a few of its Tinks. When the Tink changes, so does the preview. A private or **Link only** thought, or one taken down, shows only the Tinking mark. Words in Chinese, Japanese, Korean, Arabic, Hebrew, Thai or the Indic scripts are not drawn on the picture; they are its title instead.
 
-So the anchor is the cover. [Make it look like you](style.md) before you send it.
-
-> The anchor is the cover.
+So [make the anchor look like you](style.md) before you send it.
 
 ## Invite someone to edit
 
@@ -108,4 +108,4 @@ Nothing a visitor does changes your thought, unless **Others can add Tinks** is 
 
 Open their profile and press **Block**, or choose **Block @name** in the **⋯** of one of their public thoughts. You stop seeing their Tinks on the Collective, in search and in Following, and they cannot take part in your thoughts. **Settings** → **Blocked people** has the list, with **Unblock** beside each name.
 
-Next: [wander the Collective](collective.md), where open doors lead.
+Next: [wander the Collective](collective.md).

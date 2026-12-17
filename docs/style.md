@@ -1,7 +1,8 @@
 ---
 title: Make it look like you
-summary: Six fonts, any colour, a pill or an outline behind the words, pictures, ink, a background of its own. The words stay plain; the look is yours.
+summary: A font is a voice and a colour is a mood. Give the thought both; the words underneath stay plain.
 order: 11
+headline: Nobody remembers a grey sticky note.
 section: Start
 kind: story
 becomes: the one with taste
@@ -12,7 +13,7 @@ short: Six fonts, any colour, pictures, ink and a background.
 
 # Make it look like you
 
-Nobody remembers a grey sticky note. They remember the one that looked like it meant it.
+They remember the one that looked like it meant it.
 
 ```field tuesday
 # The Tuesday issue
@@ -35,9 +36,7 @@ A sandwich that changed nothing
 draw red: loop around inside
 ```
 
-Every piece of that is a setting a person can press. Nothing was designed somewhere else and pasted in.
-
-> Taste is a setting you can press.
+Every piece of that is something you can press in the app. Nothing was designed somewhere else and pasted in.
 
 ## Style, in one place
 
@@ -129,7 +128,7 @@ Open the thought's menu (its face in the top bar) and choose **Background**. The
 
 ## Pictures
 
-Drop a picture on the thought, paste one, or paste the address of one, and it becomes a Tink. A picture on its own is drawn without a frame. Give it a line of words as well and it becomes a card with a caption. **⋯** → **Picture only** takes the frame off again, and **Show Tink** puts it back.
+Drop a picture on the thought, paste one, or paste the address of one, and it becomes a Tink. A picture on its own is drawn without a frame. Give it a line of words as well and it becomes a card with a caption. **⋯** → **Picture only** takes the frame off again, and **Show Tink** puts it back. **⋯** → **Describe the picture** keeps a line for people who cannot see it.
 
 ## Draw on it
 

@@ -1,6 +1,6 @@
 ---
 title: Your Desk, profile and notifications
-summary: Where everything you made and took lives. The Desk, your profile at tinking.app/@name, collections, notifications on your phone, the weekly letter, the menu and Settings.
+summary: Everything you made and took, in one place, with a face for each. A profile to hang it on, and a bell for when someone walks in.
 order: 14
 headline: One thought is a note. Thirty is a body of work.
 section: Start
@@ -32,7 +32,7 @@ one street, issue one
 https://tinking.app/docs/art/moon.svg
 ```
 
-Each of those is the anchor of a thought: the face it shows on your Desk, your profile and the Collective. Change the anchor's look and the tile changes with it.
+Six anchors, six looks. On your Desk, your profile and the Collective, each thought shows its anchor like that: change the anchor's look and the tile changes with it.
 
 ## The Desk
 
@@ -93,7 +93,7 @@ On an iPhone or iPad, add Tinking to your Home Screen first (**Share**, then **A
 
 ### The weekly letter
 
-**Settings** → **Notifications** → **E-mail**: **Never** (the default) or **A short letter once a week**. It comes on Fridays, only once your e-mail address is confirmed and only when something happened: a few lines about your Tinks, with links, and up to three public thoughts to wander into. No pictures, no tracking. Every letter has a link to stop it, which works without signing in.
+**Settings** → **Notifications** → **E-mail**: **Never** (the default) or **A short letter once a week**. It comes on Fridays, only once your e-mail address is confirmed and only when something happened: a few lines about your Tinks, with links, and up to three public thoughts to wander into. No pictures, no tracking. Every letter has a link to stop it, which works without signing in. Once your Notifications page holds ten or more, it asks once: "Want a short letter once a week with these?", with **Yes, weekly** and **No thanks**.
 
 ## The menu
 
@@ -101,7 +101,9 @@ Your picture at the top left (**Menu** when signed out) opens the menu, on every
 
 - **Collective**, then **Desk**, **Notifications**, **Collections** and your three latest thoughts.
 - **Following** and **Explore collections**.
-- **Connect AI** and **Computers**, each with a dot that is green when the computer is online ([Connect a computer and an AI](intelligence.md)).
+- **Connect AI**, then **Computers**: each of your computers, with a dot that is green when it is online ([Connect a computer and an AI](intelligence.md)).
+- On a free account where paying is open, a **Tinking Plus** card with how much of your 1 GB is used, and **See Plus**.
+- **Roll the dice**, when Fidgets are **Off**.
 - **Settings**, and the theme: **Dark**, **Light** or **System**.
 - **Docs**, **Open source**, **Terms**, **Privacy**, **Guidelines** and **Sign out**.
 

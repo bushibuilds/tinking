@@ -1,6 +1,6 @@
 ---
 title: Your first Tink
-summary: Put one thought down in the next two minutes. Put a few more around it, and you have a thought you can come back to.
+summary: The bit you can't stop thinking about, put down in two minutes, somewhere it can grow.
 order: 10
 headline: Nobody starts with the finished thing.
 section: Start
@@ -8,12 +8,12 @@ kind: story
 becomes: the one who starts
 says: I don't wait until it's finished.
 face: last-bus
-short: One card, two minutes. Nobody is grading it.
+short: One Tink, two minutes. Nobody is grading it.
 ---
 
 # Your first Tink
 
-Start with the bit you can't stop thinking about, and put it somewhere it can grow.
+It does not have to be good yet. It has to be down.
 
 ```field last-bus
 # A love letter to the last bus
@@ -31,7 +31,7 @@ draw red: heart by anchor
 draw ink: underline seat, thin
 ```
 
-That is a thought: four Tinks and two lines of ink. It took less time than the bus takes to come.
+That is a thought: four Tinks and two lines of ink. Change a word, then press **Make it yours**.
 
 > Start with the bit you can't stop thinking about.
 
@@ -39,9 +39,9 @@ That is a thought: four Tinks and two lines of ink. It took less time than the b
 
 On the [Collective](https://tinking.app/) (the home page), press **Tink** at the bottom. The **New Tink** sheet opens.
 
-1. Write the thought, or paste a link. **voice**, **video** and **photo or file** add the rest.
+1. Write the thought, or paste a link. **Photos or files** adds pictures, clips and files, several at once; **Voice** and **Video** record one there and then. Each shows in the sheet as the Tink it will be, with **×** to take it out.
 2. Choose who sees it. **Private** is chosen at first ("Only you see it"), unless Settings → New thoughts says to start as **Public** ("Everyone on the Collective sees it").
-3. Press **Save** to keep it on your [Desk](desk.md), or **Save and open** to open it as a thought and keep going.
+3. Press **Save** to keep it on your [Desk](desk.md), or **Save and open** to open it as a thought and keep going. The sheet closes at once; files go up after it, with a pill that says how far they have got.
 
 That first Tink is the thought's **anchor**: its face. Its words or picture are the title in the top bar, the tile on your Desk, and what people see on the Collective. There is no name to think up.
 
@@ -62,7 +62,8 @@ A thought is a Tink with room around it. Inside one:
 - **Create** in the dock has the other kinds: **Tink**, **Chat**, **Re-tink**, **File**, **Voice**, **Sketch**, **Box**, **Button**, and **⋯** for every Tink that starts with a slash.
 - **Double-click** a Tink (or select it and press **Enter**) to change it. **⌘ Enter** (Ctrl Enter) saves; **Esc** closes and keeps your draft.
 - Drag a Tink to move it, and drag its edges to resize it. **Delete** removes what is selected; **⌘ Z** undoes.
-- Drop a file or paste a link anywhere to make a Tink of it. Cells pasted from a spreadsheet become a table.
+- **Create** → **File** opens your phone's photos and files in the same tap (on a computer, **Choose files**), several at once; dropping or pasting files does the same. Each is a Tink straight away, with a ring that fills as it goes up ([adding files](rich.md#adding-files-photos-and-voice)).
+- Paste a link anywhere to make a Tink of it. Cells pasted from a spreadsheet become a table.
 
 Try it on this one. Tick a box, or change "the cinema" to somewhere better:
 

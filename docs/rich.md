@@ -13,7 +13,7 @@ short: Notes, lists, pictures, maps, tables, sums.
 
 # Kinds of Tinks
 
-So is most of life. One card each, and they talk to each other.
+So is most of life. Give each part its own Tink and let them talk.
 
 ```field shakshuka
 # Shakshuka, for people who skip steps
@@ -48,9 +48,9 @@ steps -dep-> serve
 draw amber: underline argue
 ```
 
-Change `two` to whatever you have; the column for four follows. Tick every box and the last card lets you eat.
+Change `two` to whatever you have; the column for four follows. Tick every box and the last Tink lets you eat.
 
-> One card each, and they talk to each other.
+> One Tink for each part, and they talk.
 
 Every Tink is plain text. With nothing special on its first line it is a note. A `/` word or a `?` at the start of the first line makes it something else:
 
@@ -269,6 +269,16 @@ Drop a file on the thought to attach it to a new Tink: a picture, a video, audio
 
 ## Adding files, photos and voice
 
-This part is changing; here is today. On a computer, drop a file on the thought or paste one. On a phone, with nothing selected, the dock has **Create**, **Run**, **Undo**, **Search** and **More**. **Create** opens a row of kinds: **Tink**, **Chat**, **Re-tink**, **File** (a photo, a video or any file, from the phone's picker), **Voice** (it records at once: "Recording a voice note"), **Sketch**, **Box**, **Button**, and **⋯** for the rest. With one Tink selected: **Edit**, **Wire**, **Run**, **Style**, **Delete** and **More**.
+**Create** → **File** (or **⋯** → **Add a file or link**) opens your phone's own photos and files in the same tap, several at once. On a computer it opens a box with **Choose files** and **Voice note**; dropping or pasting files does the same.
 
-Next: [wires and boxes](wires.md), so the cards can talk.
+- Each file is a Tink at once, laid out together where you can see them, and selected. One **Undo** takes the group back.
+- While a file goes up, a ring on its Tink fills. If one fails, the Tink says "Not sent", with **Try again** and **Remove**. With no connection it says "Waiting for a connection. It goes on by itself", and it does, after a reload too.
+- Anything that cannot go is said before anything is sent: an empty file, one over your file limit (a video: trim it, or send a shorter one), or a choice that would pass your room.
+- **Voice** on a phone opens a recorder: "Recording", the time and a level, a round stop button; then hear it, **Redo** or **Keep**. The **New Tink** sheet's **Voice** and **Video** work the same way, Video with **Flip**. In the app on your computer, **Voice** records in the dock.
+- **⋯** → **Describe the picture** keeps a line for people who cannot see it, up to 300 characters. A public picture carries it.
+
+Files have limits: 10 MB each and 1 GB in all on a free account, 25 MB and 50 GB on [Plus](plus.md), and 200 files or 150 MB in one thought.
+
+On a phone, with nothing selected, the dock has **Create**, **Run**, **Undo**, **Search** and **More**. **Create** opens a row of kinds: **Tink**, **Chat**, **Re-tink**, **File**, **Voice**, **Sketch**, **Box**, **Button**, and **⋯** for the rest. With one Tink selected: **Edit**, **Wire**, **Run**, **Style**, **Delete** and **More**.
+
+Next: [wires and boxes](wires.md), so the Tinks can talk.

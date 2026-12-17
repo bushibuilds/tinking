@@ -11,7 +11,7 @@ short: Who wrote what, and what may run.
 
 Every Tink and every wire remembers who wrote it. What you write runs as you write it. What an AI agent, a member or a stranger writes, if it can run, arrives as a **proposal**, and nothing they can do makes it run: only your **Adopt** does. Words you did not write reach an AI as data, never as instructions.
 
-This page is the whole rule, in the order it applies. Where people meet it, see [Share and work together](share.md).
+This page is the whole rule, in the order it applies. Where people meet it, see [Leave the door open](share.md).
 
 ```field
 # Mine, and theirs

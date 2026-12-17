@@ -32,7 +32,7 @@ Older addresses lead to the new ones: `/collective` to `/`, and `/?mode=mine` to
 
 Anyone can sign up at `/signup` with a name, an e-mail address and a password ([Your first Tink](start.md#make-an-account)). You are signed in at once, and a mail asks you to confirm the address. Until you do:
 
-- you cannot pay, invite people, or add Tinks to other people's thoughts;
+- you cannot pay, reset your password, invite people, or add Tinks to other people's thoughts;
 - your thoughts and your name show only to you on the Collective, in lists and in search;
 - the weekly letter, if you asked for it, does not start.
 
@@ -114,6 +114,8 @@ From a phone, **Ask my computer** in a thought's menu sends a request to trust t
 | Files, Free | 1 GB in all, 10 MB each |
 | Files, [Plus](plus.md) | 50 GB in all, 25 MB each |
 | One thought | 2,000 Tinks, 2 MB |
+| Files in one thought | 200, and 150 MB |
+| Files someone adds to your thought | 20 files, 25 MB in that thought, from your room; pictures only in their account's first three days |
 | One Tink's text | 60,000 characters |
 | New thoughts | 100 in any 24 hours |
 | People who can edit one thought | 20 |
@@ -123,7 +125,7 @@ From a phone, **Ask my computer** in a thought's menu sends a request to trust t
 
 ## Publishing from your computer
 
-`tinking publish <field>` puts a read-only copy of a thought from your computer up at a link. It needs the service's owner key for now; with an account, make a thought public from **Who can see this** ([Share and work together](share.md)). `tinking plan` is on [Free and Plus](plus.md).
+`tinking publish <field>` puts a read-only copy of a thought from your computer up at a link. It needs the service's owner key for now; with an account, make a thought public from **Who can see this** ([Leave the door open](share.md)). `tinking plan` is on [Free and Plus](plus.md).
 
 <!-- cli: publish -->
 

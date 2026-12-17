@@ -56,7 +56,7 @@ Every thought on these pages is real. It runs here, on Tinking's own engine: tic
 <!-- github -->
 ## Every page
 
-**Start**: [Your first Tink](start.md) · [Make it look like you](style.md) · [Share and work together](share.md) · [Wander the Collective](collective.md) · [Your Desk, profile and notifications](desk.md) · [Free and Plus](plus.md)
+**Start**: [Your first Tink](start.md) · [Make it look like you](style.md) · [Leave the door open](share.md) · [Wander the Collective](collective.md) · [Your Desk, profile and notifications](desk.md) · [Free and Plus](plus.md)
 
 **Make**: [Kinds of Tinks](rich.md) · [Wires and boxes](wires.md)
 
@@ -69,7 +69,7 @@ Every thought on these pages is real. It runs here, on Tinking's own engine: tic
 
 ## Bring your AI
 
-Your AI can read every page too. Give it `https://tinking.app/docs/llms.txt` (one line a page) or `https://tinking.app/docs/llms-full.txt` (all of it), or put `.md` on the end of any address here. It is welcome at the table. It does not get to be the one who had the idea.
+Your AI can read every page too. Give it `https://tinking.app/docs/llms.txt` (one line a page) or `https://tinking.app/docs/llms-full.txt` (all of it), or put `.md` on the end of any address here.
 
 In code, files, addresses and the AI tools, a thought is called a **field**: `.field.json` files, `/@name/<field>` addresses, the `field_*` tools.
 

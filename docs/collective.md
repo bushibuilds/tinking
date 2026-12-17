@@ -1,6 +1,6 @@
 ---
 title: Wander the Collective
-summary: Everyone's public thoughts on one big canvas. Now, Following and Collections, search, the dice, re-tinking a Tink, the way back to where it came from, a thought's Story, and your taste.
+summary: Everyone's public thoughts on one canvas. Take any piece home; it remembers whose it was.
 order: 13
 headline: Other people's half-thoughts are the best place to start yours.
 section: Start
@@ -13,9 +13,9 @@ short: Everyone's public thoughts, and how to take one home.
 
 # Wander the Collective
 
-Somewhere between home and work there used to be a third place: a café, a library, a bench where you ran into people's ideas. The [Collective](https://tinking.app/) is a fourth. A 4th place, where people and AI think side by side.
+The [Collective](https://tinking.app/) is the home page: one big canvas of public Tinks, each the anchor of someone's thought. A 4th place, where people and AI think side by side.
 
-It is one big canvas of public Tinks, each the anchor of someone's thought. Drag to look around. Tap a Tink to step inside its thought; **←** brings you back to where you were.
+Drag to look around. Tap a Tink to step inside its thought; **←** brings you back to where you were.
 
 ```field bad-ideas
 # The museum of bad ideas
@@ -38,7 +38,7 @@ exit through the gift shop
 draw amber: loop around plaque2
 ```
 
-Somebody made that, put it out on the Collective, and now it is a room anyone can wander into, take an exhibit from, and carry somewhere new. The way back stays.
+We made that one for this page. Put a thought like it on the Collective and it is a room anyone can wander into, take an exhibit from, and carry somewhere new.
 
 > Take a piece. The way back stays.
 
@@ -79,11 +79,11 @@ The person whose Tink you took is told when it lands in a public place: "@you re
 
 ### The Re-tink wall
 
-Inside your own thought, **Re-tink** in the dock (or **P**) opens **Re-tink a Tink here**: a wall of Tinks as they look (pictures, a clip's first frame, a voice note's wave, tables, words in their style), yours first, newest first, more as you scroll. Switch to **Collections** or **Everyone** for someone else's public Tink; narrow by kind (**Words**, **Pictures**, **Voice and video**, **Files**); or type: its words, its file's name, its thought's name, or a kind ("photo", "voice"). Paste a Tink's link there to get that one. A tap places it here. In the app on your computer, the wall is that computer's Tinks.
+Inside your own thought, **Re-tink** in the dock (or **P**) opens **Re-tink a Tink here**: a wall of Tinks as they look (pictures, a clip's first frame, a voice note's wave, tables, words in their style), yours first, newest first, more as you scroll. Switch to **Collections** or **Everyone** for someone else's public Tink; narrow by kind (**Words**, **Pictures**, **Voice and video**, **Files**, **Sketches**); or type: its words, its file's name, its thought's name, or a kind ("photo", "voice"). Paste a Tink's link there to get that one. A tap places it here. In the app on your computer, the wall is that computer's Tinks.
 
 ### Paste a Tink's link
 
-In a thought you can edit, paste (or drop) a tinking.app link to a Tink, or to a thought (its first Tink), onto the thought, or as the only words of a new Tink: it is re-tinked there. "Re-tinking…" holds its place until it arrives; then **Undo**, **Keep as a link** (the link itself, drawn as the Tink it points to) or **Done**. Several links at once each come in. A link inside words you are writing stays words. A Tink already in this thought is shown instead. One you may not see, or that is gone, stays a plain link: "It stays a link: it can't be re-tinked." A link to a person or a collection is a link card.
+In a thought of yours, or one you were invited to edit, paste (or drop) a tinking.app link to a Tink, or to a thought (its first Tink), onto the thought, or as the only words of a new Tink: it is re-tinked there. "Re-tinking…" holds its place until it arrives; then **Undo**, **Keep as a link** (the link itself, drawn as the Tink it points to) or **Done**. Several links at once each come in. A link inside words you are writing stays words. A Tink already in this thought is shown instead. One you may not see, or that is gone, stays a plain link: "It stays a link: it can't be re-tinked." A link to a person or a collection is a link card.
 
 In the **New Tink** sheet, a Tinking link on its own is saved as a re-tink into a thought of your own ("Saving re-tinks @name's Tink", or **Keep as a link**), with **Undo** in the line that says it was saved.
 

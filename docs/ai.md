@@ -13,7 +13,7 @@ short: Ask it something. Keep the last word.
 
 # /ai and /chat
 
-Ask an AI for more if you like. It is welcome at the table. It does not get to be the one who had the idea.
+Ask an AI for more if you like. You decide what stays.
 
 ```field band-name
 # The band needs a name
