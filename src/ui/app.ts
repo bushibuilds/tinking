@@ -8136,7 +8136,8 @@ function backdropRow(onDone?: () => void): HTMLElement {
   const bd = snapshot.doc.backdrop;
   const current = bd?.color ?? "";
   const hasImg = Boolean(bd?.assetId);
-  const row = h("div", { class: "menu-backdrop", role: "group", "aria-label": "Backdrop of this thought" }, h("span", { class: "menu-seg-label", text: "Background" }));
+  // Its sheet's ‹ Background row names it: no second heading over the colours.
+  const row = h("div", { class: "menu-backdrop", role: "group", "aria-label": "Background of this thought" });
   const swatches = h("div", { class: "backdrop-swatches" });
   const press = (el: HTMLElement) => swatches.querySelectorAll(".backdrop-swatch").forEach((x) => x.setAttribute("aria-pressed", String(x === el)));
   const none = h("button", { type: "button", class: "backdrop-swatch is-default", title: "Default", "aria-label": "Default backdrop", "aria-pressed": String(!current && !hasImg) });

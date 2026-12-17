@@ -674,6 +674,8 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
       // Background › opens its own sheet; ‹ goes back.
       await press(await spotText("body > .menu", "Background"));
       await until(`!!document.querySelector("body > .menu .menu-backdrop")`, "the Background sheet");
+      // The sheet says Background once (its ‹ row), not again over the colours.
+      assert.equal(await js(`[...document.querySelectorAll("body > .menu *")].filter((e) => e.children.length === 0 && e.textContent.trim() === "Background" && e.getBoundingClientRect().width > 0).length`), 1, "Background, once");
       await press(await spotText("body > .menu", "Background"));
       await until(`!!document.querySelector("body > .menu .menu-head")`, "back to the menu");
       // The runner line: tapped while nothing is connected, it says what to do.
