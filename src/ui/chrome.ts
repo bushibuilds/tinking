@@ -249,6 +249,18 @@ function listed(): boolean {
   return mine?.listed !== false;
 }
 
+/**
+ * Who can see it. The socket says only public or not; for Invite, the last answer about sharing (the owner's)
+ * or the list of my thoughts (an owner's or a member's) says which.
+ */
+function seen(): Visibility {
+  const hx = host!;
+  if (hx.info.visibility === "public") return "public";
+  const mine = me ? me.fields.find((f) => f.handle === hx.live.h && f.field === hx.live.s) : null;
+  const v = lastShare?.visibility ?? mine?.visibility ?? hx.info.visibility;
+  return v === "public" ? hx.info.visibility : v;
+}
+
 /** Beside the thought's name: its status (a chip that opens the choices) and Copy link. */
 function drawStatus(): void {
   const hx = host;
@@ -266,7 +278,7 @@ function drawStatus(): void {
     return;
   }
   at.querySelector(".cs-note")?.parentElement?.replaceChildren();
-  const v = listed() ? hx.info.visibility : "link";
+  const v = listed() ? seen() : "link";
   const owner = hx.info.role === "owner";
   let chip = at.querySelector<HTMLButtonElement>(".cs-chip");
   let link = at.querySelector<HTMLButtonElement>(".cs-link");
