@@ -887,6 +887,37 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     assert.deepEqual(errors, [], "no error on the page");
   });
 
+  it("16. a re-tinked Tink lands on free room near the view's middle, never on top of another", async () => {
+    for (const [w, h, phone] of SIZES) {
+      // The service put it where another Tink is (as a re-tink with no place does).
+      const doc = store.loadReadOnly("notes");
+      const placedOn = doc.cards.find((c) => c.id === "b")!;
+      store.save({ ...doc, cards: [...doc.cards, { ...placedOn, id: "r", text: "Re-tinked words", author: "imported" }], revision: (doc.revision ?? 0) + 1 } as typeof doc, false);
+      try {
+        state.role = "owner";
+        await newPage(w, h, phone, "dark");
+        await send("Page.navigate", { url: `${ORIGIN}/@tink/notes?placed=r&retink=rt1` });
+        await until(`!!document.getElementById("tk-placing")`, "the placing bar");
+        await sleep(900);
+        const got = await js<{ over: string[]; dx: number; dy: number; inView: boolean }>(`(() => {
+          const r = document.querySelector('.field-card[data-card-id="r"]').getBoundingClientRect();
+          const over = [...document.querySelectorAll(".field-card")].filter((c) => c.dataset.cardId !== "r").filter((c) => { const o = c.getBoundingClientRect(); return o.left < r.right && o.right > r.left && o.top < r.bottom && o.bottom > r.top; }).map((c) => c.dataset.cardId);
+          return { over, dx: Math.round((r.left + r.right) / 2 - innerWidth / 2), dy: Math.round((r.top + r.bottom) / 2 - innerHeight / 2), inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight };
+        })()`);
+        assert.deepEqual(got.over, [], `on top of no other Tink (${w})`);
+        assert.ok(got.inView, `in view (${w}: ${JSON.stringify(got)})`);
+        assert.ok(Math.abs(got.dx) < w * 0.45 && Math.abs(got.dy) < h * 0.45, `near the middle (${w}: ${JSON.stringify(got)})`);
+        // Where it landed is kept.
+        await sleep(600);
+        const kept = store.loadReadOnly("notes").cards.find((c) => c.id === "r")!;
+        assert.ok(kept.x !== placedOn.x || kept.y !== placedOn.y, "its new place is saved");
+      } finally {
+        await handlePageRequest(store, "app_sync", { action: "delete_card", field: "notes", cardId: "r" }, { dataDir });
+      }
+    }
+    assert.deepEqual(errors, [], "no error on the page");
+  });
+
   it("14. a phone reader opens a shared thought on its anchor, centred and whole; the walk starts there; the page around is told no Tink until one is chosen", async () => {
     for (const [w, h] of [[390, 844], [320, 640]] as const) {
       await newPage(w, h, true);

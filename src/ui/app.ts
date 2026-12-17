@@ -7742,7 +7742,7 @@ function arriveAtField(): void {
 }
 
 /** A spot inside the visible area where a w x h card overlaps nothing. */
-function freeSpotInView(w: number, h: number): { x: number; y: number } {
+function freeSpotInView(w: number, h: number, except?: string): { x: number; y: number } {
   const rect = viewport.getBoundingClientRect();
   const top = (document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 50) + 12;
   const bottomBar = window.innerWidth <= 720 || dock ? 76 : 56;
@@ -7759,8 +7759,10 @@ function freeSpotInView(w: number, h: number): { x: number; y: number } {
   const shown: Array<{ x: number; y: number; w: number; h: number }> = [];
   for (const el of cardLayer.querySelectorAll<HTMLElement>(".field-card[data-card-id]")) {
     const c = spatialIndex.cardById.get(el.dataset.cardId || "");
-    if (c) shown.push({ x: c.x, y: c.y, w: c.w, h: measuredCardHeights.get(c.id) || c.h });
+    if (c && c.id !== except) shown.push({ x: c.x, y: c.y, w: c.w, h: measuredCardHeights.get(c.id) || c.h });
   }
+  // The Tink being placed is not in its own way.
+  const own = except ? spatialIndex.getNodeRect(except) : null;
   const hits = (r: { x: number; y: number; w: number; h: number }, x: number, y: number) =>
     r.x < x + w + gap && r.x + r.w > x - gap && r.y < y + h + gap && r.y + r.h > y - gap;
   const isFree = (x: number, y: number) => {
@@ -7768,6 +7770,7 @@ function freeSpotInView(w: number, h: number): { x: number; y: number } {
     if (x < a.x - 0.5 || (fitsW && x + w > b.x)) return false;
     for (const r of shown) if (hits(r, x, y)) return false;
     for (const r of spatialIndex.queryNearbyRects({ x: x - gap, y: y - gap, w: w + gap * 2, h: h + gap * 2 })) {
+      if (own && r.x === own.x - 4 && r.y === own.y - 4 && r.w === own.w + 8 && r.h === own.h + 8) continue;
       if (hits(r, x, y)) return false;
     }
     return true;
@@ -7860,7 +7863,17 @@ function arrived(): void {
   landed = true;
   const card = spatialIndex.cardById.get(landing!.card);
   if (!card) return showToast(landing!.placing ? "The re-tinked Tink is not here any more." : "That Tink is not in this thought any more.");
-  if (landing!.placing) return startPlacing(card.id, landing!.retink ? { retink: landing!.retink } : {});
+  if (landing!.placing) {
+    // It lands on free room near the middle of the view, never on top of another Tink (the service places it blind).
+    const at = freeSpotInView(card.w || DEFAULT_CARD_W, measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H, card.id);
+    if (card.x !== at.x || card.y !== at.y) {
+      card.x = at.x;
+      card.y = at.y;
+      spatialIndex.updateCardPosition(card, measuredCardHeights.get(card.id) || card.h);
+      scheduleCoalescedSync(`card:${card.id}`, { action: "move_card", field: currentField, cardId: card.id, x: at.x, y: at.y, w: card.w, h: card.h }, 0);
+    }
+    return startPlacing(card.id, landing!.retink ? { retink: landing!.retink } : {});
+  }
   centerOn(card.x, card.y, card.id);
   renderAll();
 }
