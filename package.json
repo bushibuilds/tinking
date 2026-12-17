@@ -1,6 +1,6 @@
 {
   "name": "tinking",
-  "version": "0.26.1",
+  "version": "0.27.0",
   "description": "Tinking — a warm, plain-text spatial thinking canvas with a deterministic and agentic workflow runtime built in. Harness-agnostic MCP server + interactive MCP App.",
   "type": "module",
   "bin": {
