@@ -448,6 +448,8 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       return tool === "app_upload_asset" ? upload(body) : send(tool, body);
     },
     defaultField: () => t.s,
+    // A request id of this page's own (Story's Bring it back: the page's Undo takes it away).
+    rid: () => `${me}-${++n}`,
     full,
     assetUrl: (id) => `${base}/files/${enc(id)}`,
     onRemoteChange() {},
