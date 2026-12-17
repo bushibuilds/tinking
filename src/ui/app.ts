@@ -1631,7 +1631,7 @@ async function runTidy(relayout: boolean): Promise<void> {
   try {
     await transport.sync({ action: "tidy", field: currentField, mode });
     fitAll(true);
-    showToast(relayout ? "Auto-laid out field" : "Tidied spacing");
+    showToast(relayout ? "Laid out again" : "Tidied spacing");
   } catch (e) {
     showToast(String(e));
   }
@@ -1782,10 +1782,10 @@ btnUp.addEventListener("click", () => {
   const up = btnUp.dataset.up || "";
   if (__SITE__ && LIVE) {
     // Back goes where this tab came from; with nothing before, to the parent: the thought this one is
-    // inside, else Mine for its owner and the owner's profile for anyone else.
+    // inside, else the Desk for its owner and the owner's profile for anyone else.
     if (trailBack()) return trailGo();
     if (up) return enterSpace(up);
-    return window.location.assign(isMember() ? `/@${LIVE.h}` : "/?mode=mine");
+    return window.location.assign(isMember() ? `/@${LIVE.h}` : "/desk");
   }
   if (!up) return;
   const st = window.history.state as { tkFrom?: string } | null;

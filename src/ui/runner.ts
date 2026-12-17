@@ -148,7 +148,7 @@ function draw(): void {
 function trustControls(field: string | null, onDone?: () => void): HTMLElement {
   const box = el("div");
   const where = el("input");
-  where.placeholder = state?.handle ? `${state.handle}/<field id> or its link` : "its address";
+  where.placeholder = state?.handle ? `${state.handle}/<thought id> or its link` : "its address";
   where.className = "tkr-small";
   if (field) where.value = field;
   const all = el("input");
