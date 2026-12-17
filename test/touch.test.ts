@@ -768,12 +768,17 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.ok(left >= 0, `the chat's left edge is at ${left.toFixed(1)}`);
   });
 
-  it("12. the browser app's file dialog has no Apple Notes (it needs the Mac's own notes: the local app only, DESIGN-17 section 4), and its ✕ closes it", async () => {
+  it("12. File on a phone opens no dialog of ours (the device's own picker does); on a computer the dialog has no Apple Notes (the Mac's own: the local app only), and its ✕ closes it", async () => {
     await openApp(390, 844);
     await make("File");
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(await js(`!!document.querySelector("#media-dialog[open]")`), false, "no dialog on a phone");
+    await openApp(1280, 800, false);
+    await click(await spot("#phone-dock .btn"));
+    await click(await js<Pt>(`(() => { const b = [...document.querySelectorAll("#phone-types .btn")].find((e) => e.textContent.trim() === "File"); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`));
     await until(`!!document.querySelector("#media-dialog[open]")`, "the file dialog");
     assert.equal(await js(`!!document.getElementById("media-apple-notes-btn")`), false, "no Apple Notes button");
-    await tap(await spot("#media-dialog-close"));
+    await click(await spot("#media-dialog-close"));
     await until(`!document.querySelector("#media-dialog[open]")`, "the dialog to close", () => page, 3000);
   });
 
@@ -2286,7 +2291,9 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       // File, Voice and Sketch do what + File, + Voice and + Sketch did.
       // Voice asks for the microphone first: a stand-in says it was asked, and gives none.
       await js(`navigator.mediaDevices.getUserMedia = () => ((window.__made = "voice"), Promise.reject(new Error("No microphone here")))`);
-      for (const [kind, made] of [["File", `!!document.querySelector("#media-dialog[open]")`], ["Voice", `window.__made === "voice"`], ["Sketch", `document.getElementById("sketch-toolbar").classList.contains("open")`]] as const) {
+      // File opens the device's own picker in the same tap: noted here, not opened.
+      await js(`HTMLInputElement.prototype.click = function () { window.__made = this.type; }, 0`);
+      for (const [kind, made] of [["File", `window.__made === "file"`], ["Voice", `window.__made === "voice"`], ["Sketch", `document.getElementById("sketch-toolbar").classList.contains("open")`]] as const) {
         await keyboard(kb);
         await blank();
         await tap(await dockAt("Create"));
@@ -2294,10 +2301,10 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
         await send("Input.insertText", { text: "Some words" });
         await tap(await spotText("#phone-types", kind));
         await until(made, `what ${kind} makes`);
-        // File keeps the words in the editor under its dialog; Voice and Sketch saved them as a Tink.
+        if (kind === "File") assert.equal(await js(`!!document.querySelector("#media-dialog[open]")`), false, "no dialog in between");
+        // File keeps the words in the editor while the picker is open (a picker closed with nothing chosen loses none); Voice and Sketch saved them as a Tink.
         assert.equal(await js(EDITING), kind === "File", `${kind} and the editor`);
         if (kind === "File") {
-          await tap(await spot("#media-dialog-close"));
           await tap(await spot("#studio-cancel"));
         }
         if (kind === "Sketch") await tap(await spot("#sketch-toolbar .fw-sketch-btn.done"));
