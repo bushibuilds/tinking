@@ -115,6 +115,15 @@ async function take(s: Duplex, text: string): Promise<void> {
   }
 }
 
+/** A stand-in for the service's Story (CONTRACT section 35): it says what it was opened with; the test sends the states. */
+const STANDIN_STORY = `window.TinkingStory = {
+  o: null,
+  open(o) { this.o = o; fetch("/story-opened", { method: "POST", body: JSON.stringify({ handle: o.handle, field: o.field, ...(o.cardId ? { cardId: o.cardId } : {}) }) }); },
+  isOpen() { return !!this.o; },
+  close() { this.o = null; dispatchEvent(new CustomEvent("tinking:story-close")); },
+  pick(id) { window.__picked = id; },
+};`;
+
 const STANDIN_MENU = `// A stand-in for the service's slide-out, as the shared contract says it behaves.
 let el = null, back = null;
 function close() { if (!el) return; el.remove(); el = null; back && back.focus(); }
@@ -170,7 +179,7 @@ function serve(siteDir: string) {
       if (p === "/api/f/tink/notes") return json({ field: { published: 1, name: "notes", title: "Notes", cards: NOTES, boxes: [], wires: [] }, by: "tink", listed: true, publishedAt: "2026-12-10T00:00:00Z", updatedAt: "2026-12-10T00:00:00Z" });
       if (p === "/api/menu") return json({ signedIn: true, handle: "tink", name: "Tink", avatar: null, bell: state.bell });
       if (p === "/api/bell") return json({ n: state.bell });
-      if (p === "/assets/story.js") return send(200, "text/javascript", "window.TinkingStory = { open(o) { fetch('/story-opened', { method: 'POST', body: JSON.stringify(o) }); } };");
+      if (p === "/assets/story.js") return send(200, "text/javascript", STANDIN_STORY);
       if (p === "/assets/invite.js") return state.invite === "ok" ? send(200, "text/javascript", STANDIN_INVITE) : send(404, "text/plain", "not here");
       if (p === "/invite-standin" && req.method === "POST") return (state.members.push({ name: "bo", since: "2026-12-17T00:00:00Z" }), json({}));
       if (p === "/story-opened") return (state.storyOpened.push(JSON.parse(body || "null")), json({}));
@@ -684,6 +693,82 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     while (state.storyOpened.length < 2 && Date.now() - t0 < 5000) await sleep(100);
     assert.deepEqual(state.storyOpened, [{ handle: "tink", field: "notes" }, { handle: "tink", field: "notes", cardId: "b" }]);
     state.story = false;
+  });
+
+  it("13. Story's seam: a chapter is drawn read only by the app's own renderer; changes wait; closing returns to now exactly", async () => {
+    state.story = true;
+    await openThought(1280, 800);
+    await until(`window.__tinkingChrome?.thoughts().length > 0`, "chrome.ts and who is signed in");
+    await click(await cardAt("a"));
+    await until(`document.querySelector('.field-card[data-card-id="a"]').classList.contains("selected")`, "a selected");
+    const cam = await js<string>(`document.getElementById("world").style.transform`);
+    await click(await spot("#btn-field"));
+    await until(`[...document.querySelectorAll("body > .menu button")].some((b) => b.textContent === "Story")`, "Story in the thought menu");
+    await click(await spotText("body > .menu", "Story"));
+    await until(`window.TinkingStory?.isOpen()`, "Story open");
+    // The page names its changes for Bring it back as its own (so its Undo takes them back) and hands over its Undo.
+    const o = await js<{ rid: string; rid2: string; undo: string }>(`({ rid: TinkingStory.o.rid(), rid2: TinkingStory.o.rid(), undo: typeof TinkingStory.o.onUndo })`);
+    assert.match(o.rid, /^[\w.:-]+-\d+$/, o.rid);
+    assert.notEqual(o.rid, o.rid2, "each change its own id");
+    assert.equal(o.rid.replace(/\d+$/, ""), o.rid2.replace(/\d+$/, ""), "under the page's own prefix");
+    assert.equal(o.undo, "function");
+    // A chapter: Alpha moved, and a Tink that is gone now.
+    const chapter = { name: "notes", title: "Notes", cards: [{ ...NOTES[0], x: 40 }, { ...NOTES[1], id: "gone1", text: "An old Tink", x: 320, y: 220 }], boxes: [], wires: [] };
+    await js(`dispatchEvent(new CustomEvent("tinking:story-state", { detail: ${JSON.stringify({ field: chapter, gone: ["gone1"], chapter: { cards: ["gone1"], bbox: [320, 220, 240, 90] } })} }))`);
+    const ids = `[...document.querySelectorAll("#card-layer .field-card")].map((e) => e.dataset.cardId).sort().join()`;
+    await until(`${ids} === "a,gone1"`, "the chapter, drawn by the app");
+    await sleep(400);
+    assert.equal(await js(`document.querySelectorAll(".field-card.selected").length`), 0, "nothing selected in a chapter");
+    assert.ok(Number(await js(`getComputedStyle(document.querySelector('[data-card-id="gone1"]')).opacity`)) < 0.6, "a Tink gone now is faded");
+    assert.notEqual(await js(`getComputedStyle(document.querySelector('[data-card-id="gone1"]')).boxShadow`), "none", "the chapter's Tink is ringed");
+    assert.equal(await js(`getComputedStyle(document.querySelector('[data-card-id="a"]')).boxShadow`), "none", "the others are not");
+    assert.equal(await js(`getComputedStyle(document.getElementById("pill-top-left")).visibility`), "hidden", "the page's bars give way");
+    // Nothing reaches the thought: a paste, a drop, a double-click on the Field.
+    await js(`(() => { const d = new DataTransfer(); d.setData("text/plain", "pasted words"); document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); })()`);
+    await js(`document.getElementById("canvas-viewport").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: 900, clientY: 600 }))`);
+    await sleep(600);
+    assert.equal(await js(ids), "a,gone1", "no Tink made");
+    assert.equal(await js(`!!document.querySelector(".field-card.is-editing, .field-card textarea")`), false, "no editor opened");
+    // A change from elsewhere waits while the chapter is shown.
+    const r = (await handlePageRequest(store, "app_sync", { action: "put_card", field: "notes", card: { id: "else", text: "From elsewhere", x: 600, y: 300 } }, { dataDir })) as { structuredContent: unknown };
+    for (const s of socks) tell(s, { t: "snap", rev: 90, snapshot: r.structuredContent });
+    await sleep(700);
+    assert.equal(await js(ids), "a,gone1", "the change waits");
+    // Closing: the thought now, with the change; the selection and the camera as they were.
+    await js(`TinkingStory.close()`);
+    await until(`${ids} === "a,b,c,else"`, "now again, with the change that waited");
+    await sleep(300);
+    assert.equal(await js(`document.querySelector('.field-card[data-card-id="a"]').classList.contains("selected")`), true, "the selection as it was");
+    assert.equal(await js(`document.getElementById("world").style.transform`), cam, "the camera as it was");
+    assert.equal(await js(`getComputedStyle(document.getElementById("pill-top-left")).visibility`), "visible", "the bars are back");
+    await handlePageRequest(store, "app_sync", { action: "delete_card", field: "notes", cardId: "else" }, { dataDir });
+    state.story = false;
+    assert.deepEqual(errors, [], "no error on the page");
+  });
+
+  it("14. Story in a shared view: the frame says it can draw a story, draws each state its parent sends, and is now again on null", async () => {
+    await newPage(390, 844, true);
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: `if (window.top === window) addEventListener("message", (e) => (window.__said = window.__said || []).push(e.data))` });
+    await send("Page.navigate", { url: `${ORIGIN}/@tink/view-notes` });
+    const F = `document.getElementById("view").contentDocument`;
+    const ids = `[...${F}.querySelectorAll("#card-layer .field-card")].map((e) => e.dataset.cardId).sort().join()`;
+    await until(`${F}?.querySelectorAll(".field-card").length === 3`, "the shared view");
+    await until(`(window.__said || []).some((m) => m && m.type === "tinking:story-ready")`, "the frame says it can draw a story");
+    const chapter = { name: "notes", title: "Notes", cards: [{ ...NOTES[2], x: 0, y: 0 }], boxes: [], wires: [] };
+    const post = (state: unknown) => js(`document.getElementById("view").contentWindow.postMessage(${JSON.stringify({ type: "tinking:story", state })}, location.origin)`);
+    await post({ field: chapter, gone: [], chapter: { cards: ["c"], bbox: null } });
+    await until(`${ids} === "c"`, "the chapter in the frame");
+    // From anywhere but its parent: nothing.
+    // (Run in the frame itself, so the message's source is the frame, not its parent.)
+    const tree = (await send("Page.getFrameTree")) as { frameTree: { childFrames?: Array<{ frame: { id: string } }> } };
+    const world = (await send("Page.createIsolatedWorld", { frameId: tree.frameTree.childFrames![0]!.frame.id })) as { executionContextId: number };
+    await send("Runtime.evaluate", { contextId: world.executionContextId, expression: `postMessage(${JSON.stringify({ type: "tinking:story", state: { field: { ...chapter, cards: [] } } })}, location.origin)` });
+    await sleep(400);
+    assert.equal(await js(ids), "c", "only its parent's states");
+    await shot("story-view-390");
+    await post(null);
+    await until(`${ids} === "a,b,c"`, "now again");
+    assert.deepEqual(errors, [], "no error on the page");
   });
 
   it("12. Invite by name: the service's element sits under the people who can edit, at every visibility; its change reloads them; without it the dialog is as it was", async () => {

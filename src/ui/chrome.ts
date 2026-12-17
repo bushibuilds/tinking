@@ -34,6 +34,12 @@ export interface ChromeHost {
   picked?: () => string | null;
   /** The thought's Undo (the owner's): Remove all's toast takes it back with it. */
   undo?: () => void;
+  /** Story: draw the thought at a chapter read only; with nothing, the thought now again as it was. */
+  story?: (state?: { field: FieldDocument; gone?: string[]; chapter?: { cards?: string[]; bbox?: number[] | null } }) => void;
+  /** A request id of this page's own, so its Undo takes back what Story brought back. */
+  rid?: () => string;
+  /** The camera, and a move to another (animated, at once with reduced motion). */
+  cam?: (to?: { x: number; y: number; zoom: number }) => { x: number; y: number; zoom: number };
 }
 /** A Tink as the ⋯ menu has it (open collaboration's rows read its mark). */
 interface TinkRef { id: string; author?: string; meta?: { collaborator?: string } }
@@ -638,7 +644,9 @@ function tinkRows(card: TinkRef, close: () => void): HTMLElement[] {
 }
 
 // ---- Its own CSS, added once ----
-const CSS = `.tkm-btn{position:relative;width:44px;height:44px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;border-radius:50%;border:1px solid var(--chrome-border);background:var(--chrome-bg);color:var(--ink);cursor:pointer;font:700 16px/1 var(--font-mono)}
+const CSS = `.chrome-story-out{pointer-events:none;animation:chrome-story-out .16s forwards}@keyframes chrome-story-out{to{opacity:0}}
+html.tks-on :is(#pill-top-left,#pill-top-right,#pill-bottom-left,#pill-bottom-right,.corner-pill,#focus-banner,#sketch-toolbar,#studio-popover,#wire-pill,#tinking-version,.tk-v){visibility:hidden}
+.tkm-btn{position:relative;width:44px;height:44px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;border-radius:50%;border:1px solid var(--chrome-border);background:var(--chrome-bg);color:var(--ink);cursor:pointer;font:700 16px/1 var(--font-mono)}
 .tkm-btn img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover}
 .tkm-btn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .chrome-has-news{position:relative}
@@ -1040,15 +1048,139 @@ function menuJs(): Promise<unknown> {
 
 /**
  * Story (DESIGN-17 section 5): the thought menu's row, and a Tink's "Its story". The service says it is there
- * (`story: true` in GET /api/fields); its scrubber is the service's /assets/story.js (window.TinkingStory).
+ * (`story: true` in GET /api/fields); a public thought's story is anyone's. Its scrubber is the service's
+ * /assets/story.js (window.TinkingStory); this page draws each chapter (host.story), read only, and keeps out of its
+ * way: no key, paste, drop or press reaches the thought, and Undo after Bring it back is this page's own.
  */
+interface StoryApi { open(o: object): void; close(): void; isOpen(): boolean }
+const storyApi = () => (window as unknown as { TinkingStory?: StoryApi }).TinkingStory;
+let storyWired = false;
 function storyRow(close: () => void, cardId?: string): HTMLElement[] {
   const hx = host;
-  if (!hx || !me || !(me as { story?: boolean }).story) return [];
+  if (!hx || !((me && (me as { story?: boolean }).story) || hx.info.public)) return [];
   return [hx.row(cardId ? "Its story" : "Story", () => {
+    const opener = document.activeElement;
     close();
-    void script("/assets/story.js").then(() => (window as unknown as { TinkingStory?: { open(o: object): void } }).TinkingStory?.open({ handle: hx.live.h, field: hx.live.s, cardId }), () => hx.toast("Story needs a connection."));
+    void script("/assets/story.js").then(() => {
+      wireStory(hx);
+      storyApi()?.open({ handle: hx.live.h, field: hx.live.s, cardId, opener: opener instanceof HTMLElement && opener.isConnected ? opener : document.getElementById("btn-field"), rid: hx.rid, onUndo: hx.undo });
+    }, () => hx.toast("Story needs a connection."));
   })];
+}
+const STORY_EDITS = ".card-install button, .card-todo, .ask-option-btn, .card-followup-send, .chat-send-btn, .chat-action-btn, [data-edit-card], .card-inline-action, .proposal-btn, .fw-audio-tr-btn, .fw-audio-tr-add, .term-focus-input";
+// ---- Story's frame: the story fits between Story's top line and its caption, once; a large one follows its chapters ----
+type Box4 = [number, number, number, number]; // x0, y0, x1, y1, in the thought
+type Cam = { x: number; y: number; zoom: number };
+/** Under this the Tinks cannot be read: the frame gives way to the chapter's own Tinks. */
+const READABLE = 0.35;
+let frame: Box4 | null = null;
+let framed = false;
+let whole = false;
+const grow = (a: Box4 | null, b: Box4 | null): Box4 | null => (!a ? b : !b ? a : [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+function boundsOf(els: HTMLElement[]): Box4 | null {
+  let u: Box4 | null = null;
+  for (const el of els) {
+    const x = parseFloat(el.style.left), y = parseFloat(el.style.top);
+    if (Number.isFinite(x) && Number.isFinite(y)) u = grow(u, [x, y, x + el.offsetWidth, y + el.offsetHeight]);
+  }
+  return u;
+}
+/** The boxes of Tinks from the chapter's own data: drawn or not (only Tinks near the view are drawn), the drawn
+ *  height when there is one. */
+function boundsOfCards(cards: Array<{ id: string; x: number; y: number; w?: number; h?: number }>, ids?: string[]): Box4 | null {
+  let u: Box4 | null = null;
+  for (const c of cards) {
+    if (ids && !ids.includes(c.id)) continue;
+    const el = document.querySelector<HTMLElement>(`#world .field-card[data-card-id="${window.CSS.escape(c.id)}"]`);
+    u = grow(u, [c.x, c.y, c.x + (el?.offsetWidth || c.w || 240), c.y + (el?.offsetHeight || c.h || 100)]);
+  }
+  return u;
+}
+const drawn = (ids?: string[]) =>
+  [...document.querySelectorAll<HTMLElement>("#world .field-card[data-card-id], #world .field-box")].filter((el) => !ids || ids.includes(el.dataset.cardId ?? ""));
+/** The free area on screen: under Story's top line, above its caption (room for two lines kept), inside the sides. */
+function freeArea(): { l: number; t: number; r: number; b: number } {
+  const top = document.querySelector(".tks-top")?.getBoundingClientRect();
+  const cap = document.querySelector(".tks-cap")?.getBoundingClientRect();
+  return { l: 16, t: (top?.bottom ?? 60) + 12, r: window.innerWidth - 16, b: (cap ? Math.min(cap.top, cap.bottom - 64) : window.innerHeight - 200) - 12 };
+}
+function fitIn(u: Box4, a: ReturnType<typeof freeArea>, zoom?: number): Cam {
+  const v = document.getElementById("canvas-viewport")!.getBoundingClientRect();
+  const z = zoom ?? Math.min(1, (a.r - a.l) / Math.max(1, u[2] - u[0]), (a.b - a.t) / Math.max(1, u[3] - u[1]));
+  return { zoom: z, x: (a.l + a.r) / 2 - v.left - ((u[0] + u[2]) / 2) * z, y: (a.t + a.b) / 2 - v.top - ((u[1] + u[3]) / 2) * z };
+}
+function shows(u: Box4, c: Cam, a: ReturnType<typeof freeArea>): boolean {
+  const v = document.getElementById("canvas-viewport")!.getBoundingClientRect();
+  return v.left + c.x + u[0] * c.zoom >= a.l - 1 && v.left + c.x + u[2] * c.zoom <= a.r + 1 && v.top + c.y + u[1] * c.zoom >= a.t - 1 && v.top + c.y + u[3] * c.zoom <= a.b + 1;
+}
+/** After a chapter is drawn: frame the story once (again only if a chapter reaches outside it); move for the chapter's
+ *  own Tinks only when they are out of sight or too small to read. A pan or pinch is left alone until the next chapter. */
+function place(hx: ChromeHost, cards: Array<{ id: string; x: number; y: number; w?: number; h?: number }>, ids: string[]): void {
+  if (!hx.cam || !storyApi()?.isOpen()) return;
+  const a = freeArea();
+  const grown = grow(frame, boundsOfCards(cards));
+  const reframe = !framed || String(grown) !== String(frame);
+  frame = grown;
+  framed = true;
+  let to: Cam | null = null;
+  if (reframe && frame) {
+    const f = fitIn(frame, a);
+    whole = f.zoom >= READABLE;
+    if (whole) to = f;
+  }
+  const c = to ?? hx.cam();
+  const ring = boundsOfCards(cards, ids);
+  if (ring && (!shows(ring, c, a) || (!whole && c.zoom < READABLE))) {
+    const most = fitIn(ring, a).zoom;
+    to = fitIn(ring, a, c.zoom >= READABLE && c.zoom <= most ? c.zoom : most);
+  }
+  if (to) hx.cam(to);
+}
+
+function wireStory(hx: ChromeHost): void {
+  if (storyWired) return;
+  storyWired = true;
+  const on = () => !!storyApi()?.isOpen();
+  window.addEventListener("tinking:story-open", (e) => {
+    const b = (e as CustomEvent<{ bbox?: number[] | null }>).detail.bbox;
+    frame = grow(boundsOf(drawn()), b && b.length === 4 ? [b[0]!, b[1]!, b[0]! + b[2]!, b[1]! + b[3]!] : null);
+    framed = false;
+  });
+  window.addEventListener("tinking:story-state", (e) => {
+    const d = (e as CustomEvent).detail;
+    hx.story?.(d);
+    requestAnimationFrame(() => requestAnimationFrame(() => place(hx, d?.field?.cards ?? [], d?.chapter?.cards ?? [])));
+  });
+  window.addEventListener("tinking:story-close", () => hx.story?.());
+  // Nothing reaches the thought while a chapter is shown: no paste, no drop, no double-click, no control in a Tink.
+  const stop = (e: Event) => {
+    if (!on()) return;
+    const t = e.target as Element | null;
+    if (e.type === "click" && !t?.closest?.(`#card-layer :is(${STORY_EDITS})`)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  for (const type of ["paste", "drop", "dragover", "dblclick", "click", "contextmenu"]) window.addEventListener(type, stop, true);
+  // A Tink gone in the chapter after this one fades away where it was (the renderer has already let it go).
+  const layer = document.getElementById("card-layer");
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  if (layer) new MutationObserver((list) => {
+    if (!on() || still.matches) return;
+    for (const m of list) for (const n of m.removedNodes) {
+      if (!(n instanceof HTMLElement) || !n.classList.contains("field-card") || !n.dataset.cardId || layer.querySelector(`[data-card-id="${window.CSS.escape(n.dataset.cardId)}"]`)) continue;
+      const ghost = n.cloneNode(true) as HTMLElement;
+      ghost.removeAttribute("data-card-id");
+      ghost.setAttribute("aria-hidden", "true");
+      ghost.classList.add("chrome-story-out");
+      layer.append(ghost);
+      window.setTimeout(() => ghost.remove(), 180);
+    }
+  }).observe(layer, { childList: true });
+  // A tap on a faded Tink (gone now) offers Bring it back for it.
+  layer?.addEventListener("pointerup", (e) => {
+    const id = (e.target as Element).closest?.<HTMLElement>(".field-card")?.dataset.cardId;
+    if (on() && id) (storyApi() as StoryApi & { pick?(id: string): void })?.pick?.(id);
+  });
 }
 
 // ---- the Desk's touches and the avatar's dot (the service's CONTRACT section 33) ----

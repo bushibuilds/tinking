@@ -33,6 +33,8 @@ export type TransportMode = "mcp" | "http" | "browser";
 
 /** The engine running inside this page (site build). Same requests, same replies as the web server. */
 export interface LocalEngine {
+  /** A live Field: a request id of this page's own. */
+  rid?(): string;
   /** Resolves once stored Fields are loaded. */
   ready: Promise<void>;
   request(tool: string, body: Record<string, unknown>): Promise<unknown>;
