@@ -455,7 +455,7 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
     }
     // Search: an old title still finds its thought, shown by its face.
     await openBrowserThoughts(1280, 800);
-    await press(await spot("#btn-search"));
+    await press(await spot("#search-input"));
     await send("Input.insertText", { text: "old moth" });
     await until(`[...document.querySelectorAll(".palette-row")].some((r) => r.textContent.includes("ascetic user interfaces"))`, "the old title finds the face");
     assert.equal(await js(`[...document.querySelectorAll(".palette-row")].some((r) => r.textContent.includes("Old moth name"))`), false, "the title is not shown");
