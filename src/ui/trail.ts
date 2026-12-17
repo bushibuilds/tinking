@@ -56,7 +56,9 @@ export function trailGo(): void {
 export function trailLabel(url: string): string {
   const u = new URL(url, location.origin);
   const p = u.pathname.replace(/\/$/, "");
-  if (p === "" || p === "/collective") return u.searchParams.get("mode") === "mine" ? "Mine" : "Collective";
+  if (p === "" || p === "/collective") return u.searchParams.get("mode") === "mine" ? "Desk" : "Collective";
+  if (p === "/desk") return "Desk";
+  if (p === "/notifications") return "Notifications";
   if (p === "/settings") return "Settings";
   return /^\/@[a-z0-9-]+$/.test(p) ? p.slice(1) : "";
 }
