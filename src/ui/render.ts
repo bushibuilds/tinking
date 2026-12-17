@@ -811,13 +811,16 @@ export function collaboratorOf(card: Card): string | null {
   return null;
 }
 
-/** The mark on a copy: "Re-tinked from @x" (someone else's Tink; it leads to the original), else the collaborator. */
+/** Paths (the service's /api/paths/marks): per Tink, how many other places it lives that this reader may see. */
+export const pathMarks: Record<string, number> = {};
+/** The mark on a Tink that came from somewhere ("Re-tinked from @x", yours too) or went somewhere ("Re-tinked into n"); it opens its paths. Else the collaborator. */
 function provChipLabel(card: Card, collab: string | null): string | null {
   const pv = card.meta?.provenance;
   const who = pv?.originHandle || pv?.forkedFromHandle;
-  return who && who !== (LIVE?.h ?? VIEW?.h) ? `Re-tinked from @${who}` : collab;
+  const n = pathMarks[card.id];
+  return who ? `Re-tinked from @${who}${n ? ` · ${n} more` : ""}` : n ? `Re-tinked into ${n}` : collab;
 }
-const provTitle = (label: string) => (label.startsWith("Re-tinked") ? "Open the original" : `Written by ${label}`);
+const provTitle = (label: string) => (label.startsWith("Re-tinked") ? `${label}. Show its paths` : `Written by ${label}`);
 
 /** The first line of an Apple Note Tink; the title is group 2. The blanks are read once (a look-ahead,
  *  then the same text again): /(?:[ \t]+(.*))?$/ read the line again from each of them. */
@@ -3852,7 +3855,7 @@ function renderChatCard(
       e.stopPropagation();
       handlers.onAdoptCard(card);
     });
-    pBanner.appendChild(adoptBtn);
+    if (!(__SITE__ && LIVE && liveInfo.role === "collab")) pBanner.appendChild(adoptBtn);
     el.appendChild(pBanner);
   }
 
@@ -4118,7 +4121,7 @@ export function renderCards(
         }
       }
       const deep = card.meta?.deep;
-      let portalSig = deep ? `deep:${handlers.resolveFieldPreview?.(deep)?.cardCount ?? "?"}` : "";
+      let portalSig = `${pathMarks[card.id] ?? ""}${deep ? `deep:${handlers.resolveFieldPreview?.(deep)?.cardCount ?? "?"}` : ""}`;
       if (
         handlers.resolveFieldPreview &&
         (card.text.includes("[[field:") || /^\s*\/(?:portal|board|field|doorway)\s/i.test(card.text))
@@ -4381,7 +4384,9 @@ export function renderCards(
 
       // "Re-tinked from @x" already says whose it is: "From someone else" beside it would say it twice.
       const saidByProv = card.author === "imported" && Boolean(pLabel) && pLabel !== collab;
-      if (card.author && card.author !== "user" && !saidByProv && (!collab || formatHarnessName(card.author) !== collab)) {
+      // A collaborator's page: the thought is someone else's, so "From someone else" on its Tinks says nothing new.
+      const onTheirs = __SITE__ && LIVE && liveInfo.role === "collab" && card.author === "imported";
+      if (card.author && card.author !== "user" && !saidByProv && !onTheirs && (!collab || formatHarnessName(card.author) !== collab)) {
         const authorChip = document.createElement("span");
         authorChip.className = "fw-author-chip";
         authorChip.textContent = formatHarnessName(card.author);
@@ -5002,7 +5007,7 @@ export function renderCards(
             e.stopPropagation();
             handlers.onAdoptCard(card);
           });
-          bar.appendChild(adoptBtn);
+          if (!(__SITE__ && LIVE && liveInfo.role === "collab")) bar.appendChild(adoptBtn);
         }
 
         // Only an MCP host takes a message, and the site build never has one.

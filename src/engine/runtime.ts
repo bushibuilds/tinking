@@ -6821,7 +6821,8 @@ export class FieldStore {
     const titles = this.readFieldTitles();
     const out = this.listFields().map((id) => {
       const doc = this.loadReadOnly(id);
-      const face = doc.cards.length ? faceOf(anchorOf(doc)) : { kind: "empty" as const, words: "Empty thought" };
+      const anchor = anchorOf(doc);
+      const face = anchor ? faceOf(anchor) : { kind: "empty" as const, words: "Empty thought" };
       const title = titles[id] ?? doc.title;
       return { id, face, tinks: doc.cards.length, updatedAt: doc.updatedAt, ...(title ? { title } : {}) };
     });

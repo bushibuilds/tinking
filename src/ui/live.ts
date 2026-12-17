@@ -22,7 +22,7 @@ export type Visibility = "private" | "invite" | "public";
 export const liveInfo = {
   public: false,
   visibility: "private" as Visibility,
-  role: "" as "" | "owner" | "member",
+  role: "" as "" | "owner" | "member" | "collab",
   me: "",
   onPublic: null as null | ((p: boolean) => void),
   /** Called when the role or the visibility arrives or changes (the socket's hello, `vis`), or the runner's state. */
@@ -44,8 +44,8 @@ export function runStamp(id: string, status: string): string | null {
   return liveInfo.runner || status === "ran" || status === "error" ? null : "NEEDS YOUR COMPUTER";
 }
 
-/** A member's page: what only the owner may do is not offered. */
-export const isMember = () => liveInfo.role === "member";
+/** A member's page, or a collaborator's (open collaboration): what only the owner may do is not offered. */
+export const isMember = () => liveInfo.role === "member" || liveInfo.role === "collab";
 
 /**
  * Names an author of a cloud Field can carry that are an AI or a run, never a person (the service

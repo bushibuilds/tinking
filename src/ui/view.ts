@@ -56,6 +56,9 @@ function target(kind: "view" | "import"): ViewTarget | null {
   if (t === "dark" || t === "light" || t === "system") viewTheme = t;
   // `&bar=0`: the page around draws the only bar (point 25); this frame keeps the walk pill and says what is selected.
   if (q.get("bar") === "0") viewBare = true;
+  // `&pad=N`: on a phone the page's bar covers the bottom N px of this frame (it fills the screen behind the bar).
+  const pd = Number(q.get("pad"));
+  if (pd > 0 && pd < 400) document.documentElement.style.setProperty("--tk-pad", `${pd}px`);
   const tk = q.get("tink");
   if (tk && /^[\w.:-]{1,80}$/.test(tk)) viewTink = tk;
   const k = q.get("k");
@@ -130,12 +133,12 @@ const CSS = `
 .tk-bare #pill-top-left,.tk-bare #pill-bottom-left,.tk-bare #pill-bottom-right{display:none!important}
 .tk-bare #pill-top-right{position:fixed;top:auto;right:auto;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));overflow:visible}
 .tk-bare #pill-top-right .btn{min-width:44px;min-height:44px;justify-content:center;font-size:18px}
-@media (max-width:640px){.tk-bare #pill-top-right{bottom:calc(88px + env(safe-area-inset-bottom))}}
+@media (max-width:719px){.tk-bare #pill-top-right{bottom:calc(var(--tk-pad,66px) + 12px)}.tk-bare #tinking-version{bottom:calc(var(--tk-pad,66px) + 4px)}}
 .tk-missing{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:15px;color:var(--text-primary);text-align:center;padding:24px}
 .tk-missing a{color:var(--text-secondary);font-size:14px}
 .tk-blocked{display:flex;flex-direction:column;gap:2px;padding:10px 12px;text-decoration:none;color:var(--text-primary);font-size:13px;overflow-wrap:anywhere}
 .tk-blocked span{color:var(--text-secondary);font-size:12px}
-.tk-view .scope-chip,.tk-view .fw-prov-chip{pointer-events:none;cursor:default}
+.tk-view .scope-chip{pointer-events:none;cursor:default}
 .tk-view .tk-dot{padding:0 0 0 5px}
 @media (pointer:coarse){.tk-view .tk-head :is(.tk-by,.tk-report){position:relative}
 .tk-view .tk-head :is(.tk-by,.tk-report)::after{content:"";position:absolute;z-index:1;left:50%;top:-10px;bottom:-8px;width:max(100%,32px);height:auto;transform:translateX(-50%)}}
