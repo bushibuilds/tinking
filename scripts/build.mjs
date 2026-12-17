@@ -173,7 +173,28 @@ function unusedCssOut(css, corpus) {
     if (!seen.has(c)) seen.set(c, new RegExp(`(?<![\\w-])${c.replace(/[-]/g, "\\-")}(?![\\w-])`).test(corpus) || prefixes.some((p) => c.startsWith(p)));
     return seen.get(c);
   };
-  const keep = (sel) => sel.split(",").filter((part) => [...part.replace(/\([^)]*\)/g, "").matchAll(/\.([A-Za-z_][\w-]*)/g)].every((x) => named(x[1]))).join(",");
+  // Only the classes outside brackets decide (`:is(…)`, `:not(…)` may name what is absent). A list is split at
+  // top-level commas only.
+  const outside = (part) => {
+    let out = "", depth = 0;
+    for (const ch of part) {
+      if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      else if (!depth) out += ch;
+    }
+    return out;
+  };
+  const parts = (sel) => {
+    const out = [];
+    let depth = 0, start = 0;
+    for (let i = 0; i < sel.length; i++) {
+      if (sel[i] === "(") depth++;
+      else if (sel[i] === ")") depth--;
+      else if (sel[i] === "," && !depth) (out.push(sel.slice(start, i)), (start = i + 1));
+    }
+    return [...out, sel.slice(start)];
+  };
+  const keep = (sel) => parts(sel).filter((part) => [...outside(part).matchAll(/\.([A-Za-z_][\w-]*)/g)].every((x) => named(x[1]))).join(",");
   const walk = (text) => {
     let out = "", depth = 0, start = 0;
     for (let i = 0; i < text.length; i++) {
