@@ -133,6 +133,14 @@ describe("the app's page carries neither zod nor the 3D viewer", () => {
     assert.match(code, /WebGL2 disabled/);
     assert.equal(readPageScript("../canvas.html"), "", "only the page's own script");
   });
+
+  it("the 3D viewer's look comes with the viewer: the page keeps only the place a model waits in", () => {
+    for (const c of ["fw-glb-canvas", "fw-glb-hud", "fw-glb-badge", "fw-glb-spin-btn"]) {
+      assert.equal(html.includes(`.${c}`), false, `.${c} is not in the page's style`);
+      assert.match(readPageScript("glb.js"), new RegExp(`\\.${c}\\b`), `.${c} comes with the viewer`);
+    }
+    assert.match(html, /\.fw-glb-stage\{/, "the place a model waits in stays");
+  });
 });
 
 const BROWSER = needBrowser([
@@ -215,16 +223,17 @@ describe("a 3D Tink in the app's page, in a browser", { skip: BROWSER ? false : 
     await send("Page.navigate", { url: `${srv!.url}/?field=three` }, sessionId);
     const js = async (expression: string) =>
       (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, sessionId)).result?.value;
-    let state: { canvas: number; viewer: boolean; status: string } | null = null;
+    let state: { canvas: number; viewer: boolean; status: string; hud: string } | null = null;
     for (let i = 0; i < 80; i++) {
       await sleep(150);
-      state = await js(`({ canvas: document.querySelectorAll(".fw-glb-canvas").length, viewer: typeof window.__tinkGlb === "object", status: [...document.querySelectorAll(".fw-glb-status")].map((e) => e.textContent).join("|") })`);
+      state = await js(`({ canvas: document.querySelectorAll(".fw-glb-canvas").length, viewer: typeof window.__tinkGlb === "object", status: [...document.querySelectorAll(".fw-glb-status")].map((e) => e.textContent).join("|"), hud: (() => { const e = document.querySelector(".fw-glb-hud"); return e ? getComputedStyle(e).position : ""; })() })`);
       if (state && state.canvas > 0 && !/Loading/.test(state.status)) break;
     }
     assert.ok(state, "the page answered");
     assert.equal(state!.viewer, true, "the viewer's script arrived and ran");
     assert.ok(state!.canvas > 0, `the 3D Tink draws its model (status: ${state!.status})`);
     assert.doesNotMatch(state!.status, /not available/);
+    assert.equal(state!.hud, "absolute", "the viewer brought its own look");
     await send("Target.closeTarget", { targetId });
   });
 });
