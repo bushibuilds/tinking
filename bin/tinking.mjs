@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.30.0";
+var VERSION = "0.30.1";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -27243,6 +27243,7 @@ function parseFieldFile(raw, opts = {}) {
   const camera = jc && num2(jc.x) && num2(jc.y) && num2(jc.zoom) && jc.zoom > 0 ? { x: coord2(jc.x), y: coord2(jc.y), zoom: clampNum(jc.zoom, 0.01, 4) } : { x: 0, y: 0, zoom: 1 };
   const name = capLine(j2.name, 120) || "imported";
   const title = capLine(j2.title, 120);
+  const backdrop = parseFieldBackdrop(j2.backdrop);
   const rawStrokes = Array.isArray(j2.strokes) ? j2.strokes : [];
   const strokes = [];
   for (const s of rawStrokes.slice(0, 4e3)) {
@@ -27276,6 +27277,9 @@ function parseFieldFile(raw, opts = {}) {
     boxes,
     wires,
     ...strokes.length > 0 ? { strokes } : {},
+    // Its background colour comes along, only as Background offers it (a named one or #rrggbb); a
+    // picture behind a stranger's Field stays home.
+    ...backdrop ? { backdrop: trusted ? backdrop : { color: backdrop.color } } : {},
     marks: 1
   };
 }

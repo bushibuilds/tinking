@@ -1,25 +1,72 @@
 ---
 title: Your Desk, profile and notifications
-summary: The Desk holds your thoughts and those shared with you. Your profile, collections, notifications, the menu and Settings.
-order: 13
+summary: Everything you made and took, each with its own face, and a bell for when someone walks in.
+order: 14
+headline: One thought is a note. Thirty is a body of work.
 section: Start
+kind: story
+becomes: the one with a body of work
+says: This is my shelf.
+face: my-shelf
+short: Everything you made, and the bell.
 ---
 
 # Your Desk, profile and notifications
 
-The bar at the bottom of every page has three places: **Desk** on the left, **Tink** in the middle, **Notifications** on the right.
+Give each one a face and the pile starts to look like you.
+
+```field my-shelf
+# A shelf of anchors
+backdrop white
+--- a (serif, size 28, w 230, at 0 0)
+A love letter to the last bus
+--- b (strong, size 32, ink red, w 230, at 1 0)
+Soup is a hot salad
+--- c (neon, size 28, ink #ff5fa2, behind solid, w 230, at 2 0)
+open late
+--- d (typewriter, size 16, w 230, at 0 1)
+Things I almost said this week
+--- e (marker, size 28, ink blue, w 230, at 1 1)
+one street, issue one
+--- f (w 200, at 2 1)
+https://tinking.app/docs/art/moon.svg
+```
+
+Six anchors, six looks. On your Desk, your profile and the Collective, each thought shows its anchor like that: change the anchor's look and the tile changes with it.
 
 ## The Desk
+
+The bar at the bottom of every page has three places: **Desk** on the left, **Tink** in the middle, **Notifications** on the right.
 
 The [Desk](https://tinking.app/desk) holds your thoughts, and the ones others share with you, the last one you touched first.
 
 - **Last touched**, at the top, opens that thought at the Tink you were on.
 - **All · Shared · Public · Private** filter the list. **Private** includes **Link only** thoughts.
-- **Shared** has two lists: **With you** (thoughts others invited you to; new invitations are at the top) and **By you** (yours that others edit). A tile says who is in it now ("@name here"). To leave someone else's thought, use its **⋯** and **Leave**.
+- **Shared** has two lists: **With you** (thoughts others invited you to; new invitations at the top) and **By you** (yours that others edit). A tile says who is in it now ("@name is here now"). To leave someone else's thought, use its **⋯** and **Leave**.
 - **Search your Tinks** finds words in your own thoughts.
 - The map button shows your thoughts as a canvas, with lines where you re-tinked one into another.
 
 The Desk button shows the face of the last Tink you touched. **Press and hold** it to jump straight back into that thought. Pressed again on the Desk, it goes back where you were.
+
+Inside a thought, **Search** (⌘ K) looks through "this thought and your others": empty, it lists the Tinks changed **Latest**; typing, it shows matches **In this thought**, then in **Other thoughts**, each as it looks. Nothing found offers **Make a Tink of** what you typed.
+
+## Your profile
+
+Your profile is at `tinking.app/@name`. It shows your photo, name, a short bio and a website, with counts of **Thoughts**, **Followers** and **Following**, and your upvotes and re-tinks. Its tabs are **Public**, **Private** (only you see it), **Collections**, **Re-tinks** and **Upvoted**, each with a count. Its search, **Search @name's Tinks**, finds that person's Tinks and collections.
+
+**Edit profile** changes your photo (PNG, JPEG, WebP or GIF, up to 2 MB), name (up to 50 characters), bio (up to 160) and website. Your address, `@name`, cannot change.
+
+Others see **Follow** and **Share** on your profile.
+
+## Collections
+
+A collection gathers Tinks you love, from anyone's public thoughts, without moving them. Collections are changing as people use them; this is how they work today.
+
+- Make one from your profile's **Collections** tab: **New collection**, a **Title**, a line about it, and **Private: only you** or **Public: on your profile**. Then **Make it**.
+- Add a Tink with [Re-tink](collective.md#re-tink) → **Into a collection**, or tick a collection in the **New Tink** sheet.
+- On a collection's own page you can make it public or private, **Edit title and description**, **Remove from collection** on a Tink, or **Delete collection…** ("The collection goes. The Tinks in it stay where they are.").
+
+Public collections show on the Collective's **Collections** tab and your profile. A private Tink in a public collection stays hidden.
 
 ## Notifications
 
@@ -36,9 +83,9 @@ Private keeps and private collection adds are never named; you see them only onc
 
 The **⋯** on a notification can **Turn off for this thought**. **Settings** → **Notifications** → **The bell counts** chooses **Everything**, **What waits for me** or **Nothing**.
 
-### On your phone or computer
+### On your phone
 
-To be told on a phone or computer, tap **Tell me on this phone** (or **on this computer**) at the top of the Notifications page, then allow notifications when your browser asks. Nothing is asked before you tap. A notification says what the bell says; tap it to open the Tink. Several close together come as one ("3 new in Tinking"), at most one every few minutes, and none for what you have already seen.
+Tap **Tell me on this phone** (or **computer**, or **iPad**) at the top of the Notifications page, then allow notifications when your browser asks. Nothing is asked before you tap. A notification says what the bell says; tap it to open the Tink. Several close together come as one ("3 new in Tinking"), at most one every few minutes, and none for what you have already seen.
 
 On an iPhone or iPad, add Tinking to your Home Screen first (**Share**, then **Add to Home Screen**), open it from there, and tap the row.
 
@@ -46,25 +93,7 @@ On an iPhone or iPad, add Tinking to your Home Screen first (**Share**, then **A
 
 ### The weekly letter
 
-**Settings** → **Notifications** → **E-mail**: **Never** (the default) or **A short letter once a week**. The letter comes on Fridays, only once your e-mail address is confirmed and only when something happened: a few lines about your Tinks, with links, and up to three public thoughts to wander into. It has no pictures and no tracking. Every letter has a link to stop it, which works without signing in.
-
-## Your profile
-
-Your profile is at `tinking.app/@name`. It shows your photo, name, a short bio and a website, with counts of **Thoughts**, **Followers** and **Following**, and your upvotes and re-tinks. Its tabs are **Public**, **Private** (only you see it), **Collections**, **Re-tinks** and **Upvoted**, each with a count.
-
-**Edit profile** changes your photo (PNG, JPEG, WebP or GIF, up to 2 MB), name (up to 50 characters), bio (up to 160) and website. Your address, `@name`, cannot change.
-
-Others see **Follow** and **Share** on your profile.
-
-## Collections
-
-A collection gathers Tinks you love, from anyone's public thoughts, without moving them.
-
-- Make one from your profile's **Collections** tab: **New collection**, a **Title**, a line about it, and **Private: only you** or **Public: on your profile**. Then **Make it**.
-- Add a Tink with [Re-tink](collective.md#re-tink) → **Into a collection**, or tick a collection in the **New Tink** sheet.
-- On a collection's own page you can make it public or private, **Edit title and description**, **Remove from collection** on a Tink, or **Delete collection…** ("The collection goes. The Tinks in it stay where they are.").
-
-Public collections show on the Collective's **Collections** tab and your profile. A private Tink in a public collection stays hidden.
+**Settings** → **Notifications** → **E-mail**: **Never** (the default) or **A short letter once a week**. It comes on Fridays, only once your e-mail address is confirmed and only when something happened: a few lines about your Tinks, with links, and up to three public thoughts to wander into. No pictures, no tracking. Every letter has a link to stop it, which works without signing in. Once your Notifications page holds ten or more, it asks once: "Want a short letter once a week with these?", with **Yes, weekly** and **No thanks**.
 
 ## The menu
 
@@ -72,7 +101,9 @@ Your picture at the top left (**Menu** when signed out) opens the menu, on every
 
 - **Collective**, then **Desk**, **Notifications**, **Collections** and your three latest thoughts.
 - **Following** and **Explore collections**.
-- **Connect AI** and **Computers**, each with a dot that is green when the computer is online ([Connect a computer and an AI](intelligence.md)).
+- **Connect AI**, then **Computers**: each of your computers, with a dot that is green when it is online ([Connect a computer and an AI](intelligence.md)).
+- On a free account where paying is open, a **Tinking Plus** card with how much of your 1 GB is used, and **See Plus**.
+- **Roll the dice**, when Fidgets are **Off**.
 - **Settings**, and the theme: **Dark**, **Light** or **System**.
 - **Docs**, **Open source**, **Terms**, **Privacy**, **Guidelines** and **Sign out**.
 
@@ -89,3 +120,5 @@ Your picture at the top left (**Menu** when signed out) opens the menu, on every
 - **Delete the account…**: every Tink, file and session goes at once and cannot come back. Nobody else can take your name for 90 days.
 
 Forgot your password? **Forgot password?** on the sign-in page sends a link that works once, for 15 minutes.
+
+Next: [Free and Plus](plus.md), the small print.
