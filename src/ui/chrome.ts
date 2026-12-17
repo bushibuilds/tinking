@@ -646,7 +646,7 @@ function tinkRows(card: TinkRef, close: () => void): HTMLElement[] {
 // ---- Its own CSS, added once ----
 const CSS = `.tk-lf{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--border-strong);border-radius:10px;color:var(--text-primary);text-decoration:none}
 .tk-lf img{width:100%;max-height:240px;object-fit:cover}
-.tk-lf b{font:var(--ts-weight,600) var(--ts-size,17px)/1.3 var(--ts-font,inherit)}
+.tk-lf b{color:var(--text-primary);font:var(--ts-weight,600) var(--ts-size,17px)/1.3 var(--ts-font,inherit)}
 .tk-lf small,.tk-ph{font:12px var(--font-mono);color:var(--text-muted)}
 .tk-ph{position:absolute;width:240px;height:90px;display:grid;place-items:center;border:1.5px dashed var(--border-strong);border-radius:11px}
 .chrome-story-out{pointer-events:none;animation:chrome-story-out .16s forwards}@keyframes chrome-story-out{to{opacity:0}}
