@@ -1,8 +1,8 @@
 ---
 title: Connect a computer and an AI
-summary: Bring the AI you already use. Let it read and write your thoughts, and let your own computer run the AI and /sh Tinks, on your terms.
+summary: Let your AI read and write your thoughts, and let your own computer run the AI and /sh Tinks, on your terms.
 order: 30
-headline: You already have an AI you talk to. Bring it.
+headline: Bring the AI you talk to anyway.
 section: With your AI
 kind: story
 becomes: the one who brings their own AI
@@ -13,7 +13,7 @@ short: Your AI, your computer, your rules.
 
 # Connect a computer and an AI
 
-It can sit at the table, read what you put down and add to it. It does not get to run anything you have not read.
+It can read what you put down and add to it. It does not get to run anything you have not read.
 
 ```field balcony
 # A north-facing balcony
@@ -34,7 +34,7 @@ box The balcony: have, light, herbs
 
 The `/ai` sits in a box, so it reads the two Tinks beside it and nothing else: its chip says **Sees this box (2 Tinks)**. Move a Tink out of the box and the chip counts one fewer. On your computer it would answer as Tinks of its own, laid beside the question; here it shows **Connect AI**, because a web page has no AI in it.
 
-> Your AI sits at the table; you keep the keys.
+> It reads. You decide what runs.
 
 Tinking sells no AI. The AI is yours, on your subscription or your key, and it works on your thoughts as a guest: whatever it writes that could run waits for your **Adopt** ([Trust](trust.md)).
 

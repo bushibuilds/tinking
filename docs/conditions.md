@@ -1,6 +1,6 @@
 ---
 title: ? (conditions)
-summary: Decide what happens if it rains, once. A ? Tink answers yes or no about what is wired into it, and only the matching wire carries on.
+summary: A ? Tink answers yes or no about what is wired into it, and only the matching wire carries on.
 order: 24
 headline: You already know what you will do if it rains.
 section: Make it work

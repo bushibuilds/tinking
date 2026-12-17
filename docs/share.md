@@ -1,6 +1,6 @@
 ---
 title: Leave the door open
-summary: Shut, open to one friend, or open to anyone with something to add. Whoever walks in, you keep the last word.
+summary: Let someone walk in and add the bit you were missing.
 order: 12
 headline: A thought gets better when someone else walks in.
 section: Start
@@ -67,7 +67,7 @@ So [make the anchor look like you](style.md) before you send it.
 
 ## Invite someone to edit
 
-In **Who can see this**, under **Invite by name**, type their name (without the @) and press **Invite**. They find it in their [notifications](desk.md#notifications) under **Waiting for you**, and at the top of their Desk's **Shared** list, with **Join**, **No thanks** and **Report**.
+In **Who can see this**, under **Invite by name**, type their name and press **Invite**. They find it in their [notifications](desk.md#notifications) under **Waiting for you**, and at the top of their Desk's **Shared** list, with **Join**, **No thanks** and **Report**.
 
 - When they join, you edit together, live. **People who can edit** lists everyone, with **Remove**; a thought has room for 20.
 - **Take back** cancels an invitation they have not answered. An invitation lapses after 30 days. If they press **No thanks**, nobody is told, and that thought cannot invite them again for 30 days.
@@ -76,7 +76,7 @@ In **Who can see this**, under **Invite by name**, type their name (without the 
 
 A **Can edit** link does the same for anyone you give it to, once they sign in.
 
-When someone else has the thought open, their name shows under the top bar with "here", and their changes arrive as they make them. On your [Desk](desk.md), **Shared** lists the thoughts you edit with others: **With you** (theirs) and **By you** (yours).
+When someone else has the thought open, its tile on your Desk says "@name is here now", and their changes arrive as they make them. On your [Desk](desk.md), **Shared** lists the thoughts you edit with others: **With you** (theirs) and **By you** (yours).
 
 ## Let anyone add a Tink
 
@@ -87,20 +87,20 @@ With it on, anyone signed in can add Tinks, as on a thought of their own, and ch
 - **People who added Tinks** lists each person, with **Remove all** and **Block**.
 - A Tink someone added has, in its **⋯** menu, **Remove**, **Remove all by @name here** and **Block @name**.
 - Blocking someone removes their Tinks from this thought, stops them adding to any of yours, and hides their Tinks from your Collective. **Settings** → **Blocked people** lists them, with **Unblock**.
-- Each person can make 30 changes in 10 minutes and 200 a day (20 a day for a new account). If a thought gets too many at once, adding pauses for a day, and you are told.
+- Each person can add 30 Tinks in 10 minutes and 200 a day (20 a day in an account's first three days). If a thought gets 500 in a day, adding pauses for a day, and you are told.
 
 Anything someone else adds that could run (a table, a sum, a question for an AI) waits until you press **Adopt**. The same goes for what an AI writes. [Trust](trust.md) says why.
 
 ## What visitors can do
 
-On a public thought, a visitor sees who made it, with **Follow**, and a bar at the bottom:
+On a public thought, a visitor sees who made it, with **Follow**, and a bar (at the bottom on a phone, at the top on a computer):
 
 - **▲** upvotes the thought, or the Tink they selected.
 - **Comments** (the speech bubble): read and post. **Post** sends.
 - **Re-tink** takes a Tink, or the thought, somewhere of theirs ([Re-tink](collective.md#re-tink)).
 - The link icon copies the address.
 
-Its **⋯** menu holds **Story**, **Near this**, **More like this**, **Less like this**, **Report**, **Copy all N Tinks**, and **Open in my Tinking**, which gives a line to paste in a terminal to open a copy in the app on your own computer.
+Its **⋯** menu holds **Story**, **Near this**, **More like this**, **Less like this**, **Report**, **Copy all Tinks to my Desk**, and **Open in my Tinking**, which gives a line to paste in a terminal to open a copy in the app on your own computer.
 
 Nothing a visitor does changes your thought, unless **Others can add Tinks** is on.
 

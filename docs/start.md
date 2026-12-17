@@ -1,6 +1,6 @@
 ---
 title: Your first Tink
-summary: The bit you can't stop thinking about, put down in two minutes, somewhere it can grow.
+summary: Put one down in the next two minutes, and give it room to grow.
 order: 10
 headline: Nobody starts with the finished thing.
 section: Start

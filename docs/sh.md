@@ -1,6 +1,6 @@
 ---
 title: /sh
-summary: The dull part, done by your laptop. A /sh Tink runs a shell command on your computer, reads what is wired into it, and passes on what it prints.
+summary: A /sh Tink runs a command on your computer and passes on what it prints.
 order: 26
 headline: Give your computer the boring part.
 section: Make it work
@@ -8,7 +8,7 @@ kind: story
 becomes: the one with a computer that works for them
 says: My laptop does the boring bit.
 face: winter-reading
-short: Your computer does the boring bit.
+short: A command on your computer, wired in.
 ---
 
 # /sh

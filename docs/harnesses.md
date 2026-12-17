@@ -1,6 +1,6 @@
 ---
 title: Claude Code, Codex and Antigravity
-summary: Your tools talk to your thoughts. /claude, /codex and /agy run an AI Tink on one program you have installed; this is exactly what each is started with, and how to put Tinking into them.
+summary: /claude, /codex and /agy answer with a program you have installed. Exactly how each is started, and how to put Tinking into them.
 order: 33
 headline: Keep your tools. Point them at the thought.
 section: With your AI

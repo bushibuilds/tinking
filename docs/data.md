@@ -1,6 +1,6 @@
 ---
 title: /data and /table
-summary: Rows that settle things. A Tink that holds a table, pasted as pipes, CSV, TSV or JSON, and passes it on to whatever is wired to it.
+summary: Rows that settle things, passed on to whatever has to count them.
 order: 22
 headline: Every group chat has an argument that should have been a table.
 section: Make it work

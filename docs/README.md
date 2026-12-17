@@ -45,12 +45,12 @@ draw amber: loop around soup
 draw ink: arrow from bus to meeting, thin
 ```
 
-Every thought on these pages is real. It runs here, on Tinking's own engine: tick a box, change a word. Then press **Make it yours** and it is a thought of your own, changes and all.
+Every thought on these pages is one we made, and it runs here, on Tinking's own engine: tick a box, change a word. Then press **Make it yours** and it is a thought of your own, changes and all.
 
 ## Three ways in
 
 - **[Your first Tink](start.md)**: put one down in the next two minutes.
-- **[Make it look like you](style.md)**: six fonts, any colour, pictures, ink, a background of its own.
+- **[Make it look like you](style.md)**: a cover worth sending.
 - **[/compute](compute.md)**: for the thought that should add itself up.
 
 <!-- github -->

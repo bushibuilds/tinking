@@ -1,6 +1,6 @@
 ---
 title: Your Desk, profile and notifications
-summary: Everything you made and took, in one place, with a face for each. A profile to hang it on, and a bell for when someone walks in.
+summary: Everything you made and took, each with its own face, and a bell for when someone walks in.
 order: 14
 headline: One thought is a note. Thirty is a body of work.
 section: Start
@@ -13,7 +13,7 @@ short: Everything you made, and the bell.
 
 # Your Desk, profile and notifications
 
-Thirty thoughts, each with a face of its own, and a profile to hang them on.
+Give each one a face and the pile starts to look like you.
 
 ```field my-shelf
 # A shelf of anchors
@@ -42,7 +42,7 @@ The [Desk](https://tinking.app/desk) holds your thoughts, and the ones others sh
 
 - **Last touched**, at the top, opens that thought at the Tink you were on.
 - **All · Shared · Public · Private** filter the list. **Private** includes **Link only** thoughts.
-- **Shared** has two lists: **With you** (thoughts others invited you to; new invitations at the top) and **By you** (yours that others edit). A tile says who is in it now ("@name here"). To leave someone else's thought, use its **⋯** and **Leave**.
+- **Shared** has two lists: **With you** (thoughts others invited you to; new invitations at the top) and **By you** (yours that others edit). A tile says who is in it now ("@name is here now"). To leave someone else's thought, use its **⋯** and **Leave**.
 - **Search your Tinks** finds words in your own thoughts.
 - The map button shows your thoughts as a canvas, with lines where you re-tinked one into another.
 
@@ -85,7 +85,7 @@ The **⋯** on a notification can **Turn off for this thought**. **Settings** �
 
 ### On your phone
 
-Tap **Tell me on this phone** (or **on this computer**) at the top of the Notifications page, then allow notifications when your browser asks. Nothing is asked before you tap. A notification says what the bell says; tap it to open the Tink. Several close together come as one ("3 new in Tinking"), at most one every few minutes, and none for what you have already seen.
+Tap **Tell me on this phone** (or **computer**, or **iPad**) at the top of the Notifications page, then allow notifications when your browser asks. Nothing is asked before you tap. A notification says what the bell says; tap it to open the Tink. Several close together come as one ("3 new in Tinking"), at most one every few minutes, and none for what you have already seen.
 
 On an iPhone or iPad, add Tinking to your Home Screen first (**Share**, then **Add to Home Screen**), open it from there, and tap the row.
 

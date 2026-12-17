@@ -1,6 +1,6 @@
 ---
 title: /ai and /chat
-summary: Ask an AI something on the thought. /ai lays its answer beside the question as Tinks; /chat keeps a conversation in one. It helps; you decide.
+summary: Ask an AI something on the thought. /ai lays its answer beside the question as Tinks; /chat keeps a conversation in one.
 order: 31
 headline: The good ideas on this thought are yours.
 section: With your AI
@@ -8,7 +8,7 @@ kind: story
 becomes: the one who keeps the AI in its place
 says: It helps; I decide.
 face: band-name
-short: Ask it something. Keep the last word.
+short: Ask it something. You decide.
 ---
 
 # /ai and /chat
@@ -36,7 +36,7 @@ Vote on Thursday. Loser carries the amp.
 ours -> more (by claude)
 ```
 
-Claude Code wrote the question on the right, and drew the wire into it. Both wait. The `/ai` shows **PROPOSAL**, the wire carries nothing, and neither moves until someone presses **Adopt**. The four names on the left are already the band's.
+The question on the right and the wire into it are marked as Claude Code's, as they would be if it had added them. Both wait. The `/ai` shows **PROPOSAL**, the wire carries nothing, and neither moves until someone presses **Adopt**. The four names on the left are already the band's.
 
 > It is welcome at the table. It does not get to be the one who had the idea.
 

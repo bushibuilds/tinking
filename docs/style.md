@@ -1,8 +1,8 @@
 ---
 title: Make it look like you
-summary: A font is a voice and a colour is a mood. Give the thought both; the words underneath stay plain.
+summary: Make the cover something a friend would stop scrolling for. The words underneath stay plain.
 order: 11
-headline: Nobody remembers a grey sticky note.
+headline: A font is a voice.
 section: Start
 kind: story
 becomes: the one with taste
@@ -13,7 +13,7 @@ short: Six fonts, any colour, pictures, ink and a background.
 
 # Make it look like you
 
-They remember the one that looked like it meant it.
+Nobody remembers a grey sticky note. They remember the one that looked like it meant it.
 
 ```field tuesday
 # The Tuesday issue
@@ -54,8 +54,6 @@ Select a Tink and press **Style** (it is also in the editor, and in the phone's 
 Press a pressed choice again to take it off. The editor always shows the plain words; the look lives on the Tink. Fonts are your device's own, so a Tink in Serif or Marker looks a little different on a phone than on a laptop, the way handwriting does.
 
 ## Six voices
-
-A font is a voice. Pick the one the thought would use if it could talk.
 
 ```field six-voices
 # Six voices
@@ -128,7 +126,7 @@ Open the thought's menu (its face in the top bar) and choose **Background**. The
 
 ## Pictures
 
-Drop a picture on the thought, paste one, or paste the address of one, and it becomes a Tink. A picture on its own is drawn without a frame. Give it a line of words as well and it becomes a card with a caption. **⋯** → **Picture only** takes the frame off again, and **Show Tink** puts it back. **⋯** → **Describe the picture** keeps a line for people who cannot see it.
+Drop a picture on the thought, paste one, or paste the address of one, and it becomes a Tink. A picture on its own is drawn without a frame. Give it a line of words as well and it becomes a Tink with a caption. **⋯** → **Picture only** takes the frame off again, and **Show Tink** puts it back. At tinking.app, **⋯** → **Describe the picture** keeps a line for people who cannot see it, up to 300 characters.
 
 ## Draw on it
 
@@ -175,7 +173,7 @@ https://tinking.app/docs/plus/
 
 ## Where the look goes
 
-The anchor's look is the thought's face everywhere it goes: its tile on your Desk and your profile, its card on the Collective, and the picture a link to it makes when you paste it into a chat. Style the anchor and you have styled the cover.
+The anchor's look is the thought's face everywhere it goes: its tile on your Desk and your profile, its card on the Collective, and the picture a link to it makes when you paste it into a chat.
 
 > Style the anchor and you have styled the cover.
 

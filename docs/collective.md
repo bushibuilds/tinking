@@ -13,9 +13,7 @@ short: Everyone's public thoughts, and how to take one home.
 
 # Wander the Collective
 
-The [Collective](https://tinking.app/) is the home page: one big canvas of public Tinks, each the anchor of someone's thought. A 4th place, where people and AI think side by side.
-
-Drag to look around. Tap a Tink to step inside its thought; **←** brings you back to where you were.
+The [Collective](https://tinking.app/) is the home page. A 4th place, where people and AI think side by side.
 
 ```field bad-ideas
 # The museum of bad ideas
@@ -42,6 +40,8 @@ We made that one for this page. Put a thought like it on the Collective and it i
 
 > Take a piece. The way back stays.
 
+Each Tink on the Collective is the anchor of someone's thought. Drag to look around. Tap a Tink to step inside its thought; **←** brings you back to where you were.
+
 ## Now, Following, Collections
 
 The tabs at the top:
@@ -66,16 +66,16 @@ Press and hold a Tink on the Collective (on a computer, the **⋯** that appears
 
 ## Re-tink
 
-Re-tinking takes a Tink somewhere of yours, and the Tink remembers where it came from. Press **Re-tink** (on a Tink's sheet, at the bottom of a public thought, or **Re-tink…** in a Tink's **⋯** menu). You need to be signed in. Then choose:
+Re-tinking takes a Tink somewhere of yours, and the Tink remembers where it came from. Press **Re-tink** (on a Tink's sheet, in a public thought's bar, or **Re-tink…** in a Tink's **⋯** menu). You need to be signed in. Then choose:
 
 - **Keep on my Desk**: "A private thought of your own."
 - **Into one of my thoughts**: pick one under **Into which thought?**. It opens with the Tink in it: "Re-tinked here. Drag it where it belongs." Press **Done**, or **Undo**.
 - **Into a collection**: tick a collection, or make one (**Title**, **Private** or **Public**, **Make it and add**).
 - **Copy all N Tinks instead**: the whole thought, as a private thought of yours.
 
-The copy is marked "Re-tinked from @name". If it can run (a table, a sum, a question for an AI), it waits for your **Adopt** ([Trust](trust.md)). **Undo** works for 24 hours. Only public Tinks can be re-tinked; you can re-tink 60 an hour.
+The copy is marked "Re-tinked from @name". If it can run (a table, a sum, a question for an AI), it waits for your **Adopt** ([Trust](trust.md)). **Undo** works for 24 hours. You can re-tink your own Tinks and other people's public ones, up to 60 an hour and 300 a day.
 
-The person whose Tink you took is told when it lands in a public place: "@you re-tinked your Tink into …". A private keep is never named; only once three or more people kept it are they told "Kept by 3 people".
+The person whose Tink you took is told when it lands in a public place: "@name re-tinked your Tink into …". A private keep is never named; only once three or more people kept it are they told "Kept by 3 people".
 
 ### The Re-tink wall
 

@@ -1,6 +1,6 @@
 ---
 title: Kinds of Tinks
-summary: A Tink is plain text, and its first line decides what it is: a note, a checklist, a picture, an equation, a map, a table, a sum, a question for an AI.
+summary: Every Tink is plain text, and its first line decides what it becomes.
 order: 20
 headline: A recipe is a list, a table, a sum, a picture and an opinion.
 section: Make
@@ -269,13 +269,13 @@ Drop a file on the thought to attach it to a new Tink: a picture, a video, audio
 
 ## Adding files, photos and voice
 
-**Create** → **File** (or **⋯** → **Add a file or link**) opens your phone's own photos and files in the same tap, several at once. On a computer it opens a box with **Choose files** and **Voice note**; dropping or pasting files does the same.
+**Create** → **File** opens your phone's own photos and files in the same tap, several at once. On a computer it opens a box with **Choose files** and **Voice note**; dropping or pasting files does the same. A Tink's **⋯** → **Add a file or link** adds the file to that Tink instead.
 
 - Each file is a Tink at once, laid out together where you can see them, and selected. One **Undo** takes the group back.
 - While a file goes up, a ring on its Tink fills. If one fails, the Tink says "Not sent", with **Try again** and **Remove**. With no connection it says "Waiting for a connection. It goes on by itself", and it does, after a reload too.
 - Anything that cannot go is said before anything is sent: an empty file, one over your file limit (a video: trim it, or send a shorter one), or a choice that would pass your room.
-- **Voice** on a phone opens a recorder: "Recording", the time and a level, a round stop button; then hear it, **Redo** or **Keep**. The **New Tink** sheet's **Voice** and **Video** work the same way, Video with **Flip**. In the app on your computer, **Voice** records in the dock.
-- **⋯** → **Describe the picture** keeps a line for people who cannot see it, up to 300 characters. A public picture carries it.
+- At tinking.app, **Voice** opens a recorder: "Recording", the time and a level, a round stop button; then hear it, **Redo** or **Keep**. The **New Tink** sheet's **Voice** and **Video** work the same way, Video with **Flip**. In the app on your own computer (`tinking web`), **Voice** records in the dock.
+- At tinking.app, **⋯** → **Describe the picture** keeps a line for people who cannot see it, up to 300 characters. A public picture carries it.
 
 Files have limits: 10 MB each and 1 GB in all on a free account, 25 MB and 50 GB on [Plus](plus.md), and 200 files or 150 MB in one thought.
 

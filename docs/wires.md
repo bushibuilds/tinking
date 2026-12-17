@@ -1,6 +1,6 @@
 ---
 title: Wires and boxes
-summary: Wires pass things between Tinks, and seven kinds decide what passes and when the Tink at the end runs. Boxes keep a group together.
+summary: Draw a line and one Tink uses what another holds. Boxes keep a group together.
 order: 21
 headline: Draw a line between two Tinks and they start doing the counting.
 section: Make
@@ -92,7 +92,7 @@ A wire you draw is armed: it carries at once. A wire an agent drew is a proposal
 crate -> cut (by claude)
 ```
 
-An agent drew this wire. Until you Adopt it, `cut` gets nothing from `crate`, on your computer or anywhere else.
+This wire is marked as an agent's. Until you Adopt it, `cut` gets nothing from `crate`, on your computer or anywhere else.
 
 ## flow
 

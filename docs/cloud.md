@@ -64,7 +64,7 @@ A thought made in the browser app without an account stays in that browser. The 
 | thoughts on your computer (`~/.tinking`) and in the browser app | only you, on that device |
 | `cloud.json` and `runner.json` | they stay on your computer; tokens are kept hashed at tinking.app |
 
-**Settings** → **Download everything** gives you one file: your e-mail address, every thought and published link, and the addresses of your files (not the files themselves). **Delete the account…** removes every Tink, file and session at once; a plan still paid for is cancelled first, and nobody else can take your name for 90 days.
+**Settings** → **Download everything** gives you one file: your e-mail address, every thought and published link, and the addresses of your files (not the files themselves). **Delete the account…** removes every Tink, file and session at once; a plan still paid for has to be cancelled first, under **Plan**; until then the account stays. Nobody else can take your name for 90 days.
 
 ## Notifications on your devices
 
