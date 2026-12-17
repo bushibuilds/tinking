@@ -15,7 +15,7 @@ import { ClientSpatialIndex } from "../ui/spatial-index.js";
 import { renderFieldInkLayer } from "../ui/wave2-cards.js";
 import { isDarkBackdrop, type Card, type EnrichedFieldSnapshot, type FieldStroke } from "../types.js";
 import { drawnWidth } from "./example.js";
-import { blockToFieldFile, inkStrokes, layoutBlock, parseFieldBlock, type FieldBlock } from "./field-block.js";
+import { blockToFieldFile, inkStrokes, layoutBlock, parseFieldBlock, type BlockCard, type FieldBlock } from "./field-block.js";
 
 /** The docs' own pictures live at tinking.app/docs/art/; a copy of the site served elsewhere (a local build) shows its own. */
 const ART = "https://tinking.app/docs/art/";
@@ -26,6 +26,10 @@ declare const __DOCS_CANVAS_CSS__: string;
 
 const store = new FieldStore("/docs");
 let sheet: CSSStyleSheet | null = null;
+/** Extra styles for every example drawn after they are added: the docs build's preview pictures use this for
+ * open-licence fonts close to what an iPhone or a Mac shows (they are never sent to readers). */
+export const stillSheets: CSSStyleSheet[] = [];
+
 function canvasSheet(): CSSStyleSheet {
   if (!sheet) {
     sheet = new CSSStyleSheet();
@@ -73,6 +77,7 @@ interface Live {
   field: string;
   snap: EnrichedFieldSnapshot;
   narrow: boolean;
+  widthOf: (c: BlockCard) => number;
   editing: string | null;
   before: string;
   timer: number | null;
@@ -86,9 +91,10 @@ interface Live {
 }
 
 const all: Live[] = [];
-/** The smallest a composed example is drawn on a small screen before it pans instead. */
-const PAN_MIN = 0.62;
-const composed = (b: FieldBlock) => b.cards.some((c) => c.at);
+/** Under this frame width an example takes its portrait (phone) arrangement. */
+const NARROW = 560;
+/** The room between an example's frame and its Tinks. */
+const PAD = 18;
 let exampleNo = 0;
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, text?: string): HTMLElementTagNameMap[K] {
@@ -123,15 +129,19 @@ export async function mount(fig: HTMLElement): Promise<void> {
   } catch {
     return; // the build checks every block; one that does not parse stays as text
   }
-  const narrow = frame.clientWidth < 560 && fig.dataset.still === undefined && !composed(block);
+  // A phone (a frame under 560 px) gets the example's portrait arrangement, at full size: every Tink
+  // as wide as it asks or as the frame allows, so its words are drawn as the app draws them.
+  const narrow = frame.clientWidth < NARROW && fig.dataset.layout !== "wide";
+  const room = frame.clientWidth - 2 * PAD;
+  const widthOf = narrow ? (c: BlockCard) => drawnWidth({ ...c, w: Math.min(c.phone?.w ?? c.w ?? 248, room) }) : drawnWidth;
   const title = fig.dataset.title || `Example ${++exampleNo}`;
-  const { file } = blockToFieldFile(block, { title, widthOf: drawnWidth, narrow });
+  const { file } = blockToFieldFile(block, { title, widthOf, narrow });
   const { id, doc } = store.seedTrustedField(JSON.stringify(file), `docs-${++exampleNo}`);
   await store.reactToChange(id, { changedCardIds: doc.cards.map((c) => c.id), origin: "edit", cwd: "/" });
 
   const host = h("div", { class: "tk-ex-live" });
   const root = host.attachShadow({ mode: "open" });
-  root.adoptedStyleSheets = [canvasSheet()];
+  root.adoptedStyleSheets = [canvasSheet(), ...stillSheets];
   const view = h("div", { class: "tk-root" });
   const world = h("div", { id: "world" });
   const boxLayer = h("div", { id: "box-layer" });
@@ -167,7 +177,7 @@ export async function mount(fig: HTMLElement): Promise<void> {
   const live: Live = {
     fig, frame, host, root, view, world, boxLayer, wireLayer, inkLayer, cardLayer, pop, ta, hint, say,
     dom: useRetainedDom(), index: new ClientSpatialIndex(), heights: new Map(), block, src, field: id,
-    snap: enrichWithRuntime(store, id), narrow, editing: null, before: "", timer: null,
+    snap: enrichWithRuntime(store, id), narrow, widthOf, editing: null, before: "", timer: null,
     handlers: null as unknown as RenderHandlers, fitted: null,
     grow: Math.max(1, Number(fig.dataset.grow) || 1), placed: new Map(), strokes: [],
   };
@@ -344,7 +354,7 @@ function draw(l: Live): void {
   const lay = layoutBlock(l.block, (b) => {
     const card = snap.doc.cards.find((c) => c.id === b.name);
     const el = getMountedCardEl(b.name);
-    return { w: el?.offsetWidth || (card ? drawnWidth(b) : 248), h: l.heights.get(b.name) || 98 };
+    return { w: el?.offsetWidth || (card ? l.widthOf(b) : 248), h: l.heights.get(b.name) || 98 };
   }, l.narrow);
   for (const c of snap.doc.cards) {
     const p = lay.cards.get(c.id);
@@ -371,15 +381,13 @@ function draw(l: Live): void {
   // Drawings reach past the Tinks they are drawn round: the world is what holds them both.
   const inkX = l.strokes.flatMap((s) => s.pts.filter((_, i) => i % 2 === 0));
   const inkY = l.strokes.flatMap((s) => s.pts.filter((_, i) => i % 2 === 1));
-  const pad = l.grow > 1 ? 40 : 18;
+  const pad = l.grow > 1 ? 40 : PAD;
   const minX = Math.min(lay.minX, ...inkX.map((x) => x - 6)), minY = Math.min(lay.minY, ...inkY.map((y) => y - 6));
   const w = Math.max(lay.minX + lay.width, ...inkX.map((x) => x + 6)) - minX, hgt = Math.max(lay.minY + lay.height, ...inkY.map((y) => y + 6)) - minY;
   const fw = l.frame.clientWidth;
-  // A composed example (its Tinks placed with `at`) keeps its composition on a small screen: it is drawn no
-  // smaller than PAN_MIN and the reader pans across it, as on a thought. Otherwise it fits the frame's width.
+  // It fits the frame's width (a phone's portrait arrangement already does, at full size).
   const fitW = (fw - 2 * pad) / Math.max(1, w);
-  const pan = l.grow === 1 && composed(l.block) && fitW < PAN_MIN;
-  const fit = Math.min(1, pan ? PAN_MIN : fitW);
+  const fit = Math.min(1, fitW);
   const need = Math.max(150, Math.ceil(hgt * fit + 2 * pad));
   // The frame takes the height the example needs, now its Tinks are measured (the build's still had
   // the same; a font or a picture can change it). While the reader edits, the editor decides. When the
@@ -392,20 +400,8 @@ function draw(l: Live): void {
   }
   l.fitted = true;
   const fh = l.frame.clientHeight;
-  const s0 = pan ? fit : Math.min(l.grow, fitW, (fh - 2 * pad) / Math.max(1, hgt));
-  // A face (the front page's tile): drawn closer than fitting, a window onto the anchor and what is near it.
-  const zoom = Number(l.fig.dataset.zoom) || 0;
-  const s = zoom ? Math.max(s0, zoom) : s0;
-  const spread = pan ? Math.ceil(w * s + 2 * pad) : fw;
-  l.view.style.width = pan ? `${spread}px` : "";
-  l.host.classList.toggle("pan", pan);
-  let ox = (spread - w * s) / 2 - minX * s, oy = l.grow > 1 ? (fh - hgt * s) / 2 - minY * s : pad - minY * s;
-  if (zoom && s > s0) {
-    const a = l.placed.get(l.block.cards[0]!.name)!;
-    const span = (v: number, lo: number, len: number, room: number) => (len * s + 2 * pad <= room ? (room - len * s) / 2 - lo * s : Math.min(pad - lo * s, Math.max(room - pad - (lo + len) * s, room / 2 - v * s)));
-    ox = span(a.x + a.w / 2, minX, w, fw);
-    oy = span(a.y + fh / (2 * s) - 56 / s, minY, hgt, fh);
-  }
+  const s = Math.min(l.grow, fitW, (fh - 2 * pad) / Math.max(1, hgt));
+  const ox = (fw - w * s) / 2 - minX * s, oy = l.grow > 1 ? (fh - hgt * s) / 2 - minY * s : pad - minY * s;
   l.world.style.transform = `translate(${ox}px, ${oy}px) scale(${s})`;
   const vx = minX - 40, vy = minY - 40, vw = w + 80, vh = hgt + 80;
   for (const svg of [l.wireLayer, l.inkLayer]) {
@@ -479,7 +475,7 @@ export async function reset(fig: HTMLElement): Promise<void> {
   if (!l) return;
   l.editing = null;
   l.pop.classList.remove("open");
-  const { file } = blockToFieldFile(l.block, { title: "reset", widthOf: drawnWidth, narrow: l.narrow });
+  const { file } = blockToFieldFile(l.block, { title: "reset", widthOf: l.widthOf, narrow: l.narrow });
   const { id, doc } = store.seedTrustedField(JSON.stringify(file), `docs-${++exampleNo}`);
   await store.reactToChange(id, { changedCardIds: doc.cards.map((c) => c.id), origin: "edit", cwd: "/" });
   l.field = id;

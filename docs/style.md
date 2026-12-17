@@ -17,7 +17,7 @@ Nobody remembers a grey sticky note. They remember the one that looked like it m
 ```field tuesday
 # The Tuesday issue
 backdrop butter
---- anchor (strong, size 80, w 520, at 0 0, nudge 0 -10)
+--- anchor (strong, size 80, w 520, at 0 0, nudge 0 -10, phone size 48)
 Tuesday
 --- issue (serif, size 22, ink red, w 250, at 1 0, nudge 6 40)
 The ordinary issue. Volume 52, number 3.
@@ -63,16 +63,16 @@ A font is a voice. Pick the one the thought would use if it could talk.
 backdrop graphite
 --- classic (classic, size 22, ink white, w 250, at 0 0)
 Classic says it plainly.
---- typewriter (typewriter, size 20, ink white, w 250, at 1 0)
-Typewriter keeps the receipts.
---- strong (strong, size 28, ink yellow, w 250, at 2 0)
-Strong does not ask twice.
---- serif (serif, size 24, ink white, w 250, at 0 1)
+--- serif (serif, size 24, ink white, w 250, at 1 0)
 Serif has read the book.
+--- marker (marker, size 24, ink #7dd3fc, w 250, at 2 0)
+Marker made it by hand.
+--- typewriter (typewriter, size 20, ink white, w 250, at 0 1)
+Typewriter keeps the receipts.
 --- neon (neon, size 28, ink #ff5fa2, w 250, at 1 1)
 Neon is open late.
---- marker (marker, size 24, ink #7dd3fc, w 250, at 2 1)
-Marker made it by hand.
+--- strong (strong, size 28, ink yellow, w 250, at 2 1)
+Strong does not ask twice.
 ```
 
 Neon glows in its ink's colour, so a pink Neon is a sign in a window and a white one is a strip light. Strong sets the words in capitals.
@@ -113,7 +113,7 @@ A thought can be one sentence, set large, in a room of its own colour:
 ```field one-feeling
 # A room for one feeling
 backdrop rose
---- anchor (serif, size 56, ink #7a1f2b, centre, w 620, at 0 0)
+--- anchor (serif, size 56, ink #7a1f2b, centre, w 620, at 0 0, phone size 40)
 the specific joy of a plan being cancelled
 --- sign (typewriter, size 14, ink #7a1f2b, centre, w 620, at 0 1, nudge 0 -24)
 open all night · one feeling at a time
@@ -140,17 +140,17 @@ Circle the bit that matters. Draw the arrow you would draw on a napkin.
 ```field zine
 # One street, issue one
 backdrop bone
---- anchor (marker, size 40, w 330, at 0 0)
+--- anchor (marker, size 40, w 330, at 0 0, phone 0 0)
 One street, issue one
---- shop (w 300, at 1 0, nudge 0 10)
+--- shop (w 300, at 1 0, nudge 0 10, phone 0 1)
 https://tinking.app/docs/art/corner-shop.svg
---- hours (typewriter, size 16, w 260, at 0 1, nudge 30 0)
+--- hours (typewriter, size 16, w 260, at 0 1, nudge 30 0, phone 0 3)
 The corner shop is open until the owner gets bored, which is never before two.
---- cat (marker, size 24, ink red, w 220, at 1 1, nudge 40 10)
+--- cat (marker, size 24, ink red, w 220, at 1 1, nudge 40 10, phone 0 2)
 ask about the cat
 ---
 draw red: arrow from cat to shop
-draw ink: star by anchor
+draw ink: spark by anchor
 draw blue: underline hours
 ```
 

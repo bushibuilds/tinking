@@ -34,6 +34,9 @@
 //   by <agent>, adopted                           written by an agent (a proposal), or adopted after
 //   w <px>                                        its width (as dragging its edge sets it)
 //   at <column> <row>, nudge <dx> <dy>            its place in the grid, and a nudge in pixels from there
+//   phone <column> <row>, phone w <px>,           on a phone (under 560 px): its place in a portrait grid,
+//   phone size <n>                                its width and its size; without them a phone shows the
+//                                                 Tinks in one column, in reading order, at full size
 // A bare `---` ends the Tinks. After it, one wire, box or drawing a line:
 //   a -> b                 a flow wire
 //   a -yes-> b             a wire of another kind: flow, context, dep, yes, no, loop, watch
@@ -59,6 +62,8 @@ export interface BlockCard {
   at?: [number, number];
   nudge?: [number, number];
   style?: TextStyle;
+  /** On a phone: its place in a portrait grid, its width and its size, where the automatic column will not do. */
+  phone?: { at?: [number, number]; w?: number; size?: number };
   line: number;
 }
 export interface BlockWire {
@@ -123,13 +128,13 @@ function colour(word: string, names: Readonly<Record<string, string>>): string |
   return HEX.test(w) ? w : null;
 }
 
-type Opts = Pick<BlockCard, "color" | "author" | "adopted" | "w" | "at" | "nudge" | "style">;
+type Opts = Pick<BlockCard, "color" | "author" | "adopted" | "w" | "at" | "nudge" | "style" | "phone">;
 function options(raw: string, line: number, text: () => string): Opts {
   const out: Opts = { color: "paper", author: "user", adopted: false };
   const st: TextStyle = {};
   const isButton = () => Boolean(parseButton(text()));
   const bad = (part: string, why?: string): never => {
-    throw new FieldBlockError(line, why ?? `unknown option "${part}" (a colour; a font: ${TEXT_PRESETS.join(", ")}; behind <solid|soft|outline>; ink <colour>; size <n>; left, centre, right; shape, fill; by <agent>; adopted; w <px>; at <column> <row>; nudge <dx> <dy>)`);
+    throw new FieldBlockError(line, why ?? `unknown option "${part}" (a colour; a font: ${TEXT_PRESETS.join(", ")}; behind <solid|soft|outline>; ink <colour>; size <n>; left, centre, right; shape, fill; by <agent>; adopted; w <px>; at <column> <row>; nudge <dx> <dy>; phone <column> <row>, phone w <px>, phone size <n>)`);
   };
   for (const part of raw.split(",").map((s) => s.trim()).filter(Boolean)) {
     const words = part.split(/\s+/);
@@ -150,6 +155,9 @@ function options(raw: string, line: number, text: () => string): Opts {
     else if (part === "adopted") out.adopted = true;
     else if (k === "w" && words.length === 2 && /^\d{2,4}$/.test(v!)) out.w = Number(v);
     else if (k === "at" && words.length === 3 && /^\d$/.test(v!) && /^\d$/.test(words[2]!)) out.at = [Number(v), Number(words[2])];
+    else if (k === "phone" && words.length === 3 && /^\d$/.test(v!) && /^\d$/.test(words[2]!)) out.phone = { ...out.phone, at: [Number(v), Number(words[2])] };
+    else if (k === "phone" && words.length === 3 && v === "w" && /^\d{2,3}$/.test(words[2]!)) out.phone = { ...out.phone, w: Number(words[2]) };
+    else if (k === "phone" && words.length === 3 && v === "size" && REACHABLE_SIZES.includes(Number(words[2]))) out.phone = { ...out.phone, size: Number(words[2]) };
     else if (k === "nudge" && words.length === 3 && /^-?\d{1,3}$/.test(v!) && /^-?\d{1,3}$/.test(words[2]!)) out.nudge = [Number(v), Number(words[2])];
     else bad(part);
   }
@@ -291,12 +299,18 @@ export function layoutBlock(
       if (col > 0 && rowW + GAP + sz.w > ROW_MAX) { row++; col = 0; rowW = 0; }
       rowW += (col ? GAP : 0) + sz.w;
     }
-    const at: [number, number] = narrow ? [0, 0] : (c.at ?? [col++, row]);
+    const at: [number, number] = narrow ? (c.phone?.at ?? [0, 0]) : (c.at ?? [col++, row]);
     return { c, col: at[0], row: at[1], idx, ...sz };
   });
-  // Narrow: one column, in reading order (row, then column, then as written).
-  if (narrow) cells.sort((a, b) => (a.c.at?.[1] ?? 0) - (b.c.at?.[1] ?? 0) || (a.c.at?.[0] ?? 0) - (b.c.at?.[0] ?? 0) || a.idx - b.idx);
-  if (narrow) cells.forEach((x, k) => { x.row = k; });
+  // Narrow (a phone): the portrait grid the block states with `phone <column> <row>`; else one column, in
+  // reading order (row, then column, then as written). Tinks the portrait grid leaves out go below it.
+  if (narrow) {
+    const stated = cells.filter((x) => x.c.phone?.at);
+    const rest = cells.filter((x) => !x.c.phone?.at);
+    rest.sort((a, b) => (a.c.at?.[1] ?? 0) - (b.c.at?.[1] ?? 0) || (a.c.at?.[0] ?? 0) - (b.c.at?.[0] ?? 0) || a.idx - b.idx);
+    let next = stated.length ? Math.max(...stated.map((x) => x.row)) + 1 : 0;
+    for (const x of rest) { x.col = 0; x.row = next++; }
+  }
   const boxed = new Set(block.boxes.flatMap((b) => b.members));
   const pad = (name: string) => (boxed.has(name) ? BOX_PAD : 0);
   const head = (name: string) => (boxed.has(name) ? BOX_HEAD : 0);
@@ -457,6 +471,8 @@ export function blockToFieldFile(
     return [c.name, { w, h: (opts.heightOf ?? guessHeight)(c, w) }];
   }));
   const lay = layoutBlock(block, (c) => sizes.get(c.name)!, Boolean(opts.narrow));
+  // On a phone a Tink may be set smaller (`phone size`), so its longest word fits the screen.
+  const styleOf = (c: BlockCard): TextStyle | undefined => (opts.narrow && c.phone?.size ? { ...c.style, size: c.phone.size } : c.style);
   const boxOf = (name: string) => block.boxes.find((b) => b.members.includes(name))?.id ?? null;
   const strokes = inkStrokes(block, (n) => lay.cards.get(n));
   const file = {
@@ -470,9 +486,9 @@ export function blockToFieldFile(
     cards: block.cards.map((c) => {
       const p = lay.cards.get(c.name)!;
       return {
-        id: c.name, x: p.x, y: p.y, w: c.w ?? p.w, h: p.h, text: c.text, color: c.color, boxId: boxOf(c.name), locked: false,
+        id: c.name, x: p.x, y: p.y, w: opts.narrow ? p.w : c.w ?? p.w, h: p.h, text: c.text, color: c.color, boxId: boxOf(c.name), locked: false,
         author: c.author, adoptedHash: c.adopted ? sha256(c.text) : null, status: "idle", lastOutput: null, lastRunAt: null,
-        createdAt: t, updatedAt: t, meta: { ...(c.style ? { textStyle: c.style } : {}), ...(c.w ? { userResized: true } : {}) },
+        createdAt: t, updatedAt: t, meta: { ...(styleOf(c) ? { textStyle: styleOf(c) } : {}), ...(c.w || (opts.narrow && c.phone?.w) ? { userResized: true } : {}) },
       };
     }),
     boxes: block.boxes.map((b) => {

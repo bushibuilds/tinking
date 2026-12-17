@@ -26,12 +26,11 @@ https://tinking.app/docs/art/night-bus.svg
 --- seat (typewriter, size 16, ink white, w 250, at 1 1, nudge 0 20)
 Top deck, front left. The best seat in the city costs the same as the worst one.
 ---
-anchor -> driver
 draw red: heart by anchor
 draw ink: underline seat, thin
 ```
 
-That is a thought: four Tinks, a wire, two lines of ink. It took less time than the bus takes to come.
+That is a thought: four Tinks and two lines of ink. It took less time than the bus takes to come.
 
 > Start with the bit you can't stop thinking about.
 
