@@ -409,6 +409,12 @@ describe("0.20.1's fixes, in a browser", { skip: BROWSER ? false : "no Chromium-
     assert.deepEqual(await trail(), [{ url: "/?mode=mine" }, { url: U }], "already last: unchanged");
     await load(JSON.stringify([{ url: "/" }, { url: U }, { url: "/@tink" }]));
     assert.deepEqual(await trail(), [{ url: "/" }, { url: U }], "a Back drops the last");
+    // Entered again by a link from a hub (the Desk): the thought moves to the end, so its Back is the Desk; the Desk's
+    // own Back no longer matches its browser history (j), so it goes by the trail. Same rule as the service's pages.
+    await js(`sessionStorage.setItem("tinking:trail", ${JSON.stringify(JSON.stringify([{ url: "/@tink" }, { url: U }, { url: "/desk" }]))}); window.__old = 1; location.assign(location.href)`);
+    await until(`!window.__old && document.readyState === "complete" && !!document.getElementById("tinking-version")`, "the thought by a link");
+    assert.equal(await js(`performance.getEntriesByType("navigation")[0].type`), "navigate");
+    assert.deepEqual(await trail(), [{ url: "/@tink" }, { url: "/desk", j: 1 }, { url: U }], "a link from a hub: the hub is the step before");
     await load(JSON.stringify(Array.from({ length: 30 }, (_, i) => ({ url: `/@p${i}` }))));
     const long = await trail();
     assert.equal(long.length, 30, "at most 30");
