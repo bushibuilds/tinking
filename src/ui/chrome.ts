@@ -657,7 +657,7 @@ function collabSection(p: People | null, act: (run: () => Promise<unknown>) => P
     tick.checked = p.on;
     tick.addEventListener("change", () => void act(() => post(`${fieldPath()}/collab`, { on: tick.checked })));
     sec.append(h("label", { class: "chrome-check" }, tick, h("span", { text: "Others can add Tinks" })),
-      h("p", { class: "chrome-small", id: "chrome-collab-w", text: p.paused || p.why ? p.why : p.on ? "Anyone signed in can add Tinks here and change their own. You can undo anything they add." : "Only you, and people you let edit, change this thought." }));
+      h("p", { class: "chrome-small", id: "chrome-collab-w", text: p.paused || p.why ? p.why : "Only for public thoughts. You can undo anything they add." }));
   }
   if (p.people.length) {
     const list = h("div", { class: "chrome-members", role: "list", "aria-label": "People who added Tinks" });
@@ -817,6 +817,7 @@ dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100
 .chrome-member{display:flex;align-items:center;gap:10px;padding:2px 0}
 .chrome-member-n{font-weight:650;font-size:13px}
 .chrome-member .btn{margin-left:auto}
+.chrome-member .btn + .btn{margin-left:0}
 .chrome-check{display:flex;align-items:center;gap:9px;font-size:13px;cursor:pointer}
 .chrome-check input{width:16px;height:16px;margin:0;accent-color:var(--ink)}
 .chrome-list{display:flex;flex-direction:column;gap:1px;max-height:min(420px,60dvh);overflow:auto}
