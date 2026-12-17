@@ -3565,7 +3565,8 @@ function landSpots(n: number, w: number, hh: number, at?: { x: number; y: number
 /** New Tinks are there: selected, in sight (the view eases to them), each settling in. */
 function settled(ids: string[]): void {
   selectedCardIds.clear();
-  const r = ids.map((id) => (selectedCardIds.add(id), spatialIndex.getNodeRect(id)!)).filter(Boolean);
+  for (const id of ids) selectedCardIds.add(id);
+  const r = snapshot.doc.cards.filter((c) => selectedCardIds.has(c.id));
   renderAll();
   if (!r.length) return;
   const x0 = Math.min(...r.map((q) => q.x)), y0 = Math.min(...r.map((q) => q.y));
