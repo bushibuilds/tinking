@@ -775,7 +775,7 @@ function tinkRows(card: TinkRef, close: () => void): HTMLElement[] {
 
 // ---- Its own CSS, added once ----
 const CSS = `.chrome-has-news{position:relative}
-.chrome-has-news::after{content:"";position:absolute;top:3px;right:3px;width:9px;height:9px;border-radius:50%;background:var(--text-primary,currentColor);box-shadow:0 0 0 2px var(--ground,#000);pointer-events:none}
+.chrome-has-news::after{content:"";position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;background:var(--text-primary,currentColor);box-shadow:0 0 0 2px var(--ground,#000);pointer-events:none}
 #cloud-status{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}
 #cloud-status:empty{display:none}
 #cloud-status .btn{display:inline-flex;align-items:center;gap:6px;height:34px;min-height:34px;border:0}
@@ -1099,11 +1099,11 @@ function openMoved(field: string): void {
 let news = 0;
 let newsAt = 0;
 /**
- * The avatar's dot: on the top left's menu entry (an element marked data-tinking-avatar, else the thought's menu
- * button), with its label saying how many. Never a number in a thought: only the dot.
+ * The avatar's dot: on the top left (an element marked data-tinking-avatar, else the first button there), with its
+ * label saying how many. Never a number in a thought: only the dot.
  */
 function drawNews(): void {
-  const el = document.querySelector<HTMLElement>("[data-tinking-avatar]") ?? document.getElementById("btn-field");
+  const el = document.querySelector<HTMLElement>("[data-tinking-avatar]") ?? document.getElementById("tink-btn");
   if (!el) return;
   el.classList.toggle("chrome-has-news", news > 0);
   if (el.hasAttribute("data-tinking-avatar")) el.setAttribute("aria-label", news ? `Menu, ${news} new ${news === 1 ? "notification" : "notifications"}` : "Menu");
