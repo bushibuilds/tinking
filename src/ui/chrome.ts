@@ -240,6 +240,8 @@ function rows(close: () => void): HTMLElement[] {
   return [
     h("div", { class: "menu-label", text: name ? `Signed in as ${name}` : "Your account" }),
     row("Collective", () => location.assign("/")),
+    row("Desk", () => location.assign("/desk")),
+    row(news ? `Notifications · ${news > 9 ? "9+" : news}` : "Notifications", () => location.assign("/notifications"), news ? "chrome-news" : ""),
     row("Your thoughts", openFields),
     row("Docs", () => location.assign("/docs/")),
     row("Settings", () => location.assign("/settings")),
@@ -697,7 +699,9 @@ function tinkRows(card: TinkRef, close: () => void): HTMLElement[] {
 }
 
 // ---- Its own CSS, added once ----
-const CSS = `#cloud-status{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}
+const CSS = `.chrome-has-news{position:relative}
+.chrome-has-news::after{content:"";position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;background:var(--text-primary,currentColor);box-shadow:0 0 0 2px var(--ground,#000);pointer-events:none}
+#cloud-status{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}
 #cloud-status:empty{display:none}
 #cloud-status .btn{display:inline-flex;align-items:center;gap:6px;height:34px;min-height:34px;border:0}
 #cloud-status svg{width:15px;height:15px;flex-shrink:0}
@@ -1052,6 +1056,62 @@ function openMoved(field: string): void {
   });
 }
 
+// ---- the Desk's touches and the avatar's dot (the service's CONTRACT section 33) ----
+
+/** The bell's number (GET /api/bell: the person's own choice of what counts), as last asked. */
+let news = 0;
+let newsAt = 0;
+/**
+ * The avatar's dot: on the top left (an element marked data-tinking-avatar, else the first button there), with its
+ * label saying how many. Never a number in a thought: only the dot.
+ */
+function drawNews(): void {
+  const el = document.querySelector<HTMLElement>("[data-tinking-avatar]") ?? document.getElementById("tink-btn");
+  if (!el) return;
+  el.classList.toggle("chrome-has-news", news > 0);
+  if (el.hasAttribute("data-tinking-avatar")) el.setAttribute("aria-label", news ? `Menu, ${news} new ${news === 1 ? "notification" : "notifications"}` : "Menu");
+  else if (news) el.setAttribute("aria-description", `${news} new ${news === 1 ? "notification" : "notifications"}`);
+  else el.removeAttribute("aria-description");
+}
+async function askNews(): Promise<void> {
+  if (me === false) return;
+  newsAt = Date.now();
+  try {
+    const r = await fetch("/api/bell", { credentials: "same-origin", cache: "no-store" });
+    if (!r.ok) return;
+    const j = (await r.json()) as { n?: number };
+    news = Math.max(0, Math.floor(Number(j.n) || 0));
+    drawNews();
+  } catch {
+    // Asked again when the page comes back.
+  }
+}
+/** This thought was touched (opened, left, a Tink in it): the Desk's order and the hold, at the Tink selected. */
+function touchDesk(beacon: boolean): void {
+  const hx = host;
+  if (!hx || !hx.info.role || hx.info.role === "viewer" || me === false) return;
+  const cardId = hx.picked?.() ?? null;
+  const body = JSON.stringify({ handle: hx.live.h, field: hx.live.s, ...(cardId ? { cardId } : {}) });
+  try {
+    if (beacon && navigator.sendBeacon) navigator.sendBeacon("/api/desk/touch", new Blob([body], { type: "application/json" }));
+    else void fetch("/api/desk/touch", { method: "POST", credentials: "same-origin", keepalive: true, headers: { "content-type": "application/json" }, body }).catch(() => {});
+  } catch {
+    // The Desk keeps its last touch.
+  }
+}
+function watchDesk(): void {
+  touchDesk(false);
+  void askNews();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") touchDesk(true);
+    else if (Date.now() - newsAt > 60_000) void askNews();
+  });
+  window.addEventListener("pagehide", () => touchDesk(true));
+  window.setInterval(() => {
+    if (document.visibilityState === "visible") void askNews();
+  }, 300_000);
+}
+
 export function registerChrome(): void {
   if (window.__tinkingChrome) return;
   const style = document.createElement("style");
@@ -1061,6 +1121,7 @@ export function registerChrome(): void {
     setup(x) {
       host = x;
       void whoAmI();
+      watchDesk();
       if (x.info.role === "collab") void fetchSocial();
       drawStatus();
       runnerLine();
