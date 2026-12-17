@@ -12,20 +12,21 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
+import { needBrowser } from "./support/loud-skip.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const PORT = Number(process.env.DEEPER_PORT) || 7962;
 const CDP_PORT = PORT + 1;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const SHOTS = process.env.DEEPER_SHOTS || "";
-const BROWSER = [
+const BROWSER = needBrowser([
   process.env.TINKING_TEST_BROWSER || "",
   "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/chromium",
   "/usr/bin/google-chrome",
-].find((p) => p && fs.existsSync(p));
+].find((p) => p && fs.existsSync(p)), import.meta.url);
 
 const note = (id: string, x: number, y: number, text: string) => ({ id, x, y, w: 240, h: 90, text, color: "paper", boxId: null });
 const FIELDS: Record<string, unknown> = {

@@ -16,6 +16,7 @@ import * as http from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { startWebServer } from "../src/mcp/web.js";
+import { needBrowser } from "./support/loud-skip.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const LITE = path.join(ROOT, "scripts/zod-lite.mjs");
@@ -134,14 +135,14 @@ describe("the app's page carries neither zod nor the 3D viewer", () => {
   });
 });
 
-const BROWSER = [
+const BROWSER = needBrowser([
   process.env.TINKING_TEST_BROWSER || "",
   "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/chromium",
   "/usr/bin/google-chrome",
-].find((p) => p && fs.existsSync(p));
+].find((p) => p && fs.existsSync(p)), import.meta.url);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** A headless browser on a debugging port of its own choosing (never one another test run is using). */
 async function openBrowser(profile: string): Promise<{ proc: ChildProcess; wsUrl: string }> {
