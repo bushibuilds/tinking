@@ -437,7 +437,8 @@ export function startView(t: ViewTarget, api: ViewApi): void {
     if (parent && told !== tell) window.parent.postMessage({ type: "tinking:select", cardId: tell }, parent);
     told = tell;
     document.documentElement.dataset.tkCurrent = id ?? "";
-    mark.textContent = id ? `.tk-view .field-card[data-card-id="${window.CSS.escape(id)}"]{outline-color:var(--accent)}` : "";
+    // The outline says a Tink is chosen: the one the thought opens on has none.
+    mark.textContent = tell ? `.tk-view .field-card[data-card-id="${window.CSS.escape(id)}"]{outline-color:var(--accent)}` : "";
   };
 
   const paint = () => {

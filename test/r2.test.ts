@@ -933,11 +933,15 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
       assert.ok(Math.abs((r.l + r.r) / 2 - r.W / 2) < 3, `centred (${JSON.stringify(r)})`);
       // Re-tink on the page around acts on the thought: no Tink was chosen.
       assert.ok((await js<Array<string | null>>(`window.__sel`)).every((x) => x === null), "no Tink told as chosen");
+      const outlined = () => js<string[]>(`[...${F}.querySelectorAll(".field-card")].filter((c) => getComputedStyle(c).outlineStyle !== "none" && getComputedStyle(c).outlineColor !== "rgba(0, 0, 0, 0)" && parseFloat(getComputedStyle(c).outlineWidth) > 0).map((c) => c.dataset.cardId)`);
+      const lit0 = await outlined();
       // A Tink the person walks to is chosen.
       await js(`${F}.querySelector(".tk-next, [aria-label='Next']")?.click()`);
       await sleep(600);
       const sel = await js<Array<string | null>>(`window.__sel`);
       assert.ok(sel.length > 0 && typeof sel.at(-1) === "string" && sel.at(-1) !== "a1", `the next Tink is told (${JSON.stringify(sel)})`);
+      const lit1 = await outlined();
+      assert.ok(!lit0.includes("a1") && lit1.includes(String(sel.at(-1))) && !lit1.includes("a1"), `only a chosen Tink has the outline (${lit0} -> ${lit1})`);
     }
     assert.deepEqual(errors, [], "no error on the page");
   });
