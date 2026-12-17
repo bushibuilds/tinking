@@ -324,7 +324,9 @@ describe("A picture a Field file did not carry", () => {
     const render = fs.readFileSync(path.join(import.meta.dirname, "../../src/ui/render.ts"), "utf8");
     const branch = render.slice(render.indexOf("if (att.missing) {"), render.indexOf("} else if (att.kind === \"image\" || att.kind === \"video\") {"));
     assert.ok(branch.length > 0 && branch.length < 400, "the missing branch comes before the loading one");
-    assert.match(branch, /picture[\s\S]*not included/);
+    // The calm state a file that never arrived shows (point K): its own words, never a loading spinner.
+    assert.match(branch, /notArrived\(/);
+    assert.match(render.slice(render.indexOf("function notArrived")), /didn't arrive/);
     assert.ok(!branch.includes("loading"));
     const tpl = fs.readFileSync(path.join(import.meta.dirname, "../../src/ui/template.html"), "utf8");
     assert.match(tpl, /\.fw-missing\{[^}]*color:var\(--text-muted\)/);
