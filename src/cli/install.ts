@@ -80,11 +80,18 @@ function mergeMcpJsonFile(
 ): { mergedJson: string } {
   let existing: Record<string, unknown> = {};
   if (fs.existsSync(filePath)) {
+    // Other programs' servers live in this file: one that cannot be read is never written over.
+    const text = fs.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "");
+    let parsed: unknown = {};
     try {
-      existing = JSON.parse(fs.readFileSync(filePath, "utf8")) as Record<string, unknown>;
+      if (text.trim()) parsed = JSON.parse(text);
     } catch {
-      existing = {};
+      parsed = null;
     }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(`${filePath} is not valid JSON, so it was left as it is. Fix the file, then run this again.`);
+    }
+    existing = parsed as Record<string, unknown>;
   }
   const mcpServers =
     existing.mcpServers && typeof existing.mcpServers === "object"

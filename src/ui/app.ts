@@ -1086,7 +1086,7 @@ const renderHandlers: RenderHandlers = {
     pick.click();
   },
   resolveAssetUrl(assetId) {
-    return transport.getAssetUrl(assetId);
+    return sentHere.get(assetId) ?? transport.getAssetUrl(assetId);
   },
   resolvePdfPreview(assetId) {
     return transport.getPdfPreview(assetId);
@@ -1643,8 +1643,11 @@ function scheduleHeightReport(): void {
     const sig = `${currentField}:${entries.map(([k, v]) => `${k}=${v}`).join(",")}`;
     if (sig === lastReportedHeightSig) return;
     lastReportedHeightSig = sig;
+    // Heights are no change of anyone's: a press's one Undo (undoGroups) still takes it back after them.
+    const top = undoGroups.at(-1), r0 = snapshot.doc.revision;
     void transport
       .sync(withClientRev({ action: "report_heights", field: currentField, heights }))
+      .then(() => top && top.after === r0 && (top.after = snapshot.doc.revision ?? 0))
       .catch(() => {});
   }, 450);
 }
@@ -3541,17 +3544,55 @@ function openMediaDialog(targetCardId: string | null): void {
   if (!coarse()) mediaUrlInput.focus();
 }
 
+/** The pictures this page sent, from this device: drawn at once, and never fetched again while the page lives. */
+const sentHere = new Map<string, string>();
+/** The device's own picker in the same tap, several at once (a phone offers its photos, camera and files). */
+function chooseFiles(then: (files: File[]) => void): void {
+  const inp = h("input", { type: "file", hidden: "" });
+  inp.multiple = true;
+  inp.onchange = () => (inp.remove(), inp.files?.length && then([...inp.files]));
+  document.body.append(inp);
+  inp.click();
+}
+
+/** Where n Tinks land together: a tidy grid, in sight, free of others (the drop point when there is one). */
+function landSpots(n: number, w: number, hh: number, at?: { x: number; y: number }): Array<{ x: number; y: number }> {
+  const cols = Math.min(n, n > 4 ? 3 : 2), g = 40;
+  const o = at ?? freeSpotInView(cols * (w + g) - g, Math.ceil(n / cols) * (hh + g) - g);
+  return Array.from({ length: n }, (_, i) => ({ x: Math.round(o.x + (i % cols) * (w + g)), y: Math.round(o.y + Math.floor(i / cols) * (hh + g)) }));
+}
+
+/** New Tinks are there: selected, in sight (the view eases to them), each settling in. */
+function settled(ids: string[]): void {
+  selectedCardIds.clear();
+  for (const id of ids) selectedCardIds.add(id);
+  const r = snapshot.doc.cards.filter((c) => selectedCardIds.has(c.id));
+  renderAll();
+  if (!r.length) return;
+  const x0 = Math.min(...r.map((q) => q.x)), y0 = Math.min(...r.map((q) => q.y));
+  const x1 = Math.max(...r.map((q) => q.x + q.w)), y1 = Math.max(...r.map((q) => q.y + q.h));
+  const v = viewport.getBoundingClientRect(), t = 76, b = dock ? 150 : 70, a = screenToWorld(12, t), z = screenToWorld(v.width - 12, v.height - b);
+  if (x0 < a.x || y0 < a.y || x1 > z.x || y1 > z.y) {
+    const zoom = clampZoom(Math.min(camera.zoom, (v.width - 24) / (x1 - x0), (v.height - t - b) / (y1 - y0)));
+    animateCameraTo({ zoom, x: v.width / 2 - ((x0 + x1) / 2) * zoom, y: (v.height + t - b) / 2 - ((y0 + y1) / 2) * zoom }, 320);
+  }
+  for (const id of ids) getMountedCardEl(id)?.classList.add("tk-land");
+  navigator.vibrate?.(8);
+}
+
 async function uploadFilesToCanvas(
   files: FileList | File[],
-  opts: { cardId?: string | null; worldX?: number; worldY?: number },
+  opts: { cardId?: string | null; worldX?: number; worldY?: number; words?: string },
 ): Promise<void> {
   const list = Array.from(files);
   if (list.length === 0) return;
-
-  for (let i = 0; i < list.length; i++) {
-    const file = list[i];
-    showToast(`Tinking.... uploading ${file.name}`);
-    try {
+  if (__SITE__ && LIVE && !opts.cardId) return void uploadApi((u) => void u.land(list, opts, siteUpload));
+  const at = opts.worldX === undefined ? undefined : { x: opts.worldX, y: opts.worldY ?? 0 };
+  // A picture's Tink is as tall as the picture at its width: read here, so the group lands with no overlap.
+  const tall = Math.max(...(await Promise.all(list.map((f) => createImageBitmap(f).then((b) => (272 * b.height) / b.width, () => 210)))));
+  const spots = landSpots(list.length, DEFAULT_CARD_W + 24, tall, at);
+  const before = new Set(snapshot.doc.cards.map((c) => c.id));
+  const writes = list.map(async (file, i) => {
       const isAudioFile =
         file.type.startsWith("audio/") ||
         /\.(?:mp3|wav|m4a|aac|ogg|oga|opus|flac)$/i.test(file.name);
@@ -3580,30 +3621,25 @@ async function uploadFilesToCanvas(
           // best-effort OOXML text extraction
         }
       }
-      const base64Data = await fileToBase64(file);
       await transport.uploadAsset({
         field: currentField,
         filename: file.name,
         mimeType: file.type || "application/octet-stream",
-        base64Data,
+        base64Data: await fileToBase64(file),
         transcript: extractedDocText,
         waveform,
         durationSec,
+        text: i ? undefined : opts.words,
         cardId: opts.cardId || undefined,
-        x:
-          opts.cardId || opts.worldX === undefined
-            ? undefined
-            : Math.round(opts.worldX + i * (DEFAULT_CARD_W + 24)),
-        y:
-          opts.cardId || opts.worldY === undefined
-            ? undefined
-            : Math.round(opts.worldY),
+        x: opts.cardId ? undefined : spots[i]!.x,
+        y: opts.cardId ? undefined : spots[i]!.y,
       });
-      showToast(`Added ${file.name}`);
-    } catch (e) {
-      showToast(`Upload failed: ${String(e)}`);
-    }
-  }
+  });
+  if (!opts.cardId) grouped(writes);
+  const done = await Promise.allSettled(writes);
+  const bad = done.find((d): d is PromiseRejectedResult => d.status === "rejected");
+  if (bad) showToast(`Not added: ${plainError(bad.reason)}`);
+  settled(opts.cardId ? [opts.cardId] : snapshot.doc.cards.filter((c) => !before.has(c.id)).map((c) => c.id));
 }
 
 async function submitUrlToCanvas(
@@ -6175,13 +6211,16 @@ async function mediaTarget(): Promise<string | null> {
   return (snap ?? snapshot).doc.cards.find((c) => !before.has(c.id))?.id ?? null;
 }
 
-mediaFileInput.addEventListener("change", () => {
-  if (!mediaFileInput.files?.length) return;
-  const files = Array.from(mediaFileInput.files);
-  const target = mediaTarget();
+/** Files chosen answer Create: the editor goes (its words become the first file's), the files are Tinks. */
+function filesChosen(files: File[], cardId = mediaTargetCardId): void {
+  const words = studioOpen && studioIsNewDraft ? studioTextarea.value.trim() : "";
+  if (studioOpen && studioIsNewDraft) closeStudio(false), storeDraft(draftKey(null), null);
+  mediaDraft = false;
   mediaDialog.close();
-  void target.then((cardId) => uploadFilesToCanvas(files, { cardId }));
-});
+  void uploadFilesToCanvas(files, { cardId, words });
+}
+document.getElementById("media-choose")!.onclick = () => mediaFileInput.click();
+mediaFileInput.addEventListener("change", () => mediaFileInput.files?.length && filesChosen([...mediaFileInput.files]));
 
 mediaUrlSubmit.addEventListener("click", () => {
   const url = mediaUrlInput.value.trim();
@@ -6554,13 +6593,9 @@ async function toggleVoiceRecording(
       });
       voiceTargetCardId = null;
       voiceDraftPos = null;
-      showToast(
-        rec.transcript
-          ? "Added voice note + live transcript"
-          : "Added voice note (click + Add transcript to annotate)",
-      );
+      showToast("Voice note added");
     } catch (e) {
-      showToast(`Voice note error: ${String(e)}`);
+      showToast(plainError(e));
     } finally {
       syncVoiceButtonUi(false);
     }
@@ -6575,7 +6610,7 @@ async function toggleVoiceRecording(
       syncVoiceButtonUi(true, `● ${formatDurationClock(elapsedSec)} Stop`);
     });
     syncVoiceButtonUi(true, "● 0:00 Stop");
-    showToast("🎙 Recording voice note… Click Stop when finished (Esc cancels)");
+    showToast("Recording. Stop when done");
   } catch (e) {
     voiceTargetCardId = null;
     voiceDraftPos = null;
@@ -6584,9 +6619,21 @@ async function toggleVoiceRecording(
   }
 }
 
-mediaVoiceBtn?.addEventListener("click", () => {
-  void toggleVoiceRecording(mediaTargetCardId);
-});
+mediaVoiceBtn?.addEventListener("click", () => (__SITE__ && LIVE ? (mediaDialog.close(), recordVoice()) : void toggleVoiceRecording(mediaTargetCardId)));
+/** A picture's alt text: one short line of the owner's words, kept on the file's entry (no new request kind). */
+function describePicture(card: Card): void {
+  const atts = card.meta?.attachments ?? [], at = atts.findIndex((a) => a.kind === "image");
+  const v = window.prompt("What does the picture show? People who cannot see it hear this.", atts[at]?.alt ?? "");
+  if (v === null) return;
+  const alt = v.trim().slice(0, 300);
+  void transport.sync(withClientRev({ action: "put_card", field: currentField, card: { id: card.id, text: card.text, meta: { attachments: atts.map((a, i) => (i === at ? { ...a, alt: alt || undefined } : a)) } } }))
+    .then(() => showToast(alt ? "Described" : "Description taken away"), (e) => showToast(plainError(e)));
+}
+/** Voice: on tinking.app the recorder of upload.js (see it record, stop, hear it, keep or redo); here the dock's. */
+function recordVoice(): void {
+  if (__SITE__ && LIVE) uploadApi((u) => u.record("audio", (f) => void uploadFilesToCanvas([f], {})));
+  else void toggleVoiceRecording(null);
+}
 
 async function drop3dTinkMascot(
   targetCardId: string | null = null,
@@ -6716,25 +6763,65 @@ function placePending(): void {
   startPlacing(card.id, { back: p.back });
 }
 
+/** One of the service's scripts (/assets/<name>.js), loaded the first time it is needed; null again when it failed. */
+const siteScripts = new Map<string, Promise<unknown>>();
+function siteScript<T>(name: string, global: string, run: (api: T) => void, failed: string): void {
+  const p = siteScripts.get(name) ?? new Promise((done, fail) => {
+    const el = h("script", { src: `/assets/${name}.js` });
+    el.onload = done;
+    el.onerror = fail;
+    document.head.append(el);
+  });
+  siteScripts.set(name, p);
+  void p.then(() => {
+    const api = (window as unknown as Record<string, T | undefined>)[global];
+    if (!api) throw 0;
+    run(api);
+  }).catch(() => (siteScripts.delete(name), showToast(failed)));
+}
+
+/** Files on tinking.app (/assets/upload.js, shared with the Collective's New Tink): each Tink is there at once with
+ *  its picture from this device; the bytes go up after, with progress on the Tink, waiting out a lost connection. */
+type UploadCards = Array<{ text: string; x: number; y: number; w: number; h: number; color: string; meta: Card["meta"] }>;
+type UploadApi = {
+  land(files: File[], o: { words?: string; worldX?: number; worldY?: number }, ctx: typeof siteUpload): Promise<void>;
+  resume(ctx: typeof siteUpload): void;
+  record(kind: "audio" | "video", then: (f: File) => void): void;
+};
+const uploadApi = (run: (u: UploadApi) => void) => siteScript("upload", "TinkingUpload", run, "Could not add files. Try again.");
+const siteUpload = {
+  key: () => (LIVE ? `${LIVE.h}/${LIVE.s}` : ""),
+  handle: () => LIVE?.h ?? "",
+  layer: () => cardLayer,
+  url: (id: string) => transport.getAssetUrl(id),
+  name: (f: File) => transport.engine?.assetName?.(f.name, f.type) ?? "file",
+  spots: landSpots,
+  shown: (id: string, url: string) => sentHere.set(id, url),
+  async make(cards: UploadCards): Promise<string[]> {
+    const before = new Set(snapshot.doc.cards.map((c) => c.id));
+    const writes = cards.map((card) => transport.sync(withClientRev({ action: "put_card", field: currentField, card: card as never })));
+    grouped(writes);
+    await Promise.allSettled(writes);
+    const neu = snapshot.doc.cards.filter((c) => !before.has(c.id));
+    const ids = cards.map((c) => neu.splice(neu.findIndex((n) => n.text === c.text) >>> 0, 1)[0]?.id ?? "");
+    settled(ids.filter(Boolean));
+    return ids;
+  },
+  told: (cardId: string, f: File, assetId: string) =>
+    transport.uploadAsset({ field: currentField, filename: f.name, mimeType: f.type || "application/octet-stream", base64Data: "", cardId, assetId } as never),
+  el: (cardId: string) => getMountedCardEl(cardId),
+  has: (cardId: string) => spatialIndex.cardById.has(cardId),
+  remove: (cardId: string) => (selectedCardIds.delete(cardId), transport.sync({ action: "delete_card", field: currentField, cardId })),
+  say: showToast,
+};
+
 type RetinkPick = { handle: string; field: string; cardId: string };
 type RetinkApi = {
   open(o: { handle: string; field: string; cardId: string; opener: HTMLElement | null; view?: string }): void;
   pick(o: { handle: string; field: string; opener: Element | null; pick(t: RetinkPick): void; parse(s: string): TinkingAddress | null }): void;
 };
 /** The service's Re-tink sheet and wall (/assets/retink.js), loaded the first time either is asked for. */
-function retinkApi(run: (r: RetinkApi) => void): void {
-  retinkLoad ??= new Promise((done, fail) => {
-    const el = h("script", { src: "/assets/retink.js" });
-    el.onload = done;
-    el.onerror = fail;
-    document.head.append(el);
-  });
-  void retinkLoad.then(() => {
-    const r = (window as unknown as { TinkingRetink?: RetinkApi }).TinkingRetink;
-    if (!r) throw 0;
-    run(r);
-  }).catch(() => ((retinkLoad = null), showToast("Could not re-tink. Try again.")));
-}
+const retinkApi = (run: (r: RetinkApi) => void) => siteScript("retink", "TinkingRetink", run, "Could not re-tink. Try again.");
 
 /** The Tink's ⋯ Re-tink…: on tinking.app the service's sheet; on this computer, into another of your thoughts. */
 function retinkCard(card: Card, view?: string): void {
@@ -6761,7 +6848,6 @@ function retinkCard(card: Card, view?: string): void {
     if (id) void into(id);
   }, (e) => showToast(plainError(e))));
 }
-let retinkLoad: Promise<unknown> | null = null;
 
 /**
  * Create's Re-tink (P): a wall of Tinks as they look, newest first, to place one here (the placing state).
@@ -7667,7 +7753,7 @@ window.addEventListener("keydown", (e) => {
         tapWireFromId = single.id;
         tapWireFromSide = undefined;
         setWireConnectMode(true);
-        showToast("Connect mode — click or drag any side circle (Esc to exit)");
+        showToast("Wire: drag from a side circle");
       } else {
         setWireConnectMode(true);
         showToast("Connect mode — drag from any side circle (Esc to exit)");
@@ -9081,10 +9167,12 @@ if (!(__SITE__ && viewing)) {
           row("Re-tink…", () => retinkCard(card)),
           row("Copy link to this Tink", () => copyTinkLink(card.id)),
           row("Copy text", () => void copyTextToClipboard(card.text).then(() => showToast("Copied"))),
-          row("Add a file or link", () => openMediaDialog(card.id)),
+          row("Add a file or link", () => (coarse() ? chooseFiles((f) => filesChosen(f, card.id)) : openMediaDialog(card.id))),
           row(card.locked ? "Unlock" : "Lock", () => setLock(card)),
           ...(dock?.multi() ? [] : [row("Select more", () => dock?.setMulti(true))]),
           ...(media ? [row(frameless ? "Show Tink" : "Picture only", () => renderHandlers.onToggleImageFrame?.(card))] : []),
+          // What the picture shows, in the owner's words: read aloud to who cannot see it (tinking.app; CONTRACT 44).
+          ...(__SITE__ && LIVE && card.meta?.attachments?.some((a) => a.kind === "image") ? [row("Describe the picture", () => describePicture(card))] : []),
           ...(video ? [row(card.meta?.videoAutoplay ? "Stop autoplay" : "Autoplay", () => toggleAutoplay(card))] : []),
           ...(__SITE__ && LIVE ? window.__tinkingChrome?.storyRow?.(close, card.id) ?? [] : []),
           ...(__SITE__ && LIVE ? window.__tinkingChrome?.tinkRows?.(card, close) ?? [] : []),
@@ -9133,7 +9221,7 @@ if (!(__SITE__ && viewing)) {
       else if (what === "reverse") reverseSelectedWire();
       else if (what === "clear") (selectedCardIds.clear(), renderAll());
       else if (what === "boxDraw") setBoxDrawMode(false);
-      else if (what === "voice") void toggleVoiceRecording(null);
+      else if (what === "voice") recordVoice();
       else if (what === "lock") lockSelected();
       else if (what === "style") openStyle(cardStyle(one, at ?? null), at ?? null);
     },
@@ -9160,6 +9248,8 @@ if (!(__SITE__ && viewing)) {
       const at = { x: studioDraftPos.x, y: studioDraftPos.y };
       // File: the words stay, and the file or link goes to their Tink (a cancel brings the editor back as it was).
       if (k === "file") {
+        // A finger goes straight to the device's own picker (photos, camera, files); a computer's dialog also takes a link.
+        if (coarse()) return studioTextarea.blur(), chooseFiles((f) => filesChosen(f, null));
         openMediaDialog(null);
         mediaDraft = Boolean(words);
         return;
@@ -9171,7 +9261,7 @@ if (!(__SITE__ && viewing)) {
       storeDraft(draftKey(null), null);
       if (k === "chat") void createChatCard(at, words);
       else if (k === "pull") openRetinkHere(at);
-      else if (k === "voice") void toggleVoiceRecording(null);
+      else if (k === "voice") recordVoice();
       else if (k === "box") toggleBoxDraw();
       else setSketchDrawMode(true);
     },
@@ -9378,7 +9468,7 @@ window.addEventListener("message", (ev) => {
   playingVideoCardIds.delete(matchedCardId);
   embedRestrictedVideoIds.add(matchedCardId);
   renderAll();
-  showToast("YouTube restricts embedding this track — click ▶ Pop-out Player to watch");
+  showToast("YouTube does not play it here: use Pop-out Player");
 });
 
 cardLayer.addEventListener("click", (e) => {
@@ -9670,6 +9760,8 @@ async function boot(): Promise<void> {
       .sync({ action: "get", field: currentField })
       .catch(() => {})
       .finally(() => setBootLoading(false));
+    // Files chosen before a reload that had not gone up yet go on (kept on this device: upload.js).
+    if (__SITE__ && LIVE && localStorage.getItem("tinking:up")?.includes(siteUpload.key())) uploadApi((u) => u.resume(siteUpload));
   } else {
     window.setTimeout(() => {
       if (snapshot.doc.cards.length === 0 && snapshot.doc.boxes.length === 0) {

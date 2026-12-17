@@ -135,7 +135,7 @@ html, body{width:100%;height:100%;overflow:hidden;background:var(--ground);color
 #presence-chips i{width:8px;height:8px;border-radius:50%;background:#16a34a}
 button.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:5px 12px;min-height:30px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--ink);font:500 12px/1 var(--font-mono);cursor:pointer;transition:background 0.12s ease, color 0.12s ease, border-color 0.12s ease, transform 0.08s ease;white-space:nowrap}
 button.btn:hover{background:var(--chrome-hover)}
-button.btn:active{transform:translateY(0.5px)}
+button.btn:active{transform:scale(.96)}
 button.btn:is(.active,.primary),html[data-dock] :is(#phone-dock,#phone-types,#phone-colors) [aria-pressed="true"]:not(.swatch){background:var(--ink);color:var(--void);font-weight:700}
 button.btn.amber{background:var(--warning-soft);color:var(--warning-text);border-color:rgba(217,119,6,0.45)}
 /* local app only */
@@ -887,6 +887,7 @@ html.has-storage-banner #pill-top-left{top:calc(var(--banner-h,32px) + 8px)}
 #tk-placing div{display:flex;gap:10px}
 #tk-placing .btn{flex:1;min-height:48px;justify-content:center;font-weight:700}
 @media (min-width:721px){#tk-placing{bottom:84px;border-bottom:1px solid var(--chrome-border);border-radius:20px}}
+@keyframes tk-land{0%{opacity:0;transform:scale(.94)}}.tk-land{animation:tk-land .22s cubic-bezier(.22,1,.36,1)}@media (prefers-reduced-motion:reduce){.tk-land{animation:none}}
 @keyframes tk-halo{0%,70%{box-shadow:0 0 0 10px color-mix(in srgb,var(--text-primary) 22%,transparent)}to{box-shadow:0 0 0 10px transparent}}
 .tk-face{display:flex;align-items:center;gap:10px;min-width:0}
 .tk-face-w{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--ts-font,inherit);font-weight:var(--ts-weight,inherit)}
@@ -1225,16 +1226,13 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 </div>
 <div class="dialog-body">
 <div class="dialog-section">
-<label class="dialog-label" for="media-file-input">Upload images, audio, 3D (.glb), CSV, PDFs or documents</label>
 <div class="dialog-file-drop">
-<div class="dialog-row" style="justify-content:space-between;flex-wrap:wrap">
-<input id="media-file-input" type="file" multiple aria-label="Choose files to upload" />
-<div style="display:flex;gap:6px;flex-wrap:wrap">
-<button id="media-apple-notes-btn" class="btn" type="button" title="Import notes from Apple Notes or paste an iCloud Note link">📝 Apple Notes</button>
-<button id="media-voice-btn" class="btn" type="button" title="Record a voice note with microphone">🎙 Voice note</button>
+<div class="dialog-row" style="flex-wrap:wrap">
+<button id="media-choose" class="btn primary" type="button">Choose files</button><input id="media-file-input" type="file" multiple hidden>
+<button id="media-apple-notes-btn" class="btn" type="button">Apple Notes</button>
+<button id="media-voice-btn" class="btn" type="button">Voice note</button>
 </div>
-</div>
-<span style="font-size:11.5px;color:var(--text-muted)">Or drop files anywhere, or paste spreadsheets / links with Cmd V.</span>
+<span style="font-size:11.5px;color:var(--text-muted)">Pictures, video, sound, PDFs, documents, tables. Or drop them anywhere, or paste.</span>
 </div>
 </div>
 <div class="dialog-section">

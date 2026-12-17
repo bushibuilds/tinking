@@ -35,6 +35,8 @@ export type TransportMode = "mcp" | "http" | "browser";
 export interface LocalEngine {
   /** A live Field: a request id of this page's own. */
   rid?(): string;
+  /** A file's stored name, as the engine names it (its id is the first ten of its SHA-256, a dash, this). */
+  assetName?(filename: string, mimeType: string): string;
   /** Resolves once stored Fields are loaded. */
   ready: Promise<void>;
   request(tool: string, body: Record<string, unknown>): Promise<unknown>;
