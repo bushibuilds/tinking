@@ -647,16 +647,15 @@ const CSS = `.tkm-btn{position:relative;width:44px;height:44px;flex:none;display
 #cloud-status:empty{display:none}
 #cloud-status .btn{display:inline-flex;align-items:center;gap:6px;height:34px;min-height:34px;border:0}
 #cloud-status svg{width:15px;height:15px;flex-shrink:0}
-.cs-chip{padding:0 12px 0 10px;border-radius:999px;font:600 12px var(--font-mono);background:var(--cs-bg)!important;color:var(--cs-ink)!important}
+.cs-chip{padding:0 12px 0 10px;border-radius:999px;font:600 12px var(--font-mono);background:linear-gradient(var(--cs-bg) 0 0),var(--chrome-bg)!important;color:var(--cs-ink)!important}
+#pill-top-left .cs-link{width:44px;padding:0!important;justify-content:center}
 .cs-chip[data-vis=private]{--cs-bg:rgba(22,101,52,.12);--cs-ink:#166534}
 .cs-chip[data-vis=public]{--cs-bg:rgba(225,29,72,.12);--cs-ink:#be123c}
 .cs-chip:is([data-vis=invite],[data-vis=link]){--cs-bg:var(--chrome-hover);--cs-ink:var(--ink)}
 :root[data-theme=dark] .cs-chip[data-vis=private]{--cs-bg:rgba(34,197,94,.16);--cs-ink:#86efac}
 :root[data-theme=dark] .cs-chip[data-vis=public]{--cs-bg:rgba(255,46,76,.18);--cs-ink:#fda4af}
 .cs-chip:hover{filter:brightness(1.08)}
-.cs-link{width:34px;padding:0;justify-content:center}
 html.phone #cloud-status .btn{height:44px;min-height:44px}
-html.phone .cs-link{width:44px}
 html.phone #pill-top-left:has(#cloud-status:not(:empty)) #btn-search{display:none}
 @media (max-width:360px){html.phone .cs-chip{width:44px;padding:0;justify-content:center}html.phone .cs-chip span{display:none}}
 dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
