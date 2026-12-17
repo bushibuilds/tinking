@@ -53,6 +53,8 @@ The copy is marked "Re-tinked from @name". If it can run (a table, a sum, an AI 
 
 Inside your own thought, **Re-tink** in the dock (or **P**) brings in one of your own Tinks from another thought: **Re-tink a Tink here**, then **Search your Tinks**.
 
+**Paste a Tink's link.** In a thought you can edit, paste (or drop) a tinking.app link to a Tink, or to a thought (its first Tink), onto the thought, or as the only words of a new Tink: it is re-tinked there, the same as above. "Re-tinking…" holds its place until it arrives; then **Undo**, **Keep as a link** (the link itself, drawn as the Tink it points to) or **Done**. Several links at once each come in. A link inside words you are writing stays words. A Tink already in this thought is shown instead. One you may not see, or that is gone, stays a plain link: "It stays a link: it can't be re-tinked." A link to a person or a collection is a link card. In the **New Tink** sheet, a Tinking link alone is saved as a re-tink into a thought of your own ("Saving re-tinks @name's Tink", or **Keep as a link**), with **Undo** in the line that says it was saved.
+
 The person whose Tink you re-tinked is told when it lands in a public place: "@you re-tinked your Tink into …". A private keep is never named; only once three or more people kept it are they told "Kept by 3 people".
 
 ## Paths

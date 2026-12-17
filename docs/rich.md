@@ -40,7 +40,7 @@ Both draw in this page with no network. Change the equation or the code and the 
 
 ## What each one needs
 
-Most rich Tinks start from a link. On your computer, Tinking fetches the link once when you save, and keeps what it found on the Tink: a title, a picture, a paper's abstract, a post's text, an article's readable text. The browser app at tinking.app/app/ fetches nothing: a link there draws only what can be read from the link itself.
+Most rich Tinks start from a link. On your computer, Tinking fetches the link once when you save, and keeps what it found on the Tink: a title, a picture, a paper's abstract, a post's text, an article's readable text. The browser app at tinking.app/app/ fetches nothing: a link there draws only what can be read from the link itself. A tinking.app link is the exception: it draws the face of what it points to (a Tink's picture or words in its own style, with whose it is and how many Tinks), when you may see it; a person or a collection draws as a card that names it. Pasting a link to a Tink into your thought [re-tinks](collective.md#re-tink) it instead.
 
 | Command | You type | Needs | In the browser app | An AI Tink gets |
 | --- | --- | --- | --- | --- |

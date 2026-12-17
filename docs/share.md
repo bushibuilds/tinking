@@ -21,7 +21,9 @@ Inside your thought, the chip in the top bar says who sees it now: **Private**, 
 
 Making a thought public or private again asks first (**Make it public** / **Make it private**). A public thought kept off the Collective shows **Unlisted**: anyone with its address can open it, but it is not on the Collective.
 
-The link icon beside the chip copies the thought's address. With a Tink selected, it copies a link to that Tink.
+The link icon beside the chip copies the thought's address. With a Tink selected, it copies a link to that Tink. Pasted into a thought someone can edit, that link is a [re-tink](collective.md#re-tink) of the Tink.
+
+Pasted in a chat app (Messages, WhatsApp, Slack, Discord, X), a public thought's link shows its first Tink as it looks: its words in its own style on the thought's background, or its picture, with your @name and how many Tinks it has. A link to one Tink shows that Tink, a profile shows the person, a collection a few of its Tinks. When the Tink changes, so does the preview. A private or **Link only** thought, or one taken down, shows only the Tinking mark. Words in Chinese, Japanese, Korean, Arabic, Hebrew, Thai or the Indic scripts are not drawn on the picture; they are its title instead.
 
 To make new thoughts start public, go to **Settings** → **New thoughts** → **Start as** **Public**.
 

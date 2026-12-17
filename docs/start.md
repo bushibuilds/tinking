@@ -92,7 +92,7 @@ When one Tink deserves a thought of its own, open its **⋯** menu and choose **
 ## Find your way
 
 - **←** (Back) goes where you came from.
-- **Search** (⌘ K) finds Tinks in this thought and in your others.
+- **Search** (⌘ K) finds Tinks in this thought and in your others, each shown as it looks. Empty, it shows the Tinks changed last; the arrow keys go to each one.
 - The thought's menu holds **Story** (how it grew, [The Collective](collective.md#story)), **Background**, **Download** and **Delete this thought…**.
 - Your [Desk](desk.md) lists every thought you have, last touched first.
 - Press **?** for every keyboard shortcut.

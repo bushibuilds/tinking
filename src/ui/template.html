@@ -941,6 +941,18 @@ dialog.palette{margin:11vh auto auto;max-width:min(560px, calc(100vw - 24px))}
 .palette-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .palette-sub{font-size:11.5px;color:var(--text-muted);white-space:nowrap}
 .palette-face{width:28px;height:28px;border-radius:6px;object-fit:cover;flex-shrink:0}
+/* Search shows Tinks as they look (miniFace in app.ts), the words searched for marked; the Field stays seen. */
+.pal-mini{position:relative;width:56px;height:42px;flex:none;overflow:hidden;border-radius:6px;background:var(--chrome-hover)}
+.pal-mini>.field-card{pointer-events:none}
+.pal-mini .tk-face-p,.pal-mini .tk-face-m{width:56px;height:42px}
+.pal-mini .tk-face-w{white-space:normal;font-size:8px;padding:3px}
+.palette-row mark{background:none;color:inherit;font-weight:700;text-decoration:underline}
+dialog.palette:not(.shortcuts)::backdrop{background:none;backdrop-filter:none}
+html.phone dialog.palette{margin:auto auto 8px;width:calc(100vw - 16px)}
+/* The box at the foot, on the keyboard: it never moves under a finger while the results grow above it. */
+html.phone dialog.palette[open]{display:flex;flex-direction:column-reverse}
+html.phone .palette-input{border-bottom:0}
+html.phone .palette-list{max-height:calc(var(--vvh,100vh)*.45)}
 .palette-row kbd{font-family:var(--font-mono);font-size:11px;color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:1px 6px;white-space:nowrap}
 .link-btn{border:0;background:none;padding:0;color:var(--accent-text);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .draft-strip{font-size:12px;color:var(--text-secondary)}
@@ -1060,14 +1072,18 @@ html[data-dock]:not(.phone) #phone-hint{gap:14px}
 html[data-dock]:not(.phone) #toast{bottom:80px}
 html[data-dock]:not(.phone) #pill-bottom-left{bottom:74px}
 html.phone :is(#phone-dock,#phone-hint,#phone-colors,#phone-types){left:8px;right:8px;bottom:8px;width:auto;max-width:min(520px,calc(100vw - 16px - var(--sl) - var(--sr)))}
-html.phone :is(#phone-dock,#phone-types) .btn{flex:1 1 0;min-width:0;padding:0 2px;white-space:nowrap}
+html.phone #phone-dock .btn{flex:1 1 0;min-width:0;padding:0 2px;white-space:nowrap}
 html.phone :is(#phone-hint,#phone-colors){bottom:68px}
 html.phone #phone-hint:not([hidden])~#phone-colors{bottom:122px}
 html.phone #phone-hint{justify-content:space-between;padding-left:12px;font:500 12px var(--font-mono);color:var(--ink-soft)}
 html.phone #phone-colors{justify-content:space-around}
 html.phone #phone-colors .swatch{width:44px;height:44px;border-width:11px}
 html.phone #phone-colors .swatch[aria-pressed="true"]{box-shadow:inset 0 0 0 3px var(--accent)}
-html.phone #phone-types{bottom:max(calc(8px + var(--sb)),calc(var(--kb,0px) + 6px));margin-bottom:0;z-index:61}
+/* Create's kinds on a phone: a bar riding on the keyboard (an input accessory), sideways to every kind; with no
+   keyboard up, a pill over the dock. */
+html.phone #phone-types{bottom:var(--kb,0px);left:0;right:0;max-width:none;margin:0;padding:4px calc(4px + var(--sr)) 4px calc(4px + var(--sl));border-width:1px 0 0;border-radius:0;overflow-x:auto;scrollbar-width:none;z-index:61}
+html.phone[data-dock=n] #phone-types{bottom:calc(68px + var(--sb));left:8px;right:8px;border-width:1px;border-radius:999px}
+html.phone #phone-types .btn{flex:none;padding:0 14px}
 html.phone #phone-row{display:flex;left:0;top:0;margin:0;padding:2px;gap:0;max-width:none;border-radius:8px 8px 0 0}
 html.phone #phone-row .btn{position:relative;min-height:24px;height:24px;min-width:44px;padding:0 9px;font-size:12px;border-radius:6px}
 html.phone #phone-row .btn::after{content:"";position:absolute;left:0;right:0;top:-10px;bottom:-10px}
@@ -1089,7 +1105,7 @@ html.phone #toast{bottom:calc(76px + var(--sb))}
 html.phone #pill-bottom-left{display:none}
 html.phone #pill-bottom-left.has-problem{display:flex;bottom:72px;left:8px}
 html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
-@media (max-width:359px){html.phone #phone-dock .btn{font-size:12px}html.phone #phone-types .btn{font-size:11.5px}}
+@media (max-width:359px){html.phone #phone-dock .btn{font-size:12px}}
 .fw-loading{font-size:11.5px;color:var(--text-muted)}
 .fw-size{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted)}
 </style>
