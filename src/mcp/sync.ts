@@ -761,7 +761,7 @@ async function handleAppSyncAction(
         exists: true,
         field: target,
         // The thought by its anchor's face, never a typed name.
-        title: doc.cards.length ? faceOf(anchorOf(doc)).words : "Empty thought",
+        title: anchorOf(doc) ? faceOf(anchorOf(doc)).words : "Empty thought",
         cardCount: doc.cards.length,
         boxCount: doc.boxes.length,
         wireCount: doc.wires.length,
