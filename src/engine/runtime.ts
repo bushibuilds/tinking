@@ -659,6 +659,7 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
       : { x: 0, y: 0, zoom: 1 };
   const name = capLine(j.name, 120) || "imported";
   const title = capLine(j.title, 120);
+  const backdrop = parseFieldBackdrop((j as { backdrop?: unknown }).backdrop);
   const rawStrokes = Array.isArray((j as { strokes?: unknown }).strokes)
     ? ((j as { strokes: unknown[] }).strokes)
     : [];
@@ -694,6 +695,9 @@ export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): F
     boxes,
     wires,
     ...(strokes.length > 0 ? { strokes } : {}),
+    // Its background colour comes along, only as Background offers it (a named one or #rrggbb); a
+    // picture behind a stranger's Field stays home.
+    ...(backdrop ? { backdrop: trusted ? backdrop : { color: backdrop.color } } : {}),
     marks: 1,
   };
 }
