@@ -103,7 +103,7 @@ Any Tink can be the anchor. Open its **⋯** menu and choose **Make this the anc
 ## Find your way back
 
 - **←** (Back) goes where you came from.
-- **Search** (⌘ K) finds Tinks in this thought and in your others, each shown as it looks. Empty, it shows the Tinks changed last; the arrow keys go to each one.
+- **Search** (⌘ K) looks through "this thought and your others", each Tink shown as it looks: **In this thought** first, then **Other thoughts**. Empty, it lists the **Latest** changed; the arrow keys go to each one.
 - The thought's menu (its face in the top bar) holds **Story** (how it grew, see [the Collective](collective.md#story)), **Background**, **Download** and **Delete this thought…**.
 - Your [Desk](desk.md) has every thought you have, the last one you touched first.
 - Press **?** for every keyboard shortcut.
