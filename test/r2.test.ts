@@ -60,7 +60,14 @@ const state = {
   /** Invite by name (CONTRACT section 37): whether the service serves its element, and the dialog's reads of /share. */
   invite: "missing" as "ok" | "missing",
   shareReads: 0,
+  /** A portal's step through (audit point 1): the thoughts made (POST /api/live/tink), or the refusal a limit gives. */
+  made: [] as Array<{ title?: string; field?: { cards?: Array<{ text: string }> } }>,
+  makeRefuse: "",
+  /** The published form's extra Tinks (a portal, for a reader). */
+  published: [] as unknown[],
 };
+/** What the service refuses on a live thought, as its own words (live-core.js FIELD_LIST, SAY.notHere). */
+const NOT_HERE = new Set(["create_field", "duplicate_field", "delete_field", "import_field", "import_published", "seed_demo", "load_demo", "restore_hello", "field_faces", "retink_card", "list_apple_notes", "get_apple_note"]);
 const socks = new Set<Duplex>();
 let store: FieldStore;
 let dataDir = "";
@@ -107,6 +114,8 @@ async function take(s: Duplex, text: string): Promise<void> {
   const m = JSON.parse(text) as { t: string; id?: string; tool?: string; body?: Record<string, unknown> };
   if (m.t === "hi") return void tell(s, hello());
   if (m.t !== "req") return;
+  const act = String((m.body?.payload as { action?: string } | undefined)?.action ?? m.body?.action ?? "");
+  if (NOT_HERE.has(act)) return void tell(s, { t: "res", id: m.id, ok: false, error: "Not available on a thought that lives at tinking.app." });
   try {
     const result = await handlePageRequest(store, m.tool!, { ...m.body, field: "notes" }, { dataDir });
     tell(s, { t: "res", id: m.id, ok: true, result });
@@ -166,7 +175,12 @@ function serve(siteDir: string) {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => {
-      if (p === "/@tink/notes" || p === "/@tink/other") return send(200, "text/html; charset=utf-8", fs.readFileSync(path.join(siteDir, "index.html")));
+      if (p === "/api/live/tink" && req.method === "POST") {
+        if (state.makeRefuse) return json({ error: state.makeRefuse }, 402);
+        state.made.push(JSON.parse(body || "{}"));
+        return json({ url: `${ORIGIN}/@tink/made-${state.made.length}`, field: `made-${state.made.length}` });
+      }
+      if (p === "/@tink/notes" || p === "/@tink/other" || /^\/@tink\/made-\d+$/.test(p)) return send(200, "text/html; charset=utf-8", fs.readFileSync(path.join(siteDir, "index.html")));
       if (p === "/app/" || p === "/app/sw.js" || p === "/app/chrome.js") return send(200, p.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8", fs.readFileSync(path.join(siteDir, p === "/app/" ? "index.html" : p.slice(5))));
       if (p === "/assets/menu.js") {
         state.menuLoads++;
@@ -176,7 +190,7 @@ function serve(siteDir: string) {
       // A shared view, as the service's link page holds it.
       const view = /^\/@tink\/view-([a-z0-9-]+)$/.exec(p);
       if (view) return send(200, "text/html; charset=utf-8", `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>html,body{margin:0;height:100%;background:#000}iframe{position:fixed;top:env(safe-area-inset-top,0px);left:env(safe-area-inset-left,0px);width:calc(100% - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:calc(100% - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));border:0}iframe.late{width:1px;height:1px}</style></head><body><iframe id="view"${u.searchParams.has("late") ? ' class="late"' : ""} src="/app/#view=@tink/${view[1]}"></iframe><script>setTimeout(function(){document.getElementById("view").className=""},2500)</script></body></html>`);
-      if (p === "/api/f/tink/notes") return json({ field: { published: 1, name: "notes", title: "Notes", cards: NOTES, boxes: [], wires: [] }, by: "tink", listed: true, publishedAt: "2026-12-10T00:00:00Z", updatedAt: "2026-12-10T00:00:00Z" });
+      if (p === "/api/f/tink/notes") return json({ field: { published: 1, name: "notes", title: "Notes", cards: [...NOTES, ...state.published], boxes: [], wires: [] }, by: "tink", listed: true, publishedAt: "2026-12-10T00:00:00Z", updatedAt: "2026-12-10T00:00:00Z" });
       if (p === "/api/menu") return json({ signedIn: true, handle: "tink", name: "Tink", avatar: null, bell: state.bell });
       if (p === "/api/bell") return json({ n: state.bell });
       if (p === "/assets/story.js") return send(200, "text/javascript", STANDIN_STORY);
@@ -768,6 +782,64 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     await shot("story-view-390");
     await post(null);
     await until(`${ids} === "a,b,c"`, "now again");
+    assert.deepEqual(errors, [], "no error on the page");
+  });
+
+  it("13. a portal to a thought not made yet: the owner's step through makes it, points the portal at it and opens it; Back returns; anyone else, and a limit, is told what is the case", async () => {
+    const portal = async (put: boolean) => {
+      await handlePageRequest(store, "app_sync", put
+        ? { action: "put_card", field: "notes", card: { id: "p", text: "[[field:zebra-plans]]", x: 0, y: 320, w: 260, h: 340, color: "sage", boxId: null } }
+        : { action: "delete_card", field: "notes", cardId: "p" }, { dataDir });
+    };
+    const open = async (role: string, phone = true) => {
+      state.role = role;
+      state.vis = "private";
+      await newPage(390, 844, phone, "dark");
+      await send("Page.navigate", { url: `${ORIGIN}/@tink/notes` });
+      await until(`!!document.querySelector('.field-card[data-card-id="p"] .fw-portal-stats')`, "the portal");
+      await sleep(600);
+    };
+    const line = () => js<string>(`document.querySelector('.field-card[data-card-id="p"] .fw-portal-stats').textContent`);
+    const step = () => js(`document.querySelector('.field-card[data-card-id="p"] .fw-portal-enter').click()`);
+    await portal(true);
+    try {
+      state.made = [];
+      // Someone else (a member): the line says who can make it; stepping through says so too, and makes nothing.
+      await open("member");
+      assert.equal(await line(), "Not made yet · only @tink can make it");
+      await step();
+      assert.equal(await toast(), "This thought is not made yet. Only @tink can make it.");
+      assert.equal(state.made.length, 0);
+      // The owner at a limit: the service's own words.
+      state.makeRefuse = "You have 3 thoughts, the most on the free plan.";
+      await open("owner");
+      assert.equal(await line(), "Not made yet · step through to make it");
+      await step();
+      assert.equal(await toast(), "You have 3 thoughts, the most on the free plan.");
+      state.makeRefuse = "";
+      // The owner: made (theirs, with the portal's words as its first Tink), pointed at, opened; Back comes back.
+      await step();
+      await until(`location.pathname === "/@tink/made-1"`, "the new thought opened");
+      assert.equal(state.made.length, 1);
+      assert.equal(state.made[0]!.title, "Zebra plans");
+      assert.equal(state.made[0]!.field?.cards?.[0]?.text, "Zebra plans");
+      assert.equal(store.loadReadOnly("notes").cards.find((c) => c.id === "p")?.text, "[[field:@tink/made-1]]", "the portal points at it");
+      await js(`history.back()`);
+      await until(`location.pathname === "/@tink/notes"`, "Back");
+      // A reader of the shared view: the Tink says it is not made, with no way through.
+      state.published = [{ id: "p", x: 0, y: 320, w: 260, h: 340, text: "[[field:zebra-plans]]", color: "sage", boxId: null }];
+      await newPage(390, 844, true, "dark");
+      await send("Page.navigate", { url: `${ORIGIN}/@tink/view-notes` });
+      const F = `document.getElementById("view").contentDocument`;
+      await until(`!!${F}?.querySelector('.field-card[data-card-id="p"] .fw-portal-stats')`, "the reader's portal");
+      await sleep(500);
+      assert.equal(await js(`${F}.querySelector('.field-card[data-card-id="p"] .fw-portal-stats').textContent`), "Not made yet");
+      assert.equal(await js(`[...${F}.querySelectorAll('.field-card[data-card-id="p"] .fw-portal-enter')].filter((b) => b.getBoundingClientRect().width > 0).length`), 0, "no way through for a reader");
+    } finally {
+      state.published = [];
+      state.made = [];
+      await portal(false);
+    }
     assert.deepEqual(errors, [], "no error on the page");
   });
 

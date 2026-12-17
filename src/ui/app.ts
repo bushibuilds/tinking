@@ -1088,7 +1088,19 @@ const renderHandlers: RenderHandlers = {
       } else {
         if (!fieldPreviewPending.has(targetField)) {
           fieldPreviewPending.add(targetField);
-          void fetch(`/api/f/${encodeURIComponent(xm[1]!)}/${encodeURIComponent(xm[2]!)}`, { credentials: "omit" })
+          // The owner's own thoughts: the list of them says which are not public (and their names and counts),
+          // so only a public one is asked of the published door (a private one would answer 404).
+          const own = LIVE && liveInfo.role === "owner" && xm[1] === LIVE.h ? myThoughts() : Promise.resolve(null);
+          void own.then((list) => {
+            const mine = list?.find((t) => t.field === xm[2]);
+            if (!list || mine?.visibility === "public") return false;
+            fieldPreviewCache.set(targetField, mine
+              ? { exists: true, field: targetField, title: mine.title || xm[2]!, cardCount: mine.tinks ?? 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] }
+              : { exists: false, notShared: true, field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] });
+            fieldPreviewPending.delete(targetField);
+            renderAll();
+            return true;
+          }).then((done) => done ? undefined : fetch(`/api/f/${encodeURIComponent(xm[1]!)}/${encodeURIComponent(xm[2]!)}`, { credentials: "omit" })
             .then(async (res) => {
               if (!res.ok) throw new Error(String(res.status));
               const j = (await res.json()) as { title?: string; cards?: Array<{ id: string; x: number; y: number; w: number; h: number; color?: string }>; boxes?: Array<{ id: string; x: number; y: number; w: number; h: number; color?: string }>; wires?: Array<{ fromId: string; toId: string }> };
@@ -1131,10 +1143,24 @@ const renderHandlers: RenderHandlers = {
             .finally(() => {
               fieldPreviewPending.delete(targetField);
               renderAll();
-            });
+            }));
         }
         return null;
       }
+    }
+    // A cloud thought's portal to a name: a thought not made yet. Stepping through makes it, the owner's own
+    // (stepThroughLive); the line says so to the owner, and to anyone else who can make it.
+    // A shared view: a reader cannot make it, so the Tink says only that it is not made, with no way through.
+    if (__SITE__ && viewing) {
+      const pv: FieldPortalPreview = { exists: false, notShared: true, line: "Not made yet", field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] };
+      fieldPreviewCache.set(targetField, pv);
+      return pv;
+    }
+    if (__SITE__ && LIVE) {
+      const pv: FieldPortalPreview = { exists: false, field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [],
+        line: liveInfo.role === "owner" ? "Not made yet · step through to make it" : `Not made yet · only @${LIVE.h} can make it` };
+      if (liveInfo.role) fieldPreviewCache.set(targetField, pv);
+      return pv;
     }
     if (!fieldPreviewPending.has(targetField)) {
       fieldPreviewPending.add(targetField);
@@ -1155,6 +1181,8 @@ const renderHandlers: RenderHandlers = {
   },
   onEnterField(targetField) {
     const xm = /^@([a-z0-9][a-z0-9-]{1,30})\/([a-z0-9][a-z0-9-]{0,79})$/.exec(targetField);
+    if (__SITE__ && LIVE && !xm) return void stepThroughLive(targetField);
+    if (__SITE__ && viewing && !xm) return showToast("This thought is not made yet.");
     if (xm) {
       if (__SITE__) window.location.assign(`/@${xm[1]}/${xm[2]}`);
       else renderHandlers.onOpenLink(`https://tinking.app/@${xm[1]}/${xm[2]}`);
@@ -1703,6 +1731,48 @@ function updateFieldButton(): void {
     const k = `tinking:count:@${LIVE.h}/${LIVE.s}`, n = String(snapshot.doc.cards.length);
     if (readPref(k) !== n) writePref(k, n);
   }
+}
+
+/** The signed-in person's own thoughts, as the service lists them (GET /api/fields), asked once per page. */
+let thoughtsAsked: Promise<Array<{ field: string; handle: string; title?: string; visibility?: string; tinks?: number }> | null> | null = null;
+function myThoughts(): NonNullable<typeof thoughtsAsked> {
+  return (thoughtsAsked ??= fetch("/api/fields", { credentials: "same-origin", cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j: { fields?: Array<{ field: string; handle: string; role?: string; title?: string; visibility?: string; tinks?: number }> } | null) =>
+      j && Array.isArray(j.fields) ? j.fields.filter((f) => f.role === "owner" || f.role === undefined) : null)
+    .catch(() => null));
+}
+
+/**
+ * A cloud thought's portal to a thought not made yet (DESIGN brief of 17 Dec, M). The owner stepping through makes
+ * it: their own, private, its first Tink the portal's words; the portal then points at it, and the page opens it
+ * (the browser's Back comes here again). Anyone else is told, in one line, what is the case; so is a limit.
+ */
+async function stepThroughLive(target: string): Promise<void> {
+  if (!LIVE) return;
+  if (liveInfo.role !== "owner") return showToast(`This thought is not made yet. Only @${LIVE.h} can make it.`);
+  const words = target.replace(/[-_]+/g, " ").trim() || "Untitled";
+  const title = words.charAt(0).toUpperCase() + words.slice(1);
+  let made: { url?: string; field?: string; error?: string };
+  try {
+    const r = await fetch(`/api/live/${encodeURIComponent(LIVE.h)}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title, field: { title, cards: [{ id: "a", text: title, x: 0, y: 0, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H, color: "paper", boxId: null }], boxes: [], wires: [] } }),
+    });
+    made = (await r.json().catch(() => ({}))) as typeof made;
+    if (!r.ok || !made.field) return showToast(made.error || "Could not make that thought just now. Try again.");
+  } catch {
+    return showToast("Making a thought needs a connection.");
+  }
+  const to = `@${LIVE.h}/${made.field}`;
+  const token = `[[field:${target}]]`;
+  for (const c of snapshot.doc.cards) {
+    if (!c.text.includes(token)) continue;
+    await transport.sync(withClientRev({ action: "put_card", field: currentField, card: { id: c.id, text: c.text.split(token).join(`[[field:${to}]]`) } })).catch(() => {});
+  }
+  window.location.assign(`/${to}`);
 }
 
 /** Goes into another thought (renderHandlers.onEnterField, as a portal does). */
