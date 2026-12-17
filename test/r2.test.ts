@@ -44,6 +44,18 @@ async function axe(within: string): Promise<Array<{ id: string; n: number }>> {
 const note = (id: string, x: number, y: number, text: string) => ({ id, x, y, w: 240, h: 90, text, color: "paper", boxId: null });
 const NOTES = [note("a", 0, 0, "Alpha note"), note("b", 300, 0, "Beta note about prices"), note("c", 0, 160, "Gamma note")];
 
+/** A shared thought shaped as one the audit opened (/@tink/f-x3n2b): its anchor away from the top left, a link above it. */
+const LUCK = {
+  anchorTinkId: "a1",
+  cards: [
+    { id: "a1", x: 222, y: 187, w: 305, h: 126, text: "everyone says 7 is the luckiest roll, so is it?", color: "paper", boxId: null },
+    { id: "d1", x: 24, y: 206, w: 162, h: 300, text: "d1 d2 total", color: "paper", boxId: null },
+    { id: "c1", x: 382, y: 345, w: 255, h: 102, text: "filter total = 7", color: "paper", boxId: null },
+    { id: "v1", x: 685, y: 185, w: 255, h: 112, text: "verdict: 7 really does beat every other total", color: "paper", boxId: null },
+    { id: "l1", x: 392, y: -95, w: 248, h: 98, text: "a link to another thought", color: "paper", boxId: null },
+  ],
+};
+
 // ---- The service, played ----
 type Vis = "private" | "invite" | "public";
 const state = {
@@ -189,7 +201,8 @@ function serve(siteDir: string) {
       if (p === "/") return send(200, "text/html; charset=utf-8", "<!DOCTYPE html><title>Collective</title><p id=home>Home</p>");
       // A shared view, as the service's link page holds it.
       const view = /^\/@tink\/view-([a-z0-9-]+)$/.exec(p);
-      if (view) return send(200, "text/html; charset=utf-8", `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>html,body{margin:0;height:100%;background:#000}iframe{position:fixed;top:env(safe-area-inset-top,0px);left:env(safe-area-inset-left,0px);width:calc(100% - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:calc(100% - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));border:0}iframe.late{width:1px;height:1px}</style></head><body><iframe id="view"${u.searchParams.has("late") ? ' class="late"' : ""} src="/app/#view=@tink/${view[1]}"></iframe><script>setTimeout(function(){document.getElementById("view").className=""},2500)</script></body></html>`);
+      if (view) return send(200, "text/html; charset=utf-8", `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>html,body{margin:0;height:100%;background:#000}iframe{position:fixed;top:env(safe-area-inset-top,0px);left:env(safe-area-inset-left,0px);width:calc(100% - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:calc(100% - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));border:0}iframe.late{width:1px;height:1px}</style></head><body><script>window.__sel=[];addEventListener("message",(e)=>e.data&&e.data.type==="tinking:select"&&__sel.push(e.data.cardId))</script><iframe id="view"${u.searchParams.has("late") ? ' class="late"' : ""} src="/app/#view=@tink/${view[1]}${u.searchParams.has("bare") ? "&bar=0" : ""}"></iframe><script>setTimeout(function(){document.getElementById("view").className=""},2500)</script></body></html>`);
+      if (p === "/api/f/tink/luck") return json({ field: { published: 1, name: "luck", title: "Luck", ...LUCK, boxes: [], wires: [] }, by: "tink", listed: true, publishedAt: "2026-12-10T00:00:00Z", updatedAt: "2026-12-10T00:00:00Z" });
       if (p === "/api/f/tink/notes") return json({ field: { published: 1, name: "notes", title: "Notes", cards: [...NOTES, ...state.published], boxes: [], wires: [] }, by: "tink", listed: true, publishedAt: "2026-12-10T00:00:00Z", updatedAt: "2026-12-10T00:00:00Z" });
       if (p === "/api/menu") return json({ signedIn: true, handle: "tink", name: "Tink", avatar: null, bell: state.bell });
       if (p === "/api/bell") return json({ n: state.bell });
@@ -826,19 +839,43 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
       assert.equal(store.loadReadOnly("notes").cards.find((c) => c.id === "p")?.text, "[[field:@tink/made-1]]", "the portal points at it");
       await js(`history.back()`);
       await until(`location.pathname === "/@tink/notes"`, "Back");
-      // A reader of the shared view: the Tink says it is not made, with no way through.
+      // A reader of the shared view: the Tink says it is not there, with no way through.
       state.published = [{ id: "p", x: 0, y: 320, w: 260, h: 340, text: "[[field:zebra-plans]]", color: "sage", boxId: null }];
       await newPage(390, 844, true, "dark");
       await send("Page.navigate", { url: `${ORIGIN}/@tink/view-notes` });
       const F = `document.getElementById("view").contentDocument`;
       await until(`!!${F}?.querySelector('.field-card[data-card-id="p"] .fw-portal-stats')`, "the reader's portal");
       await sleep(500);
-      assert.equal(await js(`${F}.querySelector('.field-card[data-card-id="p"] .fw-portal-stats').textContent`), "Not made yet");
+      assert.equal(await js(`${F}.querySelector('.field-card[data-card-id="p"] .fw-portal-stats').textContent`), "Not here");
       assert.equal(await js(`[...${F}.querySelectorAll('.field-card[data-card-id="p"] .fw-portal-enter')].filter((b) => b.getBoundingClientRect().width > 0).length`), 0, "no way through for a reader");
     } finally {
       state.published = [];
       state.made = [];
       await portal(false);
+    }
+    assert.deepEqual(errors, [], "no error on the page");
+  });
+
+  it("14. a phone reader opens a shared thought on its anchor, centred and whole; the walk starts there; the page around is told no Tink until one is chosen", async () => {
+    for (const [w, h] of [[390, 844], [320, 640]] as const) {
+      await newPage(w, h, true);
+      await send("Page.navigate", { url: `${ORIGIN}/@tink/view-luck?bare=1` });
+      const F = `document.getElementById("view").contentDocument`;
+      await until(`${F}?.querySelectorAll(".field-card").length === 5`, "the shared view");
+      await sleep(1200);
+      assert.equal(await js(`${F}.documentElement.dataset.tkCurrent`), "a1", `the walk is on the anchor (${w})`);
+      assert.match(await js<string>(`${F}.querySelector(".tk-count").textContent`), /^1 of 5$/, "1 of n is the anchor");
+      const r = await js<{ l: number; r: number; t: number; b: number; W: number; H: number }>(`(() => { const d = ${F}, b = d.querySelector('.field-card[data-card-id="a1"]').getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, W: d.defaultView.innerWidth, H: d.defaultView.innerHeight }; })()`);
+      assert.ok(r.l >= 0 && r.r <= r.W, `whole across (${JSON.stringify(r)})`);
+      assert.ok(r.t >= 0 && r.b <= r.H, `whole up and down (${JSON.stringify(r)})`);
+      assert.ok(Math.abs((r.l + r.r) / 2 - r.W / 2) < 3, `centred (${JSON.stringify(r)})`);
+      // Re-tink on the page around acts on the thought: no Tink was chosen.
+      assert.ok((await js<Array<string | null>>(`window.__sel`)).every((x) => x === null), "no Tink told as chosen");
+      // A Tink the person walks to is chosen.
+      await js(`${F}.querySelector(".tk-next, [aria-label='Next']")?.click()`);
+      await sleep(600);
+      const sel = await js<Array<string | null>>(`window.__sel`);
+      assert.ok(sel.length > 0 && typeof sel.at(-1) === "string" && sel.at(-1) !== "a1", `the next Tink is told (${JSON.stringify(sel)})`);
     }
     assert.deepEqual(errors, [], "no error on the page");
   });

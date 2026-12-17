@@ -1150,12 +1150,8 @@ const renderHandlers: RenderHandlers = {
     }
     // A cloud thought's portal to a name: a thought not made yet. Stepping through makes it, the owner's own
     // (stepThroughLive); the line says so to the owner, and to anyone else who can make it.
-    // A shared view: a reader cannot make it, so the Tink says only that it is not made, with no way through.
-    if (__SITE__ && viewing) {
-      const pv: FieldPortalPreview = { exists: false, notShared: true, line: "Not made yet", field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] };
-      fieldPreviewCache.set(targetField, pv);
-      return pv;
-    }
+    // A thought's own id (f-…) names one of the owner's thoughts: it is that thought.
+    if (__SITE__ && LIVE && CLOUD_ID.test(targetField)) return renderHandlers.resolveFieldPreview!(`@${LIVE.h}/${targetField}`);
     if (__SITE__ && LIVE) {
       const pv: FieldPortalPreview = { exists: false, field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [],
         line: liveInfo.role === "owner" ? "Not made yet · step through to make it" : `Not made yet · only @${LIVE.h} can make it` };
@@ -1181,8 +1177,7 @@ const renderHandlers: RenderHandlers = {
   },
   onEnterField(targetField) {
     const xm = /^@([a-z0-9][a-z0-9-]{1,30})\/([a-z0-9][a-z0-9-]{0,79})$/.exec(targetField);
-    if (__SITE__ && LIVE && !xm) return void stepThroughLive(targetField);
-    if (__SITE__ && viewing && !xm) return showToast("This thought is not made yet.");
+    if (__SITE__ && LIVE && !xm) return CLOUD_ID.test(targetField) ? window.location.assign(`/@${LIVE.h}/${targetField}`) : void stepThroughLive(targetField);
     if (xm) {
       if (__SITE__) window.location.assign(`/@${xm[1]}/${xm[2]}`);
       else renderHandlers.onOpenLink(`https://tinking.app/@${xm[1]}/${xm[2]}`);
@@ -1733,6 +1728,8 @@ function updateFieldButton(): void {
   }
 }
 
+/** A cloud thought's id, as the service makes them (f- and letters and digits). */
+const CLOUD_ID = /^f-[a-z0-9]{4,}$/;
 /** The signed-in person's own thoughts, as the service lists them (GET /api/fields), asked once per page. */
 let thoughtsAsked: Promise<Array<{ field: string; handle: string; title?: string; visibility?: string; tinks?: number }> | null> | null = null;
 function myThoughts(): NonNullable<typeof thoughtsAsked> {
