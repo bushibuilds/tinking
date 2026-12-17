@@ -46,6 +46,7 @@ import {
   isFramelessImageTink,
   isImageTink,
   liveScope,
+  pathMarks,
   peekFarLines,
   parseAgentHeaderLine,
   populateAgentSelects,
@@ -113,7 +114,7 @@ import {
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
 import { IMPORT, OPEN, VIEW, VIEW_TOP, lockHandlers, runImport, runOpen, showViewMissing, startView, stopTween, tween, viewTheme } from "./view.js";
 import { LIVE, deleteLive, isMember, liveInfo, loadChrome } from "./live.js";
-import { noteTrail, trailBack, trailLabel } from "./trail.js";
+import { noteTrail, trailBack, trailGo, trailLabel } from "./trail.js";
 import type { ChromeApi } from "./chrome.js";
 import { phoneDock, type Dock } from "./phone-dock.js";
 
@@ -1832,7 +1833,7 @@ btnUp.addEventListener("click", () => {
   if (__SITE__ && LIVE) {
     // Back goes where this tab came from; with nothing before, to the parent: the thought this one is
     // inside, else Mine for its owner and the owner's profile for anyone else.
-    if (trailBack()) return window.history.back();
+    if (trailBack()) return trailGo();
     if (up) return enterSpace(up);
     return window.location.assign(isMember() ? `/@${LIVE.h}` : "/?mode=mine");
   }
@@ -4628,7 +4629,8 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     if (e.clientY >= vr.bottom - 44) {
       return;
     }
-  } else if (!target.closest("[data-card-drag]") && control && !fingerOnOwn) {
+  } else if ((!target.closest("[data-card-drag]") || target.closest("[data-prov-card]")) && control && !fingerOnOwn) {
+    // The Re-tinked mark sits on the bar a Tink is dragged by, but it is a door: a press on it is its own.
     return;
   }
   if (finger && !moveTink && !sketchDrawMode && !boxDrawMode && target.closest(SCROLLERS)) {
@@ -6635,9 +6637,9 @@ function placePending(): void {
 }
 
 /** The Tink's ⋯ Re-tink…: on tinking.app the service's sheet; on this computer, into another of your thoughts. */
-function retinkCard(card: Card): void {
+function retinkCard(card: Card, view?: string): void {
   if (__SITE__ && LIVE) {
-    const w = window as unknown as { TinkingRetink?: { open(o: { handle: string; field: string; cardId: string; opener: HTMLElement | null }): void } };
+    const w = window as unknown as { TinkingRetink?: { open(o: { handle: string; field: string; cardId: string; opener: HTMLElement | null; view?: string }): void } };
     retinkLoad ??= new Promise((done, fail) => {
       const el = h("script", { src: "/assets/retink.js" });
       el.onload = done;
@@ -6646,7 +6648,7 @@ function retinkCard(card: Card): void {
     });
     void retinkLoad.then(() => {
       if (!w.TinkingRetink) throw 0;
-      w.TinkingRetink.open({ handle: LIVE!.h, field: LIVE!.s, cardId: card.id, opener: getMountedCardEl(card.id) });
+      w.TinkingRetink.open({ handle: LIVE!.h, field: LIVE!.s, cardId: card.id, opener: getMountedCardEl(card.id), view });
     }).catch(() => ((retinkLoad = null), showToast("Could not re-tink. Try again.")));
     return;
   }
@@ -6760,8 +6762,9 @@ function openRetinkHere(draftSpot?: { x: number; y: number }): void {
   draw(null);
 }
 
-/** The "Re-tinked from @x" chip: the original Tink, where it was (a new tab from this computer's app). */
+/** The "Re-tinked" chip: on tinking.app the Tink's paths (the service's sheet; the page around a shared view opens it); here, the original. */
 function openOriginal(card: Card | undefined): void {
+  if (__SITE__ && card) return VIEW ? window.parent.postMessage({ type: "tinking:paths", cardId: card.id }, "*") : retinkCard(card, "paths");
   const pv = card?.meta?.provenance;
   const who = pv?.originHandle || pv?.forkedFromHandle;
   if (!pv || !who) return;
@@ -9344,8 +9347,14 @@ function showBootError(e: unknown): void {
 }
 
 /** A shared Field (site build, inside the link page's frame): its picture, then the walk. */
+/** Paths: how many other places each Tink lives, as this reader may see them (the "Re-tinked" chips). */
+function loadMarks(t: { h: string; s: string }): void {
+  void fetch(`/api/paths/marks?handle=${t.h}&field=${t.s}`).then((r) => r.json()).then((j: { n?: Record<string, number> }) => (Object.assign(pathMarks, j.n), renderAll()), () => {});
+}
+
 async function bootView(): Promise<void> {
   if (VIEW_TOP || !VIEW) return;
+  loadMarks(VIEW);
   await transport.init();
   const engine = transport.engine;
   currentField = engine ? engine.defaultField(null) : VIEW.s;
@@ -9380,11 +9389,11 @@ async function boot(): Promise<void> {
   if (__SITE__ && viewing) return bootView();
   if (__SITE__) {
     noteTrail();
-    window.addEventListener("pageshow", (e) => e.persisted && (noteTrail(), updateFieldButton()));
+    window.addEventListener("pageshow", (e) => e.persisted && (noteTrail(null), updateFieldButton()));
   }
   updateFieldButton();
   if (__SITE__) setupSite();
-  if (__SITE__ && LIVE) setupChrome();
+  if (__SITE__ && LIVE) setupChrome(), loadMarks(LIVE);
 
   let qField: string | undefined;
   try {
