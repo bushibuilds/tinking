@@ -110,13 +110,13 @@ export type RunnerDecision =
   | { verdict: "refuse"; reason: string };
 
 export const GATE_SAY = {
-  notMine: "This Field is not this account's own, so this computer does not run it.",
-  badField: "That Field's id is not one this computer takes, so nothing ran.",
-  wrongField: "The request named another Field than the one it came on, so nothing ran.",
-  noTink: "That Tink is not on the Field.",
+  notMine: "This thought is not this account's own, so this computer does not run it.",
+  badField: "That thought's id is not one this computer takes, so nothing ran.",
+  wrongField: "The request named another thought than the one it came on, so nothing ran.",
+  noTink: "That Tink is not on the thought.",
   notRunnable: "That Tink does not run on a computer.",
   chat: "Chat Tinks run only in the local app for now.",
-  stranger: "That Tink came with a shared Field and was never adopted, so it does not run.",
+  stranger: "That Tink came with a shared thought and was never adopted, so it does not run.",
   proposal: "That Tink was written by someone else and is not adopted, so it does not run.",
   changed: "That Tink changed after it was adopted, so it does not run until it is adopted again.",
   changedSinceAsked: "That Tink changed after Run was pressed, so it did not run.",

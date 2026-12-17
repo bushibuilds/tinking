@@ -1,10 +1,10 @@
-// Sharing, the account, Your Fields and Popular, in the app's own bars and menus, on the page of a Field
+// Sharing, the account and Your thoughts, in the app's own bars and menus, on the page of a Field
 // that lives in the cloud (site build only). Built on its own into /app/chrome.js (scripts/build-site.mjs)
 // and loaded only on such a page (live.ts loadChrome), so neither the local app's page nor the browser
 // app's page carries any of it. It registers one object, window.__tinkingChrome, and brings its own CSS;
 // everything it draws is the app's own menu, dialog and button styles.
 //
-// The doors (the service's CONTRACT, sections 13 and 16): GET /api/fields, GET /api/popular,
+// The doors (the service's CONTRACT, sections 13 and 16): GET /api/fields,
 // GET /api/live/:h/:f/share, POST …/visibility, POST …/links, DELETE …/links/:role, DELETE …/members/:name,
 // POST /api/live/:h (a new Field), and the account's forms (sign out, sign out everywhere, delete).
 // On the browser app's page (/app/) it moves this browser's Fields into the account once the person says so
@@ -75,7 +75,6 @@ declare global {
   }
 }
 
-interface Account { name: string | null; email: string | null; plan: boolean; tinks: number; limit: number | null; used: { fields: number; bytes: number }; limits: { tinks?: number | null; bytes: number } | null }
 interface MyField { handle: string; field: string; title: string; visibility: Visibility; role: "owner" | "member"; tinks: number; updatedAt: string; url: string }
 interface Share {
   visibility: Visibility; public: boolean; popular: boolean; hidden: boolean;
@@ -88,7 +87,7 @@ type Role = "view" | "edit";
 
 let host: ChromeHost | null = null;
 /** Who is signed in: null until asked, false when nobody is. */
-let me: { name: string | null; account: Account; fields: MyField[] } | false | null = null;
+let me: { name: string | null; fields: MyField[] } | false | null = null;
 /** The links made on this page, by role: shown (and copied) again while the page is open. */
 const fresh: Partial<Record<Role, string>> = {};
 let shareOpen: (() => void) | null = null;
@@ -128,7 +127,7 @@ const wordsOf = (f: MyField) => faces.get(`${f.handle}/${f.field}`)?.words || f.
 /** Who is signed in, asked again (the menu and the panels call this when they open). */
 async function whoAmI(): Promise<void> {
   try {
-    const j = await door<{ name: string | null; account: Account; fields: MyField[] }>("/api/fields");
+    const j = await door<{ name: string | null; fields: MyField[] }>("/api/fields");
     me = j;
     if (host && j.name) host.info.me = j.name;
   } catch (e) {
@@ -139,11 +138,6 @@ async function whoAmI(): Promise<void> {
 // ---- small pieces ----
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-function bytesText(n: number): string {
-  if (n < 1_000_000) return `${Math.max(0, Math.round(n / 1000))} KB`;
-  const mb = n / 1_000_000;
-  return `${mb < 10 ? mb.toFixed(1).replace(/\.0$/, "") : Math.round(mb)} MB`;
-}
 function ago(iso: string): string {
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return "";
@@ -230,7 +224,6 @@ function rows(close: () => void): HTMLElement[] {
     return [
       h("div", { class: "menu-label", text: "Not signed in on this device" }),
       row("Collective", () => location.assign("/")),
-      row("Popular", openPopular),
       row("Docs", () => location.assign("/docs/")),
       row("Sign in", () => location.assign("/signin")),
       row("Sign up", () => location.assign("/signup")),
@@ -241,9 +234,8 @@ function rows(close: () => void): HTMLElement[] {
     h("div", { class: "menu-label", text: name ? `Signed in as ${name}` : "Your account" }),
     row("Collective", () => location.assign("/")),
     row("Your thoughts", openFields),
-    row("Popular", openPopular),
     row("Docs", () => location.assign("/docs/")),
-    row("Account", openAccount),
+    row("Settings", () => location.assign("/settings")),
     ...trustRows(row),
     row("Sign out", () => postForm("/api/signout")),
   ];
@@ -312,74 +304,6 @@ const newThought = (field: string) => {
     // It opens empty.
   }
 };
-
-// ---- Popular ----
-
-function openPopular(): void {
-  const { body } = dialog("chrome-popular", "Popular");
-  const grid = h("div", { class: "chrome-tiles", role: "list", "aria-label": "Public thoughts read most this week" });
-  const err = errLine();
-  body.append(h("p", { class: "dialog-message", text: "Public thoughts people are reading this week. Open one to read it." }), grid, err,
-    h("a", { class: "chrome-small", href: "/popular", text: "The Popular page" }));
-  grid.append(h("div", { class: "menu-empty", text: "Loading…" }));
-  void door<{ fields: Array<{ handle: string; field: string; title: string; line: string; readers: number; url: string }> }>("/api/popular").then((j) => {
-    grid.replaceChildren(...j.fields.map((f) => {
-      const a = h("a", { class: "chrome-tile", role: "listitem", href: new URL(f.url, location.href).pathname },
-        h("span", { class: "chrome-tile-w", text: f.line || f.title }),
-        h("span", { class: "chrome-tile-t", text: f.title }),
-        h("span", { class: "chrome-tile-m", text: `by @${f.handle} · ${plural(f.readers, "reader")} this week` }));
-      return a;
-    }));
-    if (!j.fields.length) grid.append(h("div", { class: "menu-empty", text: "Nothing here yet. A public thought shows here once a few people have read it this week." }));
-  }, (e) => (grid.replaceChildren(), say(err, e)));
-}
-
-// ---- Account ----
-
-function openAccount(): void {
-  const { body } = dialog("chrome-account", "Account");
-  body.append(h("div", { class: "menu-empty", text: "Loading…" }));
-  void whoAmI().then(() => {
-    if (!me) {
-      body.replaceChildren(h("p", { class: "dialog-message", text: "You are signed out on this device." }), h("a", { class: "btn primary chrome-a", href: "/signin", text: "Sign in" }));
-      return;
-    }
-    const a = me.account;
-    const name = a.name ?? "";
-    const line = (k: string, ...v: Array<Node | string>) => h("div", { class: "chrome-kv" }, h("span", { class: "dialog-label", text: k }), h("span", null, ...v));
-    const lim = a.limits;
-    const filesText = lim?.bytes ? `${bytesText(a.used.bytes)} of ${bytesText(lim.bytes)} of files` : `${bytesText(a.used.bytes)} of files`;
-    const usage = `${plural(a.tinks, "Tink")} · ${plural(a.used.fields, "thought")} · ${filesText}`;
-    const plans = h("a", { href: "/plans", text: a.plan ? "Change or cancel it" : "The plans" });
-    const out = btn("Sign out");
-    out.addEventListener("click", () => postForm("/api/signout"));
-    const all = btn("Sign out everywhere");
-    all.addEventListener("click", () => void host!.ask({
-      title: "Sign out everywhere?",
-      message: "Every device and page signed in as you is signed out at once, this one too.",
-      ok: "Sign out everywhere",
-    }).then((yes) => yes && postForm("/api/account/signout-everywhere")));
-    const del = btn("Delete the account…", "btn danger");
-    del.addEventListener("click", () => void host!.ask({
-      title: "Delete the account?",
-      message: `Every thought, file and published link of @${name} goes, now and for good. Download everything first if you want a copy. Type your name to say so.`,
-      input: { label: "Your name", placeholder: name },
-      ok: "Delete the account",
-      danger: true,
-      submit: async (v) => (v.replace(/^@/, "").trim() === name ? (postForm("/api/account/delete", { name }), null) : `Type ${name} to delete the account.`),
-    }));
-    body.replaceChildren(
-      line("Name", name ? `@${name}` : "Not picked yet"),
-      ...(a.email ? [line("Address", a.email)] : []),
-      line("Plan", a.plan ? "Tinking Plus" : "Free: unlimited Tinks", " · ", plans),
-      line("Used", usage),
-      h("div", { class: "chrome-kv" }, h("span", { class: "dialog-label", text: "Sign-in and AI" }),
-        h("span", null, h("a", { href: `/@${name}#password`, text: "Change password" }), " · ", h("a", { href: `/@${name}#ai`, text: "AI connections" }))),
-      h("div", { class: "chrome-acts" }, h("a", { class: "btn chrome-a", href: "/api/account/download", download: "", text: "Download everything" }), out, all),
-      h("div", { class: "chrome-acts" }, del),
-    );
-  });
-}
 
 // ---- Who can see it: the status chip, Copy link, and the panel ----
 
@@ -590,8 +514,8 @@ function openShare(): void {
       tick.checked = sv.popular;
       tick.addEventListener("change", () => void act(() => post(`${fieldPath()}/visibility`, { popular: tick.checked })));
       parts.push(h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: "The address" }), copyField(sv.url, "The address of this thought")),
-        h("label", { class: "chrome-check" }, tick, h("span", { text: "Show in Popular" })),
-        ...(sv.hidden ? [h("p", { class: "chrome-small", text: "Tinking has taken it off Popular. It stays public at its address." })] : []));
+        h("label", { class: "chrome-check" }, tick, h("span", { text: "Show in the Collective" })),
+        ...(sv.hidden ? [h("p", { class: "chrome-small", text: "Tinking has taken it off the Collective. It stays public at its address." })] : []));
     }
     parts.push(err);
     body.replaceChildren(...parts);
@@ -626,13 +550,11 @@ dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100
 .chrome-row{display:flex;gap:8px;align-items:center}
 .chrome-row .dialog-input{flex:1;min-width:0}
 .chrome-acts{display:flex;flex-wrap:wrap;gap:8px}
-.chrome-a{display:inline-flex;align-items:center;text-decoration:none;color:var(--text-primary)}
-.chrome-a.primary{color:var(--void)}
 .chrome-vis{display:flex;flex-direction:column;gap:6px}
 .chrome-opt{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:10px 14px;border-radius:14px;border-color:var(--chrome-border);line-height:1.3}
 .chrome-opt[aria-checked="true"]{border-color:var(--ink);background:var(--chrome-hover);color:var(--ink)}
 .chrome-opt-n{font-weight:700}
-.chrome-opt-w,.chrome-small,.chrome-field-m,.chrome-tile-m{font:400 12px/1.4 var(--font-sans);color:var(--ink-soft);white-space:normal}
+.chrome-opt-w,.chrome-small,.chrome-field-m{font:400 12px/1.4 var(--font-sans);color:var(--ink-soft);white-space:normal}
 .chrome-opt[aria-checked="true"] .chrome-opt-w{color:inherit}
 .chrome-now{margin:0;font-size:13px;line-height:1.45}
 .chrome-note{margin:0;padding:9px 11px;border-radius:9px;background:var(--wash-peach);border:1px solid var(--wash-peach-border);font-size:13px;line-height:1.45}
@@ -652,21 +574,15 @@ dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100
 .chrome-field-t{font-family:var(--ts-font,inherit)}
 .chrome-field-m{font-weight:400}
 .chrome-field-t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.chrome-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;max-height:min(480px,60dvh);overflow:auto;padding:2px}
-.chrome-tile{display:flex;flex-direction:column;gap:4px;padding:10px 11px;border-radius:14px;border:1px solid var(--chrome-border);background:transparent;color:var(--ink);text-decoration:none;min-height:44px}
-.chrome-tile:hover,.chrome-tile:focus-visible{border-color:var(--ink);outline:none}
-.chrome-tile-w{font-size:13px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
-.chrome-tile-t{font-weight:650;font-size:13px}
-.chrome-kv{display:flex;flex-direction:column;gap:2px;font-size:13px}
-.chrome-dialog a:not(.btn):not(.chrome-tile){color:var(--accent-text)}
+.chrome-dialog a:not(.btn){color:var(--accent-text)}
 .menu>:is(.menu-label,.menu-sep){flex-shrink:0}
 html.tk-member :is(.proposal-btn,#btn-adopt-all,#act-adopt,#wire-arm-btn,.chat-action-drop,[data-action=chat-clear]){display:none!important}
 html.phone .chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),html.phone .chrome-dialog .chrome-x{min-height:44px}
-html.phone .chrome-dialog a:not(.btn):not(.chrome-tile){display:inline-flex;align-items:center;min-height:44px}
+html.phone .chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min-height:44px}
 .chrome-runner{display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-size:12px;color:var(--text-muted);white-space:nowrap}
 .chrome-runner i{width:7px;height:7px;border-radius:50%;background:var(--text-muted)}
 .chrome-runner.on i{background:#2e9d5b}
-@media (pointer:coarse){.chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),.chrome-dialog .chrome-x{min-height:44px}.chrome-dialog a:not(.btn):not(.chrome-tile){display:inline-flex;align-items:center;min-height:44px}}`;
+@media (pointer:coarse){.chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),.chrome-dialog .chrome-x{min-height:44px}.chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min-height:44px}}`;
 
 /**
  * Beside the Field's name, for its owner: which computer runs its Tinks that need one (the owner's runner,

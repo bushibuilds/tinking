@@ -341,7 +341,7 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
       ["2 Tinks name a folder on your computer", "Notes from /Users/alex/Desktop/plan.md and the rest of this…", XSS],
       ["1 Tink holds something that looks like a key", "OPENAI_KEY=sk-abcdefghijklmnopqrstuv"],
     ]);
-    assert.equal(d.check, "Also put it on the shelf at tinking.app/shelf");
+    assert.equal(d.check, "Also show it in the Collective");
     assert.equal(d.checked, false);
     assert.equal(d.small, "You can update it or take it down at any time from the menu.");
     assert.deepEqual(d.buttons, ["Publish", "Cancel"]);
@@ -508,7 +508,7 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
     assert.equal(d.warn[1][0], "8 Tinks hold something that looks like a key");
     assert.equal(d.warn[1].length, 7);
     assert.equal(d.warn[1][6], "and 3 more");
-    assert.equal(d.check, "Also put it on the shelf at 127.0.0.1:8787/shelf");
+    assert.equal(d.check, "Also show it in the Collective");
     await key("Escape");
     await until("!document.querySelector('dialog.publish-dialog')", "the dialog to close");
   });

@@ -963,11 +963,11 @@ export async function allowCommand(dataDir: string, o: { address?: string; remov
 }
 
 // ---------------------------------------------------------------------------------------------
-// Popular: the owner takes a Field off it (it stays public at its address)
+// The Collective: the owner takes a thought off it (it stays public at its address)
 
 export const HIDE_USAGE = "Usage: tinking hide <address> | tinking hide --show <address>";
 
-/** `tinking hide <address>`: takes a public Field off Popular (`--show` puts it back). Owner key of `tink` only. */
+/** `tinking hide <address>`: takes a public thought off the Collective (`--show` puts it back). Owner key of `tink` only. */
 export async function hideCommand(dataDir: string, o: { address?: string; show?: boolean }): Promise<string[]> {
   const cfg = requireCloud(dataDir);
   const address = (o.address ?? "").trim();
@@ -982,7 +982,7 @@ export async function hideCommand(dataDir: string, o: { address?: string; show?:
   if (a.status !== 200) throw failure(a, cfg.key);
   const j = jsonOf(a);
   const at = typeof j?.handle === "string" && typeof j?.field === "string" ? `@${plainSentence(j.handle)}/${plainSentence(j.field)}` : plain;
-  return [o.show ? `${at} may show in Popular again.` : `${at} is off Popular. It stays public at its address.`];
+  return [o.show ? `${at} may show in the Collective again.` : `${at} is off the Collective. It stays public at its address.`];
 }
 
 /**

@@ -216,7 +216,7 @@ export interface PublishReport {
 // ---------------------------------------------------------------------------------------------
 // Small checks
 
-const NOT_PUBLISHED = "This is not a published Field.";
+const NOT_PUBLISHED = "This is not a published thought.";
 const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -547,7 +547,7 @@ function cleanMeta(m: unknown): PublishedCardMeta | undefined {
 export function parsePublished(raw: string | unknown): PublishedField {
   let j: unknown;
   if (typeof raw === "string") {
-    if (utf8Bytes(raw) > PUBLISH_LIMITS.docBytes) throw new PublishRefusal(`${NOT_PUBLISHED} It is larger than a published Field can be.`);
+    if (utf8Bytes(raw) > PUBLISH_LIMITS.docBytes) throw new PublishRefusal(`${NOT_PUBLISHED} It is larger than a published thought can be.`);
     try {
       j = JSON.parse(raw.replace(/^﻿/, ""));
     } catch {
@@ -563,7 +563,7 @@ export function parsePublished(raw: string | unknown): PublishedField {
       text = undefined;
     }
     if (text === undefined) throw new PublishRefusal(`${NOT_PUBLISHED} It is not JSON.`);
-    if (utf8Bytes(text) > PUBLISH_LIMITS.docBytes) throw new PublishRefusal(`${NOT_PUBLISHED} It is larger than a published Field can be.`);
+    if (utf8Bytes(text) > PUBLISH_LIMITS.docBytes) throw new PublishRefusal(`${NOT_PUBLISHED} It is larger than a published thought can be.`);
   }
   if (!isObj(j)) throw new PublishRefusal(`${NOT_PUBLISHED} It is not an object.`);
   if (j.published !== 1) throw new PublishRefusal(`${NOT_PUBLISHED} It is not version 1.`);

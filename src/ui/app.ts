@@ -1099,7 +1099,7 @@ const renderHandlers: RenderHandlers = {
             const kept = readPref(`tinking:count:${targetField}`);
             fieldPreviewCache.set(targetField, kept !== null
               ? { exists: true, field: targetField, title: targetField, cardCount: Number(kept) || 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] }
-              : { exists: false, notShared: true, field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] });
+              : { exists: false, notShared: !(LIVE && !isMember() && xm[1] === LIVE.h), field: targetField, title: targetField, cardCount: 0, boxCount: 0, wireCount: 0, miniNodes: [], miniWires: [] });
           })
           .finally(() => {
             fieldPreviewPending.delete(targetField);
@@ -8149,7 +8149,7 @@ function setupKeep(): void {
   void loadChrome().then(() => e && window.__tinkingChrome?.setupKeep({ engine: e, field: () => currentField, assetUrl: (id) => transport.getAssetUrl(id), toast: showToast, row: menuRow, ask }), () => {});
 }
 /**
- * Sharing, the account, Your Fields and Popular (a cloud Field only): chrome.ts, its own file, loaded when
+ * Sharing, the account and Your Fields (a cloud thought only): chrome.ts, its own file, loaded when
  * the page opens on a cloud Field. Everything here is a few lines: the panels are all in that file.
  */
 function withChrome(run: (c: ChromeApi) => void): void {
@@ -8663,7 +8663,7 @@ if (!viewing) {
       const paused = Boolean(snapshot.doc.autoDispatchPaused);
       return [
         h("div", { class: "menu-label more-stats", text: statsLine }),
-        // A cloud Field: the account first (who is signed in, Your Fields, Popular, Account).
+        // A cloud thought: the account first (who is signed in, Your Fields, Settings).
         ...(__SITE__ && LIVE && window.__tinkingChrome ? [...window.__tinkingChrome.rows(close), sep()] : []),
         h("div", { class: "menu-label", text: "New" }),
         row("Chat", () => void createChatCard()),

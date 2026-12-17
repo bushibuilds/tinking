@@ -284,7 +284,7 @@ const FIELD_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
 /** Throws unless `id` is a plain, file-safe Field id (no dots, slashes or traversal). */
 export function assertFieldId(id: string): string {
   if (typeof id !== "string" || !FIELD_ID_RE.test(id)) {
-    throw new Error(`Not a valid Field id: ${JSON.stringify(id)}`);
+    throw new Error(`Not a valid thought id: ${JSON.stringify(id)}`);
   }
   return id;
 }
@@ -6883,7 +6883,7 @@ export class FieldStore {
     assertFieldId(id);
     const title = to.trim().slice(0, 120);
     if (!title) throw new FieldRefusal("A thought needs a name.");
-    if (!this.fieldExists(id)) throw new Error(`No Field named ${id}.`);
+    if (!this.fieldExists(id)) throw new Error(`No thought named ${id}.`);
     const doc = withFieldLock(this.dataDir, id, () => {
       const d = this.load(id);
       d.title = title;
@@ -6897,7 +6897,7 @@ export class FieldStore {
     assertFieldId(fromId);
     const title = to.trim().slice(0, 120);
     if (!title) throw new FieldRefusal("A thought needs a name.");
-    if (!this.fieldExists(fromId)) throw new Error(`No Field named ${fromId}.`);
+    if (!this.fieldExists(fromId)) throw new Error(`No thought named ${fromId}.`);
     const toId = slugifyFieldName(title);
     assertFieldId(toId);
     if (this.hasRunInProgress(fromId)) {
@@ -6962,7 +6962,7 @@ export class FieldStore {
   /** Copies a Field. Sessions and run state are not copied; the copy starts quiet. */
   duplicateField(fromId: string, to?: string): { id: string; title: string; doc: FieldDocument } {
     assertFieldId(fromId);
-    if (!this.fieldExists(fromId)) throw new Error(`No Field named ${fromId}.`);
+    if (!this.fieldExists(fromId)) throw new Error(`No thought named ${fromId}.`);
     const src = this.loadReadOnly(fromId);
     const title = (to?.trim() || `${src.title || src.name} copy`).slice(0, 120);
     const toId = this.uniqueFieldId(title);
@@ -7068,7 +7068,7 @@ export class FieldStore {
         if (!this.hasAsset(att.assetId)) att.missing = true;
       }
     }
-    let title = oneLineText(src.title || nameHint || src.name || "").slice(0, 120) || "Imported Field";
+    let title = oneLineText(src.title || nameHint || src.name || "").slice(0, 120) || "Imported thought";
     const id = this.uniqueFieldId(title);
     assertFieldId(id);
     const n = id.match(/-(\d+)$/);
@@ -7090,7 +7090,7 @@ export class FieldStore {
    */
   deleteField(id: string): { trashedTo: string; next: string } {
     assertFieldId(id);
-    if (!this.fieldExists(id)) throw new Error(`No Field named ${id}.`);
+    if (!this.fieldExists(id)) throw new Error(`No thought named ${id}.`);
     const trashDir = path.join(this.dataDir, "trash");
     fs.mkdirSync(trashDir, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -7265,7 +7265,7 @@ export class FieldStore {
   }
 
   seedDemo(fieldName = "main", opts: { paused?: boolean } = {}): FieldDocument {
-    if (__SITE__) throw new Error("No demo in the site build: its hello Field stands in for it.");
+    if (__SITE__) throw new Error("No demo in the site build: its hello thought stands in for it.");
     return withFieldLock(this.dataDir, fieldName, () => {
       const safe = sanitizeFieldName(fieldName);
       const now = new Date().toISOString();

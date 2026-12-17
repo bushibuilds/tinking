@@ -1,4 +1,4 @@
-// `tinking hide`: the owner takes a public Field off Popular (it stays public at its address), against a
+// `tinking hide`: the owner takes a public thought off the Collective (it stays public at its address), against a
 // small fake of the service's /api/popular/hide door that keeps what it was sent.
 import { after, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -51,8 +51,8 @@ describe("tinking hide", () => {
 
   it("hides and shows again with the owner key; the address goes in the body, without any secret", async () => {
     writeCloud(dataDir, { api, key: KEY, handle: "tink" });
-    assert.deepEqual(await hideCommand(dataDir, { address: "https://tinking.app/@ann/f-abcde" }), ["@ann/f-abcde is off Popular. It stays public at its address."]);
-    assert.deepEqual(await hideCommand(dataDir, { address: "https://tinking.app/@ann/f-abcde?k=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", show: true }), ["@ann/f-abcde may show in Popular again."]);
+    assert.deepEqual(await hideCommand(dataDir, { address: "https://tinking.app/@ann/f-abcde" }), ["@ann/f-abcde is off the Collective. It stays public at its address."]);
+    assert.deepEqual(await hideCommand(dataDir, { address: "https://tinking.app/@ann/f-abcde?k=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", show: true }), ["@ann/f-abcde may show in the Collective again."]);
     for (const c of calls) {
       assert.equal(c.path, "/api/popular/hide");
       assert.equal(c.auth, `Bearer ${KEY}`);

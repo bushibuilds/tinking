@@ -64,7 +64,7 @@ export function memberProposal(who: string, changed: boolean, what = "this"): st
   return `${who} ${changed ? "changed" : "wrote"} ${what}. It runs once @${LIVE?.h ?? ""} adopts it.`;
 }
 
-/** Sharing, the account, Your Fields and Popular: their own file (/app/chrome.js), loaded only by the site's pages (a cloud Field's, and the browser app's, whose Fields move into the account). */
+/** Sharing, the account and Your thoughts: their own file (/app/chrome.js), loaded only by the site's pages (a cloud Field's, and the browser app's, whose Fields move into the account). */
 export function loadChrome(): Promise<void> {
   if (!__SITE__) return Promise.resolve();
   return (chromeLoad ??= new Promise<void>((done, fail) => {
