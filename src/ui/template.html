@@ -638,14 +638,6 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .fw-glb-stage{position:relative;width:100%;aspect-ratio:5/4;height:auto;min-height:150px;background:transparent!important;cursor:grab}
 .field-card.user-resized-h .fw-glb-card,.field-card.user-resized-h .fw-glb-stage{aspect-ratio:auto;flex:1;height:100%;min-height:110px}
 .fw-glb-stage:active{cursor:grabbing}
-.fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;filter:drop-shadow(0 10px 16px rgba(0,0,0,0.2))}
-:root[data-theme="dark"] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,0.55))}
-.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity 0.14s ease;z-index:4}
-.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud{opacity:1}
-.fw-glb-badge{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,0.74);color:#f6f5f0;backdrop-filter:blur(4px);cursor:grab;user-select:none}
-.fw-glb-badge:active{cursor:grabbing}
-.fw-glb-spin-btn{pointer-events:auto;border:1px solid rgba(255,255,255,0.22);background:rgba(24,24,22,0.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}
-.fw-glb-spin-btn.active{background:var(--accent);border-color:var(--accent)}
 .fw-glb-status{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--text-muted);pointer-events:none;padding:12px;text-align:center}
 #sketch-toolbar{position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:56;display:none;align-items:center;gap:7px;padding:6px 10px;border-radius:999px;background:var(--chrome-bg);border:1px solid var(--chrome-border);backdrop-filter:blur(12px);max-width:calc(100vw - 24px);flex-wrap:wrap;justify-content:center}
 #sketch-toolbar.open{display:flex}
@@ -1228,7 +1220,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <div class="dialog-section">
 <div class="dialog-file-drop">
 <div class="dialog-row" style="flex-wrap:wrap">
-<button id="media-choose" class="btn primary" type="button">Choose files</button><input id="media-file-input" type="file" multiple hidden>
+<button id="media-choose" class="btn primary" type="button">Choose files</button>
 <button id="media-apple-notes-btn" class="btn" type="button">Apple Notes</button>
 <button id="media-voice-btn" class="btn" type="button">Voice note</button>
 </div>

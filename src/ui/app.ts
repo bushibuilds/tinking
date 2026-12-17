@@ -187,7 +187,6 @@ const wireSaveBtn = document.getElementById("wire-save-btn") as HTMLButtonElemen
 const mediaDialog = document.getElementById("media-dialog") as HTMLDialogElement;
 const mediaDialogTitle = document.getElementById("media-dialog-title") as HTMLElement;
 const mediaDialogClose = document.getElementById("media-dialog-close") as HTMLButtonElement;
-const mediaFileInput = document.getElementById("media-file-input") as HTMLInputElement;
 const mediaVoiceBtn = document.getElementById("media-voice-btn") as HTMLButtonElement | null;
 const mediaAppleNotesBtn = document.getElementById("media-apple-notes-btn") as HTMLButtonElement | null;
 const mediaUrlInput = document.getElementById("media-url-input") as HTMLInputElement;
@@ -1063,9 +1062,8 @@ setGlbSource(() => transport.readPageScript("glb.js"));
 const renderHandlers: RenderHandlers = {
   onAddAgain(cardId, att) {
     // A file the Tink names that never arrived: the one picked goes into the same Tink, where the old one was.
-    const pick = h("input", { type: "file", accept: { image: "image/*", video: "video/*", audio: "audio/*" }[att.kind as string] ?? "" }) as HTMLInputElement;
-    pick.addEventListener("change", async () => {
-      const f = pick.files?.[0], was = spatialIndex.cardById.get(cardId);
+    chooseFiles(async ([f]) => {
+      const was = spatialIndex.cardById.get(cardId);
       if (!f || !was) return;
       try {
         const snap = await transport.uploadAsset({ field: currentField, filename: f.name, mimeType: f.type || att.mimeType, base64Data: await fileToBase64(f), cardId });
@@ -1082,8 +1080,7 @@ const renderHandlers: RenderHandlers = {
       } catch (e) {
         showToast(plainError(e));
       }
-    });
-    pick.click();
+    }, { image: "image/*", video: "video/*", audio: "audio/*" }[att.kind as string], 1);
   },
   resolveAssetUrl(assetId) {
     return sentHere.get(assetId) ?? transport.getAssetUrl(assetId);
@@ -1419,7 +1416,7 @@ const renderHandlers: RenderHandlers = {
   onChatDropCard(cardId, messageId) {
     void transport
       .sync({ action: "chat_drop_card", field: currentField, cardId, messageId })
-      .then(() => showToast("Dropped response as new Tink"))
+      .then(() => showToast("Added as a new Tink"))
       .catch((e) => showToast(String(e)));
   },
   onToggleImageFrame(card) {
@@ -1483,7 +1480,7 @@ const renderHandlers: RenderHandlers = {
         if (created) {
           createOptimisticWire(card.id, created.id, "right", "left");
         }
-        showToast("Dropped answer as new Tink");
+        showToast("Added as a new Tink");
       })
       .catch((e) => showToast(String(e)));
   },
@@ -2847,6 +2844,7 @@ function openStudioCommon(text: string, hasDraft: boolean): void {
 function openStudioForExistingCard(card: Card): void {
   // Moderation: a Tink the service holds stays as it is (its words cannot bring it back into view).
   if (__SITE__ && liveInfo.held[card.id]) return void showToast(liveInfo.held[card.id]!);
+  if (__SITE__ && LIVE && coarse() && /^\s*\/(?:data|table)\b/i.test(card.text)) return makeApi((m) => m.table(siteMake, card.id));
   closeWirePill();
   closePopover();
   studioOpen = true;
@@ -3014,47 +3012,18 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
 
   // ---- Interactive Rich Tink Slash Commands (/voice, /3d, /portal, /sketch, /pdf, /slides, /cite, /map, /math, /code, /social, /music, /web) ----
   const spotOpt = isNew ? { x: pos.x, y: pos.y } : undefined;
-  const pickFileForSpot = (accept: string) => {
-    const inp = document.createElement("input");
-    inp.type = "file";
-    inp.accept = accept;
-    inp.style.display = "none";
-    document.body.appendChild(inp);
-    inp.addEventListener("change", () => {
-      if (inp.files && inp.files.length > 0) {
-        void uploadFilesToCanvas(inp.files, {
-          cardId: editId,
-          worldX: spotOpt?.x,
-          worldY: spotOpt?.y,
-        });
-      }
-      inp.remove();
-    });
-    inp.click();
-  };
+  const pickFileForSpot = (accept: string) =>
+    chooseFiles((f) => void uploadFilesToCanvas(f, { cardId: editId, worldX: spotOpt?.x, worldY: spotOpt?.y }), accept);
 
   if (/^\/(?:voice|mic|record)\s*$/i.test(trimmed)) {
     void toggleVoiceRecording(editId, spotOpt);
     return;
   }
-  if (/^\/audio\s*$/i.test(trimmed)) {
-    pickFileForSpot("audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac");
-    return;
-  }
+  // A file kind saved blank: the device's own picker, for that kind of file.
+  const fileCmd = /^\/(?:(audio)|(glb|model)|(pdf|quote)|(slides|deck|pptx|docx))\s*$/i.exec(trimmed);
+  if (fileCmd) return pickFileForSpot(["audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac", ".glb,.gltf,model/gltf-binary", ".pdf,application/pdf", ".pptx,.key,.docx,.pages"][fileCmd.findIndex((g, i) => i && g) - 1]!);
   if (/^\/(?:3d|tink3d)(?:\s+tink)?\s*$/i.test(trimmed)) {
     void drop3dTinkMascot(editId, spotOpt);
-    return;
-  }
-  if (/^\/(?:glb|model)\s*$/i.test(trimmed)) {
-    pickFileForSpot(".glb,.gltf,model/gltf-binary");
-    return;
-  }
-  if (/^\/(?:pdf|quote)\s*$/i.test(trimmed)) {
-    pickFileForSpot(".pdf,application/pdf");
-    return;
-  }
-  if (/^\/(?:slides|deck|pptx|docx)\s*$/i.test(trimmed)) {
-    pickFileForSpot(".pptx,.key,.docx,.pages");
     return;
   }
   if (/^\/(?:portal|board|field|doorway)\s*$/i.test(trimmed)) {
@@ -3086,7 +3055,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
 
   if (/^\/(?:sketch|draw|whiteboard)(?:\s.*)?$/i.test(trimmed)) {
     setSketchDrawMode(true);
-    showToast("Draw freehand anywhere (Esc or Done when finished)");
+    showToast(coarse() ? "Draw with a finger; Done when finished" : "Draw freehand anywhere (Esc or Done when finished)");
     return;
   }
 
@@ -3232,9 +3201,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         field: currentField,
         card: {
           text: effectiveText,
-          x: placeX,
-          y: placeY,
-          w: initW,
+          ...(__SITE__ && coarse() && !wireToConnect ? (siteMake.room ?? phoneSpot(initW, initH)) : { x: placeX, y: placeY, w: initW }),
           h: initH,
           color: effectiveColor,
           boxId: box ? box.id : null,
@@ -3245,6 +3212,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         const effSnap = nextSnap ?? snapshot;
         consumeAwaitingAutoWire(effSnap.doc.cards);
         const created = effSnap.doc.cards[effSnap.doc.cards.length - 1];
+        if (__SITE__ && created && !wireToConnect) settled([created.id]);
         if (urls.length > 0 && created) {
           void transport.unfurlUrl({ field: currentField, url: urls[0], cardId: created.id }).catch(() => {});
         }
@@ -3537,7 +3505,6 @@ function closeWirePill(saveDirtyLabel = false): void {
 function openMediaDialog(targetCardId: string | null): void {
   mediaTargetCardId = targetCardId;
   mediaDialogTitle.textContent = targetCardId ? "Add a file or link to this card" : "Add a file or link";
-  mediaFileInput.value = "";
   mediaUrlInput.value = "";
   mediaDialog.showModal();
   // A finger chose a file: the keyboard goes away (the link box is there to tap).
@@ -3547,9 +3514,9 @@ function openMediaDialog(targetCardId: string | null): void {
 /** The pictures this page sent, from this device: drawn at once, and never fetched again while the page lives. */
 const sentHere = new Map<string, string>();
 /** The device's own picker in the same tap, several at once (a phone offers its photos, camera and files). */
-function chooseFiles(then: (files: File[]) => void): void {
-  const inp = h("input", { type: "file", hidden: "" });
-  inp.multiple = true;
+function chooseFiles(then: (files: File[]) => void, accept = "", one?: 1): void {
+  const inp = h("input", { type: "file", accept, hidden: "" });
+  inp.multiple = !one;
   inp.onchange = () => (inp.remove(), inp.files?.length && then([...inp.files]));
   document.body.append(inp);
   inp.click();
@@ -6219,8 +6186,7 @@ function filesChosen(files: File[], cardId = mediaTargetCardId): void {
   mediaDialog.close();
   void uploadFilesToCanvas(files, { cardId, words });
 }
-document.getElementById("media-choose")!.onclick = () => mediaFileInput.click();
-mediaFileInput.addEventListener("change", () => mediaFileInput.files?.length && filesChosen([...mediaFileInput.files]));
+document.getElementById("media-choose")!.onclick = () => chooseFiles((f) => filesChosen(f));
 
 mediaUrlSubmit.addEventListener("click", () => {
   const url = mediaUrlInput.value.trim();
@@ -6479,7 +6445,7 @@ function switchField(nextField: string): void {
 async function createChatCard(at?: { x: number; y: number }, words = ""): Promise<void> {
   closeStudio(false);
   closeWirePill();
-  const spot = at ?? freeSpotInView(DEFAULT_CHAT_W, DEFAULT_CHAT_H);
+  const spot: { x: number; y: number; w?: number; h?: number } = (__SITE__ && coarse() ? phoneSpot(DEFAULT_CHAT_W, DEFAULT_CHAT_H) : at) ?? freeSpotInView(DEFAULT_CHAT_W, DEFAULT_CHAT_H);
   const availHarness =
     snapshot.harnesses?.find((h) => h.id === "claude" && h.available) ||
     snapshot.harnesses?.find((h) => h.available) ||
@@ -6504,8 +6470,8 @@ async function createChatCard(at?: { x: number; y: number }, words = ""): Promis
           text,
           x: spot.x,
           y: spot.y,
-          w: DEFAULT_CHAT_W,
-          h: DEFAULT_CHAT_H,
+          w: (__SITE__ && spot.w) || DEFAULT_CHAT_W,
+          h: (__SITE__ && spot.h) || DEFAULT_CHAT_H,
           color: "paper",
         },
       }),
@@ -6515,6 +6481,7 @@ async function createChatCard(at?: { x: number; y: number }, words = ""): Promis
       effSnap.doc.cards.find((c) => !prevIds.has(c.id)) ||
       effSnap.doc.cards[effSnap.doc.cards.length - 1];
     if (created) {
+      if (__SITE__) settled([created.id]);
       selectedCardIds.clear();
       selectedCardIds.add(created.id);
       renderAll();
@@ -6655,7 +6622,7 @@ async function drop3dTinkMascot(
       x: targetCardId ? undefined : spot.x,
       y: targetCardId ? undefined : spot.y,
     });
-    showToast("Dropped spinning 3D Tink!");
+    showToast("3D Tink added");
   } catch (e) {
     showToast(`3D Tink error: ${String(e)}`);
   }
@@ -6766,6 +6733,9 @@ function placePending(): void {
 /** One of the service's scripts (/assets/<name>.js), loaded the first time it is needed; null again when it failed. */
 const siteScripts = new Map<string, Promise<unknown>>();
 function siteScript<T>(name: string, global: string, run: (api: T) => void, failed: string): void {
+  // Here already: in this same tap (a phone keeps its keyboard up only for a focus inside the tap).
+  const here = (window as unknown as Record<string, T | undefined>)[global];
+  if (here) return run(here);
   const p = siteScripts.get(name) ?? new Promise((done, fail) => {
     const el = h("script", { src: `/assets/${name}.js` });
     el.onload = done;
@@ -6777,7 +6747,7 @@ function siteScript<T>(name: string, global: string, run: (api: T) => void, fail
     const api = (window as unknown as Record<string, T | undefined>)[global];
     if (!api) throw 0;
     run(api);
-  }).catch(() => (siteScripts.delete(name), showToast(failed)));
+  }).catch(() => (siteScripts.delete(name), failed && showToast(failed)));
 }
 
 /** Files on tinking.app (/assets/upload.js, shared with the Collective's New Tink): each Tink is there at once with
@@ -6814,6 +6784,113 @@ const siteUpload = {
   remove: (cardId: string) => (selectedCardIds.delete(cardId), transport.sync({ action: "delete_card", field: currentField, cardId })),
   say: showToast,
 };
+
+/** Where a new Tink of w x h lands on a phone: no wider than the screen, clear of the rest, in sight. */
+function phoneSpot(w: number, h: number): { x: number; y: number; w: number; h: number } {
+  w = Math.min(w, Math.floor((viewport.clientWidth - 24) / camera.zoom));
+  h = Math.min(h, Math.floor((viewport.clientHeight - 236) / camera.zoom));
+  const s = freeSpotInView(w, h);
+  // No room in sight: under everything in its column, and the view eases there (settled).
+  const all = [...snapshot.doc.cards.map((c) => ({ ...c, h: measuredCardHeights.get(c.id) || c.h })), ...snapshot.doc.boxes];
+  const on = (x: number, y: number) => all.filter((r) => r.x < x + w + 24 && r.x + r.w > x - 24 && r.y < y + h + 24 && r.y + r.h > y - 24);
+  if (on(s.x, s.y).length) {
+    s.x = Math.round(screenToWorld(12, 0).x);
+    s.y = Math.round(Math.max(screenToWorld(0, 84).y, ...all.filter((r) => r.x < s.x + w && r.x + r.w > s.x).map((r) => r.y + r.h + 40)));
+  }
+  return { ...s, w, h };
+}
+
+/** Create > Box on a phone: around the Tinks chosen, else a box in sight; chosen, its corners to pull. */
+function phoneBox(): void {
+  const before = new Set(snapshot.doc.boxes.map((b) => b.id));
+  const sel = [...selectedCardIds].map((id) => spatialIndex.cardById.get(id)).filter((c) => c) as Card[];
+  // Room for its name above them, 24 around.
+  const fitBox = (r: Array<{ x: number; y: number; w: number; h: number }>) => {
+    const x = Math.min(...r.map((c) => c.x)) - 24, y = Math.min(...r.map((c) => c.y)) - 52;
+    return { x, y, w: Math.max(...r.map((c) => c.x + c.w)) + 24 - x, h: Math.max(...r.map((c) => c.y + c.h)) + 24 - y };
+  };
+  const s = sel.length ? fitBox(sel.map((c) => ({ ...c, h: measuredCardHeights.get(c.id) || c.h }))) : phoneSpot(DEFAULT_BOX_W, DEFAULT_BOX_H);
+  void transport
+    .sync({ action: "put_box", field: currentField, box: { title: `Box ${before.size + 1}`, ...s, color: "sky" } })
+    .then(() => {
+      const b = snapshot.doc.boxes.find((x) => !before.has(x.id));
+      if (!b) return;
+      selectedCardIds.clear();
+      selectedBoxId = b.id;
+      renderAll();
+      // In sight, as new Tinks are (settled).
+      const v = viewport.getBoundingClientRect(), a = screenToWorld(12, 76), z = screenToWorld(v.width - 12, v.height - 150);
+      if (b.x < a.x || b.y < a.y || b.x + b.w > z.x || b.y + b.h > z.y) {
+        const zoom = clampZoom(Math.min(camera.zoom, (v.width - 24) / b.w, (v.height - 226) / b.h));
+        animateCameraTo({ zoom, x: v.width / 2 - (b.x + b.w / 2) * zoom, y: (v.height - 74) / 2 - (b.y + b.h / 2) * zoom }, 320);
+      }
+      boxLayer.querySelector(`[data-box-id="${CSS.escape(b.id)}"]`)?.classList.add("tk-land");
+      navigator.vibrate?.(8);
+      showToast(sel.length ? `Boxed ${sel.length === 1 ? "1 Tink" : `${sel.length} Tinks`}. Tap its name to rename it` : "Box added. Pull a corner to size it; tap its name to rename it");
+    })
+    .catch((e) => showToast(plainError(e)));
+}
+
+// A chat on a phone (tinking.app): its name and buttons on the first line, its AI, model and effort on a line of
+// their own, each as wide as its words.
+if (__SITE__) document.head.append(h("style", { text: "@media (pointer:coarse){.chat-card-header .chat-header-controls{display:contents}.chat-card-header .chat-header-left{flex:1 1 0;min-width:0;overflow:hidden}.chat-header-left .chat-title-btn{flex:none}.chat-header-left .scope-chip{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chat-card-header .chat-icon-btn{order:1;min-width:36px;min-height:36px}.chat-card-header::after{content:'';order:2;flex-basis:100%}.chat-sum{order:3;flex:1 1 100%;min-width:0;min-height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font:600 12px var(--font-mono);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chat-sum::after{content:' ▾'}.pick .chat-sum::after{content:' ▴'}.chat-card-header .agent-picker-select{order:4;display:none;flex:1 1 100%;max-width:none;min-height:40px;font-size:13px}.chat-card-header.pick .agent-picker-select{display:block}}" }));
+
+/** What the service's kind sheets (/assets/make.js) may do here. */
+const siteMake = {
+  room: null as null | { x: number; y: number; w: number; h: number },
+  /** A Tink of these words, made as the editor makes it (the same commands), landing in sight. Its id, or "". */
+  make(text: string, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H): Promise<string> {
+    const before = new Set(spatialIndex.cardById.keys());
+    openStudioForNewCard(0, 0);
+    // The room it will need (a post or a player grows when its link is read), kept clear for it.
+    Object.assign(studioDraftPos, (this.room = phoneSpot(w, h)));
+    studioTextarea.value = text;
+    closeStudio(true);
+    this.room = null;
+    return new Promise((done) => {
+      let n = 0;
+      const t = setInterval(() => {
+        const c = snapshot.doc.cards.find((x) => !before.has(x.id));
+        if (c || ++n > 80) clearInterval(t), c && settled([c.id]), done(c?.id ?? "");
+        // Grown past the screen once its link was read: the view eases to it again.
+        if (c) for (const ms of [900, 2600]) setTimeout(() => { const r = getMountedCardEl(c.id)?.getBoundingClientRect(); if (r && (r.right > innerWidth || r.bottom > innerHeight - 150)) settled([c.id]); }, ms);
+      }, 100);
+    });
+  },
+  /** The view eases so this Tink stands at the top, above a sheet. */
+  lift(id: string): void {
+    const c = spatialIndex.cardById.get(id);
+    if (c) animateCameraTo({ zoom: camera.zoom, x: viewport.clientWidth / 2 - (c.x + c.w / 2) * camera.zoom, y: 84 - c.y * camera.zoom }, 260);
+  },
+  text: (id: string) => spatialIndex.cardById.get(id)?.text ?? null,
+  edit(id: string, text: string): void {
+    const c = spatialIndex.cardById.get(id);
+    if (!c || c.text === text) return;
+    const base = c.text;
+    c.text = text;
+    renderAll();
+    void transport.sync(withClientRev(based({ action: "put_card", field: currentField, card: { id, text } }, base))).catch((e) => showToast(plainError(e)));
+  },
+  chat: () => void createChatCard(),
+  box: phoneBox,
+  voice: recordVoice,
+  sketch: () => setSketchDrawMode(true),
+  /** A thought's Tink by its face (the Re-tink wall): here, its id; elsewhere, its address. */
+  wall(title: string, pick: (t: RetinkPick & { here: boolean }) => void): void {
+    retinkApi((r) => r.pick({ handle: LIVE!.h, field: LIVE!.s, title, opener: document.activeElement, pick: (t: RetinkPick) => pick({ ...t, here: t.handle === LIVE!.h && t.field === LIVE!.s }), parse: tinkingAddress } as never));
+  },
+  /** The words editor, for anyone who would rather type a command. */
+  type(words: string): void {
+    newCardInView();
+    studioTextarea.value = `/${words ? ` ${words}` : ""}`;
+    studioTextarea.setSelectionRange(1, 1);
+    onStudioTextChanged();
+  },
+  say: showToast,
+};
+type MakeApi = Record<"kinds" | "button", (c: typeof siteMake, words: string) => void> & { table(c: typeof siteMake, id: string): void };
+/** The service's kind sheets: every kind made by tapping, on a phone (/assets/make.js). */
+const makeApi = (run: (m: MakeApi) => void, failed = "Could not open that. Try again.") => siteScript("make", "TinkingMake", run, failed);
 
 type RetinkPick = { handle: string; field: string; cardId: string };
 type RetinkApi = {
@@ -7374,6 +7451,7 @@ else mediaAppleNotesBtn?.addEventListener("click", () => openAppleNotesDialog(me
 
 /** Box: the next drag on the Field draws one (the dock's line says so, with Cancel). */
 function toggleBoxDraw(): void {
+  if (__SITE__ && coarse()) return phoneBox();
   setBoxDrawMode(!boxDrawMode);
   if (boxDrawMode && !dock) showToast("Drag to draw a box (Esc to cancel)");
 }
@@ -8346,15 +8424,7 @@ async function sampleImageHex(file: File, fallback: string): Promise<string> {
 }
 
 function pickBackdropImage(onDone?: () => void): void {
-  const inp = document.createElement("input");
-  inp.type = "file";
-  inp.accept = "image/png,image/jpeg,image/webp,image/gif,image/avif";
-  inp.style.display = "none";
-  document.body.appendChild(inp);
-  inp.addEventListener("change", () => {
-    const file = inp.files?.[0];
-    inp.remove();
-    if (!file) return;
+  chooseFiles(([file]) => {
     onDone?.();
     void (async () => {
       try {
@@ -8376,8 +8446,7 @@ function pickBackdropImage(onDone?: () => void): void {
         showToast(String(e));
       }
     })();
-  });
-  inp.click();
+  }, "image/png,image/jpeg,image/webp,image/gif,image/avif", 1);
 }
 
 function backdropRow(onDone?: () => void): HTMLElement {
@@ -8765,12 +8834,7 @@ async function importFieldFile(file: File): Promise<void> {
 }
 
 function openFieldFile(): void {
-  const input = h("input", { type: "file", accept: ".json,application/json" });
-  input.addEventListener("change", () => {
-    const f = input.files?.[0];
-    if (f) void importFieldFile(f);
-  });
-  input.click();
+  chooseFiles(([f]) => void importFieldFile(f!), ".json,application/json", 1);
 }
 
 async function restoreHello(): Promise<void> {
@@ -9169,6 +9233,7 @@ if (!(__SITE__ && viewing)) {
           row("Copy text", () => void copyTextToClipboard(card.text).then(() => showToast("Copied"))),
           row("Add a file or link", () => (coarse() ? chooseFiles((f) => filesChosen(f, card.id)) : openMediaDialog(card.id))),
           row(card.locked ? "Unlock" : "Lock", () => setLock(card)),
+          ...(__SITE__ && coarse() && !card.boxId ? [row("Put in a box", phoneBox)] : []),
           ...(dock?.multi() ? [] : [row("Select more", () => dock?.setMulti(true))]),
           ...(media ? [row(frameless ? "Show Tink" : "Picture only", () => renderHandlers.onToggleImageFrame?.(card))] : []),
           // What the picture shows, in the owner's words: read aloud to who cannot see it (tinking.app; CONTRACT 44).
@@ -9186,6 +9251,7 @@ if (!(__SITE__ && viewing)) {
       return [
         h("div", { class: "menu-label more-stats", text: statsLine }),
         ...(phone ? [again, row("Tidy", () => void runTidy(false)), row("Fit everything", () => fitAll(true))] : []),
+        ...(__SITE__ && phone && selectedCardIds.size > 1 ? [row(`Put ${selectedCardIds.size} Tinks in a box`, phoneBox)] : []),
         ...(__SITE__ ? [] : [row(paused ? "Resume automatic runs" : "Pause automatic runs", toggleAutoRun)]),
         ...(proposalsWaiting && !(__SITE__ && LIVE && liveInfo.role === "collab") ? [row("Adopt all", adoptAll)] : []),
         ...(stepsWaiting ? [row(`Send ${stepsWaiting} step${stepsWaiting === 1 ? "" : "s"} to agent`, sendSteps)] : []),
@@ -9203,7 +9269,8 @@ if (!(__SITE__ && viewing)) {
     act(what, ids, at) {
       const one = ids[0] ?? "";
       // Create pressed again while its Tink is written: put away as a tap outside does (words become the Tink).
-      if (what === "create") studioIsNewDraft ? closeStudio(true) : newCardInView();
+      // On a phone on tinking.app the kind sheets (/assets/make.js) are fetched as Create opens, so a kind opens in the same tap.
+      if (what === "create") studioIsNewDraft ? closeStudio(true) : (newCardInView(), __SITE__ && LIVE && coarse() && makeApi(() => {}, ""));
       else if (what === "runAll") runAll();
       else if (what === "undo") undo();
       else if (what === "redo") redo();
@@ -9233,6 +9300,11 @@ if (!(__SITE__ && viewing)) {
     kind(k) {
       if (!studioOpen || !studioIsNewDraft) return;
       const words = studioTextarea.value.trim();
+      if (__SITE__ && LIVE && coarse() && (k === "more" || k === "button")) {
+        closeStudio(false);
+        storeDraft(draftKey(null), null);
+        return makeApi((m) => m[k === "more" ? "kinds" : "button"](siteMake, words));
+      }
       if (k === "more") {
         // Every other kind is a command: the slash menu, the words kept after it.
         if (!words.startsWith("/")) studioTextarea.value = `/${words ? ` ${words}` : ""}`;

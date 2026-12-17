@@ -2964,4 +2964,14 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor from a double click", () => page, 3000);
     assert.match(await js<string>(`document.getElementById("studio-textarea").value`), /^Packing\n/, "on that Tink");
   });
+  it("65. a phone is told what to do in a phone's words: Sketch, a 3D Tink, a paper's PDF and a chat's answer say no Esc, drop or click", async () => {
+    await openApp(390, 844);
+    await make("Sketch");
+    const said = await until<string>(`(() => { const t = document.getElementById("toast"); return t && t.textContent.trim() ? t.textContent : null; })()`, "Sketch's words");
+    assert.doesNotMatch(said, /\bEsc\b|click|drag|hover/i, said);
+    assert.match(said, /finger/i, said);
+    // The words of the kinds a phone can reach, as the page carries them.
+    const html = await js<string>(`document.documentElement.outerHTML`);
+    for (const w of ["Dropped spinning 3D Tink", "Drop as Tink", "Drop PDF here", "Dropped answer as new Tink", "Dropped response as new Tink"]) assert.equal(html.includes(w), false, w);
+  });
 });
