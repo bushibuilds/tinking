@@ -7,7 +7,7 @@ section: Reference
 
 # Accounts and the service
 
-tinking.app is the service around the open-source app: accounts, thoughts kept online and edited live, sharing, the Collective, profiles, notifications, and the MCP address for your AI. Everything in the app itself also runs without an account: at [tinking.app/app](https://tinking.app/app/) in your browser, and on your computer with `tinking web` and `tinking mcp`.
+tinking.app is the service around the open-source app: accounts, thoughts kept online and edited live, sharing, the Collective, profiles, notifications, and the MCP address for your AI. The app itself also runs without an account, on your computer, with `tinking web` and `tinking mcp`.
 
 ## Addresses
 
@@ -21,7 +21,7 @@ tinking.app is the service around the open-source app: accounts, thoughts kept o
 | `/@<name>/collections/<slug>` | A collection |
 | `/settings`, `/plans` | Settings; the plans |
 | `/mcp` | The MCP server for an AI connection |
-| `/app/` | The app in your browser, without an account |
+| `/app/` | Thoughts kept in this browser, if it has any (docs examples opened with **Open in Tinking**, or thoughts made before accounts); else the Collective |
 
 Older addresses lead to the new ones: `/collective` to `/`, and `/?mode=mine` to `/desk`.
 

@@ -67,3 +67,7 @@ On a public thought, a visitor sees who made it, with **Follow**, and a bar at t
 Its **⋯** menu holds **Story**, **Near this**, **More like this**, **Less like this**, **Report**, **Copy all Tinks to my Desk**, and **Open in my Tinking**, which gives a line to paste in a terminal to open a copy in the app on your computer.
 
 Nothing a visitor does changes your thought, unless you turned on **Others can add Tinks**.
+
+## Block someone
+
+Open their profile and press **Block**, or open **⋯** in one of their public thoughts and choose **Block @name**. You stop seeing their Tinks on the Collective, in search and in Following, and they cannot take part in your thoughts. Settings → **Blocked people** has the list, with **Unblock** beside each name.

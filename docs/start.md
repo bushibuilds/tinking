@@ -18,14 +18,14 @@ Go to [tinking.app/signup](https://tinking.app/signup). You choose:
 
 The free account has no limit on Tinks or thoughts. See [Free and Plus](plus.md).
 
-You can also try Tinking without an account: [tinking.app/app](https://tinking.app/app/) keeps your thoughts in that browser only, and the app on your computer keeps them in a folder ([Connect a computer and an AI](intelligence.md)).
+You can look around the [Collective](https://tinking.app/) without an account, and change any example in these docs. The app on your computer needs no account either: it keeps your thoughts in a folder ([Connect a computer and an AI](intelligence.md)).
 
 ## Write your first Tink
 
 On the Collective (the home page), press **Tink** at the bottom. The **New Tink** sheet opens.
 
 1. Write a thought, or paste a link. To add something else, press **voice**, **video** or **photo or file**.
-2. Choose who sees it. **Private** is chosen at first: "Only you see it." **Public** puts it on the Collective: "Everyone on the Collective sees it."
+2. Choose who sees it. **Private** is chosen at first, unless Settings → New thoughts says **Start as Public**: "Only you see it." **Public** puts it on the Collective: "Everyone on the Collective sees it."
 3. Press **Save** to keep it on your [Desk](desk.md), or **Save and open** to open it as a thought and keep going.
 
 That first Tink is the thought's **anchor**. Its words or picture are the thought's face: the title in the top bar, the tile on your Desk, and what people see on the Collective. There is no separate name to type.

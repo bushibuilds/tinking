@@ -21,7 +21,7 @@ This repository is the app: the canvas, the engine that runs Tinks, the MCP serv
 
 ## Try it
 
-In your browser, no install: [tinking.app/app](https://tinking.app/app/).
+In your browser, no install: [tinking.app](https://tinking.app/). The free account has no limit on Tinks.
 
 On your computer (Node.js 20 or newer), the full app at `http://127.0.0.1:7420`, where `/sh` and AI Tinks run:
 
