@@ -3787,7 +3787,7 @@ function renderChatCard(
       e.stopPropagation();
       handlers.onAdoptCard(card);
     });
-    pBanner.appendChild(adoptBtn);
+    if (!(__SITE__ && LIVE && liveInfo.role === "collab")) pBanner.appendChild(adoptBtn);
     el.appendChild(pBanner);
   }
 
@@ -4316,7 +4316,9 @@ export function renderCards(
 
       // "Re-tinked from @x" already says whose it is: "From someone else" beside it would say it twice.
       const saidByProv = card.author === "imported" && Boolean(pLabel) && pLabel !== collab;
-      if (card.author && card.author !== "user" && !saidByProv && (!collab || formatHarnessName(card.author) !== collab)) {
+      // A collaborator's page: the thought is someone else's, so "From someone else" on its Tinks says nothing new.
+      const onTheirs = __SITE__ && LIVE && liveInfo.role === "collab" && card.author === "imported";
+      if (card.author && card.author !== "user" && !saidByProv && !onTheirs && (!collab || formatHarnessName(card.author) !== collab)) {
         const authorChip = document.createElement("span");
         authorChip.className = "fw-author-chip";
         authorChip.textContent = formatHarnessName(card.author);
@@ -4937,7 +4939,7 @@ export function renderCards(
             e.stopPropagation();
             handlers.onAdoptCard(card);
           });
-          bar.appendChild(adoptBtn);
+          if (!(__SITE__ && LIVE && liveInfo.role === "collab")) bar.appendChild(adoptBtn);
         }
 
         // Only an MCP host takes a message, and the site build never has one.

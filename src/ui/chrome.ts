@@ -31,7 +31,11 @@ export interface ChromeHost {
   status: HTMLElement;
   /** The one Tink selected, if one is: Copy link copies its own address then. */
   picked?: () => string | null;
+  /** The thought's Undo (the owner's): Remove all's toast takes it back with it. */
+  undo?: () => void;
 }
+/** A Tink as the ⋯ menu has it (open collaboration's rows read its mark). */
+interface TinkRef { id: string; author?: string; meta?: { collaborator?: string } }
 /** What the browser app's page (/app/, Fields kept in this browser) lends this file, to move them into the account. */
 export interface KeepHost {
   field: () => string;
@@ -68,6 +72,8 @@ export interface ChromeApi {
   newField(): void;
   /** The page's role or the Field's visibility changed. */
   changed(): void;
+  /** Open collaboration: the owner's rows for a Tink someone else added (Remove, Remove all by @x here, Block @x). */
+  tinkRows?(card: TinkRef, close: () => void): HTMLElement[];
 }
 declare global {
   interface Window {
@@ -245,6 +251,7 @@ function rows(close: () => void): HTMLElement[] {
     row("Docs", () => location.assign("/docs/")),
     row("Account", openAccount),
     ...trustRows(row),
+    ...visitRows(row),
     row("Sign out", () => postForm("/api/signout")),
   ];
 }
@@ -403,6 +410,17 @@ function drawStatus(): void {
   if (!hx) return;
   const at = hx.status;
   if (!hx.info.role) return void at.replaceChildren();
+  // Open collaboration: a collaborator's page says whose thought it is, and what they can do here.
+  if (hx.info.role === "collab") {
+    if (!at.querySelector(".cs-note")) {
+      const link = btn("", "btn cs-link", { "aria-label": "Copy link", title: "Copy link" });
+      link.append(svg(ICON.link));
+      link.addEventListener("click", copyLink);
+      at.replaceChildren(h("span", { class: "cs-note", role: "note", text: `@${hx.live.h}'s thought · you can add Tinks` }), link);
+    }
+    return;
+  }
+  at.querySelector(".cs-note")?.parentElement?.replaceChildren();
   const v = hx.info.visibility;
   const owner = hx.info.role === "owner";
   let chip = at.querySelector<HTMLButtonElement>(".cs-chip");
@@ -461,10 +479,12 @@ const DONE: Record<Visibility, string> = {
   private: "Private. Only you and the people who can edit can open it.",
 };
 
+/** Open collaboration: whether this thought takes Tinks from others (the last answer of /people). */
+let collabOn = false;
 function nowLine(s: Share): string {
   const n = s.members.length;
   const editors = n ? `you and ${plural(n, "person", "people")} who can edit` : "only you";
-  if (s.visibility === "public") return `Anyone with its address can read it; ${n ? `you and ${plural(n, "person", "people")} who can edit` : "only you"} can change it.`;
+  if (s.visibility === "public") return collabOn ? "Anyone with its address can read it; anyone signed in can add Tinks and change their own." : `Anyone with its address can read it; ${n ? `you and ${plural(n, "person", "people")} who can edit` : "only you"} can change it.`;
   if (s.visibility === "invite") return `${editors[0]!.toUpperCase()}${editors.slice(1)}${s.links.view ? ", and anyone holding the view link," : ""} can open it${s.links.edit ? "; whoever opens the edit link and signs in can edit it" : ""}.`;
   return n ? `Only you and ${plural(n, "person", "people")} who can edit can open it.` : "Only you can open it.";
 }
@@ -478,7 +498,20 @@ function openShare(): void {
   let role: Role = "view";
   let busy = false;
   const err = errLine();
-  const load = () => door<Share>(`${fieldPath()}/share`).then((j) => ((s = lastShare = j), draw()), (e) => say(err, e));
+  let people: People | null = null;
+  // Open collaboration's part comes on its own, after: the choices never wait for it.
+  const loadPeople = () => Promise.all([
+    door<People>(`${fieldPath()}/people`).catch(() => null),
+    door<{ contributions?: Waiting[] }>(`/api/collective/field/${enc(hx.live.h)}/${enc(hx.live.s)}`).catch(() => null),
+  ]).then(([p, c]) => {
+    people = p ? { ...p, list: (c?.contributions ?? []).filter((x) => x.status === "pending" || !x.status) } : null;
+    collabOn = !!p?.on;
+    if (s) draw();
+  });
+  const load = () => {
+    void loadPeople();
+    return door<Share>(`${fieldPath()}/share`).then((j) => ((s = lastShare = j), draw()), (e) => say(err, e));
+  };
   shareOpen = () => void load();
   dlg.addEventListener("close", () => (shareOpen = null));
 
@@ -570,20 +603,7 @@ function openShare(): void {
         list.append(h("div", { class: "chrome-member", role: "listitem" }, h("span", { class: "chrome-member-n", text: `@${m.name}` }), h("span", { class: "chrome-small", text: `since ${day(m.since)}` }), rm));
       }
       if (!sv.members.length) list.append(h("p", { class: "chrome-small", text: "Nobody yet. Whoever opens the can-edit link and signs in is listed here." }));
-      const cm = sv.collaborationMode ?? sv.collaboration_mode ?? "must_approve";
-      const cSeg = h("div", { class: "menu-seg chrome-seg", role: "group", "aria-label": "Collaborator Tinks" });
-      for (const [m, label] of [["must_approve", "Must approve"], ["approve_all", "Approve all"]] as const) {
-        const b = h("button", { type: "button", class: "seg-btn", "aria-pressed": String(cm === m), text: label, "data-k": `cm-${m}` });
-        b.addEventListener("click", () => {
-          if (cm !== m) void act(() => post(`${fieldPath()}/visibility`, { collaborationMode: m, collaboration_mode: m }));
-        });
-        cSeg.append(b);
-      }
-      parts.push(
-        h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: "Collaborator Tinks" }), cSeg,
-          h("p", { class: "chrome-small", text: cm === "approve_all" ? "Collaborators' Tinks appear live without waiting for approval." : "Collaborators' Tinks arrive as translucent proposals until you adopt them." })),
-        h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: `People who can edit (${sv.members.length} of ${sv.maxMembers})` }), list),
-      );
+      parts.push(h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: `People who can edit (${sv.members.length} of ${sv.maxMembers})` }), list));
     }
     if (sv.visibility === "public") {
       const tick = h("input", { type: "checkbox", "data-k": "popular" });
@@ -593,6 +613,8 @@ function openShare(): void {
         h("label", { class: "chrome-check" }, tick, h("span", { text: "Show in Popular" })),
         ...(sv.hidden ? [h("p", { class: "chrome-small", text: "Tinking has taken it off Popular. It stays public at its address." })] : []));
     }
+    // Open collaboration: under Public, "Others can add Tinks", the people who did, and the old queue while it has something.
+    if (sv.visibility === "public" || (people && people.waiting)) parts.push(collabSection(people, act, () => void load()));
     parts.push(err);
     body.replaceChildren(...parts);
     (focusWas ? body.querySelector<HTMLElement>(`[data-k="${focusWas}"]`) : null)?.focus();
@@ -600,6 +622,153 @@ function openShare(): void {
   }
   body.append(h("div", { class: "menu-empty", text: "Loading…" }), err);
   void load();
+}
+
+// ---- Open collaboration: the owner's switch, the people who added Tinks, Remove all, Block ----
+
+interface People { on: boolean; public: boolean; paused: boolean; why: string; people: Array<{ name: string; tinks: number; blocked: boolean }>; waiting: number; list?: Waiting[] }
+interface Waiting { id: string; contributorHandle: string; payload?: { text?: string }; status?: string }
+
+/** Remove all by @x here: one change, so the thought's Undo brings it back; the toast offers it for 30 seconds. */
+async function removeAll(name: string, card = ""): Promise<number> {
+  const j = await door<{ removed: number }>(`${fieldPath()}/people/${enc(name)}/tinks${card ? `?card=${enc(card)}` : ""}`, { method: "DELETE" });
+  undoToast(card ? "Removed." : `Removed ${plural(j.removed, "Tink")} by @${name}.`);
+  return j.removed;
+}
+function undoToast(text: string): void {
+  document.querySelector(".chrome-undo")?.remove();
+  const undo = btn("Undo", "btn");
+  const el = h("div", { class: "chrome-undo", role: "status" }, h("span", { text }), undo);
+  const t = window.setTimeout(() => el.remove(), 30_000);
+  undo.addEventListener("click", () => (window.clearTimeout(t), el.remove(), host?.undo?.()));
+  document.body.append(el);
+}
+/** Block asks first, plainly. Account-wide; their Tinks here go. */
+async function block(name: string): Promise<boolean> {
+  const yes = await host!.ask({ title: `Block @${name}?`, message: `Block @${name}? They can't add Tinks to any of your thoughts, and their Tinks here are removed.`, ok: "Block" });
+  if (yes !== true) return false;
+  const j = await post<{ removed: number }>("/api/blocks", { handle: name, field: host!.live.s });
+  host!.toast(`@${name} is blocked.${j.removed ? ` ${plural(j.removed, "Tink")} removed.` : ""}`);
+  return true;
+}
+
+function collabSection(p: People | null, act: (run: () => Promise<unknown>) => Promise<void>, again: () => void): HTMLElement {
+  const sec = h("div", { class: "dialog-section chrome-collab" });
+  if (!p) return sec;
+  if (p.public) {
+    const tick = h("input", { type: "checkbox", "data-k": "collab", "aria-describedby": "chrome-collab-w" });
+    tick.checked = p.on;
+    tick.addEventListener("change", () => void act(() => post(`${fieldPath()}/collab`, { on: tick.checked })));
+    sec.append(h("label", { class: "chrome-check" }, tick, h("span", { text: "Others can add Tinks" })),
+      h("p", { class: "chrome-small", id: "chrome-collab-w", text: p.paused || p.why ? p.why : "Only for public thoughts. You can undo anything they add." }));
+  }
+  if (p.people.length) {
+    const list = h("div", { class: "chrome-members", role: "list", "aria-label": "People who added Tinks" });
+    for (const x of p.people) {
+      const rm = btn("Remove all", "btn", { "aria-label": `Remove all by @${x.name}`, "data-k": `rma-${x.name}` });
+      rm.addEventListener("click", () => void act(() => removeAll(x.name)));
+      const bl = btn(x.blocked ? "Blocked" : "Block", "btn", { "aria-label": `Block @${x.name}`, "data-k": `blk-${x.name}` });
+      bl.disabled = x.blocked;
+      bl.addEventListener("click", () => void block(x.name).then((done) => done && again(), (e) => host!.toast(e instanceof Error ? e.message : String(e))));
+      list.append(h("div", { class: "chrome-member", role: "listitem" }, h("span", { class: "chrome-member-n", text: `@${x.name}` }), h("span", { class: "chrome-small", text: plural(x.tinks, "Tink") }), rm, bl));
+    }
+    sec.append(h("span", { class: "dialog-label", text: `People who added Tinks (${p.people.length})` }), list);
+  }
+  const waiting = p.list ?? [];
+  if (waiting.length) {
+    const list = h("div", { class: "chrome-members", role: "list", "aria-label": "Waiting from before" });
+    const base = `/api/collective/contributions/${enc(host!.live.h)}/${enc(host!.live.s)}`;
+    for (const c of waiting) {
+      const yes = btn("Approve", "btn primary");
+      yes.addEventListener("click", () => void act(() => post(`${base}/${enc(c.id)}/adopt`, {})));
+      const no = btn("Dismiss", "btn");
+      no.addEventListener("click", () => void act(() => post(`${base}/${enc(c.id)}/dismiss`, {})));
+      list.append(h("div", { class: "chrome-member chrome-wait", role: "listitem" },
+        h("span", { class: "chrome-member-n", text: `@${c.contributorHandle}` }), h("span", { class: "chrome-small chrome-wait-t", text: String(c.payload?.text ?? "").slice(0, 120) }), yes, no));
+    }
+    sec.append(h("span", { class: "dialog-label", text: `Waiting from before (${waiting.length})` }), list);
+  }
+  return sec;
+}
+
+/** On someone else's thought (a collaborator's page): Upvote, Comments and Report, as the one bar has them. */
+interface Social { upvotesCount?: number; likesCount?: number; commentsCount?: number; viewer?: { upvoted?: boolean; liked?: boolean }; comments?: Array<{ id: string; authorHandle: string; body: string; canDelete?: boolean }> }
+let social: Social | null = null;
+const socialBase = () => `/api/collective/${"%s"}/${enc(host!.live.h)}/${enc(host!.live.s)}`;
+const socialDoor = (what: string) => socialBase().replace("%s", what);
+function fetchSocial(): Promise<void> {
+  return door<Social>(socialDoor("field")).then((s) => void (social = s), () => void (social = null));
+}
+function visitRows(row: (label: string, run: () => void) => HTMLButtonElement): HTMLElement[] {
+  const hx = host;
+  if (!hx || hx.info.role !== "collab") return [];
+  const s = social ?? {};
+  const up = !!(s.viewer?.upvoted ?? s.viewer?.liked);
+  const n = s.upvotesCount ?? s.likesCount ?? 0;
+  return [
+    h("div", { class: "menu-sep", role: "separator" }),
+    h("div", { class: "menu-label", text: `@${hx.live.h}'s thought` }),
+    row(`${up ? "Upvoted" : "Upvote"} · ${n}`, () => void door(socialDoor("upvote"), { method: up ? "DELETE" : "POST", body: "{}" }).then(fetchSocial, (e) => hx.toast(e instanceof Error ? e.message : String(e)))),
+    row(`Comments · ${s.commentsCount ?? 0}`, openComments),
+    row("Report", openReport),
+  ];
+}
+function openComments(): void {
+  const { body } = dialog("chrome-talk", "Comments");
+  const list = h("div", { class: "chrome-list", role: "list", "aria-live": "polite" });
+  const input = h("input", { class: "dialog-input", maxlength: "1000", placeholder: "Say something", "aria-label": "Your comment" });
+  const go = btn("Post", "btn primary");
+  const err = errLine();
+  const draw = () => {
+    const c = social?.comments ?? [];
+    list.replaceChildren(...(c.length ? c.map((x) => {
+      const r = h("div", { class: "chrome-member", role: "listitem" }, h("span", { class: "chrome-member-n", text: `@${x.authorHandle}` }), h("span", { class: "chrome-talk-b", text: x.body }));
+      if (x.canDelete) {
+        const del = btn("Remove", "btn");
+        del.addEventListener("click", () => void door(`${socialDoor("comments")}/${enc(x.id)}`, { method: "DELETE" }).then(fetchSocial).then(draw, (e) => say(err, e)));
+        r.append(del);
+      }
+      return r;
+    }) : [h("p", { class: "chrome-small", text: "No comments yet." })]));
+  };
+  const send = () => {
+    const t = input.value.trim();
+    if (!t) return;
+    void post(socialDoor("comments"), { body: t }).then(() => ((input.value = ""), fetchSocial())).then(draw, (e) => say(err, e));
+  };
+  go.addEventListener("click", send);
+  input.addEventListener("keydown", (e) => e.key === "Enter" && send());
+  body.append(list, err, h("div", { class: "chrome-row" }, input, go));
+  draw();
+  void fetchSocial().then(draw);
+}
+function openReport(): void {
+  const { body, close } = dialog("chrome-report", "Report");
+  const text = h("textarea", { class: "dialog-input", maxlength: "500", "aria-label": "What is wrong with it? (optional)", placeholder: "What is wrong with it? (optional)" });
+  const go = btn("Send report", "btn primary");
+  const err = errLine();
+  const picked = host!.picked?.() ?? "";
+  go.addEventListener("click", () => void post("/api/report", { handle: host!.live.h, slug: host!.live.s, reason: text.value.trim().slice(0, 500), ...(picked ? { cardId: picked } : {}) })
+    .then(() => (close(), host!.toast("Thank you. The report was sent.")), (e) => say(err, e)));
+  body.append(h("p", { class: "chrome-small", text: picked ? "This reports the Tink you selected." : "This reports the whole thought." }), text, err, go);
+}
+
+/** The owner's rows in a collaborator's Tink's ⋯. */
+function tinkRows(card: TinkRef, close: () => void): HTMLElement[] {
+  const hx = host;
+  const name = card.meta?.collaborator;
+  if (!hx || hx.info.role !== "owner" || !name || card.author !== `agent:${name}`) return [];
+  const row = (label: string, run: () => Promise<unknown>, cls = "") => hx.row(label, () => {
+    close();
+    run().catch((e) => hx.toast(e instanceof Error ? e.message : String(e)));
+  }, cls);
+  return [
+    h("div", { class: "menu-sep", role: "separator" }),
+    h("div", { class: "menu-label", text: `Added by @${name}` }),
+    row("Remove", () => removeAll(name, card.id)),
+    row(`Remove all by @${name} here`, () => removeAll(name)),
+    row(`Block @${name}`, () => block(name), "danger"),
+  ];
 }
 
 // ---- Its own CSS, added once ----
@@ -638,11 +807,20 @@ dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100
 .chrome-note{margin:0;padding:9px 11px;border-radius:9px;background:var(--wash-peach);border:1px solid var(--wash-peach-border);font-size:13px;line-height:1.45}
 .chrome-note[hidden]{display:none}
 .chrome-small{margin:0}
+.cs-note{display:inline-flex;align-items:center;min-height:34px;padding:4px 12px;border-radius:999px;background:var(--chrome-hover);font:600 12px/1.25 var(--font-mono);color:var(--ink);max-width:min(56vw,340px)}
+@media (max-width:719px){.cs-note{min-height:40px;padding:3px 8px;letter-spacing:-.2px;border-radius:14px;font-size:11px;white-space:normal;max-width:calc(100vw - 132px);min-width:0}#cloud-status:has(.cs-note){flex-shrink:1;min-width:0}#cloud-status .cs-note + .cs-link{display:none}html:has(#cloud-status .cs-note) #btn-field{display:none}}
+.chrome-collab{display:flex;flex-direction:column;gap:8px}
+.chrome-talk-b{flex:1;min-width:0;overflow-wrap:anywhere}
+.chrome-report textarea{min-height:96px;resize:vertical}
+.chrome-wait-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chrome-undo{position:fixed;z-index:60;left:50%;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 76px);transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:calc(100vw - 24px);padding:8px 8px 8px 16px;border-radius:14px;background:var(--ink);color:var(--void,#fff);font:600 13px/1.3 var(--font-mono)}
+.chrome-undo .btn{min-height:44px;color:inherit;border-color:currentColor;background:transparent}
 .chrome-seg{padding:0}
 .chrome-members{display:flex;flex-direction:column;gap:4px}
 .chrome-member{display:flex;align-items:center;gap:10px;padding:2px 0}
 .chrome-member-n{font-weight:650;font-size:13px}
 .chrome-member .btn{margin-left:auto}
+.chrome-member .btn + .btn{margin-left:0}
 .chrome-check{display:flex;align-items:center;gap:9px;font-size:13px;cursor:pointer}
 .chrome-check input{width:16px;height:16px;margin:0;accent-color:var(--ink)}
 .chrome-list{display:flex;flex-direction:column;gap:1px;max-height:min(420px,60dvh);overflow:auto}
@@ -920,6 +1098,7 @@ export function registerChrome(): void {
     setup(x) {
       host = x;
       void whoAmI();
+      if (x.info.role === "collab") void fetchSocial();
       drawStatus();
       runnerLine();
     },
@@ -944,5 +1123,6 @@ export function registerChrome(): void {
       drawStatus();
       runnerLine();
     },
+    tinkRows,
   };
 }

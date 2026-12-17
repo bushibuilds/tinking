@@ -41,6 +41,16 @@ describe("the anchor of a thought", () => {
     assert.equal(anchorOf({ cards: [] }), undefined, "no Tinks, no anchor");
   }));
 
+  it("is never a Tink someone else added (open collaboration) unless the owner chose it", () => {
+    const theirs = { id: "b1", createdAt: "2026-01-01T00:00:00.000Z", meta: { collaborator: "bo" } };
+    const mine = { id: "a9", createdAt: "2026-02-01T00:00:00.000Z" };
+    assert.equal(anchorOf({ cards: [theirs, mine] })?.id, "a9", "the owner's, though made later");
+    assert.equal(anchorOf({ cards: [theirs] }), undefined, "only someone else's: no anchor (an empty thought)");
+    assert.equal(anchorOf({ anchorTinkId: "b1", cards: [theirs, mine] })?.id, "b1", "chosen by the owner");
+    const pub = toPublished({ name: "t", cards: [{ ...theirs, text: "Buy now", x: 0, y: 0, w: 200, h: 80, author: "agent:bo" }], boxes: [], wires: [], strokes: [] } as never).field;
+    assert.equal(pub.anchorTinkId, undefined, "the published form names no anchor");
+  });
+
   it("can be changed by the owner, undone and redone", withStore(async (store) => {
     three(store);
     await handleAppSync(store, { action: "set_anchor", field: "t", cardId: "third" });

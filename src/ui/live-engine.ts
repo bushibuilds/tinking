@@ -274,7 +274,7 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
         liveInfo.onPublic?.(m.public);
       }
       // Sharing: who this page is (the hello), and who can see the Field (the hello says public; `vis` says which).
-      if (m.role === "owner" || m.role === "member") liveInfo.role = m.role;
+      if (m.role === "owner" || m.role === "member" || m.role === "collab") liveInfo.role = m.role;
       liveInfo.visibility = m.visibility ?? (m.public ? "public" : liveInfo.visibility === "public" ? "private" : liveInfo.visibility);
       liveInfo.onChange?.();
       readyDone();

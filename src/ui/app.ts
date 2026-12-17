@@ -1981,7 +1981,7 @@ function positionCardActionBar(): void {
 
   const trust = snapshot.cardTrust[card.id];
   const isProposal = trust === "proposal" || trust === "changed_since_adopted";
-  actAdopt.classList.toggle("hidden", !isProposal);
+  actAdopt.classList.toggle("hidden", !isProposal || Boolean(__SITE__ && LIVE && liveInfo.role === "collab"));
   actLock.textContent = card.locked ? "Unlock" : "Lock";
 
   const parsed = snapshot.parsed[card.id];
@@ -8334,6 +8334,7 @@ function setupChrome(): void {
       copy: copyTextToClipboard,
       status,
       picked: () => (selectedCardIds.size === 1 ? [...selectedCardIds][0]! : null),
+      undo,
     }),
   );
 }
@@ -8714,7 +8715,7 @@ btnSearch.addEventListener("click", openPalette);
 
 // ---- A phone's dock (phone-dock.ts): what it reads and what its buttons do ----
 if (!viewing) {
-  const proposal = (id: string) => ["proposal", "changed_since_adopted"].includes(snapshot.cardTrust[id] ?? "");
+  const proposal = (id: string) => !(__SITE__ && LIVE && liveInfo.role === "collab") && ["proposal", "changed_since_adopted"].includes(snapshot.cardTrust[id] ?? "");
   const runCard = (id: string) => {
     if (__SITE__ && needsComputer(id)) return openInstallDialog();
     void transport.run(currentField, id).catch((e) => showToast(String(e)));
@@ -8802,6 +8803,7 @@ if (!viewing) {
           ...(proposal(card.id) ? [row("Adopt", () => renderHandlers.onAdoptCard(card))] : []),
           ...(media ? [row(frameless ? "Show Tink" : "Picture only", () => renderHandlers.onToggleImageFrame?.(card))] : []),
           ...(video ? [row(card.meta?.videoAutoplay ? "Stop autoplay" : "Autoplay", () => actAutoplay?.click())] : []),
+          ...(__SITE__ && LIVE ? window.__tinkingChrome?.tinkRows?.(card, close) ?? [] : []),
         ];
       }
       // More, the same at both sizes: the Field's counts, then everything the bars do not show.
@@ -8825,7 +8827,7 @@ if (!viewing) {
         row("Fit everything", () => fitAll(true)),
         ...(__SITE__ && (dock?.on() || window.innerWidth <= 720) ? [row("Connect AI", openInstallDialog)] : []),
         ...(__SITE__ ? [] : [row(paused ? "Resume automatic runs" : "Pause automatic runs", toggleAutoRun)]),
-        ...(proposalsWaiting ? [row("Adopt all", adoptAll)] : []),
+        ...(proposalsWaiting && !(__SITE__ && LIVE && liveInfo.role === "collab") ? [row("Adopt all", adoptAll)] : []),
         ...(stepsWaiting ? [row(`Send ${stepsWaiting} step${stepsWaiting === 1 ? "" : "s"} to agent`, sendSteps)] : []),
         ...(attachable ? [row("Attach the selection to your next prompt", attachSelection)] : []),
         ...(__SITE__ ? [] : [row("Open the demo in a new thought", () => void loadDemo())]),
@@ -8938,7 +8940,7 @@ function showStampPopover(stamp: HTMLElement, pinned: boolean): void {
   openPopover(stamp, (el) => {
     el.append(h("p", { text: info.sentence }));
     const act = info.action;
-    if (act) {
+    if (act && !(__SITE__ && LIVE && liveInfo.role === "collab" && act.id === "adopt")) {
       const b = h("button", { type: "button", class: "btn primary", text: act.label });
       b.addEventListener("click", () => {
         closePopover();
