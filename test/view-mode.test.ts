@@ -573,7 +573,9 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
       seen.push(await walk());
       assert.equal(await countWidth(), w0, "the counter keeps its width");
       await sleep(470);
-      // The current Tink, and only it, keeps the outline; none when the whole board shows.
+      // The current Tink, and only it, keeps the outline; none when the whole board shows. The last one's outline
+      // fades out in 0.3 s: on a busy machine that can take longer than the wait above, so it is waited for.
+      await waitFor(() => frame, `${OUTLINED}.length <= 1`, 3000).catch(() => {});
       const lit = (await evalIn(frame, OUTLINED)) as string[];
       if (i < 8) visited.push(lit.join(","));
       else if (i === 8) assert.deepEqual(lit, [], "no outline on the whole board");

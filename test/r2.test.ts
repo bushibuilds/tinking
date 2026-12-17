@@ -834,14 +834,15 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
       await open("member");
       assert.equal(await line(), "Not made yet · only @tink can make it");
       await step();
-      assert.equal(await toast(), "This thought is not made yet. Only @tink can make it.");
+      assert.equal(await until<string>(`document.getElementById("toast").textContent`, "the toast"), "This thought is not made yet. Only @tink can make it.");
       assert.equal(state.made.length, 0);
       // The owner at a limit: the service's own words.
       state.makeRefuse = "You have 3 thoughts, the most on the free plan.";
       await open("owner");
       assert.equal(await line(), "Not made yet · step through to make it");
       await step();
-      assert.equal(await toast(), "You have 3 thoughts, the most on the free plan.");
+      // After the service's answer (a round trip), not at once.
+      assert.equal(await until<string>(`document.getElementById("toast").textContent`, "the service's words"), "You have 3 thoughts, the most on the free plan.");
       state.makeRefuse = "";
       // The owner: made (theirs, with the portal's words as its first Tink), pointed at, opened; Back comes back.
       await step();
@@ -935,6 +936,7 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
       assert.ok((await js<Array<string | null>>(`window.__sel`)).every((x) => x === null), "no Tink told as chosen");
       const outlined = () => js<string[]>(`[...${F}.querySelectorAll(".field-card")].filter((c) => getComputedStyle(c).outlineStyle !== "none" && getComputedStyle(c).outlineColor !== "rgba(0, 0, 0, 0)" && parseFloat(getComputedStyle(c).outlineWidth) > 0).map((c) => c.dataset.cardId)`);
       const lit0 = await outlined();
+      assert.equal(await js(`${F}.documentElement.dataset.tkChosen`), "", "no Tink chosen, so a report is of the thought");
       // A Tink the person walks to is chosen.
       await js(`${F}.querySelector(".tk-next, [aria-label='Next']")?.click()`);
       await sleep(600);

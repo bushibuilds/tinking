@@ -320,7 +320,8 @@ function openInMine(t: ViewTarget): void {
 
 function report(t: ViewTarget, api: ViewApi): void {
   // From a Tink (the one picked, else the one the walk is on): the report names it.
-  const id = api.picked() || document.documentElement.dataset.tkCurrent;
+  // The Tink the thought opens on is not chosen: then the report is of the thought, as Re-tink is.
+  const id = api.picked() || (document.documentElement.dataset.tkChosen ? document.documentElement.dataset.tkCurrent : "");
   // Only an id the service takes (else the whole report would be refused).
   const cardId = id && /^[\w.:-]{1,128}$/.test(id) ? id : undefined;
   const input = h("input", { class: "dialog-input", type: "text", maxlength: "500", autocomplete: "off" });
@@ -436,9 +437,10 @@ export function startView(t: ViewTarget, api: ViewApi): void {
     const tell = chosen ? id : null;
     if (parent && told !== tell) window.parent.postMessage({ type: "tinking:select", cardId: tell }, parent);
     told = tell;
+    document.documentElement.dataset.tkChosen = tell ? "1" : "";
     document.documentElement.dataset.tkCurrent = id ?? "";
     // The outline says a Tink is chosen: the one the thought opens on has none.
-    mark.textContent = tell ? `.tk-view .field-card[data-card-id="${window.CSS.escape(id)}"]{outline-color:var(--accent)}` : "";
+    mark.textContent = tell ? `.tk-view .field-card[data-card-id="${window.CSS.escape(tell)}"]{outline-color:var(--accent)}` : "";
   };
 
   const paint = () => {
