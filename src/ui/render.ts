@@ -455,6 +455,8 @@ export interface RenderHandlers {
   resolveAssetUrl: (assetId: string) => string | null;
   resolvePdfPreview?: (assetId: string) => PdfPreviewClientData | "unavailable" | null;
   resolveFieldPreview?: (fieldName: string) => FieldPortalPreview | null;
+  /** A Tinking address's face (the service's), or null while it is not known or cannot be shown. */
+  resolveTinkFace?: (a: TinkingAddress) => TinkFace | null;
   onEnterField?: (fieldName: string) => void;
   onOpenVideoPopout?: (url: string) => void;
   onToggleTodo: (cardId: string, lineIndex: number) => void;
@@ -2158,6 +2160,37 @@ function plainLink(u: string): HTMLAnchorElement {
   return a;
 }
 
+/** A tinking.app address on its own: a Tink (/@h/<thought>/<card>, ?tink=, #view=), a thought, a person or a collection. */
+export type TinkingAddress = { url: string; h: string; f?: string; c?: string; col?: string };
+export type TinkFace = { kind: string; words: string; line: string; textStyle?: TextStyle; mediaUrl?: string };
+export function tinkingAddress(line: string): TinkingAddress | null {
+  try {
+    const u = new URL(line);
+    if (!/^((www|view)\.)?tinking\.app$/.test(u.hostname) && u.host !== globalThis.location?.host) return null;
+    const m = /^\/@([a-z0-9][a-z0-9-]{1,30})(?:\/([\w-]{1,80})(?:\/([^/]+))?)?\/?$/.exec(u.pathname) ?? /^#view=@([a-z0-9][a-z0-9-]{1,30})\/([\w-]{1,80})/.exec(u.hash);
+    if (!m) return null;
+    const [, h, f, c] = m;
+    const tink = c ? decodeURIComponent(c) : u.searchParams.get("tink") ?? /[&#]tink=([\w.:-]+)/.exec(u.hash)?.[1];
+    if (f === "followers" || f === "following" || (tink && !/^[\w.:-]{1,80}$/.test(tink))) return null;
+    if (f === "collections") return tink ? { url: line, h: h!, col: tink } : null;
+    return { url: line, h: h!, ...(f ? { f } : {}), ...(tink ? { c: tink } : {}) };
+  } catch {
+    return null;
+  }
+}
+
+/** A Tinking link drawn as what it points at: the Tink's face (its picture, or its words in its own style), then whose. */
+function tinkFaceSegment(url: string, f: TinkFace, handlers: RenderHandlers): HTMLElement {
+  const a = document.createElement("a");
+  a.className = "tk-lf";
+  a.href = url;
+  a.innerHTML = `${f.mediaUrl ? `<img alt="" src="${escapeHtml(f.mediaUrl)}">` : ""}<b>${escapeHtml(f.words)}</b><small>${escapeHtml(f.line)}</small>`;
+  applyCardTextStyle(a, f.textStyle);
+  a.addEventListener("pointerdown", (e) => e.stopPropagation());
+  a.addEventListener("click", (e) => (e.preventDefault(), e.stopPropagation(), handlers.onOpenLink(url)));
+  return a;
+}
+
 function parseClientRichLinkFallback(rawLine: string): UnfurledLink | null {
   const trimmed = (rawLine || "").trim();
   if (!/^https?:\/\/\S+$/i.test(trimmed)) return null;
@@ -3175,7 +3208,10 @@ function renderMediaSegments(
   const richFallbacks = framelessMediaOnly ? [] : extractClientRichFallbacks(card.text);
   const inlineMaps = framelessMediaOnly ? [] : extractInlineMapLines(card.text);
   const portals = framelessMediaOnly ? [] : extractFieldPortalTargets(card.text);
+  const tAddr = !__SITE__ || framelessMediaOnly ? null : tinkingAddress(card.text.trim());
+  const tFace = tAddr && handlers.resolveTinkFace ? handlers.resolveTinkFace(tAddr) : null;
   if (
+    !tFace &&
     attachments.length === 0 &&
     unfurls.length === 0 &&
     directImageUrls.length === 0 &&
@@ -3202,6 +3238,8 @@ function renderMediaSegments(
       stack.appendChild(renderFieldPortalSegment(card, targetField, pv, handlers.onEnterField));
     }
   }
+
+  if (tFace) stack.appendChild(tinkFaceSegment(tAddr!.url, tFace, handlers));
 
   // 1. Attached local/uploaded assets
   for (const att of attachments) {
@@ -4110,6 +4148,8 @@ export function renderCards(
       }
       const deep = card.meta?.deep;
       let portalSig = `${pathMarks[card.id] ?? ""}${deep ? `deep:${handlers.resolveFieldPreview?.(deep)?.cardCount ?? "?"}` : ""}`;
+      const tAddr = __SITE__ && tinkingAddress(card.text.trim());
+      if (tAddr) portalSig += handlers.resolveTinkFace?.(tAddr) ? "f" : "-";
       if (
         handlers.resolveFieldPreview &&
         (card.text.includes("[[field:") || /^\s*\/(?:portal|board|field|doorway)\s/i.test(card.text))
@@ -4497,6 +4537,8 @@ export function renderCards(
           }
           if (kind !== "idea") return card.text;
           const trimmedAll = card.text.trim();
+          // A Tinking link drawn as its face says it once.
+          if (__SITE__ && handlers.resolveTinkFace && tinkingAddress(trimmedAll) && handlers.resolveTinkFace(tinkingAddress(trimmedAll)!)) return "";
           const mathMatch = trimmedAll.match(/^\/(?:math|latex|eq)(?:\s+([\s\S]+))?$/i);
           if (mathMatch && mathMatch[1]) {
             const expr = mathMatch[1].trim();

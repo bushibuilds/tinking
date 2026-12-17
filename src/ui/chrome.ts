@@ -644,7 +644,12 @@ function tinkRows(card: TinkRef, close: () => void): HTMLElement[] {
 }
 
 // ---- Its own CSS, added once ----
-const CSS = `.chrome-story-out{pointer-events:none;animation:chrome-story-out .16s forwards}@keyframes chrome-story-out{to{opacity:0}}
+const CSS = `.tk-lf{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--border-strong);border-radius:10px;color:var(--text-primary);text-decoration:none}
+.tk-lf img{width:100%;max-height:240px;object-fit:cover}
+.tk-lf b{font:var(--ts-weight,600) var(--ts-size,17px)/1.3 var(--ts-font,inherit)}
+.tk-lf small,.tk-ph{font:12px var(--font-mono);color:var(--text-muted)}
+.tk-ph{position:absolute;width:240px;height:90px;display:grid;place-items:center;border:1.5px dashed var(--border-strong);border-radius:11px}
+.chrome-story-out{pointer-events:none;animation:chrome-story-out .16s forwards}@keyframes chrome-story-out{to{opacity:0}}
 html.tks-on :is(#pill-top-left,#pill-top-right,#pill-bottom-left,#pill-bottom-right,.corner-pill,#focus-banner,#sketch-toolbar,#studio-popover,#wire-pill,#tinking-version,.tk-v){visibility:hidden}
 .tkm-btn{position:relative;width:44px;height:44px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;border-radius:50%;border:1px solid var(--chrome-border);background:var(--chrome-bg);color:var(--ink);cursor:pointer;font:700 16px/1 var(--font-mono)}
 .tkm-btn img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover}

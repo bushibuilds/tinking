@@ -58,6 +58,9 @@ import {
   renderPresence,
   renderWires,
   rewriteAgentHeaderLine,
+  tinkingAddress,
+  type TinkFace,
+  type TinkingAddress,
   runsOnComputer,
   updateIncidentWireDom,
   type RenderHandlers,
@@ -244,6 +247,8 @@ const playingVideoCardIds = new Set<string>();
 const embedRestrictedVideoIds = new Set<string>();
 const pdfQuoteOpenCardIds = new Set<string>();
 const fieldPreviewCache = new Map<string, FieldPortalPreview>();
+/** Tinking links' faces, by address (resolveTinkFace): null while asked or when it cannot be shown. */
+const tinkFaces = new Map<string, TinkFace | null>();
 const fieldPreviewPending = new Set<string>();
 const voiceRecorder = new VoiceNoteRecorder();
 let voiceTargetCardId: string | null = null;
@@ -1074,6 +1079,22 @@ const renderHandlers: RenderHandlers = {
   },
   resolvePdfPreview(assetId) {
     return transport.getPdfPreview(assetId);
+  },
+  resolveTinkFace(a) {
+    if (!__SITE__) return null;
+    // A person or a collection: a card that says so (nothing is asked); a Tink or a thought: the service's face, as Re-tink's sheet shows it.
+    if (!a.f) return { kind: "text", words: a.col ? a.col.replace(/-/g, " ") : `@${a.h}`, line: a.col ? `A collection by @${a.h}` : "On Tinking" };
+    const k = `${a.h}/${a.f}/${a.c ?? ""}`;
+    if (__SITE__ && !VIEW && !tinkFaces.has(k)) {
+      tinkFaces.set(k, null);
+      void fetch(`/api/retink?handle=${a.h}&field=${a.f}${a.c ? `&cardId=${encodeURIComponent(a.c)}` : ""}`).then((r) => r.ok && r.json()).then((j: { face?: TinkFace; tinksCount?: number }) => {
+        const f = j && j.face;
+        if (!f) return;
+        tinkFaces.set(k, { ...f, mediaUrl: /^\/(?!\/)/.test(f.mediaUrl ?? "") ? f.mediaUrl : undefined, line: `@${a.h} · ${j.tinksCount} ${j.tinksCount === 1 ? "Tink" : "Tinks"}` });
+        renderAll();
+      }, () => {});
+    }
+    return tinkFaces.get(k) ?? null;
   },
   resolveFieldPreview(targetField) {
     const hit = fieldPreviewCache.get(targetField);
@@ -5869,6 +5890,7 @@ window.addEventListener("dragenter", (e) => {
 });
 
 window.addEventListener("dragover", (e) => {
+  if (__SITE__ && mayRetink() && e.dataTransfer?.types?.includes("text/uri-list")) e.preventDefault();
   if (!e.dataTransfer?.types?.includes("Files")) return;
   e.preventDefault();
   const pt = screenToWorld(e.clientX, e.clientY);
@@ -5893,6 +5915,13 @@ window.addEventListener("dragleave", (e) => {
 });
 
 window.addEventListener("drop", (e) => {
+  const dropped = __SITE__ ? e.dataTransfer?.getData("text/uri-list").split(/\s+/).filter((l) => l && l[0] !== "#").join("\n") : "";
+  const tinks = __SITE__ && !e.dataTransfer?.files?.length && tinkLinks(dropped);
+  if (tinks) {
+    e.preventDefault();
+    const pt = screenToWorld(e.clientX, e.clientY);
+    return void pasteTinks(tinks, { x: pt.x - DEFAULT_CARD_W / 2, y: pt.y - 40 }, dropped!);
+  }
   if (!e.dataTransfer?.files?.length) return;
   e.preventDefault();
   fileDragDepth = 0;
@@ -5965,6 +5994,11 @@ window.addEventListener("paste", (e) => {
   }
 
   const text = cd.getData("text/plain")?.trim();
+  const tinks = __SITE__ && tinkLinks(text);
+  if (tinks) {
+    e.preventDefault();
+    return void pasteTinks(tinks, freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H), text!);
+  }
   if (text && /^https?:\/\/\S+$/i.test(text)) {
     e.preventDefault();
     void submitUrlToCanvas(text, {
@@ -6127,6 +6161,15 @@ mediaUrlInput.addEventListener("keydown", (e) => {
 
 // ---- Studio Events ----
 studioTextarea.addEventListener("input", () => onStudioTextChanged());
+// A new, empty Tink given nothing but a Tinking link: a re-tink in its place (words being written stay words).
+studioTextarea.addEventListener("paste", (e) => {
+  const text = e.clipboardData?.getData("text/plain").trim();
+  const tinks = __SITE__ && studioIsNewDraft && !studioTextarea.value.trim() && tinkLinks(text);
+  if (!tinks) return;
+  e.preventDefault();
+  closeStudio(false);
+  void pasteTinks(tinks, { x: studioDraftPos.x, y: studioDraftPos.y }, text!);
+});
 studioTextarea.addEventListener("click", () => refreshSlash());
 studioTextarea.addEventListener("keyup", (e) => {
   if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") refreshSlash();
@@ -6779,6 +6822,54 @@ function tinkLink(id: string): string {
 }
 function copyTinkLink(id: string): void {
   void copyTextToClipboard(tinkLink(id)).then(() => showToast("Link to this Tink copied."), () => showToast("Could not copy the link"));
+}
+
+/** May a paste here be a re-tink: a cloud thought this person edits (its owner or a member), online. */
+const mayRetink = () => Boolean(__SITE__ && LIVE && (liveInfo.role === "owner" || liveInfo.role === "member") && navigator.onLine);
+/** The Tinks and thoughts a paste names when it is nothing but Tinking links to them, and a re-tink may be made here. */
+function tinkLinks(text?: string): TinkingAddress[] | null {
+  const all = mayRetink() && text ? text.split(/\s+/).map(tinkingAddress) : [];
+  return all.length && all.length <= 10 && all.every((a) => a?.f) ? (all as TinkingAddress[]) : null;
+}
+
+/**
+ * Pasting (or dropping) Tinking links: each a re-tink placed here through the service's one door (POST /api/retink), a
+ * quiet placeholder where it lands until it arrives, then the placing bar with Undo and Keep as a link. A Tink of this
+ * thought (or the thought itself, or one inside it) is already here: it is shown. One that cannot be re-tinked stays a link.
+ */
+async function pasteTinks(list: TinkingAddress[], at: { x: number; y: number }, text: string): Promise<void> {
+  const ids: string[] = [];
+  let last = "";
+  for (const [i, a] of list.entries()) {
+    const p = { x: at.x + i * 28, y: at.y + i * 28 };
+    const here = a.h === LIVE!.h && a.f === LIVE!.s ? a.c ?? anchorIdOf(snapshot.doc) : snapshot.doc.cards.find((c) => [a.f, `@${a.h}/${a.f}`].includes(c.meta?.deep!))?.id;
+    if (here && spatialIndex.cardById.has(here)) {
+      selectOnly(here);
+      renderAll();
+      showToast("That Tink is already in this thought.");
+      continue;
+    }
+    const ph = h("div", { class: "tk-ph", role: "status", text: "Re-tinking…" });
+    Object.assign(ph.style, { left: `${p.x}px`, top: `${p.y}px` });
+    cardLayer.append(ph);
+    try {
+      const res = await fetch("/api/retink", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ from: { handle: a.h, field: a.f, cardId: a.c }, to: { kind: "thought", handle: LIVE!.h, field: LIVE!.s }, ...p }),
+      });
+      const j = (await res.json().catch(() => ({}))) as { id?: string; placed?: { cardId?: string }; error?: string };
+      if (!j.placed?.cardId) throw new Error(res.status === 404 ? "" : j.error);
+      ids.push(j.id!);
+      last = j.placed.cardId;
+      for (let n = 0; n < 40 && !spatialIndex.cardById.has(last); n++) await new Promise((r) => setTimeout(r, 125));
+    } catch (e) {
+      await transport.sync(withClientRev({ action: "put_card", field: currentField, card: { text: a.url, ...p } })).catch(() => {});
+      showToast((e as Error).message || "It stays a link: it can't be re-tinked.");
+    }
+    ph.remove();
+  }
+  if (last) startPlacing(last, { retink: ids.join(" "), link: text, back: () => (renderAll(), showToast("Re-tink undone")) });
 }
 
 /** A copy the service (or this page) just made here: once it has arrived, it moves to `at` and is placed. */
@@ -7879,7 +7970,7 @@ function arrived(): void {
 }
 
 /** The Tink being placed (its bar shows), and how its Undo goes. */
-let placing: { id: string; bar: HTMLElement; ring: HTMLStyleElement; undo: { retink?: string; back?: () => void } } | null = null;
+let placing: { id: string; bar: HTMLElement; ring: HTMLStyleElement; undo: { retink?: string; back?: () => void; link?: string } } | null = null;
 
 /** Is this Tink fully on screen (between the bars)? */
 function onScreen(id: string): boolean {
@@ -7892,7 +7983,7 @@ function onScreen(id: string): boolean {
  * a bar says what happened, with Undo and Done. One drag moves it (no long press), arrows move it 8 px (Shift: 40),
  * Enter, Escape and Done close the bar and keep it where it is. Leaving the page is Done.
  */
-function startPlacing(id: string, undo: { retink?: string; back?: () => void }): void {
+function startPlacing(id: string, undo: { retink?: string; back?: () => void; link?: string }): void {
   endPlacing();
   const card = spatialIndex.cardById.get(id);
   if (!card) return;
@@ -7909,11 +8000,15 @@ function startPlacing(id: string, undo: { retink?: string; back?: () => void }):
   const ring = h("style", { text: `${sel}{outline:2px solid var(--text-primary);outline-offset:3px;animation:tk-halo 2.6s cubic-bezier(.22,1,.36,1)}@media (prefers-reduced-motion:reduce){${sel}{animation:none;box-shadow:0 0 0 10px color-mix(in srgb,var(--text-primary) 22%,transparent)}}` });
   const undoBtn = h("button", { type: "button", class: "btn", text: "Undo" });
   const done = h("button", { type: "button", class: "btn primary", text: "Done" });
+  // A pasted link: who wanted the link itself has it back in one tap.
+  const keep = __SITE__ && undo.link ? h("button", { type: "button", class: "btn", text: "Keep as a link" }) : null;
+  keep?.addEventListener("click", () => void undoPlacing(card));
   const bar = h("div", { id: "tk-placing", role: "region", "aria-label": "Placing the re-tinked Tink" },
     h("p", { role: "status" }, h("span", { class: "tk-rt", "aria-hidden": "true", text: "⇄" }), "Re-tinked here. Drag it where it belongs."),
-    h("div", null, undoBtn, done));
+    h("div", null, undoBtn, keep, done));
   done.addEventListener("click", endPlacing);
   undoBtn.addEventListener("click", () => void undoPlacing());
+
   document.head.append(ring);
   document.body.append(bar);
   placing = { id, bar, ring, undo };
@@ -7927,19 +8022,23 @@ function endPlacing(): void {
   placing = null;
 }
 
-async function undoPlacing(): Promise<void> {
+/** Undo: what the re-tink (or the re-tinks of one paste) made goes. keepAt: then the pasted link is put there instead. */
+async function undoPlacing(keepAt?: { x: number; y: number }): Promise<void> {
   const p = placing;
   if (!p) return;
   try {
     if (__SITE__ && p.undo.retink) {
-      const res = await fetch(`/api/retink/${encodeURIComponent(p.undo.retink)}`, { method: "DELETE" });
-      if (!res.ok && res.status !== 404) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error || "Could not undo. Try again.");
+      for (const id of p.undo.retink.split(" ")) {
+        const res = await fetch(`/api/retink/${encodeURIComponent(id)}`, { method: "DELETE" });
+        if (!res.ok && res.status !== 404) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error || "Could not undo. Try again.");
+      }
     } else await transport.sync(withClientRev({ action: "delete_card", field: currentField, cardId: p.id }));
   } catch (e) {
     return showToast(e instanceof Error && e.message ? e.message : "Could not undo. Try again.");
   }
   endPlacing();
   selectedCardIds.delete(p.id);
+  if (keepAt) return void transport.sync(withClientRev({ action: "put_card", field: currentField, card: { text: p.undo.link!, x: keepAt.x, y: keepAt.y } })).then(() => showToast("Kept as a link"), (e) => showToast(String(e)));
   if (p.undo.back) return p.undo.back();
   // From the service: back to where the re-tink began.
   if (p.undo.retink && __SITE__ && trailBack()) return window.history.back();
