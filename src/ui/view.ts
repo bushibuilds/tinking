@@ -320,7 +320,8 @@ function openInMine(t: ViewTarget): void {
 
 function report(t: ViewTarget, api: ViewApi): void {
   // From a Tink (the one picked, else the one the walk is on): the report names it.
-  const id = api.picked() || document.documentElement.dataset.tkCurrent;
+  // The Tink the thought opens on is not chosen: then the report is of the thought, as Re-tink is.
+  const id = api.picked() || (document.documentElement.dataset.tkChosen ? document.documentElement.dataset.tkCurrent : "");
   // Only an id the service takes (else the whole report would be refused).
   const cardId = id && /^[\w.:-]{1,128}$/.test(id) ? id : undefined;
   const input = h("input", { class: "dialog-input", type: "text", maxlength: "500", autocomplete: "off" });
@@ -429,10 +430,17 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   document.head.append(mark);
   // With bar=0 the page around is told which Tink is selected (the walk's, or one tapped), only at its own origin.
   const parent = viewBare ? parentOrigin() : "";
-  const current = (id: string | null) => {
-    if (parent && (document.documentElement.dataset.tkCurrent ?? "") !== (id ?? "")) window.parent.postMessage({ type: "tinking:select", cardId: id }, parent);
+  // Only a Tink the person chose (tapped, or walked to) is told: the one the thought opens on is not, so the page's
+  // Re-tink acts on the whole thought until then.
+  let told: string | null = null;
+  const current = (id: string | null, chosen = true) => {
+    const tell = chosen ? id : null;
+    if (parent && told !== tell) window.parent.postMessage({ type: "tinking:select", cardId: tell }, parent);
+    told = tell;
+    document.documentElement.dataset.tkChosen = tell ? "1" : "";
     document.documentElement.dataset.tkCurrent = id ?? "";
-    mark.textContent = id ? `.tk-view .field-card[data-card-id="${window.CSS.escape(id)}"]{outline-color:var(--accent)}` : "";
+    // The outline says a Tink is chosen: the one the thought opens on has none.
+    mark.textContent = tell ? `.tk-view .field-card[data-card-id="${window.CSS.escape(tell)}"]{outline-color:var(--accent)}` : "";
   };
 
   const paint = () => {
@@ -455,13 +463,16 @@ export function startView(t: ViewTarget, api: ViewApi): void {
     const vw = window.innerWidth;
     const { top, bottom } = area();
     const availH = Math.max(120, bottom - top);
-    const zoom = Math.max(0.05, Math.min(2.2, phone() ? (0.86 * vw) / r.w : Math.min(1, (0.86 * vw) / r.w)));
-    // On a phone the Tink's top sits under the title pill, so what follows shows beneath it; on a
-    // wide screen it is centred, unless it is taller than the screen: then its top comes first.
-    const atTop = phone() || r.h * zoom > window.innerHeight;
+    // As wide as most of the screen, and whole: a Tink taller than the room left is made smaller to fit, unless
+    // that would make its words too small to read; then its top comes first, under the title.
+    const across = phone() ? (0.86 * vw) / r.w : Math.min(1, (0.86 * vw) / r.w);
+    const whole = Math.min(across, (0.94 * availH) / r.h);
+    const fits = whole >= across * 0.6;
+    const zoom = Math.max(0.05, Math.min(2.2, fits ? whole : across));
+    const atTop = !fits;
     return {
       x: vw / 2 - (r.x + r.w / 2) * zoom,
-      y: atTop ? TOP_GAP - r.y * zoom : top + availH / 2 - (r.y + r.h / 2) * zoom,
+      y: atTop ? Math.max(TOP_GAP, top) - r.y * zoom : top + availH / 2 - (r.y + r.h / 2) * zoom,
       zoom,
     };
   };
@@ -484,11 +495,11 @@ export function startView(t: ViewTarget, api: ViewApi): void {
     });
   };
 
-  const show = (i: number, jump = false) => {
+  const show = (i: number, jump = false, chosen = true) => {
     at = Math.max(-1, Math.min(n, i));
     paint();
     const id = at >= 0 && at < n ? order[at]! : null;
-    current(id);
+    current(id, chosen);
     const to = id ? cameraFor(id) : api.fit();
     if (!to) return;
     if (jump) {
@@ -520,7 +531,7 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   document.getElementById("canvas-viewport")?.addEventListener("wheel", stopGlide, { capture: true, passive: true });
   // The frame can get its size only after the thought opened (a slow page around it): until the reader
   // moves the Field, a new size places the same Tink (or the whole thought) again, so it stays in sight.
-  window.addEventListener("resize", () => moved || show(at, true));
+  window.addEventListener("resize", () => moved || show(at, true, told !== null));
 
   if (viewBare) {
     // A tap on a Tink selects it (its outline), and the walk goes on from there; on the Field, nothing is selected.
@@ -552,23 +563,25 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   // Story: the page around (its own /assets/story.js) sends the thought at a chapter to draw here, then none: now again.
   const from = parentOrigin();
   let storyAt: number | null = null;
+  let storyChosen = false;
   window.addEventListener("message", (e) => {
     const d = e.data as { type?: unknown; state?: { field?: { cards?: unknown } } | null } | null;
     if (!(from && e.origin === from && e.source === window.parent && d?.type === "tinking:story")) return;
     const on = Array.isArray(d.state?.field?.cards);
     // A story starts with the whole thought in sight (framed first, so the chapter is already in view); closed, the
     // walk is where it was.
-    if (on && storyAt === null) (storyAt = at), show(-1, true);
+    if (on && storyAt === null) (storyAt = at), (storyChosen = told !== null), show(-1, true, false);
     api.story((on ? d.state : undefined) as never);
-    if (!on && storyAt !== null) show(storyAt, true), (storyAt = null);
+    if (!on && storyAt !== null) show(storyAt, true, storyChosen), (storyAt = null);
   });
   // The page around may offer Story only when this frame can draw it.
   if (from) window.parent.postMessage({ type: "tinking:story-ready" }, from);
   // The address may name one Tink (/@h/<thought>/<card>, passed on as &tink=): the walk starts there.
   const first = viewTink && order.indexOf(viewTink);
+  // Otherwise a phone opens on the anchor (the walk's first), centred and whole; a wide screen sees it all.
   if (typeof first === "number" && first >= 0) show(first, true);
-  else if (phone() && n > 0) show(0, true);
-  else show(-1, true);
+  else if (phone() && n > 0) show(0, true, false);
+  else show(-1, true, false);
 }
 
 /** The origin of the page this frame is shown in, or "" when it cannot be known (then nothing is told). */

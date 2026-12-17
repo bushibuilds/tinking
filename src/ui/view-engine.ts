@@ -163,7 +163,10 @@ export function createViewEngine(t: ViewTarget): LocalEngine {
     store.save(doc, false);
     files = new Set(publishedFiles(field));
     viewInfo.title = field.title || t.s;
-    viewInfo.order = readingOrder(field);
+    // The walk starts at the anchor (the Tink that sets the thought's stage), then goes on in reading order.
+    const order = readingOrder(field);
+    const anchor = field.anchorTinkId && order.includes(field.anchorTinkId) ? field.anchorTinkId : "";
+    viewInfo.order = anchor ? [anchor, ...order.filter((id) => id !== anchor)] : order;
   };
   const ready = fetchPublished(t.h, t.s).then(
     ({ field, by, live }) => {

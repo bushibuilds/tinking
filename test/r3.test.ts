@@ -699,11 +699,14 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
       assert.ok(look.box[3]! <= h && look.box[1]! > h / 2 && Math.abs((look.box[0]! + look.box[2]!) / 2 - w / 2) < 2, `at the bottom, in the middle (${look.box})`);
       await shot(`view-bare-${w}`);
       // A tap on a Tink: the page around is told, at its own origin only.
-      // A Tink in sight that is not the current one.
+      // A Tink in sight that is not the current one; on a phone, which opens on the anchor centred and whole (audit of
+      // 0.27.0) with none chosen, that anchor itself when no other is in sight.
       const [tap, at] = await inFrame<[string, Pt]>(`(() => {
-        for (const c of document.querySelectorAll(".field-card")) {
+        const cards = [...document.querySelectorAll(".field-card")];
+        const cur = document.documentElement.dataset.tkCurrent;
+        for (const c of [...cards.filter((c) => c.dataset.cardId !== cur), ...cards.filter((c) => c.dataset.cardId === cur)]) {
           const r = c.getBoundingClientRect(), p = [r.left + r.width / 2, r.top + 20];
-          if (c.dataset.cardId !== document.documentElement.dataset.tkCurrent && p[0] > 0 && p[0] < innerWidth && p[1] > 0 && p[1] < innerHeight * 0.6 && c.contains(document.elementFromPoint(p[0], p[1]))) return [c.dataset.cardId, p];
+          if (p[0] > 0 && p[0] < innerWidth && p[1] > 0 && p[1] < innerHeight * 0.6 && c.contains(document.elementFromPoint(p[0], p[1]))) return [c.dataset.cardId, p];
         }
         return null;
       })()`);

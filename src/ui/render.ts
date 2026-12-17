@@ -368,7 +368,7 @@ export interface RenderState {
   visibleCards?: Card[];
   visibleBoxes?: Box[];
   visibleWires?: Wire[];
-  /** Site build: cards that need a computer show NEEDS INSTALL and an Install button. */
+  /** Site build: cards that need a computer show Connect AI and a button to connect it. */
   needsInstall?: boolean;
 }
 
@@ -377,7 +377,7 @@ export function runsOnComputer(kind: CardKind, parsed: ParsedCard | undefined): 
   return kind === "agent" || kind === "chat" || kind === "shell" || (kind === "data" && Boolean(parsed?.dataFile));
 }
 
-export const NEEDS_INSTALL_LABEL = "NEEDS INSTALL";
+export const NEEDS_INSTALL_LABEL = "Connect AI";
 
 function needsInstallStamp(cardId: string): HTMLButtonElement {
   const stamp = document.createElement("button");
@@ -409,7 +409,7 @@ function installRow(handlers: RenderHandlers): HTMLElement {
 /**
  * A cloud Field (site build only): a Tink that runs on a computer says what the owner's computer (its
  * runner, the app's src/cli/runner.ts) is doing with it, or its own status; and the owner's Run asks
- * that computer. `el` has the Tink's NEEDS INSTALL stamp and Install row as every site page draws them.
+ * that computer. `el` has the Tink's Connect AI stamp and Install row as every site page draws them.
  */
 /** The service's line on a Tink it holds (the owner's page of a cloud Field). */
 function heldLine(el: HTMLElement, line: string): void {

@@ -573,7 +573,9 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
       seen.push(await walk());
       assert.equal(await countWidth(), w0, "the counter keeps its width");
       await sleep(470);
-      // The current Tink, and only it, keeps the outline; none when the whole board shows.
+      // The current Tink, and only it, keeps the outline; none when the whole board shows. The last one's outline
+      // fades out in 0.3 s: on a busy machine that can take longer than the wait above, so it is waited for.
+      await waitFor(() => frame, `${OUTLINED}.length <= 1`, 3000).catch(() => {});
       const lit = (await evalIn(frame, OUTLINED)) as string[];
       if (i < 8) visited.push(lit.join(","));
       else if (i === 8) assert.deepEqual(lit, [], "no outline on the whole board");
@@ -664,9 +666,11 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
       const bar = document.getElementById("pill-top-right").getBoundingClientRect();
       const card = document.querySelector('[data-card-id="h1"]').getBoundingClientRect();
       const rep = document.querySelector("#pill-top-left .tk-report:not(.tk-dot)");
-      return { open: vis(document.querySelector(".tk-open")), bottomLeft: vis(document.getElementById("pill-bottom-left")), report: vis(rep), byline: rep.parentElement.textContent, barAtBottom: bar.bottom > innerHeight - 20, cardTop: Math.round(card.top), widthShare: Math.round((card.width / innerWidth) * 100) };
+      const top = document.getElementById("pill-top-left").getBoundingClientRect().bottom + 12, bottom = bar.top - 12;
+      return { open: vis(document.querySelector(".tk-open")), bottomLeft: vis(document.getElementById("pill-bottom-left")), report: vis(rep), byline: rep.parentElement.textContent, barAtBottom: bar.bottom > innerHeight - 20, whole: card.top >= top - 1 && card.bottom <= bottom + 1, centred: Math.abs((card.top + card.bottom) / 2 - (top + bottom) / 2) < 3 && Math.abs((card.left + card.right) / 2 - innerWidth / 2) < 3, widthShare: Math.round((card.width / innerWidth) * 100) };
     })()`)) as Record<string, unknown>;
-    assert.deepEqual(phone, { open: false, bottomLeft: false, report: true, byline: "shared by @tink· Report", barAtBottom: true, cardTop: 84, widthShare: 86 });
+    // The audit of 0.27.0: a phone opens on the anchor (here the first Tink), centred and whole.
+    assert.deepEqual(phone, { open: false, bottomLeft: false, report: true, byline: "shared by @tink· Report", barAtBottom: true, whole: true, centred: true, widthShare: 86 });
     await shot("05-phone-top.png");
     assert.deepEqual(await walk(), ["1 of 8", "Next →"]);
     await shot("03-phone-open.png");
@@ -674,9 +678,11 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     await sleep(600);
     assert.deepEqual(await walk(), ["2 of 8", "Next →"]);
     await shot("04-phone-next-1.png");
-    // A Tink taller than the free height also starts 84 px down.
+    // A Tink taller than the free height is made smaller to fit whole, unless its words would be too small: then it
+    // starts 84 px down, under the title.
     await sleep(200);
-    assert.equal(await evalIn(frame, `Math.round(document.querySelector('[data-card-id="t1"]').getBoundingClientRect().top)`), 84);
+    const t1 = await evalIn(frame, `(() => { const r = document.querySelector('[data-card-id="t1"]').getBoundingClientRect(), bar = document.getElementById("pill-top-right").getBoundingClientRect(); return { top: Math.round(r.top), whole: r.top >= 0 && r.bottom <= bar.top }; })()`) as { top: number; whole: boolean };
+    assert.ok(t1.whole || t1.top === 84, JSON.stringify(t1));
     // Reported from the Tink the walk is on: the report names it (cardId, as the service reads it).
     const on = await evalIn(frame, `document.documentElement.dataset.tkCurrent`);
     assert.ok(typeof on === "string" && on.length > 0);
