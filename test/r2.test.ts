@@ -19,19 +19,20 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { FieldStore } from "../src/engine/runtime.js";
 import { handlePageRequest } from "../src/engine/page-requests.js";
+import { needBrowser } from "./support/loud-skip.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const PORT = Number(process.env.R2_PORT) || 7986;
 const CDP_PORT = PORT + 1;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
-const BROWSER = [
+const BROWSER = needBrowser([
   process.env.TINKING_TEST_BROWSER || "",
   "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/chromium",
   "/usr/bin/google-chrome",
-].find((p) => p && fs.existsSync(p));
+].find((p) => p && fs.existsSync(p)), import.meta.url);
 const SHOTS = process.env.R2_SHOTS || "";
 // AXE_PATH=<axe.min.js> also checks the bar and the choices with axe-core (not a dependency here).
 const AXE = process.env.AXE_PATH && fs.existsSync(process.env.AXE_PATH) ? process.env.AXE_PATH : "";
@@ -52,6 +53,13 @@ const state = {
   menuLoads: 0,
   links: { view: null as null | { createdAt: string }, edit: null as null | { createdAt: string } },
   members: [] as Array<{ name: string; since: string }>,
+  /** DESIGN-17 section 4: the bell's number, whether the service says Story is there, and Story's opens. */
+  bell: 0,
+  story: false,
+  storyOpened: [] as unknown[],
+  /** Invite by name (CONTRACT section 37): whether the service serves its element, and the dialog's reads of /share. */
+  invite: "missing" as "ok" | "missing",
+  shareReads: 0,
 };
 const socks = new Set<Duplex>();
 let store: FieldStore;
@@ -126,6 +134,20 @@ function open(opener) {
 window.TinkingMenu = { open, close };
 `;
 
+const STANDIN_INVITE = `// A stand-in for the service's Invite by name element (CONTRACT section 37).
+customElements.define("tinking-invite", class extends HTMLElement {
+  connectedCallback() {
+    if (this.firstChild) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn";
+    b.textContent = "Invite @bo (" + this.dataset.handle + "/" + this.dataset.field + ")";
+    b.onclick = () => fetch("/invite-standin", { method: "POST" }).then(() => this.dispatchEvent(new CustomEvent("tinking-invite:change", { bubbles: true })));
+    this.append(b);
+  }
+});
+`;
+
 function serve(siteDir: string) {
   return (req: http.IncomingMessage, res: http.ServerResponse) => {
     const u = new URL(req.url || "/", ORIGIN);
@@ -146,8 +168,15 @@ function serve(siteDir: string) {
       const view = /^\/@tink\/view-([a-z0-9-]+)$/.exec(p);
       if (view) return send(200, "text/html; charset=utf-8", `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>html,body{margin:0;height:100%;background:#000}iframe{position:fixed;top:env(safe-area-inset-top,0px);left:env(safe-area-inset-left,0px);width:calc(100% - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:calc(100% - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));border:0}iframe.late{width:1px;height:1px}</style></head><body><iframe id="view"${u.searchParams.has("late") ? ' class="late"' : ""} src="/app/#view=@tink/${view[1]}"></iframe><script>setTimeout(function(){document.getElementById("view").className=""},2500)</script></body></html>`);
       if (p === "/api/f/tink/notes") return json({ field: { published: 1, name: "notes", title: "Notes", cards: NOTES, boxes: [], wires: [] }, by: "tink", listed: true, publishedAt: "2026-12-10T00:00:00Z", updatedAt: "2026-12-10T00:00:00Z" });
+      if (p === "/api/menu") return json({ signedIn: true, handle: "tink", name: "Tink", avatar: null, bell: state.bell });
+      if (p === "/api/bell") return json({ n: state.bell });
+      if (p === "/assets/story.js") return send(200, "text/javascript", "window.TinkingStory = { open(o) { fetch('/story-opened', { method: 'POST', body: JSON.stringify(o) }); } };");
+      if (p === "/assets/invite.js") return state.invite === "ok" ? send(200, "text/javascript", STANDIN_INVITE) : send(404, "text/plain", "not here");
+      if (p === "/invite-standin" && req.method === "POST") return (state.members.push({ name: "bo", since: "2026-12-17T00:00:00Z" }), json({}));
+      if (p === "/story-opened") return (state.storyOpened.push(JSON.parse(body || "null")), json({}));
       if (p === "/api/fields") {
         return json({
+          ...(state.story ? { story: true } : {}),
           name: "tink",
           account: { name: "tink", email: null, plan: false, tinks: 4, limit: null, used: { fields: 2, bytes: 0 }, limits: null },
           fields: [
@@ -158,6 +187,7 @@ function serve(siteDir: string) {
       }
       const base = "/api/live/tink/notes/";
       if (p === `${base}share`) {
+        state.shareReads++;
         return json({ visibility: state.vis, public: state.vis === "public", popular: true, hidden: false, links: state.links, members: state.members, maxMembers: 5, plan: true, url: `${ORIGIN}/@tink/notes` });
       }
       if (p === `${base}visibility` && req.method === "POST") {
@@ -364,7 +394,7 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
       await press(await spot(".cs-chip"));
       await until(`!!document.querySelector("dialog.chrome-share[open] .chrome-opt")`, "the choices");
       assert.equal(await js(`document.querySelector("dialog.chrome-share .dialog-head span").textContent`), "Who can see this");
-      assert.deepEqual(await js(`[...document.querySelectorAll("dialog.chrome-share .chrome-opt-n")].map((e) => e.textContent)`), ["Private", "Invite", "Public"]);
+      assert.deepEqual(await js(`[...document.querySelectorAll("dialog.chrome-share .chrome-opt-n")].map((e) => e.textContent)`), ["Private", "Link only", "Public"], "invite reads as Link only (DESIGN-17 section 4, as the Desk says it)");
       await shot(`choices-${w}`);
       if (AXE) {
         assert.deepEqual(await axe("#pill-top-left"), [], `the bar (${w})`);
@@ -416,7 +446,7 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     assert.equal(await js(`window.__copied[0]`), `${ORIGIN}/@tink/notes`);
     await openThought(1280, 800, { vis: "invite" });
     await click(await spot(".cs-link"));
-    assert.equal(await toast(), "Link copied. Others need a view link: make one under Invite.");
+    assert.equal(await toast(), "Link copied. Others need a view link: make one under Link only.");
     await click(await spot(".cs-chip"));
     await until(`!!document.querySelector('[data-k="new-view"]')`, "the view link's button");
     await click(await spot('[data-k="new-view"]'));
@@ -425,10 +455,10 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     await click(await spot(".cs-link"));
     assert.equal(await js(`window.__copied.pop()`), `${ORIGIN}/@tink/notes?k=view-secret`);
     assert.equal(await toast(), "View link copied. Whoever has it can read this thought.");
-    // More holds the same two rows, worded the same.
+    // DESIGN-17 section 4: the chip and 🔗 are the one place for them; More has neither.
     await click(await spotText("#phone-dock", "More"));
     const rows = await js<string[]>(`[...document.querySelectorAll("body > .menu button")].map((b) => b.textContent)`);
-    assert.ok(rows.includes("Who can see this…") && rows.includes("Copy link"), rows.join(", "));
+    assert.ok(!rows.includes("Who can see this…") && !rows.includes("Copy link"), rows.join(", "));
     assert.ok(!rows.some((r) => /^Share/.test(r)), "no Share row");
     await escape();
     // A member: the chip tells, it does not open.
@@ -488,43 +518,44 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     assert.deepEqual(errors, [], "no error on the page");
   });
 
-  it("5. every action the search held has a home", async () => {
+  it("5. every action has one home (DESIGN-17 section 4)", async () => {
     await openThought(1280, 800);
     await click(await spotText("#phone-dock", "More"));
     const more = await js<string[]>(`[...document.querySelectorAll("body > .menu button")].map((b) => b.textContent)`);
-    for (const r of ["Chat", "Re-tink a Tink here…", "File or link", "Voice note", "Sketch", "Box", "Redo", "Tidy", "Fit everything", "Who can see this…", "Copy link", "Keyboard shortcuts", "Light", "Dark", "System"]) assert.ok(more.includes(r), `More has ${r} (${more.join(", ")})`);
+    assert.ok(more.includes("Keyboard shortcuts"), `More has Keyboard shortcuts (${more.join(", ")})`);
+    // The Create row and keys make Tinks; the chip, 🔗 and the thought menu hold the rest; the slide-out has Theme, Docs and Connect AI.
+    for (const r of ["Chat", "Re-tink a Tink here…", "File or link", "Voice note", "Sketch", "Box", "Who can see this…", "Copy link", "Light", "Docs", "Connect AI", "Background"]) assert.ok(!more.includes(r), `More has no ${r} (${more.join(", ")})`);
     await escape();
     await click(await spot("#btn-field"));
     const menu = await js<string[]>(`[...document.querySelectorAll("body > .menu button")].map((b) => b.textContent)`);
-    for (const r of ["Who can see this…", "Portal to another thought…"]) assert.ok(menu.includes(r), `the thought menu has ${r} (${menu.join(", ")})`);
-    assert.equal(menu.includes("Rename"), false, "R3: a thought is known by its face, no Rename");
+    for (const r of ["Background", "Download", "Delete this thought…"]) assert.ok(menu.includes(r), `the thought menu has ${r} (${menu.join(", ")})`);
+    for (const r of ["Who can see this…", "Portal to another thought…", "Your thoughts", "About Tinking", "Light", "Rename"]) assert.ok(!menu.includes(r), `the thought menu has no ${r} (${menu.join(", ")})`);
     await escape();
-    assert.equal(await js(`!!document.getElementById("act-wire") && !!document.getElementById("act-lock") && !!document.getElementById("btn-fit") && !!document.getElementById("btn-install")`), true, "Wire, Lock, Fit and Connect AI");
-    assert.equal(await js(`!!document.getElementById("media-3d-tink-btn")`), true, "a .glb from File or link");
+    assert.equal(await js(`!!document.getElementById("card-action-bar") || !!document.getElementById("btn-install") || !!document.getElementById("media-3d-tink-btn") || !!document.getElementById("phone-more")`), false, "no floating bar, no Connect AI pill, no .glb row, no top ⋯");
   });
 
-  it("6. the mark opens the site's slide-out, loaded on the first press; without it, the mark goes home", async () => {
+  it("6. the avatar opens the site's slide-out, loaded on the first press; without it, the avatar goes home", async () => {
     for (const [w, h, phone] of SIZES) {
       state.menu = "ok";
       state.menuLoads = 0;
       await openThought(w, h, { phone });
       const press = (p: Pt) => (phone ? tap(p) : click(p));
       assert.equal(state.menuLoads, 0, "not loaded before the press");
-      assert.equal(await js(`document.getElementById("tink-btn").getAttribute("aria-label")`), "Menu");
-      await press(await spot("#tink-btn"));
+      assert.equal(await js(`document.querySelector("[data-tinking-avatar]").getAttribute("aria-label")`), "Menu");
+      await press(await spot("[data-tinking-avatar]"));
       await until(`!!document.querySelector("aside[data-standin]")`, "the slide-out");
       assert.equal(state.menuLoads, 1);
       assert.equal(await js(`!!document.querySelector(".chrome-menu, body > .menu")`), false, "no other menu");
       await key("Escape", "Escape", 27);
-      assert.equal(await js(`document.activeElement.id`), "tink-btn", "the focus comes back to the mark");
-      await press(await spot("#tink-btn"));
+      assert.equal(await js(`document.activeElement.hasAttribute("data-tinking-avatar")`), true, "the focus comes back to the avatar");
+      await press(await spot("[data-tinking-avatar]"));
       await until(`!!document.querySelector("aside[data-standin]")`, "the slide-out again");
       assert.equal(state.menuLoads, 1, "loaded once");
       await js(`window.TinkingMenu.close()`);
     }
     state.menu = "missing";
     await openThought(390, 844, { phone: true });
-    await tap(await spot("#tink-btn"));
+    await tap(await spot("[data-tinking-avatar]"));
     await until(`location.pathname === "/" && !!document.getElementById("home")`, "home");
     state.menu = "ok";
   });
@@ -533,7 +564,7 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     for (const [w, h] of [[1280, 800], [1024, 700]] as const) {
       await openThought(w, h);
       await click(await cardAt("b"));
-      await click(await spot("#act-edit"));
+      await click(await spotText("#phone-dock", "Edit"));
       await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
       await click(await spot("#studio-style"));
       await until(`!document.getElementById("style-sheet").hidden`, "the sheet");
@@ -560,5 +591,133 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
       await shot(`view-${w}${late ? "-late" : ""}`);
       assert.ok(seen >= 1, `a Tink is in sight (${seen})`);
     }
+  });
+
+  it("9. DESIGN-17 section 4: the top bar is avatar, ←, face ▾, chip, 🔗; the avatar's dot says how many; focus goes in that order", async () => {
+    for (const [w, h, phone] of SIZES) {
+      state.bell = 3;
+      await openThought(w, h, { phone });
+      await until(`document.querySelector("[data-tinking-avatar]")?.classList.contains("chrome-has-news")`, "the dot");
+      const seen = await js<string[]>(`[...document.querySelectorAll("#pill-top-left button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => b.hasAttribute("data-tinking-avatar") ? "avatar" : b.id === "btn-up" ? "←" : b.id === "btn-field" ? "face" : b.classList.contains("cs-chip") ? "chip" : b.classList.contains("cs-link") ? "🔗" : b.id === "btn-search" ? "Search" : b.textContent)`);
+      assert.deepEqual(seen, phone ? ["avatar", "←", "face", "chip", "🔗"] : ["avatar", "←", "face", "chip", "🔗", "Search"], `the top bar (${w})`);
+      assert.equal(await js(`document.querySelector("[data-tinking-avatar]").getAttribute("aria-label")`), "Menu, 3 new notifications");
+      assert.equal(await js(`document.querySelector("[data-tinking-avatar]").textContent`), "T", "the first letter without a picture");
+      // Each at finger size on a phone, all inside the screen, none over another.
+      const r = await js<number[][]>(`[...document.querySelectorAll("#pill-top-left button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.right, r.height, r.width]; })`);
+      for (const [l, rt, hh] of r) assert.ok(l! >= 0 && rt! <= w && hh! >= 44, `a top bar button at ${l}..${rt}, ${hh} high (${w})`);
+      for (let i = 1; i < r.length; i++) assert.ok(r[i]![0]! >= r[i - 1]![1]!, `no overlap (${w})`);
+      if (!phone) {
+        await js(`document.activeElement?.blur()`);
+        const order: string[] = [];
+        for (let i = 0; i < 6; i++) {
+          await key("Tab", "Tab", 9);
+          order.push(await js<string>(`(() => { const b = document.activeElement; return b.hasAttribute("data-tinking-avatar") ? "avatar" : b.id === "btn-up" ? "←" : b.id === "btn-field" ? "face" : b.classList.contains("cs-chip") ? "chip" : b.classList.contains("cs-link") ? "🔗" : b.id === "btn-search" ? "Search" : b.tagName; })()`));
+        }
+        assert.deepEqual(order, ["avatar", "←", "face", "chip", "🔗", "Search"], "the focus order");
+      }
+      await shot(`top-${w}`);
+    }
+    state.bell = 0;
+    assert.deepEqual(errors, [], "no error on the page");
+  });
+
+  it("10. DESIGN-17 section 4: every moved row is in its new place and does its thing; nothing is lost", async () => {
+    for (const [w, h, phone] of [SIZES[0], SIZES[1]]) {
+      await openThought(w, h, { phone });
+      const press = (p: Pt) => (phone ? tap(p) : click(p));
+      const rows = () => js<string[]>(`[...document.querySelectorAll("body > .menu button")].map((b) => b.textContent)`);
+      // The thought menu: the header (face, words, who can see it · how many Tinks · the computer), then its rows.
+      await press(await spot("#btn-field"));
+      await until(`!!document.querySelector("body > .menu .menu-head")`, "the thought menu's header");
+      assert.match(await js<string>(`document.querySelector(".menu-head").textContent`), /Alpha note.*Private · 3 Tinks · Needs your computer/);
+      assert.deepEqual((await rows()).filter((r) => !/computer/.test(r)), ["Background", "Download", "Delete this thought…"], `the thought menu (${w})`);
+      if (phone) {
+        const m = await js<number[]>(`(() => { const r = document.querySelector("body > .menu").getBoundingClientRect(); return [r.left, r.right, r.bottom]; })()`);
+        assert.deepEqual(m.map(Math.round), [0, w, h], "a bottom sheet on a phone");
+      } else assert.equal(await js(`Math.round(document.querySelector("body > .menu").getBoundingClientRect().width)`), 320, "a 320 px popover on a desk");
+      // Background › opens its own sheet; ‹ goes back.
+      await press(await spotText("body > .menu", "Background"));
+      await until(`!!document.querySelector("body > .menu .menu-backdrop")`, "the Background sheet");
+      await press(await spotText("body > .menu", "Background"));
+      await until(`!!document.querySelector("body > .menu .menu-head")`, "back to the menu");
+      // The runner line: tapped while nothing is connected, it says what to do.
+      await press(await spot(".menu-head .chrome-runner"));
+      assert.match(await toast(), /tinking runner on/);
+      // More: the counts, then what the bars do not show; no account rows, Theme, Docs, New rows or sharing.
+      await press(await spotText("#phone-dock", "More"));
+      const more = await rows();
+      assert.deepEqual(more, phone ? ["Redo", "Tidy", "Fit everything"] : ["Keyboard shortcuts"], `More (${w})`);
+      await escape();
+      // A Tink's ⋯: no Style, no Adopt; its link is here.
+      await press(await cardAt("a"));
+      if (phone) await tap(await spot("#phone-row button[aria-label='More for this Tink']"));
+      else await click(await spotText("#phone-dock", "More"));
+      const tink = await rows();
+      for (const r of ["Duplicate", "Re-tink…", "Copy link to this Tink", "Copy text", "Lock"]) assert.ok(tink.includes(r), `${r} in the Tink's ⋯ (${tink})`);
+      for (const r of ["Style", "Adopt", "Its story"]) assert.ok(!tink.includes(r), `no ${r} in the Tink's ⋯ (${tink})`);
+      await escape();
+      // Portal is a kind: Create's ⋯ opens the slash list, where it is.
+      await press(await spot("#canvas-viewport"));
+      await press(await spotText("#phone-dock", "Create"));
+      if (!phone) await click(await spotText("#phone-types", "⋯"));
+      else await tap(await spotText("#phone-types", "⋯"));
+      await until(`[...document.querySelectorAll(".slash-menu *")].some((e) => e.children.length === 0 && e.textContent.trim().replace("/", "").startsWith("portal"))`, "Portal in the slash list");
+      await escape();
+      await escape();
+      if (phone) assert.ok((await js<string[]>(`[...document.querySelectorAll("#phone-types button")].map((b) => b.textContent)`)).includes("Box"), "a phone's Box is a kind");
+    }
+    assert.deepEqual(errors, [], "no error on the page");
+  });
+
+  it("11. Story's row and Its story show only when the service says Story is there, and open its scrubber", async () => {
+    state.story = true;
+    state.storyOpened = [];
+    await openThought(1280, 800);
+    await until(`window.__tinkingChrome?.thoughts().length > 0`, "chrome.ts and who is signed in");
+    await click(await spot("#btn-field"));
+    await until(`[...document.querySelectorAll("body > .menu button")].some((b) => b.textContent === "Story")`, "Story in the thought menu");
+    await click(await spotText("body > .menu", "Story"));
+    await click(await cardAt("b"));
+    await click(await spotText("#phone-dock", "More"));
+    await click(await spotText("body > .menu", "Its story"));
+    const t0 = Date.now();
+    while (state.storyOpened.length < 2 && Date.now() - t0 < 5000) await sleep(100);
+    assert.deepEqual(state.storyOpened, [{ handle: "tink", field: "notes" }, { handle: "tink", field: "notes", cardId: "b" }]);
+    state.story = false;
+  });
+
+  it("12. Invite by name: the service's element sits under the people who can edit, at every visibility; its change reloads them; without it the dialog is as it was", async () => {
+    const people = `[...document.querySelectorAll("dialog.chrome-share .dialog-label")].some((e) => e.textContent.startsWith("People who can edit"))`;
+    // No element from the service: a public thought with nobody else has no people part, and nothing empty.
+    state.invite = "missing";
+    state.members = [];
+    await openThought(1280, 800, { vis: "public" });
+    await click(await spot(".cs-chip"));
+    await until(`!!document.querySelector("dialog.chrome-share[open] .chrome-opt")`, "the choices");
+    await sleep(600);
+    assert.equal(await js(people), false, "no people part without the element");
+    assert.equal(await js(`[...document.querySelectorAll("dialog.chrome-share tinking-invite")].filter((e) => e.getBoundingClientRect().height > 0).length`), 0, "no empty gap");
+    // The element served: under the people, for the owner, at Public, Private and Link only alike.
+    state.invite = "ok";
+    for (const [w, h, phone] of SIZES) {
+      for (const vis of ["public", "private", "invite"] as const) {
+        state.members = [];
+        await openThought(w, h, { phone, vis });
+        await (phone ? tap : click)(await spot(".cs-chip"));
+        await until(`!!document.querySelector("dialog.chrome-share[open] tinking-invite button")`, `the element (${vis}, ${w})`);
+        assert.equal(await js(people), true, `beside the people who can edit (${vis})`);
+        assert.equal(await js(`document.querySelector("dialog.chrome-share tinking-invite button").textContent`), "Invite @bo (tink/notes)", "it is told whose thought");
+        assert.equal(await js(`document.querySelector("dialog.chrome-share tinking-invite").previousElementSibling.classList.contains("chrome-members")`), true, "right under the list");
+        if (vis === "public") await shot(`invite-${w}`);
+      }
+      // Its change: /share is read again and the list shows the new person.
+      const reads = state.shareReads;
+      await (phone ? tap : click)(await spot("dialog.chrome-share tinking-invite button"));
+      await until(`[...document.querySelectorAll("dialog.chrome-share .chrome-member-n")].some((e) => e.textContent === "@bo")`, "@bo listed");
+      assert.ok(state.shareReads > reads, "read again");
+    }
+    state.invite = "missing";
+    state.members = [];
+    assert.deepEqual(errors, [], "no error on the page");
   });
 });

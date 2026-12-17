@@ -12,20 +12,21 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
+import { needBrowser } from "./support/loud-skip.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const PORT = Number(process.env.DEEPER_PORT) || 7962;
 const CDP_PORT = PORT + 1;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const SHOTS = process.env.DEEPER_SHOTS || "";
-const BROWSER = [
+const BROWSER = needBrowser([
   process.env.TINKING_TEST_BROWSER || "",
   "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/chromium",
   "/usr/bin/google-chrome",
-].find((p) => p && fs.existsSync(p));
+].find((p) => p && fs.existsSync(p)), import.meta.url);
 
 const note = (id: string, x: number, y: number, text: string) => ({ id, x, y, w: 240, h: 90, text, color: "paper", boxId: null });
 const FIELDS: Record<string, unknown> = {
@@ -242,7 +243,8 @@ describe("every Tink is a Tink: the anchor, Go deeper and Open, in a browser", {
     assert.equal((await js<string[]>(MENU_ROWS)).includes("Rename"), false, "a thought is known by its face: no Rename (R3)");
     await noFieldWord("the menu of the thought");
     await away();
-    await press(await spot("#pill-top-left", "⋯"));
+    // DESIGN-17 section 4: More is the dock's, not a ⋯ in the top bar.
+    await press(await spot("#phone-dock", "More"));
     await until(`!!document.querySelector("body > .menu")`, "More");
     await noFieldWord("More");
     await away();

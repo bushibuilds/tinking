@@ -9,7 +9,7 @@ import { arrowNav, h } from "./kit.js";
 export const PHONE = "(pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px)";
 
 type Rect = { x: number; y: number; w: number; h: number };
-export type Kind = "chat" | "pull" | "file" | "voice" | "sketch" | "more";
+export type Kind = "chat" | "pull" | "file" | "voice" | "sketch" | "box" | "more";
 export interface PhoneState {
   sel: ReadonlySet<string>;
   box: string | null;
@@ -74,6 +74,9 @@ const btn = (cls: string, text: string, label?: string) => {
   return b;
 };
 
+/** The key named in titles: ⌘ on a Mac, Ctrl elsewhere. */
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
+
 export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElement | null): Dock {
   const q = window.matchMedia(PHONE);
   const root = document.documentElement;
@@ -92,12 +95,8 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   const rowMore = row.appendChild(btn("btn", "⋯", "More for this Tink"));
   // A drag from the handle is a drag from a port (app.ts starts the wire); the dock's Wire is its button.
   const handle = h("div", { id: "phone-handle", "data-port-handle": "", "aria-hidden": "true" }, h("i"));
-  const more = btn("btn", "⋯", "More");
-  more.title = "More";
-  more.id = "phone-more";
-  more.setAttribute("aria-haspopup", "true");
-  more.setAttribute("aria-expanded", "false");
-  const KINDS = [["chat", "Chat"], ["pull", "Re-tink"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch"], ["more", "⋯"]] as const;
+  // Box is here on a phone too: More makes nothing (DESIGN-17 section 4), and a phone has no B key.
+  const KINDS = [["chat", "Chat"], ["pull", "Re-tink"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch"], ["box", "Box"], ["more", "⋯"]] as const;
   // The text box keeps the focus, so the keyboard stays up while a kind is chosen.
   const keepKeys = (b: HTMLElement) => (b.addEventListener("pointerdown", (e) => e.preventDefault()), b);
   // A phone's while a new Tink is written (Tink marked: the kind it is now); a pointer's when Create is pressed.
@@ -143,7 +142,6 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   // After the Field in the page: Tab goes top bar, Field, dock.
   viewport.after(dock, hint, colors, types, row);
   viewport.append(handle);
-  topBar?.append(more);
 
   let multi = false;
   /** A pointer pressed Create: the kinds stand over the dock until one is chosen (or Escape). */
@@ -259,7 +257,6 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     document.addEventListener("keydown", esc, true);
     if (focus) m.querySelector<HTMLElement>(".menu-row, .seg-btn")?.focus({ preventScroll: true });
   }
-  more.addEventListener("click", () => openMenu("", more, "More"));
   rowMore.setAttribute("aria-haspopup", "true");
   rowMore.addEventListener("click", () => openMenu(one, rowMore, "This Tink"));
   rowRun.addEventListener("click", () => app.act("run", [one]));
@@ -311,9 +308,9 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     if (mode === "n") fill([
       ["Create", () => ((creating = !creating), sync(), creating && types.querySelector("button")?.focus()), creating ? "px" : "pu", "New Tink, chat, file, voice, sketch or box (N for a Tink)"],
       ["Run", st.runAll ? say(st.runAll) : () => app.act("runAll", []), st.runAll ? "o" : "", "Run every Tink that is ready or out of date"],
-      ["Undo", () => app.act("undo", []), "", "Undo (Cmd Z)"],
-      ["Redo", st.redo ? () => app.act("redo", []) : say("Nothing to redo"), st.redo ? "" : "o", "Redo (Cmd Shift Z)"],
-      ["Tidy", () => app.act("tidy", []), "", "Tidy spacing (Shift T). Shift-click for a full re-layout"],
+      ["Undo", () => app.act("undo", []), "", `Undo (${MOD} Z)`],
+      ["Redo", st.redo ? () => app.act("redo", []) : say("Nothing to redo"), st.redo ? "" : "o", `Redo (${MOD} Shift Z)`],
+      ["Tidy", () => app.act("tidy", []), "", "Tidy spacing (Shift T)"],
       ["More", moreAt(""), "m"],
     ]);
     else if (mode === "t" || mode === "m") {
@@ -321,7 +318,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
       const pick = say("Select one Tink for this.");
       fill([
         ["Edit", many ? pick : () => app.act("edit", ids), many ? "po" : "p", "Edit (Enter)"],
-        ["Run", noRun ? say(noRun) : () => app.act("run", ids), noRun ? "o" : "", "Run (Cmd Enter)"],
+        ["Run", noRun ? say(noRun) : () => app.act("run", ids), noRun ? "o" : "", "Run"],
         many ? ["Colour", paint, showColors ? "x" : "u"] : ["Style", (b) => app.act("style", ids, b), "", "Colour, font, size and the rest"],
         ["Wire", many ? pick : () => app.act("wire", ids), many ? "o" : st.wiring ? "x" : "u", "Wire it to another Tink"],
         ["Delete", () => app.act("delete", ids), "d", "Delete (Delete or Backspace)"],
@@ -365,9 +362,10 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
           ["Edit", many ? pick : () => app.act("edit", ids), many ? "po" : "p"],
           ["Wire", many ? pick : () => app.act("wire", ids), many ? "o" : st.wiring ? "x" : "u"],
           ["Run", noRun ? say(noRun) : () => app.act("run", ids), noRun ? "o" : ""],
-          ["Attach", many ? pick : () => app.act("attach", ids), many ? "o" : ""],
           many ? ["Colour", () => ((showColors = !showColors), sync()), showColors ? "x" : "u"] : ["Style", (b) => app.act("style", ids, b)],
           ["Delete", () => app.act("delete", ids), "d"],
+          // The one More (DESIGN-17 section 4: no ⋯ in the top bar): this Tink's rows head it, Add a file among them.
+          ["More", () => openMenu(many ? "" : one, slots[5]!, many ? "More" : "This Tink"), "m"],
         ]);
       } else if (mode === "b") fill([["Rename", () => app.act("rename", [st.box!]), "p"], ["Colour", () => ((showColors = !showColors), sync()), showColors ? "x" : "u"], lockSlot(st.box!), ["Delete", () => app.act("delete", [st.box!]), "d"]]);
       else if (mode === "w") fill([[`Kind: ${app.wireKind(st.wire!)}`, () => app.act("kind", [st.wire!]), "p"], ["Reverse", () => app.act("reverse", [st.wire!])], ["Delete", () => app.act("delete", [st.wire!]), "d"]]);

@@ -24,10 +24,10 @@ describe("the old pages are gone from the app", () => {
     assert.doesNotMatch(w, /"not shared"|made when you step through/);
   });
 
-  it("the shared view's missing line and Tink go to the Collective", () => {
+  it("the shared view's missing line goes to the Collective (its link page has the menu and back: DESIGN-17 section 4)", () => {
     const v = read("src/ui/view.ts");
     assert.match(v, /h\("a", \{ href: "\/", target: "_top", text: "Go to the Collective" \}\)/);
-    assert.match(v, /class: "tink-btn brand-link", href: "\/", target: "_top", "aria-label": "The Collective"/);
+    assert.doesNotMatch(v, /tink-btn|brand-link/);
   });
 
   it("people read thought, not Field, in the engine's answers", () => {

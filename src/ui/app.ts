@@ -95,7 +95,6 @@ import {
 import { FieldTransport, type SyncPayload } from "./transport.js";
 import { openInstallDialog } from "./install.js";
 import type { PublishApi } from "./publish.js";
-import { nextTinkState, tinkStateFor, type TinkMood } from "./tink.js";
 import {
   VoiceNoteRecorder,
   computeAudioWaveform,
@@ -144,6 +143,8 @@ const dropOverlay = document.getElementById("drop-overlay") as HTMLElement;
 const btnField = document.getElementById("btn-field") as HTMLButtonElement;
 const btnUp = document.getElementById("btn-up") as HTMLButtonElement;
 const btnSearch = document.getElementById("btn-search") as HTMLButtonElement;
+/** The key named in titles and the shortcuts list: ⌘ on a Mac, Ctrl elsewhere. */
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 const presenceChips = document.getElementById("presence-chips") as HTMLElement;
 const btnZoomOut = document.getElementById("btn-zoom-out") as HTMLButtonElement;
 const btnZoomIn = document.getElementById("btn-zoom-in") as HTMLButtonElement;
@@ -152,19 +153,6 @@ const zoomReadout = document.getElementById("zoom-readout") as HTMLElement;
 
 const focusBanner = document.getElementById("focus-banner") as HTMLElement;
 const btnExitFocus = document.getElementById("btn-exit-focus") as HTMLButtonElement;
-
-// Floating Touch Quick-Action Bar
-const cardActionBar = document.getElementById("card-action-bar") as HTMLElement;
-const actEdit = document.getElementById("act-edit") as HTMLButtonElement;
-const actWire = document.getElementById("act-wire") as HTMLButtonElement;
-const actFrame = document.getElementById("act-frame") as HTMLButtonElement | null;
-const actAutoplay = document.getElementById("act-autoplay") as HTMLButtonElement | null;
-const actAttach = document.getElementById("act-attach") as HTMLButtonElement;
-const actStyle = document.getElementById("act-style") as HTMLButtonElement;
-const actLock = document.getElementById("act-lock") as HTMLButtonElement;
-const actAdopt = document.getElementById("act-adopt") as HTMLButtonElement;
-const actRun = document.getElementById("act-run") as HTMLButtonElement;
-const actDelete = document.getElementById("act-delete") as HTMLButtonElement;
 
 // Studio
 const studioPopover = document.getElementById("studio-popover") as HTMLElement;
@@ -197,7 +185,6 @@ const mediaDialogTitle = document.getElementById("media-dialog-title") as HTMLEl
 const mediaDialogClose = document.getElementById("media-dialog-close") as HTMLButtonElement;
 const mediaFileInput = document.getElementById("media-file-input") as HTMLInputElement;
 const mediaVoiceBtn = document.getElementById("media-voice-btn") as HTMLButtonElement | null;
-const media3dTinkBtn = document.getElementById("media-3d-tink-btn") as HTMLButtonElement | null;
 const mediaAppleNotesBtn = document.getElementById("media-apple-notes-btn") as HTMLButtonElement | null;
 const mediaUrlInput = document.getElementById("media-url-input") as HTMLInputElement;
 const mediaUrlSubmit = document.getElementById("media-url-submit") as HTMLButtonElement;
@@ -1265,15 +1252,7 @@ const renderHandlers: RenderHandlers = {
       .then(() => showToast(`Ran: ${command}`))
       .catch((e) => showToast(String(e)));
   },
-  onDeleteBox(boxId) {
-    if (selectedBoxId === boxId) selectedBoxId = null;
-    optimisticRemoveBox(boxId);
-    renderAll();
-    void transport
-      .sync(withClientRev({ action: "delete_box", field: currentField, boxId }))
-      .then(() => showToast("Box deleted"))
-      .catch((e) => showToast(String(e)));
-  },
+
   onSetBox(boxId, patch) {
     const box = spatialIndex.boxById.get(boxId);
     if (box) {
@@ -1812,7 +1791,6 @@ function makeAnchor(card: Card): void {
 function updateHudActions(): void {
   renderPresence(presenceChips, snapshot.presence || []);
 
-  setTinkState(tinkStateFor(snapshot));
   runAllWhy = snapshot.doc.cards.some((c) => { const k = snapshot.parsed[c.id]?.kind; return k && k !== "idea" && k !== "result"; }) ? "" : "Nothing here can run yet: start a Tink with a / command to make it do something.";
   const activeCount = snapshot.activeDispatches?.length ?? 0;
 
@@ -1858,78 +1836,9 @@ function grouped(writes: Promise<unknown>[]): void {
   const before = snapshot.doc.revision ?? 0;
   if (writes.length > 1) void Promise.allSettled(writes).then(() => undoGroups.push({ n: writes.length, before, after: snapshot.doc.revision ?? 0 }));
 }
+/** The dock is the one selection bar (desk and phone): it follows the selection. */
 function positionCardActionBar(): void {
   dock?.sync();
-  if (dock?.on()) return cardActionBar.classList.remove("open");
-  if (
-    selectedCardIds.size !== 1 ||
-    studioOpen ||
-    focusedCardId ||
-    activeDrag ||
-    selectedWireId
-  ) {
-    cardActionBar.classList.remove("open");
-    return;
-  }
-
-  const id = [...selectedCardIds][0];
-  const card = spatialIndex.cardById.get(id);
-  if (!card) {
-    cardActionBar.classList.remove("open");
-    return;
-  }
-
-  const trust = snapshot.cardTrust[card.id];
-  const isProposal = trust === "proposal" || trust === "changed_since_adopted";
-  actAdopt.classList.toggle("hidden", !isProposal || Boolean(__SITE__ && LIVE && liveInfo.role === "collab"));
-  actLock.textContent = card.locked ? "Unlock" : "Lock";
-
-  const parsed = snapshot.parsed[card.id];
-  const hasMedia = isImageTink(card, parsed);
-  if (actFrame) {
-    actFrame.classList.toggle("hidden", !hasMedia);
-    if (hasMedia) {
-      const showingCard = !isFramelessImageTink(card, parsed);
-      const isVid = hasVideoMedia(card);
-      const is3d = has3dModelMedia(card);
-      const noun = isVid ? "video" : is3d ? "3D model" : "image";
-      actFrame.textContent = showingCard ? (isVid ? "Video only" : is3d ? "3D only" : "Image only") : "Show Tink";
-      actFrame.title = showingCard
-        ? `Hide the Tink card and show just the ${noun} on the board`
-        : `Show the Tink card around this ${noun}`;
-    }
-  }
-  if (actAutoplay) {
-    // A Tink that plays a video with controls gets the switch. A GIF has none, so it gets none.
-    const hasVideo = Boolean(getMountedCardEl(card.id)?.querySelector("video[controls]"));
-    const on = Boolean(card.meta?.videoAutoplay);
-    actAutoplay.classList.toggle("hidden", !hasVideo);
-    actAutoplay.classList.toggle("primary", on);
-    actAutoplay.setAttribute("aria-pressed", String(on));
-    actAutoplay.title = on ? "Plays by itself, muted, on a loop. Press to stop." : "Play by itself, muted, on a loop";
-  }
-
-  const cardH = measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H;
-  const topLeft = worldToScreen(card.x, card.y);
-  const bottomLeft = worldToScreen(card.x, card.y + cardH);
-
-  cardActionBar.classList.add("open");
-  const barW = cardActionBar.offsetWidth || 320;
-  const barH = cardActionBar.offsetHeight || 46;
-  const vw = window.innerWidth;
-  const vh = window.innerHeight - kbHidden();
-
-  const topPillBottom = document.getElementById("pill-top-left")?.getBoundingClientRect().bottom ?? 52;
-  const minTop = Math.max(58, Math.round(topPillBottom + 8));
-  const left = clamp(topLeft.x, 10, Math.max(10, vw - barW - 10));
-  const preferTop = topLeft.y - barH - 10;
-  const top =
-    preferTop >= minTop
-      ? preferTop
-      : clamp(bottomLeft.y + 10, minTop, Math.max(minTop, vh - barH - 64));
-
-  cardActionBar.style.left = `${left}px`;
-  cardActionBar.style.top = `${top}px`;
 }
 
 function buildRenderState(
@@ -3799,20 +3708,29 @@ function drawInkSel(): void {
   drawInkSelection(inkLayer, b, camera.zoom, d?.mode === "box" ? d.now : null);
   if (!b || d || (__SITE__ && viewing)) return void inkBar?.remove();
   if (!inkBar) {
-    inkBar = h("div", { class: "ink-bar", role: "toolbar", "aria-label": "Drawing" },
-      ...FIELD_INK_COLORS.map((c) => {
-        const sw = h("button", { type: "button", class: "fw-sketch-swatch", "data-ink": c, "aria-label": `Colour ${c}` });
-        if (c !== "#1e1e1c") sw.style.background = c;
-        sw.addEventListener("click", () => putInk(selInk().map((x) => ({ ...x, c }))));
-        return sw;
-      }),
-      h("button", { type: "button", class: "fw-sketch-btn", text: "Copy", title: "Copy (⌘D)" }),
-      h("button", { type: "button", class: "fw-sketch-btn", text: "Delete", title: "Delete" }));
-    inkBar.addEventListener("pointerdown", (e) => e.stopPropagation());
-    const [copy, del] = inkBar.querySelectorAll<HTMLButtonElement>(".fw-sketch-btn");
-    copy!.addEventListener("click", copyInk);
-    del!.addEventListener("click", deleteSelection);
+    // A phone has room for one calm row at finger size: its colour (tap: the six colours in its place), Copy, Delete.
+    const bar = h("div", { class: "ink-bar", role: "toolbar", "aria-label": "Drawing" });
+    const col = h("button", { type: "button", class: "fw-sketch-swatch ink-col", "aria-label": "Colour", "aria-expanded": "false" });
+    const pick = (on: boolean) => (bar.classList.toggle("pick", on), col.setAttribute("aria-expanded", String(on)), drawInkSel());
+    col.addEventListener("click", () => pick(true));
+    bar.append(col, ...FIELD_INK_COLORS.map((c) => {
+      const sw = h("button", { type: "button", class: "fw-sketch-swatch", "data-ink": c, "aria-label": `Colour ${c}` });
+      if (c !== "#1e1e1c") sw.style.background = c;
+      sw.addEventListener("click", () => (putInk(selInk().map((x) => ({ ...x, c }))), pick(false)));
+      return sw;
+    }));
+    const copy = h("button", { type: "button", class: "fw-sketch-btn", text: "Copy", title: `Copy (${MOD} D)` });
+    const del = h("button", { type: "button", class: "fw-sketch-btn", text: "Delete", title: "Delete" });
+    copy.addEventListener("click", copyInk);
+    del.addEventListener("click", deleteSelection);
+    bar.append(copy, del);
+    bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+    inkBar = bar;
   }
+  const c0 = selInk()[0]?.c ?? "#1e1e1c";
+  const col = inkBar.querySelector<HTMLElement>(".ink-col")!;
+  col.dataset.ink = c0;
+  col.style.background = c0 === "#1e1e1c" ? "" : c0;
   if (!inkBar.isConnected) viewport.append(inkBar);
   // Above the frame, inside the screen; below it when there is no room above.
   const vw = viewport.clientWidth, bw = inkBar.offsetWidth, bh = inkBar.offsetHeight, top = camera.y + b.y * camera.zoom - bh - 14;
@@ -4127,7 +4045,6 @@ function setWireConnectMode(on: boolean): void {
     tapWireFromSide = undefined;
   }
   viewport.classList.toggle("mode-wire", on || Boolean(tapWireFromId));
-  actWire.classList.toggle("primary", on || Boolean(tapWireFromId));
   positionCardActionBar();
 }
 
@@ -6028,14 +5945,16 @@ function getSingleSelectedCard(): Card | null {
   return spatialIndex.cardById.get(id) ?? null;
 }
 
-actEdit.addEventListener("click", () => {
+/** Edit the one selected Tink (a terminal opens in focus). */
+function editSelected(): void {
   const card = getSingleSelectedCard();
   if (!card) return;
   if (snapshot.parsed[card.id]?.kind === "shell") enterFocusMode(card);
   else openStudioForExistingCard(card);
-});
+}
 
-actWire.addEventListener("click", () => {
+/** Wire from the one selected Tink: the next Tink tapped (or a port dragged to) is the other end. */
+function wireSelected(): void {
   const card = getSingleSelectedCard();
   if (!card) return;
   if (tapWireFromId === card.id) {
@@ -6046,41 +5965,18 @@ actWire.addEventListener("click", () => {
   tapWireFromSide = undefined;
   setWireConnectMode(true);
   if (!dock) showToast(coarse() ? "Tap the Tink to connect to." : "Click or drag any side circle on a target Tink to connect →");
-});
+}
 
-actFrame?.addEventListener("click", () => {
-  const card = getSingleSelectedCard();
-  if (card) renderHandlers.onToggleImageFrame?.(card);
-});
-
-actAutoplay?.addEventListener("click", () => {
-  const card = getSingleSelectedCard();
-  if (!card) return;
+/** A video Tink plays by itself (muted, on a loop), or stops doing so. */
+function toggleAutoplay(card: Card): void {
   const videoAutoplay = !card.meta?.videoAutoplay;
   card.meta = { ...(card.meta ?? {}), videoAutoplay };
   saveLocalCache(snapshot);
   renderAll();
   void transport
-    .sync(
-      withClientRev({
-        action: "put_card",
-        field: currentField,
-        card: { id: card.id, text: card.text, color: card.color, meta: { videoAutoplay } },
-      }),
-    )
+    .sync(withClientRev({ action: "put_card", field: currentField, card: { id: card.id, text: card.text, color: card.color, meta: { videoAutoplay } } }))
     .catch((e) => showToast(String(e)));
-});
-
-actAttach.addEventListener("click", () => {
-  const card = getSingleSelectedCard();
-  if (card) openMediaDialog(card.id);
-});
-
-actLock.addEventListener("click", lockSelected);
-actStyle.addEventListener("click", () => {
-  const card = getSingleSelectedCard();
-  if (card) openStyle(cardStyle(card.id, actStyle), actStyle);
-});
+}
 
 function paintCards(cards: Card[], color: CardColor): void {
   grouped(cards.map((card) => {
@@ -6092,33 +5988,6 @@ function paintCards(cards: Card[], color: CardColor): void {
   saveLocalCache(snapshot);
   renderAll();
 }
-
-actAdopt.addEventListener("click", () => {
-  const card = getSingleSelectedCard();
-  if (card) renderHandlers.onAdoptCard(card);
-});
-
-actRun.addEventListener("click", () => {
-  const card = getSingleSelectedCard();
-  if (!card) return;
-  if (__SITE__ && needsComputer(card.id)) return openInstallDialog();
-  void transport
-    .run(currentField, card.id)
-    .then(() => showToast(`Ran ${card.id}`))
-    .catch((e) => showToast(String(e)));
-});
-
-actDelete.addEventListener("click", () => {
-  const card = getSingleSelectedCard();
-  if (!card) return;
-  selectedCardIds.delete(card.id);
-  optimisticRemoveCards([card.id]);
-  renderAll();
-  void transport
-    .sync(withClientRev({ action: "delete_card", field: currentField, cardId: card.id }))
-    .then(() => showToast("Tink deleted"))
-    .catch((e) => showToast(String(e)));
-});
 
 // ---- Media / Lightbox / Doc Dialog Events ----
 /** File or link: onto the one selected Tink, else a Tink of its own. */
@@ -6850,10 +6719,6 @@ function landWhenHere(id: string, at: { x: number; y: number }, retink?: string,
   startPlacing(id, { ...(retink ? { retink } : {}), back: () => {} });
 }
 
-media3dTinkBtn?.addEventListener("click", () => {
-  void drop3dTinkMascot(mediaTargetCardId);
-});
-
 let appleNotesDialogEl: HTMLDialogElement | null = null;
 
 async function hydrateCardFromMacAppleNote(cardId: string, query: string): Promise<void> {
@@ -7206,9 +7071,9 @@ function openAppleNotesDialog(
   void loadList("");
 }
 
-mediaAppleNotesBtn?.addEventListener("click", () => {
-  openAppleNotesDialog(mediaTargetCardId);
-});
+// Apple Notes needs the Mac's own notes: the local app only (DESIGN-17 section 4).
+if (__SITE__) mediaAppleNotesBtn?.remove();
+else mediaAppleNotesBtn?.addEventListener("click", () => openAppleNotesDialog(mediaTargetCardId));
 
 /** Box: the next drag on the Field draws one (the dock's line says so, with Cancel). */
 function toggleBoxDraw(): void {
@@ -8070,6 +7935,8 @@ function applyTheme(t: ThemePref, save = true): void {
 darkQuery.addEventListener("change", () => {
   if (themePref() === "system" && transport.mode !== "mcp") applyTheme("system", false);
 });
+// The slide-out's Theme (the service's /assets/menu.js) is the one control on tinking.app: the page follows it.
+if (__SITE__) window.addEventListener("tinking:theme", (e) => applyTheme((e as CustomEvent<ThemePref>).detail, false));
 
 // ---- The Field's backdrop (solid colour or uploaded image, no dots) ----
 let shownBackdropSig = "";
@@ -8294,7 +8161,7 @@ function openFieldMenu(): void {
   }
   closePopover();
   const fields = allFields();
-  const menu = h("div", { class: "menu", role: "group", "aria-label": "Menu of this thought" });
+  const menu = h("div", { class: "menu field-menu", role: "group", "aria-label": "Menu of this thought" });
   const list = h("div", { class: "menu-list" });
   // Each thought by its anchor's face (the faces come a moment later; the list is drawn again then).
   const renderList = (q: string) => {
@@ -8314,38 +8181,59 @@ function openFieldMenu(): void {
     if (thoughtFaces && shown.length === 0) list.append(h("div", { class: "menu-empty", text: "No thought with those words" }));
   };
   let filter: HTMLInputElement | null = null;
+  let findBox: HTMLElement | null = null;
   if (fields.length > 8) {
     filter = h("input", { class: "menu-filter", type: "search", placeholder: "Find a thought", "aria-label": "Find a thought" });
     filter.addEventListener("input", () => renderList(filter!.value.trim().toLowerCase()));
-    menu.append(clearable(filter));
+    findBox = clearable(filter);
   }
   renderList("");
   if (!(__SITE__ && LIVE)) void loadFaces().then(() => fieldMenu === menu && renderList(filter?.value.trim().toLowerCase() ?? ""));
-  const title = thoughtTitle();
-  // A live Field (tinking.app): who can open it, and the owner's Fields, instead of the browser's own rows.
   const sep = () => h("div", { class: "menu-sep", role: "separator" });
-  // A member's page: only what a member may do (sharing, rename, delete and the backdrop are the owner's).
-  menu.append(
-    ...(__SITE__ && LIVE ? [] : [...(__SITE__ && window.__tinkingChrome ? window.__tinkingChrome.accountRows(closeFieldMenu) : []), list, menuRow("New thought", () => void newField()), menuRow("Portal to another thought…", () => void createFieldPortalCard()), sep()]),
-    h("div", { class: "menu-label", text: __SITE__ && LIVE && isMember() ? `This thought: ${title}, shared with you by @${LIVE.h}` : `This thought: ${title}` }),
-    ...(__SITE__ && LIVE ? (isMember() ? [] : [shareRow(), menuRow("Portal to another thought…", () => void createFieldPortalCard())]) : [menuRow("Duplicate", () => void duplicateField())]),
-    ...(__SITE__ && !LIVE && window.__tinkingChrome ? window.__tinkingChrome.keepRows(closeFieldMenu) : []),
+  const chrome = __SITE__ && LIVE ? window.__tinkingChrome : undefined;
+  // A member's page: only what a member may do (the backdrop and Delete are the owner's).
+  const owns = !(__SITE__ && LIVE && isMember());
+  // The header (DESIGN-17 section 4, mockup 6b): the face, its words, who can see it · how many Tinks · the computer.
+  const face = thoughtFace();
+  const n = snapshot.doc.cards.length;
+  const where = __SITE__ && LIVE
+    ? (isMember() ? `@${LIVE.h}'s thought` : liveInfo.visibility === "public" ? "Public" : liveInfo.visibility === "invite" ? "Link only" : "Private")
+    : __SITE__ ? "In this browser" : "On this computer";
+  const runs = chrome?.runner(closeFieldMenu);
+  const meta = h("p", { class: "menu-head-m" }, `${where} · ${n} ${n === 1 ? "Tink" : "Tinks"}`, ...(runs ? [" · ", runs] : []));
+  // Background ›: its colours and picture on a sheet of their own, ‹ back to the menu.
+  const rows: HTMLElement[] = [];
+  const bg = h("button", { type: "button", class: "menu-row menu-sub", text: "Background" });
+  bg.addEventListener("click", () => {
+    const back = h("button", { type: "button", class: "menu-row menu-back", text: "Background" });
+    back.addEventListener("click", () => (menu.replaceChildren(...rows), bg.focus()));
+    menu.replaceChildren(back, backdropRow(closeFieldMenu));
+    back.focus();
+  });
+  rows.push(
+    h("div", { class: "menu-head" }, faceEl(face, faceSrc(face), "tk-face menu-head-f"), meta),
+    ...(chrome?.storyRow?.(closeFieldMenu) ?? []),
+    ...(owns ? [bg] : []),
     menuRow("Download", () => downloadField()),
-    ...publishRows(),
-    ...(__SITE__ && LIVE && isMember() ? [] : [menuRow("Delete", () => void deleteField(), "danger"), backdropRow(closeFieldMenu)]),
-    sep(),
-    ...(__SITE__ && LIVE
-      ? [menuRow("Your thoughts", () => withChrome((c) => c.openFields()))]
-      : [menuRow("Open a file…", openFieldFile), ...(__SITE__ ? [menuRow("Restore the hello thought", () => void restoreHello())] : [])]),
-    sep(),
-    menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
-    sep(),
+    ...(__SITE__ && LIVE ? [] : [
+      sep(),
+      ...(__SITE__ && window.__tinkingChrome ? window.__tinkingChrome.accountRows(closeFieldMenu) : []),
+      ...(findBox ? [findBox] : []),
+      list,
+      menuRow("New thought", () => void newField()),
+      menuRow("Duplicate", () => void duplicateField()),
+      menuRow("Open a file…", openFieldFile),
+      ...publishRows(),
+      ...(__SITE__ && window.__tinkingChrome ? window.__tinkingChrome.keepRows(closeFieldMenu) : []),
+      ...(__SITE__ ? [menuRow("Restore the hello thought", () => void restoreHello())] : []),
+    ]),
+    ...(owns ? [sep(), menuRow("Delete this thought…", () => void deleteField(), "danger")] : []),
     h("p", {
       class: "menu-foot",
       text: __SITE__ && LIVE ? `Saved at ${location.host} as you work.` : __SITE__ ? "Saved in this browser only. Download to keep a copy." : "Saved on this computer in ~/.tinking.",
     }),
-    ...(__SITE__ && !LIVE ? [menuRow("About Tinking", () => window.location.assign(__SITE_ABOUT__))] : []),
   );
+  menu.replaceChildren(...rows);
   menu.addEventListener("keydown", (e) => {
     if (arrowNav(menu, ".menu-row, .seg-btn, .menu-filter", e)) return;
     if (e.key === "Escape") {
@@ -8379,10 +8267,6 @@ function withChrome(run: (c: ChromeApi) => void): void {
   if (!__SITE__ || !LIVE) return;
   void loadChrome().then(() => run(window.__tinkingChrome!), (e) => showToast(String(e instanceof Error ? e.message : e)));
 }
-/** The thought menu's and More's row for who can see it (the status chip beside the name does the same). */
-function shareRow(row = menuRow): HTMLElement {
-  return row("Who can see this…", () => withChrome((c) => c.openShare()));
-}
 function setupChrome(): void {
   if (!__SITE__ || !LIVE) return;
   // Beside the thought's name: who can see it (a chip) and Copy link, drawn by chrome.ts.
@@ -8395,10 +8279,6 @@ function setupChrome(): void {
   };
   liveInfo.onChange = onChange;
   onChange();
-  // The mark at the top left: the site's slide-out (the same on every cloud page).
-  tinkBtn?.setAttribute("aria-label", "Menu");
-  tinkBtn?.setAttribute("title", "Menu");
-  tinkBtn?.setAttribute("aria-haspopup", "dialog");
   withChrome((c) =>
     c.setup({
       live: LIVE!,
@@ -8415,25 +8295,6 @@ function setupChrome(): void {
   );
 }
 
-/** The site's slide-out (/assets/menu.js, the service's), loaded on the first press. Without it the mark goes home. */
-let menuLoad: Promise<unknown> | null = null;
-function slideOut(btn: HTMLElement): void {
-  const w = window as unknown as { TinkingMenu?: { open(b: HTMLElement): void } };
-  menuLoad ??= new Promise((done, fail) => {
-    const el = h("script", { type: "module", src: "/assets/menu.js" });
-    el.onload = done;
-    el.onerror = fail;
-    document.head.append(el);
-  });
-  void menuLoad.then(() => {
-    if (!w.TinkingMenu) throw 0;
-    w.TinkingMenu.open(btn);
-  }).catch(() => {
-    menuLoad = null;
-    if (navigator.onLine) location.assign("/");
-    else showToast("The menu needs a connection.");
-  });
-}
 function publishRows(): HTMLElement[] {
   return __SITE__ || !window.__tinkingPublish ? [] : [window.__tinkingPublish.rows(currentField)];
 }
@@ -8613,7 +8474,6 @@ function askCloud(field: string): void {
 }
 
 // ---- Search: Cmd-K, Ctrl-K, or the Search button. Only search: Tinks in this thought, then other thoughts ----
-const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 
 /** The keys, for "?" and More's Keyboard shortcuts. */
 const SHORTCUTS: Array<[string, string]> = [
@@ -8627,15 +8487,19 @@ const SHORTCUTS: Array<[string, string]> = [
   ["Connect Tinks", "W"],
   ["Fit everything in view", "F"],
   ["Tidy spacing", "Shift T"],
+  ["Lay everything out again", "Shift Alt T"],
   ["Lock or unlock the selected Tink", "L"],
   ["Undo", `${MOD} Z`],
-  ["Redo", `${MOD} Shift Z`],
+  ["Redo", MOD === "⌘" ? "⌘ Shift Z" : "Ctrl Shift Z or Ctrl Y"],
+  ["Zoom in, out, 100%", `${MOD} + / ${MOD} − / ${MOD} 0`],
   ["Commands in a Tink", "/ on the first line"],
   ["Save the Tink you are editing", `${MOD} Enter`],
   ["Close without losing the draft", "Esc"],
   ["Edit the selected Tink", "Enter"],
   ["Delete the selection", "Delete"],
   ["Pan around", "Space + drag"],
+  ["Move a selected drawing, or a Tink being placed", "Arrows (Shift: further)"],
+  [__SITE__ ? "The menu, or leave a terminal" : "Leave a terminal", `${MOD} .`],
   ["Reverse the selected wire", "R"],
   ["These shortcuts", "?"],
 ];
@@ -8871,50 +8735,39 @@ if (!(__SITE__ && viewing)) {
         return [
           ...(card.meta?.deep ? [row("Open", () => enterSpace(card.meta!.deep!))] : owner ? [row("Go deeper", () => void goDeeper(card))] : []),
           ...(owner && anchorIdOf(snapshot.doc) !== card.id ? [row("Make this the anchor", () => makeAnchor(card))] : []),
-          row("Style", () => openStyle(cardStyle(card.id, null), getMountedCardEl(card.id))),
           row("Duplicate", () => put({ text: card.text, color: card.color, x: card.x + 24, y: card.y + 24, w: card.w, h: card.h, meta: dupMeta }, "Duplicated")),
           row("Re-tink…", () => retinkCard(card)),
           row("Copy link to this Tink", () => copyTinkLink(card.id)),
           row("Copy text", () => void copyTextToClipboard(card.text).then(() => showToast("Copied"))),
+          row("Add a file or link", () => openMediaDialog(card.id)),
           row(card.locked ? "Unlock" : "Lock", () => setLock(card)),
           ...(dock?.multi() ? [] : [row("Select more", () => dock?.setMulti(true))]),
-          ...(proposal(card.id) ? [row("Adopt", () => renderHandlers.onAdoptCard(card))] : []),
           ...(media ? [row(frameless ? "Show Tink" : "Picture only", () => renderHandlers.onToggleImageFrame?.(card))] : []),
-          ...(video ? [row(card.meta?.videoAutoplay ? "Stop autoplay" : "Autoplay", () => actAutoplay?.click())] : []),
+          ...(video ? [row(card.meta?.videoAutoplay ? "Stop autoplay" : "Autoplay", () => toggleAutoplay(card))] : []),
+          ...(__SITE__ && LIVE ? window.__tinkingChrome?.storyRow?.(close, card.id) ?? [] : []),
           ...(__SITE__ && LIVE ? window.__tinkingChrome?.tinkRows?.(card, close) ?? [] : []),
         ];
       }
-      // More, the same at both sizes: the Field's counts, then everything the bars do not show.
+      // More (DESIGN-17 section 4), one menu at both sizes: the counts, then what the bars do not show.
       const again = row("Redo", redo);
       again.disabled = !(snapshot as UxSnapshot).canRedo;
       const paused = Boolean(snapshot.doc.autoDispatchPaused);
+      const phone = dock?.on();
       return [
         h("div", { class: "menu-label more-stats", text: statsLine }),
-        // A cloud thought: the account first (who is signed in, Your Fields, Settings).
-        ...(__SITE__ && LIVE && window.__tinkingChrome ? [...window.__tinkingChrome.rows(close), sep()] : []),
-        h("div", { class: "menu-label", text: "New" }),
-        row("Chat", () => void createChatCard()),
-        row("Re-tink a Tink here…", () => openRetinkHere()),
-        row("File or link", () => openMediaDialog(null)),
-        row(recording ? "Stop recording" : "Voice note", () => void toggleVoiceRecording(null)),
-        row("Sketch", () => setSketchDrawMode(!sketchDrawMode)),
-        row("Box", toggleBoxDraw),
-        sep(),
-        again,
-        row("Tidy", () => void runTidy(false)),
-        row("Fit everything", () => fitAll(true)),
-        ...(__SITE__ && (dock?.on() || window.innerWidth <= 720) ? [row("Connect AI", openInstallDialog)] : []),
+        ...(phone ? [again, row("Tidy", () => void runTidy(false)), row("Fit everything", () => fitAll(true))] : []),
         ...(__SITE__ ? [] : [row(paused ? "Resume automatic runs" : "Pause automatic runs", toggleAutoRun)]),
         ...(proposalsWaiting && !(__SITE__ && LIVE && liveInfo.role === "collab") ? [row("Adopt all", adoptAll)] : []),
         ...(stepsWaiting ? [row(`Send ${stepsWaiting} step${stepsWaiting === 1 ? "" : "s"} to agent`, sendSteps)] : []),
         ...(attachable ? [row("Attach the selection to your next prompt", attachSelection)] : []),
-        ...(__SITE__ ? [] : [row("Open the demo in a new thought", () => void loadDemo())]),
-        ...(__SITE__ && LIVE ? [sep(), ...(isMember() ? [] : [shareRow(row)]), row("Copy link", () => withChrome((c) => c.copyLink()))] : publishRows()),
-        sep(),
-        ...(__SITE__ && LIVE && isMember() ? [] : [backdropRow(close)]),
-        ...(__SITE__ ? [row("Docs", () => window.location.assign("/docs/"))] : []),
+        // Open collaboration: Upvote, Comments, Report, about this thought (chrome.ts).
+        ...(__SITE__ && LIVE ? window.__tinkingChrome?.rows(close) ?? [] : []),
         ...(coarse() ? [] : [row("Keyboard shortcuts", openShortcuts)]),
-        menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
+        ...(__SITE__ ? [] : [
+          row("Open the demo in a new thought", () => void loadDemo()),
+          sep(),
+          menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
+        ]),
       ];
     },
     act(what, ids, at) {
@@ -8923,12 +8776,11 @@ if (!(__SITE__ && viewing)) {
       else if (what === "runAll") runAll();
       else if (what === "undo") undo();
       else if (what === "redo") redo();
-      else if (what === "tidy") void runTidy(Boolean((window.event as MouseEvent | undefined)?.shiftKey));
+      else if (what === "tidy") void runTidy(false);
       else if (what === "make") makeKind(one);
       else if (what === "search") openPalette();
-      else if (what === "edit") actEdit.click();
-      else if (what === "wire") actWire.click();
-      else if (what === "attach") openMediaDialog(one);
+      else if (what === "edit") editSelected();
+      else if (what === "wire") wireSelected();
       else if (what === "run") {
         for (const id of ids) if (!dock?.multi() || !noRun(id)) runCard(id);
         if (ids.length > 1) showToast("Running the Tinks that can run");
@@ -8971,6 +8823,7 @@ if (!(__SITE__ && viewing)) {
       if (k === "chat") void createChatCard(at, words);
       else if (k === "pull") openRetinkHere(at);
       else if (k === "voice") void toggleVoiceRecording(null);
+      else if (k === "box") toggleBoxDraw();
       else setSketchDrawMode(true);
     },
     hold(t) {
@@ -9290,58 +9143,8 @@ cardLayer.addEventListener("pointerout", (e) => {
 });
 
 // ---- Boot ----
-/** Site build: no Auto-run (it only matters for AI runs), an Install button, offline start. */
-// ---- Tink, at the left of the top-left pill: idle, thinking while a card on this Field runs,
-// and a short eureka when the last run finishes. The state changes only when the snapshot does.
-const tinkBtn = document.getElementById("tink-btn");
-let tinkBusy = false;
-let tinkEurekaTimer = 0;
-function setTinkState(busy: boolean): void {
-  if (!tinkBtn) return;
-  const prev = (tinkBtn.dataset.state as TinkMood) || "idle";
-  const next = nextTinkState(prev, tinkBusy, busy);
-  tinkBusy = busy;
-  if (next === prev) return;
-  tinkBtn.dataset.state = next;
-  window.clearTimeout(tinkEurekaTimer);
-  if (next === "eureka") {
-    tinkEurekaTimer = window.setTimeout(() => {
-      if (tinkBtn.dataset.state === "eureka") tinkBtn.dataset.state = "idle";
-    }, 2000);
-  }
-}
-if (tinkBtn) {
-  // A cloud thought: the mark opens the site's slide-out; elsewhere it searches.
-  tinkBtn.addEventListener("click", () => (__SITE__ && LIVE ? slideOut(tinkBtn) : openPalette()));
-  const lean = tinkBtn.querySelector<HTMLElement>(".tink-lean");
-  const pill = document.getElementById("pill-top-left");
-  // He leans toward the pointer only while it is over this pill: no listener anywhere else.
-  pill?.addEventListener("pointermove", (e) => {
-    if (!lean || e.pointerType !== "mouse") return;
-    const r = tinkBtn.getBoundingClientRect();
-    const dx = e.clientX - (r.left + r.width / 2);
-    lean.style.transform = `rotate(${Math.max(-7, Math.min(7, dx / 40)).toFixed(1)}deg)`;
-  }, { passive: true });
-  pill?.addEventListener("pointerleave", () => {
-    if (lean) lean.style.transform = "";
-  });
-  const twinkle = () => {
-    tinkBtn.classList.remove("tw");
-    void tinkBtn.offsetWidth;
-    tinkBtn.classList.add("tw");
-  };
-  tinkBtn.addEventListener("pointerenter", twinkle);
-  tinkBtn.addEventListener("pointerdown", twinkle);
-  tinkBtn.addEventListener("animationend", (e) => {
-    if ((e.target as Element).classList.contains("tink-spark")) tinkBtn.classList.remove("tw");
-  });
-}
-
+/** Site build: offline start (Connect AI is the slide-out's row, DESIGN-17 section 4). */
 function setupSite(): void {
-  // Connect AI: one quiet pill in the top bar, beside Search (in More on a phone). The local app has none.
-  const install = h("button", { id: "btn-install", class: "btn", type: "button", title: "Connect AI: link the AI you already use to Tinking", text: "Connect AI" });
-  install.addEventListener("click", openInstallDialog);
-  btnSearch.before(install);
   if ("serviceWorker" in navigator && location.protocol !== "file:" && !LIVE) {
     void navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
@@ -9360,13 +9163,11 @@ function watchStorage(): void {
   engine.onStorageStatus((s) => {
     if (s === "memory-only") {
       if (document.getElementById("storage-banner")) return;
-      const dl = h("button", { type: "button", class: "storage-banner-btn", text: "Download" });
-      dl.addEventListener("click", () => downloadField());
+      // Download is the thought menu's row (its face, top left): one place for it.
       const banner = h(
         "div",
         { id: "storage-banner", role: "alert" },
-        h("span", { text: "This browser is not letting Tinking save. Your work will be lost when you close this tab. Download to keep it." }),
-        dl,
+        h("span", { text: "This browser is not letting Tinking save. Your work will be lost when you close this tab. Download it from the thought's menu to keep it." }),
       );
       document.body.prepend(banner);
       document.documentElement.classList.add("has-storage-banner");
@@ -9383,8 +9184,6 @@ function watchStorage(): void {
     }
     // save-failed: stays until dismissed or until a save goes through.
     if (alertEl || dismissed) return;
-    const dl = h("button", { type: "button", class: "btn primary", text: "Download" });
-    dl.addEventListener("click", () => downloadField());
     const close = h("button", { type: "button", class: "btn", "aria-label": "Dismiss", text: "Dismiss" });
     close.addEventListener("click", () => {
       dismissed = true;
@@ -9393,8 +9192,7 @@ function watchStorage(): void {
     alertEl = h(
       "div",
       { id: "save-alert", role: "alert" },
-      h("span", { text: "Could not save in this browser. Download this thought to keep your work." }),
-      dl,
+      h("span", { text: "Could not save in this browser. Download this thought from its menu to keep your work." }),
       close,
     );
     document.body.append(alertEl);

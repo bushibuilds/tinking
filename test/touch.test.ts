@@ -16,6 +16,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
 import { createHash } from "node:crypto";
+import { needBrowser } from "./support/loud-skip.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 // TOUCH_PORT moves the server (and the browser's debugging port, one above it) where other work is not.
@@ -23,14 +24,14 @@ const PORT = Number(process.env.TOUCH_PORT) || 7970;
 const CDP_PORT = PORT + 1;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const VIEW_ORIGIN = `http://localhost:${PORT}`;
-const BROWSER = [
+const BROWSER = needBrowser([
   process.env.TINKING_TEST_BROWSER || "",
   "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/chromium",
   "/usr/bin/google-chrome",
-].find((p) => p && fs.existsSync(p));
+].find((p) => p && fs.existsSync(p)), import.meta.url);
 
 // AXE_PATH=<axe.min.js> runs the accessibility check (test 22); axe-core is not a dependency here.
 const AXE = process.env.AXE_PATH || "";
@@ -176,13 +177,15 @@ const FIELDS: Record<string, unknown> = { touch: TOUCH, j9: J9, voice: VOICE_FIE
 // Since the Collective's look the pills are its .void-pill (5 px by 7 px around 34 px buttons) and
 // the dock is its dock (42 px buttons, 6 px by 8 px around them).
 const FINE_BEFORE = {
-  topLeft: [10, 10, 1260, 46],
+  // DESIGN-17 section 4: the top bar's parts are pills of their own, 44 high; the row holding them is as high.
+  topLeft: [10, 10, 1260, 44],
   dock: [424, 734, 433, 56],
   button: 42,
   checklist: [260, 106],
   checkbox: [15, 15],
-  // 0.20.1: the editor lost its colour and style row (Style has them), so it is shorter.
-  editor: [350, 197],
+  // 0.20.1: the editor lost its colour and style row (Style has them), so it is shorter. 0.21.0 gave its key
+  // hint ("Cmd Enter saves · Esc keeps a draft") a line of its own (430eb9c): 15 px and a 6 px gap more.
+  editor: [350, 218],
   save: 30,
 };
 
@@ -196,9 +199,9 @@ function linkPage(s: string): string {
 function serve(siteDir: string) {
   return (req: http.IncomingMessage, res: http.ServerResponse) => {
     const p = new URL(req.url || "/", ORIGIN).pathname;
-    if (p === "/app/" || p === "/app/sw.js") {
+    if (p === "/app/" || p === "/app/sw.js" || p === "/app/chrome.js") {
       res.writeHead(200, { "content-type": p.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(fs.readFileSync(path.join(siteDir, p.endsWith(".js") ? "sw.js" : "index.html")));
+      res.end(fs.readFileSync(path.join(siteDir, p === "/app/" ? "index.html" : p.slice(5))));
       return;
     }
     if (p === `/api/f/tink/voice/files/${VOICE_ID}`) {
@@ -396,9 +399,9 @@ async function newTab(): Promise<void> {
   await send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
   if (old) await send("Target.closeTarget", { targetId: old }, "");
 }
-async function size(width: number, height: number, touch: boolean): Promise<void> {
+async function size(width: number, height: number, touch: boolean, scale = touch ? 2 : 1): Promise<void> {
   await newTab();
-  await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: touch ? 2 : 1, mobile: touch });
+  await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: touch });
   await send("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: touch ? 5 : 1 });
 }
 /** The app on its own Field, in a clean browser at this size. */
@@ -412,7 +415,10 @@ async function openApp(width: number, height: number, touch = true): Promise<voi
 }
 /** The shared view of the test Field, inside its link page. */
 async function openView(width: number, height: number): Promise<void> {
-  await size(width, height, true);
+  // At a device scale of 2 the headless browser lays out the shared view's frame (another site, so another
+  // process) at half the screen: 195 by 422 in a 390 by 844 frame, so a finger at y 600 fell below its page
+  // and reached nothing. A phone lays the frame out at its own size; a scale of 1 does that here.
+  await size(width, height, true, 1);
   frame = "";
   await send("Page.navigate", { url: `${ORIGIN}/@tink/touch` });
   await until(`document.querySelectorAll(".field-card").length === 4 && !!document.querySelector("#pill-top-right .tk-count")`, "the shared Field", () => frame);
@@ -435,11 +441,28 @@ async function spotText(within: string, text: string, session = page): Promise<P
 }
 /** A phone's dock button, by its words. */
 const dockAt = (label: string) => spotText("#phone-dock", label);
-/** A row of a phone's More menu (the top bar's ⋯). */
-async function more(row: string): Promise<void> {
-  await tap(await spot("#phone-more"));
-  await until(`!!document.querySelector("body > .menu")`, "the More menu");
-  await tap(await spotText("body > .menu", row));
+/** Create, then one of its kinds (DESIGN-17 section 4: the Create row makes Tinks; More makes none). */
+async function make(kind: string, press = tap): Promise<void> {
+  await press(await dockAt("Create"));
+  await until(`getComputedStyle(document.getElementById("phone-types")).display !== "none"`, "Create's kinds");
+  await press(await spotText("#phone-types", kind));
+}
+/** The Connect AI dialog on the browser app's page: a Tink that needs a computer offers it (the slide-out's row is Settings'). */
+async function connectAI(press = tap): Promise<void> {
+  // Create is on the dock when nothing is selected: a tap on the empty Field first, if something is.
+  if (!(await js<boolean>(`[...document.querySelectorAll("#phone-dock button")].some((b) => b.textContent.trim() === "Create")`))) {
+    const empty = await js<Pt | null>(`(() => { for (let y = 160; y < innerHeight - 140; y += 24) for (let x = 24; x < innerWidth - 24; x += 24) { const e = document.elementFromPoint(x, y); if (e && e.closest("#canvas-viewport") && !e.closest(".field-card, .field-box, button, svg, .fw-ink")) return [x, y]; } return null; })()`);
+    assert.ok(empty, "an empty spot of the Field to tap");
+    await tap(empty);
+    await sleep(300);
+  }
+  await press(await dockAt("Create"));
+  await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
+  await send("Input.insertText", { text: "/ai say hello" });
+  // Save (a short screen's keyboard may stand over it: its click, as Cmd Enter would).
+  await js(`document.getElementById("studio-save").click()`);
+  await until(`!!document.querySelector(".card-install button")`, "Connect AI to run");
+  await press(await spot(".card-install button"));
 }
 const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a.toFixed(1)} against ${b.toFixed(1)}`);
 
@@ -681,7 +704,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   it("9. on a short screen the Install dialog scrolls to its last control, its Close always in view", async () => {
     for (const [w, h] of [[375, 667], [320, 568]] as const) {
       await openApp(w, h);
-      await more("Connect AI");
+      await connectAI();
       await until(`!!document.querySelector("dialog.install-dialog[open]")`, "the Install dialog");
       const D = `document.querySelector("dialog.install-dialog")`;
       assert.ok(await js(`${D}.scrollHeight > ${D}.clientHeight + 1`), "the dialog is taller than the screen here");
@@ -710,7 +733,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.ok(bars.length > 3, "the bars have buttons");
     for (const [label, hgt] of bars) assert.ok(hgt >= 44, `${label} is ${hgt} px high`);
 
-    await more("Sketch");
+    await make("Sketch");
     await until(`document.getElementById("sketch-toolbar").classList.contains("open")`, "the sketch toolbar");
     const sk = await js<Array<[string, number, number]>>(`[...document.querySelectorAll("#sketch-toolbar button")].map((b) => { const r = b.getBoundingClientRect(); return [b.title || b.textContent, r.width, r.height]; })`);
     for (const [label, bw, bh] of sk) assert.ok(bw >= 40 && bh >= 40, `${label} takes ${bw}x${bh}`);
@@ -732,32 +755,21 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await until(`document.querySelector(".field-card .card-todo input").checked`, "the box to be ticked", () => page, 3000);
   });
 
-  it("11. at 390 px wide, a new chat (More, Chat) drops a chat whose left edge is on screen", async () => {
+  it("11. at 390 px wide, a new chat (Create, Chat) drops a chat whose left edge is on screen", async () => {
     await openApp(390, 844);
     await setCamera(40, 120, 1);
-    await more("Chat");
+    await make("Chat");
     const left = await until<number>(`(() => { const c = document.querySelector(".field-card.kind-chat"); return c ? c.getBoundingClientRect().left + 0.001 : null; })()`, "the chat Tink");
     assert.ok(left >= 0, `the chat's left edge is at ${left.toFixed(1)}`);
   });
 
-  it("12. the Apple Notes dialog closes on a tap on its ✕, and its paste button adds a Tink", async () => {
+  it("12. the browser app's file dialog has no Apple Notes (it needs the Mac's own notes: the local app only, DESIGN-17 section 4), and its ✕ closes it", async () => {
     await openApp(390, 844);
-    const open = async () => {
-      await more("File or link");
-      await until(`!!document.querySelector("#media-dialog[open]")`, "the file dialog");
-      await tap(await spot("#media-apple-notes-btn"));
-      await until(`!!document.querySelector("#apple-notes-dialog[open]")`, "the Apple Notes dialog");
-    };
-    await open();
-    await tap(await spot("#apple-notes-dialog .dialog-head button"));
-    await until(`!document.querySelector("#apple-notes-dialog")`, "the dialog to close", () => page, 3000);
-
-    await open();
-    const before = errors.length;
-    await js(`document.querySelector(".fw-anote-paste-area").value = "Shopping\\nmilk and bread"`);
-    await tap(await spot("#apple-notes-dialog .dialog-body .btn.primary:not(.hidden)"));
-    await until(`[...document.querySelectorAll(".field-card")].some((c) => c.textContent.includes("milk and bread"))`, "the pasted note");
-    assert.deepEqual(errors.slice(before), [], "no error on the page");
+    await make("File");
+    await until(`!!document.querySelector("#media-dialog[open]")`, "the file dialog");
+    assert.equal(await js(`!!document.getElementById("media-apple-notes-btn")`), false, "no Apple Notes button");
+    await tap(await spot("#media-dialog-close"));
+    await until(`!document.querySelector("#media-dialog[open]")`, "the dialog to close", () => page, 3000);
   });
 
   it("13. on a fine pointer, the bars, a checklist Tink and the editor measure as before", async () => {
@@ -793,7 +805,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   const STILL = `({ held: document.querySelectorAll(".tk-held").length, drag: document.querySelectorAll("#canvas-viewport.is-dragging, #canvas-viewport.panning").length, page: [scrollX, scrollY, visualViewport.scale] })`;
   /** The judge's Field, in the app (through Make it yours) or in the shared view. */
   async function openJ9(width: number, height: number, view = false): Promise<void> {
-    await size(width, height, true);
+    await size(width, height, true, view ? 1 : 2);
     if (view) {
       frame = "";
       await send("Page.navigate", { url: `${ORIGIN}/@tink/j9` });
@@ -915,7 +927,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       return { list, scrolling };
     })()`);
     // Rules for what is not in the Field: menus, dialogs, the editor, the bars.
-    const OUTSIDE = [".fw-anote-picker-list", "#doc-preview-pre", ".menu", ".menu-list", ".pop-list", ".palette-list", ".slash-menu", "#pill-top-left", "#pill-top-right", "dialog.publish-dialog", "#studio-popover.tight", "#card-action-bar", "dialog.fw-dialog", ".install-dialog .dialog-body", "dialog.install-dialog", "#style-sheet"];
+    const OUTSIDE = [".fw-anote-picker-list", "#doc-preview-pre", ".menu", ".menu-list", ".chrome-list", ".pop-list", ".palette-list", ".slash-menu", "#pill-top-left", "#pill-top-right", "dialog.publish-dialog", "#studio-popover.tight", "#card-action-bar", "dialog.fw-dialog", ".install-dialog .dialog-body", "dialog.install-dialog", "#style-sheet"];
     const covered = (s: string) =>
       found.list.includes(s) ||
       found.list.some((l) => {
@@ -973,7 +985,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await tap(await spot("#btn-field"));
     await until(`!!document.querySelector(".menu")`, "the Field menu");
     await pinchOn(".menu");
-    const bar = await spot("#pill-top-left .brand-mark");
+    const bar = await spot("#btn-field");
     for (let i = 0; i < 2; i++) {
       await fingers("touchStart", [bar]);
       await sleep(40);
@@ -1743,8 +1755,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
         return EMPTY;
       }],
       ["draw mode", async (w) => {
-        await press(w, await spot("#phone-more"));
-        await press(w, await spotText("body > .menu", "Sketch"));
+        await make("Sketch", (p) => press(w, p));
         assert.ok((await leftNow()).sketch, "draw mode is on");
         return EMPTY;
       }],
@@ -1761,11 +1772,11 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       ["the Field menu open", async (w) => {
         await press(w, await spot("#btn-field"));
         await until(`document.getElementById("btn-field").getAttribute("aria-expanded") === "true"`, "the Field menu");
-        return EMPTY;
+        // A phone's thought menu is a bottom sheet (DESIGN-17 section 4): the empty Field above it.
+        return [EMPTY[0], Math.min(EMPTY[1], (await js<number>(`document.querySelector("body > .menu").getBoundingClientRect().top`)) - 40)];
       }],
       ["the Install dialog open", async (w) => {
-        await press(w, await spot("#phone-more"));
-        await press(w, await spotText("body > .menu", "Connect AI"));
+        await connectAI((p) => press(w, p));
         await until(`!!document.querySelector("dialog.install-dialog[open]")`, "the Install dialog");
         return [195, 820];
       }],
@@ -1807,7 +1818,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   // ---- A voice note answers as any Tink ----
   /** The voice Field, in the app (through Make it yours) or the shared view, its audio's length known. */
   async function openVoice(width: number, height: number, { touch = true, view = false } = {}): Promise<string> {
-    await size(width, height, touch);
+    await size(width, height, touch, view ? 1 : touch ? 2 : 1);
     await send("Storage.clearDataForOrigin", { origin: ORIGIN, storageTypes: "all" });
     let s = page;
     if (view) {
@@ -1824,7 +1835,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   const AUDIO = (s = page) => js<{ t: number; paused: boolean }>(`(() => { const a = document.querySelector(".fw-audio-card audio"); return { t: a.currentTime, paused: a.paused }; })()`, s);
   const stopAudio = (s = page) => js(`(() => { const a = document.querySelector(".fw-audio-card audio"); a.pause(); a.currentTime = 0; })()`, s);
   // A phone's dock for a Tink, or the bar beside it for a mouse.
-  const BAR_SHOWN = `document.documentElement.dataset.dock === "t" || getComputedStyle(document.getElementById("card-action-bar")).display !== "none"`;
+  const BAR_SHOWN = `document.documentElement.dataset.dock === "t"`;
   const SEL_IDS = `[...document.querySelectorAll(".field-card.selected")].map((c) => c.dataset.cardId).join()`;
 
   it("38. a finger on a voice note: a tap on its badge, waveform or time selects it with its bar; a drag from the waveform or the head moves it; a tap on the waveform seeks; play plays without selecting; a double tap edits", async () => {
@@ -2060,11 +2071,15 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await tap(await spot(".box-colors .swatch:nth-child(3)"));
     await pans("a box's colour dot");
     // A dialog's button.
-    await more("Connect AI");
+    await connectAI();
     await until(`!!document.querySelector("dialog.install-dialog[open]")`, "the Install dialog");
     await tap(await spot("dialog.install-dialog .dialog-head button"));
     await until(`!document.querySelector("dialog.install-dialog[open]")`, "the dialog closed");
     await pans("a dialog's Close");
+    // The AI Tink that opened the dialog goes again (it may lie over the chat).
+    const made = await js<number>(`document.querySelectorAll(".field-card").length`);
+    await tap(await dockAt("Undo"));
+    await until(`document.querySelectorAll(".field-card").length === ${made - 1}`, "the AI Tink undone");
     // A chat's Send.
     await setCamera(30 - 320, 200 - 940, 1);
     await tap(await spot(".kind-chat .chat-composer textarea, .kind-chat .chat-composer-input"));
@@ -2198,7 +2213,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   }
   const box = () => js<Rect>(`(() => { const r = document.querySelector('.field-box[data-box-id="bx"]').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
 
-  it("45. the dock: Create, Run, Undo, Search, More with nothing selected; Edit, Wire, Run, Attach, Colour, Delete for a Tink, in the same place; at 390 and 320 wide, and held sideways", async () => {
+  it("45. the dock: Create, Run, Undo, Search, More with nothing selected; Edit, Wire, Run, Style, Delete, More for a Tink, in the same place; at 390 and 320 wide, and held sideways", async () => {
     for (const [w, h] of [[390, 844], [320, 568], [844, 390]] as const) {
       await openDock(w, h);
       assert.equal(await js(`document.documentElement.classList.contains("phone")`), true, `a phone (${w}x${h})`);
@@ -2208,7 +2223,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       assert.ok(box0[1]! + box0[3]! <= h - 4, `the dock sits above the bottom edge (${w}x${h})`);
       await tap(await mid("a"));
       assert.equal(await js(SELECTED), 1, "a tap selects");
-      assert.deepEqual(await js(LABELS), ["Edit", "Wire", "Run", "Attach", "Style", "Delete"], `a Tink selected (${w}x${h})`);
+      // DESIGN-17 section 4: the dock's More is the one More (Add a file is this Tink's row there).
+      assert.deepEqual(await js(LABELS), ["Edit", "Wire", "Run", "Style", "Delete", "More"], `a Tink selected (${w}x${h})`);
       const box1 = await js<number[]>(`(() => { const r = document.getElementById("phone-dock").getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
       assert.deepEqual(box1, box0, `the dock did not move or change size (${w}x${h})`);
       const btns = await js<Array<[string, number, number, boolean, string]>>(`[...document.querySelectorAll("#phone-dock button")].map((b) => [b.textContent, b.getBoundingClientRect().height, b.scrollWidth - b.clientWidth, b.classList.contains("danger"), getComputedStyle(b).color])`);
@@ -2216,7 +2232,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
         assert.ok(bh >= 44, `${label} is ${bh} px high`);
         assert.ok(over <= 0, `${label} does not fit its place (${w}x${h})`);
       }
-      assert.ok(btns[5]![3], "Delete is in the danger colour");
+      assert.ok(btns[4]![3], "Delete is in the danger colour");
       assert.ok(await js(`[...document.querySelectorAll("#pill-top-left button")].every((b) => b.getBoundingClientRect().right <= innerWidth) && document.getElementById("pill-top-left").scrollWidth <= document.getElementById("pill-top-left").clientWidth`), `the top bar fits on one row (${w}x${h})`);
       // A note cannot run: Run says why when pressed.
       assert.equal(await js(`[...document.querySelectorAll("#phone-dock button")][2].getAttribute("aria-disabled")`), "true", "Run is off for a note");
@@ -2348,8 +2364,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       assert.equal(await js(SELECTED), 3, `taps add (${w}x${h})`);
       assert.equal(await js(HINT), "3 Tinks selected");
       const offs = await js<Array<[string, string | null]>>(`[...document.querySelectorAll("#phone-dock button")].map((b) => [b.textContent, b.getAttribute("aria-disabled")])`);
-      assert.deepEqual(offs.map((o) => o[0]), ["Edit", "Wire", "Run", "Attach", "Colour", "Delete"]);
-      assert.deepEqual([offs[0]![1], offs[1]![1], offs[3]![1]], ["true", "true", "true"], "Edit, Wire and Attach are off");
+      assert.deepEqual(offs.map((o) => o[0]), ["Edit", "Wire", "Run", "Colour", "Delete", "More"]);
+      assert.deepEqual([offs[0]![1], offs[1]![1]], ["true", "true"], "Edit and Wire are off");
       await sleep(400);
       await tap(await mid("q"));
       assert.equal(await js(SELECTED), 2, "a tap takes one away");
@@ -2425,14 +2441,13 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     const ROW = `[...document.querySelectorAll("#phone-row button")].filter((b) => !b.hidden).map((b) => b.textContent)`;
     await tap(await mid("a"));
     assert.deepEqual(await js(ROW), ["⋯"], "a note: only ⋯");
-    // A yes-or-no Tink from someone else's Field is a proposal: it runs once adopted (on its ⋯).
+    // A yes-or-no Tink from someone else's Field is a proposal: it runs once adopted (its Adopt on the card).
     await tap(await mid("q"));
     assert.deepEqual(await js(ROW), ["⋯"], "a proposal does not run yet");
     await tap(await dockAt("Run"));
     await until(`document.getElementById("toast").textContent.includes("adopt it first")`, "why it does not run");
-    await tap(await spot("#phone-row button:last-child"));
-    await until(`!!document.querySelector("body > .menu")`, "the Tink's menu");
-    await tap(await spotText("body > .menu", "Adopt"));
+    // Its Adopt is on the card, where the eye is (DESIGN-17 section 4: not in its ⋯ too).
+    await tap(await spot('.field-card[data-card-id="q"] .proposal-btn'));
     await until(`${ROW}.join() === "Run,⋯"`, "Run on the adopted Tink");
     // A tap on (or near: the browser moves a finger onto a nearby link) its address opens it; a tap on
     // its last line selects it.
@@ -2496,22 +2511,22 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.equal(await js(SELECTED), 1, "the pan kept the selection");
   });
 
-  it("52. every old control is reachable: the top bar's ⋯ and the dock's More hold what the bars held, a wire and a box get their own dock, and a selected Tink's old bar actions are on its ⋯", async () => {
+  it("52. every old control is reachable (DESIGN-17 section 4): the top bar has the avatar and the face, More what the bars do not show, Create's row every kind, a wire and a box their own dock", async () => {
     await openDock(390, 844);
-    for (const sel of ["#tink-btn", "#btn-field", "#btn-search", "#phone-more"]) await spot(sel);
-    await tap(await spot("#phone-more"));
+    await until(`!!document.querySelector("[data-tinking-avatar]")`, "the avatar");
+    for (const sel of ["[data-tinking-avatar]", "#btn-field"]) await spot(sel);
+    assert.equal(await js(`["#tink-btn", "#phone-more", "#btn-install", "#card-action-bar"].some((s) => !!document.querySelector(s))`), false, "no mark, no top ⋯, no Connect AI pill, no floating bar");
+    await tap(await dockAt("More"));
     await until(`!!document.querySelector("body > .menu")`, "the More menu");
     const rows = await js<string[]>(MENU_ROWS);
-    for (const r of ["Chat", "File or link", "Voice note", "Sketch", "Box", "Redo", "Tidy", "Fit everything", "Connect AI"]) assert.ok(rows.includes(r), `${r} in ${rows}`);
-    assert.ok(await js(`!!document.querySelector('body > .menu [aria-label="Theme"]')`), "the theme");
-    await tap(await spotText("body > .menu", "Box"));
+    for (const r of ["Redo", "Tidy", "Fit everything"]) assert.ok(rows.includes(r), `${r} in ${rows}`);
+    for (const r of ["Chat", "File or link", "Voice note", "Sketch", "Box", "Connect AI"]) assert.ok(!rows.includes(r), `no ${r} in ${rows}`);
+    assert.equal(await js(`!!document.querySelector('body > .menu [aria-label="Theme"]')`), false, "the theme is the slide-out's");
+    await tap([330, 160]);
+    await make("Box");
     assert.equal(await js(HINT), "Drag to draw a box");
     await tap(await spotText("#phone-hint", "Cancel"));
     assert.notEqual(await js(HINT), "Drag to draw a box", "box drawing cancelled");
-    await tap(await dockAt("More"));
-    await until(`!!document.querySelector("body > .menu")`, "the dock's More");
-    assert.deepEqual(await js<string[]>(MENU_ROWS), rows, "the same menu");
-    await tap([330, 160]);
     await tap(await dockAt("Search"));
     await until(`!!document.querySelector(".palette-input, dialog[open] input")`, "the search");
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -2743,7 +2758,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       await setCamera(60, 120, 0.3);
       await tap(await mid("a"));
       assert.equal(await js(`document.getElementById("phone-row").hidden`), true, `no chip at zoom 0.3 (${w}x${h})`);
-      await tap(await spot("#phone-more"));
+      await tap(await dockAt("More"));
       await until(`!!document.querySelector("body > .menu")`, "the More menu");
       assert.ok((await js<string[]>(MENU_ROWS)).includes("Duplicate"), "the Tink's actions in More");
       await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });

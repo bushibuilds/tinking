@@ -22,19 +22,20 @@ import * as path from "node:path";
 import * as zlib from "node:zlib";
 import { FieldStore } from "../src/engine/runtime.js";
 import { handlePageRequest } from "../src/engine/page-requests.js";
+import { needBrowser } from "./support/loud-skip.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const PORT = Number(process.env.R3_PORT) || 7996;
 const CDP_PORT = PORT + 1;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
-const BROWSER = [
+const BROWSER = needBrowser([
   process.env.TINKING_TEST_BROWSER || "",
   "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/chromium",
   "/usr/bin/google-chrome",
-].find((p) => p && fs.existsSync(p));
+].find((p) => p && fs.existsSync(p)), import.meta.url);
 const SHOTS = process.env.R3_SHOTS || "";
 const AXE = process.env.AXE_PATH && fs.existsSync(process.env.AXE_PATH) ? process.env.AXE_PATH : "";
 

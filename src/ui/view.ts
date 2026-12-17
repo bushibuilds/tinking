@@ -111,17 +111,16 @@ export const VIEW_CSP =
   "object-src 'none'; base-uri 'none'; form-action 'none'";
 
 const CSS = `
-.tk-view #pill-top-left>:not(.brand-mark):not(.tk-v),.tk-view #pill-top-right>:not(.tk-v),.tk-view #pill-bottom-left>:not(.tk-v),
+.tk-view #pill-top-left>:not(.tk-v),.tk-view #pill-top-right>:not(.tk-v),.tk-view #pill-bottom-left>:not(.tk-v),
 .tk-view #btn-tidy,.tk-view #card-action-bar,.tk-view #studio-popover,.tk-view #wire-pill,.tk-view #drop-overlay,.tk-view #sketch-toolbar,
 .tk-view .fw-port,.tk-view .resize-handle,.tk-view .resize-edge,.tk-view .status-stamp,.tk-view .fw-author-chip,.tk-view .fw-claim-chip,
 .tk-view .note-marker,.tk-view .card-actions-bar,.tk-view .card-inline-action,.tk-view .card-followup-bar,.tk-view .card-install,
-.tk-view .chat-composer,.tk-view .chat-action-drop,.tk-view .chat-turn-actions,.tk-view .chat-header-controls,.tk-view .box-delete-btn,.tk-view .box-colors,.tk-view .box-style,
+.tk-view .chat-composer,.tk-view .chat-action-drop,.tk-view .chat-turn-actions,.tk-view .chat-header-controls,.tk-view .box-colors,.tk-view .box-style,
 .tk-view .img-floating-tools,.tk-view .card-receipt,.tk-view .proposal-btn,.tk-view .proposal-note,
 .tk-view .chat-proposal-banner,.tk-view .fw-pdf-page-quote-bar,.tk-view .chat-icon-btn,.tk-view .agent-picker-select,.tk-view .term-focus-bar,
 .tk-view .fw-audio-tr-add,.tk-view .fw-audio-tr-btn,.tk-view .fw-audio-tr-actions,.tk-view .fw-portal-card[data-not-shared] .fw-portal-enter{display:none!important}
 .tk-view .field-card{outline:2px solid transparent;outline-offset:3px;transition:outline-color .3s ease,transform 160ms cubic-bezier(.2,.8,.2,1),box-shadow 160ms ease}
 .tk-view .field-card.tk-held{transform:scale(1.025);box-shadow:var(--shadow-float);z-index:30;cursor:grabbing}
-.tk-view .brand-link{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .tk-view .tk-head{display:flex;align-items:baseline;min-width:0}
 .tk-view .tk-title{font-weight:600;font-size:13px;max-width:max(120px,calc(100vw - 820px));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px 0 6px}
 .tk-view .tk-head :is(.tk-report,.tk-dot){display:none;font-size:12px;color:var(--text-secondary)}
@@ -379,14 +378,8 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   if (waiting) (say(waiting), (waiting = null));
   const v = <T extends HTMLElement>(el: T): T => (el.classList.add("tk-v"), el);
 
-  // Top left: Tink (to the Collective), the title, shared by @h.
+  // Top left: the title, shared by @h (the link page around it has the menu and back).
   const tl = document.getElementById("pill-top-left")!;
-  const tinkBtn = document.getElementById("tink-btn");
-  if (tinkBtn) {
-    const a = h("a", { class: "tink-btn brand-link", href: "/", target: "_top", "aria-label": "The Collective", title: "The Collective" });
-    a.append(...Array.from(tinkBtn.childNodes));
-    tinkBtn.replaceWith(a);
-  }
   tl.setAttribute("aria-label", "Shared thought");
   // On a phone the title has its own line, and Report goes beside the byline.
   const repTop = h("button", { type: "button", class: "tk-report", text: "Report" });

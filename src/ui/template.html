@@ -127,52 +127,12 @@ html, body{width:100%;height:100%;overflow:hidden;background:var(--ground);color
 #pill-bottom-right{bottom:10px;right:10px}
 /* Notches and the home bar (0 where there are none): each corner pill keeps clear of them. */
 .corner-pill{margin:var(--st) var(--sr) var(--sb) var(--sl)}
-.brand-mark{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:13px;letter-spacing:-0.015em;padding:0 5px;color:var(--text-primary)}
-/* Tink, at the left of the top-left pill: idle, thinking (dots and small sparks by the antenna), eureka (three gold sparks pop once). */
-.tink-btn{position:relative;display:inline-grid;place-items:center;width:30px;height:32px;margin:0 -2px 0 -4px;padding:0;border:0;border-radius:8px;background:none;cursor:pointer;flex-shrink:0}
-.tink-btn:focus-visible{outline:1.5px solid var(--focus);outline-offset:3px}
 .field-card [tabindex="0"]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-@media (pointer:coarse){.tink-btn{width:44px;height:44px;margin:-6px -8px -6px -10px}}
-.tink-lean{display:block;width:24px;height:28px;transform-origin:50% 92%;transition:transform 0.22s ease}
-.tink-lean img{display:block;width:24px;height:28px;pointer-events:none}
-:root[data-theme="dark"] .tink-lean img{filter:drop-shadow(0 0 1px rgba(242,241,236,0.75)) drop-shadow(0 0 3px rgba(242,241,236,0.28))}
-.tink-spark,.tink-pops i{position:absolute;pointer-events:none}
-.tink-spark{left:calc(50% + 1.8px);top:calc(50% - 11.5px);width:13px;height:13px;translate:-50% -50%}
-.tink-btn svg{display:block;width:100%;height:100%;fill:#fffdf2;filter:drop-shadow(0 0 2px #F5C147) drop-shadow(0 0 4px rgba(245,193,71,0.85))}
-.tink-spark svg{opacity:0;transform:scale(0.2)}
-.tink-btn:hover .tink-spark svg,.tink-btn.tw .tink-spark svg{animation:tink-twinkle 0.9s cubic-bezier(0.22,1,0.36,1)}
-@keyframes tink-twinkle{0%{opacity:0;transform:scale(0.2) rotate(0deg)}30%{opacity:1;transform:scale(1.3) rotate(25deg)}100%{opacity:0;transform:scale(0.35) rotate(90deg)}}
-.tink-dots{position:absolute;left:calc(50% + 7px);top:calc(50% - 15px);display:none;gap:1.5px;pointer-events:none}
-.tink-dots i{width:3px;height:3px;border-radius:50%;background:var(--warning)}
-.tink-btn[data-state="thinking"] .tink-dots{display:flex}
-.tink-btn[data-state="thinking"] .tink-dots i{animation:tink-dot 1.2s ease-in-out infinite}
-.tink-btn[data-state="thinking"] .tink-dots i:nth-child(2){animation-delay:0.2s}
-.tink-btn[data-state="thinking"] .tink-dots i:nth-child(3){animation-delay:0.4s}
-@keyframes tink-dot{0%,100%{opacity:0.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-1.5px)}}
-.tink-btn[data-state="thinking"] .tink-spark svg{animation:tink-pulse 1.2s ease-in-out infinite}
-@keyframes tink-pulse{0%,100%{opacity:0.35;transform:scale(0.55)}50%{opacity:1;transform:scale(1)}}
-.tink-pops{display:none}
-.tink-pops i{width:8px;height:8px;translate:-50% -50%}
-.tink-pops i:nth-child(1){left:calc(50% - 6px);top:calc(50% - 15px)}
-.tink-pops i:nth-child(2){left:calc(50% + 2px);top:calc(50% - 20px)}
-.tink-pops i:nth-child(3){left:calc(50% + 10px);top:calc(50% - 14px)}
-.tink-pops svg{fill:#F5C147}
-.tink-btn[data-state="eureka"] .tink-pops{display:block}
-.tink-btn[data-state="eureka"] .tink-pops svg{animation:tink-pop 0.8s cubic-bezier(0.22,1,0.36,1) both}
-.tink-btn[data-state="eureka"] .tink-pops i:nth-child(2) svg{animation-delay:0.08s}
-.tink-btn[data-state="eureka"] .tink-pops i:nth-child(3) svg{animation-delay:0.16s}
-@keyframes tink-pop{0%{opacity:0;transform:scale(0.1)}45%{opacity:1;transform:scale(1.35)}100%{opacity:1;transform:scale(1)}}
-@media (prefers-reduced-motion:reduce){.tink-lean{transition:none;transform:none!important}.tink-btn *,.tink-btn svg{animation:none!important}.tink-btn[data-state="thinking"] .tink-spark svg{opacity:1;transform:scale(0.8)}.tink-btn[data-state="thinking"] .tink-dots i{opacity:1}}
 .hud-sep{width:1px;height:16px;background:var(--rule);margin:0 2px}
-#presence-chips{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
-.presence-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:999px;font:500 11px var(--font-mono);border:1px solid var(--chrome-border);color:var(--ink);white-space:nowrap}
-.presence-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
-.presence-dot[data-color="sky"]{background:#2563eb}
-.presence-dot[data-color="peach"]{background:#ea580c}
-.presence-dot[data-color="lavender"]{background:#7c3aed}
-.presence-dot[data-color="sage"]{background:#16a34a}
-.presence-dot[data-color="butter"]{background:#ca8a04}
-.presence-dot[data-color="paper"]{background:#64748b}
+/* Who is here now (render.ts renderPresence): one quiet line under the top bar, right-aligned. */
+#presence-chips{position:fixed;top:calc(62px + var(--st,0px));right:16px;z-index:39;display:flex;align-items:center;gap:6px;font:500 11px var(--font-mono);color:var(--text-muted);pointer-events:none}
+#presence-chips:empty{display:none}
+#presence-chips i{width:8px;height:8px;border-radius:50%;background:#16a34a}
 button.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:5px 12px;min-height:30px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--ink);font:500 12px/1 var(--font-mono);cursor:pointer;transition:background 0.12s ease, color 0.12s ease, border-color 0.12s ease, transform 0.08s ease;white-space:nowrap}
 button.btn:hover{background:var(--chrome-hover)}
 button.btn:active{transform:translateY(0.5px)}
@@ -205,7 +165,9 @@ button.btn:disabled{opacity:0.48;cursor:default}
 :root[data-theme="dark"] .fw-field-stroke.is-default-ink{stroke:#f2f1ec}
 .fw-field-stroke.is-erasing{opacity:0.24}
 #ink-layer .ink-frame,#ink-layer .ink-handle,#ink-layer .ink-box{stroke:var(--accent);stroke-width:1.5;vector-effect:non-scaling-stroke;fill:none}#ink-layer .ink-handle{fill:var(--bg-elevated)}#ink-layer .ink-box{fill:var(--accent-soft);stroke-dasharray:4 4}
-.ink-bar{position:absolute;z-index:40;display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100% - 16px);padding:6px 8px;border-radius:22px;background:var(--bg-elevated);border:1px solid var(--border-strong)}
+.ink-bar{position:absolute;z-index:40;display:flex;flex-wrap:nowrap;gap:6px;align-items:center;max-width:calc(100% - 16px);padding:6px 8px;border-radius:22px;background:var(--bg-elevated);border:1px solid var(--border-strong)}
+.ink-col,.ink-bar.pick>.fw-sketch-btn{display:none}
+@media (max-width:719px){.ink-col{display:block}.ink-bar:not(.pick)>.fw-sketch-swatch:not(.ink-col),.ink-bar.pick>.ink-col{display:none}.ink-bar{gap:4px}}
 :root[data-backdrop="dark"] .fw-field-stroke.is-default-ink{stroke:#f2f1ec}
 :root[data-backdrop="light"] .fw-field-stroke.is-default-ink{stroke:#1d1d1b}
 #macro-canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;display:none}
@@ -266,8 +228,6 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .box-style span{width:56px;color:var(--text-muted);font-size:11px}
 .box-style .ts-btn{text-transform:inherit}
 .dialog-error{margin:0;color:var(--danger);font-size:13px;line-height:1.45}
-.box-delete-btn{border:none;background:transparent;color:var(--text-muted);cursor:pointer;font-size:15px;line-height:1;padding:2px 5px;border-radius:5px}
-.box-delete-btn:hover{background:var(--danger-soft);color:var(--danger)}
 #box-draw-preview{position:absolute;display:none;border:2px dashed var(--accent);background:var(--accent-soft);border-radius:12px;pointer-events:none;z-index:30}
 .field-card{position:absolute;min-width:150px;min-height:56px;height:auto;border-radius:11px;border:1.5px solid transparent;background:transparent;z-index:15;display:flex;flex-direction:column;transition:transform 180ms cubic-bezier(0.22,1,0.36,1), box-shadow 160ms ease, border-color 160ms ease}
 .field-card.user-resized-h{overflow:hidden}
@@ -788,14 +748,6 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .ask-option-btn.chosen{border-color:var(--success);background:var(--success-soft);color:var(--success)}
 .mini-btn{font-size:11px;font-weight:650;padding:3px 8px;min-height:28px;border-radius:6px;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);cursor:pointer}
 .mini-btn:hover{border-color:var(--accent);color:var(--accent-text)}
-#card-action-bar{position:fixed;z-index:48;display:none;align-items:center;gap:4px;padding:5px 7px;background:var(--chrome-bg);border:1px solid var(--chrome-border);border-radius:999px;backdrop-filter:blur(12px);max-width:calc(100vw - 20px);overflow-x:auto}
-#card-action-bar.open{display:flex}
-.fw-action-btn{min-width:36px;min-height:34px;padding:0 12px;border-radius:999px;border:1px solid transparent;background:transparent;color:var(--ink);font:500 12px var(--font-mono);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
-.fw-action-btn:hover{background:var(--chrome-hover)}
-.fw-action-btn.danger{color:var(--danger)}
-.fw-action-btn.danger:hover{background:var(--danger-soft)}
-.fw-action-btn.primary{background:var(--ink);color:var(--void);font-weight:700}
-.fw-action-btn.amber{background:var(--warning-soft);color:var(--warning-text)}
 .field-card.kind-shell{color:var(--text-primary)}
 .field-card.kind-shell .card-head{border-radius:9px 9px 0 0}
 .term-face{padding:8px 10px;font-family:var(--font-mono);font-size:11.5px;line-height:1.45;color:var(--text-primary);flex:1;overflow:auto;user-select:text}
@@ -908,7 +860,6 @@ dialog.fw-dialog > form{background:inherit}
 #save-alert span{flex:1;min-width:0}
 #storage-banner{position:fixed;top:0;left:0;right:0;z-index:96;display:flex;align-items:center;justify-content:center;gap:10px;padding:6px 12px;background:var(--warning-soft,#fbe7b5);color:var(--text-primary);font-size:12.5px;line-height:1.3;text-align:center}
 #storage-banner span{min-width:0}
-.storage-banner-btn{flex:none;font:inherit;font-weight:600;padding:2px 9px;border-radius:6px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer}
 html.has-storage-banner #pill-top-left{top:calc(var(--banner-h,32px) + 8px)}
 @media (min-width: 721px){html.has-storage-banner #pill-top-right{top:calc(var(--banner-h,32px) + 10px)}}
 #boot-error{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:var(--bg-canvas,#f6f5f0);color:var(--text-primary);font-size:15px;text-align:center;padding:24px}
@@ -946,6 +897,15 @@ html.has-storage-banner #pill-top-left{top:calc(var(--banner-h,32px) + 8px)}
 .chev{font-size:10px;color:var(--ink-faint)}
 .menu{position:fixed;z-index:85;width:280px;max-width:calc(100vw - 16px);overflow:auto;padding:8px;display:flex;flex-direction:column;gap:1px}
 .menu-list{display:flex;flex-direction:column;gap:1px;max-height:300px;overflow:auto}
+/* The thought menu (DESIGN-17 section 4, mockup 6b): a 320px popover on a desk, a bottom sheet on a phone. */
+.field-menu{width:320px}
+.menu-head{display:flex;flex-direction:column;gap:6px;padding:6px 10px 10px;border-bottom:1px solid var(--rule);margin-bottom:4px}
+.menu-head-f{font:700 15px/1.3 var(--font-mono)}.menu-head-f .tk-face-w{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.menu-head-f :is(.tk-face-p,.tk-face-m){width:52px;height:52px;border-radius:10px}
+.menu-head-m{margin:0;font:500 11.5px/1.4 var(--font-mono);color:var(--text-muted)}
+.menu-sub::after{content:"›";float:right;color:var(--ink-faint)}.menu-back::before{content:"‹  "}
+html.phone .field-menu{left:0!important;right:0;top:auto!important;bottom:0;width:auto;max-width:none;max-height:80dvh!important;border-radius:20px 20px 0 0;padding:10px 10px calc(12px + var(--sb,0px))}
+html.phone .field-menu .menu-row{min-height:48px;font-size:14px}
 .menu-row{display:block;width:100%;text-align:left;min-height:36px;padding:8px 10px;border:0;border-radius:9px;background:transparent;color:var(--ink);font:500 12.5px/1.3 var(--font-mono);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .menu-row:hover, .menu-row:focus-visible{background:var(--chrome-hover);outline:none}
 .menu-row.current{font-weight:700;box-shadow:inset 3px 0 0 var(--ink)}
@@ -1019,7 +979,6 @@ dialog.palette{margin:11vh auto auto;max-width:min(560px, calc(100vw - 24px))}
 @media (pointer: coarse), (max-width: 720px) {
 textarea, input, select, #studio-textarea, .palette-input{font-size:16px !important}
 button.btn{min-height:44px;min-width:44px}
-.fw-action-btn, .seg-btn, .menu-row, .palette-row{min-height:44px}
 /* Above an on-screen keyboard: --kb and --vvh come from syncVisualViewport in app.ts. */
 #studio-popover{max-height:calc(var(--vvh,100vh) - 16px)}
 #studio-popover > *{flex-shrink:0}
@@ -1058,12 +1017,9 @@ dialog.fw-dialog{top:max(0px,calc(100% - var(--kb,0px) - var(--vvh,100%)));botto
 .chat-title-btn{min-height:32px}
 :is(.zoom-readout,.chat-icon-btn,.img-tool-btn,.proposal-btn,.status-stamp,.scope-chip,.chat-send-btn,button.tk-report){position:relative}
 :is(.zoom-readout,.chat-icon-btn,.img-tool-btn,.proposal-btn,.status-stamp,.scope-chip,.chat-send-btn,button.tk-report)::after{content:"";position:absolute;z-index:1;left:50%;top:50%;width:max(100%,32px);height:max(100%,32px);transform:translate(-50%,-50%)}
-.box-delete-btn{position:relative}
-.box-delete-btn::after{content:"";position:absolute;left:50%;top:50%;width:32px;height:32px;transform:translate(-50%,-50%)}
 .img-tool-btn{min-height:32px}
 }
 @media (max-width: 720px) {
-.desktop-only,#btn-install{display:none !important}
 #pill-top-left, #pill-top-right{left:8px;right:8px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;justify-content:flex-start}
 #pill-top-left::-webkit-scrollbar, #pill-top-right::-webkit-scrollbar{display:none}
 #pill-top-left{top:8px}
@@ -1080,14 +1036,21 @@ button.btn{padding:5px 12px}
 /* An editor's page (phone-dock.ts sets data-dock), one design at two sizes: a top bar (Tink, the Field,
    Share, Search, More), a dock at the foot that follows the selection, the kinds above it. A phone
    (html.phone) has it at finger size, with a small row and a wire handle on a Tink; a pointer at 34 px. */
-#phone-dock,#phone-hint,#phone-colors,#phone-types,#phone-row,#phone-handle,#phone-more{display:none}
-html[data-dock] #pill-top-left{left:10px;right:10px;flex-wrap:nowrap}
-html.phone #pill-top-left{top:8px;left:8px;right:8px;overflow:hidden}
-html.phone :is(#pill-bottom-right,#card-action-bar,.desktop-only,#btn-install),html[data-dock] :is(#pill-top-right,.brand-mark>span:last-child,#pill-bottom-left:not(.has-problem)),html[data-dock=""] #phone-dock,:is(#phone-dock,#phone-hint,#phone-colors,#phone-types,#phone-row,#phone-handle)[hidden],:is(#phone-dock,#phone-row,#phone-types)>[hidden]{display:none!important}
-html[data-dock] #presence-chips{margin-right:auto}
-html.phone #btn-field,html.phone #presence-chips{flex-shrink:1;min-width:0;overflow:hidden}
+#phone-dock,#phone-hint,#phone-colors,#phone-types,#phone-row,#phone-handle{display:none}
+/* The top bar (DESIGN-17 section 4, mockup 6): each part its own pill. Avatar (cloud, chrome.ts) · ← · the face ▾,
+   then right-aligned who can see it · 🔗 · Search (desk; a phone's Search is in the dock). */
+html[data-dock] #pill-top-left{left:10px;right:10px;flex-wrap:nowrap;overflow:visible;gap:6px;padding:0;background:none;border:0;border-radius:0;backdrop-filter:none;-webkit-backdrop-filter:none;pointer-events:none}
+html[data-dock] #pill-top-left>*{pointer-events:auto}
+html.phone #pill-top-left{top:8px;left:8px;right:8px}
+html[data-dock] #pill-top-left :is(#btn-up,#btn-field,#btn-search,#cloud-status .btn){height:44px;min-height:44px;border:1px solid var(--chrome-border);background:var(--chrome-bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+html[data-dock] #btn-up{width:44px;padding:0;justify-content:center;font-size:17px}
+html[data-dock] #btn-field{margin-right:auto;max-width:min(52ch,calc(100vw - 330px));gap:8px;padding:0 12px 0 8px}
+html[data-dock] #btn-field .tk-face-p{width:28px;height:28px;border-radius:7px;margin:0}
+html[data-dock] #btn-search{padding:0 16px}
+html.phone #btn-field{flex:1 1 auto;min-width:96px;max-width:none;justify-content:flex-start}html.phone #btn-field>span:not(.chev){flex:1;text-align:left}
+html.phone #btn-search{display:none}
+html.phone #pill-bottom-right,html[data-dock] :is(#pill-top-right,#pill-bottom-left:not(.has-problem)),html[data-dock=""] #phone-dock,:is(#phone-dock,#phone-hint,#phone-colors,#phone-types,#phone-row,#phone-handle)[hidden],:is(#phone-dock,#phone-row,#phone-types)>[hidden]{display:none!important}
 html.phone #btn-field>span:not(.chev){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-html[data-dock] #phone-more{display:inline-flex;font-size:17px}
 html[data-dock] :is(#phone-dock,#phone-hint,#phone-colors,#phone-types){display:flex;left:0;right:0;bottom:10px;width:max-content;max-width:calc(100vw - 16px);margin-inline:auto;flex-wrap:nowrap;padding:4px;gap:2px}
 html[data-dock]:not(.phone) :is(#pill-top-left,#pill-bottom-right,#phone-dock,#phone-hint,#phone-types,#phone-colors) .btn{min-height:34px;padding:0 12px}
 html[data-dock]:not(.phone) #phone-dock{padding:6px 8px;gap:6px}
@@ -1133,13 +1096,13 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 </head>
 <body>
 <!-- Top bar: Field menu, create, search, presence -->
-<div id="pill-top-left" class="corner-pill" role="toolbar" aria-label="Tools">
-<span class="brand-mark"><button id="tink-btn" class="tink-btn" type="button" aria-label="Search" title="Search" data-state="idle"><span class="tink-lean"><img src="data:image/webp;base64,UklGRkYFAABXRUJQVlA4WAoAAAAQAAAAMAAANwAAQUxQSIICAAARoHRt2yFJ1v9Gtm3bWtm2bdu2bWNsa2fbtm0UnzcijfdbRGTEF19ETACFWb4ZmT7+gHEPfF7WsEZIDjMqMvUzpQoPNjen6iMsSim+raYxVGbA40q91oGMbqTircnsHupFMny2WmjaDtXCtGvp8qY9+6Nl2tcvkslWs8nL8cmOtUObWEa03fjAtyXwLvnl8TFlQrL63l+IoO/NKRtG3+dLofPFZvpmFkDz9z00WXtKoP2/blqsywjz1XI6FiM4e3pgiYYufwdiAAww2PV99UBV3wfYF7PL9/ZA+xCUkZ+9ngxS6ZdAAANg+PyrXIBlCM5u+O7mr+z7GjSu8TcOJt7hK/KKER9afsYgdDsZQ0FNH9YLoXFOJIahPgZDq2P7iYlIii9UyHdYh5MVSXG+pCuX/qBRnud1ZEVEkvkSIpKWHL9c2aPK3xpsEVGSycfpXCIuYuNWy9UbGllEKUkB4FjcAcBAWmyULnSt1YGkEhEHcHJZEcfDzjjADa4dWhBLpxwAOaWUigHMjNKfUTiSiKybs9moBm9HKZEcw/Or+lM6EhGtdiSTs3Uhq1TGhvcD5Nm1wBZRUV/sC7aN/Ds8an4GZCTHvrR/U98VuQdAVGIwsLAfuWfCXQATN5LnDa7XexeFV7A54rUSwB/t6LA2O5aI2wA+7U55y5388oV+RDTjDz1JEVEq8+Px6uTXIs82T+iIiohkEvaPzUlrZNZnRS47mckknQf3Xnvo8WdT8ajNAI7qIaJ6A5ZM38wOAyhcR0S1vwbAzHxEm/sxsAslA4io9Utwv9MwlCfAzAzGTiKiSO+9N5yZWZ5CnVgKMDNjhsvM5X8BQOnliDlUd/G5G/Z3J+1WUDggngIAANANAJ0BKjEAOAA+XSSORSOiIRn6bqg4BcSgDM7Y+DMbavxM/1A9mb9gNYA9AD9Zusj/b4ja/2jTR9Ai+5vxulMy/mdDSEXvVlO9BkN1AFltFw/EPnQunGBtA5SkMkTnZSF2NUGECdFTZgmEtHrZNC+u4Np74/wAAP7+BuxsP3qCV4jneGD5etqVn/ijDj9NQ4cbOT/lhAVvPRoKlxIt6Eo7TbkKrC//fz9Fs/iAtrtVXGyMb/BhJvlBUl/78Y0035H6bolHAVkUDDS9Nzp3srlXysCBoIlnKLbtDCnged6CaL/AutcSQH4DLVCKGFE6f6Ujky9d9evgaPeeOLehxBT4Pdfc/eKvjgqN3y7uiulpmHg6Yj+N3fJvHVzS8Cof7ev2woXw0KkoSGkFW9ldBN4eqNWlmxTJNUxdJFP9RENb+7dLeiUMvguAHOFqFXDuxG79xu2N2z0JIV6/n+E/38efMpOVZ7HuSehIdWeOIfCY723wP45Hs/9/zTYb0haB/rrZL05nGV8C5uP2Ew8fT0e8svcf9+zDYk/2yd97pMxPALhHeMmJCT3Nac+PRv/C87eKl2LV1/IeA8SUntoLi9vWsPbYw9f8Fn88hrl9/mS6/XOeD5vBuzjhdhrYM5WR2vVDmHDyO8EguhIFNp59ZC4lHhirF3rsiOYYasijUvGEM2KToGx9Fhxn/1miDzb+5WOr7lKZ8xV1aFGUGAYERk3Om/Jv2TOwzRrK776aNacU3bU7RaarORrt49h6/mywNK/8Af3o62leWdWGn+6PyVE7Cz40wKXd/+PFsX6U7lX0UeGv/mlsy6Icp5Mv1KSv0ftDc2tm6eC+JpOQXn2UOxZu6dVOSHJddypgfu5/V/YqaBM7AI1Kv2/i+aUAAAA=" width="24" height="28" alt="" draggable="false"></span><span class="tink-spark" aria-hidden="true"><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></span><span class="tink-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="tink-pops" aria-hidden="true"><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i><i><svg viewBox="-10 -10 20 20"><path d="M0-10C1-2 2-1 10 0C2 1 1 2 0 10C-1 2-2 1-10 0C-2-1-1-2 0-10Z"/></svg></i></span></button><span class="desktop-only">Tinking</span></span>
+<div id="pill-top-left" class="corner-pill" role="toolbar" aria-label="This thought">
 <button id="btn-up" class="btn" type="button" style="display:none" aria-label="Back" title="Back">←</button>
 <button id="btn-field" class="btn field-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Open the menu"><span></span><span class="chev" aria-hidden="true">▾</span></button>
-<div id="presence-chips" role="group" aria-label="Connected agents"></div>
 <button id="btn-search" class="btn" type="button" title="Search Tinks and thoughts (Cmd K or Ctrl K)">Search</button>
 </div>
+
+<div id="presence-chips" role="status" aria-label="Here now"></div>
 
 <!-- A shared Field's walk (view.ts fills it); empty on an editor's page -->
 <div id="pill-top-right" class="corner-pill" role="toolbar" aria-label="Walk through"></div>
@@ -1190,18 +1153,6 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 </div>
 
 <!-- Selected Tink actions -->
-<div id="card-action-bar" class="fw-action-bar" role="toolbar" aria-label="Selected Tink actions">
-<button id="act-edit" class="fw-action-btn" type="button" title="Edit this Tink (Enter)">Edit</button>
-<button id="act-wire" class="fw-action-btn" type="button" title="Connect this Tink to another (W)">Wire</button>
-<button id="act-frame" class="fw-action-btn hidden" type="button" title="Show or hide the Tink frame around this image">Show Tink</button>
-<button id="act-autoplay" class="fw-action-btn hidden" type="button" aria-pressed="false">Autoplay</button>
-<button id="act-attach" class="fw-action-btn" type="button" title="Add a file or link to this Tink">Add file</button>
-<button id="act-style" class="fw-action-btn" type="button" title="Colour, font, size and the rest" aria-haspopup="dialog" aria-expanded="false">Style</button>
-<button id="act-lock" class="fw-action-btn" type="button" title="A locked Tink stays where it is (L)">Lock</button>
-<button id="act-adopt" class="fw-action-btn amber hidden" type="button" title="Adopt this Tink so it can run">Adopt</button>
-<button id="act-run" class="fw-action-btn primary" type="button" title="Run this Tink">Run</button>
-<button id="act-delete" class="fw-action-btn danger" type="button" title="Delete this Tink (Delete)">Delete</button>
-</div>
 
 <!-- Tink editor -->
 <div id="studio-popover" role="dialog" aria-label="Tink editor">
@@ -1263,7 +1214,6 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <div style="display:flex;gap:6px;flex-wrap:wrap">
 <button id="media-apple-notes-btn" class="btn" type="button" title="Import notes from Apple Notes or paste an iCloud Note link">📝 Apple Notes</button>
 <button id="media-voice-btn" class="btn" type="button" title="Record a voice note with microphone">🎙 Voice note</button>
-<button id="media-3d-tink-btn" class="btn" type="button" title="Drop a spinning 3D Tink (.glb)">✦ 3D Tink (.glb)</button>
 </div>
 </div>
 <span style="font-size:11.5px;color:var(--text-muted)">Or drop files anywhere, or paste spreadsheets / links with Cmd V.</span>
