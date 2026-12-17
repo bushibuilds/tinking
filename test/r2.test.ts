@@ -57,6 +57,9 @@ const state = {
   bell: 0,
   story: false,
   storyOpened: [] as unknown[],
+  /** Invite by name (CONTRACT section 37): whether the service serves its element, and the dialog's reads of /share. */
+  invite: "missing" as "ok" | "missing",
+  shareReads: 0,
 };
 const socks = new Set<Duplex>();
 let store: FieldStore;
@@ -131,6 +134,20 @@ function open(opener) {
 window.TinkingMenu = { open, close };
 `;
 
+const STANDIN_INVITE = `// A stand-in for the service's Invite by name element (CONTRACT section 37).
+customElements.define("tinking-invite", class extends HTMLElement {
+  connectedCallback() {
+    if (this.firstChild) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn";
+    b.textContent = "Invite @bo (" + this.dataset.handle + "/" + this.dataset.field + ")";
+    b.onclick = () => fetch("/invite-standin", { method: "POST" }).then(() => this.dispatchEvent(new CustomEvent("tinking-invite:change", { bubbles: true })));
+    this.append(b);
+  }
+});
+`;
+
 function serve(siteDir: string) {
   return (req: http.IncomingMessage, res: http.ServerResponse) => {
     const u = new URL(req.url || "/", ORIGIN);
@@ -154,6 +171,8 @@ function serve(siteDir: string) {
       if (p === "/api/menu") return json({ signedIn: true, handle: "tink", name: "Tink", avatar: null, bell: state.bell });
       if (p === "/api/bell") return json({ n: state.bell });
       if (p === "/assets/story.js") return send(200, "text/javascript", "window.TinkingStory = { open(o) { fetch('/story-opened', { method: 'POST', body: JSON.stringify(o) }); } };");
+      if (p === "/assets/invite.js") return state.invite === "ok" ? send(200, "text/javascript", STANDIN_INVITE) : send(404, "text/plain", "not here");
+      if (p === "/invite-standin" && req.method === "POST") return (state.members.push({ name: "bo", since: "2026-12-17T00:00:00Z" }), json({}));
       if (p === "/story-opened") return (state.storyOpened.push(JSON.parse(body || "null")), json({}));
       if (p === "/api/fields") {
         return json({
@@ -168,6 +187,7 @@ function serve(siteDir: string) {
       }
       const base = "/api/live/tink/notes/";
       if (p === `${base}share`) {
+        state.shareReads++;
         return json({ visibility: state.vis, public: state.vis === "public", popular: true, hidden: false, links: state.links, members: state.members, maxMembers: 5, plan: true, url: `${ORIGIN}/@tink/notes` });
       }
       if (p === `${base}visibility` && req.method === "POST") {
@@ -374,7 +394,7 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
       await press(await spot(".cs-chip"));
       await until(`!!document.querySelector("dialog.chrome-share[open] .chrome-opt")`, "the choices");
       assert.equal(await js(`document.querySelector("dialog.chrome-share .dialog-head span").textContent`), "Who can see this");
-      assert.deepEqual(await js(`[...document.querySelectorAll("dialog.chrome-share .chrome-opt-n")].map((e) => e.textContent)`), ["Private", "Invite", "Public"]);
+      assert.deepEqual(await js(`[...document.querySelectorAll("dialog.chrome-share .chrome-opt-n")].map((e) => e.textContent)`), ["Private", "Link only", "Public"], "invite reads as Link only (DESIGN-17 section 4, as the Desk says it)");
       await shot(`choices-${w}`);
       if (AXE) {
         assert.deepEqual(await axe("#pill-top-left"), [], `the bar (${w})`);
@@ -426,7 +446,7 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     assert.equal(await js(`window.__copied[0]`), `${ORIGIN}/@tink/notes`);
     await openThought(1280, 800, { vis: "invite" });
     await click(await spot(".cs-link"));
-    assert.equal(await toast(), "Link copied. Others need a view link: make one under Invite.");
+    assert.equal(await toast(), "Link copied. Others need a view link: make one under Link only.");
     await click(await spot(".cs-chip"));
     await until(`!!document.querySelector('[data-k="new-view"]')`, "the view link's button");
     await click(await spot('[data-k="new-view"]'));
@@ -664,5 +684,40 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     while (state.storyOpened.length < 2 && Date.now() - t0 < 5000) await sleep(100);
     assert.deepEqual(state.storyOpened, [{ handle: "tink", field: "notes" }, { handle: "tink", field: "notes", cardId: "b" }]);
     state.story = false;
+  });
+
+  it("12. Invite by name: the service's element sits under the people who can edit, at every visibility; its change reloads them; without it the dialog is as it was", async () => {
+    const people = `[...document.querySelectorAll("dialog.chrome-share .dialog-label")].some((e) => e.textContent.startsWith("People who can edit"))`;
+    // No element from the service: a public thought with nobody else has no people part, and nothing empty.
+    state.invite = "missing";
+    state.members = [];
+    await openThought(1280, 800, { vis: "public" });
+    await click(await spot(".cs-chip"));
+    await until(`!!document.querySelector("dialog.chrome-share[open] .chrome-opt")`, "the choices");
+    await sleep(600);
+    assert.equal(await js(people), false, "no people part without the element");
+    assert.equal(await js(`[...document.querySelectorAll("dialog.chrome-share tinking-invite")].filter((e) => e.getBoundingClientRect().height > 0).length`), 0, "no empty gap");
+    // The element served: under the people, for the owner, at Public, Private and Link only alike.
+    state.invite = "ok";
+    for (const [w, h, phone] of SIZES) {
+      for (const vis of ["public", "private", "invite"] as const) {
+        state.members = [];
+        await openThought(w, h, { phone, vis });
+        await (phone ? tap : click)(await spot(".cs-chip"));
+        await until(`!!document.querySelector("dialog.chrome-share[open] tinking-invite button")`, `the element (${vis}, ${w})`);
+        assert.equal(await js(people), true, `beside the people who can edit (${vis})`);
+        assert.equal(await js(`document.querySelector("dialog.chrome-share tinking-invite button").textContent`), "Invite @bo (tink/notes)", "it is told whose thought");
+        assert.equal(await js(`document.querySelector("dialog.chrome-share tinking-invite").previousElementSibling.classList.contains("chrome-members")`), true, "right under the list");
+        if (vis === "public") await shot(`invite-${w}`);
+      }
+      // Its change: /share is read again and the list shows the new person.
+      const reads = state.shareReads;
+      await (phone ? tap : click)(await spot("dialog.chrome-share tinking-invite button"));
+      await until(`[...document.querySelectorAll("dialog.chrome-share .chrome-member-n")].some((e) => e.textContent === "@bo")`, "@bo listed");
+      assert.ok(state.shareReads > reads, "read again");
+    }
+    state.invite = "missing";
+    state.members = [];
+    assert.deepEqual(errors, [], "no error on the page");
   });
 });

@@ -152,7 +152,7 @@ const day = (iso: string) => {
   const t = Date.parse(iso);
   return Number.isFinite(t) ? new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
 };
-const VIS_WORD: Record<Visibility | "link", string> = { private: "Private", invite: "Invite", public: "Public", link: "Link only" };
+const VIS_WORD: Record<Visibility | "link", string> = { private: "Private", invite: "Link only", public: "Public", link: "Unlisted" };
 const btn = (text: string, cls = "btn", attrs: Record<string, string> = {}) => h("button", { type: "button", class: cls, text, ...attrs });
 
 /** One of the app's dialogs (dialog.fw-dialog), closed by Done, Esc or a press outside it. */
@@ -240,7 +240,7 @@ const ICON: Record<Visibility | "link", string> = {
 /** What the last answer about sharing said (for Copy link's words). */
 let lastShare: Share | null = null;
 
-/** False for a public thought kept off the Collective (Link only), from the last answer about it. */
+/** False for a public thought kept off the Collective (Unlisted), from the last answer about it. */
 function listed(): boolean {
   const hx = host!;
   if (hx.info.visibility !== "public") return true;
@@ -250,7 +250,7 @@ function listed(): boolean {
 }
 
 /**
- * Who can see it. The socket says only public or not; for Invite, the last answer about sharing (the owner's)
+ * Who can see it. The socket says only public or not; for Link only (invite), the last answer about sharing (the owner's)
  * or the list of my thoughts (an owner's or a member's) says which.
  */
 function seen(): Visibility {
@@ -299,7 +299,7 @@ function drawStatus(): void {
   chip.title = `${VIS_WORD[v]}. ${owner ? "Who can see this" : `Only @${hx.live.h} can change who sees it`}`;
 }
 
-/** One tap: the thought's address (or, while it is Invite, the view link made on this page), and what it lets others do. */
+/** One tap: the thought's address (or, while it is Link only, the view link made on this page), and what it lets others do. */
 function copyLink(): void {
   const hx = host!;
   const v = hx.info.visibility;
@@ -310,7 +310,7 @@ function copyLink(): void {
   const others = lastShare?.members.length || hx.info.role === "member";
   const line = v === "public" ? (card ? "Link to this Tink copied." : "Link copied.")
     : view ? "View link copied. Whoever has it can read this thought."
-    : v === "invite" ? "Link copied. Others need a view link: make one under Invite."
+    : v === "invite" ? "Link copied. Others need a view link: make one under Link only."
     : others ? "Link copied. Only you and the people who can edit can open it." : "Link copied. Only you can open it.";
   void hx.copy(url).then(() => hx.toast(line), () => hx.toast("Could not copy the link"));
 }
@@ -332,7 +332,7 @@ const ASK: Record<"public" | "private", (from: Visibility) => AskOptions> = {
 };
 const DONE: Record<Visibility, string> = {
   public: "Public. Anyone with its address can read it.",
-  invite: "Invite. Make a link to give someone.",
+  invite: "Link only. Make a link to give someone.",
   private: "Private. Only you and the people who can edit can open it.",
 };
 
@@ -371,6 +371,17 @@ function openShare(): void {
   };
   shareOpen = () => void load();
   dlg.addEventListener("close", () => (shareOpen = null));
+  // Invite by name (CONTRACT section 37): the service's element, beside the people who can edit. Until (or unless)
+  // its script loads it is an empty element of no size, so the dialog is as it was.
+  const invite = document.createElement("tinking-invite");
+  invite.dataset.handle = hx.live.h;
+  invite.dataset.field = hx.live.s;
+  invite.addEventListener("tinking-invite:change", () => void load());
+  let inviteReady = !!customElements.get("tinking-invite");
+  if (!inviteReady) {
+    if (!document.querySelector('script[src="/assets/invite.js"]')) document.head.append(h("script", { type: "module", src: "/assets/invite.js" }));
+    void customElements.whenDefined("tinking-invite").then(() => ((inviteReady = true), dlg.open && draw()));
+  }
 
   const act = async (run: () => Promise<unknown>, then?: () => void) => {
     if (busy) return;
@@ -389,7 +400,7 @@ function openShare(): void {
 
   const OPTS: Array<[Visibility, string, string]> = [
     ["private", "Private", "Only you, and people you let edit."],
-    ["invite", "Invite", "Only people you give a link to."],
+    ["invite", "Link only", "Only people you give a link to."],
     ["public", "Public", "Anyone. It can show on the Collective."],
   ];
 
@@ -398,10 +409,10 @@ function openShare(): void {
     const sv = s;
     const focusWas = (document.activeElement as HTMLElement | null)?.dataset?.k;
     const group = h("div", { class: "chrome-vis", role: "radiogroup", "aria-label": "Who can see it" });
-    // Public means on the Collective. A public thought kept off it (popular off) is Link only: anyone with the
-    // link, not listed. That third choice shows only while it is the setting (DESIGN-17 section 4).
+    // Public means on the Collective. A public thought kept off it (popular off) is Unlisted: anyone with the
+    // address, not listed. That third choice shows only while it is the setting (DESIGN-17 section 4).
     const now: Visibility | "link" = sv.visibility === "public" && !sv.popular ? "link" : sv.visibility;
-    const opts: Array<[Visibility | "link", string, string]> = now === "link" ? [...OPTS, ["link", "Link only", "Anyone with the link. Not on the Collective."]] : OPTS;
+    const opts: Array<[Visibility | "link", string, string]> = now === "link" ? [...OPTS, ["link", "Unlisted", "Anyone with its address. Not on the Collective."]] : OPTS;
     for (const [v, name, what] of opts) {
       const b = h("button", { type: "button", class: "seg-btn chrome-opt", role: "radio", "aria-checked": String(now === v), "data-k": `vis-${v}` },
         h("span", { class: "chrome-opt-n", text: name }), h("span", { class: "chrome-opt-w", text: what }));
@@ -457,15 +468,15 @@ function openShare(): void {
       } else sec.append(h("p", { class: "chrome-small", text: role === "edit" ? "No can-edit link yet." : "No can-view link yet." }), h("div", { class: "chrome-acts" }, renew));
       parts.push(sec);
     }
-    if (sv.visibility === "invite" || sv.members.length) {
+    if (sv.visibility === "invite" || sv.members.length || inviteReady) {
       const list = h("div", { class: "chrome-members", role: "list", "aria-label": "People who can edit" });
       for (const m of sv.members) {
         const rm = btn("Remove", "btn", { "aria-label": `Remove @${m.name}`, "data-k": `rm-${m.name}` });
         rm.addEventListener("click", () => void act(() => door(`${fieldPath()}/members/${enc(m.name)}`, { method: "DELETE" }).then(() => hx.toast(`@${m.name} can no longer edit this thought.`))));
         list.append(h("div", { class: "chrome-member", role: "listitem" }, h("span", { class: "chrome-member-n", text: `@${m.name}` }), h("span", { class: "chrome-small", text: `since ${day(m.since)}` }), rm));
       }
-      if (!sv.members.length) list.append(h("p", { class: "chrome-small", text: "Nobody yet. Whoever opens the can-edit link and signs in is listed here." }));
-      parts.push(h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: `People who can edit (${sv.members.length} of ${sv.maxMembers})` }), list));
+      if (!sv.members.length) list.append(h("p", { class: "chrome-small", text: sv.visibility !== "invite" ? "Nobody yet." : "Nobody yet. Whoever opens the can-edit link and signs in is listed here." }));
+      parts.push(h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: `People who can edit (${sv.members.length} of ${sv.maxMembers})` }), list, invite));
     }
     if (sv.visibility === "public" && sv.hidden) parts.push(h("p", { class: "chrome-small", text: "Tinking has taken it off the Collective. It stays public at its address." }));
     // Open collaboration: under Public, "Others can add Tinks", the people who did, and the old queue while it has something.

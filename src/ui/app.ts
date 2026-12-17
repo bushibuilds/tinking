@@ -8197,7 +8197,7 @@ function openFieldMenu(): void {
   const face = thoughtFace();
   const n = snapshot.doc.cards.length;
   const where = __SITE__ && LIVE
-    ? (isMember() ? `@${LIVE.h}'s thought` : liveInfo.visibility === "public" ? "Public" : liveInfo.visibility === "invite" ? "Invite" : "Private")
+    ? (isMember() ? `@${LIVE.h}'s thought` : liveInfo.visibility === "public" ? "Public" : liveInfo.visibility === "invite" ? "Link only" : "Private")
     : __SITE__ ? "In this browser" : "On this computer";
   const runs = chrome?.runner(closeFieldMenu);
   const meta = h("p", { class: "menu-head-m" }, `${where} · ${n} ${n === 1 ? "Tink" : "Tinks"}`, ...(runs ? [" · ", runs] : []));
