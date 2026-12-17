@@ -40,6 +40,8 @@ export interface ViewApi {
   toast(msg: string): void;
   /** The one Tink picked on the page, if one is. */
   picked(): string | null;
+  /** Story: the thought at a chapter (the page around sends it), or now again. */
+  story(state?: never): void;
 }
 
 const HANDLE = /^[a-z0-9][a-z0-9-]{1,30}$/;
@@ -547,6 +549,20 @@ export function startView(t: ViewTarget, api: ViewApi): void {
       if (to) glide(to);
     });
   }
+  // Story: the page around (its own /assets/story.js) sends the thought at a chapter to draw here, then none: now again.
+  const from = parentOrigin();
+  let storyAt: number | null = null;
+  window.addEventListener("message", (e) => {
+    const d = e.data as { type?: unknown; state?: { field?: { cards?: unknown } } | null } | null;
+    if (!(from && e.origin === from && e.source === window.parent && d?.type === "tinking:story")) return;
+    const on = Array.isArray(d.state?.field?.cards);
+    api.story((on ? d.state : undefined) as never);
+    // A story starts with the whole thought in sight; closed, the walk is where it was.
+    if (on && storyAt === null) (storyAt = at), show(-1, true);
+    else if (!on && storyAt !== null) show(storyAt, true), (storyAt = null);
+  });
+  // The page around may offer Story only when this frame can draw it.
+  if (from) window.parent.postMessage({ type: "tinking:story-ready" }, from);
   // The address may name one Tink (/@h/<thought>/<card>, passed on as &tink=): the walk starts there.
   const first = viewTink && order.indexOf(viewTink);
   if (typeof first === "number" && first >= 0) show(first, true);

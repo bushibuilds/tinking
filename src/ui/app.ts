@@ -119,8 +119,8 @@ import { noteTrail, trailBack, trailGo, trailLabel } from "./trail.js";
 import type { ChromeApi } from "./chrome.js";
 import { phoneDock, type Dock } from "./phone-dock.js";
 
-/** A shared Field, read only, inside the link page's frame (site build): nothing is saved anywhere. */
-const viewing = __SITE__ ? Boolean(VIEW) : false;
+/** A shared Field, read only, inside the link page's frame (site build): nothing is saved anywhere. Story shows a chapter the same way. */
+let viewing = __SITE__ ? Boolean(VIEW) : false;
 
 const MIN_ZOOM = 0.012;
 const MAX_ZOOM = 2.2;
@@ -912,9 +912,11 @@ function keepHeld(cards: Card[] | undefined, boxes: Box[] | undefined): void {
 }
 
 // ---- Transport Bridge ----
-const transport = new FieldTransport(
-  {
+/** Story (chrome.ts): a chapter is drawn in place of the thought now, which waits here with what arrives for it. */
+let story: { now: EnrichedFieldSnapshot; cam: CameraState; sel: string[]; hd: RenderHandlers; v: boolean; held: Array<() => void> } | null = null;
+const handlers: ConstructorParameters<typeof FieldTransport>[0] = {
     onSnapshot(next, report) {
+      if (story) return void story.held.push(() => handlers.onSnapshot(next, report));
       keepHeld(next.doc.cards, next.doc.boxes);
       setBootLoading(false);
       const prevField = currentField;
@@ -978,6 +980,7 @@ const transport = new FieldTransport(
       arrived();
     },
     onDelta(delta: FieldSyncDelta) {
+      if (story) return void story.held.push(() => handlers.onDelta!(delta));
       keepHeld(delta.updatedCards, delta.updatedBoxes);
       if (delta.backdrop !== undefined) queueMicrotask(applyBackdrop);
       setBootLoading(false);
@@ -1027,7 +1030,9 @@ const transport = new FieldTransport(
       transportBadge.classList.toggle("hidden", ok);
       document.getElementById("pill-bottom-left")?.classList.toggle("has-problem", !ok);
     },
-  },
+};
+const transport = new FieldTransport(
+  handlers,
   () => currentField,
   () => ({
     revision: snapshot.doc.revision,
@@ -8267,6 +8272,50 @@ function withChrome(run: (c: ChromeApi) => void): void {
   if (!__SITE__ || !LIVE) return;
   void loadChrome().then(() => run(window.__tinkingChrome!), (e) => showToast(String(e instanceof Error ? e.message : e)));
 }
+/**
+ * Story (the service's /assets/story.js, through chrome.ts or the link page): the thought at a chapter, drawn read
+ * only with the reader's own guards, nothing running; the chapter's Tinks outlined, the ones gone now faded; the
+ * camera stays, and goes to the chapter only when it is out of sight. With nothing: the thought now again, with what
+ * arrived meanwhile, the camera and selection as they were.
+ */
+type StoryState = { field: EnrichedFieldSnapshot["doc"]; gone?: string[]; chapter?: { cards?: string[]; bbox?: number[] | null } };
+let storyCss: HTMLStyleElement | null = null;
+function storyShow(d?: StoryState): void {
+  let s = story;
+  if (d && !s) {
+    s = { now: snapshot, cam: { ...camera }, sel: [...selectedCardIds], hd: { ...renderHandlers }, v: viewing, held: [] };
+    viewing = true;
+    lockHandlers(renderHandlers);
+    selectedCardIds.clear();
+    selectedBoxId = selectedWireId = null;
+    document.head.append((storyCss = h("style")));
+  }
+  if (!s) return;
+  story = null;
+  lastRenderedCanvasSig = "";
+  const ids = (l?: string[]) => (l ?? []).map((id) => `[data-card-id="${CSS.escape(id)}"]`).join() || "x-";
+  if (d) {
+    handlers.onSnapshot({ ...s.now, doc: { ...d.field, name: s.now.doc.name }, activeDispatches: [] });
+    story = s;
+    // The page's own bars give way; Tinks and boxes drift to where they were and appear (none with reduced motion).
+    storyCss!.textContent = `#pill-top-left,#pill-top-right,#pill-bottom-left,#pill-bottom-right,.corner-pill,#focus-banner,#sketch-toolbar,#studio-popover,#wire-pill,#tinking-version,.tk-v{visibility:hidden}@media (prefers-reduced-motion:no-preference){.field-card,.field-box{transition:left .24s,top .24s;animation:tk-in .16s}}@keyframes tk-in{from{opacity:0}}${ids(d.chapter?.cards)}{box-shadow:0 0 0 2px var(--bg-surface),0 0 0 4px var(--text-primary)}${ids(d.gone)}{opacity:.45}`;
+    const b = d.chapter?.bbox, r = viewport.getBoundingClientRect(), z = camera.zoom;
+    if (b && (b[0] * z + camera.x > r.width || b[1] * z + camera.y > r.height || (b[0] + b[2]) * z + camera.x < 0 || (b[1] + b[3]) * z + camera.y < 0)) {
+      animateCameraTo({ x: r.width / 2 - (b[0] + b[2] / 2) * z, y: r.height / 2 - (b[1] + b[3] / 2) * z, zoom: z }, stillQuery.matches ? 1 : 240);
+    }
+    return;
+  }
+  storyCss?.remove();
+  viewing = s.v;
+  Object.assign(renderHandlers, s.hd);
+  handlers.onSnapshot(s.now);
+  for (const f of s.held) f();
+  camera = s.cam;
+  for (const id of s.sel) selectedCardIds.add(id);
+  applyCameraTransform();
+  renderAll();
+}
+
 function setupChrome(): void {
   if (!__SITE__ || !LIVE) return;
   // Beside the thought's name: who can see it (a chip) and Copy link, drawn by chrome.ts.
@@ -8291,6 +8340,8 @@ function setupChrome(): void {
       status,
       picked: () => (selectedCardIds.size === 1 ? [...selectedCardIds][0]! : null),
       undo,
+      story: storyShow,
+      rid: () => transport.engine?.rid?.() ?? "",
     }),
   );
 }
@@ -9254,6 +9305,7 @@ async function bootView(): Promise<void> {
     cardEl: (id) => getMountedCardEl(id),
     toast: showToast,
     picked: () => (selectedCardIds.size === 1 ? [...selectedCardIds][0]! : null),
+    story: storyShow,
   });
 }
 
