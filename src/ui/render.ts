@@ -808,13 +808,16 @@ export function collaboratorOf(card: Card): string | null {
   return null;
 }
 
-/** The mark on a copy: "Re-tinked from @x" (someone else's Tink; it leads to the original), else the collaborator. */
+/** Paths (the service's /api/paths/marks): per Tink, how many other places it lives that this reader may see. */
+export const pathMarks: Record<string, number> = {};
+/** The mark on a Tink that came from somewhere ("Re-tinked from @x", yours too) or went somewhere ("Re-tinked into n"); it opens its paths. Else the collaborator. */
 function provChipLabel(card: Card, collab: string | null): string | null {
   const pv = card.meta?.provenance;
   const who = pv?.originHandle || pv?.forkedFromHandle;
-  return who && who !== (LIVE?.h ?? VIEW?.h) ? `Re-tinked from @${who}` : collab;
+  const n = pathMarks[card.id];
+  return who ? `Re-tinked from @${who}${n ? ` · ${n} more` : ""}` : n ? `Re-tinked into ${n}` : collab;
 }
-const provTitle = (label: string) => (label.startsWith("Re-tinked") ? "Open the original" : `Written by ${label}`);
+const provTitle = (label: string) => (label.startsWith("Re-tinked") ? `${label}. Show its paths` : `Written by ${label}`);
 
 /** The first line of an Apple Note Tink; the title is group 2. The blanks are read once (a look-ahead,
  *  then the same text again): /(?:[ \t]+(.*))?$/ read the line again from each of them. */
@@ -4053,7 +4056,7 @@ export function renderCards(
         }
       }
       const deep = card.meta?.deep;
-      let portalSig = deep ? `deep:${handlers.resolveFieldPreview?.(deep)?.cardCount ?? "?"}` : "";
+      let portalSig = `${pathMarks[card.id] ?? ""}${deep ? `deep:${handlers.resolveFieldPreview?.(deep)?.cardCount ?? "?"}` : ""}`;
       if (
         handlers.resolveFieldPreview &&
         (card.text.includes("[[field:") || /^\s*\/(?:portal|board|field|doorway)\s/i.test(card.text))
