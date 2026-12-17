@@ -165,7 +165,8 @@ async function openApp(width: number, height: number, slug: string | null, { asP
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }] });
   await send("Storage.clearDataForOrigin", { origin: ORIGIN, storageTypes: "all" });
   if (dark) await send("Page.addScriptToEvaluateOnNewDocument", { source: `try{localStorage.setItem("tinking:theme","dark")}catch(e){}` });
-  await send("Page.navigate", { url: slug ? `${ORIGIN}/app/#import=@tink/${slug}` : `${ORIGIN}/app/` });
+  // The hello thought by its name: the bare /app/ of a browser that keeps nothing goes to the Collective (audit of 0.27.0).
+  await send("Page.navigate", { url: slug ? `${ORIGIN}/app/#import=@tink/${slug}` : `${ORIGIN}/app/?field=hello` });
   const count = slug ? (FIELDS[slug] as { cards: unknown[] }).cards.length : 13;
   await until(`document.querySelectorAll(".field-card").length === ${count}`, `the ${slug ?? "hello"} thought`);
   await sleep(500);
@@ -268,6 +269,32 @@ describe("every Tink is a Tink: the anchor, Go deeper and Open, in a browser", {
     await sleep(400);
     await noFieldWord("an empty thought");
     assert.deepEqual(errors, [], "no page errors");
+  });
+
+  it("3. the bare /app/: a browser that keeps no thought made there goes to the Collective; one that does opens them, with today's names", async () => {
+    // Nothing kept: straight to the Collective, and nothing is made in this browser.
+    await openApp(390, 844, null, { asPhone: true });
+    await send("Storage.clearDataForOrigin", { origin: ORIGIN, storageTypes: "all" });
+    await send("Page.navigate", { url: `${ORIGIN}/app/` });
+    await until(`location.pathname === "/"`, "the Collective");
+    // Only the hello thought, as it came: the same.
+    await send("Page.navigate", { url: `${ORIGIN}/app/?field=hello` });
+    await until(`document.querySelectorAll(".field-card").length === 13`, "hello by its name");
+    await sleep(800);
+    await send("Page.navigate", { url: `${ORIGIN}/app/` });
+    await until(`location.pathname === "/"`, "the Collective, hello unchanged");
+    // A thought made here: the bare /app/ opens it, and the Tink that needs AI says Connect AI, never NEEDS INSTALL.
+    await openApp(390, 844, "notes", { asPhone: true });
+    await send("Page.navigate", { url: `${ORIGIN}/app/` });
+    await sleep(1500);
+    await until(`location.pathname === "/app/" && document.querySelectorAll(".field-card").length >= 3`, "the thoughts kept here");
+    await send("Page.navigate", { url: `${ORIGIN}/app/?field=hello` });
+    await until(`document.querySelectorAll(".field-card").length === 13`, "hello");
+    await sleep(600);
+    const words = await js<string>(`document.body.innerText`);
+    assert.ok(!/needs install/i.test(words), "no NEEDS INSTALL");
+    assert.ok(/connect ai/i.test(await js<string>(`[...document.querySelectorAll(".status-stamp")].map((s) => s.textContent).join(" ")`)), "the stamp says Connect AI");
+    assert.deepEqual(errors, [], "no error on the page");
   });
 
   it("2. the anchor is the heading and has a quiet mark; the owner changes it; undo, redo and delete fall back", async () => {

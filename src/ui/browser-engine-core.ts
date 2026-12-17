@@ -36,6 +36,11 @@ export interface BrowserEngineOptions {
   storeName?: string;
   /** How long IndexedDB may take to open before the page keeps Fields in memory instead. */
   openTimeoutMs?: number;
+  /**
+   * Asked once the store is open, before anything is made, with the thoughts it holds: true when the page is
+   * leaving (the bare /app/ of a browser that keeps no thought of its own), so nothing is seeded or answered.
+   */
+  leave?: (docs: Array<{ id: string; doc: ReturnType<FieldStore["loadReadOnly"]> | null }>) => boolean;
 }
 
 export interface BrowserEngine extends LocalEngine {
@@ -97,6 +102,16 @@ export function createBrowserEngine(opts: BrowserEngineOptions = {}): BrowserEng
       for (const cb of statusListeners) cb(status);
     }
     store = new FieldStore(dataDir);
+    if (opts.leave) {
+      const docs = store.listFields().map((id) => {
+        try {
+          return { id, doc: store.loadReadOnly(id) };
+        } catch {
+          return { id, doc: null };
+        }
+      });
+      if (opts.leave(docs)) return new Promise<void>(() => {});
+    }
     await enqueue(async () => {
       if (store.listFields().length === 0 && opts.hello) await guarded(seedHello);
     });
