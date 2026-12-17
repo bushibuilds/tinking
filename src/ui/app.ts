@@ -1757,7 +1757,7 @@ async function stepThroughLive(target: string): Promise<void> {
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
       // A whole thought, as the service keeps one (its name is the portal's words).
-      body: JSON.stringify({ title, field: { version: 1, revision: 0, name: target, title, cards: [{ id: "a", text: title, x: 0, y: 0, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H, color: "paper", boxId: null }], boxes: [], wires: [] } }),
+      body: JSON.stringify({ title, field: { version: 1, revision: 0, name: target.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 79) || "untitled", title, cards: [{ id: "a", text: title, x: 0, y: 0, w: DEFAULT_CARD_W, h: DEFAULT_CARD_H, color: "paper", boxId: null }], boxes: [], wires: [] } }),
     });
     made = (await r.json().catch(() => ({}))) as typeof made;
     if (!r.ok || !made.field) return showToast(made.error || "Could not make that thought just now. Try again.");
