@@ -1101,12 +1101,18 @@ export function getMountedBoxEl(boxId: string): HTMLElement | null {
   return mountedBoxes.get(boxId)?.el ?? null;
 }
 
+/**
+ * The arrowhead: its tip just inside the Tink's edge, touching its dot, pointing straight in (a line always arrives square to the side it
+ * reaches), 17 long and 16 wide at any zoom, thickness or curve. The line stops 11 inside it (lineD), so no
+ * line shows past the head or beside its tip.
+ */
 function arrowPath(curve: WireCurveResult): string {
-  const from = curve.p2.x === curve.p3.x && curve.p2.y === curve.p3.y ? curve.p0 : curve.p2;
-  const len = Math.hypot(curve.p3.x - from.x, curve.p3.y - from.y) || 1;
-  const ux = (curve.p3.x - from.x) / len, uy = (curve.p3.y - from.y) / len;
-  const tx = curve.p3.x + ux * 2, ty = curve.p3.y + uy * 2, bx = tx - ux * 17, by = ty - uy * 17;
+  const ux = -curve.n1.x, uy = -curve.n1.y, tx = curve.p3.x + ux * 3, ty = curve.p3.y + uy * 3, bx = tx - ux * 17, by = ty - uy * 17;
   return `M${tx.toFixed(1)} ${ty.toFixed(1)}L${(bx - uy * 8).toFixed(1)} ${(by + ux * 8).toFixed(1)}L${(bx + uy * 8).toFixed(1)} ${(by - ux * 8).toFixed(1)}Z`;
+}
+/** The line's own path: the wire's, its last point drawn back 11 inside the arrowhead. */
+function lineD(curve: WireCurveResult): string {
+  return curve.d.replace(/-?[\d.]+,? -?[\d.]+\s*$/, `${(curve.p3.x + curve.n1.x * 11).toFixed(1)} ${(curve.p3.y + curve.n1.y * 11).toFixed(1)}`);
 }
 
 function buildWireGroupElement(
@@ -1138,7 +1144,7 @@ function buildWireGroupElement(
 
   const path = document.createElementNS(ns, "path");
   path.setAttribute("class", "wire-path");
-  path.setAttribute("d", curve.d);
+  path.setAttribute("d", lineD(curve));
   path.setAttribute("stroke", isUnarmed ? "var(--warning)" : meta.colorVar);
 
   // The arrowhead is a plain triangle on the end of the line. (An SVG marker is redrawn by Safari
@@ -1252,7 +1258,7 @@ export function updateIncidentWireDom(
     if (existing) {
       if (existing.sig.startsWith(`${curve.d}|${curve.blocked ? "b" : ""}|`)) continue;
       const paths = existing.g.querySelectorAll("path:not(.wire-arrow)");
-      for (let i = 0; i < paths.length; i++) paths[i].setAttribute("d", curve.d);
+      for (let i = 0; i < paths.length; i++) paths[i].setAttribute("d", paths[i].classList.contains("wire-path") ? lineD(curve) : curve.d);
       const badgeG = existing.g.querySelector<SVGGElement>(".wire-badge-group");
       if (badgeG) badgeG.setAttribute("transform", `translate(${badgePos.x}, ${badgePos.y})`);
       const arrow = existing.g.querySelector(".wire-arrow");

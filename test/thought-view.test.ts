@@ -42,8 +42,18 @@ const words = [
   { ...tink("w-hand-big", 3000, 12000, "Narrowness", { size: 40 }), w: 150, meta: { userResized: true, textStyle: { size: 40 } } },
   tink("w-plain", 4000, 12000, "A plain Tink with plain words keeps the width it always had.", {}),
 ];
+// ---- J: wires to every side, straight, curved and bent round a Tink in the way ----
+const spot = (id: string, x: number, y: number, text = id) => ({ id, x, y, w: 200, h: 70, color: "paper", boxId: null, text });
+const wire = (id: string, fromId: string, toId: string, more: Record<string, unknown> = {}) => ({ id, fromId, toId, kind: "flow", label: "", author: "user", armedHash: null, ...more });
+const hub = [spot("h", 600, 400, "Hub"), spot("n", 600, 0), spot("e", 1200, 380), spot("s", 640, 900), spot("w", 0, 460), spot("far", 1500, 1200), spot("block", 1000, 760, "In the way")];
+const wires = [
+  wire("to-n", "h", "n"), wire("to-e", "h", "e"), wire("to-s", "h", "s"), wire("to-w", "h", "w"),
+  wire("from-n", "n", "h", { fromSide: "right", toSide: "top" }), wire("curve", "w", "far", { fromSide: "bottom", toSide: "left" }),
+  wire("bent", "h", "far"), wire("back", "e", "h", { kind: "yes" }),
+];
 const FIELDS: Record<string, { cards: unknown[] } & Record<string, unknown>> = {
   words: { published: 1, name: "words", title: "Words", cards: words, boxes: [], wires: [] },
+  wires: { published: 1, name: "wires", title: "Wires", cards: hub, boxes: [], wires },
 };
 
 function serve(siteDir: string) {
@@ -192,6 +202,45 @@ function checkWords(got: Words, where: string): void {
   }
 }
 
+/** Each wire's head and line end, in the canvas's own units, against the Tink it reaches. */
+const HEADS_JS = `((toOf) => {
+  const out = {};
+  for (const g of document.querySelectorAll("#wire-layer .wire-group")) {
+    const line = g.querySelector(".wire-path"), head = g.querySelector(".wire-arrow");
+    const n = head.getAttribute("d").match(/-?[\\d.]+/g).map(Number);
+    const L = line.getTotalLength(), e = line.getPointAtLength(L), e0 = line.getPointAtLength(Math.max(0, L - 6));
+    const to = document.querySelector('[data-card-id="' + toOf[g.dataset.wireId] + '"]');
+    out[g.dataset.wireId] = { tri: [[n[0], n[1]], [n[2], n[3]], [n[4], n[5]]], end: [e.x, e.y], before: [e0.x, e0.y], width: parseFloat(getComputedStyle(line).strokeWidth),
+      card: [parseFloat(to.style.left), parseFloat(to.style.top), to.offsetWidth, to.offsetHeight] };
+  }
+  return out;
+})(${JSON.stringify(Object.fromEntries(wires.map((w) => [w.id, w.toId])))})`;
+type Head = { tri: number[][]; end: number[]; before: number[]; width: number; card: number[] };
+function checkHeads(got: Record<string, Head>, where: string): void {
+  assert.deepEqual(Object.keys(got).sort(), wires.map((w) => w.id).sort(), `${where}: every wire drawn`);
+  for (const [id, h] of Object.entries(got)) {
+    const [t, b1, b2] = h.tri as [number[], number[], number[]];
+    // The line ends inside the head, clear of its sides by more than half the line's thickness.
+    const side = (p: number[], q: number[]) => {
+      const len = Math.hypot(q[0]! - p[0]!, q[1]! - p[1]!);
+      return ((q[0]! - p[0]!) * (h.end[1]! - p[1]!) - (q[1]! - p[1]!) * (h.end[0]! - p[0]!)) / len;
+    };
+    const ds = [side(t, b1), side(b1, b2), side(b2, t)];
+    const inside = ds.every((d) => d > 0) || ds.every((d) => d < 0);
+    assert.ok(inside, `${where}: ${id}'s line ends inside its head`);
+    assert.ok(Math.min(Math.abs(ds[0]!), Math.abs(ds[2]!)) > h.width / 2, `${where}: ${id}'s line (${h.width} thick) shows nowhere beside its head (${ds.map((d) => d.toFixed(1))})`);
+    // The line arrives along the head's axis.
+    const ax = [t[0]! - (b1[0]! + b2[0]!) / 2, t[1]! - (b1[1]! + b2[1]!) / 2], dl = [h.end[0]! - h.before[0]!, h.end[1]! - h.before[1]!];
+    const cos = (ax[0]! * dl[0]! + ax[1]! * dl[1]!) / (Math.hypot(ax[0]!, ax[1]!) * Math.hypot(dl[0]!, dl[1]!));
+    assert.ok(cos > 0.99, `${where}: ${id}'s head points the way its line goes (${cos.toFixed(3)})`);
+    // The tip touches the Tink: on it, within 4 of its edge.
+    const [x, y, w, hh] = h.card as [number, number, number, number];
+    const inX = t[0]! >= x - 0.5 && t[0]! <= x + w + 0.5, inY = t[1]! >= y - 0.5 && t[1]! <= y + hh + 0.5;
+    const edge = Math.min(Math.abs(t[0]! - x), Math.abs(t[0]! - x - w), Math.abs(t[1]! - y), Math.abs(t[1]! - y - hh));
+    assert.ok(inX && inY && edge <= 4, `${where}: ${id}'s tip touches its Tink (${t.map((v) => v.toFixed(1))} against ${h.card})`);
+  }
+}
+
 describe("the thought view, in a browser", { skip: BROWSER ? false : "no Chromium-family browser found (set TINKING_TEST_BROWSER)" }, () => {
   before(async () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tk-thought-view-"));
@@ -251,6 +300,21 @@ describe("the thought view, in a browser", { skip: BROWSER ? false : "no Chromiu
       assert.equal(got["w-plain"]!.w, 240, "a plain Tink keeps its width");
       await shot(`E-words-${w}`);
     }
+  });
+
+  it("J. a wire's line ends inside its head and the tip touches the Tink: every side, curve, zoom and thickness", async () => {
+    await openApp("wires", 1280, 800);
+    await fit();
+    checkHeads(await js(HEADS_JS), "fit");
+    for (const z of ["btn-zoom-in", "btn-zoom-in", "btn-zoom-in", "btn-zoom-out", "btn-zoom-out", "btn-zoom-out", "btn-zoom-out", "btn-zoom-out"]) {
+      await js(`document.getElementById(${JSON.stringify(z)}).click()`);
+      await sleep(250);
+      checkHeads(await js(HEADS_JS), z);
+    }
+    // Thicker when selected: still inside.
+    await js(`document.querySelectorAll("#wire-layer .wire-group").forEach((g) => g.classList.add("selected"))`);
+    checkHeads(await js(HEADS_JS), "selected");
+    await shot("J-wires");
   });
 
   it("E2. after a resize and a new text size, the words still fit; nothing moved", async () => {
