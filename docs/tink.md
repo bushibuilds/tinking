@@ -28,6 +28,7 @@ A
 
 ## Rules
 
+- A Tink holds words, or a [picture, video, sound or file](picture.md) with words or without.
 - A Tink is plain text, and its first line decides what it is; a note that holds a `compute` fence is a `/compute`. With nothing special there it is a note. A `/` word or a `?` at the start makes it one of the [kinds](kinds.md); any other `/word` stays a note and never runs.
 - A note draws a few things itself: `- [ ]` and `- [x]` are boxes to tick, `$...$` is math, a web address on a line of its own is a preview.
 - A Tink lives in one [thought](thought.md). Its [re-tinks](retink.md) live in others and remember where they came from.

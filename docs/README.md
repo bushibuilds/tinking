@@ -45,6 +45,7 @@ draw amber: loop around widest
 ## Primitives
 
 - [Tink](tink.md): a card of plain text.
+- [Picture](picture.md): a Tink that is a picture, a video, a sound or a file.
 - [Thought](thought.md): a canvas of Tinks.
 - [Anchor](anchor.md): a thought's first Tink, and its face.
 - [Wire](wires.md): carries what one Tink makes to another.
