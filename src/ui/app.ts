@@ -2717,8 +2717,8 @@ function refreshStudioHint(): void {
     });
     studioHint.append(" ", fix);
   }
-  studioHint.classList.toggle("tip", !text.trim());
-  studioHint.classList.toggle("hidden", !hint.text);
+  // An empty editor says nothing, but keeps the line, so it opens at the size it always had.
+  studioHint.classList.toggle("hidden", !hint.text && !!text.trim());
 }
 
 function onStudioTextChanged(): void {

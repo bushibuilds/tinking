@@ -205,8 +205,7 @@ const FINE_BEFORE = {
   checkbox: [15, 15],
   // 0.20.1: the editor lost its colour and style row (Style has them), so it is shorter. 0.21.0 gave its key
   // hint ("Cmd Enter saves · Esc keeps a draft") a line of its own (430eb9c): 15 px and a 6 px gap more.
-  // 0.32.0 (no training): an empty editor no longer says "Type / for commands", so that line is folded away.
-  editor: [350, 193],
+  editor: [350, 218],
   save: 30,
 };
 
