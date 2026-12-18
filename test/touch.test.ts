@@ -157,7 +157,7 @@ const WIRED = {
   boxes: [],
   wires: [{ id: "w1", fromId: "q1", toId: "t1", kind: "flow", label: "", author: "user", armedHash: null }],
 };
-// The phone's dock: two notes, a yes-or-no Tink (it can run), a link, and an empty box below them.
+// The phone's dock: two notes, a table read from a file (it can run once adopted; a `?` from someone else needs no Adopt), a link, and an empty box below them.
 const DOCK = {
   published: 1,
   name: "dock",
@@ -165,7 +165,7 @@ const DOCK = {
   cards: [
     { id: "a", x: 0, y: 0, w: 260, h: 90, text: "Alpha note", color: "paper", boxId: null, author: "user" },
     { id: "b", x: 0, y: 200, w: 260, h: 90, text: "Beta note", color: "paper", boxId: null, author: "user" },
-    { id: "q", x: 0, y: 400, w: 260, h: 90, text: "? 2 > 1", color: "paper", boxId: null, author: "user" },
+    { id: "q", x: 0, y: 400, w: 260, h: 90, text: "/data file:votes.csv", color: "paper", boxId: null, author: "user" },
     { id: "l", x: 0, y: 600, w: 260, h: 160, text: "A link\nhttps://example.com/page\n\nWhy it matters\nRead before Friday", color: "butter", boxId: null, author: "user" },
   ],
   boxes: [{ id: "bx", title: "A box", x: 0, y: 800, w: 300, h: 260, color: "sage", locked: false, author: "user" }],
@@ -1550,8 +1550,10 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await tap([320, 420]);
     await setCamera(30 - 320, 200 - 940, 1);
     for (const sel of ['.kind-chat [data-action="chat-focus"]', ".kind-chat .chat-title-btn", ".kind-chat .scope-chip"]) assert.equal(await answers(sel), null, sel);
+    // The shell Tink's stamp (a table from someone else now runs on arrival: its proposal stamp is gone).
+    await setCamera(30 - 1300, 140 - 400, 1);
+    assert.equal(await answers('.field-card[data-card-id="term"] .status-stamp'), null, "a status stamp");
     await setCamera(30, 140, 1);
-    assert.equal(await answers(".status-stamp"), null, "a status stamp");
     await setCamera(30, 140 - 1300 + 60, 1);
     await tap(await js<Pt>(`(() => { const r = document.querySelector(".field-box .box-header").getBoundingClientRect(); return [r.left + 100, r.top + r.height / 2]; })()`));
     await until(`!!document.querySelector(".box-colors .swatch")`, "the box colours");
@@ -2516,7 +2518,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     const ROW = `[...document.querySelectorAll("#phone-row button")].filter((b) => !b.hidden).map((b) => b.textContent)`;
     await tap(await mid("a"));
     assert.deepEqual(await js(ROW), ["⋯"], "a note: only ⋯");
-    // A yes-or-no Tink from someone else's Field is a proposal: it runs once adopted (its Adopt on the card).
+    // A table read from a file, from someone else's Field, is a proposal: it runs once adopted (its Adopt on the card).
     await tap(await mid("q"));
     assert.deepEqual(await js(ROW), ["⋯"], "a proposal does not run yet");
     await tap(await dockAt("Run"));
