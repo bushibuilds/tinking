@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360">
+<title>A crescent moon among a few stars</title>
+<path d="M214 58a124 124 0 1 0 92 196A104 104 0 1 1 214 58z" fill="#f4e6b8"/>
+<g fill="#f4e6b8"><path d="M70 64l5 13 13 5-13 5-5 13-5-13-13-5 13-5z"/><path d="M300 60l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><circle cx="44" cy="212" r="3"/><circle cx="318" cy="300" r="2.5"/><circle cx="110" cy="320" r="2"/></g>
+</svg>

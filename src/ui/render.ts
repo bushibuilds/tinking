@@ -3626,7 +3626,7 @@ function renderShellCardContent(
     <div class="term-cmd">${exitBadge}$ ${escapeHtml(cmd || "(empty command)")}</div>
     ${stdout ? `<div class="term-stdout">${escapeHtml(stdout)}</div>` : ""}
     ${stderr ? `<div class="term-stderr">${escapeHtml(stderr)}</div>` : ""}
-    ${!stdout && !stderr ? `<div style="color:var(--term-muted);font-style:italic">Double-click to focus &amp; run</div>` : ""}
+    ${!stdout && !stderr ? `<div style="color:var(--term-muted);font-style:italic">${__SITE__ && matchMedia("(pointer:coarse)").matches ? "Press Run to run it" : "Double-click to focus &amp; run"}</div>` : ""}
   `;
   wrap.appendChild(face);
 
@@ -3793,6 +3793,20 @@ function renderChatCard(
     controls.appendChild(hSel);
     controls.appendChild(mSel);
     controls.appendChild(eSel);
+    // On a phone (tinking.app): one line that reads, the three choices a press away.
+    if (__SITE__ && document.getElementById("chat-phone") && matchMedia("(pointer:coarse)").matches) {
+      const sum = document.createElement("button");
+      sum.type = "button";
+      sum.className = "chat-sum";
+      sum.textContent = [hSel, mSel, eSel].map((x) => x.selectedOptions[0]?.text.replace(/^effort: /, "").replace(/ \(.*\)$/, "") || "").filter(Boolean).join(" · ");
+      sum.setAttribute("aria-expanded", "false");
+      sum.setAttribute("aria-label", `AI, model and effort: ${sum.textContent}. Change`);
+      sum.addEventListener("click", (e) => {
+        e.stopPropagation();
+        sum.setAttribute("aria-expanded", String(head.classList.toggle("pick")));
+      });
+      controls.appendChild(sum);
+    }
   }
 
   const clearBtn = document.createElement("button");
@@ -3919,7 +3933,7 @@ function renderChatCard(
 
         // Copy and drop are handled by one delegated listener in app.ts.
         const ids = `data-card-id="${escapeHtml(card.id)}" data-msg-id="${escapeHtml(msg.id)}"`;
-        btns.innerHTML = `<button type="button" class="chat-action-btn" data-action="chat-copy-msg" ${ids}>Copy</button><button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" ${ids}>Drop as Tink</button>`;
+        btns.innerHTML = `<button type="button" class="chat-action-btn" data-action="chat-copy-msg" ${ids}>Copy</button><button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" ${ids}>Make a Tink</button>`;
 
         footer.appendChild(btns);
         aEl.appendChild(footer);
@@ -4840,7 +4854,7 @@ export function renderCards(
                 const dropBtn = document.createElement("button");
                 dropBtn.type = "button";
                 dropBtn.className = "chat-action-btn chat-action-drop";
-                dropBtn.textContent = "Drop as Tink";
+                dropBtn.textContent = "Make a Tink";
                 dropBtn.addEventListener("click", (e) => {
                   e.stopPropagation();
                   handlers.onDropAgentAnswer?.(card);
