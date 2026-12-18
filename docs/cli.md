@@ -9,73 +9,73 @@ section: Reference
 
 Every tinking command and flag, from its own help.
 
-The `tinking` command starts the MCP server and the app on your computer, and talks to your account at tinking.app. It needs Node.js 20 or newer; `tinking runner` needs 22 or newer. To use it without installing anything, run it with `npx`:
-
 ```sh
 npx -y https://tinking.app/tinking.tgz --help
-```
-
-Or install it once, and type `tinking`:
-
-```sh
 npm install -g https://tinking.app/tinking.tgz
 ```
 
-The usage lines on this page are generated from that help, so they match the release.
+- Node.js 20 or newer; `tinking runner` needs 22.
+- Every command uses one data folder: `--data-dir <dir>` (or `--data_dir`), else `$TINKING_HOME`, else `$TINKING_DATA_DIR`, else `~/.tinking`. The app, the MCP server and your AI tools share it.
+- `--version` (`-v`, `version`) prints the version; `--help` (`-h`, `help`) the help. The usage lines below are generated from that help.
 
 ## The whole help
 
 <!-- cli-help -->
 
-`tinking --version` (or `-v`, or `tinking version`) prints the version. `tinking --help` (or `-h`, or `tinking help`) prints the help above.
-
-## Where your thoughts live
-
-Every command reads and writes one data folder: `--data-dir <dir>` (or `--data_dir`) if you give it, else `$TINKING_HOME`, else `$TINKING_DATA_DIR`, else `~/.tinking`. Your AI tools and `tinking web` share that folder, so they all see the same thoughts at once.
-
 ## mcp
 
 <!-- cli: mcp -->
 
-The MCP server on standard input and output. This is what an AI tool starts; you rarely run it yourself. `--harness <name>` says which tool it serves, and `--agent-name <label>` how its writing is signed on the thought. Tinking starts it itself with three more flags for the run of an AI Tink: `--run-card <field>:<card>` (the run may work only on that thought, as that Tink sees it), `--run <id>` (the run it serves) and `--saw-command-output` (what it writes is marked as made from a command's output). See [MCP tools](mcp.md).
+The MCP server on standard input and output, and the default command: what an AI tool starts. `--harness <name>` says which tool it serves; `--agent-name <label>` signs its writing. For an AI Tink's run Tinking adds `--run-card <field>:<card>`, `--run <id>` and `--saw-command-output`. The tools: [MCP](mcp.md).
 
 ## install
 
 <!-- cli: install -->
 
-Puts the MCP server into an AI tool. `antigravity` (the default), `claude-code` and `cursor` write files; `codex`, `windsurf`, `claude-desktop` and `gemini-cli` print a block to paste and write nothing; `all` writes the first three and prints the `claude-desktop` block. `--print` prints what it would add and writes nothing. Every target, file by file: [tinking install](ai.md#tinking-install).
+Puts the MCP server into an AI tool: `node <tinking.mjs> mcp --harness=<target> --data-dir=<folder>`. `--print` writes nothing and prints what it would.
+
+| Target | Does |
+| --- | --- |
+| `antigravity` (the default) | writes a plugin to `~/.gemini/config/plugins/tinking/` with its own copy of the app; asks a running Antigravity to reload when `ANTIGRAVITY_CSRF_TOKEN` is set |
+| `claude-code` | adds `tinking` to `.mcp.json` here, and prints the `claude mcp add` line |
+| `cursor` | adds `tinking` to `.cursor/mcp.json` here |
+| `codex` | prints a `[mcp_servers.tinking]` block for `~/.codex/config.toml` |
+| `windsurf` | prints a block for `~/.codeium/windsurf/mcp_config.json` |
+| `claude-desktop` | prints a block for `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| `gemini-cli` | prints a block for `~/.gemini/settings.json` |
+| `all` | `antigravity`, `claude-code` and `cursor`, and prints the `claude-desktop` block |
+
+It keeps every other server in a file it adds to. A file that is not valid JSON stops it, named, with nothing changed.
 
 ## web
 
 <!-- cli: web -->
 
-Starts the whole app on your computer, at `http://127.0.0.1:7420` unless you give `--port`. Here `/sh` and AI Tinks can run.
+The whole app at `http://127.0.0.1:7420` (or `--port`), where `/sh` and AI Tinks run.
 
 ## run
 
 <!-- cli: run -->
 
-Runs a thought (`--field`, default `main`) from the terminal and prints what happened: what ran, what is blocked waiting for Adopt, open asks (`Pending asks (n):`), and AI steps that are ready. `--target <card id>` runs from one Tink (it works, though the help does not list it). It runs `/sh` Tinks even on a thought whose automatic runs are paused: you typed it.
-
-`--adopt-all` adopts every proposal and arms every wire first. Use it only on a thought whose every Tink you have read.
+Runs a thought (`--field`, `main` at first) and prints what ran, what waits for Adopt, open asks (`Pending asks`), and AI steps that are ready. It runs `/sh` even on a paused thought. `--adopt-all` adopts and arms everything first. `--target <card id>` runs from one Tink (not in the help).
 
 ## open
 
 <!-- cli: open -->
 
-Imports a `.field.json` file or a shared link as a new thought. Everything it brings is authored `imported`, so whatever can run waits for your Adopt, and the new thought starts with automatic runs paused ([Trust](trust.md#thoughts-from-someone-else)). `--port` changes only the address it prints.
+A `.field.json` file or a shared link, as a new thought: everything in it is `imported`, and it starts paused ([Trust](trust.md#thoughts-from-someone-else)). `--port` changes only the address it prints.
 
 ## login
 
 <!-- cli: login -->
 
-Signs in to your account at tinking.app, and keeps the session in `cloud.json` in your data folder, readable only by you ([Accounts and the service](cloud.md)). `--name` gives the name or e-mail address, so only the password is asked. `--api <origin>` points at another server, for testing. `--key` (or `TINKING_KEY`) is the owner key, for the person who runs the service.
+Signs in to tinking.app and keeps the session in `cloud.json` in the data folder, readable only by you. `--name` gives the name or e-mail; with no terminal the password is read from standard input. `--api <origin>` points elsewhere. `--key` (or `TINKING_KEY`) is the service owner's key.
 
 ## publish
 
 <!-- cli: publish -->
 
-Publishing from the terminal needs the service's owner key for now. With an account, make a thought public from **Who can see this** ([Leave the door open](share.md)). `--shelf` asks for it to be listed in the Collective too.
+Only with the service owner's key; `--shelf` lists it on the Collective too. With an account, a thought is made public in **Who can see this** ([Share](share.md)).
 
 ## unpublish
 
@@ -85,46 +85,26 @@ Publishing from the terminal needs the service's owner key for now. With an acco
 
 <!-- cli: plan -->
 
-Shows the [Tinking Plus](cloud.md#free-and-plus) plans and yours. `monthly` or `yearly` opens the checkout for that plan; `manage` opens the billing page. `--print` prints the address instead of opening it.
+Your plan. Paying is not open: it says "No plan is for sale yet."
 
 ## allow
 
 <!-- cli: allow -->
 
-For the person who runs the service: who may sign up while sign-up is closed. Sign-up at tinking.app is open, so it is not used there. `--list` shows the list, and `--remove <address>` takes one off.
+The service owner's: who may sign in while sign-up is closed. `--list`, `--remove <address>`.
 
 ## hide
 
 <!-- cli: hide -->
 
-Takes a public thought off the Collective; it stays public at its address. `--show <address>` puts it back. Only the owner key can do it, and any secret in the address is never sent.
+The service owner's: takes a public thought off the Collective; it stays at its address. `--show <address>` puts it back.
 
 ## runner
 
 <!-- cli: runner -->
 
-Runs the `/ai`, `/claude` and `/sh` Tinks of your [thoughts at tinking.app](cloud.md#run-your-thoughts-on-your-computer) on this computer, after your yes here. An AI Tink runs on Claude Code only; `/chat`, `/codex`, `/agy`, a Tink with a `session=` option and `/data file:` run only in the local app for now. It needs Node.js 22 or newer.
+Runs the `/sh` and Claude Code AI Tinks of your thoughts at tinking.app on this computer, after your yes here: [Computer and AI](intelligence.md#connect-a-computer), and without a screen, [Run a server](server.md).
 
-| Command | What it does |
-| --- | --- |
-| `tinking runner on` | turns the switch on and keeps the runner going in this terminal until Ctrl-C, a stop signal, or the switch going off. If a runner already runs on this computer, it only turns the switch on. `tinking web` runs it too while the switch is on |
-| `tinking runner off` | turns it off, and ends this computer's runner token |
-| `tinking runner status` | whether the switch is on, whether a process runs it now, and what waits |
-| `tinking runner pending` | the Tinks waiting for your yes |
-| `tinking runner yes <id>` | runs that Tink once |
-| `tinking runner yes <id> --always` | says yes to that Tink for as long as it stays exactly as it is |
-| `tinking runner no <id>` | refuses it; the Tink says so on the page |
-| `tinking runner trust …` | runs without asking (below) |
-| `tinking runner log [-n 50]` | what ran here: when, which thought and Tink, and how it was allowed: by a yes, by an always-yes, or without asking (trust) |
-
-**pending** lists each waiting Tink with a 12-character id, who the thought says wrote it, its whole text with every hidden character shown (`\x..`, `\u{..}`), and: for `/sh`, the exact command and the input it reads (the first 2,000 characters); for an AI Tink, the program, model and effort. A request to trust a thought, sent from a phone with **Ask my computer**, waits here too; answer it with `tinking runner trust …` or `no <id>` (`yes` is refused for it).
-
-**yes** takes the id, or its start: 8 or more of its characters. **--always** holds while the thought, the Tink, its kind and its text stay the same, and, for `/sh`, its input; for an AI Tink, also what it sees and its program, model and effort. Any change needs a new yes.
-
-Every run that goes without a fresh yes, by `--always` or by trust, is paced: one Tink at most once every 2 seconds and 120 times an hour. Runs by trust are also held to 600 an hour on this computer.
-
-**trust** `<field>` lets this computer run that thought's AI Tinks without asking; `--sh` adds its `/sh` commands; `--all` (in place of a thought) covers every thought of your account; `--for 8h` ends it after that long (`30m`, `8h`, `2d`, at most 30 days). The thought is its address (`<handle>/<field id>`) or its link, and must be your own. Before anything changes it prints "Anyone who gets into your tinking.app account will be able to run AI Tinks on this computer without asking." (with "and commands" when `--sh` is given) and waits for you to type `yes`; `--yes` skips the question, for scripts and servers.
-
-`tinking runner trust` alone lists what is trusted and until when. `--off <field>` takes one thought back (it does not undo `--all`, and says so); `--off` alone takes all of it back. Trust is kept only in `runner.json` on this computer; nothing at tinking.app can give or widen it.
-
-A run after a yes treats everything else on the thought as untrusted, so its link, file and web tools are withheld; a run by trust does not. [Run a server](server.md) puts it all together for a machine with no screen.
+- `on` keeps running until Ctrl-C or `off`; `off` also ends this computer's token. `status`, `pending`, `yes <id> [--always]`, `no <id>`, `log [-n 50]`.
+- `pending` shows each waiting Tink's 12-character id, its author, its whole words with hidden characters shown, and for `/sh` its command and input, for an AI Tink its program, model and effort. A trust request from **Ask my computer** waits there too.
+- `trust <thought>` or `--all`, `--sh`, `--for <30m|8h|2d>` (at most 30 days), `--yes`, `--off [<thought>]`; alone it lists. Trust is kept in `runner.json` on this computer only.

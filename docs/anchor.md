@@ -9,15 +9,16 @@ section: Primitives
 
 A thought's first Tink, and its face.
 
-```field anchor
-# The anchor
---- anchor (serif, size 40, w 240, at 0 0)
+```field four-winds
+# Four winds
+face
+--- n (serif, size 36, w 200, at 0 0)
 North
---- e (w 140, at 1 0, nudge 0 30)
+--- e (w 150, at 1 0)
 East
---- s (w 140, at 0 1)
+--- s (w 150, at 0 1)
 South
---- w (w 140, at 1 1)
+--- w (w 150, at 1 1)
 West
 ```
 

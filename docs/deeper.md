@@ -9,19 +9,25 @@ section: Primitives
 
 A Tink with a thought inside it.
 
-```field deeper
-# Outside and inside
---- here (strong, size 22, w 160, at 0 0)
-A
---- in-a (strong, size 22, w 160, at 1 0)
-A
---- in-b (w 140, at 2 0)
-B
---- in-c (w 140, at 2 1)
-C
+```field seven
+# Seven
+--- seven (strong, size 40, w 160, at 0 0, deep inside)
+7
+--- note (w 200, at 1 0)
+A Tink with a thought inside it.
+=== inside
+# 7
+--- seven (strong, size 40, w 160, at 0 0)
+7
+--- sum (sage, w 160, at 1 0)
+/compute calc 3 + 4
+--- prime (w 160, at 1 1)
+? value = 7
+--- yes (butter, w 140, at 2 1)
+prime
 ---
-box Outside: here
-box Inside A: in-a, in-b, in-c
+sum -> prime
+prime -yes-> yes
 ```
 
 ## Rules

@@ -11,6 +11,7 @@
 // sentence, a live example, then "## Rules", "## With" and (a primitive) "## Keys".
 // Generated parts are written in a page as HTML comments, so the file still reads well on GitHub:
 //   <!-- command: data -->   that command's entry, from src/engine/commands.ts
+//   <!-- commands: a b c --> those commands as one table (word, other names, what it does, an example)
 //   <!-- steps -->           the /compute steps, from src/engine/compute.ts
 //   <!-- tool: field_read --> that MCP tool's entry, from the server's own tool list
 //   <!-- mcp-instructions --> the MCP server's instructions, as an agent receives them
@@ -110,7 +111,8 @@ async function runExample(text, page) {
   exampleNo++;
   const e = await ex.seedExample(store, text, `ex-${exampleNo}`);
   const snap = ex.snapshotOf(store, e.field);
-  return { e, snap, problems: ex.problemsOf(snap) };
+  const inner = (await ex.seedInner(store, text, `ex-${exampleNo}`)).flatMap((id) => ex.problemsOf(ex.snapshotOf(store, id)).map((x) => `(inside) ${x}`));
+  return { e, snap, problems: [...ex.problemsOf(snap), ...inner] };
 }
 
 function showCard(c, snap) {
@@ -174,6 +176,7 @@ async function check(pages, refs) {
     }
     if (p.face && !names.has(p.face)) problems.push(`${p.file}: face names ${p.face}, which is not an example on the page`);
     for (const m of p.body.matchAll(/<!-- (command|tool|cli): ([^ ]+) -->/g)) seen[m[1]].add(m[2]);
+    for (const m of p.body.matchAll(/<!-- commands: ([^>]+?) -->/g)) for (const w of m[1].split(/\s+/)) seen.command.add(w);
     for (const f of fences(p.body)) {
       if (f.lang !== "field") continue;
       examples++;
@@ -302,6 +305,16 @@ async function expand(page, refs) {
   let mcp = null;
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
+    const many = /^<!-- commands: (.+?) -->$/.exec(l.trim());
+    if (many) {
+      // Several commands as one table: the word and its other names, what it does, and an example.
+      out.push("| Command | Also | It does | For example |", "| --- | --- | --- | --- |");
+      for (const w of many[1].split(/\s+/)) {
+        const c = ex.COMMANDS.find((x) => x.name === w);
+        out.push(c ? `| \`/${c.name}\` | ${c.aliases.map((a) => `\`/${a}\``).join(" ") || " "} | ${esc(c.summary.replace(/\.?$/, "."))} | \`${esc(c.example)}\` |` : `| (no command ${w}) | | | |`);
+      }
+      continue;
+    }
     const m = /^<!-- (command|tool|cli): (\S+) -->$/.exec(l.trim()) ?? /^<!-- (steps|mcp-instructions|cli-help) -->$/.exec(l.trim());
     if (m) {
       const [, kind, name] = m;

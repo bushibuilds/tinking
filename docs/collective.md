@@ -36,7 +36,10 @@ lucky -yes-> yes
 - **Search** finds public Tinks, and your own private ones when you are signed in, newest first, with people and collections that match. Pictures are found by their file name.
 - The dice in the corner lay the same Tinks out anew and fly to one. While searching, a roll flies to a random match.
 - Inside a thought the corner holds a toy, a spinner or a butterfly; a long press, or the up and down arrows, swaps them. **Settings** → **Fidgets** moves them right or left, or turns them off.
+- A Tink's sheet (press and hold it; on a computer its **⋯**): **Re-tink**, **Open**, **Near this**, **Paths**, **Copy link to this Tink**, **More like this**, **Less like this**, and why it is where it is.
+- **Near this**: up to 8 thoughts and collections linked to this one, each with its reason. **Paths**: where the Tink came from and where it went on to ([Re-tink](retink.md)).
 - **More like this** and **Less like this** change only what you see. **Settings** → **Your taste** lists both.
+- On a public thought a visitor can upvote it or a Tink, comment, re-tink and copy its address; its menu has **Story**, which replays how the thought grew.
 - Paying buys no place on the Collective.
 - Blocked people's Tinks do not show.
 

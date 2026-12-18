@@ -9,16 +9,18 @@ section: Primitives
 
 A canvas of Tinks.
 
-```field a-thought
-# A thought
---- a (strong, size 24, w 160, at 0 0)
+```field abc
+# A, B, C
+face
+--- a (strong, size 24, w 140, at 0 0)
 A
---- b (w 160, at 1 0, nudge 30 40)
+--- b (w 140, at 1 0, nudge 40 30)
 B
---- c (w 160, at 0 1, nudge 60 0)
+--- c (w 140, at 0 1, nudge 70 10)
 C
 ---
 a -> b
+b -> c
 box Two: b, c
 draw red: arrow from c to a, thin
 ```

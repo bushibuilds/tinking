@@ -15,6 +15,30 @@ draw red: heart by anchor
 draw ink: underline seat, thin`;
 
 describe("docs field blocks", () => {
+  it("holds more thoughts: one inside a deep Tink, one a re-tink came from, a face and a chosen anchor", () => {
+    const b = parseFieldBlock(`# Here
+face
+anchor b
+--- a (deep inside)
+7
+--- b (from @nine/there/nine)
+/compute calc 3 * 3
+=== inside
+--- x
+inside
+=== there
+--- nine
+/compute calc 3 * 3`);
+    assert.equal(b.face, true);
+    assert.deepEqual(Object.keys(b.inner ?? {}), ["inside", "there"]);
+    const { file } = blockToFieldFile(b, { widthOf: () => 200 });
+    const cards = file.cards as Array<{ id: string; meta: Record<string, unknown> }>;
+    assert.equal(file.anchorTinkId, "b");
+    assert.equal(cards[0]!.meta.deep, "inside");
+    assert.deepEqual(cards[1]!.meta.provenance, { originHandle: "nine", originField: "there", originCardId: "nine", forkedFromHandle: "nine" });
+    assert.throws(() => parseFieldBlock("--- a (deep nowhere)\n7"), /no "=== nowhere"/);
+    assert.throws(() => parseFieldBlock("--- a (from @nine/there/x)\n7\n=== there\n--- y\nhi"), /has no Tink "x"/);
+  });
   it("carries the thought's title, backdrop and each Tink's style", () => {
     const b = parseFieldBlock(SRC);
     assert.equal(b.title, "A love letter to the last bus");
