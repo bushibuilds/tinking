@@ -3113,7 +3113,19 @@ export class FieldStore {
     if (current.title) restored.title = current.title;
     else delete restored.title;
     restored.revision = Math.max(restored.revision ?? 0, current.revision ?? 0);
+    // Undo and Redo never change whether automatic runs are paused: only the person's switch does.
+    if (current.autoDispatchPaused) restored.autoDispatchPaused = true;
+    else delete restored.autoDispatchPaused;
     return this.asKind("restore", () => this.writeDoc(restored, false, false));
+  }
+
+  /** The newest undo step's name, or null: who made it is told by the caller (the MCP server's field_undo). */
+  undoTop(fieldName: string): string | null {
+    try {
+      return fs.readdirSync(this.fieldUndoDir(fieldName)).filter((f) => f.endsWith(".json")).sort().at(-1) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   undo(fieldName: string): FieldDocument | null {
