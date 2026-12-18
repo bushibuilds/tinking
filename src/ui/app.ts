@@ -2936,6 +2936,8 @@ function openStudioForExistingCard(card: Card): void {
   openStudioCommon(restore ? draft : card.text, restore);
 }
 
+/** The editor open was Create's (its Tink is brought whole into sight on a phone). */
+let fromBar = false;
 function openStudioForNewCard(
   worldX: number,
   worldY: number,
@@ -2943,6 +2945,7 @@ function openStudioForNewCard(
   isTerm = false,
   pendingWire: PendingStudioWire | null = null,
 ): void {
+  fromBar = false;
   closeWirePill();
   closePopover();
   studioOpen = true;
@@ -3283,7 +3286,8 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         const effSnap = nextSnap ?? snapshot;
         consumeAwaitingAutoWire(effSnap.doc.cards);
         const created = effSnap.doc.cards[effSnap.doc.cards.length - 1];
-        if (((__SITE__ && LIVE) || coarse()) && created && !wireToConnect) settled([created.id]);
+        if (__SITE__ && LIVE && created && !wireToConnect) settled([created.id]);
+        else if (coarse() && fromBar && created && !wireToConnect) settled([created.id], true);
         if (urls.length > 0 && created) {
           void transport.unfurlUrl({ field: currentField, url: urls[0], cardId: created.id }).catch(() => {});
         }
@@ -3602,20 +3606,24 @@ function landSpots(n: number, w: number, hh: number, at?: { x: number; y: number
   return Array.from({ length: n }, (_, i) => ({ x: Math.round(o.x + (i % cols) * (w + g)), y: Math.round(o.y + Math.floor(i / cols) * (hh + g)) }));
 }
 
-/** New Tinks are there: selected, in sight (the view eases to them), each settling in. */
-function settled(ids: string[]): void {
-  selectedCardIds.clear();
-  for (const id of ids) selectedCardIds.add(id);
-  const r = snapshot.doc.cards.filter((c) => selectedCardIds.has(c.id));
-  renderAll();
+/** New Tinks are there: selected, in sight (the view eases to them), each settling in. quiet (a phone's Tink made
+ * signed out, device lab report 010): only brought whole into sight when some of it is off the screen. */
+function settled(ids: string[], quiet = false): void {
+  if (!quiet) {
+    selectedCardIds.clear();
+    for (const id of ids) selectedCardIds.add(id);
+    renderAll();
+  }
+  const r = snapshot.doc.cards.filter((c) => ids.includes(c.id));
   if (!r.length) return;
   const x0 = Math.min(...r.map((q) => q.x)), y0 = Math.min(...r.map((q) => q.y));
   const x1 = Math.max(...r.map((q) => q.x + q.w)), y1 = Math.max(...r.map((q) => q.y + q.h));
-  const v = viewport.getBoundingClientRect(), t = 76, b = dock ? 150 : 70, a = screenToWorld(12, t), z = screenToWorld(v.width - 12, v.height - b);
+  const v = viewport.getBoundingClientRect(), t = quiet ? 0 : 76, b = dock ? (quiet ? 80 : 150) : 70, a = screenToWorld(12, t), z = screenToWorld(v.width - 12, v.height - b);
   if (x0 < a.x || y0 < a.y || x1 > z.x || y1 > z.y) {
     const zoom = clampZoom(Math.min(camera.zoom, (v.width - 24) / (x1 - x0), (v.height - t - b) / (y1 - y0)));
     animateCameraTo({ zoom, x: v.width / 2 - ((x0 + x1) / 2) * zoom, y: (v.height + t - b) / 2 - ((y0 + y1) / 2) * zoom }, 320);
   }
+  if (quiet) return;
   for (const id of ids) getMountedCardEl(id)?.classList.add("tk-land");
   navigator.vibrate?.(8);
 }
@@ -6608,6 +6616,7 @@ async function createChatCard(at?: { x: number; y: number }, words = ""): Promis
 function newCardInView(): void {
   const spot = freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
   openStudioForNewCard(spot.x, spot.y, "", false);
+  fromBar = true;
 }
 
 /** Where the mouse last was over the Field: Create's kinds make their Tink there, when it fits on screen. */
@@ -6656,8 +6665,6 @@ async function toggleVoiceRecording(
       const rec = await voiceRecorder.stop();
       const base64Data = await fileToBase64(rec.file);
       const spot = voiceDraftPos ?? freeSpotInView(330, 175);
-      const before = new Set(snapshot.doc.cards.map((c) => c.id));
-      const own = !voiceTargetCardId;
       await transport.uploadAsset({
         field: currentField,
         filename: rec.file.name,
@@ -6672,8 +6679,6 @@ async function toggleVoiceRecording(
       });
       voiceTargetCardId = null;
       voiceDraftPos = null;
-      // On a phone the new Tink is brought whole into sight (device lab, report 010).
-      if (own && coarse()) settled(snapshot.doc.cards.filter((c) => !before.has(c.id)).map((c) => c.id));
       showToast("Voice note added");
     } catch (e) {
       showToast(plainError(e));
@@ -6696,8 +6701,7 @@ async function toggleVoiceRecording(
     voiceTargetCardId = null;
     voiceDraftPos = null;
     syncVoiceButtonUi(false);
-    const no = e instanceof Error && /^(?:NotAllowed|Security)Error$/.test(e.name);
-    showToast(no ? "Tinking may not use the microphone. Allow it in this site's settings." : ownWords(e));
+    showToast(/^(NotAllowed|Security)/.test((e as Error)?.name) ? "Tinking may not use the microphone." : ownWords(e));
   }
 }
 

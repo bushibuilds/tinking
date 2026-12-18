@@ -487,6 +487,8 @@ async function connectAI(press = tap): Promise<void> {
   // Save (a short screen's keyboard may stand over it: its click, as Cmd Enter would).
   await js(`document.getElementById("studio-save").click()`);
   await until(`!!document.querySelector(".card-install button")`, "Connect AI to run");
+  // Made from Create on a phone, the view eases to it whole (device lab, report 010): pressed once it is there.
+  await sleep(450);
   await press(await spot(".card-install button"));
 }
 const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a.toFixed(1)} against ${b.toFixed(1)}`);
@@ -3174,11 +3176,11 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       await until(EDITING, "the editor");
       if (kind === "Button") await tap(await spotText("#phone-types", "Button"));
       else await send("Input.insertText", { text: words });
-      const n = await js<number>(`document.querySelectorAll(".field-card").length`);
+      await js(`window.__had = new Set([...document.querySelectorAll(".field-card")].map((c) => c.dataset.cardId))`);
       await js(`document.getElementById("studio-save").click()`);
-      await until(`document.querySelectorAll(".field-card").length === ${n + 1}`, `the new ${kind}`);
-      await sleep(700);
-      assert.equal(await whole(kind === "Button" ? ".field-card.is-button-card" : ".field-card.selected"), "", kind);
+      const id = await until<string>(`[...document.querySelectorAll(".field-card")].map((c) => c.dataset.cardId).find((i) => !window.__had.has(i))`, `the new ${kind}`);
+      await sleep(900);
+      assert.equal(await whole(`.field-card[data-card-id="${id}"]`), "", kind);
     }
   });
 
@@ -3191,7 +3193,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await until(`window.__said.length > 0`, "what is said");
     const said = await js<string[]>(`window.__said`);
     assert.ok(said.every((t) => !/user agent|platform|NotAllowedError/.test(t)), JSON.stringify(said));
-    assert.match(said.at(-1)!, /^Tinking may not use the microphone\./);
+    assert.equal(said.at(-1), "Tinking may not use the microphone.");
     // A lost connection, as the browser says it, and a cancel.
     for (const [thrown, want] of [[`new TypeError("Failed to fetch")`, "Could not reach Tinking. Try again."], [`new DOMException("The operation was aborted.", "AbortError")`, null]] as const) {
       await js(`window.__said = []; navigator.mediaDevices.getUserMedia = () => Promise.reject(${thrown})`);
@@ -3225,6 +3227,9 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await until(EDITING, "the editor");
     await tap(await spotText("#phone-types", "Button"));
     await js(`document.getElementById("studio-save").click()`);
+    await until(`!!document.querySelector(".is-button-card")`, "the button Tink");
+    await sleep(600);
+    if (!(await js<boolean>(`!!document.querySelector(".is-button-card.selected")`))) await tap(await js<Pt>(`(() => { const r = document.querySelector(".is-button-card").getBoundingClientRect(); return [r.left + 6, r.top + 6]; })()`));
     await until(`!!document.querySelector(".is-button-card.selected .tk-btn-go")`, "the button Tink, selected");
     await sleep(500);
     assert.deepEqual(await misses(".is-button-card.selected .tk-btn-go"), []);
