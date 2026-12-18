@@ -1018,6 +1018,7 @@ const handlers: ConstructorParameters<typeof FieldTransport>[0] = {
       renderAll();
       consumeAwaitingAutoWire(snapshot.doc.cards);
     },
+    onAside: (id) => settled([id]),
     onModeChange(_mode, caps) {
       // Only a connection problem is worth showing.
       transportBadge.classList.add("hidden");
