@@ -13,7 +13,7 @@
 // A view or edit link's secret exists only in the answer that made it: it is kept in this page's memory for
 // as long as the page is open (to be copied again), never stored, and never shown once the page is gone.
 import type { AskOptions } from "./kit.js";
-import { h } from "./kit.js";
+import { h, ownWords } from "./kit.js";
 import type { Visibility } from "./live.js";
 import type { FieldDocument } from "../types.js";
 import { faceOf } from "../engine/face.js";
@@ -194,7 +194,7 @@ const errLine = () => {
   return p;
 };
 const say = (p: HTMLElement, e: unknown) => {
-  p.textContent = e instanceof Error ? e.message : String(e);
+  p.textContent = ownWords(e);
   p.hidden = false;
 };
 function copyField(url: string, label: string): HTMLElement {
@@ -224,7 +224,7 @@ function newField(): void {
       newThought(j.field);
       location.assign(new URL(j.url, location.href).pathname);
     } catch (e) {
-      hx.toast(e instanceof Error ? e.message : String(e));
+      hx.toast(ownWords(e));
     }
   });
 }
@@ -578,7 +578,7 @@ function collabSection(p: People | null, act: (run: () => Promise<unknown>) => P
       rm.addEventListener("click", () => void act(() => removeAll(x.name)));
       const bl = btn(x.blocked ? "Blocked" : "Block", "btn", { "aria-label": `Block @${x.name}`, "data-k": `blk-${x.name}` });
       bl.disabled = x.blocked;
-      bl.addEventListener("click", () => void block(x.name).then((done) => done && again(), (e) => host!.toast(e instanceof Error ? e.message : String(e))));
+      bl.addEventListener("click", () => void block(x.name).then((done) => done && again(), (e) => host!.toast(ownWords(e))));
       list.append(h("div", { class: "chrome-member", role: "listitem" }, h("span", { class: "chrome-member-n", text: `@${x.name}` }), h("span", { class: "chrome-small", text: `${plural(x.tinks, "Tink")} here` }), rm, bl));
     }
     sec.append(h("span", { class: "dialog-label", text: `People who added Tinks (${p.people.length})` }), list);
@@ -617,7 +617,7 @@ function visitRows(row: (label: string, run: () => void) => HTMLButtonElement): 
   return [
     h("div", { class: "menu-sep", role: "separator" }),
     h("div", { class: "menu-label", text: `@${hx.live.h}'s thought` }),
-    row(`${up ? "Upvoted" : "Upvote"} · ${n}`, () => void door(socialDoor("upvote"), { method: up ? "DELETE" : "POST", body: "{}" }).then(fetchSocial, (e) => hx.toast(e instanceof Error ? e.message : String(e)))),
+    row(`${up ? "Upvoted" : "Upvote"} · ${n}`, () => void door(socialDoor("upvote"), { method: up ? "DELETE" : "POST", body: "{}" }).then(fetchSocial, (e) => hx.toast(ownWords(e)))),
     row(`Comments · ${s.commentsCount ?? 0}`, openComments),
     row("Report", openReport),
   ];
@@ -669,7 +669,7 @@ function tinkRows(card: TinkRef, close: () => void): HTMLElement[] {
   if (!hx || hx.info.role !== "owner" || !name || card.author !== `agent:${name}`) return [];
   const row = (label: string, run: () => Promise<unknown>, cls = "") => hx.row(label, () => {
     close();
-    run().catch((e) => hx.toast(e instanceof Error ? e.message : String(e)));
+    run().catch((e) => hx.toast(ownWords(e)));
   }, cls);
   return [
     h("div", { class: "menu-sep", role: "separator" }),
@@ -803,7 +803,7 @@ function askTrust(): void {
     message: "Your computer shows the request; there you choose whether its Tinks run without asking, which ones and for how long. Nothing changes until you answer there.",
     ok: "Ask my computer",
   }).then((yes) => {
-    if (yes) void post(`${fieldPath()}/trust-ask`, {}).then(() => hx.toast("Asked. Answer it on your computer: tinking runner pending."), (e: Error) => hx.toast(e.message));
+    if (yes) void post(`${fieldPath()}/trust-ask`, {}).then(() => hx.toast("Asked. Answer it on your computer: tinking runner pending."), (e: Error) => hx.toast(ownWords(e)));
   });
 }
 
@@ -888,7 +888,7 @@ async function moveOne(name: string, field: string): Promise<string> {
   try {
     made = await post(`/api/live/${enc(name)}`, { title: doc.title || field, field: doc });
   } catch (e) {
-    return e instanceof Error ? e.message : String(e);
+    return ownWords(e);
   }
   const missed = await sendFiles(name, made.field, filesOf(doc));
   const now = docOf(field);
@@ -1030,7 +1030,7 @@ function cloudNew(): boolean {
   void post<{ url: string; field: string }>(`/api/live/${enc(name)}`, {}).then((made) => {
     newThought(made.field);
     location.assign(`/@${enc(name)}/${enc(made.field)}`);
-  }, (e) => k.toast(e instanceof Error ? e.message : String(e)));
+  }, (e) => k.toast(ownWords(e)));
   return true;
 }
 

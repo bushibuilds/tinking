@@ -494,6 +494,8 @@ async function connectAI(press = tap): Promise<void> {
   // Save (a short screen's keyboard may stand over it: its click, as Cmd Enter would).
   await js(`document.getElementById("studio-save").click()`);
   await until(`!!document.querySelector(".card-install button")`, "Connect AI to run");
+  // Made from Create on a phone, the view eases to it whole (device lab, report 010): pressed once it is there.
+  await sleep(450);
   await press(await spot(".card-install button"));
 }
 const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a.toFixed(1)} against ${b.toFixed(1)}`);
@@ -3164,5 +3166,79 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.deepEqual(shown.filter((id) => id !== "wire-close-btn"), ["wire-all"], `a reader changes nothing but what they see (${shown})`);
     await tap(await spot("#wire-all", frame));
     assert.equal((await js<Badge[]>(BADGES, frame)).length, 4, "every label shows for the reader");
+  });
+  it("70. on a 402 by 714 phone each kind Create makes lands whole on the screen, clear of the dock: a chat at zoom 1, a Tink and a button zoomed in", async () => {
+    // Device lab, report 010: a chat was made 480 by 500 at zoom 1 on a 402 wide phone, its controls off the screen.
+    const whole = (sel: string) => js<string>(`(() => { const c = [...document.querySelectorAll(${JSON.stringify(sel)})].pop(); if (!c) return "none"; const r = c.getBoundingClientRect(), d = document.getElementById("phone-dock").getBoundingClientRect(); const out = [...c.querySelectorAll("button, select, a")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.left < 0 || b.right > innerWidth); }).map((e) => e.getAttribute("aria-label") || e.textContent.trim()); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= d.top + 1 && !out.length ? "" : JSON.stringify({ l: r.left, r: r.right, t: r.top, b: r.bottom, dock: d.top, out }); })()`);
+    await openApp(402, 714);
+    await setCamera(77 - 0, 395 - 0, 1);
+    await make("Chat");
+    await until(`!!document.querySelector(".field-card.kind-chat")`, "the chat Tink");
+    await sleep(700);
+    assert.equal(await whole(".field-card.kind-chat"), "", "the chat");
+    for (const [kind, words] of [["Tink", "A Tink made zoomed in, all of it to be seen."], ["Button", ""]] as const) {
+      await openApp(402, 714);
+      await setCamera(-300, -200, 1.8);
+      await tap(await dockAt("Create"));
+      await until(EDITING, "the editor");
+      if (kind === "Button") await tap(await spotText("#phone-types", "Button"));
+      else await send("Input.insertText", { text: words });
+      await js(`window.__had = new Set([...document.querySelectorAll(".field-card")].map((c) => c.dataset.cardId))`);
+      await js(`document.getElementById("studio-save").click()`);
+      const id = await until<string>(`[...document.querySelectorAll(".field-card")].map((c) => c.dataset.cardId).find((i) => !window.__had.has(i))`, `the new ${kind}`);
+      await sleep(900);
+      assert.equal(await whole(`.field-card[data-card-id="${id}"]`), "", kind);
+    }
+  });
+
+  it("71. a refused microphone is said in the app's words, short; no error sentence of the browser's reaches a person", async () => {
+    // Device lab, report 009: "The request is not allowed by the user agent or the platform in the current context…".
+    await openApp(402, 714);
+    await js(`navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission.", "NotAllowedError"))`);
+    await js(`window.__said = []; new MutationObserver(() => { const t = document.getElementById("toast"); if (t.classList.contains("show")) window.__said.push(t.textContent); }).observe(document.getElementById("toast"), { attributes: true, childList: true, characterData: true, subtree: true })`);
+    await make("Voice");
+    await until(`window.__said.length > 0`, "what is said");
+    const said = await js<string[]>(`window.__said`);
+    assert.ok(said.every((t) => !/user agent|platform|NotAllowedError/.test(t)), JSON.stringify(said));
+    assert.equal(said.at(-1), "Tinking may not use the microphone.");
+    // A lost connection, as the browser says it, and a cancel.
+    for (const [thrown, want] of [[`new TypeError("Failed to fetch")`, "Could not reach Tinking. Try again."], [`new DOMException("The operation was aborted.", "AbortError")`, null]] as const) {
+      await js(`window.__said = []; navigator.mediaDevices.getUserMedia = () => Promise.reject(${thrown})`);
+      await make("Voice");
+      await sleep(600);
+      const got = await js<string[]>(`window.__said`);
+      if (want) assert.equal(got.at(-1), want);
+      else assert.ok(!got.some((t) => /abort/i.test(t)), JSON.stringify(got));
+    }
+  });
+  it("72. at zoom 1 on a phone the Tinks' small controls answer a finger 40 across where the room allows, their look unchanged: a chat's title, what it reads, Connect AI, Focus; the sketch panel; a button's way out", async () => {
+    // Device lab, report 011 (sizes on the screen at zoom 1, density 3: px = pt).
+    const misses = (sel: string, ways = "[[0, -20], [0, 20], [-20, 0], [20, 0]]") => js<string[]>(`[...document.querySelectorAll(${JSON.stringify(sel)})].filter((e) => e.getBoundingClientRect().width > 0).flatMap((e) => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; return ${ways}.filter(([dx, dy]) => { const h = document.elementFromPoint(x + dx, y + dy); return !(h && (h === e || e.contains(h))); }).map(([dx, dy]) => (e.getAttribute("aria-label") || e.textContent.trim()) + " " + dx + "," + dy); })`);
+    await openApp(402, 714);
+    await setCamera(20, 120, 1);
+    await make("Chat");
+    await until(`!!document.querySelector(".kind-chat .chat-title-btn")`, "the chat Tink");
+    await sleep(700);
+    const look = await js<number[]>(`(() => { const r = document.querySelector(".kind-chat .chat-title-btn").getBoundingClientRect(); return [Math.round(r.height)]; })()`);
+    assert.deepEqual(await misses(".kind-chat :is(.chat-title-btn, .scope-chip, .status-stamp)"), []);
+    assert.deepEqual(await misses('.kind-chat [data-action="chat-focus"]', "[[0, 20], [20, 0]]"), [], "Focus, down and right (the selects sit 4 px above and left)");
+    assert.ok(look[0]! >= 44, `the title answers 44 high: ${look}`);
+    await blank();
+    await make("Sketch");
+    await until(`document.getElementById("sketch-toolbar").classList.contains("open")`, "the sketch panel");
+    await sleep(300);
+    assert.deepEqual(await misses("#sketch-toolbar :is(.fw-sketch-btn, .fw-sketch-swatch)"), []);
+    await tap(await spot("#sketch-toolbar .fw-sketch-btn.done"));
+    await sleep(300);
+    await tap(await dockAt("Create"));
+    await until(EDITING, "the editor");
+    await tap(await spotText("#phone-types", "Button"));
+    await js(`document.getElementById("studio-save").click()`);
+    await until(`!!document.querySelector(".is-button-card")`, "the button Tink");
+    await sleep(600);
+    if (!(await js<boolean>(`!!document.querySelector(".is-button-card.selected")`))) await tap(await js<Pt>(`(() => { const r = document.querySelector(".is-button-card").getBoundingClientRect(); return [r.left + 6, r.top + 6]; })()`));
+    await until(`!!document.querySelector(".is-button-card.selected .tk-btn-go")`, "the button Tink, selected");
+    await sleep(500);
+    assert.deepEqual(await misses(".is-button-card.selected .tk-btn-go"), []);
   });
 });

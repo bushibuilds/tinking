@@ -87,7 +87,7 @@ export function ask(o: AskOptions): Promise<string | true | null> {
         (e2: unknown) => {
           busy = false;
           okBtn.disabled = false;
-          errLine.textContent = e2 instanceof Error ? e2.message : String(e2);
+          errLine.textContent = ownWords(e2);
           errLine.hidden = false;
         },
       );
@@ -199,4 +199,26 @@ export function clearable(input: HTMLInputElement): HTMLElement {
   sync();
   queueMicrotask(sync);
   return h("span", { class: "srch" }, input, x);
+}
+
+/**
+ * What a person is told of an error (device lab, report 009): the app's and the service's own sentences (an Error
+ * named Error) as they are; what the browser itself says (a refused permission, a lost connection, a reply that is not
+ * JSON) in a few words of ours; nothing for a cancel. A string made of one ("NotAllowedError: …", as String(e) gives)
+ * is read the same.
+ */
+export function ownWords(e: unknown): string {
+  let n = e instanceof Error ? e.name : "";
+  let m = n ? (e as Error).message : String(e ?? "");
+  const p = /^(\w*(?:Error|Exception)): ([\s\S]*)$/.exec(m);
+  if (p && (!n || n === "Error")) [, n = "", m = ""] = p;
+  try {
+    const j = JSON.parse(m) as { error?: unknown };
+    if (typeof j?.error === "string") m = j.error;
+  } catch {
+    // not JSON
+  }
+  const no = "That did not work. Try again.";
+  if (!n || n === "Error") return m.length > 240 || m[0] === "<" ? no : m.trim();
+  return /^(?:NotAllowed|Security)/.test(n) ? "This browser did not allow it." : n === "AbortError" ? "" : n === "TypeError" && /fetch|network|load failed/i.test(m) ? "Could not reach Tinking. Try again." : no;
 }

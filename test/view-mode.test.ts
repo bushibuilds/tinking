@@ -147,7 +147,20 @@ const BUTTONS = {
     { id: "far1", x: 2400, y: 1600, w: 240, h: 90, text: "Far away", color: "paper", boxId: null },
   ],
 };
-const FIELDS: Record<string, unknown> = { demo: DEMO, mixed: MIXED, portals: PORTALS, controls: CONTROLS, far: FAR, buttons: BUTTONS };
+// A thought of words laid out for a wide screen (as @tink's first): a wide title Tink, then a paragraph over it.
+const PARA = "hi, i made this because the internet stopped being fun. it used to be interesting. now most days go to a terminal, and this is a place to think out loud again, slowly, with other people.";
+const WORDS = {
+  published: 1,
+  name: "words",
+  title: "Words",
+  cards: [
+    { id: "wt", x: 0, y: 0, w: 490, h: 120, text: "A better way to think", color: "paper", boxId: null },
+    { id: "wp", x: 200, y: 140, w: 248, h: 420, text: PARA, color: "paper", boxId: null },
+    { id: "wl", x: 230, y: 600, w: 160, h: 60, text: "my link", color: "paper", boxId: null },
+    { id: "wf", x: 560, y: 700, w: 248, h: 90, text: "and one more thing to read at the end of it all, down here.", color: "paper", boxId: null },
+  ],
+};
+const FIELDS: Record<string, unknown> = { words: WORDS, demo: DEMO, mixed: MIXED, portals: PORTALS, controls: CONTROLS, far: FAR, buttons: BUTTONS };
 const FILES: Record<string, [Buffer, string]> = {
   [PIC_ID]: [PIC, "image/png"],
   [HTML_ID]: [HTML, "text/plain; charset=utf-8"],
@@ -159,18 +172,24 @@ const reports: unknown[] = [];
 /** Every time a Field's data was asked for, as "handle/name". */
 const asks: string[] = [];
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-function linkPage(h: string, s: string): string {
+function linkPage(h: string, s: string, bare = false): string {
   const nonce = "n0nce";
+  // bare: as the service's page with its own bar (bar=0): its top bar 70 px and its dock 130 px over the frame, said
+  // to the frame as the service's page says them.
+  const room = bare ? `const room = () => frame.contentWindow.postMessage({ type: "tinking:room", top: 70, bottom: 130 }, ${JSON.stringify(VIEW_ORIGIN)});
+frame.addEventListener("load", room);
+addEventListener("message", (e) => e.data && e.data.type === "tinking:story-ready" && room());` : "";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${esc(s)} · Tinking</title>
 <style>html,body{margin:0;height:100%;background:#ebe6da}
 iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style></head><body>
-<iframe title="${esc(s)}" src="${VIEW_ORIGIN}/app/#view=@${h}/${s}"
+<iframe title="${esc(s)}" src="${VIEW_ORIGIN}/app/#view=@${h}/${s}${bare ? "&bar=0&pad=112" : ""}"
   sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads allow-presentation"
   allow="fullscreen; autoplay; encrypted-media; clipboard-write"></iframe>
 <script nonce="${nonce}">
 const frame = document.querySelector("iframe");
+${room}
 addEventListener("message", (e) => {
   if (e.source !== frame.contentWindow || e.origin !== ${JSON.stringify(VIEW_ORIGIN)}) return;
   const d = e.data;
@@ -254,7 +273,7 @@ function serve(siteDir: string) {
         "content-security-policy": `default-src 'none'; frame-src ${VIEW_ORIGIN}; style-src 'unsafe-inline'; script-src 'nonce-n0nce'; img-src 'self'; base-uri 'none'; form-action 'none'`,
         "referrer-policy": "strict-origin-when-cross-origin",
       });
-      res.end(linkPage(m[1]!, m[2]!));
+      res.end(linkPage(m[1]!, m[2]!, u.searchParams.has("bare")));
       return;
     }
     res.writeHead(404, { "content-type": "text/plain" });
@@ -714,6 +733,65 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     await click(frame, "dialog[open] .btn.primary");
     await waitFor(() => frame, `!document.querySelector("dialog[open]")`);
     assert.deepEqual((reports.at(-1) as { body: unknown }).body, { handle: "tink", slug: "demo", reason: "", cardId: on });
+    await size(1440, 900);
+  });
+
+  it("a finger's pan or pinch moves the board in its own event inside the frame, not at the next animation frame", async () => {
+    // iOS Safari runs a cross-origin frame's animation frames at half rate until it is tapped (device lab, report 007):
+    // the board must not wait for one. Each touch move is read at the window (before the app) and at the document
+    // (after it): the camera has moved in between, in the same event.
+    // Sharpness 1: at 2 a local copy draws the frame at half size (two hosts, two processes).
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, page);
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, page);
+    await openLink();
+    await waitFor(() => frame, `document.querySelector("#pill-top-right .tk-count")?.textContent === "1 of 8"`, 15000);
+    await sleep(500);
+    await evalIn(frame, `(() => { const w = document.getElementById("world"); window.__moves = []; let before = "";
+      addEventListener("pointermove", () => (before = w.style.transform), true);
+      document.addEventListener("pointermove", () => window.__moves.push(w.style.transform !== before)); })()`);
+    const touch = (type: string, pts: Array<[number, number]>) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) }, page);
+    await touch("touchStart", [[200, 600]]);
+    for (let i = 1; i <= 8; i++) await touch("touchMove", [[200 - i * 6, 600 - i * 9]]);
+    await touch("touchEnd", []);
+    await sleep(300);
+    await touch("touchStart", [[150, 400], [250, 500]]);
+    for (let i = 1; i <= 8; i++) await touch("touchMove", [[150 - i * 5, 400 - i * 5], [250 + i * 5, 500 + i * 5]]);
+    await touch("touchEnd", []);
+    const moves = (await evalIn(frame, "window.__moves")) as boolean[];
+    assert.ok(moves.length >= 12, `moves seen: ${moves.length}`);
+    // The first move of each gesture only starts it (8 px of slop, the pinch's first distance): the rest move the board.
+    assert.ok(moves.filter(Boolean).length >= moves.length - 4, JSON.stringify(moves) + (await evalIn(frame, `document.getElementById("world").style.transform + " " + document.getElementById("canvas-viewport").className + " " + innerWidth`)));
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false }, page);
+    await size(1440, 900);
+  });
+
+  it("a thought of words opens readable, in the room the page's bar and dock leave, on a phone and on a computer", async () => {
+    // Device lab, report 014: @tink's first thought opened on a phone at zoom 0.71, its paragraph 9.5 px on the screen
+    // and its end under the walk pill and the dock.
+    const look = () => evalIn(frame, `(() => {
+      const z = +/scale\\(([\\d.]+)\\)/.exec(document.getElementById("world").style.transform)[1];
+      const r = (id) => { const b = document.querySelector('[data-card-id="' + id + '"]').getBoundingClientRect(); return { l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom) }; };
+      const pill = document.getElementById("pill-top-right").getBoundingClientRect();
+      return { z, px: +(parseFloat(getComputedStyle(document.querySelector('[data-card-id="wp"] .card-body')).fontSize) * z).toFixed(1), wt: r("wt"), wp: r("wp"), pill: [Math.round(pill.top), Math.round(pill.bottom)], w: innerWidth, h: innerHeight };
+    })()`) as Promise<{ z: number; px: number; wt: { l: number; t: number; r: number; b: number }; wp: { t: number }; pill: [number, number]; w: number; h: number }>;
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 402, height: 714, deviceScaleFactor: 1, mobile: true }, page);
+    await navigate(`${ORIGIN}/@tink/words?bare`);
+    await waitFor(() => frame, `document.querySelector("#pill-top-right .tk-count")?.textContent === "1 of 4"`, 15000);
+    await sleep(400);
+    const p = await look();
+    await shot("14-words-phone.png");
+    // The walk pill stands above the dock (130 px), the title Tink under the bar (70 px) and above the pill.
+    assert.ok(p.pill[1] <= p.h - 130 - 8, JSON.stringify(p));
+    assert.ok(p.wt.t >= 70 + 8 && p.wt.b <= p.pill[0], JSON.stringify(p));
+    // The paragraph's words as near 12 px on the screen as keeps the title Tink whole across: 13.5 × 394 / 490.
+    assert.ok(p.px >= 10.8 && p.wt.l >= 0 && p.wt.r <= p.w, JSON.stringify(p));
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, page);
+    await navigate(`${ORIGIN}/@tink/words?bare`);
+    await waitFor(() => frame, `document.querySelector("#pill-top-right .tk-count")?.textContent === "4 Tinks"`, 15000);
+    await sleep(400);
+    const c = await look();
+    await shot("14-words-computer.png");
+    assert.ok(c.px >= 11.95 && c.wt.t >= 64, JSON.stringify(c));
     await size(1440, 900);
   });
 

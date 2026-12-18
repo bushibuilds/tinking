@@ -70,7 +70,7 @@ async function call(path: string, body?: unknown): Promise<void> {
     if (!res.ok) throw new Error(j.error || "That did not work.");
     state = j;
   } catch (e) {
-    if (state) state.error = e instanceof Error ? e.message : String(e);
+    if (state) state.error = e instanceof Error && e.name === "Error" ? e.message : "That did not work. Try again.";
   }
   draw();
 }

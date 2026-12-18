@@ -82,7 +82,7 @@ import {
   type CardScope,
   type ScopeMode,
 } from "./hints.js";
-import { arrowNav, ask, clearable, closePopover, h, openPopover, popoverAnchor } from "./kit.js";
+import { arrowNav, ask, clearable, closePopover, h, openPopover, ownWords, popoverAnchor } from "./kit.js";
 import {
   ClientSpatialIndex,
   WIRE_SIDES,
@@ -455,7 +455,10 @@ function syncVisualViewport(): void {
 }
 const kbHidden = () => (touchish.matches ? kbPx : 0);
 
-function showToast(msg: string): void {
+function showToast(said: string): void {
+  // An error's own sentence, as String(e) gives it, is said in the app's words (ownWords), or not at all.
+  const msg = ownWords(said);
+  if (!msg) return;
   toastEl.textContent = msg;
   placeToast();
   toastEl.classList.add("show");
@@ -750,6 +753,15 @@ function setDown(): void {
 }
 window.addEventListener("pointerup", setDown, true);
 window.addEventListener("pointercancel", setDown, true);
+
+// In a frame from another origin (a shared thought on its link page), iOS Safari runs this page's animation
+// frames at half the screen's rate until the person taps it, and a pan or a pinch does not count. A finger's
+// move is drawn in its own event there, so the board keeps the screen's pace from the first touch.
+const FRAMED = window.parent !== window;
+function cameraByHand(): void {
+  if (FRAMED) applyCameraTransform();
+  scheduleViewportFrame();
+}
 
 function scheduleViewportFrame(): void {
   if (viewportRaf !== null) return;
@@ -2924,6 +2936,8 @@ function openStudioForExistingCard(card: Card): void {
   openStudioCommon(restore ? draft : card.text, restore);
 }
 
+/** The editor open was Create's (its Tink is brought whole into sight on a phone). */
+let fromBar = false;
 function openStudioForNewCard(
   worldX: number,
   worldY: number,
@@ -2931,6 +2945,7 @@ function openStudioForNewCard(
   isTerm = false,
   pendingWire: PendingStudioWire | null = null,
 ): void {
+  fromBar = false;
   closeWirePill();
   closePopover();
   studioOpen = true;
@@ -3272,6 +3287,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         consumeAwaitingAutoWire(effSnap.doc.cards);
         const created = effSnap.doc.cards[effSnap.doc.cards.length - 1];
         if (__SITE__ && LIVE && created && !wireToConnect) settled([created.id]);
+        else if (coarse() && fromBar && created && !wireToConnect) settled([created.id], true);
         if (urls.length > 0 && created) {
           void transport.unfurlUrl({ field: currentField, url: urls[0], cardId: created.id }).catch(() => {});
         }
@@ -3590,20 +3606,24 @@ function landSpots(n: number, w: number, hh: number, at?: { x: number; y: number
   return Array.from({ length: n }, (_, i) => ({ x: Math.round(o.x + (i % cols) * (w + g)), y: Math.round(o.y + Math.floor(i / cols) * (hh + g)) }));
 }
 
-/** New Tinks are there: selected, in sight (the view eases to them), each settling in. */
-function settled(ids: string[]): void {
-  selectedCardIds.clear();
-  for (const id of ids) selectedCardIds.add(id);
-  const r = snapshot.doc.cards.filter((c) => selectedCardIds.has(c.id));
-  renderAll();
+/** New Tinks are there: selected, in sight (the view eases to them), each settling in. quiet (a phone's Tink made
+ * signed out, device lab report 010): only brought whole into sight when some of it is off the screen. */
+function settled(ids: string[], quiet = false): void {
+  if (!quiet) {
+    selectedCardIds.clear();
+    for (const id of ids) selectedCardIds.add(id);
+    renderAll();
+  }
+  const r = snapshot.doc.cards.filter((c) => ids.includes(c.id));
   if (!r.length) return;
   const x0 = Math.min(...r.map((q) => q.x)), y0 = Math.min(...r.map((q) => q.y));
   const x1 = Math.max(...r.map((q) => q.x + q.w)), y1 = Math.max(...r.map((q) => q.y + q.h));
-  const v = viewport.getBoundingClientRect(), t = 76, b = dock ? 150 : 70, a = screenToWorld(12, t), z = screenToWorld(v.width - 12, v.height - b);
+  const v = viewport.getBoundingClientRect(), t = quiet ? 0 : 76, b = dock ? (quiet ? 80 : 150) : 70, a = screenToWorld(12, t), z = screenToWorld(v.width - 12, v.height - b);
   if (x0 < a.x || y0 < a.y || x1 > z.x || y1 > z.y) {
     const zoom = clampZoom(Math.min(camera.zoom, (v.width - 24) / (x1 - x0), (v.height - t - b) / (y1 - y0)));
     animateCameraTo({ zoom, x: v.width / 2 - ((x0 + x1) / 2) * zoom, y: (v.height + t - b) / 2 - ((y0 + y1) / 2) * zoom }, 320);
   }
+  if (quiet) return;
   for (const id of ids) getMountedCardEl(id)?.classList.add("tk-land");
   navigator.vibrate?.(8);
 }
@@ -3708,7 +3728,7 @@ async function submitUrlToCanvas(
       );
       showToast("Added link");
     } catch {
-      showToast(`Link fetch failed: ${String(e)}`);
+      showToast(ownWords(e));
     }
   }
 }
@@ -4637,7 +4657,7 @@ function movePinch(p: NonNullable<typeof pinch>): void {
   p.x = mx;
   p.y = my;
   zoomAtViewportPoint(mx, my, (p.z * Math.hypot(b.x - a.x, b.y - a.y)) / p.d);
-  scheduleViewportFrame();
+  cameraByHand();
 }
 
 /** A finger lifted or was taken. True when the page has nothing more to do with it. */
@@ -5150,7 +5170,7 @@ viewport.addEventListener("pointermove", (e) => {
     }
     camera.x = drag.camX + (e.clientX - drag.startX);
     camera.y = drag.camY + (e.clientY - drag.startY);
-    scheduleViewportFrame();
+    cameraByHand();
     return;
   }
 
@@ -5196,7 +5216,7 @@ viewport.addEventListener("pointermove", (e) => {
       activeDrag = { kind: "pan", startX: drag.startClientX, startY: drag.startClientY, camX: camera.x, camY: camera.y, moved: true };
       camera.x += e.clientX - drag.startClientX;
       camera.y += e.clientY - drag.startClientY;
-      scheduleViewportFrame();
+      cameraByHand();
       return;
     }
     const dx = (e.clientX - drag.startClientX) / camera.zoom;
@@ -6542,7 +6562,8 @@ function switchField(nextField: string): void {
 async function createChatCard(at?: { x: number; y: number }, words = ""): Promise<void> {
   closeStudio(false);
   closeWirePill();
-  const spot: { x: number; y: number; w?: number; h?: number } = (__SITE__ && LIVE && coarse() ? phoneSpot(DEFAULT_CHAT_W, DEFAULT_CHAT_H) : at) ?? freeSpotInView(DEFAULT_CHAT_W, DEFAULT_CHAT_H);
+  // A phone's: as big as the screen allows, in sight (device lab, report 010), signed in or not.
+  const spot: { x: number; y: number; w?: number; h?: number } = (coarse() ? phoneSpot(DEFAULT_CHAT_W, DEFAULT_CHAT_H) : at) ?? freeSpotInView(DEFAULT_CHAT_W, DEFAULT_CHAT_H);
   const availHarness =
     snapshot.harnesses?.find((h) => h.id === "claude" && h.available) ||
     snapshot.harnesses?.find((h) => h.available) ||
@@ -6567,8 +6588,8 @@ async function createChatCard(at?: { x: number; y: number }, words = ""): Promis
           text,
           x: spot.x,
           y: spot.y,
-          w: (__SITE__ && spot.w) || DEFAULT_CHAT_W,
-          h: (__SITE__ && spot.h) || DEFAULT_CHAT_H,
+          w: spot.w || DEFAULT_CHAT_W,
+          h: spot.h || DEFAULT_CHAT_H,
           color: "paper",
         },
       }),
@@ -6578,7 +6599,7 @@ async function createChatCard(at?: { x: number; y: number }, words = ""): Promis
       effSnap.doc.cards.find((c) => !prevIds.has(c.id)) ||
       effSnap.doc.cards[effSnap.doc.cards.length - 1];
     if (created) {
-      if (__SITE__ && LIVE) settled([created.id]);
+      if ((__SITE__ && LIVE) || coarse()) settled([created.id]);
       selectedCardIds.clear();
       selectedCardIds.add(created.id);
       renderAll();
@@ -6595,6 +6616,7 @@ async function createChatCard(at?: { x: number; y: number }, words = ""): Promis
 function newCardInView(): void {
   const spot = freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
   openStudioForNewCard(spot.x, spot.y, "", false);
+  fromBar = true;
 }
 
 /** Where the mouse last was over the Field: Create's kinds make their Tink there, when it fits on screen. */
@@ -6679,7 +6701,7 @@ async function toggleVoiceRecording(
     voiceTargetCardId = null;
     voiceDraftPos = null;
     syncVoiceButtonUi(false);
-    showToast(e instanceof Error ? e.message : String(e));
+    showToast(/^(NotAllowed|Security)/.test((e as Error)?.name) ? "Tinking may not use the microphone." : ownWords(e));
   }
 }
 
@@ -6721,7 +6743,7 @@ async function drop3dTinkMascot(
     });
     showToast("3D Tink added");
   } catch (e) {
-    showToast(`3D Tink error: ${String(e)}`);
+    showToast(ownWords(e));
   }
 }
 
@@ -7179,7 +7201,7 @@ async function pasteTinks(list: TinkingAddress[], at: { x: number; y: number }, 
       for (let n = 0; n < 40 && !spatialIndex.cardById.has(last); n++) await new Promise((r) => setTimeout(r, 125));
     } catch (e) {
       await transport.sync(withClientRev({ action: "put_card", field: currentField, card: { text: a.url, ...p } })).catch(() => {});
-      showToast((e as Error).message || "It stays a link: it can't be re-tinked.");
+      showToast(ownWords(e) || "It stays a link: it can't be re-tinked.");
     }
     ph.remove();
   }
@@ -8018,7 +8040,7 @@ async function undoPlacing(keepAt?: { x: number; y: number }): Promise<void> {
       }
     } else await transport.sync(withClientRev({ action: "delete_card", field: currentField, cardId: p.id }));
   } catch (e) {
-    return showToast(e instanceof Error && e.message ? e.message : "Could not undo. Try again.");
+    return showToast(ownWords(e) || "Could not undo. Try again.");
   }
   endPlacing();
   selectedCardIds.delete(p.id);
@@ -8375,7 +8397,7 @@ function setupKeep(): void {
  */
 function withChrome(run: (c: ChromeApi) => void): void {
   if (!__SITE__ || !LIVE) return;
-  void loadChrome().then(() => run(window.__tinkingChrome!), (e) => showToast(String(e instanceof Error ? e.message : e)));
+  void loadChrome().then(() => run(window.__tinkingChrome!), (e) => showToast(ownWords(e)));
 }
 /**
  * Story (the service's /assets/story.js, through chrome.ts or the link page): the thought at a chapter, drawn read
@@ -8456,14 +8478,7 @@ function publishRows(): HTMLElement[] {
 
 /** The engine's own sentence, without transport wrapping, for a dialog. */
 function plainError(e: unknown): string {
-  const raw = e instanceof Error ? e.message : String(e);
-  let msg = raw.replace(/^Error:\s*/, "");
-  try {
-    const j = JSON.parse(msg) as { error?: unknown };
-    if (typeof j.error === "string") msg = j.error;
-  } catch {
-    // not JSON
-  }
+  const msg = ownWords(e);
   return /Unknown app_sync action/i.test(msg) ? "This needs a newer Tinking engine." : msg;
 }
 
