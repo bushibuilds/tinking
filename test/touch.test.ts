@@ -220,6 +220,13 @@ function linkPage(s: string): string {
 function serve(siteDir: string) {
   return (req: http.IncomingMessage, res: http.ServerResponse) => {
     const p = new URL(req.url || "/", ORIGIN).pathname;
+    // The site page reports its errors and a visit's timing (eyes.ts); the service always answers 204.
+    if (p === "/api/oops") {
+      req.resume();
+      res.writeHead(204, { "cache-control": "no-store" });
+      res.end();
+      return;
+    }
     if (p === "/app/" || p === "/app/sw.js" || p === "/app/chrome.js") {
       res.writeHead(200, { "content-type": p.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8", "cache-control": "no-store" });
       res.end(fs.readFileSync(path.join(siteDir, p === "/app/" ? "index.html" : p.slice(5))));
