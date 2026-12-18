@@ -7,7 +7,7 @@
 //
 // A page is a Markdown file in docs/ that starts with front matter: title, summary (one sentence), order,
 // section (Start, Primitives, Kinds or Reference), and optionally face (the example whose picture is the
-// page's preview; else its first named one) and aliases (old=new heading ids, so an old link still lands). A Primitives or Kinds page has one skeleton: its name, its
+// page's preview; else its first named one), also (words a search finds the page by) and aliases (old=new heading ids, so an old link still lands). A Primitives or Kinds page has one skeleton: its name, its
 // sentence, a live example, then "## Rules", "## With" and (a primitive) "## Keys".
 // Generated parts are written in a page as HTML comments, so the file still reads well on GitHub:
 //   <!-- command: data -->   that command's entry, from src/engine/commands.ts
@@ -72,6 +72,7 @@ export function readPages() {
     pages.push({
       file: `docs/${f}`, slug, title: meta.title, summary: meta.summary, order: Number(meta.order), section: meta.section ?? "",
       face: meta.face ?? "",
+      also: (meta.also ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean),
       aliases: Object.fromEntries((meta.aliases ?? "").split(",").map((x) => x.trim().split("=")).filter((x) => x.length === 2 && x[0] && x[1])),
       body: raw.slice(fm[0].length),
     });
@@ -173,6 +174,7 @@ async function check(pages, refs) {
       if (info.named && !/^[a-z0-9][a-z0-9-]{1,40}$/.test(info.name)) problems.push(`${where(p, f.line)}: "${info.name}" is not a usable example name (lower-case letters, digits, dashes)`);
       names.add(info.name);
       for (const m of f.text.matchAll(ART_URL)) if (!fs.existsSync(path.join(ART_DIR, m[1]))) problems.push(`${where(p, f.line)}: docs/art/${m[1]} is missing`);
+      for (const m of f.text.matchAll(/\bfile ([a-z0-9-]+\.[a-z]+)\b/g)) if (!fs.existsSync(path.join(ART_DIR, m[1]))) problems.push(`${where(p, f.line)}: docs/art/${m[1]} is missing`);
     }
     if (p.face && !names.has(p.face)) problems.push(`${p.file}: face names ${p.face}, which is not an example on the page`);
     for (const m of p.body.matchAll(/<!-- (command|tool|cli): ([^ ]+) -->/g)) seen[m[1]].add(m[2]);
@@ -191,6 +193,41 @@ async function check(pages, refs) {
     }
   }
   const readme = pages.find((p) => p.slug === "");
+  // The front page's map is one thought (```field map) and, for GitHub and an AI, the same map as ```mermaid:
+  // the same nodes with the same names, the same lines with the same words, the same pages.
+  if (readme) {
+    const map = fences(readme.body).find((f) => f.lang === "field" && exampleInfo(f.info, 0).name === "map");
+    const mer = fences(readme.body).find((f) => f.lang === "mermaid");
+    if (!map || !mer) problems.push("docs/README.md: the map needs a ```field map block and the same map as a ```mermaid block");
+    else {
+      const b = ex.parseFieldBlock(map.text);
+      const want = new Set([
+        ...b.cards.map((c) => `node ${c.name} "${c.text.split("\n").find((x) => !/^https?:/.test(x)) ?? c.name}"`),
+        ...b.wires.map((w) => `edge ${w.from} ${w.to} "${w.label}"`),
+        ...b.cards.filter((c) => c.link).map((c) => `click ${c.name} https://tinking.app/docs/${c.link}/`),
+        ...b.boxes.flatMap((x) => {
+          const id = x.title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+          return [`box ${id} "${x.title}" ${x.members.join(",")}`, ...(x.link ? [`click ${id} https://tinking.app/docs/${x.link}/`] : [])];
+        }),
+      ]);
+      const got = new Set();
+      let sub = null;
+      for (const l of mer.text.split("\n").map((x) => x.trim()).filter(Boolean)) {
+        let m;
+        if (/^flowchart\b/.test(l)) continue;
+        if ((m = /^subgraph ([a-z0-9-]+)\["([^"]*)"\]$/.exec(l))) { sub = { id: m[1], title: m[2], members: [] }; continue; }
+        if (sub && l === "end") { got.add(`box ${sub.id} "${sub.title}" ${sub.members.join(",")}`); sub = null; continue; }
+        if (sub && /^[a-z0-9-]+$/.test(l)) { sub.members.push(l); continue; }
+        if ((m = /^([a-z0-9-]+)\["([^"]*)"\]$/.exec(l))) got.add(`node ${m[1]} "${m[2]}"`);
+        else if ((m = /^([a-z0-9-]+) -->\|([^|]*)\| ([a-z0-9-]+)$/.exec(l))) got.add(`edge ${m[1]} ${m[3]} "${m[2]}"`);
+        else if ((m = /^click ([a-z0-9-]+) "([^"]+)"$/.exec(l))) got.add(`click ${m[1]} ${m[2]}`);
+        else problems.push(`docs/README.md: a mermaid line the check cannot read: ${l}`);
+      }
+      for (const x of want) if (!got.has(x)) problems.push(`docs/README.md: the mermaid map lacks what the field map has: ${x}`);
+      for (const x of got) if (!want.has(x)) problems.push(`docs/README.md: the mermaid map has what the field map does not: ${x}`);
+      for (const c of b.cards) if (c.link && !pages.some((p) => p.slug === c.link)) problems.push(`docs/README.md: the map's ${c.name} links to ${c.link}, which is not a page`);
+    }
+  }
   for (const p of pages) if (p.slug && readme && !readme.body.includes(`(${path.basename(p.file)})`)) problems.push(`docs/README.md: links to every page; ${p.file} is missing`);
   for (const c of ex.COMMANDS) {
     const word = c.name;
@@ -372,7 +409,7 @@ async function buildModel(pages, refs) {
     repo: "https://github.com/bushibuilds/tinking",
     pages: pages.map((p) => ({
       slug: p.slug, file: p.file, title: p.title, summary: p.summary, order: p.order, section: p.section, md: p.md,
-      face: p.face, aliases: p.aliases,
+      face: p.face, aliases: p.aliases, also: p.also,
       examples: fences(p.md).filter((f) => f.lang === "field").map((f, k) => {
         const block = ex.parseFieldBlock(f.text);
         const size = (narrow) => {
