@@ -71,7 +71,7 @@ import {
   SCROLLERS,
 } from "./render.js";
 import { MacroCanvasRenderer } from "./macro-canvas.js";
-import { filterCommands, matchCommand, type CommandInfo } from "../engine/commands.js";
+import { filterCommands, matchCommand, startOf, type CommandInfo } from "../engine/commands.js";
 import { parseIcloudNoteUrl } from "../engine/apple-notes-format.js";
 import {
   editorHint,
@@ -2806,20 +2806,10 @@ function insertCommand(c: CommandInfo | undefined): void {
   const at = slashWordAtCaret();
   const v = studioTextarea.value;
   const rest = at ? v.slice(at.end) : v.replace(/^\/[a-zA-Z0-9_-]*/, "");
-  const sk = c.skeleton;
-  const firstLen = sk.split("\n")[0].length;
   let text: string;
   let caret: number;
   if (!rest.trim()) {
-    if (sk[firstLen - 1] === "|") {
-      text = sk.slice(0, firstLen - 1) + sk.slice(firstLen);
-      caret = firstLen - 1;
-    } else {
-      // Table skeletons: caret in the first empty cell of the last row.
-      text = sk;
-      const ll = sk.lastIndexOf("\n");
-      caret = ll >= 0 ? ll + 3 : sk.length;
-    }
+    ({ text, caret } = startOf(c.skeleton));
   } else {
     const name = c.name === "?" ? "?" : `/${c.name}`;
     text = name + (/^\s/.test(rest) ? "" : " ") + rest;
