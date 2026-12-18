@@ -317,7 +317,7 @@ async function openWho(): Promise<void> {
   const { body } = dialog("chrome-who", `@${hx.live.h}'s thought`);
   const lines = h("div", { class: "chrome-small", role: "status", text: "…" });
   const err = errLine();
-  body.append(h("p", { text: "You can edit it. It stays private: only the people who can edit it see it." }), lines, err);
+  body.append(h("p", { text: `You can edit it. It stays private: only the people who can edit it see it, and only @${hx.live.h} can change that.` }), lines, err);
   const names = (l: string[]) => l.map((n) => `@${n}`).join(", ");
   try {
     type Row = { owner: string; field: string; members?: string[]; here?: string[]; hereAi?: string[] };
