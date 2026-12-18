@@ -35,7 +35,7 @@ The app and its MCP server also run with no account, on your computer ([Computer
 
 ### Before the address is confirmed
 
-Until you press the link in the mail, an account can try Tinking and no more: files of 5 MB, 25 MB in all, 5 new thoughts a day, nothing public or shared, no AI connection or computer, no Tinks in other people's thoughts. An account not confirmed in 7 days is deleted, and its name is free again.
+Until you press the link in the mail, an account can try Tinking and no more: files of 5 MB, 25 MB in all, 5 new thoughts a day, nothing public or shared, no AI connection or computer, no Tinks in other people's thoughts. An account not confirmed in 30 days is deleted with what it made, and its name is free again at once. A reminder comes by mail after about 3 days and a warning 7 days before, unless that address can no longer be reached.
 
 ## Private
 

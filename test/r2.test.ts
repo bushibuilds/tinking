@@ -61,6 +61,7 @@ const LUCK = {
 type Vis = "private" | "invite" | "public";
 const state = {
   vis: "private" as Vis,
+  helloVis: true,
   role: "owner",
   menu: "ok" as "ok" | "missing",
   menuLoads: 0,
@@ -95,7 +96,8 @@ function frame(text: string): Buffer {
   return Buffer.concat([head, body]);
 }
 const tell = (s: Duplex, m: unknown) => s.write(frame(JSON.stringify(m)));
-const hello = () => ({ t: "hi", rev: 1, role: state.role, public: state.vis === "public", visibility: state.vis });
+// helloVis false: a hello as the service sent it before claims 19 (public or not only); the page then asks its list.
+const hello = () => ({ t: "hi", rev: 1, role: state.role, public: state.vis === "public", ...(state.helloVis ? { visibility: state.vis } : {}) });
 
 function socket(req: http.IncomingMessage, s: Duplex): void {
   const key = String(req.headers["sec-websocket-key"]);
@@ -346,9 +348,10 @@ async function newPage(width: number, height: number, phone: boolean, theme = "d
   // What is copied is kept where the test can read it.
   await send("Page.addScriptToEvaluateOnNewDocument", { source: `try{localStorage.setItem("tinking:theme",${JSON.stringify(theme)})}catch(e){}window.__copied=[];if(navigator.clipboard)navigator.clipboard.writeText=(t)=>(window.__copied.push(t),Promise.resolve());` });
 }
-async function openThought(width: number, height: number, { phone = false, theme = "dark", role = "owner", vis = "private" as Vis } = {}): Promise<void> {
+async function openThought(width: number, height: number, { phone = false, theme = "dark", role = "owner", vis = "private" as Vis, helloVis = true } = {}): Promise<void> {
   state.role = role;
   state.vis = vis;
+  state.helloVis = helloVis;
   state.links = { view: null, edit: null };
   state.members = [];
   await newPage(width, height, phone, theme);
@@ -513,10 +516,23 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     assert.equal(await js(`document.querySelector(".cs-note").textContent`), "@tink's thought · you can edit");
     await click(await spot(".cs-note"));
     assert.equal(await js(`!!document.querySelector("dialog.chrome-share")`), false);
-    assert.match(await js<string>(`document.querySelector("dialog.chrome-who").textContent`), /You can edit it\. It stays private: only the people who can edit it see it, and only @tink can change that\./);
+    assert.match(await js<string>(`document.querySelector("dialog.chrome-who").textContent`), /You can edit it\. It stays private: only the people who can edit it see it\. Only @tink can change that\./);
     await js(`document.querySelector("dialog.chrome-who .chrome-x").click()`);
     await click(await spot(".cs-link"));
     assert.equal(await toast(), "Link copied. Only you and the people who can edit can open it.");
+    // Claims 19, T7: a member of a Link only or a public thought is told the truth, never "stays private".
+    for (const [vis, line] of [["invite", /You can edit it\. The people who can edit it, and anyone with its view link, can open it\. Only @tink can change that\./], ["public", /You can edit it\. It is public: anyone with its address can read it\. Only @tink can change that\./]] as const) {
+      await openThought(1280, 800, { role: "member", vis });
+      await click(await spot(".cs-note"));
+      const said = await js<string>(`document.querySelector("dialog.chrome-who").textContent`);
+      assert.match(said, line);
+      assert.doesNotMatch(said, /stays private/);
+      await js(`document.querySelector("dialog.chrome-who .chrome-x").click()`);
+    }
+    // Claims 19, T6: a Link only thought opened fresh, its hello saying only "not public": Copy link still says who can open it.
+    await openThought(1280, 800, { vis: "invite", helloVis: false });
+    await click(await spot(".cs-link"));
+    assert.equal(await toast(), "Link copied. Others need a view link: make one under Link only.");
     assert.deepEqual(errors, [], "no error on the page");
   });
 
