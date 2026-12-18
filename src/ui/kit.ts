@@ -87,7 +87,7 @@ export function ask(o: AskOptions): Promise<string | true | null> {
         (e2: unknown) => {
           busy = false;
           okBtn.disabled = false;
-          errLine.textContent = e2 instanceof Error ? e2.message : String(e2);
+          errLine.textContent = ownWords(e2);
           errLine.hidden = false;
         },
       );
@@ -199,4 +199,32 @@ export function clearable(input: HTMLInputElement): HTMLElement {
   sync();
   queueMicrotask(sync);
   return h("span", { class: "srch" }, input, x);
+}
+
+/** The names the browser's own errors carry: their messages are its words, never ours. */
+const BROWSER_ERROR = /^(?:NotAllowed|Security|Abort|NotFound|NotReadable|Overconstrained|QuotaExceeded|NotSupported|InvalidState|InvalidAccess|Network|Timeout|Data|Encoding|Operation|Unknown|Constraint|Syntax|Type|Range|Reference)Error$|^DOMException$/;
+/**
+ * What a person is told of an error (device lab, report 009): the app's and the service's own sentences as they are;
+ * what the browser itself says (a refused permission, a lost connection, a reply that is not JSON) in a few words of
+ * ours; nothing ("") for a cancel. A string made of one ("NotAllowedError: …", as String(e) gives) is read the same.
+ */
+export function ownWords(e: unknown): string {
+  let name = e instanceof Error || (typeof DOMException !== "undefined" && e instanceof DOMException) ? (e as Error).name : "";
+  let msg = name ? (e as Error).message : String(e ?? "");
+  const m = /^(\w+): ([\s\S]*)$/.exec(msg);
+  if (m && (!name || name === "Error") && (m[1] === "Error" || BROWSER_ERROR.test(m[1]!))) [name, msg] = [m[1]!, m[2]!];
+  msg = msg.trim();
+  try {
+    const j = JSON.parse(msg) as { error?: unknown };
+    if (typeof j?.error === "string") msg = j.error;
+  } catch {
+    // not JSON
+  }
+  if (!BROWSER_ERROR.test(name)) return !msg || msg.length > 240 || msg.startsWith("<") ? "That did not work. Try again." : msg;
+  if (/^(?:NotAllowed|Security)Error$/.test(name)) return "This browser did not allow it. It can be allowed in the site's settings.";
+  if (name === "AbortError") return "";
+  if (/^(?:NotFound|NotReadable|Overconstrained)Error$/.test(name)) return "Nothing on this device could do that.";
+  if (name === "QuotaExceededError") return "This browser's storage is full.";
+  if (name === "TypeError" && /fetch|network|load failed/i.test(msg)) return "Could not reach Tinking. Try again.";
+  return "That did not work. Try again.";
 }

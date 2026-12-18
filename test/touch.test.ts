@@ -3158,4 +3158,48 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await tap(await spot("#wire-all", frame));
     assert.equal((await js<Badge[]>(BADGES, frame)).length, 4, "every label shows for the reader");
   });
+  it("70. on a 402 by 714 phone each kind Create makes lands whole on the screen, clear of the dock: a chat at zoom 1, a Tink and a button zoomed in", async () => {
+    // Device lab, report 010: a chat was made 480 by 500 at zoom 1 on a 402 wide phone, its controls off the screen.
+    const whole = (sel: string) => js<string>(`(() => { const c = [...document.querySelectorAll(${JSON.stringify(sel)})].pop(); if (!c) return "none"; const r = c.getBoundingClientRect(), d = document.getElementById("phone-dock").getBoundingClientRect(); const out = [...c.querySelectorAll("button, select, a")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.left < 0 || b.right > innerWidth); }).map((e) => e.getAttribute("aria-label") || e.textContent.trim()); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= d.top + 1 && !out.length ? "" : JSON.stringify({ l: r.left, r: r.right, t: r.top, b: r.bottom, dock: d.top, out }); })()`);
+    await openApp(402, 714);
+    await setCamera(77 - 0, 395 - 0, 1);
+    await make("Chat");
+    await until(`!!document.querySelector(".field-card.kind-chat")`, "the chat Tink");
+    await sleep(700);
+    assert.equal(await whole(".field-card.kind-chat"), "", "the chat");
+    for (const [kind, words] of [["Tink", "A Tink made zoomed in, all of it to be seen."], ["Button", ""]] as const) {
+      await openApp(402, 714);
+      await setCamera(-300, -200, 1.8);
+      await tap(await dockAt("Create"));
+      await until(EDITING, "the editor");
+      if (kind === "Button") await tap(await spotText("#phone-types", "Button"));
+      else await send("Input.insertText", { text: words });
+      const n = await js<number>(`document.querySelectorAll(".field-card").length`);
+      await js(`document.getElementById("studio-save").click()`);
+      await until(`document.querySelectorAll(".field-card").length === ${n + 1}`, `the new ${kind}`);
+      await sleep(700);
+      assert.equal(await whole(kind === "Button" ? ".field-card.is-button-card" : ".field-card.selected"), "", kind);
+    }
+  });
+
+  it("71. a refused microphone is said in the app's words, short; no error sentence of the browser's reaches a person", async () => {
+    // Device lab, report 009: "The request is not allowed by the user agent or the platform in the current context…".
+    await openApp(402, 714);
+    await js(`navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission.", "NotAllowedError"))`);
+    await js(`window.__said = []; new MutationObserver(() => { const t = document.getElementById("toast"); if (t.classList.contains("show")) window.__said.push(t.textContent); }).observe(document.getElementById("toast"), { attributes: true, childList: true, characterData: true, subtree: true })`);
+    await make("Voice");
+    await until(`window.__said.length > 0`, "what is said");
+    const said = await js<string[]>(`window.__said`);
+    assert.ok(said.every((t) => !/user agent|platform|NotAllowedError/.test(t)), JSON.stringify(said));
+    assert.match(said.at(-1)!, /^Tinking may not use the microphone\./);
+    // A lost connection, as the browser says it, and a cancel.
+    for (const [thrown, want] of [[`new TypeError("Failed to fetch")`, "Could not reach Tinking. Try again."], [`new DOMException("The operation was aborted.", "AbortError")`, null]] as const) {
+      await js(`window.__said = []; navigator.mediaDevices.getUserMedia = () => Promise.reject(${thrown})`);
+      await make("Voice");
+      await sleep(600);
+      const got = await js<string[]>(`window.__said`);
+      if (want) assert.equal(got.at(-1), want);
+      else assert.ok(!got.some((t) => /abort/i.test(t)), JSON.stringify(got));
+    }
+  });
 });

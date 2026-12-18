@@ -6,7 +6,7 @@
 // window.__tinkingPublish, and brings its own CSS.
 import type { PublishReport } from "../engine/published.js";
 import type { AskOptions } from "./kit.js";
-import { h } from "./kit.js";
+import { h, ownWords } from "./kit.js";
 import type { TransportMode } from "./transport.js";
 
 export interface CloudLink {
@@ -190,7 +190,7 @@ export async function takeDown(field: string): Promise<void> {
     setKnown(field, { configured: true, handle: prev?.handle });
     host?.toast("Taken down.");
   } catch (e) {
-    host?.toast(e instanceof Error ? e.message : String(e));
+    host?.toast(ownWords(e));
   }
   refreshCloud(field);
 }
@@ -287,7 +287,7 @@ export async function openPublishDialog(field: string, state: CloudState): Promi
     preview = await door<Preview>("/api/cloud/preview", { field });
     if (!preview || typeof preview.url !== "string" || !preview.report) throw new Error("The publishing service did not answer.");
   } catch (e) {
-    host.toast(e instanceof Error ? e.message : String(e));
+    host.toast(ownWords(e));
     return;
   } finally {
     opening = false;
@@ -365,7 +365,7 @@ function showDialog(field: string, state: CloudState, p: Preview): void {
         ok.disabled = false;
         cancel.disabled = false;
         ok.textContent = isUpdate ? "Update" : "Publish";
-        err.textContent = e2 instanceof Error ? e2.message : String(e2);
+        err.textContent = ownWords(e2);
         err.hidden = false;
         ok.focus();
       },

@@ -82,7 +82,7 @@ import {
   type CardScope,
   type ScopeMode,
 } from "./hints.js";
-import { arrowNav, ask, clearable, closePopover, h, openPopover, popoverAnchor } from "./kit.js";
+import { arrowNav, ask, clearable, closePopover, h, openPopover, ownWords, popoverAnchor } from "./kit.js";
 import {
   ClientSpatialIndex,
   WIRE_SIDES,
@@ -455,7 +455,10 @@ function syncVisualViewport(): void {
 }
 const kbHidden = () => (touchish.matches ? kbPx : 0);
 
-function showToast(msg: string): void {
+function showToast(said: string): void {
+  // An error's own sentence, as String(e) gives it, is said in the app's words (ownWords), or not at all.
+  const msg = ownWords(said);
+  if (!msg) return;
   toastEl.textContent = msg;
   placeToast();
   toastEl.classList.add("show");
@@ -3280,7 +3283,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         const effSnap = nextSnap ?? snapshot;
         consumeAwaitingAutoWire(effSnap.doc.cards);
         const created = effSnap.doc.cards[effSnap.doc.cards.length - 1];
-        if (__SITE__ && LIVE && created && !wireToConnect) settled([created.id]);
+        if (((__SITE__ && LIVE) || coarse()) && created && !wireToConnect) settled([created.id]);
         if (urls.length > 0 && created) {
           void transport.unfurlUrl({ field: currentField, url: urls[0], cardId: created.id }).catch(() => {});
         }
@@ -3717,7 +3720,7 @@ async function submitUrlToCanvas(
       );
       showToast("Added link");
     } catch {
-      showToast(`Link fetch failed: ${String(e)}`);
+      showToast(ownWords(e));
     }
   }
 }
@@ -6551,7 +6554,8 @@ function switchField(nextField: string): void {
 async function createChatCard(at?: { x: number; y: number }, words = ""): Promise<void> {
   closeStudio(false);
   closeWirePill();
-  const spot: { x: number; y: number; w?: number; h?: number } = (__SITE__ && LIVE && coarse() ? phoneSpot(DEFAULT_CHAT_W, DEFAULT_CHAT_H) : at) ?? freeSpotInView(DEFAULT_CHAT_W, DEFAULT_CHAT_H);
+  // A phone's: as big as the screen allows, in sight (device lab, report 010), signed in or not.
+  const spot: { x: number; y: number; w?: number; h?: number } = (coarse() ? phoneSpot(DEFAULT_CHAT_W, DEFAULT_CHAT_H) : at) ?? freeSpotInView(DEFAULT_CHAT_W, DEFAULT_CHAT_H);
   const availHarness =
     snapshot.harnesses?.find((h) => h.id === "claude" && h.available) ||
     snapshot.harnesses?.find((h) => h.available) ||
@@ -6576,8 +6580,8 @@ async function createChatCard(at?: { x: number; y: number }, words = ""): Promis
           text,
           x: spot.x,
           y: spot.y,
-          w: (__SITE__ && spot.w) || DEFAULT_CHAT_W,
-          h: (__SITE__ && spot.h) || DEFAULT_CHAT_H,
+          w: spot.w || DEFAULT_CHAT_W,
+          h: spot.h || DEFAULT_CHAT_H,
           color: "paper",
         },
       }),
@@ -6587,7 +6591,7 @@ async function createChatCard(at?: { x: number; y: number }, words = ""): Promis
       effSnap.doc.cards.find((c) => !prevIds.has(c.id)) ||
       effSnap.doc.cards[effSnap.doc.cards.length - 1];
     if (created) {
-      if (__SITE__ && LIVE) settled([created.id]);
+      if ((__SITE__ && LIVE) || coarse()) settled([created.id]);
       selectedCardIds.clear();
       selectedCardIds.add(created.id);
       renderAll();
@@ -6652,6 +6656,8 @@ async function toggleVoiceRecording(
       const rec = await voiceRecorder.stop();
       const base64Data = await fileToBase64(rec.file);
       const spot = voiceDraftPos ?? freeSpotInView(330, 175);
+      const before = new Set(snapshot.doc.cards.map((c) => c.id));
+      const own = !voiceTargetCardId;
       await transport.uploadAsset({
         field: currentField,
         filename: rec.file.name,
@@ -6666,6 +6672,8 @@ async function toggleVoiceRecording(
       });
       voiceTargetCardId = null;
       voiceDraftPos = null;
+      // On a phone the new Tink is brought whole into sight (device lab, report 010).
+      if (own && coarse()) settled(snapshot.doc.cards.filter((c) => !before.has(c.id)).map((c) => c.id));
       showToast("Voice note added");
     } catch (e) {
       showToast(plainError(e));
@@ -6688,7 +6696,8 @@ async function toggleVoiceRecording(
     voiceTargetCardId = null;
     voiceDraftPos = null;
     syncVoiceButtonUi(false);
-    showToast(e instanceof Error ? e.message : String(e));
+    const no = e instanceof Error && /^(?:NotAllowed|Security)Error$/.test(e.name);
+    showToast(no ? "Tinking may not use the microphone. Allow it in this site's settings." : ownWords(e));
   }
 }
 
@@ -6730,7 +6739,7 @@ async function drop3dTinkMascot(
     });
     showToast("3D Tink added");
   } catch (e) {
-    showToast(`3D Tink error: ${String(e)}`);
+    showToast(ownWords(e));
   }
 }
 
@@ -7188,7 +7197,7 @@ async function pasteTinks(list: TinkingAddress[], at: { x: number; y: number }, 
       for (let n = 0; n < 40 && !spatialIndex.cardById.has(last); n++) await new Promise((r) => setTimeout(r, 125));
     } catch (e) {
       await transport.sync(withClientRev({ action: "put_card", field: currentField, card: { text: a.url, ...p } })).catch(() => {});
-      showToast((e as Error).message || "It stays a link: it can't be re-tinked.");
+      showToast(ownWords(e) || "It stays a link: it can't be re-tinked.");
     }
     ph.remove();
   }
@@ -8027,7 +8036,7 @@ async function undoPlacing(keepAt?: { x: number; y: number }): Promise<void> {
       }
     } else await transport.sync(withClientRev({ action: "delete_card", field: currentField, cardId: p.id }));
   } catch (e) {
-    return showToast(e instanceof Error && e.message ? e.message : "Could not undo. Try again.");
+    return showToast(ownWords(e) || "Could not undo. Try again.");
   }
   endPlacing();
   selectedCardIds.delete(p.id);
@@ -8384,7 +8393,7 @@ function setupKeep(): void {
  */
 function withChrome(run: (c: ChromeApi) => void): void {
   if (!__SITE__ || !LIVE) return;
-  void loadChrome().then(() => run(window.__tinkingChrome!), (e) => showToast(String(e instanceof Error ? e.message : e)));
+  void loadChrome().then(() => run(window.__tinkingChrome!), (e) => showToast(ownWords(e)));
 }
 /**
  * Story (the service's /assets/story.js, through chrome.ts or the link page): the thought at a chapter, drawn read
@@ -8465,14 +8474,7 @@ function publishRows(): HTMLElement[] {
 
 /** The engine's own sentence, without transport wrapping, for a dialog. */
 function plainError(e: unknown): string {
-  const raw = e instanceof Error ? e.message : String(e);
-  let msg = raw.replace(/^Error:\s*/, "");
-  try {
-    const j = JSON.parse(msg) as { error?: unknown };
-    if (typeof j.error === "string") msg = j.error;
-  } catch {
-    // not JSON
-  }
+  const msg = ownWords(e);
   return /Unknown app_sync action/i.test(msg) ? "This needs a newer Tinking engine." : msg;
 }
 
