@@ -162,7 +162,7 @@ export function computeWireTrust(
     return "armed";
   }
   // A wire from a file or a link into a page step carries data on the page, and nothing further.
-  if (wire.author === "imported") {
+  if (wire.author === "imported" && wire.kind !== "loop") {
     const to = index ? index.cardById.get(wire.toId) : doc.cards.find((c) => c.id === wire.toId);
     if (to && pageStep(to)) return "armed";
   }

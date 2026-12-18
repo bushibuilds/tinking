@@ -487,6 +487,62 @@ describe("a thought from a link (Make it yours on a docs example)", () => {
   });
 });
 
+describe("a crafted link cannot hold the page (C-O1)", () => {
+  // A chain of n page steps, each fed by the one before: what a 1.35 M character #open= link can carry.
+  const chain = (n: number, kind = "/compute limit 5") => {
+    const cards = [{ id: "d", text: "/data\na\n1", x: 0, y: 0 }], wires: unknown[] = [];
+    let prev = "d";
+    for (let i = 0; i < n; i++) {
+      const id = `c${i.toString(36)}`;
+      cards.push({ id, text: kind, x: 0, y: 0 });
+      wires.push({ id: `w${i.toString(36)}`, fromId: prev, toId: id, kind: "flow" });
+      prev = id;
+    }
+    return JSON.stringify({ cards, wires });
+  };
+  const open = async (store: FieldStore, raw: string) => {
+    const t0 = performance.now();
+    const r = (await handleAppSync(store, { action: "import_field", field: "main", text: raw, to: "Chain" })) as { field: string };
+    return { id: r.field, ms: performance.now() - t0 };
+  };
+
+  it("works out a few, marks the rest in one pass, and costs about what the same file of commands costs", async () => {
+    await withStore(async (store) => {
+      const steps = await open(store, chain(10_000));
+      const control = await open(store, chain(10_000, "/sh echo"));
+      const doc = store.load(steps.id);
+      const ran = doc.cards.filter((c) => c.status === "ran").length;
+      const stopped = doc.cards.filter((c) => c.meta?.notice === "Too much to work out here. Adopt it to work it out.").length;
+      // Counted, not timed: the budget pays for at most a few hundred steps; every other one is marked, none visited twice.
+      assert.ok(ran >= 2 && ran <= 260, `ran ${ran}`);
+      assert.equal(ran + stopped, doc.cards.length, `${ran} ran and ${stopped} stopped of ${doc.cards.length}`);
+      // Generous, on any machine: before the fix it was 15 to 25 times the control.
+      assert.ok(steps.ms < 4 * control.ms + 1500, `${steps.ms.toFixed(0)} ms against ${control.ms.toFixed(0)} ms for commands`);
+    });
+  });
+
+  it("grows linearly with the chain: four times the Tinks costs well under eight times as much", async () => {
+    await withStore(async (store) => {
+      await open(store, chain(500)); // warm
+      const small = await open(store, chain(5_000));
+      const big = await open(store, chain(20_000));
+      assert.ok(big.ms < 8 * small.ms + 500, `${big.ms.toFixed(0)} ms for 20,000 against ${small.ms.toFixed(0)} ms for 5,000`);
+      // Generous: before the fix, 20,000 took over a minute here.
+      assert.ok(big.ms < 20_000, `${big.ms.toFixed(0)} ms for 20,000`);
+    });
+  });
+
+  it("opening it again (a reload) does not work it all out again", async () => {
+    await withStore(async (store) => {
+      const { id } = await open(store, chain(10_000));
+      const t0 = performance.now();
+      await handleAppSync(store, { action: "get", field: id });
+      assert.ok(performance.now() - t0 < 3000, "a reload reads, it does not run");
+      assert.equal(store.load(id).cards.filter((c) => c.status === "ran").length <= 260, true);
+    });
+  });
+});
+
 describe("browser host", () => {
   it("hashes exactly as Node does", () => {
     const samples = ["", "abc", "é ✓ 漢字 🙂", "x".repeat(55), "y".repeat(56), "z".repeat(64), "long ".repeat(200_000)];

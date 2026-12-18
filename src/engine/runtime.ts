@@ -1057,7 +1057,7 @@ export function isStrangersCard(card: Pick<Card, "author" | "adoptedHash" | "tex
 }
 
 /** What a stranger's page step may spend in one run where nothing else counts work: it cannot hold the page. */
-const STRANGER_WORK = 2_000_000;
+const STRANGER_WORK = 500_000;
 const STRANGER_STOP = "Too much to work out here. Adopt it to work it out.";
 /**
  * The guard a Tink's work runs under: the run's own (patterns only for the person's own Tinks), else, for a
@@ -1067,6 +1067,14 @@ function guardOf(card: Card, p: ParsedCard, work: WorkGuard | null, foreign: { g
   const theirs = isStrangersCard(card) && pageStep(card, p);
   if (work) return theirs ? ((work.patterns = false), work) : work;
   return theirs ? (foreign.g ??= { left: STRANGER_WORK, patterns: false }) : null;
+}
+
+/** Armed wires by the Tink they end at and the one they start from, made once per run: a Tink's lookups cost its own wires. */
+function wireLists(ws: Wire[]): { inOf: (id: string) => Wire[]; outOf: (id: string) => Wire[] } {
+  const into = new Map<string, Wire[]>(), from = new Map<string, Wire[]>(), none: Wire[] = [];
+  const add = (m: Map<string, Wire[]>, k: string, w: Wire) => (m.get(k) ?? m.set(k, []).get(k)!).push(w);
+  for (const w of ws) add(into, w.toId, w), add(from, w.fromId, w);
+  return { inOf: (id) => into.get(id) ?? none, outOf: (id) => from.get(id) ?? none };
 }
 
 /** The trust label printed to a model: `imported` for a stranger's Tink nobody adopted. */
@@ -4772,11 +4780,11 @@ export class FieldStore {
     if (opts.targetId && cardMap.has(opts.targetId)) {
       const queue = [opts.targetId];
       activeIds.add(opts.targetId);
-      while (queue.length > 0) {
-        const cur = queue.shift()!;
-        for (const w of doc.wires) {
+      const { inOf: wiresInto } = wireLists(doc.wires);
+      for (let qi = 0; qi < queue.length; qi++) {
+        const cur = queue[qi]!;
+        for (const w of wiresInto(cur)) {
           if (
-            w.toId === cur &&
             w.kind !== "context" &&
             w.kind !== "watch" &&
             cardMap.has(w.fromId) &&
@@ -4871,6 +4879,7 @@ export class FieldStore {
     const foreign: { g?: WorkGuard } = {};
     // An agent's wire nobody armed carries nothing yet: the Tink it points at has no input.
     const armedSet = new Set(armedWires);
+    const { inOf, outOf } = wireLists(armedWires);
     for (const w of doc.wires) {
       if (isInputWireKind(w.kind) && (w.kind === "watch" || armedSet.has(w))) inputTargets.add(w.toId);
     }
@@ -4885,7 +4894,7 @@ export class FieldStore {
             typeof card.lastOutput === "boolean"
               ? card.lastOutput
               : evaluatePredicate(parsed.body, buildConditionCtx(card.lastOutput, card));
-          const outWires = armedWires.filter((w) => w.fromId === card.id);
+          const outWires = outOf(card.id);
           const hasYes = outWires.some((w) => w.kind === "yes");
           for (const w of outWires) {
             if (w.kind === "yes") {
@@ -4914,9 +4923,8 @@ export class FieldStore {
           if (parsed.kind === "result") continue;
           if (card.status !== "idle") continue;
 
-          const incomingExec = armedWires.filter(
+          const incomingExec = inOf(id).filter(
             (w) =>
-              w.toId === id &&
               (w.kind === "flow" || w.kind === "yes" || w.kind === "no") &&
               activeIds.has(w.fromId),
           );
@@ -4925,8 +4933,8 @@ export class FieldStore {
             incomingExec.every((w) => disabledWireIds.has(w.id))
           ) {
             card.status = "skipped";
-            for (const ow of armedWires) {
-              if (ow.fromId === id && ow.kind !== "loop") {
+            for (const ow of outOf(id)) {
+              if (ow.kind !== "loop") {
                 disabledWireIds.add(ow.id);
               }
             }
@@ -4953,8 +4961,8 @@ export class FieldStore {
         if (noticed.has(id)) continue;
 
         // Check dep wires
-        const depWires = armedWires.filter(
-          (w) => w.toId === id && w.kind === "dep" && activeIds.has(w.fromId),
+        const depWires = inOf(id).filter(
+          (w) => w.kind === "dep" && activeIds.has(w.fromId),
         );
         let depBlocked = false;
         for (const dw of depWires) {
@@ -4983,9 +4991,8 @@ export class FieldStore {
         }
 
         // Check incoming flow/yes/no wires
-        const incomingFlow = armedWires.filter(
+        const incomingFlow = inOf(id).filter(
           (w) =>
-            w.toId === id &&
             (w.kind === "flow" || w.kind === "yes" || w.kind === "no") &&
             !disabledWireIds.has(w.id) &&
             activeIds.has(w.fromId),
@@ -5012,9 +5019,8 @@ export class FieldStore {
         const stepStart = Date.now();
 
         // Gather flow input
-        const incomingFlow = armedWires.filter(
+        const incomingFlow = inOf(card.id).filter(
           (w) =>
-            w.toId === card.id &&
             (w.kind === "flow" || w.kind === "yes" || w.kind === "no") &&
             !disabledWireIds.has(w.id) &&
             activeIds.has(w.fromId),
@@ -5031,8 +5037,8 @@ export class FieldStore {
         if (loopFeedback.has(card.id)) {
           inputs.push(loopFeedback.get(card.id));
           loopFeedback.delete(card.id);
-          for (const w of armedWires) {
-            const src = w.kind === "loop" && w.toId === card.id ? cardMap.get(w.fromId) : undefined;
+          for (const w of inOf(card.id)) {
+            const src = w.kind === "loop" ? cardMap.get(w.fromId) : undefined;
             if (src) inputCards.push(src);
           }
         }
@@ -5159,7 +5165,7 @@ export class FieldStore {
               card.status = "ran";
               card.lastRunAt = now;
 
-              const outWires = armedWires.filter((w) => w.fromId === card.id);
+              const outWires = outOf(card.id);
               const hasYes = outWires.some((w) => w.kind === "yes");
               for (const w of outWires) {
                 if (w.kind === "yes") {
@@ -5234,8 +5240,8 @@ export class FieldStore {
 
             case "agent": {
               card.status = "ready";
-              const incomingLoop = armedWires.find(
-                (w) => w.kind === "loop" && w.toId === card.id,
+              const incomingLoop = inOf(card.id).find(
+                (w) => w.kind === "loop",
               );
               const loopIter = Math.max(
                 incomingLoop ? (loopCounts.get(incomingLoop.id) ?? 1) : 1,
@@ -5306,8 +5312,8 @@ export class FieldStore {
 
         // Handle outgoing loop wires when source finishes
         if (card.status === "ran") {
-          const outLoops = armedWires.filter(
-            (w) => w.fromId === card.id && w.kind === "loop",
+          const outLoops = outOf(card.id).filter(
+            (w) => w.kind === "loop",
           );
           let looped = false;
           for (const lw of outLoops) {
@@ -5338,8 +5344,8 @@ export class FieldStore {
                   nc.status = "idle";
                   recordedPendingAgents.delete(nid);
                 }
-                for (const ow of armedWires) {
-                  if (ow.fromId === nid && ow.kind !== "loop") {
+                for (const ow of outOf(nid)) {
+                  if (ow.kind !== "loop") {
                     disabledWireIds.delete(ow.id);
                   }
                 }
@@ -5504,8 +5510,8 @@ export class FieldStore {
         }
       }
 
-      while (bfsQueue.length > 0) {
-        const curId = bfsQueue.shift()!;
+      for (let qi = 0; qi < bfsQueue.length; qi++) {
+        const curId = bfsQueue[qi]!;
         const curIdx = roCardIdx.get(curId);
         const curCard = curIdx !== undefined ? ro.cards[curIdx] : undefined;
         const sourceIds = curCard?.boxId ? [curId, curCard.boxId] : [curId];
@@ -5566,6 +5572,7 @@ export class FieldStore {
         }
       }
       const armedWires = [...coneWireSet];
+      const { inOf, outOf } = wireLists(armedWires);
 
       const parsedMap = new Map<string, ParsedCard>();
       const ensureParsed = (cid: string): ParsedCard => {
@@ -5607,8 +5614,8 @@ export class FieldStore {
         if (deg === 0) kahnQ.push(id);
       }
       const inTopo = new Set<string>(kahnQ);
-      while (kahnQ.length > 0) {
-        const u = kahnQ.shift()!;
+      for (let qi = 0; qi < kahnQ.length; qi++) {
+        const u = kahnQ[qi]!;
         topoOrder.push(u);
         for (const v of outMap.get(u) ?? []) {
           const nextDeg = (inDeg.get(v) ?? 1) - 1;
@@ -5627,6 +5634,7 @@ export class FieldStore {
       const disabledWireIds = new Set<string>();
       let mutated = false;
       const foreign: { g?: WorkGuard } = {};
+      const spentOn = new Set<string>();
       // Pure steps only: the Tinks left as they are (they need a computer, or follow one), and the count.
       const pure = opts.pure;
       const held = new Set<string>();
@@ -5650,7 +5658,7 @@ export class FieldStore {
           const rp = parsedMap.get(rid)!;
           const works = rp.kind === "compute" || rp.kind === "condition" || (rp.kind === "data" && !rp.dataFile);
           if (!works || held.has(rid)) continue;
-          if (pure && armedWires.some((w) => w.toId === rid && held.has(w.fromId))) continue;
+          if (pure && inOf(rid).some((w) => held.has(w.fromId))) continue;
           const rc = cardMap.get(rid)!;
           setCardNotice(rc, note);
           updatedCardIds.push(rc.id);
@@ -5663,8 +5671,25 @@ export class FieldStore {
         const card = cardMap.get(id)!;
         const parsed = parsedMap.get(id)!;
         if (parsed.kind === "result") continue;
+        // A stranger's page step pays for its turn before it gathers anything. Once their budget is spent, every
+        // stranger's page step left in this run says so, marked in one pass, and is not visited again.
+        if (!work && isStrangersCard(card) && pageStep(card, parsed)) {
+          if (spentOn.has(id)) continue;
+          const fg = (foreign.g ??= { left: STRANGER_WORK, patterns: false });
+          if ((fg.left -= TINK_WORK) < 0) {
+            for (let k = at; k < topoOrder.length; k++) {
+              const rid = topoOrder[k]!, rc = cardMap.get(rid)!;
+              if (!isStrangersCard(rc) || !pageStep(rc, parsedMap.get(rid)!)) continue;
+              spentOn.add(rid);
+              setCardNotice(rc, STRANGER_STOP);
+              updatedCardIds.push(rid);
+            }
+            mutated = true;
+            continue;
+          }
+        }
         if (pure) {
-          const after = armedWires.some((w) => w.toId === id && held.has(w.fromId));
+          const after = inOf(id).some((w) => held.has(w.fromId));
           const isPure =
             parsed.kind === "idea" || parsed.kind === "compute" || parsed.kind === "condition" || parsed.kind === "ask" ||
             (parsed.kind === "data" && !parsed.dataFile);
@@ -5699,9 +5724,8 @@ export class FieldStore {
         }
 
         // Check if exclusive branch was disabled by an upstream condition
-        const incomingExec = armedWires.filter(
+        const incomingExec = inOf(id).filter(
           (w) =>
-            w.toId === id &&
             (w.kind === "flow" || w.kind === "yes" || w.kind === "no"),
         );
         if (
@@ -5709,9 +5733,7 @@ export class FieldStore {
           incomingExec.every((w) => disabledWireIds.has(w.id))
         ) {
           card.status = "skipped";
-          for (const ow of armedWires) {
-            if (ow.fromId === id) disabledWireIds.add(ow.id);
-          }
+          for (const ow of outOf(id)) disabledWireIds.add(ow.id);
           updatedCardIds.push(card.id);
           mutated = true;
           continue;
@@ -5731,8 +5753,8 @@ export class FieldStore {
         }
 
         // Check dep wires
-        const depWires = armedWires.filter(
-          (w) => w.toId === id && w.kind === "dep",
+        const depWires = inOf(id).filter(
+          (w) => w.kind === "dep",
         );
         let depBlocked = false;
         for (const dw of depWires) {
@@ -5768,9 +5790,8 @@ export class FieldStore {
         }
 
         // Gather flowInput from active incoming flow/yes/no/watch wires
-        const inputWires = armedWires.filter(
+        const inputWires = inOf(id).filter(
           (w) =>
-            w.toId === id &&
             (w.kind === "flow" ||
               w.kind === "yes" ||
               w.kind === "no" ||
@@ -5944,7 +5965,7 @@ export class FieldStore {
               card.status = "ran";
               card.lastError = null;
               card.lastRunAt = now;
-              const outWires = armedWires.filter((w) => w.fromId === card.id);
+              const outWires = outOf(card.id);
               const hasYes = outWires.some((w) => w.kind === "yes");
               for (const w of outWires) {
                 if (w.kind === "yes") {
