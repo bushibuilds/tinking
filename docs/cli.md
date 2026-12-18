@@ -90,9 +90,11 @@ An editable thought on your Desk, the same kind the app makes: its Tinks, boxes,
 
 - `<field>` is a Field in the data folder (a `.field.json` file: `tinking open` it first). Each Tink keeps its author: yours stays yours, an AI's stays the AI's, someone else's stays someone else's ([Trust](trust.md)).
 - `--visibility private` (the default), `link` (prints a view link) or `public`, as in **Who can see this** ([Share](share.md)).
+- Doors come along: every Field its Tinks open, to any depth (Deeper, `[[field:…]]`, `/portal`, an address of a thought, a file name like `child.field.json`), each made once, even in a loop. Every door then opens the new thought. It prints each name with its new address, and lists any door that opens nothing.
+- `--visibility` is the same for every thought it makes. A door to a thought fewer people can see is listed: readers see the Tink but cannot go in. With `link`, each thought gets its own view link.
 - Every file goes with its SHA-256, and the service is asked at the end which files it holds with those bytes. A run that stops says where the thought is; the same command again sends only what is missing. Once finished, it says where the thought is; `--new` makes another.
 - With the owner key it signs in for this run only and signs out when it ends, also when it fails. A sign-in by name and password is used as it is.
-- The address of a fixed page of yours makes that page an editable thought, at a new address. Its upvotes and comments do not come along. The page stays until `--remove-page`. Signed in, the page itself offers **Open as an editable thought** under ⋯.
+- The address of a fixed page of yours makes that page an editable thought, at a new address, with the fixed pages its doors open. Their upvotes and comments do not come along. The pages stay until `--remove-page`. Signed in, the page itself offers **Open as an editable thought** under ⋯.
 
 ## publish
 

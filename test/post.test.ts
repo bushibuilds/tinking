@@ -37,7 +37,7 @@ interface Fake {
   calls: Call[];
   sessions: Map<string, { handle: string; minutes: number | null }>;
   thoughts: Map<string, Thought>;
-  pages: Map<string, { files: Map<string, string> }>;
+  pages: Map<string, { files: Map<string, string>; opens?: string[]; missing?: Array<{ page: string; cardId: string; door: string }> }>;
   /** Fails a PUT of a file this many times (500). */
   failPut: Map<string, number>;
   failCreate?: number;
@@ -84,7 +84,7 @@ async function startFake(): Promise<Fake> {
         if (token) fake.sessions.delete(token);
         return send(204);
       }
-      let m = /^\/api\/live\/([a-z0-9-]+)(?:\/([a-z0-9-]+)(?:\/(files|visibility|links)(?:\/([^/]+))?)?)?$/.exec(p);
+      let m = /^\/api\/live\/([a-z0-9-]+)(?:\/([a-z0-9-]+)(?:\/(files|visibility|links|fill|share)(?:\/([^/]+))?)?)?$/.exec(p);
       if (m) {
         const [, h, f, door, sub] = m;
         if (!who) return send(401, { error: "Sign in first." });
@@ -95,7 +95,7 @@ async function startFake(): Promise<Fake> {
             return send(413, { error: "This thought is too large to keep." });
           }
           const b = json();
-          const id = `f-t${++n}`;
+          const id = `f-t${String(++n).padStart(4, "0")}`;
           fake.thoughts.set(id, { field: id, title: b.title, doc: b.field, files: new Map(), visibility: "private" });
           return send(200, { url: `${fake.url}/@${h}/${id}`, field: id });
         }
@@ -114,6 +114,14 @@ async function startFake(): Promise<Fake> {
           t.files.set(id, sha(call.body));
           return send(204);
         }
+        if (door === "fill" && call.method === "POST") {
+          if (t.doc.cards.length) return send(409, { error: "This thought is not empty." });
+          const b = json();
+          t.doc = b.field;
+          t.title = b.title;
+          return send(200, { url: `${fake.url}/@${h}/${f}`, field: f });
+        }
+        if (door === "share" && call.method === "GET") return send(200, { visibility: t.visibility });
         if (door === "visibility" && call.method === "POST") {
           t.visibility = json().visibility;
           return send(200, { public: t.visibility === "public", visibility: t.visibility });
@@ -130,16 +138,31 @@ async function startFake(): Promise<Fake> {
         if (!door && call.method === "DELETE") return fake.pages.delete(s!), send(204);
         if (door === "thought" && call.method === "POST") {
           const b = json();
-          let t = b.to ? fake.thoughts.get(b.to) : undefined;
-          if (b.to && !t) return send(404, { error: "This thought is not here." });
-          if (!t) {
-            const id = `f-p${++n}`;
-            t = { field: id, title: s!, doc: { cards: [] }, files: new Map(), visibility: "private" };
-            fake.thoughts.set(id, t);
+          // As the service: {} reserves the page and the pages its doors open; { map } fills and copies 2 files a call.
+          if (!b.map) {
+            const order = [s!];
+            for (let i = 0; i < order.length; i++) for (const c of fake.pages.get(order[i]!)?.opens ?? []) if (!order.includes(c)) order.push(c);
+            const map: Record<string, string> = {};
+            for (const name of order) {
+              const id = `f-p${String(++n).padStart(4, "0")}`;
+              fake.thoughts.set(id, { field: id, title: name, doc: { cards: [] }, files: new Map(), visibility: "private" });
+              map[name] = id;
+            }
+            return send(200, { url: `${fake.url}/@${h}/${map[s!]}`, field: map[s!], map, missing: page.missing ?? [], left: order.length });
           }
-          const todo = [...page.files].filter(([id, h2]) => t!.files.get(id) !== h2);
-          for (const [id, h2] of todo.slice(0, 2)) t.files.set(id, h2);
-          return send(200, { url: `${fake.url}/@${h}/${t.field}`, field: t.field, files: page.files.size, left: Math.max(0, todo.length - 2) });
+          let copies = 0, left = 0, total = 0;
+          for (const [name, id] of Object.entries(b.map as Record<string, string>)) {
+            const t = fake.thoughts.get(id);
+            if (!t) return send(404, { error: "This thought is not here." });
+            const pg = fake.pages.get(name)!;
+            total += pg.files.size;
+            for (const [fid, h2] of pg.files) {
+              if (t.files.get(fid) === h2) continue;
+              if (copies < 2) t.files.set(fid, h2), copies++;
+              else left++;
+            }
+          }
+          return send(200, { url: `${fake.url}/@${h}/${b.map[s!]}`, field: b.map[s!], map: b.map, files: total, left });
         }
       }
       send(404, { error: "There is no door here." });
@@ -224,7 +247,7 @@ describe("tinking post (contract section 59)", () => {
     const { id, assets } = fieldWith(store, 5);
     fake.failPut.set(assets[3]!, 3); // three tries, all fail
     await assert.rejects(postCommand(store, dir, id, {}), (e: Error) => {
-      assert.match(e.message, /Something broke\. Not finished: http:\/\/127\.0\.0\.1:\d+\/@tink\/f-t\d+ is there without all its files\. Run the same command again to send the rest\./);
+      assert.match(e.message, /Something broke\. Not finished: http:\/\/127\.0\.0\.1:\d+\/@tink\/f-t\d+ is there without all of it\. Run the same command again to finish it\./);
       return true;
     });
     assert.equal(fake.sessions.size, 0, "ended on failure too");
@@ -246,7 +269,7 @@ describe("tinking post (contract section 59)", () => {
     assert.equal(fake.sessions.size, 0);
   });
 
-  it("a Field changed before its thought was finished: the unfinished thought goes and a new one is made of it as it is", async () => {
+  it("a Field changed after its thought was filled, before its files were all sent: the same thought is finished, and it says the thought has it as it was", async () => {
     const dir = tmp();
     await login(dir, { key: KEY, api: fake.url });
     const store = new FieldStore(dir);
@@ -255,10 +278,10 @@ describe("tinking post (contract section 59)", () => {
     await assert.rejects(postCommand(store, dir, id, {}));
     const first = [...fake.thoughts.keys()][0]!;
     store.putCard(id, { text: "One more thing", x: 0, y: 600 });
-    await postCommand(store, dir, id, {});
-    assert.equal(fake.thoughts.has(first), false);
-    assert.equal(fake.thoughts.size, 1);
-    assert.equal([...fake.thoughts.values()][0]!.doc.cards.length, 4);
+    const lines = await postCommand(store, dir, id, {});
+    assert.equal(fake.thoughts.size, 1, "no second thought");
+    assert.equal(lines[0], `An editable thought on @tink's Desk: ${fake.url}/@tink/${first}`);
+    assert.ok(lines.some((l) => l.includes(`${id} changed here since its thought was filled`)), lines.join("\n"));
   });
 
   it("who can see it: link makes a view link and prints it; public; a refused creation still ends the session", async () => {
@@ -302,7 +325,7 @@ describe("tinking post (contract section 59)", () => {
       `The fixed page stays at ${fake.url}/@tink/trip (--remove-page takes it down).`,
     ]);
     assert.equal(t.files.size, 5);
-    assert.equal(fake.calls.filter((c) => c.path === "/api/f/tink/trip/thought").length, 3, "a batch a request, with { to } after the first");
+    assert.equal(fake.calls.filter((c) => c.path === "/api/f/tink/trip/thought").length, 4, "reserved, then a part a request with { map }");
     assert.ok(fake.pages.has("trip"));
     // Again: where it is; --remove-page takes the page down.
     const again = await postCommand(store, dir, `${fake.url}/@tink/trip`, { removePage: true });
@@ -318,6 +341,74 @@ describe("tinking post (contract section 59)", () => {
     assert.equal(fake.calls.length, 0);
     await assert.rejects(postCommand(store, dir, `${fake.url}/@tink/nothing`, {}), /There is no fixed page at/);
     assert.equal(fake.sessions.size, 0);
+  });
+
+  it("nested doors: a three-level tree with a cycle and a shared child; every door points at the new addresses; a door to nothing is said; the map is printed", async () => {
+    const dir = tmp();
+    await login(dir, { key: KEY, api: fake.url });
+    const store = new FieldStore(dir);
+    const top = store.createField("Magpie").id;
+    const wing = store.createField("Wing").id;
+    const nest = store.createField("Nest").id;
+    const feather = store.createField("Feather").id;
+    store.putCard(top, { text: "Wings", x: 0, y: 0, meta: { deep: wing } });
+    store.putCard(top, { text: "See [[field:nest.field.json]] and https://tinking.app/@tink/nest", x: 300, y: 0 });
+    store.putCard(wing, { text: "/portal Feather", x: 0, y: 0 });
+    store.putCard(wing, { text: "Back to [[field:magpie]]", x: 300, y: 0 });
+    store.putCard(nest, { text: "x", x: 0, y: 0, meta: { deep: "@tink/feather" } });
+    store.putCard(nest, { text: "[[field:ghost]] and [[field:@anna/elsewhere]]", x: 300, y: 0 });
+    store.putCard(feather, { text: "The end", x: 0, y: 0 });
+    store.uploadAsset(feather, { filename: "f.png", mimeType: "image/png", buffer: png(1), x: 0, y: 300 });
+    fake.failPut.set([...store.load(feather).cards.flatMap((c) => c.meta?.attachments ?? [])][0]!.assetId, 3);
+    await assert.rejects(postCommand(store, dir, top, { visibility: "public" }), /Not finished: .* Run the same command again to finish it\./);
+    assert.equal(fake.thoughts.size, 4, "each Field reserved once: the cycle and the shared child too");
+    assert.equal(fake.sessions.size, 0);
+    // The same command finishes it: no thought made twice.
+    const lines = await postCommand(store, dir, top, { visibility: "public" });
+    assert.equal(fake.thoughts.size, 4);
+    const posted = JSON.parse(fs.readFileSync(path.join(dir, "posted.json"), "utf8")) as Record<string, { field: string; done: boolean }>;
+    const at = (id: string) => `@tink/${posted[id]!.field}`;
+    const doc = (id: string) => fake.thoughts.get(posted[id]!.field)!.doc as unknown as { cards: Array<{ text: string; meta?: { deep?: string } }> };
+    assert.equal(lines[0], `An editable thought on @tink's Desk: ${fake.url}/${at(top)}`);
+    assert.equal(lines[1], "Public: anyone can open it.");
+    assert.deepEqual(lines.slice(2, 7), ["Thoughts made, by their names here:", ...[top, wing, nest, feather].map((id) => `  ${id} → ${fake.url}/${at(id)}`)]);
+    assert.deepEqual(lines.slice(7), ["Doors that open nothing, left as they were:", `  in ${nest}: [[field:ghost]]`]);
+    assert.equal(doc(top).cards.find((c) => c.text === "Wings")!.meta!.deep, at(wing));
+    assert.ok(doc(top).cards.some((c) => c.text === `See [[field:${at(nest)}]] and https://tinking.app/${at(nest)}`));
+    assert.ok(doc(wing).cards.some((c) => c.text === `/portal ${at(feather)}`));
+    assert.ok(doc(wing).cards.some((c) => c.text === `Back to [[field:${at(top)}]]`), "the cycle");
+    assert.equal(doc(nest).cards.find((c) => c.text === "x")!.meta!.deep, at(feather), "the shared child, by its cloud name");
+    assert.ok(doc(nest).cards.some((c) => c.text === "[[field:ghost]] and [[field:@anna/elsewhere]]"));
+    assert.ok([...fake.thoughts.values()].every((t) => t.visibility === "public"), "the same for every thought of the tree");
+    // Visibility set inside first, the top last.
+    const vis = fake.calls.filter((c) => c.path.endsWith("/visibility")).map((c) => c.path.split("/")[4]);
+    assert.equal(vis.at(-1), posted[top]!.field);
+    // Again: already, with the map; nothing new.
+    const again = await postCommand(store, dir, top, {});
+    assert.match(again[0]!, /^Already an editable thought/);
+    assert.equal(fake.thoughts.size, 4);
+  });
+
+  it("who can see what down the tree: a child posted before follows the tree's --visibility; a door to a thought outside it that fewer can see is said", async () => {
+    const dir = tmp();
+    await login(dir, { key: KEY, api: fake.url });
+    const store = new FieldStore(dir);
+    const child = store.createField("Child").id;
+    store.putCard(child, { text: "inside", x: 0, y: 0 });
+    await postCommand(store, dir, child, {}); // private, on its own first
+    const other = store.createField("Other").id;
+    store.putCard(other, { text: "elsewhere", x: 0, y: 0 });
+    await postCommand(store, dir, other, {});
+    const posted0 = JSON.parse(fs.readFileSync(path.join(dir, "posted.json"), "utf8")) as Record<string, { field: string }>;
+    const top = store.createField("Top").id;
+    store.putCard(top, { text: "In", x: 0, y: 0, meta: { deep: child } });
+    store.putCard(top, { text: `And [[field:@tink/${posted0[other]!.field}]]`, x: 300, y: 0 });
+    const lines = await postCommand(store, dir, top, { visibility: "public" });
+    const posted = JSON.parse(fs.readFileSync(path.join(dir, "posted.json"), "utf8")) as Record<string, { field: string }>;
+    assert.equal(fake.thoughts.size, 3, "the child's thought is used again, not made twice");
+    assert.equal(fake.thoughts.get(posted[child]!.field)!.visibility, "public", "the tree is public all through");
+    assert.ok(lines.includes("Doors to thoughts fewer people can see:"), lines.join("\n"));
+    assert.ok(lines.includes(`  ${top} → @tink/${posted0[other]!.field}: @tink/${posted[top]!.field} is public, @tink/${posted0[other]!.field} is private. Its readers see the door but cannot go in.`), lines.join("\n"));
   });
 
   it("the CLI: post prints the line, progress goes to stderr; publish says it makes a fixed page; help names both", async () => {

@@ -13,6 +13,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { FieldStore } from "../engine/index.js";
+import type { FieldDocument } from "../types.js";
+import { doorTargets, pointDoors, slugify, type DoorTarget } from "./doors.js";
 import {
   CloudRefusal,
   call,
@@ -61,6 +63,8 @@ interface PostedEntry {
   url: string;
   /** The local Field's revision it was made from (a Field here), so a changed Field is not finished into an old one. */
   revision?: number;
+  /** Its document is in (a tree's thoughts are reserved empty first, then filled). */
+  filled?: boolean;
   done: boolean;
   at: string;
 }
@@ -221,81 +225,230 @@ async function sendFiles(run: Run, h: string, f: string, store: FieldStore, file
 // ---------------------------------------------------------------------------------------------
 // Who can see it
 
-async function setVisibility(run: Run, h: string, f: string, v: Visibility): Promise<string> {
+const RANK: Record<string, number> = { private: 0, invite: 1, public: 2 };
+const WORD: Record<string, string> = { private: "private", invite: "link only", public: "public" };
+
+/** Sets who can see a thought; for `link`, a new view link (returned). */
+async function setVisibility(run: Run, h: string, f: string, v: Visibility): Promise<string | null> {
   const a = await ask(run, "POST", `${thoughtPath(h, f)}/visibility`, { visibility: v === "link" ? "invite" : v });
   if (a.status !== 200) throw refusal(a, run);
-  if (v !== "link") return v === "public" ? "Public: anyone can open it." : "Private: only you can open it.";
+  if (v !== "link") return null;
   const l = await ask(run, "POST", `${thoughtPath(h, f)}/links`, { role: "view" });
   if (l.status !== 200) throw refusal(l, run);
   const url = jsonOf(l)?.url;
   if (typeof url !== "string" || !url.startsWith(`${run.cfg.api}/@${h}/${f}?k=`)) throw new CloudRefusal(502, "The service did not give a link.");
-  return `Link only: whoever has this link can open it: ${url}`;
+  return url;
+}
+
+/** Who can see a thought now ("private", "invite", "public"), or null when it is not one of h's. */
+async function visibilityOf(run: Run, h: string, f: string): Promise<string | null> {
+  const a = await ask(run, "GET", `${thoughtPath(h, f)}/share`);
+  const v = a.status === 200 ? jsonOf(a)?.visibility : null;
+  return typeof v === "string" && v in RANK ? v : null;
+}
+
+const visLine = (v: string, link: string | null) =>
+  v === "public" ? "Public: anyone can open it." : v === "invite" ? `Link only: whoever has this link can open it: ${link ?? "(made before; Who can see this in the app makes a new one)"}` : "Private: only you can open it.";
+
+/**
+ * A door from a thought to one fewer people may open: its readers see the Tink but cannot go in (a deep Tink shows to
+ * them as a plain Tink; a portal or an address opens "not here"). Said for each such door.
+ */
+async function narrowerDoors(run: Run, h: string, edges: Array<{ from: string; to: string; label: string }>, known: Map<string, string>): Promise<string[]> {
+  const out: string[] = [];
+  for (const e of edges) {
+    for (const f of [e.from, e.to]) if (!known.has(f)) known.set(f, (await visibilityOf(run, h, f)) ?? "missing");
+    const a = known.get(e.from)!, b = known.get(e.to)!;
+    if (b === "missing" || !(a in RANK) || RANK[b]! >= RANK[a]!) continue;
+    out.push(`  ${e.label}: @${h}/${e.from} is ${WORD[a]}, @${h}/${e.to} is ${WORD[b]}. Its readers see the door but cannot go in.`);
+  }
+  return out;
 }
 
 const madeLine = (h: string, url: string) => `An editable thought on @${h}'s Desk: ${url}`;
+const CLOUD_ID = /^f-[a-z0-9]{4,}$/;
+/** Thoughts posted together, at most. */
+const MAX_TREE = 100;
 
 // ---------------------------------------------------------------------------------------------
-// From a Field here
+// From a Field here, with the Fields its doors open (to any depth)
+
+interface Node {
+  id: string;
+  title: string;
+  revision: number;
+  clean: FieldDocument;
+  files: LocalFile[];
+}
+
+/**
+ * The Field and every Field here its doors open, each once (cycles and shared ones too), the top first; and, for each
+ * door, what it names: a Field of the tree, a thought that is there already ("keep"), or nothing ("missing").
+ */
+function treeOf(store: FieldStore, rootId: string, h: string, hosts: string[]): { nodes: Node[]; kindOf: (t: DoorTarget) => string } {
+  const ids = store.listFields();
+  const byName = new Map<string, string>();
+  for (const id of ids) for (const k of [id.toLowerCase(), slugify(id)]) if (k && !byName.has(k)) byName.set(k, id);
+  const kindOf = (t: DoorTarget): string => {
+    if (t.h && t.h !== h) return "keep";
+    const id = byName.get(t.name);
+    if (id) return `node:${id}`;
+    return CLOUD_ID.test(t.name) || t.h === h ? "keep" : "missing";
+  };
+  const nodes: Node[] = [];
+  const seen = new Set<string>([rootId]);
+  const queue = [rootId];
+  while (queue.length) {
+    const id = queue.shift()!;
+    const doc = loadField(store, id);
+    const clean = withoutMissingFiles(store, doc);
+    const { files: refs } = checkedParts(store, clean);
+    const files = refs.map((r) => {
+      const buf = new Uint8Array(store.getAsset(r.assetId).buffer);
+      return { assetId: r.assetId, sha256: sha256(buf), sizeBytes: buf.byteLength, mimeType: r.mimeType };
+    });
+    const title = (doc.title || id).trim().slice(0, 120) || id;
+    const size = Buffer.byteLength(JSON.stringify({ title, field: clean }));
+    if (size > KEEP_BYTES) throw new CloudRefusal(413, `The Field ${id}'s Tinks come to ${mbText(size)} (its files apart). An editable thought can be sent from at most ${mbText(KEEP_BYTES)}.`);
+    nodes.push({ id, title, revision: doc.revision ?? 0, clean, files });
+    for (const t of doorTargets(clean, { hosts })) {
+      const k = kindOf(t);
+      if (!k.startsWith("node:")) continue;
+      const next = k.slice(5);
+      if (seen.has(next)) continue;
+      if (seen.size >= MAX_TREE) throw new CloudRefusal(413, `This Field's doors open more than ${MAX_TREE} Fields. Post a part at a time.`);
+      seen.add(next);
+      queue.push(next);
+    }
+  }
+  return { nodes, kindOf };
+}
+
+const EMPTY = (name: string) => ({ version: 1, revision: 0, name, cards: [], boxes: [], wires: [] });
 
 export async function postField(store: FieldStore, dataDir: string, fieldId: string, opts: PostOpts = {}): Promise<string[]> {
   const cfg = requireCloud(dataDir);
-  const doc = loadField(store, fieldId);
-  const clean = withoutMissingFiles(store, doc);
-  const { files: refs } = checkedParts(store, clean);
-  const files: LocalFile[] = refs.map((r) => {
-    const buf = new Uint8Array(store.getAsset(r.assetId).buffer);
-    return { assetId: r.assetId, sha256: sha256(buf), sizeBytes: buf.byteLength, mimeType: r.mimeType };
-  });
-  const title = (doc.title || fieldId).trim().slice(0, 120) || fieldId;
-  const body = JSON.stringify({ title, field: clean });
-  if (Buffer.byteLength(body) > KEEP_BYTES) {
-    throw new CloudRefusal(413, `This Field's Tinks come to ${mbText(Buffer.byteLength(body))} (its files apart). An editable thought can be sent from at most ${mbText(KEEP_BYTES)}.`);
-  }
-  const progress = opts.progress ?? (() => {});
   const h = cfg.handle;
-  const revision = doc.revision ?? 0;
+  const hosts = [new URL(cfg.api).host.toLowerCase()];
+  loadField(store, fieldId);
+  const { nodes, kindOf } = treeOf(store, fieldId, h, hosts);
+  const progress = opts.progress ?? (() => {});
+  const root = nodes[0]!;
 
   return withRun(cfg, async (run) => {
-    let entry = entryFor(dataDir, fieldId, cfg);
-    let need = entry ? await needOf(run, h, entry.field, files) : null;
-    if (entry && need === null) entry = null; // deleted on the account since
+    // Each Field's thought: the one made before (when it is still there), else reserved now, empty and private, so every
+    // door has an address before any thought is filled.
+    const entries = new Map<string, PostedEntry>();
+    for (const n of nodes) {
+      let e = opts.again ? null : entryFor(dataDir, n.id, cfg);
+      if (e && (await needOf(run, h, e.field, [])) === null) e = null; // deleted on the account since
+      if (e) entries.set(n.id, e);
+    }
     const lines: string[] = [];
-    if (entry && entry.done && !opts.again) {
-      lines.push(`Already ${madeLine(h, entry.url).replace(/^An/, "an")}`);
-      if (opts.visibility) lines.push(await setVisibility(run, h, entry.field, opts.visibility));
-      lines.push(`To make another from this Field: tinking post ${fieldId} --new`);
+    const rootDone = entries.get(root.id)?.done === true;
+    if (!rootDone) {
+      for (const n of nodes) {
+        if (entries.has(n.id)) continue;
+        const a = await ask(run, "POST", `/api/live/${enc(h)}`, { title: n.title, field: EMPTY(n.id) });
+        if (a.status !== 200) throw refusal(a, run);
+        const field = jsonOf(a)?.field;
+        if (typeof field !== "string" || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(field)) throw new CloudRefusal(502, "The service did not say where the thought is.");
+        const e: PostedEntry = { api: cfg.api, handle: h, field, url: `${cfg.api}/@${h}/${field}`, revision: n.revision, filled: false, done: false, at: new Date().toISOString() };
+        entries.set(n.id, e);
+        writePosted(dataDir, n.id, e);
+      }
+    }
+    const addr = (id: string) => (entries.get(id) ? `@${h}/${entries.get(id)!.field}` : null);
+    const resolve = (t: DoorTarget) => {
+      const k = kindOf(t);
+      return k.startsWith("node:") ? (addr(k.slice(5)) ?? "keep") : k;
+    };
+    // The doors of each Field, pointed; the ones that name nothing; which thought opens which (for who can see what).
+    const missing: string[] = [];
+    const edges: Array<{ from: string; to: string; label: string }> = [];
+    const pointed = new Map<string, FieldDocument>();
+    for (const n of nodes) {
+      const p = pointDoors(n.clean, resolve, { hosts });
+      pointed.set(n.id, p.doc);
+      for (const m of p.missing) missing.push(`  in ${n.id}: ${m.door}`);
+      const from = entries.get(n.id)?.field;
+      for (const t of doorTargets(n.clean, { hosts })) {
+        const r = resolve(t);
+        const to = r.startsWith("@") ? r.split("/")[1] : t.h === h && CLOUD_ID.test(t.name) ? t.name : !t.h && CLOUD_ID.test(t.name) ? t.name : null;
+        if (from && to && to !== from) edges.push({ from, to, label: `${n.id} → ${t.h ? `@${t.h}/` : ""}${t.name}` });
+      }
+    }
+    const mapLines = () => (nodes.length > 1 ? ["Thoughts made, by their names here:", ...nodes.filter((n) => entries.has(n.id)).map((n) => `  ${n.id} → ${entries.get(n.id)!.url}`)] : []);
+
+    if (rootDone) {
+      lines.push(`Already ${madeLine(h, entries.get(root.id)!.url).replace(/^An/, "an")}`);
+      if (opts.visibility) {
+        for (const n of [...nodes].reverse()) if (entries.has(n.id)) {
+          const link = await setVisibility(run, h, entries.get(n.id)!.field, opts.visibility);
+          if (n === root) lines.push(visLine(opts.visibility === "link" ? "invite" : opts.visibility, link));
+        }
+      }
+      lines.push(...mapLines());
+      const notYet = nodes.filter((n) => !entries.has(n.id)).map((n) => n.id);
+      if (notYet.length) lines.push(`Not in it (its doors were set before): ${notYet.join(", ")}. To make it again with them: tinking post ${fieldId} --new`);
+      else lines.push(`To make another from this Field: tinking post ${fieldId} --new`);
       return lines;
     }
-    if (entry && !entry.done && entry.revision !== revision) {
-      // Begun from an earlier state of this Field: that unfinished thought goes, and a new one is made of it as it is now.
-      const d = await ask(run, "DELETE", thoughtPath(h, entry.field));
-      if (d.status !== 204 && d.status !== 404) throw refusal(d, run);
-      entry = null;
-    }
-    if (!entry || entry.done) {
-      const a = await ask(run, "POST", `/api/live/${enc(h)}`, JSON.parse(body), cloudNet.uploadTimeoutMs);
-      if (a.status !== 200) throw refusal(a, run);
-      const j = jsonOf(a);
-      const field = j?.field;
-      if (typeof field !== "string" || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(field)) throw new CloudRefusal(502, "The service did not say where the thought is.");
-      entry = { api: cfg.api, handle: h, field, url: `${cfg.api}/@${h}/${field}`, revision, done: false, at: new Date().toISOString() };
-      writePosted(dataDir, fieldId, entry);
-      need = files.map((x) => x.assetId);
-    }
-    const made = entry;
-    try {
-      const todo = files.filter((x) => need!.includes(x.assetId));
-      if (todo.length) await sendFiles(run, h, made.field, store, todo, progress);
-      const left = await needOf(run, h, made.field, files);
-      if (left === null) throw new CloudRefusal(404, "The thought was deleted while its files were being sent.");
-      if (left.length) throw new CloudRefusal(502, `The service does not hold ${left.length === 1 ? "1 file" : `${left.length} files`} with the bytes sent.`);
-    } catch (e) {
+
+    const rootUrl = entries.get(root.id)!.url;
+    const notFinished = (e: unknown): never => {
       const why = e instanceof Error ? e.message : String(e);
-      throw new CloudRefusal(e instanceof CloudRefusal ? e.status : 500, `${why} Not finished: ${made.url} is there without all its files. Run the same command again to send the rest.`);
+      throw new CloudRefusal(e instanceof CloudRefusal ? e.status : 500, `${why} Not finished: ${rootUrl} is there without all of it. Run the same command again to finish it.`);
+    };
+    const warnings: string[] = [];
+    try {
+      // Filled (a thought filled before says 409, and stays as it is), then its files; children first.
+      for (const n of [...nodes].reverse()) {
+        const e = entries.get(n.id)!;
+        if (e.done) continue;
+        if (!e.filled) {
+          const a = await ask(run, "POST", `${thoughtPath(h, e.field)}/fill`, { title: n.title, field: pointed.get(n.id) }, cloudNet.uploadTimeoutMs);
+          if (a.status !== 200 && a.status !== 409) throw refusal(a, run);
+          e.filled = true;
+          e.revision ??= n.revision;
+          writePosted(dataDir, n.id, e);
+        } else if (e.revision !== undefined && e.revision !== n.revision) {
+          warnings.push(`  ${n.id} changed here since its thought was filled: ${e.url} has it as it was (tinking post ${fieldId} --new makes them all again).`);
+        }
+        const need = await needOf(run, h, e.field, n.files);
+        if (need === null) throw new CloudRefusal(404, `${e.url} was deleted while it was being made.`);
+        const todo = n.files.filter((x) => need.includes(x.assetId));
+        if (todo.length) await sendFiles(run, h, e.field, store, todo, progress);
+        const left = await needOf(run, h, e.field, n.files);
+        if (left === null) throw new CloudRefusal(404, `${e.url} was deleted while its files were being sent.`);
+        if (left.length) throw new CloudRefusal(502, `The service does not hold ${left.length === 1 ? "1 file" : `${left.length} files`} of ${n.id} with the bytes sent.`);
+      }
+    } catch (e) {
+      notFinished(e);
     }
-    writePosted(dataDir, fieldId, { ...made, done: true });
-    lines.push(madeLine(h, made.url));
-    lines.push(await setVisibility(run, h, made.field, opts.visibility ?? "private"));
+    // Who can see it: the same for every thought made here, the ones inside first.
+    const v = opts.visibility ?? "private";
+    const known = new Map<string, string>();
+    let rootLink: string | null = null;
+    const links: string[] = [];
+    for (const n of [...nodes].reverse()) {
+      const e = entries.get(n.id)!;
+      if (e.done && !opts.visibility) continue; // a thought made before for another Field: left as its owner set it
+      const link = await setVisibility(run, h, e.field, v);
+      known.set(e.field, v === "link" ? "invite" : v);
+      if (n === root) rootLink = link;
+      else if (link) links.push(`  ${n.id}: ${link}`);
+      e.done = true;
+      writePosted(dataDir, n.id, e);
+    }
+    lines.push(madeLine(h, rootUrl));
+    lines.push(visLine(v === "link" ? "invite" : v, rootLink));
+    lines.push(...mapLines());
+    if (links.length) lines.push("Each thought inside has its own view link (the top one's does not open them):", ...links);
+    if (missing.length) lines.push("Doors that open nothing, left as they were:", ...missing);
+    const narrow = await narrowerDoors(run, h, edges, known);
+    if (narrow.length) lines.push("Doors to thoughts fewer people can see:", ...narrow);
+    if (warnings.length) lines.push(...warnings);
     const page = readPublished(dataDir)[fieldId];
     if (page) lines.push(`Its fixed page stays at ${page.url} (tinking unpublish ${fieldId} takes it down).`);
     return lines;
@@ -303,7 +456,12 @@ export async function postField(store: FieldStore, dataDir: string, fieldId: str
 }
 
 // ---------------------------------------------------------------------------------------------
-// From a fixed page of the account's
+// From a fixed page of the account's, with the fixed pages its doors open
+
+interface PageEntry extends PostedEntry {
+  map?: Record<string, string>;
+  missing?: Array<{ page: string; door: string }>;
+}
 
 export async function postPage(dataDir: string, link: string, opts: PostOpts = {}): Promise<string[]> {
   const cfg = requireCloud(dataDir);
@@ -313,47 +471,73 @@ export async function postPage(dataDir: string, link: string, opts: PostOpts = {
   const key = `page:@${h}/${slug}`;
   const page = `${cfg.api}/@${h}/${slug}`;
   const progress = opts.progress ?? (() => {});
+  const door = `/api/f/${enc(h)}/${enc(slug)}/thought`;
 
   return withRun(cfg, async (run) => {
-    let entry = entryFor(dataDir, key, cfg);
+    let entry = (opts.again ? null : entryFor(dataDir, key, cfg)) as PageEntry | null;
     if (entry && (await needOf(run, h, entry.field, [])) === null) entry = null;
+    if (entry && !entry.map) entry.map = { [slug]: entry.field };
     const lines: string[] = [];
-    if (entry && entry.done && !opts.again) {
+    if (entry && entry.done) {
       lines.push(`Already ${madeLine(h, entry.url).replace(/^An/, "an")}`);
-      if (opts.visibility) lines.push(await setVisibility(run, h, entry.field, opts.visibility));
+      if (opts.visibility) {
+        for (const [name, f] of Object.entries(entry.map!).reverse()) {
+          const l = await setVisibility(run, h, f, opts.visibility);
+          if (name === slug) lines.push(visLine(opts.visibility === "link" ? "invite" : opts.visibility, l));
+        }
+      }
     } else {
-      let to = entry && !entry.done ? entry.field : "";
+      if (!entry) {
+        // The page and every fixed page its doors open, reserved as empty private thoughts.
+        const a = await ask(run, "POST", door, {}, cloudNet.uploadTimeoutMs);
+        if (a.status === 404) throw new CloudRefusal(404, `There is no fixed page at ${page}.`);
+        if (a.status !== 200) throw refusal(a, run);
+        const j = jsonOf(a);
+        const map = j?.map as Record<string, string> | undefined;
+        const field = j?.field;
+        if (!map || typeof field !== "string" || map[slug] !== field) throw new CloudRefusal(502, "The service did not say where the thoughts are.");
+        const missing = Array.isArray(j?.missing) ? (j!.missing as Array<{ page: string; door: string }>).map((m) => ({ page: String(m.page), door: String(m.door) })) : [];
+        entry = { api: cfg.api, handle: h, field, url: `${cfg.api}/@${h}/${field}`, map, missing, done: false, at: new Date().toISOString() };
+        writePosted(dataDir, key, entry);
+      }
+      const made = entry;
       for (let rounds = 0; ; rounds++) {
-        if (rounds > 100) throw new CloudRefusal(502, "The service kept saying files are left.");
-        const a = await ask(run, "POST", `/api/f/${enc(h)}/${enc(slug)}/thought`, to ? { to } : {}, cloudNet.uploadTimeoutMs);
-        if (a.status === 404 && !to) throw new CloudRefusal(404, `There is no fixed page at ${page}.`);
+        if (rounds > 500) throw new CloudRefusal(502, "The service kept saying something is left.");
+        const a = await ask(run, "POST", door, { map: made.map }, cloudNet.uploadTimeoutMs);
         if (a.status !== 200) {
           const e = refusal(a, run);
-          throw to ? new CloudRefusal(e.status, `${e.message} Not finished: ${cfg.api}/@${h}/${to} is there without all its files. Run the same command again to copy the rest.`) : e;
+          throw new CloudRefusal(e.status, `${e.message} Not finished: ${made.url} is there without all of it. Run the same command again to finish it.`);
         }
         const j = jsonOf(a);
-        const field = j?.field, left = j?.left, all = j?.files;
-        if (typeof field !== "string" || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(field) || typeof left !== "number") throw new CloudRefusal(502, "The service did not say where the thought is.");
-        if (!to) {
-          to = field;
-          entry = { api: cfg.api, handle: h, field, url: `${cfg.api}/@${h}/${field}`, done: false, at: new Date().toISOString() };
-          writePosted(dataDir, key, entry);
-        }
-        if (typeof all === "number" && all > 0) progress(`Copied ${all - left} of ${all} files.`);
+        const left = j?.left, all = j?.files;
+        if (typeof left !== "number") throw new CloudRefusal(502, "The service did not say what is left.");
+        if (typeof all === "number" && all > 0) progress(`Copied files: ${Math.max(0, all - left)} of ${all}.`);
         if (left <= 0) break;
       }
-      entry = { ...entry!, done: true };
-      writePosted(dataDir, key, entry);
-      lines.push(madeLine(h, entry.url));
-      lines.push(await setVisibility(run, h, entry.field, opts.visibility ?? "private"));
+      const v = opts.visibility ?? "private";
+      let rootLink: string | null = null;
+      for (const [name, f] of Object.entries(made.map!).reverse()) {
+        const l = await setVisibility(run, h, f, v);
+        if (name === slug) rootLink = l;
+      }
+      made.done = true;
+      writePosted(dataDir, key, made);
+      entry = made;
+      lines.push(madeLine(h, made.url));
+      lines.push(visLine(v === "link" ? "invite" : v, rootLink));
       lines.push("Not carried over from the fixed page: its upvotes, its comments and its address.");
     }
+    const names = Object.keys(entry.map!);
+    if (names.length > 1) lines.push("Thoughts made, by their fixed pages:", ...names.map((n) => `  ${cfg.api}/@${h}/${n} → ${cfg.api}/@${h}/${entry!.map![n]}`));
+    if (entry.missing?.length) lines.push("Doors that open nothing, left as they were:", ...entry.missing.map((m) => `  in ${m.page}: ${m.door}`));
     if (opts.removePage) {
-      const d = await ask(run, "DELETE", `/api/f/${enc(h)}/${enc(slug)}`);
-      if (d.status !== 204 && d.status !== 200 && d.status !== 404) throw refusal(d, run);
-      lines.push(`The fixed page is taken down: ${page} shows nothing now.`);
+      for (const n of names) {
+        const d = await ask(run, "DELETE", `/api/f/${enc(h)}/${enc(n)}`);
+        if (d.status !== 204 && d.status !== 200 && d.status !== 404) throw refusal(d, run);
+      }
+      lines.push(names.length > 1 ? `The fixed pages are taken down: their addresses show nothing now.` : `The fixed page is taken down: ${page} shows nothing now.`);
     } else {
-      lines.push(`The fixed page stays at ${page} (--remove-page takes it down).`);
+      lines.push(names.length > 1 ? `The fixed pages stay (--remove-page takes them down).` : `The fixed page stays at ${page} (--remove-page takes it down).`);
     }
     return lines;
   });
