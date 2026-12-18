@@ -469,6 +469,14 @@ describe("a thought from a link (Make it yours on a docs example)", () => {
     });
   });
 
+  it("a page step from a link feeds nothing of the person's own: a wire into a Tink they edited waits for their Adopt", async () => {
+    await withLink(async ({ store, id }) => {
+      await handleAppSync(store, { action: "put_card", field: id, card: { id: "verdict", text: "/compute sort votes | limit 1 | template {{sandwich}}." } });
+      assert.equal(trustOf(store, id).wires["w-votes-verdict"], "unarmed");
+      assert.equal(trustOf(store, id).wires["w-loaf-proofed"], "armed", "between its own page steps it still carries");
+    });
+  });
+
   it("Keep it (C-O5) makes its notes and page steps the person's in one press; commands and AI Tinks keep their own Adopt", async () => {
     await withLink(async ({ store, dir, id, marker, calls, supervisor }) => {
       await handleAppAdopt(store, { action: "adopt_all", field: id, keep: true }, dir, undefined, supervisor);

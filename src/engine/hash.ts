@@ -161,10 +161,11 @@ export function computeWireTrust(
   if (wire.kind === "context") {
     return "armed";
   }
-  // A wire from a file or a link into a page step carries data on the page, and nothing further.
+  // A wire from a file or a link into one of its own page steps carries data on the page, and nothing further:
+  // into a Tink of the person's own (one they edited), it waits for their Adopt like any other.
   if (wire.author === "imported" && wire.kind !== "loop") {
     const to = index ? index.cardById.get(wire.toId) : doc.cards.find((c) => c.id === wire.toId);
-    if (to && pageStep(to)) return "armed";
+    if (to && to.author === "imported" && pageStep(to)) return "armed";
   }
   if (!wire.armedHash) {
     return "unarmed";

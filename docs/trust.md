@@ -9,7 +9,7 @@ short: Who wrote what, and what may run.
 
 # Trust
 
-Every Tink and every wire remembers who wrote it. What you write runs as you write it. What an AI agent or a member writes, if it can run, and what a stranger writes, if it can reach beyond the page, arrives as a **proposal**, and nothing they can do makes it run: only your **Adopt** does. Words you did not write reach an AI as data, never as instructions.
+Every Tink and every wire remembers who wrote it. What you write runs as you write it. What an AI agent, a member or a stranger writes, if it can run, arrives as a **proposal**. A `/data`, `/compute` or `?` of theirs may still show its own result, worked out on the page within a budget, but it feeds nothing of yours, and nothing of theirs that reaches beyond the page runs, until your **Adopt**. Words you did not write reach an AI as data, never as instructions.
 
 This page is the whole rule, in the order it applies. Where people meet it, see [Leave the door open](share.md).
 
@@ -57,7 +57,7 @@ A mark only gets stronger. Editing a Tink never takes it away; only putting back
 
 A Tink is a proposal when someone other than you wrote it, it can run, and you have not adopted its current text. Tinks that can run are `/data` and `/table`, `/compute`, `?`, `/sh`, `/ai` and the other AI commands, and `/chat`, under any of their other names.
 
-Notes and `/ask` Tinks do nothing on their own, so they never wait for Adopt. An agent's note shows on the thought at once, and an AI still reads it as an untrusted note. A [thought from someone else](#thoughts-from-someone-else) adds its page steps: a `/data` written out in its own words, a `/compute` and a `?` from a file or a link only work on the page, so they never wait for Adopt either.
+Notes and `/ask` Tinks do nothing on their own, so they never wait for Adopt. An agent's note shows on the thought at once, and an AI still reads it as an untrusted note. A member's or a [file's or link's](#thoughts-from-someone-else) page steps (a `/data` written out in its own words, a `/compute`, a `?`) show their own result without waiting: they only work on the page, within a budget and with no pattern. They feed nothing of yours until you adopt them or arm the wire.
 
 ```field
 # Jam, by the jar
@@ -128,7 +128,7 @@ If any of these change, the wire is `disarmed_by_change` and carries nothing unt
 Three kinds of wire never need arming:
 
 - **Your own wires** are armed as you draw them.
-- **A wire from a file or a link into a page step** (a `/data` in its own words, a `/compute`, a `?`) carries data on the page and nothing further.
+- **A wire from a file or a link into one of its own page steps** (a `/data` in its own words, a `/compute`, a `?`) carries data on the page and nothing further. Into a Tink of yours it waits for your Adopt.
 - **`context` wires** are always armed, whoever drew them. A context wire starts nothing and feeds no step: it lets an AI Tink read the Tink or box at its other end, and each of those still reaches the AI as your words or as an untrusted note, by who wrote it ([What an AI sees](ai-sees.md)).
 
 ## Adopt all
