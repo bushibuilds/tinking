@@ -543,7 +543,10 @@ export const PICTURE_LADDER = [240, 480, 960, 1920];
 export const rungFor = (px: number): number => PICTURE_LADDER.find((w) => px <= w) ?? 1920;
 const SIZABLE = /^\/api\/(?:f|live)\/[^/?#]+\/[^/?#]+\/files\/[^/?#]+(?:\?k=[\w-]+)?$/;
 const at = (src: string, w: number) => `${src}${src.includes("?") ? "&" : "?"}w=${w}`;
-const rungOf = (img: HTMLImageElement) => Number(/[?&]w=(\d+)$/.exec(img.src)?.[1]) || 0;
+/** A Tink's picture says &o=0: while its small copy is being made the service says "ask again" (503), never sends
+ *  the whole file, and the picture is asked for again a moment later, unseen meanwhile. */
+const atNo = (src: string, w: number, t = 0) => `${at(src, w)}&o=0${t ? `&t=${t}` : ""}`;
+const rungOf = (img: HTMLImageElement) => Number(/[?&]w=(\d+)/.exec(img.src)?.[1]) || 0;
 /** The width each picture was last shown at: a Tink drawn again takes it (it is in the cache, so nothing blinks). */
 const shownAt = new Map<string, number>();
 let zoomNow = 1;
@@ -560,26 +563,32 @@ export function sizedImg(img: HTMLImageElement, src: string, width: number): voi
   if (!SIZABLE.test(src)) return void (img.src = src);
   img.dataset.ps = src;
   img.dataset.pw = String(width);
-  img.src = at(src, shownAt.get(src) ?? want(width, zoomNow));
-  img.addEventListener("load", () => img.dataset.ps === src && shownAt.set(src, rungOf(img)));
+  img.src = atNo(src, shownAt.get(src) ?? want(width, zoomNow));
+  let tries = 0;
+  img.addEventListener("load", () => img.dataset.ps === src && (shownAt.set(src, rungOf(img)), (img.style.visibility = "")));
+  img.addEventListener("error", () => {
+    if (img.dataset.ps !== src || ++tries > 6) return;
+    img.style.visibility = "hidden";
+    setTimeout(() => img.dataset.ps === src && (img.src = atNo(src, rungOf(img), tries)), 1500 * tries);
+  });
 }
 
 /** At rest (never while the camera moves): the picture is fetched at the width it shows at now (made
  *  bigger only when `grow`: it is on the screen), or the smallest when it is far off it (zoom 0), then put
  *  in its place whole, so nothing blinks. Its shape is held: a picture made smaller never moves a line. */
-export function fitPicture(img: HTMLImageElement, zoom: number, grow = true): void {
+export function fitPicture(img: HTMLImageElement, zoom: number, grow = true, t = 0): void {
   const src = img.dataset.ps;
   if (!src) return;
   const w = want(Number(img.dataset.pw), zoom), now = rungOf(img);
   if (w === now || (w > now && !grow)) return;
-  if (!img.complete || !img.naturalWidth) return void (img.src = at(src, w));
+  if (!img.complete || !img.naturalWidth) return void (img.src = atNo(src, w));
   const next = new Image();
-  next.src = at(src, w);
+  next.src = atNo(src, w, t);
   void next.decode().then(() => {
     if (img.dataset.ps !== src || !img.isConnected) return;
     img.style.aspectRatio ||= `${img.naturalWidth} / ${img.naturalHeight}`;
     img.src = next.src;
-  }, () => {});
+  }, () => t < 5 && setTimeout(() => img.isConnected && fitPicture(img, zoom === 0 ? 0 : zoomNow, grow, t + 1), 1500 * (t + 1)));
 }
 
 export function renderSocialPostSegment(
