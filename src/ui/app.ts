@@ -119,6 +119,7 @@ import { IMPORT, OPEN, VIEW, VIEW_TOP, arrival, lockHandlers, markFrom, parentOr
 import { LIVE, deleteLive, isMember, liveInfo, loadChrome } from "./live.js";
 import { cornerAt, drawInkSelection, growth, groupOf, inkBounds, moved as inkMoved, type Corner, type Rect as InkRect } from "./ink-select.js";
 import { noteTrail, trailBack, trailGo, trailLabel } from "./trail.js";
+import { eyesWatch, eyesPainted } from "./eyes.js";
 import type { ChromeApi } from "./chrome.js";
 import { phoneDock, type Dock } from "./phone-dock.js";
 import * as rareMod from "./rare.js";
@@ -545,6 +546,7 @@ function loadLocalCache(field: string): EnrichedFieldSnapshot | null {
 }
 
 function setBootLoading(loading: boolean): void {
+  if (__SITE__ && !loading) eyesPainted();
   if (!bootLoader) return;
   bootLoader.classList.toggle("hidden", !loading);
 }
@@ -9533,6 +9535,7 @@ async function bootView(): Promise<void> {
 }
 
 async function boot(): Promise<void> {
+  if (__SITE__) eyesWatch();
   applyTheme(themePref(), false);
   // The version, small at the bottom right, in the free strip under every bar (template.html).
   document.body.append(h("div", { id: "tinking-version", "aria-hidden": "true", text: `v${VERSION}` }));
