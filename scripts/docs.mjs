@@ -7,7 +7,7 @@
 //
 // A page is a Markdown file in docs/ that starts with front matter: title, summary (one sentence), order,
 // section (Start, Primitives, Kinds or Reference), and optionally face (the example whose picture is the
-// page's preview; else its first named one) and aliases (old=new heading ids, so an old link still lands). A Primitives or Kinds page has one skeleton: its name, its
+// page's preview; else its first named one), also (words a search finds the page by) and aliases (old=new heading ids, so an old link still lands). A Primitives or Kinds page has one skeleton: its name, its
 // sentence, a live example, then "## Rules", "## With" and (a primitive) "## Keys".
 // Generated parts are written in a page as HTML comments, so the file still reads well on GitHub:
 //   <!-- command: data -->   that command's entry, from src/engine/commands.ts
@@ -72,6 +72,7 @@ export function readPages() {
     pages.push({
       file: `docs/${f}`, slug, title: meta.title, summary: meta.summary, order: Number(meta.order), section: meta.section ?? "",
       face: meta.face ?? "",
+      also: (meta.also ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean),
       aliases: Object.fromEntries((meta.aliases ?? "").split(",").map((x) => x.trim().split("=")).filter((x) => x.length === 2 && x[0] && x[1])),
       body: raw.slice(fm[0].length),
     });
@@ -400,7 +401,7 @@ async function buildModel(pages, refs) {
     repo: "https://github.com/bushibuilds/tinking",
     pages: pages.map((p) => ({
       slug: p.slug, file: p.file, title: p.title, summary: p.summary, order: p.order, section: p.section, md: p.md,
-      face: p.face, aliases: p.aliases,
+      face: p.face, aliases: p.aliases, also: p.also,
       examples: fences(p.md).filter((f) => f.lang === "field").map((f, k) => {
         const block = ex.parseFieldBlock(f.text);
         const size = (narrow) => {

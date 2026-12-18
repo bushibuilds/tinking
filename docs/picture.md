@@ -3,7 +3,8 @@ title: Picture
 summary: A Tink that is a picture, sound or file.
 order: 1.5
 section: Primitives
-aliases: files=rules
+aliases: files=rules, in=upload, recording=voice-and-video
+also: image, images, photo, photos, upload, camera, video, voice, sound, file, files, gif
 ---
 
 # Picture
@@ -25,14 +26,14 @@ shapes -> name
 
 ## Rules
 
-- A Tink can hold a picture, a video, a sound, a PDF, a 3D model or any other file, alone or with words.
+- A Tink can hold a picture (an image), a video, a sound, a PDF, a 3D model or any other file, alone or with words.
 - With no other words it is drawn without a frame. A line of words makes it a Tink with the words under it. **⋯** → **More** → **Picture only** takes the frame off; **Show Tink** puts it back.
 - As a thought's [anchor](anchor.md), a picture is its face: in the top bar, on the Collective, on a profile and on the Desk, and in the picture a link to it makes in a chat.
 - A video plays where it is; **⋯** → **More** → **Autoplay** plays it on its own, without sound, round and round. A sound is a wave with its length. A PDF is drawn in its Tink. Any other file is a card with its name.
 - `/3d` makes a 3D Tink; `/glb` or `/model` takes a `.glb` or `.gltf` file.
 - Pasted, a picture's web address becomes a Tink of that picture in the app on your computer, which fetches a copy; at tinking.app nothing is fetched and the address stays words.
 
-### In
+### Upload
 
 - **Create** → **File**: on a phone, the phone's own picker (photos, camera, files), several at once; on a computer, **Choose files**, **Voice note**, or a link.
 - Paste or drop files on the thought; dropped on a Tink, a file joins that Tink. A Tink's **⋯** → **More** → **Add a file or link** adds one to it.
@@ -40,7 +41,7 @@ shapes -> name
 - Several at once land together in sight, in a grid, selected; one **Undo** takes them back.
 - At tinking.app each goes up with a ring that fills: "Not sent." with **Try again** and **Remove**; "Waiting for a connection. It goes on by itself." A file added to a Tink, or pasted or dropped onto one, has no ring: a refusal says "Not added: …".
 
-### Recording
+### Voice and video
 
 - At tinking.app, on a phone's **Create** → **Voice**, in **Add a file or link** → **Voice note**, and in the **New Tink** sheet: "Recording", its time, a level, **Stop**; then hear it, **Redo** or **Keep**. Video adds **Flip**. It stops itself near the file limit.
 - On a computer, **Create** → **Voice** records at once: "● 0:00 Stop". In the app on your computer a recording has a transcript, from the browser's own speech recognition.
