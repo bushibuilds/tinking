@@ -138,10 +138,19 @@ Pictures are asked with `&o=0`: while a small copy is being made the service ans
 again unseen, never sent whole.
 Layers: Safari (every browser on an iPhone or iPad) keeps a layer at its own size times the density, whatever the
 zoom, so a layer the size of the Field costs gigabytes zoomed out. On a touch screen or in Safari, below 1:1 (back at
-0.85), `#canvas-viewport.flat`: nothing in the Field is a layer (no `will-change` on the board, the lines, the ink or
+0.97), `#canvas-viewport.flat`: nothing in the Field is a layer, nothing in it animates or transitions (an animated
+transform or opacity is a layer too, and lifts the board into one) (no `will-change` on the board, the lines, the ink or
 the Tinks; the board's transform is 2D; no Tink is lifted), and zoomed out past 0.48 (`#card-layer.far`) a Tink's
 scroller does not scroll. Elsewhere the board, the lines, the ink and all Tinks are each one layer; one Tink is a
-layer of its own while zooming only on a board of at most 60 small Tinks. No blur behind a button on a Tink.
+layer of its own while zooming only on a board of at most 60 small Tinks; the lines and the ink are layers only when
+they hold something. No blur behind a button on a Tink.
+Fingers: no gesture outlives its fingers. The page lets go of every finger, pinch, drag and held Tink when the browser
+says none are down (a `touchend`/`touchcancel` with no touches, heard on the window and where the finger began), when
+the page is hidden, left or loses focus, when a first finger lands while the page still holds others, and when the
+browser counts fewer fingers than the page (the oldest go). A pointer that loses its capture while held is a cancel.
+A shared view's Tink a finger landed on is set down as soon as that finger pans instead. A finger that lifts from the
+picture lightbox closes it, whatever it did. test/phone-wall.test.ts fuzzes fingers (fixed seeds) in the view and the
+app: after each sequence nothing is held, no mode is on, the layers are in budget, and a pan and a pinch move.
 Budget on a 390 by 844 screen at density 3, at every zoom, pinching and panning: layers worth at most six screens in
 that model (each layer: its part on the screen, in its own coordinates, times density squared times 4 bytes), no
 layer per Tink on a big thought, under 40 megapixels of pictures decoded (test/phone-wall.test.ts).

@@ -184,7 +184,9 @@ button.btn:disabled{opacity:0.48;cursor:default}
 /* The board, the lines, the ink and all Tinks are each one sheet (layer), else each Tink over the lines is one too. Safari keeps a
    sheet at its size in the Field, whatever the zoom: zoomed out on a phone that is gigabytes, so there (.flat, app.ts) nothing in the
    Field is a sheet and the page paints what is on the screen. Zoomed far out a Tink's text does not scroll (a scroller is a sheet). */
-#canvas-viewport:not(.flat) :is(#world,#wire-layer,#ink-layer,#card-layer),#card-layer.zooming>*{will-change:transform}
+#canvas-viewport:not(.flat) :is(#world,#wire-layer:not(:empty),#ink-layer:not(:empty),#card-layer),#card-layer.zooming>*{will-change:transform}
+/* Nor does anything in it move by itself there: a transform or opacity that animates is a sheet too, and lifts the board into one. */
+#canvas-viewport.flat #world *{animation:none!important;transition:none!important}
 #card-layer{z-index:15}
 /* Lines are solid and round, told apart by colour alone; labels stay hidden until a line is selected. */
 #wire-layer .wire-path{fill:none;stroke-width:5;stroke-linecap:round;pointer-events:none}
@@ -841,7 +843,7 @@ dialog.fw-dialog > form{background:inherit}
 .dialog-input{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--chrome-border);background:transparent;color:var(--ink);font:inherit;font-size:13px;user-select:text}
 .dialog-file-drop{padding:14px;border:1.5px dashed var(--border-strong);border-radius:10px;background:var(--bg-subtle);display:flex;flex-direction:column;gap:6px}
 .dialog-row{display:flex;align-items:center;gap:8px}
-#lightbox-dialog{max-width:min(92vw,960px);width:auto;background:var(--term-bg);color:var(--term-text)}
+#lightbox-dialog{max-width:min(92vw,960px);width:auto;background:var(--term-bg);color:var(--term-text);touch-action:none}#lightbox-dialog *{touch-action:none}
 #lightbox-img{display:block;max-width:88vw;max-height:78vh;object-fit:contain;margin:auto}
 #doc-preview-pre{font-family:var(--font-mono);font-size:12px;line-height:1.5;max-height:55vh;overflow:auto;padding:10px;border-radius:8px;background:var(--bg-subtle);white-space:pre-wrap;word-break:break-word;user-select:text}
 .mode-badge{font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;background:var(--bg-subtle);color:var(--text-secondary)}
