@@ -1056,6 +1056,15 @@ export function isStrangersCard(card: Pick<Card, "author" | "adoptedHash" | "tex
   return card.author === "imported" && card.adoptedHash !== sha256(card.text);
 }
 
+/** A folder of the person's own: no one else on the computer may list or read it (where the host has modes). */
+function ownOnly(dir: string): void {
+  try {
+    if (LOCAL_MACHINE && (fs.statSync(dir).mode & 0o077) !== 0) fs.chmodSync(dir, 0o700);
+  } catch {
+    // A folder the person chose and cannot change: left as it is.
+  }
+}
+
 /** What a stranger's page step may spend in one run where nothing else counts work: it cannot hold the page. */
 const STRANGER_WORK = 500_000;
 const STRANGER_STOP = "Too much to work out here. Adopt it to work it out.";
@@ -2748,8 +2757,13 @@ export class FieldStore {
     this.dataDir = path.resolve(dataDir);
     this.fieldsDir = path.join(this.dataDir, "fields");
     this.undoDir = path.join(this.dataDir, "undo");
-    fs.mkdirSync(this.fieldsDir, { recursive: true });
-    fs.mkdirSync(this.undoDir, { recursive: true });
+    // Thoughts, their files and their undo are the person's alone: their folders are 0700, on a computer others
+    // may also use (made so, and narrowed once where an older version left them open).
+    for (const d of [this.dataDir, this.fieldsDir, this.undoDir, path.join(this.dataDir, "assets")]) {
+      const made = !fs.existsSync(d);
+      fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+      if (d !== this.dataDir || made || path.basename(d) === ".tinking") ownOnly(d);
+    }
   }
 
   getDataDir(): string {
