@@ -72,12 +72,23 @@ export function buildDocLookupIndex(doc: FieldDocument): DocLookupIndex {
   return { cardById, boxById, boxTrustedHashById };
 }
 
+/**
+ * A step that only works on the page: `/compute`, `?`, and `/data` in its own words (no `file:`, no
+ * attachment). It reads no file, host, command or AI, and where it is someone else's it is worked out
+ * counted and with no pattern (runtime.ts guardOf).
+ */
+export function pageStep(card: Card, p: ParsedCard = parseCard(card.text)): boolean {
+  return p.kind === "compute" || p.kind === "condition" || (p.kind === "data" && !p.dataFile && !card.meta?.attachments?.length);
+}
+
 export function computeCardTrust(card: Card, parsed?: ParsedCard): TrustState {
   if (card.author === "user") {
     return "owner";
   }
   const p = parsed ?? parseCard(card.text);
-  if (!p.isActionable) {
+  // A note, or a page step from a file or a link: it reaches nothing outside, so it waits for no Adopt.
+  // Its words stay someone else's (isStrangersCard): an AI reads them as data.
+  if (!p.isActionable || (card.author === "imported" && pageStep(card, p))) {
     return "adopted";
   }
   if (!card.adoptedHash) {
@@ -149,6 +160,12 @@ export function computeWireTrust(
   }
   if (wire.kind === "context") {
     return "armed";
+  }
+  // A wire from a file or a link into one of its own page steps carries data on the page, and nothing further:
+  // into a Tink of the person's own (one they edited), it waits for their Adopt like any other.
+  if (wire.author === "imported" && wire.kind !== "loop") {
+    const to = index ? index.cardById.get(wire.toId) : doc.cards.find((c) => c.id === wire.toId);
+    if (to && to.author === "imported" && pageStep(to)) return "armed";
   }
   if (!wire.armedHash) {
     return "unarmed";

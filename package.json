@@ -1,6 +1,6 @@
 {
   "name": "tinking",
-  "version": "0.31.1",
+  "version": "0.32.1",
   "description": "Tinking — a warm, plain-text spatial thinking canvas with a deterministic and agentic workflow runtime built in. Harness-agnostic MCP server + interactive MCP App.",
   "type": "module",
   "bin": {
@@ -46,14 +46,12 @@
     "antigravity"
   ],
   "license": "MIT",
-  "dependencies": {
-    "@modelcontextprotocol/ext-apps": "^1.0.0",
-    "@modelcontextprotocol/sdk": "^1.12.0",
-    "zod": "^3.24.2"
-  },
   "devDependencies": {
-    "@types/node": "^22.13.0",
-    "esbuild": "^0.25.0",
-    "typescript": "^5.8.2"
+    "@modelcontextprotocol/ext-apps": "1.7.5",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@types/node": "22.20.7",
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3",
+    "zod": "3.25.76"
   }
 }

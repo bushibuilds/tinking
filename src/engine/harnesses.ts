@@ -123,6 +123,9 @@ export function buildClaudeInvocation(params: HarnessRunParams): { args: string[
   return { args, stdin: `${JSON.stringify(message)}\n` };
 }
 
+export const AGY_REFUSED =
+  "Antigravity cannot be run without its tools, and this Tink reads words you did not write. Use Claude Code or Codex for it, or adopt and edit those words first.";
+
 /** Codex's argument list: each picture with `--image <FILE>` (codex exec --help). */
 export function buildCodexArgs(params: HarnessRunParams): string[] {
   if (params.sessionId && !isSafeSessionId(params.sessionId)) {
@@ -130,9 +133,11 @@ export function buildCodexArgs(params: HarnessRunParams): string[] {
   }
   const images: string[] = [];
   for (const pic of params.pictures ?? []) images.push("--image", pic.filePath);
+  // Words the person did not write in the prompt: read only, no network, whatever the person's own setup says.
+  const shut = params.withholdTools?.length ? ["--sandbox", "read-only", "-c", "sandbox_workspace_write.network_access=false"] : [];
   return params.resumed && params.sessionId
-    ? ["exec", "resume", params.sessionId, "--model", params.model, ...images, "--", params.prompt]
-    : ["exec", "--model", params.model, ...images, "--", params.prompt];
+    ? ["exec", ...shut, "resume", params.sessionId, "--model", params.model, ...images, "--", params.prompt]
+    : ["exec", ...shut, "--model", params.model, ...images, "--", params.prompt];
 }
 
 /**
@@ -646,7 +651,10 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       },
     ],
     efforts: ["low", "medium", "high", "xhigh"],
+    // Antigravity has no way to start without its tools: with words the person did not write, it does not start.
+    withheldOnUntrusted: ["all"],
     async run(params) {
+      if (params.withholdTools?.length) throw new Error(AGY_REFUSED);
       const bin = probeBinary("agy");
       if (!bin) {
         throw new Error("Antigravity CLI binary ('agy') not found on PATH.");
@@ -701,6 +709,8 @@ function createBuiltinAdapters(): HarnessAdapter[] {
     ],
     efforts: ["low", "medium", "high"],
     media: { pictures: true, documents: false },
+    // Not tool names: what buildCodexArgs takes away (a read-only sandbox with no network).
+    withheldOnUntrusted: ["write", "network"],
     async run(params) {
       const bin = probeBinary("codex");
       if (!bin) {

@@ -111,7 +111,7 @@ import {
   type FieldPortalPreview,
 } from "./wave2-cards.js";
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
-import { IMPORT, OPEN, VIEW, VIEW_TOP, lockHandlers, runImport, runOpen, showViewMissing, startView, stopTween, tween, viewTheme } from "./view.js";
+import { IMPORT, OPEN, VIEW, VIEW_TOP, arrival, lockHandlers, markFrom, parentOrigin, runImport, runOpen, showViewMissing, startView, stopTween, tween, viewTheme } from "./view.js";
 import { LIVE, deleteLive, isMember, liveInfo, loadChrome } from "./live.js";
 import { cornerAt, drawInkSelection, growth, groupOf, inkBounds, moved as inkMoved, type Corner, type Rect as InkRect } from "./ink-select.js";
 import { noteTrail, trailBack, trailGo, trailLabel } from "./trail.js";
@@ -1015,6 +1015,7 @@ const handlers: ConstructorParameters<typeof FieldTransport>[0] = {
       renderAll();
       consumeAwaitingAutoWire(snapshot.doc.cards);
     },
+    onAside: (id) => settled([id]),
     onModeChange(_mode, caps) {
       // Only a connection problem is worth showing.
       transportBadge.classList.add("hidden");
@@ -1931,6 +1932,8 @@ function updateHudActions(): void {
       (t) => t === "unarmed" || t === "disarmed_by_change",
     );
 
+  // The browser app: a thought from a link or a file says so once, until it is kept.
+  if (__SITE__ && !LIVE && !viewing) arrival(snapshot.doc.name, snapshot, keepArrival);
   // An MCP host only: the site build has none, and the two rows stay out of More there.
   if (!__SITE__) {
     stepsWaiting = transport.canMessage ? (lastReport?.pendingAgentSteps || []).length : 0;
@@ -3230,7 +3233,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           void rare().then((r) => r.hydrateAppleNote(appleApi(), created.id, q), () => {});
         }
       })
-      .catch((e) => showToast(String(e)));
+      .catch((e) => (showToast(String(e)), __SITE__ && siteMake.no?.(String(e))));
   } else if (editId) {
     if (!trimmed) {
       selectedCardIds.delete(editId);
@@ -6859,8 +6862,12 @@ if (__SITE__ && LIVE) document.head.append(h("style", { id: "chat-phone", text: 
 /** What the service's kind sheets (/assets/make.js) may do here. */
 const siteMake = {
   room: null as null | { x: number; y: number; w: number; h: number },
-  /** A Tink of these words, made as the editor makes it (the same commands), landing in sight. Its id, or "". */
-  make(text: string, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H): Promise<string> {
+  /** Its save was refused (the person was told why, kept here for the sheet): the wait ends at once. */
+  no: null as null | ((why: string) => void),
+  why: "",
+  /** A Tink of these words, made as the editor makes it (the same commands), landing in sight. Its id, "" when it
+   *  never came, or null when it was refused (already said). */
+  make(text: string, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H): Promise<string | null> {
     const before = new Set(spatialIndex.cardById.keys());
     openStudioForNewCard(0, 0);
     // The room it will need (a post or a player grows when its link is read), kept clear for it.
@@ -6870,9 +6877,10 @@ const siteMake = {
     this.room = null;
     return new Promise((done) => {
       let n = 0;
+      this.no = (why) => ((n = -1), (this.why = why));
       const t = setInterval(() => {
         const c = snapshot.doc.cards.find((x) => !before.has(x.id));
-        if (c || ++n > 80) clearInterval(t), c && settled([c.id]), done(c?.id ?? "");
+        if (c || n < 0 || ++n > 80) clearInterval(t), (this.no = null), c && settled([c.id]), done(c?.id ?? (n < 0 ? null : ""));
         // Grown past the screen once its link was read: the view eases to it again.
         if (c) for (const ms of [900, 2600]) setTimeout(() => { const r = getMountedCardEl(c.id)?.getBoundingClientRect(); if (r && (r.right > innerWidth || r.bottom > innerHeight - 150)) settled([c.id]); }, ms);
       }, 100);
@@ -6952,6 +6960,8 @@ function retinkCard(card: Card, view?: string): void {
  * On tinking.app the service's wall (yours, your collections', everyone's; a pasted link too); here, this computer's.
  */
 function openRetinkHere(draftSpot?: { x: number; y: number }): void {
+  // Not offered where the person only adds Tinks (the service re-tinks into a thought of one's own or a member's).
+  if (__SITE__ && LIVE && liveInfo.role === "collab") return;
   const spot = () => draftSpot ?? freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
   const land = async (it: RetinkPick) => {
     const at = spot();
@@ -7031,7 +7041,7 @@ function openRetinkHere(draftSpot?: { x: number; y: number }): void {
 
 /** The "Re-tinked" chip: on tinking.app the Tink's paths (the service's sheet; the page around a shared view opens it); here, the original. */
 function openOriginal(card: Card | undefined): void {
-  if (__SITE__ && card) return VIEW ? window.parent.postMessage({ type: "tinking:paths", cardId: card.id }, "*") : retinkCard(card, "paths");
+  if (__SITE__ && card) return VIEW ? window.parent.postMessage({ type: "tinking:paths", cardId: card.id }, parentOrigin() || "*") : retinkCard(card, "paths");
   const pv = card?.meta?.provenance;
   const who = pv?.originHandle || pv?.forkedFromHandle;
   if (!pv || !who) return;
@@ -7217,6 +7227,23 @@ function adoptAll(): void {
   void transport
     .adopt({ action: "adopt_all", field: currentField })
     .then(() => showToast("Adopted everything agents proposed"))
+    .catch((e) => showToast(String(e)));
+}
+
+/**
+ * Keep it (the arrival line): the thought's notes and page steps become the person's, in one change; a command,
+ * an AI Tink or a table read from a file keeps its own Adopt. Then, signed in and with nothing left locked, onto
+ * the Desk; else where it is kept and what is left to adopt.
+ */
+function keepArrival(locked: number): void {
+  const field = snapshot.doc.name;
+  void transport
+    .adopt({ action: "adopt_all", field, keep: true })
+    .then(() => {
+      markFrom(field, null);
+      updateHudActions();
+      return loadChrome().then(() => window.__tinkingChrome!.kept(field, locked));
+    })
     .catch((e) => showToast(String(e)));
 }
 
@@ -8470,6 +8497,7 @@ async function importFieldFile(file: File): Promise<void> {
       return;
     }
     const id = replyFieldId(reply);
+    if (__SITE__ && id) markFrom(id, "file");
     if (id) switchField(id);
     showToast(`Opened ${file.name} as a new thought`);
   } catch (e) {

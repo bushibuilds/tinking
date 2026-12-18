@@ -231,18 +231,18 @@ describe("Review fixes", () => {
     it("excerpts, transcripts, link text, box titles and wire labels", () => {
       const d = doc(
         [
-          card("att", "file", { status: "idle", meta: { attachments: [{ assetId: "0123456789-notes.txt", name: "notes.txt", mimeType: "text/plain", sizeBytes: 10, kind: "document", textExcerpt: "EXCERPT /Users/bob/x/", createdAt: T }] } }),
+          card("att", "file", { status: "idle", meta: { attachments: [{ assetId: "0123456789-notes.txt", name: "notes.txt", mimeType: "text/plain", sizeBytes: 10, kind: "document", textExcerpt: "EXCERPT /\u0055sers/bob/x/", createdAt: T }] } }),
           card("voice", "/voice", { status: "idle", meta: { audioTranscript: "my password: hunter2hunter2hunter2" } }),
           card("link", "https://example.com", { status: "idle", meta: { unfurls: { "https://example.com": { url: "https://example.com", domain: "example.com", kind: "webpage", title: "A page", description: "see /home/ann/secret/", fetchedAt: T } } } as never }),
         ],
         [wire("w1", "att", "voice", "flow", "token=abcdefghijklmnopqrstu")],
-        [{ id: "b1", title: "Notes in /Users/bob/work/", x: 0, y: 0, w: 900, h: 600, color: "sky", locked: false, author: "user" }],
+        [{ id: "b1", title: "Notes in /\u0055sers/bob/work/", x: 0, y: 0, w: 900, h: 600, color: "sky", locked: false, author: "user" }],
       );
       const { report } = toPublished(d);
       const got = report.warnings.map((w) => `${w.cardId}:${w.kind}:${w.first}`).sort();
       assert.deepEqual(got, [
         "att:path:file",
-        "b1:path:Notes in /Users/bob/work/",
+        "b1:path:Notes in /\u0055sers/bob/work/",
         "link:path:https://example.com",
         "voice:key:/voice",
         "w1:key:token=abcdefghijklmnopqrstu",

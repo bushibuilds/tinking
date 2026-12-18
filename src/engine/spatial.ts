@@ -8,7 +8,7 @@ import {
   DEFAULT_TERM_H,
 } from "../constants.js";
 import type { Box, Card, FieldDocument, ParsedCard } from "../types.js";
-import { sha256 } from "./hash.js";
+import { computeCardTrust, sha256 } from "./hash.js";
 import { parseCard } from "./parser.js";
 
 function boxContainsPoint(box: Box, cx: number, cy: number): boolean {
@@ -116,10 +116,7 @@ export function estimateVisualCardSize(
     }
 
     // Action footer (proposal or /agent)
-    const isProposal =
-      card.author !== "user" &&
-      p.isActionable &&
-      (!card.adoptedHash || card.adoptedHash !== sha256(card.text));
+    const isProposal = /^(proposal|changed_since_adopted)$/.test(computeCardTrust(card, p));
     if (isProposal || p.kind === "agent") {
       h += 38;
     }

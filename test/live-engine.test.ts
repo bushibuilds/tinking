@@ -448,6 +448,35 @@ describe("live engine (the page's side of a Field in the cloud)", { skip: BROWSE
     assert.equal(r, "This Field was deleted.");
   });
 
+  it("never shown as kept when it was not: a refused change is said even if its caller says nothing; let go with changes held, they are taken back and said", async () => {
+    const { e, ws, remote, notices, doc } = await engine();
+    const s = ws();
+    s.open();
+    s.say({ t: "hi", rev: 2, role: "collab", public: true });
+    // A caller that swallows its error (the page has some): the person still hears why.
+    void e.request("app_sync", { action: "move_card", cardId: "c1", x: 5, y: 5 }).catch(() => {});
+    await tick();
+    s.say({ t: "res", id: s.reqs()[0]!.id, ok: false, error: "That is someone else's. Here you can change only your own Tinks." });
+    await tick();
+    assert.deepEqual(notices, ["That is someone else's. Here you can change only your own Tinks."]);
+    s.say(ok(s.reqs()[1]!.id, { doc: { revision: 2, cards: [] } }));
+    // Cut off: a new Tink is shown at once and held; on the way back the thought lets this page go.
+    doc.value = { version: 1, revision: 2, name: "f-abcde", camera: { x: 0, y: 0, zoom: 1 }, cards: [], boxes: [], wires: [] };
+    s.close();
+    const made = (await e.request("app_sync", { action: "put_card", clientRevision: 2, card: { text: "made offline", x: 0, y: 0 } })) as { structuredContent: { updatedCards?: Array<{ text: string }> } };
+    assert.equal(made.structuredContent.updatedCards![0]!.text, "made offline", "shown at once");
+    let asked = 0;
+    for (const f of listeners.beforeunload ?? []) (f as unknown as (e: { preventDefault(): void }) => void)({ preventDefault: () => asked++ });
+    assert.ok(asked >= 1, "leaving with a change not sent asks first");
+    await sleep(900);
+    const s2 = ws();
+    s2.open();
+    s2.say({ t: "bye", why: "Adding Tinks here is off now." });
+    assert.equal(notices.at(-1), "Not kept: a change made here. Adding Tinks here is off now.");
+    const back = remote.at(-1) as { doc?: { cards: unknown[] } };
+    assert.deepEqual(back.doc?.cards, [], "what was made here is taken back: the thought as it was kept");
+  });
+
   it("moderation: the owner's page keeps the service's held Tinks and their lines, and is told to draw again", async () => {
     const { liveInfo } = await import("../src/ui/live.js");
     const { ws } = await engine();
