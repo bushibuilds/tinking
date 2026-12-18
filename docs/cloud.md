@@ -28,14 +28,14 @@ The app and its MCP server also run with no account, on your computer ([Computer
 
 ## Signing in
 
-- **Create account**: a name, an e-mail address and a password. The name is your address, `@name`: 2 to 31 letters, digits and dashes, starting with a letter or digit; it never changes. The password is 8 to 200 characters, not your name or address, and not one known from leaks. Tinking is for people 13 or older.
+- **Create account**: a name, an e-mail address and a password. The name is your address, `@name`: 2 to 31 letters, digits and dashes, starting with a letter or digit; it never changes. The password is 8 to 200 characters, not your name or address, and not one known from leaks. Tinking is for people 13 or older. New accounts are not opened from Mississippi or Georgia, whose laws ask for age checks; accounts made elsewhere sign in there as usual. When 20 accounts have been made across Tinking in the last hour, the next sign-up is asked to try again in an hour.
 - Signing in takes the name or the e-mail address. A session lasts 30 days. **Forgot password?** sends a link that works once, for 15 minutes.
 - 10 wrong passwords for an account from one network address in 10 minutes shut that address out of it for a while.
 - A new password, and **Sign out everywhere**, end every session, every AI connection, every computer's token and every device's notifications.
 
 ### Before the address is confirmed
 
-Until you press the link in the mail, an account can try Tinking and no more: files of 5 MB, 25 MB in all, 5 new thoughts a day, nothing public or shared, no AI connection or computer, no Tinks in other people's thoughts. An account not confirmed in 30 days is deleted with what it made, and its name is free again at once. A reminder comes by mail after about 3 days and a warning 7 days before, unless that address can no longer be reached.
+Until you press the link in the mail, an account can try Tinking and no more: files of 5 MB, 25 MB in all, 5 new thoughts a day, nothing public or shared, no AI connection or computer, no Tinks in other people's thoughts. An account not confirmed in 30 days is deleted with what it made, and its name is free again at once. A reminder comes by mail after about 3 days and a warning 7 days before, unless that address can no longer be reached. The deletion never comes sooner than 7 days after the warning was tried, so it can be later; up to about 44 days when the warning could not be delivered.
 
 ## Private
 
@@ -65,10 +65,10 @@ Until you press the link in the mail, an account can try Tinking and no more: fi
 ## Notifications
 
 - **Waiting for you** first: an invitation (**Join**, **No thanks**), an invitation your AI connection asks to send (**Allow**, **No**), Tinks waiting for your Adopt, an AI's question, confirming your address. Then **New**, **Earlier**, **Older**.
-- You are told of upvotes, comments and replies, follows, re-tinks into public places, your Tinks added to someone's collection (to a private one only as "Saved to a collection by 3 people"), people joining or adding Tinks, a new AI connection, a changed password. A private keep is never named: you hear "Kept by 3 people" from three up.
+- You are told of upvotes, comments and replies, follows, re-tinks into public places, your Tinks added to someone's collection (to a private one only as "Saved to a collection by 3 people"), people joining or adding Tinks, a new AI connection, a changed password. A private keep is never named: you hear "Kept by 3 people" from three up. Upvotes, keeps, saves to a private collection, a new AI connection and a changed password are listed quietly: they never raise the count or come to a device.
 - **⋯** → **Turn off for this thought**. **Settings** → **Notifications**: the bell counts **Everything**, **What waits for me** or **Nothing**; with **Nothing**, nothing is sent to your devices either.
-- **Tell me on this phone** (or computer) turns on notifications on the device; on an iPhone or iPad add Tinking to the Home Screen first. At most one every 5 minutes, 10 devices. Signing out ends it on that device.
-- The weekly letter: **Never**, or **A short letter once a week**: Fridays from 06:17 UTC (and the next two days for anyone the first run missed), to a confirmed address, only when something happened. Its own link stops it without signing in.
+- **Tell me on this phone** (or computer) turns on notifications on the device; on an iPhone or iPad add Tinking to the Home Screen first. At most one every 5 minutes, and one an hour about the same thought; none from 22:00 to 07:00 where you are: the night comes as one in the morning. 10 devices. Signing out ends it on that device.
+- The weekly letter: **Never**, or **A short letter once a week**: on Friday where you are (or the next two days), never at night, to a confirmed address, only when someone did something with your work or something waits on you. Its own link stops it without signing in.
 
 ## Settings
 
