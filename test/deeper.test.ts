@@ -129,7 +129,8 @@ async function spot(sel: string, text = ""): Promise<Pt> {
 const card = (text: string) => `[...document.querySelectorAll(".field-card")].find((c) => c.textContent.includes(${JSON.stringify(text)}))`;
 const cardAt = (text: string) => js<Pt>(`(() => { const r = ${card(text)}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + 20]; })()`);
 const heading = () => js<string>(`document.querySelector("#btn-field span").textContent`);
-const MENU_ROWS = `[...document.querySelectorAll("body > .menu .menu-row")].map((e) => e.textContent.trim())`;
+// A row's name: its words, or its label where the words are short (the core row's "Deeper" is "Go deeper").
+const MENU_ROWS = `[...document.querySelectorAll("body > .menu .menu-row")].map((e) => e.getAttribute("aria-label") || e.textContent.trim())`;
 /** Every word a person can be shown: text, and the labels, titles, placeholders and alts read out or shown on hover. */
 const FIELD_WORDS = `(() => {
   const out = [], re = /\\bFields?\\b/;
@@ -171,16 +172,23 @@ async function openApp(width: number, height: number, slug: string | null, { asP
   await until(`document.querySelectorAll(".field-card").length === ${count}`, `the ${slug ?? "hello"} thought`);
   await sleep(500);
 }
-/** Selects a Tink and opens its menu (the selection's More). */
-async function tinkMenu(text: string): Promise<string[]> {
-  await press(await cardAt(text));
-  // A desk: the dock's More; a phone: the ⋯ in the row over the Tink.
-  await press(phone ? await spot("#phone-row button:last-child") : await spot("#phone-dock", "More"));
+/** Opens a Tink's menu: a desk's right click on it, a phone's ⋯ over it; `rare` opens its More ›. */
+async function tinkMenu(text: string, rare = false): Promise<string[]> {
+  const at = await cardAt(text);
+  if (phone) {
+    await press(at);
+    await press(await spot("#phone-row button:last-child"));
+  } else {
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+    for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1 });
+    await sleep(250);
+  }
   await until(`!!document.querySelector("body > .menu .menu-row")`, `the menu of "${text}"`);
+  if (rare) await pick("More ›");
   return js<string[]>(MENU_ROWS);
 }
 async function pick(row: string): Promise<void> {
-  await js(`[...document.querySelectorAll("body > .menu .menu-row")].find((e) => e.textContent.trim() === ${JSON.stringify(row)}).click()`);
+  await js(`[...document.querySelectorAll("body > .menu .menu-row")].find((e) => (e.getAttribute("aria-label") || e.textContent.trim()) === ${JSON.stringify(row)}).click()`);
   await sleep(300);
 }
 async function away(): Promise<void> {
@@ -250,7 +258,9 @@ describe("every Tink is a Tink: the anchor, Go deeper and Open, in a browser", {
     await noFieldWord("More");
     await away();
     const rows = await tinkMenu("Where this lives");
-    assert.ok(rows.includes("Go deeper") && rows.includes("Make this the anchor"), `a Tink's menu: ${rows}`);
+    assert.ok(rows.includes("Go deeper"), `a Tink's menu: ${rows}`);
+    await pick("More ›");
+    assert.ok((await js<string[]>(MENU_ROWS)).includes("Make this the anchor"), "its More › has Make this the anchor");
     await noFieldWord("a Tink's menu");
     await away();
     await press(await spot("#search-input"));
@@ -302,11 +312,11 @@ describe("every Tink is a Tink: the anchor, Go deeper and Open, in a browser", {
     assert.equal(await heading(), "Alpha note", "the first Tink made is the anchor, its first line the heading");
     assert.equal(await js(`${card("Alpha note")}.classList.contains("is-anchor")`), true);
     assert.equal(await js(`getComputedStyle(${card("Alpha note")}, "::after").content`), "none", "the mark rests hidden");
-    let rows = await tinkMenu("Alpha note");
+    let rows = await tinkMenu("Alpha note", true);
     assert.equal(rows.includes("Make this the anchor"), false, "the anchor is not offered to itself");
     assert.equal(await js(`getComputedStyle(${card("Alpha note")}, "::after").content`), '"Anchor"', "selected: the mark shows");
     await away();
-    rows = await tinkMenu("Beta note");
+    rows = await tinkMenu("Beta note", true);
     assert.ok(rows.includes("Make this the anchor"), `${rows}`);
     await pick("Make this the anchor");
     await until(`document.querySelector("#btn-field span").textContent === "Beta note"`, "Beta as the heading");
@@ -317,8 +327,8 @@ describe("every Tink is a Tink: the anchor, Go deeper and Open, in a browser", {
     await press(await spot("#phone-dock", "Redo"));
     await until(`document.querySelector("#btn-field span").textContent === "Beta note"`, "redo");
     // The anchor deleted: the oldest left takes its place.
-    await press(await cardAt("Beta note"));
-    await press(await spot("#phone-dock", "Delete"));
+    await tinkMenu("Beta note");
+    await pick("Delete");
     await until(`document.querySelector("#btn-field span").textContent === "Alpha note"`, "the fallback");
     assert.deepEqual(errors, [], "no page errors");
   });
@@ -329,7 +339,7 @@ describe("every Tink is a Tink: the anchor, Go deeper and Open, in a browser", {
       await shot(`${label}-1-anchor-heading`);
       const parent = await js<string>(`new URL(location.href).searchParams.get("field")`);
       const rows = await tinkMenu("Gamma note");
-      assert.equal(rows[0], "Go deeper", `Go deeper leads a Tink's menu: ${rows}`);
+      assert.deepEqual(rows.slice(0, 4), ["Re-tink", "Go deeper", "Wire", "Style"], `the core acts lead a Tink's menu: ${rows}`);
       await shot(`${label}-2-go-deeper-menu`);
       await pick("Go deeper");
       await until(`document.querySelector("#btn-field span").textContent === "Gamma note" && document.querySelectorAll(".field-card").length === 1`, "the new thought, its anchor the copy");

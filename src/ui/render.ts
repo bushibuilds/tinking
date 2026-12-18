@@ -819,9 +819,11 @@ export const pathMarks: Record<string, number> = {};
 /** The same answer's o: per re-tinked Tink, "@h/<thought>/<Tink>" it came from, only when this reader may see it. */
 export const pathOpen: Record<string, string> = {};
 /** The mark on a Tink that came from somewhere ("Re-tinked from @x", yours too) or went somewhere ("Re-tinked into n"); it opens its paths. Else the collaborator. */
-function provChipLabel(card: Card, collab: string | null): string | null {
+function provChipLabel(card: Card, collab: string | null, anchor = false): string | null {
   const pv = card.meta?.provenance;
-  const who = pv?.originHandle || pv?.forkedFromHandle;
+  // A thought's first Tink copied from its owner's own (Go deeper) says nothing of where it came from: it is here.
+  const own = anchor && __SITE__ && LIVE && pv?.forkedFromHandle === LIVE.h && (pv.originHandle || pv.forkedFromHandle) === LIVE.h;
+  const who = own ? "" : pv?.originHandle || pv?.forkedFromHandle;
   const n = pathMarks[card.id];
   return who ? `Re-tinked from @${who}${n ? ` · ${n} more` : ""}` : n ? `Re-tinked into ${n}` : collab;
 }
@@ -4151,7 +4153,7 @@ export function renderCards(
       const ts = card.meta?.textStyle;
       const tsSig = ts ? JSON.stringify(ts) : "";
       const pv = card.meta?.provenance;
-      const provSig = `${card.meta?.collaborator ?? ""}:${pv ? `${pv.author ?? ""}/${pv.originHandle ?? ""}/${pv.originField ?? ""}/${pv.forkedFromHandle ?? ""}/${pathOpen[card.id] ?? ""}` : ""}`;
+      const provSig = `${card.meta?.collaborator ?? ""}:${pv ? `${pv.author ?? ""}/${pv.originHandle ?? ""}/${pv.originField ?? ""}/${pv.forkedFromHandle ?? ""}/${pathOpen[card.id] ?? ""}/${card.id === anchorId ? 1 : 0}` : ""}`;
       const isEditing = state.editingCardId === card.id;
       const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
       const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
@@ -4190,7 +4192,7 @@ export function renderCards(
       if (isEditing) el.classList.add("is-editing");
       applyCardTextStyle(el, ts);
       const collab = collaboratorOf(card);
-      const pLabel = provChipLabel(card, collab);
+      const pLabel = provChipLabel(card, collab, card.id === anchorId);
       if (collab) el.classList.add("is-collaborator");
       if (isProposal) el.classList.add("is-proposal");
       if (isWireTarget) el.classList.add("wire-target");

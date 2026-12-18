@@ -70,7 +70,8 @@ export interface ChromeApi {
   /** A collaborator's rows about this thought, for More: Upvote, Comments, Report. */
   rows(close: () => void): HTMLElement[];
   /** The thought menu's header line after "Private · 14 Tinks": the owner's computer (tap: ask it to trust this thought). */
-  runner(close: () => void): HTMLElement | null;
+  /** `needs`: a Tink here runs only on a computer (without one connected, the line says so only then). */
+  runner(close: () => void, needs?: boolean): HTMLElement | null;
   /** Story's row (the thought menu, or a Tink's ⋯ with its id): only when the service says Story is there. */
   storyRow?(close: () => void, cardId?: string): HTMLElement[];
   openShare(): void;
@@ -637,8 +638,8 @@ function tinkRows(card: TinkRef, close: () => void): HTMLElement[] {
   return [
     h("div", { class: "menu-sep", role: "separator" }),
     h("div", { class: "menu-label", text: `Added by @${name}` }),
-    row("Remove", () => removeAll(name, card.id)),
-    row(`Remove all by @${name} here`, () => removeAll(name)),
+    row("Remove", () => removeAll(name, card.id), "danger"),
+    row(`Remove all by @${name} here`, () => removeAll(name), "danger"),
     row(`Block @${name}`, () => block(name), "danger"),
   ];
 }
@@ -725,10 +726,11 @@ html.phone .chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min
  * the app's src/cli/runner.ts), or that none is connected. Tapped while one is: ask it to trust this thought.
  * The page never talks to that computer itself.
  */
-function runner(close: () => void): HTMLElement | null {
+function runner(close: () => void, needs = true): HTMLElement | null {
   const hx = host;
   if (!hx || hx.info.role !== "owner") return null;
   const r = (hx.info as ChromeHost["info"] & { runner?: RunnerShown | null }).runner ?? null;
+  if (!r && !needs) return null;
   const [text, title] = runnerWords(r);
   const b = btn("", `chrome-runner${r ? " on" : ""}`, { title });
   b.append(h("i"), text);

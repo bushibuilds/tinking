@@ -166,13 +166,14 @@ export function resolveCanvasHtmlPath(): string {
 }
 
 /**
- * One of the page's scripts that is not in the page (glb.js, the 3D viewer): carried in this build, or
+ * One of the page's scripts that is not in the page (glb.js, the 3D viewer; rare.js, the Keys sheet and Background): carried in this build, or
  * read from beside dist/canvas.html. "" when there is none.
  */
 export function readPageScript(name: string): string {
-  if (name !== "glb.js") return "";
-  if (typeof __GLB_JS__ === "string" && __GLB_JS__) return __GLB_JS__;
-  const file = path.join(path.dirname(resolveCanvasHtmlPath()), "glb.js");
+  if (name !== "glb.js" && name !== "rare.js") return "";
+  const carried = name === "glb.js" ? (typeof __GLB_JS__ === "string" ? __GLB_JS__ : "") : typeof __RARE_JS__ === "string" ? __RARE_JS__ : "";
+  if (carried) return carried;
+  const file = path.join(path.dirname(resolveCanvasHtmlPath()), name);
   return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
 }
 

@@ -534,6 +534,17 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     assert.deepEqual(chrome.hidden, []);
     assert.deepEqual(chrome.editors, []);
     assert.ok((chrome.kindPills as string[]).some((t) => t.startsWith("/ai")), `kind pills: ${String(chrome.kindPills)}`);
+    // A reader only reads: no Tink's bar, no dock; a right click, its keys and Shift F10 open
+    // nothing of the editor's (the browser keeps its own menu).
+    const reader = (await evalIn(frame, `(() => {
+      const c = document.querySelector(".field-card");
+      c.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 10, clientY: 10 }));
+      const ctx = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+      c.dispatchEvent(ctx);
+      for (const key of ["r", "g", "s", "F10", "ContextMenu"]) document.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey: key === "F10", bubbles: true }));
+      return { prevented: ctx.defaultPrevented, bar: !!document.getElementById("phone-row"), dock: !!document.getElementById("phone-dock"), menus: document.querySelectorAll("body > .menu, dialog[open], #style-sheet:not([hidden])").length };
+    })()`)) as Record<string, unknown>;
+    assert.deepEqual(reader, { prevented: false, bar: false, dock: false, menus: 0 }, "a reader's view acts only as a reader");
     await shot("01-wide-open.png");
   });
 
