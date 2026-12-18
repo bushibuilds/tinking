@@ -727,13 +727,13 @@ let arrivalEl: HTMLElement | null = null;
 const some = (n: number, one: string) => (n ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
 
 /**
- * The line a thought from a link or a file shows until it is kept: where it came from, what will be able to
- * run once it is kept (its commands, AI Tinks and tables read from a file; nothing else of it waits), and Keep it.
+ * The line a thought from a link or a file shows until it is kept: where it came from, what of it reaches outside
+ * (its commands, AI Tinks and tables read from a file: Keep it leaves each with its own Adopt), and Keep it.
  */
 export function arrival(
   field: string,
   snap: { doc: { cards: Array<{ id: string; author: string }> }; cardTrust: Record<string, string>; parsed: Record<string, { kind: string } | undefined> },
-  keep: () => void,
+  keep: (locked: number) => void,
 ): void {
   const kind = fromAll()[field];
   if (!kind) return void arrivalEl?.remove();
@@ -745,12 +745,14 @@ export function arrival(
     n[k === "shell" ? "shell" : k === "agent" || k === "chat" ? "ai" : "data"]++;
   }
   const runs = [...some(n.shell, "command"), ...some(n.ai, "AI Tink"), ...some(n.data, "table read from a file")];
-  const text = `This came from a ${kind}.${runs.length ? ` Keep it, and its ${runs.join(" and ")} can run.` : ""}`;
+  const locked = n.shell + n.ai + n.data;
+  const text = `This came from a ${kind}.${locked ? ` Its ${runs.join(" and ")} ${locked === 1 ? "stays locked until you adopt it" : "stay locked until you adopt each"}.` : ""}`;
   if (!arrivalEl) {
     document.head.append(h("style", { text: ARRIVAL_CSS }));
     arrivalEl = h("div", { id: "tk-arrival", role: "status" }, h("span"), h("button", { type: "button", text: "Keep it" }));
-    arrivalEl.lastElementChild!.addEventListener("click", () => keep());
+    arrivalEl.lastElementChild!.addEventListener("click", () => keep(Number(arrivalEl!.dataset.locked)));
   }
   arrivalEl.firstElementChild!.textContent = text;
+  arrivalEl.dataset.locked = String(locked);
   if (!arrivalEl.isConnected) document.body.append(arrivalEl);
 }

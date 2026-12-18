@@ -7,7 +7,6 @@ import {
   annotateCards,
   assertFieldId,
   fieldCostUsd,
-  isStrangersCard,
 } from "../engine/runtime.js";
 import { buildDocLookupIndex, computeCardTrust, computeWireTrust, pageStep, type DocLookupIndex } from "../engine/hash.js";
 import { getHarnessCatalog } from "../engine/harnesses.js";
@@ -960,6 +959,8 @@ export interface AppAdoptRequest {
   answer?: string;
   /** A typed answer for an /ask card that lists no options. */
   text?: string;
+  /** adopt_all from Keep it: only notes, page steps and the wires into them. */
+  keep?: boolean;
 }
 
 export async function handleAppAdopt(
@@ -1012,24 +1013,8 @@ export async function handleAppAdopt(
       return { snapshot: enrichWithRuntime(store, fieldName, supervisor), report };
     }
     case "adopt_all": {
-      const changedIds: string[] = [];
-      const snap = store.enrich(store.load(fieldName));
-      for (const card of snap.doc.cards) {
-        const trust = snap.cardTrust[card.id];
-        // A page step from a file or a link works without Adopt; Adopt all makes it the person's too.
-        if (trust === "proposal" || trust === "changed_since_adopted" || (isStrangersCard(card) && pageStep(card))) {
-          store.adoptCard(fieldName, card.id);
-          changedIds.push(card.id);
-        }
-      }
-      const snapAfterCards = store.enrich(store.load(fieldName));
-      for (const wire of snapAfterCards.doc.wires) {
-        const wTrust = snapAfterCards.wireTrust[wire.id];
-        if (wTrust === "unarmed" || wTrust === "disarmed_by_change") {
-          store.armWire(fieldName, wire.id);
-          changedIds.push(wire.toId);
-        }
-      }
+      // One change, however many Tinks: `keep` leaves commands and AI Tinks with their own Adopt.
+      const changedIds = store.adoptAll(fieldName, input.keep === true);
       if (changedIds.length > 0 && supervisor) {
         await store.reactToChange(fieldName, {
           changedCardIds: Array.from(new Set(changedIds)),

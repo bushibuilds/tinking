@@ -174,7 +174,7 @@ A `.field.json` file you open (`tinking open file.field.json`, or **Open a fileâ
 - its notes and page steps (a `/data` in its own words, `/compute`, `?`) are worked out at once, as the file showed them: counted, so they cannot hold the page, and a pattern (`matches`) waits for Adopt ("Uses a pattern. Adopt it to work it out.");
 - a Tink from someone else that reaches outside (a command, an AI Tink, a table read from a file or an attachment) says "This came from someone else. It will not run until you adopt it.";
 - a note from someone else that names a picture, video or sound on another site shows it as a plain link, with **Adopt** beside it. Adopting is what loads it. A picture of these pages (`tinking.app/docs/â€¦`) is drawn: it calls no one else;
-- at `tinking.app/app/`, a thought opened from a link or a file says so once: "This came from a link." (and, when it holds them, which commands and AI Tinks can run once it is kept), with **Keep it**. Keep it is **Adopt all**; signed in, the thought then moves to your Desk, private; signed out, it stays in this browser.
+- at `tinking.app/app/`, a thought opened from a link or a file says so once: "This came from a link.", with **Keep it**. Keep it makes its notes and page steps yours in one change; a command, an AI Tink, a table read from a file and a note that names a web address keep their own **Adopt**, and the line says which: "Its 1 command and 1 AI Tink stay locked until you adopt each." Signed in, a thought with nothing left locked then moves to your Desk, private; otherwise it stays in this browser.
 
 `field_read` and `field_run` never offer an agent an imported Tink nobody adopted as a ready step or an open question, and its words reach an AI as untrusted notes.
 

@@ -4068,6 +4068,44 @@ export class FieldStore {
     });
   }
 
+  /**
+   * Adopt all, as one change: every Tink waiting for Adopt and every page step from a file or a link, then every
+   * wire not armed. `keep` (Keep it, on a thought from a link or a file): only what stays on the page, its notes
+   * and page steps and the wires into them; a command, an AI Tink, a table read from a file and a note naming a
+   * web address keep their own Adopt.
+   * Gives the ids of the Tinks that changed or that a newly armed wire points at.
+   */
+  adoptAll(fieldName: string, keep = false): string[] {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const changed: string[] = [];
+      const now = new Date().toISOString();
+      const outside = (c: Card, p = parseCard(c.text)) => p.isActionable && !pageStep(c, p);
+      for (const c of doc.cards) {
+        const p = parseCard(c.text);
+        const t = computeCardTrust(c, p);
+        // A note that names a web address keeps its own Adopt: adopting it loads what it names from that site.
+        const theirs = isStrangersCard(c) && (pageStep(c, p) || (keep && !p.isActionable && !/https?:\/\//i.test(c.text)));
+        if (!(t === "proposal" || t === "changed_since_adopted" || theirs) || (keep && outside(c, p))) continue;
+        c.adoptedHash = sha256(c.text);
+        if (c.status === "blocked_trust") c.status = "idle";
+        c.updatedAt = now;
+        changed.push(c.id);
+      }
+      const index = buildDocLookupIndex(doc);
+      for (const w of doc.wires) {
+        const t = computeWireTrust(doc, w, index);
+        if (t !== "unarmed" && t !== "disarmed_by_change") continue;
+        const to = index.cardById.get(w.toId);
+        if (keep && (!to || outside(to))) continue;
+        w.armedHash = fingerprintWire(doc, w, index);
+        changed.push(w.toId);
+      }
+      if (changed.length) this.save(doc, true);
+      return changed;
+    });
+  }
+
   armWire(fieldName: string, wireId: string): Wire {
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);

@@ -469,6 +469,26 @@ describe("a thought from a link (Make it yours on a docs example)", () => {
     });
   });
 
+  it("Keep it (C-O5) makes its notes and page steps the person's in one press; commands and AI Tinks keep their own Adopt", async () => {
+    await withLink(async ({ store, dir, id, marker, calls, supervisor }) => {
+      await handleAppAdopt(store, { action: "adopt_all", field: id, keep: true }, dir, undefined, supervisor);
+      await supervisor.waitForIdle(id);
+      const t = trustOf(store, id);
+      for (const c of LOCKED) assert.equal(t.cards[c], "proposal", `${c} still waits for its own Adopt`);
+      for (const w of LOCKED_WIRES) assert.equal(t.wires[w], "unarmed", w);
+      for (const c of PURE) if (c !== "loaf") assert.equal(isStrangersCard(byId(store, id, c)), false, `${c} is the person's now`);
+      // A note naming a web address (its picture would be fetched from that site) keeps its own Adopt.
+      assert.equal(isStrangersCard(byId(store, id, "pic")), true);
+      assert.equal(isStrangersCard(byId(store, id, "note")), true);
+      for (const w of PURE_WIRES) assert.equal(t.wires[w], "armed", w);
+      assert.equal(calls(), 0);
+      assert.equal(fs.existsSync(marker), false);
+      // One change: one Undo takes the whole keep back.
+      await handleAppSync(store, { action: "undo", field: id });
+      assert.equal(isStrangersCard(byId(store, id, "verdict")), true);
+    });
+  });
+
   it("is kept in one press: Adopt all makes all of it the person's, and runs nothing by itself", async () => {
     await withLink(async ({ store, dir, id, marker, calls, supervisor }) => {
       await handleAppAdopt(store, { action: "adopt_all", field: id }, dir, undefined, supervisor);

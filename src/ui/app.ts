@@ -7222,15 +7222,19 @@ function adoptAll(): void {
     .catch((e) => showToast(String(e)));
 }
 
-/** Keep it (the arrival line): Adopt all, then signed in onto the Desk, signed out how to keep it everywhere. */
-function keepArrival(): void {
+/**
+ * Keep it (the arrival line): the thought's notes and page steps become the person's, in one change; a command,
+ * an AI Tink or a table read from a file keeps its own Adopt. Then, signed in and with nothing left locked, onto
+ * the Desk; else where it is kept and what is left to adopt.
+ */
+function keepArrival(locked: number): void {
   const field = snapshot.doc.name;
   void transport
-    .adopt({ action: "adopt_all", field })
+    .adopt({ action: "adopt_all", field, keep: true })
     .then(() => {
       markFrom(field, null);
       updateHudActions();
-      return loadChrome().then(() => window.__tinkingChrome!.kept(field));
+      return loadChrome().then(() => window.__tinkingChrome!.kept(field, locked));
     })
     .catch((e) => showToast(String(e)));
 }

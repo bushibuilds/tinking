@@ -845,7 +845,7 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     await navigate(`${ORIGIN}/app/#open=${b64}`);
     await waitFor(() => page, `location.hash === "" && !!document.querySelector('[data-card-id="verdict"]')`, 20000);
     const line = (await waitFor(() => page, `document.querySelector("#tk-arrival span")?.textContent`, 10000)) as string;
-    assert.equal(line, "This came from a link. Keep it, and its 1 command and 1 AI Tink can run.");
+    assert.equal(line, "This came from a link. Its 1 command and 1 AI Tink stay locked until you adopt each.");
     // The pure steps ran: the table is a table, the verdict is worked out; no stamp on them, no chip anywhere.
     await waitFor(() => page, `document.querySelector('[data-card-id="votes"]').classList.contains("has-table-output")`, 10000);
     assert.match(String(await evalIn(page, `document.querySelector('[data-card-id="verdict"]').innerText`)), /Banh mi\. The court has spoken\./);
@@ -860,9 +860,12 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     // What can reach outside still waits, each with its Adopt.
     for (const id of ["cmd", "ai"]) assert.ok(await evalIn(page, `!!document.querySelector('[data-card-id="${id}"] .proposal-btn')`), id);
     await shot("open-arrival.png");
-    // Keep it: everything adopted in one press, and the line says how to keep it everywhere.
+    // Keep it: the thought is the person's in one press; the command and the AI Tink keep their own Adopt (C-O5).
     await click(page, "#tk-arrival button");
-    await waitFor(() => page, `!document.getElementById("tk-arrival")?.isConnected && !document.querySelector('[data-card-id="cmd"] .proposal-btn, [data-card-id="ai"] .proposal-btn')`, 10000);
+    await waitFor(() => page, `!document.getElementById("tk-arrival")?.isConnected`, 10000);
+    await sleep(400);
+    for (const id of ["cmd", "ai"]) assert.ok(await evalIn(page, `!!document.querySelector('[data-card-id="${id}"] .proposal-btn')`), `${id} still has its Adopt`);
+    assert.equal(asked.filter((u) => u.includes("far.example.com")).length, 0, "Keep it fetched nothing from another site");
     await waitFor(() => page, `window.__toasts.includes("Yours now. Saved in this browser only. Sign in to keep it everywhere.")`, 10000);
     assert.equal(await evalIn(page, `localStorage.getItem("tinking-from")`), "{}");
     await cdp.send("Network.disable", {}, page);

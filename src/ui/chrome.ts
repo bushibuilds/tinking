@@ -67,8 +67,11 @@ export interface ChromeApi {
   created(): void;
   /** /app/?field=<id> for a Field that moved: open it in the account, or sign in first. */
   openMoved(field: string): void;
-  /** A thought from a link or a file was just kept (Adopt all): signed in, onto the Desk; signed out, how to keep it everywhere. */
-  kept(field: string): void;
+  /**
+   * A thought from a link or a file was just kept. Signed in with nothing locked: onto the Desk. With a command or an
+   * AI Tink still locked it stays here (the account's copy would make them the person's): adopt each, then move it.
+   */
+  kept(field: string, locked: number): void;
   /** A collaborator's rows about this thought, for More: Upvote, Comments, Report. */
   rows(close: () => void): HTMLElement[];
   /** The thought menu's header line after "Private · 14 Tinks": the owner's computer (tap: ask it to trust this thought). */
@@ -1270,9 +1273,10 @@ export function registerChrome(): void {
     cloudNew,
     created,
     openMoved,
-    kept: (field) => void whoAmI().then(() => {
+    kept: (field, locked) => void whoAmI().then(() => {
       const name = signedIn();
-      return name ? moveNow(name, field) : keepHost?.toast(`Yours now. ${SIGNED_OUT_LINE}`);
+      if (name && !locked) return moveNow(name, field);
+      keepHost?.toast(name ? "Yours now, in this browser. Adopt each locked Tink, then Move to my account in its menu." : `Yours now. ${SIGNED_OUT_LINE}`);
     }),
     rows: (close) => visitRows((label, run) => host!.row(label, () => (close(), run()))),
     runner,
