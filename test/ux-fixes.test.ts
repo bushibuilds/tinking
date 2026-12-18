@@ -275,18 +275,7 @@ describe("B. Model and shell output is never trusted", () => {
 });
 
 // ---------------------------------------------------------------------------
-describe("C. Demo, rename, redo, create, search, titles", () => {
-  it("the demo opens in a new Field with auto-run paused", async () => {
-    await withTemp(async (store, supervisor, dir) => {
-      const a = snap(await handleAppSync(store, { action: "load_demo", field: "main", asNewField: true }, { cwd: dir, supervisor }));
-      assert.equal(a.doc.autoDispatchPaused, true);
-      assert.equal(store.loadReadOnly("demo").autoDispatchPaused, true);
-      const b = store.loadDemoAsNewField();
-      assert.equal(b.name, "demo-2");
-      assert.equal(b.autoDispatchPaused, true);
-    });
-  });
-
+describe("C. Rename, redo, create, search, titles", () => {
   it("rename is refused while a run is in progress, with a plain sentence", async () => {
     await withTemp(async (store, supervisor, dir) => {
       store.putCard("busy", { id: "a", text: "/ai [harness=mock-none] Long job", author: "user" });

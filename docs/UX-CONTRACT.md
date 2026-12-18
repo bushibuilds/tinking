@@ -108,7 +108,6 @@ Only the site's bundled hello Field is seeded through the trusted path (`seedTru
 | `delete_field` | none | moves the current Field's file to `<data-dir>/trash/`; reply carries the id to open next |
 | `search` | `{ query: string, limit?: number }` | `{ results: [{ field, cardId, x, y, snippet }] }` across every Field |
 | `answer_ask` | existing, plus `{ text: string }` | answers an `/ask` card that lists no options |
-| `load_demo` | existing, plus `{ asNewField: true }` | loads the demo into a new Field and replies with its id |
 | `set_box` | `{ boxId, title?, color? }` | renames or recolours a box (if no such action exists yet) |
 
 A refusal of `create_field`, `rename_field` or `duplicate_field` (name taken, run in progress) replies

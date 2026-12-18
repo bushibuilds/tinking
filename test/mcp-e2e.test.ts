@@ -106,6 +106,9 @@ describe("MCP E2E — bundled bin/tinking.mjs stdio server", () => {
       const openRes = await client.callTool({ name: "field_open", arguments: {} });
       assert.ok(!openRes.isError, "field_open({}) should succeed");
       assert.ok(openRes.structuredContent, "field_open should return structuredContent");
+      // No demo: an empty thought opened by an AI stays empty.
+      assert.equal((openRes.structuredContent as { doc: { cards: unknown[]; boxes: unknown[] } }).doc.cards.length, 0, "field_open seeds nothing");
+      assert.equal((openRes.structuredContent as { doc: { cards: unknown[]; boxes: unknown[] } }).doc.boxes.length, 0, "field_open seeds no box");
 
       // 4. field_batch on a fresh field "e2e"
       const batchRes = await client.callTool({

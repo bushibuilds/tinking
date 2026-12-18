@@ -2485,7 +2485,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       const wires = async () => (await js<string[]>(WIRE_IDS)).length;
       await tap(await mid("a"));
       await tap(await dockAt("Wire"));
-      assert.equal(await js(HINT), "Tap what to wire it to");
+      assert.equal(await js(HINT), "Wiring");
       assert.equal(await js(`[...document.querySelectorAll("#phone-dock button")][1].getAttribute("aria-pressed")`), "true", "Wire is pressed");
       await tap(await mid("b"));
       await until(`${WIRE_IDS}.length === 1`, "a wire to Beta");
@@ -2621,9 +2621,9 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.equal(await js(`!!document.querySelector('body > .menu [aria-label="Theme"]')`), false, "the theme is the slide-out's");
     await tap([330, 160]);
     await make("Box");
-    assert.equal(await js(HINT), "Drag to draw a box");
+    assert.equal(await js(HINT), "Drawing a box");
     await tap(await spotText("#phone-hint", "Cancel"));
-    assert.notEqual(await js(HINT), "Drag to draw a box", "box drawing cancelled");
+    assert.notEqual(await js(HINT), "Drawing a box", "box drawing cancelled");
     await tap(await dockAt("Search"));
     await until(`document.activeElement?.id === "search-input" && document.getElementById("search").getBoundingClientRect().top < 20`, "the search, at the top");
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -2781,14 +2781,14 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       await tap(await dockAt("Wire"));
       const spot0 = await js<Pt>(`(() => { for (let y = 160; y < innerHeight - 90; y += 20) for (let x = innerWidth - 16; x > 20; x -= 30) { const e = document.elementFromPoint(x, y); if (e && (e.id === "canvas-viewport" || e.id === "world")) return [x, y]; } return null; })()`);
       await drag(spot0, [spot0[0], spot0[1] - 50]);
-      assert.equal(await js(HINT), "Tap what to wire it to", `a pan left Wire on (${w}x${h})`);
+      assert.equal(await js(HINT), "Wiring", `a pan left Wire on (${w}x${h})`);
       const k0 = (await camera()).k;
       // About Beta, the next target, so that it stays in sight.
       const [px, py] = await mid("b");
       await two([px - 30, py], [px + 30, py], [px - 50, py], [px + 50, py]);
       await sleep(300);
       assert.ok((await camera()).k > k0, "the pinch zoomed");
-      assert.equal(await js(HINT), "Tap what to wire it to", `a pinch left Wire on (${w}x${h})`);
+      assert.equal(await js(HINT), "Wiring", `a pinch left Wire on (${w}x${h})`);
       const bAt = await mid("b");
       await tap(bAt);
       await until(`${WIRE_IDS}.length === 1`, `and the next tap on a Tink wires (${w}x${h}, ${bAt}, ${await js(HINT)}, ${await js(WIRE_IDS)})`);
@@ -3002,7 +3002,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await tap(await spot("#studio-save"));
     const said = await until<string>(`(() => { const t = document.getElementById("toast")?.textContent || ""; return /Draw/.test(t) ? t : null; })()`, "Sketch's words");
     assert.doesNotMatch(said, /\bEsc\b|click|drag|hover/i, said);
-    assert.match(said, /finger/i, said);
+    // No training (0.32.0): the toast names the mode, nothing more.
+    assert.equal(said, "Drawing");
     // The words of the kinds a phone can reach, as the page carries them.
     const html = await js<string>(`document.documentElement.outerHTML`);
     for (const w of ["Dropped spinning 3D Tink", "Drop as Tink", "Drop PDF here", "Dropped answer as new Tink", "Dropped response as new Tink"]) assert.equal(html.includes(w), false, w);

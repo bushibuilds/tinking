@@ -46,7 +46,6 @@ export interface AppSyncRequest {
     | "put_wire"
     | "delete_wire"
     | "undo"
-    | "seed_demo"
     | "tidy"
     | "report_heights"
     | "follow_up"
@@ -66,7 +65,6 @@ export interface AppSyncRequest {
     | "delete_field"
     | "search"
     | "answer_ask"
-    | "load_demo"
     | "set_box"
     | "create_field"
     | "field_faces"
@@ -87,8 +85,6 @@ export interface AppSyncRequest {
   /** search */
   query?: string;
   limit?: number;
-  /** load_demo / seed_demo */
-  asNewField?: boolean;
   /** set_box */
   title?: string;
   color?: string;
@@ -639,18 +635,6 @@ async function handleAppSyncAction(
     }
     case "undo": {
       store.undo(fieldName);
-      onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
-    }
-    case "seed_demo":
-    case "load_demo": {
-      if (input.asNewField) {
-        // Never overwrites the current Field: the demo opens as `demo`, `demo-2`, ...
-        const doc = store.loadDemoAsNewField();
-        onFieldChanged?.(doc.name);
-        return { ...enrichWithRuntime(store, doc.name, supervisor, doc), field: doc.name };
-      }
-      store.seedDemo(fieldName);
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }

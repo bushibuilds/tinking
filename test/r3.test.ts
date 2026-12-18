@@ -508,7 +508,7 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
       await until(`!!document.getElementById("tk-placing")`, "the placing bar");
       assert.notEqual(await fieldOf(), cities, "the thought it went into is open");
       const bar = (await placingBar())!;
-      assert.equal(bar.text, "⇄Re-tinked here. Drag it where it belongs.");
+      assert.equal(bar.text, "⇄Re-tinked here.");
       assert.deepEqual(bar.buttons, ["Undo", "Done"]);
       assert.ok(bar.box[0]! >= 0 && bar.box[2]! <= w && bar.box[3]! <= h, `the bar is on screen (${bar.box})`);
       const copy = await js<string>(`${cardWith("bus stops as memory")}.dataset.cardId`);
@@ -606,7 +606,7 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
           await press(await spot("#phone-dock", "Create"));
           await press(await spot("#phone-types", "Re-tink"));
         } else await key("p", "KeyP", 80);
-        // cities (this thought, changed last), moths, and the hello thought this browser began with.
+        // cities (this thought, changed last), then moths.
         const all = await until<number>(`document.querySelectorAll("dialog[open] .tk-wall .menu-row").length >= 5 && document.querySelectorAll("dialog[open] .tk-wall .menu-row").length`, "the wall, nothing typed");
         const rows = await js<string[]>(`[...document.querySelectorAll("dialog[open] .tk-wall .menu-row")].map((r) => r.textContent)`);
         assert.deepEqual(rows.slice(0, 3).map((r) => /In this thought$/.test(r)), [true, true, true], `this thought's Tinks first: ${rows}`);

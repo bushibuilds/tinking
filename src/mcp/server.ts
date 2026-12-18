@@ -529,13 +529,9 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     "field_open",
     {
       title: BRAND_DISPLAY,
-      description: `Open the interactive ${BRAND_DISPLAY} spatial canvas. Seeds the showcase field on first launch if empty.`,
+      description: `Open the interactive ${BRAND_DISPLAY} spatial canvas.`,
       inputSchema: {
         field: z.string().optional().describe("Field name (defaults to 'main')"),
-        seedIfEmpty: z
-          .boolean()
-          .optional()
-          .describe("Seed the starter showcase field if empty (defaults to true)"),
       },
       _meta: PANE_META,
     },
@@ -548,11 +544,7 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       } catch {
         // best effort
       }
-      let doc = store.load(fieldName);
-      if (doc.cards.length === 0 && doc.boxes.length === 0 && args.seedIfEmpty !== false) {
-        doc = store.seedDemo(fieldName);
-        onFieldChanged?.(fieldName);
-      }
+      const doc = store.load(fieldName);
       const snapshot = answer(enrichWithRuntime(store, fieldName, supervisor, doc));
       return {
         content: [{ type: "text", text: store.renderSummary(snapshot.doc) }],
@@ -1426,7 +1418,6 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
           "put_wire",
           "delete_wire",
           "undo",
-          "seed_demo",
           "tidy",
           "report_heights",
           "follow_up",
@@ -1446,7 +1437,6 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
           "delete_field",
           "search",
           "answer_ask",
-          "load_demo",
           "set_box",
           "create_field",
           "import_field",
@@ -1466,7 +1456,6 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         to: z.string().optional(),
         query: z.string().optional(),
         limit: z.number().optional(),
-        asNewField: z.boolean().optional(),
         title: z.string().optional(),
         color: z.string().optional(),
         border: z.union([z.record(z.unknown()), z.null()]).optional(),

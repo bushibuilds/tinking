@@ -85,7 +85,6 @@ export interface SyncPayload {
     | "put_wire"
     | "delete_wire"
     | "undo"
-    | "seed_demo"
     | "tidy"
     | "report_heights"
     | "follow_up"
@@ -104,7 +103,6 @@ export interface SyncPayload {
     | "duplicate_field"
     | "delete_field"
     | "search"
-    | "load_demo"
     | "set_box"
     | "create_field"
     | "field_faces"
@@ -119,13 +117,11 @@ export interface SyncPayload {
     | "clear_strokes"
     | "list_apple_notes"
     | "get_apple_note"
-    | "restore_hello"
     | "answer_ask";
   field: string;
   to?: string;
   query?: string;
   limit?: number;
-  asNewField?: boolean;
   title?: string;
   color?: string;
   border?: Record<string, unknown> | null;

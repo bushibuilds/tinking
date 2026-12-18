@@ -954,6 +954,7 @@ function movable(): Array<{ field: string; tinks: number }> {
   const moved = read<Where>(MOVED, {}), kept = read<Where>(KEPT, {}), from = read<Record<string, string>>("tinking-from", {});
   const out: Array<{ field: string; tinks: number }> = [];
   for (const field of k.engine.fields?.() ?? []) {
+    // "hello": the old first-visit thought some browsers still keep; it never goes into an account.
     // A thought from a link or a file moves only once the person keeps it (its arrival line).
     if (field === "hello" || moved[field] || kept[field] || from[field]) continue;
     const d = docOf(field);

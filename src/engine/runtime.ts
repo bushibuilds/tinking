@@ -514,7 +514,7 @@ export function parseTrustedAssets(raw: string): Array<{ assetId: string; name: 
  * never adopted or armed, and the Field arrives with automatic AI runs paused, so nothing in
  * it can run until the person adopts it. Refuses anything that is not a Field's shape.
  *
- * `trusted` is for the project's own bundled files only (the site's hello Field): authors
+ * `trusted` is for the project's own bundled files only (the docs' examples): authors
  * and adopted/armed hashes are kept. It never comes from a request.
  */
 export function parseFieldFile(raw: string, opts: { trusted?: boolean } = {}): FieldDocument {
@@ -6889,7 +6889,7 @@ export class FieldStore {
   }
 
   /**
-   * A free id from a typed name: "demo", "demo-2", "demo-3", ... Ids are compared without
+   * A free id from a typed name: "plans", "plans-2", "plans-3", ... Ids are compared without
    * case, so two names that differ only by case never share one file on any disk.
    */
   uniqueFieldId(base: string, except?: string): string {
@@ -7160,7 +7160,7 @@ export class FieldStore {
   }
 
   /**
-   * The project's own bundled Field (the site's hello Field): same validation as importField,
+   * The project's own bundled Field (a docs example): same validation as importField,
    * but its cards keep their authors, so its data, compute and condition cards can run. Never
    * reachable from a request or a file someone hands us.
    */
@@ -7339,17 +7339,6 @@ export class FieldStore {
     return results;
   }
 
-  /** Loads the demo into a new Field (`demo`, `demo-2`, ...). Never overwrites. */
-  loadDemoAsNewField(): FieldDocument {
-    const id = this.uniqueFieldId("demo");
-    // A new demo Field never starts paid runs by itself: the person presses Run.
-    const doc = this.seedDemo(id, { paused: true });
-    if (id !== "demo") {
-      this.writeFieldTitle(id, `Demo ${id.slice("demo-".length)}`);
-    }
-    return doc;
-  }
-
   // ---------------------------------------------------------------------------
   // Honest running state
   // ---------------------------------------------------------------------------
@@ -7402,275 +7391,6 @@ export class FieldStore {
       if (input.border !== undefined) setBoxBorder(box, input.border);
       this.writeDoc(doc, true, false);
       return box;
-    });
-  }
-
-  seedDemo(fieldName = "main", opts: { paused?: boolean } = {}): FieldDocument {
-    if (__SITE__) throw new Error("No demo in the site build: its hello thought stands in for it.");
-    return withFieldLock(this.dataDir, fieldName, () => {
-      const safe = sanitizeFieldName(fieldName);
-      const now = new Date().toISOString();
-
-      const doc: FieldDocument = {
-        version: 1,
-        revision: 0,
-        name: safe,
-        updatedAt: now,
-        camera: { x: 0, y: 0, zoom: 1 },
-        boxes: [
-          {
-            id: "box_arch",
-            title: "Architecture & Constraints",
-            x: 60,
-            y: 60,
-            w: 320,
-            h: 320,
-            color: "lavender",
-            locked: false,
-            author: "user",
-          },
-        ],
-        cards: [
-          {
-            id: "c_constraints",
-            x: 84,
-            y: 112,
-            w: 272,
-            h: 112,
-            text: "**SLO Policy**\nKeep p99 latency < 250ms and errors <= 5/min.\n[[slo]] [[ops]]",
-            color: "paper",
-            boxId: "box_arch",
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now,
-          },
-          {
-            id: "c_checklist",
-            x: 84,
-            y: 260,
-            w: 272,
-            h: 98,
-            text: "**Release Checklist**\n- [x] Verify telemetry feed\n- [ ] Confirm rollback plan",
-            color: "butter",
-            boxId: "box_arch",
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now,
-          },
-          {
-            id: "c_data",
-            x: 430,
-            y: 60,
-            w: 330,
-            h: 210,
-            text:
-              "/data\n" +
-              "| endpoint | latency_ms | errors |\n" +
-              "| --- | --- | --- |\n" +
-              "| /api/checkout | 412 | 19 |\n" +
-              "| /api/search | 95 | 1 |\n" +
-              "| /api/auth | 310 | 8 |\n" +
-              "| /api/health | 12 | 0 |",
-            color: "sky",
-            boxId: null,
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now,
-          },
-          {
-            id: "c_compute",
-            x: 810,
-            y: 60,
-            w: 280,
-            h: 112,
-            text: "/compute filter errors > 5 | sort -latency_ms",
-            color: "sky",
-            boxId: null,
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now,
-          },
-          {
-            id: "c_cond",
-            x: 1140,
-            y: 60,
-            w: 220,
-            h: 98,
-            text: "? count > 0",
-            color: "butter",
-            boxId: null,
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now,
-          },
-          {
-            id: "c_reviewer",
-            x: 1410,
-            y: 40,
-            w: 280,
-            h: 120,
-            text: "/ai [role=reviewer] Triage failing endpoints and propose remediation",
-            color: "lavender",
-            boxId: null,
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now,
-          },
-          {
-            id: "c_healthy",
-            x: 1410,
-            y: 210,
-            w: 260,
-            h: 98,
-            text: "**All SLOs healthy**\nNo failing endpoints detected.",
-            color: "sage",
-            boxId: null,
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now,
-          },
-          {
-            id: "c_shell",
-            x: 430,
-            y: 330,
-            w: DEFAULT_TERM_W,
-            h: DEFAULT_TERM_H,
-            text: "/sh uname -srm && node -v",
-            color: "peach",
-            boxId: null,
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now,
-          },
-          {
-            id: "c_proposal",
-            x: 930,
-            y: 330,
-            w: 280,
-            h: 112,
-            text: "/compute sum errors",
-            color: "sky",
-            boxId: null,
-            locked: false,
-            author: "agent:optimizer",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now,
-          },
-        ],
-        wires: [
-          {
-            id: "w_data_compute",
-            fromId: "c_data",
-            toId: "c_compute",
-            kind: "flow",
-            label: "records",
-            author: "user",
-            armedHash: null,
-          },
-          {
-            id: "w_compute_cond",
-            fromId: "c_compute",
-            toId: "c_cond",
-            kind: "flow",
-            label: "failing",
-            author: "user",
-            armedHash: null,
-          },
-          {
-            id: "w_cond_yes",
-            fromId: "c_cond",
-            toId: "c_reviewer",
-            kind: "yes",
-            label: "yes",
-            author: "user",
-            armedHash: null,
-          },
-          {
-            id: "w_cond_no",
-            fromId: "c_cond",
-            toId: "c_healthy",
-            kind: "no",
-            label: "no",
-            author: "user",
-            armedHash: null,
-          },
-          {
-            id: "w_box_ctx",
-            fromId: "box_arch",
-            toId: "c_reviewer",
-            kind: "context",
-            label: "policy",
-            author: "user",
-            armedHash: null,
-          },
-          {
-            id: "w_data_proposal",
-            fromId: "c_data",
-            toId: "c_proposal",
-            kind: "flow",
-            label: "total errors",
-            author: "user",
-            armedHash: null,
-          },
-        ],
-      };
-
-      if (opts.paused) doc.autoDispatchPaused = true;
-      resolveFieldOverlaps(doc);
-      return this.save(doc, true);
     });
   }
 

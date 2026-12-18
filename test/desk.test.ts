@@ -243,7 +243,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
       // Box from the kinds: the line over the dock says what the next drag does, with Cancel.
       await click(await spotText("#phone-dock", "Create"));
       await click(await spotText("#phone-types", "Box"));
-      assert.equal(await js(`document.querySelector("#phone-hint span").textContent`), "Drag to draw a box");
+      assert.equal(await js(`document.querySelector("#phone-hint span").textContent`), "Drawing a box");
       await click(await spotText("#phone-hint", "Cancel"));
       assert.equal(await js(`document.getElementById("canvas-viewport").classList.contains("mode-box")`), false, "Cancel stops it");
       // One Tink: its acts are on its own bar (test 2c); the dock keeps the Field's. Two: what acts on several.
