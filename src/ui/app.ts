@@ -463,11 +463,12 @@ function showToast(msg: string): void {
   }, 2400);
 }
 
-/** The toast never sits on the open card editor (and the slash menu inside it). */
+/** The toast never sits on the open card editor (and the slash menu inside it) or Wire settings. */
 function placeToast(): void {
   toastEl.style.top = "";
   toastEl.style.bottom = "";
-  const ed = studioPopover.classList.contains("open") ? studioPopover.getBoundingClientRect() : null;
+  // The open editor or Wire settings: the toast stands above it (or under it), never on its buttons.
+  const ed = [studioPopover, wirePill].find((e) => e.classList.contains("open"))?.getBoundingClientRect();
   if (!ed || ed.width === 0) return;
   const t = toastEl.getBoundingClientRect();
   if (t.left > ed.right + 8 || t.right < ed.left - 8) return;
