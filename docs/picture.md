@@ -60,7 +60,7 @@ At tinking.app, **⋯** → **More** → **Describe the picture**, or **Describe
 
 - Paying is not open. A thought holds 200 files and 150 MB of its owner's.
 - Someone adding to another's public thought: 20 files and 25 MB each, from their own room; pictures only in an account's first three days, then pictures, PDFs, text, sound and video.
-- What cannot go is said before anything is sent.
+- A file too big for your plan is said before it is sent; other limits are said when it arrives.
 
 ### What others get
 

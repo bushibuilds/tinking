@@ -657,7 +657,7 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
       "Open in your own Tinking",
       "Tinking runs on your computer, with the AI you already use. Paste this line in a terminal:",
       `npx -y https://tinking.app/tinking.tgz open ${ORIGIN}/@tink/demo`,
-      "No Tinking yet? That line installs it the first time.",
+      "No Tinking yet? That line fetches it and keeps a copy of this thought on your computer, then says how to open it.",
       [["Copy the line", "btn primary"], ["Close", "btn"]],
     ]);
     assert.equal(await evalIn(frame, `document.querySelectorAll("dialog[open] button").length`), 2, "one copy button");

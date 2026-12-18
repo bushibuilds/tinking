@@ -323,7 +323,8 @@ async function openWho(): Promise<void> {
   const { body } = dialog("chrome-who", `@${hx.live.h}'s thought`);
   const lines = h("div", { class: "chrome-small", role: "status", text: "…" });
   const err = errLine();
-  body.append(h("p", { text: `You can edit it. It stays private: only the people who can edit it see it, and only @${hx.live.h} can change that.` }), lines, err);
+  const v = seen();
+  body.append(h("p", { text: `You can edit it. ${v === "public" ? "It is public: anyone with its address can read it" : v === "invite" ? "The people who can edit it, and anyone with its view link, can open it" : "It stays private: only the people who can edit it see it"}. Only @${hx.live.h} can change that.` }), lines, err);
   const names = (l: string[]) => l.map((n) => `@${n}`).join(", ");
   try {
     type Row = { owner: string; field: string; members?: string[]; here?: string[]; hereAi?: string[] };
@@ -343,7 +344,7 @@ async function openWho(): Promise<void> {
 
 function copyLink(): void {
   const hx = host!;
-  const v = hx.info.visibility;
+  const v = seen();
   const view = v === "invite" ? fresh.view : undefined;
   // A Tink selected: its own address (/@h/<thought>/<card>), which opens the thought there with it selected.
   const card = view ? null : hx.picked?.() ?? null;

@@ -16,7 +16,7 @@ Your AI reading and writing your thoughts, and your computer running their AI an
 | the `/ai` and `/sh` Tinks of your thoughts at tinking.app to run | [the runner](#connect-a-computer) |
 | all of it on your computer, no account | [`tinking web`, `tinking mcp`](#everything-on-your-computer) |
 
-Both of the first two need a confirmed e-mail address: "Confirm your e-mail address first (in Settings): connecting an AI or a computer needs a confirmed address."
+Both of the first two need a confirmed e-mail address: "Connecting an AI or a computer needs a confirmed address. Confirm your e-mail (Send again in Settings or the bell)."
 
 ## From anywhere
 

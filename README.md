@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg" alt="Node 20 or newer" />
+  <img src="https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg" alt="Node 22 or newer" />
 </p>
 
 **Tinking** is a whiteboard of short, plain-text cards called **Tinks**. Put Tinks side by side, move them, wire them together, and the canvas becomes a **thought**. Its first Tink, the **anchor**, is the face the thought shows everywhere else.
@@ -23,13 +23,13 @@ This repository is the app: the canvas, the engine that runs Tinks, the MCP serv
 
 In your browser, no install: [tinking.app](https://tinking.app/). The free account has no limit on Tinks.
 
-On your computer (Node.js 20 or newer), the full app at `http://127.0.0.1:7420`, where `/sh` and AI Tinks run:
+On your computer (Node.js 22 or newer), the full app at `http://127.0.0.1:7420`, where `/sh` and AI Tinks run:
 
 ```sh
 npx -y https://tinking.app/tinking.tgz web
 ```
 
-Or put Tinking into your AI program, then restart it and say "open Tinking":
+Or put Tinking into your AI program (claude-code, antigravity or cursor; for codex, windsurf, claude-desktop or gemini-cli it prints the lines to paste into that program's settings), then restart it and say "open Tinking":
 
 ```sh
 npx -y https://tinking.app/tinking.tgz install claude-code   # or codex, antigravity, cursor, windsurf, claude-desktop, gemini-cli, all

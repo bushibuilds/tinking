@@ -75,9 +75,9 @@ n -> theirs
 - On Run: on the page, `field_run` and `tinking run` skip proposals and unarmed wires and list them.
 - Right before an AI run starts, its trust is read again.
 - `field_claim_step` and `field_complete_step` refuse a proposal ("Cannot claim unadopted proposal card"); a follow-up is refused ("Adopt proposal card before sending follow-ups"), and a chat message ("Adopt proposal card before chatting").
-- Adopt, arm and Run are the page's tools. An AI that calls one gets "This tool is for the Tinking page, not for an AI. Ask the person to do it in Tinking."
+- Adopt, arm and Run are the page's tools. A tool that cannot show the page is never given them: an AI that calls one there gets "This tool is for the Tinking page, not for an AI. Ask the person to do it in Tinking." A tool that shows the page (MCP Apps) is given them for the page, and it alone keeps them from its AI.
 - For a thought at tinking.app, the runner checks again on your computer ([Computer and AI](intelligence.md#connect-a-computer)).
-- An agent through MCP can write, run your own and adopted Tinks with `field_run` (AI Tinks become steps for an agent), claim and complete steps you wrote or adopted, and ask you. It cannot adopt, arm, answer an `/ask`, or make anything count as yours. At tinking.app its Undo takes back only its own last change.
+- An agent through MCP can write, run your own and adopted Tinks with `field_run` (AI Tinks become steps for an agent), claim and complete steps you wrote or adopted, and ask you. At tinking.app, and through a tool that cannot show the page, it cannot adopt, arm, answer an `/ask`, or make anything count as yours. At tinking.app its Undo takes back only its own last change.
 - Outside the gate: an agent with a shell on your computer can do what any program can, including calling `tinking web` on `127.0.0.1`, which refuses requests from web pages but not from programs.
 
 ## Thoughts from someone else

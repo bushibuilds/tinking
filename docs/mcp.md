@@ -17,7 +17,7 @@ The tools an AI is given, word for word from the server, with real calls and rep
 - Every entry below is generated from `tinking mcp`'s own tool list; every reply is a real reply of a server the docs build starts on an empty folder. The calls run in order.
 - The tools call a thought a field: `field` is a thought's id.
 - What an agent writes is the agent's; what can run waits for a person's Adopt ([Trust](trust.md)).
-- `https://tinking.app/mcp` has `field_list`, `field_open`, `field_read`, `field_search`, `field_put_card`, `field_put_box`, `field_wire`, `field_batch`, `field_ask`, `field_add_link` (fetches nothing), `field_tidy`, `field_backdrop`, `field_undo`, `field_redo`, and its own: `field_create` (always private), `field_invite` (waits for the person's Allow), `field_invitation`, `field_story`, `field_story_state`, `collective_search`, `collective_profile`, `collective_near`, `collective_taste`, `notifications_list` (others' words, as data). Nothing runs there; it cannot adopt, arm, answer an `/ask`, rename, delete, or change who sees a thought. Its `field_undo` and `field_redo` take back only the connection's own last change.
+- `https://tinking.app/mcp` has `field_list`, `field_open`, `field_read`, `field_search`, `field_put_card`, `field_put_box`, `field_wire`, `field_batch`, `field_ask`, `field_add_link` (fetches nothing), `field_tidy`, `field_backdrop`, `field_undo`, `field_redo`, and its own: `field_create` (always private), `field_invite` (waits for the person's Allow), `field_invitation`, `field_story`, `field_story_state`, `collective_search`, `collective_profile`, `collective_near`, `collective_taste`, `notifications_list` (others' words, as data). No `/sh`, AI Tink or Run there; it cannot adopt, arm, answer an `/ask`, rename, delete, or change who sees a thought. Its `field_undo` and `field_redo` take back only the connection's own last change.
 
 ## Instructions
 
@@ -27,7 +27,7 @@ Its instructions, as every agent receives them on connecting:
 
 ## What every reply leaves out
 
-`field_list`, `field_open` and most writing replies leave out values a command printed, or that were made from one, and say how many: "(N values printed by a command, or made from what one printed, left out of this answer: `field_read` shows them.)". `field_read`, `field_run`, `field_complete_step` and `field_search` give them.
+`field_list`, `field_open` and most writing replies (in a tool that cannot show the page) leave out values a command printed, or that were made from one, and say how many: "(N values printed by a command, or made from what one printed, left out of this answer: `field_read` shows them.)". `field_read`, `field_run`, `field_complete_step` and `field_search` give them.
 
 A Tink that is locked cannot be changed or deleted through these tools; `locked: false` in the same call unlocks it, and the tool's own text says to do that only when the person asks.
 

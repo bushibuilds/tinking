@@ -38,7 +38,7 @@ tinking runner trust --all --sh --yes
 
 - `trust <thought>` or `--all`; `--sh` covers `/sh` too (else AI Tinks only); `--for 8h` (up to 30 days); `--yes` skips "Type yes to go on"; `trust --off [<thought>]` ends it; `trust` alone lists it.
 - Trust is kept on that machine only. It covers only what you wrote or adopted.
-- At most 600 runs an hour without asking; one Tink at most once every 2 seconds and 120 times an hour (counted until the runner restarts).
+- At most 600 runs an hour without asking; one Tink as written, with the same input, at most once every 2 seconds and 120 times an hour (counted until the runner restarts).
 - A run after a yes treats everything else on the thought as untrusted; a run by trust does not.
 
 ## Keep it running

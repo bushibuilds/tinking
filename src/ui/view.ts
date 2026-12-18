@@ -312,7 +312,7 @@ function openInMine(t: ViewTarget): void {
     [
       h("p", { class: "dialog-message", text: "Tinking runs on your computer, with the AI you already use. Paste this line in a terminal:" }),
       h("div", { class: "install-line" }, h("code", { text: line })),
-      h("p", { class: "install-note", text: "No Tinking yet? That line installs it the first time." }),
+      h("p", { class: "install-note", text: "No Tinking yet? That line fetches it and keeps a copy of this thought on your computer, then says how to open it." }),
     ],
     [main, close],
   );
