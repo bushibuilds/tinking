@@ -199,6 +199,23 @@ const phone = () => window.innerWidth <= 640;
 /** Where a Tink's top lands when it is placed at the top: under the title pill. */
 const TOP_GAP = 84;
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** The words of a paragraph are at least this big on the screen when a thought of words opens (report 014). */
+const READ_PX = 12;
+/**
+ * What the page around covers of this frame, measured there: its top bar and, on a phone, its dock, in px from each
+ * edge (`{ type: "tinking:room", top, bottom }`). The walk pill stands above the dock, and Tinks are placed between. -1: not told.
+ */
+const room = { top: -1, bottom: -1 };
+let onRoom: (() => void) | null = null;
+if (__SITE__ && VIEW) window.addEventListener("message", (e) => {
+  const d = e.data as { type?: unknown; top?: unknown; bottom?: unknown } | null;
+  const px = (v: unknown) => (typeof v === "number" && v >= 0 && v < 400 ? Math.round(v) : -1);
+  if (e.source !== window.parent || e.origin !== parentOrigin() || d?.type !== "tinking:room" || px(d.top) < 0 || px(d.bottom) < 0) return;
+  room.top = px(d.top);
+  room.bottom = px(d.bottom);
+  if (room.bottom > 0) document.documentElement.style.setProperty("--tk-pad", `${room.bottom}px`);
+  onRoom?.();
+});
 
 /** cubic-bezier(.2,.8,.2,1) */
 function ease(x: number): number {
@@ -452,7 +469,7 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   };
 
   const area = () => {
-    const top = viewBare ? 72 : (tl.getBoundingClientRect().bottom || 50) + 12;
+    const top = viewBare ? (room.top >= 0 ? room.top + 8 : 72) : (tl.getBoundingClientRect().bottom || 50) + 12;
     const bar = tr.getBoundingClientRect();
     const bottom = phone() || viewBare ? (bar.top || window.innerHeight - 60) - 12 : window.innerHeight - 56;
     return { top, bottom };
@@ -496,12 +513,48 @@ export function startView(t: ViewTarget, api: ViewApi): void {
     });
   };
 
-  const show = (i: number, jump = false, chosen = true) => {
+  // The opening view, in a thought mostly of words: when a paragraph in sight would be smaller than READ_PX on the
+  // screen, the zoom that makes it READ_PX, or as near as keeps what it opens on whole across (4 px each side); that
+  // centred across, its top at the top of the room.
+  const readable = (to: Cam, id: string | null): Cam => {
+    const vw = window.innerWidth;
+    const { top, bottom } = area();
+    let words = 0;
+    let other = 0;
+    let small = Infinity;
+    for (const cid of order) {
+      const el = api.cardEl(cid);
+      const r = api.rect(cid);
+      if (!el || !r) continue;
+      // Words: a plain Tink's lines, and nothing drawn in it.
+      const body = el.classList.contains("kind-idea") && el.querySelector(".card-line") ? el.querySelector<HTMLElement>(".card-body") : null;
+      if (!body || el.querySelector("img, video, iframe, canvas, audio")) {
+        other++;
+        continue;
+      }
+      words++;
+      const l = to.x + r.x * to.zoom;
+      const t = to.y + r.y * to.zoom;
+      if (l > vw || l + r.w * to.zoom < 0 || t > bottom || t + r.h * to.zoom < top || (body.textContent ?? "").trim().length < 40) continue;
+      small = Math.min(small, Number.parseFloat(getComputedStyle(body).fontSize) || 13.5);
+    }
+    if (words <= other || !(small * to.zoom < READ_PX - 0.05)) return to;
+    const rs = (id ? [id] : order).map((o) => api.rect(o)).filter((r): r is NonNullable<typeof r> => Boolean(r));
+    const x0 = Math.min(...rs.map((r) => r.x));
+    const x1 = Math.max(...rs.map((r) => r.x + r.w));
+    const y0 = Math.min(...rs.map((r) => r.y));
+    const zoom = Math.min(2.2, READ_PX / small, (vw - 8) / Math.max(1, x1 - x0));
+    if (zoom <= to.zoom) return to;
+    return { zoom, x: vw / 2 - ((x0 + x1) / 2) * zoom, y: top + 12 - y0 * zoom };
+  };
+
+  const show = (i: number, jump = false, chosen = true, opening = false) => {
     at = Math.max(-1, Math.min(n, i));
     paint();
     const id = at >= 0 && at < n ? order[at]! : null;
     current(id, chosen);
-    const to = id ? cameraFor(id) : api.fit();
+    const fit = id ? cameraFor(id) : api.fit();
+    const to = fit && opening ? readable(fit, id) : fit;
     if (!to) return;
     if (jump) {
       api.setCamera(to);
@@ -532,7 +585,9 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   document.getElementById("canvas-viewport")?.addEventListener("wheel", stopGlide, { capture: true, passive: true });
   // The frame can get its size only after the thought opened (a slow page around it): until the reader
   // moves the Field, a new size places the same Tink (or the whole thought) again, so it stays in sight.
-  window.addEventListener("resize", () => moved || show(at, true, told !== null));
+  window.addEventListener("resize", () => moved || show(at, true, told !== null, true));
+  // The page around measured what it covers: the same again, in the room it leaves.
+  onRoom = () => moved || show(at, true, told !== null, true);
 
   if (viewBare) {
     // A tap on a Tink selects it (its outline), and the walk goes on from there; on the Field, nothing is selected.
@@ -582,9 +637,9 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   // The address may name one Tink (/@h/<thought>/<card>, passed on as &tink=): the walk starts there.
   const first = viewTink && order.indexOf(viewTink);
   // Otherwise a phone opens on the anchor (the walk's first), centred and whole; a wide screen sees it all.
-  if (typeof first === "number" && first >= 0) show(first, true);
-  else if (phone() && n > 0) show(0, true, false);
-  else show(-1, true, false);
+  if (typeof first === "number" && first >= 0) show(first, true, true, true);
+  else if (phone() && n > 0) show(0, true, false, true);
+  else show(-1, true, false, true);
 }
 
 /** The origin of the page this frame is shown in, or "" when it cannot be known (then nothing is told). */
