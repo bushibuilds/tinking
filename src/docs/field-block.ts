@@ -18,6 +18,7 @@
 //   # <title>              the example's name (its own address and preview picture use it)
 //   face                   the page shows the thought's face over it (its anchor, as the app's top bar does)
 //   anchor <name>          the Tink chosen as the anchor (else the first: the oldest)
+//   labels                 every wire's label shows (Show all labels in Wire settings)
 //   backdrop <colour>      the thought's background, as Background in the thought's menu sets it:
 //                          white, bone, fog, sky, sage, butter, rose, clay, blueprint, forest, graphite,
 //                          black, or any #rrggbb
@@ -36,6 +37,9 @@
 //   by <agent>, adopted                           written by an agent (a proposal), or adopted after
 //   w <px>                                        its width (as dragging its edge sets it)
 //   at <column> <row>, nudge <dx> <dy>            its place in the grid, and a nudge in pixels from there
+//   file <name>                                   a picture (or file) of docs/art/ attached, as an upload is; the
+//                                                 Tink's words go under it (its file's name alone: no frame)
+//   link <page>                                   in the docs, a press on it opens that docs page (/docs/<page>/)
 //   deep <thought>                                a deep Tink: the thought inside it is <thought>, below
 //   from @<handle>/<thought>/<tink>               a re-tink of <tink> in the thought <thought> below
 //   phone <column> <row>, phone w <px>,           on a phone (under 560 px): its place in a portrait grid,
@@ -72,6 +76,10 @@ export interface BlockCard {
   phone?: { at?: [number, number]; w?: number; size?: number };
   /** A deep Tink: the name of the thought inside it (one of the block's other thoughts). */
   deep?: string;
+  /** In the docs, the page a press on it opens. */
+  link?: string;
+  /** A file of docs/art/ attached to it. */
+  file?: string;
   /** A re-tink: where it came from (a Tink of one of the block's other thoughts). */
   from?: { handle: string; field: string; card: string };
   line: number;
@@ -106,6 +114,8 @@ export interface FieldBlock {
   backdrop?: string;
   /** Show the thought's face over it. */
   face?: boolean;
+  /** Every wire's label shows. */
+  labels?: boolean;
   /** The Tink chosen as the anchor. */
   anchor?: string;
   /** The block's other thoughts, by name (`=== <name>`). */
@@ -144,7 +154,7 @@ function colour(word: string, names: Readonly<Record<string, string>>): string |
   return HEX.test(w) ? w : null;
 }
 
-type Opts = Pick<BlockCard, "color" | "author" | "adopted" | "w" | "at" | "nudge" | "style" | "phone" | "deep" | "from">;
+type Opts = Pick<BlockCard, "color" | "author" | "adopted" | "w" | "at" | "nudge" | "style" | "phone" | "deep" | "from" | "link" | "file">;
 function options(raw: string, line: number, text: () => string): Opts {
   const out: Opts = { color: "paper", author: "user", adopted: false };
   const st: TextStyle = {};
@@ -175,6 +185,8 @@ function options(raw: string, line: number, text: () => string): Opts {
     else if (k === "phone" && words.length === 3 && v === "w" && /^\d{2,3}$/.test(words[2]!)) out.phone = { ...out.phone, w: Number(words[2]) };
     else if (k === "phone" && words.length === 3 && v === "size" && REACHABLE_SIZES.includes(Number(words[2]))) out.phone = { ...out.phone, size: Number(words[2]) };
     else if (k === "deep" && words.length === 2 && NAME.test(v!)) out.deep = v;
+    else if (k === "link" && words.length === 2 && NAME.test(v!)) out.link = v;
+    else if (k === "file" && words.length === 2 && /^[a-z0-9-]+\.(svg|png|jpe?g|webp|gif)$/.test(v!)) out.file = v;
     else if (k === "from" && words.length === 2 && /^@[a-z0-9][a-z0-9-]{1,30}\/[a-z0-9][a-z0-9-]{0,39}\/[a-z0-9][a-z0-9-]{0,39}$/.test(v!)) {
       const [hh, ff, cc] = v!.slice(1).split("/");
       out.from = { handle: hh!, field: ff!, card: cc! };
@@ -266,6 +278,8 @@ function parseOne(lines: string[], first: number): FieldBlock {
       out.title = m[1]!.trim();
     } else if (l === "face") {
       out.face = true;
+    } else if (l === "labels") {
+      out.labels = true;
     } else if ((m = /^anchor ([a-z0-9][a-z0-9-]*)$/.exec(l))) {
       out.anchor = m[1]!;
     } else if ((m = /^backdrop ([#a-z0-9]+)$/i.exec(l))) {
@@ -405,6 +419,13 @@ export function layoutBlock(
 }
 
 // ---------------------------------------------------------------- drawings
+/** A picture of the docs' own (docs/art/<name>), attached as an upload would be; its asset id (docs-art-<name>) says where it lives. */
+export function artAttachment(name: string): { assetId: string; name: string; mimeType: string; sizeBytes: number; kind: "image" } {
+  const ext = name.split(".").pop()!.toLowerCase();
+  const mime = ext === "svg" ? "image/svg+xml" : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : `image/${ext}`;
+  return { assetId: `docs-art-${name}`, name, mimeType: mime, sizeBytes: 0, kind: "image" };
+}
+
 /** A small steady random (the same drawing every time for the same line). */
 function rng(seed: string): () => number {
   let h = 2166136261;
@@ -550,6 +571,7 @@ export function blockToFieldFile(
         meta: {
           ...(styleOf(c) ? { textStyle: styleOf(c) } : {}), ...(c.w || (opts.narrow && c.phone?.w) ? { userResized: true } : {}),
           ...(c.deep ? { deep: c.deep } : {}),
+          ...(c.file ? { attachments: [artAttachment(c.file)] } : {}),
           ...(c.from ? { provenance: { originHandle: c.from.handle, originField: c.from.field, originCardId: c.from.card, forkedFromHandle: c.from.handle } } : {}),
         },
       };

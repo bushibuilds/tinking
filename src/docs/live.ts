@@ -57,6 +57,8 @@ const EXTRA = `
 .tk-root .tk-back{cursor:pointer;min-height:44px;top:6px}
 .tk-root .tk-back:not([hidden])+.tk-face{left:auto;right:10px}
 .tk-root [hidden]{display:none !important}
+.tk-root .field-card.tk-link{cursor:pointer}
+.tk-root .field-card.tk-link:hover{box-shadow:0 0 0 2px var(--text-secondary), var(--shadow-card)}
 .tk-root .field-card.tk-dragging{cursor:grabbing;box-shadow:0 10px 30px rgba(0,0,0,.35)}
 .tk-root .fw-port,.tk-root .resize-handle,.tk-root .resize-edge,.tk-root .card-actions-bar{display:none !important}
 `;
@@ -198,7 +200,7 @@ export async function mount(fig: HTMLElement): Promise<void> {
   const live: Live = {
     fig, frame, host, root, view, world, boxLayer, wireLayer, inkLayer, cardLayer, pop, ta, hint, say,
     dom: useRetainedDom(), index: new ClientSpatialIndex(), heights: new Map(), block, src, field: id,
-    snap: enrichWithRuntime(store, id), narrow, widthOf, editing: null, before: "", timer: null,
+    snap: snapOf(id), narrow, widthOf, editing: null, before: "", timer: null,
     handlers: null as unknown as RenderHandlers, fitted: null,
     grow: Math.max(1, Number(fig.dataset.grow) || 1), placed: new Map(), strokes: [],
     whole: block, path: [], moved: new Map(), dragging: false, back, face, anchorBtn,
@@ -247,6 +249,9 @@ export async function mount(fig: HTMLElement): Promise<void> {
   cardLayer.addEventListener("click", (e) => {
     if (live.dragging || cardLayer.dataset.dragged) { delete cardLayer.dataset.dragged; return; }
     const t = e.target as HTMLElement;
+    // A Tink that names a docs page opens it (the front page's map).
+    const to = linkOf(live, t.closest<HTMLElement>("[data-card-id]")?.dataset.cardId);
+    if (to && !t.closest("button, a, input, textarea, select, summary")) { location.href = to; return; }
     if (t.closest("button, a, input, textarea, select, label, summary, [data-stamp-card]")) return;
     const card = t.closest<HTMLElement>("[data-card-id]");
     if (card) open(live, card.dataset.cardId!);
@@ -255,6 +260,8 @@ export async function mount(fig: HTMLElement): Promise<void> {
     const t = e.target as HTMLElement;
     if ((e.key === "Enter" || e.key === " ") && t.matches("[data-card-id]")) {
       e.preventDefault();
+      const to = linkOf(live, t.dataset.cardId);
+      if (to) { location.href = to; return; }
       open(live, t.dataset.cardId!);
     }
   });
@@ -321,7 +328,8 @@ function handlersFor(l: Live): RenderHandlers {
       const f = card.meta?.provenance?.originField;
       return f && l.whole.inner?.[f] ? () => void enter(l, f) : null;
     },
-    resolveAssetUrl: () => null,
+    // The docs' own pictures (`file <name>` in a block): docs/art/, on this site.
+    resolveAssetUrl: (id) => (id.startsWith("docs-art-") ? here(`${ART}${id.slice(9)}`) : null),
     onToggleTodo: (cardId, lineIndex) => void after(request("app_sync", { action: "toggle_todo", field: l.field, cardId, lineIndex })),
     onAdoptCard: (card) => {
       void after(request("app_adopt_and_arm", { action: "adopt_card", field: l.field, cardId: card.id, expectedText: card.text }));
@@ -364,7 +372,7 @@ function handlersFor(l: Live): RenderHandlers {
 }
 
 function refresh(l: Live): void {
-  l.snap = enrichWithRuntime(store, l.field);
+  l.snap = snapOf(l.field);
   draw(l);
 }
 
@@ -381,8 +389,8 @@ function draw(l: Live): void {
   });
   l.index.rebuild(snap.doc, l.heights);
   // The Tinks of this thought that were re-tinked into another of the block say so ("Re-tinked into 1").
-  const here = l.path[l.path.length - 1];
-  const marks = here ? [l.whole, ...Object.values(l.whole.inner ?? {})].flatMap((b) => b.cards).filter((c) => c.from?.field === here).map((c) => c.from!.card) : [];
+  const inside = l.path[l.path.length - 1];
+  const marks = inside ? [l.whole, ...Object.values(l.whole.inner ?? {})].flatMap((b) => b.cards).filter((c) => c.from?.field === inside).map((c) => c.from!.card) : [];
   for (const id of marks) pathMarks[id] = (pathMarks[id] ?? 0) + 1;
   renderCards(l.cardLayer, state(), l.handlers);
   for (const id of marks) delete pathMarks[id];
@@ -432,6 +440,14 @@ function draw(l: Live): void {
   renderBoxes(l.boxLayer, state(), l.handlers);
   renderWires(l.wireLayer, state(), l.handlers);
   renderFieldInkLayer(l.inkLayer, l.strokes);
+  l.wireLayer.classList.toggle("all", Boolean(l.block.labels));
+  for (const c of l.block.cards) {
+    const el = getMountedCardEl(c.name);
+    if (!el || !c.link) continue;
+    el.classList.add("tk-link");
+    el.setAttribute("role", "link");
+    el.setAttribute("aria-label", `${c.text.split("\n").find((x) => !/^https?:/.test(x)) ?? c.name}: open its page`);
+  }
   // The way back out of a thought entered here, and the thought's face (its anchor), as the app's top bar shows them.
   l.back.hidden = !l.path.length;
   if (l.path.length) l.back.textContent = `← ${titleOf(l, l.path.length - 1)}`;
@@ -440,10 +456,15 @@ function draw(l: Live): void {
   l.anchorBtn.hidden = !showFace;
   if (showFace) {
     const a = anchorOf(snap.doc);
-    const span = h("span", {}, (a?.text ?? "").split("\n")[0]!.slice(0, 60) || "Empty thought");
+    // As the top bar: the anchor's words, or its picture's thumb and its words.
+    const lines = (a?.text ?? "").split("\n").map((x) => x.trim()).filter(Boolean);
+    const art = a?.meta?.attachments?.find((x) => x.assetId.startsWith("docs-art-"));
+    const pic = art ? `${ART}${art.assetId.slice(9)}` : lines.find((x) => /^https?:\/\/\S+\.(?:png|jpe?g|gif|webp|svg|avif)$/i.test(x));
+    const words = lines.find((x) => x !== pic && x !== art?.name);
+    const span = h("span", {}, (words ?? (pic ? "" : "Empty thought")).slice(0, 60));
     const preset = a?.meta?.textStyle?.preset;
     l.face.className = `tk-face${preset ? ` tsp-${preset}` : ""}`;
-    l.face.replaceChildren(span);
+    l.face.replaceChildren(...(pic ? [h("img", { src: here(pic), alt: "", style: "height:22px;width:auto;border-radius:4px" })] : []), span);
   }
   if (l.dragging) return;
   // Fit: the world in world units, scaled down to the frame (up only as far as `grow` allows), centred.
@@ -570,11 +591,33 @@ export function currentFile(fig: HTMLElement): string | null {
   return JSON.stringify({
     ...doc,
     title: l.block.title ?? doc.title,
-    cards: doc.cards.map((c) => ({ ...c, ...(at(c.id) ? { x: at(c.id)!.x, y: at(c.id)!.y, h: at(c.id)!.h } : {}), status: "idle", lastOutput: null, lastRunAt: null, lastError: null })),
+    // A docs picture goes with it as its address, which the app draws (it has no copy of the file).
+    cards: doc.cards.map((c) => ({ ...c, ...artAsWords(c), ...(at(c.id) ? { x: at(c.id)!.x, y: at(c.id)!.y, h: at(c.id)!.h } : {}), status: "idle", lastOutput: null, lastRunAt: null, lastError: null })),
     boxes: l.snap.doc.boxes.map((b) => ({ ...b })),
     ...(l.block.backdrop ? { backdrop: { color: l.block.backdrop } } : {}),
     ...(l.strokes.length ? { strokes: l.strokes } : {}),
   });
+}
+
+/** A Tink with a docs picture attached: the picture's address on its first line, the attachment gone. */
+function artAsWords(c: Card): Partial<Card> {
+  const arts = (c.meta?.attachments ?? []).filter((a) => a.assetId.startsWith("docs-art-"));
+  if (!arts.length) return {};
+  const words = c.text.split("\n").filter((x) => !arts.some((a) => x.trim() === a.name));
+  return { text: [...arts.map((a) => `${ART}${a.assetId.slice(9)}`), ...words].join("\n"), meta: { ...c.meta, attachments: (c.meta?.attachments ?? []).filter((a) => !a.assetId.startsWith("docs-art-")) } };
+}
+
+/** The thought as the engine has it, with the docs' own pictures present (they are on this site, not in the store). */
+function snapOf(field: string): EnrichedFieldSnapshot {
+  const snap = enrichWithRuntime(store, field);
+  for (const c of snap.doc.cards) for (const a of c.meta?.attachments ?? []) if (a.assetId.startsWith("docs-art-")) delete a.missing;
+  return snap;
+}
+
+/** The docs page a Tink names (`link <page>`), as an address. */
+function linkOf(l: Live, id: string | undefined): string | null {
+  const c = id ? l.block.cards.find((x) => x.name === id) : undefined;
+  return c?.link ? `/docs/${c.link}/` : null;
 }
 
 /** The name of the thought at a place on the way in (0: the first, shown on the page). */

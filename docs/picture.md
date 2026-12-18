@@ -13,10 +13,9 @@ A Tink that is a picture, sound or file.
 ```field three-shapes
 # Three shapes
 face
---- shapes (w 300, at 0 0)
-https://tinking.app/docs/art/shapes.svg
---- dice (w 220, at 1 0)
-https://tinking.app/docs/art/dice.svg
+--- shapes (w 300, at 0 0, file shapes.svg)
+shapes.svg
+--- dice (w 220, at 1 0, file dice.svg)
 3 and 4
 --- name (lavender, w 260, at 1 1)
 /ai Name the three shapes, one word each
