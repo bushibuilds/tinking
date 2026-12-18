@@ -205,11 +205,19 @@ async function check(pages, refs) {
         ...b.cards.map((c) => `node ${c.name} "${c.text.split("\n").find((x) => !/^https?:/.test(x)) ?? c.name}"`),
         ...b.wires.map((w) => `edge ${w.from} ${w.to} "${w.label}"`),
         ...b.cards.filter((c) => c.link).map((c) => `click ${c.name} https://tinking.app/docs/${c.link}/`),
+        ...b.boxes.flatMap((x) => {
+          const id = x.title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+          return [`box ${id} "${x.title}" ${x.members.join(",")}`, ...(x.link ? [`click ${id} https://tinking.app/docs/${x.link}/`] : [])];
+        }),
       ]);
       const got = new Set();
+      let sub = null;
       for (const l of mer.text.split("\n").map((x) => x.trim()).filter(Boolean)) {
         let m;
         if (/^flowchart\b/.test(l)) continue;
+        if ((m = /^subgraph ([a-z0-9-]+)\["([^"]*)"\]$/.exec(l))) { sub = { id: m[1], title: m[2], members: [] }; continue; }
+        if (sub && l === "end") { got.add(`box ${sub.id} "${sub.title}" ${sub.members.join(",")}`); sub = null; continue; }
+        if (sub && /^[a-z0-9-]+$/.test(l)) { sub.members.push(l); continue; }
         if ((m = /^([a-z0-9-]+)\["([^"]*)"\]$/.exec(l))) got.add(`node ${m[1]} "${m[2]}"`);
         else if ((m = /^([a-z0-9-]+) -->\|([^|]*)\| ([a-z0-9-]+)$/.exec(l))) got.add(`edge ${m[1]} ${m[3]} "${m[2]}"`);
         else if ((m = /^click ([a-z0-9-]+) "([^"]+)"$/.exec(l))) got.add(`click ${m[1]} ${m[2]}`);

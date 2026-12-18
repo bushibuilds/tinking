@@ -12,96 +12,104 @@ A canvas of plain-text cards called Tinks, and the parts it is made of.
 ```field map
 # Tinking
 labels
---- collective (peach, size 16, w 140, at 0 0, phone 0 0, phone w 104, link collective)
+anchor anchor
+--- collective (strong, size 28, w 170, at 0 0, phone 0 0, phone w 160, link collective)
 Collective
---- share (peach, size 16, w 140, at 1 0, phone 1 0, phone w 104, link share)
+--- share (behind solid, ink white, size 20, w 110, at 1 0, phone 1 0, phone w 160, link share)
 Share
---- computer (lavender, size 16, w 140, at 3 0, phone 2 0, phone w 104, link intelligence)
-Computer and AI
---- anchor (sky, serif, size 24, w 140, at 0 1, phone 0 1, phone w 104, link anchor)
-Anchor
---- thought (sky, size 16, w 140, at 1 1, phone 1 1, phone w 104, link thought)
+--- thought (serif, size 28, w 150, at 2 0, phone 1 1, phone w 160, link thought)
 Thought
---- picture (size 16, w 150, at 2 1, phone 2 1, phone w 104, link picture, file grid.svg)
-Picture
---- style (sky, neon, ink #ff5fa2, size 18, w 140, at 0 2, phone 0 2, phone w 104, link style)
-Style
---- tink (butter, strong, size 22, w 140, at 1 2, phone 1 2, phone w 104, link tink)
+--- computer (typewriter, size 18, w 170, at 5 0, phone 0 1, phone w 160, link intelligence)
+Computer and AI
+--- anchor (serif, size 36, w 150, at 1 1, phone 1 2, phone w 160, link anchor)
+Anchor
+--- tink (size 22, w 120, at 2 1, phone 0 3, phone w 160, link tink)
 Tink
---- kinds (sage, size 16, w 140, at 2 2, phone 2 2, phone w 104, link kinds)
-Kinds
---- trust (sage, size 16, w 140, at 3 2, phone 2 3, phone w 104, link trust)
-Trust
---- box (sky, size 16, w 140, at 0 3, phone 0 3, phone w 104, link box)
-Box
---- wire (sky, size 16, w 140, at 1 3, phone 1 3, phone w 104, link wires)
-Wire
---- deeper (sky, size 16, w 140, at 2 3, phone 0 4, phone w 104, link deeper)
+--- picture (size 16, w 130, at 3 1, phone 1 3, phone w 160, file grid.svg, link picture)
+Picture
+--- data (w 150, at 4 1, phone 0 6, phone w 160, link kinds)
+/data
+| x | n |
+| --- | --- |
+| a | 3 |
+| b | 4 |
+--- style (neon, ink #ff5fa2, size 28, w 120, at 1 2, phone 0 4, phone w 160, link style)
+Style
+--- deeper (size 20, w 120, at 2 2, phone 1 4, phone w 160, deep inside, link deeper)
 Deeper
---- retink (sky, size 16, w 140, at 3 3, phone 1 4, phone w 104, link retink)
+--- retink (size 20, w 200, at 3 2, phone 1 5, phone w 160, from @docs/elsewhere/retink, link retink)
 Re-tink
+--- compute (sage, w 150, at 4 2, phone 1 6, phone w 160, link compute)
+/compute sum n
+--- proposal (sage, by claude, w 150, at 5 2, phone 1 7, phone w 160, link trust)
+/compute count
 ---
-share -> collective "makes public on"
-share -> thought "decides who sees"
-computer -> thought "reads and writes"
-computer -> kinds "runs /ai and /sh"
-anchor -> thought "is the face of"
+box Box: tink, picture (link box)
+share -> collective "public"
+thought -> share "who sees"
+computer -> thought "MCP · CLI"
+thought -> anchor "first Tink"
 thought -> tink "holds"
-thought -> picture "holds"
-style -> tink "changes the look of"
-kinds -> tink "are Tinks that work"
-trust -> kinds "says whose run"
-box -> tink "frames"
-wire -> tink "carries between"
-deeper -> tink "puts a thought in"
-retink -> tink "copies into another"
-draw amber: loop around tink
+tink -> style "its look"
+tink -> deeper "a thought inside"
+tink -> retink "a copy elsewhere"
+data -> compute "Wire"
+data -> proposal "Wire"
+=== inside
+# Deeper
+--- deeper (size 20)
+Deeper
+--- more
+and the thought inside it
+=== elsewhere
+# Elsewhere
+--- retink (size 20)
+Re-tink
 ```
 
 ```mermaid
-flowchart TD
+flowchart LR
   collective["Collective"]
   share["Share"]
+  thought["Thought"]
   computer["Computer and AI"]
   anchor["Anchor"]
-  thought["Thought"]
-  picture["Picture"]
-  style["Style"]
   tink["Tink"]
-  kinds["Kinds"]
-  trust["Trust"]
-  box["Box"]
-  wire["Wire"]
+  picture["Picture"]
+  data["/data"]
+  style["Style"]
   deeper["Deeper"]
   retink["Re-tink"]
-  share -->|makes public on| collective
-  share -->|decides who sees| thought
-  computer -->|reads and writes| thought
-  computer -->|runs /ai and /sh| kinds
-  anchor -->|is the face of| thought
+  compute["/compute sum n"]
+  proposal["/compute count"]
+  subgraph box["Box"]
+    tink
+    picture
+  end
+  share -->|public| collective
+  thought -->|who sees| share
+  computer -->|MCP · CLI| thought
+  thought -->|first Tink| anchor
   thought -->|holds| tink
-  thought -->|holds| picture
-  style -->|changes the look of| tink
-  kinds -->|are Tinks that work| tink
-  trust -->|says whose run| kinds
-  box -->|frames| tink
-  wire -->|carries between| tink
-  deeper -->|puts a thought in| tink
-  retink -->|copies into another| tink
+  tink -->|its look| style
+  tink -->|a thought inside| deeper
+  tink -->|a copy elsewhere| retink
+  data -->|Wire| compute
+  data -->|Wire| proposal
   click collective "https://tinking.app/docs/collective/"
   click share "https://tinking.app/docs/share/"
+  click thought "https://tinking.app/docs/thought/"
   click computer "https://tinking.app/docs/intelligence/"
   click anchor "https://tinking.app/docs/anchor/"
-  click thought "https://tinking.app/docs/thought/"
-  click picture "https://tinking.app/docs/picture/"
-  click style "https://tinking.app/docs/style/"
   click tink "https://tinking.app/docs/tink/"
-  click kinds "https://tinking.app/docs/kinds/"
-  click trust "https://tinking.app/docs/trust/"
-  click box "https://tinking.app/docs/box/"
-  click wire "https://tinking.app/docs/wires/"
+  click picture "https://tinking.app/docs/picture/"
+  click data "https://tinking.app/docs/kinds/"
+  click style "https://tinking.app/docs/style/"
   click deeper "https://tinking.app/docs/deeper/"
   click retink "https://tinking.app/docs/retink/"
+  click compute "https://tinking.app/docs/compute/"
+  click proposal "https://tinking.app/docs/trust/"
+  click box "https://tinking.app/docs/box/"
 ```
 
 <!-- github -->

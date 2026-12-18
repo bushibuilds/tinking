@@ -50,7 +50,8 @@
 //   a -yes-> b             a wire of another kind: flow, context, dep, yes, no, loop, watch
 //   a -loop-> b "max:3"    a wire with a label
 //   a -> b (by claude)     a wire an agent drew (not armed until a person arms it)
-//   box Inputs: a, b       a box titled Inputs around Tinks a and b (a wire may start at Inputs)
+//   box Inputs: a, b       a box titled Inputs around Tinks a and b (a wire may start at Inputs);
+//                          box Inputs: a, b (link box) makes a press on its title open that docs page
 //   draw amber: loop around a      a drawing on the thought (the dock's Sketch): loop around, underline,
 //   draw red: underline a          arrow from a to b, and star, heart, tick, cross or spark by a Tink;
 //   draw blue: arrow from a to b   in one of Sketch's six pens: ink, blue, red, green, amber, purple
@@ -95,6 +96,8 @@ export interface BlockWire {
 export interface BlockBox {
   id: string;
   title: string;
+  /** In the docs, the page a press on its title opens. */
+  link?: string;
   members: string[];
   line: number;
 }
@@ -323,15 +326,16 @@ function parseOne(lines: string[], first: number): FieldBlock {
       inks.push(inkLine(l, n, byName));
       continue;
     }
-    const b = /^box (.+?):\s*(.+)$/.exec(l);
+    const b = /^box (.+?):\s*(.+?)(?:\s+\(link ([a-z0-9][a-z0-9-]*)\))?$/.exec(l);
     if (b) {
       const title = b[1]!.trim();
       const members = b[2]!.split(",").map((s) => s.trim()).filter(Boolean);
+      const blink = b[3];
       for (const x of members) if (!byName.has(x)) throw new FieldBlockError(n, `box "${title}" names "${x}", which is not a Tink here`);
       for (const x of members) if (boxes.some((o) => o.members.includes(x))) throw new FieldBlockError(n, `"${x}" is already in a box`);
       const id = `box-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || boxes.length + 1}`;
       if (boxes.some((o) => o.id === id || o.title === title)) throw new FieldBlockError(n, `two boxes are titled "${title}"`);
-      boxes.push({ id, title, members, line: n });
+      boxes.push({ id, title, members, line: n, ...(blink ? { link: blink } : {}) });
       continue;
     }
     const w = /^(.+?) -(?:([a-z]+)-)?> ([a-z0-9][a-z0-9-]*)(?:\s+"([^"]*)")?(?:\s+\(by ([a-z0-9][a-z0-9._-]*)\))?$/.exec(l);

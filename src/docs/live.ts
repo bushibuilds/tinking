@@ -441,6 +441,18 @@ function draw(l: Live): void {
   renderWires(l.wireLayer, state(), l.handlers);
   renderFieldInkLayer(l.inkLayer, l.strokes);
   l.wireLayer.classList.toggle("all", Boolean(l.block.labels));
+  for (const b of l.block.boxes) {
+    const head = b.link ? l.boxLayer.querySelector<HTMLElement>(`[data-box-drag="${b.id}"]`) : null;
+    if (!head || head.dataset.link) continue;
+    head.dataset.link = b.link!;
+    head.style.cursor = "pointer";
+    head.setAttribute("role", "link");
+    head.tabIndex = 0;
+    head.setAttribute("aria-label", `${b.title}: open its page`);
+    const go = () => { location.href = `/docs/${b.link}/`; };
+    head.addEventListener("click", go);
+    head.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  }
   for (const c of l.block.cards) {
     const el = getMountedCardEl(c.name);
     if (!el || !c.link) continue;
@@ -500,6 +512,8 @@ function draw(l: Live): void {
     Object.assign(svg.style, { left: `${vx}px`, top: `${vy}px`, width: `${vw}px`, height: `${vh}px` });
   }
   l.world.dataset.scale = String(s);
+  // As the app does zoomed out: wire labels keep a readable size (up to 2.5 times), in steps.
+  l.wireLayer.style.setProperty("--bz", String(Math.min(2.5, Math.max(1, Math.round(4 / s) / 4))));
   if (l.editing) place(l);
 }
 
