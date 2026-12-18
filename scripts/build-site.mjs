@@ -1,22 +1,18 @@
 // Builds the browser-only app: <out>/index.html and <out>/sw.js. The canvas with the engine
-// inside the page (Fields kept in the browser), the hello Field embedded, no MCP App code.
+// inside the page (Fields kept in the browser), no MCP App code.
 // Fails if the page is over budget, imports anything from Node, or names a third-party
 // origin. Writes through a temporary folder, so a failed build leaves <out> as it was.
 //
-//   node scripts/build-site.mjs [--out <dir>] [--hello <file>] [--install <file>]
-//                               [--allow-origin <url>]... [--head <file>] [--about <url>]
+//   node scripts/build-site.mjs [--out <dir>] [--install <file>] [--head <file>] [--about <url>]
 //
 //   --out <dir>          where the app goes (default site/public/app)
-//   --hello <file>       the Field a first visit opens on (default site/hello.field.json)
 //   --install <file>     the install lines the Install dialog shows (default site/install.json)
-//   --allow-origin <url> a web address the hello Field may carry as data (a link card's text
-//                        and its stored preview); repeat for more. Default: none
 //   --head <file>        extra lines for the page's <head> (icons, a manifest); when they link
 //                        an icon, the template's inline icon is dropped. Default: none
 //   --about <url>        where "About Tinking" in the Field menu goes (default /)
 //
-// Each flag can also come from the environment: SITE_OUT, SITE_HELLO, SITE_INSTALL,
-// SITE_ALLOW_ORIGINS (space-separated), SITE_HEAD, SITE_ABOUT. Relative paths are read from
+// Each flag can also come from the environment: SITE_OUT, SITE_INSTALL, SITE_HEAD,
+// SITE_ABOUT. Relative paths are read from
 // the current folder. The defaults are small neutral files in this repo (site/), so the
 // build runs on its own.
 //
@@ -33,7 +29,7 @@ import * as zlib from "node:zlib";
 const root = path.resolve(import.meta.dirname, "..");
 // Raised from 150 KB on 2026-12-10 (the page was 186 KB after v0.8.2 to v0.8.5). Keep it a limit: trim before raising again.
 // Raised from 200 KB to 204 KB the same day, for the shared view: reading a published Field, the walk and
-// Make it yours add 5.6 KB, which put the page at 200.9 KB with the website's first-visit Field. Publishing
+// Make it yours add 5.6 KB, which put the page at 200.9 KB with the website's first-visit Field (gone since 0.32). Publishing
 // itself was kept out of the page (dist/publish.js). Where to trim next: that first-visit Field carries about
 // 40 KB of pictures; the harness catalog (10 KB before compression) cannot run in a browser.
 // Raised from 204 on 2026-12-11 for the phone-touch work (0.9.0).
@@ -47,9 +43,7 @@ const BUDGET_BROTLI = 225 * 1024;
 const { values: flags } = parseArgs({
   options: {
     out: { type: "string" },
-    hello: { type: "string" },
     install: { type: "string" },
-    "allow-origin": { type: "string", multiple: true },
     head: { type: "string" },
     about: { type: "string" },
   },
@@ -58,27 +52,17 @@ const { values: flags } = parseArgs({
 const env = process.env;
 const fromCwd = (p) => path.resolve(process.cwd(), p);
 const outDir = flags.out ? fromCwd(flags.out) : env.SITE_OUT ? fromCwd(env.SITE_OUT) : path.join(root, "site/public/app");
-const helloFile = flags.hello ? fromCwd(flags.hello) : env.SITE_HELLO ? fromCwd(env.SITE_HELLO) : path.join(root, "site/hello.field.json");
 const installFile = flags.install ? fromCwd(flags.install) : env.SITE_INSTALL ? fromCwd(env.SITE_INSTALL) : path.join(root, "site/install.json");
 const headFile = flags.head ? fromCwd(flags.head) : env.SITE_HEAD ? fromCwd(env.SITE_HEAD) : null;
-const HELLO_ADDRESSES = flags["allow-origin"] ?? (env.SITE_ALLOW_ORIGINS ? env.SITE_ALLOW_ORIGINS.split(/\s+/).filter(Boolean) : []);
-for (const [what, f] of [["--hello", helloFile], ["--install", installFile], ["--head", headFile]]) {
+for (const [what, f] of [["--install", installFile], ["--head", headFile]]) {
   if (f && !fs.existsSync(f)) {
     console.error(`build-site: ${what} file not found: ${f}`);
     process.exit(1);
   }
 }
-for (const [what, f] of [["--hello", helloFile], ["--install", installFile]]) {
-  if (!f.endsWith(".json")) {
-    console.error(`build-site: ${what} must be a .json file: ${f}`);
-    process.exit(1);
-  }
-}
-for (const u of HELLO_ADDRESSES) {
-  if (!/^https?:\/\/[^\s"\\]+$/.test(u)) {
-    console.error(`build-site: --allow-origin takes one web address, got: ${u}`);
-    process.exit(1);
-  }
+if (!installFile.endsWith(".json")) {
+  console.error(`build-site: --install must be a .json file: ${installFile}`);
+  process.exit(1);
 }
 const about = flags.about ?? env.SITE_ABOUT ?? "/";
 if (!/^(?:\/|https?:\/\/)[^\s"'<>\\]*$/.test(about)) {
@@ -96,8 +80,8 @@ const swap = {
       path.resolve(a.resolveDir, a.path) === hostJs ? { path: path.join(root, "src/engine/host-browser.ts") } : undefined);
     // No MCP host around this page: the MCP App SDK (and zod) stay out.
     build.onResolve({ filter: /^@modelcontextprotocol\/ext-apps$/ }, () => ({ path: path.join(root, "src/ui/mcp-app-none.ts") }));
-    // The hello Field and the install lines: the files given to this build.
-    const given = { [path.join(root, "site/hello.field.json")]: helloFile, [path.join(root, "site/install.json")]: installFile };
+    // The install lines: the file given to this build.
+    const given = { [path.join(root, "site/install.json")]: installFile };
     build.onResolve({ filter: /\.json$/ }, (a) => {
       const to = given[path.resolve(a.resolveDir, a.path)];
       return to ? { path: to } : undefined;
@@ -190,20 +174,7 @@ try {
 } catch { /* an install file that cannot be read is reported where it is used */ }
 const loadable = html.match(/(?:src|href|action)\s*=\s*["']?https?:|url\(\s*["']?https?:|(?:fetch|import|EventSource|WebSocket)\s*\(\s*["'`]https?:/gi) ?? [];
 if (loadable.length) problems.push(`The page would load from another origin: ${loadable.join(", ")}`);
-// The hello Field's link cards may carry web addresses as data (their text and stored
-// previews). Only an address given with --allow-origin may appear, only inside the hello data,
-// and only as often as the hello file has it; anything else still fails below.
-const helloRaw = fs.readFileSync(helloFile, "utf8");
-for (const u of helloRaw.match(/\bhttps?:\/\/[^\s"\\]+/g) ?? []) {
-  if (!HELLO_ADDRESSES.includes(u)) problems.push(`The hello Field names an address that is not on the allow-list: ${u}`);
-}
-let scanned = html;
-for (const u of HELLO_ADDRESSES) {
-  const inHello = helloRaw.split(u).length - 1;
-  const inPage = html.split(u).length - 1;
-  if (inPage !== inHello) problems.push(`${u} appears ${inPage} times in the page and ${inHello} in the hello Field: only the hello data may carry it`);
-  scanned = scanned.split(u).join("");
-}
+const scanned = html;
 const origins = new Set((scanned.match(/\bhttps?:\/\/[a-z0-9.-]+(?::\d+)?/gi) ?? []).map((o) => o.toLowerCase()));
 const foreign = [...origins].filter((o) => !allowed.has(o));
 // The version in it is read from constants.ts, so the page has it as `Tinking/${name} (+https://...`.

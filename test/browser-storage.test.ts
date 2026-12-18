@@ -1,4 +1,4 @@
-// The site build's pieces: the hello Field, importing a Field file, and (on the browser
+// The site build's pieces: importing a Field file, and (on the browser
 // host, dist/test/browser/) the in-page store: same hashes as Node, every write kept in
 // IndexedDB, another tab's write applied. Runs on both hosts.
 import { describe, it } from "node:test";
@@ -7,7 +7,6 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import hello from "../site/hello.field.json";
 import pictures from "./fixtures/pictures.field.json";
 import { LOCAL_MACHINE } from "../src/engine/host.js";
 import { sha256Hex } from "../src/engine/host-browser.js";
@@ -31,57 +30,25 @@ async function withStore(fn: (store: FieldStore, dir: string) => Promise<void> |
   }
 }
 
-async function seedHello(store: FieldStore): Promise<string> {
-  const { id, doc } = store.seedTrustedField(JSON.stringify(hello), "hello");
+/** A small Field of the project's own, read on the trusted path: a table, a sum wired to it, a note in a box. */
+const SAMPLE = {
+  version: 1, name: "plans", title: "Plans",
+  cards: [
+    { id: "fruit", text: "/data\nitem,n\napples,3\npears,5", x: 0, y: 0, author: "user" },
+    { id: "total", text: "/compute sum(n)", x: 320, y: 0, author: "user" },
+    { id: "note", text: "A note", x: 20, y: 220, boxId: "b1", author: "user" },
+  ],
+  boxes: [{ id: "b1", title: "A box", x: 0, y: 200, w: 300, h: 160, color: "sage" }],
+  wires: [{ id: "w1", fromId: "fruit", toId: "total", kind: "flow" }],
+};
+
+async function seedSample(store: FieldStore): Promise<string> {
+  const { id, doc } = store.seedTrustedField(JSON.stringify(SAMPLE), "plans");
   await store.reactToChange(id, { changedCardIds: doc.cards.map((c) => c.id), origin: "edit", cwd: os.tmpdir() });
   return id;
 }
 
 const byId = (store: FieldStore, field: string, id: string) => store.load(field).cards.find((c) => c.id === id)!;
-
-describe("hello Field", () => {
-  it("runs its data, compute and condition on first load; the AI card does not run", async () => {
-    await withStore(async (store) => {
-      const id = await seedHello(store);
-      assert.equal(id, "hello");
-      assert.equal(byId(store, id, "total").lastOutput, 17);
-      assert.equal(byId(store, id, "kinds").status, "ran");
-      // The `?` card says what it decided, in words, with the value it tested.
-      const fruitRows = hello.cards.find((c) => c.id === "fruit")!.text.split("\n").filter((l) => /^\|\s*[a-z]/.test(l) && !/^\|\s*item/.test(l)).length;
-      assert.deepEqual(byId(store, id, "kinds").meta?.decision, { result: true, detail: `count is ${fruitRows}` });
-      assert.equal(byId(store, id, "many").status, "ran");
-      assert.equal(byId(store, id, "few").status, "skipped");
-      assert.notEqual(byId(store, id, "ask").status, "ran");
-      assert.equal(byId(store, id, "ask").lastOutput, null);
-      // It leads with the welcome card, and its boxes are as written.
-      assert.match(hello.cards[0].text, /^\*\*Hello\. This is a thought\.\*\*/);
-      assert.deepEqual(hello.boxes.map((b) => b.title), ["Try it: nothing here uses AI", "Add your AI"]);
-      // Every card is the person's: nothing waits to be adopted.
-      for (const c of store.load(id).cards) assert.equal(computeCardTrust(c, parseCard(c.text)), "owner");
-      // Author-placed: nothing moved when the cards ran.
-      for (const c of store.load(id).cards) {
-        const src = hello.cards.find((x) => x.id === c.id)!;
-        assert.deepEqual([c.x, c.y], [src.x, src.y], c.id);
-      }
-    });
-  });
-
-  it("updates downstream when the table changes, and restores as hello-2", async () => {
-    await withStore(async (store) => {
-      const id = await seedHello(store);
-      const text = byId(store, id, "fruit").text.replace("| pears | 5 |", "| pears | 1 |");
-      assert.notEqual(text, byId(store, id, "fruit").text);
-      await handleAppSync(store, { action: "put_card", field: id, card: { id: "fruit", text } });
-      assert.equal(byId(store, id, "total").lastOutput, 12);
-      const again = await seedHello(store);
-      assert.equal(again, "hello-2");
-      assert.equal(byId(store, again, "total").lastOutput, 17);
-      const snap = (await handleAppSync(store, { action: "get", field: again })) as EnrichedFieldSnapshot;
-      assert.equal(snap.fieldTitles?.["hello-2"], "Hello 2");
-      assert.equal(snap.fieldTitles?.hello, "Hello");
-    });
-  });
-});
 
 describe("a ? card says what it decided", () => {
   it("records No with the tested value, and Yes again when the input changes", async () => {
@@ -105,13 +72,13 @@ describe("a ? card says what it decided", () => {
 describe("importing a Field file", () => {
   it("opens a downloaded Field as a new Field: same cards, wires and boxes, every one a proposal", async () => {
     await withStore(async (store, dir) => {
-      const id = await seedHello(store);
+      const id = await seedSample(store);
       store.putCard(id, { id: "prop", text: "/ai Draft a plan", author: "agent:claude", x: 40, y: 900 });
       const downloaded = JSON.stringify(store.load(id), null, 2);
-      const reply = (await handleAppSync(store, { action: "import_field", field: id, text: downloaded, to: "hello" })) as EnrichedFieldSnapshot & { field: string };
-      assert.equal(reply.field, "hello-2");
+      const reply = (await handleAppSync(store, { action: "import_field", field: id, text: downloaded, to: "plans" })) as EnrichedFieldSnapshot & { field: string };
+      assert.equal(reply.field, "plans-2");
       const a = JSON.parse(downloaded);
-      const b = JSON.parse(String(fs.readFileSync(path.join(dir, "fields", "hello-2.field.json"), "utf8")));
+      const b = JSON.parse(String(fs.readFileSync(path.join(dir, "fields", "plans-2.field.json"), "utf8")));
       const shape = (c: Record<string, unknown>) => [c.id, c.text, c.x, c.y, c.w, c.h, c.color, c.boxId ?? null];
       assert.deepEqual(b.cards.map(shape), a.cards.map(shape));
       assert.deepEqual(b.wires.map((w: Record<string, unknown>) => [w.id, w.fromId, w.toId, w.kind, w.label]), a.wires.map((w: Record<string, unknown>) => [w.id, w.fromId, w.toId, w.kind, w.label]));
@@ -127,7 +94,7 @@ describe("importing a Field file", () => {
       }
       for (const w of b.wires) assert.equal(w.armedHash, null, w.id);
       assert.equal(b.autoDispatchPaused, true);
-      const imported = store.load("hello-2");
+      const imported = store.load("plans-2");
       for (const c of imported.cards) {
         const want = parseCard(c.text).isActionable && !pageStep(c) ? "proposal" : "adopted";
         assert.equal(computeCardTrust(c, parseCard(c.text)), want, c.id);
@@ -600,7 +567,7 @@ describe("browser host", () => {
       dbs: Map<string, { stores: Map<string, Map<string, unknown>> }>;
     };
     await withStore(async (store, dir) => {
-      // A hello Field with embedded pictures (test/fixtures/pictures.field.json).
+      // A bundled Field with embedded pictures (test/fixtures/pictures.field.json).
       store.seedTrustedField(JSON.stringify(pictures), "hello");
       await handleAppSync(store, { action: "create_field", field: "hello", to: "Plans" });
       await handleAppSync(store, { action: "put_card", field: "plans", card: { id: "p", text: "One" } });
@@ -616,8 +583,8 @@ describe("browser host", () => {
       const kept = walk(dir).filter((p) => !/\/(locks|presence|trash)\//.test(p) && !p.endsWith(".tmp"));
       assert.ok(kept.some((p) => p.endsWith("fields/hello.field.json")));
       assert.ok(kept.some((p) => p.includes("/undo/plans/")), "undo snapshots are kept");
-      // Text files are kept as text; the hello Field's embedded pictures as their exact bytes.
-      assert.ok(kept.some((p) => p.includes("/assets/") && p.endsWith(".webp")), "the hello pictures are kept");
+      // Text files are kept as text; the bundled Field's embedded pictures as their exact bytes.
+      assert.ok(kept.some((p) => p.includes("/assets/") && p.endsWith(".webp")), "the bundled pictures are kept");
       for (const p of kept) {
         const v = idb.get(p);
         if (v instanceof Uint8Array) assert.deepEqual(new Uint8Array(v), new Uint8Array(fs.readFileSync(p) as unknown as Uint8Array), p);

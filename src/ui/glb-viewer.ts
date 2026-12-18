@@ -571,7 +571,7 @@ export function renderGlbModelSegment(
   if (cardId) {
     badge.dataset.cardDrag = cardId;
     badge.textContent = `⠿ 3D · ${cleanName}`;
-    badge.title = "Drag to move the 3D model";
+    badge.title = "Move";
   } else {
     badge.textContent = `3D · ${cleanName}`;
   }
@@ -579,7 +579,7 @@ export function renderGlbModelSegment(
   spinBtn.type = "button";
   spinBtn.className = "fw-glb-spin-btn active";
   spinBtn.textContent = "⟳ Spin";
-  spinBtn.title = "Toggle turntable spin (drag model to orbit)";
+  spinBtn.title = "Turntable spin";
   hud.append(badge, spinBtn);
   stage.appendChild(hud);
 

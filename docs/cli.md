@@ -51,17 +51,11 @@ Puts the MCP server into an AI tool. `antigravity` (the default), `claude-code` 
 
 Starts the whole app on your computer, at `http://127.0.0.1:7420` unless you give `--port`. Here `/sh` and AI Tinks can run.
 
-## demo
-
-<!-- cli: demo -->
-
-Puts the showcase thought into `--field` (default `main`).
-
 ## run
 
 <!-- cli: run -->
 
-Runs a thought from the terminal and prints what happened: what ran, what is blocked waiting for Adopt, open asks (`Pending asks (n):`), and AI steps that are ready. `--target <card id>` runs from one Tink (it works, though the help does not list it). It runs `/sh` Tinks even on a thought whose automatic runs are paused: you typed it.
+Runs a thought (`--field`, default `main`) from the terminal and prints what happened: what ran, what is blocked waiting for Adopt, open asks (`Pending asks (n):`), and AI steps that are ready. `--target <card id>` runs from one Tink (it works, though the help does not list it). It runs `/sh` Tinks even on a thought whose automatic runs are paused: you typed it.
 
 `--adopt-all` adopts every proposal and arms every wire first. Use it only on a thought whose every Tink you have read.
 

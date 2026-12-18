@@ -80,7 +80,7 @@ Use a card that runs only where the Field already has them or the person asks. O
 Cards that can run (\`/data\`, \`/compute\`, \`?\`, \`/sh\`, \`/ai\`, \`/chat\`) and wires that you write arrive as
 proposals. They do nothing until the person presses Adopt on the Field. Never try to get around this:
 write the cards, say what you proposed, and let the person adopt. You cannot rename or delete a Field;
-ask the person to do it from the Field menu. A new Field made from the demo starts with auto-run paused.
+ask the person to do it from the Field menu.
 
 ## When you are the one answering a card
 If your prompt says you are answering on a card, your reply is not shown on that card: it is laid on

@@ -94,7 +94,6 @@ function printHelp(): void {
     `  ${BRAND} [mcp] [--data-dir <dir>] [--harness <name>] [--agent-name <label>]`,
     `  ${BRAND} install [antigravity|claude-code|cursor|windsurf|claude-desktop|gemini-cli|codex|all] [--print] [--data-dir <dir>]`,
     `  ${BRAND} web [--port 7420] [--data-dir <dir>]`,
-    `  ${BRAND} demo [--field main] [--data-dir <dir>]`,
     `  ${BRAND} run [--field main] [--data-dir <dir>] [--adopt-all]`,
     `  ${BRAND} open <file.field.json | link> [--port 7420] [--data-dir <dir>]   Import a Field file or a shared link as a new Field`,
     `  ${BRAND} login [--name <name or e-mail>] [--api <origin>] [--data-dir <dir>]   Sign in with your name and password (asked here, not shown)`,
@@ -117,7 +116,6 @@ function printHelp(): void {
     `  ${BRAND} install antigravity     Install self-contained plugin into Antigravity`,
     `  ${BRAND} install claude-code     Merge ${BRAND} into .mcp.json`,
     `  ${BRAND} web --port 7420         Launch local spatial canvas in your browser`,
-    `  ${BRAND} demo && ${BRAND} run      Seed and execute the showcase field`,
   ];
   console.log(lines.join("\n"));
 }
@@ -240,16 +238,6 @@ async function main(): Promise<void> {
       };
       process.once("SIGINT", shutdown);
       process.once("SIGTERM", shutdown);
-      return;
-    }
-
-    case "demo": {
-      const fieldName = getStringFlag(parsed.flags, "field") ?? "main";
-      const store = new FieldStore(dataDir);
-      const doc = store.seedDemo(fieldName);
-      console.log(
-        `Seeded demo field "${fieldName}" in ${dataDir} (${doc.cards.length} cards, ${doc.boxes.length} boxes, ${doc.wires.length} wires).`,
-      );
       return;
     }
 

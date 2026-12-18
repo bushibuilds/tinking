@@ -1314,7 +1314,7 @@ describe("Round 6b: tools that are not for reading carry nothing that is held ba
       store.forkOutputToCard("film", "old");
       const s = await agentSession(store, dir);
       const answers = [
-        await s.raw("field_open", { field: "film", seedIfEmpty: false }),
+        await s.raw("field_open", { field: "film" }),
         await s.raw("field_agents", { field: "film" }),
         await s.raw("field_tidy", { field: "film" }),
         await s.raw("field_backdrop", { field: "film", backdrop: "sky" }),
@@ -1594,7 +1594,7 @@ describe("Round 6c: a client that shows the page is raised by what its page can 
       const store = new FieldStore(dir);
       store.batch("f", { author: "user", cards: [{ id: "n", text: "a clean note" }] });
       const s = await agentSession(store, dir, { page: true });
-      await s.call("field_open", { field: "f", seedIfEmpty: false });
+      await s.call("field_open", { field: "f" });
       await s.call("field_put_card", { field: "f", id: "w1", text: "before" });
       assert.equal(card(store.load("f"), "w1").meta?.textOrigin, "model");
       store.batch("f", { author: "user", cards: [{ id: "sh", text: SH, x: 3000, y: 0 }] });

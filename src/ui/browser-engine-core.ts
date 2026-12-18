@@ -29,8 +29,6 @@ const SAFE_TYPES = new Set([
 ]);
 
 export interface BrowserEngineOptions {
-  /** The bundled hello Field (the project's own file: its cards keep their authors and run). */
-  hello?: string;
   dataDir?: string;
   /** IndexedDB database name. */
   storeName?: string;
@@ -73,14 +71,6 @@ export function createBrowserEngine(opts: BrowserEngineOptions = {}): BrowserEng
     return run;
   };
 
-  /** A fresh hello Field (`hello`, `hello-2`, ...) with its data, compute and conditions run. */
-  const seedHello = async (): Promise<string> => {
-    if (!opts.hello) throw new Error("No hello thought in this build.");
-    const { id, doc } = store.seedTrustedField(opts.hello, "hello");
-    await store.reactToChange(id, { changedCardIds: doc.cards.map((c) => c.id), origin: "edit", cwd: "/" });
-    return id;
-  };
-
   const ready = (async () => {
     try {
       bstore = await openBrowserStore({
@@ -112,9 +102,6 @@ export function createBrowserEngine(opts: BrowserEngineOptions = {}): BrowserEng
       });
       if (opts.leave(docs)) return new Promise<void>(() => {});
     }
-    await enqueue(async () => {
-      if (store.listFields().length === 0 && opts.hello) await guarded(seedHello);
-    });
   })();
 
   /**
@@ -144,7 +131,7 @@ export function createBrowserEngine(opts: BrowserEngineOptions = {}): BrowserEng
       askedPersist = true;
       void (globalThis as { navigator?: Navigator }).navigator?.storage?.persist?.().catch(() => {});
     }
-    return handlePageRequest(store, tool, body, { dataDir, seedHello });
+    return handlePageRequest(store, tool, body, { dataDir });
   }
 
   return {
@@ -157,7 +144,7 @@ export function createBrowserEngine(opts: BrowserEngineOptions = {}): BrowserEng
     defaultField(preferred) {
       const fields = store.listFields();
       if (preferred && fields.includes(preferred)) return preferred;
-      return fields.includes("hello") ? "hello" : (fields[0] ?? "main");
+      return fields[0] ?? "main";
     },
     assetUrl(assetId) {
       const hit = assetUrls.get(assetId);

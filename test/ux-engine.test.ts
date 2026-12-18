@@ -127,14 +127,6 @@ describe("1. Unknown commands never dispatch", () => {
     }
   });
 
-  it("the demo Field uses /ai [role=reviewer]", async () => {
-    await withTemp((store) => {
-      const doc = store.seedDemo("demo");
-      const rev = card(doc, "c_reviewer");
-      assert.equal(parseCard(rev.text).kind, "agent");
-      assert.equal(parseCard(rev.text).role, "reviewer");
-    });
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -612,21 +604,20 @@ describe("7. /ask with no options takes a typed answer", () => {
 });
 
 // ---------------------------------------------------------------------------
-describe("8. Demo into a new Field", () => {
-  it("load_demo asNewField creates demo, demo-2 and never overwrites the current Field", async () => {
+describe("8. No demo (no training)", () => {
+  it("load_demo and seed_demo are refused, and nothing is made", async () => {
     await withTemp(async (store, supervisor, dir) => {
       store.putCard("main", { id: "mine", text: "my work", author: "user" });
-      const first = snapshotOf(await handleAppSync(store, { action: "load_demo", field: "main", asNewField: true }, { cwd: dir, supervisor }));
-      assert.equal(first.field, "demo");
-      const second = snapshotOf(await handleAppSync(store, { action: "load_demo", field: "main", asNewField: true }, { cwd: dir, supervisor }));
-      assert.equal(second.field, "demo-2");
-      assert.ok(second.doc.cards.some((c) => c.id === "c_reviewer"));
-      const main = store.loadReadOnly("main");
-      assert.equal(main.cards.length, 1);
-      assert.equal(card(main, "mine").text, "my work");
+      for (const action of ["load_demo", "seed_demo", "restore_hello"]) {
+        await assert.rejects(handleAppSync(store, { action, field: "main", asNewField: true } as never, { cwd: dir, supervisor }), /Unknown app_sync action/, action);
+      }
+      assert.deepEqual(store.listFields(), ["main"]);
+      assert.equal(store.loadReadOnly("main").cards.length, 1);
+      assert.equal("seedDemo" in store || "loadDemoAsNewField" in store, false, "the store has no demo");
     });
   });
 });
+
 
 // ---------------------------------------------------------------------------
 describe("9. set_box and snapshot.costUsd", () => {

@@ -942,7 +942,7 @@ export async function tryUnfurlSpecialUrl(
   // ---- 7. Shared iCloud Apple Notes Links (icloud.com/notes/<token>) ----
   if (host === "icloud.com" && parts[0] === "notes" && parts[1]) {
     let title = "Shared Apple Note";
-    let desc = "Shared iCloud Apple Note — click Open in Notes ↗ to view or edit.";
+    let desc = "Shared iCloud Apple Note";
     let readableText: string | undefined;
     const html = await deps.fetchText(rawUrl, "text/html");
     if (html) {

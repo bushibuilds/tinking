@@ -404,8 +404,8 @@ describe("0.20.1's fixes, in a browser", { skip: BROWSER ? false : "no Chromium-
     let U = "";
     const load = async (before: string | null) => {
       if (before === null) {
-        // The hello thought by its name (the bare /app/ of a browser that keeps nothing goes to the Collective).
-        await send("Page.navigate", { url: `${ORIGIN}/app/?field=hello` });
+        // A fresh browser's empty thought by its name (the bare /app/ of a browser that keeps nothing goes to the Collective).
+        await send("Page.navigate", { url: `${ORIGIN}/app/?field=main` });
         await until(`document.readyState === "complete" && !!document.getElementById("tinking-version")`, "the page");
         return;
       }

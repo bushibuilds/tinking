@@ -18877,7 +18877,7 @@ import * as path8 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.32.1";
+var VERSION = "0.33.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -21132,7 +21132,7 @@ ${selftext}` : title;
   }
   if (host === "icloud.com" && parts[0] === "notes" && parts[1]) {
     let title = "Shared Apple Note";
-    let desc = "Shared iCloud Apple Note \u2014 click Open in Notes \u2197 to view or edit.";
+    let desc = "Shared iCloud Apple Note";
     let readableText;
     const html = await deps.fetchText(rawUrl, "text/html");
     if (html) {
@@ -21775,7 +21775,7 @@ async function fetchWithSafeRedirects(rawUrl, fetchFn, opts) {
       signal: opts.signal ?? AbortSignal.timeout(1e4),
       headers: {
         "User-Agent": USER_AGENT,
-        Accept: "text/html,application/xhtml+xml,application/pdf,image/*,video/*,*/*;q=0.8"
+        Accept: opts.accept ?? "text/html,application/xhtml+xml,application/pdf,image/*,video/*,*/*;q=0.8"
       }
     });
     if (response.status >= 300 && response.status < 400) {
@@ -21962,14 +21962,10 @@ var unfurlUrl = false ? async () => {
     cacheVideo: cacheRemoteVideo,
     fetchText: async (targetUrl, accept) => {
       try {
-        await assertSafeUrl(targetUrl, safeOpts);
-        const res = await fetchFn(targetUrl, {
-          redirect: "follow",
+        const { response: res } = await fetchWithSafeRedirects(targetUrl, fetchFn, {
+          ...safeOpts,
           signal: AbortSignal.timeout(9e3),
-          headers: {
-            "User-Agent": USER_AGENT,
-            Accept: accept || "application/json,text/xml,text/plain,*/*;q=0.8"
-          }
+          accept: accept || "application/json,text/xml,text/plain,*/*;q=0.8"
         });
         if (!res.ok) return null;
         const buf = await readResponseBufferWithLimit(res, MAX_HTML_UNFURL_BYTES, true);
@@ -23330,13 +23326,15 @@ function buildClaudeInvocation(params) {
   return { args, stdin: `${JSON.stringify(message)}
 ` };
 }
+var AGY_REFUSED = "Antigravity cannot be run without its tools, and this Tink reads words you did not write. Use Claude Code or Codex for it, or adopt and edit those words first.";
 function buildCodexArgs(params) {
   if (params.sessionId && !isSafeSessionId(params.sessionId)) {
     throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
   }
   const images = [];
   for (const pic of params.pictures ?? []) images.push("--image", pic.filePath);
-  return params.resumed && params.sessionId ? ["exec", "resume", params.sessionId, "--model", params.model, ...images, "--", params.prompt] : ["exec", "--model", params.model, ...images, "--", params.prompt];
+  const shut = params.withholdTools?.length ? ["--sandbox", "read-only", "-c", "sandbox_workspace_write.network_access=false"] : [];
+  return params.resumed && params.sessionId ? ["exec", ...shut, "resume", params.sessionId, "--model", params.model, ...images, "--", params.prompt] : ["exec", ...shut, "--model", params.model, ...images, "--", params.prompt];
 }
 function readClaudeRun(res, streaming, sessionId) {
   const rawOut = res.stdout.trim();
@@ -23757,7 +23755,10 @@ function createBuiltinAdapters() {
       }
     ],
     efforts: ["low", "medium", "high", "xhigh"],
+    // Antigravity has no way to start without its tools: with words the person did not write, it does not start.
+    withheldOnUntrusted: ["all"],
     async run(params) {
+      if (params.withholdTools?.length) throw new Error(AGY_REFUSED);
       const bin = probeBinary("agy");
       if (!bin) {
         throw new Error("Antigravity CLI binary ('agy') not found on PATH.");
@@ -23809,6 +23810,8 @@ function createBuiltinAdapters() {
     ],
     efforts: ["low", "medium", "high"],
     media: { pictures: true, documents: false },
+    // Not tool names: what buildCodexArgs takes away (a read-only sandbox with no network).
+    withheldOnUntrusted: ["write", "network"],
     async run(params) {
       const bin = probeBinary("codex");
       if (!bin) {
@@ -24005,12 +24008,15 @@ function buildDocLookupIndex(doc) {
   }
   return { cardById, boxById, boxTrustedHashById };
 }
+function pageStep(card, p = parseCard(card.text)) {
+  return p.kind === "compute" || p.kind === "condition" || p.kind === "data" && !p.dataFile && !card.meta?.attachments?.length;
+}
 function computeCardTrust(card, parsed) {
   if (card.author === "user") {
     return "owner";
   }
   const p = parsed ?? parseCard(card.text);
-  if (!p.isActionable) {
+  if (!p.isActionable || card.author === "imported" && pageStep(card, p)) {
     return "adopted";
   }
   if (!card.adoptedHash) {
@@ -24058,6 +24064,10 @@ function computeWireTrust(doc, wire, index) {
   }
   if (wire.kind === "context") {
     return "armed";
+  }
+  if (wire.author === "imported" && wire.kind !== "loop") {
+    const to = index ? index.cardById.get(wire.toId) : doc.cards.find((c) => c.id === wire.toId);
+    if (to && to.author === "imported" && pageStep(to)) return "armed";
   }
   if (!wire.armedHash) {
     return "unarmed";
@@ -24668,7 +24678,7 @@ function estimateVisualCardSize(card, parsed) {
     if (p.kind === "ask") {
       h2 += Math.max(2, countAskOptions(card, p)) * 40 + 18;
     }
-    const isProposal = card.author !== "user" && p.isActionable && (!card.adoptedHash || card.adoptedHash !== sha256(card.text));
+    const isProposal = /^(proposal|changed_since_adopted)$/.test(computeCardTrust(card, p));
     if (isProposal || p.kind === "agent") {
       h2 += 38;
     }
@@ -27545,6 +27555,25 @@ ${indent}${fence}`;
 function isStrangersCard(card) {
   return card.author === "imported" && card.adoptedHash !== sha256(card.text);
 }
+function ownOnly(dir) {
+  try {
+    if (LOCAL_MACHINE && (fs.statSync(dir).mode & 63) !== 0) fs.chmodSync(dir, 448);
+  } catch {
+  }
+}
+var STRANGER_WORK = 5e5;
+var STRANGER_STOP = "Too much to work out here. Adopt it to work it out.";
+function guardOf(card, p, work, foreign) {
+  const theirs = isStrangersCard(card) && pageStep(card, p);
+  if (work) return theirs ? (work.patterns = false, work) : work;
+  return theirs ? foreign.g ??= { left: STRANGER_WORK, patterns: false } : null;
+}
+function wireLists(ws) {
+  const into = /* @__PURE__ */ new Map(), from = /* @__PURE__ */ new Map(), none = [];
+  const add = (m2, k2, w2) => (m2.get(k2) ?? m2.set(k2, []).get(k2)).push(w2);
+  for (const w2 of ws) add(into, w2.toId, w2), add(from, w2.fromId, w2);
+  return { inOf: (id) => into.get(id) ?? none, outOf: (id) => from.get(id) ?? none };
+}
 function trustLabel(card, parsed) {
   return isStrangersCard(card) ? "imported" : computeCardTrust(card, parsed);
 }
@@ -28844,8 +28873,11 @@ var FieldStore = class {
     this.dataDir = path.resolve(dataDir);
     this.fieldsDir = path.join(this.dataDir, "fields");
     this.undoDir = path.join(this.dataDir, "undo");
-    fs.mkdirSync(this.fieldsDir, { recursive: true });
-    fs.mkdirSync(this.undoDir, { recursive: true });
+    for (const d2 of [this.dataDir, this.fieldsDir, this.undoDir, path.join(this.dataDir, "assets")]) {
+      const made = !fs.existsSync(d2);
+      fs.mkdirSync(d2, { recursive: true, mode: 448 });
+      if (d2 !== this.dataDir || made || path.basename(d2) === ".tinking") ownOnly(d2);
+    }
   }
   getDataDir() {
     return this.dataDir;
@@ -29132,7 +29164,17 @@ var FieldStore = class {
     if (current.title) restored.title = current.title;
     else delete restored.title;
     restored.revision = Math.max(restored.revision ?? 0, current.revision ?? 0);
+    if (current.autoDispatchPaused) restored.autoDispatchPaused = true;
+    else delete restored.autoDispatchPaused;
     return this.asKind("restore", () => this.writeDoc(restored, false, false));
+  }
+  /** The newest undo step's name, or null: who made it is told by the caller (the MCP server's field_undo). */
+  undoTop(fieldName) {
+    try {
+      return fs.readdirSync(this.fieldUndoDir(fieldName)).filter((f3) => f3.endsWith(".json")).sort().at(-1) ?? null;
+    } catch {
+      return null;
+    }
   }
   undo(fieldName) {
     return withFieldLock(this.dataDir, fieldName, () => {
@@ -29922,6 +29964,42 @@ var FieldStore = class {
       return card;
     });
   }
+  /**
+   * Adopt all, as one change: every Tink waiting for Adopt and every page step from a file or a link, then every
+   * wire not armed. `keep` (Keep it, on a thought from a link or a file): only what stays on the page, its notes
+   * and page steps and the wires into them; a command, an AI Tink, a table read from a file and a note naming a
+   * web address keep their own Adopt.
+   * Gives the ids of the Tinks that changed or that a newly armed wire points at.
+   */
+  adoptAll(fieldName, keep = false) {
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const changed = [];
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const outside = (c, p = parseCard(c.text)) => p.isActionable && !pageStep(c, p);
+      for (const c of doc.cards) {
+        const p = parseCard(c.text);
+        const t = computeCardTrust(c, p);
+        const theirs = isStrangersCard(c) && (pageStep(c, p) || keep && !p.isActionable && !/https?:\/\//i.test(c.text));
+        if (!(t === "proposal" || t === "changed_since_adopted" || theirs) || keep && outside(c, p)) continue;
+        c.adoptedHash = sha256(c.text);
+        if (c.status === "blocked_trust") c.status = "idle";
+        c.updatedAt = now;
+        changed.push(c.id);
+      }
+      const index = buildDocLookupIndex(doc);
+      for (const w2 of doc.wires) {
+        const t = computeWireTrust(doc, w2, index);
+        if (t !== "unarmed" && t !== "disarmed_by_change") continue;
+        const to = index.cardById.get(w2.toId);
+        if (keep && (!to || outside(to))) continue;
+        w2.armedHash = fingerprintWire(doc, w2, index);
+        changed.push(w2.toId);
+      }
+      if (changed.length) this.save(doc, true);
+      return changed;
+    });
+  }
   armWire(fieldName, wireId) {
     return withFieldLock(this.dataDir, fieldName, () => {
       const doc = this.load(fieldName);
@@ -30445,10 +30523,11 @@ ${preview}`;
     if (opts.targetId && cardMap.has(opts.targetId)) {
       const queue = [opts.targetId];
       activeIds.add(opts.targetId);
-      while (queue.length > 0) {
-        const cur = queue.shift();
-        for (const w2 of doc.wires) {
-          if (w2.toId === cur && w2.kind !== "context" && w2.kind !== "watch" && cardMap.has(w2.fromId) && !activeIds.has(w2.fromId)) {
+      const { inOf: wiresInto } = wireLists(doc.wires);
+      for (let qi = 0; qi < queue.length; qi++) {
+        const cur = queue[qi];
+        for (const w2 of wiresInto(cur)) {
+          if (w2.kind !== "context" && w2.kind !== "watch" && cardMap.has(w2.fromId) && !activeIds.has(w2.fromId)) {
             activeIds.add(w2.fromId);
             queue.push(w2.fromId);
           }
@@ -30522,7 +30601,9 @@ ${preview}`;
     const inputTargets = /* @__PURE__ */ new Set();
     const bounds = workBounds();
     const work = bounds ? { left: bounds.maxWork, patterns: true } : null;
+    const foreign = {};
     const armedSet = new Set(armedWires);
+    const { inOf, outOf: outOf2 } = wireLists(armedWires);
     for (const w2 of doc.wires) {
       if (isInputWireKind(w2.kind) && (w2.kind === "watch" || armedSet.has(w2))) inputTargets.add(w2.toId);
     }
@@ -30532,7 +30613,7 @@ ${preview}`;
         const parsed = parsedMap.get(id);
         if (parsed.kind === "condition" && card.status === "ran") {
           const condResult = typeof card.lastOutput === "boolean" ? card.lastOutput : evaluatePredicate(parsed.body, buildConditionCtx(card.lastOutput, card));
-          const outWires = armedWires.filter((w2) => w2.fromId === card.id);
+          const outWires = outOf2(card.id);
           const hasYes = outWires.some((w2) => w2.kind === "yes");
           for (const w2 of outWires) {
             if (w2.kind === "yes") {
@@ -30557,13 +30638,13 @@ ${preview}`;
           const parsed = parsedMap.get(id);
           if (parsed.kind === "result") continue;
           if (card.status !== "idle") continue;
-          const incomingExec = armedWires.filter(
-            (w2) => w2.toId === id && (w2.kind === "flow" || w2.kind === "yes" || w2.kind === "no") && activeIds.has(w2.fromId)
+          const incomingExec = inOf(id).filter(
+            (w2) => (w2.kind === "flow" || w2.kind === "yes" || w2.kind === "no") && activeIds.has(w2.fromId)
           );
           if (incomingExec.length > 0 && incomingExec.every((w2) => disabledWireIds.has(w2.id))) {
             card.status = "skipped";
-            for (const ow of armedWires) {
-              if (ow.fromId === id && ow.kind !== "loop") {
+            for (const ow of outOf2(id)) {
+              if (ow.kind !== "loop") {
                 disabledWireIds.add(ow.id);
               }
             }
@@ -30586,8 +30667,8 @@ ${preview}`;
         if (parsed.kind === "result") continue;
         if (card.status !== "idle" && card.status !== "waiting_dep") continue;
         if (noticed.has(id)) continue;
-        const depWires = armedWires.filter(
-          (w2) => w2.toId === id && w2.kind === "dep" && activeIds.has(w2.fromId)
+        const depWires = inOf(id).filter(
+          (w2) => w2.kind === "dep" && activeIds.has(w2.fromId)
         );
         let depBlocked = false;
         for (const dw of depWires) {
@@ -30614,8 +30695,8 @@ ${preview}`;
           }
           continue;
         }
-        const incomingFlow = armedWires.filter(
-          (w2) => w2.toId === id && (w2.kind === "flow" || w2.kind === "yes" || w2.kind === "no") && !disabledWireIds.has(w2.id) && activeIds.has(w2.fromId)
+        const incomingFlow = inOf(id).filter(
+          (w2) => (w2.kind === "flow" || w2.kind === "yes" || w2.kind === "no") && !disabledWireIds.has(w2.id) && activeIds.has(w2.fromId)
         );
         const allUpstreamRan = incomingFlow.every((w2) => {
           const src = cardMap.get(w2.fromId);
@@ -30632,8 +30713,8 @@ ${preview}`;
       for (const card of runnable) {
         const parsed = parsedMap.get(card.id);
         const stepStart = Date.now();
-        const incomingFlow = armedWires.filter(
-          (w2) => w2.toId === card.id && (w2.kind === "flow" || w2.kind === "yes" || w2.kind === "no") && !disabledWireIds.has(w2.id) && activeIds.has(w2.fromId)
+        const incomingFlow = inOf(card.id).filter(
+          (w2) => (w2.kind === "flow" || w2.kind === "yes" || w2.kind === "no") && !disabledWireIds.has(w2.id) && activeIds.has(w2.fromId)
         );
         const inputs = [];
         const inputCards = [];
@@ -30647,8 +30728,8 @@ ${preview}`;
         if (loopFeedback.has(card.id)) {
           inputs.push(loopFeedback.get(card.id));
           loopFeedback.delete(card.id);
-          for (const w2 of armedWires) {
-            const src = w2.kind === "loop" && w2.toId === card.id ? cardMap.get(w2.fromId) : void 0;
+          for (const w2 of inOf(card.id)) {
+            const src = w2.kind === "loop" ? cardMap.get(w2.fromId) : void 0;
             if (src) inputCards.push(src);
           }
         }
@@ -30668,7 +30749,9 @@ ${preview}`;
         const now = (/* @__PURE__ */ new Date()).toISOString();
         const outputBefore = card.lastOutput;
         const ranBefore = card.lastRunAt;
-        const prevGuard = work ? setWorkGuard(work) : void 0;
+        if (work) work.patterns = true;
+        const g = guardOf(card, parsed, work, foreign);
+        const prevGuard = g ? setWorkGuard(g) : void 0;
         try {
           spendWork(TINK_WORK);
           switch (parsed.kind) {
@@ -30745,7 +30828,7 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
               card.meta = { ...card.meta ?? {}, decision: conditionDecision(parsed.body, condCtx, result) };
               card.status = "ran";
               card.lastRunAt = now;
-              const outWires = armedWires.filter((w2) => w2.fromId === card.id);
+              const outWires = outOf2(card.id);
               const hasYes = outWires.some((w2) => w2.kind === "yes");
               for (const w2 of outWires) {
                 if (w2.kind === "yes") {
@@ -30810,8 +30893,8 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
             }
             case "agent": {
               card.status = "ready";
-              const incomingLoop = armedWires.find(
-                (w2) => w2.kind === "loop" && w2.toId === card.id
+              const incomingLoop = inOf(card.id).find(
+                (w2) => w2.kind === "loop"
               );
               const loopIter = Math.max(
                 incomingLoop ? loopCounts.get(incomingLoop.id) ?? 1 : 1,
@@ -30828,13 +30911,14 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
             default:
               break;
           }
-          if (work && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
+          if (g && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
         } catch (err) {
           card.status = "error";
-          if (work && err instanceof WorkStopped && err.reason === "budget") card.lastOutput = null;
-          card.lastError = work && err instanceof WorkStopped && err.reason === "budget" ? bounds.stopNote : err instanceof Error ? err.message : String(err);
+          const spent = g && err instanceof WorkStopped && err.reason === "budget";
+          if (spent) card.lastOutput = null;
+          card.lastError = spent ? g === work ? bounds.stopNote : STRANGER_STOP : err instanceof Error ? err.message : String(err);
         } finally {
-          if (work) setWorkGuard(prevGuard ?? null);
+          if (g) setWorkGuard(prevGuard ?? null);
         }
         if (card.lastOutput !== outputBefore || card.lastRunAt !== ranBefore) {
           markFinishedStep(card, parsed.kind, inputCards);
@@ -30870,8 +30954,8 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
           durationMs
         });
         if (card.status === "ran") {
-          const outLoops = armedWires.filter(
-            (w2) => w2.fromId === card.id && w2.kind === "loop"
+          const outLoops = outOf2(card.id).filter(
+            (w2) => w2.kind === "loop"
           );
           let looped = false;
           for (const lw of outLoops) {
@@ -30901,8 +30985,8 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
                   nc.status = "idle";
                   recordedPendingAgents.delete(nid);
                 }
-                for (const ow of armedWires) {
-                  if (ow.fromId === nid && ow.kind !== "loop") {
+                for (const ow of outOf2(nid)) {
+                  if (ow.kind !== "loop") {
                     disabledWireIds.delete(ow.id);
                   }
                 }
@@ -30984,7 +31068,7 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
         if (w2.kind === "loop") return false;
         if (w2.author === "user") return true;
         if (w2.kind === "context" && !opts.pure) return true;
-        if (!w2.armedHash) return false;
+        if (!w2.armedHash && w2.author !== "imported") return false;
         const cached2 = wireArmedCache.get(w2.id);
         if (cached2 !== void 0) return cached2;
         wireIndex ??= buildDocLookupIndex(ro);
@@ -31020,8 +31104,8 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
           }
         }
       }
-      while (bfsQueue.length > 0) {
-        const curId = bfsQueue.shift();
+      for (let qi = 0; qi < bfsQueue.length; qi++) {
+        const curId = bfsQueue[qi];
         const curIdx = roCardIdx.get(curId);
         const curCard = curIdx !== void 0 ? ro.cards[curIdx] : void 0;
         const sourceIds = curCard?.boxId ? [curId, curCard.boxId] : [curId];
@@ -31073,6 +31157,7 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
         }
       }
       const armedWires = [...coneWireSet];
+      const { inOf, outOf: outOf2 } = wireLists(armedWires);
       const parsedMap = /* @__PURE__ */ new Map();
       const ensureParsed = (cid) => {
         let p = parsedMap.get(cid);
@@ -31108,8 +31193,8 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
         if (deg === 0) kahnQ.push(id);
       }
       const inTopo = new Set(kahnQ);
-      while (kahnQ.length > 0) {
-        const u2 = kahnQ.shift();
+      for (let qi = 0; qi < kahnQ.length; qi++) {
+        const u2 = kahnQ[qi];
         topoOrder.push(u2);
         for (const v2 of outMap.get(u2) ?? []) {
           const nextDeg = (inDeg.get(v2) ?? 1) - 1;
@@ -31125,6 +31210,8 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
       }
       const disabledWireIds = /* @__PURE__ */ new Set();
       let mutated = false;
+      const foreign = {};
+      const spentOn = /* @__PURE__ */ new Set();
       const pure = opts.pure;
       const held = /* @__PURE__ */ new Set();
       let pureSteps = 0;
@@ -31138,7 +31225,7 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
           const rp = parsedMap.get(rid);
           const works = rp.kind === "compute" || rp.kind === "condition" || rp.kind === "data" && !rp.dataFile;
           if (!works || held.has(rid)) continue;
-          if (pure && armedWires.some((w2) => w2.toId === rid && held.has(w2.fromId))) continue;
+          if (pure && inOf(rid).some((w2) => held.has(w2.fromId))) continue;
           const rc = cardMap.get(rid);
           setCardNotice(rc, note);
           updatedCardIds.push(rc.id);
@@ -31151,8 +31238,23 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
         const card = cardMap.get(id);
         const parsed = parsedMap.get(id);
         if (parsed.kind === "result") continue;
+        if (!work && isStrangersCard(card) && pageStep(card, parsed)) {
+          if (spentOn.has(id)) continue;
+          const fg = foreign.g ??= { left: STRANGER_WORK, patterns: false };
+          if ((fg.left -= TINK_WORK) < 0) {
+            for (let k2 = at; k2 < topoOrder.length; k2++) {
+              const rid = topoOrder[k2], rc = cardMap.get(rid);
+              if (!isStrangersCard(rc) || !pageStep(rc, parsedMap.get(rid))) continue;
+              spentOn.add(rid);
+              setCardNotice(rc, STRANGER_STOP);
+              updatedCardIds.push(rid);
+            }
+            mutated = true;
+            continue;
+          }
+        }
         if (pure) {
-          const after = armedWires.some((w2) => w2.toId === id && held.has(w2.fromId));
+          const after = inOf(id).some((w2) => held.has(w2.fromId));
           const isPure = parsed.kind === "idea" || parsed.kind === "compute" || parsed.kind === "condition" || parsed.kind === "ask" || parsed.kind === "data" && !parsed.dataFile;
           if (after || !isPure) {
             held.add(id);
@@ -31165,7 +31267,7 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
             markNotReached(at + 1, pure.stopNote);
             break;
           }
-          const own = /* @__PURE__ */ ((t) => t === "owner" || t === "adopted")(computeCardTrust(card, parsed));
+          const own = isOwnersCard(card);
           if ((parsed.kind === "compute" || parsed.kind === "condition") && !own && usesPattern(parsed.body)) {
             setCardNotice(card, UNTRUSTED_PATTERN_NOTE);
             held.add(id);
@@ -31182,14 +31284,12 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
           }
           work.patterns = own;
         }
-        const incomingExec = armedWires.filter(
-          (w2) => w2.toId === id && (w2.kind === "flow" || w2.kind === "yes" || w2.kind === "no")
+        const incomingExec = inOf(id).filter(
+          (w2) => w2.kind === "flow" || w2.kind === "yes" || w2.kind === "no"
         );
         if (incomingExec.length > 0 && incomingExec.every((w2) => disabledWireIds.has(w2.id))) {
           card.status = "skipped";
-          for (const ow of armedWires) {
-            if (ow.fromId === id) disabledWireIds.add(ow.id);
-          }
+          for (const ow of outOf2(id)) disabledWireIds.add(ow.id);
           updatedCardIds.push(card.id);
           mutated = true;
           continue;
@@ -31202,8 +31302,8 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
           mutated = true;
           continue;
         }
-        const depWires = armedWires.filter(
-          (w2) => w2.toId === id && w2.kind === "dep"
+        const depWires = inOf(id).filter(
+          (w2) => w2.kind === "dep"
         );
         let depBlocked = false;
         for (const dw of depWires) {
@@ -31235,8 +31335,8 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
         if (upstreamIncomplete && !rootSet.has(id)) {
           continue;
         }
-        const inputWires = armedWires.filter(
-          (w2) => w2.toId === id && (w2.kind === "flow" || w2.kind === "yes" || w2.kind === "no" || w2.kind === "watch") && !disabledWireIds.has(w2.id)
+        const inputWires = inOf(id).filter(
+          (w2) => (w2.kind === "flow" || w2.kind === "yes" || w2.kind === "no" || w2.kind === "watch") && !disabledWireIds.has(w2.id)
         );
         const inputs = [];
         const inputCards = [];
@@ -31252,7 +31352,9 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
         const stepStart = Date.now();
         const outputBefore = card.lastOutput;
         const ranBefore = card.lastRunAt;
-        const prevGuard = work ? setWorkGuard(work) : void 0;
+        if (work && !pure) work.patterns = true;
+        const g = guardOf(card, parsed, work, foreign);
+        const prevGuard = g ? setWorkGuard(g) : void 0;
         let stopRun = false;
         try {
           spendWork(TINK_WORK);
@@ -31376,7 +31478,7 @@ ${excerpts.join("\n\n")}` : {
               card.status = "ran";
               card.lastError = null;
               card.lastRunAt = now;
-              const outWires = armedWires.filter((w2) => w2.fromId === card.id);
+              const outWires = outOf2(card.id);
               const hasYes = outWires.some((w2) => w2.kind === "yes");
               for (const w2 of outWires) {
                 if (w2.kind === "yes") {
@@ -31589,12 +31691,12 @@ ${excerpts.join("\n\n")}` : {
             default:
               break;
           }
-          if (work && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
+          if (g && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
         } catch (err) {
-          if (work && err instanceof WorkStopped) {
+          if (g && err instanceof WorkStopped) {
             if (err.reason === "budget") {
-              setCardNotice(card, stopNote);
-              stopRun = true;
+              setCardNotice(card, g === work ? stopNote : STRANGER_STOP);
+              stopRun = g === work;
             } else if (err.reason === "untrusted-pattern") {
               setCardNotice(card, UNTRUSTED_PATTERN_NOTE);
               held.add(id);
@@ -31609,7 +31711,7 @@ ${excerpts.join("\n\n")}` : {
           updatedCardIds.push(card.id);
           mutated = true;
         } finally {
-          if (work) setWorkGuard(prevGuard ?? null);
+          if (g) setWorkGuard(prevGuard ?? null);
         }
         if (stopRun) {
           markNotReached(at + 1, stopNote);
@@ -32061,7 +32163,7 @@ ${excerpts.join("\n\n")}` : {
     return fs.existsSync(this.fieldPath(id));
   }
   /**
-   * A free id from a typed name: "demo", "demo-2", "demo-3", ... Ids are compared without
+   * A free id from a typed name: "plans", "plans-2", "plans-3", ... Ids are compared without
    * case, so two names that differ only by case never share one file on any disk.
    */
   uniqueFieldId(base, except) {
@@ -32317,7 +32419,7 @@ ${excerpts.join("\n\n")}` : {
     return this.writeImported(publishedToDocument(p), nameHint);
   }
   /**
-   * The project's own bundled Field (the site's hello Field): same validation as importField,
+   * The project's own bundled Field (a docs example): same validation as importField,
    * but its cards keep their authors, so its data, compute and condition cards can run. Never
    * reachable from a request or a file someone hands us.
    */
@@ -32479,15 +32581,6 @@ ${excerpts.join("\n\n")}` : {
     }
     return results;
   }
-  /** Loads the demo into a new Field (`demo`, `demo-2`, ...). Never overwrites. */
-  loadDemoAsNewField() {
-    const id = this.uniqueFieldId("demo");
-    const doc = this.seedDemo(id, { paused: true });
-    if (id !== "demo") {
-      this.writeFieldTitle(id, `Demo ${id.slice("demo-".length)}`);
-    }
-    return doc;
-  }
   // ---------------------------------------------------------------------------
   // Honest running state
   // ---------------------------------------------------------------------------
@@ -32538,265 +32631,6 @@ ${excerpts.join("\n\n")}` : {
       if (input.border !== void 0) setBoxBorder(box, input.border);
       this.writeDoc(doc, true, false);
       return box;
-    });
-  }
-  seedDemo(fieldName = "main", opts = {}) {
-    if (false) throw new Error("No demo in the site build: its hello thought stands in for it.");
-    return withFieldLock(this.dataDir, fieldName, () => {
-      const safe = sanitizeFieldName(fieldName);
-      const now = (/* @__PURE__ */ new Date()).toISOString();
-      const doc = {
-        version: 1,
-        revision: 0,
-        name: safe,
-        updatedAt: now,
-        camera: { x: 0, y: 0, zoom: 1 },
-        boxes: [
-          {
-            id: "box_arch",
-            title: "Architecture & Constraints",
-            x: 60,
-            y: 60,
-            w: 320,
-            h: 320,
-            color: "lavender",
-            locked: false,
-            author: "user"
-          }
-        ],
-        cards: [
-          {
-            id: "c_constraints",
-            x: 84,
-            y: 112,
-            w: 272,
-            h: 112,
-            text: "**SLO Policy**\nKeep p99 latency < 250ms and errors <= 5/min.\n[[slo]] [[ops]]",
-            color: "paper",
-            boxId: "box_arch",
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now
-          },
-          {
-            id: "c_checklist",
-            x: 84,
-            y: 260,
-            w: 272,
-            h: 98,
-            text: "**Release Checklist**\n- [x] Verify telemetry feed\n- [ ] Confirm rollback plan",
-            color: "butter",
-            boxId: "box_arch",
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now
-          },
-          {
-            id: "c_data",
-            x: 430,
-            y: 60,
-            w: 330,
-            h: 210,
-            text: "/data\n| endpoint | latency_ms | errors |\n| --- | --- | --- |\n| /api/checkout | 412 | 19 |\n| /api/search | 95 | 1 |\n| /api/auth | 310 | 8 |\n| /api/health | 12 | 0 |",
-            color: "sky",
-            boxId: null,
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now
-          },
-          {
-            id: "c_compute",
-            x: 810,
-            y: 60,
-            w: 280,
-            h: 112,
-            text: "/compute filter errors > 5 | sort -latency_ms",
-            color: "sky",
-            boxId: null,
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now
-          },
-          {
-            id: "c_cond",
-            x: 1140,
-            y: 60,
-            w: 220,
-            h: 98,
-            text: "? count > 0",
-            color: "butter",
-            boxId: null,
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now
-          },
-          {
-            id: "c_reviewer",
-            x: 1410,
-            y: 40,
-            w: 280,
-            h: 120,
-            text: "/ai [role=reviewer] Triage failing endpoints and propose remediation",
-            color: "lavender",
-            boxId: null,
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now
-          },
-          {
-            id: "c_healthy",
-            x: 1410,
-            y: 210,
-            w: 260,
-            h: 98,
-            text: "**All SLOs healthy**\nNo failing endpoints detected.",
-            color: "sage",
-            boxId: null,
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now
-          },
-          {
-            id: "c_shell",
-            x: 430,
-            y: 330,
-            w: DEFAULT_TERM_W,
-            h: DEFAULT_TERM_H,
-            text: "/sh uname -srm && node -v",
-            color: "peach",
-            boxId: null,
-            locked: false,
-            author: "user",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now
-          },
-          {
-            id: "c_proposal",
-            x: 930,
-            y: 330,
-            w: 280,
-            h: 112,
-            text: "/compute sum errors",
-            color: "sky",
-            boxId: null,
-            locked: false,
-            author: "agent:optimizer",
-            adoptedHash: null,
-            status: "idle",
-            lastOutput: null,
-            lastError: null,
-            lastRunAt: null,
-            createdAt: now,
-            updatedAt: now
-          }
-        ],
-        wires: [
-          {
-            id: "w_data_compute",
-            fromId: "c_data",
-            toId: "c_compute",
-            kind: "flow",
-            label: "records",
-            author: "user",
-            armedHash: null
-          },
-          {
-            id: "w_compute_cond",
-            fromId: "c_compute",
-            toId: "c_cond",
-            kind: "flow",
-            label: "failing",
-            author: "user",
-            armedHash: null
-          },
-          {
-            id: "w_cond_yes",
-            fromId: "c_cond",
-            toId: "c_reviewer",
-            kind: "yes",
-            label: "yes",
-            author: "user",
-            armedHash: null
-          },
-          {
-            id: "w_cond_no",
-            fromId: "c_cond",
-            toId: "c_healthy",
-            kind: "no",
-            label: "no",
-            author: "user",
-            armedHash: null
-          },
-          {
-            id: "w_box_ctx",
-            fromId: "box_arch",
-            toId: "c_reviewer",
-            kind: "context",
-            label: "policy",
-            author: "user",
-            armedHash: null
-          },
-          {
-            id: "w_data_proposal",
-            fromId: "c_data",
-            toId: "c_proposal",
-            kind: "flow",
-            label: "total errors",
-            author: "user",
-            armedHash: null
-          }
-        ]
-      };
-      if (opts.paused) doc.autoDispatchPaused = true;
-      resolveFieldOverlaps(doc);
-      return this.save(doc, true);
     });
   }
   renderSummary(doc) {
@@ -33647,7 +33481,7 @@ Use a card that runs only where the Field already has them or the person asks. O
 Cards that can run (\`/data\`, \`/compute\`, \`?\`, \`/sh\`, \`/ai\`, \`/chat\`) and wires that you write arrive as
 proposals. They do nothing until the person presses Adopt on the Field. Never try to get around this:
 write the cards, say what you proposed, and let the person adopt. You cannot rename or delete a Field;
-ask the person to do it from the Field menu. A new Field made from the demo starts with auto-run paused.
+ask the person to do it from the Field menu.
 
 ## When you are the one answering a card
 If your prompt says you are answering on a card, your reply is not shown on that card: it is laid on
@@ -44386,17 +44220,6 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
     }
-    case "seed_demo":
-    case "load_demo": {
-      if (input.asNewField) {
-        const doc = store.loadDemoAsNewField();
-        onFieldChanged?.(doc.name);
-        return { ...enrichWithRuntime(store, doc.name, supervisor, doc), field: doc.name };
-      }
-      store.seedDemo(fieldName);
-      onFieldChanged?.(fieldName);
-      return enrichWithRuntime(store, fieldName, supervisor);
-    }
     case "redo": {
       const redone = store.redo(fieldName) !== null;
       if (redone) onFieldChanged?.(fieldName);
@@ -44420,8 +44243,10 @@ async function handleAppSyncAction(store, input, fieldName, reactive, finishSync
     case "import_field": {
       if (typeof input.text !== "string") throw new Error("import_field requires `text` (the file's contents)");
       const res = store.importField(input.text, input.to);
+      const ids = res.doc.cards.filter((c) => ((p) => !p.isActionable || pageStep(c, p))(parseCard(c.text))).map((c) => c.id);
+      if (ids.length) await store.reactToChange(res.id, { changedCardIds: ids, origin: "edit", cwd: cwd2 });
       onFieldChanged?.(res.id);
-      return { ...enrichWithRuntime(store, res.id, supervisor, res.doc), field: res.id };
+      return { ...enrichWithRuntime(store, res.id, supervisor), field: res.id };
     }
     case "import_published": {
       if (typeof input.text !== "string") throw new Error("import_published requires `text` (the published Field's JSON)");
@@ -44727,23 +44552,7 @@ async function handleAppAdopt(store, input, cwd2, onFieldChanged, supervisor) {
       return { snapshot: enrichWithRuntime(store, fieldName, supervisor), report };
     }
     case "adopt_all": {
-      const changedIds = [];
-      const snap = store.enrich(store.load(fieldName));
-      for (const card of snap.doc.cards) {
-        const trust = snap.cardTrust[card.id];
-        if (trust === "proposal" || trust === "changed_since_adopted") {
-          store.adoptCard(fieldName, card.id);
-          changedIds.push(card.id);
-        }
-      }
-      const snapAfterCards = store.enrich(store.load(fieldName));
-      for (const wire of snapAfterCards.doc.wires) {
-        const wTrust = snapAfterCards.wireTrust[wire.id];
-        if (wTrust === "unarmed" || wTrust === "disarmed_by_change") {
-          store.armWire(fieldName, wire.id);
-          changedIds.push(wire.toId);
-        }
-      }
+      const changedIds = store.adoptAll(fieldName, input.keep === true);
       if (changedIds.length > 0 && supervisor) {
         await store.reactToChange(fieldName, {
           changedCardIds: Array.from(new Set(changedIds)),
@@ -44788,6 +44597,8 @@ var APP_ONLY_TOOLS = /* @__PURE__ */ new Set([
   "app_get_asset",
   "app_unfurl"
 ]);
+var NOT_YOURS = "The last change was not yours, so it was not undone. Read the thought, then decide.";
+var NOT_YOURS_REDO = "Only a change you just undid can be redone, and only while nothing changed since.";
 var APP_ONLY_REFUSAL = "This tool is for the Tinking page, not for an AI. Ask the person to do it in Tinking.";
 var APP_RESOURCE_META = {
   ui: { prefersBorder: false }
@@ -44861,7 +44672,7 @@ function resolveCanvasHtmlPath() {
 }
 function readPageScript(name) {
   if (name !== "glb.js" && name !== "rare.js") return "";
-  const carried = name === "glb.js" ? true ? '"use strict";var __tinkGlb=(()=>{var ue=Object.defineProperty;var pe=Object.getOwnPropertyDescriptor;var ye=Object.getOwnPropertyNames;var ge=Object.prototype.hasOwnProperty;var he=(t,m)=>{for(var f in m)ue(t,f,{get:m[f],enumerable:!0})},ve=(t,m,f,n)=>{if(m&&typeof m=="object"||typeof m=="function")for(let a of ye(m))!ge.call(t,a)&&a!==f&&ue(t,a,{get:()=>m[a],enumerable:!(n=pe(m,a))||n.enumerable});return t};var xe=t=>ve(ue({},"__esModule",{value:!0}),t);var Fe={};he(Fe,{buildTinkMascotGlb:()=>Ce,parseGlbMeshes:()=>de,renderGlbModelSegment:()=>Ue});function re(){let t=new Float32Array(16);return t[0]=1,t[5]=1,t[10]=1,t[15]=1,t}function le(t,m){let f=new Float32Array(16);for(let n=0;n<4;n++){let a=m[n*4],o=m[n*4+1],d=m[n*4+2],h=m[n*4+3];f[n*4]=t[0]*a+t[4]*o+t[8]*d+t[12]*h,f[n*4+1]=t[1]*a+t[5]*o+t[9]*d+t[13]*h,f[n*4+2]=t[2]*a+t[6]*o+t[10]*d+t[14]*h,f[n*4+3]=t[3]*a+t[7]*o+t[11]*d+t[15]*h}return f}function we(t,m,f){let[n,a,o,d]=m&&m.length===4?[m[0],m[1],m[2],m[3]]:[0,0,0,1],[h,A,T]=f&&f.length===3?[f[0],f[1],f[2]]:[1,1,1],[M,L,N]=t&&t.length===3?[t[0],t[1],t[2]]:[0,0,0],_=n+n,Y=a+a,S=o+o,$=n*_,Z=n*Y,z=n*S,b=a*Y,r=a*S,U=o*S,u=d*_,i=d*Y,e=d*S,l=new Float32Array(16);return l[0]=(1-(b+U))*h,l[1]=(Z+e)*h,l[2]=(z-i)*h,l[4]=(Z-e)*A,l[5]=(1-($+U))*A,l[6]=(r+u)*A,l[8]=(z+i)*T,l[9]=(r-u)*T,l[10]=(1-($+b))*T,l[12]=M,l[13]=L,l[14]=N,l[15]=1,l}function Ae(t,m,f,n){let a=1/Math.tan(t/2),o=1/(f-n),d=new Float32Array(16);return d[0]=a/Math.max(.1,m),d[5]=a,d[10]=(n+f)*o,d[11]=-1,d[14]=2*n*f*o,d}function Te(t,m,f){let n=Math.cos(t),a=Math.sin(t),o=Math.cos(m),d=Math.sin(m),h=re();h[0]=n,h[2]=-a,h[8]=a,h[10]=n;let A=re();A[5]=o,A[6]=d,A[9]=-d,A[10]=o;let T=re();return T[14]=-f,le(T,le(A,h))}var Ee={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},Le={SCALAR:1,VEC2:2,VEC3:3,VEC4:4};function de(t){if(t.byteLength<20)throw new Error("Invalid .glb header");let m=new DataView(t);if(m.getUint32(0,!0)!==1179937895)throw new Error("Not a binary .glb file");let f=12,n=null,a=null;for(;f+8<=t.byteLength;){let b=m.getUint32(f,!0),r=m.getUint32(f+4,!0);if(f+=8,f+b>t.byteLength)break;r===1313821514?n=JSON.parse(new TextDecoder().decode(new Uint8Array(t,f,b))):r===5130562&&(a=new Uint8Array(t,f,b)),f+=b}if(!n||!Array.isArray(n.meshes))return[];let o=a||new Uint8Array(0),d=b=>{if(b===void 0||!n.accessors?.[b])return null;let r=n.accessors[b],U=n.bufferViews?.[r.bufferView??-1];if(!U)return null;let u=Le[r.type]||1,i=Ee[r.componentType]||4,e=U.byteStride||u*i,l=(U.byteOffset||0)+(r.byteOffset||0),C=r.count||0,W=new Float32Array(C*u),g=new DataView(o.buffer,o.byteOffset,o.byteLength);for(let v=0;v<C;v++){let k=l+v*e;for(let B=0;B<u;B++){let c=k+B*i;if(c+i>o.byteLength)continue;let w=0;r.componentType===5126?w=g.getFloat32(c,!0):r.componentType===5123?w=r.normalized?g.getUint16(c,!0)/65535:g.getUint16(c,!0):r.componentType===5125?w=g.getUint32(c,!0):r.componentType===5121?w=r.normalized!==!1?g.getUint8(c)/255:g.getUint8(c):r.componentType===5122?w=r.normalized?g.getInt16(c,!0)/32767:g.getInt16(c,!0):r.componentType===5120&&(w=r.normalized?g.getInt8(c)/127:g.getInt8(c)),W[v*u+B]=w}}return{data:W,comps:u,count:C}},h=[],A=1/0,T=1/0,M=1/0,L=-1/0,N=-1/0,_=-1/0,Y=(b,r)=>{let U=n.meshes[b];if(U?.primitives)for(let u of U.primitives){if(u.mode!==void 0&&u.mode!==4)continue;let i=d(u.attributes?.POSITION);if(!i||i.count===0)continue;let e=d(u.attributes?.NORMAL),l=d(u.attributes?.COLOR_0),C=d(u.attributes?.TEXCOORD_0),W=u.indices!==void 0?d(u.indices):null,g=W?W.count:i.count;if(g<3)continue;let v=new Float32Array(g*3),k=new Float32Array(g*3),B=l?new Float32Array(g*3):null,c=C?new Float32Array(g*2):null;for(let s=0;s<g;s++){let p=W?Math.trunc(W.data[s]):s,P=i.data[p*3]||0,y=i.data[p*3+1]||0,F=i.data[p*3+2]||0,O=r[0]*P+r[4]*y+r[8]*F+r[12],D=r[1]*P+r[5]*y+r[9]*F+r[13],j=r[2]*P+r[6]*y+r[10]*F+r[14];if(v[s*3]=O,v[s*3+1]=D,v[s*3+2]=j,O<A&&(A=O),O>L&&(L=O),D<T&&(T=D),D>N&&(N=D),j<M&&(M=j),j>_&&(_=j),e){let X=e.data[p*3]||0,J=e.data[p*3+1]||0,K=e.data[p*3+2]||0,Q=r[0]*X+r[4]*J+r[8]*K,ee=r[1]*X+r[5]*J+r[9]*K,te=r[2]*X+r[6]*J+r[10]*K,ne=Math.hypot(Q,ee,te)||1;k[s*3]=Q/ne,k[s*3+1]=ee/ne,k[s*3+2]=te/ne}if(B&&l){let X=l.comps;B[s*3]=l.data[p*X]??1,B[s*3+1]=l.data[p*X+1]??1,B[s*3+2]=l.data[p*X+2]??1}c&&C&&(c[s*2]=C.data[p*2]??0,c[s*2+1]=C.data[p*2+1]??0)}if(!e)for(let s=0;s+2<g;s+=3){let p=v[s*3],P=v[s*3+1],y=v[s*3+2],F=v[(s+1)*3],O=v[(s+1)*3+1],D=v[(s+1)*3+2],j=v[(s+2)*3],X=v[(s+2)*3+1],J=v[(s+2)*3+2],K=F-p,Q=O-P,ee=D-y,te=j-p,ne=X-P,me=J-y,ie=Q*me-ee*ne,se=ee*te-K*me,ae=K*ne-Q*te,ce=Math.hypot(ie,se,ae)||1;ie/=ce,se/=ce,ae/=ce;for(let oe=0;oe<3;oe++)k[(s+oe)*3]=ie,k[(s+oe)*3+1]=se,k[(s+oe)*3+2]=ae}let R=(u.material!==void 0?n.materials?.[u.material]:null)?.pbrMetallicRoughness,E=R?.baseColorFactor,q=Array.isArray(E)&&E.length>=4?[E[0],E[1],E[2],E[3]]:[.92,.91,.88,1],H=null,V="image/png",x=R?.baseColorTexture?.index,G=x!==void 0?n.textures?.[x]?.source:void 0,I=G!==void 0?n.images?.[G]:void 0;if(I?.bufferView!==void 0&&n.bufferViews?.[I.bufferView]){let s=n.bufferViews[I.bufferView],p=s.byteOffset||0,P=s.byteLength||0;p+P<=o.byteLength&&(H=o.slice(p,p+P),V=I.mimeType||"image/png")}h.push({positions:v,normals:k,colors:B,uvs:c,baseColor:q,texBytes:H,texMime:V,vertexCount:g})}},S=Array.isArray(n.nodes)?n.nodes:[],$=(b,r,U)=>{if(U>32||!S[b])return;let u=S[b],i=Array.isArray(u.matrix)&&u.matrix.length===16?new Float32Array(u.matrix):we(u.translation,u.rotation,u.scale),e=le(r,i);if(typeof u.mesh=="number"&&Y(u.mesh,e),Array.isArray(u.children))for(let l of u.children)$(l,e,U+1)},Z=typeof n.scene=="number"?n.scene:0,z=n.scenes?.[Z]?.nodes;if(Array.isArray(z)&&z.length>0)for(let b of z)$(b,re(),0);else for(let b=0;b<n.meshes.length;b++)Y(b,re());if(h.length>0&&Number.isFinite(A)){let b=(A+L)/2,r=(T+N)/2,U=(M+_)/2,i=1/Math.max(1e-4,Math.hypot(L-A,N-T,_-M)*.5);for(let e of h)for(let l=0;l<e.vertexCount;l++)e.positions[l*3]=(e.positions[l*3]-b)*i,e.positions[l*3+1]=(e.positions[l*3+1]-r)*i,e.positions[l*3+2]=(e.positions[l*3+2]-U)*i}return h}function Ce(){let t=[],m=[],f=[],n=(c,w,R,E,q,H,V)=>{t.push(...c,...w,...R),m.push(...E,...q,...H),f.push(...V,...V,...V)},a=(c,w,R,E,q,H,V,x=16,G=24)=>{let I=(s,p)=>{let P=Math.sin(s),y=Math.cos(s),F=Math.sin(p),O=Math.cos(p),D=P*O,j=y,X=P*F,J=Math.hypot(D/E,j/q,X/H)||1;return[[c+E*D,w+q*j,R+H*X],[D/E/J,j/q/J,X/H/J]]};for(let s=0;s<x;s++){let p=s/x*Math.PI,P=(s+1)/x*Math.PI;for(let y=0;y<G;y++){let F=y/G*Math.PI*2,O=(y+1)/G*Math.PI*2,[D,j]=I(p,F),[X,J]=I(P,F),[K,Q]=I(P,O),[ee,te]=I(p,O);n(D,X,K,j,J,Q,V),n(D,K,ee,j,Q,te,V)}}},o=[.13,.13,.12],d=[.98,.97,.93],h=[.96,.65,.11];a(0,-.08,0,.62,.68,.56,o,18,28),a(-.63,-.1,.04,.13,.24,.13,o,10,14),a(.63,-.1,.04,.13,.24,.13,o,10,14),a(-.24,-.76,.08,.16,.11,.22,o,10,14),a(.24,-.76,.08,.16,.11,.22,o,10,14),a(0,.68,0,.045,.16,.045,o,8,10),a(-.2,.06,.51,.13,.18,.07,d,12,16),a(.2,.06,.51,.13,.18,.07,d,12,16),a(-.18,.06,.57,.055,.08,.03,o,8,12),a(.18,.06,.57,.055,.08,.03,o,8,12);let A=.95,T=8;for(let c=0;c<T;c++){let w=c/T*Math.PI*2,R=(c+1)/T*Math.PI*2,E=c%2===0?.24:.085,q=(c+1)%2===0?.24:.085,H=[Math.cos(w)*E,A+Math.sin(w)*E,0],V=[Math.cos(R)*q,A+Math.sin(R)*q,0],x=[0,A,.07],G=[0,A,-.07];n(x,H,V,[0,0,1],[0,0,1],[0,0,1],h),n(G,V,H,[0,0,-1],[0,0,-1],[0,0,-1],h)}let M=t.length/3,L=new Float32Array(t),N=new Float32Array(m),_=new Float32Array(f),Y=1/0,S=1/0,$=1/0,Z=-1/0,z=-1/0,b=-1/0;for(let c=0;c<M;c++){let w=L[c*3],R=L[c*3+1],E=L[c*3+2];w<Y&&(Y=w),w>Z&&(Z=w),R<S&&(S=R),R>z&&(z=R),E<$&&($=E),E>b&&(b=E)}let r=L.byteLength+N.byteLength+_.byteLength,U={asset:{version:"2.0",generator:"Tinking"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:"Tink"}],buffers:[{byteLength:r}],bufferViews:[{buffer:0,byteOffset:0,byteLength:L.byteLength,target:34962},{buffer:0,byteOffset:L.byteLength,byteLength:N.byteLength,target:34962},{buffer:0,byteOffset:L.byteLength+N.byteLength,byteLength:_.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:M,type:"VEC3",min:[Y,S,$],max:[Z,z,b]},{bufferView:1,componentType:5126,count:M,type:"VEC3"},{bufferView:2,componentType:5126,count:M,type:"VEC3"}],meshes:[{name:"TinkMesh",primitives:[{attributes:{POSITION:0,NORMAL:1,COLOR_0:2},mode:4}]}]},u=new TextEncoder().encode(JSON.stringify(U)),i=(4-u.byteLength%4)%4,e=u.byteLength+i,l=(4-r%4)%4,C=r+l,W=20+e+8+C,g=new Uint8Array(W),v=new DataView(g.buffer);v.setUint32(0,1179937895,!0),v.setUint32(4,2,!0),v.setUint32(8,W,!0),v.setUint32(12,e,!0),v.setUint32(16,1313821514,!0),g.set(u,20);for(let c=0;c<i;c++)g[20+u.byteLength+c]=32;let k=20+e;v.setUint32(k,C,!0),v.setUint32(k+4,5130562,!0);let B=k+8;return g.set(new Uint8Array(L.buffer),B),g.set(new Uint8Array(N.buffer),B+L.byteLength),g.set(new Uint8Array(_.buffer),B+L.byteLength+N.byteLength),g}var Ie=`#version 300 es\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aNorm;\nlayout(location=2) in vec3 aCol;\nlayout(location=3) in vec2 aUv;\nuniform mat4 uProj;\nuniform mat4 uView;\nout vec3 vNorm;\nout vec3 vViewPos;\nout vec3 vCol;\nout vec2 vUv;\nvoid main() {\n  vec4 vp = uView * vec4(aPos, 1.0);\n  vViewPos = vp.xyz;\n  vNorm = mat3(uView) * aNorm;\n  vCol = aCol;\n  vUv = aUv;\n  gl_Position = uProj * vp;\n}`,Pe=`#version 300 es\nprecision highp float;\nin vec3 vNorm;\nin vec3 vViewPos;\nin vec3 vCol;\nin vec2 vUv;\nuniform vec4 uBaseColor;\nuniform int uHasTex;\nuniform sampler2D uTex;\nout vec4 fragColor;\nvoid main() {\n  vec3 N = normalize(vNorm);\n  if (!gl_FrontFacing) N = -N;\n  vec3 V = normalize(-vViewPos);\n  vec3 L1 = normalize(vec3(0.55, 0.78, 0.65));\n  vec3 L2 = normalize(vec3(-0.65, 0.25, 0.45));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0) * 0.35;\n  float hemi = 0.36 + 0.22 * (N.y * 0.5 + 0.5);\n  vec3 H = normalize(L1 + V);\n  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;\n  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;\n  vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);\n  vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;\n  vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);\n  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);\n  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);\n}`,fe=new Map,Me=".fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud{opacity:1}.fw-glb-badge{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);cursor:grab;user-select:none}.fw-glb-badge:active{cursor:grabbing}.fw-glb-spin-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active{background:var(--accent);border-color:var(--accent)}",be=!1;function Ue(t,m,f){be||(document.head.append(Object.assign(document.createElement("style"),{textContent:Me})),be=!0);let n=document.createElement("div");n.className="fw-media fw-glb-card";let a=document.createElement("div");a.className="fw-glb-stage",a.addEventListener("pointerdown",i=>{i.target?.closest("[data-card-drag]")||i.stopPropagation()});let o=document.createElement("canvas");o.className="fw-glb-canvas",o.width=560,o.height=440,a.appendChild(o);let d=document.createElement("div");d.className="fw-glb-hud";let h=document.createElement("span");h.className="fw-glb-badge";let A=(t.originalName||t.name).replace(/\\.(?:glb|gltf)$/i,"");f?(h.dataset.cardDrag=f,h.textContent=`\\u283F 3D \\xB7 ${A}`,h.title="Drag to move the 3D model"):h.textContent=`3D \\xB7 ${A}`;let T=document.createElement("button");T.type="button",T.className="fw-glb-spin-btn active",T.textContent="\\u27F3 Spin",T.title="Toggle turntable spin (drag model to orbit)",d.append(h,T),a.appendChild(d);let M=document.createElement("div");if(M.className="fw-glb-status",M.textContent=m?"Loading 3D model\\u2026":"Tinking.... loading 3D file",a.appendChild(M),n.appendChild(a),!m)return n;let L=!0,N=.42,_=.18,Y=2.35,S=!1,$=0,Z=0,z=null,b=!1;T.addEventListener("click",i=>{i.stopPropagation(),L=!L,T.classList.toggle("active",L)}),o.addEventListener("pointerdown",i=>{i.stopPropagation(),S=!0,$=i.clientX,Z=i.clientY,o.setPointerCapture(i.pointerId)}),o.addEventListener("pointermove",i=>{S&&(N+=(i.clientX-$)*.012,_=Math.max(-1.35,Math.min(1.35,_+(i.clientY-Z)*.012)),$=i.clientX,Z=i.clientY)});let r=()=>{S=!1};o.addEventListener("pointerup",r),o.addEventListener("pointercancel",r);let U=i=>{if(b)return;if(i.length===0){M.textContent="Empty .glb mesh";return}let e=o.getContext("webgl2",{antialias:!0,alpha:!0});if(!e){M.textContent="3D model ready (WebGL2 disabled in this view)";return}M.remove();let l=(x,G)=>{let I=e.createShader(x);return e.shaderSource(I,G),e.compileShader(I),I},C=e.createProgram(),W=l(e.VERTEX_SHADER,Ie),g=l(e.FRAGMENT_SHADER,Pe);e.attachShader(C,W),e.attachShader(C,g),e.linkProgram(C),e.deleteShader(W),e.deleteShader(g);let v=e.getUniformLocation(C,"uProj"),k=e.getUniformLocation(C,"uView"),B=e.getUniformLocation(C,"uBaseColor"),c=e.getUniformLocation(C,"uHasTex"),w=i.map(x=>{let G=e.createVertexArray();e.bindVertexArray(G);let I=(y,F,O)=>{let D=e.createBuffer();return e.bindBuffer(e.ARRAY_BUFFER,D),e.bufferData(e.ARRAY_BUFFER,F,e.STATIC_DRAW),e.enableVertexAttribArray(y),e.vertexAttribPointer(y,O,e.FLOAT,!1,0,0),D},s=[I(0,x.positions,3),I(1,x.normals,3)];x.colors?s.push(I(2,x.colors,3)):(e.disableVertexAttribArray(2),e.vertexAttrib3f(2,1,1,1)),x.uvs?s.push(I(3,x.uvs,2)):(e.disableVertexAttribArray(3),e.vertexAttrib2f(3,0,0)),e.bindVertexArray(null);let p=null,P=!1;return x.texBytes&&typeof createImageBitmap=="function"&&createImageBitmap(new Blob([x.texBytes],{type:x.texMime})).then(y=>{if(b){y.close();return}p=e.createTexture(),e.bindTexture(e.TEXTURE_2D,p),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,y),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),y.close(),P=!0}).catch(()=>{}),{vao:G,bufs:s,count:x.vertexCount,baseColor:x.baseColor,getTex:()=>P?p:null}});e.enable(e.DEPTH_TEST),e.enable(e.BLEND),e.blendFunc(e.ONE,e.ONE_MINUS_SRC_ALPHA);let R=performance.now(),E=!0,q="",H=new IntersectionObserver(x=>{E=x[x.length-1].isIntersecting});H.observe(o);let V=x=>{if(!o.isConnected){H.disconnect(),b=!0;for(let y of w){e.deleteVertexArray(y.vao);for(let O of y.bufs)e.deleteBuffer(O);let F=y.getTex();F&&e.deleteTexture(F)}e.deleteProgram(C);return}let G=Math.min(.08,(x-R)/1e3);if(R=x,!E||document.hidden){z=window.requestAnimationFrame(V);return}L&&!S&&(N+=G*.72);let I=`${N},${_},${Y},${o.clientWidth},${o.clientHeight},${w.filter(y=>y.getTex()).length}`;if(I===q){z=window.requestAnimationFrame(V);return}q=I;let s=Math.min(2,window.devicePixelRatio||1),p=Math.max(180,Math.round((o.clientWidth||280)*s)),P=Math.max(150,Math.round((o.clientHeight||220)*s));(o.width!==p||o.height!==P)&&(o.width=p,o.height=P),e.viewport(0,0,o.width,o.height),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT|e.DEPTH_BUFFER_BIT),e.useProgram(C),e.uniformMatrix4fv(v,!1,Ae(.68,o.width/o.height,.1,20)),e.uniformMatrix4fv(k,!1,Te(N,_,Y));for(let y of w){e.bindVertexArray(y.vao),e.uniform4fv(B,y.baseColor);let F=y.getTex();F?(e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,F),e.uniform1i(c,1)):e.uniform1i(c,0),e.drawArrays(e.TRIANGLES,0,y.count)}e.bindVertexArray(null),z=window.requestAnimationFrame(V)};z=window.requestAnimationFrame(V)},u=fe.get(t.assetId);return u?window.requestAnimationFrame(()=>U(u)):fetch(m).then(i=>i.ok?i.arrayBuffer():Promise.reject(new Error(`HTTP ${i.status}`))).then(i=>{let e=de(i);fe.set(t.assetId,e),U(e)}).catch(i=>{M.textContent=`Could not load 3D model (${i instanceof Error?i.message:"invalid .glb"})`}),n}return xe(Fe);})();\n' : "" : true ? '"use strict";var __tinkRare=(()=>{var $=Object.defineProperty;var j=Object.getOwnPropertyDescriptor;var z=Object.getOwnPropertyNames;var q=Object.prototype.hasOwnProperty;var W=(e,s)=>{for(var r in s)$(e,r,{get:s[r],enumerable:!0})},K=(e,s,r,n)=>{if(s&&typeof s=="object"||typeof s=="function")for(let t of z(s))!q.call(e,t)&&t!==r&&$(e,t,{get:()=>s[t],enumerable:!(n=j(s,t))||n.enumerable});return e};var Z=e=>K($({},"__esModule",{value:!0}),e);var J={};W(J,{backdropRow:()=>V,hydrateAppleNote:()=>Y,openAppleNotes:()=>Q,openKeys:()=>G});var X=[{name:"data",aliases:["records","types"],kind:"data",primary:!0,summary:"Holds a table other Tinks can use",hint:"Holds a table. Paste rows, or point at a file.",skeleton:`/data\n| item | qty |\n| --- | --- |\n| | |`,example:"/data  | item | qty |"},{name:"table",aliases:["csv","sheet"],kind:"data",primary:!0,summary:"CSV or spreadsheet rows as a live table",hint:"Holds a CSV or table ready to wire into /compute.",skeleton:`/table\nitem,qty\n|`,example:"/table  item,qty"},{name:"compute",aliases:[],kind:"compute",primary:!0,needsInput:!0,summary:"Filters, sorts and adds up a table",hint:"Works on a table. Needs a data Tink wired in.",skeleton:"/compute |",example:"/compute filter qty > 2 | sum qty"},{name:"?",aliases:["if"],kind:"condition",primary:!0,needsInput:!0,summary:"A yes or no that picks a path",hint:"Answers yes or no, then follows the yes or no wire.",skeleton:"? |",example:"? count > 0"},{name:"ask",aliases:[],kind:"ask",primary:!0,summary:"Asks you, and waits for the answer",hint:"Stops and asks you. List choices as 1. 2. 3., or leave them out to type an answer.",skeleton:"/ask |",example:"/ask Ship it?  1. Yes  2. No"},{name:"ai",aliases:["agent"],kind:"agent",primary:!0,summary:"Asks an AI; can read & build on the thought",hint:"Asks your default AI (can also add Tinks, Boxes, Wires & images to the thought).",skeleton:"/ai |",example:"/ai Summarise this box"},{name:"chat",aliases:[],kind:"chat",primary:!0,summary:"A back-and-forth with an AI",hint:"A running conversation with an AI.",skeleton:"/chat |",example:"/chat Pricing ideas"},{name:"sh",aliases:["term"],kind:"shell",primary:!0,summary:"Runs a command on your computer",hint:"Runs a shell command on this computer when you save it, and again when you press Run.",skeleton:"/sh |",example:"/sh git status"},{name:"portal",aliases:["board","field","doorway"],kind:"rich",primary:!0,summary:"A door to another thought",hint:"Opens a portal to another thought (leave blank to pick one).",skeleton:"/portal |",example:"/portal ideas"},{name:"notes",aliases:["applenotes","applenote","anote"],kind:"rich",primary:!0,summary:"Apple Note \\u2014 sync from Notes, paste iCloud link, or write",hint:"Save blank to pick from macOS Apple Notes, paste an icloud.com/notes link, or write a note.",skeleton:"/notes |",example:"/notes  (Save to browse Apple Notes)"},{name:"voice",aliases:["audio","mic","record"],kind:"rich",primary:!0,summary:"Record a voice note or attach audio",hint:"Save to record a voice note with waveform & AI transcript, or paste an audio link.",skeleton:"/voice |",example:"/voice  (Save to record)"},{name:"sketch",aliases:["draw","whiteboard"],kind:"rich",primary:!0,summary:"Draw freehand ink on the thought",hint:"Save to start drawing freehand ink on the thought (or press D, or Create \\u2192 Sketch).",skeleton:"/sketch|",example:"/sketch  (or press D to draw)"},{name:"3d",aliases:["glb","model","tink3d"],kind:"rich",primary:!0,summary:"Spinning 3D Tink or .glb model",hint:"Save to drop spinning 3D Tink, or type /glb to pick a .glb 3D model file.",skeleton:"/3d |",example:"/3d  (or /glb to upload)"},{name:"cite",aliases:["paper","arxiv","doi","pubmed"],kind:"rich",primary:!0,summary:"Paper card from DOI, arXiv or PubMed",hint:"Enter an arXiv ID, DOI, PubMed ID or paper link for authors, abstract & BibTeX.",skeleton:"/cite |",example:"/cite arxiv:1706.03762"},{name:"pdf",aliases:["quote"],kind:"rich",primary:!0,summary:"Inline PDF viewer with pull-out quotes",hint:"Save to pick a PDF file (with Highlight & Quote), or paste a PDF link.",skeleton:"/pdf |",example:"/pdf  (pick PDF or paste link)"},{name:"code",aliases:["snippet","github","gh"],kind:"rich",primary:!0,summary:"Syntax-highlighted code or GitHub card",hint:"Write syntax-highlighted code, or enter owner/repo or a GitHub PR/issue/file link.",skeleton:`/code ts\n|`,example:"/code ts  or  /github owner/repo"},{name:"math",aliases:["latex","eq"],kind:"rich",primary:!0,summary:"LaTeX math equation rendered inline",hint:"Renders LaTeX math natively (write an equation after /math or inside $$ ... $$).",skeleton:"/math |",example:"/math e^{i\\\\pi} + 1 = 0"},{name:"map",aliases:["location","place","geo"],kind:"rich",primary:!0,summary:"Street map from coordinates or map link",hint:"Enter lat, lon (Label), a city/place, or a Google, Apple or OpenStreetMap link.",skeleton:"/map |",example:"/map 38.7223, -9.1393 (Lisbon)"},{name:"social",aliases:["post","tweet","bsky","reddit"],kind:"rich",primary:!0,summary:"Native X, Bluesky, Reddit, TikTok or IG post",hint:"Paste an X, Bluesky, Reddit, TikTok or Instagram link to render a post Tink.",skeleton:"/social |",example:"/social bsky.app/profile/..."},{name:"music",aliases:["podcast","spotify","soundcloud"],kind:"rich",primary:!0,summary:"Inline Spotify, SoundCloud or Podcast player",hint:"Paste a Spotify, SoundCloud or Apple Podcasts link to play inline.",skeleton:"/music |",example:"/music open.spotify.com/track/..."},{name:"slides",aliases:["deck","pptx","docx"],kind:"rich",primary:!0,summary:"Slide or doc strip (.pptx, .key, .docx, Docs)",hint:"Save to pick a .pptx, .key, .docx or .pages file, or paste a Google Docs/Slides link.",skeleton:"/slides |",example:"/slides  (pick deck or Docs link)"},{name:"web",aliases:["article","link"],kind:"rich",primary:!0,summary:"Web link card with AI-readable article text",hint:"Paste a web address to unfurl it and save the article\'s readable text for AI Tinks.",skeleton:"/web |",example:"/web en.wikipedia.org/wiki/..."},{name:"button",aliases:["btn"],kind:"rich",primary:!0,summary:"A button that opens a link or a Tink",hint:"The label after /button; on the next line a web address, [[tink:id]] or [[field:name]].",skeleton:`/button |\nhttps://`,example:"/button Sign up  https://\\u2026"},{name:"claude",aliases:["claude-code"],kind:"agent",summary:"Asks Claude Code",hint:"Asks Claude Code.",skeleton:"/claude |",example:"/claude Review this plan"},{name:"codex",aliases:["openai-codex"],kind:"agent",summary:"Asks Codex",hint:"Asks Codex.",skeleton:"/codex |",example:"/codex Write the tests"},{name:"agy",aliases:["antigravity"],kind:"agent",summary:"Asks Antigravity",hint:"Asks Antigravity.",skeleton:"/agy |",example:"/agy Draft the page"}],P=new Map;for(let e of X){P.set(e.name,e);for(let s of e.aliases)P.set(s,e)}function R(e,s,r=!0){let n=0,t=e.length;for(;r&&n<t&&s.includes(e[n]);)n++;for(;t>n&&s.includes(e[t-1]);)t--;return e.slice(n,t)}function E(e){return e.replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,\'"\').replace(/&#39;|&apos;/gi,"\'").replace(/&#x([0-9a-f]+);/gi,(s,r)=>{let n=parseInt(r,16);return Number.isFinite(n)&&n>0?String.fromCodePoint(n):""}).replace(/&#(\\d+);/g,(s,r)=>{let n=parseInt(r,10);return Number.isFinite(n)&&n>0?String.fromCodePoint(n):""})}function B(e,s="Apple Note"){if(!e||!e.trim())return{title:s,markdown:""};let r=e.replace(/\\r\\n/g,`\n`).replace(/<(?:head|style|script|noscript)\\b[^>]*>[\\s\\S]*?<\\/(?:head|style|script|noscript)>/gi,"").replace(/<img\\b[^>]*alt=["\']([^"\']+)["\'][^>]*>/gi,(c,a)=>`[Image: ${a}]`).replace(/<img\\b[^>]*>/gi,"").replace(/<object\\b[^>]*>[\\s\\S]*?<\\/object>/gi,"");r=r.replace(/<(?:b|strong)\\b[^>]*>([\\s\\S]*?)<\\/(?:b|strong)>/gi,(c,a)=>{let i=a.trim();return i?`**${i}**`:""}).replace(/<(?:i|em)\\b[^>]*>([\\s\\S]*?)<\\/(?:i|em)>/gi,(c,a)=>{let i=a.trim();return i?`*${i}*`:""}).replace(/<(?:s|strike|del)\\b[^>]*>([\\s\\S]*?)<\\/(?:s|strike|del)>/gi,(c,a)=>{let i=a.trim();return i?`~~${i}~~`:""}).replace(/<code\\b[^>]*>([\\s\\S]*?)<\\/code>/gi,(c,a)=>`\\`${a.trim()}\\``).replace(/<a\\b[^>]*href=["\']([^"\']+)["\'][^>]*>([\\s\\S]*?)<\\/a>/gi,(c,a,i)=>{let d=E(i.replace(/<[^>]+>/g,"")).trim(),u=E(a).trim();return!u||u.startsWith("javascript:")?d:d&&d!==u?`[${d}](${u})`:u}),r=r.replace(/<h1\\b[^>]*>([\\s\\S]*?)<\\/h1>/gi,`\n# $1\n`).replace(/<h2\\b[^>]*>([\\s\\S]*?)<\\/h2>/gi,`\n## $1\n`).replace(/<h3\\b[^>]*>([\\s\\S]*?)<\\/h3>/gi,`\n### $1\n`).replace(/<h[4-6]\\b[^>]*>([\\s\\S]*?)<\\/h[4-6]>/gi,`\n#### $1\n`),r=r.replace(/<pre\\b[^>]*>([\\s\\S]*?)<\\/pre>/gi,(c,a)=>`\n\\`\\`\\`\n${E(a.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<[^>]+>/g,"")).trimEnd()}\n\\`\\`\\`\n`),r=r.replace(/<table\\b[^>]*>([\\s\\S]*?)<\\/table>/gi,(c,a)=>{let i=[];for(let k of a.matchAll(/<tr\\b[^>]*>([\\s\\S]*?)<\\/tr>/gi)){let v=[...k[1].matchAll(/<t[hd]\\b[^>]*>([\\s\\S]*?)<\\/t[hd]>/gi)].map(C=>E(C[1].replace(/<[^>]+>/g," ")).replace(/\\s+/g," ").trim());v.length>0&&i.push(v)}if(i.length===0)return"";let d=Math.max(...i.map(k=>k.length)),u=k=>Array.from({length:d},(v,C)=>(k[C]||"").replace(/\\|/g,"\\\\|")),m=`| ${u(i[0]).join(" | ")} |`,y=`| ${Array.from({length:d},()=>"---").join(" | ")} |`,L=i.slice(1).map(k=>`| ${u(k).join(" | ")} |`);return`\n${[m,y,...L].join(`\n`)}\n`}),r=r.replace(/<li\\b([^>]*)>([\\s\\S]*?)<\\/li>/gi,(c,a,i)=>{let d=/<input\\b[^>]*type=["\']checkbox["\'][^>]*checked/i.test(i)||/checked/i.test(a),u=/<input\\b[^>]*type=["\']checkbox["\']/i.test(i),m=i.replace(/<input\\b[^>]*>/gi,"").trim();return d||/^[\u2611\u2713\u2714]/.test(m)?`\n- [x] ${m.replace(/^[\u2611\u2713\u2714]\\s*/,"")}\n`:u||/^[\u2610\u25A1\u25CB]/.test(m)?`\n- [ ] ${m.replace(/^[\u2610\u25A1\u25CB]\\s*/,"")}\n`:`\n- ${m.replace(/^[\u2022\u25E6\u25AA-]\\s+/,"")}\n`}),r=r.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<\\/(?:div|p|ul|ol|blockquote|section|article|tr)>/gi,`\n`).replace(/<[^>]+>/g,""),r=E(r);let n=r.split(`\n`).map(c=>R(c.replace(/\\u00a0/g," ")," 	",!1).replace(/^\\s*[\u2611\u2713\u2714]\\s+/,"- [x] ").replace(/^\\s*[\u2610\u25A1]\\s+/,"- [ ] ").replace(/^\\s*[\u2022\u25E6\u25AA]\\s+/,"- ")),t=[],l=0;for(let c of n)c.trim()?(l=0,t.push(c)):(l++,l<=1&&t.length>0&&t.push(""));for(;t.length>0&&!t[t.length-1].trim();)t.pop();let p=(s||"").trim();if(t.length>0){let c=t[0].replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim();if((!p||p==="Apple Note")&&(p=c.slice(0,90)||"Apple Note"),c&&c.toLowerCase()===p.toLowerCase())for(t.shift();t.length>0&&!t[0].trim();)t.shift()}return{title:p||"Apple Note",markdown:t.join(`\n`).trim()}}function M(e,s){let r=(e.title||"Apple Note").replace(/\\r?\\n/g," ").trim(),n=(s||"").trim();return n?`/notes ${r}\n${n}`:`/notes ${r}`}function I(e){let s=(e||"").trim();if(!/^https?:\\/\\//i.test(s))return null;try{let r=new URL(s),n=r.hostname.toLowerCase().replace(/^www\\./,""),t=r.pathname.split("/").filter(Boolean);if(n==="icloud.com"&&t[0]==="notes"&&t[1])return{url:s,token:t[1]}}catch{}return null}function o(e,s=null,...r){let n=document.createElement(e);if(s)for(let[t,l]of Object.entries(s))t==="class"?n.className=l:t==="text"?n.textContent=l:n.setAttribute(t,l);for(let t of r)t&&n.append(t);return n}function _(e){let s=o("button",{type:"button",class:"srch-x",text:"\\u2715","aria-label":"Clear search"}),r=()=>s.hidden=!e.value;return e.addEventListener("input",r),s.addEventListener("pointerdown",n=>n.preventDefault()),s.addEventListener("click",()=>{e.value="",e.dispatchEvent(new Event("input",{bubbles:!0})),e.focus()}),e.addEventListener("keydown",n=>{n.key!=="Escape"||!e.value||(n.preventDefault(),n.stopImmediatePropagation(),s.click())}),r(),queueMicrotask(r),o("span",{class:"srch"},e,s)}var U=`dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}\n.keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}\n.keys-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 24px}\n.keys-g h3{grid-column:1/-1;margin:6px 0 4px;font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}\n.keys-r{display:flex;align-items:center;gap:10px;min-height:28px;font:500 12.5px var(--font-mono);color:var(--ink-soft)}\n.keys-top .keys-r{min-height:38px;font-size:14px;color:var(--ink)}\n.keys-r kbd{margin-left:auto;white-space:nowrap;font:500 11px var(--font-mono);color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:1px 6px}\n.keys-note,.menu-note{font:500 12px var(--font-mono);color:var(--text-muted)}\n.menu-backdrop{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px}\n.backdrop-swatches{display:grid;grid-template-columns:repeat(7,22px);gap:6px}\n.backdrop-swatch{width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--border-strong);cursor:pointer;background:var(--bg-canvas)}\n.backdrop-swatch.is-default{background:var(--field-bg)}\n.backdrop-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}\n.backdrop-actions .menu-seg{padding:0}\n.fw-anote-picker-status{font-size:11.5px;color:var(--text-muted)}\n/* local app only */\n.fw-anote-picker-list{max-height:190px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);display:flex;flex-direction:column}\n.fw-anote-picker-row{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--border-subtle)}\n.fw-anote-picker-row:last-child{border-bottom:0}\n.fw-anote-picker-title{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.fw-anote-picker-date{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);flex-shrink:0}\n/* end local app only */\n.fw-anote-paste-area{font-family:var(--font-mono);font-size:12px;line-height:1.45;resize:vertical}`,D=()=>document.getElementById("rare-css")||document.head.append(o("style",{id:"rare-css",text:U}));function G(e,s){if(document.querySelector("dialog.shortcuts"))return;D();let r=(p,c)=>o("div",{class:"keys-r"},o("span",{text:p}),o("kbd",{text:c})),n=(p,c,a="keys-g")=>o("div",{class:a},o("h3",{text:p}),...c.map(([i,d])=>r(i,d))),t=o("button",{type:"button",class:"btn",text:"Done"}),l=o("dialog",{class:"fw-dialog shortcuts","aria-labelledby":"keys-t"},o("div",{class:"dialog-head"},o("span",{id:"keys-t",text:"Keyboard shortcuts"}),t),o("p",{class:"keys-note",text:"Every menu shows its key on the right. Right-click a Tink for its menu."}),n("A selected Tink",[["Re-tink","R"],["Go deeper","G"],["Wire it to another","W"],["Style","S"],["Copy its link",`${e} C`],["Its menu","Shift F10"],["Edit the selected Tink","Enter"],["Duplicate",`${e} D`]],"keys-g keys-top"),o("div",{class:"keys-cols"},n("Make",[["New Tink","N"],["New Tink there","Double-click"],["Re-tink a Tink here","P"],["New chat","C"],["Draw freehand","D"],["New box","B"],["Commands in a Tink","/ on the first line"],["Save the Tink you are editing",`${e} Enter`],["Close without losing the draft","Esc"]]),n("Find and move",[["Search this thought and your others",`${e} K or /`],["Add a Tink to the selection","Shift click"],["Select an area","Shift drag"],["Connect Tinks","W"],["Fit everything in view","F"],["Pan around","Space + drag"],["Zoom in, out, 100%",`${e} + / ${e} \\u2212 / ${e} 0`],["Move a selected drawing, or a Tink being placed","Arrows (Shift: further)"]]),n("Fix",[["Undo",`${e} Z`],["Redo",e==="\\u2318"?"\\u2318 Shift Z":"Ctrl Shift Z or Ctrl Y"],["Delete the selection","Delete"],["Lock or unlock the selected Tink","L"],["Tidy spacing","Shift T"],["Lay everything out again","Shift Alt T"],["A selected wire, pressed again: its settings","Click"],["Reverse the selected wire","R"],[s?"The menu, or leave a terminal":"Leave a terminal",`${e} .`],["These shortcuts","?"]])));t.addEventListener("click",()=>l.close()),l.addEventListener("click",p=>p.target===l&&l.close()),l.addEventListener("close",()=>l.remove()),document.body.append(l),l.showModal(),t.focus()}function V(e,s){D();let r=e.now(),n=r?.color??"",t=!!r?.assetId,l=o("div",{class:"menu-backdrop",role:"group","aria-label":"Background of this thought"}),p=o("div",{class:"backdrop-swatches"}),c=m=>p.querySelectorAll(".backdrop-swatch").forEach(y=>y.setAttribute("aria-pressed",String(y===m))),a=o("button",{type:"button",class:"backdrop-swatch is-default",title:"Default","aria-label":"Default backdrop","aria-pressed":String(!n&&!t)});a.addEventListener("click",()=>{e.set(null),c(a),u()}),p.append(a);for(let m of e.list){let y=o("button",{type:"button",class:"backdrop-swatch",title:m.label,"aria-label":`${m.label} backdrop`,"aria-pressed":String(!t&&n===m.color)});y.style.background=m.color,y.addEventListener("click",()=>{e.set(m.color),c(y),u()}),p.append(y)}let i=o("input",{type:"color",class:"backdrop-custom",title:"Any solid colour","aria-label":"Any solid colour",value:n||"#ebe6da"});i.addEventListener("input",()=>{e.set(i.value),c(i),u()}),p.append(i);let d=o("div",{class:"backdrop-actions"}),u=()=>{d.replaceChildren();let m=e.now(),y=o("button",{type:"button",class:"seg-btn",text:m?.assetId?"Change image\\u2026":"Upload image\\u2026"});if(y.addEventListener("click",()=>e.pick(s)),d.append(y),m?.assetId){let L=o("button",{type:"button",class:"seg-btn",text:"Clear image"});L.addEventListener("click",()=>{e.set(null),c(a),u()}),d.append(L);let k=o("div",{class:"menu-seg",role:"group","aria-label":"Show the picture"});for(let[v,C]of[["cover","Fill"],["contain","Fit"],["framed","Framed"],["tiled","Tiled"]]){let N=o("button",{type:"button",class:"seg-btn",text:C,"aria-pressed":String((m.fit??"cover")===v)});N.addEventListener("click",()=>{e.set({color:m.color,assetId:m.assetId,fit:v}),u()}),k.append(N)}d.append(k),e.still(m.assetId)&&d.append(o("p",{class:"menu-note",text:"Animated backgrounds stay still while your device asks for less motion."}))}};return u(),l.append(p,d),l}async function Y(e,s,r){try{let t=(await e.call({action:"get_apple_note",query:r}))?.note??null;if(!t)return;let l={title:t.title,folder:t.folder,modifiedAt:t.modifiedAt,noteId:t.id},p=M(l,t.markdown);await e.put({id:s,text:p,meta:{appleNote:l}}),e.toast(`Imported Apple Note "${t.title}"`)}catch{}}async function H(e,s,r,n){let t={title:s.title||"Apple Note",...s.folder?{folder:s.folder}:{},...s.modifiedAt?{modifiedAt:s.modifiedAt}:{},...s.id?{noteId:s.id}:{}},l=M(t,s.markdown),p=n??e.spot(340,220);await e.put(r?{id:r,text:l,meta:{appleNote:t}}:{text:l,x:p.x,y:p.y,w:340,h:200,color:"paper",meta:{appleNote:t}})}function Q(e,s=null,r){e.away(),D(),document.getElementById("apple-notes-dialog")?.remove();let n=document.createElement("dialog");n.id="apple-notes-dialog",n.className="fw-dialog",n.setAttribute("aria-label","Add Apple Notes");let t=new Set,l=null,p=o("button",{type:"button",class:"btn","aria-label":"Close Apple Notes dialog",text:"\\u2715"});p.addEventListener("click",()=>n.close());let c=o("div",{class:"dialog-head"},o("span",{text:"\\u{1F4DD} Add Apple Notes"}),p),a=o("input",{type:"search",class:"dialog-input",placeholder:"Search your macOS Apple Notes by title\\u2026","aria-label":"Search Apple Notes"}),i=o("div",{class:"fw-anote-picker-status",text:"Loading your Apple Notes\\u2026"}),d=o("div",{class:"fw-anote-picker-list"}),u=o("button",{type:"button",class:"btn primary hidden",text:"Import selected"}),m=()=>{t.size>0?(u.classList.remove("hidden"),u.textContent=`Import ${t.size} selected note${t.size===1?"":"s"}`):u.classList.add("hidden")},y=async(f,g,h=0)=>{let A=(await e.call({action:"get_apple_note",query:f}))?.note??null;if(!A)return e.toast("Could not read that Apple Note"),!1;let b=r??e.spot(340,220),w=h===0?b:{x:b.x+h%3*364,y:b.y+Math.floor(h/3)*250};return await H(e,A,h===0?g:null,w),!0};u.addEventListener("click",()=>{let f=[...t];f.length!==0&&(u.disabled=!0,u.textContent="Importing\\u2026",(async()=>{let g=0;for(let h=0;h<f.length;h++)await y(f[h],h===0?s:null,h)&&g++;n.close(),g>0&&e.toast(`Added ${g} Apple Note${g===1?"":"s"} here`)})())});let L=async f=>{if(!e.local){i.textContent="Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx -y https://tinking.app/tinking.tgz web` on Mac to browse Apple Notes directly).",d.classList.add("hidden"),a.classList.add("hidden");return}i.textContent=f?`Searching Apple Notes for "${f}"\\u2026`:"Reading Apple Notes\\u2026";try{let g=await e.call({action:"list_apple_notes",query:f,limit:40}),h=!!g?.supported,x=Array.isArray(g?.notes)?g.notes:[],A=typeof g?.error=="string"?g.error:"";if(d.replaceChildren(),!h){i.textContent=A||"Paste copied Apple Notes text or an iCloud Note link below.",d.classList.add("hidden"),a.classList.add("hidden");return}if(A){i.textContent=A,d.classList.add("hidden");return}d.classList.remove("hidden"),i.textContent=x.length===0?f?`No Apple Notes matched "${f}".`:"No notes found in Apple Notes.":`${x.length} recent Apple Note${x.length===1?"":"s"} \\u2014 click + Add or select several`;for(let b of x){let w=document.createElement("input");w.type="checkbox",w.checked=t.has(b.id),w.addEventListener("change",()=>{w.checked?t.add(b.id):t.delete(b.id),m()});let T=b.modifiedAt?new Date(b.modifiedAt).toLocaleDateString(void 0,{month:"short",day:"numeric"}):"",S=o("button",{type:"button",class:"mini-btn",text:"+ Add"});S.addEventListener("click",()=>{S.disabled=!0,S.textContent="Adding\\u2026",y(b.id,s,0).then(O=>{O?(n.close(),e.toast(`Added "${b.title}" from Apple Notes`)):(S.disabled=!1,S.textContent="+ Add")})});let F=o("div",{class:"fw-anote-picker-row"},w,o("span",{class:"fw-anote-picker-title",title:b.title,text:b.title}),o("span",{class:"fw-anote-picker-date",text:T}),S);d.appendChild(F)}}catch(g){i.textContent=`Could not query Apple Notes (${e.err(g)}). Paste below instead.`,d.classList.add("hidden")}};a.addEventListener("input",()=>{l!==null&&window.clearTimeout(l),l=window.setTimeout(()=>void L(a.value.trim()),160)});let k=o("input",{type:"text",class:"dialog-input",placeholder:"Note title (optional \\u2014 auto-detected from first line or iCloud link)","aria-label":"Apple Note title"}),v=o("textarea",{class:"dialog-input fw-anote-paste-area",rows:"5",placeholder:"Paste directly from Apple Notes (preserves headings, checklists & tables) or paste an icloud.com/notes/... link","aria-label":"Paste Apple Note content or iCloud Note link"});v.addEventListener("paste",f=>{let g=f.clipboardData?.getData("text/html")||"",h=(f.clipboardData?.getData("text/plain")||"").trim();if(!(!g||I(h))&&(/<(?:h[1-6]|ul|ol|li|table|b|strong|i|em|input)\\b/i.test(g)||/[\u2611\u2610\u2713]/.test(h))){f.preventDefault();let x=B(g,k.value.trim()||"");!k.value.trim()&&x.title&&x.title!=="Apple Note"&&(k.value=x.title),v.value=x.markdown||h}});let C=o("button",{type:"button",class:"btn primary",text:"Add Apple Note Tink"});C.addEventListener("click",()=>{let f=v.value.trim(),g=k.value.trim();if(!f&&!g){v.focus();return}let h=e.url(f.split(/\\s+/)[0]||""),x=f.split(/\\r?\\n/).length===1?I(h):null;if(x){let w=r??e.spot(340,200);e.put(s?{id:s,text:x.url}:{text:x.url,x:w.x,y:w.y,w:340,h:180,color:"paper"}).then(T=>T&&e.unfurl(x.url,T)),n.close(),e.toast("Added shared iCloud Apple Note");return}let A=g,b=f;if(!A){let w=f.split(/\\r?\\n/);A=(w[0]||"Apple Note").replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim().slice(0,90)||"Apple Note",b=w.slice(1).join(`\n`).trim()}H(e,{title:A,markdown:b,folder:"Notes"},s,r).then(()=>{n.close(),e.toast(`Added Apple Note "${A}"`)})});let N=o("div",{class:"dialog-body"},o("div",{class:"dialog-section"},o("div",{style:"display:flex;align-items:center;justify-content:space-between;gap:8px"},o("span",{class:"dialog-label",text:"From macOS Apple Notes"}),u),_(a),i,d),o("div",{class:"dialog-section"},o("span",{class:"dialog-label",text:"Or paste from Apple Notes / iCloud Note link"}),k,v,o("div",{style:"display:flex;justify-content:flex-end;gap:8px"},C)));n.append(c,N),n.addEventListener("close",()=>n.remove()),document.body.appendChild(n),n.showModal(),L("")}return Z(J);})();\n' : "";
+  const carried = name === "glb.js" ? true ? '"use strict";var __tinkGlb=(()=>{var ye=Object.defineProperty;var Ae=Object.getOwnPropertyDescriptor;var Te=Object.getOwnPropertyNames;var Ee=Object.prototype.hasOwnProperty;var Le=(t,c)=>{for(var u in c)ye(t,u,{get:c[u],enumerable:!0})},Ce=(t,c,u,o)=>{if(c&&typeof c=="object"||typeof c=="function")for(let a of Te(c))!Ee.call(t,a)&&a!==u&&ye(t,a,{get:()=>c[a],enumerable:!(o=Ae(c,a))||o.enumerable});return t};var Me=t=>Ce(ye({},"__esModule",{value:!0}),t);var Be={};Le(Be,{GLB_LIMITS:()=>oe,GLB_REFUSED:()=>me,buildTinkMascotGlb:()=>Ne,parseGlbMeshes:()=>we,renderGlbModelSegment:()=>De});function le(){let t=new Float32Array(16);return t[0]=1,t[5]=1,t[10]=1,t[15]=1,t}function ge(t,c){let u=new Float32Array(16);for(let o=0;o<4;o++){let a=c[o*4],r=c[o*4+1],g=c[o*4+2],p=c[o*4+3];u[o*4]=t[0]*a+t[4]*r+t[8]*g+t[12]*p,u[o*4+1]=t[1]*a+t[5]*r+t[9]*g+t[13]*p,u[o*4+2]=t[2]*a+t[6]*r+t[10]*g+t[14]*p,u[o*4+3]=t[3]*a+t[7]*r+t[11]*g+t[15]*p}return u}function Ie(t,c,u){let[o,a,r,g]=c&&c.length===4?[c[0],c[1],c[2],c[3]]:[0,0,0,1],[p,I,E]=u&&u.length===3?[u[0],u[1],u[2]]:[1,1,1],[V,P,R]=t&&t.length===3?[t[0],t[1],t[2]]:[0,0,0],S=o+o,D=a+a,N=r+r,B=o*S,z=o*D,O=o*N,Y=a*D,q=a*N,ee=r*N,k=g*S,n=g*D,e=g*N,d=new Float32Array(16);return d[0]=(1-(Y+ee))*p,d[1]=(z+e)*p,d[2]=(O-n)*p,d[4]=(z-e)*I,d[5]=(1-(B+ee))*I,d[6]=(q+k)*I,d[8]=(O+n)*E,d[9]=(q-k)*E,d[10]=(1-(B+Y))*E,d[12]=V,d[13]=P,d[14]=R,d[15]=1,d}function Pe(t,c,u,o){let a=1/Math.tan(t/2),r=1/(u-o),g=new Float32Array(16);return g[0]=a/Math.max(.1,c),g[5]=a,g[10]=(o+u)*r,g[11]=-1,g[14]=2*o*u*r,g}function Fe(t,c,u){let o=Math.cos(t),a=Math.sin(t),r=Math.cos(c),g=Math.sin(c),p=le();p[0]=o,p[2]=-a,p[8]=a,p[10]=o;let I=le();I[5]=r,I[6]=g,I[9]=-g,I[10]=r;let E=le();return E[14]=-u,ge(E,ge(I,p))}var Ue={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},Re={SCALAR:1,VEC2:2,VEC3:3,VEC4:4},oe={bytes:25*1024*1024,vertices:2e6,prims:4096,visits:1e4},me="This 3D file can\'t be shown.",ue=()=>{throw new Error(me)};function we(t){if(t.byteLength<20)throw new Error("Invalid .glb header");t.byteLength>oe.bytes&&ue();let c=new DataView(t);if(c.getUint32(0,!0)!==1179937895)throw new Error("Not a binary .glb file");let u=12,o=null,a=null;for(;u+8<=t.byteLength;){let n=c.getUint32(u,!0),e=c.getUint32(u+4,!0);if(u+=8,u+n>t.byteLength)break;e===1313821514?o=JSON.parse(new TextDecoder().decode(new Uint8Array(t,u,n))):e===5130562&&(a=new Uint8Array(t,u,n)),u+=n}if(!o||!Array.isArray(o.meshes))return[];let r=a||new Uint8Array(0),g=new Map,p=n=>n===void 0?null:(g.has(n)||g.set(n,I(n)),g.get(n)),I=n=>{if(!o.accessors?.[n])return null;let e=o.accessors[n],d=o.bufferViews?.[e.bufferView??-1];if(!d)return null;let i=Re[e.type]||1,L=Ue[e.componentType]||4,b=d.byteStride||i*L,f=e.count||0,X=d.byteOffset||0,H=d.byteLength||0,l=e.byteOffset||0;([f,b,X,H,l].some(M=>!Number.isSafeInteger(M)||M<0)||b<i*L||b>255)&&ue(),(X+H>r.byteLength||f>0&&l+(f-1)*b+i*L>H)&&ue();let C=X+l,T=new Float32Array(f*i),v=new DataView(r.buffer,r.byteOffset,r.byteLength);for(let M=0;M<f;M++){let F=C+M*b;for(let m=0;m<i;m++){let A=F+m*L;if(A+L>r.byteLength)continue;let x=0;e.componentType===5126?x=v.getFloat32(A,!0):e.componentType===5123?x=e.normalized?v.getUint16(A,!0)/65535:v.getUint16(A,!0):e.componentType===5125?x=v.getUint32(A,!0):e.componentType===5121?x=e.normalized!==!1?v.getUint8(A)/255:v.getUint8(A):e.componentType===5122?x=e.normalized?v.getInt16(A,!0)/32767:v.getInt16(A,!0):e.componentType===5120&&(x=e.normalized?v.getInt8(A)/127:v.getInt8(A)),T[M*i+m]=x}}return{data:T,comps:i,count:f}},E=[],V=0,P=0,R=1/0,S=1/0,D=1/0,N=-1/0,B=-1/0,z=-1/0,O=(n,e)=>{let d=o.meshes[n];if(d?.primitives)for(let i of d.primitives){if(i.mode!==void 0&&i.mode!==4)continue;let L=p(i.attributes?.POSITION);if(!L||L.count===0)continue;let b=p(i.attributes?.NORMAL),f=p(i.attributes?.COLOR_0),X=p(i.attributes?.TEXCOORD_0),H=i.indices!==void 0?p(i.indices):null,l=H?H.count:L.count;if(l<3)continue;((V+=l)>oe.vertices||E.length>=oe.prims)&&ue();let y=new Float32Array(l*3),C=new Float32Array(l*3),T=f?new Float32Array(l*3):null,v=X?new Float32Array(l*2):null;for(let s=0;s<l;s++){let w=H?Math.trunc(H.data[s]):s,U=L.data[w*3]||0,$=L.data[w*3+1]||0,Z=L.data[w*3+2]||0,W=e[0]*U+e[4]*$+e[8]*Z+e[12],K=e[1]*U+e[5]*$+e[9]*Z+e[13],Q=e[2]*U+e[6]*$+e[10]*Z+e[14];if(y[s*3]=W,y[s*3+1]=K,y[s*3+2]=Q,W<R&&(R=W),W>N&&(N=W),K<S&&(S=K),K>B&&(B=K),Q<D&&(D=Q),Q>z&&(z=Q),b){let J=b.data[w*3]||0,te=b.data[w*3+1]||0,ne=b.data[w*3+2]||0,se=e[0]*J+e[4]*te+e[8]*ne,ie=e[1]*J+e[5]*te+e[9]*ne,ae=e[2]*J+e[6]*te+e[10]*ne,re=Math.hypot(se,ie,ae)||1;C[s*3]=se/re,C[s*3+1]=ie/re,C[s*3+2]=ae/re}if(T&&f){let J=f.comps;T[s*3]=f.data[w*J]??1,T[s*3+1]=f.data[w*J+1]??1,T[s*3+2]=f.data[w*J+2]??1}v&&X&&(v[s*2]=X.data[w*2]??0,v[s*2+1]=X.data[w*2+1]??0)}if(!b)for(let s=0;s+2<l;s+=3){let w=y[s*3],U=y[s*3+1],$=y[s*3+2],Z=y[(s+1)*3],W=y[(s+1)*3+1],K=y[(s+1)*3+2],Q=y[(s+2)*3],J=y[(s+2)*3+1],te=y[(s+2)*3+2],ne=Z-w,se=W-U,ie=K-$,ae=Q-w,re=J-U,he=te-$,fe=se*he-ie*re,be=ie*ae-ne*he,de=ne*re-se*ae,pe=Math.hypot(fe,be,de)||1;fe/=pe,be/=pe,de/=pe;for(let ce=0;ce<3;ce++)C[(s+ce)*3]=fe,C[(s+ce)*3+1]=be,C[(s+ce)*3+2]=de}let F=(i.material!==void 0?o.materials?.[i.material]:null)?.pbrMetallicRoughness,m=F?.baseColorFactor,A=Array.isArray(m)&&m.length>=4?[m[0],m[1],m[2],m[3]]:[.92,.91,.88,1],x=null,_="image/png",G=F?.baseColorTexture?.index,j=G!==void 0?o.textures?.[G]?.source:void 0,h=j!==void 0?o.images?.[j]:void 0;if(h?.bufferView!==void 0&&o.bufferViews?.[h.bufferView]){let s=o.bufferViews[h.bufferView],w=s.byteOffset||0,U=s.byteLength||0;w+U<=r.byteLength&&(x=r.slice(w,w+U),_=h.mimeType||"image/png")}E.push({positions:y,normals:C,colors:T,uvs:v,baseColor:A,texBytes:x,texMime:_,vertexCount:l})}},Y=Array.isArray(o.nodes)?o.nodes:[],q=(n,e,d)=>{if(d>32||!Y[n])return;++P>oe.visits&&ue();let i=Y[n],L=Array.isArray(i.matrix)&&i.matrix.length===16?new Float32Array(i.matrix):Ie(i.translation,i.rotation,i.scale),b=ge(e,L);if(typeof i.mesh=="number"&&O(i.mesh,b),Array.isArray(i.children))for(let f of i.children)q(f,b,d+1)},ee=typeof o.scene=="number"?o.scene:0,k=o.scenes?.[ee]?.nodes;if(Array.isArray(k)&&k.length>0)for(let n of k)q(n,le(),0);else for(let n=0;n<o.meshes.length;n++)O(n,le());if(E.length>0&&Number.isFinite(R)){let n=(R+N)/2,e=(S+B)/2,d=(D+z)/2,L=1/Math.max(1e-4,Math.hypot(N-R,B-S,z-D)*.5);for(let b of E)for(let f=0;f<b.vertexCount;f++)b.positions[f*3]=(b.positions[f*3]-n)*L,b.positions[f*3+1]=(b.positions[f*3+1]-e)*L,b.positions[f*3+2]=(b.positions[f*3+2]-d)*L}return E}function Ne(){let t=[],c=[],u=[],o=(l,y,C,T,v,M,F)=>{t.push(...l,...y,...C),c.push(...T,...v,...M),u.push(...F,...F,...F)},a=(l,y,C,T,v,M,F,m=16,A=24)=>{let x=(_,G)=>{let j=Math.sin(_),h=Math.cos(_),s=Math.sin(G),w=Math.cos(G),U=j*w,$=h,Z=j*s,W=Math.hypot(U/T,$/v,Z/M)||1;return[[l+T*U,y+v*$,C+M*Z],[U/T/W,$/v/W,Z/M/W]]};for(let _=0;_<m;_++){let G=_/m*Math.PI,j=(_+1)/m*Math.PI;for(let h=0;h<A;h++){let s=h/A*Math.PI*2,w=(h+1)/A*Math.PI*2,[U,$]=x(G,s),[Z,W]=x(j,s),[K,Q]=x(j,w),[J,te]=x(G,w);o(U,Z,K,$,W,Q,F),o(U,K,J,$,Q,te,F)}}},r=[.13,.13,.12],g=[.98,.97,.93],p=[.96,.65,.11];a(0,-.08,0,.62,.68,.56,r,18,28),a(-.63,-.1,.04,.13,.24,.13,r,10,14),a(.63,-.1,.04,.13,.24,.13,r,10,14),a(-.24,-.76,.08,.16,.11,.22,r,10,14),a(.24,-.76,.08,.16,.11,.22,r,10,14),a(0,.68,0,.045,.16,.045,r,8,10),a(-.2,.06,.51,.13,.18,.07,g,12,16),a(.2,.06,.51,.13,.18,.07,g,12,16),a(-.18,.06,.57,.055,.08,.03,r,8,12),a(.18,.06,.57,.055,.08,.03,r,8,12);let I=.95,E=8;for(let l=0;l<E;l++){let y=l/E*Math.PI*2,C=(l+1)/E*Math.PI*2,T=l%2===0?.24:.085,v=(l+1)%2===0?.24:.085,M=[Math.cos(y)*T,I+Math.sin(y)*T,0],F=[Math.cos(C)*v,I+Math.sin(C)*v,0],m=[0,I,.07],A=[0,I,-.07];o(m,M,F,[0,0,1],[0,0,1],[0,0,1],p),o(A,F,M,[0,0,-1],[0,0,-1],[0,0,-1],p)}let V=t.length/3,P=new Float32Array(t),R=new Float32Array(c),S=new Float32Array(u),D=1/0,N=1/0,B=1/0,z=-1/0,O=-1/0,Y=-1/0;for(let l=0;l<V;l++){let y=P[l*3],C=P[l*3+1],T=P[l*3+2];y<D&&(D=y),y>z&&(z=y),C<N&&(N=C),C>O&&(O=C),T<B&&(B=T),T>Y&&(Y=T)}let q=P.byteLength+R.byteLength+S.byteLength,ee={asset:{version:"2.0",generator:"Tinking"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:"Tink"}],buffers:[{byteLength:q}],bufferViews:[{buffer:0,byteOffset:0,byteLength:P.byteLength,target:34962},{buffer:0,byteOffset:P.byteLength,byteLength:R.byteLength,target:34962},{buffer:0,byteOffset:P.byteLength+R.byteLength,byteLength:S.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:V,type:"VEC3",min:[D,N,B],max:[z,O,Y]},{bufferView:1,componentType:5126,count:V,type:"VEC3"},{bufferView:2,componentType:5126,count:V,type:"VEC3"}],meshes:[{name:"TinkMesh",primitives:[{attributes:{POSITION:0,NORMAL:1,COLOR_0:2},mode:4}]}]},k=new TextEncoder().encode(JSON.stringify(ee)),n=(4-k.byteLength%4)%4,e=k.byteLength+n,d=(4-q%4)%4,i=q+d,L=20+e+8+i,b=new Uint8Array(L),f=new DataView(b.buffer);f.setUint32(0,1179937895,!0),f.setUint32(4,2,!0),f.setUint32(8,L,!0),f.setUint32(12,e,!0),f.setUint32(16,1313821514,!0),b.set(k,20);for(let l=0;l<n;l++)b[20+k.byteLength+l]=32;let X=20+e;f.setUint32(X,i,!0),f.setUint32(X+4,5130562,!0);let H=X+8;return b.set(new Uint8Array(P.buffer),H),b.set(new Uint8Array(R.buffer),H+P.byteLength),b.set(new Uint8Array(S.buffer),H+P.byteLength+R.byteLength),b}var Ve=`#version 300 es\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aNorm;\nlayout(location=2) in vec3 aCol;\nlayout(location=3) in vec2 aUv;\nuniform mat4 uProj;\nuniform mat4 uView;\nout vec3 vNorm;\nout vec3 vViewPos;\nout vec3 vCol;\nout vec2 vUv;\nvoid main() {\n  vec4 vp = uView * vec4(aPos, 1.0);\n  vViewPos = vp.xyz;\n  vNorm = mat3(uView) * aNorm;\n  vCol = aCol;\n  vUv = aUv;\n  gl_Position = uProj * vp;\n}`,_e=`#version 300 es\nprecision highp float;\nin vec3 vNorm;\nin vec3 vViewPos;\nin vec3 vCol;\nin vec2 vUv;\nuniform vec4 uBaseColor;\nuniform int uHasTex;\nuniform sampler2D uTex;\nout vec4 fragColor;\nvoid main() {\n  vec3 N = normalize(vNorm);\n  if (!gl_FrontFacing) N = -N;\n  vec3 V = normalize(-vViewPos);\n  vec3 L1 = normalize(vec3(0.55, 0.78, 0.65));\n  vec3 L2 = normalize(vec3(-0.65, 0.25, 0.45));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0) * 0.35;\n  float hemi = 0.36 + 0.22 * (N.y * 0.5 + 0.5);\n  vec3 H = normalize(L1 + V);\n  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;\n  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;\n  vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);\n  vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;\n  vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);\n  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);\n  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);\n}`,ve=new Map,Se=".fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud{opacity:1}.fw-glb-badge{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);cursor:grab;user-select:none}.fw-glb-badge:active{cursor:grabbing}.fw-glb-spin-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active{background:var(--accent);border-color:var(--accent)}",xe=!1;function De(t,c,u){xe||(document.head.append(Object.assign(document.createElement("style"),{textContent:Se})),xe=!0);let o=document.createElement("div");o.className="fw-media fw-glb-card";let a=document.createElement("div");a.className="fw-glb-stage",a.addEventListener("pointerdown",n=>{n.target?.closest("[data-card-drag]")||n.stopPropagation()});let r=document.createElement("canvas");r.className="fw-glb-canvas",r.width=560,r.height=440,a.appendChild(r);let g=document.createElement("div");g.className="fw-glb-hud";let p=document.createElement("span");p.className="fw-glb-badge";let I=(t.originalName||t.name).replace(/\\.(?:glb|gltf)$/i,"");u?(p.dataset.cardDrag=u,p.textContent=`\\u283F 3D \\xB7 ${I}`,p.title="Move"):p.textContent=`3D \\xB7 ${I}`;let E=document.createElement("button");E.type="button",E.className="fw-glb-spin-btn active",E.textContent="\\u27F3 Spin",E.title="Turntable spin",g.append(p,E),a.appendChild(g);let V=document.createElement("div");if(V.className="fw-glb-status",V.textContent=c?"Loading 3D model\\u2026":"Tinking.... loading 3D file",a.appendChild(V),o.appendChild(a),!c)return o;let P=!0,R=.42,S=.18,D=2.35,N=!1,B=0,z=0,O=null,Y=!1;E.addEventListener("click",n=>{n.stopPropagation(),P=!P,E.classList.toggle("active",P)}),r.addEventListener("pointerdown",n=>{n.stopPropagation(),N=!0,B=n.clientX,z=n.clientY,r.setPointerCapture(n.pointerId)}),r.addEventListener("pointermove",n=>{N&&(R+=(n.clientX-B)*.012,S=Math.max(-1.35,Math.min(1.35,S+(n.clientY-z)*.012)),B=n.clientX,z=n.clientY)});let q=()=>{N=!1};r.addEventListener("pointerup",q),r.addEventListener("pointercancel",q);let ee=n=>{if(Y)return;if(n.length===0){V.textContent="Empty .glb mesh";return}let e=r.getContext("webgl2",{antialias:!0,alpha:!0});if(!e){V.textContent="3D model ready (WebGL2 disabled in this view)";return}V.remove();let d=(m,A)=>{let x=e.createShader(m);return e.shaderSource(x,A),e.compileShader(x),x},i=e.createProgram(),L=d(e.VERTEX_SHADER,Ve),b=d(e.FRAGMENT_SHADER,_e);e.attachShader(i,L),e.attachShader(i,b),e.linkProgram(i),e.deleteShader(L),e.deleteShader(b);let f=e.getUniformLocation(i,"uProj"),X=e.getUniformLocation(i,"uView"),H=e.getUniformLocation(i,"uBaseColor"),l=e.getUniformLocation(i,"uHasTex"),y=n.map(m=>{let A=e.createVertexArray();e.bindVertexArray(A);let x=(h,s,w)=>{let U=e.createBuffer();return e.bindBuffer(e.ARRAY_BUFFER,U),e.bufferData(e.ARRAY_BUFFER,s,e.STATIC_DRAW),e.enableVertexAttribArray(h),e.vertexAttribPointer(h,w,e.FLOAT,!1,0,0),U},_=[x(0,m.positions,3),x(1,m.normals,3)];m.colors?_.push(x(2,m.colors,3)):(e.disableVertexAttribArray(2),e.vertexAttrib3f(2,1,1,1)),m.uvs?_.push(x(3,m.uvs,2)):(e.disableVertexAttribArray(3),e.vertexAttrib2f(3,0,0)),e.bindVertexArray(null);let G=null,j=!1;return m.texBytes&&typeof createImageBitmap=="function"&&createImageBitmap(new Blob([m.texBytes],{type:m.texMime})).then(h=>{if(Y){h.close();return}G=e.createTexture(),e.bindTexture(e.TEXTURE_2D,G),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,h),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),h.close(),j=!0}).catch(()=>{}),{vao:A,bufs:_,count:m.vertexCount,baseColor:m.baseColor,getTex:()=>j?G:null}});e.enable(e.DEPTH_TEST),e.enable(e.BLEND),e.blendFunc(e.ONE,e.ONE_MINUS_SRC_ALPHA);let C=performance.now(),T=!0,v="",M=new IntersectionObserver(m=>{T=m[m.length-1].isIntersecting});M.observe(r);let F=m=>{if(!r.isConnected){M.disconnect(),Y=!0;for(let h of y){e.deleteVertexArray(h.vao);for(let w of h.bufs)e.deleteBuffer(w);let s=h.getTex();s&&e.deleteTexture(s)}e.deleteProgram(i);return}let A=Math.min(.08,(m-C)/1e3);if(C=m,!T||document.hidden){O=window.requestAnimationFrame(F);return}P&&!N&&(R+=A*.72);let x=`${R},${S},${D},${r.clientWidth},${r.clientHeight},${y.filter(h=>h.getTex()).length}`;if(x===v){O=window.requestAnimationFrame(F);return}v=x;let _=Math.min(2,window.devicePixelRatio||1),G=Math.max(180,Math.round((r.clientWidth||280)*_)),j=Math.max(150,Math.round((r.clientHeight||220)*_));(r.width!==G||r.height!==j)&&(r.width=G,r.height=j),e.viewport(0,0,r.width,r.height),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT|e.DEPTH_BUFFER_BIT),e.useProgram(i),e.uniformMatrix4fv(f,!1,Pe(.68,r.width/r.height,.1,20)),e.uniformMatrix4fv(X,!1,Fe(R,S,D));for(let h of y){e.bindVertexArray(h.vao),e.uniform4fv(H,h.baseColor);let s=h.getTex();s?(e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,s),e.uniform1i(l,1)):e.uniform1i(l,0),e.drawArrays(e.TRIANGLES,0,h.count)}e.bindVertexArray(null),O=window.requestAnimationFrame(F)};O=window.requestAnimationFrame(F)},k=ve.get(t.assetId);return!k&&t.sizeBytes>oe.bytes?V.textContent=me:k?window.requestAnimationFrame(()=>ee(k)):fetch(c).then(n=>n.ok?n.arrayBuffer():Promise.reject(new Error(`HTTP ${n.status}`))).then(n=>{let e=we(n);ve.set(t.assetId,e),ee(e)}).catch(n=>{let e=n instanceof Error?n.message:"";V.textContent=/^HTTP /.test(e)?`Could not load 3D model (${e})`:me}),o}return Me(Be);})();\n' : "" : true ? '"use strict";var __tinkRare=(()=>{var $=Object.defineProperty;var j=Object.getOwnPropertyDescriptor;var z=Object.getOwnPropertyNames;var q=Object.prototype.hasOwnProperty;var W=(e,s)=>{for(var r in s)$(e,r,{get:s[r],enumerable:!0})},K=(e,s,r,n)=>{if(s&&typeof s=="object"||typeof s=="function")for(let t of z(s))!q.call(e,t)&&t!==r&&$(e,t,{get:()=>s[t],enumerable:!(n=j(s,t))||n.enumerable});return e};var Z=e=>K($({},"__esModule",{value:!0}),e);var J={};W(J,{backdropRow:()=>V,hydrateAppleNote:()=>Y,openAppleNotes:()=>Q,openKeys:()=>G});var X=[{name:"data",aliases:["records","types"],kind:"data",primary:!0,summary:"Holds a table other Tinks can use",hint:"Holds a table. Paste rows, or point at a file.",skeleton:`/data\n| item | qty |\n| --- | --- |\n| | |`,example:"/data  | item | qty |"},{name:"table",aliases:["csv","sheet"],kind:"data",primary:!0,summary:"CSV or spreadsheet rows as a live table",hint:"Holds a CSV or table ready to wire into /compute.",skeleton:`/table\nitem,qty\n|`,example:"/table  item,qty"},{name:"compute",aliases:[],kind:"compute",primary:!0,needsInput:!0,summary:"Filters, sorts and adds up a table",hint:"Works on a table. Needs a data Tink wired in.",skeleton:"/compute |",example:"/compute filter qty > 2 | sum qty"},{name:"?",aliases:["if"],kind:"condition",primary:!0,needsInput:!0,summary:"A yes or no that picks a path",hint:"Answers yes or no, then follows the yes or no wire.",skeleton:"? |",example:"? count > 0"},{name:"ask",aliases:[],kind:"ask",primary:!0,summary:"Asks you, and waits for the answer",hint:"Stops and asks you. List choices as 1. 2. 3., or leave them out to type an answer.",skeleton:"/ask |",example:"/ask Ship it?  1. Yes  2. No"},{name:"ai",aliases:["agent"],kind:"agent",primary:!0,summary:"Asks an AI; can read & build on the thought",hint:"Asks your default AI (can also add Tinks, Boxes, Wires & images to the thought).",skeleton:"/ai |",example:"/ai Summarise this box"},{name:"chat",aliases:[],kind:"chat",primary:!0,summary:"A back-and-forth with an AI",hint:"A running conversation with an AI.",skeleton:"/chat |",example:"/chat Pricing ideas"},{name:"sh",aliases:["term"],kind:"shell",primary:!0,summary:"Runs a command on your computer",hint:"Runs a shell command on this computer when you save it, and again when you press Run.",skeleton:"/sh |",example:"/sh git status"},{name:"portal",aliases:["board","field","doorway"],kind:"rich",primary:!0,summary:"A door to another thought",hint:"Opens a portal to another thought (leave blank to pick one).",skeleton:"/portal |",example:"/portal ideas"},{name:"notes",aliases:["applenotes","applenote","anote"],kind:"rich",primary:!0,summary:"Apple Note \\u2014 sync from Notes, paste iCloud link, or write",hint:"Save blank to pick from macOS Apple Notes, paste an icloud.com/notes link, or write a note.",skeleton:"/notes |",example:"/notes  (Save to browse Apple Notes)"},{name:"voice",aliases:["audio","mic","record"],kind:"rich",primary:!0,summary:"Record a voice note or attach audio",hint:"Save to record a voice note with waveform & AI transcript, or paste an audio link.",skeleton:"/voice |",example:"/voice  (Save to record)"},{name:"sketch",aliases:["draw","whiteboard"],kind:"rich",primary:!0,summary:"Draw freehand ink on the thought",hint:"Save to start drawing freehand ink on the thought (or press D, or Create \\u2192 Sketch).",skeleton:"/sketch|",example:"/sketch  (or press D to draw)"},{name:"3d",aliases:["glb","model","tink3d"],kind:"rich",primary:!0,summary:"Spinning 3D Tink or .glb model",hint:"Save to drop spinning 3D Tink, or type /glb to pick a .glb 3D model file.",skeleton:"/3d |",example:"/3d  (or /glb to upload)"},{name:"cite",aliases:["paper","arxiv","doi","pubmed"],kind:"rich",primary:!0,summary:"Paper card from DOI, arXiv or PubMed",hint:"Enter an arXiv ID, DOI, PubMed ID or paper link for authors, abstract & BibTeX.",skeleton:"/cite |",example:"/cite arxiv:1706.03762"},{name:"pdf",aliases:["quote"],kind:"rich",primary:!0,summary:"Inline PDF viewer with pull-out quotes",hint:"Save to pick a PDF file (with Highlight & Quote), or paste a PDF link.",skeleton:"/pdf |",example:"/pdf  (pick PDF or paste link)"},{name:"code",aliases:["snippet","github","gh"],kind:"rich",primary:!0,summary:"Syntax-highlighted code or GitHub card",hint:"Write syntax-highlighted code, or enter owner/repo or a GitHub PR/issue/file link.",skeleton:`/code ts\n|`,example:"/code ts  or  /github owner/repo"},{name:"math",aliases:["latex","eq"],kind:"rich",primary:!0,summary:"LaTeX math equation rendered inline",hint:"Renders LaTeX math natively (write an equation after /math or inside $$ ... $$).",skeleton:"/math |",example:"/math e^{i\\\\pi} + 1 = 0"},{name:"map",aliases:["location","place","geo"],kind:"rich",primary:!0,summary:"Street map from coordinates or map link",hint:"Enter lat, lon (Label), a city/place, or a Google, Apple or OpenStreetMap link.",skeleton:"/map |",example:"/map 38.7223, -9.1393 (Lisbon)"},{name:"social",aliases:["post","tweet","bsky","reddit"],kind:"rich",primary:!0,summary:"Native X, Bluesky, Reddit, TikTok or IG post",hint:"Paste an X, Bluesky, Reddit, TikTok or Instagram link to render a post Tink.",skeleton:"/social |",example:"/social bsky.app/profile/..."},{name:"music",aliases:["podcast","spotify","soundcloud"],kind:"rich",primary:!0,summary:"Inline Spotify, SoundCloud or Podcast player",hint:"Paste a Spotify, SoundCloud or Apple Podcasts link to play inline.",skeleton:"/music |",example:"/music open.spotify.com/track/..."},{name:"slides",aliases:["deck","pptx","docx"],kind:"rich",primary:!0,summary:"Slide or doc strip (.pptx, .key, .docx, Docs)",hint:"Save to pick a .pptx, .key, .docx or .pages file, or paste a Google Docs/Slides link.",skeleton:"/slides |",example:"/slides  (pick deck or Docs link)"},{name:"web",aliases:["article","link"],kind:"rich",primary:!0,summary:"Web link card with AI-readable article text",hint:"Paste a web address to unfurl it and save the article\'s readable text for AI Tinks.",skeleton:"/web |",example:"/web en.wikipedia.org/wiki/..."},{name:"button",aliases:["btn"],kind:"rich",primary:!0,summary:"A button that opens a link or a Tink",hint:"The label after /button; on the next line a web address, [[tink:id]] or [[field:name]].",skeleton:`/button |\nhttps://`,example:"/button Sign up  https://\\u2026"},{name:"claude",aliases:["claude-code"],kind:"agent",summary:"Asks Claude Code",hint:"Asks Claude Code.",skeleton:"/claude |",example:"/claude Review this plan"},{name:"codex",aliases:["openai-codex"],kind:"agent",summary:"Asks Codex",hint:"Asks Codex.",skeleton:"/codex |",example:"/codex Write the tests"},{name:"agy",aliases:["antigravity"],kind:"agent",summary:"Asks Antigravity",hint:"Asks Antigravity.",skeleton:"/agy |",example:"/agy Draft the page"}],P=new Map;for(let e of X){P.set(e.name,e);for(let s of e.aliases)P.set(s,e)}function R(e,s,r=!0){let n=0,t=e.length;for(;r&&n<t&&s.includes(e[n]);)n++;for(;t>n&&s.includes(e[t-1]);)t--;return e.slice(n,t)}function E(e){return e.replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,\'"\').replace(/&#39;|&apos;/gi,"\'").replace(/&#x([0-9a-f]+);/gi,(s,r)=>{let n=parseInt(r,16);return Number.isFinite(n)&&n>0?String.fromCodePoint(n):""}).replace(/&#(\\d+);/g,(s,r)=>{let n=parseInt(r,10);return Number.isFinite(n)&&n>0?String.fromCodePoint(n):""})}function B(e,s="Apple Note"){if(!e||!e.trim())return{title:s,markdown:""};let r=e.replace(/\\r\\n/g,`\n`).replace(/<(?:head|style|script|noscript)\\b[^>]*>[\\s\\S]*?<\\/(?:head|style|script|noscript)>/gi,"").replace(/<img\\b[^>]*alt=["\']([^"\']+)["\'][^>]*>/gi,(c,a)=>`[Image: ${a}]`).replace(/<img\\b[^>]*>/gi,"").replace(/<object\\b[^>]*>[\\s\\S]*?<\\/object>/gi,"");r=r.replace(/<(?:b|strong)\\b[^>]*>([\\s\\S]*?)<\\/(?:b|strong)>/gi,(c,a)=>{let i=a.trim();return i?`**${i}**`:""}).replace(/<(?:i|em)\\b[^>]*>([\\s\\S]*?)<\\/(?:i|em)>/gi,(c,a)=>{let i=a.trim();return i?`*${i}*`:""}).replace(/<(?:s|strike|del)\\b[^>]*>([\\s\\S]*?)<\\/(?:s|strike|del)>/gi,(c,a)=>{let i=a.trim();return i?`~~${i}~~`:""}).replace(/<code\\b[^>]*>([\\s\\S]*?)<\\/code>/gi,(c,a)=>`\\`${a.trim()}\\``).replace(/<a\\b[^>]*href=["\']([^"\']+)["\'][^>]*>([\\s\\S]*?)<\\/a>/gi,(c,a,i)=>{let d=E(i.replace(/<[^>]+>/g,"")).trim(),u=E(a).trim();return!u||u.startsWith("javascript:")?d:d&&d!==u?`[${d}](${u})`:u}),r=r.replace(/<h1\\b[^>]*>([\\s\\S]*?)<\\/h1>/gi,`\n# $1\n`).replace(/<h2\\b[^>]*>([\\s\\S]*?)<\\/h2>/gi,`\n## $1\n`).replace(/<h3\\b[^>]*>([\\s\\S]*?)<\\/h3>/gi,`\n### $1\n`).replace(/<h[4-6]\\b[^>]*>([\\s\\S]*?)<\\/h[4-6]>/gi,`\n#### $1\n`),r=r.replace(/<pre\\b[^>]*>([\\s\\S]*?)<\\/pre>/gi,(c,a)=>`\n\\`\\`\\`\n${E(a.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<[^>]+>/g,"")).trimEnd()}\n\\`\\`\\`\n`),r=r.replace(/<table\\b[^>]*>([\\s\\S]*?)<\\/table>/gi,(c,a)=>{let i=[];for(let k of a.matchAll(/<tr\\b[^>]*>([\\s\\S]*?)<\\/tr>/gi)){let v=[...k[1].matchAll(/<t[hd]\\b[^>]*>([\\s\\S]*?)<\\/t[hd]>/gi)].map(C=>E(C[1].replace(/<[^>]+>/g," ")).replace(/\\s+/g," ").trim());v.length>0&&i.push(v)}if(i.length===0)return"";let d=Math.max(...i.map(k=>k.length)),u=k=>Array.from({length:d},(v,C)=>(k[C]||"").replace(/\\|/g,"\\\\|")),m=`| ${u(i[0]).join(" | ")} |`,y=`| ${Array.from({length:d},()=>"---").join(" | ")} |`,L=i.slice(1).map(k=>`| ${u(k).join(" | ")} |`);return`\n${[m,y,...L].join(`\n`)}\n`}),r=r.replace(/<li\\b([^>]*)>([\\s\\S]*?)<\\/li>/gi,(c,a,i)=>{let d=/<input\\b[^>]*type=["\']checkbox["\'][^>]*checked/i.test(i)||/checked/i.test(a),u=/<input\\b[^>]*type=["\']checkbox["\']/i.test(i),m=i.replace(/<input\\b[^>]*>/gi,"").trim();return d||/^[\u2611\u2713\u2714]/.test(m)?`\n- [x] ${m.replace(/^[\u2611\u2713\u2714]\\s*/,"")}\n`:u||/^[\u2610\u25A1\u25CB]/.test(m)?`\n- [ ] ${m.replace(/^[\u2610\u25A1\u25CB]\\s*/,"")}\n`:`\n- ${m.replace(/^[\u2022\u25E6\u25AA-]\\s+/,"")}\n`}),r=r.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<\\/(?:div|p|ul|ol|blockquote|section|article|tr)>/gi,`\n`).replace(/<[^>]+>/g,""),r=E(r);let n=r.split(`\n`).map(c=>R(c.replace(/\\u00a0/g," ")," 	",!1).replace(/^\\s*[\u2611\u2713\u2714]\\s+/,"- [x] ").replace(/^\\s*[\u2610\u25A1]\\s+/,"- [ ] ").replace(/^\\s*[\u2022\u25E6\u25AA]\\s+/,"- ")),t=[],l=0;for(let c of n)c.trim()?(l=0,t.push(c)):(l++,l<=1&&t.length>0&&t.push(""));for(;t.length>0&&!t[t.length-1].trim();)t.pop();let p=(s||"").trim();if(t.length>0){let c=t[0].replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim();if((!p||p==="Apple Note")&&(p=c.slice(0,90)||"Apple Note"),c&&c.toLowerCase()===p.toLowerCase())for(t.shift();t.length>0&&!t[0].trim();)t.shift()}return{title:p||"Apple Note",markdown:t.join(`\n`).trim()}}function M(e,s){let r=(e.title||"Apple Note").replace(/\\r?\\n/g," ").trim(),n=(s||"").trim();return n?`/notes ${r}\n${n}`:`/notes ${r}`}function I(e){let s=(e||"").trim();if(!/^https?:\\/\\//i.test(s))return null;try{let r=new URL(s),n=r.hostname.toLowerCase().replace(/^www\\./,""),t=r.pathname.split("/").filter(Boolean);if(n==="icloud.com"&&t[0]==="notes"&&t[1])return{url:s,token:t[1]}}catch{}return null}function o(e,s=null,...r){let n=document.createElement(e);if(s)for(let[t,l]of Object.entries(s))t==="class"?n.className=l:t==="text"?n.textContent=l:n.setAttribute(t,l);for(let t of r)t&&n.append(t);return n}function _(e){let s=o("button",{type:"button",class:"srch-x",text:"\\u2715","aria-label":"Clear search"}),r=()=>s.hidden=!e.value;return e.addEventListener("input",r),s.addEventListener("pointerdown",n=>n.preventDefault()),s.addEventListener("click",()=>{e.value="",e.dispatchEvent(new Event("input",{bubbles:!0})),e.focus()}),e.addEventListener("keydown",n=>{n.key!=="Escape"||!e.value||(n.preventDefault(),n.stopImmediatePropagation(),s.click())}),r(),queueMicrotask(r),o("span",{class:"srch"},e,s)}var U=`dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}\n.keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}\n.keys-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 24px}\n.keys-g h3{grid-column:1/-1;margin:6px 0 4px;font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}\n.keys-r{display:flex;align-items:center;gap:10px;min-height:28px;font:500 12.5px var(--font-mono);color:var(--ink-soft)}\n.keys-top .keys-r{min-height:38px;font-size:14px;color:var(--ink)}\n.keys-r kbd{margin-left:auto;white-space:nowrap;font:500 11px var(--font-mono);color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:1px 6px}\n.menu-note{font:500 12px var(--font-mono);color:var(--text-muted)}\n.menu-backdrop{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px}\n.backdrop-swatches{display:grid;grid-template-columns:repeat(7,22px);gap:6px}\n.backdrop-swatch{width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--border-strong);cursor:pointer;background:var(--bg-canvas)}\n.backdrop-swatch.is-default{background:var(--field-bg)}\n.backdrop-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}\n.backdrop-actions .menu-seg{padding:0}\n.fw-anote-picker-status{font-size:11.5px;color:var(--text-muted)}\n/* local app only */\n.fw-anote-picker-list{max-height:190px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);display:flex;flex-direction:column}\n.fw-anote-picker-row{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--border-subtle)}\n.fw-anote-picker-row:last-child{border-bottom:0}\n.fw-anote-picker-title{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.fw-anote-picker-date{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);flex-shrink:0}\n/* end local app only */\n.fw-anote-paste-area{font-family:var(--font-mono);font-size:12px;line-height:1.45;resize:vertical}`,D=()=>document.getElementById("rare-css")||document.head.append(o("style",{id:"rare-css",text:U}));function G(e,s){if(document.querySelector("dialog.shortcuts"))return;D();let r=(p,c)=>o("div",{class:"keys-r"},o("span",{text:p}),o("kbd",{text:c})),n=(p,c,a="keys-g")=>o("div",{class:a},o("h3",{text:p}),...c.map(([i,d])=>r(i,d))),t=o("button",{type:"button",class:"btn",text:"Done"}),l=o("dialog",{class:"fw-dialog shortcuts","aria-labelledby":"keys-t"},o("div",{class:"dialog-head"},o("span",{id:"keys-t",text:"Keyboard shortcuts"}),t),n("A selected Tink",[["Re-tink","R"],["Go deeper","G"],["Wire it to another","W"],["Style","S"],["Copy its link",`${e} C`],["Its menu","Shift F10"],["Edit the selected Tink","Enter"],["Duplicate",`${e} D`]],"keys-g keys-top"),o("div",{class:"keys-cols"},n("Make",[["New Tink","N"],["New Tink there","Double-click"],["Re-tink a Tink here","P"],["New chat","C"],["Draw freehand","D"],["New box","B"],["Commands in a Tink","/ on the first line"],["Save the Tink you are editing",`${e} Enter`],["Close without losing the draft","Esc"]]),n("Find and move",[["Search this thought and your others",`${e} K or /`],["Add a Tink to the selection","Shift click"],["Select an area","Shift drag"],["Connect Tinks","W"],["Fit everything in view","F"],["Pan around","Space + drag"],["Zoom in, out, 100%",`${e} + / ${e} \\u2212 / ${e} 0`],["Move a selected drawing, or a Tink being placed","Arrows (Shift: further)"]]),n("Fix",[["Undo",`${e} Z`],["Redo",e==="\\u2318"?"\\u2318 Shift Z":"Ctrl Shift Z or Ctrl Y"],["Delete the selection","Delete"],["Lock or unlock the selected Tink","L"],["Tidy spacing","Shift T"],["Lay everything out again","Shift Alt T"],["A selected wire, pressed again: its settings","Click"],["Reverse the selected wire","R"],[s?"The menu, or leave a terminal":"Leave a terminal",`${e} .`],["These shortcuts","?"]])));t.addEventListener("click",()=>l.close()),l.addEventListener("click",p=>p.target===l&&l.close()),l.addEventListener("close",()=>l.remove()),document.body.append(l),l.showModal(),t.focus()}function V(e,s){D();let r=e.now(),n=r?.color??"",t=!!r?.assetId,l=o("div",{class:"menu-backdrop",role:"group","aria-label":"Background of this thought"}),p=o("div",{class:"backdrop-swatches"}),c=m=>p.querySelectorAll(".backdrop-swatch").forEach(y=>y.setAttribute("aria-pressed",String(y===m))),a=o("button",{type:"button",class:"backdrop-swatch is-default",title:"Default","aria-label":"Default backdrop","aria-pressed":String(!n&&!t)});a.addEventListener("click",()=>{e.set(null),c(a),u()}),p.append(a);for(let m of e.list){let y=o("button",{type:"button",class:"backdrop-swatch",title:m.label,"aria-label":`${m.label} backdrop`,"aria-pressed":String(!t&&n===m.color)});y.style.background=m.color,y.addEventListener("click",()=>{e.set(m.color),c(y),u()}),p.append(y)}let i=o("input",{type:"color",class:"backdrop-custom",title:"Any solid colour","aria-label":"Any solid colour",value:n||"#ebe6da"});i.addEventListener("input",()=>{e.set(i.value),c(i),u()}),p.append(i);let d=o("div",{class:"backdrop-actions"}),u=()=>{d.replaceChildren();let m=e.now(),y=o("button",{type:"button",class:"seg-btn",text:m?.assetId?"Change image\\u2026":"Upload image\\u2026"});if(y.addEventListener("click",()=>e.pick(s)),d.append(y),m?.assetId){let L=o("button",{type:"button",class:"seg-btn",text:"Clear image"});L.addEventListener("click",()=>{e.set(null),c(a),u()}),d.append(L);let k=o("div",{class:"menu-seg",role:"group","aria-label":"Show the picture"});for(let[v,C]of[["cover","Fill"],["contain","Fit"],["framed","Framed"],["tiled","Tiled"]]){let N=o("button",{type:"button",class:"seg-btn",text:C,"aria-pressed":String((m.fit??"cover")===v)});N.addEventListener("click",()=>{e.set({color:m.color,assetId:m.assetId,fit:v}),u()}),k.append(N)}d.append(k),e.still(m.assetId)&&d.append(o("p",{class:"menu-note",text:"Animated backgrounds stay still while your device asks for less motion."}))}};return u(),l.append(p,d),l}async function Y(e,s,r){try{let t=(await e.call({action:"get_apple_note",query:r}))?.note??null;if(!t)return;let l={title:t.title,folder:t.folder,modifiedAt:t.modifiedAt,noteId:t.id},p=M(l,t.markdown);await e.put({id:s,text:p,meta:{appleNote:l}}),e.toast(`Imported Apple Note "${t.title}"`)}catch{}}async function H(e,s,r,n){let t={title:s.title||"Apple Note",...s.folder?{folder:s.folder}:{},...s.modifiedAt?{modifiedAt:s.modifiedAt}:{},...s.id?{noteId:s.id}:{}},l=M(t,s.markdown),p=n??e.spot(340,220);await e.put(r?{id:r,text:l,meta:{appleNote:t}}:{text:l,x:p.x,y:p.y,w:340,h:200,color:"paper",meta:{appleNote:t}})}function Q(e,s=null,r){e.away(),D(),document.getElementById("apple-notes-dialog")?.remove();let n=document.createElement("dialog");n.id="apple-notes-dialog",n.className="fw-dialog",n.setAttribute("aria-label","Add Apple Notes");let t=new Set,l=null,p=o("button",{type:"button",class:"btn","aria-label":"Close Apple Notes dialog",text:"\\u2715"});p.addEventListener("click",()=>n.close());let c=o("div",{class:"dialog-head"},o("span",{text:"\\u{1F4DD} Add Apple Notes"}),p),a=o("input",{type:"search",class:"dialog-input",placeholder:"Search your macOS Apple Notes by title\\u2026","aria-label":"Search Apple Notes"}),i=o("div",{class:"fw-anote-picker-status",text:"Loading your Apple Notes\\u2026"}),d=o("div",{class:"fw-anote-picker-list"}),u=o("button",{type:"button",class:"btn primary hidden",text:"Import selected"}),m=()=>{t.size>0?(u.classList.remove("hidden"),u.textContent=`Import ${t.size} selected note${t.size===1?"":"s"}`):u.classList.add("hidden")},y=async(f,g,h=0)=>{let A=(await e.call({action:"get_apple_note",query:f}))?.note??null;if(!A)return e.toast("Could not read that Apple Note"),!1;let b=r??e.spot(340,220),w=h===0?b:{x:b.x+h%3*364,y:b.y+Math.floor(h/3)*250};return await H(e,A,h===0?g:null,w),!0};u.addEventListener("click",()=>{let f=[...t];f.length!==0&&(u.disabled=!0,u.textContent="Importing\\u2026",(async()=>{let g=0;for(let h=0;h<f.length;h++)await y(f[h],h===0?s:null,h)&&g++;n.close(),g>0&&e.toast(`Added ${g} Apple Note${g===1?"":"s"} here`)})())});let L=async f=>{if(!e.local){i.textContent="Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx -y https://tinking.app/tinking.tgz web` on Mac to browse Apple Notes directly).",d.classList.add("hidden"),a.classList.add("hidden");return}i.textContent=f?`Searching Apple Notes for "${f}"\\u2026`:"Reading Apple Notes\\u2026";try{let g=await e.call({action:"list_apple_notes",query:f,limit:40}),h=!!g?.supported,x=Array.isArray(g?.notes)?g.notes:[],A=typeof g?.error=="string"?g.error:"";if(d.replaceChildren(),!h){i.textContent=A||"Paste copied Apple Notes text or an iCloud Note link below.",d.classList.add("hidden"),a.classList.add("hidden");return}if(A){i.textContent=A,d.classList.add("hidden");return}d.classList.remove("hidden"),i.textContent=x.length===0?f?`No Apple Notes matched "${f}".`:"No notes found in Apple Notes.":`${x.length} recent Apple Note${x.length===1?"":"s"} \\u2014 click + Add or select several`;for(let b of x){let w=document.createElement("input");w.type="checkbox",w.checked=t.has(b.id),w.addEventListener("change",()=>{w.checked?t.add(b.id):t.delete(b.id),m()});let T=b.modifiedAt?new Date(b.modifiedAt).toLocaleDateString(void 0,{month:"short",day:"numeric"}):"",S=o("button",{type:"button",class:"mini-btn",text:"+ Add"});S.addEventListener("click",()=>{S.disabled=!0,S.textContent="Adding\\u2026",y(b.id,s,0).then(O=>{O?(n.close(),e.toast(`Added "${b.title}" from Apple Notes`)):(S.disabled=!1,S.textContent="+ Add")})});let F=o("div",{class:"fw-anote-picker-row"},w,o("span",{class:"fw-anote-picker-title",title:b.title,text:b.title}),o("span",{class:"fw-anote-picker-date",text:T}),S);d.appendChild(F)}}catch(g){i.textContent=`Could not query Apple Notes (${e.err(g)}). Paste below instead.`,d.classList.add("hidden")}};a.addEventListener("input",()=>{l!==null&&window.clearTimeout(l),l=window.setTimeout(()=>void L(a.value.trim()),160)});let k=o("input",{type:"text",class:"dialog-input",placeholder:"Note title (optional)","aria-label":"Apple Note title"}),v=o("textarea",{class:"dialog-input fw-anote-paste-area",rows:"5",placeholder:"Apple Note text or icloud.com/notes link","aria-label":"Paste Apple Note content or iCloud Note link"});v.addEventListener("paste",f=>{let g=f.clipboardData?.getData("text/html")||"",h=(f.clipboardData?.getData("text/plain")||"").trim();if(!(!g||I(h))&&(/<(?:h[1-6]|ul|ol|li|table|b|strong|i|em|input)\\b/i.test(g)||/[\u2611\u2610\u2713]/.test(h))){f.preventDefault();let x=B(g,k.value.trim()||"");!k.value.trim()&&x.title&&x.title!=="Apple Note"&&(k.value=x.title),v.value=x.markdown||h}});let C=o("button",{type:"button",class:"btn primary",text:"Add Apple Note Tink"});C.addEventListener("click",()=>{let f=v.value.trim(),g=k.value.trim();if(!f&&!g){v.focus();return}let h=e.url(f.split(/\\s+/)[0]||""),x=f.split(/\\r?\\n/).length===1?I(h):null;if(x){let w=r??e.spot(340,200);e.put(s?{id:s,text:x.url}:{text:x.url,x:w.x,y:w.y,w:340,h:180,color:"paper"}).then(T=>T&&e.unfurl(x.url,T)),n.close(),e.toast("Added shared iCloud Apple Note");return}let A=g,b=f;if(!A){let w=f.split(/\\r?\\n/);A=(w[0]||"Apple Note").replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim().slice(0,90)||"Apple Note",b=w.slice(1).join(`\n`).trim()}H(e,{title:A,markdown:b,folder:"Notes"},s,r).then(()=>{n.close(),e.toast(`Added Apple Note "${A}"`)})});let N=o("div",{class:"dialog-body"},o("div",{class:"dialog-section"},o("div",{style:"display:flex;align-items:center;justify-content:space-between;gap:8px"},o("span",{class:"dialog-label",text:"From macOS Apple Notes"}),u),_(a),i,d),o("div",{class:"dialog-section"},o("span",{class:"dialog-label",text:"Or paste from Apple Notes / iCloud Note link"}),k,v,o("div",{style:"display:flex;justify-content:flex-end;gap:8px"},C)));n.append(c,N),n.addEventListener("close",()=>n.remove()),document.body.appendChild(n),n.showModal(),L("")}return Z(J);})();\n' : "";
   if (carried) return carried;
   const file2 = path3.join(path3.dirname(resolveCanvasHtmlPath()), name);
   return fs3.existsSync(file2) ? fs3.readFileSync(file2, "utf8") : "";
@@ -45012,6 +44823,7 @@ function createTinkingMcpServer(opts) {
     }
   };
   touch("main", "connected", "active");
+  const agentSteps = /* @__PURE__ */ new Map();
   const server = new McpServer(
     { name: BRAND, version: VERSION },
     { capabilities: { resources: {} }, instructions: agentGuide() }
@@ -45044,7 +44856,19 @@ function createTinkingMcpServer(opts) {
     server.registerTool = (name, config2, handler) => {
       if (!TINKING_TOOL_NAMES.includes(name)) throw new Error(`Tool ${name} is not in TINKING_TOOL_NAMES.`);
       return register(name, config2, async (args, extra) => {
+        const mine = name.startsWith("field_") && name !== "field_undo" && name !== "field_redo";
+        const f3 = String(args?.field || "main");
+        const revOf = () => {
+          try {
+            return store.loadReadOnly(f3).revision ?? 0;
+          } catch {
+            return -1;
+          }
+        };
+        const top0 = mine ? store.undoTop(f3) : null;
         const res = await handler(args, extra);
+        const top = mine ? store.undoTop(f3) : null;
+        if (mine && top !== top0) agentSteps.set(f3, { top, rev: revOf() });
         const n2 = res?.structuredContent?.heldBack;
         const first = res?.content?.find((c) => c.type === "text");
         if (typeof n2 === "number" && n2 > 0 && first) {
@@ -45107,10 +44931,9 @@ ${widen}`);
     "field_open",
     {
       title: BRAND_DISPLAY,
-      description: `Open the interactive ${BRAND_DISPLAY} spatial canvas. Seeds the showcase field on first launch if empty.`,
+      description: `Open the interactive ${BRAND_DISPLAY} spatial canvas.`,
       inputSchema: {
-        field: external_exports.string().optional().describe("Field name (defaults to 'main')"),
-        seedIfEmpty: external_exports.boolean().optional().describe("Seed the starter showcase field if empty (defaults to true)")
+        field: external_exports.string().optional().describe("Field name (defaults to 'main')")
       },
       _meta: PANE_META
     },
@@ -45122,11 +44945,7 @@ ${widen}`);
         store.reconcileOrphanRuns(fieldName);
       } catch {
       }
-      let doc = store.load(fieldName);
-      if (doc.cards.length === 0 && doc.boxes.length === 0 && args.seedIfEmpty !== false) {
-        doc = store.seedDemo(fieldName);
-        onFieldChanged?.(fieldName);
-      }
+      const doc = store.load(fieldName);
       const snapshot = answer(enrichWithRuntime(store, fieldName, supervisor, doc));
       return {
         content: [{ type: "text", text: store.renderSummary(snapshot.doc) }],
@@ -45583,7 +45402,12 @@ ${widen}`);
     },
     async (args) => {
       const fieldName = args.field || "main";
+      const own = agentSteps.get(fieldName);
+      if (!own || own.undone || own.top !== store.undoTop(fieldName) || own.rev !== store.loadReadOnly(fieldName).revision) {
+        return { content: [{ type: "text", text: NOT_YOURS }], isError: true };
+      }
       const restored = store.undo(fieldName);
+      agentSteps.set(fieldName, { top: null, rev: store.loadReadOnly(fieldName).revision ?? 0, undone: true });
       touch(fieldName, "field_undo");
       onFieldChanged?.(fieldName);
       const doc = restored ?? store.load(fieldName);
@@ -45610,7 +45434,12 @@ ${widen}`);
     },
     async (args) => {
       const fieldName = args.field || "main";
+      const own = agentSteps.get(fieldName);
+      if (!own?.undone || own.rev !== store.loadReadOnly(fieldName).revision) {
+        return { content: [{ type: "text", text: NOT_YOURS_REDO }], isError: true };
+      }
       const restored = store.redo(fieldName);
+      if (restored) agentSteps.set(fieldName, { top: store.undoTop(fieldName), rev: store.loadReadOnly(fieldName).revision ?? 0 });
       touch(fieldName, "field_redo");
       onFieldChanged?.(fieldName);
       const doc = restored ?? store.load(fieldName);
@@ -45883,7 +45712,6 @@ ${rows.join("\n")}`
           "put_wire",
           "delete_wire",
           "undo",
-          "seed_demo",
           "tidy",
           "report_heights",
           "follow_up",
@@ -45903,7 +45731,6 @@ ${rows.join("\n")}`
           "delete_field",
           "search",
           "answer_ask",
-          "load_demo",
           "set_box",
           "create_field",
           "import_field",
@@ -45923,7 +45750,6 @@ ${rows.join("\n")}`
         to: external_exports.string().optional(),
         query: external_exports.string().optional(),
         limit: external_exports.number().optional(),
-        asNewField: external_exports.boolean().optional(),
         title: external_exports.string().optional(),
         color: external_exports.string().optional(),
         border: external_exports.union([external_exports.record(external_exports.unknown()), external_exports.null()]).optional(),
@@ -49208,7 +49034,6 @@ function printHelp() {
     `  ${BRAND} [mcp] [--data-dir <dir>] [--harness <name>] [--agent-name <label>]`,
     `  ${BRAND} install [antigravity|claude-code|cursor|windsurf|claude-desktop|gemini-cli|codex|all] [--print] [--data-dir <dir>]`,
     `  ${BRAND} web [--port 7420] [--data-dir <dir>]`,
-    `  ${BRAND} demo [--field main] [--data-dir <dir>]`,
     `  ${BRAND} run [--field main] [--data-dir <dir>] [--adopt-all]`,
     `  ${BRAND} open <file.field.json | link> [--port 7420] [--data-dir <dir>]   Import a Field file or a shared link as a new Field`,
     `  ${BRAND} login [--name <name or e-mail>] [--api <origin>] [--data-dir <dir>]   Sign in with your name and password (asked here, not shown)`,
@@ -49230,8 +49055,7 @@ function printHelp() {
     "Examples:",
     `  ${BRAND} install antigravity     Install self-contained plugin into Antigravity`,
     `  ${BRAND} install claude-code     Merge ${BRAND} into .mcp.json`,
-    `  ${BRAND} web --port 7420         Launch local spatial canvas in your browser`,
-    `  ${BRAND} demo && ${BRAND} run      Seed and execute the showcase field`
+    `  ${BRAND} web --port 7420         Launch local spatial canvas in your browser`
   ];
   console.log(lines.join("\n"));
 }
@@ -49350,15 +49174,6 @@ async function main() {
       };
       process.once("SIGINT", shutdown);
       process.once("SIGTERM", shutdown);
-      return;
-    }
-    case "demo": {
-      const fieldName = getStringFlag(parsed.flags, "field") ?? "main";
-      const store = new FieldStore(dataDir);
-      const doc = store.seedDemo(fieldName);
-      console.log(
-        `Seeded demo field "${fieldName}" in ${dataDir} (${doc.cards.length} cards, ${doc.boxes.length} boxes, ${doc.wires.length} wires).`
-      );
       return;
     }
     case "run": {

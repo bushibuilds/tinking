@@ -954,6 +954,7 @@ function movable(): Array<{ field: string; tinks: number }> {
   const moved = read<Where>(MOVED, {}), kept = read<Where>(KEPT, {}), from = read<Record<string, string>>("tinking-from", {});
   const out: Array<{ field: string; tinks: number }> = [];
   for (const field of k.engine.fields?.() ?? []) {
+    // "hello": the old first-visit thought some browsers still keep; it never goes into an account.
     // A thought from a link or a file moves only once the person keeps it (its arrival line).
     if (field === "hello" || moved[field] || kept[field] || from[field]) continue;
     const d = docOf(field);
@@ -1306,7 +1307,7 @@ export function registerChrome(): void {
     kept: (field, locked) => void whoAmI().then(() => {
       const name = signedIn();
       if (name && !locked) return moveNow(name, field);
-      keepHost?.toast(name ? "Yours now, in this browser. Adopt each locked Tink, then Move to my account in its menu." : `Yours now. ${SIGNED_OUT_LINE}`);
+      keepHost?.toast(name ? "Yours now, in this browser." : `Yours now. ${SIGNED_OUT_LINE}`);
     }),
     rows: (close) => visitRows((label, run) => host!.row(label, () => (close(), run()))),
     runner,
