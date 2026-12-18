@@ -10,6 +10,8 @@ import type { EnrichedFieldSnapshot } from "../src/types.js";
 import { fakeIdbControl } from "./support/fake-indexeddb.js";
 import type { createBrowserEngine as CreateEngine } from "../src/ui/browser-engine-core.js";
 import type { StorageStatus } from "../src/ui/transport.js";
+import oldHelloApp from "./fixtures/old-hello-app.field.json";
+import oldHelloSite from "./fixtures/old-hello-site.field.json";
 
 const BROWSER_ONLY = LOCAL_MACHINE ? "runs on the browser host (dist/test/browser)" : false;
 
@@ -143,3 +145,52 @@ describe("a fresh browser (no training)", { skip: BROWSER_ONLY }, () => {
   });
 });
 
+
+// The first-visit thought browsers kept before 0.33.0 (two of its versions, as the app and the site seeded them).
+describe("the old hello thought a browser still keeps", { skip: BROWSER_ONLY }, () => {
+  const ids = (e: Engine) => e.fields!().slice().sort();
+
+  it("goes on start, as it came and in every copy; the bare /app/ then finds nothing kept", async () => {
+    const a = await openTab("old-hello-1");
+    for (const f of [oldHelloApp, oldHelloSite, oldHelloApp]) await sync(a, { action: "import_field", field: "main", text: JSON.stringify(f) });
+    await sync(a, { action: "put_card", field: "mine", card: { id: "m", text: "my own" } });
+    await settle();
+    assert.deepEqual(ids(a), ["hello", "hello-2", "hello-3", "mine"], "seeded as before");
+    const seen: string[][] = [];
+    const b = await openTab("old-hello-1", { leave: (docs) => (seen.push(docs.map((d) => d.id)), false) });
+    assert.deepEqual(ids(b), ["mine"], "every untouched copy is gone; the person's own thought stays");
+    assert.deepEqual(seen, [["mine"]], "the page is asked about what is left");
+    assert.equal(b.defaultField("hello"), "mine", "?field=hello opens nothing of it");
+    await settle();
+    const c = await openTab("old-hello-1");
+    assert.deepEqual(ids(c), ["mine"], "and it stays gone");
+  });
+
+  it("what a person wrote in it stays, and a thought a person named hello is never touched", async () => {
+    const a = await openTab("old-hello-2");
+    await sync(a, { action: "import_field", field: "main", text: JSON.stringify(oldHelloApp) });
+    await sync(a, { action: "put_card", field: "hello", card: { id: "added", text: "my note" } });
+    await sync(a, { action: "put_card", field: "hello", card: { id: "where", text: "rewritten by me" } });
+    await sync(a, { action: "put_card", field: "hello", card: { id: "idea", text: oldHelloApp.cards.find((c) => c.id === "idea")!.text, x: 900, y: 900 } });
+    const own = (await sync(a, { action: "create_field", field: "main", to: "Hello" })).field!;
+    await sync(a, { action: "put_card", field: own, card: { id: "hello", text: "hello, world" } });
+    await settle();
+    const b = await openTab("old-hello-2");
+    assert.deepEqual(await texts(b, "hello"), ["my note", "rewritten by me"], "only the seed's untouched Tinks went (a moved one too)");
+    assert.equal((await sync(b, { action: "get", field: "hello" })).doc.boxes.length, 0, "its empty boxes went with them");
+    assert.deepEqual(await texts(b, own), ["hello, world"], "a person's own hello is as it was");
+  });
+
+  it("drops the old first-visit key", async () => {
+    const g = globalThis as { localStorage?: Storage };
+    const had = g.localStorage;
+    const kept = new Map<string, string>([["tinking:hello", "1"], ["tinking:theme", "dark"]]);
+    g.localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) } as unknown as Storage;
+    try {
+      await openTab("old-hello-3");
+      assert.deepEqual([...kept.keys()], ["tinking:theme"]);
+    } finally {
+      g.localStorage = had;
+    }
+  });
+});

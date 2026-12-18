@@ -9,6 +9,7 @@
 import { openBrowserStore, type BrowserStore } from "../engine/browser-store.js";
 import { handlePageRequest } from "../engine/page-requests.js";
 import { FieldStore } from "../engine/runtime.js";
+import { dropOldHello } from "./old-hello.js";
 import type { LocalEngine, StorageStatus } from "./transport.js";
 
 const PASSIVE = new Set(["get", "report_heights", "search", "peek_field", "field_faces", "wall", "list_apple_notes", "get_apple_note"]);
@@ -92,6 +93,7 @@ export function createBrowserEngine(opts: BrowserEngineOptions = {}): BrowserEng
       for (const cb of statusListeners) cb(status);
     }
     store = new FieldStore(dataDir);
+    await guarded(async () => dropOldHello(store));
     if (opts.leave) {
       const docs = store.listFields().map((id) => {
         try {
