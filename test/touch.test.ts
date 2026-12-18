@@ -2621,7 +2621,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await tap(await spotText("#phone-hint", "Cancel"));
     assert.notEqual(await js(HINT), "Drag to draw a box", "box drawing cancelled");
     await tap(await dockAt("Search"));
-    await until(`!!document.querySelector(".palette-input, dialog[open] input")`, "the search");
+    await until(`document.activeElement?.id === "search-input" && document.getElementById("search").getBoundingClientRect().top < 20`, "the search, at the top");
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await sleep(300);
     // A box: Rename, Color, Delete.

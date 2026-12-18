@@ -397,13 +397,13 @@ describe("the thought view, in a browser", { skip: BROWSER ? false : "no Chromiu
   it("K1. search shows a picture small with its words, never a file name nobody chose", async () => {
     await openApp("faces", 1280, 800);
     const rowsFor = async (q: string) => {
-      await js(`(() => { document.getElementById("btn-search").click(); const i = document.querySelector(".palette-input"); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event("input")); })()`);
+      await js(`(() => { const i = document.getElementById("search-input"); i.focus(); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event("input")); })()`);
       await until(`document.querySelectorAll(".palette-row").length > 0`, `results for ${q}`);
       await sleep(400);
       // Each row: the Tink as it looks (a copy of it, small), its words, its kind said quietly.
       const rows = await js<Array<{ text: string; pic: boolean; broken: boolean; mark: string }>>(`[...document.querySelectorAll(".palette-row")].map((r) => { const i = r.querySelector(".pal-mini img"); return { text: r.querySelector(".palette-label > .tk-face-w").textContent, pic: Boolean(i && i.complete && i.naturalWidth > 0), broken: Boolean(i && i.complete && !i.naturalWidth), mark: r.querySelector(".palette-sub")?.textContent ?? "" }; })`);
       await shot(`K-search-${q}`);
-      await js(`document.querySelector("dialog.palette").close()`);
+      await js(`(() => { const i = document.getElementById("search-input"); i.value = ""; i.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); })()`);
       await sleep(300);
       return rows;
     };

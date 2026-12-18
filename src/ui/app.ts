@@ -146,7 +146,6 @@ const dropOverlay = document.getElementById("drop-overlay") as HTMLElement;
 
 const btnField = document.getElementById("btn-field") as HTMLButtonElement;
 const btnUp = document.getElementById("btn-up") as HTMLButtonElement;
-const btnSearch = document.getElementById("btn-search") as HTMLButtonElement;
 /** The key named in titles and the shortcuts list: ⌘ on a Mac, Ctrl elsewhere. */
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 const presenceChips = document.getElementById("presence-chips") as HTMLElement;
@@ -7674,7 +7673,8 @@ window.addEventListener("keydown", (e) => {
     viewport.classList.add("alt-connect");
   }
 
-  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
+  // Cmd K, Ctrl K, or "/" (X's key) puts the cursor in the search.
+  if (((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") || (e.key === "/" && !isTypingTarget(e.target))) {
     e.preventDefault();
     openPalette();
     return;
@@ -8962,7 +8962,7 @@ const SHORTCUTS: Array<[string, string]> = [
 function openShortcuts(): void {
   if (document.querySelector("dialog.shortcuts")) return;
   const done = h("button", { type: "button", class: "btn", text: "Done" });
-  const dlg = h("dialog", { class: "fw-dialog palette shortcuts", "aria-labelledby": "keys-t" },
+  const dlg = h("dialog", { class: "fw-dialog shortcuts", "aria-labelledby": "keys-t" },
     h("div", { class: "dialog-head" }, h("span", { id: "keys-t", text: "Keyboard shortcuts" }), done),
     h("div", { class: "palette-list" }, ...SHORTCUTS.map(([what, keys]) => h("div", { class: "palette-row static" }, h("span", { class: "palette-label", text: what }), h("kbd", { text: keys })))));
   done.addEventListener("click", () => dlg.close());
@@ -8973,7 +8973,8 @@ function openShortcuts(): void {
   done.focus();
 }
 
-let palette: HTMLDialogElement | null = null;
+/** The search's results while they are open (centerOn places a Tink beside them). */
+let palette: HTMLElement | null = null;
 
 /** A Tink's face in the results: its picture when it has one. */
 /** A search line as a face: this thought's Tinks by their own face, others' by the line (a picture shown small, a mark for a sound, clip or file). */
@@ -8996,7 +8997,9 @@ function miniFace(box: HTMLElement, id: string): void {
   // Nothing in it plays, loads a page or takes a finger.
   for (const e of k.querySelectorAll("iframe,audio,[data-port-out],.resize-handle")) e.remove();
   for (const v of k.querySelectorAll("video")) (v.autoplay = false), (v.preload = "metadata");
+  // Not the Tink itself to anything that looks for it by its id (the list sits before the board in the page).
   k.classList.remove("selected");
+  k.removeAttribute("data-card-id");
   k.style.cssText += `;left:0;top:0;transform:scale(${Math.min(0.4, Math.max(56 / el.offsetWidth, 42 / el.offsetHeight))});transform-origin:0 0`;
   box.append(k);
 }
@@ -9007,162 +9010,175 @@ function marked(text: string, q: string): Array<string | HTMLElement> {
   return q ? text.split(re).map((t, i) => (i % 2 ? h("mark", { text: t }) : t)) : [text];
 }
 
+// ---- Search, as X's: the top bar's input (template.html #search), its results a listbox hung under it ----
+const searchBox = document.getElementById("search")!;
+const input = document.getElementById("search-input") as HTMLInputElement;
+const list = document.getElementById("palette-list")!;
+const say = document.getElementById("search-say")!;
+searchBox.prepend(clearable(input));
+let rows: Array<{ el: HTMLElement; run: () => void }> = [];
+let active = 0;
+let hits: Array<{ field: string; cardId: string; x: number; y: number; snippet: string }> = [];
+/** The words those hits answer: none are shown for other words (still being asked). */
+let hitsFor = "";
+let seq = 0;
+let timer = 0;
+
+/** Cmd K, "/", or a phone's dock: the cursor in the search (a phone's top bar becomes it first). */
 function openPalette(): void {
-  if (palette) return void palette.querySelector("input")?.focus();
-  closeFieldMenu();
-  closePopover();
-  const input = h("input", {
-    class: "palette-input",
-    type: "search",
-    placeholder: "Search this thought and your others",
-    "aria-label": "Search Tinks and thoughts",
-    autocomplete: "off",
-    role: "combobox",
-    "aria-controls": "palette-list",
-    "aria-expanded": "true",
-  });
-  const list = h("div", { class: "palette-list", id: "palette-list", role: "listbox", "aria-label": "Results" });
-  const dlg = h("dialog", { class: "fw-dialog palette", "aria-label": "Search" }, clearable(input as HTMLInputElement), list);
-  let rows: Array<{ el: HTMLElement; run: () => void }> = [];
-  let active = 0;
-  let hits: Array<{ field: string; cardId: string; x: number; y: number; snippet: string }> = [];
-  /** The words those hits answer: none are shown for other words (still being asked). */
-  let hitsFor = "";
-  let seq = 0;
-  let timer = 0;
-
-  // A face is drawn when its row comes in sight: a long list stays quick.
-  const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && (io.unobserve(e.target), miniFace(e.target as HTMLElement, (e.target as HTMLElement).dataset.id!))), { root: list });
-  /** The arrows (peek) glide to a Tink of this thought and select it, the list kept open. */
-  const setActive = (i: number, peek = false) => {
-    if (!rows.length) return;
-    active = (i + rows.length) % rows.length;
-    rows.forEach((r, j) => r.el.classList.toggle("active", j === active));
-    rows[active]!.el.scrollIntoView({ block: "nearest" });
-    input.setAttribute("aria-activedescendant", rows[active]!.el.id);
-    if (peek && rows[active]!.el.dataset.own) rows[active]!.run();
-  };
-  const go = (run: () => void) => (dlg.close(), run());
-  const addRow = (label: string, run: () => void, face: HTMLElement | null = null, sub = "", own = "") => {
-    const el = h("div", { class: "palette-row", role: "option", id: `pal-${rows.length}` }, face ?? h("span", { class: "palette-label", text: label }), sub ? h("span", { class: "palette-sub", text: sub }) : null);
-    const i = rows.length;
-    if (own) el.dataset.own = own;
-    el.addEventListener("click", () => go(run));
-    el.addEventListener("pointermove", () => active !== i && setActive(i));
-    rows.push({ el, run });
-    list.append(el);
-  };
-  /** A Tink of this thought (or of a thought inside one of its Tinks): as it looks, its words with the match marked, its kind said quietly. */
-  const tinkRow = (id: string, text: string, q: string, run: () => void, inside = "") => {
-    const c = spatialIndex.cardById.get(id);
-    const { face, el } = hitFace({ field: c ? currentField : "", cardId: id, snippet: text });
-    const mini = h("span", { class: "pal-mini", "aria-hidden": "true", "data-id": id });
-    if (c) io.observe(mini);
-    else mini.append(...el.querySelectorAll(".tk-face-p,.tk-face-m"));
-    const cmd = c && /^\s*\/([a-z]+)/i.exec(c.text)?.[1];
-    const kind = cmd ? cmd[0]!.toUpperCase() + cmd.slice(1) : FACE_KIND[face.kind] || "Tink";
-    addRow(text, run, h("span", { class: "tk-face palette-label" }, mini, h("span", { class: "tk-face-w" }, ...marked(face.words.replace(/\*\*|__|`|^#+ /g, ""), q))), inside ? `${kind} · inside ${inside}` : kind, c ? id : "");
-  };
-  const section = (title: string) => list.append(h("div", { class: "palette-section", text: title }));
-
-  const render = () => {
-    const q = input.value.trim().toLowerCase();
-    list.replaceChildren();
-    rows = [];
-    io.disconnect();
-    // Opened and empty: the Tinks changed last, as they look.
-    if (!q) {
-      const latest = [...spatialIndex.cardById.values()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).slice(0, 40);
-      if (latest.length) section("Latest");
-      for (const c of latest) tinkRow(c.id, c.text, "", () => centerOn(c.x, c.y, c.id));
-      return setActive(0);
-    }
-    const shown = hitsFor === q ? hits : [];
-    // A thought one of this thought's Tinks goes deeper into is this thought's too.
-    const deep = new Map(snapshot.doc.cards.filter((c) => c.meta?.deep).map((c) => [c.meta!.deep!, faceOf(c).words]));
-    const here = shown.filter((r) => r.field === currentField || deep.has(r.field));
-    if (here.length) {
-      section("In this thought");
-      for (const r of here) tinkRow(r.cardId, r.snippet, q, r.field === currentField ? () => centerOn(r.x, r.y, r.cardId) : () => ((pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y }), enterSpace(r.field)), deep.get(r.field));
-    }
-    // Other thoughts: by their faces (on a cloud thought, the account's), then where a Tink matches.
-    const named = __SITE__ && LIVE
-      ? (window.__tinkingChrome?.thoughts() ?? []).filter((t) => !t.here && (t.title.toLowerCase().includes(q) || (t.words ?? "").toLowerCase().includes(q))).map((t) => ({ title: t.title, run: () => location.assign(t.url), sub: "", face: null as HTMLElement | null }))
-      : (thoughtFaces ?? []).filter((t) => t.id !== currentField && matchesThought(t, q)).map((t) => ({ title: t.face.words, run: () => switchField(t.id), sub: "", face: faceEl(t.face, faceSrc(t.face), "tk-face palette-label") as HTMLElement | null }));
-    const elsewhere = shown.filter((r) => !here.includes(r)).map((r) => ({
-      title: r.snippet,
-      sub: __SITE__ && LIVE ? "" : faceById(r.field).words,
-      run: () => ((pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y }), switchField(r.field)),
-      face: hitFace(r).el as HTMLElement | null,
-    }));
-    if (named.length + elsewhere.length) {
-      section("Other thoughts");
-      for (const t of [...named.slice(0, 8), ...elsewhere]) addRow(t.title, t.run, t.face, t.sub);
-    }
-    // Nothing: said with the words, and a Tink of them offered.
-    if (!rows.length && (hitsFor === q || q.length < 2)) {
-      const words = input.value.trim();
-      list.append(h("div", { class: "menu-empty" }, h("b", { text: `Nothing matches “${words}”.` })));
-      addRow(`Make a Tink of “${words}”`, () => (newCardInView(), (studioTextarea.value = words), onStudioTextChanged()));
-    }
-    setActive(0);
-  };
-
-  const search = () => {
-    const q = input.value.trim();
-    const n = ++seq;
-    const ql = q.toLowerCase();
-    if (q.length < 2) return void ((hits = []), (hitsFor = ql), render());
-    // An older engine: this thought only.
-    const ask = engineHasUx()
-      ? transport.call({ action: "search", field: currentField, query: q, limit: 40 }).then((r) => (Array.isArray(r.results) ? (r.results as typeof hits) : []))
-      : Promise.resolve([...spatialIndex.cardById.values()].filter((c) => c.text.toLowerCase().includes(ql)).slice(0, 20).map((c) => ({ field: currentField, cardId: c.id, x: c.x, y: c.y, snippet: c.text })));
-    void ask.then((res) => {
-      if (n !== seq || palette !== dlg) return;
-      hits = res.map((r) => ({ ...r, snippet: r.snippet || "" }));
-      hitsFor = ql;
-      render();
-    }, () => {});
-  };
-
-  input.addEventListener("input", () => {
-    render();
-    window.clearTimeout(timer);
-    timer = window.setTimeout(search, 160);
-  });
-  input.addEventListener("keydown", (e) => {
-    e.stopPropagation();
-    if (e.key === "Escape") {
-      // A search input clears itself on Esc and keeps the dialog open; Esc closes here.
-      e.preventDefault();
-      dlg.close();
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      setActive(active + (e.key === "ArrowDown" ? 1 : -1), true);
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      const r = rows[active];
-      if (r) go(r.run);
-    }
-  });
-  dlg.addEventListener("close", () => {
-    io.disconnect();
-    window.clearTimeout(timer);
-    dlg.remove();
-    if (palette === dlg) palette = null;
-  });
-  dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
-  document.body.append(dlg);
-  palette = dlg;
-  render();
-  dlg.showModal();
+  if (__SITE__ && viewing) return;
+  document.documentElement.classList.add("finding");
   input.focus();
-  // The other thoughts, by their faces: the account's on a cloud thought, else this computer's.
-  if (__SITE__ && LIVE) void window.__tinkingChrome?.fetchThoughts().then(() => palette === dlg && render());
-  else void loadFaces().then(() => palette === dlg && render());
+}
+function closeSearch(): void {
+  if (!palette) return;
+  palette = null;
+  list.hidden = true;
+  // The copies of Tinks in it go too: nothing that counts the board's Tinks may find them.
+  list.replaceChildren();
+  input.setAttribute("aria-expanded", "false");
+  document.documentElement.classList.remove("finding");
+  input.blur();
 }
 
-btnSearch.addEventListener("click", openPalette);
+// A face is drawn when its row comes in sight: a long list stays quick.
+const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && (io.unobserve(e.target), miniFace(e.target as HTMLElement, (e.target as HTMLElement).dataset.id!))), { root: list });
+/** The arrows (peek) glide to a Tink of this thought and select it, the list kept open. */
+const setActive = (i: number, peek = false) => {
+  if (!rows.length) return;
+  active = (i + rows.length) % rows.length;
+  rows.forEach((r, j) => r.el.classList.toggle("active", j === active));
+  rows[active]!.el.scrollIntoView({ block: "nearest" });
+  input.setAttribute("aria-activedescendant", rows[active]!.el.id);
+  if (peek && rows[active]!.el.dataset.own) rows[active]!.run();
+};
+const go = (run: () => void) => (closeSearch(), run());
+const addRow = (label: string, run: () => void, face: HTMLElement | null = null, sub = "", own = "") => {
+  const el = h("div", { class: "palette-row", role: "option", id: `pal-${rows.length}` }, face ?? h("span", { class: "palette-label", text: label }), sub ? h("span", { class: "palette-sub", text: sub }) : null);
+  const i = rows.length;
+  if (own) el.dataset.own = own;
+  el.addEventListener("click", () => go(run));
+  el.addEventListener("pointermove", () => active !== i && setActive(i));
+  rows.push({ el, run });
+  list.append(el);
+};
+/** A Tink of this thought (or of a thought inside one of its Tinks): as it looks, its words with the match marked, its kind said quietly. */
+const tinkRow = (id: string, text: string, q: string, run: () => void, inside = "") => {
+  const c = spatialIndex.cardById.get(id);
+  const { face, el } = hitFace({ field: c ? currentField : "", cardId: id, snippet: text });
+  const mini = h("span", { class: "pal-mini", "aria-hidden": "true", "data-id": id });
+  if (c) io.observe(mini);
+  else mini.append(...el.querySelectorAll(".tk-face-p,.tk-face-m"));
+  const cmd = c && /^\s*\/([a-z]+)/i.exec(c.text)?.[1];
+  const kind = cmd ? cmd[0]!.toUpperCase() + cmd.slice(1) : FACE_KIND[face.kind] || "Tink";
+  addRow(text, run, h("span", { class: "tk-face palette-label" }, mini, h("span", { class: "tk-face-w" }, ...marked(face.words.replace(/\*\*|__|`|^#+ /g, ""), q))), inside ? `${kind} · inside ${inside}` : kind, c ? id : "");
+};
+const section = (title: string) => list.append(h("div", { class: "palette-section", text: title }));
+
+const render = () => {
+  const q = input.value.trim().toLowerCase();
+  list.replaceChildren();
+  rows = [];
+  io.disconnect();
+  // Opened and empty: the Tinks changed last, as they look.
+  if (!q) {
+    const latest = [...spatialIndex.cardById.values()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).slice(0, 40);
+    if (latest.length) section("Latest");
+    for (const c of latest) tinkRow(c.id, c.text, "", () => centerOn(c.x, c.y, c.id));
+    return setActive(0);
+  }
+  const shown = hitsFor === q ? hits : [];
+  // A thought one of this thought's Tinks goes deeper into is this thought's too.
+  const deep = new Map(snapshot.doc.cards.filter((c) => c.meta?.deep).map((c) => [c.meta!.deep!, faceOf(c).words]));
+  const here = shown.filter((r) => r.field === currentField || deep.has(r.field));
+  if (here.length) {
+    section("In this thought");
+    for (const r of here) tinkRow(r.cardId, r.snippet, q, r.field === currentField ? () => centerOn(r.x, r.y, r.cardId) : () => ((pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y }), enterSpace(r.field)), deep.get(r.field));
+  }
+  // Other thoughts: by their faces (on a cloud thought, the account's), then where a Tink matches.
+  const named = __SITE__ && LIVE
+    ? (window.__tinkingChrome?.thoughts() ?? []).filter((t) => !t.here && (t.title.toLowerCase().includes(q) || (t.words ?? "").toLowerCase().includes(q))).map((t) => ({ title: t.title, run: () => location.assign(t.url), sub: "", face: null as HTMLElement | null }))
+    : (thoughtFaces ?? []).filter((t) => t.id !== currentField && matchesThought(t, q)).map((t) => ({ title: t.face.words, run: () => switchField(t.id), sub: "", face: faceEl(t.face, faceSrc(t.face), "tk-face palette-label") as HTMLElement | null }));
+  const elsewhere = shown.filter((r) => !here.includes(r)).map((r) => ({
+    title: r.snippet,
+    sub: __SITE__ && LIVE ? "" : faceById(r.field).words,
+    run: () => ((pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y }), switchField(r.field)),
+    face: hitFace(r).el as HTMLElement | null,
+  }));
+  const others = [...named.slice(0, 8), ...elsewhere];
+  if (others.length) {
+    section("Other thoughts");
+    for (const t of others) addRow(t.title, t.run, t.face, t.sub);
+  }
+  // Nothing: said with the words, and a Tink of them offered.
+  const done = hitsFor === q || q.length < 2;
+  if (!rows.length && done) {
+    const words = input.value.trim();
+    list.append(h("div", { class: "menu-empty" }, h("b", { text: `Nothing matches “${words}”.` })));
+    addRow(`Make a Tink of “${words}”`, () => (newCardInView(), (studioTextarea.value = words), onStudioTextChanged()));
+  }
+  // The counts, said to a screen reader once the answer is in.
+  if (done) say.textContent = [here.length && `${here.length} in this thought`, others.length && `${others.length} in other thoughts`].filter(Boolean).join(", ") || "Nothing matches";
+  setActive(0);
+};
+
+const search = () => {
+  const q = input.value.trim();
+  const n = ++seq;
+  const ql = q.toLowerCase();
+  if (q.length < 2) return void ((hits = []), (hitsFor = ql), render());
+  // An older engine: this thought only.
+  const ask = engineHasUx()
+    ? transport.call({ action: "search", field: currentField, query: q, limit: 40 }).then((r) => (Array.isArray(r.results) ? (r.results as typeof hits) : []))
+    : Promise.resolve([...spatialIndex.cardById.values()].filter((c) => c.text.toLowerCase().includes(ql)).slice(0, 20).map((c) => ({ field: currentField, cardId: c.id, x: c.x, y: c.y, snippet: c.text })));
+  void ask.then((res) => {
+    if (n !== seq || !palette) return;
+    hits = res.map((r) => ({ ...r, snippet: r.snippet || "" }));
+    hitsFor = ql;
+    render();
+  }, () => {});
+};
+
+// Pressed (or reached by Tab): the results open under it, asked again for the thought open now.
+input.addEventListener("focus", () => {
+  if (palette) return;
+  closeFieldMenu();
+  closePopover();
+  palette = list;
+  list.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+  document.documentElement.classList.add("finding");
+  hitsFor = "";
+  render();
+  search();
+  // The other thoughts, by their faces: the account's on a cloud thought, else this computer's.
+  if (__SITE__ && LIVE) void window.__tinkingChrome?.fetchThoughts().then(() => palette && render());
+  else void loadFaces().then(() => palette && render());
+});
+input.addEventListener("input", () => {
+  render();
+  window.clearTimeout(timer);
+  timer = window.setTimeout(search, 160);
+});
+input.addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (e.key === "Escape") {
+    // A search input clears itself on Esc (kit.ts clearable); empty, Esc closes, the view kept.
+    e.preventDefault();
+    closeSearch();
+  } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    setActive(active + (e.key === "ArrowDown" ? 1 : -1), true);
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    const r = rows[active];
+    if (r) go(r.run);
+  }
+});
+// A row pressed keeps the cursor (and a phone's keyboard) in the input; a press anywhere else closes, the view kept.
+list.addEventListener("pointerdown", (e) => e.preventDefault());
+for (const t of ["pointerdown", "focusin"]) document.addEventListener(t, (e) => searchBox.contains(e.target as Node) || closeSearch(), true);
+searchBox.querySelector(".srch-cancel")!.addEventListener("click", closeSearch);
 
 // ---- A phone's dock (phone-dock.ts): what it reads and what its buttons do ----
 if (!(__SITE__ && viewing)) {

@@ -127,7 +127,7 @@ const cardAt = (text: string) => js<Pt>(`(() => { const c = [...document.querySe
 /** What a bar shows: the words of its buttons that are seen, in order, an off one marked. */
 const shown = (sel: string) => js<string[]>(`[...document.querySelectorAll(${JSON.stringify(sel)} + " button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => (b.getAttribute("aria-label") === "More" ? "⋯" : b.hasAttribute("data-tinking-avatar") ? "avatar" : b.textContent.trim()) + (b.getAttribute("aria-disabled") === "true" ? " (off)" : ""))`);
 const MENU = `[...document.querySelectorAll("body > .menu > *")].map((e) => e.classList.contains("menu-sep") ? "—" : e.classList.contains("more-stats") ? "stats" : e.getAttribute("aria-label") || e.textContent.trim())`;
-const focused = () => js<string>(`(() => { const e = document.activeElement; const bar = e.closest("#pill-top-left, #phone-dock, #phone-types, #pill-bottom-right, #canvas-viewport"); return (bar ? bar.id : e.tagName) + ":" + (e.getAttribute("aria-label") === "More" ? "⋯" : e.hasAttribute("data-tinking-avatar") ? "avatar" : e.textContent.trim()); })()`);
+const focused = () => js<string>(`(() => { const e = document.activeElement; const bar = e.closest("#pill-top-left, #phone-dock, #phone-types, #pill-bottom-right, #canvas-viewport"); return (bar ? bar.id : e.tagName) + ":" + (e.getAttribute("aria-label") === "More" ? "⋯" : e.hasAttribute("data-tinking-avatar") ? "avatar" : e.id === "search-input" ? "Search" : e.textContent.trim()); })()`);
 
 async function openApp(width: number, height: number, slug = "notes", { phone = false, dark = false, theme = "" } = {}): Promise<void> {
   const old = pageTarget;
@@ -193,17 +193,17 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it("1. the top bar (DESIGN-17 section 4): the avatar, the thought's face ▾, then Search pushed right; each its own pill, 44 px", async () => {
+  it("1. the top bar (DESIGN-17 section 4): the avatar, the thought's face ▾, then the Search input pushed right; each its own pill, 44 px", async () => {
     for (const [w, h] of SIZES) {
       await openApp(w, h);
       await until(`!!document.querySelector("[data-tinking-avatar]")`, "the avatar (chrome.ts)");
-      assert.deepEqual(await shown("#pill-top-left"), ["avatar", "Alpha note▾", "Search"], `the top bar (${w}x${h})`);
+      assert.deepEqual(await shown("#pill-top-left"), ["avatar", "Alpha note▾"], `the top bar (${w}x${h})`);
       const g = await js<{ bar: number[]; heights: number[]; field: number; search: number; parts: string[][]; dock: string[] }>(`(() => {
         const r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); };
         const bar = document.getElementById("pill-top-left"), dock = document.getElementById("phone-dock");
         const st = (e) => { const s = getComputedStyle(e); return [s.borderTopWidth, s.backgroundColor, s.backdropFilter]; };
         const bs = [...bar.querySelectorAll("button")].filter((b) => b.offsetWidth);
-        return { bar: r(bar), heights: bs.map((b) => Math.round(b.getBoundingClientRect().height)), field: r(document.getElementById("btn-field"))[2], search: r(document.getElementById("btn-search"))[0], parts: [document.getElementById("btn-field"), document.getElementById("btn-search")].map(st), dock: st(dock) };
+        return { bar: r(bar), heights: bs.map((b) => Math.round(b.getBoundingClientRect().height)), field: r(document.getElementById("btn-field"))[2], search: r(document.getElementById("search"))[0], parts: [document.getElementById("btn-field"), document.querySelector("#search .srch")].map(st), dock: st(dock) };
       })()`);
       assert.deepEqual([g.bar[0], g.bar[2]], [10, w - 10], "across the top");
       for (const hh of g.heights) assert.equal(hh, 44, "a top bar button is 44 px high");

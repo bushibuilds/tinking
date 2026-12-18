@@ -932,8 +932,6 @@ button.btn.danger-solid{background:#b91c1c;border-color:#b91c1c;color:#fff}
 .pop-list{margin:0;padding:0 0 0 16px;max-height:170px;overflow:auto;color:var(--text-secondary);align-self:stretch}
 .pop-more{list-style:none;margin-left:-16px;color:var(--text-muted)}
 .pop-choices{padding:0}
-dialog.palette{margin:11vh auto auto;max-width:min(560px, calc(100vw - 24px))}
-.palette-input{width:100%;padding:13px 16px;border:0;border-bottom:1px solid var(--rule);background:transparent;color:var(--ink);font:500 14px var(--font-mono);outline:none;user-select:text}
 .palette-list{max-height:56vh;overflow:auto;padding:6px}
 .palette-section{padding:8px 10px 3px;font:700 10px var(--font-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted)}
 .palette-row{display:flex;align-items:center;gap:10px;min-height:40px;padding:8px 10px;border-radius:9px;font-size:12.5px;cursor:pointer}
@@ -941,19 +939,12 @@ dialog.palette{margin:11vh auto auto;max-width:min(560px, calc(100vw - 24px))}
 .palette-row.active{background:var(--chrome-hover)}
 .palette-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .palette-sub{font-size:11.5px;color:var(--text-muted);white-space:nowrap}
-.palette-face{width:28px;height:28px;border-radius:6px;object-fit:cover;flex-shrink:0}
 /* Search shows Tinks as they look (miniFace in app.ts), the words searched for marked; the Field stays seen. */
 .pal-mini{position:relative;width:56px;height:42px;flex:none;overflow:hidden;border-radius:6px;background:var(--chrome-hover)}
 .pal-mini>.field-card{pointer-events:none}
 .pal-mini .tk-face-p,.pal-mini .tk-face-m{width:56px;height:42px}
 .pal-mini .tk-face-w{white-space:normal;font-size:8px;padding:3px}
 .palette-row mark{background:none;color:inherit;font-weight:700;text-decoration:underline}
-dialog.palette:not(.shortcuts)::backdrop{background:none;backdrop-filter:none}
-html.phone dialog.palette{margin:auto auto 8px;width:calc(100vw - 16px)}
-/* The box at the foot, on the keyboard: it never moves under a finger while the results grow above it. */
-html.phone dialog.palette[open]{display:flex;flex-direction:column-reverse}
-html.phone .palette-input{border-bottom:0}
-html.phone .palette-list{max-height:calc(var(--vvh,100vh)*.45)}
 .palette-row kbd{font-family:var(--font-mono);font-size:11px;color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:1px 6px;white-space:nowrap}
 .link-btn{border:0;background:none;padding:0;color:var(--accent-text);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .draft-strip{font-size:12px;color:var(--text-secondary)}
@@ -965,7 +956,7 @@ html.phone .palette-list{max-height:calc(var(--vvh,100vh)*.45)}
 .slash-sum{font-size:12.5px;color:var(--text-primary)}
 .slash-ex{font-family:var(--font-mono);font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .studio-actions{display:flex;gap:4px}
-:is(.menu,.pop,#studio-popover,#wire-pill,#style-sheet){background:var(--void);border:1px solid var(--chrome-border);border-radius:14px;box-shadow:var(--chrome-shadow)}
+:is(.menu,.pop,#studio-popover,#wire-pill,#style-sheet,#palette-list){background:var(--void);border:1px solid var(--chrome-border);border-radius:14px;box-shadow:var(--chrome-shadow)}
 .field-card.no-head .card-body{padding-top:9px}
 .note-marker{border:1px dashed var(--border-strong);background:transparent;color:var(--text-muted);border-radius:5px;padding:0 6px;font:inherit;font-size:10.5px;cursor:pointer}
 .cond-decision{margin-top:8px;font-size:15px;line-height:1.35;color:var(--text-secondary);font-variant-numeric:tabular-nums}
@@ -990,7 +981,7 @@ html.phone .palette-list{max-height:calc(var(--vvh,100vh)*.45)}
 .mode-badge.problem{background:var(--danger-soft);color:var(--danger)}
 .hidden{display:none !important}
 @media (pointer: coarse), (max-width: 720px) {
-textarea, input, select, #studio-textarea, .palette-input{font-size:16px !important}
+textarea, input, select, #studio-textarea{font-size:16px !important}
 button.btn,.wire-kind-chip,#wire-close-btn,.wire-all,.wire-label-input{min-height:44px;min-width:44px}
 #wire-layer .wire-hit{stroke-width:44}
 /* Above an on-screen keyboard: --kb and --vvh come from syncVisualViewport in app.ts. */
@@ -1052,17 +1043,28 @@ button.btn{padding:5px 12px}
    (html.phone) has it at finger size, with a small row and a wire handle on a Tink; a pointer at 34 px. */
 #phone-dock,#phone-hint,#phone-colors,#phone-types,#phone-row,#phone-handle{display:none}
 /* The top bar (DESIGN-17 section 4, mockup 6): each part its own pill. Avatar (cloud, chrome.ts) · ← · the face ▾,
-   then right-aligned who can see it · 🔗 · Search (desk; a phone's Search is in the dock). */
+   then right-aligned who can see it · 🔗 · the Search input (desk; a phone's Search is in the dock). */
 html[data-dock] #pill-top-left{left:10px;right:10px;flex-wrap:nowrap;overflow:visible;gap:6px;padding:0;background:none;border:0;border-radius:0;backdrop-filter:none;-webkit-backdrop-filter:none;pointer-events:none}
 html[data-dock] #pill-top-left>*{pointer-events:auto}
 html.phone #pill-top-left{top:8px;left:8px;right:8px}
-html[data-dock] #pill-top-left :is(#btn-up,#btn-field,#btn-search,#cloud-status .btn){height:44px;min-height:44px;border:1px solid var(--chrome-border);background:var(--chrome-bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+html[data-dock] #pill-top-left :is(#btn-up,#btn-field,#search .srch,#cloud-status .btn){height:44px;min-height:44px;border-radius:999px;border:1px solid var(--chrome-border);background:var(--chrome-bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+/* Search, as X's: an input in the top bar, a glass, "Search"; pressed, it grows, ringed, and its results hang under it. */
+#search{position:relative;display:flex;gap:6px;flex:0 1 296px;min-width:200px}
+#search>svg{position:absolute;left:15px;top:14px;width:16px;fill:none;stroke:currentColor;stroke-width:2;pointer-events:none}
+#search:focus-within{flex-basis:384px}
+#search>:focus-within{box-shadow:0 0 0 2px var(--ink)}
+#search-input{height:100%;padding:0 0 0 40px;border:0;background:none;color:var(--ink);font:500 12.5px var(--font-mono);outline:none}
+#search-input::placeholder{color:var(--ink);opacity:.7}
+#palette-list{position:absolute;inset:54px 0 auto}
+#search-say{position:absolute;scale:0}
+/* A phone: the dock's Search makes the top bar the search, as X's search page; the results under it, above the keyboard. */
+html.phone:not(.finding) #search,html.phone.finding #pill-top-left>:not(#search),html:not(.phone) .srch-cancel{display:none}
+html.phone #search{flex:1}
+html.phone #palette-list{max-height:calc(var(--vvh,100vh) - 66px)}
 html[data-dock] #btn-up{width:44px;padding:0;justify-content:center;font-size:17px}
-html[data-dock] #btn-field{margin-right:auto;max-width:min(52ch,calc(100vw - 330px));gap:8px;padding:0 12px 0 8px}
+html[data-dock] #btn-field{margin-right:auto;max-width:min(52ch,calc(100vw - 530px));gap:8px;padding:0 12px 0 8px}
 html[data-dock] #btn-field .tk-face-p{width:28px;height:28px;border-radius:7px;margin:0}
-html[data-dock] #btn-search{padding:0 16px}
 html.phone #btn-field{flex:1 1 auto;min-width:96px;max-width:none;justify-content:flex-start}html.phone #btn-field>span:not(.chev){flex:1;text-align:left}
-html.phone #btn-search{display:none}
 html.phone #pill-bottom-right,html[data-dock] :is(#pill-top-right,#pill-bottom-left:not(.has-problem)),html[data-dock=""] #phone-dock,:is(#phone-dock,#phone-hint,#phone-colors,#phone-types,#phone-row,#phone-handle)[hidden],:is(#phone-dock,#phone-row,#phone-types)>[hidden]{display:none!important}
 html.phone #btn-field>span:not(.chev){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-dock] :is(#phone-dock,#phone-hint,#phone-colors,#phone-types){display:flex;left:0;right:0;bottom:10px;width:max-content;max-width:calc(100vw - 16px);margin-inline:auto;flex-wrap:nowrap;padding:4px;gap:2px}
@@ -1119,7 +1121,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <div id="pill-top-left" class="corner-pill" role="toolbar" aria-label="This thought">
 <button id="btn-up" class="btn" type="button" style="display:none" aria-label="Back" title="Back">←</button>
 <button id="btn-field" class="btn field-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Open the menu"><span></span><span class="chev" aria-hidden="true">▾</span></button>
-<button id="btn-search" class="btn" type="button" title="Search Tinks and thoughts (Cmd K or Ctrl K)">Search</button>
+<div id="search" role="search"><input id="search-input" placeholder="Search" role="combobox" aria-controls="palette-list" aria-expanded="false" aria-autocomplete="list" autocomplete="off" enterkeyhint="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><button class="btn srch-cancel">Cancel</button><div id="palette-list" class="palette-list" role="listbox" aria-label="Results" hidden></div><p id="search-say" role="status"></p></div>
 </div>
 
 <div id="presence-chips" role="status" aria-label="Here now"></div>
