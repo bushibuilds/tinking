@@ -159,7 +159,7 @@ button.btn:disabled{opacity:0.48;cursor:default}
 #canvas-viewport.mode-wire{cursor:crosshair}
 #canvas-viewport.mode-sketch{cursor:crosshair}
 #canvas-viewport.mode-sketch #box-layer,#canvas-viewport.mode-sketch #wire-layer,#canvas-viewport.mode-sketch #card-layer{pointer-events:none!important}
-#ink-layer{position:absolute;top:0;left:0;transform-origin:0 0;overflow:hidden;pointer-events:none;z-index:22;will-change:transform}
+#ink-layer{position:absolute;top:0;left:0;transform-origin:0 0;overflow:hidden;pointer-events:none;z-index:22}
 .fw-field-stroke{pointer-events:none}
 .fw-field-stroke.is-default-ink{stroke:#1d1d1b}
 :root[data-theme="dark"] .fw-field-stroke.is-default-ink{stroke:#f2f1ec}
@@ -171,19 +171,21 @@ button.btn:disabled{opacity:0.48;cursor:default}
 :root[data-backdrop="dark"] .fw-field-stroke.is-default-ink{stroke:#f2f1ec}
 :root[data-backdrop="light"] .fw-field-stroke.is-default-ink{stroke:#1d1d1b}
 #macro-canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;display:none}
-#world{position:absolute;top:0;left:0;width:0;height:0;transform-origin:0 0;will-change:transform}
+#world{position:absolute;top:0;left:0;width:0;height:0;transform-origin:0 0}
 #box-layer, #card-layer{position:absolute;top:0;left:0}
 /* The lines and the ink are each one screen-sized picture at a fixed scale (frameVectorLayers in app.ts). */
-#wire-layer{position:absolute;top:0;left:0;transform-origin:0 0;overflow:hidden;pointer-events:none;z-index:12;will-change:transform}
+#wire-layer{position:absolute;top:0;left:0;transform-origin:0 0;overflow:hidden;pointer-events:none;z-index:12}
 /* The wide strip that catches the hand, and the glow, are not drawn until needed: hidden things cost nothing. */
 #wire-layer .wire-hit{fill:none;stroke:transparent;stroke-width:24;cursor:pointer;pointer-events:stroke;visibility:hidden;vector-effect:non-scaling-stroke}
 #wire-layer .wire-arrow{pointer-events:none}
 #wire-layer .wire-halo{fill:none;stroke:var(--accent);stroke-width:13;stroke-linecap:round;visibility:hidden;pointer-events:none}
 #wire-layer .wire-group:hover .wire-halo{visibility:visible;opacity:0.1}
 #wire-layer .wire-group.selected .wire-halo{visibility:visible;opacity:0.24}
-/* All Tinks are one sheet over the lines' (a sheet of its own): else each Tink over it is a sheet too, and a wall of two hundred pictures is more than an iPhone has. */
-#card-layer{z-index:15;will-change:transform}
-#card-layer.zooming>*{will-change:transform}
+/* The board, the lines, the ink and all Tinks are each one sheet (layer), else each Tink over the lines is one too. Safari keeps a
+   sheet at its size in the Field, whatever the zoom: zoomed out on a phone that is gigabytes, so there (.flat, app.ts) nothing in the
+   Field is a sheet and the page paints what is on the screen. Zoomed far out a Tink's text does not scroll (a scroller is a sheet). */
+#canvas-viewport:not(.flat) :is(#world,#wire-layer,#ink-layer,#card-layer),#card-layer.zooming>*{will-change:transform}
+#card-layer{z-index:15}
 /* Lines are solid and round, told apart by colour alone; labels stay hidden until a line is selected. */
 #wire-layer .wire-path{fill:none;stroke-width:5;stroke-linecap:round;pointer-events:none}
 #wire-layer .wire-group:hover .wire-path,#wire-layer .wire-group.selected .wire-path{stroke-width:7}
@@ -293,7 +295,7 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .fw-video-grip-btn:hover{background:#2563eb;border-color:rgba(255,255,255,0.5)}
 .img-floating-tools{position:absolute;top:7px;right:7px;z-index:28;display:inline-flex;align-items:center;gap:4px;opacity:0;visibility:hidden;pointer-events:none;transition:opacity 0.14s ease,visibility 0.14s}
 .field-card:hover .img-floating-tools, .field-card.selected .img-floating-tools{opacity:1;visibility:visible;pointer-events:auto}
-.img-tool-btn{padding:3px 7px;min-height:24px;border-radius:7px;border:1px solid rgba(255,255,255,0.22);background:rgba(24,24,23,0.76);backdrop-filter:blur(6px);color:#f6f5f0;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.24)}
+.img-tool-btn{padding:3px 7px;min-height:24px;border-radius:7px;border:1px solid rgba(255,255,255,0.22);background:rgba(24,24,23,0.86);color:#f6f5f0;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.24)}
 .img-tool-btn:hover{background:rgba(37,99,235,0.92);border-color:rgba(255,255,255,0.45)}
 .field-card:hover{border-color:var(--border-subtle)}
 .field-card.selected,.field-card.is-selected,.field-card.is-editing{border-color:var(--accent);box-shadow:0 0 0 2.5px var(--accent-soft);z-index:22}
@@ -522,7 +524,7 @@ html.phone #style-sheet .ts-btn:not(.swatch,.ts-sw){min-height:44px}
 .fw-video-facade.is-short, .fw-video-embed-wrap.is-short{aspect-ratio:9/16}
 .fw-video-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;-webkit-user-drag:none}
 .fw-video-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0.12) 0%,rgba(0,0,0,0.08) 52%,rgba(0,0,0,0.74) 100%);pointer-events:none}
-.fw-video-play-btn{position:relative;z-index:2;min-width:56px;height:40px;padding:0 12px;border-radius:11px;border:1.5px solid rgba(255,255,255,0.36);background:rgba(20,20,19,0.84);backdrop-filter:blur(6px);color:#fff;font-family:var(--font-sans);font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;box-shadow:0 6px 18px rgba(0,0,0,0.38);transition:transform 0.14s ease, background 0.14s ease}
+.fw-video-play-btn{position:relative;z-index:2;min-width:56px;height:40px;padding:0 12px;border-radius:11px;border:1.5px solid rgba(255,255,255,0.36);background:rgba(20,20,19,0.9);color:#fff;font-family:var(--font-sans);font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;box-shadow:0 6px 18px rgba(0,0,0,0.38);transition:transform 0.14s ease, background 0.14s ease}
 .fw-video-play-btn.is-icon-only{font-size:17px;padding:0 0 0 2px}
 .fw-video-play-btn:hover{transform:scale(1.06);background:#2563eb;border-color:rgba(255,255,255,0.6)}
 .fw-video-note-pill{position:absolute;top:8px;left:8px;z-index:2;padding:2px 8px;border-radius:6px;background:rgba(20,20,19,0.82);border:1px solid rgba(255,255,255,0.2);color:#fcd34d;font-family:var(--font-mono);font-size:10px;font-weight:650;pointer-events:none}

@@ -13,9 +13,10 @@ function img(): HTMLImageElement & { fire(): void } {
   return {
     dataset: {} as DOMStringMap,
     src: "",
+    style: {},
     complete: false,
     naturalWidth: 0,
-    addEventListener: (_: string, f: () => void) => on.push(f),
+    addEventListener: (type: string, f: () => void) => type === "load" && on.push(f),
     fire: () => on.forEach((f) => f()),
   } as unknown as HTMLImageElement & { fire(): void };
 }
@@ -38,13 +39,13 @@ describe("picture sizes by the size they show", () => {
       setPictureZoom(z);
       const i = img();
       sizedImg(i, `/api/f/tink/wall/files/0123456789-p${w}${z}.png`, w);
-      assert.equal(i.src, `/api/f/tink/wall/files/0123456789-p${w}${z}.png?w=${want}`, `${w} at ${z}`);
+      assert.equal(i.src, `/api/f/tink/wall/files/0123456789-p${w}${z}.png?w=${want}&o=0`, `${w} at ${z}`);
     }
     win.devicePixelRatio = 1;
     setPictureZoom(1);
     const one = img();
     sizedImg(one, "/api/f/tink/wall/files/0123456789-one.png", 300);
-    assert.equal(one.src, "/api/f/tink/wall/files/0123456789-one.png?w=480");
+    assert.equal(one.src, "/api/f/tink/wall/files/0123456789-one.png?w=480&o=0");
   });
 
   it("sizes the owner's and a member's live addresses and a view link's, and leaves every other address alone", () => {
@@ -55,9 +56,9 @@ describe("picture sizes by the size they show", () => {
       sizedImg(i, src, 1000);
       return i.src;
     };
-    assert.equal(at("/api/live/ann/f-abcde/files/0123456789-a.jpg"), "/api/live/ann/f-abcde/files/0123456789-a.jpg?w=480");
-    assert.equal(at("/api/f/ann/f-abcde/files/0123456789-b.jpg?k=AbCdEfGhIjKlMnOpQrStUv"), "/api/f/ann/f-abcde/files/0123456789-b.jpg?k=AbCdEfGhIjKlMnOpQrStUv&w=480");
-    for (const other of ["blob:http://127.0.0.1/abc", "data:image/png;base64,AAAA", "https://example.com/a.png", "/api/live/ann/f-abcde/files/a.png?w=99", "/api/f/ann/f/files/a.png?x=1"]) {
+    assert.equal(at("/api/live/ann/f-abcde/files/0123456789-a.jpg"), "/api/live/ann/f-abcde/files/0123456789-a.jpg?w=480&o=0");
+    assert.equal(at("/api/f/ann/f-abcde/files/0123456789-b.jpg?k=AbCdEfGhIjKlMnOpQrStUv"), "/api/f/ann/f-abcde/files/0123456789-b.jpg?k=AbCdEfGhIjKlMnOpQrStUv&w=480&o=0");
+    for (const other of ["blob:http://127.0.0.1/abc", "data:image/png;base64,AAAA", "https://example.com/a.png", "/api/live/ann/f-abcde/files/a.png?w=99&o=0", "/api/f/ann/f/files/a.png?x=1"]) {
       assert.equal(at(other), other);
     }
   });
@@ -68,12 +69,12 @@ describe("picture sizes by the size they show", () => {
     const src = "/api/f/tink/wall/files/0123456789-again.png";
     const first = img();
     sizedImg(first, src, 1000);
-    assert.equal(first.src, `${src}?w=1920`);
+    assert.equal(first.src, `${src}?w=1920&o=0`);
     first.fire(); // it arrived
     setPictureZoom(0.05);
     const again = img();
     sizedImg(again, src, 1000);
-    assert.equal(again.src, `${src}?w=1920`, "not a smaller one that is not there yet");
+    assert.equal(again.src, `${src}?w=1920&o=0`, "not a smaller one that is not there yet");
   });
 
   it("at rest: one not yet arrived is asked for at the width it shows, or the smallest when it is far off the screen", () => {
@@ -81,14 +82,14 @@ describe("picture sizes by the size they show", () => {
     setPictureZoom(0.05);
     const near = img();
     sizedImg(near, "/api/f/tink/wall/files/0123456789-near.png", 2000);
-    assert.equal(near.src, "/api/f/tink/wall/files/0123456789-near.png?w=240");
+    assert.equal(near.src, "/api/f/tink/wall/files/0123456789-near.png?w=240&o=0");
     fitPicture(near, 0.5);
-    assert.equal(near.src, "/api/f/tink/wall/files/0123456789-near.png?w=1920");
+    assert.equal(near.src, "/api/f/tink/wall/files/0123456789-near.png?w=1920&o=0");
     setPictureZoom(0.5);
     const far = img();
     sizedImg(far, "/api/f/tink/wall/files/0123456789-far.png", 2000);
-    assert.equal(far.src, "/api/f/tink/wall/files/0123456789-far.png?w=1920");
+    assert.equal(far.src, "/api/f/tink/wall/files/0123456789-far.png?w=1920&o=0");
     fitPicture(far, 0);
-    assert.equal(far.src, "/api/f/tink/wall/files/0123456789-far.png?w=240");
+    assert.equal(far.src, "/api/f/tink/wall/files/0123456789-far.png?w=240&o=0");
   });
 });

@@ -620,6 +620,7 @@ function frameVectorLayers(): void {
 let zoomingTimer: number | null = null;
 let lastLayeredZoom = NaN;
 function fewToLift(): boolean {
+  if (flat) return false;
   const k = Math.max(1, camera.zoom) * (window.devicePixelRatio || 1);
   let bytes = 0, n = 0;
   for (const el of cardLayer.children) {
@@ -662,8 +663,18 @@ function fitPictures(): void {
   }
 }
 
+// Safari (and so every browser on an iPhone or iPad) keeps a layer at its own size times the screen's density, not at
+// the size the zoom shows it: the board seen whole is then a sheet the size of the Field, gigabytes. So on a touch
+// screen or in Safari, below 1:1 (back at 0.85), nothing in the Field is a layer: the page paints the screen and
+// no more. A scroller (a sheet) is still when zoomed far out.
+const SHEETLESS = matchMedia("(pointer: coarse)").matches || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent));
+let flat = false;
 function applyCameraTransform(): void {
-  world.style.transform = `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})`;
+  const z = camera.zoom;
+  const f = SHEETLESS && z < (flat ? 1 : 0.85);
+  if (f !== flat) viewport.classList.toggle("flat", (flat = f)), f && cardLayer.classList.remove("zooming");
+  cardLayer.classList.toggle("far", f && z < 0.48);
+  world.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${z})`;
   frameVectorLayers();
   noteZoomChanging();
   fitPicturesSoon();
@@ -727,7 +738,7 @@ let viewportSettleTimer: number | null = null;
 // and nothing is drawn again: not the thing, and not the board under it. It is set down on release.
 const lifted = new Set<HTMLElement>();
 function lift(el: HTMLElement): void {
-  if (lifted.has(el)) return;
+  if (flat || lifted.has(el)) return;
   lifted.add(el);
   el.style.willChange = "transform";
 }
@@ -4342,6 +4353,7 @@ function glideHome(cardId: string): void {
     const sel = `[data-pan="${way}"]`;
     sheet?.insertRule(`${v} :is(${SCROLLERS})${sel},${v} ${sel} *{touch-action:${ta};overscroll-behavior:contain}`, sheet.cssRules.length);
   }
+  sheet?.insertRule(`#card-layer.far :is(${SCROLLERS}),#card-layer.far [data-pan] *{overflow:hidden!important;touch-action:none!important}`, sheet.cssRules.length);
 }
 /** What a mouse on a Tink leaves to the browser (selecting text, scrolling): as it was before touch. */
 const MOUSE_KEEPS = ".chat-transcript, .chat-composer, .is-scrollable-text, .fw-doc-excerpt, .card-answer, .fw-table-scroll, .fw-audio-tr-text";

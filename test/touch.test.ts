@@ -400,7 +400,7 @@ const rect = (text: string, session = page) => js<Rect>(RECT(text), session);
 /** Where a point in the Tink's text is: inside its first line of words. */
 const textSpot = (text: string, session = page) =>
   js<Pt>(`(() => { const c = [...document.querySelectorAll(".field-card")].find((c) => c.textContent.includes(${JSON.stringify(text)})); const l = c.querySelector(".card-line"); const r = l.getBoundingClientRect(); return [r.left + 30, r.top + r.height / 2]; })()`, session);
-const CAMERA = `(() => { const m = /translate3d\\(([-\\d.e]+)px, ([-\\d.e]+)px[^)]*\\) scale\\(([-\\d.e]+)\\)/.exec(document.getElementById("world").style.transform); return { x: +m[1], y: +m[2], k: +m[3] }; })()`;
+const CAMERA = `(() => { const m = /translate(?:3d)?\\(([-\\d.e]+)px, ([-\\d.e]+)px[^)]*\\) scale\\(([-\\d.e]+)\\)/.exec(document.getElementById("world").style.transform); return { x: +m[1], y: +m[2], k: +m[3] }; })()`;
 const camera = (session = page) => js<{ x: number; y: number; k: number }>(CAMERA, session);
 async function setCamera(x: number, y: number, zoom: number, session = page): Promise<void> {
   await js(`window.dispatchEvent(new CustomEvent("tinking:camera", { detail: { x: ${x}, y: ${y}, zoom: ${zoom} } }))`, session);

@@ -134,6 +134,14 @@ density (two at most), rounded up to a rung of `PICTURE_LADDER` (240, 480, 960, 
 same list as the service's `widths.js`), for `/api/f/…` and `/api/live/…` addresses (a view link's `?k=` kept).
 At rest, never while a finger is down, the pictures on the screen move to the rung they show at, swapped in
 once decoded, their shape held; those far off the screen go to the smallest. The lightbox opens the whole file.
-All Tinks are one layer (`#card-layer`); one Tink is a layer of its own while the zoom changes only on a board of
-at most 60 small Tinks. Budget on a 390 by 844 screen at density 3: no layer per Tink on a big thought, and under
-40 megapixels of pictures decoded at any zoom (test/phone-wall.test.ts).
+Pictures are asked with `&o=0`: while a small copy is being made the service answers 503 and the picture is asked
+again unseen, never sent whole.
+Layers: Safari (every browser on an iPhone or iPad) keeps a layer at its own size times the density, whatever the
+zoom, so a layer the size of the Field costs gigabytes zoomed out. On a touch screen or in Safari, below 1:1 (back at
+0.85), `#canvas-viewport.flat`: nothing in the Field is a layer (no `will-change` on the board, the lines, the ink or
+the Tinks; the board's transform is 2D; no Tink is lifted), and zoomed out past 0.48 (`#card-layer.far`) a Tink's
+scroller does not scroll. Elsewhere the board, the lines, the ink and all Tinks are each one layer; one Tink is a
+layer of its own while zooming only on a board of at most 60 small Tinks. No blur behind a button on a Tink.
+Budget on a 390 by 844 screen at density 3, at every zoom, pinching and panning: layers worth at most six screens in
+that model (each layer: its part on the screen, in its own coordinates, times density squared times 4 bytes), no
+layer per Tink on a big thought, under 40 megapixels of pictures decoded (test/phone-wall.test.ts).

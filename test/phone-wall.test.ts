@@ -4,6 +4,9 @@
 // changes, and every picture decoded at the width of its Tink in the Field. So, at every step:
 //   - no Tink is asked to be a layer of its own;
 //   - the pictures decoded on the page stay under the phone's budget (40 megapixels), whole and zoomed in;
+//   - in WebKit's model (a layer kept at its own size times the density, whatever the zoom) the layers are worth at most
+//     six screens, pinching and panning, at every zoom;
+//   - a picture still being made small (503, as a first visit finds them) is asked for again, never whole;
 //   - every picture is asked for at a rung of the ladder, by the size it shows; at rest the ones on the screen
 //     grow to the size they show, and zoomed out again they are small again; the lightbox opens the whole file.
 // The pictures are made here at the width asked (the whole file is 2400 px wide), solid colour, so they are cheap.
@@ -35,6 +38,7 @@ const BROWSER = needBrowser([
 
 const LADDER = [240, 480, 960, 1920];
 const BUDGET_MPX = 40;
+const BUDGET_SCREENS = 6;
 const WHOLE = 2400;
 const N = 110;
 const COLS = 10;
@@ -91,6 +95,7 @@ function png(w: number, rgb: number[]): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw, { level: 1 })), chunk("IEND", Buffer.alloc(0))]);
 }
 const made = new Map<number, Buffer>();
+const making = new Set<string>();
 /** Every picture asked for: its ?w= (or "whole"). */
 const asked: string[] = [];
 
@@ -107,6 +112,13 @@ function serve(siteDir: string) {
     if (f && ids.includes(f[1]!)) {
       const w = u.searchParams.get("w");
       asked.push(w ?? "whole");
+      // A first visit: the first ask for each small copy (from the app, &o=0) finds it still being made.
+      const key = `${f[1]}@${w}`;
+      if (u.searchParams.get("o") === "0" && !making.has(key)) {
+        making.add(key);
+        res.writeHead(503, { "content-type": "text/plain", "cache-control": "no-store", "retry-after": "2" });
+        return res.end("being made");
+      }
       const width = w && LADDER.includes(Number(w)) ? Number(w) : WHOLE;
       if (!made.has(width)) made.set(width, png(width, [200, 120, 80]));
       return send("image/png", made.get(width)!, "public, max-age=3600");
@@ -144,18 +156,50 @@ type Pt = [number, number];
 const fingers = (type: string, pts: Pt[]) => send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x: Math.round(x), y: Math.round(y), id, radiusX: 8, radiusY: 8, force: 0.5 })) });
 
 /** What the page holds now. */
-type Held = { cards: number; tinkLayers: number; mpx: number; widest: number; zoom: number };
+type Held = { cards: number; tinkLayers: number; mpx: number; widest: number; zoom: number; screens: number };
+// The WebKit model (CONTRACT section 53): Safari keeps a layer at its OWN size times the density, whatever the zoom.
+// Every element it would make a layer: the part of it on the screen, in its own coordinates, x dpr^2 x 4 bytes; plus the page.
+const MODEL = `(() => {
+  const d = devicePixelRatio, W = innerWidth, H = innerHeight;
+  let bytes = W * H * d * d * 4;
+  for (const el of document.querySelectorAll("body *")) {
+    const c = getComputedStyle(el);
+    if (c.display === "none") continue;
+    const layer = /transform|opacity|filter/.test(c.willChange) || c.transform.startsWith("matrix3d") || (c.backdropFilter || "none") !== "none" || /^(VIDEO|IFRAME)$/.test(el.tagName) || c.position === "fixed" ||
+      (/auto|scroll/.test(c.overflowY + c.overflowX) && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1));
+    if (!layer) continue;
+    let l = 1e9, t = 1e9, r = -1e9, b = -1e9;
+    for (const x of [el, ...el.querySelectorAll("*")]) { const q = x.getBoundingClientRect(); if (q.width || q.height) { l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom); } }
+    const vw = Math.max(0, Math.min(r, W) - Math.max(l, 0)), vh = Math.max(0, Math.min(b, H) - Math.max(t, 0));
+    let s = 1;
+    for (let x = el; x; x = x.parentElement) { const m = getComputedStyle(x).transform; if (m !== "none") { const k = new DOMMatrix(m); s *= Math.hypot(k.a, k.b); } }
+    bytes += (vw / s) * (vh / s) * d * d * 4;
+  }
+  return bytes / (W * H * d * d * 4);
+})()`;
 const HELD = `(() => {
   let px = 0, widest = 0;
   for (const i of document.images) if (i.complete && i.naturalWidth) { px += i.naturalWidth * i.naturalHeight; widest = Math.max(widest, i.naturalWidth); }
   const tinkLayers = [...document.querySelectorAll("#card-layer > *")].filter((e) => getComputedStyle(e).willChange.includes("transform")).length;
   const z = /scale\\(([-\\d.e]+)\\)/.exec(document.getElementById("world").style.transform);
-  return { cards: document.querySelectorAll(".field-card").length, tinkLayers, mpx: px / 1e6, widest, zoom: z ? +z[1] : 0 };
+  return { cards: document.querySelectorAll(".field-card").length, tinkLayers, mpx: px / 1e6, widest, zoom: z ? +z[1] : 0, screens: ${MODEL} };
 })()`;
 const held = () => inView<Held>(HELD);
 function underBudget(h: Held, when: string): void {
   assert.equal(h.tinkLayers, 0, `${when}: ${h.tinkLayers} Tinks asked to be layers of their own`);
   assert.ok(h.mpx <= BUDGET_MPX, `${when}: ${h.mpx.toFixed(1)} megapixels of pictures decoded (budget ${BUDGET_MPX})`);
+  assert.ok(h.screens <= BUDGET_SCREENS, `${when}: layers worth ${h.screens.toFixed(1)} screens in WebKit's model (budget ${BUDGET_SCREENS})`);
+}
+
+/** One finger from a to b: a pan, with what the page held halfway. */
+async function pan(a: Pt, b: Pt, when: string): Promise<void> {
+  await fingers("touchStart", [a]);
+  for (let i = 1; i <= 16; i++) {
+    await fingers("touchMove", [[a[0] + ((b[0] - a[0]) * i) / 16, a[1] + ((b[1] - a[1]) * i) / 16]]);
+    await sleep(20);
+    if (i === 8) underBudget(await held(), `${when}, finger down`);
+  }
+  await fingers("touchEnd", []);
 }
 
 /** Two fingers about the middle of the screen, from d0 apart to d1; what the page held with them still down. */
@@ -237,23 +281,32 @@ describe("a wall of pictures on a phone, in a browser", { skip: BROWSER ? false 
     await sleep(1500);
     const all = await held();
     underBudget(all, "the whole wall");
+    await pan([100, 300], [300, 600], "the whole wall, panned");
     assert.ok(all.widest <= 480, `the whole wall: a picture ${all.widest} px wide where ${Math.round(3000 * whole * 2)} show`);
 
     for (let k = 0; k < 3; k++) await pinch(60, 320, `pinch in ${k + 1}`);
-    await sleep(1800);
+    // Where the fingers came apart there may be only the gap between Tinks: a Tink in the middle, at that zoom.
+    const z = (await held()).zoom;
+    const c = WALL.cards[44]!;
+    await inView(`window.dispatchEvent(new CustomEvent("tinking:camera", { detail: { x: ${195} - ${c.x + c.w / 2} * ${z}, y: ${422} - ${c.y + c.h / 2} * ${z}, zoom: ${z} } }))`);
+    await sleep(4000); // the rest pass, a first "being made", and the ask again
     const close = await held();
     assert.ok(close.zoom > 0.5, `zoomed in: ${close.zoom}`);
-    underBudget(close, "zoomed in, at rest");
     assert.ok(close.widest >= 960, `at rest the pictures on the screen grew to the size they show (widest ${close.widest})`);
+    underBudget(close, "zoomed in, at rest");
+    await pan([300, 600], [80, 250], "zoomed in, panned");
+    await sleep(600);
 
     for (let k = 0; k < 3; k++) await pinch(320, 60, `pinch out ${k + 1}`);
-    await sleep(1800);
+    await sleep(4000); // the rest pass, a first "being made", and the ask again
     const out = await held();
     underBudget(out, "zoomed out again, at rest");
     assert.ok(out.widest <= 480, `zoomed out again: the pictures are small again (widest ${out.widest})`);
 
     assert.ok(asked.length >= N, `${asked.length} pictures asked for`);
-    assert.deepEqual([...new Set(asked.filter((w) => !LADDER.map(String).includes(w)))], [], "every picture asked for at a rung of the ladder");
+    assert.deepEqual([...new Set(asked.filter((w) => !LADDER.map(String).includes(w)))], [], "every picture asked for at a rung of the ladder, never whole");
+    assert.ok(making.size >= N, "each picture was first found still being made");
+    assert.equal(await inView<number>(`[...document.images].filter((i) => i.dataset.ps && !(i.complete && i.naturalWidth)).length`), 0, "and every one arrived when asked again");
 
     // A tap on a picture opens it large: the whole file.
     const spot = await inView<Pt | null>(`(() => { for (const i of document.images) { const r = i.getBoundingClientRect(); if (r.width > 20 && r.left > 0 && r.top > 80 && r.right < innerWidth && r.bottom < innerHeight - 80) return [r.left + r.width / 2, r.top + r.height / 2]; } return null; })()`);
