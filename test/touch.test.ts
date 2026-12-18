@@ -181,7 +181,8 @@ const FINE_BEFORE = {
   topLeft: [10, 10, 1260, 44],
   dock: [424, 734, 433, 56],
   button: 42,
-  checklist: [260, 106],
+  // 0.30.2: a Tink from someone else carries no "From someone else" chip (its thought says it once): 21 px less.
+  checklist: [260, 85],
   checkbox: [15, 15],
   // 0.20.1: the editor lost its colour and style row (Style has them), so it is shorter. 0.21.0 gave its key
   // hint ("Cmd Enter saves · Esc keeps a draft") a line of its own (430eb9c): 15 px and a 6 px gap more.
