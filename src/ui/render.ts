@@ -23,7 +23,7 @@ import {
   renderAudioWaveformSegment,
   renderCitationSegment,
   renderSocialPostSegment,
-  sizedSrc,
+  sizedImg,
 } from "./rich-cards.js";
 import { renderGlbModelSegment } from "./glb-load.js";
 import { anchorOf } from "../engine/anchor.js";
@@ -2718,7 +2718,7 @@ function notArrived(card: Card, att: AttachmentItem, handlers: RenderHandlers): 
 function mediaImg(cls: string, src: string, alt: string, card: Card, handlers: RenderHandlers): HTMLImageElement {
   const img = document.createElement("img");
   img.className = cls;
-  img.src = sizedSrc(src, card.w || 320);
+  sizedImg(img, src, card.w || 320);
   img.alt = alt;
   img.loading = "lazy";
   img.decoding = "async";

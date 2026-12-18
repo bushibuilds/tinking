@@ -98,7 +98,11 @@ import {
   VoiceNoteRecorder,
   computeAudioWaveform,
   convertSpreadsheetPasteToDataText,
+  fitPicture,
   formatDurationClock,
+  screenSrc,
+  setPictureZoom,
+  smallSrc,
 } from "./rich-cards.js";
 import { loadGlbViewer, setGlbSource } from "./glb-load.js";
 import {
@@ -610,14 +614,27 @@ function frameVectorLayers(): void {
 }
 
 // While the zoom is changing, each Tink is a finished picture that is only resized; when it stops,
-// they are drawn sharp again. Otherwise every Tink in view is drawn again at every step.
+// they are drawn sharp again. Otherwise every Tink in view is drawn again at every step. Only while the
+// Tinks on the board are few and small: each is a sheet of its own in the device's memory, and two hundred
+// big ones (a wall of pictures seen whole) are more than an iPhone has. Then the board is the one sheet.
 let zoomingTimer: number | null = null;
 let lastLayeredZoom = NaN;
+function fewToLift(): boolean {
+  const k = Math.max(1, camera.zoom) * (window.devicePixelRatio || 1);
+  let bytes = 0, n = 0;
+  for (const el of cardLayer.children) {
+    const c = spatialIndex.cardById.get((el as HTMLElement).dataset.cardId || "");
+    if (c) bytes += c.w * (measuredCardHeights.get(c.id) ?? c.h) * k * k * 4;
+    if (++n > 60 || bytes > 48 << 20) return false;
+  }
+  return true;
+}
 function noteZoomChanging(): void {
   if (camera.zoom === lastLayeredZoom) return;
   const first = Number.isNaN(lastLayeredZoom);
   lastLayeredZoom = camera.zoom;
-  if (first) return;
+  setPictureZoom(camera.zoom);
+  if (first || (!cardLayer.classList.contains("zooming") && !fewToLift())) return;
   cardLayer.classList.add("zooming");
   if (zoomingTimer !== null) window.clearTimeout(zoomingTimer);
   zoomingTimer = window.setTimeout(() => {
@@ -626,10 +643,30 @@ function noteZoomChanging(): void {
   }, 180);
 }
 
+// Pictures follow the size they show at, once the camera has rested (never while a finger moves it): those
+// on the screen at the width they show, those near it no bigger, those far off it at the smallest (fitPicture).
+let picTimer = 0;
+function fitPicturesSoon(): void {
+  window.clearTimeout(picTimer);
+  picTimer = window.setTimeout(fitPictures, 300);
+}
+function fitPictures(): void {
+  if (pinch || touchPts.size || activeDrag) return fitPicturesSoon();
+  const { x, y, zoom: z } = camera, w = viewportWidth, h = viewportHeight;
+  for (const img of cardLayer.querySelectorAll<HTMLImageElement>("img[data-ps]")) {
+    const c = spatialIndex.cardById.get(img.closest<HTMLElement>(".field-card")?.dataset.cardId || "");
+    if (!c) continue;
+    const l = x + c.x * z, t = y + c.y * z, r = l + c.w * z, b = t + (measuredCardHeights.get(c.id) ?? c.h) * z;
+    const within = (m: number) => l < w * (1 + m) && r > -w * m && t < h * (1 + m) && b > -h * m;
+    fitPicture(img, within(1) ? z : 0, within(0.25));
+  }
+}
+
 function applyCameraTransform(): void {
   world.style.transform = `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})`;
   frameVectorLayers();
   noteZoomChanging();
+  fitPicturesSoon();
   // The backdrop is fixed to the screen: the camera never moves or scales it.
   const pct = Math.round(camera.zoom * 100);
   if (pct !== lastReadoutPct) {
@@ -1719,7 +1756,7 @@ async function loadFaces(): Promise<ThoughtFace[]> {
   }
   return (thoughtFaces = allFields().map((id) => ({ id, face: { kind: "text", words: id === currentField ? thoughtTitle() : `Tink ${id.slice(-6)}` }, tinks: 0, title: (snapshot as UxSnapshot).fieldTitles?.[id] })));
 }
-const faceSrc = (f: Face) => (f.assetId ? transport.getAssetUrl(f.assetId) : null);
+const faceSrc = (f: Pick<Face, "assetId">) => (f.assetId ? smallSrc(transport.getAssetUrl(f.assetId)) : null);
 /** A thought's face by id, as last read (else a plain one). */
 const faceById = (id: string): Face => thoughtFaces?.find((t) => t.id === id)?.face ?? { kind: "text", words: id === currentField ? thoughtTitle() : "Another thought" };
 const matchesThought = (t: ThoughtFace, q: string) => !q || t.face.words.toLowerCase().includes(q) || (t.title ?? "").toLowerCase().includes(q) || t.id.toLowerCase().includes(q);
@@ -4465,7 +4502,7 @@ let wireTouch: PointerEvent | null = null;
 /** In the shared view, a finger's tap on a picture opens it large. */
 function openPictureTapped(): void {
   const img = fingerDownOn?.closest("img");
-  if (img) renderHandlers.onOpenLightbox((img.getAttribute("src") || "").replace(/\?w=\d+$/, ""), img.alt);
+  if (img) renderHandlers.onOpenLightbox(img.dataset.ps || img.getAttribute("src") || "", img.alt);
 }
 
 function selectOnly(cardId: string): void {
@@ -8036,7 +8073,8 @@ function applyBackdrop(): void {
   const color = bd?.color ?? "";
   const assetId = bd?.assetId ?? "";
   const fit = bd?.fit ?? "cover";
-  const url = assetId && !stillGif(assetId) ? (transport.getAssetUrl(assetId) ?? "") : "";
+  const whole = assetId && !stillGif(assetId) ? (transport.getAssetUrl(assetId) ?? "") : "";
+  const url = whole && fit !== "tiled" ? screenSrc(whole) : whole;
   const sig = `${color}|${url}|${fit}`;
   if (sig === shownBackdropSig) return;
   shownBackdropSig = sig;
@@ -8563,7 +8601,7 @@ function hitFace(r: { field: string; cardId: string; snippet: string }): { face:
   const own = r.field === currentField ? spatialIndex.cardById.get(r.cardId) : undefined;
   const face = own ? faceOf(own) : snippetFace(r.snippet, !__SITE__);
   const words = face.kind === "text" ? { ...face, words: faceWords(r.snippet).replace(/\s+/g, " ").trim().slice(0, 90) || face.words } : face;
-  return { face: words, el: faceEl(words, words.assetId ? transport.getAssetUrl(words.assetId) : null, "tk-face palette-label") };
+  return { face: words, el: faceEl(words, faceSrc(words), "tk-face palette-label") };
 }
 
 /** A Tink of this thought as it looks, small: a copy of it as drawn when it is on the board (a picture, words in
@@ -8572,7 +8610,7 @@ function miniFace(box: HTMLElement, id: string): void {
   const el = getMountedCardEl(id);
   if (!el?.offsetWidth) {
     const f = faceOf(spatialIndex.cardById.get(id));
-    return void box.append(faceEl(f, f.assetId ? transport.getAssetUrl(f.assetId) : null));
+    return void box.append(faceEl(f, faceSrc(f)));
   }
   const k = el.cloneNode(true) as HTMLElement;
   // Nothing in it plays, loads a page or takes a finger.

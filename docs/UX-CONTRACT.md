@@ -127,3 +127,13 @@ Snapshot additions: `snapshot.canRedo: boolean`, `snapshot.fieldTitles: Record<s
 v0.6.0 made the canvas hold 25,000 cards. Nothing here may add work per card per frame,
 or per card per sync. Scope is a mode and a count, not a list. The slash menu, palette and
 menus are built when opened, not kept in the page.
+
+### A big thought on a phone (the service's CONTRACT section 53)
+A picture is asked for at the size it shows: the Tink's width in the Field times the zoom times the screen's
+density (two at most), rounded up to a rung of `PICTURE_LADDER` (240, 480, 960, 1920 in `rich-cards.ts`, the
+same list as the service's `widths.js`), for `/api/f/…` and `/api/live/…` addresses (a view link's `?k=` kept).
+At rest, never while a finger is down, the pictures on the screen move to the rung they show at, swapped in
+once decoded, their shape held; those far off the screen go to the smallest. The lightbox opens the whole file.
+All Tinks are one layer (`#card-layer`); one Tink is a layer of its own while the zoom changes only on a board of
+at most 60 small Tinks. Budget on a 390 by 844 screen at density 3: no layer per Tink on a big thought, and under
+40 megapixels of pictures decoded at any zoom (test/phone-wall.test.ts).

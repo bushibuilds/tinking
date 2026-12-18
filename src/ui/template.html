@@ -181,6 +181,8 @@ button.btn:disabled{opacity:0.48;cursor:default}
 #wire-layer .wire-halo{fill:none;stroke:var(--accent);stroke-width:13;stroke-linecap:round;visibility:hidden;pointer-events:none}
 #wire-layer .wire-group:hover .wire-halo{visibility:visible;opacity:0.1}
 #wire-layer .wire-group.selected .wire-halo{visibility:visible;opacity:0.24}
+/* All Tinks are one sheet over the lines' (a sheet of its own): else each Tink over it is a sheet too, and a wall of two hundred pictures is more than an iPhone has. */
+#card-layer{z-index:15;will-change:transform}
 #card-layer.zooming>*{will-change:transform}
 /* Lines are solid and round, told apart by colour alone; labels stay hidden until a line is selected. */
 #wire-layer .wire-path{fill:none;stroke-width:5;stroke-linecap:round;pointer-events:none}
@@ -289,8 +291,8 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .fw-video-grip-actions{display:inline-flex;align-items:center;gap:4px;flex-shrink:0}
 .fw-video-grip-btn{padding:2px 7px;min-height:22px;border-radius:6px;border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.08);color:#f6f5f0;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}
 .fw-video-grip-btn:hover{background:#2563eb;border-color:rgba(255,255,255,0.5)}
-.img-floating-tools{position:absolute;top:7px;right:7px;z-index:28;display:inline-flex;align-items:center;gap:4px;opacity:0;pointer-events:none;transition:opacity 0.14s ease}
-.field-card:hover .img-floating-tools, .field-card.selected .img-floating-tools{opacity:1;pointer-events:auto}
+.img-floating-tools{position:absolute;top:7px;right:7px;z-index:28;display:inline-flex;align-items:center;gap:4px;opacity:0;visibility:hidden;pointer-events:none;transition:opacity 0.14s ease,visibility 0.14s}
+.field-card:hover .img-floating-tools, .field-card.selected .img-floating-tools{opacity:1;visibility:visible;pointer-events:auto}
 .img-tool-btn{padding:3px 7px;min-height:24px;border-radius:7px;border:1px solid rgba(255,255,255,0.22);background:rgba(24,24,23,0.76);backdrop-filter:blur(6px);color:#f6f5f0;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.24)}
 .img-tool-btn:hover{background:rgba(37,99,235,0.92);border-color:rgba(255,255,255,0.45)}
 .field-card:hover{border-color:var(--border-subtle)}
