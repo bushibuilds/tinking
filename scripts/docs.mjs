@@ -5,13 +5,13 @@
 //   node scripts/docs.mjs show <page>     each ```field example of a page, run: every Tink's state and output
 //   node scripts/docs.mjs build <dir>     writes <dir>/docs.json: the pages with their generated parts filled in
 //
-// A page is a Markdown file in docs/ that starts with front matter: title, summary, order, section, and
-// for the new pages kind (story or reference), becomes (whom the reader becomes), says (what posting
-// it says about them), face (the example whose picture is the page's) and headline (the line a person
-// would post: the page's big title, its browser title and its preview's title; the title stays the name
-// the index, search, llms.txt and GitHub use).
+// A page is a Markdown file in docs/ that starts with front matter: title, summary (one sentence), order,
+// section (Start, Primitives, Kinds or Reference), and optionally face (the example whose picture is the
+// page's preview; else its first named one) and aliases (old=new heading ids, so an old link still lands). A Primitives or Kinds page has one skeleton: its name, its
+// sentence, a live example, then "## Rules", "## With" and (a primitive) "## Keys".
 // Generated parts are written in a page as HTML comments, so the file still reads well on GitHub:
 //   <!-- command: data -->   that command's entry, from src/engine/commands.ts
+//   <!-- commands: a b c --> those commands as one table (word, other names, what it does, an example)
 //   <!-- steps -->           the /compute steps, from src/engine/compute.ts
 //   <!-- tool: field_read --> that MCP tool's entry, from the server's own tool list
 //   <!-- mcp-instructions --> the MCP server's instructions, as an agent receives them
@@ -71,7 +71,8 @@ export function readPages() {
     const slug = f === "README.md" ? "" : f.replace(/\.md$/, "");
     pages.push({
       file: `docs/${f}`, slug, title: meta.title, summary: meta.summary, order: Number(meta.order), section: meta.section ?? "",
-      kind: meta.kind ?? "story", becomes: meta.becomes ?? "", says: meta.says ?? "", face: meta.face ?? "", short: meta.short ?? "", headline: meta.headline ?? "",
+      face: meta.face ?? "",
+      aliases: Object.fromEntries((meta.aliases ?? "").split(",").map((x) => x.trim().split("=")).filter((x) => x.length === 2 && x[0] && x[1])),
       body: raw.slice(fm[0].length),
     });
   }
@@ -110,7 +111,8 @@ async function runExample(text, page) {
   exampleNo++;
   const e = await ex.seedExample(store, text, `ex-${exampleNo}`);
   const snap = ex.snapshotOf(store, e.field);
-  return { e, snap, problems: ex.problemsOf(snap) };
+  const inner = (await ex.seedInner(store, text, `ex-${exampleNo}`)).flatMap((id) => ex.problemsOf(ex.snapshotOf(store, id)).map((x) => `(inside) ${x}`));
+  return { e, snap, problems: [...ex.problemsOf(snap), ...inner] };
 }
 
 function showCard(c, snap) {
@@ -130,6 +132,13 @@ function showCard(c, snap) {
 // ---------------------------------------------------------------- the checks
 // Names that must never appear in the docs (kept encoded, so this file does not carry them either).
 const BANNED = Buffer.from("a2lub3Bpb3xcYnBhdWxcYnxjcnlwdG9idXNoaQ==", "base64").toString().split("|").map((w) => new RegExp(w, "i"));
+export const SECTIONS = ["Start", "Primitives", "Kinds", "Reference"];
+// The voice: a manual. No selling words, no drama, no telling the reader who they are or what it is for.
+const VOICE = [
+  [/\b(simply|just|powerful|seamless(ly)?|effortless(ly)?|easily|supercharge|unleash|game-?changer|magic(al)?|amazing|beautiful(ly)?|delightful)\b/gi, "a word the docs do not use"],
+  [/\s[—–]\s|\s--\s/g, "a dash for drama: a full stop or a colon"],
+  [/\b(perfect|great|ideal) for\b|\byou (could|might|can) use (it|this|them) (for|to)\b|\bwhether you're\b|\bfor the one who\b/gi, "telling the reader what it is for or who they are"],
+];
 async function check(pages, refs) {
   const problems = [];
   const where = (p, line) => `${p.file}${line ? `:${line}` : ""}`;
@@ -137,12 +146,24 @@ async function check(pages, refs) {
   let examples = 0;
   for (const p of pages) {
     if (!p.title || !p.summary || !Number.isFinite(p.order)) problems.push(`${p.file}: front matter needs title, summary and order`);
+    if (!SECTIONS.includes(p.section)) problems.push(`${p.file}: section is one of ${SECTIONS.join(", ")}, not "${p.section}"`);
     const raw = fs.readFileSync(path.join(root, p.file), "utf8");
     for (const b of BANNED) if (b.test(raw)) problems.push(`${p.file}: a word that must not be in this repo (${b})`);
-    const prose = p.body.replace(/^(`{3,})[\s\S]*?^\1\s*$/gm, "").replace(/`[^`\n]*`/g, "");
-    if (/\b(simply|powerful|seamless(ly)?|effortless(ly)?|supercharge|unleash|game-?changer)\b/i.test(prose)) problems.push(`${p.file}: a word the docs do not use (simply, powerful, seamless, effortless, supercharge, unleash, game-changer)`);
-    if (p.kind === "story" && /!(\s|$)/.test(prose.replace(/!\[|<!--[\s\S]*?-->/g, ""))) problems.push(`${p.file}: an exclamation mark (house style: none)`);
-    if (!["story", "reference"].includes(p.kind)) problems.push(`${p.file}: kind is story or reference, not ${p.kind}`);
+    const prose = p.body.replace(/^(`{3,})[\s\S]*?^\1\s*$/gm, "").replace(/`[^`\n]*`/g, "").replace(/<!--[\s\S]*?-->/g, "");
+    for (const [re, why] of VOICE) for (const m of prose.matchAll(re)) problems.push(`${p.file}: "${m[0].trim()}" (${why})`);
+    if (/!(\s|$)/.test(prose.replace(/!\[/g, ""))) problems.push(`${p.file}: an exclamation mark (the docs use none)`);
+    if (p.section === "Primitives" && p.summary.length > 44) problems.push(`${p.file}: the summary is ${p.summary.length} characters; a primitive's fits the front page's list on a phone (44)`);
+    if (p.summary.length > 160) problems.push(`${p.file}: the summary is ${p.summary.length} characters; one sentence, at most 160`);
+    if (p.section === "Primitives" || p.section === "Kinds") {
+      const heads = [...p.body.matchAll(/^## (.+)$/gm)].map((m) => m[1].trim());
+      const need = p.section === "Primitives" ? ["Rules", "With", "Keys"] : ["Rules", "With"];
+      for (const h of need) if (!heads.includes(h)) problems.push(`${p.file}: the skeleton needs "## ${h}"`);
+      const at = heads.filter((h) => need.includes(h));
+      if (at.join() !== need.filter((h) => heads.includes(h)).join()) problems.push(`${p.file}: the skeleton's order is ${need.join(", ")}`);
+      const first = fences(p.body).find((f) => f.lang === "field");
+      const rules = p.body.search(/^## Rules$/m);
+      if (!first || (rules >= 0 && p.body.split("\n").slice(0, first.line).join("\n").length > rules)) problems.push(`${p.file}: a live example comes before "## Rules"`);
+    }
     const names = new Set();
     let n = 0;
     for (const f of fences(p.body)) {
@@ -153,11 +174,9 @@ async function check(pages, refs) {
       names.add(info.name);
       for (const m of f.text.matchAll(ART_URL)) if (!fs.existsSync(path.join(ART_DIR, m[1]))) problems.push(`${where(p, f.line)}: docs/art/${m[1]} is missing`);
     }
-    if (p.headline && p.headline.length > 72) problems.push(`${p.file}: the headline is ${p.headline.length} characters; keep it to 72 (two or three lines on a phone)`);
-    if (p.headline && p.kind === "reference" && !/compute/.test(p.file)) problems.push(`${p.file}: a manual keeps its plain title (no headline)`);
-    if (p.headline && p.body.includes(p.headline)) problems.push(`${p.file}: the headline is repeated in the page; say it once`);
     if (p.face && !names.has(p.face)) problems.push(`${p.file}: face names ${p.face}, which is not an example on the page`);
     for (const m of p.body.matchAll(/<!-- (command|tool|cli): ([^ ]+) -->/g)) seen[m[1]].add(m[2]);
+    for (const m of p.body.matchAll(/<!-- commands: ([^>]+?) -->/g)) for (const w of m[1].split(/\s+/)) seen.command.add(w);
     for (const f of fences(p.body)) {
       if (f.lang !== "field") continue;
       examples++;
@@ -171,6 +190,8 @@ async function check(pages, refs) {
       }
     }
   }
+  const readme = pages.find((p) => p.slug === "");
+  for (const p of pages) if (p.slug && readme && !readme.body.includes(`(${path.basename(p.file)})`)) problems.push(`docs/README.md: links to every page; ${p.file} is missing`);
   for (const c of ex.COMMANDS) {
     const word = c.name;
     if (!seen.command.has(word)) problems.push(`command ${word === "?" ? "?" : "/" + word} has no docs entry (<!-- command: ${word} -->)`);
@@ -284,6 +305,16 @@ async function expand(page, refs) {
   let mcp = null;
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
+    const many = /^<!-- commands: (.+?) -->$/.exec(l.trim());
+    if (many) {
+      // Several commands as one table: the word and its other names, what it does, and an example.
+      out.push("| Command | Also | It does | For example |", "| --- | --- | --- | --- |");
+      for (const w of many[1].split(/\s+/)) {
+        const c = ex.COMMANDS.find((x) => x.name === w);
+        out.push(c ? `| \`/${c.name}\` | ${c.aliases.map((a) => `\`/${a}\``).join(" ") || " "} | ${esc(c.summary.replace(/\.?$/, "."))} | \`${esc(c.example)}\` |` : `| (no command ${w}) | | | |`);
+      }
+      continue;
+    }
     const m = /^<!-- (command|tool|cli): (\S+) -->$/.exec(l.trim()) ?? /^<!-- (steps|mcp-instructions|cli-help) -->$/.exec(l.trim());
     if (m) {
       const [, kind, name] = m;
@@ -300,7 +331,7 @@ async function expand(page, refs) {
       } else if (kind === "cli-help") {
         out.push("```text", refs.help, "```");
       } else if (kind === "cli") {
-        const usage = refs.help.split("\n").filter((x) => new RegExp(`^  tinking ${name}(\\s|$)`).test(x));
+        const usage = refs.help.split("\n").filter((x) => new RegExp(`^  tinking \\[?${name}\\]?(\\s|$)`).test(x));
         const parts = usage.map((u) => { const [cmd, ...say] = u.trim().split(/\s{3,}/); return { cmd, say: say.join(" ") }; });
         out.push("```sh", ...parts.map((p) => p.cmd), "```");
         for (const p of parts) if (p.say) out.push("", `${p.say.replace(/\.?$/, ".")}`);
@@ -341,7 +372,7 @@ async function buildModel(pages, refs) {
     repo: "https://github.com/bushibuilds/tinking",
     pages: pages.map((p) => ({
       slug: p.slug, file: p.file, title: p.title, summary: p.summary, order: p.order, section: p.section, md: p.md,
-      kind: p.kind, becomes: p.becomes, says: p.says, face: p.face, short: p.short, headline: p.headline,
+      face: p.face, aliases: p.aliases,
       examples: fences(p.md).filter((f) => f.lang === "field").map((f, k) => {
         const block = ex.parseFieldBlock(f.text);
         const size = (narrow) => {

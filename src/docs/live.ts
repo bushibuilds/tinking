@@ -10,12 +10,13 @@ import { handlePageRequest } from "../engine/page-requests.js";
 import { FieldStore } from "../engine/runtime.js";
 import { enrichWithRuntime } from "../mcp/sync.js";
 import { editorHint, stampInfo } from "../ui/hints.js";
-import { getMountedCardEl, renderBoxes, renderCards, renderWires, runsOnComputer, useRetainedDom, type RenderHandlers, type RenderState, type RetainedDom } from "../ui/render.js";
+import { getMountedCardEl, pathMarks, renderBoxes, renderCards, renderWires, runsOnComputer, useRetainedDom, type RenderHandlers, type RenderState, type RetainedDom } from "../ui/render.js";
+import { anchorOf } from "../engine/anchor.js";
 import { ClientSpatialIndex } from "../ui/spatial-index.js";
 import { renderFieldInkLayer } from "../ui/wave2-cards.js";
 import { isDarkBackdrop, type Card, type EnrichedFieldSnapshot, type FieldStroke } from "../types.js";
 import { drawnWidth } from "./example.js";
-import { blockToFieldFile, inkStrokes, layoutBlock, parseFieldBlock, type BlockCard, type FieldBlock } from "./field-block.js";
+import { BOX_HEAD, BOX_PAD, blockToFieldFile, inkStrokes, layoutBlock, parseFieldBlock, type BlockCard, type FieldBlock } from "./field-block.js";
 
 /** The docs' own pictures live at tinking.app/docs/art/; a copy of the site served elsewhere (a local build) shows its own. */
 const ART = "https://tinking.app/docs/art/";
@@ -51,6 +52,12 @@ const EXTRA = `
 .tk-root #studio-popover{position:absolute;display:none}
 .tk-root #studio-popover.open{display:flex}
 .tk-root #studio-textarea{min-height:96px}
+.tk-root .tk-face,.tk-root .tk-back{position:absolute;left:10px;top:10px;z-index:30;max-width:calc(100% - 20px);display:flex;align-items:center;gap:6px;height:34px;padding:0 14px;border:1px solid var(--border-subtle);border-radius:999px;background:var(--bg-surface);color:var(--text-primary);font:600 13px/1 var(--font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-root .tk-face span{overflow:hidden;text-overflow:ellipsis;font-family:var(--ts-font,var(--font-mono))}
+.tk-root .tk-back{cursor:pointer;min-height:44px;top:6px}
+.tk-root .tk-back:not([hidden])+.tk-face{left:auto;right:10px}
+.tk-root [hidden]{display:none !important}
+.tk-root .field-card.tk-dragging{cursor:grabbing;box-shadow:0 10px 30px rgba(0,0,0,.35)}
 .tk-root .fw-port,.tk-root .resize-handle,.tk-root .resize-edge,.tk-root .card-actions-bar{display:none !important}
 `;
 
@@ -88,6 +95,17 @@ interface Live {
   /** Where each Tink was drawn last, for the drawings and for Make it yours. */
   placed: Map<string, { x: number; y: number; w: number; h: number }>;
   strokes: FieldStroke[];
+  /** The whole block: its first thought, and the others reached from it (deep, re-tink). */
+  whole: FieldBlock;
+  /** The thoughts entered from the first, in order (empty: the first is shown). */
+  path: string[];
+  /** Tinks the reader dragged, and by how far (in the thought's units). */
+  moved: Map<string, { dx: number; dy: number }>;
+  /** While a Tink is dragged the frame keeps its scale. */
+  dragging: boolean;
+  back: HTMLButtonElement;
+  face: HTMLElement;
+  anchorBtn: HTMLButtonElement;
 }
 
 const all: Live[] = [];
@@ -154,17 +172,20 @@ export async function mount(fig: HTMLElement): Promise<void> {
   const cardLayer = h("div", { id: "card-layer" });
   world.append(boxLayer, wireLayer, cardLayer, inkLayer);
   const pop = h("div", { id: "studio-popover", role: "dialog", "aria-label": "Change this Tink" });
+  const back = h("button", { type: "button", class: "tk-back", hidden: "" }) as HTMLButtonElement;
+  const face = h("div", { class: "tk-face", hidden: "", "aria-label": "This thought's face" });
   const ta = h("textarea", { id: "studio-textarea", "aria-label": "Tink text", "aria-describedby": "studio-hint", spellcheck: "false" }) as HTMLTextAreaElement;
   const hint = h("div", { id: "studio-hint", class: "studio-hint", "aria-live": "polite" });
   const foot = h("div", { class: "studio-footer" });
   const kbd = h("span", { class: "studio-kbd" }, "Changes run as you type · Esc closes");
   const acts = h("div", { class: "studio-actions" });
+  const anchorBtn = h("button", { type: "button", class: "btn", hidden: "" }, "Make this the anchor") as HTMLButtonElement;
   const undoBtn = h("button", { type: "button", class: "btn" }, "Undo");
   const done = h("button", { type: "button", class: "btn primary" }, "Done");
-  acts.append(undoBtn, done);
+  acts.append(anchorBtn, undoBtn, done);
   foot.append(kbd, acts);
   pop.append(ta, hint, foot);
-  view.append(world, pop);
+  view.append(world, back, face, pop);
   root.append(view);
   // The thought's background, as the app draws one: its colour, no dots, words that read on it.
   if (block.backdrop) {
@@ -180,6 +201,7 @@ export async function mount(fig: HTMLElement): Promise<void> {
     snap: enrichWithRuntime(store, id), narrow, widthOf, editing: null, before: "", timer: null,
     handlers: null as unknown as RenderHandlers, fitted: null,
     grow: Math.max(1, Number(fig.dataset.grow) || 1), placed: new Map(), strokes: [],
+    whole: block, path: [], moved: new Map(), dragging: false, back, face, anchorBtn,
   };
   live.handlers = handlersFor(live);
   all.push(live);
@@ -207,11 +229,23 @@ export async function mount(fig: HTMLElement): Promise<void> {
     }
   });
   done.addEventListener("click", () => void close(live));
+  back.addEventListener("click", () => void leave(live));
+  anchorBtn.addEventListener("click", () => {
+    const id = live.editing;
+    if (!id) return;
+    void close(live, false).then(async () => {
+      await request("app_sync", { action: "set_anchor", field: live.field, cardId: id });
+      refresh(live);
+      tell(live, "This Tink is the anchor now.");
+    });
+  });
+  dragging(live);
   undoBtn.addEventListener("click", () => {
     ta.value = live.before;
     void commit(live);
   });
   cardLayer.addEventListener("click", (e) => {
+    if (live.dragging || cardLayer.dataset.dragged) { delete cardLayer.dataset.dragged; return; }
     const t = e.target as HTMLElement;
     if (t.closest("button, a, input, textarea, select, label, summary, [data-stamp-card]")) return;
     const card = t.closest<HTMLElement>("[data-card-id]");
@@ -281,6 +315,12 @@ function handlersFor(l: Live): RenderHandlers {
   };
   const noop = () => {};
   return {
+    onEnterField: (name) => void enter(l, name),
+    resolveFieldPreview: (name) => (l.whole.inner?.[name] ? ({ cardCount: l.whole.inner[name]!.cards.length } as never) : null),
+    openSource: (card) => {
+      const f = card.meta?.provenance?.originField;
+      return f && l.whole.inner?.[f] ? () => void enter(l, f) : null;
+    },
     resolveAssetUrl: () => null,
     onToggleTodo: (cardId, lineIndex) => void after(request("app_sync", { action: "toggle_todo", field: l.field, cardId, lineIndex })),
     onAdoptCard: (card) => {
@@ -340,7 +380,12 @@ function draw(l: Live): void {
     chatDrafts: new Map(), spatialIndex: l.index,
   });
   l.index.rebuild(snap.doc, l.heights);
+  // The Tinks of this thought that were re-tinked into another of the block say so ("Re-tinked into 1").
+  const here = l.path[l.path.length - 1];
+  const marks = here ? [l.whole, ...Object.values(l.whole.inner ?? {})].flatMap((b) => b.cards).filter((c) => c.from?.field === here).map((c) => c.from!.card) : [];
+  for (const id of marks) pathMarks[id] = (pathMarks[id] ?? 0) + 1;
   renderCards(l.cardLayer, state(), l.handlers);
+  for (const id of marks) delete pathMarks[id];
   for (const c of snap.doc.cards) {
     const el = getMountedCardEl(c.id);
     if (!el) continue;
@@ -358,6 +403,14 @@ function draw(l: Live): void {
     const el = getMountedCardEl(b.name);
     return { w: el?.offsetWidth || (card ? l.widthOf(b) : 248), h: l.heights.get(b.name) || 98 };
   }, l.narrow);
+  // Where the reader dragged a Tink, it stays; a box keeps its Tinks inside it.
+  for (const [id, d] of l.moved) { const p = lay.cards.get(id); if (p) { p.x += d.dx; p.y += d.dy; } }
+  if (l.moved.size) for (const b of l.block.boxes) {
+    const r = b.members.map((n) => lay.cards.get(n)!).filter(Boolean);
+    if (!r.length) continue;
+    const x0 = Math.min(...r.map((p) => p.x)) - BOX_PAD, y0 = Math.min(...r.map((p) => p.y)) - BOX_PAD - BOX_HEAD;
+    lay.boxes.set(b.id, { x: x0, y: y0, w: Math.max(...r.map((p) => p.x + p.w)) + BOX_PAD - x0, h: Math.max(...r.map((p) => p.y + p.h)) + BOX_PAD - y0 });
+  }
   for (const c of snap.doc.cards) {
     const p = lay.cards.get(c.id);
     if (!p) continue;
@@ -379,18 +432,33 @@ function draw(l: Live): void {
   renderBoxes(l.boxLayer, state(), l.handlers);
   renderWires(l.wireLayer, state(), l.handlers);
   renderFieldInkLayer(l.inkLayer, l.strokes);
+  // The way back out of a thought entered here, and the thought's face (its anchor), as the app's top bar shows them.
+  l.back.hidden = !l.path.length;
+  if (l.path.length) l.back.textContent = `← ${titleOf(l, l.path.length - 1)}`;
+  const showFace = Boolean(l.whole.face && !l.path.length);
+  l.face.hidden = !showFace;
+  l.anchorBtn.hidden = !showFace;
+  if (showFace) {
+    const a = anchorOf(snap.doc);
+    const span = h("span", {}, (a?.text ?? "").split("\n")[0]!.slice(0, 60) || "Empty thought");
+    const preset = a?.meta?.textStyle?.preset;
+    l.face.className = `tk-face${preset ? ` tsp-${preset}` : ""}`;
+    l.face.replaceChildren(span);
+  }
+  if (l.dragging) return;
   // Fit: the world in world units, scaled down to the frame (up only as far as `grow` allows), centred.
   // Drawings reach past the Tinks they are drawn round: the world is what holds them both.
   const inkX = l.strokes.flatMap((s) => s.pts.filter((_, i) => i % 2 === 0));
   const inkY = l.strokes.flatMap((s) => s.pts.filter((_, i) => i % 2 === 1));
   const pad = l.grow > 1 ? 40 : PAD;
+  const top = (l.path.length || (l.whole.face && !l.path.length)) ? 44 : 0;
   const minX = Math.min(lay.minX, ...inkX.map((x) => x - 6)), minY = Math.min(lay.minY, ...inkY.map((y) => y - 6));
   const w = Math.max(lay.minX + lay.width, ...inkX.map((x) => x + 6)) - minX, hgt = Math.max(lay.minY + lay.height, ...inkY.map((y) => y + 6)) - minY;
   const fw = l.frame.clientWidth;
   // It fits the frame's width (a phone's portrait arrangement already does, at full size).
   const fitW = (fw - 2 * pad) / Math.max(1, w);
   const fit = Math.min(1, fitW);
-  const need = Math.max(150, Math.ceil(hgt * fit + 2 * pad));
+  const need = Math.max(150, Math.ceil(hgt * fit + 2 * pad + top));
   // The frame takes the height the example needs, now its Tinks are measured (the build's still had
   // the same; a font or a picture can change it). While the reader edits, the editor decides. When the
   // frame is above the window, the page is kept still under the reader.
@@ -402,8 +470,8 @@ function draw(l: Live): void {
   }
   l.fitted = true;
   const fh = l.frame.clientHeight;
-  const s = Math.min(l.grow, fitW, (fh - 2 * pad) / Math.max(1, hgt));
-  const ox = (fw - w * s) / 2 - minX * s, oy = l.grow > 1 ? (fh - hgt * s) / 2 - minY * s : pad - minY * s;
+  const s = Math.min(l.grow, fitW, (fh - 2 * pad - top) / Math.max(1, hgt));
+  const ox = (fw - w * s) / 2 - minX * s, oy = l.grow > 1 ? (fh - hgt * s) / 2 - minY * s : pad + top - minY * s;
   l.world.style.transform = `translate(${ox}px, ${oy}px) scale(${s})`;
   const vx = minX - 40, vy = minY - 40, vw = w + 80, vh = hgt + 80;
   for (const svg of [l.wireLayer, l.inkLayer]) {
@@ -477,6 +545,9 @@ export async function reset(fig: HTMLElement): Promise<void> {
   if (!l) return;
   l.editing = null;
   l.pop.classList.remove("open");
+  l.path = [];
+  l.block = l.whole;
+  l.moved.clear();
   const { file } = blockToFieldFile(l.block, { title: "reset", widthOf: l.widthOf, narrow: l.narrow });
   const { id, doc } = store.seedTrustedField(JSON.stringify(file), `docs-${++exampleNo}`);
   await store.reactToChange(id, { changedCardIds: doc.cards.map((c) => c.id), origin: "edit", cwd: "/" });
@@ -484,6 +555,7 @@ export async function reset(fig: HTMLElement): Promise<void> {
   l.cardLayer.replaceChildren();
   l.boxLayer.replaceChildren();
   l.wireLayer.replaceChildren();
+  l.world.querySelector("#wire-ends")?.replaceChildren();
   l.dom = useRetainedDom();
   refresh(l);
   tell(l, "Back as the page wrote it.");
@@ -503,6 +575,103 @@ export function currentFile(fig: HTMLElement): string | null {
     ...(l.block.backdrop ? { backdrop: { color: l.block.backdrop } } : {}),
     ...(l.strokes.length ? { strokes: l.strokes } : {}),
   });
+}
+
+/** The name of the thought at a place on the way in (0: the first, shown on the page). */
+function titleOf(l: Live, at: number): string {
+  const b = at === 0 ? l.whole : l.whole.inner?.[l.path[at - 1]!];
+  return b?.title ?? (at === 0 ? "Back" : l.path[at - 1]!);
+}
+
+/** Draws one of the block's thoughts in the frame, fresh. */
+async function show(l: Live, block: FieldBlock): Promise<void> {
+  if (l.editing) await close(l, false);
+  l.block = block;
+  l.moved.clear();
+  const { file } = blockToFieldFile(block, { title: block.title ?? "inside", widthOf: l.widthOf, narrow: l.narrow });
+  const { id, doc } = store.seedTrustedField(JSON.stringify(file), `docs-${++exampleNo}`);
+  await store.reactToChange(id, { changedCardIds: doc.cards.map((c) => c.id), origin: "edit", cwd: "/" });
+  l.field = id;
+  l.cardLayer.replaceChildren();
+  l.boxLayer.replaceChildren();
+  l.wireLayer.replaceChildren();
+  l.world.querySelector("#wire-ends")?.replaceChildren();
+  l.dom = useRetainedDom();
+  l.heights = new Map();
+  l.fitted = false;
+  refresh(l);
+  requestAnimationFrame(() => draw(l));
+}
+
+/** Goes into a thought of the block (the one inside a deep Tink, or where a re-tink came from), in place. */
+async function enter(l: Live, name: string): Promise<void> {
+  const b = l.whole.inner?.[name];
+  if (!b) return;
+  l.path.push(name);
+  await show(l, b);
+  tell(l, `Inside: ${b.title ?? name}.`);
+  l.back.focus();
+}
+
+/** Back out one thought. */
+async function leave(l: Live): Promise<void> {
+  l.path.pop();
+  const name = l.path[l.path.length - 1];
+  await show(l, name ? l.whole.inner![name]! : l.whole);
+  tell(l, `Back in ${titleOf(l, l.path.length)}.`);
+}
+
+/** A Tink is moved as in the app: a drag (on a touch screen, after a press held still). Its wires and box follow. */
+function dragging(l: Live): void {
+  let d: { id: string; x: number; y: number; on: boolean; t: number; pid: number; s: number; base: { dx: number; dy: number } } | null = null;
+  let hold = 0;
+  l.cardLayer.addEventListener("pointerdown", (e) => {
+    const t = e.target as HTMLElement;
+    if (e.button > 0 || l.editing || t.closest("button, a, input, textarea, select, summary, [data-stamp-card]")) return;
+    const card = t.closest<HTMLElement>("[data-card-id]");
+    if (!card) return;
+    const id = card.dataset.cardId!;
+    d = { id, x: e.clientX, y: e.clientY, on: false, t: performance.now(), pid: e.pointerId, s: Number(l.world.dataset.scale) || 1, base: l.moved.get(id) ?? { dx: 0, dy: 0 } };
+    if (e.pointerType === "touch") {
+      clearTimeout(hold);
+      hold = window.setTimeout(() => { if (d && !d.on) { d.on = true; start(); } }, 420);
+    }
+  });
+  const start = () => {
+    if (!d) return;
+    l.dragging = true;
+    getMountedCardEl(d.id)?.classList.add("tk-dragging");
+    try { l.cardLayer.setPointerCapture(d.pid); } catch {}
+  };
+  l.cardLayer.addEventListener("pointermove", (e) => {
+    if (!d || e.pointerId !== d.pid) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.on) {
+      if (e.pointerType === "touch") { if (Math.hypot(dx, dy) > 8) { clearTimeout(hold); d = null; } return; }
+      if (Math.hypot(dx, dy) < 5) return;
+      d.on = true;
+      start();
+    }
+    e.preventDefault();
+    l.moved.set(d.id, { dx: d.base.dx + dx / d.s, dy: d.base.dy + dy / d.s });
+    draw(l);
+  });
+  const end = (e: PointerEvent) => {
+    clearTimeout(hold);
+    if (!d || e.pointerId !== d.pid) return;
+    const was = d.on, id = d.id;
+    d = null;
+    if (!was) return;
+    getMountedCardEl(id)?.classList.remove("tk-dragging");
+    l.cardLayer.dataset.dragged = "1";
+    l.dragging = false;
+    draw(l);
+    setTimeout(() => { delete l.cardLayer.dataset.dragged; }, 0);
+  };
+  l.cardLayer.addEventListener("pointerup", end);
+  l.cardLayer.addEventListener("pointercancel", end);
+  // A held finger on a Tink moves it, not the page.
+  l.cardLayer.addEventListener("touchmove", (e) => { if (l.dragging) e.preventDefault(); }, { passive: false });
 }
 
 // The theme follows the site's toggle and the system.

@@ -30,6 +30,19 @@ export async function seedExample(store: FieldStore, src: string, title: string,
   return { block, file, field: id };
 }
 
+/** Each of the block's other thoughts (inside a deep Tink, where a re-tink came from), run as the first is. */
+export async function seedInner(store: FieldStore, src: string, title: string): Promise<string[]> {
+  const block = parseFieldBlock(src);
+  const ids: string[] = [];
+  for (const [name, b] of Object.entries(block.inner ?? {})) {
+    const { file } = blockToFieldFile(b, { title: b.title ?? name, widthOf: drawnWidth });
+    const { id, doc } = store.seedTrustedField(JSON.stringify(file), `${title}-${name}`);
+    await store.reactToChange(id, { changedCardIds: doc.cards.map((c) => c.id), origin: "edit", cwd: "/" });
+    ids.push(id);
+  }
+  return ids;
+}
+
 export function snapshotOf(store: FieldStore, field: string): EnrichedFieldSnapshot {
   return enrichWithRuntime(store, field);
 }

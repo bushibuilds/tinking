@@ -14,8 +14,10 @@
 //   prices -> total
 //   draw amber: loop around total
 //
-// Before the first Tink, two optional lines about the whole thought:
+// Before the first Tink, optional lines about the whole thought:
 //   # <title>              the example's name (its own address and preview picture use it)
+//   face                   the page shows the thought's face over it (its anchor, as the app's top bar does)
+//   anchor <name>          the Tink chosen as the anchor (else the first: the oldest)
 //   backdrop <colour>      the thought's background, as Background in the thought's menu sets it:
 //                          white, bone, fog, sky, sage, butter, rose, clay, blueprint, forest, graphite,
 //                          black, or any #rrggbb
@@ -34,6 +36,8 @@
 //   by <agent>, adopted                           written by an agent (a proposal), or adopted after
 //   w <px>                                        its width (as dragging its edge sets it)
 //   at <column> <row>, nudge <dx> <dy>            its place in the grid, and a nudge in pixels from there
+//   deep <thought>                                a deep Tink: the thought inside it is <thought>, below
+//   from @<handle>/<thought>/<tink>               a re-tink of <tink> in the thought <thought> below
 //   phone <column> <row>, phone w <px>,           on a phone (under 560 px): its place in a portrait grid,
 //   phone size <n>                                its width and its size; without them a phone shows the
 //                                                 Tinks in one column, in reading order, at full size
@@ -47,6 +51,8 @@
 //   draw red: underline a          arrow from a to b, and star, heart, tick, cross or spark by a Tink;
 //   draw blue: arrow from a to b   in one of Sketch's six pens: ink, blue, red, green, amber, purple
 //   draw purple: heart by a, thick ("ink" is dark on light and light on dark); ", thin" or ", thick" for S or L
+// More thoughts may follow, each after a line `=== <name>`, in the same form: the thought inside a deep
+// Tink, or the one a re-tink came from. The page shows the first; the others are reached from it.
 // Pure TypeScript, no Node: the docs build, the docs check and the live examples all read it.
 import { CARD_COLORS, WIRE_KINDS } from "../constants.js";
 import { sha256 } from "../engine/hash.js";
@@ -64,6 +70,10 @@ export interface BlockCard {
   style?: TextStyle;
   /** On a phone: its place in a portrait grid, its width and its size, where the automatic column will not do. */
   phone?: { at?: [number, number]; w?: number; size?: number };
+  /** A deep Tink: the name of the thought inside it (one of the block's other thoughts). */
+  deep?: string;
+  /** A re-tink: where it came from (a Tink of one of the block's other thoughts). */
+  from?: { handle: string; field: string; card: string };
   line: number;
 }
 export interface BlockWire {
@@ -94,6 +104,12 @@ export interface BlockInk {
 export interface FieldBlock {
   title?: string;
   backdrop?: string;
+  /** Show the thought's face over it. */
+  face?: boolean;
+  /** The Tink chosen as the anchor. */
+  anchor?: string;
+  /** The block's other thoughts, by name (`=== <name>`). */
+  inner?: Record<string, FieldBlock>;
   cards: BlockCard[];
   wires: BlockWire[];
   boxes: BlockBox[];
@@ -128,7 +144,7 @@ function colour(word: string, names: Readonly<Record<string, string>>): string |
   return HEX.test(w) ? w : null;
 }
 
-type Opts = Pick<BlockCard, "color" | "author" | "adopted" | "w" | "at" | "nudge" | "style" | "phone">;
+type Opts = Pick<BlockCard, "color" | "author" | "adopted" | "w" | "at" | "nudge" | "style" | "phone" | "deep" | "from">;
 function options(raw: string, line: number, text: () => string): Opts {
   const out: Opts = { color: "paper", author: "user", adopted: false };
   const st: TextStyle = {};
@@ -158,7 +174,11 @@ function options(raw: string, line: number, text: () => string): Opts {
     else if (k === "phone" && words.length === 3 && /^\d$/.test(v!) && /^\d$/.test(words[2]!)) out.phone = { ...out.phone, at: [Number(v), Number(words[2])] };
     else if (k === "phone" && words.length === 3 && v === "w" && /^\d{2,3}$/.test(words[2]!)) out.phone = { ...out.phone, w: Number(words[2]) };
     else if (k === "phone" && words.length === 3 && v === "size" && REACHABLE_SIZES.includes(Number(words[2]))) out.phone = { ...out.phone, size: Number(words[2]) };
-    else if (k === "nudge" && words.length === 3 && /^-?\d{1,3}$/.test(v!) && /^-?\d{1,3}$/.test(words[2]!)) out.nudge = [Number(v), Number(words[2])];
+    else if (k === "deep" && words.length === 2 && NAME.test(v!)) out.deep = v;
+    else if (k === "from" && words.length === 2 && /^@[a-z0-9][a-z0-9-]{1,30}\/[a-z0-9][a-z0-9-]{0,39}\/[a-z0-9][a-z0-9-]{0,39}$/.test(v!)) {
+      const [hh, ff, cc] = v!.slice(1).split("/");
+      out.from = { handle: hh!, field: ff!, card: cc! };
+    } else if (k === "nudge" && words.length === 3 && /^-?\d{1,3}$/.test(v!) && /^-?\d{1,3}$/.test(words[2]!)) out.nudge = [Number(v), Number(words[2])];
     else bad(part);
   }
   if (out.adopted && out.author === "user") throw new FieldBlockError(line, "adopted needs by <agent>: a person's own Tink needs no adopting");
@@ -198,7 +218,38 @@ function inkLine(l: string, n: number, names: Set<string>): BlockInk {
 }
 
 export function parseFieldBlock(src: string): FieldBlock {
-  const lines = src.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
+  const all = src.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
+  const cut = all.findIndex((l) => /^=== /.test(l));
+  const main = parseOne(cut < 0 ? all : all.slice(0, cut), 0);
+  const inner: Record<string, FieldBlock> = {};
+  if (cut >= 0) main.inner = inner;
+  let at = cut < 0 ? all.length : cut;
+  while (at < all.length) {
+    const m = /^=== ([a-z0-9][a-z0-9-]{0,39})\s*$/.exec(all[at]!);
+    if (!m) throw new FieldBlockError(at + 1, `expected "=== <name>" to start another thought, got "${all[at]}"`);
+    let end = at + 1;
+    while (end < all.length && !/^=== /.test(all[end]!)) end++;
+    if (inner[m[1]!]) throw new FieldBlockError(at + 1, `two thoughts are named "${m[1]}"`);
+    inner[m[1]!] = parseOne(all.slice(at + 1, end), at + 1);
+    at = end;
+  }
+  // A deep Tink and a re-tink name a thought of this block (and a re-tink one of its Tinks).
+  const every = [main, ...Object.values(inner)];
+  for (const b of every) for (const c of b.cards) {
+    if (c.deep && !inner[c.deep]) throw new FieldBlockError(c.line, `deep ${c.deep}: there is no "=== ${c.deep}" in this block`);
+    if (c.from && !inner[c.from.field]?.cards.some((x) => x.name === c.from!.card)) throw new FieldBlockError(c.line, `from: "${c.from.field}" has no Tink "${c.from.card}" in this block`);
+  }
+  return main;
+}
+
+function parseOne(lines: string[], first: number): FieldBlock {
+  if (first) {
+    const b = parseOne(lines, 0);
+    const shift = (n: number) => n + first;
+    for (const c of b.cards) c.line = shift(c.line);
+    for (const w of b.wires) w.line = shift(w.line);
+    return b;
+  }
   const cards: BlockCard[] = [];
   const wires: BlockWire[] = [];
   const boxes: BlockBox[] = [];
@@ -213,6 +264,10 @@ export function parseFieldBlock(src: string): FieldBlock {
     if ((m = /^# (.+)$/.exec(l))) {
       if (out.title !== undefined) throw new FieldBlockError(i + 1, "two titles");
       out.title = m[1]!.trim();
+    } else if (l === "face") {
+      out.face = true;
+    } else if ((m = /^anchor ([a-z0-9][a-z0-9-]*)$/.exec(l))) {
+      out.anchor = m[1]!;
     } else if ((m = /^backdrop ([#a-z0-9]+)$/i.exec(l))) {
       const v = m[1]!.toLowerCase();
       const named = FIELD_BACKDROPS.find((b) => b.id === v);
@@ -245,6 +300,7 @@ export function parseFieldBlock(src: string): FieldBlock {
   }
   if (!cards.length) throw new FieldBlockError(1, "no Tinks");
   const byName = new Set(cards.map((c) => c.name));
+  if (out.anchor && !byName.has(out.anchor)) throw new FieldBlockError(1, `anchor ${out.anchor}: no Tink of that name`);
   for (; tail && i < lines.length; i++) {
     const n = i + 1;
     const l = lines[i]!.trim();
@@ -281,6 +337,7 @@ export function parseFieldBlock(src: string): FieldBlock {
 /** Where each Tink goes: a grid by `at`, else one row in order (or one column when narrow). */
 export interface Placed { x: number; y: number }
 export const GAP = 56;
+export { BOX_PAD, BOX_HEAD };
 /** The widest a row of Tinks gets before the next one starts (about the docs' reading column). */
 export const ROW_MAX = 700;
 const BOX_PAD = 22;
@@ -483,12 +540,18 @@ export function blockToFieldFile(
     updatedAt: t,
     camera: { x: 0, y: 0, zoom: 1 },
     ...(block.backdrop ? { backdrop: { color: block.backdrop } } : {}),
+    ...(block.anchor ? { anchorTinkId: block.anchor } : {}),
     cards: block.cards.map((c) => {
       const p = lay.cards.get(c.name)!;
       return {
         id: c.name, x: p.x, y: p.y, w: opts.narrow ? p.w : c.w ?? p.w, h: p.h, text: c.text, color: c.color, boxId: boxOf(c.name), locked: false,
         author: c.author, adoptedHash: c.adopted ? sha256(c.text) : null, status: "idle", lastOutput: null, lastRunAt: null,
-        createdAt: t, updatedAt: t, meta: { ...(styleOf(c) ? { textStyle: styleOf(c) } : {}), ...(c.w || (opts.narrow && c.phone?.w) ? { userResized: true } : {}) },
+        createdAt: t, updatedAt: t,
+        meta: {
+          ...(styleOf(c) ? { textStyle: styleOf(c) } : {}), ...(c.w || (opts.narrow && c.phone?.w) ? { userResized: true } : {}),
+          ...(c.deep ? { deep: c.deep } : {}),
+          ...(c.from ? { provenance: { originHandle: c.from.handle, originField: c.from.field, originCardId: c.from.card, forkedFromHandle: c.from.handle } } : {}),
+        },
       };
     }),
     boxes: block.boxes.map((b) => {
