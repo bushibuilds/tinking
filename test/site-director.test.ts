@@ -237,7 +237,8 @@ describe("A7. A bundled Field carries a picture and an unfolded link; a stranger
     await withTemp(async (store, _s, dir) => {
       const { doc } = store.importField(raw, "hello");
       assert.equal(card(doc, "link").meta?.unfurls, undefined);
-      assert.equal(fs.existsSync(path.join(dir, "assets")), false, "no embedded file is written");
+      // The store makes its (empty, owner-only) assets folder at once: nothing may be in it.
+      assert.deepEqual(fs.existsSync(path.join(dir, "assets")) ? fs.readdirSync(path.join(dir, "assets")) : [], [], "no embedded file is written");
       assert.equal(parseFieldFile(raw).cards.some((c) => c.meta?.unfurls), false);
     });
   });
