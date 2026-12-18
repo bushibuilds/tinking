@@ -130,7 +130,8 @@ describe("a fresh browser (no training)", { skip: BROWSER_ONLY }, () => {
     assert.equal(snap.doc.boxes.length, 0, "no boxes");
     assert.equal(snap.doc.wires.length, 0, "no wires");
     assert.equal(snap.doc.strokes?.length ?? 0, 0, "no ink");
-    assert.equal(snap.fieldTitles?.[field] ?? null, null, "no title");
+    assert.equal(snap.doc.title ?? null, null, "no title: the page shows it as an empty thought");
+    assert.equal(snap.fieldTitles?.[field], field, "known only by its id");
   });
 
   it("refuses the old first-visit and demo actions", async () => {

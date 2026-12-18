@@ -35,11 +35,6 @@ const FIELDS: Record<string, unknown> = {
     cards: [note("a", 0, 0, "Alpha note\nThe stage is set here."), note("b", 320, 0, "Beta note"), note("c", 0, 170, "Gamma note\nA thought worth going into.")],
     boxes: [], wires: [],
   },
-  ask: {
-    published: 1, name: "ask", title: "Ask",
-    cards: [note("q", 0, 0, "/ai Say what this is")],
-    boxes: [], wires: [],
-  },
 };
 
 function serve(siteDir: string) {
@@ -330,7 +325,14 @@ describe("every Tink is a Tink: the anchor, Go deeper and Open, in a browser", {
     await send("Page.navigate", { url: `${ORIGIN}/app/` });
     await sleep(1500);
     await until(`location.pathname === "/app/" && document.querySelectorAll(".field-card").length >= 3`, "the thoughts kept here");
-    await openApp(390, 844, "ask", { asPhone: true });
+    // A Tink of the person's own that needs AI, written in the first empty thought.
+    await openApp(390, 844, null, { asPhone: true });
+    await press(await spot("#phone-dock", "Create"));
+    await press(await spot("#phone-types", "Tink"));
+    await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
+    await send("Input.insertText", { text: "/ai Say what this is" });
+    await js(`[...document.querySelectorAll("#studio-popover button")].find((b) => b.textContent.trim() === "Save").click()`);
+    await until(`document.querySelectorAll(".field-card").length === 1`, "the AI Tink");
     await sleep(600);
     const words = await js<string>(`document.body.innerText`);
     assert.ok(!/needs install/i.test(words), "no NEEDS INSTALL");
