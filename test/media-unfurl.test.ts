@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import dns from "node:dns";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -55,6 +56,31 @@ describe("SSRF guard & rich link unfurling (media.ts)", () => {
         "Expected SSRF rejection on redirect to private IP"
       );
     } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("a special preview's fetch checks every redirect: one to a private address is never followed (C-O4)", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fw-ssrf-hop-"));
+    const realLookup = dns.promises.lookup;
+    (dns.promises as { lookup: unknown }).lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+    const asked: string[] = [];
+    // As fetch does: with redirect "follow" it asks the next address itself, unchecked.
+    const hopFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      asked.push(url);
+      if (url.includes("nominatim")) {
+        if (init?.redirect === "follow") return (asked.push("http://127.0.0.1:9/geo"), new Response("[]", { status: 200 }));
+        return new Response(null, { status: 302, headers: { location: "http://127.0.0.1:9/geo" } });
+      }
+      return new Response("<html><head><title>x</title></head></html>", { status: 200, headers: { "content-type": "text/html" } });
+    };
+    try {
+      await unfurlUrl(tmpDir, "https://www.openstreetmap.org/search?query=Lisbon", hopFetch).catch(() => null);
+      assert.ok(asked.some((u) => u.includes("nominatim")), asked.join(" "));
+      assert.equal(asked.filter((u) => u.includes("127.0.0.1")).length, 0, asked.join(" "));
+    } finally {
+      (dns.promises as { lookup: unknown }).lookup = realLookup;
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });

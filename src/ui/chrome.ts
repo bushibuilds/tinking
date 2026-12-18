@@ -67,6 +67,11 @@ export interface ChromeApi {
   created(): void;
   /** /app/?field=<id> for a Field that moved: open it in the account, or sign in first. */
   openMoved(field: string): void;
+  /**
+   * A thought from a link or a file was just kept. Signed in with nothing locked: onto the Desk. With a command or an
+   * AI Tink still locked it stays here (the account's copy would make them the person's): adopt each, then move it.
+   */
+  kept(field: string, locked: number): void;
   /** A collaborator's rows about this thought, for More: Upvote, Comments, Report. */
   rows(close: () => void): HTMLElement[];
   /** The thought menu's header line after "Private · 14 Tinks": the owner's computer (tap: ask it to trust this thought). */
@@ -946,10 +951,11 @@ async function sendAgain(field: string): Promise<void> {
 /** The ones that can move now: this browser's own Fields with something in them, not moved or kept already. */
 function movable(): Array<{ field: string; tinks: number }> {
   const k = keepHost!;
-  const moved = read<Where>(MOVED, {}), kept = read<Where>(KEPT, {});
+  const moved = read<Where>(MOVED, {}), kept = read<Where>(KEPT, {}), from = read<Record<string, string>>("tinking-from", {});
   const out: Array<{ field: string; tinks: number }> = [];
   for (const field of k.engine.fields?.() ?? []) {
-    if (field === "hello" || moved[field] || kept[field]) continue;
+    // A thought from a link or a file moves only once the person keeps it (its arrival line).
+    if (field === "hello" || moved[field] || kept[field] || from[field]) continue;
     const d = docOf(field);
     if (d && (d.cards.length || d.boxes.length || d.strokes?.length)) out.push({ field, tinks: d.cards.length });
   }
@@ -1297,6 +1303,11 @@ export function registerChrome(): void {
     cloudNew,
     created,
     openMoved,
+    kept: (field, locked) => void whoAmI().then(() => {
+      const name = signedIn();
+      if (name && !locked) return moveNow(name, field);
+      keepHost?.toast(name ? "Yours now, in this browser. Adopt each locked Tink, then Move to my account in its menu." : `Yours now. ${SIGNED_OUT_LINE}`);
+    }),
     rows: (close) => visitRows((label, run) => host!.row(label, () => (close(), run()))),
     runner,
     storyRow,

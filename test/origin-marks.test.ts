@@ -1386,7 +1386,10 @@ describe("Round 6c: undo and redo put back what was there", () => {
         // Control: the person's own follow-up, then undo and redo: still the person's.
         store.putCard("f", { id: "b", text: `${card(store.load("f"), "b").text}\n---\n> MY-FOLLOW-UP and more`, author: "user" });
         store.putCard("f", { id: "a", text: card(store.load("f"), "a").text, color: "sky", author: "user" });
-        await undoRedo();
+        // The person's change: only the person's own Undo takes it back (an agent's is refused, finding 9).
+        if (via !== "the page") assert.match(await agent.raw("field_undo", { field: "f" }), /not yours/);
+        await handleAppSync(store, { action: "undo", field: "f" }, { supervisor: sup, cwd: dir });
+        await handleAppSync(store, { action: "redo", field: "f" }, { supervisor: sup, cwd: dir });
         assert.ok(card(store.load("f"), "b").meta?.ownFollowUp);
         await runAi(store, sup, dir, "f", "b");
         assert.ok(outsideFences(h.calls.at(-1)!.prompt.split("[Instruction]")[1]!).includes("MY-FOLLOW-UP"));
@@ -1670,9 +1673,8 @@ describe("Round 6d: what a session has seen is kept by the session", () => {
       const sid = card(store.load("f"), "ai").meta?.sessionId;
       assert.ok(sessionRecorded(dir, sid));
       store.resetCardSession("f", "ai");
-      const agent = await agentSession(store, dir);
-      await agent.call("field_undo", { field: "f" });
-      await agent.close();
+      // The person's Undo (an agent may take back only its own change).
+      await handleAppSync(store, { action: "undo", field: "f" }, { supervisor: sup, cwd: dir });
       assert.equal(card(store.load("f"), "ai").meta?.sessionId, sid, "the undo brought the old session back");
       assert.ok(sessionRecorded(dir, sid), "nothing removed the record");
       await runAi(store, sup, dir, "f", "ai");
@@ -1968,4 +1970,36 @@ describe("Round 6e: a mark is never lifted by guessing from an edit", () => {
       }
     });
   }
+});
+
+describe("an agent's field_undo takes back only its own last change (finding 9)", () => {
+  it("an agent edits, the person edits and pauses: the agent's undo is refused, the edit stays, the thought stays paused", async () => {
+    const dir = temp("undo9");
+    try {
+      const store = new FieldStore(dir);
+      store.batch("f", { author: "user", cards: [{ id: "n", text: "The person's note" }] });
+      const agent = await agentSession(store, dir);
+      await agent.call("field_put_card", { field: "f", id: "a", text: "The agent's note" });
+      // Its own last change it may take back, and bring again.
+      await agent.call("field_undo", { field: "f" });
+      assert.equal(store.load("f").cards.some((c) => c.id === "a"), false);
+      await agent.call("field_redo", { field: "f" });
+      assert.equal(store.load("f").cards.some((c) => c.id === "a"), true);
+      // The person edits and pauses automatic runs.
+      await handleAppSync(store, { action: "put_card", field: "f", card: { id: "n", text: "The person's note, changed" } });
+      await handleAppSync(store, { action: "set_auto_pause", field: "f", paused: true });
+      const res = JSON.parse(await agent.raw("field_undo", { field: "f" })) as { isError?: boolean; content: Array<{ text: string }> };
+      assert.equal(res.isError, true, "refused");
+      assert.match(res.content[0]!.text, /not yours/);
+      assert.equal(store.load("f").cards.find((c) => c.id === "n")!.text, "The person's note, changed");
+      assert.equal(store.load("f").autoDispatchPaused, true);
+      await agent.close();
+      // The person's own Undo takes back their edit, and never the pause.
+      await handleAppSync(store, { action: "undo", field: "f" });
+      await handleAppSync(store, { action: "undo", field: "f" });
+      assert.equal(store.load("f").autoDispatchPaused, true, "Undo never turns automatic runs back on");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

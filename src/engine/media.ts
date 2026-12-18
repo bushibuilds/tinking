@@ -611,6 +611,7 @@ async function fetchWithSafeRedirects(
     signal?: AbortSignal;
     /** Every address asked, the first and each a redirect names, must pass this. */
     only?: (url: string) => boolean;
+    accept?: string;
   },
 ): Promise<{ response: Response; finalUrl: string }> {
   let currentUrl = rawUrl;
@@ -624,7 +625,7 @@ async function fetchWithSafeRedirects(
       signal: opts.signal ?? AbortSignal.timeout(10_000),
       headers: {
         "User-Agent": USER_AGENT,
-        Accept: "text/html,application/xhtml+xml,application/pdf,image/*,video/*,*/*;q=0.8",
+        Accept: opts.accept ?? "text/html,application/xhtml+xml,application/pdf,image/*,video/*,*/*;q=0.8",
       },
     });
 
@@ -877,14 +878,11 @@ export const unfurlUrl: (
     cacheVideo: cacheRemoteVideo,
     fetchText: async (targetUrl: string, accept?: string) => {
       try {
-        await assertSafeUrl(targetUrl, safeOpts);
-        const res = await fetchFn(targetUrl, {
-          redirect: "follow",
+        // Each redirect is checked as the first address is (C-O4).
+        const { response: res } = await fetchWithSafeRedirects(targetUrl, fetchFn, {
+          ...safeOpts,
           signal: AbortSignal.timeout(9_000),
-          headers: {
-            "User-Agent": USER_AGENT,
-            Accept: accept || "application/json,text/xml,text/plain,*/*;q=0.8",
-          },
+          accept: accept || "application/json,text/xml,text/plain,*/*;q=0.8",
         });
         if (!res.ok) return null;
         const buf = await readResponseBufferWithLimit(res, MAX_HTML_UNFURL_BYTES, true);

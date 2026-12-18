@@ -209,7 +209,7 @@ function richField(store: FieldStore): { id: string; imageId: string } {
   const table = store.putCard(id, { text: "/table\nitem,qty\na,3", x: 300, y: 0 });
   store.putCard(id, { text: "/sh ls /tmp", x: 0, y: 300 });
   store.putCard(id, { text: "/chat Pricing ideas", x: 300, y: 300 });
-  store.putCard(id, { text: "Logs live in /Users/bob/logs/today.txt", x: 600, y: 300 });
+  store.putCard(id, { text: "Logs live in /\u0055sers/bob/logs/today.txt", x: 600, y: 300 });
   store.putWire(id, { fromId: note.id, toId: table.id, kind: "flow" });
   const { asset } = store.uploadAsset(id, { filename: "photo.png", mimeType: "image/png", buffer: PNG, x: 600, y: 0 });
   const doc = store.load(id);

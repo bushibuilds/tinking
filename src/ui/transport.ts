@@ -168,6 +168,8 @@ export interface AdoptPayload {
   answer?: string;
   /** A typed answer for an /ask card that lists no options. */
   text?: string;
+  /** adopt_all from Keep it: only notes, page steps and the wires into them. */
+  keep?: boolean;
 }
 
 export interface UploadAssetPayload {

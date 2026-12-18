@@ -111,7 +111,7 @@ import {
   type FieldPortalPreview,
 } from "./wave2-cards.js";
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
-import { IMPORT, OPEN, VIEW, VIEW_TOP, lockHandlers, runImport, runOpen, showViewMissing, startView, stopTween, tween, viewTheme } from "./view.js";
+import { IMPORT, OPEN, VIEW, VIEW_TOP, arrival, lockHandlers, markFrom, parentOrigin, runImport, runOpen, showViewMissing, startView, stopTween, tween, viewTheme } from "./view.js";
 import { LIVE, deleteLive, isMember, liveInfo, loadChrome } from "./live.js";
 import { cornerAt, drawInkSelection, growth, groupOf, inkBounds, moved as inkMoved, type Corner, type Rect as InkRect } from "./ink-select.js";
 import { noteTrail, trailBack, trailGo, trailLabel } from "./trail.js";
@@ -1932,6 +1932,8 @@ function updateHudActions(): void {
       (t) => t === "unarmed" || t === "disarmed_by_change",
     );
 
+  // The browser app: a thought from a link or a file says so once, until it is kept.
+  if (__SITE__ && !LIVE && !viewing) arrival(snapshot.doc.name, snapshot, keepArrival);
   // An MCP host only: the site build has none, and the two rows stay out of More there.
   if (!__SITE__) {
     stepsWaiting = transport.canMessage ? (lastReport?.pendingAgentSteps || []).length : 0;
@@ -7039,7 +7041,7 @@ function openRetinkHere(draftSpot?: { x: number; y: number }): void {
 
 /** The "Re-tinked" chip: on tinking.app the Tink's paths (the service's sheet; the page around a shared view opens it); here, the original. */
 function openOriginal(card: Card | undefined): void {
-  if (__SITE__ && card) return VIEW ? window.parent.postMessage({ type: "tinking:paths", cardId: card.id }, "*") : retinkCard(card, "paths");
+  if (__SITE__ && card) return VIEW ? window.parent.postMessage({ type: "tinking:paths", cardId: card.id }, parentOrigin() || "*") : retinkCard(card, "paths");
   const pv = card?.meta?.provenance;
   const who = pv?.originHandle || pv?.forkedFromHandle;
   if (!pv || !who) return;
@@ -7225,6 +7227,23 @@ function adoptAll(): void {
   void transport
     .adopt({ action: "adopt_all", field: currentField })
     .then(() => showToast("Adopted everything agents proposed"))
+    .catch((e) => showToast(String(e)));
+}
+
+/**
+ * Keep it (the arrival line): the thought's notes and page steps become the person's, in one change; a command,
+ * an AI Tink or a table read from a file keeps its own Adopt. Then, signed in and with nothing left locked, onto
+ * the Desk; else where it is kept and what is left to adopt.
+ */
+function keepArrival(locked: number): void {
+  const field = snapshot.doc.name;
+  void transport
+    .adopt({ action: "adopt_all", field, keep: true })
+    .then(() => {
+      markFrom(field, null);
+      updateHudActions();
+      return loadChrome().then(() => window.__tinkingChrome!.kept(field, locked));
+    })
     .catch((e) => showToast(String(e)));
 }
 
@@ -8478,6 +8497,7 @@ async function importFieldFile(file: File): Promise<void> {
       return;
     }
     const id = replyFieldId(reply);
+    if (__SITE__ && id) markFrom(id, "file");
     if (id) switchField(id);
     showToast(`Opened ${file.name} as a new thought`);
   } catch (e) {
