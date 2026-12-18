@@ -3017,6 +3017,10 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       const g = await js<{ pill: number[]; dock: number; small: string[] }>(`(() => { const p = document.getElementById("wire-pill").getBoundingClientRect(); const d = document.getElementById("phone-dock").getBoundingClientRect(); const small = [...document.querySelectorAll("#wire-pill button, #wire-pill input[type=text], #wire-pill .wire-all")].filter((e) => e.getBoundingClientRect().width > 0).filter((e) => { const r = e.getBoundingClientRect(); return r.height < 43.5 || r.width < 43.5; }).map((e) => (e.id || e.className || e.tagName) + ":" + Math.round(e.getBoundingClientRect().width) + "x" + Math.round(e.getBoundingClientRect().height)); return { pill: [p.left, p.top, p.right, p.bottom], dock: d.height ? d.top : innerHeight, small }; })()`);
       assert.ok(g.pill[0]! >= 0 && g.pill[2]! <= w && g.pill[1]! >= 0 && g.pill[3]! <= g.dock + 0.5, `${w}: Wire settings stand in sight above the dock (${g.pill.map(Math.round)}, dock at ${Math.round(g.dock)})`);
       assert.deepEqual(g.small, [], `${w}: every target in Wire settings is 44 px or more`);
+      // A toast never lies over Wire settings: Reverse says so above them.
+      await tap(await spot("#wire-reverse-btn"));
+      const o = await js<{ t: number[]; p: number[] }>(`(() => { const t = document.getElementById("toast").getBoundingClientRect(), p = document.getElementById("wire-pill").getBoundingClientRect(); return { t: [t.top, t.bottom], p: [p.top, p.bottom] }; })()`);
+      assert.ok(o.t[1]! <= o.p[0]! || o.t[0]! >= o.p[1]!, `${w}: the toast lies over Wire settings (${o.t.map(Math.round)} on ${o.p.map(Math.round)})`);
       // The keyboard up for its words: the box and the pill stand above it.
       await tap(await spot("#wire-label-input"));
       await keyboard(h > 600 ? 336 : 260);
