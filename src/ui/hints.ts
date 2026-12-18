@@ -135,7 +135,7 @@ export function stampInfo(status: CardStatus | "needs_install", author: string, 
     case "ran": return { sentence: "Ran: the result below is up to date.", action: { label: "Run again", id: "run" } };
     case "stale": return { sentence: "Out of date: something it depends on changed.", action: { label: "Run again", id: "run" } };
     case "blocked_trust": return { sentence: author === "imported" ? IMPORTED_SENTENCE : `${author} wrote this. It will not run until you adopt it.`, action: { label: "Adopt", id: "adopt" } };
-    case "waiting_dep": return { sentence: "Waiting: a checklist wired into it still has open items." };
+    case "waiting_dep": return { sentence: "Waiting: a Tink wired into it by dep is not done." };
     case "waiting_ask": return { sentence: "Waiting for your answer on this Tink." };
     case "error": return { sentence: `It stopped with a problem${lastError ? `: ${lastError.split("\n")[0].slice(0, 160)}` : "."}`, action: { label: "Run again", id: "run" } };
     case "skipped": return { sentence: "Skipped: the condition before it took the other path." };

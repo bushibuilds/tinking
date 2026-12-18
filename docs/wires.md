@@ -50,7 +50,7 @@ c -yes-> big
 | [context](#context) | the source's words, as background for an AI | never because of the wire |
 | [yes](#yes-and-no) | a `?` Tink's input, when its answer is yes | as flow, only on yes |
 | [no](#yes-and-no) | a `?` Tink's input, when its answer is no | as flow, only on no |
-| [dep](#dep) | nothing | once the source has no open checkbox and, if it runs, has run |
+| [dep](#dep) | nothing | once the source has no open checkbox, has run if it runs, and is answered if it is an `/ask` |
 | [loop](#loop) | the source's output, back to an earlier Tink | again, in a Run, until its rule stops it |
 | [watch](#watch) | the source's output, as input | whenever the source changes, AI Tinks too |
 
@@ -106,7 +106,7 @@ Leave a `?` Tink. The one that matches its answer carries the `?` Tink's input o
 
 ### dep
 
-The target waits while the source has an unticked checkbox (`- [ ]`), and while a source that runs has not run yet. It passes nothing. While it waits the Tink says "Waiting: a checklist wired into it still has open items."
+The target waits while the source has an unticked checkbox (`- [ ]`), while a source that runs has not run yet, and while the source is an `/ask` with no answer or a `?` fed by one. It passes nothing. While it waits the Tink says "Waiting: a Tink wired into it by dep is not done."
 
 ```field dep
 # Both boxes first
