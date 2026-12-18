@@ -2106,8 +2106,11 @@ export function extractDirectAudioUrls(text: string): string[] {
  *  them would call the stranger's server, so they stay links until the person adopts the Tink. */
 function strangerMedia(card: Card): string[] {
   const t = card.text;
-  return isStrangers(card) ? extractDirectImageUrls(t).concat(extractDirectVideoUrls(t), extractDirectAudioUrls(t)) : [];
+  return isStrangers(card) ? extractDirectImageUrls(t).concat(extractDirectVideoUrls(t), extractDirectAudioUrls(t)).filter((u) => !(theirsHere() && new URL(u, location.href).host === location.host)) : [];
 }
+/** A collaborator's page: the thought is someone else's. Its Tinks are its owner's (no Adopt line), and its pictures on
+ *  this site are drawn as its readers see them. */
+const theirsHere = () => __SITE__ && !!LIVE && liveInfo.role === "collab";
 
 // The shared view keeps its own rules (its policy refuses other sites).
 const isStrangers = (card: Card) => !VIEW && card.author === "imported" && !card.adoptedHash;
@@ -3841,7 +3844,7 @@ function renderChatCard(
   el.appendChild(head);
 
   // Proposal gate banner
-  if (isProposal) {
+  if (isProposal && !theirsHere()) {
     const pBanner = document.createElement("div");
     pBanner.className = "chat-proposal-banner";
     const who = card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
@@ -3856,7 +3859,7 @@ function renderChatCard(
       e.stopPropagation();
       handlers.onAdoptCard(card);
     });
-    if (!(__SITE__ && LIVE && liveInfo.role === "collab")) pBanner.appendChild(adoptBtn);
+    pBanner.appendChild(adoptBtn);
     el.appendChild(pBanner);
   }
 
@@ -4982,11 +4985,11 @@ export function renderCards(
 
       // Card Footer Bar (Proposals, /agent Send button)
       const showAgentSend = kind === "agent" && state.canMessage && !isProposal;
-      if (isProposal || strangers || showAgentSend) {
+      if (((isProposal || strangers) && !theirsHere()) || showAgentSend) {
         const bar = document.createElement("div");
         bar.className = "card-actions-bar";
 
-        if (isProposal || strangers) {
+        if ((isProposal || strangers) && !theirsHere()) {
           const who = card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
           const note = document.createElement("span");
           note.className = "proposal-note";
@@ -5000,7 +5003,7 @@ export function renderCards(
             e.stopPropagation();
             handlers.onAdoptCard(card);
           });
-          if (!(__SITE__ && LIVE && liveInfo.role === "collab")) bar.appendChild(adoptBtn);
+          bar.appendChild(adoptBtn);
         }
 
         // Only an MCP host takes a message, and the site build never has one.
