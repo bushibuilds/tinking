@@ -176,7 +176,7 @@ button.btn:disabled{opacity:0.48;cursor:default}
 /* The lines and the ink are each one screen-sized picture at a fixed scale (frameVectorLayers in app.ts). */
 #wire-layer{position:absolute;top:0;left:0;transform-origin:0 0;overflow:hidden;pointer-events:none;z-index:12;will-change:transform}
 /* The wide strip that catches the hand, and the glow, are not drawn until needed: hidden things cost nothing. */
-#wire-layer .wire-hit{fill:none;stroke:transparent;stroke-width:24;cursor:pointer;pointer-events:stroke;visibility:hidden}
+#wire-layer .wire-hit{fill:none;stroke:transparent;stroke-width:24;cursor:pointer;pointer-events:stroke;visibility:hidden;vector-effect:non-scaling-stroke}
 #wire-layer .wire-arrow{pointer-events:none}
 #wire-layer .wire-halo{fill:none;stroke:var(--accent);stroke-width:13;stroke-linecap:round;visibility:hidden;pointer-events:none}
 #wire-layer .wire-group:hover .wire-halo{visibility:visible;opacity:0.1}
@@ -192,7 +192,10 @@ button.btn:disabled{opacity:0.48;cursor:default}
 #wire-layer .wire-group.is-far{display:none}
 .far-mark{display:block;width:fit-content;margin:0 10px 8px auto;padding:1px 7px;border-radius:999px;border:1px solid var(--border-subtle);background:var(--bg-subtle);color:var(--text-secondary);font:inherit;font-size:11px;line-height:16px;cursor:pointer}
 .far-mark:hover,.far-mark[aria-pressed="true"]{color:var(--text-primary);border-color:var(--border-strong)}
-#wire-layer .wire-group:not(.selected) .wire-badge-group{visibility:hidden}
+#wire-layer:not(.all) .wire-group:not(.selected) .wire-badge-group{visibility:hidden}
+#wire-layer .wire-badge-group>*{transform:scale(var(--bz,1))}
+#wire-layer.all .wire-group:not(.selected,:hover) .wire-badge-bg{fill:var(--bg-elevated);stroke:var(--wc)}
+#wire-layer.all .wire-group:not(.selected,:hover) .wire-badge-text{fill:var(--text-primary)}
 /* A label is a pill of the line's own colour. */
 #wire-layer .wire-badge-bg{fill:var(--wc);stroke:var(--border-strong);stroke-width:1}
 #wire-layer .wire-group:hover .wire-badge-bg,#wire-layer .wire-group.selected .wire-badge-bg{stroke:var(--text-primary);stroke-width:2}
@@ -832,6 +835,9 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 .wire-label-input{width:100%;padding:6px 8px;border-radius:7px;border:1.5px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font-family:var(--font-mono);font-size:12px;outline:none;user-select:text}
 .wire-label-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .wire-pill-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:2px}
+.wire-all{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-primary);cursor:pointer}
+.wire-all input{width:16px;height:16px;margin:0;accent-color:var(--ink)}
+#wire-pill.ro>:not(.wire-pill-head,.wire-all){display:none}
 dialog.fw-dialog{margin:auto;padding:0;border:1px solid var(--chrome-border);border-radius:18px;background:var(--void);color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,0.55);max-width:min(520px, calc(100vw - 24px));width:100%;overflow:hidden auto}
 dialog.fw-dialog::backdrop{background:rgba(0,0,0,0.64);backdrop-filter:blur(5px)}
 .dialog-head{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid var(--rule);font:700 13px/1.2 var(--font-mono);position:sticky;top:0;z-index:2;background:inherit}
@@ -985,7 +991,8 @@ html.phone .palette-list{max-height:calc(var(--vvh,100vh)*.45)}
 .hidden{display:none !important}
 @media (pointer: coarse), (max-width: 720px) {
 textarea, input, select, #studio-textarea, .palette-input{font-size:16px !important}
-button.btn{min-height:44px;min-width:44px}
+button.btn,.wire-kind-chip,#wire-close-btn,.wire-all,.wire-label-input{min-height:44px;min-width:44px}
+#wire-layer .wire-hit{stroke-width:44}
 /* Above an on-screen keyboard: --kb and --vvh come from syncVisualViewport in app.ts. */
 #studio-popover{max-height:calc(var(--vvh,100vh) - 16px)}
 #studio-popover > *{flex-shrink:0}
@@ -1097,6 +1104,8 @@ html[data-dock] [aria-disabled="true"]{opacity:0.48}
 #canvas-viewport:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
 html[data-dock] :is(#phone-dock,#phone-hint,#phone-types,#phone-row,#phone-colors,#pill-top-left,#pill-bottom-right) button:focus-visible{outline:1.5px solid var(--focus);outline-offset:3px}
 html.phone #toast{bottom:calc(76px + var(--sb))}
+html.phone #wire-pill{left:8px!important;right:8px;top:auto!important;bottom:max(calc(68px + var(--sb)),calc(var(--kb,0px) + 8px));width:auto;max-width:none;max-height:calc(var(--vvh,100vh) - 200px + min(130px,var(--kb,0px)));overflow:auto}
+html.phone .wire-pill-actions{flex-wrap:wrap}
 html.phone #pill-bottom-left{display:none}
 html.phone #pill-bottom-left.has-problem{display:flex;bottom:72px;left:8px}
 html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
@@ -1198,6 +1207,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <div id="wire-kind-desc" class="wire-kind-desc">Passes upstream output to target Tink.</div>
 <label class="wire-section-label" for="wire-label-input">Label or rule</label>
 <input id="wire-label-input" class="wire-label-input" type="text" aria-label="Wire label" placeholder="Optional edge label…" />
+<label class="wire-all"><input id="wire-all" type="checkbox"> Show all labels</label>
 <div class="wire-pill-actions">
 <div style="display:flex;gap:5px">
 <button id="wire-delete-btn" class="btn danger" type="button" aria-label="Delete wire" title="Delete wire (Delete / Backspace)">Delete</button>

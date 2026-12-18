@@ -178,6 +178,9 @@ const wireCloseBtn = document.getElementById("wire-close-btn") as HTMLButtonElem
 const wireKindRow = document.getElementById("wire-kind-row") as HTMLElement;
 const wireKindDesc = document.getElementById("wire-kind-desc") as HTMLElement;
 const wireLabelInput = document.getElementById("wire-label-input") as HTMLInputElement;
+const wireAll = document.getElementById("wire-all") as HTMLInputElement;
+/** Show all labels: this person's choice for this thought, in this browser (a view's reader keeps their own). */
+const labelsKey = () => `tinking:labels:${currentField}`;
 const wireDeleteBtn = document.getElementById("wire-delete-btn") as HTMLButtonElement;
 const wireReverseBtn = document.getElementById("wire-reverse-btn") as HTMLButtonElement;
 const wireArmBtn = document.getElementById("wire-arm-btn") as HTMLButtonElement;
@@ -444,6 +447,8 @@ function syncVisualViewport(): void {
   const st = document.documentElement.style;
   st.setProperty("--kb", `${kbPx}px`);
   st.setProperty("--vvh", `${Math.round(vv.height)}px`);
+  // The keyboard rose under a wire's words: Wire settings stand on it (template.html), the box in sight.
+  if (document.activeElement === wireLabelInput) wireLabelInput.scrollIntoView({ block: "nearest" });
   clampStudio();
   positionCardActionBar();
 }
@@ -602,7 +607,9 @@ function frameVectorLayers(): void {
     svg.style.width = `${w}px`;
     svg.style.height = `${h}px`;
   }
-  wireLayer.classList.toggle("far", z < 0.3);
+  // Labels keep a readable size zoomed out (to 2.5 times the Field's), in steps, so they are placed again only now and then.
+  const bz = String(Math.min(2.5, Math.max(1, Math.round(4 / z) / 4)));
+  if (wireLayer.style.getPropertyValue("--bz") !== bz) wireLayer.style.setProperty("--bz", bz);
 }
 
 // While the zoom is changing, each Tink is a finished picture that is only resized; when it stops,
@@ -1324,13 +1331,16 @@ const renderHandlers: RenderHandlers = {
       .catch((e) => showToast(engineError("change the box", e)));
   },
   onSelectWire(wireId, clientX, clientY) {
+    // The first press selects (a phone's dock then offers its kind, Reverse and Delete); a press on the wire
+    // already selected opens Wire settings, by finger or mouse, in a shared view too (Show all labels alone).
+    const again = selectedWireId === wireId;
+    if (!again) closeWirePill(!(__SITE__ && viewing));
     closeStudio(false);
     selectedCardIds.clear();
     selectedBoxId = null;
     selectedWireId = wireId;
     renderAll();
-    // A phone's dock offers the wire's kind, Reverse and Delete; its Kind opens the settings.
-    if (!(__SITE__ && viewing) && !dock?.on()) openWirePill(wireId, clientX, clientY);
+    if (again) openWirePill(wireId, clientX, clientY);
   },
   onOpenLink(url) {
     void transport.openExternalLink(url);
@@ -2083,6 +2093,7 @@ function syncViewportDomOrMacro(): void {
   // The small pictures are for crowds. How far out you are does not matter: a Field of thirty Tinks
   // stays real at any zoom, so looking at the whole board never swaps it for a drawing of itself.
   // Leaving takes fewer than entering, so the edge of a crowd does not flicker between the two.
+  wireLayer.classList.toggle("all", readPref(labelsKey()) === "1");
   isMacroMode =
     Boolean(macroRenderer) &&
     (q.cards.length > (isMacroMode ? 200 : 260) || q.wires.length > (isMacroMode ? 260 : 320));
@@ -2465,8 +2476,8 @@ function cardStyle(id: string, back: HTMLElement | null): StyleSrc {
 function positionPopover(el: HTMLElement, anchorX: number, anchorY: number): void {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const w = 350;
-  const h = 235;
+  const w = el.offsetWidth || 350;
+  const h = el.offsetHeight || 235;
   const left = Math.max(12, Math.min(vw - w - 12, anchorX));
   const top = Math.max(58, Math.min(vh - h - 12, anchorY));
   el.style.left = `${left}px`;
@@ -3362,7 +3373,8 @@ function openWirePill(wireId: string, clientX: number, clientY: number): void {
   wirePillKind = wire.kind;
   wireLabelInput.value = wire.label || "";
   refreshWirePillUI(wire);
-
+  wireAll.checked = wireLayer.classList.contains("all");
+  wirePill.classList.toggle("ro", __SITE__ && viewing);
   wirePill.classList.add("open");
   positionPopover(wirePill, clientX + 12, clientY - 24);
 }
@@ -5756,7 +5768,8 @@ function onFieldDouble(target: HTMLElement, clientX: number, clientY: number, fi
   }
   if (
     target.closest(
-      "button, input, textarea, select, a, video, .fw-media-img, .chat-transcript, .chat-composer, .box-header",
+      // A wire's second press is its settings (onSelectWire), never a new Tink.
+      "button, input, textarea, select, a, video, .fw-media-img, .chat-transcript, .chat-composer, .box-header, [data-wire-id]",
     )
   ) {
     return;
@@ -6314,6 +6327,15 @@ wireReverseBtn.addEventListener("click", () => {
   reverseSelectedWire();
 });
 
+wireAll.addEventListener("change", () => {
+  try {
+    if (wireAll.checked) localStorage.setItem(labelsKey(), "1");
+    else localStorage.removeItem(labelsKey());
+  } catch {
+    // Storage unavailable
+  }
+  renderAll();
+});
 wireLabelInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     e.preventDefault();
