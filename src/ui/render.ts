@@ -818,9 +818,11 @@ export const pathMarks: Record<string, number> = {};
 /** The same answer's o: per re-tinked Tink, "@h/<thought>/<Tink>" it came from, only when this reader may see it. */
 export const pathOpen: Record<string, string> = {};
 /** The mark on a Tink that came from somewhere ("Re-tinked from @x", yours too) or went somewhere ("Re-tinked into n"); it opens its paths. Else the collaborator. */
-function provChipLabel(card: Card, collab: string | null): string | null {
+function provChipLabel(card: Card, collab: string | null, anchor = false): string | null {
   const pv = card.meta?.provenance;
-  const who = pv?.originHandle || pv?.forkedFromHandle;
+  // A thought's first Tink copied from its owner's own (Go deeper) says nothing of where it came from: it is here.
+  const own = anchor && __SITE__ && LIVE && pv?.forkedFromHandle === LIVE.h && (pv.originHandle || pv.forkedFromHandle) === LIVE.h;
+  const who = own ? "" : pv?.originHandle || pv?.forkedFromHandle;
   const n = pathMarks[card.id];
   return who ? `Re-tinked from @${who}${n ? ` · ${n} more` : ""}` : n ? `Re-tinked into ${n}` : collab;
 }
@@ -1133,7 +1135,6 @@ function buildWireGroupElement(
   badgeTextStr: string,
   isUnarmed: boolean,
   isSelected: boolean,
-  handlers: RenderHandlers,
 ): SVGGElement {
   const ns = "http://www.w3.org/2000/svg";
   const meta = WIRE_BADGE_MAP[wire.kind] || WIRE_BADGE_MAP.flow;
@@ -1197,13 +1198,6 @@ function buildWireGroupElement(
   }
   badgeG.appendChild(text);
   g.appendChild(badgeG);
-
-  const onClick = (e: MouseEvent) => {
-    e.stopPropagation();
-    handlers.onSelectWire(wire.id, e.clientX, e.clientY);
-  };
-  hit.addEventListener("click", onClick);
-  badgeG.addEventListener("click", onClick);
   return g;
 }
 
@@ -1233,11 +1227,8 @@ function rectsNearWire(wire: Wire, curve: WireCurveResult, state: RenderState): 
 function badgeSizeOf(wire: Wire, isUnarmed: boolean): { text: string; w: number } {
   const meta = WIRE_BADGE_MAP[wire.kind] || WIRE_BADGE_MAP.flow;
   const compact = wire.label === "∴";
-  const text = compact
-    ? "∴"
-    : wire.label
-      ? `${meta.symbol} ${wire.label.slice(0, 26)}${wire.label.length > 26 ? "…" : ""}`
-      : meta.symbol;
+  // A label is the wire's own words, else its kind (Show all labels shows every one; CONTRACT 45).
+  const text = compact ? "∴" : wire.label ? `${wire.label.slice(0, 26)}${wire.label.length > 26 ? "…" : ""}` : meta.symbol;
   return { text, w: compact ? 30 : Math.max(58, text.length * 6.5 + (isUnarmed ? 20 : 14)) };
 }
 
@@ -1262,7 +1253,8 @@ export function updateIncidentWireDom(
     const isUnarmed = trust === "unarmed" || trust === "disarmed_by_change";
     const curve = state.spatialIndex?.wireCurveById.get(wire.id) || plainCurve(wire, fromRect, toRect);
     const badge = badgeSizeOf(wire, isUnarmed);
-    const badgePos = findNonOverlappingBadgePos(curve, badge.w, 21, rectsNearWire(wire, curve, state));
+    const bs = labelScale(svg, state.selectedWireId === wire.id);
+    const badgePos = findNonOverlappingBadgePos(curve, badge.w * bs, 21 * bs, rectsNearWire(wire, curve, state), bs);
 
     if (existing) {
       if (existing.sig.startsWith(`${curve.d}|${curve.blocked ? "b" : ""}|`)) continue;
@@ -1287,9 +1279,7 @@ export function updateIncidentWireDom(
         badgeTextStr,
         isUnarmed,
         state.selectedWireId === wire.id,
-        handlers,
       );
-      if (isQuietWire(wire, cardIdsOf(doc, state.spatialIndex), state.snapshot.parsed)) g.classList.add("is-quiet");
       if (curve.blocked) g.classList.add("is-blocked");
       const far = farState(wire, state);
       if (far === "h") g.classList.add("is-far");
@@ -1304,11 +1294,17 @@ export function updateIncidentWireDom(
   syncWireEnds(svg);
 }
 
+/** How much a shown label is enlarged (zoomed out, app.ts --bz); 1 for one not shown. */
+function labelScale(svg: SVGSVGElement, selected: boolean): number {
+  return selected || svg.classList.contains("all") ? Number(svg.style.getPropertyValue("--bz")) || 1 : 1;
+}
+
 function findNonOverlappingBadgePos(
   curve: WireCurveResult,
   badgeW: number,
   badgeH: number,
   occupiedRects: Rect2D[],
+  scale = 1,
 ): Point2D {
   // Along the drawn path: its middle first, then further out each way, then just beside it.
   const tCandidates = [0.5, 0.44, 0.56, 0.38, 0.62, 0.32, 0.68, 0.26, 0.74, 0.2, 0.8];
@@ -1334,8 +1330,8 @@ function findNonOverlappingBadgePos(
       // Perpendicular normal (pointing roughly upward when wire goes left->right)
       const nx = -tan.y;
       const ny = tan.x;
-      const bx = pt.x + nx * nudge;
-      const by = pt.y + ny * nudge;
+      const bx = pt.x + nx * nudge * scale;
+      const by = pt.y + ny * nudge * scale;
       const candRect: Rect2D = {
         x: bx - badgeW / 2,
         y: by - badgeH / 2,
@@ -1441,40 +1437,6 @@ function farState(wire: Wire, state: RenderState): "" | "h" | "s" {
   return shown ? "s" : "h";
 }
 
-const QUIET_END_KINDS: ReadonlySet<CardKind> = new Set<CardKind>(["idea", "result"]);
-
-/**
- * A line between two plain cards (notes, pictures, links, results) is just a line: an unlabelled
- * flow wire whose ends are both cards that do nothing draws without its badge, which comes back
- * on hover or selection. Any other kind, any label, a box end, or an end that runs: badge shown.
- * Decided once when the wire is drawn.
- */
-export function isQuietWire(
-  wire: Pick<Wire, "kind" | "label" | "fromId" | "toId">,
-  cards: { has(id: string): boolean },
-  parsed: Record<string, Pick<ParsedCard, "kind"> | undefined>,
-): boolean {
-  if (wire.kind !== "flow" || (wire.label && wire.label.trim())) return false;
-  return isQuietEnd(wire.fromId, cards, parsed) && isQuietEnd(wire.toId, cards, parsed);
-}
-
-function isQuietEnd(id: string, cards: { has(id: string): boolean }, parsed: Record<string, Pick<ParsedCard, "kind"> | undefined>): boolean {
-  // O(1): an id lookup, never a scan of the cards (this runs for every visible wire).
-  return cards.has(id) && QUIET_END_KINDS.has(parsed[id]?.kind ?? "idea");
-}
-
-/** The card ids of a document, built once per cards array (used when there is no spatial index). */
-const cardIdSets = new WeakMap<readonly Card[], Set<string>>();
-export function cardIdsOf(doc: Pick<EnrichedFieldSnapshot["doc"], "cards">, index?: ClientSpatialIndex): { has(id: string): boolean } {
-  if (index) return index.cardById;
-  let ids = cardIdSets.get(doc.cards);
-  if (!ids) {
-    ids = new Set(doc.cards.map((c) => c.id));
-    cardIdSets.set(doc.cards, ids);
-  }
-  return ids;
-}
-
 export function renderWires(
   svg: SVGSVGElement,
   state: RenderState,
@@ -1496,7 +1458,6 @@ export function renderWires(
   }
 
   const placedBadges: Rect2D[] = [];
-  const cardIds = cardIdsOf(doc, state.spatialIndex);
   farEnds.clear();
   // Route (or take from the cache) every wire about to be drawn; everything else is drawn as it is.
   if (state.spatialIndex) {
@@ -1524,9 +1485,9 @@ export function renderWires(
     const curve = state.spatialIndex?.wireCurveById.get(wire.id) || plainCurve(wire, fromRect, toRect);
 
     const notTaken = isBranchNotTaken(wire, state);
-    const quiet = isQuietWire(wire, cardIds, state.snapshot.parsed);
     const far = farState(wire, state);
-    const sig = `${curve.d}|${curve.blocked ? "b" : ""}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${isSelected}|${notTaken}|${quiet}|${far}`;
+    const bs = labelScale(svg, isSelected);
+    const sig = `${curve.d}|${curve.blocked ? "b" : ""}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${isSelected}|${notTaken}|${bs}|${far}`;
     const existing = mountedWires.get(wire.id);
     if (existing && existing.sig === sig) {
       continue;
@@ -1540,12 +1501,12 @@ export function renderWires(
 
     // Each badge is checked against every one before it; capped as the page draws on the canvas above 260 Tinks or 320 wires (~13 ms at 320).
     const occupied = nearbyCards.concat(placedBadges);
-    const badgePos = findNonOverlappingBadgePos(curve, badgeW, badgeH, occupied);
+    const badgePos = findNonOverlappingBadgePos(curve, badgeW * bs, badgeH * bs, occupied, bs);
     placedBadges.push({
-      x: badgePos.x - badgeW / 2 - 3,
-      y: badgePos.y - badgeH / 2 - 3,
-      w: badgeW + 6,
-      h: badgeH + 6,
+      x: badgePos.x - (badgeW * bs) / 2 - 3,
+      y: badgePos.y - (badgeH * bs) / 2 - 3,
+      w: badgeW * bs + 6,
+      h: badgeH * bs + 6,
     });
 
     const g = buildWireGroupElement(
@@ -1557,11 +1518,9 @@ export function renderWires(
       badgeTextStr,
       isUnarmed,
       isSelected,
-      handlers,
     );
     // The branch a `?` card did not take is drawn faint; the one it took stays full strength.
     if (notTaken) g.classList.add("is-not-taken");
-    if (quiet) g.classList.add("is-quiet");
     if (curve.blocked) g.classList.add("is-blocked");
     if (far === "h") g.classList.add("is-far");
 
@@ -3677,7 +3636,7 @@ function renderShellCardContent(
     <div class="term-cmd">${exitBadge}$ ${escapeHtml(cmd || "(empty command)")}</div>
     ${stdout ? `<div class="term-stdout">${escapeHtml(stdout)}</div>` : ""}
     ${stderr ? `<div class="term-stderr">${escapeHtml(stderr)}</div>` : ""}
-    ${!stdout && !stderr ? `<div style="color:var(--term-muted);font-style:italic">Double-click to focus &amp; run</div>` : ""}
+    ${!stdout && !stderr ? `<div style="color:var(--term-muted);font-style:italic">${__SITE__ && matchMedia("(pointer:coarse)").matches ? "Press Run to run it" : "Double-click to focus &amp; run"}</div>` : ""}
   `;
   wrap.appendChild(face);
 
@@ -3844,6 +3803,20 @@ function renderChatCard(
     controls.appendChild(hSel);
     controls.appendChild(mSel);
     controls.appendChild(eSel);
+    // On a phone (tinking.app): one line that reads, the three choices a press away.
+    if (__SITE__ && document.getElementById("chat-phone") && matchMedia("(pointer:coarse)").matches) {
+      const sum = document.createElement("button");
+      sum.type = "button";
+      sum.className = "chat-sum";
+      sum.textContent = [hSel, mSel, eSel].map((x) => x.selectedOptions[0]?.text.replace(/^effort: /, "").replace(/ \(.*\)$/, "") || "").filter(Boolean).join(" · ");
+      sum.setAttribute("aria-expanded", "false");
+      sum.setAttribute("aria-label", `AI, model and effort: ${sum.textContent}. Change`);
+      sum.addEventListener("click", (e) => {
+        e.stopPropagation();
+        sum.setAttribute("aria-expanded", String(head.classList.toggle("pick")));
+      });
+      controls.appendChild(sum);
+    }
   }
 
   const clearBtn = document.createElement("button");
@@ -3970,7 +3943,7 @@ function renderChatCard(
 
         // Copy and drop are handled by one delegated listener in app.ts.
         const ids = `data-card-id="${escapeHtml(card.id)}" data-msg-id="${escapeHtml(msg.id)}"`;
-        btns.innerHTML = `<button type="button" class="chat-action-btn" data-action="chat-copy-msg" ${ids}>Copy</button><button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" ${ids}>Drop as Tink</button>`;
+        btns.innerHTML = `<button type="button" class="chat-action-btn" data-action="chat-copy-msg" ${ids}>Copy</button><button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" ${ids}>Make a Tink</button>`;
 
         footer.appendChild(btns);
         aEl.appendChild(footer);
@@ -4188,7 +4161,7 @@ export function renderCards(
       const ts = card.meta?.textStyle;
       const tsSig = ts ? JSON.stringify(ts) : "";
       const pv = card.meta?.provenance;
-      const provSig = `${card.meta?.collaborator ?? ""}:${pv ? `${pv.author ?? ""}/${pv.originHandle ?? ""}/${pv.originField ?? ""}/${pv.forkedFromHandle ?? ""}/${pathOpen[card.id] ?? ""}` : ""}`;
+      const provSig = `${card.meta?.collaborator ?? ""}:${pv ? `${pv.author ?? ""}/${pv.originHandle ?? ""}/${pv.originField ?? ""}/${pv.forkedFromHandle ?? ""}/${pathOpen[card.id] ?? ""}/${card.id === anchorId ? 1 : 0}` : ""}`;
       const isEditing = state.editingCardId === card.id;
       const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
       const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
@@ -4227,7 +4200,7 @@ export function renderCards(
       if (isEditing) el.classList.add("is-editing");
       applyCardTextStyle(el, ts);
       const collab = collaboratorOf(card);
-      const pLabel = provChipLabel(card, collab);
+      const pLabel = provChipLabel(card, collab, card.id === anchorId);
       if (collab) el.classList.add("is-collaborator");
       if (isProposal) el.classList.add("is-proposal");
       if (isWireTarget) el.classList.add("wire-target");
@@ -4889,7 +4862,7 @@ export function renderCards(
                 const dropBtn = document.createElement("button");
                 dropBtn.type = "button";
                 dropBtn.className = "chat-action-btn chat-action-drop";
-                dropBtn.textContent = "Drop as Tink";
+                dropBtn.textContent = "Make a Tink";
                 dropBtn.addEventListener("click", (e) => {
                   e.stopPropagation();
                   handlers.onDropAgentAnswer?.(card);

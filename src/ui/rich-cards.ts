@@ -718,7 +718,7 @@ export function renderCitationSegment(
     const pdfBtn = document.createElement("button");
     pdfBtn.type = "button";
     pdfBtn.className = "chat-action-btn chat-action-drop";
-    pdfBtn.textContent = "Drop PDF here";
+    pdfBtn.textContent = "Add the PDF";
     pdfBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       onAddLinkedPdf(c.pdfUrl!, c.title);

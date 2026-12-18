@@ -171,7 +171,26 @@ const DOCK = {
   boxes: [{ id: "bx", title: "A box", x: 0, y: 800, w: 300, h: 260, color: "sage", locked: false, author: "user" }],
   wires: [],
 };
-const FIELDS: Record<string, unknown> = { touch: TOUCH, j9: J9, voice: VOICE_FIELD, wired: WIRED, dock: DOCK };
+// Four notes and four wires: plain, a kind's own, one with words, and one between the far two.
+const WIRES = {
+  published: 1,
+  name: "wires",
+  title: "Wires",
+  cards: [
+    { id: "a", x: 0, y: 0, w: 160, h: 90, text: "Alpha", color: "paper", boxId: null, author: "user" },
+    { id: "b", x: 0, y: 420, w: 160, h: 90, text: "Beta", color: "paper", boxId: null, author: "user" },
+    { id: "c", x: 300, y: 0, w: 160, h: 90, text: "Gamma", color: "paper", boxId: null, author: "user" },
+    { id: "d", x: 300, y: 420, w: 160, h: 90, text: "Delta", color: "paper", boxId: null, author: "user" },
+  ],
+  boxes: [],
+  wires: [
+    { id: "w1", fromId: "a", toId: "b", kind: "flow", label: "", author: "user", armedHash: null },
+    { id: "w2", fromId: "c", toId: "d", kind: "dep", label: "", author: "user", armedHash: null },
+    { id: "w3", fromId: "a", toId: "c", kind: "flow", label: "because of this", author: "user", armedHash: null },
+    { id: "w4", fromId: "b", toId: "d", kind: "context", label: "", author: "user", armedHash: null },
+  ],
+};
+const FIELDS: Record<string, unknown> = { touch: TOUCH, j9: J9, voice: VOICE_FIELD, wired: WIRED, dock: DOCK, wires: WIRES };
 
 // What a fine pointer measured on the page before this work (1280x800, mouse): nothing may change.
 // Since the Collective's look the pills are its .void-pill (5 px by 7 px around 34 px buttons) and
@@ -179,7 +198,8 @@ const FIELDS: Record<string, unknown> = { touch: TOUCH, j9: J9, voice: VOICE_FIE
 const FINE_BEFORE = {
   // DESIGN-17 section 4: the top bar's parts are pills of their own, 44 high; the row holding them is as high.
   topLeft: [10, 10, 1260, 44],
-  dock: [424, 734, 433, 56],
+  // The dock keeps the Field's acts (Create, Undo, Redo, More; Run only when something can run): narrower than before.
+  dock: [458, 734, 364, 56],
   button: 42,
   // 0.30.2: a Tink from someone else carries no "From someone else" chip (its thought says it once): 21 px less.
   checklist: [260, 85],
@@ -938,7 +958,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       return { list, scrolling };
     })()`);
     // Rules for what is not in the Field: menus, dialogs, the editor, the bars.
-    const OUTSIDE = [".fw-anote-picker-list", "#doc-preview-pre", ".menu", ".menu-list", ".chrome-list", ".pop-list", ".palette-list", ".slash-menu", "#pill-top-left", "#pill-top-right", "dialog.publish-dialog", "#studio-popover.tight", "#card-action-bar", "dialog.fw-dialog", ".install-dialog .dialog-body", "dialog.install-dialog", "#style-sheet", "html.phone #phone-types", ".tk-kinds"];
+    const OUTSIDE = [".fw-anote-picker-list", "#doc-preview-pre", ".menu", ".menu-list", ".chrome-list", ".pop-list", ".palette-list", ".slash-menu", "#pill-top-left", "#pill-top-right", "dialog.publish-dialog", "#studio-popover.tight", "html.phone #wire-pill", "#card-action-bar", "dialog.fw-dialog", ".install-dialog .dialog-body", "dialog.install-dialog", "#style-sheet", "html.phone #phone-types", ".tk-kinds"];
     const covered = (s: string) =>
       found.list.includes(s) ||
       found.list.some((l) => {
@@ -2605,7 +2625,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await tap(await spotText("#phone-hint", "Cancel"));
     assert.notEqual(await js(HINT), "Drag to draw a box", "box drawing cancelled");
     await tap(await dockAt("Search"));
-    await until(`!!document.querySelector(".palette-input, dialog[open] input")`, "the search");
+    await until(`document.activeElement?.id === "search-input" && document.getElementById("search").getBoundingClientRect().top < 20`, "the search, at the top");
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await sleep(300);
     // A box: Rename, Color, Delete.
@@ -2879,6 +2899,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await setCamera(-60, 160, 1);
     await tap(await mid("a"));
     await tap(await spot("#phone-row button:last-child"));
+    // Lock is a rare act: behind its menu's More ›.
+    await tap(await spotText("body > .menu", "More ›"));
     await tap(await spotText("body > .menu", "Lock"));
     await until(`${CARD("a")}.classList.contains("is-locked")`, "the Tink locked");
     const ROW = `[...document.querySelectorAll("#phone-row button")].filter((b) => !b.hidden).map((b) => b.textContent)`;
@@ -2966,5 +2988,173 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     }
     await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor from a double click", () => page, 3000);
     assert.match(await js<string>(`document.getElementById("studio-textarea").value`), /^Packing\n/, "on that Tink");
+  });
+  it("65. a phone is told what to do in a phone's words: Sketch, a 3D Tink, a paper's PDF and a chat's answer say no Esc, drop or click", async () => {
+    await openApp(390, 844);
+    // Sketch from the row says so on the dock's line; typed as /sketch, in a toast.
+    await make("Sketch");
+    await sleep(400);
+    assert.doesNotMatch(await js<string>(`document.getElementById("phone-dock").textContent`), /\bEsc\b|click|drag|hover/i);
+    await openApp(390, 844);
+    await tap(await dockAt("Create"));
+    await until(EDITING, "the editor");
+    await send("Input.insertText", { text: "/sketch" });
+    await tap(await spot("#studio-save"));
+    const said = await until<string>(`(() => { const t = document.getElementById("toast")?.textContent || ""; return /Draw/.test(t) ? t : null; })()`, "Sketch's words");
+    assert.doesNotMatch(said, /\bEsc\b|click|drag|hover/i, said);
+    assert.match(said, /finger/i, said);
+    // The words of the kinds a phone can reach, as the page carries them.
+    const html = await js<string>(`document.documentElement.outerHTML`);
+    for (const w of ["Dropped spinning 3D Tink", "Drop as Tink", "Drop PDF here", "Dropped answer as new Tink", "Dropped response as new Tink"]) assert.equal(html.includes(w), false, w);
+  });
+
+  // ---- Wires: a second press opens their settings; Show all labels ----
+  /** The Field of four wires, in a clean browser (storage kept when keep), at this size; the view at zoom. */
+  async function openWires(width: number, height: number, touch: boolean, keep = false, zoom = 0.75): Promise<void> {
+    await size(width, height, touch);
+    if (!keep) await send("Storage.clearDataForOrigin", { origin: ORIGIN, storageTypes: "all" });
+    // keep: the same thought again, as the app opens the one last open.
+    await send("Page.navigate", { url: keep ? `${ORIGIN}/app/` : `${ORIGIN}/app/#import=@tink/wires` });
+    await until(`document.querySelectorAll(".field-card").length === 4 && document.querySelectorAll("[data-wire-id] .wire-hit").length === 4`, "the Field of wires");
+    await sleep(500);
+    await setCamera(20, 140, zoom);
+  }
+  /** A point on wire id, on screen: along it at t (0..1), off it by `off` px across it. */
+  const ON_WIRE = (id: string, t = 0.5, off = 0, session = page) => js<Pt>(`(() => { const p = document.querySelector('[data-wire-id="${id}"] .wire-hit'); const L = p.getTotalLength(); const a = p.getPointAtLength(L * ${t}), b = p.getPointAtLength(Math.min(L, L * ${t} + 1)); const m = p.getScreenCTM(); const s = (q) => [q.x * m.a + q.y * m.c + m.e, q.x * m.b + q.y * m.d + m.f]; const [x0, y0] = s(a), [x1, y1] = s(b); const d = Math.hypot(x1 - x0, y1 - y0) || 1; return [x0 - ((y1 - y0) / d) * ${off}, y0 + ((x1 - x0) / d) * ${off}]; })()`, session);
+  const PILL_OPEN = `document.getElementById("wire-pill").classList.contains("open")`;
+  const SELECTED_WIRE = `(document.querySelector("#wire-layer .wire-group.selected") || {}).dataset?.wireId || ""`;
+  /** The badges seen: their wire, words, and box on screen. */
+  const BADGES = `[...document.querySelectorAll("#wire-layer .wire-group")].filter((g) => getComputedStyle(g.querySelector(".wire-badge-group")).visibility !== "hidden").map((g) => { const t = g.querySelector(".wire-badge-text"); const r = g.querySelector(".wire-badge-bg").getBoundingClientRect(); return { id: g.dataset.wireId, text: t.textContent, h: t.getBoundingClientRect().height, r: [r.left, r.top, r.right, r.bottom] }; })`;
+  type Badge = { id: string; text: string; h: number; r: number[] };
+  /** A spot of empty Field, nothing over it. */
+  const FREE_FIELD = `(() => { const free = (x, y) => { const e = document.elementFromPoint(x, y); return !!e && e.closest("#canvas-viewport") && !e.closest(".field-card, .field-box, [data-wire-id], button, [id$=bar], [id^=phone], #wire-pill"); }; for (let y = innerHeight - 150; y > 60; y -= 20) for (let x = innerWidth - 30; x > 20; x -= 30) if (free(x, y) && free(x + 20, y + 20) && free(x - 20, y - 20)) return [x, y]; return null; })()`;
+
+  it("66. a finger: the first press on a wire selects it, the second opens its settings in sight above the dock and the keyboard, at finger size; a press elsewhere closes; a near miss still catches it", async () => {
+    for (const [w, h] of [[390, 844], [320, 568]] as const) {
+      await openWires(w, h, true);
+      // A finger 16 px beside the line still takes it.
+      await tap(await ON_WIRE("w1", 0.5, 16));
+      assert.equal(await js(SELECTED_WIRE), "w1", `${w}: a press 16 px beside the wire selects it`);
+      assert.equal(await js(PILL_OPEN), false, `${w}: the first press only selects`);
+      await tap(await ON_WIRE("w1", 0.5, -10));
+      await until(PILL_OPEN, `${w}: the second press opens Wire settings`, () => page, 3000);
+      const g = await js<{ pill: number[]; dock: number; small: string[] }>(`(() => { const p = document.getElementById("wire-pill").getBoundingClientRect(); const d = document.getElementById("phone-dock").getBoundingClientRect(); const small = [...document.querySelectorAll("#wire-pill button, #wire-pill input[type=text], #wire-pill .wire-all")].filter((e) => e.getBoundingClientRect().width > 0).filter((e) => { const r = e.getBoundingClientRect(); return r.height < 43.5 || r.width < 43.5; }).map((e) => (e.id || e.className || e.tagName) + ":" + Math.round(e.getBoundingClientRect().width) + "x" + Math.round(e.getBoundingClientRect().height)); return { pill: [p.left, p.top, p.right, p.bottom], dock: d.height ? d.top : innerHeight, small }; })()`);
+      assert.ok(g.pill[0]! >= 0 && g.pill[2]! <= w && g.pill[1]! >= 0 && g.pill[3]! <= g.dock + 0.5, `${w}: Wire settings stand in sight above the dock (${g.pill.map(Math.round)}, dock at ${Math.round(g.dock)})`);
+      assert.deepEqual(g.small, [], `${w}: every target in Wire settings is 44 px or more`);
+      // A toast never lies over Wire settings: Reverse says so above them.
+      await tap(await spot("#wire-reverse-btn"));
+      const o = await js<{ t: number[]; p: number[] }>(`(() => { const t = document.getElementById("toast").getBoundingClientRect(), p = document.getElementById("wire-pill").getBoundingClientRect(); return { t: [t.top, t.bottom], p: [p.top, p.bottom] }; })()`);
+      assert.ok(o.t[1]! <= o.p[0]! || o.t[0]! >= o.p[1]!, `${w}: the toast lies over Wire settings (${o.t.map(Math.round)} on ${o.p.map(Math.round)})`);
+      // The keyboard up for its words: the box and the pill stand above it.
+      await tap(await spot("#wire-label-input"));
+      await keyboard(h > 600 ? 336 : 260);
+      await sleep(300);
+      const k = await js<{ pill: number[]; input: number[]; band: number; font: number }>(`(() => { const p = document.getElementById("wire-pill").getBoundingClientRect(); const i = document.getElementById("wire-label-input"); const r = i.getBoundingClientRect(); return { pill: [p.top, p.bottom], input: [r.top, r.bottom], band: visualViewport.height, font: parseFloat(getComputedStyle(i).fontSize) }; })()`);
+      assert.ok(k.pill[1]! <= k.band + 0.5 && k.pill[0]! >= 0, `${w}: with the keyboard up the settings stand above it (${k.pill.map(Math.round)}, seen ${k.band})`);
+      assert.ok(k.input[0]! >= 0 && k.input[1]! <= k.band, `${w}: the words' box is seen above the keyboard (${k.input.map(Math.round)})`);
+      assert.ok(k.font >= 16, `${w}: the words' box is 16 px, so a phone does not zoom the page into it`);
+      await js(`document.activeElement.blur()`);
+      await keyboard(0);
+      await sleep(200);
+      // A press elsewhere closes them and lets the wire go.
+      const empty = await js<Pt>(FREE_FIELD);
+      assert.ok(empty, `${w}: no empty Field`);
+      await tap(empty);
+      assert.equal(await js(PILL_OPEN), false, `${w}: a press elsewhere closes Wire settings`);
+      assert.equal(await js(SELECTED_WIRE), "", `${w}: and lets the wire go`);
+    }
+    // Zoomed out, a finger still finds a line 16 px away (the catch is a finger's width on the screen, not in the Field).
+    await openWires(390, 844, true, false, 0.45);
+    await tap(await ON_WIRE("w3", 0.5, 16));
+    assert.equal(await js(SELECTED_WIRE), "w3", "zoomed out, a press 16 px beside the wire selects it");
+  });
+
+  it("67. a mouse: the first click on a wire selects it, the second opens its settings beside it; a click elsewhere closes", async () => {
+    await openWires(1280, 800, false);
+    const at = await ON_WIRE("w3", 0.5);
+    await click(at);
+    assert.equal(await js(SELECTED_WIRE), "w3", "the first click selects the wire");
+    assert.equal(await js(PILL_OPEN), false, "the first click only selects");
+    await click(await ON_WIRE("w3", 0.5, 6));
+    await until(PILL_OPEN, "the second click opens Wire settings", () => page, 3000);
+    const r = await js<number[]>(`(() => { const p = document.getElementById("wire-pill").getBoundingClientRect(); return [p.left, p.top, p.right, p.bottom]; })()`);
+    assert.ok(r[0]! >= 0 && r[2]! <= 1280 && r[1]! >= 0 && r[3]! <= 800, `Wire settings are seen whole (${r.map(Math.round)})`);
+    assert.ok(Math.abs(r[0]! - at[0]) < 400, "beside the wire pressed");
+    await click(await js<Pt>(FREE_FIELD));
+    assert.equal(await js(PILL_OPEN), false, "a click elsewhere closes Wire settings");
+    assert.equal(await js(SELECTED_WIRE), "", "and lets the wire go");    // A double click on a wire is the same two presses: its settings, never a new Tink.
+    const n = await js<number>(`document.querySelectorAll(".field-card").length`);
+    const on = await ON_WIRE("w1", 0.5);
+    for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: on[0], y: on[1], button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount });
+    await sleep(500);
+    assert.deepEqual([await js(PILL_OPEN), await js(`document.getElementById("studio-popover").classList.contains("open")`), await js(`document.querySelectorAll(".field-card").length`)], [true, false, n], "a double click opens Wire settings and makes nothing");
+    // A finger's quick double tap: the same.
+    await openWires(390, 844, true);
+    const tw = await ON_WIRE("w1", 0.5);
+    for (let i = 0; i < 2; i++) {
+      await fingers("touchStart", [tw]);
+      await sleep(40);
+      await fingers("touchEnd", []);
+      await sleep(90);
+    }
+    await sleep(500);
+    assert.deepEqual([await js(PILL_OPEN), await js(`document.getElementById("studio-popover").classList.contains("open")`)], [true, false], "a quick double tap opens Wire settings, never a new Tink");
+  });
+
+  it("68. Show all labels: every wire shows its words or its kind, readable zoomed out and off the Tinks; kept for this thought in this browser; off shows the selected one only", async () => {
+    await openWires(390, 844, true);
+    assert.deepEqual((await js<Badge[]>(BADGES)).map((b) => b.id), [], "at rest no label shows");
+    await tap(await ON_WIRE("w2", 0.5));
+    assert.equal(await js(SELECTED_WIRE), "w2", "the first press selects");
+    await tap(await ON_WIRE("w2", 0.5));
+    await until(PILL_OPEN, "Wire settings");
+    const box = `document.getElementById("wire-all")`;
+    assert.equal(await js(`${box}.checked`), false, "Show all labels starts off");
+    await tap(await spot("#wire-all"));
+    assert.equal(await js(`${box}.checked`), true, "Show all labels is on");
+    await tap(await js<Pt>(FREE_FIELD));
+    let seen = await js<Badge[]>(BADGES);
+    assert.deepEqual(seen.map((b) => b.id).sort(), ["w1", "w2", "w3", "w4"], "every wire shows its label");
+    const text = Object.fromEntries(seen.map((b) => [b.id, b.text]));
+    assert.equal(text.w3, "because of this", "a wire with words shows its words");
+    assert.match(text.w1!, /^flow/, "a plain wire shows its kind");
+    assert.match(text.w2!, /^dep/, "a dep wire shows its kind");
+    // Zoomed out: the words keep a readable size on the screen and stay off the Tinks.
+    await setCamera(40, 200, 0.4);
+    await sleep(300);
+    seen = await js<Badge[]>(BADGES);
+    const cards = await js<number[][]>(`[...document.querySelectorAll(".field-card")].map((c) => { const r = c.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })`);
+    for (const b of seen) {
+      assert.ok(b.h >= 9.5, `${b.id}: its label is ${b.h.toFixed(1)} px high zoomed out`);
+      for (const c of cards) assert.ok(b.r[2]! <= c[0]! || b.r[0]! >= c[2]! || b.r[3]! <= c[1]! || b.r[1]! >= c[3]!, `${b.id}: its label covers a Tink (${b.r.map(Math.round)} on ${c.map(Math.round)})`);
+    }
+    // Kept for this thought, in this browser: a new page shows them all at once.
+    await openWires(390, 844, true, true);
+    assert.equal((await js<Badge[]>(BADGES)).length, 4, "Show all labels is kept for this thought");
+    // Off: the selected wire's label only.
+    await tap(await ON_WIRE("w4", 0.5));
+    await tap(await ON_WIRE("w4", 0.5));
+    await until(PILL_OPEN, "Wire settings again");
+    assert.equal(await js(`${box}.checked`), true, "the switch says on");
+    await tap(await spot("#wire-all"));
+    assert.deepEqual((await js<Badge[]>(BADGES)).map((b) => b.id), ["w4"], "off: only the selected wire's label");
+  });
+
+  it("69. a view link's reader: the second press opens Wire settings with Show all labels alone, kept in the reader's own browser", async () => {
+    await size(390, 844, true, 1);
+    frame = "";
+    await send("Page.navigate", { url: `${ORIGIN}/@tink/wires` });
+    await until(`document.querySelectorAll("[data-wire-id] .wire-hit").length === 4`, "the shared Field of wires", () => frame);
+    await sleep(900);
+    await setCamera(20, 140, 0.75, frame);
+    // The frame fills the page, so its points are the page's.
+    await tap(await ON_WIRE("w3", 0.5, 0, frame));
+    assert.equal(await js(PILL_OPEN, frame), false, "the first press only selects");
+    await tap(await ON_WIRE("w3", 0.5, 0, frame));
+    await until(PILL_OPEN, "Wire settings in the view", () => frame, 3000);
+    const shown = await js<string[]>(`[...document.querySelectorAll("#wire-pill input, #wire-pill button")].filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.id)`, frame);
+    assert.deepEqual(shown.filter((id) => id !== "wire-close-btn"), ["wire-all"], `a reader changes nothing but what they see (${shown})`);
+    await tap(await spot("#wire-all", frame));
+    assert.equal((await js<Badge[]>(BADGES, frame)).length, 4, "every label shows for the reader");
   });
 });

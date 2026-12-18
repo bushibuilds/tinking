@@ -1,0 +1,450 @@
+// The page's rare parts: the Keys sheet (`?`, More › Keyboard shortcuts, "All keys" at the foot of a Tink's menu),
+// a thought's Background sheet, and Add Apple Notes. The site's page carries them; the app's page does not (scripts/build.mjs swaps
+// this module for a stand-in and builds it as dist/rare.js, handed over like glb.js the first time one is opened).
+import { buildAppleNoteCardText, htmlToAppleNoteMarkdown, parseIcloudNoteUrl, type AppleNoteFull, type AppleNoteSummary } from "../engine/apple-notes-format.js";
+import type { FieldBackdrop } from "../types.js";
+import { clearable, h } from "./kit.js";
+
+const CSS = `dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}
+.keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}
+.keys-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 24px}
+.keys-g h3{grid-column:1/-1;margin:6px 0 4px;font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}
+.keys-r{display:flex;align-items:center;gap:10px;min-height:28px;font:500 12.5px var(--font-mono);color:var(--ink-soft)}
+.keys-top .keys-r{min-height:38px;font-size:14px;color:var(--ink)}
+.keys-r kbd{margin-left:auto;white-space:nowrap;font:500 11px var(--font-mono);color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:1px 6px}
+.keys-note,.menu-note{font:500 12px var(--font-mono);color:var(--text-muted)}
+.menu-backdrop{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px}
+.backdrop-swatches{display:grid;grid-template-columns:repeat(7,22px);gap:6px}
+.backdrop-swatch{width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--border-strong);cursor:pointer;background:var(--bg-canvas)}
+.backdrop-swatch.is-default{background:var(--field-bg)}
+.backdrop-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.backdrop-actions .menu-seg{padding:0}
+.fw-anote-picker-status{font-size:11.5px;color:var(--text-muted)}
+/* local app only */
+.fw-anote-picker-list{max-height:190px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);display:flex;flex-direction:column}
+.fw-anote-picker-row{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--border-subtle)}
+.fw-anote-picker-row:last-child{border-bottom:0}
+.fw-anote-picker-title{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fw-anote-picker-date{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);flex-shrink:0}
+/* end local app only */
+.fw-anote-paste-area{font-family:var(--font-mono);font-size:12px;line-height:1.45;resize:vertical}`;
+const css = () => document.getElementById("rare-css") || document.head.append(h("style", { id: "rare-css", text: CSS }));
+
+/** The sheet, opened once at a time. `mod` is ⌘ on a Mac and Ctrl elsewhere; `site` is tinking.app. */
+export function openKeys(mod: string, site: boolean): void {
+  if (document.querySelector("dialog.shortcuts")) return;
+  css();
+  const r = (what: string, keys: string) => h("div", { class: "keys-r" }, h("span", { text: what }), h("kbd", { text: keys }));
+  const g = (title: string, rows: Array<[string, string]>, cls = "keys-g") => h("div", { class: cls }, h("h3", { text: title }), ...rows.map(([a, b]) => r(a, b)));
+  const done = h("button", { type: "button", class: "btn", text: "Done" });
+  const dlg = h("dialog", { class: "fw-dialog shortcuts", "aria-labelledby": "keys-t" },
+    h("div", { class: "dialog-head" }, h("span", { id: "keys-t", text: "Keyboard shortcuts" }), done),
+    h("p", { class: "keys-note", text: "Every menu shows its key on the right. Right-click a Tink for its menu." }),
+    g("A selected Tink", [
+      ["Re-tink", "R"], ["Go deeper", "G"],
+      ["Wire it to another", "W"], ["Style", "S"],
+      ["Copy its link", `${mod} C`], ["Its menu", "Shift F10"],
+      ["Edit the selected Tink", "Enter"], ["Duplicate", `${mod} D`],
+    ], "keys-g keys-top"),
+    h("div", { class: "keys-cols" },
+      g("Make", [
+        ["New Tink", "N"], ["New Tink there", "Double-click"], ["Re-tink a Tink here", "P"], ["New chat", "C"],
+        ["Draw freehand", "D"], ["New box", "B"], ["Commands in a Tink", "/ on the first line"],
+        ["Save the Tink you are editing", `${mod} Enter`], ["Close without losing the draft", "Esc"],
+      ]),
+      g("Find and move", [
+        ["Search this thought and your others", `${mod} K or /`], ["Add a Tink to the selection", "Shift click"], ["Select an area", "Shift drag"],
+        ["Connect Tinks", "W"], ["Fit everything in view", "F"], ["Pan around", "Space + drag"],
+        ["Zoom in, out, 100%", `${mod} + / ${mod} − / ${mod} 0`], ["Move a selected drawing, or a Tink being placed", "Arrows (Shift: further)"],
+      ]),
+      g("Fix", [
+        ["Undo", `${mod} Z`], ["Redo", mod === "⌘" ? "⌘ Shift Z" : "Ctrl Shift Z or Ctrl Y"], ["Delete the selection", "Delete"],
+        ["Lock or unlock the selected Tink", "L"], ["Tidy spacing", "Shift T"], ["Lay everything out again", "Shift Alt T"],
+        ["A selected wire, pressed again: its settings", "Click"], ["Reverse the selected wire", "R"], [site ? "The menu, or leave a terminal" : "Leave a terminal", `${mod} .`], ["These shortcuts", "?"],
+      ]),
+    ));
+  done.addEventListener("click", () => dlg.close());
+  dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  done.focus();
+}
+
+/** What the Background sheet reads and does, from the app. */
+export interface Backdrops {
+  now(): FieldBackdrop | undefined;
+  set(b: string | FieldBackdrop | null): void;
+  pick(onDone?: () => void): void;
+  list: ReadonlyArray<{ color: string; label: string }>;
+  /** A GIF kept still for reduced motion. */
+  still(id: string | undefined): boolean;
+}
+
+/** A thought's Background: its colours, any colour, and a picture shown Fill, Fit, Framed or Tiled. */
+export function backdropRow(b: Backdrops, onDone?: () => void): HTMLElement {
+  css();
+  const bd = b.now();
+  const current = bd?.color ?? "";
+  const hasImg = Boolean(bd?.assetId);
+  // Its sheet's ‹ Background row names it: no second heading over the colours.
+  const row = h("div", { class: "menu-backdrop", role: "group", "aria-label": "Background of this thought" });
+  const swatches = h("div", { class: "backdrop-swatches" });
+  const press = (el: HTMLElement) => swatches.querySelectorAll(".backdrop-swatch").forEach((x) => x.setAttribute("aria-pressed", String(x === el)));
+  const none = h("button", { type: "button", class: "backdrop-swatch is-default", title: "Default", "aria-label": "Default backdrop", "aria-pressed": String(!current && !hasImg) });
+  none.addEventListener("click", () => { b.set(null); press(none); syncImgActions(); });
+  swatches.append(none);
+  for (const x of b.list) {
+    const sw = h("button", { type: "button", class: "backdrop-swatch", title: x.label, "aria-label": `${x.label} backdrop`, "aria-pressed": String(!hasImg && current === x.color) });
+    sw.style.background = x.color;
+    sw.addEventListener("click", () => { b.set(x.color); press(sw); syncImgActions(); });
+    swatches.append(sw);
+  }
+  const custom = h("input", { type: "color", class: "backdrop-custom", title: "Any solid colour", "aria-label": "Any solid colour", value: current || "#ebe6da" }) as HTMLInputElement;
+  custom.addEventListener("input", () => { b.set(custom.value); press(custom); syncImgActions(); });
+  swatches.append(custom);
+
+  const actions = h("div", { class: "backdrop-actions" });
+  const syncImgActions = () => {
+    actions.replaceChildren();
+    const curBd = b.now();
+    const up = h("button", { type: "button", class: "seg-btn", text: curBd?.assetId ? "Change image…" : "Upload image…" });
+    up.addEventListener("click", () => b.pick(onDone));
+    actions.append(up);
+    if (curBd?.assetId) {
+      const clr = h("button", { type: "button", class: "seg-btn", text: "Clear image" });
+      clr.addEventListener("click", () => {
+        b.set(null);
+        press(none);
+        syncImgActions();
+      });
+      actions.append(clr);
+      // How the picture is shown: Fill (cover), Fit, Framed, Tiled.
+      const fits = h("div", { class: "menu-seg", role: "group", "aria-label": "Show the picture" });
+      for (const [f, label] of [["cover", "Fill"], ["contain", "Fit"], ["framed", "Framed"], ["tiled", "Tiled"]] as const) {
+        const x = h("button", { type: "button", class: "seg-btn", text: label, "aria-pressed": String((curBd.fit ?? "cover") === f) });
+        x.addEventListener("click", () => {
+          b.set({ color: curBd.color, assetId: curBd.assetId, fit: f });
+          syncImgActions();
+        });
+        fits.append(x);
+      }
+      actions.append(fits);
+      if (b.still(curBd.assetId)) actions.append(h("p", { class: "menu-note", text: "Animated backgrounds stay still while your device asks for less motion." }));
+    }
+  };
+  syncImgActions();
+  row.append(swatches, actions);
+  return row;
+}
+
+/** What Apple Notes needs from the app: its server, where a new Tink goes, and its words. */
+export interface AppleApi {
+  /** An action on this thought (the field is the app's). */
+  call(o: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** Puts a Tink; resolves to its id (the new one's, when it had none). */
+  put(card: Record<string, unknown>): Promise<string | undefined>;
+  unfurl(url: string, cardId: string): void;
+  spot(w: number, h: number): { x: number; y: number };
+  toast(s: string): void;
+  err(e: unknown): string;
+  /** The local app, which can read the Mac's notes. */
+  local: boolean;
+  url(raw: string): string;
+  /** The dialog it was opened from goes. */
+  away(): void;
+}
+
+
+/** A Tink written as /notes <title>: filled from the Mac's note of that name, when there is one. */
+export async function hydrateAppleNote(a: AppleApi, cardId: string, query: string): Promise<void> {
+  try {
+    const reply = await a.call({ action: "get_apple_note", query });
+    const note = (reply?.note as AppleNoteFull | null | undefined) ?? null;
+    if (!note) return;
+    const meta = {
+      title: note.title,
+      folder: note.folder,
+      modifiedAt: note.modifiedAt,
+      noteId: note.id,
+    };
+    const nextText = buildAppleNoteCardText(meta, note.markdown);
+    await a.put({ id: cardId, text: nextText, meta: { appleNote: meta } });
+    a.toast(`Imported Apple Note "${note.title}"`);
+  } catch {
+    // keep typed note title as-is if macOS Notes is unavailable
+  }
+}
+
+async function placeImportedAppleNote(
+  a: AppleApi,
+  note: { title: string; markdown: string; folder?: string; modifiedAt?: string; id?: string },
+  editCardId?: string | null,
+  spot?: { x: number; y: number },
+): Promise<void> {
+  const meta = {
+    title: note.title || "Apple Note",
+    ...(note.folder ? { folder: note.folder } : {}),
+    ...(note.modifiedAt ? { modifiedAt: note.modifiedAt } : {}),
+    ...(note.id ? { noteId: note.id } : {}),
+  };
+  const cardText = buildAppleNoteCardText(meta, note.markdown);
+  const pos = spot ?? a.spot(340, 220);
+  await a.put(editCardId
+    ? { id: editCardId, text: cardText, meta: { appleNote: meta } }
+    : { text: cardText, x: pos.x, y: pos.y, w: 340, h: 200, color: "paper", meta: { appleNote: meta } });
+}
+
+
+/** Add Apple Notes: the Mac's notes to pick from (the local app), or pasted notes and iCloud links. */
+export function openAppleNotes(a: AppleApi, editCardId: string | null = null, spotOpt?: { x: number; y: number }): void {
+  a.away();
+  css();
+  document.getElementById("apple-notes-dialog")?.remove();
+
+  const dlg = document.createElement("dialog");
+  dlg.id = "apple-notes-dialog";
+  dlg.className = "fw-dialog";
+  dlg.setAttribute("aria-label", "Add Apple Notes");
+
+  const selectedIds = new Set<string>();
+  let searchTimer: number | null = null;
+
+  const closeBtn = h("button", { type: "button", class: "btn", "aria-label": "Close Apple Notes dialog", text: "✕" });
+  closeBtn.addEventListener("click", () => dlg.close());
+  const head = h("div", { class: "dialog-head" }, h("span", { text: "📝 Add Apple Notes" }), closeBtn);
+
+  const searchInput = h("input", {
+    type: "search",
+    class: "dialog-input",
+    placeholder: "Search your macOS Apple Notes by title…",
+    "aria-label": "Search Apple Notes",
+  }) as HTMLInputElement;
+
+  const statusLine = h("div", {
+    class: "fw-anote-picker-status",
+    text: "Loading your Apple Notes…",
+  });
+  const listWrap = h("div", { class: "fw-anote-picker-list" });
+  const importSelBtn = h("button", {
+    type: "button",
+    class: "btn primary hidden",
+    text: "Import selected",
+  }) as HTMLButtonElement;
+
+  const updateSelBtn = () => {
+    if (selectedIds.size > 0) {
+      importSelBtn.classList.remove("hidden");
+      importSelBtn.textContent = `Import ${selectedIds.size} selected note${selectedIds.size === 1 ? "" : "s"}`;
+    } else {
+      importSelBtn.classList.add("hidden");
+    }
+  };
+
+  const importOneById = async (noteId: string, targetEditId?: string | null, offsetIdx = 0) => {
+    const reply = await a.call({ action: "get_apple_note", query: noteId });
+    const full = (reply?.note as AppleNoteFull | null | undefined) ?? null;
+    if (!full) {
+      a.toast("Could not read that Apple Note");
+      return false;
+    }
+    const baseSpot = spotOpt ?? a.spot(340, 220);
+    const spot = offsetIdx === 0 ? baseSpot : { x: baseSpot.x + (offsetIdx % 3) * 364, y: baseSpot.y + Math.floor(offsetIdx / 3) * 250 };
+    await placeImportedAppleNote(a, full, offsetIdx === 0 ? targetEditId : null, spot);
+    return true;
+  };
+
+  importSelBtn.addEventListener("click", () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    importSelBtn.disabled = true;
+    importSelBtn.textContent = "Importing…";
+    void (async () => {
+      let okCount = 0;
+      for (let i = 0; i < ids.length; i++) {
+        if (await importOneById(ids[i]!, i === 0 ? editCardId : null, i)) okCount++;
+      }
+      dlg.close();
+      if (okCount > 0) a.toast(`Added ${okCount} Apple Note${okCount === 1 ? "" : "s"} here`);
+    })();
+  });
+
+  const loadList = async (q: string) => {
+    // Only the local app can read the Mac's notes; the site build (always "browser") leaves the list out.
+    if (!a.local) {
+      statusLine.textContent =
+        "Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx -y https://tinking.app/tinking.tgz web` on Mac to browse Apple Notes directly).";
+      listWrap.classList.add("hidden");
+      searchInput.classList.add("hidden");
+      return;
+    }
+    statusLine.textContent = q ? `Searching Apple Notes for "${q}"…` : "Reading Apple Notes…";
+    try {
+      const reply = await a.call({ action: "list_apple_notes", query: q, limit: 40 });
+      const supported = Boolean(reply?.supported);
+      const notes = Array.isArray(reply?.notes) ? (reply.notes as AppleNoteSummary[]) : [];
+      const errMsg = typeof reply?.error === "string" ? reply.error : "";
+      listWrap.replaceChildren();
+      if (!supported) {
+        statusLine.textContent = errMsg || "Paste copied Apple Notes text or an iCloud Note link below.";
+        listWrap.classList.add("hidden");
+        searchInput.classList.add("hidden");
+        return;
+      }
+      if (errMsg) {
+        statusLine.textContent = errMsg;
+        listWrap.classList.add("hidden");
+        return;
+      }
+      listWrap.classList.remove("hidden");
+      statusLine.textContent =
+        notes.length === 0
+          ? q
+            ? `No Apple Notes matched "${q}".`
+            : "No notes found in Apple Notes."
+          : `${notes.length} recent Apple Note${notes.length === 1 ? "" : "s"} — click + Add or select several`;
+      for (const n of notes) {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = selectedIds.has(n.id);
+        cb.addEventListener("change", () => {
+          if (cb.checked) selectedIds.add(n.id);
+          else selectedIds.delete(n.id);
+          updateSelBtn();
+        });
+        const dateLabel = n.modifiedAt
+          ? new Date(n.modifiedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+          : "";
+        const addBtn = h("button", {
+          type: "button",
+          class: "mini-btn",
+          text: "+ Add",
+        }) as HTMLButtonElement;
+        addBtn.addEventListener("click", () => {
+          addBtn.disabled = true;
+          addBtn.textContent = "Adding…";
+          void importOneById(n.id, editCardId, 0).then((ok) => {
+            if (ok) {
+              dlg.close();
+              a.toast(`Added "${n.title}" from Apple Notes`);
+            } else {
+              addBtn.disabled = false;
+              addBtn.textContent = "+ Add";
+            }
+          });
+        });
+        const row = h(
+          "div",
+          { class: "fw-anote-picker-row" },
+          cb,
+          h("span", { class: "fw-anote-picker-title", title: n.title, text: n.title }),
+          h("span", { class: "fw-anote-picker-date", text: dateLabel }),
+          addBtn,
+        );
+        listWrap.appendChild(row);
+      }
+    } catch (err) {
+      statusLine.textContent = `Could not query Apple Notes (${a.err(err)}). Paste below instead.`;
+      listWrap.classList.add("hidden");
+    }
+  };
+
+  searchInput.addEventListener("input", () => {
+    if (searchTimer !== null) window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => void loadList(searchInput.value.trim()), 160);
+  });
+
+  const pasteTitle = h("input", {
+    type: "text",
+    class: "dialog-input",
+    placeholder: "Note title (optional — auto-detected from first line or iCloud link)",
+    "aria-label": "Apple Note title",
+  }) as HTMLInputElement;
+
+  const pasteArea = h("textarea", {
+    class: "dialog-input fw-anote-paste-area",
+    rows: "5",
+    placeholder: "Paste directly from Apple Notes (preserves headings, checklists & tables) or paste an icloud.com/notes/... link",
+    "aria-label": "Paste Apple Note content or iCloud Note link",
+  }) as HTMLTextAreaElement;
+
+  pasteArea.addEventListener("paste", (ev) => {
+    const html = ev.clipboardData?.getData("text/html") || "";
+    const plain = (ev.clipboardData?.getData("text/plain") || "").trim();
+    if (!html || parseIcloudNoteUrl(plain)) return;
+    if (/<(?:h[1-6]|ul|ol|li|table|b|strong|i|em|input)\b/i.test(html) || /[☑☐✓]/.test(plain)) {
+      ev.preventDefault();
+      const converted = htmlToAppleNoteMarkdown(html, pasteTitle.value.trim() || "");
+      if (!pasteTitle.value.trim() && converted.title && converted.title !== "Apple Note") {
+        pasteTitle.value = converted.title;
+      }
+      pasteArea.value = converted.markdown || plain;
+    }
+  });
+
+  const submitPasteBtn = h("button", {
+    type: "button",
+    class: "btn primary",
+    text: "Add Apple Note Tink",
+  }) as HTMLButtonElement;
+
+  submitPasteBtn.addEventListener("click", () => {
+    const rawBody = pasteArea.value.trim();
+    const rawTitle = pasteTitle.value.trim();
+    if (!rawBody && !rawTitle) {
+      pasteArea.focus();
+      return;
+    }
+    const maybeUrl = a.url(rawBody.split(/\s+/)[0] || "");
+    const icloud = rawBody.split(/\r?\n/).length === 1 ? parseIcloudNoteUrl(maybeUrl) : null;
+    if (icloud) {
+      const pos = spotOpt ?? a.spot(340, 200);
+      void a.put(editCardId ? { id: editCardId, text: icloud.url } : { text: icloud.url, x: pos.x, y: pos.y, w: 340, h: 180, color: "paper" })
+        .then((id) => id && a.unfurl(icloud.url, id));
+      dlg.close();
+      a.toast("Added shared iCloud Apple Note");
+      return;
+    }
+    let title = rawTitle;
+    let body = rawBody;
+    if (!title) {
+      const lines = rawBody.split(/\r?\n/);
+      title = (lines[0] || "Apple Note").replace(/^#+\s*/, "").replace(/^\*\*|\*\*$/g, "").trim().slice(0, 90) || "Apple Note";
+      body = lines.slice(1).join("\n").trim();
+    }
+    void placeImportedAppleNote(a, { title, markdown: body, folder: "Notes" }, editCardId, spotOpt).then(() => {
+      dlg.close();
+      a.toast(`Added Apple Note "${title}"`);
+    });
+  });
+
+  const body = h(
+    "div",
+    { class: "dialog-body" },
+    h(
+      "div",
+      { class: "dialog-section" },
+      h("div", {
+        style: "display:flex;align-items:center;justify-content:space-between;gap:8px",
+      }, h("span", { class: "dialog-label", text: "From macOS Apple Notes" }), importSelBtn),
+      clearable(searchInput as HTMLInputElement),
+      statusLine,
+      listWrap,
+    ),
+    h(
+      "div",
+      { class: "dialog-section" },
+      h("span", { class: "dialog-label", text: "Or paste from Apple Notes / iCloud Note link" }),
+      pasteTitle,
+      pasteArea,
+      h("div", { style: "display:flex;justify-content:flex-end;gap:8px" }, submitPasteBtn),
+    ),
+  );
+
+  dlg.append(head, body);
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  void loadList("");
+}
+

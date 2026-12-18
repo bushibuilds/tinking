@@ -127,7 +127,7 @@ const cardAt = (text: string) => js<Pt>(`(() => { const c = [...document.querySe
 /** What a bar shows: the words of its buttons that are seen, in order, an off one marked. */
 const shown = (sel: string) => js<string[]>(`[...document.querySelectorAll(${JSON.stringify(sel)} + " button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => (b.getAttribute("aria-label") === "More" ? "⋯" : b.hasAttribute("data-tinking-avatar") ? "avatar" : b.textContent.trim()) + (b.getAttribute("aria-disabled") === "true" ? " (off)" : ""))`);
 const MENU = `[...document.querySelectorAll("body > .menu > *")].map((e) => e.classList.contains("menu-sep") ? "—" : e.classList.contains("more-stats") ? "stats" : e.getAttribute("aria-label") || e.textContent.trim())`;
-const focused = () => js<string>(`(() => { const e = document.activeElement; const bar = e.closest("#pill-top-left, #phone-dock, #phone-types, #pill-bottom-right, #canvas-viewport"); return (bar ? bar.id : e.tagName) + ":" + (e.getAttribute("aria-label") === "More" ? "⋯" : e.hasAttribute("data-tinking-avatar") ? "avatar" : e.textContent.trim()); })()`);
+const focused = () => js<string>(`(() => { const e = document.activeElement; const bar = e.closest("#pill-top-left, #phone-dock, #phone-types, #pill-bottom-right, #canvas-viewport"); return (bar ? bar.id : e.tagName) + ":" + (e.getAttribute("aria-label") === "More" ? "⋯" : e.hasAttribute("data-tinking-avatar") ? "avatar" : e.id === "search-input" ? "Search" : e.textContent.trim()); })()`);
 
 async function openApp(width: number, height: number, slug = "notes", { phone = false, dark = false, theme = "" } = {}): Promise<void> {
   const old = pageTarget;
@@ -193,17 +193,17 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it("1. the top bar (DESIGN-17 section 4): the avatar, the thought's face ▾, then Search pushed right; each its own pill, 44 px", async () => {
+  it("1. the top bar (DESIGN-17 section 4): the avatar, the thought's face ▾, then the Search input pushed right; each its own pill, 44 px", async () => {
     for (const [w, h] of SIZES) {
       await openApp(w, h);
       await until(`!!document.querySelector("[data-tinking-avatar]")`, "the avatar (chrome.ts)");
-      assert.deepEqual(await shown("#pill-top-left"), ["avatar", "Alpha note▾", "Search"], `the top bar (${w}x${h})`);
+      assert.deepEqual(await shown("#pill-top-left"), ["avatar", "Alpha note▾"], `the top bar (${w}x${h})`);
       const g = await js<{ bar: number[]; heights: number[]; field: number; search: number; parts: string[][]; dock: string[] }>(`(() => {
         const r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); };
         const bar = document.getElementById("pill-top-left"), dock = document.getElementById("phone-dock");
         const st = (e) => { const s = getComputedStyle(e); return [s.borderTopWidth, s.backgroundColor, s.backdropFilter]; };
         const bs = [...bar.querySelectorAll("button")].filter((b) => b.offsetWidth);
-        return { bar: r(bar), heights: bs.map((b) => Math.round(b.getBoundingClientRect().height)), field: r(document.getElementById("btn-field"))[2], search: r(document.getElementById("btn-search"))[0], parts: [document.getElementById("btn-field"), document.getElementById("btn-search")].map(st), dock: st(dock) };
+        return { bar: r(bar), heights: bs.map((b) => Math.round(b.getBoundingClientRect().height)), field: r(document.getElementById("btn-field"))[2], search: r(document.getElementById("search"))[0], parts: [document.getElementById("btn-field"), document.querySelector("#search .srch")].map(st), dock: st(dock) };
       })()`);
       assert.deepEqual([g.bar[0], g.bar[2]], [10, w - 10], "across the top");
       for (const hh of g.heights) assert.equal(hh, 44, "a top bar button is 44 px high");
@@ -216,21 +216,17 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
     }
   });
 
-  it("2. the dock: Create, Run, Undo, Redo, Tidy, More; Create's kinds above it make one and open its editor; a selection gets its actions and the dock comes back", async () => {
+  it("2. the dock: Create, Undo, Redo, More (no Run where nothing can run); Create's kinds above it make one and open its editor; the dock stays put with one Tink selected", async () => {
     for (const [w, h] of SIZES) {
       await openApp(w, h);
-      assert.deepEqual(await shown("#phone-dock"), ["Create", "Run (off)", "Undo", "Redo (off)", "Tidy", "More"], `the dock (${w}x${h})`);
+      assert.deepEqual(await shown("#phone-dock"), ["Create", "Undo", "Redo (off)", "More"], `the dock (${w}x${h})`);
       const d = await js<{ x: number; primary: boolean; heights: number[]; titles: string[] }>(`(() => { const d = document.getElementById("phone-dock"); const r = d.getBoundingClientRect(); const bs = [...d.querySelectorAll("button")].filter((b) => b.offsetWidth); return { x: Math.round(r.left + r.width / 2), primary: bs[0].classList.contains("primary"), heights: bs.map((b) => Math.round(b.getBoundingClientRect().height)), titles: bs.map((b) => b.title) }; })()`);
       assert.ok(Math.abs(d.x - w / 2) <= 1, "at the bottom centre");
       assert.ok(d.primary, "Create is the primary button");
       // The Collective's dock: its buttons are 42 px at a desk too.
       for (const hh of d.heights) assert.ok(hh >= 40 && hh <= 44, `a dock button is ${hh} px high`);
       assert.match(d.titles[0]!, /\(N for a Tink\)/, "Create says its key");
-      assert.match(d.titles[2]!, /(⌘|Ctrl) Z/, "Undo says its key, Ctrl off a Mac");
-      assert.match(d.titles[4]!, /Shift T/, "Tidy says its key");
-      // Run is off when nothing can run, and says why.
-      await click(await spotText("#phone-dock", "Run"));
-      await until(`document.getElementById("toast").textContent.includes("Nothing here can run")`, "why Run is off");
+      assert.match(d.titles[1]!, /(⌘|Ctrl) Z/, "Undo says its key, Ctrl off a Mac");
       // Create: the kinds row; Tink makes one where the mouse last was and opens its editor.
       await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 140, y: h - 260 });
       await click(await spotText("#phone-dock", "Create"));
@@ -250,24 +246,117 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
       assert.equal(await js(`document.querySelector("#phone-hint span").textContent`), "Drag to draw a box");
       await click(await spotText("#phone-hint", "Cancel"));
       assert.equal(await js(`document.getElementById("canvas-viewport").classList.contains("mode-box")`), false, "Cancel stops it");
-      // A selection: its actions in the same places; a click on the Field brings the dock back.
+      // One Tink: its acts are on its own bar (test 2c); the dock keeps the Field's. Two: what acts on several.
       await click(await cardAt("Alpha note"));
-      assert.deepEqual(await shown("#phone-dock"), ["Edit", "Run (off)", "Style", "Wire", "Delete", "More"], "one Tink");
+      assert.deepEqual(await shown("#phone-dock"), ["Create", "Undo", "Redo (off)", "More"], "one Tink: the dock stays");
       await click(await cardAt("Beta note"), true);
-      assert.deepEqual(await shown("#phone-dock"), ["Edit (off)", "Run (off)", "Colour", "Wire (off)", "Delete", "More"], "two Tinks");
+      assert.deepEqual(await shown("#phone-dock"), ["Colour", "Delete", "More"], "two Tinks: no Run where none can run");
+      assert.equal(await js(`document.getElementById("phone-row").hidden`), true, "no Tink's bar over two");
       await click(await spotText("#phone-dock", "Colour"));
       assert.equal(await js(`getComputedStyle(document.getElementById("phone-colors")).display`), "flex", "Colour opens the colours");
       await click([w - 30, h / 2]);
-      assert.deepEqual(await shown("#phone-dock"), ["Create", "Run (off)", "Undo", "Redo (off)", "Tidy", "More"], "the dock is back");
+      assert.deepEqual(await shown("#phone-dock"), ["Create", "Undo", "Redo (off)", "More"], "the dock is back");
     }
   });
 
   it("2b. Run is on where something can run; double click on the Field still makes a Tink where clicked", async () => {
     await openApp(1280, 800, "runs");
-    assert.deepEqual((await shown("#phone-dock")).slice(0, 2), ["Create", "Run"], "Run is on");
+    assert.deepEqual((await shown("#phone-dock")).slice(0, 2), ["Create", "Run"], "Run is there, on");
+    // Never an off Run on a Tink's bar: where it can run, Run comes first (here the table waits to be adopted).
+    await click(await cardAt("item,qty"));
+    const t = await shown("#phone-row");
+    assert.ok(!t.some((x) => x.endsWith("(off)")) && t.indexOf("Run") <= 0, `the table's bar: ${t}`);
+    await click(await cardAt("Alpha note"));
+    assert.deepEqual(await shown("#phone-row"), ["Re-tink", "Deeper", "Wire", "Style", "⋯"], "a note: no Run");
+    await click([1200, 700]);
     await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 900, y: 500 });
     for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: 900, y: 500, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount });
     await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor from a double click");
+  });
+
+  it("2c. the selected Tink's bar and its menu: Re-tink, Deeper, Wire, Style, ⋯ on the Tink, never on its words; right click, Shift F10 and the keys give the same acts", async () => {
+    const bar = () => js<{ hidden: boolean; over: boolean; inside: boolean; role: string; label: string; names: string[] }>(`(() => {
+      const r = document.getElementById("phone-row"), t = document.querySelector(".field-card.selected");
+      const a = r.getBoundingClientRect(), b = t.getBoundingClientRect();
+      return { hidden: r.hidden, over: !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom),
+        inside: a.left >= 0 && a.top >= 0 && a.right <= innerWidth && a.bottom <= innerHeight, role: r.getAttribute("role"), label: r.getAttribute("aria-label"),
+        names: [...r.querySelectorAll("button")].filter((x) => x.offsetWidth).map((x) => x.getAttribute("aria-label") || x.textContent.trim()) };
+    })()`);
+    const menu = () => js<{ role: string; items: string[]; keys: string[]; focus: string }>(`(() => { const m = document.querySelector("body > .menu"); return m && { role: m.getAttribute("role"), items: [...m.querySelectorAll(".menu-row")].map((e) => (e.getAttribute("role") === "menuitem" ? "" : "!") + (e.getAttribute("aria-label") || e.textContent.trim())), keys: [...m.querySelectorAll(".menu-row")].map((e) => e.dataset.key || ""), focus: document.activeElement.getAttribute("aria-label") || document.activeElement.textContent.trim() }; })()`);
+    const right = async (at: Pt) => {
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1 });
+      await sleep(250);
+    };
+    for (const [w, h] of SIZES) {
+      await openApp(w, h);
+      await click(await cardAt("Gamma note"));
+      const b = await bar();
+      assert.equal(b.hidden, false, `the bar shows on a selected Tink (${w}x${h})`);
+      assert.deepEqual(b.names, ["Re-tink", "Go deeper", "Wire", "Style", "More for this Tink"], "the four core acts in order, then ⋯, each with its name");
+      assert.deepEqual([b.role, b.label], ["toolbar", "This Tink"], "a toolbar a screen reader names");
+      assert.equal(b.over, false, "never over the Tink");
+      assert.ok(b.inside, "on the screen");
+      // Re-tink from the bar: the Re-tink choice opens (here the browser app's own).
+      await click(await spotText("#phone-row", "Re-tink"));
+      await until(`!!document.querySelector("dialog[open]")`, "Re-tink from the bar");
+      await key("Escape");
+      // The keyboard reaches the bar: Tab from the Field goes to its first act; Escape goes back.
+      await js(`document.getElementById("canvas-viewport").focus()`);
+      await key("Tab");
+      assert.equal(await focused(), "BUTTON:Re-tink", "Tab from the Field: the bar's first act");
+      await key("ArrowRight");
+      assert.equal(await js(`document.activeElement.getAttribute("aria-label")`), "Go deeper", "the arrows go along it");
+      await key("Escape");
+      assert.equal(await js(`document.activeElement.id`), "canvas-viewport", "Escape: back to the Field, the Tink still selected");
+      // R: the same Re-tink, by its key.
+      await send("Input.dispatchKeyEvent", { type: "keyDown", key: "r", code: "KeyR", windowsVirtualKeyCode: 82, text: "r" });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", key: "r", code: "KeyR", windowsVirtualKeyCode: 82 });
+      await until(`!!document.querySelector("dialog[open]")`, "R re-tinks");
+      await key("Escape");
+      // S: Style, by its key.
+      await send("Input.dispatchKeyEvent", { type: "keyDown", key: "s", code: "KeyS", windowsVirtualKeyCode: 83, text: "s" });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", key: "s", code: "KeyS", windowsVirtualKeyCode: 83 });
+      await until(`!document.getElementById("style-sheet").hidden`, "S opens Style");
+      await key("Escape");
+      await until(`document.getElementById("style-sheet").hidden`, "Escape closes Style");
+      // Right click on a Tink: its menu where the pointer is, the same acts first, each a menuitem with its key.
+      const at = await cardAt("Beta note");
+      await right(at);
+      const m = await menu();
+      assert.ok(m, "a right click opens the Tink's menu");
+      assert.equal(m.role, "menu");
+      assert.deepEqual(m.items.slice(0, 4), ["Re-tink", "Go deeper", "Wire", "Style"], `the core first: ${m.items}`);
+      assert.deepEqual(m.items.slice(4), ["Edit", "Copy link", "Duplicate", "More ›", "Delete", "All keys"], "then the frequent, More ›, Delete, the keys");
+      assert.deepEqual(m.keys.slice(0, 4), ["R", "G", "W", "S"], "each act shows its key");
+      assert.equal(m.focus, "Re-tink", "the focus on its first act");
+      const pos = await js<number[]>(`(() => { const r = document.querySelector("body > .menu").getBoundingClientRect(); return [r.left, r.top]; })()`);
+      assert.ok(Math.abs(pos[0]! - at[0]) <= 2 && Math.abs(pos[1]! - at[1]) <= 2, `at the pointer (${pos} vs ${at})`);
+      assert.equal(await js(`document.getElementById("phone-row").hidden`), true, "the bar stands aside while the menu is open");
+      assert.ok((await js<string>(`document.querySelector(".field-card.selected").textContent`)).includes("Beta note"), "the right-clicked Tink is the selected one");
+      // More ›: the rare rows in the menu's place, ‹ Back.
+      await js(`[...document.querySelectorAll("body > .menu .menu-row")].find((e) => e.textContent.trim() === "More ›").click()`);
+      const rare = await menu();
+      assert.deepEqual(rare.items, ["‹ Back", "Make this the anchor", "Lock", "Add a file or link"], "the rare rows");
+      await key("Escape");
+      assert.equal(await js(`document.activeElement.id`), "canvas-viewport", "Escape: the focus back to the Field");
+      // Shift F10: the same menu from the keyboard.
+      await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "F10", code: "F10", windowsVirtualKeyCode: 121, modifiers: 8 });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", key: "F10", code: "F10", windowsVirtualKeyCode: 121, modifiers: 8 });
+      await until(`document.querySelector("body > .menu")?.getAttribute("role") === "menu"`, "Shift F10 opens the menu");
+      assert.equal((await menu()).focus, "Re-tink");
+      await key("Escape");
+      // Right click on the Field: the menu of that spot.
+      await right([w - 120, h / 2]);
+      assert.deepEqual((await menu()).items.map((x) => x.replace(/^!/, "")), ["New Tink here", "Paste here"], "the Field's menu");
+      await key("Escape");
+      // From the bar's ⋯: the rest, the core being in sight.
+      await click(await cardAt("Gamma note"));
+      await click(await spotText("#phone-row", "⋯"));
+      assert.deepEqual((await menu()).items, ["Edit", "Copy link", "Duplicate", "More ›", "Delete"], "the bar's ⋯: no core row again");
+      await key("Escape");
+    }
+    assert.deepEqual(errors, [], "no page errors");
   });
 
   it("3. zoom is a small cluster at the bottom right; the counts are More's first line", async () => {
@@ -294,7 +383,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
     await until(`!!document.querySelector("body > .menu")`, "a desk's More");
     const desk = await js<string[]>(MENU);
     assert.deepEqual(phone, ["stats", "Redo", "Tidy", "Fit everything"], "a phone's More (the browser app)");
-    assert.deepEqual(desk, ["stats", "Keyboard shortcuts"], "a desk's More (the browser app)");
+    assert.deepEqual(desk, ["stats", "Tidy", "Keyboard shortcuts"], "a desk's More (the browser app): Tidy is here, not in the dock");
     for (const r of ["Chat", "File or link", "Voice note", "Sketch", "Box", "Theme", "Connect AI", "Docs", "Background"]) assert.ok(!desk.includes(r) && !phone.includes(r), `${r} has its one place elsewhere`);
     await key("Escape");
   });
@@ -316,7 +405,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
       assert.notEqual(ring, "none", "a focus ring");
       await js(`document.querySelector("#phone-dock button").focus()`);
       await key("ArrowRight");
-      assert.equal(await focused(), "phone-dock:Run", "→ goes along the dock");
+      assert.equal(await focused(), "phone-dock:Undo", "→ goes along the dock");
       await key("ArrowLeft");
       await key("ArrowLeft");
       assert.equal(await focused(), "phone-dock:More", "← comes round");

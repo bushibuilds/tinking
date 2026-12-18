@@ -176,7 +176,7 @@ button.btn:disabled{opacity:0.48;cursor:default}
 /* The lines and the ink are each one screen-sized picture at a fixed scale (frameVectorLayers in app.ts). */
 #wire-layer{position:absolute;top:0;left:0;transform-origin:0 0;overflow:hidden;pointer-events:none;z-index:12;will-change:transform}
 /* The wide strip that catches the hand, and the glow, are not drawn until needed: hidden things cost nothing. */
-#wire-layer .wire-hit{fill:none;stroke:transparent;stroke-width:24;cursor:pointer;pointer-events:stroke;visibility:hidden}
+#wire-layer .wire-hit{fill:none;stroke:transparent;stroke-width:24;cursor:pointer;pointer-events:stroke;visibility:hidden;vector-effect:non-scaling-stroke}
 #wire-layer .wire-arrow{pointer-events:none}
 #wire-layer .wire-halo{fill:none;stroke:var(--accent);stroke-width:13;stroke-linecap:round;visibility:hidden;pointer-events:none}
 #wire-layer .wire-group:hover .wire-halo{visibility:visible;opacity:0.1}
@@ -192,7 +192,10 @@ button.btn:disabled{opacity:0.48;cursor:default}
 #wire-layer .wire-group.is-far{display:none}
 .far-mark{display:block;width:fit-content;margin:0 10px 8px auto;padding:1px 7px;border-radius:999px;border:1px solid var(--border-subtle);background:var(--bg-subtle);color:var(--text-secondary);font:inherit;font-size:11px;line-height:16px;cursor:pointer}
 .far-mark:hover,.far-mark[aria-pressed="true"]{color:var(--text-primary);border-color:var(--border-strong)}
-#wire-layer .wire-group:not(.selected) .wire-badge-group{visibility:hidden}
+#wire-layer:not(.all) .wire-group:not(.selected) .wire-badge-group{visibility:hidden}
+#wire-layer .wire-badge-group>*{transform:scale(var(--bz,1))}
+#wire-layer.all .wire-group:not(.selected,:hover) .wire-badge-bg{fill:var(--bg-elevated);stroke:var(--wc)}
+#wire-layer.all .wire-group:not(.selected,:hover) .wire-badge-text{fill:var(--text-primary)}
 /* A label is a pill of the line's own colour. */
 #wire-layer .wire-badge-bg{fill:var(--wc);stroke:var(--border-strong);stroke-width:1}
 #wire-layer .wire-group:hover .wire-badge-bg,#wire-layer .wire-group.selected .wire-badge-bg{stroke:var(--text-primary);stroke-width:2}
@@ -638,14 +641,6 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .fw-glb-stage{position:relative;width:100%;aspect-ratio:5/4;height:auto;min-height:150px;background:transparent!important;cursor:grab}
 .field-card.user-resized-h .fw-glb-card,.field-card.user-resized-h .fw-glb-stage{aspect-ratio:auto;flex:1;height:100%;min-height:110px}
 .fw-glb-stage:active{cursor:grabbing}
-.fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;filter:drop-shadow(0 10px 16px rgba(0,0,0,0.2))}
-:root[data-theme="dark"] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,0.55))}
-.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity 0.14s ease;z-index:4}
-.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud{opacity:1}
-.fw-glb-badge{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,0.74);color:#f6f5f0;backdrop-filter:blur(4px);cursor:grab;user-select:none}
-.fw-glb-badge:active{cursor:grabbing}
-.fw-glb-spin-btn{pointer-events:auto;border:1px solid rgba(255,255,255,0.22);background:rgba(24,24,22,0.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}
-.fw-glb-spin-btn.active{background:var(--accent);border-color:var(--accent)}
 .fw-glb-status{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--text-muted);pointer-events:none;padding:12px;text-align:center}
 #sketch-toolbar{position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:56;display:none;align-items:center;gap:7px;padding:6px 10px;border-radius:999px;background:var(--chrome-bg);border:1px solid var(--chrome-border);backdrop-filter:blur(12px);max-width:calc(100vw - 24px);flex-wrap:wrap;justify-content:center}
 #sketch-toolbar.open{display:flex}
@@ -716,15 +711,6 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .fw-anote-body{border:0!important;border-radius:0!important;background:transparent!important;padding:9px 11px}
 .fw-anote-title{font-size:14.5px;font-weight:750;line-height:1.3;color:var(--text-primary);margin-bottom:5px}
 .fw-anote-prose{font-size:12.5px;line-height:1.55;color:var(--text-secondary);white-space:pre-wrap}
-.fw-anote-picker-status{font-size:11.5px;color:var(--text-muted)}
-/* local app only */
-.fw-anote-picker-list{max-height:190px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);display:flex;flex-direction:column}
-.fw-anote-picker-row{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--border-subtle)}
-.fw-anote-picker-row:last-child{border-bottom:0}
-.fw-anote-picker-title{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fw-anote-picker-date{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);flex-shrink:0}
-/* end local app only */
-.fw-anote-paste-area{font-family:var(--font-mono);font-size:12px;line-height:1.45;resize:vertical}
 .fw-unfurl-card{display:flex;flex-direction:column;gap:4px;padding:7px 8px}
 .fw-unfurl-thumb{width:100%;max-height:120px;object-fit:cover;border-radius:6px;margin-bottom:3px;cursor:zoom-in}
 .fw-unfurl-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
@@ -840,6 +826,9 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 .wire-label-input{width:100%;padding:6px 8px;border-radius:7px;border:1.5px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font-family:var(--font-mono);font-size:12px;outline:none;user-select:text}
 .wire-label-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .wire-pill-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:2px}
+.wire-all{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-primary);cursor:pointer}
+.wire-all input{width:16px;height:16px;margin:0;accent-color:var(--ink)}
+#wire-pill.ro>:not(.wire-pill-head,.wire-all){display:none}
 dialog.fw-dialog{margin:auto;padding:0;border:1px solid var(--chrome-border);border-radius:18px;background:var(--void);color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,0.55);max-width:min(520px, calc(100vw - 24px));width:100%;overflow:hidden auto}
 dialog.fw-dialog::backdrop{background:rgba(0,0,0,0.64);backdrop-filter:blur(5px)}
 .dialog-head{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid var(--rule);font:700 13px/1.2 var(--font-mono);position:sticky;top:0;z-index:2;background:inherit}
@@ -934,8 +923,6 @@ button.btn.danger-solid{background:#b91c1c;border-color:#b91c1c;color:#fff}
 .pop-list{margin:0;padding:0 0 0 16px;max-height:170px;overflow:auto;color:var(--text-secondary);align-self:stretch}
 .pop-more{list-style:none;margin-left:-16px;color:var(--text-muted)}
 .pop-choices{padding:0}
-dialog.palette{margin:11vh auto auto;max-width:min(560px, calc(100vw - 24px))}
-.palette-input{width:100%;padding:13px 16px;border:0;border-bottom:1px solid var(--rule);background:transparent;color:var(--ink);font:500 14px var(--font-mono);outline:none;user-select:text}
 .palette-list{max-height:56vh;overflow:auto;padding:6px}
 .palette-section{padding:8px 10px 3px;font:700 10px var(--font-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted)}
 .palette-row{display:flex;align-items:center;gap:10px;min-height:40px;padding:8px 10px;border-radius:9px;font-size:12.5px;cursor:pointer}
@@ -943,19 +930,12 @@ dialog.palette{margin:11vh auto auto;max-width:min(560px, calc(100vw - 24px))}
 .palette-row.active{background:var(--chrome-hover)}
 .palette-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .palette-sub{font-size:11.5px;color:var(--text-muted);white-space:nowrap}
-.palette-face{width:28px;height:28px;border-radius:6px;object-fit:cover;flex-shrink:0}
 /* Search shows Tinks as they look (miniFace in app.ts), the words searched for marked; the Field stays seen. */
 .pal-mini{position:relative;width:56px;height:42px;flex:none;overflow:hidden;border-radius:6px;background:var(--chrome-hover)}
 .pal-mini>.field-card{pointer-events:none}
 .pal-mini .tk-face-p,.pal-mini .tk-face-m{width:56px;height:42px}
 .pal-mini .tk-face-w{white-space:normal;font-size:8px;padding:3px}
 .palette-row mark{background:none;color:inherit;font-weight:700;text-decoration:underline}
-dialog.palette:not(.shortcuts)::backdrop{background:none;backdrop-filter:none}
-html.phone dialog.palette{margin:auto auto 8px;width:calc(100vw - 16px)}
-/* The box at the foot, on the keyboard: it never moves under a finger while the results grow above it. */
-html.phone dialog.palette[open]{display:flex;flex-direction:column-reverse}
-html.phone .palette-input{border-bottom:0}
-html.phone .palette-list{max-height:calc(var(--vvh,100vh)*.45)}
 .palette-row kbd{font-family:var(--font-mono);font-size:11px;color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:1px 6px;white-space:nowrap}
 .link-btn{border:0;background:none;padding:0;color:var(--accent-text);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .draft-strip{font-size:12px;color:var(--text-secondary)}
@@ -967,7 +947,7 @@ html.phone .palette-list{max-height:calc(var(--vvh,100vh)*.45)}
 .slash-sum{font-size:12.5px;color:var(--text-primary)}
 .slash-ex{font-family:var(--font-mono);font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .studio-actions{display:flex;gap:4px}
-:is(.menu,.pop,#studio-popover,#wire-pill,#style-sheet){background:var(--void);border:1px solid var(--chrome-border);border-radius:14px;box-shadow:var(--chrome-shadow)}
+:is(.menu,.pop,#studio-popover,#wire-pill,#style-sheet,#palette-list){background:var(--void);border:1px solid var(--chrome-border);border-radius:14px;box-shadow:var(--chrome-shadow)}
 .field-card.no-head .card-body{padding-top:9px}
 .note-marker{border:1px dashed var(--border-strong);background:transparent;color:var(--text-muted);border-radius:5px;padding:0 6px;font:inherit;font-size:10.5px;cursor:pointer}
 .cond-decision{margin-top:8px;font-size:15px;line-height:1.35;color:var(--text-secondary);font-variant-numeric:tabular-nums}
@@ -992,8 +972,9 @@ html.phone .palette-list{max-height:calc(var(--vvh,100vh)*.45)}
 .mode-badge.problem{background:var(--danger-soft);color:var(--danger)}
 .hidden{display:none !important}
 @media (pointer: coarse), (max-width: 720px) {
-textarea, input, select, #studio-textarea, .palette-input{font-size:16px !important}
-button.btn{min-height:44px;min-width:44px}
+textarea, input, select, #studio-textarea{font-size:16px !important}
+button.btn,.wire-kind-chip,#wire-close-btn,.wire-all,.wire-label-input{min-height:44px;min-width:44px}
+#wire-layer .wire-hit{stroke-width:44}
 /* Above an on-screen keyboard: --kb and --vvh come from syncVisualViewport in app.ts. */
 #studio-popover{max-height:calc(var(--vvh,100vh) - 16px)}
 #studio-popover > *{flex-shrink:0}
@@ -1053,17 +1034,28 @@ button.btn{padding:5px 12px}
    (html.phone) has it at finger size, with a small row and a wire handle on a Tink; a pointer at 34 px. */
 #phone-dock,#phone-hint,#phone-colors,#phone-types,#phone-row,#phone-handle{display:none}
 /* The top bar (DESIGN-17 section 4, mockup 6): each part its own pill. Avatar (cloud, chrome.ts) · ← · the face ▾,
-   then right-aligned who can see it · 🔗 · Search (desk; a phone's Search is in the dock). */
+   then right-aligned who can see it · 🔗 · the Search input (desk; a phone's Search is in the dock). */
 html[data-dock] #pill-top-left{left:10px;right:10px;flex-wrap:nowrap;overflow:visible;gap:6px;padding:0;background:none;border:0;border-radius:0;backdrop-filter:none;-webkit-backdrop-filter:none;pointer-events:none}
 html[data-dock] #pill-top-left>*{pointer-events:auto}
 html.phone #pill-top-left{top:8px;left:8px;right:8px}
-html[data-dock] #pill-top-left :is(#btn-up,#btn-field,#btn-search,#cloud-status .btn){height:44px;min-height:44px;border:1px solid var(--chrome-border);background:var(--chrome-bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+html[data-dock] #pill-top-left :is(#btn-up,#btn-field,#search .srch,#cloud-status .btn){height:44px;min-height:44px;border-radius:999px;border:1px solid var(--chrome-border);background:var(--chrome-bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+/* Search, as X's: an input in the top bar, a glass, "Search"; pressed, it grows, ringed, and its results hang under it. */
+#search{position:relative;display:flex;gap:6px;flex:0 1 296px;min-width:200px}
+#search>svg{position:absolute;left:15px;top:14px;width:16px;fill:none;stroke:currentColor;stroke-width:2;pointer-events:none}
+#search:focus-within{flex-basis:384px}
+#search>:focus-within{box-shadow:0 0 0 2px var(--ink)}
+#search-input{height:100%;padding:0 0 0 40px;border:0;background:none;color:var(--ink);font:500 12.5px var(--font-mono);outline:none}
+#search-input::placeholder{color:var(--ink);opacity:.7}
+#palette-list{position:absolute;inset:54px 0 auto}
+#search-say{position:absolute;scale:0}
+/* A phone: the dock's Search makes the top bar the search, as X's search page; the results under it, above the keyboard. */
+html.phone:not(.finding) #search,html.phone.finding #pill-top-left>:not(#search),html:not(.phone) .srch-cancel{display:none}
+html.phone #search{flex:1}
+html.phone #palette-list{max-height:calc(var(--vvh,100vh) - 66px)}
 html[data-dock] #btn-up{width:44px;padding:0;justify-content:center;font-size:17px}
-html[data-dock] #btn-field{margin-right:auto;max-width:min(52ch,calc(100vw - 330px));gap:8px;padding:0 12px 0 8px}
+html[data-dock] #btn-field{margin-right:auto;max-width:min(52ch,calc(100vw - 530px));gap:8px;padding:0 12px 0 8px}
 html[data-dock] #btn-field .tk-face-p{width:28px;height:28px;border-radius:7px;margin:0}
-html[data-dock] #btn-search{padding:0 16px}
 html.phone #btn-field{flex:1 1 auto;min-width:96px;max-width:none;justify-content:flex-start}html.phone #btn-field>span:not(.chev){flex:1;text-align:left}
-html.phone #btn-search{display:none}
 html.phone #pill-bottom-right,html[data-dock] :is(#pill-top-right,#pill-bottom-left:not(.has-problem)),html[data-dock=""] #phone-dock,:is(#phone-dock,#phone-hint,#phone-colors,#phone-types,#phone-row,#phone-handle)[hidden],:is(#phone-dock,#phone-row,#phone-types)>[hidden]{display:none!important}
 html.phone #btn-field>span:not(.chev){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-dock] :is(#phone-dock,#phone-hint,#phone-colors,#phone-types){display:flex;left:0;right:0;bottom:10px;width:max-content;max-width:calc(100vw - 16px);margin-inline:auto;flex-wrap:nowrap;padding:4px;gap:2px}
@@ -1090,6 +1082,14 @@ html.phone #phone-types .btn{flex:none;padding:0 14px}
 html.phone #phone-row{display:flex;left:0;top:0;margin:0;padding:2px;gap:0;max-width:none;border-radius:8px 8px 0 0}
 html.phone #phone-row .btn{position:relative;min-height:24px;height:24px;min-width:44px;padding:0 9px;font-size:12px;border-radius:6px}
 html.phone #phone-row .btn::after{content:"";position:absolute;left:0;right:0;top:-10px;bottom:-10px}
+html[data-dock]:not(.phone) #phone-row{display:flex;left:0;top:0;margin:0;padding:3px;gap:2px;z-index:29;box-shadow:var(--shadow-pill)}
+html[data-dock]:not(.phone) #phone-row .btn{min-height:32px;height:32px;padding:0 11px}
+.row-acts{display:contents}
+.menu-core{display:grid;grid-template-columns:repeat(auto-fit,minmax(56px,1fr));gap:4px;padding-bottom:6px;margin-bottom:3px;border-bottom:1px solid var(--rule)}
+.menu-core .menu-row{text-align:center;min-height:50px;padding:6px 2px;background:var(--chrome-hover)}
+.menu-core .menu-row.primary{background:var(--ink);color:var(--void);font-weight:700}
+.menu-row[data-key]::after{content:attr(data-key);float:right;margin-left:12px;font-size:11px;color:var(--text-muted)}
+.menu-core .menu-row[data-key]::after{display:block;float:none;margin:2px 0 0;color:inherit;opacity:.6}
 .field-card.phone-took{outline:4px solid var(--accent);outline-offset:3px}
 .field-card.tk-lift{scale:1.03;background:var(--chrome-bg);border-color:var(--chrome-border);box-shadow:var(--shadow-float);z-index:30}
 :is(.field-card,.field-box).is-locked:is(:hover,.selected)::after{content:"";position:absolute;top:-7px;left:-7px;width:14px;height:14px;background:var(--ink-faint);-webkit-mask:var(--lock) center/contain no-repeat;mask:var(--lock) center/contain no-repeat;pointer-events:none;z-index:27}
@@ -1105,6 +1105,8 @@ html[data-dock] [aria-disabled="true"]{opacity:0.48}
 #canvas-viewport:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
 html[data-dock] :is(#phone-dock,#phone-hint,#phone-types,#phone-row,#phone-colors,#pill-top-left,#pill-bottom-right) button:focus-visible{outline:1.5px solid var(--focus);outline-offset:3px}
 html.phone #toast{bottom:calc(76px + var(--sb))}
+html.phone #wire-pill{left:8px!important;right:8px;top:auto!important;bottom:max(calc(68px + var(--sb)),calc(var(--kb,0px) + 8px));width:auto;max-width:none;max-height:calc(var(--vvh,100vh) - 200px + min(130px,var(--kb,0px)));overflow:auto}
+html.phone .wire-pill-actions{flex-wrap:wrap}
 html.phone #pill-bottom-left{display:none}
 html.phone #pill-bottom-left.has-problem{display:flex;bottom:72px;left:8px}
 html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
@@ -1118,7 +1120,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <div id="pill-top-left" class="corner-pill" role="toolbar" aria-label="This thought">
 <button id="btn-up" class="btn" type="button" style="display:none" aria-label="Back" title="Back">←</button>
 <button id="btn-field" class="btn field-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Open the menu"><span></span><span class="chev" aria-hidden="true">▾</span></button>
-<button id="btn-search" class="btn" type="button" title="Search Tinks and thoughts (Cmd K or Ctrl K)">Search</button>
+<div id="search" role="search"><input id="search-input" placeholder="Search" role="combobox" aria-controls="palette-list" aria-expanded="false" aria-autocomplete="list" autocomplete="off" enterkeyhint="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><button class="btn srch-cancel">Cancel</button><div id="palette-list" class="palette-list" role="listbox" aria-label="Results" hidden></div><p id="search-say" role="status"></p></div>
 </div>
 
 <div id="presence-chips" role="status" aria-label="Here now"></div>
@@ -1206,6 +1208,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <div id="wire-kind-desc" class="wire-kind-desc">Passes upstream output to target Tink.</div>
 <label class="wire-section-label" for="wire-label-input">Label or rule</label>
 <input id="wire-label-input" class="wire-label-input" type="text" aria-label="Wire label" placeholder="Optional edge label…" />
+<label class="wire-all"><input id="wire-all" type="checkbox"> Show all labels</label>
 <div class="wire-pill-actions">
 <div style="display:flex;gap:5px">
 <button id="wire-delete-btn" class="btn danger" type="button" aria-label="Delete wire" title="Delete wire (Delete / Backspace)">Delete</button>
@@ -1228,7 +1231,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <div class="dialog-section">
 <div class="dialog-file-drop">
 <div class="dialog-row" style="flex-wrap:wrap">
-<button id="media-choose" class="btn primary" type="button">Choose files</button><input id="media-file-input" type="file" multiple hidden>
+<button id="media-choose" class="btn primary" type="button">Choose files</button>
 <button id="media-apple-notes-btn" class="btn" type="button">Apple Notes</button>
 <button id="media-voice-btn" class="btn" type="button">Voice note</button>
 </div>

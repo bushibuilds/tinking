@@ -115,7 +115,7 @@ export const VIEW_CSP =
 const CSS = `
 .tk-story #pill-top-right,.tk-story .tk-v{visibility:hidden}
 .tk-view #pill-top-left>:not(.tk-v),.tk-view #pill-top-right>:not(.tk-v),.tk-view #pill-bottom-left>:not(.tk-v),
-.tk-view #btn-tidy,.tk-view #card-action-bar,.tk-view #studio-popover,.tk-view #wire-pill,.tk-view #drop-overlay,.tk-view #sketch-toolbar,
+.tk-view #btn-tidy,.tk-view #card-action-bar,.tk-view #studio-popover,.tk-view #drop-overlay,.tk-view #sketch-toolbar,
 .tk-view .fw-port,.tk-view .resize-handle,.tk-view .resize-edge,.tk-view .status-stamp,.tk-view .fw-author-chip,.tk-view .fw-claim-chip,
 .tk-view .note-marker,.tk-view .card-actions-bar,.tk-view .card-inline-action,.tk-view .card-followup-bar,.tk-view .card-install,
 .tk-view .chat-composer,.tk-view .chat-action-drop,.tk-view .chat-turn-actions,.tk-view .chat-header-controls,.tk-view .box-colors,.tk-view .box-style,

@@ -519,48 +519,81 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     assert.deepEqual(errors, [], "no error on the page");
   });
 
-  it("4. search only searches: Tinks in this thought, then other thoughts; no actions; Cmd K and ? still work", async () => {
+  it("4. search is an input in the top bar, as X's: a glass, \"Search\"; its results a panel under it that only searches; Cmd K, / and ? still work", async () => {
+    /** The input, its form and its panel, where they are. */
+    const where = () => js<{ focus: boolean; exp: string; input: number[]; pop: number[] | null; glass: boolean; role: string; ph: string; say: string }>(`(() => {
+      const i = document.getElementById("search-input"), f = i.closest("[role=search]"), p = document.getElementById("palette-list");
+      const r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); };
+      return { focus: document.activeElement === i, exp: i.getAttribute("aria-expanded"), input: r(f), pop: p.getClientRects().length ? r(p) : null, glass: !!f.querySelector("svg"), role: f.getAttribute("role") + "/" + i.getAttribute("role") + "/" + p.getAttribute("role") + "/" + i.getAttribute("aria-controls"), ph: i.placeholder, say: document.getElementById("search-say").textContent };
+    })()`);
     for (const [w, h, phone] of [SIZES[0], SIZES[1]]) {
       await openThought(w, h, { phone });
       const press = (p: Pt) => (phone ? tap(p) : click(p));
+      const rest = await where();
+      assert.equal(rest.ph, "Search");
+      assert.equal(rest.role, "search/combobox/listbox/palette-list", "a search landmark, a combobox and its listbox");
+      assert.equal(rest.pop, null, "no panel until it is pressed");
+      assert.equal(rest.exp, "false");
       if (phone) await press(await spotText("#phone-dock", "Search"));
       else await key("k", "KeyK", 75, 2);
-      await until(`!!document.querySelector("dialog.palette[open]")`, "the search");
-      assert.equal(await js(`document.querySelector(".palette-input").placeholder`), "Search this thought and your others");
+      await until(`document.activeElement?.id === "search-input"`, "the cursor in the search");
+      const open = await where();
+      assert.ok(open.glass, "a magnifying glass");
+      assert.equal(open.exp, "true");
+      assert.ok(open.pop, "the panel is open");
+      // The panel hangs from the input: under it, its edges on the input's.
+      assert.ok(open.pop![1]! >= open.input[3]! && open.pop![1]! - open.input[3]! <= 12, `the panel under the input (${JSON.stringify(open)})`);
+      assert.ok(Math.abs(open.pop![0]! - open.input[0]!) <= 1 && Math.abs(open.pop![2]! - open.input[2]!) <= 1, `the panel as wide as the input (${JSON.stringify(open)})`);
+      if (phone) assert.ok(open.input[1]! <= 20 && open.input[0]! <= 12 && open.pop![3]! <= h, `a phone's search at the top, the results under it (${JSON.stringify(open)})`);
+      else assert.ok(open.input[2]! - open.input[0]! > rest.input[2]! - rest.input[0]!, `it grows when pressed (${JSON.stringify([rest.input, open.input])})`);
       // Opened empty: the latest Tinks, as they look.
       assert.equal(await js(`document.querySelector(".palette-section").textContent`), "Latest");
       assert.ok(await js(`document.querySelectorAll(".palette-row .pal-mini").length >= 3`), "the latest Tinks with their faces");
       await send("Input.insertText", { text: "note" });
       await until(`document.querySelectorAll(".palette-row").length === 3`, "three Tinks");
       assert.deepEqual(await js(`[...document.querySelectorAll(".palette-section")].map((s) => s.textContent)`), ["In this thought"]);
+      await until(`document.getElementById("search-say").textContent === "3 in this thought"`, "the count said");
       await shot(`search-${w}`);
-      // The arrows glide to each Tink and select it, the list kept open; on a phone it sits low, the Field seen above it.
-      await key("ArrowDown", "ArrowDown", 40);
-      await sleep(400);
-      const peek = await js<{ open: boolean; sel: string[]; card: number[]; pal: number[] }>(`(() => { const sel = [...document.querySelectorAll(".field-card.selected")].map((c) => c.dataset.cardId); const id = sel[0]; const c = id && document.querySelector('.field-card[data-card-id="' + id + '"]').getBoundingClientRect(); const p = document.querySelector("dialog.palette").getBoundingClientRect(); return { open: !!document.querySelector("dialog.palette[open]"), sel, card: c ? [c.top, c.bottom] : [], pal: [p.top, p.bottom] }; })()`);
-      assert.ok(peek.open && peek.sel.length === 1, `the second Tink selected, the list open (${JSON.stringify(peek)})`);
-      assert.ok(peek.card[1]! <= peek.pal[0]! + 1 || peek.card[0]! >= peek.pal[1]! - 1, `the Tink is seen beside the list, not under it (${JSON.stringify(peek)})`);
-      if (phone) assert.ok(peek.pal[1]! >= h - 16 && peek.pal[0]! > 100, `a phone's list sits low (${JSON.stringify(peek)})`);
+      // The arrows glide to each Tink and select it, the list kept open; the Tink seen beside the list.
+      if (!phone) {
+        await key("ArrowDown", "ArrowDown", 40);
+        await sleep(400);
+        const peek = await js<{ open: boolean; sel: string[]; card: number[]; pal: number[]; act: string }>(`(() => { const sel = [...document.querySelectorAll(".field-card.selected")].map((c) => c.dataset.cardId); const id = sel[0]; const c = id && document.querySelector('.field-card[data-card-id="' + id + '"]').getBoundingClientRect(); const p = document.getElementById("palette-list").getBoundingClientRect(); return { open: p.height > 0, sel, card: c ? [c.top, c.bottom] : [], pal: [p.top, p.bottom], act: document.getElementById("search-input").getAttribute("aria-activedescendant") }; })()`);
+        assert.ok(peek.open && peek.sel.length === 1 && peek.act === "pal-1", `the second Tink selected, the list open (${JSON.stringify(peek)})`);
+        assert.ok(peek.card[1]! <= peek.pal[0]! + 1 || peek.card[0]! >= peek.pal[1]! - 1, `the Tink is seen beside the list, not under it (${JSON.stringify(peek)})`);
+      }
       // Thoughts by name (the account's), never an action.
-      await js(`(() => { const i = document.querySelector(".palette-input"); i.value = ""; i.dispatchEvent(new Event("input")); })()`);
+      await js(`(() => { const i = document.getElementById("search-input"); i.value = ""; i.dispatchEvent(new Event("input")); })()`);
       await send("Input.insertText", { text: "pric" });
       await until(`[...document.querySelectorAll(".palette-section")].map((s) => s.textContent).join() === "In this thought,Other thoughts"`, "both groups");
       assert.deepEqual(await js(`[...document.querySelectorAll(".palette-row")].map((r) => (r.querySelector(".palette-label > .tk-face-w") ?? r.querySelector(".palette-label")).textContent)`), ["Beta note about prices", "Pricing ideas"]);
       assert.deepEqual(await js(`[...document.querySelectorAll(".palette-row mark")].map((m) => m.textContent)`), ["pric"], "the words searched for are marked");
+      assert.equal(await js(`document.getElementById("search-say").textContent`), "1 in this thought, 1 in other thoughts");
       for (const word of ["new", "theme", "box", "connect", "portal", "apple", "tidy"]) {
-        await js(`(() => { const i = document.querySelector(".palette-input"); i.value = ${JSON.stringify(word)}; i.dispatchEvent(new Event("input")); })()`);
+        await js(`(() => { const i = document.getElementById("search-input"); i.value = ${JSON.stringify(word)}; i.dispatchEvent(new Event("input")); })()`);
         await sleep(350);
         // Nothing found: said with the words, and only a Tink of them offered.
         assert.deepEqual(await js(`[...document.querySelectorAll(".palette-row")].map((r) => r.textContent)`), [`Make a Tink of “${word}”`], `"${word}" finds no action`);
         assert.equal(await js(`document.querySelector(".palette-list .menu-empty").textContent`), `Nothing matches “${word}”.`);
       }
-      // Going there: the Tink is in view and selected.
-      await js(`(() => { const i = document.querySelector(".palette-input"); i.value = "gamma"; i.dispatchEvent(new Event("input")); })()`);
+      // A press elsewhere closes it and keeps the view.
+      if (!phone) {
+        const cam = await js(`document.getElementById("world").style.transform`);
+        await click([w / 2, h - 140]);
+        assert.deepEqual(await where().then((x) => [x.pop, x.exp, x.focus]), [null, "false", false], "a press elsewhere closes it");
+        assert.equal(await js(`document.getElementById("world").style.transform`), cam, "the view kept");
+        await key("/", "Slash", 191, 0, "/");
+        await until(`document.activeElement?.id === "search-input" && document.getElementById("palette-list").getClientRects().length > 0`, "/ puts the cursor in the search");
+        assert.equal(await js(`document.getElementById("search-input").value`), "tidy", "the words kept, as X keeps them");
+      }
+      // Going there: the Tink is in view and selected; the panel closes.
+      await js(`(() => { const i = document.getElementById("search-input"); i.value = "gamma"; i.dispatchEvent(new Event("input")); })()`);
       await until(`document.querySelectorAll(".palette-row").length === 1`, "Gamma");
       if (phone) await press(await spot(".palette-row"));
       else await key("Enter", "Enter", 13, 0, "\r");
-      await until(`!document.querySelector("dialog.palette[open]")`, "closed");
+      await until(`!document.getElementById("palette-list").getClientRects().length`, "closed");
       await until(`document.querySelector('.field-card[data-card-id="c"]').classList.contains("selected")`, "Gamma selected");
+      if (phone) assert.equal(await js(`document.getElementById("search").getClientRects().length`), 0, "a phone's top bar is back");
     }
     // "?" lists the keys; More has them on a desk.
     await openThought(1280, 800);
@@ -622,7 +655,8 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     for (const [w, h] of [[1280, 800], [1024, 700]] as const) {
       await openThought(w, h);
       await click(await cardAt("b"));
-      await click(await spotText("#phone-dock", "Edit"));
+      // A desk's Tink: Enter edits it (its bar holds the core acts).
+      for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
       await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
       await click(await spot("#studio-style"));
       await until(`!document.getElementById("style-sheet").hidden`, "the sheet");
@@ -651,13 +685,17 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     }
   });
 
-  it("9. DESIGN-17 section 4: the top bar is avatar, ←, face ▾, chip, 🔗; the avatar's dot says how many; focus goes in that order", async () => {
-    for (const [w, h, phone] of SIZES) {
+  it("9. DESIGN-17 section 4: the top bar is avatar, ←, face ▾, chip, 🔗, then Search on a desk; the avatar's dot says how many; focus goes in that order", async () => {
+    for (const [w, h, phone] of [...SIZES, [1024, 768, false] as const]) {
       state.bell = 3;
       await openThought(w, h, { phone });
       await until(`document.querySelector("[data-tinking-avatar]")?.classList.contains("chrome-has-news")`, "the dot");
       const seen = await js<string[]>(`[...document.querySelectorAll("#pill-top-left button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => b.hasAttribute("data-tinking-avatar") ? "avatar" : b.id === "btn-up" ? "←" : b.id === "btn-field" ? "face" : b.classList.contains("cs-chip") ? "chip" : b.classList.contains("cs-link") ? "🔗" : b.id === "btn-search" ? "Search" : b.textContent)`);
-      assert.deepEqual(seen, phone ? ["avatar", "←", "face", "chip", "🔗"] : ["avatar", "←", "face", "chip", "🔗", "Search"], `the top bar (${w})`);
+      assert.deepEqual(seen, ["avatar", "←", "face", "chip", "🔗"], `the top bar (${w})`);
+      // On a desk the search input follows, whole, as wide as it can be without pushing the name or the chip off.
+      const srch = await js<number[]>(`(() => { const f = document.getElementById("search"), b = f.getBoundingClientRect(); return f.getClientRects().length ? [b.left, b.right, b.height, document.querySelector(".cs-link").getBoundingClientRect().right, document.getElementById("btn-field").scrollWidth - document.getElementById("btn-field").clientWidth] : []; })()`);
+      if (phone) assert.deepEqual(srch, [], "a phone's search is the dock's");
+      else assert.ok(srch[0]! >= srch[3]! && srch[1]! <= w - 8 && srch[2]! >= 44 && srch[1]! - srch[0]! >= 200 && srch[4]! <= 0, `the search input after 🔗, 200 px or more, the name whole (${srch}, ${w})`);
       assert.equal(await js(`document.querySelector("[data-tinking-avatar]").getAttribute("aria-label")`), "Menu, 3 new notifications");
       assert.equal(await js(`document.querySelector("[data-tinking-avatar]").textContent`), "T", "the first letter without a picture");
       // Each at finger size on a phone, all inside the screen, none over another.
@@ -669,7 +707,7 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
         const order: string[] = [];
         for (let i = 0; i < 6; i++) {
           await key("Tab", "Tab", 9);
-          order.push(await js<string>(`(() => { const b = document.activeElement; return b.hasAttribute("data-tinking-avatar") ? "avatar" : b.id === "btn-up" ? "←" : b.id === "btn-field" ? "face" : b.classList.contains("cs-chip") ? "chip" : b.classList.contains("cs-link") ? "🔗" : b.id === "btn-search" ? "Search" : b.tagName; })()`));
+          order.push(await js<string>(`(() => { const b = document.activeElement; return b.hasAttribute("data-tinking-avatar") ? "avatar" : b.id === "btn-up" ? "←" : b.id === "btn-field" ? "face" : b.classList.contains("cs-chip") ? "chip" : b.classList.contains("cs-link") ? "🔗" : b.id === "search-input" ? "Search" : b.tagName; })()`));
         }
         assert.deepEqual(order, ["avatar", "←", "face", "chip", "🔗", "Search"], "the focus order");
       }
@@ -687,7 +725,7 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
       // The thought menu: the header (face, words, who can see it · how many Tinks · the computer), then its rows.
       await press(await spot("#btn-field"));
       await until(`!!document.querySelector("body > .menu .menu-head")`, "the thought menu's header");
-      assert.match(await js<string>(`document.querySelector(".menu-head").textContent`), /Alpha note.*Private · 3 Tinks · Needs your computer/);
+      assert.match(await js<string>(`document.querySelector(".menu-head").textContent`), /Alpha note.*Private · 3 Tinks$/, "notes only: no line about a computer");
       assert.deepEqual((await rows()).filter((r) => !/computer/.test(r)), ["Background", "Download", "Delete this thought…"], `the thought menu (${w})`);
       if (phone) {
         const m = await js<number[]>(`(() => { const r = document.querySelector("body > .menu").getBoundingClientRect(); return [r.left, r.right, r.bottom]; })()`);
@@ -700,32 +738,69 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
       assert.equal(await js(`[...document.querySelectorAll("body > .menu *")].filter((e) => e.children.length === 0 && e.textContent.trim() === "Background" && e.getBoundingClientRect().width > 0).length`), 1, "Background, once");
       await press(await spotText("body > .menu", "Background"));
       await until(`!!document.querySelector("body > .menu .menu-head")`, "back to the menu");
-      // The runner line: tapped while nothing is connected, it says what to do.
+      // The runner line, once a Tink here needs a computer: tapped while nothing is connected, it says what to do.
+      await escape();
+      const put = (await handlePageRequest(store, "app_sync", { action: "put_card", field: "notes", card: { id: "ai1", text: "/ai say hello", x: 600, y: 400 } }, { dataDir })) as { structuredContent: unknown };
+      for (const k of socks) tell(k, { t: "snap", rev: 70, snapshot: put.structuredContent });
+      await until(`!!document.querySelector('.field-card[data-card-id="ai1"]')`, "a Tink that needs a computer");
+      await press(await spot("#btn-field"));
+      await until(`/Needs your computer/.test(document.querySelector("body > .menu .menu-head")?.textContent ?? "")`, "the runner line");
       await press(await spot(".menu-head .chrome-runner"));
       assert.match(await toast(), /tinking runner on/);
+      const gone = (await handlePageRequest(store, "app_sync", { action: "delete_card", field: "notes", cardId: "ai1" }, { dataDir })) as { structuredContent: unknown };
+      for (const k of socks) tell(k, { t: "snap", rev: 71, snapshot: gone.structuredContent });
+      await until(`!document.querySelector('.field-card[data-card-id="ai1"]')`, "back to notes only");
       // More: the counts, then what the bars do not show; no account rows, Theme, Docs, New rows or sharing.
       await press(await spotText("#phone-dock", "More"));
       const more = await rows();
-      assert.deepEqual(more, phone ? ["Redo", "Tidy", "Fit everything"] : ["Keyboard shortcuts"], `More (${w})`);
+      assert.deepEqual(more, phone ? ["Redo", "Tidy", "Fit everything"] : ["Tidy", "Keyboard shortcuts"], `More (${w})`);
       await escape();
-      // A Tink's ⋯: no Style, no Adopt; its link is here.
+      // A Tink's ⋯: a phone's leads with the core acts; a desk's bar has them, its ⋯ the rest.
       await press(await cardAt("a"));
       if (phone) await tap(await spot("#phone-row button[aria-label='More for this Tink']"));
-      else await click(await spotText("#phone-dock", "More"));
+      else await click(await spotText("#phone-row", "⋯"));
       const tink = await rows();
-      for (const r of ["Duplicate", "Re-tink…", "Copy link to this Tink", "Copy text", "Lock"]) assert.ok(tink.includes(r), `${r} in the Tink's ⋯ (${tink})`);
-      for (const r of ["Style", "Adopt", "Its story"]) assert.ok(!tink.includes(r), `no ${r} in the Tink's ⋯ (${tink})`);
+      const rest = ["Edit", "Copy link", "Duplicate", "More ›", "Delete"];
+      assert.deepEqual(tink, phone ? ["Re-tink", "Deeper", "Wire", "Style", ...rest] : rest, `the Tink's ⋯ (${w})`);
+      for (const r of ["Adopt", "Its story", "Copy text"]) assert.ok(!tink.includes(r), `no ${r} in the Tink's ⋯ (${tink})`);
+      await press(await spotText("body > .menu", "More ›"));
+      assert.ok((await rows()).includes("Lock"), "Lock behind More ›");
       await escape();
       // Portal is a kind: Create's ⋯ opens the slash list, where it is.
       await press(await spot("#canvas-viewport"));
       await press(await spotText("#phone-dock", "Create"));
       if (!phone) await click(await spotText("#phone-types", "⋯"));
       else await tap(await spotText("#phone-types", "⋯"));
-      await until(`[...document.querySelectorAll(".slash-menu *")].some((e) => e.children.length === 0 && e.textContent.trim().replace("/", "").startsWith("portal"))`, "Portal in the slash list");
+      // On a phone at tinking.app the kinds are the service's sheet (/assets/make.js, tested there): here it is asked for.
+      if (phone) await until(`!!document.querySelector('script[src="/assets/make.js"]')`, "the kinds sheet asked for");
+      else await until(`[...document.querySelectorAll(".slash-menu *")].some((e) => e.children.length === 0 && e.textContent.trim().replace("/", "").startsWith("portal"))`, "Portal in the slash list");
       await escape();
       await escape();
       if (phone) assert.ok((await js<string[]>(`[...document.querySelectorAll("#phone-types button")].map((b) => b.textContent)`)).includes("Box"), "a phone's Box is a kind");
     }
+    assert.deepEqual(errors, [], "no error on the page");
+  });
+
+  it("10b. the owner's rows on a collaborator's Tink come last, after Delete, all of them red", async () => {
+    await openThought(1280, 800);
+    await until(`window.__tinkingChrome?.thoughts().length > 0`, "chrome.ts and who is signed in");
+    store.putCard("notes", { id: "co", text: "Bo's idea", x: 640, y: 200, author: "agent:bo", meta: { collaborator: "bo" } });
+    const got = (await handlePageRequest(store, "app_sync", { action: "get", field: "notes" }, { dataDir })) as { structuredContent: unknown };
+    for (const k of socks) tell(k, { t: "snap", rev: 80, snapshot: got.structuredContent });
+    await until(`!!document.querySelector('.field-card[data-card-id="co"]')`, "the collaborator's Tink");
+    const at = await cardAt("co");
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+    for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1 });
+    await until(`!!document.querySelector("body > .menu .menu-row")`, "its menu");
+    const items = await js<Array<[string, boolean]>>(`[...document.querySelectorAll("body > .menu > *")].map((e) => [e.classList.contains("menu-sep") ? "—" : e.textContent.trim(), e.classList.contains("danger")])`);
+    const at0 = items.findIndex(([t]) => t === "Delete");
+    const tail = items.slice(at0).filter(([t]) => t !== "—" && t !== "All keys");
+    assert.deepEqual(tail.map(([t]) => t), ["Delete", "Added by @bo", "Remove", "Remove all by @bo here", "Block @bo"], `last, after Delete (${items.map(([t]) => t)})`);
+    assert.deepEqual(tail.filter(([t]) => t !== "Added by @bo").map(([, red]) => red), [true, true, true, true], "each one red");
+    await escape();
+    store.deleteCard("notes", "co");
+    const back = (await handlePageRequest(store, "app_sync", { action: "get", field: "notes" }, { dataDir })) as { structuredContent: unknown };
+    for (const k of socks) tell(k, { t: "snap", rev: 81, snapshot: back.structuredContent });
     assert.deepEqual(errors, [], "no error on the page");
   });
 
@@ -738,7 +813,8 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     await until(`[...document.querySelectorAll("body > .menu button")].some((b) => b.textContent === "Story")`, "Story in the thought menu");
     await click(await spotText("body > .menu", "Story"));
     await click(await cardAt("b"));
-    await click(await spotText("#phone-dock", "More"));
+    await click(await spotText("#phone-row", "⋯"));
+    await click(await spotText("body > .menu", "More ›"));
     await click(await spotText("body > .menu", "Its story"));
     const t0 = Date.now();
     while (state.storyOpened.length < 2 && Date.now() - t0 < 5000) await sleep(100);

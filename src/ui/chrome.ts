@@ -72,7 +72,8 @@ export interface ChromeApi {
   /** A collaborator's rows about this thought, for More: Upvote, Comments, Report. */
   rows(close: () => void): HTMLElement[];
   /** The thought menu's header line after "Private · 14 Tinks": the owner's computer (tap: ask it to trust this thought). */
-  runner(close: () => void): HTMLElement | null;
+  /** `needs`: a Tink here runs only on a computer (without one connected, the line says so only then). */
+  runner(close: () => void, needs?: boolean): HTMLElement | null;
   /** Story's row (the thought menu, or a Tink's ⋯ with its id): only when the service says Story is there. */
   storyRow?(close: () => void, cardId?: string): HTMLElement[];
   openShare(): void;
@@ -639,8 +640,8 @@ function tinkRows(card: TinkRef, close: () => void): HTMLElement[] {
   return [
     h("div", { class: "menu-sep", role: "separator" }),
     h("div", { class: "menu-label", text: `Added by @${name}` }),
-    row("Remove", () => removeAll(name, card.id)),
-    row(`Remove all by @${name} here`, () => removeAll(name)),
+    row("Remove", () => removeAll(name, card.id), "danger"),
+    row(`Remove all by @${name} here`, () => removeAll(name), "danger"),
     row(`Block @${name}`, () => block(name), "danger"),
   ];
 }
@@ -671,7 +672,6 @@ html.tks-on :is(#pill-top-left,#pill-top-right,#pill-bottom-left,#pill-bottom-ri
 :root[data-theme=dark] .cs-chip[data-vis=public]{--cs-bg:rgba(255,46,76,.18);--cs-ink:#fda4af}
 .cs-chip:hover{filter:brightness(1.08)}
 html.phone #cloud-status .btn{height:44px;min-height:44px}
-html.phone #pill-top-left:has(#cloud-status:not(:empty)) #btn-search{display:none}
 @media (max-width:360px){html.phone .cs-chip{width:44px;padding:0;justify-content:center}html.phone .cs-chip span{display:none}}
 dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
 .menu>.menu-list{flex-shrink:0;max-height:min(300px,35vh)}
@@ -728,10 +728,11 @@ html.phone .chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min
  * the app's src/cli/runner.ts), or that none is connected. Tapped while one is: ask it to trust this thought.
  * The page never talks to that computer itself.
  */
-function runner(close: () => void): HTMLElement | null {
+function runner(close: () => void, needs = true): HTMLElement | null {
   const hx = host;
   if (!hx || hx.info.role !== "owner") return null;
   const r = (hx.info as ChromeHost["info"] & { runner?: RunnerShown | null }).runner ?? null;
+  if (!r && !needs) return null;
   const [text, title] = runnerWords(r);
   const b = btn("", `chrome-runner${r ? " on" : ""}`, { title });
   b.append(h("i"), text);

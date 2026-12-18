@@ -302,7 +302,8 @@ const cardWith = (text: string) => `[...document.querySelectorAll(".field-card")
 const middle = (el: string) => js<Pt>(`(() => { const r = ${el}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + Math.min(24, r.height / 2)]; })()`);
 const heading = () => js<string>(`document.querySelector("#btn-field span").textContent`);
 const toast = () => js<string>(`document.getElementById("toast").textContent`);
-const MENU_ROWS = `[...document.querySelectorAll("body > .menu .menu-row")].map((e) => e.textContent.trim())`;
+// A row's name: its words, or its label where the words are short (the core row's "Deeper" is "Go deeper").
+const MENU_ROWS = `[...document.querySelectorAll("body > .menu .menu-row")].map((e) => (e.closest(".menu-core") && e.getAttribute("aria-label")) || e.textContent.trim())`;
 /** Every word a person can be shown or hear, searched for a file token, a hash-named file or a path. */
 const RAW_WORDS = `(() => {
   const out = [], re = /\\[\\[file:|[0-9a-f]{10}-[\\w-]+\\.(png|gif|jpe?g)|assets\\//;
@@ -349,14 +350,22 @@ async function openBrowserThoughts(width: number, height: number, asPhone = fals
   }
 }
 const fieldOf = () => js<string>(`new URL(location.href).searchParams.get("field")`);
+/** A Tink's menu: a desk's right click on it, a phone's ⋯ over it. */
 async function openTinkMenu(id: string): Promise<string[]> {
-  await press(await middle(card(id)));
-  await press(phone ? await spot("#phone-row button:last-child") : await spot("#phone-dock", "More"));
+  const at = await middle(card(id));
+  if (phone) {
+    await press(at);
+    await press(await spot("#phone-row button:last-child"));
+  } else {
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+    for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1 });
+    await sleep(250);
+  }
   await until(`!!document.querySelector("body > .menu .menu-row")`, `the menu of ${id}`);
   return js<string[]>(MENU_ROWS);
 }
 async function pick(row: string): Promise<void> {
-  await js(`[...document.querySelectorAll("body > .menu .menu-row")].find((e) => e.textContent.trim() === ${JSON.stringify(row)}).click()`);
+  await js(`[...document.querySelectorAll("body > .menu .menu-row")].find((e) => ((e.closest(".menu-core") && e.getAttribute("aria-label")) || e.textContent.trim()) === ${JSON.stringify(row)}).click()`);
   await sleep(300);
 }
 const placingBar = () => js<{ text: string; buttons: string[]; box: number[] } | null>(`(() => { const b = document.getElementById("tk-placing"); if (!b) return null; const r = b.getBoundingClientRect(); return { text: b.querySelector("p").textContent, buttons: [...b.querySelectorAll("button")].map((x) => x.textContent), box: [r.left, r.top, r.right, r.bottom] }; })()`);
@@ -455,7 +464,7 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
     }
     // Search: an old title still finds its thought, shown by its face.
     await openBrowserThoughts(1280, 800);
-    await press(await spot("#btn-search"));
+    await press(await spot("#search-input"));
     await send("Input.insertText", { text: "old moth" });
     await until(`[...document.querySelectorAll(".palette-row")].some((r) => r.textContent.includes("ascetic user interfaces"))`, "the old title finds the face");
     assert.equal(await js(`[...document.querySelectorAll(".palette-row")].some((r) => r.textContent.includes("Old moth name"))`), false, "the title is not shown");
@@ -487,9 +496,9 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
       await openBrowserThoughts(w, h, asPhone);
       const cities = await fieldOf();
       const rows = await openTinkMenu("c2");
-      assert.ok(rows.includes("Re-tink…") && rows.includes("Copy link to this Tink"), `${rows}`);
+      assert.ok(rows.includes("Re-tink") && rows.includes("Copy link"), `${rows}`);
       assert.equal(rows.some((r) => /Copy to another|Fork|Pull|Git/.test(r)), false, `${rows}`);
-      await pick("Re-tink…");
+      await pick("Re-tink");
       await until(`[...document.querySelectorAll("dialog[open] .tk-face-w")].some((e) => e.textContent === "ascetic user interfaces")`, "the thoughts by face");
       assert.equal(await js(`document.querySelector("dialog[open] .dialog-head span").textContent`), "Re-tink into which thought?");
       assert.equal(await js(`[...document.querySelectorAll("dialog[open] .tk-face-w")].some((e) => e.textContent === "Cities that remember")`), false, "not the thought it is in");
@@ -514,7 +523,7 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
       await sleep(300);
       // Again, then Done keeps it.
       await openTinkMenu("c2");
-      await pick("Re-tink…");
+      await pick("Re-tink");
       await until(`[...document.querySelectorAll("dialog[open] .menu-row")].some((r) => r.textContent.includes("ascetic"))`, "the picker again");
       await js(`[...document.querySelectorAll("dialog[open] .menu-row")].find((r) => r.textContent.includes("ascetic")).click()`);
       await until(`!!document.getElementById("tk-placing")`, "the placing bar again");
@@ -671,7 +680,9 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
     assert.equal(await js(`${card("r")}.querySelector(".fw-prov-chip").textContent`), "Re-tinked from @ana · 2 more", "the chip stays");
     await shot("source-open-1280");
     const rows = await openTinkMenu("r");
-    assert.ok(rows.includes("Open") && rows.includes("Go deeper"), `${rows}`);
+    assert.ok(rows.includes("Go deeper"), `${rows}`);
+    await pick("More ›");
+    assert.ok((await js<string[]>(MENU_ROWS)).includes("Open where it came from"), "Open where it came from, behind More ›");
     await key("Escape", "Escape", 27);
     // Moved somewhere first: Back must come to this spot, not to where the thought opens.
     await drag([1100, 700], [900, 560]);
@@ -711,7 +722,7 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
     await openBrowserThoughts(1280, 800);
     const cities = await fieldOf();
     await openTinkMenu("c2");
-    await pick("Re-tink…");
+    await pick("Re-tink");
     await until(`[...document.querySelectorAll("dialog[open] .menu-row")].some((r) => r.textContent.includes("ascetic"))`, "the picker");
     await js(`[...document.querySelectorAll("dialog[open] .menu-row")].find((r) => r.textContent.includes("ascetic")).click()`);
     await until(`!!document.getElementById("tk-placing")`, "placed in moths");
@@ -738,7 +749,7 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
     await openBrowserThoughts(1280, 800);
     const cities = await fieldOf();
     await openTinkMenu("c3");
-    await pick("Copy link to this Tink");
+    await pick("Copy link");
     const link = await js<string>(`window.__copied.pop()`);
     assert.equal(new URL(link).searchParams.get("tink"), "c3");
     assert.equal(new URL(link).searchParams.get("field"), cities);
@@ -799,12 +810,12 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
     // A Tink's ⋯: Re-tink… opens the service's sheet for that Tink.
     state.retinkOpened = [];
     await openTinkMenu("b");
-    await pick("Re-tink…");
+    await pick("Re-tink");
     await until(`!!window.__retink`, "the sheet");
     assert.deepEqual(await js(`window.__retink`), { handle: "tink", field: "notes", cardId: "b", opener: true });
     await key("Escape", "Escape", 27);
     await openTinkMenu("b");
-    await pick("Copy link to this Tink");
+    await pick("Copy link");
     assert.equal(await js(`window.__copied.pop()`), `${ORIGIN}/@tink/notes/b`);
     assert.deepEqual(errors, [], "no page errors");
   });
@@ -820,6 +831,23 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
     await js(`${card("r")}.querySelector(".fw-prov-chip").click()`);
     await until(`window.__retink?.view === "paths"`, "the paths");
     assert.deepEqual(await js(`window.__retink`), { handle: "tink", field: "notes", cardId: "r", opener: true, view: "paths" });
+    // Go deeper's first Tink: a thought's anchor copied from its owner's own Tink says nothing of where it came from;
+    // the same copy anywhere else still says it.
+    await key("Escape", "Escape", 27);
+    const own = { originHandle: "tink", originField: "older", originCardId: "x1", forkedFromHandle: "tink", forkedFromField: "older" };
+    const sync = async (body: Record<string, unknown>, rev: number) => {
+      const r = (await handlePageRequest(store, "app_sync", { field: "notes", ...body }, { dataDir })) as { structuredContent: unknown };
+      for (const k of socks) tell(k, { t: "snap", rev, snapshot: r.structuredContent });
+    };
+    await sync({ action: "put_card", card: note("o1", 1000, 600, "Deeper, as its first Tink", { meta: { provenance: own } }) }, 91);
+    await sync({ action: "put_card", card: note("o2", 1300, 600, "A copy of one's own Tink", { meta: { provenance: own } }) }, 92);
+    await sync({ action: "set_anchor", cardId: "o1" }, 93);
+    await until(`!!${card("o2")}?.querySelector(".fw-prov-chip") && ${card("o1")}?.classList.contains("is-anchor")`, "the own copies, one the anchor");
+    assert.equal(await js(`${card("o2")}.querySelector(".fw-prov-chip").textContent`), "Re-tinked from @tink", "a copy of one's own elsewhere says so");
+    assert.equal(await js(`!!${card("o1")}.querySelector(".fw-prov-chip")`), false, "the anchor copied from the owner's own (Go deeper): no Re-tinked from");
+    await sync({ action: "set_anchor" }, 94);
+    await sync({ action: "delete_card", cardId: "o1" }, 95);
+    await sync({ action: "delete_card", cardId: "o2" }, 96);
     assert.deepEqual(errors, [], "no page errors");
   });
 

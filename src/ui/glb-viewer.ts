@@ -510,11 +510,16 @@ void main() {
 
 const parsedGlbCache = new Map<string, GlbDrawPrim[]>();
 
+/** The viewer's own look, put on the page the first time a model is drawn (the app's page does not carry it). */
+const GLB_CSS = `.fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud{opacity:1}.fw-glb-badge{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);cursor:grab;user-select:none}.fw-glb-badge:active{cursor:grabbing}.fw-glb-spin-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active{background:var(--accent);border-color:var(--accent)}`;
+let styled = false;
+
 export function renderGlbModelSegment(
   att: AttachmentItem,
   assetUrl: string | null,
   cardId?: string,
 ): HTMLElement {
+  if (!styled) document.head.append(Object.assign(document.createElement("style"), { textContent: GLB_CSS })), (styled = true);
   const wrap = document.createElement("div");
   wrap.className = "fw-media fw-glb-card";
 
