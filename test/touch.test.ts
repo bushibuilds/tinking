@@ -205,7 +205,8 @@ const FINE_BEFORE = {
   checkbox: [15, 15],
   // 0.20.1: the editor lost its colour and style row (Style has them), so it is shorter. 0.21.0 gave its key
   // hint ("Cmd Enter saves · Esc keeps a draft") a line of its own (430eb9c): 15 px and a 6 px gap more.
-  editor: [350, 218],
+  // 0.32.0 (no training): an empty editor no longer says "Type / for commands", so that line is folded away.
+  editor: [350, 193],
   save: 30,
 };
 
@@ -2999,7 +3000,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await tap(await spot("#studio-save"));
     const said = await until<string>(`(() => { const t = document.getElementById("toast")?.textContent || ""; return /Draw/.test(t) ? t : null; })()`, "Sketch's words");
     assert.doesNotMatch(said, /\bEsc\b|click|drag|hover/i, said);
-    assert.match(said, /finger/i, said);
+    // No training (0.32.0): the toast names the mode, nothing more.
+    assert.equal(said, "Drawing");
     // The words of the kinds a phone can reach, as the page carries them.
     const html = await js<string>(`document.documentElement.outerHTML`);
     for (const w of ["Dropped spinning 3D Tink", "Drop as Tink", "Drop PDF here", "Dropped answer as new Tink", "Dropped response as new Tink"]) assert.equal(html.includes(w), false, w);
