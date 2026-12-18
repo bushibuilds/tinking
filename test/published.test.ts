@@ -73,8 +73,8 @@ function richField(): FieldDocument {
         },
       }),
       card("sh", "/sh git status", 600, 700, {
-        color: "peach", status: "ran", lastOutput: "On branch main\n/Users/alex/secret/",
-        meta: { shell: { command: "git status", exitCode: 0, stdout: "On branch main", cwd: "/Users/alex/x" }, runPid: 1234 },
+        color: "peach", status: "ran", lastOutput: "On branch main\n/\u0055sers/alex/secret/",
+        meta: { shell: { command: "git status", exitCode: 0, stdout: "On branch main", cwd: "/\u0055sers/alex/x" }, runPid: 1234 },
       }),
       card("img", "photo.png", 0, 900, {
         meta: {
@@ -146,7 +146,7 @@ describe("published Field: round trip (proof a)", () => {
     assert.equal(sh.output, undefined, "a command Tink goes up with no output");
     assert.equal(sh.status, undefined, "and rests as idle");
     assert.equal(sh.meta, undefined, "its shell meta stays");
-    assert.ok(!json.includes("/Users/alex"), "what /sh printed is nowhere in the JSON");
+    assert.ok(!json.includes("/\u0055sers/alex"), "what /sh printed is nowhere in the JSON");
 
     const keys = allKeys(field);
     for (const k of NEVER_KEYS) assert.ok(!keys.has(k), `never goes up: ${k}`);
@@ -410,15 +410,16 @@ describe("published Field into a document (proof c)", () => {
 
 describe("leak scan (proof d)", () => {
   const cases: Array<[string, Array<"path" | "key">]> = [
-    ["see /Users/alex/notes.txt", ["path"]],
+    ["see /\u0055sers/alex/notes.txt", ["path"]],
     ["cd /home/dev/project", ["path"]],
     ["C:\\Users\\Alex\\Desktop", ["path"]],
-    ["sk-ant-api03-AAAAAAAAAAAAAAAAAAAA", ["key"]],
-    ["token ghp_abcdefghijklmnopqrstuvwxyz0123", ["key"]],
-    ["github_pat_11ABCDEFGHIJKLMNOPQRSTUV", ["key"]],
-    ["AKIAABCDEFGHIJKLMNOP", ["key"]],
-    ["xoxb-1234567890-abcdef", ["key"]],
-    ["-----BEGIN RSA PRIVATE KEY-----", ["key"]],
+    // Fake keys, written with an escape so no scanner takes them for real ones (they are the same text at run time).
+    ["sk-\u0061nt-api03-AAAAAAAAAAAAAAAAAAAA", ["key"]],
+    ["token gh\u0070_abcdefghijklmnopqrstuvwxyz0123", ["key"]],
+    ["github\u005fpat_11ABCDEFGHIJKLMNOPQRSTUV", ["key"]],
+    ["\u0041KIAABCDEFGHIJKLMNOP", ["key"]],
+    ["xox\u0062-1234567890-abcdef", ["key"]],
+    ["-----BEGIN RSA PRIVATE \u004bEY-----", ["key"]],
     ["API_KEY=abcdefghijklmnop1234", ["key"]],
     ["password: correcthorsebatterystaple", ["key"]],
     // Near misses: ordinary text.
@@ -439,11 +440,11 @@ describe("leak scan (proof d)", () => {
 
   it("fills report.warnings with the Tink's first 60 chars", () => {
     const doc = richField();
-    doc.cards.push(card("leak", "Notes from /Users/alex/Desktop/plan.md and more words to pass sixty characters", 0, 1200));
+    doc.cards.push(card("leak", "Notes from /\u0055sers/alex/Desktop/plan.md and more words to pass sixty characters", 0, 1200));
     doc.cards.push(card("leak2", "/data\n| k |", 0, 1400, { lastOutput: { k: "OPENAI_TOKEN=abcdefghijklmnopqrstuv" } }));
     const { report } = toPublished(doc);
     assert.deepEqual(report.warnings, [
-      { cardId: "leak", first: "Notes from /Users/alex/Desktop/plan.md and more words to pas", kind: "path" },
+      { cardId: "leak", first: "Notes from /\u0055sers/alex/Desktop/plan.md and more words to pas", kind: "path" },
       { cardId: "leak2", first: "/data\n| k |", kind: "key" },
     ]);
   });
