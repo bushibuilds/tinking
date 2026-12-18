@@ -535,12 +535,51 @@ function atRest(): Promise<void> {
   });
 }
 
-/** A published Field's picture is asked for at about the size its Tink shows it; the service makes
- *  that smaller picture once and keeps it. The lightbox still opens the whole file. Any other
- *  address (this computer's own files, another site's pictures) is left as it is. */
-export function sizedSrc(src: string, width: number): string {
-  if (!/^\/api\/f\/[^/?#]+\/[^/?#]+\/files\/[^/?#]+$/.test(src)) return src;
-  return `${src}?w=${Math.ceil(width * Math.min(window.devicePixelRatio || 1, 2))}`;
+/** The widths the service keeps a picture at (tinking-cloud widths.js): a picture is asked for at the first
+ *  one as wide as it shows on the screen (its width in the Field, times the zoom, times the screen's density,
+ *  two at most), so a phone that shows the whole Field decodes small pictures, and the cache is always hit.
+ *  The lightbox still opens the whole file. Other addresses (this computer's files, other sites) are left as they are. */
+export const PICTURE_LADDER = [240, 480, 960, 1920];
+export const rungFor = (px: number): number => PICTURE_LADDER.find((w) => px <= w) ?? 1920;
+const SIZABLE = /^\/api\/(?:f|live)\/[^/?#]+\/[^/?#]+\/files\/[^/?#]+(?:\?k=[\w-]+)?$/;
+const at = (src: string, w: number) => `${src}${src.includes("?") ? "&" : "?"}w=${w}`;
+const rungOf = (img: HTMLImageElement) => Number(/[?&]w=(\d+)$/.exec(img.src)?.[1]) || 0;
+/** The width each picture was last shown at: a Tink drawn again takes it (it is in the cache, so nothing blinks). */
+const shownAt = new Map<string, number>();
+let zoomNow = 1;
+export const setPictureZoom = (z: number): void => void (zoomNow = z);
+const want = (w: number, z: number) => rungFor(w * z * Math.min(window.devicePixelRatio || 1, 2));
+
+/** A picture's small copy (a face in a list, at most 140 px wide), or the address as it is. */
+export const smallSrc = (src: string | null): string | null => (src && SIZABLE.test(src) ? at(src, 480) : src);
+/** A picture the size of the screen (the thought's backdrop), or the address as it is. */
+export const screenSrc = (src: string): string => (SIZABLE.test(src) ? at(src, want(Math.max(innerWidth, innerHeight), 1)) : src);
+
+/** Sets a picture's address for a Tink `width` wide in the Field, at the zoom now. */
+export function sizedImg(img: HTMLImageElement, src: string, width: number): void {
+  if (!SIZABLE.test(src)) return void (img.src = src);
+  img.dataset.ps = src;
+  img.dataset.pw = String(width);
+  img.src = at(src, shownAt.get(src) ?? want(width, zoomNow));
+  img.addEventListener("load", () => img.dataset.ps === src && shownAt.set(src, rungOf(img)));
+}
+
+/** At rest (never while the camera moves): the picture is fetched at the width it shows at now (made
+ *  bigger only when `grow`: it is on the screen), or the smallest when it is far off it (zoom 0), then put
+ *  in its place whole, so nothing blinks. Its shape is held: a picture made smaller never moves a line. */
+export function fitPicture(img: HTMLImageElement, zoom: number, grow = true): void {
+  const src = img.dataset.ps;
+  if (!src) return;
+  const w = want(Number(img.dataset.pw), zoom), now = rungOf(img);
+  if (w === now || (w > now && !grow)) return;
+  if (!img.complete || !img.naturalWidth) return void (img.src = at(src, w));
+  const next = new Image();
+  next.src = at(src, w);
+  void next.decode().then(() => {
+    if (img.dataset.ps !== src || !img.isConnected) return;
+    img.style.aspectRatio ||= `${img.naturalWidth} / ${img.naturalHeight}`;
+    img.src = next.src;
+  }, () => {});
 }
 
 export function renderSocialPostSegment(
@@ -604,7 +643,7 @@ export function renderSocialPostSegment(
   } else if (assetUrl) {
     const img = document.createElement("img");
     img.className = "fw-social-media";
-    img.src = sizedSrc(assetUrl, 360);
+    sizedImg(img, assetUrl, 360);
     img.alt = s.authorName;
     img.loading = "lazy";
     img.decoding = "async";
