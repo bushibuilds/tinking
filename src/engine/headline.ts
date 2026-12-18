@@ -86,6 +86,50 @@ function firstSpoken(text: string, same: string): string | undefined {
   return spoken(text, same).find((l) => l.toLowerCase() !== same);
 }
 
+/** A Tink's first line when it is a heading, as the title would read it (it may read as ""); else null. */
+export function headingOf(text: string): string | null {
+  const first = headLines(text).find((l) => l.trim()) ?? "";
+  return HEADING.test(first.trim()) ? plainLine(first) : null;
+}
+
+/** The title: the given one, else the first heading in reading order (`order` is asked only when needed), else the name. */
+function titleOf(
+  p: { name: string; title?: string; cards: HeadlineCard[] },
+  order: HeadlineCard[] | (() => HeadlineCard[]),
+  heading: (c: HeadlineCard) => string | null,
+): string {
+  const given = (p.title ?? "").trim();
+  const named = given && slugish(given) !== slugish(p.name) ? given : "";
+  let title = named;
+  if (!title && p.cards.some((c) => heading(c) !== null)) {
+    for (const c of typeof order === "function" ? order() : order) {
+      const h = heading(c);
+      if (h !== null) {
+        title = h;
+        break;
+      }
+    }
+  }
+  if (!title) title = given && given !== p.name ? given : p.name.replace(/-+/g, " ");
+  return cut(title, TITLE_MAX);
+}
+
+/**
+ * The title alone, as fieldHeadline gives it, without the reading order unless a Tink has a heading. `heading` may be
+ * a kept copy of headingOf(c.text) (the published form kept between changes, published.ts publishedKept).
+ */
+export function fieldTitle(
+  p: { name: string; title?: string; cards: HeadlineCard[]; wires: Array<{ fromId: string; toId: string }> },
+  heading: (c: HeadlineCard) => string | null = (c) => headingOf(c.text),
+): string {
+  return titleOf(p, () => {
+    const byId = new Map(p.cards.map((c) => [c.id, c]));
+    return readingOrder({ cards: p.cards, wires: p.wires })
+      .map((id) => byId.get(id))
+      .filter((c): c is HeadlineCard => !!c);
+  }, heading);
+}
+
 /**
  * The title and the one line of a published Field.
  * Title: the name its owner gave it; when that is only the file name, the first heading; else the file name in words.
@@ -101,22 +145,7 @@ export function fieldHeadline(p: {
   const order = readingOrder({ cards: p.cards, wires: p.wires })
     .map((id) => byId.get(id))
     .filter((c): c is HeadlineCard => !!c);
-
-  const given = (p.title ?? "").trim();
-  const named = given && slugish(given) !== slugish(p.name) ? given : "";
-  let title = named;
-  if (!title) {
-    for (const c of order) {
-      const first = headLines(c.text).find((l) => l.trim()) ?? "";
-      if (HEADING.test(first.trim())) {
-        title = plainLine(first);
-        break;
-      }
-    }
-  }
-  if (!title) title = given && given !== p.name ? given : p.name.replace(/-+/g, " ");
-  title = cut(title, TITLE_MAX);
-
+  const title = titleOf(p, order, (c) => headingOf(c.text));
   const same = title.toLowerCase();
   let line = "";
   for (const c of order) {
