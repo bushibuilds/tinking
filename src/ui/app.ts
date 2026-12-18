@@ -6960,6 +6960,8 @@ function retinkCard(card: Card, view?: string): void {
  * On tinking.app the service's wall (yours, your collections', everyone's; a pasted link too); here, this computer's.
  */
 function openRetinkHere(draftSpot?: { x: number; y: number }): void {
+  // Not offered where the person only adds Tinks (the service re-tinks into a thought of one's own or a member's).
+  if (__SITE__ && LIVE && liveInfo.role === "collab") return;
   const spot = () => draftSpot ?? freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
   const land = async (it: RetinkPick) => {
     const at = spot();

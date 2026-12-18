@@ -273,6 +273,7 @@ function drawStatus(): void {
   if (!hx) return;
   const at = hx.status;
   if (!hx.info.role) return void at.replaceChildren();
+  document.documentElement.dataset.role = hx.info.role;
   // Open collaboration: a collaborator's page says whose thought it is, and what they can do here.
   if (hx.info.role === "collab") {
     if (!at.querySelector(".cs-note")) {
