@@ -240,10 +240,10 @@ function assignProp(target, prop, value) {
     configurable: true
   });
 }
-function getElementAtPath(obj, path9) {
-  if (!path9)
+function getElementAtPath(obj, path10) {
+  if (!path10)
     return obj;
-  return path9.reduce((acc, key) => acc?.[key], obj);
+  return path10.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -492,11 +492,11 @@ function aborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path9, issues) {
+function prefixIssues(path10, issues) {
   return issues.map((iss) => {
     var _a;
     (_a = iss).path ?? (_a.path = []);
-    iss.path.unshift(path9);
+    iss.path.unshift(path10);
     return iss;
   });
 }
@@ -685,7 +685,7 @@ function treeifyError(error40, _mapper) {
     return issue2.message;
   };
   const result = { errors: [] };
-  const processError = (error41, path9 = []) => {
+  const processError = (error41, path10 = []) => {
     var _a, _b;
     for (const issue2 of error41.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
@@ -695,7 +695,7 @@ function treeifyError(error40, _mapper) {
       } else if (issue2.code === "invalid_element") {
         processError({ issues: issue2.issues }, issue2.path);
       } else {
-        const fullpath = [...path9, ...issue2.path];
+        const fullpath = [...path10, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -725,9 +725,9 @@ function treeifyError(error40, _mapper) {
   processError(error40);
   return result;
 }
-function toDotPath(path9) {
+function toDotPath(path10) {
   const segs = [];
-  for (const seg of path9) {
+  for (const seg of path10) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -14599,7 +14599,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve6.call(this, root, ref);
+      let _sch = resolve7.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a = root.localRefs) === null || _a === void 0 ? void 0 : _a[ref];
         const { schemaId } = this.opts;
@@ -14626,7 +14626,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve6(root, ref) {
+    function resolve7(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -14877,8 +14877,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path9) {
-      let input = path9;
+    function removeDotSegments(path10) {
+      let input = path10;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -14952,11 +14952,11 @@ var require_utils = __commonJS({
       }
       return output.join("");
     }
-    function removeDotSegmentsRelative(path9) {
-      if (path9 === "" || path9[0] === "/") {
-        return removeDotSegments(path9);
+    function removeDotSegmentsRelative(path10) {
+      if (path10 === "" || path10[0] === "/") {
+        return removeDotSegments(path10);
       }
-      const segments = path9.split("/");
+      const segments = path10.split("/");
       const last = segments.length - 1;
       const output = [];
       let trailingDirectory = false;
@@ -15319,8 +15319,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path9 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path9 && path9 !== "/" ? path9 : void 0;
+        const path10 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path10 && path10 !== "/" ? path10 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -15490,7 +15490,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve6(baseURI, relativeURI, options) {
+    function resolve7(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -15881,7 +15881,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize,
-      resolve: resolve6,
+      resolve: resolve7,
       resolveComponent,
       equal,
       serialize,
@@ -18857,12 +18857,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f3;
     };
-    function addFormats(ajv, list, fs9, exportName) {
+    function addFormats(ajv, list, fs10, exportName) {
       var _a;
       var _b;
       (_a = (_b = ajv.opts.code).formats) !== null && _a !== void 0 ? _a : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f3 of list)
-        ajv.addFormat(f3, fs9[f3]);
+        ajv.addFormat(f3, fs10[f3]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -18871,13 +18871,13 @@ var require_dist = __commonJS({
 });
 
 // src/cli/index.ts
-import * as fs8 from "node:fs";
-import * as path8 from "node:path";
+import * as fs9 from "node:fs";
+import * as path9 from "node:path";
 
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.33.6";
+var VERSION = "0.34.0";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -21199,9 +21199,9 @@ function originalFilename(v2) {
   return s.trim() && s !== "." && s !== ".." ? s : void 0;
 }
 var ABOUT_MAX = 500;
-var td = (b, enc = "utf-8") => {
+var td = (b, enc2 = "utf-8") => {
   try {
-    return new TextDecoder(enc).decode(b);
+    return new TextDecoder(enc2).decode(b);
   } catch {
     return "";
   }
@@ -23619,7 +23619,7 @@ var StreamResultKeeper = class {
   }
 };
 function spawnHarnessProcess(binary, args, opts) {
-  return new Promise((resolve6, reject) => {
+  return new Promise((resolve7, reject) => {
     const started = Date.now();
     if (opts.signal.aborted) {
       reject(new Error("Dispatch canceled before spawn"));
@@ -23667,7 +23667,7 @@ function spawnHarnessProcess(binary, args, opts) {
     child.on("close", (code) => {
       opts.signal.removeEventListener("abort", onAbort);
       keeper?.end();
-      resolve6({
+      resolve7({
         exitCode: code,
         stdout: keeper ? keeper.tail : stdout,
         stderr,
@@ -27484,7 +27484,7 @@ function evaluateLoopUntil(until, output, prevOutput, sourceCard) {
   return evaluatePredicate(until, ctx);
 }
 function execShellCommand(command, cwd2, stdinData, env2) {
-  return new Promise((resolve6) => {
+  return new Promise((resolve7) => {
     const started = Date.now();
     const child = execFile(
       "/bin/sh",
@@ -27505,7 +27505,7 @@ function execShellCommand(command, cwd2, stdinData, env2) {
           const code = error40.code;
           exitCode = typeof code === "number" ? code : 1;
         }
-        resolve6({
+        resolve7({
           exitCode,
           stdout: stdout ?? "",
           stderr: stderr ?? "",
@@ -32891,8 +32891,8 @@ var DispatchSupervisor = class {
   waitForIdle(fieldName) {
     const busy = fieldName ? this.listActive(fieldName).length > 0 : [...this.active.values()].some((m2) => m2.size > 0) || [...this.queues.values()].some((q) => q.length > 0);
     if (!busy) return Promise.resolve();
-    return new Promise((resolve6) => {
-      this.idleWaiters.push({ fieldName, resolve: resolve6 });
+    return new Promise((resolve7) => {
+      this.idleWaiters.push({ fieldName, resolve: resolve7 });
     });
   }
   cancelCard(fieldName, cardId) {
@@ -33962,8 +33962,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path9, errorMaps, issueData } = params;
-  const fullPath = [...path9, ...issueData.path || []];
+  const { data, path: path10, errorMaps, issueData } = params;
+  const fullPath = [...path10, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -34079,11 +34079,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path9, key) {
+  constructor(parent, value, path10, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path9;
+    this._path = path10;
     this._key = key;
   }
   get path() {
@@ -37667,11 +37667,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path9) {
-  if (path9.length === 0) {
+function getDotPath(path10) {
+  if (path10.length === 0) {
     return "object root";
   }
-  return path9.reduce((acc, seg, index) => {
+  return path10.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -41128,7 +41128,7 @@ var Protocol = class {
           return;
         }
         const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-        await new Promise((resolve6) => setTimeout(resolve6, pollInterval));
+        await new Promise((resolve7) => setTimeout(resolve7, pollInterval));
         options?.signal?.throwIfAborted();
       }
     } catch (error40) {
@@ -41145,7 +41145,7 @@ var Protocol = class {
    */
   request(request, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-    return new Promise((resolve6, reject) => {
+    return new Promise((resolve7, reject) => {
       const earlyReject = (error40) => {
         reject(error40);
       };
@@ -41223,7 +41223,7 @@ var Protocol = class {
           if (!parseResult.success) {
             reject(parseResult.error);
           } else {
-            resolve6(parseResult.data);
+            resolve7(parseResult.data);
           }
         } catch (error40) {
           reject(error40);
@@ -41485,12 +41485,12 @@ var Protocol = class {
       }
     } catch {
     }
-    return new Promise((resolve6, reject) => {
+    return new Promise((resolve7, reject) => {
       if (signal.aborted) {
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
         return;
       }
-      const timeoutId = setTimeout(resolve6, interval);
+      const timeoutId = setTimeout(resolve7, interval);
       signal.addEventListener("abort", () => {
         clearTimeout(timeoutId);
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -42630,7 +42630,7 @@ var McpServer = class {
     let task = createTaskResult.task;
     const pollInterval = task.pollInterval ?? 5e3;
     while (task.status !== "completed" && task.status !== "failed" && task.status !== "cancelled") {
-      await new Promise((resolve6) => setTimeout(resolve6, pollInterval));
+      await new Promise((resolve7) => setTimeout(resolve7, pollInterval));
       const updatedTask = await extra.taskStore.getTask(taskId);
       if (!updatedTask) {
         throw new McpError(ErrorCode.InternalError, `Task ${taskId} not found during polling`);
@@ -43383,12 +43383,12 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve6) => {
+    return new Promise((resolve7) => {
       const json2 = serializeMessage(message);
       if (this._stdout.write(json2)) {
-        resolve6();
+        resolve7();
       } else {
-        this._stdout.once("drain", resolve6);
+        this._stdout.once("drain", resolve7);
       }
     });
   }
@@ -43713,7 +43713,7 @@ ${[header, sep, ...body].join("\n")}
 
 // src/engine/apple-notes.ts
 function runJxa(script, args, timeoutMs = 9e3) {
-  return new Promise((resolve6, reject) => {
+  return new Promise((resolve7, reject) => {
     execFile(
       "/usr/bin/osascript",
       ["-l", "JavaScript", "-e", script, "--", ...args],
@@ -43724,7 +43724,7 @@ function runJxa(script, args, timeoutMs = 9e3) {
           reject(new Error(msg));
           return;
         }
-        resolve6((stdout || "").toString().trim());
+        resolve7((stdout || "").toString().trim());
       }
     );
   });
@@ -44661,7 +44661,7 @@ function resolveCanvasHtmlPath() {
 }
 function readPageScript(name) {
   if (name !== "glb.js" && name !== "rare.js") return "";
-  const carried = name === "glb.js" ? true ? '"use strict";var __tinkGlb=(()=>{var ye=Object.defineProperty;var Ae=Object.getOwnPropertyDescriptor;var Te=Object.getOwnPropertyNames;var Ee=Object.prototype.hasOwnProperty;var Le=(t,c)=>{for(var u in c)ye(t,u,{get:c[u],enumerable:!0})},Ce=(t,c,u,o)=>{if(c&&typeof c=="object"||typeof c=="function")for(let a of Te(c))!Ee.call(t,a)&&a!==u&&ye(t,a,{get:()=>c[a],enumerable:!(o=Ae(c,a))||o.enumerable});return t};var Me=t=>Ce(ye({},"__esModule",{value:!0}),t);var Be={};Le(Be,{GLB_LIMITS:()=>oe,GLB_REFUSED:()=>me,buildTinkMascotGlb:()=>Ne,parseGlbMeshes:()=>we,renderGlbModelSegment:()=>De});function le(){let t=new Float32Array(16);return t[0]=1,t[5]=1,t[10]=1,t[15]=1,t}function ge(t,c){let u=new Float32Array(16);for(let o=0;o<4;o++){let a=c[o*4],r=c[o*4+1],g=c[o*4+2],p=c[o*4+3];u[o*4]=t[0]*a+t[4]*r+t[8]*g+t[12]*p,u[o*4+1]=t[1]*a+t[5]*r+t[9]*g+t[13]*p,u[o*4+2]=t[2]*a+t[6]*r+t[10]*g+t[14]*p,u[o*4+3]=t[3]*a+t[7]*r+t[11]*g+t[15]*p}return u}function Ie(t,c,u){let[o,a,r,g]=c&&c.length===4?[c[0],c[1],c[2],c[3]]:[0,0,0,1],[p,I,E]=u&&u.length===3?[u[0],u[1],u[2]]:[1,1,1],[V,P,R]=t&&t.length===3?[t[0],t[1],t[2]]:[0,0,0],S=o+o,D=a+a,N=r+r,B=o*S,z=o*D,O=o*N,Y=a*D,q=a*N,ee=r*N,k=g*S,n=g*D,e=g*N,d=new Float32Array(16);return d[0]=(1-(Y+ee))*p,d[1]=(z+e)*p,d[2]=(O-n)*p,d[4]=(z-e)*I,d[5]=(1-(B+ee))*I,d[6]=(q+k)*I,d[8]=(O+n)*E,d[9]=(q-k)*E,d[10]=(1-(B+Y))*E,d[12]=V,d[13]=P,d[14]=R,d[15]=1,d}function Pe(t,c,u,o){let a=1/Math.tan(t/2),r=1/(u-o),g=new Float32Array(16);return g[0]=a/Math.max(.1,c),g[5]=a,g[10]=(o+u)*r,g[11]=-1,g[14]=2*o*u*r,g}function Fe(t,c,u){let o=Math.cos(t),a=Math.sin(t),r=Math.cos(c),g=Math.sin(c),p=le();p[0]=o,p[2]=-a,p[8]=a,p[10]=o;let I=le();I[5]=r,I[6]=g,I[9]=-g,I[10]=r;let E=le();return E[14]=-u,ge(E,ge(I,p))}var Ue={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},Re={SCALAR:1,VEC2:2,VEC3:3,VEC4:4},oe={bytes:25*1024*1024,vertices:2e6,prims:4096,visits:1e4},me="This 3D file can\'t be shown.",ue=()=>{throw new Error(me)};function we(t){if(t.byteLength<20)throw new Error("Invalid .glb header");t.byteLength>oe.bytes&&ue();let c=new DataView(t);if(c.getUint32(0,!0)!==1179937895)throw new Error("Not a binary .glb file");let u=12,o=null,a=null;for(;u+8<=t.byteLength;){let n=c.getUint32(u,!0),e=c.getUint32(u+4,!0);if(u+=8,u+n>t.byteLength)break;e===1313821514?o=JSON.parse(new TextDecoder().decode(new Uint8Array(t,u,n))):e===5130562&&(a=new Uint8Array(t,u,n)),u+=n}if(!o||!Array.isArray(o.meshes))return[];let r=a||new Uint8Array(0),g=new Map,p=n=>n===void 0?null:(g.has(n)||g.set(n,I(n)),g.get(n)),I=n=>{if(!o.accessors?.[n])return null;let e=o.accessors[n],d=o.bufferViews?.[e.bufferView??-1];if(!d)return null;let i=Re[e.type]||1,L=Ue[e.componentType]||4,b=d.byteStride||i*L,f=e.count||0,X=d.byteOffset||0,H=d.byteLength||0,l=e.byteOffset||0;([f,b,X,H,l].some(M=>!Number.isSafeInteger(M)||M<0)||b<i*L||b>255)&&ue(),(X+H>r.byteLength||f>0&&l+(f-1)*b+i*L>H)&&ue();let C=X+l,T=new Float32Array(f*i),v=new DataView(r.buffer,r.byteOffset,r.byteLength);for(let M=0;M<f;M++){let F=C+M*b;for(let m=0;m<i;m++){let A=F+m*L;if(A+L>r.byteLength)continue;let x=0;e.componentType===5126?x=v.getFloat32(A,!0):e.componentType===5123?x=e.normalized?v.getUint16(A,!0)/65535:v.getUint16(A,!0):e.componentType===5125?x=v.getUint32(A,!0):e.componentType===5121?x=e.normalized!==!1?v.getUint8(A)/255:v.getUint8(A):e.componentType===5122?x=e.normalized?v.getInt16(A,!0)/32767:v.getInt16(A,!0):e.componentType===5120&&(x=e.normalized?v.getInt8(A)/127:v.getInt8(A)),T[M*i+m]=x}}return{data:T,comps:i,count:f}},E=[],V=0,P=0,R=1/0,S=1/0,D=1/0,N=-1/0,B=-1/0,z=-1/0,O=(n,e)=>{let d=o.meshes[n];if(d?.primitives)for(let i of d.primitives){if(i.mode!==void 0&&i.mode!==4)continue;let L=p(i.attributes?.POSITION);if(!L||L.count===0)continue;let b=p(i.attributes?.NORMAL),f=p(i.attributes?.COLOR_0),X=p(i.attributes?.TEXCOORD_0),H=i.indices!==void 0?p(i.indices):null,l=H?H.count:L.count;if(l<3)continue;((V+=l)>oe.vertices||E.length>=oe.prims)&&ue();let y=new Float32Array(l*3),C=new Float32Array(l*3),T=f?new Float32Array(l*3):null,v=X?new Float32Array(l*2):null;for(let s=0;s<l;s++){let w=H?Math.trunc(H.data[s]):s,U=L.data[w*3]||0,$=L.data[w*3+1]||0,Z=L.data[w*3+2]||0,W=e[0]*U+e[4]*$+e[8]*Z+e[12],K=e[1]*U+e[5]*$+e[9]*Z+e[13],Q=e[2]*U+e[6]*$+e[10]*Z+e[14];if(y[s*3]=W,y[s*3+1]=K,y[s*3+2]=Q,W<R&&(R=W),W>N&&(N=W),K<S&&(S=K),K>B&&(B=K),Q<D&&(D=Q),Q>z&&(z=Q),b){let J=b.data[w*3]||0,te=b.data[w*3+1]||0,ne=b.data[w*3+2]||0,se=e[0]*J+e[4]*te+e[8]*ne,ie=e[1]*J+e[5]*te+e[9]*ne,ae=e[2]*J+e[6]*te+e[10]*ne,re=Math.hypot(se,ie,ae)||1;C[s*3]=se/re,C[s*3+1]=ie/re,C[s*3+2]=ae/re}if(T&&f){let J=f.comps;T[s*3]=f.data[w*J]??1,T[s*3+1]=f.data[w*J+1]??1,T[s*3+2]=f.data[w*J+2]??1}v&&X&&(v[s*2]=X.data[w*2]??0,v[s*2+1]=X.data[w*2+1]??0)}if(!b)for(let s=0;s+2<l;s+=3){let w=y[s*3],U=y[s*3+1],$=y[s*3+2],Z=y[(s+1)*3],W=y[(s+1)*3+1],K=y[(s+1)*3+2],Q=y[(s+2)*3],J=y[(s+2)*3+1],te=y[(s+2)*3+2],ne=Z-w,se=W-U,ie=K-$,ae=Q-w,re=J-U,he=te-$,fe=se*he-ie*re,be=ie*ae-ne*he,de=ne*re-se*ae,pe=Math.hypot(fe,be,de)||1;fe/=pe,be/=pe,de/=pe;for(let ce=0;ce<3;ce++)C[(s+ce)*3]=fe,C[(s+ce)*3+1]=be,C[(s+ce)*3+2]=de}let F=(i.material!==void 0?o.materials?.[i.material]:null)?.pbrMetallicRoughness,m=F?.baseColorFactor,A=Array.isArray(m)&&m.length>=4?[m[0],m[1],m[2],m[3]]:[.92,.91,.88,1],x=null,_="image/png",G=F?.baseColorTexture?.index,j=G!==void 0?o.textures?.[G]?.source:void 0,h=j!==void 0?o.images?.[j]:void 0;if(h?.bufferView!==void 0&&o.bufferViews?.[h.bufferView]){let s=o.bufferViews[h.bufferView],w=s.byteOffset||0,U=s.byteLength||0;w+U<=r.byteLength&&(x=r.slice(w,w+U),_=h.mimeType||"image/png")}E.push({positions:y,normals:C,colors:T,uvs:v,baseColor:A,texBytes:x,texMime:_,vertexCount:l})}},Y=Array.isArray(o.nodes)?o.nodes:[],q=(n,e,d)=>{if(d>32||!Y[n])return;++P>oe.visits&&ue();let i=Y[n],L=Array.isArray(i.matrix)&&i.matrix.length===16?new Float32Array(i.matrix):Ie(i.translation,i.rotation,i.scale),b=ge(e,L);if(typeof i.mesh=="number"&&O(i.mesh,b),Array.isArray(i.children))for(let f of i.children)q(f,b,d+1)},ee=typeof o.scene=="number"?o.scene:0,k=o.scenes?.[ee]?.nodes;if(Array.isArray(k)&&k.length>0)for(let n of k)q(n,le(),0);else for(let n=0;n<o.meshes.length;n++)O(n,le());if(E.length>0&&Number.isFinite(R)){let n=(R+N)/2,e=(S+B)/2,d=(D+z)/2,L=1/Math.max(1e-4,Math.hypot(N-R,B-S,z-D)*.5);for(let b of E)for(let f=0;f<b.vertexCount;f++)b.positions[f*3]=(b.positions[f*3]-n)*L,b.positions[f*3+1]=(b.positions[f*3+1]-e)*L,b.positions[f*3+2]=(b.positions[f*3+2]-d)*L}return E}function Ne(){let t=[],c=[],u=[],o=(l,y,C,T,v,M,F)=>{t.push(...l,...y,...C),c.push(...T,...v,...M),u.push(...F,...F,...F)},a=(l,y,C,T,v,M,F,m=16,A=24)=>{let x=(_,G)=>{let j=Math.sin(_),h=Math.cos(_),s=Math.sin(G),w=Math.cos(G),U=j*w,$=h,Z=j*s,W=Math.hypot(U/T,$/v,Z/M)||1;return[[l+T*U,y+v*$,C+M*Z],[U/T/W,$/v/W,Z/M/W]]};for(let _=0;_<m;_++){let G=_/m*Math.PI,j=(_+1)/m*Math.PI;for(let h=0;h<A;h++){let s=h/A*Math.PI*2,w=(h+1)/A*Math.PI*2,[U,$]=x(G,s),[Z,W]=x(j,s),[K,Q]=x(j,w),[J,te]=x(G,w);o(U,Z,K,$,W,Q,F),o(U,K,J,$,Q,te,F)}}},r=[.13,.13,.12],g=[.98,.97,.93],p=[.96,.65,.11];a(0,-.08,0,.62,.68,.56,r,18,28),a(-.63,-.1,.04,.13,.24,.13,r,10,14),a(.63,-.1,.04,.13,.24,.13,r,10,14),a(-.24,-.76,.08,.16,.11,.22,r,10,14),a(.24,-.76,.08,.16,.11,.22,r,10,14),a(0,.68,0,.045,.16,.045,r,8,10),a(-.2,.06,.51,.13,.18,.07,g,12,16),a(.2,.06,.51,.13,.18,.07,g,12,16),a(-.18,.06,.57,.055,.08,.03,r,8,12),a(.18,.06,.57,.055,.08,.03,r,8,12);let I=.95,E=8;for(let l=0;l<E;l++){let y=l/E*Math.PI*2,C=(l+1)/E*Math.PI*2,T=l%2===0?.24:.085,v=(l+1)%2===0?.24:.085,M=[Math.cos(y)*T,I+Math.sin(y)*T,0],F=[Math.cos(C)*v,I+Math.sin(C)*v,0],m=[0,I,.07],A=[0,I,-.07];o(m,M,F,[0,0,1],[0,0,1],[0,0,1],p),o(A,F,M,[0,0,-1],[0,0,-1],[0,0,-1],p)}let V=t.length/3,P=new Float32Array(t),R=new Float32Array(c),S=new Float32Array(u),D=1/0,N=1/0,B=1/0,z=-1/0,O=-1/0,Y=-1/0;for(let l=0;l<V;l++){let y=P[l*3],C=P[l*3+1],T=P[l*3+2];y<D&&(D=y),y>z&&(z=y),C<N&&(N=C),C>O&&(O=C),T<B&&(B=T),T>Y&&(Y=T)}let q=P.byteLength+R.byteLength+S.byteLength,ee={asset:{version:"2.0",generator:"Tinking"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:"Tink"}],buffers:[{byteLength:q}],bufferViews:[{buffer:0,byteOffset:0,byteLength:P.byteLength,target:34962},{buffer:0,byteOffset:P.byteLength,byteLength:R.byteLength,target:34962},{buffer:0,byteOffset:P.byteLength+R.byteLength,byteLength:S.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:V,type:"VEC3",min:[D,N,B],max:[z,O,Y]},{bufferView:1,componentType:5126,count:V,type:"VEC3"},{bufferView:2,componentType:5126,count:V,type:"VEC3"}],meshes:[{name:"TinkMesh",primitives:[{attributes:{POSITION:0,NORMAL:1,COLOR_0:2},mode:4}]}]},k=new TextEncoder().encode(JSON.stringify(ee)),n=(4-k.byteLength%4)%4,e=k.byteLength+n,d=(4-q%4)%4,i=q+d,L=20+e+8+i,b=new Uint8Array(L),f=new DataView(b.buffer);f.setUint32(0,1179937895,!0),f.setUint32(4,2,!0),f.setUint32(8,L,!0),f.setUint32(12,e,!0),f.setUint32(16,1313821514,!0),b.set(k,20);for(let l=0;l<n;l++)b[20+k.byteLength+l]=32;let X=20+e;f.setUint32(X,i,!0),f.setUint32(X+4,5130562,!0);let H=X+8;return b.set(new Uint8Array(P.buffer),H),b.set(new Uint8Array(R.buffer),H+P.byteLength),b.set(new Uint8Array(S.buffer),H+P.byteLength+R.byteLength),b}var Ve=`#version 300 es\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aNorm;\nlayout(location=2) in vec3 aCol;\nlayout(location=3) in vec2 aUv;\nuniform mat4 uProj;\nuniform mat4 uView;\nout vec3 vNorm;\nout vec3 vViewPos;\nout vec3 vCol;\nout vec2 vUv;\nvoid main() {\n  vec4 vp = uView * vec4(aPos, 1.0);\n  vViewPos = vp.xyz;\n  vNorm = mat3(uView) * aNorm;\n  vCol = aCol;\n  vUv = aUv;\n  gl_Position = uProj * vp;\n}`,_e=`#version 300 es\nprecision highp float;\nin vec3 vNorm;\nin vec3 vViewPos;\nin vec3 vCol;\nin vec2 vUv;\nuniform vec4 uBaseColor;\nuniform int uHasTex;\nuniform sampler2D uTex;\nout vec4 fragColor;\nvoid main() {\n  vec3 N = normalize(vNorm);\n  if (!gl_FrontFacing) N = -N;\n  vec3 V = normalize(-vViewPos);\n  vec3 L1 = normalize(vec3(0.55, 0.78, 0.65));\n  vec3 L2 = normalize(vec3(-0.65, 0.25, 0.45));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0) * 0.35;\n  float hemi = 0.36 + 0.22 * (N.y * 0.5 + 0.5);\n  vec3 H = normalize(L1 + V);\n  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;\n  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;\n  vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);\n  vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;\n  vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);\n  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);\n  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);\n}`,ve=new Map,Se=".fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud{opacity:1}.fw-glb-badge{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);cursor:grab;user-select:none}.fw-glb-badge:active{cursor:grabbing}.fw-glb-spin-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active{background:var(--accent);border-color:var(--accent)}",xe=!1;function De(t,c,u){xe||(document.head.append(Object.assign(document.createElement("style"),{textContent:Se})),xe=!0);let o=document.createElement("div");o.className="fw-media fw-glb-card";let a=document.createElement("div");a.className="fw-glb-stage",a.addEventListener("pointerdown",n=>{n.target?.closest("[data-card-drag]")||n.stopPropagation()});let r=document.createElement("canvas");r.className="fw-glb-canvas",r.width=560,r.height=440,a.appendChild(r);let g=document.createElement("div");g.className="fw-glb-hud";let p=document.createElement("span");p.className="fw-glb-badge";let I=(t.originalName||t.name).replace(/\\.(?:glb|gltf)$/i,"");u?(p.dataset.cardDrag=u,p.textContent=`\\u283F 3D \\xB7 ${I}`,p.title="Move"):p.textContent=`3D \\xB7 ${I}`;let E=document.createElement("button");E.type="button",E.className="fw-glb-spin-btn active",E.textContent="\\u27F3 Spin",E.title="Turntable spin",g.append(p,E),a.appendChild(g);let V=document.createElement("div");if(V.className="fw-glb-status",V.textContent=c?"Loading 3D model\\u2026":"Tinking.... loading 3D file",a.appendChild(V),o.appendChild(a),!c)return o;let P=!0,R=.42,S=.18,D=2.35,N=!1,B=0,z=0,O=null,Y=!1;E.addEventListener("click",n=>{n.stopPropagation(),P=!P,E.classList.toggle("active",P)}),r.addEventListener("pointerdown",n=>{n.stopPropagation(),N=!0,B=n.clientX,z=n.clientY,r.setPointerCapture(n.pointerId)}),r.addEventListener("pointermove",n=>{N&&(R+=(n.clientX-B)*.012,S=Math.max(-1.35,Math.min(1.35,S+(n.clientY-z)*.012)),B=n.clientX,z=n.clientY)});let q=()=>{N=!1};r.addEventListener("pointerup",q),r.addEventListener("pointercancel",q);let ee=n=>{if(Y)return;if(n.length===0){V.textContent="Empty .glb mesh";return}let e=r.getContext("webgl2",{antialias:!0,alpha:!0});if(!e){V.textContent="3D model ready (WebGL2 disabled in this view)";return}V.remove();let d=(m,A)=>{let x=e.createShader(m);return e.shaderSource(x,A),e.compileShader(x),x},i=e.createProgram(),L=d(e.VERTEX_SHADER,Ve),b=d(e.FRAGMENT_SHADER,_e);e.attachShader(i,L),e.attachShader(i,b),e.linkProgram(i),e.deleteShader(L),e.deleteShader(b);let f=e.getUniformLocation(i,"uProj"),X=e.getUniformLocation(i,"uView"),H=e.getUniformLocation(i,"uBaseColor"),l=e.getUniformLocation(i,"uHasTex"),y=n.map(m=>{let A=e.createVertexArray();e.bindVertexArray(A);let x=(h,s,w)=>{let U=e.createBuffer();return e.bindBuffer(e.ARRAY_BUFFER,U),e.bufferData(e.ARRAY_BUFFER,s,e.STATIC_DRAW),e.enableVertexAttribArray(h),e.vertexAttribPointer(h,w,e.FLOAT,!1,0,0),U},_=[x(0,m.positions,3),x(1,m.normals,3)];m.colors?_.push(x(2,m.colors,3)):(e.disableVertexAttribArray(2),e.vertexAttrib3f(2,1,1,1)),m.uvs?_.push(x(3,m.uvs,2)):(e.disableVertexAttribArray(3),e.vertexAttrib2f(3,0,0)),e.bindVertexArray(null);let G=null,j=!1;return m.texBytes&&typeof createImageBitmap=="function"&&createImageBitmap(new Blob([m.texBytes],{type:m.texMime})).then(h=>{if(Y){h.close();return}G=e.createTexture(),e.bindTexture(e.TEXTURE_2D,G),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,h),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),h.close(),j=!0}).catch(()=>{}),{vao:A,bufs:_,count:m.vertexCount,baseColor:m.baseColor,getTex:()=>j?G:null}});e.enable(e.DEPTH_TEST),e.enable(e.BLEND),e.blendFunc(e.ONE,e.ONE_MINUS_SRC_ALPHA);let C=performance.now(),T=!0,v="",M=new IntersectionObserver(m=>{T=m[m.length-1].isIntersecting});M.observe(r);let F=m=>{if(!r.isConnected){M.disconnect(),Y=!0;for(let h of y){e.deleteVertexArray(h.vao);for(let w of h.bufs)e.deleteBuffer(w);let s=h.getTex();s&&e.deleteTexture(s)}e.deleteProgram(i);return}let A=Math.min(.08,(m-C)/1e3);if(C=m,!T||document.hidden){O=window.requestAnimationFrame(F);return}P&&!N&&(R+=A*.72);let x=`${R},${S},${D},${r.clientWidth},${r.clientHeight},${y.filter(h=>h.getTex()).length}`;if(x===v){O=window.requestAnimationFrame(F);return}v=x;let _=Math.min(2,window.devicePixelRatio||1),G=Math.max(180,Math.round((r.clientWidth||280)*_)),j=Math.max(150,Math.round((r.clientHeight||220)*_));(r.width!==G||r.height!==j)&&(r.width=G,r.height=j),e.viewport(0,0,r.width,r.height),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT|e.DEPTH_BUFFER_BIT),e.useProgram(i),e.uniformMatrix4fv(f,!1,Pe(.68,r.width/r.height,.1,20)),e.uniformMatrix4fv(X,!1,Fe(R,S,D));for(let h of y){e.bindVertexArray(h.vao),e.uniform4fv(H,h.baseColor);let s=h.getTex();s?(e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,s),e.uniform1i(l,1)):e.uniform1i(l,0),e.drawArrays(e.TRIANGLES,0,h.count)}e.bindVertexArray(null),O=window.requestAnimationFrame(F)};O=window.requestAnimationFrame(F)},k=ve.get(t.assetId);return!k&&t.sizeBytes>oe.bytes?V.textContent=me:k?window.requestAnimationFrame(()=>ee(k)):fetch(c).then(n=>n.ok?n.arrayBuffer():Promise.reject(new Error(`HTTP ${n.status}`))).then(n=>{let e=we(n);ve.set(t.assetId,e),ee(e)}).catch(n=>{let e=n instanceof Error?n.message:"";V.textContent=/^HTTP /.test(e)?`Could not load 3D model (${e})`:me}),o}return Me(Be);})();\n' : "" : true ? '"use strict";var __tinkRare=(()=>{var $=Object.defineProperty;var j=Object.getOwnPropertyDescriptor;var z=Object.getOwnPropertyNames;var W=Object.prototype.hasOwnProperty;var q=(e,s)=>{for(var r in s)$(e,r,{get:s[r],enumerable:!0})},K=(e,s,r,n)=>{if(s&&typeof s=="object"||typeof s=="function")for(let t of z(s))!W.call(e,t)&&t!==r&&$(e,t,{get:()=>s[t],enumerable:!(n=j(s,t))||n.enumerable});return e};var Z=e=>K($({},"__esModule",{value:!0}),e);var J={};q(J,{backdropRow:()=>V,hydrateAppleNote:()=>Y,openAppleNotes:()=>Q,openKeys:()=>G});var X=[{name:"data",aliases:["records","types"],kind:"data",primary:!0,summary:"Holds a table other Tinks can use",hint:"Holds a table. Paste rows, or point at a file.",skeleton:`/data\n| item | qty |\n| --- | --- |\n| | |`,example:"/data  | item | qty |"},{name:"table",aliases:["csv","sheet"],kind:"data",primary:!0,summary:"CSV or spreadsheet rows as a live table",hint:"Holds a CSV or table ready to wire into /compute.",skeleton:`/table\nitem,qty\n|`,example:"/table  item,qty"},{name:"compute",aliases:[],kind:"compute",primary:!0,needsInput:!0,summary:"Filters, sorts and adds up a table",hint:"Works on a table. Needs a data Tink wired in.",skeleton:"/compute |",example:"/compute filter qty > 2 | sum qty"},{name:"?",aliases:["if"],kind:"condition",primary:!0,needsInput:!0,summary:"A yes or no that picks a path",hint:"Answers yes or no, then follows the yes or no wire.",skeleton:"? |",example:"? count > 0"},{name:"ask",aliases:[],kind:"ask",primary:!0,summary:"Asks you, and waits for the answer",hint:"Stops and asks you. List choices as 1. 2. 3., or leave them out to type an answer.",skeleton:"/ask |",example:"/ask Ship it?  1. Yes  2. No"},{name:"ai",aliases:["agent"],kind:"agent",primary:!0,summary:"Asks an AI; can read & build on the thought",hint:"Asks your default AI (can also add Tinks, Boxes, Wires & images to the thought).",skeleton:"/ai |",example:"/ai Summarise this box"},{name:"chat",aliases:[],kind:"chat",primary:!0,summary:"A back-and-forth with an AI",hint:"A running conversation with an AI.",skeleton:"/chat |",example:"/chat Pricing ideas"},{name:"sh",aliases:["term"],kind:"shell",primary:!0,summary:"Runs a command on your computer",hint:"Runs a shell command on this computer when you save it, and again when you press Run.",skeleton:"/sh |",example:"/sh git status"},{name:"portal",aliases:["board","field","doorway"],kind:"rich",primary:!0,summary:"A door to another thought",hint:"Opens a portal to another thought (leave blank to pick one).",skeleton:"/portal |",example:"/portal ideas"},{name:"notes",aliases:["applenotes","applenote","anote"],kind:"rich",primary:!0,summary:"Apple Note \\u2014 sync from Notes, paste iCloud link, or write",hint:"Save blank to pick from macOS Apple Notes, paste an icloud.com/notes link, or write a note.",skeleton:"/notes |",example:"/notes  (Save to browse Apple Notes)"},{name:"voice",aliases:["audio","mic","record"],kind:"rich",primary:!0,summary:"Record a voice note or attach audio",hint:"Save to record a voice note with waveform & transcript, or paste an audio link.",skeleton:"/voice |",example:"/voice  (Save to record)"},{name:"sketch",aliases:["draw","whiteboard"],kind:"rich",primary:!0,summary:"Draw freehand ink on the thought",hint:"Save to start drawing freehand ink on the thought (or press D, or Create \\u2192 Sketch).",skeleton:"/sketch|",example:"/sketch  (or press D to draw)"},{name:"3d",aliases:["glb","model","tink3d"],kind:"rich",primary:!0,summary:"Spinning 3D Tink or .glb model",hint:"Save to drop spinning 3D Tink, or type /glb to pick a .glb 3D model file.",skeleton:"/3d |",example:"/3d  (or /glb to upload)"},{name:"cite",aliases:["paper","arxiv","doi","pubmed"],kind:"rich",primary:!0,summary:"Paper card from DOI, arXiv or PubMed",hint:"Enter an arXiv ID, DOI, PubMed ID or paper link for authors, abstract & BibTeX.",skeleton:"/cite |",example:"/cite arxiv:1706.03762"},{name:"pdf",aliases:["quote"],kind:"rich",primary:!0,summary:"Inline PDF viewer with pull-out quotes",hint:"Save to pick a PDF file (with Highlight & Quote), or paste a PDF link.",skeleton:"/pdf |",example:"/pdf  (pick PDF or paste link)"},{name:"code",aliases:["snippet","github","gh"],kind:"rich",primary:!0,summary:"Syntax-highlighted code or GitHub card",hint:"Write syntax-highlighted code, or enter owner/repo or a GitHub PR/issue/file link.",skeleton:`/code ts\n|`,example:"/code ts  or  /github owner/repo"},{name:"math",aliases:["latex","eq"],kind:"rich",primary:!0,summary:"LaTeX math equation rendered inline",hint:"Renders LaTeX math natively (write an equation after /math or inside $$ ... $$).",skeleton:"/math |",example:"/math e^{i\\\\pi} + 1 = 0"},{name:"map",aliases:["location","place","geo"],kind:"rich",primary:!0,summary:"Street map from coordinates or map link",hint:"Enter lat, lon (Label), a city/place, or a Google, Apple or OpenStreetMap link.",skeleton:"/map |",example:"/map 38.7223, -9.1393 (Lisbon)"},{name:"social",aliases:["post","tweet","bsky","reddit"],kind:"rich",primary:!0,summary:"Native X, Bluesky, Reddit, TikTok or IG post",hint:"Paste an X, Bluesky, Reddit, TikTok or Instagram link to render a post Tink.",skeleton:"/social |",example:"/social bsky.app/profile/..."},{name:"music",aliases:["podcast","spotify","soundcloud"],kind:"rich",primary:!0,summary:"Inline Spotify, SoundCloud or Podcast player",hint:"Paste a Spotify, SoundCloud or Apple Podcasts link to play inline.",skeleton:"/music |",example:"/music open.spotify.com/track/..."},{name:"slides",aliases:["deck","pptx","docx"],kind:"rich",primary:!0,summary:"Slide or doc strip (.pptx, .key, .docx, Docs)",hint:"Save to pick a .pptx, .key, .docx or .pages file, or paste a Google Docs/Slides link.",skeleton:"/slides |",example:"/slides  (pick deck or Docs link)"},{name:"web",aliases:["article","link"],kind:"rich",primary:!0,summary:"Web link card with AI-readable article text",hint:"Paste a web address to unfurl it and save the article\'s readable text for AI Tinks.",skeleton:"/web |",example:"/web en.wikipedia.org/wiki/..."},{name:"button",aliases:["btn"],kind:"rich",primary:!0,summary:"A button that opens a link or a Tink",hint:"The label after /button; on the next line a web address, [[tink:id]] or [[field:name]].",skeleton:`/button |\nhttps://`,example:"/button Sign up  https://\\u2026"},{name:"claude",aliases:["claude-code"],kind:"agent",summary:"Asks Claude Code",hint:"Asks Claude Code.",skeleton:"/claude |",example:"/claude Review this plan"},{name:"codex",aliases:["openai-codex"],kind:"agent",summary:"Asks Codex",hint:"Asks Codex.",skeleton:"/codex |",example:"/codex Write the tests"},{name:"agy",aliases:["antigravity"],kind:"agent",summary:"Asks Antigravity",hint:"Asks Antigravity.",skeleton:"/agy |",example:"/agy Draft the page"}],P=new Map;for(let e of X){P.set(e.name,e);for(let s of e.aliases)P.set(s,e)}function R(e,s,r=!0){let n=0,t=e.length;for(;r&&n<t&&s.includes(e[n]);)n++;for(;t>n&&s.includes(e[t-1]);)t--;return e.slice(n,t)}function E(e){return e.replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,\'"\').replace(/&#39;|&apos;/gi,"\'").replace(/&#x([0-9a-f]+);/gi,(s,r)=>{let n=parseInt(r,16);return Number.isFinite(n)&&n>0?String.fromCodePoint(n):""}).replace(/&#(\\d+);/g,(s,r)=>{let n=parseInt(r,10);return Number.isFinite(n)&&n>0?String.fromCodePoint(n):""})}function B(e,s="Apple Note"){if(!e||!e.trim())return{title:s,markdown:""};let r=e.replace(/\\r\\n/g,`\n`).replace(/<(?:head|style|script|noscript)\\b[^>]*>[\\s\\S]*?<\\/(?:head|style|script|noscript)>/gi,"").replace(/<img\\b[^>]*alt=["\']([^"\']+)["\'][^>]*>/gi,(c,a)=>`[Image: ${a}]`).replace(/<img\\b[^>]*>/gi,"").replace(/<object\\b[^>]*>[\\s\\S]*?<\\/object>/gi,"");r=r.replace(/<(?:b|strong)\\b[^>]*>([\\s\\S]*?)<\\/(?:b|strong)>/gi,(c,a)=>{let i=a.trim();return i?`**${i}**`:""}).replace(/<(?:i|em)\\b[^>]*>([\\s\\S]*?)<\\/(?:i|em)>/gi,(c,a)=>{let i=a.trim();return i?`*${i}*`:""}).replace(/<(?:s|strike|del)\\b[^>]*>([\\s\\S]*?)<\\/(?:s|strike|del)>/gi,(c,a)=>{let i=a.trim();return i?`~~${i}~~`:""}).replace(/<code\\b[^>]*>([\\s\\S]*?)<\\/code>/gi,(c,a)=>`\\`${a.trim()}\\``).replace(/<a\\b[^>]*href=["\']([^"\']+)["\'][^>]*>([\\s\\S]*?)<\\/a>/gi,(c,a,i)=>{let d=E(i.replace(/<[^>]+>/g,"")).trim(),u=E(a).trim();return!u||u.startsWith("javascript:")?d:d&&d!==u?`[${d}](${u})`:u}),r=r.replace(/<h1\\b[^>]*>([\\s\\S]*?)<\\/h1>/gi,`\n# $1\n`).replace(/<h2\\b[^>]*>([\\s\\S]*?)<\\/h2>/gi,`\n## $1\n`).replace(/<h3\\b[^>]*>([\\s\\S]*?)<\\/h3>/gi,`\n### $1\n`).replace(/<h[4-6]\\b[^>]*>([\\s\\S]*?)<\\/h[4-6]>/gi,`\n#### $1\n`),r=r.replace(/<pre\\b[^>]*>([\\s\\S]*?)<\\/pre>/gi,(c,a)=>`\n\\`\\`\\`\n${E(a.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<[^>]+>/g,"")).trimEnd()}\n\\`\\`\\`\n`),r=r.replace(/<table\\b[^>]*>([\\s\\S]*?)<\\/table>/gi,(c,a)=>{let i=[];for(let k of a.matchAll(/<tr\\b[^>]*>([\\s\\S]*?)<\\/tr>/gi)){let v=[...k[1].matchAll(/<t[hd]\\b[^>]*>([\\s\\S]*?)<\\/t[hd]>/gi)].map(C=>E(C[1].replace(/<[^>]+>/g," ")).replace(/\\s+/g," ").trim());v.length>0&&i.push(v)}if(i.length===0)return"";let d=Math.max(...i.map(k=>k.length)),u=k=>Array.from({length:d},(v,C)=>(k[C]||"").replace(/\\|/g,"\\\\|")),m=`| ${u(i[0]).join(" | ")} |`,y=`| ${Array.from({length:d},()=>"---").join(" | ")} |`,L=i.slice(1).map(k=>`| ${u(k).join(" | ")} |`);return`\n${[m,y,...L].join(`\n`)}\n`}),r=r.replace(/<li\\b([^>]*)>([\\s\\S]*?)<\\/li>/gi,(c,a,i)=>{let d=/<input\\b[^>]*type=["\']checkbox["\'][^>]*checked/i.test(i)||/checked/i.test(a),u=/<input\\b[^>]*type=["\']checkbox["\']/i.test(i),m=i.replace(/<input\\b[^>]*>/gi,"").trim();return d||/^[\u2611\u2713\u2714]/.test(m)?`\n- [x] ${m.replace(/^[\u2611\u2713\u2714]\\s*/,"")}\n`:u||/^[\u2610\u25A1\u25CB]/.test(m)?`\n- [ ] ${m.replace(/^[\u2610\u25A1\u25CB]\\s*/,"")}\n`:`\n- ${m.replace(/^[\u2022\u25E6\u25AA-]\\s+/,"")}\n`}),r=r.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<\\/(?:div|p|ul|ol|blockquote|section|article|tr)>/gi,`\n`).replace(/<[^>]+>/g,""),r=E(r);let n=r.split(`\n`).map(c=>R(c.replace(/\\u00a0/g," ")," 	",!1).replace(/^\\s*[\u2611\u2713\u2714]\\s+/,"- [x] ").replace(/^\\s*[\u2610\u25A1]\\s+/,"- [ ] ").replace(/^\\s*[\u2022\u25E6\u25AA]\\s+/,"- ")),t=[],l=0;for(let c of n)c.trim()?(l=0,t.push(c)):(l++,l<=1&&t.length>0&&t.push(""));for(;t.length>0&&!t[t.length-1].trim();)t.pop();let p=(s||"").trim();if(t.length>0){let c=t[0].replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim();if((!p||p==="Apple Note")&&(p=c.slice(0,90)||"Apple Note"),c&&c.toLowerCase()===p.toLowerCase())for(t.shift();t.length>0&&!t[0].trim();)t.shift()}return{title:p||"Apple Note",markdown:t.join(`\n`).trim()}}function M(e,s){let r=(e.title||"Apple Note").replace(/\\r?\\n/g," ").trim(),n=(s||"").trim();return n?`/notes ${r}\n${n}`:`/notes ${r}`}function I(e){let s=(e||"").trim();if(!/^https?:\\/\\//i.test(s))return null;try{let r=new URL(s),n=r.hostname.toLowerCase().replace(/^www\\./,""),t=r.pathname.split("/").filter(Boolean);if(n==="icloud.com"&&t[0]==="notes"&&t[1])return{url:s,token:t[1]}}catch{}return null}function o(e,s=null,...r){let n=document.createElement(e);if(s)for(let[t,l]of Object.entries(s))t==="class"?n.className=l:t==="text"?n.textContent=l:n.setAttribute(t,l);for(let t of r)t&&n.append(t);return n}function _(e){let s=o("button",{type:"button",class:"srch-x",text:"\\u2715","aria-label":"Clear search"}),r=()=>s.hidden=!e.value;return e.addEventListener("input",r),s.addEventListener("pointerdown",n=>n.preventDefault()),s.addEventListener("click",()=>{e.value="",e.dispatchEvent(new Event("input",{bubbles:!0})),e.focus()}),e.addEventListener("keydown",n=>{n.key!=="Escape"||!e.value||(n.preventDefault(),n.stopImmediatePropagation(),s.click())}),r(),queueMicrotask(r),o("span",{class:"srch"},e,s)}var U=`dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}\n.keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}\n.keys-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 24px}\n.keys-g h3{grid-column:1/-1;margin:6px 0 4px;font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}\n.keys-r{display:flex;align-items:center;gap:10px;min-height:28px;font:500 12.5px var(--font-mono);color:var(--ink-soft)}\n.keys-top .keys-r{min-height:38px;font-size:14px;color:var(--ink)}\n.keys-r kbd{margin-left:auto;white-space:nowrap;font:500 11px var(--font-mono);color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:1px 6px}\n.menu-note{font:500 12px var(--font-mono);color:var(--text-muted)}\n.menu-backdrop{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px}\n.backdrop-swatches{display:grid;grid-template-columns:repeat(7,22px);gap:6px}\n.backdrop-swatch{width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--border-strong);cursor:pointer;background:var(--bg-canvas)}\n.backdrop-swatch.is-default{background:var(--field-bg)}\n.backdrop-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}\n.backdrop-actions .menu-seg{padding:0}\n.fw-anote-picker-status{font-size:11.5px;color:var(--text-muted)}\n/* local app only */\n.fw-anote-picker-list{max-height:190px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);display:flex;flex-direction:column}\n.fw-anote-picker-row{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--border-subtle)}\n.fw-anote-picker-row:last-child{border-bottom:0}\n.fw-anote-picker-title{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.fw-anote-picker-date{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);flex-shrink:0}\n/* end local app only */\n.fw-anote-paste-area{font-family:var(--font-mono);font-size:12px;line-height:1.45;resize:vertical}`,D=()=>document.getElementById("rare-css")||document.head.append(o("style",{id:"rare-css",text:U}));function G(e,s){if(document.querySelector("dialog.shortcuts"))return;D();let r=(p,c)=>o("div",{class:"keys-r"},o("span",{text:p}),o("kbd",{text:c})),n=(p,c,a="keys-g")=>o("div",{class:a},o("h3",{text:p}),...c.map(([i,d])=>r(i,d))),t=o("button",{type:"button",class:"btn",text:"Done"}),l=o("dialog",{class:"fw-dialog shortcuts","aria-labelledby":"keys-t"},o("div",{class:"dialog-head"},o("span",{id:"keys-t",text:"Keyboard shortcuts"}),t),n("A selected Tink",[["Re-tink","R"],["Go deeper","G"],["Wire it to another","W"],["Style","S"],["Copy its link",`${e} C`],["Its menu","Shift F10"],["Edit the selected Tink","Enter"],["Duplicate",`${e} D`]],"keys-g keys-top"),o("div",{class:"keys-cols"},n("Make",[["New Tink","N"],["New Tink there","Double-click"],["Re-tink a Tink here","P"],["New chat","C"],["Draw freehand","D"],["New box","B"],["Commands in a Tink","/ on the first line"],["Save the Tink you are editing",`${e} Enter`],["Close without losing the draft","Esc"]]),n("Find and move",[["Search this thought and your others",`${e} K or /`],["Add a Tink to the selection","Shift click"],["Select an area","Shift drag"],["Connect Tinks","W"],["Fit everything in view","F"],["Pan around","Space + drag"],["Zoom in, out, 100%",`${e} + / ${e} \\u2212 / ${e} 0`],["Move a selected drawing, or a Tink being placed","Arrows (Shift: further)"]]),n("Fix",[["Undo",`${e} Z`],["Redo",e==="\\u2318"?"\\u2318 Shift Z":"Ctrl Shift Z or Ctrl Y"],["Delete the selection","Delete"],["Lock or unlock the selected Tink","L"],["Tidy spacing","Shift T"],["Lay everything out again","Shift Alt T"],["A selected wire, pressed again: its settings","Click"],["Reverse the selected wire","R"],[s?"The menu, or leave a terminal":"Leave a terminal",`${e} .`],["These shortcuts","?"]])));t.addEventListener("click",()=>l.close()),l.addEventListener("click",p=>p.target===l&&l.close()),l.addEventListener("close",()=>l.remove()),document.body.append(l),l.showModal(),t.focus()}function V(e,s){D();let r=e.now(),n=r?.color??"",t=!!r?.assetId,l=o("div",{class:"menu-backdrop",role:"group","aria-label":"Background of this thought"}),p=o("div",{class:"backdrop-swatches"}),c=m=>p.querySelectorAll(".backdrop-swatch").forEach(y=>y.setAttribute("aria-pressed",String(y===m))),a=o("button",{type:"button",class:"backdrop-swatch is-default",title:"Default","aria-label":"Default backdrop","aria-pressed":String(!n&&!t)});a.addEventListener("click",()=>{e.set(null),c(a),u()}),p.append(a);for(let m of e.list){let y=o("button",{type:"button",class:"backdrop-swatch",title:m.label,"aria-label":`${m.label} backdrop`,"aria-pressed":String(!t&&n===m.color)});y.style.background=m.color,y.addEventListener("click",()=>{e.set(m.color),c(y),u()}),p.append(y)}let i=o("input",{type:"color",class:"backdrop-custom",title:"Any solid colour","aria-label":"Any solid colour",value:n||"#ebe6da"});i.addEventListener("input",()=>{e.set(i.value),c(i),u()}),p.append(i);let d=o("div",{class:"backdrop-actions"}),u=()=>{d.replaceChildren();let m=e.now(),y=o("button",{type:"button",class:"seg-btn",text:m?.assetId?"Change image\\u2026":"Upload image\\u2026"});if(y.addEventListener("click",()=>e.pick(s)),d.append(y),m?.assetId){let L=o("button",{type:"button",class:"seg-btn",text:"Clear image"});L.addEventListener("click",()=>{e.set(null),c(a),u()}),d.append(L);let k=o("div",{class:"menu-seg",role:"group","aria-label":"Show the picture"});for(let[v,C]of[["cover","Fill"],["contain","Fit"],["framed","Framed"],["tiled","Tiled"]]){let N=o("button",{type:"button",class:"seg-btn",text:C,"aria-pressed":String((m.fit??"cover")===v)});N.addEventListener("click",()=>{e.set({color:m.color,assetId:m.assetId,fit:v}),u()}),k.append(N)}d.append(k),e.still(m.assetId)&&d.append(o("p",{class:"menu-note",text:"Animated backgrounds stay still while your device asks for less motion."}))}};return u(),l.append(p,d),l}async function Y(e,s,r){try{let t=(await e.call({action:"get_apple_note",query:r}))?.note??null;if(!t)return;let l={title:t.title,folder:t.folder,modifiedAt:t.modifiedAt,noteId:t.id},p=M(l,t.markdown);await e.put({id:s,text:p,meta:{appleNote:l}}),e.toast(`Imported Apple Note "${t.title}"`)}catch{}}async function H(e,s,r,n){let t={title:s.title||"Apple Note",...s.folder?{folder:s.folder}:{},...s.modifiedAt?{modifiedAt:s.modifiedAt}:{},...s.id?{noteId:s.id}:{}},l=M(t,s.markdown),p=n??e.spot(340,220);await e.put(r?{id:r,text:l,meta:{appleNote:t}}:{text:l,x:p.x,y:p.y,w:340,h:200,color:"paper",meta:{appleNote:t}})}function Q(e,s=null,r){e.away(),D(),document.getElementById("apple-notes-dialog")?.remove();let n=document.createElement("dialog");n.id="apple-notes-dialog",n.className="fw-dialog",n.setAttribute("aria-label","Add Apple Notes");let t=new Set,l=null,p=o("button",{type:"button",class:"btn","aria-label":"Close Apple Notes dialog",text:"\\u2715"});p.addEventListener("click",()=>n.close());let c=o("div",{class:"dialog-head"},o("span",{text:"\\u{1F4DD} Add Apple Notes"}),p),a=o("input",{type:"search",class:"dialog-input",placeholder:"Search your macOS Apple Notes by title\\u2026","aria-label":"Search Apple Notes"}),i=o("div",{class:"fw-anote-picker-status",text:"Loading your Apple Notes\\u2026"}),d=o("div",{class:"fw-anote-picker-list"}),u=o("button",{type:"button",class:"btn primary hidden",text:"Import selected"}),m=()=>{t.size>0?(u.classList.remove("hidden"),u.textContent=`Import ${t.size} selected note${t.size===1?"":"s"}`):u.classList.add("hidden")},y=async(f,g,h=0)=>{let A=(await e.call({action:"get_apple_note",query:f}))?.note??null;if(!A)return e.toast("Could not read that Apple Note"),!1;let b=r??e.spot(340,220),w=h===0?b:{x:b.x+h%3*364,y:b.y+Math.floor(h/3)*250};return await H(e,A,h===0?g:null,w),!0};u.addEventListener("click",()=>{let f=[...t];f.length!==0&&(u.disabled=!0,u.textContent="Importing\\u2026",(async()=>{let g=0;for(let h=0;h<f.length;h++)await y(f[h],h===0?s:null,h)&&g++;n.close(),g>0&&e.toast(`Added ${g} Apple Note${g===1?"":"s"} here`)})())});let L=async f=>{if(!e.local){i.textContent="Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx -y https://tinking.app/tinking.tgz web` on Mac to browse Apple Notes directly).",d.classList.add("hidden"),a.classList.add("hidden");return}i.textContent=f?`Searching Apple Notes for "${f}"\\u2026`:"Reading Apple Notes\\u2026";try{let g=await e.call({action:"list_apple_notes",query:f,limit:40}),h=!!g?.supported,x=Array.isArray(g?.notes)?g.notes:[],A=typeof g?.error=="string"?g.error:"";if(d.replaceChildren(),!h){i.textContent=A||"Paste copied Apple Notes text or an iCloud Note link below.",d.classList.add("hidden"),a.classList.add("hidden");return}if(A){i.textContent=A,d.classList.add("hidden");return}d.classList.remove("hidden"),i.textContent=x.length===0?f?`No Apple Notes matched "${f}".`:"No notes found in Apple Notes.":`${x.length} recent Apple Note${x.length===1?"":"s"} \\u2014 click + Add or select several`;for(let b of x){let w=document.createElement("input");w.type="checkbox",w.checked=t.has(b.id),w.addEventListener("change",()=>{w.checked?t.add(b.id):t.delete(b.id),m()});let T=b.modifiedAt?new Date(b.modifiedAt).toLocaleDateString(void 0,{month:"short",day:"numeric"}):"",S=o("button",{type:"button",class:"mini-btn",text:"+ Add"});S.addEventListener("click",()=>{S.disabled=!0,S.textContent="Adding\\u2026",y(b.id,s,0).then(O=>{O?(n.close(),e.toast(`Added "${b.title}" from Apple Notes`)):(S.disabled=!1,S.textContent="+ Add")})});let F=o("div",{class:"fw-anote-picker-row"},w,o("span",{class:"fw-anote-picker-title",title:b.title,text:b.title}),o("span",{class:"fw-anote-picker-date",text:T}),S);d.appendChild(F)}}catch(g){i.textContent=`Could not query Apple Notes (${e.err(g)}). Paste below instead.`,d.classList.add("hidden")}};a.addEventListener("input",()=>{l!==null&&window.clearTimeout(l),l=window.setTimeout(()=>void L(a.value.trim()),160)});let k=o("input",{type:"text",class:"dialog-input",placeholder:"Note title (optional)","aria-label":"Apple Note title"}),v=o("textarea",{class:"dialog-input fw-anote-paste-area",rows:"5",placeholder:"Apple Note text or icloud.com/notes link","aria-label":"Paste Apple Note content or iCloud Note link"});v.addEventListener("paste",f=>{let g=f.clipboardData?.getData("text/html")||"",h=(f.clipboardData?.getData("text/plain")||"").trim();if(!(!g||I(h))&&(/<(?:h[1-6]|ul|ol|li|table|b|strong|i|em|input)\\b/i.test(g)||/[\u2611\u2610\u2713]/.test(h))){f.preventDefault();let x=B(g,k.value.trim()||"");!k.value.trim()&&x.title&&x.title!=="Apple Note"&&(k.value=x.title),v.value=x.markdown||h}});let C=o("button",{type:"button",class:"btn primary",text:"Add Apple Note Tink"});C.addEventListener("click",()=>{let f=v.value.trim(),g=k.value.trim();if(!f&&!g){v.focus();return}let h=e.url(f.split(/\\s+/)[0]||""),x=f.split(/\\r?\\n/).length===1?I(h):null;if(x){let w=r??e.spot(340,200);e.put(s?{id:s,text:x.url}:{text:x.url,x:w.x,y:w.y,w:340,h:180,color:"paper"}).then(T=>T&&e.unfurl(x.url,T)),n.close(),e.toast("Added shared iCloud Apple Note");return}let A=g,b=f;if(!A){let w=f.split(/\\r?\\n/);A=(w[0]||"Apple Note").replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim().slice(0,90)||"Apple Note",b=w.slice(1).join(`\n`).trim()}H(e,{title:A,markdown:b,folder:"Notes"},s,r).then(()=>{n.close(),e.toast(`Added Apple Note "${A}"`)})});let N=o("div",{class:"dialog-body"},o("div",{class:"dialog-section"},o("div",{style:"display:flex;align-items:center;justify-content:space-between;gap:8px"},o("span",{class:"dialog-label",text:"From macOS Apple Notes"}),u),_(a),i,d),o("div",{class:"dialog-section"},o("span",{class:"dialog-label",text:"Or paste from Apple Notes / iCloud Note link"}),k,v,o("div",{style:"display:flex;justify-content:flex-end;gap:8px"},C)));n.append(c,N),n.addEventListener("close",()=>n.remove()),document.body.appendChild(n),n.showModal(),L("")}return Z(J);})();\n' : "";
+  const carried = name === "glb.js" ? true ? '"use strict";var __tinkGlb=(()=>{var ye=Object.defineProperty;var Ae=Object.getOwnPropertyDescriptor;var Te=Object.getOwnPropertyNames;var Ee=Object.prototype.hasOwnProperty;var Le=(t,c)=>{for(var u in c)ye(t,u,{get:c[u],enumerable:!0})},Ce=(t,c,u,o)=>{if(c&&typeof c=="object"||typeof c=="function")for(let a of Te(c))!Ee.call(t,a)&&a!==u&&ye(t,a,{get:()=>c[a],enumerable:!(o=Ae(c,a))||o.enumerable});return t};var Me=t=>Ce(ye({},"__esModule",{value:!0}),t);var Be={};Le(Be,{GLB_LIMITS:()=>oe,GLB_REFUSED:()=>me,buildTinkMascotGlb:()=>Ne,parseGlbMeshes:()=>we,renderGlbModelSegment:()=>De});function le(){let t=new Float32Array(16);return t[0]=1,t[5]=1,t[10]=1,t[15]=1,t}function ge(t,c){let u=new Float32Array(16);for(let o=0;o<4;o++){let a=c[o*4],r=c[o*4+1],g=c[o*4+2],p=c[o*4+3];u[o*4]=t[0]*a+t[4]*r+t[8]*g+t[12]*p,u[o*4+1]=t[1]*a+t[5]*r+t[9]*g+t[13]*p,u[o*4+2]=t[2]*a+t[6]*r+t[10]*g+t[14]*p,u[o*4+3]=t[3]*a+t[7]*r+t[11]*g+t[15]*p}return u}function Ie(t,c,u){let[o,a,r,g]=c&&c.length===4?[c[0],c[1],c[2],c[3]]:[0,0,0,1],[p,I,E]=u&&u.length===3?[u[0],u[1],u[2]]:[1,1,1],[V,P,R]=t&&t.length===3?[t[0],t[1],t[2]]:[0,0,0],S=o+o,D=a+a,N=r+r,B=o*S,z=o*D,O=o*N,Y=a*D,q=a*N,ee=r*N,k=g*S,n=g*D,e=g*N,d=new Float32Array(16);return d[0]=(1-(Y+ee))*p,d[1]=(z+e)*p,d[2]=(O-n)*p,d[4]=(z-e)*I,d[5]=(1-(B+ee))*I,d[6]=(q+k)*I,d[8]=(O+n)*E,d[9]=(q-k)*E,d[10]=(1-(B+Y))*E,d[12]=V,d[13]=P,d[14]=R,d[15]=1,d}function Pe(t,c,u,o){let a=1/Math.tan(t/2),r=1/(u-o),g=new Float32Array(16);return g[0]=a/Math.max(.1,c),g[5]=a,g[10]=(o+u)*r,g[11]=-1,g[14]=2*o*u*r,g}function Fe(t,c,u){let o=Math.cos(t),a=Math.sin(t),r=Math.cos(c),g=Math.sin(c),p=le();p[0]=o,p[2]=-a,p[8]=a,p[10]=o;let I=le();I[5]=r,I[6]=g,I[9]=-g,I[10]=r;let E=le();return E[14]=-u,ge(E,ge(I,p))}var Ue={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},Re={SCALAR:1,VEC2:2,VEC3:3,VEC4:4},oe={bytes:25*1024*1024,vertices:2e6,prims:4096,visits:1e4},me="This 3D file can\'t be shown.",ue=()=>{throw new Error(me)};function we(t){if(t.byteLength<20)throw new Error("Invalid .glb header");t.byteLength>oe.bytes&&ue();let c=new DataView(t);if(c.getUint32(0,!0)!==1179937895)throw new Error("Not a binary .glb file");let u=12,o=null,a=null;for(;u+8<=t.byteLength;){let n=c.getUint32(u,!0),e=c.getUint32(u+4,!0);if(u+=8,u+n>t.byteLength)break;e===1313821514?o=JSON.parse(new TextDecoder().decode(new Uint8Array(t,u,n))):e===5130562&&(a=new Uint8Array(t,u,n)),u+=n}if(!o||!Array.isArray(o.meshes))return[];let r=a||new Uint8Array(0),g=new Map,p=n=>n===void 0?null:(g.has(n)||g.set(n,I(n)),g.get(n)),I=n=>{if(!o.accessors?.[n])return null;let e=o.accessors[n],d=o.bufferViews?.[e.bufferView??-1];if(!d)return null;let i=Re[e.type]||1,L=Ue[e.componentType]||4,b=d.byteStride||i*L,f=e.count||0,X=d.byteOffset||0,H=d.byteLength||0,l=e.byteOffset||0;([f,b,X,H,l].some(M=>!Number.isSafeInteger(M)||M<0)||b<i*L||b>255)&&ue(),(X+H>r.byteLength||f>0&&l+(f-1)*b+i*L>H)&&ue();let C=X+l,T=new Float32Array(f*i),v=new DataView(r.buffer,r.byteOffset,r.byteLength);for(let M=0;M<f;M++){let F=C+M*b;for(let m=0;m<i;m++){let A=F+m*L;if(A+L>r.byteLength)continue;let x=0;e.componentType===5126?x=v.getFloat32(A,!0):e.componentType===5123?x=e.normalized?v.getUint16(A,!0)/65535:v.getUint16(A,!0):e.componentType===5125?x=v.getUint32(A,!0):e.componentType===5121?x=e.normalized!==!1?v.getUint8(A)/255:v.getUint8(A):e.componentType===5122?x=e.normalized?v.getInt16(A,!0)/32767:v.getInt16(A,!0):e.componentType===5120&&(x=e.normalized?v.getInt8(A)/127:v.getInt8(A)),T[M*i+m]=x}}return{data:T,comps:i,count:f}},E=[],V=0,P=0,R=1/0,S=1/0,D=1/0,N=-1/0,B=-1/0,z=-1/0,O=(n,e)=>{let d=o.meshes[n];if(d?.primitives)for(let i of d.primitives){if(i.mode!==void 0&&i.mode!==4)continue;let L=p(i.attributes?.POSITION);if(!L||L.count===0)continue;let b=p(i.attributes?.NORMAL),f=p(i.attributes?.COLOR_0),X=p(i.attributes?.TEXCOORD_0),H=i.indices!==void 0?p(i.indices):null,l=H?H.count:L.count;if(l<3)continue;((V+=l)>oe.vertices||E.length>=oe.prims)&&ue();let y=new Float32Array(l*3),C=new Float32Array(l*3),T=f?new Float32Array(l*3):null,v=X?new Float32Array(l*2):null;for(let s=0;s<l;s++){let w=H?Math.trunc(H.data[s]):s,U=L.data[w*3]||0,$=L.data[w*3+1]||0,Z=L.data[w*3+2]||0,W=e[0]*U+e[4]*$+e[8]*Z+e[12],K=e[1]*U+e[5]*$+e[9]*Z+e[13],Q=e[2]*U+e[6]*$+e[10]*Z+e[14];if(y[s*3]=W,y[s*3+1]=K,y[s*3+2]=Q,W<R&&(R=W),W>N&&(N=W),K<S&&(S=K),K>B&&(B=K),Q<D&&(D=Q),Q>z&&(z=Q),b){let J=b.data[w*3]||0,te=b.data[w*3+1]||0,ne=b.data[w*3+2]||0,se=e[0]*J+e[4]*te+e[8]*ne,ie=e[1]*J+e[5]*te+e[9]*ne,ae=e[2]*J+e[6]*te+e[10]*ne,re=Math.hypot(se,ie,ae)||1;C[s*3]=se/re,C[s*3+1]=ie/re,C[s*3+2]=ae/re}if(T&&f){let J=f.comps;T[s*3]=f.data[w*J]??1,T[s*3+1]=f.data[w*J+1]??1,T[s*3+2]=f.data[w*J+2]??1}v&&X&&(v[s*2]=X.data[w*2]??0,v[s*2+1]=X.data[w*2+1]??0)}if(!b)for(let s=0;s+2<l;s+=3){let w=y[s*3],U=y[s*3+1],$=y[s*3+2],Z=y[(s+1)*3],W=y[(s+1)*3+1],K=y[(s+1)*3+2],Q=y[(s+2)*3],J=y[(s+2)*3+1],te=y[(s+2)*3+2],ne=Z-w,se=W-U,ie=K-$,ae=Q-w,re=J-U,he=te-$,fe=se*he-ie*re,be=ie*ae-ne*he,de=ne*re-se*ae,pe=Math.hypot(fe,be,de)||1;fe/=pe,be/=pe,de/=pe;for(let ce=0;ce<3;ce++)C[(s+ce)*3]=fe,C[(s+ce)*3+1]=be,C[(s+ce)*3+2]=de}let F=(i.material!==void 0?o.materials?.[i.material]:null)?.pbrMetallicRoughness,m=F?.baseColorFactor,A=Array.isArray(m)&&m.length>=4?[m[0],m[1],m[2],m[3]]:[.92,.91,.88,1],x=null,_="image/png",G=F?.baseColorTexture?.index,j=G!==void 0?o.textures?.[G]?.source:void 0,h=j!==void 0?o.images?.[j]:void 0;if(h?.bufferView!==void 0&&o.bufferViews?.[h.bufferView]){let s=o.bufferViews[h.bufferView],w=s.byteOffset||0,U=s.byteLength||0;w+U<=r.byteLength&&(x=r.slice(w,w+U),_=h.mimeType||"image/png")}E.push({positions:y,normals:C,colors:T,uvs:v,baseColor:A,texBytes:x,texMime:_,vertexCount:l})}},Y=Array.isArray(o.nodes)?o.nodes:[],q=(n,e,d)=>{if(d>32||!Y[n])return;++P>oe.visits&&ue();let i=Y[n],L=Array.isArray(i.matrix)&&i.matrix.length===16?new Float32Array(i.matrix):Ie(i.translation,i.rotation,i.scale),b=ge(e,L);if(typeof i.mesh=="number"&&O(i.mesh,b),Array.isArray(i.children))for(let f of i.children)q(f,b,d+1)},ee=typeof o.scene=="number"?o.scene:0,k=o.scenes?.[ee]?.nodes;if(Array.isArray(k)&&k.length>0)for(let n of k)q(n,le(),0);else for(let n=0;n<o.meshes.length;n++)O(n,le());if(E.length>0&&Number.isFinite(R)){let n=(R+N)/2,e=(S+B)/2,d=(D+z)/2,L=1/Math.max(1e-4,Math.hypot(N-R,B-S,z-D)*.5);for(let b of E)for(let f=0;f<b.vertexCount;f++)b.positions[f*3]=(b.positions[f*3]-n)*L,b.positions[f*3+1]=(b.positions[f*3+1]-e)*L,b.positions[f*3+2]=(b.positions[f*3+2]-d)*L}return E}function Ne(){let t=[],c=[],u=[],o=(l,y,C,T,v,M,F)=>{t.push(...l,...y,...C),c.push(...T,...v,...M),u.push(...F,...F,...F)},a=(l,y,C,T,v,M,F,m=16,A=24)=>{let x=(_,G)=>{let j=Math.sin(_),h=Math.cos(_),s=Math.sin(G),w=Math.cos(G),U=j*w,$=h,Z=j*s,W=Math.hypot(U/T,$/v,Z/M)||1;return[[l+T*U,y+v*$,C+M*Z],[U/T/W,$/v/W,Z/M/W]]};for(let _=0;_<m;_++){let G=_/m*Math.PI,j=(_+1)/m*Math.PI;for(let h=0;h<A;h++){let s=h/A*Math.PI*2,w=(h+1)/A*Math.PI*2,[U,$]=x(G,s),[Z,W]=x(j,s),[K,Q]=x(j,w),[J,te]=x(G,w);o(U,Z,K,$,W,Q,F),o(U,K,J,$,Q,te,F)}}},r=[.13,.13,.12],g=[.98,.97,.93],p=[.96,.65,.11];a(0,-.08,0,.62,.68,.56,r,18,28),a(-.63,-.1,.04,.13,.24,.13,r,10,14),a(.63,-.1,.04,.13,.24,.13,r,10,14),a(-.24,-.76,.08,.16,.11,.22,r,10,14),a(.24,-.76,.08,.16,.11,.22,r,10,14),a(0,.68,0,.045,.16,.045,r,8,10),a(-.2,.06,.51,.13,.18,.07,g,12,16),a(.2,.06,.51,.13,.18,.07,g,12,16),a(-.18,.06,.57,.055,.08,.03,r,8,12),a(.18,.06,.57,.055,.08,.03,r,8,12);let I=.95,E=8;for(let l=0;l<E;l++){let y=l/E*Math.PI*2,C=(l+1)/E*Math.PI*2,T=l%2===0?.24:.085,v=(l+1)%2===0?.24:.085,M=[Math.cos(y)*T,I+Math.sin(y)*T,0],F=[Math.cos(C)*v,I+Math.sin(C)*v,0],m=[0,I,.07],A=[0,I,-.07];o(m,M,F,[0,0,1],[0,0,1],[0,0,1],p),o(A,F,M,[0,0,-1],[0,0,-1],[0,0,-1],p)}let V=t.length/3,P=new Float32Array(t),R=new Float32Array(c),S=new Float32Array(u),D=1/0,N=1/0,B=1/0,z=-1/0,O=-1/0,Y=-1/0;for(let l=0;l<V;l++){let y=P[l*3],C=P[l*3+1],T=P[l*3+2];y<D&&(D=y),y>z&&(z=y),C<N&&(N=C),C>O&&(O=C),T<B&&(B=T),T>Y&&(Y=T)}let q=P.byteLength+R.byteLength+S.byteLength,ee={asset:{version:"2.0",generator:"Tinking"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:"Tink"}],buffers:[{byteLength:q}],bufferViews:[{buffer:0,byteOffset:0,byteLength:P.byteLength,target:34962},{buffer:0,byteOffset:P.byteLength,byteLength:R.byteLength,target:34962},{buffer:0,byteOffset:P.byteLength+R.byteLength,byteLength:S.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:V,type:"VEC3",min:[D,N,B],max:[z,O,Y]},{bufferView:1,componentType:5126,count:V,type:"VEC3"},{bufferView:2,componentType:5126,count:V,type:"VEC3"}],meshes:[{name:"TinkMesh",primitives:[{attributes:{POSITION:0,NORMAL:1,COLOR_0:2},mode:4}]}]},k=new TextEncoder().encode(JSON.stringify(ee)),n=(4-k.byteLength%4)%4,e=k.byteLength+n,d=(4-q%4)%4,i=q+d,L=20+e+8+i,b=new Uint8Array(L),f=new DataView(b.buffer);f.setUint32(0,1179937895,!0),f.setUint32(4,2,!0),f.setUint32(8,L,!0),f.setUint32(12,e,!0),f.setUint32(16,1313821514,!0),b.set(k,20);for(let l=0;l<n;l++)b[20+k.byteLength+l]=32;let X=20+e;f.setUint32(X,i,!0),f.setUint32(X+4,5130562,!0);let H=X+8;return b.set(new Uint8Array(P.buffer),H),b.set(new Uint8Array(R.buffer),H+P.byteLength),b.set(new Uint8Array(S.buffer),H+P.byteLength+R.byteLength),b}var Ve=`#version 300 es\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aNorm;\nlayout(location=2) in vec3 aCol;\nlayout(location=3) in vec2 aUv;\nuniform mat4 uProj;\nuniform mat4 uView;\nout vec3 vNorm;\nout vec3 vViewPos;\nout vec3 vCol;\nout vec2 vUv;\nvoid main() {\n  vec4 vp = uView * vec4(aPos, 1.0);\n  vViewPos = vp.xyz;\n  vNorm = mat3(uView) * aNorm;\n  vCol = aCol;\n  vUv = aUv;\n  gl_Position = uProj * vp;\n}`,_e=`#version 300 es\nprecision highp float;\nin vec3 vNorm;\nin vec3 vViewPos;\nin vec3 vCol;\nin vec2 vUv;\nuniform vec4 uBaseColor;\nuniform int uHasTex;\nuniform sampler2D uTex;\nout vec4 fragColor;\nvoid main() {\n  vec3 N = normalize(vNorm);\n  if (!gl_FrontFacing) N = -N;\n  vec3 V = normalize(-vViewPos);\n  vec3 L1 = normalize(vec3(0.55, 0.78, 0.65));\n  vec3 L2 = normalize(vec3(-0.65, 0.25, 0.45));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0) * 0.35;\n  float hemi = 0.36 + 0.22 * (N.y * 0.5 + 0.5);\n  vec3 H = normalize(L1 + V);\n  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;\n  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;\n  vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);\n  vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;\n  vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);\n  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);\n  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);\n}`,ve=new Map,Se=".fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud{opacity:1}.fw-glb-badge{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);cursor:grab;user-select:none}.fw-glb-badge:active{cursor:grabbing}.fw-glb-spin-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active{background:var(--accent);border-color:var(--accent)}",xe=!1;function De(t,c,u){xe||(document.head.append(Object.assign(document.createElement("style"),{textContent:Se})),xe=!0);let o=document.createElement("div");o.className="fw-media fw-glb-card";let a=document.createElement("div");a.className="fw-glb-stage",a.addEventListener("pointerdown",n=>{n.target?.closest("[data-card-drag]")||n.stopPropagation()});let r=document.createElement("canvas");r.className="fw-glb-canvas",r.width=560,r.height=440,a.appendChild(r);let g=document.createElement("div");g.className="fw-glb-hud";let p=document.createElement("span");p.className="fw-glb-badge";let I=(t.originalName||t.name).replace(/\\.(?:glb|gltf)$/i,"");u?(p.dataset.cardDrag=u,p.textContent=`\\u283F 3D \\xB7 ${I}`,p.title="Move"):p.textContent=`3D \\xB7 ${I}`;let E=document.createElement("button");E.type="button",E.className="fw-glb-spin-btn active",E.textContent="\\u27F3 Spin",E.title="Turntable spin",g.append(p,E),a.appendChild(g);let V=document.createElement("div");if(V.className="fw-glb-status",V.textContent=c?"Loading 3D model\\u2026":"Tinking.... loading 3D file",a.appendChild(V),o.appendChild(a),!c)return o;let P=!0,R=.42,S=.18,D=2.35,N=!1,B=0,z=0,O=null,Y=!1;E.addEventListener("click",n=>{n.stopPropagation(),P=!P,E.classList.toggle("active",P)}),r.addEventListener("pointerdown",n=>{n.stopPropagation(),N=!0,B=n.clientX,z=n.clientY,r.setPointerCapture(n.pointerId)}),r.addEventListener("pointermove",n=>{N&&(R+=(n.clientX-B)*.012,S=Math.max(-1.35,Math.min(1.35,S+(n.clientY-z)*.012)),B=n.clientX,z=n.clientY)});let q=()=>{N=!1};r.addEventListener("pointerup",q),r.addEventListener("pointercancel",q);let ee=n=>{if(Y)return;if(n.length===0){V.textContent="Empty .glb mesh";return}let e=r.getContext("webgl2",{antialias:!0,alpha:!0});if(!e){V.textContent="3D model ready (WebGL2 disabled in this view)";return}V.remove();let d=(m,A)=>{let x=e.createShader(m);return e.shaderSource(x,A),e.compileShader(x),x},i=e.createProgram(),L=d(e.VERTEX_SHADER,Ve),b=d(e.FRAGMENT_SHADER,_e);e.attachShader(i,L),e.attachShader(i,b),e.linkProgram(i),e.deleteShader(L),e.deleteShader(b);let f=e.getUniformLocation(i,"uProj"),X=e.getUniformLocation(i,"uView"),H=e.getUniformLocation(i,"uBaseColor"),l=e.getUniformLocation(i,"uHasTex"),y=n.map(m=>{let A=e.createVertexArray();e.bindVertexArray(A);let x=(h,s,w)=>{let U=e.createBuffer();return e.bindBuffer(e.ARRAY_BUFFER,U),e.bufferData(e.ARRAY_BUFFER,s,e.STATIC_DRAW),e.enableVertexAttribArray(h),e.vertexAttribPointer(h,w,e.FLOAT,!1,0,0),U},_=[x(0,m.positions,3),x(1,m.normals,3)];m.colors?_.push(x(2,m.colors,3)):(e.disableVertexAttribArray(2),e.vertexAttrib3f(2,1,1,1)),m.uvs?_.push(x(3,m.uvs,2)):(e.disableVertexAttribArray(3),e.vertexAttrib2f(3,0,0)),e.bindVertexArray(null);let G=null,j=!1;return m.texBytes&&typeof createImageBitmap=="function"&&createImageBitmap(new Blob([m.texBytes],{type:m.texMime})).then(h=>{if(Y){h.close();return}G=e.createTexture(),e.bindTexture(e.TEXTURE_2D,G),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,h),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),h.close(),j=!0}).catch(()=>{}),{vao:A,bufs:_,count:m.vertexCount,baseColor:m.baseColor,getTex:()=>j?G:null}});e.enable(e.DEPTH_TEST),e.enable(e.BLEND),e.blendFunc(e.ONE,e.ONE_MINUS_SRC_ALPHA);let C=performance.now(),T=!0,v="",M=new IntersectionObserver(m=>{T=m[m.length-1].isIntersecting});M.observe(r);let F=m=>{if(!r.isConnected){M.disconnect(),Y=!0;for(let h of y){e.deleteVertexArray(h.vao);for(let w of h.bufs)e.deleteBuffer(w);let s=h.getTex();s&&e.deleteTexture(s)}e.deleteProgram(i);return}let A=Math.min(.08,(m-C)/1e3);if(C=m,!T||document.hidden){O=window.requestAnimationFrame(F);return}P&&!N&&(R+=A*.72);let x=`${R},${S},${D},${r.clientWidth},${r.clientHeight},${y.filter(h=>h.getTex()).length}`;if(x===v){O=window.requestAnimationFrame(F);return}v=x;let _=Math.min(2,window.devicePixelRatio||1),G=Math.max(180,Math.round((r.clientWidth||280)*_)),j=Math.max(150,Math.round((r.clientHeight||220)*_));(r.width!==G||r.height!==j)&&(r.width=G,r.height=j),e.viewport(0,0,r.width,r.height),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT|e.DEPTH_BUFFER_BIT),e.useProgram(i),e.uniformMatrix4fv(f,!1,Pe(.68,r.width/r.height,.1,20)),e.uniformMatrix4fv(X,!1,Fe(R,S,D));for(let h of y){e.bindVertexArray(h.vao),e.uniform4fv(H,h.baseColor);let s=h.getTex();s?(e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,s),e.uniform1i(l,1)):e.uniform1i(l,0),e.drawArrays(e.TRIANGLES,0,h.count)}e.bindVertexArray(null),O=window.requestAnimationFrame(F)};O=window.requestAnimationFrame(F)},k=ve.get(t.assetId);return!k&&t.sizeBytes>oe.bytes?V.textContent=me:k?window.requestAnimationFrame(()=>ee(k)):fetch(c).then(n=>n.ok?n.arrayBuffer():Promise.reject(new Error(`HTTP ${n.status}`))).then(n=>{let e=we(n);ve.set(t.assetId,e),ee(e)}).catch(n=>{let e=n instanceof Error?n.message:"";V.textContent=/^HTTP /.test(e)?`Could not load 3D model (${e})`:me}),o}return Me(Be);})();\n' : "" : true ? '"use strict";var __tinkRare=(()=>{var $=Object.defineProperty;var j=Object.getOwnPropertyDescriptor;var z=Object.getOwnPropertyNames;var W=Object.prototype.hasOwnProperty;var q=(e,s)=>{for(var r in s)$(e,r,{get:s[r],enumerable:!0})},K=(e,s,r,n)=>{if(s&&typeof s=="object"||typeof s=="function")for(let t of z(s))!W.call(e,t)&&t!==r&&$(e,t,{get:()=>s[t],enumerable:!(n=j(s,t))||n.enumerable});return e};var Z=e=>K($({},"__esModule",{value:!0}),e);var Q={};q(Q,{backdropRow:()=>V,hydrateAppleNote:()=>Y,openAppleNotes:()=>J,openKeys:()=>G});var X=[{name:"data",aliases:["records","types"],kind:"data",primary:!0,summary:"Holds a table other Tinks can use",hint:"Holds a table. Paste rows, or point at a file.",skeleton:`/data\n| item | qty |\n| --- | --- |\n| | |`,example:"/data  | item | qty |"},{name:"table",aliases:["csv","sheet"],kind:"data",primary:!0,summary:"CSV or spreadsheet rows as a live table",hint:"Holds a CSV or table ready to wire into /compute.",skeleton:`/table\nitem,qty\n|`,example:"/table  item,qty"},{name:"compute",aliases:[],kind:"compute",primary:!0,needsInput:!0,summary:"Filters, sorts and adds up a table",hint:"Works on a table. Needs a data Tink wired in.",skeleton:"/compute |",example:"/compute filter qty > 2 | sum qty"},{name:"?",aliases:["if"],kind:"condition",primary:!0,needsInput:!0,summary:"A yes or no that picks a path",hint:"Answers yes or no, then follows the yes or no wire.",skeleton:"? |",example:"? count > 0"},{name:"ask",aliases:[],kind:"ask",primary:!0,summary:"Asks you, and waits for the answer",hint:"Stops and asks you. List choices as 1. 2. 3., or leave them out to type an answer.",skeleton:"/ask |",example:"/ask Ship it?  1. Yes  2. No"},{name:"ai",aliases:["agent"],kind:"agent",primary:!0,summary:"Asks an AI; can read & build on the thought",hint:"Asks your default AI (can also add Tinks, Boxes, Wires & images to the thought).",skeleton:"/ai |",example:"/ai Summarise this box"},{name:"chat",aliases:[],kind:"chat",primary:!0,summary:"A back-and-forth with an AI",hint:"A running conversation with an AI.",skeleton:"/chat |",example:"/chat Pricing ideas"},{name:"sh",aliases:["term"],kind:"shell",primary:!0,summary:"Runs a command on your computer",hint:"Runs a shell command on this computer when you save it, and again when you press Run.",skeleton:"/sh |",example:"/sh git status"},{name:"portal",aliases:["board","field","doorway"],kind:"rich",primary:!0,summary:"A door to another thought",hint:"Opens a portal to another thought (leave blank to pick one).",skeleton:"/portal |",example:"/portal ideas"},{name:"notes",aliases:["applenotes","applenote","anote"],kind:"rich",primary:!0,summary:"Apple Note \\u2014 sync from Notes, paste iCloud link, or write",hint:"Save blank to pick from macOS Apple Notes, paste an icloud.com/notes link, or write a note.",skeleton:"/notes |",example:"/notes  (Save to browse Apple Notes)"},{name:"voice",aliases:["audio","mic","record"],kind:"rich",primary:!0,summary:"Record a voice note or attach audio",hint:"Save to record a voice note with waveform & transcript, or paste an audio link.",skeleton:"/voice |",example:"/voice  (Save to record)"},{name:"sketch",aliases:["draw","whiteboard"],kind:"rich",primary:!0,summary:"Draw freehand ink on the thought",hint:"Save to start drawing freehand ink on the thought (or press D, or Create \\u2192 Sketch).",skeleton:"/sketch|",example:"/sketch  (or press D to draw)"},{name:"3d",aliases:["glb","model","tink3d"],kind:"rich",primary:!0,summary:"Spinning 3D Tink or .glb model",hint:"Save to drop spinning 3D Tink, or type /glb to pick a .glb 3D model file.",skeleton:"/3d |",example:"/3d  (or /glb to upload)"},{name:"cite",aliases:["paper","arxiv","doi","pubmed"],kind:"rich",primary:!0,summary:"Paper card from DOI, arXiv or PubMed",hint:"Enter an arXiv ID, DOI, PubMed ID or paper link for authors, abstract & BibTeX.",skeleton:"/cite |",example:"/cite arxiv:1706.03762"},{name:"pdf",aliases:["quote"],kind:"rich",primary:!0,summary:"Inline PDF viewer with pull-out quotes",hint:"Save to pick a PDF file (with Highlight & Quote), or paste a PDF link.",skeleton:"/pdf |",example:"/pdf  (pick PDF or paste link)"},{name:"code",aliases:["snippet","github","gh"],kind:"rich",primary:!0,summary:"Syntax-highlighted code or GitHub card",hint:"Write syntax-highlighted code, or enter owner/repo or a GitHub PR/issue/file link.",skeleton:`/code ts\n|`,example:"/code ts  or  /github owner/repo"},{name:"math",aliases:["latex","eq"],kind:"rich",primary:!0,summary:"LaTeX math equation rendered inline",hint:"Renders LaTeX math natively (write an equation after /math or inside $$ ... $$).",skeleton:"/math |",example:"/math e^{i\\\\pi} + 1 = 0"},{name:"map",aliases:["location","place","geo"],kind:"rich",primary:!0,summary:"Street map from coordinates or map link",hint:"Enter lat, lon (Label), a city/place, or a Google, Apple or OpenStreetMap link.",skeleton:"/map |",example:"/map 38.7223, -9.1393 (Lisbon)"},{name:"social",aliases:["post","tweet","bsky","reddit"],kind:"rich",primary:!0,summary:"Native X, Bluesky, Reddit, TikTok or IG post",hint:"Paste an X, Bluesky, Reddit, TikTok or Instagram link to render a post Tink.",skeleton:"/social |",example:"/social bsky.app/profile/..."},{name:"music",aliases:["podcast","spotify","soundcloud"],kind:"rich",primary:!0,summary:"Inline Spotify, SoundCloud or Podcast player",hint:"Paste a Spotify, SoundCloud or Apple Podcasts link to play inline.",skeleton:"/music |",example:"/music open.spotify.com/track/..."},{name:"slides",aliases:["deck","pptx","docx"],kind:"rich",primary:!0,summary:"Slide or doc strip (.pptx, .key, .docx, Docs)",hint:"Save to pick a .pptx, .key, .docx or .pages file, or paste a Google Docs/Slides link.",skeleton:"/slides |",example:"/slides  (pick deck or Docs link)"},{name:"web",aliases:["article","link"],kind:"rich",primary:!0,summary:"Web link card with AI-readable article text",hint:"Paste a web address to unfurl it and save the article\'s readable text for AI Tinks.",skeleton:"/web |",example:"/web en.wikipedia.org/wiki/..."},{name:"button",aliases:["btn"],kind:"rich",primary:!0,summary:"A button that opens a link or a Tink",hint:"The label after /button; on the next line a web address, [[tink:id]] or [[field:name]].",skeleton:`/button |\nhttps://`,example:"/button Sign up  https://\\u2026"},{name:"claude",aliases:["claude-code"],kind:"agent",summary:"Asks Claude Code",hint:"Asks Claude Code.",skeleton:"/claude |",example:"/claude Review this plan"},{name:"codex",aliases:["openai-codex"],kind:"agent",summary:"Asks Codex",hint:"Asks Codex.",skeleton:"/codex |",example:"/codex Write the tests"},{name:"agy",aliases:["antigravity"],kind:"agent",summary:"Asks Antigravity",hint:"Asks Antigravity.",skeleton:"/agy |",example:"/agy Draft the page"}],P=new Map;for(let e of X){P.set(e.name,e);for(let s of e.aliases)P.set(s,e)}function R(e,s,r=!0){let n=0,t=e.length;for(;r&&n<t&&s.includes(e[n]);)n++;for(;t>n&&s.includes(e[t-1]);)t--;return e.slice(n,t)}function S(e){return e.replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,\'"\').replace(/&#39;|&apos;/gi,"\'").replace(/&#x([0-9a-f]+);/gi,(s,r)=>{let n=parseInt(r,16);return Number.isFinite(n)&&n>0?String.fromCodePoint(n):""}).replace(/&#(\\d+);/g,(s,r)=>{let n=parseInt(r,10);return Number.isFinite(n)&&n>0?String.fromCodePoint(n):""})}function B(e,s="Apple Note"){if(!e||!e.trim())return{title:s,markdown:""};let r=e.replace(/\\r\\n/g,`\n`).replace(/<(?:head|style|script|noscript)\\b[^>]*>[\\s\\S]*?<\\/(?:head|style|script|noscript)>/gi,"").replace(/<img\\b[^>]*alt=["\']([^"\']+)["\'][^>]*>/gi,(c,a)=>`[Image: ${a}]`).replace(/<img\\b[^>]*>/gi,"").replace(/<object\\b[^>]*>[\\s\\S]*?<\\/object>/gi,"");r=r.replace(/<(?:b|strong)\\b[^>]*>([\\s\\S]*?)<\\/(?:b|strong)>/gi,(c,a)=>{let i=a.trim();return i?`**${i}**`:""}).replace(/<(?:i|em)\\b[^>]*>([\\s\\S]*?)<\\/(?:i|em)>/gi,(c,a)=>{let i=a.trim();return i?`*${i}*`:""}).replace(/<(?:s|strike|del)\\b[^>]*>([\\s\\S]*?)<\\/(?:s|strike|del)>/gi,(c,a)=>{let i=a.trim();return i?`~~${i}~~`:""}).replace(/<code\\b[^>]*>([\\s\\S]*?)<\\/code>/gi,(c,a)=>`\\`${a.trim()}\\``).replace(/<a\\b[^>]*href=["\']([^"\']+)["\'][^>]*>([\\s\\S]*?)<\\/a>/gi,(c,a,i)=>{let d=S(i.replace(/<[^>]+>/g,"")).trim(),u=S(a).trim();return!u||u.startsWith("javascript:")?d:d&&d!==u?`[${d}](${u})`:u}),r=r.replace(/<h1\\b[^>]*>([\\s\\S]*?)<\\/h1>/gi,`\n# $1\n`).replace(/<h2\\b[^>]*>([\\s\\S]*?)<\\/h2>/gi,`\n## $1\n`).replace(/<h3\\b[^>]*>([\\s\\S]*?)<\\/h3>/gi,`\n### $1\n`).replace(/<h[4-6]\\b[^>]*>([\\s\\S]*?)<\\/h[4-6]>/gi,`\n#### $1\n`),r=r.replace(/<pre\\b[^>]*>([\\s\\S]*?)<\\/pre>/gi,(c,a)=>`\n\\`\\`\\`\n${S(a.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<[^>]+>/g,"")).trimEnd()}\n\\`\\`\\`\n`),r=r.replace(/<table\\b[^>]*>([\\s\\S]*?)<\\/table>/gi,(c,a)=>{let i=[];for(let k of a.matchAll(/<tr\\b[^>]*>([\\s\\S]*?)<\\/tr>/gi)){let v=[...k[1].matchAll(/<t[hd]\\b[^>]*>([\\s\\S]*?)<\\/t[hd]>/gi)].map(C=>S(C[1].replace(/<[^>]+>/g," ")).replace(/\\s+/g," ").trim());v.length>0&&i.push(v)}if(i.length===0)return"";let d=Math.max(...i.map(k=>k.length)),u=k=>Array.from({length:d},(v,C)=>(k[C]||"").replace(/\\|/g,"\\\\|")),m=`| ${u(i[0]).join(" | ")} |`,y=`| ${Array.from({length:d},()=>"---").join(" | ")} |`,L=i.slice(1).map(k=>`| ${u(k).join(" | ")} |`);return`\n${[m,y,...L].join(`\n`)}\n`}),r=r.replace(/<li\\b([^>]*)>([\\s\\S]*?)<\\/li>/gi,(c,a,i)=>{let d=/<input\\b[^>]*type=["\']checkbox["\'][^>]*checked/i.test(i)||/checked/i.test(a),u=/<input\\b[^>]*type=["\']checkbox["\']/i.test(i),m=i.replace(/<input\\b[^>]*>/gi,"").trim();return d||/^[\u2611\u2713\u2714]/.test(m)?`\n- [x] ${m.replace(/^[\u2611\u2713\u2714]\\s*/,"")}\n`:u||/^[\u2610\u25A1\u25CB]/.test(m)?`\n- [ ] ${m.replace(/^[\u2610\u25A1\u25CB]\\s*/,"")}\n`:`\n- ${m.replace(/^[\u2022\u25E6\u25AA-]\\s+/,"")}\n`}),r=r.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<\\/(?:div|p|ul|ol|blockquote|section|article|tr)>/gi,`\n`).replace(/<[^>]+>/g,""),r=S(r);let n=r.split(`\n`).map(c=>R(c.replace(/\\u00a0/g," ")," 	",!1).replace(/^\\s*[\u2611\u2713\u2714]\\s+/,"- [x] ").replace(/^\\s*[\u2610\u25A1]\\s+/,"- [ ] ").replace(/^\\s*[\u2022\u25E6\u25AA]\\s+/,"- ")),t=[],l=0;for(let c of n)c.trim()?(l=0,t.push(c)):(l++,l<=1&&t.length>0&&t.push(""));for(;t.length>0&&!t[t.length-1].trim();)t.pop();let p=(s||"").trim();if(t.length>0){let c=t[0].replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim();if((!p||p==="Apple Note")&&(p=c.slice(0,90)||"Apple Note"),c&&c.toLowerCase()===p.toLowerCase())for(t.shift();t.length>0&&!t[0].trim();)t.shift()}return{title:p||"Apple Note",markdown:t.join(`\n`).trim()}}function M(e,s){let r=(e.title||"Apple Note").replace(/\\r?\\n/g," ").trim(),n=(s||"").trim();return n?`/notes ${r}\n${n}`:`/notes ${r}`}function I(e){let s=(e||"").trim();if(!/^https?:\\/\\//i.test(s))return null;try{let r=new URL(s),n=r.hostname.toLowerCase().replace(/^www\\./,""),t=r.pathname.split("/").filter(Boolean);if(n==="icloud.com"&&t[0]==="notes"&&t[1])return{url:s,token:t[1]}}catch{}return null}function o(e,s=null,...r){let n=document.createElement(e);if(s)for(let[t,l]of Object.entries(s))t==="class"?n.className=l:t==="text"?n.textContent=l:n.setAttribute(t,l);for(let t of r)t&&n.append(t);return n}function _(e){let s=o("button",{type:"button",class:"srch-x",text:"\\u2715","aria-label":"Clear search"}),r=()=>s.hidden=!e.value;return e.addEventListener("input",r),s.addEventListener("pointerdown",n=>n.preventDefault()),s.addEventListener("click",()=>{e.value="",e.dispatchEvent(new Event("input",{bubbles:!0})),e.focus()}),e.addEventListener("keydown",n=>{n.key!=="Escape"||!e.value||(n.preventDefault(),n.stopImmediatePropagation(),s.click())}),r(),queueMicrotask(r),o("span",{class:"srch"},e,s)}var U=`dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}\n.keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}\n.keys-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 24px}\n.keys-g h3{grid-column:1/-1;margin:6px 0 4px;font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}\n.keys-r{display:flex;align-items:center;gap:10px;min-height:28px;font:500 12.5px var(--font-mono);color:var(--ink-soft)}\n.keys-top .keys-r{min-height:38px;font-size:14px;color:var(--ink)}\n.keys-r kbd{margin-left:auto;white-space:nowrap;font:500 11px var(--font-mono);color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:1px 6px}\n.menu-note{font:500 12px var(--font-mono);color:var(--text-muted)}\n.menu-backdrop{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px}\n.backdrop-swatches{display:grid;grid-template-columns:repeat(7,22px);gap:6px}\n.backdrop-swatch{width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--border-strong);cursor:pointer;background:var(--bg-canvas)}\n.backdrop-swatch.is-default{background:var(--field-bg)}\n.backdrop-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}\n.backdrop-actions .menu-seg{padding:0}\n.fw-anote-picker-status{font-size:11.5px;color:var(--text-muted)}\n/* local app only */\n.fw-anote-picker-list{max-height:190px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);display:flex;flex-direction:column}\n.fw-anote-picker-row{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--border-subtle)}\n.fw-anote-picker-row:last-child{border-bottom:0}\n.fw-anote-picker-title{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.fw-anote-picker-date{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);flex-shrink:0}\n/* end local app only */\n.fw-anote-paste-area{font-family:var(--font-mono);font-size:12px;line-height:1.45;resize:vertical}`,D=()=>document.getElementById("rare-css")||document.head.append(o("style",{id:"rare-css",text:U}));function G(e,s){if(document.querySelector("dialog.shortcuts"))return;D();let r=(p,c)=>o("div",{class:"keys-r"},o("span",{text:p}),o("kbd",{text:c})),n=(p,c,a="keys-g")=>o("div",{class:a},o("h3",{text:p}),...c.map(([i,d])=>r(i,d))),t=o("button",{type:"button",class:"btn",text:"Done"}),l=o("dialog",{class:"fw-dialog shortcuts","aria-labelledby":"keys-t"},o("div",{class:"dialog-head"},o("span",{id:"keys-t",text:"Keyboard shortcuts"}),t),n("A selected Tink",[["Re-tink","R"],["Go deeper","G"],["Wire it to another","W"],["Style","S"],["Copy its link",`${e} C`],["Its menu","Shift F10"],["Edit the selected Tink","Enter"],["Duplicate",`${e} D`]],"keys-g keys-top"),o("div",{class:"keys-cols"},n("Make",[["New Tink","N"],["New Tink there","Double-click"],["Re-tink a Tink here","P"],["New chat","C"],["Draw freehand","D"],["New box","B"],["Commands in a Tink","/ on the first line"],["Save the Tink you are editing",`${e} Enter`],["Close without losing the draft","Esc"]]),n("Find and move",[["Search this thought and your others",`${e} K or /`],["Add a Tink to the selection","Shift click"],["Select an area","Shift drag"],["Connect Tinks","W"],["Fit everything in view","F"],["Pan around","Space + drag"],["Zoom in, out, 100%",`${e} + / ${e} \\u2212 / ${e} 0`],["Move a selected drawing, or a Tink being placed","Arrows (Shift: further)"]]),n("Fix",[["Undo",`${e} Z`],["Redo",e==="\\u2318"?"\\u2318 Shift Z":"Ctrl Shift Z or Ctrl Y"],["Delete the selection","Delete"],["Lock or unlock the selected Tink","L"],["Tidy spacing","Shift T"],["Lay everything out again","Shift Alt T"],["A selected wire, pressed again: its settings","Click"],["Reverse the selected wire","R"],[s?"The menu, or leave a terminal":"Leave a terminal",`${e} .`],["These shortcuts","?"]])));t.addEventListener("click",()=>l.close()),l.addEventListener("click",p=>p.target===l&&l.close()),l.addEventListener("close",()=>l.remove()),document.body.append(l),l.showModal(),t.focus()}function V(e,s){D();let r=e.now(),n=r?.color??"",t=!!r?.assetId,l=o("div",{class:"menu-backdrop",role:"group","aria-label":"Background of this thought"}),p=o("div",{class:"backdrop-swatches"}),c=m=>p.querySelectorAll(".backdrop-swatch").forEach(y=>y.setAttribute("aria-pressed",String(y===m))),a=o("button",{type:"button",class:"backdrop-swatch is-default",title:"Default","aria-label":"Default backdrop","aria-pressed":String(!n&&!t)});a.addEventListener("click",()=>{e.set(null),c(a),u()}),p.append(a);for(let m of e.list){let y=o("button",{type:"button",class:"backdrop-swatch",title:m.label,"aria-label":`${m.label} backdrop`,"aria-pressed":String(!t&&n===m.color)});y.style.background=m.color,y.addEventListener("click",()=>{e.set(m.color),c(y),u()}),p.append(y)}let i=o("input",{type:"color",class:"backdrop-custom",title:"Any solid colour","aria-label":"Any solid colour",value:n||"#ebe6da"});i.addEventListener("input",()=>{e.set(i.value),c(i),u()}),p.append(i);let d=o("div",{class:"backdrop-actions"}),u=()=>{d.replaceChildren();let m=e.now(),y=o("button",{type:"button",class:"seg-btn",text:m?.assetId?"Change image\\u2026":"Upload image\\u2026"});if(y.addEventListener("click",()=>e.pick(s)),d.append(y),m?.assetId){let L=o("button",{type:"button",class:"seg-btn",text:"Clear image"});L.addEventListener("click",()=>{e.set(null),c(a),u()}),d.append(L);let k=o("div",{class:"menu-seg",role:"group","aria-label":"Show the picture"});for(let[v,C]of[["cover","Fill"],["contain","Fit"],["framed","Framed"],["tiled","Tiled"]]){let N=o("button",{type:"button",class:"seg-btn",text:C,"aria-pressed":String((m.fit??"cover")===v)});N.addEventListener("click",()=>{e.set({color:m.color,assetId:m.assetId,fit:v}),u()}),k.append(N)}d.append(k),e.still(m.assetId)&&d.append(o("p",{class:"menu-note",text:"Animated backgrounds stay still while your device asks for less motion."}))}};return u(),l.append(p,d),l}async function Y(e,s,r){try{let t=(await e.call({action:"get_apple_note",query:r}))?.note??null;if(!t)return;let l={title:t.title,folder:t.folder,modifiedAt:t.modifiedAt,noteId:t.id},p=M(l,t.markdown);await e.put({id:s,text:p,meta:{appleNote:l}}),e.toast(`Imported Apple Note "${t.title}"`)}catch{}}async function H(e,s,r,n){let t={title:s.title||"Apple Note",...s.folder?{folder:s.folder}:{},...s.modifiedAt?{modifiedAt:s.modifiedAt}:{},...s.id?{noteId:s.id}:{}},l=M(t,s.markdown),p=n??e.spot(340,220);await e.put(r?{id:r,text:l,meta:{appleNote:t}}:{text:l,x:p.x,y:p.y,w:340,h:200,color:"paper",meta:{appleNote:t}})}function J(e,s=null,r){e.away(),D(),document.getElementById("apple-notes-dialog")?.remove();let n=document.createElement("dialog");n.id="apple-notes-dialog",n.className="fw-dialog",n.setAttribute("aria-label","Add Apple Notes");let t=new Set,l=null,p=o("button",{type:"button",class:"btn","aria-label":"Close Apple Notes dialog",text:"\\u2715"});p.addEventListener("click",()=>n.close());let c=o("div",{class:"dialog-head"},o("span",{text:"\\u{1F4DD} Add Apple Notes"}),p),a=o("input",{type:"search",class:"dialog-input",placeholder:"Search your macOS Apple Notes by title\\u2026","aria-label":"Search Apple Notes"}),i=o("div",{class:"fw-anote-picker-status",text:"Loading your Apple Notes\\u2026"}),d=o("div",{class:"fw-anote-picker-list"}),u=o("button",{type:"button",class:"btn primary hidden",text:"Import selected"}),m=()=>{t.size>0?(u.classList.remove("hidden"),u.textContent=`Import ${t.size} selected note${t.size===1?"":"s"}`):u.classList.add("hidden")},y=async(f,g,h=0)=>{let A=(await e.call({action:"get_apple_note",query:f}))?.note??null;if(!A)return e.toast("Could not read that Apple Note"),!1;let b=r??e.spot(340,220),w=h===0?b:{x:b.x+h%3*364,y:b.y+Math.floor(h/3)*250};return await H(e,A,h===0?g:null,w),!0};u.addEventListener("click",()=>{let f=[...t];f.length!==0&&(u.disabled=!0,u.textContent="Importing\\u2026",(async()=>{let g=0;for(let h=0;h<f.length;h++)await y(f[h],h===0?s:null,h)&&g++;n.close(),g>0&&e.toast(`Added ${g} Apple Note${g===1?"":"s"} here`)})())});let L=async f=>{if(!e.local){i.textContent="Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx -y https://tinking.app/tinking.tgz web` on Mac to browse Apple Notes directly).",d.classList.add("hidden"),a.classList.add("hidden");return}i.textContent=f?`Searching Apple Notes for "${f}"\\u2026`:"Reading Apple Notes\\u2026";try{let g=await e.call({action:"list_apple_notes",query:f,limit:40}),h=!!g?.supported,x=Array.isArray(g?.notes)?g.notes:[],A=typeof g?.error=="string"?g.error:"";if(d.replaceChildren(),!h){i.textContent=A||"Paste copied Apple Notes text or an iCloud Note link below.",d.classList.add("hidden"),a.classList.add("hidden");return}if(A){i.textContent=A,d.classList.add("hidden");return}d.classList.remove("hidden"),i.textContent=x.length===0?f?`No Apple Notes matched "${f}".`:"No notes found in Apple Notes.":`${x.length} recent Apple Note${x.length===1?"":"s"} \\u2014 click + Add or select several`;for(let b of x){let w=document.createElement("input");w.type="checkbox",w.checked=t.has(b.id),w.addEventListener("change",()=>{w.checked?t.add(b.id):t.delete(b.id),m()});let T=b.modifiedAt?new Date(b.modifiedAt).toLocaleDateString(void 0,{month:"short",day:"numeric"}):"",E=o("button",{type:"button",class:"mini-btn",text:"+ Add"});E.addEventListener("click",()=>{E.disabled=!0,E.textContent="Adding\\u2026",y(b.id,s,0).then(F=>{F?(n.close(),e.toast(`Added "${b.title}" from Apple Notes`)):(E.disabled=!1,E.textContent="+ Add")})});let O=o("div",{class:"fw-anote-picker-row"},w,o("span",{class:"fw-anote-picker-title",title:b.title,text:b.title}),o("span",{class:"fw-anote-picker-date",text:T}),E);d.appendChild(O)}}catch(g){i.textContent=`Could not query Apple Notes (${e.err(g)}). Paste below instead.`,d.classList.add("hidden")}};a.addEventListener("input",()=>{l!==null&&window.clearTimeout(l),l=window.setTimeout(()=>void L(a.value.trim()),160)});let k=o("input",{type:"text",class:"dialog-input",placeholder:"Note title (optional)","aria-label":"Apple Note title"}),v=o("textarea",{class:"dialog-input fw-anote-paste-area",rows:"5",placeholder:"Apple Note text or icloud.com/notes link","aria-label":"Paste Apple Note content or iCloud Note link"});v.addEventListener("paste",f=>{let g=f.clipboardData?.getData("text/html")||"",h=(f.clipboardData?.getData("text/plain")||"").trim();if(!(!g||I(h))&&(/<(?:h[1-6]|ul|ol|li|table|b|strong|i|em|input)\\b/i.test(g)||/[\u2611\u2610\u2713]/.test(h))){f.preventDefault();let x=B(g,k.value.trim()||"");!k.value.trim()&&x.title&&x.title!=="Apple Note"&&(k.value=x.title),v.value=x.markdown||h}});let C=o("button",{type:"button",class:"btn primary",text:"Add Apple Note Tink"});C.addEventListener("click",()=>{let f=v.value.trim(),g=k.value.trim();if(!f&&!g){v.focus();return}let h=e.url(f.split(/\\s+/)[0]||""),x=f.split(/\\r?\\n/).length===1?I(h):null;if(x){let w=r??e.spot(340,200);e.put(s?{id:s,text:x.url}:{text:x.url,x:w.x,y:w.y,w:340,h:180,color:"paper"}).then(T=>T&&e.unfurl(x.url,T)),n.close(),e.toast("Added shared iCloud Apple Note");return}let A=g,b=f;if(!A){let w=f.split(/\\r?\\n/);A=(w[0]||"Apple Note").replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim().slice(0,90)||"Apple Note",b=w.slice(1).join(`\n`).trim()}H(e,{title:A,markdown:b,folder:"Notes"},s,r).then(()=>{n.close(),e.toast(`Added Apple Note "${A}"`)})});let N=o("div",{class:"dialog-body"},o("div",{class:"dialog-section"},o("div",{style:"display:flex;align-items:center;justify-content:space-between;gap:8px"},o("span",{class:"dialog-label",text:"From macOS Apple Notes"}),u),_(a),i,d),o("div",{class:"dialog-section"},o("span",{class:"dialog-label",text:"Or paste from Apple Notes / iCloud Note link"}),k,v,o("div",{style:"display:flex;justify-content:flex-end;gap:8px"},C)));n.append(c,N),n.addEventListener("close",()=>n.remove()),document.body.appendChild(n),n.showModal(),L("")}return Z(Q);})();\n' : "";
   if (carried) return carried;
   const file2 = path3.join(path3.dirname(resolveCanvasHtmlPath()), name);
   return fs3.existsSync(file2) ? fs3.readFileSync(file2, "utf8") : "";
@@ -44717,9 +44717,9 @@ function formatRunReport(report) {
   }
   if (report.pendingAsks.length > 0) {
     lines.push("", "## Pending User Decisions (`/ask`)");
-    for (const ask of report.pendingAsks) {
-      const opts = ask.options.map((o) => `${o.index}. ${o.label}`).join(" | ");
-      lines.push(`- \`${ask.cardId}\`: ${ask.question} (${opts})`);
+    for (const ask2 of report.pendingAsks) {
+      const opts = ask2.options.map((o) => `${o.index}. ${o.label}`).join(" | ");
+      lines.push(`- \`${ask2.cardId}\`: ${ask2.question} (${opts})`);
     }
   }
   if (report.pendingAgentSteps.length > 0) {
@@ -46478,9 +46478,16 @@ function withoutMissingFiles(store, doc) {
 function prepare(store, dataDir, fieldId) {
   const cfg = requireCloud(dataDir);
   const doc = loadField(store, fieldId);
+  const { field, files, report } = checkedParts(store, withoutMissingFiles(store, doc));
+  const entry = readPublished(dataDir)[fieldId];
+  const slug = entry && entry.handle === cfg.handle && SLUG_RE2.test(entry.slug) ? entry.slug : field.name;
+  if (!SLUG_RE2.test(slug)) throw new CloudRefusal(400, "This Field's name cannot be made into a link.");
+  return { cfg, slug, url: `${cfg.api}/@${cfg.handle}/${slug}`, field, files, report, revision: doc.revision ?? 0 };
+}
+function checkedParts(store, doc) {
   let out;
   try {
-    out = toPublished(withoutMissingFiles(store, doc));
+    out = toPublished(doc);
   } catch (e) {
     if (e instanceof PublishRefusal) throw new CloudRefusal(400, e.message);
     throw e;
@@ -46520,10 +46527,7 @@ function prepare(store, dataDir, fieldId) {
       `This Field comes to ${mbText(report.docBytes)}, most of it in the Tink "${first}". A published Field can be at most ${mbText(PUBLISH_LIMITS.docBytes)}.`
     );
   }
-  const entry = readPublished(dataDir)[fieldId];
-  const slug = entry && entry.handle === cfg.handle && SLUG_RE2.test(entry.slug) ? entry.slug : field.name;
-  if (!SLUG_RE2.test(slug)) throw new CloudRefusal(400, "This Field's name cannot be made into a link.");
-  return { cfg, slug, url: `${cfg.api}/@${cfg.handle}/${slug}`, field, files, report, revision: doc.revision ?? 0 };
+  return { field, files, report };
 }
 function previewPublish(store, dataDir, field) {
   const p = prepare(store, dataDir, field);
@@ -47053,17 +47057,17 @@ var HIDDEN_LINE = "This text has hidden characters (shown here as \\x.. and \\u{
 import * as readline from "node:readline";
 function askLine(question, input = process.stdin, output = process.stderr) {
   const rl = readline.createInterface({ input, output, terminal: Boolean(input.isTTY) });
-  return new Promise((resolve6) => {
+  return new Promise((resolve7) => {
     rl.question(question, (answer) => {
       rl.close();
-      resolve6(answer);
+      resolve7(answer);
     });
   });
 }
 function askSecret(question, input = process.stdin, output = process.stderr) {
   output.write(question);
   if (!input.isTTY) {
-    return new Promise((resolve6) => {
+    return new Promise((resolve7) => {
       let text = "";
       const onData = (c) => {
         text += c.toString("utf8");
@@ -47076,14 +47080,14 @@ function askSecret(question, input = process.stdin, output = process.stderr) {
         input.off("end", onEnd);
         input.pause();
         output.write("\n");
-        resolve6(v2);
+        resolve7(v2);
       };
       input.on("data", onData);
       input.on("end", onEnd);
       input.resume();
     });
   }
-  return new Promise((resolve6, reject) => {
+  return new Promise((resolve7, reject) => {
     let secret = "";
     const wasRaw = input.isRaw;
     input.setRawMode(true);
@@ -47098,7 +47102,7 @@ function askSecret(question, input = process.stdin, output = process.stderr) {
       for (const ch of c.toString("utf8")) {
         if (ch === "\r" || ch === "\n" || ch === "") {
           finish();
-          resolve6(secret);
+          resolve7(secret);
           return;
         }
         if (ch === "") {
@@ -47247,15 +47251,15 @@ function parseDuration(s) {
   const ms = n2 * { m: 6e4, min: 6e4, h: 36e5, d: 864e5 }[m2[2].toLowerCase()];
   return ms > 0 && ms <= 30 * 864e5 ? ms : null;
 }
-function grantTrust(dataDir, ask, now = Date.now()) {
+function grantTrust(dataDir, ask2, now = Date.now()) {
   const cl = readCloud(dataDir);
   if (!cl) throw new Error(RUNNER_SAY.notSignedIn);
-  const scope = ask.sh ? "all" : "ai";
-  const until = ask.forMs ? now + ask.forMs : null;
+  const scope = ask2.sh ? "all" : "ai";
+  const until = ask2.forMs ? now + ask2.forMs : null;
   let entry;
-  if (ask.all) entry = { all: true, account: cl.handle, scope, until, at: new Date(now).toISOString() };
+  if (ask2.all) entry = { all: true, account: cl.handle, scope, until, at: new Date(now).toISOString() };
   else {
-    const a = parseFieldAddress(ask.field ?? "");
+    const a = parseFieldAddress(ask2.field ?? "");
     if (!a) throw new Error(`Not a Field's address: give it as ${cl.handle}/<field id> or its link.`);
     if (a.handle !== cl.handle) throw new Error(`This computer runs only your own Fields, and ${a.handle}/${a.field} is not one of ${cl.handle}'s.`);
     entry = { field: fieldKey(a.handle, a.field), scope, until, at: new Date(now).toISOString() };
@@ -47544,14 +47548,14 @@ function startRunner(opts) {
     } catch {
     }
   };
-  const ask = (c, m2, key, ms = 3e4) => new Promise((resolve6) => {
+  const ask2 = (c, m2, key, ms = 3e4) => new Promise((resolve7) => {
     const t = setTimeout(() => {
       c.waits.delete(key);
-      resolve6(null);
+      resolve7(null);
     }, ms);
     c.waits.set(key, (r2) => {
       clearTimeout(t);
-      resolve6(r2);
+      resolve7(r2);
     });
     send(c, m2);
   });
@@ -47560,7 +47564,7 @@ function startRunner(opts) {
     const cl = cloud();
     if (!f3.on || !f3.token || !cl) return;
     const id = `g${++c.n}`;
-    const got = await ask(c, { t: "get", id }, `doc:${id}`);
+    const got = await ask2(c, { t: "get", id }, `doc:${id}`);
     if (!got || !got.doc || typeof got.doc !== "object") return;
     const doc = got.doc;
     const now = Date.now();
@@ -47602,7 +47606,7 @@ function startRunner(opts) {
       return;
     }
     const card = doc.cards.find((x) => x.id === a.tinkId);
-    const claim = await ask(c, { t: "claim", tinkId: a.tinkId, sig: textBase(card.text) }, `claim:${a.tinkId}`);
+    const claim = await ask2(c, { t: "claim", tinkId: a.tinkId, sig: textBase(card.text) }, `claim:${a.tinkId}`);
     if (!claim || claim.ok !== true) return;
     if (decision.grant === "once") updateRunner(dataDir, (x) => void delete x.yes[decision.signature]);
     const t = Date.now();
@@ -47631,7 +47635,7 @@ function startRunner(opts) {
         out.meta = { receipt: out.meta.receipt, outputOrigin: out.meta.outputOrigin };
         msg = JSON.stringify({ t: "done", tinkId: a.tinkId, out, adds: { cards: [], boxes: [], wires: [] } });
       }
-      const r2 = await ask(c, JSON.parse(msg), `done:${a.tinkId}`);
+      const r2 = await ask2(c, JSON.parse(msg), `done:${a.tinkId}`);
       log(`${c.field}/${a.tinkId}: ${out.status}${r2 && r2.t === "no" ? ` (not kept: ${String(r2.why)})` : ""}`);
     } catch (e) {
       const why = `The run did not finish on ${f3.name}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
@@ -47664,7 +47668,7 @@ function startRunner(opts) {
     }
     send(c, { t: "trust_seen" });
   }
-  function join8(field) {
+  function join9(field) {
     const f3 = readRunner(dataDir);
     const cl = cloud();
     if (!f3.token || !cl) return;
@@ -47766,7 +47770,7 @@ function startRunner(opts) {
     }
     for (const field of want) {
       if (conns.size >= RUNNER_LIMITS.sockets) break;
-      if (!conns.has(field)) join8(field);
+      if (!conns.has(field)) join9(field);
     }
     tellShows(f3.trust, cl.handle);
   }
@@ -47928,11 +47932,11 @@ async function runnerCommand(dataDir, words, flags) {
           kept.stop();
         }
       }, 1e3);
-      await new Promise((resolve6) => {
+      await new Promise((resolve7) => {
         const end = () => {
           clearInterval(say);
           kept.stop();
-          resolve6();
+          resolve7();
         };
         process.once("SIGINT", end);
         process.once("SIGTERM", end);
@@ -47983,7 +47987,7 @@ async function runnerCommand(dataDir, words, flags) {
       throw new Error(RUNNER_USAGE);
   }
 }
-async function trustCommand(dataDir, words, flags, ask = (q) => askLine(q)) {
+async function trustCommand(dataDir, words, flags, ask2 = (q) => askLine(q)) {
   const named = [...words];
   for (const k2 of ["sh", "all", "yes", "off"]) {
     const v2 = flags[k2];
@@ -48019,7 +48023,7 @@ async function trustCommand(dataDir, words, flags, ask = (q) => askLine(q)) {
     if (a.handle !== cl.handle) throw new Error(`This computer runs only your own Fields, and ${a.handle}/${a.field} is not one of ${cl.handle}'s.`);
   }
   if (flags.yes !== true) {
-    const said = (await ask(`${trustLine(sh)} Type yes to go on: `)).trim().toLowerCase();
+    const said = (await ask2(`${trustLine(sh)} Type yes to go on: `)).trim().toLowerCase();
     if (said !== "yes") {
       console.log("Nothing changed.");
       return;
@@ -48032,7 +48036,7 @@ async function trustCommand(dataDir, words, flags, ask = (q) => askLine(q)) {
 // src/mcp/web.ts
 var MAX_BODY_BYTES = 30 * 1024 * 1024;
 function readJsonBody(req, cap2 = MAX_BODY_BYTES) {
-  return new Promise((resolve6, reject) => {
+  return new Promise((resolve7, reject) => {
     const chunks = [];
     let total = 0;
     req.on("data", (chunk) => {
@@ -48047,11 +48051,11 @@ function readJsonBody(req, cap2 = MAX_BODY_BYTES) {
     req.on("end", () => {
       const raw = Buffer.concat(chunks).toString("utf8").trim();
       if (!raw) {
-        resolve6({});
+        resolve7({});
         return;
       }
       try {
-        resolve6(JSON.parse(raw));
+        resolve7(JSON.parse(raw));
       } catch (err) {
         reject(new Error(`Invalid JSON body: ${err instanceof Error ? err.message : String(err)}`));
       }
@@ -48623,11 +48627,11 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
       sendJson(res, 400, { error: message });
     }
   });
-  await new Promise((resolve6, reject) => {
+  await new Promise((resolve7, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => {
       server.removeListener("error", reject);
-      resolve6();
+      resolve7();
     });
   });
   const addr = server.address();
@@ -48653,17 +48657,495 @@ data: ${JSON.stringify({ ...payload, ts: Date.now() })}
       }
     }
     sseClients.clear();
-    await new Promise((resolve6) => {
-      server.close(() => resolve6());
+    await new Promise((resolve7) => {
+      server.close(() => resolve7());
     });
   };
   return { port: actualPort, url: url2, close };
 }
 
-// src/cli/install.ts
+// src/cli/post.ts
 import * as fs7 from "node:fs";
-import * as os2 from "node:os";
 import * as path7 from "node:path";
+
+// src/cli/doors.ts
+var SLASH_PORTAL = /^(\s*\/(?:portal|board|field|doorway)\s+)([^\r\n]+)/i;
+var TOKEN2 = /\[\[field:([^\]\r\n]{1,120})\]\]/g;
+var ADDRESS = /(^|[\s(<[“"'])((?:https?:\/\/([a-z0-9.-]+(?::\d+)?))?\/(?:app\/)?(?:#view=)?|#view=)@([a-z0-9][a-z0-9-]{1,30})\/([A-Za-z0-9_-]{1,80})/gi;
+var HANDLE = /^[a-z0-9][a-z0-9-]{1,30}$/;
+function slugify(raw) {
+  return String(raw).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+}
+function targetOf(raw) {
+  let t = String(raw ?? "").trim().replace(/^\.\//, "").replace(/\.field\.json$|\.json$/i, "");
+  const m2 = /^@([a-z0-9][a-z0-9-]{1,30})\/(.+)$/i.exec(t);
+  const h2 = m2 ? m2[1].toLowerCase() : null;
+  if (m2) t = m2[2];
+  const name = slugify(t);
+  return name && name.length <= 80 && (!h2 || HANDLE.test(h2)) ? { h: h2, name } : null;
+}
+function pointDoors(doc, resolve7, { hosts = [] } = {}) {
+  const out = structuredClone(doc);
+  const missing = [];
+  const seen = /* @__PURE__ */ new Set();
+  const miss = (cardId, door) => {
+    const k2 = `${cardId}\0${door}`;
+    if (!seen.has(k2)) seen.add(k2), missing.push({ cardId, door });
+  };
+  const hostOk = (host) => !host || /^((www|view)\.)?tinking\.app$/i.test(host) || hosts.includes(host.toLowerCase());
+  const to = (cardId, raw, shown) => {
+    const t = targetOf(raw);
+    if (!t) return null;
+    const r2 = resolve7(t);
+    if (r2 === "missing") miss(cardId, shown);
+    return r2 === "keep" || r2 === "missing" ? null : r2;
+  };
+  for (const c of out.cards ?? []) {
+    if (typeof c.text === "string" && c.text) {
+      let text = c.text.replace(TOKEN2, (all, raw) => {
+        const n2 = to(c.id, raw, all);
+        return n2 ? `[[field:${n2}]]` : all;
+      });
+      text = text.replace(SLASH_PORTAL, (all, head, raw) => {
+        if (/^\[\[field:/.test(raw.trim())) return all;
+        const n2 = to(c.id, raw, `${head.trim()} ${raw.trim()}`);
+        return n2 ? `${head}${n2}` : all;
+      });
+      text = text.replace(ADDRESS, (all, before, lead, host, h2, name) => {
+        if (!hostOk(host)) return all;
+        const n2 = to(c.id, `@${h2}/${name}`, all.slice(before.length));
+        return n2 ? `${before}${lead}${n2}` : all;
+      });
+      c.text = text;
+    }
+    const m2 = c.meta;
+    if (!m2) continue;
+    if (typeof m2.deep === "string") {
+      const n2 = to(c.id, m2.deep, `deep ${m2.deep}`);
+      if (n2) m2.deep = n2;
+    }
+    const pv = m2.provenance;
+    if (pv && typeof pv === "object") {
+      for (const [fk, hk] of [["forkedFromField", "forkedFromHandle"], ["originField", "originHandle"]]) {
+        if (typeof pv[fk] !== "string" || pv[hk]) continue;
+        const t = targetOf(pv[fk]);
+        const r2 = t ? resolve7(t) : "keep";
+        if (r2 !== "keep" && r2 !== "missing") {
+          const [, nh, nf] = /^@([^/]+)\/(.+)$/.exec(r2);
+          pv[hk] = nh;
+          pv[fk] = nf;
+        }
+      }
+    }
+  }
+  return { doc: out, missing };
+}
+function doorTargets(doc, opts = {}) {
+  const found = /* @__PURE__ */ new Map();
+  pointDoors(doc, (t) => (found.set(`${t.h ?? ""}/${t.name}`, t), "keep"), opts);
+  return [...found.values()];
+}
+
+// src/cli/post.ts
+var VISIBILITIES = ["private", "link", "public"];
+var POST_USAGE = "Usage: tinking post <field> [--visibility private|link|public] [--new] | tinking post <address of your fixed page> [--remove-page] [--visibility private|link|public]";
+var RUN_SESSION_MINUTES = 360;
+var KEEP_BYTES = 6e6;
+var AT_ONCE = 3;
+var postedPath = (dataDir) => path7.join(path7.resolve(dataDir), "posted.json");
+function readPosted(dataDir) {
+  try {
+    const j2 = JSON.parse(fs7.readFileSync(postedPath(dataDir), "utf8"));
+    return j2 && typeof j2 === "object" && !Array.isArray(j2) ? j2 : {};
+  } catch {
+    return {};
+  }
+}
+function writePosted(dataDir, key, entry) {
+  const all = readPosted(dataDir);
+  if (entry) all[key] = entry;
+  else delete all[key];
+  writeAtomic(postedPath(dataDir), `${JSON.stringify(all, null, 2)}
+`, 384);
+}
+var entryFor = (dataDir, key, cfg) => {
+  const e = readPosted(dataDir)[key];
+  return e && e.api === cfg.api && e.handle === cfg.handle && typeof e.field === "string" && /^[a-z0-9][a-z0-9-]{0,79}$/.test(e.field) ? e : null;
+};
+var SESSION_COOKIE = /^__Host-tinking=([0-9a-f]{64});/;
+async function openRun(cfg) {
+  if (cfg.session) return { cfg, session: cfg.session, mine: false };
+  const a = await call(`${cfg.api}/api/key`, "POST", {
+    body: JSON.stringify({ key: cfg.key, minutes: RUN_SESSION_MINUTES }),
+    headers: { "content-type": "application/json", origin: cfg.api }
+  });
+  if (a.status === 401 || a.status === 403) throw new CloudRefusal(401, "That key was not accepted.");
+  if (a.status !== 200) throw failure(a, cfg.key);
+  const cookies = typeof a.headers.getSetCookie === "function" ? a.headers.getSetCookie() : [a.headers.get("set-cookie") ?? ""];
+  const session = cookies.map((c) => SESSION_COOKIE.exec(c)?.[1]).find(Boolean);
+  if (!session) throw new CloudRefusal(502, "The service did not give a session.");
+  return { cfg, session, mine: true };
+}
+async function endRun(run) {
+  if (!run.mine || !run.session) return;
+  const session = run.session;
+  run.session = "";
+  try {
+    await call(`${run.cfg.api}/api/signout`, "POST", { session, timeoutMs: 1e4 });
+  } catch {
+  }
+}
+async function withRun(cfg, fn) {
+  const run = await openRun(cfg);
+  const onSignal = (sig) => {
+    void endRun(run).finally(() => process.exit(sig === "SIGINT" ? 130 : 143));
+  };
+  if (run.mine) {
+    process.once("SIGINT", onSignal);
+    process.once("SIGTERM", onSignal);
+  }
+  try {
+    return await fn(run);
+  } finally {
+    process.removeListener("SIGINT", onSignal);
+    process.removeListener("SIGTERM", onSignal);
+    await endRun(run);
+  }
+}
+async function ask(run, method, pathName, body, timeoutMs) {
+  return call(`${run.cfg.api}${pathName}`, method, {
+    session: run.session,
+    ...body !== void 0 ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } } : {},
+    ...timeoutMs ? { timeoutMs } : {}
+  });
+}
+function refusal(a, run) {
+  if (a.status === 401) return new CloudRefusal(401, run.mine ? "The service did not take this run's sign-in." : "Your sign-in has ended: tinking login.");
+  return failure(a, run.cfg.key || run.cfg.session);
+}
+var enc = encodeURIComponent;
+var thoughtPath = (h2, f3) => `/api/live/${enc(h2)}/${enc(f3)}`;
+async function needOf(run, h2, f3, files) {
+  const a = await ask(run, "POST", `${thoughtPath(h2, f3)}/files/check`, { files: files.map((x) => ({ assetId: x.assetId, sha256: x.sha256 })) });
+  if (a.status === 404) return null;
+  if (a.status !== 200) throw refusal(a, run);
+  const need = jsonOf(a)?.need;
+  if (!Array.isArray(need)) throw new CloudRefusal(502, "The service did not say which files it needs.");
+  return need.filter((x) => typeof x === "string");
+}
+async function sendFiles(run, h2, f3, store, files, progress) {
+  const total = files.reduce((n2, x) => n2 + x.sizeBytes, 0);
+  let sent = 0, bytes = 0;
+  const queue = [...files];
+  const one = async (x) => {
+    for (let attempt = 1; ; attempt++) {
+      let a = null;
+      try {
+        const buf = new Uint8Array(store.getAsset(x.assetId).buffer);
+        if (sha2562(buf) !== x.sha256) throw new CloudRefusal(409, `The file ${x.assetId} changed on this computer while it was being sent. Run the same command again.`);
+        a = await call(`${run.cfg.api}${thoughtPath(h2, f3)}/files/${enc(x.assetId)}`, "PUT", {
+          session: run.session,
+          body: buf,
+          headers: { "content-type": x.mimeType || "application/octet-stream", "x-sha256": x.sha256 },
+          timeoutMs: cloudNet.uploadTimeoutMs
+        });
+      } catch (e) {
+        if (!(e instanceof CloudRefusal) || e.status !== 502 && e.status !== 504 || attempt >= 3) throw e;
+      }
+      if (a && (a.status === 204 || a.status === 200)) break;
+      if (a && (a.status < 500 || attempt >= 3)) throw refusal(a, run);
+      await new Promise((r2) => setTimeout(r2, 1e3 * attempt));
+    }
+    sent++;
+    bytes += x.sizeBytes;
+    if (sent === files.length || sent % 10 === 0) progress(`Sent ${sent} of ${files.length} files (${mbText(bytes)} of ${mbText(total)}).`);
+  };
+  const worker = async () => {
+    for (let x = queue.shift(); x; x = queue.shift()) await one(x);
+  };
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, files.length) }, worker));
+}
+var RANK = { private: 0, invite: 1, public: 2 };
+var WORD = { private: "private", invite: "link only", public: "public" };
+async function setVisibility(run, h2, f3, v2) {
+  const a = await ask(run, "POST", `${thoughtPath(h2, f3)}/visibility`, { visibility: v2 === "link" ? "invite" : v2 });
+  if (a.status !== 200) throw refusal(a, run);
+  if (v2 !== "link") return null;
+  const l = await ask(run, "POST", `${thoughtPath(h2, f3)}/links`, { role: "view" });
+  if (l.status !== 200) throw refusal(l, run);
+  const url2 = jsonOf(l)?.url;
+  if (typeof url2 !== "string" || !url2.startsWith(`${run.cfg.api}/@${h2}/${f3}?k=`)) throw new CloudRefusal(502, "The service did not give a link.");
+  return url2;
+}
+async function visibilityOf(run, h2, f3) {
+  const a = await ask(run, "GET", `${thoughtPath(h2, f3)}/share`);
+  const v2 = a.status === 200 ? jsonOf(a)?.visibility : null;
+  return typeof v2 === "string" && v2 in RANK ? v2 : null;
+}
+var visLine = (v2, link) => v2 === "public" ? "Public: anyone can open it." : v2 === "invite" ? `Link only: whoever has this link can open it: ${link ?? "(made before; Who can see this in the app makes a new one)"}` : "Private: only you can open it.";
+async function narrowerDoors(run, h2, edges, known) {
+  const out = [];
+  for (const e of edges) {
+    for (const f3 of [e.from, e.to]) if (!known.has(f3)) known.set(f3, await visibilityOf(run, h2, f3) ?? "missing");
+    const a = known.get(e.from), b = known.get(e.to);
+    if (b === "missing" || !(a in RANK) || RANK[b] >= RANK[a]) continue;
+    out.push(`  ${e.label}: @${h2}/${e.from} is ${WORD[a]}, @${h2}/${e.to} is ${WORD[b]}. Its readers see the door but cannot go in.`);
+  }
+  return out;
+}
+var madeLine = (h2, url2) => `An editable thought on @${h2}'s Desk: ${url2}`;
+var CLOUD_ID = /^f-[a-z0-9]{4,}$/;
+var MAX_TREE = 100;
+function treeOf(store, rootId, h2, hosts) {
+  const ids = store.listFields();
+  const byName = /* @__PURE__ */ new Map();
+  for (const id of ids) for (const k2 of [id.toLowerCase(), slugify(id)]) if (k2 && !byName.has(k2)) byName.set(k2, id);
+  const kindOf2 = (t) => {
+    if (t.h && t.h !== h2) return "keep";
+    const id = byName.get(t.name);
+    if (id) return `node:${id}`;
+    return CLOUD_ID.test(t.name) || t.h === h2 ? "keep" : "missing";
+  };
+  const nodes = [];
+  const seen = /* @__PURE__ */ new Set([rootId]);
+  const queue = [rootId];
+  while (queue.length) {
+    const id = queue.shift();
+    const doc = loadField(store, id);
+    const clean = withoutMissingFiles(store, doc);
+    const { files: refs } = checkedParts(store, clean);
+    const files = refs.map((r2) => {
+      const buf = new Uint8Array(store.getAsset(r2.assetId).buffer);
+      return { assetId: r2.assetId, sha256: sha2562(buf), sizeBytes: buf.byteLength, mimeType: r2.mimeType };
+    });
+    const title = (doc.title || id).trim().slice(0, 120) || id;
+    const size2 = Buffer.byteLength(JSON.stringify({ title, field: clean }));
+    if (size2 > KEEP_BYTES) throw new CloudRefusal(413, `The Field ${id}'s Tinks come to ${mbText(size2)} (its files apart). An editable thought can be sent from at most ${mbText(KEEP_BYTES)}.`);
+    nodes.push({ id, title, revision: doc.revision ?? 0, clean, files });
+    for (const t of doorTargets(clean, { hosts })) {
+      const k2 = kindOf2(t);
+      if (!k2.startsWith("node:")) continue;
+      const next = k2.slice(5);
+      if (seen.has(next)) continue;
+      if (seen.size >= MAX_TREE) throw new CloudRefusal(413, `This Field's doors open more than ${MAX_TREE} Fields. Post a part at a time.`);
+      seen.add(next);
+      queue.push(next);
+    }
+  }
+  return { nodes, kindOf: kindOf2 };
+}
+var EMPTY = (name) => ({ version: 1, revision: 0, name, cards: [], boxes: [], wires: [] });
+async function postField(store, dataDir, fieldId, opts = {}) {
+  const cfg = requireCloud(dataDir);
+  const h2 = cfg.handle;
+  const hosts = [new URL(cfg.api).host.toLowerCase()];
+  loadField(store, fieldId);
+  const { nodes, kindOf: kindOf2 } = treeOf(store, fieldId, h2, hosts);
+  const progress = opts.progress ?? (() => {
+  });
+  const root = nodes[0];
+  return withRun(cfg, async (run) => {
+    const entries = /* @__PURE__ */ new Map();
+    for (const n2 of nodes) {
+      let e = opts.again ? null : entryFor(dataDir, n2.id, cfg);
+      if (e && await needOf(run, h2, e.field, []) === null) e = null;
+      if (e) entries.set(n2.id, e);
+    }
+    const lines = [];
+    const rootDone = entries.get(root.id)?.done === true;
+    if (!rootDone) {
+      for (const n2 of nodes) {
+        if (entries.has(n2.id)) continue;
+        const a = await ask(run, "POST", `/api/live/${enc(h2)}`, { title: n2.title, field: EMPTY(n2.id) });
+        if (a.status !== 200) throw refusal(a, run);
+        const field = jsonOf(a)?.field;
+        if (typeof field !== "string" || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(field)) throw new CloudRefusal(502, "The service did not say where the thought is.");
+        const e = { api: cfg.api, handle: h2, field, url: `${cfg.api}/@${h2}/${field}`, revision: n2.revision, filled: false, done: false, at: (/* @__PURE__ */ new Date()).toISOString() };
+        entries.set(n2.id, e);
+        writePosted(dataDir, n2.id, e);
+      }
+    }
+    const addr = (id) => entries.get(id) ? `@${h2}/${entries.get(id).field}` : null;
+    const resolve7 = (t) => {
+      const k2 = kindOf2(t);
+      return k2.startsWith("node:") ? addr(k2.slice(5)) ?? "keep" : k2;
+    };
+    const missing = [];
+    const edges = [];
+    const pointed = /* @__PURE__ */ new Map();
+    for (const n2 of nodes) {
+      const p = pointDoors(n2.clean, resolve7, { hosts });
+      pointed.set(n2.id, p.doc);
+      for (const m2 of p.missing) missing.push(`  in ${n2.id}: ${m2.door}`);
+      const from = entries.get(n2.id)?.field;
+      for (const t of doorTargets(n2.clean, { hosts })) {
+        const r2 = resolve7(t);
+        const to = r2.startsWith("@") ? r2.split("/")[1] : t.h === h2 && CLOUD_ID.test(t.name) ? t.name : !t.h && CLOUD_ID.test(t.name) ? t.name : null;
+        if (from && to && to !== from) edges.push({ from, to, label: `${n2.id} \u2192 ${t.h ? `@${t.h}/` : ""}${t.name}` });
+      }
+    }
+    const mapLines = () => nodes.length > 1 ? ["Thoughts made, by their names here:", ...nodes.filter((n2) => entries.has(n2.id)).map((n2) => `  ${n2.id} \u2192 ${entries.get(n2.id).url}`)] : [];
+    if (rootDone) {
+      lines.push(`Already ${madeLine(h2, entries.get(root.id).url).replace(/^An/, "an")}`);
+      if (opts.visibility) {
+        for (const n2 of [...nodes].reverse()) if (entries.has(n2.id)) {
+          const link = await setVisibility(run, h2, entries.get(n2.id).field, opts.visibility);
+          if (n2 === root) lines.push(visLine(opts.visibility === "link" ? "invite" : opts.visibility, link));
+        }
+      }
+      lines.push(...mapLines());
+      const notYet = nodes.filter((n2) => !entries.has(n2.id)).map((n2) => n2.id);
+      if (notYet.length) lines.push(`Not in it (its doors were set before): ${notYet.join(", ")}. To make it again with them: tinking post ${fieldId} --new`);
+      else lines.push(`To make another from this Field: tinking post ${fieldId} --new`);
+      return lines;
+    }
+    const rootUrl = entries.get(root.id).url;
+    const notFinished = (e) => {
+      const why = e instanceof Error ? e.message : String(e);
+      throw new CloudRefusal(e instanceof CloudRefusal ? e.status : 500, `${why} Not finished: ${rootUrl} is there without all of it. Run the same command again to finish it.`);
+    };
+    const warnings = [];
+    try {
+      for (const n2 of [...nodes].reverse()) {
+        const e = entries.get(n2.id);
+        if (e.done) continue;
+        if (!e.filled) {
+          const a = await ask(run, "POST", `${thoughtPath(h2, e.field)}/fill`, { title: n2.title, field: pointed.get(n2.id) }, cloudNet.uploadTimeoutMs);
+          if (a.status !== 200 && a.status !== 409) throw refusal(a, run);
+          e.filled = true;
+          e.revision ??= n2.revision;
+          writePosted(dataDir, n2.id, e);
+        } else if (e.revision !== void 0 && e.revision !== n2.revision) {
+          warnings.push(`  ${n2.id} changed here since its thought was filled: ${e.url} has it as it was (tinking post ${fieldId} --new makes them all again).`);
+        }
+        const need = await needOf(run, h2, e.field, n2.files);
+        if (need === null) throw new CloudRefusal(404, `${e.url} was deleted while it was being made.`);
+        const todo = n2.files.filter((x) => need.includes(x.assetId));
+        if (todo.length) await sendFiles(run, h2, e.field, store, todo, progress);
+        const left = await needOf(run, h2, e.field, n2.files);
+        if (left === null) throw new CloudRefusal(404, `${e.url} was deleted while its files were being sent.`);
+        if (left.length) throw new CloudRefusal(502, `The service does not hold ${left.length === 1 ? "1 file" : `${left.length} files`} of ${n2.id} with the bytes sent.`);
+      }
+    } catch (e) {
+      notFinished(e);
+    }
+    const v2 = opts.visibility ?? "private";
+    const known = /* @__PURE__ */ new Map();
+    let rootLink = null;
+    const links = [];
+    for (const n2 of [...nodes].reverse()) {
+      const e = entries.get(n2.id);
+      if (e.done && !opts.visibility) continue;
+      const link = await setVisibility(run, h2, e.field, v2);
+      known.set(e.field, v2 === "link" ? "invite" : v2);
+      if (n2 === root) rootLink = link;
+      else if (link) links.push(`  ${n2.id}: ${link}`);
+      e.done = true;
+      writePosted(dataDir, n2.id, e);
+    }
+    lines.push(madeLine(h2, rootUrl));
+    lines.push(visLine(v2 === "link" ? "invite" : v2, rootLink));
+    lines.push(...mapLines());
+    if (links.length) lines.push("Each thought inside has its own view link (the top one's does not open them):", ...links);
+    if (missing.length) lines.push("Doors that open nothing, left as they were:", ...missing);
+    const narrow = await narrowerDoors(run, h2, edges, known);
+    if (narrow.length) lines.push("Doors to thoughts fewer people can see:", ...narrow);
+    if (warnings.length) lines.push(...warnings);
+    const page = readPublished(dataDir)[fieldId];
+    if (page) lines.push(`Its fixed page stays at ${page.url} (tinking unpublish ${fieldId} takes it down).`);
+    return lines;
+  });
+}
+async function postPage(dataDir, link, opts = {}) {
+  const cfg = requireCloud(dataDir);
+  const { origin, handle: h2, slug } = parseLink(link);
+  if (origin !== cfg.api) throw new CloudRefusal(400, `That page is on ${new URL(origin).host}; you are signed in to ${new URL(cfg.api).host}.`);
+  if (h2 !== cfg.handle) throw new CloudRefusal(403, `That page is @${h2}'s. Only its owner can make it an editable thought; sign in as @${h2}.`);
+  const key = `page:@${h2}/${slug}`;
+  const page = `${cfg.api}/@${h2}/${slug}`;
+  const progress = opts.progress ?? (() => {
+  });
+  const door = `/api/f/${enc(h2)}/${enc(slug)}/thought`;
+  return withRun(cfg, async (run) => {
+    let entry = opts.again ? null : entryFor(dataDir, key, cfg);
+    if (entry && await needOf(run, h2, entry.field, []) === null) entry = null;
+    if (entry && !entry.map) entry.map = { [slug]: entry.field };
+    const lines = [];
+    if (entry && entry.done) {
+      lines.push(`Already ${madeLine(h2, entry.url).replace(/^An/, "an")}`);
+      if (opts.visibility) {
+        for (const [name, f3] of Object.entries(entry.map).reverse()) {
+          const l = await setVisibility(run, h2, f3, opts.visibility);
+          if (name === slug) lines.push(visLine(opts.visibility === "link" ? "invite" : opts.visibility, l));
+        }
+      }
+    } else {
+      if (!entry) {
+        const a = await ask(run, "POST", door, {}, cloudNet.uploadTimeoutMs);
+        if (a.status === 404) throw new CloudRefusal(404, `There is no fixed page at ${page}.`);
+        if (a.status !== 200) throw refusal(a, run);
+        const j2 = jsonOf(a);
+        const map2 = j2?.map;
+        const field = j2?.field;
+        if (!map2 || typeof field !== "string" || map2[slug] !== field) throw new CloudRefusal(502, "The service did not say where the thoughts are.");
+        const missing = Array.isArray(j2?.missing) ? j2.missing.map((m2) => ({ page: String(m2.page), door: String(m2.door) })) : [];
+        entry = { api: cfg.api, handle: h2, field, url: `${cfg.api}/@${h2}/${field}`, map: map2, missing, done: false, at: (/* @__PURE__ */ new Date()).toISOString() };
+        writePosted(dataDir, key, entry);
+      }
+      const made = entry;
+      for (let rounds = 0; ; rounds++) {
+        if (rounds > 500) throw new CloudRefusal(502, "The service kept saying something is left.");
+        const a = await ask(run, "POST", door, { map: made.map }, cloudNet.uploadTimeoutMs);
+        if (a.status !== 200) {
+          const e = refusal(a, run);
+          throw new CloudRefusal(e.status, `${e.message} Not finished: ${made.url} is there without all of it. Run the same command again to finish it.`);
+        }
+        const j2 = jsonOf(a);
+        const left = j2?.left, all = j2?.files;
+        if (typeof left !== "number") throw new CloudRefusal(502, "The service did not say what is left.");
+        if (typeof all === "number" && all > 0) progress(`Copied files: ${Math.max(0, all - left)} of ${all}.`);
+        if (left <= 0) break;
+      }
+      const v2 = opts.visibility ?? "private";
+      let rootLink = null;
+      for (const [name, f3] of Object.entries(made.map).reverse()) {
+        const l = await setVisibility(run, h2, f3, v2);
+        if (name === slug) rootLink = l;
+      }
+      made.done = true;
+      writePosted(dataDir, key, made);
+      entry = made;
+      lines.push(madeLine(h2, made.url));
+      lines.push(visLine(v2 === "link" ? "invite" : v2, rootLink));
+      lines.push("Not carried over from the fixed page: its upvotes, its comments and its address.");
+    }
+    const names = Object.keys(entry.map);
+    if (names.length > 1) lines.push("Thoughts made, by their fixed pages:", ...names.map((n2) => `  ${cfg.api}/@${h2}/${n2} \u2192 ${cfg.api}/@${h2}/${entry.map[n2]}`));
+    if (entry.missing?.length) lines.push("Doors that open nothing, left as they were:", ...entry.missing.map((m2) => `  in ${m2.page}: ${m2.door}`));
+    if (opts.removePage) {
+      for (const n2 of names) {
+        const d2 = await ask(run, "DELETE", `/api/f/${enc(h2)}/${enc(n2)}`);
+        if (d2.status !== 204 && d2.status !== 200 && d2.status !== 404) throw refusal(d2, run);
+      }
+      lines.push(names.length > 1 ? `The fixed pages are taken down: their addresses show nothing now.` : `The fixed page is taken down: ${page} shows nothing now.`);
+    } else {
+      lines.push(names.length > 1 ? `The fixed pages stay (--remove-page takes them down).` : `The fixed page stays at ${page} (--remove-page takes it down).`);
+    }
+    return lines;
+  });
+}
+async function postCommand(store, dataDir, what2, opts) {
+  if (opts.visibility !== void 0 && !VISIBILITIES.includes(opts.visibility)) throw new CloudRefusal(400, POST_USAGE);
+  if (/^https?:\/\//i.test(what2)) return postPage(dataDir, what2, opts);
+  if (opts.removePage) throw new CloudRefusal(400, "--remove-page is for a fixed page's address.");
+  if (/\.json$/i.test(what2) && fs7.existsSync(what2)) throw new CloudRefusal(400, `${what2} is a file. Make it a Field here first (tinking open ${what2}), then post the Field it names.`);
+  return postField(store, dataDir, what2, opts);
+}
+
+// src/cli/install.ts
+import * as fs8 from "node:fs";
+import * as os2 from "node:os";
+import * as path8 from "node:path";
 var LEGACY_BRAND = ["field", "work"].join("");
 var PLUGIN_MANIFEST = {
   name: BRAND,
@@ -48697,15 +49179,15 @@ The full guide arrives from the Tinking MCP server when it connects, and is in t
 `;
 function resolveSharedDataDir(explicit) {
   if (explicit && explicit.trim().length > 0) {
-    return path7.resolve(explicit.trim());
+    return path8.resolve(explicit.trim());
   }
   if (process.env.TINKING_HOME && process.env.TINKING_HOME.trim().length > 0) {
-    return path7.resolve(process.env.TINKING_HOME.trim());
+    return path8.resolve(process.env.TINKING_HOME.trim());
   }
   if (process.env.TINKING_DATA_DIR && process.env.TINKING_DATA_DIR.trim().length > 0) {
-    return path7.resolve(process.env.TINKING_DATA_DIR.trim());
+    return path8.resolve(process.env.TINKING_DATA_DIR.trim());
   }
-  return path7.join(os2.homedir(), `.${BRAND}`);
+  return path8.join(os2.homedir(), `.${BRAND}`);
 }
 function standardMcpServerEntry(binPath, harness, sharedDataDir) {
   return {
@@ -48715,8 +49197,8 @@ function standardMcpServerEntry(binPath, harness, sharedDataDir) {
 }
 function mergeMcpJsonFile(filePath, serverEntry) {
   let existing = {};
-  if (fs7.existsSync(filePath)) {
-    const text = fs7.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "");
+  if (fs8.existsSync(filePath)) {
+    const text = fs8.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "");
     let parsed = {};
     try {
       if (text.trim()) parsed = JSON.parse(text);
@@ -48736,8 +49218,8 @@ function mergeMcpJsonFile(filePath, serverEntry) {
   const next = { ...existing, mcpServers };
   const mergedJson = `${JSON.stringify(next, null, 2)}
 `;
-  fs7.mkdirSync(path7.dirname(filePath), { recursive: true });
-  fs7.writeFileSync(filePath, mergedJson, "utf8");
+  fs8.mkdirSync(path8.dirname(filePath), { recursive: true });
+  fs8.writeFileSync(filePath, mergedJson, "utf8");
   return { mergedJson };
 }
 async function tryRefreshAntigravityMcpServer() {
@@ -48785,8 +49267,8 @@ function antigravityMcpConfig(sharedDataDir) {
 async function installHarness(rawTarget, opts) {
   const target = (rawTarget || "antigravity").toLowerCase();
   const cwd2 = opts.cwd ?? process.cwd();
-  const binPath = path7.resolve(opts.binPath);
-  const repoRoot = path7.resolve(opts.repoRoot);
+  const binPath = path8.resolve(opts.binPath);
+  const repoRoot = path8.resolve(opts.repoRoot);
   const sharedDataDir = resolveSharedDataDir(opts.dataDir);
   if (target === "all") {
     const ag = await installHarness("antigravity", opts);
@@ -48815,48 +49297,48 @@ async function installHarness(rawTarget, opts) {
         ].join("\n")
       };
     }
-    const pluginsRoot = path7.join(os2.homedir(), ".gemini", "config", "plugins");
-    const legacyDir = path7.join(pluginsRoot, LEGACY_BRAND);
-    if (fs7.existsSync(legacyDir)) {
-      fs7.rmSync(legacyDir, { recursive: true, force: true });
+    const pluginsRoot = path8.join(os2.homedir(), ".gemini", "config", "plugins");
+    const legacyDir = path8.join(pluginsRoot, LEGACY_BRAND);
+    if (fs8.existsSync(legacyDir)) {
+      fs8.rmSync(legacyDir, { recursive: true, force: true });
     }
-    const pluginDir = path7.join(pluginsRoot, BRAND);
+    const pluginDir = path8.join(pluginsRoot, BRAND);
     const filesWritten = [];
-    fs7.mkdirSync(path7.join(pluginDir, "assets"), { recursive: true });
-    fs7.mkdirSync(path7.join(pluginDir, "bin"), { recursive: true });
-    fs7.mkdirSync(path7.join(pluginDir, "dist"), { recursive: true });
-    fs7.mkdirSync(path7.join(pluginDir, "skills", BRAND), { recursive: true });
-    fs7.mkdirSync(path7.join(pluginDir, "rules"), { recursive: true });
-    const manifestPath = path7.join(pluginDir, "plugin.json");
-    fs7.writeFileSync(manifestPath, `${JSON.stringify(PLUGIN_MANIFEST, null, 2)}
+    fs8.mkdirSync(path8.join(pluginDir, "assets"), { recursive: true });
+    fs8.mkdirSync(path8.join(pluginDir, "bin"), { recursive: true });
+    fs8.mkdirSync(path8.join(pluginDir, "dist"), { recursive: true });
+    fs8.mkdirSync(path8.join(pluginDir, "skills", BRAND), { recursive: true });
+    fs8.mkdirSync(path8.join(pluginDir, "rules"), { recursive: true });
+    const manifestPath = path8.join(pluginDir, "plugin.json");
+    fs8.writeFileSync(manifestPath, `${JSON.stringify(PLUGIN_MANIFEST, null, 2)}
 `, "utf8");
     filesWritten.push(manifestPath);
-    const mcpConfigPath = path7.join(pluginDir, "mcp_config.json");
-    fs7.writeFileSync(mcpConfigPath, `${JSON.stringify(mcpConfig, null, 2)}
+    const mcpConfigPath = path8.join(pluginDir, "mcp_config.json");
+    fs8.writeFileSync(mcpConfigPath, `${JSON.stringify(mcpConfig, null, 2)}
 `, "utf8");
     filesWritten.push(mcpConfigPath);
-    const skillPath = path7.join(pluginDir, "skills", BRAND, "SKILL.md");
-    fs7.writeFileSync(skillPath, TINKING_SKILL_MD, "utf8");
+    const skillPath = path8.join(pluginDir, "skills", BRAND, "SKILL.md");
+    fs8.writeFileSync(skillPath, TINKING_SKILL_MD, "utf8");
     filesWritten.push(skillPath);
-    const rulesPath = path7.join(pluginDir, "rules", "AGENTS.md");
-    fs7.writeFileSync(rulesPath, TINKING_AGENTS_MD, "utf8");
+    const rulesPath = path8.join(pluginDir, "rules", "AGENTS.md");
+    fs8.writeFileSync(rulesPath, TINKING_AGENTS_MD, "utf8");
     filesWritten.push(rulesPath);
-    const logoSrc = path7.join(repoRoot, "assets", "logo.svg");
-    const logoDst = path7.join(pluginDir, "assets", "logo.svg");
-    if (fs7.existsSync(logoSrc)) {
-      fs7.copyFileSync(logoSrc, logoDst);
+    const logoSrc = path8.join(repoRoot, "assets", "logo.svg");
+    const logoDst = path8.join(pluginDir, "assets", "logo.svg");
+    if (fs8.existsSync(logoSrc)) {
+      fs8.copyFileSync(logoSrc, logoDst);
       filesWritten.push(logoDst);
     }
-    const canvasSrc = path7.join(repoRoot, "dist", "canvas.html");
-    const canvasDst = path7.join(pluginDir, "dist", "canvas.html");
-    if (fs7.existsSync(canvasSrc)) {
-      fs7.copyFileSync(canvasSrc, canvasDst);
+    const canvasSrc = path8.join(repoRoot, "dist", "canvas.html");
+    const canvasDst = path8.join(pluginDir, "dist", "canvas.html");
+    if (fs8.existsSync(canvasSrc)) {
+      fs8.copyFileSync(canvasSrc, canvasDst);
       filesWritten.push(canvasDst);
     }
-    const binDst = path7.join(pluginDir, "bin", `${BRAND}.mjs`);
-    if (fs7.existsSync(binPath)) {
-      fs7.copyFileSync(binPath, binDst);
-      fs7.chmodSync(binDst, 493);
+    const binDst = path8.join(pluginDir, "bin", `${BRAND}.mjs`);
+    if (fs8.existsSync(binPath)) {
+      fs8.copyFileSync(binPath, binDst);
+      fs8.chmodSync(binDst, 493);
       filesWritten.push(binDst);
     }
     const refreshed = await tryRefreshAntigravityMcpServer();
@@ -48888,7 +49370,7 @@ async function installHarness(rawTarget, opts) {
         ].join("\n")
       };
     }
-    const mcpJsonPath = path7.join(cwd2, ".mcp.json");
+    const mcpJsonPath = path8.join(cwd2, ".mcp.json");
     mergeMcpJsonFile(mcpJsonPath, entry);
     return {
       target,
@@ -48909,7 +49391,7 @@ async function installHarness(rawTarget, opts) {
         output: ["# Cursor (.cursor/mcp.json)", JSON.stringify(snippet, null, 2)].join("\n")
       };
     }
-    const cursorPath = path7.join(cwd2, ".cursor", "mcp.json");
+    const cursorPath = path8.join(cwd2, ".cursor", "mcp.json");
     mergeMcpJsonFile(cursorPath, entry);
     return {
       target,
@@ -49003,17 +49485,17 @@ function resolveDataDir(flags) {
 }
 function resolveRepoRoot() {
   const dir = import.meta.dirname ?? process.cwd();
-  if (path8.basename(dir) === "bin") {
-    return path8.resolve(dir, "..");
+  if (path9.basename(dir) === "bin") {
+    return path9.resolve(dir, "..");
   }
-  return path8.resolve(dir, "../..");
+  return path9.resolve(dir, "../..");
 }
 function resolveBinPath(repoRoot) {
   const arg1 = process.argv[1];
   if (arg1 && arg1.endsWith(`${BRAND}.mjs`)) {
-    return path8.resolve(arg1);
+    return path9.resolve(arg1);
   }
-  return path8.join(repoRoot, "bin", `${BRAND}.mjs`);
+  return path9.join(repoRoot, "bin", `${BRAND}.mjs`);
 }
 function printHelp() {
   const lines = [
@@ -49026,9 +49508,11 @@ function printHelp() {
     `  ${BRAND} run [--field main] [--data-dir <dir>] [--adopt-all]`,
     `  ${BRAND} open <file.field.json | link> [--port 7420] [--data-dir <dir>]   Import a Field file or a shared link as a new Field`,
     `  ${BRAND} login [--name <name or e-mail>] [--api <origin>] [--data-dir <dir>]   Sign in with your name and password (asked here, not shown)`,
-    `  ${BRAND} login --key <key> [--api <origin>] [--data-dir <dir>]   Or with the owner key, to publish (or set TINKING_KEY)`,
-    `  ${BRAND} publish <field> [--shelf] [--data-dir <dir>]   Put a Field up at a link (--shelf: also in the Collective)`,
-    `  ${BRAND} unpublish <field> [--data-dir <dir>]   Take a published Field down`,
+    `  ${BRAND} login --key <key> [--api <origin>] [--data-dir <dir>]   Or with the owner key (or set TINKING_KEY)`,
+    `  ${BRAND} post <field> [--visibility private|link|public] [--new] [--data-dir <dir>]   An editable thought on your Desk, made from a Field here with its files and every Field its doors open (private unless --visibility)`,
+    `  ${BRAND} post <address of your fixed page> [--remove-page] [--visibility private|link|public]   That fixed page, and the fixed pages its doors open, as editable thoughts on your Desk (--remove-page: then take the pages down)`,
+    `  ${BRAND} publish <field> [--shelf] [--data-dir <dir>]   A fixed page at a link, shown as sent and not editable in the app (an editable thought: ${BRAND} post)`,
+    `  ${BRAND} unpublish <field> [--data-dir <dir>]   Take a fixed page down`,
     `  ${BRAND} plan [monthly|yearly|manage] [--print]   Tinking Plus: the plans and yours; pay or manage on Stripe's page`,
     `  ${BRAND} allow <address> | --remove <address> | --list   Tinking Cloud, owner key only: who may sign in while sign-up is closed`,
     `  ${BRAND} hide <address> | --show <address>   Tinking Cloud, owner key only: take a thought off the Collective (it stays public)`,
@@ -49036,6 +49520,10 @@ function printHelp() {
     `  ${BRAND} runner yes <id> [--always] | no <id>   Answer a Tink waiting for your yes`,
     `  ${BRAND} runner trust [<field> | --all] [--sh] [--for 8h] [--yes] | --off [<field>]   Run without asking (asks you to type yes, unless --yes)`,
     `  ${BRAND} runner log [-n 50]   What ran here, when, and by a yes or by trust`,
+    "",
+    "Two kinds of thing on your account:",
+    `  An editable thought: on your Desk, opened and changed in the app. Made by \`${BRAND} post\`.`,
+    `  A fixed page: a link shown as it was sent, never editable in the app. Made by \`${BRAND} publish\`.`,
     "",
     "Shared Data Directory:",
     `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
@@ -49089,8 +49577,8 @@ Blocked proposals (${report.blockedProposals.length}) \u2014 pass --adopt-all or
   if (report.pendingAsks.length > 0) {
     console.log(`
 Pending asks (${report.pendingAsks.length}):`);
-    for (const ask of report.pendingAsks) {
-      console.log(`  - ${ask.cardId}: ${ask.question}`);
+    for (const ask2 of report.pendingAsks) {
+      console.log(`  - ${ask2.cardId}: ${ask2.question}`);
     }
   }
   if (report.pendingAgentSteps.length > 0) {
@@ -49203,7 +49691,22 @@ async function main() {
       for (const line of publishReportLines(preview.report)) console.log(line);
       console.log("");
       const { url: url2 } = await publish(store, dataDir, field, { listed: parsed.flags.shelf === true });
-      console.log(url2);
+      console.log(`A fixed page, not editable in the app: ${url2}`);
+      return;
+    }
+    case "post": {
+      const again = parsed.flags.new, removePage = parsed.flags["remove-page"];
+      const words = [...parsed.positionals, ...[again, removePage].filter((x) => typeof x === "string")];
+      const what2 = words[0];
+      const vis = parsed.flags.visibility;
+      if (!what2 || words.length > 1 || vis === true) throw new Error(POST_USAGE);
+      const lines = await postCommand(new FieldStore(dataDir), dataDir, what2, {
+        ...typeof vis === "string" ? { visibility: vis } : {},
+        again: again !== void 0,
+        removePage: removePage !== void 0,
+        progress: (line) => console.error(line)
+      });
+      for (const line of lines) console.log(line);
       return;
     }
     case "unpublish": {
@@ -49249,8 +49752,8 @@ async function main() {
         const doc = store.loadReadOnly(id);
         res = { id, title: doc.title || id, doc };
       } else {
-        const raw = fs8.readFileSync(path8.resolve(file2), "utf8");
-        const hint = path8.basename(file2).replace(/\.field\.json$|\.json$/i, "");
+        const raw = fs9.readFileSync(path9.resolve(file2), "utf8");
+        const hint = path9.basename(file2).replace(/\.field\.json$|\.json$/i, "");
         res = store.importField(raw, hint);
       }
       const port = getStringFlag(parsed.flags, "port") ?? "7420";
