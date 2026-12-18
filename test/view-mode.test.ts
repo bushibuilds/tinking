@@ -717,6 +717,35 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     await size(1440, 900);
   });
 
+  it("a finger's pan or pinch moves the board in its own event inside the frame, not at the next animation frame", async () => {
+    // iOS Safari runs a cross-origin frame's animation frames at half rate until it is tapped (device lab, report 007):
+    // the board must not wait for one. Each touch move is read at the window (before the app) and at the document
+    // (after it): the camera has moved in between, in the same event.
+    // Sharpness 1: at 2 a local copy draws the frame at half size (two hosts, two processes).
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, page);
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, page);
+    await openLink();
+    await waitFor(() => frame, `document.querySelector("#pill-top-right .tk-count")?.textContent === "1 of 8"`, 15000);
+    await sleep(500);
+    await evalIn(frame, `(() => { const w = document.getElementById("world"); window.__moves = []; let before = "";
+      addEventListener("pointermove", () => (before = w.style.transform), true);
+      document.addEventListener("pointermove", () => window.__moves.push(w.style.transform !== before)); })()`);
+    const touch = (type: string, pts: Array<[number, number]>) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) }, page);
+    await touch("touchStart", [[200, 600]]);
+    for (let i = 1; i <= 8; i++) await touch("touchMove", [[200 - i * 6, 600 - i * 9]]);
+    await touch("touchEnd", []);
+    await sleep(300);
+    await touch("touchStart", [[150, 400], [250, 500]]);
+    for (let i = 1; i <= 8; i++) await touch("touchMove", [[150 - i * 5, 400 - i * 5], [250 + i * 5, 500 + i * 5]]);
+    await touch("touchEnd", []);
+    const moves = (await evalIn(frame, "window.__moves")) as boolean[];
+    assert.ok(moves.length >= 12, `moves seen: ${moves.length}`);
+    // The first move of each gesture only starts it (8 px of slop, the pinch's first distance): the rest move the board.
+    assert.ok(moves.filter(Boolean).length >= moves.length - 4, JSON.stringify(moves) + (await evalIn(frame, `document.getElementById("world").style.transform + " " + document.getElementById("canvas-viewport").className + " " + innerWidth`)));
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false }, page);
+    await size(1440, 900);
+  });
+
   it("a control that would change a Tink changes nothing, and says so once", async () => {
     await openLink("controls");
     await waitFor(() => frame, `document.querySelectorAll('[data-card-id="q1"] .ask-option-btn').length === 2`, 15000);

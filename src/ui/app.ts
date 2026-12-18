@@ -751,6 +751,15 @@ function setDown(): void {
 window.addEventListener("pointerup", setDown, true);
 window.addEventListener("pointercancel", setDown, true);
 
+// In a frame from another origin (a shared thought on its link page), iOS Safari runs this page's animation
+// frames at half the screen's rate until the person taps it, and a pan or a pinch does not count. A finger's
+// move is drawn in its own event there, so the board keeps the screen's pace from the first touch.
+const FRAMED = window.parent !== window;
+function cameraByHand(): void {
+  if (FRAMED) applyCameraTransform();
+  scheduleViewportFrame();
+}
+
 function scheduleViewportFrame(): void {
   if (viewportRaf !== null) return;
   viewportRaf = requestAnimationFrame(() => {
@@ -4637,7 +4646,7 @@ function movePinch(p: NonNullable<typeof pinch>): void {
   p.x = mx;
   p.y = my;
   zoomAtViewportPoint(mx, my, (p.z * Math.hypot(b.x - a.x, b.y - a.y)) / p.d);
-  scheduleViewportFrame();
+  cameraByHand();
 }
 
 /** A finger lifted or was taken. True when the page has nothing more to do with it. */
@@ -5150,7 +5159,7 @@ viewport.addEventListener("pointermove", (e) => {
     }
     camera.x = drag.camX + (e.clientX - drag.startX);
     camera.y = drag.camY + (e.clientY - drag.startY);
-    scheduleViewportFrame();
+    cameraByHand();
     return;
   }
 
@@ -5196,7 +5205,7 @@ viewport.addEventListener("pointermove", (e) => {
       activeDrag = { kind: "pan", startX: drag.startClientX, startY: drag.startClientY, camX: camera.x, camY: camera.y, moved: true };
       camera.x += e.clientX - drag.startClientX;
       camera.y += e.clientY - drag.startClientY;
-      scheduleViewportFrame();
+      cameraByHand();
       return;
     }
     const dx = (e.clientX - drag.startClientX) / camera.zoom;
