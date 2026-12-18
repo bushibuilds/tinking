@@ -11,7 +11,7 @@ Steps that filter, sort, group and add up what is wired in, chained with |. No A
 
 ```field moons
 # The widest moon
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |
@@ -36,8 +36,6 @@ moons -> widest
 - A step that does not exist, or a column a table does not have, stops the Tink with an error that names it, and its output is empty. A column is checked only against rows that are there: after a `filter` that leaves none, a misspelt column gives 0.
 - A `/compute` holds at most 100 steps.
 
-<!-- command: compute -->
-
 <!-- steps -->
 
 | Step | Write | Makes |
@@ -54,13 +52,17 @@ moons -> widest
 | [template](#template) | `template {{moon}}: {{km}}` | a line of text a row |
 | [calc](#calc) | `calc value * 2` | one value from the whole result |
 
+### In the editor
+
+<!-- command: compute -->
+
 ### One step a line
 
 After the first line, each line is a step too. A line that starts with `#` or `//` is a comment; after a `|` it is not.
 
 ```field one-a-line
 # One step a line
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |
@@ -85,7 +87,7 @@ A note with a fenced block marked `compute` is a `/compute` Tink: the lines in t
 
 ````field fence
 # In a note
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |
@@ -119,7 +121,7 @@ moons -> out
 
 ```field filter
 # Found before 1700
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |
@@ -140,7 +142,7 @@ moons -> out
 
 ```field sort
 # Widest first
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |
@@ -161,7 +163,7 @@ moons -> out
 
 ```field pick
 # Names and planets
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |
@@ -183,7 +185,7 @@ moons -> out
 
 ```field map
 # Radius
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |
@@ -204,7 +206,7 @@ moons -> out
 
 ```field dedupe
 # One a planet
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |
@@ -236,7 +238,7 @@ In a group with no numbers, `sum`, `min` and `max` are 0.
 
 ```field group
 # Per planet
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |
@@ -257,7 +259,7 @@ moons -> out
 
 ```field numbers
 # Four numbers
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |
@@ -287,7 +289,7 @@ moons -> sum
 
 ```field count
 # Found after 1800
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |
@@ -308,7 +310,7 @@ moons -> out
 
 ```field limit
 # The first two
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |
@@ -329,7 +331,7 @@ moons -> out
 
 ```field template
 # Lines
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |
@@ -350,7 +352,7 @@ moons -> out
 
 ```field calc
 # Calc
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |
@@ -373,7 +375,7 @@ The Tink stops, says each problem in a sentence, and its output is empty.
 
 ```field typo error
 # Two typos
---- moons (w 300, at 0 0)
+--- moons (w 330, at 0 0)
 /data
 | moon | planet | km | found |
 | --- | --- | --- | --- |

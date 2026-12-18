@@ -11,9 +11,11 @@ A canvas of plain-text cards called Tinks. Everything in it is one of these part
 
 ```field four-moons
 # Four moons
---- anchor (strong, size 28, w 230, at 0 0)
+--- anchor (strong, size 28, w 250, at 0 0)
 Four moons
---- moons (w 260, at 0 1)
+--- widest (sage, w 250, at 0 2)
+/compute sort -km | limit 1 | template {{moon}}
+--- moons (w 250, at 0 1)
 /data
 | moon | km |
 | --- | --- |
@@ -21,15 +23,13 @@ Four moons
 | Europa | 3122 |
 | Ganymede | 5268 |
 | Callisto | 4821 |
---- widest (sage, w 230, at 1 1)
-/compute sort -km | limit 1 | template {{moon}}
---- km (sage, w 230, at 1 2)
+--- km (sage, w 200, at 1 1)
 /compute max km
---- mercury (w 230, at 2 2)
+--- mercury (w 200, at 2 1)
 ? value > 4879
---- yes (butter, w 230, at 2 1)
+--- yes (butter, w 200, at 2 0)
 Wider than Mercury.
---- no (peach, w 230, at 2 3)
+--- no (peach, w 200, at 2 2)
 Not as wide as Mercury.
 ---
 moons -> widest
@@ -37,7 +37,7 @@ moons -> km
 km -> mercury
 mercury -yes-> yes
 mercury -no-> no
-box Jupiter: moons, widest, km
+box Jupiter: moons, widest
 draw amber: loop around widest
 ```
 
@@ -61,7 +61,7 @@ draw amber: loop around widest
 
 ## Reference
 
-[Trust](trust.md) · [Connect a computer](intelligence.md) · [MCP](mcp.md) · [CLI](cli.md) · [Run a server](server.md) · [Account](cloud.md)
+[Trust](trust.md) · [Computer and AI](intelligence.md) · [MCP](mcp.md) · [CLI](cli.md) · [Run a server](server.md) · [Account](cloud.md)
 
 For an AI: `https://tinking.app/docs/llms.txt`, or `.md` after any page's address. In code, addresses and the MCP tools a thought is a **field**.
 <!-- /github -->

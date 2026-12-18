@@ -18,10 +18,10 @@ A
 - [ ] two
 --- table (w 190, at 2 0)
 /data
-| n |
-| --- |
-| 4 |
-| 5 |
+| x | n |
+| --- | --- |
+| a | 4 |
+| b | 5 |
 --- sum (sage, w 190, at 3 0)
 /compute calc 2 + 2
 ```

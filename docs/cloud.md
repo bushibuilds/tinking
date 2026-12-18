@@ -210,7 +210,7 @@ Your picture at the top left (**Menu** when signed out) opens the menu, on every
 - **AI and computers**: your AI connections and computers.
 - **Notifications**: what the bell counts, the weekly letter, this phone or computer, and the thoughts you turned off.
 - **New thoughts**: start them **Private** or **Public**, and with **Others can add Tinks**.
-- **Blocked people**, with **Unblock**, and **Your taste** ([More like this, Less like this](collective.md#your-taste)).
+- **Blocked people**, with **Unblock**, and **Your taste** ([More like this, Less like this](collective.md)).
 - **Plan**: your plan and how much of your storage is used ([Free and Plus](cloud.md#free-and-plus)).
 - **Fidgets**: where the dice and the toy sit, or **Off**.
 - **E-mail and password**, **Download everything** (all of your account in one file), **Sign out**, **Sign out everywhere**.

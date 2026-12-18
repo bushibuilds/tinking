@@ -13,17 +13,17 @@ How a Tink looks. The words stay plain.
 ```field seven
 # Seven
 backdrop black
---- neon (neon, size 96, ink #ff5fa2, centre, w 200, at 0 0, phone size 72)
+--- neon (neon, size 96, ink #ff5fa2, centre, w 200, at 0 0, phone 0 0, phone w 150, phone size 72)
 7
---- serif (serif, size 32, ink white, w 200, at 1 0)
+--- serif (serif, size 32, ink white, w 200, at 1 0, phone 1 0, phone w 150)
 seven
---- strong (strong, size 28, behind solid, ink yellow, w 200, at 2 0)
+--- strong (strong, size 28, behind solid, ink yellow, w 200, at 2 0, phone 0 1, phone w 150)
 sieben
---- type (typewriter, size 18, ink white, w 200, at 0 1)
+--- type (typewriter, size 18, ink white, w 200, at 0 1, phone 1 1, phone w 150)
 sept
---- marker (marker, size 28, ink #7dd3fc, w 200, at 1 1)
+--- marker (marker, size 28, ink #7dd3fc, w 200, at 1 1, phone 0 2, phone w 150)
 siete
---- classic (classic, size 20, behind outline, ink white, w 200, at 2 1)
+--- classic (classic, size 20, behind outline, ink white, w 200, at 2 1, phone 1 2, phone w 150)
 sette
 ---
 draw amber: loop around neon

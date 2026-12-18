@@ -11,18 +11,18 @@ Carries what one Tink makes to another.
 
 ```field a-to-b
 # A to B
---- a (w 180, at 0 0)
+--- a (w 200, at 0 0)
 /data
-| n |
-| --- |
-| 1 |
-| 2 |
-| 3 |
---- b (sage, w 180, at 1 0)
+| x | n |
+| --- | --- |
+| a | 1 |
+| b | 2 |
+| c | 3 |
+--- b (sage, w 200, at 1 0)
 /compute sum n
---- c (w 180, at 2 0)
+--- c (w 200, at 1 1)
 ? value > 10
---- big (butter, w 160, at 3 0)
+--- big (butter, w 200, at 2 1)
 More than ten.
 ---
 a -> b
@@ -62,17 +62,17 @@ Passes the source's output to the target as its input. Two flows into one Tink m
 # Two in, one out
 --- odd (w 150, at 0 0)
 /data
-| n |
-| --- |
-| 1 |
-| 3 |
-| 5 |
+| x | n |
+| --- | --- |
+| a | 1 |
+| b | 3 |
+| c | 5 |
 --- even (w 150, at 0 1)
 /data
-| n |
-| --- |
-| 2 |
-| 4 |
+| x | n |
+| --- | --- |
+| d | 2 |
+| e | 4 |
 --- both (sage, w 150, at 1 0)
 /compute count
 ---
@@ -156,10 +156,10 @@ Runs the target whenever the source changes, and passes its output as input. Int
 # Watched
 --- n (w 150, at 0 0)
 /data
-| n |
-| --- |
-| 2 |
-| 3 |
+| x | n |
+| --- | --- |
+| a | 2 |
+| b | 3 |
 --- total (sage, w 150, at 1 0)
 /compute sum n
 ---

@@ -13,11 +13,11 @@ A command on your own computer; what it prints goes on.
 # Count
 --- n (w 200, at 0 0)
 /data
-| n |
-| --- |
-| 1 |
-| 2 |
-| 3 |
+| x | n |
+| --- | --- |
+| a | 1 |
+| b | 2 |
+| c | 3 |
 --- wc (w 260, at 1 0)
 /sh jq length
 ---

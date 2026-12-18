@@ -1,12 +1,12 @@
 ---
-title: Connect a computer
+title: Computer and AI
 summary: Your AI on your thoughts, and your computer running their AI and /sh Tinks.
 order: 21
 section: Reference
 aliases: 2-run-ai-and-sh-tinks-via-your-own-computer=connect-a-computer
 ---
 
-# Connect a computer
+# Computer and AI
 
 Your AI on your thoughts, and your computer running their AI and /sh Tinks.
 

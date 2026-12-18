@@ -13,10 +13,10 @@ A frame round Tinks; they move with it.
 # A box
 --- a (w 140, at 0 0)
 /data
-| n |
-| --- |
-| 3 |
-| 4 |
+| x | n |
+| --- | --- |
+| a | 3 |
+| b | 4 |
 --- b (sage, w 140, at 1 0)
 /compute sum n
 --- c (lavender, w 200, at 2 0)

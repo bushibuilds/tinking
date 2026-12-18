@@ -14,11 +14,11 @@ A yes or no about what is wired in; only the matching wire carries on.
 # A Tink that only says no
 --- n (w 140, at 0 0)
 /data
-| n |
-| --- |
-| 2 |
+| x | n |
+| --- | --- |
+| a | 2 |
 --- q (w 160, at 1 0)
-? value = 3
+? n = 3
 --- yes (butter, w 140, at 2 0)
 yes
 --- no (peach, w 140, at 2 1)
