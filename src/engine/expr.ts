@@ -415,7 +415,10 @@ class ExprParser {
     this.tokens = tokens;
     this.ctx = ctx;
     this.diag = diag;
-    this.source = source;
+    // Shown in a message as at most 200 characters: each message was made with the whole text, once per token
+    // that could not be read, so 60,000 "/" took seconds (fuzz 19).
+    const t = source.trim();
+    this.source = t.length > 200 ? `${t.slice(0, 199)}…` : t;
   }
 
   /** True when the whole input was read. */
@@ -575,7 +578,7 @@ class ExprParser {
       const l = countedNumber(unwrap(left) ?? 0);
       const r = countedNumber(unwrap(right) ?? 0);
       if ((op === "/" || op === "%") && r === 0) {
-        pushDiag(this.diag, `Division by zero in "${this.source.trim()}".`);
+        pushDiag(this.diag, `Division by zero in "${this.source}".`);
       }
       if (op === "*") left = l * r;
       else if (op === "/") left = r === 0 ? 0 : l / r;
@@ -619,7 +622,7 @@ class ExprParser {
       if (this.peek().type === "rparen") {
         this.next();
       } else {
-        pushDiag(this.diag, `Missing ")" in "${this.source.trim()}".`);
+        pushDiag(this.diag, `Missing ")" in "${this.source}".`);
       }
       return val;
     }
@@ -645,7 +648,7 @@ class ExprParser {
         if (this.peek().type === "rparen") {
           this.next();
         } else {
-          pushDiag(this.diag, `Missing ")" in "${this.source.trim()}".`);
+          pushDiag(this.diag, `Missing ")" in "${this.source}".`);
         }
         return callHelper(tok.value, args, this.ctx, this.diag);
       }
@@ -689,9 +692,9 @@ class ExprParser {
     }
 
     if (tok.type === "eof") {
-      pushDiag(this.diag, `"${this.source.trim()}" is incomplete.`);
+      pushDiag(this.diag, `"${this.source}" is incomplete.`);
     } else {
-      pushDiag(this.diag, `Could not read "${this.source.trim()}": unexpected "${tok.value}".`);
+      pushDiag(this.diag, `Could not read "${this.source}": unexpected "${tok.value}".`);
     }
     return undefined;
   }

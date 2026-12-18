@@ -21,6 +21,20 @@ export interface AppleNoteFull {
   markdown: string;
 }
 
+/** A code point an entity names, or nothing when it names none (`&#x110000;` threw "Invalid code point": fuzz 19). */
+const codePoint = (cp: number): string => (Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "");
+
+/**
+ * The opening tags of these kinds that no closing tag follows, marked so the paired patterns below pass them by (the
+ * last pattern takes them out as any tag). Each such pattern looked from every unclosed tag to the end of the text:
+ * a paste of 16,000 characters of `<b>` took 0.4 s, and a big one minutes (fuzz 19).
+ */
+function unpaired(s: string, names: string): string {
+  let last = -1;
+  for (const m of s.matchAll(new RegExp(`</(?:${names})>`, "gi"))) last = m.index;
+  return s.slice(0, last + 1) + s.slice(last + 1).replace(new RegExp(`<(?=(?:${names})\\b)`, "gi"), "<\uE000");
+}
+
 function decodeHtmlEntities(raw: string): string {
   return raw
     .replace(/&nbsp;/gi, " ")
@@ -29,14 +43,8 @@ function decodeHtmlEntities(raw: string): string {
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
-      const cp = parseInt(hex, 16);
-      return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : "";
-    })
-    .replace(/&#(\d+);/g, (_m, dec) => {
-      const cp = parseInt(dec, 10);
-      return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : "";
-    });
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => codePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_m, dec) => codePoint(parseInt(dec, 10)));
 }
 
 /**
@@ -51,49 +59,57 @@ export function htmlToAppleNoteMarkdown(
     return { title: fallbackTitle, markdown: "" };
   }
 
-  let s = rawHtml
-    .replace(/\r\n/g, "\n")
-    .replace(/<(?:head|style|script|noscript)\b[^>]*>[\s\S]*?<\/(?:head|style|script|noscript)>/gi, "")
-    .replace(/<img\b[^>]*alt=["']([^"']+)["'][^>]*>/gi, (_m, alt) => `[Image: ${alt}]`)
-    .replace(/<img\b[^>]*>/gi, "")
-    .replace(/<object\b[^>]*>[\s\S]*?<\/object>/gi, "");
-
+  let s = rawHtml.replace(/\r\n/g, "\n");
+  // After the last ">" no tag can close: its "<"s are words (as before), written so no pattern looks from each to the end.
+  const end = s.lastIndexOf(">");
+  s = s.slice(0, end + 1) + s.slice(end + 1).replace(/</g, "&lt;");
+  const P = (names: string) => (s = unpaired(s, names));
+  P("head|style|script|noscript");
+  P("object");
   s = s
-    .replace(/<(?:b|strong)\b[^>]*>([\s\S]*?)<\/(?:b|strong)>/gi, (_m, t) => {
+    .replace(/<(?:head|style|script|noscript)\b[^<>]*>[\s\S]*?<\/(?:head|style|script|noscript)>/gi, "")
+    .replace(/<img\b[^<>]*alt=["']([^"'<>]+)["'][^>]*>/gi, (_m, alt) => `[Image: ${alt}]`)
+    .replace(/<img\b[^<>]*>/gi, "")
+    .replace(/<object\b[^<>]*>[\s\S]*?<\/object>/gi, "");
+
+  for (const k of ["b|strong", "i|em", "s|strike|del", "code", "a"]) P(k);
+  s = s
+    .replace(/<(?:b|strong)\b[^<>]*>([\s\S]*?)<\/(?:b|strong)>/gi, (_m, t) => {
       const inner = t.trim();
       return inner ? `**${inner}**` : "";
     })
-    .replace(/<(?:i|em)\b[^>]*>([\s\S]*?)<\/(?:i|em)>/gi, (_m, t) => {
+    .replace(/<(?:i|em)\b[^<>]*>([\s\S]*?)<\/(?:i|em)>/gi, (_m, t) => {
       const inner = t.trim();
       return inner ? `*${inner}*` : "";
     })
-    .replace(/<(?:s|strike|del)\b[^>]*>([\s\S]*?)<\/(?:s|strike|del)>/gi, (_m, t) => {
+    .replace(/<(?:s|strike|del)\b[^<>]*>([\s\S]*?)<\/(?:s|strike|del)>/gi, (_m, t) => {
       const inner = t.trim();
       return inner ? `~~${inner}~~` : "";
     })
-    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_m, t) => `\`${t.trim()}\``)
-    .replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href, label) => {
+    .replace(/<code\b[^<>]*>([\s\S]*?)<\/code>/gi, (_m, t) => `\`${t.trim()}\``)
+    .replace(/<a\b[^<>]*href=["']([^"'<>]+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href, label) => {
       const cleanLabel = decodeHtmlEntities(label.replace(/<[^>]+>/g, "")).trim();
       const cleanHref = decodeHtmlEntities(href).trim();
       if (!cleanHref || cleanHref.startsWith("javascript:")) return cleanLabel;
       return cleanLabel && cleanLabel !== cleanHref ? `[${cleanLabel}](${cleanHref})` : cleanHref;
     });
 
+  for (const k of ["h1", "h2", "h3", "h4|h5|h6", "pre", "table", "li"]) P(k);
   s = s
-    .replace(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi, "\n# $1\n")
-    .replace(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi, "\n## $1\n")
-    .replace(/<h3\b[^>]*>([\s\S]*?)<\/h3>/gi, "\n### $1\n")
-    .replace(/<h[4-6]\b[^>]*>([\s\S]*?)<\/h[4-6]>/gi, "\n#### $1\n");
+    .replace(/<h1\b[^<>]*>([\s\S]*?)<\/h1>/gi, "\n# $1\n")
+    .replace(/<h2\b[^<>]*>([\s\S]*?)<\/h2>/gi, "\n## $1\n")
+    .replace(/<h3\b[^<>]*>([\s\S]*?)<\/h3>/gi, "\n### $1\n")
+    .replace(/<h[4-6]\b[^<>]*>([\s\S]*?)<\/h[4-6]>/gi, "\n#### $1\n");
 
-  s = s.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_m, code) => {
+  s = s.replace(/<pre\b[^<>]*>([\s\S]*?)<\/pre>/gi, (_m, code) => {
     const clean = decodeHtmlEntities(code.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")).trimEnd();
     return `\n\`\`\`\n${clean}\n\`\`\`\n`;
   });
 
-  s = s.replace(/<table\b[^>]*>([\s\S]*?)<\/table>/gi, (_m, tbl) => {
+  s = s.replace(/<table\b[^<>]*>([\s\S]*?)<\/table>/gi, (_m, tbl) => {
     const rows: string[][] = [];
-    for (const tr of tbl.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
-      const cells = [...tr[1]!.matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/gi)].map((c) =>
+    for (const tr of unpaired(tbl, "tr").matchAll(/<tr\b[^<>]*>([\s\S]*?)<\/tr>/gi)) {
+      const cells = [...unpaired(tr[1]!, "th|td").matchAll(/<t[hd]\b[^<>]*>([\s\S]*?)<\/t[hd]>/gi)].map((c) =>
         decodeHtmlEntities(c[1]!.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim(),
       );
       if (cells.length > 0) rows.push(cells);
@@ -107,10 +123,10 @@ export function htmlToAppleNoteMarkdown(
     return `\n${[header, sep, ...body].join("\n")}\n`;
   });
 
-  s = s.replace(/<li\b([^>]*)>([\s\S]*?)<\/li>/gi, (_m, attrs, inner) => {
-    const hasCheckedInput = /<input\b[^>]*type=["']checkbox["'][^>]*checked/i.test(inner) || /checked/i.test(attrs);
-    const hasUncheckedInput = /<input\b[^>]*type=["']checkbox["']/i.test(inner);
-    const stripped = inner.replace(/<input\b[^>]*>/gi, "").trim();
+  s = s.replace(/<li\b([^<>]*)>([\s\S]*?)<\/li>/gi, (_m, attrs, inner) => {
+    const hasCheckedInput = /<input\b[^<>]*type=["']checkbox["'][^>]*checked/i.test(inner) || /checked/i.test(attrs);
+    const hasUncheckedInput = /<input\b[^<>]*type=["']checkbox["']/i.test(inner);
+    const stripped = inner.replace(/<input\b[^<>]*>/gi, "").trim();
     if (hasCheckedInput || /^[☑✓✔]/.test(stripped)) {
       return `\n- [x] ${stripped.replace(/^[☑✓✔]\s*/, "")}\n`;
     }
