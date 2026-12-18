@@ -203,6 +203,8 @@ export interface RunResultPayload {
 export interface TransportCallbacks {
   onSnapshot: (snapshot: EnrichedFieldSnapshot, report?: RunReport) => void;
   onDelta?: (delta: FieldSyncDelta) => void;
+  /** A new Tink was kept elsewhere than asked (someone else's was there): the page brings it into sight. */
+  onAside?: (id: string) => void;
   onModeChange: (
     mode: TransportMode,
     caps: { canMessage: boolean; canUpdateContext: boolean; canOpenLinks: boolean },
@@ -679,6 +681,9 @@ export class FieldTransport {
     const delta = extractDelta(raw);
     if (delta) {
       if (!opts?.silent && this.cb.onDelta) this.cb.onDelta(delta);
+      const c = payload.action === "put_card" && payload.card;
+      const got = c && c.x !== undefined && delta.updatedCards?.find((u) => (c.id ? u.id === c.id : u.text === c.text));
+      if (got && (got.x !== c.x || got.y !== c.y)) this.cb.onAside?.(got.id);
       return null;
     }
     const extracted = extractSnapshotAndReport(raw);
