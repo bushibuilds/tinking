@@ -1,40 +1,15 @@
 ---
-title: Connect a computer and an AI
-summary: Let your AI read and write your thoughts, and let your own computer run the AI and /sh Tinks, on your terms.
-order: 30
-headline: Bring the AI you talk to anyway.
-section: With your AI
-kind: story
-becomes: the one who brings their own AI
-says: My AI, my rules.
-face: balcony
-short: Your AI, your computer, your rules.
+title: Connect a computer
+summary: Your AI on your thoughts, and your computer running their AI and /sh Tinks.
+order: 21
+section: Reference
+aliases: 2-run-ai-and-sh-tinks-via-your-own-computer=connect-a-computer
 ---
 
-# Connect a computer and an AI
+# Connect a computer
 
-It can read what you put down and add to it. It does not get to run anything you have not read.
+Your AI on your thoughts, and your computer running their AI and /sh Tinks.
 
-```field balcony
-# A north-facing balcony
-backdrop sage
---- anchor (typewriter, size 36, ink #1f3d2b, w 360, at 0 0)
-A north-facing balcony, and too much hope
---- fern (w 230, at 1 0, nudge 20 0)
-https://tinking.app/docs/art/b-fern.svg
---- have (w 300, at 0 1)
-Already out there: a fern that sulks, and a cactus thriving out of spite.
---- light (w 300, at 1 1)
-Sun: two hours, late afternoon, and only in June.
---- herbs (w 320, at 0 2)
-/ai Which three herbs would put up with this, and why?
----
-box The balcony: have, light, herbs
-```
-
-The `/ai` sits in a box, so it reads the two Tinks beside it and nothing else: its chip says **Sees this box (2 Tinks)**. Move a Tink out of the box and the chip counts one fewer. On your computer it would answer as Tinks of its own, laid beside the question; here it shows **Connect AI**, because a web page has no AI in it.
-
-> It reads. You decide what runs.
 
 Tinking sells no AI. The AI is yours, on your subscription or your key, and it works on your thoughts as a guest: whatever it writes that could run waits for your **Adopt** ([Trust](trust.md)).
 
@@ -43,7 +18,7 @@ Tinking sells no AI. The AI is yours, on your subscription or your key, and it w
 | You want | Use |
 | --- | --- |
 | your AI to read and write your thoughts at tinking.app, from anywhere | [1. Let your AI in, from anywhere](#1-let-your-ai-in-from-anywhere) |
-| the `/ai` and `/sh` Tinks of your thoughts at tinking.app to run, on a computer of yours | [2. Run AI and /sh Tinks via your own computer](#2-run-ai-and-sh-tinks-via-your-own-computer) |
+| the `/ai` and `/sh` Tinks of your thoughts at tinking.app to run, on a computer of yours | [Connect a computer](#connect-a-computer) |
 | Tinking and your AI on your computer, no account at all | [3. Everything on your computer](#3-everything-on-your-computer) |
 
 **Connect AI** in the menu (also **Settings** → **AI and computers**) has the lines for the first and the third. The second starts in a terminal.
@@ -84,7 +59,7 @@ Each connection is listed under **From anywhere** with when it was made and last
 
 At tinking.app itself only notes, tables, `/compute`, `?` and `/ask` run. A Tink that needs a computer waits for one: that is the next part.
 
-## 2. Run AI and /sh Tinks via your own computer
+## Connect a computer
 
 ### Connect a computer
 
@@ -138,10 +113,8 @@ Restart the program, then say: open Tinking. To open the whole app in your brows
 npx -y https://tinking.app/tinking.tgz web
 ```
 
-It opens at `http://127.0.0.1:7420`. [Claude Code, Codex and Antigravity](harnesses.md) and the [CLI](cli.md) have the details.
+It opens at `http://127.0.0.1:7420`. [Claude Code, Codex and Antigravity](ai.md) and the [CLI](cli.md) have the details.
 
 ## Where to next
 
-What it reads, and what it is never shown: [What an AI sees](ai-sees.md). How to ask it something on the thought: [/ai and /chat](ai.md).
-
-Next: [/ai and /chat](ai.md).
+What it reads, and what it is never shown: [What an AI sees](ai.md#what-it-reads). How to ask it something on the thought: [/ai and /chat](ai.md).

@@ -1,13 +1,13 @@
 ---
-title: MCP tools
-summary: The MCP server's tools and instructions, word for word from the server, each with a real call and its real reply.
-order: 51
+title: MCP
+summary: The tools an AI is given, word for word from the server, with real calls and replies.
+order: 22
 section: Reference
-kind: reference
-short: Every tool an AI is given, with real replies.
 ---
 
-# MCP tools
+# MCP
+
+The tools an AI is given, word for word from the server, with real calls and replies.
 
 An AI works on your thoughts through these tools, and only these. Each entry below is generated from the server's own tool list, and every reply on this page is the real reply of a server the docs build starts on an empty data folder. The calls run in order, so later calls see what earlier ones made: a bake sale, set up by an agent, waiting for a person.
 
@@ -185,7 +185,7 @@ A Claude Code run started by an AI Tink gets these tools from a server of its ow
 - A call that names another thought is refused: `This Tink works on the Field "<name>" only.`
 - Every other tool answers "Done. It is on the Field.", or its error.
 
-The run never gets `field_run`, `field_claim_step` or `field_complete_step`. [What an AI sees](ai-sees.md#what-a-run-s-tools-can-read) has the rest.
+The run never gets `field_run`, `field_claim_step` or `field_complete_step`. [What an AI sees](ai.md#what-it-reads) has the rest.
 
 ## Tools only the page uses
 

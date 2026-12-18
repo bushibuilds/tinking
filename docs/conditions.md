@@ -1,47 +1,37 @@
 ---
-title: ? (conditions)
-summary: A ? Tink answers yes or no about what is wired into it, and only the matching wire carries on.
-order: 24
-headline: You already know what you will do if it rains.
-section: Make it work
-kind: story
-becomes: the one who plans for rain
-says: I thought of that.
-face: picnic
-short: Yes or no, and the right path follows.
+title: ?
+summary: A yes or no about what is wired in; only the matching wire carries on.
+order: 14
+section: Kinds
+aliases: how-the-path-is-chosen=how-the-path-is-chosen
 ---
 
-# ? (conditions)
+# ?
 
-Write it down once, and the thought decides on the day.
+A yes or no about what is wired in; only the matching wire carries on.
 
-```field picnic
-# A picnic, if the sky behaves
-backdrop sky
---- anchor (marker, size 40, ink #0b3d91, w 330, at 0 0)
-Picnic on Saturday, if the sky behaves
---- basket (w 260, at 1 0, nudge 0 10)
-https://tinking.app/docs/art/b-basket.svg
---- forecast (w 330, at 0 1)
+```field no
+# A Tink that only says no
+--- n (w 140, at 0 0)
 /data
-{"sky": "sun", "rain_mm": 0, "wind_kmh": 12}
---- dry (w 260, at 1 1)
-? rain_mm < 2 and wind_kmh < 30
---- hill (serif, size 20, ink #0b3d91, w 300, at 0 2)
-The hill above the lido. Blanket, the good cheese, the radio.
---- whale (serif, size 20, ink #6b3fa0, w 260, at 1 2)
-Plan B: the museum with the big whale and the free café.
+| n |
+| --- |
+| 2 |
+--- q (w 160, at 1 0)
+? value = 3
+--- yes (butter, w 140, at 2 0)
+yes
+--- no (peach, w 140, at 2 1)
+no
 ---
-forecast -> dry
-dry -yes-> hill
-dry -no-> whale
+n -> q
+q -yes-> yes
+q -no-> no
 ```
 
-Change `rain_mm` to `6`. The hill goes quiet, and the whale gets visitors.
+## Rules
 
-> Plan for rain before it rains.
-
-## Ask it a yes or no
+### Ask it a yes or no
 
 Start a Tink with `?`, a space, and a condition. Wire something into it: a table, a record, a note, a number. It answers **Yes** or **No**, then lets only one path carry on: the `yes` wire when it is yes, the `no` wire when it is no. Everything down the other path is skipped and drawn faded.
 
@@ -51,7 +41,7 @@ When you draw wires out of a `?`, the first is a `yes` wire, the second a `no` w
 
 `?` and `/if` are the same: `? count > 0` and `/if count > 0` do the same thing. The `?` needs a space or the end of the line after it, so `?count>3` is a plain note. Lines after the first are joined onto it with spaces, so a long condition can wrap.
 
-## How the path is chosen
+### How the path is chosen
 
 | Wire out of the `?` | Carries on when the answer is |
 | --- | --- |
@@ -66,35 +56,7 @@ A Tink reached only by wires that were not taken is skipped, and so is everythin
 
 The `?` shows its answer, and, when the left side of a comparison is short, what it saw: `Yes · count is 4`. That detail comes with `==`, `!=`, `>`, `>=`, `<` and `<=` (not a single `=`), when the left side is 24 characters or fewer and its value is a number, a true or false, or a short line of text.
 
-```field
-# Book club, if we have a quorum
---- members
-/data
-| name | coming |
-| --- | --- |
-| Ada | yes |
-| Ben | yes |
-| Cleo | no |
-| Dev | yes |
-| Noor | yes |
---- in
-/compute filter coming = yes
---- quorum
-? count >= 4
---- meet (sage)
-We meet. Bring the wine, and an opinion about chapter nine.
---- slower (peach)
-Postponed. Read slower.
----
-members -> in
-in -> quorum
-quorum -yes-> meet
-quorum -no-> slower
-```
-
-Change Noor to `no`. Three is not a quorum, and the book club reads slower.
-
-## Names a ? can use
+### Names a ? can use
 
 The names depend on what is wired in.
 
@@ -115,42 +77,17 @@ Two Tinks wired in give a list of their two outputs, so `count` is 2. The `?` Ti
 
 A name it cannot find stops the Tink with an error that lists the names it can use:
 
-```field error
-# Pages, misspelt
---- novel
-/data
-{"title": "The Long Field", "pages": 412}
---- doorstop
-? page >= 400
----
-novel -> doorstop
-```
-
 That one says: `Unknown name "page". Names you can use: value, count, text, title, pages.`
 
 There is one exception. A bare word next to `=`, `==` or `!=` is read as text, so `? page = 400` runs without a complaint and answers No. The same goes for a bare word as the second value of a text function, or the only value of `contains(x)`.
 
 A record's fields make short conditions:
 
-```field
-# The second steep
---- pot
-/data
-{"tea": "oolong", "steep_secs": 150}
---- right
-? tea = oolong and steep_secs <= 180
---- pour (sage)
-Pour. Second steeps are the good ones.
----
-pot -> right
-right -yes-> pour
-```
-
-## The expression language
+### The expression language
 
 A `?` condition, a [`filter`](compute.md#filter), [`map`](compute.md#map) or [`calc`](compute.md#calc) step, a data Tink's `specifics:` and a loop wire's `until:` all speak this language.
 
-### Values
+#### Values
 
 | Write | Is |
 | --- | --- |
@@ -162,7 +99,7 @@ A `?` condition, a [`filter`](compute.md#filter), [`map`](compute.md#map) or [`c
 
 A dot reaches into a record. It cannot pick an item of a list by number.
 
-### Operators
+#### Operators
 
 From the one that binds least to the one that binds most:
 
@@ -179,7 +116,7 @@ From the one that binds least to the one that binds most:
 
 `not` binds tighter than `=`, so `not seats = 5` means `(not seats) = 5`. Write `not (seats = 5)`, or `seats != 5`. `and`, `or` and `not` can be written in any case. Text comparisons are case-sensitive: use `lower()` when case should not count.
 
-### Functions
+#### Functions
 
 | Function | Gives |
 | --- | --- |
@@ -199,22 +136,9 @@ Function names can be written in any case. In the text functions the second valu
 
 On a thought at tinking.app, a `matches()` you neither wrote nor adopted waits: "Uses a pattern. Adopt it to work it out." A pattern too heavy to work out there says "This pattern needs your computer to work out."
 
-```field
-# The heron diary
---- diary
-Tuesday, early. Mist on the canal. Saw the heron again, same post, same mood.
---- heron
-? contains("heron")
---- list (sky)
-Add it to the bird list. Seventh time this month.
----
-diary -> heron
-heron -yes-> list
-```
-
 Take the heron out of the diary and the bird list stays as it was.
 
-## When it does not run
+### When it does not run
 
 - With nothing wired in, a `?` does not run. It says "No input. Wire a data card into this one." and stays idle; while you write it, the editor says "Needs a data Tink wired in."
 - An empty condition (`?` alone) is an error: "The expression is empty."
@@ -222,8 +146,18 @@ Take the heron out of the diary and the bird list stays as it was.
 
 A `?` in error decides nothing and passes nothing on: the Tinks after it wait until you fix it. The error shows in a band under the Tink.
 
-## In a Run
+### In a Run
 
 When you press Run, a `?` runs after the Tinks that flow into it, and a branch not taken is skipped for that Run. An AI Tink on a branch not taken is not asked anything, which is the cheapest way to not ask an AI something. [Wires and boxes](wires.md) has how the other wire kinds behave in a Run.
 
-Next: [/ask](ask.md), for the decision only a person can make.
+## With
+
+- [Wire](wires.md#yes-and-no): `yes` and `no`.
+- [/compute](compute.md): the same expressions in `filter`.
+- [/data](data.md): what it tests.
+
+## Keys
+
+| Do | Computer | Phone |
+| --- | --- | --- |
+| Make one | Type `?` at the start of a Tink, or `/` and choose it | **Create** → **⋯**, then the kind |

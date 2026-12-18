@@ -1,13 +1,13 @@
 ---
 title: Run a server
-summary: Keep a machine that stays on running the /ai and /sh Tinks of your thoughts at tinking.app, with no screen, and keep it in a box.
-order: 54
+summary: A machine that stays on, running the /ai and /sh Tinks of your thoughts at tinking.app.
+order: 24
 section: Reference
-kind: reference
-short: A runner with no screen, kept in a box.
 ---
 
 # Run a server
+
+A machine that stays on, running the /ai and /sh Tinks of your thoughts at tinking.app.
 
 The runner ([Connect a computer and an AI](intelligence.md#connect-a-computer) and [Accounts and the service](cloud.md#run-your-thoughts-on-your-computer)) works on any machine that stays on: a cloud server, a small computer in a cupboard, a Raspberry Pi. It connects out to tinking.app over HTTPS and a WebSocket. It opens no port and needs no public address, so it works behind a home router or a firewall that lets nothing in.
 
@@ -66,8 +66,6 @@ tinking runner trust --all --sh --yes
 ```
 
 That means: every thought of your account, AI Tinks and `/sh` commands, until you take it back (`tinking runner trust --off`), with no question asked (`--yes`, for a script). It is what this line, which `tinking runner trust` prints when you leave out `--yes`, says:
-
-> Anyone who gets into your tinking.app account will be able to run AI Tinks and commands on this computer without asking.
 
 So your account's password now guards this machine too. Narrower is safer: one thought (`tinking runner trust <handle>/<field id>`), AI Tinks only (leave out `--sh`), or for a while (`--for 8h`). A Tink an AI or a member wrote still never runs before you adopt it, and a Tink changed since you adopted it does not run. Runs without asking are held to 600 an hour, and one Tink to once every 2 seconds and 120 times an hour. `tinking runner log` lists what ran and how. Trust lives only in `runner.json` on the machine: nothing at tinking.app can give or widen it. **Remove** beside the machine under **Settings** → **AI and computers** → **Computers** ends its token at once, so it runs nothing more until it is turned on again there.
 

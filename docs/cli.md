@@ -1,13 +1,13 @@
 ---
 title: CLI
-summary: Every tinking command and flag, from the CLI's own help.
-order: 52
+summary: Every tinking command and flag, from its own help.
+order: 23
 section: Reference
-kind: reference
-short: Every command, every flag.
 ---
 
 # CLI
+
+Every tinking command and flag, from its own help.
 
 The `tinking` command starts the MCP server and the app on your computer, and talks to your account at tinking.app. It needs Node.js 20 or newer; `tinking runner` needs 22 or newer. To use it without installing anything, run it with `npx`:
 
@@ -43,7 +43,7 @@ The MCP server on standard input and output. This is what an AI tool starts; you
 
 <!-- cli: install -->
 
-Puts the MCP server into an AI tool. `antigravity` (the default), `claude-code` and `cursor` write files; `codex`, `windsurf`, `claude-desktop` and `gemini-cli` print a block to paste and write nothing; `all` writes the first three and prints the `claude-desktop` block. `--print` prints what it would add and writes nothing. Every target, file by file: [tinking install](harnesses.md#tinking-install).
+Puts the MCP server into an AI tool. `antigravity` (the default), `claude-code` and `cursor` write files; `codex`, `windsurf`, `claude-desktop` and `gemini-cli` print a block to paste and write nothing; `all` writes the first three and prints the `claude-desktop` block. `--print` prints what it would add and writes nothing. Every target, file by file: [tinking install](ai.md#tinking-install).
 
 ## web
 
@@ -91,7 +91,7 @@ Publishing from the terminal needs the service's owner key for now. With an acco
 
 <!-- cli: plan -->
 
-Shows the [Tinking Plus](plus.md) plans and yours. `monthly` or `yearly` opens the checkout for that plan; `manage` opens the billing page. `--print` prints the address instead of opening it.
+Shows the [Tinking Plus](cloud.md#free-and-plus) plans and yours. `monthly` or `yearly` opens the checkout for that plan; `manage` opens the billing page. `--print` prints the address instead of opening it.
 
 ## allow
 

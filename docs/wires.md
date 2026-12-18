@@ -1,302 +1,197 @@
 ---
-title: Wires and boxes
-summary: Draw a line and one Tink uses what another holds. Boxes keep a group together.
-order: 21
-headline: Draw a line between two Tinks and they start doing the counting.
-section: Make
-kind: story
-becomes: the one who connects things
-says: I see how it fits.
-face: mixtape-wall
-short: Seven kinds of wire, and boxes.
+title: Wire
+summary: Carries what one Tink makes to another.
+order: 4
+section: Primitives
 ---
 
-# Wires and boxes
+# Wire
 
-Until then, a wall of Tinks is a pinboard.
+Carries what one Tink makes to another.
 
-A wire joins one Tink (or a box) to another. Its kind decides what goes along it and when the Tink at the end runs: `flow` passes output, `context` gives background to an AI, `yes` and `no` leave a `?`, `dep` waits for a checklist, `loop` repeats, `watch` re-runs on change. A wire you draw is a `flow` wire unless you pick another kind. A wire's label shows only when you select it.
-
-A box is a thin frame round a group of Tinks, with a title on top. Moving the box moves the Tinks in it, and an AI Tink in a box reads the other Tinks in that box ([What an AI sees](ai-sees.md)).
-
-```field mixtape-wall
-# A mixtape for the long way home
-backdrop forest
---- anchor (marker, size 32, ink white, w 330, at 0 0, phone size 28)
-a mixtape for the long way home
---- side-a (at 0 1)
+```field a-to-b
+# A to B
+--- a (w 180, at 0 0)
 /data
-| track | mins |
-| --- | --- |
-| Rain on the 14 | 4 |
-| Corner Shop Waltz | 3 |
-| Lights Out, Lisbon | 5 |
---- side-b (at 1 1)
-/data
-| track | mins |
-| --- | --- |
-| The Long Way Home | 6 |
-| Tuesday Again | 4 |
---- total-a (sage, at 0 2)
-/compute sum mins | template Side A: {{value}} minutes
---- total-b (sage, at 1 2)
-/compute sum mins | template Side B: {{value}} minutes
+| n |
+| --- |
+| 1 |
+| 2 |
+| 3 |
+--- b (sage, w 180, at 1 0)
+/compute sum n
+--- c (w 180, at 2 0)
+? value > 10
+--- big (butter, w 160, at 3 0)
+More than ten.
 ---
-box Side A: side-a, total-a
-box Side B: side-b, total-b
-side-a -> total-a
-side-b -> total-b
+a -> b
+b -> c
+c -yes-> big
 ```
 
-Change a track's minutes and its side adds itself up again. Move a box and its Tinks go with it.
+## Rules
 
-## The seven kinds
+- A wire goes from a Tink, or from a box, to a Tink. It never ends at a box.
+- Its kind decides what goes along it and when the Tink at the end runs. There are seven: `flow`, `context`, `yes`, `no`, `dep`, `loop`, `watch`.
+- A new wire is `flow`. From a box it is `context`. From a `?` Tink the first is `yes`, the second `no`, and any after that `yes`.
+- A wire from a Tink back to itself must be `loop`.
+- A wire you draw carries at once. A wire an agent drew carries nothing until a person adopts it ([Trust](trust.md#arming)). A `context` wire carries whoever drew it.
+- Two or more wires that carry input into one Tink give it a list: one item for each. A source with no output adds nothing.
+- An edit runs every step after it again at once (`/data`, `/compute`, `?`, notes). An AI Tink after it runs again only through a `watch` wire; otherwise, if it has run, it is marked Out of date.
+- A wire leaves and enters on the sides of its Tinks that face each other: left and right when they are further apart across than up and down, else top and bottom. A wire from a Tink to itself goes from its right side round to its right side. Sides change how a wire is drawn, never what it does.
+- A wire's label shows when the wire is selected, or always with **Show all labels**.
 
-| Kind | What it passes | When the Tink at the end runs |
+### The seven kinds
+
+| Kind | Carries | The Tink at the end runs |
 | --- | --- | --- |
-| [flow](#flow) | The source's output, as input | A step (`/compute`, `?`, a note) re-runs when the source changes; an AI Tink is marked Out of date |
-| [context](#context) | The source's words, as background for an AI | Never because of the wire; an AI Tink that has run is marked Out of date when the source changes |
-| [yes](#yes-and-no) | The `?` Tink's input, when its answer is Yes | As flow, and only on Yes |
-| [no](#yes-and-no) | The `?` Tink's input, when its answer is No | As flow, and only on No |
-| [dep](#dep) | Nothing | Only once every checkbox in the source is ticked |
-| [loop](#loop) | The source's output, back to an earlier Tink | In a Run: again, up to `max` times or `until` a condition is met |
-| [watch](#watch) | The source's output, as input | Whenever the source changes, AI Tinks too |
+| [flow](#flow) | the source's output, as input | when the source changes (a step); an AI Tink is marked Out of date |
+| [context](#context) | the source's words, as background for an AI | never because of the wire |
+| [yes](#yes-and-no) | a `?` Tink's input, when its answer is yes | as flow, only on yes |
+| [no](#yes-and-no) | a `?` Tink's input, when its answer is no | as flow, only on no |
+| [dep](#dep) | nothing | only once the source has no open checkbox and has run |
+| [loop](#loop) | the source's output, back to an earlier Tink | again, in a Run, until its rule stops it |
+| [watch](#watch) | the source's output, as input | whenever the source changes, AI Tinks too |
 
-## Drawing a wire
+### flow
 
-- Drag from the edge of a Tink (each side has a handle that says "Drag to connect") and drop on another Tink.
-- Or select a Tink, press Wire in its bar (or `W`), then press the Tink to wire it to.
+Passes the source's output to the target as its input. Two flows into one Tink make a list.
 
-The new wire is a `flow` wire. Two starts give another kind: from a box it is a `context` wire, and from a `?` Tink the first wire is `yes` and the second `no`.
-
-Press or click a wire to select it: its label shows, and its settings open. This part is changing; here is today. The settings show which Tinks it joins (Tink → Tink) and who drew it, then **Wire type**: **flow →**, **context ⋯**, **dep ☐**, **yes ✓**, **no ✕**, **loop ↻** and **watch ⟳**, each with a line about it. **Label or rule** takes a label (for a `loop` wire, its rule, such as `max:3 until: contains("APPROVED")`). **⇄ Reverse** (`R`), **Delete**, **Adopt** when an agent drew it, and **Apply**. A wire from a Tink back to itself must be a `loop` wire.
-
-### Wire sides
-
-A wire leaves and enters a Tink at one of its four sides. When you drag from a side handle and drop on a side, the wire keeps those sides. Otherwise Tinking picks them from where the Tinks are: down from the bottom into the top when the target is below, up when it is above, out of the left side when it is to the left, and out of the right side into the left side the rest of the time. A `loop` wire with no sides set goes from top to top. Sides change only how the wire is drawn, never what it does.
-
-### Who drew it
-
-A wire you draw is armed: it carries at once. A wire an agent drew is a proposal and carries nothing until you Adopt it; see [Arming](trust.md#arming).
-
-```field
---- crate
+```field two-in
+# Two in, one out
+--- odd (w 150, at 0 0)
 /data
-| track | mins |
-| --- | --- |
-| Rain on the 14 | 4 |
-| The Long Way Home | 6 |
---- cut (lavender)
-/ai Which track would you cut, and why?
----
-crate -> cut (by claude)
-```
-
-This wire is marked as an agent's. Until you Adopt it, `cut` gets nothing from `crate`, on your computer or anywhere else.
-
-## flow
-
-A `flow` wire passes the source's output to the target as its input. The target is the one that does the work: a `/compute` filters it, a `?` tests it, an AI Tink gets it in its prompt, a `/sh` Tink gets it in `FIELD_INPUT`.
-
-When the source changes, every step after it runs again at once: `/compute`, `?` and notes. An AI Tink after it does not run by itself: it is marked Out of date ("something it depends on changed") and runs when you run it or press Run. That keeps an edit from spending on an AI you did not ask.
-
-When two or more wires flow into one Tink, its input is a list of their outputs, one item for each.
-
-```field
---- side-a
+| n |
+| --- |
+| 1 |
+| 3 |
+| 5 |
+--- even (w 150, at 0 1)
 /data
-| track | mins |
-| --- | --- |
-| Rain on the 14 | 4 |
-| Corner Shop Waltz | 3 |
---- side-b
-/data
-| track | mins |
-| --- | --- |
-| The Long Way Home | 6 |
---- sides (sage)
+| n |
+| --- |
+| 2 |
+| 4 |
+--- both (sage, w 150, at 1 0)
 /compute count
 ---
-side-a -> sides
-side-b -> sides
+odd -> both
+even -> both
 ```
 
-## context
+### context
 
-A `context` wire gives an AI Tink something to read: the source Tink's words. It passes no output and starts nothing. Wire a note, a brief or a whole box into an AI Tink this way, and the AI reads it as background to its question.
+Gives an AI Tink the source's words to read, and starts nothing.
 
-- From a box, it gives every Tink in the box, top to bottom, then left to right.
-- An AI Tink with a `context` wire in reads only what is wired to it, unless its options say otherwise ([What an AI sees](ai-sees.md)).
-- Each Tink given this way is cut to 800 characters, and everything one AI Tink is given together to 32,000.
-- From a `/chat` Tink, it also gives the chat's latest answer.
-- Into a `/compute` or `?` Tink it carries nothing: those need a `flow` wire.
-- A `context` wire carries whoever drew it, with no Adopt: it gives words to read, not input.
+- From a box it gives every Tink in the box, top to bottom, then left to right.
+- From a `/chat` Tink it also gives the chat's latest answer.
+- Each Tink given this way is cut to 800 characters. Everything one AI Tink reads together, its own words and its input included, is cut to 32,000.
+- Into a `/compute` or `?` it carries nothing.
+- An AI Tink that has run is marked Out of date when a context source changes.
 
-```field
---- for
-The tape is for the walk home in November.
---- rule
-No song over five minutes. No exceptions, except one.
---- notes (lavender)
-/ai Write the sleeve notes in three short lines
+```field context
+# Background
+--- rule (w 220, at 0 0)
+Answer in exactly three words.
+--- q (lavender, w 220, at 1 0)
+/ai What is the colour of the number 7?
 ---
-box Brief: for, rule
-Brief -context-> notes
+rule -context-> q
 ```
 
-This one runs on your computer. There, `notes` reads `for` and `rule` from the box as background and writes the sleeve notes. Edit `rule` after it has run and `notes` is marked Out of date; it does not run again until you run it.
+### yes and no
 
-## yes and no
+Leave a `?` Tink. The one that matches its answer carries the `?` Tink's input on; the Tinks on the other are skipped. A plain `flow` out of a `?` with no `yes` wire counts as `yes`. See [?](conditions.md).
 
-`yes` and `no` wires leave a `?` Tink. The one that matches its answer carries the `?` Tink's input on; the Tinks on the other are skipped. A plain `flow` wire out of a `?` that has no `yes` wire counts as a `yes` wire. The rules are in [Conditions](conditions.md#how-the-path-is-chosen).
+### dep
 
-```field
---- bag
-/data
-| thing | packed |
-| --- | --- |
-| tent | true |
-| wellies | false |
---- missing
-/compute filter packed = false
---- any-missing
-? count > 0
---- remind (peach)
-/compute template Still not packed: {{thing}}
---- go (sage)
-All packed. Go.
+The target waits while the source has an unticked checkbox (`- [ ]`), and while a source that runs has not run yet. It passes nothing. While it waits the Tink says "Waiting: a checklist wired into it still has open items."
+
+```field dep
+# Both boxes first
+--- gate (w 200, at 0 0)
+- [x] A
+- [ ] B
+--- answer (sage, w 160, at 1 0)
+/compute calc 6 * 7
 ---
-bag -> missing
-missing -> any-missing
-any-missing -yes-> remind
-any-missing -no-> go
+gate -dep-> answer
 ```
 
-Set `wellies` to `true`: the `no` wire is taken and `go` runs.
+### loop
 
-## dep
-
-A `dep` wire makes the target wait for the source. The target does not run while the source has an unticked checkbox (`- [ ]`). When the source is a Tink that runs (`/data`, `/compute`, `?`, `/sh`, an AI Tink), the target also waits until the source has run. A `dep` wire passes nothing; while it waits, the target says "Waiting: a checklist wired into it still has open items."
-
-```field
---- before
-Before the party
-- [x] invitations out
-- [ ] playlist finished
---- snacks
-/data
-| item | qty |
-| --- | --- |
-| crisps | 3 |
-| lemons | 9 |
---- shop (sage)
-/compute filter qty < 5 | template Buy more {{item}}
----
-snacks -> shop
-before -dep-> shop
-```
-
-Tick "playlist finished": `shop` runs.
-
-## loop
-
-A `loop` wire goes back from a later Tink to an earlier one, so the Tinks between them run again. Its label is its rule:
+Goes back from a later Tink to an earlier one, so the Tinks between run again. Its label is its rule:
 
 | Label | Means |
 | --- | --- |
-| `max:3` | At most 3 passes in all. With no `max`, 3. The most is 8: a larger number is read as 8 |
-| `until: unchanged` | Stop when the source's output is the same as on the pass before |
-| `until: [x]` | Stop when every checkbox in the source is ticked, or its output contains `[x]` |
-| `until: <condition>` | Stop when the condition is true of the source's output |
-| `max:3 until: contains('APPROVED')` | Both: whichever comes first |
+| `max:3` | at most 3 passes; with no `max`, 3; the least is 1, the most 8 |
+| `until: unchanged` | stop when the source's output is the same as on the pass before |
+| `until: [x]` | stop when every checkbox in the source is ticked, or its output contains `[x]` |
+| `until: <condition>` | stop when the condition is true of the source's output ([expressions](conditions.md#the-expression-language)) |
+| `max:3 until: contains('OK')` | whichever comes first |
 
-The condition uses the [expression language](conditions.md#the-expression-language), with the names a `?` would have for the source's output: `value`, `count`, `text`, and a record's fields.
+- A loop goes round only in a Run, and when an AI Tink in it finishes. An edit never sends it round.
+- Each pass feeds the source's output into the target, after whatever flows into the target.
 
-A loop goes round only in a Run: when you press Run, and when an AI Tink in the loop finishes its step. Editing a Tink never sends it round. On each pass the source's output is fed into the target as input, and the target and every Tink between it and the source run again. When the target also has a `flow` wire in, its input is a list: what flows in, then what came back. An AI Tink in a loop is told which pass it is on.
-
-```field
---- toast (lavender)
-/ai Write a two-line toast for a leaving do
---- review (lavender)
-/ai Review the toast. Reply APPROVED if it is ready, else list what to fix.
+```field loop
+# Until OK
+--- write (lavender, w 230, at 0 0)
+/ai Write a four-word line about the number 7
+--- judge (lavender, w 230, at 1 0)
+/ai Reply OK if the line has exactly four words, else say what is wrong.
 ---
-toast -> review
-review -loop-> toast "max:3 until: contains('APPROVED')"
+write -> judge
+judge -loop-> write "max:3 until: contains('OK')"
 ```
 
-This one runs on your computer. There, a Run writes the toast, reviews it, and sends the review back to `toast` until the review says APPROVED or three passes are done.
+### watch
 
-## watch
+Runs the target whenever the source changes, and passes its output as input. Into a step it is `flow`. Into an AI Tink it is the wire that makes the AI run with no Run pressed.
 
-A `watch` wire re-runs the target whenever the source changes, and passes the source's output as its input. Into a step it works like `flow`. Into an AI Tink it is the wire that makes the AI run on its own: when the source changes, the AI Tink is queued and runs, with no Run pressed.
+- One change starts at most 4 watched runs across the thought. A Tink runs from a watch at most twice in 30 seconds. Past either, it is marked Out of date and says to click Run.
+- In a Run a `watch` wire carries nothing: give a Tink the input it always needs with `flow`.
 
-```field
---- snacks
+```field watch
+# Watched
+--- n (w 150, at 0 0)
 /data
-| item | qty |
-| --- | --- |
-| crisps | 3 |
-| lemons | 9 |
---- running-total (sage)
-/compute sum qty
+| n |
+| --- |
+| 2 |
+| 3 |
+--- total (sage, w 150, at 1 0)
+/compute sum n
 ---
-snacks -watch-> running-total
+n -watch-> total
 ```
 
-Limits keep a watch from spending without end: one change starts at most 4 watched runs across the thought, and a Tink runs from a watch at most twice in 30 seconds. Past that it is marked Out of date and says to click Run to continue. A thought whose automatic runs are paused marks it Out of date instead of running it.
+### From a box
 
-A `watch` wire acts on changes. In a Run it passes nothing, so give a Tink the input it always needs with a `flow` wire.
+A wire can start at a box. Only `context` carries anything out of it: the words of every Tink inside. Any other kind but `loop` runs its Tink again when a Tink in the box changes. A wire from a box cannot be reversed.
 
-```field
---- idea
-Song idea: something about the 14 being late on purpose.
---- file (lavender)
-/ai File this idea under lyric, melody or title, in one line
----
-idea -watch-> file
-```
+## With
 
-This one runs on your computer. There, every edit to `idea` runs `file` again.
+- [Box](box.md): a wire from a box reads every Tink in it.
+- [/data](data.md) and [/compute](compute.md): rows in, a number out.
+- [?](conditions.md): `yes` and `no`.
+- [/ask](ask.md): an answer sent down a wire.
+- [/ai](ai.md): `context`, `watch`, `loop`.
+- [Trust](trust.md#arming): wires an agent drew.
 
-## Wires from a box
+## Keys
 
-A wire can start at a box's title. Two kinds mean something there:
-
-| From a box | Does |
-| --- | --- |
-| `context` | Gives every Tink in the box to an AI Tink as background |
-| `watch` | Runs the target again when any Tink in the box changes |
-
-A `flow`, `yes`, `no`, `dep` or `loop` wire from a box carries nothing. A wire always ends at a Tink, never at a box, and a wire from a box cannot be reversed.
-
-```field
---- dinner
-Dinner: the shakshuka.
---- film
-Film: whatever wins the vote.
---- text (lavender)
-/ai Write tonight's plan as one text message
----
-box Tonight: dinner, film
-Tonight -context-> text
-Tonight -watch-> text
-```
-
-The `context` wire gives `text` the box to read; the `watch` wire runs it again when the box changes. This one runs on your computer. There, editing `dinner` or `film` runs `text` again.
-
-## Boxes
-
-Press **B** (or **Create** → **Box**) and drag to draw a box; name it in **Box title** and press **Add box**. Selected, a box has **Rename**, **Colour**, **Lock** and **Delete**. A locked box stays where it is.
-
-Beside its colours, **Style** has four choices for that box alone:
-
-| Choice | Words | Default |
+| Do | Computer | Phone |
 | --- | --- | --- |
-| Line | Solid, Dashed, Dotted, None | Solid |
-| Weight | Thin, Medium, Thick (1, 2, 3 px) | Thin |
-| Corners | Rounded, Square | Rounded |
-| Fill | Off, Soft (a faint wash of its colour) | Off |
-
-The style is saved with the thought (as the box's `border`), goes back and forward with Undo and Redo, and an AI can set it: `field_put_box` and `field_batch` take `border: {"line": "dashed", "weight": "medium", "corners": "square", "fill": "soft"}`. Only the keys named change; an unknown value is ignored; `"border": null` puts the default back.
-
-Next: [/data and /table](data.md), where the numbers live.
+| Draw a wire | Drag from a Tink's side circle to another Tink | Select a Tink, drag the handle at its side to another |
+| Wire the selected Tink | **Wire** in its bar, or **W**; then press the other Tink | **Wire** in the dock; then tap the other Tink |
+| A new Tink at the end | Drag from a side circle to empty space | |
+| A wire from a box | Drag from a box's side circle, or drop a wire on a box | Wire a Tink, then tap a box |
+| Select a wire | Click it | Tap it |
+| Wire settings | Click the selected wire again, or right-click a wire | Tap the selected wire again, or **Kind** in the dock |
+| Change its kind | A kind in Wire settings (it saves at once) | the same |
+| Label or rule | **Label or rule**, then Enter or **Apply** | the same |
+| Every label at once | **Show all labels** in Wire settings (this thought, this browser) | the same |
+| Reverse | **R**, or **⇄ Reverse** | **Reverse** in the dock |
+| Delete | **Delete** | **Delete** in the dock |
+| Stop wiring | **Esc**, or **W** again | **Cancel** |

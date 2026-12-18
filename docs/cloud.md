@@ -1,13 +1,13 @@
 ---
-title: Accounts and the service
-summary: How tinking.app keeps your thoughts: addresses, signing in, what is private, what runs where, the runner's rules, and the limits.
-order: 53
+title: Account
+summary: Addresses, signing in, the Desk, notifications, Free and Plus, and the limits.
+order: 25
 section: Reference
-kind: reference
-short: Addresses, privacy, the runner, the limits.
 ---
 
-# Accounts and the service
+# Account
+
+Addresses, signing in, the Desk, notifications, Free and Plus, and the limits.
 
 tinking.app is the service around the open-source app: accounts, thoughts kept online and edited live, sharing, the Collective, profiles, notifications, and the MCP address for your AI. The app also runs without an account, on your computer, with `tinking web` and `tinking mcp`.
 
@@ -30,7 +30,7 @@ Older addresses lead to the new ones: `/collective` to `/`, and `/?mode=mine` to
 
 ## Accounts and signing in
 
-Anyone can sign up at `/signup` with a name, an e-mail address and a password ([Your first Tink](start.md#make-an-account)). You are signed in at once, and a mail asks you to confirm the address. Until you do:
+Anyone can sign up at `/signup` with a name, an e-mail address and a password ([Your first Tink](tink.md)). You are signed in at once, and a mail asks you to confirm the address. Until you do:
 
 - you cannot pay, reset your password, invite people, or add Tinks to other people's thoughts;
 - your thoughts and your name show only to you on the Collective, in lists and in search;
@@ -68,7 +68,7 @@ A thought made in the browser app without an account stays in that browser. The 
 
 ## Notifications on your devices
 
-Phone and computer notifications are turned on from the Notifications page, on the device itself, and turned off in **Settings** → **Notifications** → **On your phones and computers**. A person can have them on up to 10 devices, and gets at most one every five minutes. In the same place, **E-mail** offers "Never" (the start) or "A short letter once a week". [Your Desk](desk.md) has what the bell counts.
+Phone and computer notifications are turned on from the Notifications page, on the device itself, and turned off in **Settings** → **Notifications** → **On your phones and computers**. A person can have them on up to 10 devices, and gets at most one every five minutes. In the same place, **E-mail** offers "Never" (the start) or "A short letter once a week". [Your Desk](cloud.md) has what the bell counts.
 
 ## What runs where
 
@@ -112,7 +112,7 @@ From a phone, **Ask my computer** in a thought's menu sends a request to trust t
 | --- | --- |
 | Tinks and thoughts, Free and Plus | no limit on how many |
 | Files, Free | 1 GB in all, 10 MB each |
-| Files, [Plus](plus.md) | 50 GB in all, 25 MB each |
+| Files, [Plus](cloud.md#free-and-plus) | 50 GB in all, 25 MB each |
 | One thought | 2,000 Tinks, 2 MB |
 | Files in one thought | 200, and 150 MB |
 | Files someone adds to your thought | 20 files, 25 MB in that thought, from your room; pictures only in their account's first three days |
@@ -125,8 +125,137 @@ From a phone, **Ask my computer** in a thought's menu sends a request to trust t
 
 ## Publishing from your computer
 
-`tinking publish <field>` puts a read-only copy of a thought from your computer up at a link. It needs the service's owner key for now; with an account, make a thought public from **Who can see this** ([Leave the door open](share.md)). `tinking plan` is on [Free and Plus](plus.md).
+`tinking publish <field>` puts a read-only copy of a thought from your computer up at a link. It needs the service's owner key for now; with an account, make a thought public from **Who can see this** ([Leave the door open](share.md)). `tinking plan` is on [Free and Plus](cloud.md#free-and-plus).
 
 <!-- cli: publish -->
 
 <!-- cli: unpublish -->
+
+## Desk
+
+The bar at the bottom of every page has three places: **Desk** on the left, **Tink** in the middle, **Notifications** on the right.
+
+The [Desk](https://tinking.app/desk) holds your thoughts, and the ones others share with you, the last one you touched first.
+
+- **Last touched**, at the top, opens that thought at the Tink you were on.
+- **All · Shared · Public · Private** filter the list. **Private** includes **Link only** thoughts.
+- **Shared** has two lists: **With you** (thoughts others invited you to; new invitations at the top) and **By you** (yours that others edit). A tile says who is in it now ("@name is here now"). To leave someone else's thought, use its **⋯** and **Leave**.
+- **Search your Tinks** finds words in your own thoughts.
+- The map button shows your thoughts as a canvas, with lines where you re-tinked one into another.
+
+The Desk button shows the face of the last Tink you touched. **Press and hold** it to jump straight back into that thought. Pressed again on the Desk, it goes back where you were.
+
+Inside a thought, **Search** (⌘ K) looks through "this thought and your others": empty, it lists the Tinks changed **Latest**; typing, it shows matches **In this thought**, then in **Other thoughts**, each as it looks. Nothing found offers **Make a Tink of** what you typed.
+
+## Your profile
+
+Your profile is at `tinking.app/@name`. It shows your photo, name, a short bio and a website, with counts of **Thoughts**, **Followers** and **Following**, and your upvotes and re-tinks. Its tabs are **Public**, **Private** (only you see it), **Collections**, **Re-tinks** and **Upvoted**, each with a count. Its search, **Search @name's Tinks**, finds that person's Tinks and collections.
+
+**Edit profile** changes your photo (PNG, JPEG, WebP or GIF, up to 2 MB), name (up to 50 characters), bio (up to 160) and website. Your address, `@name`, cannot change.
+
+Others see **Follow** and **Share** on your profile.
+
+## Collections
+
+A collection gathers Tinks you love, from anyone's public thoughts, without moving them. Collections are changing as people use them; this is how they work today.
+
+- Make one from your profile's **Collections** tab: **New collection**, a **Title**, a line about it, and **Private: only you** or **Public: on your profile**. Then **Make it**.
+- Add a Tink with [Re-tink](retink.md) → **Into a collection**, or tick a collection in the **New Tink** sheet.
+- On a collection's own page you can make it public or private, **Edit title and description**, **Remove from collection** on a Tink, or **Delete collection…** ("The collection goes. The Tinks in it stay where they are.").
+
+Public collections show on the Collective's **Collections** tab and your profile. A private Tink in a public collection stays hidden.
+
+## Notifications
+
+The bell's page has **Waiting for you** first: what needs you, such as an invitation to edit (**Join**, **No thanks**), an AI's question, Tinks waiting for your **Adopt**, or confirming your e-mail address. Then **New**, **Earlier** and **Older**.
+
+You are told when someone:
+
+- upvotes your Tink, comments, or replies;
+- re-tinks your Tink into a public thought, or adds it to a public collection;
+- follows you;
+- joins your thought by its link, or adds a Tink to it (with **Others can add Tinks** on).
+
+Private keeps and private collection adds are never named; you see them only once three or more people did it ("Kept by 3 people"). You also hear when your Tink goes on to more places, when a thought is opened many times, and about your account (a new AI connection, a changed password, your plan).
+
+The **⋯** on a notification can **Turn off for this thought**. **Settings** → **Notifications** → **The bell counts** chooses **Everything**, **What waits for me** or **Nothing**.
+
+### On your phone
+
+Tap **Tell me on this phone** (or **computer**, or **iPad**) at the top of the Notifications page, then allow notifications when your browser asks. Nothing is asked before you tap. A notification says what the bell says; tap it to open the Tink. Several close together come as one ("3 new in Tinking"), at most one every few minutes, and none for what you have already seen.
+
+On an iPhone or iPad, add Tinking to your Home Screen first (**Share**, then **Add to Home Screen**), open it from there, and tap the row.
+
+**Settings** → **Notifications** shows whether this device is on, with **Turn off**. Signing out, **Sign out everywhere** and deleting your account turn it off too.
+
+### The weekly letter
+
+**Settings** → **Notifications** → **E-mail**: **Never** (the default) or **A short letter once a week**. It comes on Fridays, only once your e-mail address is confirmed and only when something happened: a few lines about your Tinks, with links, and up to three public thoughts to wander into. No pictures, no tracking. Every letter has a link to stop it, which works without signing in. Once your Notifications page holds ten or more, it asks once: "Want a short letter once a week with these?", with **Yes, weekly** and **No thanks**.
+
+## The menu
+
+Your picture at the top left (**Menu** when signed out) opens the menu, on every page and inside thoughts:
+
+- **Collective**, then **Desk**, **Notifications**, **Collections** and your three latest thoughts.
+- **Following** and **Explore collections**.
+- **Connect AI**, then **Computers**: each of your computers, with a dot that is green when it is online ([Connect a computer and an AI](intelligence.md)).
+- On a free account where paying is open, a **Tinking Plus** card with how much of your 1 GB is used, and **See Plus**.
+- **Roll the dice**, when Fidgets are **Off**.
+- **Settings**, and the theme: **Dark**, **Light** or **System**.
+- **Docs**, **Open source**, **Terms**, **Privacy**, **Guidelines** and **Sign out**.
+
+## Settings
+
+- **Photo, name, bio**.
+- **AI and computers**: your AI connections and computers.
+- **Notifications**: what the bell counts, the weekly letter, this phone or computer, and the thoughts you turned off.
+- **New thoughts**: start them **Private** or **Public**, and with **Others can add Tinks**.
+- **Blocked people**, with **Unblock**, and **Your taste** ([More like this, Less like this](collective.md#your-taste)).
+- **Plan**: your plan and how much of your storage is used ([Free and Plus](cloud.md#free-and-plus)).
+- **Fidgets**: where the dice and the toy sit, or **Off**.
+- **E-mail and password**, **Download everything** (all of your account in one file), **Sign out**, **Sign out everywhere**.
+- **Delete the account…**: every Tink, file and session goes at once and cannot come back. Nobody else can take your name for 90 days.
+
+Forgot your password? **Forgot password?** on the sign-in page sends a link that works once, for 15 minutes.
+
+## Free and Plus
+
+### Free
+
+A free account has:
+
+- unlimited Tinks and thoughts, private by default;
+- sharing, live editing with others, invitations and publishing to the Collective;
+- re-tinks, collections, Story, notifications and your profile;
+- connections for your AI ([Connect a computer and an AI](intelligence.md));
+- 1 GB of files (photos, voice notes, videos, backgrounds), up to 10 MB each.
+
+Any thought holds up to 200 files and 150 MB, on either plan. Someone adding Tinks to your thought uses your room: up to 20 files and 25 MB in that thought, and pictures only in their account's first three days.
+
+AI Tinks run on your own computer, with the AI program you already use.
+
+### Tinking Plus
+
+Plus gives you 50 GB of files, up to 25 MB each. The rest of what you pay keeps Tinking going. [tinking.app/plans](https://tinking.app/plans) shows what it costs. Paying buys no place on the Collective.
+
+Where paying is open, a free account sees **See Plus** on the menu's Plus card, and **Tinking Plus** under **Settings** → **Plan**. **Plan** shows how much of your room is used, and at 80% **Notifications** tells you, with **See Plus**. If a Plus plan ends, every Tink stays; new files need room within 1 GB again.
+
+From a terminal:
+
+<!-- cli: plan -->
+
+`tinking plan` shows your plan; `tinking plan monthly` or `tinking plan yearly` opens the checkout page, and `tinking plan manage` the page to change or cancel it. `--print` prints the address instead of opening it.
+
+## Limits on every account
+
+| What | Limit |
+| --- | --- |
+| New thoughts | 100 a day |
+| Re-tinks | 60 an hour, 300 a day |
+| Invitations | 30 a day (5 a day in an account's first week) |
+| Files in one thought | 200, and 150 MB |
+| People who can edit one thought | 20 |
+| AI connections | 20, each 120 calls a minute and 5,000 changes a day |
+| Computers | 10 |
+
+They stop runaway scripts and spam, and are the same on Free and Plus. [Accounts and the service](cloud.md) has the rest.
