@@ -427,7 +427,7 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
         // One tap copies the thought's address, and says who can open it.
         await press(await spot(".cs-link"));
         assert.deepEqual(await js(`window.__copied`), [`${ORIGIN}/@tink/notes`]);
-        assert.equal(await toast(), "Link copied. Only you can open it.");
+        assert.equal(await toast(), "Link copied. Only you and the people who can edit can open it.", "who else can edit is not known yet here");
         assert.equal(state.vis, "private", "copying never changes who can see it");
       }
     }
@@ -1076,6 +1076,42 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     }
     state.invite = "missing";
     state.members = [];
+    assert.deepEqual(errors, [], "no error on the page");
+  });
+
+  it("17. a table's only column of numbers sits where its heading does; two and ten columns keep numbers to the right", async () => {
+    const col = (n: number, rows: number[][]) => `/data\n| ${Array.from({ length: n }, (_, i) => `c${i + 1}`).join(" | ")} |\n| ${Array(n).fill("---").join(" | ")} |\n${rows.map((r) => `| ${r.join(" | ")} |`).join("\n")}`;
+    const TABLES = [
+      { id: "t1", text: col(1, [[5], [120], [3000]]), x: 0, y: 320 },
+      { id: "t2", text: "/data\n| item | qty |\n| --- | --- |\n| apple | 5 |\n| pear | 120 |", x: 300, y: 320 },
+      { id: "t10", text: col(10, [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]]), x: 0, y: 560 },
+    ];
+    for (const [w, h, phone] of [[390, 844, true], [1440, 900, false]] as const) {
+      await openThought(w, h, { phone });
+      for (const t of TABLES) store.putCard("notes", { ...t, w: 260, h: 200 });
+      await store.run("notes", { cwd: dataDir });
+      const got = (await handlePageRequest(store, "app_sync", { action: "get", field: "notes" }, { dataDir })) as { structuredContent: unknown };
+      for (const k of socks) tell(k, { t: "snap", rev: 90, snapshot: got.structuredContent });
+      await until(`["t1", "t2", "t10"].every((id) => document.querySelector('.field-card[data-card-id="' + id + '"] .fw-mini-table td'))`, "the three tables");
+      const look = (id: string) => js<{ align: string[]; num: boolean[]; gap: number }>(`(() => {
+        const t = document.querySelector('.field-card[data-card-id="${id}"] .fw-mini-table');
+        const cells = [...t.querySelectorAll("tbody tr:first-child td")];
+        const first = t.querySelector("tbody tr:first-child td");
+        const r = document.createRange(); r.selectNodeContents(first);
+        return { align: cells.map((c) => getComputedStyle(c).textAlign), num: cells.map((c) => c.classList.contains("num")), gap: r.getBoundingClientRect().left - first.getBoundingClientRect().left };
+      })()`);
+      await shot(`r2-17-tables-${w}`);
+      const one = await look("t1");
+      assert.notEqual(one.align[0], "right", `${w}: the only column is not set to the right`);
+      assert.ok(one.gap < 20, `${w}: its numbers start under its heading (${one.gap}px in)`);
+      const two = await look("t2");
+      assert.ok(two.align[0] !== "right" && two.align[1] === "right", `${w}: two columns: words to the left, numbers to the right (${two.align})`);
+      const ten = await look("t10");
+      assert.ok(ten.align.length >= 3 && ten.align.every((a) => a === "right"), `${w}: ten columns of numbers: each to the right (${ten.align})`);
+      for (const t of TABLES) store.deleteCard("notes", t.id);
+      const back = (await handlePageRequest(store, "app_sync", { action: "get", field: "notes" }, { dataDir })) as { structuredContent: unknown };
+      for (const k of socks) tell(k, { t: "snap", rev: 91, snapshot: back.structuredContent });
+    }
     assert.deepEqual(errors, [], "no error on the page");
   });
 });

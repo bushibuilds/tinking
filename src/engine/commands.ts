@@ -23,6 +23,18 @@ export interface CommandInfo {
   primary?: boolean;
 }
 
+/**
+ * A skeleton's words and where the caret goes: a `|` that ends the first line or stands alone on the last is the
+ * caret, taken out; otherwise (a table of `| |` rows) the caret goes in the last row's first cell.
+ */
+export function startOf(sk: string): { text: string; caret: number } {
+  const first = sk.split("\n")[0].length;
+  if (sk[first - 1] === "|") return { text: sk.slice(0, first - 1) + sk.slice(first), caret: first - 1 };
+  if (sk.endsWith("\n|")) return { text: sk.slice(0, -1), caret: sk.length - 1 };
+  const ll = sk.lastIndexOf("\n");
+  return { text: sk, caret: ll >= 0 ? ll + 3 : sk.length };
+}
+
 export const COMMANDS: CommandInfo[] = [
   { name: "data", aliases: ["records", "types"], kind: "data", primary: true,
     summary: "Holds a table other Tinks can use", hint: "Holds a table. Paste rows, or point at a file.",
@@ -55,7 +67,7 @@ export const COMMANDS: CommandInfo[] = [
     summary: "Apple Note — sync from Notes, paste iCloud link, or write", hint: "Save blank to pick from macOS Apple Notes, paste an icloud.com/notes link, or write a note.",
     skeleton: "/notes |", example: "/notes  (Save to browse Apple Notes)" },
   { name: "voice", aliases: ["audio", "mic", "record"], kind: "rich", primary: true,
-    summary: "Record a voice note or attach audio", hint: "Save to record a voice note with waveform & AI transcript, or paste an audio link.",
+    summary: "Record a voice note or attach audio", hint: "Save to record a voice note with waveform & transcript, or paste an audio link.",
     skeleton: "/voice |", example: "/voice  (Save to record)" },
   { name: "sketch", aliases: ["draw", "whiteboard"], kind: "rich", primary: true,
     summary: "Draw freehand ink on the thought", hint: "Save to start drawing freehand ink on the thought (or press D, or Create → Sketch).",

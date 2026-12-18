@@ -1,0 +1,377 @@
+{
+  "version": 1,
+  "revision": 0,
+  "name": "hello",
+  "title": "Hello",
+  "anchorTinkId": "hello",
+  "updatedAt": "2026-12-07T00:00:00.000Z",
+  "camera": {
+    "x": 0,
+    "y": 0,
+    "zoom": 1
+  },
+  "cards": [
+    {
+      "id": "hello",
+      "x": 40,
+      "y": 40,
+      "w": 300,
+      "h": 98,
+      "text": "**Hello. This is a thought.**\nEvery card here is a Tink of plain text. Double-click empty space to make one. Drag to move. This one is yours: change it, delete it, start again.",
+      "color": "butter",
+      "boxId": null,
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true
+      }
+    },
+    {
+      "id": "where",
+      "x": 40,
+      "y": 240,
+      "w": 300,
+      "h": 98,
+      "text": "**Where this lives**\nIn this browser, on this device. Nothing is sent anywhere and there is no account. Use the menu at the top to download a copy.",
+      "color": "paper",
+      "boxId": null,
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true
+      }
+    },
+    {
+      "id": "idea",
+      "x": 40,
+      "y": 440,
+      "w": 300,
+      "h": 98,
+      "text": "**The whole idea**\nCards hold things. Wires pass things. Boxes group things. A slash on the first line makes a card do something. Type / in a new card to see what.",
+      "color": "paper",
+      "boxId": null,
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true
+      }
+    },
+    {
+      "id": "fruit",
+      "x": 426,
+      "y": 70,
+      "w": 250,
+      "h": 98,
+      "text": "/data\n| item | qty | price |\n| --- | --- | --- |\n| apples | 3 | 0.5 |\n| pears | 5 | 0.8 |\n| plums | 12 | 0.25 |",
+      "color": "sky",
+      "boxId": "try",
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true
+      }
+    },
+    {
+      "id": "total",
+      "x": 780,
+      "y": 70,
+      "w": 250,
+      "h": 98,
+      "text": "/compute filter qty > 4 | sum qty",
+      "color": "sky",
+      "boxId": "try",
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true
+      }
+    },
+    {
+      "id": "tryit",
+      "x": 780,
+      "y": 341,
+      "w": 250,
+      "h": 98,
+      "text": "Change a number in the table. The cards after it update by themselves.",
+      "color": "paper",
+      "boxId": "try",
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true
+      }
+    },
+    {
+      "id": "kinds",
+      "x": 426,
+      "y": 450,
+      "w": 250,
+      "h": 98,
+      "text": "? count > 2",
+      "color": "butter",
+      "boxId": "try",
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true
+      }
+    },
+    {
+      "id": "many",
+      "x": 780,
+      "y": 493,
+      "w": 250,
+      "h": 98,
+      "text": "More than two kinds of fruit.",
+      "color": "paper",
+      "boxId": "try",
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true
+      }
+    },
+    {
+      "id": "few",
+      "x": 780,
+      "y": 617,
+      "w": 250,
+      "h": 98,
+      "text": "Two or fewer.",
+      "color": "paper",
+      "boxId": "try",
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true
+      }
+    },
+    {
+      "id": "step1",
+      "x": 1134,
+      "y": 70,
+      "w": 300,
+      "h": 98,
+      "text": "**1. Pick the AI tool you use**\nClaude Code, Codex or Antigravity. Tinking uses the one you already pay for.",
+      "color": "paper",
+      "boxId": "ai",
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true
+      }
+    },
+    {
+      "id": "step2",
+      "x": 1134,
+      "y": 224,
+      "w": 300,
+      "h": 98,
+      "text": "**2. Run one line in a terminal**\nPress Install at the top for the exact line.",
+      "color": "paper",
+      "boxId": "ai",
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true
+      }
+    },
+    {
+      "id": "step3",
+      "x": 1134,
+      "y": 378,
+      "w": 300,
+      "h": 98,
+      "text": "**3. Restart it and say: open Tinking**\nYour AI can now read this thought and write Tinks in it. What it writes waits for you to adopt it.",
+      "color": "paper",
+      "boxId": "ai",
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true
+      }
+    },
+    {
+      "id": "ask",
+      "x": 1134,
+      "y": 573,
+      "w": 300,
+      "h": 98,
+      "text": "/ai What is in this thought? Answer in two sentences.",
+      "color": "lavender",
+      "boxId": "ai",
+      "locked": false,
+      "author": "user",
+      "adoptedHash": null,
+      "status": "idle",
+      "lastOutput": null,
+      "lastRunAt": null,
+      "createdAt": "2026-12-07T00:00:00.000Z",
+      "updatedAt": "2026-12-07T00:00:00.000Z",
+      "meta": {
+        "pinned": true
+      }
+    }
+  ],
+  "boxes": [
+    {
+      "id": "try",
+      "title": "Try it: nothing here uses AI",
+      "x": 400,
+      "y": 20,
+      "w": 656,
+      "h": 723,
+      "color": "sage",
+      "locked": false,
+      "author": "user"
+    },
+    {
+      "id": "ai",
+      "title": "Add your AI",
+      "x": 1108,
+      "y": 20,
+      "w": 352,
+      "h": 724,
+      "color": "lavender",
+      "locked": false,
+      "author": "user"
+    }
+  ],
+  "wires": [
+    {
+      "id": "w-total",
+      "fromId": "fruit",
+      "toId": "total",
+      "kind": "flow",
+      "label": "",
+      "author": "user",
+      "armedHash": null
+    },
+    {
+      "id": "w-kinds",
+      "fromId": "fruit",
+      "toId": "kinds",
+      "kind": "flow",
+      "label": "",
+      "author": "user",
+      "armedHash": null
+    },
+    {
+      "id": "w-many",
+      "fromId": "kinds",
+      "toId": "many",
+      "kind": "yes",
+      "label": "",
+      "author": "user",
+      "armedHash": null
+    },
+    {
+      "id": "w-few",
+      "fromId": "kinds",
+      "toId": "few",
+      "kind": "no",
+      "label": "",
+      "author": "user",
+      "armedHash": null
+    },
+    {
+      "id": "w-s12",
+      "fromId": "step1",
+      "toId": "step2",
+      "kind": "flow",
+      "label": "",
+      "author": "user",
+      "armedHash": null
+    },
+    {
+      "id": "w-s23",
+      "fromId": "step2",
+      "toId": "step3",
+      "kind": "flow",
+      "label": "",
+      "author": "user",
+      "armedHash": null
+    },
+    {
+      "id": "w-s3ai",
+      "fromId": "step3",
+      "toId": "ask",
+      "kind": "flow",
+      "label": "",
+      "author": "user",
+      "armedHash": null
+    }
+  ]
+}

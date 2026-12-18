@@ -1875,9 +1875,10 @@ function renderStructuredOutputPreview(
     const table = document.createElement("table");
     table.className = "fw-mini-table";
     const thead = document.createElement("thead");
-    // A column of numbers reads as numbers: set to the right, in figures of one width.
+    // A column of numbers reads as numbers: set to the right, in figures of one width. A table's only
+    // column stays at the left, under its heading: in a table as wide as the Tink, the right edge is far.
     const isNum = (v: unknown): boolean => typeof v === "number" || (typeof v === "string" && /^\s*[-+]?[$€£]?\d[\d,]*(?:\.\d+)?%?\s*$/.test(v));
-    const numCol = new Set(showCols.filter((c) => rows.every((r) => { const v = cellOf(r, c); return v === null || v === undefined || v === "" || isNum(v); }) && rows.some((r) => isNum(cellOf(r, c)))));
+    const numCol = new Set(showCols.length < 2 ? [] : showCols.filter((c) => rows.every((r) => { const v = cellOf(r, c); return v === null || v === undefined || v === "" || isNum(v); }) && rows.some((r) => isNum(cellOf(r, c)))));
     thead.innerHTML = `<tr>${showCols.map((c) => `<th${numCol.has(c) ? ' class="num"' : ""}>${escapeHtml(c)}</th>`).join("")}</tr>`;
     table.appendChild(thead);
 

@@ -1086,6 +1086,21 @@ function wireLists(ws: Wire[]): { inOf: (id: string) => Wire[]; outOf: (id: stri
   return { inOf: (id) => into.get(id) ?? none, outOf: (id) => from.get(id) ?? none };
 }
 
+/**
+ * A dep wire's source that has not run: unticked boxes, a runnable Tink that has not run, an /ask with no
+ * answer, or a `?` fed by an /ask with no answer.
+ */
+function depHolds(id: string, cardMap: Map<string, Card>, parse: (id: string) => ParsedCard | undefined, inOf: (id: string) => Wire[]): boolean {
+  const src = cardMap.get(id), p = src && parse(id);
+  if (!src || !p) return false;
+  const unanswered = (k: string) => cardMap.has(k) && parse(k)?.kind === "ask" && cardMap.get(k)?.meta?.selectedOption == null;
+  if (p.todos.some((t) => !t.checked)) return true;
+  if (p.isActionable && src.status !== "ran") return true;
+  if (unanswered(id)) return true;
+  return p.kind === "condition" &&
+    inOf(id).some((w) => (w.kind === "flow" || w.kind === "yes" || w.kind === "no") && unanswered(w.fromId));
+}
+
 /** The trust label printed to a model: `imported` for a stranger's Tink nobody adopted. */
 export function trustLabel(card: Card, parsed?: ParsedCard): string {
   return isStrangersCard(card) ? "imported" : computeCardTrust(card, parsed);
@@ -5028,17 +5043,7 @@ export class FieldStore {
         const depWires = inOf(id).filter(
           (w) => w.kind === "dep" && activeIds.has(w.fromId),
         );
-        let depBlocked = false;
-        for (const dw of depWires) {
-          const src = cardMap.get(dw.fromId);
-          if (!src) continue;
-          const srcParsed = parsedMap.get(dw.fromId)!;
-          const hasUnchecked = srcParsed.todos.some((t) => !t.checked);
-          if (hasUnchecked || (srcParsed.isActionable && src.status !== "ran")) {
-            depBlocked = true;
-            break;
-          }
-        }
+        const depBlocked = depWires.some((dw) => depHolds(dw.fromId, cardMap, (k) => parsedMap.get(k), inOf));
         if (depBlocked) {
           if (card.status !== "waiting_dep") {
             card.status = "waiting_dep";
@@ -5820,17 +5825,9 @@ export class FieldStore {
         const depWires = inOf(id).filter(
           (w) => w.kind === "dep",
         );
-        let depBlocked = false;
-        for (const dw of depWires) {
-          const src = cardMap.get(dw.fromId);
-          if (!src) continue;
-          const srcParsed = parsedMap.get(dw.fromId)!;
-          const hasUnchecked = srcParsed.todos.some((t) => !t.checked);
-          if (hasUnchecked || (srcParsed.isActionable && src.status !== "ran")) {
-            depBlocked = true;
-            break;
-          }
-        }
+        // The source may sit outside the cone: read its own wires from the whole thought.
+        const depBlocked = depWires.some((dw) =>
+          depHolds(dw.fromId, cardMap, ensureParsed, (k) => (rawInByTo.get(k) ?? []).filter(isWireArmed)));
         if (depBlocked) {
           card.status = "waiting_dep";
           updatedCardIds.push(card.id);

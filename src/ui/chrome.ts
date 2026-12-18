@@ -348,7 +348,8 @@ function copyLink(): void {
   // A Tink selected: its own address (/@h/<thought>/<card>), which opens the thought there with it selected.
   const card = view ? null : hx.picked?.() ?? null;
   const url = view ?? new URL(`/@${hx.live.h}/${hx.live.s}${card ? `/${enc(card)}` : ""}`, location.href).href;
-  const others = lastShare?.members.length || hx.info.role === "member";
+  // Who else can edit is known once Who can see this was read here; until then the line names them too.
+  const others = hx.info.role === "member" || (lastShare ? lastShare.members.length > 0 : true);
   const line = v === "public" ? (card ? "Link to this Tink copied." : "Link copied.")
     : view ? "View link copied. Whoever has it can read this thought."
     : v === "invite" ? "Link copied. Others need a view link: make one under Link only."
@@ -382,7 +383,7 @@ let collabOn = false;
 function nowLine(s: Share): string {
   const n = s.members.length;
   const editors = n ? `you and ${plural(n, "person", "people")} who can edit` : "only you";
-  if (s.visibility === "public") return collabOn ? "Anyone with its address can read it; anyone signed in can add Tinks and change their own." : `Anyone with its address can read it; ${n ? `you and ${plural(n, "person", "people")} who can edit` : "only you"} can change it.`;
+  if (s.visibility === "public") return collabOn ? "Anyone with its address can read it; anyone signed in with a confirmed address can add Tinks and change their own." : `Anyone with its address can read it; ${n ? `you and ${plural(n, "person", "people")} who can edit` : "only you"} can change it.`;
   if (s.visibility === "invite") return `${editors[0]!.toUpperCase()}${editors.slice(1)}${s.links.view ? ", and anyone holding the view link," : ""} can open it${s.links.edit ? "; whoever opens the edit link and signs in can edit it" : ""}.`;
   return n ? `Only you and ${plural(n, "person", "people")} who can edit can open it.` : "Only you can open it.";
 }

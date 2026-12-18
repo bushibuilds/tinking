@@ -799,7 +799,7 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
     await until(`!!document.querySelector("#cloud-status .cs-link")`, "Copy link");
     await press(await spot("#cloud-status .cs-link"));
     assert.equal(await js(`window.__copied.pop()`), `${ORIGIN}/@tink/notes/c`);
-    assert.equal(await toast(), "Link copied. Only you can open it.");
+    assert.equal(await toast(), "Link copied. Only you and the people who can edit can open it.");
     // Nothing selected: the thought's own address.
     await press([1200, 700]);
     await js(`document.activeElement && document.activeElement.blur()`);

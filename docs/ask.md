@@ -31,7 +31,7 @@ q -> out
 - On a computer, answering carries a Run on. A later Run keeps the answer, and so does editing the question.
 - It cannot run, so it never waits for Adopt. Only a person answers: an AI cannot.
 - At tinking.app only the owner answers, once: "That Tink is not a question waiting for an answer."
-- Until it is answered, the Tinks after it on its wires do not run in a Run; an edit leaves them as they were. A `dep` wire from an `/ask` does not hold the Tink after it.
+- Until it is answered, the Tinks after it on its wires do not run in a Run; an edit leaves them as they were. A `dep` wire from it holds the Tink after it until it is answered, in a Run and on an edit; so does a `dep` wire from a `?` it feeds.
 - An AI asks with `field_ask` (a question and choices): a butter `/ask` Tink, wired from the Tink it names. The terminal lists waiting ones under `Pending asks`.
 
 ## With

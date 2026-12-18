@@ -3,7 +3,7 @@
   "requires": "Node.js 20 or newer",
   "harnesses": [
     { "id": "claude-code", "name": "Claude Code", "command": "npx -y https://tinking.app/tinking.tgz install claude-code", "then": "Restart Claude Code, then say: open Tinking" },
-    { "id": "codex", "name": "Codex", "command": "npx -y https://tinking.app/tinking.tgz install codex", "then": "Restart Codex, then say: open Tinking" },
+    { "id": "codex", "name": "Codex", "command": "npx -y https://tinking.app/tinking.tgz install codex", "then": "It prints a block for ~/.codex/config.toml." },
     { "id": "antigravity", "name": "Antigravity", "command": "npx -y https://tinking.app/tinking.tgz install antigravity", "then": "Restart Antigravity, then say: open Tinking" }
   ],
   "local": { "command": "npx -y https://tinking.app/tinking.tgz web", "then": "Opens the full app on your computer at http://127.0.0.1:7420" }
