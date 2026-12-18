@@ -3233,7 +3233,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           void hydrateCardFromMacAppleNote(created.id, autoLookupAppleNoteQuery);
         }
       })
-      .catch((e) => showToast(String(e)));
+      .catch((e) => (showToast(String(e)), __SITE__ && siteMake.no?.(String(e))));
   } else if (editId) {
     if (!trimmed) {
       selectedCardIds.delete(editId);
@@ -6862,8 +6862,12 @@ if (__SITE__ && LIVE) document.head.append(h("style", { id: "chat-phone", text: 
 /** What the service's kind sheets (/assets/make.js) may do here. */
 const siteMake = {
   room: null as null | { x: number; y: number; w: number; h: number },
-  /** A Tink of these words, made as the editor makes it (the same commands), landing in sight. Its id, or "". */
-  make(text: string, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H): Promise<string> {
+  /** Its save was refused (the person was told why, kept here for the sheet): the wait ends at once. */
+  no: null as null | ((why: string) => void),
+  why: "",
+  /** A Tink of these words, made as the editor makes it (the same commands), landing in sight. Its id, "" when it
+   *  never came, or null when it was refused (already said). */
+  make(text: string, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H): Promise<string | null> {
     const before = new Set(spatialIndex.cardById.keys());
     openStudioForNewCard(0, 0);
     // The room it will need (a post or a player grows when its link is read), kept clear for it.
@@ -6873,9 +6877,10 @@ const siteMake = {
     this.room = null;
     return new Promise((done) => {
       let n = 0;
+      this.no = (why) => ((n = -1), (this.why = why));
       const t = setInterval(() => {
         const c = snapshot.doc.cards.find((x) => !before.has(x.id));
-        if (c || ++n > 80) clearInterval(t), c && settled([c.id]), done(c?.id ?? "");
+        if (c || n < 0 || ++n > 80) clearInterval(t), (this.no = null), c && settled([c.id]), done(c?.id ?? (n < 0 ? null : ""));
         // Grown past the screen once its link was read: the view eases to it again.
         if (c) for (const ms of [900, 2600]) setTimeout(() => { const r = getMountedCardEl(c.id)?.getBoundingClientRect(); if (r && (r.right > innerWidth || r.bottom > innerHeight - 150)) settled([c.id]); }, ms);
       }, 100);
