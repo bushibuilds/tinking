@@ -76,4 +76,4 @@ node bin/tinking.mjs web
 
 Issues and pull requests are welcome at [github.com/bushibuilds/tinking](https://github.com/bushibuilds/tinking). Please run `npx tsc --noEmit && npm test` first.
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE). The packages the program and the app page bundle, with their licences, are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

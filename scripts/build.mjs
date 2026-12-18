@@ -1,12 +1,17 @@
 import * as esbuild from "esbuild";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { packagesOf, writeNotices } from "./notices.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const distDir = path.join(root, "dist");
 const binDir = path.join(root, "bin");
 fs.mkdirSync(distDir, { recursive: true });
 fs.mkdirSync(binDir, { recursive: true });
+
+// What each shipped bundle takes from node_modules (its metafile): THIRD-PARTY-NOTICES.md is written from it below.
+const bundled = new Set();
+const shipped = (result) => { for (const d of packagesOf(result.metafile)) bundled.add(d); return result; };
 
 const PRIMARY_BUNDLE_MARKER = "/*__TINKING_BUNDLE__*/";
 const LEGACY_BUNDLE_MARKER = ["/*__FIELD", "WORK_BUNDLE__*/"].join("");
@@ -224,7 +229,7 @@ function unusedCssOut(css, corpus) {
 
 let glbJs = "";
 if (fs.existsSync(glbViewerSrc)) {
-  const glb = await esbuild.build({
+  const glb = shipped(await esbuild.build({
     entryPoints: [glbViewerSrc],
     bundle: true,
     format: "iife",
@@ -233,8 +238,9 @@ if (fs.existsSync(glbViewerSrc)) {
     target: ["es2022"],
     minify: true,
     legalComments: "none",
+    metafile: true,
     write: false,
-  });
+  }));
   glbJs = glb.outputFiles[0].text;
   fs.writeFileSync(path.join(distDir, "glb.js"), glbJs);
   console.log(`Built dist/glb.js (${(Buffer.byteLength(glbJs) / 1024).toFixed(1)} KB, kept out of the page)`);
@@ -242,7 +248,7 @@ if (fs.existsSync(glbViewerSrc)) {
 
 let rareJs = "";
 {
-  const rare = await esbuild.build({
+  const rare = shipped(await esbuild.build({
     entryPoints: [path.join(root, "src/ui/rare.ts")],
     bundle: true,
     format: "iife",
@@ -251,8 +257,9 @@ let rareJs = "";
     target: ["es2022"],
     minify: true,
     legalComments: "none",
+    metafile: true,
     write: false,
-  });
+  }));
   rareJs = rare.outputFiles[0].text;
   fs.writeFileSync(path.join(distDir, "rare.js"), rareJs);
   console.log(`Built dist/rare.js (${(Buffer.byteLength(rareJs) / 1024).toFixed(1)} KB, kept out of the page)`);
@@ -263,7 +270,7 @@ const uiEntry = path.join(root, "src/ui/app.ts");
 const uiTemplate = path.join(root, "src/ui/template.html");
 
 if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
-  const uiBundle = await esbuild.build({
+  const uiBundle = shipped(await esbuild.build({
     entryPoints: [uiEntry],
     bundle: true,
     format: "esm",
@@ -272,10 +279,11 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
     minify: true,
     pure: ["console.debug"],
     legalComments: "none",
+    metafile: true,
     write: false,
     define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
     plugins: [zodEnglishOnly, glbOutOfPage],
-  });
+  }));
 
   const jsCode = uiBundle.outputFiles[0].text;
   // Minify the one <style> block so the page stays small (the MCP App resource has a size cap).
@@ -306,7 +314,7 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
 // the page only when the cloud is configured. One classic script, nothing imported, its own CSS.
 const publishEntry = path.join(root, "src/ui/publish.ts");
 if (fs.existsSync(publishEntry)) {
-  await esbuild.build({
+  shipped(await esbuild.build({
     stdin: { contents: 'import { registerPublish } from "./publish.ts"; registerPublish();', resolveDir: path.dirname(publishEntry), loader: "ts" },
     bundle: true,
     format: "iife",
@@ -314,9 +322,10 @@ if (fs.existsSync(publishEntry)) {
     target: ["es2022"],
     minify: true,
     legalComments: "none",
+    metafile: true,
     outfile: path.join(distDir, "publish.js"),
     define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
-  });
+  }));
   console.log(`Built dist/publish.js (${(fs.statSync(path.join(distDir, "publish.js")).size / 1024).toFixed(1)} KB)`);
 }
 
@@ -324,7 +333,7 @@ if (fs.existsSync(publishEntry)) {
 // `tinking web` at /runner.js and loaded by publish.js (only once signed in).
 const runnerEntry = path.join(root, "src/ui/runner.ts");
 if (fs.existsSync(runnerEntry)) {
-  await esbuild.build({
+  shipped(await esbuild.build({
     stdin: { contents: 'import { registerRunner } from "./runner.ts"; registerRunner();', resolveDir: path.dirname(runnerEntry), loader: "ts" },
     bundle: true,
     format: "iife",
@@ -332,8 +341,9 @@ if (fs.existsSync(runnerEntry)) {
     target: ["es2022"],
     minify: true,
     legalComments: "none",
+    metafile: true,
     outfile: path.join(distDir, "runner.js"),
-  });
+  }));
   console.log(`Built dist/runner.js (${(fs.statSync(path.join(distDir, "runner.js")).size / 1024).toFixed(1)} KB)`);
 }
 
@@ -341,8 +351,9 @@ if (fs.existsSync(runnerEntry)) {
 const cliEntry = path.join(root, "src/cli/index.ts");
 if (fs.existsSync(cliEntry)) {
   const outBin = path.join(binDir, "tinking.mjs");
-  await esbuild.build({
+  shipped(await esbuild.build({
     entryPoints: [cliEntry],
+    metafile: true,
     bundle: true,
     format: "esm",
     platform: "node",
@@ -352,7 +363,7 @@ if (fs.existsSync(cliEntry)) {
     banner: {
       js: "#!/usr/bin/env node\nimport { createRequire as __tkCreateRequire } from 'node:module'; const require = __tkCreateRequire(import.meta.url);",
     },
-  });
+  }));
   fs.chmodSync(outBin, 0o755);
 
   // Clean up any legacy .mjs binary in bin/ so only bin/tinking.mjs ships
@@ -364,6 +375,12 @@ if (fs.existsSync(cliEntry)) {
 
   const stat = fs.statSync(outBin);
   console.log(`Built bin/tinking.mjs (${(stat.size / 1024).toFixed(1)} KB)`);
+}
+
+// 2b. The licences of what those bundles took from node_modules (they keep no licence comments of their own).
+{
+  const list = writeNotices(root, bundled);
+  console.log(`Wrote THIRD-PARTY-NOTICES.md (${list.length} bundled packages)`);
 }
 
 // 3. Bundle unit tests if present
