@@ -58,7 +58,7 @@ Answer again and the new answer goes on, and everything after the `/ask` follows
 
 Until you answer, the Tink shows **ASK** and has no output. Tap the stamp and it says "Waiting for your answer on this Tink."
 
-As you edit, the Tinks after an unanswered `/ask` still work, on nothing: a template fills in with an empty gap. That is why the karaoke night puts a `? len(value) > 0` in front of its announcement, so nothing is said before someone has chosen.
+As you edit, the Tinks after an unanswered `/ask` still work, on nothing: a template fills in with an empty gap. A `? len(value) > 0` in front of a Tink keeps it quiet until someone has chosen.
 
 When you press Run for the whole thought, the Run stops at an `/ask` with no answer. The Tinks after it stay as they were, and the Run's report lists the question as a pending ask (`Pending asks (1):` in the terminal, ``## Pending User Decisions (`/ask`)`` for an AI). Once you answer, the Tinks after the `/ask` run on it.
 
