@@ -6775,6 +6775,8 @@ const uploadApi = (run: (u: UploadApi) => void) => siteScript("upload", "Tinking
 const siteUpload = {
   key: () => (LIVE ? `${LIVE.h}/${LIVE.s}` : ""),
   handle: () => LIVE?.h ?? "",
+  // A collaborator's files are held to their own plan (assets/upload.js).
+  role: () => liveInfo.role,
   layer: () => cardLayer,
   url: (id: string) => transport.getAssetUrl(id),
   name: (f: File) => transport.engine?.assetName?.(f.name, f.type) ?? "file",
