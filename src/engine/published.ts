@@ -1225,8 +1225,10 @@ const plainOf = (v: unknown, depth: number): { plain: unknown; err: unknown; byt
  * on each change. test/published-kept.test.ts compares it with a whole build after random changes; the service does
  * the same through its object, and its object compares the two again now and then (live-core.js). The document must be
  * JSON (as a stored Field always is): values JSON cannot say (NaN, undefined in a list) are not told apart.
+ * `keyOf`: the text an item is kept by, JSON.stringify unless given; one given must differ whenever anything this
+ * reads of the item differs (a live thought's object gives its stored row, the same string while the row is unchanged).
  */
-export function publishedKept(doc: FieldDocument, keep: PublishedKeep): PublishedField {
+export function publishedKept(doc: FieldDocument, keep: PublishedKeep, keyOf: (item: object, kind: "c" | "b" | "w" | "s") => string = (it) => JSON.stringify(it)): PublishedField {
   const { commands, derived, results, titles, labels } = keptHome(doc);
   const byCardId = new Map(doc.cards.map((c) => [c.id, c]));
   const resultText = resultTextOf(byCardId, results);
@@ -1237,7 +1239,7 @@ export function publishedKept(doc: FieldDocument, keep: PublishedKeep): Publishe
     const isResult = results.has(c.id), isDerived = derived.has(c.id);
     const isCommand = commands.has(c.id) && !isResult;
     const ctx = `${isCommand ? 1 : 0}${isResult ? 1 : 0}${isDerived ? 1 : 0}${isResult ? resultText(c) : ""}`;
-    const key = JSON.stringify(c);
+    const key = keyOf(c, "c");
     let k = keep.cards.get(c.id);
     if (!k || k.key !== key || k.ctx !== ctx) {
       const cand = candidateCard(c, isCommand, isResult, isDerived, resultText).out;
@@ -1259,9 +1261,9 @@ export function publishedKept(doc: FieldDocument, keep: PublishedKeep): Publishe
     return k;
   };
   const boxes = new Map<unknown, KeptPart>(), wires = new Map<unknown, KeptPart>(), strokes = new Map<unknown, KeptPart>();
-  const boxList = doc.boxes.map((b) => { const t = titles.has(b.id); return part(keep.boxes, boxes, b.id, `${t ? 1 : 0}${JSON.stringify(b)}`, () => candidateBox(b, t)); });
-  const wireList = doc.wires.map((w) => { const l = labels.has(w.id); return part(keep.wires, wires, w.id, `${l ? 1 : 0}${JSON.stringify(w)}`, () => candidateWire(w, l)); });
-  const strokeList = (doc.strokes ?? []).map((st) => part(keep.strokes, strokes, st.id, JSON.stringify(st), () => candidateStroke(st)));
+  const boxList = doc.boxes.map((b) => { const t = titles.has(b.id); return part(keep.boxes, boxes, b.id, `${t ? 1 : 0}${keyOf(b, "b")}`, () => candidateBox(b, t)); });
+  const wireList = doc.wires.map((w) => { const l = labels.has(w.id); return part(keep.wires, wires, w.id, `${l ? 1 : 0}${keyOf(w, "w")}`, () => candidateWire(w, l)); });
+  const strokeList = (doc.strokes ?? []).map((st) => part(keep.strokes, strokes, st.id, keyOf(st, "s"), () => candidateStroke(st)));
   keep.cards = cards;
   keep.boxes = boxes;
   keep.wires = wires;
