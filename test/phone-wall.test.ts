@@ -7,6 +7,9 @@
 //   - in WebKit's model (a layer kept at its own size times the density, whatever the zoom) the layers are worth at most
 //     six screens, pinching and panning, at every zoom;
 //   - a picture still being made small (503, as a first visit finds them) is asked for again, never whole;
+//   - fingers in any order (CONTRACT section 53, third round): fixed seeds of downs, moves, ups, cancels, fingers that
+//     vanish with no up, a camera jump under them, the page hidden and back, a resize; after each, no Tink is still held,
+//     nothing animates, the layers stay in budget, and a fresh pan and pinch move the camera. In the view and the app.
 //   - every picture is asked for at a rung of the ladder, by the size it shows; at rest the ones on the screen
 //     grow to the size they show, and zoomed out again they are small again; the lightbox opens the whole file.
 // The pictures are made here at the width asked (the whole file is 2400 px wide), solid colour, so they are cheap.
@@ -133,6 +136,7 @@ type Msg = { id?: number; method?: string; params?: Record<string, unknown>; ses
 let ws: WebSocket;
 let n = 0;
 let page = "";
+const contexts = new Map<string, number>();
 const waiting = new Map<number, (m: Msg) => void>();
 function send(method: string, params: Record<string, unknown> = {}, sessionId = page): Promise<Record<string, unknown>> {
   const id = ++n;
@@ -142,6 +146,11 @@ function send(method: string, params: Record<string, unknown> = {}, sessionId = 
   });
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function js<T>(expression: string): Promise<T> {
+  const r = (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })) as { result?: { value?: T }; exceptionDetails?: { text?: string; exception?: { description?: string } } };
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+  return r.result?.value as T;
+}
 /** An expression run inside the frame (the same origin): `window` and `document` are the frame's. */
 async function inView<T>(expression: string): Promise<T> {
   const r = (await send("Runtime.evaluate", {
@@ -160,13 +169,15 @@ type Held = { cards: number; tinkLayers: number; mpx: number; widest: number; zo
 // The WebKit model (CONTRACT section 53): Safari keeps a layer at its OWN size times the density, whatever the zoom.
 // Every element it would make a layer: the part of it on the screen, in its own coordinates, x dpr^2 x 4 bytes; plus the page.
 const MODEL = `(() => {
+  window.__layers = [];
   const d = devicePixelRatio, W = innerWidth, H = innerHeight;
   let bytes = W * H * d * d * 4;
   for (const el of document.querySelectorAll("body *")) {
     const c = getComputedStyle(el);
     if (c.display === "none") continue;
     const layer = /transform|opacity|filter/.test(c.willChange) || c.transform.startsWith("matrix3d") || (c.backdropFilter || "none") !== "none" || /^(VIDEO|IFRAME)$/.test(el.tagName) || c.position === "fixed" ||
-      (/auto|scroll/.test(c.overflowY + c.overflowX) && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1));
+      (/auto|scroll/.test(c.overflowY + c.overflowX) && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) ||
+      (el.getAnimations && el.getAnimations().some((a) => a.playState === "running"));
     if (!layer) continue;
     let l = 1e9, t = 1e9, r = -1e9, b = -1e9;
     for (const x of [el, ...el.querySelectorAll("*")]) { const q = x.getBoundingClientRect(); if (q.width || q.height) { l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom); } }
@@ -174,6 +185,7 @@ const MODEL = `(() => {
     let s = 1;
     for (let x = el; x; x = x.parentElement) { const m = getComputedStyle(x).transform; if (m !== "none") { const k = new DOMMatrix(m); s *= Math.hypot(k.a, k.b); } }
     bytes += (vw / s) * (vh / s) * d * d * 4;
+    if (vw && vh) (window.__layers ||= []).push(el.tagName + "#" + el.id + "." + String(el.className.baseVal ?? el.className).slice(0, 30) + " " + ((vw / s) * (vh / s) / (W * H)).toFixed(2));
   }
   return bytes / (W * H * d * d * 4);
 })()`;
@@ -218,6 +230,109 @@ async function pinch(d0: number, d1: number, when: string): Promise<void> {
   await fingers("touchEnd", []);
 }
 
+// One fuzzed sequence (check false) or the check after it (check true), run inside the page that holds the Field.
+// Synthetic pointer events, as the Field hears fingers; a synthetic pointer cannot be captured, so capture is a no-op.
+const FUZZ = `async ([seed, check]) => {
+  for (const k of ["setPointerCapture", "releasePointerCapture"]) Element.prototype[k] = function () {};
+  let a = seed >>> 0;
+  const R = () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+  const vp = document.getElementById("canvas-viewport");
+  const ev = (type, p) => {
+    const t = (p.target && p.target.isConnected ? p.target : document.elementFromPoint(p.x, p.y)) || vp;
+    t.dispatchEvent(new PointerEvent(type, { pointerId: p.id, pointerType: "touch", isPrimary: !!p.primary, clientX: p.x, clientY: p.y, button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" || type === "pointercancel" ? 0 : 1, bubbles: true, cancelable: true, composed: true }));
+  };
+  const cam = () => { const m = /translate(?:3d)?\\(([-\\d.e]+)px, ([-\\d.e]+)px[^)]*\\) scale\\(([-\\d.e]+)\\)/.exec(document.getElementById("world").style.transform); return { x: +m[1], y: +m[2], z: +m[3] }; };
+  const spot = () => {
+    const r = R();
+    const els = r < 0.35 ? [...document.querySelectorAll(".field-card img")] : r < 0.65 ? [...document.querySelectorAll(".field-card")] : [];
+    const vis = els.map((e) => e.getBoundingClientRect()).filter((b) => b.width > 3 && b.right > 0 && b.bottom > 0 && b.left < innerWidth && b.top < innerHeight);
+    if (!vis.length) return { x: 10 + R() * (innerWidth - 20), y: 60 + R() * (innerHeight - 160) };
+    const b = vis[Math.floor(R() * vis.length)];
+    return { x: Math.max(1, b.left) + Math.min(b.width, innerWidth) * (0.2 + 0.6 * R()), y: Math.max(1, b.top) + Math.min(b.height, innerHeight) * (0.2 + 0.6 * R()) };
+  };
+  if (!check) {
+    const down = [];
+    let id = 10 + Math.floor(R() * 1000);
+    for (let i = 0, n = 6 + Math.floor(R() * 14); i < n; i++) {
+      const r = R();
+      if ((r < 0.28 && down.length < 3) || !down.length) {
+        const p = { ...spot(), id: id++, primary: down.length === 0 && R() < 0.9 };
+        p.target = document.elementFromPoint(p.x, p.y);
+        down.push(p);
+        ev("pointerdown", p);
+      } else if (r < 0.55) {
+        const far = R() < 0.4;
+        for (let s = 0; s < 3 + Math.floor(R() * 6); s++) {
+          for (const p of down) { p.x += (R() - 0.5) * (far ? 80 : 12); p.y += (R() - 0.5) * (far ? 80 : 12); ev("pointermove", p); }
+          await wait(8);
+        }
+      } else if (r < 0.7) ev("pointerup", down.splice(Math.floor(R() * down.length), 1)[0]);
+      else if (r < 0.76) { const p = down.splice(Math.floor(R() * down.length), 1)[0]; ev("pointercancel", p); ev("lostpointercapture", p); }
+      else if (r < 0.82) down.splice(Math.floor(R() * down.length), 1); // gone, and nothing said
+      else if (r < 0.86) { const z = [0.02, 0.3, 0.47, 0.5, 0.84, 0.86, 0.99, 1.01, 1.6][Math.floor(R() * 9)]; window.dispatchEvent(new CustomEvent("tinking:camera", { detail: { x: 100 - 12000 * z, y: 300 - 12000 * z, zoom: z } })); }
+      else if (r < 0.9) {
+        Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("pagehide"));
+        await wait(30);
+        Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      } else if (r < 0.93) window.dispatchEvent(new Event("resize"));
+      else await wait(150 + R() * 500);
+      await wait(R() * 20);
+    }
+    // The browser's own word that no finger is down (what a real phone sends when the last one lifts)
+    document.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
+    await wait(450);
+    document.querySelectorAll("dialog[open]").forEach((d) => d.close());
+    return { held: document.querySelectorAll(".tk-held, .tk-lift").length, vp: vp.className.replace(/\\b(flat|far)\\b/g, "").trim(), cards: document.getElementById("card-layer").className.replace(/\\b(flat|far)\\b/g, "").trim() };
+  }
+  const c0 = cam();
+  const at = { x: innerWidth * 0.3, y: innerHeight * 0.45 };
+  const p = { ...at, id: 5000 + seed, primary: true };
+  ev("pointerdown", p);
+  for (let i = 1; i <= 10; i++) { p.x = at.x + i * 12; p.y = at.y + i * 7; ev("pointermove", p); await wait(16); }
+  ev("pointerup", p);
+  await wait(250); await frames();
+  const c1 = cam();
+  const zin = c1.z < 1, d0 = zin ? 60 : 240, d1 = zin ? 240 : 60, mx = innerWidth / 2, my = innerHeight / 2;
+  const f1 = { x: mx - d0 / 2, y: my, id: 6000 + seed, primary: true }, f2 = { x: mx + d0 / 2, y: my, id: 6001 + seed };
+  ev("pointerdown", f1); ev("pointerdown", f2);
+  for (let i = 1; i <= 10; i++) { const d = d0 + ((d1 - d0) * i) / 10; f1.x = mx - d / 2; f2.x = mx + d / 2; ev("pointermove", f1); ev("pointermove", f2); await wait(16); }
+  ev("pointerup", f2); ev("pointerup", f1);
+  await wait(250); await frames();
+  const c2 = cam();
+  return { panned: Math.hypot(c1.x - c0.x, c1.y - c0.y) > 30, pinched: Math.abs(Math.log(c2.z / c1.z)) > 0.25 };
+}`;
+
+/** The fuzzer in the page that holds the Field (in the view, the frame): seeds from..from+n, each followed by its check. */
+async function fuzzFingers(where: "view" | "app", from: number, n: number): Promise<void> {
+  let contextId: number | undefined;
+  if (where === "view") {
+    const tree = (await send("Page.getFrameTree")) as { frameTree: { childFrames?: Array<{ frame: { id: string } }> } };
+    contextId = contexts.get(tree.frameTree.childFrames?.[0]?.frame.id ?? "");
+    assert.ok(contextId, "the frame's script world");
+  }
+  const run = async (arg: [number, boolean]) => {
+    const r = (await send("Runtime.evaluate", { expression: `(${FUZZ})(${JSON.stringify(arg)})`, awaitPromise: true, returnByValue: true, ...(contextId ? { contextId } : {}) })) as { result?: { value?: Record<string, unknown> }; exceptionDetails?: { text?: string; exception?: { description?: string } } };
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    return r.result?.value;
+  };
+  for (let seed = from; seed < from + n; seed++) {
+    const after = await run([seed, false]);
+    assert.deepEqual(after, { held: 0, vp: "", cards: "" }, `seed ${seed} (${where}): a Tink still held or a mode left on after the fingers`);
+    const h = where === "view" ? await held() : await js<Held>(HELD);
+    if (h.screens > BUDGET_SCREENS) {
+      const why = where === "view" ? await inView<string[]>("window.__layers") : await js<string[]>("window.__layers");
+      assert.fail(`seed ${seed} (${where}): layers worth ${h.screens.toFixed(1)} screens: ${why.join(", ")} at zoom ${h.zoom}`);
+    }
+    const moved = await run([seed, true]);
+    assert.deepEqual(moved, { panned: true, pinched: true }, `seed ${seed} (${where}): a fresh pan and pinch must move the camera`);
+  }
+}
+
 describe("a wall of pictures on a phone, in a browser", { skip: BROWSER ? false : "no Chromium-family browser found (set TINKING_TEST_BROWSER)" }, () => {
   let browser: ChildProcess | null = null;
   let server: http.Server | null = null;
@@ -245,6 +360,11 @@ describe("a wall of pictures on a phone, in a browser", { skip: BROWSER ? false 
       if (m.id && waiting.has(m.id)) {
         waiting.get(m.id)!(m);
         waiting.delete(m.id);
+      }
+      // Each frame's own page script world, to run code there whatever the frame's policy says (eval is not allowed).
+      if (m.method === "Runtime.executionContextCreated") {
+        const c = (m.params as { context: { id: number; auxData?: { frameId?: string; isDefault?: boolean } } }).context;
+        if (c.auxData?.isDefault && c.auxData.frameId) contexts.set(c.auxData.frameId, c.id);
       }
     };
     const { targetId } = (await send("Target.createTarget", { url: "about:blank" }, "")) as { targetId: string };
@@ -317,5 +437,37 @@ describe("a wall of pictures on a phone, in a browser", { skip: BROWSER ? false 
     await sleep(500);
     const big = await inView<string>(`document.getElementById("lightbox-img")?.getAttribute("src") || ""`);
     assert.match(big, /\/api\/f\/tink\/wall\/files\/[^?]+$/, "the lightbox has the whole file");
+    // A finger that pans or pinches on it closes it too (nothing there moves, so it would feel stuck).
+    await fingers("touchStart", [[200, 400]]);
+    for (let i = 1; i <= 8; i++) (await fingers("touchMove", [[200 + i * 10, 400]]), await sleep(16));
+    await fingers("touchEnd", []);
+    await sleep(300);
+    assert.equal(await inView<boolean>(`document.getElementById("lightbox-dialog").open`), false, "a pan on the lightbox closes it");
+  });
+
+  it("fingers in any order never leave the shared view stuck (fixed seeds)", async () => {
+    await send("Page.navigate", { url: `${ORIGIN}/@tink/wall` });
+    for (let i = 0; i < 150; i++) {
+      if ((await inView<number>(`document.querySelectorAll(".field-card").length`).catch(() => 0)) === N) break;
+      await sleep(100);
+    }
+    await sleep(1500);
+    await fuzzFingers("view", 1, 40);
+    // and real fingers still move it
+    const c0 = await inView<string>(`document.getElementById("world").style.transform`);
+    await pan([120, 400], [260, 520], "real fingers after the fuzz");
+    await sleep(200);
+    assert.notEqual(await inView<string>(`document.getElementById("world").style.transform`), c0);
+  });
+
+  it("fingers in any order never leave the app stuck (fixed seeds)", async () => {
+    await send("Storage.clearDataForOrigin", { origin: ORIGIN, storageTypes: "all" });
+    await send("Page.navigate", { url: `${ORIGIN}/app/#import=@tink/wall` });
+    for (let i = 0; i < 300; i++) {
+      if ((await js<number>(`document.querySelectorAll(".field-card").length`).catch(() => 0)) > 20) break;
+      await sleep(100);
+    }
+    await sleep(1500);
+    await fuzzFingers("app", 101, 40);
   });
 });

@@ -665,13 +665,13 @@ function fitPictures(): void {
 
 // Safari (and so every browser on an iPhone or iPad) keeps a layer at its own size times the screen's density, not at
 // the size the zoom shows it: the board seen whole is then a sheet the size of the Field, gigabytes. So on a touch
-// screen or in Safari, below 1:1 (back at 0.85), nothing in the Field is a layer: the page paints the screen and
+// screen or in Safari, below 1:1 (from 0.97 down), nothing in the Field is a layer: the page paints the screen and
 // no more. A scroller (a sheet) is still when zoomed far out.
 const SHEETLESS = matchMedia("(pointer: coarse)").matches || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent));
 let flat = false;
 function applyCameraTransform(): void {
   const z = camera.zoom;
-  const f = SHEETLESS && z < (flat ? 1 : 0.85);
+  const f = SHEETLESS && z < (flat ? 1 : 0.97);
   if (f !== flat) viewport.classList.toggle("flat", (flat = f)), f && cardLayer.classList.remove("zooming");
   cardLayer.classList.toggle("far", f && z < 0.48);
   world.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${z})`;
@@ -1394,7 +1394,14 @@ const renderHandlers: RenderHandlers = {
   onFollowButton: (id) => followButton(id),
   onOpenLightbox(src, caption) {
     lightboxCaption.textContent = caption || "Image";
-    lightboxImg.src = src;
+    // The picture as the Tink showed it at once, then the whole file when it has arrived.
+    const shown = cardLayer.querySelector<HTMLImageElement>(`img[data-ps="${CSS.escape(src)}"]`);
+    lightboxImg.src = shown?.complete && shown.naturalWidth ? shown.currentSrc : src;
+    if (lightboxImg.src !== new URL(src, location.href).href) {
+      const whole = new Image();
+      whole.src = src;
+      void whole.decode().then(() => lightboxDialog.open && lightboxImg.src === shown?.currentSrc && (lightboxImg.src = src), () => {});
+    }
     lightboxImg.alt = caption || "Full resolution preview";
     lightboxDialog.showModal();
   },
@@ -4359,7 +4366,27 @@ function glideHome(cardId: string): void {
 const MOUSE_KEEPS = ".chat-transcript, .chat-composer, .is-scrollable-text, .fw-doc-excerpt, .card-answer, .fw-table-scroll, .fw-audio-tr-text";
 
 // Fingers on the Field. One finger moves what it lands on; two zoom and pan.
-const touchPts = new Map<number, { x: number; y: number }>();
+const touchPts = new Map<number, { x: number; y: number; t?: number }>();
+
+/** No gesture outlives its fingers. What the page holds of fingers is let go of when the browser says none are down
+ *  (all touches ended, wherever they were heard), when the page is left or hidden, when a first finger lands while the
+ *  page still holds others, and when the browser counts fewer fingers than the page does (the oldest go). */
+function resetGestures(): void {
+  touchPts.clear();
+  pinch = pinchHeld = scrollTouch = fingerScroll = wireTouch = null;
+  touchSpent = false;
+  if (activeDrag) abandonDrag();
+  setDown();
+}
+const allUp = (e: TouchEvent) => e.touches.length === 0 && (touchPts.size || pinch || touchSpent) && resetGestures();
+for (const t of ["touchend", "touchcancel"]) window.addEventListener(t, allUp as EventListener, { capture: true, passive: true });
+window.addEventListener("touchstart", (e) => {
+  const extra = touchPts.size - e.touches.length;
+  if (extra > 0) for (const [id] of [...touchPts].sort((a, b) => (a[1].t ?? 0) - (b[1].t ?? 0)).slice(0, extra)) touchPts.delete(id);
+  if (pinch && touchPts.size < 2) pinch = null;
+}, { capture: true, passive: true });
+for (const t of ["blur", "pagehide"]) window.addEventListener(t, resetGestures);
+document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && resetGestures());
 /** Two fingers down: their distance and the zoom when the pinch began, and their last midpoint. */
 let pinch: { d: number; z: number; x: number; y: number } | null = null;
 /** A pinch ended with a finger still down: that finger does nothing until it lifts. */
@@ -4735,12 +4762,11 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     e.target?.addEventListener("touchmove", holdTouch as EventListener, { passive: false });
     // A first finger: no other is down, whatever the page holds (a lift it never heard, from a node
     // taken out of the page under the finger). Without this, every finger after is a pinch's second.
-    if (e.isPrimary && touchPts.size > 0) {
-      touchPts.clear();
-      pinch = null;
-    }
-    touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (e.isPrimary && touchPts.size > 0) resetGestures();
+    touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
     fingerDownOn = e.target as HTMLElement;
+    // Its end, heard where it began, even when that node is taken out of the page meanwhile.
+    for (const t of ["touchend", "touchcancel"]) e.target?.addEventListener(t, allUp as EventListener, { once: true, passive: true });
     scrollTouch = null;
     if (touchPts.size === 1) {
       touchSpent = false;
@@ -5103,7 +5129,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
 viewport.addEventListener("pointermove", (e) => {
   if (e.pointerType === "mouse") lastPointer = { x: e.clientX, y: e.clientY };
   if (e.pointerType === "touch" && touchPts.has(e.pointerId)) {
-    touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
     if (pinch) return movePinch(pinch);
     // After a pinch, the finger left down pans the Field (liftTouch set that up), and nothing else.
     if (touchPts.size > 1 || (touchSpent && activeDrag?.kind !== "pan")) return;
@@ -5162,6 +5188,8 @@ viewport.addEventListener("pointermove", (e) => {
       // Not lifted yet: a finger that moves pans the Field instead.
       if (Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) < 8) return;
       window.clearTimeout(drag.wait);
+      // A shared Field's Tink it landed on was only picked up: it is set down at once, not kept in the hand.
+      if (viewHomes.delete(drag.cardId)) getMountedCardEl(drag.cardId)?.classList.remove("tk-held");
       viewport.classList.replace("is-dragging", "panning");
       activeDrag = { kind: "pan", startX: drag.startClientX, startY: drag.startClientY, camX: camera.x, camY: camera.y, moved: true };
       camera.x += e.clientX - drag.startClientX;
@@ -5357,6 +5385,11 @@ viewport.addEventListener("pointermove", (e) => {
 
 viewport.addEventListener("pointerleave", () => {
   clearFocusedPort();
+});
+
+viewport.addEventListener("lostpointercapture", (e) => {
+  // Only the Field's own capture, lost while held (not a node's implicit one, handed over to the Field).
+  if (e.target === viewport && e.pointerType === "touch" && touchPts.has(e.pointerId)) viewport.dispatchEvent(new PointerEvent("pointercancel", e));
 });
 
 viewport.addEventListener("pointercancel", (e) => {
@@ -6207,9 +6240,9 @@ function addMedia(): void {
 
 mediaDialogClose.addEventListener("click", () => mediaDialog.close());
 lightboxClose.addEventListener("click", () => lightboxDialog.close());
-// A finger's tap on the picture closes it too.
-lightboxDialog.addEventListener("pointerup", (e) => {
-  if (e.pointerType === "touch" && !(e.target as Element).closest("button")) lightboxDialog.close();
+// A finger closes it as it lifts, whatever it did (a pan or a pinch here would do nothing, and feel stuck).
+for (const t of ["pointerup", "pointercancel"]) lightboxDialog.addEventListener(t, (e) => {
+  if ((e as PointerEvent).pointerType === "touch" && !(e.target as Element).closest("button")) lightboxDialog.close();
 });
 docDialogClose.addEventListener("click", () => docDialog.close());
 
