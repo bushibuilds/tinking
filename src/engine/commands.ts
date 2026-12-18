@@ -67,7 +67,7 @@ export const COMMANDS: CommandInfo[] = [
     summary: "Apple Note — sync from Notes, paste iCloud link, or write", hint: "Save blank to pick from macOS Apple Notes, paste an icloud.com/notes link, or write a note.",
     skeleton: "/notes |", example: "/notes  (Save to browse Apple Notes)" },
   { name: "voice", aliases: ["audio", "mic", "record"], kind: "rich", primary: true,
-    summary: "Record a voice note or attach audio", hint: "Save to record a voice note with waveform & AI transcript, or paste an audio link.",
+    summary: "Record a voice note or attach audio", hint: "Save to record a voice note with waveform & transcript, or paste an audio link.",
     skeleton: "/voice |", example: "/voice  (Save to record)" },
   { name: "sketch", aliases: ["draw", "whiteboard"], kind: "rich", primary: true,
     summary: "Draw freehand ink on the thought", hint: "Save to start drawing freehand ink on the thought (or press D, or Create → Sketch).",

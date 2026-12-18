@@ -427,7 +427,7 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
         // One tap copies the thought's address, and says who can open it.
         await press(await spot(".cs-link"));
         assert.deepEqual(await js(`window.__copied`), [`${ORIGIN}/@tink/notes`]);
-        assert.equal(await toast(), "Link copied. Only you can open it.");
+        assert.equal(await toast(), "Link copied. Only you and the people who can edit can open it.", "who else can edit is not known yet here");
         assert.equal(state.vis, "private", "copying never changes who can see it");
       }
     }
