@@ -662,7 +662,8 @@ export async function runOpen(
     if (typeof reply.refused === "string") toast(reply.refused);
     else {
       id = typeof reply.field === "string" ? reply.field : null;
-      toast("Opened as a new thought. Adopt its Tinks to let them run.");
+      // The arrival line says the rest (arrival).
+      if (id) markFrom(id, "link");
     }
   } catch {
     toast("That link does not hold a thought.");
@@ -692,4 +693,64 @@ export async function runImport(
   }
   history.replaceState(history.state, "", location.pathname + location.search);
   return id;
+}
+
+// ---------- A thought from a link or a file: one line on arrival, and Keep it ----------
+
+/** This browser's thoughts that came from a link or a file and were not kept yet: { field: "link" | "file" }. */
+export const FROM = "tinking-from";
+const fromAll = (): Record<string, string> => {
+  try {
+    return JSON.parse(localStorage.getItem(FROM) || "{}") ?? {};
+  } catch {
+    return {};
+  }
+};
+export function markFrom(field: string, kind: "link" | "file" | null): void {
+  const all = fromAll();
+  if (kind) all[field] = kind;
+  else delete all[field];
+  try {
+    localStorage.setItem(FROM, JSON.stringify(all));
+  } catch {
+    // Storage unavailable: the line goes with the page.
+  }
+}
+
+const ARRIVAL_CSS = `#tk-arrival{position:fixed;z-index:45;top:calc(62px + var(--st,0px));left:50%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 16px));box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px;background:var(--chrome-bg);border:1px solid var(--chrome-border);border-radius:24px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:var(--shadow-float);color:var(--text-primary);font:500 13px/1.4 var(--font-mono)}
+#tk-arrival button{flex:none;min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--ink);color:var(--void);font:700 13px var(--font-mono);cursor:pointer}
+#tk-arrival button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+@media (max-width:720px){#tk-arrival{top:auto;bottom:calc(72px + var(--sb,0px));margin-bottom:var(--kb,0px)}}`;
+let arrivalEl: HTMLElement | null = null;
+
+/** Some of a kind, in words: "1 command", "2 AI Tinks". */
+const some = (n: number, one: string) => (n ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
+
+/**
+ * The line a thought from a link or a file shows until it is kept: where it came from, what will be able to
+ * run once it is kept (its commands, AI Tinks and tables read from a file; nothing else of it waits), and Keep it.
+ */
+export function arrival(
+  field: string,
+  snap: { doc: { cards: Array<{ id: string; author: string }> }; cardTrust: Record<string, string>; parsed: Record<string, { kind: string } | undefined> },
+  keep: () => void,
+): void {
+  const kind = fromAll()[field];
+  if (!kind) return void arrivalEl?.remove();
+  const n = { shell: 0, ai: 0, data: 0 };
+  for (const c of snap.doc.cards) {
+    const t = snap.cardTrust[c.id];
+    if (c.author !== "imported" || (t !== "proposal" && t !== "changed_since_adopted")) continue;
+    const k = snap.parsed[c.id]?.kind;
+    n[k === "shell" ? "shell" : k === "agent" || k === "chat" ? "ai" : "data"]++;
+  }
+  const runs = [...some(n.shell, "command"), ...some(n.ai, "AI Tink"), ...some(n.data, "table read from a file")];
+  const text = `This came from a ${kind}.${runs.length ? ` Keep it, and its ${runs.join(" and ")} can run.` : ""}`;
+  if (!arrivalEl) {
+    document.head.append(h("style", { text: ARRIVAL_CSS }));
+    arrivalEl = h("div", { id: "tk-arrival", role: "status" }, h("span"), h("button", { type: "button", text: "Keep it" }));
+    arrivalEl.lastElementChild!.addEventListener("click", () => keep());
+  }
+  arrivalEl.firstElementChild!.textContent = text;
+  if (!arrivalEl.isConnected) document.body.append(arrivalEl);
 }

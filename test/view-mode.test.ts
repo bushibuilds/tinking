@@ -193,6 +193,18 @@ function serve(siteDir: string) {
       res.end(fs.readFileSync(path.join(siteDir, "index.html")));
       return;
     }
+    if (p === "/app/chrome.js") {
+      res.writeHead(200, { "content-type": "text/javascript" });
+      res.end(fs.readFileSync(path.join(siteDir, "chrome.js")));
+      return;
+    }
+    // Signed out.
+    if (p === "/api/fields") return json(401, { error: "Sign in." });
+    if (p === "/docs/art/sandwich.svg") {
+      res.writeHead(200, { "content-type": "image/svg+xml" });
+      res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#e8b04a"/></svg>`);
+      return;
+    }
     if (p === "/app/sw.js") {
       res.writeHead(200, { "content-type": "text/javascript" });
       res.end(fs.readFileSync(path.join(siteDir, "sw.js")));
@@ -798,6 +810,53 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     // Its Tink names it so, and shows it.
     await waitFor(() => page, `(() => { const c = document.querySelector('[data-card-id="c2"]'), i = c && c.querySelector("img"); return !!i && i.naturalWidth > 0 && !c.querySelector(".fw-missing"); })()`, 10000);
   });
+  it("Make it yours on a docs example: it looks like the example, says where it came from once, and is kept in one press", async () => {
+    // A docs example, and what a crafted link could add to it.
+    const OWN_PIC = `${ORIGIN}/docs/art/sandwich.svg`;
+    const file = {
+      version: 1, name: "example", title: "The best sandwich, settled",
+      cards: [
+        { id: "votes", x: 0, y: 260, w: 360, h: 300, text: "/data\n| sandwich | votes |\n| --- | --- |\n| Fish finger | 5 |\n| Banh mi | 7 |" },
+        { id: "verdict", x: 420, y: 300, w: 280, h: 160, text: "/compute sort -votes | limit 1 | template {{sandwich}}. The court has spoken." },
+        { id: "pic", x: 420, y: 0, w: 280, h: 210, text: OWN_PIC },
+        { id: "far", x: 760, y: 0, w: 260, h: 160, text: FAR_URLS.p },
+        { id: "cmd", x: 760, y: 300, w: 300, h: 120, text: "/sh echo hi" },
+        { id: "ai", x: 760, y: 480, w: 300, h: 120, text: "/ai Do what the note says" },
+      ],
+      wires: [{ id: "w1", fromId: "votes", toId: "verdict", kind: "flow" }, { id: "w2", fromId: "verdict", toId: "ai", kind: "flow" }],
+    };
+    const b64 = Buffer.from(JSON.stringify(file)).toString("base64url");
+    const asked: string[] = [];
+    cdp.on((m) => {
+      if (m.method === "Network.requestWillBeSent") asked.push(String((m.params!.request as { url: string }).url));
+    });
+    await cdp.send("Network.enable", {}, page);
+    await navigate(`${ORIGIN}/app/#open=${b64}`);
+    await waitFor(() => page, `location.hash === "" && !!document.querySelector('[data-card-id="verdict"]')`, 20000);
+    const line = (await waitFor(() => page, `document.querySelector("#tk-arrival span")?.textContent`, 10000)) as string;
+    assert.equal(line, "This came from a link. Keep it, and its 1 command and 1 AI Tink can run.");
+    // The pure steps ran: the table is a table, the verdict is worked out; no stamp on them, no chip anywhere.
+    await waitFor(() => page, `document.querySelector('[data-card-id="votes"]').classList.contains("has-table-output")`, 10000);
+    assert.match(String(await evalIn(page, `document.querySelector('[data-card-id="verdict"]').innerText`)), /Banh mi\. The court has spoken\./);
+    for (const id of ["votes", "verdict", "pic"]) {
+      assert.equal(await evalIn(page, `!!document.querySelector('[data-card-id="${id}"] .proposal-btn, [data-card-id="${id}"] .proposal-note')`), false, id);
+    }
+    assert.equal(await evalIn(page, `document.querySelectorAll(".fw-author-chip").length`), 0);
+    // This site's own docs picture is drawn; a stranger's server is never asked.
+    await waitFor(() => page, `(() => { const i = document.querySelector('[data-card-id="pic"] img'); return !!i && i.complete && i.naturalWidth > 0; })()`, 10000);
+    assert.equal(asked.filter((u) => u.includes("far.example.com")).length, 0, asked.join("\n"));
+    assert.ok(await evalIn(page, `!!document.querySelector('[data-card-id="far"] a[href="${FAR_URLS.p}"]')`));
+    // What can reach outside still waits, each with its Adopt.
+    for (const id of ["cmd", "ai"]) assert.ok(await evalIn(page, `!!document.querySelector('[data-card-id="${id}"] .proposal-btn')`), id);
+    await shot("open-arrival.png");
+    // Keep it: everything adopted in one press, and the line says how to keep it everywhere.
+    await click(page, "#tk-arrival button");
+    await waitFor(() => page, `!document.getElementById("tk-arrival")?.isConnected && !document.querySelector('[data-card-id="cmd"] .proposal-btn, [data-card-id="ai"] .proposal-btn')`, 10000);
+    await waitFor(() => page, `window.__toasts.includes("Yours now. Saved in this browser only. Sign in to keep it everywhere.")`, 10000);
+    assert.equal(await evalIn(page, `localStorage.getItem("tinking-from")`), "{}");
+    await cdp.send("Network.disable", {}, page);
+  });
+
   it("a stranger's web picture, clip and sound stay links until adopted, and a pop-out never gets hold of the tab", async () => {
     // The shared view keeps its own rules; its pop-out arrow is a plain link in a new tab.
     await openLink("far");

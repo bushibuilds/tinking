@@ -797,7 +797,6 @@ function textOf(v: unknown): string {
 }
 
 export function formatHarnessName(raw: string): string {
-  if (raw === "imported") return "From someone else";
   // A cloud Field: a member's words carry their name (`@bo`), never an AI tool's.
   if (__SITE__ && LIVE) {
     const person = personOf(raw);
@@ -2149,11 +2148,20 @@ export function extractDirectAudioUrls(text: string): string[] {
  *  them would call the stranger's server, so they stay links until the person adopts the Tink. */
 function strangerMedia(card: Card): string[] {
   const t = card.text;
-  return isStrangers(card) ? extractDirectImageUrls(t).concat(extractDirectVideoUrls(t), extractDirectAudioUrls(t)) : [];
+  return isStrangers(card) ? extractDirectImageUrls(t).concat(extractDirectVideoUrls(t), extractDirectAudioUrls(t)).filter((u) => isStrangers(card, u)) : [];
 }
 
-// The shared view keeps its own rules (its policy refuses other sites).
-const isStrangers = (card: Card) => !VIEW && card.author === "imported" && !card.adoptedHash;
+// The shared view keeps its own rules (its policy refuses other sites). A picture of this site's own
+// docs (/docs/…) calls no stranger's server.
+const isStrangers = (card: Card, u?: string) => !VIEW && card.author === "imported" && !card.adoptedHash && !(__SITE__ && u && ownDocs(u));
+function ownDocs(u: string): boolean {
+  try {
+    const x = new URL(u);
+    return x.origin === location.origin && x.pathname.startsWith("/docs/");
+  } catch {
+    return false;
+  }
+}
 
 function plainLink(u: string): HTMLAnchorElement {
   const a = document.createElement("a");
@@ -3397,7 +3405,7 @@ function renderMediaSegments(
     const name = link.title || link.domain;
     const embed = parseEmbedVideoUrl(link.url);
 
-    if (!embed && !assetUrl && isStrangers(card) && /^(image|video|audio)$/.test(link.kind)) {
+    if (!embed && !assetUrl && isStrangers(card, remoteMedia) && /^(image|video|audio)$/.test(link.kind)) {
       stack.appendChild(plainLink(link.url));
     } else if (embed) {
       stack.appendChild(
@@ -4402,11 +4410,9 @@ export function renderCards(
         headLeft.appendChild(provChip);
       }
 
-      // "Re-tinked from @x" already says whose it is: "From someone else" beside it would say it twice.
-      const saidByProv = card.author === "imported" && Boolean(pLabel) && pLabel !== collab;
-      // A collaborator's page: the thought is someone else's, so "From someone else" on its Tinks says nothing new.
-      const onTheirs = __SITE__ && LIVE && liveInfo.role === "collab" && card.author === "imported";
-      if (card.author && card.author !== "user" && !saidByProv && !onTheirs && (!collab || formatHarnessName(card.author) !== collab)) {
+      // Someone else's Tink carries no chip: a proposal's own line says whose it is, and a thought from a
+      // link or a file says it once (the site's arrival line).
+      if (card.author && card.author !== "user" && card.author !== "imported" && (!collab || formatHarnessName(card.author) !== collab)) {
         const authorChip = document.createElement("span");
         authorChip.className = "fw-author-chip";
         authorChip.textContent = formatHarnessName(card.author);
