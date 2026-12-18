@@ -123,6 +123,8 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
   let docOf: (() => unknown) | null = null;
   /** This page's own copy of the Field while cut off (the engine on the browser host, in memory). */
   let copy: FieldStore | null = null;
+  /** The Field as the object last kept it, taken when the copy was made: shown again if what was held is not kept. */
+  let kept: unknown = null;
   /** Something was shown that the object has not confirmed: take the whole Field again once all has landed. */
   let resync = false;
   let readyDone: () => void = () => {};
@@ -137,6 +139,7 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
     if (!p) {
       if (resync) {
         resync = false;
+        kept = null;
         copy = null;
         void push("app_sync", { action: "get" }, false, true);
       }
@@ -187,7 +190,13 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       copy = null;
       onConn?.(false, gone ?? undefined);
       if (gone) {
-        for (const p of queue.splice(0)) if (!p.local) p.reject(plain(gone));
+        // Let go with changes not yet kept: never shown as if kept. What was made here while cut off is taken back.
+        const held = queue.splice(0).filter((p) => p.change);
+        for (const p of held) if (!p.local) p.reject(plain(gone));
+        if (held.length) {
+          if (kept) deliver(kept);
+          tell(`Not kept: ${held.length > 1 ? `${held.length} changes` : "a change"} made here. ${gone}`);
+        }
         return;
       }
       wait = Math.min(wait * 2, 5000);
@@ -196,9 +205,10 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
   }
 
   /** The object refused a change: the person is told, and the page takes the Field again. */
+  // A change: said here too (a caller may not say it), so none goes untold; the page shows again what is kept.
   const refused = (p: Pending, error: string) => {
-    if (p.local) tell(error);
-    else p.reject(plain(error));
+    if (p.local || p.change) tell(error);
+    if (!p.local) p.reject(plain(error));
     if (p.change) resync = true;
   };
 
@@ -312,6 +322,8 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
     if (retry === null) retry = window.setTimeout(connect, wait);
   };
   window.addEventListener("offline", drop);
+  // Leaving with changes not yet sent: the browser asks first (they are kept nowhere else).
+  window.addEventListener("beforeunload", (e) => void (queue.some((p) => p.change) && e.preventDefault()));
   window.addEventListener("online", () => {
     if (up || gone) return;
     if (ws) drop();
@@ -351,6 +363,7 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       fs.rmSync(OFF, { recursive: true, force: true });
       copy = new FieldStore(OFF);
       fs.writeFileSync(`${OFF}/fields/${t.s}.field.json`, JSON.stringify({ ...shown, name: t.s }));
+      if (!queue.some((p) => p.local)) kept = ((await handlePageRequest(copy, "app_sync", { action: "get", field: t.s }, { dataDir: OFF })) as { structuredContent?: unknown } | null)?.structuredContent;
     }
     const mine: Record<string, unknown> = { ...body, field: t.s };
     // put_card makes a card (in "cards"), put_box a box (in "boxes")...: the id the copy gave it goes up with it.

@@ -99,10 +99,22 @@ const TYPE_COUNTS: Record<string, number> = {
 };
 
 /**
+ * What a .glb may ask of the page, whoever made it: a file of a few hundred bytes must never hold or crash the tab.
+ * Every count is checked against the bytes that carry it, each node is visited at most a fixed number of times in
+ * all, and the vertices drawn are capped. Past any of these the file is refused (GLB_REFUSED).
+ */
+export const GLB_LIMITS = { bytes: 25 * 1024 * 1024, vertices: 2_000_000, prims: 4096, visits: 10_000 } as const;
+export const GLB_REFUSED = "This 3D file can't be shown.";
+const refuse = (): never => {
+  throw new Error(GLB_REFUSED);
+};
+
+/**
  * Zero-dependency binary glTF 2.0 (.glb) triangle mesh extractor.
  */
 export function parseGlbMeshes(buf: ArrayBuffer): GlbDrawPrim[] {
   if (buf.byteLength < 20) throw new Error("Invalid .glb header");
+  if (buf.byteLength > GLB_LIMITS.bytes) refuse();
   const dv = new DataView(buf);
   if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("Not a binary .glb file");
 
@@ -124,16 +136,27 @@ export function parseGlbMeshes(buf: ArrayBuffer): GlbDrawPrim[] {
   if (!json || !Array.isArray(json.meshes)) return [];
   const bin = binChunk || new Uint8Array(0);
 
+  // Each accessor is read once, and only when its rows lie inside its buffer view, inside the file's bytes.
+  const accRead = new Map<number, { data: Float32Array; comps: number; count: number } | null>();
   const readAcc = (accIdx: number | undefined): { data: Float32Array; comps: number; count: number } | null => {
-    if (accIdx === undefined || !json.accessors?.[accIdx]) return null;
+    if (accIdx === undefined) return null;
+    if (!accRead.has(accIdx)) accRead.set(accIdx, readAccOnce(accIdx));
+    return accRead.get(accIdx)!;
+  };
+  const readAccOnce = (accIdx: number): { data: Float32Array; comps: number; count: number } | null => {
+    if (!json.accessors?.[accIdx]) return null;
     const acc = json.accessors[accIdx];
     const bv = json.bufferViews?.[acc.bufferView ?? -1];
     if (!bv) return null;
     const comps = TYPE_COUNTS[acc.type] || 1;
     const cBytes = COMP_BYTES[acc.componentType] || 4;
     const stride = bv.byteStride || comps * cBytes;
-    const base = (bv.byteOffset || 0) + (acc.byteOffset || 0);
     const count = acc.count || 0;
+    const bvStart = bv.byteOffset || 0, bvLen = bv.byteLength || 0, accOff = acc.byteOffset || 0;
+    const nums = [count, stride, bvStart, bvLen, accOff];
+    if (nums.some((n) => !Number.isSafeInteger(n) || n < 0) || stride < comps * cBytes || stride > 255) refuse();
+    if (bvStart + bvLen > bin.byteLength || (count > 0 && accOff + (count - 1) * stride + comps * cBytes > bvLen)) refuse();
+    const base = bvStart + accOff;
     const out = new Float32Array(count * comps);
     const view = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
     for (let i = 0; i < count; i++) {
@@ -155,6 +178,7 @@ export function parseGlbMeshes(buf: ArrayBuffer): GlbDrawPrim[] {
   };
 
   const prims: GlbDrawPrim[] = [];
+  let vertices = 0, visits = 0;
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
 
@@ -172,6 +196,7 @@ export function parseGlbMeshes(buf: ArrayBuffer): GlbDrawPrim[] {
 
       const triVertCount = idxAcc ? idxAcc.count : posAcc.count;
       if (triVertCount < 3) continue;
+      if ((vertices += triVertCount) > GLB_LIMITS.vertices || prims.length >= GLB_LIMITS.prims) refuse();
 
       const positions = new Float32Array(triVertCount * 3);
       const normals = new Float32Array(triVertCount * 3);
@@ -267,6 +292,8 @@ export function parseGlbMeshes(buf: ArrayBuffer): GlbDrawPrim[] {
   const nodes = Array.isArray(json.nodes) ? json.nodes : [];
   const visitNode = (nodeIdx: number, parentMat: Mat4, depth: number) => {
     if (depth > 32 || !nodes[nodeIdx]) return;
+    // A node reached by many paths is drawn once per path: the paths in all are capped.
+    if (++visits > GLB_LIMITS.visits) refuse();
     const n = nodes[nodeIdx];
     const local = Array.isArray(n.matrix) && n.matrix.length === 16
       ? new Float32Array(n.matrix)
@@ -749,7 +776,9 @@ export function renderGlbModelSegment(
   };
 
   const hit = parsedGlbCache.get(att.assetId);
-  if (hit) {
+  if (!hit && att.sizeBytes > GLB_LIMITS.bytes) {
+    statusEl.textContent = GLB_REFUSED;
+  } else if (hit) {
     window.requestAnimationFrame(() => bootGl(hit));
   } else {
     void fetch(assetUrl)
@@ -760,7 +789,8 @@ export function renderGlbModelSegment(
         bootGl(prims);
       })
       .catch((err) => {
-        statusEl.textContent = `Could not load 3D model (${err instanceof Error ? err.message : "invalid .glb"})`;
+        const m = err instanceof Error ? err.message : "";
+        statusEl.textContent = /^HTTP /.test(m) ? `Could not load 3D model (${m})` : GLB_REFUSED;
       });
   }
 

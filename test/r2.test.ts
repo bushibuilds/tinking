@@ -354,7 +354,7 @@ async function openThought(width: number, height: number, { phone = false, theme
   await newPage(width, height, phone, theme);
   await send("Page.navigate", { url: `${ORIGIN}/@tink/notes` });
   await until(`document.querySelectorAll(".field-card").length === 3`, "the thought");
-  await until(`!!document.querySelector("#cloud-status .cs-chip")`, "the status chip");
+  await until(`!!document.querySelector("#cloud-status :is(.cs-chip, .cs-note)")`, "the status chip (a member's: the line)");
   await sleep(300);
 }
 
@@ -508,12 +508,13 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
     assert.ok(!rows.includes("Who can see this…") && !rows.includes("Copy link"), rows.join(", "));
     assert.ok(!rows.some((r) => /^Share/.test(r)), "no Share row");
     await escape();
-    // A member: the chip tells, it does not open.
+    // A member: the line says whose thought it is and that they can edit; pressed, who can edit (never the share dialog).
     await openThought(1280, 800, { role: "member" });
-    assert.equal(await js(`document.querySelector(".cs-chip").getAttribute("aria-label")`), "Private: only @tink can change it");
-    await click(await spot(".cs-chip"));
+    assert.equal(await js(`document.querySelector(".cs-note").textContent`), "@tink's thought · you can edit");
+    await click(await spot(".cs-note"));
     assert.equal(await js(`!!document.querySelector("dialog.chrome-share")`), false);
-    assert.match(await toast(), /^Only @tink, who owns this thought, can change who sees it\.$/);
+    assert.match(await js<string>(`document.querySelector("dialog.chrome-who").textContent`), /You can edit it\. It stays private: only the people who can edit it see it, and only @tink can change that\./);
+    await js(`document.querySelector("dialog.chrome-who .chrome-x").click()`);
     await click(await spot(".cs-link"));
     assert.equal(await toast(), "Link copied. Only you and the people who can edit can open it.");
     assert.deepEqual(errors, [], "no error on the page");

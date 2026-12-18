@@ -86,7 +86,9 @@ export const APP_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "app_get_asset",
   "app_unfurl",
 ]);
-export const APP_ONLY_REFUSAL = "This tool is for the Tinking page, not for an AI. Ask the person to do it in Tinking.";
+export const NOT_YOURS = "The last change was not yours, so it was not undone. Read the thought, then decide.";
+const NOT_YOURS_REDO = "Only a change you just undid can be redone, and only while nothing changed since.";
+const APP_ONLY_REFUSAL = "This tool is for the Tinking page, not for an AI. Ask the person to do it in Tinking.";
 
 export const APP_RESOURCE_META = {
   ui: { prefersBorder: false },
@@ -402,6 +404,8 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
   // No `tools` here: given it, the SDK installs its tool handlers in the constructor, before the
   // wrapper below; without it they are installed at the first registerTool, through the wrapper
   // (and the tools capability is declared then, with listChanged).
+  /** Per Field, this agent's last change as it left it: the newest undo step and the revision (field_undo). */
+  const agentSteps = new Map<string, { top: string | null; rev: number; undone?: boolean }>();
   const server = new McpServer(
     { name: BRAND, version: VERSION },
     { capabilities: { resources: {} }, instructions: agentGuide() },
@@ -450,7 +454,15 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
       // A run is refused every tool of an owner's "tinking" by these names (harnesses.ts).
       if (!(TINKING_TOOL_NAMES as readonly string[]).includes(name)) throw new Error(`Tool ${name} is not in TINKING_TOOL_NAMES.`);
       return register(name, config, async (args, extra) => {
+        // An agent's own last change: the one step its field_undo may take back (never a person's).
+        const mine = name.startsWith("field_") && name !== "field_undo" && name !== "field_redo";
+        const f = String((args as { field?: unknown } | null)?.field || "main");
+        const revOf = () => { try { return store.loadReadOnly(f).revision ?? 0; } catch { return -1; } };
+        const top0 = mine ? store.undoTop(f) : null;
         const res = await handler(args, extra);
+        // Its own only when this call made the newest step (a run's outputs make none).
+        const top = mine ? store.undoTop(f) : null;
+        if (mine && top !== top0) agentSteps.set(f, { top, rev: revOf() });
         const n = res?.structuredContent?.heldBack;
         const first = res?.content?.find((c) => c.type === "text");
         if (typeof n === "number" && n > 0 && first) {
@@ -1052,7 +1064,13 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     },
     async (args) => {
       const fieldName = args.field || "main";
+      // Only this agent's own last change, as it left it: never a person's edit, never the pause (as the service).
+      const own = agentSteps.get(fieldName);
+      if (!own || own.undone || own.top !== store.undoTop(fieldName) || own.rev !== store.loadReadOnly(fieldName).revision) {
+        return { content: [{ type: "text", text: NOT_YOURS }], isError: true };
+      }
       const restored = store.undo(fieldName);
+      agentSteps.set(fieldName, { top: null, rev: store.loadReadOnly(fieldName).revision ?? 0, undone: true });
       touch(fieldName, "field_undo");
       onFieldChanged?.(fieldName);
       const doc = restored ?? store.load(fieldName);
@@ -1082,7 +1100,13 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
     },
     async (args) => {
       const fieldName = args.field || "main";
+      // Only what this agent's own field_undo just took back, with nothing changed since.
+      const own = agentSteps.get(fieldName);
+      if (!own?.undone || own.rev !== store.loadReadOnly(fieldName).revision) {
+        return { content: [{ type: "text", text: NOT_YOURS_REDO }], isError: true };
+      }
       const restored = store.redo(fieldName);
+      if (restored) agentSteps.set(fieldName, { top: store.undoTop(fieldName), rev: store.loadReadOnly(fieldName).revision ?? 0 });
       touch(fieldName, "field_redo");
       onFieldChanged?.(fieldName);
       const doc = restored ?? store.load(fieldName);

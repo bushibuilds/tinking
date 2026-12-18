@@ -67,6 +67,11 @@ export interface ChromeApi {
   created(): void;
   /** /app/?field=<id> for a Field that moved: open it in the account, or sign in first. */
   openMoved(field: string): void;
+  /**
+   * A thought from a link or a file was just kept. Signed in with nothing locked: onto the Desk. With a command or an
+   * AI Tink still locked it stays here (the account's copy would make them the person's): adopt each, then move it.
+   */
+  kept(field: string, locked: number): void;
   /** A collaborator's rows about this thought, for More: Upvote, Comments, Report. */
   rows(close: () => void): HTMLElement[];
   /** The thought menu's header line after "Private · 14 Tinks": the owner's computer (tap: ask it to trust this thought). */
@@ -274,13 +279,18 @@ function drawStatus(): void {
   if (!hx) return;
   const at = hx.status;
   if (!hx.info.role) return void at.replaceChildren();
-  // Open collaboration: a collaborator's page says whose thought it is, and what they can do here.
-  if (hx.info.role === "collab") {
+  document.documentElement.dataset.role = hx.info.role;
+  // Someone else's thought (a collaborator's page, a member's): whose it is, and what they can do here. A member's opens
+  // who else can edit and who is here now.
+  if (hx.info.role === "collab" || hx.info.role === "member") {
     if (!at.querySelector(".cs-note")) {
       const link = btn("", "btn cs-link", { "aria-label": "Copy link", title: "Copy link" });
       link.append(svg(ICON.link));
       link.addEventListener("click", copyLink);
-      at.replaceChildren(h("span", { class: "cs-note", role: "note", text: `@${hx.live.h}'s thought · you can add Tinks` }), link);
+      const text = `@${hx.live.h}'s thought · you can ${hx.info.role === "collab" ? "add Tinks" : "edit"}`;
+      const note = hx.info.role === "collab" ? h("span", { class: "cs-note", role: "note", title: text, text }) : btn(text, "btn cs-note", { "aria-haspopup": "dialog", title: text });
+      if (hx.info.role === "member") note.addEventListener("click", () => void openWho());
+      at.replaceChildren(note, link);
     }
     return;
   }
@@ -307,6 +317,30 @@ function drawStatus(): void {
 }
 
 /** One tap: the thought's address (or, while it is Link only, the view link made on this page), and what it lets others do. */
+/** A member's: whose thought, that they can edit it, who else can, who is here now (the Desk's own row, asked on the press). */
+async function openWho(): Promise<void> {
+  const hx = host!;
+  const { body } = dialog("chrome-who", `@${hx.live.h}'s thought`);
+  const lines = h("div", { class: "chrome-small", role: "status", text: "…" });
+  const err = errLine();
+  body.append(h("p", { text: `You can edit it. It stays private: only the people who can edit it see it, and only @${hx.live.h} can change that.` }), lines, err);
+  const names = (l: string[]) => l.map((n) => `@${n}`).join(", ");
+  try {
+    type Row = { owner: string; field: string; members?: string[]; here?: string[]; hereAi?: string[] };
+    const j = await door<{ shared?: { withYou?: Row[] } }>("/api/desk?f=shared");
+    const r = j.shared?.withYou?.find((x) => x.owner === hx.live.h && x.field === hx.live.s);
+    const others = (r?.members ?? []).filter((n) => n !== hx.live.h);
+    const here = [...(r?.here ?? []).map((n) => `@${n}`), ...(r?.hereAi ?? [])];
+    lines.replaceChildren(
+      h("p", { text: `Can edit: @${hx.live.h} (owner)${others.length ? `, ${names(others)}` : ""}, and you.` }),
+      h("p", { text: here.length ? `Here now: ${here.join(", ")}.` : "Nobody else is here now." }),
+    );
+  } catch (e) {
+    lines.textContent = "";
+    say(err, e);
+  }
+}
+
 function copyLink(): void {
   const hx = host!;
   const v = hx.info.visibility;
@@ -543,7 +577,7 @@ function collabSection(p: People | null, act: (run: () => Promise<unknown>) => P
       const bl = btn(x.blocked ? "Blocked" : "Block", "btn", { "aria-label": `Block @${x.name}`, "data-k": `blk-${x.name}` });
       bl.disabled = x.blocked;
       bl.addEventListener("click", () => void block(x.name).then((done) => done && again(), (e) => host!.toast(e instanceof Error ? e.message : String(e))));
-      list.append(h("div", { class: "chrome-member", role: "listitem" }, h("span", { class: "chrome-member-n", text: `@${x.name}` }), h("span", { class: "chrome-small", text: plural(x.tinks, "Tink") }), rm, bl));
+      list.append(h("div", { class: "chrome-member", role: "listitem" }, h("span", { class: "chrome-member-n", text: `@${x.name}` }), h("span", { class: "chrome-small", text: `${plural(x.tinks, "Tink")} here` }), rm, bl));
     }
     sec.append(h("span", { class: "dialog-label", text: `People who added Tinks (${p.people.length})` }), list);
   }
@@ -688,8 +722,9 @@ dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100
 .chrome-note{margin:0;padding:9px 11px;border-radius:9px;background:var(--wash-peach);border:1px solid var(--wash-peach-border);font-size:13px;line-height:1.45}
 .chrome-note[hidden]{display:none}
 .chrome-small{margin:0}
-.cs-note{display:inline-flex;align-items:center;min-height:34px;padding:4px 12px;border-radius:999px;background:var(--chrome-hover);font:600 12px/1.25 var(--font-mono);color:var(--ink);max-width:min(56vw,340px)}
-@media (max-width:719px){.cs-note{min-height:40px;padding:3px 8px;letter-spacing:-.2px;border-radius:14px;font-size:11px;white-space:normal;max-width:calc(100vw - 132px);min-width:0}#cloud-status:has(.cs-note){flex-shrink:1;min-width:0}#cloud-status .cs-note + .cs-link{display:none}html:has(#cloud-status .cs-note) #btn-field{display:none}}
+.cs-note{display:inline-flex;align-items:center;min-height:34px;padding:4px 12px;border-radius:999px;border:1px solid var(--chrome-border);background:var(--chrome-bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font:600 12px/1.25 var(--font-mono);color:var(--ink);max-width:min(56vw,340px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button.cs-note{cursor:pointer}
+@media (max-width:719px){.cs-note{min-height:40px;padding:3px 10px;letter-spacing:-.2px;font-size:11px;max-width:calc(100vw - 132px);min-width:0;display:block;line-height:32px}#cloud-status:has(.cs-note){flex-shrink:1;min-width:0}#cloud-status .cs-note + .cs-link{display:none}html:has(#cloud-status .cs-note) #btn-field{display:none}}
 .chrome-collab{display:flex;flex-direction:column;gap:8px}
 .chrome-talk-b{flex:1;min-width:0;overflow-wrap:anywhere}
 .chrome-report textarea{min-height:96px;resize:vertical}
@@ -916,11 +951,12 @@ async function sendAgain(field: string): Promise<void> {
 /** The ones that can move now: this browser's own Fields with something in them, not moved or kept already. */
 function movable(): Array<{ field: string; tinks: number }> {
   const k = keepHost!;
-  const moved = read<Where>(MOVED, {}), kept = read<Where>(KEPT, {});
+  const moved = read<Where>(MOVED, {}), kept = read<Where>(KEPT, {}), from = read<Record<string, string>>("tinking-from", {});
   const out: Array<{ field: string; tinks: number }> = [];
   for (const field of k.engine.fields?.() ?? []) {
     // "hello": the old first-visit thought some browsers still keep; it never goes into an account.
-    if (field === "hello" || moved[field] || kept[field]) continue;
+    // A thought from a link or a file moves only once the person keeps it (its arrival line).
+    if (field === "hello" || moved[field] || kept[field] || from[field]) continue;
     const d = docOf(field);
     if (d && (d.cards.length || d.boxes.length || d.strokes?.length)) out.push({ field, tinks: d.cards.length });
   }
@@ -1268,6 +1304,11 @@ export function registerChrome(): void {
     cloudNew,
     created,
     openMoved,
+    kept: (field, locked) => void whoAmI().then(() => {
+      const name = signedIn();
+      if (name && !locked) return moveNow(name, field);
+      keepHost?.toast(name ? "Yours now, in this browser." : `Yours now. ${SIGNED_OUT_LINE}`);
+    }),
     rows: (close) => visitRows((label, run) => host!.row(label, () => (close(), run()))),
     runner,
     storyRow,

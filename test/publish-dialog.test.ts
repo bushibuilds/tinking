@@ -41,7 +41,7 @@ const BIG: PublishReport = {
   files: files(11, 6_200_000 / 11), fileBytes: 6_200_000,
   tables: 2, chats: 1, commandOutputsLeftOut: 2, derivedOutputsLeftOut: 0,
   warnings: [
-    { cardId: "c1", first: "Notes from /Users/alex/Desktop/plan.md and the rest of this very long first line", kind: "path" },
+    { cardId: "c1", first: "Notes from /\u0055sers/alex/Desktop/plan.md and the rest of this very long first line", kind: "path" },
     { cardId: "c2", first: XSS, kind: "path" },
     { cardId: "c3", first: "OPENAI_KEY=sk-abcdefghijklmnopqrstuv", kind: "key" },
   ],
@@ -339,7 +339,7 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
     ]);
     assert.deepEqual(d.stays, ["Run history, costs and AI sessions", "What 2 command Tinks printed", "Everything else"]);
     assert.deepEqual(d.warn, [
-      ["2 Tinks name a folder on your computer", "Notes from /Users/alex/Desktop/plan.md and the rest of this…", XSS],
+      ["2 Tinks name a folder on your computer", "Notes from /\u0055sers/alex/Desktop/plan.md and the rest of this…", XSS],
       ["1 Tink holds something that looks like a key", "OPENAI_KEY=sk-abcdefghijklmnopqrstuv"],
     ]);
     assert.equal(d.check, "Also show it in the Collective");

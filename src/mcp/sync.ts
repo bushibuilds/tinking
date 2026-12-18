@@ -8,7 +8,7 @@ import {
   assertFieldId,
   fieldCostUsd,
 } from "../engine/runtime.js";
-import { buildDocLookupIndex, computeCardTrust, computeWireTrust, type DocLookupIndex } from "../engine/hash.js";
+import { buildDocLookupIndex, computeCardTrust, computeWireTrust, pageStep, type DocLookupIndex } from "../engine/hash.js";
 import { getHarnessCatalog } from "../engine/harnesses.js";
 import { getMacAppleNote, listMacAppleNotes } from "../engine/apple-notes.js";
 import { parseCard } from "../engine/parser.js";
@@ -663,8 +663,11 @@ async function handleAppSyncAction(
       // `text` is the file's contents; `to` the file name, used when the file has no title.
       if (typeof input.text !== "string") throw new Error("import_field requires `text` (the file's contents)");
       const res = store.importField(input.text, input.to);
+      // Its notes and page steps are worked out at once, as the file showed them; nothing else is touched.
+      const ids = res.doc.cards.filter((c) => ((p) => !p.isActionable || pageStep(c, p))(parseCard(c.text))).map((c) => c.id);
+      if (ids.length) await store.reactToChange(res.id, { changedCardIds: ids, origin: "edit", cwd });
       onFieldChanged?.(res.id);
-      return { ...enrichWithRuntime(store, res.id, supervisor, res.doc), field: res.id };
+      return { ...enrichWithRuntime(store, res.id, supervisor), field: res.id };
     }
     case "import_published": {
       // `text` is the JSON of a published Field; `to` a name to use when it has no title.
@@ -940,6 +943,8 @@ export interface AppAdoptRequest {
   answer?: string;
   /** A typed answer for an /ask card that lists no options. */
   text?: string;
+  /** adopt_all from Keep it: only notes, page steps and the wires into them. */
+  keep?: boolean;
 }
 
 export async function handleAppAdopt(
@@ -992,23 +997,8 @@ export async function handleAppAdopt(
       return { snapshot: enrichWithRuntime(store, fieldName, supervisor), report };
     }
     case "adopt_all": {
-      const changedIds: string[] = [];
-      const snap = store.enrich(store.load(fieldName));
-      for (const card of snap.doc.cards) {
-        const trust = snap.cardTrust[card.id];
-        if (trust === "proposal" || trust === "changed_since_adopted") {
-          store.adoptCard(fieldName, card.id);
-          changedIds.push(card.id);
-        }
-      }
-      const snapAfterCards = store.enrich(store.load(fieldName));
-      for (const wire of snapAfterCards.doc.wires) {
-        const wTrust = snapAfterCards.wireTrust[wire.id];
-        if (wTrust === "unarmed" || wTrust === "disarmed_by_change") {
-          store.armWire(fieldName, wire.id);
-          changedIds.push(wire.toId);
-        }
-      }
+      // One change, however many Tinks: `keep` leaves commands and AI Tinks with their own Adopt.
+      const changedIds = store.adoptAll(fieldName, input.keep === true);
       if (changedIds.length > 0 && supervisor) {
         await store.reactToChange(fieldName, {
           changedCardIds: Array.from(new Set(changedIds)),
