@@ -3174,10 +3174,13 @@ function renderMediaSegments(
   const directImageUrls = extractDirectImageUrls(card.text);
   const directVideoUrls = extractDirectVideoUrls(card.text);
   const directAudioUrls = framelessMediaOnly ? [] : extractDirectAudioUrls(card.text);
-  const directEmbeds = extractDirectEmbedVideos(card.text);
-  const directPdfs = framelessMediaOnly ? [] : extractDirectPdfUrls(card.text);
-  const richFallbacks = framelessMediaOnly ? [] : extractClientRichFallbacks(card.text);
-  const inlineMaps = framelessMediaOnly ? [] : extractInlineMapLines(card.text);
+  let directEmbeds = extractDirectEmbedVideos(card.text);
+  let directPdfs = framelessMediaOnly ? [] : extractDirectPdfUrls(card.text);
+  let richFallbacks = framelessMediaOnly ? [] : extractClientRichFallbacks(card.text);
+  let inlineMaps = framelessMediaOnly ? [] : extractInlineMapLines(card.text);
+  // On tinking.app a stranger's Tink loads nothing from another site (player, map, PDF, preview) until adopted: its
+  // address stays words. (The app on a computer keeps the older rule: pictures, clips and sounds only.)
+  if (__SITE__ && isStrangers(card)) (directEmbeds = []), (directPdfs = []), (richFallbacks = []), (inlineMaps = []);
   const portals = framelessMediaOnly ? [] : extractFieldPortalTargets(card.text);
   const tAddr = !__SITE__ || framelessMediaOnly ? null : tinkingAddress(card.text.trim());
   const tFace = tAddr && handlers.resolveTinkFace ? handlers.resolveTinkFace(tAddr) : null;
@@ -3364,7 +3367,9 @@ function renderMediaSegments(
     const name = link.title || link.domain;
     const embed = parseEmbedVideoUrl(link.url);
 
-    if (!embed && !assetUrl && isStrangers(card, remoteMedia) && /^(image|video|audio)$/.test(link.kind)) {
+    if (__SITE__ && (embed || !assetUrl) && isStrangers(card, remoteMedia)) {
+      stack.appendChild(plainLink(link.url));
+    } else if (!embed && !assetUrl && isStrangers(card, remoteMedia) && /^(image|video|audio)$/.test(link.kind)) {
       stack.appendChild(plainLink(link.url));
     } else if (embed) {
       stack.appendChild(

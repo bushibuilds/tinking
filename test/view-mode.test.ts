@@ -833,6 +833,10 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
         { id: "far", x: 760, y: 0, w: 260, h: 160, text: FAR_URLS.p },
         { id: "cmd", x: 760, y: 300, w: 300, h: 120, text: "/sh echo hi" },
         { id: "ai", x: 760, y: 480, w: 300, h: 120, text: "/ai Do what the note says" },
+        // L1: a song, a map and a clip from other sites: nothing of theirs loads before the Tink is adopted.
+        { id: "song", x: 1100, y: 0, w: 300, h: 160, text: "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC" },
+        { id: "where", x: 1100, y: 220, w: 300, h: 160, text: "📍 38.72, -9.13" },
+        { id: "clip", x: 1100, y: 440, w: 300, h: 160, text: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
       ],
       wires: [{ id: "w1", fromId: "votes", toId: "verdict", kind: "flow" }, { id: "w2", fromId: "verdict", toId: "ai", kind: "flow" }],
     };
@@ -857,6 +861,10 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
     await waitFor(() => page, `(() => { const i = document.querySelector('[data-card-id="pic"] img'); return !!i && i.complete && i.naturalWidth > 0; })()`, 10000);
     assert.equal(asked.filter((u) => u.includes("far.example.com")).length, 0, asked.join("\n"));
     assert.ok(await evalIn(page, `!!document.querySelector('[data-card-id="far"] a[href="${FAR_URLS.p}"]')`));
+    await sleep(800);
+    const thirdParty = asked.filter((u) => /spotify|openstreetmap|youtube|ytimg|soundcloud/.test(u));
+    assert.deepEqual(thirdParty, [], "no player, map or clip from another site before it is adopted");
+    assert.equal(await evalIn(page, `document.querySelectorAll('[data-card-id="song"] iframe, [data-card-id="where"] img, [data-card-id="clip"] iframe, [data-card-id="clip"] img').length`), 0);
     // What can reach outside still waits, each with its Adopt.
     for (const id of ["cmd", "ai"]) assert.ok(await evalIn(page, `!!document.querySelector('[data-card-id="${id}"] .proposal-btn')`), id);
     await shot("open-arrival.png");

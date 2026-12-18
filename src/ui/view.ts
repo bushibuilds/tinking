@@ -253,7 +253,7 @@ export function lockHandlers(hd: RenderHandlers): void {
   delete hd.onAddAgain;
   hd.onEnterField = (to) => {
     if (!VIEW || !viewInfo.shared.has(to)) return;
-    window.parent.postMessage({ tinking: "go", to: to.startsWith("@") ? `/${to}` : `/@${VIEW.h}/${to}` }, "*");
+    window.parent.postMessage({ tinking: "go", to: to.startsWith("@") ? `/${to}` : `/@${VIEW.h}/${to}` }, parentOrigin() || "*");
   };
   hd.onOpenLink = (url) => {
     let u: URL;
@@ -410,7 +410,7 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   // A view link's Field is not public: it cannot be copied by its address, so neither is offered.
   tr.append(back, count, next, ...(viewSecret || viewBare ? [] : [v(h("span", { class: "hud-sep", "aria-hidden": "true" })), open, mine]));
   open.addEventListener("click", () => openInMine(t));
-  mine.addEventListener("click", () => window.parent.postMessage({ tinking: "make-yours" }, "*"));
+  mine.addEventListener("click", () => window.parent.postMessage({ tinking: "make-yours" }, parentOrigin() || "*"));
 
   // Bottom left: what this is, and Report.
   const bl = document.getElementById("pill-bottom-left")!;
@@ -588,7 +588,8 @@ export function startView(t: ViewTarget, api: ViewApi): void {
 }
 
 /** The origin of the page this frame is shown in, or "" when it cannot be known (then nothing is told). */
-function parentOrigin(): string {
+/** The page around the view frame, when the browser says (else "": then any, as the frame's own headers allow). */
+export function parentOrigin(): string {
   const a = (location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins?.[0];
   if (a && a !== "null") return a;
   try {

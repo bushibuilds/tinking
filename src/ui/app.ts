@@ -111,7 +111,7 @@ import {
   type FieldPortalPreview,
 } from "./wave2-cards.js";
 import { extractOfficePagesFromZip } from "./wave3-cards.js";
-import { IMPORT, OPEN, VIEW, VIEW_TOP, arrival, lockHandlers, markFrom, runImport, runOpen, showViewMissing, startView, stopTween, tween, viewTheme } from "./view.js";
+import { IMPORT, OPEN, VIEW, VIEW_TOP, arrival, lockHandlers, markFrom, parentOrigin, runImport, runOpen, showViewMissing, startView, stopTween, tween, viewTheme } from "./view.js";
 import { LIVE, deleteLive, isMember, liveInfo, loadChrome } from "./live.js";
 import { cornerAt, drawInkSelection, growth, groupOf, inkBounds, moved as inkMoved, type Corner, type Rect as InkRect } from "./ink-select.js";
 import { noteTrail, trailBack, trailGo, trailLabel } from "./trail.js";
@@ -7033,7 +7033,7 @@ function openRetinkHere(draftSpot?: { x: number; y: number }): void {
 
 /** The "Re-tinked" chip: on tinking.app the Tink's paths (the service's sheet; the page around a shared view opens it); here, the original. */
 function openOriginal(card: Card | undefined): void {
-  if (__SITE__ && card) return VIEW ? window.parent.postMessage({ type: "tinking:paths", cardId: card.id }, "*") : retinkCard(card, "paths");
+  if (__SITE__ && card) return VIEW ? window.parent.postMessage({ type: "tinking:paths", cardId: card.id }, parentOrigin() || "*") : retinkCard(card, "paths");
   const pv = card?.meta?.provenance;
   const who = pv?.originHandle || pv?.forkedFromHandle;
   if (!pv || !who) return;
