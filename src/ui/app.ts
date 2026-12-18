@@ -3005,9 +3005,9 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
   // Saving a card emptied of text asks first; the editor stays open meanwhile.
   if (save && editId && !trimmed && origText.trim()) {
     void ask({
-      title: "Delete this card?",
-      message: "You emptied it. Saving an empty card deletes it.",
-      ok: "Delete card",
+      title: "Delete this Tink?",
+      message: "You emptied it. Saving an empty Tink deletes it.",
+      ok: "Delete Tink",
       cancel: "Keep editing",
       danger: true,
     }).then((yes) => {
@@ -3853,7 +3853,7 @@ function syncSketchToolbarUI(): void {
       renderFieldInkNow();
       void transport
         .sync(withClientRev({ action: "clear_strokes", field: currentField }))
-        .then(() => showToast("Cleared the ink (Undo restores)"))
+        .then(() => showToast("Cleared the ink"))
         .catch((e) => showToast(String(e)));
     });
 
@@ -4586,7 +4586,7 @@ function finishTapWire(e: PointerEvent): boolean {
   const box = fromId && !cardEl ? boxWireEnd(e.clientX, e.clientY, fromId) : null;
   if (box) {
     createOptimisticWire(box.id, fromId!);
-    showToast("Wired: the box gives this Tink what is in it");
+    showToast("Wired");
     return true;
   }
   return false;
@@ -6672,7 +6672,7 @@ async function toggleVoiceRecording(
       syncVoiceButtonUi(true, `● ${formatDurationClock(elapsedSec)} Stop`);
     });
     syncVoiceButtonUi(true, "● 0:00 Stop");
-    showToast("Recording. Stop when done");
+    showToast("Recording");
   } catch (e) {
     voiceTargetCardId = null;
     voiceDraftPos = null;

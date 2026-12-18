@@ -83,7 +83,7 @@ Until you press the link in the mail, an account can try Tinking and no more: fi
 | Account | e-mail and password, **Download everything**, **Sign out**, **Sign out everywhere** |
 |  | **Delete the account…** |
 
-- **Download everything**: one JSON file of your account, every thought in full, your published links, your files' addresses, your taste.
+- **Download everything**: one JSON file of your account, every thought in full, your published links, your files' addresses, your profile, comments, follows, upvotes, collections, settings and taste.
 - **Delete the account…** asks your name and your password. Every thought, file, collection, session, connection and computer goes at once; Tinks you added to others' thoughts stay. Nobody can take the name for 90 days. It waits while a paid plan still charges.
 
 ## Free and Plus

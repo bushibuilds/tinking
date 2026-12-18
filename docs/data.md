@@ -36,7 +36,7 @@ moons -> n
 - On the first line only three things count: a bracket, `file:`, and `(shallow)` or `(deep)`. Anything else there is dropped.
 - It takes nothing in. What it holds flows out along its wires, and changes every Tink after it as it changes.
 - Cells pasted from a spreadsheet become a sky `/data` Tink: "Created /data table from spreadsheet paste".
-- At tinking.app a table longer than 60,000 characters is worked out on a computer, not in the service.
+- At tinking.app a Tink holds at most 60,000 characters.
 
 ### Forms
 

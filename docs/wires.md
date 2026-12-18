@@ -86,7 +86,7 @@ Gives an AI Tink the source's words to read, and starts nothing.
 
 - From a box it gives every Tink in the box, top to bottom, then left to right.
 - From a `/chat` Tink it also gives the chat's latest answer.
-- Each Tink given this way is cut to 800 characters. Everything one AI Tink reads together, its own words and its input included, is cut to 32,000.
+- Each Tink given this way is cut to 800 characters. Everything else one AI Tink reads is cut so that it, its own words and its input stay within 32,000. The input itself is never cut.
 - Into a `/compute` or `?` it carries nothing.
 - An AI Tink that has run is marked STALE when a context source changes.
 
