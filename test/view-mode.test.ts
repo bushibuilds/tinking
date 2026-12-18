@@ -517,7 +517,7 @@ describe("view mode and Make it yours, in a browser", { skip: BROWSER ? false : 
         topRight: texts("#pill-top-right > *"),
         bottomLeft: texts("#pill-bottom-left > *"),
         bottomRight: texts("#pill-bottom-right > *"),
-        hidden: ["#btn-add-card", "#btn-add-chat", "#btn-add-media", "#btn-add-box", "#btn-search", "#btn-run", "#btn-auto-toggle", "#btn-undo", "#btn-redo", "#btn-tidy", "#btn-field", "#btn-install", "#card-action-bar"].filter((s) => vis(document.querySelector(s))),
+        hidden: ["#btn-add-card", "#btn-add-chat", "#btn-add-media", "#btn-add-box", "#search", "#btn-run", "#btn-auto-toggle", "#btn-undo", "#btn-redo", "#btn-tidy", "#btn-field", "#btn-install", "#card-action-bar"].filter((s) => vis(document.querySelector(s))),
         editors: [".fw-port", ".resize-handle", ".resize-edge", ".status-stamp", ".fw-author-chip", ".proposal-btn", ".card-actions-bar"].filter((s) => [...document.querySelectorAll(s)].some(vis)),
         kindPills: texts(".kind-pill"),
       };

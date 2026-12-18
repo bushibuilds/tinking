@@ -143,7 +143,6 @@ const dropOverlay = document.getElementById("drop-overlay") as HTMLElement;
 
 const btnField = document.getElementById("btn-field") as HTMLButtonElement;
 const btnUp = document.getElementById("btn-up") as HTMLButtonElement;
-const btnSearch = document.getElementById("btn-search") as HTMLButtonElement;
 /** The key named in titles and the shortcuts list: ⌘ on a Mac, Ctrl elsewhere. */
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 const presenceChips = document.getElementById("presence-chips") as HTMLElement;
@@ -175,6 +174,9 @@ const wireCloseBtn = document.getElementById("wire-close-btn") as HTMLButtonElem
 const wireKindRow = document.getElementById("wire-kind-row") as HTMLElement;
 const wireKindDesc = document.getElementById("wire-kind-desc") as HTMLElement;
 const wireLabelInput = document.getElementById("wire-label-input") as HTMLInputElement;
+const wireAll = document.getElementById("wire-all") as HTMLInputElement;
+/** Show all labels: this person's choice for this thought, in this browser (a view's reader keeps their own). */
+const labelsKey = () => `tinking:labels:${currentField}`;
 const wireDeleteBtn = document.getElementById("wire-delete-btn") as HTMLButtonElement;
 const wireReverseBtn = document.getElementById("wire-reverse-btn") as HTMLButtonElement;
 const wireArmBtn = document.getElementById("wire-arm-btn") as HTMLButtonElement;
@@ -184,7 +186,6 @@ const wireSaveBtn = document.getElementById("wire-save-btn") as HTMLButtonElemen
 const mediaDialog = document.getElementById("media-dialog") as HTMLDialogElement;
 const mediaDialogTitle = document.getElementById("media-dialog-title") as HTMLElement;
 const mediaDialogClose = document.getElementById("media-dialog-close") as HTMLButtonElement;
-const mediaFileInput = document.getElementById("media-file-input") as HTMLInputElement;
 const mediaVoiceBtn = document.getElementById("media-voice-btn") as HTMLButtonElement | null;
 const mediaAppleNotesBtn = document.getElementById("media-apple-notes-btn") as HTMLButtonElement | null;
 const mediaUrlInput = document.getElementById("media-url-input") as HTMLInputElement;
@@ -442,6 +443,8 @@ function syncVisualViewport(): void {
   const st = document.documentElement.style;
   st.setProperty("--kb", `${kbPx}px`);
   st.setProperty("--vvh", `${Math.round(vv.height)}px`);
+  // The keyboard rose under a wire's words: Wire settings stand on it (template.html), the box in sight.
+  if (document.activeElement === wireLabelInput) wireLabelInput.scrollIntoView({ block: "nearest" });
   clampStudio();
   positionCardActionBar();
 }
@@ -457,11 +460,12 @@ function showToast(msg: string): void {
   }, 2400);
 }
 
-/** The toast never sits on the open card editor (and the slash menu inside it). */
+/** The toast never sits on the open card editor (and the slash menu inside it) or Wire settings. */
 function placeToast(): void {
   toastEl.style.top = "";
   toastEl.style.bottom = "";
-  const ed = studioPopover.classList.contains("open") ? studioPopover.getBoundingClientRect() : null;
+  // The open editor or Wire settings: the toast stands above it (or under it), never on its buttons.
+  const ed = [studioPopover, wirePill].find((e) => e.classList.contains("open"))?.getBoundingClientRect();
   if (!ed || ed.width === 0) return;
   const t = toastEl.getBoundingClientRect();
   if (t.left > ed.right + 8 || t.right < ed.left - 8) return;
@@ -600,7 +604,9 @@ function frameVectorLayers(): void {
     svg.style.width = `${w}px`;
     svg.style.height = `${h}px`;
   }
-  wireLayer.classList.toggle("far", z < 0.3);
+  // Labels keep a readable size zoomed out (to 2.5 times the Field's), in steps, so they are placed again only now and then.
+  const bz = String(Math.min(2.5, Math.max(1, Math.round(4 / z) / 4)));
+  if (wireLayer.style.getPropertyValue("--bz") !== bz) wireLayer.style.setProperty("--bz", bz);
 }
 
 // While the zoom is changing, each Tink is a finished picture that is only resized; when it stops,
@@ -1060,9 +1066,8 @@ setGlbSource(() => transport.readPageScript("glb.js"));
 const renderHandlers: RenderHandlers = {
   onAddAgain(cardId, att) {
     // A file the Tink names that never arrived: the one picked goes into the same Tink, where the old one was.
-    const pick = h("input", { type: "file", accept: { image: "image/*", video: "video/*", audio: "audio/*" }[att.kind as string] ?? "" }) as HTMLInputElement;
-    pick.addEventListener("change", async () => {
-      const f = pick.files?.[0], was = spatialIndex.cardById.get(cardId);
+    chooseFiles(async ([f]) => {
+      const was = spatialIndex.cardById.get(cardId);
       if (!f || !was) return;
       try {
         const snap = await transport.uploadAsset({ field: currentField, filename: f.name, mimeType: f.type || att.mimeType, base64Data: await fileToBase64(f), cardId });
@@ -1079,8 +1084,7 @@ const renderHandlers: RenderHandlers = {
       } catch (e) {
         showToast(plainError(e));
       }
-    });
-    pick.click();
+    }, { image: "image/*", video: "video/*", audio: "audio/*" }[att.kind as string], 1);
   },
   resolveAssetUrl(assetId) {
     return sentHere.get(assetId) ?? transport.getAssetUrl(assetId);
@@ -1324,13 +1328,16 @@ const renderHandlers: RenderHandlers = {
       .catch((e) => showToast(engineError("change the box", e)));
   },
   onSelectWire(wireId, clientX, clientY) {
+    // The first press selects (a phone's dock then offers its kind, Reverse and Delete); a press on the wire
+    // already selected opens Wire settings, by finger or mouse, in a shared view too (Show all labels alone).
+    const again = selectedWireId === wireId;
+    if (!again) closeWirePill(!(__SITE__ && viewing));
     closeStudio(false);
     selectedCardIds.clear();
     selectedBoxId = null;
     selectedWireId = wireId;
     renderAll();
-    // A phone's dock offers the wire's kind, Reverse and Delete; its Kind opens the settings.
-    if (!(__SITE__ && viewing) && !dock?.on()) openWirePill(wireId, clientX, clientY);
+    if (again) openWirePill(wireId, clientX, clientY);
   },
   onOpenLink(url) {
     void transport.openExternalLink(url);
@@ -1416,7 +1423,7 @@ const renderHandlers: RenderHandlers = {
   onChatDropCard(cardId, messageId) {
     void transport
       .sync({ action: "chat_drop_card", field: currentField, cardId, messageId })
-      .then(() => showToast("Dropped response as new Tink"))
+      .then(() => showToast("Added as a new Tink"))
       .catch((e) => showToast(String(e)));
   },
   onToggleImageFrame(card) {
@@ -1480,7 +1487,7 @@ const renderHandlers: RenderHandlers = {
         if (created) {
           createOptimisticWire(card.id, created.id, "right", "left");
         }
-        showToast("Dropped answer as new Tink");
+        showToast("Added as a new Tink");
       })
       .catch((e) => showToast(String(e)));
   },
@@ -2083,6 +2090,7 @@ function syncViewportDomOrMacro(): void {
   // The small pictures are for crowds. How far out you are does not matter: a Field of thirty Tinks
   // stays real at any zoom, so looking at the whole board never swaps it for a drawing of itself.
   // Leaving takes fewer than entering, so the edge of a crowd does not flicker between the two.
+  wireLayer.classList.toggle("all", readPref(labelsKey()) === "1");
   isMacroMode =
     Boolean(macroRenderer) &&
     (q.cards.length > (isMacroMode ? 200 : 260) || q.wires.length > (isMacroMode ? 260 : 320));
@@ -2465,8 +2473,8 @@ function cardStyle(id: string, back: HTMLElement | null): StyleSrc {
 function positionPopover(el: HTMLElement, anchorX: number, anchorY: number): void {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const w = 350;
-  const h = 235;
+  const w = el.offsetWidth || 350;
+  const h = el.offsetHeight || 235;
   const left = Math.max(12, Math.min(vw - w - 12, anchorX));
   const top = Math.max(58, Math.min(vh - h - 12, anchorY));
   el.style.left = `${left}px`;
@@ -2844,6 +2852,7 @@ function openStudioCommon(text: string, hasDraft: boolean): void {
 function openStudioForExistingCard(card: Card): void {
   // Moderation: a Tink the service holds stays as it is (its words cannot bring it back into view).
   if (__SITE__ && liveInfo.held[card.id]) return void showToast(liveInfo.held[card.id]!);
+  if (__SITE__ && LIVE && coarse() && /^\s*\/(?:data|table)\b/i.test(card.text)) return makeApi((m) => m.table(siteMake, card.id));
   closeWirePill();
   closePopover();
   studioOpen = true;
@@ -3011,47 +3020,18 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
 
   // ---- Interactive Rich Tink Slash Commands (/voice, /3d, /portal, /sketch, /pdf, /slides, /cite, /map, /math, /code, /social, /music, /web) ----
   const spotOpt = isNew ? { x: pos.x, y: pos.y } : undefined;
-  const pickFileForSpot = (accept: string) => {
-    const inp = document.createElement("input");
-    inp.type = "file";
-    inp.accept = accept;
-    inp.style.display = "none";
-    document.body.appendChild(inp);
-    inp.addEventListener("change", () => {
-      if (inp.files && inp.files.length > 0) {
-        void uploadFilesToCanvas(inp.files, {
-          cardId: editId,
-          worldX: spotOpt?.x,
-          worldY: spotOpt?.y,
-        });
-      }
-      inp.remove();
-    });
-    inp.click();
-  };
+  const pickFileForSpot = (accept: string) =>
+    chooseFiles((f) => void uploadFilesToCanvas(f, { cardId: editId, worldX: spotOpt?.x, worldY: spotOpt?.y }), accept);
 
   if (/^\/(?:voice|mic|record)\s*$/i.test(trimmed)) {
     void toggleVoiceRecording(editId, spotOpt);
     return;
   }
-  if (/^\/audio\s*$/i.test(trimmed)) {
-    pickFileForSpot("audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac");
-    return;
-  }
+  // A file kind saved blank: the device's own picker, for that kind of file.
+  const fileCmd = /^\/(?:(audio)|(glb|model)|(pdf|quote)|(slides|deck|pptx|docx))\s*$/i.exec(trimmed);
+  if (fileCmd) return pickFileForSpot(["audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac", ".glb,.gltf,model/gltf-binary", ".pdf,application/pdf", ".pptx,.key,.docx,.pages"][fileCmd.findIndex((g, i) => i && g) - 1]!);
   if (/^\/(?:3d|tink3d)(?:\s+tink)?\s*$/i.test(trimmed)) {
     void drop3dTinkMascot(editId, spotOpt);
-    return;
-  }
-  if (/^\/(?:glb|model)\s*$/i.test(trimmed)) {
-    pickFileForSpot(".glb,.gltf,model/gltf-binary");
-    return;
-  }
-  if (/^\/(?:pdf|quote)\s*$/i.test(trimmed)) {
-    pickFileForSpot(".pdf,application/pdf");
-    return;
-  }
-  if (/^\/(?:slides|deck|pptx|docx)\s*$/i.test(trimmed)) {
-    pickFileForSpot(".pptx,.key,.docx,.pages");
     return;
   }
   if (/^\/(?:portal|board|field|doorway)\s*$/i.test(trimmed)) {
@@ -3083,7 +3063,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
 
   if (/^\/(?:sketch|draw|whiteboard)(?:\s.*)?$/i.test(trimmed)) {
     setSketchDrawMode(true);
-    showToast("Draw freehand anywhere (Esc or Done when finished)");
+    showToast(coarse() ? "Draw with a finger; Done when finished" : "Draw freehand anywhere (Esc or Done when finished)");
     return;
   }
 
@@ -3229,9 +3209,8 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         field: currentField,
         card: {
           text: effectiveText,
-          x: placeX,
-          y: placeY,
-          w: initW,
+          // A kind made from a sheet on a phone (make.js): in the room kept for it.
+          ...(__SITE__ && siteMake.room ? siteMake.room : { x: placeX, y: placeY, w: initW }),
           h: initH,
           color: effectiveColor,
           boxId: box ? box.id : null,
@@ -3242,6 +3221,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         const effSnap = nextSnap ?? snapshot;
         consumeAwaitingAutoWire(effSnap.doc.cards);
         const created = effSnap.doc.cards[effSnap.doc.cards.length - 1];
+        if (__SITE__ && LIVE && created && !wireToConnect) settled([created.id]);
         if (urls.length > 0 && created) {
           void transport.unfurlUrl({ field: currentField, url: urls[0], cardId: created.id }).catch(() => {});
         }
@@ -3391,7 +3371,8 @@ function openWirePill(wireId: string, clientX: number, clientY: number): void {
   wirePillKind = wire.kind;
   wireLabelInput.value = wire.label || "";
   refreshWirePillUI(wire);
-
+  wireAll.checked = wireLayer.classList.contains("all");
+  wirePill.classList.toggle("ro", __SITE__ && viewing);
   wirePill.classList.add("open");
   positionPopover(wirePill, clientX + 12, clientY - 24);
 }
@@ -3535,7 +3516,6 @@ function closeWirePill(saveDirtyLabel = false): void {
 function openMediaDialog(targetCardId: string | null): void {
   mediaTargetCardId = targetCardId;
   mediaDialogTitle.textContent = targetCardId ? "Add a file or link to this card" : "Add a file or link";
-  mediaFileInput.value = "";
   mediaUrlInput.value = "";
   mediaDialog.showModal();
   // A finger chose a file: the keyboard goes away (the link box is there to tap).
@@ -3545,9 +3525,9 @@ function openMediaDialog(targetCardId: string | null): void {
 /** The pictures this page sent, from this device: drawn at once, and never fetched again while the page lives. */
 const sentHere = new Map<string, string>();
 /** The device's own picker in the same tap, several at once (a phone offers its photos, camera and files). */
-function chooseFiles(then: (files: File[]) => void): void {
-  const inp = h("input", { type: "file", hidden: "" });
-  inp.multiple = true;
+function chooseFiles(then: (files: File[]) => void, accept = "", one?: 1): void {
+  const inp = h("input", { type: "file", accept, hidden: "" });
+  inp.multiple = !one;
   inp.onchange = () => (inp.remove(), inp.files?.length && then([...inp.files]));
   document.body.append(inp);
   inp.click();
@@ -5786,7 +5766,8 @@ function onFieldDouble(target: HTMLElement, clientX: number, clientY: number, fi
   }
   if (
     target.closest(
-      "button, input, textarea, select, a, video, .fw-media-img, .chat-transcript, .chat-composer, .box-header",
+      // A wire's second press is its settings (onSelectWire), never a new Tink.
+      "button, input, textarea, select, a, video, .fw-media-img, .chat-transcript, .chat-composer, .box-header, [data-wire-id]",
     )
   ) {
     return;
@@ -6217,8 +6198,7 @@ function filesChosen(files: File[], cardId = mediaTargetCardId): void {
   mediaDialog.close();
   void uploadFilesToCanvas(files, { cardId, words });
 }
-document.getElementById("media-choose")!.onclick = () => mediaFileInput.click();
-mediaFileInput.addEventListener("change", () => mediaFileInput.files?.length && filesChosen([...mediaFileInput.files]));
+document.getElementById("media-choose")!.onclick = () => chooseFiles((f) => filesChosen(f));
 
 mediaUrlSubmit.addEventListener("click", () => {
   const url = mediaUrlInput.value.trim();
@@ -6345,6 +6325,15 @@ wireReverseBtn.addEventListener("click", () => {
   reverseSelectedWire();
 });
 
+wireAll.addEventListener("change", () => {
+  try {
+    if (wireAll.checked) localStorage.setItem(labelsKey(), "1");
+    else localStorage.removeItem(labelsKey());
+  } catch {
+    // Storage unavailable
+  }
+  renderAll();
+});
 wireLabelInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     e.preventDefault();
@@ -6477,7 +6466,7 @@ function switchField(nextField: string): void {
 async function createChatCard(at?: { x: number; y: number }, words = ""): Promise<void> {
   closeStudio(false);
   closeWirePill();
-  const spot = at ?? freeSpotInView(DEFAULT_CHAT_W, DEFAULT_CHAT_H);
+  const spot: { x: number; y: number; w?: number; h?: number } = (__SITE__ && LIVE && coarse() ? phoneSpot(DEFAULT_CHAT_W, DEFAULT_CHAT_H) : at) ?? freeSpotInView(DEFAULT_CHAT_W, DEFAULT_CHAT_H);
   const availHarness =
     snapshot.harnesses?.find((h) => h.id === "claude" && h.available) ||
     snapshot.harnesses?.find((h) => h.available) ||
@@ -6502,8 +6491,8 @@ async function createChatCard(at?: { x: number; y: number }, words = ""): Promis
           text,
           x: spot.x,
           y: spot.y,
-          w: DEFAULT_CHAT_W,
-          h: DEFAULT_CHAT_H,
+          w: (__SITE__ && spot.w) || DEFAULT_CHAT_W,
+          h: (__SITE__ && spot.h) || DEFAULT_CHAT_H,
           color: "paper",
         },
       }),
@@ -6513,6 +6502,7 @@ async function createChatCard(at?: { x: number; y: number }, words = ""): Promis
       effSnap.doc.cards.find((c) => !prevIds.has(c.id)) ||
       effSnap.doc.cards[effSnap.doc.cards.length - 1];
     if (created) {
+      if (__SITE__ && LIVE) settled([created.id]);
       selectedCardIds.clear();
       selectedCardIds.add(created.id);
       renderAll();
@@ -6653,7 +6643,7 @@ async function drop3dTinkMascot(
       x: targetCardId ? undefined : spot.x,
       y: targetCardId ? undefined : spot.y,
     });
-    showToast("Dropped spinning 3D Tink!");
+    showToast("3D Tink added");
   } catch (e) {
     showToast(`3D Tink error: ${String(e)}`);
   }
@@ -6764,6 +6754,9 @@ function placePending(): void {
 /** One of the service's scripts (/assets/<name>.js), loaded the first time it is needed; null again when it failed. */
 const siteScripts = new Map<string, Promise<unknown>>();
 function siteScript<T>(name: string, global: string, run: (api: T) => void, failed: string): void {
+  // Here already: in this same tap (a phone keeps its keyboard up only for a focus inside the tap).
+  const here = (window as unknown as Record<string, T | undefined>)[global];
+  if (here) return run(here);
   const p = siteScripts.get(name) ?? new Promise((done, fail) => {
     const el = h("script", { src: `/assets/${name}.js` });
     el.onload = done;
@@ -6775,7 +6768,7 @@ function siteScript<T>(name: string, global: string, run: (api: T) => void, fail
     const api = (window as unknown as Record<string, T | undefined>)[global];
     if (!api) throw 0;
     run(api);
-  }).catch(() => (siteScripts.delete(name), showToast(failed)));
+  }).catch(() => (siteScripts.delete(name), failed && showToast(failed)));
 }
 
 /** Files on tinking.app (/assets/upload.js, shared with the Collective's New Tink): each Tink is there at once with
@@ -6812,6 +6805,113 @@ const siteUpload = {
   remove: (cardId: string) => (selectedCardIds.delete(cardId), transport.sync({ action: "delete_card", field: currentField, cardId })),
   say: showToast,
 };
+
+/** Where a new Tink of w x h lands on a phone: no wider than the screen, clear of the rest, in sight. */
+function phoneSpot(w: number, h: number): { x: number; y: number; w: number; h: number } {
+  w = Math.min(w, Math.floor((viewport.clientWidth - 24) / camera.zoom));
+  h = Math.min(h, Math.floor((viewport.clientHeight - 236) / camera.zoom));
+  const s = freeSpotInView(w, h);
+  // No room in sight: under everything in its column, and the view eases there (settled).
+  const all = [...snapshot.doc.cards.map((c) => ({ ...c, h: measuredCardHeights.get(c.id) || c.h })), ...snapshot.doc.boxes];
+  const on = (x: number, y: number) => all.filter((r) => r.x < x + w + 24 && r.x + r.w > x - 24 && r.y < y + h + 24 && r.y + r.h > y - 24);
+  if (on(s.x, s.y).length) {
+    s.x = Math.round(screenToWorld(12, 0).x);
+    s.y = Math.round(Math.max(screenToWorld(0, 84).y, ...all.filter((r) => r.x < s.x + w && r.x + r.w > s.x).map((r) => r.y + r.h + 40)));
+  }
+  return { ...s, w, h };
+}
+
+/** Create > Box on a phone: around the Tinks chosen, else a box in sight; chosen, its corners to pull. */
+function phoneBox(): void {
+  const before = new Set(snapshot.doc.boxes.map((b) => b.id));
+  const sel = [...selectedCardIds].map((id) => spatialIndex.cardById.get(id)).filter((c) => c) as Card[];
+  // Room for its name above them, 24 around.
+  const fitBox = (r: Array<{ x: number; y: number; w: number; h: number }>) => {
+    const x = Math.min(...r.map((c) => c.x)) - 24, y = Math.min(...r.map((c) => c.y)) - 52;
+    return { x, y, w: Math.max(...r.map((c) => c.x + c.w)) + 24 - x, h: Math.max(...r.map((c) => c.y + c.h)) + 24 - y };
+  };
+  const s = sel.length ? fitBox(sel.map((c) => ({ ...c, h: measuredCardHeights.get(c.id) || c.h }))) : phoneSpot(DEFAULT_BOX_W, DEFAULT_BOX_H);
+  void transport
+    .sync({ action: "put_box", field: currentField, box: { title: `Box ${before.size + 1}`, ...s, color: "sky" } })
+    .then(() => {
+      const b = snapshot.doc.boxes.find((x) => !before.has(x.id));
+      if (!b) return;
+      selectedCardIds.clear();
+      selectedBoxId = b.id;
+      renderAll();
+      // In sight, as new Tinks are (settled).
+      const v = viewport.getBoundingClientRect(), a = screenToWorld(12, 76), z = screenToWorld(v.width - 12, v.height - 150);
+      if (b.x < a.x || b.y < a.y || b.x + b.w > z.x || b.y + b.h > z.y) {
+        const zoom = clampZoom(Math.min(camera.zoom, (v.width - 24) / b.w, (v.height - 226) / b.h));
+        animateCameraTo({ zoom, x: v.width / 2 - (b.x + b.w / 2) * zoom, y: (v.height - 74) / 2 - (b.y + b.h / 2) * zoom }, 320);
+      }
+      boxLayer.querySelector(`[data-box-id="${CSS.escape(b.id)}"]`)?.classList.add("tk-land");
+      navigator.vibrate?.(8);
+      showToast(sel.length ? `Boxed ${sel.length === 1 ? "1 Tink" : `${sel.length} Tinks`}. Tap its name to rename it` : "Box added. Pull a corner to size it; tap its name to rename it");
+    })
+    .catch((e) => showToast(plainError(e)));
+}
+
+// A chat on a phone (tinking.app): its name and buttons on the first line, its AI, model and effort on a line of
+// their own, each as wide as its words.
+if (__SITE__ && LIVE) document.head.append(h("style", { id: "chat-phone", text: "@media (pointer:coarse){.chat-card-header .chat-header-controls{display:contents}.chat-card-header .chat-header-left{flex:1 1 0;min-width:0;overflow:hidden}.chat-header-left .chat-title-btn{flex:none}.chat-header-left .scope-chip{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chat-card-header .chat-icon-btn{order:1;min-width:36px;min-height:36px}.chat-card-header::after{content:'';order:2;flex-basis:100%}.chat-sum{order:3;flex:1 1 100%;min-width:0;min-height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font:600 12px var(--font-mono);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chat-sum::after{content:' ▾'}.pick .chat-sum::after{content:' ▴'}.chat-card-header .agent-picker-select{order:4;display:none;flex:1 1 100%;max-width:none;min-height:40px;font-size:13px}.chat-card-header.pick .agent-picker-select{display:block}}" }));
+
+/** What the service's kind sheets (/assets/make.js) may do here. */
+const siteMake = {
+  room: null as null | { x: number; y: number; w: number; h: number },
+  /** A Tink of these words, made as the editor makes it (the same commands), landing in sight. Its id, or "". */
+  make(text: string, w = DEFAULT_CARD_W, h = DEFAULT_CARD_H): Promise<string> {
+    const before = new Set(spatialIndex.cardById.keys());
+    openStudioForNewCard(0, 0);
+    // The room it will need (a post or a player grows when its link is read), kept clear for it.
+    Object.assign(studioDraftPos, (this.room = phoneSpot(w, h)));
+    studioTextarea.value = text;
+    closeStudio(true);
+    this.room = null;
+    return new Promise((done) => {
+      let n = 0;
+      const t = setInterval(() => {
+        const c = snapshot.doc.cards.find((x) => !before.has(x.id));
+        if (c || ++n > 80) clearInterval(t), c && settled([c.id]), done(c?.id ?? "");
+        // Grown past the screen once its link was read: the view eases to it again.
+        if (c) for (const ms of [900, 2600]) setTimeout(() => { const r = getMountedCardEl(c.id)?.getBoundingClientRect(); if (r && (r.right > innerWidth || r.bottom > innerHeight - 150)) settled([c.id]); }, ms);
+      }, 100);
+    });
+  },
+  /** The view eases so this Tink stands at the top, above a sheet. */
+  lift(id: string): void {
+    const c = spatialIndex.cardById.get(id);
+    if (c) animateCameraTo({ zoom: camera.zoom, x: viewport.clientWidth / 2 - (c.x + c.w / 2) * camera.zoom, y: 84 - c.y * camera.zoom }, 260);
+  },
+  text: (id: string) => spatialIndex.cardById.get(id)?.text ?? null,
+  edit(id: string, text: string): void {
+    const c = spatialIndex.cardById.get(id);
+    if (!c || c.text === text) return;
+    const base = c.text;
+    c.text = text;
+    renderAll();
+    void transport.sync(withClientRev(based({ action: "put_card", field: currentField, card: { id, text } }, base))).catch((e) => showToast(plainError(e)));
+  },
+  chat: () => void createChatCard(),
+  box: phoneBox,
+  voice: recordVoice,
+  sketch: () => setSketchDrawMode(true),
+  /** A thought's Tink by its face (the Re-tink wall): here, its id; elsewhere, its address. */
+  wall(title: string, pick: (t: RetinkPick & { here: boolean }) => void): void {
+    retinkApi((r) => r.pick({ handle: LIVE!.h, field: LIVE!.s, title, opener: document.activeElement, pick: (t: RetinkPick) => pick({ ...t, here: t.handle === LIVE!.h && t.field === LIVE!.s }), parse: tinkingAddress } as never));
+  },
+  /** The words editor, for anyone who would rather type a command. */
+  type(words: string): void {
+    newCardInView();
+    studioTextarea.value = `/${words ? ` ${words}` : ""}`;
+    studioTextarea.setSelectionRange(1, 1);
+    onStudioTextChanged();
+  },
+  say: showToast,
+};
+type MakeApi = Record<"kinds" | "button", (c: typeof siteMake, words: string) => void> & { table(c: typeof siteMake, id: string): void };
+/** The service's kind sheets: every kind made by tapping, on a phone (/assets/make.js). */
+const makeApi = (run: (m: MakeApi) => void, failed = "Could not open that. Try again.") => siteScript("make", "TinkingMake", run, failed);
 
 type RetinkPick = { handle: string; field: string; cardId: string };
 type RetinkApi = {
@@ -7045,6 +7145,7 @@ else mediaAppleNotesBtn?.addEventListener("click", () => openAppleNotesDialog(me
 
 /** Box: the next drag on the Field draws one (the dock's line says so, with Cancel). */
 function toggleBoxDraw(): void {
+  if (__SITE__ && LIVE && coarse()) return phoneBox();
   setBoxDrawMode(!boxDrawMode);
   if (boxDrawMode && !dock) showToast("Drag to draw a box (Esc to cancel)");
 }
@@ -7244,7 +7345,8 @@ window.addEventListener("keydown", (e) => {
     viewport.classList.add("alt-connect");
   }
 
-  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
+  // Cmd K, Ctrl K, or "/" (X's key) puts the cursor in the search.
+  if (((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") || (e.key === "/" && !isTypingTarget(e.target))) {
     e.preventDefault();
     openPalette();
     return;
@@ -7278,6 +7380,8 @@ window.addEventListener("keydown", (e) => {
   }
 
   if (e.key === "Escape") {
+    // The Style sheet closes on Escape wherever the focus is (opened by S, the focus may not have reached it yet).
+    if (styleSrc) return closeStyle(true);
     if (voiceRecorder.active) {
       voiceRecorder.cancel();
       voiceTargetCardId = null;
@@ -8017,15 +8121,7 @@ async function sampleImageHex(file: File, fallback: string): Promise<string> {
 }
 
 function pickBackdropImage(onDone?: () => void): void {
-  const inp = document.createElement("input");
-  inp.type = "file";
-  inp.accept = "image/png,image/jpeg,image/webp,image/gif,image/avif";
-  inp.style.display = "none";
-  document.body.appendChild(inp);
-  inp.addEventListener("change", () => {
-    const file = inp.files?.[0];
-    inp.remove();
-    if (!file) return;
+  chooseFiles(([file]) => {
     onDone?.();
     void (async () => {
       try {
@@ -8047,8 +8143,7 @@ function pickBackdropImage(onDone?: () => void): void {
         showToast(String(e));
       }
     })();
-  });
-  inp.click();
+  }, "image/png,image/jpeg,image/webp,image/gif,image/avif", 1);
 }
 
 // ---- Field menu ----
@@ -8383,12 +8478,7 @@ async function importFieldFile(file: File): Promise<void> {
 }
 
 function openFieldFile(): void {
-  const input = h("input", { type: "file", accept: ".json,application/json" });
-  input.addEventListener("change", () => {
-    const f = input.files?.[0];
-    if (f) void importFieldFile(f);
-  });
-  input.click();
+  chooseFiles(([f]) => void importFieldFile(f!), ".json,application/json", 1);
 }
 
 async function restoreHello(): Promise<void> {
@@ -8483,7 +8573,8 @@ function openShortcuts(): void {
   void rare().then((r) => r.openKeys(MOD, __SITE__), () => {});
 }
 
-let palette: HTMLDialogElement | null = null;
+/** The search's results while they are open (centerOn places a Tink beside them). */
+let palette: HTMLElement | null = null;
 
 /** A Tink's face in the results: its picture when it has one. */
 /** A search line as a face: this thought's Tinks by their own face, others' by the line (a picture shown small, a mark for a sound, clip or file). */
@@ -8506,7 +8597,9 @@ function miniFace(box: HTMLElement, id: string): void {
   // Nothing in it plays, loads a page or takes a finger.
   for (const e of k.querySelectorAll("iframe,audio,[data-port-out],.resize-handle")) e.remove();
   for (const v of k.querySelectorAll("video")) (v.autoplay = false), (v.preload = "metadata");
+  // Not the Tink itself to anything that looks for it by its id (the list sits before the board in the page).
   k.classList.remove("selected");
+  k.removeAttribute("data-card-id");
   k.style.cssText += `;left:0;top:0;transform:scale(${Math.min(0.4, Math.max(56 / el.offsetWidth, 42 / el.offsetHeight))});transform-origin:0 0`;
   box.append(k);
 }
@@ -8517,162 +8610,175 @@ function marked(text: string, q: string): Array<string | HTMLElement> {
   return q ? text.split(re).map((t, i) => (i % 2 ? h("mark", { text: t }) : t)) : [text];
 }
 
+// ---- Search, as X's: the top bar's input (template.html #search), its results a listbox hung under it ----
+const searchBox = document.getElementById("search")!;
+const input = document.getElementById("search-input") as HTMLInputElement;
+const list = document.getElementById("palette-list")!;
+const say = document.getElementById("search-say")!;
+searchBox.prepend(clearable(input));
+let rows: Array<{ el: HTMLElement; run: () => void }> = [];
+let active = 0;
+let hits: Array<{ field: string; cardId: string; x: number; y: number; snippet: string }> = [];
+/** The words those hits answer: none are shown for other words (still being asked). */
+let hitsFor = "";
+let seq = 0;
+let timer = 0;
+
+/** Cmd K, "/", or a phone's dock: the cursor in the search (a phone's top bar becomes it first). */
 function openPalette(): void {
-  if (palette) return void palette.querySelector("input")?.focus();
-  closeFieldMenu();
-  closePopover();
-  const input = h("input", {
-    class: "palette-input",
-    type: "search",
-    placeholder: "Search this thought and your others",
-    "aria-label": "Search Tinks and thoughts",
-    autocomplete: "off",
-    role: "combobox",
-    "aria-controls": "palette-list",
-    "aria-expanded": "true",
-  });
-  const list = h("div", { class: "palette-list", id: "palette-list", role: "listbox", "aria-label": "Results" });
-  const dlg = h("dialog", { class: "fw-dialog palette", "aria-label": "Search" }, clearable(input as HTMLInputElement), list);
-  let rows: Array<{ el: HTMLElement; run: () => void }> = [];
-  let active = 0;
-  let hits: Array<{ field: string; cardId: string; x: number; y: number; snippet: string }> = [];
-  /** The words those hits answer: none are shown for other words (still being asked). */
-  let hitsFor = "";
-  let seq = 0;
-  let timer = 0;
-
-  // A face is drawn when its row comes in sight: a long list stays quick.
-  const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && (io.unobserve(e.target), miniFace(e.target as HTMLElement, (e.target as HTMLElement).dataset.id!))), { root: list });
-  /** The arrows (peek) glide to a Tink of this thought and select it, the list kept open. */
-  const setActive = (i: number, peek = false) => {
-    if (!rows.length) return;
-    active = (i + rows.length) % rows.length;
-    rows.forEach((r, j) => r.el.classList.toggle("active", j === active));
-    rows[active]!.el.scrollIntoView({ block: "nearest" });
-    input.setAttribute("aria-activedescendant", rows[active]!.el.id);
-    if (peek && rows[active]!.el.dataset.own) rows[active]!.run();
-  };
-  const go = (run: () => void) => (dlg.close(), run());
-  const addRow = (label: string, run: () => void, face: HTMLElement | null = null, sub = "", own = "") => {
-    const el = h("div", { class: "palette-row", role: "option", id: `pal-${rows.length}` }, face ?? h("span", { class: "palette-label", text: label }), sub ? h("span", { class: "palette-sub", text: sub }) : null);
-    const i = rows.length;
-    if (own) el.dataset.own = own;
-    el.addEventListener("click", () => go(run));
-    el.addEventListener("pointermove", () => active !== i && setActive(i));
-    rows.push({ el, run });
-    list.append(el);
-  };
-  /** A Tink of this thought (or of a thought inside one of its Tinks): as it looks, its words with the match marked, its kind said quietly. */
-  const tinkRow = (id: string, text: string, q: string, run: () => void, inside = "") => {
-    const c = spatialIndex.cardById.get(id);
-    const { face, el } = hitFace({ field: c ? currentField : "", cardId: id, snippet: text });
-    const mini = h("span", { class: "pal-mini", "aria-hidden": "true", "data-id": id });
-    if (c) io.observe(mini);
-    else mini.append(...el.querySelectorAll(".tk-face-p,.tk-face-m"));
-    const cmd = c && /^\s*\/([a-z]+)/i.exec(c.text)?.[1];
-    const kind = cmd ? cmd[0]!.toUpperCase() + cmd.slice(1) : FACE_KIND[face.kind] || "Tink";
-    addRow(text, run, h("span", { class: "tk-face palette-label" }, mini, h("span", { class: "tk-face-w" }, ...marked(face.words.replace(/\*\*|__|`|^#+ /g, ""), q))), inside ? `${kind} · inside ${inside}` : kind, c ? id : "");
-  };
-  const section = (title: string) => list.append(h("div", { class: "palette-section", text: title }));
-
-  const render = () => {
-    const q = input.value.trim().toLowerCase();
-    list.replaceChildren();
-    rows = [];
-    io.disconnect();
-    // Opened and empty: the Tinks changed last, as they look.
-    if (!q) {
-      const latest = [...spatialIndex.cardById.values()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).slice(0, 40);
-      if (latest.length) section("Latest");
-      for (const c of latest) tinkRow(c.id, c.text, "", () => centerOn(c.x, c.y, c.id));
-      return setActive(0);
-    }
-    const shown = hitsFor === q ? hits : [];
-    // A thought one of this thought's Tinks goes deeper into is this thought's too.
-    const deep = new Map(snapshot.doc.cards.filter((c) => c.meta?.deep).map((c) => [c.meta!.deep!, faceOf(c).words]));
-    const here = shown.filter((r) => r.field === currentField || deep.has(r.field));
-    if (here.length) {
-      section("In this thought");
-      for (const r of here) tinkRow(r.cardId, r.snippet, q, r.field === currentField ? () => centerOn(r.x, r.y, r.cardId) : () => ((pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y }), enterSpace(r.field)), deep.get(r.field));
-    }
-    // Other thoughts: by their faces (on a cloud thought, the account's), then where a Tink matches.
-    const named = __SITE__ && LIVE
-      ? (window.__tinkingChrome?.thoughts() ?? []).filter((t) => !t.here && (t.title.toLowerCase().includes(q) || (t.words ?? "").toLowerCase().includes(q))).map((t) => ({ title: t.title, run: () => location.assign(t.url), sub: "", face: null as HTMLElement | null }))
-      : (thoughtFaces ?? []).filter((t) => t.id !== currentField && matchesThought(t, q)).map((t) => ({ title: t.face.words, run: () => switchField(t.id), sub: "", face: faceEl(t.face, faceSrc(t.face), "tk-face palette-label") as HTMLElement | null }));
-    const elsewhere = shown.filter((r) => !here.includes(r)).map((r) => ({
-      title: r.snippet,
-      sub: __SITE__ && LIVE ? "" : faceById(r.field).words,
-      run: () => ((pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y }), switchField(r.field)),
-      face: hitFace(r).el as HTMLElement | null,
-    }));
-    if (named.length + elsewhere.length) {
-      section("Other thoughts");
-      for (const t of [...named.slice(0, 8), ...elsewhere]) addRow(t.title, t.run, t.face, t.sub);
-    }
-    // Nothing: said with the words, and a Tink of them offered.
-    if (!rows.length && (hitsFor === q || q.length < 2)) {
-      const words = input.value.trim();
-      list.append(h("div", { class: "menu-empty" }, h("b", { text: `Nothing matches “${words}”.` })));
-      addRow(`Make a Tink of “${words}”`, () => (newCardInView(), (studioTextarea.value = words), onStudioTextChanged()));
-    }
-    setActive(0);
-  };
-
-  const search = () => {
-    const q = input.value.trim();
-    const n = ++seq;
-    const ql = q.toLowerCase();
-    if (q.length < 2) return void ((hits = []), (hitsFor = ql), render());
-    // An older engine: this thought only.
-    const ask = engineHasUx()
-      ? transport.call({ action: "search", field: currentField, query: q, limit: 40 }).then((r) => (Array.isArray(r.results) ? (r.results as typeof hits) : []))
-      : Promise.resolve([...spatialIndex.cardById.values()].filter((c) => c.text.toLowerCase().includes(ql)).slice(0, 20).map((c) => ({ field: currentField, cardId: c.id, x: c.x, y: c.y, snippet: c.text })));
-    void ask.then((res) => {
-      if (n !== seq || palette !== dlg) return;
-      hits = res.map((r) => ({ ...r, snippet: r.snippet || "" }));
-      hitsFor = ql;
-      render();
-    }, () => {});
-  };
-
-  input.addEventListener("input", () => {
-    render();
-    window.clearTimeout(timer);
-    timer = window.setTimeout(search, 160);
-  });
-  input.addEventListener("keydown", (e) => {
-    e.stopPropagation();
-    if (e.key === "Escape") {
-      // A search input clears itself on Esc and keeps the dialog open; Esc closes here.
-      e.preventDefault();
-      dlg.close();
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      setActive(active + (e.key === "ArrowDown" ? 1 : -1), true);
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      const r = rows[active];
-      if (r) go(r.run);
-    }
-  });
-  dlg.addEventListener("close", () => {
-    io.disconnect();
-    window.clearTimeout(timer);
-    dlg.remove();
-    if (palette === dlg) palette = null;
-  });
-  dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
-  document.body.append(dlg);
-  palette = dlg;
-  render();
-  dlg.showModal();
+  if (__SITE__ && viewing) return;
+  document.documentElement.classList.add("finding");
   input.focus();
-  // The other thoughts, by their faces: the account's on a cloud thought, else this computer's.
-  if (__SITE__ && LIVE) void window.__tinkingChrome?.fetchThoughts().then(() => palette === dlg && render());
-  else void loadFaces().then(() => palette === dlg && render());
+}
+function closeSearch(): void {
+  if (!palette) return;
+  palette = null;
+  list.hidden = true;
+  // The copies of Tinks in it go too: nothing that counts the board's Tinks may find them.
+  list.replaceChildren();
+  input.setAttribute("aria-expanded", "false");
+  document.documentElement.classList.remove("finding");
+  input.blur();
 }
 
-btnSearch.addEventListener("click", openPalette);
+// A face is drawn when its row comes in sight: a long list stays quick.
+const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && (io.unobserve(e.target), miniFace(e.target as HTMLElement, (e.target as HTMLElement).dataset.id!))), { root: list });
+/** The arrows (peek) glide to a Tink of this thought and select it, the list kept open. */
+const setActive = (i: number, peek = false) => {
+  if (!rows.length) return;
+  active = (i + rows.length) % rows.length;
+  rows.forEach((r, j) => r.el.classList.toggle("active", j === active));
+  rows[active]!.el.scrollIntoView({ block: "nearest" });
+  input.setAttribute("aria-activedescendant", rows[active]!.el.id);
+  if (peek && rows[active]!.el.dataset.own) rows[active]!.run();
+};
+const go = (run: () => void) => (closeSearch(), run());
+const addRow = (label: string, run: () => void, face: HTMLElement | null = null, sub = "", own = "") => {
+  const el = h("div", { class: "palette-row", role: "option", id: `pal-${rows.length}` }, face ?? h("span", { class: "palette-label", text: label }), sub ? h("span", { class: "palette-sub", text: sub }) : null);
+  const i = rows.length;
+  if (own) el.dataset.own = own;
+  el.addEventListener("click", () => go(run));
+  el.addEventListener("pointermove", () => active !== i && setActive(i));
+  rows.push({ el, run });
+  list.append(el);
+};
+/** A Tink of this thought (or of a thought inside one of its Tinks): as it looks, its words with the match marked, its kind said quietly. */
+const tinkRow = (id: string, text: string, q: string, run: () => void, inside = "") => {
+  const c = spatialIndex.cardById.get(id);
+  const { face, el } = hitFace({ field: c ? currentField : "", cardId: id, snippet: text });
+  const mini = h("span", { class: "pal-mini", "aria-hidden": "true", "data-id": id });
+  if (c) io.observe(mini);
+  else mini.append(...el.querySelectorAll(".tk-face-p,.tk-face-m"));
+  const cmd = c && /^\s*\/([a-z]+)/i.exec(c.text)?.[1];
+  const kind = cmd ? cmd[0]!.toUpperCase() + cmd.slice(1) : FACE_KIND[face.kind] || "Tink";
+  addRow(text, run, h("span", { class: "tk-face palette-label" }, mini, h("span", { class: "tk-face-w" }, ...marked(face.words.replace(/\*\*|__|`|^#+ /g, ""), q))), inside ? `${kind} · inside ${inside}` : kind, c ? id : "");
+};
+const section = (title: string) => list.append(h("div", { class: "palette-section", text: title }));
+
+const render = () => {
+  const q = input.value.trim().toLowerCase();
+  list.replaceChildren();
+  rows = [];
+  io.disconnect();
+  // Opened and empty: the Tinks changed last, as they look.
+  if (!q) {
+    const latest = [...spatialIndex.cardById.values()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).slice(0, 40);
+    if (latest.length) section("Latest");
+    for (const c of latest) tinkRow(c.id, c.text, "", () => centerOn(c.x, c.y, c.id));
+    return setActive(0);
+  }
+  const shown = hitsFor === q ? hits : [];
+  // A thought one of this thought's Tinks goes deeper into is this thought's too.
+  const deep = new Map(snapshot.doc.cards.filter((c) => c.meta?.deep).map((c) => [c.meta!.deep!, faceOf(c).words]));
+  const here = shown.filter((r) => r.field === currentField || deep.has(r.field));
+  if (here.length) {
+    section("In this thought");
+    for (const r of here) tinkRow(r.cardId, r.snippet, q, r.field === currentField ? () => centerOn(r.x, r.y, r.cardId) : () => ((pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y }), enterSpace(r.field)), deep.get(r.field));
+  }
+  // Other thoughts: by their faces (on a cloud thought, the account's), then where a Tink matches.
+  const named = __SITE__ && LIVE
+    ? (window.__tinkingChrome?.thoughts() ?? []).filter((t) => !t.here && (t.title.toLowerCase().includes(q) || (t.words ?? "").toLowerCase().includes(q))).map((t) => ({ title: t.title, run: () => location.assign(t.url), sub: "", face: null as HTMLElement | null }))
+    : (thoughtFaces ?? []).filter((t) => t.id !== currentField && matchesThought(t, q)).map((t) => ({ title: t.face.words, run: () => switchField(t.id), sub: "", face: faceEl(t.face, faceSrc(t.face), "tk-face palette-label") as HTMLElement | null }));
+  const elsewhere = shown.filter((r) => !here.includes(r)).map((r) => ({
+    title: r.snippet,
+    sub: __SITE__ && LIVE ? "" : faceById(r.field).words,
+    run: () => ((pendingCenter = { field: r.field, cardId: r.cardId, x: r.x, y: r.y }), switchField(r.field)),
+    face: hitFace(r).el as HTMLElement | null,
+  }));
+  const others = [...named.slice(0, 8), ...elsewhere];
+  if (others.length) {
+    section("Other thoughts");
+    for (const t of others) addRow(t.title, t.run, t.face, t.sub);
+  }
+  // Nothing: said with the words, and a Tink of them offered.
+  const done = hitsFor === q || q.length < 2;
+  if (!rows.length && done) {
+    const words = input.value.trim();
+    list.append(h("div", { class: "menu-empty" }, h("b", { text: `Nothing matches “${words}”.` })));
+    addRow(`Make a Tink of “${words}”`, () => (newCardInView(), (studioTextarea.value = words), onStudioTextChanged()));
+  }
+  // The counts, said to a screen reader once the answer is in.
+  if (done) say.textContent = [here.length && `${here.length} in this thought`, others.length && `${others.length} in other thoughts`].filter(Boolean).join(", ") || "Nothing matches";
+  setActive(0);
+};
+
+const search = () => {
+  const q = input.value.trim();
+  const n = ++seq;
+  const ql = q.toLowerCase();
+  if (q.length < 2) return void ((hits = []), (hitsFor = ql), render());
+  // An older engine: this thought only.
+  const ask = engineHasUx()
+    ? transport.call({ action: "search", field: currentField, query: q, limit: 40 }).then((r) => (Array.isArray(r.results) ? (r.results as typeof hits) : []))
+    : Promise.resolve([...spatialIndex.cardById.values()].filter((c) => c.text.toLowerCase().includes(ql)).slice(0, 20).map((c) => ({ field: currentField, cardId: c.id, x: c.x, y: c.y, snippet: c.text })));
+  void ask.then((res) => {
+    if (n !== seq || !palette) return;
+    hits = res.map((r) => ({ ...r, snippet: r.snippet || "" }));
+    hitsFor = ql;
+    render();
+  }, () => {});
+};
+
+// Pressed (or reached by Tab): the results open under it, asked again for the thought open now.
+input.addEventListener("focus", () => {
+  if (palette) return;
+  closeFieldMenu();
+  closePopover();
+  palette = list;
+  list.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+  document.documentElement.classList.add("finding");
+  hitsFor = "";
+  render();
+  search();
+  // The other thoughts, by their faces: the account's on a cloud thought, else this computer's.
+  if (__SITE__ && LIVE) void window.__tinkingChrome?.fetchThoughts().then(() => palette && render());
+  else void loadFaces().then(() => palette && render());
+});
+input.addEventListener("input", () => {
+  render();
+  window.clearTimeout(timer);
+  timer = window.setTimeout(search, 160);
+});
+input.addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (e.key === "Escape") {
+    // A search input clears itself on Esc (kit.ts clearable); empty, Esc closes, the view kept.
+    e.preventDefault();
+    closeSearch();
+  } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    setActive(active + (e.key === "ArrowDown" ? 1 : -1), true);
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    const r = rows[active];
+    if (r) go(r.run);
+  }
+});
+// A row pressed keeps the cursor (and a phone's keyboard) in the input; a press anywhere else closes, the view kept.
+list.addEventListener("pointerdown", (e) => e.preventDefault());
+for (const t of ["pointerdown", "focusin"]) document.addEventListener(t, (e) => searchBox.contains(e.target as Node) || closeSearch(), true);
+searchBox.querySelector(".srch-cancel")!.addEventListener("click", closeSearch);
 
 // ---- A phone's dock (phone-dock.ts): what it reads and what its buttons do ----
 if (!(__SITE__ && viewing)) {
@@ -8791,6 +8897,7 @@ if (!(__SITE__ && viewing)) {
             ...(owner && anchorIdOf(snapshot.doc) !== card.id ? [row("Make this the anchor", () => makeAnchor(card))] : []),
             ...(sourceOpen(card) ? [row("Open where it came from", sourceOpen(card)!)] : []),
             kr(card.locked ? "Unlock" : "Lock", "L", () => setLock(card)),
+            ...(__SITE__ && LIVE && coarse() && !card.boxId ? [row("Put in a box", phoneBox)] : []),
             ...(__SITE__ && LIVE ? window.__tinkingChrome?.storyRow?.(close, card.id) ?? [] : []),
             row("Add a file or link", () => (coarse() ? chooseFiles((f) => filesChosen(f, card.id)) : openMediaDialog(card.id))),
             ...(dock?.multi() || !coarse() ? [] : [row("Select more", () => dock?.setMulti(true))]),
@@ -8829,6 +8936,7 @@ if (!(__SITE__ && viewing)) {
         ...(phone ? [again] : []),
         row("Tidy", () => void runTidy(false)),
         ...(phone ? [row("Fit everything", () => fitAll(true))] : []),
+        ...(__SITE__ && LIVE && phone && selectedCardIds.size > 1 ? [row(`Put ${selectedCardIds.size} Tinks in a box`, phoneBox)] : []),
         ...(__SITE__ ? [] : [row(paused ? "Resume automatic runs" : "Pause automatic runs", toggleAutoRun)]),
         ...(proposalsWaiting && !(__SITE__ && LIVE && liveInfo.role === "collab") ? [row("Adopt all", adoptAll)] : []),
         ...(stepsWaiting ? [row(`Send ${stepsWaiting} step${stepsWaiting === 1 ? "" : "s"} to agent`, sendSteps)] : []),
@@ -8850,7 +8958,8 @@ if (!(__SITE__ && viewing)) {
     act(what, ids, at) {
       const one = ids[0] ?? "";
       // Create pressed again while its Tink is written: put away as a tap outside does (words become the Tink).
-      if (what === "create") studioIsNewDraft ? closeStudio(true) : newCardInView();
+      // On a phone on tinking.app the kind sheets (/assets/make.js) are fetched as Create opens, so a kind opens in the same tap.
+      if (what === "create") studioIsNewDraft ? closeStudio(true) : (newCardInView(), __SITE__ && LIVE && coarse() && makeApi(() => {}, ""));
       else if (what === "runAll") runAll();
       else if (what === "undo") undo();
       else if (what === "redo") redo();
@@ -8868,6 +8977,11 @@ if (!(__SITE__ && viewing)) {
       else if (what === "reverse") reverseSelectedWire();
       else if (what === "clear") (selectedCardIds.clear(), renderAll());
       else if (what === "select") (selectOnly(one), renderAll());
+      else if (what === "wireMenu") {
+        // Selected first, then pressed again: Wire settings at the pointer.
+        if (selectedWireId !== one) renderHandlers.onSelectWire?.(one, +ids[1]!, +ids[2]!);
+        renderHandlers.onSelectWire?.(one, +ids[1]!, +ids[2]!);
+      }
       else if (what === "copy") copyTinkLink(one);
       else if (what === "dup") {
         const c = spatialIndex.cardById.get(one);
@@ -8886,6 +9000,11 @@ if (!(__SITE__ && viewing)) {
     kind(k) {
       if (!studioOpen || !studioIsNewDraft) return;
       const words = studioTextarea.value.trim();
+      if (__SITE__ && LIVE && coarse() && (k === "more" || k === "button")) {
+        closeStudio(false);
+        storeDraft(draftKey(null), null);
+        return makeApi((m) => m[k === "more" ? "kinds" : "button"](siteMake, words));
+      }
       if (k === "more") {
         // Every other kind is a command: the slash menu, the words kept after it.
         if (!words.startsWith("/")) studioTextarea.value = `/${words ? ` ${words}` : ""}`;

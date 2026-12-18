@@ -517,7 +517,10 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   viewport.addEventListener("contextmenu", (e) => {
     if (q.matches) return e.preventDefault();
     const t = e.target as HTMLElement;
-    if (app.state().studio || t.closest("textarea, input, a, [contenteditable], [data-wire-id], .field-box") || !getSelection()?.isCollapsed) return;
+    if (app.state().studio || t.closest("textarea, input, a, [contenteditable], .field-box") || !getSelection()?.isCollapsed) return;
+    // A wire's menu is its settings (what a second press on it opens).
+    const wire = t.closest("[data-wire-id]")?.getAttribute("data-wire-id");
+    if (wire) return e.preventDefault(), app.act("wireMenu", [wire, String(e.clientX), String(e.clientY)]);
     const card = t.closest<HTMLElement>(".field-card")?.dataset.cardId;
     e.preventDefault();
     if (card) app.act("select", [card]);

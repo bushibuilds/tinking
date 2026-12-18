@@ -328,21 +328,30 @@ describe("0.20.1's fixes, in a browser", { skip: BROWSER ? false : "no Chromium-
     for (const [w, h, phone] of [SIZES[0], SIZES[1]]) {
       await openApp(w, h, "notes", { phone });
       const press = (p: Pt) => (phone ? tap(p) : click(p));
-      // The search (a phone's is the dock's, DESIGN-17 section 4).
-      await press(phone ? await spotText("#phone-dock", "Search") : await spot("#btn-search"));
-      await until(`!!document.querySelector("dialog.palette[open]")`, "the search");
-      assert.equal(await js(`document.querySelector(".palette .srch-x").hidden`), true, "no ✕ while empty");
+      // The search (a phone's is the dock's, DESIGN-17 section 4; a desk's an input in the top bar).
+      await press(phone ? await spotText("#phone-dock", "Search") : await spot("#search-input"));
+      await until(`document.activeElement?.id === "search-input" && document.getElementById("palette-list").getClientRects().length > 0`, "the search");
+      assert.equal(await js(`document.querySelector("#search .srch-x").hidden`), true, "no ✕ while empty");
       await send("Input.insertText", { text: "alpha" });
-      await until(`!document.querySelector(".palette .srch-x").hidden`, "the ✕");
-      const x = await js<number[]>(`(() => { const r = document.querySelector(".palette .srch-x").getBoundingClientRect(); return [r.width, r.height]; })()`);
+      await until(`!document.querySelector("#search .srch-x").hidden`, "the ✕");
+      const x = await js<number[]>(`(() => { const r = document.querySelector("#search .srch-x").getBoundingClientRect(); return [r.width, r.height]; })()`);
       assert.ok(x[0]! >= 44 && x[1]! >= 44, `a 44px target (${x})`);
-      await press(await spot(".palette .srch-x"));
-      assert.deepEqual(await js(`[document.querySelector(".palette-input").value, document.activeElement.className]`), ["", "palette-input"], "empty, the focus kept");
+      await press(await spot("#search .srch-x"));
+      assert.deepEqual(await js(`[document.getElementById("search-input").value, document.activeElement.id]`), ["", "search-input"], "empty, the focus kept");
       await send("Input.insertText", { text: "be" });
       await escape();
-      assert.deepEqual(await js(`[!!document.querySelector("dialog.palette[open]"), document.querySelector(".palette-input").value]`), [true, ""], "Escape clears first");
+      assert.deepEqual(await js(`[document.getElementById("palette-list").getClientRects().length > 0, document.getElementById("search-input").value]`), [true, ""], "Escape clears first");
       await escape();
-      assert.equal(await js(`!!document.querySelector("dialog.palette[open]")`), false, "then closes");
+      assert.equal(await js(`document.getElementById("palette-list").getClientRects().length`), 0, "then closes");
+      if (phone) {
+        // A phone's Cancel, beside the input, closes it too, at finger size; the top bar comes back.
+        await press(await spotText("#phone-dock", "Search"));
+        await until(`document.activeElement?.id === "search-input"`, "the search again");
+        const c = await js<number[]>(`(() => { const r = document.querySelector("#search .srch-cancel").getBoundingClientRect(); return [r.width, r.height]; })()`);
+        assert.ok(c[0]! >= 44 && c[1]! >= 44, `Cancel is a 44px target (${c})`);
+        await press(await spot("#search .srch-cancel"));
+        assert.deepEqual(await js(`[document.getElementById("search").getClientRects().length, document.getElementById("btn-field").getClientRects().length > 0]`), [0, true], "Cancel closes it; the bar is back");
+      }
       // Re-tink a Tink here (Pull until R3): Create, then Re-tink (DESIGN-17 section 4: the Create row makes Tinks).
       await press(await spotText("#phone-dock", "Create"));
       await press(await spotText("#phone-types", "Re-tink"));

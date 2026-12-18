@@ -464,7 +464,7 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
     }
     // Search: an old title still finds its thought, shown by its face.
     await openBrowserThoughts(1280, 800);
-    await press(await spot("#btn-search"));
+    await press(await spot("#search-input"));
     await send("Input.insertText", { text: "old moth" });
     await until(`[...document.querySelectorAll(".palette-row")].some((r) => r.textContent.includes("ascetic user interfaces"))`, "the old title finds the face");
     assert.equal(await js(`[...document.querySelectorAll(".palette-row")].some((r) => r.textContent.includes("Old moth name"))`), false, "the title is not shown");
@@ -831,6 +831,23 @@ describe("R3 in the app", { skip: BROWSER ? false : "no Chromium-family browser 
     await js(`${card("r")}.querySelector(".fw-prov-chip").click()`);
     await until(`window.__retink?.view === "paths"`, "the paths");
     assert.deepEqual(await js(`window.__retink`), { handle: "tink", field: "notes", cardId: "r", opener: true, view: "paths" });
+    // Go deeper's first Tink: a thought's anchor copied from its owner's own Tink says nothing of where it came from;
+    // the same copy anywhere else still says it.
+    await key("Escape", "Escape", 27);
+    const own = { originHandle: "tink", originField: "older", originCardId: "x1", forkedFromHandle: "tink", forkedFromField: "older" };
+    const sync = async (body: Record<string, unknown>, rev: number) => {
+      const r = (await handlePageRequest(store, "app_sync", { field: "notes", ...body }, { dataDir })) as { structuredContent: unknown };
+      for (const k of socks) tell(k, { t: "snap", rev, snapshot: r.structuredContent });
+    };
+    await sync({ action: "put_card", card: note("o1", 1000, 600, "Deeper, as its first Tink", { meta: { provenance: own } }) }, 91);
+    await sync({ action: "put_card", card: note("o2", 1300, 600, "A copy of one's own Tink", { meta: { provenance: own } }) }, 92);
+    await sync({ action: "set_anchor", cardId: "o1" }, 93);
+    await until(`!!${card("o2")}?.querySelector(".fw-prov-chip") && ${card("o1")}?.classList.contains("is-anchor")`, "the own copies, one the anchor");
+    assert.equal(await js(`${card("o2")}.querySelector(".fw-prov-chip").textContent`), "Re-tinked from @tink", "a copy of one's own elsewhere says so");
+    assert.equal(await js(`!!${card("o1")}.querySelector(".fw-prov-chip")`), false, "the anchor copied from the owner's own (Go deeper): no Re-tinked from");
+    await sync({ action: "set_anchor" }, 94);
+    await sync({ action: "delete_card", cardId: "o1" }, 95);
+    await sync({ action: "delete_card", cardId: "o2" }, 96);
     assert.deepEqual(errors, [], "no page errors");
   });
 

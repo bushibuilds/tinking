@@ -5,7 +5,7 @@ import { buildAppleNoteCardText, htmlToAppleNoteMarkdown, parseIcloudNoteUrl, ty
 import type { FieldBackdrop } from "../types.js";
 import { clearable, h } from "./kit.js";
 
-const CSS = `dialog.palette.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}
+const CSS = `dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}
 .keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}
 .keys-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 24px}
 .keys-g h3{grid-column:1/-1;margin:6px 0 4px;font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}
@@ -37,7 +37,7 @@ export function openKeys(mod: string, site: boolean): void {
   const r = (what: string, keys: string) => h("div", { class: "keys-r" }, h("span", { text: what }), h("kbd", { text: keys }));
   const g = (title: string, rows: Array<[string, string]>, cls = "keys-g") => h("div", { class: cls }, h("h3", { text: title }), ...rows.map(([a, b]) => r(a, b)));
   const done = h("button", { type: "button", class: "btn", text: "Done" });
-  const dlg = h("dialog", { class: "fw-dialog palette shortcuts", "aria-labelledby": "keys-t" },
+  const dlg = h("dialog", { class: "fw-dialog shortcuts", "aria-labelledby": "keys-t" },
     h("div", { class: "dialog-head" }, h("span", { id: "keys-t", text: "Keyboard shortcuts" }), done),
     h("p", { class: "keys-note", text: "Every menu shows its key on the right. Right-click a Tink for its menu." }),
     g("A selected Tink", [
@@ -53,14 +53,14 @@ export function openKeys(mod: string, site: boolean): void {
         ["Save the Tink you are editing", `${mod} Enter`], ["Close without losing the draft", "Esc"],
       ]),
       g("Find and move", [
-        ["Search", `${mod} K`], ["Add a Tink to the selection", "Shift click"], ["Select an area", "Shift drag"],
+        ["Search this thought and your others", `${mod} K or /`], ["Add a Tink to the selection", "Shift click"], ["Select an area", "Shift drag"],
         ["Connect Tinks", "W"], ["Fit everything in view", "F"], ["Pan around", "Space + drag"],
         ["Zoom in, out, 100%", `${mod} + / ${mod} − / ${mod} 0`], ["Move a selected drawing, or a Tink being placed", "Arrows (Shift: further)"],
       ]),
       g("Fix", [
         ["Undo", `${mod} Z`], ["Redo", mod === "⌘" ? "⌘ Shift Z" : "Ctrl Shift Z or Ctrl Y"], ["Delete the selection", "Delete"],
         ["Lock or unlock the selected Tink", "L"], ["Tidy spacing", "Shift T"], ["Lay everything out again", "Shift Alt T"],
-        ["Reverse the selected wire", "R"], [site ? "The menu, or leave a terminal" : "Leave a terminal", `${mod} .`], ["These shortcuts", "?"],
+        ["A selected wire, pressed again: its settings", "Click"], ["Reverse the selected wire", "R"], [site ? "The menu, or leave a terminal" : "Leave a terminal", `${mod} .`], ["These shortcuts", "?"],
       ]),
     ));
   done.addEventListener("click", () => dlg.close());

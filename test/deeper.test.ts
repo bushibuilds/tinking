@@ -263,8 +263,8 @@ describe("every Tink is a Tink: the anchor, Go deeper and Open, in a browser", {
     assert.ok((await js<string[]>(MENU_ROWS)).includes("Make this the anchor"), "its More › has Make this the anchor");
     await noFieldWord("a Tink's menu");
     await away();
-    await press(await spot("#btn-search"));
-    await until(`!!document.querySelector("#palette-input, .palette input, input[type=search]")`, "Search");
+    await press(await spot("#search-input"));
+    await until(`document.activeElement?.id === "search-input"`, "Search");
     await noFieldWord("Search");
     await js(`document.activeElement && document.activeElement.blur()`);
     await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });

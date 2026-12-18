@@ -670,7 +670,6 @@ html.tks-on :is(#pill-top-left,#pill-top-right,#pill-bottom-left,#pill-bottom-ri
 :root[data-theme=dark] .cs-chip[data-vis=public]{--cs-bg:rgba(255,46,76,.18);--cs-ink:#fda4af}
 .cs-chip:hover{filter:brightness(1.08)}
 html.phone #cloud-status .btn{height:44px;min-height:44px}
-html.phone #pill-top-left:has(#cloud-status:not(:empty)) #btn-search{display:none}
 @media (max-width:360px){html.phone .cs-chip{width:44px;padding:0;justify-content:center}html.phone .cs-chip span{display:none}}
 dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
 .menu>.menu-list{flex-shrink:0;max-height:min(300px,35vh)}
