@@ -1,5 +1,0 @@
-route,latency_ms,errors,owner
-/api/unfurl,385,14,media
-/api/upload,92,1,storage
-/api/sync,48,0,canvas
-/api/presence,295,9,collab

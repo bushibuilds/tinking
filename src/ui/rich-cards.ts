@@ -314,7 +314,7 @@ export function renderAudioWaveformSegment(
 
   const waveWrap = document.createElement("div");
   waveWrap.className = "fw-wave-bars";
-  waveWrap.title = "Tap or click the waveform to seek";
+  waveWrap.title = "Seek";
   const barEls: HTMLElement[] = [];
   for (let i = 0; i < bars.length; i++) {
     const b = document.createElement("span");
@@ -460,7 +460,7 @@ export function renderAudioWaveformSegment(
       const addBtn = document.createElement("button");
       addBtn.type = "button";
       addBtn.className = "fw-audio-tr-add";
-      addBtn.textContent = "+ Add transcript (so wired AI Tinks can read this audio)";
+      addBtn.textContent = "+ Add transcript";
       addBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         openTranscriptEditor("");
@@ -474,7 +474,7 @@ export function renderAudioWaveformSegment(
     const ta = document.createElement("textarea");
     ta.className = "fw-audio-tr-input";
     ta.rows = 3;
-    ta.placeholder = "Type or paste transcript for AI Tinks to read…";
+    ta.placeholder = "Transcript…";
     ta.value = initial;
     ta.addEventListener("keydown", (ev) => {
       ev.stopPropagation();

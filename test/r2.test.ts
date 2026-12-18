@@ -82,7 +82,7 @@ const state = {
   asked: [] as string[],
 };
 /** What the service refuses on a live thought, as its own words (live-core.js FIELD_LIST, SAY.notHere). */
-const NOT_HERE = new Set(["create_field", "duplicate_field", "delete_field", "import_field", "import_published", "seed_demo", "load_demo", "restore_hello", "field_faces", "retink_card", "list_apple_notes", "get_apple_note"]);
+const NOT_HERE = new Set(["create_field", "duplicate_field", "delete_field", "import_field", "import_published", "field_faces", "retink_card", "list_apple_notes", "get_apple_note"]);
 const socks = new Set<Duplex>();
 let store: FieldStore;
 let dataDir = "";

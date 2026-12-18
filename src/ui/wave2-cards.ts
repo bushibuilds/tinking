@@ -408,7 +408,7 @@ export function renderFieldPortalSegment(
   const wrap = document.createElement("div");
   wrap.className = "fw-media fw-portal-card";
   wrap.dataset.portalTarget = targetField;
-  wrap.title = `Double-click or press Step through to open "${preview?.title || targetField}"`;
+  wrap.title = `Open "${preview?.title || targetField}"`;
 
   const title = preview?.title || targetField;
   const stats = preview?.line ? preview.line : preview?.notShared

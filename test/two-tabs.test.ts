@@ -17,7 +17,7 @@ type Engine = ReturnType<typeof CreateEngine>;
 let tabCount = 0;
 
 /** A new tab: its own engine module instance, over the shared stand-in IndexedDB. */
-async function openTab(storeName: string, opts: { hello?: string } = {}): Promise<Engine> {
+async function openTab(storeName: string, opts: NonNullable<Parameters<typeof CreateEngine>[0]> = {}): Promise<Engine> {
   const url = new URL(`./support/tab-engine.mjs?tab=${++tabCount}`, import.meta.url).href;
   const mod = (await import(url)) as { createBrowserEngine: typeof CreateEngine };
   const engine = mod.createBrowserEngine({ storeName, dataDir: "/tinking", ...opts });
@@ -103,16 +103,42 @@ describe("when the browser does not keep the work", { skip: BROWSER_ONLY }, () =
   it("opens in memory when IndexedDB is refused, and works", async () => {
     fakeIdbControl.failOpen = true;
     try {
-      const a = await openTab("two-tabs-4", { hello: JSON.stringify({ version: 1, name: "hello", title: "Hello", cards: [{ id: "n", text: "Hi", x: 0, y: 0 }] }) });
+      const a = await openTab("two-tabs-4");
       const seen: StorageStatus[] = [];
       a.onStorageStatus!((s) => seen.push(s));
       assert.deepEqual(seen, ["memory-only"]);
       assert.equal(a.persistence(), null);
-      assert.equal(a.defaultField(null), "hello");
-      await sync(a, { action: "put_card", field: "hello", card: { id: "m", text: "Mine" } });
-      assert.deepEqual(await texts(a, "hello"), ["Hi", "Mine"]);
+      assert.equal(a.defaultField(null), "main");
+      await sync(a, { action: "put_card", field: "main", card: { id: "m", text: "Mine" } });
+      assert.deepEqual(await texts(a, "main"), ["Mine"]);
     } finally {
       fakeIdbControl.failOpen = false;
     }
   });
 });
+
+describe("a fresh browser (no training)", { skip: BROWSER_ONLY }, () => {
+  it("keeps no thought and seeds none: it opens on one empty, untitled thought with no words in it", async () => {
+    const seen: string[][] = [];
+    const a = await openTab("fresh-1", { leave: (docs) => (seen.push(docs.map((d) => d.id)), false) });
+    assert.deepEqual(seen, [[]], "nothing was there before the page asked");
+    assert.deepEqual(a.fields!(), [], "nothing was seeded");
+    const field = a.defaultField(null);
+    assert.equal(field, "main");
+    const snap = await sync(a, { action: "get", field });
+    assert.equal(snap.doc.cards.length, 0, "no Tinks");
+    assert.equal(snap.doc.boxes.length, 0, "no boxes");
+    assert.equal(snap.doc.wires.length, 0, "no wires");
+    assert.equal(snap.doc.strokes?.length ?? 0, 0, "no ink");
+    assert.equal(snap.fieldTitles?.[field] ?? null, null, "no title");
+  });
+
+  it("refuses the old first-visit and demo actions", async () => {
+    const a = await openTab("fresh-2");
+    for (const action of ["restore_hello", "seed_demo", "load_demo"]) {
+      await assert.rejects(sync(a, { action, field: "main" }), /Unknown app_sync action/, action);
+    }
+    assert.deepEqual(a.fields!(), [], "nothing was made");
+  });
+});
+

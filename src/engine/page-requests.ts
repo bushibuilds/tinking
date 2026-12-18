@@ -28,8 +28,6 @@ export const ASSET_ID = /^([0-9a-f]{10})-([A-Za-z0-9_-][A-Za-z0-9._-]{0,99})$/;
 
 export interface PageRequestOptions {
   dataDir: string;
-  /** restore_hello: a fresh hello Field; its id. */
-  seedHello?: () => Promise<string>;
   /** app_upload_asset with no base64Data: the file's bytes, already kept elsewhere under `assetId`. */
   bytesOf?: (assetId: string) => Promise<Uint8Array | null>;
 }
@@ -39,11 +37,6 @@ export async function handlePageRequest(store: FieldStore, tool: string, body: R
   const snap = (f: string) => enrichWithRuntime(store, f);
   switch (tool) {
     case "app_sync": {
-      if (body.action === "restore_hello") {
-        if (!opts.seedHello) throw new Error("No hello Field here.");
-        const id = await opts.seedHello();
-        return { structuredContent: { ...snap(id), field: id } };
-      }
       const result = await handleAppSync(store, body as unknown as AppSyncRequest, { cwd: "/" });
       return { structuredContent: result };
     }

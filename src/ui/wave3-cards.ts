@@ -715,7 +715,7 @@ export function renderMapSegment(
   } else {
     const addrBox = document.createElement("div");
     addrBox.className = "fw-map-address";
-    addrBox.innerHTML = `<div class="fw-map-pin-art" aria-hidden="true">🗺️</div><div><div style="font-weight:700;font-size:13px">${esc(map.label)}</div><div style="font-size:11px;color:var(--text-muted)">Click Open ↗ to view interactive directions</div></div>`;
+    addrBox.innerHTML = `<div class="fw-map-pin-art" aria-hidden="true">🗺️</div><div><div style="font-weight:700;font-size:13px">${esc(map.label)}</div></div>`;
     wrap.appendChild(addrBox);
   }
 

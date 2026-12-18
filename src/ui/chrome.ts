@@ -919,6 +919,7 @@ function movable(): Array<{ field: string; tinks: number }> {
   const moved = read<Where>(MOVED, {}), kept = read<Where>(KEPT, {});
   const out: Array<{ field: string; tinks: number }> = [];
   for (const field of k.engine.fields?.() ?? []) {
+    // "hello": the old first-visit thought some browsers still keep; it never goes into an account.
     if (field === "hello" || moved[field] || kept[field]) continue;
     const d = docOf(field);
     if (d && (d.cards.length || d.boxes.length || d.strokes?.length)) out.push({ field, tinks: d.cards.length });

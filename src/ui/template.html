@@ -389,7 +389,6 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .chat-transcript{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:14px 18px;user-select:text;cursor:text;display:flex;flex-direction:column;gap:14px}
 .chat-empty{margin:auto 0;padding:8px 10px;min-height:0;overflow:hidden;text-align:center;color:var(--text-secondary);display:flex;flex-direction:column;align-items:center;gap:6px}
 .chat-empty-meta{font-family:var(--font-mono);font-size:11px;color:var(--text-muted)}
-.chat-empty-hint{font-size:13px;max-width:34ch;line-height:1.5}
 .chat-turn-user{align-self:flex-end;max-width:88%;background:rgba(26,25,23,0.055);border:1px solid var(--border-subtle);border-radius:10px;padding:8px 12px;font-size:13.5px;line-height:1.52;white-space:pre-wrap;word-break:break-word;color:var(--text-primary)}
 :root[data-theme="dark"] .chat-turn-user{background:rgba(255,255,255,0.07)}
 .chat-turn-assistant{max-width:min(92ch,100%);width:100%;font-size:14px;line-height:1.65;letter-spacing:-0.006em;color:var(--text-primary);word-break:break-word}
@@ -1156,7 +1155,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <!-- Zoom -->
 <div id="pill-bottom-right" class="corner-pill" role="toolbar" aria-label="Zoom">
 <button id="btn-zoom-out" class="btn" type="button" aria-label="Zoom out" title="Zoom out">−</button>
-<button id="zoom-readout" class="zoom-readout" type="button" aria-label="Reset zoom to 100%" title="Click to reset zoom to 100% (⌘0)">100%</button>
+<button id="zoom-readout" class="zoom-readout" type="button" aria-label="Reset zoom to 100%" title="Reset zoom to 100% (⌘0)">100%</button>
 <button id="btn-zoom-in" class="btn" type="button" aria-label="Zoom in" title="Zoom in">+</button>
 <button id="btn-fit" class="btn" type="button" title="Fit everything in view (F)">Fit</button>
 </div>
@@ -1182,7 +1181,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <select id="studio-model-select" class="agent-picker-select" aria-label="Model"></select>
 <select id="studio-effort-select" class="agent-picker-select" aria-label="Effort"></select>
 </div>
-<textarea id="studio-textarea" aria-label="Tink text" aria-describedby="studio-hint" placeholder="Write a Tink (or type / for commands)"></textarea>
+<textarea id="studio-textarea" aria-label="Tink text" aria-describedby="studio-hint" placeholder="Write a Tink…"></textarea>
 <div id="studio-hint" class="studio-hint" aria-live="polite"></div>
 <div class="studio-footer">
 <button id="studio-delete" class="btn danger" type="button">Delete</button>
@@ -1235,7 +1234,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <button id="media-apple-notes-btn" class="btn" type="button">Apple Notes</button>
 <button id="media-voice-btn" class="btn" type="button">Voice note</button>
 </div>
-<span style="font-size:11.5px;color:var(--text-muted)">Pictures, video, sound, PDFs, documents, tables. Or drop them anywhere, or paste.</span>
+<span style="font-size:11.5px;color:var(--text-muted)">Pictures, video, sound, PDFs, documents, tables.</span>
 </div>
 </div>
 <div class="dialog-section">

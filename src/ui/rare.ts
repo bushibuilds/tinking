@@ -12,7 +12,7 @@ const CSS = `dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-
 .keys-r{display:flex;align-items:center;gap:10px;min-height:28px;font:500 12.5px var(--font-mono);color:var(--ink-soft)}
 .keys-top .keys-r{min-height:38px;font-size:14px;color:var(--ink)}
 .keys-r kbd{margin-left:auto;white-space:nowrap;font:500 11px var(--font-mono);color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:1px 6px}
-.keys-note,.menu-note{font:500 12px var(--font-mono);color:var(--text-muted)}
+.menu-note{font:500 12px var(--font-mono);color:var(--text-muted)}
 .menu-backdrop{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px}
 .backdrop-swatches{display:grid;grid-template-columns:repeat(7,22px);gap:6px}
 .backdrop-swatch{width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--border-strong);cursor:pointer;background:var(--bg-canvas)}
@@ -39,7 +39,6 @@ export function openKeys(mod: string, site: boolean): void {
   const done = h("button", { type: "button", class: "btn", text: "Done" });
   const dlg = h("dialog", { class: "fw-dialog shortcuts", "aria-labelledby": "keys-t" },
     h("div", { class: "dialog-head" }, h("span", { id: "keys-t", text: "Keyboard shortcuts" }), done),
-    h("p", { class: "keys-note", text: "Every menu shows its key on the right. Right-click a Tink for its menu." }),
     g("A selected Tink", [
       ["Re-tink", "R"], ["Go deeper", "G"],
       ["Wire it to another", "W"], ["Style", "S"],
@@ -357,14 +356,14 @@ export function openAppleNotes(a: AppleApi, editCardId: string | null = null, sp
   const pasteTitle = h("input", {
     type: "text",
     class: "dialog-input",
-    placeholder: "Note title (optional — auto-detected from first line or iCloud link)",
+    placeholder: "Note title (optional)",
     "aria-label": "Apple Note title",
   }) as HTMLInputElement;
 
   const pasteArea = h("textarea", {
     class: "dialog-input fw-anote-paste-area",
     rows: "5",
-    placeholder: "Paste directly from Apple Notes (preserves headings, checklists & tables) or paste an icloud.com/notes/... link",
+    placeholder: "Apple Note text or icloud.com/notes link",
     "aria-label": "Paste Apple Note content or iCloud Note link",
   }) as HTMLTextAreaElement;
 

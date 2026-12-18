@@ -35,6 +35,11 @@ const FIELDS: Record<string, unknown> = {
     cards: [note("a", 0, 0, "Alpha note\nThe stage is set here."), note("b", 320, 0, "Beta note"), note("c", 0, 170, "Gamma note\nA thought worth going into.")],
     boxes: [], wires: [],
   },
+  ask: {
+    published: 1, name: "ask", title: "Ask",
+    cards: [note("q", 0, 0, "/ai Say what this is")],
+    boxes: [], wires: [],
+  },
 };
 
 function serve(siteDir: string) {
@@ -166,10 +171,10 @@ async function openApp(width: number, height: number, slug: string | null, { asP
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }] });
   await send("Storage.clearDataForOrigin", { origin: ORIGIN, storageTypes: "all" });
   if (dark) await send("Page.addScriptToEvaluateOnNewDocument", { source: `try{localStorage.setItem("tinking:theme","dark")}catch(e){}` });
-  // The hello thought by its name: the bare /app/ of a browser that keeps nothing goes to the Collective (audit of 0.27.0).
-  await send("Page.navigate", { url: slug ? `${ORIGIN}/app/#import=@tink/${slug}` : `${ORIGIN}/app/?field=hello` });
-  const count = slug ? (FIELDS[slug] as { cards: unknown[] }).cards.length : 13;
-  await until(`document.querySelectorAll(".field-card").length === ${count}`, `the ${slug ?? "hello"} thought`);
+  // No slug: a fresh browser's one empty thought, by its name (the bare /app/ of a browser that keeps nothing goes to the Collective, audit of 0.27.0).
+  await send("Page.navigate", { url: slug ? `${ORIGIN}/app/#import=@tink/${slug}` : `${ORIGIN}/app/?field=main` });
+  const count = slug ? (FIELDS[slug] as { cards: unknown[] }).cards.length : 0;
+  await until(`document.querySelectorAll(".field-card").length === ${count} && !!document.querySelector("#btn-field span")?.textContent`, `the ${slug ?? "empty"} thought`);
   await sleep(500);
 }
 /** Opens a Tink's menu: a desk's right click on it, a phone's ⋯ over it; `rare` opens its More ›. */
@@ -243,10 +248,37 @@ describe("every Tink is a Tink: the anchor, Go deeper and Open, in a browser", {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it("1. no \"Field\" is shown: hello, its menus, a Tink's menu, Search, and a new empty thought", async () => {
+  it("0. a fresh browser opens on one empty thought, with no words in it and nothing that teaches, at 390 by touch and at 1440", async () => {
+    for (const [w, h, asPhone] of [[390, 844, true], [1440, 900, false]] as const) {
+      await openApp(w, h, null, { asPhone });
+      await sleep(600);
+      const at = `${w}x${h}`;
+      assert.equal(await heading(), "Empty thought", at);
+      const seen = await js<{ cards: number; boxes: string; inkKids: number; toast: string; phoneHint: string; studioHint: string; words: string }>(`(() => ({
+        cards: document.querySelectorAll(".field-card").length,
+        boxes: document.getElementById("box-layer").innerText.trim(),
+        inkKids: document.getElementById("ink-layer").childElementCount,
+        toast: document.getElementById("toast").classList.contains("show") ? document.getElementById("toast").textContent : "",
+        phoneHint: (() => { const e = document.getElementById("phone-hint"); return e && !e.hidden && e.offsetWidth ? e.textContent : ""; })(),
+        studioHint: document.getElementById("studio-hint").textContent,
+        words: document.body.innerText,
+      }))()`);
+      assert.equal(seen.cards, 0, `${at}: no Tinks`);
+      assert.equal(seen.boxes, "", `${at}: no boxes`);
+      assert.equal(seen.inkKids, 0, `${at}: no ink`);
+      assert.equal(seen.toast, "", `${at}: no toast`);
+      assert.equal(seen.phoneHint, "", `${at}: no line over the dock`);
+      assert.equal(seen.studioHint, "", `${at}: no editor hint`);
+      assert.doesNotMatch(seen.words, /hello|double-click|tap to|drag to|try it|start by|got it|how it works|demo/i, `${at}: nothing teaches`);
+    }
+    assert.deepEqual(errors, [], "no page errors");
+  });
+
+  it("1. no \"Field\" is shown: a fresh browser's empty thought, its menus, a Tink's menu, Search, and a new empty thought", async () => {
     await openApp(1280, 800, null);
-    assert.equal(await heading(), "Hello. This is a thought.", "the hello thought's anchor is its heading");
-    await noFieldWord("hello");
+    assert.equal(await heading(), "Empty thought", "a fresh browser opens on one empty thought");
+    await noFieldWord("the first empty thought");
+    await openApp(1280, 800, "notes");
     await press(await spot("#btn-field"));
     await until(`document.getElementById("btn-field").getAttribute("aria-expanded") === "true"`, "the menu of the thought");
     assert.equal((await js<string[]>(MENU_ROWS)).includes("Rename"), false, "a thought is known by its face: no Rename (R3)");
@@ -257,7 +289,7 @@ describe("every Tink is a Tink: the anchor, Go deeper and Open, in a browser", {
     await until(`!!document.querySelector("body > .menu")`, "More");
     await noFieldWord("More");
     await away();
-    const rows = await tinkMenu("Where this lives");
+    const rows = await tinkMenu("Beta note");
     assert.ok(rows.includes("Go deeper"), `a Tink's menu: ${rows}`);
     await pick("More ›");
     assert.ok((await js<string[]>(MENU_ROWS)).includes("Make this the anchor"), "its More › has Make this the anchor");
@@ -287,19 +319,18 @@ describe("every Tink is a Tink: the anchor, Go deeper and Open, in a browser", {
     await send("Storage.clearDataForOrigin", { origin: ORIGIN, storageTypes: "all" });
     await send("Page.navigate", { url: `${ORIGIN}/app/` });
     await until(`location.pathname === "/"`, "the Collective");
-    // Only the hello thought, as it came: the same.
-    await send("Page.navigate", { url: `${ORIGIN}/app/?field=hello` });
-    await until(`document.querySelectorAll(".field-card").length === 13`, "hello by its name");
+    // Only an empty thought, opened by its name and left empty: the same.
+    await send("Page.navigate", { url: `${ORIGIN}/app/?field=main` });
+    await until(`document.querySelector("#btn-field span")?.textContent === "Empty thought"`, "the empty thought by its name");
     await sleep(800);
     await send("Page.navigate", { url: `${ORIGIN}/app/` });
-    await until(`location.pathname === "/"`, "the Collective, hello unchanged");
+    await until(`location.pathname === "/"`, "the Collective, the empty thought left empty");
     // A thought made here: the bare /app/ opens it, and the Tink that needs AI says Connect AI, never NEEDS INSTALL.
     await openApp(390, 844, "notes", { asPhone: true });
     await send("Page.navigate", { url: `${ORIGIN}/app/` });
     await sleep(1500);
     await until(`location.pathname === "/app/" && document.querySelectorAll(".field-card").length >= 3`, "the thoughts kept here");
-    await send("Page.navigate", { url: `${ORIGIN}/app/?field=hello` });
-    await until(`document.querySelectorAll(".field-card").length === 13`, "hello");
+    await openApp(390, 844, "ask", { asPhone: true });
     await sleep(600);
     const words = await js<string>(`document.body.innerText`);
     assert.ok(!/needs install/i.test(words), "no NEEDS INSTALL");

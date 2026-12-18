@@ -1920,7 +1920,7 @@ function makeAnchor(card: Card): void {
 function updateHudActions(): void {
   renderPresence(presenceChips, snapshot.presence || []);
 
-  runAllWhy = snapshot.doc.cards.some((c) => { const k = snapshot.parsed[c.id]?.kind; return k && k !== "idea" && k !== "result"; }) ? "" : "Nothing here can run yet: start a Tink with a / command to make it do something.";
+  runAllWhy = snapshot.doc.cards.some((c) => { const k = snapshot.parsed[c.id]?.kind; return k && k !== "idea" && k !== "result"; }) ? "" : "Nothing here can run yet.";
   const activeCount = snapshot.activeDispatches?.length ?? 0;
 
   proposalsWaiting =
@@ -2865,7 +2865,7 @@ function openStudioForExistingCard(card: Card): void {
   studioOrigTextStyle = card.meta?.textStyle ? { ...card.meta.textStyle } : undefined;
   studioTextStyle = card.meta?.textStyle ? { ...card.meta.textStyle } : undefined;
   pendingStudioWire = null;
-  studioTextarea.placeholder = "Write a Tink (or type / for commands)";
+  studioTextarea.placeholder = "Write a Tink…";
   studioDelete.classList.remove("hidden");
   const screenPos = worldToScreen(card.x + card.w + 14, card.y);
   positionPopover(studioPopover, screenPos.x, screenPos.y);
@@ -2893,8 +2893,8 @@ function openStudioForNewCard(
   studioTextStyle = undefined;
   pendingStudioWire = pendingWire;
   studioTextarea.placeholder = pendingWire
-    ? "Write connected Tink (or type / for commands)"
-    : dock?.on() ? "Write a Tink…" : "Write a Tink (or type / for commands)";
+    ? "Write connected Tink…"
+    : "Write a Tink…";
   studioDraftPos = {
     x: Math.round(worldX),
     y: Math.round(worldY),
@@ -3063,7 +3063,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
 
   if (/^\/(?:sketch|draw|whiteboard)(?:\s.*)?$/i.test(trimmed)) {
     setSketchDrawMode(true);
-    showToast(coarse() ? "Draw with a finger; Done when finished" : "Draw freehand anywhere (Esc or Done when finished)");
+    showToast("Drawing");
     return;
   }
 
@@ -3770,7 +3770,6 @@ function syncSketchToolbarUI(): void {
       type: "button",
       class: "fw-sketch-btn",
       "data-sketch-erase": "1",
-      title: "Drag across strokes to erase them",
       text: "Erase",
     });
     eraseBtn.addEventListener("click", () => {
@@ -3779,7 +3778,7 @@ function syncSketchToolbarUI(): void {
       syncSketchToolbarUI();
     });
     // Select: a tap takes a drawing, a box drawn round several takes them (and the Tinks inside).
-    const selBtn = h("button", { type: "button", class: "fw-sketch-btn", "data-sketch-select": "1", title: "Tap a drawing, or draw a box round several", text: "Select" });
+    const selBtn = h("button", { type: "button", class: "fw-sketch-btn", "data-sketch-select": "1", text: "Select" });
     selBtn.addEventListener("click", () => {
       sketchSelect = !sketchSelect;
       sketchEraser = false;
@@ -6133,7 +6132,7 @@ function wireSelected(): void {
   tapWireFromId = card.id;
   tapWireFromSide = undefined;
   setWireConnectMode(true);
-  if (!dock) showToast(coarse() ? "Tap the Tink to connect to." : "Click or drag any side circle on a target Tink to connect →");
+  if (!dock) showToast("Wiring");
 }
 
 /** A video Tink plays by itself (muted, on a loop), or stops doing so. */
@@ -6847,7 +6846,7 @@ function phoneBox(): void {
       }
       boxLayer.querySelector(`[data-box-id="${CSS.escape(b.id)}"]`)?.classList.add("tk-land");
       navigator.vibrate?.(8);
-      showToast(sel.length ? `Boxed ${sel.length === 1 ? "1 Tink" : `${sel.length} Tinks`}. Tap its name to rename it` : "Box added. Pull a corner to size it; tap its name to rename it");
+      showToast(sel.length ? `Boxed ${sel.length === 1 ? "1 Tink" : `${sel.length} Tinks`}` : "Box added");
     })
     .catch((e) => showToast(plainError(e)));
 }
@@ -7147,7 +7146,7 @@ else mediaAppleNotesBtn?.addEventListener("click", () => openAppleNotesDialog(me
 function toggleBoxDraw(): void {
   if (__SITE__ && LIVE && coarse()) return phoneBox();
   setBoxDrawMode(!boxDrawMode);
-  if (boxDrawMode && !dock) showToast("Drag to draw a box (Esc to cancel)");
+  if (boxDrawMode && !dock) showToast("Drawing a box");
 }
 
 function undo(): void {
@@ -7184,34 +7183,6 @@ function redo(): void {
     .catch((e) => showToast(String(e)));
 }
 
-
-/** The demo always lands in a new Field; it never overwrites the one you are in. */
-async function loadDemo(): Promise<void> {
-  try {
-    if (engineHasUx()) {
-      const reply = await transport.call({ action: "load_demo", field: currentField, asNewField: true });
-      const id = replyFieldId(reply);
-      if (id) switchField(id);
-      showToast("Opened the demo in a new thought");
-      return;
-    }
-    let id = "demo";
-    for (let i = 2; snapshot.fields.includes(id); i++) id = `demo-${i}`;
-    switchField(id);
-    await transport.sync({ action: "seed_demo", field: id });
-    try {
-      localStorage.removeItem(camKey(id));
-    } catch {
-      // Storage unavailable
-    }
-    hasAppliedInitialFit = true;
-    arriveAtField();
-    renderAll();
-    showToast("Opened the demo in a new thought");
-  } catch (e) {
-    showToast(String(e));
-  }
-}
 
 function adoptAll(): void {
   void transport
@@ -7528,10 +7499,10 @@ window.addEventListener("keydown", (e) => {
         tapWireFromId = single.id;
         tapWireFromSide = undefined;
         setWireConnectMode(true);
-        showToast("Wire: drag from a side circle");
+        showToast("Wiring");
       } else {
         setWireConnectMode(true);
-        showToast("Connect mode — drag from any side circle (Esc to exit)");
+        showToast("Wiring");
       }
       return;
     }
@@ -7914,7 +7885,7 @@ function startPlacing(id: string, undo: { retink?: string; back?: () => void; li
   const keep = __SITE__ && undo.link ? h("button", { type: "button", class: "btn", text: "Keep as a link" }) : null;
   keep?.addEventListener("click", () => void undoPlacing(card));
   const bar = h("div", { id: "tk-placing", role: "region", "aria-label": "Placing the re-tinked Tink" },
-    h("p", { role: "status" }, h("span", { class: "tk-rt", "aria-hidden": "true", text: "⇄" }), "Re-tinked here. Drag it where it belongs."),
+    h("p", { role: "status" }, h("span", { class: "tk-rt", "aria-hidden": "true", text: "⇄" }), "Re-tinked here."),
     h("div", null, undoBtn, keep, done));
   done.addEventListener("click", endPlacing);
   undoBtn.addEventListener("click", () => void undoPlacing());
@@ -8261,7 +8232,6 @@ function openFieldMenu(): void {
       menuRow("Open a file…", openFieldFile),
       ...publishRows(),
       ...(__SITE__ && window.__tinkingChrome ? window.__tinkingChrome.keepRows(closeFieldMenu) : []),
-      ...(__SITE__ ? [menuRow("Restore the hello thought", () => void restoreHello())] : []),
     ]),
     ...(owns ? [sep(), menuRow("Delete this thought…", () => void deleteField(), "danger")] : []),
     h("p", {
@@ -8479,15 +8449,6 @@ async function importFieldFile(file: File): Promise<void> {
 
 function openFieldFile(): void {
   chooseFiles(([f]) => void importFieldFile(f!), ".json,application/json", 1);
-}
-
-async function restoreHello(): Promise<void> {
-  try {
-    const id = replyFieldId(await transport.call({ action: "restore_hello", field: currentField }));
-    if (id) switchField(id);
-  } catch (e) {
-    showToast(engineError("restore the hello thought", e));
-  }
 }
 
 async function deleteField(): Promise<void> {
@@ -8949,7 +8910,6 @@ if (!(__SITE__ && viewing)) {
           return b;
         })()]),
         ...(__SITE__ ? [] : [
-          row("Open the demo in a new thought", () => void loadDemo()),
           sep(),
           menuChoice<ThemePref>("Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], themePref(), applyTheme),
         ]),

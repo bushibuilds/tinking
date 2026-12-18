@@ -1559,7 +1559,7 @@ function appendFourSidePorts(
   nodeId: string,
   snapSide: WireSide | null,
   sourceSide: WireSide | null = null,
-  titleText = "Drag to connect",
+  titleText = "Wire",
 ): void {
   for (const side of WIRE_SIDES) {
     const p = document.createElement("div");
@@ -1591,7 +1591,7 @@ function appendCardResizeHandles(el: HTMLElement, cardId: string): void {
   rh.className = "resize-handle";
   rh.dataset.resizeCard = cardId;
   rh.dataset.resizeDir = "se";
-  rh.title = "Drag to resize · Shift-drag to scale text · Double-click to fit";
+  rh.title = "Resize";
   el.appendChild(rh);
 }
 
@@ -1756,7 +1756,7 @@ export function renderBoxes(
       </div>
       <div class="resize-handle" data-resize-box="${escapeHtml(box.id)}"></div>
     `;
-    appendFourSidePorts(el, box.id, null, boxSourceSide, "Drag to wire Box context");
+    appendFourSidePorts(el, box.id, null, boxSourceSide, "Wire the box");
 
     if (isSelected) {
       // The six colours, shown only while the box is selected.
@@ -2356,7 +2356,7 @@ function parseClientRichLinkFallback(rawLine: string): UnfurledLink | null {
       url: trimmed,
       domain: "icloud.com",
       title: "Shared Apple Note",
-      description: "Shared iCloud Apple Note — click Open in Notes ↗ to view.",
+      description: "Shared iCloud Apple Note",
       kind: "apple_note",
       appleNote: { title: "Shared Apple Note", folder: "iCloud Shared", sharedUrl: trimmed },
       fetchedAt: "",
@@ -2780,7 +2780,7 @@ function buildVideoGripBar(
   const bar = document.createElement("div");
   bar.className = "fw-video-grip-bar";
   bar.dataset.cardDrag = card.id;
-  bar.title = "Drag anywhere on this bar to move video";
+  bar.title = "Move";
 
   const left = document.createElement("div");
   left.className = "fw-video-grip-left";
@@ -3628,7 +3628,7 @@ function renderShellCardContent(
     <div class="term-cmd">${exitBadge}$ ${escapeHtml(cmd || "(empty command)")}</div>
     ${stdout ? `<div class="term-stdout">${escapeHtml(stdout)}</div>` : ""}
     ${stderr ? `<div class="term-stderr">${escapeHtml(stderr)}</div>` : ""}
-    ${!stdout && !stderr ? `<div style="color:var(--term-muted);font-style:italic">${__SITE__ && matchMedia("(pointer:coarse)").matches ? "Press Run to run it" : "Double-click to focus &amp; run"}</div>` : ""}
+    ${!stdout && !stderr ? `<div style="color:var(--term-muted);font-style:italic">No output yet.</div>` : ""}
   `;
   wrap.appendChild(face);
 
@@ -3636,7 +3636,7 @@ function renderShellCardContent(
   bar.className = "term-focus-bar";
   bar.innerHTML = `
     <span class="term-focus-prompt" aria-hidden="true">$</span>
-    <input class="term-focus-input" type="text" aria-label="Shell command" value="${escapeHtml(cmd.replace(/\n/g, " "))}" placeholder="Type shell command and press Enter…" />
+    <input class="term-focus-input" type="text" aria-label="Shell command" value="${escapeHtml(cmd.replace(/\n/g, " "))}" placeholder="Shell command…" />
     <span class="term-focus-hint">↵ run · Esc×2 exit</span>
   `;
   const input = bar.querySelector<HTMLInputElement>(".term-focus-input")!;
@@ -3747,7 +3747,7 @@ function renderChatCard(
     chip.type = "button";
     chip.className = "scope-chip";
     chip.dataset.scopeCard = card.id;
-    chip.title = "What this chat reads. Tap to see or change.";
+    chip.title = "What this chat reads";
     chip.textContent = scopeChip(chatScope);
     headLeft.appendChild(chip);
   } else if (incomingWireCount > 0) {
@@ -3883,14 +3883,7 @@ function renderChatCard(
     const metaStr = [resolvedHarnessName, resolvedModel, resolvedEffort, sessShort]
       .filter(Boolean)
       .join(" · ");
-    const hintStr =
-      incomingWireCount > 0
-        ? `Start tinking with ${resolvedHarnessName} — reading ${incomingWireCount} wired Tink${incomingWireCount === 1 ? "" : "s"}, ask anything below.`
-        : `Start tinking with ${resolvedHarnessName} — wire any /data or note Tink in, or ask anything below.`;
-    empty.innerHTML = `
-      <div class="chat-empty-meta">${escapeHtml(metaStr)}</div>
-      <div class="chat-empty-hint">${escapeHtml(hintStr)}</div>
-    `;
+    empty.innerHTML = `<div class="chat-empty-meta">${escapeHtml(metaStr)}</div>`;
     transcript.appendChild(empty);
   } else {
     for (const msg of messages) {
@@ -3983,7 +3976,7 @@ function renderChatCard(
   textarea.rows = 1;
   textarea.disabled = isProposal;
   textarea.setAttribute("aria-label", "Chat message input");
-  textarea.placeholder = `Message ${resolvedHarnessName}… (Enter to send)`;
+  textarea.placeholder = `Message ${resolvedHarnessName}…`;
   textarea.title = "Enter to send · Shift+Enter for newline";
   textarea.value = state.chatDrafts.get(card.id) || "";
 
@@ -4422,7 +4415,7 @@ export function renderCards(
         mark.type = "button";
         mark.className = "note-marker";
         mark.dataset.editCard = card.id;
-        mark.title = "The first word is not a command, so this is a note. Tap to edit.";
+        mark.title = "The first word is not a command, so this is a note.";
         mark.textContent = "not a command";
         headRight.appendChild(mark);
       }
@@ -4830,7 +4823,7 @@ export function renderCards(
               chip.type = "button";
               chip.className = "scope-chip";
               chip.dataset.scopeCard = card.id;
-              chip.title = "What this Tink reads when it runs. Tap to see or change.";
+              chip.title = "What this Tink reads when it runs";
               chip.textContent = scopeChip(liveScope(card, state.spatialIndex) ?? ux.scope);
               metaRow.appendChild(chip);
             } else {
@@ -4950,7 +4943,7 @@ export function renderCards(
         fuInput.type = "text";
         fuInput.className = "card-followup-input";
         fuInput.setAttribute("aria-label", "Ask follow-up");
-        fuInput.placeholder = "Ask follow-up (resumes session)…";
+        fuInput.placeholder = "Ask follow-up…";
 
         const fuBtn = document.createElement("button");
         fuBtn.type = "button";
@@ -5077,7 +5070,7 @@ export function renderCards(
         mark.dataset.farCard = card.id;
         mark.setAttribute("aria-pressed", String(Boolean(card.meta?.farLines)));
         mark.textContent = `← ${farN}`;
-        mark.title = `Leans on ${farN} ${farN === 1 ? "Tink" : "Tinks"} elsewhere here. Point here or select to see the ${farN === 1 ? "line" : "lines"}; press to keep ${farN === 1 ? "it" : "them"} shown.`;
+        mark.title = `Leans on ${farN} ${farN === 1 ? "Tink" : "Tinks"} elsewhere here.`;
         el.appendChild(mark);
       }
 
