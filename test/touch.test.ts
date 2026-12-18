@@ -3202,4 +3202,31 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       else assert.ok(!got.some((t) => /abort/i.test(t)), JSON.stringify(got));
     }
   });
+  it("72. at zoom 1 on a phone the Tinks' small controls answer a finger 40 across where the room allows, their look unchanged: a chat's title, what it reads, Connect AI, Focus; the sketch panel; a button's way out", async () => {
+    // Device lab, report 011 (sizes on the screen at zoom 1, density 3: px = pt).
+    const misses = (sel: string, ways = "[[0, -20], [0, 20], [-20, 0], [20, 0]]") => js<string[]>(`[...document.querySelectorAll(${JSON.stringify(sel)})].filter((e) => e.getBoundingClientRect().width > 0).flatMap((e) => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; return ${ways}.filter(([dx, dy]) => { const h = document.elementFromPoint(x + dx, y + dy); return !(h && (h === e || e.contains(h))); }).map(([dx, dy]) => (e.getAttribute("aria-label") || e.textContent.trim()) + " " + dx + "," + dy); })`);
+    await openApp(402, 714);
+    await setCamera(20, 120, 1);
+    await make("Chat");
+    await until(`!!document.querySelector(".kind-chat .chat-title-btn")`, "the chat Tink");
+    await sleep(700);
+    const look = await js<number[]>(`(() => { const r = document.querySelector(".kind-chat .chat-title-btn").getBoundingClientRect(); return [Math.round(r.height)]; })()`);
+    assert.deepEqual(await misses(".kind-chat :is(.chat-title-btn, .scope-chip, .status-stamp)"), []);
+    assert.deepEqual(await misses('.kind-chat [data-action="chat-focus"]', "[[0, 20], [20, 0]]"), [], "Focus, down and right (the selects sit 4 px above and left)");
+    assert.ok(look[0]! >= 44, `the title answers 44 high: ${look}`);
+    await blank();
+    await make("Sketch");
+    await until(`document.getElementById("sketch-toolbar").classList.contains("open")`, "the sketch panel");
+    await sleep(300);
+    assert.deepEqual(await misses("#sketch-toolbar :is(.fw-sketch-btn, .fw-sketch-swatch)"), []);
+    await tap(await spot("#sketch-toolbar .fw-sketch-btn.done"));
+    await sleep(300);
+    await tap(await dockAt("Create"));
+    await until(EDITING, "the editor");
+    await tap(await spotText("#phone-types", "Button"));
+    await js(`document.getElementById("studio-save").click()`);
+    await until(`!!document.querySelector(".is-button-card.selected .tk-btn-go")`, "the button Tink, selected");
+    await sleep(500);
+    assert.deepEqual(await misses(".is-button-card.selected .tk-btn-go"), []);
+  });
 });

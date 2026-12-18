@@ -1015,10 +1015,18 @@ dialog.fw-dialog{top:max(0px,calc(100% - var(--kb,0px) - var(--vvh,100%)));botto
 /* A finger resizes only a selected Tink: on any other, its edges and corner are the Tink, to move it. */
 .field-card.selected > .resize-handle, .field-box.selected > .resize-handle{width:32px;height:32px}
 .field-card:not(.selected) > :is(.resize-handle, .resize-edge){pointer-events:none}
-.chat-title-btn{min-height:32px}
+.chat-title-btn{min-height:44px;border-block:6px solid transparent;margin-block:-6px;background-clip:padding-box}
 :is(.zoom-readout,.chat-icon-btn,.img-tool-btn,.proposal-btn,.status-stamp,.scope-chip,.chat-send-btn,button.tk-report){position:relative}
 :is(.zoom-readout,.chat-icon-btn,.img-tool-btn,.proposal-btn,.status-stamp,.scope-chip,.chat-send-btn,button.tk-report)::after{content:"";position:absolute;z-index:1;left:50%;top:50%;width:max(100%,32px);height:max(100%,32px);transform:translate(-50%,-50%)}
 .img-tool-btn{min-height:32px}
+/* 44 to a finger where the room allows, the look unchanged (device lab, report 011). */
+.fw-sketch-btn{position:relative}
+.tk-btn-go{border:12px solid transparent;border-width:12px 0;margin-block:-8px -12px;box-shadow:inset 0 0 0 1px var(--rule);background-clip:padding-box}
+html :is(.scope-chip,.status-stamp)::after{content:"";position:absolute;z-index:1;left:0;top:50%;width:100%;height:max(100%,44px);transform:translateY(-50%)}
+.fw-sketch-btn::after{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
+.chat-header-controls .chat-icon-btn::after{inset:-2px -2px -16px;width:auto;height:auto;transform:none}
+.chat-header-controls .chat-icon-btn:last-child::after{right:-16px}
+.fw-sketch-swatch{width:44px;height:44px;border-width:12px}
 }
 @media (max-width: 720px) {
 #pill-top-left, #pill-top-right{left:8px;right:8px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;justify-content:flex-start}
