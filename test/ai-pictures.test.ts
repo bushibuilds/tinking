@@ -26,7 +26,7 @@ import {
   type HarnessMediaCaps,
   type HarnessRunParams,
 } from "../src/engine/index.js";
-import { buildClaudeMcpArgs } from "../src/engine/harnesses.js";
+import { AGY_REFUSED, buildClaudeMcpArgs } from "../src/engine/harnesses.js";
 import { scopeChip, scopeSentence } from "../src/ui/hints.js";
 import type { Card, FieldDocument } from "../src/types.js";
 
@@ -562,6 +562,20 @@ describe("Harness arguments (no process is started)", () => {
       "exec", "resume", base.sessionId, "--model", "o3", "--image", "/data/assets/a.png", "--", base.prompt,
     ]);
     assert.deepEqual(buildCodexArgs({ ...base, model: "o3" }), ["exec", "--model", "o3", "--", base.prompt]);
+  });
+
+  it("C-O2: with words the person did not write, Codex runs read only with no network, and Antigravity does not start", async () => {
+    const shut = ["--sandbox", "read-only", "-c", "sandbox_workspace_write.network_access=false"];
+    const withheld = getHarnessAdapter("codex")!.withheldOnUntrusted!;
+    assert.ok(withheld.length > 0, "the supervisor passes something to withhold for Codex");
+    assert.deepEqual(buildCodexArgs({ ...base, model: "o3", withholdTools: withheld }), ["exec", ...shut, "--model", "o3", "--", base.prompt]);
+    assert.deepEqual(buildCodexArgs({ ...base, model: "o3", resumed: true, withholdTools: withheld }), ["exec", ...shut, "resume", base.sessionId, "--model", "o3", "--", base.prompt]);
+    const agy = getHarnessAdapter("agy")!;
+    assert.ok(agy.withheldOnUntrusted?.length);
+    await assert.rejects(
+      () => agy.run({ ...base, model: "gemini-4-neon", turn: 1, cwd: "/", signal: new AbortController().signal, withholdTools: agy.withheldOnUntrusted }),
+      (e: Error) => e.message === AGY_REFUSED,
+    );
   });
 
   it("a step handed to a connected agent lists the media with trust and asset ids", () => {
@@ -1302,8 +1316,9 @@ describe("Judge 1: link and file tools are off when the prompt holds content the
     }
     // The run's own server; every tool of a server named "tinking" is refused to every run.
     for (const t of OUTBOUND.filter((t) => t.startsWith("mcp__tinking-run__"))) assert.ok(getHarnessAdapter("claude")?.withheldOnUntrusted?.includes(t), t);
-    assert.equal(getHarnessAdapter("codex")?.withheldOnUntrusted, undefined, "Codex is given no tinking tools by Tinking");
-    assert.equal(getHarnessAdapter("agy")?.withheldOnUntrusted, undefined, "Antigravity is given no tinking tools by Tinking");
+    // Codex and Antigravity are given no tinking tools by Tinking; what they lose instead is in the C-O2 test.
+    for (const t of OUTBOUND) assert.ok(!getHarnessAdapter("codex")?.withheldOnUntrusted?.includes(t), t);
+    for (const t of OUTBOUND) assert.ok(!getHarnessAdapter("agy")?.withheldOnUntrusted?.includes(t), t);
   });
 
   it("owner-only content: tools as usual, no receipt entry, no notice", async () => {
