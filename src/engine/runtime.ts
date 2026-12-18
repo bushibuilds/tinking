@@ -77,6 +77,7 @@ import {
   computeCardTrust,
   computeWireTrust,
   fingerprintWire,
+  pageStep,
   sha256,
 } from "./hash.js";
 import {
@@ -1053,6 +1054,19 @@ export function fenceText(text: string, info = "text", indent = ""): string {
 /** A Tink that came with a shared Field and that its owner has not adopted (as it reads now). */
 export function isStrangersCard(card: Pick<Card, "author" | "adoptedHash" | "text">): boolean {
   return card.author === "imported" && card.adoptedHash !== sha256(card.text);
+}
+
+/** What a stranger's page step may spend in one run where nothing else counts work: it cannot hold the page. */
+const STRANGER_WORK = 2_000_000;
+const STRANGER_STOP = "Too much to work out here. Adopt it to work it out.";
+/**
+ * The guard a Tink's work runs under: the run's own (patterns only for the person's own Tinks), else, for a
+ * stranger's page step, one counted budget for the run with no pattern; else none.
+ */
+function guardOf(card: Card, p: ParsedCard, work: WorkGuard | null, foreign: { g?: WorkGuard }): WorkGuard | null {
+  const theirs = isStrangersCard(card) && pageStep(card, p);
+  if (work) return theirs ? ((work.patterns = false), work) : work;
+  return theirs ? (foreign.g ??= { left: STRANGER_WORK, patterns: false }) : null;
 }
 
 /** The trust label printed to a model: `imported` for a stranger's Tink nobody adopted. */
@@ -4854,6 +4868,7 @@ export class FieldStore {
     // person's patterns bounded. On a person's own computer there are none and nothing here changes.
     const bounds = workBounds();
     const work: WorkGuard | null = bounds ? { left: bounds.maxWork, patterns: true } : null;
+    const foreign: { g?: WorkGuard } = {};
     // An agent's wire nobody armed carries nothing yet: the Tink it points at has no input.
     const armedSet = new Set(armedWires);
     for (const w of doc.wires) {
@@ -5045,7 +5060,9 @@ export class FieldStore {
         const now = new Date().toISOString();
         const outputBefore = card.lastOutput;
         const ranBefore = card.lastRunAt;
-        const prevGuard = work ? setWorkGuard(work) : undefined;
+        if (work) work.patterns = true;
+        const g = guardOf(card, parsed, work, foreign);
+        const prevGuard = g ? setWorkGuard(g) : undefined;
 
         try {
           spendWork(TINK_WORK);
@@ -5237,16 +5254,14 @@ export class FieldStore {
               break;
           }
           // Where work is counted: a new output is written out (stored, sent, compared), paid by its size.
-          if (work && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
+          if (g && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
         } catch (err) {
           card.status = "error";
-          if (work && err instanceof WorkStopped && err.reason === "budget") card.lastOutput = null;
-          card.lastError =
-            work && err instanceof WorkStopped && err.reason === "budget"
-              ? bounds!.stopNote
-              : err instanceof Error ? err.message : String(err);
+          const spent = g && err instanceof WorkStopped && err.reason === "budget";
+          if (spent) card.lastOutput = null;
+          card.lastError = spent ? (g === work ? bounds!.stopNote : STRANGER_STOP) : err instanceof Error ? err.message : String(err);
         } finally {
-          if (work) setWorkGuard(prevGuard ?? null);
+          if (g) setWorkGuard(prevGuard ?? null);
         }
         if (card.lastOutput !== outputBefore || card.lastRunAt !== ranBefore) {
           markFinishedStep(card, parsed.kind, inputCards);
@@ -5446,7 +5461,7 @@ export class FieldStore {
         if (w.author === "user") return true;
         // A context wire is live as soon as it is made, except that a pure run does not spread along an agent's.
         if (w.kind === "context" && !opts.pure) return true;
-        if (!w.armedHash) return false;
+        if (!w.armedHash && w.author !== "imported") return false;
         const cached = wireArmedCache.get(w.id);
         if (cached !== undefined) return cached;
         wireIndex ??= buildDocLookupIndex(ro);
@@ -5611,6 +5626,7 @@ export class FieldStore {
 
       const disabledWireIds = new Set<string>();
       let mutated = false;
+      const foreign: { g?: WorkGuard } = {};
       // Pure steps only: the Tinks left as they are (they need a computer, or follow one), and the count.
       const pure = opts.pure;
       const held = new Set<string>();
@@ -5663,7 +5679,7 @@ export class FieldStore {
             markNotReached(at + 1, pure.stopNote);
             break;
           }
-          const own = ((t) => t === "owner" || t === "adopted")(computeCardTrust(card, parsed));
+          const own = isOwnersCard(card);
           // A pattern nobody adopted never runs: left as it is, said why, and nothing after it changes.
           if ((parsed.kind === "compute" || parsed.kind === "condition") && !own && usesPattern(parsed.body)) {
             setCardNotice(card, UNTRUSTED_PATTERN_NOTE);
@@ -5782,7 +5798,9 @@ export class FieldStore {
         const outputBefore = card.lastOutput;
         const ranBefore = card.lastRunAt;
         // A pure run counts this Tink's work (work.ts); the pure kinds do all of it before any await.
-        const prevGuard = work ? setWorkGuard(work) : undefined;
+        if (work && !pure) work.patterns = true;
+        const g = guardOf(card, parsed, work, foreign);
+        const prevGuard = g ? setWorkGuard(g) : undefined;
         let stopRun = false;
 
         try {
@@ -6195,13 +6213,13 @@ export class FieldStore {
               break;
           }
           // Where work is counted: a new output is written out (stored, sent, compared), paid by its size.
-          if (work && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
+          if (g && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
         } catch (err) {
-          if (work && err instanceof WorkStopped) {
+          if (g && err instanceof WorkStopped) {
             // Counted runs only: out of work (the run stops here), a pattern nobody adopted, or one refused.
             if (err.reason === "budget") {
-              setCardNotice(card, stopNote);
-              stopRun = true;
+              setCardNotice(card, g === work ? stopNote : STRANGER_STOP);
+              stopRun = g === work;
             } else if (err.reason === "untrusted-pattern") {
               setCardNotice(card, UNTRUSTED_PATTERN_NOTE);
               held.add(id);
@@ -6216,7 +6234,7 @@ export class FieldStore {
           updatedCardIds.push(card.id);
           mutated = true;
         } finally {
-          if (work) setWorkGuard(prevGuard ?? null);
+          if (g) setWorkGuard(prevGuard ?? null);
         }
         if (stopRun) {
           markNotReached(at + 1, stopNote);

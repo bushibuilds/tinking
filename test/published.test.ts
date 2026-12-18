@@ -5,6 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { FieldStore } from "../src/engine/index.js";
 import { parseCard } from "../src/engine/parser.js";
+import { pageStep } from "../src/engine/hash.js";
 import { handleAppSync } from "../src/mcp/sync.js";
 import {
   PUBLISH_LIMITS,
@@ -364,15 +365,17 @@ describe("published Field into a document (proof c)", () => {
       assert.equal(id, "a-rich-field");
       const snap = store.enrich(store.load(id));
       let actionable = 0;
+      const page = new Set(doc.cards.filter((c) => pageStep(c)).map((c) => c.id));
       for (const c of doc.cards) {
         if (parseCard(c.text).isActionable) {
           actionable++;
-          assert.equal(snap.cardTrust[c.id], "proposal", `${c.id} is a proposal`);
+          // A page step (a table in its own words, /compute, ?) only works on the page: it needs no Adopt.
+          assert.equal(snap.cardTrust[c.id], page.has(c.id) ? "adopted" : "proposal", `${c.id}`);
         }
       }
-      assert.ok(actionable >= 6);
+      assert.ok(actionable - page.size >= 3 && page.size >= 1, `${actionable} ${page.size}`);
       for (const w of doc.wires) {
-        if (w.kind !== "context") assert.equal(snap.wireTrust[w.id], "unarmed", `${w.id} is not armed`);
+        if (w.kind !== "context") assert.equal(snap.wireTrust[w.id], page.has(w.toId) ? "armed" : "unarmed", w.id);
       }
       assert.equal(store.load(id).autoDispatchPaused, true);
       // The attachment's file is not in this store: it says so.
@@ -380,7 +383,7 @@ describe("published Field into a document (proof c)", () => {
       // A run of the whole Field runs nothing: every runnable Tink waits as a proposal.
       const report = await store.run(id, { cwd: dir });
       // Notes pass their text on as they always do; nothing that can act does anything.
-      const acted = report.events.filter((e) => e.kind !== "idea" && (e.status === "ran" || e.status === "running" || e.status === "queued"));
+      const acted = report.events.filter((e) => e.kind !== "idea" && !page.has(e.cardId) && (e.status === "ran" || e.status === "running" || e.status === "queued"));
       assert.deepEqual(acted, []);
       assert.ok(report.blockedProposals.length >= 1);
       assert.equal(report.pendingAgentSteps.length, 0);
