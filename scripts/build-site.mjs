@@ -25,6 +25,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import * as zlib from "node:zlib";
+import { packagesOf, writeNotices } from "./notices.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 // Raised from 150 KB on 2026-12-10 (the page was 186 KB after v0.8.2 to v0.8.5). Keep it a limit: trim before raising again.
@@ -260,7 +261,7 @@ self.addEventListener("fetch", (e) => {
 
 // Sharing, the account, Your Fields and Popular: their own file, loaded only by the page of a Field that
 // lives in the cloud (live.ts loadChrome), so this page carries none of it.
-const chromeJs = (await esbuild.build({
+const chromeBuild = await esbuild.build({
   stdin: { contents: 'import { registerChrome } from "./chrome.ts"; registerChrome();', resolveDir: path.join(root, "src/ui"), loader: "ts" },
   bundle: true,
   format: "iife",
@@ -268,10 +269,14 @@ const chromeJs = (await esbuild.build({
   target: ["es2022"],
   minify: true,
   write: false,
+  metafile: true,
   legalComments: "none",
   charset: "utf8",
   define: { __SITE__: "true", __SITE_ABOUT__: JSON.stringify(about) },
-})).outputFiles[0].text;
+});
+const chromeJs = chromeBuild.outputFiles[0].text;
+// The site's bundles keep no licence comments either: what they take from node_modules joins THIRD-PARTY-NOTICES.md.
+writeNotices(root, new Set([...packagesOf(bundle.metafile), ...packagesOf(chromeBuild.metafile)]), { merge: true });
 {
   const o = (chromeJs.match(/\bhttps?:\/\/[a-z0-9.-]+(?::\d+)?/gi) ?? []).filter((x) => !allowed.has(x.toLowerCase()));
   if (o.length) {

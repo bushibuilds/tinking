@@ -31,7 +31,8 @@
     "assets/",
     "docs/SPEC.md",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.md"
   ],
   "keywords": [
     "tinking",
