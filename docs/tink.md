@@ -37,6 +37,7 @@ A
 - **Esc** closes the editor and keeps the draft; opening the Tink again says "Draft restored" with **Discard**.
 - A locked Tink stays where it is and cannot be resized, and no agent moves or changes it.
 - Double-click an edge's handle to reset that size.
+- Undo and Redo step back and forward through the thought's changes. At tinking.app an AI connection's Undo, and a member's, take back only their own last change.
 
 ## With
 
