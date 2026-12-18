@@ -5,6 +5,7 @@ import { FieldStore } from "../engine/index.js";
 import { handleAppAdopt, startStdioMcpServer } from "../mcp/server.js";
 import { startWebServer } from "../mcp/web.js";
 import { HIDE_USAGE, allowCommand, hideCommand, login, loginWithPassword, openLink, planCommand, previewPublish, publish, publishReportLines, unpublish } from "./cloud.js";
+import { POST_USAGE, postCommand, type Visibility } from "./post.js";
 import { askLine, askSecret } from "./prompt.js";
 import { runnerCommand } from "./runner.js";
 import { installHarness, resolveSharedDataDir } from "./install.js";
@@ -97,9 +98,11 @@ function printHelp(): void {
     `  ${BRAND} run [--field main] [--data-dir <dir>] [--adopt-all]`,
     `  ${BRAND} open <file.field.json | link> [--port 7420] [--data-dir <dir>]   Import a Field file or a shared link as a new Field`,
     `  ${BRAND} login [--name <name or e-mail>] [--api <origin>] [--data-dir <dir>]   Sign in with your name and password (asked here, not shown)`,
-    `  ${BRAND} login --key <key> [--api <origin>] [--data-dir <dir>]   Or with the owner key, to publish (or set TINKING_KEY)`,
-    `  ${BRAND} publish <field> [--shelf] [--data-dir <dir>]   Put a Field up at a link (--shelf: also in the Collective)`,
-    `  ${BRAND} unpublish <field> [--data-dir <dir>]   Take a published Field down`,
+    `  ${BRAND} login --key <key> [--api <origin>] [--data-dir <dir>]   Or with the owner key (or set TINKING_KEY)`,
+    `  ${BRAND} post <field> [--visibility private|link|public] [--new] [--data-dir <dir>]   An editable thought on your Desk, made from a Field here with its files (private unless --visibility)`,
+    `  ${BRAND} post <address of your fixed page> [--remove-page] [--visibility private|link|public]   That fixed page as an editable thought on your Desk (--remove-page: then take the page down)`,
+    `  ${BRAND} publish <field> [--shelf] [--data-dir <dir>]   A fixed page at a link, shown as sent and not editable in the app (an editable thought: ${BRAND} post)`,
+    `  ${BRAND} unpublish <field> [--data-dir <dir>]   Take a fixed page down`,
     `  ${BRAND} plan [monthly|yearly|manage] [--print]   Tinking Plus: the plans and yours; pay or manage on Stripe's page`,
     `  ${BRAND} allow <address> | --remove <address> | --list   Tinking Cloud, owner key only: who may sign in while sign-up is closed`,
     `  ${BRAND} hide <address> | --show <address>   Tinking Cloud, owner key only: take a thought off the Collective (it stays public)`,
@@ -107,6 +110,10 @@ function printHelp(): void {
     `  ${BRAND} runner yes <id> [--always] | no <id>   Answer a Tink waiting for your yes`,
     `  ${BRAND} runner trust [<field> | --all] [--sh] [--for 8h] [--yes] | --off [<field>]   Run without asking (asks you to type yes, unless --yes)`,
     `  ${BRAND} runner log [-n 50]   What ran here, when, and by a yes or by trust`,
+    "",
+    "Two kinds of thing on your account:",
+    `  An editable thought: on your Desk, opened and changed in the app. Made by \`${BRAND} post\`.`,
+    `  A fixed page: a link shown as it was sent, never editable in the app. Made by \`${BRAND} publish\`.`,
     "",
     "Shared Data Directory:",
     `  Defaults to $TINKING_HOME or ~/.${BRAND} so Antigravity, Claude Code, Cursor,`,
@@ -283,7 +290,24 @@ async function main(): Promise<void> {
       for (const line of publishReportLines(preview.report)) console.log(line);
       console.log("");
       const { url } = await publish(store, dataDir, field, { listed: parsed.flags.shelf === true });
-      console.log(url);
+      console.log(`A fixed page, not editable in the app: ${url}`);
+      return;
+    }
+
+    case "post": {
+      // `--new x` and `--remove-page x` read x as the flag's value: it is the Field or the address.
+      const again = parsed.flags.new, removePage = parsed.flags["remove-page"];
+      const words = [...parsed.positionals, ...[again, removePage].filter((x): x is string => typeof x === "string")];
+      const what = words[0];
+      const vis = parsed.flags.visibility;
+      if (!what || words.length > 1 || vis === true) throw new Error(POST_USAGE);
+      const lines = await postCommand(new FieldStore(dataDir), dataDir, what, {
+        ...(typeof vis === "string" ? { visibility: vis as Visibility } : {}),
+        again: again !== undefined,
+        removePage: removePage !== undefined,
+        progress: (line) => console.error(line),
+      });
+      for (const line of lines) console.log(line);
       return;
     }
 

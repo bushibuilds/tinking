@@ -18,6 +18,17 @@ npm install -g https://tinking.app/tinking.tgz
 - Every command uses one data folder: `--data-dir <dir>` (or `--data_dir`), else `$TINKING_HOME`, else `$TINKING_DATA_DIR`, else `~/.tinking`. The app, the MCP server and your AI tools share it.
 - `--version` (`-v`, `version`) prints the version; `--help` (`-h`, `help`) the help. The usage lines below are generated from that help.
 
+## Two kinds of thing
+
+For agents too: an account holds two kinds of thing, and each command makes one.
+
+| Command | Makes | In the app |
+| --- | --- | --- |
+| `tinking post` | an editable thought on your Desk | opened and changed like any thought |
+| `tinking publish` | a fixed page at a link | shown as sent; never editable |
+
+To put something on an account for its owner to work on, use `post`. Each command says which it made, on its first line.
+
 ## The whole help
 
 <!-- cli-help -->
@@ -71,11 +82,23 @@ A `.field.json` file or a shared link, as a new thought: everything in it is `im
 
 Signs in to tinking.app and keeps the session in `cloud.json` in the data folder, readable only by you. `--name` gives the name or e-mail; with no terminal the password is read from standard input. `--api <origin>` points elsewhere. `--key` (or `TINKING_KEY`) is the service owner's key.
 
+## post
+
+<!-- cli: post -->
+
+An editable thought on your Desk, the same kind the app makes: its Tinks, boxes, wires and files.
+
+- `<field>` is a Field in the data folder (a `.field.json` file: `tinking open` it first). Each Tink keeps its author: yours stays yours, an AI's stays the AI's, someone else's stays someone else's ([Trust](trust.md)).
+- `--visibility private` (the default), `link` (prints a view link) or `public`, as in **Who can see this** ([Share](share.md)).
+- Every file goes with its SHA-256, and the service is asked at the end which files it holds with those bytes. A run that stops says where the thought is; the same command again sends only what is missing. Once finished, it says where the thought is; `--new` makes another.
+- With the owner key it signs in for this run only and signs out when it ends, also when it fails. A sign-in by name and password is used as it is.
+- The address of a fixed page of yours makes that page an editable thought, at a new address. Its upvotes and comments do not come along. The page stays until `--remove-page`. Signed in, the page itself offers **Open as an editable thought** under ⋯.
+
 ## publish
 
 <!-- cli: publish -->
 
-Only with the service owner's key; `--shelf` lists it on the Collective too. With an account, a thought is made public in **Who can see this** ([Share](share.md)).
+A fixed page: shown as it was sent, never editable in the app. Only with the service owner's key; `--shelf` lists it on the Collective too. With an account, a thought is made public in **Who can see this** ([Share](share.md)).
 
 ## unpublish
 

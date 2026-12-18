@@ -93,7 +93,7 @@ export interface PublishedEntry {
 const cloudPath = (dataDir: string) => path.join(path.resolve(dataDir), "cloud.json");
 const publishedPath = (dataDir: string) => path.join(path.resolve(dataDir), "published.json");
 
-function writeAtomic(file: string, text: string, mode: number): void {
+export function writeAtomic(file: string, text: string, mode: number): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, text, { encoding: "utf8", mode });
@@ -204,7 +204,7 @@ export function parseLink(link: string): { origin: string; handle: string; slug:
 // ---------------------------------------------------------------------------------------------
 // Talking to the service
 
-interface Answer {
+export interface Answer {
   status: number;
   bytes: Uint8Array;
   headers: Headers;
@@ -252,7 +252,7 @@ async function readCapped(res: Response, cap: number, sentence: string): Promise
   return out;
 }
 
-interface CallOpts {
+export interface CallOpts {
   key?: string;
   /** A session from a sign-in by name and password: sent as the service's cookie, with its Origin. */
   session?: string;
@@ -264,7 +264,7 @@ interface CallOpts {
 }
 
 /** One request, no redirects followed, with a timeout and one retry on a network error. */
-async function call(url: string, method: string, o: CallOpts = {}): Promise<Answer> {
+export async function call(url: string, method: string, o: CallOpts = {}): Promise<Answer> {
   const host = new URL(url).host;
   const headers: Record<string, string> = { ...(o.headers ?? {}) };
   if (o.key) headers.authorization = `Bearer ${o.key}`;
@@ -296,7 +296,7 @@ async function call(url: string, method: string, o: CallOpts = {}): Promise<Answ
   }
 }
 
-function jsonOf(a: Answer): Record<string, unknown> | null {
+export function jsonOf(a: Answer): Record<string, unknown> | null {
   try {
     const j = JSON.parse(new TextDecoder().decode(a.bytes));
     return j && typeof j === "object" && !Array.isArray(j) ? (j as Record<string, unknown>) : null;
@@ -310,7 +310,7 @@ function jsonOf(a: Answer): Record<string, unknown> | null {
  * terminal) become spaces, runs of spaces become one. The key comes out before the cut, so no
  * part of it can be left on the screen by cutting through it.
  */
-function plainSentence(text: string, key?: string): string {
+export function plainSentence(text: string, key?: string): string {
   return scrub(text, key)
     .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
     .replace(/ {2,}/g, " ")
@@ -320,7 +320,7 @@ function plainSentence(text: string, key?: string): string {
 }
 
 /** The service's own sentence, or a plain one. */
-function failure(a: Answer, key?: string): CloudRefusal {
+export function failure(a: Answer, key?: string): CloudRefusal {
   const j = jsonOf(a);
   let sentence = j && typeof j.error === "string" ? plainSentence(j.error, key) : "";
   if (!sentence) {
@@ -330,7 +330,7 @@ function failure(a: Answer, key?: string): CloudRefusal {
   return new CloudRefusal(status, sentence);
 }
 
-function requireCloud(dataDir: string): CloudConfig {
+export function requireCloud(dataDir: string): CloudConfig {
   const cfg = readCloud(dataDir);
   if (!cfg) throw new CloudRefusal(409, SIGN_IN_FIRST);
   return cfg;
@@ -387,9 +387,9 @@ export async function loginWithPassword(dataDir: string, opts: { name: string; p
 // ---------------------------------------------------------------------------------------------
 // Publish
 
-const mbText = (n: number) => `${String(Math.round(n / 100_000) / 10).replace(/\.0$/, "")} MB`;
+export const mbText = (n: number) => `${String(Math.round(n / 100_000) / 10).replace(/\.0$/, "")} MB`;
 
-function loadField(store: FieldStore, field: string): FieldDocument {
+export function loadField(store: FieldStore, field: string): FieldDocument {
   if (typeof field !== "string" || !FIELD_ID_RE.test(field) || !store.fieldExists(field)) {
     throw new CloudRefusal(404, `There is no Field called ${JSON.stringify(String(field ?? "")).slice(0, 90)}.`);
   }
@@ -397,7 +397,7 @@ function loadField(store: FieldStore, field: string): FieldDocument {
 }
 
 /** A copy of the document without references to files that are not on this computer. */
-function withoutMissingFiles(store: FieldStore, doc: FieldDocument): FieldDocument {
+export function withoutMissingFiles(store: FieldStore, doc: FieldDocument): FieldDocument {
   const copy = structuredClone(doc) as FieldDocument;
   const here = new Map<string, boolean>();
   const has = (id: string) => {
@@ -433,9 +433,21 @@ interface Prepared {
 function prepare(store: FieldStore, dataDir: string, fieldId: string): Prepared {
   const cfg = requireCloud(dataDir);
   const doc = loadField(store, fieldId);
+  const { field, files, report } = checkedParts(store, withoutMissingFiles(store, doc));
+  const entry = readPublished(dataDir)[fieldId];
+  const slug = entry && entry.handle === cfg.handle && SLUG_RE.test(entry.slug) ? entry.slug : field.name;
+  if (!SLUG_RE.test(slug)) throw new CloudRefusal(400, "This Field's name cannot be made into a link.");
+  return { cfg, slug, url: `${cfg.api}/@${cfg.handle}/${slug}`, field, files, report, revision: doc.revision ?? 0 };
+}
+
+/**
+ * The published form of a document (without its missing files) and the files it points at, with their real sizes and
+ * types, refused in plain words past what the service takes. Publishing and `tinking post` both send through it.
+ */
+export function checkedParts(store: FieldStore, doc: FieldDocument): { field: PublishedField; files: PublishedFileRef[]; report: PublishReport } {
   let out: ReturnType<typeof toPublished>;
   try {
-    out = toPublished(withoutMissingFiles(store, doc));
+    out = toPublished(doc);
   } catch (e) {
     if (e instanceof PublishRefusal) throw new CloudRefusal(400, e.message);
     throw e;
@@ -478,11 +490,7 @@ function prepare(store: FieldStore, dataDir: string, fieldId: string): Prepared 
       `This Field comes to ${mbText(report.docBytes)}, most of it in the Tink "${first}". A published Field can be at most ${mbText(PUBLISH_LIMITS.docBytes)}.`,
     );
   }
-
-  const entry = readPublished(dataDir)[fieldId];
-  const slug = entry && entry.handle === cfg.handle && SLUG_RE.test(entry.slug) ? entry.slug : field.name;
-  if (!SLUG_RE.test(slug)) throw new CloudRefusal(400, "This Field's name cannot be made into a link.");
-  return { cfg, slug, url: `${cfg.api}/@${cfg.handle}/${slug}`, field, files, report, revision: doc.revision ?? 0 };
+  return { field, files, report };
 }
 
 /** What the Publish dialog shows: the link, the report, the kernel's picture of the board, and the title it goes up under. */
@@ -495,7 +503,7 @@ export function previewPublish(
   return { url: p.url, report: p.report, picture: fieldPictureSvg(p.field), title: p.field.title };
 }
 
-const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+export const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const isPng = (b: Uint8Array) => b.byteLength >= 8 && PNG_MAGIC.every((x, i) => b[i] === x);
 
 export async function publish(
