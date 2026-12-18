@@ -8,7 +8,7 @@
 import { BRAND, CARD_COLORS, DEFAULT_AGENT_H, DEFAULT_CARD_H, DEFAULT_CHAT_H, DEFAULT_TERM_H, WIRE_KINDS } from "../constants.js";
 import { parseCard } from "./parser.js";
 import { originalFilename } from "./picture-about.js";
-import { fieldHeadline } from "./headline.js";
+import { fieldHeadline, fieldTitle, headingOf } from "./headline.js";
 import { anchorOf, cleanDeep } from "./anchor.js";
 import { cleanBoxBorder, cleanCollaborator, cleanProvenance, cleanTextStyle, parseFieldBackdrop, type BoxBorder, type TextStyle, type TinkProvenance } from "../types.js";
 import type {
@@ -550,6 +550,61 @@ function cleanMeta(m: unknown): PublishedCardMeta | undefined {
  * Reads a published Field from its JSON text or from a value. Anything that is not one is
  * refused with a plain sentence; anything not in the whitelist is dropped.
  */
+// One item of a published Field, cleaned as parsePublished cleans it. Shared with publishedKept, so a kept item is
+// made by the very code a whole reading uses. `id` has been checked by the caller (fresh).
+const boxShaped = (b: unknown): b is Obj => isObj(b) && num(b.x) && num(b.y) && num(b.w) && num(b.h);
+function cleanBox(b: Obj, id: string): PublishedBox {
+  const box: PublishedBox = { id, title: oneLine(b.title, L.title), x: coord(b.x as number), y: coord(b.y as number), w: size(b.w as number), h: size(b.h as number), color: colorOf(b.color) };
+  const border = cleanBoxBorder(b.border);
+  if (border) box.border = border;
+  return box;
+}
+const cardShaped = (c: unknown): c is Obj & { text: string; x: number; y: number; w: number; h: number } =>
+  isObj(c) && str(c.text) && num(c.x) && num(c.y) && num(c.w) && num(c.h);
+function cleanCard(c: Obj & { text: string; x: number; y: number; w: number; h: number }, id: string, inBox: boolean): PublishedCard {
+  const card: PublishedCard = {
+    id,
+    x: coord(c.x),
+    y: coord(c.y),
+    w: size(c.w),
+    h: size(c.h),
+    text: c.text.slice(0, L.text),
+    color: colorOf(c.color),
+    boxId: inBox ? (c.boxId as string) : null,
+  };
+  const status = finishedStatus(c.status);
+  if (status) card.status = status;
+  if (c.output !== undefined && c.output !== null && outputSize(c.output) <= PUBLISH_LIMITS.outputBytes) card.output = c.output as PublishedCard["output"];
+  const meta = cleanMeta(c.meta);
+  if (meta) card.meta = meta;
+  return card;
+}
+const wireJoins = (w: Obj, cardIds: ReadonlySet<string>, boxIds: ReadonlySet<string>): boolean =>
+  str(w.fromId) && (cardIds.has(w.fromId) || boxIds.has(w.fromId)) && str(w.toId) && cardIds.has(w.toId) && str(w.kind) && KINDS.includes(w.kind);
+function cleanWire(w: Obj, id: string): PublishedWire {
+  const wire: PublishedWire = { id, fromId: w.fromId as string, toId: w.toId as string, kind: w.kind as WireKind };
+  if (str(w.fromSide) && SIDES.has(w.fromSide)) wire.fromSide = w.fromSide as WireSide;
+  if (str(w.toSide) && SIDES.has(w.toSide)) wire.toSide = w.toSide as WireSide;
+  const label = oneLine(w.label, L.label);
+  if (label) wire.label = label;
+  return wire;
+}
+/** A stroke's points, or null when it is dropped; refuses one with too many. */
+function strokePoints(s: unknown): number[] | null {
+  if (!isObj(s) || !num(s.w) || !Array.isArray(s.pts)) return null;
+  if (s.pts.length > L.strokePts) throw new PublishRefusal(`${NOT_PUBLISHED} An ink stroke has more than ${L.strokePts} numbers.`);
+  const pts: number[] = [];
+  for (let i = 0; i + 1 < s.pts.length; i += 2) {
+    const px = s.pts[i], py = s.pts[i + 1];
+    if (num(px) && num(py)) pts.push(coord(px), coord(py));
+  }
+  return pts.length < 2 ? null : pts;
+}
+function cleanStroke(s: Obj, id: string, pts: number[]): PublishedStroke {
+  const c = parseFieldBackdrop(str(s.c) ? s.c : "");
+  return { id, c: c && HEX_COLOR.test(c.color) ? c.color : "#1e1e1c", w: clamp(s.w as number, 0.5, 64), pts, ...(str(s.g) && /^[a-zA-Z0-9_-]{2,48}$/.test(s.g) ? { g: s.g } : {}) };
+}
+
 export function parsePublished(raw: string | unknown): PublishedField {
   let j: unknown;
   if (typeof raw === "string") {
@@ -595,42 +650,15 @@ export function parsePublished(raw: string | unknown): PublishedField {
 
   const boxes: PublishedBox[] = [];
   for (const b of jBoxes) {
-    if (!isObj(b) || !num(b.x) || !num(b.y) || !num(b.w) || !num(b.h)) throw new PublishRefusal(`${NOT_PUBLISHED} A box has no position or size.`);
-    boxes.push({
-      id: fresh(b.id, "box"),
-      title: oneLine(b.title, L.title),
-      x: coord(b.x),
-      y: coord(b.y),
-      w: size(b.w),
-      h: size(b.h),
-      color: colorOf(b.color),
-    });
-    const border = cleanBoxBorder(b.border);
-    if (border) boxes[boxes.length - 1]!.border = border;
+    if (!boxShaped(b)) throw new PublishRefusal(`${NOT_PUBLISHED} A box has no position or size.`);
+    boxes.push(cleanBox(b, fresh(b.id, "box")));
   }
   const boxIds = new Set(boxes.map((b) => b.id));
 
   const cards: PublishedCard[] = [];
   for (const c of j.cards as unknown[]) {
-    if (!isObj(c) || !str(c.text) || !num(c.x) || !num(c.y) || !num(c.w) || !num(c.h)) {
-      throw new PublishRefusal(`${NOT_PUBLISHED} A Tink has no text, position or size.`);
-    }
-    const card: PublishedCard = {
-      id: fresh(c.id, "Tink"),
-      x: coord(c.x),
-      y: coord(c.y),
-      w: size(c.w),
-      h: size(c.h),
-      text: c.text.slice(0, L.text),
-      color: colorOf(c.color),
-      boxId: str(c.boxId) && boxIds.has(c.boxId) ? c.boxId : null,
-    };
-    const status = finishedStatus(c.status);
-    if (status) card.status = status;
-    if (c.output !== undefined && c.output !== null && outputSize(c.output) <= PUBLISH_LIMITS.outputBytes) card.output = c.output;
-    const meta = cleanMeta(c.meta);
-    if (meta) card.meta = meta;
-    cards.push(card);
+    if (!cardShaped(c)) throw new PublishRefusal(`${NOT_PUBLISHED} A Tink has no text, position or size.`);
+    cards.push(cleanCard(c, fresh(c.id, "Tink"), str(c.boxId) && boxIds.has(c.boxId)));
   }
 
   // A quote's PDF is kept only when the Field carries that file anyway.
@@ -645,29 +673,15 @@ export function parsePublished(raw: string | unknown): PublishedField {
   for (const w of jWires) {
     if (!isObj(w)) throw new PublishRefusal(`${NOT_PUBLISHED} A wire is not an object.`);
     // A wire that does not join two of its Tinks (or a box to a Tink) is dropped.
-    if (!str(w.fromId) || !(cardIds.has(w.fromId) || boxIds.has(w.fromId))) continue;
-    if (!str(w.toId) || !cardIds.has(w.toId)) continue;
-    if (!str(w.kind) || !KINDS.includes(w.kind)) continue;
-    const wire: PublishedWire = { id: fresh(w.id, "wire"), fromId: w.fromId, toId: w.toId, kind: w.kind as WireKind };
-    if (str(w.fromSide) && SIDES.has(w.fromSide)) wire.fromSide = w.fromSide as WireSide;
-    if (str(w.toSide) && SIDES.has(w.toSide)) wire.toSide = w.toSide as WireSide;
-    const label = oneLine(w.label, L.label);
-    if (label) wire.label = label;
-    wires.push(wire);
+    if (!wireJoins(w, cardIds, boxIds)) continue;
+    wires.push(cleanWire(w, fresh(w.id, "wire")));
   }
 
   const strokes: PublishedStroke[] = [];
   for (const s of jStrokes) {
-    if (!isObj(s) || !num(s.w) || !Array.isArray(s.pts)) continue;
-    if (s.pts.length > L.strokePts) throw new PublishRefusal(`${NOT_PUBLISHED} An ink stroke has more than ${L.strokePts} numbers.`);
-    const pts: number[] = [];
-    for (let i = 0; i + 1 < s.pts.length; i += 2) {
-      const px = s.pts[i], py = s.pts[i + 1];
-      if (num(px) && num(py)) pts.push(coord(px), coord(py));
-    }
-    if (pts.length < 2) continue;
-    const c = parseFieldBackdrop(str(s.c) ? s.c : "");
-    strokes.push({ id: fresh(s.id, "ink stroke"), c: c && HEX_COLOR.test(c.color) ? c.color : "#1e1e1c", w: clamp(s.w, 0.5, 64), pts, ...(str(s.g) && /^[a-zA-Z0-9_-]{2,48}$/.test(s.g) ? { g: s.g } : {}) });
+    const pts = strokePoints(s);
+    if (!pts) continue;
+    strokes.push(cleanStroke(s as Obj, fresh((s as Obj).id, "ink stroke"), pts));
   }
 
   const backdrop = j.backdrop === undefined ? null : parseFieldBackdrop(j.backdrop);
@@ -977,6 +991,93 @@ export function noteOutput(text: string, output: unknown, status: unknown): bool
   return p.kind === "idea" && p.todos.length === 0;
 }
 
+// What goes up of one item, before it is read back (parsePublished): shared by toPublished and publishedKept.
+/** The words of a `∴ Result (…)` Tink that go up (see toPublished). */
+function resultTextOf(byCardId: ReadonlyMap<string, Card>, results: ReadonlySet<string>): (c: Card) => string {
+  // What a run wrote from a command's output goes up without it. Only a `∴ Result (…)` Tink the
+  // runtime itself wrote keeps its first line, and only when that line is exactly the runtime's own
+  // words around the title of a source whose text goes up; anything else (a model's answer, however
+  // it is shaped, or a result of a model-written step) goes up with no text at all.
+  return (c: Card): string => {
+    if (parseCard(c.text).kind !== "result" || c.author !== RUNTIME_AUTHOR) return "";
+    const src = byCardId.get(c.meta?.sourceStepId ?? "");
+    if (!src || results.has(src.id)) return "";
+    const first = c.text.replace(/^\s+/, "").split(/\r?\n/, 1)[0]!.slice(0, 300);
+    return first === `∴ Result (${parseCard(src.text).title})` ? first : "";
+  };
+}
+
+/** One Tink as it goes up, and whether what a command printed was left out of it. */
+function candidateCard(c: Card, isCommand: boolean, isResult: boolean, isDerived: boolean, resultText: (c: Card) => string): { out: Obj; left: "command" | "derived" | null } {
+  // A command Tink a model wrote from a command's output is one of its results, not a command of the person's.
+  const text = isResult ? resultText(c) : c.text;
+  const out: Obj = { id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, text, color: c.color, boxId: c.boxId };
+  let left: "command" | "derived" | null = null;
+  // Held back: the Tink goes up at its kind's own height, with nothing measured from the output.
+  let held = false;
+  if (isCommand) {
+    if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.shell) {
+      left = "command";
+      held = true;
+    }
+  } else if (isDerived || isResult) {
+    if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.decision || c.meta?.chatMessages?.length || isResult) {
+      left = "derived";
+      held = true;
+    }
+  } else {
+    // A run in progress goes up as it rests.
+    if (c.status !== "running" && c.status !== "queued") out.status = c.status;
+    // A plain note's output is its own text: it goes up once, as its text (publishedToDocument gives it back).
+    if (c.lastOutput !== null && c.lastOutput !== undefined && !noteOutput(c.text, c.lastOutput, c.status)) {
+      // An output that cannot go up (a key that is never allowed, nested too deeply) stays here.
+      try {
+        out.output = plainJson(c.lastOutput, 0);
+      } catch {
+        // left out
+      }
+    }
+  }
+  if (c.meta) {
+    const m: Obj = {};
+    // A command Tink, or a result made from one, keeps only how it sits on the Field.
+    const keys = isCommand || isResult ? SIZE_KEYS : META_KEYS;
+    for (const k of keys) if ((c.meta as Obj)[k] !== undefined) m[k] = (c.meta as Obj)[k];
+    if (isDerived) {
+      delete m.decision;
+      delete m.chatMessages;
+    }
+    // A `?` Tink's decision is part of its output: it goes up only with it.
+    if (out.output === undefined) delete m.decision;
+    // A height measured with the output showing says how long the output was.
+    if (held && c.meta.measuredHasOutput === true) {
+      for (const k of ["measuredH", "measuredTextHash", "measuredHasOutput"]) delete m[k];
+    }
+    if (held) delete m.userResizedH;
+    out.meta = m;
+  }
+  if (held) out.h = Math.min(c.h, heightWithoutOutput(text));
+  return { out, left };
+}
+
+function candidateBox(b: Box, titleHome: boolean): Obj {
+  const border = cleanBoxBorder(b.border);
+  return { id: b.id, title: titleHome ? "" : b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color, ...(border ? { border } : {}) };
+}
+function candidateWire(w: Wire, labelHome: boolean): Obj {
+  return { id: w.id, fromId: w.fromId, toId: w.toId, fromSide: w.fromSide, toSide: w.toSide, kind: w.kind, label: labelHome ? "" : w.label };
+}
+function candidateStroke(s: FieldStroke): Obj {
+  const thin = (pts: number[]): number[] => {
+    if (pts.length <= L.strokePts) return pts;
+    const step = Math.ceil(pts.length / 2 / (L.strokePts / 2));
+    const out: number[] = [];
+    for (let i = 0; i + 1 < pts.length; i += 2 * step) out.push(pts[i]!, pts[i + 1]!);
+    return out;
+  };
+  return { id: s.id, c: s.c, w: s.w, pts: thin(s.pts), ...(s.g ? { g: s.g } : {}) };
+}
+
 /**
  * What goes up for a local Field, what the Publish dialog says about it, and the files to send.
  * Never: authors, hashes, receipts, sessions, run state, times, defaults, the camera, `scope`,
@@ -988,77 +1089,15 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
   // What a command printed never leaves the computer, in any clothes (keptHome says where it went).
   const { commands, derived, results, titles, labels } = keptHome(doc);
   const byCardId = new Map(doc.cards.map((c) => [c.id, c]));
-  // What a run wrote from a command's output goes up without it. Only a `∴ Result (…)` Tink the
-  // runtime itself wrote keeps its first line, and only when that line is exactly the runtime's own
-  // words around the title of a source whose text goes up; anything else (a model's answer, however
-  // it is shaped, or a result of a model-written step) goes up with no text at all.
-  const resultText = (c: Card): string => {
-    if (parseCard(c.text).kind !== "result" || c.author !== RUNTIME_AUTHOR) return "";
-    const src = byCardId.get(c.meta?.sourceStepId ?? "");
-    if (!src || results.has(src.id)) return "";
-    const first = c.text.replace(/^\s+/, "").split(/\r?\n/, 1)[0]!.slice(0, 300);
-    return first === `∴ Result (${parseCard(src.text).title})` ? first : "";
-  };
+  const resultText = resultTextOf(byCardId, results);
   const cards = doc.cards.map((c: Card) => {
-    // A command Tink a model wrote from a command's output is one of its results, not a command of the person's.
-    const isCommand = commands.has(c.id) && !results.has(c.id);
-    const text = results.has(c.id) ? resultText(c) : c.text;
-    const out: Obj = { id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, text, color: c.color, boxId: c.boxId };
-    // Held back: the Tink goes up at its kind's own height, with nothing measured from the output.
-    let held = false;
-    if (isCommand) {
-      if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.shell) {
-        commandOutputsLeftOut++;
-        held = true;
-      }
-    } else if (derived.has(c.id) || results.has(c.id)) {
-      if ((c.lastOutput !== null && c.lastOutput !== undefined) || c.meta?.decision || c.meta?.chatMessages?.length || results.has(c.id)) {
-        derivedOutputsLeftOut++;
-        held = true;
-      }
-    } else {
-      // A run in progress goes up as it rests.
-      if (c.status !== "running" && c.status !== "queued") out.status = c.status;
-      // A plain note's output is its own text: it goes up once, as its text (publishedToDocument gives it back).
-      if (c.lastOutput !== null && c.lastOutput !== undefined && !noteOutput(c.text, c.lastOutput, c.status)) {
-        // An output that cannot go up (a key that is never allowed, nested too deeply) stays here.
-        try {
-          out.output = plainJson(c.lastOutput, 0);
-        } catch {
-          // left out
-        }
-      }
-    }
-    if (c.meta) {
-      const m: Obj = {};
-      // A command Tink, or a result made from one, keeps only how it sits on the Field.
-      const keys = isCommand || results.has(c.id) ? SIZE_KEYS : META_KEYS;
-      for (const k of keys) if ((c.meta as Obj)[k] !== undefined) m[k] = (c.meta as Obj)[k];
-      if (derived.has(c.id)) {
-        delete m.decision;
-        delete m.chatMessages;
-      }
-      // A `?` Tink's decision is part of its output: it goes up only with it.
-      if (out.output === undefined) delete m.decision;
-      // A height measured with the output showing says how long the output was.
-      if (held && c.meta.measuredHasOutput === true) {
-        for (const k of ["measuredH", "measuredTextHash", "measuredHasOutput"]) delete m[k];
-      }
-      if (held) delete m.userResizedH;
-      out.meta = m;
-    }
-    if (held) out.h = Math.min(c.h, heightWithoutOutput(text));
-    return out;
+    const r = candidateCard(c, commands.has(c.id) && !results.has(c.id), results.has(c.id), derived.has(c.id), resultText);
+    if (r.left === "command") commandOutputsLeftOut++;
+    else if (r.left === "derived") derivedOutputsLeftOut++;
+    return r.out;
   });
   for (const b of doc.boxes) if (titles.has(b.id) && b.title.trim()) derivedOutputsLeftOut++;
   for (const w of doc.wires) if (labels.has(w.id) && w.label?.trim()) derivedOutputsLeftOut++;
-  const thin = (pts: number[]): number[] => {
-    if (pts.length <= L.strokePts) return pts;
-    const step = Math.ceil(pts.length / 2 / (L.strokePts / 2));
-    const out: number[] = [];
-    for (let i = 0; i + 1 < pts.length; i += 2 * step) out.push(pts[i]!, pts[i + 1]!);
-    return out;
-  };
   const candidate = {
     published: 1,
     name: slugOf(doc.name),
@@ -1068,15 +1107,9 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
     // The anchor as it is now (chosen, or the oldest Tink): the Collective shows it for this Field.
     ...(anchorOf(doc) ? { anchorTinkId: anchorOf(doc)!.id } : {}),
     cards,
-    boxes: doc.boxes.map((b: Box) => {
-      const border = cleanBoxBorder(b.border);
-      return { id: b.id, title: titles.has(b.id) ? "" : b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color, ...(border ? { border } : {}) };
-    }),
-    wires: doc.wires.map((w: Wire) => ({
-      id: w.id, fromId: w.fromId, toId: w.toId, fromSide: w.fromSide, toSide: w.toSide, kind: w.kind,
-      label: labels.has(w.id) ? "" : w.label,
-    })),
-    strokes: (doc.strokes ?? []).map((s: FieldStroke) => ({ id: s.id, c: s.c, w: s.w, pts: thin(s.pts), ...(s.g ? { g: s.g } : {}) })),
+    boxes: doc.boxes.map((b: Box) => candidateBox(b, titles.has(b.id))),
+    wires: doc.wires.map((w: Wire) => candidateWire(w, labels.has(w.id))),
+    strokes: (doc.strokes ?? []).map(candidateStroke),
   };
   // The same reader every visitor uses: what goes up is exactly what comes back.
   const field = parsePublished(candidate);
@@ -1131,6 +1164,218 @@ export function toPublished(doc: FieldDocument): { field: PublishedField; files:
     warnings,
   };
   return { field, files, report };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Kept between changes
+
+interface KeptCard {
+  key: string;
+  ctx: string;
+  cand: Obj;
+  plain: unknown;
+  err: unknown;
+  bytes: number;
+  heading: string | null;
+  inBox: boolean | null;
+  out: PublishedCard | null;
+  files: string[] | null;
+}
+interface KeptPart {
+  key: string;
+  plain: unknown;
+  err: unknown;
+  bytes: number;
+  done: boolean;
+  out: PublishedBox | PublishedWire | PublishedStroke | null;
+  pts: number[] | null;
+  ptsErr: unknown;
+}
+
+/** What publishedKept keeps of one Field between its changes: each item's part of the published form, by id. */
+export interface PublishedKeep {
+  cards: Map<unknown, KeptCard>;
+  boxes: Map<unknown, KeptPart>;
+  wires: Map<unknown, KeptPart>;
+  strokes: Map<unknown, KeptPart>;
+  /** Items made again on the last call, and items taken as they were. */
+  made: number;
+  kept: number;
+}
+
+export function publishedKeep(): PublishedKeep {
+  return { cards: new Map(), boxes: new Map(), wires: new Map(), strokes: new Map(), made: 0, kept: 0 };
+}
+
+const plainOf = (v: unknown, depth: number): { plain: unknown; err: unknown; bytes: number } => {
+  try {
+    const plain = plainJson(v, depth);
+    return { plain, err: null, bytes: utf8Bytes(JSON.stringify(plain)) };
+  } catch (e) {
+    return { plain: undefined, err: e, bytes: 0 };
+  }
+};
+
+/**
+ * Exactly toPublished(doc).field (the same refusals too), with each Tink, box, wire and ink stroke made again only
+ * when it changed: an item is kept, by id, with the JSON text of what it was made from and every fact about the rest
+ * of the Field it reads (where a command's output reached, its box, its result's source), and made again when either
+ * differs. What belongs to the whole Field (where a command's output reached, the title, the anchor, the ids, the
+ * limits) is worked out again on every call, cheaply. A live thought's object keeps one PublishedKeep and calls this
+ * on each change. test/published-kept.test.ts compares it with a whole build after random changes; the service does
+ * the same through its object, and its object compares the two again now and then (live-core.js). The document must be
+ * JSON (as a stored Field always is): values JSON cannot say (NaN, undefined in a list) are not told apart.
+ */
+export function publishedKept(doc: FieldDocument, keep: PublishedKeep): PublishedField {
+  const { commands, derived, results, titles, labels } = keptHome(doc);
+  const byCardId = new Map(doc.cards.map((c) => [c.id, c]));
+  const resultText = resultTextOf(byCardId, results);
+  let made = 0, kept = 0;
+  const cards = new Map<unknown, KeptCard>();
+  const cardList: KeptCard[] = [];
+  for (const c of doc.cards) {
+    const isResult = results.has(c.id), isDerived = derived.has(c.id);
+    const isCommand = commands.has(c.id) && !isResult;
+    const ctx = `${isCommand ? 1 : 0}${isResult ? 1 : 0}${isDerived ? 1 : 0}${isResult ? resultText(c) : ""}`;
+    const key = JSON.stringify(c);
+    let k = keep.cards.get(c.id);
+    if (!k || k.key !== key || k.ctx !== ctx) {
+      const cand = candidateCard(c, isCommand, isResult, isDerived, resultText).out;
+      const p = plainOf(cand, 2);
+      k = { key, ctx, cand, plain: p.plain, err: p.err, bytes: p.bytes, heading: headingOf(cand.text as string), inBox: null, out: null, files: null };
+      made++;
+    } else kept++;
+    cards.set(c.id, k);
+    cardList.push(k);
+  }
+  const part = (map: Map<unknown, KeptPart>, into: Map<unknown, KeptPart>, id: unknown, key: string, cand: () => Obj): KeptPart => {
+    let k = map.get(id);
+    if (!k || k.key !== key) {
+      const p = plainOf(cand(), 2);
+      k = { key, plain: p.plain, err: p.err, bytes: p.bytes, done: false, out: null, pts: null, ptsErr: null };
+      made++;
+    } else kept++;
+    into.set(id, k);
+    return k;
+  };
+  const boxes = new Map<unknown, KeptPart>(), wires = new Map<unknown, KeptPart>(), strokes = new Map<unknown, KeptPart>();
+  const boxList = doc.boxes.map((b) => { const t = titles.has(b.id); return part(keep.boxes, boxes, b.id, `${t ? 1 : 0}${JSON.stringify(b)}`, () => candidateBox(b, t)); });
+  const wireList = doc.wires.map((w) => { const l = labels.has(w.id); return part(keep.wires, wires, w.id, `${l ? 1 : 0}${JSON.stringify(w)}`, () => candidateWire(w, l)); });
+  const strokeList = (doc.strokes ?? []).map((st) => part(keep.strokes, strokes, st.id, JSON.stringify(st), () => candidateStroke(st)));
+  keep.cards = cards;
+  keep.boxes = boxes;
+  keep.wires = wires;
+  keep.strokes = strokes;
+  keep.made = made;
+  keep.kept = kept;
+
+  // The candidate's head, as toPublished makes it; then the reading of it, in parsePublished's order.
+  const headingByCand = new Map<Obj, string | null>(cardList.map((k) => [k.cand, k.heading]));
+  const anchor = anchorOf(doc);
+  const head = {
+    published: 1,
+    name: slugOf(doc.name),
+    title: oneLine(fieldTitle({ name: doc.name, title: doc.title, cards: cardList.map((k) => k.cand) as unknown as Card[], wires: doc.wires }, (c) => headingByCand.get(c as unknown as Obj) ?? null), L.title),
+    ...(doc.backdrop ? { backdrop: doc.backdrop } : {}),
+    ...(anchor ? { anchorTinkId: anchor.id } : {}),
+  };
+  const j = plainJson(head, 0) as Obj;
+  for (const k of cardList) if (k.err) throw k.err;
+  for (const list of [boxList, wireList, strokeList]) for (const k of list) if (k.err) throw k.err;
+  let bytes = utf8Bytes(JSON.stringify({ ...j, cards: [], boxes: [], wires: [], strokes: [] }));
+  for (const list of [cardList, boxList, wireList, strokeList] as Array<Array<{ bytes: number }>>) {
+    for (const k of list) bytes += k.bytes;
+    if (list.length > 1) bytes += list.length - 1;
+  }
+  if (bytes > PUBLISH_LIMITS.docBytes) throw new PublishRefusal(`${NOT_PUBLISHED} It is larger than a published thought can be.`);
+  if (j.published !== 1) throw new PublishRefusal(`${NOT_PUBLISHED} It is not version 1.`);
+  if (!str(j.name) || !SLUG_RE.test(j.name)) throw new PublishRefusal(`${NOT_PUBLISHED} Its name is not a plain slug.`);
+  if (cardList.length > PUBLISH_LIMITS.cards) throw new PublishRefusal(`${NOT_PUBLISHED} It has more than ${PUBLISH_LIMITS.cards} Tinks.`);
+  if (boxList.length > L.boxes) throw new PublishRefusal(`${NOT_PUBLISHED} It has more than ${L.boxes} boxes.`);
+  if (wireList.length > L.wires) throw new PublishRefusal(`${NOT_PUBLISHED} It has more than ${L.wires} wires.`);
+  if (strokeList.length > L.strokes) throw new PublishRefusal(`${NOT_PUBLISHED} It has more than ${L.strokes} ink strokes.`);
+
+  const ids = new Set<string>();
+  const fresh = (id: unknown, what: string): string => {
+    if (!isId(id) || ids.has(id)) throw new PublishRefusal(`${NOT_PUBLISHED} A ${what} has a missing, repeated or unusable id.`);
+    ids.add(id);
+    return id;
+  };
+  const outBoxes: PublishedBox[] = [];
+  for (const k of boxList) {
+    const b = k.plain;
+    if (!boxShaped(b)) throw new PublishRefusal(`${NOT_PUBLISHED} A box has no position or size.`);
+    const id = fresh(b.id, "box");
+    if (!k.out) k.out = cleanBox(b, id);
+    outBoxes.push(k.out as PublishedBox);
+  }
+  const boxIds = new Set(outBoxes.map((b) => b.id));
+  const outCards: PublishedCard[] = [];
+  let quotes = false;
+  for (const k of cardList) {
+    const c = k.plain;
+    if (!cardShaped(c)) throw new PublishRefusal(`${NOT_PUBLISHED} A Tink has no text, position or size.`);
+    const id = fresh(c.id, "Tink");
+    const inBox = str(c.boxId) && boxIds.has(c.boxId);
+    if (!k.out || k.inBox !== inBox) {
+      k.out = cleanCard(c, id, inBox);
+      k.inBox = inBox;
+      k.files = null;
+    }
+    if (k.out.meta?.pdfQuote?.assetId) quotes = true;
+    outCards.push(k.out);
+  }
+  // A quote's PDF is kept only when the Field carries that file anyway (a copy: what is kept is never changed).
+  let finalCards = outCards;
+  if (quotes) {
+    const files = new Set<string>();
+    for (const k of cardList) for (const f of (k.files ??= publishedFiles({ cards: [k.out!] } as PublishedField))) files.add(f);
+    finalCards = outCards.map((c) => {
+      const q = c.meta?.pdfQuote;
+      if (!q?.assetId || files.has(q.assetId)) return c;
+      const { assetId: _a, ...rest } = q;
+      return { ...c, meta: { ...c.meta, pdfQuote: rest } };
+    });
+  }
+  const cardIds = new Set(outCards.map((c) => c.id));
+  const outWires: PublishedWire[] = [];
+  for (const k of wireList) {
+    const w = k.plain;
+    if (!isObj(w)) throw new PublishRefusal(`${NOT_PUBLISHED} A wire is not an object.`);
+    if (!wireJoins(w, cardIds, boxIds)) continue;
+    const id = fresh(w.id, "wire");
+    if (!k.out) k.out = cleanWire(w, id);
+    outWires.push(k.out as PublishedWire);
+  }
+  const outStrokes: PublishedStroke[] = [];
+  for (const k of strokeList) {
+    if (!k.done) {
+      try {
+        k.pts = strokePoints(k.plain);
+      } catch (e) {
+        k.ptsErr = e;
+      }
+      k.done = true;
+    }
+    if (k.ptsErr) throw k.ptsErr;
+    if (!k.pts) continue;
+    const id = fresh((k.plain as Obj).id, "ink stroke");
+    if (!k.out) k.out = cleanStroke(k.plain as Obj, id, k.pts);
+    outStrokes.push(k.out as PublishedStroke);
+  }
+  const backdrop = j.backdrop === undefined ? null : parseFieldBackdrop(j.backdrop);
+  const anchorTinkId = str(j.anchorTinkId) && cardIds.has(j.anchorTinkId) ? j.anchorTinkId : undefined;
+  return {
+    published: 1,
+    name: j.name,
+    title: oneLine(j.title, L.title),
+    ...(backdrop ? { backdrop } : {}),
+    ...(anchorTinkId ? { anchorTinkId } : {}),
+    cards: finalCards,
+    boxes: outBoxes,
+    wires: outWires,
+    ...(outStrokes.length ? { strokes: outStrokes } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
