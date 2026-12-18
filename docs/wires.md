@@ -38,7 +38,7 @@ c -yes-> big
 - A wire from a Tink back to itself must be `loop`.
 - A wire you draw carries at once. A wire an agent drew carries nothing until a person adopts it ([Trust](trust.md#arming)). A `context` wire carries whoever drew it.
 - Two or more wires that carry input into one Tink give it a list: one item for each. A source with no output adds nothing.
-- An edit runs every step after it again at once (`/data`, `/compute`, `?`, notes). An AI Tink after it runs again only through a `watch` wire; otherwise, if it has run, it is marked Out of date.
+- An edit runs every step after it again at once (`/data`, `/compute`, `?`, notes). An AI Tink after it runs again only through a `watch` wire; otherwise, if it has run, it is marked STALE (Out of date).
 - A wire leaves and enters on the sides of its Tinks that face each other: left and right when they are further apart across than up and down, else top and bottom. A wire from a Tink to itself goes from its right side round to its right side. Sides change how a wire is drawn, never what it does.
 - A wire's label shows when the wire is selected, or always with **Show all labels**.
 
@@ -46,11 +46,11 @@ c -yes-> big
 
 | Kind | Carries | The Tink at the end runs |
 | --- | --- | --- |
-| [flow](#flow) | the source's output, as input | when the source changes (a step); an AI Tink is marked Out of date |
+| [flow](#flow) | the source's output, as input | when the source changes (a step); an AI Tink is marked STALE |
 | [context](#context) | the source's words, as background for an AI | never because of the wire |
 | [yes](#yes-and-no) | a `?` Tink's input, when its answer is yes | as flow, only on yes |
 | [no](#yes-and-no) | a `?` Tink's input, when its answer is no | as flow, only on no |
-| [dep](#dep) | nothing | only once the source has no open checkbox and has run |
+| [dep](#dep) | nothing | once the source has no open checkbox and, if it runs, has run |
 | [loop](#loop) | the source's output, back to an earlier Tink | again, in a Run, until its rule stops it |
 | [watch](#watch) | the source's output, as input | whenever the source changes, AI Tinks too |
 
@@ -88,7 +88,7 @@ Gives an AI Tink the source's words to read, and starts nothing.
 - From a `/chat` Tink it also gives the chat's latest answer.
 - Each Tink given this way is cut to 800 characters. Everything one AI Tink reads together, its own words and its input included, is cut to 32,000.
 - Into a `/compute` or `?` it carries nothing.
-- An AI Tink that has run is marked Out of date when a context source changes.
+- An AI Tink that has run is marked STALE when a context source changes.
 
 ```field context
 # Background
@@ -149,7 +149,7 @@ judge -loop-> write "max:3 until: contains('OK')"
 
 Runs the target whenever the source changes, and passes its output as input. Into a step it is `flow`. Into an AI Tink it is the wire that makes the AI run with no Run pressed.
 
-- One change starts at most 4 watched runs across the thought. A Tink runs from a watch at most twice in 30 seconds. Past either, it is marked Out of date and says to click Run.
+- For AI Tinks: one change starts at most 4 watched runs across the thought, and one runs from a watch at most twice in 30 seconds. Past either, it is marked STALE and says to click Run. Steps are not limited.
 - In a Run a `watch` wire carries nothing: give a Tink the input it always needs with `flow`.
 
 ```field watch

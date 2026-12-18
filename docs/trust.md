@@ -56,7 +56,7 @@ n -> theirs
 
 ## Adopt
 
-- Adopt keeps `adoptedHash`, the SHA-256 of the words as they are, and runs the Tink. On a paused thought a `/sh` or AI Tink waits as ready.
+- Adopt keeps `adoptedHash`, the SHA-256 of the words as they are, and runs the Tink. On a paused thought a `/sh` or AI Tink waits: READY if it never ran, else STALE.
 - The page sends the words you saw; if they changed meanwhile the Adopt is refused: "Card changed while reviewing; refusing to adopt stale text".
 
 ## Arm
@@ -74,7 +74,7 @@ n -> theirs
 - On a change, the engine follows armed wires only, and blocks a proposal it reaches.
 - On Run: on the page, `field_run` and `tinking run` skip proposals and unarmed wires and list them.
 - Right before an AI run starts, its trust is read again.
-- `field_claim_step` and `field_complete_step` refuse a proposal ("Cannot claim unadopted proposal card"); a follow-up or chat message to one is refused ("Adopt proposal card before sending follow-ups").
+- `field_claim_step` and `field_complete_step` refuse a proposal ("Cannot claim unadopted proposal card"); a follow-up is refused ("Adopt proposal card before sending follow-ups"), and a chat message ("Adopt proposal card before chatting").
 - Adopt, arm and Run are the page's tools. An AI that calls one gets "This tool is for the Tinking page, not for an AI. Ask the person to do it in Tinking."
 - For a thought at tinking.app, the runner checks again on your computer ([Computer and AI](intelligence.md#connect-a-computer)).
 - An agent through MCP can write, run your own and adopted Tinks with `field_run` (AI Tinks become steps for an agent), claim and complete steps you wrote or adopted, and ask you. It cannot adopt, arm, answer an `/ask`, or make anything count as yours. At tinking.app its Undo takes back only its own last change.
@@ -113,6 +113,6 @@ At tinking.app only the owner's Run reaches the runner. The runner does not run 
 
 ## Automatic runs
 
-- On: saving runs a Tink and what follows it. An AI Tink starts when you save or adopt it, or a `watch` wire fires; otherwise it is marked Out of date.
-- **More** → **Pause automatic runs** (the app on your computer): `/sh` and AI Tinks that would start on their own wait as ready, queued AI runs are cancelled, steps still follow edits. A thought from a file or link starts paused. **Resume automatic runs** is the page's alone.
+- On: saving runs a Tink and what follows it. An AI Tink starts when you save or adopt it, or a `watch` wire fires; otherwise it is marked STALE.
+- **More** → **Pause automatic runs** (the app on your computer): `/sh` and AI Tinks that would start on their own wait (READY, or STALE if they ran), queued AI runs are cancelled, steps still follow edits. A thought from a file or link starts paused. **Resume automatic runs** is the page's alone.
 - At most 2 AI Tinks run at once in a thought. A change starts at most 4 runs through `watch` wires, and one Tink at most 2 in 30 seconds; past that: "Auto-dispatch watch limit reached (max 2 per card per 30s); click Run to continue".

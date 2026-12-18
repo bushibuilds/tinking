@@ -30,11 +30,11 @@ moons -> widest
 
 - A `/compute` Tink works on what is wired into it by a `flow`, `yes`, `no`, `watch` or `loop` wire, most often the rows of a [/data](data.md) Tink.
 - Steps follow `/compute`, joined by `|`. Each step gets what the one before it made. Step names are not case-sensitive.
-- It runs as it is typed, and again whenever what is wired in changes.
+- It runs when it is saved, and again whenever what is wired in changes.
 - With nothing wired in it does not run, and says "No input. Wire a data card into this one." A pipeline that starts with `calc` needs no input.
 - Two or more Tinks wired in give a list of their outputs, one item each.
-- A step that does not exist, or a column a table does not have, stops the Tink with an error that names it, and its output is empty. A column is checked only against rows that are there: after a `filter` that leaves none, a misspelt column gives 0.
-- A `/compute` holds at most 100 steps.
+- A step that does not exist, or a column a table does not have, stops the Tink with an error that names it. Its output is empty, and a Tink after it works on that nothing: a `/compute count` after it shows 0. A column is checked only against rows that are there: after a `filter` that leaves none, a misspelt column gives 0.
+- At tinking.app a `/compute` holds at most 100 steps, and work too heavy stops: "Stopped: too much to work out here."
 
 <!-- steps -->
 
@@ -58,7 +58,7 @@ moons -> widest
 
 ### One step a line
 
-After the first line, each line is a step too. A line that starts with `#` or `//` is a comment; after a `|` it is not.
+After the first line, each line is a step too. A line, or the part after a `|`, that starts with `#` or `//` is a comment to the end of its line.
 
 ```field one-a-line
 # One step a line

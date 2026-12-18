@@ -78,7 +78,7 @@ A bracket on the first line keeps some columns and rows before anything flows ou
 
 ### file:
 
-`/data file:moons.csv` reads its rows from a file on your computer, in the folder Tinking was started in; `.json`, `.csv` and `.tsv` set the form. A path out of that folder is refused: `Data file path escapes workspace: <path>`, or `Data file symlink escapes workspace: <path>`. It runs only in Tinking on your computer; elsewhere it waits as READY. With no rows of its own, a `/data` reads the first `.csv`, `.tsv`, `.json` or text file attached to it.
+`/data file:moons.csv` reads its rows from a file on your computer, in the folder Tinking was started in; `.json`, `.csv` and `.tsv` set the form. A path out of that folder is refused: `Data file path escapes workspace: <path>`, or `Data file symlink escapes workspace: <path>`. It runs only in `tinking web` or `tinking mcp`; at tinking.app it says NEEDS YOUR COMPUTER (at `/app/`, Connect AI), and the runner does not run it. With no rows of its own, a `/data` reads the first `.csv`, `.tsv`, `.json` or text file attached to it.
 
 ### What flows out
 
@@ -89,7 +89,7 @@ A bracket on the first line keeps some columns and rows before anything flows ou
 | an AI Tink | the rows as JSON |
 | `/sh` | the rows as JSON, on standard input and in `FIELD_INPUT` |
 
-The Tink draws its rows with a bar: `4 rows · 3 cols`, or `3/4 rows` when it is cut. A column of numbers sits to the right, so a table with only one numeric column looks as if its first column were empty.
+The Tink draws its rows with a bar: `4 rows · 3 cols`, or `3/4 rows · 3/3 cols` when it is cut. A column of numbers sits to the right, so a table with only one numeric column looks as if its first column were empty.
 
 ## With
 

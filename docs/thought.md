@@ -32,8 +32,9 @@ draw red: arrow from c to a, thin
 - A new thought is private. **Settings** → **New thoughts** can start them public ([Share](share.md)).
 - One person owns it. Others see it or add to it as its owner allows ([Share](share.md)).
 - On tinking.app a private thought looks to anyone else exactly like an address with nothing at it.
-- Its menu is its face in the top bar. **Story** replays how it grew, in chapters: one person's or one AI's changes less than 10 minutes apart.
+- Its menu is its face in the top bar. On tinking.app, **Story** replays how it grew, in chapters: one person's or one AI's changes less than 10 minutes apart.
 - **Search** in the top bar looks through this thought and your others. Empty, it lists the Tinks changed latest; typing, matches **In this thought**, then **Other thoughts**.
+- A thought opened from a link or a file at `tinking.app/app/` says "This came from a link." with **Keep it**: its notes and page steps become yours; commands and AI Tinks keep their own Adopt ([Trust](trust.md#thoughts-from-someone-else)).
 - Your thoughts are on your [Desk](cloud.md#desk).
 
 ## With
@@ -49,8 +50,8 @@ draw red: arrow from c to a, thin
 | --- | --- | --- |
 | Look around | Drag empty space, or **Space** and drag | Drag with one finger |
 | Zoom | **⌘ +**, **⌘ −**, **⌘ 0**, or pinch | Pinch |
-| Fit everything in view | **F** | |
-| Tidy spacing | **Shift T** | |
+| Fit everything in view | **F** | **More** → **Fit everything** |
+| Tidy spacing | **Shift T**, or **More** → **Tidy** | **More** → **Tidy** |
 | Lay everything out again | **Shift Alt T** | |
 | Search | **⌘ K** or **/** | **Search** in the dock |
 | Its menu | its face in the top bar | the same |

@@ -65,7 +65,7 @@ Until you press the link in the mail, an account can try Tinking and no more: fi
 ## Notifications
 
 - **Waiting for you** first: an invitation (**Join**, **No thanks**), an invitation your AI connection asks to send (**Allow**, **No**), Tinks waiting for your Adopt, an AI's question, confirming your address. Then **New**, **Earlier**, **Older**.
-- You are told of upvotes, comments and replies, follows, re-tinks into public places, Tinks added to your public collections, people joining or adding Tinks, a new AI connection, a changed password. A private keep is never named: you hear "Kept by 3 people" from three up.
+- You are told of upvotes, comments and replies, follows, re-tinks into public places, your Tinks added to someone's collection (to a private one only as "Saved to a collection by 3 people"), people joining or adding Tinks, a new AI connection, a changed password. A private keep is never named: you hear "Kept by 3 people" from three up.
 - **⋯** → **Turn off for this thought**. **Settings** → **Notifications**: the bell counts **Everything**, **What waits for me** or **Nothing**.
 - **Tell me on this phone** (or computer) turns on notifications on the device; on an iPhone or iPad add Tinking to the Home Screen first. At most one every 5 minutes, 10 devices. Signing out ends it on that device.
 - The weekly letter: **Never**, or **A short letter once a week**, on Fridays, to a confirmed address, only when something happened. Its own link stops it without signing in.
@@ -79,7 +79,7 @@ Until you press the link in the mail, an account can try Tinking and no more: fi
 | Notifications | the bell, this device, the letter |
 | Thoughts | **New thoughts** (Private or Public, Others can add Tinks), **Blocked people**, **Your taste** |
 | Plan | your plan and your room |
-| Fidgets | where the dice and the toy sit, or Off |
+| Fidgets | **Fidget position** (Right, Left, Off), **Toy in a thought** (Spinner, Butterfly) |
 | Account | e-mail and password, **Download everything**, **Sign out**, **Sign out everywhere** |
 |  | **Delete the account…** |
 
@@ -88,7 +88,7 @@ Until you press the link in the mail, an account can try Tinking and no more: fi
 
 ## Free and Plus
 
-Paying is not open. A free account has unlimited Tinks and thoughts, and 1 GB of files, 10 MB each. Plus, when it opens, has 50 GB, 25 MB each. Paying buys no place on the Collective.
+Paying is not open, and no plan has a price yet. A free account has unlimited Tinks and thoughts, and 1 GB of files, 10 MB each. Plus, when it opens, has 50 GB, 25 MB each. Paying buys no place on the Collective.
 
 <!-- cli: plan -->
 

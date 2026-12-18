@@ -73,7 +73,7 @@ Outline
 
 ### Background
 
-A thought's own ground, set by its owner from the thought's menu (its face in the top bar) → **Background**.
+A thought's own ground, set by its owner (only the owner sees it) from the thought's menu (its face in the top bar) → **Background**.
 
 - **Default**, then White, Bone, Fog, Sky, Sage, Butter, Rose, Clay, Blueprint, Forest, Graphite, Black, and any solid colour.
 - **Upload image…** puts a picture behind the whole thought, shown **Fill**, **Fit**, **Framed** or **Tiled**. **Clear image** takes it away. An animated picture stays still while the device asks for less motion.
@@ -110,7 +110,7 @@ The anchor's look is the thought's face: its card on the Collective, its tile on
 | Do | Computer | Phone |
 | --- | --- | --- |
 | Style the selected Tink | **Style** in its bar, or **S**, or right-click → **Style** | **Style** in the dock |
-| Style several | | Select them, **Colour** in the dock |
+| Style several | Select them, **Colour** in the dock | Select them, **Colour** in the dock |
 | Close Style | **Esc**, or **Style** again | **✕** |
 | Background | the thought's menu → **Background** | the same |
 | Sketch | **D**, or **Create** → **Sketch** | **Create** → **Sketch** |

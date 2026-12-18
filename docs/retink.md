@@ -11,7 +11,7 @@ The same Tink in another thought.
 
 ```field nine
 # Here
---- copy (sage, w 180, at 0 0, from @nine/there/nine)
+--- copy (sage, w 250, at 0 0, from @nine/there/nine)
 /compute calc 3 * 3
 --- next (w 200, at 1 0)
 ? value > 8
@@ -22,7 +22,7 @@ copy -> next
 next -yes-> yes
 === there
 # There
---- nine (sage, w 180, at 0 0)
+--- nine (sage, w 250, at 0 0)
 /compute calc 3 * 3
 --- beside (w 200, at 1 0)
 Where it was first.
@@ -39,6 +39,7 @@ Where it was first.
 - Nobody can re-tink from the thoughts of someone they blocked, or who blocked them.
 - On tinking.app a Tink can be re-tinked **Into one of my thoughts**, kept on the Desk as a private thought of its own, or added **Into a collection**. **Copy all N Tinks instead** takes the whole thought.
 - On tinking.app, pasting a link to a Tink into a thought its owner or a member has open re-tinks it there; **Keep as a link** keeps the link instead. A link to a Tink no one may see stays a link: "It stays a link: it can't be re-tinked."
+- A collaborator cannot re-tink a Tink into the thought they add to.
 - The person whose Tink it was hears of a re-tink into a public place. A private keep is never named.
 
 ## With

@@ -25,7 +25,8 @@ West
 ## Rules
 
 - The anchor is the Tink its owner chose. Until one is chosen, or once the chosen one is gone, it is the oldest Tink left.
-- A Tink someone else added becomes the anchor only when the owner chooses it. A thought with only those has none, and says "Empty thought".
+- A Tink added through **Others can add Tinks** becomes the anchor only when the owner chooses it. A thought with only those has none, and says "Empty thought".
+- Only the owner sees **Make this the anchor**.
 - Its words or picture are the thought's title in the top bar: a thought has no other name.
 - Its [style](style.md) is the thought's face on the Collective, on a profile, and in the picture a link to it makes.
 

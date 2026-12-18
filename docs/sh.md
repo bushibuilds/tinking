@@ -33,7 +33,7 @@ n -> count
 - Input: what `flow`, `yes`, `no` and (on a change) `watch` wires bring. Nothing gives empty input, one input is passed as it is, several are a list; anything not text is sent as JSON. The same bytes go to standard input and to `FIELD_INPUT`.
 - Output: what it printed on standard output, trimmed, or else standard error, as text.
 - Exit 0 is RAN. Anything else is ERROR with the standard error, or `Command exited with code N`. A run longer than 15 seconds, or printing more than 1 MB, stops with code 1. The Tinks after a failed one are skipped.
-- It runs when it is saved with new words, when a wire into it is drawn or removed, when what flows in changes (unless the command and input are what last ran), on **Run**, on Adopt, and on an `/ask` answer. Moving it or restyling it does not. While automatic runs are paused it waits as READY.
+- It runs when it is saved with new words, when a wire into it is drawn or removed, when what flows in changes (unless the command and input are what last ran), on **Run**, on Adopt, and on an `/ask` answer. Moving it or restyling it does not. While automatic runs are paused it waits: READY if it never ran, else STALE.
 - Someone else's `/sh` waits for Adopt ([Trust](trust.md)).
 - Through the runner: a fresh folder for each run, an environment of only `PATH`, `HOME` (that folder), `LANG`, `TERM=dumb` and `FIELD_INPUT`, and at most 60,000 characters sent back. At tinking.app the cloud asks your computer when you save new words or press Run, not when its input changes; an ask nobody takes is dropped after an hour.
 - What it prints reaches an AI Tink wired after it as input, and makes Claude Code lose its link and file tools for that run.

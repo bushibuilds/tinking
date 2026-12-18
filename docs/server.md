@@ -26,7 +26,7 @@ The [runner](intelligence.md#connect-a-computer) connects out over HTTPS and a W
 | `tinking runner status` | on or off, which process runs it, how many wait |
 | `tinking runner pending` | each waiting Tink: id, thought, words, a `/sh` input's first 2,000 characters |
 | `tinking runner yes <id>` | runs it once: "Yes, once." |
-| `tinking runner yes <id> --always` | and again while its words stay the same |
+| `tinking runner yes <id> --always` | and again while its words (and a `/sh`'s input) stay the same |
 | `tinking runner no <id>` | "No: it will not run." |
 | `tinking runner log -n 50` | what ran (kept to 600 entries) |
 

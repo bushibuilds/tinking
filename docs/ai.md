@@ -23,9 +23,9 @@ rule -context-> q
 ## Rules
 
 - An `/ai` Tink (also `/agent`) holds a question. When it runs, Tinking starts an AI program on your computer with the question and what the Tink sees, and lays the answer beside it as new Tinks. `/claude`, `/codex` and `/agy` name the program.
-- It runs only on your computer: in `tinking web`, or through the [runner](intelligence.md#connect-a-computer). The service never starts a program. At tinking.app with no computer connected the Tink shows **Connect AI**.
+- It runs only on your computer: in `tinking web`, or through the [runner](intelligence.md#connect-a-computer). The service never starts a program. On a thought at tinking.app with no computer connected it says **NEEDS YOUR COMPUTER**; at `tinking.app/app/` it says **Connect AI**.
 - The runner starts Claude Code only, and refuses `/chat`, `/codex`, `/agy` and `session=`.
-- An edit never starts a run unless a [`watch` wire](wires.md#watch) leads in. A Tink that ran and whose question, options or input changed is marked Out of date. Runs start with **Run** on the Tink, a Run of the thought, a `watch` wire, or a `loop`.
+- Saving new words, or Adopt, starts it. A change upstream starts it only through a [`watch` wire](wires.md#watch); otherwise a Tink that ran is marked STALE (Out of date). **Run** on the Tink, a Run of the thought and a `loop` start it too. Changing only options starts nothing.
 - At most two AI runs at once in a thought; the rest wait as QUEUED. **Stop** ends a run.
 - What an agent, a member or someone else wrote waits for Adopt before it runs ([Trust](trust.md)).
 
@@ -81,7 +81,7 @@ The first of these that applies decides what an AI Tink sees, beside its own wor
 3. sitting in a box: the other Tinks in the box;
 4. otherwise nothing else.
 
-Input from `flow`, `yes`, `no` and `watch` wires always arrives, `[none]` included. A chip on the Tink says what it sees: "Sees nothing else.", "Sees 2 wired Tinks", "Sees this box (3 Tinks)", "Sees everything here (12 Tinks)".
+Input from `flow`, `yes`, `no` and `watch` wires always arrives, `[none]` included. A chip on the Tink says what it sees: "Sees nothing else", "Sees 2 wired Tinks", "Sees this box (3 Tinks)", "Sees everything here (12 Tinks)".
 
 ### What the prompt holds
 

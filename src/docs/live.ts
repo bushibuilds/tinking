@@ -555,6 +555,7 @@ export async function reset(fig: HTMLElement): Promise<void> {
   l.cardLayer.replaceChildren();
   l.boxLayer.replaceChildren();
   l.wireLayer.replaceChildren();
+  l.world.querySelector("#wire-ends")?.replaceChildren();
   l.dom = useRetainedDom();
   refresh(l);
   tell(l, "Back as the page wrote it.");
@@ -594,6 +595,7 @@ async function show(l: Live, block: FieldBlock): Promise<void> {
   l.cardLayer.replaceChildren();
   l.boxLayer.replaceChildren();
   l.wireLayer.replaceChildren();
+  l.world.querySelector("#wire-ends")?.replaceChildren();
   l.dom = useRetainedDom();
   l.heights = new Map();
   l.fitted = false;
