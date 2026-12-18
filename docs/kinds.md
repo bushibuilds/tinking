@@ -89,7 +89,7 @@ As the slash menu lists them:
 ## Files
 
 - In: **Create** → **File** (a phone's own picker, several at once; on a computer **Choose files** or **Voice note**), dropping, pasting, or a Tink's **⋯** → **More** → **Add a file or link**. A dropped `.field.json` opens as a thought.
-- At tinking.app a file is a Tink at once, with a ring that fills as it goes up. "Not sent." with **Try again** and **Remove**; "Waiting for a connection. It goes on by itself."; it carries on after a reload. What cannot go is said before anything is sent.
+- At tinking.app a file is a Tink at once, with a ring that fills as it goes up. "Not sent." with **Try again** and **Remove**; "Waiting for a connection. It goes on by itself."; it carries on after a reload. What cannot go is said before anything is sent. A file added through a Tink's **Add a file or link**, or pasted or dropped onto a Tink, has no ring: a refusal says "Not added: …".
 - Sizes: 10 MB a file and 1 GB in all; until the account's address is confirmed, 5 MB and 25 MB. A thought holds 200 files and 150 MB of its owner's. In the app on your computer, 20 MiB a file.
 - Pictures (PNG, JPEG, WebP, GIF, AVIF), sound, video and PDF open in the browser; every other file downloads. A file is shown to others only while a Tink they may see uses it.
 - At tinking.app **Voice** opens a recorder (Recording, its time, **Stop**, then **Redo** or **Keep**; Video adds **Flip**) on a phone's **Create**, in **Add a file or link**, and in the New Tink sheet. A computer's **Create** → **Voice** records at once.

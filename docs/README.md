@@ -63,5 +63,5 @@ draw amber: loop around widest
 
 [Trust](trust.md) · [Computer and AI](intelligence.md) · [MCP](mcp.md) · [CLI](cli.md) · [Run a server](server.md) · [Account](cloud.md)
 
-For an AI: `https://tinking.app/docs/llms.txt`, or `.md` after any page's address. In code, addresses and the MCP tools a thought is a **field**.
+For an AI: `https://tinking.app/docs/llms.txt`, and each page as Markdown at `https://tinking.app/docs/<page>.md`. In code, addresses and the MCP tools a thought is a **field**.
 <!-- /github -->

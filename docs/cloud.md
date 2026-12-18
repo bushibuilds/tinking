@@ -66,9 +66,9 @@ Until you press the link in the mail, an account can try Tinking and no more: fi
 
 - **Waiting for you** first: an invitation (**Join**, **No thanks**), an invitation your AI connection asks to send (**Allow**, **No**), Tinks waiting for your Adopt, an AI's question, confirming your address. Then **New**, **Earlier**, **Older**.
 - You are told of upvotes, comments and replies, follows, re-tinks into public places, your Tinks added to someone's collection (to a private one only as "Saved to a collection by 3 people"), people joining or adding Tinks, a new AI connection, a changed password. A private keep is never named: you hear "Kept by 3 people" from three up.
-- **⋯** → **Turn off for this thought**. **Settings** → **Notifications**: the bell counts **Everything**, **What waits for me** or **Nothing**.
+- **⋯** → **Turn off for this thought**. **Settings** → **Notifications**: the bell counts **Everything**, **What waits for me** or **Nothing**; with **Nothing**, nothing is sent to your devices either.
 - **Tell me on this phone** (or computer) turns on notifications on the device; on an iPhone or iPad add Tinking to the Home Screen first. At most one every 5 minutes, 10 devices. Signing out ends it on that device.
-- The weekly letter: **Never**, or **A short letter once a week**, on Fridays, to a confirmed address, only when something happened. Its own link stops it without signing in.
+- The weekly letter: **Never**, or **A short letter once a week**: Fridays from 06:17 UTC (and the next two days for anyone the first run missed), to a confirmed address, only when something happened. Its own link stops it without signing in.
 
 ## Settings
 

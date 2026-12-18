@@ -331,7 +331,7 @@ async function expand(page, refs) {
       } else if (kind === "cli-help") {
         out.push("```text", refs.help, "```");
       } else if (kind === "cli") {
-        const usage = refs.help.split("\n").filter((x) => new RegExp(`^  tinking ${name}(\\s|$)`).test(x));
+        const usage = refs.help.split("\n").filter((x) => new RegExp(`^  tinking \\[?${name}\\]?(\\s|$)`).test(x));
         const parts = usage.map((u) => { const [cmd, ...say] = u.trim().split(/\s{3,}/); return { cmd, say: say.join(" ") }; });
         out.push("```sh", ...parts.map((p) => p.cmd), "```");
         for (const p of parts) if (p.say) out.push("", `${p.say.replace(/\.?$/, ".")}`);

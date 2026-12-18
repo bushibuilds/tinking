@@ -58,7 +58,7 @@ The runner is the app on your computer, working for your thoughts at tinking.app
 - The yes covers the words, its `/sh` input, what it sees, and the program, model and effort. Any change asks again.
 - The runner checks again before each run: the thought is the account's own, the words are yours or adopted, unchanged since Run.
 - It does not run `/chat`, `/codex`, `/agy`, a `session=` option, `/data file:`, or thoughts you are only a member of.
-- 4 runs at once. 10 computers an account. The menu lists them with a dot: green when seen in the last 2 minutes. **Remove** under **Settings** → **AI and computers** → **Computers** ends one; so do `tinking runner off`, a new password and **Sign out everywhere**.
+- 4 runs at once. 10 computers an account. The menu lists them with a dot: green when seen in the last 2 minutes. `tinking runner off` on the machine ends its token; so do **Remove** under **Settings** → **AI and computers** → **Computers**, a new password and **Sign out everywhere**.
 - **Ask my computer** in a thought's menu asks once an hour at most, 10 a day.
 - Without asking: [Run a server](server.md#run-without-asking).
 
