@@ -1307,7 +1307,7 @@ export function registerChrome(): void {
     kept: (field, locked) => void whoAmI().then(() => {
       const name = signedIn();
       if (name && !locked) return moveNow(name, field);
-      keepHost?.toast(name ? "Yours now, in this browser. Adopt each locked Tink, then Move to my account in its menu." : `Yours now. ${SIGNED_OUT_LINE}`);
+      keepHost?.toast(name ? "Yours now, in this browser." : `Yours now. ${SIGNED_OUT_LINE}`);
     }),
     rows: (close) => visitRows((label, run) => host!.row(label, () => (close(), run()))),
     runner,
