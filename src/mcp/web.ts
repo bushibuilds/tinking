@@ -339,9 +339,9 @@ export async function startWebServer(opts: {
         return;
       }
 
-      // The 3D viewer, kept out of the page and asked for when a 3D Tink is first drawn.
-      if (method === "GET" && pathname === "/glb.js") {
-        const code = readPageScript("glb.js");
+      // The 3D viewer and the Keys sheet, kept out of the page and asked for when first needed.
+      if (method === "GET" && (pathname === "/glb.js" || pathname === "/rare.js")) {
+        const code = readPageScript(pathname.slice(1));
         if (!code) {
           sendJson(res, 404, { error: "Not found" });
           return;

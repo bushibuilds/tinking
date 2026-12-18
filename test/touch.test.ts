@@ -179,7 +179,8 @@ const FIELDS: Record<string, unknown> = { touch: TOUCH, j9: J9, voice: VOICE_FIE
 const FINE_BEFORE = {
   // DESIGN-17 section 4: the top bar's parts are pills of their own, 44 high; the row holding them is as high.
   topLeft: [10, 10, 1260, 44],
-  dock: [424, 734, 433, 56],
+  // The dock keeps the Field's acts (Create, Undo, Redo, More; Run only when something can run): narrower than before.
+  dock: [458, 734, 364, 56],
   button: 42,
   checklist: [260, 106],
   checkbox: [15, 15],
@@ -2876,6 +2877,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await setCamera(-60, 160, 1);
     await tap(await mid("a"));
     await tap(await spot("#phone-row button:last-child"));
+    // Lock is a rare act: behind its menu's More ›.
+    await tap(await spotText("body > .menu", "More ›"));
     await tap(await spotText("body > .menu", "Lock"));
     await until(`${CARD("a")}.classList.contains("is-locked")`, "the Tink locked");
     const ROW = `[...document.querySelectorAll("#phone-row button")].filter((b) => !b.hidden).map((b) => b.textContent)`;

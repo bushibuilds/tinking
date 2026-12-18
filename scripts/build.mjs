@@ -160,6 +160,10 @@ const glbOutOfPage = {
       contents: "export const renderGlbModelSegment = undefined, buildTinkMascotGlb = undefined;",
       loader: "js",
     }));
+    // The page's rare parts (src/ui/rare.ts: the Keys sheet, Background) the same way: dist/rare.js, asked for when first opened.
+    build.onResolve({ filter: /[\\/]rare\.js$/ }, (a) =>
+      a.importer.endsWith(`${path.sep}app.ts`) ? { path: "rare", namespace: "rare-stub" } : undefined);
+    build.onLoad({ filter: /.*/, namespace: "rare-stub" }, () => ({ contents: "export const openKeys = undefined, backdropRow = undefined;", loader: "js" }));
   },
 };
 /**
@@ -234,6 +238,24 @@ if (fs.existsSync(glbViewerSrc)) {
   glbJs = glb.outputFiles[0].text;
   fs.writeFileSync(path.join(distDir, "glb.js"), glbJs);
   console.log(`Built dist/glb.js (${(Buffer.byteLength(glbJs) / 1024).toFixed(1)} KB, kept out of the page)`);
+}
+
+let rareJs = "";
+{
+  const rare = await esbuild.build({
+    entryPoints: [path.join(root, "src/ui/rare.ts")],
+    bundle: true,
+    format: "iife",
+    globalName: "__tinkRare",
+    platform: "browser",
+    target: ["es2022"],
+    minify: true,
+    legalComments: "none",
+    write: false,
+  });
+  rareJs = rare.outputFiles[0].text;
+  fs.writeFileSync(path.join(distDir, "rare.js"), rareJs);
+  console.log(`Built dist/rare.js (${(Buffer.byteLength(rareJs) / 1024).toFixed(1)} KB, kept out of the page)`);
 }
 
 // 1. Bundle UI client JS + CSS into single self-contained dist/canvas.html
@@ -326,7 +348,7 @@ if (fs.existsSync(cliEntry)) {
     platform: "node",
     target: ["node20"],
     outfile: outBin,
-    define: { __SITE__: "false", __SITE_ABOUT__: '"/"', __GLB_JS__: JSON.stringify(glbJs) },
+    define: { __SITE__: "false", __SITE_ABOUT__: '"/"', __GLB_JS__: JSON.stringify(glbJs), __RARE_JS__: JSON.stringify(rareJs) },
     banner: {
       js: "#!/usr/bin/env node\nimport { createRequire as __tkCreateRequire } from 'node:module'; const require = __tkCreateRequire(import.meta.url);",
     },

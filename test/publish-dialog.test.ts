@@ -613,10 +613,12 @@ describe("Publishing from the local app (browser)", { skip: browserPath ? false 
         await sleep(80);
       };
       // The switch is the Tink's ⋯ row (DESIGN-17 section 4: the floating bar is gone): "Autoplay" or "Stop autoplay", or none.
-      const more = `[...document.querySelectorAll('#phone-dock button')].find((b) => b.textContent.trim() === 'More')`;
+      // A desk's Tink: its bar's ⋯, then More ›.
+      const more = `[...document.querySelectorAll('#phone-row button')].find((b) => b.textContent.trim() === '⋯')`;
+      const rare = `[...document.querySelectorAll('body > .menu button')].find((b) => b.textContent.trim() === 'More ›').click()`;
       const row = `[...document.querySelectorAll('body > .menu button')].find((b) => /^(Stop autoplay|Autoplay)$/.test(b.textContent))`;
-      const autoplay = () => js<string | null>(`(() => { ${more}.click(); const r = ${row}; const t = r ? r.textContent : null; ${more}.click(); return t; })()`);
-      const pressAutoplay = () => js(`(() => { ${more}.click(); ${row}.click(); })()`);
+      const autoplay = () => js<string | null>(`(() => { ${more}.click(); ${rare}; const r = ${row}; const t = r ? r.textContent : null; document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return t; })()`);
+      const pressAutoplay = () => js(`(() => { ${more}.click(); ${rare}; ${row}.click(); })()`);
 
       for (const [id, shown] of [[ids.vid, true], [ids.upload, true], [ids.gif, false], [ids.pic, false], [ids.yt, false], [ids.note, false]] as const) {
         await select(id);

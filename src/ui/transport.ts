@@ -521,7 +521,7 @@ export class FieldTransport {
   }
 
   /** One of the page's own scripts that is not in the page (glb.js): from the app's server, either way it is reached. */
-  public async readPageScript(name: "glb.js"): Promise<string> {
+  public async readPageScript(name: "glb.js" | "rare.js"): Promise<string> {
     if (this.mode === "mcp" && this.app) {
       const res = await this.app.callServerTool({ name: "app_get_asset", arguments: { assetId: `tinking:${name}` } });
       const b64 = (res as unknown as { structuredContent?: { base64Data?: string } })?.structuredContent?.base64Data;

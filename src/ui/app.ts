@@ -23,6 +23,7 @@ import type {
   EnrichedFieldSnapshot,
   FieldBackdrop,
   FieldStroke,
+  PutCardInput,
   RunReport,
   TextStyle,
   TinkProvenance,
@@ -71,13 +72,7 @@ import {
 } from "./render.js";
 import { MacroCanvasRenderer } from "./macro-canvas.js";
 import { filterCommands, matchCommand, type CommandInfo } from "../engine/commands.js";
-import {
-  buildAppleNoteCardText,
-  htmlToAppleNoteMarkdown,
-  parseIcloudNoteUrl,
-  type AppleNoteFull,
-  type AppleNoteSummary,
-} from "../engine/apple-notes-format.js";
+import { parseIcloudNoteUrl } from "../engine/apple-notes-format.js";
 import {
   editorHint,
   lineOptions,
@@ -122,6 +117,8 @@ import { cornerAt, drawInkSelection, growth, groupOf, inkBounds, moved as inkMov
 import { noteTrail, trailBack, trailGo, trailLabel } from "./trail.js";
 import type { ChromeApi } from "./chrome.js";
 import { phoneDock, type Dock } from "./phone-dock.js";
+import * as rareMod from "./rare.js";
+import type { AppleApi } from "./rare.js";
 
 /** A shared Field, read only, inside the link page's frame (site build): nothing is saved anywhere. Story shows a chapter the same way. */
 let viewing = __SITE__ ? Boolean(VIEW) : false;
@@ -3249,7 +3246,8 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           void transport.unfurlUrl({ field: currentField, url: urls[0], cardId: created.id }).catch(() => {});
         }
         if (autoLookupAppleNoteQuery && created && transport.mode !== "browser") {
-          void hydrateCardFromMacAppleNote(created.id, autoLookupAppleNoteQuery);
+          const q = autoLookupAppleNoteQuery;
+          void rare().then((r) => r.hydrateAppleNote(appleApi(), created.id, q), () => {});
         }
       })
       .catch((e) => showToast(String(e)));
@@ -7016,67 +7014,20 @@ function landWhenHere(id: string, at: { x: number; y: number }, retink?: string,
   startPlacing(id, { ...(retink ? { retink } : {}), back: () => {} });
 }
 
-let appleNotesDialogEl: HTMLDialogElement | null = null;
-
-async function hydrateCardFromMacAppleNote(cardId: string, query: string): Promise<void> {
-  try {
-    const reply = await transport.call({ action: "get_apple_note", field: currentField, query });
-    const note = (reply?.note as AppleNoteFull | null | undefined) ?? null;
-    if (!note) return;
-    const meta = {
-      title: note.title,
-      folder: note.folder,
-      modifiedAt: note.modifiedAt,
-      noteId: note.id,
-    };
-    const nextText = buildAppleNoteCardText(meta, note.markdown);
-    await transport.sync(
-      withClientRev({
-        action: "put_card",
-        field: currentField,
-        card: {
-          id: cardId,
-          text: nextText,
-          meta: { appleNote: meta },
-        },
-      }),
-    );
-    showToast(`Imported Apple Note "${note.title}"`);
-  } catch {
-    // keep typed note title as-is if macOS Notes is unavailable
-  }
-}
-
-async function placeImportedAppleNote(
-  note: { title: string; markdown: string; folder?: string; modifiedAt?: string; id?: string },
-  editCardId?: string | null,
-  spot?: { x: number; y: number },
-): Promise<void> {
-  const meta = {
-    title: note.title || "Apple Note",
-    ...(note.folder ? { folder: note.folder } : {}),
-    ...(note.modifiedAt ? { modifiedAt: note.modifiedAt } : {}),
-    ...(note.id ? { noteId: note.id } : {}),
-  };
-  const cardText = buildAppleNoteCardText(meta, note.markdown);
-  const pos = spot ?? freeSpotInView(340, 220);
-  await transport.sync(
-    withClientRev({
-      action: "put_card",
-      field: currentField,
-      card: editCardId
-        ? { id: editCardId, text: cardText, meta: { appleNote: meta } }
-        : {
-            text: cardText,
-            x: pos.x,
-            y: pos.y,
-            w: 340,
-            h: 200,
-            color: "paper",
-            meta: { appleNote: meta },
-          },
-    }),
-  );
+/** Apple Notes (the local app reads the Mac's own): in rare.ts, with what it needs from here. */
+const appleApi = (): AppleApi => ({
+  call: (o) => transport.call({ field: currentField, ...o } as Parameters<typeof transport.call>[0]),
+  put: (card) => transport.sync(withClientRev({ action: "put_card", field: currentField, card: card as unknown as PutCardInput })).then((n) => (card.id as string | undefined) ?? (n ?? snapshot).doc.cards.at(-1)?.id),
+  unfurl: (url, cardId) => void transport.unfurlUrl({ field: currentField, url, cardId }).catch(() => {}),
+  spot: freeSpotInView,
+  toast: showToast,
+  err: plainError,
+  local: !__SITE__ && transport.mode !== "browser",
+  url: ensureUrl,
+  away: () => mediaDialog.open && mediaDialog.close(),
+});
+function openAppleNotesDialog(editCardId: string | null = null, spot?: { x: number; y: number }): void {
+  void rare().then((r) => r.openAppleNotes(appleApi(), editCardId, spot), () => {});
 }
 
 const toHttps = (rest: string) => ["https", rest.replace(/^\/+/, "")].join("://");
@@ -7086,286 +7037,6 @@ function ensureUrl(raw: string): string {
   if (/^https?:\/\//i.test(s)) return s;
   if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/\S*$/i.test(s)) return toHttps(s);
   return s;
-}
-
-function openAppleNotesDialog(
-  editCardId: string | null = null,
-  spotOpt?: { x: number; y: number },
-): void {
-  if (mediaDialog.open) mediaDialog.close();
-  if (appleNotesDialogEl) {
-    appleNotesDialogEl.remove();
-    appleNotesDialogEl = null;
-  }
-
-  const dlg = document.createElement("dialog");
-  dlg.id = "apple-notes-dialog";
-  dlg.className = "fw-dialog";
-  dlg.setAttribute("aria-label", "Add Apple Notes");
-
-  const selectedIds = new Set<string>();
-  let searchTimer: number | null = null;
-
-  const closeBtn = h("button", { type: "button", class: "btn", "aria-label": "Close Apple Notes dialog", text: "✕" });
-  closeBtn.addEventListener("click", () => dlg.close());
-  const head = h("div", { class: "dialog-head" }, h("span", { text: "📝 Add Apple Notes" }), closeBtn);
-
-  const searchInput = h("input", {
-    type: "search",
-    class: "dialog-input",
-    placeholder: "Search your macOS Apple Notes by title…",
-    "aria-label": "Search Apple Notes",
-  }) as HTMLInputElement;
-
-  const statusLine = h("div", {
-    class: "fw-anote-picker-status",
-    text: "Loading your Apple Notes…",
-  });
-  const listWrap = h("div", { class: "fw-anote-picker-list" });
-  const importSelBtn = h("button", {
-    type: "button",
-    class: "btn primary hidden",
-    text: "Import selected",
-  }) as HTMLButtonElement;
-
-  const updateSelBtn = () => {
-    if (selectedIds.size > 0) {
-      importSelBtn.classList.remove("hidden");
-      importSelBtn.textContent = `Import ${selectedIds.size} selected note${selectedIds.size === 1 ? "" : "s"}`;
-    } else {
-      importSelBtn.classList.add("hidden");
-    }
-  };
-
-  const importOneById = async (noteId: string, targetEditId?: string | null, offsetIdx = 0) => {
-    const reply = await transport.call({ action: "get_apple_note", field: currentField, query: noteId });
-    const full = (reply?.note as AppleNoteFull | null | undefined) ?? null;
-    if (!full) {
-      showToast("Could not read that Apple Note");
-      return false;
-    }
-    const baseSpot = spotOpt ?? freeSpotInView(340, 220);
-    const spot = offsetIdx === 0 ? baseSpot : { x: baseSpot.x + (offsetIdx % 3) * 364, y: baseSpot.y + Math.floor(offsetIdx / 3) * 250 };
-    await placeImportedAppleNote(full, offsetIdx === 0 ? targetEditId : null, spot);
-    return true;
-  };
-
-  importSelBtn.addEventListener("click", () => {
-    const ids = [...selectedIds];
-    if (ids.length === 0) return;
-    importSelBtn.disabled = true;
-    importSelBtn.textContent = "Importing…";
-    void (async () => {
-      let okCount = 0;
-      for (let i = 0; i < ids.length; i++) {
-        if (await importOneById(ids[i]!, i === 0 ? editCardId : null, i)) okCount++;
-      }
-      dlg.close();
-      if (okCount > 0) showToast(`Added ${okCount} Apple Note${okCount === 1 ? "" : "s"} here`);
-    })();
-  });
-
-  const loadList = async (q: string) => {
-    // Only the local app can read the Mac's notes; the site build (always "browser") leaves the list out.
-    if (__SITE__ || transport.mode === "browser") {
-      statusLine.textContent =
-        "Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx -y https://tinking.app/tinking.tgz web` on Mac to browse Apple Notes directly).";
-      listWrap.classList.add("hidden");
-      searchInput.classList.add("hidden");
-      return;
-    }
-    statusLine.textContent = q ? `Searching Apple Notes for "${q}"…` : "Reading Apple Notes…";
-    try {
-      const reply = await transport.call({
-        action: "list_apple_notes",
-        field: currentField,
-        query: q,
-        limit: 40,
-      });
-      const supported = Boolean(reply?.supported);
-      const notes = Array.isArray(reply?.notes) ? (reply.notes as AppleNoteSummary[]) : [];
-      const errMsg = typeof reply?.error === "string" ? reply.error : "";
-      listWrap.replaceChildren();
-      if (!supported) {
-        statusLine.textContent = errMsg || "Paste copied Apple Notes text or an iCloud Note link below.";
-        listWrap.classList.add("hidden");
-        searchInput.classList.add("hidden");
-        return;
-      }
-      if (errMsg) {
-        statusLine.textContent = errMsg;
-        listWrap.classList.add("hidden");
-        return;
-      }
-      listWrap.classList.remove("hidden");
-      statusLine.textContent =
-        notes.length === 0
-          ? q
-            ? `No Apple Notes matched "${q}".`
-            : "No notes found in Apple Notes."
-          : `${notes.length} recent Apple Note${notes.length === 1 ? "" : "s"} — click + Add or select several`;
-      for (const n of notes) {
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.checked = selectedIds.has(n.id);
-        cb.addEventListener("change", () => {
-          if (cb.checked) selectedIds.add(n.id);
-          else selectedIds.delete(n.id);
-          updateSelBtn();
-        });
-        const dateLabel = n.modifiedAt
-          ? new Date(n.modifiedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
-          : "";
-        const addBtn = h("button", {
-          type: "button",
-          class: "mini-btn",
-          text: "+ Add",
-        }) as HTMLButtonElement;
-        addBtn.addEventListener("click", () => {
-          addBtn.disabled = true;
-          addBtn.textContent = "Adding…";
-          void importOneById(n.id, editCardId, 0).then((ok) => {
-            if (ok) {
-              dlg.close();
-              showToast(`Added "${n.title}" from Apple Notes`);
-            } else {
-              addBtn.disabled = false;
-              addBtn.textContent = "+ Add";
-            }
-          });
-        });
-        const row = h(
-          "div",
-          { class: "fw-anote-picker-row" },
-          cb,
-          h("span", { class: "fw-anote-picker-title", title: n.title, text: n.title }),
-          h("span", { class: "fw-anote-picker-date", text: dateLabel }),
-          addBtn,
-        );
-        listWrap.appendChild(row);
-      }
-    } catch (err) {
-      statusLine.textContent = `Could not query Apple Notes (${plainError(err)}). Paste below instead.`;
-      listWrap.classList.add("hidden");
-    }
-  };
-
-  searchInput.addEventListener("input", () => {
-    if (searchTimer !== null) window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(() => void loadList(searchInput.value.trim()), 160);
-  });
-
-  const pasteTitle = h("input", {
-    type: "text",
-    class: "dialog-input",
-    placeholder: "Note title (optional — auto-detected from first line or iCloud link)",
-    "aria-label": "Apple Note title",
-  }) as HTMLInputElement;
-
-  const pasteArea = h("textarea", {
-    class: "dialog-input fw-anote-paste-area",
-    rows: "5",
-    placeholder: "Paste directly from Apple Notes (preserves headings, checklists & tables) or paste an icloud.com/notes/... link",
-    "aria-label": "Paste Apple Note content or iCloud Note link",
-  }) as HTMLTextAreaElement;
-
-  pasteArea.addEventListener("paste", (ev) => {
-    const html = ev.clipboardData?.getData("text/html") || "";
-    const plain = (ev.clipboardData?.getData("text/plain") || "").trim();
-    if (!html || parseIcloudNoteUrl(plain)) return;
-    if (/<(?:h[1-6]|ul|ol|li|table|b|strong|i|em|input)\b/i.test(html) || /[☑☐✓]/.test(plain)) {
-      ev.preventDefault();
-      const converted = htmlToAppleNoteMarkdown(html, pasteTitle.value.trim() || "");
-      if (!pasteTitle.value.trim() && converted.title && converted.title !== "Apple Note") {
-        pasteTitle.value = converted.title;
-      }
-      pasteArea.value = converted.markdown || plain;
-    }
-  });
-
-  const submitPasteBtn = h("button", {
-    type: "button",
-    class: "btn primary",
-    text: "Add Apple Note Tink",
-  }) as HTMLButtonElement;
-
-  submitPasteBtn.addEventListener("click", () => {
-    const rawBody = pasteArea.value.trim();
-    const rawTitle = pasteTitle.value.trim();
-    if (!rawBody && !rawTitle) {
-      pasteArea.focus();
-      return;
-    }
-    const maybeUrl = ensureUrl(rawBody.split(/\s+/)[0] || "");
-    const icloud = rawBody.split(/\r?\n/).length === 1 ? parseIcloudNoteUrl(maybeUrl) : null;
-    if (icloud) {
-      const pos = spotOpt ?? freeSpotInView(340, 200);
-      void transport
-        .sync(
-          withClientRev({
-            action: "put_card",
-            field: currentField,
-            card: editCardId
-              ? { id: editCardId, text: icloud.url }
-              : { text: icloud.url, x: pos.x, y: pos.y, w: 340, h: 180, color: "paper" },
-          }),
-        )
-        .then((nextSnap) => {
-          const eff = nextSnap ?? snapshot;
-          const targetId = editCardId || eff.doc.cards[eff.doc.cards.length - 1]?.id;
-          if (targetId) {
-            void transport.unfurlUrl({ field: currentField, url: icloud.url, cardId: targetId }).catch(() => {});
-          }
-        });
-      dlg.close();
-      showToast("Added shared iCloud Apple Note");
-      return;
-    }
-    let title = rawTitle;
-    let body = rawBody;
-    if (!title) {
-      const lines = rawBody.split(/\r?\n/);
-      title = (lines[0] || "Apple Note").replace(/^#+\s*/, "").replace(/^\*\*|\*\*$/g, "").trim().slice(0, 90) || "Apple Note";
-      body = lines.slice(1).join("\n").trim();
-    }
-    void placeImportedAppleNote({ title, markdown: body, folder: "Notes" }, editCardId, spotOpt).then(() => {
-      dlg.close();
-      showToast(`Added Apple Note "${title}"`);
-    });
-  });
-
-  const body = h(
-    "div",
-    { class: "dialog-body" },
-    h(
-      "div",
-      { class: "dialog-section" },
-      h("div", {
-        style: "display:flex;align-items:center;justify-content:space-between;gap:8px",
-      }, h("span", { class: "dialog-label", text: "From macOS Apple Notes" }), importSelBtn),
-      clearable(searchInput as HTMLInputElement),
-      statusLine,
-      listWrap,
-    ),
-    h(
-      "div",
-      { class: "dialog-section" },
-      h("span", { class: "dialog-label", text: "Or paste from Apple Notes / iCloud Note link" }),
-      pasteTitle,
-      pasteArea,
-      h("div", { style: "display:flex;justify-content:flex-end;gap:8px" }, submitPasteBtn),
-    ),
-  );
-
-  dlg.append(head, body);
-  dlg.addEventListener("close", () => {
-    dlg.remove();
-    if (appleNotesDialogEl === dlg) appleNotesDialogEl = null;
-  });
-  document.body.appendChild(dlg);
-  appleNotesDialogEl = dlg;
-  dlg.showModal();
-  void loadList("");
 }
 
 // Apple Notes needs the Mac's own notes: the local app only (DESIGN-17 section 4).
@@ -7773,7 +7444,7 @@ window.addEventListener("keydown", (e) => {
     !mediaDialog.open &&
     !lightboxDialog.open &&
     !docDialog.open &&
-    !appleNotesDialogEl?.open
+    !document.querySelector("#apple-notes-dialog[open]")
   ) {
     e.preventDefault();
     void createChatCard();
@@ -8380,61 +8051,6 @@ function pickBackdropImage(onDone?: () => void): void {
   inp.click();
 }
 
-function backdropRow(onDone?: () => void): HTMLElement {
-  const bd = snapshot.doc.backdrop;
-  const current = bd?.color ?? "";
-  const hasImg = Boolean(bd?.assetId);
-  // Its sheet's ‹ Background row names it: no second heading over the colours.
-  const row = h("div", { class: "menu-backdrop", role: "group", "aria-label": "Background of this thought" });
-  const swatches = h("div", { class: "backdrop-swatches" });
-  const press = (el: HTMLElement) => swatches.querySelectorAll(".backdrop-swatch").forEach((x) => x.setAttribute("aria-pressed", String(x === el)));
-  const none = h("button", { type: "button", class: "backdrop-swatch is-default", title: "Default", "aria-label": "Default backdrop", "aria-pressed": String(!current && !hasImg) });
-  none.addEventListener("click", () => { setBackdrop(null); press(none); syncImgActions(); });
-  swatches.append(none);
-  for (const b of FIELD_BACKDROPS) {
-    const sw = h("button", { type: "button", class: "backdrop-swatch", title: b.label, "aria-label": `${b.label} backdrop`, "aria-pressed": String(!hasImg && current === b.color) });
-    sw.style.background = b.color;
-    sw.addEventListener("click", () => { setBackdrop(b.color); press(sw); syncImgActions(); });
-    swatches.append(sw);
-  }
-  const custom = h("input", { type: "color", class: "backdrop-custom", title: "Any solid colour", "aria-label": "Any solid colour", value: current || "#ebe6da" }) as HTMLInputElement;
-  custom.addEventListener("input", () => { setBackdrop(custom.value); press(custom); syncImgActions(); });
-  swatches.append(custom);
-
-  const actions = h("div", { class: "backdrop-actions" });
-  const syncImgActions = () => {
-    actions.replaceChildren();
-    const curBd = snapshot.doc.backdrop;
-    const up = h("button", { type: "button", class: "seg-btn", text: curBd?.assetId ? "Change image…" : "Upload image…" });
-    up.addEventListener("click", () => pickBackdropImage(onDone));
-    actions.append(up);
-    if (curBd?.assetId) {
-      const clr = h("button", { type: "button", class: "seg-btn", text: "Clear image" });
-      clr.addEventListener("click", () => {
-        setBackdrop(null);
-        press(none);
-        syncImgActions();
-      });
-      actions.append(clr);
-      // How the picture is shown: Fill (cover), Fit, Framed, Tiled.
-      const fits = h("div", { class: "menu-seg", role: "group", "aria-label": "Show the picture" });
-      for (const [f, label] of [["cover", "Fill"], ["contain", "Fit"], ["framed", "Framed"], ["tiled", "Tiled"]] as const) {
-        const b = h("button", { type: "button", class: "seg-btn", text: label, "aria-pressed": String((curBd.fit ?? "cover") === f) });
-        b.addEventListener("click", () => {
-          setBackdrop({ color: curBd.color, assetId: curBd.assetId, fit: f });
-          syncImgActions();
-        });
-        fits.append(b);
-      }
-      actions.append(fits);
-      if (stillGif(curBd.assetId)) actions.append(h("p", { class: "menu-note", text: "Animated backgrounds stay still while your device asks for less motion." }));
-    }
-  };
-  syncImgActions();
-  row.append(swatches, actions);
-  return row;
-}
-
 // ---- Field menu ----
 let fieldMenu: HTMLElement | null = null;
 
@@ -8522,7 +8138,7 @@ function openFieldMenu(): void {
   const where = __SITE__ && LIVE
     ? (isMember() ? `@${LIVE.h}'s thought` : liveInfo.visibility === "public" ? "Public" : liveInfo.visibility === "invite" ? "Link only" : "Private")
     : __SITE__ ? "In this browser" : "On this computer";
-  const runs = chrome?.runner(closeFieldMenu);
+  const runs = chrome?.runner(closeFieldMenu, snapshot.doc.cards.some((c) => needsComputer(c.id)));
   const meta = h("p", { class: "menu-head-m" }, `${where} · ${n} ${n === 1 ? "Tink" : "Tinks"}`, ...(runs ? [" · ", runs] : []));
   // Background ›: its colours and picture on a sheet of their own, ‹ back to the menu.
   const rows: HTMLElement[] = [];
@@ -8530,8 +8146,10 @@ function openFieldMenu(): void {
   bg.addEventListener("click", () => {
     const back = h("button", { type: "button", class: "menu-row menu-back", text: "Background" });
     back.addEventListener("click", () => (menu.replaceChildren(...rows), bg.focus()));
-    menu.replaceChildren(back, backdropRow(closeFieldMenu));
-    back.focus();
+    void rare().then((r) => {
+      menu.replaceChildren(back, r.backdropRow({ now: () => snapshot.doc.backdrop, set: setBackdrop, pick: pickBackdropImage, list: FIELD_BACKDROPS, still: stillGif }, closeFieldMenu));
+      back.focus();
+    });
   });
   rows.push(
     h("div", { class: "menu-head" }, faceEl(face, faceSrc(face), "tk-face menu-head-f"), meta),
@@ -8844,46 +8462,25 @@ function askCloud(field: string): void {
 // ---- Search: Cmd-K, Ctrl-K, or the Search button. Only search: Tinks in this thought, then other thoughts ----
 
 /** The keys, for "?" and More's Keyboard shortcuts. */
-const SHORTCUTS: Array<[string, string]> = [
-  ["Search", `${MOD} K`],
-  ["New Tink", "N"],
-  ["New Tink there", "Double-click"],
-  ["New chat", "C"],
-  ["Re-tink a Tink here", "P"],
-  ["Draw freehand", "D"],
-  ["New box", "B"],
-  ["Connect Tinks", "W"],
-  ["Fit everything in view", "F"],
-  ["Tidy spacing", "Shift T"],
-  ["Lay everything out again", "Shift Alt T"],
-  ["Lock or unlock the selected Tink", "L"],
-  ["Undo", `${MOD} Z`],
-  ["Redo", MOD === "⌘" ? "⌘ Shift Z" : "Ctrl Shift Z or Ctrl Y"],
-  ["Zoom in, out, 100%", `${MOD} + / ${MOD} − / ${MOD} 0`],
-  ["Commands in a Tink", "/ on the first line"],
-  ["Save the Tink you are editing", `${MOD} Enter`],
-  ["Close without losing the draft", "Esc"],
-  ["Edit the selected Tink", "Enter"],
-  ["Delete the selection", "Delete"],
-  ["Pan around", "Space + drag"],
-  ["Move a selected drawing, or a Tink being placed", "Arrows (Shift: further)"],
-  [__SITE__ ? "The menu, or leave a terminal" : "Leave a terminal", `${MOD} .`],
-  ["Reverse the selected wire", "R"],
-  ["These shortcuts", "?"],
-];
-
+/** The page's rare parts (rare.ts): in the site's page; the app's page asks its server for dist/rare.js the first time (as glb.js). */
+let rareOf: Promise<typeof rareMod> | null = null;
+function rare(): Promise<typeof rareMod> {
+  rareOf ??= (async () => {
+    if (typeof rareMod.openKeys === "function") return rareMod;
+    const g = globalThis as unknown as { __tinkRare?: typeof rareMod };
+    if (!g.__tinkRare) {
+      const s = document.createElement("script");
+      s.textContent = await transport.readPageScript("rare.js");
+      document.head.append(s);
+      s.remove();
+    }
+    if (!g.__tinkRare) throw new Error("not here");
+    return g.__tinkRare;
+  })();
+  return rareOf.catch((e) => ((rareOf = null), showToast("Could not open it here"), Promise.reject(e)));
+}
 function openShortcuts(): void {
-  if (document.querySelector("dialog.shortcuts")) return;
-  const done = h("button", { type: "button", class: "btn", text: "Done" });
-  const dlg = h("dialog", { class: "fw-dialog palette shortcuts", "aria-labelledby": "keys-t" },
-    h("div", { class: "dialog-head" }, h("span", { id: "keys-t", text: "Keyboard shortcuts" }), done),
-    h("div", { class: "palette-list" }, ...SHORTCUTS.map(([what, keys]) => h("div", { class: "palette-row static" }, h("span", { class: "palette-label", text: what }), h("kbd", { text: keys })))));
-  done.addEventListener("click", () => dlg.close());
-  dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
-  dlg.addEventListener("close", () => dlg.remove());
-  document.body.append(dlg);
-  dlg.showModal();
-  done.focus();
+  void rare().then((r) => r.openKeys(MOD, __SITE__), () => {});
 }
 
 let palette: HTMLDialogElement | null = null;
@@ -9091,6 +8688,32 @@ if (!(__SITE__ && viewing)) {
     if (!k || k === "idea" || k === "result") return "A note has nothing to run. Start it with a / command to make it do something.";
     return proposal(id) ? "An agent proposed this Tink: adopt it first (⋯ on the Tink)." : "";
   };
+  const dup = (card: Card) => {
+    const m = card.meta;
+    const meta = m?.attachments || m?.textStyle || m?.imageCardMode || m?.provenance
+      ? {
+          ...(m.attachments ? { attachments: m.attachments } : {}),
+          ...(m.textStyle ? { textStyle: m.textStyle } : {}),
+          ...(m.imageCardMode ? { imageCardMode: m.imageCardMode } : {}),
+          ...(m.provenance ? { provenance: m.provenance } : {}),
+        }
+      : undefined;
+    put({ text: card.text, color: card.color, x: card.x + 24, y: card.y + 24, w: card.w, h: card.h, meta }, "Duplicated");
+  };
+  /** A Tink's core acts, in the one order (Run first when it can run): the bar's buttons and the menu's first row. */
+  const acts = (id: string): Array<[string, string, (b: HTMLElement | null) => void, string?]> => {
+    const card = spatialIndex.cardById.get(id);
+    if (!card) return [];
+    const deep = card.meta?.deep;
+    return [
+      ...(noRun(id) ? [] : [["Run", "", () => runCard(id)] as [string, string, () => void]]),
+      ["Re-tink", "R", () => retinkCard(card)],
+      ...(deep ? [["Open", "G", () => enterSpace(deep)] as [string, string, () => void]]
+        : __SITE__ && LIVE && isMember() ? [] : [["Deeper", "G", () => void goDeeper(card), "Go deeper"] as [string, string, () => void, string]]),
+      ["Wire", "W", () => (selectOnly(id), wireSelected(), renderAll())],
+      ["Style", "S", (b) => openStyle(cardStyle(id, b), b?.offsetParent ? b : null)],
+    ];
+  };
   dock = phoneDock({
     state: () => ({
       sel: selectedCardIds,
@@ -9124,9 +8747,10 @@ if (!(__SITE__ && viewing)) {
       return url ? () => renderHandlers.onOpenLink(url) : null;
     },
     wireKind: (id) => spatialIndex.wireById.get(id)?.kind ?? "",
+    core: acts,
     colors: CARD_COLORS,
     color: () => (selectedBoxId ? spatialIndex.boxById.get(selectedBoxId)?.color : getSingleSelectedCard()?.color) ?? "",
-    rows(of, close) {
+    rows(of, close, core = true) {
       const row = (label: string, run: () => void, cls = "") => menuRow(label, () => (close(), run()), cls);
       const sep = () => h("div", { class: "menu-sep", role: "separator" });
       if (typeof of === "object") {
@@ -9143,39 +8767,56 @@ if (!(__SITE__ && viewing)) {
       }
       const card = of ? spatialIndex.cardById.get(of) : undefined;
       if (card) {
+        // One order on both sizes: the four core acts, Edit · Copy link · Duplicate,
+        // More › (the rare rows, in the menu's place), Delete; the owner's rows for a collaborator's Tink last.
         const parsed = snapshot.parsed[card.id];
         const media = isImageTink(card, parsed);
         const frameless = isFramelessImageTink(card, parsed);
         const video = Boolean(getMountedCardEl(card.id)?.querySelector("video[controls]"));
-        const dupMeta =
-          card.meta?.attachments || card.meta?.textStyle || card.meta?.imageCardMode || card.meta?.provenance
-            ? {
-                ...(card.meta.attachments ? { attachments: card.meta.attachments } : {}),
-                ...(card.meta.textStyle ? { textStyle: card.meta.textStyle } : {}),
-                ...(card.meta.imageCardMode ? { imageCardMode: card.meta.imageCardMode } : {}),
-                ...(card.meta.provenance ? { provenance: card.meta.provenance } : {}),
-              }
-            : undefined;
         const owner = !(__SITE__ && LIVE && isMember());
+        // Each act's key, shown at its right (CSS) and told to assistive tech; its words stay its name.
+        const keyed = (b: HTMLElement, key: string) => (key && !coarse() && ((b.dataset.key = key), b.setAttribute("aria-keyshortcuts", /^(⌫|Del)$/.test(key) ? "Delete" : key.replace(MOD, MOD === "⌘" ? "Meta" : "Control").replace(" ", "+"))), b);
+        const kr = (label: string, key: string, run: () => void, cls = "") => keyed(row(label, run, cls), key);
+        const one = (run: () => void) => () => (selectOnly(card.id), run());
+        const more = h("button", { type: "button", class: "menu-row", text: "More ›", "aria-haspopup": "true" });
+        more.addEventListener("click", () => {
+          const m = more.closest<HTMLElement>(".menu");
+          if (!m) return;
+          const back = h("button", { type: "button", class: "menu-row", text: "‹ Back" });
+          back.addEventListener("click", () => {
+            m.replaceChildren(...this.rows(card.id, close, core));
+            m.querySelector<HTMLElement>(".menu-row")?.focus();
+          });
+          m.replaceChildren(back,
+            ...(owner && anchorIdOf(snapshot.doc) !== card.id ? [row("Make this the anchor", () => makeAnchor(card))] : []),
+            ...(sourceOpen(card) ? [row("Open where it came from", sourceOpen(card)!)] : []),
+            kr(card.locked ? "Unlock" : "Lock", "L", () => setLock(card)),
+            ...(__SITE__ && LIVE ? window.__tinkingChrome?.storyRow?.(close, card.id) ?? [] : []),
+            row("Add a file or link", () => (coarse() ? chooseFiles((f) => filesChosen(f, card.id)) : openMediaDialog(card.id))),
+            ...(dock?.multi() || !coarse() ? [] : [row("Select more", () => dock?.setMulti(true))]),
+            ...(media ? [row(frameless ? "Show Tink" : "Picture only", () => renderHandlers.onToggleImageFrame?.(card))] : []),
+            // What the picture shows, in the owner's words: read aloud to who cannot see it (tinking.app; CONTRACT 44).
+            ...(__SITE__ && LIVE && card.meta?.attachments?.some((a) => a.kind === "image") ? [row("Describe the picture", () => describePicture(card))] : []),
+            ...(video ? [row(card.meta?.videoAutoplay ? "Stop autoplay" : "Autoplay", () => toggleAutoplay(card))] : []));
+          if (m.getAttribute("role") === "menu") for (const b of m.querySelectorAll(".menu-row")) b.setAttribute("role", "menuitem");
+          back.focus();
+        });
         return [
-          ...(card.meta?.deep ? [row("Open", () => enterSpace(card.meta!.deep!))] : [
-            ...(sourceOpen(card) ? [row("Open", sourceOpen(card)!)] : []),
-            ...(owner ? [row("Go deeper", () => void goDeeper(card))] : []),
-          ]),
-          ...(owner && anchorIdOf(snapshot.doc) !== card.id ? [row("Make this the anchor", () => makeAnchor(card))] : []),
-          row("Duplicate", () => put({ text: card.text, color: card.color, x: card.x + 24, y: card.y + 24, w: card.w, h: card.h, meta: dupMeta }, "Duplicated")),
-          row("Re-tink…", () => retinkCard(card)),
-          row("Copy link to this Tink", () => copyTinkLink(card.id)),
-          row("Copy text", () => void copyTextToClipboard(card.text).then(() => showToast("Copied"))),
-          row("Add a file or link", () => (coarse() ? chooseFiles((f) => filesChosen(f, card.id)) : openMediaDialog(card.id))),
-          row(card.locked ? "Unlock" : "Lock", () => setLock(card)),
-          ...(dock?.multi() ? [] : [row("Select more", () => dock?.setMulti(true))]),
-          ...(media ? [row(frameless ? "Show Tink" : "Picture only", () => renderHandlers.onToggleImageFrame?.(card))] : []),
-          // What the picture shows, in the owner's words: read aloud to who cannot see it (tinking.app; CONTRACT 44).
-          ...(__SITE__ && LIVE && card.meta?.attachments?.some((a) => a.kind === "image") ? [row("Describe the picture", () => describePicture(card))] : []),
-          ...(video ? [row(card.meta?.videoAutoplay ? "Stop autoplay" : "Autoplay", () => toggleAutoplay(card))] : []),
-          ...(__SITE__ && LIVE ? window.__tinkingChrome?.storyRow?.(close, card.id) ?? [] : []),
+          ...(core ? [h("div", { class: "menu-core" }, ...acts(card.id).map(([label, key, run, name]) => {
+            const b = keyed(h("button", { type: "button", class: `menu-row${key === "R" ? " primary" : ""}`, text: label }), key);
+            if (name) b.setAttribute("aria-label", name);
+            b.addEventListener("click", () => (close(), run(null)));
+            return b;
+          }))] : []),
+          kr("Edit", "Enter", one(editSelected)),
+          kr("Copy link", `${MOD} C`, () => copyTinkLink(card.id)),
+          kr("Duplicate", `${MOD} D`, () => dup(card)),
+          sep(),
+          more,
+          sep(),
+          kr("Delete", MOD === "⌘" ? "⌫" : "Del", one(deleteSelection), "danger"),
           ...(__SITE__ && LIVE ? window.__tinkingChrome?.tinkRows?.(card, close) ?? [] : []),
+          ...(core && !coarse() ? [sep(), kr("All keys", "?", openShortcuts, "menu-keys")] : []),
         ];
       }
       // More (DESIGN-17 section 4), one menu at both sizes: the counts, then what the bars do not show.
@@ -9185,14 +8826,20 @@ if (!(__SITE__ && viewing)) {
       const phone = dock?.on();
       return [
         h("div", { class: "menu-label more-stats", text: statsLine }),
-        ...(phone ? [again, row("Tidy", () => void runTidy(false)), row("Fit everything", () => fitAll(true))] : []),
+        ...(phone ? [again] : []),
+        row("Tidy", () => void runTidy(false)),
+        ...(phone ? [row("Fit everything", () => fitAll(true))] : []),
         ...(__SITE__ ? [] : [row(paused ? "Resume automatic runs" : "Pause automatic runs", toggleAutoRun)]),
         ...(proposalsWaiting && !(__SITE__ && LIVE && liveInfo.role === "collab") ? [row("Adopt all", adoptAll)] : []),
         ...(stepsWaiting ? [row(`Send ${stepsWaiting} step${stepsWaiting === 1 ? "" : "s"} to agent`, sendSteps)] : []),
         ...(attachable ? [row("Attach the selection to your next prompt", attachSelection)] : []),
         // Open collaboration: Upvote, Comments, Report, about this thought (chrome.ts).
         ...(__SITE__ && LIVE ? window.__tinkingChrome?.rows(close) ?? [] : []),
-        ...(coarse() ? [] : [row("Keyboard shortcuts", openShortcuts)]),
+        ...(coarse() ? [] : [(() => {
+          const b = row("Keyboard shortcuts", openShortcuts);
+          b.dataset.key = "?";
+          return b;
+        })()]),
         ...(__SITE__ ? [] : [
           row("Open the demo in a new thought", () => void loadDemo()),
           sep(),
@@ -9220,6 +8867,12 @@ if (!(__SITE__ && viewing)) {
       else if (what === "kind") openWirePill(one, window.innerWidth / 2, window.innerHeight / 3);
       else if (what === "reverse") reverseSelectedWire();
       else if (what === "clear") (selectedCardIds.clear(), renderAll());
+      else if (what === "select") (selectOnly(one), renderAll());
+      else if (what === "copy") copyTinkLink(one);
+      else if (what === "dup") {
+        const c = spatialIndex.cardById.get(one);
+        if (c) dup(c);
+      }
       else if (what === "boxDraw") setBoxDrawMode(false);
       else if (what === "voice") recordVoice();
       else if (what === "lock") lockSelected();
