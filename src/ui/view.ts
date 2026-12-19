@@ -451,10 +451,32 @@ export function startView(t: ViewTarget, api: ViewApi): void {
   // Only a Tink the person chose (tapped, or walked to) is told: the one the thought opens on is not, so the page's
   // Re-tink acts on the whole thought until then.
   let told: string | null = null;
+  // Where the chosen Tink is seen, in px of this frame (`{ type: "tinking:box", cardId, box: { x, y, w, h } | null }`,
+  // null when it is not drawn), told while a hand, a wheel or a glide moves the view: the page around puts its
+  // upvote and Re-tink beside it on a phone. Told only when it changed.
+  let boxKey = "";
+  let boxUntil = 0;
+  let boxOn = false;
+  const boxTick = () => {
+    boxOn = false;
+    if (!told) return;
+    const r = api.cardEl(told)?.getBoundingClientRect();
+    const box = r ? { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } : null;
+    const k = JSON.stringify(box);
+    if (k !== boxKey) (boxKey = k), window.parent.postMessage({ type: "tinking:box", cardId: told, box }, parent);
+    if (performance.now() < boxUntil) (boxOn = true), requestAnimationFrame(boxTick);
+  };
+  const boxWake = () => {
+    boxUntil = performance.now() + 800;
+    if (!boxOn && told) (boxOn = true), requestAnimationFrame(boxTick);
+  };
+  if (parent) for (const t of ["pointermove", "pointerup", "wheel", "resize"]) window.addEventListener(t, boxWake, { capture: true, passive: true });
   const current = (id: string | null, chosen = true) => {
     const tell = chosen ? id : null;
     if (parent && told !== tell) window.parent.postMessage({ type: "tinking:select", cardId: tell }, parent);
+    if (told !== tell) boxKey = "";
     told = tell;
+    if (parent) boxWake();
     document.documentElement.dataset.tkChosen = tell ? "1" : "";
     document.documentElement.dataset.tkCurrent = id ?? "";
     // The outline says a Tink is chosen: the one the thought opens on has none.
