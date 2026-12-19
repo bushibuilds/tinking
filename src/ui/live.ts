@@ -33,7 +33,16 @@ export const liveInfo = {
   runs: {} as Record<string, { s: string; name?: string }>,
   /** The owner's page: Tinks the service holds (hidden from everyone else), each with the service's own line. */
   held: {} as Record<string, string>,
+  /** Hands (CONTRACT 68): live-engine.ts sends and hears them, hands.ts draws them. on: this page shows and sees them. */
+  hands: null as null | Hands,
 };
+export interface Hands {
+  on: boolean;
+  set(on: boolean): void;
+  send(m: Record<string, unknown>): void;
+  /** Hands that moved ([id, name, x, y, k, c]) and went; all: forget every hand (the line went). */
+  take: null | ((m: { h?: unknown[]; g?: unknown[]; all?: 1 }) => void);
+}
 
 /** A Tink that runs on a computer, on a cloud Field: its stamp, or null when its own status says it. */
 export function runStamp(id: string, status: string): string | null {

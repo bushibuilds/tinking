@@ -23,7 +23,7 @@ import { handlePageRequest } from "../engine/page-requests.js";
 import { toggleTodoInText } from "../engine/parser.js";
 import { FieldStore } from "../engine/runtime.js";
 import type { LocalEngine } from "./transport.js";
-import { isMember, liveInfo, type LiveTarget, type Visibility } from "./live.js";
+import { isMember, liveInfo, type Hands, type LiveTarget, type Visibility } from "./live.js";
 
 /** An error whose text is the plain line itself (a page shows `String(e)`). */
 const plain = (m: string) => Object.assign(new Error(m), { toString: () => m });
@@ -188,6 +188,7 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       up = false;
       ws = null;
       copy = null;
+      forget();
       onConn?.(false, gone ?? undefined);
       if (gone) {
         // Let go with changes not yet kept: never shown as if kept. What was made here while cut off is taken back.
@@ -232,6 +233,10 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       runner?: { name: string; since: number } | null;
       runs?: Record<string, { s: string; name?: string }>;
       cards?: Record<string, unknown>;
+      h?: unknown[][];
+      g?: unknown[];
+      k?: string;
+      v?: number[];
     };
     try {
       m = JSON.parse(String(data));
@@ -285,6 +290,8 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       }
       // Sharing: who this page is (the hello), and who can see the Field (the hello says public; `vis` says which).
       if (m.role === "owner" || m.role === "member" || m.role === "collab") liveInfo.role = m.role;
+      // Hands (CONTRACT 68): asked for once the object has read this page's session (its answer to hello).
+      if (m.t === "hi" && hands.on && liveInfo.role) ws?.send('{"t":"hands","on":true}');
       liveInfo.visibility = m.visibility ?? (m.public ? "public" : liveInfo.visibility === "public" ? "private" : liveInfo.visibility);
       liveInfo.onChange?.();
       readyDone();
@@ -299,6 +306,13 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       for (const [id, line] of Object.entries(m.cards ?? {})) if (typeof line === "string") held[id] = line.slice(0, 600);
       liveInfo.held = held;
       liveInfo.onChange?.();
+    } else if (m.t === "hands") {
+      for (const e of (m.h ?? []) as unknown[][]) others.add(e[0]);
+      for (const g of m.g ?? []) others.delete(g);
+      hands.take?.(m);
+    } else if (m.t === "toy") {
+      // A toy thrown here by someone else (assets/fidgets.js catches it).
+      window.dispatchEvent?.(new CustomEvent("tinking:toy-in", { detail: { k: m.k, v: m.v } }));
     } else if (m.t === "bye") {
       gone = m.why || "This thought is not here.";
       // The object closes its side; this side lets go at once too (close() without a code never throws).
@@ -318,12 +332,29 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
     copy = null;
     s.onclose = s.onmessage = s.onopen = null;
     s.close();
+    forget();
     onConn?.(false);
     if (retry === null) retry = window.setTimeout(connect, wait);
   };
   window.addEventListener("offline", drop);
-  // Leaving with changes not yet sent: the browser asks first (they are kept nowhere else).
-  window.addEventListener("beforeunload", (e) => void (queue.some((p) => p.change) && e.preventDefault()));
+  // Leaving with changes not yet sent, or a file of this page's own still going up: the browser asks first (they are
+  // kept nowhere else).
+  let sending = 0;
+  window.addEventListener("beforeunload", (e) => void ((sending || queue.some((p) => p.change)) && e.preventDefault()));
+  // Hands (CONTRACT 68): sent only while on and connected; hands heard of are forgotten when the line goes.
+  const others = new Set<unknown>();
+  const out = (m: Record<string, unknown>) => up && ws?.send(JSON.stringify(m));
+  const forget = () => (others.clear(), hands.take?.({ all: 1 }));
+  const hands: Hands = (liveInfo.hands = {
+    on: false,
+    set(on) {
+      if (on !== hands.on) (hands.on = on), forget(), out({ t: "hands", on });
+    },
+    send: (m) => void (hands.on && out({ t: "hand", ...m })),
+    take: null,
+  });
+  // A toy thrown in this page's corner (assets/fidgets.js) lands for the others here, if any.
+  window.addEventListener("tinking:toy-out", (e) => void (hands.on && others.size && out({ t: "toy", ...(e as CustomEvent).detail })));
   window.addEventListener("online", () => {
     if (up || gone) return;
     if (ws) drop();
@@ -434,6 +465,14 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
   /** A file goes up over HTTP first (the socket takes 1 MB at most), then its Tink is made with its id. */
   async function upload(body: Record<string, unknown>): Promise<unknown> {
     if (!up) throw plain("Files go up when the connection is back.");
+    sending++;
+    try {
+      return await uploadNow(body);
+    } finally {
+      sending--;
+    }
+  }
+  async function uploadNow(body: Record<string, unknown>): Promise<unknown> {
     const bytes = Uint8Array.from(atob(String(body.base64Data || "")), (ch) => ch.charCodeAt(0));
     const filename = String(body.filename || "file");
     const mimeType = String(body.mimeType || "application/octet-stream");
