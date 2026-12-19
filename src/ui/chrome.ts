@@ -24,6 +24,7 @@ export interface ChromeHost {
   live: { h: string; s: string };
   info: { visibility: Visibility; role: string; me: string; public: boolean };
   title: () => string;
+  socialChanged?: () => void;
   toast: (m: string) => void;
   row: (label: string, run: () => void, cls?: string) => HTMLButtonElement;
   ask: (o: AskOptions) => Promise<string | true | null>;
@@ -74,6 +75,7 @@ export interface ChromeApi {
   kept(field: string, locked: number): void;
   /** A collaborator's rows about this thought, for More: Upvote, Comments, Report. */
   rows(close: () => void): HTMLElement[];
+  tinkUpvote?(cardId: string, button: HTMLButtonElement): void;
   /** The thought menu's header line after "Private · 14 Tinks": the owner's computer (tap: ask it to trust this thought). */
   /** `needs`: a Tink here runs only on a computer (without one connected, the line says so only then). */
   runner(close: () => void, needs?: boolean): HTMLElement | null;
@@ -617,6 +619,40 @@ const socialBase = () => `/api/collective/${"%s"}/${enc(host!.live.h)}/${enc(hos
 const socialDoor = (what: string) => socialBase().replace("%s", what);
 function fetchSocial(): Promise<void> {
   return door<Social>(socialDoor("field")).then((s) => void (social = s), () => void (social = null));
+}
+function tinkUpvote(cardId: string, button: HTMLButtonElement): void {
+  const hx = host;
+  if (!hx?.info.public || !button.isConnected) return;
+  const target = `${socialDoor("field")}?cardId=${enc(cardId)}`;
+  const read = async () => {
+    const s = await door<Social>(target);
+    return Boolean(s.viewer?.upvoted ?? s.viewer?.liked);
+  };
+  let current: Promise<boolean | null> | null = read().catch(() => null);
+  const reflect = (up: boolean) => {
+    button.setAttribute("aria-pressed", String(up));
+    button.setAttribute("aria-label", up ? "Remove upvote" : "Upvote this Tink");
+  };
+  reflect(false);
+  void current.then((up) => { if (up !== null) reflect(up); });
+  button.addEventListener("click", async () => {
+    if (button.disabled || !hx.info.public) return;
+    button.disabled = true;
+    try {
+      const before = (await current) ?? await read();
+      const r = await door<{ upvoted?: boolean; liked?: boolean }>(socialDoor("upvote"), {
+        method: before ? "DELETE" : "POST", body: JSON.stringify({ cardId }),
+      });
+      const after = Boolean(r.upvoted ?? r.liked);
+      current = Promise.resolve(after);
+      reflect(after);
+    } catch (e) {
+      current = null;
+      hx.toast(e instanceof Error ? e.message : String(e));
+    } finally {
+      button.disabled = false;
+    }
+  });
 }
 function visitRows(row: (label: string, run: () => void) => HTMLButtonElement): HTMLElement[] {
   const hx = host;
@@ -1300,7 +1336,7 @@ export function registerChrome(): void {
   window.__tinkingChrome = {
     setup(x) {
       host = x;
-      void whoAmI().then(drawStatus);
+      void whoAmI().then(() => (drawStatus(), x.socialChanged?.()));
       watchDesk();
       if (x.info.role === "collab") void fetchSocial();
       drawStatus();
@@ -1322,6 +1358,7 @@ export function registerChrome(): void {
       keepHost?.toast(name ? "Yours now, in this browser." : `Yours now. ${SIGNED_OUT_LINE}`);
     }),
     rows: (close) => visitRows((label, run) => host!.row(label, () => (close(), run()))),
+    tinkUpvote,
     runner,
     storyRow,
     openShare,

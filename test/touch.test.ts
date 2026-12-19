@@ -1315,8 +1315,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   const keyboard = (kb: number) =>
     js(`(() => { const vv = window.visualViewport; Object.defineProperty(vv, "height", { configurable: true, get: () => innerHeight - ${kb} }); Object.defineProperty(vv, "offsetTop", { configurable: true, get: () => 0 }); vv.dispatchEvent(new Event("resize")); })()`);
   /** The editor as seen: full menu rows inside the menu, the editor and the seen part; Save; the line typed. */
-  const EDITOR = `(() => { const band = visualViewport.height; const p = document.getElementById("studio-popover"); const pop = p.getBoundingClientRect(); const ta = document.getElementById("studio-textarea"); const t = ta.getBoundingClientRect(); const cs = getComputedStyle(ta); const lh = parseFloat(cs.lineHeight) || 20; const line = t.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop) - ta.scrollTop; const s = document.getElementById("studio-save").getBoundingClientRect(); const m = p.querySelector(".slash-menu"); const mr = m.getBoundingClientRect(); const seen = [...m.children].map((k) => k.getBoundingClientRect()).filter((q) => q.height > 0 && q.top >= Math.max(mr.top, pop.top, 0) - 1 && q.bottom <= Math.min(mr.bottom, pop.bottom, band) + 1); const last = m.lastElementChild.getBoundingClientRect(); const hit = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2); return { band, tight: p.classList.contains("tight"), wide: p.classList.contains("tight-wide"), rows: seen.length, lastSeen: last.top >= Math.max(mr.top, pop.top, 0) - 1 && last.bottom <= Math.min(mr.bottom, pop.bottom, band) + 1, menuTop: m.scrollTop, menu: [mr.left + mr.width / 2, Math.max(mr.top, pop.top, 0) + (Math.min(mr.bottom, pop.bottom, band) - Math.max(mr.top, pop.top, 0)) * 0.6], save: [s.top, s.bottom], saveOnTop: !!hit && !!hit.closest("#studio-save"), line: [line, line + lh], lh, taSeen: Math.min(t.bottom, band) - Math.max(t.top, 0) }; })()`;
-  type Editor = { band: number; tight: boolean; wide: boolean; rows: number; lastSeen: boolean; menuTop: number; menu: Pt; save: number[]; saveOnTop: boolean; line: number[]; lh: number; taSeen: number };
+  const EDITOR = `(() => { const band = visualViewport.height; const p = document.getElementById("studio-popover"); const pop = p.getBoundingClientRect(); const ta = document.getElementById("studio-textarea"); const t = ta.getBoundingClientRect(); const cs = getComputedStyle(ta); const lh = parseFloat(cs.lineHeight) || 20; const line = t.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop) - ta.scrollTop; const s = document.getElementById("studio-save").getBoundingClientRect(); const m = p.querySelector(".slash-menu"); const mr = m.getBoundingClientRect(); const seen = [...m.children].map((k) => k.getBoundingClientRect()).filter((q) => q.height > 0 && q.top >= Math.max(mr.top, pop.top, 0) - 1 && q.bottom <= Math.min(mr.bottom, pop.bottom, band) + 1); const last = m.lastElementChild.getBoundingClientRect(); const hit = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2); return { band, cls: p.className, tight: p.classList.contains("tight"), wide: p.classList.contains("tight-wide"), rows: seen.length, lastSeen: last.top >= Math.max(mr.top, pop.top, 0) - 1 && last.bottom <= Math.min(mr.bottom, pop.bottom, band) + 1, menuTop: m.scrollTop, menu: [mr.left + mr.width / 2, Math.max(mr.top, pop.top, 0) + (Math.min(mr.bottom, pop.bottom, band) - Math.max(mr.top, pop.top, 0)) * 0.6], save: [s.top, s.bottom], saveOnTop: !!hit && !!hit.closest("#studio-save"), line: [line, line + lh], lh, taSeen: Math.min(t.bottom, band) - Math.max(t.top, 0) }; })()`;
+  type Editor = { band: number; cls: string; tight: boolean; wide: boolean; rows: number; lastSeen: boolean; menuTop: number; menu: Pt; save: number[]; saveOnTop: boolean; line: number[]; lh: number; taSeen: number };
   const editorFits = (g: Editor, what: string, rows = 2) => {
     assert.ok(g.rows >= rows, `${what}: the slash menu shows ${g.rows} full rows (${JSON.stringify(g)})`);
     assert.ok(g.save[0]! >= -1 && g.save[1]! <= g.band + 1, `${what}: Save at ${g.save.map(Math.round)}, the seen part ends at ${g.band}`);
@@ -1346,7 +1346,9 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await keyboard(334);
     await sleep(300);
     g = await js<Editor>(EDITOR);
-    assert.ok(g.tight, "tight with the menu scrolled");
+    // A phone's new Tink fills the seen part (no "tight" of its own): its layout is the one it has when opened
+    // at this keyboard, the menu never scrolled (checked at the end).
+    const grown = g.cls;
     editorFits(g, "keyboard grown with the menu scrolled");
     assert.ok(Math.abs(g.menuTop - scrolled) < 80, `the menu kept its place (${scrolled} then ${g.menuTop})`);
     // The keyboard shrinks back.
@@ -1366,6 +1368,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       assert.ok(g.lastSeen, `menu at its end, keyboard ${kb}: its last row is still seen`);
     }
     assert.deepEqual(said.slice(before), [], "nothing said in the console");
+    await openEditor(360, 640, 334);
+    assert.equal((await js<Editor>(EDITOR)).cls, grown, "the layout with the menu scrolled is the layout of the sizes alone");
   });
 
   it("32. on a small phone held sideways the menu goes beside the text when the room asks for it: two rows, Save and a line", async () => {
@@ -1801,10 +1805,17 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
         assert.ok((await leftNow()).sketch, "draw mode is on");
         return EMPTY;
       }],
-      ["the editor open", async (w) => {
-        // Right of the test Field's Tinks, so the Tink the first tap saves pushes none of them.
+      ["the new Tink composer open", async (w) => {
+        // A phone's new Tink fills the screen: no Field is seen beside it, so the double tap lands on its text.
         await setCamera(-300, 120, 1);
         await twice(w, EMPTY);
+        await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
+        await send("Input.insertText", { text: "First words" });
+        return await js<Pt>(`(() => { const r = document.getElementById("studio-textarea").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.7]; })()`);
+      }],
+      ["the editor open", async (w) => {
+        // A Tink's own editor floats over the Field: the double tap lands on the Field beside it.
+        await twice(w, await textSpot("A short note"));
         await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
         await send("Input.insertText", { text: "First words" });
         const free = await js<Pt | null>(`(() => { for (let y = 820; y > 150; y -= 20) for (const x of [40, 200, 350]) { if (Math.abs(y - ${EMPTY[1]}) < 250) continue; const e = document.elementFromPoint(x, y); if (e && !e.closest("#studio-popover, .field-card, button, .fw-action-bar, #card-action-bar, .pill, header, nav")) return [x, y]; } return null; })()`);
@@ -2286,7 +2297,7 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     }
   });
 
-  it("46. Create makes a Tink in the middle of what is seen with the editor open; the kinds row sits on the keyboard and turns it into a chat, a file, a voice note, a sketch or a command", async () => {
+  it("46. Create makes a Tink in the middle of what is seen with the editor open; the composer holds its kinds and turns it into a chat, a file, a voice note, a sketch or a command", async () => {
     for (const [w, h, kb] of [[390, 844, 336], [320, 568, 260]] as const) {
       await openDock(w, h);
       await keyboard(kb);
@@ -2296,14 +2307,14 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       assert.equal(await js(`document.activeElement.id`), "studio-textarea", "the keyboard is up");
       const g = await js<{ types: number[]; ed: number[]; seen: number; dock: string; pressed: string[] }>(`(() => { const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return [b.top, b.bottom]; }; return { types: r("#phone-types"), ed: r("#studio-popover"), seen: visualViewport.height, dock: getComputedStyle(document.getElementById("phone-dock")).display, pressed: [...document.querySelectorAll("#phone-types [aria-pressed=true]")].map((b) => b.textContent) }; })()`);
       assert.ok(g.types[1]! <= g.seen + 1 && g.types[1]! >= g.seen - 16, `the kinds row sits on the keyboard (${JSON.stringify(g)})`);
-      assert.ok(g.ed[1]! <= g.types[0]! + 1, `the editor is above the kinds row (${JSON.stringify(g)})`);
+      assert.ok(g.ed[0]! < g.types[0]! && g.types[1]! <= g.ed[1]! + 1, `the kinds are inside the editor (${JSON.stringify(g)})`);
       assert.equal(g.dock, "none", "the dock is hidden while the editor is open");
       assert.deepEqual(g.pressed, ["Tink"], "Tink is marked");
-      // Without a keyboard the row stands over the dock, Create pressed (46b).
+      // Dismissing the keyboard leaves the draft, actions and kinds together in the composer.
       await keyboard(0);
       await sleep(200);
-      const low = await js<number[]>(`[document.getElementById("phone-types").getBoundingClientRect().bottom, document.getElementById("phone-dock").getBoundingClientRect().top]`);
-      assert.ok(low[0]! <= low[1]! && low[0]! >= h - 140, `the row stands over the dock without a keyboard (${low})`);
+      assert.ok(await js(`document.getElementById("studio-popover").contains(document.getElementById("phone-types"))`));
+      assert.equal(await js(`getComputedStyle(document.getElementById("phone-dock")).display`), "none");
       await keyboard(kb);
       // ⋯: the slash menu, the words kept.
       await send("Input.insertText", { text: "Pack the tent" });
@@ -2345,15 +2356,15 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     }
   });
 
-  it("46b. Create's kinds ride on the keyboard however the browser shows it (over the page, the page panned, innerHeight the seen height, the page made shorter); every kind is reached sideways; put away, they stand over the dock with Create pressed", async () => {
+  it("46b. the new Tink composer fills the visual viewport with its kinds inside, with and without the keyboard", async () => {
     // How a browser may show a keyboard of kb px: the seen part and where it starts, in the page's own place.
     const ways: Array<[string, (kb: number) => string]> = [
       ["over the page", (kb) => `Object.defineProperty(vv, "height", { configurable: true, get: () => H - ${kb} }); Object.defineProperty(vv, "offsetTop", { configurable: true, get: () => 0 });`],
       ["the page panned", (kb) => `Object.defineProperty(vv, "height", { configurable: true, get: () => H - ${kb} }); Object.defineProperty(vv, "offsetTop", { configurable: true, get: () => 40 });`],
       ["innerHeight the seen height", (kb) => `Object.defineProperty(vv, "height", { configurable: true, get: () => H - ${kb} }); Object.defineProperty(window, "innerHeight", { configurable: true, get: () => H - ${kb} });`],
     ];
-    const SEEN = `(() => { const vv = visualViewport, t = document.getElementById("phone-types").getBoundingClientRect(), e = document.getElementById("studio-popover").getBoundingClientRect(); return { row: [t.top, t.bottom], ed: [e.top, e.bottom], foot: vv.offsetTop + vv.height, dock: getComputedStyle(document.getElementById("phone-dock")).display, dockTop: document.getElementById("phone-dock").getBoundingClientRect().top }; })()`;
-    type Seen = { row: number[]; ed: number[]; foot: number; dock: string; dockTop: number };
+    const SEEN = `(() => { const vv = visualViewport, t = document.getElementById("phone-types").getBoundingClientRect(), e = document.getElementById("studio-popover").getBoundingClientRect(); return { row: [t.top, t.bottom], ed: [e.top, e.bottom], foot: vv.offsetTop + vv.height, top: vv.offsetTop, fullWidth: e.left === 0 && e.right === document.documentElement.clientWidth, inside: document.getElementById("studio-popover").contains(document.getElementById("phone-types")), dock: getComputedStyle(document.getElementById("phone-dock")).display, dockTop: document.getElementById("phone-dock").getBoundingClientRect().top }; })()`;
+    type Seen = { row: number[]; ed: number[]; foot: number; top: number; fullWidth: boolean; inside: boolean; dock: string; dockTop: number };
     for (const [w, h, kb] of [[390, 844, 336], [320, 568, 260]] as const) {
       for (const [way, fake] of ways) {
         await openDock(w, h);
@@ -2364,7 +2375,9 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
         await sleep(150);
         const g = await js<Seen>(SEEN);
         near(g.row[1]!, g.foot, 1, `${w}x${h}, ${way}: the row's foot on the keyboard`);
-        assert.ok(g.ed[1]! <= g.row[0]! + 1, `${way}: the editor is above the row (${JSON.stringify(g)})`);
+        near(g.ed[0]!, g.top, 1, `${way}: starts at the visual viewport top`);
+        near(g.ed[1]!, g.foot, 1, `${way}: ends at the visual viewport foot`);
+        assert.ok(g.inside && g.fullWidth, `${way}: full-width editor contains the kinds`);
         assert.equal(g.dock, "none", `${way}: the dock is under the keyboard`);
         // Every kind: brought in by sliding the row, then on top and above the keyboard.
         for (const k of ["Tink", "Chat", "Re-tink", "File", "Voice", "Sketch", "Box", "Button", "⋯"]) {
@@ -2384,15 +2397,14 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.equal(g.dock, "none", "a shorter page: the keyboard is seen as up");
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     await sleep(300);
-    // Put away (no keyboard): the row over the dock, Create pressed; the words stay; Create again makes them a Tink.
+    // The draft and its controls stay in the composer after the keyboard is dismissed.
     await send("Input.insertText", { text: "Words kept" });
     g = await js<Seen>(SEEN);
-    assert.equal(g.dock, "flex", "no keyboard: the dock shows");
-    assert.ok(g.row[1]! <= g.dockTop, `no keyboard: the row stands over the dock (${JSON.stringify(g)})`);
-    assert.equal(await js(`[...document.querySelectorAll("#phone-dock [aria-pressed=true]")].map((b) => b.textContent).join()`), "Create", "Create is pressed");
+    assert.equal(g.dock, "none");
+    assert.ok(g.inside && g.fullWidth);
     const n = await js<number>(`document.querySelectorAll(".field-card").length`);
-    await tap(await dockAt("Create"));
-    assert.equal(await js(EDITING), false, "Create again puts the editor away");
+    await tap(await spot("#studio-save"));
+    assert.equal(await js(EDITING), false, "Save closes the composer");
     await until(`[...document.querySelectorAll(".field-card")].some((c) => c.textContent.includes("Words kept")) && document.querySelectorAll(".field-card").length === ${n + 1}`, "the words made a Tink");
     // Button turns the words into a button's label; Sketch puts the keyboard away with the editor.
     await keyboard(336);
@@ -2405,6 +2417,25 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await until(`document.getElementById("sketch-toolbar").classList.contains("open")`, "draw mode");
     assert.notEqual(await js(`document.activeElement.id`), "studio-textarea", "Sketch put the keyboard away");
     await tap(await spot("#sketch-toolbar .fw-sketch-btn.done"));
+  });
+
+  it("46c. a phone can deselect ink without changing the drawing", async () => {
+    await openDock(390, 844);
+    await make("Sketch");
+    const ink: Pt = [335, 330];
+    await fingers("touchStart", [ink]);
+    await fingers("touchMove", [[335, 390]]);
+    await fingers("touchEnd", []);
+    await tap(await spot("#sketch-toolbar .fw-sketch-btn.done"));
+    const selected = `!!document.querySelector(".ink-frame")`;
+    await tap([335, 360]);
+    await until(selected, "ink selected");
+    await tap([350, 475]);
+    await until(`!${selected}`, "empty tap cleared ink");
+    await tap([335, 360]);
+    await until(selected, "ink selected again");
+    await tap([335, 360]);
+    await until(`!${selected}`, "second tap cleared ink");
   });
 
   it("47. the gestures: a double tap on the Field makes a Tink, on a Tink edits it; a drag moves a Tink, on the Field pans; a long press on the Field offers a new Tink there", async () => {
