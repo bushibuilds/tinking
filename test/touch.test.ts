@@ -1315,8 +1315,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
   const keyboard = (kb: number) =>
     js(`(() => { const vv = window.visualViewport; Object.defineProperty(vv, "height", { configurable: true, get: () => innerHeight - ${kb} }); Object.defineProperty(vv, "offsetTop", { configurable: true, get: () => 0 }); vv.dispatchEvent(new Event("resize")); })()`);
   /** The editor as seen: full menu rows inside the menu, the editor and the seen part; Save; the line typed. */
-  const EDITOR = `(() => { const band = visualViewport.height; const p = document.getElementById("studio-popover"); const pop = p.getBoundingClientRect(); const ta = document.getElementById("studio-textarea"); const t = ta.getBoundingClientRect(); const cs = getComputedStyle(ta); const lh = parseFloat(cs.lineHeight) || 20; const line = t.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop) - ta.scrollTop; const s = document.getElementById("studio-save").getBoundingClientRect(); const m = p.querySelector(".slash-menu"); const mr = m.getBoundingClientRect(); const seen = [...m.children].map((k) => k.getBoundingClientRect()).filter((q) => q.height > 0 && q.top >= Math.max(mr.top, pop.top, 0) - 1 && q.bottom <= Math.min(mr.bottom, pop.bottom, band) + 1); const last = m.lastElementChild.getBoundingClientRect(); const hit = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2); return { band, tight: p.classList.contains("tight"), wide: p.classList.contains("tight-wide"), rows: seen.length, lastSeen: last.top >= Math.max(mr.top, pop.top, 0) - 1 && last.bottom <= Math.min(mr.bottom, pop.bottom, band) + 1, menuTop: m.scrollTop, menu: [mr.left + mr.width / 2, Math.max(mr.top, pop.top, 0) + (Math.min(mr.bottom, pop.bottom, band) - Math.max(mr.top, pop.top, 0)) * 0.6], save: [s.top, s.bottom], saveOnTop: !!hit && !!hit.closest("#studio-save"), line: [line, line + lh], lh, taSeen: Math.min(t.bottom, band) - Math.max(t.top, 0) }; })()`;
-  type Editor = { band: number; tight: boolean; wide: boolean; rows: number; lastSeen: boolean; menuTop: number; menu: Pt; save: number[]; saveOnTop: boolean; line: number[]; lh: number; taSeen: number };
+  const EDITOR = `(() => { const band = visualViewport.height; const p = document.getElementById("studio-popover"); const pop = p.getBoundingClientRect(); const ta = document.getElementById("studio-textarea"); const t = ta.getBoundingClientRect(); const cs = getComputedStyle(ta); const lh = parseFloat(cs.lineHeight) || 20; const line = t.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop) - ta.scrollTop; const s = document.getElementById("studio-save").getBoundingClientRect(); const m = p.querySelector(".slash-menu"); const mr = m.getBoundingClientRect(); const seen = [...m.children].map((k) => k.getBoundingClientRect()).filter((q) => q.height > 0 && q.top >= Math.max(mr.top, pop.top, 0) - 1 && q.bottom <= Math.min(mr.bottom, pop.bottom, band) + 1); const last = m.lastElementChild.getBoundingClientRect(); const hit = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2); return { band, cls: p.className, tight: p.classList.contains("tight"), wide: p.classList.contains("tight-wide"), rows: seen.length, lastSeen: last.top >= Math.max(mr.top, pop.top, 0) - 1 && last.bottom <= Math.min(mr.bottom, pop.bottom, band) + 1, menuTop: m.scrollTop, menu: [mr.left + mr.width / 2, Math.max(mr.top, pop.top, 0) + (Math.min(mr.bottom, pop.bottom, band) - Math.max(mr.top, pop.top, 0)) * 0.6], save: [s.top, s.bottom], saveOnTop: !!hit && !!hit.closest("#studio-save"), line: [line, line + lh], lh, taSeen: Math.min(t.bottom, band) - Math.max(t.top, 0) }; })()`;
+  type Editor = { band: number; cls: string; tight: boolean; wide: boolean; rows: number; lastSeen: boolean; menuTop: number; menu: Pt; save: number[]; saveOnTop: boolean; line: number[]; lh: number; taSeen: number };
   const editorFits = (g: Editor, what: string, rows = 2) => {
     assert.ok(g.rows >= rows, `${what}: the slash menu shows ${g.rows} full rows (${JSON.stringify(g)})`);
     assert.ok(g.save[0]! >= -1 && g.save[1]! <= g.band + 1, `${what}: Save at ${g.save.map(Math.round)}, the seen part ends at ${g.band}`);
@@ -1346,7 +1346,9 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     await keyboard(334);
     await sleep(300);
     g = await js<Editor>(EDITOR);
-    assert.ok(g.tight, "tight with the menu scrolled");
+    // A phone's new Tink fills the seen part (no "tight" of its own): its layout is the one it has when opened
+    // at this keyboard, the menu never scrolled (checked at the end).
+    const grown = g.cls;
     editorFits(g, "keyboard grown with the menu scrolled");
     assert.ok(Math.abs(g.menuTop - scrolled) < 80, `the menu kept its place (${scrolled} then ${g.menuTop})`);
     // The keyboard shrinks back.
@@ -1366,6 +1368,8 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
       assert.ok(g.lastSeen, `menu at its end, keyboard ${kb}: its last row is still seen`);
     }
     assert.deepEqual(said.slice(before), [], "nothing said in the console");
+    await openEditor(360, 640, 334);
+    assert.equal((await js<Editor>(EDITOR)).cls, grown, "the layout with the menu scrolled is the layout of the sizes alone");
   });
 
   it("32. on a small phone held sideways the menu goes beside the text when the room asks for it: two rows, Save and a line", async () => {
@@ -1801,10 +1805,17 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
         assert.ok((await leftNow()).sketch, "draw mode is on");
         return EMPTY;
       }],
-      ["the editor open", async (w) => {
-        // Right of the test Field's Tinks, so the Tink the first tap saves pushes none of them.
+      ["the new Tink composer open", async (w) => {
+        // A phone's new Tink fills the screen: no Field is seen beside it, so the double tap lands on its text.
         await setCamera(-300, 120, 1);
         await twice(w, EMPTY);
+        await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
+        await send("Input.insertText", { text: "First words" });
+        return await js<Pt>(`(() => { const r = document.getElementById("studio-textarea").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.7]; })()`);
+      }],
+      ["the editor open", async (w) => {
+        // A Tink's own editor floats over the Field: the double tap lands on the Field beside it.
+        await twice(w, await textSpot("A short note"));
         await until(`document.getElementById("studio-popover").classList.contains("open")`, "the editor");
         await send("Input.insertText", { text: "First words" });
         const free = await js<Pt | null>(`(() => { for (let y = 820; y > 150; y -= 20) for (const x of [40, 200, 350]) { if (Math.abs(y - ${EMPTY[1]}) < 250) continue; const e = document.elementFromPoint(x, y); if (e && !e.closest("#studio-popover, .field-card, button, .fw-action-bar, #card-action-bar, .pill, header, nav")) return [x, y]; } return null; })()`);

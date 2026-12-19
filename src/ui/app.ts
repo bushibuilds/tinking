@@ -2563,6 +2563,8 @@ function readMenuPlace(menu: HTMLElement): MenuPlace {
  *  two rows and Save cannot stand one above the other and the window is 480 px wide or more, the menu
  *  goes beside the text. Sizes decide (the seen height, a line of text, menu rows, Save), never where
  *  anything is scrolled; a refit keeps the menu's place and its chosen row in view. */
+/** A phone's new Tink: the editor is the whole seen part (template.html .new-tink). */
+const composerFull = () => studioIsNewDraft && Boolean(dock?.on());
 function fitStudio(): void {
   const pop = studioPopover;
   const ta = studioTextarea;
@@ -2582,6 +2584,14 @@ function fitStudio(): void {
       menu.scrollTop = top < menu.scrollTop ? top : top + active.offsetHeight - menu.clientHeight;
     }
   };
+  // A phone's new Tink fills the seen part (template.html .new-tink): the text box gives way to the menu
+  // (to one line); when two rows still do not fit under it and the window is 480 px wide or more, the menu
+  // goes beside the text. Sizes decide, as below.
+  if (composerFull()) {
+    pop.classList.toggle("keyboard", keysUp);
+    if (menu && window.innerWidth >= 480 && menu.clientHeight < menuRowsHeight(menu, 2) - 1) pop.classList.add("tight-wide");
+    return keepMenu();
+  }
   if (kbHidden() === 0) return keepMenu();
   // Tight when the editor does not fit, or the menu is given less than its first three rows.
   const menuShort = Boolean(menu && menu.offsetHeight < menuRowsHeight(menu, 3) - 1);
@@ -2604,13 +2614,8 @@ function clampStudio(): void {
   if (!studioOpen) return;
   // A phone's kinds row stands aside while the slash menu is open: the editor gets its room.
   dock?.sync();
-  if (studioIsNewDraft && dock?.on()) {
-    studioPopover.classList.remove("tight", "tight-wide");
-    studioTextarea.style.height = "";
-    studioPopover.classList.toggle("keyboard", keysUp);
-    return;
-  }
   fitStudio();
+  if (composerFull()) return;
   const kb = kbHidden();
   if (kb > 0) studioRestTop ??= studioPopover.style.top;
   else if (studioRestTop !== null) {
@@ -8655,6 +8660,8 @@ if (!(__SITE__ && viewing)) {
       if (!__SITE__ || !LIVE || !liveInfo.public || !liveInfo.role) return false;
       const card = spatialIndex.cardById.get(id);
       if (!card) return false;
+      // A collaborator's own Tinks come to their page as their own (author "user", no mark); everyone else's "imported".
+      if (liveInfo.role === "collab" && card.author !== "imported") return false;
       const author = card.meta?.collaborator ?? personOf(card.author)?.slice(1) ?? LIVE.h;
       const viewer = liveInfo.me || (liveInfo.role === "owner" ? LIVE.h : "");
       return Boolean(viewer && author !== viewer);

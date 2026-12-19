@@ -1102,8 +1102,15 @@ html.phone #studio-popover.new-tink .studio-kbd{display:none}
 html.phone #studio-popover.new-tink #studio-textarea{flex:1 1 100%;height:auto;min-height:1lh;max-height:none;resize:none;box-shadow:none}
 html.phone #studio-popover.new-tink:has(.slash-menu) #studio-textarea{flex:1 0 1lh}
 html.phone #studio-popover.new-tink .slash-menu{flex:0 1 auto;min-height:0}
+/* On a short screen held sideways the slash menu goes beside the text, its own column the screen's height. */
+html.phone #studio-popover.new-tink.tight-wide{grid-template-rows:auto minmax(0,1fr) auto;gap:0 12px;align-content:stretch}
+html.phone #studio-popover.new-tink.tight-wide>*{margin:0}
+html.phone #studio-popover.new-tink.tight-wide>.studio-footer{grid-row:1;margin-bottom:8px}
+html.phone #studio-popover.new-tink.tight-wide>#studio-textarea{grid-row:2;height:auto;min-height:0}
+html.phone #studio-popover.new-tink.tight-wide>.slash-menu{grid-row:1/-1;max-height:none;position:static;align-self:stretch}
+html.phone #phone-types{overflow-x:auto;scrollbar-width:none}
 html.phone #studio-popover #phone-types {
-  position:static;width:100%;max-width:none;margin:0;padding:0;overflow-x:auto;scrollbar-width:none;
+  position:static;width:100%;max-width:none;margin:0;padding:0;
   border:0;border-radius:0;box-shadow:none;background:transparent;backdrop-filter:none;
 }
 html.phone #studio-popover #phone-types .btn{min-height:44px}
