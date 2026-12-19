@@ -17,6 +17,7 @@ interface Pending {
   writtenBy: string;
   command?: string;
   input?: { preview: string; length: number; more: boolean };
+  inputBy?: string[];
   runsWith?: { harness: string; model: string; effort: string | null };
 }
 interface State {
@@ -116,6 +117,7 @@ function draw(): void {
       if (p.input) {
         item.append(
           el("div", "tkr-small", `This command reads input. A yes covers this exact input (${p.input.length.toLocaleString("en-US")} characters${p.input.more ? `, the first ${p.input.preview.length.toLocaleString("en-US")} shown; more not shown` : ""}):`),
+          ...(p.inputBy?.length ? [el("div", "tkr-warn", `Input written by ${p.inputBy.map(v).join(", ")}: not your own words.`)] : []),
           el("pre", "tkr-pre", v(p.input.preview)),
         );
       }

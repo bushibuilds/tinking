@@ -1079,6 +1079,7 @@ export function pendingLines(f: RunnerFile): string[] {
     if (p.command !== undefined) for (const [i, l] of p.command.split("\n").entries()) out.push(`    ${i ? "        " : "Command:"} ${v(l)}`);
     if (p.input) {
       out.push(`    ${READS_INPUT}`);
+      if (p.inputBy?.length) out.push(`    Input written by ${p.inputBy.map(v).join(", ")}: not your own words.`);
       out.push(`    Input (${p.input.length.toLocaleString("en-US")} characters${p.input.more ? `, the first ${p.input.preview.length.toLocaleString("en-US")} shown; more not shown` : ""}):`);
       for (const l of p.input.preview.split("\n")) out.push(`    > ${v(l)}`);
     }
