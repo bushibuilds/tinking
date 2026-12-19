@@ -35,9 +35,10 @@ const CSS = "#hands{position:absolute;inset:0;pointer-events:none;overflow:hidde
 export function startHands(o: HandsHost): () => void {
   const api = liveInfo.hands;
   if (!api) return () => {};
-  let on = false;
-  try { on = localStorage.getItem(KEY) !== "off"; } catch { on = true; }
-  api.on = on;
+  let on = true;
+  try { on = localStorage.getItem(KEY) !== "off"; } catch { /* on */ }
+  // Asked for now if the socket's hello came already (else at its hello: live-engine.ts).
+  api.set(on);
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const style = h("style", { text: CSS });
   document.head.append(style);
