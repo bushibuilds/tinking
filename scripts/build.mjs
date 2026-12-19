@@ -165,7 +165,7 @@ const glbOutOfPage = {
       contents: "export const renderGlbModelSegment = undefined, buildTinkMascotGlb = undefined;",
       loader: "js",
     }));
-    // The page's rare parts (src/ui/rare.ts: the Keys sheet, Background) the same way: dist/rare.js, asked for when first opened.
+    // The page's rare parts (src/ui/rare.ts: what few use, or use late) the same way: dist/rare.js, asked for when first needed.
     build.onResolve({ filter: /[\\/]rare\.js$/ }, (a) =>
       a.importer.endsWith(`${path.sep}app.ts`) ? { path: "rare", namespace: "rare-stub" } : undefined);
     build.onLoad({ filter: /.*/, namespace: "rare-stub" }, () => ({ contents: "export const openKeys = undefined, backdropRow = undefined;", loader: "js" }));
@@ -247,6 +247,8 @@ if (fs.existsSync(glbViewerSrc)) {
 }
 
 let rareJs = "";
+/** The page's parts moved into dist/rare.js that draw with the page's own CSS (rare.ts brings its own). */
+const RARE_SOURCES = ["src/ui/pickers.ts", "src/ui/thought-menu.ts", "src/ui/card-pops.ts", "src/ui/style-sheet.ts", "src/ui/sketch-bar.ts"];
 {
   const rare = shipped(await esbuild.build({
     entryPoints: [path.join(root, "src/ui/rare.ts")],
@@ -259,6 +261,8 @@ let rareJs = "";
     legalComments: "none",
     metafile: true,
     write: false,
+    // Only the app's page asks for it (the site's page carries rare.ts itself).
+    define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
   }));
   rareJs = rare.outputFiles[0].text;
   fs.writeFileSync(path.join(distDir, "rare.js"), rareJs);
@@ -285,7 +289,15 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
     plugins: [zodEnglishOnly, glbOutOfPage],
   }));
 
-  const jsCode = uiBundle.outputFiles[0].text;
+  // Once more over the result, as build-site.mjs does: the bundler drops the code after an `if (__SITE__)`, but only
+  // after deciding what is used, so what that code alone used is still in. A second pass sees nothing uses it.
+  const jsCode = (await esbuild.transform(uiBundle.outputFiles[0].text, {
+    format: "esm",
+    target: ["es2022"],
+    minify: true,
+    treeShaking: true,
+    legalComments: "none",
+  })).code;
   // Minify the one <style> block so the page stays small (the MCP App resource has a size cap).
   const htmlRaw = await (async () => {
     const src = fs.readFileSync(uiTemplate, "utf8");
@@ -293,8 +305,9 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
     if (!m) return src;
     const css = await esbuild.transform(m[1], { loader: "css", minify: true, target: ["chrome110", "safari16", "firefox110"] });
     // Rules for classes nothing in this page names (the site's own parts, built out of it) are left out too. What
-    // names classes: the bundle, the page's markup, and the scripts the page loads beside it (3D viewer, publishing, runner).
-    const corpus = [jsCode, src.replace(m[0], ""), ...["src/ui/glb-viewer.ts", "src/ui/publish.ts", "src/ui/runner.ts"].map((f) => (fs.existsSync(path.join(root, f)) ? fs.readFileSync(path.join(root, f), "utf8") : ""))].join("\n");
+    // names classes: the bundle, the page's markup, and the scripts the page loads beside it (3D viewer, publishing, runner,
+    // and the rare parts it asks for on first use: their rules stay in the page, so they look as they always did).
+    const corpus = [jsCode, src.replace(m[0], ""), ...["src/ui/glb-viewer.ts", "src/ui/publish.ts", "src/ui/runner.ts", ...RARE_SOURCES].map((f) => (fs.existsSync(path.join(root, f)) ? fs.readFileSync(path.join(root, f), "utf8") : ""))].join("\n");
     return src
       .replace(m[0], () => `<style>${unusedCssOut(css.code.trim(), corpus)}</style>`)
       .replace(/<!--[\s\S]*?-->/g, "")

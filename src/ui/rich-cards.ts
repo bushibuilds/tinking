@@ -5,6 +5,7 @@ import type {
   SocialPostMeta,
   UnfurledLink,
 } from "../types.js";
+import { rarePart } from "./part.js";
 
 function esc(v: unknown): string {
   const s = typeof v === "string" ? v : v === null || v === undefined ? "" : String(v);
@@ -405,7 +406,7 @@ export function renderAudioWaveformSegment(
       pending = atRest()
         .then(() => fetch(audioUrl, { priority: "low" } as RequestInit))
         .then((r) => (r.ok ? r.arrayBuffer() : null))
-        .then((ab) => (ab ? computeAudioWaveform(ab, barEls.length) : null))
+        .then((ab) => (ab ? rarePart().then((r) => r.computeAudioWaveform(ab, barEls.length)) : null))
         .then((res) => {
           if (res) lazyWaveformCache.set(att.assetId, res);
           return res;

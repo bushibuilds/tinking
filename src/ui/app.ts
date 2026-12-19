@@ -13,7 +13,7 @@ import {
   VERSION,
   WIRE_KINDS,
 } from "../constants.js";
-import { BUTTON_SHAPES, FIELD_BACKDROPS, TEXT_BGS, TEXT_PRESETS, cleanProvenance, cleanTextStyle, isDarkBackdrop, nextBoxBorder, parseButton, parseFieldBackdrop } from "../types.js";
+import { cleanProvenance, cleanTextStyle, isDarkBackdrop, nextBoxBorder, parseButton, parseFieldBackdrop } from "../types.js";
 import type {
   AttachmentItem,
   Box,
@@ -76,13 +76,10 @@ import { parseIcloudNoteUrl } from "../engine/apple-notes-format.js";
 import {
   editorHint,
   lineOptions,
-  receiptDetail,
-  scopeChip,
-  stampInfo,
   type CardScope,
   type ScopeMode,
 } from "./hints.js";
-import { arrowNav, ask, clearable, closePopover, h, openPopover, ownWords, popoverAnchor } from "./kit.js";
+import { ask, clearable, closePopover, h, openPopover, ownWords, popoverAnchor } from "./kit.js";
 import {
   ClientSpatialIndex,
   WIRE_SIDES,
@@ -95,8 +92,6 @@ import { FieldTransport, type SyncPayload } from "./transport.js";
 import { openInstallDialog } from "./install.js";
 import type { PublishApi } from "./publish.js";
 import {
-  VoiceNoteRecorder,
-  computeAudioWaveform,
   convertSpreadsheetPasteToDataText,
   fitPicture,
   formatDurationClock,
@@ -114,7 +109,6 @@ import {
   strokeHitsPoint,
   type FieldPortalPreview,
 } from "./wave2-cards.js";
-import { extractOfficePagesFromZip } from "./wave3-cards.js";
 import { IMPORT, OPEN, VIEW, VIEW_TOP, arrival, lockHandlers, markFrom, parentOrigin, runImport, runOpen, showViewMissing, startView, stopTween, tween, viewTheme } from "./view.js";
 import { LIVE, deleteLive, isMember, liveInfo, loadChrome } from "./live.js";
 import { cornerAt, drawInkSelection, growth, groupOf, inkBounds, moved as inkMoved, type Corner, type Rect as InkRect } from "./ink-select.js";
@@ -123,7 +117,11 @@ import { eyesWatch, eyesPainted } from "./eyes.js";
 import type { ChromeApi } from "./chrome.js";
 import { phoneDock, type Dock } from "./phone-dock.js";
 import * as rareMod from "./rare.js";
+import { rareFrom } from "./part.js";
 import type { AppleApi } from "./rare.js";
+import type { Here, ThoughtFace } from "./pickers.js";
+import type { PopHere } from "./card-pops.js";
+import type { StyleHere, StyleSrc } from "./style-sheet.js";
 
 /** A shared Field, read only, inside the link page's frame (site build): nothing is saved anywhere. Story shows a chapter the same way. */
 let viewing = __SITE__ ? Boolean(VIEW) : false;
@@ -254,7 +252,8 @@ const fieldPreviewCache = new Map<string, FieldPortalPreview>();
 /** Tinking links' faces, by address (resolveTinkFace): null while asked or when it cannot be shown. */
 const tinkFaces = new Map<string, TinkFace | null>();
 const fieldPreviewPending = new Set<string>();
-const voiceRecorder = new VoiceNoteRecorder();
+/** Made the first time a voice note is recorded (rare.ts). */
+let voiceRecorder: InstanceType<typeof rareMod.VoiceNoteRecorder> | null = null;
 let voiceTargetCardId: string | null = null;
 let voiceDraftPos: { x: number; y: number } | null = null;
 const measuredCardHeights = new Map<string, number>();
@@ -1777,7 +1776,6 @@ function thoughtFace(): Face {
 const thoughtTitle = () => thoughtFace().words;
 
 /** Every thought on this computer (or in this browser) by its anchor's face, newest first (the engine's field_faces). */
-type ThoughtFace = { id: string; face: Face; tinks: number; updatedAt?: string; title?: string };
 let thoughtFaces: ThoughtFace[] | null = null;
 async function loadFaces(): Promise<ThoughtFace[]> {
   try {
@@ -2357,96 +2355,31 @@ function setStudioTs(next: TextStyle | undefined): void {
   drawStyle();
 }
 
-/** What the Style sheet changes: the editor's draft, or a Tink on the Field (at once). */
-interface StyleSrc {
-  ts(): TextStyle | undefined;
-  setTs(next: TextStyle | undefined): void;
-  color(): string;
-  paint(c: CardColor): void;
-  /** A button Tink (its link only in the editor, where it is the second line), or null. */
-  button(): { link: string; setLink?: (v: string) => void } | null;
-  /** A shell or a picture without its card: only the colour. */
-  plain?: boolean;
-  /** Where the focus goes back when the sheet closes (the editor's text box). */
-  back: HTMLElement | null;
-}
-const LOOK_COLOURS = [["Ink", "#141412"], ["White", "#ffffff"], ["Yellow", "#facc15"], ["Red", "#dc2626"], ["Blue", "#2563eb"], ["Green", "#16a34a"], ["Purple", "#7c3aed"]] as const;
-const cap = (w: string) => w[0]!.toUpperCase() + w.slice(1);
 const styleSheet = h("div", { id: "style-sheet", role: "dialog", "aria-label": "Style", hidden: "" });
 document.body.append(styleSheet);
 let styleSrc: StyleSrc | null = null;
 let styleAt: HTMLElement | null = null;
-
-/** The rows, drawn again after each change: Colour, Font, Behind, Ink, Size, Align (a button: Font, Text, Shape, Size, Fill, Link). */
+/** The sheet's rows (style-sheet.ts, a rare part), drawn again after each change while it is open. */
+const styleHere: StyleHere = {
+  sheet: styleSheet,
+  src: () => styleSrc,
+  close: (refocus) => closeStyle(refocus),
+  redraw: () => drawStyle(),
+  targets: () => [
+    ...allFields().filter((f) => f !== currentField).slice(0, 30).map((f): [string, string] => [`[[field:${f}]]`, `Thought ${faceById(f).words}`]),
+    ...snapshot.doc.cards.filter((c) => c.id !== studioCardId).slice(0, 60).map((c): [string, string] => [`[[tink:${c.id}]]`, `Tink ${c.text.split("\n")[0]!.slice(0, 40)}`]),
+  ],
+};
 function drawStyle(): void {
-  const s = styleSrc;
-  if (!s) return;
-  const cur = s.ts() ?? {};
-  const btn = s.button();
-  // The focused control keeps the focus across the redraw (by its row and place).
-  const was = styleSheet.contains(document.activeElement) ? [...styleSheet.querySelectorAll("button,input")].indexOf(document.activeElement as Element) : -1;
-  const put = (k: keyof TextStyle, v: unknown) => s.setTs(cleanTextStyle({ ...cur, [k]: cur[k] === v ? undefined : v, ...(k === "preset" ? { font: undefined } : {}) }));
-  const row = (label: string, ...kids: Node[]) => h("div", { class: "ts-row", role: "group", "aria-label": label }, h("span", { class: "menu-seg-label", text: label }), h("div", { class: "ts-opts" }, ...kids));
-  const b = (text: string, pressed: boolean, fn: () => void, cls = "", label = "") => {
-    const el = h("button", { type: "button", class: `ts-btn ${cls}`, text, "aria-pressed": String(pressed), ...(label ? { "aria-label": label, title: label } : {}) });
-    el.addEventListener("click", fn);
-    return el;
-  };
-  const word = (text: string, k: keyof TextStyle, v: unknown, cls = "") => b(text, cur[k] === v, () => put(k, v), cls);
-  const swatches = (k: "color" | "fill", label: string) => {
-    const col = h("input", { type: "color", class: "backdrop-custom ts-color", title: `${label}: any colour`, "aria-label": `${label}: any colour`, value: cur[k] || "#141412" }) as HTMLInputElement;
-    col.addEventListener("change", () => s.setTs(cleanTextStyle({ ...cur, [k]: col.value })));
-    return row(label, ...LOOK_COLOURS.map(([name, hex]) => {
-      const sw = b("", cur[k] === hex, () => put(k, hex), "ts-sw", `${label} ${name}`);
-      sw.style.setProperty("--sw", hex);
-      return sw;
-    }), col);
-  };
-  const close = h("button", { type: "button", class: "btn", text: "✕", "aria-label": "Close Style" });
-  close.addEventListener("click", () => closeStyle(true));
-  const rows: Node[] = [h("div", { class: "dialog-head" }, h("span", { text: "Style" }), close)];
-  if (!btn) {
-    const c = s.color();
-    rows.push(row("Colour", ...CARD_COLORS.map((k) => {
-      const sw = b("", c === k, () => (s.paint(k), drawStyle()), "swatch", `Colour ${k}`);
-      sw.dataset.color = k;
-      return sw;
-    })));
-  }
-  if (!s.plain) {
-    rows.push(row("Font", ...TEXT_PRESETS.map((p) => word(cap(p), "preset", p, `ts-pre tsp-${p}`))));
-    if (!btn) rows.push(row("Behind", ...[["None", undefined], ...TEXT_BGS.map((x) => [cap(x), x])].map(([t, v]) => word(t as string, "bg", v))));
-    rows.push(swatches("color", btn ? "Text" : "Ink"));
-    if (btn) {
-      rows.push(row("Shape", ...BUTTON_SHAPES.map((sh) => word(cap(sh), "shape", sh === "pill" && !cur.shape ? undefined : sh))));
-      rows.push(row("Size", ...([["S", 13], ["M", 16], ["L", 22]] as const).map(([t, v]) => word(t, "size", v))));
-      rows.push(swatches("fill", "Fill"));
-      if (btn.setLink) {
-        const list = h("datalist", { id: "tk-btn-to" });
-        for (const f of allFields().filter((f) => f !== currentField).slice(0, 30)) list.append(h("option", { value: `[[field:${f}]]`, label: `Thought ${faceById(f).words}` }));
-        for (const c of snapshot.doc.cards.filter((c) => c.id !== studioCardId).slice(0, 60)) list.append(h("option", { value: `[[tink:${c.id}]]`, label: `Tink ${c.text.split("\n")[0]!.slice(0, 40)}` }));
-        const inp = h("input", { type: "text", class: "ts-link", placeholder: "https://…, a Tink or a thought", "aria-label": "Link: a web address, a Tink or a thought", list: "tk-btn-to", value: btn.link }) as HTMLInputElement;
-        inp.addEventListener("change", () => btn.setLink!(inp.value.trim()));
-        inp.addEventListener("keydown", (e) => e.key === "Enter" && (e.preventDefault(), inp.blur()));
-        rows.push(row("Link", inp, list));
-      }
-    } else {
-      const sz = cur.size ?? 14;
-      const size = (n: number | undefined) => s.setTs(cleanTextStyle({ ...cur, size: n }));
-      rows.push(row("Size",
-        b("A−", false, () => size(clamp(sz - (sz > 24 ? 4 : 2), 10, 96)), "", "Smaller text"),
-        b(`${Math.round(sz)}`, false, () => size(undefined), "ts-num", `Text size ${Math.round(sz)}: press for the usual size`),
-        b("A+", false, () => size(clamp(sz + (sz >= 24 ? 4 : 2), 10, 96)), "", "Larger text")));
-      rows.push(row("Align", ...([["left", "Left"], ["center", "Centre"], ["right", "Right"]] as const).map(([v, t]) => b(t, (cur.align ?? "left") === v, () => s.setTs(cleanTextStyle({ ...cur, align: v === "left" ? undefined : v }))))));
-    }
-  }
-  styleSheet.replaceChildren(...rows);
-  if (was >= 0) (styleSheet.querySelectorAll("button,input")[was] as HTMLElement | undefined)?.focus({ preventScroll: true });
+  if (styleSrc && rareNow) rareNow.drawStyle(styleHere);
 }
 
 /** Opens the sheet (a press on the same button again shuts it): a bottom sheet on a phone, a popover by its button on a desk. */
 function openStyle(src: StyleSrc, at: HTMLElement | null): void {
   if (styleSrc && at && styleAt === at) return closeStyle(true);
+  void rare().then(() => showStyle(src, at), () => {});
+}
+function showStyle(src: StyleSrc, at: HTMLElement | null): void {
   closeStyle(false);
   styleSrc = src;
   styleAt = at;
@@ -3650,7 +3583,7 @@ async function uploadFilesToCanvas(
       let extractedDocText: string | undefined;
       if (isAudioFile) {
         try {
-          const decoded = await computeAudioWaveform(await file.arrayBuffer(), 44);
+          const decoded = await (await loadRare()).computeAudioWaveform(await file.arrayBuffer(), 44);
           waveform = decoded.waveform;
           if (decoded.durationSec > 0) durationSec = decoded.durationSec;
         } catch {
@@ -3658,7 +3591,7 @@ async function uploadFilesToCanvas(
         }
       } else if (isOoxmlFile) {
         try {
-          const pages = await extractOfficePagesFromZip(await file.arrayBuffer(), file.name);
+          const pages = await (await loadRare()).extractOfficePagesFromZip(await file.arrayBuffer(), file.name);
           if (pages.length > 0) {
             extractedDocText = pages
               .map((p) => `[Page ${p.index}] ${p.title}\n${p.lines.join("\n")}`.trim())
@@ -3799,96 +3732,43 @@ function setBoxDrawMode(on: boolean): void {
   positionCardActionBar();
 }
 
+/** Drawing's toolbar: made the first time (sketch-bar.ts, a rare part), its pressed buttons marked after each choice. */
 function syncSketchToolbarUI(): void {
   if (!sketchToolbar) return;
   if (!sketchToolbar.hasChildNodes()) {
-    const colorsWrap = h("div", { class: "fw-sketch-colors" });
-    for (const hex of FIELD_INK_COLORS) {
-      const sw = h("button", {
-        type: "button",
-        class: "fw-sketch-swatch",
-        "data-ink": hex,
-        "aria-label": `Ink ${hex}`,
-        title: `Ink colour ${hex}`,
-      });
-      if (hex !== "#1e1e1c") sw.style.background = hex;
-      sw.addEventListener("click", () => {
+    if (!rareNow) return;
+    rareNow.sketchBar(sketchToolbar, {
+      ink(hex) {
         sketchEraser = sketchSelect = false;
         sketchInkColor = hex;
         syncSketchToolbarUI();
-      });
-      colorsWrap.appendChild(sw);
-    }
-
-    const toolsWrap = h("div", { class: "fw-sketch-tools" });
-    for (const sz of FIELD_INK_WIDTHS) {
-      const wb = h("button", {
-        type: "button",
-        class: "fw-sketch-btn",
-        "data-w": String(sz.w),
-        title: `Pen size ${sz.label}`,
-        text: sz.label,
-      });
-      wb.addEventListener("click", () => {
-        sketchInkWidth = sz.w;
+      },
+      width(w) {
+        sketchInkWidth = w;
         syncSketchToolbarUI();
-      });
-      toolsWrap.appendChild(wb);
-    }
-
-    const eraseBtn = h("button", {
-      type: "button",
-      class: "fw-sketch-btn",
-      "data-sketch-erase": "1",
-      text: "Erase",
+      },
+      erase() {
+        sketchEraser = !sketchEraser;
+        sketchSelect = false;
+        syncSketchToolbarUI();
+      },
+      select() {
+        sketchSelect = !sketchSelect;
+        sketchEraser = false;
+        syncSketchToolbarUI();
+      },
+      undo: () => undo(),
+      clear() {
+        if (!snapshot.doc.strokes || snapshot.doc.strokes.length === 0) return;
+        snapshot.doc.strokes = [];
+        renderFieldInkNow();
+        void transport
+          .sync(withClientRev({ action: "clear_strokes", field: currentField }))
+          .then(() => showToast("Cleared the ink"))
+          .catch((e) => showToast(String(e)));
+      },
+      done: () => setSketchDrawMode(false),
     });
-    eraseBtn.addEventListener("click", () => {
-      sketchEraser = !sketchEraser;
-      sketchSelect = false;
-      syncSketchToolbarUI();
-    });
-    // Select: a tap takes a drawing, a box drawn round several takes them (and the Tinks inside).
-    const selBtn = h("button", { type: "button", class: "fw-sketch-btn", "data-sketch-select": "1", text: "Select" });
-    selBtn.addEventListener("click", () => {
-      sketchSelect = !sketchSelect;
-      sketchEraser = false;
-      syncSketchToolbarUI();
-    });
-
-    const undoInkBtn = h("button", {
-      type: "button",
-      class: "fw-sketch-btn",
-      title: "Undo last stroke (⌘Z)",
-      text: "↶ Undo",
-    });
-    undoInkBtn.addEventListener("click", () => undo());
-
-    const clearInkBtn = h("button", {
-      type: "button",
-      class: "fw-sketch-btn",
-      title: "Clear all freehand ink here",
-      text: "Clear",
-    });
-    clearInkBtn.addEventListener("click", () => {
-      if (!snapshot.doc.strokes || snapshot.doc.strokes.length === 0) return;
-      snapshot.doc.strokes = [];
-      renderFieldInkNow();
-      void transport
-        .sync(withClientRev({ action: "clear_strokes", field: currentField }))
-        .then(() => showToast("Cleared the ink"))
-        .catch((e) => showToast(String(e)));
-    });
-
-    const doneBtn = h("button", {
-      type: "button",
-      class: "fw-sketch-btn done",
-      title: "Finish drawing (Esc)",
-      text: "Done",
-    });
-    doneBtn.addEventListener("click", () => setSketchDrawMode(false));
-
-    toolsWrap.append(selBtn, eraseBtn, undoInkBtn, clearInkBtn, doneBtn);
-    sketchToolbar.append(colorsWrap, toolsWrap);
   }
 
   sketchToolbar.querySelectorAll<HTMLElement>(".fw-sketch-swatch").forEach((el) => {
@@ -4069,9 +3949,14 @@ function setSketchDrawMode(on: boolean): void {
   sketchDrawMode = on;
   if (!on) sketchEraser = sketchSelect = false;
   viewport.classList.toggle("mode-sketch", on);
-  if (sketchToolbar) {
-    sketchToolbar.classList.toggle("open", on);
-    if (on) syncSketchToolbarUI();
+  const bar = sketchToolbar;
+  if (bar) {
+    // The first time, the toolbar opens once its buttons are made.
+    if (on && !rareNow) void rare().then(() => sketchDrawMode && (syncSketchToolbarUI(), bar.classList.add("open")), () => {});
+    else {
+      bar.classList.toggle("open", on);
+      if (on) syncSketchToolbarUI();
+    }
   }
   renderAll();
 }
@@ -6659,7 +6544,7 @@ async function toggleVoiceRecording(
   targetCardId: string | null = null,
   draftSpot?: { x: number; y: number },
 ): Promise<void> {
-  if (voiceRecorder.active) {
+  if (voiceRecorder?.active) {
     syncVoiceButtonUi(false, "Saving…");
     try {
       const rec = await voiceRecorder.stop();
@@ -6688,6 +6573,13 @@ async function toggleVoiceRecording(
     return;
   }
 
+  let r: typeof rareMod;
+  try {
+    r = await rare();
+  } catch {
+    return;
+  }
+  voiceRecorder ??= new r.VoiceNoteRecorder();
   voiceTargetCardId = targetCardId;
   voiceDraftPos = draftSpot ?? null;
   if (mediaDialog.open) mediaDialog.close();
@@ -6785,51 +6677,13 @@ function snippetFace(text: string, local: boolean): Face {
   return { kind: m ? "picture" : "text", words: words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words || (m ? "Picture" : "Tink"), ...(m ? { assetId: m[1] } : {}) };
 }
 
-/** A dialog with a search field and a list (the Re-tink and thought pickers). */
-function pickDialog(title: string, placeholder: string, focus = true): { dlg: HTMLDialogElement; input: HTMLInputElement; list: HTMLElement; close: () => void } {
-  const prev = document.activeElement as HTMLElement | null;
-  const x = h("button", { type: "button", class: "btn", "aria-label": "Close", text: "✕" });
-  const input = h("input", { class: "dialog-input", type: "search", placeholder, "aria-label": placeholder, autocomplete: "off" });
-  const list = h("div", { class: "menu-list tk-pick", role: "list" });
-  const dlg = h("dialog", { class: "fw-dialog", "aria-label": title },
-    h("div", { class: "dialog-head" }, h("span", { text: title }), x),
-    h("div", { class: "dialog-body" }, clearable(input as HTMLInputElement), list));
-  const close = () => dlg.open && dlg.close();
-  x.addEventListener("click", close);
-  dlg.addEventListener("keydown", (e) => {
-    e.stopPropagation();
-    if (e.key === "ArrowDown" && e.target === input) (e.preventDefault(), list.querySelector<HTMLElement>(".menu-row")?.focus());
-    else arrowNav(list, ".menu-row", e);
-  });
-  dlg.addEventListener("click", (e) => e.target === dlg && close());
-  dlg.addEventListener("close", () => (dlg.remove(), prev?.focus?.()));
-  document.body.append(dlg);
-  dlg.showModal();
-  if (focus) input.focus();
-  else x.focus();
-  return { dlg, input, list, close };
+/** What the rare parts read and do here (rare.ts). */
+function here(): Here {
+  return { field: () => currentField, faces: () => thoughtFaces, loadFaces, src: faceSrc, matches: matchesThought, call: (b) => transport.call(b), toast: showToast, err: plainError, coarse };
 }
-const faceRow = (face: Face, src: string | null, sub: string, run: () => void, label = faceLabel(face)): HTMLButtonElement => {
-  const b = h("button", { type: "button", class: "menu-row tk-face-row", role: "listitem", "aria-label": sub ? `${label}, ${sub}` : label }, faceEl(face, src), sub ? h("span", { class: "tk-face-s", text: sub }) : null);
-  b.addEventListener("click", run);
-  return b;
-};
-
-/** One of this computer's thoughts, picked by its face (the local app's Re-tink and Portal). */
+/** One of this computer's thoughts, picked by its face (the local app's Re-tink and Portal): pickers.ts. */
 function pickThought(title: string, onPick: (id: string) => void, fresh?: () => void): void {
-  const { input, list, close } = pickDialog(title, "Search your thoughts");
-  const draw = () => {
-    const q = input.value.trim().toLowerCase();
-    const shown = (thoughtFaces ?? []).filter((t) => t.id !== currentField && matchesThought(t, q));
-    list.replaceChildren(
-      ...(fresh && !q ? [faceRow({ kind: "text", words: "A new thought" }, null, "", () => (close(), fresh()))] : []),
-      ...shown.slice(0, 60).map((t) => faceRow(t.face, faceSrc(t.face), `${t.tinks} Tink${t.tinks === 1 ? "" : "s"}`, () => (close(), onPick(t.id)), faceLabel(t.face, { tinks: t.tinks }))),
-    );
-    if (thoughtFaces && !shown.length && !(fresh && !q)) list.append(h("div", { class: "menu-empty", text: q ? "No thought with those words." : "You have no other thoughts yet." }));
-  };
-  input.addEventListener("input", draw);
-  draw();
-  void loadFaces().then(draw);
+  void rare().then((r) => r.pickThought(here(), title, onPick, fresh), () => {});
 }
 
 /** Where a copy waits to be placed, once its thought is open (a re-tink into another local thought). */
@@ -7094,46 +6948,8 @@ function openRetinkHere(draftSpot?: { x: number; y: number }): void {
     }
   };
   if (__SITE__ && LIVE) return retinkApi((r) => r.pick({ handle: LIVE!.h, field: LIVE!.s, opener: document.activeElement, pick: (t) => void land(t), parse: tinkingAddress }));
-  // This computer's Tinks: the thoughts changed last first, each one's newest Tinks first.
-  const { input, list, close } = pickDialog("Re-tink a Tink here", "Words, a file’s name, “photo”", !coarse());
-  list.classList.add("tk-wall");
-  const kinds = h("div", { class: "tk-kinds", role: "group", "aria-label": "Kind" });
-  list.before(kinds);
-  type W = { field: string; title: string; card: Card; face: Face; kind: string; find: string };
-  let all: W[] | null = null;
-  let want = "";
-  const KW: Record<string, RegExp> = { pictures: /^(photos?|pictures?|images?|pics?)$/, media: /^(voice|sounds?|audio|videos?|clips?)$/, files: /^(files?|pdfs?|documents?)$/, sketches: /^(sketch(es)?|drawings?)$/ };
-  const draw = () => {
-    const q = input.value.trim().toLowerCase();
-    const shown = (all ?? []).filter((w) => (!want || w.kind === want) && (!q || w.find.includes(q) || KW[w.kind]?.test(q)));
-    const have = new Set((all ?? []).map((w) => w.kind));
-    kinds.replaceChildren(...[["", "All"], ["words", "Words"], ["pictures", "Pictures"], ["media", "Voice and video"], ["files", "Files"], ["sketches", "Sketches"]]
-      .filter(([k]) => !k || have.has(k!) || k === want).map(([k, label]) => {
-        const b = h("button", { type: "button", class: "btn", "aria-pressed": String(want === k), text: label! });
-        b.addEventListener("click", () => ((want = k!), draw()));
-        return b;
-      }));
-    kinds.hidden = kinds.childElementCount < 3;
-    list.replaceChildren(...shown.slice(0, 120).map((w) => faceRow(w.face, faceSrc(w.face), w.field === currentField ? "In this thought" : w.title, () => (close(), void land({ handle: "", field: w.field, cardId: w.card.id })))));
-    if (all && !shown.length) {
-      const out = h("button", { type: "button", class: "menu-row", text: q ? "Clear the search" : "Show all kinds" });
-      out.addEventListener("click", () => ((input.value = ""), (want = ""), draw(), input.focus()));
-      list.append(h("div", { class: "menu-empty", text: all.length ? (q ? `Nothing matches “${input.value.trim()}”.` : "None of this kind yet.") : "You have no Tinks yet." }), ...(all.length ? [out] : []));
-    }
-  };
-  input.addEventListener("input", draw);
-  draw();
-  void transport.call({ action: "wall", field: currentField, limit: 600 }).then((r) => {
-    all = [];
-    for (const x of (Array.isArray(r.tinks) ? r.tinks : []) as Array<{ field: string; title: string; card: Card }>) {
-      const face = faceOf(x.card);
-      if (face.kind === "empty") continue;
-      const names = (x.card.meta?.attachments ?? []).map((a) => `${a.originalName ?? ""} ${a.name}`).join(" ");
-      const kind = face.kind === "picture" ? "pictures" : face.kind === "sound" || face.kind === "video" ? "media" : face.kind === "file" ? "files" : x.card.meta?.sketch ? "sketches" : "words";
-      all.push({ ...x, face, kind, find: `${face.words}\n${x.card.text}\n${names}\n${x.title}`.toLowerCase() });
-    }
-    draw();
-  }, (e) => showToast(plainError(e)));
+  // This computer's Tinks: the thoughts changed last first, each one's newest Tinks first (pickers.ts).
+  void rare().then((r) => r.retinkWall(here(), (it) => void land(it)), () => {});
 }
 
 /** The "Re-tinked" chip: on tinking.app the Tink's paths (the service's sheet; the page around a shared view opens it); here, the original. */
@@ -7478,7 +7294,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     // The Style sheet closes on Escape wherever the focus is (opened by S, the focus may not have reached it yet).
     if (styleSrc) return closeStyle(true);
-    if (voiceRecorder.active) {
+    if (voiceRecorder?.active) {
       voiceRecorder.cancel();
       voiceTargetCardId = null;
       syncVoiceButtonUi(false);
@@ -8186,63 +8002,6 @@ function setBackdrop(backdrop: string | FieldBackdrop | null): void {
   void transport.sync({ action: "set_backdrop", field: currentField, backdrop }).catch((e) => showToast(String(e)));
 }
 
-async function sampleImageHex(file: File, fallback: string): Promise<string> {
-  try {
-    if (typeof createImageBitmap !== "function") return fallback;
-    const bmp = await createImageBitmap(file);
-    const cv = document.createElement("canvas");
-    cv.width = 8;
-    cv.height = 8;
-    const ctx = cv.getContext("2d");
-    if (!ctx) {
-      bmp.close();
-      return fallback;
-    }
-    ctx.drawImage(bmp, 0, 0, 8, 8);
-    bmp.close();
-    const d = ctx.getImageData(0, 0, 8, 8).data;
-    let r = 0, g = 0, b = 0, n = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      if (d[i + 3]! < 32) continue;
-      r += d[i]!;
-      g += d[i + 1]!;
-      b += d[i + 2]!;
-      n++;
-    }
-    if (!n) return fallback;
-    const hx = (v: number) => Math.round(v / n).toString(16).padStart(2, "0");
-    return `#${hx(r)}${hx(g)}${hx(b)}`;
-  } catch {
-    return fallback;
-  }
-}
-
-function pickBackdropImage(onDone?: () => void): void {
-  chooseFiles(([file]) => {
-    onDone?.();
-    void (async () => {
-      try {
-        showToast("Uploading background…");
-        const baseColor = await sampleImageHex(file, snapshot.doc.backdrop?.color ?? "#111111");
-        snapshot.doc.backdrop = { color: baseColor, ...(snapshot.doc.backdrop?.assetId ? { assetId: snapshot.doc.backdrop.assetId } : {}) };
-        await transport.sync({ action: "set_backdrop", field: currentField, backdrop: baseColor }, { silent: true }).catch(() => {});
-        const base64Data = await fileToBase64(file);
-        await transport.uploadAsset({
-          field: currentField,
-          filename: file.name || "background.png",
-          mimeType: file.type || "image/png",
-          base64Data,
-          backdrop: true,
-        });
-        applyBackdrop();
-        showToast("Background updated");
-      } catch (e) {
-        showToast(String(e));
-      }
-    })();
-  }, "image/png,image/jpeg,image/webp,image/gif,image/avif", 1);
-}
-
 // ---- Field menu ----
 let fieldMenu: HTMLElement | null = null;
 
@@ -8285,104 +8044,40 @@ function menuChoice<T extends string>(label: string, options: Array<[T, string]>
   return group;
 }
 
+/** The menu of the thought (thought-menu.ts, a rare part): opened under its face, or closed when open. */
 function openFieldMenu(): void {
   if (fieldMenu) {
     closeFieldMenu();
     return;
   }
   closePopover();
-  const fields = allFields();
-  const menu = h("div", { class: "menu field-menu", role: "group", "aria-label": "Menu of this thought" });
-  const list = h("div", { class: "menu-list" });
-  // Each thought by its anchor's face (the faces come a moment later; the list is drawn again then).
-  const renderList = (q: string) => {
-    const shown = (thoughtFaces ?? []).filter((t) => matchesThought(t, q));
-    list.replaceChildren(
-      ...shown.map((t) => {
-        const here = t.id === currentField;
-        const row = menuRow("", () => {
-          if (!here) switchField(t.id);
-        }, `tk-face-row${here ? " current" : ""}`);
-        row.append(faceEl(t.face, faceSrc(t.face)));
-        row.setAttribute("aria-label", faceLabel(t.face, { tinks: t.tinks }));
-        if (here) row.setAttribute("aria-current", "true");
-        return row;
-      }),
-    );
-    if (thoughtFaces && shown.length === 0) list.append(h("div", { class: "menu-empty", text: "No thought with those words" }));
-  };
-  let filter: HTMLInputElement | null = null;
-  let findBox: HTMLElement | null = null;
-  if (fields.length > 8) {
-    filter = h("input", { class: "menu-filter", type: "search", placeholder: "Find a thought", "aria-label": "Find a thought" });
-    filter.addEventListener("input", () => renderList(filter!.value.trim().toLowerCase()));
-    findBox = clearable(filter);
-  }
-  renderList("");
-  if (!(__SITE__ && LIVE)) void loadFaces().then(() => fieldMenu === menu && renderList(filter?.value.trim().toLowerCase() ?? ""));
-  const sep = () => h("div", { class: "menu-sep", role: "separator" });
-  const chrome = __SITE__ && LIVE ? window.__tinkingChrome : undefined;
-  // A member's page: only what a member may do (the backdrop and Delete are the owner's).
-  const owns = !(__SITE__ && LIVE && isMember());
-  // The header (DESIGN-17 section 4, mockup 6b): the face, its words, who can see it · how many Tinks · the computer.
-  const face = thoughtFace();
-  const n = snapshot.doc.cards.length;
-  const where = __SITE__ && LIVE
-    ? (isMember() ? `@${LIVE.h}'s thought` : liveInfo.visibility === "public" ? "Public" : liveInfo.visibility === "invite" ? "Link only" : "Private")
-    : __SITE__ ? "In this browser" : "On this computer";
-  const runs = chrome?.runner(closeFieldMenu, snapshot.doc.cards.some((c) => needsComputer(c.id)));
-  const meta = h("p", { class: "menu-head-m" }, `${where} · ${n} ${n === 1 ? "Tink" : "Tinks"}`, ...(runs ? [" · ", runs] : []));
-  // Background ›: its colours and picture on a sheet of their own, ‹ back to the menu.
-  const rows: HTMLElement[] = [];
-  const bg = h("button", { type: "button", class: "menu-row menu-sub", text: "Background" });
-  bg.addEventListener("click", () => {
-    const back = h("button", { type: "button", class: "menu-row menu-back", text: "Background" });
-    back.addEventListener("click", () => (menu.replaceChildren(...rows), bg.focus()));
-    void rare().then((r) => {
-      menu.replaceChildren(back, r.backdropRow({ now: () => snapshot.doc.backdrop, set: setBackdrop, pick: pickBackdropImage, list: FIELD_BACKDROPS, still: stillGif }, closeFieldMenu));
-      back.focus();
-    });
-  });
-  rows.push(
-    h("div", { class: "menu-head" }, faceEl(face, faceSrc(face), "tk-face menu-head-f"), meta),
-    ...(chrome?.storyRow?.(closeFieldMenu) ?? []),
-    ...(owns ? [bg] : []),
-    menuRow("Download", () => downloadField()),
-    ...(__SITE__ && LIVE ? [] : [
-      sep(),
-      ...(__SITE__ && window.__tinkingChrome ? window.__tinkingChrome.accountRows(closeFieldMenu) : []),
-      ...(findBox ? [findBox] : []),
-      list,
-      menuRow("New thought", () => void newField()),
-      menuRow("Duplicate", () => void duplicateField()),
-      menuRow("Open a file…", openFieldFile),
-      ...publishRows(),
-      ...(__SITE__ && window.__tinkingChrome ? window.__tinkingChrome.keepRows(closeFieldMenu) : []),
-    ]),
-    ...(owns ? [sep(), menuRow("Delete this thought…", () => void deleteField(), "danger")] : []),
-    h("p", {
-      class: "menu-foot",
-      text: __SITE__ && LIVE ? `Saved at ${location.host} as you work.` : __SITE__ ? "Saved in this browser only. Download to keep a copy." : "Saved on this computer in ~/.tinking.",
-    }),
-  );
-  menu.replaceChildren(...rows);
-  menu.addEventListener("keydown", (e) => {
-    if (arrowNav(menu, ".menu-row, .seg-btn, .menu-filter", e)) return;
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      closeFieldMenu();
-      btnField.focus();
-    }
-  });
-  document.body.append(menu);
-  const r = btnField.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, r.left))}px`;
-  menu.style.top = `${r.bottom + 6}px`;
-  menu.style.maxHeight = `${window.innerHeight - r.bottom - 18}px`;
-  fieldMenu = menu;
-  btnField.setAttribute("aria-expanded", "true");
-  document.addEventListener("pointerdown", onFieldMenuOutside, true);
-  (filter ?? menu.querySelector<HTMLElement>(".menu-row.current") ?? menu.querySelector<HTMLElement>(".menu-row"))?.focus();
+  void rare().then((r) => fieldMenu || r.thoughtMenu({
+    ...here(),
+    btn: btnField,
+    transport,
+    doc: () => snapshot.doc,
+    face: thoughtFace,
+    fields: allFields,
+    go: switchField,
+    row: menuRow,
+    shown(menu) {
+      fieldMenu = menu;
+      btnField.setAttribute("aria-expanded", "true");
+      document.addEventListener("pointerdown", onFieldMenuOutside, true);
+    },
+    close: closeFieldMenu,
+    computer: () => snapshot.doc.cards.some((c) => needsComputer(c.id)),
+    setBackdrop,
+    applyBackdrop,
+    still: stillGif,
+    choose: chooseFiles,
+    base64: fileToBase64,
+    newField: () => void newField(),
+    duplicate: () => void duplicateField(),
+    openFile: openFieldFile,
+    publishRows,
+    del: () => void deleteField(),
+  }), () => {});
 }
 
 /** The browser app's page: its Fields move into the account once asked (chrome.ts); its rows in the Field menu. */
@@ -8540,15 +8235,6 @@ async function duplicateField(): Promise<void> {
   }
 }
 
-function downloadField(): void {
-  const blob = new Blob([JSON.stringify(snapshot.doc, null, 2)], { type: "application/json" });
-  const a = h("a", { href: URL.createObjectURL(blob), download: `${currentField}.field.json` });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
-
 /** Imports a .field.json as a new Field (never over one) and opens it. */
 async function importFieldFile(file: File): Promise<void> {
   try {
@@ -8635,9 +8321,11 @@ function askCloud(field: string): void {
 /** The keys, for "?" and More's Keyboard shortcuts. */
 /** The page's rare parts (rare.ts): in the site's page; the app's page asks its server for dist/rare.js the first time (as glb.js). */
 let rareOf: Promise<typeof rareMod> | null = null;
-function rare(): Promise<typeof rareMod> {
+/** The rare parts once here: what is drawn again at once (the Style sheet's rows) reads them from this. */
+let rareNow: typeof rareMod | null = null;
+function loadRare(): Promise<typeof rareMod> {
   rareOf ??= (async () => {
-    if (typeof rareMod.openKeys === "function") return rareMod;
+    if (typeof rareMod.openKeys === "function") return (rareNow = rareMod);
     const g = globalThis as unknown as { __tinkRare?: typeof rareMod };
     if (!g.__tinkRare) {
       const s = document.createElement("script");
@@ -8646,9 +8334,29 @@ function rare(): Promise<typeof rareMod> {
       s.remove();
     }
     if (!g.__tinkRare) throw new Error("not here");
-    return g.__tinkRare;
+    return (rareNow = g.__tinkRare);
   })();
-  return rareOf.catch((e) => ((rareOf = null), showToast("Could not open it here"), Promise.reject(e)));
+  return rareOf.catch((e) => ((rareOf = null), Promise.reject(e)));
+}
+rareFrom(loadRare);
+/** A rare part a person asked for: a word when it cannot come. */
+function rare(): Promise<typeof rareMod> {
+  return loadRare().catch((e) => (showToast("Could not open it here"), Promise.reject(e)));
+}
+/** Asked for ahead (once), when a hand is on its way to a control that opens one: a hover, or the press before its click. */
+let warmed = false;
+function warmRare(): void {
+  if (warmed) return;
+  warmed = true;
+  void loadRare().catch(() => {});
+}
+// The controls that open one: the thought's face, Style, Voice, a Tink's bar and menu, a running Tink's stamp and chips, Create's kinds.
+const RARE_DOORS = "#btn-field,#studio-style,#media-voice-btn,#phone-dock,#phone-row,#phone-types,#phone-kinds,.menu,[data-stamp-card],[data-scope-card],[data-receipt-card]";
+for (const t of ["pointerover", "pointerdown"]) {
+  document.addEventListener(t, function near(e) {
+    if (warmed) return document.removeEventListener(t, near, true);
+    if ((e.target as Element | null)?.closest?.(RARE_DOORS)) warmRare();
+  }, true);
 }
 function openShortcuts(): void {
   void rare().then((r) => r.openKeys(MOD, __SITE__), () => {});
@@ -9144,112 +8852,16 @@ if (!(__SITE__ && viewing)) {
 let popPinned = false;
 let stampHoverTimer: number | null = null;
 
-function cardTitle(id: string): string {
-  const box = spatialIndex.boxById.get(id);
-  if (box) return `Box: ${box.title || "Box"}`;
-  const t = snapshot.parsed[id]?.title || spatialIndex.cardById.get(id)?.text.split("\n")[0] || id;
-  return t.length > 60 ? `${t.slice(0, 59)}…` : t;
-}
-
-function showStampPopover(stamp: HTMLElement, pinned: boolean): void {
-  const card = spatialIndex.cardById.get(stamp.dataset.stampCard || "");
-  if (!card) return;
-  const who = card.author === "imported" ? "imported" : card.author && card.author !== "user" ? formatHarnessName(card.author) : "An agent";
-  const info = stampInfo(stamp.dataset.stamp as Card["status"] | "needs_install", who, card.lastError);
-  // A Field in the cloud runs nothing that needs a computer, and says so.
-  if (__SITE__ && LIVE && stamp.dataset.stamp === "needs_install") info.sentence = "This Tink runs on your own computer: there, turn on Run my cloud Tinks in Tinking (or tinking runner on), then press Run. It asks you there before it runs anything.";
-  if (!info.sentence) return;
-  openPopover(stamp, (el) => {
-    el.append(h("p", { text: info.sentence }));
-    const act = info.action;
-    if (act && !(__SITE__ && LIVE && liveInfo.role === "collab" && act.id === "adopt")) {
-      const b = h("button", { type: "button", class: "btn primary", text: act.label });
-      b.addEventListener("click", () => {
-        closePopover();
-        if (__SITE__ && act.id === "install") openInstallDialog();
-        else if (act.id === "run") renderHandlers.onRunCard(card.id);
-        else if (act.id === "adopt") renderHandlers.onAdoptCard(card);
-        else renderHandlers.onCancelCard(card.id);
-      });
-      el.append(b);
-    }
-  }, "What this status means");
-  popPinned = pinned;
-}
-
-function scopeMembers(card: Card, mode: ScopeMode): { ids: string[]; total: number } {
-  const ids: string[] = [];
-  let total = 0;
-  const take = (id: string) => {
-    if (id === card.id) return;
-    total++;
-    if (ids.length < 50) ids.push(id);
+/** The popovers of a Tink that runs (card-pops.ts, a rare part): its status, what it sees, its last run. */
+function pops(): PopHere {
+  return {
+    si: spatialIndex,
+    title: (id) => snapshot.parsed[id]?.title,
+    handlers: renderHandlers,
+    who: formatHarnessName,
+    scope: (card) => liveScope(card, spatialIndex),
+    pinned: (on) => void (popPinned = on),
   };
-  if (mode === "wired") {
-    for (const w of spatialIndex.getIncidentWires(card.id)) if (w.toId === card.id) take(w.fromId);
-  } else if (mode === "box" && card.boxId) {
-    for (const id of spatialIndex.membersByBoxId.get(card.boxId) ?? []) take(id);
-  } else if (mode === "field") {
-    for (const id of spatialIndex.cardById.keys()) {
-      if (ids.length >= 50) {
-        total = spatialIndex.cardById.size - (spatialIndex.cardById.has(card.id) ? 1 : 0);
-        break;
-      }
-      take(id);
-    }
-  }
-  return { ids, total };
-}
-
-function showScopePopover(anchor: HTMLElement): void {
-  const card = spatialIndex.cardById.get(anchor.dataset.scopeCard || "");
-  const scope = card ? liveScope(card, spatialIndex) : undefined;
-  if (!card || !scope) return;
-  const { ids, total } = scopeMembers(card, scope.mode);
-  openPopover(anchor, (el) => {
-    el.append(h("p", { class: "pop-title", text: scopeChip(scope) }));
-    if (ids.length) {
-      const ul = h("ul", { class: "pop-list" });
-      for (const id of ids) ul.append(h("li", { text: cardTitle(id) }));
-      if (total > ids.length) ul.append(h("li", { class: "pop-more", text: `and ${total - ids.length} more` }));
-      el.append(ul);
-    }
-    const choices = h("div", { class: "pop-choices", role: "group", "aria-label": "What it sees" });
-    const opts: Array<[ScopeMode, string]> = [["none", "Nothing else"], ["wired", "Wired Tinks"], ["box", "This box"], ["field", "Everything here"]];
-    for (const [mode, label] of opts) {
-      const b = h("button", { type: "button", class: "seg-btn", "aria-pressed": String(mode === scope.mode), text: label });
-      if (mode === "box" && !card.boxId) {
-        b.disabled = true;
-        b.title = "This Tink is not in a box";
-      }
-      b.addEventListener("click", () => {
-        closePopover();
-        renderHandlers.onAgentSpecChange(card, { sees: mode });
-      });
-      choices.append(b);
-    }
-    el.append(choices);
-  }, "What this Tink sees");
-  popPinned = true;
-}
-
-function showReceiptPopover(anchor: HTMLElement): void {
-  const card = spatialIndex.cardById.get(anchor.dataset.receiptCard || "");
-  const r = card?.meta?.receipt;
-  if (!card || !r) return;
-  openPopover(anchor, (el) => {
-    el.append(h("p", { text: receiptDetail(r) }));
-    if (card.meta?.sessionId || r.sessionId) {
-      const b = h("button", { type: "button", class: "btn", text: "Start a new session" });
-      b.title = "The next run starts fresh instead of continuing this conversation";
-      b.addEventListener("click", () => {
-        closePopover();
-        renderHandlers.onResetSession(card.id);
-      });
-      el.append(b);
-    }
-  }, "Run details");
-  popPinned = true;
 }
 
 function canScrollInnerTarget(
@@ -9329,7 +8941,7 @@ cardLayer.addEventListener("click", (e) => {
   if (stamp) {
     e.stopPropagation();
     if (popoverAnchor() === stamp && popPinned) closePopover();
-    else showStampPopover(stamp, true);
+    else void rare().then((r) => r.stampPop(pops(), stamp, true), () => {});
     return;
   }
   const far = t.closest<HTMLElement>("[data-far-card]");
@@ -9349,14 +8961,14 @@ cardLayer.addEventListener("click", (e) => {
   if (scope) {
     e.stopPropagation();
     if (popoverAnchor() === scope) closePopover();
-    else showScopePopover(scope);
+    else void rare().then((r) => r.scopePop(pops(), scope), () => {});
     return;
   }
   const receipt = t.closest<HTMLElement>("[data-receipt-card]");
   if (receipt) {
     e.stopPropagation();
     if (popoverAnchor() === receipt) closePopover();
-    else showReceiptPopover(receipt);
+    else void rare().then((r) => r.receiptPop(pops(), receipt), () => {});
     return;
   }
   const prov = t.closest<HTMLElement>("[data-prov-card]");
@@ -9416,10 +9028,11 @@ cardLayer.addEventListener("pointerover", (e) => {
   if (e.pointerType !== "mouse") return;
   const stamp = (e.target as HTMLElement).closest<HTMLElement>("[data-stamp-card]");
   if (!stamp || popoverAnchor() === stamp) return;
+  warmRare();
   if (stampHoverTimer !== null) window.clearTimeout(stampHoverTimer);
   stampHoverTimer = window.setTimeout(() => {
     stampHoverTimer = null;
-    if (stamp.isConnected && stamp.matches(":hover") && (!popoverAnchor() || !popPinned)) showStampPopover(stamp, false);
+    if (stamp.isConnected && stamp.matches(":hover") && (!popoverAnchor() || !popPinned)) void loadRare().then((r) => r.stampPop(pops(), stamp, false), () => {});
   }, 260);
 });
 

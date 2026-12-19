@@ -1,5 +1,6 @@
 import type { AttachmentItem, MapMeta, UnfurledLink } from "../types.js";
 import { lastBreak } from "../engine/parser.js";
+import { rarePart } from "./part.js";
 
 function esc(v: unknown): string {
   const s = typeof v === "string" ? v : v === null || v === undefined ? "" : String(v);
@@ -993,9 +994,9 @@ export function renderOfficeStripSegment(
   } else if (assetUrl && !officeStripPending.has(att.assetId)) {
     strip.innerHTML = `<div class="fw-pdf-fallback"><span>Tinking.... reading ${esc(att.name)}</span></div>`;
     officeStripPending.add(att.assetId);
-    void fetch(assetUrl)
-      .then((r) => (r.ok ? r.arrayBuffer() : null))
-      .then((ab) => (ab ? extractOfficePagesFromZip(ab, att.name) : []))
+    // The reader (the page's rare part) is asked for beside the file.
+    void Promise.all([fetch(assetUrl).then((r) => (r.ok ? r.arrayBuffer() : null)), rarePart()])
+      .then(([ab, r]) => (ab ? r.extractOfficePagesFromZip(ab, att.name) : []))
       .then((pages) => {
         officeStripPending.delete(att.assetId);
         officeStripCache.set(att.assetId, pages);

@@ -1,9 +1,21 @@
-// The page's rare parts: the Keys sheet (`?`, More › Keyboard shortcuts, "All keys" at the foot of a Tink's menu),
-// a thought's Background sheet, and Add Apple Notes. The site's page carries them; the app's page does not (scripts/build.mjs swaps
-// this module for a stand-in and builds it as dist/rare.js, handed over like glb.js the first time one is opened).
+// The page's rare parts: what few people use, or use late. The Keys sheet (`?`, More › Keyboard shortcuts, "All keys" at
+// the foot of a Tink's menu), a thought's menu and its Background, Add Apple Notes, the pickers (Re-tink here, Re-tink
+// into, Portal to), the Style sheet's rows, drawing's toolbar, a running Tink's popovers, the voice recorder, and the
+// readers of a sound's bars and of an Office file. The site's page carries them; the app's page (dist/canvas.html) does
+// not: scripts/build.mjs swaps this module for a stand-in there and builds it as dist/rare.js, which the page asks its
+// own server for the first time one is needed (or a hand is on its way to its control), as glb.js. Their CSS stays in
+// the page. Each takes what it needs of the page as an argument (app.ts).
 import { buildAppleNoteCardText, htmlToAppleNoteMarkdown, parseIcloudNoteUrl, type AppleNoteFull, type AppleNoteSummary } from "../engine/apple-notes-format.js";
 import type { FieldBackdrop } from "../types.js";
 import { clearable, h } from "./kit.js";
+
+export { VoiceNoteRecorder, computeAudioWaveform } from "./rich-cards.js";
+export { extractOfficePagesFromZip } from "./wave3-cards.js";
+export { pickThought, retinkWall } from "./pickers.js";
+export { thoughtMenu } from "./thought-menu.js";
+export { receiptPop, scopePop, stampPop } from "./card-pops.js";
+export { drawStyle } from "./style-sheet.js";
+export { sketchBar } from "./sketch-bar.js";
 
 const CSS = `dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}
 .keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}
