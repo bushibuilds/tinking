@@ -134,7 +134,7 @@ function showCard(c, snap) {
 // Names that must never appear in the docs (kept encoded, so this file does not carry them either).
 const BANNED = Buffer.from("a2lub3Bpb3xcYnBhdWxcYnxjcnlwdG9idXNoaQ==", "base64").toString().split("|").map((w) => new RegExp(w, "i"));
 export const SECTIONS = ["Start", "Primitives", "Kinds", "Reference"];
-// The voice: a manual. No selling words, no drama, no telling the reader who they are or what it is for.
+// Keep guide and reference language concrete.
 const VOICE = [
   [/\b(simply|just|powerful|seamless(ly)?|effortless(ly)?|easily|supercharge|unleash|game-?changer|magic(al)?|amazing|beautiful(ly)?|delightful)\b/gi, "a word the docs do not use"],
   [/\s[—–]\s|\s--\s/g, "a dash for drama: a full stop or a colon"],
@@ -193,12 +193,13 @@ async function check(pages, refs) {
     }
   }
   const readme = pages.find((p) => p.slug === "");
-  // The front page's map is one thought (```field map) and, for GitHub and an AI, the same map as ```mermaid:
+  const reference = pages.find((p) => p.slug === "reference");
+  // The reference map is one thought (```field map) and, for GitHub and an AI, the same map as ```mermaid:
   // the same nodes with the same names, the same lines with the same words, the same pages.
-  if (readme) {
-    const map = fences(readme.body).find((f) => f.lang === "field" && exampleInfo(f.info, 0).name === "map");
-    const mer = fences(readme.body).find((f) => f.lang === "mermaid");
-    if (!map || !mer) problems.push("docs/README.md: the map needs a ```field map block and the same map as a ```mermaid block");
+  if (reference) {
+    const map = fences(reference.body).find((f) => f.lang === "field" && exampleInfo(f.info, 0).name === "map");
+    const mer = fences(reference.body).find((f) => f.lang === "mermaid");
+    if (!map || !mer) problems.push("docs/reference.md: the map needs a ```field map block and the same map as a ```mermaid block");
     else {
       const b = ex.parseFieldBlock(map.text);
       const want = new Set([
@@ -221,14 +222,18 @@ async function check(pages, refs) {
         if ((m = /^([a-z0-9-]+)\["([^"]*)"\]$/.exec(l))) got.add(`node ${m[1]} "${m[2]}"`);
         else if ((m = /^([a-z0-9-]+) -->\|([^|]*)\| ([a-z0-9-]+)$/.exec(l))) got.add(`edge ${m[1]} ${m[3]} "${m[2]}"`);
         else if ((m = /^click ([a-z0-9-]+) "([^"]+)"$/.exec(l))) got.add(`click ${m[1]} ${m[2]}`);
-        else problems.push(`docs/README.md: a mermaid line the check cannot read: ${l}`);
+        else problems.push(`docs/reference.md: a mermaid line the check cannot read: ${l}`);
       }
-      for (const x of want) if (!got.has(x)) problems.push(`docs/README.md: the mermaid map lacks what the field map has: ${x}`);
-      for (const x of got) if (!want.has(x)) problems.push(`docs/README.md: the mermaid map has what the field map does not: ${x}`);
-      for (const c of b.cards) if (c.link && !pages.some((p) => p.slug === c.link)) problems.push(`docs/README.md: the map's ${c.name} links to ${c.link}, which is not a page`);
+      for (const x of want) if (!got.has(x)) problems.push(`docs/reference.md: the mermaid map lacks what the field map has: ${x}`);
+      for (const x of got) if (!want.has(x)) problems.push(`docs/reference.md: the mermaid map has what the field map does not: ${x}`);
+      for (const c of b.cards) if (c.link && !pages.some((p) => p.slug === c.link)) problems.push(`docs/reference.md: the map's ${c.name} links to ${c.link}, which is not a page`);
     }
   }
-  for (const p of pages) if (p.slug && readme && !readme.body.includes(`(${path.basename(p.file)})`)) problems.push(`docs/README.md: links to every page; ${p.file} is missing`);
+  for (const p of pages) {
+    if (!p.slug) continue;
+    const index = p.section === "Start" || p === reference ? readme : reference;
+    if (index && !index.body.includes(`(${path.basename(p.file)})`)) problems.push(`${index.file}: missing link to ${p.file}`);
+  }
   for (const c of ex.COMMANDS) {
     const word = c.name;
     if (!seen.command.has(word)) problems.push(`command ${word === "?" ? "?" : "/" + word} has no docs entry (<!-- command: ${word} -->)`);

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="470" viewBox="0 0 760 470" role="img" aria-labelledby="title desc">
+  <title id="title">From breadth to depth</title>
+  <desc id="desc">Traditional social media: four posts in a sequence. Tinking: a thought branches into a memory, a reference, and a question, which connect to additional Tinks.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0 0 6 3 0 6" fill="none" stroke="#767676" stroke-width="1.3"/></marker>
+    <style>
+      text {font-family: ui-monospace, SFMono-Regular, Consolas, monospace;}
+      .label {font-size:16px;fill:#a8a8a8;}
+      .node {font-size:16px;fill:#ededed;text-anchor:middle;}
+      .wire {fill:none;stroke:#76adff;stroke-width:2.2;stroke-linecap:round;opacity:.8;}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="758" height="468" rx="15" fill="#101010" stroke="#303030"/>
+  <text x="31" y="38" class="label">Traditional social media</text>
+  <g fill="#1b1b1b" stroke="#474747">
+    <rect x="31" y="60" width="144" height="52" rx="7"/><rect x="214" y="60" width="144" height="52" rx="7"/>
+    <rect x="397" y="60" width="144" height="52" rx="7"/><rect x="580" y="60" width="144" height="52" rx="7"/>
+  </g>
+  <g class="node">
+    <text x="103" y="92">Post</text><text x="286" y="92">Post</text><text x="469" y="92">Post</text><text x="652" y="92">Post</text>
+  </g>
+  <g fill="none" stroke="#767676" stroke-width="1.6" marker-end="url(#arrow)">
+    <path d="M180 86 H207"/><path d="M363 86 H390"/><path d="M546 86 H573"/>
+  </g>
+  <text x="31" y="140" class="label">Move from one thing to the next.</text>
+  <path d="M31 161 H724" stroke="#303030"/>
+  <text x="31" y="195" class="label">Tinking</text>
+  <g class="wire">
+    <path d="M380 257 C380 288 135 259 135 300"/>
+    <path d="M380 257 V300"/>
+    <path d="M380 257 C380 288 625 259 625 300"/>
+    <path d="M135 346 C135 366 85 361 85 384"/>
+    <path d="M135 346 C135 366 193 361 193 384"/>
+    <path d="M380 346 V384"/>
+    <path d="M625 346 C625 366 567 361 567 384"/>
+    <path d="M625 346 C625 366 675 361 675 384"/>
+  </g>
+  <rect x="297" y="215" width="166" height="42" rx="7" fill="#7339d9" stroke="#b49aee"/>
+  <text x="380" y="241" class="node" font-weight="bold">A thought</text>
+  <g fill="#192534" stroke="#76adff" stroke-opacity=".7">
+    <rect x="62" y="300" width="146" height="46" rx="6"/><rect x="307" y="300" width="146" height="46" rx="6"/><rect x="552" y="300" width="146" height="46" rx="6"/>
+  </g>
+  <g class="node"><text x="135" y="328">Memory</text><text x="380" y="328">Reference</text><text x="625" y="328">Question</text></g>
+  <g fill="#192534" stroke="#76adff" stroke-opacity=".5">
+    <rect x="49" y="384" width="72" height="28" rx="5"/><rect x="157" y="384" width="72" height="28" rx="5"/><rect x="344" y="384" width="72" height="28" rx="5"/><rect x="531" y="384" width="72" height="28" rx="5"/><rect x="639" y="384" width="72" height="28" rx="5"/>
+  </g>
+  <g fill="#76adff"><circle cx="85" cy="398" r="3"/><circle cx="193" cy="398" r="3"/><circle cx="380" cy="398" r="3"/><circle cx="567" cy="398" r="3"/><circle cx="675" cy="398" r="3"/></g>
+  <text x="31" y="444" class="label">Enter a thought. Explore what connects to it.</text>
+</svg>
