@@ -441,6 +441,15 @@ function openShare(): void {
     }
   };
 
+  // Public (CONTRACT 68, as the Collective's composer, section 65): how to hear when someone uses the work (only on a
+  // person's first two public thoughts, as GET /api/hear says) and Show someone; the service's /assets/warm.js.
+  const warm = h("div", { class: "dialog-section" });
+  const warmUp = () => {
+    const w = (window as unknown as { TinkingWarm?: { mount(el: HTMLElement, o: { field: string }): void } }).TinkingWarm;
+    if (w) return w.mount(warm, { field: hx.live.s });
+    if (!document.querySelector('script[src="/assets/warm.js"]')) document.head.append(Object.assign(h("script", { src: "/assets/warm.js" }), { onload: warmUp }));
+  };
+
   const OPTS: Array<[Visibility, string, string]> = [
     ["private", "Private", "Only you, and people you let edit."],
     ["invite", "Link only", "Only people you give a link to."],
@@ -521,6 +530,7 @@ function openShare(): void {
       if (!sv.members.length) list.append(h("p", { class: "chrome-small", text: sv.visibility !== "invite" ? "Nobody yet." : "Nobody yet. Whoever opens the can-edit link and signs in is listed here." }));
       parts.push(h("div", { class: "dialog-section" }, h("span", { class: "dialog-label", text: `People who can edit (${sv.members.length} of ${sv.maxMembers})` }), list, invite));
     }
+    if (now === "public" && hx.info.role === "owner") warmUp(), parts.push(warm);
     if (sv.visibility === "public" && sv.hidden) parts.push(h("p", { class: "chrome-small", text: "Tinking has taken it off the Collective. It stays public at its address." }));
     // Open collaboration: under Public, "Others can add Tinks", the people who did, and the old queue while it has something.
     if (sv.visibility === "public" || (people && people.waiting)) parts.push(collabSection(people, act, () => void load()));

@@ -161,6 +161,8 @@ export function thoughtMenu(a: MenuHere): void {
     ...(chrome?.storyRow?.(a.close) ?? []),
     ...(owns ? [bg] : []),
     a.row("Download", () => downloadField(a)),
+    // Hands (CONTRACT 68): one switch; off, this person's hand is not sent and no hand is seen.
+    ...(__SITE__ && LIVE && liveInfo.hands ? [a.row(liveInfo.hands.on ? "Hide my hand" : "Show my hand", () => (liveInfo.hands!.set(!liveInfo.hands!.on), a.close()))] : []),
     ...(__SITE__ && LIVE ? [] : [
       sep(),
       ...(__SITE__ && window.__tinkingChrome ? window.__tinkingChrome.accountRows(a.close) : []),

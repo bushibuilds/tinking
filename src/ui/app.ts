@@ -118,6 +118,7 @@ import type { ChromeApi } from "./chrome.js";
 import { phoneDock, type Dock } from "./phone-dock.js";
 import * as rareMod from "./rare.js";
 import { rareFrom } from "./part.js";
+import { startHands } from "./hands.js";
 import type { AppleApi } from "./rare.js";
 import type { Here, ThoughtFace } from "./pickers.js";
 import type { PopHere } from "./card-pops.js";
@@ -691,6 +692,7 @@ function applyCameraTransform(): void {
   if (dock?.on()) dock.place();
   else if (selectedCardIds.size === 1) positionCardActionBar();
   noteCameraMoved();
+  if (__SITE__) handsMoved?.();
 }
 
 // A page that hosts the board (a tour, a walkthrough) puts the camera exactly where it wants it:
@@ -8135,6 +8137,7 @@ function storyShow(d?: StoryState): void {
   renderAll();
 }
 
+let handsMoved: (() => void) | null = null;
 function setupChrome(): void {
   if (!__SITE__ || !LIVE) return;
   // Beside the thought's name: who can see it (a chip) and Copy link, drawn by chrome.ts.
@@ -8147,6 +8150,8 @@ function setupChrome(): void {
   };
   liveInfo.onChange = onChange;
   onChange();
+  // Hands (CONTRACT 68): the others editing here, and this person's pointer for them.
+  handsMoved = startHands({ viewport, cam: () => camera, editing: () => (studioOpen ? studioCardId : null), card: (id) => spatialIndex.cardById.get(id) ?? null });
   withChrome((c) =>
     c.setup({
       live: LIVE!,
