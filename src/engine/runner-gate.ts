@@ -95,6 +95,8 @@ export interface RunnerPendingInfo {
   text: string;
   /** Who the Field says wrote it: "@<handle>" for the owner's own words, else the author as stored. Not proof. */
   writtenBy: string;
+  /** For /sh: who the Field says wrote words that reach it through wires, when not the owner (othersUpstreamOf). */
+  inputBy?: string[];
   /** For /sh: the exact command that would run. */
   command?: string;
   /** For /sh with wired-in input: that input (a yes covers exactly it). */
@@ -146,6 +148,46 @@ export function seesOf(doc: FieldDocument, card: Card): string {
   const hasContext = doc.wires.some((w) => w.toId === card.id && w.kind === "context");
   const mode = resolveScopeMode(card, parsed, hasContext);
   return mode === "box" ? `box:${card.boxId ?? ""}` : mode;
+}
+
+/** An author as a waiting entry shows it: "@<handle>" for the owner's own words; else who the Field says, marked not the owner's. */
+export function authorShown(author: unknown, handle: string): string {
+  if (author === "user") return `@${handle}`;
+  if (author === "imported") return "someone else (imported with a file, a link or a shared thought)";
+  const a = String(author ?? "unknown");
+  return `${a.startsWith("agent:") ? a.slice(6) : a} (not you: a member or an AI)`;
+}
+
+/**
+ * Who wrote words that reach this Tink through wires, at any distance (red fix 19): every Tink upstream of it, by any
+ * wire, through any number of Tinks and boxes, that is neither the owner's own nor adopted by them as it reads now.
+ * So a member's note that feeds the owner's /compute that feeds the owner's /sh is still the member's words.
+ * Empty: everything that flows in is the owner's.
+ */
+export function othersUpstreamOf(doc: FieldDocument, card: Card, handle: string): string[] {
+  const byId = new Map(doc.cards.map((c) => [c.id, c]));
+  const into = new Map<string, string[]>();
+  for (const w of doc.wires) {
+    const list = into.get(w.toId);
+    if (list) list.push(w.fromId);
+    else into.set(w.toId, [w.fromId]);
+  }
+  const out = new Set<string>(), seen = new Set<string>([card.id]), queue = [card.id];
+  while (queue.length) {
+    const at = queue.pop()!;
+    // A box as a source: the Tinks in it.
+    const from = [...(into.get(at) ?? []), ...doc.cards.filter((c) => c.boxId === at).map((c) => c.id)];
+    for (const id of from) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      queue.push(id);
+      const c = byId.get(id);
+      if (!c) continue;
+      const own = c.author === "user" || (parseCard(c.text).isActionable && typeof c.adoptedHash === "string" && c.adoptedHash === sha256(c.text));
+      if (!own) out.add(authorShown(c.author, handle));
+    }
+  }
+  return [...out];
 }
 
 /** The exact bytes a /sh Tink gets on stdin and in $FIELD_INPUT (as the engine serializes its flow input). */
@@ -246,7 +288,9 @@ export function decideRun(input: {
   }
   const shellInput = kind === "shell" ? shellInputOf(doc, card) : "";
   const signature = runSignature(handle, field, doc, card);
-  if (typeof input.now === "number" && trustFor(yes.trust, handle, field, kind, input.now)) return { verdict: "run", signature, kind, grant: "trust", input: shellInput };
+  // Standing trust covers the owner's own words only: input someone else wrote waits for a yes for exactly it.
+  const inputBy = kind === "shell" ? othersUpstreamOf(doc, card, handle) : [];
+  if (typeof input.now === "number" && !inputBy.length && trustFor(yes.trust, handle, field, kind, input.now)) return { verdict: "run", signature, kind, grant: "trust", input: shellInput };
   const grant = Object.prototype.hasOwnProperty.call(yes.yes, signature) ? yes.yes[signature] : undefined;
   if (grant && (grant.kind === "once" || grant.kind === "always")) return { verdict: "run", signature, kind, grant: grant.kind, input: shellInput };
   const firstLine = card.text.split("\n")[0] ?? "";
@@ -264,7 +308,8 @@ export function decideRun(input: {
       kind,
       firstLine,
       text: card.text,
-      writtenBy: card.author === "user" ? `@${handle}` : String(card.author),
+      writtenBy: authorShown(card.author, handle),
+      ...(inputBy.length ? { inputBy } : {}),
       ...(kind === "shell" ? { command: parsed.body } : {}),
       ...(kind === "shell" && shellInput ? { input: { preview: shellInput.slice(0, INPUT_SHOWN), length: shellInput.length, more: shellInput.length > INPUT_SHOWN } } : {}),
       ...(runsWith ? { runsWith } : {}),
