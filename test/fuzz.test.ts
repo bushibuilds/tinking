@@ -123,7 +123,7 @@ const READERS: Record<string, (s: string) => unknown> = {
   extractFieldPortalTargets: (s) => extractFieldPortalTargets(s),
   slugifyPortalTarget: (s) => slugifyPortalTarget(s),
   latexToMathMl: (s) => latexToMathMl(s),
-  tokenizeMathExpressions: (s) => tokenizeMathExpressions(s),
+  tokenizeMathExpressions: (s) => tokenizeMathExpressions(s, []),
   lineOptions: (s) => lineOptions(s),
   "paste: htmlToAppleNoteMarkdown": (s) => htmlToAppleNoteMarkdown(s),
   "paste: parseIcloudNoteUrl": (s) => parseIcloudNoteUrl(s),
