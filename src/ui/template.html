@@ -1087,14 +1087,35 @@ html.phone #phone-hint{justify-content:space-between;padding-left:12px;font:500 
 html.phone #phone-colors{justify-content:space-around}
 html.phone #phone-colors .swatch{width:44px;height:44px;border-width:11px}
 html.phone #phone-colors .swatch[aria-pressed="true"]{box-shadow:inset 0 0 0 3px var(--accent)}
-/* Create's kinds on a phone: a bar riding on the keyboard (an input accessory), sideways to every kind; with no
-   keyboard up, a pill over the dock. */
-html.phone #phone-types{bottom:var(--kb,0px);left:0;right:0;max-width:none;margin:0;padding:4px calc(4px + var(--sr)) 4px calc(4px + var(--sl));border-width:1px 0 0;border-radius:0;overflow-x:auto;scrollbar-width:none;z-index:61}
-html.phone[data-dock=n] #phone-types{bottom:calc(68px + var(--sb));left:8px;right:8px;border-width:1px;border-radius:999px}
+/* The full-width new Tink editor fills the space above the phone keyboard. */
+html.phone #studio-popover.new-tink {
+  top:var(--vvt,0px)!important;left:0!important;width:100%;max-width:none;
+  height:var(--vvh,100dvh);max-height:none;box-sizing:border-box;border:0;border-radius:0;box-shadow:none;
+  padding:max(8px,var(--st)) max(12px,var(--sr)) max(8px,var(--sb)) max(12px,var(--sl));
+}
+html.phone #studio-popover.new-tink.keyboard{padding-bottom:0}
+html.phone #studio-popover.new-tink .studio-footer{order:-1;padding-bottom:6px;border-bottom:1px solid var(--rule)}
+html.phone #studio-popover.new-tink .studio-footer .btn{min-height:44px}
+html.phone #studio-popover.new-tink .studio-actions{width:100%;justify-content:space-between}
+html.phone #studio-popover.new-tink #phone-kind~.studio-actions{width:auto;margin-left:auto;gap:8px}
+html.phone #studio-popover.new-tink .studio-kbd{display:none}
+html.phone #studio-popover.new-tink #studio-textarea{flex:1 1 100%;height:auto;min-height:1lh;max-height:none;resize:none;box-shadow:none}
+html.phone #studio-popover.new-tink:has(.slash-menu) #studio-textarea{flex:1 0 1lh}
+html.phone #studio-popover.new-tink .slash-menu{flex:0 1 auto;min-height:0}
+html.phone #studio-popover #phone-types {
+  position:static;width:100%;max-width:none;margin:0;padding:0;overflow-x:auto;scrollbar-width:none;
+  border:0;border-radius:0;box-shadow:none;background:transparent;backdrop-filter:none;
+}
+html.phone #studio-popover #phone-types .btn{min-height:44px}
+html.phone:has(#studio-popover.new-tink.open) #tinking-version{display:none}
 html.phone #phone-types .btn{flex:none;padding:0 14px}
 html.phone #phone-row{display:flex;left:0;top:0;margin:0;padding:2px;gap:0;max-width:none;border-radius:8px 8px 0 0}
 html.phone #phone-row .btn{position:relative;min-height:24px;height:24px;min-width:44px;padding:0 9px;font-size:12px;border-radius:6px}
 html.phone #phone-row .btn::after{content:"";position:absolute;left:0;right:0;top:-10px;bottom:-10px}
+html.phone #phone-row.social{gap:4px;border-radius:999px;padding:3px}
+html.phone #phone-row.social .btn{width:44px;height:44px;min-height:44px;font-size:20px;border-radius:999px}
+html.phone #phone-row.social .btn::after{content:none}
+html.phone #phone-row.social .btn[aria-pressed="true"]{color:var(--accent-text);background:var(--accent-soft)}
 html[data-dock]:not(.phone) #phone-row{display:flex;left:0;top:0;margin:0;padding:3px;gap:2px;z-index:29;box-shadow:var(--shadow-pill)}
 html[data-dock]:not(.phone) #phone-row .btn{min-height:32px;height:32px;padding:0 11px}
 .row-acts{display:contents}

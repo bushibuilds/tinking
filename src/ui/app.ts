@@ -110,7 +110,7 @@ import {
   type FieldPortalPreview,
 } from "./wave2-cards.js";
 import { IMPORT, OPEN, VIEW, VIEW_TOP, arrival, lockHandlers, markFrom, parentOrigin, runImport, runOpen, showViewMissing, startView, stopTween, tween, viewTheme } from "./view.js";
-import { LIVE, deleteLive, isMember, liveInfo, loadChrome } from "./live.js";
+import { LIVE, deleteLive, isMember, liveInfo, loadChrome, personOf } from "./live.js";
 import { cornerAt, drawInkSelection, growth, groupOf, inkBounds, moved as inkMoved, type Corner, type Rect as InkRect } from "./ink-select.js";
 import { noteTrail, trailBack, trailGo, trailLabel } from "./trail.js";
 import { eyesWatch, eyesPainted } from "./eyes.js";
@@ -447,6 +447,7 @@ function syncVisualViewport(): void {
   if (kbPx === 0 && (window.scrollY || window.scrollX)) window.scrollTo(0, 0);
   const st = document.documentElement.style;
   st.setProperty("--kb", `${kbPx}px`);
+  st.setProperty("--vvt", `${Math.round(vv.offsetTop)}px`);
   st.setProperty("--vvh", `${Math.round(vv.height)}px`);
   // The keyboard rose under a wire's words: Wire settings stand on it (template.html), the box in sight.
   if (document.activeElement === wireLabelInput) wireLabelInput.scrollIntoView({ block: "nearest" });
@@ -2603,6 +2604,12 @@ function clampStudio(): void {
   if (!studioOpen) return;
   // A phone's kinds row stands aside while the slash menu is open: the editor gets its room.
   dock?.sync();
+  if (studioIsNewDraft && dock?.on()) {
+    studioPopover.classList.remove("tight", "tight-wide");
+    studioTextarea.style.height = "";
+    studioPopover.classList.toggle("keyboard", keysUp);
+    return;
+  }
   fitStudio();
   const kb = kbHidden();
   if (kb > 0) studioRestTop ??= studioPopover.style.top;
@@ -2834,6 +2841,7 @@ function openStudioCommon(text: string, hasDraft: boolean): void {
   closeSlash();
   onStudioTextChanged();
   studioPopover.classList.add("open");
+  studioPopover.classList.toggle("new-tink", studioIsNewDraft);
   positionCardActionBar();
   // A phone's editor opens under the top bar, where its keyboard never covers it: the browser has no reason
   // to scroll the page when the keyboard comes. Back closes it as Escape does, the words kept as a draft.
@@ -3296,7 +3304,7 @@ function shutStudio(): void {
   closeSlash();
   showDraftStrip(false);
   if (styleSrc === editorStyle) closeStyle(false);
-  studioPopover.classList.remove("open");
+  studioPopover.classList.remove("open", "new-tink", "keyboard");
   // Put away with it: a hidden text box can keep a phone's keyboard up.
   studioTextarea.blur();
   studioWatch?.destroy();
@@ -3802,6 +3810,11 @@ let inkGo = { g: "", t: 0 };
 let sketchSelect = false;
 const selInk = () => (snapshot.doc.strokes ?? []).filter((x) => selectedInk.has(x.id));
 let inkBar: HTMLElement | null = null;
+function clearInkSelection(): void {
+  if (!selectedInk.size) return;
+  selectedInk.clear();
+  drawInkSel();
+}
 
 /** The selection's frame on the ink layer, and its bar (colours, Copy, Delete) above it. */
 function drawInkSel(): void {
@@ -3915,11 +3928,15 @@ function inkMove(d: Extract<DragState, { kind: "ink" }>, e: PointerEvent): void 
 
 function inkUp(d: Extract<DragState, { kind: "ink" }>): void {
   const all = snapshot.doc.strokes ?? [];
-  if (!d.moved && (d.mode === "tap" || d.mode === "move")) {
-    // A tap: the drawing (with the strokes drawn in one go with it), added to the selection with Shift.
+  if (!d.moved && d.mode !== "box") {
     const hit = all.find((x) => x.id === d.tap);
+    const group = hit ? groupOf(all, hit) : [];
+    const wasSelected = group.length > 0 && group.every((id) => selectedInk.has(id));
     if (!d.shift) (selectedInk.clear(), selectedCardIds.clear(), (selectedBoxId = null));
-    if (hit) for (const id of groupOf(all, hit)) selectedInk.add(id);
+    for (const id of group) {
+      if (wasSelected) selectedInk.delete(id);
+      else selectedInk.add(id);
+    }
   } else if (d.mode === "box") {
     const m = d.now;
     if (!d.shift) (selectedInk.clear(), selectedCardIds.clear());
@@ -4454,6 +4471,7 @@ function openPictureTapped(): void {
 }
 
 function selectOnly(cardId: string): void {
+  clearInkSelection();
   selectedCardIds.clear();
   selectedCardIds.add(cardId);
   selectedBoxId = null;
@@ -4734,7 +4752,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   if (!finger && !tapWireFromId && !sketchDrawMode && !boxDrawMode && !spacePressed && target.closest(MOUSE_KEEPS)) {
     const hostCard = target.closest<HTMLElement>(".field-card");
     if (!(__SITE__ && viewing) && hostCard?.dataset.cardId && !selectedCardIds.has(hostCard.dataset.cardId)) {
-      if (!e.shiftKey) selectedCardIds.clear();
+      if (!e.shiftKey) (clearInkSelection(), selectedCardIds.clear());
       selectedCardIds.add(hostCard.dataset.cardId);
       selectedBoxId = null;
       positionCardActionBar();
@@ -4910,7 +4928,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     if (card) {
       // A finger selects on its tap (pointerup), so a drag by finger leaves the selection as it was.
       if (!(__SITE__ && viewing) && !finger) {
-        if (!e.shiftKey) selectedCardIds.clear();
+        if (!e.shiftKey) (clearInkSelection(), selectedCardIds.clear());
         selectedCardIds.add(cardId);
         selectedBoxId = null;
       }
@@ -5021,7 +5039,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   if (!(finger && dock?.on())) {
     selectedCardIds.clear();
     selectedBoxId = null;
-    selectedInk.clear();
+    clearInkSelection();
   }
   activeDrag = {
     kind: "pan",
@@ -5341,7 +5359,8 @@ viewport.addEventListener("pointerup", (e) => {
   if (drag.kind === "pan" && e.pointerType === "touch") {
     if (fingerOnOwn) ownMovedAt = performance.now();
     if (drag.moved) return void (fingerTap = NO_TAP);
-    if (dock?.on() && (selectedCardIds.size || selectedBoxId)) {
+    if (dock?.on() && (selectedCardIds.size || selectedBoxId || selectedInk.size)) {
+      clearInkSelection();
       selectedCardIds.clear();
       selectedBoxId = null;
       dock.setMulti(false);
@@ -8156,6 +8175,7 @@ function setupChrome(): void {
     c.setup({
       live: LIVE!,
       info: liveInfo,
+      socialChanged: positionCardActionBar,
       title: thoughtTitle,
       toast: showToast,
       row: menuRow,
@@ -8625,13 +8645,21 @@ if (!(__SITE__ && viewing)) {
       wiring: Boolean(tapWireFromId),
       boxDraw: boxDrawMode,
       rec: Boolean(recording),
-      keys: keysUp,
       runAll: runAllWhy,
       redo: Boolean((snapshot as UxSnapshot).canRedo),
     }),
     rect: (id) => spatialIndex.getNodeRect(id),
     cam: () => camera,
     noRun,
+    social(id) {
+      if (!__SITE__ || !LIVE || !liveInfo.public || !liveInfo.role) return false;
+      const card = spatialIndex.cardById.get(id);
+      if (!card) return false;
+      const author = card.meta?.collaborator ?? personOf(card.author)?.slice(1) ?? LIVE.h;
+      const viewer = liveInfo.me || (liveInfo.role === "owner" ? LIVE.h : "");
+      return Boolean(viewer && author !== viewer);
+    },
+    upvote: (id, button) => withChrome((c) => c.tinkUpvote?.(id, button)),
     opener(id) {
       const deep = spatialIndex.cardById.get(id)?.meta?.deep;
       if (deep) return () => enterSpace(deep);
@@ -8758,6 +8786,10 @@ if (!(__SITE__ && viewing)) {
       else if (what === "redo") redo();
       else if (what === "tidy") void runTidy(false);
       else if (what === "make") makeKind(one);
+      else if (what === "retink") {
+        const card = spatialIndex.cardById.get(one);
+        if (card) retinkCard(card);
+      }
       else if (what === "search") openPalette();
       else if (what === "edit") editSelected();
       else if (what === "wire") wireSelected();
