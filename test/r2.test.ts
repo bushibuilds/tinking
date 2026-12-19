@@ -743,7 +743,7 @@ describe("R2 in the app, on a cloud thought", { skip: BROWSER ? false : "no Chro
       await press(await spot("#btn-field"));
       await until(`!!document.querySelector("body > .menu .menu-head")`, "the thought menu's header");
       assert.match(await js<string>(`document.querySelector(".menu-head").textContent`), /Alpha note.*Private · 3 Tinks$/, "notes only: no line about a computer");
-      assert.deepEqual((await rows()).filter((r) => !/computer/.test(r)), ["Background", "Download", "Delete this thought…"], `the thought menu (${w})`);
+      assert.deepEqual((await rows()).filter((r) => !/computer/.test(r)), ["Background", "Download", "Hide my hand", "Delete this thought…"], `the thought menu (${w})`);
       if (phone) {
         const m = await js<number[]>(`(() => { const r = document.querySelector("body > .menu").getBoundingClientRect(); return [r.left, r.right, r.bottom]; })()`);
         assert.deepEqual(m.map(Math.round), [0, w, h], "a bottom sheet on a phone");
