@@ -384,7 +384,7 @@ type DragState =
       mode: "tap" | "move" | "box" | Corner;
       sx: number; sy: number; cx: number; cy: number;
       orig: FieldStroke[]; cards: Array<{ id: string; x: number; y: number }>;
-      b: InkRect | null; tap?: string; shift: boolean; moved: boolean; now?: InkRect;
+      b: InkRect | null; tap?: string; shift: boolean; finger: boolean; moved: boolean; now?: InkRect;
     };
 
 interface PendingStudioWire {
@@ -3897,7 +3897,7 @@ function inkDown(e: PointerEvent, finger: boolean): boolean {
     const c = spatialIndex.cardById.get(id);
     return c && !c.locked ? [{ id, x: c.x, y: c.y }] : [];
   }) : [];
-  activeDrag = { kind: "ink", mode, sx: pt.x, sy: pt.y, cx: e.clientX, cy: e.clientY, orig: selInk(), cards, b, tap: hit?.id, shift: e.shiftKey, moved: false };
+  activeDrag = { kind: "ink", mode, sx: pt.x, sy: pt.y, cx: e.clientX, cy: e.clientY, orig: selInk(), cards, b, tap: hit?.id, shift: e.shiftKey, finger: e.pointerType === "touch", moved: false };
   viewport.setPointerCapture(e.pointerId);
   return true;
 }
@@ -3936,7 +3936,8 @@ function inkUp(d: Extract<DragState, { kind: "ink" }>): void {
   if (!d.moved && d.mode !== "box") {
     const hit = all.find((x) => x.id === d.tap);
     const group = hit ? groupOf(all, hit) : [];
-    const wasSelected = group.length > 0 && group.every((id) => selectedInk.has(id));
+    // A finger's second tap (or Shift) lets a selected drawing go; a mouse's click keeps it, as on a Tink.
+    const wasSelected = (d.finger || d.shift) && group.length > 0 && group.every((id) => selectedInk.has(id));
     if (!d.shift) (selectedInk.clear(), selectedCardIds.clear(), (selectedBoxId = null));
     for (const id of group) {
       if (wasSelected) selectedInk.delete(id);
