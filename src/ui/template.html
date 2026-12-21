@@ -826,9 +826,10 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 .wire-meta-line{font-family:var(--font-mono);font-size:10px;color:var(--text-muted)}
 .wire-section-label{font-family:var(--font-mono);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted)}
 .wire-kind-row{display:flex;flex-wrap:wrap;gap:4px}
-.wire-kind-chip{font-family:var(--font-mono);font-size:10.5px;padding:4px 8px;min-height:28px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-subtle);color:var(--text-secondary);cursor:pointer}
-.wire-kind-chip:hover{border-color:var(--accent);color:var(--text-primary)}
-.wire-kind-chip.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text);font-weight:700}
+.wire-kind-chip{font-family:var(--font-mono);font-size:10.5px;padding:4px 9px;min-height:28px;border-radius:6px;border:1px solid color-mix(in srgb,var(--wc,var(--border-subtle)) 45%,transparent);background:color-mix(in srgb,var(--wc,var(--bg-subtle)) 10%,transparent);color:var(--wc,var(--text-secondary));font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.wire-kind-chip::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--wc,currentColor);flex:none}
+.wire-kind-chip:hover{border-color:var(--wc,var(--accent));background:color-mix(in srgb,var(--wc,var(--accent)) 18%,transparent)}
+.wire-kind-chip.active{border-color:var(--wc,var(--accent));background:color-mix(in srgb,var(--wc,var(--accent)) 24%,transparent);color:var(--wc,var(--accent-text));font-weight:700;box-shadow:inset 0 0 0 1px var(--wc,var(--accent))}
 .wire-kind-desc{font-size:11.5px;line-height:1.38;color:var(--text-secondary);background:var(--bg-subtle);padding:5px 8px;border-radius:7px}
 .wire-label-input{width:100%;padding:6px 8px;border-radius:7px;border:1.5px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font-family:var(--font-mono);font-size:12px;outline:none;user-select:text}
 .wire-label-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}

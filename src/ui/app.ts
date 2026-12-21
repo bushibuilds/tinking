@@ -3422,6 +3422,7 @@ function renderWireKindChips(): void {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `wire-kind-chip${wirePillKind === kind ? " active" : ""}`;
+    btn.style.setProperty("--wc", WIRE_BADGE_MAP[kind].colorVar);
     btn.textContent = WIRE_BADGE_MAP[kind].symbol;
     btn.setAttribute("aria-label", `Wire kind ${kind}`);
     btn.addEventListener("click", () => {
