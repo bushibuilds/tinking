@@ -47993,17 +47993,46 @@ function pendingLines(f3) {
   }
   return out;
 }
-function notifyMac(title, body) {
+function promptMacApproval(dataDir, p, onDone) {
   if (process.platform !== "darwin") return;
+  const isTrust = p.kind === "trust";
+  const title = isTrust ? "Tinking: Trust thought?" : "Tinking: Approve run?";
+  const detail = isTrust ? `Trust "${visibleText(p.title)}" (${p.handle}/${p.field}) so its AI Tinks run on this computer without asking?` : [
+    `${visibleText(p.title)} (${p.tinkId})`,
+    p.runsWith ? `Runs with: ${p.runsWith.harness}, ${p.runsWith.model}` : p.command ? `Command: ${visibleText(p.command).slice(0, 120)}` : "",
+    "",
+    visibleText(p.text).slice(0, 220)
+  ].filter(Boolean).join("\n");
+  const script = isTrust ? `on run argv
+  set r to display dialog (item 2 of argv) with title (item 1 of argv) buttons {"No", "Trust"} default button "Trust" giving up after 120
+  if gave up of r then return "timeout"
+  return button returned of r
+end run` : `on run argv
+  set r to display dialog (item 2 of argv) with title (item 1 of argv) buttons {"No", "Always", "Yes"} default button "Yes" giving up after 120
+  if gave up of r then return "timeout"
+  return button returned of r
+end run`;
   try {
-    execFile3("osascript", [
-      "-e",
-      "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run",
-      title,
-      body.slice(0, 180)
-    ], () => {
+    execFile3("osascript", ["-e", script, title, detail], (err, stdout) => {
+      try {
+        if (err) return;
+        const btn = String(stdout || "").trim();
+        if (btn === "No") {
+          answerPending(dataDir, p.signature, "no");
+        } else if (btn === "Trust") {
+          grantTrust(dataDir, { field: `${p.handle}/${p.field}`, sh: false, forMs: null });
+          answerPending(dataDir, p.signature, "no");
+        } else if (btn === "Always") {
+          answerPending(dataDir, p.signature, "always");
+        } else if (btn === "Yes") {
+          answerPending(dataDir, p.signature, "once");
+        }
+      } finally {
+        onDone();
+      }
     });
   } catch {
+    onDone();
   }
 }
 async function ensureSignedIn(dataDir) {
@@ -48115,18 +48144,23 @@ async function runnerCommand(dataDir, words, flags) {
       if (interactive) console.log("When a Tink waits, type y (yes once), a (always), t (trust thought), or n (no) + Enter right here.");
       const kept = keepRunner(dataDir, (line) => console.log(line));
       const seenPending = /* @__PURE__ */ new Set();
+      let macPromptOpen = false;
       const checkPending = () => {
         const cur = readRunner(dataDir);
         for (const p of cur.pending) {
           if (seenPending.has(p.signature)) continue;
-          seenPending.add(p.signature);
           if (interactive) {
+            seenPending.add(p.signature);
             console.log("");
             for (const l of pendingLines({ ...cur, pending: [p] })) console.log(l);
             console.log(p.kind === "trust" ? "  -> Type y/t (trust this thought) or n (no) + Enter:" : "  -> Type y (yes once), a (always), t (trust thought), or n (no) + Enter:");
-          } else {
-            const summary = p.kind === "trust" ? `Trust asked for ${p.title}` : `${p.title}: ${p.text.split("\n")[0] || p.tinkId}`;
-            notifyMac("Tinking needs your yes", `${summary} (run tinking runner pending or open tinking web)`);
+          } else if (!macPromptOpen) {
+            seenPending.add(p.signature);
+            macPromptOpen = true;
+            promptMacApproval(dataDir, p, () => {
+              macPromptOpen = false;
+            });
+            break;
           }
         }
       };
