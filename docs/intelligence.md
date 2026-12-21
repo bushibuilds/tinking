@@ -71,6 +71,16 @@ npx -y https://tinking.app/tinking.tgz runner on
 2. **`runner on`** starts the runner on your machine (the local app also has a **Run my cloud Tinks on this computer** switch).
 3. When you press **Run** on `tinking.app`, the Tink says **WAITING FOR YES ON** your computer's name. Approve it in your terminal with `tinking runner pending`, then `yes <id>` (`--always` to remember that exact Tink) or `no <id>`.
 
+### Run silently in the background
+
+To keep the runner connected without leaving a terminal window open (after running `login` once):
+
+```sh
+nohup npx -y https://tinking.app/tinking.tgz runner on > ~/.tinking/runner.log 2>&1 &
+```
+
+On macOS, you can also run it automatically on login with a `LaunchAgent` (`~/Library/LaunchAgents/app.tinking.runner.plist`). Stop it anytime with `tinking runner off` or **Remove** in **Settings → Computers**.
+
 <!-- cli: login -->
 
 <!-- cli: runner -->
