@@ -219,18 +219,18 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
   it("2. the dock: Create, Undo, Redo, More (no Run where nothing can run); Create's kinds above it make one and open its editor; the dock stays put with one Tink selected", async () => {
     for (const [w, h] of SIZES) {
       await openApp(w, h);
-      assert.deepEqual(await shown("#phone-dock"), ["Create", "Undo", "Redo (off)", "More"], `the dock (${w}x${h})`);
+      assert.deepEqual(await shown("#phone-dock"), ["Create", "Add file", "Undo", "Redo (off)", "More"], `the dock (${w}x${h})`);
       const d = await js<{ x: number; primary: boolean; heights: number[]; titles: string[] }>(`(() => { const d = document.getElementById("phone-dock"); const r = d.getBoundingClientRect(); const bs = [...d.querySelectorAll("button")].filter((b) => b.offsetWidth); return { x: Math.round(r.left + r.width / 2), primary: bs[0].classList.contains("primary"), heights: bs.map((b) => Math.round(b.getBoundingClientRect().height)), titles: bs.map((b) => b.title) }; })()`);
       assert.ok(Math.abs(d.x - w / 2) <= 1, "at the bottom centre");
       assert.ok(d.primary, "Create is the primary button");
       // The Collective's dock: its buttons are 42 px at a desk too.
       for (const hh of d.heights) assert.ok(hh >= 40 && hh <= 44, `a dock button is ${hh} px high`);
       assert.match(d.titles[0]!, /\(N for a Tink\)/, "Create says its key");
-      assert.match(d.titles[1]!, /(⌘|Ctrl) Z/, "Undo says its key, Ctrl off a Mac");
+      assert.match(d.titles[2]!, /(⌘|Ctrl) Z/, "Undo says its key, Ctrl off a Mac");
       // Create: the kinds row; Tink makes one where the mouse last was and opens its editor.
       await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 140, y: h - 260 });
       await click(await spotText("#phone-dock", "Create"));
-      assert.deepEqual(await shown("#phone-types"), ["Tink", "Chat", "Re-tink", "File", "Voice", "Sketch", "Box", "Button", "⋯"], "Create's kinds");
+      assert.deepEqual(await shown("#phone-types"), ["Tink", "Chat", "Re-tink", "File", "Voice", "Video", "Sketch", "Box", "Button", "⋯"], "Create's kinds");
       const row = await js<number[]>(`(() => { const t = document.getElementById("phone-types").getBoundingClientRect(), d = document.getElementById("phone-dock").getBoundingClientRect(); return [t.bottom, d.top]; })()`);
       assert.ok(row[0]! <= row[1]!, "the kinds stand above the dock");
       await click(await spotText("#phone-types", "Tink"));
@@ -248,20 +248,20 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
       assert.equal(await js(`document.getElementById("canvas-viewport").classList.contains("mode-box")`), false, "Cancel stops it");
       // One Tink: its acts are on its own bar (test 2c); the dock keeps the Field's. Two: what acts on several.
       await click(await cardAt("Alpha note"));
-      assert.deepEqual(await shown("#phone-dock"), ["Create", "Undo", "Redo (off)", "More"], "one Tink: the dock stays");
+      assert.deepEqual(await shown("#phone-dock"), ["Create", "Add file", "Undo", "Redo (off)", "More"], "one Tink: the dock stays");
       await click(await cardAt("Beta note"), true);
       assert.deepEqual(await shown("#phone-dock"), ["Colour", "Delete", "More"], "two Tinks: no Run where none can run");
       assert.equal(await js(`document.getElementById("phone-row").hidden`), true, "no Tink's bar over two");
       await click(await spotText("#phone-dock", "Colour"));
       assert.equal(await js(`getComputedStyle(document.getElementById("phone-colors")).display`), "flex", "Colour opens the colours");
       await click([w - 30, h / 2]);
-      assert.deepEqual(await shown("#phone-dock"), ["Create", "Undo", "Redo (off)", "More"], "the dock is back");
+      assert.deepEqual(await shown("#phone-dock"), ["Create", "Add file", "Undo", "Redo (off)", "More"], "the dock is back");
     }
   });
 
   it("2b. Run is on where something can run; double click on the Field still makes a Tink where clicked", async () => {
     await openApp(1280, 800, "runs");
-    assert.deepEqual((await shown("#phone-dock")).slice(0, 2), ["Create", "Run"], "Run is there, on");
+    assert.deepEqual((await shown("#phone-dock")).slice(0, 3), ["Create", "Add file", "Run"], "Run is there, on");
     // Never an off Run on a Tink's bar: where it can run, Run comes first (here the table waits to be adopted).
     await click(await cardAt("item,qty"));
     const t = await shown("#phone-row");
@@ -393,7 +393,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
       await openApp(w, h);
       await js(`document.activeElement?.blur()`);
       const order: string[] = [];
-      for (let i = 0; i < 14; i++) {
+      for (let i = 0; i < 15; i++) {
         await key("Tab");
         order.push(await focused());
       }
@@ -405,7 +405,7 @@ describe("a mouse and a keyboard on a desk, in a browser", { skip: BROWSER ? fal
       assert.notEqual(ring, "none", "a focus ring");
       await js(`document.querySelector("#phone-dock button").focus()`);
       await key("ArrowRight");
-      assert.equal(await focused(), "phone-dock:Undo", "→ goes along the dock");
+      assert.equal(await focused(), "phone-dock:Add file", "→ goes along the dock");
       await key("ArrowLeft");
       await key("ArrowLeft");
       assert.equal(await focused(), "phone-dock:More", "← comes round");

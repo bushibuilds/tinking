@@ -191,6 +191,7 @@ const mediaDialog = document.getElementById("media-dialog") as HTMLDialogElement
 const mediaDialogTitle = document.getElementById("media-dialog-title") as HTMLElement;
 const mediaDialogClose = document.getElementById("media-dialog-close") as HTMLButtonElement;
 const mediaVoiceBtn = document.getElementById("media-voice-btn") as HTMLButtonElement | null;
+const mediaVideoBtn = document.getElementById("media-video-btn") as HTMLButtonElement | null;
 const mediaAppleNotesBtn = document.getElementById("media-apple-notes-btn") as HTMLButtonElement | null;
 const mediaUrlInput = document.getElementById("media-url-input") as HTMLInputElement;
 const mediaUrlSubmit = document.getElementById("media-url-submit") as HTMLButtonElement;
@@ -3037,7 +3038,11 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
     chooseFiles((f) => void uploadFilesToCanvas(f, { cardId: editId, worldX: spotOpt?.x, worldY: spotOpt?.y }), accept);
 
   if (/^\/(?:voice|mic|record)\s*$/i.test(trimmed)) {
-    void toggleVoiceRecording(editId, spotOpt);
+    recordVoice(editId, spotOpt);
+    return;
+  }
+  if (/^\/(?:video|cam|camera)\s*$/i.test(trimmed)) {
+    recordVideo(editId, spotOpt);
     return;
   }
   // A file kind saved blank: the device's own picker, for that kind of file.
@@ -6544,6 +6549,7 @@ function pointerSpot(w: number, h: number): { x: number; y: number } | undefined
 /** One of Create's kinds, from a pointer's dock: made there and its editor open. */
 function makeKind(k: string): void {
   const at = pointerSpot(k === "chat" ? DEFAULT_CHAT_W : DEFAULT_CARD_W, k === "chat" ? DEFAULT_CHAT_H : DEFAULT_CARD_H);
+  if (k === "more" && __SITE__ && LIVE) return makeApi((m) => m.kinds(siteMake, ""));
   if (k === "tink" || k === "more") {
     const spot = at ?? freeSpotInView(DEFAULT_CARD_W, DEFAULT_CARD_H);
     openStudioForNewCard(spot.x, spot.y, k === "more" ? "/" : "", false);
@@ -6555,7 +6561,8 @@ function makeKind(k: string): void {
   } else if (k === "chat") void createChatCard(at);
   else if (k === "pull") openRetinkHere(at);
   else if (k === "file") addMedia();
-  else if (k === "voice") void toggleVoiceRecording(null, at);
+  else if (k === "voice") recordVoice(null, at);
+  else if (k === "video") recordVideo(null, at);
   else if (k === "sketch") setSketchDrawMode(true);
   else if (k === "box") toggleBoxDraw();
 }
@@ -6624,7 +6631,48 @@ async function toggleVoiceRecording(
   }
 }
 
-mediaVoiceBtn?.addEventListener("click", () => (__SITE__ && LIVE ? (mediaDialog.close(), recordVoice()) : void toggleVoiceRecording(mediaTargetCardId)));
+mediaVoiceBtn?.addEventListener("click", () => (mediaDialog.close(), recordVoice(mediaTargetCardId)));
+mediaVideoBtn?.addEventListener("click", () => (mediaDialog.close(), recordVideo(mediaTargetCardId)));
+document.getElementById("studio-file-btn")?.addEventListener("click", () => {
+  if (!studioOpen) return;
+  if (studioIsNewDraft) {
+    const words = studioTextarea.value.trim();
+    openMediaDialog(null);
+    mediaDraft = Boolean(words);
+  } else {
+    const id = studioCardId;
+    closeStudio(true);
+    openMediaDialog(id);
+  }
+});
+document.getElementById("studio-voice-btn")?.addEventListener("click", () => {
+  if (!studioOpen) return;
+  if (studioIsNewDraft) {
+    const at = { x: studioDraftPos.x, y: studioDraftPos.y };
+    if (studioTextarea.value.trim()) closeStudio(true);
+    closeStudio(false);
+    storeDraft(draftKey(null), null);
+    recordVoice(null, at);
+  } else {
+    const id = studioCardId;
+    closeStudio(true);
+    recordVoice(id);
+  }
+});
+document.getElementById("studio-video-btn")?.addEventListener("click", () => {
+  if (!studioOpen) return;
+  if (studioIsNewDraft) {
+    const at = { x: studioDraftPos.x, y: studioDraftPos.y };
+    if (studioTextarea.value.trim()) closeStudio(true);
+    closeStudio(false);
+    storeDraft(draftKey(null), null);
+    recordVideo(null, at);
+  } else {
+    const id = studioCardId;
+    closeStudio(true);
+    recordVideo(id);
+  }
+});
 /** A picture's alt text: one short line of the owner's words, kept on the file's entry (no new request kind). */
 function describePicture(card: Card): void {
   const atts = card.meta?.attachments ?? [], at = atts.findIndex((a) => a.kind === "image");
@@ -6635,9 +6683,20 @@ function describePicture(card: Card): void {
     .then(() => showToast(alt ? "Described" : "Description taken away"), (e) => showToast(plainError(e)));
 }
 /** Voice: on tinking.app the recorder of upload.js (see it record, stop, hear it, keep or redo); here the dock's. */
-function recordVoice(): void {
-  if (__SITE__ && LIVE) uploadApi((u) => u.record("audio", (f) => void uploadFilesToCanvas([f], {})));
-  else void toggleVoiceRecording(null);
+function recordVoice(targetCardId: string | null = null, at?: { x: number; y: number }): void {
+  if (__SITE__ && LIVE) uploadApi((u) => u.record("audio", (f) => void uploadFilesToCanvas([f], { cardId: targetCardId, worldX: at?.x, worldY: at?.y })));
+  else void toggleVoiceRecording(targetCardId, at);
+}
+
+/** Video: on tinking.app the recorder of upload.js; locally the camera dialog in rare.ts. */
+function recordVideo(targetCardId: string | null = null, at?: { x: number; y: number }): void {
+  if (__SITE__ && LIVE) {
+    uploadApi((u) => u.record("video", (f) => void uploadFilesToCanvas([f], { cardId: targetCardId, worldX: at?.x, worldY: at?.y })));
+    return;
+  }
+  void rare().then((r) => r.recordLocalVideo()).then((f) => {
+    if (f) void uploadFilesToCanvas([f], { cardId: targetCardId, worldX: at?.x, worldY: at?.y });
+  }).catch(() => {});
 }
 
 async function drop3dTinkMascot(
@@ -8793,6 +8852,7 @@ if (!(__SITE__ && viewing)) {
       else if (what === "undo") undo();
       else if (what === "redo") redo();
       else if (what === "tidy") void runTidy(false);
+      else if (what === "media") addMedia();
       else if (what === "make") makeKind(one);
       else if (what === "retink") {
         const card = spatialIndex.cardById.get(one);
@@ -8866,7 +8926,8 @@ if (!(__SITE__ && viewing)) {
       storeDraft(draftKey(null), null);
       if (k === "chat") void createChatCard(at, words);
       else if (k === "pull") openRetinkHere(at);
-      else if (k === "voice") recordVoice();
+      else if (k === "voice") recordVoice(null, at);
+      else if (k === "video") recordVideo(null, at);
       else if (k === "box") toggleBoxDraw();
       else setSketchDrawMode(true);
     },

@@ -459,3 +459,153 @@ export function openAppleNotes(a: AppleApi, editCardId: string | null = null, sp
   void loadList("");
 }
 
+/** Local video recorder (camera + mic, live preview, playback with Redo / Keep). */
+export function recordLocalVideo(): Promise<File | null> {
+  return new Promise((resolve) => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      resolve(null);
+      return;
+    }
+    let settled = false;
+    const finish = (file: File | null) => {
+      if (settled) return;
+      settled = true;
+      stopTracks();
+      if (timer !== null) window.clearInterval(timer);
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      if (dlg.open) dlg.close();
+      dlg.remove();
+      resolve(file);
+    };
+
+    let stream: MediaStream | null = null;
+    let recorder: MediaRecorder | null = null;
+    let chunks: BlobPart[] = [];
+    let recordedFile: File | null = null;
+    let previewUrl = "";
+    let startedAt = 0;
+    let timer: number | null = null;
+
+    const stopTracks = () => {
+      if (!stream) return;
+      for (const t of stream.getTracks()) t.stop();
+      stream = null;
+    };
+
+    const dlg = h("dialog", { class: "fw-dialog", "aria-label": "Record a video" }) as HTMLDialogElement;
+    const closeBtn = h("button", { class: "btn", type: "button", "aria-label": "Close video recorder", text: "✕" }) as HTMLButtonElement;
+    const head = h("div", { class: "dialog-head" }, h("span", { text: "Record a video" }), closeBtn);
+
+    const video = h("video", {
+      playsinline: "",
+      autoplay: "",
+      muted: "",
+      style: "width:100%;max-height:320px;border-radius:10px;background:#111;object-fit:cover;display:block",
+    }) as HTMLVideoElement;
+    const status = h("span", { style: "font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums", text: "Starting camera…" });
+    const recBtn = h("button", { class: "btn primary", type: "button", text: "Record" }) as HTMLButtonElement;
+    const redoBtn = h("button", { class: "btn hidden", type: "button", text: "Redo" }) as HTMLButtonElement;
+    const keepBtn = h("button", { class: "btn primary hidden", type: "button", text: "Keep" }) as HTMLButtonElement;
+    recBtn.disabled = true;
+
+    const controls = h("div", { class: "dialog-row", style: "justify-content:space-between;align-items:center" },
+      status,
+      h("div", { style: "display:flex;gap:6px" }, redoBtn, recBtn, keepBtn),
+    );
+    const body = h("div", { class: "dialog-body" }, video, controls);
+    dlg.append(head, body);
+
+    const fmt = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+
+    const startCamera = async () => {
+      recordedFile = null;
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+        previewUrl = "";
+      }
+      video.controls = false;
+      video.muted = true;
+      video.src = "";
+      redoBtn.classList.add("hidden");
+      keepBtn.classList.add("hidden");
+      recBtn.classList.remove("hidden");
+      recBtn.textContent = "Record";
+      recBtn.disabled = true;
+      status.textContent = "Starting camera…";
+      try {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: true });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        }
+        video.srcObject = stream;
+        void video.play().catch(() => {});
+        recBtn.disabled = false;
+        status.textContent = "Ready";
+      } catch (e) {
+        const blocked = /^(NotAllowed|Security)/.test((e as Error)?.name || "");
+        status.textContent = blocked ? "Tinking may not use the camera." : "Could not open the camera.";
+      }
+    };
+
+    const startRecording = () => {
+      if (!stream) return;
+      const mimes = ["video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+      const chosen = mimes.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+      chunks = [];
+      recorder = chosen ? new MediaRecorder(stream, { mimeType: chosen }) : new MediaRecorder(stream);
+      recorder.addEventListener("dataavailable", (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      });
+      recorder.addEventListener("stop", () => {
+        if (timer !== null) {
+          window.clearInterval(timer);
+          timer = null;
+        }
+        const rawMime = recorder?.mimeType || chosen || "video/webm";
+        const cleanMime = rawMime.split(";")[0]!.trim();
+        const ext = cleanMime.includes("mp4") ? "mp4" : "webm";
+        const blob = new Blob(chunks, { type: cleanMime });
+        const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, "-");
+        recordedFile = new File([blob], `video-${stamp}.${ext}`, { type: cleanMime });
+        stopTracks();
+        video.srcObject = null;
+        previewUrl = URL.createObjectURL(blob);
+        video.src = previewUrl;
+        video.muted = false;
+        video.controls = true;
+        recBtn.classList.add("hidden");
+        redoBtn.classList.remove("hidden");
+        keepBtn.classList.remove("hidden");
+        status.textContent = `Recorded (${fmt((performance.now() - startedAt) / 1000)})`;
+        keepBtn.focus();
+      }, { once: true });
+      recorder.start(250);
+      startedAt = performance.now();
+      recBtn.textContent = "Stop";
+      status.textContent = "● 0:00";
+      timer = window.setInterval(() => {
+        status.textContent = `● ${fmt((performance.now() - startedAt) / 1000)}`;
+      }, 250);
+    };
+
+    recBtn.addEventListener("click", () => {
+      if (recorder && recorder.state === "recording") {
+        recBtn.disabled = true;
+        recorder.stop();
+      } else {
+        startRecording();
+      }
+    });
+    redoBtn.addEventListener("click", () => void startCamera());
+    keepBtn.addEventListener("click", () => finish(recordedFile));
+    closeBtn.addEventListener("click", () => finish(null));
+    dlg.addEventListener("close", () => finish(null));
+
+    document.body.appendChild(dlg);
+    dlg.showModal();
+    void startCamera();
+  });
+}
+
+

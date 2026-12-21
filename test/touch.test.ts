@@ -198,15 +198,15 @@ const FIELDS: Record<string, unknown> = { touch: TOUCH, j9: J9, voice: VOICE_FIE
 const FINE_BEFORE = {
   // DESIGN-17 section 4: the top bar's parts are pills of their own, 44 high; the row holding them is as high.
   topLeft: [10, 10, 1260, 44],
-  // The dock keeps the Field's acts (Create, Undo, Redo, More; Run only when something can run): narrower than before.
-  dock: [458, 734, 364, 56],
+  // The dock keeps the Field's acts (Create, Add file, Undo, Redo, More; Run only when something can run).
+  dock: [409, 734, 462, 56],
   button: 42,
   // 0.30.2: a Tink from someone else carries no "From someone else" chip (its thought says it once): 21 px less.
   checklist: [260, 85],
   checkbox: [15, 15],
-  // 0.20.1: the editor lost its colour and style row (Style has them), so it is shorter. 0.21.0 gave its key
-  // hint ("Cmd Enter saves · Esc keeps a draft") a line of its own (430eb9c): 15 px and a 6 px gap more.
-  editor: [350, 218],
+  // 0.20.1: the editor lost its colour and style row (Style has them). 0.21.0 gave its key hint a line of its own.
+  // Desktop media parity adds #studio-media-bar (File, Voice, Video: 26 px + 8 px gap = 34 px).
+  editor: [350, 252],
   save: 30,
 };
 
@@ -810,6 +810,37 @@ describe("touch on a phone, in a browser", { skip: BROWSER ? false : "no Chromiu
     assert.equal(await js(`!!document.getElementById("media-apple-notes-btn")`), false, "no Apple Notes button");
     await click(await spot("#media-dialog-close"));
     await until(`!document.querySelector("#media-dialog[open]")`, "the dialog to close", () => page, 3000);
+  });
+
+  it("12b. desktop has Add file on the dock, File/Voice/Video in the composer and Create, and Video in the media dialog", async () => {
+    await openApp(1280, 800, false);
+    const dockLabels = await js<string[]>(`[...document.querySelectorAll("#phone-dock button:not([hidden])")].map((b) => b.textContent.trim())`);
+    assert.ok(dockLabels.includes("Add file"), `Add file on desktop dock: ${dockLabels.join(", ")}`);
+    await click(await dockAt("Add file"));
+    await until(`!!document.querySelector("#media-dialog[open]")`, "Add file opens media dialog");
+    assert.equal(await js(`!!document.getElementById("media-choose")`), true, "Choose files button");
+    assert.equal(await js(`!!document.getElementById("media-voice-btn")`), true, "Voice note button");
+    assert.equal(await js(`!!document.getElementById("media-video-btn")`), true, "Video button");
+    await click(await spot("#media-dialog-close"));
+    await until(`!document.querySelector("#media-dialog[open]")`, "dialog closes", () => page, 3000);
+
+    await click(await dockAt("Create"));
+    const kinds = await js<string[]>(`[...document.querySelectorAll("#phone-types button:not([hidden])")].map((b) => b.textContent.trim())`);
+    for (const k of ["File", "Voice", "Video"]) assert.ok(kinds.includes(k), `Create kinds includes ${k}`);
+    await click(await spotText("#phone-types", "Tink"));
+    await until(`document.getElementById("studio-popover").classList.contains("open")`, "desktop composer opens");
+    const mediaBtns = await js<string[]>(`[...document.querySelectorAll("#studio-media-bar button")].filter((b) => b.getBoundingClientRect().height > 0).map((b) => b.textContent.trim())`);
+    assert.deepEqual(mediaBtns, ["File", "Voice", "Video"], "composer media bar visible on desktop");
+    await click(await spot("#studio-file-btn"));
+    await until(`!!document.querySelector("#media-dialog[open]")`, "composer File opens media dialog");
+    await click(await spot("#media-dialog-close"));
+
+    await openApp(390, 844);
+    await tap(await dockAt("Create"));
+    await until(`document.getElementById("studio-popover").classList.contains("open")`, "phone composer opens");
+    assert.equal(await js(`getComputedStyle(document.getElementById("studio-media-bar")).display`), "none", "no duplicate media bar on phone");
+    const phoneKinds = await js<string[]>(`[...document.querySelectorAll("#phone-types button:not([hidden])")].map((b) => b.textContent.trim())`);
+    for (const k of ["File", "Voice", "Video"]) assert.ok(phoneKinds.includes(k), `phone kinds includes ${k}`);
   });
 
   it("13. on a fine pointer, the bars, a checklist Tink and the editor measure as before", async () => {

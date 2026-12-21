@@ -784,6 +784,9 @@ button.btn.recording{background:var(--danger-soft);border-color:var(--danger);co
 .drop-overlay-card{padding:16px 24px;border-radius:12px;background:var(--bg-elevated);border:1.5px solid var(--accent);box-shadow:var(--shadow-float);font-size:14px;font-weight:700;color:var(--text-primary);text-align:center}
 #studio-popover{position:fixed;display:none;z-index:60;width:350px;max-width:calc(100vw - 24px);padding:10px;flex-direction:column;gap:8px}
 #studio-popover.open{display:flex}
+#studio-media-bar{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+#studio-media-bar .btn{min-height:26px;padding:0 9px;font-size:11.5px}
+html.phone #studio-media-bar{display:none}
 .fw-typo-bar{display:inline-flex;align-items:center;gap:2px;flex-wrap:wrap}
 .fw-typo-bar .ts-btn{min-width:26px;min-height:26px;padding:0 5px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--text-secondary);font-family:var(--font-sans);font-size:11.5px;font-weight:650;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 .fw-typo-bar .ts-btn:hover{background:var(--bg-subtle);color:var(--text-primary)}
@@ -1225,6 +1228,11 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 </div>
 <textarea id="studio-textarea" aria-label="Tink text" aria-describedby="studio-hint" placeholder="Write a Tink…"></textarea>
 <div id="studio-hint" class="studio-hint" aria-live="polite"></div>
+<div id="studio-media-bar" role="group" aria-label="Add media">
+<button id="studio-file-btn" class="btn" type="button" title="Add files, photos, video or link">File</button>
+<button id="studio-voice-btn" class="btn" type="button" title="Record a voice note">Voice</button>
+<button id="studio-video-btn" class="btn" type="button" title="Record a video">Video</button>
+</div>
 <div class="studio-footer">
 <button id="studio-delete" class="btn danger" type="button">Delete</button>
 <span class="studio-kbd">⌘/Ctrl Enter saves · Esc keeps a draft</span>
@@ -1275,6 +1283,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <button id="media-choose" class="btn primary" type="button">Choose files</button>
 <button id="media-apple-notes-btn" class="btn" type="button">Apple Notes</button>
 <button id="media-voice-btn" class="btn" type="button">Voice note</button>
+<button id="media-video-btn" class="btn" type="button">Video</button>
 </div>
 <span style="font-size:11.5px;color:var(--text-muted)">Pictures, video, sound, PDFs, documents, tables.</span>
 </div>

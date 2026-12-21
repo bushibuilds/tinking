@@ -39,7 +39,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// node_modules/zod/v4/core/core.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/core.js
 // @__NO_SIDE_EFFECTS__
 function $constructor(name, initializer3, params) {
   function init(inst, def) {
@@ -90,7 +90,7 @@ function config(newConfig) {
 }
 var NEVER2, $brand, $ZodAsyncError, globalConfig;
 var init_core = __esm({
-  "node_modules/zod/v4/core/core.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/core.js"() {
     NEVER2 = Object.freeze({
       status: "aborted"
     });
@@ -104,7 +104,7 @@ var init_core = __esm({
   }
 });
 
-// node_modules/zod/v4/core/util.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/util.js
 var util_exports = {};
 __export(util_exports, {
   BIGINT_FORMAT_RANGES: () => BIGINT_FORMAT_RANGES,
@@ -551,7 +551,7 @@ function cleanEnum(obj) {
 }
 var captureStackTrace, allowsEval, getParsedType2, propertyKeyTypes, primitiveTypes, NUMBER_FORMAT_RANGES, BIGINT_FORMAT_RANGES, Class;
 var init_util = __esm({
-  "node_modules/zod/v4/core/util.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/util.js"() {
     captureStackTrace = Error.captureStackTrace ? Error.captureStackTrace : (..._args) => {
     };
     allowsEval = cached(() => {
@@ -630,7 +630,7 @@ var init_util = __esm({
   }
 });
 
-// node_modules/zod/v4/core/errors.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/errors.js
 function flattenError(error40, mapper = (issue2) => issue2.message) {
   const fieldErrors = {};
   const formErrors = [];
@@ -754,7 +754,7 @@ function prettifyError(error40) {
 }
 var initializer, $ZodError, $ZodRealError;
 var init_errors = __esm({
-  "node_modules/zod/v4/core/errors.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/errors.js"() {
     init_core();
     init_util();
     initializer = (inst, def) => {
@@ -784,10 +784,10 @@ var init_errors = __esm({
   }
 });
 
-// node_modules/zod/v4/core/parse.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/parse.js
 var _parse, parse, _parseAsync, parseAsync, _safeParse, safeParse, _safeParseAsync, safeParseAsync;
 var init_parse = __esm({
-  "node_modules/zod/v4/core/parse.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/parse.js"() {
     init_core();
     init_errors();
     init_util();
@@ -844,7 +844,7 @@ var init_parse = __esm({
   }
 });
 
-// node_modules/zod/v4/core/regexes.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/regexes.js
 var regexes_exports = {};
 __export(regexes_exports, {
   _emoji: () => _emoji,
@@ -912,7 +912,7 @@ function datetime(args) {
 }
 var cuid, cuid2, ulid, xid, ksuid, nanoid, duration, extendedDuration, guid, uuid, uuid4, uuid6, uuid7, email, html5Email, rfc5322Email, unicodeEmail, browserEmail, _emoji, ipv4, ipv6, cidrv4, cidrv6, base64, base64url, hostname, domain, e164, dateSource, date, string, bigint, integer, number, boolean, _null, _undefined, lowercase, uppercase;
 var init_regexes = __esm({
-  "node_modules/zod/v4/core/regexes.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/regexes.js"() {
     cuid = /^[cC][^\s-]{8,}$/;
     cuid2 = /^[0-9a-z]+$/;
     ulid = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
@@ -962,7 +962,7 @@ var init_regexes = __esm({
   }
 });
 
-// node_modules/zod/v4/core/checks.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/checks.js
 function handleCheckPropertyResult(result, payload, property) {
   if (result.issues.length) {
     payload.issues.push(...prefixIssues(property, result.issues));
@@ -970,7 +970,7 @@ function handleCheckPropertyResult(result, payload, property) {
 }
 var $ZodCheck, numericOriginMap, $ZodCheckLessThan, $ZodCheckGreaterThan, $ZodCheckMultipleOf, $ZodCheckNumberFormat, $ZodCheckBigIntFormat, $ZodCheckMaxSize, $ZodCheckMinSize, $ZodCheckSizeEquals, $ZodCheckMaxLength, $ZodCheckMinLength, $ZodCheckLengthEquals, $ZodCheckStringFormat, $ZodCheckRegex, $ZodCheckLowerCase, $ZodCheckUpperCase, $ZodCheckIncludes, $ZodCheckStartsWith, $ZodCheckEndsWith, $ZodCheckProperty, $ZodCheckMimeType, $ZodCheckOverwrite;
 var init_checks = __esm({
-  "node_modules/zod/v4/core/checks.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/checks.js"() {
     init_core();
     init_regexes();
     init_util();
@@ -1508,10 +1508,10 @@ var init_checks = __esm({
   }
 });
 
-// node_modules/zod/v4/core/doc.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/doc.js
 var Doc;
 var init_doc = __esm({
-  "node_modules/zod/v4/core/doc.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/doc.js"() {
     Doc = class {
       constructor(args = []) {
         this.content = [];
@@ -1549,10 +1549,10 @@ var init_doc = __esm({
   }
 });
 
-// node_modules/zod/v4/core/versions.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/versions.js
 var version;
 var init_versions = __esm({
-  "node_modules/zod/v4/core/versions.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/versions.js"() {
     version = {
       major: 4,
       minor: 0,
@@ -1561,7 +1561,7 @@ var init_versions = __esm({
   }
 });
 
-// node_modules/zod/v4/core/schemas.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/schemas.js
 function isValidBase64(data) {
   if (data === "")
     return true;
@@ -1794,7 +1794,7 @@ function handleRefineResult(result, payload, input, inst) {
 }
 var $ZodType, $ZodString, $ZodStringFormat, $ZodGUID, $ZodUUID, $ZodEmail, $ZodURL, $ZodEmoji, $ZodNanoID, $ZodCUID, $ZodCUID2, $ZodULID, $ZodXID, $ZodKSUID, $ZodISODateTime, $ZodISODate, $ZodISOTime, $ZodISODuration, $ZodIPv4, $ZodIPv6, $ZodCIDRv4, $ZodCIDRv6, $ZodBase64, $ZodBase64URL, $ZodE164, $ZodJWT, $ZodCustomStringFormat, $ZodNumber, $ZodNumberFormat, $ZodBoolean, $ZodBigInt, $ZodBigIntFormat, $ZodSymbol, $ZodUndefined, $ZodNull, $ZodAny, $ZodUnknown, $ZodNever, $ZodVoid, $ZodDate, $ZodArray, $ZodObject, $ZodUnion, $ZodDiscriminatedUnion, $ZodIntersection, $ZodTuple, $ZodRecord, $ZodMap, $ZodSet, $ZodEnum, $ZodLiteral, $ZodFile, $ZodTransform, $ZodOptional, $ZodNullable, $ZodDefault, $ZodPrefault, $ZodNonOptional, $ZodSuccess, $ZodCatch, $ZodNaN, $ZodPipe, $ZodReadonly, $ZodTemplateLiteral, $ZodPromise, $ZodLazy, $ZodCustom;
 var init_schemas = __esm({
-  "node_modules/zod/v4/core/schemas.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/schemas.js"() {
     init_checks();
     init_core();
     init_doc();
@@ -3201,7 +3201,7 @@ var init_schemas = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/ar.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ar.js
 function ar_default() {
   return {
     localeError: error()
@@ -3209,7 +3209,7 @@ function ar_default() {
 }
 var error;
 var init_ar = __esm({
-  "node_modules/zod/v4/locales/ar.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ar.js"() {
     init_util();
     error = () => {
       const Sizable = {
@@ -3324,7 +3324,7 @@ var init_ar = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/az.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/az.js
 function az_default() {
   return {
     localeError: error2()
@@ -3332,7 +3332,7 @@ function az_default() {
 }
 var error2;
 var init_az = __esm({
-  "node_modules/zod/v4/locales/az.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/az.js"() {
     init_util();
     error2 = () => {
       const Sizable = {
@@ -3446,7 +3446,7 @@ var init_az = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/be.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/be.js
 function getBelarusianPlural(count, one, few, many) {
   const absCount = Math.abs(count);
   const lastDigit = absCount % 10;
@@ -3469,7 +3469,7 @@ function be_default() {
 }
 var error3;
 var init_be = __esm({
-  "node_modules/zod/v4/locales/be.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/be.js"() {
     init_util();
     error3 = () => {
       const Sizable = {
@@ -3617,7 +3617,7 @@ var init_be = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/ca.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ca.js
 function ca_default() {
   return {
     localeError: error4()
@@ -3625,7 +3625,7 @@ function ca_default() {
 }
 var error4;
 var init_ca = __esm({
-  "node_modules/zod/v4/locales/ca.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ca.js"() {
     init_util();
     error4 = () => {
       const Sizable = {
@@ -3743,7 +3743,7 @@ var init_ca = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/cs.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/cs.js
 function cs_default() {
   return {
     localeError: error5()
@@ -3751,7 +3751,7 @@ function cs_default() {
 }
 var error5;
 var init_cs = __esm({
-  "node_modules/zod/v4/locales/cs.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/cs.js"() {
     init_util();
     error5 = () => {
       const Sizable = {
@@ -3885,7 +3885,7 @@ var init_cs = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/de.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/de.js
 function de_default() {
   return {
     localeError: error6()
@@ -3893,7 +3893,7 @@ function de_default() {
 }
 var error6;
 var init_de = __esm({
-  "node_modules/zod/v4/locales/de.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/de.js"() {
     init_util();
     error6 = () => {
       const Sizable = {
@@ -4008,7 +4008,7 @@ var init_de = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/en.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/en.js
 function en_default2() {
   return {
     localeError: error7()
@@ -4016,7 +4016,7 @@ function en_default2() {
 }
 var parsedType, error7;
 var init_en = __esm({
-  "node_modules/zod/v4/locales/en.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/en.js"() {
     init_util();
     parsedType = (data) => {
       const t = typeof data;
@@ -4132,7 +4132,7 @@ var init_en = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/eo.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/eo.js
 function eo_default() {
   return {
     localeError: error8()
@@ -4140,7 +4140,7 @@ function eo_default() {
 }
 var parsedType2, error8;
 var init_eo = __esm({
-  "node_modules/zod/v4/locales/eo.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/eo.js"() {
     init_util();
     parsedType2 = (data) => {
       const t = typeof data;
@@ -4255,7 +4255,7 @@ var init_eo = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/es.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/es.js
 function es_default() {
   return {
     localeError: error9()
@@ -4263,7 +4263,7 @@ function es_default() {
 }
 var error9;
 var init_es = __esm({
-  "node_modules/zod/v4/locales/es.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/es.js"() {
     init_util();
     error9 = () => {
       const Sizable = {
@@ -4379,7 +4379,7 @@ var init_es = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/fa.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/fa.js
 function fa_default() {
   return {
     localeError: error10()
@@ -4387,7 +4387,7 @@ function fa_default() {
 }
 var error10;
 var init_fa = __esm({
-  "node_modules/zod/v4/locales/fa.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/fa.js"() {
     init_util();
     error10 = () => {
       const Sizable = {
@@ -4508,7 +4508,7 @@ var init_fa = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/fi.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/fi.js
 function fi_default() {
   return {
     localeError: error11()
@@ -4516,7 +4516,7 @@ function fi_default() {
 }
 var error11;
 var init_fi = __esm({
-  "node_modules/zod/v4/locales/fi.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/fi.js"() {
     init_util();
     error11 = () => {
       const Sizable = {
@@ -4637,7 +4637,7 @@ var init_fi = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/fr.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/fr.js
 function fr_default() {
   return {
     localeError: error12()
@@ -4645,7 +4645,7 @@ function fr_default() {
 }
 var error12;
 var init_fr = __esm({
-  "node_modules/zod/v4/locales/fr.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/fr.js"() {
     init_util();
     error12 = () => {
       const Sizable = {
@@ -4760,7 +4760,7 @@ var init_fr = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/fr-CA.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/fr-CA.js
 function fr_CA_default() {
   return {
     localeError: error13()
@@ -4768,7 +4768,7 @@ function fr_CA_default() {
 }
 var error13;
 var init_fr_CA = __esm({
-  "node_modules/zod/v4/locales/fr-CA.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/fr-CA.js"() {
     init_util();
     error13 = () => {
       const Sizable = {
@@ -4884,7 +4884,7 @@ var init_fr_CA = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/he.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/he.js
 function he_default() {
   return {
     localeError: error14()
@@ -4892,7 +4892,7 @@ function he_default() {
 }
 var error14;
 var init_he = __esm({
-  "node_modules/zod/v4/locales/he.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/he.js"() {
     init_util();
     error14 = () => {
       const Sizable = {
@@ -5008,7 +5008,7 @@ var init_he = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/hu.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/hu.js
 function hu_default() {
   return {
     localeError: error15()
@@ -5016,7 +5016,7 @@ function hu_default() {
 }
 var error15;
 var init_hu = __esm({
-  "node_modules/zod/v4/locales/hu.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/hu.js"() {
     init_util();
     error15 = () => {
       const Sizable = {
@@ -5132,7 +5132,7 @@ var init_hu = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/id.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/id.js
 function id_default() {
   return {
     localeError: error16()
@@ -5140,7 +5140,7 @@ function id_default() {
 }
 var error16;
 var init_id = __esm({
-  "node_modules/zod/v4/locales/id.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/id.js"() {
     init_util();
     error16 = () => {
       const Sizable = {
@@ -5255,7 +5255,7 @@ var init_id = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/it.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/it.js
 function it_default() {
   return {
     localeError: error17()
@@ -5263,7 +5263,7 @@ function it_default() {
 }
 var error17;
 var init_it = __esm({
-  "node_modules/zod/v4/locales/it.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/it.js"() {
     init_util();
     error17 = () => {
       const Sizable = {
@@ -5379,7 +5379,7 @@ var init_it = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/ja.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ja.js
 function ja_default() {
   return {
     localeError: error18()
@@ -5387,7 +5387,7 @@ function ja_default() {
 }
 var error18;
 var init_ja = __esm({
-  "node_modules/zod/v4/locales/ja.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ja.js"() {
     init_util();
     error18 = () => {
       const Sizable = {
@@ -5501,7 +5501,7 @@ var init_ja = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/kh.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/kh.js
 function kh_default() {
   return {
     localeError: error19()
@@ -5509,7 +5509,7 @@ function kh_default() {
 }
 var error19;
 var init_kh = __esm({
-  "node_modules/zod/v4/locales/kh.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/kh.js"() {
     init_util();
     error19 = () => {
       const Sizable = {
@@ -5625,7 +5625,7 @@ var init_kh = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/ko.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ko.js
 function ko_default() {
   return {
     localeError: error20()
@@ -5633,7 +5633,7 @@ function ko_default() {
 }
 var error20;
 var init_ko = __esm({
-  "node_modules/zod/v4/locales/ko.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ko.js"() {
     init_util();
     error20 = () => {
       const Sizable = {
@@ -5753,7 +5753,7 @@ var init_ko = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/mk.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/mk.js
 function mk_default() {
   return {
     localeError: error21()
@@ -5761,7 +5761,7 @@ function mk_default() {
 }
 var error21;
 var init_mk = __esm({
-  "node_modules/zod/v4/locales/mk.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/mk.js"() {
     init_util();
     error21 = () => {
       const Sizable = {
@@ -5878,7 +5878,7 @@ var init_mk = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/ms.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ms.js
 function ms_default() {
   return {
     localeError: error22()
@@ -5886,7 +5886,7 @@ function ms_default() {
 }
 var error22;
 var init_ms = __esm({
-  "node_modules/zod/v4/locales/ms.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ms.js"() {
     init_util();
     error22 = () => {
       const Sizable = {
@@ -6001,7 +6001,7 @@ var init_ms = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/nl.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/nl.js
 function nl_default() {
   return {
     localeError: error23()
@@ -6009,7 +6009,7 @@ function nl_default() {
 }
 var error23;
 var init_nl = __esm({
-  "node_modules/zod/v4/locales/nl.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/nl.js"() {
     init_util();
     error23 = () => {
       const Sizable = {
@@ -6125,7 +6125,7 @@ var init_nl = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/no.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/no.js
 function no_default() {
   return {
     localeError: error24()
@@ -6133,7 +6133,7 @@ function no_default() {
 }
 var error24;
 var init_no = __esm({
-  "node_modules/zod/v4/locales/no.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/no.js"() {
     init_util();
     error24 = () => {
       const Sizable = {
@@ -6248,7 +6248,7 @@ var init_no = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/ota.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ota.js
 function ota_default() {
   return {
     localeError: error25()
@@ -6256,7 +6256,7 @@ function ota_default() {
 }
 var error25;
 var init_ota = __esm({
-  "node_modules/zod/v4/locales/ota.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ota.js"() {
     init_util();
     error25 = () => {
       const Sizable = {
@@ -6372,7 +6372,7 @@ var init_ota = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/ps.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ps.js
 function ps_default() {
   return {
     localeError: error26()
@@ -6380,7 +6380,7 @@ function ps_default() {
 }
 var error26;
 var init_ps = __esm({
-  "node_modules/zod/v4/locales/ps.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ps.js"() {
     init_util();
     error26 = () => {
       const Sizable = {
@@ -6501,7 +6501,7 @@ var init_ps = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/pl.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/pl.js
 function pl_default() {
   return {
     localeError: error27()
@@ -6509,7 +6509,7 @@ function pl_default() {
 }
 var error27;
 var init_pl = __esm({
-  "node_modules/zod/v4/locales/pl.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/pl.js"() {
     init_util();
     error27 = () => {
       const Sizable = {
@@ -6625,7 +6625,7 @@ var init_pl = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/pt.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/pt.js
 function pt_default() {
   return {
     localeError: error28()
@@ -6633,7 +6633,7 @@ function pt_default() {
 }
 var error28;
 var init_pt = __esm({
-  "node_modules/zod/v4/locales/pt.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/pt.js"() {
     init_util();
     error28 = () => {
       const Sizable = {
@@ -6748,7 +6748,7 @@ var init_pt = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/ru.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ru.js
 function getRussianPlural(count, one, few, many) {
   const absCount = Math.abs(count);
   const lastDigit = absCount % 10;
@@ -6771,7 +6771,7 @@ function ru_default() {
 }
 var error29;
 var init_ru = __esm({
-  "node_modules/zod/v4/locales/ru.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ru.js"() {
     init_util();
     error29 = () => {
       const Sizable = {
@@ -6919,7 +6919,7 @@ var init_ru = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/sl.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/sl.js
 function sl_default() {
   return {
     localeError: error30()
@@ -6927,7 +6927,7 @@ function sl_default() {
 }
 var error30;
 var init_sl = __esm({
-  "node_modules/zod/v4/locales/sl.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/sl.js"() {
     init_util();
     error30 = () => {
       const Sizable = {
@@ -7043,7 +7043,7 @@ var init_sl = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/sv.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/sv.js
 function sv_default() {
   return {
     localeError: error31()
@@ -7051,7 +7051,7 @@ function sv_default() {
 }
 var error31;
 var init_sv = __esm({
-  "node_modules/zod/v4/locales/sv.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/sv.js"() {
     init_util();
     error31 = () => {
       const Sizable = {
@@ -7168,7 +7168,7 @@ var init_sv = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/ta.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ta.js
 function ta_default() {
   return {
     localeError: error32()
@@ -7176,7 +7176,7 @@ function ta_default() {
 }
 var error32;
 var init_ta = __esm({
-  "node_modules/zod/v4/locales/ta.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ta.js"() {
     init_util();
     error32 = () => {
       const Sizable = {
@@ -7292,7 +7292,7 @@ var init_ta = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/th.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/th.js
 function th_default() {
   return {
     localeError: error33()
@@ -7300,7 +7300,7 @@ function th_default() {
 }
 var error33;
 var init_th = __esm({
-  "node_modules/zod/v4/locales/th.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/th.js"() {
     init_util();
     error33 = () => {
       const Sizable = {
@@ -7416,7 +7416,7 @@ var init_th = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/tr.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/tr.js
 function tr_default() {
   return {
     localeError: error34()
@@ -7424,7 +7424,7 @@ function tr_default() {
 }
 var parsedType3, error34;
 var init_tr = __esm({
-  "node_modules/zod/v4/locales/tr.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/tr.js"() {
     init_util();
     parsedType3 = (data) => {
       const t = typeof data;
@@ -7538,7 +7538,7 @@ var init_tr = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/ua.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ua.js
 function ua_default() {
   return {
     localeError: error35()
@@ -7546,7 +7546,7 @@ function ua_default() {
 }
 var error35;
 var init_ua = __esm({
-  "node_modules/zod/v4/locales/ua.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ua.js"() {
     init_util();
     error35 = () => {
       const Sizable = {
@@ -7662,7 +7662,7 @@ var init_ua = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/ur.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ur.js
 function ur_default() {
   return {
     localeError: error36()
@@ -7670,7 +7670,7 @@ function ur_default() {
 }
 var error36;
 var init_ur = __esm({
-  "node_modules/zod/v4/locales/ur.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/ur.js"() {
     init_util();
     error36 = () => {
       const Sizable = {
@@ -7786,7 +7786,7 @@ var init_ur = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/vi.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/vi.js
 function vi_default() {
   return {
     localeError: error37()
@@ -7794,7 +7794,7 @@ function vi_default() {
 }
 var error37;
 var init_vi = __esm({
-  "node_modules/zod/v4/locales/vi.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/vi.js"() {
     init_util();
     error37 = () => {
       const Sizable = {
@@ -7909,7 +7909,7 @@ var init_vi = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/zh-CN.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/zh-CN.js
 function zh_CN_default() {
   return {
     localeError: error38()
@@ -7917,7 +7917,7 @@ function zh_CN_default() {
 }
 var error38;
 var init_zh_CN = __esm({
-  "node_modules/zod/v4/locales/zh-CN.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/zh-CN.js"() {
     init_util();
     error38 = () => {
       const Sizable = {
@@ -8032,7 +8032,7 @@ var init_zh_CN = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/zh-TW.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/zh-TW.js
 function zh_TW_default() {
   return {
     localeError: error39()
@@ -8040,7 +8040,7 @@ function zh_TW_default() {
 }
 var error39;
 var init_zh_TW = __esm({
-  "node_modules/zod/v4/locales/zh-TW.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/zh-TW.js"() {
     init_util();
     error39 = () => {
       const Sizable = {
@@ -8156,7 +8156,7 @@ var init_zh_TW = __esm({
   }
 });
 
-// node_modules/zod/v4/locales/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/index.js
 var locales_exports = {};
 __export(locales_exports, {
   ar: () => ar_default,
@@ -8200,7 +8200,7 @@ __export(locales_exports, {
   zhTW: () => zh_TW_default
 });
 var init_locales = __esm({
-  "node_modules/zod/v4/locales/index.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/locales/index.js"() {
     init_ar();
     init_az();
     init_be();
@@ -8243,13 +8243,13 @@ var init_locales = __esm({
   }
 });
 
-// node_modules/zod/v4/core/registries.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/registries.js
 function registry() {
   return new $ZodRegistry();
 }
 var $output, $input, $ZodRegistry, globalRegistry;
 var init_registries = __esm({
-  "node_modules/zod/v4/core/registries.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/registries.js"() {
     $output = Symbol("ZodOutput");
     $input = Symbol("ZodInput");
     $ZodRegistry = class {
@@ -8298,7 +8298,7 @@ var init_registries = __esm({
   }
 });
 
-// node_modules/zod/v4/core/api.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/api.js
 function _string(Class2, params) {
   return new Class2({
     type: "string",
@@ -9150,7 +9150,7 @@ function _stringFormat(Class2, format, fnOrRegex, _params = {}) {
 }
 var TimePrecision;
 var init_api = __esm({
-  "node_modules/zod/v4/core/api.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/api.js"() {
     init_checks();
     init_schemas();
     init_util();
@@ -9164,7 +9164,7 @@ var init_api = __esm({
   }
 });
 
-// node_modules/zod/v4/core/function.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/function.js
 function _function(params) {
   return new $ZodFunction({
     type: "function",
@@ -9174,7 +9174,7 @@ function _function(params) {
 }
 var $ZodFunction;
 var init_function = __esm({
-  "node_modules/zod/v4/core/function.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/function.js"() {
     init_api();
     init_parse();
     init_schemas();
@@ -9243,7 +9243,7 @@ var init_function = __esm({
   }
 });
 
-// node_modules/zod/v4/core/to-json-schema.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/to-json-schema.js
 function toJSONSchema(input, _params) {
   if (input instanceof $ZodRegistry) {
     const gen2 = new JSONSchemaGenerator(_params);
@@ -9378,7 +9378,7 @@ function isTransforming(_schema, _ctx) {
 }
 var JSONSchemaGenerator;
 var init_to_json_schema = __esm({
-  "node_modules/zod/v4/core/to-json-schema.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/to-json-schema.js"() {
     init_registries();
     init_util();
     JSONSchemaGenerator = class {
@@ -10017,14 +10017,14 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
 });
 
-// node_modules/zod/v4/core/json-schema.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/json-schema.js
 var json_schema_exports = {};
 var init_json_schema = __esm({
-  "node_modules/zod/v4/core/json-schema.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/json-schema.js"() {
   }
 });
 
-// node_modules/zod/v4/core/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/index.js
 var core_exports2 = {};
 __export(core_exports2, {
   $ZodAny: () => $ZodAny,
@@ -10268,7 +10268,7 @@ __export(core_exports2, {
   version: () => version
 });
 var init_core2 = __esm({
-  "node_modules/zod/v4/core/index.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/core/index.js"() {
     init_core();
     init_parse();
     init_errors();
@@ -10287,14 +10287,14 @@ var init_core2 = __esm({
   }
 });
 
-// node_modules/zod/v4/classic/checks.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/checks.js
 var init_checks2 = __esm({
-  "node_modules/zod/v4/classic/checks.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/checks.js"() {
     init_core2();
   }
 });
 
-// node_modules/zod/v4/classic/iso.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/iso.js
 var iso_exports2 = {};
 __export(iso_exports2, {
   ZodISODate: () => ZodISODate,
@@ -10320,7 +10320,7 @@ function duration2(params) {
 }
 var ZodISODateTime, ZodISODate, ZodISOTime, ZodISODuration;
 var init_iso = __esm({
-  "node_modules/zod/v4/classic/iso.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/iso.js"() {
     init_core2();
     init_schemas2();
     ZodISODateTime = /* @__PURE__ */ $constructor("ZodISODateTime", (inst, def) => {
@@ -10342,10 +10342,10 @@ var init_iso = __esm({
   }
 });
 
-// node_modules/zod/v4/classic/errors.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/errors.js
 var initializer2, ZodError2, ZodRealError;
 var init_errors2 = __esm({
-  "node_modules/zod/v4/classic/errors.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/errors.js"() {
     init_core2();
     init_core2();
     initializer2 = (inst, issues) => {
@@ -10383,10 +10383,10 @@ var init_errors2 = __esm({
   }
 });
 
-// node_modules/zod/v4/classic/parse.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/parse.js
 var parse2, parseAsync2, safeParse3, safeParseAsync3;
 var init_parse2 = __esm({
-  "node_modules/zod/v4/classic/parse.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/parse.js"() {
     init_core2();
     init_errors2();
     parse2 = /* @__PURE__ */ _parse(ZodRealError);
@@ -10396,7 +10396,7 @@ var init_parse2 = __esm({
   }
 });
 
-// node_modules/zod/v4/classic/schemas.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/schemas.js
 function string2(params) {
   return _string(ZodString2, params);
 }
@@ -10805,7 +10805,7 @@ function preprocess(fn, schema) {
 }
 var ZodType2, _ZodString, ZodString2, ZodStringFormat, ZodEmail, ZodGUID, ZodUUID, ZodURL, ZodEmoji, ZodNanoID, ZodCUID, ZodCUID2, ZodULID, ZodXID, ZodKSUID, ZodIPv4, ZodIPv6, ZodCIDRv4, ZodCIDRv6, ZodBase64, ZodBase64URL, ZodE164, ZodJWT, ZodCustomStringFormat, ZodNumber2, ZodNumberFormat, ZodBoolean2, ZodBigInt2, ZodBigIntFormat, ZodSymbol2, ZodUndefined2, ZodNull2, ZodAny2, ZodUnknown2, ZodNever2, ZodVoid2, ZodDate2, ZodArray2, ZodObject2, ZodUnion2, ZodDiscriminatedUnion2, ZodIntersection2, ZodTuple2, ZodRecord2, ZodMap2, ZodSet2, ZodEnum2, ZodLiteral2, ZodFile, ZodTransform, ZodOptional2, ZodNullable2, ZodDefault2, ZodPrefault, ZodNonOptional, ZodSuccess, ZodCatch2, ZodNaN2, ZodPipe, ZodReadonly2, ZodTemplateLiteral, ZodLazy2, ZodPromise2, ZodCustom, stringbool;
 var init_schemas2 = __esm({
-  "node_modules/zod/v4/classic/schemas.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/schemas.js"() {
     init_core2();
     init_core2();
     init_checks2();
@@ -11343,7 +11343,7 @@ var init_schemas2 = __esm({
   }
 });
 
-// node_modules/zod/v4/classic/compat.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/compat.js
 function setErrorMap2(map2) {
   config({
     customError: map2
@@ -11354,7 +11354,7 @@ function getErrorMap2() {
 }
 var ZodIssueCode2;
 var init_compat = __esm({
-  "node_modules/zod/v4/classic/compat.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/compat.js"() {
     init_core2();
     ZodIssueCode2 = {
       invalid_type: "invalid_type",
@@ -11372,7 +11372,7 @@ var init_compat = __esm({
   }
 });
 
-// node_modules/zod/v4/classic/coerce.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/coerce.js
 var coerce_exports2 = {};
 __export(coerce_exports2, {
   bigint: () => bigint3,
@@ -11397,13 +11397,13 @@ function date4(params) {
   return _coercedDate(ZodDate2, params);
 }
 var init_coerce = __esm({
-  "node_modules/zod/v4/classic/coerce.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/coerce.js"() {
     init_core2();
     init_schemas2();
   }
 });
 
-// node_modules/zod/v4/classic/external.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/external.js
 var external_exports2 = {};
 __export(external_exports2, {
   $brand: () => $brand,
@@ -11615,7 +11615,7 @@ __export(external_exports2, {
   xid: () => xid2
 });
 var init_external = __esm({
-  "node_modules/zod/v4/classic/external.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/external.js"() {
     init_core2();
     init_schemas2();
     init_checks2();
@@ -11633,24 +11633,24 @@ var init_external = __esm({
   }
 });
 
-// node_modules/zod/v4/classic/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/index.js
 var init_classic = __esm({
-  "node_modules/zod/v4/classic/index.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/classic/index.js"() {
     init_external();
     init_external();
   }
 });
 
-// node_modules/zod/v4/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/index.js
 var init_v4 = __esm({
-  "node_modules/zod/v4/index.js"() {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/index.js"() {
     init_classic();
   }
 });
 
-// node_modules/ajv/dist/compile/codegen/code.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/codegen/code.js
 var require_code = __commonJS({
-  "node_modules/ajv/dist/compile/codegen/code.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/codegen/code.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.regexpCode = exports.getEsmExportName = exports.getProperty = exports.safeStringify = exports.stringify = exports.strConcat = exports.addCodeArg = exports.str = exports._ = exports.nil = exports._Code = exports.Name = exports.IDENTIFIER = exports._CodeOrName = void 0;
@@ -11802,9 +11802,9 @@ var require_code = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/codegen/scope.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/codegen/scope.js
 var require_scope = __commonJS({
-  "node_modules/ajv/dist/compile/codegen/scope.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/codegen/scope.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ValueScope = exports.ValueScopeName = exports.Scope = exports.varKinds = exports.UsedValueState = void 0;
@@ -11947,9 +11947,9 @@ var require_scope = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/codegen/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/codegen/index.js
 var require_codegen = __commonJS({
-  "node_modules/ajv/dist/compile/codegen/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/codegen/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.or = exports.and = exports.not = exports.CodeGen = exports.operators = exports.varKinds = exports.ValueScopeName = exports.ValueScope = exports.Scope = exports.Name = exports.regexpCode = exports.stringify = exports.getProperty = exports.nil = exports.strConcat = exports.str = exports._ = void 0;
@@ -12667,9 +12667,9 @@ var require_codegen = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/util.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/util.js
 var require_util = __commonJS({
-  "node_modules/ajv/dist/compile/util.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/util.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.checkStrictMode = exports.getErrorPath = exports.Type = exports.useFunc = exports.setEvaluated = exports.evaluatedPropsToName = exports.mergeEvaluated = exports.eachItem = exports.unescapeJsonPointer = exports.escapeJsonPointer = exports.escapeFragment = exports.unescapeFragment = exports.schemaRefOrVal = exports.schemaHasRulesButRef = exports.schemaHasRules = exports.checkUnknownRules = exports.alwaysValidSchema = exports.toHash = void 0;
@@ -12834,9 +12834,9 @@ var require_util = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/names.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/names.js
 var require_names = __commonJS({
-  "node_modules/ajv/dist/compile/names.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/names.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -12873,9 +12873,9 @@ var require_names = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/errors.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/errors.js
 var require_errors = __commonJS({
-  "node_modules/ajv/dist/compile/errors.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/errors.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.extendErrors = exports.resetErrorsCount = exports.reportExtraError = exports.reportError = exports.keyword$DataError = exports.keywordError = void 0;
@@ -12995,9 +12995,9 @@ var require_errors = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/boolSchema.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/boolSchema.js
 var require_boolSchema = __commonJS({
-  "node_modules/ajv/dist/compile/validate/boolSchema.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/boolSchema.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.boolOrEmptySchema = exports.topBoolOrEmptySchema = void 0;
@@ -13046,9 +13046,9 @@ var require_boolSchema = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/rules.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/rules.js
 var require_rules = __commonJS({
-  "node_modules/ajv/dist/compile/rules.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/rules.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getRules = exports.isJSONType = void 0;
@@ -13077,9 +13077,9 @@ var require_rules = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/applicability.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/applicability.js
 var require_applicability = __commonJS({
-  "node_modules/ajv/dist/compile/validate/applicability.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/applicability.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.shouldUseRule = exports.shouldUseGroup = exports.schemaHasRulesForType = void 0;
@@ -13100,9 +13100,9 @@ var require_applicability = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/dataType.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/dataType.js
 var require_dataType = __commonJS({
-  "node_modules/ajv/dist/compile/validate/dataType.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/dataType.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.reportTypeError = exports.checkDataTypes = exports.checkDataType = exports.coerceAndCheckDataType = exports.getJSONTypes = exports.getSchemaTypes = exports.DataType = void 0;
@@ -13284,9 +13284,9 @@ var require_dataType = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/defaults.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/defaults.js
 var require_defaults = __commonJS({
-  "node_modules/ajv/dist/compile/validate/defaults.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/defaults.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.assignDefaults = void 0;
@@ -13321,9 +13321,9 @@ var require_defaults = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/code.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/code.js
 var require_code2 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/code.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/code.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateUnion = exports.validateArray = exports.usePattern = exports.callValidateCode = exports.schemaProperties = exports.allSchemaProperties = exports.noPropertyInData = exports.propertyInData = exports.isOwnProperty = exports.hasPropFunc = exports.reportMissingProp = exports.checkMissingProp = exports.checkReportMissingProp = void 0;
@@ -13454,9 +13454,9 @@ var require_code2 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/keyword.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/keyword.js
 var require_keyword = __commonJS({
-  "node_modules/ajv/dist/compile/validate/keyword.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/keyword.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateKeywordUsage = exports.validSchemaType = exports.funcKeywordCode = exports.macroKeywordCode = void 0;
@@ -13572,9 +13572,9 @@ var require_keyword = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/subschema.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/subschema.js
 var require_subschema = __commonJS({
-  "node_modules/ajv/dist/compile/validate/subschema.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/subschema.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.extendSubschemaMode = exports.extendSubschemaData = exports.getSubschema = void 0;
@@ -13655,9 +13655,9 @@ var require_subschema = __commonJS({
   }
 });
 
-// node_modules/fast-deep-equal/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-deep-equal/index.js
 var require_fast_deep_equal = __commonJS({
-  "node_modules/fast-deep-equal/index.js"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-deep-equal/index.js"(exports, module) {
     "use strict";
     module.exports = function equal(a, b) {
       if (a === b) return true;
@@ -13690,9 +13690,9 @@ var require_fast_deep_equal = __commonJS({
   }
 });
 
-// node_modules/json-schema-traverse/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/json-schema-traverse/index.js
 var require_json_schema_traverse = __commonJS({
-  "node_modules/json-schema-traverse/index.js"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/json-schema-traverse/index.js"(exports, module) {
     "use strict";
     var traverse = module.exports = function(schema, opts, cb) {
       if (typeof opts == "function") {
@@ -13778,9 +13778,9 @@ var require_json_schema_traverse = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/resolve.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/resolve.js
 var require_resolve = __commonJS({
-  "node_modules/ajv/dist/compile/resolve.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/resolve.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getSchemaRefs = exports.resolveUrl = exports.normalizeId = exports._getFullPath = exports.getFullPath = exports.inlineRef = void 0;
@@ -13934,9 +13934,9 @@ var require_resolve = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/index.js
 var require_validate = __commonJS({
-  "node_modules/ajv/dist/compile/validate/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/validate/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getData = exports.KeywordCxt = exports.validateFunctionCode = void 0;
@@ -14442,9 +14442,9 @@ var require_validate = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/runtime/validation_error.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/validation_error.js
 var require_validation_error = __commonJS({
-  "node_modules/ajv/dist/runtime/validation_error.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/validation_error.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var ValidationError = class extends Error {
@@ -14458,9 +14458,9 @@ var require_validation_error = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/ref_error.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/ref_error.js
 var require_ref_error = __commonJS({
-  "node_modules/ajv/dist/compile/ref_error.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/ref_error.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var resolve_1 = require_resolve();
@@ -14475,9 +14475,9 @@ var require_ref_error = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/index.js
 var require_compile = __commonJS({
-  "node_modules/ajv/dist/compile/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/compile/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.resolveSchema = exports.getCompilingSchema = exports.resolveRef = exports.compileSchema = exports.SchemaEnv = void 0;
@@ -14699,9 +14699,9 @@ var require_compile = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/refs/data.json
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/refs/data.json
 var require_data = __commonJS({
-  "node_modules/ajv/dist/refs/data.json"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/refs/data.json"(exports, module) {
     module.exports = {
       $id: "https://raw.githubusercontent.com/ajv-validator/ajv/master/lib/refs/data.json#",
       description: "Meta-schema for $data reference (JSON AnySchema extension proposal)",
@@ -14718,9 +14718,9 @@ var require_data = __commonJS({
   }
 });
 
-// node_modules/fast-uri/lib/utils.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-uri/lib/utils.js
 var require_utils = __commonJS({
-  "node_modules/fast-uri/lib/utils.js"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-uri/lib/utils.js"(exports, module) {
     "use strict";
     var isUUID = RegExp.prototype.test.bind(/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/iu);
     var isIPv4 = RegExp.prototype.test.bind(/^(?:(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)$/u);
@@ -15252,9 +15252,9 @@ var require_utils = __commonJS({
   }
 });
 
-// node_modules/fast-uri/lib/schemes.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-uri/lib/schemes.js
 var require_schemes = __commonJS({
-  "node_modules/fast-uri/lib/schemes.js"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-uri/lib/schemes.js"(exports, module) {
     "use strict";
     var { isUUID } = require_utils();
     var URN_REG = /^([\da-z][\d\-a-z]{0,31}):((?:[\w!$'()*+,\-./:;=@]|%[\da-f]{2})+)$/iu;
@@ -15463,9 +15463,9 @@ var require_schemes = __commonJS({
   }
 });
 
-// node_modules/fast-uri/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-uri/index.js
 var require_fast_uri = __commonJS({
-  "node_modules/fast-uri/index.js"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/fast-uri/index.js"(exports, module) {
     "use strict";
     var { normalizeIPv6, removeDotSegments, removeDotSegmentsRelative, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, serializePathEncoding, normalizeQueryFragmentEncoding, encodeQuery, encodeFragment, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils();
     var { SCHEMES, getSchemeHandler } = require_schemes();
@@ -15893,9 +15893,9 @@ var require_fast_uri = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/runtime/uri.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/uri.js
 var require_uri = __commonJS({
-  "node_modules/ajv/dist/runtime/uri.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/uri.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var uri = require_fast_uri();
@@ -15904,9 +15904,9 @@ var require_uri = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/core.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/core.js
 var require_core = __commonJS({
-  "node_modules/ajv/dist/core.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/core.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = void 0;
@@ -16515,9 +16515,9 @@ var require_core = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/core/id.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/core/id.js
 var require_id = __commonJS({
-  "node_modules/ajv/dist/vocabularies/core/id.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/core/id.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var def = {
@@ -16530,9 +16530,9 @@ var require_id = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/core/ref.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/core/ref.js
 var require_ref = __commonJS({
-  "node_modules/ajv/dist/vocabularies/core/ref.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/core/ref.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.callRef = exports.getValidate = void 0;
@@ -16652,9 +16652,9 @@ var require_ref = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/core/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/core/index.js
 var require_core2 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/core/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/core/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var id_1 = require_id();
@@ -16673,9 +16673,9 @@ var require_core2 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/limitNumber.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitNumber.js
 var require_limitNumber = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/limitNumber.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitNumber.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -16705,9 +16705,9 @@ var require_limitNumber = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/multipleOf.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/multipleOf.js
 var require_multipleOf = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/multipleOf.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/multipleOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -16733,9 +16733,9 @@ var require_multipleOf = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/runtime/ucs2length.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/ucs2length.js
 var require_ucs2length = __commonJS({
-  "node_modules/ajv/dist/runtime/ucs2length.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/ucs2length.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     function ucs2length(str2) {
@@ -16759,9 +16759,9 @@ var require_ucs2length = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/limitLength.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitLength.js
 var require_limitLength = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/limitLength.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitLength.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -16791,9 +16791,9 @@ var require_limitLength = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/pattern.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/pattern.js
 var require_pattern = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/pattern.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/pattern.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -16828,9 +16828,9 @@ var require_pattern = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/limitProperties.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitProperties.js
 var require_limitProperties = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/limitProperties.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -16857,9 +16857,9 @@ var require_limitProperties = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/required.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/required.js
 var require_required = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/required.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/required.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -16939,9 +16939,9 @@ var require_required = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/limitItems.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitItems.js
 var require_limitItems = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/limitItems.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/limitItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -16968,9 +16968,9 @@ var require_limitItems = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/runtime/equal.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/equal.js
 var require_equal = __commonJS({
-  "node_modules/ajv/dist/runtime/equal.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/runtime/equal.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var equal = require_fast_deep_equal();
@@ -16979,9 +16979,9 @@ var require_equal = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/uniqueItems.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/uniqueItems.js
 var require_uniqueItems = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/uniqueItems.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/uniqueItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var dataType_1 = require_dataType();
@@ -17046,9 +17046,9 @@ var require_uniqueItems = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/const.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/const.js
 var require_const = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/const.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/const.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -17075,9 +17075,9 @@ var require_const = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/enum.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/enum.js
 var require_enum = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/enum.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/enum.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -17124,9 +17124,9 @@ var require_enum = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/index.js
 var require_validation = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/validation/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var limitNumber_1 = require_limitNumber();
@@ -17162,9 +17162,9 @@ var require_validation = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/additionalItems.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/additionalItems.js
 var require_additionalItems = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/additionalItems.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/additionalItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateAdditionalItems = void 0;
@@ -17215,9 +17215,9 @@ var require_additionalItems = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/items.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/items.js
 var require_items = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/items.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/items.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateTuple = void 0;
@@ -17272,9 +17272,9 @@ var require_items = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/prefixItems.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/prefixItems.js
 var require_prefixItems = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/prefixItems.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/prefixItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var items_1 = require_items();
@@ -17289,9 +17289,9 @@ var require_prefixItems = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/items2020.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/items2020.js
 var require_items2020 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/items2020.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/items2020.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -17324,9 +17324,9 @@ var require_items2020 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/contains.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/contains.js
 var require_contains = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/contains.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/contains.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -17418,9 +17418,9 @@ var require_contains = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/dependencies.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/dependencies.js
 var require_dependencies = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/dependencies.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/dependencies.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateSchemaDeps = exports.validatePropertyDeps = exports.error = void 0;
@@ -17512,9 +17512,9 @@ var require_dependencies = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/propertyNames.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/propertyNames.js
 var require_propertyNames = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/propertyNames.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/propertyNames.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -17555,9 +17555,9 @@ var require_propertyNames = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js
 var require_additionalProperties = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -17661,9 +17661,9 @@ var require_additionalProperties = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/properties.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/properties.js
 var require_properties = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/properties.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/properties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var validate_1 = require_validate();
@@ -17719,9 +17719,9 @@ var require_properties = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/patternProperties.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/patternProperties.js
 var require_patternProperties = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/patternProperties.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/patternProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -17793,9 +17793,9 @@ var require_patternProperties = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/not.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/not.js
 var require_not = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/not.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/not.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -17824,9 +17824,9 @@ var require_not = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/anyOf.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/anyOf.js
 var require_anyOf = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/anyOf.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/anyOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -17841,9 +17841,9 @@ var require_anyOf = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/oneOf.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/oneOf.js
 var require_oneOf = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/oneOf.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/oneOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -17899,9 +17899,9 @@ var require_oneOf = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/allOf.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/allOf.js
 var require_allOf = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/allOf.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/allOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -17926,9 +17926,9 @@ var require_allOf = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/if.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/if.js
 var require_if = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/if.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/if.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -17995,9 +17995,9 @@ var require_if = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/thenElse.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/thenElse.js
 var require_thenElse = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/thenElse.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/thenElse.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -18013,9 +18013,9 @@ var require_thenElse = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/index.js
 var require_applicator = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/applicator/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var additionalItems_1 = require_additionalItems();
@@ -18061,9 +18061,9 @@ var require_applicator = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/format/format.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/format/format.js
 var require_format = __commonJS({
-  "node_modules/ajv/dist/vocabularies/format/format.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/format/format.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -18151,9 +18151,9 @@ var require_format = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/format/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/format/index.js
 var require_format2 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/format/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/format/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var format_1 = require_format();
@@ -18162,9 +18162,9 @@ var require_format2 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/metadata.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/metadata.js
 var require_metadata = __commonJS({
-  "node_modules/ajv/dist/vocabularies/metadata.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/metadata.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.contentVocabulary = exports.metadataVocabulary = void 0;
@@ -18185,9 +18185,9 @@ var require_metadata = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/draft7.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/draft7.js
 var require_draft7 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/draft7.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/draft7.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var core_1 = require_core2();
@@ -18207,9 +18207,9 @@ var require_draft7 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/discriminator/types.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/discriminator/types.js
 var require_types = __commonJS({
-  "node_modules/ajv/dist/vocabularies/discriminator/types.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/discriminator/types.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.DiscrError = void 0;
@@ -18221,9 +18221,9 @@ var require_types = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/discriminator/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/discriminator/index.js
 var require_discriminator = __commonJS({
-  "node_modules/ajv/dist/vocabularies/discriminator/index.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/vocabularies/discriminator/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -18326,9 +18326,9 @@ var require_discriminator = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/refs/json-schema-draft-07.json
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/refs/json-schema-draft-07.json
 var require_json_schema_draft_07 = __commonJS({
-  "node_modules/ajv/dist/refs/json-schema-draft-07.json"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/refs/json-schema-draft-07.json"(exports, module) {
     module.exports = {
       $schema: "http://json-schema.org/draft-07/schema#",
       $id: "http://json-schema.org/draft-07/schema#",
@@ -18483,9 +18483,9 @@ var require_json_schema_draft_07 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/ajv.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/ajv.js
 var require_ajv = __commonJS({
-  "node_modules/ajv/dist/ajv.js"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv/dist/ajv.js"(exports, module) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.MissingRefError = exports.ValidationError = exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = exports.Ajv = void 0;
@@ -18553,9 +18553,9 @@ var require_ajv = __commonJS({
   }
 });
 
-// node_modules/ajv-formats/dist/formats.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv-formats/dist/formats.js
 var require_formats = __commonJS({
-  "node_modules/ajv-formats/dist/formats.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv-formats/dist/formats.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.formatNames = exports.fastFormats = exports.fullFormats = void 0;
@@ -18756,9 +18756,9 @@ var require_formats = __commonJS({
   }
 });
 
-// node_modules/ajv-formats/dist/limit.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv-formats/dist/limit.js
 var require_limit = __commonJS({
-  "node_modules/ajv-formats/dist/limit.js"(exports) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv-formats/dist/limit.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.formatLimitDefinition = void 0;
@@ -18828,9 +18828,9 @@ var require_limit = __commonJS({
   }
 });
 
-// node_modules/ajv-formats/dist/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv-formats/dist/index.js
 var require_dist = __commonJS({
-  "node_modules/ajv-formats/dist/index.js"(exports, module) {
+  "../../../.gemini/antigravity/scratch/fieldwork/node_modules/ajv-formats/dist/index.js"(exports, module) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var formats_1 = require_formats();
@@ -18877,7 +18877,7 @@ import * as path9 from "node:path";
 // src/constants.ts
 var BRAND = "tinking";
 var BRAND_DISPLAY = "Tinking";
-var VERSION = "0.36.4";
+var VERSION = "0.36.5";
 var APP_URI = `ui://${BRAND}/canvas.html`;
 var CARD_COLORS = [
   "paper",
@@ -19765,6 +19765,16 @@ var COMMANDS = [
     hint: "Save to record a voice note with waveform & transcript, or paste an audio link.",
     skeleton: "/voice |",
     example: "/voice  (Save to record)"
+  },
+  {
+    name: "video",
+    aliases: ["cam", "camera"],
+    kind: "rich",
+    primary: true,
+    summary: "Record a video or attach video",
+    hint: "Save to record a video from your camera, or paste a video link.",
+    skeleton: "/video |",
+    example: "/video  (Save to record)"
   },
   {
     name: "sketch",
@@ -33514,7 +33524,7 @@ import * as crypto from "node:crypto";
 import * as fs3 from "node:fs";
 import * as path3 from "node:path";
 
-// node_modules/zod/v3/external.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/external.js
 var external_exports = {};
 __export(external_exports, {
   BRAND: () => BRAND2,
@@ -33626,7 +33636,7 @@ __export(external_exports, {
   void: () => voidType
 });
 
-// node_modules/zod/v3/helpers/util.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/helpers/util.js
 var util;
 (function(util2) {
   util2.assertEqual = (_2) => {
@@ -33760,7 +33770,7 @@ var getParsedType = (data) => {
   }
 };
 
-// node_modules/zod/v3/ZodError.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/ZodError.js
 var ZodIssueCode = util.arrayToEnum([
   "invalid_type",
   "invalid_literal",
@@ -33878,7 +33888,7 @@ ZodError.create = (issues) => {
   return error40;
 };
 
-// node_modules/zod/v3/locales/en.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/locales/en.js
 var errorMap = (issue2, _ctx) => {
   let message;
   switch (issue2.code) {
@@ -33981,7 +33991,7 @@ var errorMap = (issue2, _ctx) => {
 };
 var en_default = errorMap;
 
-// node_modules/zod/v3/errors.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/errors.js
 var overrideErrorMap = en_default;
 function setErrorMap(map2) {
   overrideErrorMap = map2;
@@ -33990,7 +34000,7 @@ function getErrorMap() {
   return overrideErrorMap;
 }
 
-// node_modules/zod/v3/helpers/parseUtil.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
   const { data, path: path10, errorMaps, issueData } = params;
   const fullPath = [...path10, ...issueData.path || []];
@@ -34100,14 +34110,14 @@ var isDirty = (x) => x.status === "dirty";
 var isValid = (x) => x.status === "valid";
 var isAsync = (x) => typeof Promise !== "undefined" && x instanceof Promise;
 
-// node_modules/zod/v3/helpers/errorUtil.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/helpers/errorUtil.js
 var errorUtil;
 (function(errorUtil2) {
   errorUtil2.errToObj = (message) => typeof message === "string" ? { message } : message || {};
   errorUtil2.toString = (message) => typeof message === "string" ? message : message?.message;
 })(errorUtil || (errorUtil = {}));
 
-// node_modules/zod/v3/types.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
   constructor(parent, value, path10, key) {
     this._cachedPath = [];
@@ -37555,13 +37565,13 @@ var coerce = {
 };
 var NEVER = INVALID;
 
-// node_modules/zod/v4/mini/external.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/mini/external.js
 init_core2();
 
-// node_modules/zod/v4/mini/parse.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/mini/parse.js
 init_core2();
 
-// node_modules/zod/v4/mini/schemas.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/mini/schemas.js
 init_core2();
 init_core2();
 var ZodMiniType = /* @__PURE__ */ $constructor("ZodMiniType", (inst, def) => {
@@ -37609,11 +37619,11 @@ function object(shape, params) {
   return new ZodMiniObject(def);
 }
 
-// node_modules/zod/v4/mini/external.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod/v4/mini/external.js
 init_core2();
 init_locales();
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
 function isZ4Schema(s) {
   const schema = s;
   return !!schema._zod;
@@ -37773,7 +37783,7 @@ function getLiteralValue(schema) {
   return void 0;
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/types.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/types.js
 init_v4();
 var LATEST_PROTOCOL_VERSION = "2025-11-25";
 var SUPPORTED_PROTOCOL_VERSIONS = [LATEST_PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
@@ -39305,12 +39315,12 @@ var UrlElicitationRequiredError = class extends McpError {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/interfaces.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/interfaces.js
 function isTerminal(status) {
   return status === "completed" || status === "failed" || status === "cancelled";
 }
 
-// node_modules/zod-to-json-schema/dist/esm/Options.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/Options.js
 var ignoreOverride = Symbol("Let zodToJsonSchema decide on which parser to use");
 var defaultOptions = {
   name: void 0,
@@ -39344,7 +39354,7 @@ var getDefaultOptions = (options) => typeof options === "string" ? {
   ...options
 };
 
-// node_modules/zod-to-json-schema/dist/esm/Refs.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/Refs.js
 var getRefs = (options) => {
   const _options = getDefaultOptions(options);
   const currentPath = _options.name !== void 0 ? [..._options.basePath, _options.definitionPath, _options.name] : _options.basePath;
@@ -39365,7 +39375,7 @@ var getRefs = (options) => {
   };
 };
 
-// node_modules/zod-to-json-schema/dist/esm/errorMessages.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/errorMessages.js
 function addErrorMessage(res, key, errorMessage, refs) {
   if (!refs?.errorMessages)
     return;
@@ -39381,7 +39391,7 @@ function setResponseValueAndErrors(res, key, value, errorMessage, refs) {
   addErrorMessage(res, key, errorMessage, refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/getRelativePath.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/getRelativePath.js
 var getRelativePath = (pathA, pathB) => {
   let i = 0;
   for (; i < pathA.length && i < pathB.length; i++) {
@@ -39391,7 +39401,7 @@ var getRelativePath = (pathA, pathB) => {
   return [(pathA.length - i).toString(), ...pathB.slice(i)].join("/");
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/any.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/any.js
 function parseAnyDef(refs) {
   if (refs.target !== "openAi") {
     return {};
@@ -39407,7 +39417,7 @@ function parseAnyDef(refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/array.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/array.js
 function parseArrayDef(def, refs) {
   const res = {
     type: "array"
@@ -39431,7 +39441,7 @@ function parseArrayDef(def, refs) {
   return res;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/bigint.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/bigint.js
 function parseBigintDef(def, refs) {
   const res = {
     type: "integer",
@@ -39477,24 +39487,24 @@ function parseBigintDef(def, refs) {
   return res;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/boolean.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/boolean.js
 function parseBooleanDef() {
   return {
     type: "boolean"
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/branded.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/branded.js
 function parseBrandedDef(_def, refs) {
   return parseDef(_def.type._def, refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/catch.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/catch.js
 var parseCatchDef = (def, refs) => {
   return parseDef(def.innerType._def, refs);
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/date.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/date.js
 function parseDateDef(def, refs, overrideDateStrategy) {
   const strategy = overrideDateStrategy ?? refs.dateStrategy;
   if (Array.isArray(strategy)) {
@@ -39553,7 +39563,7 @@ var integerDateParser = (def, refs) => {
   return res;
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/default.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/default.js
 function parseDefaultDef(_def, refs) {
   return {
     ...parseDef(_def.innerType._def, refs),
@@ -39561,12 +39571,12 @@ function parseDefaultDef(_def, refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/effects.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/effects.js
 function parseEffectsDef(_def, refs) {
   return refs.effectStrategy === "input" ? parseDef(_def.schema._def, refs) : parseAnyDef(refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/enum.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/enum.js
 function parseEnumDef(def) {
   return {
     type: "string",
@@ -39574,7 +39584,7 @@ function parseEnumDef(def) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/intersection.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/intersection.js
 var isJsonSchema7AllOfType = (type) => {
   if ("type" in type && type.type === "string")
     return false;
@@ -39616,7 +39626,7 @@ function parseIntersectionDef(def, refs) {
   } : void 0;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/literal.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/literal.js
 function parseLiteralDef(def, refs) {
   const parsedType4 = typeof def.value;
   if (parsedType4 !== "bigint" && parsedType4 !== "number" && parsedType4 !== "boolean" && parsedType4 !== "string") {
@@ -39636,7 +39646,7 @@ function parseLiteralDef(def, refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/string.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/string.js
 var emojiRegex2 = void 0;
 var zodPatterns = {
   /**
@@ -39961,7 +39971,7 @@ function stringifyRegExpWithFlags(regex, refs) {
   return pattern;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/record.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/record.js
 function parseRecordDef(def, refs) {
   if (refs.target === "openAi") {
     console.warn("Warning: OpenAI may not support records in schemas! Try an array of key-value pairs instead.");
@@ -40013,7 +40023,7 @@ function parseRecordDef(def, refs) {
   return schema;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/map.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/map.js
 function parseMapDef(def, refs) {
   if (refs.mapStrategy === "record") {
     return parseRecordDef(def, refs);
@@ -40038,7 +40048,7 @@ function parseMapDef(def, refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/nativeEnum.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/nativeEnum.js
 function parseNativeEnumDef(def) {
   const object3 = def.values;
   const actualKeys = Object.keys(def.values).filter((key) => {
@@ -40052,7 +40062,7 @@ function parseNativeEnumDef(def) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/never.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/never.js
 function parseNeverDef(refs) {
   return refs.target === "openAi" ? void 0 : {
     not: parseAnyDef({
@@ -40062,7 +40072,7 @@ function parseNeverDef(refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/null.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/null.js
 function parseNullDef(refs) {
   return refs.target === "openApi3" ? {
     enum: ["null"],
@@ -40072,7 +40082,7 @@ function parseNullDef(refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/union.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/union.js
 var primitiveMappings = {
   ZodString: "string",
   ZodNumber: "number",
@@ -40140,7 +40150,7 @@ var asAnyOf = (def, refs) => {
   return anyOf.length ? { anyOf } : void 0;
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/nullable.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/nullable.js
 function parseNullableDef(def, refs) {
   if (["ZodString", "ZodNumber", "ZodBigInt", "ZodBoolean", "ZodNull"].includes(def.innerType._def.typeName) && (!def.innerType._def.checks || !def.innerType._def.checks.length)) {
     if (refs.target === "openApi3") {
@@ -40172,7 +40182,7 @@ function parseNullableDef(def, refs) {
   return base && { anyOf: [base, { type: "null" }] };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/number.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/number.js
 function parseNumberDef(def, refs) {
   const res = {
     type: "number"
@@ -40221,7 +40231,7 @@ function parseNumberDef(def, refs) {
   return res;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/object.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/object.js
 function parseObjectDef(def, refs) {
   const forceOptionalIntoNullable = refs.target === "openAi";
   const result = {
@@ -40291,7 +40301,7 @@ function safeIsOptional(schema) {
   }
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/optional.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/optional.js
 var parseOptionalDef = (def, refs) => {
   if (refs.currentPath.toString() === refs.propertyPath?.toString()) {
     return parseDef(def.innerType._def, refs);
@@ -40310,7 +40320,7 @@ var parseOptionalDef = (def, refs) => {
   } : parseAnyDef(refs);
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/pipeline.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/pipeline.js
 var parsePipelineDef = (def, refs) => {
   if (refs.pipeStrategy === "input") {
     return parseDef(def.in._def, refs);
@@ -40330,12 +40340,12 @@ var parsePipelineDef = (def, refs) => {
   };
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/promise.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/promise.js
 function parsePromiseDef(def, refs) {
   return parseDef(def.type._def, refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/set.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/set.js
 function parseSetDef(def, refs) {
   const items = parseDef(def.valueType._def, {
     ...refs,
@@ -40355,7 +40365,7 @@ function parseSetDef(def, refs) {
   return schema;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/tuple.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/tuple.js
 function parseTupleDef(def, refs) {
   if (def.rest) {
     return {
@@ -40383,24 +40393,24 @@ function parseTupleDef(def, refs) {
   }
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/undefined.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/undefined.js
 function parseUndefinedDef(refs) {
   return {
     not: parseAnyDef(refs)
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/unknown.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/unknown.js
 function parseUnknownDef(refs) {
   return parseAnyDef(refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/readonly.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parsers/readonly.js
 var parseReadonlyDef = (def, refs) => {
   return parseDef(def.innerType._def, refs);
 };
 
-// node_modules/zod-to-json-schema/dist/esm/selectParser.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/selectParser.js
 var selectParser = (def, typeName, refs) => {
   switch (typeName) {
     case ZodFirstPartyTypeKind.ZodString:
@@ -40476,7 +40486,7 @@ var selectParser = (def, typeName, refs) => {
   }
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parseDef.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/parseDef.js
 function parseDef(def, refs, forceResolution = false) {
   const seenItem = refs.seen.get(def);
   if (refs.override) {
@@ -40532,7 +40542,7 @@ var addMeta = (def, refs, jsonSchema) => {
   return jsonSchema;
 };
 
-// node_modules/zod-to-json-schema/dist/esm/zodToJsonSchema.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/zod-to-json-schema/dist/esm/zodToJsonSchema.js
 var zodToJsonSchema = (schema, options) => {
   const refs = getRefs(options);
   let definitions = typeof options === "object" && options.definitions ? Object.entries(options.definitions).reduce((acc, [name2, schema2]) => ({
@@ -40594,7 +40604,7 @@ var zodToJsonSchema = (schema, options) => {
   return combined;
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-json-schema-compat.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-json-schema-compat.js
 function mapMiniTarget(t) {
   if (!t)
     return "draft-7";
@@ -40636,7 +40646,7 @@ function parseWithCompat(schema, data) {
   return result.data;
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/shared/protocol.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/protocol.js
 var DEFAULT_REQUEST_TIMEOUT_MSEC = 6e4;
 var Protocol = class {
   constructor(_options) {
@@ -41613,7 +41623,7 @@ function mergeCapabilities(base, additional) {
   return result;
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/validation/ajv-provider.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/validation/ajv-provider.js
 var import_ajv = __toESM(require_ajv(), 1);
 var import_ajv_formats = __toESM(require_dist(), 1);
 function createDefaultAjvInstance() {
@@ -41681,7 +41691,7 @@ var AjvJsonSchemaValidator = class {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
 var ExperimentalServerTasks = class {
   constructor(_server) {
     this._server = _server;
@@ -41894,7 +41904,7 @@ var ExperimentalServerTasks = class {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/helpers.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/helpers.js
 function assertToolsCallTaskCapability(requests, method, entityName) {
   if (!requests) {
     throw new Error(`${entityName} does not support task creation (required for ${method})`);
@@ -41929,7 +41939,7 @@ function assertClientRequestTaskCapability(requests, method, entityName) {
   }
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
 var Server = class extends Protocol {
   /**
    * Initializes this server with the given name and version information.
@@ -42300,7 +42310,7 @@ var Server = class extends Protocol {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/completable.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/server/completable.js
 var COMPLETABLE_SYMBOL = Symbol.for("mcp.completable");
 function isCompletable(schema) {
   return !!schema && typeof schema === "object" && COMPLETABLE_SYMBOL in schema;
@@ -42314,7 +42324,7 @@ var McpZodTypeKind;
   McpZodTypeKind2["Completable"] = "McpCompletable";
 })(McpZodTypeKind || (McpZodTypeKind = {}));
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/shared/toolNameValidation.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/toolNameValidation.js
 var TOOL_NAME_REGEX = /^[A-Za-z0-9._-]{1,128}$/;
 function validateToolName(name) {
   const warnings = [];
@@ -42372,7 +42382,7 @@ function validateAndWarnToolName(name) {
   return result.isValid;
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/mcp-server.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/mcp-server.js
 var ExperimentalMcpServerTasks = class {
   constructor(_mcpServer) {
     this._mcpServer = _mcpServer;
@@ -42387,7 +42397,7 @@ var ExperimentalMcpServerTasks = class {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js
 function toolInputElementCount(value, max) {
   let count = 0;
   const stack = [value];
@@ -43228,7 +43238,7 @@ var EMPTY_COMPLETION_RESULT = {
   }
 };
 
-// node_modules/@modelcontextprotocol/ext-apps/dist/src/server/index.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/ext-apps/dist/src/server/index.js
 init_v4();
 var r = ((Z) => typeof __require < "u" ? __require : typeof Proxy < "u" ? new Proxy(Z, { get: ($, J) => (typeof __require < "u" ? __require : $)[J] }) : Z)(function(Z) {
   if (typeof __require < "u") return __require.apply(this, arguments);
@@ -43317,10 +43327,10 @@ function Y3(Z) {
   return Z.extensions?.[TQ];
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
 import process2 from "node:process";
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/shared/stdio.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/stdio.js
 var STDIO_DEFAULT_MAX_BUFFER_SIZE = 10 * 1024 * 1024;
 var ReadBuffer = class {
   constructor(options) {
@@ -43357,7 +43367,7 @@ function serializeMessage(message) {
   return JSON.stringify(message) + "\n";
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
+// ../../../.gemini/antigravity/scratch/fieldwork/node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
 var StdioServerTransport = class {
   constructor(_stdin = process2.stdin, _stdout = process2.stdout, options) {
     this._stdin = _stdin;
@@ -44699,7 +44709,7 @@ function resolveCanvasHtmlPath() {
 }
 function readPageScript(name) {
   if (name !== "glb.js" && name !== "rare.js") return "";
-  const carried = name === "glb.js" ? true ? '"use strict";var __tinkGlb=(()=>{var ye=Object.defineProperty;var Ae=Object.getOwnPropertyDescriptor;var Te=Object.getOwnPropertyNames;var Ee=Object.prototype.hasOwnProperty;var Le=(t,c)=>{for(var u in c)ye(t,u,{get:c[u],enumerable:!0})},Ce=(t,c,u,o)=>{if(c&&typeof c=="object"||typeof c=="function")for(let a of Te(c))!Ee.call(t,a)&&a!==u&&ye(t,a,{get:()=>c[a],enumerable:!(o=Ae(c,a))||o.enumerable});return t};var Me=t=>Ce(ye({},"__esModule",{value:!0}),t);var Be={};Le(Be,{GLB_LIMITS:()=>oe,GLB_REFUSED:()=>me,buildTinkMascotGlb:()=>Ne,parseGlbMeshes:()=>we,renderGlbModelSegment:()=>De});function le(){let t=new Float32Array(16);return t[0]=1,t[5]=1,t[10]=1,t[15]=1,t}function ge(t,c){let u=new Float32Array(16);for(let o=0;o<4;o++){let a=c[o*4],r=c[o*4+1],g=c[o*4+2],p=c[o*4+3];u[o*4]=t[0]*a+t[4]*r+t[8]*g+t[12]*p,u[o*4+1]=t[1]*a+t[5]*r+t[9]*g+t[13]*p,u[o*4+2]=t[2]*a+t[6]*r+t[10]*g+t[14]*p,u[o*4+3]=t[3]*a+t[7]*r+t[11]*g+t[15]*p}return u}function Ie(t,c,u){let[o,a,r,g]=c&&c.length===4?[c[0],c[1],c[2],c[3]]:[0,0,0,1],[p,I,E]=u&&u.length===3?[u[0],u[1],u[2]]:[1,1,1],[V,P,R]=t&&t.length===3?[t[0],t[1],t[2]]:[0,0,0],S=o+o,D=a+a,N=r+r,B=o*S,z=o*D,O=o*N,Y=a*D,q=a*N,ee=r*N,k=g*S,n=g*D,e=g*N,d=new Float32Array(16);return d[0]=(1-(Y+ee))*p,d[1]=(z+e)*p,d[2]=(O-n)*p,d[4]=(z-e)*I,d[5]=(1-(B+ee))*I,d[6]=(q+k)*I,d[8]=(O+n)*E,d[9]=(q-k)*E,d[10]=(1-(B+Y))*E,d[12]=V,d[13]=P,d[14]=R,d[15]=1,d}function Pe(t,c,u,o){let a=1/Math.tan(t/2),r=1/(u-o),g=new Float32Array(16);return g[0]=a/Math.max(.1,c),g[5]=a,g[10]=(o+u)*r,g[11]=-1,g[14]=2*o*u*r,g}function Fe(t,c,u){let o=Math.cos(t),a=Math.sin(t),r=Math.cos(c),g=Math.sin(c),p=le();p[0]=o,p[2]=-a,p[8]=a,p[10]=o;let I=le();I[5]=r,I[6]=g,I[9]=-g,I[10]=r;let E=le();return E[14]=-u,ge(E,ge(I,p))}var Ue={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},Re={SCALAR:1,VEC2:2,VEC3:3,VEC4:4},oe={bytes:25*1024*1024,vertices:2e6,prims:4096,visits:1e4},me="This 3D file can\'t be shown.",ue=()=>{throw new Error(me)};function we(t){if(t.byteLength<20)throw new Error("Invalid .glb header");t.byteLength>oe.bytes&&ue();let c=new DataView(t);if(c.getUint32(0,!0)!==1179937895)throw new Error("Not a binary .glb file");let u=12,o=null,a=null;for(;u+8<=t.byteLength;){let n=c.getUint32(u,!0),e=c.getUint32(u+4,!0);if(u+=8,u+n>t.byteLength)break;e===1313821514?o=JSON.parse(new TextDecoder().decode(new Uint8Array(t,u,n))):e===5130562&&(a=new Uint8Array(t,u,n)),u+=n}if(!o||!Array.isArray(o.meshes))return[];let r=a||new Uint8Array(0),g=new Map,p=n=>n===void 0?null:(g.has(n)||g.set(n,I(n)),g.get(n)),I=n=>{if(!o.accessors?.[n])return null;let e=o.accessors[n],d=o.bufferViews?.[e.bufferView??-1];if(!d)return null;let i=Re[e.type]||1,L=Ue[e.componentType]||4,b=d.byteStride||i*L,f=e.count||0,X=d.byteOffset||0,H=d.byteLength||0,l=e.byteOffset||0;([f,b,X,H,l].some(M=>!Number.isSafeInteger(M)||M<0)||b<i*L||b>255)&&ue(),(X+H>r.byteLength||f>0&&l+(f-1)*b+i*L>H)&&ue();let C=X+l,T=new Float32Array(f*i),v=new DataView(r.buffer,r.byteOffset,r.byteLength);for(let M=0;M<f;M++){let F=C+M*b;for(let m=0;m<i;m++){let A=F+m*L;if(A+L>r.byteLength)continue;let x=0;e.componentType===5126?x=v.getFloat32(A,!0):e.componentType===5123?x=e.normalized?v.getUint16(A,!0)/65535:v.getUint16(A,!0):e.componentType===5125?x=v.getUint32(A,!0):e.componentType===5121?x=e.normalized!==!1?v.getUint8(A)/255:v.getUint8(A):e.componentType===5122?x=e.normalized?v.getInt16(A,!0)/32767:v.getInt16(A,!0):e.componentType===5120&&(x=e.normalized?v.getInt8(A)/127:v.getInt8(A)),T[M*i+m]=x}}return{data:T,comps:i,count:f}},E=[],V=0,P=0,R=1/0,S=1/0,D=1/0,N=-1/0,B=-1/0,z=-1/0,O=(n,e)=>{let d=o.meshes[n];if(d?.primitives)for(let i of d.primitives){if(i.mode!==void 0&&i.mode!==4)continue;let L=p(i.attributes?.POSITION);if(!L||L.count===0)continue;let b=p(i.attributes?.NORMAL),f=p(i.attributes?.COLOR_0),X=p(i.attributes?.TEXCOORD_0),H=i.indices!==void 0?p(i.indices):null,l=H?H.count:L.count;if(l<3)continue;((V+=l)>oe.vertices||E.length>=oe.prims)&&ue();let y=new Float32Array(l*3),C=new Float32Array(l*3),T=f?new Float32Array(l*3):null,v=X?new Float32Array(l*2):null;for(let s=0;s<l;s++){let w=H?Math.trunc(H.data[s]):s,U=L.data[w*3]||0,$=L.data[w*3+1]||0,Z=L.data[w*3+2]||0,W=e[0]*U+e[4]*$+e[8]*Z+e[12],K=e[1]*U+e[5]*$+e[9]*Z+e[13],Q=e[2]*U+e[6]*$+e[10]*Z+e[14];if(y[s*3]=W,y[s*3+1]=K,y[s*3+2]=Q,W<R&&(R=W),W>N&&(N=W),K<S&&(S=K),K>B&&(B=K),Q<D&&(D=Q),Q>z&&(z=Q),b){let J=b.data[w*3]||0,te=b.data[w*3+1]||0,ne=b.data[w*3+2]||0,se=e[0]*J+e[4]*te+e[8]*ne,ie=e[1]*J+e[5]*te+e[9]*ne,ae=e[2]*J+e[6]*te+e[10]*ne,re=Math.hypot(se,ie,ae)||1;C[s*3]=se/re,C[s*3+1]=ie/re,C[s*3+2]=ae/re}if(T&&f){let J=f.comps;T[s*3]=f.data[w*J]??1,T[s*3+1]=f.data[w*J+1]??1,T[s*3+2]=f.data[w*J+2]??1}v&&X&&(v[s*2]=X.data[w*2]??0,v[s*2+1]=X.data[w*2+1]??0)}if(!b)for(let s=0;s+2<l;s+=3){let w=y[s*3],U=y[s*3+1],$=y[s*3+2],Z=y[(s+1)*3],W=y[(s+1)*3+1],K=y[(s+1)*3+2],Q=y[(s+2)*3],J=y[(s+2)*3+1],te=y[(s+2)*3+2],ne=Z-w,se=W-U,ie=K-$,ae=Q-w,re=J-U,he=te-$,fe=se*he-ie*re,be=ie*ae-ne*he,de=ne*re-se*ae,pe=Math.hypot(fe,be,de)||1;fe/=pe,be/=pe,de/=pe;for(let ce=0;ce<3;ce++)C[(s+ce)*3]=fe,C[(s+ce)*3+1]=be,C[(s+ce)*3+2]=de}let F=(i.material!==void 0?o.materials?.[i.material]:null)?.pbrMetallicRoughness,m=F?.baseColorFactor,A=Array.isArray(m)&&m.length>=4?[m[0],m[1],m[2],m[3]]:[.92,.91,.88,1],x=null,_="image/png",G=F?.baseColorTexture?.index,j=G!==void 0?o.textures?.[G]?.source:void 0,h=j!==void 0?o.images?.[j]:void 0;if(h?.bufferView!==void 0&&o.bufferViews?.[h.bufferView]){let s=o.bufferViews[h.bufferView],w=s.byteOffset||0,U=s.byteLength||0;w+U<=r.byteLength&&(x=r.slice(w,w+U),_=h.mimeType||"image/png")}E.push({positions:y,normals:C,colors:T,uvs:v,baseColor:A,texBytes:x,texMime:_,vertexCount:l})}},Y=Array.isArray(o.nodes)?o.nodes:[],q=(n,e,d)=>{if(d>32||!Y[n])return;++P>oe.visits&&ue();let i=Y[n],L=Array.isArray(i.matrix)&&i.matrix.length===16?new Float32Array(i.matrix):Ie(i.translation,i.rotation,i.scale),b=ge(e,L);if(typeof i.mesh=="number"&&O(i.mesh,b),Array.isArray(i.children))for(let f of i.children)q(f,b,d+1)},ee=typeof o.scene=="number"?o.scene:0,k=o.scenes?.[ee]?.nodes;if(Array.isArray(k)&&k.length>0)for(let n of k)q(n,le(),0);else for(let n=0;n<o.meshes.length;n++)O(n,le());if(E.length>0&&Number.isFinite(R)){let n=(R+N)/2,e=(S+B)/2,d=(D+z)/2,L=1/Math.max(1e-4,Math.hypot(N-R,B-S,z-D)*.5);for(let b of E)for(let f=0;f<b.vertexCount;f++)b.positions[f*3]=(b.positions[f*3]-n)*L,b.positions[f*3+1]=(b.positions[f*3+1]-e)*L,b.positions[f*3+2]=(b.positions[f*3+2]-d)*L}return E}function Ne(){let t=[],c=[],u=[],o=(l,y,C,T,v,M,F)=>{t.push(...l,...y,...C),c.push(...T,...v,...M),u.push(...F,...F,...F)},a=(l,y,C,T,v,M,F,m=16,A=24)=>{let x=(_,G)=>{let j=Math.sin(_),h=Math.cos(_),s=Math.sin(G),w=Math.cos(G),U=j*w,$=h,Z=j*s,W=Math.hypot(U/T,$/v,Z/M)||1;return[[l+T*U,y+v*$,C+M*Z],[U/T/W,$/v/W,Z/M/W]]};for(let _=0;_<m;_++){let G=_/m*Math.PI,j=(_+1)/m*Math.PI;for(let h=0;h<A;h++){let s=h/A*Math.PI*2,w=(h+1)/A*Math.PI*2,[U,$]=x(G,s),[Z,W]=x(j,s),[K,Q]=x(j,w),[J,te]=x(G,w);o(U,Z,K,$,W,Q,F),o(U,K,J,$,Q,te,F)}}},r=[.13,.13,.12],g=[.98,.97,.93],p=[.96,.65,.11];a(0,-.08,0,.62,.68,.56,r,18,28),a(-.63,-.1,.04,.13,.24,.13,r,10,14),a(.63,-.1,.04,.13,.24,.13,r,10,14),a(-.24,-.76,.08,.16,.11,.22,r,10,14),a(.24,-.76,.08,.16,.11,.22,r,10,14),a(0,.68,0,.045,.16,.045,r,8,10),a(-.2,.06,.51,.13,.18,.07,g,12,16),a(.2,.06,.51,.13,.18,.07,g,12,16),a(-.18,.06,.57,.055,.08,.03,r,8,12),a(.18,.06,.57,.055,.08,.03,r,8,12);let I=.95,E=8;for(let l=0;l<E;l++){let y=l/E*Math.PI*2,C=(l+1)/E*Math.PI*2,T=l%2===0?.24:.085,v=(l+1)%2===0?.24:.085,M=[Math.cos(y)*T,I+Math.sin(y)*T,0],F=[Math.cos(C)*v,I+Math.sin(C)*v,0],m=[0,I,.07],A=[0,I,-.07];o(m,M,F,[0,0,1],[0,0,1],[0,0,1],p),o(A,F,M,[0,0,-1],[0,0,-1],[0,0,-1],p)}let V=t.length/3,P=new Float32Array(t),R=new Float32Array(c),S=new Float32Array(u),D=1/0,N=1/0,B=1/0,z=-1/0,O=-1/0,Y=-1/0;for(let l=0;l<V;l++){let y=P[l*3],C=P[l*3+1],T=P[l*3+2];y<D&&(D=y),y>z&&(z=y),C<N&&(N=C),C>O&&(O=C),T<B&&(B=T),T>Y&&(Y=T)}let q=P.byteLength+R.byteLength+S.byteLength,ee={asset:{version:"2.0",generator:"Tinking"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:"Tink"}],buffers:[{byteLength:q}],bufferViews:[{buffer:0,byteOffset:0,byteLength:P.byteLength,target:34962},{buffer:0,byteOffset:P.byteLength,byteLength:R.byteLength,target:34962},{buffer:0,byteOffset:P.byteLength+R.byteLength,byteLength:S.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:V,type:"VEC3",min:[D,N,B],max:[z,O,Y]},{bufferView:1,componentType:5126,count:V,type:"VEC3"},{bufferView:2,componentType:5126,count:V,type:"VEC3"}],meshes:[{name:"TinkMesh",primitives:[{attributes:{POSITION:0,NORMAL:1,COLOR_0:2},mode:4}]}]},k=new TextEncoder().encode(JSON.stringify(ee)),n=(4-k.byteLength%4)%4,e=k.byteLength+n,d=(4-q%4)%4,i=q+d,L=20+e+8+i,b=new Uint8Array(L),f=new DataView(b.buffer);f.setUint32(0,1179937895,!0),f.setUint32(4,2,!0),f.setUint32(8,L,!0),f.setUint32(12,e,!0),f.setUint32(16,1313821514,!0),b.set(k,20);for(let l=0;l<n;l++)b[20+k.byteLength+l]=32;let X=20+e;f.setUint32(X,i,!0),f.setUint32(X+4,5130562,!0);let H=X+8;return b.set(new Uint8Array(P.buffer),H),b.set(new Uint8Array(R.buffer),H+P.byteLength),b.set(new Uint8Array(S.buffer),H+P.byteLength+R.byteLength),b}var Ve=`#version 300 es\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aNorm;\nlayout(location=2) in vec3 aCol;\nlayout(location=3) in vec2 aUv;\nuniform mat4 uProj;\nuniform mat4 uView;\nout vec3 vNorm;\nout vec3 vViewPos;\nout vec3 vCol;\nout vec2 vUv;\nvoid main() {\n  vec4 vp = uView * vec4(aPos, 1.0);\n  vViewPos = vp.xyz;\n  vNorm = mat3(uView) * aNorm;\n  vCol = aCol;\n  vUv = aUv;\n  gl_Position = uProj * vp;\n}`,_e=`#version 300 es\nprecision highp float;\nin vec3 vNorm;\nin vec3 vViewPos;\nin vec3 vCol;\nin vec2 vUv;\nuniform vec4 uBaseColor;\nuniform int uHasTex;\nuniform sampler2D uTex;\nout vec4 fragColor;\nvoid main() {\n  vec3 N = normalize(vNorm);\n  if (!gl_FrontFacing) N = -N;\n  vec3 V = normalize(-vViewPos);\n  vec3 L1 = normalize(vec3(0.55, 0.78, 0.65));\n  vec3 L2 = normalize(vec3(-0.65, 0.25, 0.45));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0) * 0.35;\n  float hemi = 0.36 + 0.22 * (N.y * 0.5 + 0.5);\n  vec3 H = normalize(L1 + V);\n  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;\n  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;\n  vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);\n  vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;\n  vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);\n  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);\n  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);\n}`,ve=new Map,Se=".fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud{opacity:1}.fw-glb-badge{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);cursor:grab;user-select:none}.fw-glb-badge:active{cursor:grabbing}.fw-glb-spin-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active{background:var(--accent);border-color:var(--accent)}",xe=!1;function De(t,c,u){xe||(document.head.append(Object.assign(document.createElement("style"),{textContent:Se})),xe=!0);let o=document.createElement("div");o.className="fw-media fw-glb-card";let a=document.createElement("div");a.className="fw-glb-stage",a.addEventListener("pointerdown",n=>{n.target?.closest("[data-card-drag]")||n.stopPropagation()});let r=document.createElement("canvas");r.className="fw-glb-canvas",r.width=560,r.height=440,a.appendChild(r);let g=document.createElement("div");g.className="fw-glb-hud";let p=document.createElement("span");p.className="fw-glb-badge";let I=(t.originalName||t.name).replace(/\\.(?:glb|gltf)$/i,"");u?(p.dataset.cardDrag=u,p.textContent=`\\u283F 3D \\xB7 ${I}`,p.title="Move"):p.textContent=`3D \\xB7 ${I}`;let E=document.createElement("button");E.type="button",E.className="fw-glb-spin-btn active",E.textContent="\\u27F3 Spin",E.title="Turntable spin",g.append(p,E),a.appendChild(g);let V=document.createElement("div");if(V.className="fw-glb-status",V.textContent=c?"Loading 3D model\\u2026":"Tinking.... loading 3D file",a.appendChild(V),o.appendChild(a),!c)return o;let P=!0,R=.42,S=.18,D=2.35,N=!1,B=0,z=0,O=null,Y=!1;E.addEventListener("click",n=>{n.stopPropagation(),P=!P,E.classList.toggle("active",P)}),r.addEventListener("pointerdown",n=>{n.stopPropagation(),N=!0,B=n.clientX,z=n.clientY,r.setPointerCapture(n.pointerId)}),r.addEventListener("pointermove",n=>{N&&(R+=(n.clientX-B)*.012,S=Math.max(-1.35,Math.min(1.35,S+(n.clientY-z)*.012)),B=n.clientX,z=n.clientY)});let q=()=>{N=!1};r.addEventListener("pointerup",q),r.addEventListener("pointercancel",q);let ee=n=>{if(Y)return;if(n.length===0){V.textContent="Empty .glb mesh";return}let e=r.getContext("webgl2",{antialias:!0,alpha:!0});if(!e){V.textContent="3D model ready (WebGL2 disabled in this view)";return}V.remove();let d=(m,A)=>{let x=e.createShader(m);return e.shaderSource(x,A),e.compileShader(x),x},i=e.createProgram(),L=d(e.VERTEX_SHADER,Ve),b=d(e.FRAGMENT_SHADER,_e);e.attachShader(i,L),e.attachShader(i,b),e.linkProgram(i),e.deleteShader(L),e.deleteShader(b);let f=e.getUniformLocation(i,"uProj"),X=e.getUniformLocation(i,"uView"),H=e.getUniformLocation(i,"uBaseColor"),l=e.getUniformLocation(i,"uHasTex"),y=n.map(m=>{let A=e.createVertexArray();e.bindVertexArray(A);let x=(h,s,w)=>{let U=e.createBuffer();return e.bindBuffer(e.ARRAY_BUFFER,U),e.bufferData(e.ARRAY_BUFFER,s,e.STATIC_DRAW),e.enableVertexAttribArray(h),e.vertexAttribPointer(h,w,e.FLOAT,!1,0,0),U},_=[x(0,m.positions,3),x(1,m.normals,3)];m.colors?_.push(x(2,m.colors,3)):(e.disableVertexAttribArray(2),e.vertexAttrib3f(2,1,1,1)),m.uvs?_.push(x(3,m.uvs,2)):(e.disableVertexAttribArray(3),e.vertexAttrib2f(3,0,0)),e.bindVertexArray(null);let G=null,j=!1;return m.texBytes&&typeof createImageBitmap=="function"&&createImageBitmap(new Blob([m.texBytes],{type:m.texMime})).then(h=>{if(Y){h.close();return}G=e.createTexture(),e.bindTexture(e.TEXTURE_2D,G),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,h),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),h.close(),j=!0}).catch(()=>{}),{vao:A,bufs:_,count:m.vertexCount,baseColor:m.baseColor,getTex:()=>j?G:null}});e.enable(e.DEPTH_TEST),e.enable(e.BLEND),e.blendFunc(e.ONE,e.ONE_MINUS_SRC_ALPHA);let C=performance.now(),T=!0,v="",M=new IntersectionObserver(m=>{T=m[m.length-1].isIntersecting});M.observe(r);let F=m=>{if(!r.isConnected){M.disconnect(),Y=!0;for(let h of y){e.deleteVertexArray(h.vao);for(let w of h.bufs)e.deleteBuffer(w);let s=h.getTex();s&&e.deleteTexture(s)}e.deleteProgram(i);return}let A=Math.min(.08,(m-C)/1e3);if(C=m,!T||document.hidden){O=window.requestAnimationFrame(F);return}P&&!N&&(R+=A*.72);let x=`${R},${S},${D},${r.clientWidth},${r.clientHeight},${y.filter(h=>h.getTex()).length}`;if(x===v){O=window.requestAnimationFrame(F);return}v=x;let _=Math.min(2,window.devicePixelRatio||1),G=Math.max(180,Math.round((r.clientWidth||280)*_)),j=Math.max(150,Math.round((r.clientHeight||220)*_));(r.width!==G||r.height!==j)&&(r.width=G,r.height=j),e.viewport(0,0,r.width,r.height),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT|e.DEPTH_BUFFER_BIT),e.useProgram(i),e.uniformMatrix4fv(f,!1,Pe(.68,r.width/r.height,.1,20)),e.uniformMatrix4fv(X,!1,Fe(R,S,D));for(let h of y){e.bindVertexArray(h.vao),e.uniform4fv(H,h.baseColor);let s=h.getTex();s?(e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,s),e.uniform1i(l,1)):e.uniform1i(l,0),e.drawArrays(e.TRIANGLES,0,h.count)}e.bindVertexArray(null),O=window.requestAnimationFrame(F)};O=window.requestAnimationFrame(F)},k=ve.get(t.assetId);return!k&&t.sizeBytes>oe.bytes?V.textContent=me:k?window.requestAnimationFrame(()=>ee(k)):fetch(c).then(n=>n.ok?n.arrayBuffer():Promise.reject(new Error(`HTTP ${n.status}`))).then(n=>{let e=we(n);ve.set(t.assetId,e),ee(e)}).catch(n=>{let e=n instanceof Error?n.message:"";V.textContent=/^HTTP /.test(e)?`Could not load 3D model (${e})`:me}),o}return Me(Be);})();\n' : "" : true ? '"use strict";var __tinkRare=(()=>{var D=Object.defineProperty;var We=Object.getOwnPropertyDescriptor;var ze=Object.getOwnPropertyNames;var Ue=Object.prototype.hasOwnProperty;var je=(e,t)=>{for(var o in t)D(e,o,{get:t[o],enumerable:!0})},Ve=(e,t,o,n)=>{if(t&&typeof t=="object"||typeof t=="function")for(let i of ze(t))!Ue.call(e,i)&&i!==o&&D(e,i,{get:()=>t[i],enumerable:!(n=We(t,i))||n.enumerable});return e};var Ge=e=>Ve(D({},"__esModule",{value:!0}),e);var vt={};je(vt,{VoiceNoteRecorder:()=>H,backdropRow:()=>te,computeAudioWaveform:()=>G,drawStyle:()=>_e,extractOfficePagesFromZip:()=>he,hydrateAppleNote:()=>yt,openAppleNotes:()=>wt,openKeys:()=>xt,pickThought:()=>ve,receiptPop:()=>Re,retinkWall:()=>ke,scopePop:()=>Pe,sketchBar:()=>Oe,stampPop:()=>Ne,thoughtMenu:()=>$e});var qe=[{name:"data",aliases:["records","types"],kind:"data",primary:!0,summary:"Holds a table other Tinks can use",hint:"Holds a table. Paste rows, or point at a file.",skeleton:`/data\n| item | qty |\n| --- | --- |\n| | |`,example:"/data  | item | qty |"},{name:"table",aliases:["csv","sheet"],kind:"data",primary:!0,summary:"CSV or spreadsheet rows as a live table",hint:"Holds a CSV or table ready to wire into /compute.",skeleton:`/table\nitem,qty\n|`,example:"/table  item,qty"},{name:"compute",aliases:[],kind:"compute",primary:!0,needsInput:!0,summary:"Filters, sorts and adds up a table",hint:"Works on a table. Needs a data Tink wired in.",skeleton:"/compute |",example:"/compute filter qty > 2 | sum qty"},{name:"?",aliases:["if"],kind:"condition",primary:!0,needsInput:!0,summary:"A yes or no that picks a path",hint:"Answers yes or no, then follows the yes or no wire.",skeleton:"? |",example:"? count > 0"},{name:"ask",aliases:[],kind:"ask",primary:!0,summary:"Asks you, and waits for the answer",hint:"Stops and asks you. List choices as 1. 2. 3., or leave them out to type an answer.",skeleton:"/ask |",example:"/ask Ship it?  1. Yes  2. No"},{name:"ai",aliases:["agent"],kind:"agent",primary:!0,summary:"Asks an AI; can read & build on the thought",hint:"Asks your default AI (can also add Tinks, Boxes, Wires & images to the thought).",skeleton:"/ai |",example:"/ai Summarise this box"},{name:"chat",aliases:[],kind:"chat",primary:!0,summary:"A back-and-forth with an AI",hint:"A running conversation with an AI.",skeleton:"/chat |",example:"/chat Pricing ideas"},{name:"sh",aliases:["term"],kind:"shell",primary:!0,summary:"Runs a command on your computer",hint:"Runs a shell command on this computer when you save it, and again when you press Run.",skeleton:"/sh |",example:"/sh git status"},{name:"portal",aliases:["board","field","doorway"],kind:"rich",primary:!0,summary:"A door to another thought",hint:"Opens a portal to another thought (leave blank to pick one).",skeleton:"/portal |",example:"/portal ideas"},{name:"notes",aliases:["applenotes","applenote","anote"],kind:"rich",primary:!0,summary:"Apple Note \\u2014 sync from Notes, paste iCloud link, or write",hint:"Save blank to pick from macOS Apple Notes, paste an icloud.com/notes link, or write a note.",skeleton:"/notes |",example:"/notes  (Save to browse Apple Notes)"},{name:"voice",aliases:["audio","mic","record"],kind:"rich",primary:!0,summary:"Record a voice note or attach audio",hint:"Save to record a voice note with waveform & transcript, or paste an audio link.",skeleton:"/voice |",example:"/voice  (Save to record)"},{name:"sketch",aliases:["draw","whiteboard"],kind:"rich",primary:!0,summary:"Draw freehand ink on the thought",hint:"Save to start drawing freehand ink on the thought (or press D, or Create \\u2192 Sketch).",skeleton:"/sketch|",example:"/sketch  (or press D to draw)"},{name:"3d",aliases:["glb","model","tink3d"],kind:"rich",primary:!0,summary:"Spinning 3D Tink or .glb model",hint:"Save to drop spinning 3D Tink, or type /glb to pick a .glb 3D model file.",skeleton:"/3d |",example:"/3d  (or /glb to upload)"},{name:"cite",aliases:["paper","arxiv","doi","pubmed"],kind:"rich",primary:!0,summary:"Paper card from DOI, arXiv or PubMed",hint:"Enter an arXiv ID, DOI, PubMed ID or paper link for authors, abstract & BibTeX.",skeleton:"/cite |",example:"/cite arxiv:1706.03762"},{name:"pdf",aliases:["quote"],kind:"rich",primary:!0,summary:"Inline PDF viewer with pull-out quotes",hint:"Save to pick a PDF file (with Highlight & Quote), or paste a PDF link.",skeleton:"/pdf |",example:"/pdf  (pick PDF or paste link)"},{name:"code",aliases:["snippet","github","gh"],kind:"rich",primary:!0,summary:"Syntax-highlighted code or GitHub card",hint:"Write syntax-highlighted code, or enter owner/repo or a GitHub PR/issue/file link.",skeleton:`/code ts\n|`,example:"/code ts  or  /github owner/repo"},{name:"math",aliases:["latex","eq"],kind:"rich",primary:!0,summary:"LaTeX math equation rendered inline",hint:"Renders LaTeX math natively (write an equation after /math or inside $$ ... $$).",skeleton:"/math |",example:"/math e^{i\\\\pi} + 1 = 0"},{name:"map",aliases:["location","place","geo"],kind:"rich",primary:!0,summary:"Street map from coordinates or map link",hint:"Enter lat, lon (Label), a city/place, or a Google, Apple or OpenStreetMap link.",skeleton:"/map |",example:"/map 38.7223, -9.1393 (Lisbon)"},{name:"social",aliases:["post","tweet","bsky","reddit"],kind:"rich",primary:!0,summary:"Native X, Bluesky, Reddit, TikTok or IG post",hint:"Paste an X, Bluesky, Reddit, TikTok or Instagram link to render a post Tink.",skeleton:"/social |",example:"/social bsky.app/profile/..."},{name:"music",aliases:["podcast","spotify","soundcloud"],kind:"rich",primary:!0,summary:"Inline Spotify, SoundCloud or Podcast player",hint:"Paste a Spotify, SoundCloud or Apple Podcasts link to play inline.",skeleton:"/music |",example:"/music open.spotify.com/track/..."},{name:"slides",aliases:["deck","pptx","docx"],kind:"rich",primary:!0,summary:"Slide or doc strip (.pptx, .key, .docx, Docs)",hint:"Save to pick a .pptx, .key, .docx or .pages file, or paste a Google Docs/Slides link.",skeleton:"/slides |",example:"/slides  (pick deck or Docs link)"},{name:"web",aliases:["article","link"],kind:"rich",primary:!0,summary:"Web link card with AI-readable article text",hint:"Paste a web address to unfurl it and save the article\'s readable text for AI Tinks.",skeleton:"/web |",example:"/web en.wikipedia.org/wiki/..."},{name:"button",aliases:["btn"],kind:"rich",primary:!0,summary:"A button that opens a link or a Tink",hint:"The label after /button; on the next line a web address, [[tink:id]] or [[field:name]].",skeleton:`/button |\nhttps://`,example:"/button Sign up  https://\\u2026"},{name:"claude",aliases:["claude-code"],kind:"agent",summary:"Asks Claude Code",hint:"Asks Claude Code.",skeleton:"/claude |",example:"/claude Review this plan"},{name:"codex",aliases:["openai-codex"],kind:"agent",summary:"Asks Codex",hint:"Asks Codex.",skeleton:"/codex |",example:"/codex Write the tests"},{name:"agy",aliases:["antigravity"],kind:"agent",summary:"Asks Antigravity",hint:"Asks Antigravity.",skeleton:"/agy |",example:"/agy Draft the page"}],se=new Map;for(let e of qe){se.set(e.name,e);for(let t of e.aliases)se.set(t,e)}function F(e,t,o=!0){let n=0,i=e.length;for(;o&&n<i&&t.includes(e[n]);)n++;for(;i>n&&t.includes(e[i-1]);)i--;return e.slice(n,i)}function de(e){return Math.max(e.lastIndexOf(`\n`),e.lastIndexOf("\\r"),e.lastIndexOf("\\u2028"),e.lastIndexOf("\\u2029"))}var ce=e=>Number.isFinite(e)&&e>0&&e<=1114111?String.fromCodePoint(e):"";function W(e,t){let o=-1;for(let n of e.matchAll(new RegExp(`</(?:${t})>`,"gi")))o=n.index;return e.slice(0,o+1)+e.slice(o+1).replace(new RegExp(`<(?=(?:${t})\\\\b)`,"gi"),"<\\uE000")}function P(e){return e.replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,\'"\').replace(/&#39;|&apos;/gi,"\'").replace(/&#x([0-9a-f]+);/gi,(t,o)=>ce(parseInt(o,16))).replace(/&#(\\d+);/g,(t,o)=>ce(parseInt(o,10)))}function ue(e,t="Apple Note"){if(!e||!e.trim())return{title:t,markdown:""};let o=e.replace(/\\r\\n/g,`\n`),n=o.lastIndexOf(">");o=o.slice(0,n+1)+o.slice(n+1).replace(/</g,"&lt;");let i=c=>o=W(o,c);i("head|style|script|noscript"),i("object"),o=o.replace(/<(?:head|style|script|noscript)\\b[^<>]*>[\\s\\S]*?<\\/(?:head|style|script|noscript)>/gi,"").replace(/<img\\b[^<>]*alt=["\']([^"\'<>]+)["\'][^>]*>/gi,(c,m)=>`[Image: ${m}]`).replace(/<img\\b[^<>]*>/gi,"").replace(/<object\\b[^<>]*>[\\s\\S]*?<\\/object>/gi,"");for(let c of["b|strong","i|em","s|strike|del","code","a"])i(c);o=o.replace(/<(?:b|strong)\\b[^<>]*>([\\s\\S]*?)<\\/(?:b|strong)>/gi,(c,m)=>{let d=m.trim();return d?`**${d}**`:""}).replace(/<(?:i|em)\\b[^<>]*>([\\s\\S]*?)<\\/(?:i|em)>/gi,(c,m)=>{let d=m.trim();return d?`*${d}*`:""}).replace(/<(?:s|strike|del)\\b[^<>]*>([\\s\\S]*?)<\\/(?:s|strike|del)>/gi,(c,m)=>{let d=m.trim();return d?`~~${d}~~`:""}).replace(/<code\\b[^<>]*>([\\s\\S]*?)<\\/code>/gi,(c,m)=>`\\`${m.trim()}\\``).replace(/<a\\b[^<>]*href=["\']([^"\'<>]+)["\'][^>]*>([\\s\\S]*?)<\\/a>/gi,(c,m,d)=>{let h=P(d.replace(/<[^>]+>/g,"")).trim(),l=P(m).trim();return!l||l.startsWith("javascript:")?h:h&&h!==l?`[${h}](${l})`:l});for(let c of["h1","h2","h3","h4|h5|h6","pre","table","li"])i(c);o=o.replace(/<h1\\b[^<>]*>([\\s\\S]*?)<\\/h1>/gi,`\n# $1\n`).replace(/<h2\\b[^<>]*>([\\s\\S]*?)<\\/h2>/gi,`\n## $1\n`).replace(/<h3\\b[^<>]*>([\\s\\S]*?)<\\/h3>/gi,`\n### $1\n`).replace(/<h[4-6]\\b[^<>]*>([\\s\\S]*?)<\\/h[4-6]>/gi,`\n#### $1\n`),o=o.replace(/<pre\\b[^<>]*>([\\s\\S]*?)<\\/pre>/gi,(c,m)=>`\n\\`\\`\\`\n${P(m.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<[^>]+>/g,"")).trimEnd()}\n\\`\\`\\`\n`),o=o.replace(/<table\\b[^<>]*>([\\s\\S]*?)<\\/table>/gi,(c,m)=>{let d=[];for(let y of W(m,"tr").matchAll(/<tr\\b[^<>]*>([\\s\\S]*?)<\\/tr>/gi)){let w=[...W(y[1],"th|td").matchAll(/<t[hd]\\b[^<>]*>([\\s\\S]*?)<\\/t[hd]>/gi)].map(x=>P(x[1].replace(/<[^>]+>/g," ")).replace(/\\s+/g," ").trim());w.length>0&&d.push(w)}if(d.length===0)return"";let h=Math.max(...d.map(y=>y.length)),l=y=>Array.from({length:h},(w,x)=>(y[x]||"").replace(/\\|/g,"\\\\|")),g=`| ${l(d[0]).join(" | ")} |`,f=`| ${Array.from({length:h},()=>"---").join(" | ")} |`,b=d.slice(1).map(y=>`| ${l(y).join(" | ")} |`);return`\n${[g,f,...b].join(`\n`)}\n`}),o=o.replace(/<li\\b([^<>]*)>([\\s\\S]*?)<\\/li>/gi,(c,m,d)=>{let h=/<input\\b[^<>]*type=["\']checkbox["\'][^>]*checked/i.test(d)||/checked/i.test(m),l=/<input\\b[^<>]*type=["\']checkbox["\']/i.test(d),g=d.replace(/<input\\b[^<>]*>/gi,"").trim();return h||/^[\u2611\u2713\u2714]/.test(g)?`\n- [x] ${g.replace(/^[\u2611\u2713\u2714]\\s*/,"")}\n`:l||/^[\u2610\u25A1\u25CB]/.test(g)?`\n- [ ] ${g.replace(/^[\u2610\u25A1\u25CB]\\s*/,"")}\n`:`\n- ${g.replace(/^[\u2022\u25E6\u25AA-]\\s+/,"")}\n`}),o=o.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<\\/(?:div|p|ul|ol|blockquote|section|article|tr)>/gi,`\n`).replace(/<[^>]+>/g,""),o=P(o);let r=o.split(`\n`).map(c=>F(c.replace(/\\u00a0/g," ")," 	",!1).replace(/^\\s*[\u2611\u2713\u2714]\\s+/,"- [x] ").replace(/^\\s*[\u2610\u25A1]\\s+/,"- [ ] ").replace(/^\\s*[\u2022\u25E6\u25AA]\\s+/,"- ")),s=[],p=0;for(let c of r)c.trim()?(p=0,s.push(c)):(p++,p<=1&&s.length>0&&s.push(""));for(;s.length>0&&!s[s.length-1].trim();)s.pop();let u=(t||"").trim();if(s.length>0){let c=s[0].replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim();if((!u||u==="Apple Note")&&(u=c.slice(0,90)||"Apple Note"),c&&c.toLowerCase()===u.toLowerCase())for(s.shift();s.length>0&&!s[0].trim();)s.shift()}return{title:u||"Apple Note",markdown:s.join(`\n`).trim()}}function z(e,t){let o=(e.title||"Apple Note").replace(/\\r?\\n/g," ").trim(),n=(t||"").trim();return n?`/notes ${o}\n${n}`:`/notes ${o}`}function U(e){let t=(e||"").trim();if(!/^https?:\\/\\//i.test(t))return null;try{let o=new URL(t),n=o.hostname.toLowerCase().replace(/^www\\./,""),i=o.pathname.split("/").filter(Boolean);if(n==="icloud.com"&&i[0]==="notes"&&i[1])return{url:t,token:i[1]}}catch{}return null}function a(e,t=null,...o){let n=document.createElement(e);if(t)for(let[i,r]of Object.entries(t))i==="class"?n.className=r:i==="text"?n.textContent=r:n.setAttribute(i,r);for(let i of o)i&&n.append(i);return n}var j=null,pe=null,V=null;function I(){V?.(),V=null,j?.remove(),j=null,pe=null}function _(e,t,o){I();let n=a("div",{class:"pop",role:"dialog","aria-label":o});t(n),document.body.append(n),j=n,pe=e;let i=e.getBoundingClientRect(),r=n.offsetWidth,s=n.offsetHeight,p=Math.max(8,Math.min(window.innerWidth-r-8,i.left)),u=i.bottom+6;n.style.left=`${p}px`,n.style.top=`${u+s>window.innerHeight-8?Math.max(8,i.top-s-6):u}px`;let c=d=>{let h=d.target;!n.contains(h)&&!e.contains(h)&&I()},m=d=>{d.key==="Escape"&&(d.stopPropagation(),I())};return document.addEventListener("pointerdown",c,!0),document.addEventListener("keydown",m,!0),V=()=>{document.removeEventListener("pointerdown",c,!0),document.removeEventListener("keydown",m,!0)},n}function O(e,t,o){if(o.key!=="ArrowDown"&&o.key!=="ArrowUp")return!1;let n=Array.from(e.querySelectorAll(t)).filter(s=>!s.disabled);if(n.length===0)return!1;let i=n.indexOf(document.activeElement),r=o.key==="ArrowDown"?(i+1)%n.length:i<=0?n.length-1:i-1;return n[r].focus(),o.preventDefault(),!0}function T(e){let t=a("button",{type:"button",class:"srch-x",text:"\\u2715","aria-label":"Clear search"}),o=()=>t.hidden=!e.value;return e.addEventListener("input",o),t.addEventListener("pointerdown",n=>n.preventDefault()),t.addEventListener("click",()=>{e.value="",e.dispatchEvent(new Event("input",{bubbles:!0})),e.focus()}),e.addEventListener("keydown",n=>{n.key!=="Escape"||!e.value||(n.preventDefault(),n.stopImmediatePropagation(),t.click())}),o(),queueMicrotask(o),a("span",{class:"srch"},e,t)}async function G(e,t=44){let o=globalThis.AudioContext??globalThis.webkitAudioContext;if(o&&e.byteLength>0){let u=null;try{u=new o;let c=e.slice(0),m=await u.decodeAudioData(c),d=m.getChannelData(0),h=Math.max(1,Math.floor(d.length/t)),l=[],g=.001;for(let b=0;b<t;b++){let y=b*h,w=Math.min(d.length,y+h),x=0,v=0,k=Math.max(1,Math.floor((w-y)/256)),C=0;for(let S=y;S<w;S+=k){let L=Math.abs(d[S]||0);x+=L*L,L>v&&(v=L),C++}let E=(C>0?Math.sqrt(x/C):0)*.65+v*.35;l.push(E),E>g&&(g=E)}return{waveform:l.map(b=>Math.max(.1,Math.min(1,Math.round(b/g*1e3)/1e3))),durationSec:Math.round(m.duration*100)/100}}catch{}finally{u&&u.close().catch(()=>{})}}let n=new Uint8Array(e),i=[];if(n.length===0){for(let u=0;u<t;u++)i.push(.25+.4*Math.abs(Math.sin(u*.45)));return{waveform:i,durationSec:0}}let r=Math.max(1,Math.floor(n.length/t)),s=1,p=[];for(let u=0;u<t;u++){let c=Math.min(n.length-1,u*r),m=0,d=Math.min(32,n.length-c);for(let l=0;l<d;l++)m+=Math.abs((n[c+l]||128)-128);let h=d>0?m/d:16;p.push(h),h>s&&(s=h)}for(let u of p)i.push(Math.max(.12,Math.min(1,Math.round(u/s*1e3)/1e3)));return{waveform:i,durationSec:0}}var H=class{stream=null;recorder=null;chunks=[];recognition=null;finalTranscript="";interimTranscript="";startedAt=0;tickTimer=null;active=!1;async start(t){if(this.active)return;if(!navigator.mediaDevices?.getUserMedia)throw new Error("Microphone recording is not available in this browser.");this.stream=await navigator.mediaDevices.getUserMedia({audio:!0});let n=typeof MediaRecorder<"u"&&["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus"].find(r=>MediaRecorder.isTypeSupported(r))||"";this.chunks=[],this.finalTranscript="",this.interimTranscript="",this.recorder=n?new MediaRecorder(this.stream,{mimeType:n}):new MediaRecorder(this.stream),this.recorder.addEventListener("dataavailable",r=>{r.data&&r.data.size>0&&this.chunks.push(r.data)}),this.recorder.start(200),this.startedAt=performance.now(),this.active=!0;let i=globalThis.SpeechRecognition||globalThis.webkitSpeechRecognition;if(i)try{let r=new i;r.continuous=!0,r.interimResults=!0,r.lang=navigator.language||"en-US",r.onresult=s=>{let p="",u="";for(let c=0;c<s.results.length;c++){let m=s.results[c],d=m?.[0]?.transcript||"";m.isFinal?p+=d+" ":u+=d}this.finalTranscript=p.trim(),this.interimTranscript=u.trim()},r.onerror=()=>{},r.start(),this.recognition=r}catch{this.recognition=null}t&&(this.tickTimer=window.setInterval(()=>{let r=(performance.now()-this.startedAt)/1e3,s=[this.finalTranscript,this.interimTranscript].filter(Boolean).join(" ").trim();t(r,s)},250))}async stop(){if(!this.active||!this.recorder)throw new Error("No active voice recording.");if(this.active=!1,this.tickTimer!==null&&(window.clearInterval(this.tickTimer),this.tickTimer=null),this.recognition){try{this.recognition.stop()}catch{}this.recognition=null}let t=this.recorder,o=Math.max(.4,(performance.now()-this.startedAt)/1e3),n=await new Promise(h=>{t.addEventListener("stop",()=>{h(new Blob(this.chunks,{type:t.mimeType||"audio/webm"}))},{once:!0});try{t.stop()}catch{h(new Blob(this.chunks,{type:"audio/webm"}))}});if(this.stream){for(let h of this.stream.getTracks())h.stop();this.stream=null}this.recorder=null;let i=await n.arrayBuffer(),{waveform:r,durationSec:s}=await G(i,44),p=(n.type||"audio/webm").split(";")[0].trim(),u=p.includes("mp4")?"m4a":p.includes("ogg")?"ogg":"webm",c=new Date().toTimeString().slice(0,8).replace(/:/g,"-"),m=new File([n],`voice-note-${c}.${u}`,{type:p}),d=[this.finalTranscript,this.interimTranscript].filter(Boolean).join(" ").trim();return{file:m,transcript:d,waveform:r,durationSec:s>0?s:Math.round(o*10)/10}}cancel(){if(this.active=!1,this.tickTimer!==null&&(window.clearInterval(this.tickTimer),this.tickTimer=null),this.recognition){try{this.recognition.abort()}catch{}this.recognition=null}if(this.recorder&&this.recorder.state!=="inactive")try{this.recorder.stop()}catch{}if(this.stream){for(let t of this.stream.getTracks())t.stop();this.stream=null}this.recorder=null}};var me=(e,t)=>e.slice(0,e.lastIndexOf(`</${t}>`)+t.length+3);function fe(e,t){let o=[],n=`</${t}>`;for(let i=0,r=-1,s=-1,p;(p=e.indexOf(`<${t}`,i))>=0&&(i=p+t.length+1,!(r<i&&(r=e.indexOf(">",i))<0||s<=r&&(s=e.indexOf(n,r+1))<0));)o.push(e.slice(r+1,s)),i=s+n.length;return o}async function Xe(e){let t=globalThis.DecompressionStream;if(!t)throw new Error("DecompressionStream unavailable");let o=new t("deflate-raw"),n=o.writable.getWriter();n.write(e),n.close();let i=await new Response(o.readable).arrayBuffer();return new Uint8Array(i)}async function he(e,t){let o=new Uint8Array(e),n=new DataView(e),i=-1;for(let f=o.length-22;f>=Math.max(0,o.length-65558);f--)if(n.getUint32(f,!0)===101010256){i=f;break}if(i<0)return[];let r=n.getUint16(i+10,!0),s=n.getUint32(i+16,!0),p=new Map,u=s,c=new TextDecoder;for(let f=0;f<r&&u+46<=o.length&&n.getUint32(u,!0)===33639248;f++){let b=n.getUint16(u+10,!0),y=n.getUint32(u+20,!0),w=n.getUint16(u+28,!0),x=n.getUint16(u+30,!0),v=n.getUint16(u+32,!0),k=n.getUint32(u+42,!0),C=c.decode(o.subarray(u+46,u+46+w));p.set(C,{method:b,compSize:y,localOffset:k}),u+=46+w+x+v}let m=async f=>{let b=p.get(f);if(!b||b.localOffset+30>o.length||n.getUint32(b.localOffset,!0)!==67324752)return null;let y=n.getUint16(b.localOffset+26,!0),w=n.getUint16(b.localOffset+28,!0),x=b.localOffset+30+y+w;if(x+b.compSize>o.length)return null;let v=o.subarray(x,x+b.compSize);return b.method===0?v:b.method===8?Xe(v):null},d=f=>f.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,\'"\').replace(/&apos;/g,"\'").replace(/&amp;/g,"&"),h=t.toLowerCase();if(h.endsWith(".pptx")){let f=[...p.keys()].filter(y=>/^ppt\\/slides\\/slide\\d+\\.xml$/i.test(y)).sort((y,w)=>Number(y.match(/\\d+/)[0])-Number(w.match(/\\d+/)[0])),b=[];for(let y=0;y<Math.min(f.length,40);y++){let w=await m(f[y]);if(!w)continue;let x=c.decode(w),v=[];for(let k of me(x,"a:p").matchAll(/<a:p\\b[\\s\\S]*?<\\/a:p>/g)){let C=fe(k[0],"a:t").map(d).join("").trim();C&&v.push(C)}b.push({index:y+1,title:v[0]||`Slide ${y+1}`,lines:v.slice(1,10)})}return b}if(h.endsWith(".docx")){let f=await m("word/document.xml");if(!f)return[];let b=c.decode(f),y=[];for(let k of me(b,"w:p").matchAll(/<w:p\\b[\\s\\S]*?<\\/w:p>/g)){let C=fe(k[0],"w:t").map(d).join("").trim();C&&y.push(C)}let w=[],x=[],v=0;for(let k of y)x.push(k),v+=k.length,v>=750&&w.length<30&&(w.push({index:w.length+1,title:x[0].slice(0,72),lines:x}),x=[],v=0);return x.length>0&&w.push({index:w.length+1,title:x[0].slice(0,72),lines:x}),w}let l=[...p.keys()].filter(f=>/\\.(?:jpe?g|png)$/i.test(f)&&/preview|thumbnail/i.test(f.slice(de(f)+1))),g=[];for(let f=0;f<Math.min(l.length,12);f++){let b=await m(l[f]);if(!b)continue;let y=/\\.png$/i.test(l[f])?"image/png":"image/jpeg",w=typeof URL.createObjectURL=="function"?URL.createObjectURL(new Blob([b],{type:y})):void 0;g.push({index:f+1,title:`${h.endsWith(".key")?"Slide":"Page"} ${f+1}`,lines:[],imageBlobUrl:w})}return g}var Ze=1e3;function ge(e){return e.slice(0,Ze).trim().replace(/^#{1,6}\\s+/,"").replace(/^>\\s?/,"").replace(/^[-*+]\\s+\\[[ xX]\\]\\s+/,"").replace(/^[-*+]\\s+/,"").replace(/^\\d+[.)]\\s+/,"").replace(/!?\\[([^[\\]]{0,500})\\]\\([^()\\s]{0,2000}\\)/g,"$1").replace(/\\*\\*|__|~~|[*`]/g,"").replace(/\\s+/g," ").trim()}var Ye=/\\[\\[(?:file|asset|field)[^\\]]{0,400}\\]\\]/gi,Qe={image:"picture",audio:"sound",video:"video"};function q(e){return String(e||"").replace(/[\\u0000-\\u001f\\u007f]+/g,"").replace(/^.*[\\\\/]/,"").replace(/^[0-9a-f]{10}-/,"").replace(/\\.[A-Za-z0-9]{1,5}$/,"").replace(/[_-]+/g," ").replace(/\\s+/g," ").trim()}var xe=/^(?:image|img|photo|picture|pic|pxl|dsc[nf]?|dcim|mvimg|vid|screenshot|screen ?shot|screen recording|pasted(?: image| file)?|clipboard|untitled|blob|file|download|audio|sound|recording|voice(?: memo| note)?|video|movie|clip|scan|document|doc|attachment|wa|signal|whatsapp image)?[\\s\\d_.:()+-]*(?:at[\\s\\d_.:apm-]*)?$/i;function Je(e){let t=q(e);return xe.test(t)?"":t}var be=(e,t=60)=>e.length>t?`${e.slice(0,t-1).trimEnd()}\\u2026`:e;function et(e){for(let t of e.slice(0,4e3).split(`\n`,40)){let o=ge(t.replace(Ye," "));if(o)return o.replace(/^[/?]\\S+\\s+(?=\\S)/,"")}return""}function K(e){if(!e)return{kind:"empty",words:"Empty Tink"};let t=e.meta?.textStyle,o=(e.meta?.attachments??[]).filter(r=>r&&typeof r.assetId=="string"),n=o.find(r=>!r.missing)??o[0],i=et(String(e.text||""));if(n){let r=Qe[n.kind||""]??(/^image\\//.test(n.mimeType||"")?"picture":/^audio\\//.test(n.mimeType||"")?"sound":/^video\\//.test(n.mimeType||"")?"video":"file"),s=r==="picture"&&n.about?n.about.split(" \\xB7 ")[0].trim():"",p=i&&[n.name,n.originalName].some(c=>c&&c.toLowerCase()===i.toLowerCase())?"":i,u=p&&!xe.test(q(p))?p:s||Je(n.originalName||n.name);return{kind:r,words:be(u||ye[r]),...n.missing?{}:{assetId:n.assetId},...t?{textStyle:t}:{}}}return i?{kind:"text",words:be(i),...t?{textStyle:t}:{}}:String(e.text||"").trim()?{kind:"text",words:tt(e.id)}:{kind:"empty",words:"Empty Tink"}}var tt=e=>e?`Tink ${e.slice(-6)}`:"Tink",ye={picture:"Picture",sound:"Sound",video:"Video",file:"File"};function M(e,t={}){let o=ye[e.kind],n=[o?`${o}: ${e.words}`:e.words];return t.by&&n.push(`by @${t.by.replace(/^@/,"")}`),t.tinks!==void 0&&n.push(`${t.tinks} Tink${t.tinks===1?"":"s"}`),t.retinks&&n.push(`re-tinked ${t.retinks} time${t.retinks===1?"":"s"}`),n.join(", ")}var X={picture:"\\u25A3",sound:"\\u266A",video:"\\u25B6",file:"\\u25A4"};function R(e,t,o="tk-face"){let n=e.textStyle?.preset,i=a("span",{class:`tk-face-w${n?` tsp-${n}`:""}`,text:e.words}),r=e.kind==="picture"&&t?a("img",{class:"tk-face-p",src:t,alt:"",loading:"lazy",decoding:"async"}):X[e.kind]?a("span",{class:"tk-face-m","aria-hidden":"true",text:X[e.kind]}):null;return r instanceof HTMLImageElement&&(r.onerror=()=>r.replaceWith(a("span",{class:"tk-face-m","aria-hidden":"true",text:X.picture}))),a("span",{class:o},r,i)}function we(e,t,o=!0){let n=document.activeElement,i=a("button",{type:"button",class:"btn","aria-label":"Close",text:"\\u2715"}),r=a("input",{class:"dialog-input",type:"search",placeholder:t,"aria-label":t,autocomplete:"off"}),s=a("div",{class:"menu-list tk-pick",role:"list"}),p=a("dialog",{class:"fw-dialog","aria-label":e},a("div",{class:"dialog-head"},a("span",{text:e}),i),a("div",{class:"dialog-body"},T(r),s)),u=()=>p.open&&p.close();return i.addEventListener("click",u),p.addEventListener("keydown",c=>{c.stopPropagation(),c.key==="ArrowDown"&&c.target===r?(c.preventDefault(),s.querySelector(".menu-row")?.focus()):O(s,".menu-row",c)}),p.addEventListener("click",c=>c.target===p&&u()),p.addEventListener("close",()=>(p.remove(),n?.focus?.())),document.body.append(p),p.showModal(),o?r.focus():i.focus(),{dlg:p,input:r,list:s,close:u}}var Z=(e,t,o,n,i=M(e))=>{let r=a("button",{type:"button",class:"menu-row tk-face-row",role:"listitem","aria-label":o?`${i}, ${o}`:i},R(e,t),o?a("span",{class:"tk-face-s",text:o}):null);return r.addEventListener("click",n),r};function ve(e,t,o,n){let{input:i,list:r,close:s}=we(t,"Search your thoughts"),p=()=>{let u=i.value.trim().toLowerCase(),c=e.faces(),m=(c??[]).filter(d=>d.id!==e.field()&&e.matches(d,u));r.replaceChildren(...n&&!u?[Z({kind:"text",words:"A new thought"},null,"",()=>(s(),n()))]:[],...m.slice(0,60).map(d=>Z(d.face,e.src(d.face),`${d.tinks} Tink${d.tinks===1?"":"s"}`,()=>(s(),o(d.id)),M(d.face,{tinks:d.tinks})))),c&&!m.length&&!(n&&!u)&&r.append(a("div",{class:"menu-empty",text:u?"No thought with those words.":"You have no other thoughts yet."}))};i.addEventListener("input",p),p(),e.loadFaces().then(p)}function ke(e,t){let{input:o,list:n,close:i}=we("Re-tink a Tink here","Words, a file\\u2019s name, \\u201Cphoto\\u201D",!e.coarse());n.classList.add("tk-wall");let r=a("div",{class:"tk-kinds",role:"group","aria-label":"Kind"});n.before(r);let s=null,p="",u={pictures:/^(photos?|pictures?|images?|pics?)$/,media:/^(voice|sounds?|audio|videos?|clips?)$/,files:/^(files?|pdfs?|documents?)$/,sketches:/^(sketch(es)?|drawings?)$/},c=()=>{let m=o.value.trim().toLowerCase(),d=(s??[]).filter(l=>(!p||l.kind===p)&&(!m||l.find.includes(m)||u[l.kind]?.test(m))),h=new Set((s??[]).map(l=>l.kind));if(r.replaceChildren(...[["","All"],["words","Words"],["pictures","Pictures"],["media","Voice and video"],["files","Files"],["sketches","Sketches"]].filter(([l])=>!l||h.has(l)||l===p).map(([l,g])=>{let f=a("button",{type:"button",class:"btn","aria-pressed":String(p===l),text:g});return f.addEventListener("click",()=>(p=l,c())),f})),r.hidden=r.childElementCount<3,n.replaceChildren(...d.slice(0,120).map(l=>Z(l.face,e.src(l.face),l.field===e.field()?"In this thought":l.title,()=>(i(),t({handle:"",field:l.field,cardId:l.card.id}))))),s&&!d.length){let l=a("button",{type:"button",class:"menu-row",text:m?"Clear the search":"Show all kinds"});l.addEventListener("click",()=>(o.value="",p="",c(),o.focus())),n.append(a("div",{class:"menu-empty",text:s.length?m?`Nothing matches \\u201C${o.value.trim()}\\u201D.`:"None of this kind yet.":"You have no Tinks yet."}),...s.length?[l]:[])}};o.addEventListener("input",c),c(),e.call({action:"wall",field:e.field(),limit:600}).then(m=>{s=[];for(let d of Array.isArray(m.tinks)?m.tinks:[]){let h=K(d.card);if(h.kind==="empty")continue;let l=(d.card.meta?.attachments??[]).map(f=>`${f.originalName??""} ${f.name}`).join(" "),g=h.kind==="picture"?"pictures":h.kind==="sound"||h.kind==="video"?"media":h.kind==="file"?"files":d.card.meta?.sketch?"sketches":"words";s.push({...d,face:h,kind:g,find:`${h.words}\n${d.card.text}\n${l}\n${d.title}`.toLowerCase()})}c()},m=>e.toast(e.err(m)))}var Ee=[{id:"white",label:"White",color:"#ffffff"},{id:"bone",label:"Bone",color:"#ebe6da"},{id:"fog",label:"Fog",color:"#d9dcde"},{id:"sky",label:"Sky",color:"#cfe1f2"},{id:"sage",label:"Sage",color:"#d3e0cf"},{id:"butter",label:"Butter",color:"#f6e7a6"},{id:"rose",label:"Rose",color:"#f3cfd3"},{id:"clay",label:"Clay",color:"#c9a27c"},{id:"blueprint",label:"Blueprint",color:"#1f4e8c"},{id:"forest",label:"Forest",color:"#22382c"},{id:"graphite",label:"Graphite",color:"#2b2b29"},{id:"black",label:"Black",color:"#0c0c0b"}];var Q=["classic","typewriter","strong","serif","neon","marker"],J=["solid","soft","outline"],ee=["pill","rounded","square","circle"],Ce=/^#[0-9a-fA-F]{6}$/,Y=(e,t)=>e.includes(t)?t:void 0;function B(e){if(!e||typeof e!="object")return;let t=e,o={};typeof t.size=="number"&&Number.isFinite(t.size)&&(o.size=Math.round(Math.min(96,Math.max(10,t.size)))),(t.font==="sans"||t.font==="serif"||t.font==="mono")&&(o.font=t.font),(t.weight==="normal"||t.weight==="bold")&&(o.weight=t.weight),typeof t.italic=="boolean"&&(o.italic=t.italic),(t.align==="left"||t.align==="center"||t.align==="right")&&(o.align=t.align),typeof t.color=="string"&&Ce.test(t.color)&&(o.color=t.color.toLowerCase());let n=Y(Q,t.preset);n&&(o.preset=n);let i=Y(J,t.bg);i&&(o.bg=i),typeof t.fill=="string"&&Ce.test(t.fill)&&(o.fill=t.fill.toLowerCase());let r=Y(ee,t.shape);return r&&(o.shape=r),Object.keys(o).length?o:void 0}async function nt(e,t){try{if(typeof createImageBitmap!="function")return t;let o=await createImageBitmap(e),n=document.createElement("canvas");n.width=8,n.height=8;let i=n.getContext("2d");if(!i)return o.close(),t;i.drawImage(o,0,0,8,8),o.close();let r=i.getImageData(0,0,8,8).data,s=0,p=0,u=0,c=0;for(let d=0;d<r.length;d+=4)r[d+3]<32||(s+=r[d],p+=r[d+1],u+=r[d+2],c++);if(!c)return t;let m=d=>Math.round(d/c).toString(16).padStart(2,"0");return`#${m(s)}${m(p)}${m(u)}`}catch{return t}}function ot(e,t){e.choose(([o])=>{t?.(),(async()=>{let n=e.doc();try{e.toast("Uploading background\\u2026");let i=await nt(o,n.backdrop?.color??"#111111");n.backdrop={color:i,...n.backdrop?.assetId?{assetId:n.backdrop.assetId}:{}},await e.transport.sync({action:"set_backdrop",field:e.field(),backdrop:i},{silent:!0}).catch(()=>{});let r=await e.base64(o);await e.transport.uploadAsset({field:e.field(),filename:o.name||"background.png",mimeType:o.type||"image/png",base64Data:r,backdrop:!0}),e.applyBackdrop(),e.toast("Background updated")}catch(i){e.toast(String(i))}})()},"image/png,image/jpeg,image/webp,image/gif,image/avif",1)}function it(e){let t=new Blob([JSON.stringify(e.doc(),null,2)],{type:"application/json"}),o=a("a",{href:URL.createObjectURL(t),download:`${e.field()}.field.json`});document.body.append(o),o.click(),o.remove(),window.setTimeout(()=>URL.revokeObjectURL(o.href),2e3)}function $e(e){let t=e.fields(),o=a("div",{class:"menu field-menu",role:"group","aria-label":"Menu of this thought"}),n=a("div",{class:"menu-list"}),i=w=>{let x=e.faces(),v=(x??[]).filter(k=>e.matches(k,w));n.replaceChildren(...v.map(k=>{let C=k.id===e.field(),$=e.row("",()=>{C||e.go(k.id)},`tk-face-row${C?" current":""}`);return $.append(R(k.face,e.src(k.face))),$.setAttribute("aria-label",M(k.face,{tinks:k.tinks})),C&&$.setAttribute("aria-current","true"),$})),x&&v.length===0&&n.append(a("div",{class:"menu-empty",text:"No thought with those words"}))},r=null,s=null;t.length>8&&(r=a("input",{class:"menu-filter",type:"search",placeholder:"Find a thought","aria-label":"Find a thought"}),r.addEventListener("input",()=>i(r.value.trim().toLowerCase())),s=T(r)),i(""),e.loadFaces().then(()=>o.isConnected&&i(r?.value.trim().toLowerCase()??""));let p=()=>a("div",{class:"menu-sep",role:"separator"}),u=void 0,c=!0,m=e.face(),d=e.doc().cards.length,h="On this computer",l=u?.runner(e.close,e.computer()),g=a("p",{class:"menu-head-m"},`${h} \\xB7 ${d} ${d===1?"Tink":"Tinks"}`,...l?[" \\xB7 ",l]:[]),f=[],b=a("button",{type:"button",class:"menu-row menu-sub",text:"Background"});b.addEventListener("click",()=>{let w=a("button",{type:"button",class:"menu-row menu-back",text:"Background"});w.addEventListener("click",()=>(o.replaceChildren(...f),b.focus())),o.replaceChildren(w,te({now:()=>e.doc().backdrop,set:e.setBackdrop,pick:x=>ot(e,x),list:Ee,still:e.still},e.close)),w.focus()}),f.push(a("div",{class:"menu-head"},R(m,e.src(m),"tk-face menu-head-f"),g),...u?.storyRow?.(e.close)??[],...c?[b]:[],e.row("Download",()=>it(e)),p(),...s?[s]:[],n,e.row("New thought",e.newField),e.row("Duplicate",e.duplicate),e.row("Open a file\\u2026",e.openFile),...e.publishRows(),...c?[p(),e.row("Delete this thought\\u2026",e.del,"danger")]:[],a("p",{class:"menu-foot",text:"Saved on this computer in ~/.tinking."})),o.replaceChildren(...f),o.addEventListener("keydown",w=>{O(o,".menu-row, .seg-btn, .menu-filter",w)||w.key==="Escape"&&(w.stopPropagation(),e.close(),e.btn.focus())}),document.body.append(o);let y=e.btn.getBoundingClientRect();o.style.left=`${Math.max(8,Math.min(window.innerWidth-o.offsetWidth-8,y.left))}px`,o.style.top=`${y.bottom+6}px`,o.style.maxHeight=`${window.innerHeight-y.bottom-18}px`,e.shown(o),(r??o.querySelector(".menu-row.current")??o.querySelector(".menu-row"))?.focus()}var N=(e,t,o=`${t}s`)=>`${e} ${e===1?t:o}`;function rt(e){return e.pictures===void 0?"":e.picturesInScope&&e.picturesInScope>e.pictures?`${e.pictures} of ${N(e.picturesInScope,"picture")}`:N(e.pictures,"picture")}function ne(e){let t=rt(e);return e.mode==="none"?t?`Sees nothing else (${t})`:"Sees nothing else":e.mode==="wired"?`Sees ${N(e.count,"wired Tink")}${t?` (${t})`:""}`:e.mode==="box"?`Sees this box (${N(e.count,"Tink")}${t?`, ${t}`:""})`:`Sees everything here (${N(e.count,"Tink")}${t?`, ${t}`:""})`}var st="This Tink runs on your computer. Connect AI to run it.",at="This came from someone else. It will not run until you adopt it.";function Se(e,t,o){switch(e){case"needs_install":return{sentence:st,action:{label:"Connect AI to run",id:"install"}};case"ready":return{sentence:"Ready: it runs on the next Run.",action:{label:"Run now",id:"run"}};case"queued":return{sentence:"Queued: waiting for its turn to run.",action:{label:"Cancel",id:"cancel"}};case"running":return{sentence:"Tinking: working on it now.",action:{label:"Stop",id:"stop"}};case"ran":return{sentence:"Ran: the result below is up to date.",action:{label:"Run again",id:"run"}};case"stale":return{sentence:"Out of date: something it depends on changed.",action:{label:"Run again",id:"run"}};case"blocked_trust":return{sentence:t==="imported"?at:`${t} wrote this. It will not run until you adopt it.`,action:{label:"Adopt",id:"adopt"}};case"waiting_dep":return{sentence:"Waiting: a Tink wired into it by dep is not done."};case"waiting_ask":return{sentence:"Waiting for your answer on this Tink."};case"error":return{sentence:`It stopped with a problem${o?`: ${o.split(`\n`)[0].slice(0,160)}`:"."}`,action:{label:"Run again",id:"run"}};case"skipped":return{sentence:"Skipped: the condition before it took the other path."};case"canceled":return{sentence:"Canceled before it finished.",action:{label:"Run again",id:"run"}};default:return{sentence:""}}}function Le(e){let t=[];return e.effort&&t.push(`Effort ${e.effort}.`),typeof e.sawCount=="number"&&t.push(`It saw ${N(e.sawCount,"Tink")}${e.sawTruncated?", cut short to fit":""}.`),e.sessionId&&t.push(`Session ${e.sessionId.slice(0,8)}${e.resumed?", continued":""}.`),e.finishedAt&&t.push(`Finished ${new Date(e.finishedAt).toLocaleString()}.`),t.join(" ")||"No more detail recorded."}var ln={bytes:25*1024*1024,vertices:2e6,prims:4096,visits:1e4};var Ie=["#1e1e1c","#2563eb","#dc2626","#16a34a","#d97706","#7c3aed"],Ae=[{w:2.5,label:"S"},{w:4.5,label:"M"},{w:8.5,label:"L"}];var dt="tinking";var fn=`ui://${dt}/canvas.html`,oe=["paper","sky","butter","sage","peach","lavender"];var hn=20*1024*1024,gn=600*1e3;var Me=null;var Un=!!Me&&window.parent===window;var Te=e=>e.split(" ").map(t=>`https://${t}`).join(" "),jn=`default-src \'none\'; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: blob: ${Te("*.tile.openstreetmap.org tile.openstreetmap.org i.ytimg.com")}; media-src \'self\' blob:; font-src \'self\' data:; connect-src \'self\'; worker-src \'self\' blob:; frame-src ${Te("www.youtube-nocookie.com www.youtube.com open.spotify.com w.soundcloud.com embed.podcasts.apple.com www.openstreetmap.org player.vimeo.com www.loom.com")}; object-src \'none\'; base-uri \'none\'; form-action \'none\'`;var ut=".chat-transcript, .chat-composer-input, .card-text-scroll, .fw-pdf-pages, .fw-pdf-page-text, .fw-audio-tr-text, .fw-social-text, .fw-doc-excerpt, .fw-unfurl-desc, .agent-prompt-block, .user-resized-h > .card-body, .user-resized-h .fw-social-card",pt=".chat-table-wrap, .fw-code-pre, .fw-math-block",mt=".chat-code-block pre, .fw-table-scroll, .fw-text-preview, .card-answer, .term-face",ti=`${ut}, ${pt}, ${mt}`;function ft(e,t){let o=e.si.boxById.get(t);if(o)return`Box: ${o.title||"Box"}`;let n=e.title(t)||e.si.cardById.get(t)?.text.split(`\n`)[0]||t;return n.length>60?`${n.slice(0,59)}\\u2026`:n}function Ne(e,t,o){let n=e.si.cardById.get(t.dataset.stampCard||"");if(!n)return;let i=n.author==="imported"?"imported":n.author&&n.author!=="user"?e.who(n.author):"An agent",r=Se(t.dataset.stamp,i,n.lastError);r.sentence&&(_(t,s=>{s.append(a("p",{text:r.sentence}));let p=r.action;if(p){let u=a("button",{type:"button",class:"btn primary",text:p.label});u.addEventListener("click",()=>{I(),p.id==="run"?e.handlers.onRunCard(n.id):p.id==="adopt"?e.handlers.onAdoptCard(n):e.handlers.onCancelCard(n.id)}),s.append(u)}},"What this status means"),e.pinned(o))}function ht(e,t,o){let n=[],i=0,r=s=>{s!==t.id&&(i++,n.length<50&&n.push(s))};if(o==="wired")for(let s of e.si.getIncidentWires(t.id))s.toId===t.id&&r(s.fromId);else if(o==="box"&&t.boxId)for(let s of e.si.membersByBoxId.get(t.boxId)??[])r(s);else if(o==="field")for(let s of e.si.cardById.keys()){if(n.length>=50){i=e.si.cardById.size-(e.si.cardById.has(t.id)?1:0);break}r(s)}return{ids:n,total:i}}function Pe(e,t){let o=e.si.cardById.get(t.dataset.scopeCard||""),n=o?e.scope(o):void 0;if(!o||!n)return;let{ids:i,total:r}=ht(e,o,n.mode);_(t,s=>{if(s.append(a("p",{class:"pop-title",text:ne(n)})),i.length){let c=a("ul",{class:"pop-list"});for(let m of i)c.append(a("li",{text:ft(e,m)}));r>i.length&&c.append(a("li",{class:"pop-more",text:`and ${r-i.length} more`})),s.append(c)}let p=a("div",{class:"pop-choices",role:"group","aria-label":"What it sees"}),u=[["none","Nothing else"],["wired","Wired Tinks"],["box","This box"],["field","Everything here"]];for(let[c,m]of u){let d=a("button",{type:"button",class:"seg-btn","aria-pressed":String(c===n.mode),text:m});c==="box"&&!o.boxId&&(d.disabled=!0,d.title="This Tink is not in a box"),d.addEventListener("click",()=>{I(),e.handlers.onAgentSpecChange(o,{sees:c})}),p.append(d)}s.append(p)},"What this Tink sees"),e.pinned(!0)}function Re(e,t){let o=e.si.cardById.get(t.dataset.receiptCard||""),n=o?.meta?.receipt;!o||!n||(_(t,i=>{if(i.append(a("p",{text:Le(n)})),o.meta?.sessionId||n.sessionId){let r=a("button",{type:"button",class:"btn",text:"Start a new session"});r.title="The next run starts fresh instead of continuing this conversation",r.addEventListener("click",()=>{I(),e.handlers.onResetSession(o.id)}),i.append(r)}},"Run details"),e.pinned(!0))}var gt=[["Ink","#141412"],["White","#ffffff"],["Yellow","#facc15"],["Red","#dc2626"],["Blue","#2563eb"],["Green","#16a34a"],["Purple","#7c3aed"]],ie=e=>e[0].toUpperCase()+e.slice(1),Be=(e,t,o)=>Math.max(t,Math.min(o,e));function _e(e){let t=e.src();if(!t)return;let o=e.sheet,n=t.ts()??{},i=t.button(),r=o.contains(document.activeElement)?[...o.querySelectorAll("button,input")].indexOf(document.activeElement):-1,s=(l,g)=>t.setTs(B({...n,[l]:n[l]===g?void 0:g,...l==="preset"?{font:void 0}:{}})),p=(l,...g)=>a("div",{class:"ts-row",role:"group","aria-label":l},a("span",{class:"menu-seg-label",text:l}),a("div",{class:"ts-opts"},...g)),u=(l,g,f,b="",y="")=>{let w=a("button",{type:"button",class:`ts-btn ${b}`,text:l,"aria-pressed":String(g),...y?{"aria-label":y,title:y}:{}});return w.addEventListener("click",f),w},c=(l,g,f,b="")=>u(l,n[g]===f,()=>s(g,f),b),m=(l,g)=>{let f=a("input",{type:"color",class:"backdrop-custom ts-color",title:`${g}: any colour`,"aria-label":`${g}: any colour`,value:n[l]||"#141412"});return f.addEventListener("change",()=>t.setTs(B({...n,[l]:f.value}))),p(g,...gt.map(([b,y])=>{let w=u("",n[l]===y,()=>s(l,y),"ts-sw",`${g} ${b}`);return w.style.setProperty("--sw",y),w}),f)},d=a("button",{type:"button",class:"btn",text:"\\u2715","aria-label":"Close Style"});d.addEventListener("click",()=>e.close(!0));let h=[a("div",{class:"dialog-head"},a("span",{text:"Style"}),d)];if(!i){let l=t.color();h.push(p("Colour",...oe.map(g=>{let f=u("",l===g,()=>(t.paint(g),e.redraw()),"swatch",`Colour ${g}`);return f.dataset.color=g,f})))}if(!t.plain)if(h.push(p("Font",...Q.map(l=>c(ie(l),"preset",l,`ts-pre tsp-${l}`)))),i||h.push(p("Behind",...[["None",void 0],...J.map(l=>[ie(l),l])].map(([l,g])=>c(l,"bg",g)))),h.push(m("color",i?"Text":"Ink")),i){if(h.push(p("Shape",...ee.map(l=>c(ie(l),"shape",l==="pill"&&!n.shape?void 0:l)))),h.push(p("Size",...[["S",13],["M",16],["L",22]].map(([l,g])=>c(l,"size",g)))),h.push(m("fill","Fill")),i.setLink){let l=a("datalist",{id:"tk-btn-to"});for(let[f,b]of e.targets())l.append(a("option",{value:f,label:b}));let g=a("input",{type:"text",class:"ts-link",placeholder:"https://\\u2026, a Tink or a thought","aria-label":"Link: a web address, a Tink or a thought",list:"tk-btn-to",value:i.link});g.addEventListener("change",()=>i.setLink(g.value.trim())),g.addEventListener("keydown",f=>f.key==="Enter"&&(f.preventDefault(),g.blur())),h.push(p("Link",g,l))}}else{let l=n.size??14,g=f=>t.setTs(B({...n,size:f}));h.push(p("Size",u("A\\u2212",!1,()=>g(Be(l-(l>24?4:2),10,96)),"","Smaller text"),u(`${Math.round(l)}`,!1,()=>g(void 0),"ts-num",`Text size ${Math.round(l)}: press for the usual size`),u("A+",!1,()=>g(Be(l+(l>=24?4:2),10,96)),"","Larger text"))),h.push(p("Align",...[["left","Left"],["center","Centre"],["right","Right"]].map(([f,b])=>u(b,(n.align??"left")===f,()=>t.setTs(B({...n,align:f==="left"?void 0:f}))))))}o.replaceChildren(...h),r>=0&&o.querySelectorAll("button,input")[r]?.focus({preventScroll:!0})}function Oe(e,t){let o=a("div",{class:"fw-sketch-colors"});for(let r of Ie){let s=a("button",{type:"button",class:"fw-sketch-swatch","data-ink":r,"aria-label":`Ink ${r}`,title:`Ink colour ${r}`});r!=="#1e1e1c"&&(s.style.background=r),s.addEventListener("click",()=>t.ink(r)),o.appendChild(s)}let n=a("div",{class:"fw-sketch-tools"});for(let r of Ae){let s=a("button",{type:"button",class:"fw-sketch-btn","data-w":String(r.w),title:`Pen size ${r.label}`,text:r.label});s.addEventListener("click",()=>t.width(r.w)),n.appendChild(s)}let i=(r,s,p={})=>{let u=a("button",{type:"button",class:"fw-sketch-btn",text:r,...p});return u.addEventListener("click",s),u};n.append(i("Select",t.select,{"data-sketch-select":"1"}),i("Erase",t.erase,{"data-sketch-erase":"1"}),i("\\u21B6 Undo",t.undo,{title:"Undo last stroke (\\u2318Z)"}),i("Clear",t.clear,{title:"Clear all freehand ink here"}),i("Done",t.done,{class:"fw-sketch-btn done",title:"Finish drawing (Esc)"})),e.append(o,n)}var bt=`dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}\n.keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}\n.keys-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 24px}\n.keys-g h3{grid-column:1/-1;margin:6px 0 4px;font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}\n.keys-r{display:flex;align-items:center;gap:10px;min-height:28px;font:500 12.5px var(--font-mono);color:var(--ink-soft)}\n.keys-top .keys-r{min-height:38px;font-size:14px;color:var(--ink)}\n.keys-r kbd{margin-left:auto;white-space:nowrap;font:500 11px var(--font-mono);color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:1px 6px}\n.menu-note{font:500 12px var(--font-mono);color:var(--text-muted)}\n.menu-backdrop{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px}\n.backdrop-swatches{display:grid;grid-template-columns:repeat(7,22px);gap:6px}\n.backdrop-swatch{width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--border-strong);cursor:pointer;background:var(--bg-canvas)}\n.backdrop-swatch.is-default{background:var(--field-bg)}\n.backdrop-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}\n.backdrop-actions .menu-seg{padding:0}\n.fw-anote-picker-status{font-size:11.5px;color:var(--text-muted)}\n/* local app only */\n.fw-anote-picker-list{max-height:190px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);display:flex;flex-direction:column}\n.fw-anote-picker-row{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--border-subtle)}\n.fw-anote-picker-row:last-child{border-bottom:0}\n.fw-anote-picker-title{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.fw-anote-picker-date{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);flex-shrink:0}\n/* end local app only */\n.fw-anote-paste-area{font-family:var(--font-mono);font-size:12px;line-height:1.45;resize:vertical}`,re=()=>document.getElementById("rare-css")||document.head.append(a("style",{id:"rare-css",text:bt}));function xt(e,t){if(document.querySelector("dialog.shortcuts"))return;re();let o=(s,p)=>a("div",{class:"keys-r"},a("span",{text:s}),a("kbd",{text:p})),n=(s,p,u="keys-g")=>a("div",{class:u},a("h3",{text:s}),...p.map(([c,m])=>o(c,m))),i=a("button",{type:"button",class:"btn",text:"Done"}),r=a("dialog",{class:"fw-dialog shortcuts","aria-labelledby":"keys-t"},a("div",{class:"dialog-head"},a("span",{id:"keys-t",text:"Keyboard shortcuts"}),i),n("A selected Tink",[["Re-tink","R"],["Go deeper","G"],["Wire it to another","W"],["Style","S"],["Copy its link",`${e} C`],["Its menu","Shift F10"],["Edit the selected Tink","Enter"],["Duplicate",`${e} D`]],"keys-g keys-top"),a("div",{class:"keys-cols"},n("Make",[["New Tink","N"],["New Tink there","Double-click"],["Re-tink a Tink here","P"],["New chat","C"],["Draw freehand","D"],["New box","B"],["Commands in a Tink","/ on the first line"],["Save the Tink you are editing",`${e} Enter`],["Close without losing the draft","Esc"]]),n("Find and move",[["Search this thought and your others",`${e} K or /`],["Add a Tink to the selection","Shift click"],["Select an area","Shift drag"],["Connect Tinks","W"],["Fit everything in view","F"],["Pan around","Space + drag"],["Zoom in, out, 100%",`${e} + / ${e} \\u2212 / ${e} 0`],["Move a selected drawing, or a Tink being placed","Arrows (Shift: further)"]]),n("Fix",[["Undo",`${e} Z`],["Redo",e==="\\u2318"?"\\u2318 Shift Z":"Ctrl Shift Z or Ctrl Y"],["Delete the selection","Delete"],["Lock or unlock the selected Tink","L"],["Tidy spacing","Shift T"],["Lay everything out again","Shift Alt T"],["A selected wire, pressed again: its settings","Click"],["Reverse the selected wire","R"],[t?"The menu, or leave a terminal":"Leave a terminal",`${e} .`],["These shortcuts","?"]])));i.addEventListener("click",()=>r.close()),r.addEventListener("click",s=>s.target===r&&r.close()),r.addEventListener("close",()=>r.remove()),document.body.append(r),r.showModal(),i.focus()}function te(e,t){re();let o=e.now(),n=o?.color??"",i=!!o?.assetId,r=a("div",{class:"menu-backdrop",role:"group","aria-label":"Background of this thought"}),s=a("div",{class:"backdrop-swatches"}),p=h=>s.querySelectorAll(".backdrop-swatch").forEach(l=>l.setAttribute("aria-pressed",String(l===h))),u=a("button",{type:"button",class:"backdrop-swatch is-default",title:"Default","aria-label":"Default backdrop","aria-pressed":String(!n&&!i)});u.addEventListener("click",()=>{e.set(null),p(u),d()}),s.append(u);for(let h of e.list){let l=a("button",{type:"button",class:"backdrop-swatch",title:h.label,"aria-label":`${h.label} backdrop`,"aria-pressed":String(!i&&n===h.color)});l.style.background=h.color,l.addEventListener("click",()=>{e.set(h.color),p(l),d()}),s.append(l)}let c=a("input",{type:"color",class:"backdrop-custom",title:"Any solid colour","aria-label":"Any solid colour",value:n||"#ebe6da"});c.addEventListener("input",()=>{e.set(c.value),p(c),d()}),s.append(c);let m=a("div",{class:"backdrop-actions"}),d=()=>{m.replaceChildren();let h=e.now(),l=a("button",{type:"button",class:"seg-btn",text:h?.assetId?"Change image\\u2026":"Upload image\\u2026"});if(l.addEventListener("click",()=>e.pick(t)),m.append(l),h?.assetId){let g=a("button",{type:"button",class:"seg-btn",text:"Clear image"});g.addEventListener("click",()=>{e.set(null),p(u),d()}),m.append(g);let f=a("div",{class:"menu-seg",role:"group","aria-label":"Show the picture"});for(let[b,y]of[["cover","Fill"],["contain","Fit"],["framed","Framed"],["tiled","Tiled"]]){let w=a("button",{type:"button",class:"seg-btn",text:y,"aria-pressed":String((h.fit??"cover")===b)});w.addEventListener("click",()=>{e.set({color:h.color,assetId:h.assetId,fit:b}),d()}),f.append(w)}m.append(f),e.still(h.assetId)&&m.append(a("p",{class:"menu-note",text:"Animated backgrounds stay still while your device asks for less motion."}))}};return d(),r.append(s,m),r}async function yt(e,t,o){try{let i=(await e.call({action:"get_apple_note",query:o}))?.note??null;if(!i)return;let r={title:i.title,folder:i.folder,modifiedAt:i.modifiedAt,noteId:i.id},s=z(r,i.markdown);await e.put({id:t,text:s,meta:{appleNote:r}}),e.toast(`Imported Apple Note "${i.title}"`)}catch{}}async function He(e,t,o,n){let i={title:t.title||"Apple Note",...t.folder?{folder:t.folder}:{},...t.modifiedAt?{modifiedAt:t.modifiedAt}:{},...t.id?{noteId:t.id}:{}},r=z(i,t.markdown),s=n??e.spot(340,220);await e.put(o?{id:o,text:r,meta:{appleNote:i}}:{text:r,x:s.x,y:s.y,w:340,h:200,color:"paper",meta:{appleNote:i}})}function wt(e,t=null,o){e.away(),re(),document.getElementById("apple-notes-dialog")?.remove();let n=document.createElement("dialog");n.id="apple-notes-dialog",n.className="fw-dialog",n.setAttribute("aria-label","Add Apple Notes");let i=new Set,r=null,s=a("button",{type:"button",class:"btn","aria-label":"Close Apple Notes dialog",text:"\\u2715"});s.addEventListener("click",()=>n.close());let p=a("div",{class:"dialog-head"},a("span",{text:"\\u{1F4DD} Add Apple Notes"}),s),u=a("input",{type:"search",class:"dialog-input",placeholder:"Search your macOS Apple Notes by title\\u2026","aria-label":"Search Apple Notes"}),c=a("div",{class:"fw-anote-picker-status",text:"Loading your Apple Notes\\u2026"}),m=a("div",{class:"fw-anote-picker-list"}),d=a("button",{type:"button",class:"btn primary hidden",text:"Import selected"}),h=()=>{i.size>0?(d.classList.remove("hidden"),d.textContent=`Import ${i.size} selected note${i.size===1?"":"s"}`):d.classList.add("hidden")},l=async(x,v,k=0)=>{let $=(await e.call({action:"get_apple_note",query:x}))?.note??null;if(!$)return e.toast("Could not read that Apple Note"),!1;let E=o??e.spot(340,220),S=k===0?E:{x:E.x+k%3*364,y:E.y+Math.floor(k/3)*250};return await He(e,$,k===0?v:null,S),!0};d.addEventListener("click",()=>{let x=[...i];x.length!==0&&(d.disabled=!0,d.textContent="Importing\\u2026",(async()=>{let v=0;for(let k=0;k<x.length;k++)await l(x[k],k===0?t:null,k)&&v++;n.close(),v>0&&e.toast(`Added ${v} Apple Note${v===1?"":"s"} here`)})())});let g=async x=>{if(!e.local){c.textContent="Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx -y https://tinking.app/tinking.tgz web` on Mac to browse Apple Notes directly).",m.classList.add("hidden"),u.classList.add("hidden");return}c.textContent=x?`Searching Apple Notes for "${x}"\\u2026`:"Reading Apple Notes\\u2026";try{let v=await e.call({action:"list_apple_notes",query:x,limit:40}),k=!!v?.supported,C=Array.isArray(v?.notes)?v.notes:[],$=typeof v?.error=="string"?v.error:"";if(m.replaceChildren(),!k){c.textContent=$||"Paste copied Apple Notes text or an iCloud Note link below.",m.classList.add("hidden"),u.classList.add("hidden");return}if($){c.textContent=$,m.classList.add("hidden");return}m.classList.remove("hidden"),c.textContent=C.length===0?x?`No Apple Notes matched "${x}".`:"No notes found in Apple Notes.":`${C.length} recent Apple Note${C.length===1?"":"s"} \\u2014 click + Add or select several`;for(let E of C){let S=document.createElement("input");S.type="checkbox",S.checked=i.has(E.id),S.addEventListener("change",()=>{S.checked?i.add(E.id):i.delete(E.id),h()});let L=E.modifiedAt?new Date(E.modifiedAt).toLocaleDateString(void 0,{month:"short",day:"numeric"}):"",A=a("button",{type:"button",class:"mini-btn",text:"+ Add"});A.addEventListener("click",()=>{A.disabled=!0,A.textContent="Adding\\u2026",l(E.id,t,0).then(Fe=>{Fe?(n.close(),e.toast(`Added "${E.title}" from Apple Notes`)):(A.disabled=!1,A.textContent="+ Add")})});let De=a("div",{class:"fw-anote-picker-row"},S,a("span",{class:"fw-anote-picker-title",title:E.title,text:E.title}),a("span",{class:"fw-anote-picker-date",text:L}),A);m.appendChild(De)}}catch(v){c.textContent=`Could not query Apple Notes (${e.err(v)}). Paste below instead.`,m.classList.add("hidden")}};u.addEventListener("input",()=>{r!==null&&window.clearTimeout(r),r=window.setTimeout(()=>void g(u.value.trim()),160)});let f=a("input",{type:"text",class:"dialog-input",placeholder:"Note title (optional)","aria-label":"Apple Note title"}),b=a("textarea",{class:"dialog-input fw-anote-paste-area",rows:"5",placeholder:"Apple Note text or icloud.com/notes link","aria-label":"Paste Apple Note content or iCloud Note link"});b.addEventListener("paste",x=>{let v=x.clipboardData?.getData("text/html")||"",k=(x.clipboardData?.getData("text/plain")||"").trim();if(!(!v||U(k))&&(/<(?:h[1-6]|ul|ol|li|table|b|strong|i|em|input)\\b/i.test(v)||/[\u2611\u2610\u2713]/.test(k))){x.preventDefault();let C=ue(v,f.value.trim()||"");!f.value.trim()&&C.title&&C.title!=="Apple Note"&&(f.value=C.title),b.value=C.markdown||k}});let y=a("button",{type:"button",class:"btn primary",text:"Add Apple Note Tink"});y.addEventListener("click",()=>{let x=b.value.trim(),v=f.value.trim();if(!x&&!v){b.focus();return}let k=e.url(x.split(/\\s+/)[0]||""),C=x.split(/\\r?\\n/).length===1?U(k):null;if(C){let S=o??e.spot(340,200);e.put(t?{id:t,text:C.url}:{text:C.url,x:S.x,y:S.y,w:340,h:180,color:"paper"}).then(L=>L&&e.unfurl(C.url,L)),n.close(),e.toast("Added shared iCloud Apple Note");return}let $=v,E=x;if(!$){let S=x.split(/\\r?\\n/);$=(S[0]||"Apple Note").replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim().slice(0,90)||"Apple Note",E=S.slice(1).join(`\n`).trim()}He(e,{title:$,markdown:E,folder:"Notes"},t,o).then(()=>{n.close(),e.toast(`Added Apple Note "${$}"`)})});let w=a("div",{class:"dialog-body"},a("div",{class:"dialog-section"},a("div",{style:"display:flex;align-items:center;justify-content:space-between;gap:8px"},a("span",{class:"dialog-label",text:"From macOS Apple Notes"}),d),T(u),c,m),a("div",{class:"dialog-section"},a("span",{class:"dialog-label",text:"Or paste from Apple Notes / iCloud Note link"}),f,b,a("div",{style:"display:flex;justify-content:flex-end;gap:8px"},y)));n.append(p,w),n.addEventListener("close",()=>n.remove()),document.body.appendChild(n),n.showModal(),g("")}return Ge(vt);})();\n' : "";
+  const carried = name === "glb.js" ? true ? '"use strict";var __tinkGlb=(()=>{var ye=Object.defineProperty;var Ae=Object.getOwnPropertyDescriptor;var Te=Object.getOwnPropertyNames;var Ee=Object.prototype.hasOwnProperty;var Le=(t,c)=>{for(var u in c)ye(t,u,{get:c[u],enumerable:!0})},Ce=(t,c,u,o)=>{if(c&&typeof c=="object"||typeof c=="function")for(let a of Te(c))!Ee.call(t,a)&&a!==u&&ye(t,a,{get:()=>c[a],enumerable:!(o=Ae(c,a))||o.enumerable});return t};var Me=t=>Ce(ye({},"__esModule",{value:!0}),t);var Be={};Le(Be,{GLB_LIMITS:()=>oe,GLB_REFUSED:()=>me,buildTinkMascotGlb:()=>Ne,parseGlbMeshes:()=>we,renderGlbModelSegment:()=>De});function le(){let t=new Float32Array(16);return t[0]=1,t[5]=1,t[10]=1,t[15]=1,t}function ge(t,c){let u=new Float32Array(16);for(let o=0;o<4;o++){let a=c[o*4],r=c[o*4+1],g=c[o*4+2],p=c[o*4+3];u[o*4]=t[0]*a+t[4]*r+t[8]*g+t[12]*p,u[o*4+1]=t[1]*a+t[5]*r+t[9]*g+t[13]*p,u[o*4+2]=t[2]*a+t[6]*r+t[10]*g+t[14]*p,u[o*4+3]=t[3]*a+t[7]*r+t[11]*g+t[15]*p}return u}function Ie(t,c,u){let[o,a,r,g]=c&&c.length===4?[c[0],c[1],c[2],c[3]]:[0,0,0,1],[p,I,E]=u&&u.length===3?[u[0],u[1],u[2]]:[1,1,1],[V,P,R]=t&&t.length===3?[t[0],t[1],t[2]]:[0,0,0],S=o+o,D=a+a,N=r+r,B=o*S,z=o*D,O=o*N,Y=a*D,q=a*N,ee=r*N,k=g*S,n=g*D,e=g*N,d=new Float32Array(16);return d[0]=(1-(Y+ee))*p,d[1]=(z+e)*p,d[2]=(O-n)*p,d[4]=(z-e)*I,d[5]=(1-(B+ee))*I,d[6]=(q+k)*I,d[8]=(O+n)*E,d[9]=(q-k)*E,d[10]=(1-(B+Y))*E,d[12]=V,d[13]=P,d[14]=R,d[15]=1,d}function Pe(t,c,u,o){let a=1/Math.tan(t/2),r=1/(u-o),g=new Float32Array(16);return g[0]=a/Math.max(.1,c),g[5]=a,g[10]=(o+u)*r,g[11]=-1,g[14]=2*o*u*r,g}function Fe(t,c,u){let o=Math.cos(t),a=Math.sin(t),r=Math.cos(c),g=Math.sin(c),p=le();p[0]=o,p[2]=-a,p[8]=a,p[10]=o;let I=le();I[5]=r,I[6]=g,I[9]=-g,I[10]=r;let E=le();return E[14]=-u,ge(E,ge(I,p))}var Ue={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},Re={SCALAR:1,VEC2:2,VEC3:3,VEC4:4},oe={bytes:25*1024*1024,vertices:2e6,prims:4096,visits:1e4},me="This 3D file can\'t be shown.",ue=()=>{throw new Error(me)};function we(t){if(t.byteLength<20)throw new Error("Invalid .glb header");t.byteLength>oe.bytes&&ue();let c=new DataView(t);if(c.getUint32(0,!0)!==1179937895)throw new Error("Not a binary .glb file");let u=12,o=null,a=null;for(;u+8<=t.byteLength;){let n=c.getUint32(u,!0),e=c.getUint32(u+4,!0);if(u+=8,u+n>t.byteLength)break;e===1313821514?o=JSON.parse(new TextDecoder().decode(new Uint8Array(t,u,n))):e===5130562&&(a=new Uint8Array(t,u,n)),u+=n}if(!o||!Array.isArray(o.meshes))return[];let r=a||new Uint8Array(0),g=new Map,p=n=>n===void 0?null:(g.has(n)||g.set(n,I(n)),g.get(n)),I=n=>{if(!o.accessors?.[n])return null;let e=o.accessors[n],d=o.bufferViews?.[e.bufferView??-1];if(!d)return null;let i=Re[e.type]||1,L=Ue[e.componentType]||4,b=d.byteStride||i*L,f=e.count||0,X=d.byteOffset||0,H=d.byteLength||0,l=e.byteOffset||0;([f,b,X,H,l].some(M=>!Number.isSafeInteger(M)||M<0)||b<i*L||b>255)&&ue(),(X+H>r.byteLength||f>0&&l+(f-1)*b+i*L>H)&&ue();let C=X+l,T=new Float32Array(f*i),v=new DataView(r.buffer,r.byteOffset,r.byteLength);for(let M=0;M<f;M++){let F=C+M*b;for(let m=0;m<i;m++){let A=F+m*L;if(A+L>r.byteLength)continue;let x=0;e.componentType===5126?x=v.getFloat32(A,!0):e.componentType===5123?x=e.normalized?v.getUint16(A,!0)/65535:v.getUint16(A,!0):e.componentType===5125?x=v.getUint32(A,!0):e.componentType===5121?x=e.normalized!==!1?v.getUint8(A)/255:v.getUint8(A):e.componentType===5122?x=e.normalized?v.getInt16(A,!0)/32767:v.getInt16(A,!0):e.componentType===5120&&(x=e.normalized?v.getInt8(A)/127:v.getInt8(A)),T[M*i+m]=x}}return{data:T,comps:i,count:f}},E=[],V=0,P=0,R=1/0,S=1/0,D=1/0,N=-1/0,B=-1/0,z=-1/0,O=(n,e)=>{let d=o.meshes[n];if(d?.primitives)for(let i of d.primitives){if(i.mode!==void 0&&i.mode!==4)continue;let L=p(i.attributes?.POSITION);if(!L||L.count===0)continue;let b=p(i.attributes?.NORMAL),f=p(i.attributes?.COLOR_0),X=p(i.attributes?.TEXCOORD_0),H=i.indices!==void 0?p(i.indices):null,l=H?H.count:L.count;if(l<3)continue;((V+=l)>oe.vertices||E.length>=oe.prims)&&ue();let y=new Float32Array(l*3),C=new Float32Array(l*3),T=f?new Float32Array(l*3):null,v=X?new Float32Array(l*2):null;for(let s=0;s<l;s++){let w=H?Math.trunc(H.data[s]):s,U=L.data[w*3]||0,$=L.data[w*3+1]||0,Z=L.data[w*3+2]||0,W=e[0]*U+e[4]*$+e[8]*Z+e[12],K=e[1]*U+e[5]*$+e[9]*Z+e[13],Q=e[2]*U+e[6]*$+e[10]*Z+e[14];if(y[s*3]=W,y[s*3+1]=K,y[s*3+2]=Q,W<R&&(R=W),W>N&&(N=W),K<S&&(S=K),K>B&&(B=K),Q<D&&(D=Q),Q>z&&(z=Q),b){let J=b.data[w*3]||0,te=b.data[w*3+1]||0,ne=b.data[w*3+2]||0,se=e[0]*J+e[4]*te+e[8]*ne,ie=e[1]*J+e[5]*te+e[9]*ne,ae=e[2]*J+e[6]*te+e[10]*ne,re=Math.hypot(se,ie,ae)||1;C[s*3]=se/re,C[s*3+1]=ie/re,C[s*3+2]=ae/re}if(T&&f){let J=f.comps;T[s*3]=f.data[w*J]??1,T[s*3+1]=f.data[w*J+1]??1,T[s*3+2]=f.data[w*J+2]??1}v&&X&&(v[s*2]=X.data[w*2]??0,v[s*2+1]=X.data[w*2+1]??0)}if(!b)for(let s=0;s+2<l;s+=3){let w=y[s*3],U=y[s*3+1],$=y[s*3+2],Z=y[(s+1)*3],W=y[(s+1)*3+1],K=y[(s+1)*3+2],Q=y[(s+2)*3],J=y[(s+2)*3+1],te=y[(s+2)*3+2],ne=Z-w,se=W-U,ie=K-$,ae=Q-w,re=J-U,he=te-$,fe=se*he-ie*re,be=ie*ae-ne*he,de=ne*re-se*ae,pe=Math.hypot(fe,be,de)||1;fe/=pe,be/=pe,de/=pe;for(let ce=0;ce<3;ce++)C[(s+ce)*3]=fe,C[(s+ce)*3+1]=be,C[(s+ce)*3+2]=de}let F=(i.material!==void 0?o.materials?.[i.material]:null)?.pbrMetallicRoughness,m=F?.baseColorFactor,A=Array.isArray(m)&&m.length>=4?[m[0],m[1],m[2],m[3]]:[.92,.91,.88,1],x=null,_="image/png",G=F?.baseColorTexture?.index,j=G!==void 0?o.textures?.[G]?.source:void 0,h=j!==void 0?o.images?.[j]:void 0;if(h?.bufferView!==void 0&&o.bufferViews?.[h.bufferView]){let s=o.bufferViews[h.bufferView],w=s.byteOffset||0,U=s.byteLength||0;w+U<=r.byteLength&&(x=r.slice(w,w+U),_=h.mimeType||"image/png")}E.push({positions:y,normals:C,colors:T,uvs:v,baseColor:A,texBytes:x,texMime:_,vertexCount:l})}},Y=Array.isArray(o.nodes)?o.nodes:[],q=(n,e,d)=>{if(d>32||!Y[n])return;++P>oe.visits&&ue();let i=Y[n],L=Array.isArray(i.matrix)&&i.matrix.length===16?new Float32Array(i.matrix):Ie(i.translation,i.rotation,i.scale),b=ge(e,L);if(typeof i.mesh=="number"&&O(i.mesh,b),Array.isArray(i.children))for(let f of i.children)q(f,b,d+1)},ee=typeof o.scene=="number"?o.scene:0,k=o.scenes?.[ee]?.nodes;if(Array.isArray(k)&&k.length>0)for(let n of k)q(n,le(),0);else for(let n=0;n<o.meshes.length;n++)O(n,le());if(E.length>0&&Number.isFinite(R)){let n=(R+N)/2,e=(S+B)/2,d=(D+z)/2,L=1/Math.max(1e-4,Math.hypot(N-R,B-S,z-D)*.5);for(let b of E)for(let f=0;f<b.vertexCount;f++)b.positions[f*3]=(b.positions[f*3]-n)*L,b.positions[f*3+1]=(b.positions[f*3+1]-e)*L,b.positions[f*3+2]=(b.positions[f*3+2]-d)*L}return E}function Ne(){let t=[],c=[],u=[],o=(l,y,C,T,v,M,F)=>{t.push(...l,...y,...C),c.push(...T,...v,...M),u.push(...F,...F,...F)},a=(l,y,C,T,v,M,F,m=16,A=24)=>{let x=(_,G)=>{let j=Math.sin(_),h=Math.cos(_),s=Math.sin(G),w=Math.cos(G),U=j*w,$=h,Z=j*s,W=Math.hypot(U/T,$/v,Z/M)||1;return[[l+T*U,y+v*$,C+M*Z],[U/T/W,$/v/W,Z/M/W]]};for(let _=0;_<m;_++){let G=_/m*Math.PI,j=(_+1)/m*Math.PI;for(let h=0;h<A;h++){let s=h/A*Math.PI*2,w=(h+1)/A*Math.PI*2,[U,$]=x(G,s),[Z,W]=x(j,s),[K,Q]=x(j,w),[J,te]=x(G,w);o(U,Z,K,$,W,Q,F),o(U,K,J,$,Q,te,F)}}},r=[.13,.13,.12],g=[.98,.97,.93],p=[.96,.65,.11];a(0,-.08,0,.62,.68,.56,r,18,28),a(-.63,-.1,.04,.13,.24,.13,r,10,14),a(.63,-.1,.04,.13,.24,.13,r,10,14),a(-.24,-.76,.08,.16,.11,.22,r,10,14),a(.24,-.76,.08,.16,.11,.22,r,10,14),a(0,.68,0,.045,.16,.045,r,8,10),a(-.2,.06,.51,.13,.18,.07,g,12,16),a(.2,.06,.51,.13,.18,.07,g,12,16),a(-.18,.06,.57,.055,.08,.03,r,8,12),a(.18,.06,.57,.055,.08,.03,r,8,12);let I=.95,E=8;for(let l=0;l<E;l++){let y=l/E*Math.PI*2,C=(l+1)/E*Math.PI*2,T=l%2===0?.24:.085,v=(l+1)%2===0?.24:.085,M=[Math.cos(y)*T,I+Math.sin(y)*T,0],F=[Math.cos(C)*v,I+Math.sin(C)*v,0],m=[0,I,.07],A=[0,I,-.07];o(m,M,F,[0,0,1],[0,0,1],[0,0,1],p),o(A,F,M,[0,0,-1],[0,0,-1],[0,0,-1],p)}let V=t.length/3,P=new Float32Array(t),R=new Float32Array(c),S=new Float32Array(u),D=1/0,N=1/0,B=1/0,z=-1/0,O=-1/0,Y=-1/0;for(let l=0;l<V;l++){let y=P[l*3],C=P[l*3+1],T=P[l*3+2];y<D&&(D=y),y>z&&(z=y),C<N&&(N=C),C>O&&(O=C),T<B&&(B=T),T>Y&&(Y=T)}let q=P.byteLength+R.byteLength+S.byteLength,ee={asset:{version:"2.0",generator:"Tinking"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:"Tink"}],buffers:[{byteLength:q}],bufferViews:[{buffer:0,byteOffset:0,byteLength:P.byteLength,target:34962},{buffer:0,byteOffset:P.byteLength,byteLength:R.byteLength,target:34962},{buffer:0,byteOffset:P.byteLength+R.byteLength,byteLength:S.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:V,type:"VEC3",min:[D,N,B],max:[z,O,Y]},{bufferView:1,componentType:5126,count:V,type:"VEC3"},{bufferView:2,componentType:5126,count:V,type:"VEC3"}],meshes:[{name:"TinkMesh",primitives:[{attributes:{POSITION:0,NORMAL:1,COLOR_0:2},mode:4}]}]},k=new TextEncoder().encode(JSON.stringify(ee)),n=(4-k.byteLength%4)%4,e=k.byteLength+n,d=(4-q%4)%4,i=q+d,L=20+e+8+i,b=new Uint8Array(L),f=new DataView(b.buffer);f.setUint32(0,1179937895,!0),f.setUint32(4,2,!0),f.setUint32(8,L,!0),f.setUint32(12,e,!0),f.setUint32(16,1313821514,!0),b.set(k,20);for(let l=0;l<n;l++)b[20+k.byteLength+l]=32;let X=20+e;f.setUint32(X,i,!0),f.setUint32(X+4,5130562,!0);let H=X+8;return b.set(new Uint8Array(P.buffer),H),b.set(new Uint8Array(R.buffer),H+P.byteLength),b.set(new Uint8Array(S.buffer),H+P.byteLength+R.byteLength),b}var Ve=`#version 300 es\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aNorm;\nlayout(location=2) in vec3 aCol;\nlayout(location=3) in vec2 aUv;\nuniform mat4 uProj;\nuniform mat4 uView;\nout vec3 vNorm;\nout vec3 vViewPos;\nout vec3 vCol;\nout vec2 vUv;\nvoid main() {\n  vec4 vp = uView * vec4(aPos, 1.0);\n  vViewPos = vp.xyz;\n  vNorm = mat3(uView) * aNorm;\n  vCol = aCol;\n  vUv = aUv;\n  gl_Position = uProj * vp;\n}`,_e=`#version 300 es\nprecision highp float;\nin vec3 vNorm;\nin vec3 vViewPos;\nin vec3 vCol;\nin vec2 vUv;\nuniform vec4 uBaseColor;\nuniform int uHasTex;\nuniform sampler2D uTex;\nout vec4 fragColor;\nvoid main() {\n  vec3 N = normalize(vNorm);\n  if (!gl_FrontFacing) N = -N;\n  vec3 V = normalize(-vViewPos);\n  vec3 L1 = normalize(vec3(0.55, 0.78, 0.65));\n  vec3 L2 = normalize(vec3(-0.65, 0.25, 0.45));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0) * 0.35;\n  float hemi = 0.36 + 0.22 * (N.y * 0.5 + 0.5);\n  vec3 H = normalize(L1 + V);\n  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;\n  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;\n  vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);\n  vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;\n  vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);\n  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);\n  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);\n}`,ve=new Map,Se=".fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud{opacity:1}.fw-glb-badge{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);cursor:grab;user-select:none}.fw-glb-badge:active{cursor:grabbing}.fw-glb-spin-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active{background:var(--accent);border-color:var(--accent)}",xe=!1;function De(t,c,u){xe||(document.head.append(Object.assign(document.createElement("style"),{textContent:Se})),xe=!0);let o=document.createElement("div");o.className="fw-media fw-glb-card";let a=document.createElement("div");a.className="fw-glb-stage",a.addEventListener("pointerdown",n=>{n.target?.closest("[data-card-drag]")||n.stopPropagation()});let r=document.createElement("canvas");r.className="fw-glb-canvas",r.width=560,r.height=440,a.appendChild(r);let g=document.createElement("div");g.className="fw-glb-hud";let p=document.createElement("span");p.className="fw-glb-badge";let I=(t.originalName||t.name).replace(/\\.(?:glb|gltf)$/i,"");u?(p.dataset.cardDrag=u,p.textContent=`\\u283F 3D \\xB7 ${I}`,p.title="Move"):p.textContent=`3D \\xB7 ${I}`;let E=document.createElement("button");E.type="button",E.className="fw-glb-spin-btn active",E.textContent="\\u27F3 Spin",E.title="Turntable spin",g.append(p,E),a.appendChild(g);let V=document.createElement("div");if(V.className="fw-glb-status",V.textContent=c?"Loading 3D model\\u2026":"Tinking.... loading 3D file",a.appendChild(V),o.appendChild(a),!c)return o;let P=!0,R=.42,S=.18,D=2.35,N=!1,B=0,z=0,O=null,Y=!1;E.addEventListener("click",n=>{n.stopPropagation(),P=!P,E.classList.toggle("active",P)}),r.addEventListener("pointerdown",n=>{n.stopPropagation(),N=!0,B=n.clientX,z=n.clientY,r.setPointerCapture(n.pointerId)}),r.addEventListener("pointermove",n=>{N&&(R+=(n.clientX-B)*.012,S=Math.max(-1.35,Math.min(1.35,S+(n.clientY-z)*.012)),B=n.clientX,z=n.clientY)});let q=()=>{N=!1};r.addEventListener("pointerup",q),r.addEventListener("pointercancel",q);let ee=n=>{if(Y)return;if(n.length===0){V.textContent="Empty .glb mesh";return}let e=r.getContext("webgl2",{antialias:!0,alpha:!0});if(!e){V.textContent="3D model ready (WebGL2 disabled in this view)";return}V.remove();let d=(m,A)=>{let x=e.createShader(m);return e.shaderSource(x,A),e.compileShader(x),x},i=e.createProgram(),L=d(e.VERTEX_SHADER,Ve),b=d(e.FRAGMENT_SHADER,_e);e.attachShader(i,L),e.attachShader(i,b),e.linkProgram(i),e.deleteShader(L),e.deleteShader(b);let f=e.getUniformLocation(i,"uProj"),X=e.getUniformLocation(i,"uView"),H=e.getUniformLocation(i,"uBaseColor"),l=e.getUniformLocation(i,"uHasTex"),y=n.map(m=>{let A=e.createVertexArray();e.bindVertexArray(A);let x=(h,s,w)=>{let U=e.createBuffer();return e.bindBuffer(e.ARRAY_BUFFER,U),e.bufferData(e.ARRAY_BUFFER,s,e.STATIC_DRAW),e.enableVertexAttribArray(h),e.vertexAttribPointer(h,w,e.FLOAT,!1,0,0),U},_=[x(0,m.positions,3),x(1,m.normals,3)];m.colors?_.push(x(2,m.colors,3)):(e.disableVertexAttribArray(2),e.vertexAttrib3f(2,1,1,1)),m.uvs?_.push(x(3,m.uvs,2)):(e.disableVertexAttribArray(3),e.vertexAttrib2f(3,0,0)),e.bindVertexArray(null);let G=null,j=!1;return m.texBytes&&typeof createImageBitmap=="function"&&createImageBitmap(new Blob([m.texBytes],{type:m.texMime})).then(h=>{if(Y){h.close();return}G=e.createTexture(),e.bindTexture(e.TEXTURE_2D,G),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,h),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),h.close(),j=!0}).catch(()=>{}),{vao:A,bufs:_,count:m.vertexCount,baseColor:m.baseColor,getTex:()=>j?G:null}});e.enable(e.DEPTH_TEST),e.enable(e.BLEND),e.blendFunc(e.ONE,e.ONE_MINUS_SRC_ALPHA);let C=performance.now(),T=!0,v="",M=new IntersectionObserver(m=>{T=m[m.length-1].isIntersecting});M.observe(r);let F=m=>{if(!r.isConnected){M.disconnect(),Y=!0;for(let h of y){e.deleteVertexArray(h.vao);for(let w of h.bufs)e.deleteBuffer(w);let s=h.getTex();s&&e.deleteTexture(s)}e.deleteProgram(i);return}let A=Math.min(.08,(m-C)/1e3);if(C=m,!T||document.hidden){O=window.requestAnimationFrame(F);return}P&&!N&&(R+=A*.72);let x=`${R},${S},${D},${r.clientWidth},${r.clientHeight},${y.filter(h=>h.getTex()).length}`;if(x===v){O=window.requestAnimationFrame(F);return}v=x;let _=Math.min(2,window.devicePixelRatio||1),G=Math.max(180,Math.round((r.clientWidth||280)*_)),j=Math.max(150,Math.round((r.clientHeight||220)*_));(r.width!==G||r.height!==j)&&(r.width=G,r.height=j),e.viewport(0,0,r.width,r.height),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT|e.DEPTH_BUFFER_BIT),e.useProgram(i),e.uniformMatrix4fv(f,!1,Pe(.68,r.width/r.height,.1,20)),e.uniformMatrix4fv(X,!1,Fe(R,S,D));for(let h of y){e.bindVertexArray(h.vao),e.uniform4fv(H,h.baseColor);let s=h.getTex();s?(e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,s),e.uniform1i(l,1)):e.uniform1i(l,0),e.drawArrays(e.TRIANGLES,0,h.count)}e.bindVertexArray(null),O=window.requestAnimationFrame(F)};O=window.requestAnimationFrame(F)},k=ve.get(t.assetId);return!k&&t.sizeBytes>oe.bytes?V.textContent=me:k?window.requestAnimationFrame(()=>ee(k)):fetch(c).then(n=>n.ok?n.arrayBuffer():Promise.reject(new Error(`HTTP ${n.status}`))).then(n=>{let e=we(n);ve.set(t.assetId,e),ee(e)}).catch(n=>{let e=n instanceof Error?n.message:"";V.textContent=/^HTTP /.test(e)?`Could not load 3D model (${e})`:me}),o}return Me(Be);})();\n' : "" : true ? '"use strict";var __tinkRare=(()=>{var W=Object.defineProperty;var ze=Object.getOwnPropertyDescriptor;var Ue=Object.getOwnPropertyNames;var je=Object.prototype.hasOwnProperty;var Ve=(e,t)=>{for(var o in t)W(e,o,{get:t[o],enumerable:!0})},Ge=(e,t,o,n)=>{if(t&&typeof t=="object"||typeof t=="function")for(let i of Ue(t))!je.call(e,i)&&i!==o&&W(e,i,{get:()=>t[i],enumerable:!(n=ze(t,i))||n.enumerable});return e};var qe=e=>Ge(W({},"__esModule",{value:!0}),e);var Ct={};Ve(Ct,{VoiceNoteRecorder:()=>D,backdropRow:()=>oe,computeAudioWaveform:()=>K,drawStyle:()=>He,extractOfficePagesFromZip:()=>be,hydrateAppleNote:()=>wt,openAppleNotes:()=>vt,openKeys:()=>yt,pickThought:()=>Ce,receiptPop:()=>_e,recordLocalVideo:()=>kt,retinkWall:()=>Ee,scopePop:()=>Be,sketchBar:()=>De,stampPop:()=>Re,thoughtMenu:()=>Le});var Ke=[{name:"data",aliases:["records","types"],kind:"data",primary:!0,summary:"Holds a table other Tinks can use",hint:"Holds a table. Paste rows, or point at a file.",skeleton:`/data\n| item | qty |\n| --- | --- |\n| | |`,example:"/data  | item | qty |"},{name:"table",aliases:["csv","sheet"],kind:"data",primary:!0,summary:"CSV or spreadsheet rows as a live table",hint:"Holds a CSV or table ready to wire into /compute.",skeleton:`/table\nitem,qty\n|`,example:"/table  item,qty"},{name:"compute",aliases:[],kind:"compute",primary:!0,needsInput:!0,summary:"Filters, sorts and adds up a table",hint:"Works on a table. Needs a data Tink wired in.",skeleton:"/compute |",example:"/compute filter qty > 2 | sum qty"},{name:"?",aliases:["if"],kind:"condition",primary:!0,needsInput:!0,summary:"A yes or no that picks a path",hint:"Answers yes or no, then follows the yes or no wire.",skeleton:"? |",example:"? count > 0"},{name:"ask",aliases:[],kind:"ask",primary:!0,summary:"Asks you, and waits for the answer",hint:"Stops and asks you. List choices as 1. 2. 3., or leave them out to type an answer.",skeleton:"/ask |",example:"/ask Ship it?  1. Yes  2. No"},{name:"ai",aliases:["agent"],kind:"agent",primary:!0,summary:"Asks an AI; can read & build on the thought",hint:"Asks your default AI (can also add Tinks, Boxes, Wires & images to the thought).",skeleton:"/ai |",example:"/ai Summarise this box"},{name:"chat",aliases:[],kind:"chat",primary:!0,summary:"A back-and-forth with an AI",hint:"A running conversation with an AI.",skeleton:"/chat |",example:"/chat Pricing ideas"},{name:"sh",aliases:["term"],kind:"shell",primary:!0,summary:"Runs a command on your computer",hint:"Runs a shell command on this computer when you save it, and again when you press Run.",skeleton:"/sh |",example:"/sh git status"},{name:"portal",aliases:["board","field","doorway"],kind:"rich",primary:!0,summary:"A door to another thought",hint:"Opens a portal to another thought (leave blank to pick one).",skeleton:"/portal |",example:"/portal ideas"},{name:"notes",aliases:["applenotes","applenote","anote"],kind:"rich",primary:!0,summary:"Apple Note \\u2014 sync from Notes, paste iCloud link, or write",hint:"Save blank to pick from macOS Apple Notes, paste an icloud.com/notes link, or write a note.",skeleton:"/notes |",example:"/notes  (Save to browse Apple Notes)"},{name:"voice",aliases:["audio","mic","record"],kind:"rich",primary:!0,summary:"Record a voice note or attach audio",hint:"Save to record a voice note with waveform & transcript, or paste an audio link.",skeleton:"/voice |",example:"/voice  (Save to record)"},{name:"video",aliases:["cam","camera"],kind:"rich",primary:!0,summary:"Record a video or attach video",hint:"Save to record a video from your camera, or paste a video link.",skeleton:"/video |",example:"/video  (Save to record)"},{name:"sketch",aliases:["draw","whiteboard"],kind:"rich",primary:!0,summary:"Draw freehand ink on the thought",hint:"Save to start drawing freehand ink on the thought (or press D, or Create \\u2192 Sketch).",skeleton:"/sketch|",example:"/sketch  (or press D to draw)"},{name:"3d",aliases:["glb","model","tink3d"],kind:"rich",primary:!0,summary:"Spinning 3D Tink or .glb model",hint:"Save to drop spinning 3D Tink, or type /glb to pick a .glb 3D model file.",skeleton:"/3d |",example:"/3d  (or /glb to upload)"},{name:"cite",aliases:["paper","arxiv","doi","pubmed"],kind:"rich",primary:!0,summary:"Paper card from DOI, arXiv or PubMed",hint:"Enter an arXiv ID, DOI, PubMed ID or paper link for authors, abstract & BibTeX.",skeleton:"/cite |",example:"/cite arxiv:1706.03762"},{name:"pdf",aliases:["quote"],kind:"rich",primary:!0,summary:"Inline PDF viewer with pull-out quotes",hint:"Save to pick a PDF file (with Highlight & Quote), or paste a PDF link.",skeleton:"/pdf |",example:"/pdf  (pick PDF or paste link)"},{name:"code",aliases:["snippet","github","gh"],kind:"rich",primary:!0,summary:"Syntax-highlighted code or GitHub card",hint:"Write syntax-highlighted code, or enter owner/repo or a GitHub PR/issue/file link.",skeleton:`/code ts\n|`,example:"/code ts  or  /github owner/repo"},{name:"math",aliases:["latex","eq"],kind:"rich",primary:!0,summary:"LaTeX math equation rendered inline",hint:"Renders LaTeX math natively (write an equation after /math or inside $$ ... $$).",skeleton:"/math |",example:"/math e^{i\\\\pi} + 1 = 0"},{name:"map",aliases:["location","place","geo"],kind:"rich",primary:!0,summary:"Street map from coordinates or map link",hint:"Enter lat, lon (Label), a city/place, or a Google, Apple or OpenStreetMap link.",skeleton:"/map |",example:"/map 38.7223, -9.1393 (Lisbon)"},{name:"social",aliases:["post","tweet","bsky","reddit"],kind:"rich",primary:!0,summary:"Native X, Bluesky, Reddit, TikTok or IG post",hint:"Paste an X, Bluesky, Reddit, TikTok or Instagram link to render a post Tink.",skeleton:"/social |",example:"/social bsky.app/profile/..."},{name:"music",aliases:["podcast","spotify","soundcloud"],kind:"rich",primary:!0,summary:"Inline Spotify, SoundCloud or Podcast player",hint:"Paste a Spotify, SoundCloud or Apple Podcasts link to play inline.",skeleton:"/music |",example:"/music open.spotify.com/track/..."},{name:"slides",aliases:["deck","pptx","docx"],kind:"rich",primary:!0,summary:"Slide or doc strip (.pptx, .key, .docx, Docs)",hint:"Save to pick a .pptx, .key, .docx or .pages file, or paste a Google Docs/Slides link.",skeleton:"/slides |",example:"/slides  (pick deck or Docs link)"},{name:"web",aliases:["article","link"],kind:"rich",primary:!0,summary:"Web link card with AI-readable article text",hint:"Paste a web address to unfurl it and save the article\'s readable text for AI Tinks.",skeleton:"/web |",example:"/web en.wikipedia.org/wiki/..."},{name:"button",aliases:["btn"],kind:"rich",primary:!0,summary:"A button that opens a link or a Tink",hint:"The label after /button; on the next line a web address, [[tink:id]] or [[field:name]].",skeleton:`/button |\nhttps://`,example:"/button Sign up  https://\\u2026"},{name:"claude",aliases:["claude-code"],kind:"agent",summary:"Asks Claude Code",hint:"Asks Claude Code.",skeleton:"/claude |",example:"/claude Review this plan"},{name:"codex",aliases:["openai-codex"],kind:"agent",summary:"Asks Codex",hint:"Asks Codex.",skeleton:"/codex |",example:"/codex Write the tests"},{name:"agy",aliases:["antigravity"],kind:"agent",summary:"Asks Antigravity",hint:"Asks Antigravity.",skeleton:"/agy |",example:"/agy Draft the page"}],le=new Map;for(let e of Ke){le.set(e.name,e);for(let t of e.aliases)le.set(t,e)}function z(e,t,o=!0){let n=0,i=e.length;for(;o&&n<i&&t.includes(e[n]);)n++;for(;i>n&&t.includes(e[i-1]);)i--;return e.slice(n,i)}function ue(e){return Math.max(e.lastIndexOf(`\n`),e.lastIndexOf("\\r"),e.lastIndexOf("\\u2028"),e.lastIndexOf("\\u2029"))}var pe=e=>Number.isFinite(e)&&e>0&&e<=1114111?String.fromCodePoint(e):"";function U(e,t){let o=-1;for(let n of e.matchAll(new RegExp(`</(?:${t})>`,"gi")))o=n.index;return e.slice(0,o+1)+e.slice(o+1).replace(new RegExp(`<(?=(?:${t})\\\\b)`,"gi"),"<\\uE000")}function P(e){return e.replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,\'"\').replace(/&#39;|&apos;/gi,"\'").replace(/&#x([0-9a-f]+);/gi,(t,o)=>pe(parseInt(o,16))).replace(/&#(\\d+);/g,(t,o)=>pe(parseInt(o,10)))}function me(e,t="Apple Note"){if(!e||!e.trim())return{title:t,markdown:""};let o=e.replace(/\\r\\n/g,`\n`),n=o.lastIndexOf(">");o=o.slice(0,n+1)+o.slice(n+1).replace(/</g,"&lt;");let i=c=>o=U(o,c);i("head|style|script|noscript"),i("object"),o=o.replace(/<(?:head|style|script|noscript)\\b[^<>]*>[\\s\\S]*?<\\/(?:head|style|script|noscript)>/gi,"").replace(/<img\\b[^<>]*alt=["\']([^"\'<>]+)["\'][^>]*>/gi,(c,m)=>`[Image: ${m}]`).replace(/<img\\b[^<>]*>/gi,"").replace(/<object\\b[^<>]*>[\\s\\S]*?<\\/object>/gi,"");for(let c of["b|strong","i|em","s|strike|del","code","a"])i(c);o=o.replace(/<(?:b|strong)\\b[^<>]*>([\\s\\S]*?)<\\/(?:b|strong)>/gi,(c,m)=>{let d=m.trim();return d?`**${d}**`:""}).replace(/<(?:i|em)\\b[^<>]*>([\\s\\S]*?)<\\/(?:i|em)>/gi,(c,m)=>{let d=m.trim();return d?`*${d}*`:""}).replace(/<(?:s|strike|del)\\b[^<>]*>([\\s\\S]*?)<\\/(?:s|strike|del)>/gi,(c,m)=>{let d=m.trim();return d?`~~${d}~~`:""}).replace(/<code\\b[^<>]*>([\\s\\S]*?)<\\/code>/gi,(c,m)=>`\\`${m.trim()}\\``).replace(/<a\\b[^<>]*href=["\']([^"\'<>]+)["\'][^>]*>([\\s\\S]*?)<\\/a>/gi,(c,m,d)=>{let h=P(d.replace(/<[^>]+>/g,"")).trim(),l=P(m).trim();return!l||l.startsWith("javascript:")?h:h&&h!==l?`[${h}](${l})`:l});for(let c of["h1","h2","h3","h4|h5|h6","pre","table","li"])i(c);o=o.replace(/<h1\\b[^<>]*>([\\s\\S]*?)<\\/h1>/gi,`\n# $1\n`).replace(/<h2\\b[^<>]*>([\\s\\S]*?)<\\/h2>/gi,`\n## $1\n`).replace(/<h3\\b[^<>]*>([\\s\\S]*?)<\\/h3>/gi,`\n### $1\n`).replace(/<h[4-6]\\b[^<>]*>([\\s\\S]*?)<\\/h[4-6]>/gi,`\n#### $1\n`),o=o.replace(/<pre\\b[^<>]*>([\\s\\S]*?)<\\/pre>/gi,(c,m)=>`\n\\`\\`\\`\n${P(m.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<[^>]+>/g,"")).trimEnd()}\n\\`\\`\\`\n`),o=o.replace(/<table\\b[^<>]*>([\\s\\S]*?)<\\/table>/gi,(c,m)=>{let d=[];for(let x of U(m,"tr").matchAll(/<tr\\b[^<>]*>([\\s\\S]*?)<\\/tr>/gi)){let y=[...U(x[1],"th|td").matchAll(/<t[hd]\\b[^<>]*>([\\s\\S]*?)<\\/t[hd]>/gi)].map(w=>P(w[1].replace(/<[^>]+>/g," ")).replace(/\\s+/g," ").trim());y.length>0&&d.push(y)}if(d.length===0)return"";let h=Math.max(...d.map(x=>x.length)),l=x=>Array.from({length:h},(y,w)=>(x[w]||"").replace(/\\|/g,"\\\\|")),g=`| ${l(d[0]).join(" | ")} |`,f=`| ${Array.from({length:h},()=>"---").join(" | ")} |`,b=d.slice(1).map(x=>`| ${l(x).join(" | ")} |`);return`\n${[g,f,...b].join(`\n`)}\n`}),o=o.replace(/<li\\b([^<>]*)>([\\s\\S]*?)<\\/li>/gi,(c,m,d)=>{let h=/<input\\b[^<>]*type=["\']checkbox["\'][^>]*checked/i.test(d)||/checked/i.test(m),l=/<input\\b[^<>]*type=["\']checkbox["\']/i.test(d),g=d.replace(/<input\\b[^<>]*>/gi,"").trim();return h||/^[\u2611\u2713\u2714]/.test(g)?`\n- [x] ${g.replace(/^[\u2611\u2713\u2714]\\s*/,"")}\n`:l||/^[\u2610\u25A1\u25CB]/.test(g)?`\n- [ ] ${g.replace(/^[\u2610\u25A1\u25CB]\\s*/,"")}\n`:`\n- ${g.replace(/^[\u2022\u25E6\u25AA-]\\s+/,"")}\n`}),o=o.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<\\/(?:div|p|ul|ol|blockquote|section|article|tr)>/gi,`\n`).replace(/<[^>]+>/g,""),o=P(o);let r=o.split(`\n`).map(c=>z(c.replace(/\\u00a0/g," ")," 	",!1).replace(/^\\s*[\u2611\u2713\u2714]\\s+/,"- [x] ").replace(/^\\s*[\u2610\u25A1]\\s+/,"- [ ] ").replace(/^\\s*[\u2022\u25E6\u25AA]\\s+/,"- ")),a=[],u=0;for(let c of r)c.trim()?(u=0,a.push(c)):(u++,u<=1&&a.length>0&&a.push(""));for(;a.length>0&&!a[a.length-1].trim();)a.pop();let p=(t||"").trim();if(a.length>0){let c=a[0].replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim();if((!p||p==="Apple Note")&&(p=c.slice(0,90)||"Apple Note"),c&&c.toLowerCase()===p.toLowerCase())for(a.shift();a.length>0&&!a[0].trim();)a.shift()}return{title:p||"Apple Note",markdown:a.join(`\n`).trim()}}function j(e,t){let o=(e.title||"Apple Note").replace(/\\r?\\n/g," ").trim(),n=(t||"").trim();return n?`/notes ${o}\n${n}`:`/notes ${o}`}function V(e){let t=(e||"").trim();if(!/^https?:\\/\\//i.test(t))return null;try{let o=new URL(t),n=o.hostname.toLowerCase().replace(/^www\\./,""),i=o.pathname.split("/").filter(Boolean);if(n==="icloud.com"&&i[0]==="notes"&&i[1])return{url:t,token:i[1]}}catch{}return null}function s(e,t=null,...o){let n=document.createElement(e);if(t)for(let[i,r]of Object.entries(t))i==="class"?n.className=r:i==="text"?n.textContent=r:n.setAttribute(i,r);for(let i of o)i&&n.append(i);return n}var G=null,fe=null,q=null;function A(){q?.(),q=null,G?.remove(),G=null,fe=null}function O(e,t,o){A();let n=s("div",{class:"pop",role:"dialog","aria-label":o});t(n),document.body.append(n),G=n,fe=e;let i=e.getBoundingClientRect(),r=n.offsetWidth,a=n.offsetHeight,u=Math.max(8,Math.min(window.innerWidth-r-8,i.left)),p=i.bottom+6;n.style.left=`${u}px`,n.style.top=`${p+a>window.innerHeight-8?Math.max(8,i.top-a-6):p}px`;let c=d=>{let h=d.target;!n.contains(h)&&!e.contains(h)&&A()},m=d=>{d.key==="Escape"&&(d.stopPropagation(),A())};return document.addEventListener("pointerdown",c,!0),document.addEventListener("keydown",m,!0),q=()=>{document.removeEventListener("pointerdown",c,!0),document.removeEventListener("keydown",m,!0)},n}function H(e,t,o){if(o.key!=="ArrowDown"&&o.key!=="ArrowUp")return!1;let n=Array.from(e.querySelectorAll(t)).filter(a=>!a.disabled);if(n.length===0)return!1;let i=n.indexOf(document.activeElement),r=o.key==="ArrowDown"?(i+1)%n.length:i<=0?n.length-1:i-1;return n[r].focus(),o.preventDefault(),!0}function T(e){let t=s("button",{type:"button",class:"srch-x",text:"\\u2715","aria-label":"Clear search"}),o=()=>t.hidden=!e.value;return e.addEventListener("input",o),t.addEventListener("pointerdown",n=>n.preventDefault()),t.addEventListener("click",()=>{e.value="",e.dispatchEvent(new Event("input",{bubbles:!0})),e.focus()}),e.addEventListener("keydown",n=>{n.key!=="Escape"||!e.value||(n.preventDefault(),n.stopImmediatePropagation(),t.click())}),o(),queueMicrotask(o),s("span",{class:"srch"},e,t)}async function K(e,t=44){let o=globalThis.AudioContext??globalThis.webkitAudioContext;if(o&&e.byteLength>0){let p=null;try{p=new o;let c=e.slice(0),m=await p.decodeAudioData(c),d=m.getChannelData(0),h=Math.max(1,Math.floor(d.length/t)),l=[],g=.001;for(let b=0;b<t;b++){let x=b*h,y=Math.min(d.length,x+h),w=0,v=0,k=Math.max(1,Math.floor((y-x)/256)),C=0;for(let $=x;$<y;$+=k){let L=Math.abs(d[$]||0);w+=L*L,L>v&&(v=L),C++}let E=(C>0?Math.sqrt(w/C):0)*.65+v*.35;l.push(E),E>g&&(g=E)}return{waveform:l.map(b=>Math.max(.1,Math.min(1,Math.round(b/g*1e3)/1e3))),durationSec:Math.round(m.duration*100)/100}}catch{}finally{p&&p.close().catch(()=>{})}}let n=new Uint8Array(e),i=[];if(n.length===0){for(let p=0;p<t;p++)i.push(.25+.4*Math.abs(Math.sin(p*.45)));return{waveform:i,durationSec:0}}let r=Math.max(1,Math.floor(n.length/t)),a=1,u=[];for(let p=0;p<t;p++){let c=Math.min(n.length-1,p*r),m=0,d=Math.min(32,n.length-c);for(let l=0;l<d;l++)m+=Math.abs((n[c+l]||128)-128);let h=d>0?m/d:16;u.push(h),h>a&&(a=h)}for(let p of u)i.push(Math.max(.12,Math.min(1,Math.round(p/a*1e3)/1e3)));return{waveform:i,durationSec:0}}var D=class{stream=null;recorder=null;chunks=[];recognition=null;finalTranscript="";interimTranscript="";startedAt=0;tickTimer=null;active=!1;async start(t){if(this.active)return;if(!navigator.mediaDevices?.getUserMedia)throw new Error("Microphone recording is not available in this browser.");this.stream=await navigator.mediaDevices.getUserMedia({audio:!0});let n=typeof MediaRecorder<"u"&&["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus"].find(r=>MediaRecorder.isTypeSupported(r))||"";this.chunks=[],this.finalTranscript="",this.interimTranscript="",this.recorder=n?new MediaRecorder(this.stream,{mimeType:n}):new MediaRecorder(this.stream),this.recorder.addEventListener("dataavailable",r=>{r.data&&r.data.size>0&&this.chunks.push(r.data)}),this.recorder.start(200),this.startedAt=performance.now(),this.active=!0;let i=globalThis.SpeechRecognition||globalThis.webkitSpeechRecognition;if(i)try{let r=new i;r.continuous=!0,r.interimResults=!0,r.lang=navigator.language||"en-US",r.onresult=a=>{let u="",p="";for(let c=0;c<a.results.length;c++){let m=a.results[c],d=m?.[0]?.transcript||"";m.isFinal?u+=d+" ":p+=d}this.finalTranscript=u.trim(),this.interimTranscript=p.trim()},r.onerror=()=>{},r.start(),this.recognition=r}catch{this.recognition=null}t&&(this.tickTimer=window.setInterval(()=>{let r=(performance.now()-this.startedAt)/1e3,a=[this.finalTranscript,this.interimTranscript].filter(Boolean).join(" ").trim();t(r,a)},250))}async stop(){if(!this.active||!this.recorder)throw new Error("No active voice recording.");if(this.active=!1,this.tickTimer!==null&&(window.clearInterval(this.tickTimer),this.tickTimer=null),this.recognition){try{this.recognition.stop()}catch{}this.recognition=null}let t=this.recorder,o=Math.max(.4,(performance.now()-this.startedAt)/1e3),n=await new Promise(h=>{t.addEventListener("stop",()=>{h(new Blob(this.chunks,{type:t.mimeType||"audio/webm"}))},{once:!0});try{t.stop()}catch{h(new Blob(this.chunks,{type:"audio/webm"}))}});if(this.stream){for(let h of this.stream.getTracks())h.stop();this.stream=null}this.recorder=null;let i=await n.arrayBuffer(),{waveform:r,durationSec:a}=await K(i,44),u=(n.type||"audio/webm").split(";")[0].trim(),p=u.includes("mp4")?"m4a":u.includes("ogg")?"ogg":"webm",c=new Date().toTimeString().slice(0,8).replace(/:/g,"-"),m=new File([n],`voice-note-${c}.${p}`,{type:u}),d=[this.finalTranscript,this.interimTranscript].filter(Boolean).join(" ").trim();return{file:m,transcript:d,waveform:r,durationSec:a>0?a:Math.round(o*10)/10}}cancel(){if(this.active=!1,this.tickTimer!==null&&(window.clearInterval(this.tickTimer),this.tickTimer=null),this.recognition){try{this.recognition.abort()}catch{}this.recognition=null}if(this.recorder&&this.recorder.state!=="inactive")try{this.recorder.stop()}catch{}if(this.stream){for(let t of this.stream.getTracks())t.stop();this.stream=null}this.recorder=null}};var he=(e,t)=>e.slice(0,e.lastIndexOf(`</${t}>`)+t.length+3);function ge(e,t){let o=[],n=`</${t}>`;for(let i=0,r=-1,a=-1,u;(u=e.indexOf(`<${t}`,i))>=0&&(i=u+t.length+1,!(r<i&&(r=e.indexOf(">",i))<0||a<=r&&(a=e.indexOf(n,r+1))<0));)o.push(e.slice(r+1,a)),i=a+n.length;return o}async function Ze(e){let t=globalThis.DecompressionStream;if(!t)throw new Error("DecompressionStream unavailable");let o=new t("deflate-raw"),n=o.writable.getWriter();n.write(e),n.close();let i=await new Response(o.readable).arrayBuffer();return new Uint8Array(i)}async function be(e,t){let o=new Uint8Array(e),n=new DataView(e),i=-1;for(let f=o.length-22;f>=Math.max(0,o.length-65558);f--)if(n.getUint32(f,!0)===101010256){i=f;break}if(i<0)return[];let r=n.getUint16(i+10,!0),a=n.getUint32(i+16,!0),u=new Map,p=a,c=new TextDecoder;for(let f=0;f<r&&p+46<=o.length&&n.getUint32(p,!0)===33639248;f++){let b=n.getUint16(p+10,!0),x=n.getUint32(p+20,!0),y=n.getUint16(p+28,!0),w=n.getUint16(p+30,!0),v=n.getUint16(p+32,!0),k=n.getUint32(p+42,!0),C=c.decode(o.subarray(p+46,p+46+y));u.set(C,{method:b,compSize:x,localOffset:k}),p+=46+y+w+v}let m=async f=>{let b=u.get(f);if(!b||b.localOffset+30>o.length||n.getUint32(b.localOffset,!0)!==67324752)return null;let x=n.getUint16(b.localOffset+26,!0),y=n.getUint16(b.localOffset+28,!0),w=b.localOffset+30+x+y;if(w+b.compSize>o.length)return null;let v=o.subarray(w,w+b.compSize);return b.method===0?v:b.method===8?Ze(v):null},d=f=>f.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,\'"\').replace(/&apos;/g,"\'").replace(/&amp;/g,"&"),h=t.toLowerCase();if(h.endsWith(".pptx")){let f=[...u.keys()].filter(x=>/^ppt\\/slides\\/slide\\d+\\.xml$/i.test(x)).sort((x,y)=>Number(x.match(/\\d+/)[0])-Number(y.match(/\\d+/)[0])),b=[];for(let x=0;x<Math.min(f.length,40);x++){let y=await m(f[x]);if(!y)continue;let w=c.decode(y),v=[];for(let k of he(w,"a:p").matchAll(/<a:p\\b[\\s\\S]*?<\\/a:p>/g)){let C=ge(k[0],"a:t").map(d).join("").trim();C&&v.push(C)}b.push({index:x+1,title:v[0]||`Slide ${x+1}`,lines:v.slice(1,10)})}return b}if(h.endsWith(".docx")){let f=await m("word/document.xml");if(!f)return[];let b=c.decode(f),x=[];for(let k of he(b,"w:p").matchAll(/<w:p\\b[\\s\\S]*?<\\/w:p>/g)){let C=ge(k[0],"w:t").map(d).join("").trim();C&&x.push(C)}let y=[],w=[],v=0;for(let k of x)w.push(k),v+=k.length,v>=750&&y.length<30&&(y.push({index:y.length+1,title:w[0].slice(0,72),lines:w}),w=[],v=0);return w.length>0&&y.push({index:y.length+1,title:w[0].slice(0,72),lines:w}),y}let l=[...u.keys()].filter(f=>/\\.(?:jpe?g|png)$/i.test(f)&&/preview|thumbnail/i.test(f.slice(ue(f)+1))),g=[];for(let f=0;f<Math.min(l.length,12);f++){let b=await m(l[f]);if(!b)continue;let x=/\\.png$/i.test(l[f])?"image/png":"image/jpeg",y=typeof URL.createObjectURL=="function"?URL.createObjectURL(new Blob([b],{type:x})):void 0;g.push({index:f+1,title:`${h.endsWith(".key")?"Slide":"Page"} ${f+1}`,lines:[],imageBlobUrl:y})}return g}var Ye=1e3;function xe(e){return e.slice(0,Ye).trim().replace(/^#{1,6}\\s+/,"").replace(/^>\\s?/,"").replace(/^[-*+]\\s+\\[[ xX]\\]\\s+/,"").replace(/^[-*+]\\s+/,"").replace(/^\\d+[.)]\\s+/,"").replace(/!?\\[([^[\\]]{0,500})\\]\\([^()\\s]{0,2000}\\)/g,"$1").replace(/\\*\\*|__|~~|[*`]/g,"").replace(/\\s+/g," ").trim()}var Qe=/\\[\\[(?:file|asset|field)[^\\]]{0,400}\\]\\]/gi,Je={image:"picture",audio:"sound",video:"video"};function X(e){return String(e||"").replace(/[\\u0000-\\u001f\\u007f]+/g,"").replace(/^.*[\\\\/]/,"").replace(/^[0-9a-f]{10}-/,"").replace(/\\.[A-Za-z0-9]{1,5}$/,"").replace(/[_-]+/g," ").replace(/\\s+/g," ").trim()}var we=/^(?:image|img|photo|picture|pic|pxl|dsc[nf]?|dcim|mvimg|vid|screenshot|screen ?shot|screen recording|pasted(?: image| file)?|clipboard|untitled|blob|file|download|audio|sound|recording|voice(?: memo| note)?|video|movie|clip|scan|document|doc|attachment|wa|signal|whatsapp image)?[\\s\\d_.:()+-]*(?:at[\\s\\d_.:apm-]*)?$/i;function et(e){let t=X(e);return we.test(t)?"":t}var ye=(e,t=60)=>e.length>t?`${e.slice(0,t-1).trimEnd()}\\u2026`:e;function tt(e){for(let t of e.slice(0,4e3).split(`\n`,40)){let o=xe(t.replace(Qe," "));if(o)return o.replace(/^[/?]\\S+\\s+(?=\\S)/,"")}return""}function Z(e){if(!e)return{kind:"empty",words:"Empty Tink"};let t=e.meta?.textStyle,o=(e.meta?.attachments??[]).filter(r=>r&&typeof r.assetId=="string"),n=o.find(r=>!r.missing)??o[0],i=tt(String(e.text||""));if(n){let r=Je[n.kind||""]??(/^image\\//.test(n.mimeType||"")?"picture":/^audio\\//.test(n.mimeType||"")?"sound":/^video\\//.test(n.mimeType||"")?"video":"file"),a=r==="picture"&&n.about?n.about.split(" \\xB7 ")[0].trim():"",u=i&&[n.name,n.originalName].some(c=>c&&c.toLowerCase()===i.toLowerCase())?"":i,p=u&&!we.test(X(u))?u:a||et(n.originalName||n.name);return{kind:r,words:ye(p||ve[r]),...n.missing?{}:{assetId:n.assetId},...t?{textStyle:t}:{}}}return i?{kind:"text",words:ye(i),...t?{textStyle:t}:{}}:String(e.text||"").trim()?{kind:"text",words:nt(e.id)}:{kind:"empty",words:"Empty Tink"}}var nt=e=>e?`Tink ${e.slice(-6)}`:"Tink",ve={picture:"Picture",sound:"Sound",video:"Video",file:"File"};function M(e,t={}){let o=ve[e.kind],n=[o?`${o}: ${e.words}`:e.words];return t.by&&n.push(`by @${t.by.replace(/^@/,"")}`),t.tinks!==void 0&&n.push(`${t.tinks} Tink${t.tinks===1?"":"s"}`),t.retinks&&n.push(`re-tinked ${t.retinks} time${t.retinks===1?"":"s"}`),n.join(", ")}var Y={picture:"\\u25A3",sound:"\\u266A",video:"\\u25B6",file:"\\u25A4"};function R(e,t,o="tk-face"){let n=e.textStyle?.preset,i=s("span",{class:`tk-face-w${n?` tsp-${n}`:""}`,text:e.words}),r=e.kind==="picture"&&t?s("img",{class:"tk-face-p",src:t,alt:"",loading:"lazy",decoding:"async"}):Y[e.kind]?s("span",{class:"tk-face-m","aria-hidden":"true",text:Y[e.kind]}):null;return r instanceof HTMLImageElement&&(r.onerror=()=>r.replaceWith(s("span",{class:"tk-face-m","aria-hidden":"true",text:Y.picture}))),s("span",{class:o},r,i)}function ke(e,t,o=!0){let n=document.activeElement,i=s("button",{type:"button",class:"btn","aria-label":"Close",text:"\\u2715"}),r=s("input",{class:"dialog-input",type:"search",placeholder:t,"aria-label":t,autocomplete:"off"}),a=s("div",{class:"menu-list tk-pick",role:"list"}),u=s("dialog",{class:"fw-dialog","aria-label":e},s("div",{class:"dialog-head"},s("span",{text:e}),i),s("div",{class:"dialog-body"},T(r),a)),p=()=>u.open&&u.close();return i.addEventListener("click",p),u.addEventListener("keydown",c=>{c.stopPropagation(),c.key==="ArrowDown"&&c.target===r?(c.preventDefault(),a.querySelector(".menu-row")?.focus()):H(a,".menu-row",c)}),u.addEventListener("click",c=>c.target===u&&p()),u.addEventListener("close",()=>(u.remove(),n?.focus?.())),document.body.append(u),u.showModal(),o?r.focus():i.focus(),{dlg:u,input:r,list:a,close:p}}var Q=(e,t,o,n,i=M(e))=>{let r=s("button",{type:"button",class:"menu-row tk-face-row",role:"listitem","aria-label":o?`${i}, ${o}`:i},R(e,t),o?s("span",{class:"tk-face-s",text:o}):null);return r.addEventListener("click",n),r};function Ce(e,t,o,n){let{input:i,list:r,close:a}=ke(t,"Search your thoughts"),u=()=>{let p=i.value.trim().toLowerCase(),c=e.faces(),m=(c??[]).filter(d=>d.id!==e.field()&&e.matches(d,p));r.replaceChildren(...n&&!p?[Q({kind:"text",words:"A new thought"},null,"",()=>(a(),n()))]:[],...m.slice(0,60).map(d=>Q(d.face,e.src(d.face),`${d.tinks} Tink${d.tinks===1?"":"s"}`,()=>(a(),o(d.id)),M(d.face,{tinks:d.tinks})))),c&&!m.length&&!(n&&!p)&&r.append(s("div",{class:"menu-empty",text:p?"No thought with those words.":"You have no other thoughts yet."}))};i.addEventListener("input",u),u(),e.loadFaces().then(u)}function Ee(e,t){let{input:o,list:n,close:i}=ke("Re-tink a Tink here","Words, a file\\u2019s name, \\u201Cphoto\\u201D",!e.coarse());n.classList.add("tk-wall");let r=s("div",{class:"tk-kinds",role:"group","aria-label":"Kind"});n.before(r);let a=null,u="",p={pictures:/^(photos?|pictures?|images?|pics?)$/,media:/^(voice|sounds?|audio|videos?|clips?)$/,files:/^(files?|pdfs?|documents?)$/,sketches:/^(sketch(es)?|drawings?)$/},c=()=>{let m=o.value.trim().toLowerCase(),d=(a??[]).filter(l=>(!u||l.kind===u)&&(!m||l.find.includes(m)||p[l.kind]?.test(m))),h=new Set((a??[]).map(l=>l.kind));if(r.replaceChildren(...[["","All"],["words","Words"],["pictures","Pictures"],["media","Voice and video"],["files","Files"],["sketches","Sketches"]].filter(([l])=>!l||h.has(l)||l===u).map(([l,g])=>{let f=s("button",{type:"button",class:"btn","aria-pressed":String(u===l),text:g});return f.addEventListener("click",()=>(u=l,c())),f})),r.hidden=r.childElementCount<3,n.replaceChildren(...d.slice(0,120).map(l=>Q(l.face,e.src(l.face),l.field===e.field()?"In this thought":l.title,()=>(i(),t({handle:"",field:l.field,cardId:l.card.id}))))),a&&!d.length){let l=s("button",{type:"button",class:"menu-row",text:m?"Clear the search":"Show all kinds"});l.addEventListener("click",()=>(o.value="",u="",c(),o.focus())),n.append(s("div",{class:"menu-empty",text:a.length?m?`Nothing matches \\u201C${o.value.trim()}\\u201D.`:"None of this kind yet.":"You have no Tinks yet."}),...a.length?[l]:[])}};o.addEventListener("input",c),c(),e.call({action:"wall",field:e.field(),limit:600}).then(m=>{a=[];for(let d of Array.isArray(m.tinks)?m.tinks:[]){let h=Z(d.card);if(h.kind==="empty")continue;let l=(d.card.meta?.attachments??[]).map(f=>`${f.originalName??""} ${f.name}`).join(" "),g=h.kind==="picture"?"pictures":h.kind==="sound"||h.kind==="video"?"media":h.kind==="file"?"files":d.card.meta?.sketch?"sketches":"words";a.push({...d,face:h,kind:g,find:`${h.words}\n${d.card.text}\n${l}\n${d.title}`.toLowerCase()})}c()},m=>e.toast(e.err(m)))}var Se=[{id:"white",label:"White",color:"#ffffff"},{id:"bone",label:"Bone",color:"#ebe6da"},{id:"fog",label:"Fog",color:"#d9dcde"},{id:"sky",label:"Sky",color:"#cfe1f2"},{id:"sage",label:"Sage",color:"#d3e0cf"},{id:"butter",label:"Butter",color:"#f6e7a6"},{id:"rose",label:"Rose",color:"#f3cfd3"},{id:"clay",label:"Clay",color:"#c9a27c"},{id:"blueprint",label:"Blueprint",color:"#1f4e8c"},{id:"forest",label:"Forest",color:"#22382c"},{id:"graphite",label:"Graphite",color:"#2b2b29"},{id:"black",label:"Black",color:"#0c0c0b"}];var ee=["classic","typewriter","strong","serif","neon","marker"],te=["solid","soft","outline"],ne=["pill","rounded","square","circle"],$e=/^#[0-9a-fA-F]{6}$/,J=(e,t)=>e.includes(t)?t:void 0;function B(e){if(!e||typeof e!="object")return;let t=e,o={};typeof t.size=="number"&&Number.isFinite(t.size)&&(o.size=Math.round(Math.min(96,Math.max(10,t.size)))),(t.font==="sans"||t.font==="serif"||t.font==="mono")&&(o.font=t.font),(t.weight==="normal"||t.weight==="bold")&&(o.weight=t.weight),typeof t.italic=="boolean"&&(o.italic=t.italic),(t.align==="left"||t.align==="center"||t.align==="right")&&(o.align=t.align),typeof t.color=="string"&&$e.test(t.color)&&(o.color=t.color.toLowerCase());let n=J(ee,t.preset);n&&(o.preset=n);let i=J(te,t.bg);i&&(o.bg=i),typeof t.fill=="string"&&$e.test(t.fill)&&(o.fill=t.fill.toLowerCase());let r=J(ne,t.shape);return r&&(o.shape=r),Object.keys(o).length?o:void 0}async function ot(e,t){try{if(typeof createImageBitmap!="function")return t;let o=await createImageBitmap(e),n=document.createElement("canvas");n.width=8,n.height=8;let i=n.getContext("2d");if(!i)return o.close(),t;i.drawImage(o,0,0,8,8),o.close();let r=i.getImageData(0,0,8,8).data,a=0,u=0,p=0,c=0;for(let d=0;d<r.length;d+=4)r[d+3]<32||(a+=r[d],u+=r[d+1],p+=r[d+2],c++);if(!c)return t;let m=d=>Math.round(d/c).toString(16).padStart(2,"0");return`#${m(a)}${m(u)}${m(p)}`}catch{return t}}function it(e,t){e.choose(([o])=>{t?.(),(async()=>{let n=e.doc();try{e.toast("Uploading background\\u2026");let i=await ot(o,n.backdrop?.color??"#111111");n.backdrop={color:i,...n.backdrop?.assetId?{assetId:n.backdrop.assetId}:{}},await e.transport.sync({action:"set_backdrop",field:e.field(),backdrop:i},{silent:!0}).catch(()=>{});let r=await e.base64(o);await e.transport.uploadAsset({field:e.field(),filename:o.name||"background.png",mimeType:o.type||"image/png",base64Data:r,backdrop:!0}),e.applyBackdrop(),e.toast("Background updated")}catch(i){e.toast(String(i))}})()},"image/png,image/jpeg,image/webp,image/gif,image/avif",1)}function rt(e){let t=new Blob([JSON.stringify(e.doc(),null,2)],{type:"application/json"}),o=s("a",{href:URL.createObjectURL(t),download:`${e.field()}.field.json`});document.body.append(o),o.click(),o.remove(),window.setTimeout(()=>URL.revokeObjectURL(o.href),2e3)}function Le(e){let t=e.fields(),o=s("div",{class:"menu field-menu",role:"group","aria-label":"Menu of this thought"}),n=s("div",{class:"menu-list"}),i=y=>{let w=e.faces(),v=(w??[]).filter(k=>e.matches(k,y));n.replaceChildren(...v.map(k=>{let C=k.id===e.field(),S=e.row("",()=>{C||e.go(k.id)},`tk-face-row${C?" current":""}`);return S.append(R(k.face,e.src(k.face))),S.setAttribute("aria-label",M(k.face,{tinks:k.tinks})),C&&S.setAttribute("aria-current","true"),S})),w&&v.length===0&&n.append(s("div",{class:"menu-empty",text:"No thought with those words"}))},r=null,a=null;t.length>8&&(r=s("input",{class:"menu-filter",type:"search",placeholder:"Find a thought","aria-label":"Find a thought"}),r.addEventListener("input",()=>i(r.value.trim().toLowerCase())),a=T(r)),i(""),e.loadFaces().then(()=>o.isConnected&&i(r?.value.trim().toLowerCase()??""));let u=()=>s("div",{class:"menu-sep",role:"separator"}),p=void 0,c=!0,m=e.face(),d=e.doc().cards.length,h="On this computer",l=p?.runner(e.close,e.computer()),g=s("p",{class:"menu-head-m"},`${h} \\xB7 ${d} ${d===1?"Tink":"Tinks"}`,...l?[" \\xB7 ",l]:[]),f=[],b=s("button",{type:"button",class:"menu-row menu-sub",text:"Background"});b.addEventListener("click",()=>{let y=s("button",{type:"button",class:"menu-row menu-back",text:"Background"});y.addEventListener("click",()=>(o.replaceChildren(...f),b.focus())),o.replaceChildren(y,oe({now:()=>e.doc().backdrop,set:e.setBackdrop,pick:w=>it(e,w),list:Se,still:e.still},e.close)),y.focus()}),f.push(s("div",{class:"menu-head"},R(m,e.src(m),"tk-face menu-head-f"),g),...p?.storyRow?.(e.close)??[],...c?[b]:[],e.row("Download",()=>rt(e)),u(),...a?[a]:[],n,e.row("New thought",e.newField),e.row("Duplicate",e.duplicate),e.row("Open a file\\u2026",e.openFile),...e.publishRows(),...c?[u(),e.row("Delete this thought\\u2026",e.del,"danger")]:[],s("p",{class:"menu-foot",text:"Saved on this computer in ~/.tinking."})),o.replaceChildren(...f),o.addEventListener("keydown",y=>{H(o,".menu-row, .seg-btn, .menu-filter",y)||y.key==="Escape"&&(y.stopPropagation(),e.close(),e.btn.focus())}),document.body.append(o);let x=e.btn.getBoundingClientRect();o.style.left=`${Math.max(8,Math.min(window.innerWidth-o.offsetWidth-8,x.left))}px`,o.style.top=`${x.bottom+6}px`,o.style.maxHeight=`${window.innerHeight-x.bottom-18}px`,e.shown(o),(r??o.querySelector(".menu-row.current")??o.querySelector(".menu-row"))?.focus()}var N=(e,t,o=`${t}s`)=>`${e} ${e===1?t:o}`;function st(e){return e.pictures===void 0?"":e.picturesInScope&&e.picturesInScope>e.pictures?`${e.pictures} of ${N(e.picturesInScope,"picture")}`:N(e.pictures,"picture")}function ie(e){let t=st(e);return e.mode==="none"?t?`Sees nothing else (${t})`:"Sees nothing else":e.mode==="wired"?`Sees ${N(e.count,"wired Tink")}${t?` (${t})`:""}`:e.mode==="box"?`Sees this box (${N(e.count,"Tink")}${t?`, ${t}`:""})`:`Sees everything here (${N(e.count,"Tink")}${t?`, ${t}`:""})`}var at="This Tink runs on your computer. Connect AI to run it.",lt="This came from someone else. It will not run until you adopt it.";function Ie(e,t,o){switch(e){case"needs_install":return{sentence:at,action:{label:"Connect AI to run",id:"install"}};case"ready":return{sentence:"Ready: it runs on the next Run.",action:{label:"Run now",id:"run"}};case"queued":return{sentence:"Queued: waiting for its turn to run.",action:{label:"Cancel",id:"cancel"}};case"running":return{sentence:"Tinking: working on it now.",action:{label:"Stop",id:"stop"}};case"ran":return{sentence:"Ran: the result below is up to date.",action:{label:"Run again",id:"run"}};case"stale":return{sentence:"Out of date: something it depends on changed.",action:{label:"Run again",id:"run"}};case"blocked_trust":return{sentence:t==="imported"?lt:`${t} wrote this. It will not run until you adopt it.`,action:{label:"Adopt",id:"adopt"}};case"waiting_dep":return{sentence:"Waiting: a Tink wired into it by dep is not done."};case"waiting_ask":return{sentence:"Waiting for your answer on this Tink."};case"error":return{sentence:`It stopped with a problem${o?`: ${o.split(`\n`)[0].slice(0,160)}`:"."}`,action:{label:"Run again",id:"run"}};case"skipped":return{sentence:"Skipped: the condition before it took the other path."};case"canceled":return{sentence:"Canceled before it finished.",action:{label:"Run again",id:"run"}};default:return{sentence:""}}}function Ae(e){let t=[];return e.effort&&t.push(`Effort ${e.effort}.`),typeof e.sawCount=="number"&&t.push(`It saw ${N(e.sawCount,"Tink")}${e.sawTruncated?", cut short to fit":""}.`),e.sessionId&&t.push(`Session ${e.sessionId.slice(0,8)}${e.resumed?", continued":""}.`),e.finishedAt&&t.push(`Finished ${new Date(e.finishedAt).toLocaleString()}.`),t.join(" ")||"No more detail recorded."}var cn={bytes:25*1024*1024,vertices:2e6,prims:4096,visits:1e4};var Te=["#1e1e1c","#2563eb","#dc2626","#16a34a","#d97706","#7c3aed"],Me=[{w:2.5,label:"S"},{w:4.5,label:"M"},{w:8.5,label:"L"}];var ct="tinking";var gn=`ui://${ct}/canvas.html`,re=["paper","sky","butter","sage","peach","lavender"];var bn=20*1024*1024,xn=600*1e3;var Pe=null;var Vn=!!Pe&&window.parent===window;var Ne=e=>e.split(" ").map(t=>`https://${t}`).join(" "),Gn=`default-src \'none\'; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: blob: ${Ne("*.tile.openstreetmap.org tile.openstreetmap.org i.ytimg.com")}; media-src \'self\' blob:; font-src \'self\' data:; connect-src \'self\'; worker-src \'self\' blob:; frame-src ${Ne("www.youtube-nocookie.com www.youtube.com open.spotify.com w.soundcloud.com embed.podcasts.apple.com www.openstreetmap.org player.vimeo.com www.loom.com")}; object-src \'none\'; base-uri \'none\'; form-action \'none\'`;var pt=".chat-transcript, .chat-composer-input, .card-text-scroll, .fw-pdf-pages, .fw-pdf-page-text, .fw-audio-tr-text, .fw-social-text, .fw-doc-excerpt, .fw-unfurl-desc, .agent-prompt-block, .user-resized-h > .card-body, .user-resized-h .fw-social-card",mt=".chat-table-wrap, .fw-code-pre, .fw-math-block",ft=".chat-code-block pre, .fw-table-scroll, .fw-text-preview, .card-answer, .term-face",oi=`${pt}, ${mt}, ${ft}`;function ht(e,t){let o=e.si.boxById.get(t);if(o)return`Box: ${o.title||"Box"}`;let n=e.title(t)||e.si.cardById.get(t)?.text.split(`\n`)[0]||t;return n.length>60?`${n.slice(0,59)}\\u2026`:n}function Re(e,t,o){let n=e.si.cardById.get(t.dataset.stampCard||"");if(!n)return;let i=n.author==="imported"?"imported":n.author&&n.author!=="user"?e.who(n.author):"An agent",r=Ie(t.dataset.stamp,i,n.lastError);r.sentence&&(O(t,a=>{a.append(s("p",{text:r.sentence}));let u=r.action;if(u){let p=s("button",{type:"button",class:"btn primary",text:u.label});p.addEventListener("click",()=>{A(),u.id==="run"?e.handlers.onRunCard(n.id):u.id==="adopt"?e.handlers.onAdoptCard(n):e.handlers.onCancelCard(n.id)}),a.append(p)}},"What this status means"),e.pinned(o))}function gt(e,t,o){let n=[],i=0,r=a=>{a!==t.id&&(i++,n.length<50&&n.push(a))};if(o==="wired")for(let a of e.si.getIncidentWires(t.id))a.toId===t.id&&r(a.fromId);else if(o==="box"&&t.boxId)for(let a of e.si.membersByBoxId.get(t.boxId)??[])r(a);else if(o==="field")for(let a of e.si.cardById.keys()){if(n.length>=50){i=e.si.cardById.size-(e.si.cardById.has(t.id)?1:0);break}r(a)}return{ids:n,total:i}}function Be(e,t){let o=e.si.cardById.get(t.dataset.scopeCard||""),n=o?e.scope(o):void 0;if(!o||!n)return;let{ids:i,total:r}=gt(e,o,n.mode);O(t,a=>{if(a.append(s("p",{class:"pop-title",text:ie(n)})),i.length){let c=s("ul",{class:"pop-list"});for(let m of i)c.append(s("li",{text:ht(e,m)}));r>i.length&&c.append(s("li",{class:"pop-more",text:`and ${r-i.length} more`})),a.append(c)}let u=s("div",{class:"pop-choices",role:"group","aria-label":"What it sees"}),p=[["none","Nothing else"],["wired","Wired Tinks"],["box","This box"],["field","Everything here"]];for(let[c,m]of p){let d=s("button",{type:"button",class:"seg-btn","aria-pressed":String(c===n.mode),text:m});c==="box"&&!o.boxId&&(d.disabled=!0,d.title="This Tink is not in a box"),d.addEventListener("click",()=>{A(),e.handlers.onAgentSpecChange(o,{sees:c})}),u.append(d)}a.append(u)},"What this Tink sees"),e.pinned(!0)}function _e(e,t){let o=e.si.cardById.get(t.dataset.receiptCard||""),n=o?.meta?.receipt;!o||!n||(O(t,i=>{if(i.append(s("p",{text:Ae(n)})),o.meta?.sessionId||n.sessionId){let r=s("button",{type:"button",class:"btn",text:"Start a new session"});r.title="The next run starts fresh instead of continuing this conversation",r.addEventListener("click",()=>{A(),e.handlers.onResetSession(o.id)}),i.append(r)}},"Run details"),e.pinned(!0))}var bt=[["Ink","#141412"],["White","#ffffff"],["Yellow","#facc15"],["Red","#dc2626"],["Blue","#2563eb"],["Green","#16a34a"],["Purple","#7c3aed"]],se=e=>e[0].toUpperCase()+e.slice(1),Oe=(e,t,o)=>Math.max(t,Math.min(o,e));function He(e){let t=e.src();if(!t)return;let o=e.sheet,n=t.ts()??{},i=t.button(),r=o.contains(document.activeElement)?[...o.querySelectorAll("button,input")].indexOf(document.activeElement):-1,a=(l,g)=>t.setTs(B({...n,[l]:n[l]===g?void 0:g,...l==="preset"?{font:void 0}:{}})),u=(l,...g)=>s("div",{class:"ts-row",role:"group","aria-label":l},s("span",{class:"menu-seg-label",text:l}),s("div",{class:"ts-opts"},...g)),p=(l,g,f,b="",x="")=>{let y=s("button",{type:"button",class:`ts-btn ${b}`,text:l,"aria-pressed":String(g),...x?{"aria-label":x,title:x}:{}});return y.addEventListener("click",f),y},c=(l,g,f,b="")=>p(l,n[g]===f,()=>a(g,f),b),m=(l,g)=>{let f=s("input",{type:"color",class:"backdrop-custom ts-color",title:`${g}: any colour`,"aria-label":`${g}: any colour`,value:n[l]||"#141412"});return f.addEventListener("change",()=>t.setTs(B({...n,[l]:f.value}))),u(g,...bt.map(([b,x])=>{let y=p("",n[l]===x,()=>a(l,x),"ts-sw",`${g} ${b}`);return y.style.setProperty("--sw",x),y}),f)},d=s("button",{type:"button",class:"btn",text:"\\u2715","aria-label":"Close Style"});d.addEventListener("click",()=>e.close(!0));let h=[s("div",{class:"dialog-head"},s("span",{text:"Style"}),d)];if(!i){let l=t.color();h.push(u("Colour",...re.map(g=>{let f=p("",l===g,()=>(t.paint(g),e.redraw()),"swatch",`Colour ${g}`);return f.dataset.color=g,f})))}if(!t.plain)if(h.push(u("Font",...ee.map(l=>c(se(l),"preset",l,`ts-pre tsp-${l}`)))),i||h.push(u("Behind",...[["None",void 0],...te.map(l=>[se(l),l])].map(([l,g])=>c(l,"bg",g)))),h.push(m("color",i?"Text":"Ink")),i){if(h.push(u("Shape",...ne.map(l=>c(se(l),"shape",l==="pill"&&!n.shape?void 0:l)))),h.push(u("Size",...[["S",13],["M",16],["L",22]].map(([l,g])=>c(l,"size",g)))),h.push(m("fill","Fill")),i.setLink){let l=s("datalist",{id:"tk-btn-to"});for(let[f,b]of e.targets())l.append(s("option",{value:f,label:b}));let g=s("input",{type:"text",class:"ts-link",placeholder:"https://\\u2026, a Tink or a thought","aria-label":"Link: a web address, a Tink or a thought",list:"tk-btn-to",value:i.link});g.addEventListener("change",()=>i.setLink(g.value.trim())),g.addEventListener("keydown",f=>f.key==="Enter"&&(f.preventDefault(),g.blur())),h.push(u("Link",g,l))}}else{let l=n.size??14,g=f=>t.setTs(B({...n,size:f}));h.push(u("Size",p("A\\u2212",!1,()=>g(Oe(l-(l>24?4:2),10,96)),"","Smaller text"),p(`${Math.round(l)}`,!1,()=>g(void 0),"ts-num",`Text size ${Math.round(l)}: press for the usual size`),p("A+",!1,()=>g(Oe(l+(l>=24?4:2),10,96)),"","Larger text"))),h.push(u("Align",...[["left","Left"],["center","Centre"],["right","Right"]].map(([f,b])=>p(b,(n.align??"left")===f,()=>t.setTs(B({...n,align:f==="left"?void 0:f}))))))}o.replaceChildren(...h),r>=0&&o.querySelectorAll("button,input")[r]?.focus({preventScroll:!0})}function De(e,t){let o=s("div",{class:"fw-sketch-colors"});for(let r of Te){let a=s("button",{type:"button",class:"fw-sketch-swatch","data-ink":r,"aria-label":`Ink ${r}`,title:`Ink colour ${r}`});r!=="#1e1e1c"&&(a.style.background=r),a.addEventListener("click",()=>t.ink(r)),o.appendChild(a)}let n=s("div",{class:"fw-sketch-tools"});for(let r of Me){let a=s("button",{type:"button",class:"fw-sketch-btn","data-w":String(r.w),title:`Pen size ${r.label}`,text:r.label});a.addEventListener("click",()=>t.width(r.w)),n.appendChild(a)}let i=(r,a,u={})=>{let p=s("button",{type:"button",class:"fw-sketch-btn",text:r,...u});return p.addEventListener("click",a),p};n.append(i("Select",t.select,{"data-sketch-select":"1"}),i("Erase",t.erase,{"data-sketch-erase":"1"}),i("\\u21B6 Undo",t.undo,{title:"Undo last stroke (\\u2318Z)"}),i("Clear",t.clear,{title:"Clear all freehand ink here"}),i("Done",t.done,{class:"fw-sketch-btn done",title:"Finish drawing (Esc)"})),e.append(o,n)}var xt=`dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}\n.keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}\n.keys-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 24px}\n.keys-g h3{grid-column:1/-1;margin:6px 0 4px;font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}\n.keys-r{display:flex;align-items:center;gap:10px;min-height:28px;font:500 12.5px var(--font-mono);color:var(--ink-soft)}\n.keys-top .keys-r{min-height:38px;font-size:14px;color:var(--ink)}\n.keys-r kbd{margin-left:auto;white-space:nowrap;font:500 11px var(--font-mono);color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:1px 6px}\n.menu-note{font:500 12px var(--font-mono);color:var(--text-muted)}\n.menu-backdrop{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px}\n.backdrop-swatches{display:grid;grid-template-columns:repeat(7,22px);gap:6px}\n.backdrop-swatch{width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--border-strong);cursor:pointer;background:var(--bg-canvas)}\n.backdrop-swatch.is-default{background:var(--field-bg)}\n.backdrop-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}\n.backdrop-actions .menu-seg{padding:0}\n.fw-anote-picker-status{font-size:11.5px;color:var(--text-muted)}\n/* local app only */\n.fw-anote-picker-list{max-height:190px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);display:flex;flex-direction:column}\n.fw-anote-picker-row{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--border-subtle)}\n.fw-anote-picker-row:last-child{border-bottom:0}\n.fw-anote-picker-title{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.fw-anote-picker-date{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);flex-shrink:0}\n/* end local app only */\n.fw-anote-paste-area{font-family:var(--font-mono);font-size:12px;line-height:1.45;resize:vertical}`,ae=()=>document.getElementById("rare-css")||document.head.append(s("style",{id:"rare-css",text:xt}));function yt(e,t){if(document.querySelector("dialog.shortcuts"))return;ae();let o=(a,u)=>s("div",{class:"keys-r"},s("span",{text:a}),s("kbd",{text:u})),n=(a,u,p="keys-g")=>s("div",{class:p},s("h3",{text:a}),...u.map(([c,m])=>o(c,m))),i=s("button",{type:"button",class:"btn",text:"Done"}),r=s("dialog",{class:"fw-dialog shortcuts","aria-labelledby":"keys-t"},s("div",{class:"dialog-head"},s("span",{id:"keys-t",text:"Keyboard shortcuts"}),i),n("A selected Tink",[["Re-tink","R"],["Go deeper","G"],["Wire it to another","W"],["Style","S"],["Copy its link",`${e} C`],["Its menu","Shift F10"],["Edit the selected Tink","Enter"],["Duplicate",`${e} D`]],"keys-g keys-top"),s("div",{class:"keys-cols"},n("Make",[["New Tink","N"],["New Tink there","Double-click"],["Re-tink a Tink here","P"],["New chat","C"],["Draw freehand","D"],["New box","B"],["Commands in a Tink","/ on the first line"],["Save the Tink you are editing",`${e} Enter`],["Close without losing the draft","Esc"]]),n("Find and move",[["Search this thought and your others",`${e} K or /`],["Add a Tink to the selection","Shift click"],["Select an area","Shift drag"],["Connect Tinks","W"],["Fit everything in view","F"],["Pan around","Space + drag"],["Zoom in, out, 100%",`${e} + / ${e} \\u2212 / ${e} 0`],["Move a selected drawing, or a Tink being placed","Arrows (Shift: further)"]]),n("Fix",[["Undo",`${e} Z`],["Redo",e==="\\u2318"?"\\u2318 Shift Z":"Ctrl Shift Z or Ctrl Y"],["Delete the selection","Delete"],["Lock or unlock the selected Tink","L"],["Tidy spacing","Shift T"],["Lay everything out again","Shift Alt T"],["A selected wire, pressed again: its settings","Click"],["Reverse the selected wire","R"],[t?"The menu, or leave a terminal":"Leave a terminal",`${e} .`],["These shortcuts","?"]])));i.addEventListener("click",()=>r.close()),r.addEventListener("click",a=>a.target===r&&r.close()),r.addEventListener("close",()=>r.remove()),document.body.append(r),r.showModal(),i.focus()}function oe(e,t){ae();let o=e.now(),n=o?.color??"",i=!!o?.assetId,r=s("div",{class:"menu-backdrop",role:"group","aria-label":"Background of this thought"}),a=s("div",{class:"backdrop-swatches"}),u=h=>a.querySelectorAll(".backdrop-swatch").forEach(l=>l.setAttribute("aria-pressed",String(l===h))),p=s("button",{type:"button",class:"backdrop-swatch is-default",title:"Default","aria-label":"Default backdrop","aria-pressed":String(!n&&!i)});p.addEventListener("click",()=>{e.set(null),u(p),d()}),a.append(p);for(let h of e.list){let l=s("button",{type:"button",class:"backdrop-swatch",title:h.label,"aria-label":`${h.label} backdrop`,"aria-pressed":String(!i&&n===h.color)});l.style.background=h.color,l.addEventListener("click",()=>{e.set(h.color),u(l),d()}),a.append(l)}let c=s("input",{type:"color",class:"backdrop-custom",title:"Any solid colour","aria-label":"Any solid colour",value:n||"#ebe6da"});c.addEventListener("input",()=>{e.set(c.value),u(c),d()}),a.append(c);let m=s("div",{class:"backdrop-actions"}),d=()=>{m.replaceChildren();let h=e.now(),l=s("button",{type:"button",class:"seg-btn",text:h?.assetId?"Change image\\u2026":"Upload image\\u2026"});if(l.addEventListener("click",()=>e.pick(t)),m.append(l),h?.assetId){let g=s("button",{type:"button",class:"seg-btn",text:"Clear image"});g.addEventListener("click",()=>{e.set(null),u(p),d()}),m.append(g);let f=s("div",{class:"menu-seg",role:"group","aria-label":"Show the picture"});for(let[b,x]of[["cover","Fill"],["contain","Fit"],["framed","Framed"],["tiled","Tiled"]]){let y=s("button",{type:"button",class:"seg-btn",text:x,"aria-pressed":String((h.fit??"cover")===b)});y.addEventListener("click",()=>{e.set({color:h.color,assetId:h.assetId,fit:b}),d()}),f.append(y)}m.append(f),e.still(h.assetId)&&m.append(s("p",{class:"menu-note",text:"Animated backgrounds stay still while your device asks for less motion."}))}};return d(),r.append(a,m),r}async function wt(e,t,o){try{let i=(await e.call({action:"get_apple_note",query:o}))?.note??null;if(!i)return;let r={title:i.title,folder:i.folder,modifiedAt:i.modifiedAt,noteId:i.id},a=j(r,i.markdown);await e.put({id:t,text:a,meta:{appleNote:r}}),e.toast(`Imported Apple Note "${i.title}"`)}catch{}}async function Fe(e,t,o,n){let i={title:t.title||"Apple Note",...t.folder?{folder:t.folder}:{},...t.modifiedAt?{modifiedAt:t.modifiedAt}:{},...t.id?{noteId:t.id}:{}},r=j(i,t.markdown),a=n??e.spot(340,220);await e.put(o?{id:o,text:r,meta:{appleNote:i}}:{text:r,x:a.x,y:a.y,w:340,h:200,color:"paper",meta:{appleNote:i}})}function vt(e,t=null,o){e.away(),ae(),document.getElementById("apple-notes-dialog")?.remove();let n=document.createElement("dialog");n.id="apple-notes-dialog",n.className="fw-dialog",n.setAttribute("aria-label","Add Apple Notes");let i=new Set,r=null,a=s("button",{type:"button",class:"btn","aria-label":"Close Apple Notes dialog",text:"\\u2715"});a.addEventListener("click",()=>n.close());let u=s("div",{class:"dialog-head"},s("span",{text:"\\u{1F4DD} Add Apple Notes"}),a),p=s("input",{type:"search",class:"dialog-input",placeholder:"Search your macOS Apple Notes by title\\u2026","aria-label":"Search Apple Notes"}),c=s("div",{class:"fw-anote-picker-status",text:"Loading your Apple Notes\\u2026"}),m=s("div",{class:"fw-anote-picker-list"}),d=s("button",{type:"button",class:"btn primary hidden",text:"Import selected"}),h=()=>{i.size>0?(d.classList.remove("hidden"),d.textContent=`Import ${i.size} selected note${i.size===1?"":"s"}`):d.classList.add("hidden")},l=async(w,v,k=0)=>{let S=(await e.call({action:"get_apple_note",query:w}))?.note??null;if(!S)return e.toast("Could not read that Apple Note"),!1;let E=o??e.spot(340,220),$=k===0?E:{x:E.x+k%3*364,y:E.y+Math.floor(k/3)*250};return await Fe(e,S,k===0?v:null,$),!0};d.addEventListener("click",()=>{let w=[...i];w.length!==0&&(d.disabled=!0,d.textContent="Importing\\u2026",(async()=>{let v=0;for(let k=0;k<w.length;k++)await l(w[k],k===0?t:null,k)&&v++;n.close(),v>0&&e.toast(`Added ${v} Apple Note${v===1?"":"s"} here`)})())});let g=async w=>{if(!e.local){c.textContent="Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx -y https://tinking.app/tinking.tgz web` on Mac to browse Apple Notes directly).",m.classList.add("hidden"),p.classList.add("hidden");return}c.textContent=w?`Searching Apple Notes for "${w}"\\u2026`:"Reading Apple Notes\\u2026";try{let v=await e.call({action:"list_apple_notes",query:w,limit:40}),k=!!v?.supported,C=Array.isArray(v?.notes)?v.notes:[],S=typeof v?.error=="string"?v.error:"";if(m.replaceChildren(),!k){c.textContent=S||"Paste copied Apple Notes text or an iCloud Note link below.",m.classList.add("hidden"),p.classList.add("hidden");return}if(S){c.textContent=S,m.classList.add("hidden");return}m.classList.remove("hidden"),c.textContent=C.length===0?w?`No Apple Notes matched "${w}".`:"No notes found in Apple Notes.":`${C.length} recent Apple Note${C.length===1?"":"s"} \\u2014 click + Add or select several`;for(let E of C){let $=document.createElement("input");$.type="checkbox",$.checked=i.has(E.id),$.addEventListener("change",()=>{$.checked?i.add(E.id):i.delete(E.id),h()});let L=E.modifiedAt?new Date(E.modifiedAt).toLocaleDateString(void 0,{month:"short",day:"numeric"}):"",I=s("button",{type:"button",class:"mini-btn",text:"+ Add"});I.addEventListener("click",()=>{I.disabled=!0,I.textContent="Adding\\u2026",l(E.id,t,0).then(_=>{_?(n.close(),e.toast(`Added "${E.title}" from Apple Notes`)):(I.disabled=!1,I.textContent="+ Add")})});let F=s("div",{class:"fw-anote-picker-row"},$,s("span",{class:"fw-anote-picker-title",title:E.title,text:E.title}),s("span",{class:"fw-anote-picker-date",text:L}),I);m.appendChild(F)}}catch(v){c.textContent=`Could not query Apple Notes (${e.err(v)}). Paste below instead.`,m.classList.add("hidden")}};p.addEventListener("input",()=>{r!==null&&window.clearTimeout(r),r=window.setTimeout(()=>void g(p.value.trim()),160)});let f=s("input",{type:"text",class:"dialog-input",placeholder:"Note title (optional)","aria-label":"Apple Note title"}),b=s("textarea",{class:"dialog-input fw-anote-paste-area",rows:"5",placeholder:"Apple Note text or icloud.com/notes link","aria-label":"Paste Apple Note content or iCloud Note link"});b.addEventListener("paste",w=>{let v=w.clipboardData?.getData("text/html")||"",k=(w.clipboardData?.getData("text/plain")||"").trim();if(!(!v||V(k))&&(/<(?:h[1-6]|ul|ol|li|table|b|strong|i|em|input)\\b/i.test(v)||/[\u2611\u2610\u2713]/.test(k))){w.preventDefault();let C=me(v,f.value.trim()||"");!f.value.trim()&&C.title&&C.title!=="Apple Note"&&(f.value=C.title),b.value=C.markdown||k}});let x=s("button",{type:"button",class:"btn primary",text:"Add Apple Note Tink"});x.addEventListener("click",()=>{let w=b.value.trim(),v=f.value.trim();if(!w&&!v){b.focus();return}let k=e.url(w.split(/\\s+/)[0]||""),C=w.split(/\\r?\\n/).length===1?V(k):null;if(C){let $=o??e.spot(340,200);e.put(t?{id:t,text:C.url}:{text:C.url,x:$.x,y:$.y,w:340,h:180,color:"paper"}).then(L=>L&&e.unfurl(C.url,L)),n.close(),e.toast("Added shared iCloud Apple Note");return}let S=v,E=w;if(!S){let $=w.split(/\\r?\\n/);S=($[0]||"Apple Note").replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim().slice(0,90)||"Apple Note",E=$.slice(1).join(`\n`).trim()}Fe(e,{title:S,markdown:E,folder:"Notes"},t,o).then(()=>{n.close(),e.toast(`Added Apple Note "${S}"`)})});let y=s("div",{class:"dialog-body"},s("div",{class:"dialog-section"},s("div",{style:"display:flex;align-items:center;justify-content:space-between;gap:8px"},s("span",{class:"dialog-label",text:"From macOS Apple Notes"}),d),T(p),c,m),s("div",{class:"dialog-section"},s("span",{class:"dialog-label",text:"Or paste from Apple Notes / iCloud Note link"}),f,b,s("div",{style:"display:flex;justify-content:flex-end;gap:8px"},x)));n.append(u,y),n.addEventListener("close",()=>n.remove()),document.body.appendChild(n),n.showModal(),g("")}function kt(){return new Promise(e=>{if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder>"u"){e(null);return}let t=!1,o=E=>{t||(t=!0,m(),c!==null&&window.clearInterval(c),u&&URL.revokeObjectURL(u),d.open&&d.close(),d.remove(),e(E))},n=null,i=null,r=[],a=null,u="",p=0,c=null,m=()=>{if(n){for(let E of n.getTracks())E.stop();n=null}},d=s("dialog",{class:"fw-dialog","aria-label":"Record a video"}),h=s("button",{class:"btn",type:"button","aria-label":"Close video recorder",text:"\\u2715"}),l=s("div",{class:"dialog-head"},s("span",{text:"Record a video"}),h),g=s("video",{playsinline:"",autoplay:"",muted:"",style:"width:100%;max-height:320px;border-radius:10px;background:#111;object-fit:cover;display:block"}),f=s("span",{style:"font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums",text:"Starting camera\\u2026"}),b=s("button",{class:"btn primary",type:"button",text:"Record"}),x=s("button",{class:"btn hidden",type:"button",text:"Redo"}),y=s("button",{class:"btn primary hidden",type:"button",text:"Keep"});b.disabled=!0;let w=s("div",{class:"dialog-row",style:"justify-content:space-between;align-items:center"},f,s("div",{style:"display:flex;gap:6px"},x,b,y)),v=s("div",{class:"dialog-body"},g,w);d.append(l,v);let k=E=>`${Math.floor(E/60)}:${String(Math.floor(E%60)).padStart(2,"0")}`,C=async()=>{a=null,u&&(URL.revokeObjectURL(u),u=""),g.controls=!1,g.muted=!0,g.src="",x.classList.add("hidden"),y.classList.add("hidden"),b.classList.remove("hidden"),b.textContent="Record",b.disabled=!0,f.textContent="Starting camera\\u2026";try{try{n=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:!0})}catch{n=await navigator.mediaDevices.getUserMedia({video:!0})}g.srcObject=n,g.play().catch(()=>{}),b.disabled=!1,f.textContent="Ready"}catch(E){let $=/^(NotAllowed|Security)/.test(E?.name||"");f.textContent=$?"Tinking may not use the camera.":"Could not open the camera."}},S=()=>{if(!n)return;let $=["video/mp4","video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"].find(L=>MediaRecorder.isTypeSupported(L))||"";r=[],i=$?new MediaRecorder(n,{mimeType:$}):new MediaRecorder(n),i.addEventListener("dataavailable",L=>{L.data&&L.data.size>0&&r.push(L.data)}),i.addEventListener("stop",()=>{c!==null&&(window.clearInterval(c),c=null);let I=(i?.mimeType||$||"video/webm").split(";")[0].trim(),F=I.includes("mp4")?"mp4":"webm",_=new Blob(r,{type:I}),We=new Date().toTimeString().slice(0,8).replace(/:/g,"-");a=new File([_],`video-${We}.${F}`,{type:I}),m(),g.srcObject=null,u=URL.createObjectURL(_),g.src=u,g.muted=!1,g.controls=!0,b.classList.add("hidden"),x.classList.remove("hidden"),y.classList.remove("hidden"),f.textContent=`Recorded (${k((performance.now()-p)/1e3)})`,y.focus()},{once:!0}),i.start(250),p=performance.now(),b.textContent="Stop",f.textContent="\\u25CF 0:00",c=window.setInterval(()=>{f.textContent=`\\u25CF ${k((performance.now()-p)/1e3)}`},250)};b.addEventListener("click",()=>{i&&i.state==="recording"?(b.disabled=!0,i.stop()):S()}),x.addEventListener("click",()=>void C()),y.addEventListener("click",()=>o(a)),h.addEventListener("click",()=>o(null)),d.addEventListener("close",()=>o(null)),document.body.appendChild(d),d.showModal(),C()})}return qe(Ct);})();\n' : "";
   if (carried) return carried;
   const file2 = path3.join(path3.dirname(resolveCanvasHtmlPath()), name);
   return fs3.existsSync(file2) ? fs3.readFileSync(file2, "utf8") : "";

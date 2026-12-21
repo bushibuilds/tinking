@@ -9,7 +9,7 @@ import { arrowNav, h } from "./kit.js";
 export const PHONE = "(pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px)";
 
 type Rect = { x: number; y: number; w: number; h: number };
-export type Kind = "chat" | "pull" | "file" | "voice" | "sketch" | "box" | "button" | "more";
+export type Kind = "chat" | "pull" | "file" | "voice" | "video" | "sketch" | "box" | "button" | "more";
 export interface PhoneState {
   sel: ReadonlySet<string>;
   box: string | null;
@@ -109,7 +109,7 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
   const keepKeys = (b: HTMLElement) => (b.addEventListener("pointerdown", (e) => e.preventDefault()), b);
   // A phone's while a new Tink is written (Tink marked: the kind it is now); a pointer's when Create is pressed.
   // Box is here on a phone too: More makes nothing (DESIGN-17 section 4), and a phone has no B key.
-  const MAKE = [["tink", "Tink", "N"], ["chat", "Chat", "C"], ["pull", "Re-tink", "P"], ["file", "File"], ["voice", "Voice"], ["sketch", "Sketch", "D"], ["box", "Box", "B"], ["button", "Button"], ["more", "⋯"]] as const;
+  const MAKE = [["tink", "Tink", "N"], ["chat", "Chat", "C"], ["pull", "Re-tink", "P"], ["file", "File"], ["voice", "Voice"], ["video", "Video"], ["sketch", "Sketch", "D"], ["box", "Box", "B"], ["button", "Button"], ["more", "⋯"]] as const;
   const KINDS = MAKE.slice(1);
   function kinds(phone: boolean): void {
     types.replaceChildren();
@@ -333,7 +333,8 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
     const moreAt = (b: HTMLElement) => openMenu("", b, "More");
     // The Field's own acts stay put while one Tink is selected (its acts are on its bar); Run only when something can run.
     if (mode === "n" || mode === "t") fill([
-      ["Create", () => ((creating = !creating), sync(), creating && types.querySelector("button")?.focus()), creating ? "px" : "pu", "New Tink, chat, file, voice, sketch or box (N for a Tink)"],
+      ["Create", () => ((creating = !creating), sync(), creating && types.querySelector("button")?.focus()), creating ? "px" : "pu", "New Tink, chat, file, voice, video, sketch or box (N for a Tink)"],
+      ["Add file", () => app.act("media", []), "", "Add files, photos, video, voice note, or link"],
       ...(st.runAll ? [] : [["Run", () => app.act("runAll", []), "", "Run every Tink that is ready or out of date"] as Slot]),
       ["Undo", () => app.act("undo", []), "", `Undo (${MOD} Z)`],
       ["Redo", st.redo ? () => app.act("redo", []) : say("Nothing to redo"), st.redo ? "" : "o", `Redo (${MOD} Shift Z)`],
