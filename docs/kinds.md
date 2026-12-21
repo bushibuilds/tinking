@@ -41,7 +41,7 @@ The first line decides what a Tink is: a note, a drawing, or a kind that works.
 | `/ai` `/agent`, `/claude`, `/codex`, `/agy`, `/chat` | [an AI](ai.md) | on your computer |
 | `/sh`, `/term` | [a command](sh.md) | on your computer |
 | `/button` `/btn` | a button | no |
-| `/math`, `/code`, `/portal`, `/map`, `/cite`, `/web`, `/social`, `/music`, `/pdf`, `/slides`, `/notes`, `/voice`, `/3d`, `/sketch` | a drawing | no |
+| `/math`, `/code`, `/portal`, `/map`, `/cite`, `/web`, `/social`, `/music`, `/pdf`, `/slides`, `/notes`, `/voice`, `/video`, `/3d`, `/sketch` | a drawing | no |
 
 ## Notes
 
@@ -69,6 +69,7 @@ Each draws something on the Tink and never runs an AI. Saving turns most into th
 | `/slides` `/deck` | a `.pptx`, `.key`, `.docx`, `.pages`, or a Google Docs or Slides link | the link | the text of `.pptx` and `.docx`, up to 24,000 characters |
 | `/notes` `/anote` | an Apple Note: a picker on a Mac, a title, or an iCloud link | the note | its words |
 | `/voice` `/mic` `/record` | nothing: it records; or an audio link | a recording with a transcript from the browser's own speech recognition | the transcript |
+| `/video` `/cam` `/camera` | nothing: it records; or a video link | a video recording | the file's name and size |
 | `/3d` `/glb` `/model` | nothing, or a `.glb` or `.gltf` file | a 3D Tink | the file's name and size |
 | `/sketch` `/draw` | nothing | no Tink: drawing turns on | nothing |
 
@@ -76,7 +77,7 @@ At tinking.app a link is drawn from the address alone, a place name is not looke
 
 As the slash menu lists them:
 
-<!-- commands: math code portal map cite web social music pdf slides notes voice 3d sketch -->
+<!-- commands: math code portal map cite web social music pdf slides notes voice video 3d sketch -->
 
 ## Button
 
@@ -102,4 +103,4 @@ Pictures, videos, sounds and files, how they get in, and what others get: [Pictu
 | --- | --- | --- |
 | Any kind | `/` at the start of a Tink's first line, then choose | **Create** → **⋯** (More kinds): Table, Map, Equation, Code, Web page, Post, Music, Paper, PDF, Slides, Ask AI, Ask me, Yes or no, Work it out, Portal, Note, 3D, Command |
 | A button | **Create** → **Button** | **Create** → **Button**: **What it says**, **Where it goes** |
-| A file | **Create** → **File**, or drop it | **Create** → **File** |
+| A file | **Add file** on the dock, **File** / **Voice** / **Video** in the composer, **Create** → **File**, or drop it | **Create** → **File** |
