@@ -20,7 +20,10 @@ Both of the first two need a confirmed e-mail address: "Connecting an AI or a co
 
 ## From anywhere
 
-**Settings** → **AI and computers** → **Connect AI** → **From anywhere**: a name (up to 60 characters), **It reaches** (**All my Tinks**, or one thought), your password, **New connection**. "Copy the token now. It is shown only this once." The page then gives the lines with the token in them:
+**Settings** → **AI and computers** → **Connect AI** → **From anywhere**: give the connection a name (up to 60 characters), choose **It reaches** (**All my Tinks**, or one thought), enter your password, and press **New connection**. "Copy the token now. It is shown only this once." The page gives ready-to-paste lines for:
+
+- **Any MCP app** (Jan, Claude, Cursor, Cherry Studio): `https://tinking.app/mcp` with `Authorization: Bearer tk_…` (and a ready-to-paste `mcpServers` JSON block).
+- **Claude Code** and **Codex**:
 
 ```sh
 claude mcp add --transport http tinking https://tinking.app/mcp --header "Authorization: Bearer tk_…"
@@ -29,7 +32,17 @@ export TINKING_TOKEN=tk_…
 codex mcp add tinking --url https://tinking.app/mcp --bearer-token-env-var TINKING_TOKEN
 ```
 
-For a Claude custom connector, or any MCP client that sends a header: `https://tinking.app/mcp` with `Authorization: Bearer tk_…`.
+Once connected, talk to your AI about your thoughts directly — for example: *"List my Tinks"* or *"Read my thought and brainstorm 3 ideas"*. You don't need to ask it to "connect to MCP"; it already sees Tinking as its tools.
+
+### Use a local model (Ollama + Jan)
+
+You can run a private, free local model on your Mac or PC and connect it to `tinking.app`:
+
+1. Install [Ollama](https://ollama.com) and pull a small tool-calling model that fits your RAM — for example on a 16 GB Mac: `ollama pull nemotron-3.5-bolt:e4b` (or `qwen3:8b`).
+2. Install an MCP-capable desktop chat app like [Jan](https://jan.ai), add Ollama (`http://localhost:11434/v1`) as a provider, and select your model.
+3. In Jan's **Settings → MCP Servers**, add `https://tinking.app/mcp` (Streamable HTTP) with your `Authorization: Bearer tk_…` header from **Connect AI** above (or paste the JSON block from the token page).
+
+### Token rules and limits
 
 - The token is `tk_` and 64 hex characters; only its hash is kept. Only a token works there, never a browser's session.
 - **Revoke** ends a connection. A new password, and **Sign out everywhere**, end every connection.
@@ -47,20 +60,25 @@ For a Claude custom connector, or any MCP client that sends a header: `https://t
 
 ## Connect a computer
 
-The runner is the app on your computer, working for your thoughts at tinking.app: it runs their `/sh` Tinks, and their `/ai` and `/claude` Tinks on Claude Code, each after your yes there.
+Connect your Mac or PC so it can run the `/ai`, `/claude`, and `/sh` Tinks inside your thoughts at `tinking.app` (needs **Node 22**):
+
+```sh
+npx -y https://tinking.app/tinking.tgz login
+npx -y https://tinking.app/tinking.tgz runner on
+```
+
+1. **`login`** signs in once with your `tinking.app` name (or e-mail) and password.
+2. **`runner on`** starts the runner on your machine (the local app also has a **Run my cloud Tinks on this computer** switch).
+3. When you press **Run** on `tinking.app`, the Tink says **WAITING FOR YES ON** your computer's name. Approve it in your terminal with `tinking runner pending`, then `yes <id>` (`--always` to remember that exact Tink) or `no <id>`.
 
 <!-- cli: login -->
 
 <!-- cli: runner -->
 
-- `tinking login` asks your name or e-mail and password; with no terminal, `--name` and the password on standard input. Then `tinking runner on`. It needs Node 22. The app on your computer has the same switch: **Run my cloud Tinks on this computer**.
-- A Tink that needs a computer says **NEEDS YOUR COMPUTER** until one is on, then **WAITING FOR YES ON** and its name. `tinking runner pending` lists what waits; `yes <id>` (`--always` for this Tink as written) or `no <id>`. An id may be shortened to 8 characters.
-- The yes covers the words, its `/sh` input, what it sees, and the program, model and effort. Any change asks again.
-- The runner checks again before each run: the thought is the account's own, the words are yours or adopted, unchanged since Run.
-- It does not run `/chat`, `/codex`, `/agy`, a `session=` option, `/data file:`, or thoughts you are only a member of.
-- 4 runs at once. 10 computers an account. The menu lists them with a dot: green when seen in the last 2 minutes. `tinking runner off` on the machine ends its token; so do **Remove** under **Settings** → **AI and computers** → **Computers**, a new password and **Sign out everywhere**.
-- **Ask my computer** in a thought's menu asks once an hour at most, 10 a day.
-- Without asking: [Run a server](server.md#run-without-asking).
+- **Safety:** Each approval covers the exact words, `/sh` input, what the Tink sees, and the program/model/effort — any edit asks again. The runner re-checks that the thought is yours and that the Tink is yours or adopted.
+- **Scope:** Runs `/ai`, `/claude`, and `/sh` on your own thoughts (not `/chat`, `/codex`, `/agy`, `session=`, `/data file:`, or thoughts you are only a member of).
+- **Limits & status:** Up to 4 runs at once, 10 computers per account. **Settings → Computers** shows a green dot when seen within 2 minutes. End a computer anytime with `tinking runner off`, **Remove** in Settings, a password change, or **Sign out everywhere**.
+- **Trust prompts:** **Ask my computer** in a thought's menu asks at most once an hour (10 a day). To run without asking on a server, see [Run a server](server.md#run-without-asking).
 
 ## Everything on your computer
 
