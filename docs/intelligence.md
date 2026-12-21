@@ -38,8 +38,8 @@ Once connected, talk to your AI about your thoughts directly: for example, *"Lis
 
 You can run a private, free local model on your Mac or PC and connect it to `tinking.app`:
 
-1. Install [Ollama](https://ollama.com) and pull a small tool-calling model that fits your RAM (for example, on a 16 GB Mac: `ollama pull nemotron-3.5-bolt:e4b` or `qwen3:8b`).
-2. Install an MCP-capable desktop chat app like [Jan](https://jan.ai), add Ollama (`http://localhost:11434/v1`) as a provider, and select your model.
+1. Install Ollama and pull a small tool-calling model that fits your RAM (for example, on a 16 GB Mac: `ollama pull nemotron-3.5-bolt:e4b` or `qwen3:8b`).
+2. Install an MCP-capable desktop chat app like Jan, add Ollama (`http://localhost:11434/v1`) as a provider, and select your model.
 3. In Jan's **Settings → MCP Servers**, add `https://tinking.app/mcp` (Streamable HTTP) with your `Authorization: Bearer tk_…` header from **Connect AI** above (or paste the JSON block from the token page).
 
 ### Token rules and limits
