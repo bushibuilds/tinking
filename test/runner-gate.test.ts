@@ -624,7 +624,8 @@ describe("runner: trust against a forged service", () => {
     assert.deepEqual(fs.readdirSync(out), [], "nothing ran");
     assert.equal(fake.sent.filter((m) => m.t === "claim").length, 0);
     // The runner told the Field it trusts nothing; it said it saw the trust request.
-    assert.deepEqual(fake.sent.find((m) => m.t === "hi"), { field: FIELD, t: "hi", trust: "none", until: null });
+    const hi = fake.sent.find((m) => m.t === "hi") as Record<string, unknown>;
+    assert.deepEqual({ field: hi?.field, t: hi?.t, trust: hi?.trust, until: hi?.until }, { field: FIELD, t: "hi", trust: "none", until: null });
     assert.ok(fake.sent.some((m) => m.t === "trust_seen"));
     // The request waits here, for this Field only, with what it is; a yes does not answer it.
     const p = f.pending.find((x) => x.kind === "trust")!;

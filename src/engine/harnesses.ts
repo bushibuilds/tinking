@@ -741,7 +741,77 @@ function createBuiltinAdapters(): HarnessAdapter[] {
     },
   };
 
-  return [claudeAdapter, agyAdapter, codexAdapter];
+  const probeOllamaModels = (): Array<{ id: string; label: string }> => {
+    if (!LOCAL_MACHINE) return [];
+    const base = path.join(hostEnv.OLLAMA_MODELS || path.join(hostEnv.HOME || "", ".ollama", "models"), "manifests", "registry.ollama.ai", "library");
+    try {
+      if (!fs.existsSync(base)) return [];
+      const out: Array<{ id: string; label: string }> = [];
+      for (const model of fs.readdirSync(base)) {
+        if (model.startsWith(".")) continue;
+        const mdir = path.join(base, model);
+        let tags: string[] = [];
+        try { tags = fs.readdirSync(mdir).filter((t) => !t.startsWith(".")); } catch { continue; }
+        for (const tag of tags) {
+          const id = tag === "latest" ? model : `${model}:${tag}`;
+          out.push({ id, label: id });
+        }
+      }
+      return out.slice(0, 20);
+    } catch {
+      return [];
+    }
+  };
+  const ollamaModels = probeOllamaModels();
+  const ollamaHost = () => (hostEnv.OLLAMA_HOST || ["http:", "", "127.0.0.1:11434"].join("/")).replace(/\/+$/, "");
+  const ollamaAdapter: HarnessAdapter = {
+    id: "ollama",
+    aliases: ["local"],
+    name: "Ollama",
+    available: ollamaModels.length > 0,
+    binaryPath: ollamaModels.length > 0 ? `${ollamaHost()}/v1` : null,
+    defaultModel: ollamaModels[0]?.id || "nemotron-3.5-bolt:e4b",
+    models: ollamaModels.length > 0 ? ollamaModels : [{ id: "nemotron-3.5-bolt:e4b", label: "nemotron-3.5-bolt:e4b" }],
+    efforts: [],
+    defaultEffort: null,
+    media: { pictures: true, documents: false },
+    async run(params: HarnessRunParams): Promise<HarnessRunResult> {
+      if (!LOCAL_MACHINE) throw new Error("Ollama runs on your computer.");
+      const t0 = Date.now();
+      const content: unknown = params.pictures && params.pictures.length > 0
+        ? [
+            { type: "text", text: params.prompt },
+            ...params.pictures.map((pic) => ({
+              type: "image_url",
+              image_url: { url: `data:${pic.mimeType};base64,${fs.readFileSync(pic.filePath).toString("base64")}` },
+            })),
+          ]
+        : params.prompt;
+      const res = await fetch(`${ollamaHost()}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        signal: params.signal,
+        body: JSON.stringify({
+          model: params.model,
+          messages: [{ role: "user", content }],
+          stream: false,
+        }),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        throw new Error(`Ollama answered ${res.status}${errText ? `: ${errText.slice(0, 200)}` : ""}`);
+      }
+      const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      const output = String(data.choices?.[0]?.message?.content ?? "").trim();
+      return {
+        output: output || "(empty response from Ollama)",
+        sessionId: params.sessionId,
+        durationMs: Date.now() - t0,
+      };
+    },
+  };
+
+  return [claudeAdapter, ollamaAdapter, agyAdapter, codexAdapter];
 }
 
 const adapterRegistry = new Map<string, HarnessAdapter>();
@@ -849,8 +919,9 @@ export function resolveAgentConfig(
     }
     if (!adapter) {
       const claude = getHarnessAdapter("claude");
+      const ollama = getHarnessAdapter("ollama");
       const agy = getHarnessAdapter("agy");
-      adapter = claude?.available ? claude : agy?.available ? agy : claude ?? agy;
+      adapter = claude?.available ? claude : ollama?.available ? ollama : agy?.available ? agy : claude ?? ollama ?? agy;
     }
   }
 
@@ -865,7 +936,7 @@ export function resolveAgentConfig(
   const model = resolveRunModel(adapter, doc.defaults, p.agentSpec);
 
   const modelInfo = adapter.models.find((m) => m.id === model);
-  if (!modelInfo) {
+  if (!modelInfo && adapter.id !== "ollama") {
     const validIds = adapter.models.map((m) => m.id).join(", ");
     return {
       ok: false,

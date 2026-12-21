@@ -127,8 +127,8 @@ export const GATE_SAY = {
   waiting: "Waiting for a yes on this computer.",
 } as const;
 
-/** The AI programs a runner runs (by harness id): only one whose tools are known when it runs unattended. */
-export const RUNNER_HARNESSES: Set<string> = new Set(["claude"]);
+/** The AI programs a runner runs (by harness id): only ones whose tools are known when run unattended. */
+export const RUNNER_HARNESSES: Set<string> = new Set(["claude", "ollama"]);
 const HARNESS_NAMES: Record<string, string> = { codex: "Codex", agy: "Antigravity", cursor: "Cursor", "gemini-cli": "Gemini CLI", opencode: "OpenCode" };
 /** A Field id as the service makes them (and the only kind used in a folder's name here). */
 export const FIELD_ID_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;

@@ -19,6 +19,15 @@ export type Visibility = "private" | "invite" | "public";
  * What the page shows of the Field's place in the cloud. role: what the Field's object said this page is
  * ("owner", or "member": someone the owner let edit by an edit link). me: the signed-in name, once known.
  */
+export interface RunnerAiEntry {
+  id: string;
+  name: string;
+  defaultModel: string;
+  models: Array<{ id: string; label: string; efforts?: string[] }>;
+  efforts?: string[];
+  defaultEffort?: string | null;
+}
+
 export const liveInfo = {
   public: false,
   visibility: "private" as Visibility,
@@ -28,7 +37,7 @@ export const liveInfo = {
   /** Called when the role or the visibility arrives or changes (the socket's hello, `vis`), or the runner's state. */
   onChange: null as null | (() => void),
   /** The owner's computer that runs this Field's Tinks (its runner), when one is connected. */
-  runner: null as null | { name: string; since: number },
+  runner: null as null | { name: string; since: number; ai?: RunnerAiEntry[] },
   /** Runs asked for, by Tink: asked, waiting (for a yes on the computer `name`), running. */
   runs: {} as Record<string, { s: string; name?: string }>,
   /** The owner's page: Tinks the service holds (hidden from everyone else), each with the service's own line. */

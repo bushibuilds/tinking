@@ -35,7 +35,8 @@ import { execShellCommand } from "../engine/runtime.js";
 import { DispatchSupervisor } from "../engine/supervisor.js";
 import { parseCard } from "../engine/parser.js";
 import { sha256 } from "../engine/hash.js";
-import { decideRun, FIELD_ID_RE, fieldKey, shellInputOf, textBase, trustShown, type RunnerKind, type RunnerPendingInfo, type RunnerTrust, type RunnerYesList } from "../engine/runner-gate.js";
+import { decideRun, FIELD_ID_RE, fieldKey, RUNNER_HARNESSES, shellInputOf, textBase, trustShown, type RunnerKind, type RunnerPendingInfo, type RunnerTrust, type RunnerYesList } from "../engine/runner-gate.js";
+import { getHarnessCatalog } from "../engine/harnesses.js";
 import { HIDDEN_LINE, hasHiddenChars, visibleText } from "../engine/visible.js";
 import type { Card, FieldDocument } from "../types.js";
 import { cloudJson, loginWithPassword, readCloud } from "./cloud.js";
@@ -643,6 +644,20 @@ export function computerShows(trust: RunnerTrust[], handle: string, now: number)
   return { all: all ? all.scope : "none", until: all ? all.until : null, fields };
 }
 
+/** Compact summary of AI harnesses available on this computer (for the cloud composer). */
+function runnerAiSummary(): Array<{ id: string; name: string; defaultModel: string; models: Array<{ id: string; label: string; efforts?: string[] }>; efforts: string[]; defaultEffort: string | null }> {
+  return getHarnessCatalog()
+    .filter((h) => h.available && RUNNER_HARNESSES.has(h.id))
+    .map((h) => ({
+      id: h.id,
+      name: h.name,
+      defaultModel: h.defaultModel,
+      models: h.models.slice(0, 20).map((m) => ({ id: m.id, label: m.label, ...(m.efforts ? { efforts: m.efforts } : {}) })),
+      efforts: h.efforts,
+      defaultEffort: h.defaultEffort ?? null,
+    }));
+}
+
 /** Starts the runner (the local daemon while the switch is on, or `tinking runner on` in a shell). */
 export function startRunner(opts: RunnerOptions): RunnerHandle {
   const { dataDir } = opts;
@@ -837,7 +852,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     ws.onopen = () => {
       c.open = true;
       // The trust here, for the Field's pages to show (the service only shows it: it never decides by it).
-      const sh = trustShown(readRunner(dataDir).trust, cl.handle, field, Date.now());
+      const sh = { ...trustShown(readRunner(dataDir).trust, cl.handle, field, Date.now()), ai: runnerAiSummary() };
       c.shown = JSON.stringify(sh);
       send(c, { t: "hi", ...sh });
     };
@@ -884,7 +899,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     }
     let r: Awaited<ReturnType<RunnerDeps["getJson"]>>;
     try {
-      r = await deps.getJson(`${cl.api}/api/runner/fields?shows=${encodeURIComponent(JSON.stringify(computerShows(f.trust, cl.handle, Date.now())))}`, auth(f));
+      r = await deps.getJson(`${cl.api}/api/runner/fields?shows=${encodeURIComponent(JSON.stringify({ ...computerShows(f.trust, cl.handle, Date.now()), ai: runnerAiSummary() }))}`, auth(f));
     } catch {
       error = `Could not reach ${new URL(cl.api).host}.`;
       return;
@@ -933,7 +948,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
   /** Trust given or taken back here since: the Fields joined hear it (for their pages to show, nothing more). */
   function tellShows(trust: RunnerTrust[], handle: string): void {
     for (const c of conns.values()) {
-      const sh = trustShown(trust, handle, c.field, Date.now());
+      const sh = { ...trustShown(trust, handle, c.field, Date.now()), ai: runnerAiSummary() };
       if (c.open && JSON.stringify(sh) !== c.shown) {
         c.shown = JSON.stringify(sh);
         send(c, { t: "shows", ...sh });

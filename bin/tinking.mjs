@@ -23850,7 +23850,78 @@ function createBuiltinAdapters() {
       };
     }
   };
-  return [claudeAdapter, agyAdapter, codexAdapter];
+  const probeOllamaModels = () => {
+    if (!LOCAL_MACHINE) return [];
+    const base = path.join(env.OLLAMA_MODELS || path.join(env.HOME || "", ".ollama", "models"), "manifests", "registry.ollama.ai", "library");
+    try {
+      if (!fs.existsSync(base)) return [];
+      const out = [];
+      for (const model of fs.readdirSync(base)) {
+        if (model.startsWith(".")) continue;
+        const mdir = path.join(base, model);
+        let tags = [];
+        try {
+          tags = fs.readdirSync(mdir).filter((t) => !t.startsWith("."));
+        } catch {
+          continue;
+        }
+        for (const tag of tags) {
+          const id = tag === "latest" ? model : `${model}:${tag}`;
+          out.push({ id, label: id });
+        }
+      }
+      return out.slice(0, 20);
+    } catch {
+      return [];
+    }
+  };
+  const ollamaModels = probeOllamaModels();
+  const ollamaHost = () => (env.OLLAMA_HOST || ["http:", "", "127.0.0.1:11434"].join("/")).replace(/\/+$/, "");
+  const ollamaAdapter = {
+    id: "ollama",
+    aliases: ["local"],
+    name: "Ollama",
+    available: ollamaModels.length > 0,
+    binaryPath: ollamaModels.length > 0 ? `${ollamaHost()}/v1` : null,
+    defaultModel: ollamaModels[0]?.id || "nemotron-3.5-bolt:e4b",
+    models: ollamaModels.length > 0 ? ollamaModels : [{ id: "nemotron-3.5-bolt:e4b", label: "nemotron-3.5-bolt:e4b" }],
+    efforts: [],
+    defaultEffort: null,
+    media: { pictures: true, documents: false },
+    async run(params) {
+      if (!LOCAL_MACHINE) throw new Error("Ollama runs on your computer.");
+      const t0 = Date.now();
+      const content = params.pictures && params.pictures.length > 0 ? [
+        { type: "text", text: params.prompt },
+        ...params.pictures.map((pic) => ({
+          type: "image_url",
+          image_url: { url: `data:${pic.mimeType};base64,${fs.readFileSync(pic.filePath).toString("base64")}` }
+        }))
+      ] : params.prompt;
+      const res = await fetch(`${ollamaHost()}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        signal: params.signal,
+        body: JSON.stringify({
+          model: params.model,
+          messages: [{ role: "user", content }],
+          stream: false
+        })
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        throw new Error(`Ollama answered ${res.status}${errText ? `: ${errText.slice(0, 200)}` : ""}`);
+      }
+      const data = await res.json();
+      const output = String(data.choices?.[0]?.message?.content ?? "").trim();
+      return {
+        output: output || "(empty response from Ollama)",
+        sessionId: params.sessionId,
+        durationMs: Date.now() - t0
+      };
+    }
+  };
+  return [claudeAdapter, ollamaAdapter, agyAdapter, codexAdapter];
 }
 var adapterRegistry = /* @__PURE__ */ new Map();
 for (const a of createBuiltinAdapters()) {
@@ -23919,8 +23990,9 @@ function resolveAgentConfig(doc, card, parsed) {
     }
     if (!adapter) {
       const claude = getHarnessAdapter("claude");
+      const ollama = getHarnessAdapter("ollama");
       const agy = getHarnessAdapter("agy");
-      adapter = claude?.available ? claude : agy?.available ? agy : claude ?? agy;
+      adapter = claude?.available ? claude : ollama?.available ? ollama : agy?.available ? agy : claude ?? ollama ?? agy;
     }
   }
   if (!adapter) {
@@ -23932,7 +24004,7 @@ function resolveAgentConfig(doc, card, parsed) {
   const fieldDefault = doc.defaults?.[adapter.id];
   const model = resolveRunModel(adapter, doc.defaults, p.agentSpec);
   const modelInfo = adapter.models.find((m2) => m2.id === model);
-  if (!modelInfo) {
+  if (!modelInfo && adapter.id !== "ollama") {
     const validIds = adapter.models.map((m2) => m2.id).join(", ");
     return {
       ok: false,
@@ -46991,7 +47063,7 @@ var GATE_SAY = {
   harness: (name) => `${name} Tinks run only in the local app for now.`,
   waiting: "Waiting for a yes on this computer."
 };
-var RUNNER_HARNESSES = /* @__PURE__ */ new Set(["claude"]);
+var RUNNER_HARNESSES = /* @__PURE__ */ new Set(["claude", "ollama"]);
 var HARNESS_NAMES = { codex: "Codex", agy: "Antigravity", cursor: "Cursor", "gemini-cli": "Gemini CLI", opencode: "OpenCode" };
 var FIELD_ID_RE3 = /^[a-z0-9][a-z0-9-]{0,79}$/;
 var INPUT_SHOWN = 2e3;
@@ -47594,6 +47666,16 @@ function computerShows(trust, handle, now) {
   }
   return { all: all ? all.scope : "none", until: all ? all.until : null, fields };
 }
+function runnerAiSummary() {
+  return getHarnessCatalog().filter((h2) => h2.available && RUNNER_HARNESSES.has(h2.id)).map((h2) => ({
+    id: h2.id,
+    name: h2.name,
+    defaultModel: h2.defaultModel,
+    models: h2.models.slice(0, 20).map((m2) => ({ id: m2.id, label: m2.label, ...m2.efforts ? { efforts: m2.efforts } : {} })),
+    efforts: h2.efforts,
+    defaultEffort: h2.defaultEffort ?? null
+  }));
+}
 function startRunner(opts) {
   const { dataDir } = opts;
   const deps = opts.deps ?? nodeDeps;
@@ -47766,7 +47848,7 @@ function startRunner(opts) {
     conns.set(field, c);
     ws.onopen = () => {
       c.open = true;
-      const sh = trustShown(readRunner(dataDir).trust, cl.handle, field, Date.now());
+      const sh = { ...trustShown(readRunner(dataDir).trust, cl.handle, field, Date.now()), ai: runnerAiSummary() };
       c.shown = JSON.stringify(sh);
       send(c, { t: "hi", ...sh });
     };
@@ -47812,7 +47894,7 @@ function startRunner(opts) {
     }
     let r2;
     try {
-      r2 = await deps.getJson(`${cl.api}/api/runner/fields?shows=${encodeURIComponent(JSON.stringify(computerShows(f3.trust, cl.handle, Date.now())))}`, auth2(f3));
+      r2 = await deps.getJson(`${cl.api}/api/runner/fields?shows=${encodeURIComponent(JSON.stringify({ ...computerShows(f3.trust, cl.handle, Date.now()), ai: runnerAiSummary() }))}`, auth2(f3));
     } catch {
       error40 = `Could not reach ${new URL(cl.api).host}.`;
       return;
@@ -47858,7 +47940,7 @@ function startRunner(opts) {
   }
   function tellShows(trust, handle) {
     for (const c of conns.values()) {
-      const sh = trustShown(trust, handle, c.field, Date.now());
+      const sh = { ...trustShown(trust, handle, c.field, Date.now()), ai: runnerAiSummary() };
       if (c.open && JSON.stringify(sh) !== c.shown) {
         c.shown = JSON.stringify(sh);
         send(c, { t: "shows", ...sh });

@@ -69,7 +69,7 @@ export function findHarness(list: HarnessCatalogEntry[] | undefined, name?: stri
 
 /** "Claude Sonnet" from the catalog label "Claude Sonnet (Balanced)"; falls back to "Codex o4-mini". */
 export function modelName(h: HarnessCatalogEntry | undefined, model: string | null | undefined, harnessRaw?: string): string {
-  const hName = h?.name || harnessRaw || "AI";
+  const hName = h?.name || harnessRaw || "your connected AI";
   if (!model) return hName;
   const label = h?.models.find((m) => m.id.toLowerCase() === model.toLowerCase())?.label;
   const clean = (label || "").replace(/\s*\(.*\)\s*$/, "").trim();

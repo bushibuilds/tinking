@@ -2490,9 +2490,29 @@ function positionPopover(el: HTMLElement, anchorX: number, anchorY: number): voi
   el.style.top = `${top}px`;
 }
 
+/** The AI harnesses offered by the editor: on tinking.app, only what the connected computer actually has. */
+function activeHarnesses() {
+  if (__SITE__ && LIVE) {
+    const ai = liveInfo.runner?.ai;
+    if (!ai?.length) return [];
+    return ai.map((h) => ({
+      id: h.id,
+      aliases: [],
+      name: h.name,
+      available: true,
+      binaryPath: null,
+      defaultModel: h.defaultModel,
+      models: h.models,
+      efforts: h.efforts ?? [],
+      defaultEffort: h.defaultEffort ?? null,
+    }));
+  }
+  return snapshot.harnesses ?? [];
+}
+
 function syncStudioAgentBar(): void {
   if (!studioAgentBar || !studioHarnessSelect || !studioModelSelect || !studioEffortSelect) return;
-  const harnesses = snapshot.harnesses;
+  const harnesses = activeHarnesses();
   if (!harnesses || harnesses.length === 0) {
     studioAgentBar.classList.add("hidden");
     return;
@@ -2719,7 +2739,7 @@ function refreshStudioHint(): void {
   const text = studioTextarea.value;
   const { scope, wiredIn } = draftScope(text);
   const hint = editorHint(text, {
-    harnesses: snapshot.harnesses,
+    harnesses: activeHarnesses(),
     defaults: snapshot.doc.defaults,
     scope,
     wiredIn,
@@ -6254,7 +6274,7 @@ studioHarnessSelect?.addEventListener("change", () => {
   studioTextarea.value = rewriteAgentHeaderLine(
     studioTextarea.value,
     { harness: studioHarnessSelect.value, model: null, effort: null },
-    snapshot.harnesses,
+    activeHarnesses(),
   );
   onStudioTextChanged();
 });
@@ -6263,7 +6283,7 @@ studioModelSelect?.addEventListener("change", () => {
   studioTextarea.value = rewriteAgentHeaderLine(
     studioTextarea.value,
     { model: studioModelSelect.value || null },
-    snapshot.harnesses,
+    activeHarnesses(),
   );
   onStudioTextChanged();
 });
@@ -6272,7 +6292,7 @@ studioEffortSelect?.addEventListener("change", () => {
   studioTextarea.value = rewriteAgentHeaderLine(
     studioTextarea.value,
     { effort: studioEffortSelect.value || null },
-    snapshot.harnesses,
+    activeHarnesses(),
   );
   syncStudioAgentBar();
 });
