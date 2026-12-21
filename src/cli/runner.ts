@@ -24,10 +24,12 @@
 //   { t: "done", tinkId, out, adds }              the output, and an answer's new Tinks: { t: "ok", tinkId } or { t: "no", tinkId, why }
 //   { t: "fail", tinkId, why }                    did not run, or did not finish, in one plain line
 // object -> runner: also { t: "runs", runs: [{ tinkId, sig, askedAt, s }] } whenever the asks change, and { t: "bye", why }.
+import { execFile, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import * as readline from "node:readline";
 import { FieldStore } from "../engine/runtime.js";
 import { execShellCommand } from "../engine/runtime.js";
 import { DispatchSupervisor } from "../engine/supervisor.js";
@@ -36,8 +38,8 @@ import { sha256 } from "../engine/hash.js";
 import { decideRun, FIELD_ID_RE, fieldKey, shellInputOf, textBase, trustShown, type RunnerKind, type RunnerPendingInfo, type RunnerTrust, type RunnerYesList } from "../engine/runner-gate.js";
 import { HIDDEN_LINE, hasHiddenChars, visibleText } from "../engine/visible.js";
 import type { Card, FieldDocument } from "../types.js";
-import { cloudJson, readCloud } from "./cloud.js";
-import { askLine } from "./prompt.js";
+import { cloudJson, loginWithPassword, readCloud } from "./cloud.js";
+import { askLine, askSecret } from "./prompt.js";
 
 export const RUNNER_LIMITS = {
   sockets: 20,
@@ -1055,7 +1057,7 @@ export function runnerState(dataDir: string, kept: ReturnType<typeof keepRunner>
 // ---------------------------------------------------------------------------------------------
 // The command line
 
-export const RUNNER_USAGE = "Usage: tinking runner on | off | status | pending | yes <id> [--always] | no <id> | trust [<field> | --all] [--sh] [--for 8h] [--yes] | trust --off [<field>] | log [-n 50]";
+export const RUNNER_USAGE = "Usage: tinking runner on | off | install | uninstall | status | pending | yes <id> [--always] | no <id> | trust [<field> | --all] [--sh] [--for 8h] [--yes] | trust --off [<field>] | log [-n 50]";
 /** How a trust request from the website is shown: what asked, and that only this computer answers it. */
 export const TRUST_ASKED = (title: string, where: string) => `Trust asked for: ${title} (${where}). From the website, by the Field's owner session.`;
 export const READS_INPUT = "This command reads input. A yes covers this exact input.";
@@ -1090,6 +1092,107 @@ export function pendingLines(f: RunnerFile): string[] {
   return out;
 }
 
+/** Sends a native macOS notification (argv-safe, never interpolated into AppleScript). */
+function notifyMac(title: string, body: string): void {
+  if (process.platform !== "darwin") return;
+  try {
+    execFile("osascript", [
+      "-e",
+      "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run",
+      title,
+      body.slice(0, 180),
+    ], () => {});
+  } catch {
+    // ignore if notification center is unavailable
+  }
+}
+
+/** Auto-prompts for tinking.app login when running interactively and not signed in yet. */
+async function ensureSignedIn(dataDir: string): Promise<void> {
+  if (readCloud(dataDir) || !process.stdin.isTTY) return;
+  console.log("Sign in to tinking.app first:");
+  const name = (await askLine("Name or e-mail: ")).trim();
+  if (!name) throw new Error("Cancelled: no name or e-mail entered.");
+  const password = await askSecret("Password: ");
+  if (!password) throw new Error("Cancelled: no password entered.");
+  const res = await loginWithPassword(dataDir, { name, password });
+  console.log(res);
+}
+
+function xmlEsc(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** Installs or removes the macOS LaunchAgent so the runner stays connected silently on login. */
+async function installBackgroundRunner(dataDir: string): Promise<void> {
+  if (process.platform !== "darwin") {
+    console.log("Automatic background install is for macOS. On Linux, run:\n  nohup npx -y https://tinking.app/tinking.tgz runner on > ~/.tinking/runner.log 2>&1 &");
+    return;
+  }
+  await ensureSignedIn(dataDir);
+  await runnerOn(dataDir);
+  const home = os.homedir();
+  const agentsDir = path.join(home, "Library", "LaunchAgents");
+  const logsDir = path.join(dataDir, "logs");
+  fs.mkdirSync(agentsDir, { recursive: true });
+  fs.mkdirSync(logsDir, { recursive: true });
+  const plistPath = path.join(agentsDir, "app.tinking.runner.plist");
+  const entry = process.argv[1] || "";
+  const isEphemeralNpx = !entry || entry.includes("_npx") || entry.includes("/tmp/");
+  const npxBin = path.join(path.dirname(process.execPath), "npx");
+  const programArgs = isEphemeralNpx && fs.existsSync(npxBin)
+    ? [npxBin, "-y", "https://tinking.app/tinking.tgz", "runner", "on"]
+    : [process.execPath, entry, "runner", "on"];
+  const pathEnv = `${path.dirname(process.execPath)}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`;
+  const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>app.tinking.runner</string>
+  <key>ProgramArguments</key>
+  <array>
+${programArgs.map((a) => `    <string>${xmlEsc(a)}</string>`).join("\n")}
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>${xmlEsc(pathEnv)}</string>
+    <key>HOME</key>
+    <string>${xmlEsc(home)}</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>${xmlEsc(path.join(logsDir, "runner.log"))}</string>
+  <key>StandardErrorPath</key>
+  <string>${xmlEsc(path.join(logsDir, "runner.err.log"))}</string>
+</dict>
+</plist>
+`;
+  fs.writeFileSync(plistPath, plist, "utf8");
+  const uid = process.getuid ? process.getuid() : 501;
+  try { execFileSync("launchctl", ["bootout", `gui/${uid}/app.tinking.runner`], { stdio: "ignore" }); } catch {}
+  execFileSync("launchctl", ["bootstrap", `gui/${uid}`, plistPath], { stdio: "inherit" });
+  console.log(`Installed background runner (${plistPath}).`);
+  console.log("It stays connected silently on login and notifies you when a Tink waits. Remove anytime with: tinking runner uninstall");
+}
+
+async function uninstallBackgroundRunner(dataDir: string): Promise<void> {
+  if (process.platform === "darwin") {
+    const plistPath = path.join(os.homedir(), "Library", "LaunchAgents", "app.tinking.runner.plist");
+    const uid = process.getuid ? process.getuid() : 501;
+    try { execFileSync("launchctl", ["bootout", `gui/${uid}/app.tinking.runner`], { stdio: "ignore" }); } catch {}
+    try { fs.unlinkSync(plistPath); } catch {}
+  }
+  await runnerOff(dataDir);
+  console.log("Removed background runner and turned the runner off.");
+}
+
 /**
  * `tinking runner …`. `on` switches on and then runs here until stopped (Ctrl-C), unless a runner on this
  * computer is running already (the local app with its switch on): then it only switches on.
@@ -1097,28 +1200,98 @@ export function pendingLines(f: RunnerFile): string[] {
 export async function runnerCommand(dataDir: string, words: string[], flags: Record<string, string | boolean>): Promise<void> {
   const [verb, id] = words;
   switch (verb) {
+    case "install":
+      await installBackgroundRunner(dataDir);
+      return;
+    case "uninstall":
+      await uninstallBackgroundRunner(dataDir);
+      return;
     case "on": {
+      await ensureSignedIn(dataDir);
       const f = await runnerOn(dataDir);
       const other = runnerElsewhere(dataDir);
       if (other !== null) {
         console.log(`On. The runner already runs on this computer (pid ${other}).`);
         return;
       }
+      const interactive = Boolean(process.stdin.isTTY);
       console.log(`On: ${f.name} runs your cloud Fields' Tinks that you say yes to. Ctrl-C stops it here (the switch stays on; tinking runner off turns it off).`);
+      if (interactive) console.log("When a Tink waits, type y (yes once), a (always), t (trust thought), or n (no) + Enter right here.");
       const kept = keepRunner(dataDir, (line) => console.log(line));
+      const seenPending = new Set<string>();
+      const checkPending = () => {
+        const cur = readRunner(dataDir);
+        for (const p of cur.pending) {
+          if (seenPending.has(p.signature)) continue;
+          seenPending.add(p.signature);
+          if (interactive) {
+            console.log("");
+            for (const l of pendingLines({ ...cur, pending: [p] })) console.log(l);
+            console.log(p.kind === "trust"
+              ? "  -> Type y/t (trust this thought) or n (no) + Enter:"
+              : "  -> Type y (yes once), a (always), t (trust thought), or n (no) + Enter:");
+          } else {
+            const summary = p.kind === "trust"
+              ? `Trust asked for ${p.title}`
+              : `${p.title}: ${p.text.split("\n")[0] || p.tinkId}`;
+            notifyMac("Tinking needs your yes", `${summary} (run tinking runner pending or open tinking web)`);
+          }
+        }
+      };
       let shown = "";
       const say = setInterval(() => {
         const s = runnerState(dataDir, kept);
         const line = s.connected ? `Connected to tinking.app as ${s.handle}.` : s.error ?? "Connecting…";
         if (line !== shown) console.log((shown = line));
+        checkPending();
         if (!s.on) {
           clearInterval(say);
           kept.stop();
         }
       }, 1000);
+      let rl: readline.Interface | null = null;
+      if (interactive) {
+        rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+        rl.on("line", (raw) => {
+          const cmd = raw.trim().toLowerCase();
+          if (!cmd) return;
+          const cur = readRunner(dataDir);
+          if (cmd === "p" || cmd === "pending") {
+            for (const l of pendingLines(cur)) console.log(l);
+            return;
+          }
+          const latest = cur.pending[cur.pending.length - 1];
+          if (!latest) {
+            console.log("Nothing is waiting for your yes.");
+            return;
+          }
+          if (cmd === "n" || cmd === "no") {
+            answerPending(dataDir, latest.signature, "no");
+            console.log("No: declined.");
+          } else if (cmd === "t" || cmd === "trust" || (latest.kind === "trust" && (cmd === "y" || cmd === "yes"))) {
+            const addr = `${latest.handle}/${latest.field}`;
+            grantTrust(dataDir, { field: addr, sh: false, forMs: null });
+            if (latest.kind === "trust") answerPending(dataDir, latest.signature, "no");
+            console.log(`Trusted: ${latest.title} (${addr}) — AI Tinks run without asking.`);
+          } else if (cmd === "a" || cmd === "always") {
+            if (latest.kind === "trust") {
+              console.log("That is a trust request: type t (trust) or n (no).");
+              return;
+            }
+            answerPending(dataDir, latest.signature, "always");
+            console.log("Yes, always for this Tink as written. Running…");
+          } else if (cmd === "y" || cmd === "yes") {
+            answerPending(dataDir, latest.signature, "once");
+            console.log("Yes, once. Running…");
+          } else {
+            console.log("Type y (yes once), a (always), t (trust thought), n (no), or p (pending).");
+          }
+        });
+      }
       await new Promise<void>((resolve) => {
         const end = () => {
           clearInterval(say);
+          rl?.close();
           kept.stop();
           resolve();
         };

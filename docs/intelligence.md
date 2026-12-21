@@ -63,23 +63,21 @@ You can run a private, free local model on your Mac or PC and connect it to `tin
 Connect your Mac or PC so it can run the `/ai`, `/claude`, and `/sh` Tinks inside your thoughts at `tinking.app` (needs **Node 22**):
 
 ```sh
-npx -y https://tinking.app/tinking.tgz login
 npx -y https://tinking.app/tinking.tgz runner on
 ```
 
-1. **`login`** signs in once with your `tinking.app` name (or e-mail) and password.
-2. **`runner on`** starts the runner on your machine (the local app also has a **Run my cloud Tinks on this computer** switch).
-3. When you press **Run** on `tinking.app`, the Tink says **WAITING FOR YES ON** your computer's name. Approve it in your terminal with `tinking runner pending`, then `yes <id>` (`--always` to remember that exact Tink) or `no <id>`.
+1. If you are not signed in yet, it asks for your `tinking.app` name (or e-mail) and password once, then connects.
+2. When you press **Run** on `tinking.app`, the Tink appears right in that terminal. Type **`y`** (yes once), **`a`** (always for this Tink), **`t`** (trust this thought), or **`n`** (no) and press Enter.
 
 ### Run silently in the background
 
-To keep the runner connected without leaving a terminal window open (after running `login` once):
+On macOS, install it as a background service in one command (starts automatically on login, no terminal window needed, and sends a macOS notification when a Tink waits):
 
 ```sh
-nohup npx -y https://tinking.app/tinking.tgz runner on > ~/.tinking/runner.log 2>&1 &
+npx -y https://tinking.app/tinking.tgz runner install
 ```
 
-On macOS, you can also run it automatically on login with a `LaunchAgent` (`~/Library/LaunchAgents/app.tinking.runner.plist`). Stop it anytime with `tinking runner off` or **Remove** in **Settings → Computers**.
+Remove it anytime with `tinking runner uninstall` or **Remove** in **Settings → Computers**. On Linux, run `nohup npx -y https://tinking.app/tinking.tgz runner on > ~/.tinking/runner.log 2>&1 &`. You can also approve waiting Tinks from any terminal with `tinking runner pending` / `tinking runner yes <id>`, or visually in `tinking web`.
 
 <!-- cli: login -->
 
