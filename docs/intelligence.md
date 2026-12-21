@@ -32,13 +32,13 @@ export TINKING_TOKEN=tk_…
 codex mcp add tinking --url https://tinking.app/mcp --bearer-token-env-var TINKING_TOKEN
 ```
 
-Once connected, talk to your AI about your thoughts directly — for example: *"List my Tinks"* or *"Read my thought and brainstorm 3 ideas"*. You don't need to ask it to "connect to MCP"; it already sees Tinking as its tools.
+Once connected, talk to your AI about your thoughts directly: for example, *"List my Tinks"* or *"Read my thought and brainstorm 3 ideas"*. You don't need to ask it to "connect to MCP"; it already sees Tinking as its tools.
 
 ### Use a local model (Ollama + Jan)
 
 You can run a private, free local model on your Mac or PC and connect it to `tinking.app`:
 
-1. Install [Ollama](https://ollama.com) and pull a small tool-calling model that fits your RAM — for example on a 16 GB Mac: `ollama pull nemotron-3.5-bolt:e4b` (or `qwen3:8b`).
+1. Install [Ollama](https://ollama.com) and pull a small tool-calling model that fits your RAM (for example, on a 16 GB Mac: `ollama pull nemotron-3.5-bolt:e4b` or `qwen3:8b`).
 2. Install an MCP-capable desktop chat app like [Jan](https://jan.ai), add Ollama (`http://localhost:11434/v1`) as a provider, and select your model.
 3. In Jan's **Settings → MCP Servers**, add `https://tinking.app/mcp` (Streamable HTTP) with your `Authorization: Bearer tk_…` header from **Connect AI** above (or paste the JSON block from the token page).
 
@@ -75,7 +75,7 @@ npx -y https://tinking.app/tinking.tgz runner on
 
 <!-- cli: runner -->
 
-- **Safety:** Each approval covers the exact words, `/sh` input, what the Tink sees, and the program/model/effort — any edit asks again. The runner re-checks that the thought is yours and that the Tink is yours or adopted.
+- **Safety:** Each approval covers the exact words, `/sh` input, what the Tink sees, and the program/model/effort. Any edit asks again. The runner re-checks that the thought is yours and that the Tink is yours or adopted.
 - **Scope:** Runs `/ai`, `/claude`, and `/sh` on your own thoughts (not `/chat`, `/codex`, `/agy`, `session=`, `/data file:`, or thoughts you are only a member of).
 - **Limits & status:** Up to 4 runs at once, 10 computers per account. **Settings → Computers** shows a green dot when seen within 2 minutes. End a computer anytime with `tinking runner off`, **Remove** in Settings, a password change, or **Sign out everywhere**.
 - **Trust prompts:** **Ask my computer** in a thought's menu asks at most once an hour (10 a day). To run without asking on a server, see [Run a server](server.md#run-without-asking).
