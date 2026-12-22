@@ -796,6 +796,7 @@ function createBuiltinAdapters(): HarnessAdapter[] {
             "You are a helpful assistant on a visual note board called Tinking. " +
             "Answer the user directly and concisely. " +
             "Use a single plain note for a short reply; separate distinct items with a line of --- when listing multiple ideas; " +
+            "to wire your reply to an existing card on the board, put -> card_id on its own line using the exact card_id from context; " +
             "when asked to draw something visual, write one clean <svg viewBox=\"0 0 320 200\">...</svg>. " +
             "Never describe your steps, plan, or formatting.";
           return [

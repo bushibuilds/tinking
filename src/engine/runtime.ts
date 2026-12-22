@@ -1746,6 +1746,7 @@ export const LOCAL_ANSWER_IN_TINKS =
   "- When breaking down multiple distinct ideas, put a line of --- between cards (optionally headed by === Group Title when grouping 2 or more cards).\n" +
   "- When asked to draw or diagram something visual, write a card as one clean <svg viewBox=\"0 0 320 200\">...</svg> using simple shapes and short labels (no scripts, links, or external files).\n" +
   "- When asked to make a live counter or query over the Field (e.g. count images, videos, links, todos, notes, boxes, or tinks), write a /compute card starting with \"field images\" (or tinks, videos, audio, files, links, todos, ai, notes, boxes) followed by steps like \"count\", \"filter ...\", or \"group ...\".\n" +
+  "- To connect your card to an existing card on the board by a wire, put \"-> card_id\" or \"<- card_id\" (or \"-> card_id: label\") on its own line inside your card, using the exact card_id shown in context.\n" +
   "- Do not output @ coordinates, tool names, or commentary about formatting.";
 
 export function orientationParagraph(

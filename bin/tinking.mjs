@@ -23916,7 +23916,7 @@ function createBuiltinAdapters() {
         const taskIdx = rawPrompt.indexOf("\n\n## Task\n");
         if (taskIdx >= 0) {
           const userPart = rawPrompt.slice(taskIdx + "\n\n## Task\n".length).replace(/^Role:\s*\/[^\n]*\n\n/, "").trim();
-          const sysPrompt = 'You are a helpful assistant on a visual note board called Tinking. Answer the user directly and concisely. Use a single plain note for a short reply; separate distinct items with a line of --- when listing multiple ideas; when asked to draw something visual, write one clean <svg viewBox="0 0 320 200">...</svg>. Never describe your steps, plan, or formatting.';
+          const sysPrompt = 'You are a helpful assistant on a visual note board called Tinking. Answer the user directly and concisely. Use a single plain note for a short reply; separate distinct items with a line of --- when listing multiple ideas; to wire your reply to an existing card on the board, put -> card_id on its own line using the exact card_id from context; when asked to draw something visual, write one clean <svg viewBox="0 0 320 200">...</svg>. Never describe your steps, plan, or formatting.';
           return [
             { role: "system", content: sysPrompt },
             { role: "user", content: userPart || rawPrompt, ...images.length > 0 ? { images } : {} }
@@ -28390,7 +28390,7 @@ function scopeWords(scope, n2, boxTitle2) {
   }
 }
 var ANSWER_IN_TINKS = "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n- Match the scale of what was asked. A greeting, short reply, direct answer, or single piece of writing is ONE plain card with no === box and no <svg> drawing.\n- One idea per card, in this Field's own voice and length. Put a line of --- between cards only when you have distinct ideas to separate.\n- Show what is better seen than read. When an idea is genuinely visual (a diagram, chart, scene, or before-and-after, never filler for a greeting or plain reply), a card can be more than words:\n  a drawing you make yourself: write the card as one <svg viewBox=...>...</svg> and it becomes a picture (plain shapes and a few words, no links, scripts or outside files; a caption may follow it);\n  a checklist (- [ ] lines), an equation (/math), code (/code lang), a place (/map lat, lon (Label));\n  a picture, video, page, post, song or paper from the web: its address alone on a line. Only an address shown to you here or one you found by searching in this run, never one from memory.\n  Where this Field speaks in pictures, answer in pictures. Words stay for what words say best.\n- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /ai) belongs only where the Field has them or the person asks; otherwise write notes.\n- Write only what the Field does not already say. Where a card shown here already says it, point to that card with a wire instead of saying it again.\n- To join a card to another, put a line under it: `<- id: why` draws a wire from that card into yours, `-> id: why` from yours to it. id is the id of a card shown here, or a number for the nth card of your reply.\n- `=== title` starts a box for the cards that follow.\n- Where a card stands says something, and so does its size. Left alone, your cards stand in a column to the right of the question. To place one, put a line under it: `@ right of id`, `@ below id`, `@ left of id` or `@ above id` (id as for wires, or `question` for the card that asked), or `@ x,y` for a spot in the numbers of the Layout below. Add `w 480` on the same line to set its width (`@ below id, w 480`; 160 to 900; a card is 248 wide unless you say). Cards in a row share one y, and leave 40 between cards. Use it the way a person arranging a board would: steps in a row left to right, a remark beside the card it is about, what belongs together close together, the main thing wider, a comparison side by side. Read the Layout first: follow the arrangement that is there, use the empty space, and never put a card on top of another.\nSay nothing about tools, folders, this format, or what you are about to do.";
-var LOCAL_ANSWER_IN_TINKS = 'Your reply is placed on the board as cards right beside the question:\n- Write the card text directly and naturally. A greeting, short reply, or direct answer is ONE plain card with no === box and no <svg> drawing.\n- When breaking down multiple distinct ideas, put a line of --- between cards (optionally headed by === Group Title when grouping 2 or more cards).\n- When asked to draw or diagram something visual, write a card as one clean <svg viewBox="0 0 320 200">...</svg> using simple shapes and short labels (no scripts, links, or external files).\n- When asked to make a live counter or query over the Field (e.g. count images, videos, links, todos, notes, boxes, or tinks), write a /compute card starting with "field images" (or tinks, videos, audio, files, links, todos, ai, notes, boxes) followed by steps like "count", "filter ...", or "group ...".\n- Do not output @ coordinates, tool names, or commentary about formatting.';
+var LOCAL_ANSWER_IN_TINKS = 'Your reply is placed on the board as cards right beside the question:\n- Write the card text directly and naturally. A greeting, short reply, or direct answer is ONE plain card with no === box and no <svg> drawing.\n- When breaking down multiple distinct ideas, put a line of --- between cards (optionally headed by === Group Title when grouping 2 or more cards).\n- When asked to draw or diagram something visual, write a card as one clean <svg viewBox="0 0 320 200">...</svg> using simple shapes and short labels (no scripts, links, or external files).\n- When asked to make a live counter or query over the Field (e.g. count images, videos, links, todos, notes, boxes, or tinks), write a /compute card starting with "field images" (or tinks, videos, audio, files, links, todos, ai, notes, boxes) followed by steps like "count", "filter ...", or "group ...".\n- To connect your card to an existing card on the board by a wire, put "-> card_id" or "<- card_id" (or "-> card_id: label") on its own line inside your card, using the exact card_id shown in context.\n- Do not output @ coordinates, tool names, or commentary about formatting.';
 function orientationParagraph(doc, scope, sawCount, boxTitle2, inChat = false, localPrompt = false) {
   const name = headerText(doc.title || doc.name);
   return `You are answering on a card on a Tinking Field named "${name}". You can see ${scopeWords(scope, sawCount, boxTitle2)}. ` + (inChat ? 'Your reply is shown on the card to a person, so answer directly. Do not talk about working directories, tools you lack, or "flow input".' : localPrompt ? LOCAL_ANSWER_IN_TINKS : ANSWER_IN_TINKS);
@@ -47966,7 +47966,11 @@ function runFolder(dataDir, field, tinkId) {
   fs5.mkdirSync(dir, { recursive: true, mode: 448 });
   return dir;
 }
-async function runTink(dataDir, field, doc, tinkId, shellInput, { fenced = true, onStream } = {}) {
+async function runTink(dataDir, field, doc, tinkId, shellInput, {
+  fenced = true,
+  onStream,
+  fetchImage
+} = {}) {
   const card = doc.cards.find((c) => c.id === tinkId);
   const parsed = parseCard(card.text);
   const cwd2 = runFolder(dataDir, field, tinkId);
@@ -47992,6 +47996,52 @@ async function runTink(dataDir, field, doc, tinkId, shellInput, { fenced = true,
   const storeDir = path5.join(cwd2, ".field");
   fs5.mkdirSync(path5.join(storeDir, "fields"), { recursive: true, mode: 448 });
   const copy = fenced ? runnerCopy(doc, field, tinkId) : trustedCopy(doc, field, tinkId);
+  if (fetchImage) {
+    const IMG_RE = /^[A-Za-z0-9_.-]{1,160}\.(?:png|jpe?g|webp|gif|avif)$/i;
+    const seen = /* @__PURE__ */ new Set();
+    const assetsDir = path5.join(storeDir, "assets");
+    const cx = card.x + (card.w || 250) / 2;
+    const cy = card.y + (card.h || 120) / 2;
+    const ordered = [...copy.cards].sort((a, b) => {
+      const da = (a.x - cx) ** 2 + (a.y - cy) ** 2;
+      const db = (b.x - cx) ** 2 + (b.y - cy) ** 2;
+      return da - db;
+    });
+    const toFetch = [];
+    for (const c of ordered) {
+      if (toFetch.length >= 8) break;
+      const atts = Array.isArray(c.meta?.attachments) ? c.meta.attachments : [];
+      for (const att of atts) {
+        if (toFetch.length >= 8) break;
+        if (att?.assetId && IMG_RE.test(att.assetId) && !seen.has(att.assetId)) {
+          seen.add(att.assetId);
+          toFetch.push(att.assetId);
+        }
+      }
+      for (const m2 of c.text.matchAll(/\[\[file:assets\/([^\]]+)\]\]/g)) {
+        if (toFetch.length >= 8) break;
+        const aid = m2[1] || "";
+        if (IMG_RE.test(aid) && !seen.has(aid)) {
+          seen.add(aid);
+          toFetch.push(aid);
+        }
+      }
+    }
+    if (toFetch.length > 0) {
+      fs5.mkdirSync(assetsDir, { recursive: true, mode: 448 });
+      await Promise.all(
+        toFetch.map(async (aid) => {
+          try {
+            const buf = await fetchImage(aid);
+            if (buf && buf.length > 0 && buf.length <= 5 * 1024 * 1024) {
+              fs5.writeFileSync(path5.join(assetsDir, aid), buf, { mode: 384 });
+            }
+          } catch {
+          }
+        })
+      );
+    }
+  }
   fs5.writeFileSync(path5.join(storeDir, "fields", `${field}.field.json`), JSON.stringify(copy), { mode: 384 });
   const store = new FieldStore(storeDir);
   const before = store.load(field);
@@ -48192,6 +48242,16 @@ function startRunner(opts) {
     try {
       const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input, {
         fenced: fencedFor(decision.grant),
+        fetchImage: async (assetId) => {
+          const url2 = `${cl.api}/api/live/${encodeURIComponent(cl.handle)}/${encodeURIComponent(c.field)}/runner/file/${encodeURIComponent(assetId)}`;
+          const r3 = await fetch(url2, {
+            headers: { authorization: `Bearer ${f3.token}` },
+            signal: AbortSignal.timeout(1e4)
+          });
+          if (!r3.ok) return null;
+          const ab = await r3.arrayBuffer();
+          return Buffer.from(ab);
+        },
         onStream: (partial2) => {
           const nowMs = Date.now();
           if (nowMs - lastStreamAt < 180) return;
@@ -48492,12 +48552,14 @@ function promptMacApproval(dataDir, p, onDone) {
     "",
     visibleText(p.text).slice(0, 220)
   ].filter(Boolean).join("\n");
+  const isAiKind = p.kind === "agent" || p.kind === "chat";
+  const midBtn = isAiKind ? "Trust Thought" : "Always";
   const script = isTrust ? `on run argv
   set r to display dialog (item 2 of argv) with title (item 1 of argv) buttons {"No", "Trust"} default button "Trust" giving up after 120
   if gave up of r then return "timeout"
   return button returned of r
 end run` : `on run argv
-  set r to display dialog (item 2 of argv) with title (item 1 of argv) buttons {"No", "Always", "Yes"} default button "Yes" giving up after 120
+  set r to display dialog (item 2 of argv) with title (item 1 of argv) buttons {"No", "${midBtn}", "Yes"} default button "Yes" giving up after 120
   if gave up of r then return "timeout"
   return button returned of r
 end run`;
@@ -48511,6 +48573,9 @@ end run`;
         } else if (btn === "Trust") {
           grantTrust(dataDir, { field: `${p.handle}/${p.field}`, sh: false, forMs: null });
           answerPending(dataDir, p.signature, "no");
+        } else if (btn === "Trust Thought") {
+          grantTrust(dataDir, { field: `${p.handle}/${p.field}`, sh: false, forMs: null });
+          answerPending(dataDir, p.signature, "once");
         } else if (btn === "Always") {
           answerPending(dataDir, p.signature, "always");
         } else if (btn === "Yes") {

@@ -563,7 +563,15 @@ export async function runTink(
   doc: FieldDocument,
   tinkId: string,
   shellInput?: string,
-  { fenced = true, onStream }: { fenced?: boolean; onStream?: (partialText: string) => void } = {},
+  {
+    fenced = true,
+    onStream,
+    fetchImage,
+  }: {
+    fenced?: boolean;
+    onStream?: (partialText: string) => void;
+    fetchImage?: (assetId: string) => Promise<Buffer | null>;
+  } = {},
 ): Promise<{ out: RunOut; adds: RunAdds }> {
   const card = doc.cards.find((c) => c.id === tinkId)!;
   const parsed = parseCard(card.text);
@@ -592,6 +600,51 @@ export async function runTink(
   const storeDir = path.join(cwd, ".field");
   fs.mkdirSync(path.join(storeDir, "fields"), { recursive: true, mode: 0o700 });
   const copy = fenced ? runnerCopy(doc, field, tinkId) : trustedCopy(doc, field, tinkId);
+  if (fetchImage) {
+    const IMG_RE = /^[A-Za-z0-9_.-]{1,160}\.(?:png|jpe?g|webp|gif|avif)$/i;
+    const seen = new Set<string>();
+    const assetsDir = path.join(storeDir, "assets");
+    const cx = card.x + (card.w || 250) / 2;
+    const cy = card.y + (card.h || 120) / 2;
+    const ordered = [...copy.cards].sort((a, b) => {
+      const da = (a.x - cx) ** 2 + (a.y - cy) ** 2;
+      const db = (b.x - cx) ** 2 + (b.y - cy) ** 2;
+      return da - db;
+    });
+    const toFetch: string[] = [];
+    for (const c of ordered) {
+      if (toFetch.length >= 8) break;
+      const atts = Array.isArray(c.meta?.attachments) ? c.meta.attachments : [];
+      for (const att of atts) {
+        if (toFetch.length >= 8) break;
+        if (att?.assetId && IMG_RE.test(att.assetId) && !seen.has(att.assetId)) {
+          seen.add(att.assetId);
+          toFetch.push(att.assetId);
+        }
+      }
+      for (const m of c.text.matchAll(/\[\[file:assets\/([^\]]+)\]\]/g)) {
+        if (toFetch.length >= 8) break;
+        const aid = m[1] || "";
+        if (IMG_RE.test(aid) && !seen.has(aid)) {
+          seen.add(aid);
+          toFetch.push(aid);
+        }
+      }
+    }
+    if (toFetch.length > 0) {
+      fs.mkdirSync(assetsDir, { recursive: true, mode: 0o700 });
+      await Promise.all(
+        toFetch.map(async (aid) => {
+          try {
+            const buf = await fetchImage(aid);
+            if (buf && buf.length > 0 && buf.length <= 5 * 1024 * 1024) {
+              fs.writeFileSync(path.join(assetsDir, aid), buf, { mode: 0o600 });
+            }
+          } catch {}
+        }),
+      );
+    }
+  }
   fs.writeFileSync(path.join(storeDir, "fields", `${field}.field.json`), JSON.stringify(copy), { mode: 0o600 });
   const store = new FieldStore(storeDir);
   const before = store.load(field);
@@ -839,6 +892,16 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     try {
       const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input, {
         fenced: fencedFor(decision.grant),
+        fetchImage: async (assetId) => {
+          const url = `${cl.api}/api/live/${encodeURIComponent(cl.handle)}/${encodeURIComponent(c.field)}/runner/file/${encodeURIComponent(assetId)}`;
+          const r = await fetch(url, {
+            headers: { authorization: `Bearer ${f.token}` },
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!r.ok) return null;
+          const ab = await r.arrayBuffer();
+          return Buffer.from(ab);
+        },
         onStream: (partial) => {
           const nowMs = Date.now();
           if (nowMs - lastStreamAt < 180) return;
@@ -1183,6 +1246,8 @@ function promptMacApproval(
         "",
         visibleText(p.text).slice(0, 220),
       ].filter(Boolean).join("\n");
+  const isAiKind = p.kind === "agent" || p.kind === "chat";
+  const midBtn = isAiKind ? "Trust Thought" : "Always";
   const script = isTrust
     ? `on run argv
   set r to display dialog (item 2 of argv) with title (item 1 of argv) buttons {"No", "Trust"} default button "Trust" giving up after 120
@@ -1190,7 +1255,7 @@ function promptMacApproval(
   return button returned of r
 end run`
     : `on run argv
-  set r to display dialog (item 2 of argv) with title (item 1 of argv) buttons {"No", "Always", "Yes"} default button "Yes" giving up after 120
+  set r to display dialog (item 2 of argv) with title (item 1 of argv) buttons {"No", "${midBtn}", "Yes"} default button "Yes" giving up after 120
   if gave up of r then return "timeout"
   return button returned of r
 end run`;
@@ -1204,6 +1269,9 @@ end run`;
         } else if (btn === "Trust") {
           grantTrust(dataDir, { field: `${p.handle}/${p.field}`, sh: false, forMs: null });
           answerPending(dataDir, p.signature, "no");
+        } else if (btn === "Trust Thought") {
+          grantTrust(dataDir, { field: `${p.handle}/${p.field}`, sh: false, forMs: null });
+          answerPending(dataDir, p.signature, "once");
         } else if (btn === "Always") {
           answerPending(dataDir, p.signature, "always");
         } else if (btn === "Yes") {

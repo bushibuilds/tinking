@@ -316,6 +316,9 @@ type DragState =
       startClientY: number;
       origX: number;
       origY: number;
+      others?: Array<{ id: string; x: number; y: number }>;
+      deselectOthersOnClick?: boolean;
+      toggleOffOnClick?: boolean;
       moved: boolean;
       clickedVideoEl?: HTMLVideoElement | null;
       /** An audio Tink's waveform it went down on: a still press seeks there. */
@@ -5139,11 +5142,28 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     const card = spatialIndex.cardById.get(cardId);
     if (card) {
       // A finger selects on its tap (pointerup), so a drag by finger leaves the selection as it was.
+      let deselectOthersOnClick = false;
+      let toggleOffOnClick = false;
       if (!(__SITE__ && viewing) && !finger) {
-        if (!e.shiftKey) (clearInkSelection(), selectedCardIds.clear());
-        selectedCardIds.add(cardId);
+        if (e.shiftKey) {
+          if (selectedCardIds.has(cardId) && selectedCardIds.size > 1) toggleOffOnClick = true;
+          else selectedCardIds.add(cardId);
+        } else if (selectedCardIds.has(cardId) && selectedCardIds.size > 1) {
+          deselectOthersOnClick = true;
+        } else {
+          clearInkSelection();
+          selectedCardIds.clear();
+          selectedCardIds.add(cardId);
+        }
         selectedBoxId = null;
       }
+      const others = !(__SITE__ && viewing) && selectedCardIds.size > 1
+        ? [...selectedCardIds]
+            .filter((id) => id !== cardId)
+            .map((id) => spatialIndex.cardById.get(id))
+            .filter((c): c is Card => Boolean(c && !c.locked))
+            .map((c) => ({ id: c.id, x: c.x, y: c.y }))
+        : undefined;
       activeDrag = {
         kind: "card",
         cardId,
@@ -5151,6 +5171,9 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
         startClientY: e.clientY,
         origX: card.x,
         origY: card.y,
+        ...(others?.length ? { others } : {}),
+        ...(deselectOthersOnClick ? { deselectOthersOnClick } : {}),
+        ...(toggleOffOnClick ? { toggleOffOnClick } : {}),
         moved: false,
         clickedVideoEl: hitVideoEl,
         waveEl: target.closest<HTMLElement>(".fw-wave-bars"),
@@ -5219,9 +5242,25 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     const pt = screenToWorld(e.clientX, e.clientY);
     const hitCard = spatialIndex.hitTestCardAt(pt.x, pt.y);
     if (hitCard && !(__SITE__ && viewing)) {
-      if (!e.shiftKey) selectedCardIds.clear();
-      selectedCardIds.add(hitCard.id);
+      let deselectOthersOnClick = false;
+      let toggleOffOnClick = false;
+      if (e.shiftKey) {
+        if (selectedCardIds.has(hitCard.id) && selectedCardIds.size > 1) toggleOffOnClick = true;
+        else selectedCardIds.add(hitCard.id);
+      } else if (selectedCardIds.has(hitCard.id) && selectedCardIds.size > 1) {
+        deselectOthersOnClick = true;
+      } else {
+        selectedCardIds.clear();
+        selectedCardIds.add(hitCard.id);
+      }
       selectedBoxId = null;
+      const others = selectedCardIds.size > 1
+        ? [...selectedCardIds]
+            .filter((id) => id !== hitCard.id)
+            .map((id) => spatialIndex.cardById.get(id))
+            .filter((c): c is Card => Boolean(c && !c.locked))
+            .map((c) => ({ id: c.id, x: c.x, y: c.y }))
+        : undefined;
       activeDrag = {
         kind: "card",
         cardId: hitCard.id,
@@ -5229,6 +5268,9 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
         startClientY: e.clientY,
         origX: hitCard.x,
         origY: hitCard.y,
+        ...(others?.length ? { others } : {}),
+        ...(deselectOthersOnClick ? { deselectOthersOnClick } : {}),
+        ...(toggleOffOnClick ? { toggleOffOnClick } : {}),
         moved: false,
       };
       if (finger) waitToLift(activeDrag);
@@ -5353,6 +5395,22 @@ viewport.addEventListener("pointermove", (e) => {
         el.style.left = `${card.x}px`;
         el.style.top = `${card.y}px`;
         lift(el);
+      }
+      if (drag.others) {
+        for (const o of drag.others) {
+          const oc = spatialIndex.cardById.get(o.id);
+          if (!oc) continue;
+          oc.x = Math.round(o.x + dx);
+          oc.y = Math.round(o.y + dy);
+          const oh = measuredCardHeights.get(oc.id) || oc.h || DEFAULT_CARD_H;
+          spatialIndex.updateCardPosition(oc, oh);
+          const oel = getMountedCardEl(oc.id);
+          if (oel) {
+            oel.style.left = `${oc.x}px`;
+            oel.style.top = `${oc.y}px`;
+            lift(oel);
+          }
+        }
       }
       const hitBox = findContainingBox(card.x + card.w / 2, card.y + h / 2);
       const nextDropId = hitBox ? hitBox.id : null;
@@ -5628,34 +5686,52 @@ viewport.addEventListener("pointerup", (e) => {
       if (el) el.style.zIndex = "16";
     }
     const card = spatialIndex.cardById.get(drag.cardId);
-    const h = card ? measuredCardHeights.get(card.id) || card.h || DEFAULT_CARD_H : DEFAULT_CARD_H;
-    const hitBox = card ? findContainingBox(card.x + card.w / 2, card.y + h / 2) : null;
     dropTargetBoxId = null;
+    if (!drag.moved) {
+      if (drag.toggleOffOnClick) selectedCardIds.delete(drag.cardId);
+      else if (drag.deselectOthersOnClick) {
+        selectedCardIds.clear();
+        selectedCardIds.add(drag.cardId);
+      }
+    }
     if (card && drag.moved) {
-      const prevBoxId = card.boxId;
-      const nextBoxId = hitBox ? hitBox.id : null;
-      card.boxId = nextBoxId;
-      if (prevBoxId !== nextBoxId) {
-        if (prevBoxId) spatialIndex.membersByBoxId.get(prevBoxId)?.delete(card.id);
-        if (nextBoxId) {
-          let set = spatialIndex.membersByBoxId.get(nextBoxId);
-          if (!set) {
-            set = new Set<string>();
-            spatialIndex.membersByBoxId.set(nextBoxId, set);
+      const movedCards: Card[] = [card];
+      if (drag.others) {
+        for (const o of drag.others) {
+          const oc = spatialIndex.cardById.get(o.id);
+          if (oc) movedCards.push(oc);
+        }
+      }
+      for (const mc of movedCards) {
+        const mh = measuredCardHeights.get(mc.id) || mc.h || DEFAULT_CARD_H;
+        const hitBox = findContainingBox(mc.x + mc.w / 2, mc.y + mh / 2);
+        const prevBoxId = mc.boxId;
+        const nextBoxId = hitBox ? hitBox.id : null;
+        mc.boxId = nextBoxId;
+        if (prevBoxId !== nextBoxId) {
+          if (prevBoxId) spatialIndex.membersByBoxId.get(prevBoxId)?.delete(mc.id);
+          if (nextBoxId) {
+            let set = spatialIndex.membersByBoxId.get(nextBoxId);
+            if (!set) {
+              set = new Set<string>();
+              spatialIndex.membersByBoxId.set(nextBoxId, set);
+            }
+            set.add(mc.id);
           }
-          set.add(card.id);
         }
       }
       saveLocalCache(snapshot);
-      scheduleCoalescedSync(`card:${card.id}`, {
-        action: "move_card",
-        field: currentField,
-        cardId: card.id,
-        x: card.x,
-        y: card.y,
-        w: card.w,
-        h: card.h,
-      });
+      for (const mc of movedCards) {
+        scheduleCoalescedSync(`card:${mc.id}`, {
+          action: "move_card",
+          field: currentField,
+          cardId: mc.id,
+          x: mc.x,
+          y: mc.y,
+          w: mc.w,
+          h: mc.h,
+        });
+      }
     }
     renderAll();
     return;
