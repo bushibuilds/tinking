@@ -7170,10 +7170,6 @@ function phoneBox(): void {
     .catch((e) => showToast(plainError(e)));
 }
 
-// A chat on a phone (tinking.app): its name and buttons on the first line, its AI, model and effort on a line of
-// their own, each as wide as its words.
-if (__SITE__ && LIVE) document.head.append(h("style", { id: "chat-phone", text: "@media (pointer:coarse){.chat-card-header .chat-header-controls{display:contents}.chat-card-header .chat-header-left{flex:1 1 0;min-width:0;overflow:hidden}.chat-header-left .chat-title-btn{flex:none}.chat-header-left .scope-chip{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chat-card-header .chat-icon-btn{order:1;min-width:36px;min-height:36px}.chat-card-header::after{content:'';order:2;flex-basis:100%}.chat-sum{order:3;flex:1 1 100%;min-width:0;min-height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font:600 12px var(--font-mono);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chat-sum::after{content:' ▾'}.pick .chat-sum::after{content:' ▴'}.chat-card-header .agent-picker-select{order:4;display:none;flex:1 1 100%;max-width:none;min-height:40px;font-size:13px}.chat-card-header.pick .agent-picker-select{display:block}}" }));
-
 /** What the service's kind sheets (/assets/make.js) may do here. */
 const siteMake = {
   room: null as null | { x: number; y: number; w: number; h: number },
