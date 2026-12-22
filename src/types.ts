@@ -336,6 +336,8 @@ export interface CardMeta {
   sourceTurn?: number;
   /** The model name that generated this Tink (e.g. "nemotron-3.5-bolt:e4b", "sonnet"). */
   sourceModel?: string;
+  /** The prompt text that generated this Tink (revealed on demand). */
+  sourcePrompt?: string;
   /** This AI Tink's answer was laid on the Field as Tinks, so the Tink does not show it. */
   answerOnField?: boolean;
   /** Interactive ephemeral /ai prompt: dissolves into its generated Tinks once the run finishes (unless pinned/wired into a pipeline). */

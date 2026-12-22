@@ -126,6 +126,7 @@ export interface PublishedCardMeta {
   sourceStepId?: string;
   sourceTurn?: number;
   sourceModel?: string;
+  sourcePrompt?: string;
   answerOnField?: boolean;
   conjure?: boolean;
   chatAiMode?: "auto" | "mention";
@@ -502,6 +503,8 @@ function cleanMeta(m: unknown): PublishedCardMeta | undefined {
   if (turn !== undefined) out.sourceTurn = turn;
   const sm = cap(m.sourceModel, 80);
   if (sm) out.sourceModel = sm;
+  const sp = cap(m.sourcePrompt, 400);
+  if (sp) out.sourcePrompt = sp;
   for (const k of ["answerOnField", "conjure", "farLines", "measuredHasOutput", "pinned", "userResized", "userResizedH"] as const) {
     if (typeof m[k] === "boolean") out[k] = m[k] as boolean;
   }
@@ -739,7 +742,7 @@ export function renameFiles(p: PublishedField, renamed: ReadonlyMap<string, stri
 // Writing
 
 const META_KEYS = [
-  "askOptions", "selectedOption", "sourceStepId", "sourceTurn", "sourceModel", "answerOnField", "conjure", "chatAiMode", "farLines", "attachments",
+  "askOptions", "selectedOption", "sourceStepId", "sourceTurn", "sourceModel", "sourcePrompt", "answerOnField", "conjure", "chatAiMode", "farLines", "attachments",
   "unfurls", "measuredH", "measuredTextHash", "measuredHasOutput", "decision", "pinned", "userResized",
   "userResizedH", "imageCardMode", "textStyle", "provenance", "deep", "collaborator", "videoAutoplay", "audioTranscript", "pdfQuote", "chatMessages",
 ] as const;

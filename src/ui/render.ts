@@ -3674,6 +3674,9 @@ function renderShellCardContent(
   return wrap;
 }
 
+const openChatSettings = new Set<string>();
+const openPromptCards = new Set<string>();
+
 function renderChatCard(
   el: HTMLElement,
   card: Card,
@@ -3691,22 +3694,21 @@ function renderChatCard(
     : [];
   const headerSpec = parseAgentHeaderLine(card.text, harnesses);
   const harnessEntry = findHarnessEntry(harnesses, headerSpec.harness);
-  const resolvedHarnessName = harnessEntry?.name || (headerSpec.harness ? formatHarnessName(headerSpec.harness) : "AI");
   const eff = harnessEntry ? effectiveAgentDefaults(harnessEntry, doc.defaults, headerSpec) : null;
   const resolvedModel = eff?.model || headerSpec.model || "";
-  const resolvedEffort = eff ? eff.effort ?? "" : headerSpec.effort || "";
+  const shortModel = resolvedModel ? resolvedModel.replace(/:latest$/, "") : "AI";
 
   // Zoomed-out LOD (< 0.48) when not focused
   if (state.zoom < 0.48 && !isFocused) {
     const lod = document.createElement("div");
     lod.className = "chat-lod-summary";
-    const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
-    const preview = lastAssistant
-      ? textOf(lastAssistant.text).replace(/\s+/g, " ").slice(0, 140)
+    const lastMsg = messages[messages.length - 1];
+    const preview = lastMsg
+      ? textOf(lastMsg.text).replace(/\s+/g, " ").slice(0, 140)
       : "Open or zoom in to chat…";
     lod.innerHTML = `
-      <div class="chat-lod-title">${escapeHtml(parsed?.title && !parsed.title.startsWith("/chat") ? parsed.title : "Live Chat")}</div>
-      <div class="chat-lod-meta">${escapeHtml(resolvedHarnessName)} · ${escapeHtml(resolvedModel)} · ${messages.length} message${messages.length === 1 ? "" : "s"}</div>
+      <div class="chat-lod-title">${escapeHtml(parsed?.title && !parsed.title.startsWith("/chat") ? parsed.title : "Chat")}</div>
+      <div class="chat-lod-meta">${messages.length} message${messages.length === 1 ? "" : "s"}${resolvedModel ? ` · ${escapeHtml(shortModel)}` : ""}</div>
       <div class="chat-lod-preview">${escapeHtml(preview)}</div>
     `;
     el.appendChild(lod);
@@ -3726,7 +3728,13 @@ function renderChatCard(
     }
   }
 
-  // 1. Header Bar (draggable handle)
+  const chatScope = liveScope(card, state.spatialIndex);
+  const otherPeopleInChat = messages.some((m) => m.role === "user" && m.author && (!LIVE || m.author !== LIVE.h));
+  const sharedChat = Boolean(__SITE__ && LIVE && (liveInfo.visibility !== "private" || isMember() || otherPeopleInChat));
+  const effAiMode: "auto" | "mention" = card.meta?.chatAiMode ?? (sharedChat ? "mention" : "auto");
+  const isOwnerHere = !(__SITE__ && LIVE && isMember());
+
+  // 1. Clean Single-Row Room Header (draggable handle)
   const head = document.createElement("div");
   head.className = "chat-card-header";
   head.dataset.cardDrag = card.id;
@@ -3744,13 +3752,14 @@ function renderChatCard(
   titleBtn.type = "button";
   titleBtn.className = "chat-title-btn";
   titleBtn.textContent = displayTitle;
-  titleBtn.title = "Edit chat title / framing prompt";
-  titleBtn.setAttribute("aria-label", "Edit chat title or framing prompt");
+  titleBtn.title = "Rename chat room";
+  titleBtn.setAttribute("aria-label", "Rename chat room");
   titleBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     handlers.onChatEditTitle(card);
   });
   headLeft.appendChild(titleBtn);
+
   const chatProv = provChipLabel(card, collaboratorOf(card));
   if (chatProv) {
     const pChip = document.createElement("button");
@@ -3761,56 +3770,72 @@ function renderChatCard(
     pChip.textContent = chatProv;
     headLeft.appendChild(pChip);
   }
-
-  const chatScope = liveScope(card, state.spatialIndex);
-  const otherPeopleInChat = messages.some((m) => m.role === "user" && m.author && (!LIVE || m.author !== LIVE.h));
-  const sharedChat = Boolean(__SITE__ && LIVE && (liveInfo.visibility !== "private" || isMember() || otherPeopleInChat));
-  const effAiMode: "auto" | "mention" = card.meta?.chatAiMode ?? (sharedChat ? "mention" : "auto");
-  const isOwnerHere = !(__SITE__ && LIVE && isMember());
-  if (isOwnerHere && !isProposal) {
-    const modeChip = document.createElement("button");
-    modeChip.type = "button";
-    modeChip.className = "scope-chip";
-    modeChip.textContent = effAiMode === "auto" ? "✦ Auto AI" : "💬 @ai";
-    modeChip.title =
-      effAiMode === "auto"
-        ? "Every message asks AI · Click to switch to human room mode (@ai asks AI)"
-        : "Room mode: people chat freely, type @ai or tap ✦ to ask AI · Click for Auto AI";
-    modeChip.addEventListener("pointerdown", (e) => e.stopPropagation());
-    modeChip.addEventListener("click", (e) => {
-      e.stopPropagation();
-      handlers.onChatSend(card.id, "", { chatAiMode: effAiMode === "auto" ? "mention" : "auto" });
-    });
-    headLeft.appendChild(modeChip);
-  }
-  if (chatScope) {
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "scope-chip";
-    chip.dataset.scopeCard = card.id;
-    chip.title = "What this chat reads";
-    chip.textContent = scopeChip(chatScope);
-    headLeft.appendChild(chip);
-  } else if (incomingWireCount > 0) {
-    const wirePill = document.createElement("span");
-    wirePill.className = `chat-wired-pill${card.status === "stale" ? " stale" : ""}`;
-    wirePill.textContent =
-      card.status === "stale"
-        ? "Context updated"
-        : `${incomingWireCount} wired`;
-    headLeft.appendChild(wirePill);
-  }
   head.appendChild(headLeft);
 
   const controls = document.createElement("div");
   controls.className = "chat-header-controls";
-  // Between its controls, the head still moves the Tink.
   controls.addEventListener("pointerdown", (e) => {
     if ((e.target as HTMLElement).closest("button, select")) e.stopPropagation();
   });
   controls.addEventListener("click", (e) => e.stopPropagation());
 
-  if (harnesses && harnesses.length > 0) {
+  // Collapsible Room & AI Settings Drawer (keeps the room clean by default)
+  const drawer = document.createElement("div");
+  drawer.className = `chat-settings-drawer${openChatSettings.has(card.id) ? " open" : ""}`;
+  drawer.addEventListener("pointerdown", (e) => e.stopPropagation());
+  drawer.addEventListener("click", (e) => e.stopPropagation());
+
+  const drawerTop = document.createElement("div");
+  drawerTop.className = "chat-drawer-row";
+
+  if (isOwnerHere && !isProposal) {
+    const modeChip = document.createElement("button");
+    modeChip.type = "button";
+    modeChip.className = "scope-chip";
+    modeChip.textContent = effAiMode === "auto" ? "✦ Auto AI" : "💬 @ai only";
+    modeChip.title =
+      effAiMode === "auto"
+        ? "AI replies automatically · Click for human room mode (@ai asks AI)"
+        : "Room mode: mention @ai or tap ✦ to ask AI · Click for Auto AI";
+    modeChip.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handlers.onChatSend(card.id, "", { chatAiMode: effAiMode === "auto" ? "mention" : "auto" });
+    });
+    drawerTop.appendChild(modeChip);
+  }
+
+  if (chatScope) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "scope-chip";
+    chip.dataset.scopeCard = card.id;
+    chip.title = "What AI sees in this room";
+    chip.textContent = scopeChip(chatScope);
+    drawerTop.appendChild(chip);
+  } else if (incomingWireCount > 0) {
+    const wirePill = document.createElement("span");
+    wirePill.className = `chat-wired-pill${card.status === "stale" ? " stale" : ""}`;
+    wirePill.textContent = card.status === "stale" ? "Context updated" : `${incomingWireCount} wired`;
+    drawerTop.appendChild(wirePill);
+  }
+
+  const clearBtn = document.createElement("button");
+  clearBtn.type = "button";
+  clearBtn.className = "chat-drawer-btn";
+  clearBtn.dataset.action = "chat-clear";
+  clearBtn.setAttribute("aria-label", "Clear chat transcript");
+  clearBtn.title = "Clear messages";
+  clearBtn.textContent = "↺ Clear";
+  clearBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    handlers.onChatClear(card.id);
+  });
+  drawerTop.appendChild(clearBtn);
+  drawer.appendChild(drawerTop);
+
+  if (isOwnerHere && harnesses && harnesses.length > 0) {
+    const pickRow = document.createElement("div");
+    pickRow.className = "chat-drawer-row";
     const hSel = document.createElement("select");
     hSel.className = "agent-picker-select";
     hSel.setAttribute("aria-label", "Chat harness");
@@ -3833,44 +3858,35 @@ function renderChatCard(
       handlers.onAgentSpecChange(card, { effort: eSel.value || null });
     });
 
-    controls.appendChild(hSel);
-    controls.appendChild(mSel);
-    controls.appendChild(eSel);
-    // On a phone (tinking.app): one line that reads, the three choices a press away.
-    if (__SITE__ && document.getElementById("chat-phone") && matchMedia("(pointer:coarse)").matches) {
-      const sum = document.createElement("button");
-      sum.type = "button";
-      sum.className = "chat-sum";
-      sum.textContent = [hSel, mSel, eSel].map((x) => x.selectedOptions[0]?.text.replace(/^effort: /, "").replace(/ \(.*\)$/, "") || "").filter(Boolean).join(" · ");
-      sum.setAttribute("aria-expanded", "false");
-      sum.setAttribute("aria-label", `AI, model and effort: ${sum.textContent}. Change`);
-      sum.addEventListener("click", (e) => {
-        e.stopPropagation();
-        sum.setAttribute("aria-expanded", String(head.classList.toggle("pick")));
-      });
-      controls.appendChild(sum);
-    }
+    pickRow.appendChild(hSel);
+    pickRow.appendChild(mSel);
+    pickRow.appendChild(eSel);
+    drawer.appendChild(pickRow);
   }
 
-  const clearBtn = document.createElement("button");
-  clearBtn.type = "button";
-  clearBtn.className = "chat-icon-btn";
-  clearBtn.dataset.action = "chat-clear";
-  clearBtn.setAttribute("aria-label", "Start new chat session");
-  clearBtn.title = "New session (clear transcript)";
-  clearBtn.textContent = "↺";
-  clearBtn.addEventListener("click", (e) => {
+  // Quiet AI/Room Pill in header (1 click opens room & AI settings)
+  const roomPill = document.createElement("button");
+  roomPill.type = "button";
+  roomPill.className = `chat-room-pill${openChatSettings.has(card.id) ? " active" : ""}`;
+  roomPill.textContent = effAiMode === "auto" ? `✦ ${shortModel}` : "@ai";
+  roomPill.title = "Room & AI settings";
+  roomPill.setAttribute("aria-expanded", String(openChatSettings.has(card.id)));
+  roomPill.addEventListener("click", (e) => {
     e.stopPropagation();
-    handlers.onChatClear(card.id);
+    const isOpen = drawer.classList.toggle("open");
+    roomPill.classList.toggle("active", isOpen);
+    roomPill.setAttribute("aria-expanded", String(isOpen));
+    if (isOpen) openChatSettings.add(card.id);
+    else openChatSettings.delete(card.id);
   });
-  controls.appendChild(clearBtn);
+  controls.appendChild(roomPill);
 
   const focusBtn = document.createElement("button");
   focusBtn.type = "button";
   focusBtn.className = "chat-icon-btn";
   focusBtn.dataset.action = "chat-focus";
   focusBtn.setAttribute("aria-label", "Focus chat card");
-  focusBtn.title = "Focus chat (Esc×2 to exit)";
+  focusBtn.title = "Expand chat (Esc×2 to exit)";
   focusBtn.textContent = "⤢";
   focusBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -3882,6 +3898,7 @@ function renderChatCard(
   if (needsComputer) head.appendChild(needsInstallStamp(card.id));
   head.appendChild(controls);
   el.appendChild(head);
+  el.appendChild(drawer);
 
   // Proposal gate banner
   if (isProposal && !theirsHere()) {
@@ -3912,7 +3929,7 @@ function renderChatCard(
     el.appendChild(errDiv);
   }
 
-  // 2. Editorial Transcript
+  // 2. Clean Human + AI Conversation Thread
   const transcript = document.createElement("div");
   transcript.className = "chat-transcript";
   transcript.dataset.chatTranscript = card.id;
@@ -3920,63 +3937,59 @@ function renderChatCard(
   if (messages.length === 0) {
     const empty = document.createElement("div");
     empty.className = "chat-empty";
-    const sessShort = typeof card.meta?.sessionId === "string" && card.meta.sessionId ? `Session #${card.meta.sessionId.slice(0, 6)}` : "Fresh session";
-    const metaStr = [resolvedHarnessName, resolvedModel, resolvedEffort, sessShort]
-      .filter(Boolean)
-      .join(" · ");
-    empty.innerHTML = `<div class="chat-empty-meta">${escapeHtml(metaStr)}</div>`;
+    const hint =
+      effAiMode === "auto"
+        ? "Write a message below. Anyone here can join."
+        : "Chat freely with people here. Mention @ai to bring in AI.";
+    empty.innerHTML = `<div class="chat-empty-title">Start a conversation</div><div class="chat-empty-meta">${escapeHtml(hint)}</div>`;
     transcript.appendChild(empty);
   } else {
     for (const msg of messages) {
       if (msg.role === "user") {
-        const uEl = document.createElement("div");
-        uEl.className = "chat-turn-user";
-        if (msg.author) {
+        const isMine = !msg.author || (__SITE__ && LIVE ? msg.author === LIVE.h : true);
+        const wrap = document.createElement("div");
+        wrap.className = `chat-msg-row ${isMine ? "is-mine" : "is-other"}`;
+        if (msg.author && (!isMine || otherPeopleInChat)) {
           const who = document.createElement("div");
-          who.className = "chat-turn-meta";
-          who.style.marginBottom = "2px";
+          who.className = "chat-sender-label";
           who.textContent = `@${msg.author}`;
-          uEl.appendChild(who);
+          wrap.appendChild(who);
         }
-        const txt = document.createElement("span");
-        txt.textContent = msg.text;
-        uEl.appendChild(txt);
-        transcript.appendChild(uEl);
+        const uEl = document.createElement("div");
+        uEl.className = `chat-turn-user ${isMine ? "is-mine" : "is-other"}`;
+        uEl.textContent = msg.text;
+        wrap.appendChild(uEl);
+        transcript.appendChild(wrap);
       } else {
         const aEl = document.createElement("div");
         aEl.className = "chat-turn-assistant";
 
+        const aiLabel = document.createElement("div");
+        aiLabel.className = "chat-sender-label is-ai";
+        aiLabel.textContent = `✦ ${(msg.model || resolvedModel || "AI").replace(/:latest$/, "")}`;
+        aEl.appendChild(aiLabel);
+
         const mdEl = document.createElement("div");
         mdEl.className = "chat-md";
         mdEl.innerHTML = renderChatMarkdown(msg.text);
-
         aEl.appendChild(mdEl);
 
-        // Response Footer Bar
+        // Quiet hover-reveal actions
         const footer = document.createElement("div");
         footer.className = "chat-turn-actions";
 
-        const metaParts: string[] = [];
-        if (msg.harness) metaParts.push(msg.harness);
-        if (msg.model) metaParts.push(msg.model);
-        if (msg.effort) metaParts.push(msg.effort);
-        if (typeof msg.durationMs === "number" && msg.durationMs > 0) {
-          metaParts.push(
-            msg.durationMs >= 1000
-              ? `${(msg.durationMs / 1000).toFixed(1)}s`
-              : `${msg.durationMs}ms`,
-          );
-        }
-
         const metaSpan = document.createElement("span");
         metaSpan.className = "chat-turn-meta";
-        metaSpan.textContent = metaParts.join(" · ");
+        if (typeof msg.durationMs === "number" && msg.durationMs > 0) {
+          metaSpan.textContent =
+            msg.durationMs >= 1000
+              ? `${(msg.durationMs / 1000).toFixed(1)}s`
+              : `${msg.durationMs}ms`;
+        }
         footer.appendChild(metaSpan);
 
         const btns = document.createElement("div");
         btns.className = "chat-turn-btns";
-
-        // Copy and drop are handled by one delegated listener in app.ts.
         const ids = `data-card-id="${escapeHtml(card.id)}" data-msg-id="${escapeHtml(msg.id)}"`;
         btns.innerHTML = `<button type="button" class="chat-action-btn" data-action="chat-copy-msg" ${ids}>Copy</button><button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" ${ids}>Make a Tink</button>`;
 
@@ -3993,6 +4006,10 @@ function renderChatCard(
   if (streamText) {
     const aEl = document.createElement("div");
     aEl.className = "chat-turn-assistant";
+    const aiLabel = document.createElement("div");
+    aiLabel.className = "chat-sender-label is-ai";
+    aiLabel.textContent = `✦ ${shortModel}`;
+    aEl.appendChild(aiLabel);
     const mdEl = document.createElement("div");
     mdEl.className = "chat-md";
     mdEl.innerHTML = renderChatMarkdown(streamText);
@@ -4001,14 +4018,11 @@ function renderChatCard(
   } else if (card.status === "queued" || card.status === "running" || liveRun) {
     const think = document.createElement("div");
     think.className = "chat-thinking";
-    const sub = `${resolvedHarnessName} · ${resolvedModel}`;
     const labelText =
       liveRun?.s === "waiting"
         ? `Waiting for yes on ${liveRun.name || "your computer"}…`
-        : card.status === "queued" || (liveRun && liveRun.s !== "running")
-          ? "Queued to start tinking...."
-          : "Tinking....";
-    think.innerHTML = `<span>${escapeHtml(labelText)}</span><span class="chat-thinking-sub">(${escapeHtml(sub)})</span>`;
+        : "Thinking…";
+    think.innerHTML = `<span>${escapeHtml(labelText)}</span>${shortModel && shortModel !== "AI" ? `<span class="chat-thinking-sub">${escapeHtml(shortModel)}</span>` : ""}`;
     transcript.appendChild(think);
   }
 
@@ -4032,7 +4046,7 @@ function renderChatCard(
     return;
   }
 
-  // 3. Live Bottom Composer
+  // 3. Agnostic Room Composer
   const composer = document.createElement("div");
   composer.className = "chat-composer";
 
@@ -4044,14 +4058,14 @@ function renderChatCard(
   textarea.setAttribute("aria-label", "Chat message input");
   textarea.placeholder =
     effAiMode === "auto" && isOwnerHere
-      ? `Message ${resolvedHarnessName}…`
-      : `Message room… (@ai asks ${resolvedHarnessName})`;
+      ? "Message…"
+      : "Message… (@ai for AI)";
   textarea.title = "Enter to send · Shift+Enter for newline";
   textarea.value = state.chatDrafts.get(card.id) || "";
 
   const autoGrow = () => {
     textarea.style.height = "auto";
-    textarea.style.height = `${Math.min(110, Math.max(34, textarea.scrollHeight))}px`;
+    textarea.style.height = `${Math.min(110, Math.max(36, textarea.scrollHeight))}px`;
   };
   textarea.addEventListener("input", () => {
     autoGrow();
@@ -4085,11 +4099,11 @@ function renderChatCard(
   if (effAiMode === "mention" && canSummonAi && !isBusy) {
     const aiBtn = document.createElement("button");
     aiBtn.type = "button";
-    aiBtn.className = "chat-send-btn";
+    aiBtn.className = "chat-ai-btn";
     aiBtn.disabled = isProposal;
-    aiBtn.title = `Ask ${resolvedHarnessName} to reply to this chat`;
+    aiBtn.title = "Ask AI to reply";
     aiBtn.setAttribute("aria-label", "Ask AI");
-    aiBtn.textContent = "✦ AI";
+    aiBtn.textContent = "✦";
     aiBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       triggerSend(true);
@@ -4103,7 +4117,7 @@ function renderChatCard(
     actionBtn.className = "chat-send-btn stop";
     actionBtn.dataset.action = "cancel-card";
     actionBtn.setAttribute("aria-label", "Stop chat generation");
-    actionBtn.textContent = "Stop ■";
+    actionBtn.textContent = "■";
     actionBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       handlers.onCancelCard(card.id);
@@ -4113,7 +4127,7 @@ function renderChatCard(
     actionBtn.dataset.action = "chat-send";
     actionBtn.disabled = isProposal || (effAiMode === "auto" && isBusy);
     actionBtn.setAttribute("aria-label", "Send chat message");
-    actionBtn.textContent = "Send ↵";
+    actionBtn.textContent = "↑";
     actionBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       triggerSend();
@@ -4458,11 +4472,39 @@ export function renderCards(
 
       // Someone else's Tink carries no chip: a proposal's own line says whose it is, and a thought from a
       // link or a file says it once (the site's arrival line).
+      let promptReveal: HTMLElement | null = null;
       if (card.author && card.author !== "user" && card.author !== "imported" && (!collab || formatHarnessName(card.author) !== collab)) {
-        const authorChip = document.createElement("span");
-        authorChip.className = "fw-author-chip";
-        authorChip.textContent = card.meta?.sourceModel || formatHarnessName(card.author);
-        headLeft.appendChild(authorChip);
+        const label = card.meta?.sourceModel || formatHarnessName(card.author);
+        const promptText = card.meta?.sourcePrompt;
+        if (promptText) {
+          const isOpen = openPromptCards.has(card.id);
+          const authorBtn = document.createElement("button");
+          authorBtn.type = "button";
+          authorBtn.className = `fw-author-chip has-prompt${isOpen ? " open" : ""}`;
+          authorBtn.textContent = label;
+          authorBtn.title = "Show prompt";
+          authorBtn.setAttribute("aria-expanded", String(isOpen));
+          const rev = document.createElement("div");
+          rev.className = `fw-prompt-reveal${isOpen ? " open" : ""}`;
+          rev.textContent = promptText;
+          rev.addEventListener("pointerdown", (e) => e.stopPropagation());
+          authorBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+          authorBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const now = rev.classList.toggle("open");
+            authorBtn.classList.toggle("open", now);
+            authorBtn.setAttribute("aria-expanded", String(now));
+            if (now) openPromptCards.add(card.id);
+            else openPromptCards.delete(card.id);
+          });
+          headLeft.appendChild(authorBtn);
+          promptReveal = rev;
+        } else {
+          const authorChip = document.createElement("span");
+          authorChip.className = "fw-author-chip";
+          authorChip.textContent = label;
+          headLeft.appendChild(authorChip);
+        }
       }
 
       if (card.meta?.claimedBy && card.status === "running") {
@@ -4572,6 +4614,7 @@ export function renderCards(
       } else {
         el.classList.add("no-head");
       }
+      if (promptReveal) el.appendChild(promptReveal);
 
       // Body
       if (kind === "shell") {

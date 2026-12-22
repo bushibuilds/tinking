@@ -26088,13 +26088,16 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
     }
     return r2;
   };
+  const parsedAsker = parseCard(asker.text);
   const sourceModel = typeof asker.meta?.receipt?.model === "string" && asker.meta.receipt.model.trim() ? asker.meta.receipt.model.trim().slice(0, 80) : void 0;
+  const rawPrompt = (parsedAsker.turns?.length ? parsedAsker.turns[parsedAsker.turns.length - 1] : parsedAsker.body || parsedAsker.title || "").trim();
+  const sourcePrompt = rawPrompt ? rawPrompt.slice(0, 400) : void 0;
   tinks.forEach((t, k2) => {
     const id = `card_${randomUUID().slice(0, 8)}`, was = sameShape && !t.place ? gone[k2] : void 0;
     const pics = pictures.filter((p) => t.text.includes(`[[file:assets/${p.assetId}]]`));
     const w2 = t.place?.w ?? (pics.length ? 320 : widthOf(t.text));
     newIds.push(id);
-    const meta = { sourceStepId: asker.id, sourceTurn: turn, ...sourceModel ? { sourceModel } : {}, ...pics.length ? { attachments: pics } : {} };
+    const meta = { sourceStepId: asker.id, sourceTurn: turn, ...sourceModel ? { sourceModel } : {}, ...sourcePrompt ? { sourcePrompt } : {}, ...pics.length ? { attachments: pics } : {} };
     const base = { id, text: t.text, w: w2, author, meta };
     const wantBox = inBox || tinks.length < 2 ? null : t.box;
     if (was && !wantBox && (was.boxId ?? null) === inBox) {
@@ -26456,6 +26459,8 @@ function cleanMeta(m2) {
   if (turn !== void 0) out.sourceTurn = turn;
   const sm = cap(m2.sourceModel, 80);
   if (sm) out.sourceModel = sm;
+  const sp = cap(m2.sourcePrompt, 400);
+  if (sp) out.sourcePrompt = sp;
   for (const k2 of ["answerOnField", "conjure", "farLines", "measuredHasOutput", "pinned", "userResized", "userResizedH"]) {
     if (typeof m2[k2] === "boolean") out[k2] = m2[k2];
   }
@@ -26662,6 +26667,7 @@ var META_KEYS = [
   "sourceStepId",
   "sourceTurn",
   "sourceModel",
+  "sourcePrompt",
   "answerOnField",
   "conjure",
   "chatAiMode",
