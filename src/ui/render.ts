@@ -487,7 +487,7 @@ export interface RenderHandlers {
     card: Card,
     patch: { harness?: string; model?: string | null; effort?: string | null; sees?: string | null },
   ) => void;
-  onChatSend: (cardId: string, message: string) => void;
+  onChatSend: (cardId: string, message: string, opts?: { askAi?: boolean; chatAiMode?: "auto" | "mention" }) => void;
   onChatDropCard: (cardId: string, messageId: string) => void;
   onChatClear: (cardId: string) => void;
   onChatFocus: (card: Card) => void;
@@ -3761,6 +3761,26 @@ function renderChatCard(
   }
 
   const chatScope = liveScope(card, state.spatialIndex);
+  const otherPeopleInChat = messages.some((m) => m.role === "user" && m.author && (!LIVE || m.author !== LIVE.h));
+  const sharedChat = Boolean(__SITE__ && LIVE && (liveInfo.visibility !== "private" || isMember() || otherPeopleInChat));
+  const effAiMode: "auto" | "mention" = card.meta?.chatAiMode ?? (sharedChat ? "mention" : "auto");
+  const isOwnerHere = !(__SITE__ && LIVE && isMember());
+  if (isOwnerHere && !isProposal) {
+    const modeChip = document.createElement("button");
+    modeChip.type = "button";
+    modeChip.className = "scope-chip";
+    modeChip.textContent = effAiMode === "auto" ? "✦ Auto AI" : "💬 @ai";
+    modeChip.title =
+      effAiMode === "auto"
+        ? "Every message asks AI · Click to switch to human room mode (@ai asks AI)"
+        : "Room mode: people chat freely, type @ai or tap ✦ to ask AI · Click for Auto AI";
+    modeChip.addEventListener("pointerdown", (e) => e.stopPropagation());
+    modeChip.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handlers.onChatSend(card.id, "", { chatAiMode: effAiMode === "auto" ? "mention" : "auto" });
+    });
+    headLeft.appendChild(modeChip);
+  }
   if (chatScope) {
     const chip = document.createElement("button");
     chip.type = "button";
@@ -3909,7 +3929,16 @@ function renderChatCard(
       if (msg.role === "user") {
         const uEl = document.createElement("div");
         uEl.className = "chat-turn-user";
-        uEl.textContent = msg.text;
+        if (msg.author) {
+          const who = document.createElement("div");
+          who.className = "chat-turn-meta";
+          who.style.marginBottom = "2px";
+          who.textContent = `@${msg.author}`;
+          uEl.appendChild(who);
+        }
+        const txt = document.createElement("span");
+        txt.textContent = msg.text;
+        uEl.appendChild(txt);
         transcript.appendChild(uEl);
       } else {
         const aEl = document.createElement("div");
@@ -3994,8 +4023,9 @@ function renderChatCard(
 
   if (__SITE__ && LIVE && needsComputer) liveComputer(el, card, handlers);
 
-  // In the local-only static site preview (/app/?local=1) or for non-owners, a chat cannot run from the composer.
-  if (needsComputer && (!LIVE || isMember())) {
+  // In the local-only static site preview (/app/?local=1) or for signed-out readers, a chat cannot be posted to.
+  const canPostChat = !__SITE__ || (Boolean(LIVE) && Boolean(liveInfo.role));
+  if (needsComputer && !canPostChat) {
     if (!LIVE) el.appendChild(installRow(handlers));
     return;
   }
@@ -4010,7 +4040,10 @@ function renderChatCard(
   textarea.rows = 1;
   textarea.disabled = isProposal;
   textarea.setAttribute("aria-label", "Chat message input");
-  textarea.placeholder = `Message ${resolvedHarnessName}…`;
+  textarea.placeholder =
+    effAiMode === "auto" && isOwnerHere
+      ? `Message ${resolvedHarnessName}…`
+      : `Message room… (@ai asks ${resolvedHarnessName})`;
   textarea.title = "Enter to send · Shift+Enter for newline";
   textarea.value = state.chatDrafts.get(card.id) || "";
 
@@ -4025,14 +4058,16 @@ function renderChatCard(
 
   const isBusy = card.status === "running" || card.status === "queued" || Boolean(liveRun);
 
-  const triggerSend = () => {
-    if (isProposal || isBusy) return;
+  const triggerSend = (forceAi = false) => {
+    if (isProposal) return;
     const text = textarea.value.trim();
-    if (!text) return;
+    const wantsAi = forceAi || effAiMode === "auto" || /(?:^|\s)@ai\b/i.test(text);
+    if (wantsAi && isBusy) return;
+    if (!text && !(forceAi && messages.length > 0)) return;
     textarea.value = "";
     autoGrow();
     handlers.onChatDraftChange(card.id, "");
-    handlers.onChatSend(card.id, text);
+    handlers.onChatSend(card.id, text, forceAi ? { askAi: true } : undefined);
   };
 
   textarea.addEventListener("keydown", (e) => {
@@ -4044,9 +4079,25 @@ function renderChatCard(
   });
   composer.appendChild(textarea);
 
+  const canSummonAi = !__SITE__ || (Boolean(LIVE) && liveInfo.role !== "collab" && liveInfo.role !== "");
+  if (effAiMode === "mention" && canSummonAi && !isBusy) {
+    const aiBtn = document.createElement("button");
+    aiBtn.type = "button";
+    aiBtn.className = "chat-send-btn";
+    aiBtn.disabled = isProposal;
+    aiBtn.title = `Ask ${resolvedHarnessName} to reply to this chat`;
+    aiBtn.setAttribute("aria-label", "Ask AI");
+    aiBtn.textContent = "✦ AI";
+    aiBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      triggerSend(true);
+    });
+    composer.appendChild(aiBtn);
+  }
+
   const actionBtn = document.createElement("button");
   actionBtn.type = "button";
-  if (isBusy) {
+  if (isBusy && effAiMode === "auto" && isOwnerHere) {
     actionBtn.className = "chat-send-btn stop";
     actionBtn.dataset.action = "cancel-card";
     actionBtn.setAttribute("aria-label", "Stop chat generation");
@@ -4058,7 +4109,7 @@ function renderChatCard(
   } else {
     actionBtn.className = "chat-send-btn";
     actionBtn.dataset.action = "chat-send";
-    actionBtn.disabled = isProposal;
+    actionBtn.disabled = isProposal || (effAiMode === "auto" && isBusy);
     actionBtn.setAttribute("aria-label", "Send chat message");
     actionBtn.textContent = "Send ↵";
     actionBtn.addEventListener("click", (e) => {
@@ -4184,8 +4235,8 @@ export function renderCards(
       const isEditing = state.editingCardId === card.id;
       const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
       const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
-      const liveRunSig = __SITE__ && LIVE ? `${liveInfo.runs[card.id]?.s ?? ""}:${liveInfo.runs[card.id]?.name ?? ""}:${liveInfo.streams[card.id] ?? ""}:${liveInfo.runner?.name ?? ""}` : "";
-      contentSig = `${held ?? ""}|${liveRunSig}|${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${tsSig}|${provSig}|${isEditing ? 1 : 0}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${card.meta?.chatMessages?.at(-1)?.id ?? ""}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+      const liveRunSig = __SITE__ && LIVE ? `${liveInfo.role}:${liveInfo.visibility}:${liveInfo.runs[card.id]?.s ?? ""}:${liveInfo.runs[card.id]?.name ?? ""}:${liveInfo.streams[card.id] ?? ""}:${liveInfo.runner?.name ?? ""}` : "";
+      contentSig = `${held ?? ""}|${liveRunSig}|${card.meta?.chatAiMode ?? ""}|${card.meta?.conjure ? 1 : 0}|${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${tsSig}|${provSig}|${isEditing ? 1 : 0}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${card.meta?.chatMessages?.at(-1)?.id ?? ""}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
       const existing = mountedCards.get(card.id);
       if (existing && existing.sig === contentSig) {
@@ -4986,9 +5037,10 @@ export function renderCards(
       }
       if (__SITE__ && held) heldLine(el, held);
 
-      // Inline Follow-Up Input on owner/adopted agent cards when ran or stale
+      // Inline Follow-Up Input on persistent owner/adopted agent cards when ran or stale (conjure /ai prompts dissolve into Tinks instead)
       if (
         kind === "agent" &&
+        !card.meta?.conjure &&
         !isProposal &&
         (card.status === "ran" || card.status === "stale")
       ) {

@@ -844,6 +844,47 @@ describe("runner gate: whose words are the input", () => {
       const msgs = chatOut.out.meta.chatMessages as Array<{ role: string; text: string }>;
       assert.equal(msgs.length, 2);
       assert.deepEqual(msgs.map((m) => [m.role, m.text]), [["user", "Hi there"], ["assistant", "Chat reply!"]]);
+
+      // Conjure & Dissolve: meta.conjure dissolves the /ai card in-place unless [keep] or wired into a flow pipeline.
+      const conjureDoc = doc(
+        [
+          card("ctx1", "Pricing note", { x: 100, y: 100 }),
+          card("conj", "/ai [harness=fake-ux5] wave", { x: 420, y: 100, meta: { conjure: true } }),
+          card("kept", "/ai [harness=fake-ux5, keep] wave", { x: 420, y: 500, meta: { conjure: true } }),
+        ],
+        { wires: [{ id: "w_ctx", fromId: "ctx1", toId: "conj", kind: "context", label: "", author: "user", armedHash: null }] },
+      );
+      const conjOut = await runTink(dir, FIELD, conjureDoc, "conj");
+      assert.equal(conjOut.out.status, "ran");
+      assert.equal(conjOut.out.meta.dissolved, true);
+      assert.ok(Math.abs(Number(conjOut.adds.boxes[0]!.x) - 420) <= 30, `conjured box lands in-place near asker.x (got ${conjOut.adds.boxes[0]!.x})`);
+      assert.ok(!conjOut.adds.wires.some((w) => w.fromId === "conj"), "no umbilical wire from dissolved prompt");
+
+      const keptOut = await runTink(dir, FIELD, conjureDoc, "kept");
+      assert.equal(keptOut.out.meta.dissolved, undefined, "[keep] pins the /ai card on the Field");
+
+      // Shared multiplayer /chat: guest participant messages wait for owner yes even under standing trust.
+      const sharedChatDoc = doc([
+        card("mchat", "/chat Brainstorm", {
+          meta: {
+            chatMessages: [
+              { id: "m1", role: "user", author: ME, text: "Hey Bo, thoughts?", createdAt: "2026-12-21T00:00:00Z" },
+              { id: "m2", role: "user", author: "bo", text: "@ai give us 2 options", createdAt: "2026-12-21T00:01:00Z" },
+            ],
+          },
+        }),
+      ]);
+      const decShared = decideRun({
+        doc: sharedChatDoc,
+        handle: ME,
+        field: FIELD,
+        accountHandle: ME,
+        yes: trustAll,
+        request: { handle: ME, field: FIELD, tinkId: "mchat" },
+        now: NOW,
+      });
+      assert.equal(decShared.verdict, "wait", "participant message in /chat asks for owner yes even under trust");
+      assert.deepEqual(decShared.verdict === "wait" && decShared.pending.inputBy, ["bo (not you: a chat participant)"]);
     } finally {
       unregisterHarnessAdapter("fake-ux5");
       fs.rmSync(dir, { recursive: true, force: true });

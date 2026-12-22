@@ -315,6 +315,8 @@ export interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   createdAt: string;
+  /** Handle (without `@`) of the person who posted this message in a shared chat room. */
+  author?: string;
   harness?: string;
   model?: string;
   effort?: string | null;
@@ -334,6 +336,12 @@ export interface CardMeta {
   sourceTurn?: number;
   /** This AI Tink's answer was laid on the Field as Tinks, so the Tink does not show it. */
   answerOnField?: boolean;
+  /** Interactive ephemeral /ai prompt: dissolves into its generated Tinks once the run finishes (unless pinned/wired into a pipeline). */
+  conjure?: boolean;
+  /** True when an ephemeral /ai prompt dissolved into its generated Tinks during this run. */
+  dissolved?: boolean;
+  /** Per-chat AI reply mode override ("auto" replies to every message; "mention" replies when @ai is mentioned or ✦ is clicked). */
+  chatAiMode?: "auto" | "mention";
   /** On an answer Tink: keep its lines from Tinks elsewhere on the Field shown (they rest hidden otherwise). */
   farLines?: boolean;
   attachments?: AttachmentItem[];

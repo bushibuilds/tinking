@@ -126,6 +126,8 @@ export interface PublishedCardMeta {
   sourceStepId?: string;
   sourceTurn?: number;
   answerOnField?: boolean;
+  conjure?: boolean;
+  chatAiMode?: "auto" | "mention";
   farLines?: boolean;
   attachments?: PublishedAttachment[];
   unfurls?: Record<string, PublishedUnfurl>;
@@ -140,7 +142,7 @@ export interface PublishedCardMeta {
   videoAutoplay?: true;
   audioTranscript?: string;
   pdfQuote?: { sourceCardId?: string; assetId?: string; pdfTitle: string; page: number };
-  chatMessages?: Array<{ role: "user" | "assistant"; text: string }>;
+  chatMessages?: Array<{ role: "user" | "assistant"; text: string; author?: string }>;
 }
 
 export interface PublishedCard {
@@ -497,9 +499,10 @@ function cleanMeta(m: unknown): PublishedCardMeta | undefined {
   if (isId(m.sourceStepId)) out.sourceStepId = m.sourceStepId;
   const turn = int(m.sourceTurn, 1, 10_000);
   if (turn !== undefined) out.sourceTurn = turn;
-  for (const k of ["answerOnField", "farLines", "measuredHasOutput", "pinned", "userResized", "userResizedH"] as const) {
+  for (const k of ["answerOnField", "conjure", "farLines", "measuredHasOutput", "pinned", "userResized", "userResizedH"] as const) {
     if (typeof m[k] === "boolean") out[k] = m[k] as boolean;
   }
+  if (m.chatAiMode === "auto" || m.chatAiMode === "mention") out.chatAiMode = m.chatAiMode;
   const atts = cleanAttachments(m.attachments);
   if (atts.length) out.attachments = atts;
   const unfurls = cleanUnfurls(m.unfurls);
@@ -533,10 +536,11 @@ function cleanMeta(m: unknown): PublishedCardMeta | undefined {
     out.pdfQuote = q;
   }
   if (Array.isArray(m.chatMessages)) {
-    const msgs: Array<{ role: "user" | "assistant"; text: string }> = [];
+    const msgs: Array<{ role: "user" | "assistant"; text: string; author?: string }> = [];
     for (const x of m.chatMessages.slice(-L.chatMessages)) {
       if (!isObj(x) || (x.role !== "user" && x.role !== "assistant") || !str(x.text)) continue;
-      msgs.push({ role: x.role, text: x.text.slice(0, L.chatChars) });
+      const a = cleanCollaborator(x.author);
+      msgs.push({ role: x.role, text: x.text.slice(0, L.chatChars), ...(a ? { author: a } : {}) });
     }
     if (msgs.length) out.chatMessages = msgs;
   }
@@ -732,7 +736,7 @@ export function renameFiles(p: PublishedField, renamed: ReadonlyMap<string, stri
 // Writing
 
 const META_KEYS = [
-  "askOptions", "selectedOption", "sourceStepId", "sourceTurn", "answerOnField", "farLines", "attachments",
+  "askOptions", "selectedOption", "sourceStepId", "sourceTurn", "answerOnField", "conjure", "chatAiMode", "farLines", "attachments",
   "unfurls", "measuredH", "measuredTextHash", "measuredHasOutput", "decision", "pinned", "userResized",
   "userResizedH", "imageCardMode", "textStyle", "provenance", "deep", "collaborator", "videoAutoplay", "audioTranscript", "pdfQuote", "chatMessages",
 ] as const;
@@ -1405,7 +1409,14 @@ export function publishedToDocument(p: PublishedField): FieldDocument {
       }
       if (chatMessages) {
         // Marked: a stranger's "user" message is never sent as the person's own.
-        meta.chatMessages = chatMessages.map((m, i): ChatMessage => ({ id: `m${i + 1}`, role: m.role, text: m.text, createdAt: EPOCH, imported: true }));
+        meta.chatMessages = chatMessages.map((m, i): ChatMessage => ({
+          id: `m${i + 1}`,
+          role: m.role,
+          text: m.text,
+          ...(m.author ? { author: m.author } : {}),
+          createdAt: EPOCH,
+          imported: true,
+        }));
       }
     }
     return {

@@ -295,7 +295,10 @@ export function decideRun(input: {
   const shellInput = kind === "shell" ? shellInputOf(doc, card) : "";
   const signature = runSignature(handle, field, doc, card);
   // Standing trust covers the owner's own words only: input someone else wrote waits for a yes for exactly it.
-  const inputBy = kind === "shell" ? othersUpstreamOf(doc, card, handle) : [];
+  const chatOthers = kind === "chat"
+    ? [...new Set((card.meta?.chatMessages ?? []).map((m) => m.author).filter((a): a is string => Boolean(a && a !== handle)))].map((a) => `${a} (not you: a chat participant)`)
+    : [];
+  const inputBy = kind === "shell" ? othersUpstreamOf(doc, card, handle) : chatOthers;
   if (typeof input.now === "number" && !inputBy.length && trustFor(yes.trust, handle, field, kind, input.now)) return { verdict: "run", signature, kind, grant: "trust", input: shellInput };
   const grant = Object.prototype.hasOwnProperty.call(yes.yes, signature) ? yes.yes[signature] : undefined;
   if (grant && (grant.kind === "once" || grant.kind === "always")) return { verdict: "run", signature, kind, grant: grant.kind, input: shellInput };
@@ -314,7 +317,7 @@ export function decideRun(input: {
       kind,
       firstLine,
       text: kind === "chat" && Array.isArray(card.meta?.chatMessages)
-        ? `${card.text}\n${card.meta.chatMessages.slice(-4).map((m) => `${m.role}: ${m.text}`).join("\n")}`
+        ? `${card.text}\n${card.meta.chatMessages.slice(-4).map((m) => `${m.author ? `@${m.author}` : m.role}: ${m.text}`).join("\n")}`
         : card.text,
       writtenBy: authorShown(card.author, handle),
       ...(inputBy.length ? { inputBy } : {}),

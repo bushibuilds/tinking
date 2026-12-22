@@ -159,11 +159,44 @@ export function drawingRatio(svg: string): number {
   return w > 0 && h > 0 ? Math.min(3, Math.max(0.2, h / w)) : 0.75;
 }
 
-export function answerOps(doc: FieldDocument, asker: Card, reply: string, author: Author, shown?: ReadonlySet<string>, pictures: readonly AttachmentItem[] = [], ratios: Readonly<Record<string, number>> = {}): BatchOps | null {
+/**
+ * True when an interactive `/ai` prompt (`meta.conjure`) should dissolve into its generated Tinks once it finishes:
+ * it stays on the Field only when `[keep]`/`[pin]`/`[session=resume]` is set, or when wired into a reactive pipeline
+ * (an incoming non-context wire like `flow`/`watch`/`loop`/`dep`/`yes`/`no`, or an outgoing wire to a non-answer Tink).
+ */
+export function shouldDissolveAi(doc: FieldDocument, card: Card): boolean {
+  if (!card.meta?.conjure) return false;
+  const parsed = parseCard(card.text);
+  if (parsed.kind !== "agent") return false;
+  const firstLine = (card.text.trimStart().split("\n")[0] ?? "").toLowerCase();
+  const brackets = firstLine.match(/\[[^\]]*\]/g)?.join(" ") ?? "";
+  if (/\b(?:keep|pin)\b/.test(brackets) || parsed.agentSpec?.sessionMode === "resume") return false;
+  const byId = new Map(doc.cards.map((c) => [c.id, c]));
+  for (const w of doc.wires) {
+    if (w.toId === card.id && w.kind !== "context") return false;
+    if (w.fromId === card.id) {
+      const target = byId.get(w.toId);
+      if (!target || target.meta?.sourceStepId !== card.id) return false;
+    }
+  }
+  return true;
+}
+
+export function answerOps(
+  doc: FieldDocument,
+  asker: Card,
+  reply: string,
+  author: Author,
+  shown?: ReadonlySet<string>,
+  pictures: readonly AttachmentItem[] = [],
+  ratios: Readonly<Record<string, number>> = {},
+  opts?: { dissolve?: boolean },
+): BatchOps | null {
   // Lines reach only the Tinks it was shown (all of them when the caller does not say), so they stay within what it reads.
   const ids = new Set(doc.cards.map((c) => c.id));
   const tinks = parseAnswer(reply, (id) => ids.has(id) && id !== asker.id && (!shown || shown.has(id)));
   if (tinks.length === 0) return null;
+  const dissolve = opts?.dissolve ?? false;
 
   // What this Tink made for this same question last time. The person's own are kept: edited, or with a line of theirs.
   const turn = parseCard(asker.text).turns?.length || 1;
@@ -177,18 +210,19 @@ export function answerOps(doc: FieldDocument, asker: Card, reply: string, author
   const inBox = asker.boxId ?? null; // inside a box the answer joins it; boxes do not nest
   const size = estimateVisualCardSize(asker);
   const top = asker.y, tall = Math.max(1100, size.h);
-  // To the right of the question, and of any earlier answer still standing beside it.
-  const beside = all.filter((c) => !goneIds.has(c.id) && c.x > asker.x && Math.abs(c.y - top) < 1200).map((c) => c.x + estimateVisualCardSize(c).w + 56);
-  let x = Math.max(asker.x + size.w + 96, ...beside), y = top, colW = 0, openBox: string | null = null, openBoxId: string | null = null;
+  // When dissolving in-place, the conjured Tinks stand right where the prompt stood; otherwise to the right of the question.
+  const beside = dissolve ? [] : all.filter((c) => !goneIds.has(c.id) && c.x > asker.x && Math.abs(c.y - top) < 1200).map((c) => c.x + estimateVisualCardSize(c).w + 56);
+  let x = dissolve ? asker.x : Math.max(asker.x + size.w + 96, ...beside), y = top, colW = 0, openBox: string | null = null, openBoxId: string | null = null;
   const column = () => { if (y > top || colW) { x += colW + 56; y = top; colW = 0; } };
 
   const cards: PutCardInput[] = [], boxes: NonNullable<BatchOps["boxes"]> = [], newIds: string[] = [];
   // An answer of the same shape takes the places of the one it replaces. A different one is laid out afresh.
-  const sameShape = gone.length === tinks.length && !pictures.length && gone.every((c) => !c.meta?.attachments?.length);
+  const sameShape = !dissolve && gone.length === tinks.length && !pictures.length && gone.every((c) => !c.meta?.attachments?.length);
   // Where things are, for a Tink that asks to stand somewhere: what was already there, and what this answer has put down.
   type Rect = { x: number; y: number; w: number; h: number; boxId: string | null };
-  const there: Rect[] = doc.cards.filter((c) => !goneIds.has(c.id)).map((c) => { const s = estimateVisualCardSize(c); return { x: c.x, y: c.y, w: s.w, h: s.h, boxId: c.boxId ?? null }; });
-  const rectOf = new Map<string, Rect>(doc.cards.filter((c) => !goneIds.has(c.id)).map((c, i) => [c.id, there[i]]));
+  const remainingCards = doc.cards.filter((c) => !goneIds.has(c.id) && (!dissolve || c.id !== asker.id));
+  const there: Rect[] = remainingCards.map((c) => { const s = estimateVisualCardSize(c); return { x: c.x, y: c.y, w: s.w, h: s.h, boxId: c.boxId ?? null }; });
+  const rectOf = new Map<string, Rect>(remainingCards.map((c, i) => [c.id, there[i]]));
   const GAP = 40, hits = (r: Rect) => there.some((o) => r.x < o.x + o.w + 8 && o.x < r.x + r.w + 8 && r.y < o.y + o.h + 8 && o.y < r.y + r.h + 8);
   const placed = (t: AnswerTink, w: number, h: number): Rect | null => {
     const p = t.place; if (!p || (!p.side && !p.at)) return null;
@@ -247,7 +281,7 @@ export function answerOps(doc: FieldDocument, asker: Card, reply: string, author
   // (the question is the answer's background), so it starts nothing and there is nothing to adopt. An AI Tink
   // is passed over: a line into it would narrow what it reads to the question alone.
   const first = tinks.findIndex((t) => parseCard(t.text).kind !== "agent" && parseCard(t.text).kind !== "chat");
-  const wires: NonNullable<BatchOps["wires"]> = first < 0 ? [] : [{ fromId: asker.id, toId: newIds[first], kind: "context", label: "∴", author }];
+  const wires: NonNullable<BatchOps["wires"]> = dissolve || first < 0 ? [] : [{ fromId: asker.id, toId: newIds[first], kind: "context", label: "∴", author }];
   const seen = new Set<string>();
   tinks.forEach((t, k) => {
     for (const l of t.lines) {

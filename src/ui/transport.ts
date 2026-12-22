@@ -96,6 +96,7 @@ export interface SyncPayload {
     | "set_backdrop"
     | "set_anchor"
     | "chat_send"
+    | "chat_post"
     | "chat_drop_card"
     | "chat_clear"
     | "redo"
@@ -151,6 +152,9 @@ export interface SyncPayload {
   message?: string;
   messageId?: string;
   text?: string;
+  askAi?: boolean;
+  holdRun?: boolean;
+  chatAiMode?: "auto" | "mention";
   wireFromChat?: boolean;
   clientRevision?: number;
 }

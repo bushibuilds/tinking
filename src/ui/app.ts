@@ -1502,28 +1502,52 @@ const renderHandlers: RenderHandlers = {
       })
       .catch((e) => showToast(String(e)));
   },
-  onChatSend(cardId, message) {
-    if (__SITE__) {
-      if (!LIVE || isMember()) return openInstallDialog();
-      const card = spatialIndex.cardById.get(cardId);
-      const clean = message.trim();
-      if (!card || !clean) return;
-      const prevMsgs = card.meta?.chatMessages ?? [];
-      const nextMsgs = [
-        ...prevMsgs,
-        { id: `msg_${Date.now().toString(36)}`, role: "user" as const, text: clean, createdAt: new Date().toISOString() },
-      ];
-      card.meta = { ...(card.meta ?? {}), chatMessages: nextMsgs };
-      renderAll();
-      void transport
-        .sync(withClientRev({ action: "put_card", field: currentField, card: { id: cardId, text: card.text, meta: { ...(card.meta ?? {}), chatMessages: nextMsgs } } }))
-        .then(() => transport.sync({ action: "run_card", field: currentField, cardId }))
-        .catch((e) => showToast(plainError(e)));
-      return;
+  onChatSend(cardId, message, opts) {
+    const card = spatialIndex.cardById.get(cardId);
+    const clean = message.trim();
+    if (!card) return;
+    if (__SITE__ && !LIVE) {
+      return openInstallDialog();
     }
+    if (__SITE__ && LIVE && !liveInfo.role) return;
+    const prevMsgs = card.meta?.chatMessages ?? [];
+    const otherPeople = prevMsgs.some((m) => m.role === "user" && m.author && (!LIVE || m.author !== LIVE.h));
+    const sharedChat = Boolean(__SITE__ && LIVE && (liveInfo.visibility !== "private" || isMember() || otherPeople));
+    const effAiMode: "auto" | "mention" = opts?.chatAiMode ?? card.meta?.chatAiMode ?? (sharedChat ? "mention" : "auto");
+    const mentionAi = /(?:^|\s)@ai\b/i.test(clean);
+    const canAskAi = !__SITE__ || (Boolean(LIVE) && liveInfo.role !== "collab");
+    const wantAi = canAskAi && !opts?.chatAiMode && Boolean(opts?.askAi ?? (effAiMode === "auto" ? Boolean(clean) : mentionAi));
+    const meAuthor = __SITE__ && LIVE ? liveInfo.me || (liveInfo.role === "owner" ? LIVE.h : undefined) : undefined;
+    const nextMsgs = clean
+      ? [
+          ...prevMsgs,
+          {
+            id: `msg_${Date.now().toString(36)}`,
+            role: "user" as const,
+            text: clean,
+            ...(meAuthor ? { author: meAuthor } : {}),
+            createdAt: new Date().toISOString(),
+          },
+        ]
+      : prevMsgs;
+    card.meta = {
+      ...(card.meta ?? {}),
+      chatMessages: nextMsgs,
+      ...(opts?.chatAiMode ? { chatAiMode: opts.chatAiMode } : {}),
+    };
+    renderAll();
     void transport
-      .sync({ action: "chat_send", field: currentField, cardId, message })
-      .catch((e) => showToast(String(e)));
+      .sync(
+        withClientRev({
+          action: "chat_post",
+          field: currentField,
+          cardId,
+          ...(clean ? { message: clean } : {}),
+          ...(wantAi ? { askAi: true } : {}),
+          ...(opts?.chatAiMode ? { chatAiMode: opts.chatAiMode } : {}),
+        }),
+      )
+      .catch((e) => showToast(plainError(e)));
   },
   onChatDropCard(cardId, messageId) {
     void transport
@@ -2723,10 +2747,13 @@ function showDraftStrip(on: boolean): void {
 }
 
 // ---- Editor hint line: says what will happen, live ----
+let pendingContextIds: string[] = [];
+
 function draftScope(text: string): { scope: CardScope; wiredIn: number } {
   const id = studioCardId;
   let wiredIn = 0;
   let contextIn = 0;
+  const draftKind = matchCommand(text.trimStart().split("\n")[0] || "")?.command?.kind;
   if (id) {
     for (const w of spatialIndex.getIncidentWires(id)) {
       if (w.toId !== id) continue;
@@ -2735,7 +2762,14 @@ function draftScope(text: string): { scope: CardScope; wiredIn: number } {
     }
   } else if (studioIsNewDraft && pendingStudioWire) {
     wiredIn = 1;
-    if (spatialIndex.boxById.has(pendingStudioWire.fromId)) contextIn = 1;
+    const fromBox = spatialIndex.boxById.has(pendingStudioWire.fromId);
+    const fromKind = !fromBox ? snapshot.parsed[pendingStudioWire.fromId]?.kind : undefined;
+    if (fromBox || ((draftKind === "agent" || draftKind === "chat") && (!fromKind || fromKind === "idea"))) {
+      contextIn = 1;
+    }
+  } else if (studioIsNewDraft && pendingContextIds.length > 0 && draftKind === "agent") {
+    wiredIn = pendingContextIds.length;
+    contextIn = pendingContextIds.length;
   }
   const card = id ? spatialIndex.cardById.get(id) : null;
   const boxId =
@@ -2958,9 +2992,18 @@ function openStudioForNewCard(
   studioOrigTextStyle = undefined;
   studioTextStyle = undefined;
   pendingStudioWire = pendingWire;
+  pendingContextIds = pendingWire
+    ? []
+    : selectedCardIds.size > 0
+      ? [...selectedCardIds].filter((id) => spatialIndex.cardById.has(id))
+      : selectedBoxId && spatialIndex.boxById.has(selectedBoxId)
+        ? [selectedBoxId]
+        : [];
   studioTextarea.placeholder = pendingWire
-    ? "Write connected Tink…"
-    : "Write a Tink…";
+    ? "Write connected Tink… (or /ai …)"
+    : pendingContextIds.length > 0
+      ? `Write a Tink… (/ai uses ${pendingContextIds.length} selected)`
+      : "Write a Tink…";
   studioDraftPos = {
     x: Math.round(worldX),
     y: Math.round(worldY),
@@ -3017,6 +3060,8 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
   const color = studioColor;
   const pos = { ...studioDraftPos };
   const wireToConnect = isNew ? pendingStudioWire : null;
+  const contextIdsToConnect = isNew && !wireToConnect ? [...pendingContextIds] : [];
+  pendingContextIds = [];
   const beforeCardIds = wireToConnect ? new Set(snapshot.doc.cards.map((c) => c.id)) : null;
   const key = draftKey(editId);
 
@@ -3242,7 +3287,23 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
     const cx = pos.x + pos.w / 2;
     const cy = pos.y + pos.h / 2;
     const box = findContainingBox(cx, cy);
-    const cmdKind = matchCommand(effectiveText.trim().split("\n")[0] || "")?.command?.kind;
+    const firstHeader = effectiveText.trimStart().split("\n")[0] || "";
+    const cmdKind = matchCommand(firstHeader)?.command?.kind;
+    if (cmdKind === "agent") {
+      const brackets = (firstHeader.toLowerCase().match(/\[[^\]]*\]/g)?.join(" ") ?? "");
+      if (!/\b(?:keep|pin)\b/.test(brackets)) {
+        extraMeta = { ...(extraMeta ?? {}), conjure: true };
+      }
+    }
+    const explicitSees = cmdKind === "agent" ? lineOptions(firstHeader).sees : undefined;
+    const autoContextSources: Array<{ fromId: string; fromSide?: WireSide; toSide?: WireSide }> =
+      cmdKind === "agent" && wireToConnect
+        ? [{ fromId: wireToConnect.fromId, fromSide: wireToConnect.fromSide, toSide: wireToConnect.toSide }]
+        : cmdKind === "agent" && contextIdsToConnect.length > 0 && !explicitSees
+          ? contextIdsToConnect.map((fromId) => ({ fromId }))
+          : [];
+    const preAssignedId = autoContextSources.length > 0 ? `card_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` : undefined;
+    if (preAssignedId) awaitingAutoWire = null;
     const initW =
       overrideW ??
       (cmdKind === "shell"
@@ -3277,7 +3338,9 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
       .sync({
         action: "put_card",
         field: currentField,
+        ...(preAssignedId ? { holdRun: true } : {}),
         card: {
+          ...(preAssignedId ? { id: preAssignedId } : {}),
           text: effectiveText,
           // A kind made from a sheet on a phone (make.js): in the room kept for it.
           ...(__SITE__ && siteMake.room ? siteMake.room : { x: placeX, y: placeY, w: initW }),
@@ -3287,10 +3350,32 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
           ...(extraMeta ? { meta: extraMeta } : {}),
         },
       })
-      .then((nextSnap) => {
+      .then(async (nextSnap) => {
         const effSnap = nextSnap ?? snapshot;
-        consumeAwaitingAutoWire(effSnap.doc.cards);
-        const created = effSnap.doc.cards[effSnap.doc.cards.length - 1];
+        if (preAssignedId && autoContextSources.length > 0) {
+          for (const src of autoContextSources) {
+            await transport.sync(
+              withClientRev({
+                action: "put_wire",
+                field: currentField,
+                wire: {
+                  fromId: src.fromId,
+                  toId: preAssignedId,
+                  kind: "context",
+                  label: "",
+                  ...(src.fromSide ? { fromSide: src.fromSide } : {}),
+                  ...(src.toSide ? { toSide: src.toSide } : {}),
+                },
+              }),
+            );
+          }
+          await transport.sync({ action: "run_card", field: currentField, cardId: preAssignedId }).catch(() => {});
+        } else {
+          consumeAwaitingAutoWire(effSnap.doc.cards);
+        }
+        const created = preAssignedId
+          ? effSnap.doc.cards.find((c) => c.id === preAssignedId) ?? effSnap.doc.cards[effSnap.doc.cards.length - 1]
+          : effSnap.doc.cards[effSnap.doc.cards.length - 1];
         if (__SITE__ && LIVE && created && !wireToConnect) settled([created.id]);
         else if (coarse() && fromBar && created && !wireToConnect) settled([created.id], true);
         if (urls.length > 0 && created) {
@@ -4248,7 +4333,11 @@ function createOptimisticWire(
 ): void {
   const fromIsBox = spatialIndex.boxById.has(fromId);
   const fromKind = !fromIsBox ? snapshot.parsed[fromId]?.kind : undefined;
-  let kind: WireKind = fromIsBox ? "context" : "flow";
+  const toKind = snapshot.parsed[toId]?.kind;
+  let kind: WireKind =
+    fromIsBox || ((toKind === "agent" || toKind === "chat") && (!fromKind || fromKind === "idea"))
+      ? "context"
+      : "flow";
   if (fromKind === "condition") {
     const outWires = spatialIndex.getIncidentWires(fromId).filter((w) => w.fromId === fromId);
     const hasYes = outWires.some((w) => w.kind === "yes");
@@ -8738,13 +8827,32 @@ if (!(__SITE__ && viewing)) {
       : undefined;
     put({ text: card.text, color: card.color, x: card.x + 24, y: card.y + 24, w: card.w, h: card.h, meta }, "Duplicated");
   };
+  const askAiWithContext = (ids: string[], boxId?: string) => {
+    if (boxId) {
+      const b = spatialIndex.boxById.get(boxId);
+      if (!b) return;
+      selectedCardIds.clear();
+      selectedBoxId = null;
+      openStudioForNewCard(b.x + 28, b.y + 54, "/ai ");
+      return;
+    }
+    const cards = ids.map((id) => spatialIndex.cardById.get(id)).filter((c): c is Card => Boolean(c));
+    if (!cards.length) return;
+    const maxR = Math.max(...cards.map((c) => c.x + (c.w || DEFAULT_CARD_W)));
+    const minY = Math.min(...cards.map((c) => c.y));
+    selectedCardIds.clear();
+    for (const c of cards) selectedCardIds.add(c.id);
+    openStudioForNewCard(maxR + 72, minY, "/ai ");
+  };
   /** A Tink's core acts, in the one order (Run first when it can run): the bar's buttons and the menu's first row. */
   const acts = (id: string): Array<[string, string, (b: HTMLElement | null) => void, string?]> => {
     const card = spatialIndex.cardById.get(id);
     if (!card) return [];
     const deep = card.meta?.deep;
+    const canConjure = !(__SITE__ && LIVE && isMember());
     return [
       ...(noRun(id) ? [] : [["Run", "", () => runCard(id)] as [string, string, () => void]]),
+      ...(canConjure && !coarse() ? [["Ask AI", "", () => askAiWithContext([id]), "Ask AI about this Tink"] as [string, string, () => void, string]] : []),
       ["Re-tink", "R", () => retinkCard(card)],
       ...(deep ? [["Open", "G", () => enterSpace(deep)] as [string, string, () => void]]
         : __SITE__ && LIVE && isMember() ? [] : [["Deeper", "G", () => void goDeeper(card), "Go deeper"] as [string, string, () => void, string]]),
@@ -8937,6 +9045,8 @@ if (!(__SITE__ && viewing)) {
       else if (what === "voice") recordVoice();
       else if (what === "lock") lockSelected();
       else if (what === "style") openStyle(cardStyle(one, at ?? null), at ?? null);
+      else if (what === "askAi") askAiWithContext(ids);
+      else if (what === "askAiBox") askAiWithContext([], one);
     },
     locked: (id) => Boolean((spatialIndex.cardById.get(id) ?? spatialIndex.boxById.get(id))?.locked),
     paint(color, ids, box) {

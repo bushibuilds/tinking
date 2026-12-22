@@ -57,6 +57,7 @@ export interface AppSyncRequest {
     | "set_backdrop"
     | "set_anchor"
     | "chat_send"
+    | "chat_post"
     | "chat_drop_card"
     | "chat_clear"
     | "redo"
@@ -116,6 +117,10 @@ export interface AppSyncRequest {
   message?: string;
   messageId?: string;
   text?: string;
+  author?: string;
+  askAi?: boolean;
+  holdRun?: boolean;
+  chatAiMode?: "auto" | "mention";
   wireFromChat?: boolean;
   paused?: boolean;
   cancelActive?: boolean;
@@ -131,6 +136,7 @@ const DELTA_ELIGIBLE_ACTIONS = new Set<AppSyncRequest["action"]>([
   "move_box",
   "report_heights",
   "put_card",
+  "chat_post",
   "delete_card",
   "put_box",
   "delete_box",
@@ -526,7 +532,7 @@ async function handleAppSyncAction(
       const card = store.putCard(fieldName, { ...input.card, author: "user" });
       // Only a new card or a change to the text is a commit. A colour, size or position
       // change on an AI card must never start a run.
-      if (prevText === undefined || prevText !== card.text) {
+      if (!input.holdRun && (prevText === undefined || prevText !== card.text)) {
         await store.reactToChange(fieldName, {
           changedCardIds: [card.id],
           origin: "commit",
@@ -906,6 +912,34 @@ async function handleAppSyncAction(
       });
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor);
+    }
+    case "chat_post": {
+      if (!input.cardId) {
+        throw new Error("chat_post requires cardId");
+      }
+      const msgText = (input.message ?? input.text ?? "").trim();
+      if (!msgText && !input.chatAiMode && !input.askAi) {
+        throw new Error("chat_post requires message text, askAi, or chatAiMode");
+      }
+      if (input.askAi && msgText && supervisor) {
+        if (input.chatAiMode) {
+          store.postChatMessage(fieldName, input.cardId, "", { chatAiMode: input.chatAiMode });
+        }
+        await store.sendChatMessage(fieldName, input.cardId, msgText, { cwd, supervisor });
+        onFieldChanged?.(fieldName);
+        return enrichWithRuntime(store, fieldName, supervisor);
+      }
+      if (msgText || input.chatAiMode) {
+        store.postChatMessage(fieldName, input.cardId, msgText, {
+          author: input.author,
+          chatAiMode: input.chatAiMode,
+        });
+      }
+      if (input.askAi && supervisor) {
+        void supervisor.enqueue(fieldName, input.cardId, { origin: "manual", cwd });
+      }
+      onFieldChanged?.(fieldName);
+      return finishSync();
     }
     case "chat_drop_card": {
       if (!input.cardId) {

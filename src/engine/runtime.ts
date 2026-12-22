@@ -117,7 +117,7 @@ import {
   syncSingleCardBoxMembership,
 } from "./spatial.js";
 import type { DispatchSupervisor } from "./supervisor.js";
-import { answerOps, drawingRatio, takeDrawings } from "./answer.js";
+import { answerOps, drawingRatio, shouldDissolveAi, takeDrawings } from "./answer.js";
 import { COMMAND_KINDS, keptHome, originOf, publishedToDocument, type PublishedField } from "./published.js";
 
 function seedCardPlacement(
@@ -4089,7 +4089,8 @@ export class FieldStore {
         return null;
       }
     });
-    const ops = answerOps(doc, asker, reply, author, shown, pictures, ratios);
+    const dissolve = shouldDissolveAi(doc, asker);
+    const ops = answerOps(doc, asker, reply, author, shown, pictures, ratios, { dissolve });
     if (!ops) return;
     const hadWire = new Set(doc.wires.map((w) => w.id));
     this.applyBatch(doc, ops);
@@ -4101,7 +4102,11 @@ export class FieldStore {
     const boxes = new Set((ops.boxes ?? []).map((b) => b.id));
     for (const b of doc.boxes) if (boxes.has(b.id)) b.titleOrigin = strongestOrigin(originOf(b.titleOrigin), origin);
     for (const w of doc.wires) if (!hadWire.has(w.id) && w.label) w.labelOrigin = strongestOrigin(originOf(w.labelOrigin), origin);
-    asker.meta = { ...(asker.meta ?? {}), answerOnField: true };
+    asker.meta = { ...(asker.meta ?? {}), answerOnField: true, ...(dissolve ? { dissolved: true } : {}) };
+    if (dissolve && written.size > 0) {
+      doc.cards = doc.cards.filter((c) => c.id !== asker.id);
+      doc.wires = doc.wires.filter((w) => w.fromId !== asker.id && w.toId !== asker.id);
+    }
   }
 
   adoptCard(fieldName: string, cardId: string, expectedText?: string): Card {
@@ -6419,6 +6424,45 @@ export class FieldStore {
     });
 
     return { card, dispatchedCardIds };
+  }
+
+  postChatMessage(
+    fieldName: string,
+    cardId: string,
+    message: string,
+    opts?: { author?: string; chatAiMode?: "auto" | "mention" },
+  ): Card {
+    const cleanMsg = message.trim().slice(0, 8000);
+    return withFieldLock(this.dataDir, fieldName, () => {
+      const doc = this.load(fieldName);
+      const existing = doc.cards.find((c) => c.id === cardId);
+      if (!existing) throw new Error(`Card not found: ${cardId}`);
+      const parsed = parseCard(existing.text);
+      if (parsed.kind !== "chat") throw new Error(`Card ${cardId} is not a /chat card`);
+      const now = new Date().toISOString();
+      const prevMeta = existing.meta ?? {};
+      const author = opts?.author ? cleanCollaborator(opts.author) : undefined;
+      const nextMsgs = cleanMsg
+        ? [
+            ...(prevMeta.chatMessages ?? []).slice(-199),
+            {
+              id: `msg_${randomUUID().slice(0, 8)}`,
+              role: "user" as const,
+              text: cleanMsg,
+              ...(author ? { author } : {}),
+              createdAt: now,
+            },
+          ]
+        : prevMeta.chatMessages ?? [];
+      existing.meta = {
+        ...prevMeta,
+        chatMessages: nextMsgs,
+        ...(opts?.chatAiMode === "auto" || opts?.chatAiMode === "mention" ? { chatAiMode: opts.chatAiMode } : {}),
+      };
+      existing.updatedAt = now;
+      this.save(doc, true);
+      return existing;
+    });
   }
 
   async sendChatMessage(

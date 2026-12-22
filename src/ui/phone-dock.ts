@@ -341,12 +341,13 @@ export function phoneDock(app: PhoneApp, viewport: HTMLElement, topBar: HTMLElem
       ["More", moreAt, "m"],
     ]);
     else if (mode === "m") fill([
+      ["Ask AI", () => app.act("askAi", ids), "p", "Conjure Tinks with AI using selected Tinks as context"],
       ...(noRun ? [] : [["Run", () => app.act("run", ids), "", "Run the ones that can"] as Slot]),
       ["Colour", paint, showColors ? "x" : "u"],
       ["Delete", () => app.act("delete", ids), "d", "Delete (Delete or Backspace)"],
       ["More", moreAt, "m"],
     ]);
-    else if (mode === "b") fill([["Rename", () => app.act("rename", [st.box!]), "p"], ["Colour", paint, showColors ? "x" : "u"], lockSlot(st.box!), ["Delete", () => app.act("delete", [st.box!]), "d"], ["More", moreAt, "m"]]);
+    else if (mode === "b") fill([["Ask AI", () => app.act("askAiBox", [st.box!]), "p", "Conjure Tinks inside this box with AI"], ["Rename", () => app.act("rename", [st.box!]), ""], ["Colour", paint, showColors ? "x" : "u"], lockSlot(st.box!), ["Delete", () => app.act("delete", [st.box!]), "d"], ["More", moreAt, "m"]]);
     else if (mode === "w") fill([[`Kind: ${app.wireKind(st.wire!)}`, () => app.act("kind", [st.wire!]), "p"], ["Reverse", () => app.act("reverse", [st.wire!])], ["Delete", () => app.act("delete", [st.wire!]), "d"], ["More", moreAt, "m"]]);
   }
 

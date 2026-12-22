@@ -475,7 +475,7 @@ export interface RunAdds {
   wires: Array<Record<string, unknown>>;
 }
 
-const META_BACK = ["shell", "receipt", "outputOrigin", "notice", "answerOnField", "toolsNoticeShown", "lastInputSignature", "chatMessages"];
+const META_BACK = ["shell", "receipt", "outputOrigin", "notice", "answerOnField", "conjure", "dissolved", "chatAiMode", "toolsNoticeShown", "lastInputSignature", "chatMessages"];
 
 function cut(v: unknown): unknown {
   if (typeof v === "string" && v.length > RUNNER_LIMITS.outputChars) return v.slice(0, RUNNER_LIMITS.outputChars) + RUNNER_SAY.cut(RUNNER_LIMITS.outputChars);
@@ -602,7 +602,7 @@ export async function runTink(
   await sup.enqueue(field, tinkId, { origin: "manual", cwd });
   await sup.waitForIdle(field);
   const after = store.loadReadOnly(field);
-  const done = after.cards.find((c) => c.id === tinkId) ?? card;
+  const done = after.cards.find((c) => c.id === tinkId) ?? sup.lastFinished.get(`${field}:${tinkId}`) ?? card;
   return { out: outOf(done), adds: addsOf(before, after, storeDir) };
 }
 
@@ -627,9 +627,12 @@ function targetMeta(c: Card): Card["meta"] {
         id: typeof msg.id === "string" ? msg.id.slice(0, 64) : "",
         role: msg.role,
         text: msg.text.slice(0, 12_000),
+        ...(typeof msg.author === "string" && /^[a-z0-9][a-z0-9-]{1,30}$/.test(msg.author) ? { author: msg.author } : {}),
         createdAt: typeof msg.createdAt === "string" ? msg.createdAt.slice(0, 40) : "",
       }));
   }
+  if (c.meta?.conjure === true) m.conjure = true;
+  if (c.meta?.chatAiMode === "auto" || c.meta?.chatAiMode === "mention") m.chatAiMode = c.meta.chatAiMode;
   if (typeof c.meta?.ownFollowUp === "string" && c.meta.ownFollowUp.length <= 128) {
     m.ownFollowUp = c.meta.ownFollowUp;
   }
