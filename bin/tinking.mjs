@@ -23894,9 +23894,30 @@ function createBuiltinAdapters() {
       const images = (params.pictures ?? []).map((pic) => fs.readFileSync(pic.filePath).toString("base64"));
       const wantStream = Boolean(params.onStream);
       const wantThink = params.effort === "high";
+      const buildOllamaMessages = (rawPrompt) => {
+        const taskIdx = rawPrompt.indexOf("\n\n## Task\n");
+        if (taskIdx >= 0) {
+          const userPart = rawPrompt.slice(taskIdx + "\n\n## Task\n".length).replace(/^Role:\s*\/[^\n]*\n\n/, "").trim();
+          const sysPrompt = 'You are a helpful assistant on a visual note board called Tinking. Answer the user directly and concisely. Use a single plain note for a short reply; separate distinct items with a line of --- when listing multiple ideas; when asked to draw something visual, write one clean <svg viewBox="0 0 320 200">...</svg>. Never describe your steps, plan, or formatting.';
+          return [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: userPart || rawPrompt, ...images.length > 0 ? { images } : {} }
+          ];
+        }
+        const chatIdx = rawPrompt.indexOf("\n\n[User Message]\n");
+        if (chatIdx >= 0) {
+          const sysPart = rawPrompt.slice(0, chatIdx).trim();
+          const userPart = rawPrompt.slice(chatIdx + "\n\n[User Message]\n".length).trim();
+          return [
+            { role: "system", content: sysPart },
+            { role: "user", content: userPart || rawPrompt, ...images.length > 0 ? { images } : {} }
+          ];
+        }
+        return [{ role: "user", content: rawPrompt, ...images.length > 0 ? { images } : {} }];
+      };
       const baseBody = {
         model: params.model,
-        messages: [{ role: "user", content: params.prompt, ...images.length > 0 ? { images } : {} }],
+        messages: buildOllamaMessages(params.prompt),
         stream: wantStream,
         keep_alive: "30m"
       };
