@@ -20306,9 +20306,6 @@ function parseCardUncached(text) {
       }
     }
   }
-  if (!targetHarness && kind === "chat") {
-    targetHarness = "claude";
-  }
   return {
     kind,
     title,
@@ -26152,6 +26149,16 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
   const first = tinks.findIndex((t) => parseCard(t.text).kind !== "agent" && parseCard(t.text).kind !== "chat");
   const wires = dissolve || first < 0 ? [] : [{ fromId: asker.id, toId: newIds[first], kind: "context", label: "\u2234", author }];
   const seen = /* @__PURE__ */ new Set();
+  if (dissolve && newIds.length > 0) {
+    const dissolveTarget = newIds[first >= 0 ? first : 0];
+    for (const w2 of doc.wires) {
+      if (w2.toId !== asker.id || w2.fromId === asker.id || goneIds.has(w2.fromId)) continue;
+      const key = `${w2.fromId}>${dissolveTarget}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      wires.push({ fromId: w2.fromId, toId: dissolveTarget, kind: w2.kind, label: w2.label, author: w2.author });
+    }
+  }
   tinks.forEach((t, k2) => {
     for (const l of t.lines) {
       const other = at(l.ref), me = newIds[k2];
@@ -30192,7 +30199,7 @@ var FieldStore = class {
     for (const c of doc.cards) if (written.has(c.id)) markWrittenText(c, origin);
     const boxes = new Set((ops.boxes ?? []).map((b) => b.id));
     for (const b of doc.boxes) if (boxes.has(b.id)) b.titleOrigin = strongestOrigin(originOf(b.titleOrigin), origin);
-    for (const w2 of doc.wires) if (!hadWire.has(w2.id) && w2.label) w2.labelOrigin = strongestOrigin(originOf(w2.labelOrigin), origin);
+    for (const w2 of doc.wires) if (!hadWire.has(w2.id) && w2.label && w2.author !== "user") w2.labelOrigin = strongestOrigin(originOf(w2.labelOrigin), origin);
     asker.meta = { ...asker.meta ?? {}, answerOnField: true, ...dissolve ? { dissolved: true } : {} };
     if (dissolve && written.size > 0) {
       doc.cards = doc.cards.filter((c) => c.id !== asker.id);
