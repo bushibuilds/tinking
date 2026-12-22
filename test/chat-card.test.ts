@@ -51,6 +51,10 @@ describe("Wave 7 — Live Editorial /chat Card Primitive", () => {
     assert.equal(reparsed.agentSpec?.harness, "agy");
     assert.equal(reparsed.agentSpec?.model, "gemini-4-neon");
     assert.equal(reparsed.title, "Product Brainstorm");
+
+    const plainChat = parseCard("/chat");
+    assert.equal(plainChat.kind, "chat");
+    assert.equal(plainChat.targetHarness, null);
   });
 
   it("2. Fresh session on drop with 0 spend; agent proposal blocked; bogus model fails at $0", async () => {

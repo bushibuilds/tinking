@@ -4101,7 +4101,7 @@ export class FieldStore {
     // And the boxes it lays out and the lines it draws: their words are the model's too.
     const boxes = new Set((ops.boxes ?? []).map((b) => b.id));
     for (const b of doc.boxes) if (boxes.has(b.id)) b.titleOrigin = strongestOrigin(originOf(b.titleOrigin), origin);
-    for (const w of doc.wires) if (!hadWire.has(w.id) && w.label) w.labelOrigin = strongestOrigin(originOf(w.labelOrigin), origin);
+    for (const w of doc.wires) if (!hadWire.has(w.id) && w.label && w.author !== "user") w.labelOrigin = strongestOrigin(originOf(w.labelOrigin), origin);
     asker.meta = { ...(asker.meta ?? {}), answerOnField: true, ...(dissolve ? { dissolved: true } : {}) };
     if (dissolve && written.size > 0) {
       doc.cards = doc.cards.filter((c) => c.id !== asker.id);

@@ -241,4 +241,20 @@ describe("An AI Tink's answer is Tinks on the Field", () => {
     assert.ok(!layout.includes("secret words"), "places only, never a card's words");
     assert.match(p, /@ right of id/);
   }));
+
+  it("dissolving a conjured /ai Tink preserves incoming context wires onto the answer", () => withStore(async (s) => {
+    s.putCard("f", { id: "def", text: "A mental process involving cognition, perception, and reasoning", x: 80, y: 240 });
+    s.putCard("f", { id: "q", text: "/ai what is the word?", x: 80, y: 80, meta: { conjure: true } });
+    s.putWire("f", { fromId: "def", toId: "q", kind: "context", label: "hint", author: "user" });
+    await s.completeStep("f", { cardId: "q", output: "thinking", actor: "agent:ollama" });
+    const doc = s.load("f");
+    assert.ok(!doc.cards.some((c) => c.id === "q"), "conjured /ai prompt dissolved");
+    const ans = doc.cards.find((c) => c.text === "thinking");
+    assert.ok(ans, "answer Tink created");
+    const kept = doc.wires.find((w) => w.fromId === "def" && w.toId === ans!.id);
+    assert.ok(kept, "incoming wire preserved onto the generated Tink");
+    assert.equal(kept!.kind, "context");
+    assert.equal(kept!.label, "hint");
+    assert.equal(kept!.author, "user");
+  }));
 });

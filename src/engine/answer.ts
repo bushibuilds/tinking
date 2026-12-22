@@ -283,6 +283,16 @@ export function answerOps(
   const first = tinks.findIndex((t) => parseCard(t.text).kind !== "agent" && parseCard(t.text).kind !== "chat");
   const wires: NonNullable<BatchOps["wires"]> = dissolve || first < 0 ? [] : [{ fromId: asker.id, toId: newIds[first], kind: "context", label: "∴", author }];
   const seen = new Set<string>();
+  if (dissolve && newIds.length > 0) {
+    const dissolveTarget = newIds[first >= 0 ? first : 0];
+    for (const w of doc.wires) {
+      if (w.toId !== asker.id || w.fromId === asker.id || goneIds.has(w.fromId)) continue;
+      const key = `${w.fromId}>${dissolveTarget}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      wires.push({ fromId: w.fromId, toId: dissolveTarget, kind: w.kind, label: w.label, author: w.author });
+    }
+  }
   tinks.forEach((t, k) => {
     for (const l of t.lines) {
       const other = at(l.ref), me = newIds[k];

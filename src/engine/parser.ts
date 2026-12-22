@@ -410,9 +410,6 @@ function parseCardUncached(text: string): ParsedCard {
       }
     }
   }
-  if (!targetHarness && kind === "chat") {
-    targetHarness = "claude";
-  }
 
   return {
     kind,
