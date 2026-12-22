@@ -338,6 +338,7 @@ export function populateAgentSelects(
 
 export interface RenderState {
   snapshot: EnrichedFieldSnapshot;
+  activeHarnesses?: HarnessCatalogEntry[];
   zoom: number;
   selectedCardIds: Set<string>;
   selectedBoxId: string | null;
@@ -3683,15 +3684,16 @@ function renderChatCard(
   state: RenderState,
   handlers: RenderHandlers,
 ): void {
-  const { doc, harnesses } = state.snapshot;
+  const { doc } = state.snapshot;
+  const harnesses = state.activeHarnesses ?? state.snapshot.harnesses;
   const messages: ChatMessage[] = Array.isArray(card.meta?.chatMessages)
     ? card.meta.chatMessages.filter((m): m is ChatMessage => typeof m === "object" && m !== null)
     : [];
   const headerSpec = parseAgentHeaderLine(card.text, harnesses);
   const harnessEntry = findHarnessEntry(harnesses, headerSpec.harness);
-  const resolvedHarnessName = harnessEntry?.name || formatHarnessName(headerSpec.harness || "claude");
+  const resolvedHarnessName = harnessEntry?.name || (headerSpec.harness ? formatHarnessName(headerSpec.harness) : "AI");
   const eff = harnessEntry ? effectiveAgentDefaults(harnessEntry, doc.defaults, headerSpec) : null;
-  const resolvedModel = eff?.model || headerSpec.model || "sonnet";
+  const resolvedModel = eff?.model || headerSpec.model || "";
   const resolvedEffort = eff ? eff.effort ?? "" : headerSpec.effort || "";
 
   // Zoomed-out LOD (< 0.48) when not focused
@@ -4235,7 +4237,7 @@ export function renderCards(
       const isEditing = state.editingCardId === card.id;
       const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
       const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
-      const liveRunSig = __SITE__ && LIVE ? `${liveInfo.role}:${liveInfo.visibility}:${liveInfo.runs[card.id]?.s ?? ""}:${liveInfo.runs[card.id]?.name ?? ""}:${liveInfo.streams[card.id] ?? ""}:${liveInfo.runner?.name ?? ""}` : "";
+      const liveRunSig = __SITE__ && LIVE ? `${liveInfo.role}:${liveInfo.visibility}:${liveInfo.runs[card.id]?.s ?? ""}:${liveInfo.runs[card.id]?.name ?? ""}:${liveInfo.streams[card.id] ?? ""}:${liveInfo.runner?.name ?? ""}:${state.activeHarnesses?.map((h) => h.id).join(",") ?? ""}` : "";
       contentSig = `${held ?? ""}|${liveRunSig}|${card.meta?.chatAiMode ?? ""}|${card.meta?.conjure ? 1 : 0}|${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${tsSig}|${provSig}|${isEditing ? 1 : 0}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${card.meta?.chatMessages?.at(-1)?.id ?? ""}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
       const existing = mountedCards.get(card.id);

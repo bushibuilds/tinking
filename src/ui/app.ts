@@ -1498,7 +1498,7 @@ const renderHandlers: RenderHandlers = {
       .catch((e) => showToast(String(e)));
   },
   onAgentSpecChange(card, patch) {
-    const nextText = rewriteAgentHeaderLine(card.text, patch, snapshot.harnesses);
+    const nextText = rewriteAgentHeaderLine(card.text, patch, activeHarnesses());
     if (nextText === card.text) return;
     card.text = nextText;
     renderAll();
@@ -2136,6 +2136,7 @@ function buildRenderState(
 
   return {
     snapshot,
+    activeHarnesses: activeHarnesses(),
     zoom: camera.zoom,
     selectedCardIds,
     selectedBoxId,
@@ -6631,19 +6632,20 @@ async function createChatCard(at?: { x: number; y: number }, words = ""): Promis
   closeWirePill();
   // A phone's: as big as the screen allows, in sight (device lab, report 010), signed in or not.
   const spot: { x: number; y: number; w?: number; h?: number } = (coarse() ? phoneSpot(DEFAULT_CHAT_W, DEFAULT_CHAT_H) : at) ?? freeSpotInView(DEFAULT_CHAT_W, DEFAULT_CHAT_H);
-  const availHarness =
-    snapshot.harnesses?.find((h) => h.id === "claude" && h.available) ||
-    snapshot.harnesses?.find((h) => h.available) ||
-    snapshot.harnesses?.[0];
-  const hId = availHarness?.id || "claude";
-  const fieldDef = snapshot.doc.defaults?.[hId];
-  const model = fieldDef?.model || availHarness?.defaultModel || "sonnet";
-  const effort = fieldDef?.effort || availHarness?.defaultEffort || "medium";
-  const attrs = [`harness=${hId}`, `model=${model}`];
-  if (effort && (!availHarness || availHarness.efforts.length > 0)) {
-    attrs.push(`effort=${effort}`);
+  const avail = activeHarnesses();
+  const availHarness = avail.find((h) => h.available) || avail[0];
+  let text = `/chat${words ? ` ${words}` : ""}`;
+  if (avail.length > 1 && availHarness) {
+    const hId = availHarness.id;
+    const fieldDef = snapshot.doc.defaults?.[hId];
+    const model = fieldDef?.model || availHarness.defaultModel;
+    const effort = fieldDef?.effort || availHarness.defaultEffort;
+    const attrs = [`harness=${hId}`, ...(model ? [`model=${model}`] : [])];
+    if (effort && availHarness.efforts.length > 0) {
+      attrs.push(`effort=${effort}`);
+    }
+    text = `/chat [${attrs.join(" ")}]${words ? ` ${words}` : ""}`;
   }
-  const text = `/chat [${attrs.join(" ")}]${words ? ` ${words}` : ""}`;
   const prevIds = new Set(snapshot.doc.cards.map((c) => c.id));
 
   try {

@@ -965,7 +965,7 @@ export function resolveAgentConfig(
     if (doc.defaults) {
       for (const hKey of Object.keys(doc.defaults)) {
         const found = getHarnessAdapter(hKey);
-        if (found) {
+        if (found?.available) {
           adapter = found;
           break;
         }
@@ -975,7 +975,19 @@ export function resolveAgentConfig(
       const claude = getHarnessAdapter("claude");
       const ollama = getHarnessAdapter("ollama");
       const agy = getHarnessAdapter("agy");
-      adapter = claude?.available ? claude : ollama?.available ? ollama : agy?.available ? agy : claude ?? ollama ?? agy;
+      adapter = claude?.available ? claude : ollama?.available ? ollama : agy?.available ? agy : undefined;
+    }
+    if (!adapter && doc.defaults) {
+      for (const hKey of Object.keys(doc.defaults)) {
+        const found = getHarnessAdapter(hKey);
+        if (found) {
+          adapter = found;
+          break;
+        }
+      }
+    }
+    if (!adapter) {
+      adapter = getHarnessAdapter("claude") ?? getHarnessAdapter("ollama") ?? getHarnessAdapter("agy");
     }
   }
 
