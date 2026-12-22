@@ -3783,7 +3783,9 @@ function renderChatCard(
   const drawer = document.createElement("div");
   drawer.className = `chat-settings-drawer${openChatSettings.has(card.id) ? " open" : ""}`;
   drawer.addEventListener("pointerdown", (e) => e.stopPropagation());
-  drawer.addEventListener("click", (e) => e.stopPropagation());
+  drawer.addEventListener("click", (e) => {
+    if (!(e.target as HTMLElement).closest("[data-scope-card]")) e.stopPropagation();
+  });
 
   const drawerTop = document.createElement("div");
   drawerTop.className = "chat-drawer-row";

@@ -369,6 +369,20 @@ moons -> out
 moons -> total
 ```
 
+## field
+
+`field <what>` reads the Tinks or boxes on the Thought itself, with no wire needed, and updates as the Thought changes. `<what>` can be `tinks`, `images`, `videos`, `audio`, `files`, `links`, `todos`, `ai`, `notes`, or `boxes`.
+
+```field field
+# Count notes on this Thought
+--- a (w 200, at 0 0)
+First idea
+--- b (w 200, at 0 1)
+Second idea
+--- out (sage, w 220, at 1 0)
+/compute field notes | count
+```
+
 ## Errors
 
 The Tink stops, says each problem in a sentence, and its output is empty.
