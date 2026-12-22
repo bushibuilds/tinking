@@ -805,10 +805,34 @@ function createBuiltinAdapters(): HarnessAdapter[] {
         }
         const chatIdx = rawPrompt.indexOf("\n\n[User Message]\n");
         if (chatIdx >= 0) {
-          const sysPart = rawPrompt.slice(0, chatIdx).trim();
+          let beforeUser = rawPrompt.slice(0, chatIdx).trim();
           const userPart = rawPrompt.slice(chatIdx + "\n\n[User Message]\n".length).trim();
+          const historyMsgs: Array<{ role: string; content: string }> = [];
+          const convIdx = beforeUser.indexOf("\n\n[Conversation So Far]\n");
+          if (convIdx >= 0) {
+            const convText = beforeUser.slice(convIdx + "\n\n[Conversation So Far]\n".length).trim();
+            beforeUser = beforeUser.slice(0, convIdx).trim();
+            for (const block of convText.split(/\n\n(?=(?:Assistant|Person|@[A-Za-z0-9_.-]+):\s)/)) {
+              const m = block.match(/^(Assistant|Person|@[A-Za-z0-9_.-]+):\s*([\s\S]*)$/);
+              if (!m) continue;
+              const isAsst = m[1] === "Assistant";
+              let content = m[2]!.trim();
+              if (isAsst) content = content.replace(/^```(?:text|txt|markdown|md)?\n([\s\S]*?)\n```$/i, "$1").trim();
+              if (content) historyMsgs.push({ role: isAsst ? "assistant" : "user", content: isAsst ? content : `${m[1]}: ${content}` });
+            }
+          }
+          // Extract only the useful Field context / topic framing (skip verbose system orientation boilerplate)
+          const ctxStart = beforeUser.search(/\[(?:System \/ Topic Framing|Wired Field Inputs)\]/);
+          const contextBlock = ctxStart >= 0 ? beforeUser.slice(ctxStart).trim() : "";
+          const chatSys =
+            "You are a helpful, thoughtful conversational partner in a Tinking chat room. " +
+            "Answer naturally in clear prose or clean markdown (short paragraphs or bullet points). " +
+            "Never wrap plain text answers in code blocks like ```text. " +
+            "When the user asks about Tinks on their Thought, reference the actual details from the context below." +
+            (contextBlock ? `\n\n${contextBlock}` : "");
           return [
-            { role: "system", content: sysPart },
+            { role: "system", content: chatSys },
+            ...historyMsgs,
             { role: "user", content: userPart || rawPrompt, ...(images.length > 0 ? { images } : {}) },
           ];
         }
@@ -888,6 +912,7 @@ function createBuiltinAdapters(): HarnessAdapter[] {
         const data = (await res.json()) as { message?: { content?: string } };
         output = String(data.message?.content ?? "").trim();
       }
+      output = output.replace(/^```(?:text|txt)\n([\s\S]*?)\n```$/i, "$1").trim();
       return {
         output: output || "(empty response from Ollama)",
         sessionId: params.sessionId,

@@ -23924,10 +23924,30 @@ function createBuiltinAdapters() {
         }
         const chatIdx = rawPrompt.indexOf("\n\n[User Message]\n");
         if (chatIdx >= 0) {
-          const sysPart = rawPrompt.slice(0, chatIdx).trim();
+          let beforeUser = rawPrompt.slice(0, chatIdx).trim();
           const userPart = rawPrompt.slice(chatIdx + "\n\n[User Message]\n".length).trim();
+          const historyMsgs = [];
+          const convIdx = beforeUser.indexOf("\n\n[Conversation So Far]\n");
+          if (convIdx >= 0) {
+            const convText = beforeUser.slice(convIdx + "\n\n[Conversation So Far]\n".length).trim();
+            beforeUser = beforeUser.slice(0, convIdx).trim();
+            for (const block of convText.split(/\n\n(?=(?:Assistant|Person|@[A-Za-z0-9_.-]+):\s)/)) {
+              const m2 = block.match(/^(Assistant|Person|@[A-Za-z0-9_.-]+):\s*([\s\S]*)$/);
+              if (!m2) continue;
+              const isAsst = m2[1] === "Assistant";
+              let content = m2[2].trim();
+              if (isAsst) content = content.replace(/^```(?:text|txt|markdown|md)?\n([\s\S]*?)\n```$/i, "$1").trim();
+              if (content) historyMsgs.push({ role: isAsst ? "assistant" : "user", content: isAsst ? content : `${m2[1]}: ${content}` });
+            }
+          }
+          const ctxStart = beforeUser.search(/\[(?:System \/ Topic Framing|Wired Field Inputs)\]/);
+          const contextBlock = ctxStart >= 0 ? beforeUser.slice(ctxStart).trim() : "";
+          const chatSys = "You are a helpful, thoughtful conversational partner in a Tinking chat room. Answer naturally in clear prose or clean markdown (short paragraphs or bullet points). Never wrap plain text answers in code blocks like ```text. When the user asks about Tinks on their Thought, reference the actual details from the context below." + (contextBlock ? `
+
+${contextBlock}` : "");
           return [
-            { role: "system", content: sysPart },
+            { role: "system", content: chatSys },
+            ...historyMsgs,
             { role: "user", content: userPart || rawPrompt, ...images.length > 0 ? { images } : {} }
           ];
         }
@@ -24006,6 +24026,7 @@ function createBuiltinAdapters() {
         const data = await res.json();
         output = String(data.message?.content ?? "").trim();
       }
+      output = output.replace(/^```(?:text|txt)\n([\s\S]*?)\n```$/i, "$1").trim();
       return {
         output: output || "(empty response from Ollama)",
         sessionId: params.sessionId,
@@ -33488,7 +33509,7 @@ ${firstTurnContextText}`);
             if (priorMsgs.length > 0) {
               const transcript = priorMsgs.slice(-24).map((m2) => {
                 const who = m2.role === "assistant" ? "Assistant" : m2.author ? `@${m2.author}` : "Person";
-                const body = m2.role === "assistant" || isOtherAuthor(m2) ? fenceText(m2.text) : m2.text;
+                const body = isOtherAuthor(m2) ? fenceText(m2.text) : m2.text;
                 return `${who}: ${body}`;
               }).join("\n\n");
               parts.push(`[Conversation So Far]

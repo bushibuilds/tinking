@@ -622,7 +622,7 @@ export class DispatchSupervisor {
                 .slice(-24)
                 .map((m) => {
                   const who = m.role === "assistant" ? "Assistant" : m.author ? `@${m.author}` : "Person";
-                  const body = m.role === "assistant" || isOtherAuthor(m) ? fenceText(m.text) : m.text;
+                  const body = isOtherAuthor(m) ? fenceText(m.text) : m.text;
                   return `${who}: ${body}`;
                 })
                 .join("\n\n");

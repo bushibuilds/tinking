@@ -3973,7 +3973,8 @@ function renderChatCard(
 
         const mdEl = document.createElement("div");
         mdEl.className = "chat-md";
-        mdEl.innerHTML = renderChatMarkdown(msg.text);
+        const cleanMsgText = msg.text.trim().replace(/^```(?:text|txt)\n([\s\S]*?)\n```$/i, "$1");
+        mdEl.innerHTML = renderChatMarkdown(cleanMsgText);
         aEl.appendChild(mdEl);
 
         // Quiet hover-reveal actions
