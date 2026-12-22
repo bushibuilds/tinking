@@ -32082,7 +32082,6 @@ ${excerpts.join("\n\n")}` : {
         if (doc.cards.length > 400) {
           this.writeDoc(doc, false, false);
         } else {
-          resolveFieldOverlaps(doc);
           this.save(doc, false);
         }
         this.clearRedo(fieldName);

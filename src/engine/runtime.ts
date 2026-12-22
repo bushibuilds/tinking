@@ -6426,7 +6426,6 @@ export class FieldStore {
         if (doc.cards.length > 400) {
           this.writeDoc(doc, false, false);
         } else {
-          resolveFieldOverlaps(doc);
           this.save(doc, false);
         }
         // Results were written: a redo snapshot taken before them must not bring old ones back.
