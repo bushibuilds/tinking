@@ -23885,25 +23885,35 @@ function createBuiltinAdapters() {
     binaryPath: ollamaModels.length > 0 ? `${ollamaHost()}/v1` : null,
     defaultModel: ollamaModels[0]?.id || "nemotron-3.5-bolt:e4b",
     models: ollamaModels.length > 0 ? ollamaModels : [{ id: "nemotron-3.5-bolt:e4b", label: "nemotron-3.5-bolt:e4b" }],
-    efforts: [],
-    defaultEffort: null,
+    efforts: ["low", "high"],
+    defaultEffort: "low",
     media: { pictures: true, documents: false },
     async run(params) {
       if (!LOCAL_MACHINE) throw new Error("Ollama runs on your computer.");
       const t0 = Date.now();
       const images = (params.pictures ?? []).map((pic) => fs.readFileSync(pic.filePath).toString("base64"));
       const wantStream = Boolean(params.onStream);
-      const res = await fetch(`${ollamaHost()}/api/chat`, {
+      const wantThink = params.effort === "high";
+      const baseBody = {
+        model: params.model,
+        messages: [{ role: "user", content: params.prompt, ...images.length > 0 ? { images } : {} }],
+        stream: wantStream,
+        keep_alive: "30m"
+      };
+      let res = await fetch(`${ollamaHost()}/api/chat`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         signal: params.signal,
-        body: JSON.stringify({
-          model: params.model,
-          messages: [{ role: "user", content: params.prompt, ...images.length > 0 ? { images } : {} }],
-          stream: wantStream,
-          keep_alive: "30m"
-        })
+        body: JSON.stringify({ ...baseBody, think: wantThink })
       });
+      if (res.status === 400) {
+        res = await fetch(`${ollamaHost()}/api/chat`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          signal: params.signal,
+          body: JSON.stringify(baseBody)
+        });
+      }
       if (!res.ok) {
         const errText = await res.text().catch(() => "");
         throw new Error(`Ollama answered ${res.status}${errText ? `: ${errText.slice(0, 200)}` : ""}`);
@@ -25939,6 +25949,7 @@ function parseAnswer(reply, known = () => false) {
     text.push(raw);
   }
   close();
+  if (tinks.length === 0 && box) tinks.push({ text: box, box: null, lines: [] });
   return tinks.map((t) => ({ ...t, lines: t.lines.filter((l) => !/^\d+$/.test(l.ref) || +l.ref >= 1 && +l.ref <= tinks.length) }));
 }
 var MAX_DRAWINGS = 8;
@@ -28210,9 +28221,10 @@ function scopeWords(scope, n2, boxTitle2) {
   }
 }
 var ANSWER_IN_TINKS = "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n- Match the scale of what was asked. A greeting, short reply, direct answer, or single piece of writing is ONE plain card with no === box and no <svg> drawing.\n- One idea per card, in this Field's own voice and length. Put a line of --- between cards only when you have distinct ideas to separate.\n- Show what is better seen than read. When an idea is genuinely visual (a diagram, chart, scene, or before-and-after, never filler for a greeting or plain reply), a card can be more than words:\n  a drawing you make yourself: write the card as one <svg viewBox=...>...</svg> and it becomes a picture (plain shapes and a few words, no links, scripts or outside files; a caption may follow it);\n  a checklist (- [ ] lines), an equation (/math), code (/code lang), a place (/map lat, lon (Label));\n  a picture, video, page, post, song or paper from the web: its address alone on a line. Only an address shown to you here or one you found by searching in this run, never one from memory.\n  Where this Field speaks in pictures, answer in pictures. Words stay for what words say best.\n- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /ai) belongs only where the Field has them or the person asks; otherwise write notes.\n- Write only what the Field does not already say. Where a card shown here already says it, point to that card with a wire instead of saying it again.\n- To join a card to another, put a line under it: `<- id: why` draws a wire from that card into yours, `-> id: why` from yours to it. id is the id of a card shown here, or a number for the nth card of your reply.\n- `=== title` starts a box for the cards that follow.\n- Where a card stands says something, and so does its size. Left alone, your cards stand in a column to the right of the question. To place one, put a line under it: `@ right of id`, `@ below id`, `@ left of id` or `@ above id` (id as for wires, or `question` for the card that asked), or `@ x,y` for a spot in the numbers of the Layout below. Add `w 480` on the same line to set its width (`@ below id, w 480`; 160 to 900; a card is 248 wide unless you say). Cards in a row share one y, and leave 40 between cards. Use it the way a person arranging a board would: steps in a row left to right, a remark beside the card it is about, what belongs together close together, the main thing wider, a comparison side by side. Read the Layout first: follow the arrangement that is there, use the empty space, and never put a card on top of another.\nSay nothing about tools, folders, this format, or what you are about to do.";
-function orientationParagraph(doc, scope, sawCount, boxTitle2, inChat = false) {
+var LOCAL_ANSWER_IN_TINKS = 'Your reply is placed on the board as cards right beside the question:\n- Write the card text directly and naturally. A greeting, short reply, or direct answer is ONE plain card with no === box and no <svg> drawing.\n- When breaking down multiple distinct ideas, put a line of --- between cards (optionally headed by === Group Title when grouping 2 or more cards).\n- When asked to draw or diagram something visual, write a card as one clean <svg viewBox="0 0 320 200">...</svg> using simple shapes and short labels (no scripts, links, or external files).\n- Do not output @ coordinates, tool names, or commentary about formatting.';
+function orientationParagraph(doc, scope, sawCount, boxTitle2, inChat = false, localPrompt = false) {
   const name = headerText(doc.title || doc.name);
-  return `You are answering on a card on a Tinking Field named "${name}". You can see ${scopeWords(scope, sawCount, boxTitle2)}. ` + (inChat ? 'Your reply is shown on the card to a person, so answer directly. Do not talk about working directories, tools you lack, or "flow input".' : ANSWER_IN_TINKS);
+  return `You are answering on a card on a Tinking Field named "${name}". You can see ${scopeWords(scope, sawCount, boxTitle2)}. ` + (inChat ? 'Your reply is shown on the card to a person, so answer directly. Do not talk about working directories, tools you lack, or "flow input".' : localPrompt ? LOCAL_ANSWER_IN_TINKS : ANSWER_IN_TINKS);
 }
 function layoutSection(doc, asker, shownIds) {
   const r2 = (n2) => Math.round(n2 / 10) * 10, at = (x, y, w2, h2) => `${r2(x - asker.x)},${r2(y - asker.y)} ${r2(w2)}x${r2(h2)}`;
@@ -28528,7 +28540,7 @@ ${chatOutput}` : source.text;
     count: scopeMode === "none" ? 0 : includeScope ? sawCount + omitted : scopeEntries()
   };
   const sections = [];
-  sections.push(orientationParagraph(doc, scope, sawCount, scopeBox && boxName(scopeBox) !== "a box" ? scopeBox.title : void 0));
+  sections.push(orientationParagraph(doc, scope, sawCount, scopeBox && boxName(scopeBox) !== "a box" ? scopeBox.title : void 0, false, Boolean(opts.localPrompt)));
   sections.push(
     `## Task
 Role: /${role} (card: ${card.id}${parsed.targetHarness ? `, harness: ${parsed.targetHarness}` : ""}${loopIteration > 1 ? `, iteration ${loopIteration}` : ""})
@@ -28640,8 +28652,10 @@ ${blocks.join("\n\n")}`
   if (omitted > 0) {
     sections.push(`${omitted} more ${omitted === 1 ? "card" : "cards"} not shown.`);
   }
-  const layout = layoutSection(doc, card, [...trustedContext, ...untrustedNotes].filter((e) => !e.outputOnly).map((e) => e.sourceId));
-  if (layout) sections.push(layout);
+  if (!opts.localPrompt) {
+    const layout = layoutSection(doc, card, [...trustedContext, ...untrustedNotes].filter((e) => !e.outputOnly).map((e) => e.sourceId));
+    if (layout) sections.push(layout);
+  }
   const promptEnvelope = sections.join("\n\n");
   const untrustedReasons = [];
   if (ownTextMarked) untrustedReasons.push(MARKED_TINK_REASON);
@@ -33191,7 +33205,8 @@ var DispatchSupervisor = class {
           return { abort: true };
         }
         const flowInput = collectFlowInputForCard(doc, card.id);
-        const subgraph = compileSubgraph(doc, card.id, flowInput, 1);
+        const isLocalModel = resolved.harnessId === "ollama";
+        const subgraph = compileSubgraph(doc, card.id, flowInput, 1, { localPrompt: isLocalModel });
         const isChat = parsed.kind === "chat";
         const wiredOnlyText = formatWiredContextOnly(subgraph, false);
         const wiredContextText = isChat ? wiredOnlyText : formatWiredContextOnly(subgraph);
@@ -33241,7 +33256,7 @@ ${JSON.stringify(mediaKey(wiredMedia))}` : wiredOnlyText) : sha256(
         }
         let mediaForTurn = [];
         let promptText;
-        const fieldToolsNote = `[Field Interaction Tools]
+        const fieldToolsNote = isLocalModel ? "" : `[Field Interaction Tools]
 You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools (\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). Whenever the person asks you to add, map, build, arrange, wire, or attach items or images on the Field, actually place them on field "${job.fieldName}" using those tools (group related cards in Boxes; to arrange a whole Field use \`field_tidy\` with mode relayout and an \`order\`, and use \`field_add_link\` with direct image or web URLs to unfurl online images/cards onto the Field). Never overwrite or delete your own running Tink ("${job.cardId}"). What you place with these tools is already on the Field: do not repeat or describe it in your reply.` + (subgraph.scope && subgraph.scope.mode !== "field" ? ` You read only what is shown to you here; \`field_read\` shows the same.` : "");
         if (isChat) {
           const msgs = card.meta?.chatMessages ?? [];
@@ -33250,7 +33265,7 @@ You have live access to this Tinking Field (field: "${job.fieldName}") via the t
           if (!resumed) {
             const parts = [];
             if (orientation) parts.push(orientation);
-            parts.push(fieldToolsNote);
+            if (fieldToolsNote) parts.push(fieldToolsNote);
             if (parsed.body.trim()) {
               parts.push(`[System / Topic Framing]
 ${ownText(parsed.body.trim())}`);
@@ -33282,31 +33297,33 @@ ${userPrompt}`;
           const turns = parsed.turns && parsed.turns.length > 0 ? parsed.turns : [parsed.body || card.text];
           const latestPrompt = turns[turns.length - 1] ?? "";
           const instruction = card.meta?.ownFollowUp && card.meta.ownFollowUp === sha256(latestPrompt.trim()) ? latestPrompt : ownText(latestPrompt);
-          const howToAnswer = card.meta?.answerOnField ? "" : `${ANSWER_IN_TINKS}
+          const answerGuide = isLocalModel ? LOCAL_ANSWER_IN_TINKS : ANSWER_IN_TINKS;
+          const howToAnswer = card.meta?.answerOnField ? "" : `${answerGuide}
 
 `;
+          const toolsTail = fieldToolsNote ? `
+
+${fieldToolsNote}` : "";
           if (!resumed) {
             const priorTurns = turns.length > 1 ? `
 
 [Earlier Questions on This Tink]
 ${turns.slice(0, -1).map((t, idx) => `${idx + 1}. ${ownText(t)}`).join("\n")}` : "";
-            promptText = `${subgraph.promptEnvelope}${priorTurns}
-
-${fieldToolsNote}`;
+            promptText = `${subgraph.promptEnvelope}${priorTurns}${toolsTail}`;
             mediaForTurn = allMedia;
           } else if (ctxHash !== card.meta?.lastSentContextHash) {
             promptText = `[Updated wired inputs on the Field]
 ${wiredContextText}
 
-${howToAnswer}${fieldToolsNote}
+${howToAnswer}${fieldToolsNote ? `${fieldToolsNote}
 
-[Instruction]
+` : ""}[Instruction]
 ${instruction}`;
             mediaForTurn = allMedia;
           } else {
-            promptText = `${howToAnswer}${fieldToolsNote}
+            promptText = `${howToAnswer}${fieldToolsNote ? `${fieldToolsNote}
 
-[Instruction]
+` : ""}[Instruction]
 ${instruction}`;
           }
         }

@@ -1685,12 +1685,20 @@ export const ANSWER_IN_TINKS =
   "is there, use the empty space, and never put a card on top of another.\n" +
   "Say nothing about tools, folders, this format, or what you are about to do.";
 
+export const LOCAL_ANSWER_IN_TINKS =
+  "Your reply is placed on the board as cards right beside the question:\n" +
+  "- Write the card text directly and naturally. A greeting, short reply, or direct answer is ONE plain card with no === box and no <svg> drawing.\n" +
+  "- When breaking down multiple distinct ideas, put a line of --- between cards (optionally headed by === Group Title when grouping 2 or more cards).\n" +
+  "- When asked to draw or diagram something visual, write a card as one clean <svg viewBox=\"0 0 320 200\">...</svg> using simple shapes and short labels (no scripts, links, or external files).\n" +
+  "- Do not output @ coordinates, tool names, or commentary about formatting.";
+
 export function orientationParagraph(
   doc: FieldDocument,
   scope: CardScope,
   sawCount: number,
   boxTitle?: string,
   inChat = false,
+  localPrompt = false,
 ): string {
   const name = headerText(doc.title || doc.name);
   return (
@@ -1699,7 +1707,9 @@ export function orientationParagraph(
     (inChat
       ? "Your reply is shown on the card to a person, so answer directly. " +
         'Do not talk about working directories, tools you lack, or "flow input".'
-      : ANSWER_IN_TINKS)
+      : localPrompt
+        ? LOCAL_ANSWER_IN_TINKS
+        : ANSWER_IN_TINKS)
   );
 }
 
@@ -1736,7 +1746,7 @@ export function compileSubgraph(
   cardId: string,
   flowInput: unknown,
   loopIteration = 1,
-  opts: { includeScope?: boolean } = {},
+  opts: { includeScope?: boolean; localPrompt?: boolean } = {},
 ): AgentDispatchStep {
   const card = doc.cards.find((c) => c.id === cardId);
   if (!card) {
@@ -2083,7 +2093,7 @@ export function compileSubgraph(
   };
 
   const sections: string[] = [];
-  sections.push(orientationParagraph(doc, scope, sawCount, scopeBox && boxName(scopeBox) !== "a box" ? scopeBox.title : undefined));
+  sections.push(orientationParagraph(doc, scope, sawCount, scopeBox && boxName(scopeBox) !== "a box" ? scopeBox.title : undefined, false, Boolean(opts.localPrompt)));
   sections.push(
     `## Task\nRole: /${role} (card: ${card.id}${parsed.targetHarness ? `, harness: ${parsed.targetHarness}` : ""}${loopIteration > 1 ? `, iteration ${loopIteration}` : ""})\n\n${instruction}`,
   );
@@ -2189,8 +2199,10 @@ export function compileSubgraph(
   }
 
   // Where the cards it reads are, so its answer can be arranged among them (answer.ts, the @ mark).
-  const layout = layoutSection(doc, card, [...trustedContext, ...untrustedNotes].filter((e) => !e.outputOnly).map((e) => e.sourceId));
-  if (layout) sections.push(layout);
+  if (!opts.localPrompt) {
+    const layout = layoutSection(doc, card, [...trustedContext, ...untrustedNotes].filter((e) => !e.outputOnly).map((e) => e.sourceId));
+    if (layout) sections.push(layout);
+  }
 
   const promptEnvelope = sections.join("\n\n");
 

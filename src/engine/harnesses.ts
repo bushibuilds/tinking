@@ -774,25 +774,36 @@ function createBuiltinAdapters(): HarnessAdapter[] {
     binaryPath: ollamaModels.length > 0 ? `${ollamaHost()}/v1` : null,
     defaultModel: ollamaModels[0]?.id || "nemotron-3.5-bolt:e4b",
     models: ollamaModels.length > 0 ? ollamaModels : [{ id: "nemotron-3.5-bolt:e4b", label: "nemotron-3.5-bolt:e4b" }],
-    efforts: [],
-    defaultEffort: null,
+    efforts: ["low", "high"],
+    defaultEffort: "low",
     media: { pictures: true, documents: false },
     async run(params: HarnessRunParams): Promise<HarnessRunResult> {
       if (!LOCAL_MACHINE) throw new Error("Ollama runs on your computer.");
       const t0 = Date.now();
       const images = (params.pictures ?? []).map((pic) => fs.readFileSync(pic.filePath).toString("base64"));
       const wantStream = Boolean(params.onStream);
-      const res = await fetch(`${ollamaHost()}/api/chat`, {
+      const wantThink = params.effort === "high";
+      const baseBody = {
+        model: params.model,
+        messages: [{ role: "user", content: params.prompt, ...(images.length > 0 ? { images } : {}) }],
+        stream: wantStream,
+        keep_alive: "30m",
+      };
+      let res = await fetch(`${ollamaHost()}/api/chat`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         signal: params.signal,
-        body: JSON.stringify({
-          model: params.model,
-          messages: [{ role: "user", content: params.prompt, ...(images.length > 0 ? { images } : {}) }],
-          stream: wantStream,
-          keep_alive: "30m",
-        }),
+        body: JSON.stringify({ ...baseBody, think: wantThink }),
       });
+      if (res.status === 400) {
+        // Older or non-thinking Ollama models may reject the `think` parameter: retry without it.
+        res = await fetch(`${ollamaHost()}/api/chat`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          signal: params.signal,
+          body: JSON.stringify(baseBody),
+        });
+      }
       if (!res.ok) {
         const errText = await res.text().catch(() => "");
         throw new Error(`Ollama answered ${res.status}${errText ? `: ${errText.slice(0, 200)}` : ""}`);

@@ -24,6 +24,7 @@ import {
   LIVE_JOBS,
   liveJobKey,
   ANSWER_IN_TINKS,
+  LOCAL_ANSWER_IN_TINKS,
   orientationParagraph,
   RAN_MARKED_TINK,
   strongestOrigin,
@@ -499,7 +500,8 @@ export class DispatchSupervisor {
         }
 
         const flowInput = collectFlowInputForCard(doc, card.id);
-        const subgraph = compileSubgraph(doc, card.id, flowInput, 1);
+        const isLocalModel = resolved.harnessId === "ollama";
+        const subgraph = compileSubgraph(doc, card.id, flowInput, 1, { localPrompt: isLocalModel });
         const isChat = parsed.kind === "chat";
         // Chat: implicit scope (box/field) is read on the first turn only; later turns keep
         // today's behaviour and resend only what is wired when it changes.
@@ -573,15 +575,16 @@ export class DispatchSupervisor {
         // context changed on a resumed one (chat: only what is wired), none otherwise.
         let mediaForTurn: typeof allMedia = [];
         let promptText: string;
-        const fieldToolsNote =
-          `[Field Interaction Tools]\n` +
-          `You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools ` +
-          `(\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). ` +
-          `Whenever the person asks you to add, map, build, arrange, wire, or attach items or images on the Field, ` +
-          `actually place them on field "${job.fieldName}" using those tools (group related cards in Boxes; to arrange a whole Field use \`field_tidy\` with mode relayout and an \`order\`, ` +
-          `and use \`field_add_link\` with direct image or web URLs to unfurl online images/cards onto the Field). ` +
-          `Never overwrite or delete your own running Tink ("${job.cardId}"). What you place with these tools is already on the Field: do not repeat or describe it in your reply.` +
-          (subgraph.scope && subgraph.scope.mode !== "field" ? ` You read only what is shown to you here; \`field_read\` shows the same.` : "");
+        const fieldToolsNote = isLocalModel
+          ? ""
+          : `[Field Interaction Tools]\n` +
+            `You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools ` +
+            `(\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). ` +
+            `Whenever the person asks you to add, map, build, arrange, wire, or attach items or images on the Field, ` +
+            `actually place them on field "${job.fieldName}" using those tools (group related cards in Boxes; to arrange a whole Field use \`field_tidy\` with mode relayout and an \`order\`, ` +
+            `and use \`field_add_link\` with direct image or web URLs to unfurl online images/cards onto the Field). ` +
+            `Never overwrite or delete your own running Tink ("${job.cardId}"). What you place with these tools is already on the Field: do not repeat or describe it in your reply.` +
+            (subgraph.scope && subgraph.scope.mode !== "field" ? ` You read only what is shown to you here; \`field_read\` shows the same.` : "");
 
         if (isChat) {
           const msgs = card.meta?.chatMessages ?? [];
@@ -593,7 +596,7 @@ export class DispatchSupervisor {
           if (!resumed) {
             const parts: string[] = [];
             if (orientation) parts.push(orientation);
-            parts.push(fieldToolsNote);
+            if (fieldToolsNote) parts.push(fieldToolsNote);
             if (parsed.body.trim()) {
               parts.push(`[System / Topic Framing]\n${ownText(parsed.body.trim())}`);
             }
@@ -626,19 +629,21 @@ export class DispatchSupervisor {
           // The follow-up the person typed for this turn is theirs: the task, as their words.
           const instruction = card.meta?.ownFollowUp && card.meta.ownFollowUp === sha256(latestPrompt.trim()) ? latestPrompt : ownText(latestPrompt);
           // A session begun before answers went on the Field is told once how to answer now.
-          const howToAnswer = card.meta?.answerOnField ? "" : `${ANSWER_IN_TINKS}\n\n`;
+          const answerGuide = isLocalModel ? LOCAL_ANSWER_IN_TINKS : ANSWER_IN_TINKS;
+          const howToAnswer = card.meta?.answerOnField ? "" : `${answerGuide}\n\n`;
+          const toolsTail = fieldToolsNote ? `\n\n${fieldToolsNote}` : "";
 
           if (!resumed) {
             const priorTurns = turns.length > 1
               ? `\n\n[Earlier Questions on This Tink]\n${turns.slice(0, -1).map((t, idx) => `${idx + 1}. ${ownText(t)}`).join("\n")}`
               : "";
-            promptText = `${subgraph.promptEnvelope}${priorTurns}\n\n${fieldToolsNote}`;
+            promptText = `${subgraph.promptEnvelope}${priorTurns}${toolsTail}`;
             mediaForTurn = allMedia;
           } else if (ctxHash !== card.meta?.lastSentContextHash) {
-            promptText = `[Updated wired inputs on the Field]\n${wiredContextText}\n\n${howToAnswer}${fieldToolsNote}\n\n[Instruction]\n${instruction}`;
+            promptText = `[Updated wired inputs on the Field]\n${wiredContextText}\n\n${howToAnswer}${fieldToolsNote ? `${fieldToolsNote}\n\n` : ""}[Instruction]\n${instruction}`;
             mediaForTurn = allMedia;
           } else {
-            promptText = `${howToAnswer}${fieldToolsNote}\n\n[Instruction]\n${instruction}`;
+            promptText = `${howToAnswer}${fieldToolsNote ? `${fieldToolsNote}\n\n` : ""}[Instruction]\n${instruction}`;
           }
         }
 

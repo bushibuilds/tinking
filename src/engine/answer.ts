@@ -94,6 +94,7 @@ export function parseAnswer(reply: string, known: (id: string) => boolean = () =
     text.push(raw);
   }
   close();
+  if (tinks.length === 0 && box) tinks.push({ text: box, box: null, lines: [] });
   return tinks.map((t) => ({ ...t, lines: t.lines.filter((l) => !/^\d+$/.test(l.ref) || (+l.ref >= 1 && +l.ref <= tinks.length)) }));
 }
 
