@@ -1366,10 +1366,18 @@ const renderHandlers: RenderHandlers = {
     renderAll();
   },
   onFocusTermSubmit(card, command) {
-    if (__SITE__) return openInstallDialog();
+    if (__SITE__ && !(LIVE && !isMember())) return openInstallDialog();
+    const prevText = card.text;
     const nextText = `/sh ${command}`;
     card.text = nextText;
     renderAll();
+    if (__SITE__ && LIVE) {
+      void transport
+        .sync(withClientRev(based({ action: "put_card", field: currentField, card: { id: card.id, text: nextText } }, prevText)))
+        .then(() => transport.sync({ action: "run_card", field: currentField, cardId: card.id }))
+        .catch((e) => showToast(plainError(e)));
+      return;
+    }
     void transport
       .sync({
         action: "put_card",
@@ -8805,7 +8813,10 @@ searchBox.querySelector(".srch-cancel")!.addEventListener("click", closeSearch);
 if (!(__SITE__ && viewing)) {
   const proposal = (id: string) => !(__SITE__ && LIVE && liveInfo.role === "collab") && ["proposal", "changed_since_adopted"].includes(snapshot.cardTrust[id] ?? "");
   const runCard = (id: string) => {
-    if (__SITE__ && needsComputer(id)) return openInstallDialog();
+    if (__SITE__ && needsComputer(id)) {
+      if (LIVE && !isMember()) return renderHandlers.onRunCard(id);
+      return openInstallDialog();
+    }
     void transport.run(currentField, id).catch((e) => showToast(String(e)));
   };
   const put = (card: Partial<Card> & { text: string }, say: string) =>
