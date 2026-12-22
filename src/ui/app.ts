@@ -4107,6 +4107,9 @@ function inkDown(e: PointerEvent, finger: boolean): boolean {
   return true;
 }
 
+const hitsBox = (r: InkRect, m: InkRect) =>
+  r.x < m.x + m.w && r.x + r.w > m.x && r.y < m.y + m.h && r.y + r.h > m.y;
+
 function inkMove(d: Extract<DragState, { kind: "ink" }>, e: PointerEvent): void {
   if (!d.moved && Math.hypot(e.clientX - d.cx, e.clientY - d.cy) < 6) return;
   d.moved = true;
@@ -4118,7 +4121,14 @@ function inkMove(d: Extract<DragState, { kind: "ink" }>, e: PointerEvent): void 
   }
   const pt = screenToWorld(e.clientX, e.clientY), dx = pt.x - d.sx, dy = pt.y - d.sy;
   if (d.mode === "box") {
-    d.now = { x: Math.min(pt.x, d.sx), y: Math.min(pt.y, d.sy), w: Math.abs(dx), h: Math.abs(dy) };
+    const m = { x: Math.min(pt.x, d.sx), y: Math.min(pt.y, d.sy), w: Math.abs(dx), h: Math.abs(dy) };
+    d.now = m;
+    for (const c of spatialIndex.cardById.values()) {
+      const el = getMountedCardEl(c.id);
+      if (!el) continue;
+      const hit = hitsBox({ x: c.x, y: c.y, w: c.w, h: measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H }, m);
+      el.classList.toggle("selected", hit || (d.shift && selectedCardIds.has(c.id)));
+    }
     return renderFieldInkNow();
   }
   const next = d.mode === "move" ? inkMoved(d.orig, dx, dy) : inkMoved(d.orig, 0, 0, d.b!, d.mode, growth(d.b!, d.mode, pt.x, pt.y));
@@ -4152,9 +4162,8 @@ function inkUp(d: Extract<DragState, { kind: "ink" }>): void {
     const m = d.now;
     if (!d.shift) (selectedInk.clear(), selectedCardIds.clear());
     if (m && d.moved) {
-      const inBox = (r: InkRect) => r.x >= m.x && r.y >= m.y && r.x + r.w <= m.x + m.w && r.y + r.h <= m.y + m.h;
-      for (const x of all) if (inBox(inkBounds([x])!)) for (const id of groupOf(all, x)) selectedInk.add(id);
-      for (const c of spatialIndex.cardById.values()) if (inBox({ x: c.x, y: c.y, w: c.w, h: measuredCardHeights.get(c.id) || c.h })) selectedCardIds.add(c.id);
+      for (const x of all) if (hitsBox(inkBounds([x])!, m)) for (const id of groupOf(all, x)) selectedInk.add(id);
+      for (const c of spatialIndex.cardById.values()) if (hitsBox({ x: c.x, y: c.y, w: c.w, h: measuredCardHeights.get(c.id) || c.h || DEFAULT_CARD_H }, m)) selectedCardIds.add(c.id);
     }
   } else if (d.moved) {
     putInk(selInk());
