@@ -1523,9 +1523,7 @@ const renderHandlers: RenderHandlers = {
     }
     if (__SITE__ && LIVE && !liveInfo.role) return;
     const prevMsgs = card.meta?.chatMessages ?? [];
-    const otherPeople = prevMsgs.some((m) => m.role === "user" && m.author && (!LIVE || m.author !== LIVE.h));
-    const sharedChat = Boolean(__SITE__ && LIVE && (liveInfo.visibility !== "private" || isMember() || otherPeople));
-    const effAiMode: "auto" | "mention" = opts?.chatAiMode ?? card.meta?.chatAiMode ?? (sharedChat ? "mention" : "auto");
+    const effAiMode: "auto" | "mention" = opts?.chatAiMode ?? card.meta?.chatAiMode ?? "auto";
     const mentionAi = /(?:^|\s)@ai\b/i.test(clean);
     const canAskAi = !__SITE__ || (Boolean(LIVE) && liveInfo.role !== "collab");
     const wantAi = canAskAi && !opts?.chatAiMode && Boolean(opts?.askAi ?? (effAiMode === "auto" ? Boolean(clean) : mentionAi));

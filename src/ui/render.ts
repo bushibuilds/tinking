@@ -3730,8 +3730,7 @@ function renderChatCard(
 
   const chatScope = liveScope(card, state.spatialIndex);
   const otherPeopleInChat = messages.some((m) => m.role === "user" && m.author && (!LIVE || m.author !== LIVE.h));
-  const sharedChat = Boolean(__SITE__ && LIVE && (liveInfo.visibility !== "private" || isMember() || otherPeopleInChat));
-  const effAiMode: "auto" | "mention" = card.meta?.chatAiMode ?? (sharedChat ? "mention" : "auto");
+  const effAiMode: "auto" | "mention" = card.meta?.chatAiMode ?? "auto";
   const isOwnerHere = !(__SITE__ && LIVE && isMember());
 
   // 1. Clean Single-Row Room Header (draggable handle)
