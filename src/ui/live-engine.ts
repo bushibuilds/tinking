@@ -232,6 +232,8 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       visibility?: Visibility;
       runner?: { name: string; since: number } | null;
       runs?: Record<string, { s: string; name?: string }>;
+      tinkId?: string;
+      text?: string;
       cards?: Record<string, unknown>;
       h?: unknown[][];
       g?: unknown[];
@@ -299,7 +301,15 @@ export function createLiveEngine(t: LiveTarget): LocalEngine {
       // The owner's runner (src/cli/runner.ts): which computer is connected, and the runs asked for.
       liveInfo.runner = m.runner && typeof m.runner.name === "string" ? m.runner : null;
       liveInfo.runs = m.runs && typeof m.runs === "object" ? m.runs : {};
+      for (const k of Object.keys(liveInfo.streams)) {
+        if (liveInfo.runs[k]?.s !== "running") delete liveInfo.streams[k];
+      }
       liveInfo.onChange?.();
+    } else if (m.t === "stream") {
+      if (typeof m.tinkId === "string" && typeof m.text === "string") {
+        liveInfo.streams[m.tinkId] = m.text.slice(0, 2000);
+        liveInfo.onChange?.();
+      }
     } else if (m.t === "held") {
       // Moderation: the Tinks the service holds, and its line for each (the whole list each time).
       const held: Record<string, string> = {};

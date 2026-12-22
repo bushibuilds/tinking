@@ -34,6 +34,7 @@ import { FieldStore } from "../engine/runtime.js";
 import { execShellCommand } from "../engine/runtime.js";
 import { DispatchSupervisor } from "../engine/supervisor.js";
 import { parseCard } from "../engine/parser.js";
+import { safeDrawing } from "../engine/answer.js";
 import { sha256 } from "../engine/hash.js";
 import { decideRun, FIELD_ID_RE, fieldKey, RUNNER_HARNESSES, shellInputOf, textBase, trustShown, type RunnerKind, type RunnerPendingInfo, type RunnerTrust, type RunnerYesList } from "../engine/runner-gate.js";
 import { getHarnessCatalog } from "../engine/harnesses.js";
@@ -509,14 +510,30 @@ export function outOf(card: Card): RunOut {
 }
 
 /** What a run added to the copy here (an answer's Tinks, boxes and wires): new ids only, plain fields only. */
-export function addsOf(before: FieldDocument, after: FieldDocument): RunAdds {
+export function addsOf(before: FieldDocument, after: FieldDocument, storeDir?: string): RunAdds {
   const had = new Set([...before.cards.map((c) => c.id), ...before.boxes.map((b) => b.id), ...before.wires.map((w) => w.id)]);
-  const cards = after.cards.filter((c) => !had.has(c.id)).slice(0, RUNNER_LIMITS.adds).map((c) => ({
-    id: c.id,
-    // A drawing became a file here; files are not carried, so its Tink says so instead.
-    text: String(cut(c.text.replace(/\[\[file:assets\/[^\]]*\]\]/g, RUNNER_SAY.drawing))),
-    x: c.x, y: c.y, w: c.w, h: c.h, color: c.color, boxId: c.boxId,
-  }));
+  const cards = after.cards.filter((c) => !had.has(c.id)).slice(0, RUNNER_LIMITS.adds).map((c) => {
+    const text = String(cut(c.text.replace(/\[\[file:assets\/([^\]]*)\]\]/g, (_m, assetId: string) => {
+      if (storeDir && /^[A-Za-z0-9_.-]+$/.test(assetId)) {
+        try {
+          const p = path.join(storeDir, "assets", assetId);
+          if (fs.existsSync(p)) {
+            const raw = fs.readFileSync(p, "utf8").trim();
+            if (/^<svg\b/i.test(raw) && raw.length <= 10_500) {
+              const clean = safeDrawing(raw);
+              if (clean && c.text.length + clean.length <= 11_500) return clean;
+            }
+          }
+        } catch {}
+      }
+      return RUNNER_SAY.drawing;
+    })));
+    return {
+      id: c.id,
+      text,
+      x: c.x, y: c.y, w: c.w, h: c.h, color: c.color, boxId: c.boxId,
+    };
+  });
   const boxes = after.boxes.filter((b) => !had.has(b.id)).slice(0, RUNNER_LIMITS.adds).map((b) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color }));
   const wires = after.wires.filter((w) => !had.has(w.id)).slice(0, RUNNER_LIMITS.adds).map((w) => ({ id: w.id, fromId: w.fromId, toId: w.toId, kind: w.kind, label: w.label }));
   return { cards, boxes, wires };
@@ -540,7 +557,14 @@ function runFolder(dataDir: string, field: string, tinkId: string): string {
  * copy is marked as another's (runnerCopy). Unfenced (a run by trust): the Field as it is, with its real
  * authors, so the AI Tink runs as it would in the local app (the engine's own rules on untrusted text).
  */
-export async function runTink(dataDir: string, field: string, doc: FieldDocument, tinkId: string, shellInput?: string, { fenced = true }: { fenced?: boolean } = {}): Promise<{ out: RunOut; adds: RunAdds }> {
+export async function runTink(
+  dataDir: string,
+  field: string,
+  doc: FieldDocument,
+  tinkId: string,
+  shellInput?: string,
+  { fenced = true, onStream }: { fenced?: boolean; onStream?: (partialText: string) => void } = {},
+): Promise<{ out: RunOut; adds: RunAdds }> {
   const card = doc.cards.find((c) => c.id === tinkId)!;
   const parsed = parseCard(card.text);
   const cwd = runFolder(dataDir, field, tinkId);
@@ -571,12 +595,15 @@ export async function runTink(dataDir: string, field: string, doc: FieldDocument
   fs.writeFileSync(path.join(storeDir, "fields", `${field}.field.json`), JSON.stringify(copy), { mode: 0o600 });
   const store = new FieldStore(storeDir);
   const before = store.load(field);
-  const sup = new DispatchSupervisor(store, { defaultCwd: cwd });
+  const sup = new DispatchSupervisor(store, {
+    defaultCwd: cwd,
+    ...(onStream ? { onStream: (_f, _id, partial) => onStream(partial) } : {}),
+  });
   await sup.enqueue(field, tinkId, { origin: "manual", cwd });
   await sup.waitForIdle(field);
   const after = store.loadReadOnly(field);
   const done = after.cards.find((c) => c.id === tinkId) ?? card;
-  return { out: outOf(done), adds: addsOf(before, after) };
+  return { out: outOf(done), adds: addsOf(before, after, storeDir) };
 }
 
 /** Who everything but the approved Tink is written by on the runner's copy: not the owner, so untrusted. */
@@ -589,6 +616,26 @@ export const SERVICE_AUTHOR = "agent:tinking-service";
  * approved Tink keeps its text and author and nothing else of what the service stored on it (no session,
  * no chat, no attachments). Paused, with its outgoing wires taken off: nothing after it runs here.
  */
+/** Only the target Tink's safe conversational state (chat turns or follow-up marker), never sessions or attachments. */
+function targetMeta(c: Card): Card["meta"] {
+  const m: NonNullable<Card["meta"]> = {};
+  if (parseCard(c.text).kind === "chat" && Array.isArray(c.meta?.chatMessages)) {
+    m.chatMessages = c.meta.chatMessages
+      .filter((msg) => msg && (msg.role === "user" || msg.role === "assistant") && typeof msg.text === "string")
+      .slice(-60)
+      .map((msg) => ({
+        id: typeof msg.id === "string" ? msg.id.slice(0, 64) : "",
+        role: msg.role,
+        text: msg.text.slice(0, 12_000),
+        createdAt: typeof msg.createdAt === "string" ? msg.createdAt.slice(0, 40) : "",
+      }));
+  }
+  if (typeof c.meta?.ownFollowUp === "string" && c.meta.ownFollowUp.length <= 128) {
+    m.ownFollowUp = c.meta.ownFollowUp;
+  }
+  return m;
+}
+
 export function runnerCopy(doc: FieldDocument, field: string, tinkId: string): FieldDocument {
   const other = <T extends { author?: unknown }>(x: T): T => ({ ...x, author: SERVICE_AUTHOR });
   return {
@@ -597,7 +644,7 @@ export function runnerCopy(doc: FieldDocument, field: string, tinkId: string): F
     autoDispatchPaused: true,
     cards: doc.cards.map((c) =>
       c.id === tinkId
-        ? { ...c, meta: {} as Card["meta"], status: "idle" as Card["status"], lastOutput: null, lastError: null }
+        ? { ...c, meta: targetMeta(c), status: "idle" as Card["status"], lastOutput: null, lastError: null }
         : { ...other(c), adoptedHash: null, meta: { ...(c.meta ?? {}), textOrigin: "model" } as Card["meta"] },
     ),
     boxes: doc.boxes.map((b) => ({ ...other(b), titleOrigin: "model" }) as typeof b),
@@ -614,7 +661,7 @@ export function trustedCopy(doc: FieldDocument, field: string, tinkId: string): 
     ...doc,
     name: field,
     autoDispatchPaused: true,
-    cards: doc.cards.map((c) => (c.id === tinkId ? { ...c, meta: {} as Card["meta"], status: "idle" as Card["status"], lastOutput: null, lastError: null } : c)),
+    cards: doc.cards.map((c) => (c.id === tinkId ? { ...c, meta: targetMeta(c), status: "idle" as Card["status"], lastOutput: null, lastError: null } : c)),
     wires: doc.wires.filter((w) => w.fromId !== tinkId),
   };
 }
@@ -785,8 +832,17 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     });
     log(`${c.field}/${a.tinkId}: running${decision.grant === "trust" ? " (without asking: trusted)" : ""}`);
     const beat = setInterval(() => send(c, { t: "beat", tinkId: a.tinkId }), RUNNER_LIMITS.beatMs);
+    let lastStreamAt = 0;
     try {
-      const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input, { fenced: fencedFor(decision.grant) });
+      const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input, {
+        fenced: fencedFor(decision.grant),
+        onStream: (partial) => {
+          const nowMs = Date.now();
+          if (nowMs - lastStreamAt < 180) return;
+          lastStreamAt = nowMs;
+          send(c, { t: "stream", tinkId: a.tinkId, text: partial.slice(0, 2000) });
+        },
+      });
       logged(out.status);
       let msg = JSON.stringify({ t: "done", tinkId: a.tinkId, out, adds });
       if (Buffer.byteLength(msg) > RUNNER_LIMITS.messageBytes) {

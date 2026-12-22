@@ -14,6 +14,7 @@ import {
   WIRE_KINDS,
 } from "../constants.js";
 import { cleanProvenance, cleanTextStyle, isDarkBackdrop, nextBoxBorder, parseButton, parseFieldBackdrop } from "../types.js";
+import { appendAgentFollowUp } from "../engine/parser.js";
 import type {
   AttachmentItem,
   Box,
@@ -1469,7 +1470,21 @@ const renderHandlers: RenderHandlers = {
       .catch((e) => showToast(String(e)));
   },
   onFollowUp(cardId: string, followUp: string) {
-    if (__SITE__) return openInstallDialog();
+    if (__SITE__) {
+      if (!LIVE || isMember()) return openInstallDialog();
+      const card = spatialIndex.cardById.get(cardId);
+      const clean = followUp.trim();
+      if (!card || !clean) return;
+      const base = card.text;
+      const nextText = appendAgentFollowUp(base, clean);
+      card.text = nextText;
+      renderAll();
+      void transport
+        .sync(withClientRev(based({ action: "put_card", field: currentField, card: { id: cardId, text: nextText } }, base)))
+        .then(() => transport.sync({ action: "run_card", field: currentField, cardId }))
+        .catch((e) => showToast(plainError(e)));
+      return;
+    }
     void transport
       .sync({ action: "follow_up", field: currentField, cardId, followUp })
       .catch((e) => showToast(String(e)));
@@ -1488,7 +1503,24 @@ const renderHandlers: RenderHandlers = {
       .catch((e) => showToast(String(e)));
   },
   onChatSend(cardId, message) {
-    if (__SITE__) return openInstallDialog();
+    if (__SITE__) {
+      if (!LIVE || isMember()) return openInstallDialog();
+      const card = spatialIndex.cardById.get(cardId);
+      const clean = message.trim();
+      if (!card || !clean) return;
+      const prevMsgs = card.meta?.chatMessages ?? [];
+      const nextMsgs = [
+        ...prevMsgs,
+        { id: `msg_${Date.now().toString(36)}`, role: "user" as const, text: clean, createdAt: new Date().toISOString() },
+      ];
+      card.meta = { ...(card.meta ?? {}), chatMessages: nextMsgs };
+      renderAll();
+      void transport
+        .sync(withClientRev({ action: "put_card", field: currentField, card: { id: cardId, text: card.text, meta: { ...(card.meta ?? {}), chatMessages: nextMsgs } } }))
+        .then(() => transport.sync({ action: "run_card", field: currentField, cardId }))
+        .catch((e) => showToast(plainError(e)));
+      return;
+    }
     void transport
       .sync({ action: "chat_send", field: currentField, cardId, message })
       .catch((e) => showToast(String(e)));

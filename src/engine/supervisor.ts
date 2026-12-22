@@ -135,6 +135,7 @@ export function collectFlowInputForCard(doc: FieldDocument, cardId: string): unk
 export class DispatchSupervisor {
   private readonly store: FieldStore;
   private readonly onUpdate?: (fieldName: string) => void;
+  private readonly onStream?: (fieldName: string, cardId: string, partialText: string) => void;
   private readonly defaultCwd: string;
 
   private readonly queues = new Map<string, QueuedJob[]>();
@@ -148,10 +149,15 @@ export class DispatchSupervisor {
 
   constructor(
     store: FieldStore,
-    opts?: { onUpdate?: (fieldName: string) => void; defaultCwd?: string },
+    opts?: {
+      onUpdate?: (fieldName: string) => void;
+      onStream?: (fieldName: string, cardId: string, partialText: string) => void;
+      defaultCwd?: string;
+    },
   ) {
     this.store = store;
     this.onUpdate = opts?.onUpdate;
+    this.onStream = opts?.onStream;
     this.defaultCwd = opts?.defaultCwd ?? hostCwd();
     // Run folders of PDF copies left by a process that died mid-run, and run-sight files a week old.
     if (LOCAL_MACHINE) {
@@ -533,12 +539,15 @@ export class DispatchSupervisor {
         let resumed: boolean;
         let turn: number;
 
+        const stateless = resolved.harnessId === "ollama";
+
         if (isEphemeralCron) {
           sessionId = randomUUID();
           resumed = false;
           turn = 1;
         } else if (isChat) {
           const hasValidSession =
+            !stateless &&
             isSafeSessionId(card.meta?.sessionId) &&
             (!card.meta?.sessionHarness ||
               card.meta.sessionHarness === resolved.harnessId);
@@ -547,6 +556,7 @@ export class DispatchSupervisor {
           resumed = prevTurns > 0;
           turn = prevTurns + 1;
         } else if (
+          stateless ||
           !isSafeSessionId(card.meta?.sessionId) ||
           card.meta?.sessionHarness !== resolved.harnessId
         ) {
@@ -590,6 +600,14 @@ export class DispatchSupervisor {
             if (hasFirstTurnContext) {
               parts.push(`[Wired Field Inputs]\n${firstTurnContextText}`);
             }
+            const priorMsgs = lastUser ? msgs.slice(0, msgs.lastIndexOf(lastUser)) : msgs;
+            if (priorMsgs.length > 0) {
+              const transcript = priorMsgs
+                .slice(-24)
+                .map((m) => `${m.role === "user" ? "Person" : "Assistant"}: ${m.role === "user" ? m.text : fenceText(m.text)}`)
+                .join("\n\n");
+              parts.push(`[Conversation So Far]\n${transcript}`);
+            }
             parts.push(`[User Message]\n${userPrompt}`);
             promptText = parts.join("\n\n");
             mediaForTurn = allMedia;
@@ -611,7 +629,10 @@ export class DispatchSupervisor {
           const howToAnswer = card.meta?.answerOnField ? "" : `${ANSWER_IN_TINKS}\n\n`;
 
           if (!resumed) {
-            promptText = `${subgraph.promptEnvelope}\n\n${fieldToolsNote}`;
+            const priorTurns = turns.length > 1
+              ? `\n\n[Earlier Questions on This Tink]\n${turns.slice(0, -1).map((t, idx) => `${idx + 1}. ${ownText(t)}`).join("\n")}`
+              : "";
+            promptText = `${subgraph.promptEnvelope}${priorTurns}\n\n${fieldToolsNote}`;
             mediaForTurn = allMedia;
           } else if (ctxHash !== card.meta?.lastSentContextHash) {
             promptText = `[Updated wired inputs on the Field]\n${wiredContextText}\n\n${howToAnswer}${fieldToolsNote}\n\n[Instruction]\n${instruction}`;
@@ -765,6 +786,7 @@ export class DispatchSupervisor {
         ...(prep.scoped ? { scoped: true } : {}),
         ...(prep.sawCommandOutput ? { sawCommandOutput: true } : {}),
         ...(runId ? { runId } : {}),
+        ...(this.onStream ? { onStream: (partialText: string) => this.onStream?.(job.fieldName, job.cardId, partialText) } : {}),
       });
 
       if (activeJob.canceled) return;

@@ -49,6 +49,8 @@ export interface HarnessRunParams {
   sawCommandOutput?: boolean;
   /** This run's own id: its Field tools are given it (--run) to tell the run what they show it (run-sight.ts). */
   runId?: string;
+  /** Optional callback invoked with partial output text while a streaming harness generates tokens. */
+  onStream?: (partialText: string) => void;
 }
 
 export interface HarnessRunResult {
@@ -778,31 +780,72 @@ function createBuiltinAdapters(): HarnessAdapter[] {
     async run(params: HarnessRunParams): Promise<HarnessRunResult> {
       if (!LOCAL_MACHINE) throw new Error("Ollama runs on your computer.");
       const t0 = Date.now();
-      const content: unknown = params.pictures && params.pictures.length > 0
-        ? [
-            { type: "text", text: params.prompt },
-            ...params.pictures.map((pic) => ({
-              type: "image_url",
-              image_url: { url: `data:${pic.mimeType};base64,${fs.readFileSync(pic.filePath).toString("base64")}` },
-            })),
-          ]
-        : params.prompt;
-      const res = await fetch(`${ollamaHost()}/v1/chat/completions`, {
+      const images = (params.pictures ?? []).map((pic) => fs.readFileSync(pic.filePath).toString("base64"));
+      const wantStream = Boolean(params.onStream);
+      const res = await fetch(`${ollamaHost()}/api/chat`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         signal: params.signal,
         body: JSON.stringify({
           model: params.model,
-          messages: [{ role: "user", content }],
-          stream: false,
+          messages: [{ role: "user", content: params.prompt, ...(images.length > 0 ? { images } : {}) }],
+          stream: wantStream,
+          keep_alive: "30m",
         }),
       });
       if (!res.ok) {
         const errText = await res.text().catch(() => "");
         throw new Error(`Ollama answered ${res.status}${errText ? `: ${errText.slice(0, 200)}` : ""}`);
       }
-      const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-      const output = String(data.choices?.[0]?.message?.content ?? "").trim();
+      let output = "";
+      if (wantStream && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        let thinking = "";
+        let lastEmit = 0;
+        const emit = (force = false) => {
+          const now = Date.now();
+          if (!force && now - lastEmit < 150) return;
+          lastEmit = now;
+          const preview = output.trim() || (thinking ? "Thinking…" : "");
+          if (preview) params.onStream?.(preview);
+        };
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let nl: number;
+          while ((nl = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (!line) continue;
+            try {
+              const chunk = JSON.parse(line) as { message?: { content?: string; thinking?: string } };
+              if (typeof chunk.message?.content === "string" && chunk.message.content) {
+                output += chunk.message.content;
+                emit();
+              } else if (typeof chunk.message?.thinking === "string" && chunk.message.thinking) {
+                thinking += chunk.message.thinking;
+                emit();
+              }
+            } catch {
+              // ignore malformed partial line
+            }
+          }
+        }
+        if (buf.trim()) {
+          try {
+            const chunk = JSON.parse(buf.trim()) as { message?: { content?: string } };
+            if (typeof chunk.message?.content === "string") output += chunk.message.content;
+          } catch {}
+        }
+        output = output.trim();
+        emit(true);
+      } else {
+        const data = (await res.json()) as { message?: { content?: string } };
+        output = String(data.message?.content ?? "").trim();
+      }
       return {
         output: output || "(empty response from Ollama)",
         sessionId: params.sessionId,

@@ -40,6 +40,8 @@ export const liveInfo = {
   runner: null as null | { name: string; since: number; ai?: RunnerAiEntry[] },
   /** Runs asked for, by Tink: asked, waiting (for a yes on the computer `name`), running. */
   runs: {} as Record<string, { s: string; name?: string }>,
+  /** Live partial text streamed from a running Tink on the owner's computer, keyed by Tink id. */
+  streams: {} as Record<string, string>,
   /** The owner's page: Tinks the service holds (hidden from everyone else), each with the service's own line. */
   held: {} as Record<string, string>,
   /** Hands (CONTRACT 68): live-engine.ts sends and hears them, hands.ts draws them. on: this page shows and sees them. */
@@ -70,7 +72,7 @@ export const isMember = () => liveInfo.role === "member" || liveInfo.role === "c
  * reserves every one of them as an account name, so no member can be called so).
  */
 const NOT_PEOPLE = new Set(["user", "chat", "agent", "owner", "member", "system", "ai", "openai", "gemini", "gemini-cli", "cursor", "opencode",
-  "claude", "claude-code", "codex", "openai-codex", "agy", "antigravity", "human-web", "imported", "shell"]);
+  "claude", "claude-code", "codex", "openai-codex", "agy", "antigravity", "ollama", "local", "nemotron", "human-web", "imported", "shell"]);
 /** On a cloud Field, a Tink written by a member is stored as `agent:<name>`: shown as `@name`, so it never reads as an AI tool. */
 export function personOf(author: string | undefined): string | null {
   const m = /^agent:([a-z0-9][a-z0-9-]{1,30})$/.exec(author ?? "");

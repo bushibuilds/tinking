@@ -14,8 +14,8 @@ import { parseCard } from "./parser.js";
 import { isStrangersCard, resolveScopeMode } from "./runtime.js";
 import { collectFlowInputForCard } from "./supervisor.js";
 
-/** The Tinks a runner runs: a command, or an AI Tink. */
-export type RunnerKind = "shell" | "agent";
+/** The Tinks a runner runs: a command, an AI Tink, or a chat. */
+export type RunnerKind = "shell" | "agent" | "chat";
 
 /** One yes, given on this computer, for one run signature. "once" is used up by the run it allowed. */
 export interface RunnerGrant {
@@ -53,7 +53,7 @@ export function trustFor(trust: RunnerTrust[] | undefined, handle: string, field
     if (t.until !== null && !(typeof t.until === "number" && t.until > now)) continue;
     const here = t.all === true ? typeof t.account === "string" && t.account === handle : t.field === fieldKey(handle, field);
     if (!here) continue;
-    if (kind === "agent" || t.scope === "all") return t;
+    if (kind === "agent" || kind === "chat" || t.scope === "all") return t;
   }
   return null;
 }
@@ -225,6 +225,7 @@ export function runSignature(handle: string, field: string, doc: FieldDocument, 
       tink: card.id,
       kind,
       text: card.text,
+      ...(kind === "chat" ? { chat: sha256(JSON.stringify(card.meta?.chatMessages ?? [])) } : {}),
       input: shell ? sha256(shellInputOf(doc, card)) : null,
       sees: shell ? null : seesOf(doc, card),
       runsWith: w && w.ok ? [w.harness, w.model, w.effort] : null,
@@ -267,8 +268,13 @@ export function decideRun(input: {
   const card = Array.isArray(doc.cards) ? doc.cards.find((c) => c && c.id === request.tinkId) : undefined;
   if (!card || typeof card.text !== "string") return { verdict: "refuse", reason: GATE_SAY.noTink };
   const parsed = parseCard(card.text);
-  if (parsed.kind === "chat") return { verdict: "refuse", reason: GATE_SAY.chat };
-  if ((parsed.kind !== "shell" && parsed.kind !== "agent") || !parsed.isActionable) return { verdict: "refuse", reason: GATE_SAY.notRunnable };
+  if (parsed.kind === "chat") {
+    const msgs = card.meta?.chatMessages;
+    if (!Array.isArray(msgs) || msgs.length === 0 || msgs[msgs.length - 1]?.role !== "user") {
+      return { verdict: "refuse", reason: GATE_SAY.chat };
+    }
+  }
+  if ((parsed.kind !== "shell" && parsed.kind !== "agent" && parsed.kind !== "chat") || !parsed.isActionable) return { verdict: "refuse", reason: GATE_SAY.notRunnable };
   const kind = parsed.kind as RunnerKind;
   if (isStrangersCard(card)) return { verdict: "refuse", reason: GATE_SAY.stranger };
   // Only the Tink's own author and adoption hash count, read here; nothing else in the message or the Tink.
@@ -280,7 +286,7 @@ export function decideRun(input: {
   }
   if (namesSession(card.text)) return { verdict: "refuse", reason: GATE_SAY.session };
   let runsWith: RunnerPendingInfo["runsWith"];
-  if (kind === "agent") {
+  if (kind === "agent" || kind === "chat") {
     const w = runsWithOf(doc, card);
     if (!w.ok) return { verdict: "refuse", reason: w.error };
     if (!RUNNER_HARNESSES.has(w.harness)) return { verdict: "refuse", reason: GATE_SAY.harness(HARNESS_NAMES[w.harness] ?? w.harness) };
@@ -307,7 +313,9 @@ export function decideRun(input: {
       tinkId: card.id,
       kind,
       firstLine,
-      text: card.text,
+      text: kind === "chat" && Array.isArray(card.meta?.chatMessages)
+        ? `${card.text}\n${card.meta.chatMessages.slice(-4).map((m) => `${m.role}: ${m.text}`).join("\n")}`
+        : card.text,
       writtenBy: authorShown(card.author, handle),
       ...(inputBy.length ? { inputBy } : {}),
       ...(kind === "shell" ? { command: parsed.body } : {}),

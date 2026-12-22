@@ -68,6 +68,7 @@ import { CARD_COLORS } from "../constants.js";
 import { BOX_BORDER_CHOICES, cleanBoxBorder, isDarkBackdrop, parseButton, type BoxBorder, type ButtonLink } from "../types.js";
 import type { PdfPreviewClientData } from "./transport.js";
 import { harnessForWord, matchCommand } from "../engine/commands.js";
+import { safeDrawing } from "../engine/drawing.js";
 import { resolveRunDefaults, type AgentDefaultsEntry } from "../engine/agent-defaults.js";
 import { findHarness, proposalSentence, receiptLine, scopeChip, uxMeta, type CardScope } from "./hints.js";
 import { VIEW } from "./view.js";
@@ -436,11 +437,12 @@ function liveComputer(el: HTMLElement, card: Card, handlers: RenderHandlers): vo
   }
   const row = el.querySelector(".card-install");
   if (!row || isMember()) return;
-  if (label === STATUS_LABELS.running) return void row.remove();
+  if (label === STATUS_LABELS.running || (card.status === "ran" && !label)) return void row.remove();
+  const isStale = card.status === "stale" && !label;
   const b = document.createElement("button");
   b.type = "button";
-  b.className = "btn primary";
-  b.textContent = "Run";
+  b.className = isStale ? "btn" : "btn primary";
+  b.textContent = isStale ? "Re-run" : "Run";
   b.addEventListener("pointerdown", (e) => e.stopPropagation());
   b.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -3954,15 +3956,28 @@ function renderChatCard(
     }
   }
 
-  // Live Thinking Indicator
-  if (card.status === "queued" || card.status === "running") {
+  // Live Thinking / Streaming Indicator
+  const liveRun = __SITE__ && LIVE ? liveInfo.runs[card.id] : undefined;
+  const streamText = liveRun?.s === "running" ? liveInfo.streams[card.id] || "" : "";
+  if (streamText) {
+    const aEl = document.createElement("div");
+    aEl.className = "chat-turn-assistant";
+    const mdEl = document.createElement("div");
+    mdEl.className = "chat-md";
+    mdEl.innerHTML = renderChatMarkdown(streamText);
+    aEl.appendChild(mdEl);
+    transcript.appendChild(aEl);
+  } else if (card.status === "queued" || card.status === "running" || liveRun) {
     const think = document.createElement("div");
     think.className = "chat-thinking";
     const sub = `${resolvedHarnessName} · ${resolvedModel}`;
-    think.innerHTML =
-      card.status === "queued"
-        ? `<span>Queued to start tinking....</span><span class="chat-thinking-sub">(${escapeHtml(sub)})</span>`
-        : `<span>Tinking....</span><span class="chat-thinking-sub">(${escapeHtml(sub)})</span>`;
+    const labelText =
+      liveRun?.s === "waiting"
+        ? `Waiting for yes on ${liveRun.name || "your computer"}…`
+        : card.status === "queued" || (liveRun && liveRun.s !== "running")
+          ? "Queued to start tinking...."
+          : "Tinking....";
+    think.innerHTML = `<span>${escapeHtml(labelText)}</span><span class="chat-thinking-sub">(${escapeHtml(sub)})</span>`;
     transcript.appendChild(think);
   }
 
@@ -3977,9 +3992,11 @@ function renderChatCard(
     el.appendChild(n);
   }
 
-  // In the site build a chat cannot run here: one button instead of the composer.
-  if (needsComputer) {
-    el.appendChild(installRow(handlers));
+  if (__SITE__ && LIVE && needsComputer) liveComputer(el, card, handlers);
+
+  // In the local-only static site preview (/app/?local=1) or for non-owners, a chat cannot run from the composer.
+  if (needsComputer && (!LIVE || isMember())) {
+    if (!LIVE) el.appendChild(installRow(handlers));
     return;
   }
 
@@ -4006,7 +4023,7 @@ function renderChatCard(
     handlers.onChatDraftChange(card.id, textarea.value);
   });
 
-  const isBusy = card.status === "running" || card.status === "queued";
+  const isBusy = card.status === "running" || card.status === "queued" || Boolean(liveRun);
 
   const triggerSend = () => {
     if (isProposal || isBusy) return;
@@ -4167,7 +4184,8 @@ export function renderCards(
       const isEditing = state.editingCardId === card.id;
       const snapSide = isWireTarget ? (state.wireTargetSide ?? null) : null;
       const sourceSide = state.wireSourceId === card.id ? (state.wireSourceSide ?? null) : null;
-      contentSig = `${held ?? ""}|${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${tsSig}|${provSig}|${isEditing ? 1 : 0}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
+      const liveRunSig = __SITE__ && LIVE ? `${liveInfo.runs[card.id]?.s ?? ""}:${liveInfo.runs[card.id]?.name ?? ""}:${liveInfo.streams[card.id] ?? ""}:${liveInfo.runner?.name ?? ""}` : "";
+      contentSig = `${held ?? ""}|${liveRunSig}|${kind}|${tableSig}|${appleNoteSig}|${card.meta?.imageCardMode ?? ""}|${tsSig}|${provSig}|${isEditing ? 1 : 0}|${card.meta?.videoAutoplay ? 1 : 0}|${isPlayingVideo ? 1 : 0}|${isEmbedRestricted ? 1 : 0}|${isPdfQuotesOpen ? 1 : 0}|${card.meta?.audioTranscript ?? ""}|${card.meta?.pdfQuote?.page ?? ""}|${portalSig}|${sketchSig}|${pdfSig}|${card.updatedAt}|${card.text}|${card.status}|${card.color}|${card.lastRunAt ?? ""}|${card.lastError ?? ""}|${card.lastOutput !== null && card.lastOutput !== undefined ? 1 : 0}|${isSelected ? 1 : 0}|${isFocused ? 1 : 0}|${isWireTarget ? 1 : 0}|${snapSide ?? ""}|${sourceSide ?? ""}|${isFileDrop ? 1 : 0}|${isExpanded ? 1 : 0}|${trust ?? ""}|${kind === "chat" || kind === "shell" ? zoomLodBucket : 2}|${msgCount}|${card.meta?.chatMessages?.at(-1)?.id ?? ""}|${attCount}|${unfurlCount}|${incCount}|${card.meta?.claimedBy ?? ""}|${card.meta?.selectedOption ?? ""}|${card.meta?.receipt?.finishedAt ?? ""}|${state.canMessage ? 1 : 0}|${uxSig(card, state)}`;
 
       const existing = mountedCards.get(card.id);
       if (existing && existing.sig === contentSig) {
@@ -4683,6 +4701,29 @@ export function renderCards(
           const displayLines = [stripLeadingAgentCmd(lines[0] || ""), ...lines.slice(1)];
           renderTextLines(displayLines, 0, promptWrap);
           body.appendChild(promptWrap);
+        } else if (kind === "idea" && /<svg\b[\s\S]*?<\/svg>/i.test(faceText)) {
+          const svgs: string[] = [];
+          const caption = faceText.replace(/(?:```[\w-]*\s*\n)?[ \t]*(<svg\b[\s\S]*?<\/svg>)[ \t]*(?:\n[ \t]*```)?/gi, (_m, rawSvg: string) => {
+            const clean = safeDrawing(rawSvg.trim());
+            if (clean && svgs.length < 4) {
+              svgs.push(clean);
+              return "";
+            }
+            return _m;
+          }).trim();
+          for (const s of svgs) {
+            const img = document.createElement("img");
+            img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(s)}`;
+            img.alt = caption || "Drawing";
+            img.style.cssText = "width:100%;height:auto;display:block;border-radius:8px;margin-bottom:6px";
+            body.appendChild(img);
+          }
+          if (caption) {
+            const capScroll = document.createElement("div");
+            capScroll.className = "card-text-scroll";
+            renderTextLines(caption.split("\n"), 0, capScroll);
+            body.appendChild(capScroll);
+          }
         } else if (
           kind === "idea" &&
           (/```[a-zA-Z0-9_+-]*\n[\s\S]*```/.test(faceText) || replaceDisplayMath(faceText, () => "") != faceText)
@@ -4875,13 +4916,15 @@ export function renderCards(
             }
             body.appendChild(metaRow);
           }
-          if (answer) {
+          const streamPreview = !answer && __SITE__ && LIVE && liveInfo.runs[card.id]?.s === "running" ? liveInfo.streams[card.id] || "" : "";
+          const shownAnswer = answer || streamPreview;
+          if (shownAnswer) {
             // The answer is the Tink's main content: reading font, markdown, bounded height then scrolls.
             const md = document.createElement("div");
             md.className = `card-answer chat-md${isExpanded ? " expanded" : ""}`;
-            md.innerHTML = renderChatMarkdown(answer);
+            md.innerHTML = renderChatMarkdown(shownAnswer);
             body.appendChild(md);
-            if (!card.meta?.userResizedH && (answer.length > 700 || answer.split("\n").length > 14)) {
+            if (answer && !card.meta?.userResizedH && (answer.length > 700 || answer.split("\n").length > 14)) {
               const more = document.createElement("button");
               more.type = "button";
               more.className = "show-all";

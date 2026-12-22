@@ -794,4 +794,59 @@ describe("runner gate: whose words are the input", () => {
     const lines = pendingLines({ on: true, yes: {}, no: {}, pending: [{ id: "x", signature: "a".repeat(64), at: "x", handle: ME, field: FIELD, title: "T", tinkId: "s", kind: "shell", firstLine: "/sh sh", text: "/sh sh", writtenBy: "@pia", command: "sh", input: { preview: evil, length: evil.length, more: false }, inputBy: ["bo (not you: a member or an AI)"] }] } as never).join("\n");
     assert.match(lines, /Input written by bo \(not you: a member or an AI\)/);
   });
+
+  it("inlines safe SVG drawings, fits multi-card boxes tightly, skips 1-card boxes, and streams /chat turns", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tk-ux5-"));
+    const streamed: string[] = [];
+    registerHarnessAdapter({
+      id: "fake-ux5", aliases: [], name: "FakeUX", available: true, defaultModel: "m1", models: [{ id: "m1", label: "M1" }], efforts: [], defaultEffort: null,
+      run: async (p) => {
+        p.onStream?.("partial...");
+        if (p.prompt.includes("PROMPT_SINGLE")) {
+          return { output: "=== Greeting\nhello!", sessionId: p.sessionId, durationMs: 5 };
+        }
+        if (p.prompt.includes("[User Message]")) {
+          return { output: "Chat reply!", sessionId: p.sessionId, durationMs: 5 };
+        }
+        return {
+          output: "=== Wave\nhello!\n---\n<svg viewBox=\"0 0 80 80\"><circle cx=\"40\" cy=\"40\" r=\"24\" fill=\"#7aa2f7\"/></svg>\nfriendly wave",
+          sessionId: p.sessionId,
+          durationMs: 5,
+        };
+      },
+    });
+    try {
+      const single = await runTink(dir, FIELD, doc([card("a1", "/ai [harness=fake-ux5] PROMPT_SINGLE")]), "a1");
+      assert.equal(single.adds.boxes.length, 0, "1-card reply is not wrapped in a box");
+      assert.equal(single.adds.cards.length, 1);
+      assert.equal(single.adds.cards[0]!.boxId ?? null, null);
+
+      const multi = await runTink(dir, FIELD, doc([card("a2", "/ai [harness=fake-ux5] wave")]), "a2", undefined, {
+        onStream: (txt) => streamed.push(txt),
+      });
+      assert.ok(streamed.includes("partial..."));
+      assert.equal(multi.adds.boxes.length, 1);
+      const box = multi.adds.boxes[0] as { id: string; w?: number; h?: number };
+      assert.ok(typeof box.w === "number" && box.w >= 280 && box.w < 500, `tight box w=${box.w}`);
+      assert.ok(typeof box.h === "number" && box.h >= 140 && box.h < 680, `tight box h=${box.h}`);
+      assert.equal(multi.adds.cards.length, 2);
+      assert.ok(multi.adds.cards.every((c) => c.boxId === box.id));
+      assert.match(String(multi.adds.cards[1]!.text), /<svg\b[\s\S]*<circle/);
+
+      const realChatDoc = doc([card("ch0", "/chat Ideas", {
+        meta: { chatMessages: [{ id: "m1", role: "user", text: "Hi there", createdAt: "2026-12-21T00:00:00Z" }] },
+      })]);
+      assert.equal(decide(realChatDoc, "ch0").verdict, "wait");
+      const chatCard = card("ch", "/chat [harness=fake-ux5] Ideas", {
+        meta: { chatMessages: [{ id: "m1", role: "user", text: "Hi there", createdAt: "2026-12-21T00:00:00Z" }] },
+      });
+      const chatOut = await runTink(dir, FIELD, doc([chatCard]), "ch");
+      const msgs = chatOut.out.meta.chatMessages as Array<{ role: string; text: string }>;
+      assert.equal(msgs.length, 2);
+      assert.deepEqual(msgs.map((m) => [m.role, m.text]), [["user", "Hi there"], ["assistant", "Chat reply!"]]);
+    } finally {
+      unregisterHarnessAdapter("fake-ux5");
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

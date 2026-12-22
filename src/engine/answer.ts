@@ -27,6 +27,9 @@ import { DEFAULT_AGENT_W, DEFAULT_CARD_W, DEFAULT_TERM_W, WIRE_KINDS } from "../
 import type { AttachmentItem, Author, BatchOps, Card, FieldDocument, PutCardInput, WireKind } from "../types.js";
 import { lastBreak, parseCard, trimEnds } from "./parser.js";
 import { estimateVisualCardSize } from "./spatial.js";
+import { safeDrawing } from "./drawing.js";
+
+export { safeDrawing };
 
 export interface AnswerLine { into: boolean; ref: string; label: string }
 export type Side = "right" | "left" | "below" | "above";
@@ -95,19 +98,7 @@ export function parseAnswer(reply: string, known: (id: string) => boolean = () =
 }
 
 const MAX_DRAWINGS = 8;
-const MAX_DRAWING_CHARS = 200_000;
 const SVG = /(?:^[ \t]*```[\w-]*[ \t]*\n)?[ \t]*(<svg\b[\s\S]*?<\/svg>)[ \t]*(?:\n[ \t]*```[ \t]*$)?/imy;
-// Anything in a drawing that is more than shapes: code, a way out to another address or file, an embedded page.
-const NOT_A_DRAWING = /<\s*(script|foreignObject|iframe|embed|object|audio|video|image|a|set|link|meta)\b|<!|<\?|\bon[a-z]+\s*=|javascript:|data:|@import|(?:xlink:)?href\s*=\s*["']?(?!#)|url\(\s*["']?(?!#)/i;
-
-/** The drawing as a file's text, or null when it is not only a drawing. */
-export function safeDrawing(svg: string): string | null {
-  // Only up to the last -->: past it, each comment left open was read to the end again.
-  const end = svg.lastIndexOf("-->") + 3;
-  svg = svg.slice(0, end).replace(/<!--[\s\S]*?-->/g, "") + svg.slice(end);
-  if (svg.length > MAX_DRAWING_CHARS || NOT_A_DRAWING.test(svg)) return null;
-  return /^<svg\b[^>]*\bxmlns=/.test(svg) ? svg : svg.replace(/^<svg\b/, '<svg xmlns="http://www.w3.org/2000/svg"');
-}
 
 /**
  * Takes the drawings out of a reply. Each is replaced by what `keep` returns for it (the words that show
@@ -219,7 +210,7 @@ export function answerOps(doc: FieldDocument, asker: Card, reply: string, author
     newIds.push(id);
     const meta = { sourceStepId: asker.id, sourceTurn: turn, ...(pics.length ? { attachments: pics } : {}) };
     const base = { id, text: t.text, w, author, meta };
-    const wantBox = inBox ? null : t.box;
+    const wantBox = inBox || tinks.length < 2 ? null : t.box;
     if (was && !wantBox && (was.boxId ?? null) === inBox) { cards.push({ ...base, x: was.x, y: was.y, boxId: inBox }); return; }
     if (wantBox !== openBox) { // a box is a column of its own
       column(); openBox = wantBox; openBoxId = null;
@@ -237,6 +228,18 @@ export function answerOps(doc: FieldDocument, asker: Card, reply: string, author
     { const r = { x, y, w, h, boxId: openBoxId ?? inBox }; there.push(r); rectOf.set(id, r); }
     y += h + 30; colW = Math.max(colW, w);
   });
+
+  for (const b of boxes) {
+    const inside = cards.filter((c) => c.boxId === b.id).map((c) => (c.id ? rectOf.get(c.id) : undefined)).filter((r): r is Rect => Boolean(r));
+    if (inside.length > 0) {
+      const bx = b.x ?? x;
+      const by = b.y ?? top;
+      const maxRight = Math.max(...inside.map((r) => r.x + r.w));
+      const maxBottom = Math.max(...inside.map((r) => r.y + r.h));
+      b.w = Math.max(280, maxRight - bx + 26);
+      b.h = Math.max(140, maxBottom - by + 26);
+    }
+  }
 
   const at = (ref: string) => (/^\d+$/.test(ref) ? newIds[+ref - 1] : ref);
   // One line shows where the answer came from, wherever its Tinks are moved to later. It only relates the two

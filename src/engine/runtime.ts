@@ -1660,12 +1660,11 @@ function scopeWords(scope: CardScope, n: number, boxTitle?: string): string {
  */
 export const ANSWER_IN_TINKS =
   "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n" +
-  "- One idea per card, in this Field's own voice and length. Put a line of --- between cards. " +
-  "A short answer, or a piece of writing the person asked for, is one card.\n" +
-  "- Show what is better seen than read. A card can be more than words:\n" +
+  "- Match the scale of what was asked. A greeting, short reply, direct answer, or single piece of writing is ONE plain card with no === box and no <svg> drawing.\n" +
+  "- One idea per card, in this Field's own voice and length. Put a line of --- between cards only when you have distinct ideas to separate.\n" +
+  "- Show what is better seen than read. When an idea is genuinely visual (a diagram, chart, scene, or before-and-after, never filler for a greeting or plain reply), a card can be more than words:\n" +
   "  a drawing you make yourself: write the card as one <svg viewBox=...>...</svg> and it becomes a picture " +
-  "(plain shapes and a few words, no links, scripts or outside files; a caption may follow it). Draw the idea: " +
-  "the diagram, the scene, the chart, the before and after;\n" +
+  "(plain shapes and a few words, no links, scripts or outside files; a caption may follow it);\n" +
   "  a checklist (- [ ] lines), an equation (/math), code (/code lang), a place (/map lat, lon (Label));\n" +
   "  a picture, video, page, post, song or paper from the web: its address alone on a line. Only an address " +
   "shown to you here or one you found by searching in this run, never one from memory.\n" +
