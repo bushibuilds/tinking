@@ -23942,8 +23942,9 @@ function createBuiltinAdapters() {
           }
           const ctxStart = beforeUser.search(/\[(?:System \/ Topic Framing|Wired Field Inputs)\]/);
           const contextBlock = ctxStart >= 0 ? beforeUser.slice(ctxStart).trim() : "";
-          const chatSys = "You are a helpful, thoughtful conversational partner in a Tinking chat room. Answer naturally in clear prose or clean markdown (short paragraphs or bullet points). Never wrap plain text answers in code blocks like ```text. When the user asks about Tinks on their Thought, reference the actual details from the context below." + (contextBlock ? `
+          const chatSys = "You are a helpful, thoughtful conversational partner in a Tinking chat room. Answer naturally in clear prose or clean markdown (short paragraphs or bullet points). Never wrap plain text answers in code blocks like ```text, and never mention internal card IDs like card_... in your reply. The Tinks below are the user's own notes, ideas, and work on their Thought (they belong to the user, not to you \u2014 do not roleplay as them). When the user asks about 'my' work, pricing, or ideas, they are referring to the Tinks below." + (contextBlock ? `
 
+[User's Tinks on This Thought]
 ${contextBlock}` : "");
           return [
             { role: "system", content: chatSys },
