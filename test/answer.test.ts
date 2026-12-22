@@ -257,4 +257,17 @@ describe("An AI Tink's answer is Tinks on the Field", () => {
     assert.equal(kept!.label, "hint");
     assert.equal(kept!.author, "user");
   }));
+
+  it("/compute field queries count images live without wires and react to new images", () => withStore(async (s) => {
+    s.putCard("f", { id: "img1", text: "**a.png**\n[[file:assets/a.png]]", x: 0, y: 0 });
+    s.putCard("f", { id: "img2", text: "**b.jpeg**\n[[file:assets/b.jpeg]]", x: 300, y: 0 });
+    s.putCard("f", { id: "note", text: "just a note", x: 600, y: 0 });
+    s.putCard("f", { id: "cnt", text: "/compute\nfield images\ncount", x: 0, y: 300 });
+    await s.reactToChange("f", { changedCardIds: ["cnt"], origin: "commit" });
+    assert.equal(s.load("f").cards.find((c) => c.id === "cnt")?.lastOutput, 2);
+
+    s.putCard("f", { id: "img3", text: "**c.webp**\n[[file:assets/c.webp]]", x: 900, y: 0 });
+    await s.reactToChange("f", { changedCardIds: ["img3"], origin: "commit" });
+    assert.equal(s.load("f").cards.find((c) => c.id === "cnt")?.lastOutput, 3);
+  }));
 });

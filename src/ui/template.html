@@ -376,6 +376,11 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .card-inline-action:hover{border-color:var(--accent);color:var(--accent-text)}
 .card-inline-action.stop{border-color:var(--danger);background:var(--danger-soft);color:var(--danger)}
 #studio-agent-bar{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+#studio-scope-bar{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:2px 0}
+.studio-scope-lbl{font-size:11px;font-weight:600;color:var(--text-muted);margin-right:2px}
+.studio-scope-pill{border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-secondary);font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;cursor:pointer;transition:background .12s,color .12s,border-color .12s}
+.studio-scope-pill:hover{border-color:var(--accent);color:var(--text-primary)}
+.studio-scope-pill.active{background:var(--accent);border-color:var(--accent);color:#fff}
 .agent-picker-select{background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--border-strong);border-radius:6px;padding:2px 6px;font-family:var(--font-mono);font-size:11px;font-weight:600;cursor:pointer;max-width:132px;min-height:26px}
 .card-followup-turn{margin-top:6px;padding:5px 8px;border-left:2.5px solid var(--accent);background:var(--bg-subtle);border-radius:0 6px 6px 0;font-size:12.5px;color:var(--text-primary)}
 .card-turn-label{font-family:var(--font-mono);font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);margin-bottom:2px}
@@ -1253,6 +1258,7 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 <select id="studio-effort-select" class="agent-picker-select" aria-label="Effort"></select>
 </div>
 <textarea id="studio-textarea" aria-label="Tink text" aria-describedby="studio-hint" placeholder="Write a Tink…"></textarea>
+<div id="studio-scope-bar" class="hidden" role="group" aria-label="What AI sees"></div>
 <div id="studio-hint" class="studio-hint" aria-live="polite"></div>
 <div id="studio-media-bar" role="group" aria-label="Add media">
 <button id="studio-file-btn" class="btn" type="button" title="Add files, photos, video or link">File</button>

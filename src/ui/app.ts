@@ -163,6 +163,7 @@ const btnExitFocus = document.getElementById("btn-exit-focus") as HTMLButtonElem
 const studioPopover = document.getElementById("studio-popover") as HTMLElement;
 const studioHint = document.getElementById("studio-hint") as HTMLElement;
 const studioAgentBar = document.getElementById("studio-agent-bar") as HTMLElement | null;
+const studioScopeBar = document.getElementById("studio-scope-bar") as HTMLElement | null;
 const studioHarnessSelect = document.getElementById("studio-harness-select") as HTMLSelectElement | null;
 const studioModelSelect = document.getElementById("studio-model-select") as HTMLSelectElement | null;
 const studioEffortSelect = document.getElementById("studio-effort-select") as HTMLSelectElement | null;
@@ -2810,9 +2811,58 @@ function draftScope(text: string): { scope: CardScope; wiredIn: number } {
   return { scope: { mode, count, boxId: boxId ?? undefined }, wiredIn };
 }
 
+function syncStudioScopeBar(scope: CardScope | undefined, wiredIn: number): void {
+  if (!studioScopeBar) return;
+  if (!scope) {
+    studioScopeBar.classList.add("hidden");
+    return;
+  }
+  const card = studioCardId ? spatialIndex.cardById.get(studioCardId) : undefined;
+  const boxId = scope.boxId ?? null;
+  const others = (n: number) => Math.max(0, n - (card ? 1 : 0));
+  const fieldCount = others(spatialIndex.cardById.size);
+  const boxCount = boxId ? others(spatialIndex.membersByBoxId.get(boxId)?.size ?? 0) : 0;
+
+  const opts: Array<{ mode: ScopeMode; label: string; title: string }> = [
+    { mode: "none", label: "Nothing else", title: "AI sees only this prompt" },
+    ...(wiredIn > 0 || scope.mode === "wired"
+      ? [{ mode: "wired" as ScopeMode, label: `Wired (${wiredIn})`, title: "AI sees Tinks wired into this one" }]
+      : []),
+    ...(boxId
+      ? [{ mode: "box" as ScopeMode, label: `This box (${boxCount})`, title: "AI sees other Tinks in this box" }]
+      : []),
+    { mode: "field", label: `Everything (${fieldCount})`, title: "AI sees every Tink on this Thought ([all])" },
+  ];
+
+  studioScopeBar.classList.remove("hidden");
+  studioScopeBar.replaceChildren(
+    h("span", { class: "studio-scope-lbl", text: "Sees:" }),
+    ...opts.map((o) => {
+      const btn = h("button", {
+        type: "button",
+        class: `studio-scope-pill${o.mode === scope.mode ? " active" : ""}`,
+        "aria-pressed": String(o.mode === scope.mode),
+        title: o.title,
+        text: o.label,
+      });
+      btn.addEventListener("pointerdown", (e) => e.preventDefault());
+      btn.addEventListener("click", () => {
+        const next = rewriteAgentHeaderLine(studioTextarea.value, { sees: o.mode }, activeHarnesses());
+        if (next !== studioTextarea.value) {
+          studioTextarea.value = next;
+          onStudioTextChanged();
+        }
+        studioTextarea.focus();
+      });
+      return btn;
+    }),
+  );
+}
+
 function refreshStudioHint(): void {
   const text = studioTextarea.value;
   const { scope, wiredIn } = draftScope(text);
+  syncStudioScopeBar(scope, wiredIn);
   const hint = editorHint(text, {
     harnesses: activeHarnesses(),
     defaults: snapshot.doc.defaults,

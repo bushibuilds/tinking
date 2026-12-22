@@ -68,7 +68,7 @@ import type {
   WaveEvent,
   Wire,
 } from "../types.js";
-import { loadDataCard, parseStructuredText, runComputePipelineChecked } from "./compute.js";
+import { loadDataCard, parseStructuredText, runComputePipelineChecked, type FieldQueryData } from "./compute.js";
 import { countedJson, countedString, setWorkGuard, spendOutput, spendWork, TINK_WORK, usesPattern, workBounds, WorkStopped, UNTRUSTED_PATTERN_NOTE, type WorkGuard } from "./work.js";
 import { evaluateExprChecked, evaluatePredicate, newExprDiagnostics } from "./expr.js";
 import { getHarnessCatalog, isSafeSessionId, resolveAgentConfig } from "./harnesses.js";
@@ -832,11 +832,66 @@ function isInputWireKind(kind: string): boolean {
 }
 
 /**
- * A pipeline that starts with `calc` computes a value from nothing (`/compute calc 6 * 7`).
- * Every other pipeline works on a table and needs one wired in.
+ * A pipeline that starts with `calc` or `field` produces a value without a wired input
+ * (`/compute calc 6 * 7` or `/compute field images | count`). Every other pipeline needs a wired input.
  */
 function computeNeedsInput(body: string): boolean {
-  return !/^\s*calc\b/i.test(body);
+  return !/^\s*(?:calc|field)\b/i.test(body);
+}
+
+const IMAGE_FILE_RE = /\.(?:png|jpe?g|webp|gif|svg|avif|heic|heif|bmp)$/i;
+const VIDEO_FILE_RE = /\.(?:mp4|mov|webm|m4v|ogv)$/i;
+const AUDIO_FILE_RE = /\.(?:mp3|wav|m4a|ogg|oga|flac|aac|opus)$/i;
+
+function buildFieldQueryData(doc: FieldDocument, selfId: string): FieldQueryData {
+  const boxTitleById = new Map(doc.boxes.map((b) => [b.id, b.title || b.id]));
+  const boxCounts = new Map<string, number>();
+  const cards: Record<string, unknown>[] = [];
+  for (const c of doc.cards) {
+    if (c.boxId) boxCounts.set(c.boxId, (boxCounts.get(c.boxId) ?? 0) + 1);
+    if (c.id === selfId) continue;
+    const p = parseCard(c.text);
+    const atts = Array.isArray(c.meta?.attachments) ? c.meta.attachments : [];
+    const fileTokens = [...c.text.matchAll(/\[\[file:([^\]]+)\]\]/g)].map((m) => m[1] || "");
+    const hasImage =
+      atts.some((a) => typeof a.mimeType === "string" && a.mimeType.startsWith("image/")) ||
+      fileTokens.some((f) => IMAGE_FILE_RE.test(f));
+    const hasVideo =
+      atts.some((a) => typeof a.mimeType === "string" && a.mimeType.startsWith("video/")) ||
+      fileTokens.some((f) => VIDEO_FILE_RE.test(f));
+    const hasAudio =
+      atts.some((a) => typeof a.mimeType === "string" && a.mimeType.startsWith("audio/")) ||
+      fileTokens.some((f) => AUDIO_FILE_RE.test(f));
+    const fileCount = Math.max(atts.length, fileTokens.length);
+    const hasFile = fileCount > 0;
+    const isAi = c.author.startsWith("agent:") || (c.meta as Record<string, unknown> | undefined)?.madeBy === "ai";
+    const words = c.text.trim() ? c.text.trim().split(/\s+/).length : 0;
+    cards.push({
+      id: c.id,
+      title: p.title || "",
+      text: c.text,
+      kind: p.kind,
+      color: c.color || "paper",
+      author: c.author,
+      box: c.boxId ? boxTitleById.get(c.boxId) ?? c.boxId : "",
+      hasImage,
+      hasVideo,
+      hasAudio,
+      hasFile,
+      files: fileCount,
+      links: p.urls.length,
+      todos: p.todos.length,
+      isAi,
+      words,
+    });
+  }
+  const boxes = doc.boxes.map((b) => ({
+    id: b.id,
+    title: b.title || "",
+    color: b.color || "",
+    count: boxCounts.get(b.id) ?? 0,
+  }));
+  return { cards, boxes };
 }
 
 function clearCardNotes(card: Card): void {
@@ -1690,6 +1745,7 @@ export const LOCAL_ANSWER_IN_TINKS =
   "- Write the card text directly and naturally. A greeting, short reply, or direct answer is ONE plain card with no === box and no <svg> drawing.\n" +
   "- When breaking down multiple distinct ideas, put a line of --- between cards (optionally headed by === Group Title when grouping 2 or more cards).\n" +
   "- When asked to draw or diagram something visual, write a card as one clean <svg viewBox=\"0 0 320 200\">...</svg> using simple shapes and short labels (no scripts, links, or external files).\n" +
+  "- When asked to make a live counter or query over the Field (e.g. count images, videos, links, todos, notes, boxes, or tinks), write a /compute card starting with \"field images\" (or tinks, videos, audio, files, links, todos, ai, notes, boxes) followed by steps like \"count\", \"filter ...\", or \"group ...\".\n" +
   "- Do not output @ coordinates, tool names, or commentary about formatting.";
 
 export function orientationParagraph(
@@ -5225,7 +5281,7 @@ export class FieldStore {
                 noticed.add(card.id);
                 break;
               }
-              const res = runComputePipelineChecked(parsed.body, flowInput);
+              const res = runComputePipelineChecked(parsed.body, flowInput, () => buildFieldQueryData(doc, card.id));
               if (res.diagnostics.length > 0) {
                 setCardDiagnostics(card, res.diagnostics, now);
                 break;
@@ -5597,6 +5653,19 @@ export class FieldStore {
               dirtyCone.add(w.toId);
               bfsQueue.push(w.toId);
             }
+          }
+        }
+      }
+
+      // Whole-field `/compute` queries (`field ...`) react automatically whenever anything else on the Field changes.
+      if (opts.changedCardIds.length > 0) {
+        for (const rc of ro.cards) {
+          if (dirtyCone.has(rc.id)) continue;
+          if (!/^\/compute\b/i.test(rc.text.trimStart())) continue;
+          const rp = parseCard(rc.text);
+          if (rp.kind === "compute" && /^\s*field\b/i.test(rp.body)) {
+            dirtyCone.add(rc.id);
+            bfsQueue.push(rc.id);
           }
         }
       }
@@ -5999,7 +6068,7 @@ export class FieldStore {
                 mutated = true;
                 break;
               }
-              const res = runComputePipelineChecked(parsed.body, flowInput);
+              const res = runComputePipelineChecked(parsed.body, flowInput, () => buildFieldQueryData(doc, card.id));
               if (res.diagnostics.length > 0) {
                 setCardDiagnostics(card, res.diagnostics, now);
                 updatedCardIds.push(card.id);

@@ -486,7 +486,13 @@ export const COMPUTE_STEPS = [
   "take",
   "template",
   "calc",
+  "field",
 ] as const;
+
+export interface FieldQueryData {
+  cards: Record<string, unknown>[];
+  boxes: Record<string, unknown>[];
+}
 
 const ROW_CTX_NAMES = ["row", "value", "index"];
 
@@ -550,11 +556,15 @@ export interface ComputeResult {
 }
 
 /** Runs a pipeline and reports, in plain sentences, every step or name it did not understand. */
-export function runComputePipelineChecked(pipeline: string, input: unknown): ComputeResult {
+export function runComputePipelineChecked(
+  pipeline: string,
+  input: unknown,
+  fieldData?: () => FieldQueryData,
+): ComputeResult {
   const checker = new StageChecker();
   let output: unknown;
   try {
-    output = runPipeline(pipeline, input, checker);
+    output = runPipeline(pipeline, input, checker, fieldData);
   } catch (err) {
     if (err instanceof WorkStopped) throw err; // a counted run's stop is not the pipeline's fault
     checker.push(err instanceof Error ? err.message : String(err));
@@ -564,8 +574,12 @@ export function runComputePipelineChecked(pipeline: string, input: unknown): Com
   return { output, diagnostics: checker.messages };
 }
 
-export function runComputePipeline(pipeline: string, input: unknown): unknown {
-  return runPipeline(pipeline, input, null);
+export function runComputePipeline(
+  pipeline: string,
+  input: unknown,
+  fieldData?: () => FieldQueryData,
+): unknown {
+  return runPipeline(pipeline, input, null, fieldData);
 }
 
 let collator: Intl.Collator | null = null;
@@ -609,7 +623,12 @@ function sortCounted(arr: unknown[], field: string | undefined, desc: boolean): 
   return keys.map((k) => k.r);
 }
 
-function runPipeline(pipeline: string, input: unknown, check: StageChecker | null): unknown {
+function runPipeline(
+  pipeline: string,
+  input: unknown,
+  check: StageChecker | null,
+  fieldData?: () => FieldQueryData,
+): unknown {
   const stages = splitPipelineStages(pipeline);
   let current: unknown = input;
   if (stages.length > MAX_STEPS && workCounted()) throw new Error(TOO_MANY_STEPS);
@@ -876,6 +895,27 @@ function runPipeline(pipeline: string, input: unknown, check: StageChecker | nul
           current = current.map((item) => renderTemplate(tpl, item));
         } else {
           current = renderTemplate(tpl, current);
+        }
+        break;
+      }
+
+      case "field": {
+        const data = fieldData ? fieldData() : { cards: [], boxes: [] };
+        const q = arg.toLowerCase();
+        spendWork(data.cards.length);
+        if (!q || q === "all" || q === "tinks" || q === "cards") current = data.cards;
+        else if (q === "images" || q === "image" || q === "pictures" || q === "photos") current = data.cards.filter((c) => Boolean(c.hasImage));
+        else if (q === "videos" || q === "video") current = data.cards.filter((c) => Boolean(c.hasVideo));
+        else if (q === "audio" || q === "voice") current = data.cards.filter((c) => Boolean(c.hasAudio));
+        else if (q === "files" || q === "file" || q === "attachments") current = data.cards.filter((c) => Boolean(c.hasFile));
+        else if (q === "links" || q === "link" || q === "urls") current = data.cards.filter((c) => Number(c.links) > 0);
+        else if (q === "todos" || q === "tasks") current = data.cards.filter((c) => Number(c.todos) > 0);
+        else if (q === "ai") current = data.cards.filter((c) => Boolean(c.isAi));
+        else if (q === "notes" || q === "ideas") current = data.cards.filter((c) => c.kind === "idea");
+        else if (q === "boxes" || q === "box") current = data.boxes;
+        else {
+          check?.push(`Unknown field query "${arg}". Use: tinks, images, videos, audio, files, links, todos, ai, notes, boxes.`);
+          current = [];
         }
         break;
       }

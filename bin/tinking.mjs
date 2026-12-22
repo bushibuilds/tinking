@@ -22558,7 +22558,8 @@ var COMPUTE_STEPS = [
   "limit",
   "take",
   "template",
-  "calc"
+  "calc",
+  "field"
 ];
 var ROW_CTX_NAMES = ["row", "value", "index"];
 function columnsOf(value) {
@@ -22612,11 +22613,11 @@ var StageChecker = class {
     }
   }
 };
-function runComputePipelineChecked(pipeline, input) {
+function runComputePipelineChecked(pipeline, input, fieldData) {
   const checker = new StageChecker();
   let output;
   try {
-    output = runPipeline(pipeline, input, checker);
+    output = runPipeline(pipeline, input, checker, fieldData);
   } catch (err) {
     if (err instanceof WorkStopped) throw err;
     checker.push(err instanceof Error ? err.message : String(err));
@@ -22659,7 +22660,7 @@ function sortCounted(arr, field, desc) {
   });
   return keys.map((k2) => k2.r);
 }
-function runPipeline(pipeline, input, check2) {
+function runPipeline(pipeline, input, check2, fieldData) {
   const stages = splitPipelineStages(pipeline);
   let current = input;
   if (stages.length > MAX_STEPS && workCounted()) throw new Error(TOO_MANY_STEPS);
@@ -22898,6 +22899,26 @@ function runPipeline(pipeline, input, check2) {
           current = current.map((item) => renderTemplate(tpl, item));
         } else {
           current = renderTemplate(tpl, current);
+        }
+        break;
+      }
+      case "field": {
+        const data = fieldData ? fieldData() : { cards: [], boxes: [] };
+        const q = arg.toLowerCase();
+        spendWork(data.cards.length);
+        if (!q || q === "all" || q === "tinks" || q === "cards") current = data.cards;
+        else if (q === "images" || q === "image" || q === "pictures" || q === "photos") current = data.cards.filter((c) => Boolean(c.hasImage));
+        else if (q === "videos" || q === "video") current = data.cards.filter((c) => Boolean(c.hasVideo));
+        else if (q === "audio" || q === "voice") current = data.cards.filter((c) => Boolean(c.hasAudio));
+        else if (q === "files" || q === "file" || q === "attachments") current = data.cards.filter((c) => Boolean(c.hasFile));
+        else if (q === "links" || q === "link" || q === "urls") current = data.cards.filter((c) => Number(c.links) > 0);
+        else if (q === "todos" || q === "tasks") current = data.cards.filter((c) => Number(c.todos) > 0);
+        else if (q === "ai") current = data.cards.filter((c) => Boolean(c.isAi));
+        else if (q === "notes" || q === "ideas") current = data.cards.filter((c) => c.kind === "idea");
+        else if (q === "boxes" || q === "box") current = data.boxes;
+        else {
+          check2?.push(`Unknown field query "${arg}". Use: tinks, images, videos, audio, files, links, todos, ai, notes, boxes.`);
+          current = [];
         }
         break;
       }
@@ -27645,7 +27666,54 @@ function isInputWireKind(kind) {
   return kind === "flow" || kind === "yes" || kind === "no" || kind === "watch" || kind === "loop";
 }
 function computeNeedsInput(body) {
-  return !/^\s*calc\b/i.test(body);
+  return !/^\s*(?:calc|field)\b/i.test(body);
+}
+var IMAGE_FILE_RE = /\.(?:png|jpe?g|webp|gif|svg|avif|heic|heif|bmp)$/i;
+var VIDEO_FILE_RE = /\.(?:mp4|mov|webm|m4v|ogv)$/i;
+var AUDIO_FILE_RE = /\.(?:mp3|wav|m4a|ogg|oga|flac|aac|opus)$/i;
+function buildFieldQueryData(doc, selfId) {
+  const boxTitleById = new Map(doc.boxes.map((b) => [b.id, b.title || b.id]));
+  const boxCounts = /* @__PURE__ */ new Map();
+  const cards = [];
+  for (const c of doc.cards) {
+    if (c.boxId) boxCounts.set(c.boxId, (boxCounts.get(c.boxId) ?? 0) + 1);
+    if (c.id === selfId) continue;
+    const p = parseCard(c.text);
+    const atts = Array.isArray(c.meta?.attachments) ? c.meta.attachments : [];
+    const fileTokens = [...c.text.matchAll(/\[\[file:([^\]]+)\]\]/g)].map((m2) => m2[1] || "");
+    const hasImage = atts.some((a) => typeof a.mimeType === "string" && a.mimeType.startsWith("image/")) || fileTokens.some((f3) => IMAGE_FILE_RE.test(f3));
+    const hasVideo = atts.some((a) => typeof a.mimeType === "string" && a.mimeType.startsWith("video/")) || fileTokens.some((f3) => VIDEO_FILE_RE.test(f3));
+    const hasAudio = atts.some((a) => typeof a.mimeType === "string" && a.mimeType.startsWith("audio/")) || fileTokens.some((f3) => AUDIO_FILE_RE.test(f3));
+    const fileCount = Math.max(atts.length, fileTokens.length);
+    const hasFile = fileCount > 0;
+    const isAi = c.author.startsWith("agent:") || c.meta?.madeBy === "ai";
+    const words = c.text.trim() ? c.text.trim().split(/\s+/).length : 0;
+    cards.push({
+      id: c.id,
+      title: p.title || "",
+      text: c.text,
+      kind: p.kind,
+      color: c.color || "paper",
+      author: c.author,
+      box: c.boxId ? boxTitleById.get(c.boxId) ?? c.boxId : "",
+      hasImage,
+      hasVideo,
+      hasAudio,
+      hasFile,
+      files: fileCount,
+      links: p.urls.length,
+      todos: p.todos.length,
+      isAi,
+      words
+    });
+  }
+  const boxes = doc.boxes.map((b) => ({
+    id: b.id,
+    title: b.title || "",
+    color: b.color || "",
+    count: boxCounts.get(b.id) ?? 0
+  }));
+  return { cards, boxes };
 }
 function clearCardNotes(card) {
   if (card.meta && (card.meta.notice !== void 0 || card.meta.diagnostics !== void 0)) {
@@ -28301,7 +28369,7 @@ function scopeWords(scope, n2, boxTitle2) {
   }
 }
 var ANSWER_IN_TINKS = "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n- Match the scale of what was asked. A greeting, short reply, direct answer, or single piece of writing is ONE plain card with no === box and no <svg> drawing.\n- One idea per card, in this Field's own voice and length. Put a line of --- between cards only when you have distinct ideas to separate.\n- Show what is better seen than read. When an idea is genuinely visual (a diagram, chart, scene, or before-and-after, never filler for a greeting or plain reply), a card can be more than words:\n  a drawing you make yourself: write the card as one <svg viewBox=...>...</svg> and it becomes a picture (plain shapes and a few words, no links, scripts or outside files; a caption may follow it);\n  a checklist (- [ ] lines), an equation (/math), code (/code lang), a place (/map lat, lon (Label));\n  a picture, video, page, post, song or paper from the web: its address alone on a line. Only an address shown to you here or one you found by searching in this run, never one from memory.\n  Where this Field speaks in pictures, answer in pictures. Words stay for what words say best.\n- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /ai) belongs only where the Field has them or the person asks; otherwise write notes.\n- Write only what the Field does not already say. Where a card shown here already says it, point to that card with a wire instead of saying it again.\n- To join a card to another, put a line under it: `<- id: why` draws a wire from that card into yours, `-> id: why` from yours to it. id is the id of a card shown here, or a number for the nth card of your reply.\n- `=== title` starts a box for the cards that follow.\n- Where a card stands says something, and so does its size. Left alone, your cards stand in a column to the right of the question. To place one, put a line under it: `@ right of id`, `@ below id`, `@ left of id` or `@ above id` (id as for wires, or `question` for the card that asked), or `@ x,y` for a spot in the numbers of the Layout below. Add `w 480` on the same line to set its width (`@ below id, w 480`; 160 to 900; a card is 248 wide unless you say). Cards in a row share one y, and leave 40 between cards. Use it the way a person arranging a board would: steps in a row left to right, a remark beside the card it is about, what belongs together close together, the main thing wider, a comparison side by side. Read the Layout first: follow the arrangement that is there, use the empty space, and never put a card on top of another.\nSay nothing about tools, folders, this format, or what you are about to do.";
-var LOCAL_ANSWER_IN_TINKS = 'Your reply is placed on the board as cards right beside the question:\n- Write the card text directly and naturally. A greeting, short reply, or direct answer is ONE plain card with no === box and no <svg> drawing.\n- When breaking down multiple distinct ideas, put a line of --- between cards (optionally headed by === Group Title when grouping 2 or more cards).\n- When asked to draw or diagram something visual, write a card as one clean <svg viewBox="0 0 320 200">...</svg> using simple shapes and short labels (no scripts, links, or external files).\n- Do not output @ coordinates, tool names, or commentary about formatting.';
+var LOCAL_ANSWER_IN_TINKS = 'Your reply is placed on the board as cards right beside the question:\n- Write the card text directly and naturally. A greeting, short reply, or direct answer is ONE plain card with no === box and no <svg> drawing.\n- When breaking down multiple distinct ideas, put a line of --- between cards (optionally headed by === Group Title when grouping 2 or more cards).\n- When asked to draw or diagram something visual, write a card as one clean <svg viewBox="0 0 320 200">...</svg> using simple shapes and short labels (no scripts, links, or external files).\n- When asked to make a live counter or query over the Field (e.g. count images, videos, links, todos, notes, boxes, or tinks), write a /compute card starting with "field images" (or tinks, videos, audio, files, links, todos, ai, notes, boxes) followed by steps like "count", "filter ...", or "group ...".\n- Do not output @ coordinates, tool names, or commentary about formatting.';
 function orientationParagraph(doc, scope, sawCount, boxTitle2, inChat = false, localPrompt = false) {
   const name = headerText(doc.title || doc.name);
   return `You are answering on a card on a Tinking Field named "${name}". You can see ${scopeWords(scope, sawCount, boxTitle2)}. ` + (inChat ? 'Your reply is shown on the card to a person, so answer directly. Do not talk about working directories, tools you lack, or "flow input".' : localPrompt ? LOCAL_ANSWER_IN_TINKS : ANSWER_IN_TINKS);
@@ -31062,7 +31130,7 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
                 noticed.add(card.id);
                 break;
               }
-              const res = runComputePipelineChecked(parsed.body, flowInput);
+              const res = runComputePipelineChecked(parsed.body, flowInput, () => buildFieldQueryData(doc, card.id));
               if (res.diagnostics.length > 0) {
                 setCardDiagnostics(card, res.diagnostics, now);
                 break;
@@ -31364,6 +31432,17 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
               dirtyCone.add(w2.toId);
               bfsQueue.push(w2.toId);
             }
+          }
+        }
+      }
+      if (opts.changedCardIds.length > 0) {
+        for (const rc of ro.cards) {
+          if (dirtyCone.has(rc.id)) continue;
+          if (!/^\/compute\b/i.test(rc.text.trimStart())) continue;
+          const rp = parseCard(rc.text);
+          if (rp.kind === "compute" && /^\s*field\b/i.test(rp.body)) {
+            dirtyCone.add(rc.id);
+            bfsQueue.push(rc.id);
           }
         }
       }
@@ -31683,7 +31762,7 @@ ${excerpts.join("\n\n")}` : {
                 mutated = true;
                 break;
               }
-              const res = runComputePipelineChecked(parsed.body, flowInput);
+              const res = runComputePipelineChecked(parsed.body, flowInput, () => buildFieldQueryData(doc, card.id));
               if (res.diagnostics.length > 0) {
                 setCardDiagnostics(card, res.diagnostics, now);
                 updatedCardIds.push(card.id);
