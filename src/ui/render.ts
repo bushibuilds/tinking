@@ -3961,6 +3961,10 @@ function renderChatCard(
         uEl.className = `chat-turn-user ${isMine ? "is-mine" : "is-other"}`;
         uEl.textContent = msg.text;
         wrap.appendChild(uEl);
+        const uAct = document.createElement("div");
+        uAct.className = "chat-turn-actions";
+        uAct.innerHTML = `<button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" data-card-id="${escapeHtml(card.id)}" data-msg-id="${escapeHtml(msg.id)}">Make a Tink</button>`;
+        wrap.appendChild(uAct);
         transcript.appendChild(wrap);
       } else {
         const aEl = document.createElement("div");

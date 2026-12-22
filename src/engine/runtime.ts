@@ -6647,9 +6647,9 @@ export class FieldStore {
         throw new Error(`Card not found: ${opts.cardId}`);
       }
 
-      const matchedMsg = opts.messageId
-        ? chatCard.meta?.chatMessages?.find((m) => m.id === opts.messageId)
-        : undefined;
+      const msgs = Array.isArray(chatCard.meta?.chatMessages) ? chatCard.meta.chatMessages : [];
+      const matchedIdx = opts.messageId ? msgs.findIndex((m) => m.id === opts.messageId) : -1;
+      const matchedMsg = matchedIdx >= 0 ? msgs[matchedIdx] : undefined;
       const rawText = (
         matchedMsg?.text ??
         opts.text ??
@@ -6674,10 +6674,26 @@ export class FieldStore {
         h,
       );
 
-      const droppedParsed = parseCard(rawText);
-      const droppedAuthor: Author = droppedParsed.isActionable
-        ? (`agent:${chatCard.meta?.sessionHarness || "chat"}` as Author)
-        : "user";
+      const isAssistant = !matchedMsg || matchedMsg.role === "assistant";
+      const harnessRaw =
+        matchedMsg?.harness ||
+        chatCard.meta?.sessionHarness ||
+        (typeof chatCard.meta?.receipt?.harness === "string" ? chatCard.meta.receipt.harness : "") ||
+        "ai";
+      const safeHarness = harnessRaw.replace(/[^a-zA-Z0-9_.-]/g, "") || "ai";
+      const droppedAuthor: Author = isAssistant ? (`agent:${safeHarness}` as Author) : "user";
+      const modelRaw = matchedMsg?.model || (typeof chatCard.meta?.receipt?.model === "string" ? chatCard.meta.receipt.model : "");
+      const sourceModel = isAssistant && modelRaw.trim() ? modelRaw.trim().slice(0, 80) : undefined;
+      let sourcePrompt: string | undefined;
+      if (isAssistant && matchedIdx > 0) {
+        for (let i = matchedIdx - 1; i >= 0; i--) {
+          if (msgs[i]?.role === "user" && msgs[i]!.text.trim()) {
+            sourcePrompt = msgs[i]!.text.trim().slice(0, 400);
+            break;
+          }
+        }
+      }
+      const humanCollab = !isAssistant && typeof matchedMsg?.author === "string" && matchedMsg.author.trim() ? matchedMsg.author.trim() : undefined;
 
       const newCard: Card = {
         id: makeId("card"),
@@ -6697,11 +6713,13 @@ export class FieldStore {
         lastRunAt: null,
         createdAt: now,
         updatedAt: now,
-        // Where it came from: a reply of a chat that read a command's output never goes up (published.ts).
+        // Where it came from: preserves AI vs human provenance for the network of thoughts.
         meta: {
           droppedFrom: chatCard.id,
-          ...(typeof chatCard.meta?.receipt?.model === "string" && chatCard.meta.receipt.model.trim() ? { sourceModel: chatCard.meta.receipt.model.trim().slice(0, 80) } : {}),
-          textOrigin: strongestOrigin("model", outputOriginOf(chatCard))!,
+          ...(sourceModel ? { sourceModel } : {}),
+          ...(sourcePrompt ? { sourcePrompt } : {}),
+          ...(humanCollab ? { collaborator: humanCollab } : {}),
+          ...(isAssistant ? { textOrigin: strongestOrigin("model", outputOriginOf(chatCard))! } : {}),
         },
       };
 

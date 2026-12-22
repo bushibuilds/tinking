@@ -5134,6 +5134,48 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     }
   }
 
+  const startCardDrag = (
+    card: Card,
+    isFinger: boolean,
+    extra?: Partial<Extract<DragState, { kind: "card" }>>,
+  ): Extract<DragState, { kind: "card" }> => {
+    let deselectOthersOnClick = false;
+    let toggleOffOnClick = false;
+    if (!(__SITE__ && viewing) && !isFinger) {
+      if (e.shiftKey) {
+        if (selectedCardIds.has(card.id) && selectedCardIds.size > 1) toggleOffOnClick = true;
+        else selectedCardIds.add(card.id);
+      } else if (selectedCardIds.has(card.id) && selectedCardIds.size > 1) {
+        deselectOthersOnClick = true;
+      } else {
+        clearInkSelection();
+        selectedCardIds.clear();
+        selectedCardIds.add(card.id);
+      }
+      selectedBoxId = null;
+    }
+    const others = !(__SITE__ && viewing) && selectedCardIds.size > 1
+      ? [...selectedCardIds]
+          .filter((id) => id !== card.id)
+          .map((id) => spatialIndex.cardById.get(id))
+          .filter((c): c is Card => Boolean(c && !c.locked))
+          .map((c) => ({ id: c.id, x: c.x, y: c.y }))
+      : undefined;
+    return {
+      kind: "card",
+      cardId: card.id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: card.x,
+      origY: card.y,
+      ...(others?.length ? { others } : {}),
+      ...(deselectOthersOnClick ? { deselectOthersOnClick } : {}),
+      ...(toggleOffOnClick ? { toggleOffOnClick } : {}),
+      moved: false,
+      ...extra,
+    };
+  };
+
   // 4. Card Selection & Drag
   if (sketchDrawMode && !spacePressed) return;
   const cardEl = target.closest<HTMLElement>(".field-card");
@@ -5142,42 +5184,10 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     const card = spatialIndex.cardById.get(cardId);
     if (card) {
       // A finger selects on its tap (pointerup), so a drag by finger leaves the selection as it was.
-      let deselectOthersOnClick = false;
-      let toggleOffOnClick = false;
-      if (!(__SITE__ && viewing) && !finger) {
-        if (e.shiftKey) {
-          if (selectedCardIds.has(cardId) && selectedCardIds.size > 1) toggleOffOnClick = true;
-          else selectedCardIds.add(cardId);
-        } else if (selectedCardIds.has(cardId) && selectedCardIds.size > 1) {
-          deselectOthersOnClick = true;
-        } else {
-          clearInkSelection();
-          selectedCardIds.clear();
-          selectedCardIds.add(cardId);
-        }
-        selectedBoxId = null;
-      }
-      const others = !(__SITE__ && viewing) && selectedCardIds.size > 1
-        ? [...selectedCardIds]
-            .filter((id) => id !== cardId)
-            .map((id) => spatialIndex.cardById.get(id))
-            .filter((c): c is Card => Boolean(c && !c.locked))
-            .map((c) => ({ id: c.id, x: c.x, y: c.y }))
-        : undefined;
-      activeDrag = {
-        kind: "card",
-        cardId,
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        origX: card.x,
-        origY: card.y,
-        ...(others?.length ? { others } : {}),
-        ...(deselectOthersOnClick ? { deselectOthersOnClick } : {}),
-        ...(toggleOffOnClick ? { toggleOffOnClick } : {}),
-        moved: false,
+      activeDrag = startCardDrag(card, finger, {
         clickedVideoEl: hitVideoEl,
         waveEl: target.closest<HTMLElement>(".fw-wave-bars"),
-      };
+      });
       // A finger lifts a Tink only after a long press (a locked one never); before that, a move pans.
       // The Tink being placed moves with one drag.
       if (finger) (placing?.id === cardId ? liftCard : waitToLift)(activeDrag);
@@ -5242,37 +5252,7 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
     const pt = screenToWorld(e.clientX, e.clientY);
     const hitCard = spatialIndex.hitTestCardAt(pt.x, pt.y);
     if (hitCard && !(__SITE__ && viewing)) {
-      let deselectOthersOnClick = false;
-      let toggleOffOnClick = false;
-      if (e.shiftKey) {
-        if (selectedCardIds.has(hitCard.id) && selectedCardIds.size > 1) toggleOffOnClick = true;
-        else selectedCardIds.add(hitCard.id);
-      } else if (selectedCardIds.has(hitCard.id) && selectedCardIds.size > 1) {
-        deselectOthersOnClick = true;
-      } else {
-        selectedCardIds.clear();
-        selectedCardIds.add(hitCard.id);
-      }
-      selectedBoxId = null;
-      const others = selectedCardIds.size > 1
-        ? [...selectedCardIds]
-            .filter((id) => id !== hitCard.id)
-            .map((id) => spatialIndex.cardById.get(id))
-            .filter((c): c is Card => Boolean(c && !c.locked))
-            .map((c) => ({ id: c.id, x: c.x, y: c.y }))
-        : undefined;
-      activeDrag = {
-        kind: "card",
-        cardId: hitCard.id,
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        origX: hitCard.x,
-        origY: hitCard.y,
-        ...(others?.length ? { others } : {}),
-        ...(deselectOthersOnClick ? { deselectOthersOnClick } : {}),
-        ...(toggleOffOnClick ? { toggleOffOnClick } : {}),
-        moved: false,
-      };
+      activeDrag = startCardDrag(hitCard, false);
       if (finger) waitToLift(activeDrag);
       viewport.setPointerCapture(e.pointerId);
       renderAll();

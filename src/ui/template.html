@@ -446,7 +446,8 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .chat-table-wrap th, .chat-table-wrap td{padding:6px 10px;min-width:92px;max-width:260px;vertical-align:top;border-bottom:1px solid var(--border-subtle);text-align:left;word-break:normal;overflow-wrap:break-word}
 .chat-table-wrap th{background:var(--bg-subtle);font-weight:700;white-space:nowrap}
 .chat-turn-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;opacity:0.45;transition:opacity .15s}
-.chat-turn-assistant:hover .chat-turn-actions,.chat-turn-actions:focus-within{opacity:1}
+.chat-msg-row .chat-turn-actions{margin-top:2px;opacity:0}
+.chat-turn-assistant:hover .chat-turn-actions,.chat-msg-row:hover .chat-turn-actions,.chat-turn-actions:focus-within{opacity:1}
 @media (pointer:coarse){.chat-turn-actions{opacity:0.85}}
 .chat-turn-meta{font-size:11px;color:var(--text-muted)}
 .chat-turn-btns{display:inline-flex;align-items:center;gap:4px}

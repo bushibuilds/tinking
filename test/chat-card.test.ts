@@ -329,7 +329,9 @@ describe("Wave 7 — Live Editorial /chat Card Primitive", () => {
           wireFromChat: true,
         });
 
-        assert.equal(newCard.author, "user");
+        assert.equal(newCard.author, "agent:mock-chat-dropcard");
+        assert.equal(newCard.meta?.sourceModel, "m1");
+        assert.equal(newCard.meta?.sourcePrompt, "Give me a plan");
         assert.ok(newCard.text.includes("Ship v0.4.0"));
         assert.ok(newCard.x > beforeCard.x, "Dropped card should be placed to the right of /chat");
         assert.ok(

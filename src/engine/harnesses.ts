@@ -778,7 +778,7 @@ function createBuiltinAdapters(): HarnessAdapter[] {
     defaultEffort: "low",
     media: { pictures: true, documents: false },
     async run(params: HarnessRunParams): Promise<HarnessRunResult> {
-      if (!LOCAL_MACHINE) throw new Error("Ollama runs on your computer.");
+      if (__SITE__ || !LOCAL_MACHINE) throw new Error("Ollama runs on your computer.");
       const t0 = Date.now();
       const images = (params.pictures ?? []).map((pic) => fs.readFileSync(pic.filePath).toString("base64"));
       const wantStream = Boolean(params.onStream);
