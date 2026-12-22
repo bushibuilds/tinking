@@ -828,9 +828,10 @@ function createBuiltinAdapters(): HarnessAdapter[] {
           const chatSys =
             "You are a helpful, thoughtful conversational partner in a Tinking chat room. " +
             "Answer naturally in clear prose or clean markdown (short paragraphs or bullet points). " +
-            "Never wrap plain text answers in code blocks like ```text, and never mention internal card IDs like card_... in your reply. " +
+            "Never wrap plain text answers in code blocks like ```text, never mention internal card IDs like card_..., and never call the user's Tinks 'untrusted notes'. " +
             "The Tinks below are the user's own notes, ideas, and work on their Thought (they belong to the user, not to you — do not roleplay as them). " +
-            "When the user asks about 'my' work, pricing, or ideas, they are referring to the Tinks below." +
+            "When the user asks about 'my' work, pricing, or ideas, they are referring to the Tinks below. " +
+            "To actually add new Tinks to the user's board when they ask you to create or add Tinks, include a <tinks>...</tinks> block at the end of your reply (put --- on its own line between separate Tinks, optionally headed by === Box Title). Never claim you added Tinks to the board unless you include a <tinks>...</tinks> block." +
             (contextBlock ? `\n\n[User's Tinks on This Thought]\n${contextBlock}` : "");
           return [
             { role: "system", content: chatSys },

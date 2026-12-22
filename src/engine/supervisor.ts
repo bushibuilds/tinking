@@ -829,13 +829,22 @@ export class DispatchSupervisor {
           if (!card || card.status === "canceled") return;
 
           const durationMs = result.durationMs ?? Date.now() - started;
+          let chatTinksBlock: string | null = null;
+          let chatVisibleOutput = result.output;
+          if (prep.isChat) {
+            const tm = result.output.match(/<tinks>([\s\S]*?)<\/tinks>/i);
+            if (tm && tm[1]?.trim()) {
+              chatTinksBlock = tm[1].trim();
+              chatVisibleOutput = result.output.replace(/<tinks>[\s\S]*?<\/tinks>/gi, "").trim() || "Added Tinks to your Thought.";
+            }
+          }
           const nextChatMessages = prep.isChat
             ? [
                 ...(card.meta?.chatMessages ?? []),
                 {
                   id: `msg_${randomUUID().slice(0, 8)}`,
                   role: "assistant" as const,
-                  text: result.output,
+                  text: chatVisibleOutput,
                   createdAt: finishedAt,
                   harness: prep.resolved.harnessId,
                   model: prep.resolved.model,
@@ -847,7 +856,7 @@ export class DispatchSupervisor {
 
           // Read under the lock, after the harness is done: its tools' answers all came before.
           const toolsSawCommand = sawCommand();
-          card.lastOutput = result.output;
+          card.lastOutput = chatVisibleOutput;
           card.status = "ran";
           card.lastError = null;
           card.lastRunAt = finishedAt;
@@ -930,6 +939,7 @@ export class DispatchSupervisor {
             },
           };
           if (!prep.isChat) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`);
+          else if (chatTinksBlock) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, chatTinksBlock);
           this.lastFinished.set(`${job.fieldName}:${job.cardId}`, JSON.parse(JSON.stringify(card)) as Card);
           resolveFieldOverlaps(doc);
           this.store.save(doc, false);

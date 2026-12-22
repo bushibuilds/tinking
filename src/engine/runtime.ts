@@ -4122,8 +4122,9 @@ export class FieldStore {
    * An AI Tink's reply goes on the Field as Tinks (answer.ts); the Tink itself keeps only the question.
    * The Field is already loaded and locked; the caller saves.
    */
-  layAnswer(doc: FieldDocument, asker: Card, by: string): void {
-    if (typeof asker.lastOutput !== "string") return;
+  layAnswer(doc: FieldDocument, asker: Card, by: string, overrideOutput?: string): void {
+    const rawOut = overrideOutput !== undefined ? overrideOutput : asker.lastOutput;
+    if (typeof rawOut !== "string") return;
     // Always an agent's: nothing a model wrote may arrive as the person's own, already trusted.
     const author: Author = /^agent:[\w.-]+$/.test(by) ? (by as Author) : "agent:ai";
     let shown: Set<string> | undefined;
@@ -4136,7 +4137,7 @@ export class FieldStore {
     // A drawing in the reply becomes a picture file, and its Tink shows it.
     const pictures: AttachmentItem[] = [];
     const ratios: Record<string, number> = {};
-    const reply = takeDrawings(asker.lastOutput, (svg) => {
+    const reply = takeDrawings(rawOut, (svg) => {
       try {
         const pic = storeAssetBuffer(this.dataDir, "drawing.svg", "image/svg+xml", new TextEncoder().encode(svg) as unknown as Buffer);
         pictures.push(pic);
@@ -4146,7 +4147,7 @@ export class FieldStore {
         return null;
       }
     });
-    const dissolve = shouldDissolveAi(doc, asker);
+    const dissolve = overrideOutput === undefined && shouldDissolveAi(doc, asker);
     const ops = answerOps(doc, asker, reply, author, shown, pictures, ratios, { dissolve });
     if (!ops) return;
     const hadWire = new Set(doc.wires.map((w) => w.id));
@@ -4159,7 +4160,9 @@ export class FieldStore {
     const boxes = new Set((ops.boxes ?? []).map((b) => b.id));
     for (const b of doc.boxes) if (boxes.has(b.id)) b.titleOrigin = strongestOrigin(originOf(b.titleOrigin), origin);
     for (const w of doc.wires) if (!hadWire.has(w.id) && w.label && w.author !== "user") w.labelOrigin = strongestOrigin(originOf(w.labelOrigin), origin);
-    asker.meta = { ...(asker.meta ?? {}), answerOnField: true, ...(dissolve ? { dissolved: true } : {}) };
+    if (overrideOutput === undefined) {
+      asker.meta = { ...(asker.meta ?? {}), answerOnField: true, ...(dissolve ? { dissolved: true } : {}) };
+    }
     if (dissolve && written.size > 0) {
       doc.cards = doc.cards.filter((c) => c.id !== asker.id);
       doc.wires = doc.wires.filter((w) => w.fromId !== asker.id && w.toId !== asker.id);

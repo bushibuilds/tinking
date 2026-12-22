@@ -23942,7 +23942,7 @@ function createBuiltinAdapters() {
           }
           const ctxStart = beforeUser.search(/\[(?:System \/ Topic Framing|Wired Field Inputs)\]/);
           const contextBlock = ctxStart >= 0 ? beforeUser.slice(ctxStart).trim() : "";
-          const chatSys = "You are a helpful, thoughtful conversational partner in a Tinking chat room. Answer naturally in clear prose or clean markdown (short paragraphs or bullet points). Never wrap plain text answers in code blocks like ```text, and never mention internal card IDs like card_... in your reply. The Tinks below are the user's own notes, ideas, and work on their Thought (they belong to the user, not to you \u2014 do not roleplay as them). When the user asks about 'my' work, pricing, or ideas, they are referring to the Tinks below." + (contextBlock ? `
+          const chatSys = "You are a helpful, thoughtful conversational partner in a Tinking chat room. Answer naturally in clear prose or clean markdown (short paragraphs or bullet points). Never wrap plain text answers in code blocks like ```text, never mention internal card IDs like card_..., and never call the user's Tinks 'untrusted notes'. The Tinks below are the user's own notes, ideas, and work on their Thought (they belong to the user, not to you \u2014 do not roleplay as them). When the user asks about 'my' work, pricing, or ideas, they are referring to the Tinks below. To actually add new Tinks to the user's board when they ask you to create or add Tinks, include a <tinks>...</tinks> block at the end of your reply (put --- on its own line between separate Tinks, optionally headed by === Box Title). Never claim you added Tinks to the board unless you include a <tinks>...</tinks> block." + (contextBlock ? `
 
 [User's Tinks on This Thought]
 ${contextBlock}` : "");
@@ -30268,8 +30268,9 @@ var FieldStore = class {
    * An AI Tink's reply goes on the Field as Tinks (answer.ts); the Tink itself keeps only the question.
    * The Field is already loaded and locked; the caller saves.
    */
-  layAnswer(doc, asker, by) {
-    if (typeof asker.lastOutput !== "string") return;
+  layAnswer(doc, asker, by, overrideOutput) {
+    const rawOut = overrideOutput !== void 0 ? overrideOutput : asker.lastOutput;
+    if (typeof rawOut !== "string") return;
     const author = /^agent:[\w.-]+$/.test(by) ? by : "agent:ai";
     let shown;
     try {
@@ -30279,7 +30280,7 @@ var FieldStore = class {
     }
     const pictures = [];
     const ratios = {};
-    const reply = takeDrawings(asker.lastOutput, (svg) => {
+    const reply = takeDrawings(rawOut, (svg) => {
       try {
         const pic = storeAssetBuffer(this.dataDir, "drawing.svg", "image/svg+xml", new TextEncoder().encode(svg));
         pictures.push(pic);
@@ -30289,7 +30290,7 @@ var FieldStore = class {
         return null;
       }
     });
-    const dissolve = shouldDissolveAi(doc, asker);
+    const dissolve = overrideOutput === void 0 && shouldDissolveAi(doc, asker);
     const ops = answerOps(doc, asker, reply, author, shown, pictures, ratios, { dissolve });
     if (!ops) return;
     const hadWire = new Set(doc.wires.map((w2) => w2.id));
@@ -30300,7 +30301,9 @@ var FieldStore = class {
     const boxes = new Set((ops.boxes ?? []).map((b) => b.id));
     for (const b of doc.boxes) if (boxes.has(b.id)) b.titleOrigin = strongestOrigin(originOf(b.titleOrigin), origin);
     for (const w2 of doc.wires) if (!hadWire.has(w2.id) && w2.label && w2.author !== "user") w2.labelOrigin = strongestOrigin(originOf(w2.labelOrigin), origin);
-    asker.meta = { ...asker.meta ?? {}, answerOnField: true, ...dissolve ? { dissolved: true } : {} };
+    if (overrideOutput === void 0) {
+      asker.meta = { ...asker.meta ?? {}, answerOnField: true, ...dissolve ? { dissolved: true } : {} };
+    }
     if (dissolve && written.size > 0) {
       doc.cards = doc.cards.filter((c) => c.id !== asker.id);
       doc.wires = doc.wires.filter((w2) => w2.fromId !== asker.id && w2.toId !== asker.id);
@@ -33715,12 +33718,21 @@ ${prepared.section}`;
           const card = doc.cards.find((c) => c.id === job.cardId);
           if (!card || card.status === "canceled") return;
           const durationMs = result.durationMs ?? Date.now() - started;
+          let chatTinksBlock = null;
+          let chatVisibleOutput = result.output;
+          if (prep.isChat) {
+            const tm = result.output.match(/<tinks>([\s\S]*?)<\/tinks>/i);
+            if (tm && tm[1]?.trim()) {
+              chatTinksBlock = tm[1].trim();
+              chatVisibleOutput = result.output.replace(/<tinks>[\s\S]*?<\/tinks>/gi, "").trim() || "Added Tinks to your Thought.";
+            }
+          }
           const nextChatMessages = prep.isChat ? [
             ...card.meta?.chatMessages ?? [],
             {
               id: `msg_${randomUUID().slice(0, 8)}`,
               role: "assistant",
-              text: result.output,
+              text: chatVisibleOutput,
               createdAt: finishedAt,
               harness: prep.resolved.harnessId,
               model: prep.resolved.model,
@@ -33729,7 +33741,7 @@ ${prepared.section}`;
             }
           ] : card.meta?.chatMessages;
           const toolsSawCommand = sawCommand();
-          card.lastOutput = result.output;
+          card.lastOutput = chatVisibleOutput;
           card.status = "ran";
           card.lastError = null;
           card.lastRunAt = finishedAt;
@@ -33790,6 +33802,7 @@ ${prepared.section}`;
             }
           };
           if (!prep.isChat) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`);
+          else if (chatTinksBlock) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, chatTinksBlock);
           this.lastFinished.set(`${job.fieldName}:${job.cardId}`, JSON.parse(JSON.stringify(card)));
           resolveFieldOverlaps(doc);
           this.store.save(doc, false);
