@@ -6628,7 +6628,11 @@ export class FieldStore {
         createdAt: now,
         updatedAt: now,
         // Where it came from: a reply of a chat that read a command's output never goes up (published.ts).
-        meta: { droppedFrom: chatCard.id, textOrigin: strongestOrigin("model", outputOriginOf(chatCard))! },
+        meta: {
+          droppedFrom: chatCard.id,
+          ...(typeof chatCard.meta?.receipt?.model === "string" && chatCard.meta.receipt.model.trim() ? { sourceModel: chatCard.meta.receipt.model.trim().slice(0, 80) } : {}),
+          textOrigin: strongestOrigin("model", outputOriginOf(chatCard))!,
+        },
       };
 
       doc.cards.push(newCard);

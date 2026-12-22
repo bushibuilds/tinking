@@ -334,6 +334,8 @@ export interface CardMeta {
   droppedFrom?: string;
   /** On a Tink of an answer: which turn of its AI Tink it answers (1 is the first question). */
   sourceTurn?: number;
+  /** The model name that generated this Tink (e.g. "nemotron-3.5-bolt:e4b", "sonnet"). */
+  sourceModel?: string;
   /** This AI Tink's answer was laid on the Field as Tinks, so the Tink does not show it. */
   answerOnField?: boolean;
   /** Interactive ephemeral /ai prompt: dissolves into its generated Tinks once the run finishes (unless pinned/wired into a pipeline). */

@@ -4461,7 +4461,7 @@ export function renderCards(
       if (card.author && card.author !== "user" && card.author !== "imported" && (!collab || formatHarnessName(card.author) !== collab)) {
         const authorChip = document.createElement("span");
         authorChip.className = "fw-author-chip";
-        authorChip.textContent = formatHarnessName(card.author);
+        authorChip.textContent = card.meta?.sourceModel || formatHarnessName(card.author);
         headLeft.appendChild(authorChip);
       }
 

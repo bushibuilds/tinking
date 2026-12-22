@@ -238,12 +238,13 @@ export function answerOps(
     for (let i = 0; i < 60 && hits(r); i++) { r.x += dx * 40; r.y += dy * 40; } // further the same way, until it covers nothing
     return r;
   };
+  const sourceModel = typeof asker.meta?.receipt?.model === "string" && asker.meta.receipt.model.trim() ? asker.meta.receipt.model.trim().slice(0, 80) : undefined;
   tinks.forEach((t, k) => {
     const id = `card_${randomUUID().slice(0, 8)}`, was = sameShape && !t.place ? gone[k] : undefined;
     const pics = pictures.filter((p) => t.text.includes(`[[file:assets/${p.assetId}]]`));
     const w = t.place?.w ?? (pics.length ? 320 : widthOf(t.text));
     newIds.push(id);
-    const meta = { sourceStepId: asker.id, sourceTurn: turn, ...(pics.length ? { attachments: pics } : {}) };
+    const meta = { sourceStepId: asker.id, sourceTurn: turn, ...(sourceModel ? { sourceModel } : {}), ...(pics.length ? { attachments: pics } : {}) };
     const base = { id, text: t.text, w, author, meta };
     const wantBox = inBox || tinks.length < 2 ? null : t.box;
     if (was && !wantBox && (was.boxId ?? null) === inBox) { cards.push({ ...base, x: was.x, y: was.y, boxId: inBox }); return; }
