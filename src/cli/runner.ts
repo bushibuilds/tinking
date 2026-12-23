@@ -702,7 +702,7 @@ export function runnerCopy(doc: FieldDocument, field: string, tinkId: string): F
     autoDispatchPaused: true,
     cards: doc.cards.map((c) =>
       c.id === tinkId
-        ? { ...c, meta: targetMeta(c), status: "idle" as Card["status"], lastOutput: null, lastError: null }
+        ? { ...c, author: "user" as Card["author"], meta: targetMeta(c), status: "idle" as Card["status"], lastOutput: null, lastError: null }
         : { ...other(c), adoptedHash: null, meta: { ...(c.meta ?? {}), textOrigin: "model" } as Card["meta"] },
     ),
     boxes: doc.boxes.map((b) => ({ ...other(b), titleOrigin: "model" }) as typeof b),
@@ -719,7 +719,7 @@ export function trustedCopy(doc: FieldDocument, field: string, tinkId: string): 
     ...doc,
     name: field,
     autoDispatchPaused: true,
-    cards: doc.cards.map((c) => (c.id === tinkId ? { ...c, meta: targetMeta(c), status: "idle" as Card["status"], lastOutput: null, lastError: null } : c)),
+    cards: doc.cards.map((c) => (c.id === tinkId ? { ...c, author: "user" as Card["author"], meta: targetMeta(c), status: "idle" as Card["status"], lastOutput: null, lastError: null } : c)),
     wires: doc.wires.filter((w) => w.fromId !== tinkId),
   };
 }
