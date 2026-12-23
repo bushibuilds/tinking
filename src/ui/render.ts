@@ -3718,10 +3718,19 @@ function renderChatCard(
       ? textOf(lastMsg.text).replace(/\s+/g, " ").slice(0, 140)
       : "Open or zoom in to chat…";
     lod.innerHTML = `
-      <div class="chat-lod-title">${escapeHtml(parsed?.title && !parsed.title.startsWith("/chat") ? parsed.title : "Chat")}</div>
+      <div class="chat-lod-head">
+        <div class="chat-lod-title">${escapeHtml(parsed?.title && !parsed.title.startsWith("/chat") ? parsed.title : "Chat")}</div>
+        <button type="button" class="chat-lod-focus" data-action="chat-focus" aria-label="Focus chat">Open ⤢</button>
+      </div>
       <div class="chat-lod-meta">${messages.length} message${messages.length === 1 ? "" : "s"}${resolvedModel ? ` · ${escapeHtml(shortModel)}` : ""}</div>
       <div class="chat-lod-preview">${escapeHtml(preview)}</div>
     `;
+    const lodFocus = lod.querySelector<HTMLButtonElement>(".chat-lod-focus");
+    lodFocus?.addEventListener("pointerdown", (e) => e.stopPropagation());
+    lodFocus?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handlers.onChatFocus(card);
+    });
     el.appendChild(lod);
     return;
   }

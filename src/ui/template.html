@@ -474,8 +474,11 @@ button.btn:disabled{opacity:0.48;cursor:default}
 .chat-send-btn{width:34px;height:34px;padding:0;border-radius:50%;border:none;background:var(--accent);color:#fff;font-size:15px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .chat-send-btn:disabled{opacity:0.4;cursor:not-allowed}
 .chat-send-btn.stop{background:var(--danger);font-size:11px}
-.chat-lod-summary{flex:1;padding:12px 14px;display:flex;flex-direction:column;justify-content:center;gap:6px;color:var(--text-secondary)}
-.chat-lod-title{font-weight:700;font-size:14px;color:var(--text-primary)}
+.chat-lod-summary{flex:1;padding:14px 16px;display:flex;flex-direction:column;justify-content:center;gap:8px;color:var(--text-secondary)}
+.chat-lod-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.chat-lod-title{font-weight:700;font-size:16px;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-lod-focus{flex-shrink:0;padding:6px 14px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:#fff;font-size:14px;font-weight:650;cursor:pointer}
+.chat-lod-focus:hover{filter:brightness(1.08)}
 .chat-lod-meta{font-family:var(--font-mono);font-size:11px;color:var(--text-muted)}
 .chat-lod-preview{font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .card-body{padding:3px 10px 9px;font-size:var(--ts-size,13.5px);font-family:var(--ts-font,inherit);font-weight:var(--ts-weight,inherit);font-style:var(--ts-style,inherit);text-align:var(--ts-align,inherit);line-height:1.45;color:var(--text-primary);word-break:break-word}
