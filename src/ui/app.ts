@@ -2593,7 +2593,7 @@ function syncStudioAgentBar(): void {
     studioAgentBar.classList.add("hidden");
     return;
   }
-  const parsed = parseAgentHeaderLine(studioTextarea.value, harnesses);
+  const parsed = parseAgentHeaderLine(studioTextarea.value, harnesses, snapshot.doc.defaults);
   if (!parsed.isAgent) {
     studioAgentBar.classList.add("hidden");
     return;

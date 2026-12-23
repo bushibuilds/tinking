@@ -125,6 +125,7 @@ export const findHarnessEntry = findHarness;
 export function parseAgentHeaderLine(
   text: string,
   harnesses?: HarnessCatalogEntry[],
+  fieldDefaults?: Record<string, { model?: string; effort?: string }>,
 ): ParsedAgentHeader {
   const firstLine = (text || "").trimStart().split("\n")[0] || "";
   // Agent-ness comes from the shared command list only: an unknown /word is a note.
@@ -148,7 +149,13 @@ export function parseAgentHeaderLine(
   }
 
   const named = rawAttrs.harness || harnessForWord(role);
-  const resolvedHarness = findHarnessEntry(harnesses, named)?.id || named || "claude";
+  const defaultEntry =
+    (fieldDefaults
+      ? Object.keys(fieldDefaults).map((k) => findHarnessEntry(harnesses, k)).find((h) => h?.available)
+      : undefined) ||
+    harnesses?.find((h) => h.available) ||
+    harnesses?.[0];
+  const resolvedHarness = findHarnessEntry(harnesses, named)?.id || named || defaultEntry?.id || "claude";
 
   return {
     isAgent: true,
@@ -253,7 +260,7 @@ export function populateAgentSelects(
   harnesses: HarnessCatalogEntry[],
   fieldDefaults?: Record<string, { model?: string; effort?: string }>,
 ): ParsedAgentHeader {
-  const parsed = parseAgentHeaderLine(text, harnesses);
+  const parsed = parseAgentHeaderLine(text, harnesses, fieldDefaults);
   const entry = findHarnessEntry(harnesses, parsed.harness) || harnesses[0];
   // "(default)" names what a run would really use: the model when the card names none, and
   // the effort when the card names none, for the model it does name.
@@ -3703,7 +3710,7 @@ function renderChatCard(
   const messages: ChatMessage[] = Array.isArray(card.meta?.chatMessages)
     ? card.meta.chatMessages.filter((m): m is ChatMessage => typeof m === "object" && m !== null)
     : [];
-  const headerSpec = parseAgentHeaderLine(card.text, harnesses);
+  const headerSpec = parseAgentHeaderLine(card.text, harnesses, doc.defaults);
   const harnessEntry = findHarnessEntry(harnesses, headerSpec.harness);
   const eff = harnessEntry ? effectiveAgentDefaults(harnessEntry, doc.defaults, headerSpec) : null;
   const resolvedModel = eff?.model || headerSpec.model || "";
@@ -4984,10 +4991,11 @@ export function renderCards(
 
         // Live "Tinking...." banner on running/queued agent cards
         if (kind === "agent" && (card.status === "running" || card.status === "queued")) {
-          const hdr = parseAgentHeaderLine(card.text, state.snapshot.harnesses);
-          const hEntry = findHarnessEntry(state.snapshot.harnesses, hdr.harness);
+          const activeH = state.activeHarnesses ?? state.snapshot.harnesses;
+          const hdr = parseAgentHeaderLine(card.text, activeH, doc.defaults);
+          const hEntry = findHarnessEntry(activeH, hdr.harness);
           const hLabel = hEntry?.name || formatHarnessName(hdr.harness || "claude");
-          const mLabel = hdr.model || hEntry?.defaultModel || "";
+          const mLabel = hdr.model || (hEntry ? effectiveAgentDefaults(hEntry, doc.defaults, hdr).model : "") || "";
           const banner = document.createElement("div");
           banner.className = "card-tinking-banner";
           banner.innerHTML = `<span>${card.status === "running" ? "Tinking...." : "Queued to tink...."}</span><span style="opacity:0.8;font-weight:500">${escapeHtml(mLabel ? `${hLabel} · ${mLabel}` : hLabel)}</span>`;
