@@ -573,6 +573,7 @@ export function spawnHarnessProcess(
 
 function createBuiltinAdapters(): HarnessAdapter[] {
   const claudeBin = probeBinary("claude");
+  const geminiBin = probeBinary("gemini");
   const agyBin = probeBinary("agy");
   const codexBin = probeBinary("codex");
 
@@ -926,7 +927,57 @@ function createBuiltinAdapters(): HarnessAdapter[] {
     },
   };
 
-  return [claudeAdapter, ollamaAdapter, agyAdapter, codexAdapter];
+  const geminiAdapter: HarnessAdapter = {
+    id: "gemini",
+    aliases: ["gemini-cli"],
+    name: "Gemini CLI",
+    available: Boolean(geminiBin),
+    binaryPath: geminiBin,
+    defaultModel: "gemini-2.5-flash",
+    models: [
+      { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
+      { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
+      { id: "gemini-3-flash-preview", label: "Gemini 3 Flash" },
+      { id: "gemini-3-pro-preview", label: "Gemini 3 Pro" },
+    ],
+    efforts: [],
+    defaultEffort: null,
+    media: { pictures: false, documents: false },
+    withheldOnUntrusted: ["write", "network"],
+    async run(params: HarnessRunParams): Promise<HarnessRunResult> {
+      if (__SITE__) throw new Error("Runs on your computer.");
+      const bin = probeBinary("gemini");
+      if (!bin) throw new Error("Gemini CLI binary ('gemini') not found on PATH.");
+      const args = [
+        "-m",
+        params.model,
+        "-o",
+        "text",
+        "--skip-trust",
+        ...(params.withholdTools?.length ? ["--approval-mode", "plan"] : []),
+        "-p",
+        "",
+      ];
+      const res = await spawnHarnessProcess(bin, args, {
+        cwd: params.cwd,
+        env: buildCleanEnv(false),
+        signal: params.signal,
+        onSpawn: params.onSpawn,
+        stdin: params.prompt,
+      });
+      if (params.signal.aborted) throw new Error("Canceled");
+      if (res.exitCode !== 0) {
+        throw new Error(res.stderr.trim() || res.stdout.trim() || `gemini exited with code ${res.exitCode}`);
+      }
+      return {
+        output: res.stdout.trim() || "(empty response from Gemini CLI)",
+        sessionId: params.sessionId,
+        durationMs: res.durationMs,
+      };
+    },
+  };
+
+  return [claudeAdapter, geminiAdapter, ollamaAdapter, agyAdapter, codexAdapter];
 }
 
 const adapterRegistry = new Map<string, HarnessAdapter>();
@@ -1034,9 +1085,10 @@ export function resolveAgentConfig(
     }
     if (!adapter) {
       const claude = getHarnessAdapter("claude");
+      const gemini = getHarnessAdapter("gemini");
       const ollama = getHarnessAdapter("ollama");
       const agy = getHarnessAdapter("agy");
-      adapter = claude?.available ? claude : ollama?.available ? ollama : agy?.available ? agy : undefined;
+      adapter = claude?.available ? claude : ollama?.available ? ollama : gemini?.available ? gemini : agy?.available ? agy : undefined;
     }
     if (!adapter && doc.defaults) {
       for (const hKey of Object.keys(doc.defaults)) {

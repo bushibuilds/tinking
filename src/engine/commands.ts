@@ -114,16 +114,18 @@ export const COMMANDS: CommandInfo[] = [
     summary: "Asks Codex", hint: "Asks Codex.", skeleton: "/codex |", example: "/codex Write the tests" },
   { name: "agy", aliases: ["antigravity"], kind: "agent",
     summary: "Asks Antigravity", hint: "Asks Antigravity.", skeleton: "/agy |", example: "/agy Draft the page" },
+  { name: "gemini", aliases: ["gemini-cli"], kind: "agent",
+    summary: "Asks Gemini CLI", hint: "Asks Gemini CLI.", skeleton: "/gemini |", example: "/gemini Brainstorm options" },
 ];
 
 const BY_WORD = new Map<string, CommandInfo>();
 for (const c of COMMANDS) { BY_WORD.set(c.name, c); for (const a of c.aliases) BY_WORD.set(a, c); }
 
 /** The harness a command word names, or null for /ai (use the default). */
-export function harnessForWord(word: string): "claude" | "codex" | "agy" | null {
+export function harnessForWord(word: string): "claude" | "codex" | "agy" | "gemini" | null {
   const c = BY_WORD.get(word.toLowerCase());
   if (!c || c.kind !== "agent") return null;
-  return c.name === "claude" || c.name === "codex" || c.name === "agy" ? c.name : null;
+  return c.name === "claude" || c.name === "codex" || c.name === "agy" || c.name === "gemini" ? c.name : null;
 }
 
 export interface CommandMatch {

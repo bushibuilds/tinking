@@ -1713,6 +1713,31 @@ function scopeWords(scope: CardScope, n: number, boxTitle?: string): string {
  * How an AI Tink answers: in Tinks (answer.ts reads this format). It asks for the Field's own forms,
  * whatever the Field is for, and names no kind of work or person.
  */
+/**
+ * Strips leading/trailing conversational filler from an AI chat reply ("Here is the list...",
+ * "Do you want to...") and optionally splits bulleted/numbered lists into separate Tink texts.
+ */
+export function extractChatArtifact(raw: string, split = false): string[] {
+  const paras = raw.trim().split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  if (paras.length > 1 && /^(?:here(?:'s| is| are)|based on|sure[,!.]|certainly|below is|i(?:'ve| have) (?:added|created|put))/i.test(paras[0]!)) {
+    paras.shift();
+  }
+  while (paras.length > 1 && (/\?\s*$/.test(paras[paras.length - 1]!) || /^(?:do you want|would you like|let me know|next step|recommendation)/i.test(paras[paras.length - 1]!))) {
+    paras.pop();
+  }
+  const clean = (paras.join("\n\n") || raw).trim();
+  if (split) {
+    const items = clean
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => /^(?:[-*•]|\d+[.)])\s+\S/.test(l))
+      .map((l) => l.replace(/^(?:[-*•]|\d+[.)])\s+/, "").trim())
+      .filter(Boolean);
+    if (items.length >= 2) return items.slice(0, 16);
+  }
+  return [clean];
+}
+
 export const ANSWER_IN_TINKS =
   "Your reply is not shown as text. It is laid on the Field as cards beside the question, so write it as cards:\n" +
   "- Match the scale of what was asked. A greeting, short reply, direct answer, or single piece of writing is ONE plain card with no === box and no <svg> drawing.\n" +
@@ -6657,6 +6682,7 @@ export class FieldStore {
       messageId?: string;
       text?: string;
       wireFromChat?: boolean;
+      split?: boolean;
     },
   ): { doc: FieldDocument; newCard: Card } {
     return withFieldLock(this.dataDir, fieldName, () => {
@@ -6714,35 +6740,42 @@ export class FieldStore {
       }
       const humanCollab = !isAssistant && typeof matchedMsg?.author === "string" && matchedMsg.author.trim() ? matchedMsg.author.trim() : undefined;
 
-      const newCard: Card = {
-        id: makeId("card"),
-        x: spot.x,
-        y: spot.y,
-        w,
-        h,
-        text: rawText,
-        color: "paper",
-        boxId: chatCard.boxId ?? null,
-        locked: false,
-        author: droppedAuthor,
-        adoptedHash: null,
-        status: "idle",
-        lastOutput: null,
-        lastError: null,
-        lastRunAt: null,
-        createdAt: now,
-        updatedAt: now,
-        // Where it came from: preserves AI vs human provenance for the network of thoughts.
-        meta: {
-          droppedFrom: chatCard.id,
-          ...(sourceModel ? { sourceModel } : {}),
-          ...(sourcePrompt ? { sourcePrompt } : {}),
-          ...(humanCollab ? { collaborator: humanCollab } : {}),
-          ...(isAssistant ? { textOrigin: strongestOrigin("model", outputOriginOf(chatCard))! } : {}),
-        },
-      };
-
-      doc.cards.push(newCard);
+      const items = isAssistant ? extractChatArtifact(rawText, Boolean(opts.split)) : [rawText];
+      let firstCard: Card | null = null;
+      let curY = spot.y;
+      for (const itemText of items) {
+        const c: Card = {
+          id: makeId("card"),
+          x: spot.x,
+          y: curY,
+          w,
+          h,
+          text: itemText,
+          color: "paper",
+          boxId: chatCard.boxId ?? null,
+          locked: false,
+          author: droppedAuthor,
+          adoptedHash: null,
+          status: "idle",
+          lastOutput: null,
+          lastError: null,
+          lastRunAt: null,
+          createdAt: now,
+          updatedAt: now,
+          // Where it came from: preserves AI vs human provenance for the network of thoughts.
+          meta: {
+            droppedFrom: chatCard.id,
+            ...(sourceModel ? { sourceModel } : {}),
+            ...(sourcePrompt ? { sourcePrompt } : {}),
+            ...(humanCollab ? { collaborator: humanCollab } : {}),
+            ...(isAssistant ? { textOrigin: strongestOrigin("model", outputOriginOf(chatCard))! } : {}),
+          },
+        };
+        doc.cards.push(c);
+        if (!firstCard) firstCard = c;
+        curY += Math.max(90, estimateVisualCardSize(c).h) + 24;
+      }
+      const newCard = firstCard!;
 
       if (opts.wireFromChat === true) {
         doc.wires.push({

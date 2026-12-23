@@ -24,6 +24,7 @@ import {
   LIVE_JOBS,
   liveJobKey,
   ANSWER_IN_TINKS,
+  extractChatArtifact,
   LOCAL_ANSWER_IN_TINKS,
   orientationParagraph,
   RAN_MARKED_TINK,
@@ -614,6 +615,13 @@ export class DispatchSupervisor {
             }
           }
           const taggedPrefix = tagBlocks.length > 0 ? `[Tagged Tinks]\n${tagBlocks.join("\n\n")}\n\n` : "";
+          const WANTS_TINKS_RE =
+            /\b(?:as a tink|as tinks|to (?:my |the )?(?:board|field|thought|canvas)|on (?:my |the )?(?:board|field|thought|canvas)|add (?:a |some |these |those )?(?:tink|card)s?|make (?:a |some )?(?:tink|card)s?|create (?:a |some )?(?:tink|card)s?|put (?:this|it|them|these) on)\b/i;
+          const wantsBoardTinks = Boolean(lastUser?.text && WANTS_TINKS_RE.test(lastUser.text));
+          const tinksHint = wantsBoardTinks
+            ? "\n\n[Note: The user asked to add Tinks to their Thought. Put the clean Tink content inside <tinks>...</tinks> at the end of your reply, separated by --- if multiple.]"
+            : "";
+          const userPromptWithHint = `${userPrompt}${tinksHint}`;
           if (!resumed) {
             const parts: string[] = [];
             if (orientation) parts.push(orientation);
@@ -636,14 +644,14 @@ export class DispatchSupervisor {
                 .join("\n\n");
               parts.push(`[Conversation So Far]\n${transcript}`);
             }
-            parts.push(`[User Message]\n${userPrompt}`);
+            parts.push(`[User Message]\n${userPromptWithHint}`);
             promptText = parts.join("\n\n");
             mediaForTurn = allMedia;
           } else if (hasWiredInputs && ctxHash !== card.meta?.lastSentContextHash) {
-            promptText = `[Updated Wired Field Inputs]\n${wiredContextText}\n\n${taggedPrefix}${userPrompt}`;
+            promptText = `[Updated Wired Field Inputs]\n${wiredContextText}\n\n${taggedPrefix}${userPromptWithHint}`;
             mediaForTurn = wiredMedia;
           } else {
-            promptText = `${taggedPrefix}${userPrompt}`;
+            promptText = `${taggedPrefix}${userPromptWithHint}`;
           }
         } else {
           const turns =
@@ -844,6 +852,16 @@ export class DispatchSupervisor {
             if (tm && tm[1]?.trim()) {
               chatTinksBlock = tm[1].trim();
               chatVisibleOutput = result.output.replace(/<tinks>[\s\S]*?<\/tinks>/gi, "").trim() || "Added Tinks to your Thought.";
+            } else {
+              const lastU = [...(card.meta?.chatMessages ?? [])].reverse().find((m) => m.role === "user");
+              const askedForTink = Boolean(
+                lastU?.text &&
+                /\b(?:as a tink|as tinks|to (?:my |the )?(?:board|field|thought|canvas)|on (?:my |the )?(?:board|field|thought|canvas)|add (?:a |some |these |those )?(?:tink|card)s?|make (?:a |some )?(?:tink|card)s?|create (?:a |some )?(?:tink|card)s?|put (?:this|it|them|these) on)\b/i.test(lastU.text),
+              );
+              if (askedForTink && result.output.trim()) {
+                const wantMany = /\b(?:tinks|cards|them|these)\b/i.test(lastU!.text);
+                chatTinksBlock = extractChatArtifact(result.output, wantMany).join("\n---\n");
+              }
             }
           }
           const nextChatMessages = prep.isChat

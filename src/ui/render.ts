@@ -105,6 +105,7 @@ const HARNESS_DISPLAY: Record<string, string> = {
   antigravity: "Antigravity",
   cursor: "Cursor",
   codex: "Codex",
+  gemini: "Gemini CLI",
   "gemini-cli": "Gemini CLI",
   "human-web": "Web",
 };
@@ -489,7 +490,7 @@ export interface RenderHandlers {
     patch: { harness?: string; model?: string | null; effort?: string | null; sees?: string | null },
   ) => void;
   onChatSend: (cardId: string, message: string, opts?: { askAi?: boolean; chatAiMode?: "auto" | "mention" }) => void;
-  onChatDropCard: (cardId: string, messageId: string) => void;
+  onChatDropCard: (cardId: string, messageId: string, split?: boolean) => void;
   onChatClear: (cardId: string) => void;
   onChatFocus: (card: Card) => void;
   onChatDraftChange: (cardId: string, draft: string) => void;
@@ -4011,7 +4012,14 @@ function renderChatCard(
         const btns = document.createElement("div");
         btns.className = "chat-turn-btns";
         const ids = `data-card-id="${escapeHtml(card.id)}" data-msg-id="${escapeHtml(msg.id)}"`;
-        btns.innerHTML = `<button type="button" class="chat-action-btn" data-action="chat-copy-msg" ${ids}>Copy</button><button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" ${ids}>Make a Tink</button>`;
+        const listCount = cleanMsgText
+          .split("\n")
+          .filter((l) => /^\s*(?:[-*•]|\d+[.)])\s+\S/.test(l)).length;
+        const splitBtn =
+          listCount >= 2 && listCount <= 16
+            ? `<button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-split" ${ids}>+ Add ${listCount} Tinks</button>`
+            : "";
+        btns.innerHTML = `<button type="button" class="chat-action-btn" data-action="chat-copy-msg" ${ids}>Copy</button><button type="button" class="chat-action-btn chat-action-drop" data-action="chat-drop-msg" ${ids}>+ Add Tink</button>${splitBtn}`;
 
         footer.appendChild(btns);
         aEl.appendChild(footer);

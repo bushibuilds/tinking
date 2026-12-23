@@ -128,8 +128,8 @@ export const GATE_SAY = {
 } as const;
 
 /** The AI programs a runner runs (by harness id): only ones whose tools are known when run unattended. */
-export const RUNNER_HARNESSES: Set<string> = new Set(["claude", "ollama"]);
-const HARNESS_NAMES: Record<string, string> = { codex: "Codex", agy: "Antigravity", cursor: "Cursor", "gemini-cli": "Gemini CLI", opencode: "OpenCode" };
+export const RUNNER_HARNESSES: Set<string> = new Set(["claude", "ollama", "gemini"]);
+const HARNESS_NAMES: Record<string, string> = { codex: "Codex", agy: "Antigravity", cursor: "Cursor", gemini: "Gemini CLI", "gemini-cli": "Gemini CLI", opencode: "OpenCode" };
 /** A Field id as the service makes them (and the only kind used in a folder's name here). */
 export const FIELD_ID_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
 /** How much of a /sh Tink's input is shown before a yes. */

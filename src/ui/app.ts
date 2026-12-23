@@ -1570,10 +1570,10 @@ const renderHandlers: RenderHandlers = {
       )
       .catch((e) => showToast(plainError(e)));
   },
-  onChatDropCard(cardId, messageId) {
+  onChatDropCard(cardId, messageId, split) {
     void transport
-      .sync({ action: "chat_drop_card", field: currentField, cardId, messageId })
-      .then(() => showToast("Added as a new Tink"))
+      .sync({ action: "chat_drop_card", field: currentField, cardId, messageId, ...(split ? { split: true } : {}) } as never)
+      .then(() => showToast(split ? "Added Tinks to Thought" : "Added as a new Tink"))
       .catch((e) => showToast(String(e)));
   },
   onToggleImageFrame(card) {
@@ -9460,7 +9460,8 @@ cardLayer.addEventListener("click", (e) => {
     e.stopPropagation();
     const cid = msgBtn.dataset.cardId || "";
     const mid = msgBtn.dataset.msgId || "";
-    if (msgBtn.dataset.action === "chat-drop-msg") renderHandlers.onChatDropCard(cid, mid);
+    if (msgBtn.dataset.action === "chat-drop-msg") renderHandlers.onChatDropCard(cid, mid, false);
+    if (msgBtn.dataset.action === "chat-drop-split") renderHandlers.onChatDropCard(cid, mid, true);
     else {
       const msg = spatialIndex.cardById.get(cid)?.meta?.chatMessages?.find((m) => m.id === mid);
       void copyTextToClipboard(msg?.text || "").then(() => {

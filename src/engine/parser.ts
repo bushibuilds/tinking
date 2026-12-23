@@ -10,6 +10,8 @@ const KNOWN_HARNESSES = new Set([
   "antigravity",
   "codex",
   "openai-codex",
+  "gemini",
+  "gemini-cli",
 ]);
 
 function normalizeHarness(raw: string | undefined): string | null {

@@ -122,6 +122,7 @@ export interface AppSyncRequest {
   holdRun?: boolean;
   chatAiMode?: "auto" | "mention";
   wireFromChat?: boolean;
+  split?: boolean;
   paused?: boolean;
   cancelActive?: boolean;
   defaults?: Record<string, FieldHarnessDefault>;
@@ -950,6 +951,7 @@ async function handleAppSyncAction(
         messageId: input.messageId,
         text: input.text,
         wireFromChat: input.wireFromChat,
+        split: input.split,
       });
       onFieldChanged?.(fieldName);
       return enrichWithRuntime(store, fieldName, supervisor, doc);
