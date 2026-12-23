@@ -23680,6 +23680,7 @@ function spawnHarnessProcess(binary, args, opts) {
     }
     let stdout = "";
     let stderr = "";
+    let lineRemainder = "";
     const MAX_CAPTURE = 4 * 1024 * 1024;
     const keeper = opts.streamJson ? new StreamResultKeeper() : null;
     child.stdout?.on("data", (chunk) => {
@@ -23687,6 +23688,15 @@ function spawnHarnessProcess(binary, args, opts) {
         keeper.push(chunk);
       } else if (stdout.length < MAX_CAPTURE) {
         stdout += chunk.toString("utf8");
+      }
+      if (opts.onLine) {
+        lineRemainder += chunk.toString("utf8");
+        let idx;
+        while ((idx = lineRemainder.indexOf("\n")) >= 0) {
+          const line = lineRemainder.slice(0, idx).trim();
+          lineRemainder = lineRemainder.slice(idx + 1);
+          if (line) opts.onLine(line);
+        }
       }
     });
     child.stderr?.on("data", (chunk) => {
@@ -23805,7 +23815,7 @@ function createBuiltinAdapters() {
       if (!bin) {
         throw new Error("Antigravity CLI binary ('agy') not found on PATH.");
       }
-      const args = ["--output-format", "text", "--model", params.model];
+      const args = ["--output-format", "stream-json", "--model", params.model];
       if (params.effort) {
         args.push("--effort", params.effort);
       }
@@ -23819,11 +23829,47 @@ function createBuiltinAdapters() {
         args.push("--conversation", params.sessionId);
       }
       args.push("--print", params.prompt);
+      let streamedText = "";
+      let finalResponse = "";
+      let finalSessionId = params.sessionId;
+      let lastStatus = "";
+      const emitStream = (text) => {
+        if (!text || text === lastStatus) return;
+        lastStatus = text;
+        params.onStream?.(text);
+      };
       const res = await spawnHarnessProcess(bin, args, {
         cwd: params.cwd,
         env: buildCleanEnv(false),
         signal: params.signal,
-        onSpawn: params.onSpawn
+        onSpawn: params.onSpawn,
+        onLine: (line) => {
+          try {
+            const ev = JSON.parse(line);
+            if (ev.event === "init") {
+              if (typeof ev.conversation_id === "string") finalSessionId = ev.conversation_id;
+              emitStream(`_Starting ${params.model}\u2026_`);
+            } else if (ev.event === "step_update" && ev.step_update && typeof ev.step_update === "object") {
+              const su = ev.step_update;
+              if (typeof su.text_delta === "string" && su.text_delta) {
+                streamedText += su.text_delta;
+                emitStream(streamedText);
+              } else if (typeof su.step_type === "string" && su.step_type !== "user_input") {
+                const tool = typeof su.tool_name === "string" ? su.tool_name : typeof su.tool === "string" ? su.tool : "";
+                const label = tool ? `Using ${tool.replace(/_/g, " ")}` : su.step_type === "agent_response" ? "Writing response" : su.step_type.replace(/_/g, " ");
+                const prefix = streamedText ? `${streamedText.trimEnd()}
+
+` : "";
+                emitStream(`${prefix}_${label}\u2026_`);
+              }
+            } else if (ev.event === "result" && ev.result && typeof ev.result === "object") {
+              const r2 = ev.result;
+              if (typeof r2.response === "string") finalResponse = r2.response;
+              if (typeof r2.conversation_id === "string") finalSessionId = r2.conversation_id;
+            }
+          } catch {
+          }
+        }
       });
       if (params.signal.aborted) {
         throw new Error("Canceled");
@@ -23834,8 +23880,8 @@ function createBuiltinAdapters() {
         );
       }
       return {
-        output: res.stdout.trim(),
-        sessionId: params.sessionId,
+        output: (finalResponse || streamedText || res.stdout).trim(),
+        sessionId: finalSessionId,
         durationMs: res.durationMs
       };
     }

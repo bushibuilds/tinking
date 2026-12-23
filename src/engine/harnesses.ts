@@ -503,6 +503,8 @@ export function spawnHarnessProcess(
     stdin?: string | null;
     /** Parse stdout as stream-json lines as they arrive (see StreamResultKeeper). */
     streamJson?: boolean;
+    /** Optional line-by-line stdout callback for live progress streaming. */
+    onLine?: (line: string) => void;
   },
 ): Promise<HarnessProcessResult> {
   return new Promise((resolve, reject) => {
@@ -529,6 +531,7 @@ export function spawnHarnessProcess(
 
     let stdout = "";
     let stderr = "";
+    let lineRemainder = "";
     const MAX_CAPTURE = 4 * 1024 * 1024;
     const keeper = opts.streamJson ? new StreamResultKeeper() : null;
 
@@ -537,6 +540,15 @@ export function spawnHarnessProcess(
         keeper.push(chunk);
       } else if (stdout.length < MAX_CAPTURE) {
         stdout += chunk.toString("utf8");
+      }
+      if (opts.onLine) {
+        lineRemainder += chunk.toString("utf8");
+        let idx: number;
+        while ((idx = lineRemainder.indexOf("\n")) >= 0) {
+          const line = lineRemainder.slice(0, idx).trim();
+          lineRemainder = lineRemainder.slice(idx + 1);
+          if (line) opts.onLine(line);
+        }
       }
     });
     child.stderr?.on("data", (chunk: Buffer) => {
@@ -664,7 +676,7 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       if (!bin) {
         throw new Error("Antigravity CLI binary ('agy') not found on PATH.");
       }
-      const args: string[] = ["--output-format", "text", "--model", params.model];
+      const args: string[] = ["--output-format", "stream-json", "--model", params.model];
       if (params.effort) {
         args.push("--effort", params.effort);
       }
@@ -679,11 +691,47 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       }
       args.push("--print", params.prompt);
 
+      let streamedText = "";
+      let finalResponse = "";
+      let finalSessionId: string | null = params.sessionId;
+      let lastStatus = "";
+      const emitStream = (text: string) => {
+        if (!text || text === lastStatus) return;
+        lastStatus = text;
+        params.onStream?.(text);
+      };
+
       const res = await spawnHarnessProcess(bin, args, {
         cwd: params.cwd,
         env: buildCleanEnv(false),
         signal: params.signal,
         onSpawn: params.onSpawn,
+        onLine: (line) => {
+          try {
+            const ev = JSON.parse(line) as Record<string, unknown>;
+            if (ev.event === "init") {
+              if (typeof ev.conversation_id === "string") finalSessionId = ev.conversation_id;
+              emitStream(`_Starting ${params.model}…_`);
+            } else if (ev.event === "step_update" && ev.step_update && typeof ev.step_update === "object") {
+              const su = ev.step_update as Record<string, unknown>;
+              if (typeof su.text_delta === "string" && su.text_delta) {
+                streamedText += su.text_delta;
+                emitStream(streamedText);
+              } else if (typeof su.step_type === "string" && su.step_type !== "user_input") {
+                const tool = typeof su.tool_name === "string" ? su.tool_name : typeof su.tool === "string" ? su.tool : "";
+                const label = tool ? `Using ${tool.replace(/_/g, " ")}` : su.step_type === "agent_response" ? "Writing response" : su.step_type.replace(/_/g, " ");
+                const prefix = streamedText ? `${streamedText.trimEnd()}\n\n` : "";
+                emitStream(`${prefix}_${label}…_`);
+              }
+            } else if (ev.event === "result" && ev.result && typeof ev.result === "object") {
+              const r = ev.result as Record<string, unknown>;
+              if (typeof r.response === "string") finalResponse = r.response;
+              if (typeof r.conversation_id === "string") finalSessionId = r.conversation_id;
+            }
+          } catch {
+            // ignore non-JSON diagnostic lines
+          }
+        },
       });
 
       if (params.signal.aborted) {
@@ -695,8 +743,8 @@ function createBuiltinAdapters(): HarnessAdapter[] {
         );
       }
       return {
-        output: res.stdout.trim(),
-        sessionId: params.sessionId,
+        output: (finalResponse || streamedText || res.stdout).trim(),
+        sessionId: finalSessionId,
         durationMs: res.durationMs,
       };
     },
