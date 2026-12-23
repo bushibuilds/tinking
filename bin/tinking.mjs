@@ -24170,7 +24170,7 @@ function resolveAgentConfig(doc, card, parsed) {
       const gemini = getHarnessAdapter("gemini");
       const ollama = getHarnessAdapter("ollama");
       const agy = getHarnessAdapter("agy");
-      adapter = claude?.available ? claude : ollama?.available ? ollama : gemini?.available ? gemini : agy?.available ? agy : void 0;
+      adapter = claude?.available ? claude : gemini?.available ? gemini : ollama?.available ? ollama : agy?.available ? agy : void 0;
     }
     if (!adapter && doc.defaults) {
       for (const hKey of Object.keys(doc.defaults)) {
