@@ -6197,12 +6197,31 @@ viewport.addEventListener(
     const isZoomGesture = e.ctrlKey || e.metaKey;
 
     if (!isZoomGesture) {
+      const target = e.target as HTMLElement | null;
+      // In Focus Mode, wheel/trackpad scroll stays locked to the focused card (never yanks the canvas away).
+      if (focusedCardId) {
+        const host = target?.closest<HTMLElement>(".field-card");
+        if (host?.dataset.cardId === focusedCardId) {
+          if (canScrollInnerTarget(target, e.deltaX, e.deltaY, true)) {
+            lastInnerScrollWheelAt = now;
+            e.stopPropagation();
+            return;
+          }
+          const tr = host.querySelector<HTMLElement>(".chat-transcript, .term-body");
+          if (tr) {
+            const mult = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? 120 : 1;
+            tr.scrollTop += e.deltaY * mult;
+          }
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       // Keep an active canvas pan/momentum stream locked to the canvas even if a scrollable card glides under the stationary cursor!
       const pointerMoved = Math.hypot(e.clientX - lastPanPointer.x, e.clientY - lastPanPointer.y);
       const canvasPanLocked = now - lastCanvasPanWheelAt < 160 && pointerMoved < 8;
       if (!canvasPanLocked) {
-        const target = e.target as HTMLElement | null;
-        if (canScrollInnerTarget(target, e.deltaX, e.deltaY, now - lastInnerScrollWheelAt < 180)) {
+        if (canScrollInnerTarget(target, e.deltaX, e.deltaY, now - lastInnerScrollWheelAt < 450)) {
           lastInnerScrollWheelAt = now;
           e.stopPropagation();
           return;

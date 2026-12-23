@@ -656,6 +656,7 @@ function createBuiltinAdapters(): HarnessAdapter[] {
     // Antigravity has no way to start without its tools: with words the person did not write, it does not start.
     withheldOnUntrusted: ["all"],
     async run(params) {
+      if (__SITE__) throw new Error("Runs on your computer.");
       if (params.withholdTools?.length) throw new Error(AGY_REFUSED);
       const bin = probeBinary("agy");
       if (!bin) {
@@ -714,6 +715,7 @@ function createBuiltinAdapters(): HarnessAdapter[] {
     // Not tool names: what buildCodexArgs takes away (a read-only sandbox with no network).
     withheldOnUntrusted: ["write", "network"],
     async run(params) {
+      if (__SITE__) throw new Error("Runs on your computer.");
       const bin = probeBinary("codex");
       if (!bin) {
         throw new Error("Codex CLI binary ('codex') not found on PATH.");

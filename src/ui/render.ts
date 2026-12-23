@@ -896,6 +896,15 @@ export function isFileTokenLine(line: string): boolean {
   return /\[\[file:/.test(line) && line.replace(FILE_TOKEN_RE, "").trim() === "";
 }
 
+const TINK_TAG_HTML_RE = /\[\[tink:([A-Za-z0-9_-]{1,80})(?:\|([^\]]*))?\]\]/g;
+function replaceTinkTagsHtml(escapedHtml: string): string {
+  return escapedHtml.replace(
+    TINK_TAG_HTML_RE,
+    (_, id, lbl) =>
+      `<button type="button" class="tink-tag-chip" data-jump-card="${id}" title="Jump to Tink"><span class="tink-tag-ico" aria-hidden="true">↗</span><span class="tink-tag-lbl">${lbl || id}</span></button>`,
+  );
+}
+
 export function formatInlineMarkdown(line: string): string {
   const codeSpans: string[] = [];
   let prepped = line.replace(/`([^`]+)`/g, (_, inner) => {
@@ -921,10 +930,7 @@ export function formatInlineMarkdown(line: string): string {
   // [[file:…]] tokens point at an attachment, which the card shows as the picture or file
   // itself: never as text on the face. [[tink:id|label]] renders as a clickable jump chip.
   out = out.replace(FILE_TOKEN_RE, "");
-  out = out.replace(
-    /\[\[tink:([A-Za-z0-9_-]{1,80})(?:\|([^\]]*))?\]\]/g,
-    (_, id, lbl) => `<button type="button" class="tink-tag-chip" data-jump-card="${id}">↗ ${lbl || id}</button>`,
-  );
+  out = replaceTinkTagsHtml(out);
   out = out.replace(/\[\[([^\][]+)\]\]/g, `<span class="fw-tag">[[$1]]</span>`);
   // @mention
   out = out.replace(/(^|\s)@([a-zA-Z][a-zA-Z0-9_-]*)/g, `$1<span class="card-mention">@$2</span>`);
@@ -3963,10 +3969,7 @@ function renderChatCard(
         const uEl = document.createElement("div");
         uEl.className = `chat-turn-user ${isMine ? "is-mine" : "is-other"}`;
         if (/\[\[tink:/.test(msg.text)) {
-          uEl.innerHTML = escapeHtml(msg.text).replace(
-            /\[\[tink:([A-Za-z0-9_-]{1,80})(?:\|([^\]]*))?\]\]/g,
-            (_, id, lbl) => `<button type="button" class="tink-tag-chip" data-jump-card="${id}">↗ ${lbl || id}</button>`,
-          );
+          uEl.innerHTML = replaceTinkTagsHtml(escapeHtml(msg.text));
         } else {
           uEl.textContent = msg.text;
         }
@@ -3988,7 +3991,7 @@ function renderChatCard(
         const mdEl = document.createElement("div");
         mdEl.className = "chat-md";
         const cleanMsgText = msg.text.trim().replace(/^```(?:text|txt)\n([\s\S]*?)\n```$/i, "$1");
-        mdEl.innerHTML = renderChatMarkdown(cleanMsgText);
+        mdEl.innerHTML = replaceTinkTagsHtml(renderChatMarkdown(cleanMsgText));
         aEl.appendChild(mdEl);
 
         // Quiet hover-reveal actions
