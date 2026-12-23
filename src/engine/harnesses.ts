@@ -1073,8 +1073,19 @@ export function resolveAgentConfig(
   } else if (p.targetHarness && getHarnessAdapter(p.targetHarness)) {
     adapter = getHarnessAdapter(p.targetHarness);
   } else {
-    // /ai or /agent (any role option) -> resolve via Field defaults, else claude/agy
-    if (doc.defaults) {
+    // If the card names a specific model without naming a harness (e.g. `/chat [model=gemini-3-pro-preview]`),
+    // infer the harness that owns that model (critical on cloud Workers where local CLI binaries are unavailable).
+    if (p.agentSpec?.model) {
+      const mLower = p.agentSpec.model.toLowerCase();
+      for (const candidate of adapterRegistry.values()) {
+        if (candidate.models.some((m) => m.id.toLowerCase() === mLower)) {
+          adapter = candidate;
+          break;
+        }
+      }
+    }
+    // /ai or /agent (any role option) -> resolve via Field defaults, else claude/gemini/ollama/agy
+    if (!adapter && doc.defaults) {
       for (const hKey of Object.keys(doc.defaults)) {
         const found = getHarnessAdapter(hKey);
         if (found?.available) {

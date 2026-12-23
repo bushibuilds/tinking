@@ -3880,7 +3880,7 @@ function renderChatCard(
       handlers.onAgentSpecChange(card, { harness: hSel.value, model: null, effort: null });
     });
     mSel.addEventListener("change", () => {
-      handlers.onAgentSpecChange(card, { model: mSel.value || null });
+      handlers.onAgentSpecChange(card, { harness: hSel.value || undefined, model: mSel.value || null });
     });
     eSel.addEventListener("change", () => {
       handlers.onAgentSpecChange(card, { effort: eSel.value || null });

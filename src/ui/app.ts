@@ -6593,7 +6593,7 @@ studioHarnessSelect?.addEventListener("change", () => {
 studioModelSelect?.addEventListener("change", () => {
   studioTextarea.value = rewriteAgentHeaderLine(
     studioTextarea.value,
-    { model: studioModelSelect.value || null },
+    { harness: studioHarnessSelect?.value || undefined, model: studioModelSelect.value || null },
     activeHarnesses(),
   );
   onStudioTextChanged();

@@ -24156,7 +24156,16 @@ function resolveAgentConfig(doc, card, parsed) {
   } else if (p.targetHarness && getHarnessAdapter(p.targetHarness)) {
     adapter = getHarnessAdapter(p.targetHarness);
   } else {
-    if (doc.defaults) {
+    if (p.agentSpec?.model) {
+      const mLower = p.agentSpec.model.toLowerCase();
+      for (const candidate of adapterRegistry.values()) {
+        if (candidate.models.some((m2) => m2.id.toLowerCase() === mLower)) {
+          adapter = candidate;
+          break;
+        }
+      }
+    }
+    if (!adapter && doc.defaults) {
       for (const hKey of Object.keys(doc.defaults)) {
         const found = getHarnessAdapter(hKey);
         if (found?.available) {
