@@ -1540,7 +1540,8 @@ const renderHandlers: RenderHandlers = {
     const prevMsgs = card.meta?.chatMessages ?? [];
     const effAiMode: "auto" | "mention" = opts?.chatAiMode ?? card.meta?.chatAiMode ?? "auto";
     const mentionAi = /(?:^|\s)@ai\b/i.test(clean);
-    const runnerOnline = !__SITE__ || Boolean(liveInfo.runner);
+    const isMemberOwnChat = Boolean(__SITE__ && LIVE && liveInfo.role === "member" && liveInfo.me && card.author === `agent:${liveInfo.me}`);
+    const runnerOnline = !__SITE__ || Boolean(isMemberOwnChat ? liveInfo.myRunner : liveInfo.runner);
     const canAskAi = !__SITE__ || (Boolean(LIVE) && liveInfo.role !== "collab");
     const wantAi =
       canAskAi &&
@@ -2578,7 +2579,7 @@ function positionPopover(el: HTMLElement, anchorX: number, anchorY: number): voi
 /** The AI harnesses offered by the editor: on tinking.app, only what the connected computer actually has. */
 function activeHarnesses() {
   if (__SITE__ && LIVE) {
-    const ai = liveInfo.runner?.ai;
+    const ai = liveInfo.role === "member" ? (liveInfo.myRunner?.ai ?? liveInfo.runner?.ai) : liveInfo.runner?.ai;
     if (!ai?.length) return [];
     return ai.map((h) => ({
       id: h.id,

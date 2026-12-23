@@ -3759,6 +3759,8 @@ function renderChatCard(
   const otherPeopleInChat = messages.some((m) => m.role === "user" && m.author && (!LIVE || m.author !== LIVE.h));
   const effAiMode: "auto" | "mention" = card.meta?.chatAiMode ?? "auto";
   const isOwnerHere = !(__SITE__ && LIVE && isMember());
+  const isMemberOwnChat = Boolean(__SITE__ && LIVE && liveInfo.role === "member" && liveInfo.me && card.author === `agent:${liveInfo.me}`);
+  const canConfigChat = isOwnerHere || isMemberOwnChat;
 
   // 1. Clean Single-Row Room Header (draggable handle)
   const head = document.createElement("div");
@@ -3816,7 +3818,7 @@ function renderChatCard(
   const drawerTop = document.createElement("div");
   drawerTop.className = "chat-drawer-row";
 
-  if (isOwnerHere && !isProposal) {
+  if (canConfigChat && !isProposal) {
     const modeChip = document.createElement("button");
     modeChip.type = "button";
     modeChip.className = "scope-chip";
@@ -3861,7 +3863,7 @@ function renderChatCard(
   drawerTop.appendChild(clearBtn);
   drawer.appendChild(drawerTop);
 
-  if (isOwnerHere && harnesses && harnesses.length > 0) {
+  if (canConfigChat && harnesses && harnesses.length > 0) {
     const pickRow = document.createElement("div");
     pickRow.className = "chat-drawer-row";
     const hSel = document.createElement("select");
@@ -4062,12 +4064,13 @@ function renderChatCard(
   } else if (card.status === "queued" || card.status === "running" || liveRun) {
     const think = document.createElement("div");
     think.className = "chat-thinking";
-    const ownerOffline = __SITE__ && LIVE && liveRun?.s === "asked" && !liveInfo.runner;
+    const effRunner = isMemberOwnChat ? liveInfo.myRunner : liveInfo.runner;
+    const ownerOffline = __SITE__ && LIVE && liveRun?.s === "asked" && !effRunner;
     const labelText =
       liveRun?.s === "waiting"
         ? `Waiting for yes on ${liveRun.name || "your computer"}…`
         : ownerOffline
-          ? liveInfo.role === "owner"
+          ? liveInfo.role === "owner" || isMemberOwnChat
             ? "Your computer is offline…"
             : `@${LIVE.h}'s computer is offline…`
           : "Thinking…";
@@ -4227,7 +4230,8 @@ export function renderCards(
       const parsed = parsedMap[card.id];
       const kind: CardKind = parsed?.kind || "idea";
       const trust: TrustState | undefined = cardTrust[card.id];
-      const isProposal = trust === "proposal" || trust === "changed_since_adopted";
+      const isMemberOwnChat = Boolean(__SITE__ && LIVE && liveInfo.role === "member" && liveInfo.me && kind === "chat" && card.author === `agent:${liveInfo.me}`);
+      const isProposal = !isMemberOwnChat && (trust === "proposal" || trust === "changed_since_adopted");
       const isSelected = state.selectedCardIds.has(card.id);
       const isFocused = state.focusedCardId === card.id;
       const isWireTarget = state.wireTargetCardId === card.id;

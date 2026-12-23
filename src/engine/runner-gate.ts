@@ -262,12 +262,17 @@ export function decideRun(input: {
   now?: number;
 }): RunnerDecision {
   const { doc, handle, field, accountHandle, yes, request } = input;
-  if (!accountHandle || handle !== accountHandle || request.handle !== accountHandle) return { verdict: "refuse", reason: GATE_SAY.notMine };
+  const isOwnField = Boolean(accountHandle && handle === accountHandle && request.handle === accountHandle);
+  const isSharedField = Boolean(accountHandle && handle && handle !== accountHandle && request.handle === handle);
+  if (!isOwnField && !isSharedField) return { verdict: "refuse", reason: GATE_SAY.notMine };
   if (!FIELD_ID_RE.test(field)) return { verdict: "refuse", reason: GATE_SAY.badField };
   if (request.field !== field || (typeof doc.name === "string" && doc.name !== field)) return { verdict: "refuse", reason: GATE_SAY.wrongField };
   const card = Array.isArray(doc.cards) ? doc.cards.find((c) => c && c.id === request.tinkId) : undefined;
   if (!card || typeof card.text !== "string") return { verdict: "refuse", reason: GATE_SAY.noTink };
   const parsed = parseCard(card.text);
+  // On someone else's shared Field, this computer ONLY ever runs the account's own /chat card (never /sh or owner cards).
+  const isMemberOwnChat = isSharedField && parsed.kind === "chat" && card.author === `agent:${accountHandle}`;
+  if (isSharedField && !isMemberOwnChat) return { verdict: "refuse", reason: GATE_SAY.notMine };
   if (parsed.kind === "chat") {
     const msgs = card.meta?.chatMessages;
     if (!Array.isArray(msgs) || msgs.length === 0 || msgs[msgs.length - 1]?.role !== "user") {
@@ -278,9 +283,11 @@ export function decideRun(input: {
   const kind = parsed.kind as RunnerKind;
   if (isStrangersCard(card)) return { verdict: "refuse", reason: GATE_SAY.stranger };
   // Only the Tink's own author and adoption hash count, read here; nothing else in the message or the Tink.
-  const trust = computeCardTrust({ ...card, author: card.author, adoptedHash: typeof card.adoptedHash === "string" ? card.adoptedHash : null }, parsed);
-  if (trust === "proposal") return { verdict: "refuse", reason: GATE_SAY.proposal };
-  if (trust !== "owner" && trust !== "adopted") return { verdict: "refuse", reason: GATE_SAY.changed };
+  if (!isMemberOwnChat) {
+    const trust = computeCardTrust({ ...card, author: card.author, adoptedHash: typeof card.adoptedHash === "string" ? card.adoptedHash : null }, parsed);
+    if (trust === "proposal") return { verdict: "refuse", reason: GATE_SAY.proposal };
+    if (trust !== "owner" && trust !== "adopted") return { verdict: "refuse", reason: GATE_SAY.changed };
+  }
   if (typeof request.signatureSeen === "string" && request.signatureSeen !== textBase(card.text)) {
     return { verdict: "refuse", reason: GATE_SAY.changedSinceAsked };
   }
@@ -296,10 +303,10 @@ export function decideRun(input: {
   const signature = runSignature(handle, field, doc, card);
   // Standing trust covers the owner's own words only: input someone else wrote waits for a yes for exactly it.
   const chatOthers = kind === "chat"
-    ? [...new Set((card.meta?.chatMessages ?? []).map((m) => m.author).filter((a): a is string => Boolean(a && a !== handle)))].map((a) => `${a} (not you: a chat participant)`)
+    ? [...new Set((card.meta?.chatMessages ?? []).map((m) => m.author).filter((a): a is string => Boolean(a && a !== accountHandle)))].map((a) => `${a} (not you: a chat participant)`)
     : [];
   const inputBy = kind === "shell" ? othersUpstreamOf(doc, card, handle) : chatOthers;
-  if (typeof input.now === "number" && !inputBy.length && trustFor(yes.trust, handle, field, kind, input.now)) return { verdict: "run", signature, kind, grant: "trust", input: shellInput };
+  if (typeof input.now === "number" && !inputBy.length && trustFor(yes.trust, accountHandle, field, kind, input.now)) return { verdict: "run", signature, kind, grant: "trust", input: shellInput };
   const grant = Object.prototype.hasOwnProperty.call(yes.yes, signature) ? yes.yes[signature] : undefined;
   if (grant && (grant.kind === "once" || grant.kind === "always")) return { verdict: "run", signature, kind, grant: grant.kind, input: shellInput };
   const firstLine = card.text.split("\n")[0] ?? "";

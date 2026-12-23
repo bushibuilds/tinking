@@ -37,7 +37,7 @@ import { parseCard } from "../engine/parser.js";
 import { safeDrawing } from "../engine/answer.js";
 import { sha256 } from "../engine/hash.js";
 import { decideRun, FIELD_ID_RE, fieldKey, RUNNER_HARNESSES, shellInputOf, textBase, trustShown, type RunnerKind, type RunnerPendingInfo, type RunnerTrust, type RunnerYesList } from "../engine/runner-gate.js";
-import { getHarnessCatalog } from "../engine/harnesses.js";
+import { getHarnessAdapter, getHarnessCatalog } from "../engine/harnesses.js";
 import { HIDDEN_LINE, hasHiddenChars, visibleText } from "../engine/visible.js";
 import type { Card, FieldDocument } from "../types.js";
 import { cloudJson, loginWithPassword, readCloud } from "./cloud.js";
@@ -434,7 +434,9 @@ interface Ask {
   s?: string;
 }
 interface FieldConn {
+  handle: string;
   field: string;
+  key: string;
   ws: RunnerSocket;
   open: boolean;
   asks: Ask[];
@@ -827,7 +829,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     if (!got || !got.doc || typeof got.doc !== "object") return;
     const doc = got.doc as FieldDocument;
     const now = Date.now();
-    const decision = decideRun({ doc, handle: cl.handle, field: c.field, accountHandle: cl.handle, yes: f, now, request: { handle: cl.handle, field: c.field, tinkId: a.tinkId, ...(typeof a.sig === "string" ? { signatureSeen: a.sig } : {}) } });
+    const decision = decideRun({ doc, handle: c.handle, field: c.field, accountHandle: cl.handle, yes: f, now, request: { handle: c.handle, field: c.field, tinkId: a.tinkId, ...(typeof a.sig === "string" ? { signatureSeen: a.sig } : {}) } });
     if (decision.verdict === "refuse") {
       log(`${c.field}/${a.tinkId}: not run: ${decision.reason}`);
       send(c, { t: "fail", tinkId: a.tinkId, why: decision.reason });
@@ -891,9 +893,9 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     let lastStreamAt = 0;
     try {
       const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input, {
-        fenced: fencedFor(decision.grant),
+        fenced: c.handle !== cl.handle ? true : fencedFor(decision.grant),
         fetchImage: async (assetId) => {
-          const url = `${cl.api}/api/live/${encodeURIComponent(cl.handle)}/${encodeURIComponent(c.field)}/runner/file/${encodeURIComponent(assetId)}`;
+          const url = `${cl.api}/api/live/${encodeURIComponent(c.handle)}/${encodeURIComponent(c.field)}/runner/file/${encodeURIComponent(assetId)}`;
           const r = await fetch(url, {
             headers: { authorization: `Bearer ${f.token}` },
             signal: AbortSignal.timeout(10_000),
@@ -957,11 +959,12 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     send(c, { t: "trust_seen" });
   }
 
-  function join(field: string): void {
+  function join(handle: string, field: string): void {
     const f = readRunner(dataDir);
     const cl = cloud();
     if (!f.token || !cl) return;
-    const url = `${cl.api.replace(/^http/, "ws")}/api/live/${encodeURIComponent(cl.handle)}/${encodeURIComponent(field)}/runner`;
+    const connKey = `${handle}/${field}`;
+    const url = `${cl.api.replace(/^http/, "ws")}/api/live/${encodeURIComponent(handle)}/${encodeURIComponent(field)}/runner`;
     let ws: RunnerSocket;
     try {
       ws = deps.connect(url, auth(f));
@@ -969,8 +972,8 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       error = e instanceof Error ? e.message : String(e);
       return;
     }
-    const c: FieldConn = { field, ws, open: false, asks: [], busy: new Set(), waits: new Map(), n: 0, lastSeen: Date.now(), shown: "" };
-    conns.set(field, c);
+    const c: FieldConn = { handle, field, key: connKey, ws, open: false, asks: [], busy: new Set(), waits: new Map(), n: 0, lastSeen: Date.now(), shown: "" };
+    conns.set(connKey, c);
     ws.onopen = () => {
       c.open = true;
       // The trust here, for the Field's pages to show (the service only shows it: it never decides by it).
@@ -1002,11 +1005,58 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       }
     };
     const gone = () => {
-      if (conns.get(field) === c) conns.delete(field);
+      if (conns.get(connKey) === c) conns.delete(connKey);
       c.open = false;
     };
     ws.onclose = gone;
     ws.onerror = gone;
+  }
+
+  const sideBusy = new Set<string>();
+  function runSideChat(sr: { id: string; title?: string; prompt: string; harness?: string; model?: string }, cl: { api: string; handle: string }, f: ReturnType<typeof readRunner>): void {
+    if (!sr.id || sideBusy.has(sr.id)) return;
+    sideBusy.add(sr.id);
+    void (async () => {
+      const doneUrl = `${cl.api}/api/runner/side-done`;
+      const postDone = async (payload: Record<string, unknown>) => {
+        await fetch(doneUrl, {
+          method: "POST",
+          headers: { ...auth(f), "content-type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(10_000),
+        }).catch(() => {});
+      };
+      try {
+        const catalog = getHarnessCatalog(true);
+        const pickEntry =
+          (sr.harness ? catalog.find((h) => h.id === sr.harness && h.available && RUNNER_HARNESSES.has(h.id)) : null) ||
+          catalog.find((h) => h.available && RUNNER_HARNESSES.has(h.id));
+        const adapter = pickEntry ? getHarnessAdapter(pickEntry.id) : undefined;
+        if (!adapter || !adapter.available) {
+          await postDone({ id: sr.id, error: "No AI agent is available on your computer." });
+          return;
+        }
+        const model = sr.model && (adapter.id === "ollama" || adapter.models.some((m) => m.id === sr.model)) ? sr.model : adapter.defaultModel;
+        const cwd = path.join(dataDir, "runner", "_sidechat");
+        fs.mkdirSync(cwd, { recursive: true });
+        log(`side-chat/${sr.id}: running (${adapter.id}, ${model})`);
+        const res = await adapter.run({
+          prompt: sr.prompt,
+          model,
+          effort: adapter.defaultEffort ?? null,
+          cwd,
+          signal: AbortSignal.timeout(180_000),
+          withholdTools: ["write", "network"],
+        });
+        log(`side-chat/${sr.id}: ran`);
+        await postDone({ id: sr.id, reply: res.output, model, harness: adapter.id });
+      } catch (e) {
+        log(`side-chat/${sr.id}: error`);
+        await postDone({ id: sr.id, error: e instanceof Error ? e.message : String(e) });
+      } finally {
+        sideBusy.delete(sr.id);
+      }
+    })();
   }
 
   async function poll(): Promise<void> {
@@ -1044,25 +1094,32 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       return;
     }
     error = null;
-    const want = new Set<string>();
+    const want = new Map<string, { handle: string; field: string }>();
     const fields = new Map<string, number>();
-    const mine = new Set(f.pending.filter((p) => p.handle === cl.handle).map((p) => p.field));
+    const mine = new Set(f.pending.map((p) => `${p.handle}/${p.field}`));
     for (const x of r.json.fields as Array<Record<string, unknown>>) {
       if (typeof x.field !== "string" || !FIELD_ID_RE.test(x.field)) continue;
+      const h = typeof x.handle === "string" && x.handle ? x.handle : cl.handle;
+      const k = `${h}/${x.field}`;
       fields.set(x.field, Number(x.revision) || 0);
       if (typeof x.title === "string") titles.set(x.field, x.title.slice(0, 120));
-      if (Number(x.runs) > 0 || mine.has(x.field)) want.add(x.field);
+      if (Number(x.runs) > 0 || mine.has(k)) want.set(k, { handle: h, field: x.field });
     }
     lastFields = fields;
-    for (const [field, c] of conns) {
-      if (!want.has(field) && c.busy.size === 0) {
+    for (const [k, c] of conns) {
+      if (!want.has(k) && c.busy.size === 0) {
         c.ws.close();
-        conns.delete(field);
+        conns.delete(k);
       }
     }
-    for (const field of want) {
+    for (const [k, target] of want) {
       if (conns.size >= RUNNER_LIMITS.sockets) break;
-      if (!conns.has(field)) join(field);
+      if (!conns.has(k)) join(target.handle, target.field);
+    }
+    if (Array.isArray(r.json.sideRuns)) {
+      for (const sr of r.json.sideRuns as Array<{ id: string; title?: string; prompt: string; harness?: string; model?: string }>) {
+        if (sr && typeof sr.id === "string" && typeof sr.prompt === "string") runSideChat(sr, cl, f);
+      }
     }
     tellShows(f.trust, cl.handle);
   }

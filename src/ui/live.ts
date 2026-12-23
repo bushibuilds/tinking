@@ -38,6 +38,8 @@ export const liveInfo = {
   onChange: null as null | (() => void),
   /** The owner's computer that runs this Field's Tinks (its runner), when one is connected. */
   runner: null as null | { name: string; since: number; ai?: RunnerAiEntry[] },
+  /** The signed-in viewer/member's own computer runner (for their own /chat on shared Fields). */
+  myRunner: null as null | { name: string; since: number; ai?: RunnerAiEntry[] },
   /** Runs asked for, by Tink: asked, waiting (for a yes on the computer `name`), running. */
   runs: {} as Record<string, { s: string; name?: string }>,
   /** Live partial text streamed from a running Tink on the owner's computer, keyed by Tink id. */

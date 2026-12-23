@@ -47663,12 +47663,16 @@ function runSignature(handle, field, doc, card) {
 var fieldKey = (handle, field) => `${handle}/${field}`;
 function decideRun(input) {
   const { doc, handle, field, accountHandle, yes, request } = input;
-  if (!accountHandle || handle !== accountHandle || request.handle !== accountHandle) return { verdict: "refuse", reason: GATE_SAY.notMine };
+  const isOwnField = Boolean(accountHandle && handle === accountHandle && request.handle === accountHandle);
+  const isSharedField = Boolean(accountHandle && handle && handle !== accountHandle && request.handle === handle);
+  if (!isOwnField && !isSharedField) return { verdict: "refuse", reason: GATE_SAY.notMine };
   if (!FIELD_ID_RE3.test(field)) return { verdict: "refuse", reason: GATE_SAY.badField };
   if (request.field !== field || typeof doc.name === "string" && doc.name !== field) return { verdict: "refuse", reason: GATE_SAY.wrongField };
   const card = Array.isArray(doc.cards) ? doc.cards.find((c) => c && c.id === request.tinkId) : void 0;
   if (!card || typeof card.text !== "string") return { verdict: "refuse", reason: GATE_SAY.noTink };
   const parsed = parseCard(card.text);
+  const isMemberOwnChat = isSharedField && parsed.kind === "chat" && card.author === `agent:${accountHandle}`;
+  if (isSharedField && !isMemberOwnChat) return { verdict: "refuse", reason: GATE_SAY.notMine };
   if (parsed.kind === "chat") {
     const msgs = card.meta?.chatMessages;
     if (!Array.isArray(msgs) || msgs.length === 0 || msgs[msgs.length - 1]?.role !== "user") {
@@ -47678,9 +47682,11 @@ function decideRun(input) {
   if (parsed.kind !== "shell" && parsed.kind !== "agent" && parsed.kind !== "chat" || !parsed.isActionable) return { verdict: "refuse", reason: GATE_SAY.notRunnable };
   const kind = parsed.kind;
   if (isStrangersCard(card)) return { verdict: "refuse", reason: GATE_SAY.stranger };
-  const trust = computeCardTrust({ ...card, author: card.author, adoptedHash: typeof card.adoptedHash === "string" ? card.adoptedHash : null }, parsed);
-  if (trust === "proposal") return { verdict: "refuse", reason: GATE_SAY.proposal };
-  if (trust !== "owner" && trust !== "adopted") return { verdict: "refuse", reason: GATE_SAY.changed };
+  if (!isMemberOwnChat) {
+    const trust = computeCardTrust({ ...card, author: card.author, adoptedHash: typeof card.adoptedHash === "string" ? card.adoptedHash : null }, parsed);
+    if (trust === "proposal") return { verdict: "refuse", reason: GATE_SAY.proposal };
+    if (trust !== "owner" && trust !== "adopted") return { verdict: "refuse", reason: GATE_SAY.changed };
+  }
   if (typeof request.signatureSeen === "string" && request.signatureSeen !== textBase(card.text)) {
     return { verdict: "refuse", reason: GATE_SAY.changedSinceAsked };
   }
@@ -47694,9 +47700,9 @@ function decideRun(input) {
   }
   const shellInput = kind === "shell" ? shellInputOf(doc, card) : "";
   const signature = runSignature(handle, field, doc, card);
-  const chatOthers = kind === "chat" ? [...new Set((card.meta?.chatMessages ?? []).map((m2) => m2.author).filter((a) => Boolean(a && a !== handle)))].map((a) => `${a} (not you: a chat participant)`) : [];
+  const chatOthers = kind === "chat" ? [...new Set((card.meta?.chatMessages ?? []).map((m2) => m2.author).filter((a) => Boolean(a && a !== accountHandle)))].map((a) => `${a} (not you: a chat participant)`) : [];
   const inputBy = kind === "shell" ? othersUpstreamOf(doc, card, handle) : chatOthers;
-  if (typeof input.now === "number" && !inputBy.length && trustFor(yes.trust, handle, field, kind, input.now)) return { verdict: "run", signature, kind, grant: "trust", input: shellInput };
+  if (typeof input.now === "number" && !inputBy.length && trustFor(yes.trust, accountHandle, field, kind, input.now)) return { verdict: "run", signature, kind, grant: "trust", input: shellInput };
   const grant = Object.prototype.hasOwnProperty.call(yes.yes, signature) ? yes.yes[signature] : void 0;
   if (grant && (grant.kind === "once" || grant.kind === "always")) return { verdict: "run", signature, kind, grant: grant.kind, input: shellInput };
   const firstLine = card.text.split("\n")[0] ?? "";
@@ -48350,7 +48356,7 @@ function startRunner(opts) {
     if (!got || !got.doc || typeof got.doc !== "object") return;
     const doc = got.doc;
     const now = Date.now();
-    const decision = decideRun({ doc, handle: cl.handle, field: c.field, accountHandle: cl.handle, yes: f3, now, request: { handle: cl.handle, field: c.field, tinkId: a.tinkId, ...typeof a.sig === "string" ? { signatureSeen: a.sig } : {} } });
+    const decision = decideRun({ doc, handle: c.handle, field: c.field, accountHandle: cl.handle, yes: f3, now, request: { handle: c.handle, field: c.field, tinkId: a.tinkId, ...typeof a.sig === "string" ? { signatureSeen: a.sig } : {} } });
     if (decision.verdict === "refuse") {
       log(`${c.field}/${a.tinkId}: not run: ${decision.reason}`);
       send(c, { t: "fail", tinkId: a.tinkId, why: decision.reason });
@@ -48411,9 +48417,9 @@ function startRunner(opts) {
     let lastStreamAt = 0;
     try {
       const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input, {
-        fenced: fencedFor(decision.grant),
+        fenced: c.handle !== cl.handle ? true : fencedFor(decision.grant),
         fetchImage: async (assetId) => {
-          const url2 = `${cl.api}/api/live/${encodeURIComponent(cl.handle)}/${encodeURIComponent(c.field)}/runner/file/${encodeURIComponent(assetId)}`;
+          const url2 = `${cl.api}/api/live/${encodeURIComponent(c.handle)}/${encodeURIComponent(c.field)}/runner/file/${encodeURIComponent(assetId)}`;
           const r3 = await fetch(url2, {
             headers: { authorization: `Bearer ${f3.token}` },
             signal: AbortSignal.timeout(1e4)
@@ -48469,11 +48475,12 @@ function startRunner(opts) {
     }
     send(c, { t: "trust_seen" });
   }
-  function join9(field) {
+  function join9(handle, field) {
     const f3 = readRunner(dataDir);
     const cl = cloud();
     if (!f3.token || !cl) return;
-    const url2 = `${cl.api.replace(/^http/, "ws")}/api/live/${encodeURIComponent(cl.handle)}/${encodeURIComponent(field)}/runner`;
+    const connKey = `${handle}/${field}`;
+    const url2 = `${cl.api.replace(/^http/, "ws")}/api/live/${encodeURIComponent(handle)}/${encodeURIComponent(field)}/runner`;
     let ws;
     try {
       ws = deps.connect(url2, auth2(f3));
@@ -48481,8 +48488,8 @@ function startRunner(opts) {
       error40 = e instanceof Error ? e.message : String(e);
       return;
     }
-    const c = { field, ws, open: false, asks: [], busy: /* @__PURE__ */ new Set(), waits: /* @__PURE__ */ new Map(), n: 0, lastSeen: Date.now(), shown: "" };
-    conns.set(field, c);
+    const c = { handle, field, key: connKey, ws, open: false, asks: [], busy: /* @__PURE__ */ new Set(), waits: /* @__PURE__ */ new Map(), n: 0, lastSeen: Date.now(), shown: "" };
+    conns.set(connKey, c);
     ws.onopen = () => {
       c.open = true;
       const sh = { ...trustShown(readRunner(dataDir).trust, cl.handle, field, Date.now()), ai: runnerAiSummary() };
@@ -48513,11 +48520,56 @@ function startRunner(opts) {
       }
     };
     const gone = () => {
-      if (conns.get(field) === c) conns.delete(field);
+      if (conns.get(connKey) === c) conns.delete(connKey);
       c.open = false;
     };
     ws.onclose = gone;
     ws.onerror = gone;
+  }
+  const sideBusy = /* @__PURE__ */ new Set();
+  function runSideChat(sr, cl, f3) {
+    if (!sr.id || sideBusy.has(sr.id)) return;
+    sideBusy.add(sr.id);
+    void (async () => {
+      const doneUrl = `${cl.api}/api/runner/side-done`;
+      const postDone = async (payload) => {
+        await fetch(doneUrl, {
+          method: "POST",
+          headers: { ...auth2(f3), "content-type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(1e4)
+        }).catch(() => {
+        });
+      };
+      try {
+        const catalog = getHarnessCatalog(true);
+        const pickEntry = (sr.harness ? catalog.find((h2) => h2.id === sr.harness && h2.available && RUNNER_HARNESSES.has(h2.id)) : null) || catalog.find((h2) => h2.available && RUNNER_HARNESSES.has(h2.id));
+        const adapter = pickEntry ? getHarnessAdapter(pickEntry.id) : void 0;
+        if (!adapter || !adapter.available) {
+          await postDone({ id: sr.id, error: "No AI agent is available on your computer." });
+          return;
+        }
+        const model = sr.model && (adapter.id === "ollama" || adapter.models.some((m2) => m2.id === sr.model)) ? sr.model : adapter.defaultModel;
+        const cwd2 = path5.join(dataDir, "runner", "_sidechat");
+        fs5.mkdirSync(cwd2, { recursive: true });
+        log(`side-chat/${sr.id}: running (${adapter.id}, ${model})`);
+        const res = await adapter.run({
+          prompt: sr.prompt,
+          model,
+          effort: adapter.defaultEffort ?? null,
+          cwd: cwd2,
+          signal: AbortSignal.timeout(18e4),
+          withholdTools: ["write", "network"]
+        });
+        log(`side-chat/${sr.id}: ran`);
+        await postDone({ id: sr.id, reply: res.output, model, harness: adapter.id });
+      } catch (e) {
+        log(`side-chat/${sr.id}: error`);
+        await postDone({ id: sr.id, error: e instanceof Error ? e.message : String(e) });
+      } finally {
+        sideBusy.delete(sr.id);
+      }
+    })();
   }
   async function poll() {
     if (stopped) return;
@@ -48553,25 +48605,32 @@ function startRunner(opts) {
       return;
     }
     error40 = null;
-    const want = /* @__PURE__ */ new Set();
+    const want = /* @__PURE__ */ new Map();
     const fields = /* @__PURE__ */ new Map();
-    const mine = new Set(f3.pending.filter((p) => p.handle === cl.handle).map((p) => p.field));
+    const mine = new Set(f3.pending.map((p) => `${p.handle}/${p.field}`));
     for (const x of r2.json.fields) {
       if (typeof x.field !== "string" || !FIELD_ID_RE3.test(x.field)) continue;
+      const h2 = typeof x.handle === "string" && x.handle ? x.handle : cl.handle;
+      const k2 = `${h2}/${x.field}`;
       fields.set(x.field, Number(x.revision) || 0);
       if (typeof x.title === "string") titles.set(x.field, x.title.slice(0, 120));
-      if (Number(x.runs) > 0 || mine.has(x.field)) want.add(x.field);
+      if (Number(x.runs) > 0 || mine.has(k2)) want.set(k2, { handle: h2, field: x.field });
     }
     lastFields = fields;
-    for (const [field, c] of conns) {
-      if (!want.has(field) && c.busy.size === 0) {
+    for (const [k2, c] of conns) {
+      if (!want.has(k2) && c.busy.size === 0) {
         c.ws.close();
-        conns.delete(field);
+        conns.delete(k2);
       }
     }
-    for (const field of want) {
+    for (const [k2, target] of want) {
       if (conns.size >= RUNNER_LIMITS.sockets) break;
-      if (!conns.has(field)) join9(field);
+      if (!conns.has(k2)) join9(target.handle, target.field);
+    }
+    if (Array.isArray(r2.json.sideRuns)) {
+      for (const sr of r2.json.sideRuns) {
+        if (sr && typeof sr.id === "string" && typeof sr.prompt === "string") runSideChat(sr, cl, f3);
+      }
     }
     tellShows(f3.trust, cl.handle);
   }

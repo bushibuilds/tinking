@@ -825,6 +825,22 @@ a.card-mention:hover{background:color-mix(in srgb,var(--accent-text) 16%,transpa
 .tk-rchip-lbl{max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tk-rchip-x{border:0;background:none;color:var(--text-muted);cursor:pointer;padding:0 2px;font:700 13px/1 var(--font-mono);border-radius:4px}
 .tk-rchip-x:hover{color:var(--text-primary);background:color-mix(in srgb,var(--text-primary) 10%,transparent)}
+.tk-side-btn{position:fixed;right:16px;bottom:max(72px,calc(64px + env(safe-area-inset-bottom)));z-index:2147482940;display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 14px;border-radius:999px;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-primary);font:600 12.5px/1 var(--font-mono);cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.32)}
+.tk-side-btn:hover{border-color:var(--accent-text);color:var(--accent-text)}
+.tk-side-drawer{position:fixed;right:16px;bottom:max(118px,calc(110px + env(safe-area-inset-bottom)));z-index:2147482950;width:min(380px,calc(100vw - 24px));height:min(520px,calc(100vh - 150px));display:flex;flex-direction:column;border-radius:16px;border:1px solid var(--border-strong);background:var(--bg-surface);box-shadow:0 16px 42px rgba(0,0,0,.46);overflow:hidden;color:var(--text-primary);font:500 13px/1.4 var(--font-sans)}
+.tk-side-drawer[hidden]{display:none}
+.tk-side-hd{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border-subtle)}
+.tk-side-hd b{font:650 13px/1.2 var(--font-mono);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-side-hd select{max-width:160px;font:500 11.5px/1.2 var(--font-mono);padding:4px 6px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-subtle);color:var(--text-primary)}
+.tk-side-log{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.tk-side-msg{padding:8px 11px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.45}
+.tk-side-msg.u{align-self:flex-end;max-width:86%;background:color-mix(in srgb,var(--accent-text) 16%,var(--bg-subtle));border:1px solid color-mix(in srgb,var(--accent-text) 28%,transparent)}
+.tk-side-msg.a{align-self:flex-start;max-width:94%;background:var(--bg-subtle);border:1px solid var(--border-subtle)}
+.tk-side-msg.e{align-self:flex-start;color:#f87171;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.3)}
+.tk-side-foot{display:flex;gap:6px;padding:8px;border-top:1px solid var(--border-subtle)}
+.tk-side-foot textarea{flex:1;min-height:36px;max-height:100px;resize:none;padding:8px 10px;border-radius:10px;border:1px solid var(--border-subtle);background:var(--bg-subtle);color:var(--text-primary);font:500 13px/1.35 var(--font-sans)}
+.tk-side-foot button{padding:0 12px;border-radius:10px;border:0;background:var(--accent-text);color:#fff;font:650 12px/1 var(--font-mono);cursor:pointer}
+.tk-side-foot button[disabled]{opacity:.5;cursor:default}
 @media (pointer:coarse){.chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),.chrome-dialog .chrome-x{min-height:44px}.chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min-height:44px}}`;
 
 /**
@@ -1619,6 +1635,141 @@ async function notifyMentions(cardId: string, nextText: string, prevText = ""): 
   } catch { /* best effort */ }
 }
 
+// ---- Personal AI Side-Chat (runs on the viewer/member's own Mac runner on ANY shared or public Field) ----
+let sideChatWired = false;
+type MyRunnerInfo = { name: string; since: number; ai?: Array<{ id: string; name: string; defaultModel: string; models: Array<{ id: string; label: string }> }> };
+let myRunnerCache: MyRunnerInfo | null = null;
+
+async function fetchMyRunner(): Promise<MyRunnerInfo | null> {
+  try {
+    const r = await fetch("/api/runner/me", { credentials: "same-origin", cache: "no-store" });
+    if (!r.ok) return null;
+    const j = (await r.json()) as { runner?: MyRunnerInfo | null };
+    myRunnerCache = j.runner ?? null;
+    if (host) {
+      (host.info as ChromeHost["info"] & { myRunner?: MyRunnerInfo | null }).myRunner = myRunnerCache;
+      host.socialChanged?.();
+    }
+    return myRunnerCache;
+  } catch {
+    return null;
+  }
+}
+
+function wireSideChat(): void {
+  if (sideChatWired || !host) return;
+  // Offer the private Ask your AI drawer whenever viewing someone else's shared or public Field.
+  if (host.info.role === "owner") return;
+  sideChatWired = true;
+  const msgs: Array<{ role: "user" | "assistant"; text: string }> = [];
+  let busy = false;
+  const fab = h("button", { type: "button", class: "tk-side-btn", title: "Private AI chat on your own computer", text: "✦ Ask your AI" });
+  const drawer = h("div", { class: "tk-side-drawer", hidden: true });
+  const sel = h("select", { "aria-label": "Choose your AI agent" }) as HTMLSelectElement;
+  const closeB = h("button", { type: "button", class: "tk-rchip-x", "aria-label": "Close", text: "×" });
+  const log = h("div", { class: "tk-side-log" });
+  const ta = h("textarea", { rows: "1", placeholder: "Ask your AI about this thought..." }) as HTMLTextAreaElement;
+  const sendB = h("button", { type: "button", text: "Send" }) as HTMLButtonElement;
+  drawer.append(h("div", { class: "tk-side-hd" }, h("b", { text: "✦ Your AI (private)" }), sel, closeB), log, h("div", { class: "tk-side-foot" }, ta, sendB));
+
+  const syncModels = () => {
+    const ai = myRunnerCache?.ai ?? [];
+    sel.replaceChildren();
+    if (!ai.length) {
+      sel.append(h("option", { value: "", text: myRunnerCache ? "Default AI" : "Computer offline" }));
+      return;
+    }
+    for (const a of ai) {
+      for (const m of a.models) {
+        sel.append(h("option", { value: `${a.id}|${m.id}`, text: `${a.name} · ${m.label || m.id}` }));
+      }
+    }
+  };
+  const renderLog = (thinking = false) => {
+    const kids: HTMLElement[] = [];
+    if (!msgs.length && !thinking) {
+      kids.push(h("div", { class: "tk-side-msg a", text: myRunnerCache ? `Private chat running on ${myRunnerCache.name}. Ask anything about this thought.` : "Connect your computer (tinking runner on) to chat privately with your AI about this thought." }));
+    }
+    for (const m of msgs) kids.push(h("div", { class: `tk-side-msg ${m.role === "user" ? "u" : "a"}`, text: m.text }));
+    if (thinking) kids.push(h("div", { class: "tk-side-msg a", text: "Thinking on your computer..." }));
+    log.replaceChildren(...kids);
+    log.scrollTop = log.scrollHeight;
+  };
+  const fieldContext = (): string => {
+    const cards = [...document.querySelectorAll<HTMLElement>("#world .field-card[data-card-id]")];
+    return cards.map((el) => el.innerText.replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 120).join("\n---\n").slice(0, 30_000);
+  };
+  const send = async () => {
+    const text = ta.value.trim();
+    if (!text || busy || !host) return;
+    if (!myRunnerCache) await fetchMyRunner();
+    syncModels();
+    if (!myRunnerCache) {
+      log.append(h("div", { class: "tk-side-msg e", text: "Your computer is offline. Start it with: tinking runner on" }));
+      return;
+    }
+    busy = true;
+    sendB.disabled = true;
+    ta.value = "";
+    const history = msgs.slice(-10);
+    msgs.push({ role: "user", text });
+    renderLog(true);
+    const [harness, model] = (sel.value || "").split("|");
+    try {
+      const asked = await post<{ id: string }>("/api/side-chat/ask", {
+        handle: host.live.h,
+        field: host.live.s,
+        message: text,
+        context: fieldContext(),
+        history,
+        harness: harness || "",
+        model: model || "",
+      });
+      const deadline = Date.now() + 180_000;
+      let done = false;
+      while (Date.now() < deadline) {
+        await new Promise((r) => window.setTimeout(r, 700));
+        const r = await fetch(`/api/side-chat/status?id=${enc(asked.id)}`, { credentials: "same-origin", cache: "no-store" });
+        if (!r.ok) break;
+        const st = (await r.json()) as { status?: string; reply?: string; error?: string };
+        if (st.status === "done") {
+          msgs.push({ role: "assistant", text: st.reply || "(empty reply)" });
+          done = true;
+          break;
+        }
+        if (st.status === "error") {
+          log.append(h("div", { class: "tk-side-msg e", text: st.error || "Run failed." }));
+          done = true;
+          break;
+        }
+      }
+      if (!done) log.append(h("div", { class: "tk-side-msg e", text: "Timed out waiting for your computer." }));
+    } catch (e) {
+      log.append(h("div", { class: "tk-side-msg e", text: ownWords(e) }));
+    } finally {
+      busy = false;
+      sendB.disabled = false;
+      renderLog(false);
+    }
+  };
+  fab.addEventListener("click", () => {
+    const open = drawer.hidden;
+    drawer.hidden = !open;
+    if (open) {
+      void fetchMyRunner().then(() => { syncModels(); renderLog(busy); });
+      syncModels();
+      renderLog(busy);
+      ta.focus();
+    }
+  });
+  closeB.addEventListener("click", () => { drawer.hidden = true; });
+  sendB.addEventListener("click", () => void send());
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); }
+  });
+  document.body.append(fab, drawer);
+}
+
 export function registerChrome(): void {
   if (window.__tinkingChrome) return;
   const style = document.createElement("style");
@@ -1628,11 +1779,13 @@ export function registerChrome(): void {
     setup(x) {
       host = x;
       void whoAmI().then(() => (drawStatus(), x.socialChanged?.()));
+      void fetchMyRunner();
       watchDesk();
       if (x.info.role === "collab") void fetchSocial();
       drawStatus();
       drawAvatar();
       wireRichMentions();
+      wireSideChat();
     },
     setupKeep(x) {
       keepHost = x;
