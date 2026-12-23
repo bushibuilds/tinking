@@ -263,8 +263,20 @@ let voiceDraftPos: { x: number; y: number } | null = null;
 const measuredCardHeights = new Map<string, number>();
 const chatDrafts = new Map<string, string>();
 const chatScrollTops = new Map<string, number>();
-const chatLastMsgCounts = new Map<string, number>();
-const chatLastStatuses = new Map<string, string>();
+const chatPinnedBottom = new Map<string, boolean>();
+cardLayer.addEventListener(
+  "scroll",
+  (e) => {
+    const el = e.target as HTMLElement | null;
+    const cid = el?.dataset?.chatTranscript;
+    if (!cid || !el) return;
+    chatScrollTops.set(cid, el.scrollTop);
+    if (el.scrollHeight > el.clientHeight + 2) {
+      chatPinnedBottom.set(cid, el.scrollHeight - el.clientHeight - el.scrollTop <= 28);
+    }
+  },
+  { capture: true, passive: true },
+);
 
 // Studio state (strictly decoupled from selection so redraws never reopen it!)
 let studioOpen = false;
@@ -911,8 +923,7 @@ function optimisticRemoveCards(cardIds: string[]): void {
     }
     chatDrafts.delete(id);
     chatScrollTops.delete(id);
-    chatLastMsgCounts.delete(id);
-    chatLastStatuses.delete(id);
+    chatPinnedBottom.delete(id);
     playingVideoCardIds.delete(id);
     embedRestrictedVideoIds.delete(id);
     pdfQuoteOpenCardIds.delete(id);
@@ -1017,8 +1028,7 @@ const handlers: ConstructorParameters<typeof FieldTransport>[0] = {
         clearRetainedDom();
         measuredCardHeights.clear();
         chatScrollTops.clear();
-        chatLastMsgCounts.clear();
-        chatLastStatuses.clear();
+        chatPinnedBottom.clear();
         playingVideoCardIds.clear();
         embedRestrictedVideoIds.clear();
         pdfQuoteOpenCardIds.clear();
@@ -1518,6 +1528,7 @@ const renderHandlers: RenderHandlers = {
     const card = spatialIndex.cardById.get(cardId);
     const clean = message.trim();
     if (!card) return;
+    if (clean) chatPinnedBottom.set(cardId, true);
     if (__SITE__ && !LIVE) {
       return openInstallDialog();
     }
@@ -2203,11 +2214,19 @@ const WHOLE_FIELD_MAX = 120;
 
 function syncViewportDomOrMacro(): void {
   lastCulledCam = { x: camera.x, y: camera.y, zoom: camera.zoom, lod: zoomLodFor(camera.zoom) };
-  // Snapshot chat transcript scroll positions and focused composer before incremental DOM diff
+  // Snapshot chat transcript scroll positions and sticky-bottom state before incremental DOM diff
   const mountedTranscripts = cardLayer.querySelectorAll<HTMLElement>("[data-chat-transcript]");
   mountedTranscripts.forEach((el) => {
     const cid = el.dataset.chatTranscript;
-    if (cid) chatScrollTops.set(cid, el.scrollTop);
+    if (!cid) return;
+    chatScrollTops.set(cid, el.scrollTop);
+    if (el.scrollHeight > el.clientHeight + 2) {
+      const atBottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 28;
+      if (chatPinnedBottom.has(cid)) chatPinnedBottom.set(cid, atBottom);
+      else chatPinnedBottom.set(cid, true);
+    } else if (!chatPinnedBottom.has(cid)) {
+      chatPinnedBottom.set(cid, true);
+    }
   });
 
   const activeEl = document.activeElement as HTMLTextAreaElement | null;
@@ -2306,28 +2325,18 @@ function syncViewportDomOrMacro(): void {
     }
   }
 
-  // Restore chat scroll positions or auto-scroll ONLY on new message / active thinking transition
+  // Stick chat transcripts to bottom (most recent activity) unless the user scrolled up to read earlier messages
   for (const tr of Array.from(cardLayer.querySelectorAll<HTMLElement>("[data-chat-transcript]"))) {
     const cid = tr.dataset.chatTranscript;
     if (!cid) continue;
-    const card = spatialIndex.cardById.get(cid);
-    if (!card) continue;
-    const msgCount = card.meta?.chatMessages?.length ?? 0;
-    const prevCount = chatLastMsgCounts.get(cid) ?? 0;
-    const prevStatus = chatLastStatuses.get(cid) ?? "";
-    const enteredBusy =
-      (card.status === "queued" || card.status === "running") &&
-      prevStatus !== "queued" &&
-      prevStatus !== "running";
-
-    if (msgCount > prevCount || enteredBusy) {
+    const pinned = chatPinnedBottom.get(cid) ?? true;
+    if (pinned) {
       tr.scrollTop = tr.scrollHeight;
       chatScrollTops.set(cid, tr.scrollTop);
+      chatPinnedBottom.set(cid, true);
     } else if (chatScrollTops.has(cid)) {
       tr.scrollTop = chatScrollTops.get(cid)!;
     }
-    chatLastMsgCounts.set(cid, msgCount);
-    chatLastStatuses.set(cid, card.status);
   }
 
   // Restore active chat composer focus & cursor across SSE re-renders
@@ -6758,8 +6767,7 @@ function switchField(nextField: string): void {
   spatialIndex.clear();
   measuredCardHeights.clear();
   chatScrollTops.clear();
-  chatLastMsgCounts.clear();
-  chatLastStatuses.clear();
+  chatPinnedBottom.clear();
   playingVideoCardIds.clear();
   embedRestrictedVideoIds.clear();
   pdfQuoteOpenCardIds.clear();
