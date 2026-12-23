@@ -4938,6 +4938,9 @@ function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
       }
     }
   }
+  if (focusedCardId && (e.target as HTMLElement | null)?.closest<HTMLElement>(".field-card")?.dataset.cardId !== focusedCardId) {
+    exitFocusMode();
+  }
   if (finger && !moveTink) {
     // Drawing the Tink again can take the touched node out of the page; its touch events then stop there.
     e.target?.addEventListener("touchmove", holdTouch as EventListener, { passive: false });
