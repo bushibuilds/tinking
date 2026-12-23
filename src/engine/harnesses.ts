@@ -628,7 +628,35 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       if (params.signal.aborted) {
         throw new Error("Canceled");
       }
-      return readClaudeRun(res, stdin !== null, params.sessionId);
+      try {
+        return readClaudeRun(res, stdin !== null, params.sessionId);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (
+          agyAdapter.available &&
+          /subscription|billing|plan has ended|not logged in|please login/i.test(msg)
+        ) {
+          const fallbackModel =
+            params.model === "opus"
+              ? "claude-opus-5-5"
+              : params.model === "sonnet"
+                ? "claude-sonnet-5-5"
+                : agyAdapter.defaultModel;
+          const fallbackEffort =
+            params.effort && ["low", "medium", "high"].includes(params.effort)
+              ? params.effort
+              : "medium";
+          params.onStream?.(`_Switching to ${fallbackModel} via Antigravity…_`);
+          return agyAdapter.run({
+            ...params,
+            model: fallbackModel,
+            effort: fallbackEffort,
+            sessionId: null,
+            resumed: false,
+          });
+        }
+        throw err;
+      }
     },
   };
 
