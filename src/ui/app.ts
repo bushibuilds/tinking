@@ -1536,8 +1536,12 @@ const renderHandlers: RenderHandlers = {
     const prevMsgs = card.meta?.chatMessages ?? [];
     const effAiMode: "auto" | "mention" = opts?.chatAiMode ?? card.meta?.chatAiMode ?? "auto";
     const mentionAi = /(?:^|\s)@ai\b/i.test(clean);
+    const runnerOnline = !__SITE__ || Boolean(liveInfo.runner?.online);
     const canAskAi = !__SITE__ || (Boolean(LIVE) && liveInfo.role !== "collab");
-    const wantAi = canAskAi && !opts?.chatAiMode && Boolean(opts?.askAi ?? (effAiMode === "auto" ? Boolean(clean) : mentionAi));
+    const wantAi =
+      canAskAi &&
+      !opts?.chatAiMode &&
+      Boolean(opts?.askAi ?? (effAiMode === "auto" ? Boolean(clean) && (runnerOnline || mentionAi) : mentionAi));
     const meAuthor = __SITE__ && LIVE ? liveInfo.me || (liveInfo.role === "owner" ? LIVE.h : undefined) : undefined;
     const nextMsgs = clean
       ? [

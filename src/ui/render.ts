@@ -4062,11 +4062,16 @@ function renderChatCard(
   } else if (card.status === "queued" || card.status === "running" || liveRun) {
     const think = document.createElement("div");
     think.className = "chat-thinking";
+    const ownerOffline = __SITE__ && LIVE && liveRun?.s === "asked" && !liveInfo.runner?.online;
     const labelText =
       liveRun?.s === "waiting"
         ? `Waiting for yes on ${liveRun.name || "your computer"}…`
-        : "Thinking…";
-    think.innerHTML = `<span>${escapeHtml(labelText)}</span>${shortModel && shortModel !== "AI" ? `<span class="chat-thinking-sub">${escapeHtml(shortModel)}</span>` : ""}`;
+        : ownerOffline
+          ? liveInfo.role === "owner"
+            ? "Your computer is offline…"
+            : `@${LIVE.h}'s computer is offline…`
+          : "Thinking…";
+    think.innerHTML = `<span>${escapeHtml(labelText)}</span>${!ownerOffline && shortModel && shortModel !== "AI" ? `<span class="chat-thinking-sub">${escapeHtml(shortModel)}</span>` : ""}`;
     transcript.appendChild(think);
   }
 
