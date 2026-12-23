@@ -270,4 +270,12 @@ describe("An AI Tink's answer is Tinks on the Field", () => {
     await s.reactToChange("f", { changedCardIds: ["img3"], origin: "commit" });
     assert.equal(s.load("f").cards.find((c) => c.id === "cnt")?.lastOutput, 3);
   }));
+
+  it("tagging a Tink with [[tink:id|label]] brings it into AI context even when scope is none", () => withStore(async (s) => {
+    s.putCard("f", { id: "price", text: "Small Project: $2K-$4K", x: 0, y: 0 });
+    s.putCard("f", { id: "q", text: "/ai review [[tink:price|Small Project]]", x: 400, y: 0 });
+    const compiled = compileSubgraph(s.load("f"), "q", undefined);
+    assert.ok(compiled.trustedContext.some((e) => e.sourceId === "price"), "tagged Tink included in context");
+    assert.ok(compiled.promptEnvelope.includes("$2K-$4K"), "tagged Tink content included in prompt");
+  }));
 });

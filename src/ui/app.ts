@@ -4906,6 +4906,38 @@ function waitToLift(d: Extract<DragState, { kind: "card" }>): void {
 /** A pointer came down on the Field. moveTink: a finger on a scroller went across it, so it moves the Tink. */
 function onFieldPointerDown(e: PointerEvent, moveTink = false): void {
   const finger = e.pointerType === "touch";
+  // Shift-clicking any Tink while focused in a text input inserts a [[tink:id|label]] tag at the caret without losing focus.
+  if (!finger && e.shiftKey) {
+    const ae = document.activeElement;
+    if (ae instanceof HTMLTextAreaElement || (ae instanceof HTMLInputElement && (!ae.type || ae.type === "text" || ae.type === "search"))) {
+      const targetEl = e.target as HTMLElement | null;
+      const hitEl = targetEl?.closest<HTMLElement>(".field-card");
+      const hitId = hitEl?.dataset.cardId || (isMacroMode ? spatialIndex.hitTestCardAt(screenToWorld(e.clientX, e.clientY).x, screenToWorld(e.clientX, e.clientY).y)?.id : undefined);
+      const hostId = ae.closest<HTMLElement>(".field-card")?.dataset.cardId || (ae === studioTextarea ? studioCardId : null);
+      const tagged = hitId && hitId !== hostId ? spatialIndex.cardById.get(hitId) : undefined;
+      if (tagged && !targetEl?.closest("textarea, input")) {
+        e.preventDefault();
+        e.stopPropagation();
+        const firstLine = tagged.text
+          .replace(/\[\[file:[^\]]+\]\]/g, "")
+          .replace(/\[\[tink:[^|\]]+\|?([^\]]*)\]\]/g, "$1")
+          .split("\n")
+          .map((l) => l.replace(/^[#*>\-\s]+/, "").replace(/\*\*/g, "").trim())
+          .find(Boolean) || tagged.id;
+        const label = firstLine.replace(/[|\]]/g, "").slice(0, 28).trim() || tagged.id;
+        const start = ae.selectionStart ?? ae.value.length;
+        const end = ae.selectionEnd ?? start;
+        const pre = start > 0 && !/\s$/.test(ae.value.slice(0, start)) ? " " : "";
+        const tok = `${pre}[[tink:${tagged.id}|${label}]] `;
+        ae.value = ae.value.slice(0, start) + tok + ae.value.slice(end);
+        const pos = start + tok.length;
+        ae.setSelectionRange(pos, pos);
+        ae.dispatchEvent(new Event("input", { bubbles: true }));
+        showToast(`Tagged: ${label}`);
+        return;
+      }
+    }
+  }
   if (finger && !moveTink) {
     // Drawing the Tink again can take the touched node out of the page; its touch events then stop there.
     e.target?.addEventListener("touchmove", holdTouch as EventListener, { passive: false });
@@ -9346,6 +9378,18 @@ cardLayer.addEventListener("click", (e) => {
     saveLocalCache(snapshot);
     renderAll();
     void transport.sync(withClientRev({ action: "put_card", field: currentField, card: { id: card.id, text: card.text, color: card.color, meta: { farLines } } })).catch((err) => showToast(String(err)));
+    return;
+  }
+  const jump = t.closest<HTMLElement>("[data-jump-card]");
+  if (jump) {
+    e.stopPropagation();
+    const jc = spatialIndex.cardById.get(jump.dataset.jumpCard || "");
+    if (jc) {
+      selectedCardIds.clear();
+      selectedCardIds.add(jc.id);
+      centerOn(jc.x, jc.y, jc.id);
+      renderAll();
+    }
     return;
   }
   const scope = t.closest<HTMLElement>("[data-scope-card]");

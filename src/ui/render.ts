@@ -919,8 +919,12 @@ export function formatInlineMarkdown(line: string): string {
   // **bold**
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   // [[file:…]] tokens point at an attachment, which the card shows as the picture or file
-  // itself: never as text on the face. Other [[tag]]s show as tags.
+  // itself: never as text on the face. [[tink:id|label]] renders as a clickable jump chip.
   out = out.replace(FILE_TOKEN_RE, "");
+  out = out.replace(
+    /\[\[tink:([A-Za-z0-9_-]{1,80})(?:\|([^\]]*))?\]\]/g,
+    (_, id, lbl) => `<button type="button" class="tink-tag-chip" data-jump-card="${id}">↗ ${lbl || id}</button>`,
+  );
   out = out.replace(/\[\[([^\][]+)\]\]/g, `<span class="fw-tag">[[$1]]</span>`);
   // @mention
   out = out.replace(/(^|\s)@([a-zA-Z][a-zA-Z0-9_-]*)/g, `$1<span class="card-mention">@$2</span>`);
@@ -3958,7 +3962,14 @@ function renderChatCard(
         }
         const uEl = document.createElement("div");
         uEl.className = `chat-turn-user ${isMine ? "is-mine" : "is-other"}`;
-        uEl.textContent = msg.text;
+        if (/\[\[tink:/.test(msg.text)) {
+          uEl.innerHTML = escapeHtml(msg.text).replace(
+            /\[\[tink:([A-Za-z0-9_-]{1,80})(?:\|([^\]]*))?\]\]/g,
+            (_, id, lbl) => `<button type="button" class="tink-tag-chip" data-jump-card="${id}">↗ ${lbl || id}</button>`,
+          );
+        } else {
+          uEl.textContent = msg.text;
+        }
         wrap.appendChild(uEl);
         const uAct = document.createElement("div");
         uAct.className = "chat-turn-actions";

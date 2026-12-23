@@ -2052,6 +2052,23 @@ export function compileSubgraph(
     }
   }
 
+  // Explicitly tagged Tinks ([[tink:card_id|label]]) always enter context, even when scope is "none".
+  const TINK_TAG_RE = /\[\[tink:([A-Za-z0-9_-]{1,80})(?:\|[^\]]*)?\]\]/g;
+  const tagSources: string[] = [card.text];
+  if (Array.isArray(card.meta?.chatMessages)) {
+    for (const m of card.meta.chatMessages) {
+      if (m && typeof m.text === "string" && m.role === "user") tagSources.push(m.text);
+    }
+  }
+  for (const srcText of tagSources) {
+    for (const m of srcText.matchAll(TINK_TAG_RE)) {
+      const tid = m[1];
+      if (!tid || tid === card.id) continue;
+      const tagged = doc.cards.find((c) => c.id === tid);
+      if (tagged) pushEntry(tagged);
+    }
+  }
+
   // Flow input always arrives, whatever the scope: so do the pictures on the cards it comes from.
   for (const w of doc.wires) {
     if (w.toId !== cardId) continue;
