@@ -119,7 +119,9 @@ When the prompt holds anything you did not write (someone else's Tink, file or p
 
 <!-- command: agy -->
 
-- Each starts a program installed on your computer, found by name on `PATH` when Tinking starts: `claude`, `codex`, `agy`. A missing one is **(offline)** in the program picker, and a run stops with `Claude CLI binary ('claude') not found on PATH.` (likewise for the others). Signing in to the program is yours: Tinking passes no keys.
+<!-- command: gemini -->
+
+- Each starts a program installed on your computer, found by name on `PATH` when Tinking starts: `claude`, `codex`, `agy`, `gemini`. A missing one is **(offline)** in the program picker, and a run stops with `Claude CLI binary ('claude') not found on PATH.` (likewise for the others). Signing in to the program is yours: Tinking passes no keys.
 - The program runs in the folder Tinking started in. Tinking puts Node's folder and `~/.local/bin` first on its `PATH`, and for Claude Code removes `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT`.
 - Claude Code gets a Tinking server for this run only, `tinking-run`: `field_open`, `field_read`, `field_put_card`, `field_put_box`, `field_wire`, `field_batch`, `field_ask`, `field_undo`, `field_add_link`, `field_attach_file`, `field_agents`, `field_tidy`, with `WebSearch` and `WebFetch`. It is refused `field_run`, `field_claim_step`, `field_complete_step` and every tool of a server named `tinking`.
 - Codex and Antigravity get no tools from Tinking; put Tinking into them with [`tinking install`](cli.md#install).
