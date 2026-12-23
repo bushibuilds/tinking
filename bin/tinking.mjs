@@ -33369,6 +33369,7 @@ var DispatchSupervisor = class {
   onUpdate;
   onStream;
   defaultCwd;
+  deferExternalFields;
   queues = /* @__PURE__ */ new Map();
   active = /* @__PURE__ */ new Map();
   epochCounts = /* @__PURE__ */ new Map();
@@ -33381,6 +33382,7 @@ var DispatchSupervisor = class {
     this.onUpdate = opts?.onUpdate;
     this.onStream = opts?.onStream;
     this.defaultCwd = opts?.defaultCwd ?? cwd();
+    this.deferExternalFields = Boolean(opts?.deferExternalFields);
     if (LOCAL_MACHINE) {
       sweepAiFiles(store.getDataDir());
       sweepOldRuns(store.getDataDir());
@@ -33733,13 +33735,18 @@ ${tagBlocks.join("\n\n")}
 
 ` : "";
           const WANTS_TINKS_RE = /\b(?:as a tink|as tinks|to (?:my |the )?(?:board|field|thought|canvas)|on (?:my |the )?(?:board|field|thought|canvas)|add (?:a |some |these |those )?(?:tink|card)s?|make (?:a |some )?(?:tink|card)s?|create (?:a |some )?(?:tink|card)s?|put (?:this|it|them|these) on)\b/i;
+          const WANTS_EXTERNAL_FIELD_RE = /\b(?:new (?:field|thought|board|canvas)|another (?:field|thought|board)|separate (?:field|thought|board)|different (?:field|thought|board)|outside (?:this |the )?(?:field|thought)|create (?:a |an )?(?:new )?(?:field|thought)|make (?:a |an )?(?:new )?(?:field|thought)|add (?:to |into )?(?:field|thought)\s+f-[a-z0-9]+)/i;
           const wantsBoardTinks = Boolean(lastUser?.text && WANTS_TINKS_RE.test(lastUser.text));
-          const tinksHint = wantsBoardTinks ? "\n\n[Note: The user asked to add Tinks to their Thought. Put the clean Tink content inside <tinks>...</tinks> at the end of your reply, separated by --- if multiple.]" : "";
+          const wantsExternalField = Boolean(lastUser?.text && WANTS_EXTERNAL_FIELD_RE.test(lastUser.text));
+          const tinksHint = wantsExternalField ? '\n\n[Note: You can create a brand-new Thought (Field) outside this one by including <new-field title="Thought Title">...</new-field> at the end of your reply (put --- on its own line between Tinks, optionally headed by === Box Title). To add Tinks to another existing Thought, use <to-field field="f-xxxxx">...</to-field>.]' : wantsBoardTinks ? "\n\n[Note: The user asked to add Tinks to their Thought. Put the clean Tink content inside <tinks>...</tinks> at the end of your reply, separated by --- if multiple.]" : "";
           const userPromptWithHint = `${userPrompt}${tinksHint}`;
           if (!resumed) {
             const parts = [];
             if (orientation) parts.push(orientation);
             if (fieldToolsNote) parts.push(fieldToolsNote);
+            parts.push(
+              '[Creating Tinks & New Thoughts]\n- To add Tinks to THIS Thought when asked: wrap them in <tinks>...</tinks> (separate cards with --- on its own line; optionally prefix a group with === Box Title).\n- To create a BRAND-NEW Thought (Field) outside this one: wrap its Tinks in <new-field title="Title Here">...</new-field> (same --- and === Box Title format).\n- To add Tinks to ANOTHER existing Thought: wrap them in <to-field field="f-xxxxx">...</to-field> (optional handle="@name").'
+            );
             if (parsed.body.trim()) {
               parts.push(`[System / Topic Framing]
 ${ownText(parsed.body.trim())}`);
@@ -33943,10 +33950,11 @@ ${prepared.section}`;
           let chatVisibleOutput = result.output;
           if (prep.isChat) {
             const tm = result.output.match(/<tinks>([\s\S]*?)<\/tinks>/i);
+            const hasExternalTag = /<(?:new-field|to-field)\b/i.test(result.output);
             if (tm && tm[1]?.trim()) {
               chatTinksBlock = tm[1].trim();
               chatVisibleOutput = result.output.replace(/<tinks>[\s\S]*?<\/tinks>/gi, "").trim() || "Added Tinks to your Thought.";
-            } else {
+            } else if (!hasExternalTag) {
               const lastU = [...card.meta?.chatMessages ?? []].reverse().find((m2) => m2.role === "user");
               const askedForTink = Boolean(
                 lastU?.text && /\b(?:as a tink|as tinks|to (?:my |the )?(?:board|field|thought|canvas)|on (?:my |the )?(?:board|field|thought|canvas)|add (?:a |some |these |those )?(?:tink|card)s?|make (?:a |some )?(?:tink|card)s?|create (?:a |some )?(?:tink|card)s?|put (?:this|it|them|these) on)\b/i.test(lastU.text)
@@ -33954,6 +33962,113 @@ ${prepared.section}`;
               if (askedForTink && result.output.trim()) {
                 const wantMany = /\b(?:tinks|cards|them|these)\b/i.test(lastU.text);
                 chatTinksBlock = extractChatArtifact(result.output, wantMany).join("\n---\n");
+              }
+            }
+            if (hasExternalTag && !this.deferExternalFields) {
+              const notes = [];
+              const splitBlocks = (body) => {
+                const items = [];
+                let curBox;
+                for (const raw of body.split(/\n\s*---+\s*\n/)) {
+                  const lines = raw.trim().split("\n");
+                  if (!lines.length) continue;
+                  if (lines[0] && /^===\s*(.+)$/.test(lines[0].trim())) {
+                    curBox = lines[0].trim().replace(/^===\s*/, "").trim();
+                    lines.shift();
+                  }
+                  const text = lines.join("\n").trim();
+                  if (text) items.push({ text, ...curBox ? { boxTitle: curBox } : {} });
+                }
+                return items;
+              };
+              const nfRe = /<new-field\s+[^>]*title=["']([^"']{1,120})["'][^>]*>([\s\S]*?)<\/new-field>/gi;
+              for (const m2 of chatVisibleOutput.matchAll(nfRe)) {
+                const title = (m2[1] || "Untitled").trim();
+                const items = splitBlocks(m2[2] || "");
+                const slug = `f-${randomUUID().slice(0, 8)}`;
+                try {
+                  const targetDoc = this.store.load(slug);
+                  targetDoc.title = title;
+                  const boxByTitle = /* @__PURE__ */ new Map();
+                  let idx = 0;
+                  for (const it of items.slice(0, 60)) {
+                    let boxId = null;
+                    if (it.boxTitle) {
+                      boxId = boxByTitle.get(it.boxTitle) ?? null;
+                      if (!boxId) {
+                        boxId = `box_${randomUUID().slice(0, 8)}`;
+                        targetDoc.boxes.push({
+                          id: boxId,
+                          title: it.boxTitle,
+                          x: 80 + boxByTitle.size * 340,
+                          y: 80,
+                          w: 300,
+                          h: 240,
+                          author: "agent:chat",
+                          createdAt: finishedAt,
+                          updatedAt: finishedAt
+                        });
+                        boxByTitle.set(it.boxTitle, boxId);
+                      }
+                    }
+                    targetDoc.cards.push({
+                      id: `card_${randomUUID().slice(0, 8)}`,
+                      text: it.text,
+                      x: 100 + idx % 3 * 300,
+                      y: 120 + Math.floor(idx / 3) * 200,
+                      w: 260,
+                      h: 150,
+                      boxId,
+                      author: "agent:chat",
+                      status: "idle",
+                      lastOutput: null,
+                      lastError: null,
+                      lastRunAt: null,
+                      createdAt: finishedAt,
+                      updatedAt: finishedAt
+                    });
+                    idx++;
+                  }
+                  this.store.save(targetDoc, false);
+                  notes.push(`Created new Thought **${title}** (\`${slug}\`, ${items.length} Tinks).`);
+                } catch {
+                }
+              }
+              const tfRe = /<to-field\s+[^>]*field=["']([a-z0-9_-]{2,64})["'][^>]*>([\s\S]*?)<\/to-field>/gi;
+              for (const m2 of chatVisibleOutput.matchAll(tfRe)) {
+                const slug = (m2[1] || "").trim();
+                const items = splitBlocks(m2[2] || "");
+                if (!slug || !items.length) continue;
+                try {
+                  const targetDoc = this.store.load(slug);
+                  let idx = targetDoc.cards.length;
+                  for (const it of items.slice(0, 60)) {
+                    targetDoc.cards.push({
+                      id: `card_${randomUUID().slice(0, 8)}`,
+                      text: it.text,
+                      x: 100 + idx % 3 * 300,
+                      y: 120 + Math.floor(idx / 3) * 200,
+                      w: 260,
+                      h: 150,
+                      boxId: null,
+                      author: "agent:chat",
+                      status: "idle",
+                      lastOutput: null,
+                      lastError: null,
+                      lastRunAt: null,
+                      createdAt: finishedAt,
+                      updatedAt: finishedAt
+                    });
+                    idx++;
+                  }
+                  this.store.save(targetDoc, false);
+                  notes.push(`Added ${items.length} Tinks to **${targetDoc.title || slug}** (\`${slug}\`).`);
+                } catch {
+                }
+              }
+              chatVisibleOutput = chatVisibleOutput.replace(/<new-field\b[^>]*>[\s\S]*?<\/new-field>/gi, "").replace(/<to-field\b[^>]*>[\s\S]*?<\/to-field>/gi, "").trim();
+              if (notes.length > 0) {
+                chatVisibleOutput = [chatVisibleOutput, ...notes].filter(Boolean).join("\n\n");
               }
             }
           }
@@ -48341,6 +48456,7 @@ ${cleanText.trim()}
   const before = store.load(field);
   const sup = new DispatchSupervisor(store, {
     defaultCwd: cwd2,
+    deferExternalFields: true,
     ...onStream ? { onStream: (_f, _id, partial2) => onStream(partial2) } : {}
   });
   await sup.enqueue(field, tinkId, { origin: "manual", cwd: cwd2 });
@@ -48554,6 +48670,15 @@ function startRunner(opts) {
         }
       });
       logged(out.status);
+      if (out.status === "ran" && typeof out.lastOutput === "string" && /<(?:new-field|to-field)\b/i.test(out.lastOutput)) {
+        const processed = await applyExternalFieldBlocks(out.lastOutput, cl, f3, "agent:chat");
+        out.lastOutput = processed;
+        const cm = out.meta?.chatMessages;
+        if (Array.isArray(cm) && cm.length > 0) {
+          const last = cm[cm.length - 1];
+          if (last && last.role === "assistant") last.text = processed;
+        }
+      }
       let msg = JSON.stringify({ t: "done", tinkId: a.tinkId, out, adds });
       if (Buffer.byteLength(msg) > RUNNER_LIMITS.messageBytes) {
         out.lastOutput = typeof out.lastOutput === "string" ? out.lastOutput.slice(0, 2e4) + RUNNER_SAY.cut(2e4) : null;
@@ -48644,6 +48769,81 @@ function startRunner(opts) {
     ws.onclose = gone;
     ws.onerror = gone;
   }
+  function parseExternalBlocks(body) {
+    const boxes = [];
+    const seenBoxes = /* @__PURE__ */ new Set();
+    const cards = [];
+    let curBox;
+    for (const raw of body.split(/\n\s*---+\s*\n/)) {
+      const lines = raw.trim().split("\n");
+      if (!lines.length) continue;
+      if (lines[0] && /^===\s*(.+)$/.test(lines[0].trim())) {
+        curBox = lines[0].trim().replace(/^===\s*/, "").trim();
+        lines.shift();
+        if (curBox && !seenBoxes.has(curBox.toLowerCase())) {
+          seenBoxes.add(curBox.toLowerCase());
+          boxes.push({ title: curBox });
+        }
+      }
+      const text = lines.join("\n").trim();
+      if (text) cards.push({ text, ...curBox ? { boxTitle: curBox } : {} });
+    }
+    return { boxes, cards };
+  }
+  async function applyExternalFieldBlocks(reply, cl, f3, author) {
+    const notes = [];
+    const nfRe = /<new-field\b([^>]*)>([\s\S]*?)<\/new-field>/gi;
+    for (const m2 of reply.matchAll(nfRe)) {
+      const attrs = m2[1] || "";
+      const titleMatch = attrs.match(/title=["']([^"']{1,120})["']/i);
+      const title = (titleMatch?.[1] || "Untitled").trim();
+      const { boxes, cards } = parseExternalBlocks(m2[2] || "");
+      try {
+        const res = await fetch(`${cl.api}/api/runner/create-field`, {
+          method: "POST",
+          headers: { ...auth2(f3), "content-type": "application/json" },
+          body: JSON.stringify({ title, boxes, cards, author }),
+          signal: AbortSignal.timeout(15e3)
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.ok && data.url) {
+          notes.push(`Created new Thought **[${data.title || title}](${data.url})** (${data.addedCount ?? cards.length} Tinks).`);
+        } else {
+          notes.push(`Could not create new Thought "${title}": ${data?.error || `HTTP ${res.status}`}.`);
+        }
+      } catch (e) {
+        notes.push(`Could not create new Thought "${title}": ${e instanceof Error ? e.message : String(e)}.`);
+      }
+    }
+    const tfRe = /<to-field\b([^>]*)>([\s\S]*?)<\/to-field>/gi;
+    for (const m2 of reply.matchAll(tfRe)) {
+      const attrs = m2[1] || "";
+      const fieldMatch = attrs.match(/field=["']([a-z0-9_-]{2,64})["']/i);
+      const handleMatch = attrs.match(/handle=["']@?([a-z0-9_-]{1,40})["']/i);
+      const fieldId = fieldMatch?.[1] || "";
+      if (!fieldId) continue;
+      const { boxes, cards } = parseExternalBlocks(m2[2] || "");
+      if (cards.length === 0 && boxes.length === 0) continue;
+      try {
+        const res = await fetch(`${cl.api}/api/runner/add-to-field`, {
+          method: "POST",
+          headers: { ...auth2(f3), "content-type": "application/json" },
+          body: JSON.stringify({ handle: handleMatch?.[1] || void 0, field: fieldId, boxes, cards, author }),
+          signal: AbortSignal.timeout(15e3)
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.ok && data.url) {
+          notes.push(`Added ${data.addedCount ?? cards.length} Tinks to **[${data.title || fieldId}](${data.url})**.`);
+        } else {
+          notes.push(`Could not add Tinks to ${fieldId}: ${data?.error || `HTTP ${res.status}`}.`);
+        }
+      } catch (e) {
+        notes.push(`Could not add Tinks to ${fieldId}: ${e instanceof Error ? e.message : String(e)}.`);
+      }
+    }
+    const cleaned = reply.replace(/<new-field\b[^>]*>[\s\S]*?<\/new-field>/gi, "").replace(/<to-field\b[^>]*>[\s\S]*?<\/to-field>/gi, "").trim();
+    return [cleaned, ...notes].filter(Boolean).join("\n\n");
+  }
   const sideBusy = /* @__PURE__ */ new Set();
   function runSideChat(sr, cl, f3) {
     if (!sr.id || sideBusy.has(sr.id)) return;
@@ -48671,16 +48871,22 @@ function startRunner(opts) {
         const cwd2 = path5.join(dataDir, "runner", "_sidechat");
         fs5.mkdirSync(cwd2, { recursive: true });
         log(`side-chat/${sr.id}: running (${adapter.id}, ${model})`);
+        const sidePrompt = `${sr.prompt}
+
+[Creating New Thoughts & Tinks]
+- If the user asks you to create a new Thought (Field) with Tinks on their profile, include <new-field title="Thought Title">...</new-field> at the end of your reply (put --- on its own line between separate Tinks, optionally headed by === Box Title).
+- If the user asks you to add Tinks to an existing Thought by id (e.g. f-abc12), include <to-field field="f-abc12">...</to-field> (optional handle="@name").`;
         const res = await adapter.run({
-          prompt: sr.prompt,
+          prompt: sidePrompt,
           model,
           effort: adapter.defaultEffort ?? null,
           cwd: cwd2,
           signal: AbortSignal.timeout(18e4),
           withholdTools: ["write", "network"]
         });
+        const finalReply = /<(?:new-field|to-field)\b/i.test(res.output) ? await applyExternalFieldBlocks(res.output, cl, f3, `agent:${adapter.id}`) : res.output;
         log(`side-chat/${sr.id}: ran`);
-        await postDone({ id: sr.id, reply: res.output, model, harness: adapter.id });
+        await postDone({ id: sr.id, reply: finalReply, model, harness: adapter.id });
       } catch (e) {
         log(`side-chat/${sr.id}: error`);
         await postDone({ id: sr.id, error: e instanceof Error ? e.message : String(e) });
