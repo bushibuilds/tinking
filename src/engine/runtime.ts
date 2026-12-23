@@ -2107,6 +2107,7 @@ export function compileSubgraph(
 
   // Implicit scope (box or field): every other card, nearest first, split by trust.
   let omitted = 0;
+  const omittedCards: Array<{ id: string; title: string; box?: string }> = [];
   const scopeBox =
     scopeMode === "box" && card.boxId ? doc.boxes.find((b) => b.id === card.boxId) : undefined;
   if (includeScope && (scopeMode === "box" || scopeMode === "field")) {
@@ -2128,6 +2129,12 @@ export function compileSubgraph(
       const src = candidates[i]!.c;
       if (usedChars >= MAX_TOTAL_SUBGRAPH_CHARS) {
         omitted = candidates.length - i;
+        for (let j = i; j < candidates.length && omittedCards.length < 400; j++) {
+          const oc = candidates[j]!.c;
+          const op = parseCard(oc.text);
+          const ob = oc.boxId ? boxById.get(oc.boxId) : undefined;
+          omittedCards.push({ id: oc.id, title: op.title || oc.id, ...(ob ? { box: boxName(ob) } : {}) });
+        }
         break;
       }
       const p = parseCard(src.text);
@@ -2294,7 +2301,20 @@ export function compileSubgraph(
   }
 
   if (omitted > 0) {
-    sections.push(`${omitted} more ${omitted === 1 ? "card" : "cards"} not shown.`);
+    const byBox = new Map<string, string[]>();
+    for (const oc of omittedCards) {
+      const k = oc.box || "(Ungrouped)";
+      const arr = byBox.get(k) ?? [];
+      arr.push(oc.title.replace(/\s+/g, " ").slice(0, 90));
+      byBox.set(k, arr);
+    }
+    const indexLines: string[] = [];
+    for (const [bName, titles] of byBox) {
+      indexLines.push(`- **${headerText(bName)}** (${titles.length}): ${titles.slice(0, 12).map((t) => headerText(t)).join(" · ")}${titles.length > 12 ? ` · … (+${titles.length - 12} more)` : ""}`);
+    }
+    sections.push(
+      `${omitted} more ${omitted === 1 ? "card" : "cards"} omitted from inline prompt (index below). If \`field-context.md\` exists in your working directory, it contains the complete text of every card on this Field — use your file search/read tools to inspect any omitted cards before answering.\n${indexLines.join("\n")}`,
+    );
   }
 
   // Where the cards it reads are, so its answer can be arranged among them (answer.ts, the @ mark).

@@ -18897,8 +18897,8 @@ var WIRE_KINDS = [
   "watch"
 ];
 var MAX_DIRECT_CARD_CHARS = 8e3;
-var MAX_NEIGHBOR_CARD_CHARS = 800;
-var MAX_TOTAL_SUBGRAPH_CHARS = 32e3;
+var MAX_NEIGHBOR_CARD_CHARS = 1600;
+var MAX_TOTAL_SUBGRAPH_CHARS = 14e4;
 var DEFAULT_LOOP_MAX = 3;
 var HARD_LOOP_MAX = 8;
 var MAX_UNDO_SNAPSHOTS = 16;
@@ -23824,6 +23824,7 @@ function createBuiltinAdapters() {
       }
     ],
     efforts: ["low", "medium", "high", "xhigh"],
+    media: { pictures: true, documents: false },
     // Antigravity supports --mode plan to withhold write/shell tools on untrusted input.
     withheldOnUntrusted: ["write", "network"],
     async run(params) {
@@ -23845,7 +23846,15 @@ function createBuiltinAdapters() {
       if (params.resumed && params.sessionId) {
         args.push("--conversation", params.sessionId);
       }
-      args.push("--print", params.prompt);
+      let promptToSend = params.prompt;
+      if (params.media?.pictures?.length) {
+        const picLines = params.media.pictures.map((p) => `- ${p.label || p.filePath}: ${p.filePath}`).join("\n");
+        promptToSend += `
+
+## Local Image Files (inspect with view_file if relevant)
+${picLines}`;
+      }
+      args.push("--print", promptToSend);
       let streamedText = "";
       let finalResponse = "";
       let finalSessionId = params.sessionId;
@@ -28798,6 +28807,7 @@ ${chatOutput}` : source.text;
     collectMedia(src, ownText(src), false, parseCard(src.text).title);
   }
   let omitted = 0;
+  const omittedCards = [];
   const scopeBox = scopeMode === "box" && card.boxId ? doc.boxes.find((b) => b.id === card.boxId) : void 0;
   if (includeScope && (scopeMode === "box" || scopeMode === "field")) {
     const boxById = new Map(doc.boxes.map((b) => [b.id, b]));
@@ -28818,6 +28828,12 @@ ${chatOutput}` : source.text;
       const src = candidates[i].c;
       if (usedChars >= MAX_TOTAL_SUBGRAPH_CHARS) {
         omitted = candidates.length - i;
+        for (let j2 = i; j2 < candidates.length && omittedCards.length < 400; j2++) {
+          const oc = candidates[j2].c;
+          const op = parseCard(oc.text);
+          const ob = oc.boxId ? boxById.get(oc.boxId) : void 0;
+          omittedCards.push({ id: oc.id, title: op.title || oc.id, ...ob ? { box: boxName(ob) } : {} });
+        }
         break;
       }
       const p = parseCard(src.text);
@@ -28989,7 +29005,21 @@ ${blocks.join("\n\n")}`
     );
   }
   if (omitted > 0) {
-    sections.push(`${omitted} more ${omitted === 1 ? "card" : "cards"} not shown.`);
+    const byBox = /* @__PURE__ */ new Map();
+    for (const oc of omittedCards) {
+      const k2 = oc.box || "(Ungrouped)";
+      const arr = byBox.get(k2) ?? [];
+      arr.push(oc.title.replace(/\s+/g, " ").slice(0, 90));
+      byBox.set(k2, arr);
+    }
+    const indexLines = [];
+    for (const [bName, titles] of byBox) {
+      indexLines.push(`- **${headerText(bName)}** (${titles.length}): ${titles.slice(0, 12).map((t) => headerText(t)).join(" \xB7 ")}${titles.length > 12 ? ` \xB7 \u2026 (+${titles.length - 12} more)` : ""}`);
+    }
+    sections.push(
+      `${omitted} more ${omitted === 1 ? "card" : "cards"} omitted from inline prompt (index below). If \`field-context.md\` exists in your working directory, it contains the complete text of every card on this Field \u2014 use your file search/read tools to inspect any omitted cards before answering.
+${indexLines.join("\n")}`
+    );
   }
   if (!opts.localPrompt) {
     const layout = layoutSection(doc, card, [...trustedContext, ...untrustedNotes].filter((e) => !e.outputOnly).map((e) => e.sourceId));
@@ -48282,6 +48312,31 @@ async function runTink(dataDir, field, doc, tinkId, shellInput, {
     }
   }
   fs5.writeFileSync(path5.join(storeDir, "fields", `${field}.field.json`), JSON.stringify(copy), { mode: 384 });
+  try {
+    const boxMap = new Map(copy.boxes.map((b) => [b.id, b.title || b.id]));
+    const grouped = /* @__PURE__ */ new Map();
+    for (const c of copy.cards) {
+      if (c.id === tinkId) continue;
+      const key = c.boxId && boxMap.has(c.boxId) ? boxMap.get(c.boxId) : "(Ungrouped)";
+      const list = grouped.get(key) ?? [];
+      list.push(c);
+      grouped.set(key, list);
+    }
+    const md = [`# Field Context: ${copy.title || field} (${copy.cards.length} cards, ${copy.boxes.length} boxes)
+`];
+    for (const [group, list] of grouped) {
+      md.push(`## ${group} (${list.length} cards)
+`);
+      for (const c of list) {
+        const cleanText = c.text.replace(/\[\[file:assets\/([^\]]+)\]\]/g, (_m, aid) => `[Image: .field/assets/${aid}]`);
+        md.push(`### ${c.id}
+${cleanText.trim()}
+`);
+      }
+    }
+    fs5.writeFileSync(path5.join(cwd2, "field-context.md"), md.join("\n"), { mode: 384 });
+  } catch {
+  }
   const store = new FieldStore(storeDir);
   const before = store.load(field);
   const sup = new DispatchSupervisor(store, {

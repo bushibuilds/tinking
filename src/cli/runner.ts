@@ -648,6 +648,30 @@ export async function runTink(
     }
   }
   fs.writeFileSync(path.join(storeDir, "fields", `${field}.field.json`), JSON.stringify(copy), { mode: 0o600 });
+  // Write a clean, full-Field Markdown reference in cwd so agents with file tools (e.g. agy/claude)
+  // can read or grep every card on large Fields that exceed the inline prompt budget.
+  try {
+    const boxMap = new Map(copy.boxes.map((b) => [b.id, b.title || b.id]));
+    const grouped = new Map<string, Card[]>();
+    for (const c of copy.cards) {
+      if (c.id === tinkId) continue;
+      const key = c.boxId && boxMap.has(c.boxId) ? boxMap.get(c.boxId)! : "(Ungrouped)";
+      const list = grouped.get(key) ?? [];
+      list.push(c);
+      grouped.set(key, list);
+    }
+    const md: string[] = [`# Field Context: ${copy.title || field} (${copy.cards.length} cards, ${copy.boxes.length} boxes)\n`];
+    for (const [group, list] of grouped) {
+      md.push(`## ${group} (${list.length} cards)\n`);
+      for (const c of list) {
+        const cleanText = c.text.replace(/\[\[file:assets\/([^\]]+)\]\]/g, (_m, aid: string) => `[Image: .field/assets/${aid}]`);
+        md.push(`### ${c.id}\n${cleanText.trim()}\n`);
+      }
+    }
+    fs.writeFileSync(path.join(cwd, "field-context.md"), md.join("\n"), { mode: 0o600 });
+  } catch {
+    // non-fatal
+  }
   const store = new FieldStore(storeDir);
   const before = store.load(field);
   const sup = new DispatchSupervisor(store, {

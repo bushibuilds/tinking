@@ -25,8 +25,8 @@ export const WIRE_KINDS = [
 ] as const;
 
 export const MAX_DIRECT_CARD_CHARS = 8000;
-export const MAX_NEIGHBOR_CARD_CHARS = 800;
-export const MAX_TOTAL_SUBGRAPH_CHARS = 32000;
+export const MAX_NEIGHBOR_CARD_CHARS = 1600;
+export const MAX_TOTAL_SUBGRAPH_CHARS = 140000;
 export const DEFAULT_LOOP_MAX = 3;
 export const HARD_LOOP_MAX = 8;
 export const MAX_UNDO_SNAPSHOTS = 16;

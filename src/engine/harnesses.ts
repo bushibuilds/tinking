@@ -696,6 +696,7 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       },
     ],
     efforts: ["low", "medium", "high", "xhigh"],
+    media: { pictures: true, documents: false },
     // Antigravity supports --mode plan to withhold write/shell tools on untrusted input.
     withheldOnUntrusted: ["write", "network"],
     async run(params) {
@@ -717,7 +718,14 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       if (params.resumed && params.sessionId) {
         args.push("--conversation", params.sessionId);
       }
-      args.push("--print", params.prompt);
+      let promptToSend = params.prompt;
+      if (params.media?.pictures?.length) {
+        const picLines = params.media.pictures
+          .map((p) => `- ${p.label || p.filePath}: ${p.filePath}`)
+          .join("\n");
+        promptToSend += `\n\n## Local Image Files (inspect with view_file if relevant)\n${picLines}`;
+      }
+      args.push("--print", promptToSend);
 
       let streamedText = "";
       let finalResponse = "";
