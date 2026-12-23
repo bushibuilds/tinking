@@ -234,7 +234,9 @@ function probeBinary(cmd: string): string | null {
     return binaryProbeCache.get(cmd) ?? null;
   }
   const pathEnv = hostEnv.PATH ?? "";
-  const dirs = pathEnv.split(path.delimiter).filter(Boolean);
+  const home = hostEnv.HOME ?? hostEnv.USERPROFILE ?? "";
+  const extraDirs = home ? [path.join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"] : ["/opt/homebrew/bin", "/usr/local/bin"];
+  const dirs = [...new Set([...pathEnv.split(path.delimiter).filter(Boolean), ...extraDirs])];
   for (const dir of dirs) {
     const candidate = path.join(dir, cmd);
     try {
@@ -654,18 +656,20 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       },
     ],
     efforts: ["low", "medium", "high", "xhigh"],
-    // Antigravity has no way to start without its tools: with words the person did not write, it does not start.
-    withheldOnUntrusted: ["all"],
+    // Antigravity supports --mode plan to withhold write/shell tools on untrusted input.
+    withheldOnUntrusted: ["write", "network"],
     async run(params) {
       if (__SITE__) throw new Error("Runs on your computer.");
-      if (params.withholdTools?.length) throw new Error(AGY_REFUSED);
       const bin = probeBinary("agy");
       if (!bin) {
         throw new Error("Antigravity CLI binary ('agy') not found on PATH.");
       }
-      const args: string[] = ["chat", "--model", params.model];
+      const args: string[] = ["--output-format", "text", "--model", params.model];
       if (params.effort) {
         args.push("--effort", params.effort);
+      }
+      if (params.withholdTools?.length) {
+        args.push("--mode", "plan");
       }
       if (params.sessionId && !isSafeSessionId(params.sessionId)) {
         throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
@@ -673,7 +677,7 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       if (params.resumed && params.sessionId) {
         args.push("--conversation", params.sessionId);
       }
-      args.push("--", params.prompt);
+      args.push("--print", params.prompt);
 
       const res = await spawnHarnessProcess(bin, args, {
         cwd: params.cwd,
@@ -977,7 +981,7 @@ function createBuiltinAdapters(): HarnessAdapter[] {
     },
   };
 
-  return [claudeAdapter, geminiAdapter, ollamaAdapter, agyAdapter, codexAdapter];
+  return [claudeAdapter, agyAdapter, geminiAdapter, ollamaAdapter, codexAdapter];
 }
 
 const adapterRegistry = new Map<string, HarnessAdapter>();
@@ -1096,10 +1100,10 @@ export function resolveAgentConfig(
     }
     if (!adapter) {
       const claude = getHarnessAdapter("claude");
+      const agy = getHarnessAdapter("agy");
       const gemini = getHarnessAdapter("gemini");
       const ollama = getHarnessAdapter("ollama");
-      const agy = getHarnessAdapter("agy");
-      adapter = claude?.available ? claude : gemini?.available ? gemini : ollama?.available ? ollama : agy?.available ? agy : undefined;
+      adapter = claude?.available ? claude : agy?.available ? agy : gemini?.available ? gemini : ollama?.available ? ollama : undefined;
     }
     if (!adapter && doc.defaults) {
       for (const hKey of Object.keys(doc.defaults)) {

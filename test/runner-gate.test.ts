@@ -336,8 +336,8 @@ describe("runner: the judge's findings", () => {
     updateRunner(dataDir, (f) => { f.pending = [{ ...(w.verdict === "wait" ? w.pending : ({} as never)), id: "x", at: "x" }]; });
     assert.match(pendingLines(readRunner(dataDir)).join("\n"), /Runs with: claude, opus, /);
     // A Field default that picks another program: that program's rule, not Claude's yes.
-    const a3 = doc([card("ai", "/ai summarise")], { defaults: { agy: { model: "gemini-4-neon" } } } as Partial<FieldDocument>);
-    assert.deepEqual(decide(a3, "ai"), { verdict: "refuse", reason: GATE_SAY.harness("Antigravity") });
+    const a3 = doc([card("ai", "/ai summarise")], { defaults: { codex: { model: "o4-mini" } } } as Partial<FieldDocument>);
+    assert.deepEqual(decide(a3, "ai"), { verdict: "refuse", reason: GATE_SAY.harness("Codex") });
   });
 
   it("4. what an AI Tink reads besides its own text arrives untrusted, with the send-out tools withheld; a session option is refused", async () => {
@@ -402,7 +402,7 @@ describe("runner: the judge's findings", () => {
     assert.deepEqual(decideRun({ doc: doc([card("s", "/sh echo x")], { name: "../../x" }), handle: ME, field: "../../x", accountHandle: ME, yes: none(), request: { handle: ME, field: "../../x", tinkId: "s" } }), { verdict: "refuse", reason: GATE_SAY.badField });
     await assert.rejects(runTink(dataDir, "../../x", doc([card("s", "/sh echo x")]), "s"));
     assert.deepEqual(decide(doc([card("c", "/codex write tests")]), "c"), { verdict: "refuse", reason: "Codex Tinks run only in the local app for now." });
-    assert.deepEqual(decide(doc([card("g", "/agy draft")]), "g"), { verdict: "refuse", reason: "Antigravity Tinks run only in the local app for now." });
+    assert.equal(decide(doc([card("g", "/agy draft")]), "g").verdict, "wait");
     assert.deepEqual(decide(doc([card("h", "/chat Pricing")]), "h"), { verdict: "refuse", reason: GATE_SAY.chat });
     process.env.TK_RUNNER_SECRET = "do-not-pass";
     try {
@@ -512,7 +512,7 @@ describe("runner: trust (run without asking)", () => {
     assert.equal(decideAt(doc([card("s", "/sh echo x")], { name: "f-other" }), "s", yes).verdict, "refuse");
     assert.deepEqual(decideAt(doc([card("a", "/ai [session=resume] hi")]), "a", yes), { verdict: "refuse", reason: GATE_SAY.session });
     assert.deepEqual(decideAt(doc([card("x", "/codex write tests")]), "x", yes), { verdict: "refuse", reason: GATE_SAY.harness("Codex") });
-    assert.deepEqual(decideAt(doc([card("x", "/ai [harness=agy] hi")]), "x", yes), { verdict: "refuse", reason: GATE_SAY.harness("Antigravity") });
+    assert.deepEqual(decideAt(doc([card("x", "/ai [harness=codex] hi")]), "x", yes), { verdict: "refuse", reason: GATE_SAY.harness("Codex") });
     assert.deepEqual(decideAt(doc([card("h", "/chat Pricing")]), "h", yes), { verdict: "refuse", reason: GATE_SAY.chat });
     assert.deepEqual(decideAt(doc([card("s", "/sh echo ok")]), "s", yes, FIELD, { signatureSeen: textBase("/sh echo other") }), { verdict: "refuse", reason: GATE_SAY.changedSinceAsked });
   });

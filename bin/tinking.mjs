@@ -23366,7 +23366,6 @@ function buildClaudeInvocation(params) {
   return { args, stdin: `${JSON.stringify(message)}
 ` };
 }
-var AGY_REFUSED = "Antigravity cannot be run without its tools, and this Tink reads words you did not write. Use Claude Code or Codex for it, or adopt and edit those words first.";
 function buildCodexArgs(params) {
   if (params.sessionId && !isSafeSessionId(params.sessionId)) {
     throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
@@ -23445,7 +23444,9 @@ function probeBinary(cmd) {
     return binaryProbeCache.get(cmd) ?? null;
   }
   const pathEnv = env.PATH ?? "";
-  const dirs = pathEnv.split(path.delimiter).filter(Boolean);
+  const home = env.HOME ?? env.USERPROFILE ?? "";
+  const extraDirs = home ? [path.join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"] : ["/opt/homebrew/bin", "/usr/local/bin"];
+  const dirs = [.../* @__PURE__ */ new Set([...pathEnv.split(path.delimiter).filter(Boolean), ...extraDirs])];
   for (const dir of dirs) {
     const candidate = path.join(dir, cmd);
     try {
@@ -23796,18 +23797,20 @@ function createBuiltinAdapters() {
       }
     ],
     efforts: ["low", "medium", "high", "xhigh"],
-    // Antigravity has no way to start without its tools: with words the person did not write, it does not start.
-    withheldOnUntrusted: ["all"],
+    // Antigravity supports --mode plan to withhold write/shell tools on untrusted input.
+    withheldOnUntrusted: ["write", "network"],
     async run(params) {
       if (false) throw new Error("Runs on your computer.");
-      if (params.withholdTools?.length) throw new Error(AGY_REFUSED);
       const bin = probeBinary("agy");
       if (!bin) {
         throw new Error("Antigravity CLI binary ('agy') not found on PATH.");
       }
-      const args = ["chat", "--model", params.model];
+      const args = ["--output-format", "text", "--model", params.model];
       if (params.effort) {
         args.push("--effort", params.effort);
+      }
+      if (params.withholdTools?.length) {
+        args.push("--mode", "plan");
       }
       if (params.sessionId && !isSafeSessionId(params.sessionId)) {
         throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
@@ -23815,7 +23818,7 @@ function createBuiltinAdapters() {
       if (params.resumed && params.sessionId) {
         args.push("--conversation", params.sessionId);
       }
-      args.push("--", params.prompt);
+      args.push("--print", params.prompt);
       const res = await spawnHarnessProcess(bin, args, {
         cwd: params.cwd,
         env: buildCleanEnv(false),
@@ -24098,7 +24101,7 @@ ${contextBlock}` : "");
       };
     }
   };
-  return [claudeAdapter, geminiAdapter, ollamaAdapter, agyAdapter, codexAdapter];
+  return [claudeAdapter, agyAdapter, geminiAdapter, ollamaAdapter, codexAdapter];
 }
 var adapterRegistry = /* @__PURE__ */ new Map();
 for (const a of createBuiltinAdapters()) {
@@ -24176,10 +24179,10 @@ function resolveAgentConfig(doc, card, parsed) {
     }
     if (!adapter) {
       const claude = getHarnessAdapter("claude");
+      const agy = getHarnessAdapter("agy");
       const gemini = getHarnessAdapter("gemini");
       const ollama = getHarnessAdapter("ollama");
-      const agy = getHarnessAdapter("agy");
-      adapter = claude?.available ? claude : gemini?.available ? gemini : ollama?.available ? ollama : agy?.available ? agy : void 0;
+      adapter = claude?.available ? claude : agy?.available ? agy : gemini?.available ? gemini : ollama?.available ? ollama : void 0;
     }
     if (!adapter && doc.defaults) {
       for (const hKey of Object.keys(doc.defaults)) {
@@ -47582,7 +47585,7 @@ var GATE_SAY = {
   harness: (name) => `${name} Tinks run only in the local app for now.`,
   waiting: "Waiting for a yes on this computer."
 };
-var RUNNER_HARNESSES = /* @__PURE__ */ new Set(["claude", "ollama", "gemini"]);
+var RUNNER_HARNESSES = /* @__PURE__ */ new Set(["claude", "agy", "ollama", "gemini"]);
 var HARNESS_NAMES = { codex: "Codex", agy: "Antigravity", cursor: "Cursor", gemini: "Gemini CLI", "gemini-cli": "Gemini CLI", opencode: "OpenCode" };
 var FIELD_ID_RE3 = /^[a-z0-9][a-z0-9-]{0,79}$/;
 var INPUT_SHOWN = 2e3;
