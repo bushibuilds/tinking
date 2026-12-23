@@ -1576,6 +1576,49 @@ function wireRichMentions(): void {
   if (studioPop) new MutationObserver(() => { if (studioPop.classList.contains("open")) syncStudioChips(); else closeSug(); }).observe(studioPop, { attributes: true, attributeFilter: ["class"] });
 }
 
+async function notifyMentions(cardId: string, nextText: string, prevText = ""): Promise<void> {
+  const hx = host;
+  if (!hx || !hx.info.role) return;
+  const scan = (s: string) => {
+    const out = new Set<string>();
+    for (const m of s.replace(/\[\[tink:[^\]]+\]\]/g, " ").matchAll(/(?:^|[\s(])@([a-z0-9][a-z0-9-]{1,30})\b/gi)) {
+      const u = m[1]!.toLowerCase();
+      if (!MENTION_IGNORE.has(u)) out.add(u);
+    }
+    return [...out];
+  };
+  const prev = new Set(scan(prevText));
+  const myHandle = hx.info.me || (hx.info.role === "owner" ? hx.live.h : "");
+  const added = scan(nextText).filter((u) => !prev.has(u) && u !== myHandle);
+  if (!added.length) return;
+  try {
+    const base = fieldPath();
+    const j = await post<{ notified?: string[]; needsShare?: string[] }>(`${base}/mentions`, {
+      cardId,
+      handles: added.slice(0, 10),
+      excerpt: nextText.replace(/\s+/g, " ").trim().slice(0, 140),
+    });
+    if (j.notified?.length) hx.toast(`Notified ${j.notified.map((x) => `@${x}`).join(", ")}`);
+    if (j.needsShare?.length) {
+      const list = j.needsShare.map((x) => `@${x}`).join(", ");
+      if (hx.info.role === "owner") {
+        const yes = await hx.ask({
+          title: `Share with ${list}?`,
+          message: `This thought is private, so ${list} can't see your mention yet. Invite ${list} to edit?`,
+          ok: `Invite ${list}`,
+          cancel: "Not now",
+        });
+        if (yes) {
+          for (const name of j.needsShare) await post(`${base}/invites`, { name }).catch(() => {});
+          hx.toast(`Invited ${list}`);
+        }
+      } else {
+        hx.toast(`${list} isn't in this private thought yet.`);
+      }
+    }
+  } catch { /* best effort */ }
+}
+
 export function registerChrome(): void {
   if (window.__tinkingChrome) return;
   const style = document.createElement("style");
@@ -1620,5 +1663,6 @@ export function registerChrome(): void {
       drawStatus();
     },
     tinkRows,
-  };
+    notifyMentions,
+  } as typeof window.__tinkingChrome & { notifyMentions: typeof notifyMentions };
 }

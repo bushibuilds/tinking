@@ -474,56 +474,8 @@ function syncVisualViewport(): void {
 }
 const kbHidden = () => (touchish.matches ? kbPx : 0);
 
-const MENTION_SKIP = new Set(["ai", "claude", "ollama", "agy", "gemini", "codex", "me", "here", "everyone"]);
-function extractMentions(s: string): string[] {
-  const out = new Set<string>();
-  for (const m of s.matchAll(/(?:^|[\s(])@([a-z0-9][a-z0-9-]{1,30})\b/gi)) {
-    const h = m[1]!.toLowerCase();
-    if (!MENTION_SKIP.has(h)) out.add(h);
-  }
-  return [...out];
-}
-async function notifyTinkMentions(cardId: string, nextText: string, prevText = ""): Promise<void> {
-  if (!__SITE__ || !LIVE || !liveInfo.role) return;
-  const prev = new Set(extractMentions(prevText));
-  const added = extractMentions(nextText).filter((h) => !prev.has(h) && h !== liveInfo.me);
-  if (!added.length) return;
-  try {
-    const base = `/api/live/${encodeURIComponent(LIVE.h)}/${encodeURIComponent(LIVE.s)}`;
-    const r = await fetch(`${base}/mentions`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ cardId, handles: added.slice(0, 10), excerpt: nextText.replace(/\s+/g, " ").trim().slice(0, 140) }),
-    });
-    if (!r.ok) return;
-    const j = (await r.json()) as { notified?: string[]; needsShare?: string[] };
-    if (j.notified?.length) showToast(`Notified ${j.notified.map((x) => `@${x}`).join(", ")}`);
-    if (j.needsShare?.length) {
-      const list = j.needsShare.map((x) => `@${x}`).join(", ");
-      if (liveInfo.role === "owner") {
-        const yes = await ask({
-          title: `Share with ${list}?`,
-          message: `This thought is private, so ${list} can't see your mention yet. Invite ${list} to edit?`,
-          ok: `Invite ${list}`,
-          cancel: "Not now",
-        });
-        if (yes) {
-          for (const name of j.needsShare) {
-            await fetch(`${base}/invites`, {
-              method: "POST",
-              credentials: "same-origin",
-              headers: { "content-type": "application/json", accept: "application/json" },
-              body: JSON.stringify({ name }),
-            }).catch(() => {});
-          }
-          showToast(`Invited ${list}`);
-        }
-      } else {
-        showToast(`${list} isn't in this private thought yet.`);
-      }
-    }
-  } catch { /* best effort */ }
+function notifyTinkMentions(cardId: string, nextText: string, prevText = ""): void {
+  if (__SITE__ && LIVE) (window.__tinkingChrome as { notifyMentions?(id: string, next: string, prev?: string): void } | undefined)?.notifyMentions?.(cardId, nextText, prevText);
 }
 
 function showToast(said: string): void {
