@@ -1536,7 +1536,7 @@ const renderHandlers: RenderHandlers = {
     const prevMsgs = card.meta?.chatMessages ?? [];
     const effAiMode: "auto" | "mention" = opts?.chatAiMode ?? card.meta?.chatAiMode ?? "auto";
     const mentionAi = /(?:^|\s)@ai\b/i.test(clean);
-    const runnerOnline = !__SITE__ || Boolean(liveInfo.runner?.online);
+    const runnerOnline = !__SITE__ || Boolean(liveInfo.runner);
     const canAskAi = !__SITE__ || (Boolean(LIVE) && liveInfo.role !== "collab");
     const wantAi =
       canAskAi &&

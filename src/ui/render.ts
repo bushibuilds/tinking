@@ -4062,7 +4062,7 @@ function renderChatCard(
   } else if (card.status === "queued" || card.status === "running" || liveRun) {
     const think = document.createElement("div");
     think.className = "chat-thinking";
-    const ownerOffline = __SITE__ && LIVE && liveRun?.s === "asked" && !liveInfo.runner?.online;
+    const ownerOffline = __SITE__ && LIVE && liveRun?.s === "asked" && !liveInfo.runner;
     const labelText =
       liveRun?.s === "waiting"
         ? `Waiting for yes on ${liveRun.name || "your computer"}…`
