@@ -940,8 +940,8 @@ export function formatInlineMarkdown(line: string): string {
   out = out.replace(FILE_TOKEN_RE, "");
   out = replaceTinkTagsHtml(out);
   out = out.replace(/\[\[([^\][]+)\]\]/g, `<span class="fw-tag">[[$1]]</span>`);
-  // @mention
-  out = out.replace(/(^|\s)@([a-zA-Z][a-zA-Z0-9_-]*)/g, `$1<span class="card-mention">@$2</span>`);
+  // @mention (clickable + rich hover card on tinking.app via chrome.ts)
+  out = out.replace(/(^|\s)@([a-zA-Z][a-zA-Z0-9_-]*)/g, `$1<a class="card-mention" href="/@$2" data-mention="$2">@$2</a>`);
   // Restore URLs, math, and code spans
   out = out.replace(/\u0000URL(\d+)\u0000/g, (_, idxStr) => {
     const safeUrl = escapeHtml(urlTokens[Number(idxStr)] || "");

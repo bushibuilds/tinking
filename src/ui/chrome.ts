@@ -802,6 +802,29 @@ html.phone .chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min
 .chrome-runner{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0;border:0;background:none;font:inherit;color:inherit;text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
 .chrome-runner i{width:7px;height:7px;border-radius:50%;flex:none;background:var(--text-muted)}
 .chrome-runner.on i{background:#2e9d5b}
+a.card-mention{text-decoration:none;cursor:pointer;border-radius:5px;padding:0 3px;margin:0 -1px;transition:background .12s ease}
+a.card-mention:hover{background:color-mix(in srgb,var(--accent-text) 16%,transparent);text-decoration:underline;text-underline-offset:2px}
+.tk-mcard{position:fixed;z-index:2147482960;display:flex;align-items:center;gap:10px;min-width:210px;max-width:280px;padding:10px 12px;border-radius:14px;background:var(--bg-surface);border:1px solid var(--border-strong);box-shadow:0 12px 32px rgba(0,0,0,.38);color:var(--text-primary);font:500 13px/1.3 var(--font-sans);pointer-events:auto;text-decoration:none;transition:opacity .12s ease}
+.tk-mcard:hover{border-color:var(--accent-text)}
+.tk-mav{width:36px;height:36px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--accent-text) 18%,var(--bg-subtle));color:var(--accent-text);font:700 14px/1 var(--font-mono);overflow:hidden;border:1px solid var(--border-subtle)}
+.tk-mav img{width:100%;height:100%;object-fit:cover;display:block}
+.tk-mmeta{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}
+.tk-mmeta b{font:650 13.5px/1.25 var(--font-sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-mmeta span{font:500 11.5px/1.25 var(--font-mono);color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-mgo{font:600 11px/1 var(--font-mono);color:var(--accent-text);flex:none}
+.tk-msug{position:fixed;z-index:2147482970;min-width:220px;max-width:300px;max-height:220px;overflow:auto;padding:4px;border-radius:12px;background:var(--bg-surface);border:1px solid var(--border-strong);box-shadow:0 12px 32px rgba(0,0,0,.42);display:flex;flex-direction:column;gap:2px}
+.tk-msug-item{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:8px;background:transparent;color:var(--text-primary);cursor:pointer;text-align:left;font:500 12.5px/1.2 var(--font-sans)}
+.tk-msug-item:hover,.tk-msug-item.active{background:var(--bg-subtle)}
+.tk-msug-item .tk-mav{width:24px;height:24px;font-size:11px}
+.tk-studio-rich{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;align-items:center}
+.tk-studio-rich:empty{display:none}
+.tk-rchip{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:3px 7px 3px 6px;border-radius:999px;font:500 12px/1.2 var(--font-sans);border:1px solid var(--border-subtle);background:var(--bg-subtle);color:var(--text-primary)}
+.tk-rchip.is-user{border-color:color-mix(in srgb,var(--accent-text) 32%,transparent);background:color-mix(in srgb,var(--accent-text) 12%,transparent);color:var(--accent-text)}
+.tk-rchip.is-tink{border-color:color-mix(in srgb,var(--accent-text) 28%,transparent);background:color-mix(in srgb,var(--accent-text) 10%,var(--bg-subtle))}
+.tk-rchip .tk-mav{width:18px;height:18px;font-size:9.5px;border:0}
+.tk-rchip-lbl{max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-rchip-x{border:0;background:none;color:var(--text-muted);cursor:pointer;padding:0 2px;font:700 13px/1 var(--font-mono);border-radius:4px}
+.tk-rchip-x:hover{color:var(--text-primary);background:color-mix(in srgb,var(--text-primary) 10%,transparent)}
 @media (pointer:coarse){.chrome-dialog :is(.btn,.seg-btn,.chrome-check,.dialog-input),.chrome-dialog .chrome-x{min-height:44px}.chrome-dialog a:not(.btn){display:inline-flex;align-items:center;min-height:44px}}`;
 
 /**
@@ -1328,6 +1351,231 @@ function watchDesk(): void {
   }, 300_000);
 }
 
+// ---- Rich @mentions (hover card, clickable profile, autocomplete) & rich Tink-input chips ----
+type PersonHit = { name: string; displayName?: string; avatar?: string | null };
+const personCache = new Map<string, PersonHit | null>();
+const MENTION_IGNORE = new Set(["ai", "claude", "ollama", "agy", "gemini", "codex", "me", "here", "everyone"]);
+let richMentionsWired = false;
+
+async function fetchPeople(q: string): Promise<PersonHit[]> {
+  try {
+    const r = await fetch(`/api/people/suggest?q=${enc(q)}`, { credentials: "same-origin", headers: { accept: "application/json" } });
+    if (!r.ok) return [];
+    const j = (await r.json()) as { people?: PersonHit[] };
+    const list = Array.isArray(j.people) ? j.people : [];
+    for (const p of list) personCache.set(p.name.toLowerCase(), p);
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+async function lookupPerson(handle: string): Promise<PersonHit | null> {
+  const k = handle.toLowerCase();
+  if (personCache.has(k)) return personCache.get(k) ?? null;
+  const list = await fetchPeople(k);
+  const exact = list.find((p) => p.name.toLowerCase() === k) ?? null;
+  personCache.set(k, exact);
+  return exact;
+}
+
+function avatarEl(handle: string, avatar?: string | null): HTMLElement {
+  const av = h("span", { class: "tk-mav", text: handle.slice(0, 1).toUpperCase() });
+  if (avatar) {
+    const img = h("img", { src: avatar, alt: "" });
+    img.onerror = () => img.remove();
+    av.textContent = "";
+    av.append(img);
+  }
+  return av;
+}
+
+function wireRichMentions(): void {
+  if (richMentionsWired) return;
+  richMentionsWired = true;
+
+  // 1) Hover profile card + click-through on any .card-mention
+  let cardEl: HTMLElement | null = null;
+  let hideTimer: number | null = null;
+  let hoverHandle = "";
+  const cancelHide = () => { if (hideTimer !== null) { window.clearTimeout(hideTimer); hideTimer = null; } };
+  const closeCard = () => { cancelHide(); cardEl?.remove(); cardEl = null; hoverHandle = ""; };
+  const scheduleHide = () => { cancelHide(); hideTimer = window.setTimeout(closeCard, 200); };
+
+  const showCard = (anchor: HTMLElement, rawHandle: string) => {
+    const handle = rawHandle.replace(/^@/, "").toLowerCase();
+    if (!handle || MENTION_IGNORE.has(handle)) return;
+    cancelHide();
+    if (cardEl && hoverHandle === handle) return;
+    closeCard();
+    hoverHandle = handle;
+    const build = (p: PersonHit | null) => {
+      if (hoverHandle !== handle) return;
+      cardEl?.remove();
+      const a = h("a", { class: "tk-mcard", href: `/@${enc(handle)}` });
+      const title = p?.displayName && p.displayName.toLowerCase() !== handle ? p.displayName : `@${handle}`;
+      const sub = p?.displayName && p.displayName.toLowerCase() !== handle ? `@${handle}` : "Tinking profile";
+      a.append(avatarEl(handle, p?.avatar), h("span", { class: "tk-mmeta" }, h("b", { text: title }), h("span", { text: sub })), h("span", { class: "tk-mgo", text: "Profile ›" }));
+      a.addEventListener("pointerenter", cancelHide);
+      a.addEventListener("pointerleave", scheduleHide);
+      document.body.append(a);
+      const r = anchor.getBoundingClientRect();
+      const cw = a.offsetWidth || 230, ch = a.offsetHeight || 58;
+      const left = Math.max(10, Math.min(window.innerWidth - cw - 10, r.left));
+      const top = r.top > ch + 14 ? r.top - ch - 8 : Math.min(window.innerHeight - ch - 10, r.bottom + 8);
+      a.style.left = `${Math.round(left)}px`;
+      a.style.top = `${Math.round(top)}px`;
+      cardEl = a;
+    };
+    const cached = personCache.get(handle);
+    if (cached !== undefined) build(cached);
+    else {
+      build(null);
+      void lookupPerson(handle).then((p) => { if (p) build(p); });
+    }
+  };
+
+  document.addEventListener("pointerover", (e) => {
+    const m = (e.target as Element | null)?.closest?.<HTMLElement>("a.card-mention[data-mention], .tk-rchip.is-user[data-mention]");
+    if (m?.dataset.mention) showCard(m, m.dataset.mention);
+  });
+  document.addEventListener("pointerout", (e) => {
+    const m = (e.target as Element | null)?.closest?.<HTMLElement>("a.card-mention[data-mention], .tk-rchip.is-user[data-mention]");
+    if (m) scheduleHide();
+  });
+  document.addEventListener("click", (e) => {
+    const m = (e.target as Element | null)?.closest?.<HTMLAnchorElement>("a.card-mention[data-mention]");
+    if (!m) return;
+    e.stopPropagation();
+    closeCard();
+  }, true);
+
+  // 2) Rich @handle autocomplete in #studio-textarea and .chat-input
+  let sugEl: HTMLElement | null = null;
+  let sugTarget: HTMLTextAreaElement | HTMLInputElement | null = null;
+  let sugItems: PersonHit[] = [];
+  let sugIdx = 0;
+  let sugStart = -1;
+  let sugTimer: number | null = null;
+  const closeSug = () => { sugEl?.remove(); sugEl = null; sugItems = []; sugIdx = 0; sugStart = -1; };
+  const applySug = (p: PersonHit) => {
+    if (!sugTarget || sugStart < 0) return;
+    const pos = sugTarget.selectionStart ?? sugTarget.value.length;
+    const before = sugTarget.value.slice(0, sugStart);
+    const after = sugTarget.value.slice(pos);
+    const ins = `@${p.name} `;
+    sugTarget.value = before + ins + after;
+    const nextPos = before.length + ins.length;
+    sugTarget.setSelectionRange(nextPos, nextPos);
+    sugTarget.dispatchEvent(new Event("input", { bubbles: true }));
+    sugTarget.focus();
+    closeSug();
+  };
+  const renderSug = () => {
+    if (!sugTarget || !sugItems.length) { closeSug(); return; }
+    if (!sugEl) { sugEl = h("div", { class: "tk-msug", role: "listbox" }); document.body.append(sugEl); }
+    sugEl.replaceChildren(...sugItems.map((p, i) => {
+      const b = h("button", { type: "button", class: `tk-msug-item${i === sugIdx ? " active" : ""}` });
+      const nm = p.displayName && p.displayName.toLowerCase() !== p.name.toLowerCase() ? p.displayName : `@${p.name}`;
+      const sub = p.displayName && p.displayName.toLowerCase() !== p.name.toLowerCase() ? `@${p.name}` : "";
+      b.append(avatarEl(p.name, p.avatar), h("span", { class: "tk-mmeta" }, h("b", { text: nm }), ...(sub ? [h("span", { text: sub })] : [])));
+      b.addEventListener("pointerdown", (ev) => { ev.preventDefault(); applySug(p); });
+      return b;
+    }));
+    const r = sugTarget.getBoundingClientRect();
+    const hgt = Math.min(220, sugItems.length * 42 + 12);
+    const top = r.bottom + hgt + 12 < window.innerHeight ? r.bottom + 6 : Math.max(10, r.top - hgt - 6);
+    sugEl.style.left = `${Math.round(Math.max(10, Math.min(window.innerWidth - 260, r.left)))}px`;
+    sugEl.style.top = `${Math.round(top)}px`;
+  };
+  const checkSug = (el: HTMLTextAreaElement | HTMLInputElement) => {
+    const pos = el.selectionStart ?? el.value.length;
+    const before = el.value.slice(0, pos);
+    const m = before.match(/(?:^|[\s(])@([a-z0-9-]{0,30})$/i);
+    if (!m) { closeSug(); return; }
+    sugTarget = el;
+    sugStart = pos - m[1]!.length - 1;
+    const q = m[1]!.toLowerCase();
+    if (sugTimer !== null) window.clearTimeout(sugTimer);
+    sugTimer = window.setTimeout(() => {
+      void fetchPeople(q).then((list) => {
+        if (sugTarget !== el) return;
+        sugItems = list.slice(0, 6);
+        sugIdx = 0;
+        renderSug();
+      });
+    }, 90);
+  };
+
+  // 3) Rich token chip bar in #studio-popover for [[tink:id|label]] & @handles
+  const studioTa = document.getElementById("studio-textarea") as HTMLTextAreaElement | null;
+  const studioPop = document.getElementById("studio-popover");
+  let chipBar: HTMLElement | null = null;
+  const syncStudioChips = () => {
+    if (!studioTa || !studioPop) return;
+    if (!chipBar) {
+      chipBar = h("div", { class: "tk-studio-rich", "aria-label": "Tagged Tinks and mentions" });
+      studioTa.parentElement?.insertBefore(chipBar, studioTa);
+    }
+    const text = studioTa.value || "";
+    const chips: HTMLElement[] = [];
+    const seenTinks = new Set<string>();
+    for (const m of text.matchAll(/\[\[tink:([A-Za-z0-9_.:-]+)\|([^\]]+)\]\]/g)) {
+      const full = m[0], id = m[1]!, label = m[2]!.trim();
+      if (seenTinks.has(id)) continue;
+      seenTinks.add(id);
+      const chip = h("span", { class: "tk-rchip is-tink", title: `Linked Tink: ${label}` });
+      const x = h("button", { type: "button", class: "tk-rchip-x", "aria-label": `Remove ${label}`, text: "×" });
+      x.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        studioTa.value = studioTa.value.split(full).join("").replace(/  +/g, " ").trimStart();
+        studioTa.dispatchEvent(new Event("input", { bubbles: true }));
+        studioTa.focus();
+      });
+      chip.append(h("span", { text: "↗" }), h("span", { class: "tk-rchip-lbl", text: label }), x);
+      chips.push(chip);
+    }
+    const seenUsers = new Set<string>();
+    // Strip [[tink:...]] before scanning @mentions so mentions inside linked labels aren't duplicated
+    const bare = text.replace(/\[\[tink:[^\]]+\]\]/g, " ");
+    for (const m of bare.matchAll(/(?:^|[\s(])@([a-z0-9][a-z0-9-]{1,30})\b/gi)) {
+      const handle = m[1]!.toLowerCase();
+      if (MENTION_IGNORE.has(handle) || seenUsers.has(handle)) continue;
+      seenUsers.add(handle);
+      const cached = personCache.get(handle);
+      const chip = h("span", { class: "tk-rchip is-user", "data-mention": handle });
+      const x = h("button", { type: "button", class: "tk-rchip-x", "aria-label": `Remove @${handle}`, text: "×" });
+      x.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        studioTa.value = studioTa.value.replace(new RegExp(`(^|[\\s(])@${handle}\\b\\s?`, "gi"), "$1").trimStart();
+        studioTa.dispatchEvent(new Event("input", { bubbles: true }));
+        studioTa.focus();
+      });
+      chip.append(avatarEl(handle, cached?.avatar), h("span", { class: "tk-rchip-lbl", text: `@${handle}` }), x);
+      chips.push(chip);
+      if (cached === undefined) void lookupPerson(handle).then((p) => { if (p) syncStudioChips(); });
+    }
+    chipBar.replaceChildren(...chips);
+  };
+
+  document.addEventListener("input", (e) => {
+    const t = e.target;
+    if (t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement) {
+      if (t.id === "studio-textarea" || t.classList.contains("chat-input")) checkSug(t);
+      if (t.id === "studio-textarea") syncStudioChips();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!sugEl || !sugItems.length) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); sugIdx = (sugIdx + 1) % sugItems.length; renderSug(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); sugIdx = (sugIdx - 1 + sugItems.length) % sugItems.length; renderSug(); }
+    else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); e.stopImmediatePropagation(); applySug(sugItems[sugIdx]!); }
+    else if (e.key === "Escape") { e.preventDefault(); closeSug(); }
+  }, true);
+  document.addEventListener("focusout", () => window.setTimeout(() => { if (!sugEl?.contains(document.activeElement)) closeSug(); }, 120));
+  if (studioPop) new MutationObserver(() => { if (studioPop.classList.contains("open")) syncStudioChips(); else closeSug(); }).observe(studioPop, { attributes: true, attributeFilter: ["class"] });
+}
+
 export function registerChrome(): void {
   if (window.__tinkingChrome) return;
   const style = document.createElement("style");
@@ -1341,6 +1589,7 @@ export function registerChrome(): void {
       if (x.info.role === "collab") void fetchSocial();
       drawStatus();
       drawAvatar();
+      wireRichMentions();
     },
     setupKeep(x) {
       keepHost = x;
