@@ -474,6 +474,58 @@ function syncVisualViewport(): void {
 }
 const kbHidden = () => (touchish.matches ? kbPx : 0);
 
+const MENTION_SKIP = new Set(["ai", "claude", "ollama", "agy", "gemini", "codex", "me", "here", "everyone"]);
+function extractMentions(s: string): string[] {
+  const out = new Set<string>();
+  for (const m of s.matchAll(/(?:^|[\s(])@([a-z0-9][a-z0-9-]{1,30})\b/gi)) {
+    const h = m[1]!.toLowerCase();
+    if (!MENTION_SKIP.has(h)) out.add(h);
+  }
+  return [...out];
+}
+async function notifyTinkMentions(cardId: string, nextText: string, prevText = ""): Promise<void> {
+  if (!__SITE__ || !LIVE || !liveInfo.role) return;
+  const prev = new Set(extractMentions(prevText));
+  const added = extractMentions(nextText).filter((h) => !prev.has(h) && h !== liveInfo.me);
+  if (!added.length) return;
+  try {
+    const base = `/api/live/${encodeURIComponent(LIVE.h)}/${encodeURIComponent(LIVE.s)}`;
+    const r = await fetch(`${base}/mentions`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ cardId, handles: added.slice(0, 10), excerpt: nextText.replace(/\s+/g, " ").trim().slice(0, 140) }),
+    });
+    if (!r.ok) return;
+    const j = (await r.json()) as { notified?: string[]; needsShare?: string[] };
+    if (j.notified?.length) showToast(`Notified ${j.notified.map((x) => `@${x}`).join(", ")}`);
+    if (j.needsShare?.length) {
+      const list = j.needsShare.map((x) => `@${x}`).join(", ");
+      if (liveInfo.role === "owner") {
+        const yes = await ask({
+          title: `Share with ${list}?`,
+          message: `This thought is private, so ${list} can't see your mention yet. Invite ${list} to edit?`,
+          ok: `Invite ${list}`,
+          cancel: "Not now",
+        });
+        if (yes) {
+          for (const name of j.needsShare) {
+            await fetch(`${base}/invites`, {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "content-type": "application/json", accept: "application/json" },
+              body: JSON.stringify({ name }),
+            }).catch(() => {});
+          }
+          showToast(`Invited ${list}`);
+        }
+      } else {
+        showToast(`${list} isn't in this private thought yet.`);
+      }
+    }
+  } catch { /* best effort */ }
+}
+
 function showToast(said: string): void {
   // An error's own sentence, as String(e) gives it, is said in the app's words (ownWords), or not at all.
   const msg = ownWords(said);
@@ -1572,6 +1624,7 @@ const renderHandlers: RenderHandlers = {
           ...(opts?.chatAiMode ? { chatAiMode: opts.chatAiMode } : {}),
         }),
       )
+      .then(() => { if (clean) void notifyTinkMentions(cardId, clean); })
       .catch((e) => showToast(plainError(e)));
   },
   onChatDropCard(cardId, messageId, split) {
@@ -3454,6 +3507,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
         if (urls.length > 0 && created) {
           void transport.unfurlUrl({ field: currentField, url: urls[0], cardId: created.id }).catch(() => {});
         }
+        if (created) void notifyTinkMentions(created.id, effectiveText);
         if (autoLookupAppleNoteQuery && created && transport.mode !== "browser") {
           const q = autoLookupAppleNoteQuery;
           void rare().then((r) => r.hydrateAppleNote(appleApi(), created.id, q), () => {});
@@ -3507,6 +3561,7 @@ function closeStudio(save: boolean, onlyIfDirty = false): void {
               break;
             }
           }
+          void notifyTinkMentions(editId, effectiveText, origText);
         })
         .catch((e) => showToast(String(e)));
     }
