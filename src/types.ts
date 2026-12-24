@@ -352,6 +352,8 @@ export interface CardMeta {
   sourceModel?: string;
   /** The prompt text that generated this Tink (revealed on demand). */
   sourcePrompt?: string;
+  /** Optional visual emphasis role (e.g. "hero" for Field title/overview cards). */
+  role?: "hero";
   /** This AI Tink's answer was laid on the Field as Tinks, so the Tink does not show it. */
   answerOnField?: boolean;
   /** Interactive ephemeral /ai prompt: dissolves into its generated Tinks once the run finishes (unless pinned/wired into a pipeline). */

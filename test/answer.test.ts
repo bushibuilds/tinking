@@ -318,4 +318,45 @@ describe("An AI Tink's answer is Tinks on the Field", () => {
     assert.ok(uiToWorker, "cross-box labeled wire ui -> worker created");
     assert.ok(workerToD1, "in-box labeled wire worker -> d1 created");
   }));
+
+  it("multi-layout modes (grid, layers, hub) and [role=hero] arrange any topic cleanly", () => withStore(async (s) => {
+    const asker = s.putCard("f", { id: "chat2", text: "/chat Topic Map", x: 0, y: 0 });
+    // 1. Auto-grid wraps 6 boxes into 3x2 instead of a 6x1 strip
+    const sixBoxes = [1, 2, 3, 4, 5, 6].map((n) => `=== Group ${n} [color=sky]\n**Item ${n}**\nShort note`).join("\n");
+    const gridOps = answerOps(s.load("f"), asker, sixBoxes, "agent:agy");
+    assert.equal(gridOps!.boxes!.length, 6);
+    assert.ok((gridOps!.boxes![3]!.y ?? 0) > (gridOps!.boxes![0]!.y ?? 0), "4th box wraps onto row 2 in 3x2 grid");
+    assert.equal(gridOps!.boxes![3]!.x, gridOps!.boxes![0]!.x, "row 2 aligns cleanly under column 1");
+
+    // 2. Layers stacks horizontal swimlanes top-to-bottom with cards laid side-by-side inside each Box
+    const layersReply = [
+      "[layout=layers]",
+      "=== Layer A [color=lavender]",
+      "**A1**\nLeft",
+      "---",
+      "**A2**\nRight",
+      "=== Layer B [color=sage]",
+      "**B1**\nBottom",
+    ].join("\n");
+    const layerOps = answerOps(s.load("f"), asker, layersReply, "agent:agy");
+    assert.equal(layerOps!.boxes!.length, 2);
+    assert.ok((layerOps!.boxes![1]!.y ?? 0) > (layerOps!.boxes![0]!.y ?? 0), "layers stack vertically");
+    assert.ok((layerOps!.cards![1]!.x ?? 0) > (layerOps!.cards![0]!.x ?? 0), "cards inside a layer sit side-by-side");
+
+    // 3. Hub places [role=hero] card in the center flanked by left & right Boxes
+    const hubReply = [
+      "[layout=hub]",
+      "[role=hero color=sky] **Central Idea**\nOverview",
+      "=== West Branch [color=butter]",
+      "**W1**\nDetail",
+      "=== East Branch [color=peach]",
+      "**E1**\nDetail",
+    ].join("\n");
+    const hubOps = answerOps(s.load("f"), asker, hubReply, "agent:agy");
+    const hero = hubOps!.cards!.find((c) => c.meta?.role === "hero");
+    assert.ok(hero, "hero card created with meta.role=hero");
+    const west = hubOps!.boxes![0]!;
+    const east = hubOps!.boxes![1]!;
+    assert.ok((west.x ?? 0) < (hero!.x ?? 0) && (hero!.x ?? 0) < (east.x ?? 0), "hero sits centered between left and right Boxes");
+  }));
 });

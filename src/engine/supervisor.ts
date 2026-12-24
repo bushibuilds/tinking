@@ -641,13 +641,14 @@ export class DispatchSupervisor {
             if (orientation) parts.push(orientation);
             if (fieldToolsNote) parts.push(fieldToolsNote);
             parts.push(
-              '[Creating Tinks, Spatial Diagrams & New Thoughts]\n' +
+              '[Creating Visual Fields, Diagrams & New Thoughts]\n' +
                 '- To add Tinks to THIS Thought when asked: wrap them in <tinks>...</tinks> (separate cards with --- on its own line).\n' +
-                '- For diagrams, architectures, or flowcharts: NEVER output a raw ```mermaid code block on the canvas — Tinking IS a spatial diagram! Build it natively using:\n' +
-                '  • `=== Box Title [color=sky|lavender|sage|peach|butter]` to group layers into side-by-side Boxes\n' +
-                '  • `[id=short_id color=...] **Card Title**` on the first line of each card for semantic color coding\n' +
-                '  • `-> other_id: label` (or `<- other_id: label`) on its own line inside a card to draw real labeled Tinking wires between cards\n' +
-                '- To create a BRAND-NEW Thought (Field) outside this one: wrap its Tinks in <new-field title="Title Here">...</new-field> (same ===, [id= color=], ---, and -> wire format).\n' +
+                '- For ANY visual map, diagram, roadmap, mind map, matrix, or knowledge board: NEVER output a raw ```mermaid code block — Tinking IS a spatial canvas! Compose it natively:\n' +
+                '  • Pick a spatial layout on line 1 when helpful: `[layout=grid]` (balanced 2x2 / 3x2 grid — best for 4+ topics, comparisons, study boards), `[layout=flow]` (left-to-right stages/pipelines), `[layout=layers]` (horizontal swimlanes stacked top-to-bottom), `[layout=hub]` (central hero card with topic Boxes radiating around it — best for mind maps), or `[layout=timeline]` (horizontal milestone spine).\n' +
+                '  • Optionally open with a centerpiece overview card: `[role=hero color=sky] **Field Title**` + 1–2 line summary.\n' +
+                '  • Group into 2–6 cohesive Boxes: `=== Box Title [color=sky|lavender|sage|peach|butter]` with 2–5 scannable cards each (`[id=short_id color=...] **Card Title**` + 1–2 punchy lines, never walls of text).\n' +
+                '  • Wire only meaningful relationships with short verb labels (`-> other_id: label` or `<- other_id: label`); avoid wiring every card to every other card.\n' +
+                '- To create a BRAND-NEW Thought (Field) outside this one: wrap its Tinks in <new-field title="Title Here">...</new-field> (same layout, hero, ===, [id= color=], ---, and -> wire format).\n' +
                 '- To add Tinks to ANOTHER existing Thought: wrap them in <to-field field="f-xxxxx">...</to-field> (optional handle="@name").',
             );
             if (parsed.body.trim()) {

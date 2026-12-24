@@ -1191,14 +1191,18 @@ function buildWireGroupElement(
   badgeTextStr: string,
   isUnarmed: boolean,
   isSelected: boolean,
+  tintVar?: string,
 ): SVGGElement {
   const ns = "http://www.w3.org/2000/svg";
   const meta = WIRE_BADGE_MAP[wire.kind] || WIRE_BADGE_MAP.flow;
+  const strokeVar = isUnarmed ? "var(--warning)" : tintVar || meta.colorVar;
 
   const g = document.createElementNS(ns, "g");
   g.setAttribute("class", `wire-group${isSelected ? " selected" : ""}`);
   g.dataset.wireId = wire.id;
-  g.style.setProperty("--wc", isUnarmed ? "var(--warning)" : meta.colorVar);
+  g.dataset.fromId = wire.fromId;
+  g.dataset.toId = wire.toId;
+  g.style.setProperty("--wc", strokeVar);
 
   const hit = document.createElementNS(ns, "path");
   hit.setAttribute("class", "wire-hit");
@@ -1211,14 +1215,14 @@ function buildWireGroupElement(
   const path = document.createElementNS(ns, "path");
   path.setAttribute("class", "wire-path");
   path.setAttribute("d", lineD(curve));
-  path.setAttribute("stroke", isUnarmed ? "var(--warning)" : meta.colorVar);
+  path.setAttribute("stroke", strokeVar);
 
   // The arrowhead is a plain triangle on the end of the line. (An SVG marker is redrawn by Safari
   // at every step of a zoom at several times the cost of the line it sits on.)
   const arrow = document.createElementNS(ns, "path");
   arrow.setAttribute("class", "wire-arrow");
   arrow.setAttribute("d", arrowPath(curve));
-  arrow.setAttribute("fill", isUnarmed ? "var(--warning)" : meta.colorVar);
+  arrow.setAttribute("fill", strokeVar);
 
   g.appendChild(hit);
   g.appendChild(halo);
@@ -1543,7 +1547,15 @@ export function renderWires(
     const notTaken = isBranchNotTaken(wire, state);
     const far = farState(wire, state);
     const bs = labelScale(svg, isSelected);
-    const sig = `${curve.d}|${curve.blocked ? "b" : ""}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${isSelected}|${notTaken}|${bs}|${far}`;
+    // Context wires inherit their source Tink's (or source Box's) semantic color so diagrams read by group.
+    let tintVar: string | undefined;
+    if (!isUnarmed && wire.kind === "context") {
+      const srcCard = state.spatialIndex?.cardById.get(wire.fromId) ?? doc.cards.find((c) => c.id === wire.fromId);
+      const srcBox = srcCard?.boxId ? (state.spatialIndex?.boxById.get(srcCard.boxId) ?? doc.boxes.find((b) => b.id === srcCard.boxId)) : (state.spatialIndex?.boxById.get(wire.fromId) ?? doc.boxes.find((b) => b.id === wire.fromId));
+      const c = (srcCard?.color && srcCard.color !== "paper" ? srcCard.color : srcBox?.color && srcBox.color !== "paper" ? srcBox.color : "") as string;
+      if (c && (CARD_COLORS as readonly string[]).includes(c)) tintVar = `var(--wash-${c}-border)`;
+    }
+    const sig = `${curve.d}|${curve.blocked ? "b" : ""}|${wire.kind}|${wire.label}|${wire.fromSide ?? ""}|${wire.toSide ?? ""}|${isUnarmed}|${isSelected}|${notTaken}|${bs}|${far}|${tintVar ?? ""}`;
     const existing = mountedWires.get(wire.id);
     if (existing && existing.sig === sig) {
       continue;
@@ -1574,6 +1586,7 @@ export function renderWires(
       badgeTextStr,
       isUnarmed,
       isSelected,
+      tintVar,
     );
     // The branch a `?` card did not take is drawn faint; the one it took stays full strength.
     if (notTaken) g.classList.add("is-not-taken");
@@ -1585,7 +1598,7 @@ export function renderWires(
     } else {
       svg.appendChild(g);
     }
-    mountedWires.set(wire.id, { g, sig, ends: far === "h" ? undefined : endsOf(curve, isUnarmed ? "var(--warning)" : meta.colorVar) });
+    mountedWires.set(wire.id, { g, sig, ends: far === "h" ? undefined : endsOf(curve, isUnarmed ? "var(--warning)" : tintVar || meta.colorVar) });
   }
   syncWireEnds(svg);
 
@@ -4441,6 +4454,7 @@ export function renderCards(
 
       el.dataset.cardId = card.id;
       el.dataset.color = card.color || "paper";
+      if (card.meta?.role === "hero") el.classList.add("is-hero");
       el.style.left = `${card.x}px`;
       el.style.top = `${card.y}px`;
       el.style.width = `${effW}px`;
