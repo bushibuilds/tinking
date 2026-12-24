@@ -347,9 +347,9 @@ describe("An AI Tink's answer is Tinks on the Field", () => {
     const hubReply = [
       "[layout=hub]",
       "[role=hero color=sky] **Central Idea**\nOverview",
-      "=== West Branch [color=butter]",
+      "=== West Branch [color=butter fill=soft]",
       "**W1**\nDetail",
-      "=== East Branch [color=peach]",
+      "=== East Branch [color=peach line=dashed weight=medium]",
       "**E1**\nDetail",
     ].join("\n");
     const hubOps = answerOps(s.load("f"), asker, hubReply, "agent:agy");
@@ -358,5 +358,8 @@ describe("An AI Tink's answer is Tinks on the Field", () => {
     const west = hubOps!.boxes![0]!;
     const east = hubOps!.boxes![1]!;
     assert.ok((west.x ?? 0) < (hero!.x ?? 0) && (hero!.x ?? 0) < (east.x ?? 0), "hero sits centered between left and right Boxes");
+    assert.equal(west.border?.fill, "soft", "box fill=soft parsed onto BoxBorder");
+    assert.equal(east.border?.line, "dashed", "box line=dashed parsed onto BoxBorder");
+    assert.equal(east.border?.weight, "medium", "box weight=medium parsed onto BoxBorder");
   }));
 });

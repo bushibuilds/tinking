@@ -643,13 +643,14 @@ export class DispatchSupervisor {
             parts.push(
               '[Creating Visual Fields, Diagrams & New Thoughts]\n' +
                 '- To add Tinks to THIS Thought when asked: wrap them in <tinks>...</tinks> (separate cards with --- on its own line).\n' +
-                '- For ANY visual map, diagram, roadmap, mind map, matrix, or knowledge board: NEVER output a raw ```mermaid code block — Tinking IS a spatial canvas! Compose it natively:\n' +
-                '  • Pick a spatial layout on line 1 when helpful: `[layout=grid]` (balanced 2x2 / 3x2 grid — best for 4+ topics, comparisons, study boards), `[layout=flow]` (left-to-right stages/pipelines), `[layout=layers]` (horizontal swimlanes stacked top-to-bottom), `[layout=hub]` (central hero card with topic Boxes radiating around it — best for mind maps), or `[layout=timeline]` (horizontal milestone spine).\n' +
-                '  • Optionally open with a centerpiece overview card: `[role=hero color=sky] **Field Title**` + 1–2 line summary.\n' +
-                '  • Group into 2–6 cohesive Boxes: `=== Box Title [color=sky|lavender|sage|peach|butter]` with 2–5 scannable cards each (`[id=short_id color=...] **Card Title**` + 1–2 punchy lines, never walls of text).\n' +
-                '  • Wire only meaningful relationships with short verb labels (`-> other_id: label` or `<- other_id: label`); avoid wiring every card to every other card.\n' +
-                '- To create a BRAND-NEW Thought (Field) outside this one: wrap its Tinks in <new-field title="Title Here">...</new-field> (same layout, hero, ===, [id= color=], ---, and -> wire format).\n' +
-                '- To add Tinks to ANOTHER existing Thought: wrap them in <to-field field="f-xxxxx">...</to-field> (optional handle="@name").',
+                '- To create a BRAND-NEW Thought: wrap its Tinks in <new-field title="Title Here" backdrop="#0b1020">...</new-field> (backdrop is optional: any #rrggbb hex or preset). To append to another Thought: <to-field field="f-xxxxx">...</to-field>.\n' +
+                '- NEVER output raw ```mermaid code blocks — Tinking IS a spatial creative canvas! Use its full visual & interactive palette:\n' +
+                '  • Spatial layouts (put on line 1): `[layout=hub]` (central hero card with radiating Boxes — ideal for concept/product overviews & mind maps), `[layout=grid]` (balanced 2x2 / 3x2 board), `[layout=flow]` (left-to-right pipelines), `[layout=layers]` (horizontal swimlanes stacked top-to-bottom), or `[layout=timeline]` (horizontal milestone spine).\n' +
+                '  • Cover / Centerpiece: open with `[role=hero color=sky] **Title**` + crisp 1–2 line thesis (automatically becomes the Thought Anchor cover).\n' +
+                '  • Editorial Boxes: `=== Box Title [color=sky|lavender|sage|peach|butter line=solid|dashed|dotted fill=soft weight=medium corners=square]` — use `fill=soft` for key focal zones and `line=dashed` for open questions/blockers. Let the Box carry the section color; use card `[color=...]` selectively for callouts/focal points rather than painting every card the same color as its Box.\n' +
+                '  • Bespoke `<svg>` Visuals: you can embed clean inline `<svg viewBox="0 0 360 220">...</svg>` diagrams, concentric rings, charts, or visual emblems directly inside a Tink (with a short caption) to make the Field visually unforgettable.\n' +
+                '  • Living Primitives: use interactive `- [ ]` checklists for blockers/action items, Markdown tables for comparisons/tiers/metrics, live `/data` + `/compute` Tinks for numbers, and `@ w 440` for wider visual/table cards.\n' +
+                '  • Storytelling Wires: use `[id=short_id]` on cards and `-> other_id: verb` (or `<- other_id: verb`) to connect concepts *across* Boxes so the spatial narrative flows clearly.',
             );
             if (parsed.body.trim()) {
               parts.push(`[System / Topic Framing]\n${ownText(parsed.body.trim())}`);

@@ -24,7 +24,7 @@
 
 import { randomUUID } from "./host.js"; // the host gives ids: Node here, the browser on the site
 import { CARD_COLORS, DEFAULT_AGENT_W, DEFAULT_CARD_W, DEFAULT_TERM_W, WIRE_KINDS } from "../constants.js";
-import type { AttachmentItem, Author, BatchOps, Card, CardColor, FieldDocument, PutCardInput, WireKind } from "../types.js";
+import type { AttachmentItem, Author, BatchOps, BoxBorder, Card, CardColor, FieldDocument, PutCardInput, WireKind } from "../types.js";
 import { lastBreak, parseCard, trimEnds } from "./parser.js";
 import { estimateVisualCardSize } from "./spatial.js";
 import { safeDrawing } from "./drawing.js";
@@ -39,6 +39,7 @@ export interface AnswerTink {
   text: string;
   box: string | null;
   boxColor?: CardColor;
+  boxBorder?: BoxBorder;
   alias?: string;
   color?: CardColor;
   hero?: boolean;
@@ -51,6 +52,10 @@ const MAX_TINKS = 36; // past this the rest stays together in the last Tink
 const NEXT = /^\s*-{3,}\s*$/;
 const VALID_COLORS = new Set<string>(CARD_COLORS);
 const VALID_LAYOUTS = new Set<string>(["auto", "flow", "grid", "layers", "hub", "timeline"]);
+const VALID_LINES = new Set(["solid", "dashed", "dotted", "none"]);
+const VALID_WEIGHTS = new Set(["thin", "medium", "thick"]);
+const VALID_CORNERS = new Set(["rounded", "square"]);
+const VALID_FILLS = new Set(["off", "soft"]);
 const cleanColor = (v?: string): CardColor | undefined => {
   const c = v?.trim().toLowerCase();
   return c && VALID_COLORS.has(c) ? (c as CardColor) : undefined;
@@ -59,34 +64,40 @@ const cleanColor = (v?: string): CardColor | undefined => {
 const LINE = /^(<-|->)\s*([A-Za-z0-9_-]+)(?:\s*(?::\s*(\S(?:.*\S)?)|"([^"]{1,80})"))?\s*$/;
 const PLACE = /^@(?:\s*(right of|left of|below|under|above|over)\s+([A-Za-z0-9_-]+)|\s*(-?\d{1,6})\s*,\s*(-?\d{1,6}))?(?:\s*,)?(?:\s*w(?:\s*=)?\s*(\d{2,4}))?\s*$/i;
 
-/** Parses optional `[id=foo color=sky role=hero layout=grid]` attrs from a line prefix or box header. */
-function takeMetaBracket(s: string): { rest: string; alias?: string; color?: CardColor; hero?: boolean; layout?: AnswerLayout } {
+/** Parses optional `[id=foo color=sky role=hero layout=grid line=dashed fill=soft weight=medium corners=square]` attrs. */
+function takeMetaBracket(s: string): { rest: string; alias?: string; color?: CardColor; hero?: boolean; layout?: AnswerLayout; border?: BoxBorder } {
   let alias: string | undefined;
   let color: CardColor | undefined;
   let hero = false;
   let layout: AnswerLayout | undefined;
+  let border: BoxBorder | undefined;
+  const setB = <K extends keyof BoxBorder>(k: K, v: BoxBorder[K]) => { (border ??= {})[k] = v; };
   const rest = s.replace(/\[([^\]]+)\]/g, (full, inner: string) => {
     let matched = false;
-    for (const m of inner.matchAll(/\b(id|color|role|layout)\s*[=:]\s*([A-Za-z0-9_-]+)/gi)) {
+    for (const m of inner.matchAll(/\b(id|color|role|layout|line|weight|corners|fill)\s*[=:]\s*([A-Za-z0-9_-]+)/gi)) {
       const k = m[1]!.toLowerCase();
       const v = m[2]!.toLowerCase();
       if (k === "id") { alias = v; matched = true; }
       else if (k === "color") { const c = cleanColor(v); if (c) { color = c; matched = true; } }
       else if (k === "role" && v === "hero") { hero = true; matched = true; }
       else if (k === "layout" && VALID_LAYOUTS.has(v)) { layout = v as AnswerLayout; matched = true; }
+      else if (k === "line" && VALID_LINES.has(v)) { setB("line", v as BoxBorder["line"]); matched = true; }
+      else if (k === "weight" && VALID_WEIGHTS.has(v)) { setB("weight", v as BoxBorder["weight"]); matched = true; }
+      else if (k === "corners" && VALID_CORNERS.has(v)) { setB("corners", v as BoxBorder["corners"]); matched = true; }
+      else if (k === "fill" && VALID_FILLS.has(v)) { setB("fill", v as BoxBorder["fill"]); matched = true; }
     }
     return matched ? "" : full;
   }).replace(/\s+/g, " ").trim();
-  return { rest, ...(alias ? { alias } : {}), ...(color ? { color } : {}), ...(hero ? { hero } : {}), ...(layout ? { layout } : {}) };
+  return { rest, ...(alias ? { alias } : {}), ...(color ? { color } : {}), ...(hero ? { hero } : {}), ...(layout ? { layout } : {}), ...(border ? { border } : {}) };
 }
 
 /** The title of a box line, as /^={3,}\s*(.*?)\s*=*\s*$/ took it, or undefined for any other line. */
-function boxTitle(raw: string): { title: string; color?: CardColor } | undefined {
+function boxTitle(raw: string): { title: string; color?: CardColor; border?: BoxBorder } | undefined {
   const n = /^={3,}/.exec(raw)?.[0].length;
   const rawTitle = n ? trimEnds(raw.slice(n).trimEnd(), "=", false).trim() : "\n";
   if (/[\n\r\u2028\u2029]/.test(rawTitle)) return undefined;
-  const { rest, color } = takeMetaBracket(rawTitle);
-  return { title: rest, ...(color ? { color } : {}) };
+  const { rest, color, border } = takeMetaBracket(rawTitle);
+  return { title: rest, ...(color ? { color } : {}), ...(border ? { border } : {}) };
 }
 const SIDES: Record<string, Side> = { "right of": "right", "left of": "left", below: "below", under: "below", above: "above", over: "above" };
 export const QUESTION = "question"; // how a reply names the Tink that asked
@@ -96,6 +107,7 @@ export function parseAnswer(reply: string, known: (id: string) => boolean = () =
   const tinks: AnswerTink[] = [];
   let box: string | null = null;
   let boxColor: CardColor | undefined;
+  let boxBorder: BoxBorder | undefined;
   let text: string[] = [];
   let lines: AnswerLine[] = [];
   let place: AnswerPlace | undefined;
@@ -122,6 +134,7 @@ export function parseAnswer(reply: string, known: (id: string) => boolean = () =
           text: body,
           box,
           ...(boxColor ? { boxColor } : {}),
+          ...(boxBorder ? { boxBorder } : {}),
           ...(alias ? { alias } : {}),
           ...(color ? { color } : {}),
           ...(hero ? { hero } : {}),
@@ -145,7 +158,7 @@ export function parseAnswer(reply: string, known: (id: string) => boolean = () =
     if (tinks.length < MAX_TINKS - 1) {
       if (NEXT.test(raw)) { close(); continue; }
       const b = boxTitle(raw);
-      if (b !== undefined) { close(); box = b.title || null; boxColor = b.color; continue; }
+      if (b !== undefined) { close(); box = b.title || null; boxColor = b.color; boxBorder = b.border; continue; }
     }
     const l = LINE.exec(raw);
     if (l) {
@@ -388,12 +401,12 @@ export function answerOps(
     // Partition into unboxed intro/hero items and ordered Box groups.
     const freeItems: Item[] = [];
     const groupOrder: string[] = [];
-    const groupMap = new Map<string, { title: string; color?: CardColor; items: Item[] }>();
+    const groupMap = new Map<string, { title: string; color?: CardColor; border?: BoxBorder; items: Item[] }>();
     for (const it of items) {
       if (it.t.box) {
         let g = groupMap.get(it.t.box);
-        if (!g) { g = { title: it.t.box, color: it.t.boxColor, items: [] }; groupMap.set(it.t.box, g); groupOrder.push(it.t.box); }
-        else if (!g.color && it.t.boxColor) g.color = it.t.boxColor;
+        if (!g) { g = { title: it.t.box, color: it.t.boxColor, border: it.t.boxBorder, items: [] }; groupMap.set(it.t.box, g); groupOrder.push(it.t.box); }
+        else { if (!g.color && it.t.boxColor) g.color = it.t.boxColor; if (!g.border && it.t.boxBorder) g.border = it.t.boxBorder; }
         g.items.push(it);
       } else {
         freeItems.push(it);
@@ -428,7 +441,7 @@ export function answerOps(
     }
 
     // Compute natural box sizes (vertical stack for flow/grid/hub/timeline, horizontal row for layers).
-    const layBox = (g: { title: string; color?: CardColor; items: Item[] }) => {
+    const layBox = (g: { title: string; color?: CardColor; border?: BoxBorder; items: Item[] }) => {
       const horiz = layoutMode === "layers";
       const rel: Array<{ it: Item; rx: number; ry: number }> = [];
       let bw = 280, bh = 140;
@@ -473,7 +486,7 @@ export function answerOps(
     };
     const emitBox = (lb: ReturnType<typeof layBox>, bx: number, by: number) => {
       const bid = `box_${randomUUID().slice(0, 8)}`;
-      boxes.push({ id: bid, title: lb.title, ...(lb.color ? { color: lb.color } : {}), x: Math.round(bx), y: Math.round(by), w: Math.round(lb.bw), h: Math.round(lb.bh), author });
+      boxes.push({ id: bid, title: lb.title, ...(lb.color ? { color: lb.color } : {}), ...(lb.border ? { border: lb.border } : {}), x: Math.round(bx), y: Math.round(by), w: Math.round(lb.bw), h: Math.round(lb.bh), author });
       for (const { it, rx, ry } of lb.rel) emitCard(it, bx + rx, by + ry, bid);
     };
 
@@ -543,7 +556,7 @@ export function answerOps(
       if (was && !wantBox && (was.boxId ?? null) === inBox) { cards.push({ ...base, x: was.x, y: was.y, boxId: inBox }); return; }
       if (wantBox !== openBox) { // a box is a column of its own
         column(); openBox = wantBox; openBoxId = null;
-        if (wantBox) { openBoxId = `box_${randomUUID().slice(0, 8)}`; boxes.push({ id: openBoxId, title: wantBox, ...(t.boxColor ? { color: t.boxColor } : {}), x, y: top, author }); x += 26; y = top + 50; }
+        if (wantBox) { openBoxId = `box_${randomUUID().slice(0, 8)}`; boxes.push({ id: openBoxId, title: wantBox, ...(t.boxColor ? { color: t.boxColor } : {}), ...(t.boxBorder ? { border: t.boxBorder } : {}), x, y: top, author }); x += 26; y = top + 50; }
       }
       // A picture Tink is as tall as its pictures at the Tink's width, plus its caption.
       const words = t.text.replace(/\[\[file:[^\][]*\]\]/g, "").trim();

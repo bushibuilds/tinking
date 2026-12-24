@@ -26386,6 +26386,10 @@ var MAX_TINKS = 36;
 var NEXT = /^\s*-{3,}\s*$/;
 var VALID_COLORS = new Set(CARD_COLORS);
 var VALID_LAYOUTS = /* @__PURE__ */ new Set(["auto", "flow", "grid", "layers", "hub", "timeline"]);
+var VALID_LINES = /* @__PURE__ */ new Set(["solid", "dashed", "dotted", "none"]);
+var VALID_WEIGHTS = /* @__PURE__ */ new Set(["thin", "medium", "thick"]);
+var VALID_CORNERS = /* @__PURE__ */ new Set(["rounded", "square"]);
+var VALID_FILLS = /* @__PURE__ */ new Set(["off", "soft"]);
 var cleanColor = (v2) => {
   const c = v2?.trim().toLowerCase();
   return c && VALID_COLORS.has(c) ? c : void 0;
@@ -26397,9 +26401,13 @@ function takeMetaBracket(s) {
   let color;
   let hero = false;
   let layout;
+  let border;
+  const setB = (k2, v2) => {
+    (border ??= {})[k2] = v2;
+  };
   const rest = s.replace(/\[([^\]]+)\]/g, (full, inner) => {
     let matched = false;
-    for (const m2 of inner.matchAll(/\b(id|color|role|layout)\s*[=:]\s*([A-Za-z0-9_-]+)/gi)) {
+    for (const m2 of inner.matchAll(/\b(id|color|role|layout|line|weight|corners|fill)\s*[=:]\s*([A-Za-z0-9_-]+)/gi)) {
       const k2 = m2[1].toLowerCase();
       const v2 = m2[2].toLowerCase();
       if (k2 === "id") {
@@ -26417,18 +26425,30 @@ function takeMetaBracket(s) {
       } else if (k2 === "layout" && VALID_LAYOUTS.has(v2)) {
         layout = v2;
         matched = true;
+      } else if (k2 === "line" && VALID_LINES.has(v2)) {
+        setB("line", v2);
+        matched = true;
+      } else if (k2 === "weight" && VALID_WEIGHTS.has(v2)) {
+        setB("weight", v2);
+        matched = true;
+      } else if (k2 === "corners" && VALID_CORNERS.has(v2)) {
+        setB("corners", v2);
+        matched = true;
+      } else if (k2 === "fill" && VALID_FILLS.has(v2)) {
+        setB("fill", v2);
+        matched = true;
       }
     }
     return matched ? "" : full;
   }).replace(/\s+/g, " ").trim();
-  return { rest, ...alias ? { alias } : {}, ...color ? { color } : {}, ...hero ? { hero } : {}, ...layout ? { layout } : {} };
+  return { rest, ...alias ? { alias } : {}, ...color ? { color } : {}, ...hero ? { hero } : {}, ...layout ? { layout } : {}, ...border ? { border } : {} };
 }
 function boxTitle(raw) {
   const n2 = /^={3,}/.exec(raw)?.[0].length;
   const rawTitle = n2 ? trimEnds(raw.slice(n2).trimEnd(), "=", false).trim() : "\n";
   if (/[\n\r\u2028\u2029]/.test(rawTitle)) return void 0;
-  const { rest, color } = takeMetaBracket(rawTitle);
-  return { title: rest, ...color ? { color } : {} };
+  const { rest, color, border } = takeMetaBracket(rawTitle);
+  return { title: rest, ...color ? { color } : {}, ...border ? { border } : {} };
 }
 var SIDES = { "right of": "right", "left of": "left", below: "below", under: "below", above: "above", over: "above" };
 var QUESTION = "question";
@@ -26436,6 +26456,7 @@ function parseAnswer(reply, known = () => false) {
   const tinks = [];
   let box = null;
   let boxColor;
+  let boxBorder;
   let text = [];
   let lines = [];
   let place;
@@ -26462,6 +26483,7 @@ ${body.slice(nl + 1)}`).trim();
           text: body,
           box,
           ...boxColor ? { boxColor } : {},
+          ...boxBorder ? { boxBorder } : {},
           ...alias ? { alias } : {},
           ...color ? { color } : {},
           ...hero ? { hero } : {},
@@ -26495,6 +26517,7 @@ ${body.slice(nl + 1)}`).trim();
         close();
         box = b.title || null;
         boxColor = b.color;
+        boxBorder = b.border;
         continue;
       }
     }
@@ -26687,10 +26710,13 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
       if (it.t.box) {
         let g = groupMap.get(it.t.box);
         if (!g) {
-          g = { title: it.t.box, color: it.t.boxColor, items: [] };
+          g = { title: it.t.box, color: it.t.boxColor, border: it.t.boxBorder, items: [] };
           groupMap.set(it.t.box, g);
           groupOrder.push(it.t.box);
-        } else if (!g.color && it.t.boxColor) g.color = it.t.boxColor;
+        } else {
+          if (!g.color && it.t.boxColor) g.color = it.t.boxColor;
+          if (!g.border && it.t.boxBorder) g.border = it.t.boxBorder;
+        }
         g.items.push(it);
       } else {
         freeItems.push(it);
@@ -26776,7 +26802,7 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
     };
     const emitBox = (lb, bx, by) => {
       const bid = `box_${randomUUID().slice(0, 8)}`;
-      boxes.push({ id: bid, title: lb.title, ...lb.color ? { color: lb.color } : {}, x: Math.round(bx), y: Math.round(by), w: Math.round(lb.bw), h: Math.round(lb.bh), author });
+      boxes.push({ id: bid, title: lb.title, ...lb.color ? { color: lb.color } : {}, ...lb.border ? { border: lb.border } : {}, x: Math.round(bx), y: Math.round(by), w: Math.round(lb.bw), h: Math.round(lb.bh), author });
       for (const { it, rx, ry } of lb.rel) emitCard(it, bx + rx, by + ry, bid);
     };
     const startX = x;
@@ -26872,7 +26898,7 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
         openBoxId = null;
         if (wantBox) {
           openBoxId = `box_${randomUUID().slice(0, 8)}`;
-          boxes.push({ id: openBoxId, title: wantBox, ...t.boxColor ? { color: t.boxColor } : {}, x, y: top, author });
+          boxes.push({ id: openBoxId, title: wantBox, ...t.boxColor ? { color: t.boxColor } : {}, ...t.boxBorder ? { border: t.boxBorder } : {}, x, y: top, author });
           x += 26;
           y = top + 50;
         }
@@ -34366,7 +34392,7 @@ ${tagBlocks.join("\n\n")}
             if (orientation) parts.push(orientation);
             if (fieldToolsNote) parts.push(fieldToolsNote);
             parts.push(
-              '[Creating Visual Fields, Diagrams & New Thoughts]\n- To add Tinks to THIS Thought when asked: wrap them in <tinks>...</tinks> (separate cards with --- on its own line).\n- For ANY visual map, diagram, roadmap, mind map, matrix, or knowledge board: NEVER output a raw ```mermaid code block \u2014 Tinking IS a spatial canvas! Compose it natively:\n  \u2022 Pick a spatial layout on line 1 when helpful: `[layout=grid]` (balanced 2x2 / 3x2 grid \u2014 best for 4+ topics, comparisons, study boards), `[layout=flow]` (left-to-right stages/pipelines), `[layout=layers]` (horizontal swimlanes stacked top-to-bottom), `[layout=hub]` (central hero card with topic Boxes radiating around it \u2014 best for mind maps), or `[layout=timeline]` (horizontal milestone spine).\n  \u2022 Optionally open with a centerpiece overview card: `[role=hero color=sky] **Field Title**` + 1\u20132 line summary.\n  \u2022 Group into 2\u20136 cohesive Boxes: `=== Box Title [color=sky|lavender|sage|peach|butter]` with 2\u20135 scannable cards each (`[id=short_id color=...] **Card Title**` + 1\u20132 punchy lines, never walls of text).\n  \u2022 Wire only meaningful relationships with short verb labels (`-> other_id: label` or `<- other_id: label`); avoid wiring every card to every other card.\n- To create a BRAND-NEW Thought (Field) outside this one: wrap its Tinks in <new-field title="Title Here">...</new-field> (same layout, hero, ===, [id= color=], ---, and -> wire format).\n- To add Tinks to ANOTHER existing Thought: wrap them in <to-field field="f-xxxxx">...</to-field> (optional handle="@name").'
+              '[Creating Visual Fields, Diagrams & New Thoughts]\n- To add Tinks to THIS Thought when asked: wrap them in <tinks>...</tinks> (separate cards with --- on its own line).\n- To create a BRAND-NEW Thought: wrap its Tinks in <new-field title="Title Here" backdrop="#0b1020">...</new-field> (backdrop is optional: any #rrggbb hex or preset). To append to another Thought: <to-field field="f-xxxxx">...</to-field>.\n- NEVER output raw ```mermaid code blocks \u2014 Tinking IS a spatial creative canvas! Use its full visual & interactive palette:\n  \u2022 Spatial layouts (put on line 1): `[layout=hub]` (central hero card with radiating Boxes \u2014 ideal for concept/product overviews & mind maps), `[layout=grid]` (balanced 2x2 / 3x2 board), `[layout=flow]` (left-to-right pipelines), `[layout=layers]` (horizontal swimlanes stacked top-to-bottom), or `[layout=timeline]` (horizontal milestone spine).\n  \u2022 Cover / Centerpiece: open with `[role=hero color=sky] **Title**` + crisp 1\u20132 line thesis (automatically becomes the Thought Anchor cover).\n  \u2022 Editorial Boxes: `=== Box Title [color=sky|lavender|sage|peach|butter line=solid|dashed|dotted fill=soft weight=medium corners=square]` \u2014 use `fill=soft` for key focal zones and `line=dashed` for open questions/blockers. Let the Box carry the section color; use card `[color=...]` selectively for callouts/focal points rather than painting every card the same color as its Box.\n  \u2022 Bespoke `<svg>` Visuals: you can embed clean inline `<svg viewBox="0 0 360 220">...</svg>` diagrams, concentric rings, charts, or visual emblems directly inside a Tink (with a short caption) to make the Field visually unforgettable.\n  \u2022 Living Primitives: use interactive `- [ ]` checklists for blockers/action items, Markdown tables for comparisons/tiers/metrics, live `/data` + `/compute` Tinks for numbers, and `@ w 440` for wider visual/table cards.\n  \u2022 Storytelling Wires: use `[id=short_id]` on cards and `-> other_id: verb` (or `<- other_id: verb`) to connect concepts *across* Boxes so the spatial narrative flows clearly.'
             );
             if (parsed.body.trim()) {
               parts.push(`[System / Topic Framing]
@@ -48971,10 +48997,11 @@ function addsOf(before, after, storeDir) {
       w: c.w,
       h: c.h,
       color: c.color,
-      boxId: c.boxId
+      boxId: c.boxId,
+      ...c.meta?.role === "hero" ? { role: "hero" } : {}
     };
   });
-  const boxes = after.boxes.filter((b) => !had.has(b.id)).slice(0, RUNNER_LIMITS.adds).map((b) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color }));
+  const boxes = after.boxes.filter((b) => !had.has(b.id)).slice(0, RUNNER_LIMITS.adds).map((b) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color, ...b.border ? { border: b.border } : {} }));
   const wires = after.wires.filter((w2) => !had.has(w2.id)).slice(0, RUNNER_LIMITS.adds).map((w2) => ({ id: w2.id, fromId: w2.fromId, toId: w2.toId, kind: w2.kind, label: w2.label }));
   return { cards, boxes, wires };
 }
@@ -49445,39 +49472,67 @@ ${chunk}`;
     ws.onclose = gone;
     ws.onerror = gone;
   }
-  function parseExternalBlocks(body) {
-    const parsed = parseAnswer(body);
-    const boxes = [];
-    const seenBoxes = /* @__PURE__ */ new Set();
-    const cards = [];
-    const aliasToId = /* @__PURE__ */ new Map();
-    const ids = [];
-    for (const t of parsed) {
-      const id = `card_${randomBytes3(4).toString("hex")}`;
-      ids.push(id);
-      if (t.alias) aliasToId.set(t.alias, id);
-      if (t.box && !seenBoxes.has(t.box.toLowerCase())) {
-        seenBoxes.add(t.box.toLowerCase());
-        boxes.push({ title: t.box, ...t.boxColor ? { color: t.boxColor } : {} });
-      }
-      cards.push({
-        id,
-        text: t.text,
-        ...t.box ? { boxTitle: t.box } : {},
-        ...t.color ? { color: t.color } : {}
-      });
-    }
-    const wires = [];
-    parsed.forEach((t, k2) => {
-      const me = ids[k2];
-      for (const l of t.lines) {
-        const other = /^\d+$/.test(l.ref) ? ids[+l.ref - 1] : aliasToId.get(l.ref.toLowerCase());
-        if (!other || other === me) continue;
-        const [fromId, toId] = l.into ? [other, me] : [me, other];
-        wires.push({ fromId, toId, kind: "context", ...l.label ? { label: l.label } : {} });
-      }
+  function parseExternalBlocks(body, author) {
+    let backdrop;
+    const cleanedBody = body.replace(/^\s*\[backdrop\s*[=:]\s*([^\]]+)\]\s*$/gim, (_m, v2) => {
+      if (!backdrop) backdrop = v2.trim().slice(0, 40);
+      return "";
     });
-    return { boxes, cards, wires };
+    const safeBody = takeDrawings(cleanedBody, (svg) => svg.length <= 10500 ? safeDrawing(svg) : null);
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const virtualAsker = {
+      id: "card_virtual_asker",
+      text: "/chat",
+      x: 80,
+      y: 80,
+      w: 0,
+      h: 0,
+      boxId: null,
+      author: "user",
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    const virtualDoc = {
+      name: "_new",
+      version: 1,
+      cards: [virtualAsker],
+      boxes: [],
+      wires: [],
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    const ops = answerOps(virtualDoc, virtualAsker, safeBody, author, void 0, [], {}, { dissolve: true });
+    if (ops && ((ops.cards?.length ?? 0) > 0 || (ops.boxes?.length ?? 0) > 0)) {
+      const boxes = (ops.boxes ?? []).map((b) => ({
+        id: b.id,
+        title: b.title ?? "Box",
+        ...b.color ? { color: b.color } : {},
+        ...b.border ? { border: b.border } : {},
+        ...typeof b.x === "number" ? { x: b.x } : {},
+        ...typeof b.y === "number" ? { y: b.y } : {},
+        ...typeof b.w === "number" ? { w: b.w } : {},
+        ...typeof b.h === "number" ? { h: b.h } : {}
+      }));
+      const cards = (ops.cards ?? []).map((c) => ({
+        id: c.id,
+        text: c.text ?? "",
+        ...c.boxId ? { boxId: c.boxId } : {},
+        ...c.color ? { color: c.color } : {},
+        ...c.meta?.role === "hero" ? { role: "hero" } : {},
+        ...typeof c.x === "number" ? { x: c.x } : {},
+        ...typeof c.y === "number" ? { y: c.y } : {},
+        ...typeof c.w === "number" ? { w: c.w } : {}
+      }));
+      const wires = (ops.wires ?? []).filter((w2) => w2.fromId !== virtualAsker.id && w2.toId !== virtualAsker.id).map((w2) => ({
+        fromId: w2.fromId,
+        toId: w2.toId,
+        kind: w2.kind || "context",
+        ...w2.label ? { label: w2.label } : {}
+      }));
+      const hero = cards.find((c) => c.role === "hero") ?? cards[0];
+      return { boxes, cards, wires, ...hero?.id ? { anchor: hero.id } : {}, ...backdrop ? { backdrop } : {}, autoLayout: false };
+    }
+    return { boxes: [], cards: [], wires: [], ...backdrop ? { backdrop } : {}, autoLayout: true };
   }
   async function applyExternalFieldBlocks(reply, cl, f3, author) {
     const notes = [];
@@ -49485,13 +49540,24 @@ ${chunk}`;
     for (const m2 of reply.matchAll(nfRe)) {
       const attrs = m2[1] || "";
       const titleMatch = attrs.match(/title=["']([^"']{1,120})["']/i);
+      const backdropAttr = attrs.match(/backdrop=["']([^"']{1,40})["']/i)?.[1]?.trim();
       const title = (titleMatch?.[1] || "Untitled").trim();
-      const { boxes, cards, wires } = parseExternalBlocks(m2[2] || "");
+      const { boxes, cards, wires, anchor, backdrop, autoLayout } = parseExternalBlocks(m2[2] || "", author);
+      const effBackdrop = backdropAttr || backdrop;
       try {
         const res = await fetch(`${cl.api}/api/runner/create-field`, {
           method: "POST",
           headers: { ...auth2(f3), "content-type": "application/json" },
-          body: JSON.stringify({ title, boxes, cards, wires, author }),
+          body: JSON.stringify({
+            title,
+            boxes,
+            cards,
+            wires,
+            autoLayout,
+            ...anchor ? { anchor } : {},
+            ...effBackdrop ? { backdrop: effBackdrop } : {},
+            author
+          }),
           signal: AbortSignal.timeout(15e3)
         });
         const data = await res.json().catch(() => null);
@@ -49511,7 +49577,7 @@ ${chunk}`;
       const handleMatch = attrs.match(/handle=["']@?([a-z0-9_-]{1,40})["']/i);
       const fieldId = fieldMatch?.[1] || "";
       if (!fieldId) continue;
-      const { boxes, cards, wires } = parseExternalBlocks(m2[2] || "");
+      const { boxes, cards, wires } = parseExternalBlocks(m2[2] || "", author);
       if (cards.length === 0 && boxes.length === 0) continue;
       try {
         const res = await fetch(`${cl.api}/api/runner/add-to-field`, {

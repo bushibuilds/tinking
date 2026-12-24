@@ -36,7 +36,7 @@ import { DispatchSupervisor } from "../engine/supervisor.js";
 import { parseCard } from "../engine/parser.js";
 import { computeCardTrust } from "../engine/hash.js";
 import { isTriggerDue } from "../engine/trigger.js";
-import { parseAnswer, safeDrawing } from "../engine/answer.js";
+import { answerOps, safeDrawing, takeDrawings } from "../engine/answer.js";
 import { sha256 } from "../engine/hash.js";
 import { decideRun, FIELD_ID_RE, fieldKey, RUNNER_HARNESSES, shellInputOf, textBase, trustShown, type RunnerKind, type RunnerPendingInfo, type RunnerTrust, type RunnerYesList } from "../engine/runner-gate.js";
 import { getHarnessAdapter, getHarnessCatalog, resolveSafeWorkspaceCwd, type HarnessToolEvent } from "../engine/harnesses.js";
@@ -536,9 +536,10 @@ export function addsOf(before: FieldDocument, after: FieldDocument, storeDir?: s
       id: c.id,
       text,
       x: c.x, y: c.y, w: c.w, h: c.h, color: c.color, boxId: c.boxId,
+      ...(c.meta?.role === "hero" ? { role: "hero" as const } : {}),
     };
   });
-  const boxes = after.boxes.filter((b) => !had.has(b.id)).slice(0, RUNNER_LIMITS.adds).map((b) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color }));
+  const boxes = after.boxes.filter((b) => !had.has(b.id)).slice(0, RUNNER_LIMITS.adds).map((b) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color, ...(b.border ? { border: b.border } : {}) }));
   const wires = after.wires.filter((w) => !had.has(w.id)).slice(0, RUNNER_LIMITS.adds).map((w) => ({ id: w.id, fromId: w.fromId, toId: w.toId, kind: w.kind, label: w.label }));
   return { cards, boxes, wires };
 }
@@ -1097,43 +1098,76 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     ws.onerror = gone;
   }
 
-  function parseExternalBlocks(body: string): {
-    boxes: Array<{ title: string; color?: string }>;
-    cards: Array<{ id?: string; text: string; boxTitle?: string; color?: string }>;
+  function parseExternalBlocks(body: string, author: string): {
+    boxes: Array<{ id?: string; title: string; color?: string; border?: unknown; x?: number; y?: number; w?: number; h?: number }>;
+    cards: Array<{ id?: string; text: string; boxId?: string | null; boxTitle?: string; color?: string; role?: "hero"; x?: number; y?: number; w?: number }>;
     wires: Array<{ fromId: string; toId: string; kind: string; label?: string }>;
+    anchor?: string;
+    backdrop?: string;
+    autoLayout: boolean;
   } {
-    const parsed = parseAnswer(body);
-    const boxes: Array<{ title: string; color?: string }> = [];
-    const seenBoxes = new Set<string>();
-    const cards: Array<{ id: string; text: string; boxTitle?: string; color?: string }> = [];
-    const aliasToId = new Map<string, string>();
-    const ids: string[] = [];
-    for (const t of parsed) {
-      const id = `card_${randomBytes(4).toString("hex")}`;
-      ids.push(id);
-      if (t.alias) aliasToId.set(t.alias, id);
-      if (t.box && !seenBoxes.has(t.box.toLowerCase())) {
-        seenBoxes.add(t.box.toLowerCase());
-        boxes.push({ title: t.box, ...(t.boxColor ? { color: t.boxColor } : {}) });
-      }
-      cards.push({
-        id,
-        text: t.text,
-        ...(t.box ? { boxTitle: t.box } : {}),
-        ...(t.color ? { color: t.color } : {}),
-      });
-    }
-    const wires: Array<{ fromId: string; toId: string; kind: string; label?: string }> = [];
-    parsed.forEach((t, k) => {
-      const me = ids[k]!;
-      for (const l of t.lines) {
-        const other = /^\d+$/.test(l.ref) ? ids[+l.ref - 1] : aliasToId.get(l.ref.toLowerCase());
-        if (!other || other === me) continue;
-        const [fromId, toId] = l.into ? [other, me] : [me, other];
-        wires.push({ fromId, toId, kind: "context", ...(l.label ? { label: l.label } : {}) });
-      }
+    let backdrop: string | undefined;
+    const cleanedBody = body.replace(/^\s*\[backdrop\s*[=:]\s*([^\]]+)\]\s*$/gim, (_m, v: string) => {
+      if (!backdrop) backdrop = v.trim().slice(0, 40);
+      return "";
     });
-    return { boxes, cards, wires };
+    const safeBody = takeDrawings(cleanedBody, (svg) => (svg.length <= 10_500 ? safeDrawing(svg) : null));
+    const nowIso = new Date().toISOString();
+    const virtualAsker: Card = {
+      id: "card_virtual_asker",
+      text: "/chat",
+      x: 80,
+      y: 80,
+      w: 0,
+      h: 0,
+      boxId: null,
+      author: "user",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const virtualDoc: FieldDocument = {
+      name: "_new",
+      version: 1,
+      cards: [virtualAsker],
+      boxes: [],
+      wires: [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const ops = answerOps(virtualDoc, virtualAsker, safeBody, author as Card["author"], undefined, [], {}, { dissolve: true });
+    if (ops && ((ops.cards?.length ?? 0) > 0 || (ops.boxes?.length ?? 0) > 0)) {
+      const boxes = (ops.boxes ?? []).map((b) => ({
+        id: b.id,
+        title: b.title ?? "Box",
+        ...(b.color ? { color: b.color } : {}),
+        ...(b.border ? { border: b.border } : {}),
+        ...(typeof b.x === "number" ? { x: b.x } : {}),
+        ...(typeof b.y === "number" ? { y: b.y } : {}),
+        ...(typeof b.w === "number" ? { w: b.w } : {}),
+        ...(typeof b.h === "number" ? { h: b.h } : {}),
+      }));
+      const cards = (ops.cards ?? []).map((c) => ({
+        id: c.id,
+        text: c.text ?? "",
+        ...(c.boxId ? { boxId: c.boxId } : {}),
+        ...(c.color ? { color: c.color } : {}),
+        ...(c.meta?.role === "hero" ? { role: "hero" as const } : {}),
+        ...(typeof c.x === "number" ? { x: c.x } : {}),
+        ...(typeof c.y === "number" ? { y: c.y } : {}),
+        ...(typeof c.w === "number" ? { w: c.w } : {}),
+      }));
+      const wires = (ops.wires ?? [])
+        .filter((w) => w.fromId !== virtualAsker.id && w.toId !== virtualAsker.id)
+        .map((w) => ({
+          fromId: w.fromId,
+          toId: w.toId,
+          kind: w.kind || "context",
+          ...(w.label ? { label: w.label } : {}),
+        }));
+      const hero = cards.find((c) => c.role === "hero") ?? cards[0];
+      return { boxes, cards, wires, ...(hero?.id ? { anchor: hero.id } : {}), ...(backdrop ? { backdrop } : {}), autoLayout: false };
+    }
+    return { boxes: [], cards: [], wires: [], ...(backdrop ? { backdrop } : {}), autoLayout: true };
   }
 
   async function applyExternalFieldBlocks(
@@ -1147,13 +1181,24 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     for (const m of reply.matchAll(nfRe)) {
       const attrs = m[1] || "";
       const titleMatch = attrs.match(/title=["']([^"']{1,120})["']/i);
+      const backdropAttr = attrs.match(/backdrop=["']([^"']{1,40})["']/i)?.[1]?.trim();
       const title = (titleMatch?.[1] || "Untitled").trim();
-      const { boxes, cards, wires } = parseExternalBlocks(m[2] || "");
+      const { boxes, cards, wires, anchor, backdrop, autoLayout } = parseExternalBlocks(m[2] || "", author);
+      const effBackdrop = backdropAttr || backdrop;
       try {
         const res = await fetch(`${cl.api}/api/runner/create-field`, {
           method: "POST",
           headers: { ...auth(f), "content-type": "application/json" },
-          body: JSON.stringify({ title, boxes, cards, wires, author }),
+          body: JSON.stringify({
+            title,
+            boxes,
+            cards,
+            wires,
+            autoLayout,
+            ...(anchor ? { anchor } : {}),
+            ...(effBackdrop ? { backdrop: effBackdrop } : {}),
+            author,
+          }),
           signal: AbortSignal.timeout(15_000),
         });
         const data = (await res.json().catch(() => null)) as { ok?: boolean; title?: string; url?: string; addedCount?: number; error?: string } | null;
@@ -1173,7 +1218,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       const handleMatch = attrs.match(/handle=["']@?([a-z0-9_-]{1,40})["']/i);
       const fieldId = fieldMatch?.[1] || "";
       if (!fieldId) continue;
-      const { boxes, cards, wires } = parseExternalBlocks(m[2] || "");
+      const { boxes, cards, wires } = parseExternalBlocks(m[2] || "", author);
       if (cards.length === 0 && boxes.length === 0) continue;
       try {
         const res = await fetch(`${cl.api}/api/runner/add-to-field`, {
