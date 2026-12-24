@@ -49,7 +49,7 @@ async function bundle(entry, out, { browserHost, platform = "node", site = brows
     outfile: path.join(tmp, out), logLevel: "error", plugins: browserHost ? [hostSwap] : [],
     // The examples run as the site's engine does; the MCP server and CLI as the app's (bin/), which is
     // built with __SITE__ false, so the replies shown are the ones an agent gets.
-    define: { __SITE__: site ? "true" : "false", __SITE_ABOUT__: '"/"' },
+    define: { __SITE__: site ? "true" : "false", __CLOUD__: "false", __SITE_ABOUT__: '"/"' },
     banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
   });
   return import(pathToFileURL(path.join(tmp, out)).href);
@@ -278,7 +278,7 @@ async function cliHelp() {
   const out = path.join(tmp, "cli.mjs");
   await esbuild.build({
     entryPoints: [path.join(root, "src/cli/index.ts")], bundle: true, format: "esm", platform: "node", target: ["node20"],
-    outfile: out, logLevel: "error", define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
+    outfile: out, logLevel: "error", define: { __SITE__: "false", __CLOUD__: "false", __SITE_ABOUT__: '"/"' },
     banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
   });
   return execFileSync(process.execPath, [out, "--help"], { encoding: "utf8", env: { ...process.env, TINKING_HOME: path.join(tmp, "cli-home") } }).trimEnd();
