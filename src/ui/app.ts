@@ -1764,7 +1764,8 @@ const renderHandlers: RenderHandlers = {
       .catch((e) => showToast(String(e)));
   },
   onChatFocus(card) {
-    enterFocusMode(card);
+    if (focusedCardId === card.id) exitFocusMode();
+    else enterFocusMode(card);
   },
   onChatDraftChange(cardId, draft) {
     if (draft) chatDrafts.set(cardId, draft);
