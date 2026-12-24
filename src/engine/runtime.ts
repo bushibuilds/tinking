@@ -2301,20 +2301,24 @@ export function compileSubgraph(
   }
 
   if (omitted > 0) {
-    const byBox = new Map<string, string[]>();
-    for (const oc of omittedCards) {
-      const k = oc.box || "(Ungrouped)";
-      const arr = byBox.get(k) ?? [];
-      arr.push(oc.title.replace(/\s+/g, " ").slice(0, 90));
-      byBox.set(k, arr);
+    if (__SITE__) {
+      sections.push(`${omitted} more ${omitted === 1 ? "card" : "cards"} not shown.`);
+    } else {
+      const byBox = new Map<string, string[]>();
+      for (const oc of omittedCards) {
+        const k = oc.box || "(Ungrouped)";
+        const arr = byBox.get(k) ?? [];
+        arr.push(oc.title.replace(/\s+/g, " ").slice(0, 90));
+        byBox.set(k, arr);
+      }
+      const indexLines: string[] = [];
+      for (const [bName, titles] of byBox) {
+        indexLines.push(`- **${headerText(bName)}** (${titles.length}): ${titles.slice(0, 12).map((t) => headerText(t)).join(" · ")}${titles.length > 12 ? ` · … (+${titles.length - 12} more)` : ""}`);
+      }
+      sections.push(
+        `${omitted} more ${omitted === 1 ? "card" : "cards"} omitted from inline prompt (index below). If \`field-context.md\` exists in your working directory, it contains the complete text of every card on this Field — use your file search/read tools to inspect any omitted cards before answering.\n${indexLines.join("\n")}`,
+      );
     }
-    const indexLines: string[] = [];
-    for (const [bName, titles] of byBox) {
-      indexLines.push(`- **${headerText(bName)}** (${titles.length}): ${titles.slice(0, 12).map((t) => headerText(t)).join(" · ")}${titles.length > 12 ? ` · … (+${titles.length - 12} more)` : ""}`);
-    }
-    sections.push(
-      `${omitted} more ${omitted === 1 ? "card" : "cards"} omitted from inline prompt (index below). If \`field-context.md\` exists in your working directory, it contains the complete text of every card on this Field — use your file search/read tools to inspect any omitted cards before answering.\n${indexLines.join("\n")}`,
-    );
   }
 
   // Where the cards it reads are, so its answer can be arranged among them (answer.ts, the @ mark).

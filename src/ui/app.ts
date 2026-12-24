@@ -1483,8 +1483,10 @@ const renderHandlers: RenderHandlers = {
       .catch((e) => showToast(String(e)));
   },
   onRunCard(cardId: string) {
-    // A cloud Field's owner asks the owner's computer (its runner); anyone else is shown how to install.
-    if (__SITE__ && needsComputer(cardId) && !(LIVE && !isMember())) return openInstallDialog();
+    // A cloud Field's owner asks the owner's computer (its runner); a member with their own computer can run /chat too.
+    const card = spatialIndex.cardById.get(cardId);
+    const memberChatRun = Boolean(__SITE__ && LIVE && liveInfo.role === "member" && liveInfo.myRunner && card && snapshot.parsed[cardId]?.kind === "chat");
+    if (__SITE__ && needsComputer(cardId) && !(LIVE && (!isMember() || memberChatRun))) return openInstallDialog();
     void transport
       .sync({ action: "run_card", field: currentField, cardId })
       .catch((e) => showToast(String(e)));
@@ -1541,7 +1543,7 @@ const renderHandlers: RenderHandlers = {
     const effAiMode: "auto" | "mention" = opts?.chatAiMode ?? card.meta?.chatAiMode ?? "auto";
     const mentionAi = /(?:^|\s)@ai\b/i.test(clean);
     const isMemberOwnChat = Boolean(__SITE__ && LIVE && liveInfo.role === "member" && liveInfo.me && card.author === `agent:${liveInfo.me}`);
-    const runnerOnline = !__SITE__ || Boolean(isMemberOwnChat ? liveInfo.myRunner : liveInfo.runner);
+    const runnerOnline = !__SITE__ || Boolean(liveInfo.role === "member" ? (liveInfo.myRunner || liveInfo.runner) : liveInfo.runner);
     const canAskAi = !__SITE__ || (Boolean(LIVE) && liveInfo.role !== "collab");
     const wantAi =
       canAskAi &&

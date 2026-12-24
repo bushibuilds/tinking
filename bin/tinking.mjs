@@ -29030,21 +29030,25 @@ ${blocks.join("\n\n")}`
     );
   }
   if (omitted > 0) {
-    const byBox = /* @__PURE__ */ new Map();
-    for (const oc of omittedCards) {
-      const k2 = oc.box || "(Ungrouped)";
-      const arr = byBox.get(k2) ?? [];
-      arr.push(oc.title.replace(/\s+/g, " ").slice(0, 90));
-      byBox.set(k2, arr);
-    }
-    const indexLines = [];
-    for (const [bName, titles] of byBox) {
-      indexLines.push(`- **${headerText(bName)}** (${titles.length}): ${titles.slice(0, 12).map((t) => headerText(t)).join(" \xB7 ")}${titles.length > 12 ? ` \xB7 \u2026 (+${titles.length - 12} more)` : ""}`);
-    }
-    sections.push(
-      `${omitted} more ${omitted === 1 ? "card" : "cards"} omitted from inline prompt (index below). If \`field-context.md\` exists in your working directory, it contains the complete text of every card on this Field \u2014 use your file search/read tools to inspect any omitted cards before answering.
+    if (false) {
+      sections.push(`${omitted} more ${omitted === 1 ? "card" : "cards"} not shown.`);
+    } else {
+      const byBox = /* @__PURE__ */ new Map();
+      for (const oc of omittedCards) {
+        const k2 = oc.box || "(Ungrouped)";
+        const arr = byBox.get(k2) ?? [];
+        arr.push(oc.title.replace(/\s+/g, " ").slice(0, 90));
+        byBox.set(k2, arr);
+      }
+      const indexLines = [];
+      for (const [bName, titles] of byBox) {
+        indexLines.push(`- **${headerText(bName)}** (${titles.length}): ${titles.slice(0, 12).map((t) => headerText(t)).join(" \xB7 ")}${titles.length > 12 ? ` \xB7 \u2026 (+${titles.length - 12} more)` : ""}`);
+      }
+      sections.push(
+        `${omitted} more ${omitted === 1 ? "card" : "cards"} omitted from inline prompt (index below). If \`field-context.md\` exists in your working directory, it contains the complete text of every card on this Field \u2014 use your file search/read tools to inspect any omitted cards before answering.
 ${indexLines.join("\n")}`
-    );
+      );
+    }
   }
   if (!opts.localPrompt) {
     const layout = layoutSection(doc, card, [...trustedContext, ...untrustedNotes].filter((e) => !e.outputOnly).map((e) => e.sourceId));
@@ -47907,7 +47911,8 @@ function decideRun(input) {
   const card = Array.isArray(doc.cards) ? doc.cards.find((c) => c && c.id === request.tinkId) : void 0;
   if (!card || typeof card.text !== "string") return { verdict: "refuse", reason: GATE_SAY.noTink };
   const parsed = parseCard(card.text);
-  const isMemberOwnChat = isSharedField && parsed.kind === "chat" && card.author === `agent:${accountHandle}`;
+  const lastChatMsg = Array.isArray(card.meta?.chatMessages) && card.meta.chatMessages.length ? card.meta.chatMessages[card.meta.chatMessages.length - 1] : null;
+  const isMemberOwnChat = isSharedField && parsed.kind === "chat" && (card.author === `agent:${accountHandle}` || lastChatMsg?.role === "user" && lastChatMsg.author === accountHandle);
   if (isSharedField && !isMemberOwnChat) return { verdict: "refuse", reason: GATE_SAY.notMine };
   if (parsed.kind === "chat") {
     const msgs = card.meta?.chatMessages;

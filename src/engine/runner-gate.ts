@@ -270,8 +270,15 @@ export function decideRun(input: {
   const card = Array.isArray(doc.cards) ? doc.cards.find((c) => c && c.id === request.tinkId) : undefined;
   if (!card || typeof card.text !== "string") return { verdict: "refuse", reason: GATE_SAY.noTink };
   const parsed = parseCard(card.text);
-  // On someone else's shared Field, this computer ONLY ever runs the account's own /chat card (never /sh or owner cards).
-  const isMemberOwnChat = isSharedField && parsed.kind === "chat" && card.author === `agent:${accountHandle}`;
+  // On someone else's shared Field, this computer ONLY ever runs a /chat card authored by this account
+  // or whose latest user message was sent by this account (always fenced read-only).
+  const lastChatMsg = Array.isArray(card.meta?.chatMessages) && card.meta.chatMessages.length
+    ? card.meta.chatMessages[card.meta.chatMessages.length - 1]
+    : null;
+  const isMemberOwnChat =
+    isSharedField &&
+    parsed.kind === "chat" &&
+    (card.author === `agent:${accountHandle}` || (lastChatMsg?.role === "user" && lastChatMsg.author === accountHandle));
   if (isSharedField && !isMemberOwnChat) return { verdict: "refuse", reason: GATE_SAY.notMine };
   if (parsed.kind === "chat") {
     const msgs = card.meta?.chatMessages;

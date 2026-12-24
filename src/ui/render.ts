@@ -3924,7 +3924,7 @@ function renderChatCard(
   });
   controls.appendChild(focusBtn);
 
-  const needsComputer = __SITE__ && Boolean(state.needsInstall) && !isProposal;
+  const needsComputer = __SITE__ && Boolean(state.needsInstall) && !isProposal && !(liveInfo.role === "member" && liveInfo.myRunner);
   if (needsComputer) head.appendChild(needsInstallStamp(card.id));
   head.appendChild(controls);
   el.appendChild(head);
@@ -4064,7 +4064,7 @@ function renderChatCard(
   } else if (card.status === "queued" || card.status === "running" || liveRun) {
     const think = document.createElement("div");
     think.className = "chat-thinking";
-    const effRunner = isMemberOwnChat ? liveInfo.myRunner : liveInfo.runner;
+    const effRunner = liveInfo.role === "member" ? (liveInfo.myRunner || liveInfo.runner) : liveInfo.runner;
     const ownerOffline = __SITE__ && LIVE && liveRun?.s === "asked" && !effRunner;
     const labelText =
       liveRun?.s === "waiting"
