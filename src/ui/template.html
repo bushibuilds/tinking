@@ -188,10 +188,10 @@ button.btn:disabled{opacity:0.48;cursor:default}
 /* Nor does anything in it move by itself there: a transform or opacity that animates is a sheet too, and lifts the board into one. */
 #canvas-viewport.flat #world *{animation:none!important;transition:none!important}
 #card-layer{z-index:15}
-/* Lines are sleek and architectural; labels appear on hover or selection, and hovering a Tink spotlights its lines. */
-#wire-layer .wire-path{fill:none;stroke-width:2.75;stroke-linecap:round;opacity:0.78;pointer-events:none;transition:opacity 0.14s ease,stroke-width 0.14s ease}
-#wire-layer .wire-group:hover .wire-path,#wire-layer .wire-group.selected .wire-path,#wire-layer .wire-group.is-linked .wire-path{stroke-width:4.5;opacity:1}
-#wire-layer.has-focus .wire-group:not(.is-linked):not(.selected):not(:hover){opacity:0.15}
+/* Lines are sleek and architectural; labels appear on hover or selection, and selecting a Tink spotlights its lines. */
+#wire-layer .wire-path{fill:none;stroke-width:2.75;stroke-linecap:round;opacity:0.78;pointer-events:none}
+#wire-layer .wire-group:hover .wire-path,#wire-layer .wire-group.selected .wire-path,#wire-layer .wire-group.is-linked .wire-path{stroke-width:4.25;opacity:1}
+#wire-layer.has-focus .wire-group:not(.is-linked):not(.selected):not(:hover){opacity:0.22}
 /* The colour of a line, worn by the things it joins. */
 #wire-ends{position:absolute;top:0;left:0;z-index:21;pointer-events:none}
 .wire-end{position:absolute;width:7px;height:7px;margin:-4px 0 0 -4px;border-radius:50%;border:1px solid var(--border-strong)}

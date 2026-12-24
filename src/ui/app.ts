@@ -899,32 +899,12 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
-// A far line shows while the pointer is on either of its ends, and hovering a Tink spotlights its wired neighbors.
-let spotlightCardId = "";
-function spotlightWires(cardId: string): void {
-  if (cardId === spotlightCardId) return;
-  spotlightCardId = cardId;
-  const groups = wireLayer.querySelectorAll<SVGGElement>(".wire-group");
-  let any = false;
-  if (cardId) {
-    for (const g of groups) {
-      const hit = g.dataset.fromId === cardId || g.dataset.toId === cardId;
-      g.classList.toggle("is-linked", hit);
-      if (hit) any = true;
-    }
-  } else {
-    for (const g of groups) g.classList.remove("is-linked");
-  }
-  wireLayer.classList.toggle("has-focus", any);
-}
+// A far line shows while the pointer is on either of its ends.
 cardLayer.addEventListener("pointerover", (e) => {
   if (activeDrag) return;
-  const id = (e.target as HTMLElement).closest<HTMLElement>(".field-card")?.dataset.cardId ?? "";
-  spotlightWires(id);
-  if (peekFarLines(id)) renderAll();
+  if (peekFarLines((e.target as HTMLElement).closest<HTMLElement>(".field-card")?.dataset.cardId ?? "")) renderAll();
 });
 cardLayer.addEventListener("pointerleave", () => {
-  spotlightWires("");
   if (peekFarLines("")) renderAll();
 });
 

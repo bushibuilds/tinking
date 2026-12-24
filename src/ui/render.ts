@@ -1352,6 +1352,16 @@ export function updateIncidentWireDom(
     }
   }
   syncWireEnds(svg);
+
+  // Calmly spotlight connected wires only when a Tink is explicitly selected (never on stray hover or pan).
+  let anyLinked = false;
+  const hasCardSel = state.selectedCardIds.size > 0;
+  for (const { g } of mountedWires.values()) {
+    const hit = hasCardSel && (state.selectedCardIds.has(g.dataset.fromId || "") || state.selectedCardIds.has(g.dataset.toId || ""));
+    g.classList.toggle("is-linked", hit);
+    if (hit) anyLinked = true;
+  }
+  svg.classList.toggle("has-focus", anyLinked);
 }
 
 /** How much a shown label is enlarged (zoomed out, app.ts --bz); 1 for one not shown. */
@@ -1601,6 +1611,16 @@ export function renderWires(
     mountedWires.set(wire.id, { g, sig, ends: far === "h" ? undefined : endsOf(curve, isUnarmed ? "var(--warning)" : tintVar || meta.colorVar) });
   }
   syncWireEnds(svg);
+
+  // Calmly spotlight connected wires only when a Tink is explicitly selected (never on stray hover or pan).
+  let anyLinked = false;
+  const hasCardSel = state.selectedCardIds.size > 0;
+  for (const { g } of mountedWires.values()) {
+    const hit = hasCardSel && (state.selectedCardIds.has(g.dataset.fromId || "") || state.selectedCardIds.has(g.dataset.toId || ""));
+    g.classList.toggle("is-linked", hit);
+    if (hit) anyLinked = true;
+  }
+  svg.classList.toggle("has-focus", anyLinked);
 
   // Live draft wire preview
   if (state.draftWire) {
