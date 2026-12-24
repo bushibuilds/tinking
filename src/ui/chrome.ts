@@ -1773,7 +1773,34 @@ function wireSideChat(): void {
 export function registerChrome(): void {
   if (window.__tinkingChrome) return;
   const style = document.createElement("style");
-  style.textContent = CSS.replace(/\n/g, "");
+  const FS_CHAT_CSS = `
+body.fs #world{transform:none!important;inset:0;width:100%;height:100%;z-index:220}
+body.fs #card-layer{inset:0;width:100%;height:100%}
+body.fs #box-layer,body.fs #wire-layer,body.fs #ink-layer,body.fs #card-action-bar,body.fs #zoom-controls,body.fs #focus-banner,body.fs .field-card:not(.focused),body.fs .tk-side-btn,body.fs .resize-handle,body.fs .tk-bar{display:none!important}
+body.fs .kind-chat.focused{position:fixed!important;inset:0!important;transform:none!important;width:100%!important;height:100dvh!important;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:var(--bg-canvas)!important;z-index:225}
+body.fs .chat-card-header{padding:calc(10px + env(safe-area-inset-top)) 18px 10px;cursor:default;background:var(--bg-surface);border-bottom:1px solid var(--border-subtle)}
+body.fs .chat-title-btn{font-size:15.5px;max-width:min(520px,62vw)}
+body.fs .chat-settings-drawer{max-width:780px;width:100%;margin:0 auto;border-radius:0 0 12px 12px}
+body.fs .chat-transcript{width:100%;max-width:780px;margin:0 auto;padding:24px 20px 28px;gap:18px;-webkit-overflow-scrolling:touch}
+body.fs .chat-turn-assistant{max-width:100%;font-size:15px;line-height:1.68}
+body.fs .chat-turn-user{font-size:14.5px;padding:10px 15px;border-radius:18px 18px 4px 18px}
+body.fs .chat-composer{width:100%;max-width:780px;margin:0 auto;border-top:0;background:transparent;padding:8px 18px calc(14px + env(safe-area-inset-bottom))}
+body.fs .chat-composer-input{padding:11px 16px;border-radius:22px;font-size:15px;max-height:160px;box-shadow:0 2px 12px rgba(0,0,0,0.08)}
+body.fs .chat-send-btn,body.fs .chat-ai-btn{width:40px;height:40px;font-size:16px}
+body.fs .chat-icon-btn{width:34px;height:34px;font-size:15px}
+@media (max-width:719px){
+  body.fs .chat-card-header{padding:calc(8px + env(safe-area-inset-top)) 12px 8px;gap:6px}
+  body.fs .chat-title-btn{font-size:15px;max-width:52vw}
+  body.fs .chat-room-pill{max-width:118px;font-size:11px;padding:4px 8px}
+  body.fs .chat-transcript{padding:14px 12px 20px;gap:14px}
+  body.fs .chat-msg-row{max-width:92%}
+  body.fs .chat-turn-assistant{font-size:15px;line-height:1.62}
+  body.fs .chat-composer{padding:6px 10px calc(10px + env(safe-area-inset-bottom));gap:6px}
+  body.fs .chat-composer-input{font-size:16px;padding:10px 14px;border-radius:20px}
+  body.fs .chat-send-btn,body.fs .chat-ai-btn{width:40px;height:40px}
+  body.fs .chat-icon-btn{width:38px;height:38px;font-size:16px}
+}`;
+  style.textContent = (CSS + FS_CHAT_CSS).replace(/\n/g, "");
   document.head.append(style);
   window.__tinkingChrome = {
     setup(x) {

@@ -3915,9 +3915,9 @@ function renderChatCard(
   focusBtn.type = "button";
   focusBtn.className = "chat-icon-btn";
   focusBtn.dataset.action = "chat-focus";
-  focusBtn.setAttribute("aria-label", "Focus chat card");
-  focusBtn.title = "Expand chat (Esc×2 to exit)";
-  focusBtn.textContent = "⤢";
+  focusBtn.setAttribute("aria-label", isFocused ? "Exit" : "Expand");
+  focusBtn.title = isFocused ? "Exit (Esc)" : "Fullscreen";
+  focusBtn.textContent = isFocused ? "✕" : "⤢";
   focusBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     handlers.onChatFocus(card);
