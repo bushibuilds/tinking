@@ -19990,6 +19990,22 @@ function editDistance2(a, b) {
 
 // src/engine/trigger.ts
 var MIN_INTERVAL_MS = 3e4;
+function parseDurationMs(raw) {
+  const s = raw.trim();
+  if (!s) return null;
+  const plain = s.match(/^(\d+)$/);
+  if (plain) {
+    const ms2 = Number(plain[1]);
+    return Number.isFinite(ms2) && ms2 > 0 ? ms2 : null;
+  }
+  const m2 = s.match(/^(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$/i);
+  if (!m2) return null;
+  const n2 = Number(m2[1]);
+  const u2 = m2[2].toLowerCase();
+  const mult = u2 === "ms" ? 1 : u2.startsWith("s") ? 1e3 : u2.startsWith("m") ? 6e4 : u2.startsWith("h") ? 36e5 : 864e5;
+  const ms = Math.round(n2 * mult);
+  return Number.isFinite(ms) && ms > 0 ? ms : null;
+}
 function parseClock(s) {
   const m2 = s.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i);
   if (!m2) return null;
@@ -20130,9 +20146,10 @@ function parseTriggerSpec(firstLine) {
     error: `Unrecognized schedule "${rest}". Try /every 15m, /every day at 09:00, /every mon at 08:30, or /cron 0 9 * * 1-5.`
   };
 }
-function nextTriggerAt(spec, afterMs) {
+function nextTriggerAt(spec, afterMs, opts) {
   if (false) return null;
-  if (spec.error || spec.paused) return null;
+  if (spec.error) return null;
+  if (spec.paused && !opts?.ignorePaused) return null;
   if (spec.kind === "interval" && spec.intervalMs) {
     return afterMs + spec.intervalMs;
   }
@@ -20238,11 +20255,12 @@ function extractTitle(firstLine) {
 }
 function parseAgentSpecAttrs(rawBracket) {
   const rawAttrs = {};
-  const attrRegex = /[\s,[]([a-zA-Z_][a-zA-Z0-9_-]*)\s*[=:]\s*(?:"([^"]*)"|'([^']*)'|([^\s,\]]+))/g;
+  const attrRegex = /[\s,[]([a-zA-Z_][a-zA-Z0-9_-]*)\s*[=:]\s*(?:"([^"]*)"|'([^']*)'|([^\s\]]+))/g;
   let m2;
   while ((m2 = attrRegex.exec(rawBracket)) !== null) {
     const key = m2[1].toLowerCase();
-    const val = (m2[2] ?? m2[3] ?? m2[4] ?? "").trim();
+    const rawVal = (m2[2] ?? m2[3] ?? m2[4] ?? "").trim();
+    const val = m2[4] !== void 0 ? rawVal.replace(/,+$/, "") : rawVal;
     if (key && val) {
       rawAttrs[key] = val;
     }
@@ -20269,6 +20287,45 @@ function parseAgentSpecAttrs(rawBracket) {
     spec.mode = rawAttrs.mode;
   }
   return spec;
+}
+var RUN_OPTION_KEYS = /* @__PURE__ */ new Set(["after", "when", "timeout", "retries", "ttl", "parent", "tags"]);
+function parseRunOptionsFromAttrs(rawAttrs) {
+  const out = {};
+  if (rawAttrs.after) {
+    const list = rawAttrs.after.split(",").map((s) => s.trim()).filter((s) => /^[A-Za-z0-9_.:-]{1,80}$/.test(s));
+    if (list.length > 0) out.after = [...new Set(list)];
+  }
+  if (rawAttrs.when) {
+    out.when = rawAttrs.when.trim();
+  }
+  if (rawAttrs.timeout) {
+    const ms = parseDurationMs(rawAttrs.timeout);
+    if (ms !== null) out.timeoutMs = Math.min(ms, 36e5);
+  }
+  if (rawAttrs.retries !== void 0) {
+    const n2 = Number(rawAttrs.retries);
+    if (Number.isInteger(n2) && n2 >= 0) out.retries = Math.min(n2, 5);
+  }
+  if (rawAttrs.ttl) {
+    const ms = parseDurationMs(rawAttrs.ttl);
+    if (ms !== null) out.ttlMs = ms;
+  }
+  if (rawAttrs.parent && /^[A-Za-z0-9_.:-]{1,80}$/.test(rawAttrs.parent.trim())) {
+    out.parentId = rawAttrs.parent.trim();
+  }
+  if (rawAttrs.tags) {
+    const list = rawAttrs.tags.split(",").map((s) => s.trim()).filter(Boolean);
+    if (list.length > 0) out.tags = [...new Set(list)];
+  }
+  return Object.keys(out).length > 0 ? out : void 0;
+}
+function parseRunOptionsFromBracket(rawBracket) {
+  const spec = parseAgentSpecAttrs(rawBracket);
+  return parseRunOptionsFromAttrs(spec.rawAttrs ?? {});
+}
+function hasKnownRunOptionKey(rawBracket) {
+  const spec = parseAgentSpecAttrs(rawBracket);
+  return Object.keys(spec.rawAttrs ?? {}).some((k2) => RUN_OPTION_KEYS.has(k2));
 }
 function splitAgentTurns(body) {
   const segments = body.split(/\r?\n---\r?\n/);
@@ -20431,6 +20488,7 @@ function parseCardUncached(text) {
   let isActionable = false;
   let role;
   let agentSpec;
+  let runOptions;
   let triggerSpec;
   let turns;
   let body = trimmed;
@@ -20468,8 +20526,13 @@ function parseCardUncached(text) {
     isActionable = true;
     const parts = [];
     if (/^\/compute(?:\s|$)/i.test(firstLine)) {
-      const inlinePipeline = firstLine.replace(/^\/compute\s*/i, "").trim();
-      if (inlinePipeline) parts.push(inlinePipeline);
+      let afterCompute = firstLine.replace(/^\/compute\s*/i, "").trim();
+      const leadBracket = afterCompute.match(/^((?:\[[^\]]*\]\s*)+)(.*)$/);
+      if (leadBracket && hasKnownRunOptionKey(leadBracket[1])) {
+        runOptions = parseRunOptionsFromBracket(leadBracket[1]);
+        afterCompute = (leadBracket[2] ?? "").trim();
+      }
+      if (afterCompute) parts.push(afterCompute);
       if (computeFenceMatch?.[1]) {
         parts.push(computeFenceMatch[1].trim());
       } else if (restLines) {
@@ -20482,18 +20545,29 @@ function parseCardUncached(text) {
   } else if (/^(?:\?|\/if)(?:\s+|$)/i.test(firstLine)) {
     kind = "condition";
     isActionable = true;
-    const exprFirst = firstLine.replace(/^(?:\?|\/if)\s*/i, "").trim();
+    let exprFirst = firstLine.replace(/^(?:\?|\/if)\s*/i, "").trim();
+    const leadBracket = exprFirst.match(/^((?:\[[^\]]*\]\s*)+)(.*)$/);
+    if (leadBracket && hasKnownRunOptionKey(leadBracket[1])) {
+      runOptions = parseRunOptionsFromBracket(leadBracket[1]);
+      exprFirst = (leadBracket[2] ?? "").trim();
+    }
     body = [exprFirst, restLines].filter(Boolean).join(" ").trim();
   } else if (/^\/(?:every|trigger|cron)(?:\s|$)/i.test(firstLine)) {
     kind = "trigger";
     isActionable = true;
-    triggerSpec = false ? { raw: firstLine, kind: "interval", paused: /\[[^\]]*\bpaused\b/i.test(firstLine), label: firstLine.replace(/^\/(?:every|trigger|cron)\s*/i, "").trim() || "Every" } : parseTriggerSpec(firstLine);
+    triggerSpec = parseTriggerSpec(firstLine);
+    const brackets = firstLine.match(/\[[^\]]*\]/g);
+    if (brackets) runOptions = parseRunOptionsFromBracket(brackets.join(" "));
     title = triggerSpec.label;
     body = restLines;
   } else if (/^\/(?:sh|term)(?:\s|$)/i.test(firstLine)) {
     kind = "shell";
     isActionable = true;
-    const cmdFirst = firstLine.replace(/^\/(?:sh|term)(?:\s*\[[^\]]*\])*\s*/i, "").trim();
+    const shMatch = headMatch(firstLine, /^\/(?:sh|term)((?:\s*\[[^\]]*\])*)(?:\s+(.*))?$/i, 1);
+    if (shMatch?.[1]) {
+      runOptions = parseRunOptionsFromBracket(shMatch[1]);
+    }
+    const cmdFirst = shMatch ? (shMatch[2] ?? "").trim() : firstLine.replace(/^\/(?:sh|term)(?:\s*\[[^\]]*\])*\s*/i, "").trim();
     body = [cmdFirst, restLines].filter(Boolean).join("\n").trim();
   } else if (/^\/ask(?:\s|$)/i.test(firstLine)) {
     kind = "ask";
@@ -20507,6 +20581,7 @@ function parseCardUncached(text) {
     isActionable = true;
     if (chatMatch?.[1]) {
       agentSpec = parseAgentSpecAttrs(chatMatch[1]);
+      runOptions = parseRunOptionsFromAttrs(agentSpec.rawAttrs ?? {});
     }
     const topicTitle = (chatMatch?.[2] ?? "").trim();
     title = topicTitle ? extractTitle(topicTitle) : "Live Chat";
@@ -20519,6 +20594,7 @@ function parseCardUncached(text) {
       isActionable = true;
       if (roleMatch[2]) {
         agentSpec = parseAgentSpecAttrs(roleMatch[2]);
+        runOptions = parseRunOptionsFromAttrs(agentSpec.rawAttrs ?? {});
       }
       const word = roleMatch[1].toLowerCase();
       commandHarness = harnessForWord(word);
@@ -20548,12 +20624,18 @@ function parseCardUncached(text) {
       }
     }
   }
+  if (runOptions?.tags?.length) {
+    for (const t of runOptions.tags) {
+      if (!tags.includes(t)) tags.push(t);
+    }
+  }
   return {
     kind,
     title,
     role,
     targetHarness,
     ...agentSpec ? { agentSpec } : {},
+    ...runOptions ? { runOptions } : {},
     ...triggerSpec ? { triggerSpec } : {},
     ...turns ? { turns } : {},
     body,
@@ -24176,7 +24258,15 @@ ${picLines}`;
         );
       }
       const cleanOut = (finalResponse || streamedText).trim();
-      const fallbackMsg = deniedActions.length ? `Tool permission blocked (${deniedActions.join(", ")}). On your own trusted Thought, add \`mode=auto\` (and \`cwd=~/...\`) to allow commands.` : lastToolError ? `Tool call stopped: ${lastToolError}` : "(No response returned.)";
+      if (!cleanOut && deniedActions.length > 0) {
+        return {
+          output: "",
+          blockedReason: `Tool permission blocked (${deniedActions.join(", ")}). On your own trusted Thought, add \`mode=auto\` (and \`cwd=~/...\`) to allow commands.`,
+          sessionId: finalSessionId,
+          durationMs: res.durationMs
+        };
+      }
+      const fallbackMsg = lastToolError ? `Tool call stopped: ${lastToolError}` : "(No response returned.)";
       return {
         output: cleanOut || fallbackMsg,
         sessionId: finalSessionId,
@@ -27478,7 +27568,17 @@ var META_KEYS = [
   "videoAutoplay",
   "audioTranscript",
   "pdfQuote",
-  "chatMessages"
+  "chatMessages",
+  "trigger",
+  "runCount",
+  "lastOkAt",
+  "durationMs",
+  "history",
+  "inputHash",
+  "retryCount",
+  "expiresAt",
+  "parentId",
+  "tags"
 ];
 var SIZE_KEYS = ["pinned", "measuredH", "measuredTextHash", "userResized", "userResizedH"];
 var SCOPES = /* @__PURE__ */ new Set(["none", "wired", "box", "field"]);
@@ -28573,7 +28673,174 @@ function evaluateLoopUntil(until, output, prevOutput, sourceCard) {
   const ctx = buildConditionCtx(output, sourceCard);
   return evaluatePredicate(until, ctx);
 }
-function execShellCommand(command, cwd2, stdinData, env2) {
+var MAX_RUN_HISTORY = 10;
+function safeBoundedPreview(v2, maxChars) {
+  let out = "";
+  let truncated = false;
+  let nodes = 0;
+  const maxNodes = 200;
+  const seen = /* @__PURE__ */ new Set();
+  const append = (s) => {
+    if (truncated) return;
+    if (out.length + s.length > maxChars) {
+      out += s.slice(0, Math.max(0, maxChars - out.length));
+      truncated = true;
+    } else {
+      out += s;
+    }
+  };
+  const walk = (x) => {
+    if (truncated) return;
+    if (++nodes > maxNodes) {
+      truncated = true;
+      return;
+    }
+    if (x === null) {
+      append("null");
+      return;
+    }
+    if (x === void 0) {
+      append("undefined");
+      return;
+    }
+    const t = typeof x;
+    if (t === "boolean" || t === "number") {
+      append(String(x));
+      return;
+    }
+    if (t === "string") {
+      const s = x;
+      const room = Math.max(0, maxChars - out.length);
+      if (s.length > room) {
+        append(JSON.stringify(s.slice(0, room)));
+        truncated = true;
+      } else {
+        append(JSON.stringify(s));
+      }
+      return;
+    }
+    if (t === "object") {
+      const obj = x;
+      if (seen.has(obj)) {
+        append('"[ref]"');
+        return;
+      }
+      seen.add(obj);
+      if (Array.isArray(obj)) {
+        append("[");
+        for (let i = 0; i < obj.length && !truncated; i++) {
+          if (i > 0) append(",");
+          walk(obj[i]);
+        }
+        append("]");
+      } else {
+        append("{");
+        let first = true;
+        for (const [k2, val] of Object.entries(obj)) {
+          if (truncated) break;
+          if (!first) append(",");
+          first = false;
+          append(JSON.stringify(k2) + ":");
+          walk(val);
+        }
+        append("}");
+      }
+      seen.delete(obj);
+      return;
+    }
+    append(JSON.stringify(String(x)));
+  };
+  walk(v2);
+  return { text: out, truncated };
+}
+function boundedHistoryOutput(v2) {
+  if (v2 === null || v2 === void 0 || typeof v2 === "boolean" || typeof v2 === "number") return v2;
+  if (typeof v2 === "string") return v2.length > 400 ? `${v2.slice(0, 397)}...` : v2;
+  const { text, truncated } = safeBoundedPreview(v2, 400);
+  if (!truncated) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+  return `${text.slice(0, 397)}...`;
+}
+function computeInputHash(text, flowInput) {
+  const inputStr = flowInput === void 0 ? "null" : safeBoundedPreview(flowInput, 4096).text;
+  return sha256(`${text}\0${inputStr}`).slice(0, 16);
+}
+function isTtlExpired(card, parsed, nowMs = Date.now()) {
+  if (card.status !== "ran") return false;
+  if (card.meta?.expiresAt) {
+    const exp = Date.parse(card.meta.expiresAt);
+    if (Number.isFinite(exp) && exp <= nowMs) return true;
+  }
+  const ttlMs = parsed.runOptions?.ttlMs;
+  if (ttlMs && card.lastRunAt) {
+    const ran = Date.parse(card.lastRunAt);
+    if (Number.isFinite(ran) && ran + ttlMs <= nowMs) return true;
+  }
+  return false;
+}
+function recordCardRun(card, parsed, res) {
+  const prevMeta = card.meta ?? {};
+  const runCount = res.status === "skipped" ? prevMeta.runCount ?? 0 : (prevMeta.runCount ?? 0) + 1;
+  const entry = {
+    ranAt: res.now,
+    status: res.status,
+    durationMs: res.durationMs,
+    ...res.status === "ran" && res.output !== void 0 ? { output: boundedHistoryOutput(res.output) } : {},
+    ...res.error ? { error: res.error.slice(0, 300) } : {},
+    ...res.inputHash ? { inputHash: res.inputHash } : {}
+  };
+  const history = [...prevMeta.history ?? [], entry].slice(-MAX_RUN_HISTORY);
+  const ttlMs = parsed.runOptions?.ttlMs;
+  const expiresAt = res.status === "ran" && ttlMs ? new Date((Date.parse(res.now) || Date.now()) + ttlMs).toISOString() : res.status === "ran" ? null : prevMeta.expiresAt ?? null;
+  if (res.status === "ran") {
+    if (res.output !== void 0) card.lastOutput = res.output;
+    card.status = "ran";
+    card.lastError = null;
+    card.lastRunAt = res.now;
+  } else if (res.status === "error" || res.status === "blocked_permission") {
+    card.status = res.status;
+    card.lastError = res.error ?? "Execution failed.";
+    card.lastRunAt = res.now;
+  } else if (res.status === "skipped") {
+    card.status = "skipped";
+  }
+  card.meta = {
+    ...prevMeta,
+    runCount,
+    durationMs: res.durationMs,
+    ...res.status === "ran" ? { lastOkAt: res.now } : prevMeta.lastOkAt !== void 0 ? { lastOkAt: prevMeta.lastOkAt } : {},
+    ...res.inputHash !== void 0 ? { inputHash: res.inputHash } : {},
+    ...res.retryCount !== void 0 ? { retryCount: res.retryCount } : {},
+    ...expiresAt !== null ? { expiresAt } : {},
+    history
+  };
+  if (expiresAt === null && "expiresAt" in card.meta) {
+    delete card.meta.expiresAt;
+  }
+}
+function checkWhenGuard(card, parsed, flowInput, inputHash) {
+  const when = parsed.runOptions?.when?.trim();
+  if (!when) return { skip: false };
+  const lower = when.toLowerCase();
+  if (lower === "always") return { skip: false };
+  if (lower === "changed" || lower === "if_changed") {
+    if ((card.status === "ran" || Boolean(card.meta?.lastOkAt)) && card.meta?.inputHash === inputHash) {
+      return { skip: true, reason: "Skipped: input unchanged" };
+    }
+    return { skip: false };
+  }
+  const checked = evaluateConditionChecked(when, buildConditionCtx(flowInput, card));
+  if (checked.diagnostics.length === 0 && !checked.result) {
+    return { skip: true, reason: `Skipped: when (${when}) is false` };
+  }
+  return { skip: false };
+}
+function execShellCommand(command, cwd2, stdinData, env2, timeoutMs) {
   return new Promise((resolve7) => {
     const started = Date.now();
     const child = execFile(
@@ -28581,7 +28848,7 @@ function execShellCommand(command, cwd2, stdinData, env2) {
       ["-c", command],
       {
         cwd: cwd2,
-        timeout: 15e3,
+        timeout: timeoutMs && timeoutMs > 0 ? Math.min(timeoutMs, 36e5) : 15e3,
         maxBuffer: 1024 * 1024,
         env: {
           ...env2 ?? env,
@@ -28612,6 +28879,20 @@ function execShellCommand(command, cwd2, stdinData, env2) {
       child.stdin.end();
     }
   });
+}
+async function execShellWithRetries(command, cwd2, stdinData, opts = {}) {
+  if (false) return { exitCode: 1, stdout: "", stderr: "", durationMs: 0, retryCount: 0 };
+  const maxRetries = Math.max(0, Math.min(5, opts.retries ?? 0));
+  let totalDurationMs = 0;
+  let lastRes = await execShellCommand(command, cwd2, stdinData, opts.env, opts.timeoutMs);
+  totalDurationMs += lastRes.durationMs;
+  let attempt = 0;
+  while (lastRes.exitCode !== 0 && attempt < maxRetries) {
+    attempt++;
+    lastRes = await execShellCommand(command, cwd2, stdinData, opts.env, opts.timeoutMs);
+    totalDurationMs += lastRes.durationMs;
+  }
+  return { ...lastRes, durationMs: totalDurationMs, retryCount: attempt };
 }
 function truncateText(text, limit) {
   if (text.length <= limit) {
@@ -29122,6 +29403,32 @@ function annotateCards(doc, cards, parsedOf, index) {
       const { scope: _drop, ...rest } = card.meta;
       card.meta = rest;
     }
+    if (p.kind === "trigger" && p.triggerSpec && !p.triggerSpec.error) {
+      const cur = card.meta?.trigger;
+      const baseMs = cur?.lastFiredAt ? Date.parse(cur.lastFiredAt) : card.createdAt ? Date.parse(card.createdAt) : Date.now();
+      const nextMs = nextTriggerAt(p.triggerSpec, Number.isFinite(baseMs) ? baseMs : Date.now(), { ignorePaused: true });
+      const nextFireAt = nextMs ? new Date(nextMs).toISOString() : null;
+      const paused = Boolean(p.triggerSpec.paused);
+      if (!cur || cur.nextFireAt !== nextFireAt || Boolean(cur.paused) !== paused) {
+        card.meta = {
+          ...card.meta ?? {},
+          trigger: {
+            count: cur?.count ?? 0,
+            ...cur?.lastFiredAt ? { lastFiredAt: cur.lastFiredAt } : {},
+            nextFireAt,
+            paused
+          }
+        };
+      }
+      if (paused && card.status === "idle") {
+        card.status = "paused";
+      } else if (!paused && card.status === "paused") {
+        card.status = "idle";
+      }
+    }
+    if (isTtlExpired(card, p)) {
+      card.status = "stale";
+    }
   }
 }
 function scopeWords(scope, n2, boxTitle2) {
@@ -29186,6 +29493,30 @@ Unplaced, your cards start at ${r2(me.w + 96)},0 and go down.`;
 }
 function stripAssetTokens(text) {
   return text.includes("[[file:") ? text.replace(/\[\[file:assets\/[^\][]+\]\]/g, "[attached file]") : text;
+}
+function cardContextMeta(source, p) {
+  if (false) return {};
+  const mergedTags = [.../* @__PURE__ */ new Set([...p.tags ?? [], ...source.meta?.tags ?? []])];
+  const parentId = source.meta?.parentId ?? p.runOptions?.parentId ?? null;
+  const dur = source.meta?.durationMs ?? source.meta?.receipt?.durationMs ?? source.meta?.shell?.durationMs;
+  const perms = p.agentSpec?.mode || p.agentSpec?.cwd ? { ...p.agentSpec.mode ? { mode: p.agentSpec.mode } : {}, ...p.agentSpec.cwd ? { cwd: p.agentSpec.cwd } : {} } : void 0;
+  return {
+    createdAt: source.createdAt,
+    updatedAt: source.updatedAt,
+    ...source.adoptedAt ? { adoptedAt: source.adoptedAt } : {},
+    ...source.lastRunAt ? { lastRunAt: source.lastRunAt } : {},
+    ...source.meta?.lastOkAt ? { lastOkAt: source.meta.lastOkAt } : {},
+    ...dur !== void 0 ? { durationMs: dur } : {},
+    status: source.status,
+    ...source.meta?.runCount ? { runCount: source.meta.runCount } : {},
+    ...source.lastError ? { lastError: source.lastError } : {},
+    ...source.meta?.inputHash ? { inputHash: source.meta.inputHash } : {},
+    ...source.meta?.expiresAt ? { expiresAt: source.meta.expiresAt } : {},
+    ...source.meta?.trigger ? { trigger: source.meta.trigger } : {},
+    ...perms ? { permissions: perms } : {},
+    ...mergedTags.length > 0 ? { tags: mergedTags } : {},
+    ...parentId ? { parentId } : {}
+  };
 }
 function compileSubgraph(doc, cardId, flowInput, loopIteration = 1, opts = {}) {
   const card = doc.cards.find((c) => c.id === cardId);
@@ -29351,7 +29682,8 @@ ${chatOutput}` : source.text;
       trusted,
       ...viaBox ? { viaBox } : {},
       text,
-      truncatedChars
+      truncatedChars,
+      ...cardContextMeta(source, p)
     };
     if (trusted) {
       trustedContext.push(entry);
@@ -29462,7 +29794,8 @@ ${chatOutput}` : source.text;
         truncatedChars,
         kind: p.kind,
         fromScope: true,
-        ...outputPreview ? { outputPreview } : {}
+        ...outputPreview ? { outputPreview } : {},
+        ...cardContextMeta(src, p)
       };
       if (!trusted) {
         untrustedNotes.push(entry);
@@ -29953,23 +30286,83 @@ function entryHeader(e, untrusted) {
     bits.push(e.fromScope ? `box: ${box}` : untrusted ? `Box: ${box}` : `from Box: ${box}`);
   }
   bits.push(`id: ${h2(e.sourceId)}`);
+  if (true) {
+    if (e.createdAt) bits.push(`created: ${h2(e.createdAt)}`);
+    if (e.updatedAt && e.updatedAt !== e.createdAt) bits.push(`updated: ${h2(e.updatedAt)}`);
+    if (e.adoptedAt) bits.push(`adopted: ${h2(e.adoptedAt)}`);
+    if (e.status && e.status !== "idle") bits.push(`status: ${h2(e.status)}`);
+    if (e.lastRunAt) bits.push(`ran: ${h2(e.lastRunAt)}`);
+    if (e.durationMs !== void 0) bits.push(`duration: ${e.durationMs}ms`);
+    if (e.runCount) bits.push(`runs: ${e.runCount}`);
+    if (e.lastOkAt && e.lastOkAt !== e.lastRunAt) bits.push(`last_ok: ${h2(e.lastOkAt)}`);
+    if (e.trigger) {
+      bits.push(`trigger: ${e.trigger.paused ? "paused" : "active"}`);
+      if (e.trigger.lastFiredAt) bits.push(`last_run: ${h2(e.trigger.lastFiredAt)}`);
+      if (e.trigger.nextFireAt) bits.push(`next_run: ${h2(e.trigger.nextFireAt)}`);
+    }
+    if (e.permissions?.mode) bits.push(`mode: ${h2(e.permissions.mode)}`);
+    if (e.permissions?.cwd) bits.push(`cwd: ${h2(e.permissions.cwd)}`);
+    if (e.inputHash) bits.push(`hash: ${h2(e.inputHash)}`);
+    if (e.expiresAt) bits.push(`expires: ${h2(e.expiresAt)}`);
+    if (e.tags && e.tags.length > 0) bits.push(`tags: ${h2(e.tags.join(","))}`);
+    if (e.parentId) bits.push(`parent: ${h2(e.parentId)}`);
+  }
   return `### ${h2(e.title)} (${bits.join(", ")})`;
 }
 function formatTrustedBlocks(entries) {
   return entries.map((e) => {
     const out = e.outputPreview ? `
 Output: ${e.outputPreview}` : "";
+    const err = e.lastError ? `
+Error: ${e.lastError}` : "";
     return `${entryHeader(e, false)}
-${e.text}${out}`;
+${e.text}${out}${err}`;
   }).join("\n\n");
 }
 function formatUntrustedBlocks(entries) {
   return entries.map((e) => {
     const out = e.outputPreview ? `
 Output: ${e.outputPreview}` : "";
+    const err = e.lastError ? `
+Error: ${e.lastError}` : "";
     return `${entryHeader(e, true)}
-${fenceText(`${e.text}${out}`)}`;
+${fenceText(`${e.text}${out}${err}`)}`;
   }).join("\n\n");
+}
+function formatCardMetaSuffix(c, p) {
+  if (false) return "";
+  const parts = [];
+  if (c.createdAt) parts.push(`created:${c.createdAt}`);
+  if (c.updatedAt && c.updatedAt !== c.createdAt) parts.push(`updated:${c.updatedAt}`);
+  if (c.adoptedAt) parts.push(`adopted:${c.adoptedAt}`);
+  if (c.lastRunAt) parts.push(`ran:${c.lastRunAt}`);
+  const dur = c.meta?.durationMs ?? c.meta?.receipt?.durationMs ?? c.meta?.shell?.durationMs;
+  if (dur !== void 0) parts.push(`dur:${dur}ms`);
+  if (c.meta?.runCount) parts.push(`runs:${c.meta.runCount}`);
+  if (c.meta?.lastOkAt && c.meta.lastOkAt !== c.lastRunAt) parts.push(`last_ok:${c.meta.lastOkAt}`);
+  if (c.meta?.history?.length) parts.push(`history:${c.meta.history.length}`);
+  if (c.lastError) parts.push(`error:${oneLineText(c.lastError).slice(0, 120)}`);
+  if (p.kind === "trigger" || c.meta?.trigger) {
+    const tr = c.meta?.trigger;
+    const paused = Boolean(tr?.paused ?? p.triggerSpec?.paused);
+    parts.push(paused ? "trigger:paused" : "trigger:active");
+    if (tr?.lastFiredAt) parts.push(`last_run:${tr.lastFiredAt}`);
+    if (tr?.nextFireAt) parts.push(`next_run:${tr.nextFireAt}`);
+  }
+  if (p.agentSpec?.mode) parts.push(`mode:${p.agentSpec.mode}`);
+  if (p.agentSpec?.cwd) parts.push(`cwd:${p.agentSpec.cwd}`);
+  if (p.runOptions?.after?.length) parts.push(`after:${p.runOptions.after.join(",")}`);
+  if (p.runOptions?.when) parts.push(`when:${p.runOptions.when}`);
+  if (p.runOptions?.timeoutMs) parts.push(`timeout:${p.runOptions.timeoutMs}ms`);
+  if (p.runOptions?.retries !== void 0) parts.push(`retries:${p.runOptions.retries}`);
+  if (p.runOptions?.ttlMs) parts.push(`ttl:${p.runOptions.ttlMs}ms`);
+  if (c.meta?.inputHash) parts.push(`hash:${c.meta.inputHash}`);
+  if (c.meta?.expiresAt) parts.push(`expires:${c.meta.expiresAt}`);
+  const tags = [.../* @__PURE__ */ new Set([...p.tags ?? [], ...c.meta?.tags ?? []])];
+  if (tags.length > 0) parts.push(`tags:${tags.join(",")}`);
+  const parentId = c.meta?.parentId ?? p.runOptions?.parentId;
+  if (parentId) parts.push(`parent:${parentId}`);
+  return parts.length > 0 ? ` {${parts.join(", ")}}` : "";
 }
 function cloneDocForMutation(doc) {
   return {
@@ -30463,6 +30856,13 @@ var FieldStore = class {
             markWiredAiCardsStale(doc, existing);
           }
         }
+        if (input.tags !== void 0) {
+          const cleanTags2 = [...new Set(input.tags.map((t) => String(t).trim()).filter(Boolean))];
+          existing.meta = { ...existing.meta ?? {}, tags: cleanTags2 };
+        }
+        if (input.parentId !== void 0) {
+          existing.meta = { ...existing.meta ?? {}, parentId: input.parentId };
+        }
         if (input.x !== void 0 && input.y !== void 0 && !existing.meta?.pinned) {
           existing.meta = { ...existing.meta ?? {}, pinned: true };
         }
@@ -30492,7 +30892,13 @@ var FieldStore = class {
       const spot = seedCardPlacement(doc, input, w2, h2);
       const author = input.author ?? "user";
       const explicitXY = input.x !== void 0 && input.y !== void 0;
-      const baseMeta = input.meta || explicitXY ? { ...input.meta ?? {}, ...explicitXY ? { pinned: true } : {} } : void 0;
+      const cleanTags = input.tags !== void 0 ? [...new Set(input.tags.map((t) => String(t).trim()).filter(Boolean))] : void 0;
+      const baseMeta = input.meta || explicitXY || cleanTags !== void 0 || input.parentId !== void 0 ? {
+        ...input.meta ?? {},
+        ...explicitXY ? { pinned: true } : {},
+        ...cleanTags !== void 0 ? { tags: cleanTags } : {},
+        ...input.parentId !== void 0 ? { parentId: input.parentId } : {}
+      } : void 0;
       let initMeta = baseMeta;
       if (parsed.kind === "chat" && author === "user") {
         initMeta = {
@@ -30966,6 +31372,13 @@ var FieldStore = class {
           if (input.meta) {
             existing.meta = { ...existing.meta ?? {}, ...input.meta };
           }
+          if (input.tags !== void 0) {
+            const cleanTags = [...new Set(input.tags.map((t) => String(t).trim()).filter(Boolean))];
+            existing.meta = { ...existing.meta ?? {}, tags: cleanTags };
+          }
+          if (input.parentId !== void 0) {
+            existing.meta = { ...existing.meta ?? {}, parentId: input.parentId };
+          }
           if (input.x !== void 0 && input.y !== void 0 && !hold) {
             existing.meta = { ...existing.meta ?? {}, pinned: true };
           }
@@ -30980,7 +31393,13 @@ var FieldStore = class {
           const spot = seedCardPlacement(doc, input, w2, h2);
           const cardAuthor = input.author ?? defaultAuthor;
           const explicitXY = input.x !== void 0 && input.y !== void 0;
-          const baseMeta = input.meta || explicitXY ? { ...input.meta ?? {}, ...explicitXY ? { pinned: true } : {} } : void 0;
+          const cleanTags = input.tags !== void 0 ? [...new Set(input.tags.map((t) => String(t).trim()).filter(Boolean))] : void 0;
+          const baseMeta = input.meta || explicitXY || cleanTags !== void 0 || input.parentId !== void 0 ? {
+            ...input.meta ?? {},
+            ...explicitXY ? { pinned: true } : {},
+            ...cleanTags !== void 0 ? { tags: cleanTags } : {},
+            ...input.parentId !== void 0 ? { parentId: input.parentId } : {}
+          } : void 0;
           const initMeta = parsed.kind === "chat" && cardAuthor === "user" ? {
             ...baseMeta ?? {},
             sessionId: isSafeSessionId(baseMeta?.sessionId) ? baseMeta.sessionId : randomUUID(),
@@ -31125,11 +31544,13 @@ var FieldStore = class {
           "Card changed while reviewing; refusing to adopt stale text"
         );
       }
+      const now = (/* @__PURE__ */ new Date()).toISOString();
       card.adoptedHash = sha256(card.text);
+      card.adoptedAt = now;
       if (card.status === "blocked_trust") {
         card.status = "idle";
       }
-      card.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      card.updatedAt = now;
       this.save(doc, true);
       return card;
     });
@@ -31153,6 +31574,7 @@ var FieldStore = class {
         const theirs = isStrangersCard(c) && (pageStep(c, p) || keep && !p.isActionable && !/https?:\/\//i.test(c.text));
         if (!(t === "proposal" || t === "changed_since_adopted" || theirs) || keep && outside(c, p)) continue;
         c.adoptedHash = sha256(c.text);
+        c.adoptedAt = now;
         if (c.status === "blocked_trust") c.status = "idle";
         c.updatedAt = now;
         changed.push(c.id);
@@ -31855,6 +32277,15 @@ ${preview}`;
           }
           continue;
         }
+        const afterIds = parsed.runOptions?.after ?? [];
+        const afterBlocked = afterIds.some((aid) => {
+          const src = cardMap.get(aid);
+          return src && src.status !== "ran";
+        });
+        if (afterBlocked) {
+          card.status = "waiting_dep";
+          continue;
+        }
         const incomingFlow = inOf(id).filter(
           (w2) => (w2.kind === "flow" || w2.kind === "yes" || w2.kind === "no") && !disabledWireIds.has(w2.id) && activeIds.has(w2.fromId)
         );
@@ -31907,6 +32338,25 @@ ${preview}`;
           continue;
         }
         const now = (/* @__PURE__ */ new Date()).toISOString();
+        const inputHash = computeInputHash(card.text, flowInput);
+        const whenCheck = checkWhenGuard(card, parsed, flowInput, inputHash);
+        if (whenCheck.skip) {
+          recordCardRun(card, parsed, {
+            status: "skipped",
+            now,
+            durationMs: Date.now() - stepStart,
+            inputHash
+          });
+          events.push({
+            wave,
+            cardId: card.id,
+            kind: parsed.kind,
+            status: "skipped",
+            summary: whenCheck.reason ?? "Skipped",
+            durationMs: Date.now() - stepStart
+          });
+          continue;
+        }
         const outputBefore = card.lastOutput;
         const ranBefore = card.lastRunAt;
         if (work) work.patterns = true;
@@ -31948,9 +32398,7 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
                 break;
               }
               const out = loadDataCard(parsed, cwd2, card.meta?.attachments, this.dataDir);
-              card.lastOutput = out;
-              card.status = "ran";
-              card.lastRunAt = now;
+              recordCardRun(card, parsed, { status: "ran", now, durationMs: Date.now() - stepStart, output: out, inputHash });
               break;
             }
             case "compute": {
@@ -31965,9 +32413,7 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
                 break;
               }
               clearCardNotes(card);
-              card.lastOutput = res.output;
-              card.status = "ran";
-              card.lastRunAt = now;
+              recordCardRun(card, parsed, { status: "ran", now, durationMs: Date.now() - stepStart, output: res.output, inputHash });
               break;
             }
             case "trigger": {
@@ -31979,12 +32425,11 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
                 break;
               }
               clearCardNotes(card);
-              const nextMs = nextTriggerAt(spec, Date.parse(now) || Date.now());
+              const nextMs = nextTriggerAt(spec, Date.parse(now) || Date.now(), { ignorePaused: true });
               const n2 = (card.meta?.trigger?.count ?? 0) + 1;
-              card.lastOutput = { firedAt: now, count: n2, schedule: spec.label, ...parsed.body ? { payload: parsed.body } : {} };
+              const trigOut = { firedAt: now, count: n2, schedule: spec.label, ...parsed.body ? { payload: parsed.body } : {} };
               card.meta = { ...card.meta ?? {}, trigger: { count: n2, lastFiredAt: now, nextFireAt: nextMs ? new Date(nextMs).toISOString() : null, paused: Boolean(spec.paused) } };
-              card.status = "ran";
-              card.lastRunAt = now;
+              recordCardRun(card, parsed, { status: "ran", now, durationMs: Date.now() - stepStart, output: trigOut, inputHash });
               break;
             }
             case "condition": {
@@ -32001,10 +32446,8 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
               }
               clearCardNotes(card);
               const result = checked.result;
-              card.lastOutput = flowInput !== void 0 ? flowInput : result;
               card.meta = { ...card.meta ?? {}, decision: conditionDecision(parsed.body, condCtx, result) };
-              card.status = "ran";
-              card.lastRunAt = now;
+              recordCardRun(card, parsed, { status: "ran", now, durationMs: Date.now() - stepStart, output: flowInput !== void 0 ? flowInput : result, inputHash });
               const outWires = outOf2(card.id);
               const hasYes = outWires.some((w2) => w2.kind === "yes");
               for (const w2 of outWires) {
@@ -32027,7 +32470,10 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
                 break;
               }
               const serializedInput = flowInput === void 0 ? "" : typeof flowInput === "string" ? flowInput : JSON.stringify(flowInput);
-              const res = await execShellCommand(parsed.body, cwd2, serializedInput);
+              const res = await execShellWithRetries(parsed.body, cwd2, serializedInput, {
+                timeoutMs: parsed.runOptions?.timeoutMs,
+                retries: parsed.runOptions?.retries
+              });
               card.meta = {
                 ...card.meta ?? {},
                 shell: {
@@ -32039,14 +32485,24 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
                   cwd: cwd2
                 }
               };
-              card.lastOutput = res.stdout.trim() || res.stderr.trim();
-              card.lastRunAt = now;
               if (res.exitCode === 0) {
-                card.status = "ran";
-                card.lastError = null;
+                recordCardRun(card, parsed, {
+                  status: "ran",
+                  now,
+                  durationMs: res.durationMs,
+                  output: res.stdout.trim() || res.stderr.trim(),
+                  inputHash,
+                  retryCount: res.retryCount
+                });
               } else {
-                card.status = "error";
-                card.lastError = res.stderr.trim() || `Command exited with code ${res.exitCode}`;
+                recordCardRun(card, parsed, {
+                  status: "error",
+                  now,
+                  durationMs: res.durationMs,
+                  error: res.stderr.trim() || res.stdout.trim() || `Command exited with code ${res.exitCode}`,
+                  inputHash,
+                  retryCount: res.retryCount
+                });
               }
               break;
             }
@@ -32090,10 +32546,16 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
           }
           if (g && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
         } catch (err) {
-          card.status = "error";
           const spent = g && err instanceof WorkStopped && err.reason === "budget";
           if (spent) card.lastOutput = null;
-          card.lastError = spent ? g === work ? bounds.stopNote : STRANGER_STOP : err instanceof Error ? err.message : String(err);
+          const errMsg = spent ? g === work ? bounds.stopNote : STRANGER_STOP : err instanceof Error ? err.message : String(err);
+          recordCardRun(card, parsed, {
+            status: "error",
+            now,
+            durationMs: Date.now() - stepStart,
+            error: errMsg,
+            inputHash
+          });
         } finally {
           if (g) setWorkGuard(prevGuard ?? null);
         }
@@ -32292,6 +32754,18 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
           }
         }
       }
+      const afterDependents = /* @__PURE__ */ new Map();
+      for (const rc of ro.cards) {
+        if (!rc.text.includes("after")) continue;
+        const rp = parseCard(rc.text);
+        if (rp.runOptions?.after?.length) {
+          for (const aid of rp.runOptions.after) {
+            const list = afterDependents.get(aid) ?? [];
+            list.push(rc.id);
+            afterDependents.set(aid, list);
+          }
+        }
+      }
       for (let qi = 0; qi < bfsQueue.length; qi++) {
         const curId = bfsQueue[qi];
         const curIdx = roCardIdx.get(curId);
@@ -32307,6 +32781,14 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
               dirtyCone.add(w2.toId);
               bfsQueue.push(w2.toId);
             }
+          }
+        }
+        for (const depCardId of afterDependents.get(curId) ?? []) {
+          if (!roCardIdx.has(depCardId)) continue;
+          reachedViaWatch.add(depCardId);
+          if (!dirtyCone.has(depCardId)) {
+            dirtyCone.add(depCardId);
+            bfsQueue.push(depCardId);
           }
         }
       }
@@ -32373,6 +32855,15 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
         if (dirtyCone.has(w2.fromId) && w2.fromId !== w2.toId) {
           outMap.get(w2.fromId).push(w2.toId);
           inDeg.set(w2.toId, (inDeg.get(w2.toId) ?? 0) + 1);
+        }
+      }
+      for (const id of dirtyCone) {
+        const p = ensureParsed(id);
+        for (const aid of p.runOptions?.after ?? []) {
+          if (dirtyCone.has(aid) && aid !== id) {
+            outMap.get(aid).push(id);
+            inDeg.set(id, (inDeg.get(id) ?? 0) + 1);
+          }
         }
       }
       const topoOrder = [];
@@ -32494,7 +32985,11 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
           (w2) => w2.kind === "dep"
         );
         const depBlocked = depWires.some((dw) => depHolds(dw.fromId, cardMap, ensureParsed, (k2) => (rawInByTo.get(k2) ?? []).filter(isWireArmed)));
-        if (depBlocked) {
+        const afterBlocked = (parsed.runOptions?.after ?? []).some((aid) => {
+          const src = cardMap.get(aid);
+          return src && src.status !== "ran";
+        });
+        if (depBlocked || afterBlocked) {
           card.status = "waiting_dep";
           updatedCardIds.push(card.id);
           mutated = true;
@@ -32528,6 +33023,21 @@ ${excerpts.join("\n\n")}` : { ...out, textExcerpt: excerpts.join("\n\n") };
         const flowInput = inputs.length === 0 ? void 0 : inputs.length === 1 ? inputs[0] : inputs;
         const now = (/* @__PURE__ */ new Date()).toISOString();
         const stepStart = Date.now();
+        const inputHash = computeInputHash(card.text, flowInput);
+        if (parsed.kind !== "idea") {
+          const whenCheck = checkWhenGuard(card, parsed, flowInput, inputHash);
+          if (whenCheck.skip) {
+            recordCardRun(card, parsed, {
+              status: "skipped",
+              now,
+              durationMs: Date.now() - stepStart,
+              inputHash
+            });
+            updatedCardIds.push(card.id);
+            mutated = true;
+            continue;
+          }
+        }
         const outputBefore = card.lastOutput;
         const ranBefore = card.lastRunAt;
         if (work && !pure) work.patterns = true;
@@ -32583,20 +33093,18 @@ ${excerpts.join("\n\n")}` : {
                 card.meta?.attachments,
                 this.dataDir
               );
-              card.lastOutput = out;
-              card.status = "ran";
-              card.lastError = null;
-              card.lastRunAt = now;
+              const durationMs = Date.now() - stepStart;
               card.meta = {
                 ...card.meta ?? {},
                 receipt: {
                   actor: "engine",
                   trigger: opts.origin,
                   wave: (card.meta?.receipt?.wave ?? 0) + 1,
-                  durationMs: Date.now() - stepStart,
+                  durationMs,
                   finishedAt: now
                 }
               };
+              recordCardRun(card, parsed, { status: "ran", now, durationMs, output: out, inputHash });
               updatedCardIds.push(card.id);
               mutated = true;
               break;
@@ -32616,20 +33124,18 @@ ${excerpts.join("\n\n")}` : {
                 break;
               }
               clearCardNotes(card);
-              card.lastOutput = res.output;
-              card.status = "ran";
-              card.lastError = null;
-              card.lastRunAt = now;
+              const durationMs = Date.now() - stepStart;
               card.meta = {
                 ...card.meta ?? {},
                 receipt: {
                   actor: "engine",
                   trigger: opts.origin,
                   wave: (card.meta?.receipt?.wave ?? 0) + 1,
-                  durationMs: Date.now() - stepStart,
+                  durationMs,
                   finishedAt: now
                 }
               };
+              recordCardRun(card, parsed, { status: "ran", now, durationMs, output: res.output, inputHash });
               updatedCardIds.push(card.id);
               mutated = true;
               break;
@@ -32644,13 +33150,12 @@ ${excerpts.join("\n\n")}` : {
                 break;
               }
               clearCardNotes(card);
-              const nextMs = nextTriggerAt(spec, Date.parse(now) || Date.now());
+              const nextMs = nextTriggerAt(spec, Date.parse(now) || Date.now(), { ignorePaused: true });
               const n2 = (card.meta?.trigger?.count ?? 0) + 1;
-              card.lastOutput = { firedAt: now, count: n2, schedule: spec.label, ...parsed.body ? { payload: parsed.body } : {} };
-              card.meta = { ...card.meta ?? {}, trigger: { count: n2, lastFiredAt: now, nextFireAt: nextMs ? new Date(nextMs).toISOString() : null, paused: Boolean(spec.paused) }, receipt: { actor: opts.origin === "cron" ? "cron" : "engine", trigger: opts.origin, wave: (card.meta?.receipt?.wave ?? 0) + 1, durationMs: 0, finishedAt: now } };
-              card.status = "ran";
-              card.lastError = null;
-              card.lastRunAt = now;
+              const trigOut = { firedAt: now, count: n2, schedule: spec.label, ...parsed.body ? { payload: parsed.body } : {} };
+              const durationMs = Date.now() - stepStart;
+              card.meta = { ...card.meta ?? {}, trigger: { count: n2, lastFiredAt: now, nextFireAt: nextMs ? new Date(nextMs).toISOString() : null, paused: Boolean(spec.paused) }, receipt: { actor: opts.origin === "cron" ? "cron" : "engine", trigger: opts.origin, wave: (card.meta?.receipt?.wave ?? 0) + 1, durationMs, finishedAt: now } };
+              recordCardRun(card, parsed, { status: "ran", now, durationMs, output: trigOut, inputHash });
               updatedCardIds.push(card.id);
               mutated = true;
               break;
@@ -32672,11 +33177,8 @@ ${excerpts.join("\n\n")}` : {
               }
               clearCardNotes(card);
               const result = checked.result;
-              card.lastOutput = flowInput !== void 0 ? flowInput : result;
               card.meta = { ...card.meta ?? {}, decision: conditionDecision(parsed.body, condCtx, result) };
-              card.status = "ran";
-              card.lastError = null;
-              card.lastRunAt = now;
+              recordCardRun(card, parsed, { status: "ran", now, durationMs: Date.now() - stepStart, output: flowInput !== void 0 ? flowInput : result, inputHash });
               const outWires = outOf2(card.id);
               const hasYes = outWires.some((w2) => w2.kind === "yes");
               for (const w2 of outWires) {
@@ -32715,10 +33217,14 @@ ${excerpts.join("\n\n")}` : {
               if (!rootSet.has(id) && card.status === "ran" && card.meta?.lastInputSignature === inputSig) {
                 break;
               }
-              const res = await execShellCommand(
+              const res = await execShellWithRetries(
                 parsed.body,
                 cwd2,
-                serializedInput
+                serializedInput,
+                {
+                  timeoutMs: parsed.runOptions?.timeoutMs,
+                  retries: parsed.runOptions?.retries
+                }
               );
               card.meta = {
                 ...card.meta ?? {},
@@ -32739,14 +33245,24 @@ ${excerpts.join("\n\n")}` : {
                   finishedAt: now
                 }
               };
-              card.lastOutput = res.stdout.trim() || res.stderr.trim();
-              card.lastRunAt = now;
               if (res.exitCode === 0) {
-                card.status = "ran";
-                card.lastError = null;
+                recordCardRun(card, parsed, {
+                  status: "ran",
+                  now,
+                  durationMs: res.durationMs,
+                  output: res.stdout.trim() || res.stderr.trim(),
+                  inputHash,
+                  retryCount: res.retryCount
+                });
               } else {
-                card.status = "error";
-                card.lastError = res.stderr.trim() || `Command exited with code ${res.exitCode}`;
+                recordCardRun(card, parsed, {
+                  status: "error",
+                  now,
+                  durationMs: res.durationMs,
+                  error: res.stderr.trim() || res.stdout.trim() || `Command exited with code ${res.exitCode}`,
+                  inputHash,
+                  retryCount: res.retryCount
+                });
               }
               updatedCardIds.push(card.id);
               mutated = true;
@@ -33792,7 +34308,22 @@ ${excerpts.join("\n\n")}` : {
     }
     for (const c of Array.isArray(doc.cards) ? doc.cards : []) {
       const t = typeof c.text === "string" ? c.text : "";
-      if (t) items.push({ id: c.id, kind: "card", x: c.x, y: c.y, text: t, lower: t.toLowerCase() });
+      const metaTags = Array.isArray(c.meta?.tags) ? c.meta.tags : [];
+      const parentId = typeof c.meta?.parentId === "string" ? c.meta.parentId : "";
+      const extra = [
+        ...metaTags.map((tg) => `tag:${tg} #${tg}`),
+        ...parentId ? [`parent:${parentId}`] : []
+      ].join(" ");
+      if (t || extra) {
+        items.push({
+          id: c.id,
+          kind: "card",
+          x: c.x,
+          y: c.y,
+          text: t,
+          lower: `${t}${extra ? ` ${extra}` : ""}`.toLowerCase()
+        });
+      }
     }
     const entry = { mtimeMs: st.mtimeMs, size: st.size, items };
     this.searchIndex.set(filePath, entry);
@@ -33893,6 +34424,7 @@ ${excerpts.join("\n\n")}` : {
     });
   }
   renderSummary(doc) {
+    if (false) return "";
     const lines = [];
     lines.push(`# Field: ${doc.name}`);
     lines.push(
@@ -33916,7 +34448,8 @@ ${excerpts.join("\n\n")}` : {
       const p = parseCard(c.text);
       const trust = trustLabel(c, p);
       const boxNote = (c.boxId ? ` [box:${c.boxId}]` : "") + (c.meta?.deep ? ` [deep: opens ${c.meta.deep}]` : "");
-      const line = `- \`${c.id}\` (${p.kind}, ${c.status}, trust:${trust}${c.locked ? ", locked" : ""})${boxNote}: ${oneLineText(p.title)}`;
+      const metaNote = formatCardMetaSuffix(c, p);
+      const line = `- \`${c.id}\` (${p.kind}, ${c.status}, trust:${trust}${c.locked ? ", locked" : ""})${boxNote}${metaNote}: ${oneLineText(p.title)}`;
       if (own(c, p)) lines.push(line);
       else theirs.push(`${line} [by ${c.author === "imported" ? "someone else (imported)" : c.author.replace(/^agent:/, "an AI or a person: ")}]`);
     }
@@ -34356,7 +34889,7 @@ ${JSON.stringify(mediaKey(wiredMedia))}` : wiredOnlyText) : sha256(
         let mediaForTurn = [];
         let promptText;
         const fieldToolsNote = isLocalModel ? "" : `[Field Interaction Tools]
-You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools (\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). Whenever the person asks you to add, map, build, arrange, wire, or attach items or images on the Field, actually place them on field "${job.fieldName}" using those tools (group related cards in Boxes; to arrange a whole Field use \`field_tidy\` with mode relayout and an \`order\`, and use \`field_add_link\` with direct image or web URLs to unfurl online images/cards onto the Field). Never overwrite or delete your own running Tink ("${job.cardId}"). What you place with these tools is already on the Field: do not repeat or describe it in your reply.` + (subgraph.scope && subgraph.scope.mode !== "field" ? ` You read only what is shown to you here; \`field_read\` shows the same.` : "");
+You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools (\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). Whenever the person asks you to add, map, build, arrange, clean up, organize, wire, or attach items or images on the Field, actually do it directly on field "${job.fieldName}" using those tools (group related cards in Boxes, move/re-box existing cards, delete duplicate/clutter cards with \`field_batch\` \`deleteCardIds\`/\`deleteBoxIds\`, use \`field_tidy\` with mode relayout and an \`order\` to arrange a whole Field, and use \`field_add_link\` with direct image or web URLs to unfurl online images/cards onto the Field). Never overwrite or delete your own running Tink ("${job.cardId}"). What you place with these tools is already on the Field: do not repeat or describe it in your reply.` + (subgraph.scope && subgraph.scope.mode !== "field" ? ` You read only what is shown to you here; \`field_read\` shows the same.` : "");
         if (isChat) {
           const msgs = card.meta?.chatMessages ?? [];
           const lastUser = lastUserMessage(msgs);
@@ -34526,7 +35059,8 @@ ${prepared.section}`;
           sawCount: subgraph.sawCount ?? 0,
           sawTruncated: subgraph.sawTruncated ?? false,
           cwdOverride: (untrustedReasons.length === 0 || ownerAutoOverride) && parsed.agentSpec?.cwd ? resolveSafeWorkspaceCwd(parsed.agentSpec.cwd) : null,
-          mode: untrustedReasons.length > 0 ? "plan" : explicitMode
+          mode: untrustedReasons.length > 0 ? "plan" : explicitMode,
+          runOptions: parsed.runOptions
         };
       }
     );
@@ -34562,41 +35096,101 @@ ${prepared.section}`;
           throw new Error(`This run could not be recorded (${err instanceof Error ? err.message : String(err)}), so it did not start.`);
         }
       }
-      const result = await prep.resolved.adapter.run({
-        cardId: job.cardId,
-        fieldName: job.fieldName,
-        dataDir: this.store.getDataDir(),
-        prompt: prep.promptText,
-        model: prep.resolved.model,
-        effort: prep.resolved.effort,
-        sessionId: prep.sessionId,
-        resumed: prep.resumed,
-        turn: prep.turn,
-        cwd: prep.cwdOverride || job.cwd,
-        mode: prep.mode,
-        signal: activeJob.abortController.signal,
-        onSpawn: (child) => {
-          activeJob.child = child;
-        },
-        ...prepared && prepared.pictures.length > 0 ? {
-          pictures: prepared.pictures.map((p) => ({
-            filePath: p.filePath,
-            mimeType: p.mimeType,
-            label: p.label
-          }))
-        } : {},
-        ...prepared?.fileDir ? { fileDir: prepared.fileDir } : {},
-        ...prep.withholdTools.length > 0 ? { withholdTools: prep.withholdTools } : {},
-        ...prep.scoped ? { scoped: true } : {},
-        ...prep.sawCommandOutput ? { sawCommandOutput: true } : {},
-        ...runId ? { runId } : {},
-        ...this.onStream ? { onStream: (partialText) => this.onStream?.(job.fieldName, job.cardId, partialText) } : {},
-        ...this.onToolEvent ? { onToolEvent: (ev) => this.onToolEvent?.(job.fieldName, job.cardId, ev) } : {}
-      });
+      const runOpts = prep.runOptions;
+      const maxRetries = Math.max(0, Math.min(5, runOpts?.retries ?? 0));
+      const timeoutMs = runOpts?.timeoutMs;
+      let retryCount = 0;
+      let result;
+      while (true) {
+        let timer = null;
+        let timedOut = false;
+        const attemptController = new AbortController();
+        const onParentAbort = () => attemptController.abort();
+        activeJob.abortController.signal.addEventListener("abort", onParentAbort, { once: true });
+        if (timeoutMs && timeoutMs > 0) {
+          timer = setTimeout(() => {
+            timedOut = true;
+            attemptController.abort();
+          }, timeoutMs);
+        }
+        try {
+          result = await prep.resolved.adapter.run({
+            cardId: job.cardId,
+            fieldName: job.fieldName,
+            dataDir: this.store.getDataDir(),
+            prompt: prep.promptText,
+            model: prep.resolved.model,
+            effort: prep.resolved.effort,
+            sessionId: prep.sessionId,
+            resumed: prep.resumed,
+            turn: prep.turn,
+            cwd: prep.cwdOverride || job.cwd,
+            mode: prep.mode,
+            signal: attemptController.signal,
+            onSpawn: (child) => {
+              activeJob.child = child;
+            },
+            ...prepared && prepared.pictures.length > 0 ? {
+              pictures: prepared.pictures.map((p) => ({
+                filePath: p.filePath,
+                mimeType: p.mimeType,
+                label: p.label
+              }))
+            } : {},
+            ...prepared?.fileDir ? { fileDir: prepared.fileDir } : {},
+            ...prep.withholdTools.length > 0 ? { withholdTools: prep.withholdTools } : {},
+            ...prep.scoped ? { scoped: true } : {},
+            ...prep.sawCommandOutput ? { sawCommandOutput: true } : {},
+            ...runId ? { runId } : {},
+            ...this.onStream ? { onStream: (partialText) => this.onStream?.(job.fieldName, job.cardId, partialText) } : {},
+            ...this.onToolEvent ? { onToolEvent: (ev) => this.onToolEvent?.(job.fieldName, job.cardId, ev) } : {}
+          });
+          if (timer) clearTimeout(timer);
+          activeJob.abortController.signal.removeEventListener("abort", onParentAbort);
+          break;
+        } catch (attemptErr) {
+          if (timer) clearTimeout(timer);
+          activeJob.abortController.signal.removeEventListener("abort", onParentAbort);
+          if (activeJob.canceled) throw attemptErr;
+          const wrappedErr = timedOut ? new Error(`Timed out after ${timeoutMs}ms`) : attemptErr;
+          if (retryCount < maxRetries) {
+            retryCount++;
+            continue;
+          }
+          throw wrappedErr;
+        }
+      }
       if (activeJob.canceled) return;
       const finishedAt = (/* @__PURE__ */ new Date()).toISOString();
       const finalSessionId = isSafeSessionId(result.sessionId) ? result.sessionId : prep.sessionId;
       reportedSession = finalSessionId;
+      if (result.blockedReason) {
+        const durationMs = result.durationMs ?? Date.now() - started;
+        await withFieldLockAsync(
+          this.store.getDataDir(),
+          job.fieldName,
+          async () => {
+            if (activeJob.canceled) return;
+            const doc = this.store.load(job.fieldName);
+            const card = doc.cards.find((c) => c.id === job.cardId);
+            if (!card || card.status === "canceled") return;
+            const p = parseCard(card.text);
+            card.meta = { ...card.meta ?? {}, runStartedAt: null, runPid: null };
+            recordCardRun(card, p, {
+              status: "blocked_permission",
+              now: finishedAt,
+              durationMs,
+              error: result.blockedReason,
+              inputHash: computeInputHash(card.text, prep.ctxHash),
+              retryCount
+            });
+            card.updatedAt = finishedAt;
+            this.store.save(doc, false);
+          }
+        );
+        this.notify(job.fieldName);
+        return;
+      }
       await withFieldLockAsync(
         this.store.getDataDir(),
         job.fieldName,
@@ -34746,10 +35340,6 @@ ${prepared.section}`;
             }
           ] : card.meta?.chatMessages;
           const toolsSawCommand = sawCommand();
-          card.lastOutput = chatVisibleOutput;
-          card.status = "ran";
-          card.lastError = null;
-          card.lastRunAt = finishedAt;
           card.updatedAt = finishedAt;
           const carried = prep.isChat || prep.resumed && !prep.isEphemeralCron;
           const outputOrigin = strongestOrigin(
@@ -34806,6 +35396,14 @@ ${prepared.section}`;
               ...withheld ? { toolsWithheld: { tools: [...prep.withholdTools], reasons: [...prep.untrustedReasons] } } : {}
             }
           };
+          recordCardRun(card, parseCard(card.text), {
+            status: "ran",
+            now: finishedAt,
+            durationMs,
+            output: chatVisibleOutput,
+            inputHash: computeInputHash(card.text, prep.ctxHash),
+            retryCount
+          });
           if (!prep.isChat) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`);
           else if (chatTinksBlock) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, chatTinksBlock);
           this.lastFinished.set(`${job.fieldName}:${job.cardId}`, JSON.parse(JSON.stringify(card)));
@@ -34834,10 +35432,15 @@ ${prepared.section}`;
           const doc = this.store.load(job.fieldName);
           const card = doc.cards.find((c) => c.id === job.cardId);
           if (!card || card.status === "canceled") return;
-          card.status = "error";
-          card.lastError = msg;
+          const nowIso = (/* @__PURE__ */ new Date()).toISOString();
           card.meta = { ...card.meta ?? {}, runStartedAt: null, runPid: null };
-          card.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+          recordCardRun(card, parseCard(card.text), {
+            status: "error",
+            now: nowIso,
+            durationMs: Date.now() - started,
+            error: msg
+          });
+          card.updatedAt = nowIso;
           this.store.save(doc, false);
         }
       );
@@ -46171,7 +46774,7 @@ function resolveCanvasHtmlPath() {
 }
 function readPageScript(name) {
   if (name !== "glb.js" && name !== "rare.js") return "";
-  const carried = name === "glb.js" ? true ? '"use strict";var __tinkGlb=(()=>{var ye=Object.defineProperty;var Ae=Object.getOwnPropertyDescriptor;var Te=Object.getOwnPropertyNames;var Ee=Object.prototype.hasOwnProperty;var Le=(t,c)=>{for(var u in c)ye(t,u,{get:c[u],enumerable:!0})},Ce=(t,c,u,o)=>{if(c&&typeof c=="object"||typeof c=="function")for(let a of Te(c))!Ee.call(t,a)&&a!==u&&ye(t,a,{get:()=>c[a],enumerable:!(o=Ae(c,a))||o.enumerable});return t};var Me=t=>Ce(ye({},"__esModule",{value:!0}),t);var Be={};Le(Be,{GLB_LIMITS:()=>oe,GLB_REFUSED:()=>me,buildTinkMascotGlb:()=>Ne,parseGlbMeshes:()=>we,renderGlbModelSegment:()=>De});function le(){let t=new Float32Array(16);return t[0]=1,t[5]=1,t[10]=1,t[15]=1,t}function ge(t,c){let u=new Float32Array(16);for(let o=0;o<4;o++){let a=c[o*4],r=c[o*4+1],g=c[o*4+2],p=c[o*4+3];u[o*4]=t[0]*a+t[4]*r+t[8]*g+t[12]*p,u[o*4+1]=t[1]*a+t[5]*r+t[9]*g+t[13]*p,u[o*4+2]=t[2]*a+t[6]*r+t[10]*g+t[14]*p,u[o*4+3]=t[3]*a+t[7]*r+t[11]*g+t[15]*p}return u}function Ie(t,c,u){let[o,a,r,g]=c&&c.length===4?[c[0],c[1],c[2],c[3]]:[0,0,0,1],[p,I,E]=u&&u.length===3?[u[0],u[1],u[2]]:[1,1,1],[V,P,R]=t&&t.length===3?[t[0],t[1],t[2]]:[0,0,0],S=o+o,D=a+a,N=r+r,B=o*S,z=o*D,O=o*N,Y=a*D,q=a*N,ee=r*N,k=g*S,n=g*D,e=g*N,d=new Float32Array(16);return d[0]=(1-(Y+ee))*p,d[1]=(z+e)*p,d[2]=(O-n)*p,d[4]=(z-e)*I,d[5]=(1-(B+ee))*I,d[6]=(q+k)*I,d[8]=(O+n)*E,d[9]=(q-k)*E,d[10]=(1-(B+Y))*E,d[12]=V,d[13]=P,d[14]=R,d[15]=1,d}function Pe(t,c,u,o){let a=1/Math.tan(t/2),r=1/(u-o),g=new Float32Array(16);return g[0]=a/Math.max(.1,c),g[5]=a,g[10]=(o+u)*r,g[11]=-1,g[14]=2*o*u*r,g}function Fe(t,c,u){let o=Math.cos(t),a=Math.sin(t),r=Math.cos(c),g=Math.sin(c),p=le();p[0]=o,p[2]=-a,p[8]=a,p[10]=o;let I=le();I[5]=r,I[6]=g,I[9]=-g,I[10]=r;let E=le();return E[14]=-u,ge(E,ge(I,p))}var Ue={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},Re={SCALAR:1,VEC2:2,VEC3:3,VEC4:4},oe={bytes:25*1024*1024,vertices:2e6,prims:4096,visits:1e4},me="This 3D file can\'t be shown.",ue=()=>{throw new Error(me)};function we(t){if(t.byteLength<20)throw new Error("Invalid .glb header");t.byteLength>oe.bytes&&ue();let c=new DataView(t);if(c.getUint32(0,!0)!==1179937895)throw new Error("Not a binary .glb file");let u=12,o=null,a=null;for(;u+8<=t.byteLength;){let n=c.getUint32(u,!0),e=c.getUint32(u+4,!0);if(u+=8,u+n>t.byteLength)break;e===1313821514?o=JSON.parse(new TextDecoder().decode(new Uint8Array(t,u,n))):e===5130562&&(a=new Uint8Array(t,u,n)),u+=n}if(!o||!Array.isArray(o.meshes))return[];let r=a||new Uint8Array(0),g=new Map,p=n=>n===void 0?null:(g.has(n)||g.set(n,I(n)),g.get(n)),I=n=>{if(!o.accessors?.[n])return null;let e=o.accessors[n],d=o.bufferViews?.[e.bufferView??-1];if(!d)return null;let i=Re[e.type]||1,L=Ue[e.componentType]||4,b=d.byteStride||i*L,f=e.count||0,X=d.byteOffset||0,H=d.byteLength||0,l=e.byteOffset||0;([f,b,X,H,l].some(M=>!Number.isSafeInteger(M)||M<0)||b<i*L||b>255)&&ue(),(X+H>r.byteLength||f>0&&l+(f-1)*b+i*L>H)&&ue();let C=X+l,T=new Float32Array(f*i),v=new DataView(r.buffer,r.byteOffset,r.byteLength);for(let M=0;M<f;M++){let F=C+M*b;for(let m=0;m<i;m++){let A=F+m*L;if(A+L>r.byteLength)continue;let x=0;e.componentType===5126?x=v.getFloat32(A,!0):e.componentType===5123?x=e.normalized?v.getUint16(A,!0)/65535:v.getUint16(A,!0):e.componentType===5125?x=v.getUint32(A,!0):e.componentType===5121?x=e.normalized!==!1?v.getUint8(A)/255:v.getUint8(A):e.componentType===5122?x=e.normalized?v.getInt16(A,!0)/32767:v.getInt16(A,!0):e.componentType===5120&&(x=e.normalized?v.getInt8(A)/127:v.getInt8(A)),T[M*i+m]=x}}return{data:T,comps:i,count:f}},E=[],V=0,P=0,R=1/0,S=1/0,D=1/0,N=-1/0,B=-1/0,z=-1/0,O=(n,e)=>{let d=o.meshes[n];if(d?.primitives)for(let i of d.primitives){if(i.mode!==void 0&&i.mode!==4)continue;let L=p(i.attributes?.POSITION);if(!L||L.count===0)continue;let b=p(i.attributes?.NORMAL),f=p(i.attributes?.COLOR_0),X=p(i.attributes?.TEXCOORD_0),H=i.indices!==void 0?p(i.indices):null,l=H?H.count:L.count;if(l<3)continue;((V+=l)>oe.vertices||E.length>=oe.prims)&&ue();let y=new Float32Array(l*3),C=new Float32Array(l*3),T=f?new Float32Array(l*3):null,v=X?new Float32Array(l*2):null;for(let s=0;s<l;s++){let w=H?Math.trunc(H.data[s]):s,U=L.data[w*3]||0,$=L.data[w*3+1]||0,Z=L.data[w*3+2]||0,W=e[0]*U+e[4]*$+e[8]*Z+e[12],K=e[1]*U+e[5]*$+e[9]*Z+e[13],Q=e[2]*U+e[6]*$+e[10]*Z+e[14];if(y[s*3]=W,y[s*3+1]=K,y[s*3+2]=Q,W<R&&(R=W),W>N&&(N=W),K<S&&(S=K),K>B&&(B=K),Q<D&&(D=Q),Q>z&&(z=Q),b){let J=b.data[w*3]||0,te=b.data[w*3+1]||0,ne=b.data[w*3+2]||0,se=e[0]*J+e[4]*te+e[8]*ne,ie=e[1]*J+e[5]*te+e[9]*ne,ae=e[2]*J+e[6]*te+e[10]*ne,re=Math.hypot(se,ie,ae)||1;C[s*3]=se/re,C[s*3+1]=ie/re,C[s*3+2]=ae/re}if(T&&f){let J=f.comps;T[s*3]=f.data[w*J]??1,T[s*3+1]=f.data[w*J+1]??1,T[s*3+2]=f.data[w*J+2]??1}v&&X&&(v[s*2]=X.data[w*2]??0,v[s*2+1]=X.data[w*2+1]??0)}if(!b)for(let s=0;s+2<l;s+=3){let w=y[s*3],U=y[s*3+1],$=y[s*3+2],Z=y[(s+1)*3],W=y[(s+1)*3+1],K=y[(s+1)*3+2],Q=y[(s+2)*3],J=y[(s+2)*3+1],te=y[(s+2)*3+2],ne=Z-w,se=W-U,ie=K-$,ae=Q-w,re=J-U,he=te-$,fe=se*he-ie*re,be=ie*ae-ne*he,de=ne*re-se*ae,pe=Math.hypot(fe,be,de)||1;fe/=pe,be/=pe,de/=pe;for(let ce=0;ce<3;ce++)C[(s+ce)*3]=fe,C[(s+ce)*3+1]=be,C[(s+ce)*3+2]=de}let F=(i.material!==void 0?o.materials?.[i.material]:null)?.pbrMetallicRoughness,m=F?.baseColorFactor,A=Array.isArray(m)&&m.length>=4?[m[0],m[1],m[2],m[3]]:[.92,.91,.88,1],x=null,_="image/png",G=F?.baseColorTexture?.index,j=G!==void 0?o.textures?.[G]?.source:void 0,h=j!==void 0?o.images?.[j]:void 0;if(h?.bufferView!==void 0&&o.bufferViews?.[h.bufferView]){let s=o.bufferViews[h.bufferView],w=s.byteOffset||0,U=s.byteLength||0;w+U<=r.byteLength&&(x=r.slice(w,w+U),_=h.mimeType||"image/png")}E.push({positions:y,normals:C,colors:T,uvs:v,baseColor:A,texBytes:x,texMime:_,vertexCount:l})}},Y=Array.isArray(o.nodes)?o.nodes:[],q=(n,e,d)=>{if(d>32||!Y[n])return;++P>oe.visits&&ue();let i=Y[n],L=Array.isArray(i.matrix)&&i.matrix.length===16?new Float32Array(i.matrix):Ie(i.translation,i.rotation,i.scale),b=ge(e,L);if(typeof i.mesh=="number"&&O(i.mesh,b),Array.isArray(i.children))for(let f of i.children)q(f,b,d+1)},ee=typeof o.scene=="number"?o.scene:0,k=o.scenes?.[ee]?.nodes;if(Array.isArray(k)&&k.length>0)for(let n of k)q(n,le(),0);else for(let n=0;n<o.meshes.length;n++)O(n,le());if(E.length>0&&Number.isFinite(R)){let n=(R+N)/2,e=(S+B)/2,d=(D+z)/2,L=1/Math.max(1e-4,Math.hypot(N-R,B-S,z-D)*.5);for(let b of E)for(let f=0;f<b.vertexCount;f++)b.positions[f*3]=(b.positions[f*3]-n)*L,b.positions[f*3+1]=(b.positions[f*3+1]-e)*L,b.positions[f*3+2]=(b.positions[f*3+2]-d)*L}return E}function Ne(){let t=[],c=[],u=[],o=(l,y,C,T,v,M,F)=>{t.push(...l,...y,...C),c.push(...T,...v,...M),u.push(...F,...F,...F)},a=(l,y,C,T,v,M,F,m=16,A=24)=>{let x=(_,G)=>{let j=Math.sin(_),h=Math.cos(_),s=Math.sin(G),w=Math.cos(G),U=j*w,$=h,Z=j*s,W=Math.hypot(U/T,$/v,Z/M)||1;return[[l+T*U,y+v*$,C+M*Z],[U/T/W,$/v/W,Z/M/W]]};for(let _=0;_<m;_++){let G=_/m*Math.PI,j=(_+1)/m*Math.PI;for(let h=0;h<A;h++){let s=h/A*Math.PI*2,w=(h+1)/A*Math.PI*2,[U,$]=x(G,s),[Z,W]=x(j,s),[K,Q]=x(j,w),[J,te]=x(G,w);o(U,Z,K,$,W,Q,F),o(U,K,J,$,Q,te,F)}}},r=[.13,.13,.12],g=[.98,.97,.93],p=[.96,.65,.11];a(0,-.08,0,.62,.68,.56,r,18,28),a(-.63,-.1,.04,.13,.24,.13,r,10,14),a(.63,-.1,.04,.13,.24,.13,r,10,14),a(-.24,-.76,.08,.16,.11,.22,r,10,14),a(.24,-.76,.08,.16,.11,.22,r,10,14),a(0,.68,0,.045,.16,.045,r,8,10),a(-.2,.06,.51,.13,.18,.07,g,12,16),a(.2,.06,.51,.13,.18,.07,g,12,16),a(-.18,.06,.57,.055,.08,.03,r,8,12),a(.18,.06,.57,.055,.08,.03,r,8,12);let I=.95,E=8;for(let l=0;l<E;l++){let y=l/E*Math.PI*2,C=(l+1)/E*Math.PI*2,T=l%2===0?.24:.085,v=(l+1)%2===0?.24:.085,M=[Math.cos(y)*T,I+Math.sin(y)*T,0],F=[Math.cos(C)*v,I+Math.sin(C)*v,0],m=[0,I,.07],A=[0,I,-.07];o(m,M,F,[0,0,1],[0,0,1],[0,0,1],p),o(A,F,M,[0,0,-1],[0,0,-1],[0,0,-1],p)}let V=t.length/3,P=new Float32Array(t),R=new Float32Array(c),S=new Float32Array(u),D=1/0,N=1/0,B=1/0,z=-1/0,O=-1/0,Y=-1/0;for(let l=0;l<V;l++){let y=P[l*3],C=P[l*3+1],T=P[l*3+2];y<D&&(D=y),y>z&&(z=y),C<N&&(N=C),C>O&&(O=C),T<B&&(B=T),T>Y&&(Y=T)}let q=P.byteLength+R.byteLength+S.byteLength,ee={asset:{version:"2.0",generator:"Tinking"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:"Tink"}],buffers:[{byteLength:q}],bufferViews:[{buffer:0,byteOffset:0,byteLength:P.byteLength,target:34962},{buffer:0,byteOffset:P.byteLength,byteLength:R.byteLength,target:34962},{buffer:0,byteOffset:P.byteLength+R.byteLength,byteLength:S.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:V,type:"VEC3",min:[D,N,B],max:[z,O,Y]},{bufferView:1,componentType:5126,count:V,type:"VEC3"},{bufferView:2,componentType:5126,count:V,type:"VEC3"}],meshes:[{name:"TinkMesh",primitives:[{attributes:{POSITION:0,NORMAL:1,COLOR_0:2},mode:4}]}]},k=new TextEncoder().encode(JSON.stringify(ee)),n=(4-k.byteLength%4)%4,e=k.byteLength+n,d=(4-q%4)%4,i=q+d,L=20+e+8+i,b=new Uint8Array(L),f=new DataView(b.buffer);f.setUint32(0,1179937895,!0),f.setUint32(4,2,!0),f.setUint32(8,L,!0),f.setUint32(12,e,!0),f.setUint32(16,1313821514,!0),b.set(k,20);for(let l=0;l<n;l++)b[20+k.byteLength+l]=32;let X=20+e;f.setUint32(X,i,!0),f.setUint32(X+4,5130562,!0);let H=X+8;return b.set(new Uint8Array(P.buffer),H),b.set(new Uint8Array(R.buffer),H+P.byteLength),b.set(new Uint8Array(S.buffer),H+P.byteLength+R.byteLength),b}var Ve=`#version 300 es\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aNorm;\nlayout(location=2) in vec3 aCol;\nlayout(location=3) in vec2 aUv;\nuniform mat4 uProj;\nuniform mat4 uView;\nout vec3 vNorm;\nout vec3 vViewPos;\nout vec3 vCol;\nout vec2 vUv;\nvoid main() {\n  vec4 vp = uView * vec4(aPos, 1.0);\n  vViewPos = vp.xyz;\n  vNorm = mat3(uView) * aNorm;\n  vCol = aCol;\n  vUv = aUv;\n  gl_Position = uProj * vp;\n}`,_e=`#version 300 es\nprecision highp float;\nin vec3 vNorm;\nin vec3 vViewPos;\nin vec3 vCol;\nin vec2 vUv;\nuniform vec4 uBaseColor;\nuniform int uHasTex;\nuniform sampler2D uTex;\nout vec4 fragColor;\nvoid main() {\n  vec3 N = normalize(vNorm);\n  if (!gl_FrontFacing) N = -N;\n  vec3 V = normalize(-vViewPos);\n  vec3 L1 = normalize(vec3(0.55, 0.78, 0.65));\n  vec3 L2 = normalize(vec3(-0.65, 0.25, 0.45));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0) * 0.35;\n  float hemi = 0.36 + 0.22 * (N.y * 0.5 + 0.5);\n  vec3 H = normalize(L1 + V);\n  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;\n  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;\n  vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);\n  vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;\n  vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);\n  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);\n  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);\n}`,ve=new Map,Se=".fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud{opacity:1}.fw-glb-badge{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);cursor:grab;user-select:none}.fw-glb-badge:active{cursor:grabbing}.fw-glb-spin-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active{background:var(--accent);border-color:var(--accent)}",xe=!1;function De(t,c,u){xe||(document.head.append(Object.assign(document.createElement("style"),{textContent:Se})),xe=!0);let o=document.createElement("div");o.className="fw-media fw-glb-card";let a=document.createElement("div");a.className="fw-glb-stage",a.addEventListener("pointerdown",n=>{n.target?.closest("[data-card-drag]")||n.stopPropagation()});let r=document.createElement("canvas");r.className="fw-glb-canvas",r.width=560,r.height=440,a.appendChild(r);let g=document.createElement("div");g.className="fw-glb-hud";let p=document.createElement("span");p.className="fw-glb-badge";let I=(t.originalName||t.name).replace(/\\.(?:glb|gltf)$/i,"");u?(p.dataset.cardDrag=u,p.textContent=`\\u283F 3D \\xB7 ${I}`,p.title="Move"):p.textContent=`3D \\xB7 ${I}`;let E=document.createElement("button");E.type="button",E.className="fw-glb-spin-btn active",E.textContent="\\u27F3 Spin",E.title="Turntable spin",g.append(p,E),a.appendChild(g);let V=document.createElement("div");if(V.className="fw-glb-status",V.textContent=c?"Loading 3D model\\u2026":"Tinking.... loading 3D file",a.appendChild(V),o.appendChild(a),!c)return o;let P=!0,R=.42,S=.18,D=2.35,N=!1,B=0,z=0,O=null,Y=!1;E.addEventListener("click",n=>{n.stopPropagation(),P=!P,E.classList.toggle("active",P)}),r.addEventListener("pointerdown",n=>{n.stopPropagation(),N=!0,B=n.clientX,z=n.clientY,r.setPointerCapture(n.pointerId)}),r.addEventListener("pointermove",n=>{N&&(R+=(n.clientX-B)*.012,S=Math.max(-1.35,Math.min(1.35,S+(n.clientY-z)*.012)),B=n.clientX,z=n.clientY)});let q=()=>{N=!1};r.addEventListener("pointerup",q),r.addEventListener("pointercancel",q);let ee=n=>{if(Y)return;if(n.length===0){V.textContent="Empty .glb mesh";return}let e=r.getContext("webgl2",{antialias:!0,alpha:!0});if(!e){V.textContent="3D model ready (WebGL2 disabled in this view)";return}V.remove();let d=(m,A)=>{let x=e.createShader(m);return e.shaderSource(x,A),e.compileShader(x),x},i=e.createProgram(),L=d(e.VERTEX_SHADER,Ve),b=d(e.FRAGMENT_SHADER,_e);e.attachShader(i,L),e.attachShader(i,b),e.linkProgram(i),e.deleteShader(L),e.deleteShader(b);let f=e.getUniformLocation(i,"uProj"),X=e.getUniformLocation(i,"uView"),H=e.getUniformLocation(i,"uBaseColor"),l=e.getUniformLocation(i,"uHasTex"),y=n.map(m=>{let A=e.createVertexArray();e.bindVertexArray(A);let x=(h,s,w)=>{let U=e.createBuffer();return e.bindBuffer(e.ARRAY_BUFFER,U),e.bufferData(e.ARRAY_BUFFER,s,e.STATIC_DRAW),e.enableVertexAttribArray(h),e.vertexAttribPointer(h,w,e.FLOAT,!1,0,0),U},_=[x(0,m.positions,3),x(1,m.normals,3)];m.colors?_.push(x(2,m.colors,3)):(e.disableVertexAttribArray(2),e.vertexAttrib3f(2,1,1,1)),m.uvs?_.push(x(3,m.uvs,2)):(e.disableVertexAttribArray(3),e.vertexAttrib2f(3,0,0)),e.bindVertexArray(null);let G=null,j=!1;return m.texBytes&&typeof createImageBitmap=="function"&&createImageBitmap(new Blob([m.texBytes],{type:m.texMime})).then(h=>{if(Y){h.close();return}G=e.createTexture(),e.bindTexture(e.TEXTURE_2D,G),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,h),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),h.close(),j=!0}).catch(()=>{}),{vao:A,bufs:_,count:m.vertexCount,baseColor:m.baseColor,getTex:()=>j?G:null}});e.enable(e.DEPTH_TEST),e.enable(e.BLEND),e.blendFunc(e.ONE,e.ONE_MINUS_SRC_ALPHA);let C=performance.now(),T=!0,v="",M=new IntersectionObserver(m=>{T=m[m.length-1].isIntersecting});M.observe(r);let F=m=>{if(!r.isConnected){M.disconnect(),Y=!0;for(let h of y){e.deleteVertexArray(h.vao);for(let w of h.bufs)e.deleteBuffer(w);let s=h.getTex();s&&e.deleteTexture(s)}e.deleteProgram(i);return}let A=Math.min(.08,(m-C)/1e3);if(C=m,!T||document.hidden){O=window.requestAnimationFrame(F);return}P&&!N&&(R+=A*.72);let x=`${R},${S},${D},${r.clientWidth},${r.clientHeight},${y.filter(h=>h.getTex()).length}`;if(x===v){O=window.requestAnimationFrame(F);return}v=x;let _=Math.min(2,window.devicePixelRatio||1),G=Math.max(180,Math.round((r.clientWidth||280)*_)),j=Math.max(150,Math.round((r.clientHeight||220)*_));(r.width!==G||r.height!==j)&&(r.width=G,r.height=j),e.viewport(0,0,r.width,r.height),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT|e.DEPTH_BUFFER_BIT),e.useProgram(i),e.uniformMatrix4fv(f,!1,Pe(.68,r.width/r.height,.1,20)),e.uniformMatrix4fv(X,!1,Fe(R,S,D));for(let h of y){e.bindVertexArray(h.vao),e.uniform4fv(H,h.baseColor);let s=h.getTex();s?(e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,s),e.uniform1i(l,1)):e.uniform1i(l,0),e.drawArrays(e.TRIANGLES,0,h.count)}e.bindVertexArray(null),O=window.requestAnimationFrame(F)};O=window.requestAnimationFrame(F)},k=ve.get(t.assetId);return!k&&t.sizeBytes>oe.bytes?V.textContent=me:k?window.requestAnimationFrame(()=>ee(k)):fetch(c).then(n=>n.ok?n.arrayBuffer():Promise.reject(new Error(`HTTP ${n.status}`))).then(n=>{let e=we(n);ve.set(t.assetId,e),ee(e)}).catch(n=>{let e=n instanceof Error?n.message:"";V.textContent=/^HTTP /.test(e)?`Could not load 3D model (${e})`:me}),o}return Me(Be);})();\n' : "" : true ? '"use strict";var __tinkRare=(()=>{var W=Object.defineProperty;var ze=Object.getOwnPropertyDescriptor;var Ue=Object.getOwnPropertyNames;var Ve=Object.prototype.hasOwnProperty;var je=(e,t)=>{for(var o in t)W(e,o,{get:t[o],enumerable:!0})},Ge=(e,t,o,n)=>{if(t&&typeof t=="object"||typeof t=="function")for(let i of Ue(t))!Ve.call(e,i)&&i!==o&&W(e,i,{get:()=>t[i],enumerable:!(n=ze(t,i))||n.enumerable});return e};var qe=e=>Ge(W({},"__esModule",{value:!0}),e);var Ct={};je(Ct,{VoiceNoteRecorder:()=>H,backdropRow:()=>oe,computeAudioWaveform:()=>K,drawStyle:()=>De,extractOfficePagesFromZip:()=>be,hydrateAppleNote:()=>wt,openAppleNotes:()=>vt,openKeys:()=>yt,pickThought:()=>Ce,receiptPop:()=>Be,recordLocalVideo:()=>kt,retinkWall:()=>Ee,scopePop:()=>_e,sketchBar:()=>He,stampPop:()=>Re,thoughtMenu:()=>Ie});var Ke=[{name:"data",aliases:["records","types"],kind:"data",primary:!0,summary:"Holds a table other Tinks can use",hint:"Holds a table. Paste rows, or point at a file.",skeleton:`/data\n| item | qty |\n| --- | --- |\n| | |`,example:"/data  | item | qty |"},{name:"table",aliases:["csv","sheet"],kind:"data",primary:!0,summary:"CSV or spreadsheet rows as a live table",hint:"Holds a CSV or table ready to wire into /compute.",skeleton:`/table\nitem,qty\n|`,example:"/table  item,qty"},{name:"compute",aliases:[],kind:"compute",primary:!0,needsInput:!0,summary:"Filters, sorts and adds up a table",hint:"Works on a table. Needs a data Tink wired in.",skeleton:"/compute |",example:"/compute filter qty > 2 | sum qty"},{name:"?",aliases:["if"],kind:"condition",primary:!0,needsInput:!0,summary:"A yes or no that picks a path",hint:"Answers yes or no, then follows the yes or no wire.",skeleton:"? |",example:"? count > 0"},{name:"every",aliases:["trigger","cron"],kind:"trigger",primary:!0,summary:"Fires wired Tinks on a schedule",hint:"Fires wired Tinks on a timer (/every 15m or /cron 0 9 * * 1-5).",skeleton:"/every |15m",example:"/every 15m"},{name:"ask",aliases:[],kind:"ask",primary:!0,summary:"Asks you, and waits for the answer",hint:"Stops and asks you. List choices as 1. 2. 3., or leave them out to type an answer.",skeleton:"/ask |",example:"/ask Ship it?  1. Yes  2. No"},{name:"ai",aliases:["agent"],kind:"agent",primary:!0,summary:"Asks an AI; can read & build on the thought",hint:"Asks your default AI (can also add Tinks, Boxes, Wires & images to the thought).",skeleton:"/ai |",example:"/ai Summarise this box"},{name:"chat",aliases:[],kind:"chat",primary:!0,summary:"A back-and-forth with an AI",hint:"A running conversation with an AI.",skeleton:"/chat |",example:"/chat Pricing ideas"},{name:"sh",aliases:["term"],kind:"shell",primary:!0,summary:"Runs a command on your computer",hint:"Runs a shell command on this computer when you save it, and again when you press Run.",skeleton:"/sh |",example:"/sh git status"},{name:"portal",aliases:["board","field","doorway"],kind:"rich",primary:!0,summary:"A door to another thought",hint:"Opens a portal to another thought (leave blank to pick one).",skeleton:"/portal |",example:"/portal ideas"},{name:"notes",aliases:["applenotes","applenote","anote"],kind:"rich",primary:!0,summary:"Apple Note \\u2014 sync from Notes, paste iCloud link, or write",hint:"Save blank to pick from macOS Apple Notes, paste an icloud.com/notes link, or write a note.",skeleton:"/notes |",example:"/notes  (Save to browse Apple Notes)"},{name:"voice",aliases:["audio","mic","record"],kind:"rich",primary:!0,summary:"Record a voice note or attach audio",hint:"Save to record a voice note with waveform & transcript, or paste an audio link.",skeleton:"/voice |",example:"/voice  (Save to record)"},{name:"video",aliases:["cam","camera"],kind:"rich",primary:!0,summary:"Record a video or attach video",hint:"Save to record a video from your camera, or paste a video link.",skeleton:"/video |",example:"/video  (Save to record)"},{name:"sketch",aliases:["draw","whiteboard"],kind:"rich",primary:!0,summary:"Draw freehand ink on the thought",hint:"Save to start drawing freehand ink on the thought (or press D, or Create \\u2192 Sketch).",skeleton:"/sketch|",example:"/sketch  (or press D to draw)"},{name:"3d",aliases:["glb","model","tink3d"],kind:"rich",primary:!0,summary:"Spinning 3D Tink or .glb model",hint:"Save to drop spinning 3D Tink, or type /glb to pick a .glb 3D model file.",skeleton:"/3d |",example:"/3d  (or /glb to upload)"},{name:"cite",aliases:["paper","arxiv","doi","pubmed"],kind:"rich",primary:!0,summary:"Paper card from DOI, arXiv or PubMed",hint:"Enter an arXiv ID, DOI, PubMed ID or paper link for authors, abstract & BibTeX.",skeleton:"/cite |",example:"/cite arxiv:1706.03762"},{name:"pdf",aliases:["quote"],kind:"rich",primary:!0,summary:"Inline PDF viewer with pull-out quotes",hint:"Save to pick a PDF file (with Highlight & Quote), or paste a PDF link.",skeleton:"/pdf |",example:"/pdf  (pick PDF or paste link)"},{name:"code",aliases:["snippet","github","gh"],kind:"rich",primary:!0,summary:"Syntax-highlighted code or GitHub card",hint:"Write syntax-highlighted code, or enter owner/repo or a GitHub PR/issue/file link.",skeleton:`/code ts\n|`,example:"/code ts  or  /github owner/repo"},{name:"math",aliases:["latex","eq"],kind:"rich",primary:!0,summary:"LaTeX math equation rendered inline",hint:"Renders LaTeX math natively (write an equation after /math or inside $$ ... $$).",skeleton:"/math |",example:"/math e^{i\\\\pi} + 1 = 0"},{name:"map",aliases:["location","place","geo"],kind:"rich",primary:!0,summary:"Street map from coordinates or map link",hint:"Enter lat, lon (Label), a city/place, or a Google, Apple or OpenStreetMap link.",skeleton:"/map |",example:"/map 38.7223, -9.1393 (Lisbon)"},{name:"social",aliases:["post","tweet","bsky","reddit"],kind:"rich",primary:!0,summary:"Native X, Bluesky, Reddit, TikTok or IG post",hint:"Paste an X, Bluesky, Reddit, TikTok or Instagram link to render a post Tink.",skeleton:"/social |",example:"/social bsky.app/profile/..."},{name:"music",aliases:["podcast","spotify","soundcloud"],kind:"rich",primary:!0,summary:"Inline Spotify, SoundCloud or Podcast player",hint:"Paste a Spotify, SoundCloud or Apple Podcasts link to play inline.",skeleton:"/music |",example:"/music open.spotify.com/track/..."},{name:"slides",aliases:["deck","pptx","docx"],kind:"rich",primary:!0,summary:"Slide or doc strip (.pptx, .key, .docx, Docs)",hint:"Save to pick a .pptx, .key, .docx or .pages file, or paste a Google Docs/Slides link.",skeleton:"/slides |",example:"/slides  (pick deck or Docs link)"},{name:"web",aliases:["article","link"],kind:"rich",primary:!0,summary:"Web link card with AI-readable article text",hint:"Paste a web address to unfurl it and save the article\'s readable text for AI Tinks.",skeleton:"/web |",example:"/web en.wikipedia.org/wiki/..."},{name:"button",aliases:["btn"],kind:"rich",primary:!0,summary:"A button that opens a link or a Tink",hint:"The label after /button; on the next line a web address, [[tink:id]] or [[field:name]].",skeleton:`/button |\nhttps://`,example:"/button Sign up  https://\\u2026"},{name:"claude",aliases:["claude-code"],kind:"agent",summary:"Asks Claude Code",hint:"Asks Claude Code.",skeleton:"/claude |",example:"/claude Review this plan"},{name:"codex",aliases:["openai-codex"],kind:"agent",summary:"Asks Codex",hint:"Asks Codex.",skeleton:"/codex |",example:"/codex Write the tests"},{name:"agy",aliases:["antigravity"],kind:"agent",summary:"Asks Antigravity",hint:"Asks Antigravity.",skeleton:"/agy |",example:"/agy Draft the page"},{name:"gemini",aliases:["gemini-cli"],kind:"agent",summary:"Asks Gemini CLI",hint:"Asks Gemini CLI.",skeleton:"/gemini |",example:"/gemini Brainstorm options"}],le=new Map;for(let e of Ke){le.set(e.name,e);for(let t of e.aliases)le.set(t,e)}function z(e,t,o=!0){let n=0,i=e.length;for(;o&&n<i&&t.includes(e[n]);)n++;for(;i>n&&t.includes(e[i-1]);)i--;return e.slice(n,i)}function ue(e){return Math.max(e.lastIndexOf(`\n`),e.lastIndexOf("\\r"),e.lastIndexOf("\\u2028"),e.lastIndexOf("\\u2029"))}var pe=e=>Number.isFinite(e)&&e>0&&e<=1114111?String.fromCodePoint(e):"";function U(e,t){let o=-1;for(let n of e.matchAll(new RegExp(`</(?:${t})>`,"gi")))o=n.index;return e.slice(0,o+1)+e.slice(o+1).replace(new RegExp(`<(?=(?:${t})\\\\b)`,"gi"),"<\\uE000")}function P(e){return e.replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,\'"\').replace(/&#39;|&apos;/gi,"\'").replace(/&#x([0-9a-f]+);/gi,(t,o)=>pe(parseInt(o,16))).replace(/&#(\\d+);/g,(t,o)=>pe(parseInt(o,10)))}function me(e,t="Apple Note"){if(!e||!e.trim())return{title:t,markdown:""};let o=e.replace(/\\r\\n/g,`\n`),n=o.lastIndexOf(">");o=o.slice(0,n+1)+o.slice(n+1).replace(/</g,"&lt;");let i=c=>o=U(o,c);i("head|style|script|noscript"),i("object"),o=o.replace(/<(?:head|style|script|noscript)\\b[^<>]*>[\\s\\S]*?<\\/(?:head|style|script|noscript)>/gi,"").replace(/<img\\b[^<>]*alt=["\']([^"\'<>]+)["\'][^>]*>/gi,(c,m)=>`[Image: ${m}]`).replace(/<img\\b[^<>]*>/gi,"").replace(/<object\\b[^<>]*>[\\s\\S]*?<\\/object>/gi,"");for(let c of["b|strong","i|em","s|strike|del","code","a"])i(c);o=o.replace(/<(?:b|strong)\\b[^<>]*>([\\s\\S]*?)<\\/(?:b|strong)>/gi,(c,m)=>{let d=m.trim();return d?`**${d}**`:""}).replace(/<(?:i|em)\\b[^<>]*>([\\s\\S]*?)<\\/(?:i|em)>/gi,(c,m)=>{let d=m.trim();return d?`*${d}*`:""}).replace(/<(?:s|strike|del)\\b[^<>]*>([\\s\\S]*?)<\\/(?:s|strike|del)>/gi,(c,m)=>{let d=m.trim();return d?`~~${d}~~`:""}).replace(/<code\\b[^<>]*>([\\s\\S]*?)<\\/code>/gi,(c,m)=>`\\`${m.trim()}\\``).replace(/<a\\b[^<>]*href=["\']([^"\'<>]+)["\'][^>]*>([\\s\\S]*?)<\\/a>/gi,(c,m,d)=>{let g=P(d.replace(/<[^>]+>/g,"")).trim(),l=P(m).trim();return!l||l.startsWith("javascript:")?g:g&&g!==l?`[${g}](${l})`:l});for(let c of["h1","h2","h3","h4|h5|h6","pre","table","li"])i(c);o=o.replace(/<h1\\b[^<>]*>([\\s\\S]*?)<\\/h1>/gi,`\n# $1\n`).replace(/<h2\\b[^<>]*>([\\s\\S]*?)<\\/h2>/gi,`\n## $1\n`).replace(/<h3\\b[^<>]*>([\\s\\S]*?)<\\/h3>/gi,`\n### $1\n`).replace(/<h[4-6]\\b[^<>]*>([\\s\\S]*?)<\\/h[4-6]>/gi,`\n#### $1\n`),o=o.replace(/<pre\\b[^<>]*>([\\s\\S]*?)<\\/pre>/gi,(c,m)=>`\n\\`\\`\\`\n${P(m.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<[^>]+>/g,"")).trimEnd()}\n\\`\\`\\`\n`),o=o.replace(/<table\\b[^<>]*>([\\s\\S]*?)<\\/table>/gi,(c,m)=>{let d=[];for(let x of U(m,"tr").matchAll(/<tr\\b[^<>]*>([\\s\\S]*?)<\\/tr>/gi)){let y=[...U(x[1],"th|td").matchAll(/<t[hd]\\b[^<>]*>([\\s\\S]*?)<\\/t[hd]>/gi)].map(w=>P(w[1].replace(/<[^>]+>/g," ")).replace(/\\s+/g," ").trim());y.length>0&&d.push(y)}if(d.length===0)return"";let g=Math.max(...d.map(x=>x.length)),l=x=>Array.from({length:g},(y,w)=>(x[w]||"").replace(/\\|/g,"\\\\|")),h=`| ${l(d[0]).join(" | ")} |`,f=`| ${Array.from({length:g},()=>"---").join(" | ")} |`,b=d.slice(1).map(x=>`| ${l(x).join(" | ")} |`);return`\n${[h,f,...b].join(`\n`)}\n`}),o=o.replace(/<li\\b([^<>]*)>([\\s\\S]*?)<\\/li>/gi,(c,m,d)=>{let g=/<input\\b[^<>]*type=["\']checkbox["\'][^>]*checked/i.test(d)||/checked/i.test(m),l=/<input\\b[^<>]*type=["\']checkbox["\']/i.test(d),h=d.replace(/<input\\b[^<>]*>/gi,"").trim();return g||/^[\u2611\u2713\u2714]/.test(h)?`\n- [x] ${h.replace(/^[\u2611\u2713\u2714]\\s*/,"")}\n`:l||/^[\u2610\u25A1\u25CB]/.test(h)?`\n- [ ] ${h.replace(/^[\u2610\u25A1\u25CB]\\s*/,"")}\n`:`\n- ${h.replace(/^[\u2022\u25E6\u25AA-]\\s+/,"")}\n`}),o=o.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<\\/(?:div|p|ul|ol|blockquote|section|article|tr)>/gi,`\n`).replace(/<[^>]+>/g,""),o=P(o);let r=o.split(`\n`).map(c=>z(c.replace(/\\u00a0/g," ")," 	",!1).replace(/^\\s*[\u2611\u2713\u2714]\\s+/,"- [x] ").replace(/^\\s*[\u2610\u25A1]\\s+/,"- [ ] ").replace(/^\\s*[\u2022\u25E6\u25AA]\\s+/,"- ")),a=[],u=0;for(let c of r)c.trim()?(u=0,a.push(c)):(u++,u<=1&&a.length>0&&a.push(""));for(;a.length>0&&!a[a.length-1].trim();)a.pop();let p=(t||"").trim();if(a.length>0){let c=a[0].replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim();if((!p||p==="Apple Note")&&(p=c.slice(0,90)||"Apple Note"),c&&c.toLowerCase()===p.toLowerCase())for(a.shift();a.length>0&&!a[0].trim();)a.shift()}return{title:p||"Apple Note",markdown:a.join(`\n`).trim()}}function V(e,t){let o=(e.title||"Apple Note").replace(/\\r?\\n/g," ").trim(),n=(t||"").trim();return n?`/notes ${o}\n${n}`:`/notes ${o}`}function j(e){let t=(e||"").trim();if(!/^https?:\\/\\//i.test(t))return null;try{let o=new URL(t),n=o.hostname.toLowerCase().replace(/^www\\./,""),i=o.pathname.split("/").filter(Boolean);if(n==="icloud.com"&&i[0]==="notes"&&i[1])return{url:t,token:i[1]}}catch{}return null}function s(e,t=null,...o){let n=document.createElement(e);if(t)for(let[i,r]of Object.entries(t))i==="class"?n.className=r:i==="text"?n.textContent=r:n.setAttribute(i,r);for(let i of o)i&&n.append(i);return n}var G=null,fe=null,q=null;function A(){q?.(),q=null,G?.remove(),G=null,fe=null}function O(e,t,o){A();let n=s("div",{class:"pop",role:"dialog","aria-label":o});t(n),document.body.append(n),G=n,fe=e;let i=e.getBoundingClientRect(),r=n.offsetWidth,a=n.offsetHeight,u=Math.max(8,Math.min(window.innerWidth-r-8,i.left)),p=i.bottom+6;n.style.left=`${u}px`,n.style.top=`${p+a>window.innerHeight-8?Math.max(8,i.top-a-6):p}px`;let c=d=>{let g=d.target;!n.contains(g)&&!e.contains(g)&&A()},m=d=>{d.key==="Escape"&&(d.stopPropagation(),A())};return document.addEventListener("pointerdown",c,!0),document.addEventListener("keydown",m,!0),q=()=>{document.removeEventListener("pointerdown",c,!0),document.removeEventListener("keydown",m,!0)},n}function D(e,t,o){if(o.key!=="ArrowDown"&&o.key!=="ArrowUp")return!1;let n=Array.from(e.querySelectorAll(t)).filter(a=>!a.disabled);if(n.length===0)return!1;let i=n.indexOf(document.activeElement),r=o.key==="ArrowDown"?(i+1)%n.length:i<=0?n.length-1:i-1;return n[r].focus(),o.preventDefault(),!0}function T(e){let t=s("button",{type:"button",class:"srch-x",text:"\\u2715","aria-label":"Clear search"}),o=()=>t.hidden=!e.value;return e.addEventListener("input",o),t.addEventListener("pointerdown",n=>n.preventDefault()),t.addEventListener("click",()=>{e.value="",e.dispatchEvent(new Event("input",{bubbles:!0})),e.focus()}),e.addEventListener("keydown",n=>{n.key!=="Escape"||!e.value||(n.preventDefault(),n.stopImmediatePropagation(),t.click())}),o(),queueMicrotask(o),s("span",{class:"srch"},e,t)}async function K(e,t=44){let o=globalThis.AudioContext??globalThis.webkitAudioContext;if(o&&e.byteLength>0){let p=null;try{p=new o;let c=e.slice(0),m=await p.decodeAudioData(c),d=m.getChannelData(0),g=Math.max(1,Math.floor(d.length/t)),l=[],h=.001;for(let b=0;b<t;b++){let x=b*g,y=Math.min(d.length,x+g),w=0,v=0,k=Math.max(1,Math.floor((y-x)/256)),C=0;for(let $=x;$<y;$+=k){let I=Math.abs(d[$]||0);w+=I*I,I>v&&(v=I),C++}let E=(C>0?Math.sqrt(w/C):0)*.65+v*.35;l.push(E),E>h&&(h=E)}return{waveform:l.map(b=>Math.max(.1,Math.min(1,Math.round(b/h*1e3)/1e3))),durationSec:Math.round(m.duration*100)/100}}catch{}finally{p&&p.close().catch(()=>{})}}let n=new Uint8Array(e),i=[];if(n.length===0){for(let p=0;p<t;p++)i.push(.25+.4*Math.abs(Math.sin(p*.45)));return{waveform:i,durationSec:0}}let r=Math.max(1,Math.floor(n.length/t)),a=1,u=[];for(let p=0;p<t;p++){let c=Math.min(n.length-1,p*r),m=0,d=Math.min(32,n.length-c);for(let l=0;l<d;l++)m+=Math.abs((n[c+l]||128)-128);let g=d>0?m/d:16;u.push(g),g>a&&(a=g)}for(let p of u)i.push(Math.max(.12,Math.min(1,Math.round(p/a*1e3)/1e3)));return{waveform:i,durationSec:0}}var H=class{stream=null;recorder=null;chunks=[];recognition=null;finalTranscript="";interimTranscript="";startedAt=0;tickTimer=null;active=!1;async start(t){if(this.active)return;if(!navigator.mediaDevices?.getUserMedia)throw new Error("Microphone recording is not available in this browser.");this.stream=await navigator.mediaDevices.getUserMedia({audio:!0});let n=typeof MediaRecorder<"u"&&["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus"].find(r=>MediaRecorder.isTypeSupported(r))||"";this.chunks=[],this.finalTranscript="",this.interimTranscript="",this.recorder=n?new MediaRecorder(this.stream,{mimeType:n}):new MediaRecorder(this.stream),this.recorder.addEventListener("dataavailable",r=>{r.data&&r.data.size>0&&this.chunks.push(r.data)}),this.recorder.start(200),this.startedAt=performance.now(),this.active=!0;let i=globalThis.SpeechRecognition||globalThis.webkitSpeechRecognition;if(i)try{let r=new i;r.continuous=!0,r.interimResults=!0,r.lang=navigator.language||"en-US",r.onresult=a=>{let u="",p="";for(let c=0;c<a.results.length;c++){let m=a.results[c],d=m?.[0]?.transcript||"";m.isFinal?u+=d+" ":p+=d}this.finalTranscript=u.trim(),this.interimTranscript=p.trim()},r.onerror=()=>{},r.start(),this.recognition=r}catch{this.recognition=null}t&&(this.tickTimer=window.setInterval(()=>{let r=(performance.now()-this.startedAt)/1e3,a=[this.finalTranscript,this.interimTranscript].filter(Boolean).join(" ").trim();t(r,a)},250))}async stop(){if(!this.active||!this.recorder)throw new Error("No active voice recording.");if(this.active=!1,this.tickTimer!==null&&(window.clearInterval(this.tickTimer),this.tickTimer=null),this.recognition){try{this.recognition.stop()}catch{}this.recognition=null}let t=this.recorder,o=Math.max(.4,(performance.now()-this.startedAt)/1e3),n=await new Promise(g=>{t.addEventListener("stop",()=>{g(new Blob(this.chunks,{type:t.mimeType||"audio/webm"}))},{once:!0});try{t.stop()}catch{g(new Blob(this.chunks,{type:"audio/webm"}))}});if(this.stream){for(let g of this.stream.getTracks())g.stop();this.stream=null}this.recorder=null;let i=await n.arrayBuffer(),{waveform:r,durationSec:a}=await K(i,44),u=(n.type||"audio/webm").split(";")[0].trim(),p=u.includes("mp4")?"m4a":u.includes("ogg")?"ogg":"webm",c=new Date().toTimeString().slice(0,8).replace(/:/g,"-"),m=new File([n],`voice-note-${c}.${p}`,{type:u}),d=[this.finalTranscript,this.interimTranscript].filter(Boolean).join(" ").trim();return{file:m,transcript:d,waveform:r,durationSec:a>0?a:Math.round(o*10)/10}}cancel(){if(this.active=!1,this.tickTimer!==null&&(window.clearInterval(this.tickTimer),this.tickTimer=null),this.recognition){try{this.recognition.abort()}catch{}this.recognition=null}if(this.recorder&&this.recorder.state!=="inactive")try{this.recorder.stop()}catch{}if(this.stream){for(let t of this.stream.getTracks())t.stop();this.stream=null}this.recorder=null}};var ge=(e,t)=>e.slice(0,e.lastIndexOf(`</${t}>`)+t.length+3);function he(e,t){let o=[],n=`</${t}>`;for(let i=0,r=-1,a=-1,u;(u=e.indexOf(`<${t}`,i))>=0&&(i=u+t.length+1,!(r<i&&(r=e.indexOf(">",i))<0||a<=r&&(a=e.indexOf(n,r+1))<0));)o.push(e.slice(r+1,a)),i=a+n.length;return o}async function Ze(e){let t=globalThis.DecompressionStream;if(!t)throw new Error("DecompressionStream unavailable");let o=new t("deflate-raw"),n=o.writable.getWriter();n.write(e),n.close();let i=await new Response(o.readable).arrayBuffer();return new Uint8Array(i)}async function be(e,t){let o=new Uint8Array(e),n=new DataView(e),i=-1;for(let f=o.length-22;f>=Math.max(0,o.length-65558);f--)if(n.getUint32(f,!0)===101010256){i=f;break}if(i<0)return[];let r=n.getUint16(i+10,!0),a=n.getUint32(i+16,!0),u=new Map,p=a,c=new TextDecoder;for(let f=0;f<r&&p+46<=o.length&&n.getUint32(p,!0)===33639248;f++){let b=n.getUint16(p+10,!0),x=n.getUint32(p+20,!0),y=n.getUint16(p+28,!0),w=n.getUint16(p+30,!0),v=n.getUint16(p+32,!0),k=n.getUint32(p+42,!0),C=c.decode(o.subarray(p+46,p+46+y));u.set(C,{method:b,compSize:x,localOffset:k}),p+=46+y+w+v}let m=async f=>{let b=u.get(f);if(!b||b.localOffset+30>o.length||n.getUint32(b.localOffset,!0)!==67324752)return null;let x=n.getUint16(b.localOffset+26,!0),y=n.getUint16(b.localOffset+28,!0),w=b.localOffset+30+x+y;if(w+b.compSize>o.length)return null;let v=o.subarray(w,w+b.compSize);return b.method===0?v:b.method===8?Ze(v):null},d=f=>f.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,\'"\').replace(/&apos;/g,"\'").replace(/&amp;/g,"&"),g=t.toLowerCase();if(g.endsWith(".pptx")){let f=[...u.keys()].filter(x=>/^ppt\\/slides\\/slide\\d+\\.xml$/i.test(x)).sort((x,y)=>Number(x.match(/\\d+/)[0])-Number(y.match(/\\d+/)[0])),b=[];for(let x=0;x<Math.min(f.length,40);x++){let y=await m(f[x]);if(!y)continue;let w=c.decode(y),v=[];for(let k of ge(w,"a:p").matchAll(/<a:p\\b[\\s\\S]*?<\\/a:p>/g)){let C=he(k[0],"a:t").map(d).join("").trim();C&&v.push(C)}b.push({index:x+1,title:v[0]||`Slide ${x+1}`,lines:v.slice(1,10)})}return b}if(g.endsWith(".docx")){let f=await m("word/document.xml");if(!f)return[];let b=c.decode(f),x=[];for(let k of ge(b,"w:p").matchAll(/<w:p\\b[\\s\\S]*?<\\/w:p>/g)){let C=he(k[0],"w:t").map(d).join("").trim();C&&x.push(C)}let y=[],w=[],v=0;for(let k of x)w.push(k),v+=k.length,v>=750&&y.length<30&&(y.push({index:y.length+1,title:w[0].slice(0,72),lines:w}),w=[],v=0);return w.length>0&&y.push({index:y.length+1,title:w[0].slice(0,72),lines:w}),y}let l=[...u.keys()].filter(f=>/\\.(?:jpe?g|png)$/i.test(f)&&/preview|thumbnail/i.test(f.slice(ue(f)+1))),h=[];for(let f=0;f<Math.min(l.length,12);f++){let b=await m(l[f]);if(!b)continue;let x=/\\.png$/i.test(l[f])?"image/png":"image/jpeg",y=typeof URL.createObjectURL=="function"?URL.createObjectURL(new Blob([b],{type:x})):void 0;h.push({index:f+1,title:`${g.endsWith(".key")?"Slide":"Page"} ${f+1}`,lines:[],imageBlobUrl:y})}return h}var Ye=1e3;function xe(e){return e.slice(0,Ye).trim().replace(/^#{1,6}\\s+/,"").replace(/^>\\s?/,"").replace(/^[-*+]\\s+\\[[ xX]\\]\\s+/,"").replace(/^[-*+]\\s+/,"").replace(/^\\d+[.)]\\s+/,"").replace(/!?\\[([^[\\]]{0,500})\\]\\([^()\\s]{0,2000}\\)/g,"$1").replace(/\\*\\*|__|~~|[*`]/g,"").replace(/\\s+/g," ").trim()}var Qe=/\\[\\[(?:file|asset|field)[^\\]]{0,400}\\]\\]/gi,Je={image:"picture",audio:"sound",video:"video"};function X(e){return String(e||"").replace(/[\\u0000-\\u001f\\u007f]+/g,"").replace(/^.*[\\\\/]/,"").replace(/^[0-9a-f]{10}-/,"").replace(/\\.[A-Za-z0-9]{1,5}$/,"").replace(/[_-]+/g," ").replace(/\\s+/g," ").trim()}var we=/^(?:image|img|photo|picture|pic|pxl|dsc[nf]?|dcim|mvimg|vid|screenshot|screen ?shot|screen recording|pasted(?: image| file)?|clipboard|untitled|blob|file|download|audio|sound|recording|voice(?: memo| note)?|video|movie|clip|scan|document|doc|attachment|wa|signal|whatsapp image)?[\\s\\d_.:()+-]*(?:at[\\s\\d_.:apm-]*)?$/i;function et(e){let t=X(e);return we.test(t)?"":t}var ye=(e,t=60)=>e.length>t?`${e.slice(0,t-1).trimEnd()}\\u2026`:e;function tt(e){for(let t of e.slice(0,4e3).split(`\n`,40)){let o=xe(t.replace(Qe," "));if(o)return o.replace(/^[/?]\\S+\\s+(?=\\S)/,"")}return""}function Z(e){if(!e)return{kind:"empty",words:"Empty Tink"};let t=e.meta?.textStyle,o=(e.meta?.attachments??[]).filter(r=>r&&typeof r.assetId=="string"),n=o.find(r=>!r.missing)??o[0],i=tt(String(e.text||""));if(n){let r=Je[n.kind||""]??(/^image\\//.test(n.mimeType||"")?"picture":/^audio\\//.test(n.mimeType||"")?"sound":/^video\\//.test(n.mimeType||"")?"video":"file"),a=r==="picture"&&n.about?n.about.split(" \\xB7 ")[0].trim():"",u=i&&[n.name,n.originalName].some(c=>c&&c.toLowerCase()===i.toLowerCase())?"":i,p=u&&!we.test(X(u))?u:a||et(n.originalName||n.name);return{kind:r,words:ye(p||ve[r]),...n.missing?{}:{assetId:n.assetId},...t?{textStyle:t}:{}}}return i?{kind:"text",words:ye(i),...t?{textStyle:t}:{}}:String(e.text||"").trim()?{kind:"text",words:nt(e.id)}:{kind:"empty",words:"Empty Tink"}}var nt=e=>e?`Tink ${e.slice(-6)}`:"Tink",ve={picture:"Picture",sound:"Sound",video:"Video",file:"File"};function M(e,t={}){let o=ve[e.kind],n=[o?`${o}: ${e.words}`:e.words];return t.by&&n.push(`by @${t.by.replace(/^@/,"")}`),t.tinks!==void 0&&n.push(`${t.tinks} Tink${t.tinks===1?"":"s"}`),t.retinks&&n.push(`re-tinked ${t.retinks} time${t.retinks===1?"":"s"}`),n.join(", ")}var Y={picture:"\\u25A3",sound:"\\u266A",video:"\\u25B6",file:"\\u25A4"};function R(e,t,o="tk-face"){let n=e.textStyle?.preset,i=s("span",{class:`tk-face-w${n?` tsp-${n}`:""}`,text:e.words}),r=e.kind==="picture"&&t?s("img",{class:"tk-face-p",src:t,alt:"",loading:"lazy",decoding:"async"}):Y[e.kind]?s("span",{class:"tk-face-m","aria-hidden":"true",text:Y[e.kind]}):null;return r instanceof HTMLImageElement&&(r.onerror=()=>r.replaceWith(s("span",{class:"tk-face-m","aria-hidden":"true",text:Y.picture}))),s("span",{class:o},r,i)}function ke(e,t,o=!0){let n=document.activeElement,i=s("button",{type:"button",class:"btn","aria-label":"Close",text:"\\u2715"}),r=s("input",{class:"dialog-input",type:"search",placeholder:t,"aria-label":t,autocomplete:"off"}),a=s("div",{class:"menu-list tk-pick",role:"list"}),u=s("dialog",{class:"fw-dialog","aria-label":e},s("div",{class:"dialog-head"},s("span",{text:e}),i),s("div",{class:"dialog-body"},T(r),a)),p=()=>u.open&&u.close();return i.addEventListener("click",p),u.addEventListener("keydown",c=>{c.stopPropagation(),c.key==="ArrowDown"&&c.target===r?(c.preventDefault(),a.querySelector(".menu-row")?.focus()):D(a,".menu-row",c)}),u.addEventListener("click",c=>c.target===u&&p()),u.addEventListener("close",()=>(u.remove(),n?.focus?.())),document.body.append(u),u.showModal(),o?r.focus():i.focus(),{dlg:u,input:r,list:a,close:p}}var Q=(e,t,o,n,i=M(e))=>{let r=s("button",{type:"button",class:"menu-row tk-face-row",role:"listitem","aria-label":o?`${i}, ${o}`:i},R(e,t),o?s("span",{class:"tk-face-s",text:o}):null);return r.addEventListener("click",n),r};function Ce(e,t,o,n){let{input:i,list:r,close:a}=ke(t,"Search your thoughts"),u=()=>{let p=i.value.trim().toLowerCase(),c=e.faces(),m=(c??[]).filter(d=>d.id!==e.field()&&e.matches(d,p));r.replaceChildren(...n&&!p?[Q({kind:"text",words:"A new thought"},null,"",()=>(a(),n()))]:[],...m.slice(0,60).map(d=>Q(d.face,e.src(d.face),`${d.tinks} Tink${d.tinks===1?"":"s"}`,()=>(a(),o(d.id)),M(d.face,{tinks:d.tinks})))),c&&!m.length&&!(n&&!p)&&r.append(s("div",{class:"menu-empty",text:p?"No thought with those words.":"You have no other thoughts yet."}))};i.addEventListener("input",u),u(),e.loadFaces().then(u)}function Ee(e,t){let{input:o,list:n,close:i}=ke("Re-tink a Tink here","Words, a file\\u2019s name, \\u201Cphoto\\u201D",!e.coarse());n.classList.add("tk-wall");let r=s("div",{class:"tk-kinds",role:"group","aria-label":"Kind"});n.before(r);let a=null,u="",p={pictures:/^(photos?|pictures?|images?|pics?)$/,media:/^(voice|sounds?|audio|videos?|clips?)$/,files:/^(files?|pdfs?|documents?)$/,sketches:/^(sketch(es)?|drawings?)$/},c=()=>{let m=o.value.trim().toLowerCase(),d=(a??[]).filter(l=>(!u||l.kind===u)&&(!m||l.find.includes(m)||p[l.kind]?.test(m))),g=new Set((a??[]).map(l=>l.kind));if(r.replaceChildren(...[["","All"],["words","Words"],["pictures","Pictures"],["media","Voice and video"],["files","Files"],["sketches","Sketches"]].filter(([l])=>!l||g.has(l)||l===u).map(([l,h])=>{let f=s("button",{type:"button",class:"btn","aria-pressed":String(u===l),text:h});return f.addEventListener("click",()=>(u=l,c())),f})),r.hidden=r.childElementCount<3,n.replaceChildren(...d.slice(0,120).map(l=>Q(l.face,e.src(l.face),l.field===e.field()?"In this thought":l.title,()=>(i(),t({handle:"",field:l.field,cardId:l.card.id}))))),a&&!d.length){let l=s("button",{type:"button",class:"menu-row",text:m?"Clear the search":"Show all kinds"});l.addEventListener("click",()=>(o.value="",u="",c(),o.focus())),n.append(s("div",{class:"menu-empty",text:a.length?m?`Nothing matches \\u201C${o.value.trim()}\\u201D.`:"None of this kind yet.":"You have no Tinks yet."}),...a.length?[l]:[])}};o.addEventListener("input",c),c(),e.call({action:"wall",field:e.field(),limit:600}).then(m=>{a=[];for(let d of Array.isArray(m.tinks)?m.tinks:[]){let g=Z(d.card);if(g.kind==="empty")continue;let l=(d.card.meta?.attachments??[]).map(f=>`${f.originalName??""} ${f.name}`).join(" "),h=g.kind==="picture"?"pictures":g.kind==="sound"||g.kind==="video"?"media":g.kind==="file"?"files":d.card.meta?.sketch?"sketches":"words";a.push({...d,face:g,kind:h,find:`${g.words}\n${d.card.text}\n${l}\n${d.title}`.toLowerCase()})}c()},m=>e.toast(e.err(m)))}var Se=[{id:"white",label:"White",color:"#ffffff"},{id:"bone",label:"Bone",color:"#ebe6da"},{id:"fog",label:"Fog",color:"#d9dcde"},{id:"sky",label:"Sky",color:"#cfe1f2"},{id:"sage",label:"Sage",color:"#d3e0cf"},{id:"butter",label:"Butter",color:"#f6e7a6"},{id:"rose",label:"Rose",color:"#f3cfd3"},{id:"clay",label:"Clay",color:"#c9a27c"},{id:"blueprint",label:"Blueprint",color:"#1f4e8c"},{id:"forest",label:"Forest",color:"#22382c"},{id:"graphite",label:"Graphite",color:"#2b2b29"},{id:"black",label:"Black",color:"#0c0c0b"}];var ee=["classic","typewriter","strong","serif","neon","marker"],te=["solid","soft","outline"],ne=["pill","rounded","square","circle"],$e=/^#[0-9a-fA-F]{6}$/,J=(e,t)=>e.includes(t)?t:void 0;function _(e){if(!e||typeof e!="object")return;let t=e,o={};typeof t.size=="number"&&Number.isFinite(t.size)&&(o.size=Math.round(Math.min(96,Math.max(10,t.size)))),(t.font==="sans"||t.font==="serif"||t.font==="mono")&&(o.font=t.font),(t.weight==="normal"||t.weight==="bold")&&(o.weight=t.weight),typeof t.italic=="boolean"&&(o.italic=t.italic),(t.align==="left"||t.align==="center"||t.align==="right")&&(o.align=t.align),typeof t.color=="string"&&$e.test(t.color)&&(o.color=t.color.toLowerCase());let n=J(ee,t.preset);n&&(o.preset=n);let i=J(te,t.bg);i&&(o.bg=i),typeof t.fill=="string"&&$e.test(t.fill)&&(o.fill=t.fill.toLowerCase());let r=J(ne,t.shape);return r&&(o.shape=r),Object.keys(o).length?o:void 0}async function ot(e,t){try{if(typeof createImageBitmap!="function")return t;let o=await createImageBitmap(e),n=document.createElement("canvas");n.width=8,n.height=8;let i=n.getContext("2d");if(!i)return o.close(),t;i.drawImage(o,0,0,8,8),o.close();let r=i.getImageData(0,0,8,8).data,a=0,u=0,p=0,c=0;for(let d=0;d<r.length;d+=4)r[d+3]<32||(a+=r[d],u+=r[d+1],p+=r[d+2],c++);if(!c)return t;let m=d=>Math.round(d/c).toString(16).padStart(2,"0");return`#${m(a)}${m(u)}${m(p)}`}catch{return t}}function it(e,t){e.choose(([o])=>{t?.(),(async()=>{let n=e.doc();try{e.toast("Uploading background\\u2026");let i=await ot(o,n.backdrop?.color??"#111111");n.backdrop={color:i,...n.backdrop?.assetId?{assetId:n.backdrop.assetId}:{}},await e.transport.sync({action:"set_backdrop",field:e.field(),backdrop:i},{silent:!0}).catch(()=>{});let r=await e.base64(o);await e.transport.uploadAsset({field:e.field(),filename:o.name||"background.png",mimeType:o.type||"image/png",base64Data:r,backdrop:!0}),e.applyBackdrop(),e.toast("Background updated")}catch(i){e.toast(String(i))}})()},"image/png,image/jpeg,image/webp,image/gif,image/avif",1)}function rt(e){let t=new Blob([JSON.stringify(e.doc(),null,2)],{type:"application/json"}),o=s("a",{href:URL.createObjectURL(t),download:`${e.field()}.field.json`});document.body.append(o),o.click(),o.remove(),window.setTimeout(()=>URL.revokeObjectURL(o.href),2e3)}function Ie(e){let t=e.fields(),o=s("div",{class:"menu field-menu",role:"group","aria-label":"Menu of this thought"}),n=s("div",{class:"menu-list"}),i=y=>{let w=e.faces(),v=(w??[]).filter(k=>e.matches(k,y));n.replaceChildren(...v.map(k=>{let C=k.id===e.field(),S=e.row("",()=>{C||e.go(k.id)},`tk-face-row${C?" current":""}`);return S.append(R(k.face,e.src(k.face))),S.setAttribute("aria-label",M(k.face,{tinks:k.tinks})),C&&S.setAttribute("aria-current","true"),S})),w&&v.length===0&&n.append(s("div",{class:"menu-empty",text:"No thought with those words"}))},r=null,a=null;t.length>8&&(r=s("input",{class:"menu-filter",type:"search",placeholder:"Find a thought","aria-label":"Find a thought"}),r.addEventListener("input",()=>i(r.value.trim().toLowerCase())),a=T(r)),i(""),e.loadFaces().then(()=>o.isConnected&&i(r?.value.trim().toLowerCase()??""));let u=()=>s("div",{class:"menu-sep",role:"separator"}),p=void 0,c=!0,m=e.face(),d=e.doc().cards.length,g="On this computer",l=p?.runner(e.close,e.computer()),h=s("p",{class:"menu-head-m"},`${g} \\xB7 ${d} ${d===1?"Tink":"Tinks"}`,...l?[" \\xB7 ",l]:[]),f=[],b=s("button",{type:"button",class:"menu-row menu-sub",text:"Background"});b.addEventListener("click",()=>{let y=s("button",{type:"button",class:"menu-row menu-back",text:"Background"});y.addEventListener("click",()=>(o.replaceChildren(...f),b.focus())),o.replaceChildren(y,oe({now:()=>e.doc().backdrop,set:e.setBackdrop,pick:w=>it(e,w),list:Se,still:e.still},e.close)),y.focus()}),f.push(s("div",{class:"menu-head"},R(m,e.src(m),"tk-face menu-head-f"),h),...p?.storyRow?.(e.close)??[],...c?[b]:[],e.row("Download",()=>rt(e)),u(),...a?[a]:[],n,e.row("New thought",e.newField),e.row("Duplicate",e.duplicate),e.row("Open a file\\u2026",e.openFile),...e.publishRows(),...c?[u(),e.row("Delete this thought\\u2026",e.del,"danger")]:[],s("p",{class:"menu-foot",text:"Saved on this computer in ~/.tinking."})),o.replaceChildren(...f),o.addEventListener("keydown",y=>{D(o,".menu-row, .seg-btn, .menu-filter",y)||y.key==="Escape"&&(y.stopPropagation(),e.close(),e.btn.focus())}),document.body.append(o);let x=e.btn.getBoundingClientRect();o.style.left=`${Math.max(8,Math.min(window.innerWidth-o.offsetWidth-8,x.left))}px`,o.style.top=`${x.bottom+6}px`,o.style.maxHeight=`${window.innerHeight-x.bottom-18}px`,e.shown(o),(r??o.querySelector(".menu-row.current")??o.querySelector(".menu-row"))?.focus()}var N=(e,t,o=`${t}s`)=>`${e} ${e===1?t:o}`;function st(e){return e.pictures===void 0?"":e.picturesInScope&&e.picturesInScope>e.pictures?`${e.pictures} of ${N(e.picturesInScope,"picture")}`:N(e.pictures,"picture")}function ie(e){let t=st(e);return e.mode==="none"?t?`Sees nothing else (${t})`:"Sees nothing else":e.mode==="wired"?`Sees ${N(e.count,"wired Tink")}${t?` (${t})`:""}`:e.mode==="box"?`Sees this box (${N(e.count,"Tink")}${t?`, ${t}`:""})`:`Sees everything here (${N(e.count,"Tink")}${t?`, ${t}`:""})`}var at="This Tink runs on your computer. Connect AI to run it.",lt="This came from someone else. It will not run until you adopt it.";function Le(e,t,o){switch(e){case"needs_install":return{sentence:at,action:{label:"Connect AI to run",id:"install"}};case"ready":return{sentence:"Ready: it runs on the next Run.",action:{label:"Run now",id:"run"}};case"queued":return{sentence:"Queued: waiting for its turn to run.",action:{label:"Cancel",id:"cancel"}};case"running":return{sentence:"Tinking: working on it now.",action:{label:"Stop",id:"stop"}};case"ran":return{sentence:"Ran: the result below is up to date.",action:{label:"Run again",id:"run"}};case"stale":return{sentence:"Out of date: something it depends on changed.",action:{label:"Run again",id:"run"}};case"blocked_trust":return{sentence:t==="imported"?lt:`${t} wrote this. It will not run until you adopt it.`,action:{label:"Adopt",id:"adopt"}};case"waiting_dep":return{sentence:"Waiting: a Tink wired into it by dep is not done."};case"waiting_ask":return{sentence:"Waiting for your answer on this Tink."};case"error":return{sentence:`It stopped with a problem${o?`: ${o.split(`\n`)[0].slice(0,160)}`:"."}`,action:{label:"Run again",id:"run"}};case"skipped":return{sentence:"Skipped: the condition before it took the other path."};case"canceled":return{sentence:"Canceled before it finished.",action:{label:"Run again",id:"run"}};default:return{sentence:""}}}function Ae(e){let t=[];return e.effort&&t.push(`Effort ${e.effort}.`),typeof e.sawCount=="number"&&t.push(`It saw ${N(e.sawCount,"Tink")}${e.sawTruncated?", cut short to fit":""}.`),e.sessionId&&t.push(`Session ${e.sessionId.slice(0,8)}${e.resumed?", continued":""}.`),e.finishedAt&&t.push(`Finished ${new Date(e.finishedAt).toLocaleString()}.`),t.join(" ")||"No more detail recorded."}var mn={bytes:25*1024*1024,vertices:2e6,prims:4096,visits:1e4};var Te=["#1e1e1c","#2563eb","#dc2626","#16a34a","#d97706","#7c3aed"],Me=[{w:2.5,label:"S"},{w:4.5,label:"M"},{w:8.5,label:"L"}];var ct="tinking";var yn=`ui://${ct}/canvas.html`,re=["paper","sky","butter","sage","peach","lavender"];var wn=20*1024*1024,vn=600*1e3;var Pe=null;var Xn=!!Pe&&window.parent===window;var Ne=e=>e.split(" ").map(t=>`https://${t}`).join(" "),Zn=`default-src \'none\'; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: blob: ${Ne("*.tile.openstreetmap.org tile.openstreetmap.org i.ytimg.com")}; media-src \'self\' blob:; font-src \'self\' data:; connect-src \'self\'; worker-src \'self\' blob:; frame-src ${Ne("www.youtube-nocookie.com www.youtube.com open.spotify.com w.soundcloud.com embed.podcasts.apple.com www.openstreetmap.org player.vimeo.com www.loom.com")}; object-src \'none\'; base-uri \'none\'; form-action \'none\'`;var pt=".chat-transcript, .chat-composer-input, .card-text-scroll, .fw-pdf-pages, .fw-pdf-page-text, .fw-audio-tr-text, .fw-social-text, .fw-doc-excerpt, .fw-unfurl-desc, .agent-prompt-block, .user-resized-h > .card-body, .user-resized-h .fw-social-card",mt=".chat-table-wrap, .fw-code-pre, .fw-math-block",ft=".chat-code-block pre, .fw-table-scroll, .fw-text-preview, .card-answer, .term-face",di=`${pt}, ${mt}, ${ft}`;function gt(e,t){let o=e.si.boxById.get(t);if(o)return`Box: ${o.title||"Box"}`;let n=e.title(t)||e.si.cardById.get(t)?.text.split(`\n`)[0]||t;return n.length>60?`${n.slice(0,59)}\\u2026`:n}function Re(e,t,o){let n=e.si.cardById.get(t.dataset.stampCard||"");if(!n)return;let i=n.author==="imported"?"imported":n.author&&n.author!=="user"?e.who(n.author):"An agent",r=Le(t.dataset.stamp,i,n.lastError);r.sentence&&(O(t,a=>{a.append(s("p",{text:r.sentence}));let u=r.action;if(u){let p=s("button",{type:"button",class:"btn primary",text:u.label});p.addEventListener("click",()=>{A(),u.id==="run"?e.handlers.onRunCard(n.id):u.id==="adopt"?e.handlers.onAdoptCard(n):e.handlers.onCancelCard(n.id)}),a.append(p)}},"What this status means"),e.pinned(o))}function ht(e,t,o){let n=[],i=0,r=a=>{a!==t.id&&(i++,n.length<50&&n.push(a))};if(o==="wired")for(let a of e.si.getIncidentWires(t.id))a.toId===t.id&&r(a.fromId);else if(o==="box"&&t.boxId)for(let a of e.si.membersByBoxId.get(t.boxId)??[])r(a);else if(o==="field")for(let a of e.si.cardById.keys()){if(n.length>=50){i=e.si.cardById.size-(e.si.cardById.has(t.id)?1:0);break}r(a)}return{ids:n,total:i}}function _e(e,t){let o=e.si.cardById.get(t.dataset.scopeCard||""),n=o?e.scope(o):void 0;if(!o||!n)return;let{ids:i,total:r}=ht(e,o,n.mode);O(t,a=>{if(a.append(s("p",{class:"pop-title",text:ie(n)})),i.length){let c=s("ul",{class:"pop-list"});for(let m of i)c.append(s("li",{text:gt(e,m)}));r>i.length&&c.append(s("li",{class:"pop-more",text:`and ${r-i.length} more`})),a.append(c)}let u=s("div",{class:"pop-choices",role:"group","aria-label":"What it sees"}),p=[["none","Nothing else"],["wired","Wired Tinks"],["box","This box"],["field","Everything here"]];for(let[c,m]of p){let d=s("button",{type:"button",class:"seg-btn","aria-pressed":String(c===n.mode),text:m});c==="box"&&!o.boxId&&(d.disabled=!0,d.title="This Tink is not in a box"),d.addEventListener("click",()=>{A(),e.handlers.onAgentSpecChange(o,{sees:c})}),u.append(d)}a.append(u)},"What this Tink sees"),e.pinned(!0)}function Be(e,t){let o=e.si.cardById.get(t.dataset.receiptCard||""),n=o?.meta?.receipt;!o||!n||(O(t,i=>{if(i.append(s("p",{text:Ae(n)})),o.meta?.sessionId||n.sessionId){let r=s("button",{type:"button",class:"btn",text:"Start a new session"});r.title="The next run starts fresh instead of continuing this conversation",r.addEventListener("click",()=>{A(),e.handlers.onResetSession(o.id)}),i.append(r)}},"Run details"),e.pinned(!0))}var bt=[["Ink","#141412"],["White","#ffffff"],["Yellow","#facc15"],["Red","#dc2626"],["Blue","#2563eb"],["Green","#16a34a"],["Purple","#7c3aed"]],se=e=>e[0].toUpperCase()+e.slice(1),Oe=(e,t,o)=>Math.max(t,Math.min(o,e));function De(e){let t=e.src();if(!t)return;let o=e.sheet,n=t.ts()??{},i=t.button(),r=o.contains(document.activeElement)?[...o.querySelectorAll("button,input")].indexOf(document.activeElement):-1,a=(l,h)=>t.setTs(_({...n,[l]:n[l]===h?void 0:h,...l==="preset"?{font:void 0}:{}})),u=(l,...h)=>s("div",{class:"ts-row",role:"group","aria-label":l},s("span",{class:"menu-seg-label",text:l}),s("div",{class:"ts-opts"},...h)),p=(l,h,f,b="",x="")=>{let y=s("button",{type:"button",class:`ts-btn ${b}`,text:l,"aria-pressed":String(h),...x?{"aria-label":x,title:x}:{}});return y.addEventListener("click",f),y},c=(l,h,f,b="")=>p(l,n[h]===f,()=>a(h,f),b),m=(l,h)=>{let f=s("input",{type:"color",class:"backdrop-custom ts-color",title:`${h}: any colour`,"aria-label":`${h}: any colour`,value:n[l]||"#141412"});return f.addEventListener("change",()=>t.setTs(_({...n,[l]:f.value}))),u(h,...bt.map(([b,x])=>{let y=p("",n[l]===x,()=>a(l,x),"ts-sw",`${h} ${b}`);return y.style.setProperty("--sw",x),y}),f)},d=s("button",{type:"button",class:"btn",text:"\\u2715","aria-label":"Close Style"});d.addEventListener("click",()=>e.close(!0));let g=[s("div",{class:"dialog-head"},s("span",{text:"Style"}),d)];if(!i){let l=t.color();g.push(u("Colour",...re.map(h=>{let f=p("",l===h,()=>(t.paint(h),e.redraw()),"swatch",`Colour ${h}`);return f.dataset.color=h,f})))}if(!t.plain)if(g.push(u("Font",...ee.map(l=>c(se(l),"preset",l,`ts-pre tsp-${l}`)))),i||g.push(u("Behind",...[["None",void 0],...te.map(l=>[se(l),l])].map(([l,h])=>c(l,"bg",h)))),g.push(m("color",i?"Text":"Ink")),i){if(g.push(u("Shape",...ne.map(l=>c(se(l),"shape",l==="pill"&&!n.shape?void 0:l)))),g.push(u("Size",...[["S",13],["M",16],["L",22]].map(([l,h])=>c(l,"size",h)))),g.push(m("fill","Fill")),i.setLink){let l=s("datalist",{id:"tk-btn-to"});for(let[f,b]of e.targets())l.append(s("option",{value:f,label:b}));let h=s("input",{type:"text",class:"ts-link",placeholder:"https://\\u2026, a Tink or a thought","aria-label":"Link: a web address, a Tink or a thought",list:"tk-btn-to",value:i.link});h.addEventListener("change",()=>i.setLink(h.value.trim())),h.addEventListener("keydown",f=>f.key==="Enter"&&(f.preventDefault(),h.blur())),g.push(u("Link",h,l))}}else{let l=n.size??14,h=f=>t.setTs(_({...n,size:f}));g.push(u("Size",p("A\\u2212",!1,()=>h(Oe(l-(l>24?4:2),10,96)),"","Smaller text"),p(`${Math.round(l)}`,!1,()=>h(void 0),"ts-num",`Text size ${Math.round(l)}: press for the usual size`),p("A+",!1,()=>h(Oe(l+(l>=24?4:2),10,96)),"","Larger text"))),g.push(u("Align",...[["left","Left"],["center","Centre"],["right","Right"]].map(([f,b])=>p(b,(n.align??"left")===f,()=>t.setTs(_({...n,align:f==="left"?void 0:f}))))))}o.replaceChildren(...g),r>=0&&o.querySelectorAll("button,input")[r]?.focus({preventScroll:!0})}function He(e,t){let o=s("div",{class:"fw-sketch-colors"});for(let r of Te){let a=s("button",{type:"button",class:"fw-sketch-swatch","data-ink":r,"aria-label":`Ink ${r}`,title:`Ink colour ${r}`});r!=="#1e1e1c"&&(a.style.background=r),a.addEventListener("click",()=>t.ink(r)),o.appendChild(a)}let n=s("div",{class:"fw-sketch-tools"});for(let r of Me){let a=s("button",{type:"button",class:"fw-sketch-btn","data-w":String(r.w),title:`Pen size ${r.label}`,text:r.label});a.addEventListener("click",()=>t.width(r.w)),n.appendChild(a)}let i=(r,a,u={})=>{let p=s("button",{type:"button",class:"fw-sketch-btn",text:r,...u});return p.addEventListener("click",a),p};n.append(i("Select",t.select,{"data-sketch-select":"1"}),i("Erase",t.erase,{"data-sketch-erase":"1"}),i("\\u21B6 Undo",t.undo,{title:"Undo last stroke (\\u2318Z)"}),i("Clear",t.clear,{title:"Clear all freehand ink here"}),i("Done",t.done,{class:"fw-sketch-btn done",title:"Finish drawing (Esc)"})),e.append(o,n)}var xt=`dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}\n.keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}\n.keys-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 24px}\n.keys-g h3{grid-column:1/-1;margin:6px 0 4px;font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}\n.keys-r{display:flex;align-items:center;gap:10px;min-height:28px;font:500 12.5px var(--font-mono);color:var(--ink-soft)}\n.keys-top .keys-r{min-height:38px;font-size:14px;color:var(--ink)}\n.keys-r kbd{margin-left:auto;white-space:nowrap;font:500 11px var(--font-mono);color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:1px 6px}\n.menu-note{font:500 12px var(--font-mono);color:var(--text-muted)}\n.menu-backdrop{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px}\n.backdrop-swatches{display:grid;grid-template-columns:repeat(7,22px);gap:6px}\n.backdrop-swatch{width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--border-strong);cursor:pointer;background:var(--bg-canvas)}\n.backdrop-swatch.is-default{background:var(--field-bg)}\n.backdrop-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}\n.backdrop-actions .menu-seg{padding:0}\n.fw-anote-picker-status{font-size:11.5px;color:var(--text-muted)}\n/* local app only */\n.fw-anote-picker-list{max-height:190px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);display:flex;flex-direction:column}\n.fw-anote-picker-row{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--border-subtle)}\n.fw-anote-picker-row:last-child{border-bottom:0}\n.fw-anote-picker-title{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.fw-anote-picker-date{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);flex-shrink:0}\n/* end local app only */\n.fw-anote-paste-area{font-family:var(--font-mono);font-size:12px;line-height:1.45;resize:vertical}`,ae=()=>document.getElementById("rare-css")||document.head.append(s("style",{id:"rare-css",text:xt}));function yt(e,t){if(document.querySelector("dialog.shortcuts"))return;ae();let o=(a,u)=>s("div",{class:"keys-r"},s("span",{text:a}),s("kbd",{text:u})),n=(a,u,p="keys-g")=>s("div",{class:p},s("h3",{text:a}),...u.map(([c,m])=>o(c,m))),i=s("button",{type:"button",class:"btn",text:"Done"}),r=s("dialog",{class:"fw-dialog shortcuts","aria-labelledby":"keys-t"},s("div",{class:"dialog-head"},s("span",{id:"keys-t",text:"Keyboard shortcuts"}),i),n("A selected Tink",[["Re-tink","R"],["Go deeper","G"],["Wire it to another","W"],["Style","S"],["Copy its link",`${e} C`],["Its menu","Shift F10"],["Edit the selected Tink","Enter"],["Duplicate",`${e} D`]],"keys-g keys-top"),s("div",{class:"keys-cols"},n("Make",[["New Tink","N"],["New Tink there","Double-click"],["Re-tink a Tink here","P"],["New chat","C"],["Draw freehand","D"],["New box","B"],["Commands in a Tink","/ on the first line"],["Save the Tink you are editing",`${e} Enter`],["Close without losing the draft","Esc"]]),n("Find and move",[["Search this thought and your others",`${e} K or /`],["Add a Tink to the selection","Shift click"],["Select an area","Shift drag"],["Connect Tinks","W"],["Fit everything in view","F"],["Pan around","Space + drag"],["Zoom in, out, 100%",`${e} + / ${e} \\u2212 / ${e} 0`],["Move a selected drawing, or a Tink being placed","Arrows (Shift: further)"]]),n("Fix",[["Undo",`${e} Z`],["Redo",e==="\\u2318"?"\\u2318 Shift Z":"Ctrl Shift Z or Ctrl Y"],["Delete the selection","Delete"],["Lock or unlock the selected Tink","L"],["Tidy spacing","Shift T"],["Lay everything out again","Shift Alt T"],["A selected wire, pressed again: its settings","Click"],["Reverse the selected wire","R"],[t?"The menu, or leave a terminal":"Leave a terminal",`${e} .`],["These shortcuts","?"]])));i.addEventListener("click",()=>r.close()),r.addEventListener("click",a=>a.target===r&&r.close()),r.addEventListener("close",()=>r.remove()),document.body.append(r),r.showModal(),i.focus()}function oe(e,t){ae();let o=e.now(),n=o?.color??"",i=!!o?.assetId,r=s("div",{class:"menu-backdrop",role:"group","aria-label":"Background of this thought"}),a=s("div",{class:"backdrop-swatches"}),u=g=>a.querySelectorAll(".backdrop-swatch").forEach(l=>l.setAttribute("aria-pressed",String(l===g))),p=s("button",{type:"button",class:"backdrop-swatch is-default",title:"Default","aria-label":"Default backdrop","aria-pressed":String(!n&&!i)});p.addEventListener("click",()=>{e.set(null),u(p),d()}),a.append(p);for(let g of e.list){let l=s("button",{type:"button",class:"backdrop-swatch",title:g.label,"aria-label":`${g.label} backdrop`,"aria-pressed":String(!i&&n===g.color)});l.style.background=g.color,l.addEventListener("click",()=>{e.set(g.color),u(l),d()}),a.append(l)}let c=s("input",{type:"color",class:"backdrop-custom",title:"Any solid colour","aria-label":"Any solid colour",value:n||"#ebe6da"});c.addEventListener("input",()=>{e.set(c.value),u(c),d()}),a.append(c);let m=s("div",{class:"backdrop-actions"}),d=()=>{m.replaceChildren();let g=e.now(),l=s("button",{type:"button",class:"seg-btn",text:g?.assetId?"Change image\\u2026":"Upload image\\u2026"});if(l.addEventListener("click",()=>e.pick(t)),m.append(l),g?.assetId){let h=s("button",{type:"button",class:"seg-btn",text:"Clear image"});h.addEventListener("click",()=>{e.set(null),u(p),d()}),m.append(h);let f=s("div",{class:"menu-seg",role:"group","aria-label":"Show the picture"});for(let[b,x]of[["cover","Fill"],["contain","Fit"],["framed","Framed"],["tiled","Tiled"]]){let y=s("button",{type:"button",class:"seg-btn",text:x,"aria-pressed":String((g.fit??"cover")===b)});y.addEventListener("click",()=>{e.set({color:g.color,assetId:g.assetId,fit:b}),d()}),f.append(y)}m.append(f),e.still(g.assetId)&&m.append(s("p",{class:"menu-note",text:"Animated backgrounds stay still while your device asks for less motion."}))}};return d(),r.append(a,m),r}async function wt(e,t,o){try{let i=(await e.call({action:"get_apple_note",query:o}))?.note??null;if(!i)return;let r={title:i.title,folder:i.folder,modifiedAt:i.modifiedAt,noteId:i.id},a=V(r,i.markdown);await e.put({id:t,text:a,meta:{appleNote:r}}),e.toast(`Imported Apple Note "${i.title}"`)}catch{}}async function Fe(e,t,o,n){let i={title:t.title||"Apple Note",...t.folder?{folder:t.folder}:{},...t.modifiedAt?{modifiedAt:t.modifiedAt}:{},...t.id?{noteId:t.id}:{}},r=V(i,t.markdown),a=n??e.spot(340,220);await e.put(o?{id:o,text:r,meta:{appleNote:i}}:{text:r,x:a.x,y:a.y,w:340,h:200,color:"paper",meta:{appleNote:i}})}function vt(e,t=null,o){e.away(),ae(),document.getElementById("apple-notes-dialog")?.remove();let n=document.createElement("dialog");n.id="apple-notes-dialog",n.className="fw-dialog",n.setAttribute("aria-label","Add Apple Notes");let i=new Set,r=null,a=s("button",{type:"button",class:"btn","aria-label":"Close Apple Notes dialog",text:"\\u2715"});a.addEventListener("click",()=>n.close());let u=s("div",{class:"dialog-head"},s("span",{text:"\\u{1F4DD} Add Apple Notes"}),a),p=s("input",{type:"search",class:"dialog-input",placeholder:"Search your macOS Apple Notes by title\\u2026","aria-label":"Search Apple Notes"}),c=s("div",{class:"fw-anote-picker-status",text:"Loading your Apple Notes\\u2026"}),m=s("div",{class:"fw-anote-picker-list"}),d=s("button",{type:"button",class:"btn primary hidden",text:"Import selected"}),g=()=>{i.size>0?(d.classList.remove("hidden"),d.textContent=`Import ${i.size} selected note${i.size===1?"":"s"}`):d.classList.add("hidden")},l=async(w,v,k=0)=>{let S=(await e.call({action:"get_apple_note",query:w}))?.note??null;if(!S)return e.toast("Could not read that Apple Note"),!1;let E=o??e.spot(340,220),$=k===0?E:{x:E.x+k%3*364,y:E.y+Math.floor(k/3)*250};return await Fe(e,S,k===0?v:null,$),!0};d.addEventListener("click",()=>{let w=[...i];w.length!==0&&(d.disabled=!0,d.textContent="Importing\\u2026",(async()=>{let v=0;for(let k=0;k<w.length;k++)await l(w[k],k===0?t:null,k)&&v++;n.close(),v>0&&e.toast(`Added ${v} Apple Note${v===1?"":"s"} here`)})())});let h=async w=>{if(!e.local){c.textContent="Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx -y https://tinking.app/tinking.tgz web` on Mac to browse Apple Notes directly).",m.classList.add("hidden"),p.classList.add("hidden");return}c.textContent=w?`Searching Apple Notes for "${w}"\\u2026`:"Reading Apple Notes\\u2026";try{let v=await e.call({action:"list_apple_notes",query:w,limit:40}),k=!!v?.supported,C=Array.isArray(v?.notes)?v.notes:[],S=typeof v?.error=="string"?v.error:"";if(m.replaceChildren(),!k){c.textContent=S||"Paste copied Apple Notes text or an iCloud Note link below.",m.classList.add("hidden"),p.classList.add("hidden");return}if(S){c.textContent=S,m.classList.add("hidden");return}m.classList.remove("hidden"),c.textContent=C.length===0?w?`No Apple Notes matched "${w}".`:"No notes found in Apple Notes.":`${C.length} recent Apple Note${C.length===1?"":"s"} \\u2014 click + Add or select several`;for(let E of C){let $=document.createElement("input");$.type="checkbox",$.checked=i.has(E.id),$.addEventListener("change",()=>{$.checked?i.add(E.id):i.delete(E.id),g()});let I=E.modifiedAt?new Date(E.modifiedAt).toLocaleDateString(void 0,{month:"short",day:"numeric"}):"",L=s("button",{type:"button",class:"mini-btn",text:"+ Add"});L.addEventListener("click",()=>{L.disabled=!0,L.textContent="Adding\\u2026",l(E.id,t,0).then(B=>{B?(n.close(),e.toast(`Added "${E.title}" from Apple Notes`)):(L.disabled=!1,L.textContent="+ Add")})});let F=s("div",{class:"fw-anote-picker-row"},$,s("span",{class:"fw-anote-picker-title",title:E.title,text:E.title}),s("span",{class:"fw-anote-picker-date",text:I}),L);m.appendChild(F)}}catch(v){c.textContent=`Could not query Apple Notes (${e.err(v)}). Paste below instead.`,m.classList.add("hidden")}};p.addEventListener("input",()=>{r!==null&&window.clearTimeout(r),r=window.setTimeout(()=>void h(p.value.trim()),160)});let f=s("input",{type:"text",class:"dialog-input",placeholder:"Note title (optional)","aria-label":"Apple Note title"}),b=s("textarea",{class:"dialog-input fw-anote-paste-area",rows:"5",placeholder:"Apple Note text or icloud.com/notes link","aria-label":"Paste Apple Note content or iCloud Note link"});b.addEventListener("paste",w=>{let v=w.clipboardData?.getData("text/html")||"",k=(w.clipboardData?.getData("text/plain")||"").trim();if(!(!v||j(k))&&(/<(?:h[1-6]|ul|ol|li|table|b|strong|i|em|input)\\b/i.test(v)||/[\u2611\u2610\u2713]/.test(k))){w.preventDefault();let C=me(v,f.value.trim()||"");!f.value.trim()&&C.title&&C.title!=="Apple Note"&&(f.value=C.title),b.value=C.markdown||k}});let x=s("button",{type:"button",class:"btn primary",text:"Add Apple Note Tink"});x.addEventListener("click",()=>{let w=b.value.trim(),v=f.value.trim();if(!w&&!v){b.focus();return}let k=e.url(w.split(/\\s+/)[0]||""),C=w.split(/\\r?\\n/).length===1?j(k):null;if(C){let $=o??e.spot(340,200);e.put(t?{id:t,text:C.url}:{text:C.url,x:$.x,y:$.y,w:340,h:180,color:"paper"}).then(I=>I&&e.unfurl(C.url,I)),n.close(),e.toast("Added shared iCloud Apple Note");return}let S=v,E=w;if(!S){let $=w.split(/\\r?\\n/);S=($[0]||"Apple Note").replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim().slice(0,90)||"Apple Note",E=$.slice(1).join(`\n`).trim()}Fe(e,{title:S,markdown:E,folder:"Notes"},t,o).then(()=>{n.close(),e.toast(`Added Apple Note "${S}"`)})});let y=s("div",{class:"dialog-body"},s("div",{class:"dialog-section"},s("div",{style:"display:flex;align-items:center;justify-content:space-between;gap:8px"},s("span",{class:"dialog-label",text:"From macOS Apple Notes"}),d),T(p),c,m),s("div",{class:"dialog-section"},s("span",{class:"dialog-label",text:"Or paste from Apple Notes / iCloud Note link"}),f,b,s("div",{style:"display:flex;justify-content:flex-end;gap:8px"},x)));n.append(u,y),n.addEventListener("close",()=>n.remove()),document.body.appendChild(n),n.showModal(),h("")}function kt(){return new Promise(e=>{if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder>"u"){e(null);return}let t=!1,o=E=>{t||(t=!0,m(),c!==null&&window.clearInterval(c),u&&URL.revokeObjectURL(u),d.open&&d.close(),d.remove(),e(E))},n=null,i=null,r=[],a=null,u="",p=0,c=null,m=()=>{if(n){for(let E of n.getTracks())E.stop();n=null}},d=s("dialog",{class:"fw-dialog","aria-label":"Record a video"}),g=s("button",{class:"btn",type:"button","aria-label":"Close video recorder",text:"\\u2715"}),l=s("div",{class:"dialog-head"},s("span",{text:"Record a video"}),g),h=s("video",{playsinline:"",autoplay:"",muted:"",style:"width:100%;max-height:320px;border-radius:10px;background:#111;object-fit:cover;display:block"}),f=s("span",{style:"font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums",text:"Starting camera\\u2026"}),b=s("button",{class:"btn primary",type:"button",text:"Record"}),x=s("button",{class:"btn hidden",type:"button",text:"Redo"}),y=s("button",{class:"btn primary hidden",type:"button",text:"Keep"});b.disabled=!0;let w=s("div",{class:"dialog-row",style:"justify-content:space-between;align-items:center"},f,s("div",{style:"display:flex;gap:6px"},x,b,y)),v=s("div",{class:"dialog-body"},h,w);d.append(l,v);let k=E=>`${Math.floor(E/60)}:${String(Math.floor(E%60)).padStart(2,"0")}`,C=async()=>{a=null,u&&(URL.revokeObjectURL(u),u=""),h.controls=!1,h.muted=!0,h.src="",x.classList.add("hidden"),y.classList.add("hidden"),b.classList.remove("hidden"),b.textContent="Record",b.disabled=!0,f.textContent="Starting camera\\u2026";try{try{n=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:!0})}catch{n=await navigator.mediaDevices.getUserMedia({video:!0})}h.srcObject=n,h.play().catch(()=>{}),b.disabled=!1,f.textContent="Ready"}catch(E){let $=/^(NotAllowed|Security)/.test(E?.name||"");f.textContent=$?"Tinking may not use the camera.":"Could not open the camera."}},S=()=>{if(!n)return;let $=["video/mp4","video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"].find(I=>MediaRecorder.isTypeSupported(I))||"";r=[],i=$?new MediaRecorder(n,{mimeType:$}):new MediaRecorder(n),i.addEventListener("dataavailable",I=>{I.data&&I.data.size>0&&r.push(I.data)}),i.addEventListener("stop",()=>{c!==null&&(window.clearInterval(c),c=null);let L=(i?.mimeType||$||"video/webm").split(";")[0].trim(),F=L.includes("mp4")?"mp4":"webm",B=new Blob(r,{type:L}),We=new Date().toTimeString().slice(0,8).replace(/:/g,"-");a=new File([B],`video-${We}.${F}`,{type:L}),m(),h.srcObject=null,u=URL.createObjectURL(B),h.src=u,h.muted=!1,h.controls=!0,b.classList.add("hidden"),x.classList.remove("hidden"),y.classList.remove("hidden"),f.textContent=`Recorded (${k((performance.now()-p)/1e3)})`,y.focus()},{once:!0}),i.start(250),p=performance.now(),b.textContent="Stop",f.textContent="\\u25CF 0:00",c=window.setInterval(()=>{f.textContent=`\\u25CF ${k((performance.now()-p)/1e3)}`},250)};b.addEventListener("click",()=>{i&&i.state==="recording"?(b.disabled=!0,i.stop()):S()}),x.addEventListener("click",()=>void C()),y.addEventListener("click",()=>o(a)),g.addEventListener("click",()=>o(null)),d.addEventListener("close",()=>o(null)),document.body.appendChild(d),d.showModal(),C()})}return qe(Ct);})();\n' : "";
+  const carried = name === "glb.js" ? true ? '"use strict";var __tinkGlb=(()=>{var ye=Object.defineProperty;var Ae=Object.getOwnPropertyDescriptor;var Te=Object.getOwnPropertyNames;var Ee=Object.prototype.hasOwnProperty;var Le=(t,c)=>{for(var u in c)ye(t,u,{get:c[u],enumerable:!0})},Ce=(t,c,u,o)=>{if(c&&typeof c=="object"||typeof c=="function")for(let a of Te(c))!Ee.call(t,a)&&a!==u&&ye(t,a,{get:()=>c[a],enumerable:!(o=Ae(c,a))||o.enumerable});return t};var Me=t=>Ce(ye({},"__esModule",{value:!0}),t);var Be={};Le(Be,{GLB_LIMITS:()=>oe,GLB_REFUSED:()=>me,buildTinkMascotGlb:()=>Ne,parseGlbMeshes:()=>we,renderGlbModelSegment:()=>De});function le(){let t=new Float32Array(16);return t[0]=1,t[5]=1,t[10]=1,t[15]=1,t}function ge(t,c){let u=new Float32Array(16);for(let o=0;o<4;o++){let a=c[o*4],r=c[o*4+1],g=c[o*4+2],p=c[o*4+3];u[o*4]=t[0]*a+t[4]*r+t[8]*g+t[12]*p,u[o*4+1]=t[1]*a+t[5]*r+t[9]*g+t[13]*p,u[o*4+2]=t[2]*a+t[6]*r+t[10]*g+t[14]*p,u[o*4+3]=t[3]*a+t[7]*r+t[11]*g+t[15]*p}return u}function Ie(t,c,u){let[o,a,r,g]=c&&c.length===4?[c[0],c[1],c[2],c[3]]:[0,0,0,1],[p,I,E]=u&&u.length===3?[u[0],u[1],u[2]]:[1,1,1],[V,P,R]=t&&t.length===3?[t[0],t[1],t[2]]:[0,0,0],S=o+o,D=a+a,N=r+r,B=o*S,z=o*D,O=o*N,Y=a*D,q=a*N,ee=r*N,k=g*S,n=g*D,e=g*N,d=new Float32Array(16);return d[0]=(1-(Y+ee))*p,d[1]=(z+e)*p,d[2]=(O-n)*p,d[4]=(z-e)*I,d[5]=(1-(B+ee))*I,d[6]=(q+k)*I,d[8]=(O+n)*E,d[9]=(q-k)*E,d[10]=(1-(B+Y))*E,d[12]=V,d[13]=P,d[14]=R,d[15]=1,d}function Pe(t,c,u,o){let a=1/Math.tan(t/2),r=1/(u-o),g=new Float32Array(16);return g[0]=a/Math.max(.1,c),g[5]=a,g[10]=(o+u)*r,g[11]=-1,g[14]=2*o*u*r,g}function Fe(t,c,u){let o=Math.cos(t),a=Math.sin(t),r=Math.cos(c),g=Math.sin(c),p=le();p[0]=o,p[2]=-a,p[8]=a,p[10]=o;let I=le();I[5]=r,I[6]=g,I[9]=-g,I[10]=r;let E=le();return E[14]=-u,ge(E,ge(I,p))}var Ue={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},Re={SCALAR:1,VEC2:2,VEC3:3,VEC4:4},oe={bytes:25*1024*1024,vertices:2e6,prims:4096,visits:1e4},me="This 3D file can\'t be shown.",ue=()=>{throw new Error(me)};function we(t){if(t.byteLength<20)throw new Error("Invalid .glb header");t.byteLength>oe.bytes&&ue();let c=new DataView(t);if(c.getUint32(0,!0)!==1179937895)throw new Error("Not a binary .glb file");let u=12,o=null,a=null;for(;u+8<=t.byteLength;){let n=c.getUint32(u,!0),e=c.getUint32(u+4,!0);if(u+=8,u+n>t.byteLength)break;e===1313821514?o=JSON.parse(new TextDecoder().decode(new Uint8Array(t,u,n))):e===5130562&&(a=new Uint8Array(t,u,n)),u+=n}if(!o||!Array.isArray(o.meshes))return[];let r=a||new Uint8Array(0),g=new Map,p=n=>n===void 0?null:(g.has(n)||g.set(n,I(n)),g.get(n)),I=n=>{if(!o.accessors?.[n])return null;let e=o.accessors[n],d=o.bufferViews?.[e.bufferView??-1];if(!d)return null;let i=Re[e.type]||1,L=Ue[e.componentType]||4,b=d.byteStride||i*L,f=e.count||0,X=d.byteOffset||0,H=d.byteLength||0,l=e.byteOffset||0;([f,b,X,H,l].some(M=>!Number.isSafeInteger(M)||M<0)||b<i*L||b>255)&&ue(),(X+H>r.byteLength||f>0&&l+(f-1)*b+i*L>H)&&ue();let C=X+l,T=new Float32Array(f*i),v=new DataView(r.buffer,r.byteOffset,r.byteLength);for(let M=0;M<f;M++){let F=C+M*b;for(let m=0;m<i;m++){let A=F+m*L;if(A+L>r.byteLength)continue;let x=0;e.componentType===5126?x=v.getFloat32(A,!0):e.componentType===5123?x=e.normalized?v.getUint16(A,!0)/65535:v.getUint16(A,!0):e.componentType===5125?x=v.getUint32(A,!0):e.componentType===5121?x=e.normalized!==!1?v.getUint8(A)/255:v.getUint8(A):e.componentType===5122?x=e.normalized?v.getInt16(A,!0)/32767:v.getInt16(A,!0):e.componentType===5120&&(x=e.normalized?v.getInt8(A)/127:v.getInt8(A)),T[M*i+m]=x}}return{data:T,comps:i,count:f}},E=[],V=0,P=0,R=1/0,S=1/0,D=1/0,N=-1/0,B=-1/0,z=-1/0,O=(n,e)=>{let d=o.meshes[n];if(d?.primitives)for(let i of d.primitives){if(i.mode!==void 0&&i.mode!==4)continue;let L=p(i.attributes?.POSITION);if(!L||L.count===0)continue;let b=p(i.attributes?.NORMAL),f=p(i.attributes?.COLOR_0),X=p(i.attributes?.TEXCOORD_0),H=i.indices!==void 0?p(i.indices):null,l=H?H.count:L.count;if(l<3)continue;((V+=l)>oe.vertices||E.length>=oe.prims)&&ue();let y=new Float32Array(l*3),C=new Float32Array(l*3),T=f?new Float32Array(l*3):null,v=X?new Float32Array(l*2):null;for(let s=0;s<l;s++){let w=H?Math.trunc(H.data[s]):s,U=L.data[w*3]||0,$=L.data[w*3+1]||0,Z=L.data[w*3+2]||0,W=e[0]*U+e[4]*$+e[8]*Z+e[12],K=e[1]*U+e[5]*$+e[9]*Z+e[13],Q=e[2]*U+e[6]*$+e[10]*Z+e[14];if(y[s*3]=W,y[s*3+1]=K,y[s*3+2]=Q,W<R&&(R=W),W>N&&(N=W),K<S&&(S=K),K>B&&(B=K),Q<D&&(D=Q),Q>z&&(z=Q),b){let J=b.data[w*3]||0,te=b.data[w*3+1]||0,ne=b.data[w*3+2]||0,se=e[0]*J+e[4]*te+e[8]*ne,ie=e[1]*J+e[5]*te+e[9]*ne,ae=e[2]*J+e[6]*te+e[10]*ne,re=Math.hypot(se,ie,ae)||1;C[s*3]=se/re,C[s*3+1]=ie/re,C[s*3+2]=ae/re}if(T&&f){let J=f.comps;T[s*3]=f.data[w*J]??1,T[s*3+1]=f.data[w*J+1]??1,T[s*3+2]=f.data[w*J+2]??1}v&&X&&(v[s*2]=X.data[w*2]??0,v[s*2+1]=X.data[w*2+1]??0)}if(!b)for(let s=0;s+2<l;s+=3){let w=y[s*3],U=y[s*3+1],$=y[s*3+2],Z=y[(s+1)*3],W=y[(s+1)*3+1],K=y[(s+1)*3+2],Q=y[(s+2)*3],J=y[(s+2)*3+1],te=y[(s+2)*3+2],ne=Z-w,se=W-U,ie=K-$,ae=Q-w,re=J-U,he=te-$,fe=se*he-ie*re,be=ie*ae-ne*he,de=ne*re-se*ae,pe=Math.hypot(fe,be,de)||1;fe/=pe,be/=pe,de/=pe;for(let ce=0;ce<3;ce++)C[(s+ce)*3]=fe,C[(s+ce)*3+1]=be,C[(s+ce)*3+2]=de}let F=(i.material!==void 0?o.materials?.[i.material]:null)?.pbrMetallicRoughness,m=F?.baseColorFactor,A=Array.isArray(m)&&m.length>=4?[m[0],m[1],m[2],m[3]]:[.92,.91,.88,1],x=null,_="image/png",G=F?.baseColorTexture?.index,j=G!==void 0?o.textures?.[G]?.source:void 0,h=j!==void 0?o.images?.[j]:void 0;if(h?.bufferView!==void 0&&o.bufferViews?.[h.bufferView]){let s=o.bufferViews[h.bufferView],w=s.byteOffset||0,U=s.byteLength||0;w+U<=r.byteLength&&(x=r.slice(w,w+U),_=h.mimeType||"image/png")}E.push({positions:y,normals:C,colors:T,uvs:v,baseColor:A,texBytes:x,texMime:_,vertexCount:l})}},Y=Array.isArray(o.nodes)?o.nodes:[],q=(n,e,d)=>{if(d>32||!Y[n])return;++P>oe.visits&&ue();let i=Y[n],L=Array.isArray(i.matrix)&&i.matrix.length===16?new Float32Array(i.matrix):Ie(i.translation,i.rotation,i.scale),b=ge(e,L);if(typeof i.mesh=="number"&&O(i.mesh,b),Array.isArray(i.children))for(let f of i.children)q(f,b,d+1)},ee=typeof o.scene=="number"?o.scene:0,k=o.scenes?.[ee]?.nodes;if(Array.isArray(k)&&k.length>0)for(let n of k)q(n,le(),0);else for(let n=0;n<o.meshes.length;n++)O(n,le());if(E.length>0&&Number.isFinite(R)){let n=(R+N)/2,e=(S+B)/2,d=(D+z)/2,L=1/Math.max(1e-4,Math.hypot(N-R,B-S,z-D)*.5);for(let b of E)for(let f=0;f<b.vertexCount;f++)b.positions[f*3]=(b.positions[f*3]-n)*L,b.positions[f*3+1]=(b.positions[f*3+1]-e)*L,b.positions[f*3+2]=(b.positions[f*3+2]-d)*L}return E}function Ne(){let t=[],c=[],u=[],o=(l,y,C,T,v,M,F)=>{t.push(...l,...y,...C),c.push(...T,...v,...M),u.push(...F,...F,...F)},a=(l,y,C,T,v,M,F,m=16,A=24)=>{let x=(_,G)=>{let j=Math.sin(_),h=Math.cos(_),s=Math.sin(G),w=Math.cos(G),U=j*w,$=h,Z=j*s,W=Math.hypot(U/T,$/v,Z/M)||1;return[[l+T*U,y+v*$,C+M*Z],[U/T/W,$/v/W,Z/M/W]]};for(let _=0;_<m;_++){let G=_/m*Math.PI,j=(_+1)/m*Math.PI;for(let h=0;h<A;h++){let s=h/A*Math.PI*2,w=(h+1)/A*Math.PI*2,[U,$]=x(G,s),[Z,W]=x(j,s),[K,Q]=x(j,w),[J,te]=x(G,w);o(U,Z,K,$,W,Q,F),o(U,K,J,$,Q,te,F)}}},r=[.13,.13,.12],g=[.98,.97,.93],p=[.96,.65,.11];a(0,-.08,0,.62,.68,.56,r,18,28),a(-.63,-.1,.04,.13,.24,.13,r,10,14),a(.63,-.1,.04,.13,.24,.13,r,10,14),a(-.24,-.76,.08,.16,.11,.22,r,10,14),a(.24,-.76,.08,.16,.11,.22,r,10,14),a(0,.68,0,.045,.16,.045,r,8,10),a(-.2,.06,.51,.13,.18,.07,g,12,16),a(.2,.06,.51,.13,.18,.07,g,12,16),a(-.18,.06,.57,.055,.08,.03,r,8,12),a(.18,.06,.57,.055,.08,.03,r,8,12);let I=.95,E=8;for(let l=0;l<E;l++){let y=l/E*Math.PI*2,C=(l+1)/E*Math.PI*2,T=l%2===0?.24:.085,v=(l+1)%2===0?.24:.085,M=[Math.cos(y)*T,I+Math.sin(y)*T,0],F=[Math.cos(C)*v,I+Math.sin(C)*v,0],m=[0,I,.07],A=[0,I,-.07];o(m,M,F,[0,0,1],[0,0,1],[0,0,1],p),o(A,F,M,[0,0,-1],[0,0,-1],[0,0,-1],p)}let V=t.length/3,P=new Float32Array(t),R=new Float32Array(c),S=new Float32Array(u),D=1/0,N=1/0,B=1/0,z=-1/0,O=-1/0,Y=-1/0;for(let l=0;l<V;l++){let y=P[l*3],C=P[l*3+1],T=P[l*3+2];y<D&&(D=y),y>z&&(z=y),C<N&&(N=C),C>O&&(O=C),T<B&&(B=T),T>Y&&(Y=T)}let q=P.byteLength+R.byteLength+S.byteLength,ee={asset:{version:"2.0",generator:"Tinking"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:"Tink"}],buffers:[{byteLength:q}],bufferViews:[{buffer:0,byteOffset:0,byteLength:P.byteLength,target:34962},{buffer:0,byteOffset:P.byteLength,byteLength:R.byteLength,target:34962},{buffer:0,byteOffset:P.byteLength+R.byteLength,byteLength:S.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:V,type:"VEC3",min:[D,N,B],max:[z,O,Y]},{bufferView:1,componentType:5126,count:V,type:"VEC3"},{bufferView:2,componentType:5126,count:V,type:"VEC3"}],meshes:[{name:"TinkMesh",primitives:[{attributes:{POSITION:0,NORMAL:1,COLOR_0:2},mode:4}]}]},k=new TextEncoder().encode(JSON.stringify(ee)),n=(4-k.byteLength%4)%4,e=k.byteLength+n,d=(4-q%4)%4,i=q+d,L=20+e+8+i,b=new Uint8Array(L),f=new DataView(b.buffer);f.setUint32(0,1179937895,!0),f.setUint32(4,2,!0),f.setUint32(8,L,!0),f.setUint32(12,e,!0),f.setUint32(16,1313821514,!0),b.set(k,20);for(let l=0;l<n;l++)b[20+k.byteLength+l]=32;let X=20+e;f.setUint32(X,i,!0),f.setUint32(X+4,5130562,!0);let H=X+8;return b.set(new Uint8Array(P.buffer),H),b.set(new Uint8Array(R.buffer),H+P.byteLength),b.set(new Uint8Array(S.buffer),H+P.byteLength+R.byteLength),b}var Ve=`#version 300 es\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aNorm;\nlayout(location=2) in vec3 aCol;\nlayout(location=3) in vec2 aUv;\nuniform mat4 uProj;\nuniform mat4 uView;\nout vec3 vNorm;\nout vec3 vViewPos;\nout vec3 vCol;\nout vec2 vUv;\nvoid main() {\n  vec4 vp = uView * vec4(aPos, 1.0);\n  vViewPos = vp.xyz;\n  vNorm = mat3(uView) * aNorm;\n  vCol = aCol;\n  vUv = aUv;\n  gl_Position = uProj * vp;\n}`,_e=`#version 300 es\nprecision highp float;\nin vec3 vNorm;\nin vec3 vViewPos;\nin vec3 vCol;\nin vec2 vUv;\nuniform vec4 uBaseColor;\nuniform int uHasTex;\nuniform sampler2D uTex;\nout vec4 fragColor;\nvoid main() {\n  vec3 N = normalize(vNorm);\n  if (!gl_FrontFacing) N = -N;\n  vec3 V = normalize(-vViewPos);\n  vec3 L1 = normalize(vec3(0.55, 0.78, 0.65));\n  vec3 L2 = normalize(vec3(-0.65, 0.25, 0.45));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0) * 0.35;\n  float hemi = 0.36 + 0.22 * (N.y * 0.5 + 0.5);\n  vec3 H = normalize(L1 + V);\n  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;\n  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;\n  vec4 texC = uHasTex == 1 ? texture(uTex, vUv) : vec4(1.0);\n  vec3 albedo = uBaseColor.rgb * vCol * texC.rgb;\n  vec3 lit = albedo * (hemi + diff1 * 0.72 + diff2) + vec3(spec + rim);\n  float outA = clamp(uBaseColor.a * texC.a, 0.0, 1.0);\n  fragColor = vec4(pow(clamp(lit, 0.0, 1.4), vec3(0.95)) * outA, outA);\n}`,ve=new Map,Se=".fw-glb-canvas{display:block;width:100%;height:100%;background:transparent!important;filter:drop-shadow(0 10px 16px rgba(0,0,0,.2))}:root[data-theme=dark] .fw-glb-canvas{filter:drop-shadow(0 12px 20px rgba(0,0,0,.55))}.fw-glb-hud{position:absolute;top:4px;left:6px;right:6px;display:flex;align-items:center;justify-content:flex-start;gap:5px;pointer-events:none;opacity:0;transition:opacity .14s ease;z-index:4}.field-card:hover .fw-glb-hud,.field-card.selected .fw-glb-hud{opacity:1}.fw-glb-badge{pointer-events:auto;font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2.5px 8px;border-radius:999px;background:rgba(24,24,22,.74);color:#f6f5f0;backdrop-filter:blur(4px);cursor:grab;user-select:none}.fw-glb-badge:active{cursor:grabbing}.fw-glb-spin-btn{pointer-events:auto;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,22,.74);color:#f6f5f0;border-radius:999px;padding:2.5px 8px;font-family:var(--font-mono);font-size:10px;font-weight:700;cursor:pointer}.fw-glb-spin-btn.active{background:var(--accent);border-color:var(--accent)}",xe=!1;function De(t,c,u){xe||(document.head.append(Object.assign(document.createElement("style"),{textContent:Se})),xe=!0);let o=document.createElement("div");o.className="fw-media fw-glb-card";let a=document.createElement("div");a.className="fw-glb-stage",a.addEventListener("pointerdown",n=>{n.target?.closest("[data-card-drag]")||n.stopPropagation()});let r=document.createElement("canvas");r.className="fw-glb-canvas",r.width=560,r.height=440,a.appendChild(r);let g=document.createElement("div");g.className="fw-glb-hud";let p=document.createElement("span");p.className="fw-glb-badge";let I=(t.originalName||t.name).replace(/\\.(?:glb|gltf)$/i,"");u?(p.dataset.cardDrag=u,p.textContent=`\\u283F 3D \\xB7 ${I}`,p.title="Move"):p.textContent=`3D \\xB7 ${I}`;let E=document.createElement("button");E.type="button",E.className="fw-glb-spin-btn active",E.textContent="\\u27F3 Spin",E.title="Turntable spin",g.append(p,E),a.appendChild(g);let V=document.createElement("div");if(V.className="fw-glb-status",V.textContent=c?"Loading 3D model\\u2026":"Tinking.... loading 3D file",a.appendChild(V),o.appendChild(a),!c)return o;let P=!0,R=.42,S=.18,D=2.35,N=!1,B=0,z=0,O=null,Y=!1;E.addEventListener("click",n=>{n.stopPropagation(),P=!P,E.classList.toggle("active",P)}),r.addEventListener("pointerdown",n=>{n.stopPropagation(),N=!0,B=n.clientX,z=n.clientY,r.setPointerCapture(n.pointerId)}),r.addEventListener("pointermove",n=>{N&&(R+=(n.clientX-B)*.012,S=Math.max(-1.35,Math.min(1.35,S+(n.clientY-z)*.012)),B=n.clientX,z=n.clientY)});let q=()=>{N=!1};r.addEventListener("pointerup",q),r.addEventListener("pointercancel",q);let ee=n=>{if(Y)return;if(n.length===0){V.textContent="Empty .glb mesh";return}let e=r.getContext("webgl2",{antialias:!0,alpha:!0});if(!e){V.textContent="3D model ready (WebGL2 disabled in this view)";return}V.remove();let d=(m,A)=>{let x=e.createShader(m);return e.shaderSource(x,A),e.compileShader(x),x},i=e.createProgram(),L=d(e.VERTEX_SHADER,Ve),b=d(e.FRAGMENT_SHADER,_e);e.attachShader(i,L),e.attachShader(i,b),e.linkProgram(i),e.deleteShader(L),e.deleteShader(b);let f=e.getUniformLocation(i,"uProj"),X=e.getUniformLocation(i,"uView"),H=e.getUniformLocation(i,"uBaseColor"),l=e.getUniformLocation(i,"uHasTex"),y=n.map(m=>{let A=e.createVertexArray();e.bindVertexArray(A);let x=(h,s,w)=>{let U=e.createBuffer();return e.bindBuffer(e.ARRAY_BUFFER,U),e.bufferData(e.ARRAY_BUFFER,s,e.STATIC_DRAW),e.enableVertexAttribArray(h),e.vertexAttribPointer(h,w,e.FLOAT,!1,0,0),U},_=[x(0,m.positions,3),x(1,m.normals,3)];m.colors?_.push(x(2,m.colors,3)):(e.disableVertexAttribArray(2),e.vertexAttrib3f(2,1,1,1)),m.uvs?_.push(x(3,m.uvs,2)):(e.disableVertexAttribArray(3),e.vertexAttrib2f(3,0,0)),e.bindVertexArray(null);let G=null,j=!1;return m.texBytes&&typeof createImageBitmap=="function"&&createImageBitmap(new Blob([m.texBytes],{type:m.texMime})).then(h=>{if(Y){h.close();return}G=e.createTexture(),e.bindTexture(e.TEXTURE_2D,G),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,h),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),h.close(),j=!0}).catch(()=>{}),{vao:A,bufs:_,count:m.vertexCount,baseColor:m.baseColor,getTex:()=>j?G:null}});e.enable(e.DEPTH_TEST),e.enable(e.BLEND),e.blendFunc(e.ONE,e.ONE_MINUS_SRC_ALPHA);let C=performance.now(),T=!0,v="",M=new IntersectionObserver(m=>{T=m[m.length-1].isIntersecting});M.observe(r);let F=m=>{if(!r.isConnected){M.disconnect(),Y=!0;for(let h of y){e.deleteVertexArray(h.vao);for(let w of h.bufs)e.deleteBuffer(w);let s=h.getTex();s&&e.deleteTexture(s)}e.deleteProgram(i);return}let A=Math.min(.08,(m-C)/1e3);if(C=m,!T||document.hidden){O=window.requestAnimationFrame(F);return}P&&!N&&(R+=A*.72);let x=`${R},${S},${D},${r.clientWidth},${r.clientHeight},${y.filter(h=>h.getTex()).length}`;if(x===v){O=window.requestAnimationFrame(F);return}v=x;let _=Math.min(2,window.devicePixelRatio||1),G=Math.max(180,Math.round((r.clientWidth||280)*_)),j=Math.max(150,Math.round((r.clientHeight||220)*_));(r.width!==G||r.height!==j)&&(r.width=G,r.height=j),e.viewport(0,0,r.width,r.height),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT|e.DEPTH_BUFFER_BIT),e.useProgram(i),e.uniformMatrix4fv(f,!1,Pe(.68,r.width/r.height,.1,20)),e.uniformMatrix4fv(X,!1,Fe(R,S,D));for(let h of y){e.bindVertexArray(h.vao),e.uniform4fv(H,h.baseColor);let s=h.getTex();s?(e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,s),e.uniform1i(l,1)):e.uniform1i(l,0),e.drawArrays(e.TRIANGLES,0,h.count)}e.bindVertexArray(null),O=window.requestAnimationFrame(F)};O=window.requestAnimationFrame(F)},k=ve.get(t.assetId);return!k&&t.sizeBytes>oe.bytes?V.textContent=me:k?window.requestAnimationFrame(()=>ee(k)):fetch(c).then(n=>n.ok?n.arrayBuffer():Promise.reject(new Error(`HTTP ${n.status}`))).then(n=>{let e=we(n);ve.set(t.assetId,e),ee(e)}).catch(n=>{let e=n instanceof Error?n.message:"";V.textContent=/^HTTP /.test(e)?`Could not load 3D model (${e})`:me}),o}return Me(Be);})();\n' : "" : true ? '"use strict";var __tinkRare=(()=>{var W=Object.defineProperty;var ze=Object.getOwnPropertyDescriptor;var Ue=Object.getOwnPropertyNames;var je=Object.prototype.hasOwnProperty;var Ve=(e,t)=>{for(var o in t)W(e,o,{get:t[o],enumerable:!0})},Ge=(e,t,o,n)=>{if(t&&typeof t=="object"||typeof t=="function")for(let i of Ue(t))!je.call(e,i)&&i!==o&&W(e,i,{get:()=>t[i],enumerable:!(n=ze(t,i))||n.enumerable});return e};var qe=e=>Ge(W({},"__esModule",{value:!0}),e);var Ct={};Ve(Ct,{VoiceNoteRecorder:()=>H,backdropRow:()=>oe,computeAudioWaveform:()=>K,drawStyle:()=>De,extractOfficePagesFromZip:()=>be,hydrateAppleNote:()=>wt,openAppleNotes:()=>vt,openKeys:()=>yt,pickThought:()=>Ce,receiptPop:()=>Be,recordLocalVideo:()=>kt,retinkWall:()=>Ee,scopePop:()=>_e,sketchBar:()=>He,stampPop:()=>Re,thoughtMenu:()=>Ie});var Ke=[{name:"data",aliases:["records","types"],kind:"data",primary:!0,summary:"Holds a table other Tinks can use",hint:"Holds a table. Paste rows, or point at a file.",skeleton:`/data\n| item | qty |\n| --- | --- |\n| | |`,example:"/data  | item | qty |"},{name:"table",aliases:["csv","sheet"],kind:"data",primary:!0,summary:"CSV or spreadsheet rows as a live table",hint:"Holds a CSV or table ready to wire into /compute.",skeleton:`/table\nitem,qty\n|`,example:"/table  item,qty"},{name:"compute",aliases:[],kind:"compute",primary:!0,needsInput:!0,summary:"Filters, sorts and adds up a table",hint:"Works on a table. Needs a data Tink wired in.",skeleton:"/compute |",example:"/compute filter qty > 2 | sum qty"},{name:"?",aliases:["if"],kind:"condition",primary:!0,needsInput:!0,summary:"A yes or no that picks a path",hint:"Answers yes or no, then follows the yes or no wire.",skeleton:"? |",example:"? count > 0"},{name:"every",aliases:["trigger","cron"],kind:"trigger",primary:!0,summary:"Fires wired Tinks on a schedule",hint:"Fires wired Tinks on a timer (/every 15m or /cron 0 9 * * 1-5).",skeleton:"/every |15m",example:"/every 15m"},{name:"ask",aliases:[],kind:"ask",primary:!0,summary:"Asks you, and waits for the answer",hint:"Stops and asks you. List choices as 1. 2. 3., or leave them out to type an answer.",skeleton:"/ask |",example:"/ask Ship it?  1. Yes  2. No"},{name:"ai",aliases:["agent"],kind:"agent",primary:!0,summary:"Asks an AI; can read & build on the thought",hint:"Asks your default AI (can also add Tinks, Boxes, Wires & images to the thought).",skeleton:"/ai |",example:"/ai Summarise this box"},{name:"chat",aliases:[],kind:"chat",primary:!0,summary:"A back-and-forth with an AI",hint:"A running conversation with an AI.",skeleton:"/chat |",example:"/chat Pricing ideas"},{name:"sh",aliases:["term"],kind:"shell",primary:!0,summary:"Runs a command on your computer",hint:"Runs a shell command on this computer when you save it, and again when you press Run.",skeleton:"/sh |",example:"/sh git status"},{name:"portal",aliases:["board","field","doorway"],kind:"rich",primary:!0,summary:"A door to another thought",hint:"Opens a portal to another thought (leave blank to pick one).",skeleton:"/portal |",example:"/portal ideas"},{name:"notes",aliases:["applenotes","applenote","anote"],kind:"rich",primary:!0,summary:"Apple Note \\u2014 sync from Notes, paste iCloud link, or write",hint:"Save blank to pick from macOS Apple Notes, paste an icloud.com/notes link, or write a note.",skeleton:"/notes |",example:"/notes  (Save to browse Apple Notes)"},{name:"voice",aliases:["audio","mic","record"],kind:"rich",primary:!0,summary:"Record a voice note or attach audio",hint:"Save to record a voice note with waveform & transcript, or paste an audio link.",skeleton:"/voice |",example:"/voice  (Save to record)"},{name:"video",aliases:["cam","camera"],kind:"rich",primary:!0,summary:"Record a video or attach video",hint:"Save to record a video from your camera, or paste a video link.",skeleton:"/video |",example:"/video  (Save to record)"},{name:"sketch",aliases:["draw","whiteboard"],kind:"rich",primary:!0,summary:"Draw freehand ink on the thought",hint:"Save to start drawing freehand ink on the thought (or press D, or Create \\u2192 Sketch).",skeleton:"/sketch|",example:"/sketch  (or press D to draw)"},{name:"3d",aliases:["glb","model","tink3d"],kind:"rich",primary:!0,summary:"Spinning 3D Tink or .glb model",hint:"Save to drop spinning 3D Tink, or type /glb to pick a .glb 3D model file.",skeleton:"/3d |",example:"/3d  (or /glb to upload)"},{name:"cite",aliases:["paper","arxiv","doi","pubmed"],kind:"rich",primary:!0,summary:"Paper card from DOI, arXiv or PubMed",hint:"Enter an arXiv ID, DOI, PubMed ID or paper link for authors, abstract & BibTeX.",skeleton:"/cite |",example:"/cite arxiv:1706.03762"},{name:"pdf",aliases:["quote"],kind:"rich",primary:!0,summary:"Inline PDF viewer with pull-out quotes",hint:"Save to pick a PDF file (with Highlight & Quote), or paste a PDF link.",skeleton:"/pdf |",example:"/pdf  (pick PDF or paste link)"},{name:"code",aliases:["snippet","github","gh"],kind:"rich",primary:!0,summary:"Syntax-highlighted code or GitHub card",hint:"Write syntax-highlighted code, or enter owner/repo or a GitHub PR/issue/file link.",skeleton:`/code ts\n|`,example:"/code ts  or  /github owner/repo"},{name:"math",aliases:["latex","eq"],kind:"rich",primary:!0,summary:"LaTeX math equation rendered inline",hint:"Renders LaTeX math natively (write an equation after /math or inside $$ ... $$).",skeleton:"/math |",example:"/math e^{i\\\\pi} + 1 = 0"},{name:"map",aliases:["location","place","geo"],kind:"rich",primary:!0,summary:"Street map from coordinates or map link",hint:"Enter lat, lon (Label), a city/place, or a Google, Apple or OpenStreetMap link.",skeleton:"/map |",example:"/map 38.7223, -9.1393 (Lisbon)"},{name:"social",aliases:["post","tweet","bsky","reddit"],kind:"rich",primary:!0,summary:"Native X, Bluesky, Reddit, TikTok or IG post",hint:"Paste an X, Bluesky, Reddit, TikTok or Instagram link to render a post Tink.",skeleton:"/social |",example:"/social bsky.app/profile/..."},{name:"music",aliases:["podcast","spotify","soundcloud"],kind:"rich",primary:!0,summary:"Inline Spotify, SoundCloud or Podcast player",hint:"Paste a Spotify, SoundCloud or Apple Podcasts link to play inline.",skeleton:"/music |",example:"/music open.spotify.com/track/..."},{name:"slides",aliases:["deck","pptx","docx"],kind:"rich",primary:!0,summary:"Slide or doc strip (.pptx, .key, .docx, Docs)",hint:"Save to pick a .pptx, .key, .docx or .pages file, or paste a Google Docs/Slides link.",skeleton:"/slides |",example:"/slides  (pick deck or Docs link)"},{name:"web",aliases:["article","link"],kind:"rich",primary:!0,summary:"Web link card with AI-readable article text",hint:"Paste a web address to unfurl it and save the article\'s readable text for AI Tinks.",skeleton:"/web |",example:"/web en.wikipedia.org/wiki/..."},{name:"button",aliases:["btn"],kind:"rich",primary:!0,summary:"A button that opens a link or a Tink",hint:"The label after /button; on the next line a web address, [[tink:id]] or [[field:name]].",skeleton:`/button |\nhttps://`,example:"/button Sign up  https://\\u2026"},{name:"claude",aliases:["claude-code"],kind:"agent",summary:"Asks Claude Code",hint:"Asks Claude Code.",skeleton:"/claude |",example:"/claude Review this plan"},{name:"codex",aliases:["openai-codex"],kind:"agent",summary:"Asks Codex",hint:"Asks Codex.",skeleton:"/codex |",example:"/codex Write the tests"},{name:"agy",aliases:["antigravity"],kind:"agent",summary:"Asks Antigravity",hint:"Asks Antigravity.",skeleton:"/agy |",example:"/agy Draft the page"},{name:"gemini",aliases:["gemini-cli"],kind:"agent",summary:"Asks Gemini CLI",hint:"Asks Gemini CLI.",skeleton:"/gemini |",example:"/gemini Brainstorm options"}],le=new Map;for(let e of Ke){le.set(e.name,e);for(let t of e.aliases)le.set(t,e)}function z(e,t,o=!0){let n=0,i=e.length;for(;o&&n<i&&t.includes(e[n]);)n++;for(;i>n&&t.includes(e[i-1]);)i--;return e.slice(n,i)}function ue(e){return Math.max(e.lastIndexOf(`\n`),e.lastIndexOf("\\r"),e.lastIndexOf("\\u2028"),e.lastIndexOf("\\u2029"))}var pe=e=>Number.isFinite(e)&&e>0&&e<=1114111?String.fromCodePoint(e):"";function U(e,t){let o=-1;for(let n of e.matchAll(new RegExp(`</(?:${t})>`,"gi")))o=n.index;return e.slice(0,o+1)+e.slice(o+1).replace(new RegExp(`<(?=(?:${t})\\\\b)`,"gi"),"<\\uE000")}function P(e){return e.replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,\'"\').replace(/&#39;|&apos;/gi,"\'").replace(/&#x([0-9a-f]+);/gi,(t,o)=>pe(parseInt(o,16))).replace(/&#(\\d+);/g,(t,o)=>pe(parseInt(o,10)))}function me(e,t="Apple Note"){if(!e||!e.trim())return{title:t,markdown:""};let o=e.replace(/\\r\\n/g,`\n`),n=o.lastIndexOf(">");o=o.slice(0,n+1)+o.slice(n+1).replace(/</g,"&lt;");let i=c=>o=U(o,c);i("head|style|script|noscript"),i("object"),o=o.replace(/<(?:head|style|script|noscript)\\b[^<>]*>[\\s\\S]*?<\\/(?:head|style|script|noscript)>/gi,"").replace(/<img\\b[^<>]*alt=["\']([^"\'<>]+)["\'][^>]*>/gi,(c,m)=>`[Image: ${m}]`).replace(/<img\\b[^<>]*>/gi,"").replace(/<object\\b[^<>]*>[\\s\\S]*?<\\/object>/gi,"");for(let c of["b|strong","i|em","s|strike|del","code","a"])i(c);o=o.replace(/<(?:b|strong)\\b[^<>]*>([\\s\\S]*?)<\\/(?:b|strong)>/gi,(c,m)=>{let d=m.trim();return d?`**${d}**`:""}).replace(/<(?:i|em)\\b[^<>]*>([\\s\\S]*?)<\\/(?:i|em)>/gi,(c,m)=>{let d=m.trim();return d?`*${d}*`:""}).replace(/<(?:s|strike|del)\\b[^<>]*>([\\s\\S]*?)<\\/(?:s|strike|del)>/gi,(c,m)=>{let d=m.trim();return d?`~~${d}~~`:""}).replace(/<code\\b[^<>]*>([\\s\\S]*?)<\\/code>/gi,(c,m)=>`\\`${m.trim()}\\``).replace(/<a\\b[^<>]*href=["\']([^"\'<>]+)["\'][^>]*>([\\s\\S]*?)<\\/a>/gi,(c,m,d)=>{let g=P(d.replace(/<[^>]+>/g,"")).trim(),l=P(m).trim();return!l||l.startsWith("javascript:")?g:g&&g!==l?`[${g}](${l})`:l});for(let c of["h1","h2","h3","h4|h5|h6","pre","table","li"])i(c);o=o.replace(/<h1\\b[^<>]*>([\\s\\S]*?)<\\/h1>/gi,`\n# $1\n`).replace(/<h2\\b[^<>]*>([\\s\\S]*?)<\\/h2>/gi,`\n## $1\n`).replace(/<h3\\b[^<>]*>([\\s\\S]*?)<\\/h3>/gi,`\n### $1\n`).replace(/<h[4-6]\\b[^<>]*>([\\s\\S]*?)<\\/h[4-6]>/gi,`\n#### $1\n`),o=o.replace(/<pre\\b[^<>]*>([\\s\\S]*?)<\\/pre>/gi,(c,m)=>`\n\\`\\`\\`\n${P(m.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<[^>]+>/g,"")).trimEnd()}\n\\`\\`\\`\n`),o=o.replace(/<table\\b[^<>]*>([\\s\\S]*?)<\\/table>/gi,(c,m)=>{let d=[];for(let x of U(m,"tr").matchAll(/<tr\\b[^<>]*>([\\s\\S]*?)<\\/tr>/gi)){let y=[...U(x[1],"th|td").matchAll(/<t[hd]\\b[^<>]*>([\\s\\S]*?)<\\/t[hd]>/gi)].map(w=>P(w[1].replace(/<[^>]+>/g," ")).replace(/\\s+/g," ").trim());y.length>0&&d.push(y)}if(d.length===0)return"";let g=Math.max(...d.map(x=>x.length)),l=x=>Array.from({length:g},(y,w)=>(x[w]||"").replace(/\\|/g,"\\\\|")),h=`| ${l(d[0]).join(" | ")} |`,f=`| ${Array.from({length:g},()=>"---").join(" | ")} |`,b=d.slice(1).map(x=>`| ${l(x).join(" | ")} |`);return`\n${[h,f,...b].join(`\n`)}\n`}),o=o.replace(/<li\\b([^<>]*)>([\\s\\S]*?)<\\/li>/gi,(c,m,d)=>{let g=/<input\\b[^<>]*type=["\']checkbox["\'][^>]*checked/i.test(d)||/checked/i.test(m),l=/<input\\b[^<>]*type=["\']checkbox["\']/i.test(d),h=d.replace(/<input\\b[^<>]*>/gi,"").trim();return g||/^[\u2611\u2713\u2714]/.test(h)?`\n- [x] ${h.replace(/^[\u2611\u2713\u2714]\\s*/,"")}\n`:l||/^[\u2610\u25A1\u25CB]/.test(h)?`\n- [ ] ${h.replace(/^[\u2610\u25A1\u25CB]\\s*/,"")}\n`:`\n- ${h.replace(/^[\u2022\u25E6\u25AA-]\\s+/,"")}\n`}),o=o.replace(/<br\\s*\\/?>/gi,`\n`).replace(/<\\/(?:div|p|ul|ol|blockquote|section|article|tr)>/gi,`\n`).replace(/<[^>]+>/g,""),o=P(o);let r=o.split(`\n`).map(c=>z(c.replace(/\\u00a0/g," ")," 	",!1).replace(/^\\s*[\u2611\u2713\u2714]\\s+/,"- [x] ").replace(/^\\s*[\u2610\u25A1]\\s+/,"- [ ] ").replace(/^\\s*[\u2022\u25E6\u25AA]\\s+/,"- ")),a=[],u=0;for(let c of r)c.trim()?(u=0,a.push(c)):(u++,u<=1&&a.length>0&&a.push(""));for(;a.length>0&&!a[a.length-1].trim();)a.pop();let p=(t||"").trim();if(a.length>0){let c=a[0].replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim();if((!p||p==="Apple Note")&&(p=c.slice(0,90)||"Apple Note"),c&&c.toLowerCase()===p.toLowerCase())for(a.shift();a.length>0&&!a[0].trim();)a.shift()}return{title:p||"Apple Note",markdown:a.join(`\n`).trim()}}function j(e,t){let o=(e.title||"Apple Note").replace(/\\r?\\n/g," ").trim(),n=(t||"").trim();return n?`/notes ${o}\n${n}`:`/notes ${o}`}function V(e){let t=(e||"").trim();if(!/^https?:\\/\\//i.test(t))return null;try{let o=new URL(t),n=o.hostname.toLowerCase().replace(/^www\\./,""),i=o.pathname.split("/").filter(Boolean);if(n==="icloud.com"&&i[0]==="notes"&&i[1])return{url:t,token:i[1]}}catch{}return null}function s(e,t=null,...o){let n=document.createElement(e);if(t)for(let[i,r]of Object.entries(t))i==="class"?n.className=r:i==="text"?n.textContent=r:n.setAttribute(i,r);for(let i of o)i&&n.append(i);return n}var G=null,fe=null,q=null;function A(){q?.(),q=null,G?.remove(),G=null,fe=null}function O(e,t,o){A();let n=s("div",{class:"pop",role:"dialog","aria-label":o});t(n),document.body.append(n),G=n,fe=e;let i=e.getBoundingClientRect(),r=n.offsetWidth,a=n.offsetHeight,u=Math.max(8,Math.min(window.innerWidth-r-8,i.left)),p=i.bottom+6;n.style.left=`${u}px`,n.style.top=`${p+a>window.innerHeight-8?Math.max(8,i.top-a-6):p}px`;let c=d=>{let g=d.target;!n.contains(g)&&!e.contains(g)&&A()},m=d=>{d.key==="Escape"&&(d.stopPropagation(),A())};return document.addEventListener("pointerdown",c,!0),document.addEventListener("keydown",m,!0),q=()=>{document.removeEventListener("pointerdown",c,!0),document.removeEventListener("keydown",m,!0)},n}function D(e,t,o){if(o.key!=="ArrowDown"&&o.key!=="ArrowUp")return!1;let n=Array.from(e.querySelectorAll(t)).filter(a=>!a.disabled);if(n.length===0)return!1;let i=n.indexOf(document.activeElement),r=o.key==="ArrowDown"?(i+1)%n.length:i<=0?n.length-1:i-1;return n[r].focus(),o.preventDefault(),!0}function T(e){let t=s("button",{type:"button",class:"srch-x",text:"\\u2715","aria-label":"Clear search"}),o=()=>t.hidden=!e.value;return e.addEventListener("input",o),t.addEventListener("pointerdown",n=>n.preventDefault()),t.addEventListener("click",()=>{e.value="",e.dispatchEvent(new Event("input",{bubbles:!0})),e.focus()}),e.addEventListener("keydown",n=>{n.key!=="Escape"||!e.value||(n.preventDefault(),n.stopImmediatePropagation(),t.click())}),o(),queueMicrotask(o),s("span",{class:"srch"},e,t)}async function K(e,t=44){let o=globalThis.AudioContext??globalThis.webkitAudioContext;if(o&&e.byteLength>0){let p=null;try{p=new o;let c=e.slice(0),m=await p.decodeAudioData(c),d=m.getChannelData(0),g=Math.max(1,Math.floor(d.length/t)),l=[],h=.001;for(let b=0;b<t;b++){let x=b*g,y=Math.min(d.length,x+g),w=0,v=0,k=Math.max(1,Math.floor((y-x)/256)),C=0;for(let $=x;$<y;$+=k){let I=Math.abs(d[$]||0);w+=I*I,I>v&&(v=I),C++}let E=(C>0?Math.sqrt(w/C):0)*.65+v*.35;l.push(E),E>h&&(h=E)}return{waveform:l.map(b=>Math.max(.1,Math.min(1,Math.round(b/h*1e3)/1e3))),durationSec:Math.round(m.duration*100)/100}}catch{}finally{p&&p.close().catch(()=>{})}}let n=new Uint8Array(e),i=[];if(n.length===0){for(let p=0;p<t;p++)i.push(.25+.4*Math.abs(Math.sin(p*.45)));return{waveform:i,durationSec:0}}let r=Math.max(1,Math.floor(n.length/t)),a=1,u=[];for(let p=0;p<t;p++){let c=Math.min(n.length-1,p*r),m=0,d=Math.min(32,n.length-c);for(let l=0;l<d;l++)m+=Math.abs((n[c+l]||128)-128);let g=d>0?m/d:16;u.push(g),g>a&&(a=g)}for(let p of u)i.push(Math.max(.12,Math.min(1,Math.round(p/a*1e3)/1e3)));return{waveform:i,durationSec:0}}var H=class{stream=null;recorder=null;chunks=[];recognition=null;finalTranscript="";interimTranscript="";startedAt=0;tickTimer=null;active=!1;async start(t){if(this.active)return;if(!navigator.mediaDevices?.getUserMedia)throw new Error("Microphone recording is not available in this browser.");this.stream=await navigator.mediaDevices.getUserMedia({audio:!0});let n=typeof MediaRecorder<"u"&&["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus"].find(r=>MediaRecorder.isTypeSupported(r))||"";this.chunks=[],this.finalTranscript="",this.interimTranscript="",this.recorder=n?new MediaRecorder(this.stream,{mimeType:n}):new MediaRecorder(this.stream),this.recorder.addEventListener("dataavailable",r=>{r.data&&r.data.size>0&&this.chunks.push(r.data)}),this.recorder.start(200),this.startedAt=performance.now(),this.active=!0;let i=globalThis.SpeechRecognition||globalThis.webkitSpeechRecognition;if(i)try{let r=new i;r.continuous=!0,r.interimResults=!0,r.lang=navigator.language||"en-US",r.onresult=a=>{let u="",p="";for(let c=0;c<a.results.length;c++){let m=a.results[c],d=m?.[0]?.transcript||"";m.isFinal?u+=d+" ":p+=d}this.finalTranscript=u.trim(),this.interimTranscript=p.trim()},r.onerror=()=>{},r.start(),this.recognition=r}catch{this.recognition=null}t&&(this.tickTimer=window.setInterval(()=>{let r=(performance.now()-this.startedAt)/1e3,a=[this.finalTranscript,this.interimTranscript].filter(Boolean).join(" ").trim();t(r,a)},250))}async stop(){if(!this.active||!this.recorder)throw new Error("No active voice recording.");if(this.active=!1,this.tickTimer!==null&&(window.clearInterval(this.tickTimer),this.tickTimer=null),this.recognition){try{this.recognition.stop()}catch{}this.recognition=null}let t=this.recorder,o=Math.max(.4,(performance.now()-this.startedAt)/1e3),n=await new Promise(g=>{t.addEventListener("stop",()=>{g(new Blob(this.chunks,{type:t.mimeType||"audio/webm"}))},{once:!0});try{t.stop()}catch{g(new Blob(this.chunks,{type:"audio/webm"}))}});if(this.stream){for(let g of this.stream.getTracks())g.stop();this.stream=null}this.recorder=null;let i=await n.arrayBuffer(),{waveform:r,durationSec:a}=await K(i,44),u=(n.type||"audio/webm").split(";")[0].trim(),p=u.includes("mp4")?"m4a":u.includes("ogg")?"ogg":"webm",c=new Date().toTimeString().slice(0,8).replace(/:/g,"-"),m=new File([n],`voice-note-${c}.${p}`,{type:u}),d=[this.finalTranscript,this.interimTranscript].filter(Boolean).join(" ").trim();return{file:m,transcript:d,waveform:r,durationSec:a>0?a:Math.round(o*10)/10}}cancel(){if(this.active=!1,this.tickTimer!==null&&(window.clearInterval(this.tickTimer),this.tickTimer=null),this.recognition){try{this.recognition.abort()}catch{}this.recognition=null}if(this.recorder&&this.recorder.state!=="inactive")try{this.recorder.stop()}catch{}if(this.stream){for(let t of this.stream.getTracks())t.stop();this.stream=null}this.recorder=null}};var ge=(e,t)=>e.slice(0,e.lastIndexOf(`</${t}>`)+t.length+3);function he(e,t){let o=[],n=`</${t}>`;for(let i=0,r=-1,a=-1,u;(u=e.indexOf(`<${t}`,i))>=0&&(i=u+t.length+1,!(r<i&&(r=e.indexOf(">",i))<0||a<=r&&(a=e.indexOf(n,r+1))<0));)o.push(e.slice(r+1,a)),i=a+n.length;return o}async function Ze(e){let t=globalThis.DecompressionStream;if(!t)throw new Error("DecompressionStream unavailable");let o=new t("deflate-raw"),n=o.writable.getWriter();n.write(e),n.close();let i=await new Response(o.readable).arrayBuffer();return new Uint8Array(i)}async function be(e,t){let o=new Uint8Array(e),n=new DataView(e),i=-1;for(let f=o.length-22;f>=Math.max(0,o.length-65558);f--)if(n.getUint32(f,!0)===101010256){i=f;break}if(i<0)return[];let r=n.getUint16(i+10,!0),a=n.getUint32(i+16,!0),u=new Map,p=a,c=new TextDecoder;for(let f=0;f<r&&p+46<=o.length&&n.getUint32(p,!0)===33639248;f++){let b=n.getUint16(p+10,!0),x=n.getUint32(p+20,!0),y=n.getUint16(p+28,!0),w=n.getUint16(p+30,!0),v=n.getUint16(p+32,!0),k=n.getUint32(p+42,!0),C=c.decode(o.subarray(p+46,p+46+y));u.set(C,{method:b,compSize:x,localOffset:k}),p+=46+y+w+v}let m=async f=>{let b=u.get(f);if(!b||b.localOffset+30>o.length||n.getUint32(b.localOffset,!0)!==67324752)return null;let x=n.getUint16(b.localOffset+26,!0),y=n.getUint16(b.localOffset+28,!0),w=b.localOffset+30+x+y;if(w+b.compSize>o.length)return null;let v=o.subarray(w,w+b.compSize);return b.method===0?v:b.method===8?Ze(v):null},d=f=>f.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,\'"\').replace(/&apos;/g,"\'").replace(/&amp;/g,"&"),g=t.toLowerCase();if(g.endsWith(".pptx")){let f=[...u.keys()].filter(x=>/^ppt\\/slides\\/slide\\d+\\.xml$/i.test(x)).sort((x,y)=>Number(x.match(/\\d+/)[0])-Number(y.match(/\\d+/)[0])),b=[];for(let x=0;x<Math.min(f.length,40);x++){let y=await m(f[x]);if(!y)continue;let w=c.decode(y),v=[];for(let k of ge(w,"a:p").matchAll(/<a:p\\b[\\s\\S]*?<\\/a:p>/g)){let C=he(k[0],"a:t").map(d).join("").trim();C&&v.push(C)}b.push({index:x+1,title:v[0]||`Slide ${x+1}`,lines:v.slice(1,10)})}return b}if(g.endsWith(".docx")){let f=await m("word/document.xml");if(!f)return[];let b=c.decode(f),x=[];for(let k of ge(b,"w:p").matchAll(/<w:p\\b[\\s\\S]*?<\\/w:p>/g)){let C=he(k[0],"w:t").map(d).join("").trim();C&&x.push(C)}let y=[],w=[],v=0;for(let k of x)w.push(k),v+=k.length,v>=750&&y.length<30&&(y.push({index:y.length+1,title:w[0].slice(0,72),lines:w}),w=[],v=0);return w.length>0&&y.push({index:y.length+1,title:w[0].slice(0,72),lines:w}),y}let l=[...u.keys()].filter(f=>/\\.(?:jpe?g|png)$/i.test(f)&&/preview|thumbnail/i.test(f.slice(ue(f)+1))),h=[];for(let f=0;f<Math.min(l.length,12);f++){let b=await m(l[f]);if(!b)continue;let x=/\\.png$/i.test(l[f])?"image/png":"image/jpeg",y=typeof URL.createObjectURL=="function"?URL.createObjectURL(new Blob([b],{type:x})):void 0;h.push({index:f+1,title:`${g.endsWith(".key")?"Slide":"Page"} ${f+1}`,lines:[],imageBlobUrl:y})}return h}var Ye=1e3;function xe(e){return e.slice(0,Ye).trim().replace(/^#{1,6}\\s+/,"").replace(/^>\\s?/,"").replace(/^[-*+]\\s+\\[[ xX]\\]\\s+/,"").replace(/^[-*+]\\s+/,"").replace(/^\\d+[.)]\\s+/,"").replace(/!?\\[([^[\\]]{0,500})\\]\\([^()\\s]{0,2000}\\)/g,"$1").replace(/\\*\\*|__|~~|[*`]/g,"").replace(/\\s+/g," ").trim()}var Qe=/\\[\\[(?:file|asset|field)[^\\]]{0,400}\\]\\]/gi,Je={image:"picture",audio:"sound",video:"video"};function X(e){return String(e||"").replace(/[\\u0000-\\u001f\\u007f]+/g,"").replace(/^.*[\\\\/]/,"").replace(/^[0-9a-f]{10}-/,"").replace(/\\.[A-Za-z0-9]{1,5}$/,"").replace(/[_-]+/g," ").replace(/\\s+/g," ").trim()}var we=/^(?:image|img|photo|picture|pic|pxl|dsc[nf]?|dcim|mvimg|vid|screenshot|screen ?shot|screen recording|pasted(?: image| file)?|clipboard|untitled|blob|file|download|audio|sound|recording|voice(?: memo| note)?|video|movie|clip|scan|document|doc|attachment|wa|signal|whatsapp image)?[\\s\\d_.:()+-]*(?:at[\\s\\d_.:apm-]*)?$/i;function et(e){let t=X(e);return we.test(t)?"":t}var ye=(e,t=60)=>e.length>t?`${e.slice(0,t-1).trimEnd()}\\u2026`:e;function tt(e){for(let t of e.slice(0,4e3).split(`\n`,40)){let o=xe(t.replace(Qe," "));if(o)return o.replace(/^[/?]\\S+\\s+(?=\\S)/,"")}return""}function Z(e){if(!e)return{kind:"empty",words:"Empty Tink"};let t=e.meta?.textStyle,o=(e.meta?.attachments??[]).filter(r=>r&&typeof r.assetId=="string"),n=o.find(r=>!r.missing)??o[0],i=tt(String(e.text||""));if(n){let r=Je[n.kind||""]??(/^image\\//.test(n.mimeType||"")?"picture":/^audio\\//.test(n.mimeType||"")?"sound":/^video\\//.test(n.mimeType||"")?"video":"file"),a=r==="picture"&&n.about?n.about.split(" \\xB7 ")[0].trim():"",u=i&&[n.name,n.originalName].some(c=>c&&c.toLowerCase()===i.toLowerCase())?"":i,p=u&&!we.test(X(u))?u:a||et(n.originalName||n.name);return{kind:r,words:ye(p||ve[r]),...n.missing?{}:{assetId:n.assetId},...t?{textStyle:t}:{}}}return i?{kind:"text",words:ye(i),...t?{textStyle:t}:{}}:String(e.text||"").trim()?{kind:"text",words:nt(e.id)}:{kind:"empty",words:"Empty Tink"}}var nt=e=>e?`Tink ${e.slice(-6)}`:"Tink",ve={picture:"Picture",sound:"Sound",video:"Video",file:"File"};function M(e,t={}){let o=ve[e.kind],n=[o?`${o}: ${e.words}`:e.words];return t.by&&n.push(`by @${t.by.replace(/^@/,"")}`),t.tinks!==void 0&&n.push(`${t.tinks} Tink${t.tinks===1?"":"s"}`),t.retinks&&n.push(`re-tinked ${t.retinks} time${t.retinks===1?"":"s"}`),n.join(", ")}var Y={picture:"\\u25A3",sound:"\\u266A",video:"\\u25B6",file:"\\u25A4"};function R(e,t,o="tk-face"){let n=e.textStyle?.preset,i=s("span",{class:`tk-face-w${n?` tsp-${n}`:""}`,text:e.words}),r=e.kind==="picture"&&t?s("img",{class:"tk-face-p",src:t,alt:"",loading:"lazy",decoding:"async"}):Y[e.kind]?s("span",{class:"tk-face-m","aria-hidden":"true",text:Y[e.kind]}):null;return r instanceof HTMLImageElement&&(r.onerror=()=>r.replaceWith(s("span",{class:"tk-face-m","aria-hidden":"true",text:Y.picture}))),s("span",{class:o},r,i)}function ke(e,t,o=!0){let n=document.activeElement,i=s("button",{type:"button",class:"btn","aria-label":"Close",text:"\\u2715"}),r=s("input",{class:"dialog-input",type:"search",placeholder:t,"aria-label":t,autocomplete:"off"}),a=s("div",{class:"menu-list tk-pick",role:"list"}),u=s("dialog",{class:"fw-dialog","aria-label":e},s("div",{class:"dialog-head"},s("span",{text:e}),i),s("div",{class:"dialog-body"},T(r),a)),p=()=>u.open&&u.close();return i.addEventListener("click",p),u.addEventListener("keydown",c=>{c.stopPropagation(),c.key==="ArrowDown"&&c.target===r?(c.preventDefault(),a.querySelector(".menu-row")?.focus()):D(a,".menu-row",c)}),u.addEventListener("click",c=>c.target===u&&p()),u.addEventListener("close",()=>(u.remove(),n?.focus?.())),document.body.append(u),u.showModal(),o?r.focus():i.focus(),{dlg:u,input:r,list:a,close:p}}var Q=(e,t,o,n,i=M(e))=>{let r=s("button",{type:"button",class:"menu-row tk-face-row",role:"listitem","aria-label":o?`${i}, ${o}`:i},R(e,t),o?s("span",{class:"tk-face-s",text:o}):null);return r.addEventListener("click",n),r};function Ce(e,t,o,n){let{input:i,list:r,close:a}=ke(t,"Search your thoughts"),u=()=>{let p=i.value.trim().toLowerCase(),c=e.faces(),m=(c??[]).filter(d=>d.id!==e.field()&&e.matches(d,p));r.replaceChildren(...n&&!p?[Q({kind:"text",words:"A new thought"},null,"",()=>(a(),n()))]:[],...m.slice(0,60).map(d=>Q(d.face,e.src(d.face),`${d.tinks} Tink${d.tinks===1?"":"s"}`,()=>(a(),o(d.id)),M(d.face,{tinks:d.tinks})))),c&&!m.length&&!(n&&!p)&&r.append(s("div",{class:"menu-empty",text:p?"No thought with those words.":"You have no other thoughts yet."}))};i.addEventListener("input",u),u(),e.loadFaces().then(u)}function Ee(e,t){let{input:o,list:n,close:i}=ke("Re-tink a Tink here","Words, a file\\u2019s name, \\u201Cphoto\\u201D",!e.coarse());n.classList.add("tk-wall");let r=s("div",{class:"tk-kinds",role:"group","aria-label":"Kind"});n.before(r);let a=null,u="",p={pictures:/^(photos?|pictures?|images?|pics?)$/,media:/^(voice|sounds?|audio|videos?|clips?)$/,files:/^(files?|pdfs?|documents?)$/,sketches:/^(sketch(es)?|drawings?)$/},c=()=>{let m=o.value.trim().toLowerCase(),d=(a??[]).filter(l=>(!u||l.kind===u)&&(!m||l.find.includes(m)||p[l.kind]?.test(m))),g=new Set((a??[]).map(l=>l.kind));if(r.replaceChildren(...[["","All"],["words","Words"],["pictures","Pictures"],["media","Voice and video"],["files","Files"],["sketches","Sketches"]].filter(([l])=>!l||g.has(l)||l===u).map(([l,h])=>{let f=s("button",{type:"button",class:"btn","aria-pressed":String(u===l),text:h});return f.addEventListener("click",()=>(u=l,c())),f})),r.hidden=r.childElementCount<3,n.replaceChildren(...d.slice(0,120).map(l=>Q(l.face,e.src(l.face),l.field===e.field()?"In this thought":l.title,()=>(i(),t({handle:"",field:l.field,cardId:l.card.id}))))),a&&!d.length){let l=s("button",{type:"button",class:"menu-row",text:m?"Clear the search":"Show all kinds"});l.addEventListener("click",()=>(o.value="",u="",c(),o.focus())),n.append(s("div",{class:"menu-empty",text:a.length?m?`Nothing matches \\u201C${o.value.trim()}\\u201D.`:"None of this kind yet.":"You have no Tinks yet."}),...a.length?[l]:[])}};o.addEventListener("input",c),c(),e.call({action:"wall",field:e.field(),limit:600}).then(m=>{a=[];for(let d of Array.isArray(m.tinks)?m.tinks:[]){let g=Z(d.card);if(g.kind==="empty")continue;let l=(d.card.meta?.attachments??[]).map(f=>`${f.originalName??""} ${f.name}`).join(" "),h=g.kind==="picture"?"pictures":g.kind==="sound"||g.kind==="video"?"media":g.kind==="file"?"files":d.card.meta?.sketch?"sketches":"words";a.push({...d,face:g,kind:h,find:`${g.words}\n${d.card.text}\n${l}\n${d.title}`.toLowerCase()})}c()},m=>e.toast(e.err(m)))}var Se=[{id:"white",label:"White",color:"#ffffff"},{id:"bone",label:"Bone",color:"#ebe6da"},{id:"fog",label:"Fog",color:"#d9dcde"},{id:"sky",label:"Sky",color:"#cfe1f2"},{id:"sage",label:"Sage",color:"#d3e0cf"},{id:"butter",label:"Butter",color:"#f6e7a6"},{id:"rose",label:"Rose",color:"#f3cfd3"},{id:"clay",label:"Clay",color:"#c9a27c"},{id:"blueprint",label:"Blueprint",color:"#1f4e8c"},{id:"forest",label:"Forest",color:"#22382c"},{id:"graphite",label:"Graphite",color:"#2b2b29"},{id:"black",label:"Black",color:"#0c0c0b"}];var ee=["classic","typewriter","strong","serif","neon","marker"],te=["solid","soft","outline"],ne=["pill","rounded","square","circle"],$e=/^#[0-9a-fA-F]{6}$/,J=(e,t)=>e.includes(t)?t:void 0;function _(e){if(!e||typeof e!="object")return;let t=e,o={};typeof t.size=="number"&&Number.isFinite(t.size)&&(o.size=Math.round(Math.min(96,Math.max(10,t.size)))),(t.font==="sans"||t.font==="serif"||t.font==="mono")&&(o.font=t.font),(t.weight==="normal"||t.weight==="bold")&&(o.weight=t.weight),typeof t.italic=="boolean"&&(o.italic=t.italic),(t.align==="left"||t.align==="center"||t.align==="right")&&(o.align=t.align),typeof t.color=="string"&&$e.test(t.color)&&(o.color=t.color.toLowerCase());let n=J(ee,t.preset);n&&(o.preset=n);let i=J(te,t.bg);i&&(o.bg=i),typeof t.fill=="string"&&$e.test(t.fill)&&(o.fill=t.fill.toLowerCase());let r=J(ne,t.shape);return r&&(o.shape=r),Object.keys(o).length?o:void 0}async function ot(e,t){try{if(typeof createImageBitmap!="function")return t;let o=await createImageBitmap(e),n=document.createElement("canvas");n.width=8,n.height=8;let i=n.getContext("2d");if(!i)return o.close(),t;i.drawImage(o,0,0,8,8),o.close();let r=i.getImageData(0,0,8,8).data,a=0,u=0,p=0,c=0;for(let d=0;d<r.length;d+=4)r[d+3]<32||(a+=r[d],u+=r[d+1],p+=r[d+2],c++);if(!c)return t;let m=d=>Math.round(d/c).toString(16).padStart(2,"0");return`#${m(a)}${m(u)}${m(p)}`}catch{return t}}function it(e,t){e.choose(([o])=>{t?.(),(async()=>{let n=e.doc();try{e.toast("Uploading background\\u2026");let i=await ot(o,n.backdrop?.color??"#111111");n.backdrop={color:i,...n.backdrop?.assetId?{assetId:n.backdrop.assetId}:{}},await e.transport.sync({action:"set_backdrop",field:e.field(),backdrop:i},{silent:!0}).catch(()=>{});let r=await e.base64(o);await e.transport.uploadAsset({field:e.field(),filename:o.name||"background.png",mimeType:o.type||"image/png",base64Data:r,backdrop:!0}),e.applyBackdrop(),e.toast("Background updated")}catch(i){e.toast(String(i))}})()},"image/png,image/jpeg,image/webp,image/gif,image/avif",1)}function rt(e){let t=new Blob([JSON.stringify(e.doc(),null,2)],{type:"application/json"}),o=s("a",{href:URL.createObjectURL(t),download:`${e.field()}.field.json`});document.body.append(o),o.click(),o.remove(),window.setTimeout(()=>URL.revokeObjectURL(o.href),2e3)}function Ie(e){let t=e.fields(),o=s("div",{class:"menu field-menu",role:"group","aria-label":"Menu of this thought"}),n=s("div",{class:"menu-list"}),i=y=>{let w=e.faces(),v=(w??[]).filter(k=>e.matches(k,y));n.replaceChildren(...v.map(k=>{let C=k.id===e.field(),S=e.row("",()=>{C||e.go(k.id)},`tk-face-row${C?" current":""}`);return S.append(R(k.face,e.src(k.face))),S.setAttribute("aria-label",M(k.face,{tinks:k.tinks})),C&&S.setAttribute("aria-current","true"),S})),w&&v.length===0&&n.append(s("div",{class:"menu-empty",text:"No thought with those words"}))},r=null,a=null;t.length>8&&(r=s("input",{class:"menu-filter",type:"search",placeholder:"Find a thought","aria-label":"Find a thought"}),r.addEventListener("input",()=>i(r.value.trim().toLowerCase())),a=T(r)),i(""),e.loadFaces().then(()=>o.isConnected&&i(r?.value.trim().toLowerCase()??""));let u=()=>s("div",{class:"menu-sep",role:"separator"}),p=void 0,c=!0,m=e.face(),d=e.doc().cards.length,g="On this computer",l=p?.runner(e.close,e.computer()),h=s("p",{class:"menu-head-m"},`${g} \\xB7 ${d} ${d===1?"Tink":"Tinks"}`,...l?[" \\xB7 ",l]:[]),f=[],b=s("button",{type:"button",class:"menu-row menu-sub",text:"Background"});b.addEventListener("click",()=>{let y=s("button",{type:"button",class:"menu-row menu-back",text:"Background"});y.addEventListener("click",()=>(o.replaceChildren(...f),b.focus())),o.replaceChildren(y,oe({now:()=>e.doc().backdrop,set:e.setBackdrop,pick:w=>it(e,w),list:Se,still:e.still},e.close)),y.focus()}),f.push(s("div",{class:"menu-head"},R(m,e.src(m),"tk-face menu-head-f"),h),...p?.storyRow?.(e.close)??[],...c?[b]:[],e.row("Download",()=>rt(e)),u(),...a?[a]:[],n,e.row("New thought",e.newField),e.row("Duplicate",e.duplicate),e.row("Open a file\\u2026",e.openFile),...e.publishRows(),...c?[u(),e.row("Delete this thought\\u2026",e.del,"danger")]:[],s("p",{class:"menu-foot",text:"Saved on this computer in ~/.tinking."})),o.replaceChildren(...f),o.addEventListener("keydown",y=>{D(o,".menu-row, .seg-btn, .menu-filter",y)||y.key==="Escape"&&(y.stopPropagation(),e.close(),e.btn.focus())}),document.body.append(o);let x=e.btn.getBoundingClientRect();o.style.left=`${Math.max(8,Math.min(window.innerWidth-o.offsetWidth-8,x.left))}px`,o.style.top=`${x.bottom+6}px`,o.style.maxHeight=`${window.innerHeight-x.bottom-18}px`,e.shown(o),(r??o.querySelector(".menu-row.current")??o.querySelector(".menu-row"))?.focus()}var N=(e,t,o=`${t}s`)=>`${e} ${e===1?t:o}`;function st(e){return e.pictures===void 0?"":e.picturesInScope&&e.picturesInScope>e.pictures?`${e.pictures} of ${N(e.picturesInScope,"picture")}`:N(e.pictures,"picture")}function ie(e){let t=st(e);return e.mode==="none"?t?`Sees nothing else (${t})`:"Sees nothing else":e.mode==="wired"?`Sees ${N(e.count,"wired Tink")}${t?` (${t})`:""}`:e.mode==="box"?`Sees this box (${N(e.count,"Tink")}${t?`, ${t}`:""})`:`Sees everything here (${N(e.count,"Tink")}${t?`, ${t}`:""})`}var at="This Tink runs on your computer. Connect AI to run it.",lt="This came from someone else. It will not run until you adopt it.";function Le(e,t,o){switch(e){case"needs_install":return{sentence:at,action:{label:"Connect AI to run",id:"install"}};case"ready":return{sentence:"Ready: it runs on the next Run.",action:{label:"Run now",id:"run"}};case"queued":return{sentence:"Queued: waiting for its turn to run.",action:{label:"Cancel",id:"cancel"}};case"running":return{sentence:"Tinking: working on it now.",action:{label:"Stop",id:"stop"}};case"ran":return{sentence:"Ran: the result below is up to date.",action:{label:"Run again",id:"run"}};case"stale":return{sentence:"Out of date: something it depends on changed.",action:{label:"Run again",id:"run"}};case"blocked_trust":return{sentence:t==="imported"?lt:`${t} wrote this. It will not run until you adopt it.`,action:{label:"Adopt",id:"adopt"}};case"waiting_dep":return{sentence:"Waiting: a Tink wired into it by dep is not done."};case"waiting_ask":return{sentence:"Waiting for your answer on this Tink."};case"error":return{sentence:`It stopped with a problem${o?`: ${o.split(`\n`)[0].slice(0,160)}`:"."}`,action:{label:"Run again",id:"run"}};case"skipped":return{sentence:"Skipped: the condition before it took the other path."};case"canceled":return{sentence:"Canceled before it finished.",action:{label:"Run again",id:"run"}};default:return{sentence:""}}}function Ae(e){let t=[];return e.effort&&t.push(`Effort ${e.effort}.`),typeof e.sawCount=="number"&&t.push(`It saw ${N(e.sawCount,"Tink")}${e.sawTruncated?", cut short to fit":""}.`),e.sessionId&&t.push(`Session ${e.sessionId.slice(0,8)}${e.resumed?", continued":""}.`),e.finishedAt&&t.push(`Finished ${new Date(e.finishedAt).toLocaleString()}.`),t.join(" ")||"No more detail recorded."}var fn={bytes:25*1024*1024,vertices:2e6,prims:4096,visits:1e4};var Te=["#1e1e1c","#2563eb","#dc2626","#16a34a","#d97706","#7c3aed"],Me=[{w:2.5,label:"S"},{w:4.5,label:"M"},{w:8.5,label:"L"}];var ct="tinking";var wn=`ui://${ct}/canvas.html`,re=["paper","sky","butter","sage","peach","lavender"];var vn=20*1024*1024,kn=600*1e3;var Pe=null;var Zn=!!Pe&&window.parent===window;var Ne=e=>e.split(" ").map(t=>`https://${t}`).join(" "),Yn=`default-src \'none\'; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: blob: ${Ne("*.tile.openstreetmap.org tile.openstreetmap.org i.ytimg.com")}; media-src \'self\' blob:; font-src \'self\' data:; connect-src \'self\'; worker-src \'self\' blob:; frame-src ${Ne("www.youtube-nocookie.com www.youtube.com open.spotify.com w.soundcloud.com embed.podcasts.apple.com www.openstreetmap.org player.vimeo.com www.loom.com")}; object-src \'none\'; base-uri \'none\'; form-action \'none\'`;var pt=".chat-transcript, .chat-composer-input, .card-text-scroll, .fw-pdf-pages, .fw-pdf-page-text, .fw-audio-tr-text, .fw-social-text, .fw-doc-excerpt, .fw-unfurl-desc, .agent-prompt-block, .user-resized-h > .card-body, .user-resized-h .fw-social-card",mt=".chat-table-wrap, .fw-code-pre, .fw-math-block",ft=".chat-code-block pre, .fw-table-scroll, .fw-text-preview, .card-answer, .term-face",ci=`${pt}, ${mt}, ${ft}`;function gt(e,t){let o=e.si.boxById.get(t);if(o)return`Box: ${o.title||"Box"}`;let n=e.title(t)||e.si.cardById.get(t)?.text.split(`\n`)[0]||t;return n.length>60?`${n.slice(0,59)}\\u2026`:n}function Re(e,t,o){let n=e.si.cardById.get(t.dataset.stampCard||"");if(!n)return;let i=n.author==="imported"?"imported":n.author&&n.author!=="user"?e.who(n.author):"An agent",r=Le(t.dataset.stamp,i,n.lastError);r.sentence&&(O(t,a=>{a.append(s("p",{text:r.sentence}));let u=r.action;if(u){let p=s("button",{type:"button",class:"btn primary",text:u.label});p.addEventListener("click",()=>{A(),u.id==="run"?e.handlers.onRunCard(n.id):u.id==="adopt"?e.handlers.onAdoptCard(n):e.handlers.onCancelCard(n.id)}),a.append(p)}},"What this status means"),e.pinned(o))}function ht(e,t,o){let n=[],i=0,r=a=>{a!==t.id&&(i++,n.length<50&&n.push(a))};if(o==="wired")for(let a of e.si.getIncidentWires(t.id))a.toId===t.id&&r(a.fromId);else if(o==="box"&&t.boxId)for(let a of e.si.membersByBoxId.get(t.boxId)??[])r(a);else if(o==="field")for(let a of e.si.cardById.keys()){if(n.length>=50){i=e.si.cardById.size-(e.si.cardById.has(t.id)?1:0);break}r(a)}return{ids:n,total:i}}function _e(e,t){let o=e.si.cardById.get(t.dataset.scopeCard||""),n=o?e.scope(o):void 0;if(!o||!n)return;let{ids:i,total:r}=ht(e,o,n.mode);O(t,a=>{if(a.append(s("p",{class:"pop-title",text:ie(n)})),i.length){let c=s("ul",{class:"pop-list"});for(let m of i)c.append(s("li",{text:gt(e,m)}));r>i.length&&c.append(s("li",{class:"pop-more",text:`and ${r-i.length} more`})),a.append(c)}let u=s("div",{class:"pop-choices",role:"group","aria-label":"What it sees"}),p=[["none","Nothing else"],["wired","Wired Tinks"],["box","This box"],["field","Everything here"]];for(let[c,m]of p){let d=s("button",{type:"button",class:"seg-btn","aria-pressed":String(c===n.mode),text:m});c==="box"&&!o.boxId&&(d.disabled=!0,d.title="This Tink is not in a box"),d.addEventListener("click",()=>{A(),e.handlers.onAgentSpecChange(o,{sees:c})}),u.append(d)}a.append(u)},"What this Tink sees"),e.pinned(!0)}function Be(e,t){let o=e.si.cardById.get(t.dataset.receiptCard||""),n=o?.meta?.receipt;!o||!n||(O(t,i=>{if(i.append(s("p",{text:Ae(n)})),o.meta?.sessionId||n.sessionId){let r=s("button",{type:"button",class:"btn",text:"Start a new session"});r.title="The next run starts fresh instead of continuing this conversation",r.addEventListener("click",()=>{A(),e.handlers.onResetSession(o.id)}),i.append(r)}},"Run details"),e.pinned(!0))}var bt=[["Ink","#141412"],["White","#ffffff"],["Yellow","#facc15"],["Red","#dc2626"],["Blue","#2563eb"],["Green","#16a34a"],["Purple","#7c3aed"]],se=e=>e[0].toUpperCase()+e.slice(1),Oe=(e,t,o)=>Math.max(t,Math.min(o,e));function De(e){let t=e.src();if(!t)return;let o=e.sheet,n=t.ts()??{},i=t.button(),r=o.contains(document.activeElement)?[...o.querySelectorAll("button,input")].indexOf(document.activeElement):-1,a=(l,h)=>t.setTs(_({...n,[l]:n[l]===h?void 0:h,...l==="preset"?{font:void 0}:{}})),u=(l,...h)=>s("div",{class:"ts-row",role:"group","aria-label":l},s("span",{class:"menu-seg-label",text:l}),s("div",{class:"ts-opts"},...h)),p=(l,h,f,b="",x="")=>{let y=s("button",{type:"button",class:`ts-btn ${b}`,text:l,"aria-pressed":String(h),...x?{"aria-label":x,title:x}:{}});return y.addEventListener("click",f),y},c=(l,h,f,b="")=>p(l,n[h]===f,()=>a(h,f),b),m=(l,h)=>{let f=s("input",{type:"color",class:"backdrop-custom ts-color",title:`${h}: any colour`,"aria-label":`${h}: any colour`,value:n[l]||"#141412"});return f.addEventListener("change",()=>t.setTs(_({...n,[l]:f.value}))),u(h,...bt.map(([b,x])=>{let y=p("",n[l]===x,()=>a(l,x),"ts-sw",`${h} ${b}`);return y.style.setProperty("--sw",x),y}),f)},d=s("button",{type:"button",class:"btn",text:"\\u2715","aria-label":"Close Style"});d.addEventListener("click",()=>e.close(!0));let g=[s("div",{class:"dialog-head"},s("span",{text:"Style"}),d)];if(!i){let l=t.color();g.push(u("Colour",...re.map(h=>{let f=p("",l===h,()=>(t.paint(h),e.redraw()),"swatch",`Colour ${h}`);return f.dataset.color=h,f})))}if(!t.plain)if(g.push(u("Font",...ee.map(l=>c(se(l),"preset",l,`ts-pre tsp-${l}`)))),i||g.push(u("Behind",...[["None",void 0],...te.map(l=>[se(l),l])].map(([l,h])=>c(l,"bg",h)))),g.push(m("color",i?"Text":"Ink")),i){if(g.push(u("Shape",...ne.map(l=>c(se(l),"shape",l==="pill"&&!n.shape?void 0:l)))),g.push(u("Size",...[["S",13],["M",16],["L",22]].map(([l,h])=>c(l,"size",h)))),g.push(m("fill","Fill")),i.setLink){let l=s("datalist",{id:"tk-btn-to"});for(let[f,b]of e.targets())l.append(s("option",{value:f,label:b}));let h=s("input",{type:"text",class:"ts-link",placeholder:"https://\\u2026, a Tink or a thought","aria-label":"Link: a web address, a Tink or a thought",list:"tk-btn-to",value:i.link});h.addEventListener("change",()=>i.setLink(h.value.trim())),h.addEventListener("keydown",f=>f.key==="Enter"&&(f.preventDefault(),h.blur())),g.push(u("Link",h,l))}}else{let l=n.size??14,h=f=>t.setTs(_({...n,size:f}));g.push(u("Size",p("A\\u2212",!1,()=>h(Oe(l-(l>24?4:2),10,96)),"","Smaller text"),p(`${Math.round(l)}`,!1,()=>h(void 0),"ts-num",`Text size ${Math.round(l)}: press for the usual size`),p("A+",!1,()=>h(Oe(l+(l>=24?4:2),10,96)),"","Larger text"))),g.push(u("Align",...[["left","Left"],["center","Centre"],["right","Right"]].map(([f,b])=>p(b,(n.align??"left")===f,()=>t.setTs(_({...n,align:f==="left"?void 0:f}))))))}o.replaceChildren(...g),r>=0&&o.querySelectorAll("button,input")[r]?.focus({preventScroll:!0})}function He(e,t){let o=s("div",{class:"fw-sketch-colors"});for(let r of Te){let a=s("button",{type:"button",class:"fw-sketch-swatch","data-ink":r,"aria-label":`Ink ${r}`,title:`Ink colour ${r}`});r!=="#1e1e1c"&&(a.style.background=r),a.addEventListener("click",()=>t.ink(r)),o.appendChild(a)}let n=s("div",{class:"fw-sketch-tools"});for(let r of Me){let a=s("button",{type:"button",class:"fw-sketch-btn","data-w":String(r.w),title:`Pen size ${r.label}`,text:r.label});a.addEventListener("click",()=>t.width(r.w)),n.appendChild(a)}let i=(r,a,u={})=>{let p=s("button",{type:"button",class:"fw-sketch-btn",text:r,...u});return p.addEventListener("click",a),p};n.append(i("Select",t.select,{"data-sketch-select":"1"}),i("Erase",t.erase,{"data-sketch-erase":"1"}),i("\\u21B6 Undo",t.undo,{title:"Undo last stroke (\\u2318Z)"}),i("Clear",t.clear,{title:"Clear all freehand ink here"}),i("Done",t.done,{class:"fw-sketch-btn done",title:"Finish drawing (Esc)"})),e.append(o,n)}var xt=`dialog.fw-dialog.shortcuts{width:min(780px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 32px);margin:16px auto auto;overflow:auto;padding:18px 22px}\n.keys-top{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;padding:8px 14px;margin:10px 0 14px;border-radius:12px;background:var(--chrome-hover)}\n.keys-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 24px}\n.keys-g h3{grid-column:1/-1;margin:6px 0 4px;font:500 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}\n.keys-r{display:flex;align-items:center;gap:10px;min-height:28px;font:500 12.5px var(--font-mono);color:var(--ink-soft)}\n.keys-top .keys-r{min-height:38px;font-size:14px;color:var(--ink)}\n.keys-r kbd{margin-left:auto;white-space:nowrap;font:500 11px var(--font-mono);color:var(--text-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:1px 6px}\n.menu-note{font:500 12px var(--font-mono);color:var(--text-muted)}\n.menu-backdrop{display:flex;flex-direction:column;gap:6px;padding:6px 10px 8px}\n.backdrop-swatches{display:grid;grid-template-columns:repeat(7,22px);gap:6px}\n.backdrop-swatch{width:22px;height:22px;padding:0;border-radius:50%;border:1px solid var(--border-strong);cursor:pointer;background:var(--bg-canvas)}\n.backdrop-swatch.is-default{background:var(--field-bg)}\n.backdrop-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}\n.backdrop-actions .menu-seg{padding:0}\n.fw-anote-picker-status{font-size:11.5px;color:var(--text-muted)}\n/* local app only */\n.fw-anote-picker-list{max-height:190px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);display:flex;flex-direction:column}\n.fw-anote-picker-row{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--border-subtle)}\n.fw-anote-picker-row:last-child{border-bottom:0}\n.fw-anote-picker-title{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.fw-anote-picker-date{font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);flex-shrink:0}\n/* end local app only */\n.fw-anote-paste-area{font-family:var(--font-mono);font-size:12px;line-height:1.45;resize:vertical}`,ae=()=>document.getElementById("rare-css")||document.head.append(s("style",{id:"rare-css",text:xt}));function yt(e,t){if(document.querySelector("dialog.shortcuts"))return;ae();let o=(a,u)=>s("div",{class:"keys-r"},s("span",{text:a}),s("kbd",{text:u})),n=(a,u,p="keys-g")=>s("div",{class:p},s("h3",{text:a}),...u.map(([c,m])=>o(c,m))),i=s("button",{type:"button",class:"btn",text:"Done"}),r=s("dialog",{class:"fw-dialog shortcuts","aria-labelledby":"keys-t"},s("div",{class:"dialog-head"},s("span",{id:"keys-t",text:"Keyboard shortcuts"}),i),n("A selected Tink",[["Re-tink","R"],["Go deeper","G"],["Wire it to another","W"],["Style","S"],["Copy its link",`${e} C`],["Its menu","Shift F10"],["Edit the selected Tink","Enter"],["Duplicate",`${e} D`]],"keys-g keys-top"),s("div",{class:"keys-cols"},n("Make",[["New Tink","N"],["New Tink there","Double-click"],["Re-tink a Tink here","P"],["New chat","C"],["Draw freehand","D"],["New box","B"],["Commands in a Tink","/ on the first line"],["Save the Tink you are editing",`${e} Enter`],["Close without losing the draft","Esc"]]),n("Find and move",[["Search this thought and your others",`${e} K or /`],["Add a Tink to the selection","Shift click"],["Select an area","Shift drag"],["Connect Tinks","W"],["Fit everything in view","F"],["Pan around","Space + drag"],["Zoom in, out, 100%",`${e} + / ${e} \\u2212 / ${e} 0`],["Move a selected drawing, or a Tink being placed","Arrows (Shift: further)"]]),n("Fix",[["Undo",`${e} Z`],["Redo",e==="\\u2318"?"\\u2318 Shift Z":"Ctrl Shift Z or Ctrl Y"],["Delete the selection","Delete"],["Lock or unlock the selected Tink","L"],["Tidy spacing","Shift T"],["Lay everything out again","Shift Alt T"],["A selected wire, pressed again: its settings","Click"],["Reverse the selected wire","R"],[t?"The menu, or leave a terminal":"Leave a terminal",`${e} .`],["These shortcuts","?"]])));i.addEventListener("click",()=>r.close()),r.addEventListener("click",a=>a.target===r&&r.close()),r.addEventListener("close",()=>r.remove()),document.body.append(r),r.showModal(),i.focus()}function oe(e,t){ae();let o=e.now(),n=o?.color??"",i=!!o?.assetId,r=s("div",{class:"menu-backdrop",role:"group","aria-label":"Background of this thought"}),a=s("div",{class:"backdrop-swatches"}),u=g=>a.querySelectorAll(".backdrop-swatch").forEach(l=>l.setAttribute("aria-pressed",String(l===g))),p=s("button",{type:"button",class:"backdrop-swatch is-default",title:"Default","aria-label":"Default backdrop","aria-pressed":String(!n&&!i)});p.addEventListener("click",()=>{e.set(null),u(p),d()}),a.append(p);for(let g of e.list){let l=s("button",{type:"button",class:"backdrop-swatch",title:g.label,"aria-label":`${g.label} backdrop`,"aria-pressed":String(!i&&n===g.color)});l.style.background=g.color,l.addEventListener("click",()=>{e.set(g.color),u(l),d()}),a.append(l)}let c=s("input",{type:"color",class:"backdrop-custom",title:"Any solid colour","aria-label":"Any solid colour",value:n||"#ebe6da"});c.addEventListener("input",()=>{e.set(c.value),u(c),d()}),a.append(c);let m=s("div",{class:"backdrop-actions"}),d=()=>{m.replaceChildren();let g=e.now(),l=s("button",{type:"button",class:"seg-btn",text:g?.assetId?"Change image\\u2026":"Upload image\\u2026"});if(l.addEventListener("click",()=>e.pick(t)),m.append(l),g?.assetId){let h=s("button",{type:"button",class:"seg-btn",text:"Clear image"});h.addEventListener("click",()=>{e.set(null),u(p),d()}),m.append(h);let f=s("div",{class:"menu-seg",role:"group","aria-label":"Show the picture"});for(let[b,x]of[["cover","Fill"],["contain","Fit"],["framed","Framed"],["tiled","Tiled"]]){let y=s("button",{type:"button",class:"seg-btn",text:x,"aria-pressed":String((g.fit??"cover")===b)});y.addEventListener("click",()=>{e.set({color:g.color,assetId:g.assetId,fit:b}),d()}),f.append(y)}m.append(f),e.still(g.assetId)&&m.append(s("p",{class:"menu-note",text:"Animated backgrounds stay still while your device asks for less motion."}))}};return d(),r.append(a,m),r}async function wt(e,t,o){try{let i=(await e.call({action:"get_apple_note",query:o}))?.note??null;if(!i)return;let r={title:i.title,folder:i.folder,modifiedAt:i.modifiedAt,noteId:i.id},a=j(r,i.markdown);await e.put({id:t,text:a,meta:{appleNote:r}}),e.toast(`Imported Apple Note "${i.title}"`)}catch{}}async function Fe(e,t,o,n){let i={title:t.title||"Apple Note",...t.folder?{folder:t.folder}:{},...t.modifiedAt?{modifiedAt:t.modifiedAt}:{},...t.id?{noteId:t.id}:{}},r=j(i,t.markdown),a=n??e.spot(340,220);await e.put(o?{id:o,text:r,meta:{appleNote:i}}:{text:r,x:a.x,y:a.y,w:340,h:200,color:"paper",meta:{appleNote:i}})}function vt(e,t=null,o){e.away(),ae(),document.getElementById("apple-notes-dialog")?.remove();let n=document.createElement("dialog");n.id="apple-notes-dialog",n.className="fw-dialog",n.setAttribute("aria-label","Add Apple Notes");let i=new Set,r=null,a=s("button",{type:"button",class:"btn","aria-label":"Close Apple Notes dialog",text:"\\u2715"});a.addEventListener("click",()=>n.close());let u=s("div",{class:"dialog-head"},s("span",{text:"\\u{1F4DD} Add Apple Notes"}),a),p=s("input",{type:"search",class:"dialog-input",placeholder:"Search your macOS Apple Notes by title\\u2026","aria-label":"Search Apple Notes"}),c=s("div",{class:"fw-anote-picker-status",text:"Loading your Apple Notes\\u2026"}),m=s("div",{class:"fw-anote-picker-list"}),d=s("button",{type:"button",class:"btn primary hidden",text:"Import selected"}),g=()=>{i.size>0?(d.classList.remove("hidden"),d.textContent=`Import ${i.size} selected note${i.size===1?"":"s"}`):d.classList.add("hidden")},l=async(w,v,k=0)=>{let S=(await e.call({action:"get_apple_note",query:w}))?.note??null;if(!S)return e.toast("Could not read that Apple Note"),!1;let E=o??e.spot(340,220),$=k===0?E:{x:E.x+k%3*364,y:E.y+Math.floor(k/3)*250};return await Fe(e,S,k===0?v:null,$),!0};d.addEventListener("click",()=>{let w=[...i];w.length!==0&&(d.disabled=!0,d.textContent="Importing\\u2026",(async()=>{let v=0;for(let k=0;k<w.length;k++)await l(w[k],k===0?t:null,k)&&v++;n.close(),v>0&&e.toast(`Added ${v} Apple Note${v===1?"":"s"} here`)})())});let h=async w=>{if(!e.local){c.textContent="Paste copied Apple Notes content or a shared icloud.com/notes link below (run `npx -y https://tinking.app/tinking.tgz web` on Mac to browse Apple Notes directly).",m.classList.add("hidden"),p.classList.add("hidden");return}c.textContent=w?`Searching Apple Notes for "${w}"\\u2026`:"Reading Apple Notes\\u2026";try{let v=await e.call({action:"list_apple_notes",query:w,limit:40}),k=!!v?.supported,C=Array.isArray(v?.notes)?v.notes:[],S=typeof v?.error=="string"?v.error:"";if(m.replaceChildren(),!k){c.textContent=S||"Paste copied Apple Notes text or an iCloud Note link below.",m.classList.add("hidden"),p.classList.add("hidden");return}if(S){c.textContent=S,m.classList.add("hidden");return}m.classList.remove("hidden"),c.textContent=C.length===0?w?`No Apple Notes matched "${w}".`:"No notes found in Apple Notes.":`${C.length} recent Apple Note${C.length===1?"":"s"} \\u2014 click + Add or select several`;for(let E of C){let $=document.createElement("input");$.type="checkbox",$.checked=i.has(E.id),$.addEventListener("change",()=>{$.checked?i.add(E.id):i.delete(E.id),g()});let I=E.modifiedAt?new Date(E.modifiedAt).toLocaleDateString(void 0,{month:"short",day:"numeric"}):"",L=s("button",{type:"button",class:"mini-btn",text:"+ Add"});L.addEventListener("click",()=>{L.disabled=!0,L.textContent="Adding\\u2026",l(E.id,t,0).then(B=>{B?(n.close(),e.toast(`Added "${E.title}" from Apple Notes`)):(L.disabled=!1,L.textContent="+ Add")})});let F=s("div",{class:"fw-anote-picker-row"},$,s("span",{class:"fw-anote-picker-title",title:E.title,text:E.title}),s("span",{class:"fw-anote-picker-date",text:I}),L);m.appendChild(F)}}catch(v){c.textContent=`Could not query Apple Notes (${e.err(v)}). Paste below instead.`,m.classList.add("hidden")}};p.addEventListener("input",()=>{r!==null&&window.clearTimeout(r),r=window.setTimeout(()=>void h(p.value.trim()),160)});let f=s("input",{type:"text",class:"dialog-input",placeholder:"Note title (optional)","aria-label":"Apple Note title"}),b=s("textarea",{class:"dialog-input fw-anote-paste-area",rows:"5",placeholder:"Apple Note text or icloud.com/notes link","aria-label":"Paste Apple Note content or iCloud Note link"});b.addEventListener("paste",w=>{let v=w.clipboardData?.getData("text/html")||"",k=(w.clipboardData?.getData("text/plain")||"").trim();if(!(!v||V(k))&&(/<(?:h[1-6]|ul|ol|li|table|b|strong|i|em|input)\\b/i.test(v)||/[\u2611\u2610\u2713]/.test(k))){w.preventDefault();let C=me(v,f.value.trim()||"");!f.value.trim()&&C.title&&C.title!=="Apple Note"&&(f.value=C.title),b.value=C.markdown||k}});let x=s("button",{type:"button",class:"btn primary",text:"Add Apple Note Tink"});x.addEventListener("click",()=>{let w=b.value.trim(),v=f.value.trim();if(!w&&!v){b.focus();return}let k=e.url(w.split(/\\s+/)[0]||""),C=w.split(/\\r?\\n/).length===1?V(k):null;if(C){let $=o??e.spot(340,200);e.put(t?{id:t,text:C.url}:{text:C.url,x:$.x,y:$.y,w:340,h:180,color:"paper"}).then(I=>I&&e.unfurl(C.url,I)),n.close(),e.toast("Added shared iCloud Apple Note");return}let S=v,E=w;if(!S){let $=w.split(/\\r?\\n/);S=($[0]||"Apple Note").replace(/^#+\\s*/,"").replace(/^\\*\\*|\\*\\*$/g,"").trim().slice(0,90)||"Apple Note",E=$.slice(1).join(`\n`).trim()}Fe(e,{title:S,markdown:E,folder:"Notes"},t,o).then(()=>{n.close(),e.toast(`Added Apple Note "${S}"`)})});let y=s("div",{class:"dialog-body"},s("div",{class:"dialog-section"},s("div",{style:"display:flex;align-items:center;justify-content:space-between;gap:8px"},s("span",{class:"dialog-label",text:"From macOS Apple Notes"}),d),T(p),c,m),s("div",{class:"dialog-section"},s("span",{class:"dialog-label",text:"Or paste from Apple Notes / iCloud Note link"}),f,b,s("div",{style:"display:flex;justify-content:flex-end;gap:8px"},x)));n.append(u,y),n.addEventListener("close",()=>n.remove()),document.body.appendChild(n),n.showModal(),h("")}function kt(){return new Promise(e=>{if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder>"u"){e(null);return}let t=!1,o=E=>{t||(t=!0,m(),c!==null&&window.clearInterval(c),u&&URL.revokeObjectURL(u),d.open&&d.close(),d.remove(),e(E))},n=null,i=null,r=[],a=null,u="",p=0,c=null,m=()=>{if(n){for(let E of n.getTracks())E.stop();n=null}},d=s("dialog",{class:"fw-dialog","aria-label":"Record a video"}),g=s("button",{class:"btn",type:"button","aria-label":"Close video recorder",text:"\\u2715"}),l=s("div",{class:"dialog-head"},s("span",{text:"Record a video"}),g),h=s("video",{playsinline:"",autoplay:"",muted:"",style:"width:100%;max-height:320px;border-radius:10px;background:#111;object-fit:cover;display:block"}),f=s("span",{style:"font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums",text:"Starting camera\\u2026"}),b=s("button",{class:"btn primary",type:"button",text:"Record"}),x=s("button",{class:"btn hidden",type:"button",text:"Redo"}),y=s("button",{class:"btn primary hidden",type:"button",text:"Keep"});b.disabled=!0;let w=s("div",{class:"dialog-row",style:"justify-content:space-between;align-items:center"},f,s("div",{style:"display:flex;gap:6px"},x,b,y)),v=s("div",{class:"dialog-body"},h,w);d.append(l,v);let k=E=>`${Math.floor(E/60)}:${String(Math.floor(E%60)).padStart(2,"0")}`,C=async()=>{a=null,u&&(URL.revokeObjectURL(u),u=""),h.controls=!1,h.muted=!0,h.src="",x.classList.add("hidden"),y.classList.add("hidden"),b.classList.remove("hidden"),b.textContent="Record",b.disabled=!0,f.textContent="Starting camera\\u2026";try{try{n=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:!0})}catch{n=await navigator.mediaDevices.getUserMedia({video:!0})}h.srcObject=n,h.play().catch(()=>{}),b.disabled=!1,f.textContent="Ready"}catch(E){let $=/^(NotAllowed|Security)/.test(E?.name||"");f.textContent=$?"Tinking may not use the camera.":"Could not open the camera."}},S=()=>{if(!n)return;let $=["video/mp4","video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"].find(I=>MediaRecorder.isTypeSupported(I))||"";r=[],i=$?new MediaRecorder(n,{mimeType:$}):new MediaRecorder(n),i.addEventListener("dataavailable",I=>{I.data&&I.data.size>0&&r.push(I.data)}),i.addEventListener("stop",()=>{c!==null&&(window.clearInterval(c),c=null);let L=(i?.mimeType||$||"video/webm").split(";")[0].trim(),F=L.includes("mp4")?"mp4":"webm",B=new Blob(r,{type:L}),We=new Date().toTimeString().slice(0,8).replace(/:/g,"-");a=new File([B],`video-${We}.${F}`,{type:L}),m(),h.srcObject=null,u=URL.createObjectURL(B),h.src=u,h.muted=!1,h.controls=!0,b.classList.add("hidden"),x.classList.remove("hidden"),y.classList.remove("hidden"),f.textContent=`Recorded (${k((performance.now()-p)/1e3)})`,y.focus()},{once:!0}),i.start(250),p=performance.now(),b.textContent="Stop",f.textContent="\\u25CF 0:00",c=window.setInterval(()=>{f.textContent=`\\u25CF ${k((performance.now()-p)/1e3)}`},250)};b.addEventListener("click",()=>{i&&i.state==="recording"?(b.disabled=!0,i.stop()):S()}),x.addEventListener("click",()=>void C()),y.addEventListener("click",()=>o(a)),g.addEventListener("click",()=>o(null)),d.addEventListener("close",()=>o(null)),document.body.appendChild(d),d.showModal(),C()})}return qe(Ct);})();\n' : "";
   if (carried) return carried;
   const file2 = path3.join(path3.dirname(resolveCanvasHtmlPath()), name);
   return fs3.existsSync(file2) ? fs3.readFileSync(file2, "utf8") : "";
@@ -46551,6 +47154,8 @@ ${widen}`);
         nearCardId: external_exports.string().optional().describe("Semantic anchor card ID to place this card next to (used when x/y are omitted)."),
         placement: external_exports.enum(["right", "below", "left", "above"]).optional().describe("Relative placement direction from nearCardId ('right', 'below', 'left', or 'above')."),
         style: cardStyle,
+        tags: external_exports.array(external_exports.string()).optional().describe("Optional tags to group/query this card without a Box."),
+        parentId: external_exports.string().nullable().optional().describe("Optional parent card ID to group/query this card without a Box."),
         locked: external_exports.boolean().optional().describe("A locked card stays where it is: agents cannot move, resize or change it. Set false only when the person asks."),
         anchor: external_exports.boolean().optional().describe("true: this card becomes the anchor, the thought's heading."),
         author: external_exports.string().optional()
@@ -46571,6 +47176,8 @@ ${widen}`);
         boxId: args.boxId,
         nearCardId: args.nearCardId,
         placement: args.placement,
+        tags: args.tags,
+        parentId: args.parentId,
         locked: args.locked,
         author: sanitizeAgentAuthor(args.author, harness),
         origin: word(fieldName)
@@ -46701,6 +47308,8 @@ ${widen}`);
             nearCardId: external_exports.string().optional(),
             placement: external_exports.enum(["right", "below", "left", "above"]).optional(),
             locked: external_exports.boolean().optional(),
+            tags: external_exports.array(external_exports.string()).optional(),
+            parentId: external_exports.string().nullable().optional(),
             style: cardStyle
           })
         ).optional(),
@@ -48970,7 +49579,7 @@ function outOf(card) {
     meta
   };
 }
-function addsOf(before, after, storeDir) {
+function addsOf(before, after, storeDir, allowMutations = false, skipCardId) {
   const had = /* @__PURE__ */ new Set([...before.cards.map((c) => c.id), ...before.boxes.map((b) => b.id), ...before.wires.map((w2) => w2.id)]);
   const cards = after.cards.filter((c) => !had.has(c.id)).slice(0, RUNNER_LIMITS.adds).map((c) => {
     const text = String(cut3(c.text.replace(/\[\[file:assets\/([^\]]*)\]\]/g, (_m, assetId) => {
@@ -49003,7 +49612,47 @@ function addsOf(before, after, storeDir) {
   });
   const boxes = after.boxes.filter((b) => !had.has(b.id)).slice(0, RUNNER_LIMITS.adds).map((b) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color, ...b.border ? { border: b.border } : {} }));
   const wires = after.wires.filter((w2) => !had.has(w2.id)).slice(0, RUNNER_LIMITS.adds).map((w2) => ({ id: w2.id, fromId: w2.fromId, toId: w2.toId, kind: w2.kind, label: w2.label }));
-  return { cards, boxes, wires };
+  if (!allowMutations) return { cards, boxes, wires };
+  const afterCards = new Map(after.cards.map((c) => [c.id, c]));
+  const afterBoxes = new Map(after.boxes.map((b) => [b.id, b]));
+  const afterWires = new Set(after.wires.map((w2) => w2.id));
+  const moves = [];
+  const deleteCardIds = [];
+  for (const prev of before.cards) {
+    if (prev.id === skipCardId || prev.locked) continue;
+    const cur = afterCards.get(prev.id);
+    if (!cur) {
+      deleteCardIds.push(prev.id);
+      continue;
+    }
+    if (cur.x !== prev.x || cur.y !== prev.y || cur.w !== prev.w || cur.h !== prev.h || (cur.boxId ?? null) !== (prev.boxId ?? null) || cur.color !== prev.color) {
+      moves.push({ id: cur.id, x: cur.x, y: cur.y, w: cur.w, h: cur.h, boxId: cur.boxId ?? null, ...cur.color ? { color: cur.color } : {} });
+    }
+  }
+  const boxMoves = [];
+  const deleteBoxIds = [];
+  for (const prev of before.boxes) {
+    if (prev.locked) continue;
+    const cur = afterBoxes.get(prev.id);
+    if (!cur) {
+      deleteBoxIds.push(prev.id);
+      continue;
+    }
+    if (cur.x !== prev.x || cur.y !== prev.y || cur.w !== prev.w || cur.h !== prev.h || cur.title !== prev.title || cur.color !== prev.color) {
+      boxMoves.push({ id: cur.id, title: cur.title, x: cur.x, y: cur.y, w: cur.w, h: cur.h, ...cur.color ? { color: cur.color } : {} });
+    }
+  }
+  const deleteWireIds = before.wires.filter((w2) => !afterWires.has(w2.id)).map((w2) => w2.id).slice(0, RUNNER_LIMITS.adds);
+  return {
+    cards,
+    boxes,
+    wires,
+    ...moves.length ? { moves: moves.slice(0, RUNNER_LIMITS.adds) } : {},
+    ...boxMoves.length ? { boxMoves: boxMoves.slice(0, RUNNER_LIMITS.adds) } : {},
+    ...deleteCardIds.length ? { deleteCardIds: deleteCardIds.slice(0, RUNNER_LIMITS.adds) } : {},
+    ...deleteBoxIds.length ? { deleteBoxIds: deleteBoxIds.slice(0, RUNNER_LIMITS.adds) } : {},
+    ...deleteWireIds.length ? { deleteWireIds } : {}
+  };
 }
 function runFolder(dataDir, field, tinkId) {
   if (!FIELD_ID_RE3.test(field)) throw new Error(RUNNER_SAY.badField);
@@ -49131,7 +49780,7 @@ ${cleanText.trim()}
   await sup.waitForIdle(field);
   const after = store.loadReadOnly(field);
   const done = after.cards.find((c) => c.id === tinkId) ?? sup.lastFinished.get(`${field}:${tinkId}`) ?? card;
-  return { out: outOf(done), adds: addsOf(before, after, storeDir) };
+  return { out: outOf(done), adds: addsOf(before, after, storeDir, !fenced, tinkId) };
 }
 var SERVICE_AUTHOR = "agent:tinking-service";
 function targetMeta(c) {

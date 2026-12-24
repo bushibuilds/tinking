@@ -678,6 +678,8 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
           .optional()
           .describe("Relative placement direction from nearCardId ('right', 'below', 'left', or 'above')."),
         style: cardStyle,
+        tags: z.array(z.string()).optional().describe("Optional tags to group/query this card without a Box."),
+        parentId: z.string().nullable().optional().describe("Optional parent card ID to group/query this card without a Box."),
         locked: z.boolean().optional().describe("A locked card stays where it is: agents cannot move, resize or change it. Set false only when the person asks."),
         anchor: z.boolean().optional().describe("true: this card becomes the anchor, the thought's heading."),
         author: z.string().optional(),
@@ -698,6 +700,8 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
         boxId: args.boxId,
         nearCardId: args.nearCardId,
         placement: args.placement,
+        tags: args.tags,
+        parentId: args.parentId,
         locked: args.locked,
         author: sanitizeAgentAuthor(args.author, harness),
         origin: word(fieldName),
@@ -842,6 +846,8 @@ export function createTinkingMcpServer(opts: CreateMcpServerOptions): McpServer 
               nearCardId: z.string().optional(),
               placement: z.enum(["right", "below", "left", "above"]).optional(),
               locked: z.boolean().optional(),
+              tags: z.array(z.string()).optional(),
+              parentId: z.string().nullable().optional(),
               style: cardStyle,
             }),
           )

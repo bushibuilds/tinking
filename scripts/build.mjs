@@ -262,7 +262,7 @@ const RARE_SOURCES = ["src/ui/pickers.ts", "src/ui/thought-menu.ts", "src/ui/car
     metafile: true,
     write: false,
     // Only the app's page asks for it (the site's page carries rare.ts itself).
-    define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
+    define: { __SITE__: "false", __CLOUD__: "false", __SITE_ABOUT__: '"/"' },
   }));
   rareJs = rare.outputFiles[0].text;
   fs.writeFileSync(path.join(distDir, "rare.js"), rareJs);
@@ -285,7 +285,7 @@ if (fs.existsSync(uiEntry) && fs.existsSync(uiTemplate)) {
     legalComments: "none",
     metafile: true,
     write: false,
-    define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
+    define: { __SITE__: "false", __CLOUD__: "false", __SITE_ABOUT__: '"/"' },
     plugins: [zodEnglishOnly, glbOutOfPage],
   }));
 
@@ -337,7 +337,7 @@ if (fs.existsSync(publishEntry)) {
     legalComments: "none",
     metafile: true,
     outfile: path.join(distDir, "publish.js"),
-    define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
+    define: { __SITE__: "false", __CLOUD__: "false", __SITE_ABOUT__: '"/"' },
   }));
   console.log(`Built dist/publish.js (${(fs.statSync(path.join(distDir, "publish.js")).size / 1024).toFixed(1)} KB)`);
 }
@@ -372,7 +372,7 @@ if (fs.existsSync(cliEntry)) {
     platform: "node",
     target: ["node20"],
     outfile: outBin,
-    define: { __SITE__: "false", __SITE_ABOUT__: '"/"', __GLB_JS__: JSON.stringify(glbJs), __RARE_JS__: JSON.stringify(rareJs) },
+    define: { __SITE__: "false", __CLOUD__: "false", __SITE_ABOUT__: '"/"', __GLB_JS__: JSON.stringify(glbJs), __RARE_JS__: JSON.stringify(rareJs) },
     banner: {
       js: "#!/usr/bin/env node\nimport { createRequire as __tkCreateRequire } from 'node:module'; const require = __tkCreateRequire(import.meta.url);",
     },
@@ -411,7 +411,7 @@ if (fs.existsSync(testDir)) {
       outdir: path.join(distDir, "test"),
       outExtension: { ".js": ".mjs" },
       external: ["node:*"],
-      define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
+      define: { __SITE__: "false", __CLOUD__: "false", __SITE_ABOUT__: '"/"' },
     });
     console.log(`Built ${testFiles.length} test suites`);
 
@@ -434,7 +434,7 @@ if (fs.existsSync(testDir)) {
       outdir: path.join(distDir, "test/browser"),
       outExtension: { ".js": ".mjs" },
       external: ["node:*"],
-      define: { __SITE__: "false", __SITE_ABOUT__: '"/"' },
+      define: { __SITE__: "false", __CLOUD__: "false", __SITE_ABOUT__: '"/"' },
       plugins: [{
         name: "browser-host",
         setup(build) {
@@ -464,7 +464,7 @@ if (fs.existsSync(testDir)) {
       target: ["node20"],
       outfile: path.join(distDir, "test/browser/support/tab-engine.mjs"),
       external: ["node:*"],
-      define: { __SITE__: "true", __SITE_ABOUT__: '"/"' },
+      define: { __SITE__: "true", __CLOUD__: "false", __SITE_ABOUT__: '"/"' },
       plugins: [{
         name: "browser-host-tab",
         setup(build) {

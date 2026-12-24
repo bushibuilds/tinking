@@ -92,6 +92,8 @@ export function resolveSafeWorkspaceCwd(rawCwd: string): string | null {
 
 export interface HarnessRunResult {
   output: string;
+  /** Set when the harness could not complete because a tool permission was denied; never pasted into `output`. */
+  blockedReason?: string;
   sessionId?: string | null;
   canonicalModel?: string;
   costUsd?: number | null;
@@ -838,11 +840,17 @@ function createBuiltinAdapters(): HarnessAdapter[] {
         );
       }
       const cleanOut = (finalResponse || streamedText).trim();
-      const fallbackMsg = deniedActions.length
-        ? `Tool permission blocked (${deniedActions.join(", ")}). On your own trusted Thought, add \`mode=auto\` (and \`cwd=~/...\`) to allow commands.`
-        : lastToolError
-          ? `Tool call stopped: ${lastToolError}`
-          : "(No response returned.)";
+      if (!cleanOut && deniedActions.length > 0) {
+        return {
+          output: "",
+          blockedReason: `Tool permission blocked (${deniedActions.join(", ")}). On your own trusted Thought, add \`mode=auto\` (and \`cwd=~/...\`) to allow commands.`,
+          sessionId: finalSessionId,
+          durationMs: res.durationMs,
+        };
+      }
+      const fallbackMsg = lastToolError
+        ? `Tool call stopped: ${lastToolError}`
+        : "(No response returned.)";
       return {
         output: cleanOut || fallbackMsg,
         sessionId: finalSessionId,

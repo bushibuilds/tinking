@@ -31,6 +31,8 @@ export type CardStatus =
   | "waiting_dep"
   | "waiting_ask"
   | "blocked_trust"
+  | "blocked_permission"
+  | "paused"
   | "error";
 
 export type TriggerOrigin =
@@ -231,6 +233,32 @@ export interface TodoItem {
   lineIndex: number;
 }
 
+export interface ProgramRunOptions {
+  /** Card ID(s) that must finish OK before this card runs (`[after=card_a]` or `[after=card_a,card_b]`). */
+  after?: string[];
+  /** Guard condition: `"changed"` (only run when input hash changed), `"always"`, or a boolean expression. */
+  when?: string;
+  /** Execution timeout in milliseconds (`[timeout=30s]`, `[timeout=2m]`, `[timeout=15000]`). */
+  timeoutMs?: number;
+  /** Maximum automatic retries on error (`[retries=2]`, capped 0..5). */
+  retries?: number;
+  /** Output time-to-live in milliseconds (`[ttl=1h]`, `[ttl=15m]`). After TTL elapses, `ran` becomes `stale`. */
+  ttlMs?: number;
+  /** Optional parent card ID (`[parent=card_id]`) for grouping without a Box. */
+  parentId?: string;
+  /** Optional inline tags (`[tags=a,b]`). */
+  tags?: string[];
+}
+
+export interface CardRunHistoryEntry {
+  ranAt: string;
+  status: "ran" | "error" | "blocked_permission" | "skipped";
+  durationMs?: number;
+  output?: unknown;
+  error?: string | null;
+  inputHash?: string;
+}
+
 export interface ParsedCard {
   kind: CardKind;
   title: string;
@@ -242,6 +270,8 @@ export interface ParsedCard {
   targetHarness?: string | null;
   /** Plain-text `[model=... effort=... harness=...]` header attributes on agent cards */
   agentSpec?: AgentCardSpec;
+  /** Shared programmatic run options (`after`, `when`, `timeout`, `retries`, `ttl`, `parent`, `tags`). */
+  runOptions?: ProgramRunOptions;
   /** Conversation turns split by `\n---\n` (`turns[0]` initial, subsequent `> follow-up` turns) */
   turns?: string[];
   /** Instruction / expression / command / pipeline body */
@@ -452,6 +482,24 @@ export interface CardMeta {
    * chat card. While it matches the text, a commit or adopt of that edit never starts a run.
    */
   optionsEditHash?: string | null;
+  /** Total execution attempts (incremented on each run completion or failure). */
+  runCount?: number;
+  /** ISO timestamp of the last successful run (`status === "ran"`). */
+  lastOkAt?: string | null;
+  /** Duration of the most recent run in milliseconds. */
+  durationMs?: number;
+  /** Last N run results (capped at 10, newest last) so reruns preserve history. */
+  history?: CardRunHistoryEntry[];
+  /** Short SHA-256 hash of the input for the last run (used by `[when=changed]`). */
+  inputHash?: string | null;
+  /** Number of retries used on the most recent run. */
+  retryCount?: number;
+  /** ISO timestamp when a `[ttl=...]` output expires. */
+  expiresAt?: string | null;
+  /** Optional parent Tink ID for grouping/querying without a Box. */
+  parentId?: string | null;
+  /** Optional explicit tags on the Tink (merged with `[[tag]]` / `[tags=...]`). */
+  tags?: string[];
 }
 
 export interface Card {
@@ -467,6 +515,8 @@ export interface Card {
   author: Author;
   /** SHA-256 of `text` when adopted by human user; null if not adopted */
   adoptedHash: string | null;
+  /** ISO timestamp when the human user adopted this proposal; null/absent if never adopted */
+  adoptedAt?: string | null;
   status: CardStatus;
   lastOutput: unknown;
   lastError?: string | null;
@@ -782,6 +832,22 @@ export interface CompiledContextEntry {
    * its own and is not counted in what the card saw.
    */
   outputOnly?: boolean;
+  /** Card lifecycle and run-state metadata surfaced to prompts. */
+  createdAt?: string;
+  updatedAt?: string;
+  adoptedAt?: string | null;
+  lastRunAt?: string | null;
+  lastOkAt?: string | null;
+  durationMs?: number;
+  status?: CardStatus;
+  runCount?: number;
+  lastError?: string | null;
+  inputHash?: string | null;
+  expiresAt?: string | null;
+  trigger?: { count: number; lastFiredAt?: string; nextFireAt?: string | null; paused?: boolean };
+  permissions?: { mode?: string; cwd?: string };
+  tags?: string[];
+  parentId?: string | null;
 }
 
 export interface AgentDispatchStep {
@@ -855,6 +921,8 @@ export interface PutCardInput {
   author?: Author;
   nearCardId?: string;
   placement?: "right" | "below" | "left" | "above";
+  tags?: string[];
+  parentId?: string | null;
   meta?: Partial<CardMeta>;
   /** An agent's write: what its session has been shown (src/mcp/server.ts). Absent: "command". */
   origin?: "command" | "model";

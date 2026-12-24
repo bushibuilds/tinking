@@ -1017,12 +1017,204 @@ function evaluateLoopUntil(
   return evaluatePredicate(until, ctx);
 }
 
+export const MAX_RUN_HISTORY = 10;
+
+/**
+ * Safely serializes an arbitrary value up to `maxChars` without ever blowing up on
+ * cyclic or exponentially shared-reference DAG objects (O(maxChars) time & memory).
+ */
+function safeBoundedPreview(v: unknown, maxChars: number): { text: string; truncated: boolean } {
+  let out = "";
+  let truncated = false;
+  let nodes = 0;
+  const maxNodes = 200;
+  const seen = new Set<object>();
+  const append = (s: string) => {
+    if (truncated) return;
+    if (out.length + s.length > maxChars) {
+      out += s.slice(0, Math.max(0, maxChars - out.length));
+      truncated = true;
+    } else {
+      out += s;
+    }
+  };
+  const walk = (x: unknown): void => {
+    if (truncated) return;
+    if (++nodes > maxNodes) {
+      truncated = true;
+      return;
+    }
+    if (x === null) { append("null"); return; }
+    if (x === undefined) { append("undefined"); return; }
+    const t = typeof x;
+    if (t === "boolean" || t === "number") { append(String(x)); return; }
+    if (t === "string") {
+      const s = x as string;
+      const room = Math.max(0, maxChars - out.length);
+      if (s.length > room) {
+        append(JSON.stringify(s.slice(0, room)));
+        truncated = true;
+      } else {
+        append(JSON.stringify(s));
+      }
+      return;
+    }
+    if (t === "object") {
+      const obj = x as object;
+      if (seen.has(obj)) { append('"[ref]"'); return; }
+      seen.add(obj);
+      if (Array.isArray(obj)) {
+        append("[");
+        for (let i = 0; i < obj.length && !truncated; i++) {
+          if (i > 0) append(",");
+          walk(obj[i]);
+        }
+        append("]");
+      } else {
+        append("{");
+        let first = true;
+        for (const [k, val] of Object.entries(obj)) {
+          if (truncated) break;
+          if (!first) append(",");
+          first = false;
+          append(JSON.stringify(k) + ":");
+          walk(val);
+        }
+        append("}");
+      }
+      seen.delete(obj);
+      return;
+    }
+    append(JSON.stringify(String(x)));
+  };
+  walk(v);
+  return { text: out, truncated };
+}
+
+export function boundedHistoryOutput(v: unknown): unknown {
+  if (v === null || v === undefined || typeof v === "boolean" || typeof v === "number") return v;
+  if (typeof v === "string") return v.length > 400 ? `${v.slice(0, 397)}...` : v;
+  const { text, truncated } = safeBoundedPreview(v, 400);
+  if (!truncated) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+  return `${text.slice(0, 397)}...`;
+}
+
+export function computeInputHash(text: string, flowInput: unknown): string {
+  const inputStr = flowInput === undefined ? "null" : safeBoundedPreview(flowInput, 4096).text;
+  return sha256(`${text}\0${inputStr}`).slice(0, 16);
+}
+
+export function isTtlExpired(card: Card, parsed: ParsedCard, nowMs = Date.now()): boolean {
+  if (card.status !== "ran") return false;
+  if (card.meta?.expiresAt) {
+    const exp = Date.parse(card.meta.expiresAt);
+    if (Number.isFinite(exp) && exp <= nowMs) return true;
+  }
+  const ttlMs = parsed.runOptions?.ttlMs;
+  if (ttlMs && card.lastRunAt) {
+    const ran = Date.parse(card.lastRunAt);
+    if (Number.isFinite(ran) && ran + ttlMs <= nowMs) return true;
+  }
+  return false;
+}
+
+export function recordCardRun(
+  card: Card,
+  parsed: ParsedCard,
+  res: {
+    status: "ran" | "error" | "blocked_permission" | "skipped";
+    now: string;
+    durationMs: number;
+    output?: unknown;
+    error?: string | null;
+    inputHash?: string | null;
+    retryCount?: number;
+  },
+): void {
+  const prevMeta = card.meta ?? {};
+  const runCount = res.status === "skipped" ? (prevMeta.runCount ?? 0) : (prevMeta.runCount ?? 0) + 1;
+  const entry = {
+    ranAt: res.now,
+    status: res.status,
+    durationMs: res.durationMs,
+    ...(res.status === "ran" && res.output !== undefined ? { output: boundedHistoryOutput(res.output) } : {}),
+    ...(res.error ? { error: res.error.slice(0, 300) } : {}),
+    ...(res.inputHash ? { inputHash: res.inputHash } : {}),
+  };
+  const history = [...(prevMeta.history ?? []), entry].slice(-MAX_RUN_HISTORY);
+  const ttlMs = parsed.runOptions?.ttlMs;
+  const expiresAt =
+    res.status === "ran" && ttlMs
+      ? new Date((Date.parse(res.now) || Date.now()) + ttlMs).toISOString()
+      : res.status === "ran"
+        ? null
+        : (prevMeta.expiresAt ?? null);
+
+  if (res.status === "ran") {
+    if (res.output !== undefined) card.lastOutput = res.output;
+    card.status = "ran";
+    card.lastError = null;
+    card.lastRunAt = res.now;
+  } else if (res.status === "error" || res.status === "blocked_permission") {
+    card.status = res.status;
+    card.lastError = res.error ?? "Execution failed.";
+    card.lastRunAt = res.now;
+    // Never overwrite card.lastOutput with an error string.
+  } else if (res.status === "skipped") {
+    card.status = "skipped";
+  }
+
+  card.meta = {
+    ...prevMeta,
+    runCount,
+    durationMs: res.durationMs,
+    ...(res.status === "ran" ? { lastOkAt: res.now } : prevMeta.lastOkAt !== undefined ? { lastOkAt: prevMeta.lastOkAt } : {}),
+    ...(res.inputHash !== undefined ? { inputHash: res.inputHash } : {}),
+    ...(res.retryCount !== undefined ? { retryCount: res.retryCount } : {}),
+    ...(expiresAt !== null ? { expiresAt } : {}),
+    history,
+  };
+  if (expiresAt === null && "expiresAt" in card.meta) {
+    delete card.meta.expiresAt;
+  }
+}
+
+function checkWhenGuard(
+  card: Card,
+  parsed: ParsedCard,
+  flowInput: unknown,
+  inputHash: string,
+): { skip: boolean; reason?: string } {
+  const when = parsed.runOptions?.when?.trim();
+  if (!when) return { skip: false };
+  const lower = when.toLowerCase();
+  if (lower === "always") return { skip: false };
+  if (lower === "changed" || lower === "if_changed") {
+    if ((card.status === "ran" || Boolean(card.meta?.lastOkAt)) && card.meta?.inputHash === inputHash) {
+      return { skip: true, reason: "Skipped: input unchanged" };
+    }
+    return { skip: false };
+  }
+  const checked = evaluateConditionChecked(when, buildConditionCtx(flowInput, card));
+  if (checked.diagnostics.length === 0 && !checked.result) {
+    return { skip: true, reason: `Skipped: when (${when}) is false` };
+  }
+  return { skip: false };
+}
+
 export function execShellCommand(
   command: string,
   cwd: string,
   stdinData: string,
   /** The whole environment instead of this process's (the runner's /sh: a few plain variables only). */
   env?: Record<string, string>,
+  timeoutMs?: number,
 ): Promise<{
   exitCode: number | null;
   stdout: string;
@@ -1036,7 +1228,7 @@ export function execShellCommand(
       ["-c", command],
       {
         cwd,
-        timeout: 15000,
+        timeout: timeoutMs && timeoutMs > 0 ? Math.min(timeoutMs, 3_600_000) : 15000,
         maxBuffer: 1024 * 1024,
         env: {
           ...(env ?? hostEnv),
@@ -1069,6 +1261,32 @@ export function execShellCommand(
       child.stdin.end();
     }
   });
+}
+
+async function execShellWithRetries(
+  command: string,
+  cwd: string,
+  stdinData: string,
+  opts: { env?: Record<string, string>; timeoutMs?: number; retries?: number } = {},
+): Promise<{
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+  retryCount: number;
+}> {
+  if (__SITE__) return { exitCode: 1, stdout: "", stderr: "", durationMs: 0, retryCount: 0 };
+  const maxRetries = Math.max(0, Math.min(5, opts.retries ?? 0));
+  let totalDurationMs = 0;
+  let lastRes = await execShellCommand(command, cwd, stdinData, opts.env, opts.timeoutMs);
+  totalDurationMs += lastRes.durationMs;
+  let attempt = 0;
+  while (lastRes.exitCode !== 0 && attempt < maxRetries) {
+    attempt++;
+    lastRes = await execShellCommand(command, cwd, stdinData, opts.env, opts.timeoutMs);
+    totalDurationMs += lastRes.durationMs;
+  }
+  return { ...lastRes, durationMs: totalDurationMs, retryCount: attempt };
 }
 
 function truncateText(text: string, limit: number): { text: string; truncatedChars: number } {
@@ -1693,6 +1911,36 @@ export function annotateCards(
       const { scope: _drop, ...rest } = card.meta;
       card.meta = rest;
     }
+    if (p.kind === "trigger" && p.triggerSpec && !p.triggerSpec.error) {
+      const cur = card.meta?.trigger;
+      const baseMs = cur?.lastFiredAt
+        ? Date.parse(cur.lastFiredAt)
+        : card.createdAt
+          ? Date.parse(card.createdAt)
+          : Date.now();
+      const nextMs = nextTriggerAt(p.triggerSpec, Number.isFinite(baseMs) ? baseMs : Date.now(), { ignorePaused: true });
+      const nextFireAt = nextMs ? new Date(nextMs).toISOString() : null;
+      const paused = Boolean(p.triggerSpec.paused);
+      if (!cur || cur.nextFireAt !== nextFireAt || Boolean(cur.paused) !== paused) {
+        card.meta = {
+          ...(card.meta ?? {}),
+          trigger: {
+            count: cur?.count ?? 0,
+            ...(cur?.lastFiredAt ? { lastFiredAt: cur.lastFiredAt } : {}),
+            nextFireAt,
+            paused,
+          },
+        };
+      }
+      if (paused && card.status === "idle") {
+        card.status = "paused";
+      } else if (!paused && card.status === "paused") {
+        card.status = "idle";
+      }
+    }
+    if (isTtlExpired(card, p)) {
+      card.status = "stale";
+    }
   }
 }
 
@@ -1825,6 +2073,34 @@ export function layoutSection(doc: FieldDocument, asker: Card, shownIds: readonl
 
 function stripAssetTokens(text: string): string {
   return text.includes("[[file:") ? text.replace(/\[\[file:assets\/[^\][]+\]\]/g, "[attached file]") : text;
+}
+
+function cardContextMeta(source: Card, p: ParsedCard): Partial<CompiledContextEntry> {
+  if (__SITE__ && !__CLOUD__) return {};
+  const mergedTags = [...new Set([...(p.tags ?? []), ...(source.meta?.tags ?? [])])];
+  const parentId = source.meta?.parentId ?? p.runOptions?.parentId ?? null;
+  const dur = source.meta?.durationMs ?? source.meta?.receipt?.durationMs ?? source.meta?.shell?.durationMs;
+  const perms =
+    p.agentSpec?.mode || p.agentSpec?.cwd
+      ? { ...(p.agentSpec.mode ? { mode: p.agentSpec.mode } : {}), ...(p.agentSpec.cwd ? { cwd: p.agentSpec.cwd } : {}) }
+      : undefined;
+  return {
+    createdAt: source.createdAt,
+    updatedAt: source.updatedAt,
+    ...(source.adoptedAt ? { adoptedAt: source.adoptedAt } : {}),
+    ...(source.lastRunAt ? { lastRunAt: source.lastRunAt } : {}),
+    ...(source.meta?.lastOkAt ? { lastOkAt: source.meta.lastOkAt } : {}),
+    ...(dur !== undefined ? { durationMs: dur } : {}),
+    status: source.status,
+    ...(source.meta?.runCount ? { runCount: source.meta.runCount } : {}),
+    ...(source.lastError ? { lastError: source.lastError } : {}),
+    ...(source.meta?.inputHash ? { inputHash: source.meta.inputHash } : {}),
+    ...(source.meta?.expiresAt ? { expiresAt: source.meta.expiresAt } : {}),
+    ...(source.meta?.trigger ? { trigger: source.meta.trigger } : {}),
+    ...(perms ? { permissions: perms } : {}),
+    ...(mergedTags.length > 0 ? { tags: mergedTags } : {}),
+    ...(parentId ? { parentId } : {}),
+  };
 }
 
 export function compileSubgraph(
@@ -2044,6 +2320,7 @@ export function compileSubgraph(
       ...(viaBox ? { viaBox } : {}),
       text,
       truncatedChars,
+      ...cardContextMeta(source, p),
     };
 
     if (trusted) {
@@ -2167,6 +2444,7 @@ export function compileSubgraph(
         kind: p.kind,
         fromScope: true,
         ...(outputPreview ? { outputPreview } : {}),
+        ...cardContextMeta(src, p),
       };
       if (!trusted) {
         untrustedNotes.push(entry);
@@ -2811,6 +3089,27 @@ function entryHeader(e: CompiledContextEntry, untrusted: boolean): string {
     bits.push(e.fromScope ? `box: ${box}` : untrusted ? `Box: ${box}` : `from Box: ${box}`);
   }
   bits.push(`id: ${h(e.sourceId)}`);
+  if (!(__SITE__ && !__CLOUD__)) {
+    if (e.createdAt) bits.push(`created: ${h(e.createdAt)}`);
+    if (e.updatedAt && e.updatedAt !== e.createdAt) bits.push(`updated: ${h(e.updatedAt)}`);
+    if (e.adoptedAt) bits.push(`adopted: ${h(e.adoptedAt)}`);
+    if (e.status && e.status !== "idle") bits.push(`status: ${h(e.status)}`);
+    if (e.lastRunAt) bits.push(`ran: ${h(e.lastRunAt)}`);
+    if (e.durationMs !== undefined) bits.push(`duration: ${e.durationMs}ms`);
+    if (e.runCount) bits.push(`runs: ${e.runCount}`);
+    if (e.lastOkAt && e.lastOkAt !== e.lastRunAt) bits.push(`last_ok: ${h(e.lastOkAt)}`);
+    if (e.trigger) {
+      bits.push(`trigger: ${e.trigger.paused ? "paused" : "active"}`);
+      if (e.trigger.lastFiredAt) bits.push(`last_run: ${h(e.trigger.lastFiredAt)}`);
+      if (e.trigger.nextFireAt) bits.push(`next_run: ${h(e.trigger.nextFireAt)}`);
+    }
+    if (e.permissions?.mode) bits.push(`mode: ${h(e.permissions.mode)}`);
+    if (e.permissions?.cwd) bits.push(`cwd: ${h(e.permissions.cwd)}`);
+    if (e.inputHash) bits.push(`hash: ${h(e.inputHash)}`);
+    if (e.expiresAt) bits.push(`expires: ${h(e.expiresAt)}`);
+    if (e.tags && e.tags.length > 0) bits.push(`tags: ${h(e.tags.join(","))}`);
+    if (e.parentId) bits.push(`parent: ${h(e.parentId)}`);
+  }
   return `### ${h(e.title)} (${bits.join(", ")})`;
 }
 
@@ -2818,7 +3117,8 @@ export function formatTrustedBlocks(entries: CompiledContextEntry[]): string {
   return entries
     .map((e) => {
       const out = e.outputPreview ? `\nOutput: ${e.outputPreview}` : "";
-      return `${entryHeader(e, false)}\n${e.text}${out}`;
+      const err = e.lastError ? `\nError: ${e.lastError}` : "";
+      return `${entryHeader(e, false)}\n${e.text}${out}${err}`;
     })
     .join("\n\n");
 }
@@ -2827,9 +3127,50 @@ export function formatUntrustedBlocks(entries: CompiledContextEntry[]): string {
   return entries
     .map((e) => {
       const out = e.outputPreview ? `\nOutput: ${e.outputPreview}` : "";
-      return `${entryHeader(e, true)}\n${fenceText(`${e.text}${out}`)}`;
+      const err = e.lastError ? `\nError: ${e.lastError}` : "";
+      return `${entryHeader(e, true)}\n${fenceText(`${e.text}${out}${err}`)}`;
     })
     .join("\n\n");
+}
+
+/**
+ * Formats compact lifecycle, run-state, schedule, permission, and grouping metadata for a card
+ * in `field_read` summaries (shared between local MCP and tinking-cloud).
+ */
+export function formatCardMetaSuffix(c: Card, p: ParsedCard): string {
+  if (__SITE__ && !__CLOUD__) return "";
+  const parts: string[] = [];
+  if (c.createdAt) parts.push(`created:${c.createdAt}`);
+  if (c.updatedAt && c.updatedAt !== c.createdAt) parts.push(`updated:${c.updatedAt}`);
+  if (c.adoptedAt) parts.push(`adopted:${c.adoptedAt}`);
+  if (c.lastRunAt) parts.push(`ran:${c.lastRunAt}`);
+  const dur = c.meta?.durationMs ?? c.meta?.receipt?.durationMs ?? c.meta?.shell?.durationMs;
+  if (dur !== undefined) parts.push(`dur:${dur}ms`);
+  if (c.meta?.runCount) parts.push(`runs:${c.meta.runCount}`);
+  if (c.meta?.lastOkAt && c.meta.lastOkAt !== c.lastRunAt) parts.push(`last_ok:${c.meta.lastOkAt}`);
+  if (c.meta?.history?.length) parts.push(`history:${c.meta.history.length}`);
+  if (c.lastError) parts.push(`error:${oneLineText(c.lastError).slice(0, 120)}`);
+  if (p.kind === "trigger" || c.meta?.trigger) {
+    const tr = c.meta?.trigger;
+    const paused = Boolean(tr?.paused ?? p.triggerSpec?.paused);
+    parts.push(paused ? "trigger:paused" : "trigger:active");
+    if (tr?.lastFiredAt) parts.push(`last_run:${tr.lastFiredAt}`);
+    if (tr?.nextFireAt) parts.push(`next_run:${tr.nextFireAt}`);
+  }
+  if (p.agentSpec?.mode) parts.push(`mode:${p.agentSpec.mode}`);
+  if (p.agentSpec?.cwd) parts.push(`cwd:${p.agentSpec.cwd}`);
+  if (p.runOptions?.after?.length) parts.push(`after:${p.runOptions.after.join(",")}`);
+  if (p.runOptions?.when) parts.push(`when:${p.runOptions.when}`);
+  if (p.runOptions?.timeoutMs) parts.push(`timeout:${p.runOptions.timeoutMs}ms`);
+  if (p.runOptions?.retries !== undefined) parts.push(`retries:${p.runOptions.retries}`);
+  if (p.runOptions?.ttlMs) parts.push(`ttl:${p.runOptions.ttlMs}ms`);
+  if (c.meta?.inputHash) parts.push(`hash:${c.meta.inputHash}`);
+  if (c.meta?.expiresAt) parts.push(`expires:${c.meta.expiresAt}`);
+  const tags = [...new Set([...(p.tags ?? []), ...(c.meta?.tags ?? [])])];
+  if (tags.length > 0) parts.push(`tags:${tags.join(",")}`);
+  const parentId = c.meta?.parentId ?? p.runOptions?.parentId;
+  if (parentId) parts.push(`parent:${parentId}`);
+  return parts.length > 0 ? ` {${parts.join(", ")}}` : "";
 }
 
 function cloneDocForMutation(doc: FieldDocument): FieldDocument {
@@ -3421,6 +3762,13 @@ export class FieldStore {
             markWiredAiCardsStale(doc, existing);
           }
         }
+        if (input.tags !== undefined) {
+          const cleanTags = [...new Set(input.tags.map((t) => String(t).trim()).filter(Boolean))];
+          existing.meta = { ...(existing.meta ?? {}), tags: cleanTags };
+        }
+        if (input.parentId !== undefined) {
+          existing.meta = { ...(existing.meta ?? {}), parentId: input.parentId };
+        }
         if (input.x !== undefined && input.y !== undefined && !existing.meta?.pinned) {
           existing.meta = { ...(existing.meta ?? {}), pinned: true };
         }
@@ -3472,9 +3820,15 @@ export class FieldStore {
 
       const author = input.author ?? "user";
       const explicitXY = input.x !== undefined && input.y !== undefined;
+      const cleanTags = input.tags !== undefined ? [...new Set(input.tags.map((t) => String(t).trim()).filter(Boolean))] : undefined;
       const baseMeta =
-        input.meta || explicitXY
-          ? { ...(input.meta ?? {}), ...(explicitXY ? { pinned: true } : {}) }
+        input.meta || explicitXY || cleanTags !== undefined || input.parentId !== undefined
+          ? {
+              ...(input.meta ?? {}),
+              ...(explicitXY ? { pinned: true } : {}),
+              ...(cleanTags !== undefined ? { tags: cleanTags } : {}),
+              ...(input.parentId !== undefined ? { parentId: input.parentId } : {}),
+            }
           : undefined;
       let initMeta = baseMeta;
       if (parsed.kind === "chat" && author === "user") {
@@ -4047,6 +4401,13 @@ export class FieldStore {
           if (input.meta) {
             existing.meta = { ...(existing.meta ?? {}), ...input.meta };
           }
+          if (input.tags !== undefined) {
+            const cleanTags = [...new Set(input.tags.map((t) => String(t).trim()).filter(Boolean))];
+            existing.meta = { ...(existing.meta ?? {}), tags: cleanTags };
+          }
+          if (input.parentId !== undefined) {
+            existing.meta = { ...(existing.meta ?? {}), parentId: input.parentId };
+          }
           if (input.x !== undefined && input.y !== undefined && !hold) {
             existing.meta = { ...(existing.meta ?? {}), pinned: true };
           }
@@ -4077,9 +4438,15 @@ export class FieldStore {
           const spot = seedCardPlacement(doc, input, w, h);
           const cardAuthor = input.author ?? defaultAuthor;
           const explicitXY = input.x !== undefined && input.y !== undefined;
+          const cleanTags = input.tags !== undefined ? [...new Set(input.tags.map((t) => String(t).trim()).filter(Boolean))] : undefined;
           const baseMeta =
-            input.meta || explicitXY
-              ? { ...(input.meta ?? {}), ...(explicitXY ? { pinned: true } : {}) }
+            input.meta || explicitXY || cleanTags !== undefined || input.parentId !== undefined
+              ? {
+                  ...(input.meta ?? {}),
+                  ...(explicitXY ? { pinned: true } : {}),
+                  ...(cleanTags !== undefined ? { tags: cleanTags } : {}),
+                  ...(input.parentId !== undefined ? { parentId: input.parentId } : {}),
+                }
               : undefined;
           const initMeta =
             parsed.kind === "chat" && cardAuthor === "user"
@@ -4251,11 +4618,13 @@ export class FieldStore {
           "Card changed while reviewing; refusing to adopt stale text",
         );
       }
+      const now = new Date().toISOString();
       card.adoptedHash = sha256(card.text);
+      card.adoptedAt = now;
       if (card.status === "blocked_trust") {
         card.status = "idle";
       }
-      card.updatedAt = new Date().toISOString();
+      card.updatedAt = now;
       this.save(doc, true);
       return card;
     });
@@ -4281,6 +4650,7 @@ export class FieldStore {
         const theirs = isStrangersCard(c) && (pageStep(c, p) || (keep && !p.isActionable && !/https?:\/\//i.test(c.text)));
         if (!(t === "proposal" || t === "changed_since_adopted" || theirs) || (keep && outside(c, p))) continue;
         c.adoptedHash = sha256(c.text);
+        c.adoptedAt = now;
         if (c.status === "blocked_trust") c.status = "idle";
         c.updatedAt = now;
         changed.push(c.id);
@@ -5211,7 +5581,16 @@ export class FieldStore {
           continue;
         }
 
-        // Check incoming flow/yes/no wires
+        // Check incoming flow/yes/no wires and `[after=...]` dependencies
+        const afterIds = parsed.runOptions?.after ?? [];
+        const afterBlocked = afterIds.some((aid) => {
+          const src = cardMap.get(aid);
+          return src && src.status !== "ran";
+        });
+        if (afterBlocked) {
+          card.status = "waiting_dep";
+          continue;
+        }
         const incomingFlow = inOf(id).filter(
           (w) =>
             (w.kind === "flow" || w.kind === "yes" || w.kind === "no") &&
@@ -5285,6 +5664,25 @@ export class FieldStore {
         }
 
         const now = new Date().toISOString();
+        const inputHash = computeInputHash(card.text, flowInput);
+        const whenCheck = checkWhenGuard(card, parsed, flowInput, inputHash);
+        if (whenCheck.skip) {
+          recordCardRun(card, parsed, {
+            status: "skipped",
+            now,
+            durationMs: Date.now() - stepStart,
+            inputHash,
+          });
+          events.push({
+            wave,
+            cardId: card.id,
+            kind: parsed.kind,
+            status: "skipped",
+            summary: whenCheck.reason ?? "Skipped",
+            durationMs: Date.now() - stepStart,
+          });
+          continue;
+        }
         const outputBefore = card.lastOutput;
         const ranBefore = card.lastRunAt;
         if (work) work.patterns = true;
@@ -5343,9 +5741,7 @@ export class FieldStore {
                 break;
               }
               const out = loadDataCard(parsed, cwd, card.meta?.attachments, this.dataDir);
-              card.lastOutput = out;
-              card.status = "ran";
-              card.lastRunAt = now;
+              recordCardRun(card, parsed, { status: "ran", now, durationMs: Date.now() - stepStart, output: out, inputHash });
               break;
             }
 
@@ -5361,22 +5757,20 @@ export class FieldStore {
                 break;
               }
               clearCardNotes(card);
-              card.lastOutput = res.output;
-              card.status = "ran";
-              card.lastRunAt = now;
+              recordCardRun(card, parsed, { status: "ran", now, durationMs: Date.now() - stepStart, output: res.output, inputHash });
               break;
             }
 
             case "trigger": {
-              if (__SITE__) break;
+              if (__SITE__ && !__CLOUD__) break;
               const spec = parsed.triggerSpec;
               if (!spec || spec.error) { setCardNotice(card, spec?.error || "Add a schedule, e.g. /every 15m."); noticed.add(card.id); break; }
               clearCardNotes(card);
-              const nextMs = nextTriggerAt(spec, Date.parse(now) || Date.now());
+              const nextMs = nextTriggerAt(spec, Date.parse(now) || Date.now(), { ignorePaused: true });
               const n = (card.meta?.trigger?.count ?? 0) + 1;
-              card.lastOutput = { firedAt: now, count: n, schedule: spec.label, ...(parsed.body ? { payload: parsed.body } : {}) };
+              const trigOut = { firedAt: now, count: n, schedule: spec.label, ...(parsed.body ? { payload: parsed.body } : {}) };
               card.meta = { ...(card.meta ?? {}), trigger: { count: n, lastFiredAt: now, nextFireAt: nextMs ? new Date(nextMs).toISOString() : null, paused: Boolean(spec.paused) } };
-              card.status = "ran"; card.lastRunAt = now;
+              recordCardRun(card, parsed, { status: "ran", now, durationMs: Date.now() - stepStart, output: trigOut, inputHash });
               break;
             }
 
@@ -5394,10 +5788,8 @@ export class FieldStore {
               }
               clearCardNotes(card);
               const result = checked.result;
-              card.lastOutput = flowInput !== undefined ? flowInput : result;
               card.meta = { ...(card.meta ?? {}), decision: conditionDecision(parsed.body, condCtx, result) };
-              card.status = "ran";
-              card.lastRunAt = now;
+              recordCardRun(card, parsed, { status: "ran", now, durationMs: Date.now() - stepStart, output: flowInput !== undefined ? flowInput : result, inputHash });
 
               const outWires = outOf(card.id);
               const hasYes = outWires.some((w) => w.kind === "yes");
@@ -5427,7 +5819,10 @@ export class FieldStore {
                   : typeof flowInput === "string"
                     ? flowInput
                     : JSON.stringify(flowInput);
-              const res = await execShellCommand(parsed.body, cwd, serializedInput);
+              const res = await execShellWithRetries(parsed.body, cwd, serializedInput, {
+                timeoutMs: parsed.runOptions?.timeoutMs,
+                retries: parsed.runOptions?.retries,
+              });
               card.meta = {
                 ...(card.meta ?? {}),
                 shell: {
@@ -5439,15 +5834,24 @@ export class FieldStore {
                   cwd,
                 },
               };
-              card.lastOutput = res.stdout.trim() || res.stderr.trim();
-              card.lastRunAt = now;
               if (res.exitCode === 0) {
-                card.status = "ran";
-                card.lastError = null;
+                recordCardRun(card, parsed, {
+                  status: "ran",
+                  now,
+                  durationMs: res.durationMs,
+                  output: res.stdout.trim() || res.stderr.trim(),
+                  inputHash,
+                  retryCount: res.retryCount,
+                });
               } else {
-                card.status = "error";
-                card.lastError =
-                  res.stderr.trim() || `Command exited with code ${res.exitCode}`;
+                recordCardRun(card, parsed, {
+                  status: "error",
+                  now,
+                  durationMs: res.durationMs,
+                  error: res.stderr.trim() || res.stdout.trim() || `Command exited with code ${res.exitCode}`,
+                  inputHash,
+                  retryCount: res.retryCount,
+                });
               }
               break;
             }
@@ -5496,10 +5900,16 @@ export class FieldStore {
           // Where work is counted: a new output is written out (stored, sent, compared), paid by its size.
           if (g && card.lastOutput !== outputBefore) spendOutput(card.lastOutput);
         } catch (err) {
-          card.status = "error";
           const spent = g && err instanceof WorkStopped && err.reason === "budget";
           if (spent) card.lastOutput = null;
-          card.lastError = spent ? (g === work ? bounds!.stopNote : STRANGER_STOP) : err instanceof Error ? err.message : String(err);
+          const errMsg = spent ? (g === work ? bounds!.stopNote : STRANGER_STOP) : err instanceof Error ? err.message : String(err);
+          recordCardRun(card, parsed, {
+            status: "error",
+            now,
+            durationMs: Date.now() - stepStart,
+            error: errMsg,
+            inputHash,
+          });
         } finally {
           if (g) setWorkGuard(prevGuard ?? null);
         }
@@ -5757,6 +6167,20 @@ export class FieldStore {
         }
       }
 
+      // Build reverse map for `[after=card_id]` dependencies so changing/finishing a card chains its `after` dependents.
+      const afterDependents = new Map<string, string[]>();
+      for (const rc of ro.cards) {
+        if (!rc.text.includes("after")) continue;
+        const rp = parseCard(rc.text);
+        if (rp.runOptions?.after?.length) {
+          for (const aid of rp.runOptions.after) {
+            const list = afterDependents.get(aid) ?? [];
+            list.push(rc.id);
+            afterDependents.set(aid, list);
+          }
+        }
+      }
+
       for (let qi = 0; qi < bfsQueue.length; qi++) {
         const curId = bfsQueue[qi]!;
         const curIdx = roCardIdx.get(curId);
@@ -5773,6 +6197,14 @@ export class FieldStore {
               dirtyCone.add(w.toId);
               bfsQueue.push(w.toId);
             }
+          }
+        }
+        for (const depCardId of afterDependents.get(curId) ?? []) {
+          if (!roCardIdx.has(depCardId)) continue;
+          reachedViaWatch.add(depCardId);
+          if (!dirtyCone.has(depCardId)) {
+            dirtyCone.add(depCardId);
+            bfsQueue.push(depCardId);
           }
         }
       }
@@ -5852,6 +6284,15 @@ export class FieldStore {
         if (dirtyCone.has(w.fromId) && w.fromId !== w.toId) {
           outMap.get(w.fromId)!.push(w.toId);
           inDeg.set(w.toId, (inDeg.get(w.toId) ?? 0) + 1);
+        }
+      }
+      for (const id of dirtyCone) {
+        const p = ensureParsed(id);
+        for (const aid of p.runOptions?.after ?? []) {
+          if (dirtyCone.has(aid) && aid !== id) {
+            outMap.get(aid)!.push(id);
+            inDeg.set(id, (inDeg.get(id) ?? 0) + 1);
+          }
         }
       }
 
@@ -5999,14 +6440,18 @@ export class FieldStore {
           continue;
         }
 
-        // Check dep wires
+        // Check dep wires and `[after=...]` dependencies
         const depWires = inOf(id).filter(
           (w) => w.kind === "dep",
         );
         // The source may sit outside the cone: read its own wires from the whole thought.
         const depBlocked = depWires.some((dw) =>
           depHolds(dw.fromId, cardMap, ensureParsed, (k) => (rawInByTo.get(k) ?? []).filter(isWireArmed)));
-        if (depBlocked) {
+        const afterBlocked = (parsed.runOptions?.after ?? []).some((aid) => {
+          const src = cardMap.get(aid);
+          return src && src.status !== "ran";
+        });
+        if (depBlocked || afterBlocked) {
           card.status = "waiting_dep";
           updatedCardIds.push(card.id);
           mutated = true;
@@ -6055,6 +6500,21 @@ export class FieldStore {
 
         const now = new Date().toISOString();
         const stepStart = Date.now();
+        const inputHash = computeInputHash(card.text, flowInput);
+        if (parsed.kind !== "idea") {
+          const whenCheck = checkWhenGuard(card, parsed, flowInput, inputHash);
+          if (whenCheck.skip) {
+            recordCardRun(card, parsed, {
+              status: "skipped",
+              now,
+              durationMs: Date.now() - stepStart,
+              inputHash,
+            });
+            updatedCardIds.push(card.id);
+            mutated = true;
+            continue;
+          }
+        }
         const outputBefore = card.lastOutput;
         const ranBefore = card.lastRunAt;
         // A pure run counts this Tink's work (work.ts); the pure kinds do all of it before any await.
@@ -6126,20 +6586,18 @@ export class FieldStore {
                 card.meta?.attachments,
                 this.dataDir,
               );
-              card.lastOutput = out;
-              card.status = "ran";
-              card.lastError = null;
-              card.lastRunAt = now;
+              const durationMs = Date.now() - stepStart;
               card.meta = {
                 ...(card.meta ?? {}),
                 receipt: {
                   actor: "engine",
                   trigger: opts.origin,
                   wave: (card.meta?.receipt?.wave ?? 0) + 1,
-                  durationMs: Date.now() - stepStart,
+                  durationMs,
                   finishedAt: now,
                 },
               };
+              recordCardRun(card, parsed, { status: "ran", now, durationMs, output: out, inputHash });
               updatedCardIds.push(card.id);
               mutated = true;
               break;
@@ -6163,35 +6621,34 @@ export class FieldStore {
                 break;
               }
               clearCardNotes(card);
-              card.lastOutput = res.output;
-              card.status = "ran";
-              card.lastError = null;
-              card.lastRunAt = now;
+              const durationMs = Date.now() - stepStart;
               card.meta = {
                 ...(card.meta ?? {}),
                 receipt: {
                   actor: "engine",
                   trigger: opts.origin,
                   wave: (card.meta?.receipt?.wave ?? 0) + 1,
-                  durationMs: Date.now() - stepStart,
+                  durationMs,
                   finishedAt: now,
                 },
               };
+              recordCardRun(card, parsed, { status: "ran", now, durationMs, output: res.output, inputHash });
               updatedCardIds.push(card.id);
               mutated = true;
               break;
             }
 
             case "trigger": {
-              if (__SITE__) break;
+              if (__SITE__ && !__CLOUD__) break;
               const spec = parsed.triggerSpec;
               if (!spec || spec.error) { setCardNotice(card, spec?.error || "Add a schedule, e.g. /every 15m."); updatedCardIds.push(card.id); mutated = true; break; }
               clearCardNotes(card);
-              const nextMs = nextTriggerAt(spec, Date.parse(now) || Date.now());
+              const nextMs = nextTriggerAt(spec, Date.parse(now) || Date.now(), { ignorePaused: true });
               const n = (card.meta?.trigger?.count ?? 0) + 1;
-              card.lastOutput = { firedAt: now, count: n, schedule: spec.label, ...(parsed.body ? { payload: parsed.body } : {}) };
-              card.meta = { ...(card.meta ?? {}), trigger: { count: n, lastFiredAt: now, nextFireAt: nextMs ? new Date(nextMs).toISOString() : null, paused: Boolean(spec.paused) }, receipt: { actor: opts.origin === "cron" ? "cron" : "engine", trigger: opts.origin, wave: (card.meta?.receipt?.wave ?? 0) + 1, durationMs: 0, finishedAt: now } };
-              card.status = "ran"; card.lastError = null; card.lastRunAt = now;
+              const trigOut = { firedAt: now, count: n, schedule: spec.label, ...(parsed.body ? { payload: parsed.body } : {}) };
+              const durationMs = Date.now() - stepStart;
+              card.meta = { ...(card.meta ?? {}), trigger: { count: n, lastFiredAt: now, nextFireAt: nextMs ? new Date(nextMs).toISOString() : null, paused: Boolean(spec.paused) }, receipt: { actor: opts.origin === "cron" ? "cron" : "engine", trigger: opts.origin, wave: (card.meta?.receipt?.wave ?? 0) + 1, durationMs, finishedAt: now } };
+              recordCardRun(card, parsed, { status: "ran", now, durationMs, output: trigOut, inputHash });
               updatedCardIds.push(card.id); mutated = true;
               break;
             }
@@ -6213,11 +6670,8 @@ export class FieldStore {
               }
               clearCardNotes(card);
               const result = checked.result;
-              card.lastOutput = flowInput !== undefined ? flowInput : result;
               card.meta = { ...(card.meta ?? {}), decision: conditionDecision(parsed.body, condCtx, result) };
-              card.status = "ran";
-              card.lastError = null;
-              card.lastRunAt = now;
+              recordCardRun(card, parsed, { status: "ran", now, durationMs: Date.now() - stepStart, output: flowInput !== undefined ? flowInput : result, inputHash });
               const outWires = outOf(card.id);
               const hasYes = outWires.some((w) => w.kind === "yes");
               for (const w of outWires) {
@@ -6266,10 +6720,14 @@ export class FieldStore {
               ) {
                 break;
               }
-              const res = await execShellCommand(
+              const res = await execShellWithRetries(
                 parsed.body,
                 cwd,
                 serializedInput,
+                {
+                  timeoutMs: parsed.runOptions?.timeoutMs,
+                  retries: parsed.runOptions?.retries,
+                },
               );
               card.meta = {
                 ...(card.meta ?? {}),
@@ -6290,15 +6748,24 @@ export class FieldStore {
                   finishedAt: now,
                 },
               };
-              card.lastOutput = res.stdout.trim() || res.stderr.trim();
-              card.lastRunAt = now;
               if (res.exitCode === 0) {
-                card.status = "ran";
-                card.lastError = null;
+                recordCardRun(card, parsed, {
+                  status: "ran",
+                  now,
+                  durationMs: res.durationMs,
+                  output: res.stdout.trim() || res.stderr.trim(),
+                  inputHash,
+                  retryCount: res.retryCount,
+                });
               } else {
-                card.status = "error";
-                card.lastError =
-                  res.stderr.trim() || `Command exited with code ${res.exitCode}`;
+                recordCardRun(card, parsed, {
+                  status: "error",
+                  now,
+                  durationMs: res.durationMs,
+                  error: res.stderr.trim() || res.stdout.trim() || `Command exited with code ${res.exitCode}`,
+                  inputHash,
+                  retryCount: res.retryCount,
+                });
               }
               updatedCardIds.push(card.id);
               mutated = true;
@@ -7545,7 +8012,22 @@ export class FieldStore {
     }
     for (const c of Array.isArray(doc.cards) ? doc.cards : []) {
       const t = typeof c.text === "string" ? c.text : "";
-      if (t) items.push({ id: c.id, kind: "card", x: c.x, y: c.y, text: t, lower: t.toLowerCase() });
+      const metaTags = Array.isArray(c.meta?.tags) ? c.meta.tags : [];
+      const parentId = typeof c.meta?.parentId === "string" ? c.meta.parentId : "";
+      const extra = [
+        ...metaTags.map((tg) => `tag:${tg} #${tg}`),
+        ...(parentId ? [`parent:${parentId}`] : []),
+      ].join(" ");
+      if (t || extra) {
+        items.push({
+          id: c.id,
+          kind: "card",
+          x: c.x,
+          y: c.y,
+          text: t,
+          lower: `${t}${extra ? ` ${extra}` : ""}`.toLowerCase(),
+        });
+      }
     }
     const entry: SearchIndexEntry = { mtimeMs: st.mtimeMs, size: st.size, items };
     this.searchIndex.set(filePath, entry);
@@ -7652,6 +8134,7 @@ export class FieldStore {
   }
 
   renderSummary(doc: FieldDocument): string {
+    if (__SITE__) return "";
     const lines: string[] = [];
     lines.push(`# Field: ${doc.name}`);
     lines.push(
@@ -7679,7 +8162,8 @@ export class FieldStore {
       const p = parseCard(c.text);
       const trust = trustLabel(c, p);
       const boxNote = (c.boxId ? ` [box:${c.boxId}]` : "") + (c.meta?.deep ? ` [deep: opens ${c.meta.deep}]` : "");
-      const line = `- \`${c.id}\` (${p.kind}, ${c.status}, trust:${trust}${c.locked ? ", locked" : ""})${boxNote}: ${oneLineText(p.title)}`;
+      const metaNote = formatCardMetaSuffix(c, p);
+      const line = `- \`${c.id}\` (${p.kind}, ${c.status}, trust:${trust}${c.locked ? ", locked" : ""})${boxNote}${metaNote}: ${oneLineText(p.title)}`;
       if (own(c, p)) lines.push(line);
       else theirs.push(`${line} [by ${c.author === "imported" ? "someone else (imported)" : c.author.replace(/^agent:/, "an AI or a person: ")}]`);
     }

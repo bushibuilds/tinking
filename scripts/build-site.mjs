@@ -102,7 +102,7 @@ const bundle = await esbuild.build({
   legalComments: "none",
   // Letters such as "…" and "·" as themselves, not as \u2026: the page is UTF-8.
   charset: "utf8",
-  define: { __SITE__: "true", __SITE_ABOUT__: JSON.stringify(about) },
+  define: { __SITE__: "true", __CLOUD__: "false", __SITE_ABOUT__: JSON.stringify(about) },
   plugins: [swap],
 });
 // Once more over the result: the bundler drops the code after an `if (__SITE__) return`, but only
@@ -272,7 +272,7 @@ const chromeBuild = await esbuild.build({
   metafile: true,
   legalComments: "none",
   charset: "utf8",
-  define: { __SITE__: "true", __SITE_ABOUT__: JSON.stringify(about) },
+  define: { __SITE__: "true", __CLOUD__: "false", __SITE_ABOUT__: JSON.stringify(about) },
 });
 const chromeJs = chromeBuild.outputFiles[0].text;
 // The site's bundles keep no licence comments either: what they take from node_modules joins THIRD-PARTY-NOTICES.md.

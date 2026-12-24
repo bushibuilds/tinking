@@ -477,6 +477,11 @@ export interface RunAdds {
   cards: Array<Record<string, unknown>>;
   boxes: Array<Record<string, unknown>>;
   wires: Array<Record<string, unknown>>;
+  moves?: Array<Record<string, unknown>>;
+  boxMoves?: Array<Record<string, unknown>>;
+  deleteCardIds?: string[];
+  deleteBoxIds?: string[];
+  deleteWireIds?: string[];
 }
 
 const META_BACK = ["shell", "receipt", "outputOrigin", "notice", "answerOnField", "conjure", "dissolved", "chatAiMode", "toolsNoticeShown", "lastInputSignature", "chatMessages"];
@@ -513,8 +518,8 @@ export function outOf(card: Card): RunOut {
   };
 }
 
-/** What a run added to the copy here (an answer's Tinks, boxes and wires): new ids only, plain fields only. */
-export function addsOf(before: FieldDocument, after: FieldDocument, storeDir?: string): RunAdds {
+/** What a run added (and on trusted owner runs, moved/re-boxed/deleted) on the copy here. */
+export function addsOf(before: FieldDocument, after: FieldDocument, storeDir?: string, allowMutations = false, skipCardId?: string): RunAdds {
   const had = new Set([...before.cards.map((c) => c.id), ...before.boxes.map((b) => b.id), ...before.wires.map((w) => w.id)]);
   const cards = after.cards.filter((c) => !had.has(c.id)).slice(0, RUNNER_LIMITS.adds).map((c) => {
     const text = String(cut(c.text.replace(/\[\[file:assets\/([^\]]*)\]\]/g, (_m, assetId: string) => {
@@ -541,7 +546,41 @@ export function addsOf(before: FieldDocument, after: FieldDocument, storeDir?: s
   });
   const boxes = after.boxes.filter((b) => !had.has(b.id)).slice(0, RUNNER_LIMITS.adds).map((b) => ({ id: b.id, title: b.title, x: b.x, y: b.y, w: b.w, h: b.h, color: b.color, ...(b.border ? { border: b.border } : {}) }));
   const wires = after.wires.filter((w) => !had.has(w.id)).slice(0, RUNNER_LIMITS.adds).map((w) => ({ id: w.id, fromId: w.fromId, toId: w.toId, kind: w.kind, label: w.label }));
-  return { cards, boxes, wires };
+  if (!allowMutations) return { cards, boxes, wires };
+  const afterCards = new Map(after.cards.map((c) => [c.id, c]));
+  const afterBoxes = new Map(after.boxes.map((b) => [b.id, b]));
+  const afterWires = new Set(after.wires.map((w) => w.id));
+  const moves: Array<Record<string, unknown>> = [];
+  const deleteCardIds: string[] = [];
+  for (const prev of before.cards) {
+    if (prev.id === skipCardId || prev.locked) continue;
+    const cur = afterCards.get(prev.id);
+    if (!cur) { deleteCardIds.push(prev.id); continue; }
+    if (cur.x !== prev.x || cur.y !== prev.y || cur.w !== prev.w || cur.h !== prev.h || (cur.boxId ?? null) !== (prev.boxId ?? null) || cur.color !== prev.color) {
+      moves.push({ id: cur.id, x: cur.x, y: cur.y, w: cur.w, h: cur.h, boxId: cur.boxId ?? null, ...(cur.color ? { color: cur.color } : {}) });
+    }
+  }
+  const boxMoves: Array<Record<string, unknown>> = [];
+  const deleteBoxIds: string[] = [];
+  for (const prev of before.boxes) {
+    if (prev.locked) continue;
+    const cur = afterBoxes.get(prev.id);
+    if (!cur) { deleteBoxIds.push(prev.id); continue; }
+    if (cur.x !== prev.x || cur.y !== prev.y || cur.w !== prev.w || cur.h !== prev.h || cur.title !== prev.title || cur.color !== prev.color) {
+      boxMoves.push({ id: cur.id, title: cur.title, x: cur.x, y: cur.y, w: cur.w, h: cur.h, ...(cur.color ? { color: cur.color } : {}) });
+    }
+  }
+  const deleteWireIds = before.wires.filter((w) => !afterWires.has(w.id)).map((w) => w.id).slice(0, RUNNER_LIMITS.adds);
+  return {
+    cards,
+    boxes,
+    wires,
+    ...(moves.length ? { moves: moves.slice(0, RUNNER_LIMITS.adds) } : {}),
+    ...(boxMoves.length ? { boxMoves: boxMoves.slice(0, RUNNER_LIMITS.adds) } : {}),
+    ...(deleteCardIds.length ? { deleteCardIds: deleteCardIds.slice(0, RUNNER_LIMITS.adds) } : {}),
+    ...(deleteBoxIds.length ? { deleteBoxIds: deleteBoxIds.slice(0, RUNNER_LIMITS.adds) } : {}),
+    ...(deleteWireIds.length ? { deleteWireIds } : {}),
+  };
 }
 
 /** A fresh folder for one run, under <data>/runner/<field>/. */
@@ -694,7 +733,7 @@ export async function runTink(
   await sup.waitForIdle(field);
   const after = store.loadReadOnly(field);
   const done = after.cards.find((c) => c.id === tinkId) ?? sup.lastFinished.get(`${field}:${tinkId}`) ?? card;
-  return { out: outOf(done), adds: addsOf(before, after, storeDir) };
+  return { out: outOf(done), adds: addsOf(before, after, storeDir, !fenced, tinkId) };
 }
 
 /** Who everything but the approved Tink is written by on the runner's copy: not the owner, so untrusted. */

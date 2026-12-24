@@ -16,6 +16,36 @@ export interface TriggerSpec {
 
 const MIN_INTERVAL_MS = 30_000;
 
+/**
+ * Parses a human duration string such as `500ms`, `30s`, `15m`, `2h`, `1d`, or plain ms integer.
+ * Returns null if invalid or non-positive.
+ */
+export function parseDurationMs(raw: string): number | null {
+  const s = raw.trim();
+  if (!s) return null;
+  const plain = s.match(/^(\d+)$/);
+  if (plain) {
+    const ms = Number(plain[1]);
+    return Number.isFinite(ms) && ms > 0 ? ms : null;
+  }
+  const m = s.match(/^(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$/i);
+  if (!m) return null;
+  const n = Number(m[1]);
+  const u = m[2]!.toLowerCase();
+  const mult =
+    u === "ms"
+      ? 1
+      : u.startsWith("s")
+        ? 1000
+        : u.startsWith("m")
+          ? 60_000
+          : u.startsWith("h")
+            ? 3_600_000
+            : 86_400_000;
+  const ms = Math.round(n * mult);
+  return Number.isFinite(ms) && ms > 0 ? ms : null;
+}
+
 function parseClock(s: string): { hour: number; minute: number } | null {
   const m = s.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i);
   if (!m) return null;
@@ -100,7 +130,7 @@ export function parseTriggerSpec(firstLine: string): TriggerSpec {
     return " ";
   }).replace(/\s+/g, " ").trim();
 
-  if (__SITE__) {
+  if (__SITE__ && !__CLOUD__) {
     return { raw, kind: cmd === "cron" ? "cron" : "interval", paused, label: rest ? `${cmd === "cron" ? "Cron" : "Every"} ${rest}` : "Every (unset)" };
   }
 
@@ -167,9 +197,14 @@ export function parseTriggerSpec(firstLine: string): TriggerSpec {
 }
 
 /** Computes the next fire timestamp (epoch ms) strictly after `afterMs`. */
-export function nextTriggerAt(spec: TriggerSpec, afterMs: number): number | null {
-  if (__SITE__) return null;
-  if (spec.error || spec.paused) return null;
+export function nextTriggerAt(
+  spec: TriggerSpec,
+  afterMs: number,
+  opts?: { ignorePaused?: boolean },
+): number | null {
+  if (__SITE__ && !__CLOUD__) return null;
+  if (spec.error) return null;
+  if (spec.paused && !opts?.ignorePaused) return null;
   if (spec.kind === "interval" && spec.intervalMs) {
     return afterMs + spec.intervalMs;
   }
@@ -236,7 +271,7 @@ export function isTriggerDue(
   createdAtIso: string | null | undefined,
   nowMs: number,
 ): boolean {
-  if (__SITE__) return false;
+  if (__SITE__ && !__CLOUD__) return false;
   if (spec.error || spec.paused) return false;
   const baseMs = lastFiredAtIso
     ? Date.parse(lastFiredAtIso)

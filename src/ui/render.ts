@@ -4166,6 +4166,7 @@ function renderChatCard(
     think.className = "chat-thinking";
     const effRunner = liveInfo.role === "member" ? (liveInfo.myRunner || liveInfo.runner) : liveInfo.runner;
     const ownerOffline = __SITE__ && LIVE && liveRun?.s === "asked" && !effRunner;
+    const streamLine = __SITE__ && LIVE && liveRun?.s === "running" ? (liveInfo.streams[card.id] || "").trim().split("\n").filter(Boolean).slice(-2).join(" · ").slice(0, 180) : "";
     const labelText =
       liveRun?.s === "waiting"
         ? `Waiting for yes on ${liveRun.name || "your computer"}…`
@@ -4173,7 +4174,7 @@ function renderChatCard(
           ? liveInfo.role === "owner" || isMemberOwnChat
             ? "Your computer is offline…"
             : `@${LIVE.h}'s computer is offline…`
-          : "Thinking…";
+          : streamLine || "Thinking…";
     think.innerHTML = `<span>${escapeHtml(labelText)}</span>${!ownerOffline && shortModel && shortModel !== "AI" ? `<span class="chat-thinking-sub">${escapeHtml(shortModel)}</span>` : ""}`;
     transcript.appendChild(think);
   }

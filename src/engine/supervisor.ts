@@ -18,6 +18,7 @@ import { originOf } from "./published.js";
 import {
   fenceText,
   compileSubgraph,
+  computeInputHash,
   type FieldStore,
   formatTrustedBlocks,
   formatUntrustedBlocks,
@@ -28,6 +29,7 @@ import {
   LOCAL_ANSWER_IN_TINKS,
   orientationParagraph,
   RAN_MARKED_TINK,
+  recordCardRun,
   strongestOrigin,
   withFieldLock,
   withFieldLockAsync,
@@ -592,8 +594,8 @@ export class DispatchSupervisor {
           : `[Field Interaction Tools]\n` +
             `You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools ` +
             `(\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). ` +
-            `Whenever the person asks you to add, map, build, arrange, wire, or attach items or images on the Field, ` +
-            `actually place them on field "${job.fieldName}" using those tools (group related cards in Boxes; to arrange a whole Field use \`field_tidy\` with mode relayout and an \`order\`, ` +
+            `Whenever the person asks you to add, map, build, arrange, clean up, organize, wire, or attach items or images on the Field, ` +
+            `actually do it directly on field "${job.fieldName}" using those tools (group related cards in Boxes, move/re-box existing cards, delete duplicate/clutter cards with \`field_batch\` \`deleteCardIds\`/\`deleteBoxIds\`, use \`field_tidy\` with mode relayout and an \`order\` to arrange a whole Field, ` +
             `and use \`field_add_link\` with direct image or web URLs to unfurl online images/cards onto the Field). ` +
             `Never overwrite or delete your own running Tink ("${job.cardId}"). What you place with these tools is already on the Field: do not repeat or describe it in your reply.` +
             (subgraph.scope && subgraph.scope.mode !== "field" ? ` You read only what is shown to you here; \`field_read\` shows the same.` : "");
@@ -788,6 +790,7 @@ export class DispatchSupervisor {
           sawTruncated: subgraph.sawTruncated ?? false,
           cwdOverride: (untrustedReasons.length === 0 || ownerAutoOverride) && parsed.agentSpec?.cwd ? resolveSafeWorkspaceCwd(parsed.agentSpec.cwd) : null,
           mode: untrustedReasons.length > 0 ? ("plan" as const) : explicitMode,
+          runOptions: parsed.runOptions,
         };
       },
     );
@@ -836,39 +839,74 @@ export class DispatchSupervisor {
           throw new Error(`This run could not be recorded (${err instanceof Error ? err.message : String(err)}), so it did not start.`);
         }
       }
-      const result = await prep.resolved.adapter.run({
-        cardId: job.cardId,
-        fieldName: job.fieldName,
-        dataDir: this.store.getDataDir(),
-        prompt: prep.promptText,
-        model: prep.resolved.model,
-        effort: prep.resolved.effort,
-        sessionId: prep.sessionId,
-        resumed: prep.resumed,
-        turn: prep.turn,
-        cwd: prep.cwdOverride || job.cwd,
-        mode: prep.mode,
-        signal: activeJob.abortController.signal,
-        onSpawn: (child) => {
-          activeJob.child = child;
-        },
-        ...(prepared && prepared.pictures.length > 0
-          ? {
-              pictures: prepared.pictures.map((p) => ({
-                filePath: p.filePath,
-                mimeType: p.mimeType,
-                label: p.label,
-              })),
-            }
-          : {}),
-        ...(prepared?.fileDir ? { fileDir: prepared.fileDir } : {}),
-        ...(prep.withholdTools.length > 0 ? { withholdTools: prep.withholdTools } : {}),
-        ...(prep.scoped ? { scoped: true } : {}),
-        ...(prep.sawCommandOutput ? { sawCommandOutput: true } : {}),
-        ...(runId ? { runId } : {}),
-        ...(this.onStream ? { onStream: (partialText: string) => this.onStream?.(job.fieldName, job.cardId, partialText) } : {}),
-        ...(this.onToolEvent ? { onToolEvent: (ev: HarnessToolEvent) => this.onToolEvent?.(job.fieldName, job.cardId, ev) } : {}),
-      });
+      const runOpts = prep.runOptions;
+      const maxRetries = Math.max(0, Math.min(5, runOpts?.retries ?? 0));
+      const timeoutMs = runOpts?.timeoutMs;
+      let retryCount = 0;
+      let result: Awaited<ReturnType<typeof prep.resolved.adapter.run>>;
+      while (true) {
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        let timedOut = false;
+        const attemptController = new AbortController();
+        const onParentAbort = () => attemptController.abort();
+        activeJob.abortController.signal.addEventListener("abort", onParentAbort, { once: true });
+        if (timeoutMs && timeoutMs > 0) {
+          timer = setTimeout(() => {
+            timedOut = true;
+            attemptController.abort();
+          }, timeoutMs);
+        }
+        try {
+          result = await prep.resolved.adapter.run({
+            cardId: job.cardId,
+            fieldName: job.fieldName,
+            dataDir: this.store.getDataDir(),
+            prompt: prep.promptText,
+            model: prep.resolved.model,
+            effort: prep.resolved.effort,
+            sessionId: prep.sessionId,
+            resumed: prep.resumed,
+            turn: prep.turn,
+            cwd: prep.cwdOverride || job.cwd,
+            mode: prep.mode,
+            signal: attemptController.signal,
+            onSpawn: (child) => {
+              activeJob.child = child;
+            },
+            ...(prepared && prepared.pictures.length > 0
+              ? {
+                  pictures: prepared.pictures.map((p) => ({
+                    filePath: p.filePath,
+                    mimeType: p.mimeType,
+                    label: p.label,
+                  })),
+                }
+              : {}),
+            ...(prepared?.fileDir ? { fileDir: prepared.fileDir } : {}),
+            ...(prep.withholdTools.length > 0 ? { withholdTools: prep.withholdTools } : {}),
+            ...(prep.scoped ? { scoped: true } : {}),
+            ...(prep.sawCommandOutput ? { sawCommandOutput: true } : {}),
+            ...(runId ? { runId } : {}),
+            ...(this.onStream ? { onStream: (partialText: string) => this.onStream?.(job.fieldName, job.cardId, partialText) } : {}),
+            ...(this.onToolEvent ? { onToolEvent: (ev: HarnessToolEvent) => this.onToolEvent?.(job.fieldName, job.cardId, ev) } : {}),
+          });
+          if (timer) clearTimeout(timer);
+          activeJob.abortController.signal.removeEventListener("abort", onParentAbort);
+          break;
+        } catch (attemptErr) {
+          if (timer) clearTimeout(timer);
+          activeJob.abortController.signal.removeEventListener("abort", onParentAbort);
+          if (activeJob.canceled) throw attemptErr;
+          const wrappedErr = timedOut
+            ? new Error(`Timed out after ${timeoutMs}ms`)
+            : attemptErr;
+          if (retryCount < maxRetries) {
+            retryCount++;
+            continue;
+          }
+          throw wrappedErr;
+        }
+      }
 
       if (activeJob.canceled) return;
 
@@ -877,6 +915,34 @@ export class DispatchSupervisor {
         ? result.sessionId
         : prep.sessionId;
       reportedSession = finalSessionId;
+
+      if (result.blockedReason) {
+        const durationMs = result.durationMs ?? Date.now() - started;
+        await withFieldLockAsync(
+          this.store.getDataDir(),
+          job.fieldName,
+          async () => {
+            if (activeJob.canceled) return;
+            const doc = this.store.load(job.fieldName);
+            const card = doc.cards.find((c) => c.id === job.cardId);
+            if (!card || card.status === "canceled") return;
+            const p = parseCard(card.text);
+            card.meta = { ...(card.meta ?? {}), runStartedAt: null, runPid: null };
+            recordCardRun(card, p, {
+              status: "blocked_permission",
+              now: finishedAt,
+              durationMs,
+              error: result.blockedReason,
+              inputHash: computeInputHash(card.text, prep.ctxHash),
+              retryCount,
+            });
+            card.updatedAt = finishedAt;
+            this.store.save(doc, false);
+          },
+        );
+        this.notify(job.fieldName);
+        return;
+      }
 
       await withFieldLockAsync(
         this.store.getDataDir(),
@@ -1035,10 +1101,6 @@ export class DispatchSupervisor {
 
           // Read under the lock, after the harness is done: its tools' answers all came before.
           const toolsSawCommand = sawCommand();
-          card.lastOutput = chatVisibleOutput;
-          card.status = "ran";
-          card.lastError = null;
-          card.lastRunAt = finishedAt;
           card.updatedAt = finishedAt;
           // A model wrote it from this prompt, and from the earlier turns a chat or a resumed
           // session still holds: "command" once any of that came from a command.
@@ -1117,6 +1179,14 @@ export class DispatchSupervisor {
                 : {}),
             },
           };
+          recordCardRun(card, parseCard(card.text), {
+            status: "ran",
+            now: finishedAt,
+            durationMs,
+            output: chatVisibleOutput,
+            inputHash: computeInputHash(card.text, prep.ctxHash),
+            retryCount,
+          });
           if (!prep.isChat) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`);
           else if (chatTinksBlock) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, chatTinksBlock);
           this.lastFinished.set(`${job.fieldName}:${job.cardId}`, JSON.parse(JSON.stringify(card)) as Card);
@@ -1149,10 +1219,15 @@ export class DispatchSupervisor {
           const doc = this.store.load(job.fieldName);
           const card = doc.cards.find((c) => c.id === job.cardId);
           if (!card || card.status === "canceled") return;
-          card.status = "error";
-          card.lastError = msg;
+          const nowIso = new Date().toISOString();
           card.meta = { ...(card.meta ?? {}), runStartedAt: null, runPid: null };
-          card.updatedAt = new Date().toISOString();
+          recordCardRun(card, parseCard(card.text), {
+            status: "error",
+            now: nowIso,
+            durationMs: Date.now() - started,
+            error: msg,
+          });
+          card.updatedAt = nowIso;
           this.store.save(doc, false);
         },
       );

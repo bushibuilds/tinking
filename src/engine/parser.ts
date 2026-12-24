@@ -1,7 +1,6 @@
-import type { AgentCardSpec, CardKind, ParsedCard, TodoItem } from "../types.js";
+import type { AgentCardSpec, CardKind, ParsedCard, ProgramRunOptions, TodoItem } from "../types.js";
 import { harnessForWord, matchCommand } from "./commands.js";
-import { parseTriggerSpec } from "./trigger.js";
-declare const __SITE__: boolean;
+import { parseDurationMs, parseTriggerSpec } from "./trigger.js";
 
 // Harnesses that have an adapter. An @mention of one of these picks it inside a real
 // agent or chat card. Anything else (cursor, windsurf, ...) is just a word.
@@ -64,11 +63,12 @@ function parseAgentSpecAttrs(rawBracket: string): AgentCardSpec {
   // otherwise `[aaaa…]` was retried from every letter to the end, which is quadratic. (No lookbehind:
   // older Safari cannot parse one.) `rawBracket` always begins with a space or `[`.
   const attrRegex =
-    /[\s,[]([a-zA-Z_][a-zA-Z0-9_-]*)\s*[=:]\s*(?:"([^"]*)"|'([^']*)'|([^\s,\]]+))/g;
+    /[\s,[]([a-zA-Z_][a-zA-Z0-9_-]*)\s*[=:]\s*(?:"([^"]*)"|'([^']*)'|([^\s\]]+))/g;
   let m: RegExpExecArray | null;
   while ((m = attrRegex.exec(rawBracket)) !== null) {
     const key = m[1]!.toLowerCase();
-    const val = (m[2] ?? m[3] ?? m[4] ?? "").trim();
+    const rawVal = (m[2] ?? m[3] ?? m[4] ?? "").trim();
+    const val = m[4] !== undefined ? rawVal.replace(/,+$/, "") : rawVal;
     if (key && val) {
       rawAttrs[key] = val;
     }
@@ -97,6 +97,55 @@ function parseAgentSpecAttrs(rawBracket: string): AgentCardSpec {
     spec.mode = rawAttrs.mode;
   }
   return spec;
+}
+
+const RUN_OPTION_KEYS = new Set(["after", "when", "timeout", "retries", "ttl", "parent", "tags"]);
+
+function parseRunOptionsFromAttrs(rawAttrs: Record<string, string>): ProgramRunOptions | undefined {
+  const out: ProgramRunOptions = {};
+  if (rawAttrs.after) {
+    const list = rawAttrs.after
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => /^[A-Za-z0-9_.:-]{1,80}$/.test(s));
+    if (list.length > 0) out.after = [...new Set(list)];
+  }
+  if (rawAttrs.when) {
+    out.when = rawAttrs.when.trim();
+  }
+  if (rawAttrs.timeout) {
+    const ms = parseDurationMs(rawAttrs.timeout);
+    if (ms !== null) out.timeoutMs = Math.min(ms, 3_600_000);
+  }
+  if (rawAttrs.retries !== undefined) {
+    const n = Number(rawAttrs.retries);
+    if (Number.isInteger(n) && n >= 0) out.retries = Math.min(n, 5);
+  }
+  if (rawAttrs.ttl) {
+    const ms = parseDurationMs(rawAttrs.ttl);
+    if (ms !== null) out.ttlMs = ms;
+  }
+  if (rawAttrs.parent && /^[A-Za-z0-9_.:-]{1,80}$/.test(rawAttrs.parent.trim())) {
+    out.parentId = rawAttrs.parent.trim();
+  }
+  if (rawAttrs.tags) {
+    const list = rawAttrs.tags
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (list.length > 0) out.tags = [...new Set(list)];
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function parseRunOptionsFromBracket(rawBracket: string): ProgramRunOptions | undefined {
+  const spec = parseAgentSpecAttrs(rawBracket);
+  return parseRunOptionsFromAttrs(spec.rawAttrs ?? {});
+}
+
+function hasKnownRunOptionKey(rawBracket: string): boolean {
+  const spec = parseAgentSpecAttrs(rawBracket);
+  return Object.keys(spec.rawAttrs ?? {}).some((k) => RUN_OPTION_KEYS.has(k));
 }
 
 function splitAgentTurns(body: string): string[] {
@@ -292,6 +341,7 @@ function parseCardUncached(text: string): ParsedCard {
   let isActionable = false;
   let role: string | undefined;
   let agentSpec: AgentCardSpec | undefined;
+  let runOptions: ProgramRunOptions | undefined;
   let triggerSpec: ParsedCard["triggerSpec"];
   let turns: string[] | undefined;
   let body = trimmed;
@@ -338,8 +388,13 @@ function parseCardUncached(text: string): ParsedCard {
     isActionable = true;
     const parts: string[] = [];
     if (/^\/compute(?:\s|$)/i.test(firstLine)) {
-      const inlinePipeline = firstLine.replace(/^\/compute\s*/i, "").trim();
-      if (inlinePipeline) parts.push(inlinePipeline);
+      let afterCompute = firstLine.replace(/^\/compute\s*/i, "").trim();
+      const leadBracket = afterCompute.match(/^((?:\[[^\]]*\]\s*)+)(.*)$/);
+      if (leadBracket && hasKnownRunOptionKey(leadBracket[1]!)) {
+        runOptions = parseRunOptionsFromBracket(leadBracket[1]!);
+        afterCompute = (leadBracket[2] ?? "").trim();
+      }
+      if (afterCompute) parts.push(afterCompute);
       if (computeFenceMatch?.[1]) {
         parts.push(computeFenceMatch[1].trim());
       } else if (restLines) {
@@ -352,20 +407,29 @@ function parseCardUncached(text: string): ParsedCard {
   } else if (/^(?:\?|\/if)(?:\s+|$)/i.test(firstLine)) {
     kind = "condition";
     isActionable = true;
-    const exprFirst = firstLine.replace(/^(?:\?|\/if)\s*/i, "").trim();
+    let exprFirst = firstLine.replace(/^(?:\?|\/if)\s*/i, "").trim();
+    const leadBracket = exprFirst.match(/^((?:\[[^\]]*\]\s*)+)(.*)$/);
+    if (leadBracket && hasKnownRunOptionKey(leadBracket[1]!)) {
+      runOptions = parseRunOptionsFromBracket(leadBracket[1]!);
+      exprFirst = (leadBracket[2] ?? "").trim();
+    }
     body = [exprFirst, restLines].filter(Boolean).join(" ").trim();
   } else if (/^\/(?:every|trigger|cron)(?:\s|$)/i.test(firstLine)) {
     kind = "trigger";
     isActionable = true;
-    triggerSpec = __SITE__
-      ? { raw: firstLine, kind: "interval", paused: /\[[^\]]*\bpaused\b/i.test(firstLine), label: firstLine.replace(/^\/(?:every|trigger|cron)\s*/i, "").trim() || "Every" }
-      : parseTriggerSpec(firstLine);
+    triggerSpec = parseTriggerSpec(firstLine);
+    const brackets = firstLine.match(/\[[^\]]*\]/g);
+    if (brackets) runOptions = parseRunOptionsFromBracket(brackets.join(" "));
     title = triggerSpec.label;
     body = restLines;
   } else if (/^\/(?:sh|term)(?:\s|$)/i.test(firstLine)) {
     kind = "shell";
     isActionable = true;
-    const cmdFirst = firstLine.replace(/^\/(?:sh|term)(?:\s*\[[^\]]*\])*\s*/i, "").trim();
+    const shMatch = headMatch(firstLine, /^\/(?:sh|term)((?:\s*\[[^\]]*\])*)(?:\s+(.*))?$/i, 1);
+    if (shMatch?.[1]) {
+      runOptions = parseRunOptionsFromBracket(shMatch[1]);
+    }
+    const cmdFirst = shMatch ? (shMatch[2] ?? "").trim() : firstLine.replace(/^\/(?:sh|term)(?:\s*\[[^\]]*\])*\s*/i, "").trim();
     body = [cmdFirst, restLines].filter(Boolean).join("\n").trim();
   } else if (/^\/ask(?:\s|$)/i.test(firstLine)) {
     kind = "ask";
@@ -379,6 +443,7 @@ function parseCardUncached(text: string): ParsedCard {
     isActionable = true;
     if (chatMatch?.[1]) {
       agentSpec = parseAgentSpecAttrs(chatMatch[1]);
+      runOptions = parseRunOptionsFromAttrs(agentSpec.rawAttrs ?? {});
     }
     const topicTitle = (chatMatch?.[2] ?? "").trim();
     title = topicTitle ? extractTitle(topicTitle) : "Live Chat";
@@ -392,6 +457,7 @@ function parseCardUncached(text: string): ParsedCard {
       isActionable = true;
       if (roleMatch[2]) {
         agentSpec = parseAgentSpecAttrs(roleMatch[2]);
+        runOptions = parseRunOptionsFromAttrs(agentSpec.rawAttrs ?? {});
       }
       const word = roleMatch[1]!.toLowerCase();
       commandHarness = harnessForWord(word);
@@ -429,12 +495,19 @@ function parseCardUncached(text: string): ParsedCard {
     }
   }
 
+  if (runOptions?.tags?.length) {
+    for (const t of runOptions.tags) {
+      if (!tags.includes(t)) tags.push(t);
+    }
+  }
+
   return {
     kind,
     title,
     role,
     targetHarness,
     ...(agentSpec ? { agentSpec } : {}),
+    ...(runOptions ? { runOptions } : {}),
     ...(triggerSpec ? { triggerSpec } : {}),
     ...(turns ? { turns } : {}),
     body,

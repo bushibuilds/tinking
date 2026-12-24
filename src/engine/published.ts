@@ -745,6 +745,7 @@ const META_KEYS = [
   "askOptions", "selectedOption", "sourceStepId", "sourceTurn", "sourceModel", "sourcePrompt", "answerOnField", "conjure", "chatAiMode", "farLines", "attachments",
   "unfurls", "measuredH", "measuredTextHash", "measuredHasOutput", "decision", "pinned", "userResized",
   "userResizedH", "imageCardMode", "textStyle", "provenance", "deep", "collaborator", "videoAutoplay", "audioTranscript", "pdfQuote", "chatMessages",
+  "trigger", "runCount", "lastOkAt", "durationMs", "history", "inputHash", "retryCount", "expiresAt", "parentId", "tags",
 ] as const;
 
 /** What a command Tink, or a result made from one, keeps of its meta: only how it sits on the Field. */
