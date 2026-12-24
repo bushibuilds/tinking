@@ -8647,6 +8647,16 @@ function setupChrome(): void {
       rid: () => transport.engine?.rid?.() ?? "",
       // Story frames the thought (chrome.ts): where the camera is, and a move to somewhere else (at once when still).
       cam: (to?: CameraState) => (to && animateCameraTo(to, stillQuery.matches ? 1 : 240), camera),
+      doc: () => snapshot.doc,
+      focusCard: (id: string) => {
+        const c = spatialIndex.cardById.get(id);
+        if (!c) return;
+        selectOnly(id);
+        const z = Math.max(camera.zoom, 0.85);
+        animateCameraTo({ x: viewport.clientWidth / 2 - (c.x + c.w / 2) * z, y: viewport.clientHeight * 0.42 - (c.y + (c.h || 120) / 2) * z, zoom: z }, 240);
+      },
+      runCard: (id: string) => renderHandlers.onRunCard(id),
+      cancelCard: (id: string) => renderHandlers.onCancelCard(id),
     }),
   );
 }

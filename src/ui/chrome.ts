@@ -22,7 +22,16 @@ import type { LocalEngine } from "./transport.js";
 /** What the app lends this file (no import of app.ts). */
 export interface ChromeHost {
   live: { h: string; s: string };
-  info: { visibility: Visibility; role: string; me: string; public: boolean };
+  info: {
+    visibility: Visibility;
+    role: string;
+    me: string;
+    public: boolean;
+    runs?: Record<string, { s: string; name?: string; at?: number }>;
+    streams?: Record<string, string>;
+    runner?: { name?: string } | null;
+    myRunner?: { name?: string } | null;
+  };
   title: () => string;
   socialChanged?: () => void;
   toast: (m: string) => void;
@@ -41,6 +50,10 @@ export interface ChromeHost {
   rid?: () => string;
   /** The camera, and a move to another (animated, at once with reduced motion). */
   cam?: (to?: { x: number; y: number; zoom: number }) => { x: number; y: number; zoom: number };
+  doc?: () => FieldDocument;
+  focusCard?: (id: string) => void;
+  runCard?: (id: string) => void;
+  cancelCard?: (id: string) => void;
 }
 /** A Tink as the ⋯ menu has it (open collaboration's rows read its mark). */
 interface TinkRef { id: string; author?: string; meta?: { collaborator?: string } }
@@ -292,8 +305,10 @@ function drawStatus(): void {
       const text = `@${hx.live.h}'s thought · you can ${hx.info.role === "collab" ? "add Tinks" : "edit"}`;
       const note = hx.info.role === "collab" ? h("span", { class: "cs-note", role: "note", title: text, text }) : btn(text, "btn cs-note", { "aria-haspopup": "dialog", title: text });
       if (hx.info.role === "member") note.addEventListener("click", () => void openWho());
-      at.replaceChildren(note, link);
+      const act = makeStatusBtn();
+      at.replaceChildren(note, link, act);
     }
+    syncStatusBtn();
     return;
   }
   at.querySelector(".cs-note")?.parentElement?.replaceChildren();
@@ -301,14 +316,17 @@ function drawStatus(): void {
   const owner = hx.info.role === "owner";
   let chip = at.querySelector<HTMLButtonElement>(".cs-chip");
   let link = at.querySelector<HTMLButtonElement>(".cs-link");
-  if (!chip || !link) {
+  let act = at.querySelector<HTMLButtonElement>(".cs-act");
+  if (!chip || !link || !act) {
     chip = btn("", "btn cs-chip", { "aria-haspopup": "dialog" });
     chip.addEventListener("click", openShare);
     link = btn("", "btn cs-link", { "aria-label": "Copy link", title: "Copy link" });
     link.append(svg(ICON.link));
     link.addEventListener("click", copyLink);
-    at.replaceChildren(chip, link);
+    act = makeStatusBtn();
+    at.replaceChildren(chip, link, act);
   }
+  syncStatusBtn();
   if (chip.dataset.vis !== v) {
     chip.dataset.vis = v;
     chip.replaceChildren(svg(ICON[v]), h("span", { text: VIS_WORD[v] }));
@@ -772,6 +790,41 @@ dialog.chrome-dialog{max-width:min(480px,calc(100vw - 24px));max-height:calc(100
 .chrome-small{margin:0}
 .cs-note{display:inline-flex;align-items:center;min-height:34px;padding:4px 12px;border-radius:999px;border:1px solid var(--chrome-border);background:var(--chrome-bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font:600 12px/1.25 var(--font-mono);color:var(--ink);max-width:min(56vw,340px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 button.cs-note{cursor:pointer}
+.cs-act{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:4px 11px;border-radius:999px;border:1px solid var(--chrome-border);background:var(--chrome-bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font:600 12px/1.2 var(--font-mono);color:var(--ink);cursor:pointer;white-space:nowrap}
+.cs-act:hover{background:var(--chrome-hover)}
+.cs-act-dot{width:7px;height:7px;border-radius:50%;background:var(--ink-soft);flex-shrink:0}
+.cs-act.is-running .cs-act-dot{background:var(--accent,#3b82f6);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#3b82f6) 25%,transparent);animation:cs-pulse 1.3s ease-in-out infinite}
+.cs-act.is-error .cs-act-dot{background:var(--danger,#ef4444)}
+@keyframes cs-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.cs-drawer-bg{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.28);display:flex;justify-content:flex-end}
+.cs-drawer{width:min(410px,100vw);height:100%;display:flex;flex-direction:column;background:var(--bg-elevated,var(--chrome-bg));color:var(--ink);border-left:1px solid var(--chrome-border);box-shadow:-12px 0 36px rgba(0,0,0,.24);font-family:var(--font-sans)}
+.cs-dr-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 16px 10px;border-bottom:1px solid var(--chrome-border)}
+.cs-dr-title{font:700 14px/1.2 var(--font-sans);margin:0}
+.cs-dr-comp{font:500 11px/1.2 var(--font-mono);color:var(--ink-soft);display:inline-flex;align-items:center;gap:5px}
+.cs-dr-comp i{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--ink-soft)}
+.cs-dr-comp.on i{background:var(--success,#22c55e)}
+.cs-dr-tabs{display:flex;gap:4px;padding:8px 16px;border-bottom:1px solid var(--chrome-border)}
+.cs-dr-tab{flex:1;padding:6px 10px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--ink-soft);font:600 12px/1.2 var(--font-mono);cursor:pointer}
+.cs-dr-tab.active{background:var(--chrome-hover);border-color:var(--chrome-border);color:var(--ink)}
+.cs-dr-body{flex:1;overflow:auto;padding:12px 16px 24px;display:flex;flex-direction:column;gap:14px}
+.cs-kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.cs-kpi{padding:8px 6px;border-radius:10px;border:1px solid var(--chrome-border);background:var(--bg-subtle,transparent);text-align:center}
+.cs-kpi b{display:block;font:700 16px/1.15 var(--font-mono)}
+.cs-kpi span{font:500 10px/1.2 var(--font-mono);color:var(--ink-soft);text-transform:uppercase;letter-spacing:.03em}
+.cs-sec-h{font:700 11px/1.2 var(--font-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--ink-soft);margin:2px 0 6px}
+.cs-item{padding:10px 11px;border-radius:10px;border:1px solid var(--chrome-border);background:var(--bg-subtle,transparent);display:flex;flex-direction:column;gap:5px;margin-bottom:7px}
+.cs-item.is-err{border-color:color-mix(in srgb,var(--danger,#ef4444) 45%,transparent)}
+.cs-item.is-run{border-color:color-mix(in srgb,var(--accent,#3b82f6) 50%,transparent)}
+.cs-item-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cs-item-name{font:650 12.5px/1.3 var(--font-sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.cs-item-meta{font:500 11px/1.3 var(--font-mono);color:var(--ink-soft);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cs-item-snip{font:400 11.5px/1.4 var(--font-mono);color:var(--ink-soft);white-space:pre-wrap;word-break:break-word;max-height:54px;overflow:hidden}
+.cs-item-err{font:500 11.5px/1.4 var(--font-mono);color:var(--danger,#ef4444);word-break:break-word}
+.cs-item-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
+.cs-mini-btn{padding:3px 9px;border-radius:7px;border:1px solid var(--chrome-border);background:transparent;color:var(--ink);font:600 11px/1.3 var(--font-mono);cursor:pointer}
+.cs-mini-btn:hover{background:var(--chrome-hover)}
+.cs-mini-btn.danger{color:var(--danger,#ef4444);border-color:color-mix(in srgb,var(--danger,#ef4444) 45%,transparent)}
+.cs-mini-btn.primary{background:var(--ink);color:var(--void,#fff);border-color:var(--ink)}
 @media (max-width:719px){.cs-note{min-height:40px;padding:3px 10px;letter-spacing:-.2px;font-size:11px;max-width:calc(100vw - 132px);min-width:0;display:block;line-height:32px}#cloud-status:has(.cs-note){flex-shrink:1;min-width:0}#cloud-status .cs-note + .cs-link{display:none}html:has(#cloud-status .cs-note) #btn-field{display:none}}
 .chrome-collab{display:flex;flex-direction:column;gap:8px}
 .chrome-talk-b{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -1807,6 +1860,332 @@ body.fs .chat-icon-btn{width:34px;height:34px;font-size:15px}
 }`;
   style.textContent = (CSS + FS_CHAT_CSS).replace(/\n/g, "");
   document.head.append(style);
+// ---- Field Status & History slideout drawer ----
+let statusDrawerBg: HTMLElement | null = null;
+let statusDrawerTab: "status" | "history" = "status";
+let statusDrawerTimer: number | null = null;
+let statusHistoryCache: { chapters: Array<{ n: number; who?: string; ai?: string; what?: string; at?: number }>; canRestore?: boolean; canFork?: boolean; line?: string } | null = null;
+
+function relAgo(ms?: number | string | null): string {
+  const t = typeof ms === "number" ? ms : typeof ms === "string" ? Date.parse(ms) : NaN;
+  if (!Number.isFinite(t)) return "";
+  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const hr = Math.floor(m / 60);
+  if (hr < 24) return `${hr}h ago`;
+  return `${Math.floor(hr / 24)}d ago`;
+}
+
+function cardLabel(c: { text: string; id: string }): string {
+  const first = (c.text || "").trim().split("\n")[0]?.trim() || c.id;
+  return first.replace(/^#+\s*/, "").slice(0, 68);
+}
+
+function computeStatusCounts(): { running: number; errors: number; scheduled: number; ran: number } {
+  const hx = host;
+  const doc = hx?.doc?.();
+  const runs = hx?.info.runs ?? {};
+  let running = 0, errors = 0, scheduled = 0, ran = 0;
+  for (const c of doc?.cards ?? []) {
+    const lr = runs[c.id];
+    const isRun = c.status === "running" || c.status === "queued" || Boolean(lr && (lr.s === "running" || lr.s === "asked" || lr.s === "waiting"));
+    const isTrig = /^\s*\/(?:every|trigger|cron)(?:\s|$)/i.test(c.text);
+    if (isRun) running++;
+    if (c.status === "error" || c.status === "blocked_permission" || c.status === "blocked_trust") errors++;
+    if (isTrig) scheduled++;
+    if (c.status === "ran" || c.lastRunAt) ran++;
+  }
+  return { running, errors, scheduled, ran };
+}
+
+function makeStatusBtn(): HTMLButtonElement {
+  const b = btn("", "btn cs-act", { "aria-haspopup": "dialog", title: "Field Status & History" });
+  b.addEventListener("click", () => openStatusDrawer("status"));
+  return b;
+}
+
+function syncStatusBtn(): void {
+  const b = host?.status.querySelector<HTMLButtonElement>(".cs-act");
+  if (!b) return;
+  const { running, errors } = computeStatusCounts();
+  b.classList.toggle("is-running", running > 0);
+  b.classList.toggle("is-error", running === 0 && errors > 0);
+  const label = running > 0 ? `${running} running` : errors > 0 ? `${errors} err` : "Status";
+  b.replaceChildren(h("span", { class: "cs-act-dot" }), h("span", { text: label }));
+  if (statusDrawerBg && statusDrawerTab === "status") renderStatusTabBody();
+}
+
+function closeStatusDrawer(): void {
+  if (statusDrawerTimer !== null) { window.clearInterval(statusDrawerTimer); statusDrawerTimer = null; }
+  statusDrawerBg?.remove();
+  statusDrawerBg = null;
+}
+
+function renderStatusTabBody(): void {
+  const body = statusDrawerBg?.querySelector<HTMLElement>(".cs-dr-body");
+  const hx = host;
+  if (!body || !hx) return;
+  const doc = hx.doc?.();
+  const runs = hx.info.runs ?? {};
+  const streams = hx.info.streams ?? {};
+  const cards = doc?.cards ?? [];
+  const counts = computeStatusCounts();
+
+  const runningCards = cards.filter((c) => {
+    const lr = runs[c.id];
+    return c.status === "running" || c.status === "queued" || Boolean(lr && (lr.s === "running" || lr.s === "asked" || lr.s === "waiting"));
+  });
+  const errorCards = cards.filter((c) => c.status === "error" || c.status === "blocked_permission" || c.status === "blocked_trust");
+  const trigCards = cards.filter((c) => /^\s*\/(?:every|trigger|cron)(?:\s|$)/i.test(c.text));
+  const recentCards = cards
+    .filter((c) => c.status === "ran" || c.lastRunAt)
+    .sort((a, b) => Date.parse(b.lastRunAt || b.updatedAt || "") - Date.parse(a.lastRunAt || a.updatedAt || ""))
+    .slice(0, 18);
+
+  const kpis = h("div", { class: "cs-kpi-grid" },
+    h("div", { class: "cs-kpi" }, h("b", { text: String(counts.running) }), h("span", { text: "Running" })),
+    h("div", { class: "cs-kpi" }, h("b", { text: String(counts.errors) }), h("span", { text: "Errors" })),
+    h("div", { class: "cs-kpi" }, h("b", { text: String(counts.scheduled) }), h("span", { text: "Scheduled" })),
+    h("div", { class: "cs-kpi" }, h("b", { text: String(counts.ran) }), h("span", { text: "Ran" })),
+  );
+
+  const frag = document.createDocumentFragment();
+  frag.append(kpis);
+
+  const makeCardItem = (c: FieldDocument["cards"][number], mode: "run" | "err" | "trig" | "ran") => {
+    const item = h("div", { class: `cs-item${mode === "err" ? " is-err" : mode === "run" ? " is-run" : ""}` });
+    const lr = runs[c.id];
+    const model = c.meta?.receipt?.model || c.meta?.sourceModel || "";
+    const dur = c.meta?.receipt?.durationMs ? `${(c.meta.receipt.durationMs / 1000).toFixed(1)}s` : "";
+    const statusText = mode === "run"
+      ? (lr?.s === "waiting" ? "waiting for yes" : lr?.s === "asked" ? "queued" : "running")
+      : mode === "trig"
+        ? (/\[[^\]]*\bpaused\b[^\]]*\]/i.test(c.text.split("\n")[0] || "") ? "paused" : "active")
+        : (c.status || "ran");
+    item.append(
+      h("div", { class: "cs-item-top" },
+        h("span", { class: "cs-item-name", title: cardLabel(c), text: cardLabel(c) }),
+        h("span", { class: "cs-item-meta", text: statusText }),
+      ),
+      h("div", { class: "cs-item-meta", text: [model, dur, c.lastRunAt ? relAgo(c.lastRunAt) : "", c.meta?.runCount ? `${c.meta.runCount}×` : ""].filter(Boolean).join(" · ") }),
+    );
+    if (mode === "run" && streams[c.id]) {
+      item.append(h("div", { class: "cs-item-snip", text: streams[c.id]!.trim().slice(-200) }));
+    } else if (mode === "err" && c.lastError) {
+      item.append(h("div", { class: "cs-item-err", text: c.lastError.slice(0, 220) }));
+    } else if (mode === "trig" && c.meta?.trigger?.nextFireAt) {
+      item.append(h("div", { class: "cs-item-meta", text: `Next: ${new Date(c.meta.trigger.nextFireAt).toLocaleTimeString()}` }));
+    } else if (mode === "ran" && typeof c.lastOutput === "string" && c.lastOutput.trim()) {
+      item.append(h("div", { class: "cs-item-snip", text: c.lastOutput.trim().slice(0, 140) }));
+    }
+    const acts = h("div", { class: "cs-item-acts" });
+    const jump = h("button", { type: "button", class: "cs-mini-btn", text: "Jump" });
+    jump.addEventListener("click", () => { hx.focusCard?.(c.id); if (window.innerWidth < 720) closeStatusDrawer(); });
+    acts.append(jump);
+    if (mode === "run" && hx.cancelCard) {
+      const stop = h("button", { type: "button", class: "cs-mini-btn danger", text: "Stop" });
+      stop.addEventListener("click", () => hx.cancelCard?.(c.id));
+      acts.append(stop);
+    } else if (hx.runCard && hx.info.role === "owner") {
+      const runBtn = h("button", { type: "button", class: "cs-mini-btn", text: mode === "trig" ? "Fire now" : "Re-run" });
+      runBtn.addEventListener("click", () => hx.runCard?.(c.id));
+      acts.append(runBtn);
+    }
+    item.append(acts);
+    return item;
+  };
+
+  if (runningCards.length) {
+    const sec = h("div", {}, h("div", { class: "cs-sec-h", text: `Running now (${runningCards.length})` }));
+    for (const c of runningCards) sec.append(makeCardItem(c, "run"));
+    frag.append(sec);
+  }
+  if (errorCards.length) {
+    const sec = h("div", {}, h("div", { class: "cs-sec-h", text: `Errors & blocked (${errorCards.length})` }));
+    for (const c of errorCards) sec.append(makeCardItem(c, "err"));
+    frag.append(sec);
+  }
+  if (trigCards.length) {
+    const sec = h("div", {}, h("div", { class: "cs-sec-h", text: `Scheduled /every (${trigCards.length})` }));
+    for (const c of trigCards) sec.append(makeCardItem(c, "trig"));
+    frag.append(sec);
+  }
+  if (recentCards.length) {
+    const sec = h("div", {}, h("div", { class: "cs-sec-h", text: `Recent runs (${recentCards.length})` }));
+    for (const c of recentCards) sec.append(makeCardItem(c, "ran"));
+    frag.append(sec);
+  }
+  if (!runningCards.length && !errorCards.length && !trigCards.length && !recentCards.length) {
+    frag.append(h("p", { class: "chrome-small", text: "No runs recorded on this Field yet. Run an /ai, /chat, /sh, or /every Tink to see live status here." }));
+  }
+  body.replaceChildren(frag);
+}
+
+async function renderHistoryTabBody(force = false): Promise<void> {
+  const body = statusDrawerBg?.querySelector<HTMLElement>(".cs-dr-body");
+  const hx = host;
+  if (!body || !hx) return;
+  const base = `/api/live/${encodeURIComponent(hx.live.h)}/${encodeURIComponent(hx.live.s)}/story`;
+  if (!statusHistoryCache || force) {
+    body.replaceChildren(h("p", { class: "chrome-small", text: "Loading history…" }));
+    try {
+      const r = await fetch(`${base}?limit=40`, { credentials: "same-origin" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      statusHistoryCache = await r.json();
+    } catch {
+      body.replaceChildren(h("p", { class: "chrome-small", text: "Could not load History right now." }));
+      return;
+    }
+  }
+  const data = statusHistoryCache!;
+  const frag = document.createDocumentFragment();
+  const topActs = h("div", { class: "cs-item-acts" });
+  const refBtn = h("button", { type: "button", class: "cs-mini-btn", text: "Refresh" });
+  refBtn.addEventListener("click", () => void renderHistoryTabBody(true));
+  const scrubBtn = h("button", { type: "button", class: "cs-mini-btn primary", text: "Open visual timeline" });
+  scrubBtn.addEventListener("click", () => {
+    closeStatusDrawer();
+    void script("/assets/story.js").then(() => {
+      wireStory(hx);
+      storyApi()?.open({ handle: hx.live.h, field: hx.live.s, rid: hx.rid, onUndo: hx.undo });
+    }, () => hx.toast("History needs a connection."));
+  });
+  topActs.append(scrubBtn, refBtn);
+  frag.append(topActs);
+  if (data.line) frag.append(h("p", { class: "chrome-small", text: data.line }));
+
+  const list = [...(data.chapters || [])].reverse();
+  if (!list.length) {
+    frag.append(h("p", { class: "chrome-small", text: "No checkpoints yet." }));
+  }
+  for (const ch of list) {
+    const item = h("div", { class: "cs-item" });
+    const who = ch.ai ? `${ch.ai}${ch.who ? ` for @${ch.who}` : ""}` : ch.who ? `@${ch.who}` : "Unknown";
+    item.append(
+      h("div", { class: "cs-item-top" },
+        h("span", { class: "cs-item-name", text: ch.what || `Checkpoint #${ch.n}` }),
+        h("span", { class: "cs-item-meta", text: relAgo(ch.at) }),
+      ),
+      h("div", { class: "cs-item-meta", text: `${who} · #${ch.n}` }),
+    );
+    const acts = h("div", { class: "cs-item-acts" });
+    const prevBtn = h("button", { type: "button", class: "cs-mini-btn", text: "Preview" });
+    prevBtn.addEventListener("click", () => {
+      closeStatusDrawer();
+      void script("/assets/story.js").then(() => {
+        wireStory(hx);
+        storyApi()?.open({ handle: hx.live.h, field: hx.live.s, rid: hx.rid, onUndo: hx.undo });
+        setTimeout(() => (window as unknown as { TinkingStory?: { go?: (n: number) => void } }).TinkingStory?.go?.(ch.n), 350);
+      });
+    });
+    acts.append(prevBtn);
+
+    if (data.canRestore) {
+      const restBtn = h("button", { type: "button", class: "cs-mini-btn danger", text: "Restore" });
+      let armed = false;
+      restBtn.addEventListener("click", async () => {
+        if (!armed) { armed = true; restBtn.textContent = "Confirm restore"; return; }
+        restBtn.disabled = true;
+        restBtn.textContent = "Restoring…";
+        try {
+          const res = await fetch(`${base}/${ch.n}/restore`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ rid: hx.rid?.() || "" }),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          hx.toast(`Restored to checkpoint #${ch.n} (Undo available).`);
+          void renderHistoryTabBody(true);
+        } catch {
+          hx.toast("Could not restore checkpoint.");
+          restBtn.disabled = false;
+          restBtn.textContent = "Restore";
+          armed = false;
+        }
+      });
+      acts.append(restBtn);
+    }
+
+    if (data.canFork) {
+      const forkBtn = h("button", { type: "button", class: "cs-mini-btn", text: "Fork" });
+      forkBtn.addEventListener("click", async () => {
+        forkBtn.disabled = true;
+        forkBtn.textContent = "Forking…";
+        try {
+          const res = await fetch(`${base}/${ch.n}/fork`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: "{}",
+          });
+          const out = await res.json().catch(() => null) as { url?: string } | null;
+          if (!res.ok || !out?.url) throw new Error("Fork failed");
+          hx.toast("Forked a new personal copy.");
+          window.open(out.url, "_blank", "noopener");
+        } catch {
+          hx.toast("Could not fork checkpoint.");
+        } finally {
+          forkBtn.disabled = false;
+          forkBtn.textContent = "Fork";
+        }
+      });
+      acts.append(forkBtn);
+    }
+    item.append(acts);
+    frag.append(item);
+  }
+  body.replaceChildren(frag);
+}
+
+function openStatusDrawer(tab: "status" | "history" = "status"): void {
+  const hx = host;
+  if (!hx) return;
+  statusDrawerTab = tab;
+  if (!statusDrawerBg) {
+    const bg = h("div", { class: "cs-drawer-bg" });
+    const drawer = h("aside", { class: "cs-drawer", role: "dialog", "aria-label": "Field Status and History" });
+    const runnerObj = hx.info.role === "member" ? (hx.info.myRunner || hx.info.runner) : hx.info.runner;
+    const comp = h("span", { class: `cs-dr-comp${runnerObj ? " on" : ""}` }, h("i"), h("span", { text: runnerObj?.name || "Computer offline" }));
+    const closeBtn = btn("✕", "btn", { "aria-label": "Close status drawer" });
+    closeBtn.addEventListener("click", closeStatusDrawer);
+    const head = h("div", { class: "cs-dr-head" }, h("div", {}, h("h2", { class: "cs-dr-title", text: "Field Status" }), comp), closeBtn);
+
+    const tStatus = h("button", { type: "button", class: "cs-dr-tab", text: "Status" });
+    const tHist = h("button", { type: "button", class: "cs-dr-tab", text: "History" });
+    const setTab = (next: "status" | "history") => {
+      statusDrawerTab = next;
+      tStatus.classList.toggle("active", next === "status");
+      tHist.classList.toggle("active", next === "history");
+      if (next === "status") renderStatusTabBody();
+      else void renderHistoryTabBody(true);
+    };
+    tStatus.addEventListener("click", () => setTab("status"));
+    tHist.addEventListener("click", () => setTab("history"));
+    const tabs = h("div", { class: "cs-dr-tabs" }, tStatus, tHist);
+    const body = h("div", { class: "cs-dr-body" });
+    drawer.append(head, tabs, body);
+    bg.append(drawer);
+    bg.addEventListener("click", (e) => { if (e.target === bg) closeStatusDrawer(); });
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && statusDrawerBg) { e.stopPropagation(); closeStatusDrawer(); window.removeEventListener("keydown", onKey, true); } };
+    window.addEventListener("keydown", onKey, true);
+    document.body.append(bg);
+    statusDrawerBg = bg;
+    statusDrawerTimer = window.setInterval(() => {
+      syncStatusBtn();
+    }, 1500);
+    setTab(tab);
+  } else {
+    const tabs = statusDrawerBg.querySelectorAll<HTMLButtonElement>(".cs-dr-tab");
+    tabs[0]?.classList.toggle("active", tab === "status");
+    tabs[1]?.classList.toggle("active", tab === "history");
+    if (tab === "status") renderStatusTabBody();
+    else void renderHistoryTabBody(true);
+  }
+}
+
   window.__tinkingChrome = {
     setup(x) {
       host = x;

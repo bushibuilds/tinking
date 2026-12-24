@@ -35486,6 +35486,33 @@ ${prepared.section}`;
               }
               const keptNodes = /* @__PURE__ */ new Set([...doc.cards.map((c) => c.id), ...doc.boxes.map((b) => b.id)]);
               doc.wires = doc.wires.filter((w2) => !delWires.has(w2.id) && keptNodes.has(w2.fromId) && keptNodes.has(w2.toId));
+              for (const b of doc.boxes) {
+                if (b.locked) continue;
+                const members = doc.cards.filter((c) => c.boxId === b.id && !c.locked);
+                if (members.length === 0) continue;
+                const cols = members.length >= 4 ? 2 : 1;
+                const padX = 28, padTop = 52, padBot = 28, gapX = 28, gapY = 28;
+                let cx = b.x + padX, cy = b.y + padTop, rowH = 0, col = 0, maxR = b.x + 280, maxB = b.y + 140;
+                for (const m2 of members) {
+                  const mw = m2.w || 260;
+                  const mh = m2.h || 140;
+                  if (col >= cols) {
+                    cx = b.x + padX;
+                    cy += rowH + gapY;
+                    rowH = 0;
+                    col = 0;
+                  }
+                  m2.x = Math.round(cx);
+                  m2.y = Math.round(cy);
+                  cx += mw + gapX;
+                  rowH = Math.max(rowH, mh);
+                  maxR = Math.max(maxR, m2.x + mw + padX);
+                  maxB = Math.max(maxB, m2.y + mh + padBot);
+                  col++;
+                }
+                b.w = Math.round(maxR - b.x);
+                b.h = Math.round(maxB - b.y);
+              }
               if (fops.tidy === true || fops.tidy === "relayout") wantTidy = "relayout";
               else if (fops.tidy === "deoverlap") wantTidy = "deoverlap";
             } catch {
