@@ -217,6 +217,10 @@ export interface AgentCardSpec {
   model?: string;
   effort?: string;
   sessionMode?: "resume" | "fresh";
+  /** Optional local project directory (`[cwd=~/Developer/my-app]`) for trusted local coding sessions. */
+  cwd?: string;
+  /** Optional Antigravity execution mode (`plan` | `accept-edits` | `auto`); untrusted runs always force `plan`. */
+  mode?: "plan" | "accept-edits" | "auto";
   rawAttrs?: Record<string, string>;
 }
 

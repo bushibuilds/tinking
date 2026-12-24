@@ -20044,6 +20044,11 @@ function parseAgentSpecAttrs(rawBracket) {
   } else if (rawAttrs.sessionmode === "resume" || rawAttrs.sessionmode === "fresh") {
     spec.sessionMode = rawAttrs.sessionmode;
   }
+  const rawCwd = rawAttrs.cwd || rawAttrs.dir || rawAttrs.repo;
+  if (rawCwd) spec.cwd = rawCwd;
+  if (rawAttrs.mode === "plan" || rawAttrs.mode === "accept-edits" || rawAttrs.mode === "auto") {
+    spec.mode = rawAttrs.mode;
+  }
   return spec;
 }
 function splitAgentTurns(body) {
@@ -23322,6 +23327,24 @@ function resolveRunEffort(entry, fieldDefaults, spec) {
 }
 
 // src/engine/harnesses.ts
+function resolveSafeWorkspaceCwd(rawCwd) {
+  if (false) return null;
+  const trimmed = String(rawCwd ?? "").trim();
+  if (!trimmed || /[\x00-\x1f]/.test(trimmed)) return null;
+  const home = env.HOME ?? env.USERPROFILE ?? "";
+  if (!home) return null;
+  const homeAbs = path.resolve(home);
+  const expanded = trimmed === "~" ? homeAbs : trimmed.startsWith("~/") || trimmed.startsWith("~\\") ? path.join(homeAbs, trimmed.slice(2)) : trimmed;
+  const resolved = path.resolve(expanded);
+  const rel = path.relative(homeAbs, resolved);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
+  try {
+    if (fs.statSync(resolved).isDirectory()) return resolved;
+  } catch {
+    return null;
+  }
+  return null;
+}
 function buildClaudeInvocation(params) {
   if (params.sessionId && !isSafeSessionId(params.sessionId)) {
     throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
@@ -23839,6 +23862,8 @@ function createBuiltinAdapters() {
       }
       if (params.withholdTools?.length) {
         args.push("--mode", "plan");
+      } else {
+        args.push("--mode", params.mode ?? "accept-edits");
       }
       if (params.sessionId && !isSafeSessionId(params.sessionId)) {
         throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
@@ -23847,8 +23872,8 @@ function createBuiltinAdapters() {
         args.push("--conversation", params.sessionId);
       }
       let promptToSend = params.prompt;
-      if (params.media?.pictures?.length) {
-        const picLines = params.media.pictures.map((p) => `- ${p.label || p.filePath}: ${p.filePath}`).join("\n");
+      if (params.pictures?.length) {
+        const picLines = params.pictures.map((p) => `- ${p.label || p.filePath}: ${p.filePath}`).join("\n");
         promptToSend += `
 
 ## Local Image Files (inspect with view_file if relevant)
@@ -33868,7 +33893,9 @@ ${prepared.section}`;
           ) === "command" || LOCAL_MACHINE && sessionSawCommand(this.store.getDataDir(), sessionId),
           scoped: subgraph.scope ? subgraph.scope.mode !== "field" : false,
           sawCount: subgraph.sawCount ?? 0,
-          sawTruncated: subgraph.sawTruncated ?? false
+          sawTruncated: subgraph.sawTruncated ?? false,
+          cwdOverride: untrustedReasons.length === 0 && parsed.agentSpec?.cwd ? resolveSafeWorkspaceCwd(parsed.agentSpec.cwd) : null,
+          mode: untrustedReasons.length > 0 ? "plan" : parsed.agentSpec?.mode
         };
       }
     );
@@ -33914,7 +33941,8 @@ ${prepared.section}`;
         sessionId: prep.sessionId,
         resumed: prep.resumed,
         turn: prep.turn,
-        cwd: job.cwd,
+        cwd: prep.cwdOverride || job.cwd,
+        mode: prep.mode,
         signal: activeJob.abortController.signal,
         onSpawn: (child) => {
           activeJob.child = child;
@@ -48454,12 +48482,13 @@ ${cleanText.trim()}
   }
   const store = new FieldStore(storeDir);
   const before = store.load(field);
+  const workCwd = !fenced && parsed.agentSpec?.cwd ? resolveSafeWorkspaceCwd(parsed.agentSpec.cwd) ?? cwd2 : cwd2;
   const sup = new DispatchSupervisor(store, {
-    defaultCwd: cwd2,
+    defaultCwd: workCwd,
     deferExternalFields: true,
     ...onStream ? { onStream: (_f, _id, partial2) => onStream(partial2) } : {}
   });
-  await sup.enqueue(field, tinkId, { origin: "manual", cwd: cwd2 });
+  await sup.enqueue(field, tinkId, { origin: "manual", cwd: workCwd });
   await sup.waitForIdle(field);
   const after = store.loadReadOnly(field);
   const done = after.cards.find((c) => c.id === tinkId) ?? sup.lastFinished.get(`${field}:${tinkId}`) ?? card;

@@ -11,7 +11,7 @@ import type {
   FieldDocument,
   TriggerOrigin,
 } from "../types.js";
-import { isSafeSessionId, resolveAgentConfig } from "./harnesses.js";
+import { isSafeSessionId, resolveAgentConfig, resolveSafeWorkspaceCwd } from "./harnesses.js";
 import { computeCardTrust, computeWireTrust, sha256 } from "./hash.js";
 import { parseCard } from "./parser.js";
 import { originOf } from "./published.js";
@@ -761,6 +761,8 @@ export class DispatchSupervisor {
           scoped: subgraph.scope ? subgraph.scope.mode !== "field" : false,
           sawCount: subgraph.sawCount ?? 0,
           sawTruncated: subgraph.sawTruncated ?? false,
+          cwdOverride: untrustedReasons.length === 0 && parsed.agentSpec?.cwd ? resolveSafeWorkspaceCwd(parsed.agentSpec.cwd) : null,
+          mode: untrustedReasons.length > 0 ? ("plan" as const) : parsed.agentSpec?.mode,
         };
       },
     );
@@ -819,7 +821,8 @@ export class DispatchSupervisor {
         sessionId: prep.sessionId,
         resumed: prep.resumed,
         turn: prep.turn,
-        cwd: job.cwd,
+        cwd: prep.cwdOverride || job.cwd,
+        mode: prep.mode,
         signal: activeJob.abortController.signal,
         onSpawn: (child) => {
           activeJob.child = child;

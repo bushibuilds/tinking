@@ -37,7 +37,7 @@ import { parseCard } from "../engine/parser.js";
 import { safeDrawing } from "../engine/answer.js";
 import { sha256 } from "../engine/hash.js";
 import { decideRun, FIELD_ID_RE, fieldKey, RUNNER_HARNESSES, shellInputOf, textBase, trustShown, type RunnerKind, type RunnerPendingInfo, type RunnerTrust, type RunnerYesList } from "../engine/runner-gate.js";
-import { getHarnessAdapter, getHarnessCatalog } from "../engine/harnesses.js";
+import { getHarnessAdapter, getHarnessCatalog, resolveSafeWorkspaceCwd } from "../engine/harnesses.js";
 import { HIDDEN_LINE, hasHiddenChars, visibleText } from "../engine/visible.js";
 import type { Card, FieldDocument } from "../types.js";
 import { cloudJson, loginWithPassword, readCloud } from "./cloud.js";
@@ -674,12 +674,13 @@ export async function runTink(
   }
   const store = new FieldStore(storeDir);
   const before = store.load(field);
+  const workCwd = !fenced && parsed.agentSpec?.cwd ? resolveSafeWorkspaceCwd(parsed.agentSpec.cwd) ?? cwd : cwd;
   const sup = new DispatchSupervisor(store, {
-    defaultCwd: cwd,
+    defaultCwd: workCwd,
     deferExternalFields: true,
     ...(onStream ? { onStream: (_f, _id, partial) => onStream(partial) } : {}),
   });
-  await sup.enqueue(field, tinkId, { origin: "manual", cwd });
+  await sup.enqueue(field, tinkId, { origin: "manual", cwd: workCwd });
   await sup.waitForIdle(field);
   const after = store.loadReadOnly(field);
   const done = after.cards.find((c) => c.id === tinkId) ?? sup.lastFinished.get(`${field}:${tinkId}`) ?? card;

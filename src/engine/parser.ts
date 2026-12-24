@@ -89,6 +89,11 @@ function parseAgentSpecAttrs(rawBracket: string): AgentCardSpec {
   } else if (rawAttrs.sessionmode === "resume" || rawAttrs.sessionmode === "fresh") {
     spec.sessionMode = rawAttrs.sessionmode;
   }
+  const rawCwd = rawAttrs.cwd || rawAttrs.dir || rawAttrs.repo;
+  if (rawCwd) spec.cwd = rawCwd;
+  if (rawAttrs.mode === "plan" || rawAttrs.mode === "accept-edits" || rawAttrs.mode === "auto") {
+    spec.mode = rawAttrs.mode;
+  }
   return spec;
 }
 

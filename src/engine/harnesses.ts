@@ -51,6 +51,33 @@ export interface HarnessRunParams {
   runId?: string;
   /** Optional callback invoked with partial output text while a streaming harness generates tokens. */
   onStream?: (partialText: string) => void;
+  /** Optional Antigravity execution mode (`plan` | `accept-edits` | `auto`); untrusted runs always force `plan`. */
+  mode?: "plan" | "accept-edits" | "auto";
+}
+
+/**
+ * Resolves a user-supplied `[cwd=...]` path safely inside the current user's `$HOME` directory.
+ * Returns null if the path is invalid, outside `$HOME`, or does not exist as a directory.
+ */
+export function resolveSafeWorkspaceCwd(rawCwd: string): string | null {
+  if (__SITE__) return null;
+  const trimmed = String(rawCwd ?? "").trim();
+  if (!trimmed || /[\x00-\x1f]/.test(trimmed)) return null;
+  const home = hostEnv.HOME ?? hostEnv.USERPROFILE ?? "";
+  if (!home) return null;
+  const homeAbs = path.resolve(home);
+  const expanded = trimmed === "~" ? homeAbs : trimmed.startsWith("~/") || trimmed.startsWith("~\\")
+    ? path.join(homeAbs, trimmed.slice(2))
+    : trimmed;
+  const resolved = path.resolve(expanded);
+  const rel = path.relative(homeAbs, resolved);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
+  try {
+    if (fs.statSync(resolved).isDirectory()) return resolved;
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 export interface HarnessRunResult {
@@ -711,6 +738,8 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       }
       if (params.withholdTools?.length) {
         args.push("--mode", "plan");
+      } else {
+        args.push("--mode", params.mode ?? "accept-edits");
       }
       if (params.sessionId && !isSafeSessionId(params.sessionId)) {
         throw new Error(`Invalid sessionId format: '${params.sessionId}'`);
@@ -719,8 +748,8 @@ function createBuiltinAdapters(): HarnessAdapter[] {
         args.push("--conversation", params.sessionId);
       }
       let promptToSend = params.prompt;
-      if (params.media?.pictures?.length) {
-        const picLines = params.media.pictures
+      if (params.pictures?.length) {
+        const picLines = params.pictures
           .map((p) => `- ${p.label || p.filePath}: ${p.filePath}`)
           .join("\n");
         promptToSend += `\n\n## Local Image Files (inspect with view_file if relevant)\n${picLines}`;
