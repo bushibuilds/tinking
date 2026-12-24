@@ -595,8 +595,9 @@ export class DispatchSupervisor {
             `You have live access to this Tinking Field (field: "${job.fieldName}") via the tinking MCP tools ` +
             `(\`field_read\`, \`field_batch\`, \`field_put_box\`, \`field_put_card\`, \`field_wire\`, \`field_add_link\`, \`field_tidy\`). ` +
             `Whenever the person asks you to add, map, build, arrange, clean up, organize, wire, or attach items or images on the Field, ` +
-            `actually do it directly on field "${job.fieldName}" using those tools (group related cards in Boxes, move/re-box existing cards, delete duplicate/clutter cards with \`field_batch\` \`deleteCardIds\`/\`deleteBoxIds\`, use \`field_tidy\` with mode relayout and an \`order\` to arrange a whole Field, ` +
-            `and use \`field_add_link\` with direct image or web URLs to unfurl online images/cards onto the Field). ` +
+            `actually do it directly on field "${job.fieldName}". To move, re-box, delete duplicates/clutter, or tidy existing cards on THIS Field (works on both local and cloud Fields even if MCP is out of sync), emit a <field-ops> JSON block in your reply: ` +
+            `<field-ops>{"boxes":[{"id":"box_new1","title":"Section","color":"sky"}],"moves":[{"id":"card_xxx","boxId":"box_new1"}],"deleteCardIds":["card_dup1"],"deleteBoxIds":["box_old"],"tidy":true}</field-ops>. ` +
+            `You can also use MCP tools (\`field_batch\`, \`field_tidy\`, \`field_add_link\`) when your MCP view matches this Field. ` +
             `Never overwrite or delete your own running Tink ("${job.cardId}"). What you place with these tools is already on the Field: do not repeat or describe it in your reply.` +
             (subgraph.scope && subgraph.scope.mode !== "field" ? ` You read only what is shown to you here; \`field_read\` shows the same.` : "");
 
@@ -954,15 +955,19 @@ export class DispatchSupervisor {
           if (!card || card.status === "canceled") return;
 
           const durationMs = result.durationMs ?? Date.now() - started;
+          const fieldOpsMatch = result.output.match(/<field-ops>([\s\S]*?)<\/field-ops>/i);
+          const fieldOpsRaw = fieldOpsMatch?.[1]?.trim() ?? null;
           let chatTinksBlock: string | null = null;
-          let chatVisibleOutput = result.output;
+          let chatVisibleOutput = fieldOpsRaw
+            ? result.output.replace(/<field-ops>[\s\S]*?<\/field-ops>/gi, "").trim() || "Updated your Thought."
+            : result.output;
           if (prep.isChat) {
-            const tm = result.output.match(/<tinks>([\s\S]*?)<\/tinks>/i);
-            const hasExternalTag = /<(?:new-field|to-field)\b/i.test(result.output);
+            const tm = chatVisibleOutput.match(/<tinks>([\s\S]*?)<\/tinks>/i);
+            const hasExternalTag = /<(?:new-field|to-field)\b/i.test(chatVisibleOutput);
             if (tm && tm[1]?.trim()) {
               chatTinksBlock = tm[1].trim();
-              chatVisibleOutput = result.output.replace(/<tinks>[\s\S]*?<\/tinks>/gi, "").trim() || "Added Tinks to your Thought.";
-            } else if (!hasExternalTag) {
+              chatVisibleOutput = chatVisibleOutput.replace(/<tinks>[\s\S]*?<\/tinks>/gi, "").trim() || "Added Tinks to your Thought.";
+            } else if (!hasExternalTag && !fieldOpsRaw) {
               const lastU = [...(card.meta?.chatMessages ?? [])].reverse().find((m) => m.role === "user");
               const askedForTink = Boolean(
                 lastU?.text &&
@@ -1189,9 +1194,103 @@ export class DispatchSupervisor {
           });
           if (!prep.isChat) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`);
           else if (chatTinksBlock) this.store.layAnswer(doc, card, `agent:${prep.resolved.harnessId}`, chatTinksBlock);
+          let wantTidy: "relayout" | "deoverlap" | null = null;
+          if (fieldOpsRaw && this.allowExplicitMode) {
+            try {
+              const fops = JSON.parse(fieldOpsRaw) as {
+                boxes?: Array<{ id?: string; title?: string; color?: string; x?: number; y?: number; w?: number; h?: number }>;
+                moves?: Array<{ id?: string; boxId?: string | null; boxTitle?: string; x?: number; y?: number; w?: number; h?: number; color?: string }>;
+                deleteCardIds?: string[];
+                deleteBoxIds?: string[];
+                deleteWireIds?: string[];
+                tidy?: boolean | "relayout" | "deoverlap";
+              };
+              const boxById = new Map(doc.boxes.map((b) => [b.id, b]));
+              const boxIdByTitle = new Map(doc.boxes.map((b) => [(b.title || "").toLowerCase(), b.id]));
+              const agentAuthor = `agent:${prep.resolved.harnessId}` as Card["author"];
+              if (Array.isArray(fops.boxes)) {
+                for (const b of fops.boxes.slice(0, 30)) {
+                  if (!b || typeof b.title !== "string" || !b.title.trim()) continue;
+                  const title = b.title.trim().slice(0, 120);
+                  const id = typeof b.id === "string" && /^[A-Za-z0-9_-]{3,40}$/.test(b.id) ? b.id : `box_${randomUUID().slice(0, 8)}`;
+                  const existing = boxById.get(id);
+                  if (existing && !existing.locked) {
+                    existing.title = title;
+                    if (typeof b.color === "string") existing.color = b.color as Card["color"];
+                    existing.updatedAt = finishedAt;
+                  } else if (!existing) {
+                    const nb = {
+                      id,
+                      title,
+                      color: (typeof b.color === "string" ? b.color : "paper") as Card["color"],
+                      x: typeof b.x === "number" ? b.x : 80 + doc.boxes.length * 360,
+                      y: typeof b.y === "number" ? b.y : 80,
+                      w: typeof b.w === "number" ? b.w : 320,
+                      h: typeof b.h === "number" ? b.h : 240,
+                      author: agentAuthor,
+                      createdAt: finishedAt,
+                      updatedAt: finishedAt,
+                    };
+                    doc.boxes.push(nb);
+                    boxById.set(id, nb);
+                  }
+                  boxIdByTitle.set(title.toLowerCase(), id);
+                }
+              }
+              if (Array.isArray(fops.moves)) {
+                const cardById = new Map(doc.cards.map((c) => [c.id, c]));
+                for (const mv of fops.moves.slice(0, 100)) {
+                  if (!mv || typeof mv.id !== "string" || mv.id === job.cardId) continue;
+                  const target = cardById.get(mv.id);
+                  if (!target || target.locked) continue;
+                  if (mv.boxId === null) target.boxId = null;
+                  else if (typeof mv.boxId === "string" && boxById.has(mv.boxId)) target.boxId = mv.boxId;
+                  else if (typeof mv.boxTitle === "string" && boxIdByTitle.has(mv.boxTitle.trim().toLowerCase())) {
+                    target.boxId = boxIdByTitle.get(mv.boxTitle.trim().toLowerCase())!;
+                  }
+                  if (typeof mv.x === "number" && Number.isFinite(mv.x)) target.x = mv.x;
+                  if (typeof mv.y === "number" && Number.isFinite(mv.y)) target.y = mv.y;
+                  if (typeof mv.w === "number" && Number.isFinite(mv.w)) target.w = mv.w;
+                  if (typeof mv.h === "number" && Number.isFinite(mv.h)) target.h = mv.h;
+                  if (typeof mv.color === "string") target.color = mv.color as Card["color"];
+                  target.updatedAt = finishedAt;
+                }
+              }
+              const delCards = new Set(
+                (Array.isArray(fops.deleteCardIds) ? fops.deleteCardIds : []).filter(
+                  (id): id is string => typeof id === "string" && id !== job.cardId,
+                ),
+              );
+              const delBoxes = new Set(
+                (Array.isArray(fops.deleteBoxIds) ? fops.deleteBoxIds : []).filter((id): id is string => typeof id === "string"),
+              );
+              const delWires = new Set(
+                (Array.isArray(fops.deleteWireIds) ? fops.deleteWireIds : []).filter((id): id is string => typeof id === "string"),
+              );
+              if (delCards.size > 0) {
+                doc.cards = doc.cards.filter((c) => c.locked || !delCards.has(c.id));
+              }
+              if (delBoxes.size > 0) {
+                doc.boxes = doc.boxes.filter((b) => b.locked || !delBoxes.has(b.id));
+                const keptBoxes = new Set(doc.boxes.map((b) => b.id));
+                for (const c of doc.cards) {
+                  if (c.boxId && !keptBoxes.has(c.boxId)) c.boxId = null;
+                }
+              }
+              const keptNodes = new Set([...doc.cards.map((c) => c.id), ...doc.boxes.map((b) => b.id)]);
+              doc.wires = doc.wires.filter((w) => !delWires.has(w.id) && keptNodes.has(w.fromId) && keptNodes.has(w.toId));
+              if (fops.tidy === true || fops.tidy === "relayout") wantTidy = "relayout";
+              else if (fops.tidy === "deoverlap") wantTidy = "deoverlap";
+            } catch {
+              // ignore malformed <field-ops> JSON
+            }
+          }
           this.lastFinished.set(`${job.fieldName}:${job.cardId}`, JSON.parse(JSON.stringify(card)) as Card);
           resolveFieldOverlaps(doc);
           this.store.save(doc, false);
+          if (wantTidy) {
+            try { this.store.tidyField(job.fieldName, wantTidy); } catch {}
+          }
           // The run's result is now on the card: Redo must never restore an older copy over it.
           this.store.clearRedo(job.fieldName);
         },
