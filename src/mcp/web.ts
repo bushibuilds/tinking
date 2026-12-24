@@ -227,6 +227,47 @@ export async function startWebServer(opts: {
   supervisor = new DispatchSupervisor(store, {
     defaultCwd: cwd,
     onUpdate: broadcastUpdate,
+    onToolEvent: (fieldName, sourceId, ev) => {
+      try {
+        const doc = store.load(fieldName);
+        const src = doc.cards.find((c) => c.id === sourceId);
+        if (!src) return;
+        const shCards = doc.cards.filter((sc) => {
+          if (sc.id === sourceId || parseCard(sc.text).kind !== "shell") return false;
+          const wired = doc.wires.some((w) => (w.fromId === sourceId && w.toId === sc.id) || (w.fromId === sc.id && w.toId === sourceId));
+          return wired || Boolean(src.boxId && sc.boxId && src.boxId === sc.boxId);
+        });
+        if (!shCards.length) return;
+        const nowIso = new Date().toISOString();
+        for (const sc of shCards) {
+          const prev = typeof sc.lastOutput === "string" ? sc.lastOutput : "";
+          let next = prev;
+          if (ev.command && ev.state === "running") next = `${prev ? `${prev}\n\n` : ""}$ ${ev.command}\n…`;
+          else if (ev.state !== "running") {
+            const chunk = ev.error ? `Error: ${ev.error}` : (ev.output || "(done)");
+            next = next.endsWith("\n…") ? next.slice(0, -2) + `\n${chunk}` : `${next ? `${next}\n` : ""}${chunk}`;
+          }
+          const trimmed = next.slice(-16_000);
+          sc.lastOutput = trimmed;
+          sc.status = ev.state === "running" ? "running" : ev.state === "error" ? "error" : "ran";
+          sc.lastError = ev.state === "error" ? (ev.error || trimmed.slice(-300)) : null;
+          sc.lastRunAt = nowIso;
+          sc.updatedAt = nowIso;
+          sc.meta = {
+            ...(sc.meta ?? {}),
+            shell: {
+              ...(sc.meta?.shell ?? {}),
+              command: ev.command || sc.meta?.shell?.command || "agent",
+              stdout: trimmed,
+              stderr: ev.state === "error" ? (ev.error || trimmed) : "",
+              exitCode: ev.state === "error" ? 1 : 0,
+            },
+          };
+        }
+        store.save(doc, false);
+        broadcastUpdate(fieldName);
+      } catch {}
+    },
   });
 
   // Background cron ticker for `/every` (`/trigger`, `/cron`) cards across local Fields.

@@ -11,7 +11,7 @@ import type {
   FieldDocument,
   TriggerOrigin,
 } from "../types.js";
-import { isSafeSessionId, resolveAgentConfig, resolveSafeWorkspaceCwd } from "./harnesses.js";
+import { isSafeSessionId, resolveAgentConfig, resolveSafeWorkspaceCwd, type HarnessToolEvent } from "./harnesses.js";
 import { computeCardTrust, computeWireTrust, sha256 } from "./hash.js";
 import { parseCard } from "./parser.js";
 import { originOf } from "./published.js";
@@ -138,6 +138,7 @@ export class DispatchSupervisor {
   private readonly store: FieldStore;
   private readonly onUpdate?: (fieldName: string) => void;
   private readonly onStream?: (fieldName: string, cardId: string, partialText: string) => void;
+  private readonly onToolEvent?: (fieldName: string, cardId: string, ev: HarnessToolEvent) => void;
   private readonly defaultCwd: string;
   private readonly deferExternalFields: boolean;
 
@@ -157,6 +158,7 @@ export class DispatchSupervisor {
     opts?: {
       onUpdate?: (fieldName: string) => void;
       onStream?: (fieldName: string, cardId: string, partialText: string) => void;
+      onToolEvent?: (fieldName: string, cardId: string, ev: HarnessToolEvent) => void;
       defaultCwd?: string;
       deferExternalFields?: boolean;
     },
@@ -164,6 +166,7 @@ export class DispatchSupervisor {
     this.store = store;
     this.onUpdate = opts?.onUpdate;
     this.onStream = opts?.onStream;
+    this.onToolEvent = opts?.onToolEvent;
     this.defaultCwd = opts?.defaultCwd ?? hostCwd();
     this.deferExternalFields = Boolean(opts?.deferExternalFields);
     // Run folders of PDF copies left by a process that died mid-run, and run-sight files a week old.
@@ -842,6 +845,7 @@ export class DispatchSupervisor {
         ...(prep.sawCommandOutput ? { sawCommandOutput: true } : {}),
         ...(runId ? { runId } : {}),
         ...(this.onStream ? { onStream: (partialText: string) => this.onStream?.(job.fieldName, job.cardId, partialText) } : {}),
+        ...(this.onToolEvent ? { onToolEvent: (ev: HarnessToolEvent) => this.onToolEvent?.(job.fieldName, job.cardId, ev) } : {}),
       });
 
       if (activeJob.canceled) return;

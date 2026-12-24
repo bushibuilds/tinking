@@ -18,6 +18,14 @@ export interface HarnessPicture {
   label: string;
 }
 
+export interface HarnessToolEvent {
+  tool: string;
+  command?: string;
+  output?: string;
+  error?: string;
+  state: "running" | "done" | "error";
+}
+
 export interface HarnessRunParams {
   cardId: string;
   fieldName: string;
@@ -51,6 +59,8 @@ export interface HarnessRunParams {
   runId?: string;
   /** Optional callback invoked with partial output text while a streaming harness generates tokens. */
   onStream?: (partialText: string) => void;
+  /** Optional callback invoked when a harness runs a shell/command tool (used to mirror into wired /sh cards). */
+  onToolEvent?: (ev: HarnessToolEvent) => void;
   /** Optional Antigravity execution mode (`plan` | `accept-edits` | `auto`); untrusted runs always force `plan`. */
   mode?: "plan" | "accept-edits" | "auto";
 }
@@ -789,6 +799,14 @@ function createBuiltinAdapters(): HarnessAdapter[] {
                 const ti = su.tool_info && typeof su.tool_info === "object" ? (su.tool_info as Record<string, unknown>) : null;
                 const terr = ti?.error && typeof ti.error === "object" ? (ti.error as Record<string, unknown>) : null;
                 if (typeof terr?.message === "string" && terr.message) lastToolError = terr.message.split("\n")[0] || "";
+                if (params.onToolEvent && tool && /run_command|command_status|send_command_input|bash|shell/i.test(tool)) {
+                  const tp = ti?.parameters && typeof ti.parameters === "object" ? (ti.parameters as Record<string, unknown>) : null;
+                  const cmd = typeof tp?.CommandLine === "string" ? tp.CommandLine : typeof tp?.command === "string" ? tp.command : typeof tp?.Input === "string" ? tp.Input : undefined;
+                  const rawOut = typeof ti?.output === "string" ? ti.output : typeof ti?.result === "string" ? ti.result : typeof su.output === "string" ? su.output : undefined;
+                  const errMsg = typeof terr?.message === "string" ? terr.message : undefined;
+                  const st = su.state === "ERROR" || errMsg ? "error" : su.state === "DONE" ? "done" : "running";
+                  params.onToolEvent({ tool, ...(cmd ? { command: cmd } : {}), ...(rawOut ? { output: rawOut } : {}), ...(errMsg ? { error: errMsg } : {}), state: st });
+                }
                 const label = tool ? `Using ${tool.replace(/_/g, " ")}` : su.step_type === "agent_response" ? "Writing response" : su.step_type.replace(/_/g, " ");
                 const prefix = streamedText ? `${streamedText.trimEnd()}\n\n` : "";
                 emitStream(`${prefix}_${label}…_`);

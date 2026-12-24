@@ -39,7 +39,7 @@ import { isTriggerDue } from "../engine/trigger.js";
 import { safeDrawing } from "../engine/answer.js";
 import { sha256 } from "../engine/hash.js";
 import { decideRun, FIELD_ID_RE, fieldKey, RUNNER_HARNESSES, shellInputOf, textBase, trustShown, type RunnerKind, type RunnerPendingInfo, type RunnerTrust, type RunnerYesList } from "../engine/runner-gate.js";
-import { getHarnessAdapter, getHarnessCatalog, resolveSafeWorkspaceCwd } from "../engine/harnesses.js";
+import { getHarnessAdapter, getHarnessCatalog, resolveSafeWorkspaceCwd, type HarnessToolEvent } from "../engine/harnesses.js";
 import { HIDDEN_LINE, hasHiddenChars, visibleText } from "../engine/visible.js";
 import type { Card, FieldDocument } from "../types.js";
 import { cloudJson, loginWithPassword, readCloud } from "./cloud.js";
@@ -570,10 +570,12 @@ export async function runTink(
   {
     fenced = true,
     onStream,
+    onToolEvent,
     fetchImage,
   }: {
     fenced?: boolean;
     onStream?: (partialText: string) => void;
+    onToolEvent?: (ev: HarnessToolEvent) => void;
     fetchImage?: (assetId: string) => Promise<Buffer | null>;
   } = {},
 ): Promise<{ out: RunOut; adds: RunAdds }> {
@@ -681,6 +683,7 @@ export async function runTink(
     defaultCwd: workCwd,
     deferExternalFields: true,
     ...(onStream ? { onStream: (_f, _id, partial) => onStream(partial) } : {}),
+    ...(onToolEvent ? { onToolEvent: (_f, _id, ev) => onToolEvent(ev) } : {}),
   });
   await sup.enqueue(field, tinkId, { origin: "manual", cwd: workCwd });
   await sup.waitForIdle(field);
@@ -919,6 +922,19 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     log(`${c.field}/${a.tinkId}: running${decision.grant === "trust" ? " (without asking: trusted)" : ""}`);
     const beat = setInterval(() => send(c, { t: "beat", tinkId: a.tinkId }), RUNNER_LIMITS.beatMs);
     let lastStreamAt = 0;
+    // Find any /sh cards wired to this card (or sharing its Box) so agent shell commands mirror live into them.
+    const wiredShIds = c.handle === cl.handle
+      ? doc.cards
+          .filter((sc) => {
+            if (sc.id === a.tinkId || parseCard(sc.text).kind !== "shell") return false;
+            const wired = doc.wires.some((w) => (w.fromId === a.tinkId && w.toId === sc.id) || (w.fromId === sc.id && w.toId === a.tinkId));
+            const sameBox = Boolean(card.boxId && sc.boxId && card.boxId === sc.boxId);
+            return wired || sameBox;
+          })
+          .map((sc) => sc.id)
+      : [];
+    let shMirrorBuf = "";
+    let shMirrorCmd = "";
     try {
       const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input, {
         fenced: c.handle !== cl.handle ? true : fencedFor(decision.grant),
@@ -938,6 +954,28 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
           lastStreamAt = nowMs;
           send(c, { t: "stream", tinkId: a.tinkId, text: partial.slice(0, 2000) });
         },
+        ...(wiredShIds.length > 0
+          ? {
+              onToolEvent: (ev: HarnessToolEvent) => {
+                if (ev.command) {
+                  shMirrorCmd = ev.command;
+                  if (ev.state === "running") {
+                    shMirrorBuf = `${shMirrorBuf ? `${shMirrorBuf}\n\n` : ""}$ ${ev.command}\n…`;
+                  }
+                }
+                if (ev.state !== "running") {
+                  const chunk = ev.error ? `Error: ${ev.error}` : (ev.output || "(done)");
+                  if (shMirrorBuf.endsWith("\n…")) shMirrorBuf = shMirrorBuf.slice(0, -2) + `\n${chunk}`;
+                  else shMirrorBuf = `${shMirrorBuf ? `${shMirrorBuf}\n` : ""}${chunk}`;
+                }
+                const trimmed = shMirrorBuf.slice(-16_000);
+                const status = ev.state === "running" ? "running" : ev.state === "error" ? "error" : "ran";
+                for (const shId of wiredShIds) {
+                  send(c, { t: "sh_mirror", tinkId: shId, sourceId: a.tinkId, command: shMirrorCmd.slice(0, 300), output: trimmed, status });
+                }
+              },
+            }
+          : {}),
       });
       logged(out.status);
       // Execute any <new-field> or <to-field> blocks emitted by /chat against tinking.app.

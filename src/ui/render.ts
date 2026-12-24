@@ -899,6 +899,31 @@ function kindLabel(parsed: ParsedCard | undefined, text: string): string {
   }
 }
 
+function fmtCountdown(targetMs: number): string {
+  const sec = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
+  if (sec <= 0) return "⏱ due now";
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (d > 0) return `⏱ ${d}d ${h}h`;
+  if (h > 0) return `⏱ ${h}h ${String(m).padStart(2, "0")}m`;
+  return `⏱ ${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+let trigTickerId: number | null = null;
+function ensureTrigTicker(): void {
+  if (trigTickerId !== null || typeof window === "undefined") return;
+  trigTickerId = window.setInterval(() => {
+    const els = document.querySelectorAll<HTMLElement>("[data-trig-at]");
+    if (!els.length) return;
+    els.forEach((el) => {
+      const t = Number(el.dataset.trigAt);
+      if (Number.isFinite(t)) el.textContent = fmtCountdown(t);
+    });
+  }, 1000);
+}
+
 const FILE_TOKEN_RE = /\[\[file:[^\][]*\]\]/g;
 
 /** True when a line holds nothing but attachment tokens (the face skips it). */
@@ -3631,8 +3656,9 @@ function renderShellCardContent(
   wrap.style.flex = "1";
   wrap.style.minHeight = "0";
 
-  const cmd = card.meta?.shell?.command || parsed?.body || card.text.replace(/^\/(sh|term)\s*/, "");
-  const stdout = textOf(card.meta?.shell?.stdout ?? (typeof card.lastOutput === "string" ? card.lastOutput : ""));
+  const liveMirror = __SITE__ && LIVE ? liveInfo.streams[card.id] || "" : "";
+  const cmd = card.meta?.shell?.command || parsed?.body || card.text.replace(/^\/(sh|term)(?:\s*\[[^\]]*\])*\s*/, "");
+  const stdout = liveMirror || textOf(card.meta?.shell?.stdout ?? (typeof card.lastOutput === "string" ? card.lastOutput : ""));
   const stderr = textOf(card.meta?.shell?.stderr);
   // A number or nothing: the exit code goes into markup.
   const rawExit = card.meta?.shell?.exitCode;
@@ -4506,7 +4532,28 @@ export function renderCards(
       if (label) {
         const pill = document.createElement("span");
         pill.className = `kind-pill kind-${kind}`;
-        pill.textContent = label;
+        if (kind === "trigger" && !parsed?.triggerSpec?.paused) {
+          const nextIso = card.meta?.trigger?.nextFireAt;
+          let targetMs = nextIso ? Date.parse(nextIso) : NaN;
+          if (!Number.isFinite(targetMs)) {
+            const iv = (card.text.split("\n")[0] || "").match(/(\d+)\s*(s|m|h|d)/i);
+            const base = Date.parse(card.meta?.trigger?.lastFiredAt || card.createdAt || "") || Date.now();
+            if (iv) {
+              const u = iv[2]!.toLowerCase();
+              const mult = u === "s" ? 1000 : u === "m" ? 60_000 : u === "h" ? 3_600_000 : 86_400_000;
+              targetMs = base + Math.max(30_000, Number(iv[1]) * mult);
+            }
+          }
+          if (Number.isFinite(targetMs)) {
+            pill.dataset.trigAt = String(targetMs);
+            pill.textContent = fmtCountdown(targetMs);
+            ensureTrigTicker();
+          } else {
+            pill.textContent = label;
+          }
+        } else {
+          pill.textContent = label;
+        }
         headLeft.appendChild(pill);
       } else if (isLongRawText && kind === "idea" && !isAppleNoteTink) {
         const pill = document.createElement("span");
