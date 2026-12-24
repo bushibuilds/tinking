@@ -92,6 +92,7 @@ import {
 } from "./media.js";
 import { cleanAbout } from "./picture-about.js";
 import { appendAgentFollowUp, isOptionsOnlyChange, parseCard, lastBreak, toggleTodoInText, trimEnds } from "./parser.js";
+import { nextTriggerAt } from "./trigger.js";
 import {
   AI_PICTURE_TYPES,
   attachmentMediaKind,
@@ -751,6 +752,7 @@ function defaultColorForKind(kind: CardKind): CardColor {
     case "compute":
       return "sky";
     case "condition":
+    case "trigger":
     case "ask":
       return "butter";
     case "agent":
@@ -1782,6 +1784,7 @@ export function orientationParagraph(
   inChat = false,
   localPrompt = false,
 ): string {
+  if (__SITE__) return "";
   const name = headerText(doc.title || doc.name);
   return (
     `You are answering on a card on a Tinking Field named "${name}". ` +
@@ -1801,6 +1804,7 @@ export function orientationParagraph(
  * Only places: no words from any card are repeated here.
  */
 export function layoutSection(doc: FieldDocument, asker: Card, shownIds: readonly string[]): string {
+  if (__SITE__) return "";
   const r = (n: number) => Math.round(n / 10) * 10, at = (x: number, y: number, w: number, h: number) => `${r(x - asker.x)},${r(y - asker.y)} ${r(w)}x${r(h)}`;
   const me = estimateVisualCardSize(asker), lines = [`question (your card): 0,0 ${r(me.w)}x${r(me.h)}`];
   const box = asker.boxId ? doc.boxes.find((b) => b.id === asker.boxId) : undefined;
@@ -2418,7 +2422,7 @@ export function strongestOrigin(...marks: Array<Origin | undefined>): Origin | u
 const AI_KINDS: ReadonlySet<CardKind> = new Set<CardKind>(["agent", "chat"]);
 
 /** Kinds that work out their output here, with no model and no command. */
-const WORKED_OUT_KINDS: ReadonlySet<CardKind> = new Set<CardKind>(["idea", "data", "compute", "condition", "ask"]);
+const WORKED_OUT_KINDS: ReadonlySet<CardKind> = new Set<CardKind>(["idea", "data", "compute", "condition", "trigger", "ask"]);
 
 const hasOutput = (c: Card): boolean => c.lastOutput !== null && c.lastOutput !== undefined;
 
@@ -5363,6 +5367,19 @@ export class FieldStore {
               break;
             }
 
+            case "trigger": {
+              if (__SITE__) break;
+              const spec = parsed.triggerSpec;
+              if (!spec || spec.error) { setCardNotice(card, spec?.error || "Add a schedule, e.g. /every 15m."); noticed.add(card.id); break; }
+              clearCardNotes(card);
+              const nextMs = nextTriggerAt(spec, Date.parse(now) || Date.now());
+              const n = (card.meta?.trigger?.count ?? 0) + 1;
+              card.lastOutput = { firedAt: now, count: n, schedule: spec.label, ...(parsed.body ? { payload: parsed.body } : {}) };
+              card.meta = { ...(card.meta ?? {}), trigger: { count: n, lastFiredAt: now, nextFireAt: nextMs ? new Date(nextMs).toISOString() : null, paused: Boolean(spec.paused) } };
+              card.status = "ran"; card.lastRunAt = now;
+              break;
+            }
+
             case "condition": {
               if (!inputTargets.has(card.id)) {
                 setCardNotice(card, NO_INPUT_NOTICE);
@@ -5886,7 +5903,7 @@ export class FieldStore {
           const rid = topoOrder[k]!;
           if (opts.excludeRootFromReRun && rootSet.has(rid)) continue;
           const rp = parsedMap.get(rid)!;
-          const works = rp.kind === "compute" || rp.kind === "condition" || (rp.kind === "data" && !rp.dataFile);
+          const works = rp.kind === "compute" || rp.kind === "condition" || rp.kind === "trigger" || (rp.kind === "data" && !rp.dataFile);
           if (!works || held.has(rid)) continue;
           if (pure && inOf(rid).some((w) => held.has(w.fromId))) continue;
           const rc = cardMap.get(rid)!;
@@ -5921,7 +5938,7 @@ export class FieldStore {
         if (pure) {
           const after = inOf(id).some((w) => held.has(w.fromId));
           const isPure =
-            parsed.kind === "idea" || parsed.kind === "compute" || parsed.kind === "condition" || parsed.kind === "ask" ||
+            parsed.kind === "idea" || parsed.kind === "compute" || parsed.kind === "condition" || parsed.kind === "trigger" || parsed.kind === "ask" ||
             (parsed.kind === "data" && !parsed.dataFile);
           if (after || !isPure) {
             held.add(id);
@@ -6162,6 +6179,20 @@ export class FieldStore {
               };
               updatedCardIds.push(card.id);
               mutated = true;
+              break;
+            }
+
+            case "trigger": {
+              if (__SITE__) break;
+              const spec = parsed.triggerSpec;
+              if (!spec || spec.error) { setCardNotice(card, spec?.error || "Add a schedule, e.g. /every 15m."); updatedCardIds.push(card.id); mutated = true; break; }
+              clearCardNotes(card);
+              const nextMs = nextTriggerAt(spec, Date.parse(now) || Date.now());
+              const n = (card.meta?.trigger?.count ?? 0) + 1;
+              card.lastOutput = { firedAt: now, count: n, schedule: spec.label, ...(parsed.body ? { payload: parsed.body } : {}) };
+              card.meta = { ...(card.meta ?? {}), trigger: { count: n, lastFiredAt: now, nextFireAt: nextMs ? new Date(nextMs).toISOString() : null, paused: Boolean(spec.paused) }, receipt: { actor: opts.origin === "cron" ? "cron" : "engine", trigger: opts.origin, wave: (card.meta?.receipt?.wave ?? 0) + 1, durationMs: 0, finishedAt: now } };
+              card.status = "ran"; card.lastError = null; card.lastRunAt = now;
+              updatedCardIds.push(card.id); mutated = true;
               break;
             }
 

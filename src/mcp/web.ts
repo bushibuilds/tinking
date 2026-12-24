@@ -4,7 +4,8 @@ import * as path from "node:path";
 import { BRAND, VERSION } from "../constants.js";
 import { BACKDROP_FITS } from "../types.js";
 import { CloudRefusal, SIGN_IN_FIRST, cloudStatus, previewPublish, publish, readCloud, unpublish } from "../cli/cloud.js";
-import { DispatchSupervisor, FieldStore } from "../engine/index.js";
+import { DispatchSupervisor, FieldStore, parseCard, computeCardTrust } from "../engine/index.js";
+import { isTriggerDue } from "../engine/trigger.js";
 import { ensurePdfPreview, readPdfPageImage } from "./pdf-preview.js";
 import { answerPending, grantTrust, keepRunner, runnerOff, runnerOn, runnerState, takeTrustBack, type RunnerAnswer } from "../cli/runner.js";
 import {
@@ -227,6 +228,31 @@ export async function startWebServer(opts: {
     defaultCwd: cwd,
     onUpdate: broadcastUpdate,
   });
+
+  // Background cron ticker for `/every` (`/trigger`, `/cron`) cards across local Fields.
+  const triggerTick = setInterval(() => {
+    const nowMs = Date.now();
+    try {
+      for (const f of store.listFields()) {
+        const doc = store.loadReadOnly(f.name);
+        for (const c of doc.cards) {
+          if (!/^\/(?:every|trigger|cron)(?:\s|$)/i.test(c.text.trimStart())) continue;
+          const p = parseCard(c.text);
+          if (p.kind !== "trigger" || !p.triggerSpec) continue;
+          const trust = computeCardTrust(c, p);
+          if (trust !== "owner" && trust !== "adopted") continue;
+          if (!isTriggerDue(p.triggerSpec, c.meta?.trigger?.lastFiredAt, c.createdAt, nowMs)) continue;
+          void store
+            .reactToChange(f.name, { changedCardIds: [c.id], origin: "cron", cwd, supervisor })
+            .then(() => broadcastUpdate(f.name))
+            .catch(() => {});
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+  }, 15_000);
+  triggerTick.unref?.();
 
   let lastWebPresenceWriteMs = 0;
   let lastWebPresenceField = "";

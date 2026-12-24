@@ -34,6 +34,8 @@ import { FieldStore } from "../engine/runtime.js";
 import { execShellCommand } from "../engine/runtime.js";
 import { DispatchSupervisor } from "../engine/supervisor.js";
 import { parseCard } from "../engine/parser.js";
+import { computeCardTrust } from "../engine/hash.js";
+import { isTriggerDue } from "../engine/trigger.js";
 import { safeDrawing } from "../engine/answer.js";
 import { sha256 } from "../engine/hash.js";
 import { decideRun, FIELD_ID_RE, fieldKey, RUNNER_HARNESSES, shellInputOf, textBase, trustShown, type RunnerKind, type RunnerPendingInfo, type RunnerTrust, type RunnerYesList } from "../engine/runner-gate.js";
@@ -1188,6 +1190,39 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
     })();
   }
 
+  let lastTriggerScan = 0;
+  async function scanTriggers(): Promise<void> {
+    const nowMs = Date.now();
+    if (nowMs - lastTriggerScan < 30_000) return;
+    lastTriggerScan = nowMs;
+    const cl = cloud();
+    const f = readRunner(dataDir);
+    if (!cl || !f.on || !f.token) return;
+    for (const c of conns.values()) {
+      if (!c.open || c.handle !== cl.handle) continue;
+      // Only fire cloud `/every` triggers on Fields this computer explicitly trusts.
+      const tr = trustShown(f.trust, cl.handle, c.field, nowMs);
+      if (tr.trust === "none") continue;
+      try {
+        const got = await ask(c, { t: "get", id: String(++c.n) }, `doc:${c.n}`);
+        if (!got || !got.doc || typeof got.doc !== "object") continue;
+        const doc = got.doc as FieldDocument;
+        for (const card of doc.cards ?? []) {
+          if (!/^\/(?:every|trigger|cron)(?:\s|$)/i.test(card.text.trimStart())) continue;
+          const p = parseCard(card.text);
+          if (p.kind !== "trigger" || !p.triggerSpec) continue;
+          const trust = computeCardTrust(card, p);
+          if (trust !== "owner" && trust !== "adopted") continue;
+          if (!isTriggerDue(p.triggerSpec, card.meta?.trigger?.lastFiredAt, card.createdAt, nowMs)) continue;
+          log(`${c.field}/${card.id}: firing scheduled trigger (${p.triggerSpec.label})`);
+          send(c, { t: "trigger", tinkId: card.id });
+        }
+      } catch {
+        // non-fatal
+      }
+    }
+  }
+
   async function poll(): Promise<void> {
     if (stopped) return;
     const f = readRunner(dataDir);
@@ -1251,6 +1286,7 @@ export function startRunner(opts: RunnerOptions): RunnerHandle {
       }
     }
     tellShows(f.trust, cl.handle);
+    void scanTriggers();
   }
 
   /** Trust given or taken back here since: the Fields joined hear it (for their pages to show, nothing more). */

@@ -882,6 +882,8 @@ function kindLabel(parsed: ParsedCard | undefined, text: string): string {
       return "/compute";
     case "condition":
       return "? if";
+    case "trigger":
+      return parsed.triggerSpec?.paused ? "⏸ paused" : "⏱ every";
     case "shell":
       return "/sh";
     case "chat":

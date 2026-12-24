@@ -1,5 +1,7 @@
 import type { AgentCardSpec, CardKind, ParsedCard, TodoItem } from "../types.js";
 import { harnessForWord, matchCommand } from "./commands.js";
+import { parseTriggerSpec } from "./trigger.js";
+declare const __SITE__: boolean;
 
 // Harnesses that have an adapter. An @mention of one of these picks it inside a real
 // agent or chat card. Anything else (cursor, windsurf, ...) is just a word.
@@ -290,6 +292,7 @@ function parseCardUncached(text: string): ParsedCard {
   let isActionable = false;
   let role: string | undefined;
   let agentSpec: AgentCardSpec | undefined;
+  let triggerSpec: ParsedCard["triggerSpec"];
   let turns: string[] | undefined;
   let body = trimmed;
   let dataDepth: "shallow" | "deep" | undefined;
@@ -351,6 +354,14 @@ function parseCardUncached(text: string): ParsedCard {
     isActionable = true;
     const exprFirst = firstLine.replace(/^(?:\?|\/if)\s*/i, "").trim();
     body = [exprFirst, restLines].filter(Boolean).join(" ").trim();
+  } else if (/^\/(?:every|trigger|cron)(?:\s|$)/i.test(firstLine)) {
+    kind = "trigger";
+    isActionable = true;
+    triggerSpec = __SITE__
+      ? { raw: firstLine, kind: "interval", paused: /\[[^\]]*\bpaused\b/i.test(firstLine), label: firstLine.replace(/^\/(?:every|trigger|cron)\s*/i, "").trim() || "Every" }
+      : parseTriggerSpec(firstLine);
+    title = triggerSpec.label;
+    body = restLines;
   } else if (/^\/(?:sh|term)(?:\s|$)/i.test(firstLine)) {
     kind = "shell";
     isActionable = true;
@@ -424,6 +435,7 @@ function parseCardUncached(text: string): ParsedCard {
     role,
     targetHarness,
     ...(agentSpec ? { agentSpec } : {}),
+    ...(triggerSpec ? { triggerSpec } : {}),
     ...(turns ? { turns } : {}),
     body,
     dataDepth,

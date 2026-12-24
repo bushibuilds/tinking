@@ -2,7 +2,7 @@
 // engine parser and the browser canvas both read it. If a command is not here,
 // it does not exist: an unknown /word is a plain note, never an AI run.
 
-export type CommandKind = "data" | "compute" | "condition" | "ask" | "agent" | "shell" | "chat" | "rich";
+export type CommandKind = "data" | "compute" | "condition" | "trigger" | "ask" | "agent" | "shell" | "chat" | "rich";
 
 export interface CommandInfo {
   /** What the person types, without the slash ("?" for the condition shorthand). */
@@ -48,6 +48,9 @@ export const COMMANDS: CommandInfo[] = [
   { name: "?", aliases: ["if"], kind: "condition", primary: true, needsInput: true,
     summary: "A yes or no that picks a path", hint: "Answers yes or no, then follows the yes or no wire.",
     skeleton: "? |", example: "? count > 0" },
+  { name: "every", aliases: ["trigger", "cron"], kind: "trigger", primary: true,
+    summary: "Fires wired Tinks on a schedule", hint: "Fires wired Tinks on a timer (/every 15m or /cron 0 9 * * 1-5).",
+    skeleton: "/every |15m", example: "/every 15m" },
   { name: "ask", aliases: [], kind: "ask", primary: true,
     summary: "Asks you, and waits for the answer", hint: "Stops and asks you. List choices as 1. 2. 3., or leave them out to type an answer.",
     skeleton: "/ask |", example: "/ask Ship it?  1. Yes  2. No" },

@@ -12,6 +12,7 @@ export type CardKind =
   | "data"
   | "compute"
   | "condition"
+  | "trigger"
   | "shell"
   | "chat"
   | "agent"
@@ -233,6 +234,8 @@ export interface TodoItem {
 export interface ParsedCard {
   kind: CardKind;
   title: string;
+  /** Trigger schedule for `/every`, `/trigger`, `/cron` cards */
+  triggerSpec?: import("./engine/trigger.js").TriggerSpec;
   /** Role name for `/agent` or `/<role>` cards */
   role?: string;
   /** Optional targeted harness parsed from `@claude-code` / `@antigravity` or `/claude` */
@@ -330,6 +333,13 @@ export interface ChatMessage {
 }
 
 export interface CardMeta {
+  /** Timed trigger card state (`/every`, `/trigger`, `/cron`). */
+  trigger?: {
+    count: number;
+    lastFiredAt?: string;
+    nextFireAt?: string | null;
+    paused?: boolean;
+  };
   askOptions?: AskOption[];
   selectedOption?: string | null;
   /** The Tink this one came from: a step's result, or one Tink of an AI Tink's answer. */
