@@ -26382,30 +26382,87 @@ function safeDrawing(svg) {
 }
 
 // src/engine/answer.ts
-var MAX_TINKS = 24;
+var MAX_TINKS = 36;
 var NEXT = /^\s*-{3,}\s*$/;
-var LINE = /^(<-|->)\s*([A-Za-z0-9_-]+)(?:\s*:(?:\s*(\S(?:.*\S)?))?)?\s*$/;
+var VALID_COLORS = new Set(CARD_COLORS);
+var cleanColor = (v2) => {
+  const c = v2?.trim().toLowerCase();
+  return c && VALID_COLORS.has(c) ? c : void 0;
+};
+var LINE = /^(<-|->)\s*([A-Za-z0-9_-]+)(?:\s*(?::\s*(\S(?:.*\S)?)|"([^"]{1,80})"))?\s*$/;
 var PLACE = /^@(?:\s*(right of|left of|below|under|above|over)\s+([A-Za-z0-9_-]+)|\s*(-?\d{1,6})\s*,\s*(-?\d{1,6}))?(?:\s*,)?(?:\s*w(?:\s*=)?\s*(\d{2,4}))?\s*$/i;
+function takeMetaBracket(s) {
+  let alias;
+  let color;
+  const rest = s.replace(/\[([^\]]+)\]/g, (full, inner) => {
+    let matched = false;
+    for (const m2 of inner.matchAll(/\b(id|color)\s*[=:]\s*([A-Za-z0-9_-]+)/gi)) {
+      const k2 = m2[1].toLowerCase();
+      const v2 = m2[2];
+      if (k2 === "id") {
+        alias = v2.toLowerCase();
+        matched = true;
+      } else if (k2 === "color") {
+        const c = cleanColor(v2);
+        if (c) {
+          color = c;
+          matched = true;
+        }
+      }
+    }
+    return matched ? "" : full;
+  }).replace(/\s+/g, " ").trim();
+  return { rest, ...alias ? { alias } : {}, ...color ? { color } : {} };
+}
 function boxTitle(raw) {
   const n2 = /^={3,}/.exec(raw)?.[0].length;
-  const title = n2 ? trimEnds(raw.slice(n2).trimEnd(), "=", false).trim() : "\n";
-  return /[\n\r\u2028\u2029]/.test(title) ? void 0 : title;
+  const rawTitle = n2 ? trimEnds(raw.slice(n2).trimEnd(), "=", false).trim() : "\n";
+  if (/[\n\r\u2028\u2029]/.test(rawTitle)) return void 0;
+  const { rest, color } = takeMetaBracket(rawTitle);
+  return { title: rest, ...color ? { color } : {} };
 }
 var SIDES = { "right of": "right", "left of": "left", below: "below", under: "below", above: "above", over: "above" };
 var QUESTION = "question";
 function parseAnswer(reply, known = () => false) {
   const tinks = [];
   let box = null;
+  let boxColor;
   let text = [];
   let lines = [];
   let place;
+  let alias;
+  let color;
   const close = () => {
-    const body = text.join("\n").trim();
-    if (body) tinks.push({ text: body, box, lines, ...place ? { place } : {} });
+    let body = text.join("\n").trim();
+    if (body) {
+      const nl = body.indexOf("\n");
+      const first = nl === -1 ? body : body.slice(0, nl);
+      if (/^\s*\[[^\]]*\b(?:id|color)\s*[=:]/i.test(first)) {
+        const meta = takeMetaBracket(first);
+        if (meta.alias && !alias) alias = meta.alias;
+        if (meta.color && !color) color = meta.color;
+        body = (nl === -1 ? meta.rest : `${meta.rest}
+${body.slice(nl + 1)}`).trim();
+      }
+      if (body) {
+        tinks.push({
+          text: body,
+          box,
+          ...boxColor ? { boxColor } : {},
+          ...alias ? { alias } : {},
+          ...color ? { color } : {},
+          lines,
+          ...place ? { place } : {}
+        });
+      }
+    }
     text = [];
     lines = [];
     place = void 0;
+    alias = void 0;
+    color = void 0;
   };
+  const rawLines = [];
   for (const raw of reply.replace(/\r\n?/g, "\n").split("\n")) {
     if (tinks.length < MAX_TINKS - 1) {
       if (NEXT.test(raw)) {
@@ -26415,13 +26472,20 @@ function parseAnswer(reply, known = () => false) {
       const b = boxTitle(raw);
       if (b !== void 0) {
         close();
-        box = b || null;
+        box = b.title || null;
+        boxColor = b.color;
         continue;
       }
     }
     const l = LINE.exec(raw);
-    if (l && (/^\d+$/.test(l[2]) || known(l[2]))) {
-      lines.push({ into: l[1] === "<-", ref: l[2], label: l[3] ?? "" });
+    if (l) {
+      const ref = l[2];
+      const label = (l[3] ?? l[4] ?? "").trim();
+      if (/^\d+$/.test(ref) || known(ref)) {
+        lines.push({ into: l[1] === "<-", ref, label });
+        continue;
+      }
+      rawLines.push({ tinkIdx: tinks.length, line: { into: l[1] === "<-", ref: ref.toLowerCase(), label }, raw });
       continue;
     }
     const p = PLACE.exec(raw);
@@ -26442,8 +26506,22 @@ function parseAnswer(reply, known = () => false) {
     text.push(raw);
   }
   close();
+  const aliasSet = new Set(tinks.map((t) => t.alias).filter((a) => Boolean(a)));
+  for (const rl of rawLines) {
+    const target = tinks[rl.tinkIdx];
+    if (!target) continue;
+    if (aliasSet.has(rl.line.ref)) {
+      target.lines.push(rl.line);
+    } else {
+      target.text = `${target.text}
+${rl.raw}`.trim();
+    }
+  }
   if (tinks.length === 0 && box) tinks.push({ text: box, box: null, lines: [] });
-  return tinks.map((t) => ({ ...t, lines: t.lines.filter((l) => !/^\d+$/.test(l.ref) || +l.ref >= 1 && +l.ref <= tinks.length) }));
+  return tinks.map((t) => ({
+    ...t,
+    lines: t.lines.filter((l) => !/^\d+$/.test(l.ref) || +l.ref >= 1 && +l.ref <= tinks.length)
+  }));
 }
 var MAX_DRAWINGS = 8;
 var SVG = /(?:^[ \t]*```[\w-]*[ \t]*\n)?[ \t]*(<svg\b[\s\S]*?<\/svg>)[ \t]*(?:\n[ \t]*```[ \t]*$)?/imy;
@@ -26512,21 +26590,30 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
   const gone = made.filter((c) => !theirs(c));
   const goneIds = new Set(gone.map((c) => c.id));
   const emptied = doc.boxes.filter((b) => b.author !== "user" && b.id !== asker.boxId && doc.cards.some((c) => c.boxId === b.id) && doc.cards.every((c) => c.boxId !== b.id || goneIds.has(c.id)));
-  const inBox = asker.boxId ?? null;
+  const distinctBoxes = new Set(tinks.map((t) => t.box).filter((b) => Boolean(b)));
+  const isChatAsker = parseCard(asker.text).kind === "chat";
+  const hasExplicitBoxes = tinks.length >= 2 && (distinctBoxes.size >= 2 || isChatAsker && distinctBoxes.size >= 1);
+  const inBox = hasExplicitBoxes ? null : asker.boxId ?? null;
+  const parentBox = asker.boxId ? doc.boxes.find((b) => b.id === asker.boxId) : void 0;
   const size2 = estimateVisualCardSize(asker);
-  const top = asker.y, tall = Math.max(1100, size2.h);
-  const beside = dissolve ? [] : all.filter((c) => !goneIds.has(c.id) && c.x > asker.x && Math.abs(c.y - top) < 1200).map((c) => c.x + estimateVisualCardSize(c).w + 56);
+  const top = hasExplicitBoxes && parentBox ? parentBox.y : asker.y;
+  const tall = Math.max(1100, size2.h);
+  const remainingCards = doc.cards.filter((c) => !goneIds.has(c.id) && (!dissolve || c.id !== asker.id));
+  const beside = dissolve ? [] : hasExplicitBoxes ? [
+    ...parentBox ? [parentBox.x + parentBox.w + 96] : [],
+    ...remainingCards.filter((c) => c.x >= asker.x && c.y < top + tall + 200 && c.y + estimateVisualCardSize(c).h > top - 120).map((c) => c.x + estimateVisualCardSize(c).w + 96)
+  ] : all.filter((c) => !goneIds.has(c.id) && c.x > asker.x && Math.abs(c.y - top) < 1200).map((c) => c.x + estimateVisualCardSize(c).w + 56);
   let x = dissolve ? asker.x : Math.max(asker.x + size2.w + 96, ...beside), y = top, colW = 0, openBox = null, openBoxId = null;
   const column = () => {
     if (y > top || colW) {
-      x += colW + 56;
+      x += colW + 64;
       y = top;
       colW = 0;
     }
   };
   const cards = [], boxes = [], newIds = [];
+  const aliasToId = /* @__PURE__ */ new Map();
   const sameShape = !dissolve && gone.length === tinks.length && !pictures.length && gone.every((c) => !c.meta?.attachments?.length);
-  const remainingCards = doc.cards.filter((c) => !goneIds.has(c.id) && (!dissolve || c.id !== asker.id));
   const there = remainingCards.map((c) => {
     const s = estimateVisualCardSize(c);
     return { x: c.x, y: c.y, w: s.w, h: s.h, boxId: c.boxId ?? null };
@@ -26560,8 +26647,9 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
     const pics = pictures.filter((p) => t.text.includes(`[[file:assets/${p.assetId}]]`));
     const w2 = t.place?.w ?? (pics.length ? 320 : widthOf(t.text));
     newIds.push(id);
+    if (t.alias) aliasToId.set(t.alias, id);
     const meta = { sourceStepId: asker.id, sourceTurn: turn, ...sourceModel ? { sourceModel } : {}, ...sourcePrompt ? { sourcePrompt } : {}, ...pics.length ? { attachments: pics } : {} };
-    const base = { id, text: t.text, w: w2, author, meta };
+    const base = { id, text: t.text, w: w2, ...t.color ? { color: t.color } : {}, author, meta };
     const wantBox = inBox || tinks.length < 2 ? null : t.box;
     if (was && !wantBox && (was.boxId ?? null) === inBox) {
       cards.push({ ...base, x: was.x, y: was.y, boxId: inBox });
@@ -26573,7 +26661,7 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
       openBoxId = null;
       if (wantBox) {
         openBoxId = `box_${randomUUID().slice(0, 8)}`;
-        boxes.push({ id: openBoxId, title: wantBox, x, y: top, author });
+        boxes.push({ id: openBoxId, title: wantBox, ...t.boxColor ? { color: t.boxColor } : {}, x, y: top, author });
         x += 26;
         y = top + 50;
       }
@@ -26612,7 +26700,7 @@ function answerOps(doc, asker, reply, author, shown, pictures = [], ratios = {},
       b.h = Math.max(140, maxBottom - by + 26);
     }
   }
-  const at = (ref) => /^\d+$/.test(ref) ? newIds[+ref - 1] : ref;
+  const at = (ref) => /^\d+$/.test(ref) ? newIds[+ref - 1] : aliasToId.get(ref.toLowerCase()) ?? ref;
   const first = tinks.findIndex((t) => parseCard(t.text).kind !== "agent" && parseCard(t.text).kind !== "chat");
   const wires = dissolve || first < 0 ? [] : [{ fromId: asker.id, toId: newIds[first], kind: "context", label: "\u2234", author }];
   const seen = /* @__PURE__ */ new Set();
@@ -34066,7 +34154,7 @@ ${tagBlocks.join("\n\n")}
             if (orientation) parts.push(orientation);
             if (fieldToolsNote) parts.push(fieldToolsNote);
             parts.push(
-              '[Creating Tinks & New Thoughts]\n- To add Tinks to THIS Thought when asked: wrap them in <tinks>...</tinks> (separate cards with --- on its own line; optionally prefix a group with === Box Title).\n- To create a BRAND-NEW Thought (Field) outside this one: wrap its Tinks in <new-field title="Title Here">...</new-field> (same --- and === Box Title format).\n- To add Tinks to ANOTHER existing Thought: wrap them in <to-field field="f-xxxxx">...</to-field> (optional handle="@name").'
+              '[Creating Tinks, Spatial Diagrams & New Thoughts]\n- To add Tinks to THIS Thought when asked: wrap them in <tinks>...</tinks> (separate cards with --- on its own line).\n- For diagrams, architectures, or flowcharts: NEVER output a raw ```mermaid code block on the canvas \u2014 Tinking IS a spatial diagram! Build it natively using:\n  \u2022 `=== Box Title [color=sky|lavender|sage|peach|butter]` to group layers into side-by-side Boxes\n  \u2022 `[id=short_id color=...] **Card Title**` on the first line of each card for semantic color coding\n  \u2022 `-> other_id: label` (or `<- other_id: label`) on its own line inside a card to draw real labeled Tinking wires between cards\n- To create a BRAND-NEW Thought (Field) outside this one: wrap its Tinks in <new-field title="Title Here">...</new-field> (same ===, [id= color=], ---, and -> wire format).\n- To add Tinks to ANOTHER existing Thought: wrap them in <to-field field="f-xxxxx">...</to-field> (optional handle="@name").'
             );
             if (parsed.body.trim()) {
               parts.push(`[System / Topic Framing]
@@ -49142,25 +49230,38 @@ ${chunk}`;
     ws.onerror = gone;
   }
   function parseExternalBlocks(body) {
+    const parsed = parseAnswer(body);
     const boxes = [];
     const seenBoxes = /* @__PURE__ */ new Set();
     const cards = [];
-    let curBox;
-    for (const raw of body.split(/\n\s*---+\s*\n/)) {
-      const lines = raw.trim().split("\n");
-      if (!lines.length) continue;
-      if (lines[0] && /^===\s*(.+)$/.test(lines[0].trim())) {
-        curBox = lines[0].trim().replace(/^===\s*/, "").trim();
-        lines.shift();
-        if (curBox && !seenBoxes.has(curBox.toLowerCase())) {
-          seenBoxes.add(curBox.toLowerCase());
-          boxes.push({ title: curBox });
-        }
+    const aliasToId = /* @__PURE__ */ new Map();
+    const ids = [];
+    for (const t of parsed) {
+      const id = `card_${randomBytes3(4).toString("hex")}`;
+      ids.push(id);
+      if (t.alias) aliasToId.set(t.alias, id);
+      if (t.box && !seenBoxes.has(t.box.toLowerCase())) {
+        seenBoxes.add(t.box.toLowerCase());
+        boxes.push({ title: t.box, ...t.boxColor ? { color: t.boxColor } : {} });
       }
-      const text = lines.join("\n").trim();
-      if (text) cards.push({ text, ...curBox ? { boxTitle: curBox } : {} });
+      cards.push({
+        id,
+        text: t.text,
+        ...t.box ? { boxTitle: t.box } : {},
+        ...t.color ? { color: t.color } : {}
+      });
     }
-    return { boxes, cards };
+    const wires = [];
+    parsed.forEach((t, k2) => {
+      const me = ids[k2];
+      for (const l of t.lines) {
+        const other = /^\d+$/.test(l.ref) ? ids[+l.ref - 1] : aliasToId.get(l.ref.toLowerCase());
+        if (!other || other === me) continue;
+        const [fromId, toId] = l.into ? [other, me] : [me, other];
+        wires.push({ fromId, toId, kind: "context", ...l.label ? { label: l.label } : {} });
+      }
+    });
+    return { boxes, cards, wires };
   }
   async function applyExternalFieldBlocks(reply, cl, f3, author) {
     const notes = [];
@@ -49169,12 +49270,12 @@ ${chunk}`;
       const attrs = m2[1] || "";
       const titleMatch = attrs.match(/title=["']([^"']{1,120})["']/i);
       const title = (titleMatch?.[1] || "Untitled").trim();
-      const { boxes, cards } = parseExternalBlocks(m2[2] || "");
+      const { boxes, cards, wires } = parseExternalBlocks(m2[2] || "");
       try {
         const res = await fetch(`${cl.api}/api/runner/create-field`, {
           method: "POST",
           headers: { ...auth2(f3), "content-type": "application/json" },
-          body: JSON.stringify({ title, boxes, cards, author }),
+          body: JSON.stringify({ title, boxes, cards, wires, author }),
           signal: AbortSignal.timeout(15e3)
         });
         const data = await res.json().catch(() => null);
@@ -49194,13 +49295,13 @@ ${chunk}`;
       const handleMatch = attrs.match(/handle=["']@?([a-z0-9_-]{1,40})["']/i);
       const fieldId = fieldMatch?.[1] || "";
       if (!fieldId) continue;
-      const { boxes, cards } = parseExternalBlocks(m2[2] || "");
+      const { boxes, cards, wires } = parseExternalBlocks(m2[2] || "");
       if (cards.length === 0 && boxes.length === 0) continue;
       try {
         const res = await fetch(`${cl.api}/api/runner/add-to-field`, {
           method: "POST",
           headers: { ...auth2(f3), "content-type": "application/json" },
-          body: JSON.stringify({ handle: handleMatch?.[1] || void 0, field: fieldId, boxes, cards, author }),
+          body: JSON.stringify({ handle: handleMatch?.[1] || void 0, field: fieldId, boxes, cards, wires, author }),
           signal: AbortSignal.timeout(15e3)
         });
         const data = await res.json().catch(() => null);

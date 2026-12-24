@@ -641,9 +641,13 @@ export class DispatchSupervisor {
             if (orientation) parts.push(orientation);
             if (fieldToolsNote) parts.push(fieldToolsNote);
             parts.push(
-              '[Creating Tinks & New Thoughts]\n' +
-                '- To add Tinks to THIS Thought when asked: wrap them in <tinks>...</tinks> (separate cards with --- on its own line; optionally prefix a group with === Box Title).\n' +
-                '- To create a BRAND-NEW Thought (Field) outside this one: wrap its Tinks in <new-field title="Title Here">...</new-field> (same --- and === Box Title format).\n' +
+              '[Creating Tinks, Spatial Diagrams & New Thoughts]\n' +
+                '- To add Tinks to THIS Thought when asked: wrap them in <tinks>...</tinks> (separate cards with --- on its own line).\n' +
+                '- For diagrams, architectures, or flowcharts: NEVER output a raw ```mermaid code block on the canvas — Tinking IS a spatial diagram! Build it natively using:\n' +
+                '  • `=== Box Title [color=sky|lavender|sage|peach|butter]` to group layers into side-by-side Boxes\n' +
+                '  • `[id=short_id color=...] **Card Title**` on the first line of each card for semantic color coding\n' +
+                '  • `-> other_id: label` (or `<- other_id: label`) on its own line inside a card to draw real labeled Tinking wires between cards\n' +
+                '- To create a BRAND-NEW Thought (Field) outside this one: wrap its Tinks in <new-field title="Title Here">...</new-field> (same ===, [id= color=], ---, and -> wire format).\n' +
                 '- To add Tinks to ANOTHER existing Thought: wrap them in <to-field field="f-xxxxx">...</to-field> (optional handle="@name").',
             );
             if (parsed.body.trim()) {

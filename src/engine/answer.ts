@@ -23,8 +23,8 @@
 // question: its answer is added, and the earlier answer stays.
 
 import { randomUUID } from "./host.js"; // the host gives ids: Node here, the browser on the site
-import { DEFAULT_AGENT_W, DEFAULT_CARD_W, DEFAULT_TERM_W, WIRE_KINDS } from "../constants.js";
-import type { AttachmentItem, Author, BatchOps, Card, FieldDocument, PutCardInput, WireKind } from "../types.js";
+import { CARD_COLORS, DEFAULT_AGENT_W, DEFAULT_CARD_W, DEFAULT_TERM_W, WIRE_KINDS } from "../constants.js";
+import type { AttachmentItem, Author, BatchOps, Card, CardColor, FieldDocument, PutCardInput, WireKind } from "../types.js";
 import { lastBreak, parseCard, trimEnds } from "./parser.js";
 import { estimateVisualCardSize } from "./spatial.js";
 import { safeDrawing } from "./drawing.js";
@@ -34,22 +34,51 @@ export { safeDrawing };
 export interface AnswerLine { into: boolean; ref: string; label: string }
 export type Side = "right" | "left" | "below" | "above";
 export interface AnswerPlace { side?: Side; ref?: string; at?: [number, number]; w?: number }
-export interface AnswerTink { text: string; box: string | null; lines: AnswerLine[]; place?: AnswerPlace }
+export interface AnswerTink {
+  text: string;
+  box: string | null;
+  boxColor?: CardColor;
+  alias?: string;
+  color?: CardColor;
+  lines: AnswerLine[];
+  place?: AnswerPlace;
+}
 
-const MAX_TINKS = 24; // past this the rest stays together in the last Tink
+const MAX_TINKS = 36; // past this the rest stays together in the last Tink
 const NEXT = /^\s*-{3,}\s*$/;
-// Each run of spaces here is read once: every \s* but the last comes before a word it must find, so two
-// runs are never side by side, and a label ends at its last letter, not (.*?)\s*$, which read the spaces
-// after each character again.
-const LINE = /^(<-|->)\s*([A-Za-z0-9_-]+)(?:\s*:(?:\s*(\S(?:.*\S)?))?)?\s*$/;
+const VALID_COLORS = new Set<string>(CARD_COLORS);
+const cleanColor = (v?: string): CardColor | undefined => {
+  const c = v?.trim().toLowerCase();
+  return c && VALID_COLORS.has(c) ? (c as CardColor) : undefined;
+};
+// Supports `-> ref: label`, `-> ref "label"`, `<- ref: label`, `-> ref`
+const LINE = /^(<-|->)\s*([A-Za-z0-9_-]+)(?:\s*(?::\s*(\S(?:.*\S)?)|"([^"]{1,80})"))?\s*$/;
 const PLACE = /^@(?:\s*(right of|left of|below|under|above|over)\s+([A-Za-z0-9_-]+)|\s*(-?\d{1,6})\s*,\s*(-?\d{1,6}))?(?:\s*,)?(?:\s*w(?:\s*=)?\s*(\d{2,4}))?\s*$/i;
 
-/** The title of a box line, as /^={3,}\s*(.*?)\s*=*\s*$/ took it, or undefined for any other line. By hand,
- *  as the pattern read the spaces and = signs at the end again after each character of the title. */
-function boxTitle(raw: string): string | undefined {
+/** Parses optional `[id=foo color=sky]` attrs from a line prefix or box header. */
+function takeMetaBracket(s: string): { rest: string; alias?: string; color?: CardColor } {
+  let alias: string | undefined;
+  let color: CardColor | undefined;
+  const rest = s.replace(/\[([^\]]+)\]/g, (full, inner: string) => {
+    let matched = false;
+    for (const m of inner.matchAll(/\b(id|color)\s*[=:]\s*([A-Za-z0-9_-]+)/gi)) {
+      const k = m[1]!.toLowerCase();
+      const v = m[2]!;
+      if (k === "id") { alias = v.toLowerCase(); matched = true; }
+      else if (k === "color") { const c = cleanColor(v); if (c) { color = c; matched = true; } }
+    }
+    return matched ? "" : full;
+  }).replace(/\s+/g, " ").trim();
+  return { rest, ...(alias ? { alias } : {}), ...(color ? { color } : {}) };
+}
+
+/** The title of a box line, as /^={3,}\s*(.*?)\s*=*\s*$/ took it, or undefined for any other line. */
+function boxTitle(raw: string): { title: string; color?: CardColor } | undefined {
   const n = /^={3,}/.exec(raw)?.[0].length;
-  const title = n ? trimEnds(raw.slice(n).trimEnd(), "=", false).trim() : "\n";
-  return /[\n\r\u2028\u2029]/.test(title) ? undefined : title;
+  const rawTitle = n ? trimEnds(raw.slice(n).trimEnd(), "=", false).trim() : "\n";
+  if (/[\n\r\u2028\u2029]/.test(rawTitle)) return undefined;
+  const { rest, color } = takeMetaBracket(rawTitle);
+  return { title: rest, ...(color ? { color } : {}) };
 }
 const SIDES: Record<string, Side> = { "right of": "right", "left of": "left", below: "below", under: "below", above: "above", over: "above" };
 export const QUESTION = "question"; // how a reply names the Tink that asked
@@ -58,25 +87,61 @@ export const QUESTION = "question"; // how a reply names the Tink that asked
 export function parseAnswer(reply: string, known: (id: string) => boolean = () => false): AnswerTink[] {
   const tinks: AnswerTink[] = [];
   let box: string | null = null;
+  let boxColor: CardColor | undefined;
   let text: string[] = [];
   let lines: AnswerLine[] = [];
   let place: AnswerPlace | undefined;
+  let alias: string | undefined;
+  let color: CardColor | undefined;
   const close = () => {
-    const body = text.join("\n").trim();
-    if (body) tinks.push({ text: body, box, lines, ...(place ? { place } : {}) });
+    let body = text.join("\n").trim();
+    if (body) {
+      // Allow `[id=foo color=sky]` at the start of the Tink's first line.
+      const nl = body.indexOf("\n");
+      const first = nl === -1 ? body : body.slice(0, nl);
+      if (/^\s*\[[^\]]*\b(?:id|color)\s*[=:]/i.test(first)) {
+        const meta = takeMetaBracket(first);
+        if (meta.alias && !alias) alias = meta.alias;
+        if (meta.color && !color) color = meta.color;
+        body = (nl === -1 ? meta.rest : `${meta.rest}\n${body.slice(nl + 1)}`).trim();
+      }
+      if (body) {
+        tinks.push({
+          text: body,
+          box,
+          ...(boxColor ? { boxColor } : {}),
+          ...(alias ? { alias } : {}),
+          ...(color ? { color } : {}),
+          lines,
+          ...(place ? { place } : {}),
+        });
+      }
+    }
     text = [];
     lines = [];
     place = undefined;
+    alias = undefined;
+    color = undefined;
   };
+  const rawLines: Array<{ tinkIdx: number; line: AnswerLine; raw: string }> = [];
   for (const raw of reply.replace(/\r\n?/g, "\n").split("\n")) {
     if (tinks.length < MAX_TINKS - 1) {
       if (NEXT.test(raw)) { close(); continue; }
       const b = boxTitle(raw);
-      if (b !== undefined) { close(); box = b || null; continue; }
+      if (b !== undefined) { close(); box = b.title || null; boxColor = b.color; continue; }
     }
     const l = LINE.exec(raw);
-    // Only a line that points at something real is a line; anything else is the Tink's own words.
-    if (l && (/^\d+$/.test(l[2]) || known(l[2]))) { lines.push({ into: l[1] === "<-", ref: l[2], label: l[3] ?? "" }); continue; }
+    if (l) {
+      const ref = l[2]!;
+      const label = (l[3] ?? l[4] ?? "").trim();
+      if (/^\d+$/.test(ref) || known(ref)) {
+        lines.push({ into: l[1] === "<-", ref, label });
+        continue;
+      }
+      // Defer alias resolution until all tinks are parsed (supports forward references like `-> d1: queries`).
+      rawLines.push({ tinkIdx: tinks.length, line: { into: l[1] === "<-", ref: ref.toLowerCase(), label }, raw });
+      continue;
+    }
     const p = PLACE.exec(raw);
     // A place is a place only when it says something: a side of something real, a spot, or a width.
     if (p && (p[1] || p[3] || p[5]) && (!p[1] || /^\d+$/.test(p[2]) || p[2].toLowerCase() === QUESTION || known(p[2]))) {
@@ -94,8 +159,22 @@ export function parseAnswer(reply: string, known: (id: string) => boolean = () =
     text.push(raw);
   }
   close();
+  const aliasSet = new Set(tinks.map((t) => t.alias).filter((a): a is string => Boolean(a)));
+  for (const rl of rawLines) {
+    const target = tinks[rl.tinkIdx];
+    if (!target) continue;
+    if (aliasSet.has(rl.line.ref)) {
+      target.lines.push(rl.line);
+    } else {
+      // Not a real alias: keep as plain text on the Tink.
+      target.text = `${target.text}\n${rl.raw}`.trim();
+    }
+  }
   if (tinks.length === 0 && box) tinks.push({ text: box, box: null, lines: [] });
-  return tinks.map((t) => ({ ...t, lines: t.lines.filter((l) => !/^\d+$/.test(l.ref) || (+l.ref >= 1 && +l.ref <= tinks.length)) }));
+  return tinks.map((t) => ({
+    ...t,
+    lines: t.lines.filter((l) => !/^\d+$/.test(l.ref) || (+l.ref >= 1 && +l.ref <= tinks.length)),
+  }));
 }
 
 const MAX_DRAWINGS = 8;
@@ -207,20 +286,39 @@ export function answerOps(
   const goneIds = new Set(gone.map((c) => c.id));
   const emptied = doc.boxes.filter((b) => b.author !== "user" && b.id !== asker.boxId && doc.cards.some((c) => c.boxId === b.id) && doc.cards.every((c) => c.boxId !== b.id || goneIds.has(c.id)));
 
-  const inBox = asker.boxId ?? null; // inside a box the answer joins it; boxes do not nest
+  // If a /chat emits explicit `=== Box Title` groups, or any reply defines 2+ distinct Boxes, create real
+  // side-by-side Boxes in a clean open region rather than flattening everything into the asker's parent box.
+  const distinctBoxes = new Set(tinks.map((t) => t.box).filter((b): b is string => Boolean(b)));
+  const isChatAsker = parseCard(asker.text).kind === "chat";
+  const hasExplicitBoxes = tinks.length >= 2 && (distinctBoxes.size >= 2 || (isChatAsker && distinctBoxes.size >= 1));
+  const inBox = hasExplicitBoxes ? null : (asker.boxId ?? null);
+  const parentBox = asker.boxId ? doc.boxes.find((b) => b.id === asker.boxId) : undefined;
   const size = estimateVisualCardSize(asker);
-  const top = asker.y, tall = Math.max(1100, size.h);
-  // When dissolving in-place, the conjured Tinks stand right where the prompt stood; otherwise to the right of the question.
-  const beside = dissolve ? [] : all.filter((c) => !goneIds.has(c.id) && c.x > asker.x && Math.abs(c.y - top) < 1200).map((c) => c.x + estimateVisualCardSize(c).w + 56);
+  const top = hasExplicitBoxes && parentBox ? parentBox.y : asker.y;
+  const tall = Math.max(1100, size.h);
+  // When dissolving in-place, the conjured Tinks stand right where the prompt stood; otherwise in a clean open region to the right.
+  const remainingCards = doc.cards.filter((c) => !goneIds.has(c.id) && (!dissolve || c.id !== asker.id));
+  const beside = dissolve
+    ? []
+    : (hasExplicitBoxes
+        ? [
+            ...(parentBox ? [parentBox.x + parentBox.w + 96] : []),
+            ...remainingCards
+              .filter((c) => c.x >= asker.x && c.y < top + tall + 200 && c.y + estimateVisualCardSize(c).h > top - 120)
+              .map((c) => c.x + estimateVisualCardSize(c).w + 96),
+          ]
+        : all
+            .filter((c) => !goneIds.has(c.id) && c.x > asker.x && Math.abs(c.y - top) < 1200)
+            .map((c) => c.x + estimateVisualCardSize(c).w + 56));
   let x = dissolve ? asker.x : Math.max(asker.x + size.w + 96, ...beside), y = top, colW = 0, openBox: string | null = null, openBoxId: string | null = null;
-  const column = () => { if (y > top || colW) { x += colW + 56; y = top; colW = 0; } };
+  const column = () => { if (y > top || colW) { x += colW + 64; y = top; colW = 0; } };
 
   const cards: PutCardInput[] = [], boxes: NonNullable<BatchOps["boxes"]> = [], newIds: string[] = [];
+  const aliasToId = new Map<string, string>();
   // An answer of the same shape takes the places of the one it replaces. A different one is laid out afresh.
   const sameShape = !dissolve && gone.length === tinks.length && !pictures.length && gone.every((c) => !c.meta?.attachments?.length);
   // Where things are, for a Tink that asks to stand somewhere: what was already there, and what this answer has put down.
   type Rect = { x: number; y: number; w: number; h: number; boxId: string | null };
-  const remainingCards = doc.cards.filter((c) => !goneIds.has(c.id) && (!dissolve || c.id !== asker.id));
   const there: Rect[] = remainingCards.map((c) => { const s = estimateVisualCardSize(c); return { x: c.x, y: c.y, w: s.w, h: s.h, boxId: c.boxId ?? null }; });
   const rectOf = new Map<string, Rect>(remainingCards.map((c, i) => [c.id, there[i]]));
   const GAP = 40, hits = (r: Rect) => there.some((o) => r.x < o.x + o.w + 8 && o.x < r.x + r.w + 8 && r.y < o.y + o.h + 8 && o.y < r.y + r.h + 8);
@@ -247,13 +345,14 @@ export function answerOps(
     const pics = pictures.filter((p) => t.text.includes(`[[file:assets/${p.assetId}]]`));
     const w = t.place?.w ?? (pics.length ? 320 : widthOf(t.text));
     newIds.push(id);
+    if (t.alias) aliasToId.set(t.alias, id);
     const meta = { sourceStepId: asker.id, sourceTurn: turn, ...(sourceModel ? { sourceModel } : {}), ...(sourcePrompt ? { sourcePrompt } : {}), ...(pics.length ? { attachments: pics } : {}) };
-    const base = { id, text: t.text, w, author, meta };
+    const base = { id, text: t.text, w, ...(t.color ? { color: t.color } : {}), author, meta };
     const wantBox = inBox || tinks.length < 2 ? null : t.box;
     if (was && !wantBox && (was.boxId ?? null) === inBox) { cards.push({ ...base, x: was.x, y: was.y, boxId: inBox }); return; }
     if (wantBox !== openBox) { // a box is a column of its own
       column(); openBox = wantBox; openBoxId = null;
-      if (wantBox) { openBoxId = `box_${randomUUID().slice(0, 8)}`; boxes.push({ id: openBoxId, title: wantBox, x, y: top, author }); x += 26; y = top + 50; }
+      if (wantBox) { openBoxId = `box_${randomUUID().slice(0, 8)}`; boxes.push({ id: openBoxId, title: wantBox, ...(t.boxColor ? { color: t.boxColor } : {}), x, y: top, author }); x += 26; y = top + 50; }
     }
     // A picture Tink is as tall as its pictures at the Tink's width, plus its caption.
     const words = t.text.replace(/\[\[file:[^\][]*\]\]/g, "").trim();
@@ -280,7 +379,7 @@ export function answerOps(
     }
   }
 
-  const at = (ref: string) => (/^\d+$/.test(ref) ? newIds[+ref - 1] : ref);
+  const at = (ref: string) => (/^\d+$/.test(ref) ? newIds[+ref - 1] : aliasToId.get(ref.toLowerCase()) ?? ref);
   // One line shows where the answer came from, wherever its Tinks are moved to later. It only relates the two
   // (the question is the answer's background), so it starts nothing and there is nothing to adopt. An AI Tink
   // is passed over: a line into it would narrow what it reads to the question alone.

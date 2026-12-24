@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { FieldStore, computeCardTrust, parseCard, compileSubgraph } from "../src/engine/index.js";
-import { parseAnswer } from "../src/engine/answer.js";
+import { answerOps, parseAnswer } from "../src/engine/answer.js";
 import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { resolveScopeMode } from "../src/engine/index.js";
@@ -277,5 +277,45 @@ describe("An AI Tink's answer is Tinks on the Field", () => {
     const compiled = compileSubgraph(s.load("f"), "q", undefined);
     assert.ok(compiled.trustedContext.some((e) => e.sourceId === "price"), "tagged Tink included in context");
     assert.ok(compiled.promptEnvelope.includes("$2K-$4K"), "tagged Tink content included in prompt");
+  }));
+
+  it("explicit === Box groups with [id= color=] and -> wires create real side-by-side Boxes outside the parent box", () => withStore(async (s) => {
+    const parent = s.putBox("f", { id: "lab", title: "Lab", x: 0, y: 0, w: 420, h: 360 });
+    const asker = s.putCard("f", { id: "chat1", text: "/chat Architecture", x: 40, y: 60, boxId: parent.id });
+    const reply = [
+      "=== Local App [color=lavender]",
+      "[id=ui color=butter] **Browser UI**",
+      "Canvas + Virtual DOM",
+      "-> worker: live sync",
+      "---",
+      "[id=engine color=sage] **Core Engine**",
+      "Parser + Layout",
+      "=== Cloudflare Cloud [color=sky]",
+      "[id=worker color=peach] **Cloudflare Worker**",
+      "Routes + Auth",
+      "-> d1: queries",
+      "---",
+      "[id=d1 color=sky] **Cloudflare D1**",
+      "SQLite metadata",
+    ].join("\n");
+    const ops = answerOps(s.load("f"), asker, reply, "agent:agy");
+    assert.ok(ops, "ops returned");
+    assert.equal(ops!.boxes!.length, 2, "two new separate Boxes created");
+    assert.equal(ops!.boxes![0]!.title, "Local App");
+    assert.equal(ops!.boxes![0]!.color, "lavender");
+    assert.equal(ops!.boxes![1]!.title, "Cloudflare Cloud");
+    assert.equal(ops!.boxes![1]!.color, "sky");
+    // Placed outside the parent box (parent ends at x=420)
+    assert.ok((ops!.boxes![0]!.x ?? 0) >= 420, "first diagram box placed cleanly to the right of parent box");
+    assert.ok((ops!.boxes![1]!.x ?? 0) > (ops!.boxes![0]!.x ?? 0), "second box placed side-by-side to the right");
+    assert.equal(ops!.cards!.length, 4);
+    assert.equal(ops!.cards![0]!.color, "butter");
+    assert.ok(!ops!.cards![0]!.text.includes("[id="), "id/color bracket stripped from visible card text");
+    assert.notEqual(ops!.cards![0]!.boxId, parent.id, "cards placed in new Boxes, not flattened into parent box");
+    // Forward-referenced wires drawn between newly created cards
+    const uiToWorker = ops!.wires!.find((w) => w.label === "live sync");
+    const workerToD1 = ops!.wires!.find((w) => w.label === "queries");
+    assert.ok(uiToWorker, "cross-box labeled wire ui -> worker created");
+    assert.ok(workerToD1, "in-box labeled wire worker -> d1 created");
   }));
 });
