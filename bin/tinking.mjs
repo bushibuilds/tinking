@@ -48987,6 +48987,7 @@ function runFolder(dataDir, field, tinkId) {
 }
 async function runTink(dataDir, field, doc, tinkId, shellInput, {
   fenced = true,
+  allowExplicitMode,
   onStream,
   onToolEvent,
   fetchImage
@@ -49090,11 +49091,12 @@ ${cleanText.trim()}
   }
   const store = new FieldStore(storeDir);
   const before = store.load(field);
-  const workCwd = !fenced && parsed.agentSpec?.cwd ? resolveSafeWorkspaceCwd(parsed.agentSpec.cwd) ?? cwd2 : cwd2;
+  const allowMode = allowExplicitMode ?? !fenced;
+  const workCwd = allowMode && parsed.agentSpec?.cwd ? resolveSafeWorkspaceCwd(parsed.agentSpec.cwd) ?? cwd2 : cwd2;
   const sup = new DispatchSupervisor(store, {
     defaultCwd: workCwd,
     deferExternalFields: true,
-    allowExplicitMode: !fenced,
+    allowExplicitMode: allowMode,
     ...onStream ? { onStream: (_f, _id, partial2) => onStream(partial2) } : {},
     ...onToolEvent ? { onToolEvent: (_f, _id, ev) => onToolEvent(ev) } : {}
   });
@@ -49297,8 +49299,10 @@ function startRunner(opts) {
     let shMirrorBuf = "";
     let shMirrorCmd = "";
     try {
+      const isSharedOwnChat = c.handle !== cl.handle && parseCard(card.text).kind === "chat" && (card.author === `agent:${cl.handle}` || card.author === "user");
       const { out, adds } = await runTink(dataDir, c.field, doc, a.tinkId, decision.input, {
         fenced: c.handle !== cl.handle ? true : fencedFor(decision.grant),
+        allowExplicitMode: c.handle === cl.handle ? !fencedFor(decision.grant) : isSharedOwnChat,
         fetchImage: async (assetId) => {
           const url2 = `${cl.api}/api/live/${encodeURIComponent(c.handle)}/${encodeURIComponent(c.field)}/runner/file/${encodeURIComponent(assetId)}`;
           const r3 = await fetch(url2, {

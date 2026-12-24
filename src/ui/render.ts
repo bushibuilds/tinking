@@ -3962,7 +3962,7 @@ function renderChatCard(
     pickRow.appendChild(eSel);
     drawer.appendChild(pickRow);
   }
-  if (isOwnerHere) {
+  if (isOwnerHere || isMemberOwnChat || (canSummonAi && !isProposal)) {
     const permRow = document.createElement("div");
     permRow.className = "chat-drawer-row";
     const pSel = document.createElement("select");

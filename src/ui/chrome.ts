@@ -1188,13 +1188,13 @@ let storyWired = false;
 function storyRow(close: () => void, cardId?: string): HTMLElement[] {
   const hx = host;
   if (!hx || !((me && (me as { story?: boolean }).story) || hx.info.public)) return [];
-  return [hx.row(cardId ? "Its story" : "Story", () => {
+  return [hx.row(cardId ? "Its history" : "History", () => {
     const opener = document.activeElement;
     close();
     void script("/assets/story.js").then(() => {
       wireStory(hx);
       storyApi()?.open({ handle: hx.live.h, field: hx.live.s, cardId, opener: opener instanceof HTMLElement && opener.isConnected ? opener : document.getElementById("btn-field"), rid: hx.rid, onUndo: hx.undo });
-    }, () => hx.toast("Story needs a connection."));
+    }, () => hx.toast("History needs a connection."));
   })];
 }
 const STORY_EDITS = ".card-install button, .card-todo, .ask-option-btn, .card-followup-send, .chat-send-btn, .chat-action-btn, [data-edit-card], .card-inline-action, .proposal-btn, .fw-audio-tr-btn, .fw-audio-tr-add, .term-focus-input";
