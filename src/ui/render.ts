@@ -498,6 +498,7 @@ export interface RenderHandlers {
   onAddAgain?: (cardId: string, att: AttachmentItem) => void;
   onCancelCard: (cardId: string) => void;
   onRunCard: (cardId: string) => void;
+  onToggleTriggerPause?: (card: Card) => void;
   onResetSession: (cardId: string) => void;
   onFollowUp: (cardId: string, followUp: string) => void;
   onAgentSpecChange: (
@@ -4601,7 +4602,19 @@ export function renderCards(
 
       const label = kindLabel(parsed, card.text);
       if (label) {
-        const pill = document.createElement("span");
+        const isTrig = kind === "trigger";
+        const pill = document.createElement(isTrig && handlers.onToggleTriggerPause ? "button" : "span");
+        if (pill instanceof HTMLButtonElement) {
+          pill.type = "button";
+          pill.style.cursor = "pointer";
+          pill.style.border = "0";
+          pill.title = parsed?.triggerSpec?.paused ? "Click to resume schedule" : "Click to pause schedule";
+          pill.addEventListener("pointerdown", (e) => e.stopPropagation());
+          pill.addEventListener("click", (e) => {
+            e.stopPropagation();
+            handlers.onToggleTriggerPause?.(card);
+          });
+        }
         pill.className = `kind-pill kind-${kind}`;
         if (kind === "trigger" && !parsed?.triggerSpec?.paused) {
           const nextIso = card.meta?.trigger?.nextFireAt;

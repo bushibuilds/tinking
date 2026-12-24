@@ -1266,10 +1266,12 @@ html.phone[data-over] #toast{bottom:calc(130px + var(--sb))}
 
 <!-- Tink editor -->
 <div id="studio-popover" role="dialog" aria-label="Tink editor">
-<div id="studio-agent-bar" class="hidden" role="group" aria-label="AI, model and effort">
+<div id="studio-agent-bar" class="hidden" role="group" aria-label="AI, model, effort, permissions and folder">
 <select id="studio-harness-select" class="agent-picker-select" aria-label="Which AI"></select>
 <select id="studio-model-select" class="agent-picker-select" aria-label="Model"></select>
 <select id="studio-effort-select" class="agent-picker-select" aria-label="Effort"></select>
+<select id="studio-mode-select" class="agent-picker-select" aria-label="Permissions"><option value="plan">mode: plan</option><option value="accept-edits">mode: edit files</option><option value="auto">mode: full auto</option></select>
+<input id="studio-cwd-input" type="text" class="agent-picker-select" aria-label="Working folder" placeholder="path (e.g. ~/Developer/app)" style="flex:1;min-width:130px;font-family:var(--font-mono);font-size:11px" />
 </div>
 <textarea id="studio-textarea" aria-label="Tink text" aria-describedby="studio-hint" placeholder="Write a Tink…"></textarea>
 <div id="studio-scope-bar" class="hidden" role="group" aria-label="What AI sees"></div>

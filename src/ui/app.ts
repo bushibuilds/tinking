@@ -167,6 +167,8 @@ const studioScopeBar = document.getElementById("studio-scope-bar") as HTMLElemen
 const studioHarnessSelect = document.getElementById("studio-harness-select") as HTMLSelectElement | null;
 const studioModelSelect = document.getElementById("studio-model-select") as HTMLSelectElement | null;
 const studioEffortSelect = document.getElementById("studio-effort-select") as HTMLSelectElement | null;
+const studioModeSelect = document.getElementById("studio-mode-select") as HTMLSelectElement | null;
+const studioCwdInput = document.getElementById("studio-cwd-input") as HTMLInputElement | null;
 const studioTextarea = document.getElementById("studio-textarea") as HTMLTextAreaElement;
 const studioDelete = document.getElementById("studio-delete") as HTMLButtonElement;
 const studioCancel = document.getElementById("studio-cancel") as HTMLButtonElement;
@@ -1491,6 +1493,23 @@ const renderHandlers: RenderHandlers = {
       .sync({ action: "run_card", field: currentField, cardId })
       .catch((e) => showToast(String(e)));
   },
+  onToggleTriggerPause(card) {
+    const lines = card.text.split("\n");
+    const first = lines[0] || "";
+    const isPaused = /\[[^\]]*\bpaused\b[^\]]*\]/i.test(first);
+    const nextFirst = isPaused
+      ? first.replace(/\s*\[\s*paused\s*\]/gi, "").replace(/\bpaused\b\s*/gi, "").replace(/\s{2,}/g, " ").trim()
+      : `${first.trimEnd()} [paused]`;
+    const nextText = [nextFirst, ...lines.slice(1)].join("\n");
+    if (nextText === card.text) return;
+    const base = card.text;
+    card.text = nextText;
+    renderAll();
+    void transport
+      .sync(withClientRev(based({ action: "put_card", field: currentField, card: { id: card.id, text: nextText } }, base)))
+      .then(() => showToast(isPaused ? "Schedule resumed" : "Schedule paused"))
+      .catch((e) => showToast(plainError(e)));
+  },
   onResetSession(cardId: string) {
     void transport
       .sync({ action: "reset_session", field: currentField, cardId })
@@ -2620,6 +2639,8 @@ function syncStudioAgentBar(): void {
     harnesses,
     snapshot.doc.defaults,
   );
+  if (studioModeSelect) studioModeSelect.value = parsed.mode || "plan";
+  if (studioCwdInput && document.activeElement !== studioCwdInput) studioCwdInput.value = parsed.cwd || "";
 }
 
 /** Where the editor sat before a keyboard lifted it. */
@@ -6626,6 +6647,32 @@ studioEffortSelect?.addEventListener("change", () => {
     activeHarnesses(),
   );
   syncStudioAgentBar();
+});
+
+studioModeSelect?.addEventListener("change", () => {
+  studioTextarea.value = rewriteAgentHeaderLine(
+    studioTextarea.value,
+    { mode: studioModeSelect.value === "plan" ? null : studioModeSelect.value },
+    activeHarnesses(),
+  );
+  syncStudioAgentBar();
+});
+
+const commitStudioCwd = () => {
+  if (!studioCwdInput) return;
+  const v = studioCwdInput.value.trim();
+  studioTextarea.value = rewriteAgentHeaderLine(
+    studioTextarea.value,
+    { cwd: v || null },
+    activeHarnesses(),
+  );
+  syncStudioAgentBar();
+};
+studioCwdInput?.addEventListener("blur", commitStudioCwd);
+studioCwdInput?.addEventListener("change", commitStudioCwd);
+studioCwdInput?.addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (e.key === "Enter") { e.preventDefault(); commitStudioCwd(); studioTextarea.focus(); }
 });
 
 studioTextarea.addEventListener("keydown", (e) => {
