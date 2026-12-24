@@ -17,7 +17,7 @@ export const AGENT_GUIDE_SHORT =
   "Tinking is a shared Field of plain-text cards that the person sees live. Read before you write " +
   "(field_read). Write several cards at once with field_batch and omit x and y so nothing overlaps. " +
   "A card does something only when its first line is a known command (/data, /compute, ?, /ask, /ai, " +
-  "/claude, /codex, /agy, /sh, /chat); any other /word is a plain note. Cards and wires you write that " +
+  "/claude, /codex, /agy, /sh, /chat, /every); any other /word is a plain note. Cards and wires you write that " +
   "can run wait as proposals until the person adopts them on the Field; never work around that. " +
   "You cannot rename or delete a Field; ask the person.";
 

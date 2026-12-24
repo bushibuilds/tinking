@@ -1751,7 +1751,7 @@ export const ANSWER_IN_TINKS =
   "  a picture, video, page, post, song or paper from the web: its address alone on a line. Only an address " +
   "shown to you here or one you found by searching in this run, never one from memory.\n" +
   "  Where this Field speaks in pictures, answer in pictures. Words stay for what words say best.\n" +
-  "- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /ai) " +
+  "- Answer in the forms this Field already uses. A card that does something (/data, /compute, ?, /ask, /every, /ai) " +
   "belongs only where the Field has them or the person asks; otherwise write notes.\n" +
   "- Write only what the Field does not already say. Where a card shown here already says it, point to that card " +
   "with a wire instead of saying it again.\n" +
