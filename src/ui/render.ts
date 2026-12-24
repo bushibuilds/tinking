@@ -3829,6 +3829,7 @@ function renderChatCard(
   const effAiMode: "auto" | "mention" = card.meta?.chatAiMode ?? "auto";
   const isOwnerHere = !(__SITE__ && LIVE && isMember());
   const isMemberOwnChat = Boolean(__SITE__ && LIVE && liveInfo.role === "member" && liveInfo.me && card.author === `agent:${liveInfo.me}`);
+  const canSummonAi = !__SITE__ || (Boolean(LIVE) && liveInfo.role !== "collab" && liveInfo.role !== "");
   const canConfigChat = isOwnerHere || isMemberOwnChat;
 
   // 1. Clean Single-Row Room Header (draggable handle)
@@ -4245,7 +4246,6 @@ function renderChatCard(
   });
   composer.appendChild(textarea);
 
-  const canSummonAi = !__SITE__ || (Boolean(LIVE) && liveInfo.role !== "collab" && liveInfo.role !== "");
   if (effAiMode === "mention" && canSummonAi && !isBusy) {
     const aiBtn = document.createElement("button");
     aiBtn.type = "button";
