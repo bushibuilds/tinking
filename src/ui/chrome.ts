@@ -1776,7 +1776,7 @@ export function registerChrome(): void {
   const FS_CHAT_CSS = `
 body.fs #world{display:block!important;transform:none!important;inset:0;width:100%;height:100%;z-index:220}
 body.fs #card-layer{display:block!important;inset:0;width:100%;height:100%}
-body.fs #macro-canvas,body.fs #box-layer,body.fs #wire-layer,body.fs #ink-layer,body.fs #card-action-bar,body.fs #zoom-controls,body.fs #focus-banner,body.fs .field-card:not(.focused-card),body.fs .tk-side-btn,body.fs .resize-handle,body.fs .tk-bar{display:none!important}
+body.fs #macro-canvas,body.fs #box-layer,body.fs #wire-layer,body.fs #wire-ends,body.fs #ink-layer,body.fs #phone-row,body.fs #phone-kinds,body.fs .corner-pill,body.fs #presence-chips,body.fs #focus-banner,body.fs .field-card:not(.focused-card),body.fs .tk-side-btn,body.fs .resize-handle{display:none!important}
 body.fs .kind-chat.focused-card{position:fixed!important;inset:0!important;left:0!important;top:0!important;transform:none!important;width:100%!important;height:100dvh!important;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:var(--bg-canvas)!important;z-index:225}
 body.fs .chat-card-header{padding:calc(10px + env(safe-area-inset-top)) 18px 10px;cursor:default;background:var(--bg-surface);border-bottom:1px solid var(--border-subtle)}
 body.fs .chat-title-btn{font-size:15.5px;max-width:min(520px,62vw)}
