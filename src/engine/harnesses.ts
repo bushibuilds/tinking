@@ -760,6 +760,8 @@ function createBuiltinAdapters(): HarnessAdapter[] {
       let finalResponse = "";
       let finalSessionId: string | null = params.sessionId;
       let lastStatus = "";
+      let deniedActions: string[] = [];
+      let lastToolError = "";
       const emitStream = (text: string) => {
         if (!text || text === lastStatus) return;
         lastStatus = text;
@@ -784,6 +786,9 @@ function createBuiltinAdapters(): HarnessAdapter[] {
                 emitStream(streamedText);
               } else if (typeof su.step_type === "string" && su.step_type !== "user_input") {
                 const tool = typeof su.tool_name === "string" ? su.tool_name : typeof su.tool === "string" ? su.tool : "";
+                const ti = su.tool_info && typeof su.tool_info === "object" ? (su.tool_info as Record<string, unknown>) : null;
+                const terr = ti?.error && typeof ti.error === "object" ? (ti.error as Record<string, unknown>) : null;
+                if (typeof terr?.message === "string" && terr.message) lastToolError = terr.message.split("\n")[0] || "";
                 const label = tool ? `Using ${tool.replace(/_/g, " ")}` : su.step_type === "agent_response" ? "Writing response" : su.step_type.replace(/_/g, " ");
                 const prefix = streamedText ? `${streamedText.trimEnd()}\n\n` : "";
                 emitStream(`${prefix}_${label}…_`);
@@ -792,6 +797,11 @@ function createBuiltinAdapters(): HarnessAdapter[] {
               const r = ev.result as Record<string, unknown>;
               if (typeof r.response === "string") finalResponse = r.response;
               if (typeof r.conversation_id === "string") finalSessionId = r.conversation_id;
+              if (Array.isArray(r.denied_actions)) {
+                deniedActions = r.denied_actions
+                  .map((d) => (d && typeof d === "object" ? String((d as Record<string, unknown>).display_name || (d as Record<string, unknown>).action || "") : ""))
+                  .filter(Boolean);
+              }
             }
           } catch {
             // ignore non-JSON diagnostic lines
@@ -807,8 +817,14 @@ function createBuiltinAdapters(): HarnessAdapter[] {
           res.stderr.trim() || res.stdout.trim() || `agy exited with code ${res.exitCode}`,
         );
       }
+      const cleanOut = (finalResponse || streamedText).trim();
+      const fallbackMsg = deniedActions.length
+        ? `Tool permission blocked (${deniedActions.join(", ")}). On your own trusted Thought, add \`mode=auto\` (and \`cwd=~/...\`) to allow commands.`
+        : lastToolError
+          ? `Tool call stopped: ${lastToolError}`
+          : "(No response returned.)";
       return {
-        output: (finalResponse || streamedText || res.stdout).trim(),
+        output: cleanOut || fallbackMsg,
         sessionId: finalSessionId,
         durationMs: res.durationMs,
       };

@@ -35,6 +35,7 @@ If you're new, [start Tinking](start.md). See the [map of the parts](/docs/refer
 - [Data](data.md): data formats and parsing.
 - [Compute](compute.md): pipeline steps and expressions.
 - [Conditions](conditions.md): decisions, operators and branching.
+- [Every](every.md): timed triggers and cron schedules.
 - [Ask](ask.md): questions for a person.
 - [AI](ai.md): models, context, outputs, options and execution.
 - [Shell](sh.md): command execution, inputs, outputs, limits and safety.

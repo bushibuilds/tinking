@@ -9,7 +9,20 @@ section: Kinds
 
 A timed trigger Tink that fires wired Tinks on a schedule (aliases: `/trigger`, `/cron`).
 
+```field every
+# Morning check
+--- t (butter, w 220, at 0 0)
+/every day at 09:00
+Daily summary
+--- c (sky, w 240, at 1 0)
+/compute pick count, schedule, payload
+---
+t -> c
+```
+
 ## Rules
+
+<!-- command: every -->
 
 - Start a Tink with `/every`, `/trigger`, or `/cron` followed by a schedule.
 - When the schedule fires (or when you click **Run** to fire it immediately), the Tink emits `{ firedAt, count, schedule, payload }` and triggers everything wired downstream via `flow` or `watch` wires.

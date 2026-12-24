@@ -20493,7 +20493,7 @@ function parseCardUncached(text) {
   } else if (/^\/(?:sh|term)(?:\s|$)/i.test(firstLine)) {
     kind = "shell";
     isActionable = true;
-    const cmdFirst = firstLine.replace(/^\/(?:sh|term)\s*/i, "").trim();
+    const cmdFirst = firstLine.replace(/^\/(?:sh|term)(?:\s*\[[^\]]*\])*\s*/i, "").trim();
     body = [cmdFirst, restLines].filter(Boolean).join("\n").trim();
   } else if (/^\/ask(?:\s|$)/i.test(firstLine)) {
     kind = "ask";
@@ -24111,6 +24111,8 @@ ${picLines}`;
       let finalResponse = "";
       let finalSessionId = params.sessionId;
       let lastStatus = "";
+      let deniedActions = [];
+      let lastToolError = "";
       const emitStream = (text) => {
         if (!text || text === lastStatus) return;
         lastStatus = text;
@@ -24134,6 +24136,9 @@ ${picLines}`;
                 emitStream(streamedText);
               } else if (typeof su.step_type === "string" && su.step_type !== "user_input") {
                 const tool = typeof su.tool_name === "string" ? su.tool_name : typeof su.tool === "string" ? su.tool : "";
+                const ti = su.tool_info && typeof su.tool_info === "object" ? su.tool_info : null;
+                const terr = ti?.error && typeof ti.error === "object" ? ti.error : null;
+                if (typeof terr?.message === "string" && terr.message) lastToolError = terr.message.split("\n")[0] || "";
                 const label = tool ? `Using ${tool.replace(/_/g, " ")}` : su.step_type === "agent_response" ? "Writing response" : su.step_type.replace(/_/g, " ");
                 const prefix = streamedText ? `${streamedText.trimEnd()}
 
@@ -24144,6 +24149,9 @@ ${picLines}`;
               const r2 = ev.result;
               if (typeof r2.response === "string") finalResponse = r2.response;
               if (typeof r2.conversation_id === "string") finalSessionId = r2.conversation_id;
+              if (Array.isArray(r2.denied_actions)) {
+                deniedActions = r2.denied_actions.map((d2) => d2 && typeof d2 === "object" ? String(d2.display_name || d2.action || "") : "").filter(Boolean);
+              }
             }
           } catch {
           }
@@ -24157,8 +24165,10 @@ ${picLines}`;
           res.stderr.trim() || res.stdout.trim() || `agy exited with code ${res.exitCode}`
         );
       }
+      const cleanOut = (finalResponse || streamedText).trim();
+      const fallbackMsg = deniedActions.length ? `Tool permission blocked (${deniedActions.join(", ")}). On your own trusted Thought, add \`mode=auto\` (and \`cwd=~/...\`) to allow commands.` : lastToolError ? `Tool call stopped: ${lastToolError}` : "(No response returned.)";
       return {
-        output: (finalResponse || streamedText || res.stdout).trim(),
+        output: cleanOut || fallbackMsg,
         sessionId: finalSessionId,
         durationMs: res.durationMs
       };

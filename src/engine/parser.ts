@@ -365,7 +365,7 @@ function parseCardUncached(text: string): ParsedCard {
   } else if (/^\/(?:sh|term)(?:\s|$)/i.test(firstLine)) {
     kind = "shell";
     isActionable = true;
-    const cmdFirst = firstLine.replace(/^\/(?:sh|term)\s*/i, "").trim();
+    const cmdFirst = firstLine.replace(/^\/(?:sh|term)(?:\s*\[[^\]]*\])*\s*/i, "").trim();
     body = [cmdFirst, restLines].filter(Boolean).join("\n").trim();
   } else if (/^\/ask(?:\s|$)/i.test(firstLine)) {
     kind = "ask";
