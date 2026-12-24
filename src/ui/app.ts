@@ -9010,7 +9010,8 @@ searchBox.querySelector(".srch-cancel")!.addEventListener("click", closeSearch);
 if (!(__SITE__ && viewing)) {
   const proposal = (id: string) => !(__SITE__ && LIVE && liveInfo.role === "collab") && ["proposal", "changed_since_adopted"].includes(snapshot.cardTrust[id] ?? "");
   const runCard = (id: string) => {
-    if (__SITE__ && needsComputer(id)) {
+    const kind = snapshot.parsed[id]?.kind;
+    if (__SITE__ && (needsComputer(id) || (LIVE && kind === "trigger"))) {
       if (LIVE && !isMember()) return renderHandlers.onRunCard(id);
       return openInstallDialog();
     }
